@@ -8,6 +8,14 @@ by the Guide triage agent. Newest entries first.
 - [2026-09](work_log/WORK_LOG_2026-09.md)
 - [2026-08](work_log/WORK_LOG_2026-08.md)
 
+## Entries
+
+### 2026-11-29
+
+- **PR #482**: fix: share tb.json check grading across pull-up pex and spec_limits
+- **PR #480**: chore: resync installed Loom surfaces
+- **Issue #481** (closed): Share results.scaled_measurements and results.rule_problems across dplus-pullup-pex and spec_limits
+
 ### 2026-11-26
 
 - **PR #474**: fix(sim): grade extracted receivers with schematic bench rules
