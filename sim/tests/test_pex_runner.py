@@ -28,6 +28,7 @@ import copy
 import datetime
 import importlib.util
 import json
+import math
 import sys
 import types
 from pathlib import Path
@@ -470,6 +471,62 @@ def test_receiver_extracted_and_schematic_checks_agree(polarity, name, replace, 
     raw = delta.get("extracted_value")
     reported = next(r for r in checks if r["check"].startswith(name + " "))["value"]
     assert reported == (None if raw == float("inf") else raw)
+
+
+@pytest.mark.parametrize("name", ["voff_d1_v", "voff_d0_v"])
+@pytest.mark.parametrize(
+    "replace,passes",
+    [
+        (lambda v: False, False),
+        (lambda v: 0.8, True),
+        (lambda v: 0.8001, False),
+        (lambda v: float("-inf"), False),
+        (lambda v: float("inf"), False),
+        (lambda v: float("nan"), False),
+        (lambda v: "invalid", False),
+        (None, False),
+    ],
+    ids=["bool", "edge", "above", "-inf", "inf", "nan", "str", "missing"],
+)
+def test_pullup_extracted_and_schematic_checks_agree(name, replace, passes):
+    """The pull-up's evaluator grades its two disabled-state bounds through the
+    shared results.scaled_measurements / rule_problems over the committed bench's
+    tb.json, so the extracted leg and the bench's own results.evaluate -- against
+    the reference record's frozen tb.json, whose checks carry the same voff
+    bounds -- read every perturbation of a voff row alike: a boolean, a
+    non-finite float, a non-number or a missing value FAILs the check instead of
+    passing it, raising, or leaking a value JSON cannot carry."""
+    cfg = cfg_of("dplus-pullup-pex")
+    binding = FACTS[cfg.bench]["binding"][0]
+    env = envelope_from_reference(cfg)
+    corner = next(c for c in reference_of(cfg)["corners"] if c["corner_id"] == binding)
+    sample = next(m for m in corner["measurements"] if m["name"] == name)
+    delta = next(r for r in env["delta"] if (r["corner_id"], r["spec_row"]) == (binding, name))
+    if replace is None:
+        corner["measurements"].remove(sample)
+        del delta["extracted_value"]
+    else:
+        sample["value"] = delta["extracted_value"] = replace(sample["value"])
+
+    frozen_tb = json.loads((cfg.reference_report.parent / "tb.json").read_text())
+    points, problems = results.evaluate({"corners": [corner]}, [results.corner_key(corner)], frozen_tb)
+    grading = cfg.grade_extracted(cfg, env, json.loads(cfg.tb().read_text()))
+    schematic_pass = points[0]["status"] == "ok"
+    assert schematic_pass == passes, problems
+    assert grading["all_pass"] == schematic_pass
+    checks = grading["corners"][binding]["checks"]
+    failed = [r["check"] for r in checks if r["verdict"] == "FAIL"]
+    assert failed == ([] if passes else [f"{name} <= 0.8 V"])
+    assert [r["check"] for r in checks[:2]] == ["voff_d1_v <= 0.8 V", "voff_d0_v <= 0.8 V"]
+    assert all(r["bound"] == "<= 0.8 V" for r in checks[:2])
+    assert len(checks) == 3 and checks[2]["verdict"] == "pass"
+    assert grading["corners"][binding]["trim_problems"] == []
+    assert len(grading["corners"][binding]["r_eff_ohm"]) == 16
+    assert all(r["verdict"] == "pass" for r in grading["corners"][TT]["checks"])
+    raw = delta.get("extracted_value")
+    reported = next(r for r in checks if r["check"] == f"{name} <= 0.8 V")["value"]
+    assert reported == (None if isinstance(raw, float) and not math.isfinite(raw) else raw)
+    json.dumps(grading, allow_nan=False)  # grading.json is strictly JSON
 
 
 def test_pullup_trim_grading_pass_or_fail_never_changes_the_exit_code(

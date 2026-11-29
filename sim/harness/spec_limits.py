@@ -34,6 +34,7 @@ import json
 from pathlib import Path
 
 from . import matrix as mx, results as rs
+from .integrity import finite as _finite
 
 #: The ratified analog row table (pins spec/usb2-phy.md section 6 by hash).
 ROWS_FILE = mx.REPO_ROOT / "signoff" / "spec" / "analog-rows.json"
@@ -298,21 +299,6 @@ def apply(request: dict, experiment: str, tb: dict, rows: dict | None = None) ->
     return mapping
 
 
-def _harness_verdict(check, value: float) -> bool | None:
-    """The tb.json check re-applied to one scaled value (mirrors rs.evaluate)."""
-    if value is None or not isinstance(check, dict):
-        return None
-    if "min" in check and not value >= check["min"]:
-        return False
-    if "max" in check and not value <= check["max"]:
-        return False
-    if "gt" in check and not value > check["gt"]:
-        return False
-    if "lt" in check and not value < check["lt"]:
-        return False
-    return True
-
-
 def cross_check(report: dict, results: list[dict], tb: dict, mapping: dict[str, dict]) \
         -> tuple[list[str], dict]:
     """Envelope-vs-harness verdict agreement for every limited measurement.
@@ -346,7 +332,11 @@ def cross_check(report: dict, results: list[dict], tb: dict, mapping: dict[str, 
         cid = r["corner_id"]
         for name in mapping:
             klt = envelope.get(cid, {}).get(name)
-            har = _harness_verdict(checks.get(name), r["measurements"].get(name))
+            val, rule = r["measurements"].get(name), checks.get(name)
+            har = None
+            if _finite(val) and isinstance(rule, dict):
+                har = not rs.rule_problems(name, rule, r["measurements"],
+                                           rs.mx_supply(cid) if rule.get("per_supply") else 1.0)
             if klt in ("pass", "fail"):
                 summary[name]["envelope"][klt] += 1
             if har is not None:
