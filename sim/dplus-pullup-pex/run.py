@@ -35,40 +35,45 @@ Evidence is staged for `python3 sim/run_store_evidence.py dplus-pullup-pex
 """
 
 import json
+import math
 import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "sim"))
 
-from harness import pex_equivalence, trim  # noqa: E402
+from harness import pex_equivalence, results, trim  # noqa: E402
 from harness.pex_runner import Bench, main  # noqa: E402
-
-BENCH_TB = REPO / "sim/dplus-pullup-tolerance/testbench/tb.json"
-CODES = 16
 
 
 def grade_extracted(cfg: Bench, envelope: dict, tb: dict) -> dict:
     """The committed bench's own evaluator on the extracted leg, per corner."""
     extracted = {(r.get("corner_id"), r.get("spec_row")): r.get("extracted_value")
                  for r in envelope.get("delta") or []}
-    trim_cfg = json.loads(BENCH_TB.read_text())["trim"]
+    # The reference belongs to <tolerance bench>/corners/<run>/report.json.
+    bench_tb = json.loads((cfg.reference_report.parents[2] / "testbench/tb.json").read_text())
+    trim_cfg = bench_tb["trim"]
+    codes = int(trim_cfg["codes"])
+    prefix = trim_cfg["measure_prefix"]
     corners = {}
     all_pass = True
     for unit in tb["corners"]["units"]:
         cid = pex_equivalence.unit_corner_id(unit)
         vpu = float(next(iter(unit["supply_v"].values())))
+        raw = {m["name"]: extracted.get((cid, m["name"])) for m in tb["measurements"]}
+        meas = results.scaled_measurements(raw.items(), bench_tb["measure"])
         rows = []
-
-        def v(name):
-            return extracted.get((cid, name))
-
         for name in ("voff_d1_v", "voff_d0_v"):
-            value = v(name)
-            rows.append({"corner_id": cid, "check": f"{name} <= 0.8 V", "value": value,
-                         "verdict": "pass" if (value is not None and value <= 0.8) else "FAIL",
-                         "bound": "<= 0.8 V"})
-        v_dp = [v(f"vdp_c{k:02d}_v") for k in range(CODES)]
+            rule = bench_tb["checks"][name]
+            limit = rule["max"]
+            value = raw.get(name)
+            passed = name in meas and not results.rule_problems(name, rule, meas, vpu)
+            if isinstance(value, float) and not math.isfinite(value):
+                value = None  # JSON has no representation for infinity or NaN.
+            rows.append({"corner_id": cid, "check": f"{name} <= {limit:g} V", "value": value,
+                         "verdict": "pass" if passed else "FAIL",
+                         "bound": f"<= {limit:g} V"})
+        v_dp = [meas.get(f"{prefix}{k:02d}_v") for k in range(codes)]
         derived, problems = trim.analyse(v_dp, vpu, trim_cfg)
         in_window = int(derived.get("n_in_window", 0))
         best = None
@@ -83,7 +88,7 @@ def grade_extracted(cfg: Bench, envelope: dict, tb: dict) -> dict:
                      "bound": "trim.analyse over the 16 code voltages at the 15 kohm load"})
         corners[cid] = {"supply_v": vpu, "checks": rows, "trim_problems": problems,
                         "r_eff_ohm": {f"c{k:02d}": derived.get(f"r_c{k:02d}_ohm")
-                                      for k in range(CODES)}}
+                                      for k in range(codes)}}
         all_pass = all_pass and all(r["verdict"] == "pass" for r in rows)
     return {"leaf": cfg.leaf, "leg": "extracted", "all_pass": all_pass, "corners": corners}
 

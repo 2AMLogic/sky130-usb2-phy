@@ -512,6 +512,29 @@ def test_cross_check_flags_unrecognised_status_alongside_a_pass():
     assert summary["vol_dp_v"]["envelope"] == {"pass": 0, "fail": 0}
 
 
+@pytest.mark.parametrize("klt_status", ["pass", "fail"])
+@pytest.mark.parametrize(
+    "value", [False, True, float("nan"), float("inf"), float("-inf"), "invalid"],
+    ids=["false", "true", "nan", "inf", "-inf", "str"],
+)
+def test_cross_check_admits_only_finite_numbers(value, klt_status):
+    # A boolean, a non-finite float or a non-number in the harness's
+    # measurements is an unmeasured entry (integrity.finite, as
+    # results.evaluate reads it): no harness verdict, no disagreement, no
+    # TypeError -- whatever the envelope's own limit verdict says
+    corners = [corner_envelope(("tt", 27, 3.3), {"voh_dp_v": 3.2, "vol_dp_v": 0.1})]
+    corners[0]["measurements"][1]["status"] = klt_status
+    results = [{"corner_id": mx.corner_id("tt", 27, 3.3), "status": "ok",
+                "measurements": {"voh_dp_v": 3.2, "vol_dp_v": value}}]
+    problems, summary = _cross(corners, results)
+    assert summary["vol_dp_v"] == {"envelope": {"pass": int(klt_status == "pass"),
+                                                "fail": int(klt_status == "fail")},
+                                   "harness": {"pass": 0, "fail": 0}, "disagree": 0}
+    assert summary["voh_dp_v"] == {"envelope": {"pass": 1, "fail": 0},
+                                   "harness": {"pass": 1, "fail": 0}, "disagree": 0}
+    assert not any("vol_dp_v" in p for p in problems)
+
+
 def test_render_cross_table_lists_every_limited_measurement():
     mapping = sl.measurement_limits("driver-static", DRIVER_STATIC)
     summary = {n: {"envelope": {"pass": 45, "fail": 0}, "harness": {"pass": 45, "fail": 0},
