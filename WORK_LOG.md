@@ -10,6 +10,10 @@ by the Guide triage agent. Newest entries first.
 
 ## Entries
 
+### 2026-11-30
+
+- **PR #483**: chore(loom): resync installed Loom to v0.20.59
+
 ### 2026-11-29
 
 - **PR #482**: fix: share tb.json check grading across pull-up pex and spec_limits
@@ -23,6 +27,7 @@ by the Guide triage agent. Newest entries first.
 - **PR #476**: refactor(verification): share one bounded TX line-state sampler across both TX suites
 - **Issue #475** (closed): Share the bounded TX line-state sampler across the serializer and UTMI-top tests
 - **Issue #86** (closed as not planned): README: embed the fleet burndown chart (one line)
+- **Issue #84** (closed): Guard trigger review: worktree-write-confinement DENY on /tmp scratch ERC comparison command (refine or confirm fixed)
 
 ### 2026-11-25
 
