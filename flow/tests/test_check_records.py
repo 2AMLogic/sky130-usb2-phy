@@ -124,6 +124,24 @@ def rebuild_manifest(records_dir: Path) -> None:
     (records_dir / "MANIFEST.sha256").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def edit_and_lint(
+    sandbox: Path, path: Path, meta: dict
+) -> tuple[int, check_records.Findings]:
+    """Write a record's edited metadata, re-stamp its manifest, and lint.
+
+    The single-record mutation most tests make: `write_meta`, a
+    `rebuild_manifest` of the record's own directory -- so the append-only
+    check stays quiet about the edit and only the condition under test fires
+    -- then `run_lint`. Returns the lint's exit code and findings.
+
+    A test that *wants* the stale manifest seen (the append-only controls) or
+    that edits several records before one rebuild calls the raw helpers instead.
+    """
+    write_meta(path, meta)
+    rebuild_manifest(path.parent)
+    return run_lint(sandbox)
+
+
 # --------------------------------------------------------------------------
 # Baseline: the committed evidence is clean
 # --------------------------------------------------------------------------
@@ -168,10 +186,7 @@ def test_missing_required_field_fails(sandbox: Path, dotted: str):
         node = node[part]
     del node[leaf]
 
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 1
     assert "required-field" in checks_in(findings), findings.items
     assert any(dotted in message for _, message in findings.items), findings.items
@@ -181,10 +196,7 @@ def test_null_in_a_non_nullable_required_field_fails(sandbox: Path):
     target = sorted((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))[0]
     meta = read_meta(target)
     meta["stages"]["drc"]["deck"]["known_coverage_gaps"] = None
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 1
     assert "required-field" in checks_in(findings), findings.items
 
@@ -451,10 +463,7 @@ def test_corner_matrix_disagreeing_with_corners_json_fails(sandbox: Path):
     target = sorted((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))[0]
     meta = read_meta(target)
     meta["corner_matrix"]["committed"] = ["tt_025C_1v80"]
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 1
     assert "corner-matrix" in checks_in(findings), findings.items
 
@@ -467,10 +476,7 @@ def test_stale_input_hash_fails(sandbox: Path):
     meta = read_meta(target)
     assert meta["provenance"]["inputs"], "record carries no provenance inputs"
     meta["provenance"]["inputs"][0]["content_hash"] = "sha256:" + "0" * 64
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 1
     assert "freshness" in checks_in(findings), findings.items
     assert any("is stale" in message for _, message in findings.items), findings.items
@@ -482,10 +488,7 @@ def test_vanished_input_fails(sandbox: Path):
     meta["provenance"]["inputs"].append(
         {"path": "rtl/does_not_exist.v", "content_hash": "sha256:" + "1" * 64}
     )
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 1
     assert "freshness" in checks_in(findings), findings.items
 
@@ -494,10 +497,7 @@ def test_malformed_input_entry_fails(sandbox: Path):
     target = standing_record(sandbox)
     meta = read_meta(target)
     meta["provenance"]["inputs"].append({"path": "rtl/usb_rx_cdc.v"})
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 1
     assert "freshness" in checks_in(findings), findings.items
     assert any(
@@ -522,10 +522,7 @@ def test_superseded_record_is_exempt_from_freshness(sandbox: Path):
     meta = read_meta(target)
     assert meta["provenance"]["inputs"], "record carries no provenance inputs"
     meta["provenance"]["inputs"][0]["content_hash"] = "sha256:" + "0" * 64
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 0, findings.items
 
 
@@ -551,10 +548,7 @@ def test_power_connectivity_mismatch_fails(sandbox: Path):
     meta["stages"]["lvs"]["power_connectivity"].update(
         {"status": "mismatch", "finding_count": 3}
     )
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 1
     assert "power-connectivity" in checks_in(findings), findings.items
 
@@ -564,10 +558,7 @@ def test_pdn_record_without_power_verdict_fails(sandbox: Path):
     target = pdn_record(sandbox)
     meta = read_meta(target)
     del meta["stages"]["lvs"]["power_connectivity"]
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 1
     assert "power-connectivity" in checks_in(findings), findings.items
 
@@ -578,10 +569,7 @@ def test_unverified_power_connectivity_must_carry_a_note(sandbox: Path):
     meta["stages"]["lvs"]["power_connectivity"].update(
         {"status": "unreported", "note": "   "}
     )
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 1
     assert "power-connectivity" in checks_in(findings), findings.items
 
@@ -600,10 +588,7 @@ def test_standing_record_missing_power_echo_fails(sandbox: Path):
     target = pdn_record(sandbox)
     meta = read_meta(target)
     del meta["stages"]["place_and_route"]["power"]
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 1
     assert "power-connectivity" in checks_in(findings), findings.items
 
@@ -681,10 +666,7 @@ def test_unresolved_expected_power_pin_fails(sandbox: Path):
     target = pdn_record(sandbox)
     meta = read_meta(target)
     meta["stages"]["lvs"]["power_connectivity"]["unchecked_expected_pins"] = ["VPWR"]
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 1
     assert "power-connectivity" in checks_in(findings), findings.items
 
@@ -704,10 +686,7 @@ def test_negative_wns_without_waiver_fails(sandbox: Path):
             "note": "Negative setup WNS at this corner and no waiver.",
         }
     )
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 1
     assert "timing-gate" in checks_in(findings), findings.items
 
@@ -729,10 +708,7 @@ def test_negative_wns_with_a_written_waiver_passes(sandbox: Path):
             "note": "Negative setup WNS waived, see waiver.",
         }
     )
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 0, findings.items
 
 
@@ -748,10 +724,7 @@ def test_waiver_without_a_reason_fails(sandbox: Path):
             "note": "waived",
         }
     )
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 1
     assert "timing-gate" in checks_in(findings), findings.items
 
@@ -762,10 +735,7 @@ def test_calling_the_unconstrained_sentinel_a_pass_fails(sandbox: Path):
     meta = read_meta(target)
     assert check_records.is_sentinel(meta["timing"]["worst_slack_ns"])
     meta["timing"]["verdict"] = "pass"
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 1
     assert "timing-gate" in checks_in(findings), findings.items
     assert any(
@@ -778,10 +748,7 @@ def test_unconstrained_verdict_requires_a_note(sandbox: Path):
     target = sorted((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))[0]
     meta = read_meta(target)
     meta["timing"]["note"] = "   "
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 1
     assert "timing-gate" in checks_in(findings), findings.items
 
@@ -794,10 +761,7 @@ def test_deck_hash_drift_fails(sandbox: Path):
     target = sorted((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))[0]
     meta = read_meta(target)
     meta["stages"]["drc"]["deck"]["content_hash"] = "sha256:" + "f" * 64
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 1
     assert "drc-deck" in checks_in(findings), findings.items
 
@@ -808,10 +772,7 @@ def test_dropping_a_coverage_gap_from_a_record_fails(sandbox: Path):
     meta["stages"]["drc"]["deck"]["known_coverage_gaps"] = meta["stages"]["drc"]["deck"][
         "known_coverage_gaps"
     ][:2]
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 1
     assert "drc-deck" in checks_in(findings), findings.items
     assert any("omits gap" in message for _, message in findings.items), findings.items
@@ -821,10 +782,7 @@ def test_clean_verdict_with_violations_fails(sandbox: Path):
     target = sorted((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))[0]
     meta = read_meta(target)
     meta["stages"]["drc"]["violation_count"] = 3
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 1
     assert "drc-deck" in checks_in(findings), findings.items
 
@@ -1042,9 +1000,7 @@ def mutate_synth(sandbox: Path, mutate, record=None) -> check_records.Findings:
     path = synth_record(sandbox) if record is None else record
     meta = read_meta(path)
     mutate(meta)
-    write_meta(path, meta)
-    rebuild_manifest(path.parent)
-    _, findings = run_lint(sandbox)
+    _, findings = edit_and_lint(sandbox, path, meta)
     return findings
 
 
@@ -1080,9 +1036,7 @@ def test_full_flow_record_cannot_borrow_the_synthesis_only_field_set(sandbox: Pa
     path = standing_record(sandbox)
     meta = read_meta(path)
     meta["record_kind"] = "synthesis-only"
-    write_meta(path, meta)
-    rebuild_manifest(path.parent)
-    _, findings = run_lint(sandbox)
+    _, findings = edit_and_lint(sandbox, path, meta)
     assert "required-field" in checks_in(findings) or "synthesis-only" in checks_in(findings)
 
 
@@ -1315,9 +1269,7 @@ def mutate_analog(sandbox: Path, mutate) -> check_records.Findings:
     path = sorted((sandbox / ANALOG_EXPERIMENT / "records").glob("*.md"))[-1]
     meta = read_meta(path)
     mutate(meta)
-    write_meta(path, meta)
-    rebuild_manifest(path.parent)
-    _, findings = run_lint(sandbox)
+    _, findings = edit_and_lint(sandbox, path, meta)
     return findings
 
 
