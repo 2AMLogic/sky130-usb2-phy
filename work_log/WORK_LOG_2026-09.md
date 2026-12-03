@@ -2,6 +2,16 @@
 
 Sections moved byte-for-byte from [WORK_LOG.md](../WORK_LOG.md) by `loom-daemon work-docs archive`.
 
+### 2026-09-29
+
+- **Issue #94** (closed): Auditor Capability Request: cocotb unavailable in klt's tool venv on loom-worker fleet host (Python 3.14.6, recurrence of #42)
+- **PR #101**: docs: record unpinned cocotb working on a Python 3.14 klt env
+- **Issue #95** (closed): Remove unused Fraction import: verification/test_usb_rx.py:71
+- **PR #98**: Remove unused Fraction import in test_usb_rx.py
+- **PR #97**: docs: stop implying cocotb must be exactly 2.0.1 in environment-setup
+- **Issue #91** (closed): Remove 3 dead imports in flow/run_flow.py and verification/test_usb_rx.py
+- **PR #93**: Remove 3 dead imports in flow/run_flow.py and verification/test_usb_rx.py
+
 ### 2026-09-26
 
 - **Issue #87** (closed): Guard trigger review: loom:installed-file-write false-denies a same-command cd-then-relative-write into a scratch dir
