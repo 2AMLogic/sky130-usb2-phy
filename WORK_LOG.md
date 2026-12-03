@@ -5,10 +5,16 @@ by the Guide triage agent. Newest entries first.
 
 ## Archives
 
+- [2026-10](work_log/WORK_LOG_2026-10.md)
 - [2026-09](work_log/WORK_LOG_2026-09.md)
 - [2026-08](work_log/WORK_LOG_2026-08.md)
 
 ## Entries
+
+### 2026-12-03
+
+- **PR #504**: test: consolidate record edit, re-stamp, lint into edit_and_lint
+- **Issue #502** (closed): Consolidate the 23 single-record edit and lint sequences in the flow tests
 
 ### 2026-11-30
 
@@ -392,22 +398,4 @@ by the Guide triage agent. Newest entries first.
 
 - **Issue #104** (closed): Digital T1 item 1: synthesize the real UTMI datapath (usb_utmi_top) and commit its gate-level netlist
 - **PR #107**: Digital T1 item 1: synthesize usb_utmi_top and commit its gate-level netlist
-
-### 2026-10-03
-
-- **Issue #89** (closed): Guard telemetry: bare rm -rf / (filesystem-root wipe) DENY confirmed correct
-- **Issue #90** (closed): Guard telemetry: rm -rf on unresolvable variable target fails closed correctly (rm-scope-unresolved-var)
-- **Issue #99** (closed): Guard friction: worktree-write-confinement denies /tmp scratch writes (4+ hits)
-- **Issue #85** (closed): Guard trigger review: stash-scope:create-redirect DENY on worktree git stash (keep flagged)
-- **Issue #77** (closed): Guard trigger review: gh-api-rawfield-body-literal-at DENY on -f body=@file (keep flagged)
-
-### 2026-09-29
-
-- **Issue #94** (closed): Auditor Capability Request: cocotb unavailable in klt's tool venv on loom-worker fleet host (Python 3.14.6, recurrence of #42)
-- **PR #101**: docs: record unpinned cocotb working on a Python 3.14 klt env
-- **Issue #95** (closed): Remove unused Fraction import: verification/test_usb_rx.py:71
-- **PR #98**: Remove unused Fraction import in test_usb_rx.py
-- **PR #97**: docs: stop implying cocotb must be exactly 2.0.1 in environment-setup
-- **Issue #91** (closed): Remove 3 dead imports in flow/run_flow.py and verification/test_usb_rx.py
-- **PR #93**: Remove 3 dead imports in flow/run_flow.py and verification/test_usb_rx.py
 
