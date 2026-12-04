@@ -216,12 +216,10 @@ cannot (issue #349):
 - **Install the `[functional-verification]` extra into that venv.** Leg 4
   (`scripts/check-ci.sh`) drives the cocotb testbenches through the same
   `klt` the `PATH` selects, and `klt functional-verification` imports
-  cocotb **inside `klt`'s own environment**
-  (`docs/environment-setup.md` §3 — the same environment CI's `check-ci`
-  job provisions, installing plain `cocotb` into klt's tool venv
-  directly; see the *Install cocotb into klt's own tool venv* step of
-  `.github/workflows/ci.yml`). The extra does not disturb the grading
-  identity: same registry wheel, same `git_tag`, `is_release` still true.
+  cocotb **inside `klt`'s own environment**. CI's `check-ci` job installs
+  the same extra with `uv tool install` (`docs/environment-setup.md` §3).
+  The pinned grader still uses the same registry wheel and `git_tag`,
+  with `is_release` true.
 - **No pytest in the host `python3`? Run `check:all` with the venv's
   `bin/` first.** Legs 1, 3 and leg 4's first layer (`scripts/check-ci.sh:12`)
   of `check:all` need pytest in whichever
