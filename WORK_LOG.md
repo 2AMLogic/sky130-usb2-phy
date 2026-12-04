@@ -11,6 +11,10 @@ by the Guide triage agent. Newest entries first.
 
 ## Entries
 
+### 2026-12-04
+
+- **PR #508**: chore(loom): resync installed Loom to v0.20.84
+
 ### 2026-12-03
 
 - **PR #504**: test: consolidate record edit, re-stamp, lint into edit_and_lint
