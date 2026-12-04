@@ -15,11 +15,12 @@ runner, CI installs pytest and Icarus Verilog, then runs
 - Layer 1/3 (`verification/test_usbfs_model.py`, pytest) — protocol
   reference + packet builders.
 - Layer 2 + RTL (`klt functional-verification` against every
-  `verification/request-*.json`) — the cocotb/Icarus testbenches
-  (`test_utmi_stub`, `test_usbfs_loopback`, `test_usb_rx`, `test_usb_rx_cdc`,
-  `test_usb_tx`, `test_usb_utmi_top`). `scripts/check-ci.sh` globs
-  `request-*.json`, so a new request file is picked up by CI with no edit
-  to the script.
+  `verification/request-*.json`) — the cocotb/Icarus testbenches, one
+  request per suite; each suite's request and command are given in its own
+  section below. `scripts/check-ci.sh` globs `request-*.json`, so a new
+  request file is picked up by CI with no edit to the script, and when
+  `klt` is absent the runner's skip warning names that same glob — so no
+  summary of the coverage needs a parallel edit.
 
 **Not installed in CI, on purpose:** Yosys (`yowasp-yosys`) and the sky130A
 PDK (`ciel enable`), the other two pieces of
