@@ -29,7 +29,7 @@
       "members": [
         {
           "path": ".github/workflows/ci.yml",
-          "sha256": "sha256:952c1e9a4b5eefc795e8d8c9b8d4ed661729fc0444e1dbb84a55406295cd20a8"
+          "sha256": "sha256:db2e8de627cd92ff265b06796d6d24aac753ef36d78a79b0e51f6d00147f3c74"
         }
       ]
     },

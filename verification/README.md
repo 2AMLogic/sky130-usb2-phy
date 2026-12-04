@@ -6,19 +6,20 @@ evidence.
 ## CI coverage (`.github/workflows/ci.yml`)
 
 Every pull request and push to `main` runs `npm run check:ci`
-(`scripts/check-ci.sh`) via GitHub Actions. The workflow bootstraps Icarus
-Verilog, `klt`, and cocotb (injected into `klt`'s own tool venv) from a clean
-`ubuntu-latest` runner — the same recipe as `docs/environment-setup.md`
-§§2–3 — so **both** layers `check-ci.sh` drives actually run in CI, not just
-the pytest layer:
+(`scripts/check-ci.sh`) via GitHub Actions. On a clean `ubuntu-latest`
+runner, CI installs pytest and Icarus Verilog, then runs
+`uv tool install 'klayout-tools[functional-verification]'` to install
+`klt` with its compatible cocotb dependency (`docs/environment-setup.md`
+§§2–3). The suite runs both verification layers.
 
 - Layer 1/3 (`verification/test_usbfs_model.py`, pytest) — protocol
   reference + packet builders.
 - Layer 2 + RTL (`klt functional-verification` against every
   `verification/request-*.json`) — the cocotb/Icarus testbenches
-  (`test_utmi_stub`, `test_usbfs_loopback`, `test_usb_rx`, `test_usb_tx`,
-  `test_usb_utmi_top`). `scripts/check-ci.sh` globs `request-*.json`, so a
-  new request file is picked up by CI with no edit to the script.
+  (`test_utmi_stub`, `test_usbfs_loopback`, `test_usb_rx`, `test_usb_rx_cdc`,
+  `test_usb_tx`, `test_usb_utmi_top`). `scripts/check-ci.sh` globs
+  `request-*.json`, so a new request file is picked up by CI with no edit
+  to the script.
 
 **Not installed in CI, on purpose:** Yosys (`yowasp-yosys`) and the sky130A
 PDK (`ciel enable`), the other two pieces of
@@ -137,8 +138,8 @@ identically whether or not cocotb or a simulator is installed at all.
 
 ### Running it cold — Layer 2 (cocotb, through `klt`)
 
-Requires the toolchain in `docs/environment-setup.md` (Icarus + cocotb
-injected into `klt`'s own environment). Then, from the repo root:
+Install Icarus and `klt` with the `functional-verification` extra as
+described in `docs/environment-setup.md` §§2–3. Run from the repo root.
 
 ```bash
 klt functional-verification verification/request-usbfs-model.json --format json

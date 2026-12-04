@@ -95,15 +95,10 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Install klt (klayout-tools)
+      - name: Install klt with functional verification
         run: |
-          uv tool install klayout-tools
+          uv tool install 'klayout-tools[functional-verification]'
           echo "$(uv tool dir --bin)" >> "$GITHUB_PATH"
-
-      - name: Install cocotb into klt's own tool venv
-        run: |
-          uv pip install --python "$(uv tool dir)/klayout-tools/bin/python" cocotb
-          "$(uv tool dir)/klayout-tools/bin/python" -c "import cocotb; print(cocotb.__version__)"
 
       - name: Confirm the RTL-layer toolchain is on PATH
         run: |
