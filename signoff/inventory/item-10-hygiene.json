@@ -40,7 +40,7 @@
       "members": [
         {
           "path": "scripts/check-ci.sh",
-          "sha256": "sha256:e29527404d3bd79e82a667d18586a627d367719d5bf45ddfe560e8b70db133f3"
+          "sha256": "sha256:a44029821e7bd650b25f0eeb43db103ad3d17373584993685498e16c52242551"
         },
         {
           "path": "package.json",
@@ -55,7 +55,7 @@
       "members": [
         {
           "path": ".github/scripts/lint.sh",
-          "sha256": "sha256:f4a88e061ab79337c0b98e81dd95f45f7d1b72b71676984ea18cfb7739909517"
+          "sha256": "sha256:4ae1c0c50b69cd774b4e2f3880c64f59d62a430bb0b806e771b330c509d28fca"
         },
         {
           "path": "flow/check_records.py",
