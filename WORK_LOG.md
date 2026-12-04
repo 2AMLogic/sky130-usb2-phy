@@ -13,6 +13,11 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-04
 
+- **PR #516**: fix: derive check-ci's klt-missing skip warning from the request glob
+- **PR #515**: chore(loom): resync installed Loom to v0.20.87
+- **PR #514**: ci: install klt with its functional-verification extra
+- **Issue #511** (closed): Use the request glob to describe skipped RTL coverage
+- **Issue #513** (closed): Install klt with its functional-verification extra in CI
 - **PR #510**: chore(loom): resync installed Loom to v0.20.86
 - **PR #508**: chore(loom): resync installed Loom to v0.20.84
 
