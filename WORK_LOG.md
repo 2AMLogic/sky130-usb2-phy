@@ -11,6 +11,10 @@ by the Guide triage agent. Newest entries first.
 
 ## Entries
 
+### 2026-12-05
+
+- **PR #518**: chore(loom): resync installed Loom to v0.20.92
+
 ### 2026-12-04
 
 - **PR #516**: fix: derive check-ci's klt-missing skip warning from the request glob
