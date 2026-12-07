@@ -13,6 +13,11 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-07
 
+- **PR #544**: fix(signoff): resolve item-6 yield pins through one shared resolver
+- **PR #546**: fix(signoff): stop the gate before regen or grading on a rejected grader
+- **Issue #132** (closed): Worker klt tool venv still lacks cocotb_tools: pre-PR gate cannot pass on fleet hosts (recurrence of #94)
+- **Issue #542** (closed): Use one item 6 yield-pin resolver for signoff checks and regeneration
+- **Issue #545** (closed): Stop signoff checks before grading with a rejected KLT build
 - **PR #541**: chore(loom): resync installed Loom to v0.20.103
 - **PR #538**: fix(verification): bind stored mismatch table and corner checks to the Links manifest
 - **PR #540**: refactor(signoff): deduplicate the analog spec-row validation
