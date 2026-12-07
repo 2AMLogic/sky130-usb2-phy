@@ -120,6 +120,17 @@ def test_negative_slack_preserved(tmp_path):
     assert s["stage_status"]["drc"] == "ran"  # later stages still ran
 
 
+def test_negative_tns_under_nonnegative_wns_is_not_a_pass(tmp_path):
+    # The gate needs WNS >= 0 AND TNS >= 0; a clean WNS does not launder the TNS.
+    r = fake_runner({"sta": {"worst_slack_ns": 0.0, "total_negative_slack_ns": -0.25}})
+    s = rp.run_corner("tt_025C_1v80", tmp_path / "w", {}, r)
+    assert s["timing"]["verdict"] == "fail"
+    assert s["timing"]["worst_slack_ns"] == 0.0 and s["timing"]["total_negative_slack_ns"] == -0.25
+    assert "TNS is negative (-0.25)" in s["timing"]["note"]
+    assert any("not a constrained pass" in f for f in s["gate_findings"])
+    assert s["claims"]["timing_closure"] is False
+
+
 def test_stage_failure_keeps_partial_results(tmp_path):
     s = rp.run_corner("tt_025C_1v80", tmp_path / "w", {}, fake_runner(fail_at="lvs"))
     assert s["failed_stage"] == "lvs"

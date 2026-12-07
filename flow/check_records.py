@@ -759,6 +759,36 @@ def is_sentinel(value) -> bool:
     return isinstance(value, (int, float)) and abs(value) >= UNCONSTRAINED_SENTINEL_FLOOR
 
 
+def pass_problem(wns, tns) -> str | None:
+    """Why a `pass` does not hold for these numbers, or None when it does.
+
+    The one constrained-pass rule, shared by the drivers (run_flow.evaluate_timing,
+    which produces the verdict) and the lint (check_timing_gate, which audits a
+    recorded one): WNS >= 0 AND TNS >= 0, from a real measurement.
+    """
+    if is_sentinel(wns):
+        return "the unconstrained sentinel is not a measurement, so a 'pass' on it is a false claim"
+    if wns < 0:
+        return f"WNS is negative ({wns})"
+    if tns < 0:
+        return f"TNS is negative ({tns})"
+    return None
+
+
+def waiver_problem(waiver) -> str | None:
+    """Why `waiver` is not a written waiver, or None when it is.
+
+    The one waiver rule, shared by the drivers (which apply a waiver to a
+    negative WNS) and the lint (which audits a recorded one): a `reason`, an
+    `author` and a `date`.
+    """
+    if not (isinstance(waiver, dict) and str(waiver.get("reason", "")).strip()):
+        return "a waiver must be written down with a non-empty `reason`, not implied"
+    if not str(waiver.get("author", "")).strip() or not str(waiver.get("date", "")).strip():
+        return "a waiver must name an `author` and a `date`"
+    return None
+
+
 def check_timing_gate(meta: dict, path: Path, findings: Findings) -> None:
     timing = meta.get("timing")
     if not isinstance(timing, dict):
@@ -823,19 +853,9 @@ def check_timing_gate(meta: dict, path: Path, findings: Findings) -> None:
         )
 
     if verdict == "waived":
-        if not (isinstance(waiver, dict) and str(waiver.get("reason", "")).strip()):
-            findings.add(
-                "timing-gate",
-                f"{path.name}: timing.verdict is 'waived' but timing.waiver carries no "
-                "`reason` -- a waiver must be written down, not implied",
-            )
-        elif not str(waiver.get("author", "")).strip() or not str(
-            waiver.get("date", "")
-        ).strip():
-            findings.add(
-                "timing-gate",
-                f"{path.name}: timing.waiver must name an `author` and a `date`",
-            )
+        problem = waiver_problem(waiver)
+        if problem:
+            findings.add("timing-gate", f"{path.name}: timing.verdict is 'waived' but {problem}")
         if not sentinel and wns >= 0:
             findings.add(
                 "timing-gate",
@@ -843,20 +863,11 @@ def check_timing_gate(meta: dict, path: Path, findings: Findings) -> None:
             )
 
     if verdict == "pass":
-        if sentinel:
+        problem = pass_problem(wns, tns)
+        if problem:
             findings.add(
                 "timing-gate",
-                f"{path.name}: a 'pass' verdict on the unconstrained sentinel is a false claim",
-            )
-        elif wns < 0:
-            findings.add(
-                "timing-gate",
-                f"{path.name}: timing.verdict is 'pass' but WNS is negative ({wns})",
-            )
-        elif tns < 0:
-            findings.add(
-                "timing-gate",
-                f"{path.name}: timing.verdict is 'pass' but TNS is negative ({tns})",
+                f"{path.name}: timing.verdict is 'pass' but {problem}",
             )
 
 

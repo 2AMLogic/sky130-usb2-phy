@@ -367,7 +367,7 @@ and `check_records.py` enforces the consistency of each against the numbers:
 | Verdict | Means | Gate |
 |---|---|---|
 | `pass` | WNS ≥ 0 and TNS ≥ 0, from a real measurement | run continues |
-| `fail` | WNS < 0, no waiver | `run_flow.py` **exits 1**; the lint rejects the record |
+| `fail` | WNS < 0 with no valid waiver, or TNS < 0 | `run_flow.py` **exits 1**; the lint rejects the record |
 | `waived` | WNS < 0, covered by an entry in `waivers.json` | allowed, and the waiver text is written into the record |
 | `unconstrained` | OpenSTA reported its no-constrained-path sentinel | **not a pass**; requires a written `timing.note` |
 
@@ -375,6 +375,15 @@ A waiver must carry a `reason`, an `author` and a `date`. It lives in
 `flow/waivers.json` — a committed, reviewable file — never on a command line.
 A waiver covers a negative WNS only; **no waiver can turn `unconstrained`
 into a pass**, and the lint refuses a record that tries.
+
+One rule, two readers. `evaluate_timing` in `run_flow.py` (used by the stub
+driver and by the real-top physical driver alike) *produces* a verdict;
+`check_timing_gate` in `check_records.py` *audits* a recorded one. Both defer
+to the same two functions in `check_records.py` — `pass_problem` (WNS ≥ 0
+**and** TNS ≥ 0, from a real measurement) and `waiver_problem` (`reason`,
+`author`, `date`) — so a WNS of 0 over a TNS of −0.25 fails the corner rather
+than reading as a pass, and a `waivers.json` entry naming no `author` or
+`date` fails the corner rather than waiving it.
 
 ### Why every corner in the committed evidence is `unconstrained`
 
@@ -640,6 +649,10 @@ Coverage limitations, restated in every summary: only `clk_144` (144 MHz,
 clock. `clk_utmi` (30 MHz) is unconstrained and the CDC paths are not timed; no
 I/O delays exist (klayout-tools#1865). An OpenSTA sentinel is classified
 `unconstrained` and is never closure; even a numeric pass covers `clk_144` only.
+The verdict comes from the same `run_flow.evaluate_timing` the stub driver uses
+("The timing gate", above). The physical driver consults no waiver, so a
+negative WNS — or a negative TNS under a non-negative WNS — always fails the
+corner in this plumbing run.
 
 ## Upstream tool gaps found while building this flow
 

@@ -52,7 +52,9 @@ LAYOUT_DIR = REPO_ROOT / "layout"
 sys.path.insert(0, str(FLOW_DIR))
 from check_records import (  # noqa: E402  (path set above on purpose)
     is_sentinel,
+    pass_problem,
     sha256_file,
+    waiver_problem,
 )
 
 sys.path.insert(0, str(REPO_ROOT / "sim" / "harness"))
@@ -352,22 +354,40 @@ def evaluate_timing(wns, tns, waiver: dict | None) -> tuple[str, str]:
     Returns `(verdict, note)` where verdict is one of pass / fail / waived /
     unconstrained. This is the gate issue #11 requires the flow to own:
     `klt place-and-route` reports scalar WNS/TNS and has no pass/fail concept.
+
+    The rules live in check_records (`pass_problem`, `waiver_problem`) so this
+    classifier and the record lint can never disagree about what a `pass` or a
+    `waived` verdict requires.
     """
     if not isinstance(wns, (int, float)) or not isinstance(tns, (int, float)):
         return "fail", "STA reported no numeric slack at this corner."
     if is_sentinel(wns):
         return "unconstrained", UNCONSTRAINED_NOTE
     if wns < 0:
-        if waiver:
+        if waiver is None:
             return (
-                "waived",
-                f"Negative setup WNS ({wns} ns, TNS {tns} ns) waived: "
-                f"{waiver.get('reason', '').strip()}",
+                "fail",
+                f"Negative setup WNS ({wns} ns, TNS {tns} ns) at this corner and no waiver "
+                "in flow/waivers.json.",
+            )
+        problem = waiver_problem(waiver)
+        if problem:
+            return (
+                "fail",
+                f"Negative setup WNS ({wns} ns, TNS {tns} ns) at this corner and the "
+                f"flow/waivers.json entry is not a written waiver: {problem}.",
             )
         return (
+            "waived",
+            f"Negative setup WNS ({wns} ns, TNS {tns} ns) waived: "
+            f"{waiver.get('reason', '').strip()}",
+        )
+    problem = pass_problem(wns, tns)
+    if problem:
+        return (
             "fail",
-            f"Negative setup WNS ({wns} ns, TNS {tns} ns) at this corner and no waiver "
-            "in flow/waivers.json.",
+            f"Setup WNS {wns} ns at this corner but {problem}; the gate requires "
+            "WNS >= 0 and TNS >= 0.",
         )
     return (
         "pass",
