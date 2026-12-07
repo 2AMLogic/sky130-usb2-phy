@@ -13,6 +13,13 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-07
 
+- **PR #541**: chore(loom): resync installed Loom to v0.20.103
+- **PR #538**: fix(verification): bind stored mismatch table and corner checks to the Links manifest
+- **PR #540**: refactor(signoff): deduplicate the analog spec-row validation
+- **Issue #537** (closed): Use one manifest for stored mismatch table and corner checks
+- **Issue #533** (closed): Share the analog specification row validation in the signoff gate
+- **Issue #529** (closed): Untrack the 30 leaf-level analog check reports: byte-identical to the frozen flow artifacts and read by nothing
+- **Issue #523** (closed): Drop the dangling `worktree:return` npm script: it names a retired Loom helper and nothing cites it
 - **PR #536**: chore(signoff): unpin signoff/check.py and flow/check_records.py from the item-10 inventory
 - **PR #534**: refactor(verification): keep UTMI test clock tasks local to the tests that restart them
 - **PR #532**: chore(layout): untrack the leaf-level analog check reports
