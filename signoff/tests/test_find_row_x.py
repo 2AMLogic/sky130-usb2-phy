@@ -32,7 +32,7 @@ re-pin (Curator guidance on issue #434).
 
 This file needs ``klayout.db`` (the leaf ``build()`` s draw real layouts), so
 it runs where that import resolves and skips elsewhere: the signoff CI job
-pip-installs the pinned grader wheel ``klayout-tools==0.9.2`` -- the same pin
+pip-installs the pinned grader wheel ``klayout-tools==0.10.0`` -- the same pin
 that re-runs every analog leaf's ``gen.py --check`` in that job -- before
 ``python3 -m pytest signoff/tests``, so the pin is exercised on every PR; a
 grading host running ``npm run check:all`` leg 3 without ``klayout.db`` in its

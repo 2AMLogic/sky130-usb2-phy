@@ -1,0 +1,277 @@
+{
+  "samples": "xover-fs100v30.samples.json",
+  "limits": "xover-fs100v30.limits.json",
+  "source": {
+    "kind": "sample-set",
+    "netlist": null,
+    "monte_carlo": null,
+    "provenance": {
+      "seed": 166,
+      "draws_per_population": 400
+    },
+    "sample_count": 800,
+    "native": {
+      "module": "klt_yield_native",
+      "version": "0.1.0"
+    }
+  },
+  "schema_version": 1,
+  "confidence": 0.95,
+  "target_ci_halfwidth": 0.01,
+  "min_samples": 2,
+  "status": "pass",
+  "measurement_count": 2,
+  "measurements": [
+    {
+      "name": "vcross_rise_v",
+      "unit": null,
+      "n": 400,
+      "errored": 0,
+      "failed_unmeasurable": 0,
+      "censored": 0,
+      "inconclusive": 0,
+      "limits": {
+        "min": 1.3,
+        "max": 2.0,
+        "target_yield": 0.99
+      },
+      "source_corners": [
+        "fs_mm/3.000V/100C"
+      ],
+      "distribution": {
+        "model": "normal",
+        "mean": 1.6679918250000003,
+        "stddev": 0.013535198388198626,
+        "min": 1.62448,
+        "max": 1.72731,
+        "median": 1.667715,
+        "skewness": 0.07145514239263055,
+        "excess_kurtosis": 0.8880074124459139,
+        "normality": {
+          "test": "anderson-darling",
+          "statistic": 0.3991642751919131,
+          "critical_value": 0.787,
+          "significance": 0.05,
+          "verdict": "consistent"
+        }
+      },
+      "yield": {
+        "empirical": {
+          "method": "clopper-pearson",
+          "estimate": 1.0,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.9908201954163351,
+            "high": 1.0
+          },
+          "n": 400
+        },
+        "normal": {
+          "method": "normal-delta",
+          "estimate": 1.0,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 1.0,
+            "high": 1.0
+          },
+          "n": 400
+        },
+        "variance_reduced": null
+      },
+      "capability": {
+        "cp": 8.619501784945289,
+        "cpk": 8.176414448654072,
+        "cpk_confidence_interval": {
+          "low": 7.6081789708877485,
+          "high": 8.744649926420394
+        },
+        "sigma_to_spec": 24.529243345962215,
+        "sigma_to_spec_confidence_interval": {
+          "low": 22.824536912663245,
+          "high": 26.23394977926118
+        },
+        "limiting_side": "upper"
+      },
+      "sample_size": {
+        "n": 400,
+        "observed_ci_halfwidth": 0.004589902291832426,
+        "target_ci_halfwidth": 0.01,
+        "required_n": 183,
+        "required_n_for_target": 368,
+        "verdict": "sufficient",
+        "method": "clopper-pearson-zero-failures",
+        "variance_reduced": null
+      },
+      "negative_control": {
+        "description": "fixed 180 ohm load from each line to ground (deterministic: collapses the high level, pulling both crossings below 1.3 V) via the testbench rload_ohm parameter",
+        "n": 50,
+        "errored": 0,
+        "failed_unmeasurable": 0,
+        "censored": 0,
+        "yield": {
+          "empirical": {
+            "method": "clopper-pearson",
+            "estimate": 0.0,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.0,
+              "high": 0.07112173646419778
+            },
+            "n": 50
+          },
+          "normal": {
+            "method": "normal-delta",
+            "estimate": 0.0,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.0,
+              "high": 1.4980955951541285e-53
+            },
+            "n": 50
+          },
+          "variance_reduced": null
+        },
+        "nominal_empirical_estimate": 1.0,
+        "degradation_detected": true,
+        "verdict": "detected"
+      },
+      "analytic_cross_check": null,
+      "sampling": {
+        "strategy": "plain_random",
+        "replicates": null,
+        "effective_sample_size": null
+      },
+      "status": "pass",
+      "warnings": [
+        "measurement 'vcross_rise_v': no sample fell outside the limits, so the empirical yield is bounded only from below -- \"at least 99.0820% at 95% confidence, N = 400\" is the honest statement, not \"100% yield\""
+      ],
+      "spec_row": null
+    },
+    {
+      "name": "vcross_fall_v",
+      "unit": null,
+      "n": 400,
+      "errored": 0,
+      "failed_unmeasurable": 0,
+      "censored": 0,
+      "inconclusive": 0,
+      "limits": {
+        "min": 1.3,
+        "max": 2.0,
+        "target_yield": 0.99
+      },
+      "source_corners": [
+        "fs_mm/3.000V/100C"
+      ],
+      "distribution": {
+        "model": "normal",
+        "mean": 1.6679076000000002,
+        "stddev": 0.013908671705505488,
+        "min": 1.62563,
+        "max": 1.70781,
+        "median": 1.668215,
+        "skewness": -4.957994849445933e-06,
+        "excess_kurtosis": -0.0608125945508915,
+        "normality": {
+          "test": "anderson-darling",
+          "statistic": 0.2375019017232101,
+          "critical_value": 0.787,
+          "significance": 0.05,
+          "verdict": "consistent"
+        }
+      },
+      "yield": {
+        "empirical": {
+          "method": "clopper-pearson",
+          "estimate": 1.0,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.9908201954163351,
+            "high": 1.0
+          },
+          "n": 400
+        },
+        "normal": {
+          "method": "normal-delta",
+          "estimate": 1.0,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 1.0,
+            "high": 1.0
+          },
+          "n": 400
+        },
+        "variance_reduced": null
+      },
+      "capability": {
+        "cp": 8.388052370269573,
+        "cpk": 7.9588812656243135,
+        "cpk_confidence_interval": {
+          "low": 7.405713029187768,
+          "high": 8.51204950206086
+        },
+        "sigma_to_spec": 23.87664379687294,
+        "sigma_to_spec_confidence_interval": {
+          "low": 22.217139087563304,
+          "high": 25.536148506182577
+        },
+        "limiting_side": "upper"
+      },
+      "sample_size": {
+        "n": 400,
+        "observed_ci_halfwidth": 0.004589902291832426,
+        "target_ci_halfwidth": 0.01,
+        "required_n": 183,
+        "required_n_for_target": 368,
+        "verdict": "sufficient",
+        "method": "clopper-pearson-zero-failures",
+        "variance_reduced": null
+      },
+      "negative_control": {
+        "description": "fixed 180 ohm load from each line to ground (deterministic: collapses the high level, pulling both crossings below 1.3 V) via the testbench rload_ohm parameter",
+        "n": 50,
+        "errored": 0,
+        "failed_unmeasurable": 0,
+        "censored": 0,
+        "yield": {
+          "empirical": {
+            "method": "clopper-pearson",
+            "estimate": 0.0,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.0,
+              "high": 0.07112173646419778
+            },
+            "n": 50
+          },
+          "normal": {
+            "method": "normal-delta",
+            "estimate": 0.0,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.0,
+              "high": 5.375140071484369e-61
+            },
+            "n": 50
+          },
+          "variance_reduced": null
+        },
+        "nominal_empirical_estimate": 1.0,
+        "degradation_detected": true,
+        "verdict": "detected"
+      },
+      "analytic_cross_check": null,
+      "sampling": {
+        "strategy": "plain_random",
+        "replicates": null,
+        "effective_sample_size": null
+      },
+      "status": "pass",
+      "warnings": [
+        "measurement 'vcross_fall_v': no sample fell outside the limits, so the empirical yield is bounded only from below -- \"at least 99.0820% at 95% confidence, N = 400\" is the honest statement, not \"100% yield\""
+      ],
+      "spec_row": null
+    }
+  ],
+  "warnings": []
+}
