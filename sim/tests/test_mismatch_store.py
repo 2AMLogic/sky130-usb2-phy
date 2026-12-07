@@ -12,7 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from harness import evidence_store as es, matrix as mx, mismatch as mm, mismatch_lint as ml, runner
+from harness import (artifact_manifest as am, evidence_store as es, matrix as mx, mismatch as mm,
+                     mismatch_lint as ml, runner)
 from test_mismatch import PINS, synth_spec, ymeas
 
 REPO = Path(__file__).resolve().parents[2]
@@ -200,10 +201,11 @@ def entry(name, body=b"x"):
 
 
 def write_manifest(repo, name, entries):
+    """Writes `manifests/artifacts/<name>` under `repo`; `(its sha256, the parsed manifest)`."""
     path = repo / "manifests" / "artifacts" / name
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"schema_version": 1, "entries": entries}, indent=2) + "\n")
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    return hashlib.sha256(path.read_bytes()).hexdigest(), json.loads(path.read_text())
 
 
 def campaign_entries(rid, corners):
@@ -222,114 +224,114 @@ def sfields(rid=RID, corners_run=None, result="PASS -- ok", sha="0" * 64,
 
 def test_stored_full_coverage_record_passes(tmp_path):
     exp = make_exp(tmp_path)
-    msha = write_manifest(tmp_path, f"x-mismatch-{RID}.manifest.json",
+    msha, data = write_manifest(tmp_path, f"x-mismatch-{RID}.manifest.json",
                           [mc_entry := entry(f"x-mismatch/{RID}/mc.json",
                                              (exp / "testbench/mc.json").read_bytes()),
                            *campaign_entries(RID, ["tt"])])
-    assert ml.stored_coverage(sfields(sha=msha), RID, exp, tmp_path) == []
+    assert ml.stored_coverage(sfields(sha=msha), RID, exp, data) == []
 
 
 def test_stored_corner_scoped_record_passes(tmp_path):
     exp = make_exp(tmp_path, spec4())
-    msha = write_manifest(tmp_path, f"x-mismatch-{RID}.manifest.json",
+    msha, data = write_manifest(tmp_path, f"x-mismatch-{RID}.manifest.json",
                           [entry(f"x-mismatch/{RID}/mc.json", (exp / "testbench/mc.json").read_bytes()),
                            *campaign_entries(RID, ["tt"])])
     clause = ("covers 1 of the 4 corner(s) mc.json declares and makes no claim about "
               "`binding`, `fs100v36`, `sf40v36`")
     problems = ml.stored_coverage(sfields(sha=msha, corners_run=f"tt: tt_mm / 27 C / 3.3 V ({clause})",
-                                          result=f"PASS -- ok -- this record {clause}"), RID, exp, tmp_path)
+                                          result=f"PASS -- ok -- this record {clause}"), RID, exp, data)
     assert problems == []
 
 
 def test_stored_record_declaring_fewer_corners_than_its_manifest_shows_is_rejected(tmp_path):
     exp = make_exp(tmp_path, spec4())
-    msha = write_manifest(tmp_path, f"x-mismatch-{RID}.manifest.json",
+    msha, data = write_manifest(tmp_path, f"x-mismatch-{RID}.manifest.json",
                           [entry(f"x-mismatch/{RID}/mc.json", (exp / "testbench/mc.json").read_bytes()),
                            *campaign_entries(RID, ["tt", "binding", "fs100v36", "sf40v36"])])
     clause = "covers 1 of the 4 corner(s) mc.json declares and makes no claim about `binding`, `fs100v36`, `sf40v36`"
     problems = ml.stored_coverage(sfields(sha=msha, corners_run=f"tt: tt_mm / 27 C / 3.3 V ({clause})",
-                                          result=f"PASS -- ok -- this record {clause}"), RID, exp, tmp_path)
+                                          result=f"PASS -- ok -- this record {clause}"), RID, exp, data)
     assert any("does not claim to cover" in p and "binding" in p for p in problems), problems
 
 
 def test_stored_coverage_declaration_fails_closed(tmp_path):
     exp = make_exp(tmp_path)
-    msha = write_manifest(tmp_path, f"x-mismatch-{RID}.manifest.json",
+    msha, data = write_manifest(tmp_path, f"x-mismatch-{RID}.manifest.json",
                           [entry(f"x-mismatch/{RID}/mc.json", (exp / "testbench/mc.json").read_bytes()),
                            *campaign_entries(RID, ["tt"])])
     empty = ml.stored_coverage(sfields(sha=msha, corners_run="no corner declarations here"),
-                               RID, exp, tmp_path)
+                               RID, exp, data)
     assert any(f"{RID}: Corners run must declare the corners it covers" in p for p in empty), empty
     unknown = ml.stored_coverage(sfields(sha=msha, corners_run="zz: tt_mm / 27 C / 3.3 V"),
-                                 RID, exp, tmp_path)
+                                 RID, exp, data)
     assert any(f"{RID}: Corners run covers corner(s) ['zz'], which the live mc.json does not declare" in p
                for p in unknown), unknown
     dup = ml.stored_coverage(sfields(sha=msha, corners_run="tt: tt_mm / 27 C / 3.3 V; tt: tt_mm / 27 C / 3.3 V"),
-                             RID, exp, tmp_path)
+                             RID, exp, data)
     assert any(f"{RID}: Corners run declares covered corner 'tt' more than once" in p for p in dup), dup
 
 
 def test_stored_record_claims_corner_with_no_manifest_evidence(tmp_path):
     exp = make_exp(tmp_path, spec4())
-    msha = write_manifest(tmp_path, f"x-mismatch-{RID}.manifest.json",
+    msha, data = write_manifest(tmp_path, f"x-mismatch-{RID}.manifest.json",
                           [entry(f"x-mismatch/{RID}/mc.json", (exp / "testbench/mc.json").read_bytes()),
                            *campaign_entries(RID, ["tt"])])
     clause = "covers 2 of the 4 corner(s) mc.json declares and makes no claim about `fs100v36`, `sf40v36`"
     problems = ml.stored_coverage(
         sfields(sha=msha,
                 corners_run=f"tt: tt_mm / 27 C / 3.3 V; binding: ff_mm / 100 C / 3.3 V ({clause})",
-                result=f"PASS -- ok -- this record {clause}"), RID, exp, tmp_path)
+                result=f"PASS -- ok -- this record {clause}"), RID, exp, data)
     assert any("shows no campaign evidence" in p and "binding" in p for p in problems), problems
 
 
 def test_stored_manifest_without_campaign_objects_fails_closed(tmp_path):
     exp = make_exp(tmp_path)
-    msha = write_manifest(tmp_path, f"x-mismatch-{RID}.manifest.json",
+    msha, data = write_manifest(tmp_path, f"x-mismatch-{RID}.manifest.json",
                           [entry(f"x-mismatch/{RID}/mc.json", (exp / "testbench/mc.json").read_bytes()),
                            entry(f"x-mismatch/{RID}/evidence.json")])
-    problems = ml.stored_coverage(sfields(sha=msha), RID, exp, tmp_path)
+    problems = ml.stored_coverage(sfields(sha=msha), RID, exp, data)
     assert any("no mismatch campaign object" in p for p in problems), problems
 
 
 def test_stored_byte_exact_definition_mismatch_is_rejected(tmp_path):
     exp = make_exp(tmp_path)
-    msha = write_manifest(tmp_path, f"x-mismatch-{RID}.manifest.json",
+    msha, data = write_manifest(tmp_path, f"x-mismatch-{RID}.manifest.json",
                           [entry(f"x-mismatch/{RID}/mc.json", (exp / "testbench/mc.json").read_bytes()),
                            *campaign_entries(RID, ["tt"])])
     problems = ml.stored_coverage(sfields(sha=msha, corners_run="tt: ff_mm / 27 C / 3.3 V"),
-                                  RID, exp, tmp_path)
+                                  RID, exp, data)
     assert any(f"{RID}: covered corner 'tt' differs from the corner the live mc.json declares" in p
                for p in problems), problems
     unparseable = ml.stored_coverage(sfields(sha=msha, corners_run="tt: not-a-definition"),
-                                     RID, exp, tmp_path)
+                                     RID, exp, data)
     assert any("cannot be compared" in p for p in unparseable), unparseable
 
 
 def test_stored_degraded_mode_still_checks_ids_and_clause(tmp_path):
     exp = make_exp(tmp_path, spec4())
     clause = "covers 1 of the 4 corner(s) mc.json declares and makes no claim about `binding`, `fs100v36`, `sf40v36`"
-    sha1 = write_manifest(tmp_path, f"x-mismatch-{RID}.manifest.json",
+    sha1, d1 = write_manifest(tmp_path, f"x-mismatch-{RID}.manifest.json",
                           [entry(f"x-mismatch/{RID}/mc.json", b"frozen-but-different"),
                            *campaign_entries(RID, ["tt"])])
     assert ml.stored_coverage(sfields(sha=sha1, corners_run=f"tt: zz_mm / 99 C / 9.9 V ({clause})",
-                                      result=f"PASS -- ok -- this record {clause}"), RID, exp, tmp_path) == []
-    sha2 = write_manifest(tmp_path, f"x-mismatch-{RID}-b.manifest.json",
+                                      result=f"PASS -- ok -- this record {clause}"), RID, exp, d1) == []
+    sha2, d2 = write_manifest(tmp_path, f"x-mismatch-{RID}-b.manifest.json",
                           [entry(f"x-mismatch/{RID}/mc.json", b"frozen-but-different"),
                            *campaign_entries(RID, ["tt", "binding"])])
     problems = ml.stored_coverage(sfields(sha=sha2, manifest=f"x-mismatch-{RID}-b.manifest.json",
                                           corners_run=f"tt: zz_mm / 99 C / 9.9 V ({clause})",
-                                          result=f"PASS -- ok -- this record {clause}"), RID, exp, tmp_path)
+                                          result=f"PASS -- ok -- this record {clause}"), RID, exp, d2)
     assert any("does not claim to cover" in p and "binding" in p for p in problems), problems
 
 
 def test_stored_coverage_clause_disagreeing_with_declaration_is_rejected(tmp_path):
     exp = make_exp(tmp_path, spec4())
-    msha = write_manifest(tmp_path, f"x-mismatch-{RID}.manifest.json",
+    msha, data = write_manifest(tmp_path, f"x-mismatch-{RID}.manifest.json",
                           [entry(f"x-mismatch/{RID}/mc.json", (exp / "testbench/mc.json").read_bytes()),
                            *campaign_entries(RID, ["tt"])])
     problems = ml.stored_coverage(sfields(sha=msha, corners_run="tt: tt_mm / 27 C / 3.3 V "
                                                           "(covers all 4 corner(s) mc.json declares)"),
-                                  RID, exp, tmp_path)
+                                  RID, exp, data)
     assert any("claims full coverage of 4 corner(s) but the record declares 1 of the 4" in p
                for p in problems), problems
 
@@ -337,7 +339,7 @@ def test_stored_coverage_clause_disagreeing_with_declaration_is_rejected(tmp_pat
 def test_stored_degraded_mode_ignores_a_corner_added_to_the_live_spec_after_mint(tmp_path):
     exp = make_exp(tmp_path, spec4())
     frozen = (exp / "testbench/mc.json").read_bytes()
-    msha = write_manifest(tmp_path, f"x-mismatch-{RID}.manifest.json",
+    msha, data = write_manifest(tmp_path, f"x-mismatch-{RID}.manifest.json",
                           [entry(f"x-mismatch/{RID}/mc.json", frozen),
                            *campaign_entries(RID, ["tt"])])
     spec = json.loads((exp / "testbench/mc.json").read_text())
@@ -347,57 +349,57 @@ def test_stored_degraded_mode_ignores_a_corner_added_to_the_live_spec_after_mint
     clause = ("covers 1 of the 4 corner(s) mc.json declares and makes no claim about "
               "`binding`, `fs100v36`, `sf40v36`")
     problems = ml.stored_coverage(sfields(sha=msha, corners_run=f"tt: tt_mm / 27 C / 3.3 V ({clause})",
-                                          result=f"PASS -- ok -- this record {clause}"), RID, exp, tmp_path)
+                                          result=f"PASS -- ok -- this record {clause}"), RID, exp, data)
     assert problems == [], problems
 
 
 def test_stored_degraded_mode_full_coverage_clause_is_internal_only(tmp_path):
     exp = make_exp(tmp_path, spec4())
-    msha = write_manifest(tmp_path, f"x-mismatch-{RID}.manifest.json",
+    msha, data = write_manifest(tmp_path, f"x-mismatch-{RID}.manifest.json",
                           [entry(f"x-mismatch/{RID}/mc.json", b"frozen-but-different"),
                            *campaign_entries(RID, ["tt"])])
     problems = ml.stored_coverage(sfields(sha=msha, corners_run="tt: tt_mm / 27 C / 3.3 V "
                                                            "(covers all 1 corner(s) mc.json declares)"),
-                                  RID, exp, tmp_path)
+                                  RID, exp, data)
     assert problems == [], problems
     problems = ml.stored_coverage(sfields(sha=msha, corners_run="tt: tt_mm / 27 C / 3.3 V "
                                                            "(covers all 4 corner(s) mc.json declares)"),
-                                  RID, exp, tmp_path)
+                                  RID, exp, data)
     assert any("claims full coverage of 4 corner(s) but the record declares 1 of them" in p
                for p in problems), problems
     problems = ml.stored_coverage(sfields(sha=msha, corners_run="tt: tt_mm / 27 C / 3.3 V "
                                                            "(covers all 1 corner(s) mc.json declares and "
                                                            "makes no claim about `binding`)"),
-                                  RID, exp, tmp_path)
+                                  RID, exp, data)
     assert any("claims full coverage but also makes no claim about ['binding']" in p
                for p in problems), problems
 
 
 def test_stored_degraded_mode_clause_internal_inconsistency_is_rejected(tmp_path):
     exp = make_exp(tmp_path, spec4())
-    msha = write_manifest(tmp_path, f"x-mismatch-{RID}.manifest.json",
+    msha, data = write_manifest(tmp_path, f"x-mismatch-{RID}.manifest.json",
                           [entry(f"x-mismatch/{RID}/mc.json", b"frozen-but-different"),
                            *campaign_entries(RID, ["tt"])])
     problems = ml.stored_coverage(sfields(sha=msha, corners_run="tt: tt_mm / 27 C / 3.3 V "
                                                            "(covers 2 of the 4 corner(s) mc.json declares)"),
-                                  RID, exp, tmp_path)
+                                  RID, exp, data)
     assert any("claims 2 of the 4 corner(s) but the record declares 1 of them" in p
                for p in problems), problems
     clause = "covers 1 of the 4 corner(s) mc.json declares and makes no claim about `binding`, `fs100v36`"
     problems = ml.stored_coverage(sfields(sha=msha, corners_run=f"tt: tt_mm / 27 C / 3.3 V ({clause})",
-                                          result=f"PASS -- ok -- this record {clause}"), RID, exp, tmp_path)
+                                          result=f"PASS -- ok -- this record {clause}"), RID, exp, data)
     assert any("makes no claim about ['binding', 'fs100v36'] but the clause leaves 3 corner(s) unclaimed" in p
                for p in problems), problems
     clause = ("covers 1 of the 4 corner(s) mc.json declares and makes no claim about "
               "`tt`, `binding`, `fs100v36`")
     problems = ml.stored_coverage(sfields(sha=msha, corners_run=f"tt: tt_mm / 27 C / 3.3 V ({clause})",
-                                          result=f"PASS -- ok -- this record {clause}"), RID, exp, tmp_path)
+                                          result=f"PASS -- ok -- this record {clause}"), RID, exp, data)
     assert any("makes no claim about ['tt'] but Corners run declares it covered" in p
                for p in problems), problems
     clause = ("covers 1 of the 4 corner(s) mc.json declares and makes no claim about "
               "`binding`, `binding`, `fs100v36`")
     problems = ml.stored_coverage(sfields(sha=msha, corners_run=f"tt: tt_mm / 27 C / 3.3 V ({clause})",
-                                          result=f"PASS -- ok -- this record {clause}"), RID, exp, tmp_path)
+                                          result=f"PASS -- ok -- this record {clause}"), RID, exp, data)
     assert any("makes no claim about ['binding', 'fs100v36'] but names a corner more than once" in p
                for p in problems), problems
 
@@ -408,13 +410,13 @@ def test_stored_byte_exact_mode_still_rejects_a_clause_stale_against_the_live_sp
     spec["corners"].append({"id": "ss125v30", "process": "ss_mm", "temperature_c": 125.0,
                             "supply_v": 3.0, "basis": "b"})
     (exp / "testbench/mc.json").write_text(json.dumps(spec))
-    msha = write_manifest(tmp_path, f"x-mismatch-{RID}.manifest.json",
+    msha, data = write_manifest(tmp_path, f"x-mismatch-{RID}.manifest.json",
                           [entry(f"x-mismatch/{RID}/mc.json", (exp / "testbench/mc.json").read_bytes()),
                            *campaign_entries(RID, ["tt"])])
     clause = ("covers 1 of the 4 corner(s) mc.json declares and makes no claim about "
               "`binding`, `fs100v36`, `sf40v36`")
     problems = ml.stored_coverage(sfields(sha=msha, corners_run=f"tt: tt_mm / 27 C / 3.3 V ({clause})",
-                                          result=f"PASS -- ok -- this record {clause}"), RID, exp, tmp_path)
+                                          result=f"PASS -- ok -- this record {clause}"), RID, exp, data)
     assert any("claims 1 of the 4 corner(s) but the record declares 1 of the 5 the live mc.json declares" in p
                for p in problems), problems
 
@@ -461,3 +463,35 @@ def test_full_stored_record_edited_to_under_declare_is_rejected(tree4, monkeypat
     rec.write_text(text)
     problems = ml.lint_experiment(tree4)
     assert any("does not claim to cover" in p and "binding" in p for p in problems), problems
+
+
+def test_stored_table_matching_only_a_citation_outside_links_is_rejected(tree4, monkeypatch):
+    spec, rid, work, campaigns = graded(tree4, monkeypatch, spec4(), ["tt"], "20261114-130000-abc1234")
+    status = mm._grade_and_record(spec, tree4, work, rid, datetime.datetime.now(), "klt", ENV,
+                                  campaigns, [], True, "", None, [spec["corners"][0]])
+    assert status == 0
+    loads = []
+    real = am.load_manifest
+
+    def counting(path):
+        loads.append(Path(path).name)
+        return real(path)
+
+    monkeypatch.setattr(am, "load_manifest", counting)
+    assert ml.lint_experiment(tree4) == []
+    assert loads == [f"x-mismatch-{rid}.manifest.json"]  # the Links manifest, once
+    # another record's manifest: cited from Claim, which precedes Links, and its table swapped in
+    other = [entry(f"x-mismatch/{RID}/evidence.json"), entry(f"x-mismatch/{RID}/mc.json", b"another run")]
+    osha, _ = write_manifest(tree4.parent.parent, f"x-mismatch-{RID}.manifest.json", other)
+    rec = tree4 / "records" / f"{rid}.md"
+    text = rec.read_text().replace(
+        "- **Claim**: ", f"- **Claim**: manifests/artifacts/x-mismatch-{RID}.manifest.json "
+        f"(manifest sha256 `{osha}`); ", 1)
+    head, _, tail = text.partition("## Stored evidence\n")
+    _, _, rest = tail.partition("\nFetch with")
+    rec.write_text(head + "\n".join(es.stored_table(other)) + "\n" + rest)
+    loads.clear()
+    problems = ml.lint_experiment(tree4)
+    assert loads == [f"x-mismatch-{rid}.manifest.json"], loads
+    assert any(f"{rid}: Stored evidence table lacks manifest object(s)" in p for p in problems), problems
+    assert any(f"{rid}: Stored evidence table lists object(s) not in the manifest" in p for p in problems), problems

@@ -24,7 +24,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from . import artifact_manifest as am, evidence_lint as el, matrix as mx, mismatch as mm
+from . import evidence_lint as el, matrix as mx, mismatch as mm
 from .integrity import check_record_header, load_json, sha256_file
 
 REQUIRED_FIELDS = ("Record ID", "Status", "Claim", "Netlist provenance", "Corners run", "Statistical convention",
@@ -38,12 +38,18 @@ def check_record(exp_dir: Path, rec: Path) -> list[str]:
         return problems
     status = fields.get("Status")
     cdir = exp_dir / "campaigns" / rid
-    if el.MANIFEST_CITE_RE.search(fields.get("Links", "")):
+    cite = el.manifest_cite(fields.get("Links", ""))
+    if cite is not None:
         # bytes live in the artifact store: PASS/FAIL cannot be re-derived here (klt artifact
-        # get/verify does that); check the citation, that no copy is also committed, and that the
-        # record's declared corner coverage agrees with the committed manifest (stored_coverage)
-        problems += el.check_stored_summary(rec.read_text(), rid, exp_dir.parent.parent)
-        problems += stored_coverage(fields, rid, exp_dir, exp_dir.parent.parent)
+        # get/verify does that). The Links citation is resolved once, and the manifest it names is
+        # the one both the Stored evidence table and the record's declared corner coverage are
+        # checked against (stored_coverage): another record's manifest cited elsewhere in the text
+        # must not steer either check.
+        data, errs = el.load_cited_manifest(cite, rid, exp_dir.parent.parent)
+        problems += errs
+        if data is not None:  # None: missing or unreadable, reported above
+            problems += el.check_stored_table(rec.read_text(), rid, data)
+            problems += stored_coverage(fields, rid, exp_dir, data)
         if cdir.exists():
             problems.append(f"{rid}: campaigns/{rid}/ is committed but the record cites stored evidence")
         return problems
@@ -89,14 +95,16 @@ def _num_eq(text: str, value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and float(text) == float(value)
 
 
-def stored_coverage(fields: dict, rid: str, exp_dir: Path, repo: Path) -> list[str]:
+def stored_coverage(fields: dict, rid: str, exp_dir: Path, data: dict) -> list[str]:
     """Corner coverage of a stored-citation record, re-derived from committed bytes only.
 
     A stored record's PASS/FAIL cannot be re-derived here (the bytes live in the artifact store),
     but the corners it ran are: the cited manifest is committed and its campaign object names are
     `campaign_stem()` = `<receiver>-<corner>-<kind>`, so the forward membership test
     `<receiver>-<corner>-nominal.request.json` among the entry basenames yields the corner set
-    that actually ran. This fails closed on the same shapes `covered_corners` rejects on the
+    that actually ran. `data` is that manifest -- the one the record's Links citation resolved to,
+    already loaded by the caller (`check_record`), so the table and coverage checks cannot each
+    pick a different citation. This fails closed on the same shapes `covered_corners` rejects on the
     committed path (an empty or unparseable declaration, an id the live mc.json does not declare,
     a duplicate, and a covered corner whose rendered definition differs) plus the shape this check
     exists for: a manifest showing corners the record does not claim to cover. When the manifest's
@@ -107,12 +115,6 @@ def stored_coverage(fields: dict, rid: str, exp_dir: Path, repo: Path) -> list[s
     nothing committed records the frozen corner set (see sim/README.md) — never silently
     claiming full confidence.
     """
-    cite = el.MANIFEST_CITE_RE.search(fields.get("Links", ""))
-    if cite is None:
-        return []  # no citation: check_stored_summary has already reported it
-    data, _ = am.load_manifest(repo / cite.group(1))
-    if data is None:
-        return []  # unusable manifest: already reported
     bad: list[str] = []
     spec = load_json(exp_dir / "testbench" / "mc.json", bad, rid)
     if not isinstance(spec, dict) or spec.get("schema") != mm.SCHEMA:
