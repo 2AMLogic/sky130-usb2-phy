@@ -157,19 +157,97 @@
         "passed": true,
         "local_only": true
       }
-    ]
+    ],
+    "description": "Analog design sources for T1 item 1: the five xschem leaf schematics under design/ and the SPICE netlists derived from them by design/export_netlist.sh. Each netlist's freshness check is design/check_netlist.py, which re-exports the schematic through klt netlist --block and compares it to the committed file after dropping export_netlist.sh's header lines and sch_path and joining '+' continuation lines (klt netlist --check alone reports every file drifted because of those differences). Not in this repo and not listed as sources: the PLL (consumed by pinned reference to 2AMLogic/sky130-pll through reuse.lock.json) and the squelch detector (undecided, DR-0003 Decision 2 pending ratification)."
   },
   "provenance": {
-    "klt_version": "0.8.0",
-    "klayout_version": null,
+    "klt_version": "0.10.0",
+    "klt_git_commit": "9152898a2cde84ba0ec2d95b1053ba3274053108",
+    "klt_reinstall_spec": "klayout-tools==0.10.0",
+    "klayout_version": "0.30.14",
     "pdk": null,
     "deck": null,
     "input": {
-      "path": {
-        "path": "signoff/inventory/item-1-analog-sources.json",
-        "scope": "repo"
-      },
-      "content_hash": "sha256:3e4d1f4d3f5be7651afa5de2298e67c3d9f75d154eee125feb8793a8d0796a94"
+      "paths": [
+        {
+          "path": {
+            "path": "design/differential_driver.sch",
+            "scope": "repo"
+          },
+          "content_hash": "sha256:5e2bfbb1458d38c3ddc0b21269fbb41930c4d08a92dae320a8910e4dc6c7dd03"
+        },
+        {
+          "path": {
+            "path": "design/differential_receiver.sch",
+            "scope": "repo"
+          },
+          "content_hash": "sha256:be73b13f46a72239e282d2e339454481534a542e01937302cc3955010a648677"
+        },
+        {
+          "path": {
+            "path": "design/dplus_pullup.sch",
+            "scope": "repo"
+          },
+          "content_hash": "sha256:0606a61b1c53f6ee7b4fe6b47e1373d5338a72495cf0f9d615e6deef22980374"
+        },
+        {
+          "path": {
+            "path": "design/netlist/differential_driver.spice",
+            "scope": "repo"
+          },
+          "content_hash": "sha256:bed3319d65789db0a7d1a14831e113eb957cd1998d3cc58d4dc539dd5ea2fdd0"
+        },
+        {
+          "path": {
+            "path": "design/netlist/differential_receiver.spice",
+            "scope": "repo"
+          },
+          "content_hash": "sha256:a4e60f1604ced0bd779dd9c848825d7b7fdaab5bd198307e6c10b38a14d784f1"
+        },
+        {
+          "path": {
+            "path": "design/netlist/dplus_pullup.spice",
+            "scope": "repo"
+          },
+          "content_hash": "sha256:b824c18d57e4e493b1b733cf8d3670ef5eada615f2b5f32f2e796ef7170d20e3"
+        },
+        {
+          "path": {
+            "path": "design/netlist/se_receiver_dm.spice",
+            "scope": "repo"
+          },
+          "content_hash": "sha256:3ce8e5cf0d64871e845d11c592035cdee07cc01e18168411c78eb4a26dacfa8d"
+        },
+        {
+          "path": {
+            "path": "design/netlist/se_receiver_dp.spice",
+            "scope": "repo"
+          },
+          "content_hash": "sha256:e4d5d15316be7f26ba3a7dd06727c17537083808e5e96a03604f3e44d6413ef6"
+        },
+        {
+          "path": {
+            "path": "design/se_receiver_dm.sch",
+            "scope": "repo"
+          },
+          "content_hash": "sha256:e7683388c333f549721164f56359ed96feb6574c0540ee83d02070f178e6f316"
+        },
+        {
+          "path": {
+            "path": "design/se_receiver_dp.sch",
+            "scope": "repo"
+          },
+          "content_hash": "sha256:538fd618b0f68aa0a75f107fddeb861951d302de8186206f5cefc821df134025"
+        },
+        {
+          "path": {
+            "path": "signoff/inventory/item-1-analog-sources.json",
+            "scope": "repo"
+          },
+          "content_hash": "sha256:3e4d1f4d3f5be7651afa5de2298e67c3d9f75d154eee125feb8793a8d0796a94"
+        }
+      ],
+      "content_hash": "sha256:9441db2a379962d50c7403e31565699c9cfd2e347f4f29bd16bae8f9a7bd829c"
     }
   }
 }

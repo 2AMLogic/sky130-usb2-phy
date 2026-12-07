@@ -71,7 +71,7 @@ def tree(tmp_path, monkeypatch):
     # Native analog citations (items 3, 4, 11): the cited envelopes, the leaf
     # records dirs (for the latest-record check) and each LVS reference netlist.
     for key in check.NATIVE_CITATIONS:
-        for cite in manifest["evidence"][key]:
+        for cite in native_citations(manifest, key):
             envelope_path = REAL_ROOT / cite["file"]
             shutil.copy(envelope_path, _mk(tmp_path / cite["file"]))
             if envelope_path.name in check.LVS_ENGINES:
@@ -127,6 +127,11 @@ def manifest_for(check):
     return json.loads(check.MANIFEST.read_text())
 
 
+def native_citations(manifest, row):
+    entries = manifest["evidence"][row]
+    return [part for pair in entries for part in pair] if row == "11.analog" else entries
+
+
 def test_attested_item1_fresh_copy_passes(tree):
     check, _ = tree
     assert check.check_attested(manifest_for(check))
@@ -139,6 +144,32 @@ def test_mutating_an_item1_source_fails_the_gate(tree, mutated, capsys):
         handle.write("\n// mutated\n")
     assert not check.check_attested(manifest_for(check))
     assert mutated in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "edit", ["inventory", "missing_binding", "member_hash", "set_hash", "manifest_pin"]
+)
+def test_item1_input_set_must_match_the_tree_and_manifest(tree, edit):
+    check, root = tree
+    manifest = manifest_for(check)
+    inventory, evidence = check.ATTESTED["1.digital"]
+    envelope = json.loads((root / evidence).read_text())
+    binding = envelope["provenance"]["input"]
+    if edit == "inventory":
+        with (root / inventory).open("a") as handle:
+            handle.write(" ")
+    elif edit == "missing_binding":
+        binding["paths"].pop()
+    elif edit == "member_hash":
+        binding["paths"][0]["content_hash"] = binding["paths"][1]["content_hash"]
+    elif edit == "set_hash":
+        binding["content_hash"] = manifest["evidence"]["1.digital"]["content_hash"] = (
+            "sha256:" + "0" * 64
+        )
+    else:
+        manifest["evidence"]["1.digital"]["content_hash"] = "sha256:" + "0" * 64
+    (root / evidence).write_text(json.dumps(envelope))
+    assert not check.check_attested(manifest)
 
 
 def test_item9_inventory_is_complete_for_the_real_tree():
@@ -798,7 +829,7 @@ def test_per_leaf_lvs_engine_selection(tree, capsys):
     refs = {}
     for row in ("4.analog", "11.analog"):
         refs[row] = next(
-            c for c in manifest["evidence"][row]
+            c for c in native_citations(manifest, row)
             if "differential_driver/" in c["file"] and "/lvs-" in c["file"]
         )
     selected = Path(refs["4.analog"]["file"])
@@ -829,6 +860,8 @@ def test_duplicate_lvs_selection_fails(tree, row):
     check, _ = tree
     manifest = manifest_for(check)
     citations = manifest["evidence"][row]
+    if row == "11.analog":
+        citations = citations[0]
     citations.append(next(c for c in citations if "/lvs-" in c["file"]))
     assert not check.check_native_citations(manifest)
 
@@ -836,8 +869,23 @@ def test_duplicate_lvs_selection_fails(tree, row):
 def test_item11_requires_erc_for_each_leaf(tree):
     check, _ = tree
     manifest = manifest_for(check)
-    citations = manifest["evidence"]["11.analog"]
+    citations = manifest["evidence"]["11.analog"][0]
     citations.remove(next(c for c in citations if c["file"].endswith("/erc-supply-report.json")))
+    assert not check.check_native_citations(manifest)
+
+
+def test_item11_rejects_flat_citations(tree):
+    check, _ = tree
+    manifest = manifest_for(check)
+    manifest["evidence"]["11.analog"] = native_citations(manifest, "11.analog")
+    assert not check.check_native_citations(manifest)
+
+
+def test_item11_rejects_lvs_paired_with_another_leafs_erc(tree):
+    check, _ = tree
+    manifest = manifest_for(check)
+    first, second = manifest["evidence"]["11.analog"][:2]
+    first[1], second[1] = second[1], first[1]
     assert not check.check_native_citations(manifest)
 
 

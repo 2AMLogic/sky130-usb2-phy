@@ -122,7 +122,15 @@
     "that path). Row 6-14 is credited from bounds that prove the trim ladder",
     "spans its window, not that a code lands in it, and row 6-08 from a",
     "report whose limit-bearing measurements are 6-04's and 6-05's;",
-    "signoff/README.md's item 5 row discloses both."
+    "signoff/README.md's item 5 row discloses both.",
+    "",
+    "0.10.0 (issue #525) re-attested item 1 on the pinned sky130A PDK.",
+    "Each partition passed all 15 producer checks. The input set now binds",
+    "the inventory and its ten analog or fourteen digital members. Both",
+    "rows grade met, bringing t1_met_count from 9/22 to 11/22. Item 11",
+    "analog cites five per-leaf [ERC, LVS] pairs. All five grade unmet",
+    "with substrate_isolation_undecidable. The ERC specs need measured",
+    "isolation layers or explicit isolation boxes to decide that check."
   ],
   "klt": {
     "package_version": "0.10.0",
