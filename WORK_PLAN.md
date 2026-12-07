@@ -6,7 +6,7 @@ machine-generated and is overwritten wholesale on each update; nothing
 outside the markers is touched by automation.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-07T11:50:39Z (snapshot; compare against live labels)_
+_Generated: 2026-12-07T20:07:40Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -17,13 +17,13 @@ _None._
 
 `loom:very-important` (one counts per workspace); every stage takes these first.
 
-- **#132**: Worker klt tool venv still lacks cocotb_tools: pre-PR gate cannot pass on fleet hosts (recurrence of #94) *(held)*
+- **#116**: Real UTMI physical flow: add stage 2–6 driver and request templates
 
 ## Important
 
 `loom:important`; taken before unlabelled work.
 
-- **#116**: Real UTMI physical flow: add stage 2–6 driver and request templates *(held)*
+_None._
 
 ## Ready
 
@@ -41,7 +41,7 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-- **#542**: Use one item 6 yield-pin resolver for signoff checks and regeneration
+- **#116**: Real UTMI physical flow: add stage 2–6 driver and request templates
 
 ## PRs Awaiting Review
 
@@ -59,7 +59,7 @@ _None._
 
 Issues carrying `loom:curated`.
 
-- **#116**: Real UTMI physical flow: add stage 2–6 driver and request templates *(curated)* *(held)*
+- **#116**: Real UTMI physical flow: add stage 2–6 driver and request templates *(curated)*
 - **#394**: Merge queue: add the merge_group trigger and adapt the PR-metadata gates *(curated)* *(held)*
 - **#404**: T1 item 7 (analog): klt pex report for the differential_driver leaf, then cite all five leaf reports as 7.analog *(curated)* *(held)*
 
@@ -78,7 +78,7 @@ Issues carrying `loom:curated`.
 |------|-------|
 | Operator merge-risk holds | 0 |
 | Very important | 1 |
-| Important | 1 |
+| Important | 0 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
 | In Progress (`loom:building`) | 1 |
 | Held, no other bucket | 7 |
