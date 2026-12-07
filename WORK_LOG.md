@@ -11,6 +11,22 @@ by the Guide triage agent. Newest entries first.
 
 ## Entries
 
+### 2026-12-07
+
+- **PR #536**: chore(signoff): unpin signoff/check.py and flow/check_records.py from the item-10 inventory
+- **PR #534**: refactor(verification): keep UTMI test clock tasks local to the tests that restart them
+- **PR #532**: chore(layout): untrack the leaf-level analog check reports
+- **PR #530**: fix: re-attest design sources and pair power-delivery evidence by leaf
+- **PR #528**: fix: remove the retired worktree:return npm script
+- **PR #527**: feat(signoff): cite the six limit-carrying corner reports store-pinned for item 5
+- **PR #524**: signoff: cite driver and D+ pull-up yield reports store-pinned; re-pin grader to klt 0.10.0
+- **PR #522**: chore(loom): resync installed Loom to v0.20.101
+- **Issue #531** (closed): Keep UTMI test clock tasks local to the tests that restart them
+- **Issue #526** (closed): Remove the gate's own source from the T1 item-10 inventory: 16 of the last 38 re-pins touched nothing but lint edits
+- **Issue #525** (closed): Signoff: recover the two T1 rows the klt 0.10.0 re-pin regraded (item 1 attest provenance, item 11 analog grouped citations)
+- **Issue #458** (closed): T1 item 5 (analog) Part B: re-point the 5.analog citations at the stored limit-carrying envelopes
+- **Issue #331** (closed): T1 item 6 (analog): cite the driver-matching and D+ pull-up klt yield reports in the manifest (6-06, 6-14)
+
 ### 2026-12-05
 
 - **PR #518**: chore(loom): resync installed Loom to v0.20.92
