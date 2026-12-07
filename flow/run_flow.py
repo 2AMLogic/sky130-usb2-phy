@@ -295,6 +295,52 @@ def drc_argv(doc: dict, gds_path: str) -> list[str]:
 
 
 # --------------------------------------------------------------------------
+# Request resolvers for the request-document stages (issue #553)
+# --------------------------------------------------------------------------
+def resolve_par(template: Path, corner: str, netlist: str) -> dict:
+    """Resolve a `klt.place-and-route.request/1` template for one corner.
+
+    Pure: loads a fresh copy of `template` (each driver passes its own) and
+    substitutes exactly two fields -- `pdk.corner` and the synthesized
+    `netlist` the stage chains in. `pdk.sweep_corners` is left exactly as
+    committed: the request asks the built-at-this-corner design to be
+    re-timed across the whole committed matrix in one OpenSTA session. Its
+    per-corner rows are recorded as a cross-check against the separate
+    per-corner `klt sta` run, which is the only way to get per-corner TNS
+    (klayout-tools#1866).
+    """
+    request = load_json(template)
+    request["pdk"]["corner"] = corner
+    request["netlist"] = netlist
+    return request
+
+
+def resolve_sta(template: Path, corner: str, def_path: str) -> dict:
+    """Resolve a `klt.sta.request/1` template for one corner and its routed DEF.
+
+    Pure, like `resolve_par`: substitutes `pdk.corner` and the `def` the stage
+    chains in, nothing else.
+    """
+    request = load_json(template)
+    request["pdk"]["corner"] = corner
+    request["def"] = def_path
+    return request
+
+
+def resolve_lvs(template: Path, layout_netlist: str, reference_netlist: str) -> dict:
+    """Resolve a `klt.lvs.request/1` template with the two chained netlists.
+
+    Pure, like `resolve_par`: substitutes `layout.netlist` (the extracted
+    layout netlist) and `reference.netlist` (the as-built gate-level netlist);
+    the `options.power_connectivity` gate stays exactly as committed.
+    """
+    request = load_json(template)
+    request["layout"]["netlist"] = layout_netlist
+    request["reference"]["netlist"] = reference_netlist
+    return request
+
+
+# --------------------------------------------------------------------------
 # Stages
 # --------------------------------------------------------------------------
 def stage_synthesize(corner: str, work: Path, env: dict[str, str]) -> dict:
@@ -310,25 +356,14 @@ def stage_synthesize(corner: str, work: Path, env: dict[str, str]) -> dict:
 def stage_place_and_route(
     corner: str, work: Path, netlist_path: str, env: dict[str, str]
 ) -> dict:
-    template = load_json(FLOW_DIR / "request-par-utmi_stub.json")
-    request = copy.deepcopy(template)
-    request["pdk"]["corner"] = corner
-    # `pdk.sweep_corners` is left exactly as committed: the request asks the
-    # built-at-this-corner design to be re-timed across the whole committed
-    # matrix in one OpenSTA session. Its per-corner rows are recorded as a
-    # cross-check against the separate per-corner `klt sta` run, which is the
-    # only way to get per-corner TNS (klayout-tools#1866).
-    request["netlist"] = netlist_path
+    request = resolve_par(FLOW_DIR / "request-par-utmi_stub.json", corner, netlist_path)
     path = work / "request-par.json"
     write_json(path, request)
     return run_klt(["place-and-route", path.name], work, env)
 
 
 def stage_sta(corner: str, work: Path, def_path: str, env: dict[str, str]) -> dict:
-    template = load_json(FLOW_DIR / "request-sta-utmi_stub.json")
-    request = copy.deepcopy(template)
-    request["pdk"]["corner"] = corner
-    request["def"] = def_path
+    request = resolve_sta(FLOW_DIR / "request-sta-utmi_stub.json", corner, def_path)
     path = work / "request-sta.json"
     write_json(path, request)
     return run_klt(["sta", path.name], work, env)
@@ -344,10 +379,9 @@ def stage_extract(work: Path, gds_path: str, env: dict[str, str]) -> tuple[dict,
 def stage_lvs(
     work: Path, layout_netlist: str, reference_netlist: str, env: dict[str, str]
 ) -> dict:
-    template = load_json(FLOW_DIR / "request-lvs-utmi_stub.json")
-    request = copy.deepcopy(template)
-    request["layout"]["netlist"] = layout_netlist
-    request["reference"]["netlist"] = reference_netlist
+    request = resolve_lvs(
+        FLOW_DIR / "request-lvs-utmi_stub.json", layout_netlist, reference_netlist
+    )
     path = work / "request-lvs.json"
     write_json(path, request)
     return run_klt(["lvs", path.name], work, env)
