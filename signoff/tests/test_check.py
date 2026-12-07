@@ -113,6 +113,8 @@ def test_fresh_copy_passes(tree):
         "sim/smoke-inverter/testbench/tb.json",  # item 9 analog member
         "README.md",  # item 10 member
         "LICENSE",  # item 10 member
+        "sim/check_records.py",  # item 10 member, kept pinned by #526 option a
+        "sim/harness/append_only.py",  # item 10 member, kept pinned by #526 option a
     ],
 )
 def test_mutating_an_inventoried_file_fails_the_gate(tree, mutated, capsys):
@@ -121,6 +123,26 @@ def test_mutating_an_inventoried_file_fails_the_gate(tree, mutated, capsys):
         handle.write("\n// mutated\n")
     assert not check.check_inventory_members()
     assert mutated in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "unpinned",
+    [
+        "signoff/check.py",  # the gate's own source
+        "flow/check_records.py",  # the flow-side evidence lint
+    ],
+)
+def test_mutating_an_unpinned_gate_source_leaves_the_gate_true(tree, unpinned, capsys):
+    """The gate's own source and flow/check_records.py are deliberately not
+    item-10 members (operator ruling on #526, option a): each re-pin they
+    forced owed a --regen under the pinned grader. Editing either must not
+    stale the inventory, and neither may be named in the gate's output."""
+    check, root = tree
+    shutil.copy(REAL_ROOT / unpinned, _mk(root / unpinned))
+    with (root / unpinned).open("a") as handle:
+        handle.write("\n# mutated\n")
+    assert check.check_inventory_members()
+    assert unpinned not in capsys.readouterr().err
 
 
 def manifest_for(check):
