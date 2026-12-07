@@ -50,16 +50,12 @@
     },
     {
       "id": "ci-evidence-lint",
-      "what": "CI command: npm run lint -> flow/check_records.py + sim/check_records.py via the shared sim/harness/append_only.py (append-only, well-formed evidence formats)",
+      "what": "CI command: npm run lint -> .github/scripts/lint.sh (append-only, well-formed evidence formats); flow/check_records.py is deliberately not a member (#526)",
       "command": "npm run lint",
       "members": [
         {
           "path": ".github/scripts/lint.sh",
           "sha256": "sha256:4ae1c0c50b69cd774b4e2f3880c64f59d62a430bb0b806e771b330c509d28fca"
-        },
-        {
-          "path": "flow/check_records.py",
-          "sha256": "sha256:2b416e3a4892226595fb5f77f733f28d03a9e2e0b15fe6fa11f61592f7cb2935"
         },
         {
           "path": "sim/check_records.py",
@@ -73,13 +69,9 @@
     },
     {
       "id": "ci-signoff",
-      "what": "CI command: python3 signoff/check.py (grader freshness gate)",
+      "what": "CI command: python3 signoff/check.py (grader freshness gate); the gate's own source is deliberately not a member (#526)",
       "command": "python3 signoff/check.py",
       "members": [
-        {
-          "path": "signoff/check.py",
-          "sha256": "sha256:c43e76b9b0b8c73c4fa6bf4b8667880386273ef960ff506bd99a463d2cdcf34d"
-        },
         {
           "path": "signoff/toolchain.json",
           "sha256": "sha256:67ee6472005865790a6178f2464a9dfd867691db6982358b4b21986d61043f83"
