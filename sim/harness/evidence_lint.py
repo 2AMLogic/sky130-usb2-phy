@@ -53,25 +53,38 @@ def check_append_only(repo: Path, base_ref: str) -> list[str]:
     return [f"append-only: {problem}" for problem in problems]
 
 
-def check_stored_summary(text: str, ident: str, repo: Path) -> list[str]:
-    """A record/summary whose bytes live in the artifact store: it must cite a manifest in the repo
-    (by sha256) and its "Stored evidence" table must list exactly the manifest's objects."""
+def manifest_cite(text: str) -> tuple[str, str] | None:
+    """The first manifest citation in `text` as `(repo-relative manifest path, cited sha256)`."""
     m = MANIFEST_CITE_RE.search(text)
-    if not m:
-        return [f"{ident}: no manifest citation (manifests/artifacts/<name>.manifest.json (manifest sha256 `...`))"]
-    path = repo / m.group(1)
+    return (m.group(1), m.group(2)) if m else None
+
+
+def load_cited_manifest(cite: tuple[str, str], ident: str, repo: Path) -> tuple[dict | None, list[str]]:
+    """`(manifest, problems)` for a citation `manifest_cite` returned.
+
+    The cited file must exist under `repo` and hash to the cited sha256. A bad hash or an invalid
+    entry is reported but the entries are still returned, so the caller can check the rest of the
+    record against the one manifest it cites; the manifest is None only when nothing can be read.
+    """
+    path = repo / cite[0]
     if not path.is_file():
-        return [f"{ident}: cited manifest {m.group(1)} is missing"]
+        return None, [f"{ident}: cited manifest {cite[0]} is missing"]
     problems = []
-    if sha256_file(path) != m.group(2):
+    if sha256_file(path) != cite[1]:
         problems.append(f"{ident}: manifest sha256 does not match the one cited")
     data, errs = am.load_manifest(path)
     problems += [f"{ident}: {e}" for e in errs]
     if data is None:
-        return problems
+        return None, problems
+    return data, problems
+
+
+def check_stored_table(text: str, ident: str, data: dict) -> list[str]:
+    """The "Stored evidence" table in `text` must list exactly the manifest `data`'s objects."""
     rows = {(n, int(sz), sh) for n, sz, sh in STORED_ROW_RE.findall(text)}
     stored = {(e.get("name"), e["size"], e["sha256"]) for e in data["entries"] if isinstance(e, dict)
               and "size" in e and "sha256" in e}
+    problems = []
     if not stored <= rows:
         problems.append(f"{ident}: Stored evidence table lacks manifest object(s) "
                         f"{sorted(n or '?' for n, _, _ in stored - rows)[:3]}")
@@ -80,6 +93,18 @@ def check_stored_summary(text: str, ident: str, repo: Path) -> list[str]:
         problems.append(f"{ident}: Stored evidence table lists object(s) not in the manifest "
                         f"{sorted(n for n, _, _ in extra)[:3]}")
     return problems
+
+
+def check_stored_summary(text: str, ident: str, repo: Path) -> list[str]:
+    """A record/summary whose bytes live in the artifact store: it must cite a manifest in the repo
+    (by sha256) and its "Stored evidence" table must list exactly the manifest's objects."""
+    cite = manifest_cite(text)
+    if cite is None:
+        return [f"{ident}: no manifest citation (manifests/artifacts/<name>.manifest.json (manifest sha256 `...`))"]
+    data, problems = load_cited_manifest(cite, ident, repo)
+    if data is None:
+        return problems
+    return problems + check_stored_table(text, ident, data)
 
 
 def check_evidence_dir(cdir: Path, rid: str, record_sha_of_manifest: str | None) -> tuple[list[str], dict | None]:
