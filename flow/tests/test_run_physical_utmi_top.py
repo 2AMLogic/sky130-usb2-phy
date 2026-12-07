@@ -197,6 +197,27 @@ def test_committed_templates_pinned_argv():
     ]
 
 
+# --------------------------------------------------------------------------
+# PAR / STA / LVS requests come from the shared resolvers in run_flow (#553)
+# --------------------------------------------------------------------------
+@pytest.mark.parametrize("corner", CORNERS)
+def test_committed_templates_pinned_requests(corner):
+    par_doc = run_flow.load_json(rp.REQUESTS["place_and_route"])
+    sta_doc = run_flow.load_json(rp.REQUESTS["sta"])
+    lvs_doc = run_flow.load_json(rp.REQUESTS["lvs"])
+    assert rp.resolve_par(corner, "/n.v") == run_flow.resolve_par(
+        rp.REQUESTS["place_and_route"], corner, "/n.v"
+    ) == {**par_doc, "netlist": "/n.v", "pdk": {**par_doc["pdk"], "corner": corner}}
+    assert rp.resolve_sta(corner, "/a.def") == run_flow.resolve_sta(
+        rp.REQUESTS["sta"], corner, "/a.def"
+    ) == {**sta_doc, "def": "/a.def", "pdk": {**sta_doc["pdk"], "corner": corner}}
+    assert rp.resolve_lvs("/a.spice", "/a.v") == run_flow.resolve_lvs(
+        rp.REQUESTS["lvs"], "/a.spice", "/a.v"
+    ) == {**lvs_doc,
+          "layout": {**lvs_doc["layout"], "netlist": "/a.spice"},
+          "reference": {**lvs_doc["reference"], "netlist": "/a.v"}}
+
+
 def test_dry_run_prints_the_committed_extract_and_drc_argv(capsys):
     assert rp.main(["--dry-run", "--corners", "tt_025C_1v80"]) == 0
     out = capsys.readouterr().out

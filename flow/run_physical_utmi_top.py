@@ -35,7 +35,6 @@ still records the stages that did run, and the failure).
 from __future__ import annotations
 
 import argparse
-import copy
 import datetime as dt
 import json
 import os
@@ -103,24 +102,18 @@ def committed_corners() -> list[str]:
 
 
 def resolve_par(corner: str, netlist: str) -> dict:
-    req = copy.deepcopy(run_flow.load_json(REQUESTS["place_and_route"]))
-    req["pdk"]["corner"] = corner  # sweep_corners deliberately left as committed
-    req["netlist"] = netlist
-    return req
+    """PAR request from the real-top template (shared resolver: `run_flow.resolve_par`)."""
+    return run_flow.resolve_par(REQUESTS["place_and_route"], corner, netlist)
 
 
 def resolve_sta(corner: str, def_path: str) -> dict:
-    req = copy.deepcopy(run_flow.load_json(REQUESTS["sta"]))
-    req["pdk"]["corner"] = corner
-    req["def"] = def_path
-    return req
+    """STA request from the real-top template (shared resolver: `run_flow.resolve_sta`)."""
+    return run_flow.resolve_sta(REQUESTS["sta"], corner, def_path)
 
 
 def resolve_lvs(layout_netlist: str, reference_netlist: str) -> dict:
-    req = copy.deepcopy(run_flow.load_json(REQUESTS["lvs"]))
-    req["layout"]["netlist"] = layout_netlist
-    req["reference"]["netlist"] = reference_netlist
-    return req
+    """LVS request from the real-top template (shared resolver: `run_flow.resolve_lvs`)."""
+    return run_flow.resolve_lvs(REQUESTS["lvs"], layout_netlist, reference_netlist)
 
 
 def extract_argv(gds_path: str, output: str) -> list[str]:

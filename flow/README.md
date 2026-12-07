@@ -645,6 +645,17 @@ the real-top driver always writes `<work>/.klt/extract/usb_utmi_top.gate.spice`,
 falls back to the envelope's `netlist_path` when that file is absent, and
 records the invocation JSON.
 
+The PAR, STA and LVS requests are resolved the same way (issue #553):
+`run_flow.resolve_par` / `run_flow.resolve_sta` / `run_flow.resolve_lvs` each
+load a fresh copy of a template and substitute only the corner and the chained
+path(s) — `pdk.corner` + `netlist`, `pdk.corner` + `def`, `layout.netlist` +
+`reference.netlist` — so the committed `pdk.sweep_corners` list and the LVS
+`power_connectivity` options pass through untouched. Each driver feeds the
+resolvers its own template: `run_flow.py`'s stages the stub's
+`request-*-utmi_stub.json`, this driver its `request-*-usb_utmi_top.json`;
+request filenames and stage invocations are unchanged, and this driver keeps
+its static checks, saved runtime requests and envelopes.
+
 ```bash
 python3 flow/run_physical_utmi_top.py --dry-run                       # all six corners
 PDK=sky130A python3 flow/run_physical_utmi_top.py --corners tt_025C_1v80
