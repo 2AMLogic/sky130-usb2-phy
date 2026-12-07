@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -1012,3 +1013,75 @@ def test_pins_only_and_regen_are_mutually_exclusive(tree, capsys):
         check.main(["--pins-only", "--regen"])
     assert excinfo.value.code != 0
     assert "mutually exclusive" in capsys.readouterr().err
+
+
+# --- the pinned grader is a prerequisite for grading and --regen (issue #545)
+
+
+def _klt_stub(bindir: Path, identity: dict, log: Path) -> None:
+    """An executable `klt` in `bindir` that appends every command it receives
+    to `log`, answers `version --format json` with `identity` and refuses
+    everything else."""
+    stub = _mk(bindir / "klt")
+    stub.write_text(
+        f"#!{sys.executable}\n"
+        "import json, sys\n"
+        f"with open({str(log)!r}, 'a') as handle:\n"
+        "    handle.write(json.dumps(sys.argv[1:]) + '\\n')\n"
+        "if sys.argv[1:] == ['version', '--format', 'json']:\n"
+        f"    print(json.dumps({identity!r}))\n"
+        "    sys.exit(0)\n"
+        "sys.exit(2)\n"
+    )
+    stub.chmod(0o755)
+
+
+def _tree_bytes(root: Path) -> dict[str, bytes]:
+    return {
+        str(path.relative_to(root)): path.read_bytes()
+        for path in sorted(root.rglob("*"))
+        if path.is_file()
+    }
+
+
+@pytest.mark.parametrize("mode", [[], ["--regen"]], ids=["default", "regen"])
+def test_a_rejected_grader_stops_the_gate_before_any_regen_or_grading(
+    tree, monkeypatch, tmp_path_factory, capsys, mode
+):
+    """A klt on PATH whose build identity is not the pinned wheel's (here the
+    dangerous case: the same version number, a non-release build) makes
+    main() exit 1 having sent klt nothing but the identity command. No pin
+    is refreshed, nothing is graded, signoff-report.json is left as committed
+    and the re-hash checks do not run either. The stale README.md makes a
+    premature --regen observable even if the grader were never called:
+    refresh_anchored would re-hash it into the item-10 inventory."""
+    check, root = tree
+    bindir = tmp_path_factory.mktemp("klt-stub")
+    log = bindir / "commands.log"
+    _klt_stub(
+        bindir,
+        {
+            "package_version": check.GRADER_PACKAGE_VERSION,
+            "git_tag": None,
+            "is_release": False,
+        },
+        log,
+    )
+    monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ.get('PATH', '')}")
+    with (root / "README.md").open("a") as handle:
+        handle.write("\n")
+    before = _tree_bytes(root)
+
+    assert check.main(mode) == 1
+
+    err = capsys.readouterr().err
+    assert "the klt on PATH is not the pinned grading build" in err
+    after = _tree_bytes(root)
+    assert after == before, sorted(
+        name for name in after.keys() | before.keys() if after.get(name) != before.get(name)
+    )
+    assert [json.loads(line) for line in log.read_text().splitlines()] == [
+        ["version", "--format", "json"]
+    ]
+    assert "changed since the inventory was taken" not in err
+    assert "no longer matches" not in err

@@ -194,7 +194,8 @@ the attestations. For the hand-written envelopes, `check.py` re-hashes
   `is_release: true`), because same-version git snapshots have been
   observed to grade differently (klayout-tools#2216). This is why the CI
   job `pip install`s the pin instead of trusting whatever `klt` a runner
-  has.
+  has. A rejected grader stops the gate before any pin is refreshed or any
+  grading runs (see [How to re-run the grading](#how-to-re-run-the-grading)).
 
 ## Refresh the item 1 attestations
 
@@ -330,24 +331,24 @@ pytest install and ignores user site-packages, so it works precisely
 where the wrapper form cannot (measured end to end on a fleet worker,
 2026-11-16, issue #349).
 
-**Recognise a *wrong* grader before believing any output.** There are three
-ways to get a confidently-wrong result here, and the checker's own FAIL text
-warns about none of them:
+**Recognise a *wrong* grader before believing any output.** The checker
+stops at a rejected grader (issue #545): with a non-pinned `klt` on `PATH`,
+`python3 signoff/check.py` prints the identity FAIL, exits 1, and neither
+runs `klt signoff` nor compares the report against the wrong grader's
+output. `--regen` stops the same way, *before* refreshing a pin or writing
+`signoff-report.json`, so a rejected grader can neither overwrite the
+report of record nor re-hash a stale inventory. Until #545 the gate fell
+through instead: the default run printed a second FAIL,
+`signoff/signoff-report.json no longer matches what the current tree grades
+to`, that read exactly like evidence rot on a clean tree, and `--regen` wrote
+the report regardless of the pin verdict — a same-version git snapshot is
+known to grade differently from the registry wheel
+([klayout-tools#2216](https://github.com/2AMLogic/klayout-tools/issues/2216)).
+To look at the evidence under a rejected grader, use
+`python3 signoff/check.py --pins-only`, which needs no `klt`. Two ways to
+get a confidently-wrong result remain, and the checker's own FAIL text warns
+about neither of them:
 
-- **The false-drift trap — the one that manufactures a defect report.** With a
-  non-pinned `klt` on `PATH`, `python3 signoff/check.py` emits *two* FAILs:
-  the expected `the klt on PATH is not the pinned grading build`, **and**
-  `signoff/signoff-report.json no longer matches what the current tree grades
-  to`, itemised to the row level. That second FAIL reads exactly like evidence
-  rot in this repository, and it is not: `main()` runs `check_toolchain_pin()`
-  and still falls through to the drift check on the wrong grader's output, and
-  a same-version git snapshot is known to grade differently from the registry
-  wheel ([klayout-tools#2216](https://github.com/2AMLogic/klayout-tools/issues/2216)).
-  Re-run inside the venv before believing any drift — and **never
-  `python3 signoff/check.py --regen` from a failed identity check**:
-  `--regen` writes `signoff-report.json` regardless of the pin verdict, so
-  running it under the wrong grader commits that grader's verdict as the
-  report of record.
 - **`uvx --from "klayout-tools==$VER" klt …` alone does not satisfy the
   gate.** The checker resolves the grader through `PATH` only —
   `shutil.which("klt")` and the `klt version --format json` subprocess inside
