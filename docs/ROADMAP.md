@@ -73,8 +73,11 @@ partition and "6 of 22"; the report is current.
 3. **Item 5 (analog): declare the analog row set and cite the committed corner
    envelopes.** Done when `signoff/block-manifest.json` carries
    `spec_rows."5.analog"`, cites the newest passing 45-point `klt sim`
-   envelopes under `sim/*/corners/`, declares the rows with no evidence as
-   gaps, and 5 analog no longer reads `no_evidence` (it stays `unmet`).
+   envelopes (the zero-limit 2026-10-20 records under `sim/*/corners/` for
+   #280; since #458 the limit-carrying records, committed store-pinned under
+   `signoff/evidence/item5-corner-envelopes/`), declares the rows with no
+   evidence as gaps, and 5 analog no longer reads `no_evidence` (it stays
+   `unmet`).
 4. **Item 7 (analog): first `klt pex` report on one leaf.** Done when a
    committed `klt pex` report for `differential_receiver` gives the
    schematic-versus-extracted delta for its section 6 rows, with a record under
