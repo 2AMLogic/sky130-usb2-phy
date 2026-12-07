@@ -77,7 +77,7 @@ all three leaves stays byte-identical (#336).
 | `request-lvs.json` | `klt lvs` request (`klayout-runset`, the PDK's own `sky130.lvs`). Repo-relative paths and a `$PDK_ROOT` placeholder; `run_checks.py` writes the absolute copy. |
 | `request-lvs-curated.json` | Standalone curated sky130 LVS request against the design netlist. Paths resolve from the leaf directory. |
 | `erc-supply-spec.json` | `klt erc` supply spec: supply nets, `ties[]`, the resistor `devices[]` carve-out. Every field is justified in its `_comment`. |
-| `drc-report.json`, `drc-native-report.json`, `lvs-report.json`, `lvs-curated-baseline-report.json`, `lvs-curated-report.json`, `erc-supply-report.json` | `klt`'s own JSON, verbatim, from the last `run_checks.py` run. The frozen copy that evidence cites lives under `flow/analog-layout-<block>/artifacts/<record-id>/`. |
+| `drc-report.json`, `drc-native-report.json`, `lvs-report.json`, `lvs-curated-baseline-report.json`, `lvs-curated-report.json`, `erc-supply-report.json` | `klt`'s own JSON, verbatim, from the last `run_checks.py` run, written into the leaf directory and untracked (`.gitignore`; a fresh clone has none). The committed copy is the one `--record` freezes under `flow/analog-layout-<block>/artifacts/<record-id>/`. |
 | `run_checks.py` | Runs `gen.py --check`, both DRC decks, runset and curated LVS, and ERC through `klt`; `--record` mints the append-only record (see `flow/README.md`, "Analog layout records"). |
 
 ```bash

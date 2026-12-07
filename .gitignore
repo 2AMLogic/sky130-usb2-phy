@@ -15,6 +15,10 @@ sim/build/
 # evidence is flow/smoke-utmi_stub/ and layout/, never these.
 flow/build/
 flow/.klt/
+# layout/analog/<block>/run_checks.py's per-leaf working reports, overwritten in
+# place on every run. The committed evidence is the copy --record freezes under
+# flow/analog-layout-<block>/artifacts/<record-id>/, never these.
+layout/analog/*/*-report.json
 # klt functional-verification scratch (created by npm run check:ci)
 verification/.klt/
 # local klt install, created by the setup script
