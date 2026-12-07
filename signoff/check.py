@@ -1132,6 +1132,40 @@ def item5_corner_pin(root: Path, cite: dict) -> tuple[str | None, str]:
     return pin, ""
 
 
+def _check_analog_rows(
+    manifest: dict, key: str, rows_file: str, root: Path
+) -> tuple[dict, list, bool] | None:
+    """The analog row set declared under ``spec_rows.<key>`` is bound to its
+    rows file -- the one implementation both analog items share.
+
+    The rows file records the spec markdown's hash, which is re-hashed here
+    (:func:`_check_spec_hash`), and the manifest's declared ids must equal the
+    file's. That comparison is of sorted lists, not sets: a duplicated id on
+    either side is a mismatch, where a set comparison would let it through.
+
+    Returns ``(spec, ids, ok)``: the parsed rows file, its row ids and whether
+    the row set is bound. A caller gets the ids even after a mismatch so it
+    can still judge its citations against them. ``None`` means the rows file
+    is unreadable and there is nothing to judge against.
+    """
+    try:
+        spec = json.loads((root / rows_file).read_text())
+    except (OSError, ValueError) as exc:
+        fail(f"item {key.replace('.', ' (')}): rows file unreadable ({exc})")
+        return None
+    ok = _check_spec_hash(spec, rows_file, root, "analog")
+    ids = sorted(r.get("id") for r in spec.get("rows", []))
+    declared = sorted(r.get("id") for r in (manifest.get("spec_rows") or {}).get(key, []))
+    if declared != ids:
+        fail(
+            f"signoff/block-manifest.json: spec_rows.{key} must equal the "
+            f"rows of {rows_file}; missing {sorted(set(ids) - set(declared))}, "
+            f"extra {sorted(set(declared) - set(ids))}"
+        )
+        ok = False
+    return spec, ids, ok
+
+
 def check_item6_analog(manifest: dict, root: Path | None = None) -> bool:
     """The item-6 analog row set and its yield citations are bound to the tree.
 
@@ -1162,23 +1196,10 @@ def check_item6_analog(manifest: dict, root: Path | None = None) -> bool:
       `content_hash` must equal that entry's recorded sha256.
     """
     root = root or REPO_ROOT
-    try:
-        spec = json.loads((root / ITEM6_ANALOG_SPEC).read_text())
-    except (OSError, ValueError) as exc:
-        fail(f"item 6 (analog): rows file unreadable ({exc})")
+    rows = _check_analog_rows(manifest, ITEM6_ANALOG_KEY, ITEM6_ANALOG_SPEC, root)
+    if rows is None:
         return False
-    ok = _check_spec_hash(spec, ITEM6_ANALOG_SPEC, root, "analog")
-    spec_ids = sorted(r.get("id") for r in spec.get("rows", []))
-    declared = sorted(
-        r.get("id") for r in (manifest.get("spec_rows") or {}).get(ITEM6_ANALOG_KEY, [])
-    )
-    if declared != spec_ids:
-        fail(
-            f"signoff/block-manifest.json: spec_rows.{ITEM6_ANALOG_KEY} must equal the "
-            f"rows of {ITEM6_ANALOG_SPEC}; missing {sorted(set(spec_ids) - set(declared))}, "
-            f"extra {sorted(set(declared) - set(spec_ids))}"
-        )
-        ok = False
+    spec, spec_ids, ok = rows
     citations = (manifest["evidence"].get(ITEM6_ANALOG_KEY)) or []
     if not isinstance(citations, list) or not citations:
         fail(f"signoff/block-manifest.json: {ITEM6_ANALOG_KEY} must cite the committed klt yield reports")
@@ -1285,23 +1306,10 @@ def check_item5_analog(manifest: dict, root: Path | None = None) -> bool:
     identical to the stored verdict through its committed store manifest.
     """
     root = root or REPO_ROOT
-    try:
-        spec = json.loads((root / ITEM5_ANALOG_SPEC).read_text())
-    except (OSError, ValueError) as exc:
-        fail(f"item 5 (analog): rows file unreadable ({exc})")
+    rows = _check_analog_rows(manifest, ITEM5_ANALOG_KEY, ITEM5_ANALOG_SPEC, root)
+    if rows is None:
         return False
-    ok = _check_spec_hash(spec, ITEM5_ANALOG_SPEC, root, "analog")
-    spec_ids = sorted(r.get("id") for r in spec.get("rows", []))
-    declared = sorted(
-        r.get("id") for r in (manifest.get("spec_rows") or {}).get(ITEM5_ANALOG_KEY, [])
-    )
-    if declared != spec_ids:
-        fail(
-            f"signoff/block-manifest.json: spec_rows.{ITEM5_ANALOG_KEY} must equal the "
-            f"rows of {ITEM5_ANALOG_SPEC}; missing {sorted(set(spec_ids) - set(declared))}, "
-            f"extra {sorted(set(declared) - set(spec_ids))}"
-        )
-        ok = False
+    spec, spec_ids, ok = rows
     citations = (manifest["evidence"].get(ITEM5_ANALOG_KEY)) or []
     if not isinstance(citations, list) or not citations:
         fail(f"signoff/block-manifest.json: {ITEM5_ANALOG_KEY} must cite the committed klt sim corner reports")

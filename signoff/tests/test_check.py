@@ -748,6 +748,37 @@ def test_a_row_set_mismatch_fails_the_item5_analog_gate(tree, edit, capsys):
     assert "must equal the rows" in err or "undeclared" in err
 
 
+# Both analog items bind their declared row set to its rows file through one
+# shared validation (_check_analog_rows); these pin it for both callers.
+
+@pytest.mark.parametrize("item", ["5", "6"])
+def test_a_duplicated_declared_row_fails_the_analog_gate(tree, item, capsys):
+    """The declared ids are compared as a sorted list, not a set: a repeated
+    id leaves the set equal and must still be a mismatch."""
+    check, root = tree
+    path = root / "signoff" / "block-manifest.json"
+    manifest = json.loads(path.read_text())
+    declared = manifest["spec_rows"][getattr(check, f"ITEM{item}_ANALOG_KEY")]
+    declared.append(dict(declared[-1]))
+    path.write_text(json.dumps(manifest))
+    assert not getattr(check, f"check_item{item}_analog")(_manifest(root), root)
+    err = capsys.readouterr().err
+    assert "must equal the rows" in err
+    assert "missing [], extra []" in err
+
+
+@pytest.mark.parametrize("item", ["5", "6"])
+def test_an_unreadable_rows_file_fails_the_analog_gate(tree, item, capsys):
+    """With no rows file there is nothing to judge citations against: the
+    check reports the file and stops rather than grading against no rows."""
+    check, root = tree
+    (root / getattr(check, f"ITEM{item}_ANALOG_SPEC")).unlink()
+    assert not getattr(check, f"check_item{item}_analog")(_manifest(root), root)
+    err = capsys.readouterr().err
+    assert "rows file unreadable" in err
+    assert "undeclared" not in err
+
+
 @pytest.mark.skipif(shutil.which("klt") is None, reason="klt not on PATH")
 def test_grader_grades_the_committed_item5_citations_offline(tree):
     """The committed manifest's six item-5 citations grade from the tree
