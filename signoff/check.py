@@ -21,7 +21,9 @@ alone cannot cover all of them:
    --format json` reports: `git_tag`/`is_release`). Under the same version
    number, a git snapshot or a full-repo install can grade differently --
    observed live for 0.5.0 (klayout-tools#2216) -- and the committed report
-   is only byte-reproducible with the distribution it was graded with.
+   is only byte-reproducible with the distribution it was graded with. A
+   rejected grader stops the gate here, before any pin is refreshed or any
+   grading runs; `--pins-only` is the grader-free diagnostic.
 2. **Hand-rolled evidence is self-consistent.** A generic evidence envelope
    (`"kind": "generic"`) is written by hand, and so is the `content_hash`
    inside it. `klt signoff` compares the manifest's pin against *the
@@ -1468,9 +1470,15 @@ def main(argv: list[str] | None = None) -> int:
                 "`python3 signoff/check.py --pins-only`"
             )
             return 1
-        ok = check_toolchain_pin()
-    else:
-        ok = True
+        if not check_toolchain_pin():
+            fail(
+                "stopped before regenerating or grading: the pinned released "
+                "wheel is a prerequisite for both, so no pin was refreshed, "
+                "nothing was graded and nothing was written.\n"
+                "     For grader-free evidence diagnostics run "
+                "`python3 signoff/check.py --pins-only`"
+            )
+            return 1
 
     manifest = load_manifest()
 
@@ -1495,7 +1503,7 @@ def main(argv: list[str] | None = None) -> int:
             print_pins_refresh_recipe()
         return 0 if ok else 1
 
-    ok = run_rehash_checks(manifest) and ok
+    ok = run_rehash_checks(manifest)
 
     stdout, report, ran = run_grader()
     if not ran:
