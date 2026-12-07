@@ -60,50 +60,62 @@
     ],
     "5.analog": [
       {
-        "file": "sim/driver-static/corners/20261020-194710-ca4a45a/report.json",
-        "content_hash": "sha256:78ee45f178163444d061f0a3e00e7b573508cd0368be1319bf2f51fd64a2e76c",
+        "file": "signoff/evidence/item5-corner-envelopes/driver-static-20261120-231636-18ee366.report.json",
+        "content_hash": "sha256:2f870ee38ae59b917053efc6dd28a1e12babed8d66ff991638535bcfe5743845",
         "rows": [
           "6-04",
           "6-05",
           "6-08"
-        ]
+        ],
+        "artifact_manifest": "manifests/artifacts/driver-static-20261120-231636-18ee366.manifest.json",
+        "artifact_member": "driver-static/20261120-231636-18ee366/report.json"
       },
       {
-        "file": "sim/driver-signal-quality/corners/20261020-181618-ca4a45a/report.json",
-        "content_hash": "sha256:f67db3ea4da3a77a5ce1f7560341934faecdd7fd86c2a11c4be86a28b35d403c",
+        "file": "signoff/evidence/item5-corner-envelopes/driver-signal-quality-20261122-153200-e260498.report.json",
+        "content_hash": "sha256:eec09714b6021b042a0c9f8c97e14346403580f529045be43f89bcb88d18aa35",
         "rows": [
           "6-06",
           "6-07"
-        ]
+        ],
+        "artifact_manifest": "manifests/artifacts/driver-signal-quality-20261122-153200-e260498.manifest.json",
+        "artifact_member": "driver-signal-quality/20261122-153200-e260498/report.json"
       },
       {
-        "file": "sim/diff-receiver-sensitivity/corners/20261020-172719-ca4a45a/report.json",
-        "content_hash": "sha256:235437a64f2153f3600516d3f9489483abac7e7d29ebc514c0c4cc57f6dd7f53",
+        "file": "signoff/evidence/item5-corner-envelopes/diff-receiver-sensitivity-20261123-010210-c05f5e3.report.json",
+        "content_hash": "sha256:ce5d574d8c198942f294dfa3758acce029edc3c315a89c28a8ac26c77ac20199",
         "rows": [
           "6-09",
           "6-10"
-        ]
+        ],
+        "artifact_manifest": "manifests/artifacts/diff-receiver-sensitivity-20261123-010210-c05f5e3.manifest.json",
+        "artifact_member": "diff-receiver-sensitivity/20261123-010210-c05f5e3/report.json"
       },
       {
-        "file": "sim/se-receiver-dp-thresholds/corners/20261020-204606-ea63f5c/report.json",
-        "content_hash": "sha256:a361773e62c335d6b152462eb5dfa1e58b377c0a578dd82a3c9c5302082e6a22",
+        "file": "signoff/evidence/item5-corner-envelopes/se-receiver-dp-thresholds-20261123-021027-1a917d6.report.json",
+        "content_hash": "sha256:3ecab9c696ba521515c5d1a957602a6fd028d45f0934cf43609b373935d25e91",
         "rows": [
           "6-11"
-        ]
+        ],
+        "artifact_manifest": "manifests/artifacts/se-receiver-dp-thresholds-20261123-021027-1a917d6.manifest.json",
+        "artifact_member": "se-receiver-dp-thresholds/20261123-021027-1a917d6/report.json"
       },
       {
-        "file": "sim/se-receiver-dm-thresholds/corners/20261020-202908-ea63f5c/report.json",
-        "content_hash": "sha256:b4db535f264bd56ef89538ec7bae6be2f018267e18b569442fabdf08061d4930",
+        "file": "signoff/evidence/item5-corner-envelopes/se-receiver-dm-thresholds-20261123-021301-1a917d6.report.json",
+        "content_hash": "sha256:08098f1c4b605f57fd9edc2bb9c6d8dddc5395645255202bc4a6033e50a77943",
         "rows": [
           "6-11"
-        ]
+        ],
+        "artifact_manifest": "manifests/artifacts/se-receiver-dm-thresholds-20261123-021301-1a917d6.manifest.json",
+        "artifact_member": "se-receiver-dm-thresholds/20261123-021301-1a917d6/report.json"
       },
       {
-        "file": "sim/dplus-pullup-tolerance/corners/20261020-174332-ca4a45a/report.json",
-        "content_hash": "sha256:beb6c6d7ee657eba05e9bcc53f21b3850dd74033e57cfd4c34e25220c9d22821",
+        "file": "signoff/evidence/item5-corner-envelopes/dplus-pullup-tolerance-20261123-021530-1a917d6.report.json",
+        "content_hash": "sha256:37910a13760838517c95975d3b02dbc032c1e2b1efb05baf97ca7e500a9266c2",
         "rows": [
           "6-14"
-        ]
+        ],
+        "artifact_manifest": "manifests/artifacts/dplus-pullup-tolerance-20261123-021530-1a917d6.manifest.json",
+        "artifact_member": "dplus-pullup-tolerance/20261123-021530-1a917d6/report.json"
       }
     ],
     "11.analog": [
@@ -158,7 +170,7 @@
     },
     "10": {
       "file": "signoff/evidence/item-10-hygiene.json",
-      "content_hash": "sha256:83c4c67696ae896fab1f16aaab03adea94d78404f25b647e622ef0d3889c6a33"
+      "content_hash": "sha256:6b9742233f005eba838a359fe16d81cba1689d3f7c11bc380061f17e12a9cf4d"
     },
     "6.digital": {
       "not_applicable": {
@@ -213,6 +225,96 @@
         "content_hash": "sha256:39eac0ba5ca7baddbb88cb5b30b729e44711731cee8a1c94fffca01a2c7ce549",
         "rows": [
           "6-11"
+        ]
+      },
+      {
+        "file": "signoff/evidence/item6-driver-pullup-store-pinned/match-tt.yield.json",
+        "artifact_manifest": "manifests/artifacts/driver-matching-mismatch-20261115-040553-f76df63.manifest.json",
+        "artifact_member": "driver-matching-mismatch/20261115-040553-f76df63/match-tt.samples.json",
+        "content_hash": "sha256:cc8d3576ee073228d5719f22369c2c123d15afe9381b4cf22804e18dfff7d89b",
+        "rows": [
+          "6-06"
+        ]
+      },
+      {
+        "file": "signoff/evidence/item6-driver-pullup-store-pinned/xover-tt.yield.json",
+        "artifact_manifest": "manifests/artifacts/driver-matching-mismatch-20261115-040553-f76df63.manifest.json",
+        "artifact_member": "driver-matching-mismatch/20261115-040553-f76df63/xover-tt.samples.json",
+        "content_hash": "sha256:9bf2bde8413a4f5fa59481cc5ce8c46d967142e32533c27c868996b9095b94b3",
+        "rows": [
+          "6-06"
+        ]
+      },
+      {
+        "file": "signoff/evidence/item6-driver-pullup-store-pinned/match-sf40v36.yield.json",
+        "artifact_manifest": "manifests/artifacts/driver-matching-mismatch-20261115-064022-f76df63.manifest.json",
+        "artifact_member": "driver-matching-mismatch/20261115-064022-f76df63/match-sf40v36.samples.json",
+        "content_hash": "sha256:4707b55b1c8ec4aedd66d6b316970d0100f993a36e67cb6f618aab893359c19a",
+        "rows": [
+          "6-06"
+        ]
+      },
+      {
+        "file": "signoff/evidence/item6-driver-pullup-store-pinned/xover-sf40v36.yield.json",
+        "artifact_manifest": "manifests/artifacts/driver-matching-mismatch-20261115-064022-f76df63.manifest.json",
+        "artifact_member": "driver-matching-mismatch/20261115-064022-f76df63/xover-sf40v36.samples.json",
+        "content_hash": "sha256:de7322214f3047799491b20dfe65137ae7cd37b8cb8d9ffdfaa4054a825ec32e",
+        "rows": [
+          "6-06"
+        ]
+      },
+      {
+        "file": "signoff/evidence/item6-driver-pullup-store-pinned/match-fs100v30.yield.json",
+        "artifact_manifest": "manifests/artifacts/driver-matching-mismatch-20261115-141134-38bdad2.manifest.json",
+        "artifact_member": "driver-matching-mismatch/20261115-141134-38bdad2/match-fs100v30.samples.json",
+        "content_hash": "sha256:f0cd7f0505697f7610b02d99f9375c8c806256c98096400c3167d47b3d8371e8",
+        "rows": [
+          "6-06"
+        ]
+      },
+      {
+        "file": "signoff/evidence/item6-driver-pullup-store-pinned/xover-fs100v30.yield.json",
+        "artifact_manifest": "manifests/artifacts/driver-matching-mismatch-20261115-141134-38bdad2.manifest.json",
+        "artifact_member": "driver-matching-mismatch/20261115-141134-38bdad2/xover-fs100v30.samples.json",
+        "content_hash": "sha256:6316ddb4f63ab8fe684a9452a6109d899a049b3c8d70dd94086d214dffca96ed",
+        "rows": [
+          "6-06"
+        ]
+      },
+      {
+        "file": "signoff/evidence/item6-driver-pullup-store-pinned/match-fs100v36.yield.json",
+        "artifact_manifest": "manifests/artifacts/driver-matching-mismatch-20261115-172039-45b6298.manifest.json",
+        "artifact_member": "driver-matching-mismatch/20261115-172039-45b6298/match-fs100v36.samples.json",
+        "content_hash": "sha256:9357874a5f316af69d6f276e3d29f909e4849cf4de311da5951f0bf6a11e6073",
+        "rows": [
+          "6-06"
+        ]
+      },
+      {
+        "file": "signoff/evidence/item6-driver-pullup-store-pinned/xover-fs100v36.yield.json",
+        "artifact_manifest": "manifests/artifacts/driver-matching-mismatch-20261115-172039-45b6298.manifest.json",
+        "artifact_member": "driver-matching-mismatch/20261115-172039-45b6298/xover-fs100v36.samples.json",
+        "content_hash": "sha256:a0f0f21b1e52c823ae80f821691d7038cecb1728a748a4aceec2df69b3b83c26",
+        "rows": [
+          "6-06"
+        ]
+      },
+      {
+        "file": "signoff/evidence/item6-driver-pullup-store-pinned/pu-tt.yield.json",
+        "artifact_manifest": "manifests/artifacts/dplus-pullup-mismatch-20261029-123112-2573ff3.manifest.json",
+        "artifact_member": "dplus-pullup-mismatch/20261029-123112-2573ff3/pu-tt.samples.json",
+        "content_hash": "sha256:2428d1cec718b5cf729d7f573eab7028936e76d77c8973749b6ecd01325e7c59",
+        "rows": [
+          "6-14"
+        ]
+      },
+      {
+        "file": "signoff/evidence/item6-driver-pullup-store-pinned/pu-binding.yield.json",
+        "artifact_manifest": "manifests/artifacts/dplus-pullup-mismatch-20261029-123112-2573ff3.manifest.json",
+        "artifact_member": "dplus-pullup-mismatch/20261029-123112-2573ff3/pu-binding.samples.json",
+        "content_hash": "sha256:045ffba6e1111ee446fc1111691dc03d4e86a2c3e8be2816dd600dcef62c9c77",
+        "rows": [
+          "6-14"
         ]
       }
     ]

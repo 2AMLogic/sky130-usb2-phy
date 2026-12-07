@@ -9,7 +9,7 @@
       "members": [
         {
           "path": "README.md",
-          "sha256": "sha256:0e70e431e62ae9e8e399612e1a9d7fe20cfc758a3624d4e6a33ab567d929dc5b"
+          "sha256": "sha256:8358e8875a393b5c4f222d3967d2205302a88354cb6de856f6c797e3378373c4"
         }
       ]
     },
@@ -29,7 +29,7 @@
       "members": [
         {
           "path": ".github/workflows/ci.yml",
-          "sha256": "sha256:db2e8de627cd92ff265b06796d6d24aac753ef36d78a79b0e51f6d00147f3c74"
+          "sha256": "sha256:bdbaf39204c302dc0df30c8d9a7da2b3a547c19890fd6d84fae1e35c542739ff"
         }
       ]
     },
@@ -78,11 +78,11 @@
       "members": [
         {
           "path": "signoff/check.py",
-          "sha256": "sha256:95f31f43634a43f7f4708c7741873d1abfccb4200dd757d688784935f63052dd"
+          "sha256": "sha256:29bd0d4e88f0403f9a6474919a7fc4e8b46e436f362aeae6e15a3c0a35f25410"
         },
         {
           "path": "signoff/toolchain.json",
-          "sha256": "sha256:3eed46dc284ffe993a9cd86bbcc86e91b5c61b25ea882cf5f90a9a2d5eca75da"
+          "sha256": "sha256:b1ad34b59c28db20aee5b8065533d6804fa4640220adcdff39a9707c54a29825"
         }
       ]
     }

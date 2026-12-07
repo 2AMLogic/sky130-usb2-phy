@@ -57,7 +57,7 @@ pull-up, and a digital UTMI layer.
   leaves now have committed layout: the GDS streams and their generators are
   pinned by hash (T1 item 2.analog reads `pass`), and each leaf's latest
   frozen record reads DRC `clean`, PDK-runset LVS `match` and supply-ERC `clean_partial`.
-  Of those three checks, DRC is signed off: the pinned grader (klt 0.9.2)
+  Of those three checks, DRC is signed off: the pinned grader (klt 0.10.0)
   carries
   [klayout-tools#5044](https://github.com/2AMLogic/klayout-tools/issues/5044)
   (fixed upstream 2026-11-06), so the five leaves' clean reports grade as a

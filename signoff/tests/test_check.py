@@ -8,6 +8,7 @@ real tree is never mutated.
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import shutil
@@ -50,13 +51,23 @@ def tree(tmp_path, monkeypatch):
                 shutil.copy(REAL_ROOT / entry["path"], dest)
     manifest = json.loads((REAL_ROOT / "signoff" / "block-manifest.json").read_text())
     for cite in manifest["evidence"][check.ITEM6_ANALOG_KEY]:
+        shutil.copy(REAL_ROOT / cite["file"], _mk(tmp_path / cite["file"]))
+        if cite.get("artifact_manifest"):
+            # Store-pinned: the samples bytes stay in the fleet store, so only
+            # the committed store manifest is copied, for the offline pin.
+            rel = cite["artifact_manifest"]
+            shutil.copy(REAL_ROOT / rel, _mk(tmp_path / rel))
+            continue
         report = REAL_ROOT / cite["file"]
-        for src in (report, report.parent / json.loads(report.read_text())["samples"]):
-            shutil.copy(src, _mk(tmp_path / src.relative_to(REAL_ROOT)))
-    # Item-5 analog citations: the corner reports are pinned directly (no
-    # companion samples document), so only the report itself is copied.
+        samples = report.parent / json.loads(report.read_text())["samples"]
+        shutil.copy(samples, _mk(tmp_path / samples.relative_to(REAL_ROOT)))
+    # Item-5 analog citations: store-pinned corner reports (issue #458). The
+    # verdict envelope is committed and copied; the rest of each run stays in
+    # the fleet store, so only its committed store manifest is copied beside it.
     for cite in manifest["evidence"][check.ITEM5_ANALOG_KEY]:
         shutil.copy(REAL_ROOT / cite["file"], _mk(tmp_path / cite["file"]))
+        rel = cite["artifact_manifest"]
+        shutil.copy(REAL_ROOT / rel, _mk(tmp_path / rel))
     # Native analog citations (items 3, 4, 11): the cited envelopes, the leaf
     # records dirs (for the latest-record check) and each LVS reference netlist.
     for key in check.NATIVE_CITATIONS:
@@ -242,90 +253,112 @@ def test_a_row_set_mismatch_fails_the_item6_analog_gate(tree, edit, capsys):
     assert "must equal the rows" in err or "undeclared" in err
 
 
-# --- store-resolved item-6 citations (issue #331) ---------------------------
+# --- store-pinned item-6 citations (issue #331) -----------------------------
 #
-# The driver-matching and pull-up yield bytes live in the artifact store; a
-# citation resolves them through a committed manifests/artifacts/*.manifest.json
-# and pins the paired samples entry's recorded sha256. All store-shape tests
-# run offline: check.py's store path never reads yield bytes, only the store
-# manifest's entries.
+# The driver-matching and pull-up reports are committed, but their samples
+# documents live in the fleet artifact store: a citation pins the samples
+# entry's recorded sha256 through a committed manifests/artifacts/*.manifest.json
+# (klayout-tools#5963). All store-shape tests run offline and write no samples
+# bytes -- the shape's whole point is that none are needed.
 
 STORE_RECORD = "bench/20261115-000000-abc1234"
-STORE_YIELD_SHA = "a" * 64
 STORE_SAMPLES_SHA = "b" * 64
+STORE_MANIFEST = "manifests/artifacts/bench-20261115-000000-abc1234.manifest.json"
+STORE_MEMBER = f"{STORE_RECORD}/m-tt.samples.json"
+STORE_YIELD_MEMBER = f"{STORE_RECORD}/m-tt.yield.json"
+STORE_ENVELOPE = "signoff/evidence/bench/m-tt.yield.json"
+STORE_ENVELOPE_TEXT = json.dumps({"samples": "m-tt.samples.json", "status": "pass"}) + "\n"
+
+
+def _sha(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _store_entries(yield_sha: str | None = None) -> list[dict]:
+    return [
+        {"sha256": yield_sha or _sha(STORE_ENVELOPE_TEXT), "size": 10, "name": STORE_YIELD_MEMBER},
+        {"sha256": STORE_SAMPLES_SHA, "size": 10, "name": STORE_MEMBER},
+    ]
 
 
 def _add_store_manifest(
     root: Path,
-    rel: str = "manifests/artifacts/bench-20261115-000000-abc1234.manifest.json",
+    rel: str = STORE_MANIFEST,
     entries: list | None = None,
 ) -> str:
     path = root / rel
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps(
-            {
-                "schema_version": 1,
-                "entries": entries
-                if entries is not None
-                else [
-                    {
-                        "sha256": STORE_YIELD_SHA,
-                        "size": 10,
-                        "name": f"{STORE_RECORD}/m-tt.yield.json",
-                    },
-                    {
-                        "sha256": STORE_SAMPLES_SHA,
-                        "size": 10,
-                        "name": f"{STORE_RECORD}/m-tt.samples.json",
-                    },
-                ],
-            }
-        )
-    )
+    path.write_text(json.dumps({"schema_version": 1, "entries": _store_entries() if entries is None else entries}))
     return rel
 
 
-def _add_store_citation(root: Path, **overrides) -> dict:
-    cite = {
-        "artifact_manifest": "manifests/artifacts/bench-20261115-000000-abc1234.manifest.json",
-        "artifact_member": f"{STORE_RECORD}/m-tt.yield.json",
-        "content_hash": f"sha256:{STORE_SAMPLES_SHA}",
-        "rows": ["6-14"],
-    }
-    cite.update(overrides)
+def _append_citation(root: Path, cite: dict) -> None:
     path = root / "signoff" / "block-manifest.json"
     manifest = json.loads(path.read_text())
     manifest["evidence"]["6.analog"] = manifest["evidence"]["6.analog"] + [cite]
     path.write_text(json.dumps(manifest))
+
+
+def _add_store_citation(root: Path, envelope: str = STORE_ENVELOPE_TEXT, entries: list | None = None, **overrides) -> dict:
+    """A well-formed store-pinned citation on a fresh copy, then `overrides`.
+
+    The committed report's own sha256 is what the store manifest records for
+    its yield entry, so the pair is consistent unless a test breaks one side.
+    """
+    _mk(root / STORE_ENVELOPE).write_text(envelope)
+    _add_store_manifest(root, entries=entries)
+    cite = {
+        "file": STORE_ENVELOPE,
+        "artifact_manifest": STORE_MANIFEST,
+        "artifact_member": STORE_MEMBER,
+        "content_hash": f"sha256:{STORE_SAMPLES_SHA}",
+        "rows": ["6-14"],
+    }
+    cite.update(overrides)
+    _append_citation(root, cite)
     return cite
 
 
-def test_a_store_resolved_citation_passes_offline(tree):
+def test_a_store_pinned_citation_passes_offline(tree):
     check, root = tree
-    _add_store_manifest(root)
     _add_store_citation(root)
+    assert not (root / STORE_ENVELOPE).parent.joinpath("m-tt.samples.json").exists()
+    assert check.check_item6_analog(_manifest(root), root)
+
+
+def test_the_real_trees_store_pinned_citations_carry_no_samples_bytes(tree):
+    """Every store-pinned citation in the committed manifest resolves with
+    nothing next to its report but the report: the fixture copies no samples
+    document for one, and the gate still passes on the copy."""
+    check, root = tree
+    cites = [c for c in _manifest(root)["evidence"][check.ITEM6_ANALOG_KEY] if c.get("artifact_manifest")]
+    assert len(cites) == 10
+    for cite in cites:
+        assert (root / cite["artifact_manifest"]).is_file()
+        assert not (root / cite["file"]).parent.joinpath(Path(cite["artifact_member"]).name).exists()
     assert check.check_item6_analog(_manifest(root), root)
 
 
 def test_a_store_citation_missing_its_samples_entry_fails(tree, capsys):
     check, root = tree
-    rel = _add_store_manifest(
-        root,
-        entries=[
-            {"sha256": STORE_YIELD_SHA, "size": 10, "name": f"{STORE_RECORD}/m-tt.yield.json"},
-        ],
-    )
-    _add_store_citation(root)
+    _add_store_citation(root, entries=[_store_entries()[0]])
     assert not check.check_item6_analog(_manifest(root), root)
     err = capsys.readouterr().err
-    assert f"{rel}#{STORE_RECORD}/m-tt.yield.json" in err
+    assert f"{STORE_MANIFEST}#{STORE_MEMBER}" in err
     assert "unreadable or inconsistent" in err
+
+
+def test_a_store_citation_missing_its_yield_entry_fails(tree, capsys):
+    """The committed report is bound to the stored yield entry; without
+    that entry the binding cannot be checked."""
+    check, root = tree
+    _add_store_citation(root, entries=[_store_entries()[1]])
+    assert not check.check_item6_analog(_manifest(root), root)
+    assert "yield entry paired with the samples member" in capsys.readouterr().err
 
 
 def test_a_store_citation_pinned_to_a_moved_entry_fails(tree, capsys):
     check, root = tree
-    _add_store_manifest(root)
     _add_store_citation(root, content_hash="sha256:" + "c" * 64)
     assert not check.check_item6_analog(_manifest(root), root)
     err = capsys.readouterr().err
@@ -334,45 +367,203 @@ def test_a_store_citation_pinned_to_a_moved_entry_fails(tree, capsys):
 
 def test_a_store_citation_whose_manifest_is_missing_fails(tree):
     check, root = tree
-    _add_store_citation(root)  # no store manifest written
+    _add_store_citation(root)
+    (root / STORE_MANIFEST).unlink()
     assert not check.check_item6_analog(_manifest(root), root)
 
 
-def test_a_store_citation_outside_the_store_dir_fails(tree):
+def test_a_store_citation_whose_manifest_is_outside_the_store_dir_fails(tree):
+    """Only manifests/artifacts/ is the committed record of the store; a
+    manifest parked anywhere else pins nothing."""
     check, root = tree
-    _add_store_manifest(root, rel="evidence/bench.manifest.json")
-    _add_store_citation(
-        root, artifact_manifest="evidence/bench.manifest.json"
-    )
+    _add_store_citation(root, artifact_manifest=STORE_MANIFEST.replace("manifests/artifacts/", "evidence/"))
+    _add_store_manifest(root, rel="evidence/bench-20261115-000000-abc1234.manifest.json")
     assert not check.check_item6_analog(_manifest(root), root)
 
 
-def test_a_store_citation_without_a_pin_fails(tree):
+def test_a_store_citation_without_a_pin_fails(tree, capsys):
     check, root = tree
-    _add_store_manifest(root)
     _add_store_citation(root, content_hash=None)
     assert not check.check_item6_analog(_manifest(root), root)
+    assert "must pin its samples document's content_hash" in capsys.readouterr().err
 
 
-def test_a_citation_naming_both_shapes_fails(tree, capsys):
+@pytest.mark.parametrize("edit", ["drop_manifest", "drop_member"])
+def test_a_store_citation_naming_only_one_store_key_fails(tree, edit, capsys):
+    check, root = tree
+    overrides = {"artifact_manifest": None} if edit == "drop_manifest" else {"artifact_member": None}
+    _add_store_citation(root, **overrides)
+    assert not check.check_item6_analog(_manifest(root), root)
+    assert "never one alone" in capsys.readouterr().err
+
+
+def test_a_member_naming_the_yield_entry_fails(tree, capsys):
+    """The member is the SAMPLES entry; naming the yield entry instead pins
+    the report's own sha256, not the samples document's."""
+    check, root = tree
+    _add_store_citation(root, artifact_member=STORE_YIELD_MEMBER)
+    assert not check.check_item6_analog(_manifest(root), root)
+    assert "must be the full store name of the samples entry" in capsys.readouterr().err
+
+
+def test_a_member_not_matching_the_reports_samples_reference_fails(tree, capsys):
+    check, root = tree
+    other = f"{STORE_RECORD}/other.samples.json"
+    _add_store_citation(root, artifact_member=other, entries=_store_entries() + [{"sha256": "d" * 64, "size": 1, "name": other}])
+    assert not check.check_item6_analog(_manifest(root), root)
+    assert "must be the full store name of the samples entry" in capsys.readouterr().err
+
+
+def test_a_member_matching_by_basename_passes(tree):
+    """The report names its samples by the bare name the run used; the
+    store records the full member path. The grader's own default resolution
+    pairs them by basename, and so does this binding."""
+    check, root = tree
+    text = json.dumps({"samples": "../../elsewhere/m-tt.samples.json", "status": "pass"}) + "\n"
+    _add_store_citation(root, envelope=text, entries=_store_entries(_sha(text)))
+    assert check.check_item6_analog(_manifest(root), root)
+
+
+def test_an_edited_committed_report_fails_and_is_not_repinnable(tree, capsys):
+    """The report IS the verdict the grader reads. One edited byte -- here a
+    flipped status -- must fail the gate, and --regen must not absorb it:
+    the stored verdict is append-only and the bytes are not a pin."""
+    check, root = tree
+    _add_store_citation(root)
+    assert check.check_item6_analog(_manifest(root), root)
+    (root / STORE_ENVELOPE).write_text(STORE_ENVELOPE_TEXT.replace('"pass"', '"fail"'))
+    assert not check.check_item6_analog(_manifest(root), root)
+    err = capsys.readouterr().err
+    assert "must be the stored verdict byte-for-byte" in err
+    assert "klt artifact get" in err
+    check.refresh_item6()
+    assert not check.check_item6_analog(_manifest(root), root)
+
+
+@pytest.mark.parametrize("report", ["missing", "no_samples_reference"])
+def test_a_store_citation_whose_report_cannot_be_read_fails(tree, capsys, report):
+    check, root = tree
+    if report == "missing":
+        _add_store_citation(root)
+        (root / STORE_ENVELOPE).unlink()
+    else:
+        text = json.dumps({"status": "pass"}) + "\n"
+        _add_store_citation(root, envelope=text, entries=_store_entries(_sha(text)))
+    assert not check.check_item6_analog(_manifest(root), root)
+    assert "must be committed and name its samples document" in capsys.readouterr().err
+
+
+def test_a_citation_without_a_file_fails(tree, capsys):
     check, root = tree
     _add_store_manifest(root)
-    _add_store_citation(root, file="sim/diff-receiver-mismatch/campaigns/20261020-202512-a78d2ac/diff-binding.yield.json")
+    _append_citation(
+        root,
+        {"artifact_manifest": STORE_MANIFEST, "artifact_member": STORE_MEMBER, "content_hash": f"sha256:{STORE_SAMPLES_SHA}", "rows": ["6-14"]},
+    )
     assert not check.check_item6_analog(_manifest(root), root)
-    assert "never both or neither" in capsys.readouterr().err
+    assert "must name its committed klt yield report" in capsys.readouterr().err
 
 
 def test_regen_repins_a_store_citation_from_the_store_manifest(tree):
     check, root = tree
-    _add_store_manifest(root)
     _add_store_citation(root, content_hash="sha256:" + "c" * 64)
     check.refresh_item6()
     cite = _manifest(root)["evidence"][check.ITEM6_ANALOG_KEY][-1]
     assert cite["content_hash"] == f"sha256:{STORE_SAMPLES_SHA}"
+    assert check.check_item6_analog(_manifest(root), root)
+
+
+@pytest.mark.skipif(shutil.which("klt") is None, reason="klt not on PATH")
+def test_grader_resolves_the_committed_store_pinned_citations_offline(tree):
+    """The committed manifest's ten store-pinned citations grade with the
+    samples bytes absent and no broker: every pin verifies, rows 6-06 and
+    6-14 leave uncovered_rows, and no citation is refused for its shape
+    (stale / unverifiable / invalid). What each report says -- pass or
+    fail -- is the report's own; this asserts the shape, not the verdict."""
+    check, root = tree
+    proc = subprocess.run(
+        ["klt", "signoff", "--manifest", "signoff/block-manifest.json", "--format", "json"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+    )
+    row = next(
+        i for i in json.loads(proc.stdout)["items"]
+        if i["tier"] == "T1" and i["id"] == 6 and i["partition"] == "analog"
+    )
+    detail = row["detail"]
+    assert detail["uncovered_rows"] == []
+    assert detail["content_hash_pin"] == "verified"
+    graded = {c["citation"]: c for c in row["citations_graded"]}
+    pinned = [c for c in _manifest(root)["evidence"][check.ITEM6_ANALOG_KEY] if c.get("artifact_manifest")]
+    assert len(pinned) == 10 and len(graded) == 16
+    for cite in pinned:
+        got = graded[cite["file"]]
+        assert got["status"] in ("met", "unmet") and got["reason"] in (
+            None, "check_failed", "negative_control_not_detected",
+        ), got
+        assert got["input_verified"] is None  # store-pinned: the samples bytes were not re-hashed
+        # A negative-control refusal is decided before the pin is compared,
+        # so that one citation carries no hash; every other pin is echoed.
+        assert got["content_hash"] in (None, cite["content_hash"])
+
+
+# --- store-pinned item-5 citations (issue #458) ------------------------------
+#
+# The six limit-carrying 45-point `klt sim` corner reports are committed as
+# the stored bytes and cited file-backed. The grader reads the verdict from
+# the file and compares the manifest's pin against the report's recorded
+# provenance.input.content_hash (its netlist's sha256) -- never the report
+# file's own sha256. check_item5_analog resolves that pin through one
+# function, item5_corner_pin, which first binds the committed bytes to the
+# store manifest's recorded sha256; --regen uses the same function. Every
+# test here runs offline against the tree fixture's copies.
+
+
+def _item5_cites(root: Path) -> list[dict]:
+    return _manifest(root)["evidence"]["5.analog"]
+
+
+def _edit_item5_citation(root: Path, index: int = 0, **overrides) -> dict:
+    """Rewrite one committed item-5 citation on a fresh copy with `overrides`."""
+    path = root / "signoff" / "block-manifest.json"
+    manifest = json.loads(path.read_text())
+    cite = manifest["evidence"]["5.analog"][index]
+    cite.update(overrides)
+    path.write_text(json.dumps(manifest))
+    return cite
+
+
+def _store_digest(root: Path, cite: dict) -> str:
+    entries = json.loads((root / cite["artifact_manifest"]).read_text())["entries"]
+    return "sha256:" + next(e["sha256"] for e in entries if e["name"] == cite["artifact_member"])
+
+
+def _input_pin(root: Path, cite: dict) -> str:
+    return json.loads((root / cite["file"]).read_text())["provenance"]["input"]["content_hash"]
 
 
 def test_item5_analog_binding_passes_on_the_real_tree(tree):
     check, root = tree
+    assert check.check_item5_analog(_manifest(root), root)
+
+
+def test_the_real_trees_item5_citations_are_store_pinned(tree):
+    """Six citations, each a committed copy of a stored corner report: the
+    bytes equal the store manifest's digest, and the pin is the input hash
+    the report records -- which is never the report file's own sha256."""
+    check, root = tree
+    cites = _item5_cites(root)
+    assert len(cites) == 6
+    for cite in cites:
+        assert (root / cite["artifact_manifest"]).is_file()
+        assert check.sha256_file(root / cite["file"]) == _store_digest(root, cite)
+        assert cite["content_hash"] == _input_pin(root, cite)
+        assert cite["content_hash"] != check.sha256_file(root / cite["file"])
+        assert json.loads((root / cite["file"]).read_text())["coverage"]["measurements_with_limits"] > 0
+    assert sorted(r for c in cites for r in c["rows"]) == [
+        "6-04", "6-05", "6-06", "6-07", "6-08", "6-09", "6-10", "6-11", "6-11", "6-14",
+    ]
     assert check.check_item5_analog(_manifest(root), root)
 
 
@@ -384,13 +575,106 @@ def test_editing_the_spec_markdown_fails_the_item5_analog_gate(tree, capsys):
     assert "now hashes to" in capsys.readouterr().err
 
 
-def test_a_drifted_cited_report_fails_the_item5_analog_gate(tree, capsys):
+def test_an_item5_citation_naming_a_nonexistent_store_member_fails_and_is_not_repinned(tree, capsys):
+    """The regression the Hermit suggestion described: a citation whose file
+    is a well-formed report but whose store member does not exist must fail
+    verification, and --regen must leave its stale pin untouched rather than
+    silently deriving a pin from the file."""
     check, root = tree
-    cite = _manifest(root)["evidence"][check.ITEM5_ANALOG_KEY][0]
-    with (root / cite["file"]).open("a") as handle:
+    cite = _edit_item5_citation(
+        root, artifact_member="driver-static/20261120-231636-18ee366/nonexistent.json", content_hash="stale"
+    )
+    assert not check.check_item5_analog(_manifest(root), root)
+    err = capsys.readouterr().err
+    assert f"{cite['artifact_manifest']}#{cite['artifact_member']}" in err
+    assert "unreadable or inconsistent" in err
+    check.refresh_item6()
+    assert _item5_cites(root)[0]["content_hash"] == "stale"
+    assert not check.check_item5_analog(_manifest(root), root)
+
+
+def test_a_citation_whose_store_manifest_is_missing_fails_and_is_not_repinned(tree, capsys):
+    check, root = tree
+    cite = _edit_item5_citation(root, content_hash="stale")
+    (root / cite["artifact_manifest"]).unlink()
+    assert not check.check_item5_analog(_manifest(root), root)
+    assert "unreadable or inconsistent" in capsys.readouterr().err
+    check.refresh_item6()
+    assert _item5_cites(root)[0]["content_hash"] == "stale"
+
+
+def test_a_store_manifest_outside_the_store_dir_pins_nothing(tree):
+    """Only manifests/artifacts/ is the committed record of the store."""
+    check, root = tree
+    cite = _item5_cites(root)[0]
+    parked = "signoff/evidence/parked.manifest.json"
+    shutil.copy(root / cite["artifact_manifest"], _mk(root / parked))
+    _edit_item5_citation(root, artifact_manifest=parked)
+    assert not check.check_item5_analog(_manifest(root), root)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"artifact_manifest": None},
+        {"artifact_member": None},
+        {"artifact_manifest": None, "artifact_member": None},
+    ],
+    ids=["drop_manifest", "drop_member", "drop_both"],
+)
+def test_an_item5_citation_without_both_store_keys_fails(tree, capsys, overrides):
+    """A file-only item-5 citation cannot be bound to the store, so it is not
+    a citation check.py accepts; the keys go together or not at all."""
+    check, root = tree
+    _edit_item5_citation(root, **overrides)
+    assert not check.check_item5_analog(_manifest(root), root)
+    assert "never one alone" in capsys.readouterr().err
+
+
+def test_an_item5_citation_without_a_file_fails(tree, capsys):
+    check, root = tree
+    _edit_item5_citation(root, file=None)
+    assert not check.check_item5_analog(_manifest(root), root)
+    assert "must name its committed klt sim corner report" in capsys.readouterr().err
+
+
+def test_a_file_hash_pin_on_a_limit_carrying_report_fails(tree, capsys):
+    """The pre-#458 pin was the report file's sha256. That is not what the
+    grader compares: on a limit-carrying report klt renders it
+    stale_evidence, so check.py must refuse it too and --regen must replace
+    it with the input hash the report records."""
+    check, root = tree
+    cite = _edit_item5_citation(root, content_hash=check.sha256_file(root / _item5_cites(root)[0]["file"]))
+    assert not check.check_item5_analog(_manifest(root), root)
+    assert "for its input" in capsys.readouterr().err
+    check.refresh_item6()
+    assert _item5_cites(root)[0]["content_hash"] == _input_pin(root, cite)
+    assert check.check_item5_analog(_manifest(root), root)
+
+
+def test_a_stale_item5_pin_fails_and_regen_repins_it(tree):
+    check, root = tree
+    cite = _edit_item5_citation(root, content_hash="sha256:" + "c" * 64)
+    assert not check.check_item5_analog(_manifest(root), root)
+    check.refresh_item6()
+    assert _item5_cites(root)[0]["content_hash"] == _input_pin(root, cite)
+    assert check.check_item5_analog(_manifest(root), root)
+
+
+def test_an_edited_item5_report_fails_and_is_not_repinnable(tree, capsys):
+    """The report IS the verdict the grader reads. One appended byte must
+    fail the gate against the store digest, and --regen must not absorb it:
+    the stored verdict is append-only and the committed bytes are not a pin."""
+    check, root = tree
+    rel = _item5_cites(root)[0]["file"]
+    with (root / rel).open("a") as handle:
         handle.write("\n")
     assert not check.check_item5_analog(_manifest(root), root)
-    assert "now hashes to" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "must be the stored verdict byte-for-byte" in err
+    assert "klt artifact get" in err
+    check.refresh_item6()
+    assert not check.check_item5_analog(_manifest(root), root)
 
 
 @pytest.mark.parametrize("edit", ["drop", "add", "undeclared-citation"])
@@ -410,6 +694,34 @@ def test_a_row_set_mismatch_fails_the_item5_analog_gate(tree, edit, capsys):
     err = capsys.readouterr().err
     assert "must equal the rows" in err or "undeclared" in err
 
+
+@pytest.mark.skipif(shutil.which("klt") is None, reason="klt not on PATH")
+def test_grader_grades_the_committed_item5_citations_offline(tree):
+    """The committed manifest's six item-5 citations grade from the tree
+    alone, with no broker: every citation met, no row failed or uncovered,
+    and no citation refused as stale -- which a file-hash pin would be."""
+    check, root = tree
+    proc = subprocess.run(
+        ["klt", "signoff", "--manifest", "signoff/block-manifest.json", "--format", "json"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+    )
+    row = next(
+        i for i in json.loads(proc.stdout)["items"]
+        if i["tier"] == "T1" and i["id"] == 5 and i["partition"] == "analog"
+    )
+    detail = row["detail"]
+    assert detail["failed_rows"] == []
+    assert detail["uncovered_rows"] == []
+    graded = {c["citation"]: c for c in row["citations_graded"]}
+    cites = _item5_cites(root)
+    assert len(graded) == len(cites) == 6
+    for cite in cites:
+        got = graded[cite["file"]]
+        assert got["status"] == "met" and got["reason"] is None, got
+        assert got["content_hash"] == cite["content_hash"]
+        assert got["content_hash"] != check.sha256_file(root / cite["file"])
 
 SCAN_WORDS = ("sigma", "σ", "yield", "cpk", "offset", "mismatch", "matching", "accuracy", "monte carlo", "std dev")
 

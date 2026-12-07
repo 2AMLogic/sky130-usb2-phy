@@ -1,0 +1,5537 @@
+{
+  "schema_version": 3,
+  "netlist": {
+    "path": "sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/body.spice",
+    "scope": "repo"
+  },
+  "status": "pass",
+  "corner_count": 45,
+  "passed": 45,
+  "failed": 0,
+  "errored": 0,
+  "inconclusive": 0,
+  "diagnostic_counts": {
+    "by_code": {},
+    "by_severity": {},
+    "corners_with_diagnostics": 0
+  },
+  "metrics": {
+    "sim__corner__count": 45,
+    "sim__corner__passed_count": 45,
+    "sim__corner__failed_count": 0,
+    "sim__corner__errored_count": 0,
+    "sim__corner__inconclusive_count": 0
+  },
+  "environment": {
+    "engine": "ngspice",
+    "engine_version": "47",
+    "ngspice_binary": "/usr/local/bin/ngspice",
+    "engine_build": {
+      "version_banner": "******\n** ngspice-47 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2026, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Fri Nov 13 23:19:32 UTC 2026\n******",
+      "binary_sha256": null,
+      "probe": "ok",
+      "reason": null
+    },
+    "ngspice_init": {
+      "source": "runner",
+      "lines": null,
+      "sha256": null
+    },
+    "models_lib": {
+      "path": null,
+      "scope": "external"
+    },
+    "models_lib_sha256": "17c208a699228f5acb87bf59c09c22a4c4d3937b6766b4957737d34e8e075f64",
+    "models_lib_sha256_scope": "client",
+    "netlist_sha256": "3ecab9c696ba521515c5d1a957602a6fd028d45f0934cf43609b373935d25e91",
+    "netlist_sha256_scope": "staged",
+    "netlist_closure": [
+      {
+        "path": "sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/body.spice",
+        "scope": "repo",
+        "sha256": "3ecab9c696ba521515c5d1a957602a6fd028d45f0934cf43609b373935d25e91"
+      }
+    ],
+    "netlist_identity": "sha256:3643c814e702debf0160f1fe06fb8325365ccf3703b680da49a1d1c54911569d",
+    "remote": {
+      "provider": "aws-batch-fleet",
+      "job_id": "klt-sim-1bee6dd7a9db",
+      "region": "us-east-1",
+      "instance_id": "i-07f8b9b9b09c5a948",
+      "instance_type": "c7i.4xlarge",
+      "availability_zone": "us-east-1a",
+      "ami_id": "ami-09c14f55df4958cbd",
+      "lifecycle": "spot",
+      "spot": true,
+      "state": "done",
+      "exit_code": "0",
+      "concurrency": "1",
+      "physical_cores": "8",
+      "elapsed_seconds": 71,
+      "client_submitted_at": "2026-11-23T02:10:28.187169Z",
+      "client_launched_at": "2026-11-23T02:10:46.150152Z",
+      "client_status_terminal_at": "2026-11-23T02:12:18.955169Z",
+      "client_collected_at": "2026-11-23T02:12:20.258498Z",
+      "runner_klt_version": "0.9.0",
+      "client_klt_version": "0.9.3.dev3644+gbc2cf7bc6f90",
+      "runner_compatibility": "match",
+      "worker_environment": {
+        "capture": "ok",
+        "simulator": {
+          "requested_binary": "ngspice",
+          "binary_source": "PATH",
+          "selected_path": "/usr/local/bin/ngspice",
+          "version_banner": "******\n** ngspice-47 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2026, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Fri Nov 13 23:19:32 UTC 2026\n******\n",
+          "version_probe": "ok"
+        },
+        "pdk": {
+          "variant": "sky130A",
+          "root": "/opt/pdk",
+          "stamp_scheme": "sources-sha256",
+          "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+          "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+          "models_staged": false,
+          "stamp_scope": "executed"
+        },
+        "cpu_model": "Intel(R) Xeon(R) Platinum 8488C",
+        "omp_num_threads": null,
+        "image_manifest": null,
+        "model_inputs": null,
+        "diagnostics": [],
+        "pdk_stamp_comparison": {
+          "status": "match"
+        },
+        "ngspice_init": null,
+        "threads_per_worker": 1,
+        "engine_build_comparison": {
+          "status": "match"
+        }
+      },
+      "runner_model_inputs": null,
+      "runner_models_lib_sha256": "17c208a699228f5acb87bf59c09c22a4c4d3937b6766b4957737d34e8e075f64",
+      "runner_corner_section_libs": null,
+      "runner_osdi_preload": null,
+      "job_ceiling": {
+        "basis": "conservative_serial_bound",
+        "unit_count": 45,
+        "per_unit_timeout_s": 900,
+        "overhead_s": 120.0,
+        "job_bound_s": 40620.0,
+        "max_job_seconds": 3600.0,
+        "max_job_seconds_source": "fleet_config",
+        "exceeds_ceiling": true,
+        "check": "warn",
+        "max_units_per_job": 3,
+        "recommended_hosts": 15,
+        "warning": "batch job bound 40620s (options.timeout_s 900s x 45 units + 120s; a conservative fully-serial upper bound, not a runtime estimate) exceeds the fleet's whole-job ceiling of 3600s (max_job_seconds from fleet_config); a job still running at the ceiling is killed and every unit is reported batch_job_timeout. Set request.remote.hosts to at least 15 to run one job per shard of at most 3 units, each within the ceiling"
+      },
+      "models_lib_comparison": {
+        "status": "match"
+      }
+    },
+    "engine_host": "worker",
+    "client_ngspice_binary": "/home/ubuntu/.local/bin/ngspice",
+    "client_engine_build": {
+      "version_banner": "******\n** ngspice-47 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2026, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Fri Nov 13 23:19:32 UTC 2026\n******",
+      "binary_sha256": "39ca1adb826660324c3626f72bd946ec40704f0f3fc8e243c623f76e24b3eee2",
+      "probe": "ok",
+      "reason": null
+    },
+    "backend": {
+      "resolved": "batch",
+      "source": "flag",
+      "requested": "batch"
+    }
+  },
+  "coverage": {
+    "corners_simulated": 45,
+    "measurements_declared": 8,
+    "measurements_with_limits": 1,
+    "unrecognized_limit_keys": [],
+    "schema_version": 1,
+    "known": true,
+    "checked": [
+      "limit:[0,\"tt/3.000V/-40C\",\"vth_v\",\"max\"]",
+      "limit:[0,\"tt/3.000V/-40C\",\"vth_v\",\"min\"]",
+      "limit:[1,\"tt/3.000V/27C\",\"vth_v\",\"max\"]",
+      "limit:[1,\"tt/3.000V/27C\",\"vth_v\",\"min\"]",
+      "limit:[10,\"ff/3.000V/27C\",\"vth_v\",\"max\"]",
+      "limit:[10,\"ff/3.000V/27C\",\"vth_v\",\"min\"]",
+      "limit:[11,\"ff/3.000V/100C\",\"vth_v\",\"max\"]",
+      "limit:[11,\"ff/3.000V/100C\",\"vth_v\",\"min\"]",
+      "limit:[12,\"ff/3.300V/-40C\",\"vth_v\",\"max\"]",
+      "limit:[12,\"ff/3.300V/-40C\",\"vth_v\",\"min\"]",
+      "limit:[13,\"ff/3.300V/27C\",\"vth_v\",\"max\"]",
+      "limit:[13,\"ff/3.300V/27C\",\"vth_v\",\"min\"]",
+      "limit:[14,\"ff/3.300V/100C\",\"vth_v\",\"max\"]",
+      "limit:[14,\"ff/3.300V/100C\",\"vth_v\",\"min\"]",
+      "limit:[15,\"ff/3.600V/-40C\",\"vth_v\",\"max\"]",
+      "limit:[15,\"ff/3.600V/-40C\",\"vth_v\",\"min\"]",
+      "limit:[16,\"ff/3.600V/27C\",\"vth_v\",\"max\"]",
+      "limit:[16,\"ff/3.600V/27C\",\"vth_v\",\"min\"]",
+      "limit:[17,\"ff/3.600V/100C\",\"vth_v\",\"max\"]",
+      "limit:[17,\"ff/3.600V/100C\",\"vth_v\",\"min\"]",
+      "limit:[18,\"ss/3.000V/-40C\",\"vth_v\",\"max\"]",
+      "limit:[18,\"ss/3.000V/-40C\",\"vth_v\",\"min\"]",
+      "limit:[19,\"ss/3.000V/27C\",\"vth_v\",\"max\"]",
+      "limit:[19,\"ss/3.000V/27C\",\"vth_v\",\"min\"]",
+      "limit:[2,\"tt/3.000V/100C\",\"vth_v\",\"max\"]",
+      "limit:[2,\"tt/3.000V/100C\",\"vth_v\",\"min\"]",
+      "limit:[20,\"ss/3.000V/100C\",\"vth_v\",\"max\"]",
+      "limit:[20,\"ss/3.000V/100C\",\"vth_v\",\"min\"]",
+      "limit:[21,\"ss/3.300V/-40C\",\"vth_v\",\"max\"]",
+      "limit:[21,\"ss/3.300V/-40C\",\"vth_v\",\"min\"]",
+      "limit:[22,\"ss/3.300V/27C\",\"vth_v\",\"max\"]",
+      "limit:[22,\"ss/3.300V/27C\",\"vth_v\",\"min\"]",
+      "limit:[23,\"ss/3.300V/100C\",\"vth_v\",\"max\"]",
+      "limit:[23,\"ss/3.300V/100C\",\"vth_v\",\"min\"]",
+      "limit:[24,\"ss/3.600V/-40C\",\"vth_v\",\"max\"]",
+      "limit:[24,\"ss/3.600V/-40C\",\"vth_v\",\"min\"]",
+      "limit:[25,\"ss/3.600V/27C\",\"vth_v\",\"max\"]",
+      "limit:[25,\"ss/3.600V/27C\",\"vth_v\",\"min\"]",
+      "limit:[26,\"ss/3.600V/100C\",\"vth_v\",\"max\"]",
+      "limit:[26,\"ss/3.600V/100C\",\"vth_v\",\"min\"]",
+      "limit:[27,\"fs/3.000V/-40C\",\"vth_v\",\"max\"]",
+      "limit:[27,\"fs/3.000V/-40C\",\"vth_v\",\"min\"]",
+      "limit:[28,\"fs/3.000V/27C\",\"vth_v\",\"max\"]",
+      "limit:[28,\"fs/3.000V/27C\",\"vth_v\",\"min\"]",
+      "limit:[29,\"fs/3.000V/100C\",\"vth_v\",\"max\"]",
+      "limit:[29,\"fs/3.000V/100C\",\"vth_v\",\"min\"]",
+      "limit:[3,\"tt/3.300V/-40C\",\"vth_v\",\"max\"]",
+      "limit:[3,\"tt/3.300V/-40C\",\"vth_v\",\"min\"]",
+      "limit:[30,\"fs/3.300V/-40C\",\"vth_v\",\"max\"]",
+      "limit:[30,\"fs/3.300V/-40C\",\"vth_v\",\"min\"]",
+      "limit:[31,\"fs/3.300V/27C\",\"vth_v\",\"max\"]",
+      "limit:[31,\"fs/3.300V/27C\",\"vth_v\",\"min\"]",
+      "limit:[32,\"fs/3.300V/100C\",\"vth_v\",\"max\"]",
+      "limit:[32,\"fs/3.300V/100C\",\"vth_v\",\"min\"]",
+      "limit:[33,\"fs/3.600V/-40C\",\"vth_v\",\"max\"]",
+      "limit:[33,\"fs/3.600V/-40C\",\"vth_v\",\"min\"]",
+      "limit:[34,\"fs/3.600V/27C\",\"vth_v\",\"max\"]",
+      "limit:[34,\"fs/3.600V/27C\",\"vth_v\",\"min\"]",
+      "limit:[35,\"fs/3.600V/100C\",\"vth_v\",\"max\"]",
+      "limit:[35,\"fs/3.600V/100C\",\"vth_v\",\"min\"]",
+      "limit:[36,\"sf/3.000V/-40C\",\"vth_v\",\"max\"]",
+      "limit:[36,\"sf/3.000V/-40C\",\"vth_v\",\"min\"]",
+      "limit:[37,\"sf/3.000V/27C\",\"vth_v\",\"max\"]",
+      "limit:[37,\"sf/3.000V/27C\",\"vth_v\",\"min\"]",
+      "limit:[38,\"sf/3.000V/100C\",\"vth_v\",\"max\"]",
+      "limit:[38,\"sf/3.000V/100C\",\"vth_v\",\"min\"]",
+      "limit:[39,\"sf/3.300V/-40C\",\"vth_v\",\"max\"]",
+      "limit:[39,\"sf/3.300V/-40C\",\"vth_v\",\"min\"]",
+      "limit:[4,\"tt/3.300V/27C\",\"vth_v\",\"max\"]",
+      "limit:[4,\"tt/3.300V/27C\",\"vth_v\",\"min\"]",
+      "limit:[40,\"sf/3.300V/27C\",\"vth_v\",\"max\"]",
+      "limit:[40,\"sf/3.300V/27C\",\"vth_v\",\"min\"]",
+      "limit:[41,\"sf/3.300V/100C\",\"vth_v\",\"max\"]",
+      "limit:[41,\"sf/3.300V/100C\",\"vth_v\",\"min\"]",
+      "limit:[42,\"sf/3.600V/-40C\",\"vth_v\",\"max\"]",
+      "limit:[42,\"sf/3.600V/-40C\",\"vth_v\",\"min\"]",
+      "limit:[43,\"sf/3.600V/27C\",\"vth_v\",\"max\"]",
+      "limit:[43,\"sf/3.600V/27C\",\"vth_v\",\"min\"]",
+      "limit:[44,\"sf/3.600V/100C\",\"vth_v\",\"max\"]",
+      "limit:[44,\"sf/3.600V/100C\",\"vth_v\",\"min\"]",
+      "limit:[5,\"tt/3.300V/100C\",\"vth_v\",\"max\"]",
+      "limit:[5,\"tt/3.300V/100C\",\"vth_v\",\"min\"]",
+      "limit:[6,\"tt/3.600V/-40C\",\"vth_v\",\"max\"]",
+      "limit:[6,\"tt/3.600V/-40C\",\"vth_v\",\"min\"]",
+      "limit:[7,\"tt/3.600V/27C\",\"vth_v\",\"max\"]",
+      "limit:[7,\"tt/3.600V/27C\",\"vth_v\",\"min\"]",
+      "limit:[8,\"tt/3.600V/100C\",\"vth_v\",\"max\"]",
+      "limit:[8,\"tt/3.600V/100C\",\"vth_v\",\"min\"]",
+      "limit:[9,\"ff/3.000V/-40C\",\"vth_v\",\"max\"]",
+      "limit:[9,\"ff/3.000V/-40C\",\"vth_v\",\"min\"]",
+      "measurement:[0,\"tt/3.000V/-40C\",\"isup_ua\"]/observation",
+      "measurement:[0,\"tt/3.000V/-40C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[0,\"tt/3.000V/-40C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[0,\"tt/3.000V/-40C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[0,\"tt/3.000V/-40C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[0,\"tt/3.000V/-40C\",\"vref_v\"]/observation",
+      "measurement:[0,\"tt/3.000V/-40C\",\"vth_last_v\"]/observation",
+      "measurement:[1,\"tt/3.000V/27C\",\"isup_ua\"]/observation",
+      "measurement:[1,\"tt/3.000V/27C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[1,\"tt/3.000V/27C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[1,\"tt/3.000V/27C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[1,\"tt/3.000V/27C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[1,\"tt/3.000V/27C\",\"vref_v\"]/observation",
+      "measurement:[1,\"tt/3.000V/27C\",\"vth_last_v\"]/observation",
+      "measurement:[10,\"ff/3.000V/27C\",\"isup_ua\"]/observation",
+      "measurement:[10,\"ff/3.000V/27C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[10,\"ff/3.000V/27C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[10,\"ff/3.000V/27C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[10,\"ff/3.000V/27C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[10,\"ff/3.000V/27C\",\"vref_v\"]/observation",
+      "measurement:[10,\"ff/3.000V/27C\",\"vth_last_v\"]/observation",
+      "measurement:[11,\"ff/3.000V/100C\",\"isup_ua\"]/observation",
+      "measurement:[11,\"ff/3.000V/100C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[11,\"ff/3.000V/100C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[11,\"ff/3.000V/100C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[11,\"ff/3.000V/100C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[11,\"ff/3.000V/100C\",\"vref_v\"]/observation",
+      "measurement:[11,\"ff/3.000V/100C\",\"vth_last_v\"]/observation",
+      "measurement:[12,\"ff/3.300V/-40C\",\"isup_ua\"]/observation",
+      "measurement:[12,\"ff/3.300V/-40C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[12,\"ff/3.300V/-40C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[12,\"ff/3.300V/-40C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[12,\"ff/3.300V/-40C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[12,\"ff/3.300V/-40C\",\"vref_v\"]/observation",
+      "measurement:[12,\"ff/3.300V/-40C\",\"vth_last_v\"]/observation",
+      "measurement:[13,\"ff/3.300V/27C\",\"isup_ua\"]/observation",
+      "measurement:[13,\"ff/3.300V/27C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[13,\"ff/3.300V/27C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[13,\"ff/3.300V/27C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[13,\"ff/3.300V/27C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[13,\"ff/3.300V/27C\",\"vref_v\"]/observation",
+      "measurement:[13,\"ff/3.300V/27C\",\"vth_last_v\"]/observation",
+      "measurement:[14,\"ff/3.300V/100C\",\"isup_ua\"]/observation",
+      "measurement:[14,\"ff/3.300V/100C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[14,\"ff/3.300V/100C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[14,\"ff/3.300V/100C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[14,\"ff/3.300V/100C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[14,\"ff/3.300V/100C\",\"vref_v\"]/observation",
+      "measurement:[14,\"ff/3.300V/100C\",\"vth_last_v\"]/observation",
+      "measurement:[15,\"ff/3.600V/-40C\",\"isup_ua\"]/observation",
+      "measurement:[15,\"ff/3.600V/-40C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[15,\"ff/3.600V/-40C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[15,\"ff/3.600V/-40C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[15,\"ff/3.600V/-40C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[15,\"ff/3.600V/-40C\",\"vref_v\"]/observation",
+      "measurement:[15,\"ff/3.600V/-40C\",\"vth_last_v\"]/observation",
+      "measurement:[16,\"ff/3.600V/27C\",\"isup_ua\"]/observation",
+      "measurement:[16,\"ff/3.600V/27C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[16,\"ff/3.600V/27C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[16,\"ff/3.600V/27C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[16,\"ff/3.600V/27C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[16,\"ff/3.600V/27C\",\"vref_v\"]/observation",
+      "measurement:[16,\"ff/3.600V/27C\",\"vth_last_v\"]/observation",
+      "measurement:[17,\"ff/3.600V/100C\",\"isup_ua\"]/observation",
+      "measurement:[17,\"ff/3.600V/100C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[17,\"ff/3.600V/100C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[17,\"ff/3.600V/100C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[17,\"ff/3.600V/100C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[17,\"ff/3.600V/100C\",\"vref_v\"]/observation",
+      "measurement:[17,\"ff/3.600V/100C\",\"vth_last_v\"]/observation",
+      "measurement:[18,\"ss/3.000V/-40C\",\"isup_ua\"]/observation",
+      "measurement:[18,\"ss/3.000V/-40C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[18,\"ss/3.000V/-40C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[18,\"ss/3.000V/-40C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[18,\"ss/3.000V/-40C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[18,\"ss/3.000V/-40C\",\"vref_v\"]/observation",
+      "measurement:[18,\"ss/3.000V/-40C\",\"vth_last_v\"]/observation",
+      "measurement:[19,\"ss/3.000V/27C\",\"isup_ua\"]/observation",
+      "measurement:[19,\"ss/3.000V/27C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[19,\"ss/3.000V/27C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[19,\"ss/3.000V/27C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[19,\"ss/3.000V/27C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[19,\"ss/3.000V/27C\",\"vref_v\"]/observation",
+      "measurement:[19,\"ss/3.000V/27C\",\"vth_last_v\"]/observation",
+      "measurement:[2,\"tt/3.000V/100C\",\"isup_ua\"]/observation",
+      "measurement:[2,\"tt/3.000V/100C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[2,\"tt/3.000V/100C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[2,\"tt/3.000V/100C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[2,\"tt/3.000V/100C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[2,\"tt/3.000V/100C\",\"vref_v\"]/observation",
+      "measurement:[2,\"tt/3.000V/100C\",\"vth_last_v\"]/observation",
+      "measurement:[20,\"ss/3.000V/100C\",\"isup_ua\"]/observation",
+      "measurement:[20,\"ss/3.000V/100C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[20,\"ss/3.000V/100C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[20,\"ss/3.000V/100C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[20,\"ss/3.000V/100C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[20,\"ss/3.000V/100C\",\"vref_v\"]/observation",
+      "measurement:[20,\"ss/3.000V/100C\",\"vth_last_v\"]/observation",
+      "measurement:[21,\"ss/3.300V/-40C\",\"isup_ua\"]/observation",
+      "measurement:[21,\"ss/3.300V/-40C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[21,\"ss/3.300V/-40C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[21,\"ss/3.300V/-40C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[21,\"ss/3.300V/-40C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[21,\"ss/3.300V/-40C\",\"vref_v\"]/observation",
+      "measurement:[21,\"ss/3.300V/-40C\",\"vth_last_v\"]/observation",
+      "measurement:[22,\"ss/3.300V/27C\",\"isup_ua\"]/observation",
+      "measurement:[22,\"ss/3.300V/27C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[22,\"ss/3.300V/27C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[22,\"ss/3.300V/27C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[22,\"ss/3.300V/27C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[22,\"ss/3.300V/27C\",\"vref_v\"]/observation",
+      "measurement:[22,\"ss/3.300V/27C\",\"vth_last_v\"]/observation",
+      "measurement:[23,\"ss/3.300V/100C\",\"isup_ua\"]/observation",
+      "measurement:[23,\"ss/3.300V/100C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[23,\"ss/3.300V/100C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[23,\"ss/3.300V/100C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[23,\"ss/3.300V/100C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[23,\"ss/3.300V/100C\",\"vref_v\"]/observation",
+      "measurement:[23,\"ss/3.300V/100C\",\"vth_last_v\"]/observation",
+      "measurement:[24,\"ss/3.600V/-40C\",\"isup_ua\"]/observation",
+      "measurement:[24,\"ss/3.600V/-40C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[24,\"ss/3.600V/-40C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[24,\"ss/3.600V/-40C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[24,\"ss/3.600V/-40C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[24,\"ss/3.600V/-40C\",\"vref_v\"]/observation",
+      "measurement:[24,\"ss/3.600V/-40C\",\"vth_last_v\"]/observation",
+      "measurement:[25,\"ss/3.600V/27C\",\"isup_ua\"]/observation",
+      "measurement:[25,\"ss/3.600V/27C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[25,\"ss/3.600V/27C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[25,\"ss/3.600V/27C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[25,\"ss/3.600V/27C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[25,\"ss/3.600V/27C\",\"vref_v\"]/observation",
+      "measurement:[25,\"ss/3.600V/27C\",\"vth_last_v\"]/observation",
+      "measurement:[26,\"ss/3.600V/100C\",\"isup_ua\"]/observation",
+      "measurement:[26,\"ss/3.600V/100C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[26,\"ss/3.600V/100C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[26,\"ss/3.600V/100C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[26,\"ss/3.600V/100C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[26,\"ss/3.600V/100C\",\"vref_v\"]/observation",
+      "measurement:[26,\"ss/3.600V/100C\",\"vth_last_v\"]/observation",
+      "measurement:[27,\"fs/3.000V/-40C\",\"isup_ua\"]/observation",
+      "measurement:[27,\"fs/3.000V/-40C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[27,\"fs/3.000V/-40C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[27,\"fs/3.000V/-40C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[27,\"fs/3.000V/-40C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[27,\"fs/3.000V/-40C\",\"vref_v\"]/observation",
+      "measurement:[27,\"fs/3.000V/-40C\",\"vth_last_v\"]/observation",
+      "measurement:[28,\"fs/3.000V/27C\",\"isup_ua\"]/observation",
+      "measurement:[28,\"fs/3.000V/27C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[28,\"fs/3.000V/27C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[28,\"fs/3.000V/27C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[28,\"fs/3.000V/27C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[28,\"fs/3.000V/27C\",\"vref_v\"]/observation",
+      "measurement:[28,\"fs/3.000V/27C\",\"vth_last_v\"]/observation",
+      "measurement:[29,\"fs/3.000V/100C\",\"isup_ua\"]/observation",
+      "measurement:[29,\"fs/3.000V/100C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[29,\"fs/3.000V/100C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[29,\"fs/3.000V/100C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[29,\"fs/3.000V/100C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[29,\"fs/3.000V/100C\",\"vref_v\"]/observation",
+      "measurement:[29,\"fs/3.000V/100C\",\"vth_last_v\"]/observation",
+      "measurement:[3,\"tt/3.300V/-40C\",\"isup_ua\"]/observation",
+      "measurement:[3,\"tt/3.300V/-40C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[3,\"tt/3.300V/-40C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[3,\"tt/3.300V/-40C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[3,\"tt/3.300V/-40C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[3,\"tt/3.300V/-40C\",\"vref_v\"]/observation",
+      "measurement:[3,\"tt/3.300V/-40C\",\"vth_last_v\"]/observation",
+      "measurement:[30,\"fs/3.300V/-40C\",\"isup_ua\"]/observation",
+      "measurement:[30,\"fs/3.300V/-40C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[30,\"fs/3.300V/-40C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[30,\"fs/3.300V/-40C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[30,\"fs/3.300V/-40C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[30,\"fs/3.300V/-40C\",\"vref_v\"]/observation",
+      "measurement:[30,\"fs/3.300V/-40C\",\"vth_last_v\"]/observation",
+      "measurement:[31,\"fs/3.300V/27C\",\"isup_ua\"]/observation",
+      "measurement:[31,\"fs/3.300V/27C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[31,\"fs/3.300V/27C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[31,\"fs/3.300V/27C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[31,\"fs/3.300V/27C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[31,\"fs/3.300V/27C\",\"vref_v\"]/observation",
+      "measurement:[31,\"fs/3.300V/27C\",\"vth_last_v\"]/observation",
+      "measurement:[32,\"fs/3.300V/100C\",\"isup_ua\"]/observation",
+      "measurement:[32,\"fs/3.300V/100C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[32,\"fs/3.300V/100C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[32,\"fs/3.300V/100C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[32,\"fs/3.300V/100C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[32,\"fs/3.300V/100C\",\"vref_v\"]/observation",
+      "measurement:[32,\"fs/3.300V/100C\",\"vth_last_v\"]/observation",
+      "measurement:[33,\"fs/3.600V/-40C\",\"isup_ua\"]/observation",
+      "measurement:[33,\"fs/3.600V/-40C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[33,\"fs/3.600V/-40C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[33,\"fs/3.600V/-40C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[33,\"fs/3.600V/-40C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[33,\"fs/3.600V/-40C\",\"vref_v\"]/observation",
+      "measurement:[33,\"fs/3.600V/-40C\",\"vth_last_v\"]/observation",
+      "measurement:[34,\"fs/3.600V/27C\",\"isup_ua\"]/observation",
+      "measurement:[34,\"fs/3.600V/27C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[34,\"fs/3.600V/27C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[34,\"fs/3.600V/27C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[34,\"fs/3.600V/27C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[34,\"fs/3.600V/27C\",\"vref_v\"]/observation",
+      "measurement:[34,\"fs/3.600V/27C\",\"vth_last_v\"]/observation",
+      "measurement:[35,\"fs/3.600V/100C\",\"isup_ua\"]/observation",
+      "measurement:[35,\"fs/3.600V/100C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[35,\"fs/3.600V/100C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[35,\"fs/3.600V/100C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[35,\"fs/3.600V/100C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[35,\"fs/3.600V/100C\",\"vref_v\"]/observation",
+      "measurement:[35,\"fs/3.600V/100C\",\"vth_last_v\"]/observation",
+      "measurement:[36,\"sf/3.000V/-40C\",\"isup_ua\"]/observation",
+      "measurement:[36,\"sf/3.000V/-40C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[36,\"sf/3.000V/-40C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[36,\"sf/3.000V/-40C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[36,\"sf/3.000V/-40C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[36,\"sf/3.000V/-40C\",\"vref_v\"]/observation",
+      "measurement:[36,\"sf/3.000V/-40C\",\"vth_last_v\"]/observation",
+      "measurement:[37,\"sf/3.000V/27C\",\"isup_ua\"]/observation",
+      "measurement:[37,\"sf/3.000V/27C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[37,\"sf/3.000V/27C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[37,\"sf/3.000V/27C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[37,\"sf/3.000V/27C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[37,\"sf/3.000V/27C\",\"vref_v\"]/observation",
+      "measurement:[37,\"sf/3.000V/27C\",\"vth_last_v\"]/observation",
+      "measurement:[38,\"sf/3.000V/100C\",\"isup_ua\"]/observation",
+      "measurement:[38,\"sf/3.000V/100C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[38,\"sf/3.000V/100C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[38,\"sf/3.000V/100C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[38,\"sf/3.000V/100C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[38,\"sf/3.000V/100C\",\"vref_v\"]/observation",
+      "measurement:[38,\"sf/3.000V/100C\",\"vth_last_v\"]/observation",
+      "measurement:[39,\"sf/3.300V/-40C\",\"isup_ua\"]/observation",
+      "measurement:[39,\"sf/3.300V/-40C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[39,\"sf/3.300V/-40C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[39,\"sf/3.300V/-40C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[39,\"sf/3.300V/-40C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[39,\"sf/3.300V/-40C\",\"vref_v\"]/observation",
+      "measurement:[39,\"sf/3.300V/-40C\",\"vth_last_v\"]/observation",
+      "measurement:[4,\"tt/3.300V/27C\",\"isup_ua\"]/observation",
+      "measurement:[4,\"tt/3.300V/27C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[4,\"tt/3.300V/27C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[4,\"tt/3.300V/27C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[4,\"tt/3.300V/27C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[4,\"tt/3.300V/27C\",\"vref_v\"]/observation",
+      "measurement:[4,\"tt/3.300V/27C\",\"vth_last_v\"]/observation",
+      "measurement:[40,\"sf/3.300V/27C\",\"isup_ua\"]/observation",
+      "measurement:[40,\"sf/3.300V/27C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[40,\"sf/3.300V/27C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[40,\"sf/3.300V/27C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[40,\"sf/3.300V/27C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[40,\"sf/3.300V/27C\",\"vref_v\"]/observation",
+      "measurement:[40,\"sf/3.300V/27C\",\"vth_last_v\"]/observation",
+      "measurement:[41,\"sf/3.300V/100C\",\"isup_ua\"]/observation",
+      "measurement:[41,\"sf/3.300V/100C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[41,\"sf/3.300V/100C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[41,\"sf/3.300V/100C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[41,\"sf/3.300V/100C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[41,\"sf/3.300V/100C\",\"vref_v\"]/observation",
+      "measurement:[41,\"sf/3.300V/100C\",\"vth_last_v\"]/observation",
+      "measurement:[42,\"sf/3.600V/-40C\",\"isup_ua\"]/observation",
+      "measurement:[42,\"sf/3.600V/-40C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[42,\"sf/3.600V/-40C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[42,\"sf/3.600V/-40C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[42,\"sf/3.600V/-40C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[42,\"sf/3.600V/-40C\",\"vref_v\"]/observation",
+      "measurement:[42,\"sf/3.600V/-40C\",\"vth_last_v\"]/observation",
+      "measurement:[43,\"sf/3.600V/27C\",\"isup_ua\"]/observation",
+      "measurement:[43,\"sf/3.600V/27C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[43,\"sf/3.600V/27C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[43,\"sf/3.600V/27C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[43,\"sf/3.600V/27C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[43,\"sf/3.600V/27C\",\"vref_v\"]/observation",
+      "measurement:[43,\"sf/3.600V/27C\",\"vth_last_v\"]/observation",
+      "measurement:[44,\"sf/3.600V/100C\",\"isup_ua\"]/observation",
+      "measurement:[44,\"sf/3.600V/100C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[44,\"sf/3.600V/100C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[44,\"sf/3.600V/100C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[44,\"sf/3.600V/100C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[44,\"sf/3.600V/100C\",\"vref_v\"]/observation",
+      "measurement:[44,\"sf/3.600V/100C\",\"vth_last_v\"]/observation",
+      "measurement:[5,\"tt/3.300V/100C\",\"isup_ua\"]/observation",
+      "measurement:[5,\"tt/3.300V/100C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[5,\"tt/3.300V/100C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[5,\"tt/3.300V/100C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[5,\"tt/3.300V/100C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[5,\"tt/3.300V/100C\",\"vref_v\"]/observation",
+      "measurement:[5,\"tt/3.300V/100C\",\"vth_last_v\"]/observation",
+      "measurement:[6,\"tt/3.600V/-40C\",\"isup_ua\"]/observation",
+      "measurement:[6,\"tt/3.600V/-40C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[6,\"tt/3.600V/-40C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[6,\"tt/3.600V/-40C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[6,\"tt/3.600V/-40C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[6,\"tt/3.600V/-40C\",\"vref_v\"]/observation",
+      "measurement:[6,\"tt/3.600V/-40C\",\"vth_last_v\"]/observation",
+      "measurement:[7,\"tt/3.600V/27C\",\"isup_ua\"]/observation",
+      "measurement:[7,\"tt/3.600V/27C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[7,\"tt/3.600V/27C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[7,\"tt/3.600V/27C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[7,\"tt/3.600V/27C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[7,\"tt/3.600V/27C\",\"vref_v\"]/observation",
+      "measurement:[7,\"tt/3.600V/27C\",\"vth_last_v\"]/observation",
+      "measurement:[8,\"tt/3.600V/100C\",\"isup_ua\"]/observation",
+      "measurement:[8,\"tt/3.600V/100C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[8,\"tt/3.600V/100C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[8,\"tt/3.600V/100C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[8,\"tt/3.600V/100C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[8,\"tt/3.600V/100C\",\"vref_v\"]/observation",
+      "measurement:[8,\"tt/3.600V/100C\",\"vth_last_v\"]/observation",
+      "measurement:[9,\"ff/3.000V/-40C\",\"isup_ua\"]/observation",
+      "measurement:[9,\"ff/3.000V/-40C\",\"rxd_at_vih_v\"]/observation",
+      "measurement:[9,\"ff/3.000V/-40C\",\"rxd_at_vil_v\"]/observation",
+      "measurement:[9,\"ff/3.000V/-40C\",\"rxd_high_min_v\"]/observation",
+      "measurement:[9,\"ff/3.000V/-40C\",\"rxd_low_max_v\"]/observation",
+      "measurement:[9,\"ff/3.000V/-40C\",\"vref_v\"]/observation",
+      "measurement:[9,\"ff/3.000V/-40C\",\"vth_last_v\"]/observation"
+    ],
+    "skipped": [],
+    "inapplicable": [
+      {
+        "id": "measurement:[0,\"tt/3.000V/-40C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[0,\"tt/3.000V/-40C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[0,\"tt/3.000V/-40C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[0,\"tt/3.000V/-40C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[0,\"tt/3.000V/-40C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[0,\"tt/3.000V/-40C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[0,\"tt/3.000V/-40C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[1,\"tt/3.000V/27C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[1,\"tt/3.000V/27C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[1,\"tt/3.000V/27C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[1,\"tt/3.000V/27C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[1,\"tt/3.000V/27C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[1,\"tt/3.000V/27C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[1,\"tt/3.000V/27C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[10,\"ff/3.000V/27C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[10,\"ff/3.000V/27C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[10,\"ff/3.000V/27C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[10,\"ff/3.000V/27C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[10,\"ff/3.000V/27C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[10,\"ff/3.000V/27C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[10,\"ff/3.000V/27C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[11,\"ff/3.000V/100C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[11,\"ff/3.000V/100C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[11,\"ff/3.000V/100C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[11,\"ff/3.000V/100C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[11,\"ff/3.000V/100C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[11,\"ff/3.000V/100C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[11,\"ff/3.000V/100C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[12,\"ff/3.300V/-40C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[12,\"ff/3.300V/-40C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[12,\"ff/3.300V/-40C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[12,\"ff/3.300V/-40C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[12,\"ff/3.300V/-40C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[12,\"ff/3.300V/-40C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[12,\"ff/3.300V/-40C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[13,\"ff/3.300V/27C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[13,\"ff/3.300V/27C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[13,\"ff/3.300V/27C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[13,\"ff/3.300V/27C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[13,\"ff/3.300V/27C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[13,\"ff/3.300V/27C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[13,\"ff/3.300V/27C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[14,\"ff/3.300V/100C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[14,\"ff/3.300V/100C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[14,\"ff/3.300V/100C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[14,\"ff/3.300V/100C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[14,\"ff/3.300V/100C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[14,\"ff/3.300V/100C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[14,\"ff/3.300V/100C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[15,\"ff/3.600V/-40C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[15,\"ff/3.600V/-40C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[15,\"ff/3.600V/-40C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[15,\"ff/3.600V/-40C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[15,\"ff/3.600V/-40C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[15,\"ff/3.600V/-40C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[15,\"ff/3.600V/-40C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[16,\"ff/3.600V/27C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[16,\"ff/3.600V/27C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[16,\"ff/3.600V/27C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[16,\"ff/3.600V/27C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[16,\"ff/3.600V/27C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[16,\"ff/3.600V/27C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[16,\"ff/3.600V/27C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[17,\"ff/3.600V/100C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[17,\"ff/3.600V/100C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[17,\"ff/3.600V/100C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[17,\"ff/3.600V/100C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[17,\"ff/3.600V/100C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[17,\"ff/3.600V/100C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[17,\"ff/3.600V/100C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[18,\"ss/3.000V/-40C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[18,\"ss/3.000V/-40C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[18,\"ss/3.000V/-40C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[18,\"ss/3.000V/-40C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[18,\"ss/3.000V/-40C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[18,\"ss/3.000V/-40C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[18,\"ss/3.000V/-40C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[19,\"ss/3.000V/27C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[19,\"ss/3.000V/27C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[19,\"ss/3.000V/27C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[19,\"ss/3.000V/27C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[19,\"ss/3.000V/27C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[19,\"ss/3.000V/27C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[19,\"ss/3.000V/27C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[2,\"tt/3.000V/100C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[2,\"tt/3.000V/100C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[2,\"tt/3.000V/100C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[2,\"tt/3.000V/100C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[2,\"tt/3.000V/100C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[2,\"tt/3.000V/100C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[2,\"tt/3.000V/100C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[20,\"ss/3.000V/100C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[20,\"ss/3.000V/100C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[20,\"ss/3.000V/100C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[20,\"ss/3.000V/100C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[20,\"ss/3.000V/100C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[20,\"ss/3.000V/100C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[20,\"ss/3.000V/100C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[21,\"ss/3.300V/-40C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[21,\"ss/3.300V/-40C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[21,\"ss/3.300V/-40C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[21,\"ss/3.300V/-40C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[21,\"ss/3.300V/-40C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[21,\"ss/3.300V/-40C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[21,\"ss/3.300V/-40C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[22,\"ss/3.300V/27C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[22,\"ss/3.300V/27C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[22,\"ss/3.300V/27C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[22,\"ss/3.300V/27C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[22,\"ss/3.300V/27C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[22,\"ss/3.300V/27C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[22,\"ss/3.300V/27C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[23,\"ss/3.300V/100C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[23,\"ss/3.300V/100C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[23,\"ss/3.300V/100C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[23,\"ss/3.300V/100C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[23,\"ss/3.300V/100C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[23,\"ss/3.300V/100C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[23,\"ss/3.300V/100C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[24,\"ss/3.600V/-40C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[24,\"ss/3.600V/-40C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[24,\"ss/3.600V/-40C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[24,\"ss/3.600V/-40C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[24,\"ss/3.600V/-40C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[24,\"ss/3.600V/-40C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[24,\"ss/3.600V/-40C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[25,\"ss/3.600V/27C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[25,\"ss/3.600V/27C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[25,\"ss/3.600V/27C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[25,\"ss/3.600V/27C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[25,\"ss/3.600V/27C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[25,\"ss/3.600V/27C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[25,\"ss/3.600V/27C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[26,\"ss/3.600V/100C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[26,\"ss/3.600V/100C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[26,\"ss/3.600V/100C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[26,\"ss/3.600V/100C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[26,\"ss/3.600V/100C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[26,\"ss/3.600V/100C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[26,\"ss/3.600V/100C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[27,\"fs/3.000V/-40C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[27,\"fs/3.000V/-40C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[27,\"fs/3.000V/-40C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[27,\"fs/3.000V/-40C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[27,\"fs/3.000V/-40C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[27,\"fs/3.000V/-40C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[27,\"fs/3.000V/-40C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[28,\"fs/3.000V/27C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[28,\"fs/3.000V/27C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[28,\"fs/3.000V/27C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[28,\"fs/3.000V/27C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[28,\"fs/3.000V/27C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[28,\"fs/3.000V/27C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[28,\"fs/3.000V/27C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[29,\"fs/3.000V/100C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[29,\"fs/3.000V/100C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[29,\"fs/3.000V/100C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[29,\"fs/3.000V/100C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[29,\"fs/3.000V/100C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[29,\"fs/3.000V/100C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[29,\"fs/3.000V/100C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[3,\"tt/3.300V/-40C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[3,\"tt/3.300V/-40C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[3,\"tt/3.300V/-40C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[3,\"tt/3.300V/-40C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[3,\"tt/3.300V/-40C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[3,\"tt/3.300V/-40C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[3,\"tt/3.300V/-40C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[30,\"fs/3.300V/-40C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[30,\"fs/3.300V/-40C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[30,\"fs/3.300V/-40C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[30,\"fs/3.300V/-40C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[30,\"fs/3.300V/-40C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[30,\"fs/3.300V/-40C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[30,\"fs/3.300V/-40C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[31,\"fs/3.300V/27C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[31,\"fs/3.300V/27C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[31,\"fs/3.300V/27C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[31,\"fs/3.300V/27C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[31,\"fs/3.300V/27C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[31,\"fs/3.300V/27C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[31,\"fs/3.300V/27C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[32,\"fs/3.300V/100C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[32,\"fs/3.300V/100C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[32,\"fs/3.300V/100C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[32,\"fs/3.300V/100C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[32,\"fs/3.300V/100C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[32,\"fs/3.300V/100C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[32,\"fs/3.300V/100C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[33,\"fs/3.600V/-40C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[33,\"fs/3.600V/-40C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[33,\"fs/3.600V/-40C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[33,\"fs/3.600V/-40C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[33,\"fs/3.600V/-40C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[33,\"fs/3.600V/-40C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[33,\"fs/3.600V/-40C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[34,\"fs/3.600V/27C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[34,\"fs/3.600V/27C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[34,\"fs/3.600V/27C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[34,\"fs/3.600V/27C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[34,\"fs/3.600V/27C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[34,\"fs/3.600V/27C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[34,\"fs/3.600V/27C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[35,\"fs/3.600V/100C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[35,\"fs/3.600V/100C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[35,\"fs/3.600V/100C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[35,\"fs/3.600V/100C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[35,\"fs/3.600V/100C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[35,\"fs/3.600V/100C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[35,\"fs/3.600V/100C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[36,\"sf/3.000V/-40C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[36,\"sf/3.000V/-40C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[36,\"sf/3.000V/-40C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[36,\"sf/3.000V/-40C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[36,\"sf/3.000V/-40C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[36,\"sf/3.000V/-40C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[36,\"sf/3.000V/-40C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[37,\"sf/3.000V/27C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[37,\"sf/3.000V/27C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[37,\"sf/3.000V/27C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[37,\"sf/3.000V/27C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[37,\"sf/3.000V/27C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[37,\"sf/3.000V/27C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[37,\"sf/3.000V/27C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[38,\"sf/3.000V/100C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[38,\"sf/3.000V/100C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[38,\"sf/3.000V/100C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[38,\"sf/3.000V/100C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[38,\"sf/3.000V/100C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[38,\"sf/3.000V/100C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[38,\"sf/3.000V/100C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[39,\"sf/3.300V/-40C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[39,\"sf/3.300V/-40C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[39,\"sf/3.300V/-40C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[39,\"sf/3.300V/-40C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[39,\"sf/3.300V/-40C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[39,\"sf/3.300V/-40C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[39,\"sf/3.300V/-40C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[4,\"tt/3.300V/27C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[4,\"tt/3.300V/27C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[4,\"tt/3.300V/27C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[4,\"tt/3.300V/27C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[4,\"tt/3.300V/27C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[4,\"tt/3.300V/27C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[4,\"tt/3.300V/27C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[40,\"sf/3.300V/27C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[40,\"sf/3.300V/27C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[40,\"sf/3.300V/27C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[40,\"sf/3.300V/27C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[40,\"sf/3.300V/27C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[40,\"sf/3.300V/27C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[40,\"sf/3.300V/27C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[41,\"sf/3.300V/100C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[41,\"sf/3.300V/100C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[41,\"sf/3.300V/100C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[41,\"sf/3.300V/100C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[41,\"sf/3.300V/100C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[41,\"sf/3.300V/100C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[41,\"sf/3.300V/100C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[42,\"sf/3.600V/-40C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[42,\"sf/3.600V/-40C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[42,\"sf/3.600V/-40C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[42,\"sf/3.600V/-40C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[42,\"sf/3.600V/-40C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[42,\"sf/3.600V/-40C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[42,\"sf/3.600V/-40C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[43,\"sf/3.600V/27C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[43,\"sf/3.600V/27C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[43,\"sf/3.600V/27C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[43,\"sf/3.600V/27C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[43,\"sf/3.600V/27C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[43,\"sf/3.600V/27C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[43,\"sf/3.600V/27C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[44,\"sf/3.600V/100C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[44,\"sf/3.600V/100C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[44,\"sf/3.600V/100C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[44,\"sf/3.600V/100C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[44,\"sf/3.600V/100C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[44,\"sf/3.600V/100C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[44,\"sf/3.600V/100C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[5,\"tt/3.300V/100C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[5,\"tt/3.300V/100C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[5,\"tt/3.300V/100C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[5,\"tt/3.300V/100C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[5,\"tt/3.300V/100C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[5,\"tt/3.300V/100C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[5,\"tt/3.300V/100C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[6,\"tt/3.600V/-40C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[6,\"tt/3.600V/-40C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[6,\"tt/3.600V/-40C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[6,\"tt/3.600V/-40C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[6,\"tt/3.600V/-40C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[6,\"tt/3.600V/-40C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[6,\"tt/3.600V/-40C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[7,\"tt/3.600V/27C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[7,\"tt/3.600V/27C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[7,\"tt/3.600V/27C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[7,\"tt/3.600V/27C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[7,\"tt/3.600V/27C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[7,\"tt/3.600V/27C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[7,\"tt/3.600V/27C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[8,\"tt/3.600V/100C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[8,\"tt/3.600V/100C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[8,\"tt/3.600V/100C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[8,\"tt/3.600V/100C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[8,\"tt/3.600V/100C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[8,\"tt/3.600V/100C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[8,\"tt/3.600V/100C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[9,\"ff/3.000V/-40C\",\"isup_ua\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[9,\"ff/3.000V/-40C\",\"rxd_at_vih_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[9,\"ff/3.000V/-40C\",\"rxd_at_vil_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[9,\"ff/3.000V/-40C\",\"rxd_high_min_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[9,\"ff/3.000V/-40C\",\"rxd_low_max_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[9,\"ff/3.000V/-40C\",\"vref_v\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[9,\"ff/3.000V/-40C\",\"vth_last_v\"]/limits",
+        "reason": "characterization_without_limits"
+      }
+    ],
+    "unknown": [],
+    "nothing_checked": false,
+    "nothing_checked_reasons": []
+  },
+  "provenance": {
+    "klt_version": "0.9.3.dev3644+gbc2cf7bc6f90",
+    "klt_git_commit": "bc2cf7bc6f90c1b745b02236d5b894c0381f6ecd",
+    "klt_reinstall_spec": "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools@bc2cf7bc6f90c1b745b02236d5b894c0381f6ecd",
+    "klayout_version": "0.30.12",
+    "pdk": {
+      "name": "sky130A",
+      "source": "PDK_ROOT environment variable",
+      "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+      "ambiguous_sources": [
+        "search root: ~/.volare"
+      ]
+    },
+    "deck": {
+      "name": "sky130.lib.spice",
+      "content_hash": "sha256:17c208a699228f5acb87bf59c09c22a4c4d3937b6766b4957737d34e8e075f64",
+      "released": false
+    },
+    "input": {
+      "content_hash": "sha256:3ecab9c696ba521515c5d1a957602a6fd028d45f0934cf43609b373935d25e91",
+      "role": "netlist"
+    }
+  },
+  "measurements": [
+    {
+      "name": "vth_v",
+      "unit": "V",
+      "limits": {
+        "min": 0.8,
+        "max": 2.0
+      },
+      "status": "pass",
+      "worst_case": {
+        "corner_id": "ff/3.000V/100C",
+        "value": 1.25054,
+        "margin": 0.45053999999999994
+      },
+      "min": {
+        "corner_id": "ff/3.000V/100C",
+        "value": 1.25054
+      },
+      "max": {
+        "corner_id": "ss/3.600V/-40C",
+        "value": 1.51359
+      }
+    },
+    {
+      "name": "vth_last_v",
+      "unit": null,
+      "limits": null,
+      "status": "pass",
+      "worst_case": {
+        "corner_id": "tt/3.000V/-40C",
+        "value": 1.26051,
+        "margin": null
+      },
+      "min": {
+        "corner_id": "ff/3.000V/100C",
+        "value": 1.25054
+      },
+      "max": {
+        "corner_id": "ss/3.600V/-40C",
+        "value": 1.51359
+      }
+    },
+    {
+      "name": "rxd_low_max_v",
+      "unit": null,
+      "limits": null,
+      "status": "pass",
+      "worst_case": {
+        "corner_id": "tt/3.000V/-40C",
+        "value": 1.00593e-09,
+        "margin": null
+      },
+      "min": {
+        "corner_id": "sf/3.000V/-40C",
+        "value": 8.97924e-10
+      },
+      "max": {
+        "corner_id": "fs/3.600V/100C",
+        "value": 4.81348e-08
+      }
+    },
+    {
+      "name": "rxd_high_min_v",
+      "unit": null,
+      "limits": null,
+      "status": "pass",
+      "worst_case": {
+        "corner_id": "tt/3.000V/-40C",
+        "value": 3.0,
+        "margin": null
+      },
+      "min": {
+        "corner_id": "tt/3.000V/-40C",
+        "value": 3.0
+      },
+      "max": {
+        "corner_id": "tt/3.600V/-40C",
+        "value": 3.6
+      }
+    },
+    {
+      "name": "rxd_at_vil_v",
+      "unit": null,
+      "limits": null,
+      "status": "pass",
+      "worst_case": {
+        "corner_id": "tt/3.000V/-40C",
+        "value": 1.00593e-09,
+        "margin": null
+      },
+      "min": {
+        "corner_id": "sf/3.000V/-40C",
+        "value": 8.97924e-10
+      },
+      "max": {
+        "corner_id": "fs/3.600V/100C",
+        "value": 4.81348e-08
+      }
+    },
+    {
+      "name": "rxd_at_vih_v",
+      "unit": null,
+      "limits": null,
+      "status": "pass",
+      "worst_case": {
+        "corner_id": "tt/3.000V/-40C",
+        "value": 3.0,
+        "margin": null
+      },
+      "min": {
+        "corner_id": "tt/3.000V/-40C",
+        "value": 3.0
+      },
+      "max": {
+        "corner_id": "tt/3.600V/-40C",
+        "value": 3.6
+      }
+    },
+    {
+      "name": "vref_v",
+      "unit": null,
+      "limits": null,
+      "status": "pass",
+      "worst_case": {
+        "corner_id": "tt/3.000V/-40C",
+        "value": 1.27507,
+        "margin": null
+      },
+      "min": {
+        "corner_id": "tt/3.000V/-40C",
+        "value": 1.27507
+      },
+      "max": {
+        "corner_id": "tt/3.600V/100C",
+        "value": 1.53075
+      }
+    },
+    {
+      "name": "isup_ua",
+      "unit": null,
+      "limits": null,
+      "status": "pass",
+      "worst_case": {
+        "corner_id": "tt/3.000V/-40C",
+        "value": 7.99644e-05,
+        "margin": null
+      },
+      "min": {
+        "corner_id": "fs/3.000V/-40C",
+        "value": 7.77394e-05
+      },
+      "max": {
+        "corner_id": "sf/3.600V/100C",
+        "value": 0.000156016
+      }
+    }
+  ],
+  "corners": [
+    {
+      "corner_id": "tt/3.000V/-40C",
+      "process": "tt",
+      "supply_v": {
+        "vsup": 3.0
+      },
+      "temperature_c": -40.0,
+      "status": "pass",
+      "runtime_s": 11.436,
+      "peak_rss_bytes": 380796928,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.26051,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.46051
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.26051,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 1.00593e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.0,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 1.00593e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.0,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.27507,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 7.99644e-05,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/tt_3p000V_n40C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/tt_3p000V_n40C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "tt/3.000V/27C",
+      "process": "tt",
+      "supply_v": {
+        "vsup": 3.0
+      },
+      "temperature_c": 27.0,
+      "status": "pass",
+      "runtime_s": 11.491,
+      "peak_rss_bytes": 380829696,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.25705,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.45704999999999996
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.25705,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 1.29198e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.0,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 1.29198e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.0,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.27528,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 9.11797e-05,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/tt_3p000V_27C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/tt_3p000V_27C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "tt/3.000V/100C",
+      "process": "tt",
+      "supply_v": {
+        "vsup": 3.0
+      },
+      "temperature_c": 100.0,
+      "status": "pass",
+      "runtime_s": 11.535,
+      "peak_rss_bytes": 380878848,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.25348,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.4534799999999999
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.25348,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 4.95792e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.0,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 4.95792e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.0,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.27551,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 0.000102927,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/tt_3p000V_100C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/tt_3p000V_100C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "tt/3.300V/-40C",
+      "process": "tt",
+      "supply_v": {
+        "vsup": 3.3
+      },
+      "temperature_c": -40.0,
+      "status": "pass",
+      "runtime_s": 11.486,
+      "peak_rss_bytes": 380878848,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.38648,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.5864799999999999
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.38648,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 1.03796e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.3,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 1.03796e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.3,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.40263,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 0.000112964,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/tt_3p300V_n40C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/tt_3p300V_n40C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "tt/3.300V/27C",
+      "process": "tt",
+      "supply_v": {
+        "vsup": 3.3
+      },
+      "temperature_c": 27.0,
+      "status": "pass",
+      "runtime_s": 11.633,
+      "peak_rss_bytes": 380878848,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.38252,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.5825199999999999
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.38252,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 1.32574e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.3,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 1.32574e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.3,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.40287,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 0.000125463,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/tt_3p300V_27C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/tt_3p300V_27C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "tt/3.300V/100C",
+      "process": "tt",
+      "supply_v": {
+        "vsup": 3.3
+      },
+      "temperature_c": 100.0,
+      "status": "pass",
+      "runtime_s": 11.534,
+      "peak_rss_bytes": 380878848,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.37863,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.57863
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.37863,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 5.05085e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.3,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 5.05085e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.3,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.40312,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 0.00013917,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/tt_3p300V_100C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/tt_3p300V_100C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "tt/3.600V/-40C",
+      "process": "tt",
+      "supply_v": {
+        "vsup": 3.6
+      },
+      "temperature_c": -40.0,
+      "status": "pass",
+      "runtime_s": 11.433,
+      "peak_rss_bytes": 380829696,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.51249,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.4875100000000001
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.51249,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 1.07723e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.6,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 1.07723e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.6,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.5302,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 9.86526e-05,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/tt_3p600V_n40C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/tt_3p600V_n40C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "tt/3.600V/27C",
+      "process": "tt",
+      "supply_v": {
+        "vsup": 3.6
+      },
+      "temperature_c": 27.0,
+      "status": "pass",
+      "runtime_s": 11.484,
+      "peak_rss_bytes": 380878848,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.50846,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.4915400000000001
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.50846,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 1.36851e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.6,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 1.36851e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.6,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.53047,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 0.000112332,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/tt_3p600V_27C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/tt_3p600V_27C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "tt/3.600V/100C",
+      "process": "tt",
+      "supply_v": {
+        "vsup": 3.6
+      },
+      "temperature_c": 100.0,
+      "status": "pass",
+      "runtime_s": 9.783,
+      "peak_rss_bytes": 381009920,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.50447,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.49553
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.50447,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 5.19134e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.6,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 5.19134e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.6,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.53075,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 0.000129539,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/tt_3p600V_100C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/tt_3p600V_100C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "ff/3.000V/-40C",
+      "process": "ff",
+      "supply_v": {
+        "vsup": 3.0
+      },
+      "temperature_c": -40.0,
+      "status": "pass",
+      "runtime_s": 9.831,
+      "peak_rss_bytes": 381190144,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.25856,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.45855999999999986
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.25856,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 9.10359e-10,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.0,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 9.10359e-10,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.0,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.27507,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 8.18826e-05,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/ff_3p000V_n40C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/ff_3p000V_n40C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "ff/3.000V/27C",
+      "process": "ff",
+      "supply_v": {
+        "vsup": 3.0
+      },
+      "temperature_c": 27.0,
+      "status": "pass",
+      "runtime_s": 9.883,
+      "peak_rss_bytes": 381190144,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.25457,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.4545699999999999
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.25457,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 1.2013e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.0,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 1.2013e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.0,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.27528,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 9.34859e-05,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/ff_3p000V_27C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/ff_3p000V_27C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "ff/3.000V/100C",
+      "process": "ff",
+      "supply_v": {
+        "vsup": 3.0
+      },
+      "temperature_c": 100.0,
+      "status": "pass",
+      "runtime_s": 9.883,
+      "peak_rss_bytes": 381190144,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.25054,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.45053999999999994
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.25054,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 1.73407e-08,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.0,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 1.73407e-08,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.0,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.27551,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 0.000105661,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/ff_3p000V_100C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/ff_3p000V_100C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "ff/3.300V/-40C",
+      "process": "ff",
+      "supply_v": {
+        "vsup": 3.3
+      },
+      "temperature_c": -40.0,
+      "status": "pass",
+      "runtime_s": 9.831,
+      "peak_rss_bytes": 381190144,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.38458,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.5845799999999999
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.38458,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 9.43007e-10,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.3,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 9.43007e-10,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.3,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.40263,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 0.000118745,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/ff_3p300V_n40C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/ff_3p300V_n40C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "ff/3.300V/27C",
+      "process": "ff",
+      "supply_v": {
+        "vsup": 3.3
+      },
+      "temperature_c": 27.0,
+      "status": "pass",
+      "runtime_s": 9.88,
+      "peak_rss_bytes": 381190144,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.3805,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.5805
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.3805,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 1.23774e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.3,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 1.23774e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.3,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.40287,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 0.000131146,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/ff_3p300V_27C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/ff_3p300V_27C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "ff/3.300V/100C",
+      "process": "ff",
+      "supply_v": {
+        "vsup": 3.3
+      },
+      "temperature_c": 100.0,
+      "status": "pass",
+      "runtime_s": 9.881,
+      "peak_rss_bytes": 381190144,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.37624,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.5762399999999999
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.37624,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 1.78097e-08,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.3,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 1.78098e-08,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.3,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.40312,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 0.000145026,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/ff_3p300V_100C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/ff_3p300V_100C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "ff/3.600V/-40C",
+      "process": "ff",
+      "supply_v": {
+        "vsup": 3.6
+      },
+      "temperature_c": -40.0,
+      "status": "pass",
+      "runtime_s": 10.081,
+      "peak_rss_bytes": 381190144,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.51109,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.48890999999999996
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.51109,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 9.83428e-10,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.6,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 9.83428e-10,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.6,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.5302,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 0.000100929,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/ff_3p600V_n40C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/ff_3p600V_n40C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "ff/3.600V/27C",
+      "process": "ff",
+      "supply_v": {
+        "vsup": 3.6
+      },
+      "temperature_c": 27.0,
+      "status": "pass",
+      "runtime_s": 9.783,
+      "peak_rss_bytes": 381190144,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.50649,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.4935099999999999
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.50649,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 1.28435e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.6,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 1.28435e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.6,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.53047,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 0.000117674,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/ff_3p600V_27C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/ff_3p600V_27C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "ff/3.600V/100C",
+      "process": "ff",
+      "supply_v": {
+        "vsup": 3.6
+      },
+      "temperature_c": 100.0,
+      "status": "pass",
+      "runtime_s": 9.833,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.50175,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.4982500000000001
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.50175,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 1.84579e-08,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.6,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 1.84579e-08,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.6,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.53075,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 0.000152168,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/ff_3p600V_100C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/ff_3p600V_100C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "ss/3.000V/-40C",
+      "process": "ss",
+      "supply_v": {
+        "vsup": 3.0
+      },
+      "temperature_c": -40.0,
+      "status": "pass",
+      "runtime_s": 9.883,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.2625,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.4624999999999999
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.2625,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 1.12296e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.0,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 1.12296e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.0,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.27507,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 7.83372e-05,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/ss_3p000V_n40C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/ss_3p000V_n40C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "ss/3.000V/27C",
+      "process": "ss",
+      "supply_v": {
+        "vsup": 3.0
+      },
+      "temperature_c": 27.0,
+      "status": "pass",
+      "runtime_s": 9.884,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.25949,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.45948999999999995
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.25949,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 1.45038e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.0,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 1.45038e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.0,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.27528,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 8.92138e-05,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/ss_3p000V_27C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/ss_3p000V_27C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "ss/3.000V/100C",
+      "process": "ss",
+      "supply_v": {
+        "vsup": 3.0
+      },
+      "temperature_c": 100.0,
+      "status": "pass",
+      "runtime_s": 9.832,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.25644,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.45643999999999996
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.25644,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 2.60806e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.0,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 2.60806e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.0,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.27551,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 0.000100588,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/ss_3p000V_100C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/ss_3p000V_100C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "ss/3.300V/-40C",
+      "process": "ss",
+      "supply_v": {
+        "vsup": 3.3
+      },
+      "temperature_c": -40.0,
+      "status": "pass",
+      "runtime_s": 9.935,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.38801,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.5880099999999999
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.38801,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 1.15377e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.3,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 1.15377e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.3,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.40263,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 0.000108271,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/ss_3p300V_n40C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/ss_3p300V_n40C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "ss/3.300V/27C",
+      "process": "ss",
+      "supply_v": {
+        "vsup": 3.3
+      },
+      "temperature_c": 27.0,
+      "status": "pass",
+      "runtime_s": 9.934,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.38455,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.5845499999999999
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.38455,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 1.48272e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.3,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 1.48272e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.3,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.40287,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 0.000120832,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/ss_3p300V_27C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/ss_3p300V_27C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "ss/3.300V/100C",
+      "process": "ss",
+      "supply_v": {
+        "vsup": 3.3
+      },
+      "temperature_c": 100.0,
+      "status": "pass",
+      "runtime_s": 10.035,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.3815,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.5814999999999999
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.3815,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 2.64055e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.3,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 2.64055e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.3,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.40312,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 0.0001344,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/ss_3p300V_100C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/ss_3p300V_100C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "ss/3.600V/-40C",
+      "process": "ss",
+      "supply_v": {
+        "vsup": 3.6
+      },
+      "temperature_c": -40.0,
+      "status": "pass",
+      "runtime_s": 9.783,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.51359,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.48641
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.51359,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 1.19266e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.6,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 1.19266e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.6,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.5302,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 9.67787e-05,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/ss_3p600V_n40C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/ss_3p600V_n40C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "ss/3.600V/27C",
+      "process": "ss",
+      "supply_v": {
+        "vsup": 3.6
+      },
+      "temperature_c": 27.0,
+      "status": "pass",
+      "runtime_s": 9.834,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.51046,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.4895400000000001
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.51046,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 1.52507e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.6,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 1.52507e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.6,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.53047,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 0.000109955,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/ss_3p600V_27C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/ss_3p600V_27C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "ss/3.600V/100C",
+      "process": "ss",
+      "supply_v": {
+        "vsup": 3.6
+      },
+      "temperature_c": 100.0,
+      "status": "pass",
+      "runtime_s": 9.833,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.50672,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.49327999999999994
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.50672,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 2.69407e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.6,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 2.69407e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.6,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.53075,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 0.000123868,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/ss_3p600V_100C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/ss_3p600V_100C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "fs/3.000V/-40C",
+      "process": "fs",
+      "supply_v": {
+        "vsup": 3.0
+      },
+      "temperature_c": -40.0,
+      "status": "pass",
+      "runtime_s": 9.782,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.26058,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.46058
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.26058,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 1.14183e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.0,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 1.14183e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.0,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.27507,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 7.77394e-05,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/fs_3p000V_n40C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/fs_3p000V_n40C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "fs/3.000V/27C",
+      "process": "fs",
+      "supply_v": {
+        "vsup": 3.0
+      },
+      "temperature_c": 27.0,
+      "status": "pass",
+      "runtime_s": 9.832,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.25753,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.45753
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.25753,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 1.64653e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.0,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 1.64653e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.0,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.27528,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 8.85111e-05,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/fs_3p000V_27C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/fs_3p000V_27C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "fs/3.000V/100C",
+      "process": "fs",
+      "supply_v": {
+        "vsup": 3.0
+      },
+      "temperature_c": 100.0,
+      "status": "pass",
+      "runtime_s": 9.931,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.25437,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.45436999999999994
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.25437,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 4.55676e-08,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.0,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 4.55676e-08,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.0,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.27551,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 9.9773e-05,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/fs_3p000V_100C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/fs_3p000V_100C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "fs/3.300V/-40C",
+      "process": "fs",
+      "supply_v": {
+        "vsup": 3.3
+      },
+      "temperature_c": -40.0,
+      "status": "pass",
+      "runtime_s": 9.931,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.38654,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.5865400000000001
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.38654,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 1.17166e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.3,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 1.17166e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.3,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.40263,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 0.000110056,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/fs_3p300V_n40C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/fs_3p300V_n40C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "fs/3.300V/27C",
+      "process": "fs",
+      "supply_v": {
+        "vsup": 3.3
+      },
+      "temperature_c": 27.0,
+      "status": "pass",
+      "runtime_s": 10.032,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.38345,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.58345
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.38345,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 1.68496e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.3,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 1.68496e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.3,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.40287,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 0.000121804,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/fs_3p300V_27C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/fs_3p300V_27C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "fs/3.300V/100C",
+      "process": "fs",
+      "supply_v": {
+        "vsup": 3.3
+      },
+      "temperature_c": 100.0,
+      "status": "pass",
+      "runtime_s": 9.783,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.37964,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.5796399999999999
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.37964,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 4.65675e-08,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.3,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 4.65675e-08,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.3,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.40312,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 0.000134672,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/fs_3p300V_100C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/fs_3p300V_100C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "fs/3.600V/-40C",
+      "process": "fs",
+      "supply_v": {
+        "vsup": 3.6
+      },
+      "temperature_c": -40.0,
+      "status": "pass",
+      "runtime_s": 9.833,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.51257,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.48743000000000003
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.51257,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 1.21543e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.6,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 1.21543e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.6,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.5302,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 9.61704e-05,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/fs_3p600V_n40C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/fs_3p600V_n40C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "fs/3.600V/27C",
+      "process": "fs",
+      "supply_v": {
+        "vsup": 3.6
+      },
+      "temperature_c": 27.0,
+      "status": "pass",
+      "runtime_s": 9.834,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.50932,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.49068
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.50932,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 1.7434e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.6,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 1.7434e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.6,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.53047,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 0.000109233,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/fs_3p600V_27C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/fs_3p600V_27C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "fs/3.600V/100C",
+      "process": "fs",
+      "supply_v": {
+        "vsup": 3.6
+      },
+      "temperature_c": 100.0,
+      "status": "pass",
+      "runtime_s": 9.834,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.50552,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.49448000000000003
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.50552,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 4.81348e-08,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.6,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 4.81348e-08,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.6,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.53075,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 0.000123069,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/fs_3p600V_100C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/fs_3p600V_100C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "sf/3.000V/-40C",
+      "process": "sf",
+      "supply_v": {
+        "vsup": 3.0
+      },
+      "temperature_c": -40.0,
+      "status": "pass",
+      "runtime_s": 9.884,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.25951,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.45950999999999986
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.25951,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 8.97924e-10,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.0,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 8.97924e-10,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.0,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.27507,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 8.27537e-05,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/sf_3p000V_n40C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/sf_3p000V_n40C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "sf/3.000V/27C",
+      "process": "sf",
+      "supply_v": {
+        "vsup": 3.0
+      },
+      "temperature_c": 27.0,
+      "status": "pass",
+      "runtime_s": 9.882,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.25549,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.45548999999999995
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.25549,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 1.13565e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.0,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 1.13565e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.0,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.27528,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 9.45084e-05,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/sf_3p000V_27C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/sf_3p000V_27C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "sf/3.000V/100C",
+      "process": "sf",
+      "supply_v": {
+        "vsup": 3.0
+      },
+      "temperature_c": 100.0,
+      "status": "pass",
+      "runtime_s": 9.933,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.25145,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.4514499999999999
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.25145,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 1.73835e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.0,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 1.73835e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.0,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.27551,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 0.000106849,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/sf_3p000V_100C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/sf_3p000V_100C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "sf/3.300V/-40C",
+      "process": "sf",
+      "supply_v": {
+        "vsup": 3.3
+      },
+      "temperature_c": -40.0,
+      "status": "pass",
+      "runtime_s": 9.983,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.38544,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.58544
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.38544,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 9.3118e-10,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.3,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 9.3118e-10,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.3,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.40263,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 0.000116342,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/sf_3p300V_n40C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/sf_3p300V_n40C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "sf/3.300V/27C",
+      "process": "sf",
+      "supply_v": {
+        "vsup": 3.3
+      },
+      "temperature_c": 27.0,
+      "status": "pass",
+      "runtime_s": 9.734,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.38058,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.5805799999999999
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.38058,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 1.17048e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.3,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 1.17048e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.3,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.40287,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 0.000129759,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/sf_3p300V_27C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/sf_3p300V_27C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "sf/3.300V/100C",
+      "process": "sf",
+      "supply_v": {
+        "vsup": 3.3
+      },
+      "temperature_c": 100.0,
+      "status": "pass",
+      "runtime_s": 9.731,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.3765,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.5765
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.3765,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 1.77155e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.3,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 1.77155e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.3,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.40312,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 0.000144557,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/sf_3p300V_100C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/sf_3p300V_100C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "sf/3.600V/-40C",
+      "process": "sf",
+      "supply_v": {
+        "vsup": 3.6
+      },
+      "temperature_c": -40.0,
+      "status": "pass",
+      "runtime_s": 9.731,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.51144,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.4885600000000001
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.51144,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 9.68882e-10,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.6,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 9.68882e-10,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.6,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.5302,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 0.000102004,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/sf_3p600V_n40C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/sf_3p600V_n40C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "sf/3.600V/27C",
+      "process": "sf",
+      "supply_v": {
+        "vsup": 3.6
+      },
+      "temperature_c": 27.0,
+      "status": "pass",
+      "runtime_s": 9.781,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.5065,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.49350000000000005
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.5065,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 1.21066e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.6,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 1.21066e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.6,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.53047,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 0.000121199,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/sf_3p600V_27C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/sf_3p600V_27C/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "sf/3.600V/100C",
+      "process": "sf",
+      "supply_v": {
+        "vsup": 3.6
+      },
+      "temperature_c": 100.0,
+      "status": "pass",
+      "runtime_s": 9.784,
+      "peak_rss_bytes": 381198336,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "vth_v",
+          "value": 1.5017,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.49829999999999997
+        },
+        {
+          "name": "vth_last_v",
+          "value": 1.5017,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_low_max_v",
+          "value": 1.81406e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_high_min_v",
+          "value": 3.6,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vil_v",
+          "value": 1.81406e-09,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "rxd_at_vih_v",
+          "value": 3.6,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "vref_v",
+          "value": 1.53075,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "isup_ua",
+          "value": 0.000156016,
+          "unit": null,
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/sf_3p600V_100C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-401/sim/.work/se-receiver-dp-thresholds/20261123-021027-1a917d6/klt-out/sf_3p600V_100C/corner.cir"
+      },
+      "monte_carlo": null
+    }
+  ]
+}
