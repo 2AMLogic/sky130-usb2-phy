@@ -312,7 +312,11 @@ def test_a_row_set_mismatch_fails_the_item6_analog_gate(tree, edit, capsys):
 # documents live in the fleet artifact store: a citation pins the samples
 # entry's recorded sha256 through a committed manifests/artifacts/*.manifest.json
 # (klayout-tools#5963). All store-shape tests run offline and write no samples
-# bytes -- the shape's whole point is that none are needed.
+# bytes -- the shape's whole point is that none are needed. check_item6_analog
+# resolves a citation's expected hash through one function, item6_yield_pin,
+# which first binds the committed report to the stored yield entry; --regen
+# uses the same function (issue #542), so a report that is not the stored
+# verdict keeps its stale pin instead of being re-pinned from the store.
 
 STORE_RECORD = "bench/20261115-000000-abc1234"
 STORE_SAMPLES_SHA = "b" * 64
@@ -459,6 +463,18 @@ def test_a_member_naming_the_yield_entry_fails(tree, capsys):
     assert "must be the full store name of the samples entry" in capsys.readouterr().err
 
 
+def test_a_non_string_member_fails_rather_than_raising(tree, capsys):
+    """`artifact_member` is whatever the manifest's author wrote. A
+    non-string one must fail the gate -- and be left alone by --regen, which
+    now shares the resolver -- rather than raise."""
+    check, root = tree
+    _add_store_citation(root, artifact_member=5)
+    assert not check.check_item6_analog(_manifest(root), root)
+    assert "must be the full store name of the samples entry" in capsys.readouterr().err
+    check.refresh_item6()
+    assert not check.check_item6_analog(_manifest(root), root)
+
+
 def test_a_member_not_matching_the_reports_samples_reference_fails(tree, capsys):
     check, root = tree
     other = f"{STORE_RECORD}/other.samples.json"
@@ -480,16 +496,24 @@ def test_a_member_matching_by_basename_passes(tree):
 def test_an_edited_committed_report_fails_and_is_not_repinnable(tree, capsys):
     """The report IS the verdict the grader reads. One edited byte -- here a
     flipped status -- must fail the gate, and --regen must not absorb it:
-    the stored verdict is append-only and the bytes are not a pin."""
+    the stored verdict is append-only and the bytes are not a pin. The pin
+    starts stale, as it would be once the samples entry had moved: the
+    edited report no longer binds to its stored yield entry, so --regen
+    cannot resolve a pin for the citation at all and must leave the stale
+    one exactly as written -- the resolution the gate refused is the one
+    --regen uses, as for an item-5 citation."""
     check, root = tree
-    _add_store_citation(root)
-    assert check.check_item6_analog(_manifest(root), root)
+    stale = "sha256:" + "c" * 64
+    _add_store_citation(root, content_hash=stale)
     (root / STORE_ENVELOPE).write_text(STORE_ENVELOPE_TEXT.replace('"pass"', '"fail"'))
     assert not check.check_item6_analog(_manifest(root), root)
     err = capsys.readouterr().err
     assert "must be the stored verdict byte-for-byte" in err
     assert "klt artifact get" in err
     check.refresh_item6()
+    note = capsys.readouterr().err
+    assert "pin left untouched" in note and "must be the stored verdict" in note
+    assert _manifest(root)["evidence"][check.ITEM6_ANALOG_KEY][-1]["content_hash"] == stale
     assert not check.check_item6_analog(_manifest(root), root)
 
 

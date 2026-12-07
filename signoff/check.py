@@ -79,6 +79,7 @@ import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -1068,6 +1069,83 @@ def _report_samples_ref(root: Path, report_rel: str) -> str | None:
     return samples if isinstance(samples, str) and samples else None
 
 
+def item6_yield_pin(root: Path, cite: dict) -> tuple[str | None, str]:
+    """The pin `klt signoff` compares for an item-6 `klt yield` citation.
+
+    Resolves a citation to the one hash the grader takes its pin from, for
+    the two citation shapes :func:`check_item6_analog` accepts:
+
+    * a **committed-report** citation (`file`) names its samples document
+      next to the report; the pin is that document's sha256, from the bytes
+      in the tree (:func:`yield_samples_pin`).
+    * a **store-pinned** citation (`file` + `artifact_manifest` +
+      `artifact_member`) keeps the samples bytes in the fleet store; the
+      pin is the committed store manifest's recorded sha256 for the samples
+      entry (:func:`store_yield_samples_pin`) -- but only once the committed
+      report is proven to be the stored verdict byte-for-byte, by hashing it
+      against the stored yield entry paired with the samples member. An
+      edited report resolves to nothing: it no longer binds to its entry,
+      so no pin is derived for it.
+
+    Returns ``(pin, "")``, or ``(None, why)`` when the pin cannot be derived.
+    Both :func:`check_item6_analog` and :func:`refresh_item6` resolve an
+    item-6 citation's expected hash here and nowhere else, so verification
+    and `--regen` cannot disagree, and a citation that does not resolve
+    fails verification with its stale pin left untouched by `--regen`.
+    """
+    cite = cite if isinstance(cite, dict) else {}
+    rel = cite.get("file")
+    manifest_rel = cite.get("artifact_manifest")
+    member = cite.get("artifact_member")
+    if not isinstance(rel, str) or not rel:
+        return None, "a 6.analog citation must name its committed klt yield report ('file')"
+    if bool(manifest_rel) != bool(member):
+        return None, (
+            f"{rel}: a store-pinned citation names both 'artifact_manifest' and "
+            "'artifact_member' (the full store name of the samples entry), never one alone"
+        )
+    if manifest_rel is None:
+        actual = yield_samples_pin(root, rel)
+        if actual is None:
+            return None, f"{rel}: report or the samples document it names is unreadable"
+        return actual, ""
+    ref = f"{manifest_rel}#{member}"
+    samples_ref = _report_samples_ref(root, rel)
+    if samples_ref is None:
+        return None, f"{rel}: a store-pinned citation's report must be committed and name its samples document"
+    if (
+        not isinstance(member, str)
+        or not member.endswith(".samples.json")
+        or member.rsplit("/", 1)[-1] != samples_ref.rsplit("/", 1)[-1]
+    ):
+        return None, (
+            f"{rel}: artifact_member {member!r} must be the full store name of the "
+            f"samples entry the report names ({samples_ref!r})"
+        )
+    stored = _store_entry(root, manifest_rel, member[: -len(".samples.json")] + ".yield.json")
+    if stored is None:
+        return None, (
+            f"{ref}: the artifact-store manifest or the yield entry paired with the "
+            "samples member is unreadable or inconsistent"
+        )
+    envelope_pin = sha256_file(root / rel) if (root / rel).is_file() else None
+    if envelope_pin != _store_pin(stored):
+        return None, (
+            f"{rel}: hashes to {envelope_pin} but the store manifest records "
+            f"{_store_pin(stored)} for its yield entry.\n"
+            "     A store-pinned report must be the stored verdict byte-for-byte; "
+            "recorded results are append-only. Restore it from the store "
+            f"(klt artifact get {manifest_rel}#{stored['name']})."
+        )
+    actual = store_yield_samples_pin(root, manifest_rel, member)
+    if actual is None:
+        return None, (
+            f"{ref}: the artifact-store manifest or the samples "
+            "entry it must name is unreadable or inconsistent"
+        )
+    return actual, ""
+
+
 def item5_corner_pin(root: Path, cite: dict) -> tuple[str | None, str]:
     """The pin `klt signoff` compares for a store-pinned item-5 corner report.
 
@@ -1175,7 +1253,9 @@ def check_item6_analog(manifest: dict, root: Path | None = None) -> bool:
     to still hash (via its samples document) to the manifest's pin.
 
     Two citation shapes are accepted, exactly the two the pinned grader
-    takes (the store-pinned one since klt 0.10.0).
+    takes (the store-pinned one since klt 0.10.0). Both resolve to one
+    expected samples hash through :func:`item6_yield_pin`, which `--regen`
+    shares, so neither path can derive a pin the other refuses.
 
     A **committed-report** citation (`file`) re-hashes the samples document
     next to the report from the bytes in the tree, exactly as the grader
@@ -1194,6 +1274,10 @@ def check_item6_analog(manifest: dict, root: Path | None = None) -> bool:
     * `artifact_member` must be the full store name of the **samples** entry
       the report's own `samples` field names, and the citation's
       `content_hash` must equal that entry's recorded sha256.
+
+    What stays here, and only here, is the citation's own validation: its
+    rows must be declared, a store-pinned citation must carry a pin, and
+    that pin must equal the resolved hash.
     """
     root = root or REPO_ROOT
     rows = _check_analog_rows(manifest, ITEM6_ANALOG_KEY, ITEM6_ANALOG_SPEC, root)
@@ -1208,86 +1292,36 @@ def check_item6_analog(manifest: dict, root: Path | None = None) -> bool:
         cite = cite if isinstance(cite, dict) else {}
         rel = cite.get("file")
         manifest_rel = cite.get("artifact_manifest")
-        member = cite.get("artifact_member")
-        if not isinstance(rel, str) or not rel:
-            fail("a 6.analog citation must name its committed klt yield report ('file')")
-            ok = False
-            continue
-        if bool(manifest_rel) != bool(member):
-            fail(
-                f"{rel}: a store-pinned citation names both 'artifact_manifest' and "
-                "'artifact_member' (the full store name of the samples entry), never one alone"
-            )
-            ok = False
-            continue
         undeclared = sorted(set(cite.get("rows", [])) - set(spec_ids))
         if not cite.get("rows") or undeclared:
             fail(f"{rel}: must cite declared rows only; undeclared {undeclared or 'none cited'}")
             ok = False
-        if manifest_rel is None:
-            actual = yield_samples_pin(root, rel)
-            if actual is None:
-                fail(f"{rel}: report or the samples document it names is unreadable")
-                ok = False
-            elif actual != cite.get("content_hash"):
+        expected, problem = item6_yield_pin(root, cite)
+        if expected is None:
+            fail(problem)
+            ok = False
+            continue
+        store_pinned = manifest_rel is not None
+        pinned = cite.get("content_hash")
+        if store_pinned and (not isinstance(pinned, str) or not pinned):
+            fail(f"{rel}: a store-pinned citation must pin its samples document's content_hash")
+            ok = False
+        elif expected != pinned:
+            if store_pinned:
                 fail(
-                    f"{rel}: pinned to {cite.get('content_hash')} but its samples "
-                    f"document now hashes to {actual}.\n"
+                    f"{manifest_rel}#{cite.get('artifact_member')}: pinned to {pinned} but "
+                    f"the store manifest records {expected} for its samples document.\n"
+                    "     The store manifests are append-only: cite the entry that "
+                    "was produced, or re-pin deliberately "
+                    "(python3 signoff/check.py --regen)."
+                )
+            else:
+                fail(
+                    f"{rel}: pinned to {pinned} but its samples "
+                    f"document now hashes to {expected}.\n"
                     "     The cited samples changed; recorded results are append-only. "
                     "Restore it, or re-pin deliberately (python3 signoff/check.py --regen)."
                 )
-                ok = False
-            continue
-        ref = f"{manifest_rel}#{member}"
-        samples_ref = _report_samples_ref(root, rel)
-        if samples_ref is None:
-            fail(f"{rel}: a store-pinned citation's report must be committed and name its samples document")
-            ok = False
-            continue
-        if not member.endswith(".samples.json") or member.rsplit("/", 1)[-1] != samples_ref.rsplit("/", 1)[-1]:
-            fail(
-                f"{rel}: artifact_member {member!r} must be the full store name of the "
-                f"samples entry the report names ({samples_ref!r})"
-            )
-            ok = False
-            continue
-        stored = _store_entry(root, manifest_rel, member[: -len(".samples.json")] + ".yield.json")
-        if stored is None:
-            fail(
-                f"{ref}: the artifact-store manifest or the yield entry paired with the "
-                "samples member is unreadable or inconsistent"
-            )
-            ok = False
-            continue
-        envelope_pin = sha256_file(root / rel) if (root / rel).is_file() else None
-        if envelope_pin != _store_pin(stored):
-            fail(
-                f"{rel}: hashes to {envelope_pin} but the store manifest records "
-                f"{_store_pin(stored)} for its yield entry.\n"
-                "     A store-pinned report must be the stored verdict byte-for-byte; "
-                "recorded results are append-only. Restore it from the store "
-                f"(klt artifact get {manifest_rel}#{stored['name']})."
-            )
-            ok = False
-        if not isinstance(cite.get("content_hash"), str) or not cite["content_hash"]:
-            fail(f"{rel}: a store-pinned citation must pin its samples document's content_hash")
-            ok = False
-            continue
-        actual = store_yield_samples_pin(root, manifest_rel, member)
-        if actual is None:
-            fail(
-                f"{ref}: the artifact-store manifest or the samples "
-                "entry it must name is unreadable or inconsistent"
-            )
-            ok = False
-        elif actual != cite["content_hash"]:
-            fail(
-                f"{ref}: pinned to {cite['content_hash']} but the store manifest "
-                f"records {actual} for its samples document.\n"
-                "     The store manifests are append-only: cite the entry that "
-                "was produced, or re-pin deliberately "
-                "(python3 signoff/check.py --regen)."
-            )
             ok = False
     if ok:
         print(f"ok   {ITEM6_ANALOG_SPEC}: bound to {spec['source']['file']}; {len(citations)} yield reports cited against {len(spec_ids)} declared rows")
@@ -1338,47 +1372,58 @@ def check_item5_analog(manifest: dict, root: Path | None = None) -> bool:
     return ok
 
 
+def _repin_analog_citations(
+    key: str, citations: list, resolve: Callable[[Path, dict], tuple[str | None, str]]
+) -> None:
+    """--regen: rewrite each analog citation's pin to what ``resolve`` derives.
+
+    A citation that resolves is re-pinned to the hash the gate compares. One
+    that does not is not re-pinnable: its pin is left exactly as written and
+    the reason is noted, for the gate to fail on -- never replaced by a
+    hash derived some other way.
+    """
+    for cite in citations:
+        pin, problem = resolve(REPO_ROOT, cite)
+        if pin is not None:
+            cite["content_hash"] = pin
+        else:
+            print(
+                f"note {key} {cite.get('file') if isinstance(cite, dict) else cite!r}: "
+                f"pin left untouched -- {problem}",
+                file=sys.stderr,
+            )
+
+
 def refresh_item6() -> None:
     """--regen: re-pin the item-6 and item-5 analog citations to the tree.
 
-    Re-pins each cited `klt yield` report via its samples document and each
-    cited item-5 `klt sim` corner report through :func:`item5_corner_pin` --
-    the same resolution :func:`check_item5_analog` verifies against, so the two
-    cannot disagree. A store-pinned item-6 citation re-pins from its committed
-    store manifest (offline; the manifest's recorded samples sha256 is the
-    pin) -- never the committed report's own bytes, which must equal the
-    stored yield entry and are not re-pinnable. An item-5 citation whose
-    stored entry does not resolve, or whose committed bytes are not the stored
-    verdict, is likewise not re-pinnable: its pin is left as written and the
-    reason is noted, for the gate to fail on. The spec-markdown hash inside
-    either rows file is deliberately NOT refreshed: re-pinning it is the human
-    act of re-reading the spec and re-accounting for its rows, not a
-    derivation.
+    Re-pins each cited `klt yield` report through :func:`item6_yield_pin`
+    and each cited item-5 `klt sim` corner report through
+    :func:`item5_corner_pin` -- the same resolutions :func:`check_item6_analog`
+    and :func:`check_item5_analog` verify against, so neither gate and
+    `--regen` can disagree. A store-pinned item-6 citation re-pins from its
+    committed store manifest (offline; the manifest's recorded samples sha256
+    is the pin) -- never the committed report's own bytes, which must equal
+    the stored yield entry and are not re-pinnable. A citation that does not
+    resolve -- an item-6 report that is not the stored verdict byte-for-byte
+    or names no samples entry, an item-5 citation whose stored entry does not
+    resolve or whose committed bytes are not the stored verdict -- is not
+    re-pinnable either: its pin is left as written and the reason is noted,
+    for the gate to fail on. The spec-markdown hash inside either rows file
+    is deliberately NOT refreshed: re-pinning it is the human act of
+    re-reading the spec and re-accounting for its rows, not a derivation.
     """
     manifest = json.loads(MANIFEST.read_text())
     entry = (manifest["evidence"].get(ITEM6_KEY) or {}).get("not_applicable")
     if isinstance(entry, dict):
         for part, rel in (("spec", ITEM6_SPEC), ("statement", ITEM6_STATEMENT)):
             entry[part] = {"file": rel, "content_hash": sha256_file(REPO_ROOT / rel)}
-    for cite in manifest["evidence"].get(ITEM6_ANALOG_KEY) or []:
-        if cite.get("artifact_manifest") and cite.get("artifact_member"):
-            pin = store_yield_samples_pin(
-                REPO_ROOT, cite["artifact_manifest"], cite["artifact_member"]
-            )
-        else:
-            pin = yield_samples_pin(REPO_ROOT, cite["file"])
-        if pin is not None:
-            cite["content_hash"] = pin
-    for cite in manifest["evidence"].get(ITEM5_ANALOG_KEY) or []:
-        pin, problem = item5_corner_pin(REPO_ROOT, cite)
-        if pin is not None:
-            cite["content_hash"] = pin
-        else:
-            print(
-                f"note 5.analog {cite.get('file') if isinstance(cite, dict) else cite!r}: "
-                f"pin left untouched -- {problem}",
-                file=sys.stderr,
-            )
+    _repin_analog_citations(
+        ITEM6_ANALOG_KEY, manifest["evidence"].get(ITEM6_ANALOG_KEY) or [], item6_yield_pin
+    )
+    _repin_analog_citations(
+        ITEM5_ANALOG_KEY, manifest["evidence"].get(ITEM5_ANALOG_KEY) or [], item5_corner_pin
+    )
     MANIFEST.write_text(json.dumps(manifest, indent=2) + "\n")
 
 
