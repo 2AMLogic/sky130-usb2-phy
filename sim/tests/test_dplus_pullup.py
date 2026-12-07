@@ -16,7 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from harness import evidence_lint as lint, matrix as mx, results as rs, runner, trim
+from conftest import RL, copy_committed_record, meas, render, render_manifest, synthetic_report, v_of
+from harness import evidence_lint as lint, matrix as mx, results as rs, trim
 
 SIM = Path(__file__).resolve().parents[1]
 REPO = SIM.parent
@@ -24,12 +25,6 @@ EXP = SIM / "dplus-pullup-tolerance"
 MATRIX = mx.load()
 TB = json.loads((EXP / "testbench/tb.json").read_text())
 CFG = TB["trim"]
-RL = 15000.0
-
-
-def v_of(r, vpu):
-    """V(DP) for an effective pull-up resistance r into the 15 kohm host load."""
-    return vpu * RL / (RL + r)
 
 
 def codes_to_r(base=1900.0, step=52.0):
@@ -46,34 +41,23 @@ def good_values(vpu, rs_=None, tc=1.0):
     rs_ = rs_ or codes_to_r()
     vals = {f"vdp_c{k:02d}_v": v_of(r, vpu) for k, r in enumerate(rs_)}
     vals.update(disabled_values())
+    # the request's two derived `expr` measurements (the row 6-14 bounds the
+    # envelope grades): the resistances at the extreme codes, as ngspice
+    # would return them from the same raw node voltages
+    vals["r_c00_ohm"] = rs_[0]
+    vals["r_c15_ohm"] = rs_[-1]
     return vals
 
 
 def report(tamper=None, per_corner=None):
-    corners = []
-    for p, t, v in MATRIX.points():
+    def values_for(p, t, v):
         # shift the ladder with temperature so the harness-integrity spread check is met
         scale = 1.0 + (t - 27.0) * 0.0009
         vals = good_values(v, [r * scale for r in codes_to_r(1950.0)])
         if per_corner:
             vals.update(per_corner(p, t, v) or {})
-        raw = {n: x for n, x in vals.items()}
-        for m in TB["measure"].values():
-            pass
-        corners.append({
-            "corner_id": f"{p}/{v:.3f}V/{t:g}C", "process": p, "supply_v": {"vsup": v},
-            "temperature_c": float(t), "status": "pass",
-            "measurements": [{"name": n, "value": x / float(TB["measure"][n].get("scale", 1.0)),
-                              "status": "pass"} for n, x in raw.items()],
-            "artifacts": {"log": None}})
-    rep = {"status": "pass", "corners": corners, "environment": {"remote": {"job_id": "j"}}}
-    if tamper:
-        tamper(rep)
-    return rep
-
-
-def meas(rep, idx, name):
-    return next(m for m in rep["corners"][idx]["measurements"] if m["name"] == name)
+        return {n: x / float(TB["measure"][n].get("scale", 1.0)) for n, x in vals.items()}
+    return synthetic_report(MATRIX, values_for, tamper=tamper)
 
 
 def evaluate(rep):
@@ -178,6 +162,36 @@ def test_good_grid_passes_and_reports_per_corner_data():
     assert all(f"vdp_c{k:02d}_v" in r for k in range(16))  # raw measurements preserved
 
 
+def _eval_with_trim(**over):
+    import copy
+    tb = copy.deepcopy(TB)
+    tb["trim"].update(over)
+    return rs.evaluate(report(), MATRIX.points(), tb)
+
+
+@pytest.mark.parametrize("over,needle", [
+    ({"measure_prefix": "vdp_x"}, "vdp_x00_v"),
+    ({"codes": 17}, "vdp_c16_v"),
+    ({"codes": 20}, "vdp_c19_v"),
+])
+def test_misconfigured_trim_fails_closed_with_one_problem(over, needle):
+    results, problems = _eval_with_trim(**over)
+    assert problems, "malformed trim config must never yield an empty problem list"
+    assert len(problems) == 1 and needle in problems[0]
+    assert all("best_code" not in r["measurements"] for r in results)
+    assert all(r["status"] == "failed" for r in results)
+
+
+def test_valid_trim_still_derives_best_code_and_declared_missing_still_reported():
+    results, problems = _eval_with_trim()
+    assert problems == [] and "best_code" in results[0]["measurements"]
+    rep = report()
+    c = rep["corners"][0]
+    c["measurements"] = [m for m in c["measurements"] if m["name"] != "vdp_c03_v"]
+    _, probs = evaluate(rep)
+    assert any("missing or non-finite measurement(s)" in x and "vdp_c03_v" in x for x in probs)
+
+
 def test_best_code_may_differ_per_corner():
     results, problems = evaluate(report())
     assert problems == []
@@ -185,13 +199,14 @@ def test_best_code_may_differ_per_corner():
 
 
 def test_codes_failing_the_window_do_not_fail_a_corner_that_has_one_passing_code():
-    # the window is existential: every other code is far outside [1425, 1575], that is fine
+    # the window is existential: a monotone ladder with exactly one code inside
+    # [1425, 1575] passes every check, reachability bounds included
     def one_code(p, t, v):
-        rs_ = [4000.0] * 16
-        rs_[11] = 1575.0 - 1e-3
-        return {f"vdp_c{k:02d}_v": v_of(r, v) for k, r in enumerate(rs_)} | {}
+        rs_ = [4000.0] * 11 + [1574.999] + [1300.0 - 50.0 * k for k in range(4)]
+        return {f"vdp_c{k:02d}_v": v_of(r, v) for k, r in enumerate(rs_)} | {
+            "r_c00_ohm": rs_[0], "r_c15_ohm": rs_[-1]}
     results, problems = rs.evaluate(report(per_corner=lambda p, t, v: one_code(p, t, v) if (p, t, v) == ("fs", 27, 3.3) else None),
-                                    MATRIX.points(), {**TB, "checks": {k: x for k, x in TB["checks"].items() if k != "r_c00_ohm"}})
+                                    MATRIX.points(), TB)
     assert problems == []
 
 
@@ -225,18 +240,25 @@ def test_failure_names_corner_id_and_value():
 
 
 def test_flat_resistance_across_the_grid_is_flagged():
-    def flat(r):
-        pass
-    rep = report(per_corner=lambda p, t, v: {f"vdp_c{k:02d}_v": v_of(1900.0 - 52 * k, v) for k in range(16)})
+    rep = report(per_corner=lambda p, t, v: {f"vdp_c{k:02d}_v": v_of(1900.0 - 52 * k, v) for k in range(16)}
+                 | {"r_c00_ohm": 1900.0, "r_c15_ohm": 1900.0 - 52 * 15})
     _, probs = evaluate(rep)
-    assert any("r_c00_ohm spread" in p for p in probs), probs
+    assert any("range_ohm spread" in p for p in probs), probs
 
 
 # ---- tb.json and design consistency (the ratified window and load are not relaxed)
 
 def test_ratified_row_and_load_are_unrelaxed():
     assert (CFG["lo_ohm"], CFG["hi_ohm"], CFG["target_ohm"], CFG["load_ohm"], CFG["codes"]) == (1425, 1575, 1500, 15000, 16)
-    assert not any(k.startswith(("r_c", "best_")) and ("min" in v or "max" in v) for k, v in TB["checks"].items())
+    # the window itself stays existential (tb.json "trim", never a per-code
+    # check); the only numeric r_c* bounds are the row's two one-sided
+    # reachability endpoints on the extreme codes, and the harness-integrity
+    # spread rides the ladder's trim span
+    assert TB["checks"]["r_c00_ohm"] == {"min": 1425.0}
+    assert TB["checks"]["r_c15_ohm"] == {"max": 1575.0}
+    assert TB["checks"]["range_ohm"] == {"min_spread_pct": 5.0}
+    assert not any(k.startswith(("r_c", "best_")) and k not in ("r_c00_ohm", "r_c15_ohm")
+                   and ("min" in v or "max" in v) for k, v in TB["checks"].items())
     deck = (EXP / "testbench/dplus_pullup_tb.spice").read_text()
     assert len(re.findall(r"^rld\d\d dp\d\d 0 15k$", deck, re.M)) == 16
     assert re.search(r"^vsup vdd 0 dc 3\.3$", deck, re.M)
@@ -251,7 +273,31 @@ def test_every_measure_name_is_declared_and_prefix_matches():
     assert all(f"vdp_c{k:02d}_v" in names for k in range(16))
     assert {"voff_d1_v", "voff_d0_v", "ioff_dz_na", "ioff_dh_na", "isup_dz_na"} <= names
     for n, m in TB["measure"].items():
-        assert f".meas dc {n} " in m["spice"]
+        # exactly one measurement form: a verbatim .meas card or a derived
+        # ngspice expression klt evaluates after the analysis
+        assert ("spice" in m) != ("expr" in m), f"{n} must declare exactly one form"
+        if "spice" in m:
+            assert f".meas dc {n} " in m["spice"]
+    assert TB["measure"]["r_c00_ohm"]["expr"] == "vecmin(15000*(v(vdd)-v(dp00))/v(dp00))"
+    assert TB["measure"]["r_c15_ohm"]["expr"] == "vecmin(15000*(v(vdd)-v(dp15))/v(dp15))"
+
+
+def test_straddling_ladder_with_no_code_inside_fails_via_the_existential():
+    # the two reachability bounds alone say the ladder SPANS the window: codes
+    # 0..14 above its ceiling, code 15 below its floor, nothing inside. Both
+    # envelope-graded checks pass; the corner still fails through the harness
+    # trim analysis ("no trim code inside"), which is what distinguishes an
+    # actual in-window code from two codes on opposite sides of the window
+    ladder = [1580.0 + 200.0 * (14 - k) for k in range(15)] + [1420.0]
+    assert all(r > 1575.0 for r in ladder[:15]) and ladder[15] < 1425.0
+    assert ladder[0] >= 1425.0 and ladder[15] <= 1575.0  # spanning: both bounds pass
+    def straddle(p, t, v):
+        return {f"vdp_c{k:02d}_v": v_of(r, v) for k, r in enumerate(ladder)} | {
+            "r_c00_ohm": ladder[0], "r_c15_ohm": ladder[-1]}
+    results, probs = rs.evaluate(report(per_corner=straddle), MATRIX.points(), TB)
+    assert any("no trim code inside" in p for p in probs), probs
+    assert not any("r_c00_ohm" in p or "r_c15_ohm" in p for p in probs), probs
+    assert all(r["status"] == "failed" for r in results)
 
 
 def test_design_netlist_uses_only_sky130_devices_and_documented_pins():
@@ -274,20 +320,23 @@ def test_design_netlist_uses_only_sky130_devices_and_documented_pins():
 
 
 def test_record_discloses_selection_limits_and_resistor_corner_mapping():
-    m = {"experiment": "dplus-pullup-tolerance", "status": "PASS",
-         "results": [{"corner_id": mx.corner_id(*p), "status": "ok",
-                      "measurements": {"best_code": 8.0, "best_r_ohm": 1480.0, "n_in_window": 3.0}}
-                     for p in MATRIX.points()],
-         "axes": {"process": list(MATRIX.process), "temperature_c": list(MATRIX.temperature_c),
-                  "supply_v": list(MATRIX.supply_v)},
-         "problems": [], "backend": "batch", "job_id": "j", "klt_version": "k", "engine_version": "46",
-         "pdk": {}, "git": {"head": "h", "dirty": False}, "started_utc": "t", "author": "a"}
-    rec = runner.render_record("20260101-000000-abcdef0", m, "0" * 64,
-                               {"claim": TB["claim"], "supersedes": "", "record_meta": TB["record"]})
+    m = render_manifest("dplus-pullup-tolerance", MATRIX, "PASS",
+                        {"best_code": 8.0, "best_r_ohm": 1480.0, "n_in_window": 3.0})
+    rec = render(m, TB)
     assert "Monte Carlo was NOT run" in rec and "res_typical__cap_typical" in rec
     assert "does not prove that a single calibration code" in rec
     assert "No leakage limit is ratified" in rec and "inclusive" in rec
     assert "## Per-corner selection" in rec and rec.count("| `") >= 45
+
+
+def test_record_zero_measurement_run_keeps_detail_headings_with_note_and_no_tables():
+    m = render_manifest("dplus-pullup-tolerance", MATRIX, "FAIL", {},
+                        ["batch refused the job before any corner simulated"], job_id="",
+                        result_status="error")
+    rec = render(m, TB)
+    assert "## Measurement ranges over the grid" in rec and "## Per-corner selection" in rec
+    assert rec.count("No corner produced a measurement") == 2
+    assert "|---|" not in rec and rec.count("| `") == 0
 
 
 # ---- committed evidence and the record lint
@@ -297,11 +346,13 @@ PASS_RID = next((p.stem for p in RECORDS if "- **Status**: PASS" in p.read_text(
 
 
 def _sealed_copy(tmp_path):
-    """The committed experiment copied to a scratch sim tree."""
+    """The committed experiment copied to a scratch sim tree: the testbench plus
+    only the PASS record both callers mutate and check."""
     sim = tmp_path / "sim"
     sim.mkdir(parents=True)
     shutil.copy(SIM / "corners.json", sim / "corners.json")
-    shutil.copytree(EXP, sim / "dplus-pullup-tolerance", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(EXP / "testbench", sim / "dplus-pullup-tolerance/testbench")
+    copy_committed_record(EXP, sim / "dplus-pullup-tolerance", PASS_RID)
     return sim
 
 
@@ -323,7 +374,11 @@ def _rewrite(sim, rid, mutate_report):
 def test_committed_pass_record_rederives_and_is_complete():
     cdir = EXP / "corners" / PASS_RID
     rep = json.loads((cdir / "report.json").read_text())
-    results, problems = rs.evaluate(rep, MATRIX.points(), TB)
+    # the record's own frozen tb.json, as the lint re-derives it: a later
+    # testbench revision (the issue #401 expr measurements) must not change
+    # what an append-only record already claimed
+    ftb = json.loads((cdir / "tb.json").read_text())
+    results, problems = rs.evaluate(rep, MATRIX.points(), ftb)
     assert problems == [] and len(results) == 45
     assert all(r["measurements"]["n_in_window"] >= 1 for r in results)
     assert rs.job_id(rep) and lint.lint_experiment(EXP) == []

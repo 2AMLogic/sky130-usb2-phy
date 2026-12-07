@@ -55,6 +55,9 @@ from check_records import (  # noqa: E402  (path set above on purpose)
     sha256_file,
 )
 
+sys.path.insert(0, str(REPO_ROOT / "sim" / "harness"))
+import pdk_pin  # noqa: E402  (path set above on purpose; the shared pinned-PDK search, #304)
+
 RECORD_SCHEMA = "usb2phy.flow.record/1"
 EXPERIMENT = "smoke-utmi_stub"
 
@@ -94,9 +97,14 @@ def log(message: str) -> None:
     print(message, flush=True)
 
 
-def run_klt(args: list[str], cwd: Path, env: dict[str, str]) -> dict:
-    """Run a klt subcommand with --format json and return the parsed envelope."""
-    cmd = ["klt", *args, "--format", "json"]
+def run_klt(
+    args: list[str], cwd: Path, env: dict[str, str], klt_cmd: list[str] | None = None
+) -> dict:
+    """Run a klt subcommand with --format json and return the parsed envelope.
+
+    `klt_cmd` replaces the plain `klt` executable, e.g. `uvx --from klayout-tools==0.5.0 klt`.
+    """
+    cmd = [*(klt_cmd or ["klt"]), *args, "--format", "json"]
     log(f"    $ (cd {cwd.relative_to(REPO_ROOT)} && {' '.join(cmd)})")
     result = subprocess.run(cmd, cwd=str(cwd), env=env, capture_output=True, text=True)
     stdout = result.stdout.strip()
@@ -122,34 +130,51 @@ def run_klt(args: list[str], cwd: Path, env: dict[str, str]) -> dict:
     return envelope
 
 
+def pinned_open_pdks_commit() -> str:
+    """The open_pdks revision this repo pins (single source: sim/corners.json; shared read: `pdk_pin`)."""
+    return pdk_pin.pinned_open_pdks_commit()
+
+
 def resolve_pdk_root(env: dict[str, str]) -> str | None:
-    """Resolve the PDK root klt will actually use, and pin it into the env.
+    """Resolve the PDK root klt will actually use, pin it into the env, and check its revision.
+
+    An explicit `$PDK_ROOT` wins; otherwise `~/.ciel` is preferred when it holds the PDK, and only
+    then is `klt pdk find` asked. The resolved tree's open_pdks revision (its `SOURCES` file) must
+    equal the pin in sim/corners.json; a mismatch raises `StageError` naming both revisions rather
+    than silently running under whichever tree was found first.
 
     Workaround for klayout-tools#1868: `klt place-and-route` can resolve a PDK
-    through its own search order (e.g. ~/.volare) with `$PDK_ROOT` unset, but
+    through its own search order with `$PDK_ROOT` unset, but
     the documented container wrapper for `openroad` only bind-mounts
     `$PDK_ROOT`. The stage then dies on an opaque `cannot read file <liberty>`
-    from inside the container. Asking `klt pdk find` which root won and
-    exporting it makes the two agree. Remove once #1868 is fixed.
+    from inside the container. Asking for the root and exporting it makes the
+    two agree. Remove the klt fallback once #1868 is fixed.
     """
-    if env.get("PDK_ROOT"):
-        return env["PDK_ROOT"]
-    if shutil.which("klt") is None:
+    pdk = env.get("PDK") or "sky130A"
+    root = env.get("PDK_ROOT")
+    if not root:
+        ciel = Path("~/.ciel").expanduser()
+        if (ciel / pdk).is_dir():
+            root = str(ciel)
+        elif shutil.which("klt") is not None:
+            cmd = ["klt", "pdk", "find", "--format", "json"]
+            if env.get("PDK"):
+                cmd = ["klt", "pdk", "find", "--pdk", env["PDK"], "--format", "json"]
+            result = subprocess.run(cmd, capture_output=True, text=True, env=env)
+            if result.returncode == 0:
+                try:
+                    root = json.loads(result.stdout).get("root")
+                except json.JSONDecodeError:
+                    root = None
+        if root:
+            env["PDK_ROOT"] = root
+            log(f"  PDK_ROOT was unset; pinned to the resolved root: {root}")
+            log("    (workaround for klayout-tools#1868 -- see flow/README.md)")
+    if not root:
         return None
-    cmd = ["klt", "pdk", "find", "--format", "json"]
-    if env.get("PDK"):
-        cmd = ["klt", "pdk", "find", "--pdk", env["PDK"], "--format", "json"]
-    result = subprocess.run(cmd, capture_output=True, text=True, env=env)
-    if result.returncode != 0:
-        return None
-    try:
-        root = json.loads(result.stdout).get("root")
-    except json.JSONDecodeError:
-        return None
-    if root:
-        env["PDK_ROOT"] = root
-        log(f"  PDK_ROOT was unset; pinned to klt's own resolved root: {root}")
-        log("    (workaround for klayout-tools#1868 -- see flow/README.md)")
+    # The shared revision check (sim/harness/pdk_pin.py): refuses a tree not at the sim pin,
+    # naming both revisions.
+    pdk_pin.check_pin(Path(root) / pdk, name=pdk, error=StageError)
     return root
 
 
@@ -304,7 +329,9 @@ def stage_lvs(
     return run_klt(["lvs", path.name], work, env)
 
 
-def stage_drc(work: Path, gds_path: str, env: dict[str, str]) -> dict:
+def stage_drc(
+    work: Path, gds_path: str, env: dict[str, str], klt_cmd: list[str] | None = None
+) -> dict:
     doc = load_json(FLOW_DIR / "request-drc-utmi_stub.json")
     args = ["drc", gds_path, "--deck", doc["deck"], "--engine", doc.get("engine", "curated")]
     if doc.get("top"):
@@ -313,7 +340,7 @@ def stage_drc(work: Path, gds_path: str, env: dict[str, str]) -> dict:
         args += ["--deck-var", f"{key}={value}"]
     if doc.get("timeout_s"):
         args += ["--timeout-s", str(doc["timeout_s"])]
-    return run_klt(args, work, env)
+    return run_klt(args, work, env, klt_cmd)
 
 
 # --------------------------------------------------------------------------
@@ -639,6 +666,17 @@ def build_record_meta(
         },
         "provenance": {
             "klt_version": drc.get("provenance", {}).get("klt_version"),
+            "klt_version_by_stage": {
+                name: (envelope.get("provenance") or {}).get("klt_version")
+                for name, envelope in (
+                    ("synthesize", synth),
+                    ("place_and_route", par),
+                    ("sta", sta),
+                    ("extract", extract),
+                    ("lvs", lvs),
+                    ("drc", drc),
+                )
+            },
             "klayout_version": drc.get("provenance", {}).get("klayout_version"),
             "openroad_version": or_version,
             "yosys_version": synth.get("engine_version"),
@@ -957,7 +995,19 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="keep flow/build/<corner>/ from a previous run instead of clearing it",
     )
+    parser.add_argument(
+        "--drc-klt-from",
+        metavar="REQUIREMENT",
+        default=None,
+        help=(
+            "run only the DRC stage through `uvx --from REQUIREMENT klt` (e.g. "
+            "klayout-tools==0.5.0) in a throwaway environment, so the curated deck stays at "
+            "the revision flow/drc-deck-coverage.json describes while the other stages use "
+            "the installed klt"
+        ),
+    )
     args = parser.parse_args(argv)
+    drc_klt_cmd = ["uvx", "--from", args.drc_klt_from, "klt"] if args.drc_klt_from else None
 
     corners_cfg = load_json(FLOW_DIR / "corners.json")
     coverage = load_json(FLOW_DIR / "drc-deck-coverage.json")
@@ -994,9 +1044,14 @@ def main(argv: list[str] | None = None) -> int:
 
     env = dict(os.environ)
     env.setdefault("PDK", "sky130A")
-    if resolve_pdk_root(env) is None:
+    try:
+        pdk_root = resolve_pdk_root(env)
+    except StageError as exc:
+        print(f"run_flow: {exc}", file=sys.stderr)
+        return 2
+    if pdk_root is None:
         print(
-            "run_flow: could not resolve a PDK root (klt pdk find failed). "
+            "run_flow: could not resolve a PDK root (not under ~/.ciel and klt pdk find failed). "
             "Set PDK_ROOT explicitly -- see docs/environment-setup.md",
             file=sys.stderr,
         )
@@ -1073,7 +1128,7 @@ def main(argv: list[str] | None = None) -> int:
             lvs = stage_lvs(work, extracted_netlist, par_paths["verilog"], env)
 
             log("  [6/6] klt drc")
-            drc = stage_drc(work, par_paths["gds"], env)
+            drc = stage_drc(work, par_paths["gds"], env, drc_klt_cmd)
         except StageError as exc:
             print(f"\nrun_flow: stage failed at corner {corner}:\n  {exc}", file=sys.stderr)
             return 2

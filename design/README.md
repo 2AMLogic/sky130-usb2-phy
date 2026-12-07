@@ -87,8 +87,13 @@ of the chosen devices.
    the tail, so the absolute resistance spread sets the bias; the
    `xhigh` (highest sheet-resistance) poly is chosen to reach ~10^5 ohm in a
    short run; `res_high_po` was not tried. The device is the model's
-   process-corner-aware resistor, so resistor spread rides on the same `tt ff
-   ss fs sf` sections. Measured supply current for the whole receiver at
+   resistor model, but the five bare sections `tt ff ss fs sf` all load the
+   typical resistor set, so the 45-corner grid does **not** cover its
+   sheet-resistance spread (#126, `sim/README.md` "Resistor-set coverage").
+   The supplemental 225-point resistor-set sweep (#136, record `20261010-094000-0d51889`,
+   675 point x common-mode combinations) passes with the same bounds: threshold
+   -76.5 to -12.5 mV. It covers the PDK's global resistor/capacitor sets (with their drawn-width
+   tolerances), not per-device mismatch, Monte Carlo or layout parasitics. Measured supply current for the whole receiver at
    VDIFF = 0 is 9.7-48.7 uA at 0.8 V common mode, 29.4-66.7 uA at 1.65 V and
    37.1-80.3 uA at 2.5 V over the 45 corners, so the bias scheme keeps working
    at every corner. A different bias scheme was not tried. The nominal
@@ -166,10 +171,12 @@ are not covered; the measured threshold contains the systematic offset only.
 
 Regenerate the netlists with `design/export_netlist.sh se_receiver_dp` and
 `design/export_netlist.sh se_receiver_dm` (run here with xschem 3.4.4 and the
-installed open_pdks `sky130A` symbols). Two consecutive exports produced
+installed open_pdks `sky130A` symbols). Two consecutive exports on that host produced
 byte-identical files, and the same host re-exported
-`differential_receiver.spice` byte-identically, so the helper is reproducible
-across this xschem version.
+`differential_receiver.spice` byte-identically. Byte-identity is a same-host
+property: another xschem build can re-wrap the `+` continuation lines, so use
+`design/check_netlist.py` (which ignores `+` wrapping) as the host-independent
+freshness check.
 
 ### Pin contract
 
@@ -238,7 +245,12 @@ ratiometric `R1`/`R2` divider off `VDD`.
    current where 1.4 V is close to that corner's threshold. `RBIAS` sets the
    bias current, so its absolute spread matters; it is the same resistor as
    in the differential receiver (L = 140 um), whose bias was shown to work
-   across the grid. `res_high_po` and `res_generic_po` were considered and
+   across the grid. The supplemental 225-point resistor-set records (#136: D+
+   `20261010-074010-0d51889`, D- `20261010-090217-0d51889`) keep the threshold at
+   1.250-1.514 V and `VREF` at 0.4249-0.4254 x `VDD` (1.275-1.531 V) with the PDK's
+   global resistor/capacitor sets, all bounds unchanged and passing; the global sets
+   move R1, R2 and `RBIAS` together, so independent R1/R2 mismatch is not covered.
+   `res_high_po` and `res_generic_po` were considered and
    not simulated: the ratio, not the absolute value, sets the threshold, and
    `xhigh_po` keeps the divider short at low current.
 3. **Supply pin naming:** `VDD` / `VSS`, unchanged from the source and the
@@ -300,8 +312,9 @@ re-derived for sky130. Nothing from the gf180 evidence (record
 **Status: schematic level only** (no layout, no parasitics, no mismatch, no
 regulator, no trim storage). Evidence: see "What the grid shows" below.
 Regenerate the netlist with `design/export_netlist.sh dplus_pullup`; two
-consecutive exports are byte-identical (xschem 3.4.4, installed open_pdks
-`sky130A` symbols).
+consecutive exports on that host are byte-identical (xschem 3.4.4, installed
+open_pdks `sky130A` symbols); across hosts only `+` wrapping may differ, so check
+freshness with `design/check_netlist.py`, which ignores it.
 
 ### Pin contract
 
@@ -379,27 +392,37 @@ DR-0003 are unchanged.
    MOS corners and the resistor temperature coefficient (`tc1r` 8.916e-4,
    `tc2r` 8.443e-7, `tnom` 30 C: factor 0.942 at -40 C, 1.067 at 100 C) but not
    the resistor sheet-resistance spread. That spread is what the trim range
-   exists for, so it is covered here by a separate **design-basis check, not
-   a recorded result**: two single-corner local `ngspice` runs of this netlist
-   (code 0000 and 1111) with the extreme resistor sets applied together with
-   the slowest / fastest MOS and the temperature that moves the resistor the
-   same way:
+   exists for. It is now covered by a **recorded** supplemental sweep (#126,
+   `spec/decision-records/0005-resistor-sheet-resistance-corner-coverage.md`,
+   `sim/dplus-pullup-tolerance/records/20261010-014615-8ebfb55.md`): all 16
+   codes at 225 points = 5 MOS corners x {typical, `ll`, `hh`, `hl`, `lh`} x
+   3 temperatures x 3 supplies, batch job `klt-sim-10dfd5d87262`. The suffixed
+   sections also change the capacitor set and the `tol_*` width tolerances, and
+   they are the PDK's global corners, not per-device spread. The two
+   single-corner local runs that this item used to carry as an unrecorded
+   check are reproduced exactly by that record:
 
    | Condition | R(code 0) | R(code 15) |
    |---|---|---|
-   | `ss`, 100 C, 3.0 V, `res_high` | 2283 ohm | 1380 ohm |
-   | `ff`, -40 C, 3.6 V, `res_low` | 1607 ohm | 926 ohm |
+   | `ss_hh`, 100 C, 3.0 V (was "`ss` + `res_high`") | 2283 ohm | 1380 ohm |
+   | `ff_ll`, -40 C, 3.6 V (was "`ff` + `res_low`") | 1607 ohm | 926 ohm |
 
-   At both extremes the code range still brackets 1.5 kohm: at the
-   hottest, slowest, highest-resistance condition even code 15 is 1380 ohm
-   (below 1425), and at the coldest, fastest, lowest-resistance condition
-   code 0 is 1607 ohm (above 1575). With about 52 ohm per step, a code then
-   lands inside the 150 ohm wide window at any point of the range. Only the
-   two end codes were run at these extremes; all codes at every resistor
-   set, and a recorded sweep over `res_low` / `res_high`, were **not** run
-   and no claim is made for them (adding resistor sets to the harness
-   matrix would be a change to `sim/corners.json`, owned by #109, not made
-   here).
+   Over the 225 points the extremes are set by the mixed `hl` / `lh` sets, not
+   `hh` / `ll`: the highest code-15 resistance is 1443.9 ohm (`sf_hl`, 100 C,
+   3.0 V) and the lowest code-0 resistance is 1531.7 ohm (`fs_lh`, -40 C,
+   3.6 V). Both are inside the 1425 to 1575 ohm window, by 19 ohm and 43 ohm:
+   the code range brackets the target at every point but the margin at the
+   high-resistance end is thin, so a wider sheet spread than the PDK's global
+   corners would break it. At every point at least two codes are in the
+   window (minimum `n_in_window` = 2, e.g. `tt` 27 C 3.6 V) and the best code
+   is between 1 and 14 (never an end code), and the per-point best resistance
+   is 1467 to 1531 ohm (computed from the stored raw V(DP)). Local
+   mismatch Monte Carlo is now recorded separately
+   (`sim/dplus-pullup-mismatch/records/20261029-123112-2573ff3.md`: MOS mismatch from the PDK plus an
+   explicit, assumed ladder-resistor spread, because the pinned PDK has no
+   mismatch model for `res_generic_po`); global resistor spread is still the
+   corner axis, and the best code is still chosen per point (per die in the
+   Monte Carlo), not as one calibration code.
 3. **Base value, LSB and bit count re-derived** (not the source's 1000 ohm +
    5 bits). Required covering range: the resistors alone move roughly -19 %
    to +21 % over the sheet spread (0.875 to 1.11) and temperature (0.942 to
@@ -473,8 +496,10 @@ in the window across voltage and temperature after trimming at a single
 condition (codes 6 to 10 are best at different corners; the grid does not
 show the spread of a single fixed code, although `R_eff` per code is in the
 record for anyone who wants to compute it). (2) The grid does not exercise
-the resistor sheet-resistance spread (item 2 above). (3) Schematic level:
-no mismatch / Monte Carlo, no extracted parasitics, no layout. (4) `VPU` is an
+the resistor sheet-resistance spread (item 2 above; the supplemental 225-point
+record covers the PDK's global resistor sets). (3) Schematic level:
+no mismatch in these corner records (local-mismatch Monte Carlo is in
+`sim/dplus-pullup-mismatch/records/20261029-123112-2573ff3.md`), no extracted parasitics, no layout. (4) `VPU` is an
 input, there is no regulator and no trim storage; nothing here is an
 integrated-PHY claim.
 
@@ -512,12 +537,16 @@ device was re-derived for sky130. Nothing from the gf180 evidence (record
 `20260817-203552-a408cb6`, four FAIL rows) is a sky130 claim; the four rows
 were re-measured.
 
-**Status: schematic level only** (no layout, no parasitics, no mismatch, no
-passive-process spread, no level shifter). Evidence: "What the grids show"
+**Status: schematic level only** (no layout, no parasitics, no level shifter,
+no passive-process spread; local device mismatch is Monte-Carlo-recorded at
+`tt` (PASS), `sf40v36` (FAIL), `fs100v36` (match PASS, xover FAIL) and
+`fs100v30` (match FAIL, xover PASS) —
+`sim/driver-matching-mismatch/records/`). Evidence: "What the grids show"
 below. Regenerate the netlist with `design/export_netlist.sh
-differential_driver`; two consecutive exports are byte-identical to the
+differential_driver`; two consecutive exports on that host are byte-identical to the
 committed `design/netlist/differential_driver.spice` (xschem 3.4.4, installed
-open_pdks `sky130A` symbols), and only `sky130_fd_pr__*` devices appear.
+open_pdks `sky130A` symbols; across hosts only `+` wrapping may differ, which
+`design/check_netlist.py` ignores), and only `sky130_fd_pr__*` devices appear.
 
 ### Pin contract
 
@@ -663,7 +692,20 @@ mismatch`, version check `warn`; the same skew as #111). Each record's
 Margins are thin in two places: crossover 6.7 mV below 2.0 V at the
 fast-P/slow-N, hot, high-supply corner, and matching 0.9279 at `fs_100c_3.00v`
 (bound 0.9). Mismatch and passive spread, which are not in the grid, could
-move both; the PASS is for the deterministic grid only. The four rows that
+move both; the PASS is for the deterministic grid only. Mismatch is now
+measured at `tt` (six graded rows, all PASS:
+`sim/driver-matching-mismatch/records/20261115-040553-f76df63.md`), at
+`sf40v36`, which fails all four rise/fall ratios against the 1.1 bound
+(`sim/driver-matching-mismatch/records/20261115-064022-f76df63.md`), and at
+`fs100v36` — the thin-margin crossover corner itself — where the mismatch tail
+does move it: match PASS (all four ratios yield 1), xover FAIL (empirical
+yield 0.6675 / 0.655 against the 0.99 target:
+`sim/driver-matching-mismatch/records/20261115-172039-45b6298.md`), and at
+`fs100v30`, the thinnest low-side matching margin: the four ratios' mismatch
+tails cross the 0.9 bound there (3-4 of 400 samples per ratio, worst 0.8755;
+crossover still PASSes —
+`sim/driver-matching-mismatch/records/20261115-141134-38bdad2.md`); passive
+spread is still unsimulated. The four rows that
 failed in gf180 pass here; that is a sky130 measurement, not an inference from
 gf180.
 
@@ -686,7 +728,7 @@ carries -14.2 nA to +0.05 nA. **Forcing the pad to 3.6 V on a 3.0 V rail
 forward-biases the output PMOS drain junction: -259 uA at `fs_100c_3.00v`** (-3
 nA at `tt` 27 C 3.3 V). This is real behaviour of the schematic when the pad
 can sit above `VDD` while the driver is disabled; no limit exists, so it is
-reported, not judged, and is tracked as a follow-up (#130). Enable/disable
+reported, not judged; DR-0006 (`spec/decision-records/0006-disabled-pad-leakage-envelope.md`) proposes an envelope and budget, awaiting operator ratification. Enable/disable
 transitions into a pad forced to `VDD`/2: disabled current up to 14.2 nA
 (`sf_100c_3.60v`), enable at 102.6-106.0 ns after the `OE` edge at 100 ns,
 release at 209.9-226.4 ns after the 200 ns edge, enabled current 33-59 mA
@@ -694,8 +736,14 @@ release at 209.9-226.4 ns after the 200 ns edge, enabled current 33-59 mA
 to 3.0 mA (`ff_-40c_3.60v`) during the transition; static supply current
 150.8-254.7 uA (bias network).
 
-**Limits of these PASSes.** (1) Schematic level: no mismatch / Monte Carlo, no
-extracted parasitics, no layout, no pad or ESD. (2) The grid does not
+**Limits of these PASSes.** (1) Schematic level: no extracted parasitics, no
+layout, no pad or ESD; mismatch / Monte Carlo recorded at all four corners —
+`tt` (PASS), `sf40v36` (FAIL — mismatch moves the rise/fall ratios out of
+0.9-1.1), `fs100v36` (match PASS, xover FAIL —
+`sim/driver-matching-mismatch/records/20261115-172039-45b6298.md`) and
+`fs100v30` (match FAIL, xover PASS —
+`sim/driver-matching-mismatch/records/20261115-141134-38bdad2.md`).
+(2) The grid does not
 exercise resistor or MIM capacitor process spread (item 2 above); both are in
 the edge rate and the output resistance. (3) The load for VOH/VOL awaits DR-0004
 ratification. (4) The harness job ran on a fleet runner older than the client.

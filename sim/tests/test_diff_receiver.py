@@ -7,15 +7,14 @@ the smoke record prose stays unchanged. They say nothing about the circuit itsel
 that is the recorded 45-corner run.
 """
 
-import copy
 import json
 import re
-import shutil
 from pathlib import Path
 
 import pytest
 
-from harness import evidence_lint as lint, matrix as mx, results as rs, runner
+from conftest import meas, render, render_manifest, synthetic_report
+from harness import matrix as mx, results as rs, runner
 
 SIM = Path(__file__).resolve().parents[1]
 REPO = SIM.parent
@@ -38,24 +37,10 @@ def good_values(vdd):
     return out
 
 
-def report(tamper=None):
-    corners = []
-    for p, t, v in MATRIX.points():
-        vals = good_values(v)
-        corners.append({
-            "corner_id": f"{p}/{v:.3f}V/{t:g}C", "process": p, "supply_v": {"vsup": v},
-            "temperature_c": float(t), "status": "pass",
-            "measurements": [{"name": n, "value": x * (-1.0 if n.startswith("isup") else 1.0), "status": "pass"}
-                             for n, x in vals.items()],
-            "artifacts": {"log": None}})
-    rep = {"status": "pass", "corners": corners, "environment": {"remote": {"job_id": "j"}}}
-    if tamper:
-        tamper(rep)
-    return rep
-
-
-def meas(rep, idx, name):
-    return next(m for m in rep["corners"][idx]["measurements"] if m["name"] == name)
+def report(tamper=None, matrix=MATRIX):
+    def values_for(p, t, v):
+        return {n: x * (-1.0 if n.startswith("isup") else 1.0) for n, x in good_values(v).items()}
+    return synthetic_report(matrix, values_for, tamper=tamper)
 
 
 def problems_of(tamper=None):
@@ -126,24 +111,13 @@ def test_design_netlist_uses_only_sky130_devices():
 
 # ---- record metadata ---------------------------------------------------------
 
-def make_parts(tb, **kw):
-    return {"claim": tb["claim"], "supersedes": "", "record_meta": tb.get("record") or {}, **kw}
-
-
 def manifest(problems=(), status="FAIL"):
-    pts = MATRIX.points()
-    results = [{"corner_id": mx.corner_id(*p), "status": "ok",
-                "measurements": {"vth_cm0p80_v": -0.02, "rxd_pos_min_cm0p80_v": p[2]}} for p in pts]
-    return {"experiment": "diff-receiver-sensitivity", "status": status, "results": results,
-            "axes": {"process": list(MATRIX.process), "temperature_c": list(MATRIX.temperature_c),
-                     "supply_v": list(MATRIX.supply_v)},
-            "problems": list(problems), "backend": "batch", "job_id": "j", "klt_version": "k",
-            "engine_version": "46", "pdk": {}, "git": {"head": "h", "dirty": False},
-            "started_utc": "t", "author": "a"}
+    return render_manifest("diff-receiver-sensitivity", MATRIX, status,
+                           lambda p: {"vth_cm0p80_v": -0.02, "rxd_pos_min_cm0p80_v": p[2]}, problems)
 
 
 def test_receiver_record_makes_no_smoke_claim_and_discloses_coverage():
-    rec = runner.render_record("20260101-000000-abcdef0", manifest(), "0" * 64, make_parts(TB))
+    rec = render(manifest(), TB)
     assert "harness smoke deck" not in rec and "No design claim" not in rec
     assert "harness-only" not in rec
     assert "xschem export of design/differential_receiver.sch" in rec
@@ -154,7 +128,7 @@ def test_receiver_record_makes_no_smoke_claim_and_discloses_coverage():
 
 def test_receiver_record_lists_every_failure_not_just_five():
     probs = [f"tt_27c_3.30v: rxd_pos_min_cm{i}=0 below min 0.9" for i in range(12)]
-    rec = runner.render_record("20260101-000000-abcdef0", manifest(probs), "0" * 64, make_parts(TB))
+    rec = render(manifest(probs), TB)
     for p in probs:
         assert f"- {p}" in rec
     assert "12 problem(s)" in rec
@@ -197,3 +171,53 @@ def test_committed_smoke_record_rerenders_byte_identical(rid):
 
 def test_smoke_testbench_declares_no_record_overrides():
     assert "record" not in SMOKE_TB and "include" not in SMOKE_TB
+
+
+# ---- resistor-sets variant (#136): 225 points x 3 common modes = 675 combinations
+
+RES = mx.load_by_id(mx.RESISTOR_SETS_ID)
+VTB = rs.resolve_tb(TB, "resistor-sets")
+
+
+def rproblems(tamper=None):
+    return rs.evaluate(report(tamper, matrix=RES), RES.points(), VTB)[1]
+
+
+def test_variant_keeps_checks_stimulus_and_selects_225_matrix():
+    assert rs.tb_matrix_id(TB, "resistor-sets") == mx.RESISTOR_SETS_ID and rs.tb_matrix_id(TB) == mx.LEGACY_ID
+    for k in ("checks", "measure", "analysis", "netlist", "include", "timeout_s"):
+        assert VTB[k] == TB[k]
+    assert VTB["checks"]["vth_cm0p80_v"] == {"min": -0.2, "max": 0.2}
+    assert "225" in VTB["claim"] and "675" in VTB["claim"] and "45-point" not in VTB["claim"]
+    rec = VTB["record"]
+    assert "5 resistor/capacitor parameter sets" in rec["statistical_convention"]
+    assert "NOT run" in rec["statistical_convention"] and "not resistor-only" in rec["statistical_convention"]
+    assert "5 process x 3" not in rec["statistical_convention"]
+    assert rec["method"][:7] == TB["record"]["method"]
+    assert any("675" in m for m in rec["method"])
+    assert "layout parasitics" in rec["footer"] and "mismatch" in rec["footer"]
+
+
+def test_good_225_grid_passes_all_675_combinations():
+    results, probs = rs.evaluate(report(matrix=RES), RES.points(), VTB)
+    assert probs == [] and len(results) == 225
+    assert 225 * len(CMS) == 675
+
+
+@pytest.mark.parametrize("tamper,needle", [
+    (lambda r: r["corners"].pop(), "missing from report"),
+    (lambda r: r["corners"].__setitem__(1, r["corners"][0]), "dup"),
+    (lambda r: meas(r, 150, "vth_cm2p50_v").update(value=float("nan")), "vth_cm2p50_v"),
+    (lambda r: r["corners"][200]["measurements"].remove(meas(r, 200, "rxd_m200_cm1p65_v")), "rxd_m200_cm1p65_v"),
+    (lambda r: meas(r, 120, "vth_cm0p80_v").update(value=0.25), "above max"),
+    (lambda r: meas(r, 120, "rxd_pos_min_cm1p65_v").update(value=0.0), "rxd_pos_min_cm1p65_v"),
+    (lambda r: meas(r, 224, "rxd_neg_max_cm2p50_v").update(value=r["corners"][224]["supply_v"]["vsup"]), "rxd_neg_max_cm2p50_v"),
+])
+def test_variant_grid_rejects_bad_receivers(tamper, needle):
+    probs = rproblems(tamper)
+    assert any(needle in p for p in probs), probs
+
+
+def test_legacy_45_report_is_not_a_225_variant_record():
+    probs = rs.evaluate(report(), RES.points(), VTB)[1]
+    assert any("missing from report" in p for p in probs)

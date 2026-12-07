@@ -5,9 +5,9 @@
 __pycache__/
 .DS_Store
 
-# sim/ harness: per-corner ngspice logs under corners/ are committed evidence
-# (append-only record trail), so they escape the *.log rule.
-!sim/*/corners/**/*.log
+# sim/ harness: new runs keep raw outputs (incl. per-corner ngspice logs) in the fleet
+# artifact store, not in git, so corners/ logs are no longer re-admitted here. The historical
+# corners/<record-id>/ logs are already tracked and stay (tracking overrides ignore rules).
 sim/build/
 # synthesis / P&R scratch: flow/run_flow.py's per-corner working directories
 # (flow/build/<corner>/, each with its own .klt/ output tree), plus any .klt/
@@ -15,6 +15,10 @@ sim/build/
 # evidence is flow/smoke-utmi_stub/ and layout/, never these.
 flow/build/
 flow/.klt/
+# layout/analog/<block>/run_checks.py's per-leaf working reports, overwritten in
+# place on every run. The committed evidence is the copy --record freezes under
+# flow/analog-layout-<block>/artifacts/<record-id>/, never these.
+layout/analog/*/*-report.json
 # klt functional-verification scratch (created by npm run check:ci)
 verification/.klt/
 # local klt install, created by the setup script
@@ -51,13 +55,15 @@ verification/.klt/
 .loom/retry-state/
 .loom/exit-codes/
 .loom/sweep-checkpoint/
+.loom/private-jobs/
 .loom/sweep-run/
 .loom/targets/
 .loom/target*/
 .cargo-target*/
+.loom-target/
+/target-*/
 .loom/state/*
 !.loom/state/detect-unlabeled-epics-dismissed
-.loom/concierge/
 .loom/stats/
 .loom/diagnostics/
 .loom/guide-docs-state.json
@@ -81,6 +87,7 @@ verification/.klt/
 .loom/api-keys-*/
 .loom/account-health.json
 .loom/account-health.lock
+.loom/account-ranking.codex
 .loom/CANARY
 .loom/*.log
 .loom/*.sock
@@ -89,13 +96,16 @@ verification/.klt/
 .loom/.install.lock
 .loom/logs/
 .loom/.resync-in-progress
+.loom/.*-*-started
 .loom/gh-config/
 .loom/gh-config.*/
 .loom/gh-config-*/
 .loom/gh-config-by-owner/
 .loom/gh-config-by-owner.*/
 .loom/gh-config-by-owner-*/
-.loom-local/
+/.loom-local/
+/node_modules/
+/pnpm-lock.yaml
 # <<< loom-managed <<<
 
 # Repo Skills machine-local install metadata (absolute source path + timestamp)
@@ -105,3 +115,6 @@ verification/.klt/
 # see docs/environment-setup.md "Agent-session scratch"
 .loom/tmp/
 sim/.work/
+
+# Repo Skills Codex-side machine-local install metadata (never committed)
+.agents/skills/repo/.install-local.json

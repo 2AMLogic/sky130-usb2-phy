@@ -1,0 +1,82 @@
+{
+  "schema": "sky130-usb2-phy.signoff.inventory/1",
+  "t1_item": 10,
+  "note": "Repo-hygiene artifacts and the CI commands that keep the harness and evidence formats valid. Plain versioned file: the bound artifact of signoff/evidence/item-10-hygiene.json.",
+  "artifacts": [
+    {
+      "id": "readme",
+      "what": "README.md: block statement, spec table, reproduction",
+      "members": [
+        {
+          "path": "README.md",
+          "sha256": "sha256:8358e8875a393b5c4f222d3967d2205302a88354cb6de856f6c797e3378373c4"
+        }
+      ]
+    },
+    {
+      "id": "license",
+      "what": "LICENSE (Apache-2.0)",
+      "members": [
+        {
+          "path": "LICENSE",
+          "sha256": "sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+        }
+      ]
+    },
+    {
+      "id": "ci-workflow",
+      "what": "CI workflow: verification suite, evidence lint, signoff freshness gate",
+      "members": [
+        {
+          "path": ".github/workflows/ci.yml",
+          "sha256": "sha256:bdbaf39204c302dc0df30c8d9a7da2b3a547c19890fd6d84fae1e35c542739ff"
+        }
+      ]
+    },
+    {
+      "id": "ci-verification",
+      "what": "CI command: npm run check:ci -> scripts/check-ci.sh (pytest layer + every klt functional-verification request)",
+      "command": "npm run check:ci",
+      "members": [
+        {
+          "path": "scripts/check-ci.sh",
+          "sha256": "sha256:a44029821e7bd650b25f0eeb43db103ad3d17373584993685498e16c52242551"
+        },
+        {
+          "path": "package.json",
+          "sha256": "sha256:10f101907eda03ce4a9a58f42fcbcf2440bdba7fa2c34ee274658429cb357cea"
+        }
+      ]
+    },
+    {
+      "id": "ci-evidence-lint",
+      "what": "CI command: npm run lint -> .github/scripts/lint.sh (append-only, well-formed evidence formats); flow/check_records.py is deliberately not a member (#526)",
+      "command": "npm run lint",
+      "members": [
+        {
+          "path": ".github/scripts/lint.sh",
+          "sha256": "sha256:4ae1c0c50b69cd774b4e2f3880c64f59d62a430bb0b806e771b330c509d28fca"
+        },
+        {
+          "path": "sim/check_records.py",
+          "sha256": "sha256:fe364e30f10a679567ae5a8a24ede67a6ecdb7f946993ff0cbb9ad9f5d5c0983"
+        },
+        {
+          "path": "sim/harness/append_only.py",
+          "sha256": "sha256:a6b386a86e2aa07aa952204208f12b18f6f230436b18e2bfcd88a64399ee67be"
+        }
+      ]
+    },
+    {
+      "id": "ci-signoff",
+      "what": "CI command: python3 signoff/check.py (grader freshness gate); the gate's own source is deliberately not a member (#526)",
+      "command": "python3 signoff/check.py",
+      "members": [
+        {
+          "path": "signoff/toolchain.json",
+          "sha256": "sha256:67ee6472005865790a6178f2464a9dfd867691db6982358b4b21986d61043f83"
+        }
+      ]
+    }
+  ]
+}

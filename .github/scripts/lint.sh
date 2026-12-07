@@ -38,13 +38,25 @@ if ! python3 sim/check_records.py --base-ref "$BASE_REF"; then
 fi
 
 echo
-echo "== Evidence-record lint self-tests: flow/tests/ + sim/tests/ =="
+echo "== Artifact-store manifests: scripts/check_artifact_manifests.py =="
+if ! python3 scripts/check_artifact_manifests.py; then
+  STATUS=1
+fi
+
+echo
+echo "== Signoff pin freshness: signoff/check.py --pins-only (grader-free) =="
+if ! python3 signoff/check.py --pins-only; then
+  STATUS=1
+fi
+
+echo
+echo "== Evidence-record lint self-tests: flow/tests/ + sim/tests/ + scripts/tests/ =="
 if ! command -v python3 >/dev/null 2>&1; then
   echo "ERROR: python3 not found" >&2
   exit 1
 fi
 if python3 -c "import pytest" >/dev/null 2>&1; then
-  if ! python3 -m pytest flow/tests sim/tests -q -p no:cacheprovider; then
+  if ! python3 -m pytest flow/tests sim/tests scripts/tests -q -p no:cacheprovider; then
     STATUS=1
   fi
 else

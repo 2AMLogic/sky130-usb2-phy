@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "kind": "t1-attestation-inventory",
+  "t1_item": 1,
+  "description": "Digital design sources for T1 item 1: rtl/usb_*.v plus the synthesis request, and the synthesized gate-level netlist design/netlist/usb_utmi_top.v derived from them, whose freshness check re-runs klt synthesize --check against the newest synthesis report.",
+  "sources": [
+    "rtl/usb_bit_destuffer.v",
+    "rtl/usb_bit_stuffer.v",
+    "rtl/usb_bit_sync.v",
+    "rtl/usb_linestate.v",
+    "rtl/usb_nrzi_decoder.v",
+    "rtl/usb_nrzi_encoder.v",
+    "rtl/usb_rx_cdc.v",
+    "rtl/usb_rx_framer.v",
+    "rtl/usb_rx_path.v",
+    "rtl/usb_tx_framer.v",
+    "rtl/usb_tx_serializer.v",
+    "rtl/usb_utmi_top.v",
+    "flow/request-synth-usb_utmi_top.json"
+  ],
+  "derived": [
+    {
+      "path": "design/netlist/usb_utmi_top.v",
+      "generator": "klt synthesize",
+      "check": {
+        "argv": [
+          "klt",
+          "synthesize",
+          "flow/request-synth-usb_utmi_top.json",
+          "--pdk",
+          "sky130A",
+          "--check",
+          "flow/utmi-top/artifacts/20261125-214533-ccf13c5-tt_025C_1v80/synthesize-report.json"
+        ],
+        "local_only": true
+      }
+    }
+  ]
+}

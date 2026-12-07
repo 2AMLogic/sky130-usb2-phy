@@ -59,7 +59,7 @@ envelope change was made. Corner ids: `<process>_<temp>c_<supply>v`, e.g.
 `ss_-40c_3.00v`, `tt_27c_3.30v`, `ff_100c_3.60v`.
 
 PDK identity pinned in `corners.json`: open_pdks
-`c6d73a35f524070e85faff4a6a9eef49553ebc2b` (from the volare `SOURCES` file),
+`f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7` (from the ciel-installed tree's `SOURCES` file; records made under the previous pin are listed in `sim/pdk-pins.json`),
 model library SHA-256 `17c208a6...e075f64`. The runner refuses to run if the
 submitting host's PDK differs from the pin, and a PASS record must show the
 klt envelope reporting the same library hash and open_pdks version.
@@ -68,14 +68,16 @@ klt envelope reporting the same library hash and open_pdks version.
 
 ```
 sim/
-  corners.json                 the one 45-point matrix + PDK identity
+  corners.json                 the 45-point matrix + PDK identity (id pvt45-mos)
+  corners-resistor-sets.json   the supplemental 225-point resistor-set matrix (id pvt225-mos-rc)
   run_corners.py               runner (stdlib only): --list, --check-env, <experiment>
   check_records.py             toolchain-free record lint (also run by `npm run lint`)
-  harness/                     matrix.py results.py runner.py evidence_lint.py
+  make_se_receiver_tb.py       shared source rendering the se-receiver dp/dm testbench inputs (--check)
+  harness/                     matrix.py results.py runner.py evidence_lint.py append_only.py
   tests/                       toolchain-free tests (pytest)
   <experiment-slug>/           e.g. smoke-inverter
     testbench/                 tb.json (analysis, measurements, harness bounds) + netlist body
-    netlist-snapshots/<record-id>.spice   frozen netlist as submitted
+    netlist-snapshots/<record-id>.spice   frozen netlist as simulated (an in-deck .include is inlined; see the snapshot convention below)
     corners/<record-id>/       evidence directory for one run:
         evidence.json            manifest: status, job id, versions, PDK identity, SHA-256 of every file
         request.json             the resolved `klt sim` request
@@ -91,6 +93,16 @@ sim/
 Statistical convention, Result, Links (cites the evidence.json SHA-256),
 Timestamp / author, Supersedes`. A `FAIL` record (backend error, missing or
 failed corners) is valid evidence and is kept; it never counts as coverage.
+
+**Snapshot convention**: the snapshot is the netlist *as simulated*. A deck with
+in-deck `.include` lines is frozen with each included file inlined after it, in the
+one shared format all runners emit (`snapshot_body` in `sim/harness/runner.py`: a
+`* ---- included: <path> ----` banner line, then the file's bytes), so the snapshot
+reproduces the simulated circuit -- a deck whose DUT sits behind an `.include` has no
+device cards by itself -- and is never byte-identical to the deck staged into the
+artifact store, which would trip `committed_duplicates` on every re-run. A deck with
+no in-deck `.include` freezes as the bare deck bytes. A runner refuses to overwrite
+an existing snapshot: evidence is append-only.
 
 ## Running
 
@@ -117,6 +129,59 @@ mints a new record id. Compare corner values with the old record's
 `report.json`. Never edit the old one. To supersede, pass
 `--supersedes <record-id>`.
 
+### Spec-row limits in the request (`harness/spec_limits.py`, issue #401)
+
+The grader credits a spec row only for a bound `klt sim` itself checked: an
+envelope whose request declared no `limits` grades `no_limits_checked`, however
+this repo's own post-hoc records read. For a bench mapped in `BENCH_ROWS`,
+`run_corners.py` writes `measurements[].limits` into the request, generated
+from the ratified row table `signoff/spec/analog-rows.json` (`ROW_BOUNDS`
+holds each row's numbers once; a bench maps measurement names to row ids, never
+to values), and fails closed if the mapping references a row the table does not
+declare, a measurement the testbench does not define, or a tb.json check that
+is not the row's own numbers. After the run the harness re-derives the same
+verdicts from the tb.json checks and the record states both sides
+("Spec limits (envelope) and harness cross-check"); any per-corner
+disagreement is a problem that fails the record. Engineering-only bounds
+(truth tables, leakage, per-supply logic levels) stay harness checks: klt
+limits are absolute `min`/`max`, and a spec row without a number (6-08, 6-10)
+is evidenced by the envelope's other rows rather than a limit. A mapped
+measurement may be a derived `expr` (ngspice evaluates it after the
+analysis; `dplus-pullup-tolerance`'s two extreme-code resistances are the
+first example) -- klt grades an `expr` entry's `limits` exactly like a
+`.meas` card's.
+
+## Stored evidence (fleet artifact store)
+
+New recorded runs do not commit their raw outputs. `run_corners.py` stages the request, frozen
+testbench/matrix, klt report and stderr, every per-corner `.log` and `evidence.json` under
+`sim/.work/.stage/<bench>/<record-id>/` (git-ignored), puts each object with
+`klt artifact put --manifest manifests/artifacts/<bench>-<record-id>.manifest.json`, and commits only:
+
+- `manifests/artifacts/<bench>-<record-id>.manifest.json` (every `uri` is `artifact:<key>`),
+- `sim/<bench>/records/<record-id>.md` with a **Stored evidence** table (name, size, sha256),
+- the netlist snapshot `netlist-snapshots/<record-id>.spice` (small, source-like; stays in
+  git; the snapshot convention above applies here too: a bench with an in-deck `.include`
+  freezes the included file inlined, and the runner writes it -- never by hand).
+
+`python3 sim/run_store_evidence.py <bench> <staged-dir>` does the same for a staged campaign
+directory (e.g. Monte Carlo output under `sim/.work/`), writing `sim/<bench>/campaigns/<run-id>.md`.
+
+**No fallback.** Needs `$KLT_ARTIFACT_BROKER` (never written to the repo or argv), a klt with
+`artifact put` (klayout-tools `7e3561f` or later) and a reachable broker; all three are checked
+before anything is simulated. Otherwise the run exits 4 with nothing committed, and no flag commits
+bytes instead. If a put fails after the grid, the staged files stay under `sim/.work/.stage/`.
+Zero-byte files cannot be stored (a manifest entry needs size >= 1); they are listed in the table
+with size 0.
+
+Fetch with `klt artifact get`; check with `klt artifact verify manifests/artifacts/<name>.manifest.json`
+(needs the broker, so CI does not run it). CI (`scripts/check_artifact_manifests.py`, in `lint.sh`)
+validates schema, `artifact:` URIs only, and that no stored object's bytes are also committed. The
+record lint checks a stored record's manifest citation and table; it cannot re-derive the PASS verdict
+from raw bytes it does not have. Re-derive from `klt artifact get` output when auditing. Historical
+committed `corners/<record-id>/` evidence is unchanged and still linted in full; the `.gitignore` log
+exception was dropped so new logs cannot be re-admitted.
+
 ## Append-only rule and lint
 
 `python3 sim/check_records.py --base-ref <ref>` (wired into
@@ -124,16 +189,25 @@ mints a new record id. Compare corner values with the old record's
 which already fetches full history and exports `FLOW_LINT_BASE_REF`) needs only
 python3 and git. It fails on:
 
-- any file under `sim/*/records/`, `netlist-snapshots/`, `corners/` that is
+- any file under `sim/*/records/`, `netlist-snapshots/`, `corners/`, `campaigns/` that is
   modified, deleted or renamed relative to the merge base with the base ref
-  (new files are fine); an unresolvable base ref also **fails**;
+  (new files are fine); an unresolvable base ref also **fails**. That posture
+  — merge base, fail closed — lives in `harness/append_only.py`, which
+  `flow/check_records.py` calls for the digital-flow evidence too, so one rule
+  has one implementation (issue #276);
 - missing record fields, an id/filename mismatch, a snapshot or evidence
   directory no record cites, a missing or hash-mismatched referenced file;
 - a `PASS` record whose raw envelope does not re-derive as a complete grid:
   exactly the 45 matrix tuples once each, every simulation `pass`, every
   expected measurement finite and inside the `tb.json` bounds, a request that
   is the sky130 matrix (no gf180 library, `typical`, 125 C or +-10 % supply),
-  a batch job id, and a snapshot hash equal to the envelope's netlist hash.
+  a batch job id, and a snapshot hash equal to the envelope's netlist hash;
+- for the Monte Carlo experiments (`testbench/mc.json`, see "diff-receiver-mismatch,
+  se-receiver-mismatch" below): a record whose requests are not the batch, mismatch-only,
+  staged-pinned-model requests `mc.json` generates, whose control deck is not the nominal deck
+  plus the declared skew, whose reports do not show the pinned models executed on every shard,
+  whose sample sets do not pin the committed reports by hash, or whose `klt yield` reports do
+  not re-grade as a PASS (yield claim, sample size, detected negative control, non-zero spread).
 
 Self-tests: `python3 -m pytest sim/tests` (matrix, request, mocked batch
 success/failure, git-fixture append-only cases). CI never submits a job.
@@ -171,6 +245,11 @@ The method, thresholds and output bounds are declared in
   Defaults are the smoke wording, so smoke records render exactly as before;
   `detailed` adds per-measurement ranges and lists every failure with its
   corner id.
+  Since the limit-carrying re-run (issue #401), `diff-receiver-sensitivity`'s
+  request carries `measurements[].limits` for row 6-09 (the input-referred
+  threshold at each of the three common-mode conditions; 6-10 has no number
+  and is evidenced by those limits holding at every condition); see
+  "Spec-row limits in the request".
 
 Records: `diff-receiver-sensitivity/records/`. No Monte Carlo is run; each
 record says so. Record `20261009-121939-0555da1` ran on fleet runner klt 0.5.0
@@ -178,6 +257,144 @@ against client 0.7.0 (its provenance line shows the client; `report.json` has
 `runner_compatibility: mismatch`, version check `warn`); all 45 corners
 returned finite `.meas` values in the raw logs, and a re-run is due once the
 runner image is updated (klayout-tools #2851, #2948, #2917, under Known limits).
+
+## diff-receiver-pex
+
+Post-layout (parasitic-extraction) evidence for the differential receiver, and
+the repo's first `klt pex` bench (#281). One `klt pex` call runs **two legs**
+from the same request (`testbench/tb.json`, the sensitivity bench's
+measurements, analysis and checks): a schematic leg and an extracted leg of the
+committed leaf GDS (`layout/analog/differential_receiver/
+differential_receiver.gds`). The DUT is reached through exactly one in-deck
+`.include` in `testbench/diff_receiver_pex_tb.spice` -- `klt pex` requires the
+deck itself to carry the DUT reference and refuses a request-level `include`
+array. On the schematic leg that `.include` names
+`testbench/differential_receiver_pex_dut.spice`, a shim equal to
+`design/netlist/differential_receiver.spice` except that the `.subckt` pin
+order is reordered to the extracted header's, so one positional instance line
+serves both legs. Electrical identity is not assumed: the equivalence gate, the
+shared exact-pair gate every leaf bench uses (`sim/harness/pex_equivalence.py`,
+described under the other leaf benches below), requires the run's schematic leg
+to reproduce the committed 45-point sensitivity report
+(`diff-receiver-sensitivity/corners/20261020-172719-ca4a45a/report.json`) at
+relative deviation <= 1e-6, an envelope status of `pass`, and a delta carrying
+exactly the requested corners x measurements pairs (36 rows), each once -- rows
+lifted from unrequested corners of the 45-point reference fail, not pass
+vacuously.
+
+Cold start:
+
+```bash
+python3 sim/diff-receiver-pex/run.py --dry-run    # pre-flight, no extraction
+python3 sim/diff-receiver-pex/run.py              # batch run, equivalence gate, staging
+```
+
+The default grid is a deliberate two-corner subset (`tt_27c_3.30v` plus
+`sf_100c_3.00v`, the binding corner of the committed 45-point record), not the
+frozen matrix: a subset cannot be committed as `corners.json`
+(`sim/harness/matrix.py` approves only `pvt45-mos` and `pvt225-mos-rc`), so raw
+evidence lives in the fleet artifact store (manifest under
+`manifests/artifacts/`, fetch with `klt artifact get`; no `corners/` directory
+is committed), staged with `python3 sim/run_store_evidence.py
+diff-receiver-pex <stage-dir>` into `campaigns/`, with records under
+`diff-receiver-pex/records/`.
+
+## diff-driver-pex
+
+Post-layout (parasitic-extraction) evidence for the FS line driver leaf
+(#404), built on the #281 method: each bench's committed request restructured
+with exactly one in-deck `.include` (the swap point), a pin-order shim
+(`testbench/differential_driver_pex_dut.spice` -- the design netlist with the
+`.subckt` pins in the extracted header's alphabetical order) and the deck's
+instance lines reordered to the same sequence. One `klt pex` call per bench
+(static: `tb-static.json`, rows 6-04/6-05/6-08 at tt + `fs_-40c_3.60v` +
+`sf_-40c_3.60v`; signal quality: `tb-sq.json`, rows 6-06/6-07 with the
+decision-record 0008 crossover load, at tt + `fs_100c_3.60v` +
+`sf_-40c_3.60v` + `fs_100c_3.00v` -- each bench's binding corners, derived
+from its committed 45-point record's margins). The shared equivalence gate
+checks exactly the corner and measurement pairs requested in `tb-static.json`
+or `tb-sq.json`, and -- because the driver's extracted leg is expected to fail
+-- skips the envelope-status row these two benches would otherwise fail on: the
+verdict and the exit code cover the schematic leg alone, and the extracted
+outcome is read from the record's `klt pex` status, never from the exit code.
+The committed runs reproduced all 171 static pairs and all
+204 signal-quality pairs at zero relative deviation. By default, or with
+`--bench both`, the runner finishes static and then signal quality and returns
+the first nonzero exit code.
+
+```bash
+python3 sim/diff-driver-pex/run.py --dry-run    # pre-flight, no extraction
+python3 sim/diff-driver-pex/run.py              # batch runs, equivalence gates, staging
+python3 sim/diff-driver-pex/run.py --bench static    # one bench only
+```
+
+The committed runs (records `20261121-013701-e0b9d95-static` FAIL,
+`20261121-015751-e0b9d95-sq` ERROR) are **not** item-7 citable evidence: the
+MIM capacitors and both resistor families extract cleanly on the curated deck
+(`cap_mim` 4:4, re-bound to the same wrapper subckt), but every pad-referred
+row is dominated by a parasitics-model artifact -- the fragment kernel's
+equivalent-rectangle square count charges the wide, short contacted device
+heads along their long axis (~2 k ohm where the drawn path is ~20-30 ohm).
+`attribution_walk.py` reproduces the extractor's number from the GDS alone
+and attributes it per fragment; the tool's `--resistance-graph` remedy cannot
+take over these nets (the sky130 deck publishes no licon cut resistance).
+Upstream owners: klayout-tools#7028 (kernel direction) and klayout-tools#7029
+(licon cut gap). Re-run this harness unchanged once they land. Evidence in
+the fleet artifact store (`campaigns/`, no `corners/` committed).
+
+## se-receiver-dp-pex, se-receiver-dm-pex, dplus-pullup-pex
+
+Post-layout (parasitic-extraction) evidence for the two single-ended receivers
+and the D+ pull-up (#403), one bench per leaf, each following the
+diff-receiver-pex pattern above: one `klt pex` call runs the schematic and the
+extracted leg of the committed leaf GDS from the same request, through a
+pin-order shim (the design netlist with only the `.subckt` declaration line
+reordered to the extracted header's alphabetical pin order; the deck's DUT
+instance lines carry their nets in that order) and exactly one in-deck
+`.include`. Each bench is a deliberate two-corner subset: `tt_27c_3.30v` plus
+the binding corner of the leaf's committed 225-point resistor-set record
+(`ff_lh_100c_3.00v` for both receivers, `fs_hl_100c_3.00v` for the pull-up) --
+the binding corner may be a resistor-set section, which the request expresses
+as that section's process name.
+
+All five leaves use the equivalence gate in `sim/harness/pex_equivalence.py`,
+covered by `sim/tests/test_pex_equivalence.py`. The gate requires an envelope
+containing every requested (corner, measurement) pair exactly once, with finite
+schematic values matching the committed reference at relative deviation <=
+1e-6. Rows from any other corner in the reference fail the gate. Four of the
+five leaves additionally require the envelope's own top-level status to be
+`pass`; the two driver benches (`Bench.check_nonzero_envelope`) do not, because
+their extracted leg is expected to fail and that status reports it -- their
+equivalence verdict, and so their exit code, covers the schematic leg alone.
+The receiver benches carry 7
+of the committed bench's 8 measurements: `vref_v` probes a DUT-internal node by
+name and is not extraction-portable (2AMLogic/klayout-tools#6990). `run.py` also
+grades the extracted leg (`grading.json` in each run's manifest): the receivers
+against the bench's own window/output-level checks, the pull-up through
+`sim/harness/trim.py` over the 16 extracted code voltages.
+
+Each leaf calls `sim/harness/pex_runner.py` with its leaf name, deck, pin-order
+shim, committed reference record and bench directory. The driver also names
+the static and signal-quality variants for its requests and run IDs.
+`sim/tests/test_pex_runner.py` exercises all five entry points. The single-ended
+receivers share extracted-leg grading in `sim/harness/se_receiver_pex.py`.
+The pull-up's trim evaluator lives in its own `run.py`. The differential
+receiver and driver write `equivalence.json` only.
+
+Cold start (one leaf shown; the other two differ only in directory):
+
+```bash
+python3 sim/se-receiver-dp-pex/run.py --dry-run    # pre-flight, no extraction
+python3 sim/se-receiver-dp-pex/run.py              # batch run, equivalence gate, staging
+```
+
+Outcome as committed: both receivers PASS (threshold moves -1.1 mV at tt,
++0.1 mV at the binding corner; every extracted-leg check holds); the pull-up
+FAILS its ratified window at both corners -- the committed layout's contacted
+poly heads add ~1.6-2.1 kohm per ladder-node stub, so no trim code reaches
+[1425, 1575] ohm (best code 15 at 3720.78 ohm at tt); bounded layout iteration
+in issue #414. Records under each bench's `records/`, evidence in the fleet
+artifact store via `python3 sim/run_store_evidence.py <bench> <stage-dir>`.
 
 ## se-receiver-dp-thresholds, se-receiver-dm-thresholds
 
@@ -199,9 +416,198 @@ minimum over 2.0-3.0 V, the 0.8 V / 2.0 V boundary probes, the internal
   more than once (non-monotonic) fails, as does an inverted one (no rising
   crossing at all).
 
+Since the limit-carrying re-run (issue #401), both benches' requests carry
+`measurements[].limits` for row 6-11 on `vth_v` (the row's inclusive
+0.8/2.0 V endpoints; the tb.json check stays strictly `gt`/`lt`, so an
+endpoint value would pass the envelope and fail the harness cross-check --
+surfaced per corner, never absorbed); see
+"Spec-row limits in the request".
+
 Records: `se-receiver-dp-thresholds/records/`, `se-receiver-dm-thresholds/records/`.
 No Monte Carlo is run; each record says so. Both ran on fleet runner klt
 0.5.0 against client 0.7.0 with the version check in `warn` mode, as above.
+
+The D+ / D- pair is not hand-synchronised: `sim/make_se_receiver_tb.py` renders
+both `tb.json` files and all four `se_rx_*_tb.spice` decks (these two and the
+two `se-receiver-mismatch` Monte Carlo decks) from one per-leaf parameterisation.
+The threshold decks cross-reference their *sibling* experiment, so the pair is
+not a token substitution of one file. `--check` (run by `sim/tests`) fails if a
+committed copy is edited by hand.
+
+## diff-receiver-mismatch, se-receiver-mismatch (Monte Carlo, T1 item 6)
+
+The statistical evidence for the two receiver rows that mismatch limits by construction
+(#166): `spec/usb2-phy.md` section 6 "Differential input sensitivity" (|(D+) - (D-)| > 200 mV)
+and "Single-ended receiver thresholds" (VIH > 2.0 V, VIL < 0.8 V, read as in the
+deterministic records: threshold strictly inside (0.8 V, 2.0 V) and valid output levels
+beyond). The deterministic 45- and 225-point records above are corner evidence and say so;
+these experiments add the local-mismatch Monte Carlo that item 6 asks for. They are separate
+experiment directories (`testbench/mc.json`, not `tb.json`), so the PVT lint above does not
+apply to them; `harness/mismatch_lint.py` does, and `sim/check_records.py` runs both.
+
+Per receiver (the differential receiver; the D+ and the D- single-ended receivers) and per
+corner there is one `klt sim` Monte Carlo request (`vary: mismatch`, seed 166, n = 400
+samples; the `*_mm` library sections, which set `mc_mm_switch = 1`) and one **negative-control**
+request (n = 50, same deck and seeds, one fixed skew declared in `mc.json`: a 0.25 V
+differential input offset for the receiver; R2 length 14 -> 60, a divider-ratio skew, for the
+single-ended receivers). `klt yield-samples` pairs each control with its nominal campaign and
+`klt yield` grades the pair against the row limits (exclusive bounds, VDD-relative output
+levels at the corner supply) with `target_yield` 0.99 at 95 % confidence. Each (receiver,
+corner) is its own population; nothing is pooled across corners or across D+/D-.
+
+Corners: `tt_mm` at 27 C / 3.3 V, and the binding corner read from the 45-point records
+(`mc.json` `corners[].basis`): differential receiver `sf_mm` / 100 C / 3.0 V (largest
+|threshold| at common-mode 2.5 V), single-ended receivers `ff_mm` / 100 C / 3.0 V (lowest
+threshold, closest to VIL). Global process spread stays on the corner axis; the mismatch
+campaign runs at those two corners, not across the 45-point grid.
+
+Sample size: with zero failures the exact lower bound reaches 0.99 only from n = 368
+(`required_n_for_target`); n = 400 is the smallest round count that can support the claim, and
+the precision target (+/-0.01) needs 183. A failing row is recorded as failing; a larger n
+does not rescue it.
+
+Reproduce (the campaigns are submitted to the batch fleet, never run locally):
+
+```bash
+# `klt yield` needs the klt_yield_native extension. It is on PyPI (klt-yield-native 0.1.0,
+# 2026-11-05), reached by the `yield` extra -- install it into a throwaway venv inside the
+# worktree, never into the host tools (see the worker rules). The host klt on a loom-worker
+# is NOT yield-capable, so --klt must point at that venv:
+#   uv venv --python 3.12 <venv>
+#   uv pip install --python <venv>/bin/python "klayout-tools[yield]"
+# Prebuilt wheels cover Linux x86_64 and macOS arm64 only. On another platform, or for a klt
+# revision that is not on PyPI, build the extension from a klayout-tools checkout instead:
+#   maturin build --release -j 2 -o <wheel-dir>      # in klayout-tools native/yield
+#   uv pip install --python <venv>/bin/python <klayout-tools checkout> <wheel>
+python3 sim/run_mismatch.py --list
+python3 sim/run_mismatch.py diff-receiver-mismatch --klt <venv>/bin/klt --max-in-flight 3 --capacity-retries 3
+python3 sim/run_mismatch.py se-receiver-mismatch  --klt <venv>/bin/klt --max-in-flight 3 --capacity-retries 3
+```
+
+Choices worth knowing:
+
+- `options.stage_model_inputs` is set on every request. The fleet image's PDK stamp can lag the
+  submitter's pin (after the #151 re-pin it still reports open_pdks `c6d73a3`), so without staging
+  the image's tree would execute. With staging the executed models are the submitter's (pinned
+  `f6eeac7`) files; `mismatch.pdk_problems` fails a record whose report does not show
+  `models_staged` on every shard, the pinned `provenance.pdk.version` and the pinned library hash.
+- The 400-sample requests are sharded (`remote.hosts: 4`, `batch.max_concurrent_jobs: 2`) because the
+  fleet kills a job at its whole-job ceiling (3600 s) and loses every unit of it.
+- Mismatch reaches the devices used here (g5v0d10v5 MOS and res_xhigh_po_1p41): each yield report's
+  `distribution.stddev` of the threshold is non-zero, and `mismatch.grade` fails a record whose
+  `spread_measures` have zero spread.
+- `--from-work <dir>` grades and records a batch-set that already finished (for example when the
+  harness stopped after the fleet did its work) without resubmitting; it byte-compares the requests and
+  decks with what `mc.json` generates and the record says it was collected that way.
+- `--corner <id>` (repeatable) runs and **records** only the corners it names, so a campaign too big
+  for one session lands one corner per record (`--corner tt` on `driver-matching-mismatch` is 4
+  requests instead of 16). This is sound because `mc.json`'s statistical convention already makes each
+  (receiver, corner) its own population with nothing pooled across corners: a corner-scoped record is
+  a complete claim about the corners it covers and says nothing about the rest. What makes that
+  readable rather than a loophole:
+  - the record declares its coverage (`evidence.json` `corners`), and **Corners run** says "covers N
+    of the M corner(s) mc.json declares", naming the corners it makes no claim about, so a partial
+    record cannot be skim-read as a full one;
+  - `mismatch_lint` derives campaign and yield completeness from that declaration instead of the full
+    matrix, and checks the declaration: against the frozen `mc.json` for committed evidence, and for
+    stored evidence against the committed manifest (`stored_coverage`, from the campaign object names)
+    plus the record's own coverage clause — an undeclared corner id, an altered corner definition under
+    a declared id, a duplicate, a **missing or empty** declaration, and corners the manifest ran but the
+    record does not claim are all rejected, so the lint cannot be satisfied by declaring less coverage
+    than was run;
+  - coverage is only the corner axis. Row coverage for sign-off is still decided by the manifest
+    `spec_rows` citations (`signoff/README.md` item 6), so a partial record cannot flip a row to `met`.
+  - an unknown id is an error naming the declared ids, and a repeated id selects once.
+
+  Note `run_corners.py --corner` (the PVT runner) means something different and has the opposite
+  recordability: there it is a `--no-write` debug subset of *process sections*. Here it selects by
+  **corner id** from `mc.json` and is recordable. `--only` is the `run_mismatch.py` flag that stays
+  unrecordable; it narrows campaign stems *within* the selected corners and never widens them.
+
+The D+ and D- receivers are identical netlists and both campaigns use seed 166, so their sample sets are
+numerically identical: one population counted for two receivers, not two independent draws (the record says so).
+
+Result at the time of writing (see the records for the numbers): every receiver/corner population has 400/400
+samples inside the row limits (empirical yield 1, exact 95 % lower bound 0.9908 >= 0.99), the declared negative
+control is `detected` for every measurement it is expected to degrade, and the threshold spread from mismatch is
+7 - 11 mV (1-sigma) against a margin of 120 - 200 mV: the worst case is the differential receiver at common-mode 2.5 V
+at the binding corner, threshold -75.6 mV (sigma 10.8 mV), 11.6 sigma from the 200 mV limit. This is local mismatch only, at
+two corners per receiver; it does not replace the corner records and says nothing about layout.
+
+Records: `diff-receiver-mismatch/records/`, `se-receiver-mismatch/records/`. Records minted before
+the artifact store keep their raw evidence (requests, decks, klt reports, sample sets, limits files,
+`klt yield` reports) in `<experiment>/campaigns/<record-id>/`, hashed by `evidence.json`.
+
+New recorded runs store those files, plus `evidence.json`, in the artifact store (as the corner
+runner does, see "Stored evidence") and commit only `records/<record-id>.md` and
+`manifests/artifacts/<experiment>-<record-id>.manifest.json`; nothing is written under
+`campaigns/`. `run_mismatch.py` checks the store before it submits anything and exits 4 with
+nothing written if it is unusable; `--no-write` does not need the store. `mismatch_lint` checks a
+stored record's manifest citation and Stored evidence table, cross-checks its `Corners run`
+coverage declaration against the committed manifest (`stored_coverage`: the campaign object names
+reveal which corners ran; when the manifest's `mc.json` sha256 equals the live `testbench/mc.json`
+the corner definitions are compared too, otherwise the check degrades to corner ids plus the
+record's own coverage clause, checked for internal consistency only: `covers all M` must equal the
+declared count and `covers N of the M` must name exactly the `M - N` corners it makes no claim
+about, distinct and disjoint from the declared ids — nothing committed records the frozen corner
+set, so a degraded-mode record's `M` is taken on the record's word rather than measured against
+the live spec), and fails a record
+that also commits `campaigns/<record-id>/`; like stored corner records, it cannot re-derive
+PASS/FAIL from the bytes.
+
+## dplus-pullup-mismatch, driver-matching-mismatch (Monte Carlo, T1 item 6, #223)
+
+Same harness, runner and lint as `diff-receiver-mismatch` above (`run_mismatch.py`, `harness/mismatch.py`;
+no registry change was needed, an experiment is any directory with `testbench/mc.json`). Seed 166, n = 400 per
+corner, n = 50 deterministic negative control, `target_yield` 0.99 at 95 % confidence, batch backend only.
+A measurement without a `limits` entry (edge times, per-code resistances) is a helper and is not graded.
+
+- **`dplus-pullup-mismatch`** (recorded: `dplus-pullup-mismatch/records/20261029-123112-2573ff3.md`). One pull-up per sample with the
+  trim code as the DC sweep variable, so all 16 codes see the same die (trim-at-test). Graded per sample:
+  `best_err_ohm` <= 75 ohm and `n_in_window` >= 1 (1.425-1.575 kohm with the 15 kohm load). Corners: `tt`
+  and the 45-point binding corner `ff` / 100 C / 3.3 V (largest best-code error, 27.05 ohm). **The pinned PDK has no
+  mismatch model for `sky130_fd_pr__res_generic_po`** (checked: the subcircuit is a bare resistor and the global `rp1`
+  spread is off in the `*_mm` sections), so the ladder spread is the testbench's own model, not a PDK claim:
+  each of the five ladder resistors draws an independent relative error with sigma = A_R / sqrt(W*L),
+  A_R = 1 %.um, an engineering assumption (the wrapper is `testbench/dplus_pullup_mm.spice`, generated by
+  `testbench/make_mm_netlist.py`; a test checks it is current). Result: a passing code exists in 400/400 samples at
+  both corners (see the record for the numbers); the control (1 kohm in series) is `detected`. The result
+  depends on the assumed A_R; global sheet-resistance spread is in the 225-point record, not here.
+- **`driver-matching-mismatch`** (declared and tested, recorded one corner per record — all four corners:
+  `tt` is recorded as PASS — record `20261115-040553-f76df63`, both receivers, controls `detected`;
+  `sf40v36` is run and recorded as FAIL (`records/20261115-064022-f76df63.md`) —
+  mismatch puts 11-13 % of samples' rise/fall ratios above the 1.1 bound, far short of the 0.99 yield target (empirical
+  yield 0.87-0.90), and the 180 ohm crossover control lands just inside 1.3-2.0 V at this corner, so its verdict is
+  `not_detected`;
+  `fs100v36` is run and recorded as match PASS / xover FAIL (`records/20261115-172039-45b6298.md`) —
+  the mismatch tail pushes about a third of samples' crossovers past the 2.0 V bound (empirical yield
+  0.6675 / 0.655 against the 0.99 target), exactly where the 7 mV deterministic margin sits, and the
+  180 ohm crossover control cannot pull the crossover below 1.3 V at 3.6 V, so its verdict is
+  `not_detected`; the FAIL is recorded as evidence, not waived;
+  at both of those corners the 180 ohm crossover control lands inside the window, so the row has no
+  working sensitivity control there — `spec/decision-records/0008-xover-negative-control-load.md`
+  measures the load dependence at all four corners and proposes re-deriving the control at 100 ohm,
+  pending operator ratification;
+  `fs100v30` is run and recorded as match FAIL / xover PASS (`records/20261115-141134-38bdad2.md`) —
+  the mismatch tail of all four rise/fall ratios crosses the 0.9 lower bound (3-4 of 400 samples per
+  ratio, worst 0.8755) while both crossover rows PASS with empirical yield 1; the FAIL is recorded as
+  evidence, not waived). Receiver `match` grades the four rise/fall ratios (0.9-1.1), receiver `xover` grades
+  the crossover voltage (1.3-2.0 V; graded because the 45-point record leaves 7 mV at fs / 100 C / 3.6 V). Corners:
+  `tt`, `fs100v36` (crossover binding), `sf40v36` (high-side ratio, 1.0772) and `fs100v30` (low-side ratio,
+  0.9278). Two receivers because no single deterministic control degrades both rows while keeping every
+  measurement measurable (a 330 ohm load moves the ratios to about 1.5 but leaves the crossovers at about 1.44 V; a
+  180 ohm load moves both crossovers to 1.26 V but the 90 % level is never reached). Sizing: a 100-sample shard of
+  this transient took about an hour on the fleet, so `mc.json` shards the nominal campaigns 8 ways. All 16 requests
+  at once need more fleet time than one session holds, so run it **one corner per record** with `--corner`
+  (each run is 4 requests; the record names the corners it covers and claims nothing about the others):
+
+  ```bash
+  python3 sim/run_mismatch.py driver-matching-mismatch --corner tt \
+      --klt <venv>/bin/klt --max-in-flight 3 --capacity-retries 3
+  # then fs100v36, sf40v36, fs100v30 the same way (#223's children)
+  ```
+
+  Dropping `--corner` runs and records all four corners in one pass, as the other experiments do.
 
 ## dplus-pullup-tolerance
 
@@ -236,15 +642,31 @@ stored in `evidence.json` next to the preserved raw measurements in `report.json
 Another optional `record` key, `corner_table`, prints a per-corner table of chosen
 derived columns in the record.
 
+Since the limit-carrying re-run (issue #401), the request also carries row
+6-14's window as `measurements[].limits` the envelope itself grades: the two
+extreme-code resistances are derived on the execution host as `expr`
+measurements (`r_c00_ohm`, `r_c15_ohm` -- ngspice evaluates
+`15000*(V(VDD)-V(DP))/V(DP)` after the analysis; `vecmin` reduces over the
+dummy two-point sweep, whose points are identical) with one-sided reachability
+bounds: `r_c00_ohm` >= 1425 ohm (the largest per-code resistance must reach at
+least the window floor) and `r_c15_ohm` <= 1575 ohm (the smallest at most its
+ceiling). The two bounds say the ladder *spans* the window -- necessary, not
+sufficient: a straddling ladder with no code inside passes both and only the
+harness trim analysis above ("no trim code inside") turns spanning into
+compliance; the record states both verdicts. The harness-integrity spread
+check moved from `r_c00_ohm` to `range_ohm` (the ladder's trim span) when
+`r_c00_ohm` gained the ratified bound; see "Spec-row limits in the request".
+
 Records: `dplus-pullup-tolerance/records/`. The first two attempts
 (`20261009-172121-d85f0dc`, `20261009-172711-d85f0dc`) are FAIL records: the batch
 fleet refused the job (`batch_no_capacity`, no capacity in any of the 30 pools)
 before any simulation; they are kept and are not coverage. The third
 (`20261009-172948-d85f0dc`) is the PASS 45/45 record. No Monte Carlo is run, and
-**the pinned PDK's process sections all use the typical resistor parameter set**
-(`res_typical__cap_typical`), so this grid covers MOS corners and the resistor
+**the pinned PDK's five bare process sections all use the typical resistor parameter set**
+(`res_typical__cap_typical`), so the 45-point grid covers MOS corners and the resistor
 temperature coefficient but not the resistor sheet-resistance spread; see
-`design/README.md` for the separate, unrecorded design-basis check. Provenance:
+`design/README.md` for the separate, unrecorded design-basis check and "Resistor-set
+coverage" below for the supplemental 225-point matrix. Provenance:
 `reuse.lock.json` stamps the gf180 source files read (schematic, netlist, design
 notes, testbench, record); the sky130 deck and evaluator are new code, not
 byte-copies, and the existential selection is this port's own addition.
@@ -260,12 +682,18 @@ and `per_supply` checks from earlier experiments are reused).
   Rise/fall time per line and direction, four matching pairings, rising and
   falling crossover, single-crossing, masked-slope monotonicity; plus
   enable/disable transitions into a pad forced to VDD/2 (engineering data).
+  Since the limit-carrying re-run (issue #401), `driver-signal-quality`'s
+  request carries `measurements[].limits` for rows 6-06 (rise/fall time and
+  matching) and 6-07 (crossover voltage) from the ratified row table; see
+  "Spec-row limits in the request".
 - `driver-static` (one DC sweep of the leakage-forcing source): VOH (15 kohm to
   ground and, as the literal reading of the ratified row, 1.5 kohm to 3.6 V), VOL
   (1.5 kohm to 3.6 V), total output resistance high and low, the 16-combination
   enable truth table (both lines), disabled-pad leakage over 0-3.6 V forcing.
   VOH/VOL load readings: `spec/decision-records/0004-fs-driver-voh-vol-load-conditions.md`
-  (proposed).
+  (proposed). Since the limit-carrying re-run (issue #401), `driver-static`'s request
+  carries `measurements[].limits` for rows 6-04 (VOH/VOL) and 6-05 (output
+  resistance) from the ratified row table; see "Spec-row limits in the request".
 
 ```bash
 python3 sim/run_corners.py driver-signal-quality --klt-runner-version-check warn
@@ -281,8 +709,8 @@ are FAIL attempts the fleet refused: `BATCH_MAX_CONCURRENT_INSTANCES` then
 `batch_no_capacity`) and `driver-static/records/` (`20261009-185058-e232b2f` PASS
 45/45, job `klt-sim-d7588a09de82`; `20261009-181043-e232b2f` FAIL, fleet at its
 instance limit). FAIL attempts are kept and are not coverage; no local grid was run.
-No Monte Carlo; resistor and MIM-capacitor process spread is not in the grid
-(typical parameter set in all five sections). Provenance: `reuse.lock.json` stamps
+No Monte Carlo; resistor and MIM-capacitor process spread is not in the 45-point grid
+(typical parameter set in all five sections; see "Resistor-set coverage"). Provenance: `reuse.lock.json` stamps
 the gf180 driver schematic, netlist, testbench and record that were read; the sky130
 decks are new except for the carried 50 pF load, stimulus and measurement
 definitions named in `driver_tb.spice`. Results and device reasons:
@@ -304,3 +732,67 @@ definitions named in `driver_tb.spice`. Results and device reasons:
 - `git.dirty` in `evidence.json` is true for records minted before commit; the
   frozen netlist, request, tb and matrix copies and their hashes are the
   reproducibility anchor.
+
+## Resistor-set coverage (#126, `spec/decision-records/0005-resistor-sheet-resistance-corner-coverage.md`, proposed)
+
+`corners.json` (45 points) uses `tt ff ss fs sf`, all of which load
+`r+c/res_typical__cap_typical.spice`; it does not cover resistor sheet resistance. The
+pinned library's `ll`, `hh`, `hl`, `lh` (bare, `tt` MOS) and `<mos>_ll|hh|hl|lh` sections
+select the low/high resistor sets; they also change the capacitor set and the `tol_*` drawn-width
+tolerances, so they are not resistor-only, and they are the PDK's global corners (not per-device
+spread or mismatch). `corners-resistor-sets.json` crosses all 25 sections (5 MOS x {typical, ll,
+hh, hl, lh}) with the same 3 temperatures and 3 supplies: **225** points. Only the two approved
+configurations in `harness/matrix.py` (`APPROVED_MATRICES`) load, whether from the repo or from the
+corners file frozen in a historical record; the runner refuses a library whose section includes
+differ from the approved mapping, and `evidence.json` stores the mapping and includes.
+
+    python3 sim/run_corners.py --list --matrix pvt225-mos-rc
+    python3 sim/run_corners.py --check-env --matrix pvt225-mos-rc
+    python3 sim/run_corners.py dplus-pullup-tolerance --variant resistor-sets   # batch only, recorded
+    python3 sim/run_corners.py diff-receiver-sensitivity --variant resistor-sets   # 225 points x 3 common modes = 675
+    python3 sim/run_corners.py se-receiver-dp-thresholds --variant resistor-sets
+    python3 sim/run_corners.py se-receiver-dm-thresholds --variant resistor-sets
+
+An experiment opts in with a `variants` entry in its `tb.json` (it may override only `matrix_id`,
+`claim` and `record` prose). `dplus-pullup-tolerance`, `diff-receiver-sensitivity`, `se-receiver-dp-thresholds` and `se-receiver-dm-thresholds` have one. Pull-up: record `20261010-014615-8ebfb55` is PASS 225/225 on the
+batch backend (job `klt-sim-10dfd5d87262`; fleet runner klt 0.5.0 vs client 0.7.0, run with
+`--klt-runner-version-check warn`; the default `enforce` attempt `20261010-014506-8adcaaf` was
+refused for the skew with all 225 corners `error`). The earlier records
+`20261010-011518-cf49e32`, `-011907-cb1d9ce`, `-012518-9f1c2dd`, `-013051-9f1c2dd` and
+`-013733-8adcaaf` are FAIL attempts the fleet refused for capacity (batch_no_capacity); they are kept
+and are not coverage.
+
+Receivers (#136), all with `--klt-runner-version-check warn` (same fleet-runner klt 0.5.0 vs client 0.7.0 skew; the default `enforce`
+attempts `20261010-073830-0d51889` (D+) errored all 225 corners for it). Checks, stimulus, analysis and netlist are the
+base experiment's; only matrix, claim and record prose differ, and every bound is unchanged. Each record is
+the complete 225 unique PVT/section points (differential: 3 common modes each = 675 combinations), PASS, batch:
+
+| experiment | record | job | measured worst case over the 225 points |
+|---|---|---|---|
+| `diff-receiver-sensitivity` | `20261010-094000-0d51889` | `klt-sim-457636169781` | vth -76.5 mV (sf_hh 3.0 V 100 C, cm 2.5 V) to -12.5 mV; limit (-200, +200) mV; supply current 9.5-81.7 uA |
+| `se-receiver-dp-thresholds` | `20261010-074010-0d51889` | `klt-sim-4640313c847e` | vth 1.250 V (ff_lh 3.0 V 100 C) to 1.514 V (ss_hl 3.6 V -40 C); limit exclusive (0.8, 2.0) V; single crossing at all points; supply current 76-159 uA |
+| `se-receiver-dm-thresholds` | `20261010-090217-0d51889` | `klt-sim-b6118d9c04c7` | identical to D+ (same corners, same values) |
+
+Output levels met the unchanged 0.1/0.9 x VDD bounds everywhere. Failed attempts (`batch_no_capacity`, fleet concurrency cap, and the
+version-skew runs above) are kept as FAIL records and are not coverage. This is deterministic schematic evidence over the PDK's
+global resistor/capacitor corner sets plus drawn-width tolerances (they are not resistor-only sections); per-device resistor
+mismatch (including independent R1/R2 divider mismatch), Monte Carlo, layout parasitics and signoff are not covered.
+The legacy 45-point receiver records are unchanged.
+
+`driver-static` and `driver-signal-quality` (#135) now declare a `resistor-sets` variant (bounds and
+checks unchanged). `driver-static`: record `20261010-070333-23e660b` is a complete 225-point FAIL
+(198/225 points pass, 68 problems at 27 failing points, batch job `klt-sim-32c9b2c0c856`). The
+inclusive 28-44 ohm output-resistance row is violated on both sides: 46 low-side violations
+(26.33-27.94 ohm, 17 points, all at -40 C on `ll`/`lh` sections) and 22 high-side violations
+(44.38-46.55 ohm, 10 points, on `hh`/`hl` sections with ss/fs/sf MOS at 100 C, mostly 3.0 V). `driver-signal-quality`: record `20261016-184100-59ec9c0` is a complete 225-point FAIL
+(223/225 points pass; 4 problems at 2 failing points: crossover voltage above the unchanged 2.0 V
+maximum at `fs_ll` and `fs_hl`, 100 C, 3.6 V, rising and falling; see the record for values). The grid
+exceeds one fleet job's 3600 s whole-job ceiling, so it ran as 8 independent shard jobs
+(`--hosts 8`; the record's job id lists all eight) with the per-corner timeout raised from 1500 s to
+2400 s in `tb.json` (a corner at -40 C needed more than 1500 s; no bound or check changed). The
+earlier attempts `20261010-084706-23e660b` (`batch_no_capacity`), `20261010-090542-23e660b`
+(`batch_job_timeout`), `20261016-175635-59ec9c0` (refused pre-submit, job over the ceiling),
+`20261016-175832-59ec9c0` (3 corners hit the 1500 s timeout; two fleet jobs failed; the submitting host
+read an unpinned PDK install), and `20261016-183930-59ec9c0` (all shards failed on the fleet because a
+PDK path was shipped in the request) are infrastructure failures, kept and not coverage. The runner
+now pins the submitting host's klt to the checked install through `PDK_ROOT` in its own environment.

@@ -1,0 +1,77 @@
+{
+  "schema": "sky130-usb2-phy.signoff.inventory/1",
+  "t1_item": 2,
+  "note": "Analog layout for T1 item 2: the five leaf GDS streams under layout/analog/ and the generator for each. Plain versioned file: the bound artifact of signoff/evidence/item-2-analog-layout.json. Not in this repo: the PLL (consumed by pinned reference to 2AMLogic/sky130-pll through reuse.lock.json) and the squelch detector (undecided, DR-0003 Decision 2 pending ratification), so no layout of either is listed.",
+  "artifacts": [
+    {
+      "id": "differential_driver",
+      "what": "differential_driver: committed GDS and the generator that produces it (flow/analog-layout-differential_driver/records/ attests regenerated_identical)",
+      "members": [
+        {
+          "path": "layout/analog/differential_driver/differential_driver.gds",
+          "sha256": "sha256:14f907e4759507df7f92285e3aa54e95b07c338e4be354ccda39deebf46d6a16"
+        },
+        {
+          "path": "layout/analog/differential_driver/gen.py",
+          "sha256": "sha256:aaa6d1b59b58205d0b649d5de3ce4a5f76c1f9f728a9c0878da76fadea8d05dd"
+        }
+      ]
+    },
+    {
+      "id": "differential_receiver",
+      "what": "differential_receiver: committed GDS and the generator that produces it (flow/analog-layout-differential_receiver/records/ attests regenerated_identical)",
+      "members": [
+        {
+          "path": "layout/analog/differential_receiver/differential_receiver.gds",
+          "sha256": "sha256:d5ff844d9d1957bfb9dadab95fe505174af1122c22966d36aa407a86a53cfbc8"
+        },
+        {
+          "path": "layout/analog/differential_receiver/gen.py",
+          "sha256": "sha256:1ec2206d653d6c6981878fd1ca70ffc6072fe6e5bc304a4a13d6caa5cdf094d4"
+        }
+      ]
+    },
+    {
+      "id": "dplus_pullup",
+      "what": "dplus_pullup: committed GDS and the generator that produces it (flow/analog-layout-dplus_pullup/records/ attests regenerated_identical)",
+      "members": [
+        {
+          "path": "layout/analog/dplus_pullup/dplus_pullup.gds",
+          "sha256": "sha256:389fb5d9de15c0230c48b2c08c1cf29e5649d583a4df389e431c8a050af0b441"
+        },
+        {
+          "path": "layout/analog/dplus_pullup/gen.py",
+          "sha256": "sha256:baebcdf3944648f428ea8fcfc297973472e692c4ea2fb532dde55c40b8896a50"
+        }
+      ]
+    },
+    {
+      "id": "se_receiver_dm",
+      "what": "se_receiver_dm: committed GDS and the generator that produces it (flow/analog-layout-se_receiver_dm/records/ attests regenerated_identical)",
+      "members": [
+        {
+          "path": "layout/analog/se_receiver_dm/se_receiver_dm.gds",
+          "sha256": "sha256:67abfd416f3a19df3d671f0a3811c876df8a8a999e822931c3df92460cfc8056"
+        },
+        {
+          "path": "layout/analog/se_receiver_dm/gen.py",
+          "sha256": "sha256:5be14faadc06770af5b904f083a828326ad5c96a98429a5d2d503325fb9c1a3e"
+        }
+      ]
+    },
+    {
+      "id": "se_receiver_dp",
+      "what": "se_receiver_dp: committed GDS and the generator that produces it (flow/analog-layout-se_receiver_dp/records/ attests regenerated_identical)",
+      "members": [
+        {
+          "path": "layout/analog/se_receiver_dp/se_receiver_dp.gds",
+          "sha256": "sha256:cd3a3f7a6b7ff8cc582a535d65c261d18fc805cfe5535b9eb785488358f98df2"
+        },
+        {
+          "path": "layout/analog/se_receiver_dp/gen.py",
+          "sha256": "sha256:ce4144a6a1778c74637d9f5a96d97a2c19b29c89c1ae97efc14371458852fcd6"
+        }
+      ]
+    }
+  ]
+}

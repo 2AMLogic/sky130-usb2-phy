@@ -1,0 +1,544 @@
+"""Toolchain-free tests for the mismatch Monte Carlo harness and its record lint.
+
+No klt, ngspice or PDK: reports and yield documents are synthetic. They prove the grading
+and the lint *reject* the ways a Monte Carlo record can be wrong (insufficient samples, an
+undetected negative control, a measurement mismatch did not move, an unpinned PDK, a control
+deck that is not the nominal deck plus the declared skew, a pairing hash that does not pin its
+report); they say nothing about the circuits, which is the recorded campaign.
+"""
+
+import copy
+import hashlib
+import json
+import re
+import shutil
+from pathlib import Path
+
+import pytest
+
+from harness import matrix as mx, mismatch as mm, mismatch_lint as ml
+
+SIM = Path(__file__).resolve().parents[1]
+PINS = json.loads((SIM / "pdk-pins.json").read_text())["current"]
+EXPERIMENTS = ("diff-receiver-mismatch", "se-receiver-mismatch", "driver-matching-mismatch", "dplus-pullup-mismatch")
+
+
+def sha(b: bytes) -> str:
+    return hashlib.sha256(b).hexdigest()
+
+
+# ---------------------------------------------------------------- committed declarations
+
+
+@pytest.mark.parametrize("name", EXPERIMENTS)
+def test_committed_specs_are_wellformed(name):
+    exp = SIM / name
+    spec = mm.load_spec(exp)
+    mc = spec["monte_carlo"]
+    assert mc["vary"] == "mismatch" and isinstance(mc["seed"], int)
+    # n must be able to support the declared target yield at the declared confidence with zero failures
+    import math
+    y = spec["yield"]
+    need = math.ceil(math.log((1 - y["confidence"]) / 2) / math.log(y["target_yield"]))
+    assert mc["n"] >= need, f"n={mc['n']} cannot support target_yield {y['target_yield']} (needs {need})"
+    for c in spec["corners"]:
+        assert c["process"].endswith("_mm")
+    for rcv in spec["receivers"]:
+        assert set(rcv["limits"]) <= set(rcv["measure"])  # helper measurements (edge times, per-code R) carry no limit
+        assert set(rcv["control"]["must_detect"]) <= set(rcv["limits"])
+        assert set(rcv["spread_measures"]) <= set(rcv["limits"])
+        nominal, control = mm.build_body(exp, rcv, False), mm.build_body(exp, rcv, True)
+        assert nominal != control
+        # the control differs from the nominal deck by the declared replacements only
+        assert len(nominal.splitlines()) == len(control.splitlines())
+
+
+@pytest.mark.parametrize("name", EXPERIMENTS)
+def test_committed_binding_corners_are_the_45_point_extremes(name):
+    spec = mm.load_spec(SIM / name)
+    got = {c["id"]: (c["process"], c["temperature_c"], c["supply_v"]) for c in spec["corners"]}
+    want = {
+        "diff-receiver-mismatch": {"binding": ("sf_mm", 100.0, 3.0)},
+        "se-receiver-mismatch": {"binding": ("ff_mm", 100.0, 3.0)},
+        "driver-matching-mismatch": {"fs100v36": ("fs_mm", 100.0, 3.6), "sf40v36": ("sf_mm", -40.0, 3.6),
+                                     "fs100v30": ("fs_mm", 100.0, 3.0)},
+        "dplus-pullup-mismatch": {"binding": ("ff_mm", 100.0, 3.3)},
+    }[name]
+    for cid, corner in want.items():
+        assert got[cid] == corner
+
+
+def test_pullup_mm_netlist_is_fresh():
+    import subprocess
+    import sys
+    script = SIM / "dplus-pullup-mismatch" / "testbench" / "make_mm_netlist.py"
+    assert subprocess.run([sys.executable, str(script), "--check"]).returncode == 0
+
+
+def test_request_is_batch_staged_mismatch_only():
+    spec = mm.load_spec(SIM / "diff-receiver-mismatch")
+    rcv, corner = spec["receivers"][0], spec["corners"][1]
+    nominal = mm.build_request(spec, rcv, corner, False, "n.spice")
+    control = mm.build_request(spec, rcv, corner, True, "c.spice")
+    assert nominal["backend"] == "batch" and nominal["options"]["stage_model_inputs"] is True
+    assert nominal["monte_carlo"] == {"n": 400, "seed": 166, "vary": "mismatch"}
+    assert control["monte_carlo"]["n"] == spec["monte_carlo"]["n_control"]
+    assert control["monte_carlo"]["seed"] == nominal["monte_carlo"]["seed"]
+    assert nominal["corners"]["process"] == ["sf_mm"]
+
+
+def test_control_replacement_must_match_exactly_once(tmp_path):
+    exp = tmp_path / "e"
+    (exp / "testbench").mkdir(parents=True)
+    (exp / "testbench/t.spice").write_text("* t\n.param skew_v=0\n.param skew_v=0\n")
+    rcv = {"id": "r", "netlist": "t.spice", "control": {"replace": [{"find": ".param skew_v=0\n", "with": "x\n"}]}}
+    with pytest.raises(mm.MismatchError):
+        mm.build_body(exp, rcv, True)
+    (exp / "testbench/t.spice").write_text("* t\n")
+    with pytest.raises(mm.MismatchError):
+        mm.build_body(exp, rcv, True)
+
+
+def test_limits_scale_with_the_corner_supply():
+    spec = mm.load_spec(SIM / "diff-receiver-mismatch")
+    rcv = spec["receivers"][0]
+    tt = mm.resolve_limits(spec, rcv, spec["corners"][0])["measurements"]
+    binding = mm.resolve_limits(spec, rcv, spec["corners"][1])["measurements"]
+    assert tt["rxd_p200_cm1p65_v"]["min"] == pytest.approx(0.9 * 3.3)
+    assert binding["rxd_p200_cm1p65_v"]["min"] == pytest.approx(0.9 * 3.0)
+    assert binding["rxd_m200_cm1p65_v"]["max"] == pytest.approx(0.1 * 3.0)
+    lim = binding["vth_cm2p50_v"]
+    assert (lim["min"], lim["max"], lim["exclusive_min"], lim["exclusive_max"]) == (-0.2, 0.2, True, True)
+    assert all(v["target_yield"] == spec["yield"]["target_yield"] for v in binding.values())
+
+
+# ---------------------------------------------------------------- grading
+
+
+RCV = {"limits": {"vth": {}, "lvl": {}}, "spread_measures": ["vth"],
+       "control": {"must_detect": ["vth"]}}
+
+
+def ymeas(name, **kw):
+    m = {"name": name, "status": "pass", "n": 400, "errored": 0, "failed_unmeasurable": 0, "censored": 0,
+         "inconclusive": 0, "limits": {"min": -0.2, "max": 0.2},
+         "distribution": {"stddev": 0.004, "mean": -0.07, "min": -0.09, "max": -0.05},
+         "yield": {"empirical": {"estimate": 1.0, "confidence_interval": {"low": 0.9908, "high": 1.0}}},
+         "sample_size": {"verdict": "sufficient"},
+         "negative_control": {"verdict": "detected", "yield": {"empirical": {"estimate": 0.0}}}}
+    m.update(kw)
+    return m
+
+
+def test_grade_accepts_a_good_report():
+    digest, probs = mm.grade(RCV, {"measurements": [ymeas("vth"), ymeas("lvl", negative_control=None)]})
+    assert probs == [] and digest["vth"]["negative_control_verdict"] == "detected"
+
+
+@pytest.mark.parametrize("tamper,needle", [
+    ({"status": "fail"}, "yield status"),
+    ({"errored": 3}, "errored"),
+    ({"failed_unmeasurable": 1}, "failed_unmeasurable"),
+    ({"sample_size": {"verdict": "insufficient"}}, "sample_size"),
+    ({"negative_control": {"verdict": "not_detected"}}, "negative control"),
+    ({"negative_control": None}, "negative control"),
+    ({"distribution": {"stddev": 0.0}}, "did not vary"),
+])
+def test_grade_rejects(tamper, needle):
+    _, probs = mm.grade(RCV, {"measurements": [ymeas("vth", **tamper), ymeas("lvl")]})
+    assert any(needle in p for p in probs), probs
+
+
+def test_grade_rejects_a_missing_measurement():
+    _, probs = mm.grade(RCV, {"measurements": [ymeas("vth")]})
+    assert any("lvl" in p and "missing" in p for p in probs)
+
+
+def test_pdk_problems_demand_staged_pinned_models():
+    pdk = {"open_pdks_commit": PINS["open_pdks_commit"], "lib_sha256": PINS["lib_sha256"]}
+    good = {"models_staged": True, "provenance_pdk_version": f"open_pdks {pdk['open_pdks_commit']}",
+            "models_lib_sha256": pdk["lib_sha256"], "job_ids": ["klt-sim-1"], "worker_image_pdk_stamps": ["open_pdks old"]}
+    assert mm.pdk_problems("s", good, pdk) == []
+    assert any("models_staged" in p for p in mm.pdk_problems("s", {**good, "models_staged": False}, pdk))
+    assert any("provenance" in p for p in mm.pdk_problems("s", {**good, "provenance_pdk_version": "open_pdks c6d73a3"}, pdk))
+    assert any("sha256" in p for p in mm.pdk_problems("s", {**good, "models_lib_sha256": "0" * 64}, pdk))
+    assert any("job id" in p for p in mm.pdk_problems("s", {**good, "job_ids": []}, pdk))
+
+
+def test_exec_pdk_reads_every_shard_of_a_sharded_report():
+    shard = lambda job, staged: {"job_id": job, "instance_type": "c7i", "lifecycle": "spot",
+                                 "worker_environment": {"pdk": {"models_staged": staged, "stamp_text": "open_pdks old"}}}
+    base = {"environment": {"models_lib_sha256": "h", "remote": {"fleet": [shard("a", True), shard("b", True)]}},
+            "provenance": {"pdk": {"version": "open_pdks x"}}}
+    ex = mm.exec_pdk(base)
+    assert ex["job_ids"] == ["a", "b"] and ex["models_staged"] is True
+    base["environment"]["remote"]["fleet"][1] = shard("b", False)
+    assert mm.exec_pdk(base)["models_staged"] is False
+
+
+# ---------------------------------------------------------------- lint on a synthetic record
+
+RID = "20261020-120000-abcdef0"
+
+
+def synth_spec():
+    return {
+        "schema": mm.SCHEMA, "experiment": "x-mismatch", "claim": "c", "spec_rows": ["r"],
+        "corners": [{"id": "tt", "process": "tt_mm", "temperature_c": 27.0, "supply_v": 3.3, "basis": "b"}],
+        "monte_carlo": {"n": 400, "n_control": 50, "seed": 7, "vary": "mismatch"},
+        "yield": {"confidence": 0.95, "target_ci_halfwidth": 0.01, "target_yield": 0.99,
+                  "sample_size_justification": "j"},
+        "batch": {"capacity_wait_s": 900},
+        "receivers": [{
+            "id": "r", "netlist": "t.spice", "include": [],
+            "analysis": {"kind": "dc", "args": "vin 0 3 0.001"},
+            "measure": {"vth": {"spice": ".meas dc vth WHEN v(o)=v(h) RISE=1"},
+                        "lvl": {"spice": ".meas dc lvl FIND v(o) AT=1"}},
+            "limits": {"vth": {"min": 0.8, "max": 2.0, "exclusive_min": True, "exclusive_max": True},
+                       "lvl": {"min_frac_vdd": 0.9}},
+            "spread_measures": ["vth"],
+            "control": {"description": "skew", "must_detect": ["vth"],
+                        "replace": [{"find": "L=14 ", "with": "L=60 "}]}}],
+        "record": {"netlist_provenance": "p", "statistical_convention": "s", "method": ["m"], "footer": "f"},
+    }
+
+
+def build_tree(tmp_path, tweak=None):
+    """A minimal, self-consistent PASS record under tmp_path/sim/x-mismatch."""
+    spec = synth_spec()
+    exp = tmp_path / "sim" / "x-mismatch"
+    (exp / "testbench").mkdir(parents=True)
+    cdir = exp / "campaigns" / RID
+    cdir.mkdir(parents=True)
+    (exp / "records").mkdir()
+    (exp / "testbench/mc.json").write_text(json.dumps(spec))
+    rcv, corner = spec["receivers"][0], spec["corners"][0]
+    pdk = {"name": "sky130A", "open_pdks_commit": PINS["open_pdks_commit"], "lib_sha256": PINS["lib_sha256"],
+           "lib": mm.LIB}
+    nominal = "* deck\nXR2 a b L=14 mult=1\n"
+    files = {"mc.json": json.dumps(spec).encode(), "klt-stderr.txt": b"", "klt-batch-set.json": b"{}"}
+    campaigns, reports = [], {}
+    for kind in ("nominal", "control"):
+        stem = mm.campaign_stem("r", "tt", kind)
+        body = nominal if kind == "nominal" else nominal.replace("L=14 ", "L=60 ")
+        request = mm.build_request(spec, rcv, corner, kind == "control", f"{stem}.spice")
+        n = request["monte_carlo"]["n"]
+        report = {"environment": {"netlist_sha256": sha(body.encode()), "monte_carlo": {"seed": 7},
+                                  "models_lib_sha256": pdk["lib_sha256"],
+                                  "remote": {"job_id": f"klt-sim-{kind}", "instance_type": "c7i", "lifecycle": "spot",
+                                             "worker_environment": {"pdk": {"models_staged": True,
+                                                                            "stamp_text": "open_pdks old"}}}},
+                  "provenance": {"pdk": {"version": f"open_pdks {pdk['open_pdks_commit']}"}},
+                  "corners": [{"monte_carlo": {"sample_index": i}} for i in range(n)]}
+        rb = json.dumps(report).encode()
+        reports[kind] = rb
+        files.update({f"{stem}.spice": body.encode(), f"{stem}.request.json": (json.dumps(request, indent=2) + "\n").encode(),
+                      f"{stem}.report.json": rb})
+        campaigns.append({"receiver": "r", "corner": "tt", "kind": kind, "stem": stem, "job_ids": [f"klt-sim-{kind}"],
+                          "report": True, "exec_pdk": mm.exec_pdk(report)})
+    limits = mm.resolve_limits(spec, rcv, corner)
+    samples = {"derivation": {"nominal": {"content_hash": f"sha256:{sha(reports['nominal'])}"},
+                              "negative_control": {"content_hash": f"sha256:{sha(reports['control'])}"}}}
+    yld = {"status": "pass", "measurements": [ymeas("vth", n=400), ymeas("lvl", n=400, negative_control=None)]}
+    if tweak:
+        tweak(spec, files, samples, yld)
+    digest, _ = mm.grade(rcv, yld)
+    files.update({"r-tt.samples.json": json.dumps(samples).encode(), "r-tt.limits.json": json.dumps(limits).encode(),
+                  "r-tt.yield.json": json.dumps(yld).encode()})
+    manifest = {"schema": mm.EVIDENCE_SCHEMA, "record_id": RID, "experiment": "x-mismatch", "status": "PASS",
+                "problems": [], "pdk": pdk, "monte_carlo": spec["monte_carlo"], "corners": spec["corners"],
+                "campaigns": campaigns,
+                "yields": [{"receiver": "r", "corner": "tt", "yield_status": yld["status"], "samples": "r-tt.samples.json",
+                            "limits": "r-tt.limits.json", "yield": "r-tt.yield.json", "measurements": digest}]}
+    write_tree(exp, cdir, files, manifest)
+    return exp
+
+
+def write_tree(exp, cdir, files, manifest):
+    for n, d in files.items():
+        (cdir / n).write_bytes(d)
+    manifest["files"] = {n: sha(d) for n, d in sorted(files.items())}
+    mbytes = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()
+    (cdir / "evidence.json").write_bytes(mbytes)
+    (exp / "records" / f"{RID}.md").write_text("\n".join([
+        f"# x-mismatch -- {RID}", "", f"- **Record ID**: {RID}", f"- **Status**: {manifest['status']}", "- **Claim**: c",
+        "- **Netlist provenance**: p", "- **Corners run**: tt: tt_mm / 27 C / 3.3 V (covers all 1 corner(s) "
+        "mc.json declares; each corner a separate Monte Carlo population)", "- **Statistical convention**: s",
+        "- **Monte Carlo**: seed 7", "- **Result**: r",
+        f"- **Links**: sim/x-mismatch/campaigns/{RID}/ (evidence.json sha256 `{sha(mbytes)}`)",
+        "- **Timestamp / author**: t / a", "- **Supersedes**: (none)", ""]))
+
+
+def lint(exp):
+    return ml.lint_experiment(exp)
+
+
+def test_a_consistent_synthetic_record_passes(tmp_path):
+    assert lint(build_tree(tmp_path)) == []
+
+
+def test_pass_record_with_failing_yield_is_rejected(tmp_path):
+    def tw(spec, files, samples, yld):
+        yld["status"] = "fail"
+        yld["measurements"][0]["status"] = "fail"
+    assert any("PASS record has a failing criterion" in p for p in lint(build_tree(tmp_path, tw)))
+
+
+def test_undetected_negative_control_is_rejected(tmp_path):
+    def tw(spec, files, samples, yld):
+        yld["measurements"][0]["negative_control"] = {"verdict": "not_detected", "yield": {"empirical": {"estimate": 1.0}}}
+    assert any("negative control" in p for p in lint(build_tree(tmp_path, tw)))
+
+
+def test_control_deck_must_be_nominal_plus_declared_skew(tmp_path):
+    def tw(spec, files, samples, yld):
+        stem = mm.campaign_stem("r", "tt", "control")
+        body = b"* deck\nXR2 a b L=99 mult=1\n"
+        files[f"{stem}.spice"] = body
+        rep = json.loads(files[f"{stem}.report.json"])
+        rep["environment"]["netlist_sha256"] = sha(body)
+        rb = json.dumps(rep).encode()
+        files[f"{stem}.report.json"] = rb
+        samples["derivation"]["negative_control"]["content_hash"] = f"sha256:{sha(rb)}"
+    assert any("control deck is not the nominal deck plus the declared skew" in p for p in lint(build_tree(tmp_path, tw)))
+
+
+def test_sample_set_must_pin_the_committed_reports(tmp_path):
+    def tw(spec, files, samples, yld):
+        samples["derivation"]["nominal"]["content_hash"] = "sha256:" + "0" * 64
+    assert any("nominal hash does not pin" in p for p in lint(build_tree(tmp_path, tw)))
+
+
+def test_retired_pdk_pin_is_rejected_for_a_new_record(tmp_path):
+    exp = build_tree(tmp_path)
+    cdir = exp / "campaigns" / RID
+    m = json.loads((cdir / "evidence.json").read_text())
+    m["pdk"]["open_pdks_commit"] = json.loads((SIM / "pdk-pins.json").read_text())["retired"][0]["open_pdks_commit"]
+    files = {p.name: p.read_bytes() for p in cdir.iterdir() if p.name != "evidence.json"}
+    write_tree(exp, cdir, files, m)
+    assert any("retired" in p for p in lint(exp))
+
+
+def test_unstaged_models_are_rejected(tmp_path):
+    def tw(spec, files, samples, yld):
+        stem = mm.campaign_stem("r", "tt", "nominal")
+        rep = json.loads(files[f"{stem}.report.json"])
+        rep["environment"]["remote"]["worker_environment"]["pdk"]["models_staged"] = False
+        files[f"{stem}.report.json"] = json.dumps(rep).encode()
+        samples["derivation"]["nominal"]["content_hash"] = f"sha256:{sha(files[f'{stem}.report.json'])}"
+    probs = lint(build_tree(tmp_path, tw))
+    assert any("models_staged" in p for p in probs)
+
+
+def test_edited_evidence_file_is_rejected(tmp_path):
+    exp = build_tree(tmp_path)
+    p = exp / "campaigns" / RID / "r-tt.yield.json"
+    p.write_bytes(p.read_bytes() + b" ")
+    assert any("sha256 mismatch" in x for x in lint(exp))
+
+
+def test_sample_count_must_match_the_request(tmp_path):
+    def tw(spec, files, samples, yld):
+        stem = mm.campaign_stem("r", "tt", "nominal")
+        rep = json.loads(files[f"{stem}.report.json"])
+        rep["corners"] = rep["corners"][:10]
+        files[f"{stem}.report.json"] = json.dumps(rep).encode()
+        samples["derivation"]["nominal"]["content_hash"] = f"sha256:{sha(files[f'{stem}.report.json'])}"
+    assert any("Monte Carlo samples, request asked for" in p for p in lint(build_tree(tmp_path, tw)))
+
+
+def test_fail_record_must_state_its_problems(tmp_path):
+    exp = build_tree(tmp_path)
+    cdir = exp / "campaigns" / RID
+    m = json.loads((cdir / "evidence.json").read_text())
+    m["status"] = "FAIL"
+    files = {p.name: p.read_bytes() for p in cdir.iterdir() if p.name != "evidence.json"}
+    write_tree(exp, cdir, files, m)
+    probs = lint(exp)
+    assert any("FAIL record must state its problems" in p for p in probs)
+
+
+def test_committed_mismatch_records_pass_the_lint():
+    assert ml.lint_all(SIM) == []
+
+
+# ------------------------------------------------- corner-scoped runs and records (--corner, #268)
+
+SECOND = {"id": "binding", "process": "ff_mm", "temperature_c": 100.0, "supply_v": 3.0, "basis": "b2"}
+
+
+def declare_two_corners(spec, files, samples, yld):
+    """Frozen mc.json declares tt + binding; the record (built for tt only) covers tt alone."""
+    frozen = json.loads(files["mc.json"])
+    frozen["corners"].append(copy.deepcopy(SECOND))
+    files["mc.json"] = json.dumps(frozen).encode()
+
+
+def test_select_corners_scopes_by_id_preserving_spec_order():
+    spec = mm.load_spec(SIM / "driver-matching-mismatch")
+    assert [c["id"] for c in mm.select_corners(spec, None)] == [c["id"] for c in spec["corners"]]
+    assert [c["id"] for c in mm.select_corners(spec, ["tt"])] == ["tt"]
+    # a repeated id selects once, and the result follows mc.json order, not the flag order
+    assert [c["id"] for c in mm.select_corners(spec, ["tt", "tt"])] == ["tt"]
+    assert [c["id"] for c in mm.select_corners(spec, ["fs100v30", "tt"])] == ["tt", "fs100v30"]
+    # --corner tt is 2 receivers x 1 corner x (nominal, control) = 4 requests, not 16
+    assert len(spec["receivers"]) * len(mm.select_corners(spec, ["tt"])) * 2 == 4
+    assert len(spec["receivers"]) * len(mm.select_corners(spec, None)) * 2 == 16
+
+
+def test_bogus_corner_id_errors_naming_the_declared_ids():
+    spec = mm.load_spec(SIM / "driver-matching-mismatch")
+    with pytest.raises(mm.MismatchError) as exc:
+        mm.select_corners(spec, ["tt", "nope"])
+    assert "nope" in str(exc.value) and "fs100v36" in str(exc.value)
+    # and through the CLI, without needing klt, the PDK or the artifact store
+    import run_mismatch
+    assert run_mismatch.main(["driver-matching-mismatch", "--corner", "nope", "--no-write"]) == 3
+
+
+def test_a_corner_scoped_record_passes_the_lint(tmp_path):
+    assert lint(build_tree(tmp_path, declare_two_corners)) == []
+
+
+def test_a_corner_scoped_record_names_the_corners_it_covers():
+    spec = synth_spec()
+    spec["corners"].append(copy.deepcopy(SECOND))
+    m = {"experiment": "x", "status": "PASS", "problems": [], "corners": [spec["corners"][0]],
+         "monte_carlo": spec["monte_carlo"], "yield": spec["yield"], "campaigns": [], "yields": [],
+         "klt_version": "k", "started_utc": "t", "author": "a", "git": {"head": "h", "dirty": False},
+         "pdk": {"name": "sky130A", "open_pdks_commit": "c", "lib_sha256": "s"}}
+    partial = mm.render_record(spec, RID, m, "0" * 64)
+    assert "covers 1 of the 2 corner(s) mc.json declares" in partial
+    assert "makes no claim about `binding`" in partial
+    # a full-coverage record says so instead, and never claims a corner it did not run
+    m["corners"] = spec["corners"]
+    full = mm.render_record(spec, RID, m, "0" * 64)
+    assert "covers all 2 corner(s) mc.json declares" in full and "makes no claim" not in full
+
+
+def test_a_record_covering_an_undeclared_corner_is_rejected(tmp_path):
+    def tw(spec, files, samples, yld):
+        spec["corners"].append(copy.deepcopy(SECOND))  # into the manifest only; mc.json is frozen above
+    probs = lint(build_tree(tmp_path, tw))
+    assert any("covers corner 'binding', which the frozen mc.json does not declare" in p for p in probs)
+
+
+def test_a_covered_corner_whose_definition_differs_is_rejected(tmp_path):
+    def tw(spec, files, samples, yld):
+        spec["corners"][0]["temperature_c"] = 85.0  # same id, altered corner, after mc.json was frozen
+    probs = lint(build_tree(tmp_path, tw))
+    assert any("covered corner 'tt' differs from the corner the frozen mc.json declares" in p for p in probs)
+
+
+@pytest.mark.parametrize("value", [None, [], "tt", [{"process": "tt_mm"}]])
+def test_a_missing_or_empty_coverage_declaration_is_rejected(tmp_path, value):
+    """Fail closed: no coverage declaration must never read as 'no campaigns expected'."""
+    exp = build_tree(tmp_path)
+    cdir = exp / "campaigns" / RID
+    m = json.loads((cdir / "evidence.json").read_text())
+    if value is None:
+        del m["corners"]
+    else:
+        m["corners"] = value
+    files = {p.name: p.read_bytes() for p in cdir.iterdir() if p.name != "evidence.json"}
+    write_tree(exp, cdir, files, m)
+    probs = lint(exp)
+    assert probs and any("corners" in p for p in probs), probs
+    # the record must not lint clean, and must not be read as a complete zero-corner claim
+    assert not any("expected every (receiver, corner)" in p for p in probs)
+
+
+def test_a_corner_scoped_record_still_demands_every_covered_campaign(tmp_path):
+    """Scoping coverage must not let a record drop a campaign inside the corners it does claim."""
+    def tw(spec, files, samples, yld):
+        declare_two_corners(spec, files, samples, yld)
+    exp = build_tree(tmp_path, tw)
+    cdir = exp / "campaigns" / RID
+    m = json.loads((cdir / "evidence.json").read_text())
+    m["campaigns"] = [c for c in m["campaigns"] if c["kind"] != "control"]
+    files = {p.name: p.read_bytes() for p in cdir.iterdir() if p.name != "evidence.json"}
+    write_tree(exp, cdir, files, m)
+    assert any("x (nominal, control)" in p for p in lint(exp))
+
+
+def test_only_still_cannot_be_recorded_and_does_not_widen_the_corner_scope(monkeypatch):
+    """--only stays a no-write debugging subset; --corner is the recordable one."""
+    parses = []
+    monkeypatch.setattr(mm.es, "preflight", lambda: None)
+    monkeypatch.setattr(mm.runner, "check_env", lambda m: {"lib": "x"})
+    monkeypatch.setattr(mm.runner, "lib_section_includes",
+                        lambda lib: parses.append(lib) or dict.fromkeys(
+                            ["tt_mm", "fs_mm", "sf_mm", "ff_mm"], []))
+    monkeypatch.setattr(mm, "_run", lambda *a, **k: pytest.fail("submitted a request"))
+    for corners in (None, ["tt"]):  # the refusal is unchanged, with or without a corner scope
+        with pytest.raises(mm.MismatchError, match="a subset run cannot be recorded"):
+            mm.run("driver-matching-mismatch", "klt", None, None, 4, True, ["match"], corner_ids=corners)
+    # the available section names are parsed once per run, not once per selected corner (#413)
+    assert parses == [Path("x"), Path("x")]
+    # --only narrows campaign stems within the selected corners; it names no corner of its own
+    spec = mm.load_spec(SIM / "driver-matching-mismatch")
+    stems = [mm.campaign_stem(r["id"], c["id"], k) for r in spec["receivers"]
+             for c in mm.select_corners(spec, ["tt"]) for k in ("nominal", "control")]
+    assert stems == ["match-tt-nominal", "match-tt-control", "xover-tt-nominal", "xover-tt-control"]
+
+
+def to_stored(tmp_path, tweak=None):
+    """Turn the synthetic committed record into a stored one: manifest + table, no campaigns/ dir."""
+    import shutil
+    from harness import evidence_store as es
+    exp = build_tree(tmp_path)
+    cdir = exp / "campaigns" / RID
+    rows = [{"name": p.name, "size": p.stat().st_size, "sha256": sha(p.read_bytes())} for p in sorted(cdir.iterdir())]
+    shutil.rmtree(cdir)
+    mpath = tmp_path / es.manifest_rel("x-mismatch", RID)
+    mpath.parent.mkdir(parents=True)
+    mpath.write_text(json.dumps({"schema_version": 1, "entries": [
+        {"sha256": r["sha256"], "size": r["size"], "kind": "evidence", "name": f"x-mismatch/{RID}/{r['name']}",
+         "producer": {"tool": "klt", "version": "t", "loom.repo": "o/r", "commit": None},
+         "uri": f"artifact:evidence/o__r/{r['sha256']}"} for r in rows if r["size"]]}, indent=2) + "\n")
+    rec = exp / "records" / f"{RID}.md"
+    lines = rec.read_text().splitlines()
+    lines = [f"- **Links**: sim/x-mismatch/testbench/, {es.manifest_rel('x-mismatch', RID)} (manifest sha256 `{sha(mpath.read_bytes())}`)"
+             if l.startswith("- **Links**") else l for l in lines]
+    rec.write_text("\n".join(lines + [""] + es.stored_table(
+        [dict(r, name=f"x-mismatch/{RID}/{r['name']}") for r in rows]) + [""]))
+    return exp, mpath
+
+
+def test_stored_record_passes_the_lint(tmp_path):
+    exp, _ = to_stored(tmp_path)
+    assert lint(exp) == []
+
+
+def test_stored_record_with_tampered_manifest_fails(tmp_path):
+    exp, mpath = to_stored(tmp_path)
+    mpath.write_text(mpath.read_text() + " ")
+    assert any("manifest sha256 does not match" in p for p in lint(exp))
+
+
+def test_stored_record_with_missing_manifest_fails(tmp_path):
+    exp, mpath = to_stored(tmp_path)
+    mpath.unlink()
+    assert any("is missing" in p for p in lint(exp))
+
+
+def test_stored_record_must_not_also_commit_campaigns(tmp_path):
+    exp, _ = to_stored(tmp_path)
+    (exp / "campaigns" / RID).mkdir(parents=True)
+    assert any("is committed but the record cites stored evidence" in p for p in lint(exp))
+
+
+def test_recorded_run_fails_closed_before_submitting(monkeypatch):
+    from harness import evidence_store as es
+    calls = []
+
+    def boom():
+        raise es.StoreUnavailable("no broker")
+    monkeypatch.setattr(es, "preflight", boom)
+    monkeypatch.setattr(mm.runner, "check_env", lambda m: calls.append("env") or {"lib": "x"})
+    monkeypatch.setattr(mm, "_run", lambda *a, **k: calls.append("run"))
+    with pytest.raises(es.StoreUnavailable):
+        mm.run("diff-receiver-mismatch", "klt", None, None, 4, True)
+    assert calls == []
+    import run_mismatch
+    assert run_mismatch.main(["diff-receiver-mismatch"]) == 4

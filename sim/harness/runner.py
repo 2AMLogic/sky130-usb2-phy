@@ -1,6 +1,6 @@
 """Run one experiment's PVT grid through `klt sim` and mint an evidence record.
 
-The full 45-point grid always goes to the batch backend, requested explicitly
+The full grid (45 or 225 points, per the approved matrix the experiment/variant names) always goes to the batch backend, requested explicitly
 (`--backend batch` on the klt command line *and* `backend` in the request). A
 backend error fails the run: there is no local fallback for a grid. A local
 backend exists only for single-corner debug probes that are never recorded.
@@ -10,13 +10,15 @@ from __future__ import annotations
 
 import datetime as _dt
 import getpass
-import hashlib
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
 
-from . import HARNESS_VERSION, matrix as mx, results as rs
+from . import HARNESS_VERSION, evidence_store as es, matrix as mx, pdk_pin, results as rs, spec_limits
+from .integrity import sha256_bytes, sha256_file  # noqa: F401  (re-exported)
+from .evidence_store import StoreUnavailable  # noqa: F401  (re-exported for the CLI)
 
 KLT = "klt"
 WORK_DIR = mx.SIM_DIR / ".work"
@@ -26,57 +28,73 @@ class RunError(RuntimeError):
     pass
 
 
-def sha256_bytes(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
-
-
-def sha256_file(path: Path) -> str:
-    return sha256_bytes(Path(path).read_bytes())
-
-
 def find_pdk_dir(name: str) -> Path | None:
-    import os
-
-    roots = []
-    if os.environ.get("PDK_ROOT"):
-        roots.append(Path(os.environ["PDK_ROOT"]))
-    roots += [Path("~/.volare").expanduser(), Path("~/.ciel").expanduser(), Path("/usr/share/pdk"),
-              Path("/usr/local/share/pdk"), Path("/opt/pdk")]
-    for root in roots:
-        if (root / name / "libs.tech" / "ngspice").is_dir():
-            return root / name
-    return None
+    """The installed `<name>` tree with an ngspice library dir, or None (shared search: `pdk_pin`)."""
+    hit = pdk_pin.search_tree(name, pdk_pin.ngspice_tree)
+    return hit[1] if hit else None
 
 
-def lib_sections(lib_path: Path) -> set[str]:
-    out = set()
+def pdk_open_pdks_commit(pdk: Path) -> str:
+    """The open_pdks revision in the tree's `SOURCES` file, or "unknown" (shared parse: `pdk_pin`)."""
+    return pdk_pin.open_pdks_commit(pdk)
+
+
+def lib_section_includes(lib_path: Path) -> dict[str, list[str]]:
+    """`.lib <section>` -> the `.include` targets between it and its `.endl`.
+
+    Every section declaration gets a key, empty ones included, so the mapping's keys are
+    also the set of section names the library makes available."""
+    out: dict[str, list[str]] = {}
+    cur = None
     for line in lib_path.read_text(errors="replace").splitlines():
         parts = line.split()
         if len(parts) == 2 and parts[0].lower() == ".lib":
-            out.add(parts[1])
+            cur = parts[1]
+            out.setdefault(cur, [])
+        elif parts and parts[0].lower() == ".endl":
+            cur = None
+        elif cur is not None and parts and parts[0].lower() == ".include":
+            out[cur].append(line.split(None, 1)[1].strip().strip('"'))
     return out
+
+
+def expected_includes(section: str) -> list[str]:
+    mos, res, cap = mx.SECTION_MAP[section]
+    rc = f"r+c/res_{res}__cap_{cap}"
+    return [f"corners/{mos}.spice", f"{rc}.spice", f"{rc}__lin.spice", f"corners/{mos}/specialized_cells.spice"]
+
+
+def section_evidence(inc: dict[str, list[str]], sections) -> tuple[dict, list[str]]:
+    """Resolved includes per section against the parsed library mapping (`lib_section_includes`),
+    and mismatches against the approved section map."""
+    ev, bad = {}, []
+    for s in sections:
+        got = inc.get(s)
+        mos, res, cap = mx.SECTION_MAP[s]
+        ev[s] = {"mos": mos, "resistor_set": res, "capacitor_set": cap, "includes": got}
+        if got != expected_includes(s):
+            bad.append(f"{s}: library includes {got}, expected {expected_includes(s)}")
+    return ev, bad
 
 
 def check_env(matrix: mx.Matrix) -> dict:
     """Confirm, on this host, the PDK, model library and corner sections."""
-    pdk = find_pdk_dir(matrix.pdk["name"])
-    if pdk is None:
-        raise RunError(f"{matrix.pdk['name']} not found (set PDK_ROOT or install it under ~/.volare)")
+    _, pdk, commit, _ = pdk_pin.resolve_pinned_tree(
+        matrix.pdk["name"], pdk_pin.ngspice_tree,
+        pin=matrix.pdk["open_pdks_commit"], error=RunError,
+    )
     lib = pdk / matrix.pdk["lib"]
     if not lib.is_file():
         raise RunError(f"model library missing: {lib}")
-    missing = [s for s in matrix.process if s not in lib_sections(lib)]
+    inc = lib_section_includes(lib)
+    missing = [s for s in matrix.process if s not in inc]
     if missing:
         raise RunError(f"{lib} has no .lib section(s) {missing}")
-    sources = pdk / "SOURCES"
-    commit = "unknown"
-    if sources.is_file():
-        for line in sources.read_text().splitlines():
-            parts = line.split()
-            if len(parts) >= 2 and parts[0] == "open_pdks":
-                commit = parts[1]
+    sections, bad = section_evidence(inc, matrix.process)
+    if bad:
+        raise RunError("pinned library section mapping differs from the approved one: " + "; ".join(bad[:3]))
     return {"path": str(pdk), "lib": str(lib), "lib_sha256": sha256_file(lib), "open_pdks_commit": commit,
-            "sections_present": list(matrix.process)}
+            "sections_present": list(matrix.process), "sections": sections}
 
 
 def _git(*args: str) -> str:
@@ -100,10 +118,18 @@ def allocate_record_id(records_dir: Path, now: _dt.datetime) -> str:
     return rid
 
 
-def invoke_klt(request_path: Path, outdir: Path, backend: str, workdir: Path) -> tuple[dict, str, int]:
+def invoke_klt(request_path: Path, outdir: Path, backend: str, workdir: Path,
+               pdk_root: str | None = None) -> tuple[dict, str, int]:
     cmd = [KLT, "sim", str(request_path), "--format", "json", "-o", str(outdir), "--backend", backend]
+    if backend == "batch":
+        # wait out a fleet capacity refusal instead of failing the recorded run (2am#6872)
+        cmd += ["--wait-for-capacity", "600"]
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True)
+        # pin the submitting host's klt to the checked install (local environment only; a request
+        # field would be shipped to the fleet): with two installs of the PDK variant on the host
+        # klt otherwise takes the first search-root match, which may not be the pinned build
+        proc = subprocess.run(cmd, capture_output=True, text=True,
+                              env={**os.environ, "PDK_ROOT": pdk_root} if pdk_root else None)
     except FileNotFoundError as exc:
         raise RunError("klt not found on PATH") from exc
     try:
@@ -118,31 +144,52 @@ def invoke_klt(request_path: Path, outdir: Path, backend: str, workdir: Path) ->
     return report, proc.stderr or "", proc.returncode
 
 
+def snapshot_body(base: Path, netlist: str, includes: list[str]) -> bytes:
+    """The frozen netlist snapshot body, in the one shared format every runner emits.
+
+    The deck's bytes, then for each include a `\n* ---- included: <path> ----\n` banner
+    followed by the included file's bytes. Inlining is what makes the snapshot reproduce the
+    simulated circuit (a deck whose DUT sits behind an `.include` has no device cards alone)
+    and keeps its bytes distinct from the deck staged into the artifact store, so
+    `artifact_manifest.committed_duplicates` has no byte-identity to match.
+    """
+    body = (base / netlist).read_bytes()
+    for inc in includes:  # design netlists the deck instantiates, frozen into the snapshot
+        body += b"\n* ---- included: " + inc.encode() + b" ----\n" + (base / inc).read_bytes()
+    return body
+
+
 def write_evidence(exp_dir: Path, rid: str, parts: dict) -> Path:
-    """Write snapshot + corners/<rid>/ + records/<rid>.md. Never overwrites."""
+    """Store the run's raw outputs in the artifact store; commit the snapshot + records/<rid>.md.
+
+    Nothing is written under sim/<bench>/ or manifests/ unless every put succeeded; on a store
+    failure the staged files stay under sim/.work/.stage/ and StoreUnavailable is raised.
+    """
+    bench = exp_dir.name
     snap = exp_dir / "netlist-snapshots" / f"{rid}.spice"
-    cdir = exp_dir / "corners" / rid
     rec = exp_dir / "records" / f"{rid}.md"
-    for p in (snap, cdir, rec):
+    for p in (snap, rec, exp_dir / "corners" / rid):
         if p.exists():
             raise RunError(f"{p} exists; evidence is append-only")
-    snap.parent.mkdir(parents=True, exist_ok=True)
-    rec.parent.mkdir(parents=True, exist_ok=True)
-    cdir.mkdir(parents=True)
-    snap.write_bytes(parts["body"])
     files = {"request.json": parts["request_bytes"], "tb.json": parts["tb_bytes"],
              "corners.json": parts["matrix_bytes"], "klt-stderr.txt": parts["stderr"].encode()}
     if parts.get("report") is not None:
         files["report.json"] = (json.dumps(parts["report"], indent=2) + "\n").encode()
     files.update(parts["logs"])
-    for name, data in files.items():
-        (cdir / name).write_bytes(data)
     manifest = dict(parts["manifest"])
     manifest["files"] = {n: sha256_bytes(d) for n, d in sorted(files.items())}
     manifest["snapshot_sha256"] = sha256_bytes(parts["body"])
     mbytes = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()
-    (cdir / "evidence.json").write_bytes(mbytes)
-    rec.write_text(render_record(rid, manifest, sha256_bytes(mbytes), parts))
+    files["evidence.json"] = mbytes
+    stage = WORK_DIR / ".stage" / bench / rid
+    staged = es.stage_bytes(stage, files)
+    rows = es.store_files(bench, rid, {f"{bench}/{rid}/{n}": p for n, p in staged.items()},
+                          stage.parent / f"{rid}.manifest.json")
+    msha = sha256_file(es.manifest_path(bench, rid))
+    snap.parent.mkdir(parents=True, exist_ok=True)
+    rec.parent.mkdir(parents=True, exist_ok=True)
+    snap.write_bytes(parts["body"])
+    rec.write_text(render_record(rid, manifest, sha256_bytes(mbytes), parts, stored=(msha, rows)))
     return rec
 
 
@@ -168,7 +215,8 @@ def _measurement_ranges(m: dict) -> list[str]:
     return ["| measurement | corners with a value | min (corner) | max (corner) |", "|---|---|---|---|"] + rows
 
 
-def render_record(rid: str, m: dict, manifest_sha: str, parts: dict) -> str:
+def render_record(rid: str, m: dict, manifest_sha: str, parts: dict, stored: tuple | None = None) -> str:
+    matrix_file = mx.APPROVED_MATRICES[m.get("matrix_id", mx.LEGACY_ID)]["file"]
     rel = f"sim/{m['experiment']}"
     ok = sum(1 for r in m["results"] if r["status"] == "ok")
     meta = {**SMOKE_RECORD_DEFAULTS, **(parts.get("record_meta") or {})}
@@ -189,12 +237,15 @@ def render_record(rid: str, m: dict, manifest_sha: str, parts: dict) -> str:
         f"- **Netlist provenance**: {meta['netlist_provenance']}",
         f"- **Corner matrix run**: {len(m['results'])} points = process {{{', '.join(m['axes']['process'])}}} x "
         f"temperature {{{', '.join(f'{t:g}' for t in m['axes']['temperature_c'])}}} C x supply "
-        f"{{{', '.join(f'{v:g}' for v in m['axes']['supply_v'])}}} V (sim/corners.json); full matrix, no subset",
+        f"{{{', '.join(f'{v:g}' for v in m['axes']['supply_v'])}}} V (sim/{matrix_file}"
+        f"{', matrix ' + m['matrix_id'] if m.get('matrix_id', mx.LEGACY_ID) != mx.LEGACY_ID else ''}); full matrix, no subset",
         f"- **Statistical convention**: {meta['statistical_convention']}",
         f"- **Result**: {m['status']} -- {ok}/{len(m['results'])} corners simulated with finite measurements inside "
         f"{meta['bounds']}{problem_note}",
-        f"- **Links**: {rel}/testbench/, {rel}/netlist-snapshots/{rid}.spice, {rel}/corners/{rid}/ "
-        f"(evidence.json sha256 `{manifest_sha}`)",
+        (f"- **Links**: {rel}/testbench/, {rel}/netlist-snapshots/{rid}.spice, {rel}/corners/{rid}/ "
+         f"(evidence.json sha256 `{manifest_sha}`)") if stored is None else
+        (f"- **Links**: {rel}/testbench/, {rel}/netlist-snapshots/{rid}.spice, "
+         f"{es.manifest_rel(m['experiment'], rid)} (manifest sha256 `{stored[0]}`)"),
         f"- **Timestamp / author**: {m['started_utc']} / {m['author']}",
         f"- **Supersedes**: {parts.get('supersedes') or '(none)'}",
         "", "## Provenance", "",
@@ -204,35 +255,64 @@ def render_record(rid: str, m: dict, manifest_sha: str, parts: dict) -> str:
         f"model library sha256 `{m['pdk'].get('lib_sha256')}`",
         f"- harness {HARNESS_VERSION}; repo HEAD `{m['git']['head']}` dirty={m['git']['dirty']}",
     ]
+    if stored is not None:
+        lines += [""] + es.stored_table(stored[1]) + ["", f"Fetch with `klt artifact get`; check with "
+                  f"`klt artifact verify {es.manifest_rel(m['experiment'], rid)}`."]
     if meta.get("method"):
         lines += ["", "## Method", ""] + [f"- {x}" for x in meta["method"]]
     if detailed:
-        lines += ["", "## Measurement ranges over the grid", ""] + _measurement_ranges(m)
+        measured = any(r["measurements"] for r in m["results"])
+        lines += ["", "## Measurement ranges over the grid", ""]
+        if measured:
+            lines += _measurement_ranges(m)
+        else:
+            lines += ["No corner produced a measurement; the ranges table is omitted."]
         if meta.get("corner_table"):
             cols = meta["corner_table"]
-            lines += ["", "## Per-corner selection", "",
-                      "| corner | " + " | ".join(f"`{c}`" for c in cols) + " |",
-                      "|---|" + "---|" * len(cols)]
-            for r in m["results"]:
-                cells = [f"{r['measurements'][c]:.6g}" if c in r["measurements"] else "-" for c in cols]
-                lines.append(f"| `{r['corner_id']}` | " + " | ".join(cells) + " |")
+            lines += ["", "## Per-corner selection", ""]
+            if measured:
+                lines += ["| corner | " + " | ".join(f"`{c}`" for c in cols) + " |",
+                          "|---|" + "---|" * len(cols)]
+                for r in m["results"]:
+                    cells = [f"{r['measurements'][c]:.6g}" if c in r["measurements"] else "-" for c in cols]
+                    lines.append(f"| `{r['corner_id']}` | " + " | ".join(cells) + " |")
+            else:
+                lines += ["No corner produced a measurement; the per-corner table is omitted."]
         lines += ["", "## Failures (corner id: measurement and value)", ""]
         lines += [f"- {p}" for p in m["problems"]] if m["problems"] else ["- none"]
+    sl = parts.get("spec_limits") or {}
+    if sl.get("mapping"):
+        lines += ["", "## Spec limits (envelope) and harness cross-check", "",
+                  "The request declared `measurements[].limits` generated from the ratified row "
+                  "table `signoff/spec/analog-rows.json` (sim/harness/spec_limits.py), so `klt sim` "
+                  "itself graded each bound per corner (column *envelope*). The harness re-derived "
+                  "the same verdicts post-hoc from the tb.json checks (column *harness*); any "
+                  "disagreement is listed under Failures and fails this record."]
+        if sl.get("summary"):
+            lines += [""] + spec_limits.render_cross(sl["summary"], sl["mapping"])
+        else:
+            lines += ["", "No corners ran: no envelope verdict exists to cross-check "
+                      "(the limits were declared in the request)."]
     lines += ["", meta["footer"], ""]
     return "\n".join(lines)
 
 
 def run(experiment: str, backend: str, record: bool, subset: dict, supersedes: str = "",
-        runner_version_check: str | None = None) -> int:
-    matrix = mx.load()
+        runner_version_check: str | None = None, variant: str | None = None,
+        hosts: int | None = None) -> int:
     exp_dir = mx.SIM_DIR / experiment
     tb_path = exp_dir / "testbench" / "tb.json"
     if not tb_path.is_file():
         raise RunError(f"no experiment {experiment!r}: {tb_path} missing")
-    tb = json.loads(tb_path.read_text())
-    body = (exp_dir / "testbench" / tb["netlist"]).read_bytes()
-    for inc in tb.get("include", []):  # design netlists the deck instantiates, frozen into the snapshot
-        body += b"\n* ---- included: " + inc.encode() + b" ----\n" + (exp_dir / "testbench" / inc).read_bytes()
+    tb_raw = json.loads(tb_path.read_text())
+    try:
+        tb = rs.resolve_tb(tb_raw, variant)
+        matrix = mx.load_by_id(rs.tb_matrix_id(tb_raw, variant))
+    except (rs.VariantError, mx.MatrixError) as exc:
+        raise RunError(str(exc)) from exc
+    matrix_path = mx.CORNERS_JSON if matrix.matrix_id == mx.LEGACY_ID else (
+        mx.SIM_DIR / mx.APPROVED_MATRICES[matrix.matrix_id]["file"])
+    body = snapshot_body(exp_dir / "testbench", tb["netlist"], tb.get("include", []))
 
     full = not any(subset.values())
     if record and not full:
@@ -243,6 +323,8 @@ def run(experiment: str, backend: str, record: bool, subset: dict, supersedes: s
         raise RunError("the full grid must go through the batch backend; use --corner/--temp/--supply "
                        "for a single-corner local debug probe")
 
+    if record:
+        es.preflight()  # fail closed before simulating: recorded bytes go to the artifact store only
     env = check_env(matrix)  # submitting host: fails early if the pin is wrong
     if env["open_pdks_commit"] != matrix.pdk["open_pdks_commit"] or env["lib_sha256"] != matrix.pdk["lib_sha256"]:
         raise RunError("installed PDK differs from the pin in sim/corners.json "
@@ -250,7 +332,11 @@ def run(experiment: str, backend: str, record: bool, subset: dict, supersedes: s
 
     request = rs.build_request(tb, matrix, backend=backend, process=subset.get("process"),
                                temperature_c=subset.get("temperature_c"), supply_v=subset.get("supply_v"),
-                               runner_version_check=runner_version_check)
+                               runner_version_check=runner_version_check, hosts=hosts)
+    try:
+        spec_map = spec_limits.apply(request, experiment, tb)
+    except spec_limits.SpecLimitError as exc:
+        raise RunError(f"spec limits: {exc}") from exc
     if full:
         problems = mx.check_request(request, matrix)
         if problems:
@@ -272,6 +358,7 @@ def run(experiment: str, backend: str, record: bool, subset: dict, supersedes: s
 
     base = {
         "schema": "sky130-usb2-phy.sim.evidence/1", "record_id": rid, "experiment": experiment,
+        "matrix_id": matrix.matrix_id, "variant": variant, "sections": env.get("sections"),
         "harness_version": HARNESS_VERSION, "backend": backend, "axes": {
             "process": list(matrix.process), "temperature_c": list(matrix.temperature_c),
             "supply_v": list(matrix.supply_v)},
@@ -281,12 +368,14 @@ def run(experiment: str, backend: str, record: bool, subset: dict, supersedes: s
                 "lib_sha256": env["lib_sha256"], "lib": matrix.pdk["lib"]},
     }
     parts = {"body": body, "request_bytes": request_bytes, "tb_bytes": tb_path.read_bytes(),
-             "matrix_bytes": mx.CORNERS_JSON.read_bytes(), "claim": tb["claim"], "supersedes": supersedes,
+             "matrix_bytes": matrix_path.read_bytes(), "claim": tb["claim"], "supersedes": supersedes,
              "record_meta": tb.get("record") or {},
-             "logs": {}, "stderr": "", "report": None}
+             "logs": {}, "stderr": "", "report": None,
+             "spec_limits": {"mapping": spec_map}}
 
     try:
-        report, stderr, code = invoke_klt(work / "request.json", work / "klt-out", backend, work)
+        report, stderr, code = invoke_klt(work / "request.json", work / "klt-out", backend, work,
+                                         str(Path(env["path"]).parent) if env.get("path") else None)
     except RunError as exc:
         # Backend failure: never fall back to a local grid. Preserve the attempt.
         print(f"BACKEND ERROR: {exc}")
@@ -300,6 +389,10 @@ def run(experiment: str, backend: str, record: bool, subset: dict, supersedes: s
         return 2
 
     results, problems = rs.evaluate(report, points, tb)
+    if spec_map:
+        disagreements, cross_summary = spec_limits.cross_check(report, results, tb, spec_map)
+        problems += disagreements
+        parts["spec_limits"]["summary"] = cross_summary
     jid = rs.job_id(report)
     if backend == "batch" and not jid:
         problems.append("batch run but the report carries no remote job id")

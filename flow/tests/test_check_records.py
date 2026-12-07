@@ -124,6 +124,24 @@ def rebuild_manifest(records_dir: Path) -> None:
     (records_dir / "MANIFEST.sha256").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def edit_and_lint(
+    sandbox: Path, path: Path, meta: dict
+) -> tuple[int, check_records.Findings]:
+    """Write a record's edited metadata, re-stamp its manifest, and lint.
+
+    The single-record mutation most tests make: `write_meta`, a
+    `rebuild_manifest` of the record's own directory -- so the append-only
+    check stays quiet about the edit and only the condition under test fires
+    -- then `run_lint`. Returns the lint's exit code and findings.
+
+    A test that *wants* the stale manifest seen (the append-only controls) or
+    that edits several records before one rebuild calls the raw helpers instead.
+    """
+    write_meta(path, meta)
+    rebuild_manifest(path.parent)
+    return run_lint(sandbox)
+
+
 # --------------------------------------------------------------------------
 # Baseline: the committed evidence is clean
 # --------------------------------------------------------------------------
@@ -168,10 +186,7 @@ def test_missing_required_field_fails(sandbox: Path, dotted: str):
         node = node[part]
     del node[leaf]
 
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 1
     assert "required-field" in checks_in(findings), findings.items
     assert any(dotted in message for _, message in findings.items), findings.items
@@ -181,10 +196,7 @@ def test_null_in_a_non_nullable_required_field_fails(sandbox: Path):
     target = sorted((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))[0]
     meta = read_meta(target)
     meta["stages"]["drc"]["deck"]["known_coverage_gaps"] = None
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 1
     assert "required-field" in checks_in(findings), findings.items
 
@@ -232,53 +244,171 @@ def test_unregistered_new_record_fails(sandbox: Path):
     ), findings.items
 
 
-def test_manifest_removal_is_caught_by_the_git_layer(tmp_path: Path):
-    """The manifest alone cannot stop an edit that also rewrites the manifest.
+# --------------------------------------------------------------------------
+# Condition 2, layer 2 -- the base-ref comparison (issue #276)
+#
+# Layer 1 (MANIFEST.sha256) cannot stop an edit that also re-stamps the
+# manifest, because both are writable from the branch under review. Layer 2
+# compares against a base ref, which is not. These tests pin the two
+# properties that layer 2's shared implementation
+# (`sim/harness/append_only.py`) exists to guarantee, and that the deleted
+# flow-local copy got wrong in both directions:
+#
+#   * it compares against merge-base(base_ref, HEAD), so a branch merely
+#     *behind* the base ref is not accused of deleting what it has not merged;
+#   * an unresolvable base ref FAILS -- a shallow clone must not be able to
+#     retire the check while still reporting a clean exit.
+#
+# Each builds a throwaway git repo, so none of them touches this one.
+# --------------------------------------------------------------------------
+def git_repo_with_two_evidence_commits(tmp_path: Path) -> tuple[Path, Path]:
+    """A repo whose `main` has two evidence commits, with HEAD cut at the first.
 
-    This exercises the second, git-based layer: a record blob that exists in a
-    base ref must be byte-identical in the working tree, whatever the manifest
-    says. The test builds a throwaway git repo so it never touches this one.
+    Returns `(repo, records_dir)`. The working tree is the *earlier* commit, so
+    it is legitimately behind `main` by one record -- the exact shape that the
+    base-ref-tip comparison used to misreport as a deletion.
     """
     if shutil.which("git") is None:
         pytest.skip("git is not available")
 
     repo = tmp_path / "repo"
-    (repo / "flow" / "smoke-utmi_stub" / "records").mkdir(parents=True)
-    flow = repo / "flow"
+    records_dir = repo / "flow" / "smoke-utmi_stub" / "records"
+    records_dir.mkdir(parents=True)
     for name in ("corners.json", "drc-deck-coverage.json"):
-        shutil.copy2(FLOW_DIR / name, flow / name)
-    records_dir = flow / "smoke-utmi_stub" / "records"
-    source = real_record_paths()[0]
-    shutil.copy2(source, records_dir / source.name)
-    rebuild_manifest(records_dir)
+        shutil.copy2(FLOW_DIR / name, repo / "flow" / name)
 
     def git(*args: str) -> None:
         subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
 
+    first, second = real_record_paths()[:2]
+    shutil.copy2(first, records_dir / first.name)
+    rebuild_manifest(records_dir)
     git("init", "-q", "-b", "main")
     git("config", "user.email", "t@example.invalid")
     git("config", "user.name", "test")
     git("add", "-A")
-    git("commit", "-qm", "seed")
+    git("commit", "-qm", "seed: one record")
 
-    # Rewrite the record AND its manifest line -- the manifest layer is now happy.
-    victim = records_dir / source.name
+    shutil.copy2(second, records_dir / second.name)
+    rebuild_manifest(records_dir)
+    git("add", "-A")
+    git("commit", "-qm", "evidence: a second record lands on main")
+
+    # Cut the working tree back to the first commit: behind main by one record.
+    git("checkout", "-q", "-b", "behind", "HEAD~1")
+    assert not (records_dir / second.name).exists(), "fixture is not actually behind main"
+    return repo, records_dir
+
+
+def base_ref_findings(repo: Path, base_ref: str) -> check_records.Findings:
+    findings = check_records.Findings()
+    check_records.check_append_only_base_ref(
+        repo / "flow", ["smoke-utmi_stub"], base_ref, findings, repo_root=repo
+    )
+    return findings
+
+
+def test_a_tree_behind_the_base_ref_is_not_a_deletion(tmp_path: Path):
+    """The false positive this layer used to produce: being behind != deleting.
+
+    Nothing was removed here -- a record simply landed on `main` after this
+    branch point -- so layer 2 must be silent. The old base-ref-*tip* walk
+    reported it as a deleted record plus a removed manifest line.
+    """
+    repo, _ = git_repo_with_two_evidence_commits(tmp_path)
+    findings = base_ref_findings(repo, "main")
+    assert not findings.items, f"a tree merely behind the base ref was flagged: {findings.items}"
+
+
+def test_edited_record_on_a_branch_behind_the_base_ref_still_fails(tmp_path: Path):
+    """The merge-base fix must not become a hole of its own.
+
+    The record is edited *and* its manifest line re-stamped, so layer 1 is
+    satisfied; the branch is also behind `main`, so this is the case where a
+    merge-base comparison could plausibly look the other way. It must not.
+    """
+    repo, records_dir = git_repo_with_two_evidence_commits(tmp_path)
+    victim = sorted(records_dir.glob("*.md"))[0]
     victim.write_text(
-        victim.read_text(encoding="utf-8") + "\n<!-- rewritten history -->\n",
-        encoding="utf-8",
+        victim.read_text(encoding="utf-8") + "\n<!-- rewritten history -->\n", encoding="utf-8"
     )
     rebuild_manifest(records_dir)
 
-    original_root = check_records.REPO_ROOT
-    try:
-        check_records.REPO_ROOT = repo
-        findings = check_records.Findings()
-        check_records.check_append_only_git(records_dir, "main", findings)
-    finally:
-        check_records.REPO_ROOT = original_root
+    findings = base_ref_findings(repo, "main")
+    assert findings, "an edited committed record was not caught on a branch behind the base ref"
+    messages = [message for _, message in findings.items]
+    assert {check for check, _ in findings.items} == {"append-only"}, findings.items
+    assert any(victim.name in m and "was modified" in m for m in messages), messages
+    assert any("was rewritten" in m for m in messages), messages
 
-    assert findings, "the git layer did not notice a rewritten record"
-    assert any("differs from main" in message for _, message in findings.items), findings.items
+
+def test_deleted_record_on_a_branch_behind_the_base_ref_still_fails(tmp_path: Path):
+    repo, records_dir = git_repo_with_two_evidence_commits(tmp_path)
+    victim = sorted(records_dir.glob("*.md"))[0]
+    victim.unlink()
+    rebuild_manifest(records_dir)
+
+    findings = base_ref_findings(repo, "main")
+    messages = [message for _, message in findings.items]
+    assert any(victim.name in m and "was deleted" in m for m in messages), messages
+
+
+def test_manifest_line_removal_is_caught(tmp_path: Path):
+    """`flow/`'s stronger-than-`sim/` assertion: manifest lines are append-only.
+
+    The record blob itself is untouched, so only the manifest comparison can
+    see this. It is the piece of layer 2 that must survive sharing the
+    implementation with the analog lint, which has no manifest of its own.
+    """
+    repo, records_dir = git_repo_with_two_evidence_commits(tmp_path)
+    manifest = records_dir / "MANIFEST.sha256"
+    kept = sorted(records_dir.glob("*.md"))[0]
+    manifest.write_text("# test manifest\n", encoding="utf-8")
+
+    findings = base_ref_findings(repo, "main")
+    messages = [message for _, message in findings.items]
+    assert any(kept.name in m and "was removed" in m for m in messages), messages
+
+
+def test_unresolvable_base_ref_fails_rather_than_skipping(tmp_path: Path):
+    """Fail-closed: the half of this that used to evaporate into a clean exit."""
+    repo, _ = git_repo_with_two_evidence_commits(tmp_path)
+
+    findings = base_ref_findings(repo, "origin/nope")
+    messages = [message for _, message in findings.items]
+    assert any("not available in this checkout" in m for m in messages), messages
+    assert any("cannot be skipped" in m for m in messages), messages
+
+    findings = base_ref_findings(repo, "")
+    assert any("no base ref" in m for _, m in findings.items), findings.items
+
+
+def test_unresolvable_base_ref_is_reported_once_not_per_assertion(tmp_path: Path):
+    """One cause, one finding -- the report must stay readable (and countable)."""
+    repo, _ = git_repo_with_two_evidence_commits(tmp_path)
+    findings = check_records.Findings()
+    check_records.check_append_only_base_ref(
+        repo / "flow",
+        ["smoke-utmi_stub", "another-experiment", "a-third"],
+        "origin/nope",
+        findings,
+        repo_root=repo,
+    )
+    assert len(findings.items) == 1, findings.items
+
+
+def test_a_flow_dir_outside_the_repo_is_a_finding_not_a_silent_pass(tmp_path: Path):
+    """The same posture one level up: if the comparison cannot run, say so."""
+    repo, _ = git_repo_with_two_evidence_commits(tmp_path)
+    outside = tmp_path / "elsewhere" / "flow"
+    outside.mkdir(parents=True)
+
+    findings = check_records.Findings()
+    status = check_records.check_append_only_base_ref(
+        outside, ["smoke-utmi_stub"], "main", findings, repo_root=repo
+    )
+    assert "not run" in status
+    assert any("--no-git" in message for _, message in findings.items), findings.items
 
 
 # --------------------------------------------------------------------------
@@ -333,10 +463,7 @@ def test_corner_matrix_disagreeing_with_corners_json_fails(sandbox: Path):
     target = sorted((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))[0]
     meta = read_meta(target)
     meta["corner_matrix"]["committed"] = ["tt_025C_1v80"]
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 1
     assert "corner-matrix" in checks_in(findings), findings.items
 
@@ -349,10 +476,7 @@ def test_stale_input_hash_fails(sandbox: Path):
     meta = read_meta(target)
     assert meta["provenance"]["inputs"], "record carries no provenance inputs"
     meta["provenance"]["inputs"][0]["content_hash"] = "sha256:" + "0" * 64
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 1
     assert "freshness" in checks_in(findings), findings.items
     assert any("is stale" in message for _, message in findings.items), findings.items
@@ -364,12 +488,21 @@ def test_vanished_input_fails(sandbox: Path):
     meta["provenance"]["inputs"].append(
         {"path": "rtl/does_not_exist.v", "content_hash": "sha256:" + "1" * 64}
     )
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 1
     assert "freshness" in checks_in(findings), findings.items
+
+
+def test_malformed_input_entry_fails(sandbox: Path):
+    target = standing_record(sandbox)
+    meta = read_meta(target)
+    meta["provenance"]["inputs"].append({"path": "rtl/usb_rx_cdc.v"})
+    code, findings = edit_and_lint(sandbox, target, meta)
+    assert code == 1
+    assert "freshness" in checks_in(findings), findings.items
+    assert any(
+        "must carry `path` and `content_hash`" in message for _, message in findings.items
+    ), findings.items
 
 
 def test_superseded_record_is_exempt_from_freshness(sandbox: Path):
@@ -389,10 +522,7 @@ def test_superseded_record_is_exempt_from_freshness(sandbox: Path):
     meta = read_meta(target)
     assert meta["provenance"]["inputs"], "record carries no provenance inputs"
     meta["provenance"]["inputs"][0]["content_hash"] = "sha256:" + "0" * 64
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 0, findings.items
 
 
@@ -418,10 +548,7 @@ def test_power_connectivity_mismatch_fails(sandbox: Path):
     meta["stages"]["lvs"]["power_connectivity"].update(
         {"status": "mismatch", "finding_count": 3}
     )
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 1
     assert "power-connectivity" in checks_in(findings), findings.items
 
@@ -431,10 +558,7 @@ def test_pdn_record_without_power_verdict_fails(sandbox: Path):
     target = pdn_record(sandbox)
     meta = read_meta(target)
     del meta["stages"]["lvs"]["power_connectivity"]
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 1
     assert "power-connectivity" in checks_in(findings), findings.items
 
@@ -445,10 +569,7 @@ def test_unverified_power_connectivity_must_carry_a_note(sandbox: Path):
     meta["stages"]["lvs"]["power_connectivity"].update(
         {"status": "unreported", "note": "   "}
     )
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 1
     assert "power-connectivity" in checks_in(findings), findings.items
 
@@ -467,10 +588,7 @@ def test_standing_record_missing_power_echo_fails(sandbox: Path):
     target = pdn_record(sandbox)
     meta = read_meta(target)
     del meta["stages"]["place_and_route"]["power"]
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 1
     assert "power-connectivity" in checks_in(findings), findings.items
 
@@ -548,10 +666,7 @@ def test_unresolved_expected_power_pin_fails(sandbox: Path):
     target = pdn_record(sandbox)
     meta = read_meta(target)
     meta["stages"]["lvs"]["power_connectivity"]["unchecked_expected_pins"] = ["VPWR"]
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 1
     assert "power-connectivity" in checks_in(findings), findings.items
 
@@ -571,10 +686,7 @@ def test_negative_wns_without_waiver_fails(sandbox: Path):
             "note": "Negative setup WNS at this corner and no waiver.",
         }
     )
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 1
     assert "timing-gate" in checks_in(findings), findings.items
 
@@ -596,10 +708,7 @@ def test_negative_wns_with_a_written_waiver_passes(sandbox: Path):
             "note": "Negative setup WNS waived, see waiver.",
         }
     )
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 0, findings.items
 
 
@@ -615,10 +724,7 @@ def test_waiver_without_a_reason_fails(sandbox: Path):
             "note": "waived",
         }
     )
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 1
     assert "timing-gate" in checks_in(findings), findings.items
 
@@ -629,10 +735,7 @@ def test_calling_the_unconstrained_sentinel_a_pass_fails(sandbox: Path):
     meta = read_meta(target)
     assert check_records.is_sentinel(meta["timing"]["worst_slack_ns"])
     meta["timing"]["verdict"] = "pass"
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 1
     assert "timing-gate" in checks_in(findings), findings.items
     assert any(
@@ -645,10 +748,7 @@ def test_unconstrained_verdict_requires_a_note(sandbox: Path):
     target = sorted((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))[0]
     meta = read_meta(target)
     meta["timing"]["note"] = "   "
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 1
     assert "timing-gate" in checks_in(findings), findings.items
 
@@ -661,10 +761,7 @@ def test_deck_hash_drift_fails(sandbox: Path):
     target = sorted((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))[0]
     meta = read_meta(target)
     meta["stages"]["drc"]["deck"]["content_hash"] = "sha256:" + "f" * 64
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 1
     assert "drc-deck" in checks_in(findings), findings.items
 
@@ -675,10 +772,7 @@ def test_dropping_a_coverage_gap_from_a_record_fails(sandbox: Path):
     meta["stages"]["drc"]["deck"]["known_coverage_gaps"] = meta["stages"]["drc"]["deck"][
         "known_coverage_gaps"
     ][:2]
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 1
     assert "drc-deck" in checks_in(findings), findings.items
     assert any("omits gap" in message for _, message in findings.items), findings.items
@@ -688,10 +782,7 @@ def test_clean_verdict_with_violations_fails(sandbox: Path):
     target = sorted((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))[0]
     meta = read_meta(target)
     meta["stages"]["drc"]["violation_count"] = 3
-    write_meta(target, meta)
-    rebuild_manifest(target.parent)
-
-    code, findings = run_lint(sandbox)
+    code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 1
     assert "drc-deck" in checks_in(findings), findings.items
 
@@ -839,7 +930,11 @@ def test_committed_lvs_reports_still_pair_a_supply_net_to_a_signal_net():
     assert reports, "no committed lvs-report.json artifacts found"
     for report in reports:
         pairings = supply_to_signal_pairings(report)
-        assert pairings, f"{report.parent.name} no longer carries the pairing"
+        # klt 0.7.x (the #152 re-qualification records) no longer emits the
+        # pairing; the artifacts of the klt 0.4.0/0.5.0 records still must.
+        klt_version = json.loads(report.read_text())["provenance"]["klt_version"]
+        if not klt_version.startswith("0.7."):
+            assert pairings, f"{report.parent.name} no longer carries the pairing"
         # And the compare still calls the overall result a match anyway.
         assert json.loads(report.read_text())["status"] == "match", report.parent.name
 
@@ -887,13 +982,28 @@ def synth_record(sandbox: Path) -> Path:
     return records[-1]
 
 
-def mutate_synth(sandbox: Path, mutate) -> check_records.Findings:
-    path = synth_record(sandbox)
+def superseded_synth_record(sandbox: Path) -> Path:
+    """A record another record supersedes.
+
+    Rule 8e's hash check exempts exactly one artifact of a superseded
+    record -- the netlist: a superseded record is frozen evidence of what
+    an earlier revision produced, so its netlist hash may drift from the
+    file on disk without being a finding. A supersession test must
+    therefore corrupt a superseded record; mutating the standing record
+    would leave the exemption unexercised.
+    """
+    records = sorted((sandbox / "utmi-top" / "records").glob("*.md"))
+    superseded_ids = check_records.superseded_record_ids([read_meta(p) for p in records])
+    superseded = [p for p in records if p.stem in superseded_ids]
+    assert superseded, "fixture has no superseded utmi-top record to corrupt"
+    return superseded[0]
+
+
+def mutate_synth(sandbox: Path, mutate, record=None) -> check_records.Findings:
+    path = synth_record(sandbox) if record is None else record
     meta = read_meta(path)
     mutate(meta)
-    write_meta(path, meta)
-    rebuild_manifest(path.parent)
-    _, findings = run_lint(sandbox)
+    _, findings = edit_and_lint(sandbox, path, meta)
     return findings
 
 
@@ -911,6 +1021,13 @@ def test_committed_synthesis_record_anchors_a_design_claim_and_hashes_every_rtl_
         assert src.relative_to(REPO_ROOT).as_posix() in hashed
 
 
+def test_committed_synthesis_record_pins_shared_tx_sampler():
+    inputs = read_meta(synth_record(FLOW_DIR))["provenance"]["inputs"]
+    sampler = "verification/monitors.py"
+    sampler_hash = check_records.sha256_file(REPO_ROOT / sampler)
+    assert {"path": sampler, "content_hash": sampler_hash} in inputs
+
+
 def test_synthesis_only_record_missing_a_field_fails(synth_sandbox: Path):
     findings = mutate_synth(
         synth_sandbox, lambda m: m["stages"]["synthesize"].pop("flip_flop_count")
@@ -922,9 +1039,7 @@ def test_full_flow_record_cannot_borrow_the_synthesis_only_field_set(sandbox: Pa
     path = standing_record(sandbox)
     meta = read_meta(path)
     meta["record_kind"] = "synthesis-only"
-    write_meta(path, meta)
-    rebuild_manifest(path.parent)
-    _, findings = run_lint(sandbox)
+    _, findings = edit_and_lint(sandbox, path, meta)
     assert "required-field" in checks_in(findings) or "synthesis-only" in checks_in(findings)
 
 
@@ -1025,6 +1140,54 @@ def test_changed_artifact_hash_fails(synth_sandbox: Path):
     assert "synthesis-only" in checks_in(mutate_synth(synth_sandbox, stale))
 
 
+def test_malformed_artifact_entry_fails(synth_sandbox: Path):
+    def malformed(meta):
+        meta["provenance"]["artifacts"].append({"path": "design/netlist/usb_utmi_top.v"})
+
+    findings = mutate_synth(synth_sandbox, malformed)
+    assert "synthesis-only" in checks_in(findings)
+    assert any(
+        "must carry `path` and `content_hash`" in message for _, message in findings.items
+    ), findings.items
+
+
+def test_vanished_artifact_fails(synth_sandbox: Path):
+    def vanish(meta):
+        meta["provenance"]["artifacts"].append(
+            {"path": "design/netlist/vanished.v", "content_hash": "sha256:" + "2" * 64}
+        )
+
+    findings = mutate_synth(synth_sandbox, vanish)
+    assert "synthesis-only" in checks_in(findings)
+    assert any("no longer exists" in message for _, message in findings.items), findings.items
+
+
+def test_superseded_record_netlist_hash_drift_is_exempt(synth_sandbox: Path):
+    record = superseded_synth_record(synth_sandbox)
+
+    def stale(meta):
+        netlist_path = meta["stages"]["synthesize"]["netlist"]["path"]
+        for entry in meta["provenance"]["artifacts"]:
+            if entry["path"] == netlist_path:
+                entry["content_hash"] = "sha256:" + "0" * 64
+                return
+
+    assert "synthesis-only" not in checks_in(mutate_synth(synth_sandbox, stale, record))
+
+
+def test_superseded_record_non_netlist_artifact_hash_drift_still_fails(synth_sandbox: Path):
+    record = superseded_synth_record(synth_sandbox)
+
+    def stale(meta):
+        netlist_path = meta["stages"]["synthesize"]["netlist"]["path"]
+        for entry in meta["provenance"]["artifacts"]:
+            if entry["path"] != netlist_path:
+                entry["content_hash"] = "sha256:" + "0" * 64
+                return
+
+    assert "synthesis-only" in checks_in(mutate_synth(synth_sandbox, stale, record))
+
+
 def test_missing_synthesis_envelope_artifact_fails(synth_sandbox: Path):
     def drop(meta):
         meta["provenance"]["artifacts"] = [
@@ -1088,3 +1251,528 @@ def test_stub_experiment_manifest_is_untouched_by_the_new_experiment():
     findings = check_records.Findings()
     check_records.check_append_only_manifest(records, sorted(records.glob("*.md")), findings)
     assert not findings.items
+
+
+# --------------------------------------------------------------------------
+# Analog layout records (experiment `analog-layout-differential_receiver`, issue #167)
+# --------------------------------------------------------------------------
+ANALOG_EXPERIMENT = "analog-layout-differential_receiver"
+
+
+@pytest.fixture
+def analog_sandbox(sandbox: Path) -> Path:
+    """The `sandbox` plus a copy of the committed analog layout experiment."""
+    shutil.copytree(
+        FLOW_DIR / ANALOG_EXPERIMENT / "records", sandbox / ANALOG_EXPERIMENT / "records"
+    )
+    return sandbox
+
+
+def mutate_analog(sandbox: Path, mutate) -> check_records.Findings:
+    path = sorted((sandbox / ANALOG_EXPERIMENT / "records").glob("*.md"))[-1]
+    meta = read_meta(path)
+    mutate(meta)
+    _, findings = edit_and_lint(sandbox, path, meta)
+    return findings
+
+
+def test_committed_analog_layout_record_passes(analog_sandbox: Path):
+    code, findings = run_lint(analog_sandbox)
+    assert code == 0, findings.items
+
+
+@pytest.mark.parametrize(
+    "dotted",
+    ["block", "reproducibility.gds_sha256", "stages.lvs.counts", "stages.erc.ties_checked"],
+)
+def test_analog_record_missing_a_field_fails(analog_sandbox: Path, dotted: str):
+    def drop(meta):
+        node = meta
+        *head, last = dotted.split(".")
+        for part in head:
+            node = node[part]
+        del node[last]
+
+    assert "required-field" in checks_in(mutate_analog(analog_sandbox, drop))
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda m: m["stages"]["drc_curated"].update(status="violations", violation_count=3),
+        lambda m: m["stages"]["drc_curated"]["coverage"].update(deck_scope=[]),
+        lambda m: m["stages"]["drc_native"].update(expected_rule_categories=1),
+        lambda m: m["stages"]["lvs"].update(status="mismatch"),
+        lambda m: m["stages"]["lvs"]["counts"]["devices"].update(matched=1),
+        lambda m: m["stages"]["lvs"].update(mismatch_count=2),
+        lambda m: m["stages"]["lvs"].update(body_verification_note=""),
+        lambda m: m["stages"]["erc"]["supply_islands"].update(VSS=2),
+        lambda m: m["stages"]["erc"].update(ties_checked=[]),
+        lambda m: m["stages"]["erc"].update(ties_skipped=[{"id": "erc.missing_tie:[\"x\"]"}]),
+        lambda m: m["design"].update(anchors_design_claim=True),
+        lambda m: m["reproducibility"].update(regenerated_identical=False),
+        lambda m: m["provenance"]["pdk"].update(open_pdks_commit="0" * 40),
+        lambda m: m["provenance"]["artifacts"].pop(),
+        lambda m: m.update(tool_gaps=[]) or m.update(tool_gaps="none"),
+    ],
+)
+def test_analog_record_that_overstates_fails(analog_sandbox: Path, mutate):
+    assert "analog-layout" in checks_in(mutate_analog(analog_sandbox, mutate))
+
+
+def test_analog_record_with_changed_gds_goes_stale(analog_sandbox: Path):
+    def corrupt(meta):
+        meta["provenance"]["inputs"][0]["content_hash"] = "sha256:" + "0" * 64
+
+    assert "freshness" in checks_in(mutate_analog(analog_sandbox, corrupt))
+
+
+def test_analog_malformed_artifact_entry_fails(analog_sandbox: Path):
+    def malformed(meta):
+        meta["provenance"]["artifacts"].append(
+            {"path": "flow/analog-layout-differential_receiver/artifacts/gone.json"}
+        )
+
+    findings = mutate_analog(analog_sandbox, malformed)
+    assert "analog-layout" in checks_in(findings)
+    assert any(
+        "must carry `path` and `content_hash`" in message for _, message in findings.items
+    ), findings.items
+
+
+def test_analog_vanished_artifact_fails(analog_sandbox: Path):
+    def vanish(meta):
+        meta["provenance"]["artifacts"].append(
+            {
+                "path": "flow/analog-layout-differential_receiver/artifacts/gone.json",
+                "content_hash": "sha256:" + "2" * 64,
+            }
+        )
+
+    findings = mutate_analog(analog_sandbox, vanish)
+    assert "analog-layout" in checks_in(findings)
+    assert any("no longer exists" in message for _, message in findings.items), findings.items
+
+
+@pytest.mark.parametrize("report", ["lvs-curated-baseline-report.json", "lvs-curated-report.json"])
+def test_analog_curated_artifacts_are_required_for_a_curated_run(analog_sandbox, report):
+    def drop(meta):
+        artifacts = meta["provenance"]["artifacts"]
+        artifacts.remove(next(entry for entry in artifacts if Path(entry["path"]).name == report))
+
+    findings = mutate_analog(analog_sandbox, drop)
+    assert any(report in message for _, message in findings.items)
+
+
+def test_changed_analog_artifact_hash_fails(analog_sandbox: Path):
+    def stale(meta):
+        meta["provenance"]["artifacts"][0]["content_hash"] = "sha256:" + "0" * 64
+
+    findings = mutate_analog(analog_sandbox, stale)
+    assert "analog-layout" in checks_in(findings)
+    assert any("is stale" in message for _, message in findings.items), findings.items
+
+
+def test_analog_record_id_must_end_in_its_block(analog_sandbox: Path):
+    assert "record-id" in checks_in(
+        mutate_analog(analog_sandbox, lambda m: m.update(block="differential_driver"))
+    )
+
+
+# --------------------------------------------------------------------------
+# Rule 8f -- a superseding record must disclose a netlist-hash delta
+#
+# `lint_experiment` pairs each record with its `supersedes` target and, when
+# the two `stages.synthesize.netlist.sha256` values differ, holds the newer
+# record to a `stages.synthesize.netlist_delta` disclosure (issue #387,
+# decision record 0009). The sandbox records are full-flow records without a
+# netlist hash, so each test synthesizes a supersession pair by cloning an
+# otherwise-valid record -- a test corrupts only the disclosure it is testing.
+# The cutoff is NOT retroactive: `20261117-051541-1378c0e-tt_025C_1v80` and
+# every id before it stays green with no disclosure, because records are
+# append-only and cannot be retrofitted.
+# --------------------------------------------------------------------------
+KLT_OLD, KLT_NEW = "0.9.1", "0.9.3.dev291+g9ddf73155117"
+SHA_A, SHA_B = "a" * 64, "b" * 64
+
+
+def complete_disclosure() -> dict:
+    return {
+        "prior_klt_version": KLT_OLD,
+        "new_klt_version": KLT_NEW,
+        "structural_equivalence": (
+            "klt's synthesizer updated its cell mapping; same RTL sources, same "
+            "port list, gate-level FV re-run and passing."
+        ),
+    }
+
+
+def synth_netlist_record(
+    sandbox: Path,
+    stem: str,
+    supersedes: str | None,
+    netlist_sha: str,
+    klt_version: str,
+    disclosure: dict | None = None,
+    corner: str | None = None,
+) -> str:
+    """Clone a sandbox record into one carrying a netlist hash; return its id.
+
+    Cloned from a standing record with a PDN echo (`pdn_record`), not from the
+    fixture's first record: a Rule 8f record is standing by construction, and a
+    standing record must carry the `stages.place_and_route.power` echo (issue
+    #67), which the older fixture records legitimately omit only because they
+    are superseded.
+    """
+    records_dir = sandbox / "smoke-utmi_stub" / "records"
+    source = pdn_record(sandbox)
+    meta = read_meta(source)
+    meta["corner"] = corner or meta["corner"]
+    record_id = f"{stem}-{meta['corner']}"
+    meta["record_id"] = record_id
+    meta["supersedes"] = supersedes
+    meta["provenance"]["klt_version"] = klt_version
+    meta["stages"]["synthesize"]["netlist"] = {
+        "path": "design/netlist/usb_utmi_top.v",
+        "sha256": netlist_sha,
+    }
+    meta["stages"]["synthesize"].pop("netlist_delta", None)
+    if disclosure is not None:
+        meta["stages"]["synthesize"]["netlist_delta"] = disclosure
+    clone = records_dir / f"{record_id}.md"
+    shutil.copy2(source, clone)
+    write_meta(clone, meta)
+    rebuild_manifest(records_dir)
+    return record_id
+
+
+def netlist_delta_pair(
+    sandbox: Path, *, prior_stem: str, new_stem: str, disclosure: dict | None = None
+) -> tuple[str, str]:
+    """A supersession pair whose netlist bytes differ; returns (prior, new) ids."""
+    prior_id = synth_netlist_record(sandbox, prior_stem, None, SHA_A, KLT_OLD)
+    new_id = synth_netlist_record(
+        sandbox, new_stem, prior_id, SHA_B, KLT_NEW, disclosure=disclosure
+    )
+    return prior_id, new_id
+
+
+def test_netlist_delta_without_disclosure_fails(sandbox: Path):
+    netlist_delta_pair(
+        sandbox, prior_stem="20261001-000000-cafe001", new_stem="20261201-000000-cafe002"
+    )
+
+    code, findings = run_lint(sandbox)
+    assert code == 1
+    assert "synthesis-only" in checks_in(findings), findings.items
+    assert any("netlist_delta" in message for _, message in findings.items), findings.items
+
+
+def test_netlist_delta_with_complete_disclosure_passes(sandbox: Path):
+    netlist_delta_pair(
+        sandbox,
+        prior_stem="20261001-000000-cafe001",
+        new_stem="20261201-000000-cafe002",
+        disclosure=complete_disclosure(),
+    )
+
+    code, findings = run_lint(sandbox)
+    assert code == 0, findings.items
+
+
+def test_netlist_delta_empty_disclosure_fails(sandbox: Path):
+    netlist_delta_pair(
+        sandbox,
+        prior_stem="20261001-000000-cafe001",
+        new_stem="20261201-000000-cafe002",
+        disclosure={
+            "prior_klt_version": "   ",
+            "new_klt_version": "\t",
+            "structural_equivalence": "",
+        },
+    )
+
+    code, findings = run_lint(sandbox)
+    assert code == 1
+    assert any(
+        "prior_klt_version is empty" in message for _, message in findings.items
+    ), findings.items
+    assert any(
+        "new_klt_version is empty" in message for _, message in findings.items
+    ), findings.items
+    assert any(
+        "structural_equivalence is" in message for _, message in findings.items
+    ), findings.items
+
+
+def test_netlist_delta_version_mismatch_fails(sandbox: Path):
+    """A disclosure naming versions the records do not carry is a misstatement."""
+    netlist_delta_pair(
+        sandbox,
+        prior_stem="20261001-000000-cafe001",
+        new_stem="20261201-000000-cafe002",
+        disclosure={
+            "prior_klt_version": "9.9.9",
+            "new_klt_version": "8.8.8",
+            "structural_equivalence": "same structure, re-minted under a newer klt",
+        },
+    )
+
+    code, findings = run_lint(sandbox)
+    assert code == 1
+    assert any(
+        "prior_klt_version '9.9.9' disagrees" in message for _, message in findings.items
+    ), findings.items
+    assert any(
+        "new_klt_version '8.8.8' disagrees" in message for _, message in findings.items
+    ), findings.items
+
+
+def test_same_netlist_hash_needs_no_disclosure(sandbox: Path):
+    prior_id = synth_netlist_record(
+        sandbox, "20261001-000000-cafe001", None, SHA_A, KLT_OLD
+    )
+    synth_netlist_record(
+        sandbox, "20261201-000000-cafe002", prior_id, SHA_A, KLT_NEW
+    )
+
+    code, findings = run_lint(sandbox)
+    assert code == 0, findings.items
+
+
+def test_precutoff_hash_change_is_exempt(sandbox: Path):
+    """The committed pre-rule hash changes stay green: append-only, not retrofitted."""
+    netlist_delta_pair(
+        sandbox, prior_stem="20260101-000000-cafe001", new_stem="20260201-000000-cafe002"
+    )
+
+    code, findings = run_lint(sandbox)
+    assert code == 0, findings.items
+
+
+def test_cutoff_record_itself_is_exempt(sandbox: Path):
+    """The cutoff id (`20261117-051541-1378c0e`, PR #285's record) stays green."""
+    prior_id = synth_netlist_record(
+        sandbox, "20261001-000000-cafe001", None, SHA_A, KLT_OLD,
+        corner="tt_025C_1v80",
+    )
+    cutoff_id = synth_netlist_record(
+        sandbox, "20261117-051541-1378c0e", prior_id, SHA_B, KLT_NEW,
+        corner="tt_025C_1v80",
+    )
+    assert cutoff_id == check_records.NETLIST_DELTA_DISCLOSURE_CUTOFF
+
+    code, findings = run_lint(sandbox)
+    assert code == 0, findings.items
+
+
+def test_absent_supersedes_target_does_not_crash(sandbox: Path):
+    """A target outside the directory is not this rule's finding (and not a crash)."""
+    synth_netlist_record(
+        sandbox,
+        "20261201-000000-cafe002",
+        "20250101-000000-aaaaaaa-tt_025C_1v80",
+        SHA_B,
+        KLT_NEW,
+    )
+
+    code, findings = run_lint(sandbox)
+    assert code == 0, findings.items
+
+
+def test_pure_helper_reports_directly(tmp_path: Path):
+    """The pairwise check drives standalone, without a full lint run."""
+    findings = check_records.Findings()
+    prior = tmp_path / "20261201-000000-cafe001.md"
+    new = tmp_path / "20261202-000000-cafe002.md"
+    metas = [
+        (
+            prior,
+            {
+                "record_id": "20261201-000000-cafe001",
+                "supersedes": None,
+                "provenance": {"klt_version": KLT_OLD},
+                "stages": {"synthesize": {"netlist": {"sha256": SHA_A}}},
+            },
+        ),
+        (
+            new,
+            {
+                "record_id": "20261202-000000-cafe002",
+                "supersedes": "20261201-000000-cafe001",
+                "provenance": {"klt_version": KLT_NEW},
+                "stages": {"synthesize": {"netlist": {"sha256": SHA_B}}},
+            },
+        ),
+    ]
+
+    check_records.check_netlist_delta_disclosure(metas, findings)
+    assert findings, "a bare hash change with no disclosure must be a finding"
+
+    metas[1][1]["stages"]["synthesize"]["netlist_delta"] = complete_disclosure()
+    clean = check_records.Findings()
+    check_records.check_netlist_delta_disclosure(metas, clean)
+    assert not clean, clean.items
+
+
+# --------------------------------------------------------------------------
+# Chain anomalies -- forked supersede chains and duplicate same-sha tips
+# (issue #442)
+#
+# A double `run_checks.py --record` pass (found via #438) leaves one parent
+# with two successors, each of which gains its own standing tip at the same
+# git sha. The records are append-only and cannot be rewritten, so both
+# shapes stay green; the lint warns instead, and a warning never changes the
+# exit code. Like the Rule 8f tests above, each test clones an
+# otherwise-valid standing record and corrupts only the `record_id` /
+# `supersedes` graph.
+# --------------------------------------------------------------------------
+def chain_record(
+    sandbox: Path, stem: str, supersedes: str | None, corner: str = "tt_025C_1v80"
+) -> str:
+    """Clone a standing sandbox record under a fresh id; return the new id.
+
+    The cloning recipe of `synth_netlist_record` minus the netlist fields: a
+    chain test mints only the `record_id` / `supersedes` edge under test, so
+    the clone must pass every other rule as-is.
+    """
+    records_dir = sandbox / "smoke-utmi_stub" / "records"
+    source = pdn_record(sandbox)
+    meta = read_meta(source)
+    meta["corner"] = corner
+    record_id = f"{stem}-{corner}"
+    meta["record_id"] = record_id
+    meta["supersedes"] = supersedes
+    clone = records_dir / f"{record_id}.md"
+    shutil.copy2(source, clone)
+    write_meta(clone, meta)
+    rebuild_manifest(records_dir)
+    return record_id
+
+
+def chain_warnings(findings: check_records.Findings) -> list[str]:
+    return [message for check, message in findings.warnings if check == "chain"]
+
+
+def test_forked_supersedes_chain_warns(sandbox: Path):
+    parent = chain_record(sandbox, "20261201-000000-aaa1111", None)
+    chain_record(sandbox, "20261202-000000-bbb2222", parent)
+    chain_record(sandbox, "20261203-000000-ccc3333", parent)
+
+    code, findings = run_lint(sandbox)
+    assert code == 0, findings.items
+    assert not findings.items, findings.items
+    assert any(
+        f"forked at {parent}" in message for message in chain_warnings(findings)
+    ), findings.warnings
+    assert any(
+        "bbb2222" in message and "ccc3333" in message
+        for message in chain_warnings(findings)
+    ), findings.warnings
+
+
+def test_duplicate_same_sha_same_corner_tips_warn(sandbox: Path):
+    chain_record(sandbox, "20261201-000000-beef202", None)
+    chain_record(sandbox, "20261201-000930-beef202", None)
+
+    code, findings = run_lint(sandbox)
+    assert code == 0, findings.items
+    assert not findings.items, findings.items
+    assert any(
+        "share git sha beef202" in message and "tt_025C_1v80" in message
+        for message in chain_warnings(findings)
+    ), findings.warnings
+
+
+def test_distinct_corners_at_one_sha_do_not_warn(sandbox: Path):
+    """One digital mint pass legitimately records every corner at one sha."""
+    chain_record(sandbox, "20261201-000000-cafe404", None, corner="tt_025C_1v80")
+    chain_record(sandbox, "20261201-000930-cafe404", None, corner="ff_n40C_1v95")
+
+    code, findings = run_lint(sandbox)
+    assert code == 0, findings.items
+    assert not findings.warnings, findings.warnings
+
+
+def test_linear_supersedes_chain_does_not_warn(sandbox: Path):
+    first = chain_record(sandbox, "20261201-000000-aaa1111", None)
+    second = chain_record(sandbox, "20261202-000000-bbb2222", first)
+    chain_record(sandbox, "20261203-000000-ccc3333", second)
+
+    code, findings = run_lint(sandbox)
+    assert code == 0, findings.items
+    assert not findings.warnings, findings.warnings
+
+
+def test_same_sha_re_mint_chain_does_not_warn(sandbox: Path):
+    """A record repaired at an unmoved HEAD supersedes its own sha: one tip."""
+    first = chain_record(sandbox, "20261201-000000-aaa1111", None)
+    chain_record(sandbox, "20261201-000930-aaa1111", first)
+
+    code, findings = run_lint(sandbox)
+    assert code == 0, findings.items
+    assert not findings.warnings, findings.warnings
+
+
+def test_chain_anomalies_warn_but_never_fail(sandbox: Path):
+    """The exact #438 shape: fork + duplicate tips, still exit 0."""
+    parent = chain_record(sandbox, "20261201-000000-aaa1111", None)
+    chain_record(sandbox, "20261202-000000-bbb2222", parent)
+    chain_record(sandbox, "20261203-000000-bbb2222", parent)
+
+    code, findings = run_lint(sandbox)
+    assert code == 0, findings.items
+    assert not findings.items, findings.items
+    messages = chain_warnings(findings)
+    assert any("forked" in message for message in messages), findings.warnings
+    assert any(
+        "share git sha bbb2222" in message for message in messages
+    ), findings.warnings
+
+
+def test_single_absent_supersedes_target_does_not_warn(sandbox: Path):
+    chain_record(
+        sandbox, "20261201-000000-bbb2222", "20250101-000000-aaaaaaa-tt_025C_1v80"
+    )
+
+    code, findings = run_lint(sandbox)
+    assert code == 0, findings.items
+    assert not findings.warnings, findings.warnings
+
+
+def test_find_chain_anomalies_is_pure_over_parsed_metas(tmp_path: Path):
+    def record(record_id: str, supersedes: str | None) -> tuple[Path, dict]:
+        path = tmp_path / f"{record_id}.md"
+        return (path, {"record_id": record_id, "supersedes": supersedes})
+
+    parent = "20261201-000000-aaa1111-tt_025C_1v80"
+    forked = [
+        record(parent, None),
+        record("20261202-000000-bbb2222-tt_025C_1v80", parent),
+        record("20261203-000000-ccc3333-tt_025C_1v80", parent),
+        record("20261204-000000-ddddddd-tt_025C_1v80", "   "),
+        record("20261205-000000-eeeeeee-tt_025C_1v80", None),
+    ]
+    messages = check_records.find_chain_anomalies(forked)
+    assert len(messages) == 1, messages
+    assert parent in messages[0], messages
+    assert "bbb2222" in messages[0] and "ccc3333" in messages[0]
+
+    dupes = [
+        record("20261201-000000-beef202-tt_025C_1v80", None),
+        record("20261201-000930-beef202-tt_025C_1v80", None),
+        record("20261201-001000-beef202-ff_n40C_1v95", None),
+    ]
+    messages = check_records.find_chain_anomalies(dupes)
+    assert len(messages) == 1, messages
+    assert "beef202" in messages[0] and "tt_025C_1v80" in messages[0]
+    assert "ff_n40C_1v95" not in messages[0]
+
+    first = "20261201-000000-aaa1111-tt_025C_1v80"
+    second = "20261202-000000-bbb2222-tt_025C_1v80"
+    linear = [
+        record(first, None),
+        record(second, first),
+        record("20261203-000000-ccc3333-tt_025C_1v80", second),
+    ]
+    assert check_records.find_chain_anomalies(linear) == []

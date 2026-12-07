@@ -16,10 +16,12 @@ re-running a grader, not by re-reading prose.
 |---|---|
 | [`block-manifest.json`](block-manifest.json) | **The claim.** This block's declared `kind` and, per T1 item, the evidence envelope cited behind it, each pinned to a `content_hash`. This is the file the fleet roll-up (2AMLogic/2am#956) consumes. |
 | [`signoff-report.json`](signoff-report.json) | **The verdict.** The committed `klt signoff --manifest block-manifest.json --format json` output — byte-for-byte what the grader emitted. Regenerate with `python3 signoff/check.py --regen`. |
-| [`evidence/`](evidence/) | Hand-rolled **generic evidence envelopes** — the opt-in wrapper for a record no `klt` verb produces. Only T1 item 8 accepts one. |
+| [`evidence/`](evidence/) | Hand-rolled **generic evidence envelopes** — the opt-in wrapper for a record no `klt` verb produces. Item 8's wraps `docs/characterization.md`; items 9 and 10's are **artifact-anchored** (klayout-tools#2718): each declares `"t1_item"` and pins its inventory by path and content hash. The item-6 analog citations are `klt yield` reports instead, each directory its own record: the six re-derived receiver reports under `20261120-190153-4bdccc4-item6-rx-not-applicable/` (committed samples beside them) and the ten store-pinned driver and D+ pull-up reports under `item6-driver-pullup-store-pinned/` (samples in the fleet store, pinned through `manifests/artifacts/`). The item-5 analog citations are `klt sim` corner reports: the six limit-carrying envelopes under `item5-corner-envelopes/`, committed as the stored bytes, pinned to the netlist hash each report records and bound by `check.py` to `manifests/artifacts/`. |
+| [`inventory/`](inventory/) | Plain, versioned **inventories** the anchored envelopes bind: `item-9-testbenches.json`, `item-10-hygiene.json`, `item-2-analog-layout.json`, `item-1-digital-sources.json` and `item-1-analog-sources.json` (the `--attest` schema, cited as `1.digital` / `1.analog` — see item 1 below). Items 9 and 10 list each file with its sha256 and `check.py` re-hashes them all; item 1's hashes live in its `--attest` envelope, which `check.py` re-hashes against. Items 9/10 are hand-rolled over their inventories until a later re-pin can run `--attest` over them. |
+| [`tests/`](tests/) | Negative controls for the above, and the per-leaf exact-equality pin on `find_row_x`'s chosen PMOS-row offset (issue #434) (`python3 -m pytest signoff/tests`; the pin needs `klayout.db`, so it runs in the signoff CI job and skips elsewhere). |
 | [`check.py`](check.py) | **The gate.** What CI runs on every PR and push: it re-grades the manifest and fails on any drift between what is committed and what the current tree actually grades to (see "What the grader cannot check" below). |
+| [`spec/`](spec/) | `digital-rows.json`: the ratified digital-partition rows of `spec/usb2-phy.md`, machine-readable, with the markdown's content hash (item 6 digital). `analog-statistical-rows.json`: the four statistical analog rows (`6-06`, `6-09`, `6-11`, `6-14`, numbered by position in the section 6 table), same hash binding (item 6 analog). `analog-rows.json`: all sixteen analog-partition rows of section 6, same hash binding (item 5 analog). |
 | [`toolchain.json`](toolchain.json) | The `klt` build that grades this block, pinned — and why that pin is the *released registry wheel*. |
-| [`design-evidence-tiers.md`](design-evidence-tiers.md) | Vendored copy of the upstream checklist, pinned at klayout-tools commit `31a3e3c4` (file sha256 `c7a1e7e10627fae396007e0ff951734f37d95028b8f49f2e21e802e9f552f318`), supplied to the grader via `--tiers-doc` so the 11-item checklist renders all its rows. See [`toolchain.json`](toolchain.json) for the known gap it exists to close. |
 
 Checklist: `klayout-tools/docs/design-evidence-tiers.md`.
 Grader contract: `klayout-tools/docs/cli/signoff.md`.
@@ -43,54 +45,104 @@ checklist per partition, so the partition boundary is stated explicitly:
   [#40](https://github.com/2AMLogic/sky130-usb2-phy/issues/40); plan in
   [`docs/porting-plan.md`](../docs/porting-plan.md), port issues #109 to
   #113), plus the PLL, which is consumed by pinned reference to
-  `sky130-pll` and never designed here. No analog content is committed
-  yet — `design/`, `sim/`, `layout/`, and `measurements/` are still
-  placeholder-only.
+  `sky130-pll` and never designed here. All four block ports are merged, so
+  the partition has committed content: [`design/`](../design/README.md) holds
+  the five leaf schematics and their derived netlists,
+  [`sim/`](../sim/README.md) holds the deterministic PVT-corner and Monte
+  Carlo records behind them, and [`layout/analog/`](../layout/analog/) holds
+  the five leaf GDS with their generators. `measurements/` holds only its
+  README until tape-out. What does **not** exist yet is a placed-and-routed
+  `usb_utmi_top` and post-layout verification of four of the five leaves
+  (#281 covered the differential receiver only) — see the item 7 row below.
+  The item 5 citations have carried `limits` since #458 (#280's cited
+  records graded `no_limits_checked`; see the item 5 row).
 
-`klt 0.5.0` renders **both columns for every T1 item** for a `mixed-signal`
+`klt 0.10.0` (whose bundled checklist carries all 11 items, so no vendored copy is needed) renders **both columns for every T1 item** for a `mixed-signal`
 manifest (even the kind-independent ones render twice, once per partition):
 `t1_item_count` is 22, not 11.
 
-## The current verdict: 2 of 22 rows met
+## The current verdict: 11 of 22 rows met, 1 `not_applicable`
 
-`tier: null`. Every per-item verdict below is read from
-[`signoff-report.json`](signoff-report.json) — not hand-derived. An
-honest near-all-`unmet` mechanical reading is the desired outcome, not a
-disappointment: this block's own characterization
-([`docs/characterization.md`](../docs/characterization.md)) already states
-that **zero of the 16 spec rows have design-anchored evidence today**, and a
-grader that said otherwise would be lying.
+**11 `met`, 1 `not_applicable`, 22 rows, `tier: null`** — read on 2026-12-07
+from [`signoff-report.json`](signoff-report.json)'s own `t1_met_count`,
+`t1_not_applicable_count`, `t1_item_count` and `tier`, as graded by the
+pinned klt 0.10.0 released wheel ([`toolchain.json`](toolchain.json)). Those
+are a snapshot of one grader run, not a standing fact: re-read them from the
+report rather than from this sentence, and treat a grader re-pin (#278, #399,
+#331) as invalidating the date stamp above rather than trusting the numbers.
+The 0.10.0 re-pin (#331) moved item 6 analog to `check_failed`, and #458
+moved item 5 analog to `partial_coverage`. In #525, re-attesting the design
+sources under 0.10.0 restored both item 1 rows to `met`. Grouping the ERC
+and LVS reports by leaf let the grader identify the outstanding substrate
+isolation requirement on all five leaves for item 11 analog.
+
+Every per-item verdict below is likewise read from the report, not
+hand-derived. A mostly-`unmet` mechanical reading is the desired outcome, not
+a disappointment — but the reason has moved on. This block's own
+characterization ([`docs/characterization.md`](../docs/characterization.md),
+headline as read 2026-11-16) states that **nine of the 16 spec rows of
+`spec/usb2-phy.md` §6 have a committed PASS record at schematic level
+(§6-04…§6-11 and §6-14), and none has post-layout evidence**; seven rows
+read `NO EVIDENCE`. So the rows that stay grey below stay grey because the
+evidence is schematic-level, uncited, or of a kind the item does not accept —
+not because the analog partition is empty. A grader that painted the physical
+items green off schematic-level records would be lying.
 
 | Item (partition) | Verdict | Why — and what would change it |
 |---|---|---|
-| 1 — Design sources (analog) | `unmet` / `no_evidence` | No analog content exists in this repo (#40); when the port issues (#110 to #113) land schematics/netlists here, cite them. |
-| 1 — Design sources (digital) | `unmet` / `no_evidence` | The real UTMI RTL is committed (`rtl/usb_*.v`) and has now been **synthesized, and only synthesized**: `design/netlist/usb_utmi_top.v` (943 `sky130_fd_sc_hd` cells, 310 flip-flops) with a synthesis-only record under `flow/utmi-top/records/` (`design.anchors_design_claim: true`; stages 2-6 declared `not_run`) — issue #104. This row **stays uncited on purpose**: the honest citation for item 1 is the artifact-anchored envelope from klayout-tools#2718, which is on klayout-tools `main` but not in a released wheel, and [`toolchain.json`](toolchain.json) pins the grader to a released wheel; the `klt synthesize` envelope and the stub's envelopes are deliberately **not** cited for it. The synthesis also found a combinational loop in `rtl/usb_rx_cdc.v` (`klt synthesize` exits 3; disclosed in the record), and the gate-level re-run of `verification/test_usb_utmi_top.py` passes 25/26 (the failure is a white-box peek at an optimised-away net). What changes this: a release carrying klayout-tools#2718 (re-check the released grader's capabilities first), then cite the netlist per that mechanism. |
-| 2 — Layout (analog) | `unmet` / `no_evidence` | No analog layout exists (#40). |
+| 1 — Design sources (analog) | **`met`** | klt 0.10.0 binds the five xschem leaf schematics, their five derived SPICE netlists and the inventory. All 15 producer checks passed. For each leaf, `design/check_netlist.py` re-exported the schematic using the pinned sky130A PDK and compared device, node and parameter text after normalizing export headers and line wrapping. This covers source freshness. The PLL is consumed by pinned reference in `reuse.lock.json` and the squelch detector awaits DR-0003 Decision 2. [Evidence](evidence/item-1-analog-sources.json) · [Inventory](inventory/item-1-analog-sources.json) · [Refresh procedure](#refresh-the-item-1-attestations) |
+| 1 — Design sources (digital) | **`met`** | klt 0.10.0 binds the 12 RTL files, synthesis request, derived gate-level netlist and inventory. All 15 producer checks passed. The synthesis freshness check verified the RTL and Liberty hashes, synthesis settings and committed netlist bytes against the recorded synthesis report. This is the cheap-mode source check. Timing closure and a fresh Yosys run are outside its scope. [Evidence](evidence/item-1-digital-sources.json) · [Inventory](inventory/item-1-digital-sources.json) · [Refresh procedure](#refresh-the-item-1-attestations) |
+| 2 — Layout (analog) | **`met`** | Cites [`evidence/item-2-analog-layout.json`](evidence/item-2-analog-layout.json) under `"2.analog"`: an artifact-anchored generic envelope (`t1_item: 2`) pinning [`inventory/item-2-analog-layout.json`](inventory/item-2-analog-layout.json), which lists the committed GDS of each leaf (`differential_driver`, `differential_receiver`, `dplus_pullup`, `se_receiver_dm`, `se_receiver_dp`) and its generator `layout/analog/<leaf>/gen.py`, each with its sha256. This is the form used for a set of layouts because, as observed under klt 0.8.0, item 2 takes one citation and a list of native envelopes was `invalid_evidence`; that "only form" claim was not re-probed under 0.9.1, 0.9.2 or the pinned 0.10.0 (which take per-cell lists for items 3 and 4), so it is a dated 0.8.0 observation, not a standing fact. **Disclosed, not omitted:** it asserts the streams and generators are committed and current; the *reproducibly generated* half rests on each leaf's `flow/analog-layout-<leaf>/records/` entry (`reproducibility.regenerated_identical: true`), which the grader does not re-run (the envelope carries no regeneration claim); the `signoff` job of `.github/workflows/ci.yml` does re-run the check, globbing `layout/analog/*/gen.py --check` under the same pinned grader (issue #363). **Not in the partition's in-tree layout:** the PLL (a pinned reference to `2AMLogic/sky130-pll`, `reuse.lock.json`) and the squelch detector (undecided, DR-0003 Decision 2 pending ratification) have no layout here, and neither is cited. Items 3, 4 and 11 below cover the five leaves only, not a placed-and-routed PHY top. `check.py` re-hashes every listed file, so a one-byte GDS change fails the gate. |
 | 2 — Layout (digital) | `unmet` / `no_evidence` | `layout/utmi_stub.gds` is the stub's output, not the block's; nothing to cite for the real datapath until it is routed. |
-| 3 — DRC clean (both) | `unmet` / `no_evidence` | The only committed `klt drc` envelopes are the smoke-utmi_stub sweep's six (`flow/smoke-utmi_stub/artifacts/*/drc-report.json`) — real evidence about the *toolchain*, explicitly **not** about the block, so they are deliberately uncited. What changes this: a DRC report against the real UTMI layout when it exists, cited with a `content_hash` pin. |
-| 4 — LVS clean (both) | `unmet` / `no_evidence` | Same shape as item 3: six stub LVS reports exist (`…/lvs-report.json`), none of which anchor a design claim. (They also carry the disclosed VGND↔TXREADY correspondence artifact, #66/#69 — one more reason not to paint the block's row green with them.) |
-| 5 — Full corner verification (analog) | `unmet` / `no_evidence` | No analog design exists to simulate (#40). |
+| 3 — DRC clean (analog) | **`met`** | The manifest cites, under `"3.analog"`, the `drc-report.json` of the latest frozen record of each leaf (`flow/analog-layout-<leaf>/artifacts/<record>/`): all five read `status: clean`, `violation_count: 0`, deck `sky130`. **As graded by klt 0.9.2 and the pinned 0.10.0 the item is `met`:** the wheel carries upstream klayout-tools#5044 (per-cell envelope sets for items 2-4, closed 2026-11-06), so the five-citation list grades member-by-member — `members_covered: 5/5`, every citation `met`, `input_verified: true` — where 0.9.1 and earlier accepted one native envelope for item 3 and rendered the same list `invalid_evidence` for its shape (probe then: citing a single leaf's report alone graded `met`, but one leaf is not the partition, so that was deliberately not committed). The 0.9.2 re-pin first passed the previous five reports. The five DRC reports frozen alongside the curated LVS comparisons also pass. **Coverage gaps are the envelopes' own and are not hidden by `met`:** each report's `coverage` block lists layers in the stream without rules (e.g. `66/13`, `68/5`, `70/5` for `se_receiver_dm`), skipped rules and unmodeled deck rules; read them in the cited reports — `met` means five clean runs against the sky130 deck, not that the deck covers every layer drawn. **Not in the partition's in-tree layout:** the PLL (a pinned reference to `2AMLogic/sky130-pll`, `reuse.lock.json`) and the squelch detector (undecided, DR-0003 Decision 2 pending ratification) have no layout here, and neither is cited. Items 3, 4 and 11 below cover the five leaves only, not a placed-and-routed PHY top. `check.py` re-hashes each cited leaf GDS against the envelope's recorded `content_hash`. |
+| 3 — DRC clean (digital) | `unmet` / `no_evidence` | The only committed `klt drc` envelopes for the digital side are the smoke-utmi_stub sweep's six (`flow/smoke-utmi_stub/artifacts/*/drc-report.json`) — real evidence about the *toolchain*, explicitly **not** about the block, so they are deliberately uncited. What changes this: a DRC report against the real UTMI layout when it exists. |
+| 4 — LVS clean (analog) | **`met`** | The five cited `lvs-curated-report.json` files compare the latest leaf GDS against the original design SPICE, with 5 V MOS flavour, parallel fingers and passive geometry checked. All five leaves match with complete device counts (driver 80/80, differential receiver 11/11, both single-ended receivers 13/13, D+ pull-up 20/20). The #406 repair moved one grid-aligned U-turn in the shared `gen_common.xhigh_resistor` serpentine, so the driver's XRB draws exactly 30.00 µm and each receiver XRBIAS exactly 140.00 µm at the 1.41 µm width (the pre-repair streams extracted 30.01/139.98 µm). The matching PDK runset reports remain frozen alongside the curated reports. [Per-leaf counts and parameter coverage](../layout/analog/README.md#curated-lvs-by-leaf) · [Chip #406](https://github.com/2AMLogic/sky130-usb2-phy/issues/406) |
+| 4 — LVS clean (digital) | `unmet` / `no_evidence` | Same shape as the digital half of item 3: six stub LVS reports exist (`…/lvs-report.json`), none of which anchor a design claim. (They also carry the disclosed VGND↔TXREADY correspondence artifact, #66/#69 — one more reason not to paint the block's row green with them.) |
+| 5 — Full corner verification (analog) | `unmet` / `partial_coverage` | **Every cited row is now backed by a limit-carrying envelope (moved 2026-12-07 by #458, #401 Part B, under the pinned klt 0.10.0).** The manifest declares `spec_rows."5.analog"` = all sixteen rows of the spec's section 6 analog table (from [`spec/analog-rows.json`](spec/analog-rows.json), which `check.py` re-hashes against the spec markdown) and cites, per covered row, the 45-point `klt sim` record whose request carried `limits` generated from that row table: `driver-static` (`6-04`, `6-05`, `6-08`), `driver-signal-quality` (`6-06`, `6-07`), `diff-receiver-sensitivity` (`6-09`, `6-10`), `se-receiver-dp-thresholds` and `se-receiver-dm-thresholds` (`6-11`), `dplus-pullup-tolerance` (`6-14`) — nine rows cited, all **schematic-level** records (each names a `design/netlist/*.spice` netlist; no layout, no parasitics). **As graded:** all six citations `met`, `failed_rows` empty, `uncovered_rows` empty; the item stays `unmet` as `partial_coverage` because the seven other rows are declared gaps. **The citations are store-pinned** ([`evidence/item5-corner-envelopes/`](evidence/item5-corner-envelopes/); its README is the provenance record): each `report.json` is committed as the stored bytes under `signoff/evidence/` — not at the `sim/<bench>/corners/<record>/` path the 2026-10-20 citations used, because `scripts/check_artifact_manifests.py` refuses a stored object committed under its own run directory — read by the grader from git, and bound by `check.py` to the sha256 its committed `manifests/artifacts/*.manifest.json` records for it, so a hand-edited verdict cannot pose as the stored one and `--regen` does not absorb it. The `content_hash` pin is the report's own recorded `provenance.input.content_hash` (the netlist the run simulated), the field the grader compares; the earlier citations pinned the report file's sha256, which the grader renders `stale_evidence` on a limit-carrying report and accepted before only because a zero-limit report is refused as `no_limits_checked` before any pin is compared. `check.py` resolves that pin through one function for both verification and `--regen` (`item5_corner_pin`), so a citation whose store entry does not resolve fails the gate with its stale pin left untouched (negative controls in [`tests/`](tests/)). **Limit-bearing measurements per record** (every one passing at all 45 corners; envelope and harness verdicts agree 45/0 on every mapped measurement): `driver-static` ([`20261120-231636-18ee366`](../sim/driver-static/records/20261120-231636-18ee366.md)) — VOH/VOL 2.8-3.6 V / 0.0-0.3 V (`6-04`), output resistance 28-44 ohm (`6-05`); `driver-signal-quality` ([`20261122-153200-e260498`](../sim/driver-signal-quality/records/20261122-153200-e260498.md)) — rise/fall 4-20 ns and rise/fall matching within 0.9-1.1 (`6-06`), crossover 1.3-2.0 V (`6-07`); `diff-receiver-sensitivity` ([`20261123-010210-c05f5e3`](../sim/diff-receiver-sensitivity/records/20261123-010210-c05f5e3.md)) — the input-referred differential threshold within ±0.2 V at each of `6-10`'s three common-mode conditions, 0.8 / 1.65 / 2.5 V (`6-09`; row `6-10` carries no number, so it is evidenced by those limits holding at every condition); `se-receiver-dp-thresholds` ([`20261123-021027-1a917d6`](../sim/se-receiver-dp-thresholds/records/20261123-021027-1a917d6.md)) and `se-receiver-dm-thresholds` ([`20261123-021301-1a917d6`](../sim/se-receiver-dm-thresholds/records/20261123-021301-1a917d6.md)) — switching threshold inside 0.8-2.0 V (`6-11`); `dplus-pullup-tolerance` ([`20261123-021530-1a917d6`](../sim/dplus-pullup-tolerance/records/20261123-021530-1a917d6.md)) — `r_c00_ohm` >= 1425 ohm, `r_c15_ohm` <= 1575 ohm (`6-14`). **Two disclosed limits on what the credit rests for**, neither of which the grader can see. **`6-14` proves spanning, not the existential:** the two bounds are one-sided reachability bounds on the extreme trim codes, so a ladder straddling the window with no code inside passes both; the in-window count (`n_in_window >= 1`) is the harness trim analysis's, in the record (option 1 of #458 — cited as-is with the limitation stated; `sim/tests/test_dplus_pullup.py::test_straddling_ladder_with_no_code_inside_fails_via_the_existential` pins that the harness still fails such a ladder). **`6-08`'s check is the record's harness cross-check, not an envelope limit:** the drive-enable / OE truth table (16 data × enable cells per line, 45 corners) is graded by the harness's functional bounds as engineering criteria, since the interface row has no ratified numeric limit, so the envelope carries no `6-08` bound; the citation asserts the row from the record that measures it, as the 2026-10-20 citation did. **Recorded as-is, nothing relaxed:** covering a row is not signing it off, and the item reads `met` only once every declared row is covered by passing citations. **Declared gaps (reasons in the manifest):** 6-01/6-02/6-03 — PLL rows, consumed by pinned reference to `sky130-pll`, never designed here (DR-0003 Decision 1); 6-12/6-13 — squelch, no source block exists (DR-0003 Decision 2 pending ratification); 6-15 — downstream port pull-downs, a host-side load (DR-0003 Decision 3 pending ratification); 6-16 — pull-up control interface, a digital-side element (only the analog side of 6-08 is claimed here; the digital side is `signoff/spec/digital-rows.json`'s). **What would change it:** ratified decisions on the four gap groups and the evidence they call for — no citation change moves this row further. The supplemental 225-point resistor-set records are deliberately uncited (DR-0005 unratified, and they carry the same zero-limits shape). **History:** #280 declared the row set against the zero-limit 2026-10-20 records (`no_limits_checked`); #401 Part A re-ran all six benches with limits; #458 Part B is the citation, which waited for a released grader that takes a store-pinned shape (klayout-tools#5963, klt 0.10.0). |
 | 5 — Full corner verification (digital) | `unmet` / `no_evidence` | The cocotb suites (`verification/test_usb_*.py`) are bit-exact **pre-layout functional** verification, run at a single nominal zero-delay model — no multi-corner STA has ever run on the real RTL; the only six-corner `klt sta` reports in the tree are the stub's. Item 5 asks for the corner matrix against a ratified spec; when the real datapath is synthesized and timed across the six committed corners (`spec/decision-records/0001-…`, mirrored in `flow/corners.json`), cite the `klt sta` and `klt functional-verification` envelopes here. What exists today is honestly *less* than the row requires, so the row stays grey. |
-| 6 — Monte Carlo evidence (both) | `unmet` / `no_evidence` | **Stated explicitly, as the checklist demands:** this block's ratified spec has **no statistical spec row** — the frequency-tolerance/jitter requirements of `spec/usb2-phy.md` and decision record 0001 are deterministic PVT-corner bounds, not accuracy/offset/matching rows, so no Monte-Carlo (`klt yield`) evidence applies today. There is equally no `klt yield` report to cite. |
-| 7 — Post-layout verification (analog) | `unmet` / `no_evidence` | No analog layout exists to post-layout-verify (#40). |
+| 6 — Monte Carlo evidence (analog) | `unmet` / `check_failed` | **Every declared row is now covered; four cited reports fail on their own record (moved 2026-12-07 by #331, under the pinned klt 0.10.0).** The analog partition has statistical spec rows, named in `spec/usb2-phy.md` section 6: *Rise/fall time* (matching part) and *Output signal crossover voltage* (row `6-06`), *Differential input sensitivity* (\|(D+) − (D−)\| > 200 mV; offset-limited; `6-09`), *Single-ended receiver thresholds* (VIH > 2.0 V, VIL < 0.8 V; `docs/porting-plan.md` states it as a threshold window under mismatch; `6-11`) and *FS device D+ pull-up* (`6-14`). The manifest declares `spec_rows."6.analog"` = those four rows (from `spec/analog-statistical-rows.json`, which `check.py` re-hashes against the spec) and cites sixteen `*.yield.json` reports against them, each from a local-mismatch campaign with seed 166, n = 400 per corner, confidence 0.95 and target yield 0.99, graded by `klt yield`. **As graded:** `uncovered_rows` is empty and `failed_rows` is empty — a row is asserted by any passing citation — while `failed_citations` names four reports, so the item reads `unmet` / `check_failed`; `t1_met_count` is unaffected (it was already unmet). Every pin verifies (`content_hash_pin: verified`). **The citations, and what the grader says about each.** Rows `6-09` and `6-11`: the six receiver reports of [`evidence/20261120-190153-4bdccc4-item6-rx-not-applicable/`](evidence/20261120-190153-4bdccc4-item6-rx-not-applicable/) (its README is the derivation record), all `met` with `input_verified: true` — the October campaigns' committed samples, unchanged, with the per-measurement `{"not_applicable": true, "reason": …}` negative-control declaration that [klayout-tools#4523](https://github.com/2AMLogic/klayout-tools/issues/4523) shipped: ten measurement instances declare a one-sided defect (the differential `rxd_p200_*`, where the control's +0.25 V `skew_v` offset adds to the +200 mV stimulus and only raises RXD at VDIFF = +200 mV; and the single-ended `rxd_low_max_v`, where the control's R2 14→60 divider skew raises VREF past VIH and only keeps RXD low over 0–0.8 V), every other control `detected` (#402, 2026-11-20; the October campaign directories and records are append-only, untouched and uncited). Row `6-06`: the eight driver rise/fall-matching and crossover reports of [`evidence/item6-driver-pullup-store-pinned/`](evidence/item6-driver-pullup-store-pinned/) (its README is the provenance record), and row `6-14`: its two D+ pull-up reports. Those ten are **store-pinned** citations, the shape [klayout-tools#5963](https://github.com/2AMLogic/klayout-tools/issues/5963) settled and the first released in klt 0.10.0: the small report is committed and the grader reads the verdict from it, while the Monte Carlo samples document stays in the fleet artifact store and is pinned through the sha256 its committed `manifests/artifacts/*.manifest.json` records for it (`content_hash_basis: artifact_manifest`, `input_verified: null` — the samples bytes are not re-hashed; `klt artifact get`/`verify` remains the byte-level check, and each committed report was fetched under the pinned wheel and is re-hashed against its store entry by `check.py` on every run). **Graded result per driver corner** (newest complete record per corner; `match` = four rise/fall ratios within 0.9–1.1, `xover` = `vcross_rise_v` and `vcross_fall_v` within 1.3–2.0 V): `tt` ([`20261115-040553-f76df63`](../sim/driver-matching-mismatch/records/20261115-040553-f76df63.md)) — match `met`, xover `met`, all yields 1.0, controls `detected`. `sf40v36` ([`20261115-064022-f76df63`](../sim/driver-matching-mismatch/records/20261115-064022-f76df63.md)) — match `unmet` / `check_failed`: 11–13 % of samples' ratios leave the 0.9–1.1 window (empirical yield 0.8725–0.895 against 0.99); xover `unmet` / `negative_control_not_detected`: both measurements yield 1.0 but the 180 ohm crossover control is `not_detected` at this corner. `fs100v30` ([`20261115-141134-38bdad2`](../sim/driver-matching-mismatch/records/20261115-141134-38bdad2.md)) — match `unmet` / `check_failed`: 3–4 of 400 samples per ratio cross the 0.9 lower bound (empirical yield 0.99–0.9925; the deterministic record's thinnest low-side margin 0.9278 does not survive mismatch here); xover `met`, yield 1.0. `fs100v36` ([`20261115-172039-45b6298`](../sim/driver-matching-mismatch/records/20261115-172039-45b6298.md)) — match `met`, all four ratios yield 1.0; xover `unmet` / `check_failed`: empirical yield 0.6675 / 0.655 against 0.99 with the 180 ohm crossover control `not_detected` at 3.6 V. **Graded result for the pull-up** (record [`20261029-123112-2573ff3`](../sim/dplus-pullup-mismatch/records/20261029-123112-2573ff3.md); MOS mismatch from the PDK plus an assumed ladder-resistor spread, since the pinned PDK has no mismatch model for `res_generic_po`): `pu-tt` and `pu-binding` (ff / 100 C / 3.3 V) both `met` — `best_err_ohm` ≤ 75 and `n_in_window` ≥ 1 at yield 1.0, sample size `sufficient`, controls `detected`. **Recorded as-is, nothing relaxed:** the four failures are the campaign records' own FAIL verdicts, cited as evidence of failure; covering a row is not passing it, and the item reads `met` only once every declared row is covered by passing citations. No fleet rerun, seed, sample count, control or limit changed under #331, and the sf40v36 crossover-control question stays with #307. **What would change it:** a passing record for each failing corner, which is design work with its own issue per corner — not a citation change. **History:** #224 declared the row set and the six October receiver citations (closed 2026-10-28); #402's re-derivation replaced those six (2026-11-20) and emptied `failed_rows`; #223 was closed 2026-11-16 after decomposition into #268 and one issue per corner (#269, #271, #272, #273), all landed — the corners ran, and #331 is the citation that waited for the grader. The superseded driver records `…150101-45b6298` (preceded by `…172039-45b6298`) and `…123039-38bdad2` (lists no yield reports) are deliberately not cited. |
+| 6 — Monte Carlo evidence (digital) | `not_applicable` | The ratified spec's digital-partition rows are bit-exact protocol rows, structural declarations or corner-bounded timing rows; none is statistical. [`spec/digital-rows.json`](spec/digital-rows.json) lists the 10 rows (spec sections 2 to 6) with the hash of `spec/usb2-phy.md` they were read from, and [`evidence/item-6-digital-not-applicable.json`](evidence/item-6-digital-not-applicable.json) gives each row's class and reason. Both are cited as `"6.digital"` `not_applicable` evidence (klayout-tools#2865), never `met`, and `check.py` re-hashes the markdown, so editing the spec fails the gate until the rows are re-accounted. **Excluded, with reasons in the rows file:** every row owned by the analog partition or the PLL, including the PLL output jitter (a random-process bound, so it is *not* a digital row and sits with the analog partition under #40), the 3.3 V I/O rail, and all driver, receiver, squelch, pull-up and pull-down electrical rows. |
+| 7 — Post-layout verification (analog) | `unmet` / `no_evidence` | The first `klt pex` report on a leaf now exists: [`sim/diff-receiver-pex/records/20261115-051001-f76df63.md`](../sim/diff-receiver-pex/records/20261115-051001-f76df63.md) re-runs the committed differential-receiver sensitivity bench on the extracted netlist of the committed leaf layout at `tt` and at `sf_100c_3.00v` (the binding corner of the 45-point schematic record `20261020-172719-ca4a45a` it gates on), with the schematic leg verified to reproduce the committed record's values (36/36 rows, exact equality), every device body biased (`body_bias.status: "biased"` — the drawn guard rings tie every body; the comparison is not invalidated), one device-representation divergence disclosed (`model_mismatch`: the bias resistor re-expressed as generic `sky130_fd_pr__res_xhigh_po` with measured `l=139.98` where the schematic writes `res_xhigh_po_1p41 L=140`), and all 36 delta rows passing — `vth_cm2p50_v` shifts −19.4 % at the binding corner (−75.97 mV → −90.72 mV), keeping 109 mV of the ±200 mV bound. **Deliberately uncited, so the row stays `unmet` / `no_evidence`:** the partition is five leaves and the citation must cover all five; citing a subset would claim post-layout verification leaves that do not have it. Three more leaves now carry committed `klt pex` two-corner records (#403, same method): [`se-receiver-dp-pex/records/20261121-001320-3190eab.md`](../sim/se-receiver-dp-pex/records/20261121-001320-3190eab.md) and [`se-receiver-dm-pex/records/20261121-001624-3190eab.md`](../sim/se-receiver-dm-pex/records/20261121-001624-3190eab.md) (both PASS: schematic legs reproduce their 225-point resistor-set records exactly, 14/14 rows each; the crossing moves −1.1 mV at tt and +0.1 mV at the binding `ff_lh_100c_3.00v` corner, `body_bias.status: "biased"`, the `res_xhigh_po_1p41` → generic re-expression disclosed on all three resistors per leaf, and the one non-portable measurement — the internal-node `vref_v` sanity probe — dropped with the gap filed as 2AMLogic/klayout-tools#6990), and the pull-up's [`dplus-pullup-pex/records/20261121-001916-3190eab.md`](../sim/dplus-pullup-pex/records/20261121-001916-3190eab.md) — a **FAIL** record (schematic leg 52/52, but the committed layout's contacted poly heads added ~1.6–2.1 kΩ per ladder-node stub, so no trim code reached the ratified [1425, 1575] Ω window post-layout; best code 15 at 3720.78 Ω at tt, 4006.35 Ω at `fs_hl_100c_3.00v`) — **superseded 2026-11-21 by the PASS record [`dplus-pullup-pex/records/20261121-055239-432e375.md`](../sim/dplus-pullup-pex/records/20261121-055239-432e375.md)** from the #414 layout iteration: the reworked leaf (vertical ladder spine through the switch row, interleaved switch groups, two-row square li1 contacts) measures 0.2–4.3 Ω per ladder-node head stub in the extracted netlist, so tt's best code 8 lands at 1492.74 Ω and fs_hl's best code 14 at 1477.96 Ω (that GDS then failed Magic DRC review on PR #417 — `diff/tap.19`, `poly.9`, `licon.7` — so it is itself **superseded by [`dplus-pullup-pex/records/20261124-011843-274376a.md`](../sim/dplus-pullup-pex/records/20261124-011843-274376a.md)**, the same two-corner bench re-run on the DRC-repaired layout: tt best code 8 at 1492.80 Ω, fs_hl best code 14 at 1478.02 Ω, 52/52 rows passing; the 0.2–4.3 Ω stub figures above belong to the earlier extraction and were not re-tabulated) — inside the window at both corners, schematic leg 52/52, D+ off-voltage ≤ 0.8 V; spec and bench unchanged. What changes this row: the `differential_driver` leaf (#404), then one honest citation covering all five leaves with passing post-layout evidence. |
 | 7 — Post-layout verification (digital) | `unmet` / `no_evidence` | The only post-layout functional record in the tree (`20260919-001148-0f7636d-…`) re-verifies the *stub* against its post-PDN netlist — `design.anchors_design_claim: false`. Item 7 for the real datapath needs an SDF-annotated `klt functional-verification` run over its (not-yet-existing) post-route netlist, or a `klt pex` report — and a citable `pex` envelope, per item 7's own kind restriction. |
-| 8 — Characterization report (both) | **`met`** | Cites [`evidence/characterization-report.json`](evidence/characterization-report.json) — a hand-rolled `kind: generic` envelope (the one item this wrapper shape is allowed to satisfy) wrapping the committed, current [`docs/characterization.md`](../docs/characterization.md), with the envelope's `provenance.input.content_hash` pinning that file (sha256 `9ef3d0ed…`) and the manifest citing the same pin. Both partition rows read from the one bare `"8"` key (the doc's mixed-signal guidance: one citation, both partitions' rows). **Disclosed, not omitted:** the characterization report's own headline is that zero spec rows have design-anchored evidence — its per-row content is an honest `NO EVIDENCE` verdict, not measured performance. The envelope asserts the item 8 *artifact* exists, is committed and current — it does **not** assert that any spec row is characterized, measured, or passing. |
-| 9 — Testbenches shipped (both) | `unmet` / `no_evidence` | **Uncited on purpose.** The committed cocotb suites (`verification/`, cold-start documented in [`verification/README.md`](../verification/README.md) and `docs/environment-setup.md`; PDK revision pinned in `docs/baseline.md`) are human-auditable evidence this row's *content* is satisfied — but item 9 has no `klt` verb behind it, the grader cannot check topical relevance of *any* passing envelope cited here, and minting a hand-rolled wrapper to turn the row green is exactly the failure mode this manifest exists to prevent. If a future `klt` release adds a testbench-shipping evidence kind, cite it then. |
-| 10 — Repo hygiene (both) | `unmet` / `no_evidence` | **Uncited on purpose, same reason as item 9.** Human-audited: README states the block and its spec table and how to reproduce results; Apache-2.0 LICENSE; CI (`.github/workflows/ci.yml`) runs the verification suite and the flow evidence lint on every PR and push — and, from this PR, the `signoff` freshness job that re-grades this very directory. |
-| 11 — Power delivery, structural (analog) | `unmet` / `no_evidence` | New upstream item (klayout-tools#2025); it renders a row here because the vendored checklist supplies the 11-item skeleton (see [`toolchain.json`](toolchain.json)). This repo has **no `klt erc` supply spec or report for the block** — companion issue [#72](https://github.com/2AMLogic/sky130-usb2-phy/issues/72) lands the stub's artifact pair, which anchors no design claim and would not make *this* row citable anyway; the real UTMI/PHY layout does not exist yet. What changes this: an `erc`+`lvs` citation chain per the analog column, against a real layout. |
+| 8 — Characterization report (both) | **`met`** | Cites [`evidence/characterization-report.json`](evidence/characterization-report.json) — a hand-rolled `kind: generic` envelope (the one item this wrapper shape is allowed to satisfy) wrapping the committed, current [`docs/characterization.md`](../docs/characterization.md), with the envelope's `provenance.input.content_hash` pinning that file (sha256 `55242b39…`) and the manifest citing the same pin. Both partition rows read from the one bare `"8"` key (the doc's mixed-signal guidance: one citation, both partitions' rows). **Disclosed, not omitted:** the characterization report's own headline (as read 2026-11-16) is that nine of the 16 spec rows hold a committed PASS record at schematic level, none holds post-layout evidence, and the remaining seven read `NO EVIDENCE` — its per-row content is schematic-level or absent evidence, not measured performance. The envelope asserts the item 8 *artifact* exists, is committed and current — it does **not** assert that any spec row is characterized, measured, or passing. |
+| 9 — Testbenches shipped (both) | **`met`** | Cites [`evidence/item-9-testbenches.json`](evidence/item-9-testbenches.json), an artifact-anchored generic envelope (`t1_item: 9`) pinning [`inventory/item-9-testbenches.json`](inventory/item-9-testbenches.json): every suite in `verification/` (6 cocotb suites with their `klt functional-verification` requests, plus the pytest protocol model) and every analog testbench under `sim/*/testbench/` (9), each with the cold-start invocation from [`verification/README.md`](../verification/README.md) or [`sim/README.md`](../sim/README.md) and the pinned PDK revision (`docs/baseline.md`). **Disclosed, not omitted:** this asserts the testbenches are committed, inventoried and current — it does **not** assert that any of them passes; the pass/fail record is the CI `check-ci` job and the `sim/` records. The grader re-hashes the inventory only; `check.py` re-hashes every listed file and fails if a `verification/test_*.py`, `verification/request-*.json` or `sim/*/testbench/` file is not listed. |
+| 10 — Repo hygiene (both) | **`met`** | Cites [`evidence/item-10-hygiene.json`](evidence/item-10-hygiene.json), an artifact-anchored generic envelope (`t1_item: 10`) pinning [`inventory/item-10-hygiene.json`](inventory/item-10-hygiene.json): `README.md` (block statement, spec table, reproduction), the Apache-2.0 `LICENSE`, `.github/workflows/ci.yml`, and the CI commands that keep the harness and evidence formats valid (`npm run check:ci`, `npm run lint`, `python3 signoff/check.py`). Each command's members are its entry point and pin record (`.github/scripts/lint.sh`, `scripts/check-ci.sh`, `package.json`, `signoff/toolchain.json`), plus the sim-side lint source (`sim/check_records.py`, `sim/harness/append_only.py`), whose forced re-read caught the shared-module move in `f1fd9f22`. The gate's own source (`signoff/check.py`) and `flow/check_records.py` are deliberately **not** members (operator ruling 2026-12-06 on [#526](https://github.com/2AMLogic/sky130-usb2-phy/issues/526), option a): across the item-10 re-pins of 2026-10-17 to 2026-12-04 the two moved 16 and 9 times, 9 and 4 of those as the only change (counted 2026-12-07 with `git log --no-merges`), each owing a `--regen` under the pinned grader. The same disclosure as item 9 applies: it attests the artifacts exist and are current, not that CI is green. Because the README and the workflow are inventoried, editing either needs `python3 signoff/check.py --regen`; editing `signoff/check.py` or `flow/check_records.py` no longer does — CI still runs both lints and the gate on every PR, and `--pins-only` still re-hashes the nine remaining members. |
+| 11 — Power delivery, structural (analog) | `unmet` / `substrate_isolation_undecidable` | Each leaf cites its latest ERC supply report alongside the curated LVS report used for item 4. klt 0.10.0 grades all five pairs and reports the same reason on each. Each ERC report records one VDD island, one VSS island and zero findings. All five LVS reports match. The ERC specs assert `well_complement_of: [nwell]` for the substrate tie. To decide isolation the grader needs a deck/PDK family that lets ERC measure the isolation layers, or explicit `ties[].isolation_boxes` in the ERC spec. [Graded pairs](signoff-report.json) · [LVS repair #406](https://github.com/2AMLogic/sky130-usb2-phy/issues/406) |
 | 11 — Power delivery, structural (digital) | `unmet` / `no_evidence` | Same row, digital partition: needs the `place-and-route` + `erc` + `lvs` citation chain over a genuinely-routed real datapath (`power.pdn: true`, `power_connectivity.status: "match"`), none of which exists for the block. |
 
-Items 1, 2, 9 and 10 are uncited by deliberate choice, and items 3, 4, 5, 7
-and 11 are uncited because the only envelopes that exist for them describe
-the smoke-utmi_stub experiment — which by its own convention anchors no
-design claim. In both cases the uncited row is the honest machine-readable
-statement: *no check backs this claim*, which is what `klt signoff` renders,
-with a `reason`, instead of guessing.
+**What is uncited, read off the manifest and not off this prose.** `jq -r
+'.evidence | keys[]' signoff/block-manifest.json` (2026-11-16) returns
+`1.analog`, `1.digital`, `2.analog`, `3.analog`, `4.analog`, `5.analog`,
+`6.analog`, `6.digital`, `8`, `9`, `10`, `11.analog` — so 7 of the 22 rows
+carry no citation at all, in two groups:
 
-**2 of 22 is a lower number than the #29 hand-read's "1/10 pass (1 N/A)", and
+- **The digital halves of items 2, 3, 4, 5 and 11** — uncited by deliberate
+  choice for 2, 3, 4 and 11: the only envelopes that exist for them describe
+  the `smoke-utmi_stub` experiment, which by its own convention
+  (`design.anchors_design_claim: false`) anchors no design claim, so citing
+  them would paint the block's rows with the toolchain's result. Item
+  5 (digital) has no citable envelope at all — no multi-corner STA has ever
+  run on the real RTL (its row above). What changes all of them is a
+  genuinely placed-and-routed, timed `usb_utmi_top`.
+- **Both halves of item 7** — the one design-anchored record each side has
+  is not citable for the partition: on the analog side the
+  differential-receiver `klt pex` report covers one leaf of five, and one
+  leaf is not the partition; on the digital side the only post-layout record
+  is the stub's (see the rows above).
+
+An uncited row is the honest machine-readable statement — *no check backs
+this claim* — which is what `klt signoff` renders, with a `reason`, instead
+of guessing. **Uncited is not the only route to `unmet`:** items 5 and
+11 (analog) are *cited and still `unmet`* — on declared gaps, with every
+cited row backed by a passing limit-carrying envelope (item 5, since #458),
+and on the substrate-isolation grading requirement (item 11, whose
+curated LVS now matches after #406). Read each row's `reason` rather than
+inferring one from this list.
+
+**11 of 22 is a different number from the #29 hand-read's "1/10 pass (1 N/A)", and
 both are honest reads of different questions.** The hand-read asked "does
 this repo contain the artifact the item describes?" — and for item 9 it
-largely does. The manifest asks "is there a passing, fresh, machine-readable
+does. The manifest asks "is there a passing, fresh, machine-readable
 envelope of the kind this item accepts?" — and the second question is the one
 a downstream consumer (or the fleet roll-up) can actually verify without
 taking this repo's word for it. Where this README and `signoff-report.json`
@@ -98,36 +150,243 @@ disagree, the report wins and this prose is the thing that is wrong.
 
 ## What the grader cannot check
 
-`klt signoff` compares a citation's manifest pin against *the envelope's own
-recorded hash*; it never re-opens the underlying artifact, so two
-hand-written hashes agreeing with each other proves nothing. For the generic
-wrapper that is the only citation today, `check.py` closes that hole itself:
-it re-hashes `docs/characterization.md` on every run and fails if the
-envelope's pin has drifted (verified by negative control — a one-line
-mutation of the report fails the gate with the re-pin instructions). Two more
-gaps are deliberate disclosures rather than silent assumptions:
+For item 1, klt verifies the bound input set at grading time. The
+grader-free check also hashes the inventory and every source and derived
+file, verifies the producer's recorded hashes and checks the combined hash
+against the manifest pin. The PDK-dependent commands run when producing
+the attestations. For the hand-written envelopes, `check.py` re-hashes
+`docs/characterization.md` (item 8) and every file inventoried for items
+9 and 10. [Negative controls](tests/)
 
-- **Native-citation re-hashing.** When a future citation names a `klt
-  drc`/`lvs`/`pex` envelope, `check.py` must grow a repo-side re-hash of
-  the cited *input artifact* (the GDS/netlist) the way it re-hashes the
-  characterization report today — `klt` through 0.5.0 does not do this
-  itself (upstream: klayout-tools#2196).
+- **Native-citation re-hashing (closed).** `check_native_citations` re-hashes
+  the *input artifacts* behind the native `klt drc`/`lvs`/`erc` envelopes cited
+  for items 3, 4 and 11 -- each leaf GDS (all three kinds) and each LVS
+  reference netlist -- against the hashes the envelope recorded, and requires
+  every leaf to be cited once, from its latest `records/` entry. `klt` through
+  0.8.0 does not do this itself (upstream: klayout-tools#2196). Negative
+  controls in [`tests/`](tests/): a one-byte GDS change or an edited reference
+  netlist fails the gate.
+- **Store-pinned yield reports (closed).** For the ten driver and D+ pull-up
+  reports (item 6) the grader reads the verdict from the committed file and
+  takes the pin from the committed store manifest's recorded sha256 of the
+  samples entry; it re-hashes neither the report nor the samples, and
+  reports `input_verified: null` for them. `check_item6_analog` re-hashes
+  each committed report against its store manifest's recorded sha256, so a
+  hand-edited verdict cannot pose as the stored one — and `--regen` resolves
+  the pin through the same `item6_yield_pin`, so an edited report (or a
+  citation whose samples entry does not resolve) pins nothing: its stale pin
+  is left as written for the gate to fail on, instead of being silently
+  re-pinned from the store. Negative controls in [`tests/`](tests/): a
+  flipped `status` in a committed report fails the gate before and after
+  `--regen`, with its pin untouched; a stale pin on an intact citation is
+  repaired by `--regen`.
+- **Store-pinned corner reports (closed).** For the six item 5 reports the
+  grader reads both the verdict and the pin from the committed file — the
+  pin is the report's recorded `provenance.input.content_hash`, its
+  netlist's sha256, not the report file's own — and ignores the store
+  keys (`artifact_manifest` / `artifact_member`), which are `check.py`'s to
+  enforce: `check_item5_analog` re-hashes each committed report against its
+  store manifest's recorded sha256 before comparing the pin, so a
+  hand-edited verdict cannot pose as the stored one, and `--regen` resolves
+  the pin through the same `item5_corner_pin`, so a citation whose store
+  entry does not resolve keeps its stale pin and fails the gate instead of
+  being silently re-pinned. Negative controls in [`tests/`](tests/): a
+  nonexistent store member, a one-byte edit to a committed report, and a
+  stale pin each fail the gate; `--regen` repairs only the last.
 - **The grading build's identity.** `check.py` hard-fails unless the `klt`
-  on PATH is the pinned *released registry wheel* (`git_tag v0.5.0`,
+  on PATH is the pinned *released registry wheel* (`git_tag v0.10.0`,
   `is_release: true`), because same-version git snapshots have been
   observed to grade differently (klayout-tools#2216). This is why the CI
   job `pip install`s the pin instead of trusting whatever `klt` a runner
-  has.
+  has. A rejected grader stops the gate before any pin is refreshed or any
+  grading runs (see [How to re-run the grading](#how-to-re-run-the-grading)).
+
+## Refresh the item 1 attestations
+
+Run from the repo root with the pinned klt on `PATH`, xschem installed and
+`PDK_ROOT` pointing to the pinned sky130A installation. Use the wheel setup
+in [How to re-run the grading](#how-to-re-run-the-grading).
+
+The digital inventory runs `klt synthesize --check`. Its report names the
+original output under the ignored `flow/build/` directory. In a clean checkout,
+link the committed gate-level netlist at that path so klt checks its bytes
+against the report's `netlist_sha256`. If a synthesis run is present, check
+that its output matches the committed copy.
+
+```bash
+set -e
+report=$(jq -r '.derived[0].check.argv[-1]' signoff/inventory/item-1-digital-sources.json)
+run_netlist=$(jq -r '.netlist_path.path' "$report")
+netlist=design/netlist/usb_utmi_top.v
+if [ -e "$run_netlist" ]; then
+    cmp "$netlist" "$run_netlist"
+else
+    mkdir -p "$(dirname "$run_netlist")"
+    ln -s "$PWD/$netlist" "$run_netlist"
+fi
+for partition in analog digital; do
+    file="item-1-${partition}-sources.json"
+    klt signoff --attest 1 --inventory "signoff/inventory/$file" -o "signoff/evidence/$file"
+done
+```
+
+Copy each producer's printed `content_hash` into the matching `1.analog` or
+`1.digital` manifest entry. It binds the inventory and every source and
+derived file. Run `python3 signoff/check.py --regen` and then
+`python3 signoff/check.py` using the same pinned klt.
 
 ## How to re-run the grading
 
 `klt signoff --manifest` is PDK-free — it grades committed JSON envelopes,
-it does not run the gates — so grading runs anywhere:
+it does not run the gates — so grading runs anywhere. Provision the pinned
+wheel in a **throwaway venv**, not host-wide: shared/fleet workers forbid
+host-wide installs, and `uv venv` ships no `pip`, so `python -m pip` fails
+inside it — install via `uv pip --python`. Read the version from
+`signoff/toolchain.json` so this recipe survives every future re-pin. Two
+rules make the *same* `PATH` serve both the grading gate and every leg of
+`npm run check:all` (issue #338), and a third covers the hosts those two
+cannot (issue #349):
+
+- **Put only a `klt` symlink on `PATH` — never the venv's `bin/`.**
+  `check.py` resolves the grader through `shutil.which("klt")`, so the
+  pinned grader must resolve first on `PATH` — skipping the venv
+  entirely fails leg 2's grader-identity check. But the pytest legs of
+  `check:all` (`signoff/tests`, the lint self-tests, and leg 4's model
+  test at `scripts/check-ci.sh:12`) also run under the
+  `python3` that the *same* `PATH` selects, and prepending the venv's
+  `bin/` puts the venv's `python3` first. A venv provisioned for grading
+  alone would carry no pytest and fail at the first pytest leg, leg 1's
+  lint self-tests, reporting `pytest is not installed -- the lint's own
+  self-tests cannot run.` (leg 1 probes with `python3 -c "import pytest"`
+  and discards its stderr, so the interpreter's own `No module named
+  pytest` is not what surfaces there; that text is leg 3's form) — but
+  the `[functional-verification]` extra this recipe installs pulls pytest
+  in transitively (cocotb depends on it), so the venv-bin form happens to
+  run those legs today. The wrapper directory is still the form to use,
+  on grounds that survive measurement: it does not rest on a transitive
+  *test* dependency of cocotb, which the grader makes no promise to
+  keep, and it leaves `python3` as the host interpreter the rest of the
+  repo's tooling assumes — whose pytest is already a hard requirement of
+  every pytest leg: leg 1 (`.github/scripts/lint.sh` fails closed without
+  it), leg 3 (`python3 -m pytest signoff/tests`) and leg 4's first layer
+  (`scripts/check-ci.sh:12`). That hard
+  requirement is also this form's boundary: on a host whose `python3`
+  carries no pytest, the wrapper form cannot complete those three
+  pytest legs, and extending the wrapper directory with a symlink to
+  the venv's `python3` does **not** rescue it — CPython resolves the
+  symlink chain down to the base interpreter before searching for
+  `pyvenv.cfg`, so the venv never activates (`sys.prefix` resolves to
+  the base install and `import pytest` fails even with pytest installed
+  in the venv; measured 2026-11-16, issue #349). On such a host use the
+  venv-bin form below.
+- **Install the `[functional-verification]` extra into that venv.** Leg 4
+  (`scripts/check-ci.sh`) drives the cocotb testbenches through the same
+  `klt` the `PATH` selects, and `klt functional-verification` imports
+  cocotb **inside `klt`'s own environment**. CI's `check-ci` job installs
+  the same extra with `uv tool install` (`docs/environment-setup.md` §3).
+  The pinned grader still uses the same registry wheel and `git_tag`,
+  with `is_release` true.
+- **No pytest in the host `python3`? Run `check:all` with the venv's
+  `bin/` first.** Legs 1, 3 and leg 4's first layer (`scripts/check-ci.sh:12`)
+  of `check:all` need pytest in whichever
+  interpreter `PATH` selects — under the wrapper form that is the host
+  `python3`, which a shared worker may not carry (fleet workers have
+  drifted apart: some have pytest 9.1.1 in the user site, some have
+  none at all, and worker rules forbid installing into either; issue
+  #349). The measured form for such a host: install pytest into the
+  same grader venv — `uv pip install --python <venv>/bin/python pytest`,
+  **explicitly**, so the legs do not rest on the extra's
+  transitive cocotb dependency, which the grader makes no promise to
+  keep — then prepend the venv's `bin/` for the `check:all` run. The
+  venv's own `python3` activates its venv normally (a real venv
+  interpreter finds the `pyvenv.cfg` beside it, unlike the wrapper
+  symlink measured above), so pytest resolves; being a venv interpreter
+  it also ignores user site-packages (`site.ENABLE_USER_SITE` is
+  `False`), so the run cannot be silently rescued by whatever the host
+  happens to carry. Leg 2's grader-identity check is untouched: the
+  `klt` that `PATH` selects is the same pinned wheel from the same
+  venv. This is the one documented exception to the first rule — and
+  neither form modifies the shared tool: `~/.local/bin/klt` (deliberately
+  a git snapshot, `is_release` false) is only ever *shadowed* for the
+  duration of a run, never overwritten.
 
 ```bash
-pip install klayout-tools==0.5.0          # the pinned released wheel
-python3 signoff/check.py                  # the gate: re-grade + drift check
-python3 signoff/check.py --regen          # refresh pins + rewrite the report
+VER=$(python3 -c 'import json;print(json.load(open("signoff/toolchain.json"))["klt"]["package_version"])')
+uv venv /tmp/signoff-grader
+uv pip install --python /tmp/signoff-grader/bin/python "klayout-tools[functional-verification]==$VER"
+uv pip install --python /tmp/signoff-grader/bin/python pytest    # explicit: pytest legs (1, 3, 4's layer 1) must not rest on cocotb's transitive dep
+mkdir -p /tmp/signoff-grader-bin && ln -sfn /tmp/signoff-grader/bin/klt /tmp/signoff-grader-bin/klt
+PATH="/tmp/signoff-grader-bin:$PATH" python3 signoff/check.py            # the gate: re-grade + drift check
+PATH="/tmp/signoff-grader-bin:$PATH" python3 signoff/check.py --regen    # refresh pins + rewrite the report
+# exactly one of the next two lines — the PATHs are alternatives, not sequential:
+PATH="/tmp/signoff-grader-bin:$PATH" npm run check:all                   # host python3 has pytest
+PATH="/tmp/signoff-grader/bin:$PATH" npm run check:all                   # host python3 has NO pytest: venv-bin form (issue #349)
+```
+
+So `npm run check:all` needs exactly this from `PATH`: the pinned grader
+`klt` resolving first, a `python3` **with pytest** resolving for
+`python3`, and `iverilog` for the cocotb leg — then all four legs run
+and the chain exits 0 on a clean tree, with no host-wide install anywhere
+(verified on a fleet worker, 2026-11-16, main @ `80e896f`). Under the
+wrapper form the `python3` is the host's, so pytest must already be
+there; on a host whose `python3` has no pytest, the venv-bin form above
+is the supported alternative — the venv interpreter carries the explicit
+pytest install and ignores user site-packages, so it works precisely
+where the wrapper form cannot (measured end to end on a fleet worker,
+2026-11-16, issue #349).
+
+**Recognise a *wrong* grader before believing any output.** The checker
+stops at a rejected grader (issue #545): with a non-pinned `klt` on `PATH`,
+`python3 signoff/check.py` prints the identity FAIL, exits 1, and neither
+runs `klt signoff` nor compares the report against the wrong grader's
+output. `--regen` stops the same way, *before* refreshing a pin or writing
+`signoff-report.json`, so a rejected grader can neither overwrite the
+report of record nor re-hash a stale inventory. Until #545 the gate fell
+through instead: the default run printed a second FAIL,
+`signoff/signoff-report.json no longer matches what the current tree grades
+to`, that read exactly like evidence rot on a clean tree, and `--regen` wrote
+the report regardless of the pin verdict — a same-version git snapshot is
+known to grade differently from the registry wheel
+([klayout-tools#2216](https://github.com/2AMLogic/klayout-tools/issues/2216)).
+To look at the evidence under a rejected grader, use
+`python3 signoff/check.py --pins-only`, which needs no `klt`. Two ways to
+get a confidently-wrong result remain, and the checker's own FAIL text warns
+about neither of them:
+
+- **`uvx --from "klayout-tools==$VER" klt …` alone does not satisfy the
+  gate.** The checker resolves the grader through `PATH` only —
+  `shutil.which("klt")` and the `klt version --format json` subprocess inside
+  `check_toolchain_pin()` — so a one-shot `uvx` wrapper satisfies only the
+  single command it wraps, while `check.py` still sees whatever `klt` is on
+  `PATH`. What is load-bearing versus `uvx` is the pinned `klt` resolving
+  first on `PATH` for every command the chain runs; the wrapper dir is
+  simply the form this recipe uses to arrange that.
+- **Never install over the shared fleet tool.** On a shared worker,
+  `~/.local/bin/klt` is deliberately a git snapshot (`is_release false`) that
+  other fleet sweeps depend on; host-wide installs are forbidden by worker
+  policy. The `pip install klayout-tools==…` line that the gate's own FAIL
+  message prints (`check_toolchain_pin()` and the `klt`-not-on-`PATH` branch
+  of `main()`) is **not** the instruction to follow on a shared worker —
+  provision the throwaway venv above instead.
+
+**Where the pin lives: three files that move together.** A re-pin updates
+`signoff/toolchain.json`, the `GRADER_PACKAGE_VERSION`/`GRADER_GIT_TAG`
+constants in `signoff/check.py`, and the `pip install` in
+`.github/workflows/ci.yml`'s `signoff` job as one change —
+`check_toolchain_pin()` fails if the first two disagree, so half a re-pin is
+worse than none.
+
+The re-hash half of the gate needs no grader at all: `--pins-only` runs the
+eight stdlib re-hash checks with no `klt` on PATH — the cheap
+"did I just stale a pin?" check to run before opening a PR (this is the
+pre-PR instruction in `CLAUDE.md`). It cannot be combined with `--regen` —
+the checker rejects that pair outright, because one runs without the pinned
+grader and the other rewrites the report with it. On failure it names the
+stale member and prints the refresh recipe above; only the `--regen` refresh
+itself needs the pinned wheel:
+
+```bash
+python3 signoff/check.py --pins-only   # re-hash checks only, grader-free
 ```
 
 CI (`signoff` job in `.github/workflows/ci.yml`) runs the gate on every PR
@@ -137,4 +396,7 @@ changed (today: `docs/characterization.md`) fails CI instead of silently
 rotting. The fix is always the same one-liner — `python3 signoff/check.py
 --regen` — **after** re-reading what changed and updating the envelope's
 summary and this README's disclosed verdict if the content moved; the prose
-and the report are one artifact, not two.
+and the report are one artifact, not two. The one exception is the
+wrong-grader case above: a drift FAIL that arrives *together with* the
+grader-identity FAIL is not drift at all, and `--regen` is forbidden until
+the pinned venv is on `PATH` and the identity check passes.

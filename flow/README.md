@@ -18,9 +18,7 @@ thing that gets fixed.
 **For what the records in this directory add up to, read
 [`docs/characterization.md`](../docs/characterization.md)** — the
 authoritative characterization summary, which indexes every row of
-`spec/usb2-phy.md` §6 against the evidence that exists, per corner, and
-states the resulting headline: zero spec rows have design-anchored evidence
-today.
+`spec/usb2-phy.md` §6 against the evidence that exists, per corner.
 
 ---
 
@@ -90,7 +88,7 @@ outright.
 If `$PDK_ROOT` is unset, `run_flow.py` resolves it via `klt pdk find` and
 exports it before invoking any stage. That is a deliberate workaround for
 [klayout-tools#1868](https://github.com/2AMLogic/klayout-tools/issues/1868):
-`klt` can resolve a PDK through its own search order (e.g. `~/.volare`) with
+`klt` can resolve a PDK through its own search order with
 `$PDK_ROOT` unset, but the documented container wrapper for `openroad` only
 bind-mounts `$PDK_ROOT` — so every stage dies on an opaque `cannot read file
 <liberty>` from inside the container. Delete the workaround once #1868 is
@@ -136,6 +134,33 @@ netlist means the flow was re-run, and a fresh functional-verification stage
 must not be stapled onto physical measurements that no longer describe it.
 Re-run `flow/run_flow.py` first in that case. `--no-record` runs the
 regression and writes nothing, for a dry check.
+
+## Analog layout records (issue #167)
+
+`flow/analog-layout-<block>/` holds the append-only records for an analog leaf's
+layout (`record_kind: "analog-layout"`), minted by
+`layout/analog/<block>/run_checks.py --record`. They share this directory's
+mechanics (manifest, base-ref comparison, freshness, supersession) but have no
+corner and no timing: the record id ends in the block name, not a corner, and
+`ANALOG_LAYOUT_REQUIRED_FIELDS` in `check_records.py` is normative. On top of
+the shared rules the lint (`check_analog_layout`) fails a record unless:
+
+- the curated DRC verdict is clean **and** quotes its coverage (`deck_scope`,
+  `rules_skipped`, `layers_in_stream_without_rules`, `voltage_domain_warnings`);
+- the PDK-native DRC run is clean against its `--expect-rule-categories`
+  assertion (without it a zero-finding native run is `coverage_unknown`);
+- PDK runset LVS is `match` with equal, non-zero device/net/pin counts and only
+  listed warnings, and the record explains `body_verification: null`. Records
+  that pin a curated LVS request also freeze the baseline and the comparison
+  with MOS fingers combined. Both retain the measured `match` or `mismatch`;
+- every supply net in the ERC report is exactly one island, the ties were
+  actually *checked* (a skipped tie is not a pass), and `erc_finding_count` is 0;
+- the GDS is the one the generator reproduces, the open_pdks revision is accepted by
+  `sim/pdk-pins.json`, and the frozen report copies match their hashes;
+- `design.anchors_design_claim` is `false`: one leaf does not anchor a block claim.
+
+The conventions the layouts follow are in
+[`layout/analog/README.md`](../layout/analog/README.md).
 
 ## Corner matrix
 
@@ -231,14 +256,37 @@ Enforced in two layers, because either alone is insufficient:
    record is missing (deletion) or its hash has changed (edit), and if a
    record exists on disk with no manifest line (an unverifiable record).
    Works offline, with no git.
-2. **A base-ref comparison** — every record blob present in `origin/main`
-   must be byte-identical in the working tree, and no manifest line present
-   in the base may be removed or rewritten. This closes the hole layer 1
-   cannot: an edit that also re-stamps the manifest. The base ref is not
-   writable from a PR, so the comparison cannot be laundered.
+2. **A base-ref comparison** — every record blob present at
+   `merge-base(origin/main, HEAD)` must be byte-identical in the working tree,
+   and no manifest line present there may be removed or rewritten. This closes
+   the hole layer 1 cannot: an edit that also re-stamps the manifest. The base
+   ref is not writable from a PR, so the comparison cannot be laundered.
+
+Two properties of layer 2 are deliberate, and `sim/harness/append_only.py` is
+the single implementation of them that both this lint and the analog evidence
+lint (`sim/check_records.py`) call, so the two cannot drift apart:
+
+- **The comparison point is the merge base, not the base-ref tip.** The
+  question layer 2 asks is "what did *this* branch do to the evidence?", so
+  records that landed on `origin/main` after the branch point are not
+  deletions. This is what makes `npm run lint` meaningful in a worktree cut
+  before the last evidence commit.
+- **An unresolvable base ref fails.** A shallow clone, or a `$BASE_REF` that
+  does not exist, is a finding — never a silent skip, which would present a
+  check that *could not run* as one that passed. `--no-git` is the only way to
+  opt out, it is explicit, and it says so in the report (layer 1 still runs).
 
 CI runs both. Layer 2 needs real history, which is why the `flow-records` job
-checks out with `fetch-depth: 0`.
+checks out with `fetch-depth: 0` — and now, if that ever regresses, the lint
+fails instead of quietly dropping the check.
+
+The CI base ref comes from `.github/scripts/resolve-base-ref.sh`: the PR base
+branch, the pre-push commit, or — on a merge-queue (`merge_group`) run — the
+group's `merge_group.base_sha`, which is required and must resolve in the
+checkout. The empty `github.base_ref`/`github.event.before` of a merge-group
+run are never read as "fall back": a missing or unavailable base fails the
+step rather than mis-basing a multi-PR group (selftested in
+`flow/tests/test_resolve_base_ref.py`).
 
 ## Required fields
 
@@ -511,7 +559,7 @@ through `klt functional-verification` against the RTL and against that netlist
 (plus `sky130_fd_sc_hd` `primitives.v` / `sky130_fd_sc_hd.v`, `-DFUNCTIONAL`,
 no power pins), and writes the record. `klt functional-verification` needs
 cocotb, which the shared worker's `klt` does not have, so the default is a
-throwaway `uvx --from klayout-tools==0.7.0 --with cocotb==2.0.1 klt`
+throwaway `uvx --from klayout-tools==0.8.0 --with cocotb==2.0.1 klt`
 (`--fv-klt` overrides).
 
 **How a synthesis-only record differs from a full-flow record.** It declares
@@ -532,6 +580,22 @@ held to a different required-field set (`SYNTH_ONLY_REQUIRED_FIELDS` in
   against the file), the structural verdict (a critical one, e.g. a
   combinational loop, must be disclosed in `comb_loop_finding`) and the
   reproduction result.
+- When a record supersedes another whose netlist bytes differ
+  (`stages.synthesize.netlist.sha256` changes across the `supersedes` edge,
+  compared pairwise within the experiment), it must carry
+  `stages.synthesize.netlist_delta`: `prior_klt_version` and
+  `new_klt_version` (the `provenance.klt_version` on each side of the delta,
+  stated explicitly even when the two are equal) and a
+  `structural_equivalence` statement saying what changed in the netlist and
+  why it is, or is not, logically equivalent. An empty or whitespace-only
+  field is a finding, as is a disclosed version that disagrees with the two
+  records' own `provenance.klt_version` values (rule 8f;
+  [DR-0009](../spec/decision-records/0009-netlist-delta-disclosure-lint.md)).
+  The rule is not retroactive: it holds only records minted after
+  `NETLIST_DELTA_DISCLOSURE_CUTOFF` (`20261117-051541-1378c0e-tt_025C_1v80`,
+  named in `check_records.py` and DR-0009), because records are append-only
+  and the pre-rule hash changes cannot be retrofitted. Same-hash
+  supersessions need no disclosure and no field.
 - `design.sources` must name every `rtl/usb_*.v` in the tree, every one must
   be in `provenance.inputs` (freshness-checked like any record), and
   `provenance.artifacts` must include the `synthesize-report.json` envelope;

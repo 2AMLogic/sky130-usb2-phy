@@ -8,12 +8,43 @@ measurement finite and inside the testbench's harness-only bounds.
 
 from __future__ import annotations
 
-import math
 
 from . import matrix as mx
+from .integrity import finite as _finite
 from . import trim as trimmod
 
 DEFAULT_TIMEOUT_S = 300
+
+
+class VariantError(ValueError):
+    pass
+
+
+def tb_matrix_id(tb: dict, variant: str | None = None) -> str:
+    """The approved matrix id an experiment (variant) runs on; the 45-point matrix by default."""
+    return resolve_tb(tb, variant).get("matrix_id", mx.LEGACY_ID)
+
+
+def resolve_tb(tb: dict, variant: str | None = None) -> dict:
+    """The effective testbench configuration for a named variant (None = the base experiment).
+
+    A variant may override only `matrix_id`, `claim` and (key by key) `record`; the netlist,
+    measurements, trim window and checks are shared, so a variant can never relax a bound.
+    The result has no `variants` key.
+    """
+    allowed = {"matrix_id", "claim", "record"}
+    out = {k: v for k, v in tb.items() if k != "variants"}
+    if variant is None:
+        return out
+    var = (tb.get("variants") or {}).get(variant)
+    if not isinstance(var, dict):
+        raise VariantError(f"unknown testbench variant {variant!r}")
+    extra = set(var) - allowed
+    if extra:
+        raise VariantError(f"variant {variant!r} may not override {sorted(extra)}")
+    for k, v in var.items():
+        out[k] = {**(out.get(k) or {}), **v} if k == "record" else v
+    return out
 
 
 def build_request(
@@ -26,8 +57,17 @@ def build_request(
     supply_v=None,
     netlist: str = "body.spice",
     runner_version_check: str | None = None,
+    hosts: int | None = None,
 ) -> dict:
     """The resolved `klt sim` request. Axes default to the full matrix."""
+    # A tb.json `measure` entry declares exactly one form (pinned by the
+    # per-bench tests): a verbatim `.meas` card (`spice`) or an ngspice
+    # expression klt evaluates after the analysis (`expr`, e.g. a derived
+    # resistance from raw node voltages) -- graded against `limits` the same
+    # way once spec_limits.apply maps a row onto it.
+    def _form(m: dict) -> dict:
+        return {"expr": m["expr"]} if "expr" in m else {"spice": m["spice"]}
+
     request = {
         "netlist": netlist,
         "engine": "ngspice",
@@ -39,16 +79,14 @@ def build_request(
             "temperature_c": list(temperature_c or matrix.temperature_c),
         },
         "analysis": {"kind": tb["analysis"]["kind"], "args": tb["analysis"].get("args", "")},
-        "measurements": [{"name": n, "spice": m["spice"]} for n, m in tb["measure"].items()],
+        "measurements": [{"name": n, **_form(m)} for n, m in tb["measure"].items()],
         "options": {"timeout_s": int(tb.get("timeout_s", DEFAULT_TIMEOUT_S)), "keep_artifacts": True},
     }
     if runner_version_check:
         request["batch"] = {"runner_version_check": runner_version_check}
+    if hosts and hosts > 1:
+        request["remote"] = {"hosts": int(hosts)}
     return request
-
-
-def _finite(value) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def corner_key(c: dict):
@@ -58,6 +96,39 @@ def corner_key(c: dict):
         return mx.key(c.get("process"), c.get("temperature_c"), vdd)
     except (TypeError, ValueError):
         return None
+
+
+def scaled_measurements(samples, definitions: dict) -> dict[str, float]:
+    """Select finite (name, raw value) samples and apply the bench's unit scales."""
+    return {
+        name: float(value) * float(definitions[name].get("scale", 1.0))
+        for name, value in samples
+        if name in definitions and _finite(value)
+    }
+
+
+def rule_problems(name: str, rule: dict, meas: dict, supply_v: float) -> list[str]:
+    """Check one present, scaled measurement against its per-corner rule."""
+    v = meas[name] / supply_v if rule.get("per_supply") else meas[name]
+    problems = []
+    if "min" in rule and v < rule["min"]:
+        problems.append(f"{name}={v:g} below min {rule['min']}")
+    if "max" in rule and v > rule["max"]:
+        problems.append(f"{name}={v:g} above max {rule['max']}")
+    if "gt" in rule and not v > rule["gt"]:
+        problems.append(f"{name}={v:g} not strictly above {rule['gt']}")
+    if "lt" in rule and not v < rule["lt"]:
+        problems.append(f"{name}={v:g} not strictly below {rule['lt']}")
+    same = rule.get("same_as")
+    if same:
+        other = meas.get(same["measure"])
+        if other is None or abs(meas[name] - other) > float(same.get("tol", 0.0)):
+            problems.append(
+                f"{name}={meas[name]:g} differs from {same['measure']}="
+                f"{other if other is None else format(other, 'g')} "
+                f"by more than {same.get('tol', 0.0)}"
+            )
+    return problems
 
 
 def evaluate(report: dict, expected_points, tb: dict) -> tuple[list[dict], list[str]]:
@@ -81,6 +152,22 @@ def evaluate(report: dict, expected_points, tb: dict) -> tuple[list[dict], list[
     for k in sorted(set(seen) - set(want)):
         problems.append(f"unexpected corner in report: {mx.corner_id(*k)}")
 
+    # Fail closed: every configured trim input must be a declared measurement, else the
+    # existential check could be silently skipped. One problem, not one per input/corner.
+    trim_cfg_missing: list[str] = []
+    if tb.get("trim"):
+        tc = tb["trim"]
+        try:
+            trim_cfg_missing = [n for n in (f"{tc['measure_prefix']}{i:02d}_v" for i in range(int(tc["codes"])))
+                                if n not in tb["measure"]]
+            if int(tc["codes"]) < 1:
+                trim_cfg_missing = ["<no trim codes configured>"]
+        except (KeyError, TypeError, ValueError):
+            trim_cfg_missing = ["<malformed trim block: needs measure_prefix and codes>"]
+        if trim_cfg_missing:
+            problems.append(f"trim block references undeclared measurement(s) {trim_cfg_missing}; "
+                            "best-code analysis cannot run")
+
     results: list[dict] = []
     for k in want:
         cid = mx.corner_id(*k)
@@ -89,10 +176,10 @@ def evaluate(report: dict, expected_points, tb: dict) -> tuple[list[dict], list[
             problems.append(f"{cid}: missing from report")
             results.append({"corner_id": cid, "status": "missing", "measurements": {}})
             continue
-        meas = {}
-        for m in c.get("measurements") or []:
-            if isinstance(m, dict) and m.get("name") in tb["measure"] and _finite(m.get("value")):
-                meas[m["name"]] = float(m["value"]) * float(tb["measure"][m["name"]].get("scale", 1.0))
+        samples = (
+            (m.get("name"), m.get("value")) for m in c.get("measurements") or [] if isinstance(m, dict)
+        )
+        meas = scaled_measurements(samples, tb["measure"])
         status = "ok"
         if c.get("status") not in ("pass",):
             status = "failed"
@@ -103,7 +190,9 @@ def evaluate(report: dict, expected_points, tb: dict) -> tuple[list[dict], list[
             problems.append(f"{cid}: missing or non-finite measurement(s) {absent}")
         # Optional existential best-trim evaluation (see harness/trim.py): derived per-code
         # resistances, best code, steps; the corner fails unless some code is inside the window.
-        if tb.get("trim"):
+        if trim_cfg_missing:
+            status = "failed"  # reported once above; best_code is not derived
+        elif tb.get("trim"):
             tcfg = tb["trim"]
             raw = [meas.get(f"{tcfg['measure_prefix']}{i:02d}_v") for i in range(int(tcfg["codes"]))]
             # Missing/non-finite code measurements were already reported above; do not repeat.
@@ -113,34 +202,10 @@ def evaluate(report: dict, expected_points, tb: dict) -> tuple[list[dict], list[
                 status = "failed"
                 problems.append(f"{cid}: {tp}")
         for name, rule in (tb.get("checks") or {}).items():
-            v = meas.get(name)
-            if v is None:
-                continue
-            if rule.get("per_supply"):
-                v = v / k[2]
-            if "min" in rule and v < rule["min"]:
-                status = "failed"
-                problems.append(f"{cid}: {name}={v:g} below min {rule['min']}")
-            if "max" in rule and v > rule["max"]:
-                status = "failed"
-                problems.append(f"{cid}: {name}={v:g} above max {rule['max']}")
-            # Strict (exclusive) bounds: an endpoint value is not "strictly inside".
-            if "gt" in rule and not v > rule["gt"]:
-                status = "failed"
-                problems.append(f"{cid}: {name}={v:g} not strictly above {rule['gt']}")
-            if "lt" in rule and not v < rule["lt"]:
-                status = "failed"
-                problems.append(f"{cid}: {name}={v:g} not strictly below {rule['lt']}")
-            # Agreement with another measurement of the same corner (e.g. first and last
-            # threshold crossing coincide only for a single-crossing, monotonic response).
-            same = rule.get("same_as")
-            if same:
-                other = meas.get(same["measure"])
-                if other is None or abs(meas[name] - other) > float(same.get("tol", 0.0)):
+            if meas.get(name) is not None:
+                for problem in rule_problems(name, rule, meas, k[2]):
                     status = "failed"
-                    problems.append(f"{cid}: {name}={meas[name]:g} differs from {same['measure']}="
-                                    f"{other if other is None else format(other, 'g')} "
-                                    f"by more than {same.get('tol', 0.0)}")
+                    problems.append(f"{cid}: {problem}")
         results.append({"corner_id": cid, "status": status, "measurements": meas})
 
     for name, rule in (tb.get("checks") or {}).items():
@@ -166,6 +231,9 @@ def mx_supply(corner_id: str) -> float:
 def job_id(report: dict):
     """The batch job id from the report envelope, or None."""
     remote = (report.get("environment") or {}).get("remote")
+    if isinstance(remote, dict) and isinstance(remote.get("fleet"), list):  # sharded run: one job per host
+        ids = [str(m["job_id"]) for m in remote["fleet"] if isinstance(m, dict) and m.get("job_id")]
+        return ",".join(ids) if ids and len(ids) == len(remote["fleet"]) else None
     if isinstance(remote, dict):
         for k in ("job_id", "jobId", "id", "batch_job_id"):
             if remote.get(k):

@@ -1,0 +1,536 @@
+{
+  "samples": "match-fs100v30.samples.json",
+  "limits": "match-fs100v30.limits.json",
+  "source": {
+    "kind": "sample-set",
+    "netlist": null,
+    "monte_carlo": null,
+    "provenance": {
+      "seed": 166,
+      "draws_per_population": 400
+    },
+    "sample_count": 1600,
+    "native": {
+      "module": "klt_yield_native",
+      "version": "0.1.0"
+    }
+  },
+  "schema_version": 1,
+  "confidence": 0.95,
+  "target_ci_halfwidth": 0.01,
+  "min_samples": 2,
+  "status": "fail",
+  "measurement_count": 4,
+  "measurements": [
+    {
+      "name": "trf_dp_ratio",
+      "unit": null,
+      "n": 400,
+      "errored": 0,
+      "failed_unmeasurable": 0,
+      "censored": 0,
+      "inconclusive": 0,
+      "limits": {
+        "min": 0.9,
+        "max": 1.1,
+        "target_yield": 0.99
+      },
+      "source_corners": [
+        "fs_mm/3.000V/100C"
+      ],
+      "distribution": {
+        "model": "normal",
+        "mean": 0.9272384199999999,
+        "stddev": 0.012273654280085772,
+        "min": 0.882878,
+        "max": 0.960587,
+        "median": 0.927568,
+        "skewness": -0.09484688357693284,
+        "excess_kurtosis": 0.15034885062062742,
+        "normality": {
+          "test": "anderson-darling",
+          "statistic": 0.14218347135551931,
+          "critical_value": 0.787,
+          "significance": 0.05,
+          "verdict": "consistent"
+        }
+      },
+      "yield": {
+        "empirical": {
+          "method": "clopper-pearson",
+          "estimate": 0.99,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.9745951990926636,
+            "high": 0.9972688040287567
+          },
+          "n": 400
+        },
+        "normal": {
+          "method": "normal-delta",
+          "estimate": 0.9867654516963158,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.9805660153372091,
+            "high": 0.9929648880554225
+          },
+          "n": 400
+        },
+        "variance_reduced": null
+      },
+      "capability": {
+        "cp": 2.7158442443190927,
+        "cpk": 0.7397530618134569,
+        "cpk_confidence_interval": {
+          "low": 0.6789140808129661,
+          "high": 0.8005920428139477
+        },
+        "sigma_to_spec": 2.2192591854403707,
+        "sigma_to_spec_confidence_interval": {
+          "low": 2.0367422424388986,
+          "high": 2.401776128441843
+        },
+        "limiting_side": "lower"
+      },
+      "sample_size": {
+        "n": 400,
+        "observed_ci_halfwidth": 0.01133680246804658,
+        "target_ci_halfwidth": 0.01,
+        "required_n": 381,
+        "required_n_for_target": null,
+        "verdict": "insufficient",
+        "method": "normal-approximation",
+        "variance_reduced": null
+      },
+      "negative_control": {
+        "description": "fixed 330 ohm load from each line to ground (deterministic: slows every rising edge and speeds every falling edge) via the testbench rload_ohm parameter",
+        "n": 50,
+        "errored": 0,
+        "failed_unmeasurable": 0,
+        "censored": 0,
+        "yield": {
+          "empirical": {
+            "method": "clopper-pearson",
+            "estimate": 0.0,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.0,
+              "high": 0.07112173646419778
+            },
+            "n": 50
+          },
+          "normal": {
+            "method": "normal-delta",
+            "estimate": 0.0,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.0,
+              "high": 0.0
+            },
+            "n": 50
+          },
+          "variance_reduced": null
+        },
+        "nominal_empirical_estimate": 0.99,
+        "degradation_detected": true,
+        "verdict": "detected"
+      },
+      "analytic_cross_check": null,
+      "sampling": {
+        "strategy": "plain_random",
+        "replicates": null,
+        "effective_sample_size": null
+      },
+      "status": "fail",
+      "warnings": [
+        "measurement 'trf_dp_ratio': N = 400 resolves the yield only to +/-0.0113 at 95% confidence; 381 samples are needed for the requested +/-0.01",
+        "measurement 'trf_dp_ratio': the observed pass rate (0.990000) is at or below the 0.99 target, so no sample count can support the claim -- this is the design falling short, not the campaign"
+      ],
+      "spec_row": null
+    },
+    {
+      "name": "trf_dm_ratio",
+      "unit": null,
+      "n": 400,
+      "errored": 0,
+      "failed_unmeasurable": 0,
+      "censored": 0,
+      "inconclusive": 0,
+      "limits": {
+        "min": 0.9,
+        "max": 1.1,
+        "target_yield": 0.99
+      },
+      "source_corners": [
+        "fs_mm/3.000V/100C"
+      ],
+      "distribution": {
+        "model": "normal",
+        "mean": 0.9272025924999993,
+        "stddev": 0.011829632239369938,
+        "min": 0.878889,
+        "max": 0.963959,
+        "median": 0.9270115,
+        "skewness": -0.0382558830778406,
+        "excess_kurtosis": 0.6113798152218006,
+        "normality": {
+          "test": "anderson-darling",
+          "statistic": 0.24940398079727868,
+          "critical_value": 0.787,
+          "significance": 0.05,
+          "verdict": "consistent"
+        }
+      },
+      "yield": {
+        "empirical": {
+          "method": "clopper-pearson",
+          "estimate": 0.9925,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.978239331485584,
+            "high": 0.9984506410500944
+          },
+          "n": 400
+        },
+        "normal": {
+          "method": "normal-delta",
+          "estimate": 0.9892625649411373,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.9839577141837763,
+            "high": 0.9945674156984983
+          },
+          "n": 400
+        },
+        "variance_reduced": null
+      },
+      "capability": {
+        "cp": 2.817782722137161,
+        "cpk": 0.7665099514383574,
+        "cpk_confidence_interval": {
+          "low": 0.7040968589242644,
+          "high": 0.8289230439524504
+        },
+        "sigma_to_spec": 2.299529854315072,
+        "sigma_to_spec_confidence_interval": {
+          "low": 2.1122905767727933,
+          "high": 2.4867691318573515
+        },
+        "limiting_side": "lower"
+      },
+      "sample_size": {
+        "n": 400,
+        "observed_ci_halfwidth": 0.010105654782255225,
+        "target_ci_halfwidth": 0.01,
+        "required_n": 286,
+        "required_n_for_target": 6014,
+        "verdict": "insufficient",
+        "method": "normal-approximation",
+        "variance_reduced": null
+      },
+      "negative_control": {
+        "description": "fixed 330 ohm load from each line to ground (deterministic: slows every rising edge and speeds every falling edge) via the testbench rload_ohm parameter",
+        "n": 50,
+        "errored": 0,
+        "failed_unmeasurable": 0,
+        "censored": 0,
+        "yield": {
+          "empirical": {
+            "method": "clopper-pearson",
+            "estimate": 0.0,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.0,
+              "high": 0.07112173646419778
+            },
+            "n": 50
+          },
+          "normal": {
+            "method": "normal-delta",
+            "estimate": 0.0,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.0,
+              "high": 0.0
+            },
+            "n": 50
+          },
+          "variance_reduced": null
+        },
+        "nominal_empirical_estimate": 0.9925,
+        "degradation_detected": true,
+        "verdict": "detected"
+      },
+      "analytic_cross_check": null,
+      "sampling": {
+        "strategy": "plain_random",
+        "replicates": null,
+        "effective_sample_size": null
+      },
+      "status": "fail",
+      "warnings": [
+        "measurement 'trf_dm_ratio': N = 400 resolves the yield only to +/-0.0101 at 95% confidence; 286 samples are needed for the requested +/-0.01",
+        "measurement 'trf_dm_ratio': the observed pass rate clears the 0.99 target, but N = 400 is too small to *claim* it at 95% confidence (the lower bound is 0.978239); 6014 samples at this rate would support the claim"
+      ],
+      "spec_row": null
+    },
+    {
+      "name": "trf_x1_ratio",
+      "unit": null,
+      "n": 400,
+      "errored": 0,
+      "failed_unmeasurable": 0,
+      "censored": 0,
+      "inconclusive": 0,
+      "limits": {
+        "min": 0.9,
+        "max": 1.1,
+        "target_yield": 0.99
+      },
+      "source_corners": [
+        "fs_mm/3.000V/100C"
+      ],
+      "distribution": {
+        "model": "normal",
+        "mean": 0.9270674699999994,
+        "stddev": 0.011938480269572314,
+        "min": 0.875543,
+        "max": 0.963743,
+        "median": 0.9274745,
+        "skewness": -0.09725441281763234,
+        "excess_kurtosis": 0.7508116815428312,
+        "normality": {
+          "test": "anderson-darling",
+          "statistic": 0.3354148762543486,
+          "critical_value": 0.787,
+          "significance": 0.05,
+          "verdict": "consistent"
+        }
+      },
+      "yield": {
+        "empirical": {
+          "method": "clopper-pearson",
+          "estimate": 0.9925,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.978239331485584,
+            "high": 0.9984506410500944
+          },
+          "n": 400
+        },
+        "normal": {
+          "method": "normal-delta",
+          "estimate": 0.9883123947134189,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.9826597713849153,
+            "high": 0.9939650180419225
+          },
+          "n": 400
+        },
+        "variance_reduced": null
+      },
+      "capability": {
+        "cp": 2.792091839217613,
+        "cpk": 0.7557486209526593,
+        "cpk_confidence_interval": {
+          "low": 0.6939705037365858,
+          "high": 0.8175267381687328
+        },
+        "sigma_to_spec": 2.267245862857978,
+        "sigma_to_spec_confidence_interval": {
+          "low": 2.081911511209757,
+          "high": 2.4525802145061983
+        },
+        "limiting_side": "lower"
+      },
+      "sample_size": {
+        "n": 400,
+        "observed_ci_halfwidth": 0.010105654782255225,
+        "target_ci_halfwidth": 0.01,
+        "required_n": 286,
+        "required_n_for_target": 6014,
+        "verdict": "insufficient",
+        "method": "normal-approximation",
+        "variance_reduced": null
+      },
+      "negative_control": {
+        "description": "fixed 330 ohm load from each line to ground (deterministic: slows every rising edge and speeds every falling edge) via the testbench rload_ohm parameter",
+        "n": 50,
+        "errored": 0,
+        "failed_unmeasurable": 0,
+        "censored": 0,
+        "yield": {
+          "empirical": {
+            "method": "clopper-pearson",
+            "estimate": 0.0,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.0,
+              "high": 0.07112173646419778
+            },
+            "n": 50
+          },
+          "normal": {
+            "method": "normal-delta",
+            "estimate": 0.0,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.0,
+              "high": 0.0
+            },
+            "n": 50
+          },
+          "variance_reduced": null
+        },
+        "nominal_empirical_estimate": 0.9925,
+        "degradation_detected": true,
+        "verdict": "detected"
+      },
+      "analytic_cross_check": null,
+      "sampling": {
+        "strategy": "plain_random",
+        "replicates": null,
+        "effective_sample_size": null
+      },
+      "status": "fail",
+      "warnings": [
+        "measurement 'trf_x1_ratio': N = 400 resolves the yield only to +/-0.0101 at 95% confidence; 286 samples are needed for the requested +/-0.01",
+        "measurement 'trf_x1_ratio': the observed pass rate clears the 0.99 target, but N = 400 is too small to *claim* it at 95% confidence (the lower bound is 0.978239); 6014 samples at this rate would support the claim"
+      ],
+      "spec_row": null
+    },
+    {
+      "name": "trf_x2_ratio",
+      "unit": null,
+      "n": 400,
+      "errored": 0,
+      "failed_unmeasurable": 0,
+      "censored": 0,
+      "inconclusive": 0,
+      "limits": {
+        "min": 0.9,
+        "max": 1.1,
+        "target_yield": 0.99
+      },
+      "source_corners": [
+        "fs_mm/3.000V/100C"
+      ],
+      "distribution": {
+        "model": "normal",
+        "mean": 0.9273748700000003,
+        "stddev": 0.012268972239459653,
+        "min": 0.886251,
+        "max": 0.962617,
+        "median": 0.9275260000000001,
+        "skewness": -0.01815459336120817,
+        "excess_kurtosis": 0.006590678013343787,
+        "normality": {
+          "test": "anderson-darling",
+          "statistic": 0.1176313454224238,
+          "critical_value": 0.787,
+          "significance": 0.05,
+          "verdict": "consistent"
+        }
+      },
+      "yield": {
+        "empirical": {
+          "method": "clopper-pearson",
+          "estimate": 0.99,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.9745951990926636,
+            "high": 0.9972688040287567
+          },
+          "n": 400
+        },
+        "normal": {
+          "method": "normal-delta",
+          "estimate": 0.9871669730744196,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.981107294527466,
+            "high": 0.9932266516213731
+          },
+          "n": 400
+        },
+        "variance_reduced": null
+      },
+      "capability": {
+        "cp": 2.7168806549358857,
+        "cpk": 0.7437425473438545,
+        "cpk_confidence_interval": {
+          "low": 0.682669870379083,
+          "high": 0.804815224308626
+        },
+        "sigma_to_spec": 2.2312276420315635,
+        "sigma_to_spec_confidence_interval": {
+          "low": 2.0480096111372488,
+          "high": 2.414445672925878
+        },
+        "limiting_side": "lower"
+      },
+      "sample_size": {
+        "n": 400,
+        "observed_ci_halfwidth": 0.01133680246804658,
+        "target_ci_halfwidth": 0.01,
+        "required_n": 381,
+        "required_n_for_target": null,
+        "verdict": "insufficient",
+        "method": "normal-approximation",
+        "variance_reduced": null
+      },
+      "negative_control": {
+        "description": "fixed 330 ohm load from each line to ground (deterministic: slows every rising edge and speeds every falling edge) via the testbench rload_ohm parameter",
+        "n": 50,
+        "errored": 0,
+        "failed_unmeasurable": 0,
+        "censored": 0,
+        "yield": {
+          "empirical": {
+            "method": "clopper-pearson",
+            "estimate": 0.0,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.0,
+              "high": 0.07112173646419778
+            },
+            "n": 50
+          },
+          "normal": {
+            "method": "normal-delta",
+            "estimate": 0.0,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.0,
+              "high": 0.0
+            },
+            "n": 50
+          },
+          "variance_reduced": null
+        },
+        "nominal_empirical_estimate": 0.99,
+        "degradation_detected": true,
+        "verdict": "detected"
+      },
+      "analytic_cross_check": null,
+      "sampling": {
+        "strategy": "plain_random",
+        "replicates": null,
+        "effective_sample_size": null
+      },
+      "status": "fail",
+      "warnings": [
+        "measurement 'trf_x2_ratio': N = 400 resolves the yield only to +/-0.0113 at 95% confidence; 381 samples are needed for the requested +/-0.01",
+        "measurement 'trf_x2_ratio': the observed pass rate (0.990000) is at or below the 0.99 target, so no sample count can support the claim -- this is the design falling short, not the campaign"
+      ],
+      "spec_row": null
+    }
+  ],
+  "warnings": [
+    "measurement 'trise_dp_ns' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'tfall_dp_ns' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'trise_dm_ns' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'tfall_dm_ns' declares no spec limits and was skipped; supply limits via --limits to include it"
+  ]
+}

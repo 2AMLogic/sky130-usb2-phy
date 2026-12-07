@@ -25,6 +25,10 @@ ambiguous about which rule it broke):
      carry that enumeration.
   7. Request validity -- every committed `flow/request-*.json` must parse and
      carry the fields its stage actually needs.
+  8. Analog layout records (`record_kind: "analog-layout"`, issue #167) -- a
+     clean layout record must say what its DRC deck did not look at, LVS must
+     be a match with nothing but warnings, the supply nets must each be one
+     island with their ties actually checked, and the PDK must be the pinned one.
 
 Pure standard library, no `klt` and no PDK required, so CI can run it on
 every PR without provisioning an EDA toolchain. `--klt-check` opts into the
@@ -47,6 +51,16 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 FLOW_DIR = REPO_ROOT / "flow"
+
+# The append-only base-ref rule has one implementation for every evidence tree
+# in this repo (issue #276); `sim/harness/` is where this repo keeps the shared
+# evidence machinery, as scripts/check_artifact_manifests.py does too.
+# Appended, never inserted at the front: `sim/` has a `check_records.py` of its
+# own, and putting it ahead of this file's own directory would shadow this
+# module for anything that imports it by name.
+sys.path.append(str(REPO_ROOT / "sim"))
+
+from harness import append_only as ao  # noqa: E402
 
 RECORD_SCHEMA = "usb2phy.flow.record/1"
 
@@ -123,7 +137,8 @@ VALID_TIMING_VERDICTS = {"pass", "fail", "waived", "unconstrained"}
 # imply, a place-and-route / timing / LVS / DRC result that was never produced.
 # --------------------------------------------------------------------------
 RECORD_KIND_SYNTH_ONLY = "synthesis-only"
-VALID_RECORD_KINDS = {RECORD_KIND_SYNTH_ONLY}
+RECORD_KIND_ANALOG_LAYOUT = "analog-layout"
+VALID_RECORD_KINDS = {RECORD_KIND_SYNTH_ONLY, RECORD_KIND_ANALOG_LAYOUT}
 
 SYNTH_ONLY_REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = (
     ("schema", False),
@@ -158,6 +173,65 @@ SYNTH_ONLY_REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = (
     ("stages.gate_level_functional_verification.failing_tests", False),
     ("provenance.klt_version", False),
     ("provenance.pdk", False),
+    ("provenance.inputs", False),
+    ("provenance.artifacts", False),
+    ("tool_gaps", False),
+)
+
+# --------------------------------------------------------------------------
+# Analog layout records (experiment `analog-layout-<block>`, issue #167)
+#
+# One record per physical-check run of one analog leaf's layout. There is no
+# corner and no timing: the record is addressed by its block name (the last
+# field of the record id) and is held to what DRC, LVS and ERC each report.
+# --------------------------------------------------------------------------
+ANALOG_LAYOUT_REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = (
+    ("schema", False),
+    ("record_kind", False),
+    ("record_id", False),
+    ("experiment", False),
+    ("block", False),
+    ("created_utc", False),
+    ("git_revision", False),
+    ("supersedes", True),
+    ("design.block", False),
+    ("design.netlist", False),
+    ("design.gds", False),
+    ("design.generator", False),
+    ("design.anchors_design_claim", False),
+    ("design.claim_note", False),
+    ("reproducibility.generator", False),
+    ("reproducibility.gds_sha256", False),
+    ("reproducibility.regenerated_identical", False),
+    ("stages.drc_curated.status", False),
+    ("stages.drc_curated.violation_count", False),
+    ("stages.drc_curated.deck.name", False),
+    ("stages.drc_curated.deck.content_hash", False),
+    ("stages.drc_curated.coverage.layers_in_stream_without_rules", False),
+    ("stages.drc_curated.coverage.rules_skipped", False),
+    ("stages.drc_curated.coverage.deck_scope", False),
+    ("stages.drc_curated.coverage.voltage_domain_warnings", False),
+    ("stages.drc_native.status", False),
+    ("stages.drc_native.violation_count", False),
+    ("stages.drc_native.deck_sha256", False),
+    ("stages.drc_native.expected_rule_categories", False),
+    ("stages.drc_native.declared_rule_categories", False),
+    ("stages.lvs.status", False),
+    ("stages.lvs.engine", False),
+    ("stages.lvs.counts", False),
+    ("stages.lvs.warnings_only_mismatches", False),
+    ("stages.lvs.mismatch_count", False),
+    ("stages.lvs.body_verification", True),
+    ("stages.lvs.body_verification_note", False),
+    ("stages.lvs.power_connectivity.status", False),
+    ("stages.erc.status", False),
+    ("stages.erc.erc_finding_count", False),
+    ("stages.erc.supply_islands", False),
+    ("stages.erc.ties_checked", False),
+    ("stages.erc.ties_skipped", False),
+    ("provenance.klt_version", False),
+    ("provenance.klayout_version", False),
+    ("provenance.pdk.open_pdks_commit", False),
     ("provenance.inputs", False),
     ("provenance.artifacts", False),
     ("tool_gaps", False),
@@ -274,13 +348,24 @@ EXPERIMENT_REQUEST_REQUIREMENTS: dict[str, dict[str, tuple[str, ...]]] = {
 
 
 class Findings:
-    """Collects failures, each tagged with the check that produced it."""
+    """Collects failures, each tagged with the check that produced it.
+
+    Warnings are a separate channel: they mark shapes the evidence should not
+    gain *again* (issue #442's forked supersede chains and duplicate same-sha
+    tips) but that committed append-only history already legitimately holds,
+    so they never turn the lint red.
+    """
 
     def __init__(self) -> None:
         self.items: list[tuple[str, str]] = []
+        self.warnings: list[tuple[str, str]] = []
 
     def add(self, check: str, message: str) -> None:
         self.items.append((check, message))
+
+    def warn(self, check: str, message: str) -> None:
+        """Record a warning; unlike `add`, this never affects the exit code."""
+        self.warnings.append((check, message))
 
     def __bool__(self) -> bool:
         return bool(self.items)
@@ -292,6 +377,13 @@ class Findings:
         for check, message in self.items:
             print(f"  [{check.ljust(width)}]  {message}", file=stream)
 
+    def report_warnings(self, stream=sys.stdout) -> None:
+        if not self.warnings:
+            return
+        width = max(len(check) for check, _ in self.warnings)
+        for check, message in self.warnings:
+            print(f"  [{check.ljust(width)}]  {message}", file=stream)
+
 
 def sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
@@ -299,6 +391,51 @@ def sha256_file(path: Path) -> str:
         for chunk in iter(lambda: handle.read(65536), b""):
             digest.update(chunk)
     return "sha256:" + digest.hexdigest()
+
+
+def check_hashed_entries(
+    entries: list,
+    record_name: str,
+    field: str,
+    tag: str,
+    findings: Findings,
+    *,
+    exempt=None,
+) -> None:
+    """Verify each `{path, content_hash}` provenance entry against the tree.
+
+    The one hash loop every record kind shares: a malformed entry, a vanished
+    file, or a hash mismatch is reported under `tag`, with `field` named so
+    the operator knows which provenance list to fix. `exempt(rel_path)`
+    suppresses only the mismatch finding (e.g. a superseded record's frozen
+    netlist); the file must exist either way.
+    """
+    noun = {"inputs": "input", "artifacts": "artifact"}[field]
+    for entry in entries:
+        if not isinstance(entry, dict) or "path" not in entry or "content_hash" not in entry:
+            findings.add(
+                tag,
+                f"{record_name}: provenance.{field} entry must carry `path` and `content_hash`: "
+                f"{entry!r}",
+            )
+            continue
+        rel = entry["path"]
+        target = REPO_ROOT / rel
+        if not target.exists():
+            findings.add(
+                tag,
+                f"{record_name}: provenance {noun} {rel} no longer exists -- "
+                "the record cites a file that is gone",
+            )
+            continue
+        actual = sha256_file(target)
+        if actual != entry["content_hash"] and not (exempt and exempt(rel)):
+            findings.add(
+                tag,
+                f"{record_name}: provenance {noun} {rel} has changed since this record was "
+                f"written (recorded {entry['content_hash']}, now {actual}) -- "
+                "the record is stale; re-run the flow and mint a new record",
+            )
 
 
 def dotted_get(data, path: str):
@@ -337,11 +474,6 @@ def extract_record_meta(text: str, path: Path, findings: Findings):
 # --------------------------------------------------------------------------
 # Condition 1 -- required fields
 # --------------------------------------------------------------------------
-def record_kind(meta: dict) -> str:
-    """`"full-flow"` unless the record declares a known alternative kind."""
-    return meta.get("record_kind") or "full-flow"
-
-
 def check_required_fields(meta: dict, path: Path, findings: Findings) -> None:
     if "record_kind" in meta and meta["record_kind"] not in VALID_RECORD_KINDS:
         findings.add(
@@ -349,9 +481,12 @@ def check_required_fields(meta: dict, path: Path, findings: Findings) -> None:
             f"{path.name}: record_kind {meta['record_kind']!r} is not one of "
             f"{sorted(VALID_RECORD_KINDS)} (omit it for a full-flow record)",
         )
+    kind = meta.get("record_kind")
     required = (
         SYNTH_ONLY_REQUIRED_FIELDS
-        if meta.get("record_kind") == RECORD_KIND_SYNTH_ONLY
+        if kind == RECORD_KIND_SYNTH_ONLY
+        else ANALOG_LAYOUT_REQUIRED_FIELDS
+        if kind == RECORD_KIND_ANALOG_LAYOUT
         else REQUIRED_FIELDS
     )
     for dotted, may_be_null in required:
@@ -390,6 +525,14 @@ def check_required_fields(meta: dict, path: Path, findings: Findings) -> None:
                 f"{path.name}: record_id {record_id!r} does not match "
                 "<YYYYMMDD>-<HHMMSS>-<short-sha>-<corner-id>",
             )
+        elif kind == RECORD_KIND_ANALOG_LAYOUT:
+            # No corner for a layout record: the last field names the block.
+            if match.group("corner") != meta.get("block"):
+                findings.add(
+                    "record-id",
+                    f"{path.name}: record_id block field {match.group('corner')!r} "
+                    f"does not match `block` ({meta.get('block')!r})",
+                )
         elif match.group("corner") != meta.get("corner"):
             findings.add(
                 "record-id",
@@ -454,101 +597,65 @@ def check_append_only_manifest(
         )
 
 
-def git_available(base_ref: str) -> bool:
-    try:
-        subprocess.run(
-            ["git", "-C", str(REPO_ROOT), "rev-parse", "--verify", "--quiet", base_ref],
-            check=True,
-            capture_output=True,
-        )
-    except (subprocess.CalledProcessError, FileNotFoundError):
-        return False
-    return True
+def check_append_only_base_ref(
+    flow_dir: Path,
+    experiments: list[str],
+    base_ref: str,
+    findings: Findings,
+    repo_root: Path = REPO_ROOT,
+) -> str:
+    """Layer 2: the real append-only enforcement, compared against a base ref.
 
+    The manifest alone (layer 1) cannot stop an edit that also rewrites the
+    manifest line, because both are writable from the branch under review. The
+    base ref is not, so comparing against it can -- and that comparison is
+    `sim/harness/append_only.py`, the one implementation both of this repo's
+    evidence lints call (issue #276). Two consequences worth stating, because
+    this layer used to get both wrong:
 
-def git_show(base_ref: str, rel_path: str) -> bytes | None:
-    result = subprocess.run(
-        ["git", "-C", str(REPO_ROOT), "show", f"{base_ref}:{rel_path}"],
-        capture_output=True,
-    )
-    if result.returncode != 0:
-        return None
-    return result.stdout
+    * It diffs `merge-base(base_ref, HEAD)`, so a worktree merely *behind* the
+      base ref is not accused of deleting the records that landed after its
+      branch point.
+    * An unresolvable base ref is a finding, not a skip. `--no-git` is the only
+      way to opt out, and it says so in the report.
 
-
-def git_ls_records(base_ref: str, rel_dir: str) -> list[str]:
-    result = subprocess.run(
-        ["git", "-C", str(REPO_ROOT), "ls-tree", "-r", "--name-only", base_ref, rel_dir],
-        capture_output=True,
-        text=True,
-    )
-    if result.returncode != 0:
-        return []
-    return [line for line in result.stdout.splitlines() if line.endswith(".md")]
-
-
-def check_append_only_git(records_dir: Path, base_ref: str, findings: Findings) -> str:
-    """The real append-only enforcement: compare against a base ref.
-
-    The manifest alone cannot stop an edit that also rewrites the manifest
-    line. Comparing every record blob that exists in the base ref against the
-    working tree can, because the base ref is not writable from this PR.
+    Returns a one-line status for the report; findings go to `findings`.
     """
-    if not git_available(base_ref):
-        return f"skipped (base ref {base_ref!r} not available in this checkout)"
+    if not flow_dir.is_relative_to(repo_root):
+        findings.add(
+            "append-only",
+            f"--flow-dir {flow_dir} is outside the git repo at {repo_root}, so the base-ref "
+            "comparison cannot run -- pass --no-git if that is deliberate",
+        )
+        return "not run (flow dir is outside the repo)"
 
-    rel_dir = records_dir.relative_to(REPO_ROOT).as_posix()
-    base_records = git_ls_records(base_ref, rel_dir)
-    for rel_path in base_records:
-        base_blob = git_show(base_ref, rel_path)
-        if base_blob is None:
-            continue
-        live = REPO_ROOT / rel_path
-        if not live.exists():
-            findings.add(
-                "append-only",
-                f"{rel_path} exists in {base_ref} but has been deleted -- "
-                "records are append-only",
-            )
-            continue
-        if live.read_bytes() != base_blob:
-            findings.add(
-                "append-only",
-                f"{rel_path} differs from {base_ref} -- an existing record was edited; "
-                "mint a new record with `supersedes` instead",
-            )
+    merge_base, problems = ao.resolve_merge_base(repo_root, base_ref)
+    if merge_base is None:
+        for problem in problems:
+            findings.add("append-only", problem)
+        return "not run (the base ref could not be resolved -- see the findings)"
 
-    # The manifest itself is append-only in the weaker sense that lines may be
-    # added but never removed or rewritten.
-    rel_manifest = (records_dir / "MANIFEST.sha256").relative_to(REPO_ROOT).as_posix()
-    base_manifest = git_show(base_ref, rel_manifest)
-    if base_manifest is not None:
-        live_manifest = records_dir / "MANIFEST.sha256"
-        base_entries = {}
-        for line in base_manifest.decode("utf-8").splitlines():
-            parts = line.split()
-            if len(parts) == 2 and not line.startswith("#"):
-                base_entries[parts[1]] = parts[0]
-        live_entries = {}
-        if live_manifest.exists():
-            for line in live_manifest.read_text(encoding="utf-8").splitlines():
-                parts = line.split()
-                if len(parts) == 2 and not line.startswith("#"):
-                    live_entries[parts[1]] = parts[0]
-        for name, digest in sorted(base_entries.items()):
-            if name not in live_entries:
-                findings.add(
-                    "append-only",
-                    f"MANIFEST.sha256: entry for {name} present in {base_ref} was removed",
-                )
-            elif live_entries[name] != digest:
-                findings.add(
-                    "append-only",
-                    f"MANIFEST.sha256: entry for {name} was rewritten "
-                    f"({digest} -> {live_entries[name]})",
-                )
+    flow_rel = flow_dir.relative_to(repo_root).as_posix()
+    record_re = re.compile(rf"^{re.escape(flow_rel)}/[^/]+/records/.*\.md$")
+    pathspec = [f"{flow_rel}/{experiment}/records" for experiment in experiments]
 
-    return f"compared {len(base_records)} record(s) against {base_ref}"
+    # Every record blob must be byte-identical; the manifest is the one file
+    # that legitimately grows, so it gets the line-level assertion instead.
+    problems = ao.check_paths_append_only(
+        repo_root, merge_base, pathspec, record_re.match, base_ref
+    )
+    for experiment in experiments:
+        problems += ao.check_manifest_append_only(
+            repo_root, merge_base, f"{flow_rel}/{experiment}/records/MANIFEST.sha256", base_ref
+        )
+
+    for problem in problems:
+        findings.add("append-only", problem)
+    return (
+        f"{len(problems)} finding(s) against merge-base({base_ref}, HEAD) = {merge_base[:7]}"
+        if problems
+        else f"clean against merge-base({base_ref}, HEAD) = {merge_base[:7]}"
+    )
 
 
 # --------------------------------------------------------------------------
@@ -642,30 +749,7 @@ def check_freshness(
     inputs = meta.get("provenance", {}).get("inputs")
     if not isinstance(inputs, list):
         return
-    for entry in inputs:
-        if not isinstance(entry, dict) or "path" not in entry or "content_hash" not in entry:
-            findings.add(
-                "freshness",
-                f"{path.name}: provenance.inputs entry must carry `path` and `content_hash`: "
-                f"{entry!r}",
-            )
-            continue
-        target = REPO_ROOT / entry["path"]
-        if not target.exists():
-            findings.add(
-                "freshness",
-                f"{path.name}: provenance input {entry['path']} no longer exists -- "
-                "the record cites a file that is gone",
-            )
-            continue
-        actual = sha256_file(target)
-        if actual != entry["content_hash"]:
-            findings.add(
-                "freshness",
-                f"{path.name}: provenance input {entry['path']} has changed since this "
-                f"record was written (recorded {entry['content_hash']}, now {actual}) -- "
-                "the record is stale; re-run the flow and mint a new record",
-            )
+    check_hashed_entries(inputs, path.name, "inputs", "freshness", findings)
 
 
 # --------------------------------------------------------------------------
@@ -814,8 +898,8 @@ def check_power_connectivity(
     """
     if superseded and meta.get("record_id") in superseded:
         return
-    if meta.get("record_kind") == RECORD_KIND_SYNTH_ONLY:
-        return  # no place-and-route ran; check_synthesis_only owns this case
+    if meta.get("record_kind") in (RECORD_KIND_SYNTH_ONLY, RECORD_KIND_ANALOG_LAYOUT):
+        return  # no place-and-route ran; the kind's own check owns this case
 
     try:
         par = dotted_get(meta, "stages.place_and_route")
@@ -905,11 +989,20 @@ def check_power_connectivity(
 # --------------------------------------------------------------------------
 # Rule 8 -- synthesis-only records
 # --------------------------------------------------------------------------
-def check_synthesis_only(meta: dict, path: Path, findings: Findings) -> None:
-    """Hold a `synthesis-only` record to what it claims and to nothing more."""
+def check_synthesis_only(
+    meta: dict, path: Path, findings: Findings, superseded: set[str] | None = None
+) -> None:
+    """Hold a `synthesis-only` record to what it claims and to nothing more.
+
+    The netlist is committed at one fixed path (`design/netlist/`), so only the
+    newest record can be re-hashed against it; a superseded record is frozen
+    evidence of the netlist it reported and its recorded hash is not compared
+    to the current file (same reasoning as `superseded_record_ids`).
+    """
     if meta.get("record_kind") != RECORD_KIND_SYNTH_ONLY:
         return
     name = path.name
+    is_superseded = bool(superseded) and meta.get("record_id") in superseded
     stages = meta.get("stages")
     if not isinstance(stages, dict):
         return  # reported by check_required_fields
@@ -1013,7 +1106,7 @@ def check_synthesis_only(meta: dict, path: Path, findings: Findings) -> None:
                     "synthesis-only",
                     f"{name}: netlist {netlist['path']} does not exist",
                 )
-            elif "sha256:" + str(netlist.get("sha256")) != sha256_file(target):
+            elif not is_superseded and "sha256:" + str(netlist.get("sha256")) != sha256_file(target):
                 findings.add(
                     "synthesis-only",
                     f"{name}: netlist {netlist['path']} no longer matches the recorded sha256",
@@ -1079,6 +1172,9 @@ def check_synthesis_only(meta: dict, path: Path, findings: Findings) -> None:
     # 8e. artifact hashes (the synthesis envelope must be among them).
     artifacts = meta.get("provenance", {}).get("artifacts")
     if isinstance(artifacts, list):
+        synth_block = stages.get("synthesize")
+        netlist_block = synth_block.get("netlist") if isinstance(synth_block, dict) else None
+        netlist_path = netlist_block.get("path") if isinstance(netlist_block, dict) else None
         if not any(
             isinstance(a, dict) and str(a.get("path", "")).endswith("/synthesize-report.json")
             for a in artifacts
@@ -1088,24 +1184,429 @@ def check_synthesis_only(meta: dict, path: Path, findings: Findings) -> None:
                 f"{name}: provenance.artifacts does not include the synthesize-report.json "
                 "envelope",
             )
-        for entry in artifacts:
-            if not isinstance(entry, dict) or "path" not in entry or "content_hash" not in entry:
-                findings.add(
-                    "synthesis-only",
-                    f"{name}: provenance.artifacts entry needs `path` and `content_hash`: "
-                    f"{entry!r}",
-                )
-                continue
-            target = REPO_ROOT / entry["path"]
-            if not target.exists():
-                findings.add(
-                    "synthesis-only", f"{name}: artifact {entry['path']} does not exist"
-                )
-            elif sha256_file(target) != entry["content_hash"]:
-                findings.add(
-                    "synthesis-only",
-                    f"{name}: artifact {entry['path']} does not match its recorded hash",
-                )
+        check_hashed_entries(
+            artifacts,
+            name,
+            "artifacts",
+            "synthesis-only",
+            findings,
+            exempt=lambda rel: is_superseded and rel == netlist_path,
+        )
+
+
+# --------------------------------------------------------------------------
+# Rule 8f -- a superseding record must disclose a netlist-hash delta
+# --------------------------------------------------------------------------
+# `check_synthesis_only` compares a record against itself: its netlist against
+# its own recorded sha256, its reproduction run against its own bytes. Nothing
+# compared a record's netlist hash with its `supersedes` target's, so a new
+# record could commit different netlist bytes in silence -- exactly what the
+# utmi-top chain did twice (`20261008` -> `20261017`, and `20261024` ->
+# `20261117`, the record PR #285 landed). Rule 8f closes that (issue #387,
+# decision record 0009): a record minted after the cutoff that supersedes a
+# record in the same experiment whose `stages.synthesize.netlist.sha256`
+# differs must carry `stages.synthesize.netlist_delta` -- the
+# `provenance.klt_version` on both sides of the delta (stated even when
+# equal), and a structural-equivalence statement.
+#
+# The rule is deliberately NOT retroactive. Records are append-only, so the
+# committed hash changes cannot be retrofitted with disclosures;
+# NETLIST_DELTA_DISCLOSURE_CUTOFF is the newest record id on main carrying
+# a stages.synthesize.netlist hash when the rule was written (PR #285's
+# record); the analog-layout-* record ids minted later on main sort after
+# it but carry no synthesize stage, so the rule does not reach them. Only
+# a record whose id sorts strictly after the cutoff is held to the
+# disclosure. Record ids begin with their mint date, so a plain string
+# compare is the cutoff test. Naming the constant here and in decision
+# record 0009 is what makes the grandfathering auditable.
+NETLIST_DELTA_DISCLOSURE_CUTOFF = "20261117-051541-1378c0e-tt_025C_1v80"
+
+
+def check_netlist_delta_disclosure(
+    parsed: list[tuple[Path, dict]], findings: Findings
+) -> None:
+    """Pairwise Rule 8f over one experiment's parsed records (issue #387).
+
+    Kept a small pure helper over `(path, meta)` pairs so the test suite can
+    drive it directly; `lint_experiment` supplies the records it has already
+    parsed. A `supersedes` target absent from this experiment is not this
+    rule's finding -- the pairwise comparison needs both sides in hand.
+    """
+    by_id: dict[str, tuple[Path, dict]] = {}
+    for path, meta in parsed:
+        record_id = meta.get("record_id")
+        if isinstance(record_id, str) and record_id:
+            by_id[record_id] = (path, meta)
+
+    for path, meta in parsed:
+        record_id = meta.get("record_id")
+        if not isinstance(record_id, str) or not record_id:
+            continue
+        if record_id <= NETLIST_DELTA_DISCLOSURE_CUTOFF:
+            continue  # grandfathered: minted before the rule (decision record 0009)
+        prior_id = meta.get("supersedes")
+        if not isinstance(prior_id, str) or not prior_id.strip():
+            continue
+        prior = by_id.get(prior_id.strip())
+        if prior is None:
+            continue
+        stages = meta.get("stages")
+        prior_stages = prior[1].get("stages")
+        synth = stages.get("synthesize") if isinstance(stages, dict) else None
+        prior_synth = (
+            prior_stages.get("synthesize") if isinstance(prior_stages, dict) else None
+        )
+        if not isinstance(synth, dict) or not isinstance(prior_synth, dict):
+            continue
+        netlist = synth.get("netlist")
+        prior_netlist = prior_synth.get("netlist")
+        sha = netlist.get("sha256") if isinstance(netlist, dict) else None
+        prior_sha = (
+            prior_netlist.get("sha256") if isinstance(prior_netlist, dict) else None
+        )
+        if not isinstance(sha, str) or not isinstance(prior_sha, str) or sha == prior_sha:
+            continue  # same bytes (or no recorded hash): nothing to disclose
+
+        # The netlist bytes changed across a supersession: the whole disclosure
+        # is mandatory, and none of its fields may be empty or whitespace.
+        delta = synth.get("netlist_delta")
+        name = path.name
+        if not isinstance(delta, dict):
+            findings.add(
+                "synthesis-only",
+                f"{name}: stages.synthesize.netlist.sha256 differs from superseded "
+                f"{prior_id.strip()} and stages.synthesize.netlist_delta is missing -- "
+                "changed netlist bytes must disclose the klt-version delta and state "
+                "structural equivalence (rule 8f, decision record 0009)",
+            )
+            continue
+        prior_klt = str(delta.get("prior_klt_version", "")).strip()
+        new_klt = str(delta.get("new_klt_version", "")).strip()
+        equivalence = str(delta.get("structural_equivalence", "")).strip()
+        if not prior_klt:
+            findings.add(
+                "synthesis-only",
+                f"{name}: stages.synthesize.netlist_delta.prior_klt_version is empty -- "
+                "state the superseded record's provenance.klt_version even if it equals "
+                "this record's (rule 8f)",
+            )
+        if not new_klt:
+            findings.add(
+                "synthesis-only",
+                f"{name}: stages.synthesize.netlist_delta.new_klt_version is empty -- "
+                "state this record's provenance.klt_version even if it equals the "
+                "superseded record's (rule 8f)",
+            )
+        if not equivalence:
+            findings.add(
+                "synthesis-only",
+                f"{name}: stages.synthesize.netlist_delta.structural_equivalence is "
+                "empty -- state what changed in the netlist and why it is, or is not, "
+                "logically equivalent (rule 8f)",
+            )
+        # The disclosed versions must agree with the two records' own
+        # provenance.klt_version values; a disclosure naming versions the
+        # records do not carry is a misstatement, not a disclosure. A missing
+        # or non-string provenance.klt_version is required-fields' finding,
+        # not this rule's.
+        recorded_prior = prior[1].get("provenance")
+        recorded_new = meta.get("provenance")
+        prior_klt_recorded = (
+            recorded_prior.get("klt_version")
+            if isinstance(recorded_prior, dict)
+            else None
+        )
+        new_klt_recorded = (
+            recorded_new.get("klt_version") if isinstance(recorded_new, dict) else None
+        )
+        if (
+            prior_klt
+            and isinstance(prior_klt_recorded, str)
+            and prior_klt_recorded.strip()
+            and prior_klt != prior_klt_recorded.strip()
+        ):
+            findings.add(
+                "synthesis-only",
+                f"{name}: netlist_delta.prior_klt_version {prior_klt!r} disagrees with "
+                f"the superseded record's own provenance.klt_version "
+                f"{prior_klt_recorded.strip()!r} (rule 8f)",
+            )
+        if (
+            new_klt
+            and isinstance(new_klt_recorded, str)
+            and new_klt_recorded.strip()
+            and new_klt != new_klt_recorded.strip()
+        ):
+            findings.add(
+                "synthesis-only",
+                f"{name}: netlist_delta.new_klt_version {new_klt!r} disagrees with this "
+                f"record's own provenance.klt_version {new_klt_recorded.strip()!r} "
+                "(rule 8f)",
+            )
+
+
+def find_chain_anomalies(parsed: list[tuple[Path, dict]]) -> list[str]:
+    """Warn-only scan of one experiment's supersede graph (issue #442).
+
+    A forked chain -- one record named in `supersedes` by two or more records
+    -- or two standing tips at the same (git sha, corner) is a double
+    `run_checks.py --record` pass leaving two parallel histories behind (found
+    in #438). The committed records are append-only and cannot be rewritten,
+    so these shapes are reported as warnings, never findings: they say "a
+    human should reconcile which tip is canonical", not "the evidence is
+    corrupt". Like `check_netlist_delta_disclosure`, this is a pure helper
+    over `(path, meta)` pairs so the test suite can drive it standalone.
+    """
+    messages: list[str] = []
+
+    # Shape 1 -- forked chain: one target, several successors.
+    children: dict[str, list[str]] = {}
+    for _, meta in parsed:
+        record_id = meta.get("record_id")
+        prior = meta.get("supersedes")
+        if not isinstance(record_id, str) or not record_id:
+            continue
+        if not isinstance(prior, str) or not prior.strip():
+            continue
+        children.setdefault(prior.strip(), []).append(record_id)
+    for target, successors in sorted(children.items()):
+        if len(successors) < 2:
+            continue
+        messages.append(
+            f"supersedes chain forked at {target}: {len(successors)} records "
+            f"name it in `supersedes` ({', '.join(sorted(successors))})"
+        )
+
+    # Shape 2 -- duplicate tips: standing records sharing (git sha, corner).
+    # Only records nothing supersedes count: a re-mint at an unmoved HEAD
+    # (same sha, superseding its own predecessor) leaves one tip and is the
+    # legitimate way to repair a record. The corner component keeps one
+    # digital mint pass -- legitimately one record per committed corner at
+    # one sha -- from looking like a fork.
+    superseded = superseded_record_ids([meta for _, meta in parsed])
+    tips: dict[tuple[str, str], list[str]] = {}
+    for _, meta in parsed:
+        record_id = meta.get("record_id")
+        if not isinstance(record_id, str) or record_id in superseded:
+            continue
+        match = RECORD_ID_RE.match(record_id)
+        if match is None:
+            continue  # a malformed id is `record-id`'s finding, not this warning's
+        key = (match.group("sha"), match.group("corner"))
+        tips.setdefault(key, []).append(record_id)
+    for (sha, corner), members in sorted(tips.items()):
+        if len(members) < 2:
+            continue
+        messages.append(
+            f"{len(members)} standing records share git sha {sha} and corner "
+            f"{corner} ({', '.join(sorted(members))})"
+        )
+    return messages
+
+
+# --------------------------------------------------------------------------
+# Rule 9 -- analog layout records
+# --------------------------------------------------------------------------
+ANALOG_PDK_PINS = REPO_ROOT / "sim" / "pdk-pins.json"
+ANALOG_REPORT_NAMES = (
+    "drc-report.json",
+    "drc-native-report.json",
+    "lvs-report.json",
+    "erc-supply-report.json",
+)
+VALID_ANALOG_POWER_STATUSES = {"match", "mismatch", "unchecked"}
+
+
+def _is_count(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def check_analog_layout(
+    meta: dict, path: Path, findings: Findings, superseded: set[str] | None = None
+) -> None:
+    """Hold an `analog-layout` record to what DRC, LVS and ERC each said.
+
+    Freshness against the current tree (the superseded exemption) is
+    `check_freshness`'s job; this checks the record's internal consistency.
+    """
+    if meta.get("record_kind") != RECORD_KIND_ANALOG_LAYOUT:
+        return
+    name = path.name
+    tag = "analog-layout"
+    stages = meta.get("stages")
+    if not isinstance(stages, dict):
+        return  # reported by check_required_fields
+
+    design = meta.get("design") if isinstance(meta.get("design"), dict) else {}
+    if design.get("anchors_design_claim") is not False:
+        findings.add(
+            tag,
+            f"{name}: design.anchors_design_claim must be false -- one leaf's layout does "
+            "not anchor a block-level claim, and citing it is out of this record's scope",
+        )
+
+    # 9a. the GDS is the one the generator reproduces, and the record names it.
+    repro = meta.get("reproducibility") if isinstance(meta.get("reproducibility"), dict) else {}
+    if repro.get("regenerated_identical") is not True:
+        findings.add(
+            tag,
+            f"{name}: reproducibility.regenerated_identical is not true -- a layout the "
+            "generator does not reproduce byte for byte is not evidence",
+        )
+    inputs = meta.get("provenance", {}).get("inputs")
+    hashed = (
+        {e.get("path"): e.get("content_hash") for e in inputs if isinstance(e, dict)}
+        if isinstance(inputs, list)
+        else {}
+    )
+    for field in ("netlist", "gds", "generator"):
+        if design.get(field) not in hashed:
+            findings.add(
+                tag, f"{name}: design.{field} {design.get(field)!r} is not in provenance.inputs (unhashed input)"
+            )
+    gds_hash = hashed.get(design.get("gds"))
+    if gds_hash is not None and gds_hash != str(repro.get("gds_sha256")):
+        findings.add(
+            tag,
+            f"{name}: reproducibility.gds_sha256 does not equal the GDS's provenance.inputs hash",
+        )
+
+    # 9b. curated DRC: clean, and the deck's blind spots are in the record.
+    drc = stages.get("drc_curated")
+    if isinstance(drc, dict):
+        if drc.get("status") != "clean" or drc.get("violation_count") != 0:
+            findings.add(
+                tag,
+                f"{name}: stages.drc_curated is status {drc.get('status')!r} with "
+                f"{drc.get('violation_count')!r} violations; the record must be clean",
+            )
+        cov = drc.get("coverage") if isinstance(drc.get("coverage"), dict) else {}
+        for key in ("layers_in_stream_without_rules", "rules_skipped", "deck_scope"):
+            if not isinstance(cov.get(key), list):
+                findings.add(tag, f"{name}: stages.drc_curated.coverage.{key} must be a list (quote it verbatim)")
+        if not cov.get("deck_scope"):
+            findings.add(
+                tag,
+                f"{name}: stages.drc_curated.coverage.deck_scope is empty -- a clean verdict "
+                "that does not say what the deck covers is a false claim",
+            )
+
+    # 9c. native DRC: a zero-finding run is clean only against its category assertion.
+    nat = stages.get("drc_native")
+    if isinstance(nat, dict):
+        if nat.get("status") != "clean" or nat.get("violation_count") != 0:
+            findings.add(
+                tag,
+                f"{name}: stages.drc_native is status {nat.get('status')!r} with "
+                f"{nat.get('violation_count')!r} violations; the record must be clean",
+            )
+        expected, declared = nat.get("expected_rule_categories"), nat.get("declared_rule_categories")
+        if not _is_count(expected) or expected <= 0 or expected != declared:
+            findings.add(
+                tag,
+                f"{name}: stages.drc_native.expected_rule_categories ({expected!r}) must be a "
+                f"positive count equal to declared_rule_categories ({declared!r}); without the "
+                "assertion a zero-finding native run is coverage_unknown, not clean",
+            )
+
+    # 9d. LVS: a match, and nothing but warnings was left over.
+    lvs = stages.get("lvs")
+    if isinstance(lvs, dict):
+        if lvs.get("status") != "match":
+            findings.add(tag, f"{name}: stages.lvs.status is {lvs.get('status')!r}, not 'match'")
+        counts = lvs.get("counts")
+        if isinstance(counts, dict):
+            for kind in ("devices", "nets", "pins"):
+                row = counts.get(kind) if isinstance(counts.get(kind), dict) else {}
+                values = [row.get("layout"), row.get("reference"), row.get("matched")]
+                if not all(_is_count(v) for v in values) or len(set(values)) != 1 or values[0] <= 0:
+                    findings.add(
+                        tag,
+                        f"{name}: stages.lvs.counts.{kind} is {row!r}; layout, reference and "
+                        "matched must be one positive number",
+                    )
+        warnings = lvs.get("warnings_only_mismatches")
+        if isinstance(warnings, list) and lvs.get("mismatch_count") != len(warnings):
+            findings.add(
+                tag,
+                f"{name}: stages.lvs.mismatch_count ({lvs.get('mismatch_count')!r}) is not the "
+                f"{len(warnings)} warning(s) listed -- a match may carry warnings only, all listed",
+            )
+        if lvs.get("body_verification") is None and not str(lvs.get("body_verification_note", "")).strip():
+            findings.add(
+                tag,
+                f"{name}: stages.lvs.body_verification is null with no body_verification_note -- "
+                "an unreported field must say why",
+            )
+        power = lvs.get("power_connectivity") if isinstance(lvs.get("power_connectivity"), dict) else {}
+        if power.get("status") not in VALID_ANALOG_POWER_STATUSES:
+            findings.add(
+                tag,
+                f"{name}: stages.lvs.power_connectivity.status {power.get('status')!r} is not one "
+                f"of {sorted(VALID_ANALOG_POWER_STATUSES)}",
+            )
+        elif power["status"] == "unchecked" and not str(power.get("reason", "")).strip():
+            findings.add(tag, f"{name}: power_connectivity is 'unchecked' with no reason")
+
+    # 9e. ERC: every supply net one island, ties actually checked, never skipped.
+    erc = stages.get("erc")
+    if isinstance(erc, dict):
+        islands = erc.get("supply_islands")
+        if not isinstance(islands, dict) or len(islands) < 2 or set(islands.values()) != {1}:
+            findings.add(
+                tag,
+                f"{name}: stages.erc.supply_islands is {islands!r}; at least two supplies, each "
+                "exactly one island",
+            )
+        if erc.get("erc_finding_count") != 0:
+            findings.add(tag, f"{name}: stages.erc.erc_finding_count is {erc.get('erc_finding_count')!r}, not 0")
+        if not erc.get("ties_checked"):
+            findings.add(
+                tag,
+                f"{name}: stages.erc.ties_checked is empty -- no tie was actually graded "
+                "(a degenerate or undeclared tie is skipped work, not a pass)",
+            )
+        if erc.get("ties_skipped"):
+            findings.add(tag, f"{name}: stages.erc.ties_skipped is {erc.get('ties_skipped')!r}; a skipped tie is not a pass")
+        if erc.get("status") != "clean" and not str(erc.get("status_note", "")).strip():
+            findings.add(
+                tag,
+                f"{name}: stages.erc.status is {erc.get('status')!r} with no status_note saying why "
+                "it is not 'clean'",
+            )
+
+    # 9f. the decks and device models came from the pinned PDK revision (#151).
+    pdk = meta.get("provenance", {}).get("pdk")
+    commit = pdk.get("open_pdks_commit") if isinstance(pdk, dict) else None
+    if ANALOG_PDK_PINS.exists() and isinstance(commit, str):
+        pins = load_json(ANALOG_PDK_PINS)
+        allowed = {pins.get("current", {}).get("open_pdks_commit")}
+        stamp = str(meta.get("record_id", ""))[:8]
+        for retired in pins.get("retired", []):
+            if isinstance(retired, dict) and stamp <= str(retired.get("records_through", "")):
+                allowed.add(retired.get("open_pdks_commit"))
+        if commit not in allowed:
+            findings.add(
+                tag,
+                f"{name}: provenance.pdk.open_pdks_commit {commit} is not a pin sim/pdk-pins.json "
+                "accepts for this record's date (the decks and models must match the pinned PDK)",
+            )
+
+    # 9g. every report from this run has a frozen, hash-anchored copy.
+    artifacts = meta.get("provenance", {}).get("artifacts")
+    if isinstance(artifacts, list):
+        names = {Path(str(a.get("path", ""))).name for a in artifacts if isinstance(a, dict)}
+        required = set(ANALOG_REPORT_NAMES)
+        if f"layout/analog/{meta.get('block')}/request-lvs-curated.json" in hashed:
+            required.update(("lvs-curated-baseline-report.json", "lvs-curated-report.json"))
+        missing = sorted(required - names)
+        if missing:
+            findings.add(tag, f"{name}: provenance.artifacts omits report(s) {missing}")
+        check_hashed_entries(artifacts, name, "artifacts", tag, findings)
+
+    gaps = meta.get("tool_gaps")
+    if not isinstance(gaps, list) or not all(isinstance(g, str) and g.startswith("https://") for g in gaps):
+        findings.add(tag, f"{name}: tool_gaps must be a list of https URLs (the upstream filings made)")
 
 
 # --------------------------------------------------------------------------
@@ -1253,7 +1754,7 @@ def run_klt_checks(artifacts_root: Path, findings: Findings) -> str:
                 f"klt drc --check {report.relative_to(REPO_ROOT)} exited "
                 f"{result.returncode}: {result.stdout.strip() or result.stderr.strip()}",
             )
-    for report in sorted(artifacts_root.glob("*/lvs-report.json")):
+    for report in sorted(artifacts_root.glob("*/lvs-*report.json")):
         result = subprocess.run(
             ["klt", "lvs", "--check", str(report), "--format", "json"],
             capture_output=True,
@@ -1274,7 +1775,6 @@ def lint_experiment(
     experiment: str,
     committed: list[str],
     coverage: dict,
-    args,
     findings: Findings,
 ) -> int:
     """Lint one experiment's records; returns the number of records found."""
@@ -1290,11 +1790,7 @@ def lint_experiment(
         findings.add("records", f"{records_dir} contains no records")
 
     check_append_only_manifest(records_dir, record_paths, findings)
-    if args.no_git:
-        git_status = "skipped (--no-git)"
-    else:
-        git_status = check_append_only_git(records_dir, args.base_ref, findings)
-    print(f"  append-only  : {experiment}: {len(record_paths)} record(s); git {git_status}")
+    print(f"  append-only  : {experiment}: {len(record_paths)} record(s) checked against MANIFEST.sha256")
 
     parsed: list[tuple[Path, dict]] = []
     for path in record_paths:
@@ -1304,6 +1800,9 @@ def lint_experiment(
         parsed.append((path, meta))
 
     superseded = superseded_record_ids([meta for _, meta in parsed])
+    check_netlist_delta_disclosure(parsed, findings)
+    for message in find_chain_anomalies(parsed):
+        findings.warn("chain", message)
 
     for path, meta in parsed:
         if meta.get("experiment") != experiment:
@@ -1318,7 +1817,8 @@ def lint_experiment(
         check_timing_gate(meta, path, findings)
         check_power_connectivity(meta, path, findings, superseded)
         check_drc_deck(meta, path, coverage, findings)
-        check_synthesis_only(meta, path, findings)
+        check_synthesis_only(meta, path, findings, superseded)
+        check_analog_layout(meta, path, findings, superseded)
     return len(record_paths)
 
 
@@ -1342,12 +1842,15 @@ def main(argv: list[str] | None = None, findings: Findings | None = None) -> int
     parser.add_argument(
         "--base-ref",
         default="origin/main",
-        help="git ref to enforce the append-only rule against (default: origin/main)",
+        help="git ref to enforce the append-only rule against, via "
+        "merge-base(<ref>, HEAD) (default: origin/main). An unresolvable ref "
+        "fails -- the check is never silently skipped",
     )
     parser.add_argument(
         "--no-git",
         action="store_true",
-        help="skip the git-based append-only comparison (manifest check still runs)",
+        help="deliberately skip the base-ref append-only comparison, layer 2 "
+        "(layer 1, the MANIFEST.sha256 check, still runs)",
     )
     parser.add_argument(
         "--klt-check",
@@ -1382,6 +1885,14 @@ def main(argv: list[str] | None = None, findings: Findings | None = None) -> int
         ) or ["smoke-utmi_stub"]
     print(f"  experiment   : {', '.join(experiments)}")
 
+    if args.no_git:
+        base_ref_status = "skipped (--no-git); layer 1 (MANIFEST.sha256) still runs"
+    else:
+        base_ref_status = check_append_only_base_ref(
+            flow_dir, experiments, args.base_ref, findings
+        )
+    print(f"  base ref     : {base_ref_status}")
+
     n_requests = check_requests(flow_dir, findings, experiments)
     check_corner_requests_agree(flow_dir, corners, findings)
     print(f"  requests     : {n_requests} committed request document(s) validated")
@@ -1389,7 +1900,7 @@ def main(argv: list[str] | None = None, findings: Findings | None = None) -> int
     total_records = 0
     for experiment in experiments:
         total_records += lint_experiment(
-            flow_dir, experiment, committed, coverage, args, findings
+            flow_dir, experiment, committed, coverage, findings
         )
         if not (flow_dir / experiment / "records").is_dir():
             print()
@@ -1403,6 +1914,10 @@ def main(argv: list[str] | None = None, findings: Findings | None = None) -> int
             print(f"  klt --check  : {experiment}: {klt_status}")
 
     print()
+    if findings.warnings:
+        print(f"WARN -- {len(findings.warnings)} warning(s) (advisory, not failures):")
+        findings.report_warnings()
+        print()
     if findings:
         print(f"FAIL -- {len(findings.items)} finding(s):")
         findings.report()

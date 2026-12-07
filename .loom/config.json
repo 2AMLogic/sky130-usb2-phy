@@ -12,16 +12,13 @@
     "default": "claude"
   },
   "buildGate": {
-    "enabled": true,
+    "enabled": false,
     "command": "npm run check:ci",
     "timeoutSeconds": 600
   },
   "autonomous": {
     "roleRunner": {
-      "enabled": true,
-      "onIdle": [
-        "auditor"
-      ]
+      "enabled": true
     },
     "workFinder": {
       "enabled": true

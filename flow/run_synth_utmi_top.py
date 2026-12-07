@@ -32,7 +32,7 @@ Usage:
 `klt functional-verification` needs cocotb in klt's own environment, which the
 shared worker's `klt` does not have and this repo does not install into host
 tools. The default `--fv-klt` is therefore a throwaway uvx environment:
-`uvx --from klayout-tools==0.7.0 --with cocotb==2.0.1 klt`.
+`uvx --from klayout-tools==0.8.0 --with cocotb==2.0.1 klt`.
 
 Exit codes: 0 recorded, 2 a stage or the environment failed outright, 1 the
 two synthesis runs disagreed.
@@ -65,7 +65,7 @@ FV_TEMPLATE = FLOW_DIR / EXPERIMENT / "gatelevel-fv-request.template.json"
 RTL_FV_REQUEST = REPO_ROOT / "verification" / "request-usb-utmi_top.json"
 NETLIST_REL = "design/netlist/usb_utmi_top.v"
 CELL_LIBRARY = "sky130_fd_sc_hd"
-DEFAULT_FV_KLT = "uvx --from klayout-tools==0.7.0 --with cocotb==2.0.1 klt"
+DEFAULT_FV_KLT = "uvx --from klayout-tools==0.8.0 --with cocotb==2.0.1 klt"
 SCRATCH = run_flow.BUILD_DIR / EXPERIMENT
 
 FLIP_FLOP_RE = re.compile(r"^sky130_fd_sc_hd__(s?e?df|dlx|dlr|dlxb|dlrb|dfx)")
@@ -251,7 +251,7 @@ this is the real datapath, not the toolchain-smoke stub.
 - Reproduction: {s['reproduction']['note']}
 - Structural verdict: `{json.dumps(s['structural'])}`
 
-### Finding: a combinational loop in the RTL
+### Structural finding
 
 {s['comb_loop_finding']}
 
@@ -302,7 +302,11 @@ def main(argv: list[str] | None = None) -> int:
 
     env = dict(os.environ)
     env.setdefault("PDK", "sky130A")
-    pdk_root = run_flow.resolve_pdk_root(env)
+    try:
+        pdk_root = run_flow.resolve_pdk_root(env)
+    except run_flow.StageError as exc:
+        print(f"run_synth_utmi_top: {exc}", file=sys.stderr)
+        return 2
     if pdk_root is None:
         print("run_synth_utmi_top: could not resolve a PDK root", file=sys.stderr)
         return 2
@@ -375,17 +379,24 @@ def main(argv: list[str] | None = None) -> int:
         w for w in (env_a.get("warnings") or {}).get("representatives", []) if w.get("category") == "logic_loop"
     ]
     comb_loops = (env_a.get("structural") or {}).get("comb_loops")
-    comb_loop_finding = (
-        f"`klt synthesize` exited 3 (structural verdict: {comb_loops} combinational loop(s), "
-        f"critical). Yosys reports `found logic loop in module usb_rx_cdc` "
-        f"({sum(w['count'] for w in loop_warn)} warning(s)): in rtl/usb_rx_cdc.v, "
-        "`wr_en = rx_byte_valid & ~full`, `full` is computed from `wptr_gray_next`, which is "
-        "computed from `wptr_bin_next = wptr_bin + wr_en`. The write enable therefore depends "
-        "combinationally on itself. This is an RTL property, not a synthesis artefact; the RTL "
-        "was not modified by this record (out of scope, and the committed pre-layout evidence "
-        "describes this RTL). The netlist was still emitted and is committed as-is so the defect "
-        "is visible; it is not a clean netlist and must not be read as one."
-    )
+    if (env_a.get("structural") or {}).get("has_critical") or comb_loops:
+        comb_loop_finding = (
+            f"`klt synthesize` exited 3 (structural verdict: {comb_loops} combinational loop(s), "
+            f"critical). Yosys reports `found logic loop in module usb_rx_cdc` "
+            f"({sum(w['count'] for w in loop_warn)} warning(s)): in rtl/usb_rx_cdc.v, "
+            "`wr_en = rx_byte_valid & ~full`, `full` is computed from `wptr_gray_next`, which is "
+            "computed from `wptr_bin_next = wptr_bin + wr_en`. The write enable therefore depends "
+            "combinationally on itself. This is an RTL property, not a synthesis artefact. The "
+            "netlist was still emitted and is committed as-is so the defect is visible; it is "
+            "not a clean netlist and must not be read as one."
+        )
+    else:
+        comb_loop_finding = (
+            f"No structural finding: `klt synthesize` exited 0 with {comb_loops} combinational "
+            "loop(s) and no critical finding. The write-side full flag in rtl/usb_rx_cdc.v is "
+            "registered (`full_q`), which removed the `wr_en -> wptr_*_next -> full -> wr_en` "
+            "loop reported by the superseded record."
+        )
     inputs = [
         {"path": p, "content_hash": sha256_file(REPO_ROOT / p)} for p in sources_in_request()
     ] + [
@@ -395,6 +406,7 @@ def main(argv: list[str] | None = None) -> int:
             FV_TEMPLATE,
             RTL_FV_REQUEST,
             REPO_ROOT / "verification" / "test_usb_utmi_top.py",
+            REPO_ROOT / "verification" / "monitors.py",
             FLOW_DIR / "corners.json",
         )
     ]

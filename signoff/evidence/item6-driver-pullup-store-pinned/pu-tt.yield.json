@@ -1,0 +1,322 @@
+{
+  "samples": "pu-tt.samples.json",
+  "limits": "pu-tt.limits.json",
+  "source": {
+    "kind": "sample-set",
+    "netlist": null,
+    "monte_carlo": null,
+    "sample_count": 800
+  },
+  "schema_version": 1,
+  "confidence": 0.95,
+  "target_ci_halfwidth": 0.01,
+  "min_samples": 2,
+  "status": "pass",
+  "measurement_count": 2,
+  "measurements": [
+    {
+      "name": "best_err_ohm",
+      "unit": null,
+      "n": 400,
+      "errored": 0,
+      "failed_unmeasurable": 0,
+      "censored": 0,
+      "inconclusive": 0,
+      "limits": {
+        "max": 75.0,
+        "target_yield": 0.99
+      },
+      "source_corners": [
+        "tt_mm/3.300V/27C"
+      ],
+      "distribution": {
+        "model": "normal",
+        "mean": 22.463552749999995,
+        "stddev": 1.1995773549332318,
+        "min": 19.3871,
+        "max": 25.5674,
+        "median": 22.4073,
+        "skewness": 0.10933943930777988,
+        "excess_kurtosis": -0.47731855225627795,
+        "normality": {
+          "test": "anderson-darling",
+          "statistic": 0.5720325002079942,
+          "critical_value": 0.787,
+          "significance": 0.05,
+          "verdict": "consistent"
+        }
+      },
+      "yield": {
+        "empirical": {
+          "method": "clopper-pearson",
+          "estimate": 1.0,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.9908201954163351,
+            "high": 1.0
+          },
+          "n": 400
+        },
+        "normal": {
+          "method": "normal-delta",
+          "estimate": 1.0,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 1.0,
+            "high": 1.0
+          },
+          "n": 400
+        },
+        "variance_reduced": null
+      },
+      "capability": {
+        "cp": null,
+        "cpk": 14.598599257742789,
+        "cpk_confidence_interval": {
+          "low": 13.585193024154272,
+          "high": 15.612005491331306
+        },
+        "sigma_to_spec": 43.795797773228365,
+        "sigma_to_spec_confidence_interval": {
+          "low": 40.755579072462815,
+          "high": 46.83601647399392
+        },
+        "limiting_side": "upper"
+      },
+      "sample_size": {
+        "n": 400,
+        "observed_ci_halfwidth": 0.004589902291832426,
+        "target_ci_halfwidth": 0.01,
+        "required_n": 183,
+        "required_n_for_target": 368,
+        "verdict": "sufficient",
+        "method": "clopper-pearson-zero-failures",
+        "variance_reduced": null
+      },
+      "negative_control": {
+        "description": "1 kohm in series with the D+ output (deterministic: adds to every code's effective resistance, so no code can reach 1.575 kohm or below) via the testbench rextra_ohm parameter",
+        "n": 50,
+        "errored": 0,
+        "failed_unmeasurable": 0,
+        "censored": 0,
+        "yield": {
+          "empirical": {
+            "method": "clopper-pearson",
+            "estimate": 0.0,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.0,
+              "high": 0.07112173646419778
+            },
+            "n": 50
+          },
+          "normal": {
+            "method": "normal-delta",
+            "estimate": 0.0,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.0,
+              "high": 0.0
+            },
+            "n": 50
+          },
+          "variance_reduced": null
+        },
+        "nominal_empirical_estimate": 1.0,
+        "degradation_detected": true,
+        "verdict": "detected"
+      },
+      "analytic_cross_check": null,
+      "sampling": {
+        "strategy": "plain_random",
+        "replicates": null,
+        "effective_sample_size": null
+      },
+      "status": "pass",
+      "warnings": [
+        "measurement 'best_err_ohm': no sample fell outside the limits, so the empirical yield is bounded only from below -- \"at least 99.0820% at 95% confidence, N = 400\" is the honest statement, not \"100% yield\""
+      ]
+    },
+    {
+      "name": "n_in_window",
+      "unit": null,
+      "n": 400,
+      "errored": 0,
+      "failed_unmeasurable": 0,
+      "censored": 0,
+      "inconclusive": 0,
+      "limits": {
+        "min": 1.0,
+        "target_yield": 0.99
+      },
+      "source_corners": [
+        "tt_mm/3.300V/27C"
+      ],
+      "distribution": {
+        "model": "normal",
+        "mean": 2.5625,
+        "stddev": 0.4966996338993914,
+        "min": 2.0,
+        "max": 3.0,
+        "median": 3.0,
+        "skewness": -0.25197631533948484,
+        "excess_kurtosis": -1.9365079365079365,
+        "normality": {
+          "test": "anderson-darling",
+          "statistic": 73.33208048207673,
+          "critical_value": 0.787,
+          "significance": 0.05,
+          "verdict": "rejected"
+        }
+      },
+      "yield": {
+        "empirical": {
+          "method": "clopper-pearson",
+          "estimate": 1.0,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.9908201954163351,
+            "high": 1.0
+          },
+          "n": 400
+        },
+        "normal": {
+          "method": "normal-delta",
+          "estimate": 0.9991717329079689,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.99849493704782,
+            "high": 0.9998485287681178
+          },
+          "n": 400
+        },
+        "variance_reduced": null
+      },
+      "capability": {
+        "cp": null,
+        "cpk": 1.0485881160098263,
+        "cpk_confidence_interval": {
+          "low": 0.9688379608687829,
+          "high": 1.1283382711508696
+        },
+        "sigma_to_spec": 3.145764348029479,
+        "sigma_to_spec_confidence_interval": {
+          "low": 2.906513882606349,
+          "high": 3.385014813452609
+        },
+        "limiting_side": "lower"
+      },
+      "sample_size": {
+        "n": 400,
+        "observed_ci_halfwidth": 0.004589902291832426,
+        "target_ci_halfwidth": 0.01,
+        "required_n": 183,
+        "required_n_for_target": 368,
+        "verdict": "sufficient",
+        "method": "clopper-pearson-zero-failures",
+        "variance_reduced": null
+      },
+      "negative_control": {
+        "description": "1 kohm in series with the D+ output (deterministic: adds to every code's effective resistance, so no code can reach 1.575 kohm or below) via the testbench rextra_ohm parameter",
+        "n": 50,
+        "errored": 0,
+        "failed_unmeasurable": 0,
+        "censored": 0,
+        "yield": {
+          "empirical": {
+            "method": "clopper-pearson",
+            "estimate": 0.0,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.0,
+              "high": 0.07112173646419778
+            },
+            "n": 50
+          },
+          "normal": null,
+          "variance_reduced": null
+        },
+        "nominal_empirical_estimate": 1.0,
+        "degradation_detected": true,
+        "verdict": "detected"
+      },
+      "analytic_cross_check": null,
+      "sampling": {
+        "strategy": "plain_random",
+        "replicates": null,
+        "effective_sample_size": null
+      },
+      "status": "pass",
+      "warnings": [
+        "measurement 'n_in_window': the sample set is not consistent with a normal distribution (Anderson-Darling A2* = 73.3321 > 0.787); treat the parametric yield estimate and Cpk as indicative only and prefer the empirical estimate",
+        "measurement 'n_in_window': no sample fell outside the limits, so the empirical yield is bounded only from below -- \"at least 99.0820% at 95% confidence, N = 400\" is the honest statement, not \"100% yield\""
+      ]
+    }
+  ],
+  "warnings": [
+    "measurement 'vdd_v' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'vdp_c00_v' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'vdp_c01_v' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'vdp_c02_v' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'vdp_c03_v' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'vdp_c04_v' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'vdp_c05_v' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'vdp_c06_v' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'vdp_c07_v' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'vdp_c08_v' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'vdp_c09_v' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'vdp_c10_v' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'vdp_c11_v' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'vdp_c12_v' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'vdp_c13_v' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'vdp_c14_v' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'vdp_c15_v' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'r_c00_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'r_c01_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'r_c02_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'r_c03_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'r_c04_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'r_c05_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'r_c06_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'r_c07_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'r_c08_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'r_c09_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'r_c10_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'r_c11_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'r_c12_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'r_c13_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'r_c14_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'r_c15_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'err_c00_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'err_c01_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'err_c02_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'err_c03_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'err_c04_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'err_c05_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'err_c06_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'err_c07_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'err_c08_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'err_c09_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'err_c10_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'err_c11_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'err_c12_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'err_c13_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'err_c14_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'err_c15_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'emin_c01_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'emin_c02_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'emin_c03_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'emin_c04_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'emin_c05_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'emin_c06_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'emin_c07_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'emin_c08_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'emin_c09_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'emin_c10_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'emin_c11_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'emin_c12_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'emin_c13_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'emin_c14_ohm' declares no spec limits and was skipped; supply limits via --limits to include it",
+    "measurement 'emin_c15_ohm' declares no spec limits and was skipped; supply limits via --limits to include it"
+  ]
+}

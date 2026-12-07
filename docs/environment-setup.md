@@ -3,7 +3,7 @@
 Bootstrap steps for the open-source digital flow described in
 [`CLAUDE.md`](../CLAUDE.md): cocotb (verification) + Icarus Verilog
 (simulation) + Yosys (synthesis) against the `sky130_fd_sc_hd` standard-cell
-library, fetched via [volare](https://github.com/efabless/volare), all
+library, fetched via [ciel](https://github.com/fossi-foundation/ciel), all
 driven through [`klt`](https://github.com/2AMLogic/klayout-tools).
 
 This doc is intended to be followed **verbatim, from a clean shell**, on any
@@ -27,22 +27,18 @@ rest (klt invocations, PDK fetch, environment variables) is unchanged.
 |---|---|---|
 | `klt` (klayout-tools) | 0.2.0 | `uv tool install klayout-tools` (already present on this machine) |
 | Icarus Verilog | **12.0** (stable) | `apt install iverilog` (Ubuntu noble universe) |
-| cocotb | 2.0.1 *(not a pin — see note below)* | `uv pip install --python <klt's tool venv> cocotb` (see §3 — **not** a plain distro `pip install`, see the note there) |
+| cocotb | 2.0.1 | `uv pip install --python <klt's tool venv> cocotb` |
 | Yosys | **0.67** (git sha1 `2d1509d1b`) | [`yowasp-yosys`](https://pypi.org/project/yowasp-yosys/) `0.67.0.0.post1190` (pip) — **not** the distro `apt install yosys` package; see §4's friction note for why |
-| volare | 0.20.6 | already present on this machine (`/tmp/volare-venv/bin/volare`) |
-| sky130A PDK | open_pdks commit **`c6d73a35f524070e85faff4a6a9eef49553ebc2b`** | `volare fetch`, already present at `~/.volare/sky130A` on this machine |
+| ciel | **2.6.1** | `pip install ciel==2.6.1` (or `uvx --from ciel==2.6.1 ciel ...`) |
+| sky130A PDK | open_pdks commit **`f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7`** | `ciel enable` (§5), installed under `~/.ciel/sky130A` |
 
 The sky130A hash above is the one recorded here for reproducibility; re-check
-`volare output --pdk sky130` if a later session shows a different hash and
+`ciel output --pdk-family sky130` (or `cat ~/.ciel/sky130A/SOURCES`) if a later session shows a different hash and
 update this doc rather than silently treating a drifted PDK as equivalent.
 
-**The cocotb version is *not* a pin.** `2.0.1` is simply what the
-unpinned §3 install command resolved to on 2026-08-05; nothing in this repo
-requires that exact release, and a newer one is expected on a fresh install
-(the current release as of 2026-09-29 is `2.1.0`, which — unlike 2.0.x —
-ships CPython 3.14 wheels — measured working end-to-end on CPython 3.14.6 in
-§3.1). Install whatever `uv pip install … cocotb` resolves to and record it;
-do not downgrade to match this table.
+The August install resolved cocotb 2.0.1. Section 3.1 records a later
+run with 2.1.0 on CPython 3.14.6. For a fresh install, use §3 to select
+the cocotb version supported by the installed `klt` release.
 
 ## 2. Install Icarus Verilog
 
@@ -54,70 +50,35 @@ iverilog -V   # expect "Icarus Verilog version 12.0 (stable)"
 
 (This doc does **not** recommend `apt install yosys` — see §4.)
 
-## 3. Install cocotb into `klt`'s own tool environment
+## 3. Install `klt` with functional verification
 
-`klt functional-verification` imports cocotb **in-process**, inside `klt`'s
-own environment (it does not shell out to a separate Python for cocotb the
-way it shells out to `yosys`/`iverilog` as binaries). If `klt` was installed
-with `uv tool install klayout-tools` (as it is on this machine), that
-environment is isolated from the system `python3` and from a plain
-`pip install --user cocotb` — running `klt functional-verification` without
-this step fails with:
-
-```
-cocotb is not installed (import failed: No module named 'cocotb_tools') --
-install it with `pip install cocotb` (cocotb 2.0 supports Python <= 3.13)
-```
-
-That `(cocotb 2.0 supports Python <= 3.13)` parenthetical is a fixed hint
-string `klt` emits on *any* `cocotb_tools` import failure — including a plain
-"not installed yet" — so do not read it as a live version check. cocotb
-dropped that ceiling after 2.0.x: as of 2026-09-29 the current release
-(`2.1.0`) declares `requires-python >= 3.9` with no upper bound and ships
-CPython 3.14 wheels. The unpinned install below therefore succeeds even when
-`uv tool install klayout-tools` resolved a tool venv above Python 3.13; no
-`--python 3.13` pin is needed (measured — see §3.1). Stale hint reported
-upstream as
-[2AMLogic/klayout-tools#2610](https://github.com/2AMLogic/klayout-tools/issues/2610).
-
-Inject cocotb into that same environment with `uv`:
+`klt functional-verification` imports cocotb from its own Python
+environment. Install the released package with its `functional-verification`
+extra so uv resolves a compatible cocotb version in that environment.
 
 ```bash
-uv pip install --python "$(uv tool dir)/klayout-tools/bin/python" cocotb
+uv tool install 'klayout-tools[functional-verification]'
+export PATH="$(uv tool dir --bin):$PATH"
 ```
 
-Verify:
-
-```bash
-"$(uv tool dir)/klayout-tools/bin/python" -c "import cocotb; print(cocotb.__version__)"
-# expect: any current cocotb release, e.g. 2.1.0 (current as of 2026-09-29).
-# This command deliberately installs cocotb unpinned — printing a version
-# newer than the 2.0.1 recorded in §1 is the expected outcome, not a failure.
-```
-
-If `klt` was installed a different way (not `uv tool install`), install
-cocotb into whichever Python environment `klt`'s own shebang points at
-(`head -1 "$(command -v klt)"`), the same way — a plain
-`python3 -m pip install cocotb` on Ubuntu 24.04 will itself refuse with
-`error: externally-managed-environment` (PEP 668) unless run inside a venv.
+The UTMI stub smoke test in §7 exercises the install under Icarus and
+reports the resolved `cocotb_version`.
 
 ### 3.1 Recorded: unpinned cocotb on a **Python 3.14** `klt` environment (2026-09-29)
 
-The claim above ("no `--python 3.13` pin is needed") is a measurement, not an
-inference from PyPI metadata. Recorded end-to-end on Ubuntu, x86_64:
+This earlier setup was measured end-to-end on Ubuntu, x86_64.
 
 | Fact | Value |
 |---|---|
 | Interpreter | CPython **3.14.6** |
 | `klt` | **0.6.0+ge55764df04d8** (same git rev as this machine's `uv tool install`ed `klt`) |
-| Before installing cocotb | `klt functional-verification` fails with the exact `cocotb is not installed (import failed: No module named 'cocotb_tools') -- ... (cocotb 2.0 supports Python <= 3.13)` message quoted above |
+| Before installing cocotb | `klt functional-verification` reported `cocotb is not installed (import failed: No module named 'cocotb_tools')` and the hint `(cocotb 2.0 supports Python <= 3.13)` |
 | Unpinned `uv pip install … cocotb` | resolves **cocotb 2.1.0**, installs `cocotb-2.1.0-cp314-cp314-manylinux2014_x86_64…whl` — **no version-refusal error** |
 | After installing cocotb | all five `verification/request-*.json` testbenches report `"status": "pass"` (59 tests: 2 + 19 + 10 + 26 + 2, 0 failed), `"cocotb_version": "2.1.0"`, `"engine_version": "13.0"` |
 
-So the `(cocotb 2.0 supports Python <= 3.13)` hint is the only thing about a
-Python-3.14 `klt` venv that is version-related; the install path itself is
-unaffected. A Python-3.14-resolving tool venv is **not** a reason to re-pin
-`klt`'s interpreter.
+That `klt` build printed the Python 3.13 hint on any `cocotb_tools` import
+failure. On the date of this run, cocotb 2.1.0 declared
+`requires-python >= 3.9` and shipped the CPython 3.14 wheel used above.
 
 **How to reproduce this without touching a shared `klt` install.** On a shared
 fleet host, `$(uv tool dir)/klayout-tools/` is provisioned identically across
@@ -133,10 +94,25 @@ uv venv --python 3.14 .loom/tmp/venv314
 # pin the SAME klt rev the shared tool has: see $(uv tool dir)/klayout-tools/uv-receipt.toml
 uv pip install --python .loom/tmp/venv314/bin/python \
   "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools.git@<rev>"
-uv pip install --python .loom/tmp/venv314/bin/python cocotb   # the §3 command, unpinned
+uv pip install --python .loom/tmp/venv314/bin/python cocotb   # reproduce the September install
 .loom/tmp/venv314/bin/klt functional-verification verification/request-utmi_stub.json --format json
 rm -rf .loom/tmp/venv314 .loom/tmp/uv-python .loom/tmp/uv-cache   # scratch, never evidence
 ```
+
+### 3.2 Related: `signoff` grading needs its own pinned `klt` venv
+
+The verification harness above runs on whatever `klt` the machine has. The
+signoff gate (`python3 signoff/check.py`, see [`signoff/README.md`](../signoff/README.md))
+is stricter: it hard-fails unless the `klt` on `PATH` is the *released
+registry wheel* pinned in `signoff/toolchain.json` — the shared fleet `klt`
+(`~/.local/bin/klt`, a git snapshot with `is_release false`) and a one-shot
+`uvx --from …` invocation both fail it. Build the throwaway venv the same way
+as the cocotb environment above (never host-wide, never over the shared tool)
+and run the gate through it — the version-agnostic recipe and its caveats
+(wrong-grader false drift, the `uvx` trap, the grader-free `--pins-only`
+half) live in `signoff/README.md` §
+[How to re-run the grading](../signoff/README.md#how-to-re-run-the-grading);
+one recipe, one home, not duplicated here.
 
 ## 4. Install a working Yosys via `yowasp-yosys` (not `apt install yosys`)
 
@@ -238,27 +214,33 @@ Spelled-out literal `/tmp` targets also remain allowed as before —
 Cleanup is optional and local: `rm -rf .loom/tmp/` from the owning worktree
 (its contents are untracked and never enter diffs or commits).
 
-## 5. Fetch the sky130 PDK via volare
+## 5. Fetch the sky130 PDK via ciel
 
 ```bash
-volare --version                        # expect 0.20.6 (or record whatever is installed)
-volare fetch  --pdk sky130 c6d73a35f524070e85faff4a6a9eef49553ebc2b
-volare enable --pdk sky130 c6d73a35f524070e85faff4a6a9eef49553ebc2b
-volare output --pdk sky130              # confirm: c6d73a35f524070e85faff4a6a9eef49553ebc2b
+pip install ciel==2.6.1
+ciel --version                          # expect 2.6.1
+ciel enable --pdk-family sky130 -l sky130_fd_pr f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7
+ciel output --pdk-family sky130         # confirm: f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7
+cat ~/.ciel/sky130A/SOURCES             # confirm: open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7
 ```
 
-This creates `~/.volare/sky130A` / `sky130B` (symlinks into
-`~/.volare/volare/sky130/versions/<hash>/...`) — one directory per sky130
+This creates `~/.ciel/sky130A` / `sky130B` (symlinks into
+`~/.ciel/ciel/sky130/versions/<hash>/...`) — one directory per sky130
 variant. This repo's digital flow uses **`sky130A`** (the standard
 open-source variant carrying `sky130_fd_sc_hd`).
+
+The PDK root is `~/.ciel`. Do not leave a second tree from the retired
+installer around: the harness and flow search `$PDK_ROOT`, then `~/.ciel`, and
+refuse any tree whose `SOURCES` revision differs from the pin in
+`sim/corners.json`, so a stale tree fails loudly instead of being used.
 
 ## 6. `PDK` / `PDK_ROOT` environment convention
 
 `klt pdk find` (and `klt synthesize`) resolve the PDK via `$PDK`/`$PDK_ROOT`
-first, falling back to the volare/ciel stores:
+first, falling back to the ciel store:
 
 ```bash
-export PDK_ROOT="$(volare path)"   # -> ~/.volare
+export PDK_ROOT="$(ciel path)"     # -> ~/.ciel
 export PDK="sky130A"
 klt pdk find --format json         # confirm "variant": "sky130A"
 ```
@@ -298,14 +280,9 @@ logic). See [`docs/baseline.md`](baseline.md) for the full recorded result.
 
 ## 9. Reproducibility checklist
 
-- [ ] From a **new terminal** (nothing pre-sourced from a prior session),
-      confirm `iverilog -V` reports `12.0` and
-      `"$(uv tool dir)/klayout-tools/bin/python" -c "import cocotb; print(cocotb.__version__)"`
-      prints *some* version without erroring — i.e. cocotb is importable from
-      `klt`'s own tool venv. Any current release satisfies this (`2.1.0` as of
-      2026-09-29; `2.0.1` was what §1 recorded on 2026-08-05) — a version
-      newer than §1's does **not** fail this item, and neither does a tool
-      venv resolving Python 3.14 (measured in §3.1).
+- [ ] From a **new terminal**, confirm `iverilog -V` reports the expected
+      Icarus version (12.0 on the Ubuntu system in §1) and
+      `klt --version` prints the installed version.
 - [ ] Confirm `yosys --version` resolves to `~/.local/bin/yosys` (the
       `yowasp-yosys` symlink from §4), **not** `/usr/bin/yosys` — `which
       yosys` should print the `~/.local/bin` path.
@@ -313,6 +290,7 @@ logic). See [`docs/baseline.md`](baseline.md) for the full recorded result.
       and the pinned hash from §1/§5, not silently a different install.
 - [ ] Run `klt functional-verification verification/request-utmi_stub.json
       --format json` from the repo root and confirm `"status": "pass"`.
+      Record the reported `cocotb_version`.
 - [ ] Run the §8 synthesis smoke test from a non-`/tmp` scratch directory and
       confirm `"status": "ok"` with `"instance_count": 9`.
 
@@ -328,4 +306,5 @@ logic). See [`docs/baseline.md`](baseline.md) for the full recorded result.
   `klt functional-verification`'s "cocotb is not installed" message hardcodes
   a stale `(cocotb 2.0 supports Python <= 3.13)` hint, emitted on any
   `cocotb_tools` import failure regardless of the installed/available cocotb
-  version — see §3. Filed generically per `CLAUDE.md`'s friction protocol.
+  version — see the September measurement in §3.1. Filed generically per
+  `CLAUDE.md`'s friction protocol.

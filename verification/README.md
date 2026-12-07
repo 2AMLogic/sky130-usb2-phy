@@ -6,22 +6,24 @@ evidence.
 ## CI coverage (`.github/workflows/ci.yml`)
 
 Every pull request and push to `main` runs `npm run check:ci`
-(`scripts/check-ci.sh`) via GitHub Actions. The workflow bootstraps Icarus
-Verilog, `klt`, and cocotb (injected into `klt`'s own tool venv) from a clean
-`ubuntu-latest` runner — the same recipe as `docs/environment-setup.md`
-§§2–3 — so **both** layers `check-ci.sh` drives actually run in CI, not just
-the pytest layer:
+(`scripts/check-ci.sh`) via GitHub Actions. On a clean `ubuntu-latest`
+runner, CI installs pytest and Icarus Verilog, then runs
+`uv tool install 'klayout-tools[functional-verification]'` to install
+`klt` with its compatible cocotb dependency (`docs/environment-setup.md`
+§§2–3). The suite runs both verification layers.
 
 - Layer 1/3 (`verification/test_usbfs_model.py`, pytest) — protocol
   reference + packet builders.
 - Layer 2 + RTL (`klt functional-verification` against every
-  `verification/request-*.json`) — the cocotb/Icarus testbenches
-  (`test_utmi_stub`, `test_usbfs_loopback`, `test_usb_rx`, `test_usb_tx`,
-  `test_usb_utmi_top`). `scripts/check-ci.sh` globs `request-*.json`, so a
-  new request file is picked up by CI with no edit to the script.
+  `verification/request-*.json`) — the cocotb/Icarus testbenches, one
+  request per suite; each suite's request and command are given in its own
+  section below. `scripts/check-ci.sh` globs `request-*.json`, so a new
+  request file is picked up by CI with no edit to the script, and when
+  `klt` is absent the runner's skip warning names that same glob — so no
+  summary of the coverage needs a parallel edit.
 
 **Not installed in CI, on purpose:** Yosys (`yowasp-yosys`) and the sky130A
-PDK (`volare fetch`/`enable`), the other two pieces of
+PDK (`ciel enable`), the other two pieces of
 `docs/environment-setup.md`'s full bootstrap. `npm run check:ci` never calls
 `klt synthesize` — none of the `request-*.json` files drive a synthesis
 request, and none of the RTL under test instantiates `sky130_fd_sc_hd`
@@ -137,8 +139,8 @@ identically whether or not cocotb or a simulator is installed at all.
 
 ### Running it cold — Layer 2 (cocotb, through `klt`)
 
-Requires the toolchain in `docs/environment-setup.md` (Icarus + cocotb
-injected into `klt`'s own environment). Then, from the repo root:
+Install Icarus and `klt` with the `functional-verification` extra as
+described in `docs/environment-setup.md` §§2–3. Run from the repo root.
 
 ```bash
 klt functional-verification verification/request-usbfs-model.json --format json
@@ -156,6 +158,20 @@ digital-layer RTL. The two tests it runs demonstrate `IdealTransceiver`
 driving and monitoring DP/DM in the same test (round-tripping the
 stuff-bit-before-EOP scenario through the loopback), and the timing knobs
 exercised at a non-zero setting against a live simulator.
+
+## `test_usb_rx_cdc.py`: directed RX FIFO-full checks (issue #164)
+
+Drives `rtl/usb_rx_cdc.v` directly so the write side can run back to back
+while `clk_utmi` is stopped (the full receive path never presents that).
+
+```bash
+klt functional-verification verification/request-usb-rx-cdc.json --format json
+```
+
+It covers the registered `full_q` flag that replaced the combinational
+`wr_en -> full -> wr_en` loop: fill to capacity with no overwrite (first 8
+bytes survive, later offers are dropped), reset mid-fill clears `full_q`, and
+the write side accepts bytes again after a full FIFO is drained.
 
 ## `test_usb_rx.py`: the FS receive-path RTL suite (issue #13)
 
@@ -191,7 +207,14 @@ What it covers (mapping to issue #13's acceptance criteria):
   (`test_bit_stuff_violation_asserts_rxerror`, paired with a negative
   control, `test_no_bit_stuff_violation_on_clean_all_ones`).
 - **EOP detection / `RxActive` deassertion at the correct byte boundary**
-  (`test_eop_deasserts_rxactive_at_correct_boundary`).
+  (`test_eop_deasserts_rxactive_at_correct_boundary`, paired with negative
+  controls `test_eop_window_check_rejects_dropped_rxactive`): `RxActive`
+  must form exactly one contiguous interval whose observed fall lands in
+  the window bounded by the driven EOP's SE0-to-J transition and the EOP
+  end plus the receive path's documented synchronization latency — a
+  boundary independent of the monitored trace, which replaces the circular
+  trailing-sum check issue #441 found there (a mid-packet drop and an
+  early final drop both fail the check even with correct bytes).
 - **`LineState` matches the driven sequence** (`test_linestate_matches_driven_sequence`,
   using a latency-agnostic de-duplicated-subsequence comparison — see the
   test file's module docstring for why an absolute-timestamp comparison
@@ -242,6 +265,18 @@ issue #12's own required edge cases:
   mutation `test_usbfs_model.py` uses) is demonstrated to disagree with the
   RTL's correct output, proving the suite's bit-exact comparison can
   actually fail, not just always pass.
+- Bounded TX line-state capture (issue #475): the once-per-bit-time
+  capture loop both TX-side suites use lives in `verification/monitors.py`
+  (`collect_tx_line_states`, taking the serializer's clock explicitly).
+  Both waits — for `tx_oe` to assert and for it to release — are bounded
+  in clock cycles, with defaults sized from the longest packet the
+  reference model defines (worst-case-stuffed 1023-byte FS isochronous
+  max, with 2x headroom), so a driver that never enables or never
+  releases fails with a diagnostic naming *which* wait expired instead of
+  hanging the regression. The successive-ACK test exercises assertion and
+  release on the final allowed edge. The stuck-high test checks that a
+  five-cycle release limit expires during the first bit. The collector
+  requires a positive integer number of clock cycles per bit.
 
 Run it with:
 

@@ -13,7 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from harness import matrix as mx, results as rs, runner
+from conftest import meas, render, render_manifest, synthetic_report
+from harness import matrix as mx, results as rs
 
 SIM = Path(__file__).resolve().parents[1]
 REPO = SIM.parent
@@ -30,22 +31,8 @@ def good_values(vdd):
             "rxd_at_vil_v": 1e-9, "rxd_at_vih_v": vdd, "vref_v": 0.425 * vdd, "isup_ua": 125e-6}
 
 
-def report(tamper=None):
-    corners = []
-    for p, t, v in MATRIX.points():
-        corners.append({
-            "corner_id": f"{p}/{v:.3f}V/{t:g}C", "process": p, "supply_v": {"vsup": v},
-            "temperature_c": float(t), "status": "pass",
-            "measurements": [{"name": n, "value": x, "status": "pass"} for n, x in good_values(v).items()],
-            "artifacts": {"log": None}})
-    rep = {"status": "pass", "corners": corners, "environment": {"remote": {"job_id": "j"}}}
-    if tamper:
-        tamper(rep)
-    return rep
-
-
-def meas(rep, idx, name):
-    return next(m for m in rep["corners"][idx]["measurements"] if m["name"] == name)
+def report(tamper=None, matrix=MATRIX):
+    return synthetic_report(matrix, lambda p, t, v: good_values(v), tamper=tamper)
 
 
 def set_both(idx, value):
@@ -133,15 +120,79 @@ def test_design_netlist_uses_only_sky130_devices_and_documented_pins(lbl):
 
 def test_record_discloses_method_and_no_monte_carlo():
     tb = tb_of("dp")
-    m = {"experiment": "se-receiver-dp-thresholds", "status": "PASS",
-         "results": [{"corner_id": mx.corner_id(*p), "status": "ok", "measurements": {"vth_v": 1.38}}
-                     for p in MATRIX.points()],
-         "axes": {"process": list(MATRIX.process), "temperature_c": list(MATRIX.temperature_c),
-                  "supply_v": list(MATRIX.supply_v)},
-         "problems": [], "backend": "batch", "job_id": "j", "klt_version": "k", "engine_version": "46",
-         "pdk": {}, "git": {"head": "h", "dirty": False}, "started_utc": "t", "author": "a"}
-    rec = runner.render_record("20260101-000000-abcdef0", m, "0" * 64,
-                               {"claim": tb["claim"], "supersedes": "", "record_meta": tb["record"]})
+    m = render_manifest("se-receiver-dp-thresholds", MATRIX, "PASS", {"vth_v": 1.38})
+    rec = render(m, tb)
     assert "Monte Carlo was NOT run" in rec and "harness smoke deck" not in rec
     assert "strictly inside (0.8 V, 2.0 V)" in rec and "VIH > 2.0 V, VIL < 0.8 V" in rec
     assert "xschem export of design/se_receiver_dp.sch" in rec
+
+
+# ---- resistor-sets variant (#136)
+
+RES = mx.load_by_id(mx.RESISTOR_SETS_ID)
+
+
+@pytest.mark.parametrize("lbl", LINES)
+def test_variant_resolution_preserves_policy_and_selects_225(lbl):
+    tb = tb_of(lbl)
+    v = rs.resolve_tb(tb, "resistor-sets")
+    assert rs.tb_matrix_id(tb, "resistor-sets") == mx.RESISTOR_SETS_ID and rs.tb_matrix_id(tb) == mx.LEGACY_ID
+    for k in ("checks", "measure", "analysis", "netlist", "include", "timeout_s"):
+        assert v[k] == tb[k]
+    assert v["checks"]["vth_v"] == {"gt": 0.8, "lt": 2.0}
+    assert "225" in v["claim"] and "45-point" not in v["claim"]
+    conv = v["record"]["statistical_convention"]
+    assert "NOT run" in conv and "not resistor-only" in conv and "R1 and R2" in conv
+    assert v["record"]["method"][:len(tb["record"]["method"])] == tb["record"]["method"]
+    assert "layout parasitics" in v["record"]["footer"]
+    bad = json.loads(json.dumps(tb))
+    bad["variants"]["resistor-sets"]["checks"] = {}
+    with pytest.raises(rs.VariantError, match="may not override"):
+        rs.resolve_tb(bad, "resistor-sets")
+
+
+@pytest.mark.parametrize("lbl", LINES)
+def test_variant_good_225_grid_passes(lbl):
+    results, probs = rs.evaluate(report(matrix=RES), RES.points(), rs.resolve_tb(tb_of(lbl), "resistor-sets"))
+    assert probs == [] and len(results) == 225
+
+
+@pytest.mark.parametrize("lbl", LINES)
+@pytest.mark.parametrize("tamper,needle", [
+    (set_both(200, 0.8), "not strictly above 0.8"),
+    (set_both(200, 2.0), "not strictly below 2.0"),
+    (lambda r: r["corners"][150]["measurements"].remove(meas(r, 150, "vth_v")), "vth_v"),
+    (lambda r: meas(r, 150, "vth_last_v").update(value=float("nan")), "vth_last_v"),
+    (lambda r: meas(r, 100, "vth_last_v").update(value=1.6), "differs from vth_v"),
+    (lambda r: meas(r, 100, "rxd_low_max_v").update(value=r["corners"][100]["supply_v"]["vsup"]), "rxd_low_max_v"),
+    (lambda r: meas(r, 224, "vref_v").update(value=0.2), "vref_v"),
+    (lambda r: meas(r, 224, "isup_ua").update(value=0.0), "isup_ua"),
+    (lambda r: r["corners"].pop(), "missing from report"),
+    (lambda r: r["corners"].__setitem__(1, r["corners"][0]), "dup"),
+])
+def test_variant_grid_rejects_bad_receivers(lbl, tamper, needle):
+    probs = rs.evaluate(report(tamper, matrix=RES), RES.points(), rs.resolve_tb(tb_of(lbl), "resistor-sets"))[1]
+    assert any(needle in p for p in probs), probs
+
+
+# ---- generated testbench inputs (#288)
+
+@pytest.mark.parametrize("lbl", LINES)
+def test_threshold_decks_cross_reference_the_sibling(lbl):
+    deck = (SIM / f"se-receiver-{lbl}-thresholds/testbench/se_rx_{lbl}_tb.spice").read_text()
+    other = "dm" if lbl == "dp" else "dp"
+    assert f"sim/se-receiver-{other}-thresholds/" in deck
+    assert f"sim/se-receiver-{lbl}-thresholds/" not in deck
+
+
+def test_se_receiver_testbench_inputs_are_fresh():
+    import subprocess
+    import sys
+    script = SIM / "make_se_receiver_tb.py"
+    assert subprocess.run([sys.executable, str(script), "--check"]).returncode == 0
+
+
+@pytest.mark.parametrize("lbl", LINES)
+def test_legacy_45_report_is_not_a_225_variant_record(lbl):
+    probs = rs.evaluate(report(), RES.points(), rs.resolve_tb(tb_of(lbl), "resistor-sets"))[1]
+    assert any("missing from report" in p for p in probs)

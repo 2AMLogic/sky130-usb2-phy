@@ -22,14 +22,12 @@ either side of the comparison.
 
 import cocotb
 from cocotb.clock import Clock
-from cocotb.triggers import NextTimeStep, ReadOnly, RisingEdge
+from cocotb.triggers import ClockCycles, NextTimeStep, ReadOnly, RisingEdge
+from cocotb.utils import get_sim_time
 
+from monitors import collect_tx_line_states
 from usbfs import packets, scenarios
-from usbfs.bits import bits_of_byte, bits_to_bytes, bytes_to_bits
-from usbfs.linestate import from_dpdm, level_to_state
-from usbfs.nrzi import encode as nrzi_encode
-from usbfs.packets import EOP_STATES
-from usbfs.pid import SYNC_BYTE
+from usbfs.bits import bits_to_bytes
 
 BIT_STB_PERIOD_CYCLES = 12  # 144 MHz / 12 = 12 MHz FS bit rate (issue scope item 6)
 
@@ -66,8 +64,9 @@ async def _tick(dut):
     *subsequent reads* see this edge's post-update combinational values.
     Signal writes must happen *before* calling this, never after (cocotb
     forbids writes during the ReadOnly phase this leaves the coroutine
-    parked in) -- see `send_bytes`/`collect_line_states` for the two
-    write-then-tick / tick-then-read usages this splits cleanly between.
+    parked in) -- see `send_bytes` / `monitors.collect_tx_line_states`
+    for the two write-then-tick / tick-then-read usages this splits
+    cleanly between.
     """
     await RisingEdge(dut.clk)
     await ReadOnly()
@@ -109,48 +108,13 @@ async def send_bytes(dut, data_bytes, capture_times=None):
     dut.TxValid.value = 0
 
 
-async def collect_line_states(dut):
-    """Sample `tx_dp`/`tx_dn` once per bit-time, from the bit-time `tx_oe`
-    first asserts (SYNC bit 0) through the bit-time before it releases
-    (the EOP J bit-time) -- exactly the `SYNC + body + EOP` sequence
-    `usbfs.packets.build()` returns. Read-only: never writes a signal, so
-    it is always safe to leave this coroutine parked in `_tick()`'s
-    ReadOnly phase between samples."""
-    while not int(dut.tx_oe.value):
-        await _tick(dut)
-    states = []
-    while int(dut.tx_oe.value):
-        states.append(from_dpdm(dut.tx_dp.value, dut.tx_dn.value))
-        for _ in range(BIT_STB_PERIOD_CYCLES):
-            await _tick(dut)
-    return states
-
-
-def _byte_stream_for_scenario(scenario):
-    """The UTMI DataOut byte stream for a `usbfs.scenarios.Scenario`:
-    PID + type-specific fields + CRC, not yet bit-stuffed or NRZI-encoded
-    -- `spec/decision-records/0001`'s port table is explicit that this is
-    what `DataOut` carries. Reconstructed generically from
-    `scenario.fields` (== `packets.parse(scenario.states)`) so this works
-    for token, data, and handshake scenarios alike."""
-    fields = scenario.fields
-    raw = packets.raw_field_bits(
-        fields["pid"],
-        addr=fields.get("addr"),
-        endp=fields.get("endp"),
-        frame_number=fields.get("frame_number"),
-        payload=scenario.payload,
-    )
-    return bits_to_bytes(raw)
-
-
 async def _run_scenario(dut, scenario):
     _start_clock(dut)
     await reset(dut)
 
-    data_bytes = _byte_stream_for_scenario(scenario)
+    data_bytes = scenarios.byte_stream_for_scenario(scenario)
     send_task = cocotb.start_soon(send_bytes(dut, data_bytes))
-    observed = await collect_line_states(dut)
+    observed = await collect_tx_line_states(dut, dut.clk)
     await send_task
     return observed
 
@@ -158,6 +122,34 @@ async def _run_scenario(dut, scenario):
 # ---------------------------------------------------------------------------
 # Bit-exact vs. the reference model, for every scenario in usbfs.scenarios.
 # ---------------------------------------------------------------------------
+
+
+@cocotb.test()
+async def test_successive_acks(dut):
+    """Both ACKs must match the reference from SYNC through EOP after one reset."""
+    _start_clock(dut)
+    await reset(dut)
+
+    expected = packets.build("ACK")
+    packet_cycles = len(expected) * BIT_STB_PERIOD_CYCLES
+    for packet_number in (1, 2):
+        if packet_number == 2:
+            # After a whole number of idle bit times, the second ACK starts
+            # on the next bit strobe, exactly one bit period from this edge.
+            await ClockCycles(dut.clk, 4 * BIT_STB_PERIOD_CYCLES)
+        start_ps = get_sim_time(unit="ps")
+        send_task = cocotb.start_soon(send_bytes(dut, [0xD2]))
+        observed = await collect_tx_line_states(
+            dut,
+            dut.clk,
+            max_assert_wait_cycles=BIT_STB_PERIOD_CYCLES,
+            max_release_wait_cycles=packet_cycles,
+        )
+        if packet_number == 2:
+            elapsed_ps = get_sim_time(unit="ps") - start_ps
+            assert elapsed_ps == (BIT_STB_PERIOD_CYCLES + packet_cycles) * CLK_PERIOD_PS
+        await send_task
+        assert observed == expected, f"ACK {packet_number}: {observed} != {expected}"
 
 
 @cocotb.test()
@@ -268,9 +260,9 @@ async def test_txready_backpressure_stretches_by_one_bit_time_on_stuff(dut):
     dense stuffing forces *two* stuff bits into some bytes, one of which
     always lands exactly on a byte's own last raw bit (`stuffing.stuff()`
     then counts it as that byte's, per its raw-8-bit-chunk convention) --
-    but the RTL's `byte_idx` counter has, by that same bit-time, already
-    advanced to the *next* byte's byte_idx == 0 (see rtl/usb_tx_framer.v's
-    `ST_DATA` case: `byte_idx <= 0` fires in the same cycle the stuffer's
+    but the RTL's `bit_idx` counter has, by that same bit-time, already
+    advanced to the *next* byte's bit_idx == 0 (see rtl/usb_tx_framer.v's
+    `ST_DATA` case: `bit_idx` wraps to zero in the same cycle the stuffer's
     `run` register reaches its stuff-triggering value of 6), so the RTL
     attributes that specific bit-time's stretch to the *following* byte
     instead. Both attributions are internally consistent and the
@@ -315,7 +307,7 @@ async def test_txready_backpressure_stretches_by_one_bit_time_on_stuff(dut):
     send_task = cocotb.start_soon(
         send_bytes(dut, data_bytes, capture_times=capture_times)
     )
-    await collect_line_states(dut)
+    await collect_tx_line_states(dut, dut.clk)
     await send_task
 
     assert len(capture_times) == n_bytes
@@ -349,19 +341,6 @@ async def test_txready_backpressure_stretches_by_one_bit_time_on_stuff(dut):
 # ---------------------------------------------------------------------------
 
 
-def _raw_mode_expected(payload_bytes):
-    """SYNC is still normal NRZI (PHY-generated framing, not link-
-    controller payload -- see rtl/usb_tx_framer.v's header comment); the
-    body bits are placed directly onto the line (bit value == J/K level,
-    no NRZI transform, no stuffing); EOP is unaffected by OpMode."""
-    sync_states = [
-        level_to_state(level)
-        for level in nrzi_encode(bits_of_byte(SYNC_BYTE), start_level=1)
-    ]
-    body_states = [level_to_state(bit) for bit in bytes_to_bits(payload_bytes)]
-    return sync_states + body_states + list(EOP_STATES)
-
-
 @cocotb.test()
 async def test_bit_stuffing_nrzi_bypass_mode(dut):
     """OpMode == 2'b10 disables bit-stuffing and NRZI encoding for the
@@ -375,10 +354,10 @@ async def test_bit_stuffing_nrzi_bypass_mode(dut):
 
     payload_bytes = bytes([0xFF, 0xFF, 0xFF])
     send_task = cocotb.start_soon(send_bytes(dut, payload_bytes))
-    observed = await collect_line_states(dut)
+    observed = await collect_tx_line_states(dut, dut.clk)
     await send_task
 
-    assert observed == _raw_mode_expected(payload_bytes)
+    assert observed == packets.raw_mode_expected(payload_bytes)
 
 
 # ---------------------------------------------------------------------------
@@ -408,3 +387,70 @@ async def test_negative_control_missing_stuff_bit_would_be_caught(dut):
         scenario.fields["pid"], payload=scenario.payload
     )
     assert observed != mutated, "negative control did not fail as expected"
+
+
+# ---------------------------------------------------------------------------
+# Bounded-capture diagnostics (issue #475): the TX line-state capture this
+# suite shares with `test_usb_utmi_top.py` (monitors.collect_tx_line_states)
+# bounds *both* of its waits, so a driver that never enables -- the
+# regression this suite's original unbounded collector could hang on -- or
+# never releases fails with a readable assertion naming which wait expired,
+# instead of stalling the regression until the simulator timeout. Small
+# limits keep each diagnostic test a few bit times long.
+# ---------------------------------------------------------------------------
+
+
+@cocotb.test()
+async def test_collector_diagnostic_tx_oe_never_asserts(dut):
+    """Stuck-low enable: with no `TxValid` stimulus the driver never
+    enables, and a small `max_assert_wait_cycles` (2 bit times) must fail
+    the capture with the *assertion* diagnostic -- not the release one,
+    and not an unbounded wait."""
+    _start_clock(dut)
+    await reset(dut)
+
+    try:
+        await collect_tx_line_states(
+            dut, dut.clk, max_assert_wait_cycles=2 * BIT_STB_PERIOD_CYCLES
+        )
+    except AssertionError as err:
+        assert "never asserted" in str(err), (
+            f"expected the assertion-wait diagnostic, got: {err}"
+        )
+    else:
+        assert False, "capture returned although tx_oe never asserted"
+
+
+@cocotb.test(timeout_time=1, timeout_unit="us")
+async def test_collector_diagnostic_tx_oe_never_releases(dut):
+    """An ACK stays enabled past a five-cycle deadline inside its first bit."""
+    _start_clock(dut)
+    await reset(dut)
+    await send_bytes(dut, [0xD2])
+    await ReadOnly()
+    assert int(dut.tx_oe.value)
+
+    limit = 5
+    start_ps = get_sim_time(unit="ps")
+    try:
+        await collect_tx_line_states(dut, dut.clk, max_release_wait_cycles=limit)
+    except AssertionError as err:
+        assert "never released" in str(err), str(err)
+        assert get_sim_time(unit="ps") - start_ps == limit * CLK_PERIOD_PS
+    else:
+        assert False, "capture returned although tx_oe never released"
+
+
+@cocotb.test()
+async def test_collector_rejects_nonpositive_bit_period(dut):
+    _start_clock(dut)
+    await reset(dut)
+    for period in (0, -1):
+        try:
+            await collect_tx_line_states(
+                dut, dut.clk, bit_period_cycles=period, max_assert_wait_cycles=0
+            )
+        except ValueError as err:
+            assert "bit_period_cycles" in str(err)
+        else:
+            raise AssertionError(f"collector accepted bit_period_cycles={period}")

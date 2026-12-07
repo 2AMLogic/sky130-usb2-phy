@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Re-grade this block against the klayout-tools T1 checklist, and fail on rot.
 
-    python3 signoff/check.py            # the gate CI runs
-    python3 signoff/check.py --regen    # rewrite signoff/signoff-report.json
+    python3 signoff/check.py              # the gate CI runs
+    python3 signoff/check.py --regen      # rewrite signoff/signoff-report.json
+    python3 signoff/check.py --pins-only  # the re-hash checks only, no klt
 
 `signoff/block-manifest.json` is this block's machine-readable T1 claim and
 `signoff/signoff-report.json` is the verdict `klt signoff --manifest` rendered
@@ -11,7 +12,7 @@ manifest citation is a claim about *that* evidence file against *that* input
 revision, and the moment either moves without the claim moving with it, the
 committed verdict is a statement about a tree that no longer exists.
 
-This script is what stops that. Five distinct checks, because `klt signoff`
+This script is what stops that. Seven distinct checks, because `klt signoff`
 alone cannot cover all of them:
 
 1. **The grader is the pinned released wheel.** `klt` on PATH must be the
@@ -20,37 +21,55 @@ alone cannot cover all of them:
    --format json` reports: `git_tag`/`is_release`). Under the same version
    number, a git snapshot or a full-repo install can grade differently --
    observed live for 0.5.0 (klayout-tools#2216) -- and the committed report
-   is only byte-reproducible with the distribution it was graded with.
+   is only byte-reproducible with the distribution it was graded with. A
+   rejected grader stops the gate here, before any pin is refreshed or any
+   grading runs; `--pins-only` is the grader-free diagnostic.
 2. **Hand-rolled evidence is self-consistent.** A generic evidence envelope
    (`"kind": "generic"`) is written by hand, and so is the `content_hash`
    inside it. `klt signoff` compares the manifest's pin against *the
    envelope's own recorded hash* -- it never opens the underlying artifact,
    so two hand-written hashes agreeing with each other proves nothing. This
    re-hashes the file the envelope's `source` names and requires it to match.
-3. **The vendored tiers doc is present and row-counted.** T1 item 11
-   ("Power delivery (structural)", klayout-tools#2025) exists in no released
-   `klt` bundle yet: the pinned 0.5.0 wheel's bundled checklist stops at item
-   10. `signoff/design-evidence-tiers.md` is the vendored upstream copy the
-   grader is pointed at via `--tiers-doc` so every item -- item 11 included --
-   gets its row. Grading without it would silently render a 20-row report
-   instead of the 22 mixed-signal rows `signoff/README.md` describes.
-4. **The grader itself runs clean.** Exit 0 (`tier: "T1"`) or 3 (`tier: null`,
+3. **Artifact-anchored inventories are fresh.** Items 9 and 10 are cited
+   through an artifact-anchored generic envelope (klayout-tools#2718): the
+   envelope declares `"t1_item"` and pins ONE audited artifact
+   (`provenance.input`), here a committed inventory under
+   `signoff/inventory/`. The grader re-hashes that inventory, but not the
+   files the inventory lists, so this check re-hashes every listed member
+   too. Mutating an inventoried file fails the gate until the inventory is
+   refreshed (`--regen`), which moves the inventory hash and with it the
+   envelope and manifest pins. Both item 1 partitions are cited through a
+   `klt signoff --attest` envelope instead; `check_attested` re-hashes the
+   files that envelope recorded (re-attest to refresh it).
+4. **The spec-bound row files are bound to the spec.** The grader hashes
+   the rows files and statements but never opens `spec/usb2-phy.md`; this
+   re-hashes the markdown against each recorded source (the item-6 digital
+   statement, the item-6 analog statistical rows, the item-5 analog row set).
+5. **The grader itself runs clean.** Exit 0 (`tier: "T1"`) or 3 (`tier: null`,
    at least one item unmet) are both fine -- an all-`unmet` report is a
-   correct result. Exit 1/2 mean the manifest or the tiers doc is malformed,
+   correct result. Exit 1/2 mean the manifest is malformed,
    which is a real failure.
-5. **The committed report still matches the rendered one.** Compared on a
+6. **The committed report still matches the rendered one.** Compared on a
    normalized projection (per-item `status`/`reason`, counts, tier, source
    doc), so a `klt` release that merely adds a field does not trip it -- but
    a citation going stale, a check starting to fail, or the T1 checklist
    itself growing an item all do.
 
-Future native citations must grow their own gate here: `klt` through 0.5.0
-does not re-hash the artifact behind a *native* envelope either (`input_verified`
-arrives upstream in klayout-tools#2196), so a manifest that starts citing
-`klt drc`/`lvs`/`pex` output must add a repo-side re-hash of the cited input
-artifact to check 2 before such a citation can be trusted to not rot.
+Native citations (`klt drc`/`lvs`/`erc` envelopes for the analog leaves, items
+3, 4 and 11) are re-hashed by `check_native_citations`: `klt` through 0.8.0
+does not open the artifact behind a *native* envelope either (`input_verified`
+arrives upstream in klayout-tools#2196), so the leaf GDS and the LVS reference
+netlist are re-hashed here against what each envelope recorded.
 
-Pure stdlib; no PDK, no simulator, no Icarus. Only `klt` on PATH.
+`--pins-only` runs exactly the re-hash half of the gate -- the eight checks
+above that need nothing but the stdlib -- and skips the grader-dependent
+steps (toolchain pin, `klt signoff`, stale/drift comparison). It exists
+because those re-hash checks are the ones a routine edit stales: it answers
+"did I just stale a pin?" in seconds, with no pinned wheel provisioned,
+instead of that question waiting for the heavyweight `signoff` CI job.
+
+Pure stdlib; no PDK, no simulator, no Icarus. Only `klt` on PATH -- and
+`--pins-only` runs without even that (see below).
 """
 
 from __future__ import annotations
@@ -58,9 +77,11 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -68,7 +89,6 @@ SIGNOFF_DIR = REPO_ROOT / "signoff"
 MANIFEST = SIGNOFF_DIR / "block-manifest.json"
 REPORT = SIGNOFF_DIR / "signoff-report.json"
 TOOLCHAIN = SIGNOFF_DIR / "toolchain.json"
-TIERS_DOC = SIGNOFF_DIR / "design-evidence-tiers.md"
 EVIDENCE_DIR = SIGNOFF_DIR / "evidence"
 
 # The single artifact the item-8 generic envelope wraps today. Keep in one
@@ -77,15 +97,90 @@ EVIDENCE_DIR = SIGNOFF_DIR / "evidence"
 CHARACTERIZATION_SOURCE = "docs/characterization.md"
 CHARACTERIZATION_ENVELOPE = "signoff/evidence/characterization-report.json"
 
+# Artifact-anchored citations (klayout-tools#2718): T1 item -> (inventory,
+# envelope, what the envelope attests). The inventory is the single audited
+# artifact the envelope pins; its members are re-hashed by
+# check_inventory_members. Item 1 (digital and analog) is not here: its envelope is
+# produced by `klt signoff --attest` (see ATTESTED), not rewritten by --regen.
+ANCHORED = {
+    "2.analog": (
+        "signoff/inventory/item-2-analog-layout.json",
+        "signoff/evidence/item-2-analog-layout.json",
+        "the five analog leaf GDS streams under layout/analog/ and the "
+        "generator of each are committed, with the pinned stream hashes",
+    ),
+    "9": (
+        "signoff/inventory/item-9-testbenches.json",
+        "signoff/evidence/item-9-testbenches.json",
+        "every cocotb suite in verification/ and every analog testbench under "
+        "sim/*/testbench/ is committed, with its cold-start invocation and the "
+        "pinned PDK revision",
+    ),
+    "10": (
+        "signoff/inventory/item-10-hygiene.json",
+        "signoff/evidence/item-10-hygiene.json",
+        "README.md, LICENSE and the CI workflow are committed, and the CI "
+        "commands that keep the harness and evidence formats valid are named",
+    ),
+}
+# Item 6 (digital): a bound `not_applicable` statement (klayout-tools#2865).
+# The grader cannot parse spec/usb2-phy.md, so the ratified digital rows live
+# in ITEM6_SPEC (machine-readable) with the markdown's content hash recorded
+# in its `source`; check_item6_binding re-hashes the markdown against it.
+ITEM6_KEY = "6.digital"
+ITEM6_SPEC = "signoff/spec/digital-rows.json"
+ITEM6_STATEMENT = "signoff/evidence/item-6-digital-not-applicable.json"
+# Item 6 (analog): the statistical rows are declared under `spec_rows."6.analog"`
+# and each committed `klt yield` report is cited against its rows. The grader
+# never opens spec/usb2-phy.md, so ITEM6_ANALOG_SPEC records the markdown's
+# hash exactly as ITEM6_SPEC does; the manifest's row set must equal its ids.
+ITEM6_ANALOG_KEY = "6.analog"
+ITEM6_ANALOG_SPEC = "signoff/spec/analog-statistical-rows.json"
+# Item 5 (analog): the full analog-partition row set of section 6 is declared
+# under `spec_rows."5.analog"` (evidenced rows bare, uncovered rows with a
+# `gap` reason) and the 45-point `klt sim` corner reports are cited against
+# the rows they measured. ITEM5_ANALOG_SPEC records the markdown's hash
+# exactly as the item-6 files do; the manifest's row set must equal its ids.
+# A citation is store-pinned (issue #458): the limit-carrying report is
+# committed under signoff/evidence/ as the verdict the grader reads, bound
+# byte-for-byte to its stored entry through the committed store manifest, and
+# pinned to the input hash the report itself records (item5_corner_pin).
+ITEM5_ANALOG_KEY = "5.analog"
+ITEM5_ANALOG_SPEC = "signoff/spec/analog-rows.json"
+
+# Store-pinned item-6 citations (issue #331, klayout-tools#5963): the
+# driver-matching and pull-up campaigns' bytes live in the fleet artifact
+# store (manifests/artifacts/README.md). The small `klt yield` report is
+# committed as the verdict the grader reads; the large Monte Carlo samples
+# document stays in the store and is pinned through the committed store
+# manifest's recorded sha256, so the grade is a pure function of the tree.
+STORE_MANIFEST_DIR = "manifests/artifacts"
+
+# Citations produced by the pinned `klt signoff --attest 1`:
+# manifest key -> (inventory, envelope). The inventory carries
+# no per-file hashes; the envelope's `present` checks record them, so
+# check_attested re-hashes against those. --regen does not rewrite these --
+# re-run the attest command in signoff/README.md and commit the envelope.
+ATTESTED = {
+    "1.digital": (
+        "signoff/inventory/item-1-digital-sources.json",
+        "signoff/evidence/item-1-digital-sources.json",
+    ),
+    "1.analog": (
+        "signoff/inventory/item-1-analog-sources.json",
+        "signoff/evidence/item-1-analog-sources.json",
+    ),
+}
+
 # `klt signoff --manifest` exit codes that mean "the grader ran": 0 is
 # tier T1, 3 is "ran fine, at least one item unmet". Anything else is a
-# malformed manifest / unparsable tiers doc / usage error.
+# malformed manifest / usage error.
 RAN_CLEAN = (0, 3)
 
 # The grading build identity, asserted two ways (see check 1 above). Keep in
 # sync with signoff/toolchain.json and the `signoff` CI job's pip pin.
-GRADER_PACKAGE_VERSION = "0.5.0"
-GRADER_GIT_TAG = "v0.5.0"
+GRADER_PACKAGE_VERSION = "0.10.0"
+GRADER_GIT_TAG = "v0.10.0"
 
 
 def fail(msg: str) -> None:
@@ -181,8 +276,11 @@ def check_generic_envelopes(manifest: dict) -> bool:
     for item_id, entry in manifest["evidence"].items():
         if isinstance(entry, dict) and entry.get("file"):
             manifest_pins[str(entry["file"])] = entry.get("content_hash")
+    attested = {envelope for _, envelope in ATTESTED.values()}
     for path in sorted(EVIDENCE_DIR.glob("*.json")):
         rel = path.relative_to(REPO_ROOT)
+        if str(rel) in attested:
+            continue  # check_attested verifies the whole input set and its manifest pin.
         try:
             envelope = json.loads(path.read_text())
         except (OSError, ValueError) as exc:
@@ -238,31 +336,388 @@ def check_generic_envelopes(manifest: dict) -> bool:
     return ok
 
 
-def check_tiers_doc() -> bool:
-    """The vendored checklist must be present and carry item 11."""
-    if not TIERS_DOC.is_file():
-        fail(
-            f"{TIERS_DOC.relative_to(REPO_ROOT)} is missing. The pinned "
-            f"klt {GRADER_PACKAGE_VERSION} bundle's checklist stops at item "
-            "10; the vendored upstream copy is what makes item 11 render a "
-            "row (klayout-tools#2025). Re-copy it from klayout-tools main "
-            "and record its provenance in signoff/README.md"
+def _members(node):
+    """Every {"path", "sha256"} member recorded anywhere in an inventory."""
+    if isinstance(node, dict):
+        if "path" in node and "sha256" in node:
+            yield node
+        for value in node.values():
+            yield from _members(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _members(value)
+
+
+def check_inventory_members() -> bool:
+    """Every file an inventory lists still hashes to what it recorded."""
+    ok = True
+    names = [v[0] for v in ANCHORED.values()]
+    for name in names:
+        path = REPO_ROOT / name
+        try:
+            inventory = json.loads(path.read_text())
+        except (OSError, ValueError) as exc:
+            fail(f"{name}: unreadable ({exc})")
+            ok = False
+            continue
+        members = list(_members(inventory))
+        bad = False
+        for member in members:
+            member_path = REPO_ROOT / member["path"]
+            if not member_path.is_file():
+                fail(f"{name}: inventoried file {member['path']} does not exist")
+                bad = True
+            elif sha256_file(member_path) != member["sha256"]:
+                fail(
+                    f"{name}: inventoried file {member['path']} changed since "
+                    "the inventory was taken (stale).\n"
+                    "     Re-read the change, then refresh the pins "
+                    "(python3 signoff/check.py --regen) and update "
+                    "signoff/README.md if a claim moved."
+                )
+                bad = True
+        if bad:
+            ok = False
+        else:
+            print(f"ok   {name}: {len(members)} inventoried files re-hash")
+    return ok
+
+
+def check_attested(manifest: dict) -> bool:
+    """Re-hash item 1's sources, derived files and inventory without running its PDK checks."""
+    ok = True
+    for key, (inventory_rel, envelope_rel) in ATTESTED.items():
+        try:
+            inventory = json.loads((REPO_ROOT / inventory_rel).read_text())
+            envelope = json.loads((REPO_ROOT / envelope_rel).read_text())
+        except (OSError, ValueError) as exc:
+            fail(f"{inventory_rel} / {envelope_rel}: unreadable ({exc})")
+            ok = False
+            continue
+        refresh = (
+            f"     With klt {GRADER_PACKAGE_VERSION} on PATH, re-attest: klt signoff --attest 1 "
+            f"--inventory {inventory_rel} -o {envelope_rel}"
         )
-        return False
-    text = TIERS_DOC.read_text()
-    for needle in ("11. **Power delivery (structural)**",):
-        if needle not in text:
+        bad = False
+        attestation = envelope.get("attestation") or {}
+        if (
+            envelope.get("kind") != "generic"
+            or envelope.get("t1_item") != 1
+            or envelope.get("source") != inventory_rel
+            or envelope.get("status") != "pass"
+            or not attestation.get("check_count")
+        ):
+            fail(f"{envelope_rel}: not a passing --attest envelope")
+            bad = True
+        present = [
+            c for c in attestation.get("checks", []) if c.get("check") == "present"
+        ]
+        roles = dict.fromkeys(inventory.get("sources", []), "source")
+        roles.update(
+            {entry["path"]: "derived" for entry in inventory.get("derived", [])}
+        )
+        recorded_roles = {c.get("path"): c.get("role") for c in present}
+        if recorded_roles != roles or len(present) != len(roles):
             fail(
-                f"{TIERS_DOC.relative_to(REPO_ROOT)} does not contain "
-                f"{needle!r} -- a stale vendored copy would silently drop "
-                "item 11's rows from the report"
+                f"{envelope_rel}: present checks differ from the files in {inventory_rel}.\n{refresh}"
             )
-            return False
-    print(
-        f"ok   {TIERS_DOC.relative_to(REPO_ROOT)} vendored copy carries the "
-        "11-item checklist"
+            bad = True
+        member_hashes = {inventory_rel: sha256_file(REPO_ROOT / inventory_rel)}
+        recorded = {c.get("path"): c.get("content_hash") for c in present}
+        for rel in roles:
+            path = REPO_ROOT / rel
+            if not path.is_file():
+                fail(f"{envelope_rel}: attested file {rel} does not exist")
+                bad = True
+                continue
+            member_hashes[rel] = sha256_file(path)
+            if member_hashes[rel] != recorded.get(rel):
+                fail(
+                    f"{envelope_rel}: attested file {rel} changed since it was attested.\n{refresh}"
+                )
+                bad = True
+        binding = (envelope.get("provenance") or {}).get("input") or {}
+        paths = binding.get("paths")
+        if (
+            not isinstance(paths, list)
+            or len(paths) != len(member_hashes)
+            or not all(
+                {"path": {"path": rel, "scope": "repo"}, "content_hash": digest}
+                in paths
+                for rel, digest in member_hashes.items()
+            )
+        ):
+            fail(
+                f"{envelope_rel}: provenance.input.paths must bind every file and {inventory_rel}.\n{refresh}"
+            )
+            bad = True
+        # klt hashes the UTF-8 sha256sum lines in path order for a repo-local input set.
+        lines = "".join(
+            f"{digest.removeprefix('sha256:')}  {rel}\n"
+            for rel, digest in sorted(member_hashes.items())
+        )
+        pin = "sha256:" + hashlib.sha256(lines.encode()).hexdigest()
+        citation = manifest["evidence"].get(key)
+        if (
+            binding.get("content_hash") != pin
+            or not isinstance(citation, dict)
+            or citation.get("file") != envelope_rel
+            or citation.get("content_hash") != pin
+        ):
+            fail(
+                f"{key}: {envelope_rel} and its manifest citation must pin the attested input set ({pin})."
+            )
+            bad = True
+        for check in attestation.get("checks", []):
+            if check.get("check") == "command" and not check.get("passed"):
+                fail(f"{envelope_rel}: freshness command {check.get('argv')} failed")
+                bad = True
+        if not bad:
+            print(f"ok   {envelope_rel}: {len(present)} attested files re-hash")
+        ok = ok and not bad
+    return ok
+
+
+# Native-envelope citations (klt drc / lvs / erc output) for the analog
+# partition: manifest key -> what the cited envelope kind must record. Each
+# key cites one envelope per analog leaf (the leaves are the partition), taken
+# from that leaf's latest flow/analog-layout-<leaf>/artifacts/<record>/.
+# Item 11 cites the leaf's ERC supply report AND its LVS report.
+NATIVE_LEAVES = (
+    "differential_driver",
+    "differential_receiver",
+    "dplus_pullup",
+    "se_receiver_dm",
+    "se_receiver_dp",
+)
+LVS_ENGINES = {"lvs-report.json": "klayout-runset", "lvs-curated-report.json": "klayout"}
+NATIVE_ROLES = {
+    "drc-report.json": "drc",
+    "erc-supply-report.json": "erc",
+    **dict.fromkeys(LVS_ENGINES, "lvs"),
+}
+NATIVE_CITATIONS = {
+    "3.analog": {"drc"},
+    "4.analog": {"lvs"},
+    "11.analog": {"erc", "lvs"},
+}
+
+
+def _repo_rel(path: str | dict) -> str | None:
+    """Repo-relative form of a path a native envelope recorded.
+
+    Curated LVS records a scoped path. Older envelopes and runset LVS can
+    record the producer's absolute path, with a stable layout/ or design/ suffix.
+    """
+    if isinstance(path, dict):
+        if path.get("scope") != "repo":
+            return None
+        path = path.get("path")
+    if not isinstance(path, str) or not path or ".." in Path(path).parts:
+        return None
+    if not Path(path).is_absolute():
+        return path
+    match = re.search(r"/((?:layout|design)/.+)$", path)
+    return match.group(1) if match else None
+
+
+def _native_inputs(envelope: dict, name: str) -> list[tuple[str, str | None, str]]:
+    """(repo path, hash the envelope recorded, role) of each input artifact."""
+    prov_hash = ((envelope.get("provenance") or {}).get("input") or {}).get(
+        "content_hash"
     )
-    return True
+    if name in LVS_ENGINES:
+        env = envelope.get("environment") or {}
+        return [
+            (
+                _repo_rel(envelope.get("layout", "")) or "",
+                "sha256:" + str(env.get("layout_sha256")),
+                "layout",
+            ),
+            (
+                _repo_rel(envelope.get("reference", "")) or "",
+                "sha256:" + str(env.get("reference_sha256")),
+                "reference netlist",
+            ),
+        ]
+    layout = envelope.get("file") or {}
+    return [(_repo_rel(layout) or "", prov_hash, "layout")]
+
+
+def _native_citations(key: str, cited: list) -> list[dict]:
+    """Unpack item 11's per-leaf pairs before the per-envelope role and pin checks."""
+    if key != "11.analog":
+        if not all(isinstance(cite, dict) for cite in cited):
+            raise ValueError(f"{key}: expected a flat list of envelopes")
+        return cited
+
+    parts = []
+    for pair in cited:
+        if (
+            not isinstance(pair, list)
+            or len(pair) != 2
+            or not all(isinstance(c, dict) for c in pair)
+        ):
+            raise ValueError(f"{key}: expected an ERC/LVS pair for each leaf")
+        records = {Path(str(cite.get("file", ""))).parent for cite in pair}
+        if len(records) != 1:
+            raise ValueError(
+                f"{key}: the ERC and LVS reports in a pair must come from the same leaf record"
+            )
+        parts.extend(pair)
+    return parts
+
+
+def check_native_citations(manifest: dict) -> bool:
+    """Every cited native envelope's input artifacts still hash as recorded.
+
+    `klt signoff` (through 0.8.0) compares the manifest pin to the envelope's
+    own recorded hash and never opens the layout or reference netlist behind a
+    native envelope, so this re-hashes them: the leaf GDS (all three envelope
+    kinds) and the LVS reference netlist. It also requires the citation to name
+    each analog leaf exactly once, for the leaf's latest record.
+    """
+    ok = True
+    selected_lvs = {"4.analog": set(), "11.analog": set()}
+    for key, required in NATIVE_CITATIONS.items():
+        cited = manifest["evidence"].get(key)
+        if not isinstance(cited, list):
+            fail(f"signoff/block-manifest.json: {key} must cite a list of envelopes")
+            ok = False
+            continue
+        try:
+            cited = _native_citations(key, cited)
+        except ValueError as exc:
+            fail(str(exc))
+            ok = False
+            continue
+        by_leaf: dict[str, set[str]] = {leaf: set() for leaf in NATIVE_LEAVES}
+        bad = False
+        for cite in cited:
+            rel = str(cite.get("file", ""))
+            match = re.fullmatch(
+                r"flow/analog-layout-([a-z_]+)/artifacts/([^/]+)/([^/]+)", rel
+            )
+            if not match or match[1] not in by_leaf or NATIVE_ROLES.get(match[3]) not in required:
+                fail(f"{key}: {rel!r} is not a cited leaf envelope of {sorted(required)}")
+                bad = True
+                continue
+            leaf, record, name = match.groups()
+            role = NATIVE_ROLES[name]
+            if role in by_leaf[leaf]:
+                fail(f"{key}: leaf {leaf} cites more than one {role} report")
+                bad = True
+            by_leaf[leaf].add(role)
+            if role == "lvs":
+                selected_lvs[key].add(rel)
+            records = sorted(
+                p.stem
+                for p in (REPO_ROOT / f"flow/analog-layout-{leaf}/records").glob("2*.md")
+            )
+            if not records or record != records[-1]:
+                fail(f"{key}: {rel} is not the latest record of {leaf} ({records[-1:]})")
+                bad = True
+            path = REPO_ROOT / rel
+            try:
+                envelope = json.loads(path.read_text())
+            except (OSError, ValueError) as exc:
+                fail(f"{rel}: unreadable ({exc})")
+                bad = True
+                continue
+            if name in LVS_ENGINES and envelope.get("engine") != LVS_ENGINES[name]:
+                fail(f"{rel}: expected LVS engine {LVS_ENGINES[name]}")
+                bad = True
+            pinned = ((envelope.get("provenance") or {}).get("input") or {}).get(
+                "content_hash"
+            )
+            if cite.get("content_hash") != pinned:
+                fail(f"{key}: manifest pins {cite.get('content_hash')} but {rel} records {pinned}")
+                bad = True
+            for src, recorded, role in _native_inputs(envelope, name):
+                src_path = REPO_ROOT / src
+                if role == "layout" and src != f"layout/analog/{leaf}/{leaf}.gds":
+                    fail(f"{rel}: expected the committed layout of {leaf}, got {src!r}")
+                    bad = True
+                if not src or not src_path.is_file():
+                    fail(f"{rel}: {role} {src!r} does not exist")
+                    bad = True
+                elif sha256_file(src_path) != recorded:
+                    fail(
+                        f"{rel}: its {role} {src} changed since the envelope was "
+                        f"produced (recorded {recorded}); the citation is stale.\n"
+                        "     Re-run the leaf's checks and commit a new flow/ record "
+                        "(records are append-only), then cite it."
+                    )
+                    bad = True
+        for leaf, got in by_leaf.items():
+            if got != required:
+                fail(f"{key}: leaf {leaf} cites {sorted(got)}, wants {sorted(required)}")
+                bad = True
+        if not bad:
+            print(f"ok   {key}: {len(cited)} native envelopes re-hash their inputs")
+        ok = ok and not bad
+    if selected_lvs["4.analog"] != selected_lvs["11.analog"]:
+        different = sorted(selected_lvs["4.analog"] ^ selected_lvs["11.analog"])
+        fail(f"4.analog and 11.analog must cite the same LVS report for each leaf: {different}")
+        ok = False
+    return ok
+
+
+def expected_item9_files(root: Path) -> set[str]:
+    """Every testbench file the item 9 claim says the inventory lists."""
+    found = set()
+    for pattern in ("verification/test_*.py", "verification/request-*.json"):
+        found.update(str(p.relative_to(root)) for p in root.glob(pattern))
+    for path in root.glob("sim/*/testbench/*"):
+        if path.is_file():
+            found.add(str(path.relative_to(root)))
+    return found
+
+
+def check_item9_complete(root: Path | None = None) -> bool:
+    """Item 9 claims *every* suite is inventoried: a new one must fail the gate."""
+    root = root or REPO_ROOT
+    name = ANCHORED["9"][0]
+    try:
+        inventory = json.loads((root / name).read_text())
+    except (OSError, ValueError) as exc:
+        fail(f"{name}: unreadable ({exc})")
+        return False
+    listed = {member["path"] for member in _members(inventory)}
+    missing = sorted(expected_item9_files(root) - listed)
+    for path in missing:
+        fail(
+            f"{name}: {path} is a testbench file but is not inventoried.\n"
+            "     Add it to the inventory (with its cold-start invocation), then "
+            "refresh the pins (python3 signoff/check.py --regen)."
+        )
+    if not missing:
+        print(f"ok   {name}: every verification/ and sim/*/testbench/ file is inventoried")
+    return not missing
+
+
+def check_anchored_envelopes(manifest: dict) -> bool:
+    """Items 9/10 envelopes declare their item and bind their inventory."""
+    ok = True
+    for item_id, (inventory, envelope_rel, _claim) in ANCHORED.items():
+        try:
+            envelope = json.loads((REPO_ROOT / envelope_rel).read_text())
+        except (OSError, ValueError) as exc:
+            fail(f"{envelope_rel}: unreadable ({exc})")
+            ok = False
+            continue
+        bound = ((envelope.get("provenance") or {}).get("input") or {}).get("path")
+        bound = bound.get("path") if isinstance(bound, dict) else bound
+        if envelope.get("t1_item") != int(item_id.split(".")[0]) or bound != inventory:
+            fail(
+                f"{envelope_rel}: must declare t1_item {item_id} and bind "
+                f"provenance.input.path {inventory!r}"
+            )
+            ok = False
+        if str((manifest["evidence"].get(item_id) or {}).get("file")) != envelope_rel:
+            fail(f"signoff/block-manifest.json: item {item_id} must cite {envelope_rel}")
+            ok = False
+    return ok
 
 
 def run_grader() -> tuple[str, dict, bool]:
@@ -271,8 +726,6 @@ def run_grader() -> tuple[str, dict, bool]:
         "signoff",
         "--manifest",
         str(MANIFEST.relative_to(REPO_ROOT)),
-        "--tiers-doc",
-        str(TIERS_DOC.relative_to(REPO_ROOT)),
         "--format",
         "json",
     ]
@@ -280,7 +733,7 @@ def run_grader() -> tuple[str, dict, bool]:
     if proc.returncode not in RAN_CLEAN:
         fail(
             f"klt signoff --manifest exited {proc.returncode} (expected 0 or 3). "
-            "The manifest or the tiers doc is malformed:"
+            "The manifest is malformed:"
         )
         sys.stderr.write(proc.stderr)
         return "", {}, False
@@ -443,6 +896,588 @@ def refresh_item8_source_hash() -> str | None:
     return new_hash
 
 
+def refresh_anchored() -> None:
+    """--regen: re-hash inventory members, re-bind envelopes and the manifest.
+
+    Same honesty price as refresh_item8_source_hash: a refreshed hash is an
+    observation, not an audit -- re-read what changed first.
+    """
+    for name in [v[0] for v in ANCHORED.values()]:
+        path = REPO_ROOT / name
+        inventory = json.loads(path.read_text())
+        moved = []
+        for member in _members(inventory):
+            new = sha256_file(REPO_ROOT / member["path"])
+            if new != member["sha256"]:
+                moved.append(member["path"])
+                member["sha256"] = new
+        if moved:
+            print(
+                f"note {name}: re-hashed {', '.join(moved)}.\n"
+                "     Re-read what changed and update signoff/README.md if a "
+                "claim moved.",
+                file=sys.stderr,
+            )
+            path.write_text(json.dumps(inventory, indent=2) + "\n")
+    manifest = json.loads(MANIFEST.read_text())
+    for item_id, (inventory, envelope_rel, claim) in ANCHORED.items():
+        pin = sha256_file(REPO_ROOT / inventory)
+        envelope = {
+            "schema_version": 1,
+            "kind": "generic",
+            "t1_item": int(item_id.split(".")[0]),
+            "status": "pass",
+            "summary": (
+                f"T1 item {item_id}: {claim}. The audited artifact is {inventory}; "
+                "check.py additionally re-hashes every file it lists. This "
+                "asserts the inventory is complete and current; it does not "
+                "assert that any test passes or any spec row is met."
+            ),
+            "source": inventory,
+            "provenance": {
+                "klt_version": None,
+                "klayout_version": None,
+                "pdk": None,
+                "deck": None,
+                "input": {
+                    "path": {"path": inventory, "scope": "repo"},
+                    "content_hash": pin,
+                },
+            },
+        }
+        (REPO_ROOT / envelope_rel).write_text(json.dumps(envelope, indent=2) + "\n")
+        manifest["evidence"][item_id] = {"file": envelope_rel, "content_hash": pin}
+    MANIFEST.write_text(json.dumps(manifest, indent=2) + "\n")
+
+
+def _check_spec_hash(spec: dict, rel: str, root: Path, label: str) -> bool:
+    """Re-hash the spec markdown against the rows file's recorded source."""
+    source = spec.get("source") or {}
+    source_path = root / str(source.get("file", ""))
+    if not source.get("file") or not source_path.is_file():
+        fail(f"{rel}: source {source.get('file')!r} does not exist")
+        return False
+    actual = sha256_file(source_path)
+    if actual != source.get("content_hash"):
+        fail(
+            f"{rel}: records {source.get('content_hash')} for "
+            f"{source['file']} but it now hashes to {actual}.\n"
+            f"     The spec changed since the {label} rows were accounted for. "
+            "Re-read it, update the rows file and what cites it,\n"
+            "     then re-pin (python3 signoff/check.py --regen)."
+        )
+        return False
+    return True
+
+
+def check_item6_binding(manifest: dict, root: Path | None = None) -> bool:
+    """The item-6 digital statement is bound to the live spec markdown.
+
+    `klt signoff` hash-pins the rows file and the statement but never opens
+    spec/usb2-phy.md, so a spec edit would leave the "accounts for every row"
+    claim silently stale. This re-hashes the markdown against the rows file's
+    recorded source and requires the statement to name exactly the same rows.
+    """
+    root = root or REPO_ROOT
+    try:
+        spec = json.loads((root / ITEM6_SPEC).read_text())
+        statement = json.loads((root / ITEM6_STATEMENT).read_text())
+    except (OSError, ValueError) as exc:
+        fail(f"item 6 (digital): rows file or statement unreadable ({exc})")
+        return False
+    ok = _check_spec_hash(spec, ITEM6_SPEC, root, "digital")
+    spec_ids = sorted(r.get("id") for r in spec.get("rows", []))
+    statement_ids = sorted(r.get("id") for r in statement.get("rows", []))
+    if spec_ids != statement_ids:
+        fail(
+            f"{ITEM6_STATEMENT}: must account for exactly the rows of "
+            f"{ITEM6_SPEC}; missing {sorted(set(spec_ids) - set(statement_ids))}, "
+            f"extra {sorted(set(statement_ids) - set(spec_ids))}"
+        )
+        ok = False
+    cited = ((manifest["evidence"].get(ITEM6_KEY) or {}).get("not_applicable")) or {}
+    for part, rel in (("spec", ITEM6_SPEC), ("statement", ITEM6_STATEMENT)):
+        if (cited.get(part) or {}).get("file") != rel:
+            fail(f"signoff/block-manifest.json: {ITEM6_KEY} must cite {rel} as {part}")
+            ok = False
+    if ok:
+        print(f"ok   {ITEM6_SPEC}: bound to {spec['source']['file']}; statement covers {len(spec_ids)} rows")
+    return ok
+
+
+def yield_samples_pin(root: Path, report_rel: str) -> str | None:
+    """The pin `klt signoff` expects for a `klt yield` citation.
+
+    A yield report carries no input hash of its own; the grader hashes the
+    samples document the report names, resolved next to the report.
+    """
+    try:
+        report = json.loads((root / report_rel).read_text())
+        samples = report["samples"]
+    except (OSError, ValueError, KeyError):
+        return None
+    path = (root / report_rel).parent / str(samples)
+    return sha256_file(path) if path.is_file() else None
+
+
+def _store_entry(root: Path, manifest_rel: str, member: str) -> dict | None:
+    """One entry of a committed artifact-store manifest, by exact ``name``.
+
+    ``None`` unless the manifest is committed under ``manifests/artifacts/``,
+    parses, and lists exactly one entry named ``member`` carrying a sha256.
+    """
+    prefix = f"{STORE_MANIFEST_DIR}/"
+    if (
+        not isinstance(manifest_rel, str)
+        or not manifest_rel.startswith(prefix)
+        or not isinstance(member, str)
+        or not member
+    ):
+        return None
+    try:
+        entries = json.loads((root / manifest_rel).read_text())["entries"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    hits = [e for e in entries if isinstance(e, dict) and e.get("name") == member]
+    if len(hits) != 1 or not isinstance(hits[0].get("sha256"), str) or not hits[0]["sha256"]:
+        return None
+    return hits[0]
+
+
+def _store_pin(entry: dict) -> str:
+    return f"sha256:{entry['sha256'].removeprefix('sha256:')}"
+
+
+def store_yield_samples_pin(root: Path, manifest_rel: str, member: str) -> str | None:
+    """The pin `klt signoff` compares for a store-pinned `klt yield` citation.
+
+    The grader hashes the samples document a yield report names, resolved
+    next to the report; when those bytes are not on disk and the citation
+    names an ``artifact_manifest``, it takes instead the ``sha256`` that
+    *committed* store manifest records for the ``artifact_member`` entry
+    (klayout-tools#5963) and marks the basis ``artifact_manifest``. This
+    returns that same pin, so `--regen` and the grader cannot disagree.
+    """
+    entry = _store_entry(root, manifest_rel, member)
+    return None if entry is None else _store_pin(entry)
+
+
+def _report_samples_ref(root: Path, report_rel: str) -> str | None:
+    """The samples document a committed yield report names, or ``None``."""
+    try:
+        samples = json.loads((root / report_rel).read_text())["samples"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return samples if isinstance(samples, str) and samples else None
+
+
+def item6_yield_pin(root: Path, cite: dict) -> tuple[str | None, str]:
+    """The pin `klt signoff` compares for an item-6 `klt yield` citation.
+
+    Resolves a citation to the one hash the grader takes its pin from, for
+    the two citation shapes :func:`check_item6_analog` accepts:
+
+    * a **committed-report** citation (`file`) names its samples document
+      next to the report; the pin is that document's sha256, from the bytes
+      in the tree (:func:`yield_samples_pin`).
+    * a **store-pinned** citation (`file` + `artifact_manifest` +
+      `artifact_member`) keeps the samples bytes in the fleet store; the
+      pin is the committed store manifest's recorded sha256 for the samples
+      entry (:func:`store_yield_samples_pin`) -- but only once the committed
+      report is proven to be the stored verdict byte-for-byte, by hashing it
+      against the stored yield entry paired with the samples member. An
+      edited report resolves to nothing: it no longer binds to its entry,
+      so no pin is derived for it.
+
+    Returns ``(pin, "")``, or ``(None, why)`` when the pin cannot be derived.
+    Both :func:`check_item6_analog` and :func:`refresh_item6` resolve an
+    item-6 citation's expected hash here and nowhere else, so verification
+    and `--regen` cannot disagree, and a citation that does not resolve
+    fails verification with its stale pin left untouched by `--regen`.
+    """
+    cite = cite if isinstance(cite, dict) else {}
+    rel = cite.get("file")
+    manifest_rel = cite.get("artifact_manifest")
+    member = cite.get("artifact_member")
+    if not isinstance(rel, str) or not rel:
+        return None, "a 6.analog citation must name its committed klt yield report ('file')"
+    if bool(manifest_rel) != bool(member):
+        return None, (
+            f"{rel}: a store-pinned citation names both 'artifact_manifest' and "
+            "'artifact_member' (the full store name of the samples entry), never one alone"
+        )
+    if manifest_rel is None:
+        actual = yield_samples_pin(root, rel)
+        if actual is None:
+            return None, f"{rel}: report or the samples document it names is unreadable"
+        return actual, ""
+    ref = f"{manifest_rel}#{member}"
+    samples_ref = _report_samples_ref(root, rel)
+    if samples_ref is None:
+        return None, f"{rel}: a store-pinned citation's report must be committed and name its samples document"
+    if (
+        not isinstance(member, str)
+        or not member.endswith(".samples.json")
+        or member.rsplit("/", 1)[-1] != samples_ref.rsplit("/", 1)[-1]
+    ):
+        return None, (
+            f"{rel}: artifact_member {member!r} must be the full store name of the "
+            f"samples entry the report names ({samples_ref!r})"
+        )
+    stored = _store_entry(root, manifest_rel, member[: -len(".samples.json")] + ".yield.json")
+    if stored is None:
+        return None, (
+            f"{ref}: the artifact-store manifest or the yield entry paired with the "
+            "samples member is unreadable or inconsistent"
+        )
+    envelope_pin = sha256_file(root / rel) if (root / rel).is_file() else None
+    if envelope_pin != _store_pin(stored):
+        return None, (
+            f"{rel}: hashes to {envelope_pin} but the store manifest records "
+            f"{_store_pin(stored)} for its yield entry.\n"
+            "     A store-pinned report must be the stored verdict byte-for-byte; "
+            "recorded results are append-only. Restore it from the store "
+            f"(klt artifact get {manifest_rel}#{stored['name']})."
+        )
+    actual = store_yield_samples_pin(root, manifest_rel, member)
+    if actual is None:
+        return None, (
+            f"{ref}: the artifact-store manifest or the samples "
+            "entry it must name is unreadable or inconsistent"
+        )
+    return actual, ""
+
+
+def item5_corner_pin(root: Path, cite: dict) -> tuple[str | None, str]:
+    """The pin `klt signoff` compares for a store-pinned item-5 corner report.
+
+    A `klt sim` corner report carries its own provenance and names no separate
+    samples document; what the grader compares against the manifest's pin is
+    the report's recorded ``provenance.input.content_hash`` (the netlist the
+    run simulated) -- never the report file's own sha256, which it renders
+    ``stale_evidence`` with ``pin_is_envelope_file_hash: true``. That only
+    went unnoticed while every cited report carried no ``limits``: the grader
+    refuses those as ``no_limits_checked`` before comparing any pin, so the
+    first limit-carrying citation is the first to exercise the comparison.
+
+    The pin is therefore read from the report, and the report is bound to the
+    store: the committed copy must hash to the sha256 its committed store
+    manifest records for ``artifact_member`` (:func:`_store_entry`). That is
+    the one check the grader cannot make -- it never opens the bytes behind a
+    store entry -- and it is what keeps a hand-edited verdict from passing
+    here or being absorbed by `--regen`.
+
+    Returns ``(pin, "")``, or ``(None, why)`` when the pin cannot be derived.
+    Both :func:`check_item5_analog` and :func:`refresh_item6` resolve an item-5
+    citation's expected hash here and nowhere else, so verification and
+    `--regen` cannot disagree, and a citation whose store entry does not
+    resolve fails verification with its stale pin left untouched by `--regen`.
+    """
+    cite = cite if isinstance(cite, dict) else {}
+    rel = cite.get("file")
+    manifest_rel = cite.get("artifact_manifest")
+    member = cite.get("artifact_member")
+    if not isinstance(rel, str) or not rel:
+        return None, "a 5.analog citation must name its committed klt sim corner report ('file')"
+    if not manifest_rel or not member:
+        return None, (
+            f"{rel}: a store-pinned citation names both 'artifact_manifest' and "
+            "'artifact_member' (the full store name of the corner report entry), "
+            "never one alone"
+        )
+    stored = _store_entry(root, manifest_rel, member)
+    if stored is None:
+        return None, (
+            f"{manifest_rel}#{member}: the artifact-store manifest or the corner "
+            "report entry it must name is unreadable or inconsistent"
+        )
+    path = root / rel
+    if not path.is_file():
+        return None, f"{rel}: cited corner report is missing from the tree"
+    actual = sha256_file(path)
+    if actual != _store_pin(stored):
+        return None, (
+            f"{rel}: hashes to {actual} but the store manifest records "
+            f"{_store_pin(stored)} for its entry.\n"
+            "     A store-pinned corner report must be the stored verdict "
+            "byte-for-byte; recorded results are append-only. Restore it from "
+            f"the store (klt artifact get {manifest_rel}#{stored['name']})."
+        )
+    try:
+        pin = json.loads(path.read_text())["provenance"]["input"]["content_hash"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None, f"{rel}: the report is unreadable or records no provenance.input.content_hash"
+    if not isinstance(pin, str) or not pin:
+        return None, f"{rel}: the report records no provenance.input.content_hash to pin"
+    return pin, ""
+
+
+def _check_analog_rows(
+    manifest: dict, key: str, rows_file: str, root: Path
+) -> tuple[dict, list, bool] | None:
+    """The analog row set declared under ``spec_rows.<key>`` is bound to its
+    rows file -- the one implementation both analog items share.
+
+    The rows file records the spec markdown's hash, which is re-hashed here
+    (:func:`_check_spec_hash`), and the manifest's declared ids must equal the
+    file's. That comparison is of sorted lists, not sets: a duplicated id on
+    either side is a mismatch, where a set comparison would let it through.
+
+    Returns ``(spec, ids, ok)``: the parsed rows file, its row ids and whether
+    the row set is bound. A caller gets the ids even after a mismatch so it
+    can still judge its citations against them. ``None`` means the rows file
+    is unreadable and there is nothing to judge against.
+    """
+    try:
+        spec = json.loads((root / rows_file).read_text())
+    except (OSError, ValueError) as exc:
+        fail(f"item {key.replace('.', ' (')}): rows file unreadable ({exc})")
+        return None
+    ok = _check_spec_hash(spec, rows_file, root, "analog")
+    ids = sorted(r.get("id") for r in spec.get("rows", []))
+    declared = sorted(r.get("id") for r in (manifest.get("spec_rows") or {}).get(key, []))
+    if declared != ids:
+        fail(
+            f"signoff/block-manifest.json: spec_rows.{key} must equal the "
+            f"rows of {rows_file}; missing {sorted(set(ids) - set(declared))}, "
+            f"extra {sorted(set(declared) - set(ids))}"
+        )
+        ok = False
+    return spec, ids, ok
+
+
+def check_item6_analog(manifest: dict, root: Path | None = None) -> bool:
+    """The item-6 analog row set and its yield citations are bound to the tree.
+
+    Re-hashes the spec markdown against the analog rows file, requires the
+    manifest's declared `spec_rows."6.analog"` to equal that file's ids, and
+    requires every cited `klt yield` report to name only declared rows and
+    to still hash (via its samples document) to the manifest's pin.
+
+    Two citation shapes are accepted, exactly the two the pinned grader
+    takes (the store-pinned one since klt 0.10.0). Both resolve to one
+    expected samples hash through :func:`item6_yield_pin`, which `--regen`
+    shares, so neither path can derive a pin the other refuses.
+
+    A **committed-report** citation (`file`) re-hashes the samples document
+    next to the report from the bytes in the tree, exactly as the grader
+    does.
+
+    A **store-pinned** citation (`file` + `artifact_manifest` +
+    `artifact_member`) commits only the small report; the samples bytes stay
+    in the fleet store. The grader reads the verdict from `file` and takes
+    the pin from the store manifest's recorded sha256 for the samples entry
+    -- it never re-hashes either. So this check closes both holes offline:
+
+    * the committed report must hash to the store manifest's recorded sha256
+      of the stored yield entry paired with the samples member (a hand-edited
+      verdict cannot pose as the stored one; this is not re-pinnable, the
+      store is append-only);
+    * `artifact_member` must be the full store name of the **samples** entry
+      the report's own `samples` field names, and the citation's
+      `content_hash` must equal that entry's recorded sha256.
+
+    What stays here, and only here, is the citation's own validation: its
+    rows must be declared, a store-pinned citation must carry a pin, and
+    that pin must equal the resolved hash.
+    """
+    root = root or REPO_ROOT
+    rows = _check_analog_rows(manifest, ITEM6_ANALOG_KEY, ITEM6_ANALOG_SPEC, root)
+    if rows is None:
+        return False
+    spec, spec_ids, ok = rows
+    citations = (manifest["evidence"].get(ITEM6_ANALOG_KEY)) or []
+    if not isinstance(citations, list) or not citations:
+        fail(f"signoff/block-manifest.json: {ITEM6_ANALOG_KEY} must cite the committed klt yield reports")
+        return False
+    for cite in citations:
+        cite = cite if isinstance(cite, dict) else {}
+        rel = cite.get("file")
+        manifest_rel = cite.get("artifact_manifest")
+        undeclared = sorted(set(cite.get("rows", [])) - set(spec_ids))
+        if not cite.get("rows") or undeclared:
+            fail(f"{rel}: must cite declared rows only; undeclared {undeclared or 'none cited'}")
+            ok = False
+        expected, problem = item6_yield_pin(root, cite)
+        if expected is None:
+            fail(problem)
+            ok = False
+            continue
+        store_pinned = manifest_rel is not None
+        pinned = cite.get("content_hash")
+        if store_pinned and (not isinstance(pinned, str) or not pinned):
+            fail(f"{rel}: a store-pinned citation must pin its samples document's content_hash")
+            ok = False
+        elif expected != pinned:
+            if store_pinned:
+                fail(
+                    f"{manifest_rel}#{cite.get('artifact_member')}: pinned to {pinned} but "
+                    f"the store manifest records {expected} for its samples document.\n"
+                    "     The store manifests are append-only: cite the entry that "
+                    "was produced, or re-pin deliberately "
+                    "(python3 signoff/check.py --regen)."
+                )
+            else:
+                fail(
+                    f"{rel}: pinned to {pinned} but its samples "
+                    f"document now hashes to {expected}.\n"
+                    "     The cited samples changed; recorded results are append-only. "
+                    "Restore it, or re-pin deliberately (python3 signoff/check.py --regen)."
+                )
+            ok = False
+    if ok:
+        print(f"ok   {ITEM6_ANALOG_SPEC}: bound to {spec['source']['file']}; {len(citations)} yield reports cited against {len(spec_ids)} declared rows")
+    return ok
+
+
+def check_item5_analog(manifest: dict, root: Path | None = None) -> bool:
+    """The item-5 analog row set and its 45-point corner citations are bound.
+
+    Re-hashes the spec markdown against the analog rows file, requires the
+    manifest's declared `spec_rows."5.analog"` to equal that file's ids, and
+    requires every cited `klt sim` corner report to name only declared rows
+    and to be a store-pinned citation pinning exactly what the grader compares
+    (:func:`item5_corner_pin`): the committed report's recorded
+    ``provenance.input.content_hash``, with the committed bytes first proven
+    identical to the stored verdict through its committed store manifest.
+    """
+    root = root or REPO_ROOT
+    rows = _check_analog_rows(manifest, ITEM5_ANALOG_KEY, ITEM5_ANALOG_SPEC, root)
+    if rows is None:
+        return False
+    spec, spec_ids, ok = rows
+    citations = (manifest["evidence"].get(ITEM5_ANALOG_KEY)) or []
+    if not isinstance(citations, list) or not citations:
+        fail(f"signoff/block-manifest.json: {ITEM5_ANALOG_KEY} must cite the committed klt sim corner reports")
+        return False
+    for cite in citations:
+        cite = cite if isinstance(cite, dict) else {}
+        rel = cite.get("file", "")
+        undeclared = sorted(set(cite.get("rows", [])) - set(spec_ids))
+        if not cite.get("rows") or undeclared:
+            fail(f"{rel}: must cite declared rows only; undeclared {undeclared or 'none cited'}")
+            ok = False
+        expected, problem = item5_corner_pin(root, cite)
+        if expected is None:
+            fail(problem)
+            ok = False
+        elif expected != cite.get("content_hash"):
+            fail(
+                f"{rel}: pinned to {cite.get('content_hash')} but the report records "
+                f"{expected} for its input.\n"
+                "     The cited report changed; recorded results are append-only. "
+                "Restore it, or re-pin deliberately (python3 signoff/check.py --regen)."
+            )
+            ok = False
+    if ok:
+        print(f"ok   {ITEM5_ANALOG_SPEC}: bound to {spec['source']['file']}; {len(citations)} corner reports cited against {len(spec_ids)} declared rows")
+    return ok
+
+
+def _repin_analog_citations(
+    key: str, citations: list, resolve: Callable[[Path, dict], tuple[str | None, str]]
+) -> None:
+    """--regen: rewrite each analog citation's pin to what ``resolve`` derives.
+
+    A citation that resolves is re-pinned to the hash the gate compares. One
+    that does not is not re-pinnable: its pin is left exactly as written and
+    the reason is noted, for the gate to fail on -- never replaced by a
+    hash derived some other way.
+    """
+    for cite in citations:
+        pin, problem = resolve(REPO_ROOT, cite)
+        if pin is not None:
+            cite["content_hash"] = pin
+        else:
+            print(
+                f"note {key} {cite.get('file') if isinstance(cite, dict) else cite!r}: "
+                f"pin left untouched -- {problem}",
+                file=sys.stderr,
+            )
+
+
+def refresh_item6() -> None:
+    """--regen: re-pin the item-6 and item-5 analog citations to the tree.
+
+    Re-pins each cited `klt yield` report through :func:`item6_yield_pin`
+    and each cited item-5 `klt sim` corner report through
+    :func:`item5_corner_pin` -- the same resolutions :func:`check_item6_analog`
+    and :func:`check_item5_analog` verify against, so neither gate and
+    `--regen` can disagree. A store-pinned item-6 citation re-pins from its
+    committed store manifest (offline; the manifest's recorded samples sha256
+    is the pin) -- never the committed report's own bytes, which must equal
+    the stored yield entry and are not re-pinnable. A citation that does not
+    resolve -- an item-6 report that is not the stored verdict byte-for-byte
+    or names no samples entry, an item-5 citation whose stored entry does not
+    resolve or whose committed bytes are not the stored verdict -- is not
+    re-pinnable either: its pin is left as written and the reason is noted,
+    for the gate to fail on. The spec-markdown hash inside either rows file
+    is deliberately NOT refreshed: re-pinning it is the human act of
+    re-reading the spec and re-accounting for its rows, not a derivation.
+    """
+    manifest = json.loads(MANIFEST.read_text())
+    entry = (manifest["evidence"].get(ITEM6_KEY) or {}).get("not_applicable")
+    if isinstance(entry, dict):
+        for part, rel in (("spec", ITEM6_SPEC), ("statement", ITEM6_STATEMENT)):
+            entry[part] = {"file": rel, "content_hash": sha256_file(REPO_ROOT / rel)}
+    _repin_analog_citations(
+        ITEM6_ANALOG_KEY, manifest["evidence"].get(ITEM6_ANALOG_KEY) or [], item6_yield_pin
+    )
+    _repin_analog_citations(
+        ITEM5_ANALOG_KEY, manifest["evidence"].get(ITEM5_ANALOG_KEY) or [], item5_corner_pin
+    )
+    MANIFEST.write_text(json.dumps(manifest, indent=2) + "\n")
+
+
+def pinned_grader_version() -> str:
+    """The grader to install for a re-pin, read from the pin so the recipe
+    printed below survives every future re-pin instead of rotting on one
+    hardcoded version string."""
+    try:
+        return json.loads(TOOLCHAIN.read_text())["klt"]["package_version"]
+    except (OSError, ValueError, KeyError):
+        return GRADER_PACKAGE_VERSION
+
+
+def print_pins_refresh_recipe() -> None:
+    """Print how to provision the pinned grader and re-pin.
+
+    A red re-hash check already names the stale member; this closes the
+    follow-up "and how do I refresh it?" without a second lookup. Only the
+    venv provisioning is reproduced here -- the PATH rules have a single
+    home, signoff/README.md's "How to re-run the grading", and this hint
+    defers to that recipe instead of keeping a second copy that drifts.
+    """
+    ver = pinned_grader_version()
+    sys.stderr.write(
+        "     To refresh the pins, run --regen under the pinned grader:\n"
+        "       uv venv /tmp/signoff-grader\n"
+        f'       uv pip install --python /tmp/signoff-grader/bin/python "klayout-tools[functional-verification]=={ver}"\n'
+        "       # (uv venv ships no pip; python -m pip fails in it)\n"
+        '     Then follow signoff/README.md "How to re-run the grading" for the\n'
+        "     PATH rules (a klt-only wrapper dir -- never the venv's bin/) and\n"
+        "     the --regen / re-grade commands themselves.\n"
+    )
+
+
+def run_rehash_checks(manifest: dict) -> bool:
+    """The nine stdlib re-hash checks -- the grader-free half of the gate.
+
+    Shared by the default path and --pins-only so the two can never drift
+    into checking different things.
+    """
+    ok = check_generic_envelopes(manifest)
+    ok = check_inventory_members() and ok
+    ok = check_item9_complete() and ok
+    ok = check_anchored_envelopes(manifest) and ok
+    ok = check_item6_binding(manifest) and ok
+    ok = check_item6_analog(manifest) and ok
+    ok = check_item5_analog(manifest) and ok
+    ok = check_attested(manifest) and ok
+    ok = check_native_citations(manifest) and ok
+    return ok
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
@@ -453,24 +1488,51 @@ def main(argv: list[str] | None = None) -> int:
             "of comparing against it"
         ),
     )
+    parser.add_argument(
+        "--pins-only",
+        action="store_true",
+        help=(
+            "run only the stdlib re-hash checks and skip every grader-dependent "
+            "step: answers 'did I just stale a pin?' with no klt on PATH"
+        ),
+    )
     args = parser.parse_args(argv)
 
-    if shutil.which("klt") is None:
-        fail(
-            "klt is not on PATH. Install the pinned grader:\n"
-            f"       pip install klayout-tools=={GRADER_PACKAGE_VERSION}\n"
-            "     (see signoff/toolchain.json for why this pin is what CI "
-            "also installs)"
+    if args.pins_only and args.regen:
+        parser.error(
+            "--pins-only and --regen are mutually exclusive: --pins-only runs "
+            "without the pinned grader, --regen rewrites pins and the report "
+            "with it. Run them separately."
         )
-        return 1
 
-    ok = check_toolchain_pin()
+    if not args.pins_only:
+        if shutil.which("klt") is None:
+            fail(
+                "klt is not on PATH. Install the pinned grader:\n"
+                f"       pip install klayout-tools=={GRADER_PACKAGE_VERSION}\n"
+                "     (see signoff/toolchain.json for why this pin is what CI "
+                "also installs); or run the grader-free subset as "
+                "`python3 signoff/check.py --pins-only`"
+            )
+            return 1
+        if not check_toolchain_pin():
+            fail(
+                "stopped before regenerating or grading: the pinned released "
+                "wheel is a prerequisite for both, so no pin was refreshed, "
+                "nothing was graded and nothing was written.\n"
+                "     For grader-free evidence diagnostics run "
+                "`python3 signoff/check.py --pins-only`"
+            )
+            return 1
+
     manifest = load_manifest()
 
     if args.regen and manifest is not None:
         refreshed = refresh_item8_source_hash()
         if refreshed is None:
             return 1
+        refresh_anchored()
+        refresh_item6()
         manifest = load_manifest()
         if manifest is None:
             return 1
@@ -478,8 +1540,15 @@ def main(argv: list[str] | None = None) -> int:
     if manifest is None:
         return 1
 
-    ok = check_generic_envelopes(manifest) and ok
-    ok = check_tiers_doc() and ok
+    if args.pins_only:
+        ok = run_rehash_checks(manifest)
+        if ok:
+            print("ok   pins-only: no pinned member has moved (grader-free)")
+        else:
+            print_pins_refresh_recipe()
+        return 0 if ok else 1
+
+    ok = run_rehash_checks(manifest)
 
     stdout, report, ran = run_grader()
     if not ran:

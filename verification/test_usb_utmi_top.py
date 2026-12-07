@@ -74,12 +74,8 @@ import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import ClockCycles, NextTimeStep, ReadOnly, RisingEdge, Timer
 
+from monitors import Monitor, RxMonitor, collect_tx_line_states
 from usbfs import packets, scenarios
-from usbfs.bits import bits_of_byte, bits_to_bytes, bytes_to_bits
-from usbfs.linestate import from_dpdm, level_to_state
-from usbfs.nrzi import encode as nrzi_encode
-from usbfs.packets import EOP_STATES
-from usbfs.pid import SYNC_BYTE
 from usbfs.transceiver import IdealTransceiver
 
 # 144 MHz / 30 MHz, in whole picoseconds: neither period is an integer
@@ -92,37 +88,42 @@ CLK_UTMI_PERIOD_PS = round(1_000_000_000_000 / 30_000_000)
 # the same divide `rtl/usb_tx_serializer.v` implements.
 BIT_STB_PERIOD_CYCLES = 12
 
-# Generous per-loop caps so a broken DUT fails with a readable assertion
-# instead of hanging the simulator until `klt`'s own timeout.
-MAX_WAIT_144_CYCLES = 4_000_000
+# Generous cap so a `TxReady` that never acknowledges fails with a
+# readable assertion instead of hanging the simulator until `klt`'s own
+# timeout. The TX line-state capture's bounds are the shared
+# `monitors.collect_tx_line_states()` defaults (issue #475).
 MAX_WAIT_UTMI_CYCLES = 1_000_000
-
-_clock_tasks = {}
 
 
 async def _start_clocks(dut):
-    """(Re)start both PLL-supplied clocks, cancelling any previously
-    started clock task on the same signal.
+    """Start both PLL-supplied clocks and return the pair of clock tasks
+    (`clk_144`'s, then `clk_utmi`'s).
 
     Started per test, not once per simulation: cocotb kills every task a
     test started when that test ends, so a clock started inside the first
     test would stop with it and the simulator would run out of events. The
     same reason `test_usb_rx.py`'s `set_clocks()` restarts them per test.
+    That teardown is the only cleanup a test needs once it is done with its
+    clocks. A test that restarts them *within* the test cancels the first
+    pair itself (`_start_test()`'s `clocks`): a clock task left running
+    keeps writing its signal, and the DUT then runs on whichever of the two
+    clocks writes first, not on the one just started.
 
     An odd total picosecond count is split explicitly with `period_high`,
     so cocotb's "evenly divisible by 2" check for an implicit 50% duty
     cycle does not trip on the 144 MHz period."""
-    for name, sig, period_ps in (
-        ("144", dut.clk_144, CLK144_PERIOD_PS),
-        ("utmi", dut.clk_utmi, CLK_UTMI_PERIOD_PS),
+    tasks = []
+    for sig, period_ps in (
+        (dut.clk_144, CLK144_PERIOD_PS),
+        (dut.clk_utmi, CLK_UTMI_PERIOD_PS),
     ):
-        old = _clock_tasks.get(name)
-        if old is not None:
-            old.cancel()
-        _clock_tasks[name] = cocotb.start_soon(
-            Clock(sig, period_ps, unit="ps", period_high=period_ps // 2).start()
+        tasks.append(
+            cocotb.start_soon(
+                Clock(sig, period_ps, unit="ps", period_high=period_ps // 2).start()
+            )
         )
     await Timer(1, unit="ns")
+    return tuple(tasks)
 
 
 async def _reset_dut(dut):
@@ -145,60 +146,17 @@ async def _reset_dut(dut):
     await ClockCycles(dut.clk_utmi, 8)
 
 
-async def _start_test(dut):
-    await _start_clocks(dut)
+async def _start_test(dut, *, clocks=None):
+    """Start the clocks, then reset the DUT; returns the clock tasks started.
+
+    A test that restarts the clocks part-way through passes the pair from
+    its first call as `clocks`, so that pair is cancelled first."""
+    if clocks is not None:
+        for task in clocks:
+            task.cancel()
+    clocks = await _start_clocks(dut)
     await _reset_dut(dut)
-
-
-async def _tick144(dut):
-    """Advance one `clk_144` edge and settle. Leaves the caller parked in
-    the ReadOnly phase, so a coroutine that calls this must do its writes
-    *before* the call (or step to a writable phase with `NextTimeStep()`
-    afterwards) -- same convention as `test_usb_tx.py`."""
-    await RisingEdge(dut.clk_144)
-    await ReadOnly()
-
-
-# ---------------------------------------------------------------------------
-# Reference-model helpers (everything expected comes from `usbfs`).
-# ---------------------------------------------------------------------------
-
-
-def _byte_stream_for_scenario(scenario):
-    """The UTMI byte stream for a `usbfs.scenarios.Scenario`: PID +
-    type-specific fields + CRC, not yet bit-stuffed or NRZI-encoded.
-
-    This is *both* what the link controller hands to `DataOut` (decision
-    record #9's port table: "byte to transmit, not yet NRZI-encoded or
-    bit-stuffed") and what `DataIn` must deliver on receive (SYNC is
-    consumed by SOP lock and never delivered; EOP is not part of the
-    bit-stuffed stream -- see `rtl/usb_rx_framer.v`'s header). One helper
-    for both ends of the loopback, built from `usbfs.packets` rather than
-    re-derived here."""
-    fields = scenario.fields
-    raw = packets.raw_field_bits(
-        fields["pid"],
-        addr=fields.get("addr"),
-        endp=fields.get("endp"),
-        frame_number=fields.get("frame_number"),
-        payload=scenario.payload,
-    )
-    return list(bits_to_bytes(raw))
-
-
-def _raw_mode_expected(payload_bytes):
-    """Expected line states under `OpMode == 2'b10` (bit-stuffing and NRZI
-    both disabled for the packet body). SYNC is PHY-generated framing, not
-    link-controller payload, so it stays normally NRZI-encoded -- see
-    `rtl/usb_tx_framer.v`'s header. Built from `usbfs.nrzi` /
-    `usbfs.linestate` / `usbfs.packets.EOP_STATES`, the same construction
-    `test_usb_tx.py` uses for the serializer-level version of this check."""
-    sync_states = [
-        level_to_state(level)
-        for level in nrzi_encode(bits_of_byte(SYNC_BYTE), start_level=1)
-    ]
-    body_states = [level_to_state(bit) for bit in bytes_to_bits(payload_bytes)]
-    return sync_states + body_states + list(EOP_STATES)
+    return clocks
 
 
 # ---------------------------------------------------------------------------
@@ -241,67 +199,14 @@ async def _utmi_send_bytes(dut, data_bytes, bytes_per_ack=1, ack_times=None):
         )
 
 
-async def _collect_tx_line_states(dut):
-    """Sample `tx_dp`/`tx_dn` once per bit time, from the bit time `tx_oe`
-    first asserts (SYNC bit 0) through the bit time before it releases (the
-    EOP J bit time) -- exactly the `SYNC + body + EOP` sequence
-    `usbfs.packets.build()` returns. Read-only, so it is safe to leave this
-    coroutine parked in `_tick144()`'s ReadOnly phase."""
-    waited = 0
-    while not int(dut.tx_oe.value):
-        await _tick144(dut)
-        waited += 1
-        assert waited < MAX_WAIT_144_CYCLES, "tx_oe never asserted"
-    states = []
-    while int(dut.tx_oe.value):
-        states.append(from_dpdm(dut.tx_dp.value, dut.tx_dn.value))
-        for _ in range(BIT_STB_PERIOD_CYCLES):
-            await _tick144(dut)
-        assert len(states) < MAX_WAIT_144_CYCLES, "tx_oe never released"
-    return states
-
-
-class RxMonitor:
-    """Samples `RxValid`/`DataIn`/`RxActive`/`RxError` once per `clk_utmi`
-    edge -- the rate at which the UTMI-domain outputs can change. Same
-    monitor shape as `test_usb_rx.py`'s."""
-
-    def __init__(self, dut):
-        self.dut = dut
-        self.bytes = []
-        self.saw_error = False
-        self.saw_active = False
-        self._task = None
-
-    async def _run(self):
-        while True:
-            await RisingEdge(self.dut.clk_utmi)
-            await ReadOnly()
-            if self.dut.RxValid.value:
-                self.bytes.append(int(self.dut.DataIn.value))
-            if self.dut.RxError.value:
-                self.saw_error = True
-            if self.dut.RxActive.value:
-                self.saw_active = True
-
-    def start(self):
-        self._task = cocotb.start_soon(self._run())
-
-    def stop(self):
-        if self._task is not None:
-            self._task.cancel()
-            self._task = None
-
-
-class DriverMonitor:
+class DriverMonitor(Monitor):
     """Records whether the pad-side driver enables ever asserted, and the
     `TxReady` pulse widths observed in the UTMI domain."""
 
     def __init__(self, dut):
-        self.dut = dut
+        super().__init__(dut)
         self.saw_oe = False
         self.saw_drive_en = False
-        self._task = None
 
     async def _run(self):
         while True:
@@ -312,22 +217,13 @@ class DriverMonitor:
             if self.dut.tx_drive_en.value:
                 self.saw_drive_en = True
 
-    def start(self):
-        self._task = cocotb.start_soon(self._run())
 
-    def stop(self):
-        if self._task is not None:
-            self._task.cancel()
-            self._task = None
-
-
-class LoopbackWire:
+class LoopbackWire(Monitor):
     """The DP/DM loopback: `tx_dp`/`tx_dn` -> `dp`/`dm`, resampled once per
     `clk_144` edge (see the module docstring)."""
 
     def __init__(self, dut):
-        self.dut = dut
-        self._task = None
+        super().__init__(dut)
 
     async def _run(self):
         while True:
@@ -340,14 +236,6 @@ class LoopbackWire:
             await NextTimeStep()
             self.dut.dp.value = dp
             self.dut.dm.value = dm
-
-    def start(self):
-        self._task = cocotb.start_soon(self._run())
-
-    def stop(self):
-        if self._task is not None:
-            self._task.cancel()
-            self._task = None
 
 
 # ---------------------------------------------------------------------------
@@ -373,9 +261,9 @@ async def _run_loopback(dut, scenario, settle_utmi_cycles=60):
     wire.start()
     rx.start()
     try:
-        data_bytes = _byte_stream_for_scenario(scenario)
+        data_bytes = scenarios.byte_stream_for_scenario(scenario)
         send = cocotb.start_soon(_utmi_send_bytes(dut, data_bytes))
-        observed = await _collect_tx_line_states(dut)
+        observed = await collect_tx_line_states(dut, dut.clk_144)
         await send
         await ClockCycles(dut.clk_utmi, settle_utmi_cycles)
     finally:
@@ -400,7 +288,7 @@ def _make_loopback_test(name, builder):
             f"disagrees with the scenario's own fields"
         )
         # (c) the bytes re-emerged on the UTMI RX ports, byte-exact
-        assert rx.bytes == data_bytes, (
+        assert bytes(rx.bytes) == data_bytes, (
             f"{name}: loopback byte mismatch, got {rx.bytes!r}"
         )
         assert not rx.saw_error, f"{name}: unexpected RxError on a clean loopback"
@@ -445,9 +333,9 @@ def _make_tx_only_test(name, builder):
     async def _test(dut):
         await _start_test(dut)
         scenario = builder()
-        data_bytes = _byte_stream_for_scenario(scenario)
+        data_bytes = scenarios.byte_stream_for_scenario(scenario)
         send = cocotb.start_soon(_utmi_send_bytes(dut, data_bytes))
-        observed = await _collect_tx_line_states(dut)
+        observed = await collect_tx_line_states(dut, dut.clk_144)
         await send
         assert observed == scenario.states, (
             f"{name}: TX line states differ from usbfs.scenarios"
@@ -483,7 +371,7 @@ def _make_rx_only_test(name, builder):
             await ClockCycles(dut.clk_utmi, 40)
         finally:
             rx.stop()
-        assert rx.bytes == _byte_stream_for_scenario(scenario), (
+        assert bytes(rx.bytes) == scenarios.byte_stream_for_scenario(scenario), (
             f"{name}: RX byte mismatch, got {rx.bytes!r}"
         )
         assert not rx.saw_error, f"{name}: unexpected RxError"
@@ -527,12 +415,12 @@ async def test_opmode_bypass_at_top_ports(dut):
 
     payload_bytes = [0xFF, 0xFF, 0xFF]
     send = cocotb.start_soon(_utmi_send_bytes(dut, payload_bytes))
-    observed = await _collect_tx_line_states(dut)
+    observed = await collect_tx_line_states(dut, dut.clk_144)
     await send
 
-    assert observed == _raw_mode_expected(bytes(payload_bytes))
+    assert observed == packets.raw_mode_expected(bytes(payload_bytes))
 
-    # `_collect_tx_line_states()` leaves this coroutine parked in the
+    # `collect_tx_line_states()` leaves this coroutine parked in the
     # ReadOnly phase; step to a writable one before restoring `OpMode`.
     await NextTimeStep()
     dut.OpMode.value = 0b00
@@ -552,9 +440,9 @@ async def test_opmode_non_driving_at_top_ports(dut):
     Paired with a positive control in the same test (the identical stimulus
     at `OpMode == 2'b00` *does* drive and *is* received), so a gate stuck
     permanently off could not pass."""
-    await _start_test(dut)
+    clocks = await _start_test(dut)
     scenario = scenarios.stuff_before_eop_payload()
-    data_bytes = _byte_stream_for_scenario(scenario)
+    data_bytes = scenarios.byte_stream_for_scenario(scenario)
 
     dut.OpMode.value = 0b01
     await ClockCycles(dut.clk_utmi, 4)
@@ -579,12 +467,12 @@ async def test_opmode_non_driving_at_top_ports(dut):
     assert rx.bytes == [], f"bus was driven while non-driving: {rx.bytes!r}"
 
     # Positive control: same stimulus, normal OpMode.
-    await _start_test(dut)
+    await _start_test(dut, clocks=clocks)
     dut.OpMode.value = 0b00
     await ClockCycles(dut.clk_utmi, 4)
     data_bytes, observed, rx2 = await _run_loopback(dut, scenario)
     assert observed == scenario.states
-    assert rx2.bytes == data_bytes
+    assert bytes(rx2.bytes) == data_bytes
 
 
 @cocotb.test()
@@ -594,9 +482,9 @@ async def test_suspendm_disables_the_line_drivers(dut):
     integration-level gate as `OpMode == 2'b01`, exercised through the
     `SuspendM` 30 -> 144 MHz synchronizer, with the same
     positive-control pairing."""
-    await _start_test(dut)
+    clocks = await _start_test(dut)
     scenario = scenarios.all_zeros_payload()
-    data_bytes = _byte_stream_for_scenario(scenario)
+    data_bytes = scenarios.byte_stream_for_scenario(scenario)
 
     dut.SuspendM.value = 0
     await ClockCycles(dut.clk_utmi, 4)
@@ -614,9 +502,9 @@ async def test_suspendm_disables_the_line_drivers(dut):
 
     dut.SuspendM.value = 1
     await ClockCycles(dut.clk_utmi, 4)
-    await _start_test(dut)
+    await _start_test(dut, clocks=clocks)
     send = cocotb.start_soon(_utmi_send_bytes(dut, data_bytes))
-    observed = await _collect_tx_line_states(dut)
+    observed = await collect_tx_line_states(dut, dut.clk_144)
     await send
     assert observed == scenario.states, "driving did not resume once suspend lifted"
 
@@ -682,7 +570,7 @@ async def test_txvalid_lags_dataout_by_the_skew_guard_flop(dut):
     settled in the 144 MHz domain before the serializer is ever told a byte
     is available. This pins that relationship: 3 edges for `TxValid`, 2 for
     `DataOut`."""
-    await _start_test(dut)
+    clocks = await _start_test(dut)
 
     dut.DataOut.value = 0xA5
     depth_data = await _measure_sync_depth(dut, dut.TxValid, dut.txvalid_144, 1)
@@ -693,7 +581,7 @@ async def test_txvalid_lags_dataout_by_the_skew_guard_flop(dut):
     dut.TxValid.value = 0
     await ClockCycles(dut.clk_utmi, 4)
 
-    await _start_test(dut)
+    await _start_test(dut, clocks=clocks)
     depth = await _measure_sync_depth(dut, dut.DataOut, dut.dataout_144, 0x5A)
     assert depth == 2, f"DataOut synchronizer depth {depth}, expected 2"
     dut.DataOut.value = 0
@@ -711,11 +599,11 @@ async def test_txready_is_exactly_one_utmi_cycle_per_byte(dut):
     interval (20 UTMI cycles)."""
     await _start_test(dut)
     scenario = scenarios.all_zeros_payload()
-    data_bytes = _byte_stream_for_scenario(scenario)
+    data_bytes = scenarios.byte_stream_for_scenario(scenario)
 
     ack_times = []
     send = cocotb.start_soon(_utmi_send_bytes(dut, data_bytes, ack_times=ack_times))
-    observed = await _collect_tx_line_states(dut)
+    observed = await collect_tx_line_states(dut, dut.clk_144)
     await send
 
     assert observed == scenario.states, "packet was not transmitted correctly"
@@ -757,9 +645,9 @@ async def test_negative_control_over_advancing_link_corrupts_packet(dut):
     **not** match the reference -- proving the loopback/bit-exact
     comparisons above can actually fail, rather than passing by
     construction."""
-    await _start_test(dut)
+    clocks = await _start_test(dut)
     scenario = scenarios.max_length_bulk_payload()
-    data_bytes = _byte_stream_for_scenario(scenario)
+    data_bytes = scenarios.byte_stream_for_scenario(scenario)
 
     wire = LoopbackWire(dut)
     rx = RxMonitor(dut)
@@ -767,7 +655,7 @@ async def test_negative_control_over_advancing_link_corrupts_packet(dut):
     rx.start()
     try:
         send = cocotb.start_soon(_utmi_send_bytes(dut, data_bytes, bytes_per_ack=3))
-        observed = await _collect_tx_line_states(dut)
+        observed = await collect_tx_line_states(dut, dut.clk_144)
         await send
         await ClockCycles(dut.clk_utmi, 60)
     finally:
@@ -778,14 +666,14 @@ async def test_negative_control_over_advancing_link_corrupts_packet(dut):
         "negative control did not fail: an over-advancing link produced the "
         "reference packet anyway"
     )
-    assert rx.bytes != data_bytes, (
+    assert bytes(rx.bytes) != data_bytes, (
         "negative control did not fail: the loopback still delivered the "
         "reference byte stream"
     )
 
     # Positive control on the same stimulus: the conforming link (one byte
     # per acknowledge) does reproduce it exactly.
-    await _start_test(dut)
+    await _start_test(dut, clocks=clocks)
     data_bytes, observed, rx2 = await _run_loopback(dut, scenario)
     assert observed == scenario.states
-    assert rx2.bytes == data_bytes
+    assert bytes(rx2.bytes) == data_bytes

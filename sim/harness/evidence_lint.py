@@ -6,9 +6,10 @@ Per `sim/<slug>/records/<record-id>.md` it checks the record format, the
 immutable netlist snapshot, and the evidence directory `corners/<record-id>/`
 (request, raw klt envelope, testbench and matrix copies, per-corner logs,
 `evidence.json`) -- every file present and matching its recorded SHA-256. A
-PASS record is re-derived from the raw envelope: exactly the matrix's 45
-unique tuples, each simulated successfully with finite measurements inside the
-testbench bounds, a batch job id, and a request that is the sky130 matrix
+PASS record is re-derived from the raw envelope: exactly the frozen matrix's
+unique tuples (45 for the original matrix, 225 for the approved resistor-set matrix; the
+frozen matrix must equal an approved configuration), each simulated successfully with
+finite measurements inside the testbench bounds, a batch job id, and a request that is the sky130 matrix
 (no gf180 path / `typical` / 125 C / +-10 % supply).
 
 Append-only is enforced against an explicit base ref (`--base-ref`, CI passes
@@ -20,69 +21,90 @@ an unresolvable base ref FAILS (a shallow clone must not silently skip it).
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import re
-import subprocess
 import sys
 from pathlib import Path
 
-from . import matrix as mx, results as rs
+from . import append_only as ao, artifact_manifest as am, matrix as mx, results as rs
+from .integrity import (  # noqa: F401  (re-exported for callers and tests)
+    NO_SUPERSESSION_RE, RECORD_ID_RE, check_record_header, load_json, parse_fields, sha256_file)
 
 REQUIRED_FIELDS = ("Record ID", "Status", "Claim", "Netlist provenance", "Corner matrix run",
                    "Statistical convention", "Result", "Links", "Timestamp / author", "Supersedes")
-RECORD_ID_RE = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{7,40}$")
-FIELD_RE = re.compile(r"^- \*\*(?P<k>[^*]+)\*\*:\s*(?P<v>.*)$")
-CORNER_LOG_RE = re.compile(r"^(?P<p>[a-z]+)_(?P<t>-?\d+(?:\.\d+)?)c_(?P<v>\d+\.\d\d)v\.log$")
-EVIDENCE_PATH_RE = re.compile(r"^sim/[^/]+/(records|netlist-snapshots|corners)/")
-NO_SUPERSESSION_RE = re.compile(r"^\(?\s*(none|n/?a)\b", re.IGNORECASE)
-
-
-def sha256_file(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def parse_fields(text: str) -> dict[str, str]:
-    out = {}
-    for line in text.splitlines():
-        m = FIELD_RE.match(line)
-        if m:
-            out[m.group("k").strip()] = m.group("v").strip()
-    return out
-
-
-def _git(repo: Path, *args: str):
-    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True)
+CORNER_LOG_RE = re.compile(r"^(?P<p>[a-z]+(?:_[a-z]+)?)_(?P<t>-?\d+(?:\.\d+)?)c_(?P<v>\d+\.\d\d)v\.log$")
+EVIDENCE_PATH_RE = re.compile(r"^(sim/[^/]+/(records|netlist-snapshots|corners|campaigns)/|manifests/artifacts/)")
+MANIFEST_CITE_RE = re.compile(r"(manifests/artifacts/[\w.-]+\.manifest\.json) \(manifest sha256 `([0-9a-f]{64})`\)")
+STORED_ROW_RE = re.compile(r"^\| `([^`]+)` \| (\d+) \| `([0-9a-f]{64})` \|$", re.MULTILINE)
 
 
 def check_append_only(repo: Path, base_ref: str) -> list[str]:
-    """Only additions are allowed under sim/*/{records,netlist-snapshots,corners}/."""
-    if not base_ref:
-        return ["append-only: no base ref given (set FLOW_LINT_BASE_REF or pass --base-ref)"]
-    if _git(repo, "rev-parse", "--verify", "--quiet", f"{base_ref}^{{commit}}").returncode != 0:
-        return [f"append-only: base ref {base_ref!r} is not available in this checkout "
-                "(fetch full history); the required check cannot be skipped"]
-    mb = _git(repo, "merge-base", base_ref, "HEAD")
-    if mb.returncode != 0 or not mb.stdout.strip():
-        return [f"append-only: no merge base between {base_ref!r} and HEAD (shallow clone?)"]
-    diff = _git(repo, "diff", "--name-status", "--no-renames", mb.stdout.strip(), "--", "sim")
-    if diff.returncode != 0:
-        return [f"append-only: git diff failed: {diff.stderr.strip()}"]
+    """Only additions are allowed under sim/*/{records,netlist-snapshots,corners,campaigns}/.
+
+    A thin naming of the shared rule: merge-base diff, fail-closed on an
+    unresolvable base ref. `flow/check_records.py` calls the same
+    implementation (issue #276), so the two evidence lints cannot disagree
+    about what "append-only" means.
+    """
+    mb, problems = ao.resolve_merge_base(repo, base_ref)
+    if mb is not None:
+        problems = ao.check_paths_append_only(
+            repo, mb, ("sim", "manifests"), EVIDENCE_PATH_RE.match, base_ref)
+    return [f"append-only: {problem}" for problem in problems]
+
+
+def manifest_cite(text: str) -> tuple[str, str] | None:
+    """The first manifest citation in `text` as `(repo-relative manifest path, cited sha256)`."""
+    m = MANIFEST_CITE_RE.search(text)
+    return (m.group(1), m.group(2)) if m else None
+
+
+def load_cited_manifest(cite: tuple[str, str], ident: str, repo: Path) -> tuple[dict | None, list[str]]:
+    """`(manifest, problems)` for a citation `manifest_cite` returned.
+
+    The cited file must exist under `repo` and hash to the cited sha256. A bad hash or an invalid
+    entry is reported but the entries are still returned, so the caller can check the rest of the
+    record against the one manifest it cites; the manifest is None only when nothing can be read.
+    """
+    path = repo / cite[0]
+    if not path.is_file():
+        return None, [f"{ident}: cited manifest {cite[0]} is missing"]
     problems = []
-    for line in diff.stdout.splitlines():
-        status, _, path = line.partition("\t")
-        if EVIDENCE_PATH_RE.match(path) and status != "A":
-            problems.append(f"append-only: {path} was {'deleted' if status == 'D' else 'modified'}"
-                            f" ({status}) relative to {base_ref}; evidence is append-only -- mint a new record")
+    if sha256_file(path) != cite[1]:
+        problems.append(f"{ident}: manifest sha256 does not match the one cited")
+    data, errs = am.load_manifest(path)
+    problems += [f"{ident}: {e}" for e in errs]
+    if data is None:
+        return None, problems
+    return data, problems
+
+
+def check_stored_table(text: str, ident: str, data: dict) -> list[str]:
+    """The "Stored evidence" table in `text` must list exactly the manifest `data`'s objects."""
+    rows = {(n, int(sz), sh) for n, sz, sh in STORED_ROW_RE.findall(text)}
+    stored = {(e.get("name"), e["size"], e["sha256"]) for e in data["entries"] if isinstance(e, dict)
+              and "size" in e and "sha256" in e}
+    problems = []
+    if not stored <= rows:
+        problems.append(f"{ident}: Stored evidence table lacks manifest object(s) "
+                        f"{sorted(n or '?' for n, _, _ in stored - rows)[:3]}")
+    extra = {r for r in rows - stored if r[1] != 0}
+    if extra:
+        problems.append(f"{ident}: Stored evidence table lists object(s) not in the manifest "
+                        f"{sorted(n for n, _, _ in extra)[:3]}")
     return problems
 
 
-def _load_json(path: Path, problems: list[str], what: str):
-    try:
-        return json.loads(path.read_text())
-    except (OSError, ValueError) as exc:
-        problems.append(f"{what}: unreadable JSON {path.name} ({exc})")
-        return None
+def check_stored_summary(text: str, ident: str, repo: Path) -> list[str]:
+    """A record/summary whose bytes live in the artifact store: it must cite a manifest in the repo
+    (by sha256) and its "Stored evidence" table must list exactly the manifest's objects."""
+    cite = manifest_cite(text)
+    if cite is None:
+        return [f"{ident}: no manifest citation (manifests/artifacts/<name>.manifest.json (manifest sha256 `...`))"]
+    data, problems = load_cited_manifest(cite, ident, repo)
+    if data is None:
+        return problems
+    return problems + check_stored_table(text, ident, data)
 
 
 def check_evidence_dir(cdir: Path, rid: str, record_sha_of_manifest: str | None) -> tuple[list[str], dict | None]:
@@ -92,7 +114,7 @@ def check_evidence_dir(cdir: Path, rid: str, record_sha_of_manifest: str | None)
         return [f"{rid}: {cdir.name}/evidence.json missing"], None
     if record_sha_of_manifest and sha256_file(manifest_path) != record_sha_of_manifest:
         problems.append(f"{rid}: evidence.json sha256 does not match the one cited in the record's Links")
-    m = _load_json(manifest_path, problems, rid)
+    m = load_json(manifest_path, problems, rid)
     if not isinstance(m, dict):
         return problems, None
     if m.get("record_id") != rid:
@@ -121,11 +143,38 @@ def check_pass_record(exp_dir: Path, cdir: Path, rid: str, m: dict) -> list[str]
         report = json.loads((cdir / "report.json").read_text())
     except (OSError, ValueError, mx.MatrixError) as exc:
         return [f"{rid}: PASS record lacks readable corners/tb/request/report evidence ({exc})"]
+    # The matrix must be an approved configuration (from_dict above) AND the one this record's
+    # experiment variant, evidence manifest and (for resistor-set matrices) section mapping name.
+    try:
+        tb = rs.resolve_tb(tb, m.get("variant"))
+    except rs.VariantError as exc:
+        return [f"{rid}: {exc}"]
+    if rs.tb_matrix_id(tb) != matrix.matrix_id or m.get("matrix_id", mx.LEGACY_ID) != matrix.matrix_id:
+        problems.append(f"{rid}: testbench/manifest matrix id "
+                        f"{rs.tb_matrix_id(tb)!r}/{m.get('matrix_id', mx.LEGACY_ID)!r} != corners.json {matrix.matrix_id!r}")
+    if matrix.matrix_id != mx.LEGACY_ID:
+        sections = m.get("sections")
+        want = {s: {"mos": mx.SECTION_MAP[s][0], "resistor_set": mx.SECTION_MAP[s][1],
+                    "capacitor_set": mx.SECTION_MAP[s][2]} for s in matrix.process}
+        got = {s: {k: v for k, v in (d or {}).items() if k != "includes"} for s, d in (sections or {}).items()} \
+            if isinstance(sections, dict) else None
+        if got != want:
+            problems.append(f"{rid}: evidence.json section mapping is missing or differs from the approved "
+                            "section -> (MOS, resistor set, capacitor set) map")
+        elif any(d.get("includes") is None for d in sections.values()):
+            problems.append(f"{rid}: evidence.json section mapping lacks the resolved library includes")
+        pin = (m.get("pdk") or {})
+        if pin.get("lib_sha256") != matrix.pdk.get("lib_sha256") or \
+                pin.get("open_pdks_commit") != matrix.pdk.get("open_pdks_commit"):
+            problems.append(f"{rid}: evidence PDK identity differs from the pin in corners.json")
     problems += [f"{rid}: request: {p}" for p in mx.check_request(request, matrix)]
     if request.get("backend") != "batch" or m.get("backend") != "batch":
         problems.append(f"{rid}: a PASS record must come from the batch backend")
     if len(matrix.points()) != matrix.expected_points:
         problems.append(f"{rid}: matrix does not expand to {matrix.expected_points} points")
+    if len(m.get("results", [])) != matrix.expected_points:
+        problems.append(f"{rid}: evidence.json lists {len(m.get('results', []))} results, "
+                        f"expected {matrix.expected_points}")
     results, errs = rs.evaluate(report, matrix.points(), tb)
     problems += [f"{rid}: {e}" for e in errs]
     if not rs.job_id(report) or rs.job_id(report) != m.get("job_id"):
@@ -151,26 +200,21 @@ def lint_experiment(exp_dir: Path) -> list[str]:
     for rec in sorted(records.glob("*.md")) if records.is_dir() else []:
         rid = rec.stem
         rids.add(rid)
-        if not RECORD_ID_RE.match(rid):
-            problems.append(f"{rec.name}: not a <YYYYMMDD>-<HHMMSS>-<sha> record id")
+        fields, errs = check_record_header(rec, records, REQUIRED_FIELDS)
+        problems += errs
+        if fields is None:
             continue
-        fields = parse_fields(rec.read_text())
-        for f in REQUIRED_FIELDS:
-            if not fields.get(f):
-                problems.append(f"{rid}: required field {f!r} missing or empty")
-        if fields.get("Record ID") != rid:
-            problems.append(f"{rid}: Record ID field {fields.get('Record ID')!r} != filename")
         status = fields.get("Status")
-        if status not in ("PASS", "FAIL"):
-            problems.append(f"{rid}: Status must be PASS or FAIL")
-        sup = fields.get("Supersedes", "")
-        if sup and not NO_SUPERSESSION_RE.match(sup):
-            ref = re.search(r"\d{8}-\d{6}-[0-9a-f]{7,40}", sup)
-            if not ref or not (records / f"{ref.group(0)}.md").is_file():
-                problems.append(f"{rid}: Supersedes names a record that does not exist")
         if not (exp_dir / "netlist-snapshots" / f"{rid}.spice").is_file():
             problems.append(f"{rid}: netlist-snapshots/{rid}.spice missing")
         cdir = exp_dir / "corners" / rid
+        if MANIFEST_CITE_RE.search(fields.get("Links", "")):
+            # bytes live in the artifact store: the raw envelope cannot be re-derived here
+            # (klt artifact get/verify does that); check the citation and that no copy is committed
+            problems += check_stored_summary(rec.read_text(), rid, exp_dir.parent.parent)
+            if cdir.exists():
+                problems.append(f"{rid}: corners/{rid}/ is committed but the record cites stored evidence")
+            continue
         if not cdir.is_dir():
             problems.append(f"{rid}: corners/{rid}/ missing")
             continue
@@ -183,6 +227,15 @@ def lint_experiment(exp_dir: Path) -> list[str]:
             continue
         if m.get("status") != status:
             problems.append(f"{rid}: record Status {status} != evidence.json status {m.get('status')}")
+        if (cdir / "corners.json").is_file():  # any record, PASS or FAIL: the frozen matrix is approved
+            try:
+                frozen = mx.from_dict(json.loads((cdir / "corners.json").read_text()))
+            except (OSError, ValueError, mx.MatrixError) as exc:
+                problems.append(f"{rid}: frozen corners.json is not an approved matrix ({exc})")
+            else:
+                bad_pin = mx.pin_problem(frozen.pdk, rid)
+                if bad_pin:
+                    problems.append(f"{rid}: frozen corners.json: {bad_pin}")
         if status == "PASS" and not errs:
             problems += check_pass_record(exp_dir, cdir, rid, m)
         if status == "FAIL" and m.get("status") == "FAIL" and not m.get("problems"):
@@ -197,13 +250,20 @@ def lint_experiment(exp_dir: Path) -> list[str]:
 
 def lint_all(sim_dir: Path = mx.SIM_DIR) -> list[str]:
     problems: list[str] = []
-    try:
-        mx.load(sim_dir / "corners.json")
-    except (OSError, ValueError, mx.MatrixError) as exc:
-        problems.append(f"corners.json: {exc}")
+    for matrix_id, cfg in mx.APPROVED_MATRICES.items():
+        path = sim_dir / cfg["file"]
+        if matrix_id != mx.LEGACY_ID and not path.is_file():
+            continue  # optional supplemental matrix
+        try:
+            if mx.load(path).matrix_id != matrix_id:
+                problems.append(f"{cfg['file']}: declares a different matrix id than {matrix_id!r}")
+        except (OSError, ValueError, mx.MatrixError) as exc:
+            problems.append(f"{cfg['file']}: {exc}")
     for exp in sorted(p for p in sim_dir.iterdir() if (p / "testbench" / "tb.json").is_file()):
         problems += [f"{exp.name}: {p}" for p in lint_experiment(exp)]
-    return problems
+    from . import mismatch_lint  # experiments with testbench/mc.json (mismatch Monte Carlo)
+
+    return problems + mismatch_lint.lint_all(sim_dir)
 
 
 def main(argv=None) -> int:
