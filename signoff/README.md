@@ -172,10 +172,14 @@ the attestations. For the hand-written envelopes, `check.py` re-hashes
   samples entry; it re-hashes neither the report nor the samples, and
   reports `input_verified: null` for them. `check_item6_analog` re-hashes
   each committed report against its store manifest's recorded sha256, so a
-  hand-edited verdict cannot pose as the stored one — and `--regen` does not
-  absorb the edit, because the stored bytes are not a pin. Negative
-  controls in [`tests/`](tests/): a flipped `status` in a committed report
-  fails the gate before and after `--regen`.
+  hand-edited verdict cannot pose as the stored one — and `--regen` resolves
+  the pin through the same `item6_yield_pin`, so an edited report (or a
+  citation whose samples entry does not resolve) pins nothing: its stale pin
+  is left as written for the gate to fail on, instead of being silently
+  re-pinned from the store. Negative controls in [`tests/`](tests/): a
+  flipped `status` in a committed report fails the gate before and after
+  `--regen`, with its pin untouched; a stale pin on an intact citation is
+  repaired by `--regen`.
 - **Store-pinned corner reports (closed).** For the six item 5 reports the
   grader reads both the verdict and the pin from the committed file — the
   pin is the report's recorded `provenance.input.content_hash`, its
