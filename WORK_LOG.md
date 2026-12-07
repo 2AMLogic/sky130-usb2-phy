@@ -13,6 +13,10 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-07
 
+- **PR #550**: refactor(flow): share extract/DRC argv builders across UTMI drivers
+- **PR #548**: feat(flow): real-top stage 2-6 physical driver and request templates
+- **Issue #549** (closed): Share extraction and DRC command builders between the UTMI flow drivers
+- **Issue #116** (closed): Real UTMI physical flow: add stage 2–6 driver and request templates
 - **PR #544**: fix(signoff): resolve item-6 yield pins through one shared resolver
 - **PR #546**: fix(signoff): stop the gate before regen or grading on a rejected grader
 - **Issue #132** (closed): Worker klt tool venv still lacks cocotb_tools: pre-PR gate cannot pass on fleet hosts (recurrence of #94)
@@ -440,4 +444,3 @@ by the Guide triage agent. Newest entries first.
 
 - **Issue #104** (closed): Digital T1 item 1: synthesize the real UTMI datapath (usb_utmi_top) and commit its gate-level netlist
 - **PR #107**: Digital T1 item 1: synthesize usb_utmi_top and commit its gate-level netlist
-
