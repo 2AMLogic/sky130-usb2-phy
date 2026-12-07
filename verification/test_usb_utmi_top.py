@@ -94,32 +94,36 @@ BIT_STB_PERIOD_CYCLES = 12
 # `monitors.collect_tx_line_states()` defaults (issue #475).
 MAX_WAIT_UTMI_CYCLES = 1_000_000
 
-_clock_tasks = {}
-
 
 async def _start_clocks(dut):
-    """(Re)start both PLL-supplied clocks, cancelling any previously
-    started clock task on the same signal.
+    """Start both PLL-supplied clocks and return the pair of clock tasks
+    (`clk_144`'s, then `clk_utmi`'s).
 
     Started per test, not once per simulation: cocotb kills every task a
     test started when that test ends, so a clock started inside the first
     test would stop with it and the simulator would run out of events. The
     same reason `test_usb_rx.py`'s `set_clocks()` restarts them per test.
+    That teardown is the only cleanup a test needs once it is done with its
+    clocks. A test that restarts them *within* the test cancels the first
+    pair itself (`_start_test()`'s `clocks`): a clock task left running
+    keeps writing its signal, and the DUT then runs on whichever of the two
+    clocks writes first, not on the one just started.
 
     An odd total picosecond count is split explicitly with `period_high`,
     so cocotb's "evenly divisible by 2" check for an implicit 50% duty
     cycle does not trip on the 144 MHz period."""
-    for name, sig, period_ps in (
-        ("144", dut.clk_144, CLK144_PERIOD_PS),
-        ("utmi", dut.clk_utmi, CLK_UTMI_PERIOD_PS),
+    tasks = []
+    for sig, period_ps in (
+        (dut.clk_144, CLK144_PERIOD_PS),
+        (dut.clk_utmi, CLK_UTMI_PERIOD_PS),
     ):
-        old = _clock_tasks.get(name)
-        if old is not None:
-            old.cancel()
-        _clock_tasks[name] = cocotb.start_soon(
-            Clock(sig, period_ps, unit="ps", period_high=period_ps // 2).start()
+        tasks.append(
+            cocotb.start_soon(
+                Clock(sig, period_ps, unit="ps", period_high=period_ps // 2).start()
+            )
         )
     await Timer(1, unit="ns")
+    return tuple(tasks)
 
 
 async def _reset_dut(dut):
@@ -142,9 +146,17 @@ async def _reset_dut(dut):
     await ClockCycles(dut.clk_utmi, 8)
 
 
-async def _start_test(dut):
-    await _start_clocks(dut)
+async def _start_test(dut, *, clocks=None):
+    """Start the clocks, then reset the DUT; returns the clock tasks started.
+
+    A test that restarts the clocks part-way through passes the pair from
+    its first call as `clocks`, so that pair is cancelled first."""
+    if clocks is not None:
+        for task in clocks:
+            task.cancel()
+    clocks = await _start_clocks(dut)
     await _reset_dut(dut)
+    return clocks
 
 
 # ---------------------------------------------------------------------------
@@ -428,7 +440,7 @@ async def test_opmode_non_driving_at_top_ports(dut):
     Paired with a positive control in the same test (the identical stimulus
     at `OpMode == 2'b00` *does* drive and *is* received), so a gate stuck
     permanently off could not pass."""
-    await _start_test(dut)
+    clocks = await _start_test(dut)
     scenario = scenarios.stuff_before_eop_payload()
     data_bytes = scenarios.byte_stream_for_scenario(scenario)
 
@@ -455,7 +467,7 @@ async def test_opmode_non_driving_at_top_ports(dut):
     assert rx.bytes == [], f"bus was driven while non-driving: {rx.bytes!r}"
 
     # Positive control: same stimulus, normal OpMode.
-    await _start_test(dut)
+    await _start_test(dut, clocks=clocks)
     dut.OpMode.value = 0b00
     await ClockCycles(dut.clk_utmi, 4)
     data_bytes, observed, rx2 = await _run_loopback(dut, scenario)
@@ -470,7 +482,7 @@ async def test_suspendm_disables_the_line_drivers(dut):
     integration-level gate as `OpMode == 2'b01`, exercised through the
     `SuspendM` 30 -> 144 MHz synchronizer, with the same
     positive-control pairing."""
-    await _start_test(dut)
+    clocks = await _start_test(dut)
     scenario = scenarios.all_zeros_payload()
     data_bytes = scenarios.byte_stream_for_scenario(scenario)
 
@@ -490,7 +502,7 @@ async def test_suspendm_disables_the_line_drivers(dut):
 
     dut.SuspendM.value = 1
     await ClockCycles(dut.clk_utmi, 4)
-    await _start_test(dut)
+    await _start_test(dut, clocks=clocks)
     send = cocotb.start_soon(_utmi_send_bytes(dut, data_bytes))
     observed = await collect_tx_line_states(dut, dut.clk_144)
     await send
@@ -558,7 +570,7 @@ async def test_txvalid_lags_dataout_by_the_skew_guard_flop(dut):
     settled in the 144 MHz domain before the serializer is ever told a byte
     is available. This pins that relationship: 3 edges for `TxValid`, 2 for
     `DataOut`."""
-    await _start_test(dut)
+    clocks = await _start_test(dut)
 
     dut.DataOut.value = 0xA5
     depth_data = await _measure_sync_depth(dut, dut.TxValid, dut.txvalid_144, 1)
@@ -569,7 +581,7 @@ async def test_txvalid_lags_dataout_by_the_skew_guard_flop(dut):
     dut.TxValid.value = 0
     await ClockCycles(dut.clk_utmi, 4)
 
-    await _start_test(dut)
+    await _start_test(dut, clocks=clocks)
     depth = await _measure_sync_depth(dut, dut.DataOut, dut.dataout_144, 0x5A)
     assert depth == 2, f"DataOut synchronizer depth {depth}, expected 2"
     dut.DataOut.value = 0
@@ -633,7 +645,7 @@ async def test_negative_control_over_advancing_link_corrupts_packet(dut):
     **not** match the reference -- proving the loopback/bit-exact
     comparisons above can actually fail, rather than passing by
     construction."""
-    await _start_test(dut)
+    clocks = await _start_test(dut)
     scenario = scenarios.max_length_bulk_payload()
     data_bytes = scenarios.byte_stream_for_scenario(scenario)
 
@@ -661,7 +673,7 @@ async def test_negative_control_over_advancing_link_corrupts_packet(dut):
 
     # Positive control on the same stimulus: the conforming link (one byte
     # per acknowledge) does reproduce it exactly.
-    await _start_test(dut)
+    await _start_test(dut, clocks=clocks)
     data_bytes, observed, rx2 = await _run_loopback(dut, scenario)
     assert observed == scenario.states
     assert bytes(rx2.bytes) == data_bytes
