@@ -267,14 +267,13 @@
   "tier": null,
   "t1_item_count": 22,
   "build_t1_item_count": 22,
-  "t1_met_count": 9,
+  "t1_met_count": 11,
   "t1_not_applicable_count": 1,
   "unmet_reason_counts": {
     "check_failed": 1,
-    "invalid_evidence": 1,
     "no_evidence": 7,
     "partial_coverage": 1,
-    "provenance_narrower_than_attested": 2
+    "substrate_isolation_undecidable": 1
   },
   "source_doc": "docs/design-evidence-tiers.md",
   "source_doc_content_hash": "sha256:6df22f04827861ce3f33e4a8753e1bcee7c78c79fdd806e2d04802efab2f05ca",
@@ -295,16 +294,122 @@
       "partition": "analog",
       "text": "committed schematic sources (or generator) plus the netlist derived from them, regenerated on design change.",
       "notes": [],
-      "status": "unmet",
-      "reason": "provenance_narrower_than_attested",
+      "status": "met",
+      "reason": null,
       "graded_by_build": true,
-      "citation": null,
-      "detail": {
-        "missing": [
-          "provenance.input.paths"
-        ],
-        "attested_members": 10,
-        "bound_paths": 0
+      "citation": {
+        "file": "signoff/evidence/item-1-analog-sources.json",
+        "command": null,
+        "kind": "generic",
+        "check_status": "pass",
+        "content_hash": "sha256:9441db2a379962d50c7403e31565699c9cfd2e347f4f29bd16bae8f9a7bd829c",
+        "input_verified": true,
+        "exit_status": 0,
+        "artifact_binding": {
+          "t1_item": 1,
+          "path": null,
+          "content_hash": "sha256:9441db2a379962d50c7403e31565699c9cfd2e347f4f29bd16bae8f9a7bd829c",
+          "input_verified": true,
+          "members": [
+            {
+              "path": {
+                "path": "design/differential_driver.sch",
+                "scope": "repo"
+              },
+              "content_hash": "sha256:5e2bfbb1458d38c3ddc0b21269fbb41930c4d08a92dae320a8910e4dc6c7dd03",
+              "status": "verified"
+            },
+            {
+              "path": {
+                "path": "design/differential_receiver.sch",
+                "scope": "repo"
+              },
+              "content_hash": "sha256:be73b13f46a72239e282d2e339454481534a542e01937302cc3955010a648677",
+              "status": "verified"
+            },
+            {
+              "path": {
+                "path": "design/dplus_pullup.sch",
+                "scope": "repo"
+              },
+              "content_hash": "sha256:0606a61b1c53f6ee7b4fe6b47e1373d5338a72495cf0f9d615e6deef22980374",
+              "status": "verified"
+            },
+            {
+              "path": {
+                "path": "design/netlist/differential_driver.spice",
+                "scope": "repo"
+              },
+              "content_hash": "sha256:bed3319d65789db0a7d1a14831e113eb957cd1998d3cc58d4dc539dd5ea2fdd0",
+              "status": "verified"
+            },
+            {
+              "path": {
+                "path": "design/netlist/differential_receiver.spice",
+                "scope": "repo"
+              },
+              "content_hash": "sha256:a4e60f1604ced0bd779dd9c848825d7b7fdaab5bd198307e6c10b38a14d784f1",
+              "status": "verified"
+            },
+            {
+              "path": {
+                "path": "design/netlist/dplus_pullup.spice",
+                "scope": "repo"
+              },
+              "content_hash": "sha256:b824c18d57e4e493b1b733cf8d3670ef5eada615f2b5f32f2e796ef7170d20e3",
+              "status": "verified"
+            },
+            {
+              "path": {
+                "path": "design/netlist/se_receiver_dm.spice",
+                "scope": "repo"
+              },
+              "content_hash": "sha256:3ce8e5cf0d64871e845d11c592035cdee07cc01e18168411c78eb4a26dacfa8d",
+              "status": "verified"
+            },
+            {
+              "path": {
+                "path": "design/netlist/se_receiver_dp.spice",
+                "scope": "repo"
+              },
+              "content_hash": "sha256:e4d5d15316be7f26ba3a7dd06727c17537083808e5e96a03604f3e44d6413ef6",
+              "status": "verified"
+            },
+            {
+              "path": {
+                "path": "design/se_receiver_dm.sch",
+                "scope": "repo"
+              },
+              "content_hash": "sha256:e7683388c333f549721164f56359ed96feb6574c0540ee83d02070f178e6f316",
+              "status": "verified"
+            },
+            {
+              "path": {
+                "path": "design/se_receiver_dp.sch",
+                "scope": "repo"
+              },
+              "content_hash": "sha256:538fd618b0f68aa0a75f107fddeb861951d302de8186206f5cefc821df134025",
+              "status": "verified"
+            },
+            {
+              "path": {
+                "path": "signoff/inventory/item-1-analog-sources.json",
+                "scope": "repo"
+              },
+              "content_hash": "sha256:3e4d1f4d3f5be7651afa5de2298e67c3d9f75d154eee125feb8793a8d0796a94",
+              "status": "verified"
+            }
+          ],
+          "summary": "T1 item 1 (Design sources): 15/15 attestation checks passed (klt signoff --attest)",
+          "source": "signoff/inventory/item-1-analog-sources.json",
+          "attestation": {
+            "producer": "klt signoff --attest",
+            "inventory_schema_version": 1,
+            "check_count": 15,
+            "passed_count": 15,
+            "description": "Analog design sources for T1 item 1: the five xschem leaf schematics under design/ and the SPICE netlists derived from them by design/export_netlist.sh. Each netlist's freshness check is design/check_netlist.py, which re-exports the schematic through klt netlist --block and compares it to the committed file after dropping export_netlist.sh's header lines and sch_path and joining '+' continuation lines (klt netlist --check alone reports every file drifted because of those differences). Not in this repo and not listed as sources: the PLL (consumed by pinned reference to 2AMLogic/sky130-pll through reuse.lock.json) and the squelch detector (undecided, DR-0003 Decision 2 pending ratification)."
+          }
+        }
       }
     },
     {
@@ -314,16 +419,154 @@
       "partition": "digital",
       "text": "committed RTL sources plus the synthesized gate-level netlist derived from them, regenerated on design change. For a hand-captured full-custom digital partition (no RTL, no synthesis step \u2014 see \"Full-custom digital sub-case\" above), this item is satisfied instead by the Analog column's artifact: committed schematic sources (or generator) plus the netlist derived from them, regenerated on design change, with every logic gate captured as a schematic exactly like an analog partition's.",
       "notes": [],
-      "status": "unmet",
-      "reason": "provenance_narrower_than_attested",
+      "status": "met",
+      "reason": null,
       "graded_by_build": true,
-      "citation": null,
-      "detail": {
-        "missing": [
-          "provenance.input.paths"
-        ],
-        "attested_members": 14,
-        "bound_paths": 0
+      "citation": {
+        "file": "signoff/evidence/item-1-digital-sources.json",
+        "command": null,
+        "kind": "generic",
+        "check_status": "pass",
+        "content_hash": "sha256:f9098e5859b837f1bf44a1bf1950aafab0a806d9a7bbeae85c89c9d71e61b486",
+        "input_verified": true,
+        "exit_status": 0,
+        "artifact_binding": {
+          "t1_item": 1,
+          "path": null,
+          "content_hash": "sha256:f9098e5859b837f1bf44a1bf1950aafab0a806d9a7bbeae85c89c9d71e61b486",
+          "input_verified": true,
+          "members": [
+            {
+              "path": {
+                "path": "design/netlist/usb_utmi_top.v",
+                "scope": "repo"
+              },
+              "content_hash": "sha256:4f38c4dca945536f3b0cf6b50df19879e2de1cc0095d44a23a592902c7272275",
+              "status": "verified"
+            },
+            {
+              "path": {
+                "path": "flow/request-synth-usb_utmi_top.json",
+                "scope": "repo"
+              },
+              "content_hash": "sha256:f4249277e7ae4f2458949b877db67fa96f6a31e12e3292e88876771b5a727272",
+              "status": "verified"
+            },
+            {
+              "path": {
+                "path": "rtl/usb_bit_destuffer.v",
+                "scope": "repo"
+              },
+              "content_hash": "sha256:03fc67bcec9eaece476ed46a7cb41fab4000bcd49e18cc7c7bf60f016f1ffc51",
+              "status": "verified"
+            },
+            {
+              "path": {
+                "path": "rtl/usb_bit_stuffer.v",
+                "scope": "repo"
+              },
+              "content_hash": "sha256:8987568b5bf36d0bfa649c2cb8bfbe7c06a2a3c22df3491d5548820a917ce0c4",
+              "status": "verified"
+            },
+            {
+              "path": {
+                "path": "rtl/usb_bit_sync.v",
+                "scope": "repo"
+              },
+              "content_hash": "sha256:361f9c615d3ef030584384de2f04fe29f43f4b9eb9da8ab95e3e15afdbb3a145",
+              "status": "verified"
+            },
+            {
+              "path": {
+                "path": "rtl/usb_linestate.v",
+                "scope": "repo"
+              },
+              "content_hash": "sha256:beb5a2f4c30e74d7cd883de9d241edccf5cd8631fcfd0df056d277b2234222a7",
+              "status": "verified"
+            },
+            {
+              "path": {
+                "path": "rtl/usb_nrzi_decoder.v",
+                "scope": "repo"
+              },
+              "content_hash": "sha256:aa7eef14d8b00c6969ff375007ce34b960a9e2bd8f337d18590d902edad426c3",
+              "status": "verified"
+            },
+            {
+              "path": {
+                "path": "rtl/usb_nrzi_encoder.v",
+                "scope": "repo"
+              },
+              "content_hash": "sha256:9ab1f95a877aab538d13784fa02e7c260d173cac851b4c9e9fa78d25ea01bf39",
+              "status": "verified"
+            },
+            {
+              "path": {
+                "path": "rtl/usb_rx_cdc.v",
+                "scope": "repo"
+              },
+              "content_hash": "sha256:51f44bff8c98a706bdeab1107d29c96a85946adc11b4004d4d3f0aef534bdaa3",
+              "status": "verified"
+            },
+            {
+              "path": {
+                "path": "rtl/usb_rx_framer.v",
+                "scope": "repo"
+              },
+              "content_hash": "sha256:2cec795c15feae44da651c8b55063c816bed2398cdfb9760ba6884bc9d6e286b",
+              "status": "verified"
+            },
+            {
+              "path": {
+                "path": "rtl/usb_rx_path.v",
+                "scope": "repo"
+              },
+              "content_hash": "sha256:a87bf71fc3eca750ef3ec1a1f3e8997d7209a4a7ecb4467398d9d138ad696e75",
+              "status": "verified"
+            },
+            {
+              "path": {
+                "path": "rtl/usb_tx_framer.v",
+                "scope": "repo"
+              },
+              "content_hash": "sha256:063ab3640a1152d88e234ccae947b3f0b4f0586c677c48a7124f708426231e6b",
+              "status": "verified"
+            },
+            {
+              "path": {
+                "path": "rtl/usb_tx_serializer.v",
+                "scope": "repo"
+              },
+              "content_hash": "sha256:62f097bcb5c4feee2d1f6ce20f3744fc8d7898ac34a9424fa487a9529deceaca",
+              "status": "verified"
+            },
+            {
+              "path": {
+                "path": "rtl/usb_utmi_top.v",
+                "scope": "repo"
+              },
+              "content_hash": "sha256:3acbab836ff39b38cce9423a85016c1eba33e85b0c84ad443b0ee5818e5757df",
+              "status": "verified"
+            },
+            {
+              "path": {
+                "path": "signoff/inventory/item-1-digital-sources.json",
+                "scope": "repo"
+              },
+              "content_hash": "sha256:36367a105093ab74c5e9f048942fce87e05cac351767bea4f8e85e8ce0253a57",
+              "status": "verified"
+            }
+          ],
+          "summary": "T1 item 1 (Design sources): 15/15 attestation checks passed (klt signoff --attest)",
+          "source": "signoff/inventory/item-1-digital-sources.json",
+          "attestation": {
+            "producer": "klt signoff --attest",
+            "inventory_schema_version": 1,
+            "check_count": 15,
+            "passed_count": 15,
+            "description": "Digital design sources for T1 item 1: rtl/usb_*.v plus the synthesis request, and the synthesized gate-level netlist design/netlist/usb_utmi_top.v derived from them, whose freshness check re-runs klt synthesize --check against the newest synthesis report."
+          }
+        }
       }
     },
     {
@@ -1933,7 +2176,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:6b9742233f005eba838a359fe16d81cba1689d3f7c11bc380061f17e12a9cf4d",
+        "content_hash": "sha256:8ab44ddf6369372a0ef40430253c8d448a36acb763d69908465c31270e68b814",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -1942,7 +2185,7 @@
             "path": "signoff/inventory/item-10-hygiene.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:6b9742233f005eba838a359fe16d81cba1689d3f7c11bc380061f17e12a9cf4d",
+          "content_hash": "sha256:8ab44ddf6369372a0ef40430253c8d448a36acb763d69908465c31270e68b814",
           "input_verified": true,
           "summary": "T1 item 10: README.md, LICENSE and the CI workflow are committed, and the CI commands that keep the harness and evidence formats valid are named. The audited artifact is signoff/inventory/item-10-hygiene.json; check.py additionally re-hashes every file it lists. This asserts the inventory is complete and current; it does not assert that any test passes or any spec row is met.",
           "source": "signoff/inventory/item-10-hygiene.json"
@@ -1964,7 +2207,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:6b9742233f005eba838a359fe16d81cba1689d3f7c11bc380061f17e12a9cf4d",
+        "content_hash": "sha256:8ab44ddf6369372a0ef40430253c8d448a36acb763d69908465c31270e68b814",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -1973,7 +2216,7 @@
             "path": "signoff/inventory/item-10-hygiene.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:6b9742233f005eba838a359fe16d81cba1689d3f7c11bc380061f17e12a9cf4d",
+          "content_hash": "sha256:8ab44ddf6369372a0ef40430253c8d448a36acb763d69908465c31270e68b814",
           "input_verified": true,
           "summary": "T1 item 10: README.md, LICENSE and the CI workflow are committed, and the CI commands that keep the harness and evidence formats valid are named. The audited artifact is signoff/inventory/item-10-hygiene.json; check.py additionally re-hashes every file it lists. This asserts the inventory is complete and current; it does not assert that any test passes or any spec row is met.",
           "source": "signoff/inventory/item-10-hygiene.json"
@@ -1991,9 +2234,245 @@
         "**Port accessibility \u2014 PROVISIONAL, not yet in force** (issue #2839; operator ruling 2AMLogic/product#134, amendment text drafted in 2AMLogic/product PR #168 and awaiting the two-key ratification). Every supply the cited `klt erc` spec declares must be published as an **edge-accessible boundary port** and named in a **machine-readable abstract**: (1) a `klt socket-check` envelope whose `power_ports` facts show, for each declared supply, a `POWER`/`GROUND` pin of that name with drawn conductor under its label lying within the edge band of a counted outline edge with a clear approach channel (no other conductor on its layer between it and the edge), on an allowed layer; and (2) a `klt lef-abstract` envelope whose LEF carries a `PIN` of the same name with `USE POWER`/`USE GROUND` matching the port, a drawn `PORT` on the same layer touching the port, and a `SIZE` equal to the outline. Parameters, with their provisional defaults, are set per block in the `klt signoff` manifest's `power_ports` object: the edge band (`edge_band_um`, default `0` \u2014 the port must touch the outline; the draft proposes one minimum metal pitch), the counted edges (all four), and the allowed layers (default: any layer that resolves to a LEF routing layer, the draft's recommendation). Until ratification `klt signoff` grades this clause only for a block that opts in (`power_ports.required: true`, or port evidence cited in item 11's list), after the ERC/LVS rules above are proven, rendering `power_port_unproven`, `no_edge_power_port`, `power_port_interior_only`, `power_port_layer_disallowed`, `lef_power_pin_missing` or `lef_power_pin_mismatch` when it fails \u2014 see `docs/cli/signoff.md` \u2192 \"Item 11 port accessibility\". Not graded yet: one port per declared island of a multi-island supply."
       ],
       "status": "unmet",
-      "reason": "invalid_evidence",
+      "reason": "substrate_isolation_undecidable",
       "graded_by_build": true,
-      "citation": null
+      "citation": null,
+      "detail": {
+        "power_delivery": {
+          "substrate_isolation_missing": [
+            "--deck naming the PDK family, so the isolation layers can be measured",
+            "declare ties[].isolation_boxes for isolated regions, or common_native_substrate: true for a shared native substrate"
+          ]
+        },
+        "failed_citations": [
+          "flow/analog-layout-differential_driver/artifacts/20261124-015221-bc17801-differential_driver/erc-supply-report.json",
+          "flow/analog-layout-differential_receiver/artifacts/20261124-015156-bc17801-differential_receiver/erc-supply-report.json",
+          "flow/analog-layout-dplus_pullup/artifacts/20261124-015137-bc17801-dplus_pullup/erc-supply-report.json",
+          "flow/analog-layout-se_receiver_dm/artifacts/20261124-015240-bc17801-se_receiver_dm/erc-supply-report.json",
+          "flow/analog-layout-se_receiver_dp/artifacts/20261124-015258-bc17801-se_receiver_dp/erc-supply-report.json"
+        ]
+      },
+      "citations_graded": [
+        {
+          "citation": "flow/analog-layout-differential_driver/artifacts/20261124-015221-bc17801-differential_driver/erc-supply-report.json",
+          "status": "unmet",
+          "reason": "substrate_isolation_undecidable",
+          "content_hash": "sha256:14f907e4759507df7f92285e3aa54e95b07c338e4be354ccda39deebf46d6a16",
+          "input_verified": true
+        },
+        {
+          "citation": "flow/analog-layout-differential_receiver/artifacts/20261124-015156-bc17801-differential_receiver/erc-supply-report.json",
+          "status": "unmet",
+          "reason": "substrate_isolation_undecidable",
+          "content_hash": "sha256:d5ff844d9d1957bfb9dadab95fe505174af1122c22966d36aa407a86a53cfbc8",
+          "input_verified": true
+        },
+        {
+          "citation": "flow/analog-layout-dplus_pullup/artifacts/20261124-015137-bc17801-dplus_pullup/erc-supply-report.json",
+          "status": "unmet",
+          "reason": "substrate_isolation_undecidable",
+          "content_hash": "sha256:389fb5d9de15c0230c48b2c08c1cf29e5649d583a4df389e431c8a050af0b441",
+          "input_verified": true
+        },
+        {
+          "citation": "flow/analog-layout-se_receiver_dm/artifacts/20261124-015240-bc17801-se_receiver_dm/erc-supply-report.json",
+          "status": "unmet",
+          "reason": "substrate_isolation_undecidable",
+          "content_hash": "sha256:67abfd416f3a19df3d671f0a3811c876df8a8a999e822931c3df92460cfc8056",
+          "input_verified": true
+        },
+        {
+          "citation": "flow/analog-layout-se_receiver_dp/artifacts/20261124-015258-bc17801-se_receiver_dp/erc-supply-report.json",
+          "status": "unmet",
+          "reason": "substrate_isolation_undecidable",
+          "content_hash": "sha256:cd3a3f7a6b7ff8cc582a535d65c261d18fc805cfe5535b9eb785488358f98df2",
+          "input_verified": true
+        }
+      ],
+      "citations": [
+        {
+          "parts": [
+            {
+              "file": "flow/analog-layout-differential_driver/artifacts/20261124-015221-bc17801-differential_driver/erc-supply-report.json",
+              "command": null,
+              "kind": "erc",
+              "check_status": "clean_partial",
+              "content_hash": "sha256:14f907e4759507df7f92285e3aa54e95b07c338e4be354ccda39deebf46d6a16",
+              "input_verified": true,
+              "exit_status": 0,
+              "coverage_qualification": {
+                "reason": "partial_coverage",
+                "skipped": [
+                  {
+                    "id": "antenna:[\"levels\"]",
+                    "reason": "missing_antenna_limit",
+                    "count": 52
+                  }
+                ],
+                "skipped_total": 52,
+                "skipped_by_reason": {
+                  "missing_antenna_limit": 52
+                }
+              }
+            },
+            {
+              "file": "flow/analog-layout-differential_driver/artifacts/20261124-015221-bc17801-differential_driver/lvs-curated-report.json",
+              "command": null,
+              "kind": "lvs",
+              "check_status": "match",
+              "content_hash": "sha256:14f907e4759507df7f92285e3aa54e95b07c338e4be354ccda39deebf46d6a16",
+              "input_verified": true,
+              "exit_status": 0
+            }
+          ]
+        },
+        {
+          "parts": [
+            {
+              "file": "flow/analog-layout-differential_receiver/artifacts/20261124-015156-bc17801-differential_receiver/erc-supply-report.json",
+              "command": null,
+              "kind": "erc",
+              "check_status": "clean_partial",
+              "content_hash": "sha256:d5ff844d9d1957bfb9dadab95fe505174af1122c22966d36aa407a86a53cfbc8",
+              "input_verified": true,
+              "exit_status": 0,
+              "coverage_qualification": {
+                "reason": "partial_coverage",
+                "skipped": [
+                  {
+                    "id": "antenna:[\"levels\"]",
+                    "reason": "missing_antenna_limit",
+                    "count": 6
+                  }
+                ],
+                "skipped_total": 6,
+                "skipped_by_reason": {
+                  "missing_antenna_limit": 6
+                }
+              }
+            },
+            {
+              "file": "flow/analog-layout-differential_receiver/artifacts/20261124-015156-bc17801-differential_receiver/lvs-curated-report.json",
+              "command": null,
+              "kind": "lvs",
+              "check_status": "match",
+              "content_hash": "sha256:d5ff844d9d1957bfb9dadab95fe505174af1122c22966d36aa407a86a53cfbc8",
+              "input_verified": true,
+              "exit_status": 0
+            }
+          ]
+        },
+        {
+          "parts": [
+            {
+              "file": "flow/analog-layout-dplus_pullup/artifacts/20261124-015137-bc17801-dplus_pullup/erc-supply-report.json",
+              "command": null,
+              "kind": "erc",
+              "check_status": "clean_partial",
+              "content_hash": "sha256:389fb5d9de15c0230c48b2c08c1cf29e5649d583a4df389e431c8a050af0b441",
+              "input_verified": true,
+              "exit_status": 0,
+              "coverage_qualification": {
+                "reason": "partial_coverage",
+                "skipped": [
+                  {
+                    "id": "antenna:[\"levels\"]",
+                    "reason": "missing_antenna_limit",
+                    "count": 10
+                  }
+                ],
+                "skipped_total": 10,
+                "skipped_by_reason": {
+                  "missing_antenna_limit": 10
+                }
+              }
+            },
+            {
+              "file": "flow/analog-layout-dplus_pullup/artifacts/20261124-015137-bc17801-dplus_pullup/lvs-curated-report.json",
+              "command": null,
+              "kind": "lvs",
+              "check_status": "match",
+              "content_hash": "sha256:389fb5d9de15c0230c48b2c08c1cf29e5649d583a4df389e431c8a050af0b441",
+              "input_verified": true,
+              "exit_status": 0
+            }
+          ]
+        },
+        {
+          "parts": [
+            {
+              "file": "flow/analog-layout-se_receiver_dm/artifacts/20261124-015240-bc17801-se_receiver_dm/erc-supply-report.json",
+              "command": null,
+              "kind": "erc",
+              "check_status": "clean_partial",
+              "content_hash": "sha256:67abfd416f3a19df3d671f0a3811c876df8a8a999e822931c3df92460cfc8056",
+              "input_verified": true,
+              "exit_status": 0,
+              "coverage_qualification": {
+                "reason": "partial_coverage",
+                "skipped": [
+                  {
+                    "id": "antenna:[\"levels\"]",
+                    "reason": "missing_antenna_limit",
+                    "count": 6
+                  }
+                ],
+                "skipped_total": 6,
+                "skipped_by_reason": {
+                  "missing_antenna_limit": 6
+                }
+              }
+            },
+            {
+              "file": "flow/analog-layout-se_receiver_dm/artifacts/20261124-015240-bc17801-se_receiver_dm/lvs-curated-report.json",
+              "command": null,
+              "kind": "lvs",
+              "check_status": "match",
+              "content_hash": "sha256:67abfd416f3a19df3d671f0a3811c876df8a8a999e822931c3df92460cfc8056",
+              "input_verified": true,
+              "exit_status": 0
+            }
+          ]
+        },
+        {
+          "parts": [
+            {
+              "file": "flow/analog-layout-se_receiver_dp/artifacts/20261124-015258-bc17801-se_receiver_dp/erc-supply-report.json",
+              "command": null,
+              "kind": "erc",
+              "check_status": "clean_partial",
+              "content_hash": "sha256:cd3a3f7a6b7ff8cc582a535d65c261d18fc805cfe5535b9eb785488358f98df2",
+              "input_verified": true,
+              "exit_status": 0,
+              "coverage_qualification": {
+                "reason": "partial_coverage",
+                "skipped": [
+                  {
+                    "id": "antenna:[\"levels\"]",
+                    "reason": "missing_antenna_limit",
+                    "count": 6
+                  }
+                ],
+                "skipped_total": 6,
+                "skipped_by_reason": {
+                  "missing_antenna_limit": 6
+                }
+              }
+            },
+            {
+              "file": "flow/analog-layout-se_receiver_dp/artifacts/20261124-015258-bc17801-se_receiver_dp/lvs-curated-report.json",
+              "command": null,
+              "kind": "lvs",
+              "check_status": "match",
+              "content_hash": "sha256:cd3a3f7a6b7ff8cc582a535d65c261d18fc805cfe5535b9eb785488358f98df2",
+              "input_verified": true,
+              "exit_status": 0
+            }
+          ]
+        }
+      ],
+      "members_covered": 0,
+      "members_total": 5
     },
     {
       "tier": "T1",

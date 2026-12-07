@@ -36,7 +36,7 @@ alone cannot cover all of them:
    files the inventory lists, so this check re-hashes every listed member
    too. Mutating an inventoried file fails the gate until the inventory is
    refreshed (`--regen`), which moves the inventory hash and with it the
-   envelope and manifest pins. Item 1 (digital) is cited through a
+   envelope and manifest pins. Both item 1 partitions are cited through a
    `klt signoff --attest` envelope instead; `check_attested` re-hashes the
    files that envelope recorded (re-attest to refresh it).
 4. **The spec-bound row files are bound to the spec.** The grader hashes
@@ -153,8 +153,8 @@ ITEM5_ANALOG_SPEC = "signoff/spec/analog-rows.json"
 # manifest's recorded sha256, so the grade is a pure function of the tree.
 STORE_MANIFEST_DIR = "manifests/artifacts"
 
-# Citations produced by `klt signoff --attest` (klt >= 0.8.0, newer than the
-# 0.7.0 grader): manifest key -> (inventory, envelope). The inventory carries
+# Citations produced by the pinned `klt signoff --attest 1`:
+# manifest key -> (inventory, envelope). The inventory carries
 # no per-file hashes; the envelope's `present` checks record them, so
 # check_attested re-hashes against those. --regen does not rewrite these --
 # re-run the attest command in signoff/README.md and commit the envelope.
@@ -273,8 +273,11 @@ def check_generic_envelopes(manifest: dict) -> bool:
     for item_id, entry in manifest["evidence"].items():
         if isinstance(entry, dict) and entry.get("file"):
             manifest_pins[str(entry["file"])] = entry.get("content_hash")
+    attested = {envelope for _, envelope in ATTESTED.values()}
     for path in sorted(EVIDENCE_DIR.glob("*.json")):
         rel = path.relative_to(REPO_ROOT)
+        if str(rel) in attested:
+            continue  # check_attested verifies the whole input set and its manifest pin.
         try:
             envelope = json.loads(path.read_text())
         except (OSError, ValueError) as exc:
@@ -378,15 +381,7 @@ def check_inventory_members() -> bool:
 
 
 def check_attested(manifest: dict) -> bool:
-    """`klt signoff --attest` envelopes still describe the tree.
-
-    The 0.7.0 grader re-hashes only the inventory, and the `--attest --check`
-    re-attestation needs klt >= 0.8.0, so this re-derives what it can with the
-    stdlib: the envelope binds this inventory by hash, lists exactly the
-    inventory's sources, and every `present` check's recorded hash still holds.
-    The `local_only` freshness command is NOT re-run here (it needs the PDK);
-    re-run `klt signoff --attest 1 --check` where klt >= 0.8.0 and the PDK exist.
-    """
+    """Re-hash item 1's sources, derived files and inventory without running its PDK checks."""
     ok = True
     for key, (inventory_rel, envelope_rel) in ATTESTED.items():
         try:
@@ -397,40 +392,79 @@ def check_attested(manifest: dict) -> bool:
             ok = False
             continue
         refresh = (
-            "     Re-attest and commit the envelope: uvx --from "
-            f'"klayout-tools==0.8.0" klt signoff --attest {key.split(".")[0]} '
+            f"     With klt {GRADER_PACKAGE_VERSION} on PATH, re-attest: klt signoff --attest 1 "
             f"--inventory {inventory_rel} -o {envelope_rel}"
         )
         bad = False
-        if str((manifest["evidence"].get(key) or {}).get("file")) != envelope_rel:
-            fail(f"signoff/block-manifest.json: {key} must cite {envelope_rel}")
-            bad = True
         attestation = envelope.get("attestation") or {}
-        if envelope.get("status") != "pass" or not attestation.get("check_count"):
+        if (
+            envelope.get("kind") != "generic"
+            or envelope.get("t1_item") != 1
+            or envelope.get("source") != inventory_rel
+            or envelope.get("status") != "pass"
+            or not attestation.get("check_count")
+        ):
             fail(f"{envelope_rel}: not a passing --attest envelope")
             bad = True
         present = [
             c for c in attestation.get("checks", []) if c.get("check") == "present"
         ]
-        listed = set(inventory.get("sources", []))
-        recorded = {c.get("path") for c in present if c.get("role") == "source"}
-        if listed != recorded:
+        roles = dict.fromkeys(inventory.get("sources", []), "source")
+        roles.update(
+            {entry["path"]: "derived" for entry in inventory.get("derived", [])}
+        )
+        recorded_roles = {c.get("path"): c.get("role") for c in present}
+        if recorded_roles != roles or len(present) != len(roles):
             fail(
-                f"{envelope_rel}: attests {sorted(recorded ^ listed)} differently "
-                f"from the sources {inventory_rel} lists (stale).\n{refresh}"
+                f"{envelope_rel}: present checks differ from the files in {inventory_rel}.\n{refresh}"
             )
             bad = True
-        for check in present:
-            path = REPO_ROOT / check["path"]
+        member_hashes = {inventory_rel: sha256_file(REPO_ROOT / inventory_rel)}
+        recorded = {c.get("path"): c.get("content_hash") for c in present}
+        for rel in roles:
+            path = REPO_ROOT / rel
             if not path.is_file():
-                fail(f"{envelope_rel}: attested file {check['path']} does not exist")
+                fail(f"{envelope_rel}: attested file {rel} does not exist")
                 bad = True
-            elif sha256_file(path) != check.get("content_hash"):
+                continue
+            member_hashes[rel] = sha256_file(path)
+            if member_hashes[rel] != recorded.get(rel):
                 fail(
-                    f"{envelope_rel}: attested file {check['path']} changed since "
-                    f"it was attested (stale).\n{refresh}"
+                    f"{envelope_rel}: attested file {rel} changed since it was attested.\n{refresh}"
                 )
                 bad = True
+        binding = (envelope.get("provenance") or {}).get("input") or {}
+        paths = binding.get("paths")
+        if (
+            not isinstance(paths, list)
+            or len(paths) != len(member_hashes)
+            or not all(
+                {"path": {"path": rel, "scope": "repo"}, "content_hash": digest}
+                in paths
+                for rel, digest in member_hashes.items()
+            )
+        ):
+            fail(
+                f"{envelope_rel}: provenance.input.paths must bind every file and {inventory_rel}.\n{refresh}"
+            )
+            bad = True
+        # klt hashes the UTF-8 sha256sum lines in path order for a repo-local input set.
+        lines = "".join(
+            f"{digest.removeprefix('sha256:')}  {rel}\n"
+            for rel, digest in sorted(member_hashes.items())
+        )
+        pin = "sha256:" + hashlib.sha256(lines.encode()).hexdigest()
+        citation = manifest["evidence"].get(key)
+        if (
+            binding.get("content_hash") != pin
+            or not isinstance(citation, dict)
+            or citation.get("file") != envelope_rel
+            or citation.get("content_hash") != pin
+        ):
+            fail(
+                f"{key}: {envelope_rel} and its manifest citation must pin the attested input set ({pin})."
+            )
+            bad = True
         for check in attestation.get("checks", []):
             if check.get("check") == "command" and not check.get("passed"):
                 fail(f"{envelope_rel}: freshness command {check.get('argv')} failed")
@@ -507,6 +541,30 @@ def _native_inputs(envelope: dict, name: str) -> list[tuple[str, str | None, str
     return [(_repo_rel(layout) or "", prov_hash, "layout")]
 
 
+def _native_citations(key: str, cited: list) -> list[dict]:
+    """Unpack item 11's per-leaf pairs before the per-envelope role and pin checks."""
+    if key != "11.analog":
+        if not all(isinstance(cite, dict) for cite in cited):
+            raise ValueError(f"{key}: expected a flat list of envelopes")
+        return cited
+
+    parts = []
+    for pair in cited:
+        if (
+            not isinstance(pair, list)
+            or len(pair) != 2
+            or not all(isinstance(c, dict) for c in pair)
+        ):
+            raise ValueError(f"{key}: expected an ERC/LVS pair for each leaf")
+        records = {Path(str(cite.get("file", ""))).parent for cite in pair}
+        if len(records) != 1:
+            raise ValueError(
+                f"{key}: the ERC and LVS reports in a pair must come from the same leaf record"
+            )
+        parts.extend(pair)
+    return parts
+
+
 def check_native_citations(manifest: dict) -> bool:
     """Every cited native envelope's input artifacts still hash as recorded.
 
@@ -522,6 +580,12 @@ def check_native_citations(manifest: dict) -> bool:
         cited = manifest["evidence"].get(key)
         if not isinstance(cited, list):
             fail(f"signoff/block-manifest.json: {key} must cite a list of envelopes")
+            ok = False
+            continue
+        try:
+            cited = _native_citations(key, cited)
+        except ValueError as exc:
+            fail(str(exc))
             ok = False
             continue
         by_leaf: dict[str, set[str]] = {leaf: set() for leaf in NATIVE_LEAVES}
