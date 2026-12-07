@@ -60,50 +60,62 @@
     ],
     "5.analog": [
       {
-        "file": "sim/driver-static/corners/20261020-194710-ca4a45a/report.json",
-        "content_hash": "sha256:78ee45f178163444d061f0a3e00e7b573508cd0368be1319bf2f51fd64a2e76c",
+        "file": "signoff/evidence/item5-corner-envelopes/driver-static-20261120-231636-18ee366.report.json",
+        "content_hash": "sha256:2f870ee38ae59b917053efc6dd28a1e12babed8d66ff991638535bcfe5743845",
         "rows": [
           "6-04",
           "6-05",
           "6-08"
-        ]
+        ],
+        "artifact_manifest": "manifests/artifacts/driver-static-20261120-231636-18ee366.manifest.json",
+        "artifact_member": "driver-static/20261120-231636-18ee366/report.json"
       },
       {
-        "file": "sim/driver-signal-quality/corners/20261020-181618-ca4a45a/report.json",
-        "content_hash": "sha256:f67db3ea4da3a77a5ce1f7560341934faecdd7fd86c2a11c4be86a28b35d403c",
+        "file": "signoff/evidence/item5-corner-envelopes/driver-signal-quality-20261122-153200-e260498.report.json",
+        "content_hash": "sha256:eec09714b6021b042a0c9f8c97e14346403580f529045be43f89bcb88d18aa35",
         "rows": [
           "6-06",
           "6-07"
-        ]
+        ],
+        "artifact_manifest": "manifests/artifacts/driver-signal-quality-20261122-153200-e260498.manifest.json",
+        "artifact_member": "driver-signal-quality/20261122-153200-e260498/report.json"
       },
       {
-        "file": "sim/diff-receiver-sensitivity/corners/20261020-172719-ca4a45a/report.json",
-        "content_hash": "sha256:235437a64f2153f3600516d3f9489483abac7e7d29ebc514c0c4cc57f6dd7f53",
+        "file": "signoff/evidence/item5-corner-envelopes/diff-receiver-sensitivity-20261123-010210-c05f5e3.report.json",
+        "content_hash": "sha256:ce5d574d8c198942f294dfa3758acce029edc3c315a89c28a8ac26c77ac20199",
         "rows": [
           "6-09",
           "6-10"
-        ]
+        ],
+        "artifact_manifest": "manifests/artifacts/diff-receiver-sensitivity-20261123-010210-c05f5e3.manifest.json",
+        "artifact_member": "diff-receiver-sensitivity/20261123-010210-c05f5e3/report.json"
       },
       {
-        "file": "sim/se-receiver-dp-thresholds/corners/20261020-204606-ea63f5c/report.json",
-        "content_hash": "sha256:a361773e62c335d6b152462eb5dfa1e58b377c0a578dd82a3c9c5302082e6a22",
+        "file": "signoff/evidence/item5-corner-envelopes/se-receiver-dp-thresholds-20261123-021027-1a917d6.report.json",
+        "content_hash": "sha256:3ecab9c696ba521515c5d1a957602a6fd028d45f0934cf43609b373935d25e91",
         "rows": [
           "6-11"
-        ]
+        ],
+        "artifact_manifest": "manifests/artifacts/se-receiver-dp-thresholds-20261123-021027-1a917d6.manifest.json",
+        "artifact_member": "se-receiver-dp-thresholds/20261123-021027-1a917d6/report.json"
       },
       {
-        "file": "sim/se-receiver-dm-thresholds/corners/20261020-202908-ea63f5c/report.json",
-        "content_hash": "sha256:b4db535f264bd56ef89538ec7bae6be2f018267e18b569442fabdf08061d4930",
+        "file": "signoff/evidence/item5-corner-envelopes/se-receiver-dm-thresholds-20261123-021301-1a917d6.report.json",
+        "content_hash": "sha256:08098f1c4b605f57fd9edc2bb9c6d8dddc5395645255202bc4a6033e50a77943",
         "rows": [
           "6-11"
-        ]
+        ],
+        "artifact_manifest": "manifests/artifacts/se-receiver-dm-thresholds-20261123-021301-1a917d6.manifest.json",
+        "artifact_member": "se-receiver-dm-thresholds/20261123-021301-1a917d6/report.json"
       },
       {
-        "file": "sim/dplus-pullup-tolerance/corners/20261020-174332-ca4a45a/report.json",
-        "content_hash": "sha256:beb6c6d7ee657eba05e9bcc53f21b3850dd74033e57cfd4c34e25220c9d22821",
+        "file": "signoff/evidence/item5-corner-envelopes/dplus-pullup-tolerance-20261123-021530-1a917d6.report.json",
+        "content_hash": "sha256:37910a13760838517c95975d3b02dbc032c1e2b1efb05baf97ca7e500a9266c2",
         "rows": [
           "6-14"
-        ]
+        ],
+        "artifact_manifest": "manifests/artifacts/dplus-pullup-tolerance-20261123-021530-1a917d6.manifest.json",
+        "artifact_member": "dplus-pullup-tolerance/20261123-021530-1a917d6/report.json"
       }
     ],
     "11.analog": [
@@ -158,7 +170,7 @@
     },
     "10": {
       "file": "signoff/evidence/item-10-hygiene.json",
-      "content_hash": "sha256:05ebfc5e13d49c94bfad90f6af5ff1a9506c1dd500b9bf88d3027f73f90faae5"
+      "content_hash": "sha256:bbcb0242c85441cf8daeb98f56fbd34c0a20b10fc91797460bca95abb9a7ee8a"
     },
     "6.digital": {
       "not_applicable": {

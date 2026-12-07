@@ -78,11 +78,11 @@
       "members": [
         {
           "path": "signoff/check.py",
-          "sha256": "sha256:48c5a1e73a215aeb3e944478dcde9575370f465eab28054db32df691e6866851"
+          "sha256": "sha256:29bd0d4e88f0403f9a6474919a7fc4e8b46e436f362aeae6e15a3c0a35f25410"
         },
         {
           "path": "signoff/toolchain.json",
-          "sha256": "sha256:b6109242b65c5d1edc75cf8dc1ac7333f94bf7113950e3e8b2c25ac6a155de48"
+          "sha256": "sha256:b1ad34b59c28db20aee5b8065533d6804fa4640220adcdff39a9707c54a29825"
         }
       ]
     }

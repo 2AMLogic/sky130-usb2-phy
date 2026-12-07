@@ -135,12 +135,13 @@ ITEM6_ANALOG_KEY = "6.analog"
 ITEM6_ANALOG_SPEC = "signoff/spec/analog-statistical-rows.json"
 # Item 5 (analog): the full analog-partition row set of section 6 is declared
 # under `spec_rows."5.analog"` (evidenced rows bare, uncovered rows with a
-# `gap` reason) and the committed 45-point `klt sim` corner reports are cited
-# against the rows they measured. ITEM5_ANALOG_SPEC records the markdown's
-# hash exactly as the item-6 files do; the manifest's row set must equal its
-# ids. Unlike a `klt yield` citation, the pin here is the sha256 of the cited
-# report.json itself -- a corner report carries its own provenance and names
-# no separate samples document.
+# `gap` reason) and the 45-point `klt sim` corner reports are cited against
+# the rows they measured. ITEM5_ANALOG_SPEC records the markdown's hash
+# exactly as the item-6 files do; the manifest's row set must equal its ids.
+# A citation is store-pinned (issue #458): the limit-carrying report is
+# committed under signoff/evidence/ as the verdict the grader reads, bound
+# byte-for-byte to its stored entry through the committed store manifest, and
+# pinned to the input hash the report itself records (item5_corner_pin).
 ITEM5_ANALOG_KEY = "5.analog"
 ITEM5_ANALOG_SPEC = "signoff/spec/analog-rows.json"
 
@@ -1003,6 +1004,70 @@ def _report_samples_ref(root: Path, report_rel: str) -> str | None:
     return samples if isinstance(samples, str) and samples else None
 
 
+def item5_corner_pin(root: Path, cite: dict) -> tuple[str | None, str]:
+    """The pin `klt signoff` compares for a store-pinned item-5 corner report.
+
+    A `klt sim` corner report carries its own provenance and names no separate
+    samples document; what the grader compares against the manifest's pin is
+    the report's recorded ``provenance.input.content_hash`` (the netlist the
+    run simulated) -- never the report file's own sha256, which it renders
+    ``stale_evidence`` with ``pin_is_envelope_file_hash: true``. That only
+    went unnoticed while every cited report carried no ``limits``: the grader
+    refuses those as ``no_limits_checked`` before comparing any pin, so the
+    first limit-carrying citation is the first to exercise the comparison.
+
+    The pin is therefore read from the report, and the report is bound to the
+    store: the committed copy must hash to the sha256 its committed store
+    manifest records for ``artifact_member`` (:func:`_store_entry`). That is
+    the one check the grader cannot make -- it never opens the bytes behind a
+    store entry -- and it is what keeps a hand-edited verdict from passing
+    here or being absorbed by `--regen`.
+
+    Returns ``(pin, "")``, or ``(None, why)`` when the pin cannot be derived.
+    Both :func:`check_item5_analog` and :func:`refresh_item6` resolve an item-5
+    citation's expected hash here and nowhere else, so verification and
+    `--regen` cannot disagree, and a citation whose store entry does not
+    resolve fails verification with its stale pin left untouched by `--regen`.
+    """
+    cite = cite if isinstance(cite, dict) else {}
+    rel = cite.get("file")
+    manifest_rel = cite.get("artifact_manifest")
+    member = cite.get("artifact_member")
+    if not isinstance(rel, str) or not rel:
+        return None, "a 5.analog citation must name its committed klt sim corner report ('file')"
+    if not manifest_rel or not member:
+        return None, (
+            f"{rel}: a store-pinned citation names both 'artifact_manifest' and "
+            "'artifact_member' (the full store name of the corner report entry), "
+            "never one alone"
+        )
+    stored = _store_entry(root, manifest_rel, member)
+    if stored is None:
+        return None, (
+            f"{manifest_rel}#{member}: the artifact-store manifest or the corner "
+            "report entry it must name is unreadable or inconsistent"
+        )
+    path = root / rel
+    if not path.is_file():
+        return None, f"{rel}: cited corner report is missing from the tree"
+    actual = sha256_file(path)
+    if actual != _store_pin(stored):
+        return None, (
+            f"{rel}: hashes to {actual} but the store manifest records "
+            f"{_store_pin(stored)} for its entry.\n"
+            "     A store-pinned corner report must be the stored verdict "
+            "byte-for-byte; recorded results are append-only. Restore it from "
+            f"the store (klt artifact get {manifest_rel}#{stored['name']})."
+        )
+    try:
+        pin = json.loads(path.read_text())["provenance"]["input"]["content_hash"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None, f"{rel}: the report is unreadable or records no provenance.input.content_hash"
+    if not isinstance(pin, str) or not pin:
+        return None, f"{rel}: the report records no provenance.input.content_hash to pin"
+    return pin, ""
+
+
 def check_item6_analog(manifest: dict, root: Path | None = None) -> bool:
     """The item-6 analog row set and its yield citations are bound to the tree.
 
@@ -1150,7 +1215,10 @@ def check_item5_analog(manifest: dict, root: Path | None = None) -> bool:
     Re-hashes the spec markdown against the analog rows file, requires the
     manifest's declared `spec_rows."5.analog"` to equal that file's ids, and
     requires every cited `klt sim` corner report to name only declared rows
-    and to still hash (the report itself) to the manifest's pin.
+    and to be a store-pinned citation pinning exactly what the grader compares
+    (:func:`item5_corner_pin`): the committed report's recorded
+    ``provenance.input.content_hash``, with the committed bytes first proven
+    identical to the stored verdict through its committed store manifest.
     """
     root = root or REPO_ROOT
     try:
@@ -1175,21 +1243,20 @@ def check_item5_analog(manifest: dict, root: Path | None = None) -> bool:
         fail(f"signoff/block-manifest.json: {ITEM5_ANALOG_KEY} must cite the committed klt sim corner reports")
         return False
     for cite in citations:
+        cite = cite if isinstance(cite, dict) else {}
         rel = cite.get("file", "")
         undeclared = sorted(set(cite.get("rows", [])) - set(spec_ids))
         if not cite.get("rows") or undeclared:
             fail(f"{rel}: must cite declared rows only; undeclared {undeclared or 'none cited'}")
             ok = False
-        path = root / rel
-        if not path.is_file():
-            fail(f"{rel}: cited corner report is missing from the tree")
+        expected, problem = item5_corner_pin(root, cite)
+        if expected is None:
+            fail(problem)
             ok = False
-            continue
-        actual = sha256_file(path)
-        if actual != cite.get("content_hash"):
+        elif expected != cite.get("content_hash"):
             fail(
-                f"{rel}: pinned to {cite.get('content_hash')} but the report now "
-                f"hashes to {actual}.\n"
+                f"{rel}: pinned to {cite.get('content_hash')} but the report records "
+                f"{expected} for its input.\n"
                 "     The cited report changed; recorded results are append-only. "
                 "Restore it, or re-pin deliberately (python3 signoff/check.py --regen)."
             )
@@ -1203,13 +1270,18 @@ def refresh_item6() -> None:
     """--regen: re-pin the item-6 and item-5 analog citations to the tree.
 
     Re-pins each cited `klt yield` report via its samples document and each
-    cited item-5 `klt sim` corner report directly. A store-pinned citation
-    re-pins from its committed store manifest (offline; the manifest's
-    recorded samples sha256 is the pin) -- never the committed report's own
-    bytes, which must equal the stored yield entry and are not re-pinnable.
-    The spec-markdown hash inside either rows file is deliberately NOT
-    refreshed: re-pinning it is the human act of re-reading the spec and
-    re-accounting for its rows, not a derivation.
+    cited item-5 `klt sim` corner report through :func:`item5_corner_pin` --
+    the same resolution :func:`check_item5_analog` verifies against, so the two
+    cannot disagree. A store-pinned item-6 citation re-pins from its committed
+    store manifest (offline; the manifest's recorded samples sha256 is the
+    pin) -- never the committed report's own bytes, which must equal the
+    stored yield entry and are not re-pinnable. An item-5 citation whose
+    stored entry does not resolve, or whose committed bytes are not the stored
+    verdict, is likewise not re-pinnable: its pin is left as written and the
+    reason is noted, for the gate to fail on. The spec-markdown hash inside
+    either rows file is deliberately NOT refreshed: re-pinning it is the human
+    act of re-reading the spec and re-accounting for its rows, not a
+    derivation.
     """
     manifest = json.loads(MANIFEST.read_text())
     entry = (manifest["evidence"].get(ITEM6_KEY) or {}).get("not_applicable")
@@ -1226,9 +1298,15 @@ def refresh_item6() -> None:
         if pin is not None:
             cite["content_hash"] = pin
     for cite in manifest["evidence"].get(ITEM5_ANALOG_KEY) or []:
-        path = REPO_ROOT / cite["file"]
-        if path.is_file():
-            cite["content_hash"] = sha256_file(path)
+        pin, problem = item5_corner_pin(REPO_ROOT, cite)
+        if pin is not None:
+            cite["content_hash"] = pin
+        else:
+            print(
+                f"note 5.analog {cite.get('file') if isinstance(cite, dict) else cite!r}: "
+                f"pin left untouched -- {problem}",
+                file=sys.stderr,
+            )
     MANIFEST.write_text(json.dumps(manifest, indent=2) + "\n")
 
 
