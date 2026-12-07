@@ -124,29 +124,13 @@ def resolve_lvs(layout_netlist: str, reference_netlist: str) -> dict:
 
 
 def extract_argv(gds_path: str, output: str) -> list[str]:
-    doc = run_flow.load_json(REQUESTS["extract"])
-    args = ["extract", gds_path, "--deck", doc["deck"], "--top", doc["top"], "-o", output]
-    if doc.get("abstract_cells"):
-        args += ["--abstract-cells", doc["abstract_cells"]]
-    if doc.get("abstract_cell_lef"):
-        args += ["--abstract-cell-lef", doc["abstract_cell_lef"]]
-    if doc.get("def_net_names"):
-        args += ["--def-net-names"]
-    for key, value in (doc.get("deck_options") or {}).items():
-        args += ["--deck-option", f"{key}={value}"]
-    return args
+    """`klt extract` argv from the real-top template (shared builder: `run_flow.extract_argv`)."""
+    return run_flow.extract_argv(run_flow.load_json(REQUESTS["extract"]), gds_path, output)
 
 
 def drc_argv(gds_path: str) -> list[str]:
-    doc = run_flow.load_json(REQUESTS["drc"])
-    args = ["drc", gds_path, "--deck", doc["deck"], "--engine", doc.get("engine", "curated")]
-    if doc.get("top"):
-        args += ["--top", doc["top"]]
-    for key, value in (doc.get("deck_vars") or {}).items():
-        args += ["--deck-var", f"{key}={value}"]
-    if doc.get("timeout_s"):
-        args += ["--timeout-s", str(doc["timeout_s"])]
-    return args
+    """`klt drc` argv from the real-top template (shared builder: `run_flow.drc_argv`)."""
+    return run_flow.drc_argv(run_flow.load_json(REQUESTS["drc"]), gds_path)
 
 
 def static_gate_problems(corner: str) -> list[str]:

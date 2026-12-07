@@ -18,8 +18,9 @@ is not in a committed file.
 Two of the six stages -- `klt extract` and `klt drc` -- have no
 request-document surface in `klt` at all (argv only; filed upstream as
 klayout-tools#1867), so their committed documents carry a repo-local
-`usb2phy.flow.*-invocation/1` schema that this script translates into argv.
-They are deliberately NOT labelled as `klt` schemas.
+`usb2phy.flow.*-invocation/1` schema that this script translates into argv
+(`extract_argv` / `drc_argv`, which `run_physical_utmi_top.py` reuses for the
+real-top templates). They are deliberately NOT labelled as `klt` schemas.
 
 Usage:
 
@@ -255,6 +256,45 @@ def envelope_path(value, field: str) -> str:
 
 
 # --------------------------------------------------------------------------
+# Argument builders for the argv-only stages (klayout-tools#1867)
+# --------------------------------------------------------------------------
+def extract_argv(doc: dict, gds_path: str, output: str) -> list[str]:
+    """Translate an extract-invocation document into `klt extract` argv.
+
+    Pure: `doc` is the already-loaded `usb2phy.flow.extract-invocation/1`
+    document (each driver passes its own template), `gds_path` and `output`
+    are the resolved paths the stage chains. An optional flag is emitted only
+    when its key is present and truthy.
+    """
+    args = ["extract", gds_path, "--deck", doc["deck"], "--top", doc["top"], "-o", output]
+    if doc.get("abstract_cells"):
+        args += ["--abstract-cells", doc["abstract_cells"]]
+    if doc.get("abstract_cell_lef"):
+        args += ["--abstract-cell-lef", doc["abstract_cell_lef"]]
+    if doc.get("def_net_names"):
+        args += ["--def-net-names"]
+    for key, value in (doc.get("deck_options") or {}).items():
+        args += ["--deck-option", f"{key}={value}"]
+    return args
+
+
+def drc_argv(doc: dict, gds_path: str) -> list[str]:
+    """Translate a drc-invocation document into `klt drc` argv.
+
+    Pure, like `extract_argv`. An absent `engine` selects klt's `curated`
+    deck, the engine both committed templates pin.
+    """
+    args = ["drc", gds_path, "--deck", doc["deck"], "--engine", doc.get("engine", "curated")]
+    if doc.get("top"):
+        args += ["--top", doc["top"]]
+    for key, value in (doc.get("deck_vars") or {}).items():
+        args += ["--deck-var", f"{key}={value}"]
+    if doc.get("timeout_s"):
+        args += ["--timeout-s", str(doc["timeout_s"])]
+    return args
+
+
+# --------------------------------------------------------------------------
 # Stages
 # --------------------------------------------------------------------------
 def stage_synthesize(corner: str, work: Path, env: dict[str, str]) -> dict:
@@ -298,25 +338,7 @@ def stage_extract(work: Path, gds_path: str, env: dict[str, str]) -> tuple[dict,
     doc = load_json(FLOW_DIR / "request-extract-utmi_stub.json")
     output = str((work / ".klt" / "extract" / Path(doc["output"]).name).resolve())
     Path(output).parent.mkdir(parents=True, exist_ok=True)
-    args = [
-        "extract",
-        gds_path,
-        "--deck",
-        doc["deck"],
-        "--top",
-        doc["top"],
-        "-o",
-        output,
-    ]
-    if doc.get("abstract_cells"):
-        args += ["--abstract-cells", doc["abstract_cells"]]
-    if doc.get("abstract_cell_lef"):
-        args += ["--abstract-cell-lef", doc["abstract_cell_lef"]]
-    if doc.get("def_net_names"):
-        args += ["--def-net-names"]
-    for key, value in (doc.get("deck_options") or {}).items():
-        args += ["--deck-option", f"{key}={value}"]
-    return run_klt(args, work, env), output
+    return run_klt(extract_argv(doc, gds_path, output), work, env), output
 
 
 def stage_lvs(
@@ -335,14 +357,7 @@ def stage_drc(
     work: Path, gds_path: str, env: dict[str, str], klt_cmd: list[str] | None = None
 ) -> dict:
     doc = load_json(FLOW_DIR / "request-drc-utmi_stub.json")
-    args = ["drc", gds_path, "--deck", doc["deck"], "--engine", doc.get("engine", "curated")]
-    if doc.get("top"):
-        args += ["--top", doc["top"]]
-    for key, value in (doc.get("deck_vars") or {}).items():
-        args += ["--deck-var", f"{key}={value}"]
-    if doc.get("timeout_s"):
-        args += ["--timeout-s", str(doc["timeout_s"])]
-    return run_klt(args, work, env, klt_cmd)
+    return run_klt(drc_argv(doc, gds_path), work, env, klt_cmd)
 
 
 # --------------------------------------------------------------------------

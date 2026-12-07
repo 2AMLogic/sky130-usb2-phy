@@ -52,8 +52,9 @@ It never invents a parameter that is not in a committed file.
 `klt extract` and `klt drc` are argv-only — they have no request-document
 surface, unlike the other four stages. `request-extract-utmi_stub.json` and
 `request-drc-utmi_stub.json` therefore carry a repo-local
-`usb2phy.flow.*-invocation/1` schema that `run_flow.py` translates into argv,
-and each says so in its own `_schema_note`. Filed upstream as
+`usb2phy.flow.*-invocation/1` schema that `run_flow.py` translates into argv
+(`extract_argv` / `drc_argv`: the one translation both drivers share, issue
+#549), and each says so in its own `_schema_note`. Filed upstream as
 [klayout-tools#1867](https://github.com/2AMLogic/klayout-tools/issues/1867);
 if that lands a real `klt.extract.request/1` / `klt.drc.request/1`, these two
 files should be *replaced* by real ones, not kept alongside them.
@@ -633,6 +634,16 @@ templates `flow/request-{par,sta,extract,lvs,drc}-usb_utmi_top.json`, which are
 copies of the stub templates with the top/clock changed (the PDN `power` block,
 floorplan, IO layers and the LVS `power_connectivity` gate are identical to the
 stub's; the driver checks this on every run).
+
+The `klt extract` and `klt drc` argument lists — the printed plan, the
+`invocation-extract.json` / `invocation-drc.json` saved beside each envelope,
+and the argv actually run — come from the same translation the stub driver
+uses, `run_flow.extract_argv` / `run_flow.drc_argv`, fed this driver's own
+templates (issue #549). What stays per-driver: the stub names its extraction
+output after its template's `output` and can run DRC through `--drc-klt-from`;
+the real-top driver always writes `<work>/.klt/extract/usb_utmi_top.gate.spice`,
+falls back to the envelope's `netlist_path` when that file is absent, and
+records the invocation JSON.
 
 ```bash
 python3 flow/run_physical_utmi_top.py --dry-run                       # all six corners
