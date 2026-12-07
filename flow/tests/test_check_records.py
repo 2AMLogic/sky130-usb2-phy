@@ -729,6 +729,42 @@ def test_waiver_without_a_reason_fails(sandbox: Path):
     assert "timing-gate" in checks_in(findings), findings.items
 
 
+@pytest.mark.parametrize(
+    "wns,tns,waiver,claimed,diagnostic",
+    [
+        (0.0, -0.25, None, "pass", "TNS is negative (-0.25)"),
+        (-1.0, -1.0, {"reason": "known"}, "waived", "`author` and a `date`"),
+    ],
+)
+def test_driver_and_lint_share_the_timing_rules(
+    sandbox: Path, wns, tns, waiver, claimed, diagnostic
+):
+    """One rule for both entry points: what the driver refuses, the lint rejects.
+
+    A non-negative WNS over a negative TNS is not a pass, and a `reason` alone
+    is not a written waiver -- in `run_flow.evaluate_timing` and in a record
+    that claims otherwise.
+    """
+    verdict, note = run_flow.evaluate_timing(wns, tns, waiver)
+    assert verdict == "fail", note
+    assert diagnostic in note
+    target = sorted((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))[0]
+    meta = read_meta(target)
+    meta["timing"].update(
+        {
+            "worst_slack_ns": wns,
+            "total_negative_slack_ns": tns,
+            "verdict": claimed,
+            "waiver": waiver,
+            "note": note,
+        }
+    )
+    code, findings = edit_and_lint(sandbox, target, meta)
+    assert code == 1
+    messages = [m for check, m in findings.items if check == "timing-gate"]
+    assert any(diagnostic in m for m in messages), findings.items
+
+
 def test_calling_the_unconstrained_sentinel_a_pass_fails(sandbox: Path):
     """The trap this gate exists for: 1e+39 is positive, and is not a margin."""
     target = sorted((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))[0]
@@ -840,6 +876,14 @@ def test_unvalidated_stray_request_file_fails(sandbox: Path):
         (1e39, 0.0, None, "unconstrained"),
         (1e39, 0.0, {"reason": "nope", "author": "a", "date": "d"}, "unconstrained"),
         (None, None, None, "fail"),
+        # the gate needs WNS >= 0 AND TNS >= 0
+        (0.0, -0.25, None, "fail"),
+        (0.5, -3.0, None, "fail"),
+        # a waivers.json entry is a waiver only once it is written down
+        (-2.0, -40.0, {"reason": "known"}, "fail"),
+        (-2.0, -40.0, {"reason": "known", "author": "a"}, "fail"),
+        (-2.0, -40.0, {"author": "a", "date": "d"}, "fail"),
+        (-2.0, -40.0, {}, "fail"),
     ],
 )
 def test_evaluate_timing(wns, tns, waiver, expected):
@@ -969,6 +1013,9 @@ def synth_sandbox(sandbox: Path) -> Path:
     shutil.copy2(
         FLOW_DIR / "request-synth-usb_utmi_top.json", sandbox / "request-synth-usb_utmi_top.json"
     )
+    for stage in ("par", "sta", "extract", "lvs", "drc"):
+        name = f"request-{stage}-usb_utmi_top.json"
+        shutil.copy2(FLOW_DIR / name, sandbox / name)
     shutil.copytree(FLOW_DIR / "utmi-top" / "records", sandbox / "utmi-top" / "records")
     return sandbox
 
