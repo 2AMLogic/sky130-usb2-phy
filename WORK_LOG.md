@@ -13,6 +13,9 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-08
 
+- **PR #566**: feat: SDF-annotated post-layout verification of usb_utmi_top, cited as 7.digital
+- **Issue #209** (closed): T1 item 7 (post-layout verification, digital partition): SDF-annotated re-run of the UTMI cocotb suite on the routed usb_utmi_top netlist
+- **Issue #105** (closed): Digital T1 items 3, 4, 11 (and 5): place and route the real UTMI datapath and commit DRC, LVS, ERC and timing evidence
 - **PR #564**: feat(signoff): cite routed usb_utmi_top DRC, LVS and power evidence as 3/4/11.digital
 - **Issue #118** (closed): Real UTMI signoff: native artifact freshness and digital-only T1 citations
 - **PR #562**: feat(signoff): cite the routed usb_utmi_top GDS as 2.digital with a regeneration claim
