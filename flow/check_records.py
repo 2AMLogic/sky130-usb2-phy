@@ -29,6 +29,11 @@ ambiguous about which rule it broke):
      clean layout record must say what its DRC deck did not look at, LVS must
      be a match with nothing but warnings, the supply nets must each be one
      island with their ties actually checked, and the PDK must be the pinned one.
+  9. Physical records of the real top (`record_kind: "physical"`, issue #117)
+     -- every verdict, count and coverage figure must equal the committed
+     `klt` envelope the record cites; both clock domains must be constrained;
+     and item-5 eligibility is refused on any sentinel, coverage gap or
+     negative margin. A failed corner is evidence, not a finding.
 
 Pure standard library, no `klt` and no PDK required, so CI can run it on
 every PR without provisioning an EDA toolchain. `--klt-check` opts into the
@@ -138,7 +143,16 @@ VALID_TIMING_VERDICTS = {"pass", "fail", "waived", "unconstrained"}
 # --------------------------------------------------------------------------
 RECORD_KIND_SYNTH_ONLY = "synthesis-only"
 RECORD_KIND_ANALOG_LAYOUT = "analog-layout"
-VALID_RECORD_KINDS = {RECORD_KIND_SYNTH_ONLY, RECORD_KIND_ANALOG_LAYOUT}
+# Stages 2-6 of the real top, driven by flow/run_physical_utmi_top.py (issue
+# #117). The synthesis-only records in the same experiment directory stay
+# standing: a physical record never supersedes one, and its `supersedes` chain
+# runs through physical records only (`latest_physical_record_for_corner`).
+RECORD_KIND_PHYSICAL = "physical"
+VALID_RECORD_KINDS = {
+    RECORD_KIND_SYNTH_ONLY,
+    RECORD_KIND_ANALOG_LAYOUT,
+    RECORD_KIND_PHYSICAL,
+}
 
 SYNTH_ONLY_REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = (
     ("schema", False),
@@ -244,6 +258,78 @@ NOT_RUN_KEYS = {"status", "reason"}
 # Timing result fields that may never appear in a synthesis-only record.
 TIMING_RESULT_KEYS = {"verdict", "worst_slack_ns", "total_negative_slack_ns", "waiver"}
 
+# --------------------------------------------------------------------------
+# Physical records of the real top (experiment `utmi-top`, issue #117)
+#
+# Stages 2-6 ran, synthesis did not (the committed netlist is the input), so a
+# physical record carries every full-flow field except `stages.synthesize.*`,
+# plus what the two-clock timing coverage, the supply-to-signal check, the ERC
+# read and the item-5 eligibility rule each need. It is NOT a relaxed
+# full-flow record: `check_physical` re-reads the committed envelopes and
+# refuses any verdict, count or coverage figure the envelopes do not carry.
+# --------------------------------------------------------------------------
+PHYSICAL_TOP = "usb_utmi_top"
+PHYSICAL_CLOCK_DOMAINS = ("clk_144", "clk_utmi")
+PHYSICAL_LAYOUT_COPIES = (
+    "layout/usb_utmi_top.gds",
+    "layout/usb_utmi_top.def",
+    "layout/usb_utmi_top.asbuilt.v",
+    "layout/usb_utmi_top.extracted.spice",
+)
+PHYSICAL_ENVELOPES = (
+    "place-and-route-report.json",
+    "sta-report.json",
+    "sta-clk_144-report.json",
+    "sta-clk_utmi-report.json",
+    "sta-cdc-report.json",
+    "extract-report.json",
+    "lvs-report.json",
+    "drc-report.json",
+)
+PHYSICAL_REQUESTS = (
+    "request-par.json",
+    "request-sta.json",
+    "request-sta-clk_144.json",
+    "request-sta-clk_utmi.json",
+    "request-sta-cdc.json",
+    "invocation-extract.json",
+    "request-lvs.json",
+    "invocation-drc.json",
+)
+PHYSICAL_REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = tuple(
+    (dotted, nullable)
+    for dotted, nullable in REQUIRED_FIELDS
+    if not dotted.startswith("stages.synthesize.")
+) + (
+    ("record_kind", False),
+    ("design.netlist.path", False),
+    ("design.netlist.sha256", False),
+    ("timing.worst_hold_slack_ns", False),
+    ("timing.total_negative_hold_slack_ns", False),
+    ("timing.hold_verdict", False),
+    ("timing.coverage.clock_domains", False),
+    ("timing.coverage.clocks_applied", False),
+    ("timing.coverage.clock_groups", False),
+    ("timing.coverage.timing_status", False),
+    ("timing.coverage.constraint_completeness", False),
+    ("timing.coverage.cdc", False),
+    ("timing.coverage.corner_eligible", False),
+    ("timing.coverage.item_5_eligible", False),
+    ("timing.coverage.note", False),
+    ("stages.place_and_route.power", False),
+    ("stages.place_and_route.clock_roots", False),
+    ("stages.sta.status", False),
+    ("stages.sta.timing_status", False),
+    ("stages.sta.clock_targets", False),
+    ("stages.sta_clk_144.worst_slack_ns", False),
+    ("stages.sta_clk_utmi.worst_slack_ns", False),
+    ("stages.sta_cdc.worst_slack_ns", False),
+    ("stages.lvs.supply_to_signal_pairings", False),
+    ("stages.drc.deck.content_hash", False),
+    ("stages.erc.status", False),
+    ("provenance.klt_version_by_stage", False),
+)
+
 # Committed request documents, and the fields each one must actually carry for
 # the stage it drives to be reproducible from the file alone.
 REQUEST_REQUIREMENTS: dict[str, tuple[str, ...]] = {
@@ -341,8 +427,31 @@ EXPERIMENT_REQUEST_REQUIREMENTS: dict[str, dict[str, tuple[str, ...]]] = {
         **{
             name.replace("utmi_stub", "usb_utmi_top"): fields
             for name, fields in REQUEST_REQUIREMENTS.items()
-            if not name.startswith("request-synth-")
+            if not name.startswith(("request-synth-", "request-sta-"))
         },
+        # The real top has two clock domains (issue #117). The gating STA
+        # template declares both and separates them into asynchronous groups;
+        # the CDC probe declares both with no groups; the two readouts are
+        # single-clock requests in the stub's shape.
+        "request-sta-usb_utmi_top.json": (
+            "schema",
+            "def",
+            "hdl_toplevel",
+            "pdk.cell_library",
+            "pdk.corner",
+            "constraints.clocks",
+            "constraints.clock_groups",
+        ),
+        "request-sta-cdc-usb_utmi_top.json": (
+            "schema",
+            "def",
+            "hdl_toplevel",
+            "pdk.cell_library",
+            "pdk.corner",
+            "constraints.clocks",
+        ),
+        "request-sta-clk_144-usb_utmi_top.json": REQUEST_REQUIREMENTS["request-sta-utmi_stub.json"],
+        "request-sta-clk_utmi-usb_utmi_top.json": REQUEST_REQUIREMENTS["request-sta-utmi_stub.json"],
     },
 }
 
@@ -487,6 +596,8 @@ def check_required_fields(meta: dict, path: Path, findings: Findings) -> None:
         if kind == RECORD_KIND_SYNTH_ONLY
         else ANALOG_LAYOUT_REQUIRED_FIELDS
         if kind == RECORD_KIND_ANALOG_LAYOUT
+        else PHYSICAL_REQUIRED_FIELDS
+        if kind == RECORD_KIND_PHYSICAL
         else REQUIRED_FIELDS
     )
     for dotted, may_be_null in required:
@@ -845,12 +956,15 @@ def check_timing_gate(meta: dict, path: Path, findings: Findings) -> None:
                 "there is no violation to waive, only a measurement that did not happen",
             )
 
-    if verdict == "fail":
+    if verdict == "fail" and meta.get("record_kind") != RECORD_KIND_PHYSICAL:
         findings.add(
             "timing-gate",
             f"{path.name}: timing.verdict is 'fail' (WNS {wns} ns, TNS {tns} ns) with no "
             "waiver -- the flow does not accept a negative-WNS corner unwaived",
         )
+    # A physical record's 'fail' is the evidence itself (issue #117: a failed
+    # run stays failed evidence); `check_physical` is what refuses such a
+    # corner that reads as a success.
 
     if verdict == "waived":
         problem = waiver_problem(waiver)
@@ -967,13 +1081,15 @@ def check_power_connectivity(
         )
         return
 
-    if status == "mismatch":
+    if status == "mismatch" and meta.get("record_kind") != RECORD_KIND_PHYSICAL:
         findings.add(
             "power-connectivity",
             f"{path.name}: stages.lvs.power_connectivity.status is 'mismatch' "
             f"({power.get('finding_count')} finding(s)) -- the power/ground half of LVS "
             "failed and this record must not read as a clean LVS result",
         )
+    # A physical record may carry a 'mismatch' as failed evidence;
+    # `check_physical` holds the recorded verdict to the committed envelope.
     if status in ("unchecked", "unreported") and not str(power.get("note", "")).strip():
         findings.add(
             "power-connectivity",
@@ -1388,14 +1504,16 @@ def find_chain_anomalies(parsed: list[tuple[Path, dict]]) -> list[str]:
             f"name it in `supersedes` ({', '.join(sorted(successors))})"
         )
 
-    # Shape 2 -- duplicate tips: standing records sharing (git sha, corner).
+    # Shape 2 -- duplicate tips: standing records sharing (git sha, corner, kind).
     # Only records nothing supersedes count: a re-mint at an unmoved HEAD
     # (same sha, superseding its own predecessor) leaves one tip and is the
     # legitimate way to repair a record. The corner component keeps one
     # digital mint pass -- legitimately one record per committed corner at
-    # one sha -- from looking like a fork.
+    # one sha -- from looking like a fork, and the kind component keeps a
+    # synthesis-only and a physical record of the same corner (issue #117)
+    # from looking like one too: they are different claims, not rivals.
     superseded = superseded_record_ids([meta for _, meta in parsed])
-    tips: dict[tuple[str, str], list[str]] = {}
+    tips: dict[tuple[str, str, str], list[str]] = {}
     for _, meta in parsed:
         record_id = meta.get("record_id")
         if not isinstance(record_id, str) or record_id in superseded:
@@ -1403,14 +1521,15 @@ def find_chain_anomalies(parsed: list[tuple[Path, dict]]) -> list[str]:
         match = RECORD_ID_RE.match(record_id)
         if match is None:
             continue  # a malformed id is `record-id`'s finding, not this warning's
-        key = (match.group("sha"), match.group("corner"))
+        key = (match.group("sha"), match.group("corner"), meta.get("record_kind") or "")
         tips.setdefault(key, []).append(record_id)
-    for (sha, corner), members in sorted(tips.items()):
+    for (sha, corner, kind), members in sorted(tips.items()):
         if len(members) < 2:
             continue
+        label = f"corner {corner}" + (f" (kind {kind})" if kind else "")
         messages.append(
-            f"{len(members)} standing records share git sha {sha} and corner "
-            f"{corner} ({', '.join(sorted(members))})"
+            f"{len(members)} standing records share git sha {sha} and {label} "
+            f"({', '.join(sorted(members))})"
         )
     return messages
 
@@ -1621,6 +1740,516 @@ def check_analog_layout(
 
 
 # --------------------------------------------------------------------------
+# Rule 10 -- physical records of the real top (issue #117)
+# --------------------------------------------------------------------------
+NOMINAL_CORNER = "tt_025C_1v80"
+PHYSICAL_ERC_REPORT = "layout/erc-supply-report-usb_utmi_top.json"
+PHYSICAL_ERC_SPEC = "layout/erc-supply-spec-usb_utmi_top.json"
+
+
+def supply_to_signal_pairings(lvs: dict) -> list[dict]:
+    """`net_correspondence` rows pairing a layout supply net with a reference signal net.
+
+    The stub's LVS reports carry `{"layout": "VGND", "reference": "TXREADY"}`
+    under an overall `match` (issues #59/#66/#69, klayout-tools#2136): its
+    gate-level-Verilog reference has no supply pins, so nothing rejects the
+    pairing. One implementation for the driver (which records the list) and
+    the lint (which re-derives it from the committed envelope).
+    """
+    supplies = set((lvs.get("power_connectivity") or {}).get("power_pins") or []) | {
+        "VPWR",
+        "VGND",
+        "VPB",
+        "VNB",
+    }
+    return [
+        {"layout": r.get("layout"), "reference": r.get("reference"), "pin": r.get("pin")}
+        for r in (lvs.get("net_correspondence") or [])
+        if isinstance(r, dict) and r.get("layout") in supplies and r.get("reference") is not None
+    ]
+
+
+def artifact_entry(meta: dict, name: str) -> dict | None:
+    """The `provenance.artifacts` entry for the file called `name`, or `None`."""
+    for entry in meta.get("provenance", {}).get("artifacts") or []:
+        if isinstance(entry, dict) and str(entry.get("path", "")).endswith("/" + name):
+            return entry
+    return None
+
+
+def load_artifact(meta: dict, name: str):
+    """Parse a committed envelope this record cites, or `None` if it cannot."""
+    entry = artifact_entry(meta, name)
+    if entry is None:
+        return None
+    path = REPO_ROOT / str(entry["path"])
+    if not path.is_file():
+        return None
+    try:
+        return load_json(path)
+    except json.JSONDecodeError:
+        return None
+
+
+def _erc_lists(report: dict) -> tuple[list, list, list]:
+    cov = report.get("erc_coverage") or {}
+    checked = cov.get("checked") or []
+    return (
+        [x for x in checked if str(x).startswith("erc.missing_tie")],
+        [x for x in (cov.get("skipped") or []) if "missing_tie" in json.dumps(x)],
+        [x for x in checked if str(x).startswith("erc.supply_short")],
+    )
+
+
+def physical_eligibility_problem(meta: dict, committed: list[str]) -> str | None:
+    """Why this record cannot claim item-5 corner eligibility, or `None`.
+
+    The one eligibility rule, shared by the lint and its tests: a constrained
+    measurement of both declared clock domains, no unclocked register, no
+    unconstrained endpoint, and non-negative setup and hold WNS/TNS -- with
+    the numbers taken from the record and required to equal the committed
+    STA envelope by `check_physical`.
+    """
+    timing = meta.get("timing") or {}
+    cov = timing.get("coverage") or {}
+    cc = cov.get("constraint_completeness") or {}
+    applied = {c.get("port") for c in (cov.get("clocks_applied") or []) if isinstance(c, dict)}
+    missing_domains = sorted(set(PHYSICAL_CLOCK_DOMAINS) - applied)
+    wns, tns = timing.get("worst_slack_ns"), timing.get("total_negative_slack_ns")
+    hw, ht = timing.get("worst_hold_slack_ns"), timing.get("total_negative_hold_slack_ns")
+    hold_ok = (
+        isinstance(hw, (int, float))
+        and isinstance(ht, (int, float))
+        and not is_sentinel(hw)
+        and hw >= 0
+        and ht >= 0
+    )
+    if timing.get("verdict") != "pass" or is_sentinel(wns) or pass_problem(wns, tns):
+        return "the setup verdict is not a constrained pass"
+    if timing.get("hold_verdict") != "pass" or not hold_ok:
+        return "the hold verdict is not a non-negative measurement"
+    if cov.get("timing_status") != "constrained":
+        return f"timing_status is {cov.get('timing_status')!r}, not 'constrained'"
+    if missing_domains:
+        return f"STA did not constrain clock domain(s) {missing_domains}"
+    if cc.get("unclocked_registers") != 0 or cc.get("unconstrained_endpoints") != 0:
+        return (
+            f"{cc.get('unclocked_registers')} unclocked register(s) and "
+            f"{cc.get('unconstrained_endpoints')} unconstrained endpoint(s) remain"
+        )
+    if cc.get("status") != "complete":
+        return f"constraint_completeness is {cc.get('status')!r}"
+    return None
+
+
+def check_physical(
+    meta: dict, path: Path, findings: Findings, committed: list[str] | None = None
+) -> None:
+    """Hold a `physical` record to its own committed envelopes.
+
+    Failed runs stay failed evidence (issue #117), so a `fail` verdict, a
+    dirty DRC or a power mismatch is not a finding here; what is, is a record
+    whose verdict, count or coverage figure differs from the envelope it
+    cites, or that claims more than the envelopes carry -- a pass on a
+    sentinel, an item-5 eligibility with a negative margin, a missing clock
+    domain, or a supply-to-signal pairing the LVS report does not have.
+    """
+    if meta.get("record_kind") != RECORD_KIND_PHYSICAL:
+        return
+    name = path.name
+    tag = "physical"
+    stages = meta.get("stages")
+    if not isinstance(stages, dict):
+        return  # reported by check_required_fields
+    committed = committed or []
+
+    # 10a. identity: the real top, its RTL, its committed netlist, a design claim.
+    design = meta.get("design") or {}
+    if design.get("hdl_toplevel") != PHYSICAL_TOP:
+        findings.add(tag, f"{name}: design.hdl_toplevel is {design.get('hdl_toplevel')!r}, not {PHYSICAL_TOP!r}")
+    if design.get("anchors_design_claim") is not True:
+        findings.add(
+            tag,
+            f"{name}: design.anchors_design_claim must be true -- this is the real top's "
+            "physical evidence, and declining the claim hides it",
+        )
+    inputs = meta.get("provenance", {}).get("inputs")
+    hashed = (
+        {e.get("path"): e.get("content_hash") for e in inputs if isinstance(e, dict)}
+        if isinstance(inputs, list)
+        else {}
+    )
+    on_disk = sorted(
+        p.relative_to(REPO_ROOT).as_posix() for p in (REPO_ROOT / "rtl").glob("usb_*.v")
+    )
+    sources = design.get("sources")
+    if sources != on_disk:
+        findings.add(
+            tag,
+            f"{name}: design.sources does not name exactly the rtl/usb_*.v in the tree "
+            f"(record: {sources}, tree: {on_disk}) -- a mismatched design identity",
+        )
+    for src in sources or []:
+        if src not in hashed:
+            findings.add(tag, f"{name}: source {src} is not in provenance.inputs (unhashed source)")
+    netlist = design.get("netlist") if isinstance(design.get("netlist"), dict) else {}
+    if netlist.get("path") != "design/netlist/usb_utmi_top.v":
+        findings.add(tag, f"{name}: design.netlist.path is {netlist.get('path')!r}, not the committed netlist")
+    elif netlist.get("path") not in hashed:
+        findings.add(tag, f"{name}: design.netlist.path is not in provenance.inputs (unhashed input)")
+    elif hashed.get(netlist.get("path")) != netlist.get("sha256"):
+        findings.add(
+            tag,
+            f"{name}: design.netlist.sha256 does not equal the netlist's provenance.inputs hash",
+        )
+
+    # 10b. every request and envelope is committed, hashed, and this corner's own.
+    artifacts = meta.get("provenance", {}).get("artifacts")
+    names = (
+        {Path(str(a.get("path", ""))).name for a in artifacts if isinstance(a, dict)}
+        if isinstance(artifacts, list)
+        else set()
+    )
+    missing = sorted(set(PHYSICAL_ENVELOPES + PHYSICAL_REQUESTS) - names)
+    if missing:
+        findings.add(tag, f"{name}: provenance.artifacts omits {missing}")
+    nominal = meta.get("corner") == NOMINAL_CORNER
+    if nominal:
+        absent = sorted(set(PHYSICAL_LAYOUT_COPIES + (PHYSICAL_ERC_REPORT,)) - {
+            str(a.get("path")) for a in (artifacts or []) if isinstance(a, dict)
+        })
+        if absent:
+            findings.add(
+                tag,
+                f"{name}: the nominal corner's record must cite {absent} -- the committed "
+                "layout copies and the ERC report are the evidence the lint re-reads",
+            )
+    else:
+        borrowed = sorted(
+            {
+                str(a.get("path"))
+                for a in (artifacts or [])
+                if isinstance(a, dict) and str(a.get("path", "")).startswith("layout/")
+            }
+        )
+        if borrowed:
+            findings.add(
+                tag,
+                f"{name}: a non-nominal record cites layout/ artifact(s) {borrowed}; only the "
+                "nominal corner's physical files are committed",
+            )
+    if isinstance(artifacts, list):
+        check_hashed_entries(artifacts, name, "artifacts", tag, findings)
+
+    # 10c. timing: every figure equals the gating STA envelope.
+    timing = meta.get("timing") or {}
+    cov = timing.get("coverage") or {}
+    sta = load_artifact(meta, "sta-report.json")
+    if sta is not None:
+        for key in (
+            "worst_slack_ns",
+            "total_negative_slack_ns",
+            "worst_hold_slack_ns",
+            "total_negative_hold_slack_ns",
+        ):
+            if timing.get(key) != sta.get(key):
+                findings.add(
+                    tag,
+                    f"{name}: timing.{key} is {timing.get(key)!r} but sta-report.json says "
+                    f"{sta.get(key)!r} -- the record must quote its envelope",
+                )
+        if cov.get("timing_status") != sta.get("timing_status"):
+            findings.add(
+                tag,
+                f"{name}: timing.coverage.timing_status is {cov.get('timing_status')!r} but "
+                f"sta-report.json says {sta.get('timing_status')!r}",
+            )
+        targets = (sta.get("clock_targets") or {}).get("clocks") or []
+        applied = [(c.get("port"), c.get("period_ns")) for c in targets if isinstance(c, dict)]
+        recorded = [(c.get("port"), c.get("period_ns")) for c in (cov.get("clocks_applied") or []) if isinstance(c, dict)]
+        if recorded != applied:
+            findings.add(
+                tag,
+                f"{name}: timing.coverage.clocks_applied is {cov.get('clocks_applied')!r} but "
+                f"sta-report.json applied {targets!r}",
+            )
+        cc = sta.get("constraint_completeness") or {}
+        rcc = cov.get("constraint_completeness") or {}
+        for key in ("unconstrained_endpoints", "unclocked_registers"):
+            if rcc.get(key) != (cc.get(key) or {}).get("count"):
+                findings.add(
+                    tag,
+                    f"{name}: timing.coverage.constraint_completeness.{key} is {rcc.get(key)!r} "
+                    f"but sta-report.json counts {(cc.get(key) or {}).get('count')!r}",
+                )
+        sta_stage = stages.get("sta") if isinstance(stages.get("sta"), dict) else {}
+        if sta_stage.get("timing_status") != sta.get("timing_status"):
+            findings.add(tag, f"{name}: stages.sta.timing_status differs from sta-report.json")
+    applied_ports = {c.get("port") for c in (cov.get("clocks_applied") or []) if isinstance(c, dict)}
+    undeclared = sorted(set(PHYSICAL_CLOCK_DOMAINS) - applied_ports)
+    if undeclared:
+        findings.add(
+            tag,
+            f"{name}: STA did not constrain clock domain(s) {undeclared} -- every register in "
+            "each declared domain must be timed before the corner reads as covered",
+        )
+    if timing.get("waiver") is not None or timing.get("verdict") == "waived":
+        findings.add(
+            tag,
+            f"{name}: a physical record carries no waiver -- the physical driver consults "
+            "none, and a negative margin is recorded, never waived into a pass",
+        )
+    hw, ht = timing.get("worst_hold_slack_ns"), timing.get("total_negative_hold_slack_ns")
+    hold_ok = (
+        isinstance(hw, (int, float))
+        and isinstance(ht, (int, float))
+        and not is_sentinel(hw)
+        and hw >= 0
+        and ht >= 0
+    )
+    if timing.get("hold_verdict") == "pass" and not hold_ok:
+        findings.add(tag, f"{name}: timing.hold_verdict is 'pass' but hold WNS/TNS is {hw}/{ht}")
+    if timing.get("hold_verdict") == "fail" and hold_ok:
+        findings.add(
+            tag,
+            f"{name}: timing.hold_verdict is 'fail' but hold WNS {hw} ns and TNS {ht} ns are "
+            "non-negative -- state the real verdict",
+        )
+    problem = physical_eligibility_problem(meta, committed)
+    if cov.get("corner_eligible") is True and problem:
+        findings.add(
+            tag,
+            f"{name}: timing.coverage.corner_eligible is true but {problem} -- a sentinel, a "
+            "coverage gap or a negative margin cannot become success",
+        )
+    if cov.get("corner_eligible") is False and problem is None:
+        findings.add(
+            tag,
+            f"{name}: timing.coverage.corner_eligible is false but every eligibility condition "
+            "holds -- the record understates its own evidence",
+        )
+    if cov.get("item_5_eligible") is True and (
+        cov.get("corner_eligible") is not True or sorted(meta.get("corner_matrix", {}).get("run") or []) != sorted(committed)
+    ):
+        findings.add(
+            tag,
+            f"{name}: timing.coverage.item_5_eligible is true but this corner is not eligible "
+            "or the run does not cover the whole committed matrix",
+        )
+
+    # 10d. place and route: the PDN echo and the clock roots are the envelope's.
+    par = load_artifact(meta, "place-and-route-report.json")
+    sp = stages.get("place_and_route") if isinstance(stages.get("place_and_route"), dict) else {}
+    if par is not None:
+        for key in ("status", "stage_reached", "power", "clock_roots"):
+            if sp.get(key) != par.get(key):
+                findings.add(
+                    tag,
+                    f"{name}: stages.place_and_route.{key} differs from place-and-route-report.json",
+                )
+    if (sp.get("power") or {}).get("pdn") is not True:
+        findings.add(
+            tag,
+            f"{name}: stages.place_and_route.power.pdn is not true -- the real top must be "
+            "built with the committed PDN, and a record without it is not the template's evidence",
+        )
+
+    # 10e. LVS: verdict, warnings and the supply-to-signal pairing are the envelope's.
+    lvs = load_artifact(meta, "lvs-report.json")
+    sl = stages.get("lvs") if isinstance(stages.get("lvs"), dict) else {}
+    if lvs is not None:
+        for key in ("status", "error_count"):
+            if sl.get(key) != lvs.get(key):
+                findings.add(tag, f"{name}: stages.lvs.{key} differs from lvs-report.json")
+        envelope_warnings = [m for m in (lvs.get("mismatches") or []) if m.get("severity") != "error"]
+        if len(sl.get("warnings_only_mismatches") or []) != len(envelope_warnings):
+            findings.add(
+                tag,
+                f"{name}: stages.lvs.warnings_only_mismatches lists {len(sl.get('warnings_only_mismatches') or [])} "
+                f"entr(ies) but lvs-report.json carries {len(envelope_warnings)} warning(s)",
+            )
+        if sl.get("supply_to_signal_pairings") != supply_to_signal_pairings(lvs):
+            findings.add(
+                tag,
+                f"{name}: stages.lvs.supply_to_signal_pairings is {sl.get('supply_to_signal_pairings')!r} "
+                f"but lvs-report.json carries {supply_to_signal_pairings(lvs)!r} -- the "
+                "VGND-to-signal artifact (#66, #69) is recorded or absent, never asserted",
+            )
+        env_power = lvs.get("power_connectivity") or {}
+        rec_power = sl.get("power_connectivity") if isinstance(sl.get("power_connectivity"), dict) else {}
+        if rec_power.get("status") != env_power.get("status") or rec_power.get(
+            "unchecked_expected_pins"
+        ) != env_power.get("unchecked_expected_pins"):
+            findings.add(
+                tag,
+                f"{name}: stages.lvs.power_connectivity differs from lvs-report.json's block",
+            )
+
+    # 10f. DRC: verdict, count and deck hash are the envelope's (the pinned deck
+    # and gap enumeration are `check_drc_deck`'s).
+    drc = load_artifact(meta, "drc-report.json")
+    sd = stages.get("drc") if isinstance(stages.get("drc"), dict) else {}
+    if drc is not None:
+        for key in ("status", "violation_count", "coverage"):
+            if sd.get(key) != drc.get(key):
+                findings.add(tag, f"{name}: stages.drc.{key} differs from drc-report.json")
+        env_hash = (drc.get("provenance") or {}).get("deck", {}).get("content_hash")
+        if (sd.get("deck") or {}).get("content_hash") != env_hash:
+            findings.add(tag, f"{name}: stages.drc.deck.content_hash differs from drc-report.json")
+
+    # 10g. the ERC supply read: once per run, on the nominal corner, quoted verbatim.
+    erc = stages.get("erc") if isinstance(stages.get("erc"), dict) else {}
+    if not nominal:
+        if erc.get("ran") is not False or not str(erc.get("reason", "")).strip():
+            findings.add(
+                tag,
+                f"{name}: a non-nominal record's stages.erc must be ran false with a reason "
+                "pointing at the nominal record's read",
+            )
+        return
+    if erc.get("ran") is not True:
+        findings.add(tag, f"{name}: the nominal corner's record must carry the ERC supply read")
+        return
+    report = load_artifact(meta, Path(PHYSICAL_ERC_REPORT).name)
+    if report is None:
+        findings.add(tag, f"{name}: {PHYSICAL_ERC_REPORT} is not a readable cited artifact")
+        return
+    ties_checked, ties_skipped, short_checked = _erc_lists(report)
+    expected = {
+        "erc_status": report.get("erc_status"),
+        "erc_finding_count": report.get("erc_finding_count"),
+        "supply_islands": {n.get("name"): n.get("matched_islands") for n in (report.get("nets") or [])},
+        "ties_checked": ties_checked,
+        "ties_skipped": ties_skipped,
+        "supply_short_checked": short_checked,
+        "connectivity_inapplicable": (report.get("erc_coverage") or {}).get("inapplicable") or [],
+    }
+    for key, value in expected.items():
+        if erc.get(key) != value:
+            findings.add(
+                tag,
+                f"{name}: stages.erc.{key} is {erc.get(key)!r} but {Path(PHYSICAL_ERC_REPORT).name} "
+                f"says {value!r}",
+            )
+    tally: dict[str, int] = {}
+    for gate in report.get("gates") or []:
+        v = gate.get("antenna_verdict")
+        tally[v] = tally.get(v, 0) + 1
+    antenna = erc.get("antenna") if isinstance(erc.get("antenna"), dict) else {}
+    if antenna.get("status") != report.get("status") or antenna.get("verdicts") != tally:
+        findings.add(
+            tag,
+            f"{name}: stages.erc.antenna must quote the report's status ({report.get('status')!r}) "
+            f"and verdict tally ({tally!r})",
+        )
+    gds_hash = (artifact_entry(meta, Path(PHYSICAL_LAYOUT_COPIES[0]).name) or {}).get("content_hash")
+    if erc.get("input_content_hash") != gds_hash:
+        findings.add(
+            tag,
+            f"{name}: stages.erc.input_content_hash ({erc.get('input_content_hash')!r}) is not the "
+            "committed layout/usb_utmi_top.gds hash this record cites -- the ERC report must "
+            "be the one run against the committed GDS",
+        )
+    if erc.get("spec_content_hash") != hashed.get(PHYSICAL_ERC_SPEC):
+        findings.add(
+            tag,
+            f"{name}: stages.erc.spec_content_hash does not equal the {PHYSICAL_ERC_SPEC} hash "
+            "in provenance.inputs",
+        )
+
+
+def check_supersession_kinds(parsed: list[tuple[Path, dict]], findings: Findings) -> None:
+    """`supersedes` stays within one record kind.
+
+    `utmi-top` holds synthesis-only and physical records side by side. A
+    physical record that named a synthesis-only one in `supersedes` would
+    exempt that standing synthesis record from freshness and read as its
+    replacement; the reverse would say a physical run was re-synthesized.
+    A target absent from this experiment is not this rule's finding.
+    """
+    by_id = {meta.get("record_id"): meta for _, meta in parsed if meta.get("record_id")}
+    for path, meta in parsed:
+        prior = meta.get("supersedes")
+        if not (isinstance(prior, str) and prior.strip()):
+            continue
+        target = by_id.get(prior.strip())
+        if target is None:
+            continue
+        if target.get("record_kind") != meta.get("record_kind"):
+            kind = meta.get("record_kind") or "full-flow"
+            other = target.get("record_kind") or "full-flow"
+            findings.add(
+                "physical" if kind == RECORD_KIND_PHYSICAL else "required-field",
+                f"{path.name}: a {kind} record supersedes {prior.strip()}, a {other} record -- "
+                "supersession stays within one record kind",
+            )
+
+
+def check_physical_synthesis_tie(parsed: list[tuple[Path, dict]], findings: Findings) -> None:
+    """A physical record's netlist is the one its standing synthesis record pinned."""
+    by_id = {meta.get("record_id"): meta for _, meta in parsed if meta.get("record_id")}
+    for path, meta in parsed:
+        if meta.get("record_kind") != RECORD_KIND_PHYSICAL:
+            continue
+        netlist = (meta.get("design") or {}).get("netlist") or {}
+        cited = netlist.get("synthesis_record")
+        if not (isinstance(cited, str) and cited.strip()):
+            findings.add("physical", f"{path.name}: design.netlist.synthesis_record names no record")
+            continue
+        target = by_id.get(cited.strip())
+        if target is None:
+            findings.add("physical", f"{path.name}: design.netlist.synthesis_record {cited!r} is not in this experiment")
+            continue
+        if target.get("record_kind") != RECORD_KIND_SYNTH_ONLY:
+            findings.add("physical", f"{path.name}: design.netlist.synthesis_record {cited!r} is not a synthesis-only record")
+            continue
+        pinned = (((target.get("stages") or {}).get("synthesize") or {}).get("netlist") or {}).get("sha256")
+        # The synthesis record writes a bare hex digest; the physical record
+        # the `sha256:`-prefixed form `sha256_file` returns.
+        bare = lambda v: str(v or "").removeprefix("sha256:")  # noqa: E731
+        if bare(pinned) != bare(netlist.get("sha256")):
+            findings.add(
+                "physical",
+                f"{path.name}: design.netlist.sha256 {netlist.get('sha256')!r} is not the netlist "
+                f"{cited!r} pinned ({pinned!r}) -- the physical evidence must describe the "
+                "synthesized netlist on record",
+            )
+
+
+def check_physical_item5(parsed: list[tuple[Path, dict]], committed: list[str], findings: Findings) -> None:
+    """`item_5_eligible` is a property of the whole run, never of one corner.
+
+    Records of one run share their id's `<stamp>-<sha>` prefix. A record that
+    claims eligibility while a sibling of the same run is not corner-eligible,
+    or while the run does not cover the committed matrix, overstates the run.
+    """
+    runs: dict[str, list[tuple[Path, dict]]] = {}
+    for path, meta in parsed:
+        if meta.get("record_kind") != RECORD_KIND_PHYSICAL or not isinstance(meta.get("record_id"), str):
+            continue
+        runs.setdefault(meta["record_id"].rsplit("-", 1)[0], []).append((path, meta))
+    for members in runs.values():
+        for path, meta in members:
+            cov = (meta.get("timing") or {}).get("coverage") or {}
+            if cov.get("item_5_eligible") is not True:
+                continue
+            if len(members) != len(committed) or sorted((meta.get("corner_matrix") or {}).get("run") or []) != sorted(committed):
+                findings.add(
+                    "physical",
+                    f"{path.name}: item_5_eligible is true but the run has {len(members)} record(s) "
+                    f"for {len(committed)} committed corner(s) -- item 5 needs six-corner coverage",
+                )
+            for _, other in members:
+                ocov = (other.get("timing") or {}).get("coverage") or {}
+                if ocov.get("corner_eligible") is not True:
+                    findings.add(
+                        "physical",
+                        f"{path.name}: item_5_eligible is true but {other.get('record_id')} of the "
+                        "same run is not corner-eligible",
+                    )
+
+
+# --------------------------------------------------------------------------
 # Rule 6 -- DRC deck pinning and gap enumeration
 # --------------------------------------------------------------------------
 def check_drc_deck(meta: dict, path: Path, coverage: dict, findings: Findings) -> None:
@@ -1719,8 +2348,17 @@ def check_requests(
 def check_corner_requests_agree(flow_dir: Path, corners: dict, findings: Findings) -> None:
     """Every request's `pdk.corner` must name a corner in the committed matrix."""
     committed = set(corners.get("committed", []))
-    for name in ("request-synth-utmi_stub.json", "request-par-utmi_stub.json",
-                 "request-sta-utmi_stub.json", "request-synth-usb_utmi_top.json"):
+    for name in (
+        "request-synth-utmi_stub.json",
+        "request-par-utmi_stub.json",
+        "request-sta-utmi_stub.json",
+        "request-synth-usb_utmi_top.json",
+        "request-par-usb_utmi_top.json",
+        "request-sta-usb_utmi_top.json",
+        "request-sta-clk_144-usb_utmi_top.json",
+        "request-sta-clk_utmi-usb_utmi_top.json",
+        "request-sta-cdc-usb_utmi_top.json",
+    ):
         path = flow_dir / name
         if not path.exists():
             continue
@@ -1812,6 +2450,9 @@ def lint_experiment(
 
     superseded = superseded_record_ids([meta for _, meta in parsed])
     check_netlist_delta_disclosure(parsed, findings)
+    check_supersession_kinds(parsed, findings)
+    check_physical_synthesis_tie(parsed, findings)
+    check_physical_item5(parsed, committed, findings)
     for message in find_chain_anomalies(parsed):
         findings.warn("chain", message)
 
@@ -1830,6 +2471,7 @@ def lint_experiment(
         check_drc_deck(meta, path, coverage, findings)
         check_synthesis_only(meta, path, findings, superseded)
         check_analog_layout(meta, path, findings, superseded)
+        check_physical(meta, path, findings, committed)
     return len(record_paths)
 
 

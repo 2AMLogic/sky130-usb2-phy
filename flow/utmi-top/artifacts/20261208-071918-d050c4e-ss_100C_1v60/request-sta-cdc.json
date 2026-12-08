@@ -1,0 +1,22 @@
+{
+  "schema": "klt.sta.request/1",
+  "def": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-117/flow/build/utmi-top-physical/ss_100C_1v60/.klt/place-and-route/usb_utmi_top.def",
+  "hdl_toplevel": "usb_utmi_top",
+  "pdk": {
+    "cell_library": "sky130_fd_sc_hd",
+    "corner": "ss_100C_1v60"
+  },
+  "constraints": {
+    "clocks": [
+      {
+        "port": "clk_144",
+        "period_ns": 6.944
+      },
+      {
+        "port": "clk_utmi",
+        "period_ns": 33.333
+      }
+    ]
+  },
+  "geometry_source": "routed"
+}
