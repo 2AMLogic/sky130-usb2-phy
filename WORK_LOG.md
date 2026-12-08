@@ -11,6 +11,13 @@ by the Guide triage agent. Newest entries first.
 
 ## Entries
 
+### 2026-12-08
+
+- **PR #559**: refactor(flow): share the synthesis request resolver across the UTMI drivers
+- **Issue #558** (closed): Share synthesis request resolution across the UTMI drivers
+- **PR #556**: feat(flow): real UTMI top six-corner physical evidence, two-clock STA coverage and physical record lint
+- **Issue #117** (closed): Real UTMI physical evidence: six-corner layout, DRC, LVS, ERC and timing coverage
+
 ### 2026-12-07
 
 - **PR #554**: refactor(flow): share PAR/STA/LVS request resolvers across UTMI drivers
