@@ -1856,3 +1856,324 @@ def test_find_chain_anomalies_is_pure_over_parsed_metas(tmp_path: Path):
         record("20261203-000000-ccc3333-tt_025C_1v80", second),
     ]
     assert check_records.find_chain_anomalies(linear) == []
+
+
+# --------------------------------------------------------------------------
+# Physical records of the real top (experiment `utmi-top`, issue #117)
+# --------------------------------------------------------------------------
+UTMI_TOP_REQUESTS = (
+    "request-synth-usb_utmi_top.json",
+    "request-par-usb_utmi_top.json",
+    "request-sta-usb_utmi_top.json",
+    "request-sta-clk_144-usb_utmi_top.json",
+    "request-sta-clk_utmi-usb_utmi_top.json",
+    "request-sta-cdc-usb_utmi_top.json",
+    "request-extract-usb_utmi_top.json",
+    "request-lvs-usb_utmi_top.json",
+    "request-drc-usb_utmi_top.json",
+)
+
+
+@pytest.fixture
+def phys_sandbox(sandbox: Path) -> Path:
+    """The `sandbox` plus every committed `utmi-top` record and request.
+
+    A physical record cites envelopes and `layout/` copies under the real repo
+    root, and the lint reads them from there (`check_hashed_entries`,
+    `load_artifact`), so the sandbox carries the records and their manifest
+    only; a test that wants a different envelope edits the RECORD, which is
+    exactly the fabrication the lint must catch.
+    """
+    for name in UTMI_TOP_REQUESTS:
+        shutil.copy2(FLOW_DIR / name, sandbox / name)
+    copy_utmi_top_records(sandbox, kinds={"synthesis-only", "physical"})
+    return sandbox
+
+
+def physical_records(sandbox: Path) -> list[Path]:
+    return sorted(
+        p for p in (sandbox / "utmi-top" / "records").glob("*.md")
+        if read_meta(p).get("record_kind") == "physical"
+    )
+
+
+def nominal_physical_record(sandbox: Path) -> Path:
+    for p in physical_records(sandbox):
+        if read_meta(p)["corner"] == "tt_025C_1v80":
+            return p
+    raise AssertionError("no committed physical record for the nominal corner")
+
+
+def mutate_phys(sandbox: Path, mutate, record: Path | None = None) -> check_records.Findings:
+    path = nominal_physical_record(sandbox) if record is None else record
+    meta = read_meta(path)
+    mutate(meta)
+    _, findings = edit_and_lint(sandbox, path, meta)
+    return findings
+
+
+def test_committed_physical_records_pass_the_lint(phys_sandbox: Path):
+    code, findings = run_lint(phys_sandbox)
+    assert code == 0, findings.items
+    records = physical_records(phys_sandbox)
+    assert sorted(read_meta(p)["corner"] for p in records) == sorted(
+        json.loads((FLOW_DIR / "corners.json").read_text())["committed"]
+    )
+
+
+def test_physical_record_anchors_the_real_design_and_its_synthesis_record(phys_sandbox: Path):
+    meta = read_meta(nominal_physical_record(phys_sandbox))
+    assert meta["design"]["anchors_design_claim"] is True
+    assert meta["design"]["hdl_toplevel"] == "usb_utmi_top"
+    assert meta["design"]["netlist"]["path"] == "design/netlist/usb_utmi_top.v"
+    synthesis = read_meta(phys_sandbox / "utmi-top" / "records" / f"{meta['design']['netlist']['synthesis_record']}.md")
+    assert synthesis["record_kind"] == "synthesis-only"
+    assert synthesis["stages"]["synthesize"]["netlist"]["sha256"].removeprefix("sha256:") == (
+        meta["design"]["netlist"]["sha256"].removeprefix("sha256:"))
+    assert meta["stages"]["erc"]["ran"] is True
+    assert meta["timing"]["coverage"]["clocks_applied"] == [
+        {"port": "clk_144", "period_ns": 6.944}, {"port": "clk_utmi", "period_ns": 33.333}]
+    for p in physical_records(phys_sandbox):
+        m = read_meta(p)
+        if m["corner"] != "tt_025C_1v80":
+            assert m["stages"]["erc"]["ran"] is False and m["stages"]["erc"]["reason"]
+
+
+@pytest.mark.parametrize(
+    "dotted",
+    [
+        "timing.hold_verdict",
+        "timing.coverage.clocks_applied",
+        "timing.coverage.constraint_completeness",
+        "timing.coverage.corner_eligible",
+        "timing.coverage.item_5_eligible",
+        "stages.place_and_route.power",
+        "stages.sta.timing_status",
+        "stages.sta_clk_utmi.worst_slack_ns",
+        "stages.sta_cdc.worst_slack_ns",
+        "stages.lvs.supply_to_signal_pairings",
+        "stages.erc.status",
+        "provenance.klt_version_by_stage",
+    ],
+)
+def test_physical_record_missing_a_field_fails(phys_sandbox: Path, dotted: str):
+    def drop(meta: dict):
+        node, parts = meta, dotted.split(".")
+        for part in parts[:-1]:
+            node = node[part]
+        del node[parts[-1]]
+
+    assert "required-field" in checks_in(mutate_phys(phys_sandbox, drop))
+
+
+def test_physical_record_declining_the_design_claim_fails(phys_sandbox: Path):
+    findings = mutate_phys(phys_sandbox, lambda m: m["design"].__setitem__("anchors_design_claim", False))
+    assert "physical" in checks_in(findings)
+    assert any("anchors_design_claim" in msg for _, msg in findings.items if _ == "physical")
+
+
+def test_physical_record_for_another_design_fails(phys_sandbox: Path):
+    def other(meta: dict):
+        meta["design"]["hdl_toplevel"] = "utmi_stub"
+        meta["design"]["sources"] = ["rtl/utmi_stub.v"]
+
+    findings = mutate_phys(phys_sandbox, other)
+    assert any("hdl_toplevel" in msg for msg in findings_msg(findings, "physical"))
+    assert any("design identity" in msg for msg in findings_msg(findings, "physical"))
+
+
+def findings_msg(findings: check_records.Findings, check: str) -> list[str]:
+    return [msg for tag, msg in findings.items if tag == check]
+
+
+def test_physical_timing_number_differing_from_the_envelope_fails(phys_sandbox: Path):
+    for dotted, value in (
+        (("timing", "worst_slack_ns"), 99.0),
+        (("timing", "worst_hold_slack_ns"), 99.0),
+        (("timing", "coverage", "timing_status"), "unconstrained"),
+        (("timing", "coverage", "constraint_completeness"), {
+            "status": "complete", "unconstrained_endpoints": 0, "unclocked_registers": 0,
+            "unconstrained_endpoint_sample": [], "unclocked_register_sample": []}),
+    ):
+        def set_value(meta: dict, dotted=dotted, value=value):
+            node = meta
+            for part in dotted[:-1]:
+                node = node[part]
+            node[dotted[-1]] = value
+
+        assert findings_msg(mutate_phys(phys_sandbox, set_value), "physical"), dotted
+
+
+def test_physical_falsely_passing_unconstrained_timing_fails(phys_sandbox: Path):
+    def fake_pass(meta: dict):
+        meta["timing"]["worst_slack_ns"] = 1e39
+        meta["timing"]["total_negative_slack_ns"] = 0.0
+        meta["timing"]["verdict"] = "pass"
+
+    checks = checks_in(mutate_phys(phys_sandbox, fake_pass))
+    assert "timing-gate" in checks and "physical" in checks
+
+
+def test_physical_record_dropping_a_clock_domain_fails(phys_sandbox: Path):
+    def one_clock(meta: dict):
+        meta["timing"]["coverage"]["clocks_applied"] = [{"port": "clk_144", "period_ns": 6.944}]
+
+    assert any("clk_utmi" in msg for msg in findings_msg(mutate_phys(phys_sandbox, one_clock), "physical"))
+
+
+def test_physical_item5_eligibility_cannot_be_asserted(phys_sandbox: Path):
+    assert any(
+        "corner_eligible" in msg
+        for msg in findings_msg(mutate_phys(phys_sandbox, lambda m: m["timing"]["coverage"].__setitem__("corner_eligible", True)), "physical")
+    )
+    assert any(
+        "item_5_eligible" in msg
+        for msg in findings_msg(mutate_phys(phys_sandbox, lambda m: m["timing"]["coverage"].__setitem__("item_5_eligible", True)), "physical")
+    )
+def test_physical_record_understating_a_complete_corner_fails(phys_sandbox: Path):
+    """A pass on both verdicts with complete coverage must say it is eligible."""
+    def complete(meta: dict):
+        cov = meta["timing"]["coverage"]
+        cov["constraint_completeness"] = {
+            "status": "complete", "unconstrained_endpoints": 0, "unclocked_registers": 0,
+            "unconstrained_endpoint_sample": [], "unclocked_register_sample": []}
+        cov["corner_eligible"] = False
+        cov["item_5_eligible"] = False
+
+    meta = read_meta(nominal_physical_record(phys_sandbox))
+    if meta["timing"]["verdict"] != "pass" or meta["timing"]["hold_verdict"] != "pass":
+        pytest.skip("the committed nominal corner does not pass both verdicts")
+    assert any("understates" in msg for msg in findings_msg(mutate_phys(phys_sandbox, complete), "physical"))
+
+
+def test_physical_hold_verdict_must_match_the_numbers(phys_sandbox: Path):
+    meta = read_meta(nominal_physical_record(phys_sandbox))
+    if meta["timing"]["hold_verdict"] != "pass":
+        pytest.skip("the committed nominal record does not pass hold")
+    assert any(
+        "state the real verdict" in msg
+        for msg in findings_msg(mutate_phys(phys_sandbox, lambda m: m["timing"].__setitem__("hold_verdict", "fail")), "physical")
+    )
+
+
+def test_physical_lvs_pairings_cannot_be_asserted(phys_sandbox: Path):
+    def invent(meta: dict):
+        meta["stages"]["lvs"]["supply_to_signal_pairings"] = [
+            {"layout": "VGND", "reference": "TXREADY", "pin": True}]
+
+    assert any("supply_to_signal_pairings" in msg for msg in findings_msg(mutate_phys(phys_sandbox, invent), "physical"))
+
+
+def test_physical_waiver_is_refused(phys_sandbox: Path):
+    def waive(meta: dict):
+        meta["timing"]["waiver"] = {"reason": "r", "author": "a", "date": "2026-12-08"}
+        meta["timing"]["verdict"] = "waived"
+
+    assert any("waiver" in msg for msg in findings_msg(mutate_phys(phys_sandbox, waive), "physical"))
+
+
+def test_physical_record_omitting_an_envelope_fails(phys_sandbox: Path):
+    def drop(meta: dict):
+        meta["provenance"]["artifacts"] = [
+            a for a in meta["provenance"]["artifacts"] if not a["path"].endswith("/sta-cdc-report.json")
+        ]
+
+    assert any("sta-cdc-report.json" in msg for msg in findings_msg(mutate_phys(phys_sandbox, drop), "physical"))
+
+
+def test_physical_non_nominal_record_cannot_cite_layout_artifacts(phys_sandbox: Path):
+    non_nominal = next(p for p in physical_records(phys_sandbox) if read_meta(p)["corner"] != "tt_025C_1v80")
+    meta = read_meta(non_nominal)
+    gds = next(a for a in read_meta(nominal_physical_record(phys_sandbox))["provenance"]["artifacts"]
+               if a["path"].endswith("/usb_utmi_top.gds"))
+
+    def borrow(m: dict):
+        m["provenance"]["artifacts"].append(gds)
+
+    assert any("non-nominal" in msg for msg in findings_msg(mutate_phys(phys_sandbox, borrow, non_nominal), "physical"))
+    assert any("nominal" in msg for msg in findings_msg(
+        mutate_phys(phys_sandbox, lambda m: m["stages"]["erc"].__setitem__("ran", False)), "physical"))
+
+
+def test_physical_erc_block_must_quote_the_report(phys_sandbox: Path):
+    def wrong(meta: dict):
+        meta["stages"]["erc"]["erc_status"] = "violations"
+        meta["stages"]["erc"]["supply_islands"] = {"VPWR": 2, "VGND": 1}
+        meta["stages"]["erc"]["input_content_hash"] = "sha256:not-the-gds"
+
+    messages = findings_msg(mutate_phys(phys_sandbox, wrong), "physical")
+    assert sum("erc_status" in m for m in messages) == 1
+    assert sum("supply_islands" in m for m in messages) == 1
+    assert sum("input_content_hash" in m for m in messages) == 1
+
+
+def test_physical_superseding_a_synthesis_record_fails(phys_sandbox: Path):
+    synthesis = read_meta(nominal_physical_record(phys_sandbox))["design"]["netlist"]["synthesis_record"]
+    findings = mutate_phys(phys_sandbox, lambda m: m.__setitem__("supersedes", synthesis))
+    assert any("supersession stays within one record kind" in msg for msg in findings_msg(findings, "physical"))
+
+    synth_path = phys_sandbox / "utmi-top" / "records" / f"{synthesis}.md"
+    physical_id = read_meta(nominal_physical_record(phys_sandbox))["record_id"]
+    findings = mutate_phys(phys_sandbox, lambda m: m.__setitem__("supersedes", physical_id), synth_path)
+    assert any("supersession stays within one record kind" in msg for msg in findings_msg(findings, "required-field"))
+
+
+def test_physical_netlist_must_be_the_one_the_synthesis_record_pinned(phys_sandbox: Path):
+    def foreign(meta: dict):
+        meta["design"]["netlist"]["sha256"] = "sha256:deadbeef"
+        for entry in meta["provenance"]["inputs"]:
+            if entry["path"] == "design/netlist/usb_utmi_top.v":
+                entry["content_hash"] = "sha256:deadbeef"
+
+    assert any("pinned" in msg for msg in findings_msg(mutate_phys(phys_sandbox, foreign), "physical"))
+    assert any(
+        "names no record" in msg
+        for msg in findings_msg(mutate_phys(phys_sandbox, lambda m: m["design"]["netlist"].__setitem__("synthesis_record", None)), "physical")
+    )
+
+
+def test_item5_needs_every_corner_of_the_run(tmp_path: Path):
+    committed = ["a", "b", "c"]
+    def record(corner: str, corner_eligible: bool, item5: bool, run=None) -> tuple[Path, dict]:
+        meta = {"record_kind": "physical", "record_id": f"20261208-000000-abc0000-{corner}",
+                "corner_matrix": {"run": run or committed},
+                "timing": {"coverage": {"corner_eligible": corner_eligible, "item_5_eligible": item5}}}
+        return tmp_path / f"{corner}.md", meta
+
+    findings = check_records.Findings()
+    check_records.check_physical_item5([record("a", True, True), record("b", True, False), record("c", True, False)],
+                                       committed, findings)
+    assert not findings.items
+    findings = check_records.Findings()
+    check_records.check_physical_item5([record("a", False, True), record("b", True, False), record("c", True, False)],
+                                       committed, findings)
+    assert any("abc0000-a" in msg and "is not corner-eligible" in msg for _, msg in findings.items)
+    findings = check_records.Findings()
+    check_records.check_physical_item5([record("a", True, True), record("b", True, False)],
+                                       committed, findings)
+    assert any("2 record(s) for 3 committed" in msg for _, msg in findings.items)
+
+
+def test_a_failed_physical_corner_is_evidence_not_a_finding(tmp_path: Path):
+    failed = {"record_kind": "physical", "timing": {"verdict": "fail", "worst_slack_ns": -1.15,
+                                                     "total_negative_slack_ns": -13.9, "waiver": None}}
+    findings = check_records.Findings()
+    check_records.check_timing_gate(failed, tmp_path / "r.md", findings)
+    assert not findings.items
+    failed.pop("record_kind")
+    check_records.check_timing_gate(failed, tmp_path / "r.md", findings)
+    assert "timing-gate" in checks_in(findings)
+
+
+def test_synthesis_and_physical_tips_of_one_corner_do_not_fork():
+    def record(record_id: str, kind) -> tuple[Path, dict]:
+        return Path(f"{record_id}.md"), {"record_id": record_id, "record_kind": kind, "supersedes": None}
+
+    assert check_records.find_chain_anomalies([
+        record("20261208-000000-abc0000-tt_025C_1v80", "synthesis-only"),
+        record("20261208-000000-abc0000-tt_025C_1v80", "physical"),
+    ]) == []
+    assert len(check_records.find_chain_anomalies([
+        record("20261208-000000-abc0000-tt_025C_1v80", "physical"),
+        record("20261208-000001-abc0000-tt_025C_1v80", "physical"),
+    ])) == 1

@@ -350,6 +350,7 @@ def test_erc_gates(tmp_path):
 # ERC needs the committed spec and GDS
 # --------------------------------------------------------------------------
 def test_erc_refuses_without_the_committed_spec_or_gds(tmp_path, monkeypatch):
+    monkeypatch.setattr(rp, "LAYOUT_DIR", tmp_path)
     monkeypatch.setattr(rp, "ERC_SPEC", tmp_path / "missing.json")
     with pytest.raises(run_flow.StageError, match="ERC supply spec missing"):
         rp.run_erc({}, fake_runner())
@@ -511,3 +512,23 @@ def test_supersedes_only_physical_records(tmp_path):
         "20261208-000000-abc0000-tt_025C_1v80")
     assert rp.latest_physical_record_for_corner(records, "ss_n40C_1v60") is None
     assert rp.standing_synthesis_record(records) == "20261207-062115-bc42d86-tt_025C_1v80"
+
+
+def test_records_from_build_refuses_an_incomplete_or_foreign_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(rp, "BUILD_ROOT", tmp_path)
+    assert rp.summaries_from_build(["tt_025C_1v80"]) is None  # nothing ran
+    (tmp_path / "tt_025C_1v80").mkdir()
+    summary = tmp_path / "tt_025C_1v80" / "summary.json"
+    summary.write_text(json.dumps({"git_revision": run_flow.git_revision(),
+                                   "input_netlist_sha256": "sha256:not-the-netlist", "stage_error": None}))
+    assert rp.summaries_from_build(["tt_025C_1v80"]) is None  # another netlist
+    summary.write_text(json.dumps({"git_revision": "other", "stage_error": None}))
+    assert rp.summaries_from_build(["tt_025C_1v80"]) is None  # another HEAD
+    summary.write_text(json.dumps({"git_revision": run_flow.git_revision(),
+                                   "input_netlist_sha256": run_flow.sha256_file(rp.NETLIST),
+                                   "stage_error": "drc blew up"}))
+    assert rp.summaries_from_build(["tt_025C_1v80"]) is None  # failed run
+    summary.write_text(json.dumps({"git_revision": run_flow.git_revision(),
+                                   "input_netlist_sha256": run_flow.sha256_file(rp.NETLIST),
+                                   "stage_error": None}))
+    assert rp.summaries_from_build(["tt_025C_1v80"]) is None  # envelopes missing
