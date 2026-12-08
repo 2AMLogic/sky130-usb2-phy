@@ -469,6 +469,15 @@ says, and no more:
   row moves off `NO EVIDENCE` on synthesis alone, and nothing here is cited by
   the signoff manifest (see item 1 in [`signoff/README.md`](../signoff/README.md)).
 
+**Signoff citations of the routed top (#118).** The T1 report cites the routed
+`usb_utmi_top` physical record `20261208-071918-d050c4e-tt_025C_1v80` for the
+digital partition's items 3 (DRC), 4 (LVS) and 11 (power delivery, structural),
+each re-hashed against the committed `layout/usb_utmi_top.*` artifacts by
+`signoff/check.py`. Item 5 (digital) is deliberately uncited: no corner's
+`timing.coverage.item_5_eligible` is true (the I/O ports carry no ratified
+timing budget, klayout-tools#1865, and `ss_n40C_1v60` fails hold, #557). None
+of these citations is a §6 row result.
+
 The gap that would give the digital side of §6-08/§6-13/§6-16 row evidence
 (§6-08 has analog-side schematic-level evidence, §2) is still the
 physical flow for `usb_utmi_top` under this experiment slug (follow-on issue

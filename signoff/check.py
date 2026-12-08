@@ -924,6 +924,163 @@ def check_item2_digital(manifest: dict, root: Path | None = None) -> bool:
         )
     return not bad
 
+# Digital physical citations (items 3, 4, 11; issue #118). Each cites the real
+# usb_utmi_top flow's own native envelope, from the latest `physical` record of
+# the nominal corner (DRC, LVS, ERC and the routed stream are corner-independent;
+# the record names the run that wrote them). The grader reads these envelopes'
+# recorded hashes but opens none of the artifacts behind them (`input_verified`
+# is null for drc/lvs), so check_digital_native re-hashes each committed input.
+DIGITAL_DIR = "flow/utmi-top/artifacts"
+DIGITAL_STREAM = ITEM2_DIGITAL_STREAM
+DIGITAL_EXTRACTED = "layout/usb_utmi_top.extracted.spice"
+DIGITAL_ASBUILT = "layout/usb_utmi_top.asbuilt.v"
+DIGITAL_NETLIST = "design/netlist/usb_utmi_top.v"
+DIGITAL_ERC = "layout/erc-supply-report-usb_utmi_top.json"
+DIGITAL_KINDS = {
+    "drc": "drc-report.json",
+    "lvs": "lvs-report.json",
+    "par": "place-and-route-report.json",
+}
+DIGITAL_CITATIONS = {
+    "3.digital": ("drc",),
+    "4.digital": ("lvs",),
+    "11.digital": ("erc", "lvs", "par"),
+}
+
+
+def _digital_recorded_inputs(kind: str, envelope: dict) -> list[tuple[str, str | None]]:
+    """(committed repo path, hash the envelope recorded) for each input artifact."""
+    pinned = ((envelope.get("provenance") or {}).get("input") or {}).get("content_hash")
+    if kind in ("drc", "erc"):
+        return [(DIGITAL_STREAM, pinned)]
+    if kind == "par":
+        return [(DIGITAL_NETLIST, pinned)]
+    env = envelope.get("environment") or {}
+    return [
+        (DIGITAL_EXTRACTED, "sha256:" + str(env.get("layout_sha256"))),
+        (DIGITAL_ASBUILT, "sha256:" + str(env.get("reference_sha256"))),
+    ]
+
+
+def _cited_files(cited) -> list[str]:
+    """Every `file` named by a manifest entry (object, list, or item 11's nested lists)."""
+    if isinstance(cited, dict):
+        return [str(cited.get("file", ""))]
+    if isinstance(cited, list):
+        return [f for part in cited for f in _cited_files(part)]
+    return []
+
+
+def check_digital_native(manifest: dict, root: Path | None = None) -> bool:
+    """The digital item 3, 4 and 11 citations still bind the committed tree.
+
+    Each cited envelope must be the real top's own (never the stub's, never an
+    analog leaf's), must come from the latest `physical` record of the nominal
+    corner, must be byte-identical to the artifact that record lists, and the
+    committed layout/netlist artifacts it was computed from must still hash as
+    it recorded -- matching manifest and envelope hashes alone prove nothing
+    about the artifact behind them. Items 4 and 11 must cite one LVS report.
+    Item 5 (digital) may be cited only when the record's corner set is eligible.
+    """
+    root = root or REPO_ROOT
+    evidence = manifest["evidence"]
+    bad = False
+    records = []
+    for path in (root / ITEM2_RECORDS).glob(f"*-{ITEM2_NOMINAL_CORNER}.md"):
+        try:
+            meta = _record_meta(path)
+        except (OSError, ValueError):
+            continue
+        if meta.get("record_kind") == ITEM2_RECORD_KIND and meta.get("corner") == ITEM2_NOMINAL_CORNER:
+            records.append((path.stem, meta))
+    if not records:
+        fail(f"digital citations: no {ITEM2_RECORD_KIND} record of {ITEM2_NOMINAL_CORNER} under {ITEM2_RECORDS}")
+        return False
+    latest, meta = sorted(records, key=lambda item: item[0])[-1]
+    recorded = {
+        entry.get("path"): entry.get("content_hash")
+        for entry in (meta.get("provenance") or {}).get("artifacts") or []
+    }
+    expected = {kind: f"{DIGITAL_DIR}/{latest}/{name}" for kind, name in DIGITAL_KINDS.items()}
+    expected["erc"] = DIGITAL_ERC
+    lvs_cited: dict[str, str] = {}
+    for key, kinds in DIGITAL_CITATIONS.items():
+        cited = evidence.get(key)
+        if isinstance(cited, dict):
+            cited = [cited]
+        if (
+            not isinstance(cited, list)
+            or len(cited) != len(kinds)
+            or not all(isinstance(c, dict) for c in cited)
+        ):
+            fail(f"{key}: must cite exactly the {len(kinds)} native envelope(s) {list(kinds)}")
+            bad = True
+            continue
+        by_file = {c.get("file"): c for c in cited}
+        for kind in kinds:
+            rel = expected[kind]
+            cite = by_file.get(rel)
+            if cite is None:
+                fail(
+                    f"{key}: must cite {rel} (the {kind} envelope of the latest "
+                    f"{ITEM2_NOMINAL_CORNER} physical record {latest}); cited {sorted(map(str, by_file))}"
+                )
+                bad = True
+                continue
+            if kind == "lvs":
+                lvs_cited[key] = rel
+            try:
+                envelope = json.loads((root / rel).read_text())
+            except (OSError, ValueError) as exc:
+                fail(f"{rel}: unreadable ({exc})")
+                bad = True
+                continue
+            pinned = ((envelope.get("provenance") or {}).get("input") or {}).get("content_hash")
+            if cite.get("content_hash") != pinned:
+                fail(f"{key}: manifest pins {cite.get('content_hash')} but {rel} records {pinned}")
+                bad = True
+            if recorded.get(rel) != sha256_file(root / rel):
+                fail(
+                    f"{key}: {rel} is not the envelope {latest} wrote (record lists "
+                    f"{recorded.get(rel)}); cite the latest record's own output"
+                )
+                bad = True
+            for src, want in _digital_recorded_inputs(kind, envelope):
+                src_path = root / src
+                if not src_path.is_file():
+                    fail(f"{rel}: input {src} does not exist")
+                    bad = True
+                elif sha256_file(src_path) != want:
+                    fail(
+                        f"{rel}: its input {src} changed since the envelope was produced "
+                        f"(recorded {want}); the citation is stale.\n"
+                        "     Re-run flow/run_physical_utmi_top.py (records are append-only), "
+                        "then cite the new run."
+                    )
+                    bad = True
+    if len(set(lvs_cited.values())) > 1:
+        fail(f"4.digital and 11.digital must cite the same LVS report: {sorted(lvs_cited.values())}")
+        bad = True
+    for key, cited in evidence.items():
+        files = _cited_files(cited)
+        if key.endswith(".digital") and any("analog-layout-" in f or "utmi_stub" in f for f in files):
+            fail(f"{key}: cites an analog leaf or stub artifact; digital rows cite the real top only")
+            bad = True
+        if key.endswith(".analog") and any(f.startswith("flow/utmi-top/") for f in files):
+            fail(f"{key}: cites a digital-partition artifact")
+            bad = True
+    coverage = (meta.get("timing") or {}).get("coverage") or {}
+    if "5.digital" in evidence and coverage.get("item_5_eligible") is not True:
+        fail(
+            f"5.digital: cited, but {latest} reports timing.coverage.item_5_eligible != true "
+            "(constraint completeness and every corner's timing must hold); leave it uncited"
+        )
+        bad = True
+    if not bad:
+        print(f"ok   digital items 3, 4, 11: {latest}'s envelopes re-hash their layout and netlist inputs")
+    return not bad
+
+
 def run_grader() -> tuple[str, dict, bool]:
     argv = [
         "klt",
@@ -1679,6 +1836,7 @@ def run_rehash_checks(manifest: dict) -> bool:
     ok = check_item5_analog(manifest) and ok
     ok = check_attested(manifest) and ok
     ok = check_item2_digital(manifest) and ok
+    ok = check_digital_native(manifest) and ok
     ok = check_native_citations(manifest) and ok
     return ok
 
