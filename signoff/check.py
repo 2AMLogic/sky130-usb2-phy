@@ -100,8 +100,9 @@ CHARACTERIZATION_ENVELOPE = "signoff/evidence/characterization-report.json"
 # Artifact-anchored citations (klayout-tools#2718): T1 item -> (inventory,
 # envelope, what the envelope attests). The inventory is the single audited
 # artifact the envelope pins; its members are re-hashed by
-# check_inventory_members. Item 1 (digital and analog) is not here: its envelope is
-# produced by `klt signoff --attest` (see ATTESTED), not rewritten by --regen.
+# check_inventory_members. Item 1 (digital and analog) and item 2 (digital)
+# are not here: their envelopes are produced by `klt signoff --attest` (see
+# ATTESTED and ITEM2_DIGITAL), not rewritten by --regen.
 ANCHORED = {
     "2.analog": (
         "signoff/inventory/item-2-analog-layout.json",
@@ -171,6 +172,25 @@ ATTESTED = {
         "signoff/evidence/item-1-analog-sources.json",
     ),
 }
+
+# Item 2 (digital): the routed usb_utmi_top stream, attested from the stream
+# itself by `klt signoff --attest 2 --input` (klayout-tools#4188) with the
+# place-and-route flow's inputs declared in the inventory (#5724) and a
+# regeneration claim (#2887). The envelope binds the whole input set -- the
+# stream and each declared input, role-tagged -- by a set digest, and the
+# grader both re-hashes that set and grades the claim against the digest.
+# check_item2_digital re-hashes the set grader-free and binds the stream to
+# the latest physical record of the nominal corner, the run that wrote it.
+# --regen does not rewrite this envelope either: re-attest (signoff/README.md).
+ITEM2_DIGITAL_KEY = "2.digital"
+ITEM2_DIGITAL = (
+    "signoff/inventory/item-2-digital-layout.json",
+    "signoff/evidence/item-2-digital-layout.json",
+)
+ITEM2_DIGITAL_STREAM = "layout/usb_utmi_top.gds"
+ITEM2_RECORDS = "flow/utmi-top/records"
+ITEM2_NOMINAL_CORNER = "tt_025C_1v80"
+ITEM2_RECORD_KIND = "physical"
 
 # `klt signoff --manifest` exit codes that mean "the grader ran": 0 is
 # tier T1, 3 is "ran fine, at least one item unmet". Anything else is a
@@ -276,7 +296,9 @@ def check_generic_envelopes(manifest: dict) -> bool:
     for item_id, entry in manifest["evidence"].items():
         if isinstance(entry, dict) and entry.get("file"):
             manifest_pins[str(entry["file"])] = entry.get("content_hash")
-    attested = {envelope for _, envelope in ATTESTED.values()}
+    # check_attested and check_item2_digital verify the whole input set and
+    # the manifest pin of the envelope `klt signoff --attest` produced.
+    attested = {envelope for _, envelope in ATTESTED.values()} | {ITEM2_DIGITAL[1]}
     for path in sorted(EVIDENCE_DIR.glob("*.json")):
         rel = path.relative_to(REPO_ROOT)
         if str(rel) in attested:
@@ -697,7 +719,7 @@ def check_item9_complete(root: Path | None = None) -> bool:
 
 
 def check_anchored_envelopes(manifest: dict) -> bool:
-    """Items 9/10 envelopes declare their item and bind their inventory."""
+    """Every anchored envelope declares its item and binds its inventory."""
     ok = True
     for item_id, (inventory, envelope_rel, _claim) in ANCHORED.items():
         try:
@@ -719,6 +741,188 @@ def check_anchored_envelopes(manifest: dict) -> bool:
             ok = False
     return ok
 
+
+def _record_meta(path: Path) -> dict:
+    """The JSON block of a flow record's `<!-- record-meta ... -->` header."""
+    text = path.read_text(encoding="utf-8")
+    start = text.index("<!-- record-meta") + len("<!-- record-meta")
+    return json.loads(text[start : text.index("-->", start)])
+
+
+def _set_digest(members: dict[str, str]) -> str:
+    """The pin `klt signoff` takes for a repo-local input set.
+
+    klt hashes the UTF-8 sha256sum lines in path order; check_attested builds
+    the same pin inline for item 1.
+    """
+    lines = "".join(
+        f"{digest.removeprefix('sha256:')}  {rel}\n"
+        for rel, digest in sorted(members.items())
+    )
+    return "sha256:" + hashlib.sha256(lines.encode()).hexdigest()
+
+
+def check_item2_digital(manifest: dict, root: Path | None = None) -> bool:
+    """The item-2 digital stream attestation still binds the tree.
+
+    The cited envelope is produced by `klt signoff --attest 2 --input
+    layout/usb_utmi_top.gds` with the flow's inputs declared: it binds the
+    stream and every declared input (the gate-level netlist, the P&R request
+    and the driver) by hash under one set digest, and claims a regeneration.
+    This re-hashes every bound member against what the envelope recorded and
+    requires the set digest to be what both the envelope and the manifest pin
+    -- the grader-free form of what `klt signoff` re-hashes at grading time.
+
+    Two bindings the grader cannot make are checked here. The claim's
+    `generator` must name a bound input, so the command the stream is said to
+    regenerate by is the committed driver whose bytes are pinned. And the
+    stream must be the one the latest physical record of the nominal corner
+    wrote (`provenance.artifacts`): the flow record is the append-only
+    evidence of the producing run, so a re-run that minted a new record and
+    replaced layout/usb_utmi_top.gds fails here until the stream is
+    re-attested from a fresh regeneration.
+    """
+    root = root or REPO_ROOT
+    inventory_rel, envelope_rel = ITEM2_DIGITAL
+    refresh = (
+        f"     With klt {GRADER_PACKAGE_VERSION} on PATH, re-attest after re-running "
+        f"the generator (signoff/README.md, \"Refresh the item 2 digital attestation\"):\n"
+        f"       klt signoff --attest 2 --input {ITEM2_DIGITAL_STREAM} "
+        f"--inventory {inventory_rel} --generator <command> "
+        "--regenerated-hash <set digest> -o " + envelope_rel
+    )
+    try:
+        envelope = json.loads((root / envelope_rel).read_text())
+    except (OSError, ValueError) as exc:
+        fail(f"{envelope_rel}: unreadable ({exc})")
+        return False
+    provenance = envelope.get("provenance") or {}
+    binding = provenance.get("input") or {}
+    attestation = envelope.get("attestation") or {}
+    claim = provenance.get("regeneration") or {}
+    members = binding.get("paths")
+    generator = claim.get("generator")
+    bad = False
+    if (
+        envelope.get("kind") != "generic"
+        or envelope.get("t1_item") != 2
+        or envelope.get("status") != "pass"
+        or envelope.get("source") != ITEM2_DIGITAL_STREAM
+        or attestation.get("producer") != "klt signoff --attest"
+        or not attestation.get("check_count")
+        or not isinstance(members, list)
+        or not members
+        or not isinstance(binding.get("content_hash"), str)
+    ):
+        fail(f"{envelope_rel}: not a passing item-2 stream attestation\n{refresh}")
+        return False
+    for check in attestation.get("checks", []):
+        if not check.get("passed"):
+            fail(f"{envelope_rel}: attestation check {check.get('check')} did not pass")
+            bad = True
+    bound: dict[str, str] = {}
+    streams: list[str] = []
+    for member in members:
+        rel = _repo_rel(member.get("path"))
+        path = root / rel if rel else None
+        if path is None or not path.is_file():
+            fail(f"{envelope_rel}: bound input {member.get('path')!r} does not exist")
+            bad = True
+            continue
+        actual = sha256_file(path)
+        bound[rel] = actual
+        if actual != member.get("content_hash"):
+            fail(
+                f"{envelope_rel}: bound input {rel} changed since the stream was "
+                f"attested (recorded {member.get('content_hash')}).\n{refresh}"
+            )
+            bad = True
+        if member.get("role") == "stream":
+            streams.append(rel)
+    pin = _set_digest(bound)
+    citation = manifest["evidence"].get(ITEM2_DIGITAL_KEY)
+    if (
+        binding.get("content_hash") != pin
+        or not isinstance(citation, dict)
+        or citation.get("file") != envelope_rel
+        or citation.get("content_hash") != pin
+    ):
+        fail(
+            f"{ITEM2_DIGITAL_KEY}: {envelope_rel} and its manifest citation must pin "
+            f"the attested input set ({pin}).\n{refresh}"
+        )
+        bad = True
+    if streams != [ITEM2_DIGITAL_STREAM]:
+        fail(
+            f"{envelope_rel}: must bind exactly one stream, "
+            f"{ITEM2_DIGITAL_STREAM} (got {streams})"
+        )
+        bad = True
+    pinned_inventory = attestation.get("inventory") or {}
+    inventory_path = root / (_repo_rel(pinned_inventory.get("path")) or "")
+    if (
+        _repo_rel(pinned_inventory.get("path")) != inventory_rel
+        or not inventory_path.is_file()
+        or sha256_file(inventory_path) != pinned_inventory.get("content_hash")
+    ):
+        fail(f"{envelope_rel}: must bind {inventory_rel} at its current hash.\n{refresh}")
+        bad = True
+    if not isinstance(generator, str) or not generator.strip():
+        fail(f"{envelope_rel}: carries no regeneration claim.\n{refresh}")
+        bad = True
+    elif not any(rel in generator for rel in bound if rel != ITEM2_DIGITAL_STREAM):
+        fail(
+            f"{envelope_rel}: the regeneration claim names no bound input -- the "
+            f"generator {generator!r} is not the committed flow the stream is pinned to"
+        )
+        bad = True
+    if claim and claim.get("regenerated_hash") != binding.get("content_hash"):
+        # What the grader renders stale_artifact: the claimed regeneration is
+        # not the bytes the envelope binds.
+        fail(
+            f"{envelope_rel}: the regeneration claim hashes to "
+            f"{claim.get('regenerated_hash')} but the bound set is "
+            f"{binding.get('content_hash')}: the stream is not what the re-run "
+            "produced. Regenerate, commit, then re-attest."
+        )
+        bad = True
+    stream_hash = bound.get(ITEM2_DIGITAL_STREAM)
+    records = []
+    for path in (root / ITEM2_RECORDS).glob(f"*-{ITEM2_NOMINAL_CORNER}.md"):
+        try:
+            meta = _record_meta(path)
+        except (OSError, ValueError):
+            continue
+        if (
+            meta.get("record_kind") == ITEM2_RECORD_KIND
+            and meta.get("corner") == ITEM2_NOMINAL_CORNER
+        ):
+            records.append((path, meta))
+    if not records:
+        fail(
+            f"{envelope_rel}: no {ITEM2_RECORD_KIND} record of "
+            f"{ITEM2_NOMINAL_CORNER} under {ITEM2_RECORDS} names a producing run"
+        )
+        bad = True
+    else:
+        latest, meta = sorted(records, key=lambda item: item[0].stem)[-1]
+        recorded = {
+            entry.get("path"): entry.get("content_hash")
+            for entry in (meta.get("provenance") or {}).get("artifacts") or []
+        }
+        if recorded.get(ITEM2_DIGITAL_STREAM) != stream_hash:
+            fail(
+                f"{envelope_rel}: {ITEM2_DIGITAL_STREAM} is not the stream "
+                f"{latest.stem} wrote (recorded {recorded.get(ITEM2_DIGITAL_STREAM)}). "
+                "A new run replaces the stream; re-attest from a fresh regeneration."
+            )
+            bad = True
+    if not bad:
+        print(
+            f"ok   {envelope_rel}: {len(bound)} attested inputs re-hash; the stream "
+            f"is {latest.stem}'s and regenerates by {generator}"
+        )
+    return not bad
 
 def run_grader() -> tuple[str, dict, bool]:
     argv = [
@@ -1461,7 +1665,7 @@ def print_pins_refresh_recipe() -> None:
 
 
 def run_rehash_checks(manifest: dict) -> bool:
-    """The nine stdlib re-hash checks -- the grader-free half of the gate.
+    """The ten stdlib re-hash checks -- the grader-free half of the gate.
 
     Shared by the default path and --pins-only so the two can never drift
     into checking different things.
@@ -1474,6 +1678,7 @@ def run_rehash_checks(manifest: dict) -> bool:
     ok = check_item6_analog(manifest) and ok
     ok = check_item5_analog(manifest) and ok
     ok = check_attested(manifest) and ok
+    ok = check_item2_digital(manifest) and ok
     ok = check_native_citations(manifest) and ok
     return ok
 
