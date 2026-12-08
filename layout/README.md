@@ -1,9 +1,14 @@
 # `layout/` — committed physical artifacts
 
-**These files are toolchain plumbing and anchor no design claim.**
+**The `utmi_stub` files are toolchain plumbing and anchor no design claim.**
 `utmi_stub` is nine flip-flops with no combinational logic. See
-[`flow/README.md`](../flow/README.md)'s opening paragraph; nothing here may be
-cited as evidence for a `spec/` claim.
+[`flow/README.md`](../flow/README.md)'s opening paragraph; nothing named
+`utmi_stub` here may be cited as evidence for a `spec/` claim.
+
+**The `usb_utmi_top` files are the real UTMI digital top**, and they anchor
+claims about that top's physical implementation — whatever its verdicts say.
+They landed with the six-corner physical records of issue #117 and are
+described under ["The real UTMI top"](#the-real-utmi-top-issue-117) below.
 
 ## What lands here
 
@@ -74,6 +79,165 @@ denominators while the spec looks like it requires `poly ∩ diff`. Re-verify
 either hash with `sha256sum`, and regenerate the report with the exact
 invocation recorded in the spec's `_comment`.
 
+## The real UTMI top (issue #117)
+
+`flow/run_physical_utmi_top.py` copies the **nominal corner's** (`tt_025C_1v80`)
+artifacts here, beside the stub's and under the same `<hdl_toplevel>.<role>`
+naming, and runs the ERC supply read against the committed GDS:
+
+| File | What it is | Produced by |
+|---|---|---|
+| `usb_utmi_top.gds` | Routed GDS of the real top (die 30 912.7 µm², utilization 43.9 %) | `klt place-and-route` (`gds_path`) |
+| `usb_utmi_top.def` | Routed DEF | `klt place-and-route` (`def_path`) |
+| `usb_utmi_top.asbuilt.v` | As-built gate-level netlist — the LVS reference | `klt place-and-route` (`verilog_path`) |
+| `usb_utmi_top.extracted.spice` | Layout-derived netlist at cell granularity — the LVS layout side | `klt extract --abstract-cells` |
+| `erc-supply-spec-usb_utmi_top.json` | The T1 item 11 supply spec for the real top, with sky130 well/substrate `ties[]` | committed data |
+| `erc-supply-report-usb_utmi_top.json` | Verbatim `klt erc --format json` run of that spec against the committed GDS (8.8 MB: 3 154 per-gate antenna tables) | `klt erc` |
+
+Every one of them is hashed in the nominal record's `provenance.artifacts`
+(`flow/utmi-top/records/20261208-071918-d050c4e-tt_025C_1v80.md`); the other
+five corners' DEF/GDS stay in gitignored scratch and are provenance only, as
+for the stub.
+
+**Provenance.** Stages 2-6 ran at `d050c4e8` with klt
+`0.10.1.dev1163+g5cdd0cf3b9dc` (OpenROAD `26Q3-1510-g6cb3f2b704`, KLayout
+`0.30.14`) on open_pdks `f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7`, except
+DRC, which ran through the pinned release `klayout-tools==0.5.0` so its deck
+hash is the one `flow/drc-deck-coverage.json` enumerates.
+
+### DRC — `clean`, with its coverage quoted
+
+`klt drc --deck sky130 --engine curated --top usb_utmi_top` reports
+`status: clean`, `violation_count: 0` at all six corners, against deck
+content hash `sha256:a903acb18b47d47e73460b10e9c80edd3466193ffc9da0c01c2103f7fdfcf36f`
+(klt v0.5.0). That verdict is a claim about the 47 rules the curated deck
+transcribes, nothing more. Read it with the deck's ten known gaps
+(`flow/drc-deck-coverage.json`, quoted in every record) and with this run's own
+coverage block:
+
+- **10 rules never executed** because their layers are absent from the
+  stream: `capm.enclosing.via3.1`, `capm.separation.via3.1`, `capm.space.1`,
+  `capm.width.1`, `capm2.enclosing.via4.1`, `capm2.separation.via4.1`,
+  `capm2.space.1`, `capm2.width.1`, `met3.enclosing.capm.1`,
+  `met4.enclosing.capm2.1` (the MIM capacitor rules — no capm is drawn).
+- **22 layers present in the stream that no rule in the deck references**:
+  `64/5`, `64/16`, `64/59`, `65/44`, `66/15`, `67/5`, `67/16`, `68/5`,
+  `68/16`, `69/5`, `69/16`, `72/5`, `72/16`, `78/44`, `81/4`, `83/44`,
+  `93/44`, `94/20`, `95/20`, `122/16`, `235/4`, `236/0` — every label and
+  pin layer, the `tap` layer 65/44, and the cell-boundary layers. Nothing in
+  this deck looks at labels, so a mislabelled supply is DRC-clean by
+  construction; that is LVS's and ERC's job below.
+- `voltage_domain_warnings: []`.
+
+The installed klt's deck is a later revision (`sha256:4c9f613f…`, more rules);
+its gap enumeration has not been re-derived and reviewed, so the records pin
+DRC to the reviewed deck rather than silently changing deck under the
+disclosure.
+
+### LVS — `match`, power `match`, no supply-to-signal pairing
+
+`klt lvs` (layout = the extracted cell-level netlist, reference = the as-built
+netlist in `gate-level-verilog` form) reports `status: match`, 0 errors, at
+all six corners, with five warnings-only mismatches: the power-only cells
+pruned before comparing (`topology.power_only_pruned`), three
+`reference_port_alias_joined` warnings (`Clock`, `tx_dp`, `tx_dn` are plain
+`assign` aliases in the netlist — `assign Clock = clk_utmi` is a clock
+feed-through to an output port), and `top_level_pins_anchored`. Counts:
+995 layout nets, 985 reference nets, 1 455 matched; 957 / 39 / 1 426 pins.
+
+`power_connectivity.status: match` over 4 151 instances on pins `VGND`,
+`VPB`, `VPWR`, 0 findings, `unchecked_expected_pins: []`. (`VPB` is admitted
+by the installed klt's "declared by every instantiated master" rule; the
+stub's spurious `Y` is gone on this build.)
+
+**The stub's VGND → TXREADY correspondence artifact (#66, #69) is ABSENT on
+the real top, at all six corners.** This is a measured absence, not a
+judgement: `stages.lvs.supply_to_signal_pairings` in each record is read
+mechanically from that corner's committed `lvs-report.json` (every
+`net_correspondence` row whose layout net is a supply and whose reference net
+is non-null), it is `[]` in all six, and `flow/check_records.py` re-derives
+the list from the envelope and fails a record that disagrees. The rows that
+pair `VGND`/`VPWR` with `"reference": null` — the dropped-supply-net behaviour
+of a pin-less reference — are still present; what is gone is the pairing with
+an unrelated signal net.
+
+### ERC supply read — one island each, no short, ties checked
+
+`klt erc layout/usb_utmi_top.gds layout/erc-supply-spec-usb_utmi_top.json
+--top usb_utmi_top --deck sky130 --pdk sky130 --format json` on the committed
+GDS. The connectivity half is the item-11 read and it is **clean**:
+
+- `erc_status: clean`, `erc_finding_count: 0`.
+- `VPWR` and `VGND` each resolve to **exactly one island**
+  (`matched_islands: 1`, `expected_islands: 1`).
+- **Both ties checked, none skipped**: `erc.missing_tie:["nwell_vpwr"]` (every
+  merged n-well carries an n+ tap reaching VPWR on li1) and
+  `erc.missing_tie:["psub_vgnd"]` (the substrate outside the n-wells carries a
+  p+ tap reaching VGND). This is the half the stub's spec could only declare
+  not-computed (`no_ties_declared`, klayout-tools#2169); the installed klt
+  evaluates each tie in its own extraction.
+- **No supply short, including through the substrate**:
+  `erc.supply_short` and `erc.supply_short.substrate` are both under
+  `checked` — `--deck sky130` is what lets klt measure substrate isolation
+  (the `dnwell` layer) instead of reporting `substrate_isolation_undecidable`.
+  `inapplicable` and `skipped` are empty.
+
+The envelope's **overall `status` is `violations` (exit 3), and that is the
+antenna scope's verdict, a different item's subject** — quoted in the record's
+`stages.erc.antenna`, not graded here. Of 3 154 gate nets, 3 153 are
+`pass_partial` (the sky130 antenna table has no poly/met3/met4/met5 limit:
+`antenna:["levels"]`, `missing_antenna_limit`) and exactly **one `violate`**:
+gate net `D,HI,VPWR`, antenna ratio 3 414 at li1 against a limit of 75. That
+net is the VPWR supply reached through `sky130_fd_sc_hd__conb_1`, the
+constant-bind cell that ties its `HI` output to VPWR on li1 inside the cell;
+the reset synchronizers' `D` inputs are driven by it, so the ERC connectivity
+model sees their gates on the VPWR net and attributes the whole supply grid's
+conductor area (1 714 µm² of li1) to one 0.5 µm² gate. The model has no
+diffusion-diode accounting on sky130 and no supply-net exemption, so a
+supply-tied constant fails by construction; `klt place-and-route`'s own
+device-aware antenna check reported 0 violations after repair. Filed upstream
+as [klayout-tools#9453](https://github.com/2AMLogic/klayout-tools/issues/9453).
+It is recorded, not waived: the report is committed verbatim, and the record's
+antenna block must equal it.
+
+`provenance.input.content_hash` of the report is `sha256:0f57348e…` — the
+committed `usb_utmi_top.gds` — and `provenance.spec.content_hash` is
+`sha256:14ee4af0…`, the committed spec; the lint checks the first against the
+record's own GDS artifact hash and the second against the spec's
+`provenance.inputs` hash.
+
+### Timing coverage, stated plainly
+
+Six-corner `klt sta` evidence is committed; none of it is a closure claim.
+Setup closes at every corner on that corner's own rebuild (WNS 1.24 ns at
+`ss_n40C_1v60`, the thinnest, to 5.0 ns at the fast corners) — but **item 5
+is not eligible**, for two measured reasons and one structural one:
+
+1. **Hold fails at `ss_n40C_1v60`**: hold WNS −0.048 ns, TNS −0.144 ns, on the
+   reset-removal path `_50_/Q → _20_/RESET_B` (`rst_utmi_n` deasserting into a
+   `clk_utmi` flop) — the same path that is thinnest at every corner (0.015 ns
+   at `ss_100C_1v60`). A failed corner is committed as failed evidence
+   (`timing.verdict: pass`, `hold_verdict: fail`, in that record's
+   `gate_findings`).
+2. **33 endpoints are unconstrained at every corner**: the 19 output ports and
+   the 14 input-first-stage flop `D` pins have no arrival or required time,
+   because the ratified spec levies no I/O timing budget and none was invented.
+   `constraint_completeness` is therefore `incomplete` everywhere.
+3. The 144 MHz / 30 MHz crossing is **not timed** — the two clocks are in
+   asynchronous groups, as decision record 0001 (Decision 3) defines them. The
+   `sta_cdc` probe times it as if the clocks were synchronous and reports what
+   that assumption is worth: WNS −1.1 to −2.6 ns, 56 to 251 violating
+   endpoints across the six corners.
+
+Both clock domains *are* constrained (`unclocked_registers: 0` in the gating
+session; the 30 MHz domain alone has ≥ 30 ns of setup slack at every corner).
+Two implementation facts the records disclose rather than fix: `klt
+place-and-route` declared only `clk_144`, so the 30 MHz domain has no
+synthesized clock tree (265 registers on `clk_144`, 43 on `clk_utmi` routed as
+an ordinary net), which is the likely origin of the reset-removal margin; and
+each P&R envelope reports `max_transition` / `max_capacitance` counts (40–350
+/ 2–19) that the standalone STA session does not reproduce.
+
 ## Where the DRC and LVS reports land
 
 **Not here.** Reports are evidence, and evidence lives with the
@@ -103,7 +267,8 @@ claim.
 ## Regenerating
 
 ```bash
-PDK=sky130A python3 flow/run_flow.py
+PDK=sky130A python3 flow/run_flow.py                      # the stub's four files + ERC pair
+PDK=sky130A python3 flow/run_physical_utmi_top.py          # usb_utmi_top.* + its ERC pair
 ```
 
 Everything in this directory is a build product. Editing a file here by hand

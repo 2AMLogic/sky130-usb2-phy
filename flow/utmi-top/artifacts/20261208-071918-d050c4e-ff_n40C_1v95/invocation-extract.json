@@ -1,0 +1,16 @@
+{
+  "argv": [
+    "klt",
+    "extract",
+    "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-117/flow/build/utmi-top-physical/ff_n40C_1v95/.klt/place-and-route/usb_utmi_top.gds",
+    "--deck",
+    "sky130",
+    "--top",
+    "usb_utmi_top",
+    "-o",
+    "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-117/flow/build/utmi-top-physical/ff_n40C_1v95/.klt/extract/usb_utmi_top.gate.spice",
+    "--abstract-cells",
+    "sky130_fd_sc_hd__*",
+    "--def-net-names"
+  ]
+}
