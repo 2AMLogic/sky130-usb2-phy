@@ -14,6 +14,10 @@
       "file": "signoff/evidence/item-2-analog-layout.json",
       "content_hash": "sha256:dd2d4dc9df824af07f4710b10793c113df9a36d659d1f365f059a37a4a89aebe"
     },
+    "2.digital": {
+      "file": "signoff/evidence/item-2-digital-layout.json",
+      "content_hash": "sha256:bc33272c02b4657a2f5d6c874ece3941b56052620de4cf7cb19e1be23f8d9c36"
+    },
     "3.analog": [
       {
         "file": "flow/analog-layout-differential_driver/artifacts/20261124-015221-bc17801-differential_driver/drc-report.json",

@@ -1,0 +1,115 @@
+{
+  "schema_version": 1,
+  "kind": "generic",
+  "status": "pass",
+  "t1_item": 2,
+  "summary": "T1 item 2 (Layout): 6/6 attestation checks passed (klt signoff --attest)",
+  "source": "layout/usb_utmi_top.gds",
+  "attestation": {
+    "producer": "klt signoff --attest",
+    "hash_algorithm": "sha256-raw-bytes",
+    "check_count": 6,
+    "passed_count": 6,
+    "checks": [
+      {
+        "check": "stream_readable",
+        "role": "layout",
+        "passed": true,
+        "content_hash": "sha256:0f57348e98c8f175b2b77ffdb26e8bbd4cef4066363c5f216b34fa4aab1a949f"
+      },
+      {
+        "check": "top_cell_non_empty",
+        "role": "layout",
+        "passed": true,
+        "top_cells": [
+          "usb_utmi_top"
+        ]
+      },
+      {
+        "check": "dbu_on_grid",
+        "role": "layout",
+        "passed": true,
+        "dbu": 0.001
+      },
+      {
+        "check": "present",
+        "role": "input",
+        "path": "design/netlist/usb_utmi_top.v",
+        "passed": true,
+        "content_hash": "sha256:4f38c4dca945536f3b0cf6b50df19879e2de1cc0095d44a23a592902c7272275"
+      },
+      {
+        "check": "present",
+        "role": "input",
+        "path": "flow/request-par-usb_utmi_top.json",
+        "passed": true,
+        "content_hash": "sha256:62df4559e5f16b39a3506e80503162656652280fe5baca47901da3eff0de3dea"
+      },
+      {
+        "check": "present",
+        "role": "input",
+        "path": "flow/run_physical_utmi_top.py",
+        "passed": true,
+        "content_hash": "sha256:ee0a8f37e4a05afe6d86534f9d5ba740865d1174a7847c054b2d1a9bbcf0efbe"
+      }
+    ],
+    "description": "Digital layout for T1 item 2: the routed usb_utmi_top GDS at tt_025C_1v80 (the real UTMI digital top, issue #117), attested from the committed stream. The inputs are the committed place-and-route flow that produced it: the gate-level netlist it was routed from (stage 1's output), the P&R request the driver substitutes the corner into, and the driver itself (flow/run_physical_utmi_top.py, issue #116). The producing run is the append-only flow record flow/utmi-top/records/20261208-071918-d050c4e-tt_025C_1v80.md, whose provenance.inputs (the twelve RTL sources and every committed request) the flow lint holds fresh. Nothing named utmi_stub is bound: the stub's artifacts anchor no design claim (layout/README.md). Regeneration: the --generator command was re-run on 2026-12-08 in a clean worktree at e72379e12ba54396129a43687d91dbda7c9d1673 with the klt build the producing run's place-and-route envelope reinstalls from (0.10.1.dev1163+g5cdd0cf3b9dc), the OpenROAD image the openroad wrapper pins by digest (26Q3-1510-g6cb3f2b704) and the same PDK install (open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7). It exited 0 with every stage run; the GDS (sha256:0f57348e98c8f175b2b77ffdb26e8bbd4cef4066363c5f216b34fa4aab1a949f), the routed DEF, the as-built netlist and the extracted netlist were byte-identical to the committed layout/usb_utmi_top.* files, and LVS (match, power match), DRC (clean, 0 violations, pinned deck) and timing (setup WNS 4.08736 ns, hold WNS 0.02651 ns) repeated the record. With inputs declared, --regenerated-hash is the set digest of the re-run's stream and the committed inputs (the klt signoff --attest 2 contract), which is what the grader compares. The stream carries zero timestamps, so nothing in it depends on the wall clock. Determinism is established for that toolchain, seed (1) and thread count (1) only: another klt build, OpenROAD build or PDK install was not tried and is not claimed.",
+    "inventory": {
+      "path": {
+        "path": "signoff/inventory/item-2-digital-layout.json",
+        "scope": "repo"
+      },
+      "content_hash": "sha256:cd4e1edc43af73bc1b2e23b028812d8b361c3f953d42d9e0442d84f27afc3dc2",
+      "schema_version": 1
+    }
+  },
+  "provenance": {
+    "klt_version": "0.10.0",
+    "klt_git_commit": "9152898a2cde84ba0ec2d95b1053ba3274053108",
+    "klt_reinstall_spec": "klayout-tools==0.10.0",
+    "klayout_version": "0.30.14",
+    "pdk": null,
+    "deck": null,
+    "input": {
+      "paths": [
+        {
+          "path": {
+            "path": "design/netlist/usb_utmi_top.v",
+            "scope": "repo"
+          },
+          "content_hash": "sha256:4f38c4dca945536f3b0cf6b50df19879e2de1cc0095d44a23a592902c7272275",
+          "role": "input"
+        },
+        {
+          "path": {
+            "path": "flow/request-par-usb_utmi_top.json",
+            "scope": "repo"
+          },
+          "content_hash": "sha256:62df4559e5f16b39a3506e80503162656652280fe5baca47901da3eff0de3dea",
+          "role": "input"
+        },
+        {
+          "path": {
+            "path": "flow/run_physical_utmi_top.py",
+            "scope": "repo"
+          },
+          "content_hash": "sha256:ee0a8f37e4a05afe6d86534f9d5ba740865d1174a7847c054b2d1a9bbcf0efbe",
+          "role": "input"
+        },
+        {
+          "path": {
+            "path": "layout/usb_utmi_top.gds",
+            "scope": "repo"
+          },
+          "content_hash": "sha256:0f57348e98c8f175b2b77ffdb26e8bbd4cef4066363c5f216b34fa4aab1a949f",
+          "role": "stream"
+        }
+      ],
+      "content_hash": "sha256:bc33272c02b4657a2f5d6c874ece3941b56052620de4cf7cb19e1be23f8d9c36"
+    },
+    "regeneration": {
+      "generator": "PDK=sky130A python3 flow/run_physical_utmi_top.py --corners tt_025C_1v80 --no-record",
+      "regenerated_hash": "sha256:bc33272c02b4657a2f5d6c874ece3941b56052620de4cf7cb19e1be23f8d9c36"
+    }
+  }
+}

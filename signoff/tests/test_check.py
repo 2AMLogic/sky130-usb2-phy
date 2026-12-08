@@ -83,6 +83,15 @@ def tree(tmp_path, monkeypatch):
             _mk(tmp_path / record.relative_to(REAL_ROOT)).touch()
         gds = f"layout/analog/{leaf}/{leaf}.gds"
         shutil.copy(REAL_ROOT / gds, _mk(tmp_path / gds))
+    # Item 2 digital (issue #207): the stream attestation binds the stream and
+    # the flow's inputs by hash, and check_item2_digital binds the stream to
+    # the latest physical record of the nominal corner.
+    stream_envelope = json.loads((REAL_ROOT / check.ITEM2_DIGITAL[1]).read_text())
+    for member in stream_envelope["provenance"]["input"]["paths"]:
+        rel = member["path"]["path"]
+        shutil.copy(REAL_ROOT / rel, _mk(tmp_path / rel))
+    for record in (REAL_ROOT / check.ITEM2_RECORDS).glob(f"*-{check.ITEM2_NOMINAL_CORNER}.md"):
+        shutil.copy(record, _mk(tmp_path / record.relative_to(REAL_ROOT)))
     shutil.copy(REAL_ROOT / "spec" / "usb2-phy.md", _mk(tmp_path / "spec" / "usb2-phy.md"))
     shutil.copy(REAL_ROOT / "docs" / "characterization.md", _mk(tmp_path / "docs" / "characterization.md"))
     # klt resolves a `scope: repo` input path against the repo root it finds
@@ -975,6 +984,211 @@ def test_previous_record_cannot_supply_current_lvs(tree, capsys):
     (root / path.parents[2] / "records" / "29990101-later.md").touch()
     assert not check.check_native_citations(manifest)
     assert "not the latest record" in capsys.readouterr().err
+
+
+# --- item 2 digital: the routed usb_utmi_top stream attestation (issue #207)
+
+
+def _item2_envelope(root: Path, check) -> dict:
+    return json.loads((root / check.ITEM2_DIGITAL[1]).read_text())
+
+
+def _write_item2_envelope(root: Path, check, envelope: dict) -> None:
+    (root / check.ITEM2_DIGITAL[1]).write_text(json.dumps(envelope))
+
+
+def _item2_members(check) -> list[str]:
+    envelope = json.loads((REAL_ROOT / check.ITEM2_DIGITAL[1]).read_text())
+    return [member["path"]["path"] for member in envelope["provenance"]["input"]["paths"]]
+
+
+def test_item2_digital_passes_on_the_real_tree(tree):
+    """The digital partition of item 2 cites the stream attestation: the
+    routed usb_utmi_top GDS and the flow that produced it (netlist, request,
+    driver), bound by hash under one set digest the manifest pins."""
+    check, root = tree
+    members = _item2_members(check)
+    assert check.ITEM2_DIGITAL_STREAM in members
+    assert {
+        "design/netlist/usb_utmi_top.v",
+        "flow/request-par-usb_utmi_top.json",
+        "flow/run_physical_utmi_top.py",
+    } <= set(members)
+    assert not any("utmi_stub" in path for path in members)
+    assert manifest_for(check)["evidence"]["2.digital"]["file"] == check.ITEM2_DIGITAL[1]
+    assert check.check_item2_digital(manifest_for(check))
+    # The attestation is klt's, not hand-rolled: the generic re-hash leaves it
+    # to check_item2_digital and the ANCHORED rewrite never touches it.
+    assert "2.digital" not in check.ANCHORED
+    assert check.check_generic_envelopes(manifest_for(check))
+
+
+@pytest.mark.parametrize(
+    "mutated",
+    [
+        "layout/usb_utmi_top.gds",  # the stream
+        "design/netlist/usb_utmi_top.v",  # what it was routed from
+        "flow/request-par-usb_utmi_top.json",  # the P&R request
+        "flow/run_physical_utmi_top.py",  # the driver
+    ],
+)
+def test_a_one_byte_change_to_a_bound_item2_input_fails_the_gate(tree, mutated, capsys):
+    check, root = tree
+    path = root / mutated
+    data = bytearray(path.read_bytes())
+    data[-1] ^= 0x01
+    path.write_bytes(bytes(data))
+    assert not check.check_item2_digital(manifest_for(check))
+    assert f"bound input {mutated} changed since the stream was attested" in capsys.readouterr().err
+    # The stub's stream is not a stand-in for the real top.
+    assert not (root / "layout/utmi_stub.gds").exists()
+
+
+def test_the_item2_attestation_carries_the_regeneration_claim(tree):
+    """The claim the grader grades: the generator command names the bound
+    driver, and its hash is the set digest both the envelope and the
+    manifest pin (the --attest 2 contract when inputs are declared)."""
+    check, root = tree
+    envelope = _item2_envelope(root, check)
+    claim = envelope["provenance"]["regeneration"]
+    assert claim["generator"] == (
+        "PDK=sky130A python3 flow/run_physical_utmi_top.py --corners tt_025C_1v80 --no-record"
+    )
+    pin = envelope["provenance"]["input"]["content_hash"]
+    assert claim["regenerated_hash"] == pin
+    assert manifest_for(check)["evidence"]["2.digital"]["content_hash"] == pin
+    assert check._set_digest(
+        {
+            m["path"]["path"]: m["content_hash"]
+            for m in envelope["provenance"]["input"]["paths"]
+        }
+    ) == pin
+    stream = next(m for m in envelope["provenance"]["input"]["paths"] if m["role"] == "stream")
+    assert stream["path"]["path"] == "layout/usb_utmi_top.gds"
+    assert stream["content_hash"] in envelope["attestation"]["description"]
+    assert envelope["attestation"]["producer"] == "klt signoff --attest"
+    assert envelope["attestation"]["check_count"] == len(envelope["attestation"]["checks"])
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        "no_claim",  # the envelope no longer says the stream regenerates
+        "claim_names_no_bound_input",  # a generator whose bytes are not pinned
+        "claim_hash",  # stale_artifact: not the bytes the envelope binds
+        "manifest_pin",  # the manifest pins something else
+        "inventory",  # the attested inventory moved
+        "newer_record",  # a later run replaced the stream
+        "no_record",
+    ],
+)
+def test_an_item2_attestation_that_disagrees_with_the_tree_fails(tree, capsys, edit):
+    check, root = tree
+    assert check.check_item2_digital(manifest_for(check))
+    capsys.readouterr()
+    manifest = manifest_for(check)
+    envelope = _item2_envelope(root, check)
+    records = sorted(
+        (root / check.ITEM2_RECORDS).glob(f"*-{check.ITEM2_NOMINAL_CORNER}.md")
+    )
+    if edit == "no_claim":
+        del envelope["provenance"]["regeneration"]
+        _write_item2_envelope(root, check, envelope)
+    elif edit == "claim_names_no_bound_input":
+        envelope["provenance"]["regeneration"]["generator"] = "python3 tools/other_gen.py"
+        _write_item2_envelope(root, check, envelope)
+    elif edit == "claim_hash":
+        envelope["provenance"]["regeneration"]["regenerated_hash"] = "sha256:" + "0" * 64
+        _write_item2_envelope(root, check, envelope)
+    elif edit == "manifest_pin":
+        manifest["evidence"]["2.digital"]["content_hash"] = "sha256:" + "0" * 64
+    elif edit == "inventory":
+        with (root / check.ITEM2_DIGITAL[0]).open("a") as handle:
+            handle.write(" ")
+    elif edit == "newer_record":
+        meta = check._record_meta(records[-1])
+        for artifact in meta["provenance"]["artifacts"]:
+            if artifact["path"] == check.ITEM2_DIGITAL_STREAM:
+                artifact["content_hash"] = "sha256:" + "0" * 64
+        later = records[-1].with_name(f"29990101-000000-0000000-{check.ITEM2_NOMINAL_CORNER}.md")
+        later.write_text(
+            "<!-- record-meta\n"
+            + json.dumps(meta, indent=2)
+            + "\n-->\n"
+        )
+    else:
+        for record in records:
+            record.unlink()
+    assert not check.check_item2_digital(manifest)
+    err = capsys.readouterr().err
+    assert check.ITEM2_DIGITAL[1] in err
+    if edit == "newer_record":
+        assert "is not the stream 29990101-000000-0000000-tt_025C_1v80 wrote" in err
+    elif edit == "claim_names_no_bound_input":
+        assert "names no bound input" in err
+    elif edit == "claim_hash":
+        assert "not what the re-run produced" in err
+    elif edit == "no_claim":
+        assert "carries no regeneration claim" in err
+
+
+def test_item2_digital_ignores_synthesis_only_records_for_the_stream_binding(tree):
+    """Only a physical record writes layout/usb_utmi_top.gds: a later
+    synthesis-only record of the nominal corner is not a newer producing run,
+    so the stream stays bound to the latest physical record."""
+    check, root = tree
+    records = sorted(
+        (root / check.ITEM2_RECORDS).glob(f"*-{check.ITEM2_NOMINAL_CORNER}.md")
+    )
+    synthesis = next(
+        p for p in records
+        if check._record_meta(p).get("record_kind") == "synthesis-only"
+    )
+    later = synthesis.with_name(f"29990101-000000-0000000-{check.ITEM2_NOMINAL_CORNER}.md")
+    later.write_text(synthesis.read_text())
+    assert check.check_item2_digital(manifest_for(check))
+
+
+@pytest.mark.skipif(shutil.which("klt") is None, reason="klt not on PATH")
+def test_grader_grades_the_item2_digital_attestation_met(tree):
+    """The shape CI depends on: the pinned grader re-hashes the bound set,
+    grades the regeneration claim and renders the digital row met with the
+    claim echoed; the analog row keeps its own inventory citation."""
+    check, root = tree
+    report = grade(root)
+    rows = {i["partition"]: i for i in report["items"] if i["tier"] == "T1" and i["id"] == 2}
+    assert rows["digital"]["status"] == "met", rows["digital"]
+    binding = rows["digital"]["citation"]["artifact_binding"]
+    assert binding["input_verified"] is True
+    assert len(binding["members"]) == 4
+    assert all(m["status"] == "verified" for m in binding["members"])
+    assert binding["regeneration"]["executed_by_klt"] is False
+    assert binding["regeneration"]["regenerated_hash"] == binding["content_hash"]
+    assert rows["analog"]["status"] == "met"
+
+
+@pytest.mark.skipif(shutil.which("klt") is None, reason="klt not on PATH")
+def test_grader_renders_item2_digital_stale_when_a_bound_input_moves(tree):
+    """Editing a declared input while the stream stays byte-identical is
+    stale_evidence for the digital row alone."""
+    check, root = tree
+    with (root / "flow/request-par-usb_utmi_top.json").open("a") as handle:
+        handle.write(" ")
+    rows = {i["partition"]: i for i in grade(root)["items"] if i["tier"] == "T1" and i["id"] == 2}
+    assert rows["digital"]["status"] == "unmet"
+    assert rows["digital"]["reason"] == "stale_evidence"
+    assert rows["analog"]["reason"] != "stale_evidence"
+
+
+def grade(root: Path) -> dict:
+    proc = subprocess.run(
+        ["klt", "signoff", "--manifest", "signoff/block-manifest.json", "--format", "json"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode in (0, 3), proc.stderr
+    return json.loads(proc.stdout)
 
 
 # --- --pins-only: the grader-free half of the gate

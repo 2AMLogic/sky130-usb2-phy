@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "t1-attestation-inventory",
+  "t1_item": 2,
+  "description": "Digital layout for T1 item 2: the routed usb_utmi_top GDS at tt_025C_1v80 (the real UTMI digital top, issue #117), attested from the committed stream. The inputs are the committed place-and-route flow that produced it: the gate-level netlist it was routed from (stage 1's output), the P&R request the driver substitutes the corner into, and the driver itself (flow/run_physical_utmi_top.py, issue #116). The producing run is the append-only flow record flow/utmi-top/records/20261208-071918-d050c4e-tt_025C_1v80.md, whose provenance.inputs (the twelve RTL sources and every committed request) the flow lint holds fresh. Nothing named utmi_stub is bound: the stub's artifacts anchor no design claim (layout/README.md). Regeneration: the --generator command was re-run on 2026-12-08 in a clean worktree at e72379e12ba54396129a43687d91dbda7c9d1673 with the klt build the producing run's place-and-route envelope reinstalls from (0.10.1.dev1163+g5cdd0cf3b9dc), the OpenROAD image the openroad wrapper pins by digest (26Q3-1510-g6cb3f2b704) and the same PDK install (open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7). It exited 0 with every stage run; the GDS (sha256:0f57348e98c8f175b2b77ffdb26e8bbd4cef4066363c5f216b34fa4aab1a949f), the routed DEF, the as-built netlist and the extracted netlist were byte-identical to the committed layout/usb_utmi_top.* files, and LVS (match, power match), DRC (clean, 0 violations, pinned deck) and timing (setup WNS 4.08736 ns, hold WNS 0.02651 ns) repeated the record. With inputs declared, --regenerated-hash is the set digest of the re-run's stream and the committed inputs (the klt signoff --attest 2 contract), which is what the grader compares. The stream carries zero timestamps, so nothing in it depends on the wall clock. Determinism is established for that toolchain, seed (1) and thread count (1) only: another klt build, OpenROAD build or PDK install was not tried and is not claimed.",
+  "inputs": [
+    "design/netlist/usb_utmi_top.v",
+    "flow/request-par-usb_utmi_top.json",
+    "flow/run_physical_utmi_top.py"
+  ]
+}

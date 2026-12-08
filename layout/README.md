@@ -105,6 +105,18 @@ for the stub.
 DRC, which ran through the pinned release `klayout-tools==0.5.0` so its deck
 hash is the one `flow/drc-deck-coverage.json` enumerates.
 
+**Signoff.** `usb_utmi_top.gds` is cited for T1 item 2 (digital) through
+`signoff/evidence/item-2-digital-layout.json`, a `klt signoff --attest 2`
+stream attestation that binds this stream and the flow inputs
+(`design/netlist/usb_utmi_top.v`, `flow/request-par-usb_utmi_top.json`,
+`flow/run_physical_utmi_top.py`) by hash and carries the regeneration claim:
+the driver's nominal-corner command, re-run on 2026-12-08 with the recorded
+klt build, reproduced the GDS, the DEF, the as-built netlist and the
+extracted netlist byte for byte. Editing any of those four files fails the
+signoff gate until the stream is re-attested
+([`signoff/README.md`](../signoff/README.md), "Refresh the item 2 digital
+attestation").
+
 ### DRC — `clean`, with its coverage quoted
 
 `klt drc --deck sky130 --engine curated --top usb_utmi_top` reports

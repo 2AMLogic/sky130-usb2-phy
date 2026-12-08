@@ -267,11 +267,11 @@
   "tier": null,
   "t1_item_count": 22,
   "build_t1_item_count": 22,
-  "t1_met_count": 11,
+  "t1_met_count": 12,
   "t1_not_applicable_count": 1,
   "unmet_reason_counts": {
     "check_failed": 1,
-    "no_evidence": 7,
+    "no_evidence": 6,
     "partial_coverage": 1,
     "substrate_isolation_undecidable": 1
   },
@@ -607,10 +607,72 @@
       "partition": "digital",
       "text": "committed routed GDS/OASIS from place-and-route, reproducibly generated from the gate-level netlist (P&R script/flow committed, not a one-off hand edit). For the same full-custom sub-case, this item is satisfied instead by the Analog column's artifact: committed GDS/OASIS, reproducibly generated or with documented provenance \u2014 hand-drawn layout, not P&R output.",
       "notes": [],
-      "status": "unmet",
-      "reason": "no_evidence",
+      "status": "met",
+      "reason": null,
       "graded_by_build": true,
-      "citation": null
+      "citation": {
+        "file": "signoff/evidence/item-2-digital-layout.json",
+        "command": null,
+        "kind": "generic",
+        "check_status": "pass",
+        "content_hash": "sha256:bc33272c02b4657a2f5d6c874ece3941b56052620de4cf7cb19e1be23f8d9c36",
+        "input_verified": true,
+        "exit_status": 0,
+        "artifact_binding": {
+          "t1_item": 2,
+          "path": null,
+          "content_hash": "sha256:bc33272c02b4657a2f5d6c874ece3941b56052620de4cf7cb19e1be23f8d9c36",
+          "input_verified": true,
+          "members": [
+            {
+              "path": {
+                "path": "design/netlist/usb_utmi_top.v",
+                "scope": "repo"
+              },
+              "content_hash": "sha256:4f38c4dca945536f3b0cf6b50df19879e2de1cc0095d44a23a592902c7272275",
+              "status": "verified"
+            },
+            {
+              "path": {
+                "path": "flow/request-par-usb_utmi_top.json",
+                "scope": "repo"
+              },
+              "content_hash": "sha256:62df4559e5f16b39a3506e80503162656652280fe5baca47901da3eff0de3dea",
+              "status": "verified"
+            },
+            {
+              "path": {
+                "path": "flow/run_physical_utmi_top.py",
+                "scope": "repo"
+              },
+              "content_hash": "sha256:ee0a8f37e4a05afe6d86534f9d5ba740865d1174a7847c054b2d1a9bbcf0efbe",
+              "status": "verified"
+            },
+            {
+              "path": {
+                "path": "layout/usb_utmi_top.gds",
+                "scope": "repo"
+              },
+              "content_hash": "sha256:0f57348e98c8f175b2b77ffdb26e8bbd4cef4066363c5f216b34fa4aab1a949f",
+              "status": "verified"
+            }
+          ],
+          "summary": "T1 item 2 (Layout): 6/6 attestation checks passed (klt signoff --attest)",
+          "source": "layout/usb_utmi_top.gds",
+          "attestation": {
+            "producer": "klt signoff --attest",
+            "inventory_schema_version": 1,
+            "check_count": 6,
+            "passed_count": 6,
+            "description": "Digital layout for T1 item 2: the routed usb_utmi_top GDS at tt_025C_1v80 (the real UTMI digital top, issue #117), attested from the committed stream. The inputs are the committed place-and-route flow that produced it: the gate-level netlist it was routed from (stage 1's output), the P&R request the driver substitutes the corner into, and the driver itself (flow/run_physical_utmi_top.py, issue #116). The producing run is the append-only flow record flow/utmi-top/records/20261208-071918-d050c4e-tt_025C_1v80.md, whose provenance.inputs (the twelve RTL sources and every committed request) the flow lint holds fresh. Nothing named utmi_stub is bound: the stub's artifacts anchor no design claim (layout/README.md). Regeneration: the --generator command was re-run on 2026-12-08 in a clean worktree at e72379e12ba54396129a43687d91dbda7c9d1673 with the klt build the producing run's place-and-route envelope reinstalls from (0.10.1.dev1163+g5cdd0cf3b9dc), the OpenROAD image the openroad wrapper pins by digest (26Q3-1510-g6cb3f2b704) and the same PDK install (open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7). It exited 0 with every stage run; the GDS (sha256:0f57348e98c8f175b2b77ffdb26e8bbd4cef4066363c5f216b34fa4aab1a949f), the routed DEF, the as-built netlist and the extracted netlist were byte-identical to the committed layout/usb_utmi_top.* files, and LVS (match, power match), DRC (clean, 0 violations, pinned deck) and timing (setup WNS 4.08736 ns, hold WNS 0.02651 ns) repeated the record. With inputs declared, --regenerated-hash is the set digest of the re-run's stream and the committed inputs (the klt signoff --attest 2 contract), which is what the grader compares. The stream carries zero timestamps, so nothing in it depends on the wall clock. Determinism is established for that toolchain, seed (1) and thread count (1) only: another klt build, OpenROAD build or PDK install was not tried and is not claimed."
+          },
+          "regeneration": {
+            "generator": "PDK=sky130A python3 flow/run_physical_utmi_top.py --corners tt_025C_1v80 --no-record",
+            "regenerated_hash": "sha256:bc33272c02b4657a2f5d6c874ece3941b56052620de4cf7cb19e1be23f8d9c36",
+            "executed_by_klt": false
+          }
+        }
+      }
     },
     {
       "tier": "T1",
