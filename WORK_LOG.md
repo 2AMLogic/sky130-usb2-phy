@@ -13,6 +13,9 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-08
 
+- **PR #562**: feat(signoff): cite the routed usb_utmi_top GDS as 2.digital with a regeneration claim
+- **Issue #207** (closed): T1 item 2 (layout, digital partition): cite the routed usb_utmi_top GDS as 2.digital with an artifact-anchored envelope
+- **PR #560**: chore(loom): resync installed Loom to v0.20.112
 - **PR #559**: refactor(flow): share the synthesis request resolver across the UTMI drivers
 - **Issue #558** (closed): Share synthesis request resolution across the UTMI drivers
 - **PR #556**: feat(flow): real UTMI top six-corner physical evidence, two-clock STA coverage and physical record lint
