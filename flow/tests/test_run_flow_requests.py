@@ -1,12 +1,13 @@
-"""The shared `klt` request resolvers (#553).
+"""The shared `klt` request resolvers (#553, #558).
 
-`klt place-and-route`, `klt sta` and `klt lvs` each take a request document,
-and both UTMI physical drivers build that document the same way from their own
-committed template: substitute the corner and the chained path(s), change
-nothing else. That substitution lives once -- `run_flow.resolve_par` /
-`resolve_sta` / `resolve_lvs` -- and each driver calls it with its own
-template: the stub's `stage_*` functions here, `run_physical_utmi_top.py` in
-its own tests.
+`klt synthesize`, `klt place-and-route`, `klt sta` and `klt lvs` each take a
+request document, and both UTMI drivers build that document the same way from
+their own committed template: substitute the corner (synthesis: only the stub
+sweep) and the chained path(s), change nothing else. That substitution lives
+once -- `run_flow.resolve_synth` / `resolve_par` / `resolve_sta` /
+`resolve_lvs` -- and each driver calls it with its own template: the stub's
+`stage_*` functions here, `run_physical_utmi_top.py` in its own tests and
+`run_synth_utmi_top.py` in `test_run_synth_utmi_top.py`.
 
 Every resolver pins the WHOLE resolved document against
 `{**template, <substituted fields>}`, so a resolver that touched or dropped
@@ -83,6 +84,30 @@ def test_resolve_lvs_substitutes_the_two_netlists_only(top):
     assert list(resolved["options"]) == list(doc["options"])
 
 
+@pytest.mark.parametrize("corner", CORNERS)
+@pytest.mark.parametrize("top", TOPS)
+def test_resolve_synth_substitutes_the_corner_and_sources_only(top, corner):
+    doc = run_flow.load_json(template("synth", top))
+    resolved = run_flow.resolve_synth(template("synth", top), corner)
+    assert resolved == {
+        **doc,
+        "sources": [str((FLOW_DIR / s).resolve()) for s in doc["sources"]],
+        "pdk": {**doc["pdk"], "corner": corner},
+    }
+    assert resolved["hdl_toplevel"] == top
+    assert all(Path(s).is_absolute() and Path(s).is_file() for s in resolved["sources"])
+    assert list(resolved) == list(doc) and list(resolved["pdk"]) == list(doc["pdk"])
+
+
+@pytest.mark.parametrize("top", TOPS)
+def test_resolve_synth_without_a_corner_keeps_the_committed_one(top):
+    doc = run_flow.load_json(template("synth", top))
+    nominal = json.loads((FLOW_DIR / "corners.json").read_text())["nominal"]
+    resolved = run_flow.resolve_synth(template("synth", top))
+    assert resolved["pdk"] == doc["pdk"] and doc["pdk"]["corner"] == nominal
+    assert resolved == run_flow.resolve_synth(template("synth", top), nominal)
+
+
 # --------------------------------------------------------------------------
 # No shared state: every call resolves a fresh document
 # --------------------------------------------------------------------------
@@ -98,9 +123,15 @@ def _rewire_power(request: dict) -> None:
     request["options"]["power_connectivity"]["expected_nets"]["VPWR"] = "bogus_net"
 
 
+def _reroute_source(request: dict) -> None:
+    request["sources"][0] = "/bogus.v"
+
+
 @pytest.mark.parametrize(
     "resolve,template_name,chained,mutate",
     [
+        pytest.param(run_flow.resolve_synth, "request-synth-utmi_stub.json", ("c",),
+                     _reroute_source, id="synth"),
         pytest.param(run_flow.resolve_par, "request-par-utmi_stub.json", ("c", NETLIST),
                      _append_sweep, id="par"),
         pytest.param(run_flow.resolve_sta, "request-sta-utmi_stub.json", ("c", DEF),
@@ -137,18 +168,26 @@ def record_run_klt(monkeypatch) -> list[dict]:
 @pytest.mark.parametrize("corner", CORNERS)
 def test_stub_stages_write_the_resolved_request_and_run_klt_on_it(tmp_path, monkeypatch, corner):
     calls = record_run_klt(monkeypatch)
+    run_flow.stage_synthesize(corner, tmp_path, {})
     run_flow.stage_place_and_route(corner, tmp_path, NETLIST, {})
     run_flow.stage_sta(corner, tmp_path, DEF, {})
     run_flow.stage_lvs(tmp_path, LAYOUT, REFERENCE, {})
     assert calls == [
+        {"args": ["synthesize", "request-synth.json"], "cwd": tmp_path},
         {"args": ["place-and-route", "request-par.json"], "cwd": tmp_path},
         {"args": ["sta", "request-sta.json"], "cwd": tmp_path},
         {"args": ["lvs", "request-lvs.json"], "cwd": tmp_path},
     ]
 
+    synth = run_flow.load_json(template("synth", "utmi_stub"))
     par = run_flow.load_json(template("par", "utmi_stub"))
     sta = run_flow.load_json(template("sta", "utmi_stub"))
     lvs = run_flow.load_json(template("lvs", "utmi_stub"))
+    assert json.loads((tmp_path / "request-synth.json").read_text()) == {
+        **synth,
+        "sources": [str((FLOW_DIR / s).resolve()) for s in synth["sources"]],
+        "pdk": {**synth["pdk"], "corner": corner},
+    }
     assert json.loads((tmp_path / "request-par.json").read_text()) == {
         **par,
         "netlist": NETLIST,
@@ -168,4 +207,5 @@ def test_stub_stages_write_the_resolved_request_and_run_klt_on_it(tmp_path, monk
         "request-lvs.json",
         "request-par.json",
         "request-sta.json",
+        "request-synth.json",
     ]

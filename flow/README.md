@@ -572,6 +572,17 @@ cocotb, which the shared worker's `klt` does not have, so the default is a
 throwaway `uvx --from klayout-tools==0.8.0 --with cocotb==2.0.1 klt`
 (`--fv-klt` overrides).
 
+The synthesis request is resolved the same way by both drivers (issue #558):
+`run_flow.resolve_synth(template, corner=None)` loads a fresh copy of the
+template it is handed and rewrites each committed `flow/`-relative source to
+an absolute path, so a per-corner build directory cannot change which RTL a
+request means. `run_flow.py`'s `stage_synthesize` passes the stub template
+with the sweep corner as an explicit override; this driver's `synth_once`
+passes `request-synth-usb_utmi_top.json` with no corner and keeps its
+committed nominal corner. The request filename (`request-synth.json`), the
+`klt synthesize` invocation, the scratch directories, the returned paths and
+the artifact copies are unchanged.
+
 **How a synthesis-only record differs from a full-flow record.** It declares
 `"record_kind": "synthesis-only"` (full-flow records omit the key) and is
 held to a different required-field set (`SYNTH_ONLY_REQUIRED_FIELDS` in
