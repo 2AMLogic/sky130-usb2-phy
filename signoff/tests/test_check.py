@@ -105,6 +105,23 @@ def tree(tmp_path, monkeypatch):
         "layout/erc-supply-spec-usb_utmi_top.json",  # the spec the ERC report pins
     ):
         shutil.copy(REAL_ROOT / rel, _mk(tmp_path / rel))
+    # Item 7 digital (issue #209): the post-layout record's envelopes, the SPEF
+    # and SDF it committed, and the routed DEF the SDF-producing session read.
+    item7 = manifest["evidence"].get(check.ITEM7_DIGITAL_KEY)
+    if item7:
+        for record in (REAL_ROOT / check.ITEM7_RECORDS).glob(f"*-{check.ITEM7_NOMINAL_CORNER}.md"):
+            shutil.copy(record, _mk(tmp_path / record.relative_to(REAL_ROOT)))
+        for name in (
+            check.ITEM7_ENVELOPE,
+            check.ITEM7_FULL_SUITE_ENVELOPE,
+            check.ITEM7_STA_ENVELOPE,
+            check.ITEM7_EXTRACT_ENVELOPE,
+        ):
+            rel = f"{check.DIGITAL_DIR}/{Path(item7['file']).parent.name}/{name}"
+            shutil.copy(REAL_ROOT / rel, _mk(tmp_path / rel))
+    for rel in (check.ITEM7_SDF, check.ITEM7_SPEF, "layout/usb_utmi_top.def"):
+        if (REAL_ROOT / rel).is_file():
+            shutil.copy(REAL_ROOT / rel, _mk(tmp_path / rel))
     shutil.copy(REAL_ROOT / "spec" / "usb2-phy.md", _mk(tmp_path / "spec" / "usb2-phy.md"))
     shutil.copy(REAL_ROOT / "docs" / "characterization.md", _mk(tmp_path / "docs" / "characterization.md"))
     # klt resolves a `scope: repo` input path against the repo root it finds
@@ -1101,8 +1118,13 @@ def test_an_item2_attestation_that_disagrees_with_the_tree_fails(tree, capsys, e
     capsys.readouterr()
     manifest = manifest_for(check)
     envelope = _item2_envelope(root, check)
+    # Only physical records write the stream: the same directory also holds the
+    # synthesis-only and postlayout-verification records of this corner, which
+    # sort after the physical one and are not producing runs for item 2.
     records = sorted(
-        (root / check.ITEM2_RECORDS).glob(f"*-{check.ITEM2_NOMINAL_CORNER}.md")
+        p
+        for p in (root / check.ITEM2_RECORDS).glob(f"*-{check.ITEM2_NOMINAL_CORNER}.md")
+        if check._record_meta(p).get("record_kind") == check.ITEM2_RECORD_KIND
     )
     if edit == "no_claim":
         del envelope["provenance"]["regeneration"]
@@ -1417,3 +1439,212 @@ def test_grader_grades_the_digital_rows_met_and_leaves_analog_and_item5_alone(tr
         assert rows[(item, "digital")]["status"] == "met", rows[(item, "digital")]
     assert rows[(5, "digital")]["status"] == "unmet"
     assert rows[(11, "analog")]["status"] == "unmet"
+
+
+# --- item 7 digital: the SDF-annotated post-layout regression (issue #209) ---
+#
+# The cited envelope is the `klt functional-verification` report of the
+# postlayout-verification record's cited run. The grader compares the manifest
+# pin to the report's recorded provenance.input.content_hash (the design-sources
+# digest) and reads status, the counts and environment.sdf.annotated; it opens
+# none of the files behind the report. check_item7_digital re-hashes the chain
+# offline: the simulated netlist, the annotated SDF, the SPEF the SDF was
+# written from, and the DEF and GDS the sessions consumed -- each bound to the
+# layout the latest physical record wrote.
+
+
+def _item7_envelope_rel(check, root: Path) -> str:
+    return manifest_for(check)["evidence"][check.ITEM7_DIGITAL_KEY]["file"]
+
+
+def _write_item7_envelope(root: Path, rel: str, envelope: dict, check) -> None:
+    """Edit the cited envelope and re-list it in the record, isolating the condition under test."""
+    (root / rel).write_text(json.dumps(envelope))
+    records = sorted((root / check.ITEM7_RECORDS).glob(f"*-{check.ITEM7_NOMINAL_CORNER}.md"))
+    record = next(p for p in records if check._record_meta(p).get("record_kind") == check.ITEM7_RECORD_KIND)
+    meta = check._record_meta(record)
+    for artifact in meta["provenance"]["artifacts"]:
+        if artifact["path"] == rel:
+            artifact["content_hash"] = check.sha256_file(root / rel)
+    text = record.read_text()
+    start = text.index("<!-- record-meta") + len("<!-- record-meta")
+    end = text.index("-->", start)
+    record.write_text(text[:start] + "\n" + json.dumps(meta, indent=2) + "\n" + text[end:])
+    manifest = manifest_for(check)
+    manifest["evidence"][check.ITEM7_DIGITAL_KEY]["content_hash"] = (envelope.get("provenance") or {}).get(
+        "input", {}
+    ).get("content_hash")
+    (root / "signoff" / "block-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+
+
+def test_item7_digital_passes_on_the_real_tree(tree):
+    """The digital partition of item 7 cites the cited run of the latest
+    postlayout-verification record: a passing, SDF-annotated regression whose
+    every input re-hashes against the committed layout artifacts."""
+    check, root = tree
+    manifest = manifest_for(check)
+    rel = _item7_envelope_rel(check, root)
+    assert manifest["evidence"][check.ITEM7_DIGITAL_KEY]["file"].startswith(f"{check.DIGITAL_DIR}/")
+    assert rel.endswith("/" + check.ITEM7_ENVELOPE)
+    envelope = json.loads((root / rel).read_text())
+    assert envelope["status"] == "pass" and envelope["failed_count"] == 0
+    assert envelope["environment"]["sdf"]["annotated"] is True
+    assert manifest["evidence"][check.ITEM7_DIGITAL_KEY]["content_hash"] == (
+        envelope["provenance"]["input"]["content_hash"]
+    )
+    assert manifest["evidence"][check.ITEM7_DIGITAL_KEY]["content_hash"] != check.sha256_file(root / rel)
+    assert check.check_item7_digital(manifest)
+    assert "7.digital" not in check.ANCHORED
+    assert check.check_generic_envelopes(manifest)
+    assert check.check_digital_native(manifest)
+
+
+def test_item7_digital_is_bound_to_the_physical_record_that_wrote_the_layout(tree):
+    check, root = tree
+    latest, meta = check._latest_nominal_record(root, check.ITEM7_RECORD_KIND)
+    physical, wrote = check._latest_nominal_record(root, check.ITEM2_RECORD_KIND)
+    assert meta["design"]["netlist"]["physical_record"] == physical
+    inputs = {e["path"]: e["content_hash"] for e in meta["provenance"]["inputs"]}
+    artifacts = {e["path"]: e["content_hash"] for e in wrote["provenance"]["artifacts"]}
+    for rel in (check.DIGITAL_STREAM, "layout/usb_utmi_top.def", check.DIGITAL_ASBUILT):
+        assert inputs[rel] == artifacts[rel] == check.sha256_file(root / rel)
+    excluded = {e["name"] for e in meta["stages"]["functional_verification"]["testcase_selection"]["excluded"]}
+    assert excluded == {
+        "test_control_input_synchronizer_depth_is_two",
+        "test_txvalid_lags_dataout_by_the_skew_guard_flop",
+    }
+    full_dir = (root / _item7_envelope_rel(check, root)).parent
+    full = json.loads((full_dir / check.ITEM7_FULL_SUITE_ENVELOPE).read_text())
+    assert sorted(t["name"] for t in full["tests"] if t["status"] != "passed") == sorted(excluded)
+    assert all(t["error_type"] == "AttributeError" for t in full["tests"] if t["status"] != "passed")
+
+
+@pytest.mark.parametrize(
+    "mutated, expected",
+    [
+        ("layout/usb_utmi_top.sdf", "layout/usb_utmi_top.sdf changed since the cited run annotated it"),
+        ("layout/usb_utmi_top.spef", "layout/usb_utmi_top.spef is not the SPEF the SDF-producing session read"),
+        ("layout/usb_utmi_top.asbuilt.v", "simulated a netlist that is not the committed"),
+        ("layout/usb_utmi_top.def", "SDF-producing session did not read the committed routed DEF"),
+        ("layout/usb_utmi_top.gds", "parasitics were not extracted from the committed routed GDS"),
+    ],
+)
+def test_item7_digital_goes_stale_when_a_file_behind_the_report_moves(tree, mutated, expected, capsys):
+    check, root = tree
+    path = root / mutated
+    original = path.read_bytes()
+    path.write_bytes(original + b"\n")
+    assert not check.check_item7_digital(manifest_for(check))
+    assert expected in capsys.readouterr().err
+    path.write_bytes(original)
+    assert check.check_item7_digital(manifest_for(check))
+
+
+@pytest.mark.parametrize(
+    "edit, expected",
+    [
+        ("unannotated", "not a passing SDF-annotated regression"),
+        ("failing", "not a passing SDF-annotated regression"),
+        ("file_hash_pin", "the grader compares the recorded design-sources digest"),
+        ("other_pin", "the grader compares the recorded design-sources digest"),
+        ("not_the_annotated_sdf", "must agree on the annotated SDF"),
+    ],
+)
+def test_an_item7_report_that_disagrees_with_its_own_record_fails(tree, capsys, edit, expected):
+    check, root = tree
+    rel = _item7_envelope_rel(check, root)
+    envelope = json.loads((root / rel).read_text())
+    if edit == "unannotated":
+        envelope["environment"]["sdf"]["annotated"] = False
+    elif edit == "failing":
+        envelope["status"] = "fail"
+        envelope["failed_count"] = 1
+    elif edit == "not_the_annotated_sdf":
+        envelope["provenance"]["sdf_sha256"] = "0" * 64
+    if edit in ("unannotated", "failing", "not_the_annotated_sdf"):
+        _write_item7_envelope(root, rel, envelope, check)
+    else:
+        manifest = manifest_for(check)
+        manifest["evidence"][check.ITEM7_DIGITAL_KEY]["content_hash"] = (
+            check.sha256_file(root / rel) if edit == "file_hash_pin" else "sha256:" + "0" * 64
+        )
+        (root / "signoff" / "block-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    capsys.readouterr()
+    assert not check.check_item7_digital(manifest_for(check))
+    assert expected in capsys.readouterr().err
+
+
+def test_an_edited_item7_envelope_the_record_does_not_list_fails(tree, capsys):
+    check, root = tree
+    rel = _item7_envelope_rel(check, root)
+    with (root / rel).open("a") as handle:
+        handle.write("\n")
+    assert not check.check_item7_digital(manifest_for(check))
+    assert "is not the envelope the record lists" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("edit", ["newer_record", "no_record", "other_file", "older_sibling_edited"])
+def test_item7_digital_must_cite_the_latest_records_own_cited_run(tree, capsys, edit):
+    check, root = tree
+    manifest = manifest_for(check)
+    rel = _item7_envelope_rel(check, root)
+    records = sorted((root / check.ITEM7_RECORDS).glob(f"*-{check.ITEM7_NOMINAL_CORNER}.md"))
+    record = next(p for p in records if check._record_meta(p).get("record_kind") == check.ITEM7_RECORD_KIND)
+    if edit == "newer_record":
+        later = record.with_name(f"29990101-000000-0000000-{check.ITEM7_NOMINAL_CORNER}.md")
+        later.write_text(record.read_text().replace(record.stem, later.stem))
+        assert not check.check_item7_digital(manifest)
+        assert "must cite flow/utmi-top/artifacts/29990101-000000-0000000" in capsys.readouterr().err
+    elif edit == "no_record":
+        record.unlink()
+        assert not check.check_item7_digital(manifest)
+        assert f"no {check.ITEM7_RECORD_KIND} record" in capsys.readouterr().err
+    elif edit == "other_file":
+        manifest["evidence"][check.ITEM7_DIGITAL_KEY]["file"] = rel.replace(
+            check.ITEM7_ENVELOPE, check.ITEM7_FULL_SUITE_ENVELOPE
+        )
+        assert not check.check_item7_digital(manifest)
+        assert f"must cite {rel}" in capsys.readouterr().err
+    else:
+        sibling = (root / rel).with_name(check.ITEM7_STA_ENVELOPE)
+        with sibling.open("a") as handle:
+            handle.write("\n")
+        assert not check.check_item7_digital(manifest)
+        assert "is not the envelope the record lists" in capsys.readouterr().err
+
+
+def test_item7_digital_uncited_is_an_honest_statement_not_rot(tree):
+    check, _ = tree
+    manifest = manifest_for(check)
+    del manifest["evidence"][check.ITEM7_DIGITAL_KEY]
+    assert check.check_item7_digital(manifest)
+
+
+def test_item7_digital_rehash_is_in_the_pins_only_loop(tree):
+    check, root = tree
+    assert check.run_rehash_checks(manifest_for(check))
+    with (root / check.ITEM7_SDF).open("a") as handle:
+        handle.write("\n")
+    assert not check.run_rehash_checks(manifest_for(check))
+
+
+@pytest.mark.skipif(shutil.which("klt") is None, reason="klt not on PATH")
+def test_grader_grades_item7_digital_met_and_refuses_an_unannotated_run(tree):
+    """The shape CI depends on: the pinned grader reads the cited report and
+    renders the digital row met on environment.sdf.annotated; the same report
+    with the annotation removed is the pre-layout run, not_post_layout."""
+    check, root = tree
+    report = grade(root)
+    row = next(i for i in report["items"] if i["tier"] == "T1" and i["id"] == 7 and i["partition"] == "digital")
+    assert row["status"] == "met", row
+    citation = row["citation"]
+    assert citation["kind"] == "functional-verification" and citation["check_status"] == "pass"
+    assert citation["content_hash"] == manifest_for(check)["evidence"][check.ITEM7_DIGITAL_KEY]["content_hash"]
+    rel = _item7_envelope_rel(check, root)
+    envelope = json.loads((root / rel).read_text())
+    unannotated = dict(envelope)
+    unannotated["environment"] = dict(envelope["environment"], sdf=None)
+    _write_item7_envelope(root, rel, unannotated, check)
+    row = next(i for i in grade(root)["items"] if i["tier"] == "T1" and i["id"] == 7 and i["partition"] == "digital")
+    assert row["status"] == "unmet"
+    assert row["reason"] == "not_post_layout"

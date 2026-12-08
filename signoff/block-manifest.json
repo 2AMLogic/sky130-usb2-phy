@@ -184,7 +184,7 @@
     },
     "10": {
       "file": "signoff/evidence/item-10-hygiene.json",
-      "content_hash": "sha256:235ee718f723147cf6305a7fcb3849245f1a733d16d317bfefc592b8a02defc7"
+      "content_hash": "sha256:0a7b18c9bae741d5f29f6c67cbd6c62770c48cf42f4ce5005a19ec93337bfc92"
     },
     "6.digital": {
       "not_applicable": {
@@ -197,6 +197,10 @@
           "content_hash": "sha256:ae86fe71ef8f38cfb72748b99099b9f2c0c8b6917319311c1f9676202f27adac"
         }
       }
+    },
+    "7.digital": {
+      "file": "flow/utmi-top/artifacts/20261208-175315-1e4a4ea-tt_025C_1v80/functional-verification-report.json",
+      "content_hash": "sha256:dfa46dcf5de3e17304d669556f0fcda50f36e0ae84b03607881217db2183b46b"
     },
     "6.analog": [
       {

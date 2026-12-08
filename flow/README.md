@@ -115,7 +115,10 @@ the current result and exactly what it does and does not model (in short: a
 functional-only, zero-delay check against `layout/utmi_stub.asbuilt.v` — LVS
 already proved that structurally equivalent to `layout/utmi_stub.extracted.spice`,
 the netlist `klt functional-verification` cannot simulate directly — no SDF
-back-annotation, and no claim about the real UTMI digital datapath). Unlike
+back-annotation, and no claim about the real UTMI digital datapath). The real
+top's post-layout verification, SDF-annotated, is
+[`flow/postlayout_verify_utmi_top.py`](#post-layout-verification-of-the-real-top-flowpostlayout_verify_utmi_topy-issue-209)
+below. Unlike
 the six committed `flow/request-*.json` documents, this stage's request
 cannot be a static committed file: its `sources` must name the PDK's
 `sky130_fd_sc_hd` behavioral Verilog models, which live outside this repo at
@@ -210,6 +213,8 @@ flow/
   request-*.json                 # one committed request per stage
   run_flow.py                    # the driver (smoke-utmi_stub, all six stages)
   run_synth_utmi_top.py          # sibling driver: utmi-top, synthesis only
+  run_physical_utmi_top.py       # sibling driver: utmi-top, stages 2-6
+  postlayout_verify_utmi_top.py  # sibling driver: utmi-top, SDF-annotated item 7 (issue #209)
   check_records.py               # the lint
   tests/                         # the lint's own self-tests
   build/<corner>/                # per-corner scratch (gitignored)
@@ -220,9 +225,12 @@ flow/
     artifacts/
       <record-id>/               # every klt JSON envelope, verbatim
   utmi-top/                      # the real digital datapath
-    records/ artifacts/          # same layout; `synthesis-only` records (stage 1) and
-                                 # `physical` records (stages 2-6, issue #117) side by side
+    records/ artifacts/          # same layout; `synthesis-only` records (stage 1),
+                                 # `physical` records (stages 2-6, issue #117) and
+                                 # `postlayout-verification` records (item 7, issue #209)
+                                 # side by side
     gatelevel-fv-request.template.json
+    postlayout-fv-request.template.json
 ```
 
 - **`<experiment-slug>`** — one directory per distinct claim under test, not
@@ -787,6 +795,118 @@ P&R envelope reports `max_transition` / `max_capacitance` violation counts of
 its own that the standalone STA session does not reproduce. Both are quoted
 from the envelopes, not interpreted.
 
+## Post-layout verification of the real top (`flow/postlayout_verify_utmi_top.py`, issue #209)
+
+T1 checklist item 7 (digital): the UTMI cocotb suite re-run against the
+as-built post-route netlist with back-annotated SDF delays, evidenced by a
+`klt functional-verification` report whose `environment.sdf.annotated` is
+`true` (an unannotated gate-level run renders `not_post_layout`; a `klt sta`
+report renders `wrong_kind`). A third sibling of `run_synth_utmi_top.py` and
+`run_physical_utmi_top.py`; the three committed templates it consumes are
+`flow/request-extract-parasitics-usb_utmi_top.json`,
+`flow/request-sta-sdf-usb_utmi_top.json` and
+`flow/utmi-top/postlayout-fv-request.template.json`.
+
+```bash
+PDK=sky130A python3 flow/postlayout_verify_utmi_top.py --dry-run   # the plan
+PDK=sky130A python3 flow/postlayout_verify_utmi_top.py             # run -> layout/usb_utmi_top.{spef,sdf} + record
+PDK=sky130A python3 flow/postlayout_verify_utmi_top.py --no-record # inspection run
+```
+
+Exit codes: `0` the cited regression passed with SDF annotated and a record
+was written, `1` a gate failed (the record is still written: a failed run is
+evidence), `2` a stage or the environment failed outright (no record;
+`summary.json` under `flow/build/utmi-top-postlayout/` keeps what did run).
+`klt functional-verification` needs cocotb in klt's own environment, so the
+default `--klt` is a throwaway `uvx` environment of the released grader wheel
+(`klayout-tools[functional-verification]==0.10.0`, `--with cocotb==2.1.0`).
+Three stages, every one against the **committed** nominal-corner layout the
+latest `physical` record wrote — the driver refuses to run if
+`layout/usb_utmi_top.{gds,def,asbuilt.v}` no longer hash to what that record
+listed, so a re-run of the physical flow must land before this one:
+
+| Stage | What runs | What it delivers |
+|---|---|---|
+| `parasitics_extract` | `klt extract --parasitics --spef` on the routed GDS, with `--def-net-names`, `--def-net-connections` and `--def-pins` from the routed DEF | `layout/usb_utmi_top.spef`: real per-net lumped RC, byte-reproducible (`*DATE` is a fixed placeholder) |
+| `sta_sdf` | `klt sta` with that SPEF, **both** `clk_144` and `clk_utmi` declared in asynchronous groups, and `sdf: true` (`write_sdf` right after `read_spef`) | `layout/usb_utmi_top.sdf`: the post-route delay file, written by a session that has the whole design under constraint |
+| `functional_verification` (twice) | `klt functional-verification` on `layout/usb_utmi_top.asbuilt.v` with the timing-branch cell models (no `FUNCTIONAL` define — klt rejects it with `options.sdf`) and `options.sdf` | the cited run (24/24, `annotated: true`) and the full suite, kept as the disclosure of what a gate-level DUT cannot run |
+
+**Why the suite runs twice.** Two tests in `test_usb_utmi_top.py` are
+white-box RTL-structure assertions: they measure synchronizer depth by
+reading RTL-internal registers by name (`dut.term_select_144`,
+`dut.txvalid_144`, …). Synthesis and P&R rename those nets, so on the
+as-built netlist they raise `AttributeError` before asserting anything — the
+synthesis-only record of issue #104 shows the same failure on the pre-CTS
+netlist. The suite is **not modified** ("changing the pre-layout suite" is out
+of scope) and the exclusion is **measured, not asserted**: the full suite is
+run first under the same SDF and committed as
+`functional-verification-full-suite-report.json` (24 passed, those 2 failed
+with `AttributeError`); the cited run is then exactly the full suite minus the
+tests that (`classify_full_suite`) find failing with `AttributeError` on an
+internal name each is declared to read. A test added to the module is cited by
+default; a declared white-box test that passes, fails for another reason or
+vanishes from the suite, or any other test failing on the as-built netlist,
+stops the driver (`SuiteDrift`, exit 2, no record) rather than shrinking the
+cited suite silently.
+
+**Why the SDF is produced standalone rather than by `post_route_sdf` on the
+P&R request.** Setting `post_route_spef`/`post_route_sdf` in
+`flow/request-par-usb_utmi_top.json` would change a committed input of all
+six standing `physical` records, staling them under the freshness rule and
+with them the `2.digital` attestation and the `3/4/11.digital` citations —
+a re-mint of the whole physical flow for one delay file. `klt sta`'s `sdf`
+option exists for exactly this case: one SDF per analyzed corner from the
+**same committed DEF + SPEF**, through the same `write_sdf -divider .
+-include_typ` the in-flow option uses. The chain is committed end to end
+and the lint re-hashes every link: GDS → SPEF (the extraction envelope's
+input hash) → SDF (the `klt sta` envelope's `spef_content_hash` and
+`sdf.content_hash`) → the regression (`provenance.sdf_sha256`). The SDF
+carries OpenSTA's `(DATE …)` stamp, so it is not byte-reproducible; the
+committed file is the one the cited run annotated.
+
+**What the record discloses that the run cannot exercise** (all quoted from
+the envelopes): Icarus applies no SDF `TIMINGCHECK` (307 blocks dropped), so
+setup/hold limits are never checked in simulation; 27 zero-delay
+`INTERCONNECT` entries Icarus cannot insert are dropped by class, none of
+which modelled a delay; the two white-box CDC-structure tests above; one
+corner only (`tt_025C_1v80`, the only committed layout); and the 30 MHz
+domain's clock net, routed as an ordinary net because the P&R request
+declares `clk_144` only, annotated as it lies. The crossing's *function* is
+exercised: every loopback, TX-only and RX-only test drives bytes through both
+domains and the Gray-coded FIFO under annotated delays.
+
+### Post-layout records (`record_kind: "postlayout-verification"`)
+
+One record per run under `flow/utmi-top/records/`, beside the synthesis-only
+and physical records of the same experiment, with every resolved request and
+raw envelope under `flow/utmi-top/artifacts/<record-id>/`, plus the SPEF and
+SDF committed under `layout/`. The three kinds never supersede each other: a
+postlayout record's `supersedes` names the previous *postlayout* record of
+its corner, and `design.netlist.physical_record` names the physical record
+whose layout it verified. It carries **no `timing` block** — the SDF-producing
+session's numbers are quoted under `stages.sta_sdf` because it wrote the SDF,
+not because this stage gates on them — and `POSTLAYOUT_REQUIRED_FIELDS` in
+`check_records.py` is normative.
+
+**What the lint holds a postlayout record to (`check_postlayout`).** Every
+verdict, count and hash must equal the committed envelope it cites — the
+extraction's status and RC counts, the STA session's clocks, slack numbers
+and SPEF/SDF hashes, both regressions' counts, failing tests and SDF
+annotation (`environment.sdf.annotated` must be `true`, and the record must
+quote it). Beyond that it refuses: a record that declines the design claim or
+names another top; a GDS, DEF or as-built netlist that is not what the named
+physical record wrote; a cited run whose tests are not exactly the full suite
+minus the excluded ones, or an excluded test that did not fail on the full
+run with `AttributeError` on an internal net it declares; a
+`clock_domain_coverage` block that differs from what `clock_domain_coverage`
+re-derives from the committed netlist and SDF (every flop's CLK net walked
+back through the clock-tree buffers to its port; all 265 `clk_144` and 43
+`clk_utmi` registers named by the SDF; the four `conb_1` tie cells listed as
+carrying no arc); a `timing` block; and a `claims.post_layout_functional:
+true` the cited envelope does not carry. A failed cited run is evidence, not
+a finding — the record stands with the claim `false`, and `signoff/check.py`
+(`check_item7_digital`) is what refuses to cite it.
+
 ## Upstream tool gaps found while building this flow
 
 Per `CLAUDE.md`'s friction protocol, each is filed generically against the
@@ -831,7 +951,7 @@ Stated so no reader mistakes the committed GDS for a signoff artifact:
   that is the one warnings-only mismatch every LVS record carries.)
 - **No IO ring, no metal fill, no `DONT_USE_CELLS` exclusion.** Core-only
   floorplan.
-- **No SDF-annotated post-layout timing simulation.** Issue #37 re-ran
+- **No SDF-annotated post-layout simulation of the stub.** Issue #37 re-ran
   `verification/test_utmi_stub.py` against the post-layout gate-level netlist
   (`layout/utmi_stub.asbuilt.v`, LVS-proven structurally equivalent to
   `layout/utmi_stub.extracted.spice`) and it passed — see
@@ -842,10 +962,11 @@ Stated so no reader mistakes the committed GDS for a signoff artifact:
   `…-9281bc4-…` record it descends from names the pre-PDN netlist and stands
   as history only). That is a **functional-only** check (zero-delay
   `FUNCTIONAL` cell models, no SDF back-annotation — no post-route SDF exists
-  for this design in the first place), and only for the toolchain-smoke
-  design. It is **not** a timing-annotated re-verification, and it is **not**
-  a post-layout claim about the real UTMI digital datapath — see that
-  record's own "Post-layout functional verification" section for the exact
-  scope statement.
+  for the stub), and only for the toolchain-smoke design. It is **not** a
+  timing-annotated re-verification — see that record's own "Post-layout
+  functional verification" section for the exact scope statement. The real
+  top's SDF-annotated re-verification is the next section; what it still is
+  **not** is a timing simulation in the STA sense (Icarus applies no SDF
+  `TIMINGCHECK`) or anything beyond the nominal corner.
 - **No antenna/ERC signoff.** `klt place-and-route` reports zero post-repair
   antenna violations; a real ERC pass (`klt erc`) has not been run.

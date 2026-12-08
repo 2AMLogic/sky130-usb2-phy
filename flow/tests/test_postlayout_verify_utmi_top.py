@@ -1,0 +1,536 @@
+"""Mocked tests for `flow/postlayout_verify_utmi_top.py`. No klt, PDK or network."""
+
+from __future__ import annotations
+
+import copy
+import json
+import shutil
+import sys
+from pathlib import Path
+
+import pytest
+
+FLOW_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(FLOW_DIR))
+import run_flow  # noqa: E402
+import postlayout_verify_utmi_top as pv  # noqa: E402
+
+REAL_ENVELOPES = FLOW_DIR / "utmi-top" / "artifacts"
+COMMITTED = sorted(REAL_ENVELOPES.glob("*/functional-verification-full-suite-report.json"))
+
+
+def committed_full_suite() -> dict:
+    assert COMMITTED, "no committed post-layout record to read the full-suite envelope from"
+    return json.loads(COMMITTED[-1].read_text())
+
+
+def synthetic_pdk(tmp_path: Path) -> Path:
+    verilog = tmp_path / "pdk" / "sky130A" / "libs.ref" / pv.CELL_LIBRARY / "verilog"
+    verilog.mkdir(parents=True)
+    (verilog / "primitives.v").write_text("`timescale 1ns/1ps\n")
+    (verilog / f"{pv.CELL_LIBRARY}.v").write_text("`timescale 1ns/1ps\n")
+    return tmp_path / "pdk"
+
+
+def test_extract_argv_emits_each_flag_only_when_declared():
+    doc = {
+        "file": "layout/usb_utmi_top.gds", "deck": "sky130", "top": "usb_utmi_top",
+        "abstract_cells": "sky130_fd_sc_hd__*", "def_net_names": True,
+        "def_net_connections": "layout/usb_utmi_top.def", "def_pins": "layout/usb_utmi_top.def",
+        "parasitics": True, "spef": ".klt/extract/usb_utmi_top.spef", "no_netlist": True,
+    }
+    argv = pv.extract_parasitics_argv(doc, "/w/usb_utmi_top.gds", "/w/usb_utmi_top.def")
+    assert argv[:6] == ["extract", "/w/usb_utmi_top.gds", "--deck", "sky130", "--top", "usb_utmi_top"]
+    assert "--parasitics" in argv and "--def-net-names" in argv and "--no-netlist" in argv
+    assert argv[argv.index("--spef") + 1] == ".klt/extract/usb_utmi_top.spef"
+    assert argv[argv.index("--def-net-connections") + 1] == "/w/usb_utmi_top.def"
+    assert argv[argv.index("--def-pins") + 1] == "/w/usb_utmi_top.def"
+    assert "-o" not in argv
+    bare = pv.extract_parasitics_argv({"deck": "sky130", "top": "t"}, "g", "d")
+    assert bare == ["extract", "g", "--deck", "sky130", "--top", "t"]
+
+
+def test_committed_extract_document_carries_the_correlation_flags():
+    doc = json.loads(pv.EXTRACT_REQUEST.read_text())
+    argv = pv.extract_parasitics_argv(dict(doc, report_parasitics="slim"), "g", "d")
+    for flag in ("--parasitics", "--def-net-names", "--def-pins", "--def-net-connections",
+                 "--abstract-cells", "--spef", "--no-netlist", "--report-parasitics"):
+        assert flag in argv, flag
+    assert doc["file"] == "layout/usb_utmi_top.gds"
+    assert doc["def_net_connections"] == doc["def_pins"] == "layout/usb_utmi_top.def"
+
+
+def test_sta_sdf_request_substitutes_only_the_chained_values():
+    request = pv.resolve_sta_sdf(pv.STA_REQUEST, "ss_n40C_1v60", "/w/d.def", "/w/s.spef")
+    assert request["pdk"]["corner"] == "ss_n40C_1v60"
+    assert request["def"] == "/w/d.def" and request["spef"] == "/w/s.spef"
+    assert request["sdf"] is True
+    assert request["constraints"]["clocks"] == pv.CLOCK_DOMAINS
+    assert request["constraints"]["clock_groups"] == [["clk_144"], ["clk_utmi"]]
+    assert request["geometry_source"] == "routed"
+    template = json.loads(pv.STA_REQUEST.read_text())
+    assert template["pdk"]["corner"] == pv.CORNER
+    assert set(template) <= {
+        "schema", "constraints", "def", "geometry_source", "hdl_toplevel", "macros", "pdk",
+        "sdc_check", "sdf", "sdf_time_unit", "spef", "verilog",
+    }
+
+
+def test_fv_request_substitutes_sources_sdf_and_testcase(tmp_path):
+    request = pv.resolve_fv_request(
+        pv.FV_TEMPLATE, pdk_verilog=tmp_path, netlist=Path("/w/n.v"), sdf=Path("/w/n.sdf"),
+        testcase=["test_a"],
+    )
+    assert request["sources"] == [str(tmp_path / "primitives.v"), str(tmp_path / f"{pv.CELL_LIBRARY}.v"), "/w/n.v"]
+    assert request["testbench"] == {"module": pv.TESTBENCH_MODULE, "testcase": ["test_a"]}
+    assert request["options"]["sdf"] == {"file": "/w/n.sdf", "corner": "typ"}
+    assert "FUNCTIONAL" not in (request["options"].get("defines") or {})
+    assert request["engine"] == "icarus"
+    full = pv.resolve_fv_request(
+        pv.FV_TEMPLATE, pdk_verilog=tmp_path, netlist=Path("/w/n.v"), sdf=Path("/w/n.sdf"), testcase=None
+    )
+    assert full["testbench"]["testcase"] is None
+
+
+def test_fv_template_cannot_combine_functional_with_sdf(tmp_path, monkeypatch):
+    template = tmp_path / "t.json"
+    doc = json.loads(pv.FV_TEMPLATE.read_text())
+    doc["options"]["defines"] = {"FUNCTIONAL": "1"}
+    template.write_text(json.dumps(doc))
+    with pytest.raises(pv.StageError, match="FUNCTIONAL"):
+        pv.resolve_fv_request(
+            template, pdk_verilog=tmp_path, netlist=Path("/w/n.v"), sdf=Path("/w/n.sdf"), testcase=None
+        )
+
+
+def test_classification_selects_everything_but_the_measured_whitebox_failures():
+    full = committed_full_suite()
+    result = pv.classify_full_suite(full)
+    assert result["test_count"] == len(full["tests"])
+    assert sorted(e["name"] for e in result["excluded"]) == sorted(pv.WHITEBOX_TESTS)
+    assert all(e["error_type"] == "AttributeError" for e in result["excluded"])
+    assert len(result["selected"]) == result["test_count"] - len(pv.WHITEBOX_TESTS)
+    assert not set(result["selected"]) & set(pv.WHITEBOX_TESTS)
+    cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
+    assert sorted(t["name"] for t in cited["tests"]) == sorted(result["selected"])
+
+
+def _full_suite_with(edit) -> dict:
+    full = copy.deepcopy(committed_full_suite())
+    edit(full)
+    return full
+
+
+def test_a_declared_whitebox_test_that_passes_is_drift():
+    def passing(full):
+        for t in full["tests"]:
+            if t["name"] in pv.WHITEBOX_TESTS:
+                t["status"], t["error_type"], t["error_message"] = "passed", None, None
+    with pytest.raises(pv.SuiteDrift, match="declared white-box but passed"):
+        pv.classify_full_suite(_full_suite_with(passing))
+
+
+def test_a_declared_whitebox_test_failing_for_another_reason_is_not_excluded():
+    def other_failure(full):
+        for t in full["tests"]:
+            if t["name"] in pv.WHITEBOX_TESTS:
+                t["error_type"], t["error_message"] = "AssertionError", "depth 3, expected 2"
+    with pytest.raises(pv.SuiteDrift, match="not AttributeError"):
+        pv.classify_full_suite(_full_suite_with(other_failure))
+
+
+def test_a_port_observable_test_failing_on_the_asbuilt_netlist_is_drift():
+    def failing(full):
+        full["tests"][0]["status"] = "failed"
+        full["tests"][0]["error_type"] = "AssertionError"
+    with pytest.raises(pv.SuiteDrift, match="failed on the as-built netlist"):
+        pv.classify_full_suite(_full_suite_with(failing))
+
+
+def test_a_declared_whitebox_test_missing_from_the_suite_is_drift():
+    def dropped(full):
+        full["tests"] = [t for t in full["tests"] if t["name"] not in pv.WHITEBOX_TESTS]
+    with pytest.raises(pv.SuiteDrift, match="not in the suite"):
+        pv.classify_full_suite(_full_suite_with(dropped))
+
+
+def test_a_new_port_observable_test_is_cited_by_default():
+    def added(full):
+        full["tests"].append({"name": "test_added_later", "status": "passed", "sim_time_ns": 1.0})
+    result = pv.classify_full_suite(_full_suite_with(added))
+    assert "test_added_later" in result["selected"]
+
+
+NETLIST = (FLOW_DIR.parent / "layout" / "usb_utmi_top.asbuilt.v").read_text()
+
+
+def test_clock_domain_coverage_counts_both_domains_from_the_committed_netlist():
+    sdf = "\n".join(
+        f'(CELL (CELLTYPE "x") (INSTANCE {name})))' for name, _c, _p in pv.parse_netlist_instances(NETLIST)
+    )
+    coverage = pv.clock_domain_coverage(NETLIST, sdf)
+    assert coverage["registers"] == 308
+    assert coverage["clock_domains"] == {
+        "clk_144": {"registers": 265, "annotated_registers": 265},
+        "clk_utmi": {"registers": 43, "annotated_registers": 43},
+    }
+    assert coverage["annotated_instances"] == coverage["instances"]
+    assert coverage["unannotated_instances"] == []
+    assert coverage["sdf_cells"] == coverage["instances"]
+
+
+def test_clock_domain_coverage_lists_what_the_sdf_does_not_name():
+    instances = pv.parse_netlist_instances(NETLIST)
+    flops = [name for name, _c, pins in instances if "CLK" in pins]
+    conb = [name for name, cell, _p in instances if cell.endswith("conb_1")]
+    named = [name for name, _c, _p in instances if name not in set(flops[:1] + conb)]
+    sdf = "\n".join(f'(INSTANCE \\{n}))' for n in named)
+    coverage = pv.clock_domain_coverage(NETLIST, sdf)
+    assert coverage["unannotated_instances"] == [
+        {"instance": n, "cell": "sky130_fd_sc_hd__conb_1"} for n in sorted(conb)
+    ] or {u["instance"] for u in coverage["unannotated_instances"]} == set(conb) | {flops[0]}
+    assert coverage["annotated_instances"] == coverage["instances"] - len(conb) - 1
+    missing_by_domain = {
+        port: d["registers"] - d["annotated_registers"] for port, d in coverage["clock_domains"].items()
+    }
+    assert sum(missing_by_domain.values()) == 1
+
+
+def test_clock_domain_coverage_refuses_to_guess_an_undriven_clock():
+    broken = NETLIST.replace(".CLK(clk_utmi)", ".CLK(nowhere_net)")
+    with pytest.raises(pv.StageError, match="clock net"):
+        pv.clock_domain_coverage(broken, "")
+
+
+def test_sdf_instance_names_are_read_in_netlist_spelling():
+    text = r'(INSTANCE u_rx_path\/u_rx_cdc\/_163_) (INSTANCE _13_) (INSTANCE top)'
+    assert pv.sdf_instances(text) == {"u_rx_path/u_rx_cdc/_163_", "_13_", "top"}
+
+
+def test_extract_warnings_are_classified_by_mechanism():
+    envelope = json.loads((COMMITTED[-1].parent / "extract-parasitics-report.json").read_text())
+    counts = pv.classify_extract_warnings(envelope["warnings"])
+    assert sum(counts.values()) == len(envelope["warnings"]) == 69
+    assert "other" not in counts
+    assert counts["abstract_cell_without_substrate_tie_label"] == 64
+    assert set(counts) == {
+        "abstract_cell_pins_tied_on_one_net", "abstract_cell_without_substrate_tie_label",
+        "dead_metal", "def_pins_kept_internal", "layers_outside_deck",
+        "spef_omitted_nets_unknown_to_def",
+    }
+    assert pv.classify_extract_warnings(["something new", "something new"]) == {"other": 2}
+    assert pv.classify_extract_warnings([]) == {}
+
+
+def _fv(status="pass", annotated=True, names=("test_a", "test_b")):
+    return {
+        "status": status,
+        "test_count": len(names), "passed_count": len(names) if status == "pass" else 0,
+        "failed_count": 0 if status == "pass" else len(names), "skipped_count": 0,
+        "tests": [{"name": n, "status": "passed" if status == "pass" else "failed"} for n in names],
+        "environment": {"sdf": {"annotated": annotated}},
+    }
+
+
+def test_gates_pass_on_a_annotated_passing_cited_run():
+    results = {
+        "parasitics_extract": {"status": "extracted"},
+        "sta_sdf": {"status": "ok", "spef_annotation": {"annotation_complete": True},
+                    "clock_targets": {"clocks": pv.CLOCK_DOMAINS}},
+        "functional_verification_full_suite": _fv(),
+        "functional_verification": _fv(),
+    }
+    assert pv.gate_findings(results, {"selected": ["test_a", "test_b"]}) == []
+
+
+@pytest.mark.parametrize(
+    "mutate, expected",
+    [
+        (lambda r: r["functional_verification"].__setitem__("status", "fail"), "did not pass"),
+        (lambda r: r["functional_verification"]["environment"]["sdf"].__setitem__("annotated", False), "not SDF-annotated"),
+        (lambda r: r["functional_verification_full_suite"]["environment"]["sdf"].__setitem__("annotated", False), "full-suite"),
+        (lambda r: r["sta_sdf"]["spef_annotation"].__setitem__("annotation_complete", False), "annotate every design net"),
+        (lambda r: r["sta_sdf"]["clock_targets"].__setitem__("clocks", pv.CLOCK_DOMAINS[:1]), "both clock domains"),
+        (lambda r: r["parasitics_extract"].__setitem__("status", "error"), "not 'extracted'"),
+    ],
+)
+def test_each_gate_fires_on_its_own_condition(mutate, expected):
+    results = {
+        "parasitics_extract": {"status": "extracted"},
+        "sta_sdf": {"status": "ok", "spef_annotation": {"annotation_complete": True},
+                    "clock_targets": {"clocks": list(pv.CLOCK_DOMAINS)}},
+        "functional_verification_full_suite": _fv(),
+        "functional_verification": _fv(),
+    }
+    mutate(results)
+    assert any(expected in f for f in pv.gate_findings(results, {"selected": ["test_a", "test_b"]}))
+
+
+def test_cited_run_must_be_exactly_the_selected_suite():
+    results = {"functional_verification": _fv()}
+    assert any("selected suite" in f for f in pv.gate_findings(results, {"selected": ["test_a"]}))
+
+
+def fake_runner(full_suite: dict, cited: dict, work_sdf: Path, calls: list):
+    def run(args, cwd, env, klt_cmd=None):
+        calls.append(list(args))
+        stage = args[0]
+        if stage == "extract":
+            (cwd / ".klt" / "extract").mkdir(parents=True, exist_ok=True)
+            (cwd / ".klt" / "extract" / "usb_utmi_top.spef").write_text("*SPEF\n")
+            return {"status": "extracted", "provenance": {"klt_version": "0.10.0"}}
+        if stage == "sta":
+            work_sdf.parent.mkdir(parents=True, exist_ok=True)
+            work_sdf.write_text("(DELAYFILE (DATE \"x\"))\n")
+            return {"status": "ok", "sdf": {"path": str(work_sdf), "scope": "absent"},
+                    "spef_content_hash": run_flow.sha256_file(cwd / ".klt" / "extract" / "usb_utmi_top.spef"),
+                    "spef_annotation": {"annotation_complete": True},
+                    "clock_targets": {"clocks": [dict(d) for d in pv.CLOCK_DOMAINS]},
+                    "provenance": {"klt_version": "0.10.0"}}
+        request = json.loads(args[1])
+        report = copy.deepcopy(full_suite if request["testbench"]["testcase"] is None else cited)
+        report["environment"]["sdf"]["file"] = {"path": None, "scope": "external"}
+        return report
+
+    return run
+
+
+@pytest.fixture
+def pdk_env(tmp_path, monkeypatch):
+    root = synthetic_pdk(tmp_path)
+    monkeypatch.setattr(run_flow, "resolve_pdk_root", lambda env: str(root))
+    monkeypatch.setattr(run_flow, "git_revision", lambda: "0123456789abcdef")
+    return {"PDK": "sky130A", "PDK_ROOT": str(root)}
+
+
+def test_run_stages_runs_extract_sta_then_both_suites(tmp_path, pdk_env):
+    full = committed_full_suite()
+    cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
+    calls: list = []
+    work_sdf = tmp_path / "work" / ".klt" / "sta" / "usb_utmi_top.tt_025C_1v80.sdf"
+    work = tmp_path / "work"
+    summary = pv.run_stages(pdk_env, work, runner=fake_runner(full, cited, work_sdf, calls), klt_cmd=["klt"])
+    assert summary["stage_error"] is None
+    assert summary["stage_status"] == {s: "ran" for s in pv.STAGE_ORDER}
+    assert summary["gate_findings"] == []
+    assert [c[0] for c in calls] == ["extract", "sta", "functional-verification", "functional-verification"]
+    assert calls[0][calls[0].index("--def-net-names") + 1].startswith("--")
+    assert calls[0][1] == str(work / "usb_utmi_top.gds")
+    assert calls[0][calls[0].index("--def-net-connections") + 1] == str(work / "usb_utmi_top.def")
+    full_request = json.loads(calls[2][1])
+    cited_request = json.loads(calls[3][1])
+    assert full_request["testbench"]["testcase"] is None
+    assert sorted(cited_request["testbench"]["testcase"]) == sorted(summary["classification"]["selected"])
+    assert cited_request["options"]["sdf"]["file"] == str(work_sdf)
+    assert cited_request["sources"][2] == str(work / "usb_utmi_top.asbuilt.v")
+    assert summary["clock_domain_coverage"]["registers"] == 308
+    assert summary["paths"]["sdf"] == str(work_sdf)
+    assert json.loads((work / "summary.json").read_text())["classification"]["selected"] == (
+        summary["classification"]["selected"]
+    )
+
+
+def test_run_stages_stops_when_the_full_suite_drifts(tmp_path, pdk_env):
+    def drift(full):
+        full["tests"][0]["status"] = "failed"
+        full["tests"][0]["error_type"] = "AssertionError"
+    full = _full_suite_with(drift)
+    calls: list = []
+    summary = pv.run_stages(
+        pdk_env, tmp_path / "work", runner=fake_runner(full, _fv(), tmp_path / "s.sdf", calls), klt_cmd=["klt"]
+    )
+    assert summary["stage_status"]["functional_verification"] == "not_run"
+    assert summary["stage_status"]["functional_verification_full_suite"] == "ran"
+    assert "exclusion list" in summary["stage_error"]
+    assert [c[0] for c in calls] == ["extract", "sta", "functional-verification"]
+
+
+def test_run_stages_records_a_failing_cited_run_as_evidence(tmp_path, pdk_env):
+    full = committed_full_suite()
+    cited = _fv(status="fail", names=[t["name"] for t in full["tests"] if t["name"] not in pv.WHITEBOX_TESTS])
+    calls: list = []
+    summary = pv.run_stages(
+        pdk_env, tmp_path / "work", runner=fake_runner(full, cited, tmp_path / "s.sdf", calls), klt_cmd=["klt"]
+    )
+    assert summary["stage_error"] is None
+    assert any("did not pass" in f for f in summary["gate_findings"])
+
+
+def test_run_stages_refuses_a_missing_sdf(tmp_path, pdk_env):
+    def runner(args, cwd, env, klt_cmd=None):
+        if args[0] == "sta":
+            return {"status": "ok", "sdf": {"path": str(cwd / "nowhere.sdf"), "scope": "repo"}}
+        return fake_runner(_fv(), _fv(), tmp_path / "s.sdf", [])(args, cwd, env, klt_cmd)
+    summary = pv.run_stages(pdk_env, tmp_path / "work", runner=runner, klt_cmd=["klt"])
+    assert summary["failed_stage"] == "sta_sdf"
+    assert "no such file" in summary["stage_error"]
+
+
+def test_layout_binding_names_the_latest_nominal_physical_record():
+    records = FLOW_DIR / "utmi-top" / "records"
+    latest = pv.latest_record_of_kind(records, pv.CORNER, "physical")
+    assert latest and latest.startswith("20261208-071918-")
+    assert pv.physical_record_for_layout(records, pv.layout_hashes()) == latest
+    assert pv.latest_record_of_kind(records, "ss_n40C_1v60", pv.RECORD_KIND_POSTLAYOUT) is None
+    postlayout = pv.latest_record_of_kind(records, pv.CORNER, pv.RECORD_KIND_POSTLAYOUT)
+    assert postlayout and pv.read_record_meta(records / f"{postlayout}.md")["record_kind"] == (
+        pv.RECORD_KIND_POSTLAYOUT
+    )
+    drifted = dict(pv.layout_hashes())
+    drifted["layout/usb_utmi_top.gds"] = "sha256:" + "0" * 64
+    with pytest.raises(pv.StageError, match="re-run flow/run_physical_utmi_top.py"):
+        pv.physical_record_for_layout(records, drifted)
+
+
+def test_inputs_cover_the_suite_the_run_consumes():
+    inputs = {run_flow.rel_to_repo(p) for p in pv.input_paths()}
+    assert {
+        "layout/usb_utmi_top.gds", "layout/usb_utmi_top.def", "layout/usb_utmi_top.asbuilt.v",
+        "flow/request-extract-parasitics-usb_utmi_top.json", "flow/request-sta-sdf-usb_utmi_top.json",
+        "flow/utmi-top/postlayout-fv-request.template.json", "verification/test_usb_utmi_top.py",
+        "verification/monitors.py", "flow/postlayout_verify_utmi_top.py", "flow/corners.json",
+        "verification/usbfs/__init__.py", "verification/usbfs/packets.py",
+    } <= inputs
+    assert "verification/request-usb-utmi_top.json" not in inputs
+
+
+def _synthetic_sdf() -> str:
+    return "(DELAYFILE\n" + "".join(
+        f' (CELL (CELLTYPE "{cell}") (INSTANCE {name}))\n)'
+        for name, cell, _pins in pv.parse_netlist_instances(NETLIST)
+    ) + "\n"
+
+
+def minting_runner(calls: list, full: dict, cited: dict):
+    """A runner whose envelopes carry the hashes a minted record is linted against."""
+
+    def run(args, cwd, env, klt_cmd=None):
+        calls.append(list(args))
+        stage = args[0]
+        if stage == "extract":
+            (cwd / ".klt" / "extract").mkdir(parents=True, exist_ok=True)
+            spef = cwd / ".klt" / "extract" / "usb_utmi_top.spef"
+            spef.write_text("*SPEF\n")
+            return {"status": "extracted", "net_count": 1, "pin_count": 1,
+                    "parasitics": {"r_count": 1, "c_count": 1, "cc_count": 0},
+                    "provenance": {"klt_version": "0.10.0", "klayout_version": "0.30.14",
+                                   "input": {"content_hash": pv.run_flow.sha256_file(cwd / "usb_utmi_top.gds")},
+                                   "deck": {"name": "sky130", "content_hash": "sha256:d"}}}
+        if stage == "sta":
+            sdf = cwd / ".klt" / "sta" / "usb_utmi_top.tt_025C_1v80.sdf"
+            sdf.parent.mkdir(parents=True, exist_ok=True)
+            sdf.write_text(_synthetic_sdf())
+            return {"status": "ok", "engine": "openroad", "engine_version": "x",
+                    "sdf": {"path": str(sdf), "scope": "absent", "content_hash": pv.run_flow.sha256_file(sdf)},
+                    "spef_content_hash": pv.run_flow.sha256_file(cwd / ".klt" / "extract" / "usb_utmi_top.spef"),
+                    "spef_annotation": {"annotation_complete": True},
+                    "clock_targets": {"clocks": [dict(d) for d in pv.CLOCK_DOMAINS]},
+                    "constraint_completeness": {"status": "incomplete"},
+                    "provenance": {"klt_version": "0.10.0", "pdk": {"name": "sky130A"}, "deck": {"name": "tt"}}}
+        request = json.loads(args[1])
+        report = copy.deepcopy(full if request["testbench"]["testcase"] is None else cited)
+        netlist = Path(request["sources"][2])
+        sdf = Path(request["options"]["sdf"]["file"])
+        report["environment"]["sources"] = [
+            {"path": None, "scope": "external", "sha256": "p"},
+            {"path": None, "scope": "external", "sha256": "l"},
+            {"path": str(netlist), "scope": "repo", "sha256": pv.run_flow.sha256_file(netlist).removeprefix("sha256:")},
+        ]
+        report["environment"]["sdf"] = {
+            "file": {"path": str(sdf), "scope": "absent", "sha256": pv.run_flow.sha256_file(sdf)},
+            "corner": "typ", "entries": "all", "annotated": True, "partial": True,
+            "dropped": {"timingcheck": {"count": 1}}, "timescale": "1ns", "time_unit": "1ns",
+        }
+        report["provenance"] = {"klt_version": "0.10.0", "input": {"role": "source", "content_hash": "sha256:s"},
+                                "sdf_sha256": pv.run_flow.sha256_file(sdf).removeprefix("sha256:")}
+        return report
+
+    return run
+
+
+@pytest.fixture
+def mint_tree(tmp_path, monkeypatch):
+    """The driver's write targets moved to a throwaway tree the lint reads as the repo.
+
+    The committed layout inputs and the RTL sources are copied beside the
+    records so `check_postlayout`, pointed at the same tree, re-hashes what
+    a minted record cites exactly as it would in the real repo.
+    """
+    import check_records
+
+    records = tmp_path / "flow" / "utmi-top" / "records"
+    records.mkdir(parents=True)
+    for record in (FLOW_DIR / "utmi-top" / "records").glob("*.md"):
+        (records / record.name).write_bytes(record.read_bytes())
+    shutil.copytree(FLOW_DIR.parent / "rtl", tmp_path / "rtl")
+    layout = tmp_path / "layout"
+    layout.mkdir()
+    for _name, committed in pv.STAGED_INPUTS.values():
+        shutil.copy2(committed, layout / committed.name)
+    monkeypatch.setattr(pv, "RECORDS_DIR", records)
+    monkeypatch.setattr(pv, "ARTIFACTS_DIR", tmp_path / "flow" / "utmi-top" / "artifacts")
+    monkeypatch.setattr(pv, "LAYOUT_DIR", layout)
+    monkeypatch.setattr(pv, "STAGED_INPUTS", {
+        key: (name, layout / name) for key, (name, _committed) in pv.STAGED_INPUTS.items()
+    })
+    monkeypatch.setattr(pv, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(run_flow, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(check_records, "REPO_ROOT", tmp_path)
+    return tmp_path
+
+
+def test_mint_record_writes_a_record_the_lint_accepts(mint_tree, pdk_env):
+    import check_records
+
+    full = committed_full_suite()
+    cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
+    work = mint_tree / "work"
+    summary = pv.run_stages(pdk_env, work, runner=minting_runner([], full, cited), klt_cmd=["klt"])
+    assert summary["stage_error"] is None, summary["stage_error"]
+    record = pv.mint_record(summary, work)
+    assert record.parent == mint_tree / "flow" / "utmi-top" / "records"
+    assert record.name == f"{summary['record_id']}.md"
+    assert (mint_tree / "layout" / "usb_utmi_top.sdf").is_file()
+    assert (mint_tree / "layout" / "usb_utmi_top.spef").is_file()
+    assert all(a["path"].startswith("flow/utmi-top/artifacts/") or a["path"].startswith("layout/") for a in pv.read_record_meta(record)["provenance"]["artifacts"])
+    meta = pv.read_record_meta(record)
+    assert meta["record_kind"] == pv.RECORD_KIND_POSTLAYOUT
+    assert meta["claims"]["post_layout_functional"] is True
+    assert meta["design"]["netlist"]["physical_record"].startswith("20261208-071918-")
+    assert meta["stages"]["functional_verification"]["design_under_test"]["sha256"] == (
+        pv.run_flow.sha256_file(pv.STAGED_INPUTS["asbuilt"][1]).removeprefix("sha256:")
+    )
+    assert sorted(a["path"].rsplit("/", 1)[1] for a in meta["provenance"]["artifacts"]) == sorted(
+        [*pv.REPORT_NAMES.values(), *pv.REQUEST_NAMES.values(), "usb_utmi_top.sdf", "usb_utmi_top.spef"]
+    )
+    findings = check_records.Findings()
+    check_records.check_postlayout(meta, record, findings)
+    assert findings.items == []
+    check_records.check_required_fields(meta, record, findings)
+    assert findings.items == []
+    manifest = (mint_tree / "flow" / "utmi-top" / "records" / "MANIFEST.sha256").read_text()
+    assert record.name in manifest
+
+
+def test_mint_record_refuses_before_writing_when_the_sdf_is_not_the_annotated_one(mint_tree, pdk_env):
+    full = committed_full_suite()
+    cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
+    work = mint_tree / "work"
+    runner = minting_runner([], full, cited)
+
+    def tampered(args, cwd, env, klt_cmd=None):
+        envelope = runner(args, cwd, env, klt_cmd)
+        if args[0] == "sta":
+            Path(cwd / ".klt" / "sta" / "usb_utmi_top.tt_025C_1v80.sdf").write_text("(DELAYFILE)\n")
+        return envelope
+
+    summary = pv.run_stages(pdk_env, work, runner=tampered, klt_cmd=["klt"])
+    with pytest.raises(pv.StageError, match="did not annotate this file"):
+        pv.mint_record(summary, work)
+    assert not (mint_tree / "flow" / "utmi-top" / "artifacts").exists()
+    assert not (mint_tree / "layout" / "usb_utmi_top.sdf").exists()
+
+
+def test_mint_record_refuses_a_work_directory_without_every_envelope(mint_tree, pdk_env):
+    with pytest.raises(pv.StageError, match="nothing to record"):
+        pv.mint_record({"paths": {}, "requests": {}}, mint_tree / "empty")

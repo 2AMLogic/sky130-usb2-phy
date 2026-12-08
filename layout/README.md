@@ -93,11 +93,31 @@ naming, and runs the ERC supply read against the committed GDS:
 | `usb_utmi_top.extracted.spice` | Layout-derived netlist at cell granularity — the LVS layout side | `klt extract --abstract-cells` |
 | `erc-supply-spec-usb_utmi_top.json` | The T1 item 11 supply spec for the real top, with sky130 well/substrate `ties[]` | committed data |
 | `erc-supply-report-usb_utmi_top.json` | Verbatim `klt erc --format json` run of that spec against the committed GDS (8.8 MB: 3 154 per-gate antenna tables) | `klt erc` |
+| `usb_utmi_top.spef` | Post-route parasitics of the committed GDS: one series R and one ground C per net plus vertical-overlap coupling, 995 nets. **The LVS-extraction's cell-level sibling, written for timing** | `klt extract --parasitics --spef` (issue #209) |
+| `usb_utmi_top.sdf` | Post-route delay file for T1 item 7 (digital): `klt sta` with both clock domains declared, `read_spef` then `write_sdf` on the SPEF above and the committed DEF | `klt sta` (`sdf: true`, issue #209) |
 
-Every one of them is hashed in the nominal record's `provenance.artifacts`
-(`flow/utmi-top/records/20261208-071918-d050c4e-tt_025C_1v80.md`); the other
-five corners' DEF/GDS stay in gitignored scratch and are provenance only, as
-for the stub.
+The six physical-check files are hashed in the nominal record's
+`provenance.artifacts`
+(`flow/utmi-top/records/20261208-071918-d050c4e-tt_025C_1v80.md`); the SPEF
+and SDF in the post-layout verification record's
+(`flow/utmi-top/records/20261208-175315-1e4a4ea-tt_025C_1v80.md`, issue #209);
+the other five corners' DEF/GDS stay in gitignored scratch and are provenance
+only, as for the stub.
+
+**Post-layout verification (T1 item 7, digital).** `flow/postlayout_verify_utmi_top.py`
+derives the SPEF and the SDF from the committed GDS, DEF and as-built netlist
+above — never from a re-run of the physical flow — and re-runs
+`verification/test_usb_utmi_top.py` on `usb_utmi_top.asbuilt.v` with the SDF
+back-annotated through `klt functional-verification`. 24 of the suite's 26
+tests pass under annotated delays; the two white-box synchronizer-depth tests
+read RTL-internal net names that synthesis renamed and raise `AttributeError`
+on any gate-level netlist, which the record measures on a full-suite run and
+discloses. The SPEF is byte-reproducible (`*DATE` is a fixed placeholder);
+the SDF carries OpenSTA's `(DATE …)` stamp and is not, so a re-run replaces
+it and must re-mint the record. `signoff/check.py` re-hashes the whole chain
+(GDS → SPEF → SDF → regression) and binds the three layout inputs to the
+latest physical record; editing any of them fails the signoff gate until both
+flows are re-run ([`signoff/README.md`](../signoff/README.md), item 7 digital).
 
 **Provenance.** Stages 2-6 ran at `d050c4e8` with klt
 `0.10.1.dev1163+g5cdd0cf3b9dc` (OpenROAD `26Q3-1510-g6cb3f2b704`, KLayout
@@ -281,6 +301,7 @@ claim.
 ```bash
 PDK=sky130A python3 flow/run_flow.py                      # the stub's four files + ERC pair
 PDK=sky130A python3 flow/run_physical_utmi_top.py          # usb_utmi_top.* + its ERC pair
+PDK=sky130A python3 flow/postlayout_verify_utmi_top.py     # usb_utmi_top.{spef,sdf} + the item-7 record
 ```
 
 Everything in this directory is a build product. Editing a file here by hand

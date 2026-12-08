@@ -130,7 +130,8 @@
     "rows grade met, bringing t1_met_count from 9/22 to 11/22. Item 11",
     "analog cites five per-leaf [ERC, LVS] pairs. All five grade unmet",
     "with substrate_isolation_undecidable. The ERC specs need measured",
-    "isolation layers or explicit isolation boxes to decide that check."
+    "isolation layers or explicit isolation boxes to decide that check.",
+    "0.10.0 (issue #209) is also the PRODUCER of the item 7 digital evidence: the cited klt functional-verification report, the parasitics extraction and the SDF-producing klt sta were all run with the released 0.10.0 wheel (Icarus 13.0, cocotb 2.1.0, OpenROAD 26Q3-1510-g6cb3f2b704), so producer and grader coincide for that row. The manifest pins the report's recorded provenance.input.content_hash (the design-sources digest), never the report file's sha256. t1_met_count moves 15/22 -> 16/22; no other row moves."
   ],
   "klt": {
     "package_version": "0.10.0",
