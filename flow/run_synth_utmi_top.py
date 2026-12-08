@@ -41,7 +41,6 @@ two synthesis runs disagreed.
 from __future__ import annotations
 
 import argparse
-import copy
 import datetime as dt
 import json
 import os
@@ -158,8 +157,7 @@ def synth_once(tag: str, env: dict[str, str]) -> tuple[dict, Path, Path]:
     if work.exists():
         shutil.rmtree(work)
     work.mkdir(parents=True)
-    request = copy.deepcopy(run_flow.load_json(SYNTH_REQUEST))
-    request["sources"] = [run_flow.abs_from_flow(s) for s in request["sources"]]
+    request = run_flow.resolve_synth(SYNTH_REQUEST)
     req_path = work / "request-synth.json"
     run_flow.write_json(req_path, request)
     envelope = run_flow.run_klt(["synthesize", req_path.name], work, env)

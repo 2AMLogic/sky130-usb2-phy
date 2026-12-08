@@ -36,7 +36,6 @@ or the environment failed outright.
 from __future__ import annotations
 
 import argparse
-import copy
 import datetime as dt
 import json
 import os
@@ -295,8 +294,26 @@ def drc_argv(doc: dict, gds_path: str) -> list[str]:
 
 
 # --------------------------------------------------------------------------
-# Request resolvers for the request-document stages (issue #553)
+# Request resolvers for the request-document stages (issues #553, #558)
 # --------------------------------------------------------------------------
+def resolve_synth(template: Path, corner: str | None = None) -> dict:
+    """Resolve a `klt.synthesize.request/1` template into a runnable request.
+
+    Pure: loads a fresh copy of `template` (each driver passes its own) and
+    changes exactly two things -- `pdk.corner`, only when `corner` is given
+    (the stub driver's per-corner sweep overrides it; the real-top driver
+    keeps the committed nominal corner), and `sources`, each rewritten from
+    its committed `flow/`-relative path into an absolute one so a per-corner
+    build directory cannot change which RTL a request means. Every other
+    field passes through exactly as committed.
+    """
+    request = load_json(template)
+    if corner is not None:
+        request["pdk"]["corner"] = corner
+    request["sources"] = [abs_from_flow(src) for src in request["sources"]]
+    return request
+
+
 def resolve_par(template: Path, corner: str, netlist: str) -> dict:
     """Resolve a `klt.place-and-route.request/1` template for one corner.
 
@@ -344,10 +361,7 @@ def resolve_lvs(template: Path, layout_netlist: str, reference_netlist: str) -> 
 # Stages
 # --------------------------------------------------------------------------
 def stage_synthesize(corner: str, work: Path, env: dict[str, str]) -> dict:
-    template = load_json(FLOW_DIR / "request-synth-utmi_stub.json")
-    request = copy.deepcopy(template)
-    request["pdk"]["corner"] = corner
-    request["sources"] = [abs_from_flow(src) for src in request["sources"]]
+    request = resolve_synth(FLOW_DIR / "request-synth-utmi_stub.json", corner)
     path = work / "request-synth.json"
     write_json(path, request)
     return run_klt(["synthesize", path.name], work, env)
