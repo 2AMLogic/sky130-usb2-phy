@@ -13,6 +13,8 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-08
 
+- **PR #564**: feat(signoff): cite routed usb_utmi_top DRC, LVS and power evidence as 3/4/11.digital
+- **Issue #118** (closed): Real UTMI signoff: native artifact freshness and digital-only T1 citations
 - **PR #562**: feat(signoff): cite the routed usb_utmi_top GDS as 2.digital with a regeneration claim
 - **Issue #207** (closed): T1 item 2 (layout, digital partition): cite the routed usb_utmi_top GDS as 2.digital with an artifact-anchored envelope
 - **PR #560**: chore(loom): resync installed Loom to v0.20.112
