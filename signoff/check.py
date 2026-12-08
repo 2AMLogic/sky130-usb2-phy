@@ -1081,6 +1081,221 @@ def check_digital_native(manifest: dict, root: Path | None = None) -> bool:
     return not bad
 
 
+# Item 7 (digital; issue #209): the SDF-annotated post-layout regression of the
+# real top. The cited envelope is the `klt functional-verification` report the
+# latest `postlayout-verification` record of the nominal corner names as its
+# cited run (flow/postlayout_verify_utmi_top.py). The grader reads
+# `status`, the counts and `environment.sdf.annotated` and compares the
+# manifest pin to the envelope's recorded `provenance.input.content_hash` (the
+# design-sources digest); it opens none of the files behind the report, so
+# check_item7_digital re-hashes the chain offline: the netlist the report
+# simulated must be the committed as-built netlist, the SDF it annotated must
+# be the committed SDF, and that SDF must be the one the record's `klt sta`
+# envelope hashed from the committed SPEF, itself extracted from the committed
+# GDS and read against the committed DEF. Every link is bound to the layout
+# the latest `physical` record wrote, so a re-run of the physical flow fails
+# item 7 until the post-layout regression is re-run.
+ITEM7_DIGITAL_KEY = "7.digital"
+ITEM7_RECORDS = ITEM2_RECORDS
+ITEM7_NOMINAL_CORNER = ITEM2_NOMINAL_CORNER
+ITEM7_RECORD_KIND = "postlayout-verification"
+ITEM7_ENVELOPE = "functional-verification-report.json"
+ITEM7_FULL_SUITE_ENVELOPE = "functional-verification-full-suite-report.json"
+ITEM7_STA_ENVELOPE = "sta-sdf-report.json"
+ITEM7_EXTRACT_ENVELOPE = "extract-parasitics-report.json"
+ITEM7_DEF = "layout/usb_utmi_top.def"
+ITEM7_SDF = "layout/usb_utmi_top.sdf"
+ITEM7_SPEF = "layout/usb_utmi_top.spef"
+
+
+def _latest_nominal_record(root: Path, kind: str) -> tuple[str, dict] | None:
+    """The latest record of `kind` for the nominal corner under flow/utmi-top/records, or None."""
+    records = []
+    for path in (root / ITEM7_RECORDS).glob(f"*-{ITEM7_NOMINAL_CORNER}.md"):
+        try:
+            meta = _record_meta(path)
+        except (OSError, ValueError):
+            continue
+        if meta.get("record_kind") == kind and meta.get("corner") == ITEM7_NOMINAL_CORNER:
+            records.append((path.stem, meta))
+    return sorted(records, key=lambda item: item[0])[-1] if records else None
+
+
+def _item7_artifact(meta: dict, name: str) -> str | None:
+    """The repo path of `name` in a record's provenance.artifacts, or None."""
+    for entry in (meta.get("provenance") or {}).get("artifacts") or []:
+        if isinstance(entry, dict) and str(entry.get("path", "")).endswith("/" + name):
+            return str(entry["path"])
+    return None
+
+
+def _item7_envelope(root: Path, meta: dict, name: str, bad: list) -> dict | None:
+    """Load a committed envelope the record lists, verified byte-identical to its listing."""
+    rel = _item7_artifact(meta, name)
+    if rel is None:
+        bad.append(f"the record lists no {name} in provenance.artifacts")
+        return None
+    path = root / rel
+    if not path.is_file():
+        bad.append(f"{rel} is missing")
+        return None
+    recorded = next(
+        (e.get("content_hash") for e in meta["provenance"]["artifacts"] if e.get("path") == rel), None
+    )
+    if recorded != sha256_file(path):
+        bad.append(f"{rel} is not the envelope the record lists ({recorded}); recorded results are append-only")
+        return None
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError) as exc:
+        bad.append(f"{rel}: unreadable ({exc})")
+        return None
+
+
+def check_item7_digital(manifest: dict, root: Path | None = None) -> bool:
+    """The digital item 7 citation still binds the committed tree (issue #209).
+
+    The citation must name the cited run of the latest `postlayout-verification`
+    record of the nominal corner and pin its recorded design-sources digest --
+    the pin the grader compares, never the report file's own sha256. The
+    report must be a passing, SDF-annotated regression whose test set is the
+    full suite minus the white-box tests the full-suite envelope shows
+    failing with AttributeError on internal names. Every file behind it is
+    re-hashed: the simulated netlist (the report names a staged copy; its
+    digest must be the committed as-built netlist's), the SDF, the SPEF, and
+    the GDS and DEF the extraction and the SDF-producing session consumed;
+    and the layout inputs must still be the ones the latest `physical`
+    record wrote.
+    """
+    root = root or REPO_ROOT
+    refresh = (
+        f"     With klt {GRADER_PACKAGE_VERSION} on PATH after re-running "
+        "flow/postlayout_verify_utmi_top.py, cite the new record's "
+        f"{ITEM7_ENVELOPE} under \"{ITEM7_DIGITAL_KEY}\" with content_hash set to "
+        "its provenance.input.content_hash, then python3 signoff/check.py --regen"
+    )
+    cited = manifest["evidence"].get(ITEM7_DIGITAL_KEY)
+    if not isinstance(cited, dict) or not isinstance(cited.get("file"), str):
+        return True  # uncited is an honest statement, not rot
+    bad: list[str] = []
+    found = _latest_nominal_record(root, ITEM7_RECORD_KIND)
+    if found is None:
+        fail(f"{ITEM7_DIGITAL_KEY}: no {ITEM7_RECORD_KIND} record of {ITEM7_NOMINAL_CORNER} under {ITEM7_RECORDS}\n{refresh}")
+        return False
+    latest, meta = found
+    rel = f"{DIGITAL_DIR}/{latest}/{ITEM7_ENVELOPE}"
+    if cited["file"] != rel:
+        fail(
+            f"{ITEM7_DIGITAL_KEY}: must cite {rel} (the cited run of the latest "
+            f"{ITEM7_RECORD_KIND} record {latest}); cited {cited['file']}\n{refresh}"
+        )
+        return False
+    envelope = _item7_envelope(root, meta, ITEM7_ENVELOPE, bad)
+    if envelope is None:
+        for message in bad:
+            fail(f"{ITEM7_DIGITAL_KEY}: {message}")
+        return False
+    provenance = envelope.get("provenance") or {}
+    pin = ((provenance.get("input") or {}).get("content_hash")) or ""
+    if cited.get("content_hash") != pin:
+        basis = "the report file's own sha256" if cited.get("content_hash") == sha256_file(root / rel) else "something else"
+        fail(
+            f"{ITEM7_DIGITAL_KEY}: pins {cited.get('content_hash')} but the report records "
+            f"provenance.input.content_hash {pin} ({basis}) -- the grader compares the "
+            "recorded design-sources digest and renders this stale_evidence"
+        )
+        bad.append("pin")
+    environment = envelope.get("environment") or {}
+    sdf = environment.get("sdf") or {}
+    if (
+        envelope.get("status") != "pass"
+        or envelope.get("failed_count") != 0
+        or not envelope.get("passed_count")
+        or sdf.get("annotated") is not True
+    ):
+        fail(
+            f"{rel}: not a passing SDF-annotated regression (status {envelope.get('status')!r}, "
+            f"{envelope.get('passed_count')}/{envelope.get('test_count')}, annotated {sdf.get('annotated')!r}) -- "
+            "item 7 needs the post-layout run, not the pre-layout zero-delay one"
+        )
+        bad.append("verdict")
+    sdf_pin = "sha256:" + str(provenance.get("sdf_sha256", "")).removeprefix("sha256:")
+    file_pin = ((sdf.get("file") or {}).get("sha256")) or ""
+    if not file_pin.removeprefix("sha256:") or file_pin.removeprefix("sha256:") != sdf_pin.removeprefix("sha256:"):
+        fail(f"{rel}: provenance.sdf_sha256 and environment.sdf.file.sha256 must agree on the annotated SDF")
+        bad.append("sdf-pin")
+    if not (root / ITEM7_SDF).is_file():
+        fail(f"{ITEM7_DIGITAL_KEY}: the SDF the cited run annotated ({ITEM7_SDF}) is not committed")
+        bad.append("sdf")
+    elif sha256_file(root / ITEM7_SDF) != sdf_pin:
+        fail(f"{ITEM7_DIGITAL_KEY}: {ITEM7_SDF} changed since the cited run annotated it (recorded {sdf_pin})")
+        bad.append("sdf")
+    sources = [e for e in (environment.get("sources") or []) if isinstance(e, dict)]
+    netlist = next((e for e in sources if isinstance(e.get("path"), str) and Path(e["path"]).name == Path(DIGITAL_ASBUILT).name), None)
+    if netlist is None:
+        fail(f"{rel}: environment.sources names no as-built netlist")
+        bad.append("dut")
+    elif not (root / DIGITAL_ASBUILT).is_file() or sha256_file(root / DIGITAL_ASBUILT).removeprefix("sha256:") != netlist.get("sha256"):
+        fail(f"{ITEM7_DIGITAL_KEY}: the cited run simulated a netlist that is not the committed {DIGITAL_ASBUILT}")
+        bad.append("dut")
+    excluded = {
+        e.get("name"): e
+        for e in ((meta.get("stages", {}).get("functional_verification") or {}).get("testcase_selection") or {}).get("excluded") or []
+        if isinstance(e, dict)
+    }
+    full = _item7_envelope(root, meta, ITEM7_FULL_SUITE_ENVELOPE, bad)
+    if full is not None:
+        full_tests = {t.get("name"): t for t in (full.get("tests") or []) if isinstance(t, dict)}
+        cited_tests = sorted(t.get("name") for t in (envelope.get("tests") or []) if isinstance(t, dict))
+        for ex_name, entry in excluded.items():
+            test = full_tests.get(ex_name) or {}
+            message = str(test.get("error_message") or "")
+            if (
+                test.get("status") == "passed"
+                or test.get("error_type") != "AttributeError"
+                or not any(f"child object named {net}" in message for net in entry.get("reads") or [])
+            ):
+                bad.append(f"excluded test {ex_name} is not a measured white-box name failure on the full suite")
+        stray = sorted(n for n, t in full_tests.items() if n not in excluded and t.get("status") != "passed")
+        if stray:
+            bad.append(f"tests {stray} fail on the full suite but are not excluded")
+        if cited_tests != sorted(n for n in full_tests if n not in excluded):
+            bad.append("the cited run is not exactly the full suite minus the excluded tests")
+    sta = _item7_envelope(root, meta, ITEM7_STA_ENVELOPE, bad)
+    if sta is not None:
+        sta_sdf = (sta.get("sdf") or {}).get("content_hash")
+        sta_spef = "sha256:" + str(sta.get("spef_content_hash", "")).removeprefix("sha256:")
+        sta_input = ((sta.get("provenance") or {}).get("input") or {}).get("content_hash")
+        if sta_sdf != sdf_pin:
+            bad.append("the klt sta envelope did not hash the SDF the cited run annotated")
+        if not (root / ITEM7_SPEF).is_file() or sha256_file(root / ITEM7_SPEF) != sta_spef:
+            bad.append(f"{ITEM7_SPEF} is not the SPEF the SDF-producing session read")
+        if not (root / ITEM7_DEF).is_file() or sha256_file(root / ITEM7_DEF) != sta_input:
+            bad.append("the SDF-producing session did not read the committed routed DEF")
+    extract = _item7_envelope(root, meta, ITEM7_EXTRACT_ENVELOPE, bad)
+    if extract is not None:
+        extract_input = ((extract.get("provenance") or {}).get("input") or {}).get("content_hash")
+        if not (root / DIGITAL_STREAM).is_file() or sha256_file(root / DIGITAL_STREAM) != extract_input:
+            bad.append("the parasitics were not extracted from the committed routed GDS")
+    physical = _latest_nominal_record(root, ITEM2_RECORD_KIND)
+    if physical is None:
+        bad.append(f"no {ITEM2_RECORD_KIND} record of {ITEM7_NOMINAL_CORNER} names the layout's producing run")
+    else:
+        wrote = {e.get("path"): e.get("content_hash") for e in (physical[1].get("provenance") or {}).get("artifacts") or [] if isinstance(e, dict)}
+        inputs = {e.get("path"): e.get("content_hash") for e in (meta.get("provenance") or {}).get("inputs") or [] if isinstance(e, dict)}
+        for path in (DIGITAL_STREAM, ITEM7_DEF, DIGITAL_ASBUILT):
+            if inputs.get(path) != wrote.get(path):
+                bad.append(f"{path} is not the file {physical[0]} wrote; re-run flow/postlayout_verify_utmi_top.py")
+    for message in sorted(set(bad)):
+        fail(f"{ITEM7_DIGITAL_KEY}: {message}")
+    if not bad:
+        print(
+            f"ok   {ITEM7_DIGITAL_KEY}: {latest}'s cited run re-hashes its netlist, SDF, SPEF, DEF and GDS; "
+            f"{envelope.get('passed_count')}/{envelope.get('test_count')} passed, SDF annotated"
+        )
+    return not bad
+
+
 def run_grader() -> tuple[str, dict, bool]:
     argv = [
         "klt",
@@ -1822,7 +2037,7 @@ def print_pins_refresh_recipe() -> None:
 
 
 def run_rehash_checks(manifest: dict) -> bool:
-    """The ten stdlib re-hash checks -- the grader-free half of the gate.
+    """The twelve stdlib re-hash checks -- the grader-free half of the gate.
 
     Shared by the default path and --pins-only so the two can never drift
     into checking different things.
@@ -1837,6 +2052,7 @@ def run_rehash_checks(manifest: dict) -> bool:
     ok = check_attested(manifest) and ok
     ok = check_item2_digital(manifest) and ok
     ok = check_digital_native(manifest) and ok
+    ok = check_item7_digital(manifest) and ok
     ok = check_native_citations(manifest) and ok
     return ok
 
