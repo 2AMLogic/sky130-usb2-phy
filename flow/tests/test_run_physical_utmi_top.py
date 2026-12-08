@@ -14,15 +14,18 @@ import run_flow  # noqa: E402
 import run_physical_utmi_top as rp  # noqa: E402
 
 CORNERS = json.loads((FLOW_DIR / "corners.json").read_text())["committed"]
+PINNED = rp.pinned_deck_hash()
 
 
-def fake_runner(overrides=None, fail_at=None, calls=None):
+def fake_runner(overrides=None, fail_at=None, calls=None, klt_cmds=None):
     overrides = overrides or {}
 
-    def run(args, cwd, env):
+    def run(args, cwd, env, klt_cmd=None):
         stage = args[0]
         if calls is not None:
             calls.append(list(args))
+        if klt_cmds is not None:
+            klt_cmds.append(klt_cmd)
         if fail_at == stage:
             raise run_flow.StageError(f"{stage} blew up")
         if stage in overrides:
@@ -31,7 +34,8 @@ def fake_runner(overrides=None, fail_at=None, calls=None):
             return {"def_path": "/x/a.def", "gds_path": {"path": "flow/build/a.gds", "scope": "repo"},
                     "verilog_path": "/x/a.v"}
         if stage == "sta":
-            return {"worst_slack_ns": 0.5, "total_negative_slack_ns": 0.0}
+            return {"worst_slack_ns": 0.5, "total_negative_slack_ns": 0.0,
+                    "worst_hold_slack_ns": 0.1, "total_negative_hold_slack_ns": 0.0}
         if stage == "extract":
             out = Path(args[args.index("-o") + 1])
             out.parent.mkdir(parents=True, exist_ok=True)
@@ -41,7 +45,8 @@ def fake_runner(overrides=None, fail_at=None, calls=None):
             return {"status": "match", "error_count": 0,
                     "power_connectivity": {"status": "match", "unchecked_expected_pins": []}}
         if stage == "drc":
-            return {"status": "clean", "violation_count": 0}
+            return {"status": "clean", "violation_count": 0,
+                    "provenance": {"deck": {"content_hash": PINNED}}}
         raise AssertionError(stage)
 
     return run
@@ -58,6 +63,16 @@ def test_templates_and_corner_substitution(corner):
     assert rp.resolve_sta(corner, "d")["pdk"]["corner"] == corner
 
 
+def test_sta_templates_declare_both_clock_domains():
+    gate = rp.resolve_sta("tt_025C_1v80", "d")["constraints"]
+    assert gate == {"clocks": rp.CLOCK_DOMAINS, "clock_groups": rp.CLOCK_GROUPS}
+    assert rp.resolve_sta("tt_025C_1v80", "d", "sta_cdc")["constraints"] == {"clocks": rp.CLOCK_DOMAINS}
+    assert rp.resolve_sta("tt_025C_1v80", "d", "sta_clk_144")["constraints"] == {
+        "clock_port": "clk_144", "clock_period_ns": 6.944}
+    assert rp.resolve_sta("tt_025C_1v80", "d", "sta_clk_utmi")["constraints"] == {
+        "clock_port": "clk_utmi", "clock_period_ns": 33.333}
+
+
 def test_pdn_and_lvs_gate_match_stub():
     stub = run_flow.load_json(rp.STUB_PAR)
     assert rp.resolve_par("tt_025C_1v80", "n")["power"] == stub["power"]
@@ -70,6 +85,17 @@ def test_input_netlist_is_committed_top():
     assert rp.NETLIST.name == "usb_utmi_top.v"
 
 
+def test_template_drift_is_a_static_gate_problem(monkeypatch, tmp_path):
+    bad = tmp_path / "request-sta-x.json"
+    doc = run_flow.load_json(rp.REQUESTS["sta"])
+    doc["constraints"] = {"clock_port": "clk_144", "clock_period_ns": 6.944}
+    bad.write_text(json.dumps(doc))
+    monkeypatch.setitem(rp.REQUESTS, "sta", bad)
+    problems = rp.static_gate_problems("tt_025C_1v80")
+    assert any("both committed clock domains" in p for p in problems)
+    assert any("asynchronous groups" in p for p in problems)
+
+
 def test_dry_run_all_corners(capsys):
     assert rp.main(["--dry-run"]) == 0
     out = capsys.readouterr().out
@@ -77,7 +103,8 @@ def test_dry_run_all_corners(capsys):
         assert f"== corner {c} ==" in out
     assert "design/netlist/usb_utmi_top.v" in out
     assert "TEMPLATE PROBLEMS" not in out and "nothing executed" in out
-    assert "clk_utmi" in out
+    assert "clk_utmi" in out and "sta_cdc" in out and "sta_clk_utmi" in out
+    assert "erc layout/usb_utmi_top.gds" in out and "--deck sky130 --pdk sky130" in out
     for c in CORNERS:
         assert f"par.pdk.corner={c}  sta.pdk.corner={c}" in out
     assert out.count("identical to utmi_stub") == len(CORNERS)
@@ -89,21 +116,38 @@ def test_unknown_corner_rejected():
 
 def test_happy_path_chains_and_retains(tmp_path):
     calls = []
-    s = rp.run_corner("tt_025C_1v80", tmp_path / "w", {}, fake_runner(calls=calls))
-    assert [c[0] for c in calls] == ["place-and-route", "sta", "extract", "lvs", "drc"]
     work = tmp_path / "w"
-    sta_req = json.loads((work / "request-sta.json").read_text())
-    assert sta_req["def"] == "/x/a.def"
-    assert sta_req["pdk"]["corner"] == "tt_025C_1v80"
-    assert calls[2][1].endswith("a.gds") or calls[2][1].endswith("flow/build/a.gds")
+    s = rp.run_corner("tt_025C_1v80", work, {}, fake_runner(calls=calls))
+    assert [c[0] for c in calls] == [
+        "place-and-route", "sta", "sta", "sta", "sta", "extract", "lvs", "drc"]
+    assert [Path(c[1]).name for c in calls[1:5]] == [
+        "request-sta.json", "request-sta-clk_144.json", "request-sta-clk_utmi.json",
+        "request-sta-cdc.json"]
+    for name in ("request-sta.json", "request-sta-clk_144.json",
+                 "request-sta-clk_utmi.json", "request-sta-cdc.json"):
+        req = json.loads((work / name).read_text())
+        assert req["def"] == "/x/a.def" and req["pdk"]["corner"] == "tt_025C_1v80"
+    assert calls[5][1].endswith("a.gds") or calls[5][1].endswith("flow/build/a.gds")
     lvs_req = json.loads((work / "request-lvs.json").read_text())
     assert lvs_req["reference"]["netlist"] == "/x/a.v"
     assert lvs_req["layout"]["netlist"].endswith("usb_utmi_top.gate.spice")
-    for stage in rp.STAGE_ORDER:
-        assert (work / f"{stage}-report.json").is_file()
+    for name in rp.REPORT_NAMES.values():
+        if name != "erc-report.json":
+            assert (work / name).is_file(), name
     assert s["gate_findings"] == [] and s["timing"]["verdict"] == "pass"
+    assert s["timing"]["hold_verdict"] == "pass"
     assert s["claims"]["timing_closure"] is False
-    assert s["timing"]["coverage"]["cdc_covered"] is False
+    assert s["timing"]["coverage"]["cdc"]["timed"] is False
+    assert s["stage_status"] == {k: "ran" for k in rp.STAGE_ORDER}
+
+
+def test_netlist_is_staged_byte_identical_into_the_work_dir(tmp_path):
+    work = tmp_path / "w"
+    rp.run_corner("tt_025C_1v80", work, {}, fake_runner())
+    staged = work / "usb_utmi_top.v"
+    assert staged.read_bytes() == rp.NETLIST.read_bytes()
+    assert json.loads((work / "request-par.json").read_text())["netlist"] == str(staged)
+    assert rp.stage_netlist(tmp_path / "w2").read_bytes() == rp.NETLIST.read_bytes()
 
 
 def test_sentinel_timing_is_not_closure(tmp_path):
@@ -111,6 +155,7 @@ def test_sentinel_timing_is_not_closure(tmp_path):
     s = rp.run_corner("tt_025C_1v80", tmp_path / "w", {}, r)
     assert s["timing"]["verdict"] == "unconstrained"
     assert any("not a constrained pass" in f for f in s["gate_findings"])
+    assert rp.corner_eligible(s["timing"]) is False
 
 
 def test_negative_slack_preserved(tmp_path):
@@ -118,6 +163,7 @@ def test_negative_slack_preserved(tmp_path):
     s = rp.run_corner("ss_n40C_1v60", tmp_path / "w", {}, r)
     assert s["timing"]["verdict"] == "fail" and s["timing"]["worst_slack_ns"] == -0.7
     assert s["stage_status"]["drc"] == "ran"  # later stages still ran
+    assert rp.corner_eligible(s["timing"]) is False
 
 
 def test_negative_tns_under_nonnegative_wns_is_not_a_pass(tmp_path):
@@ -131,13 +177,23 @@ def test_negative_tns_under_nonnegative_wns_is_not_a_pass(tmp_path):
     assert s["claims"]["timing_closure"] is False
 
 
+def test_negative_hold_is_its_own_gate_finding(tmp_path):
+    r = fake_runner({"sta": {"worst_slack_ns": 1.0, "total_negative_slack_ns": 0.0,
+                             "worst_hold_slack_ns": -0.05, "total_negative_hold_slack_ns": -0.2}})
+    s = rp.run_corner("ff_n40C_1v95", tmp_path / "w", {}, r)
+    assert s["timing"]["verdict"] == "pass" and s["timing"]["hold_verdict"] == "fail"
+    assert any("hold verdict 'fail'" in f for f in s["gate_findings"])
+    assert rp.corner_eligible(s["timing"]) is False
+
+
 def test_stage_failure_keeps_partial_results(tmp_path):
     s = rp.run_corner("tt_025C_1v80", tmp_path / "w", {}, fake_runner(fail_at="lvs"))
     assert s["failed_stage"] == "lvs"
-    assert s["stage_status"] == {"place_and_route": "ran", "sta": "ran", "extract": "ran",
-                                 "lvs": "failed", "drc": "not_run"}
+    assert s["stage_status"] == {"place_and_route": "ran", "sta": "ran", "sta_clk_144": "ran",
+                                  "sta_clk_utmi": "ran", "sta_cdc": "ran", "extract": "ran",
+                                  "lvs": "failed", "drc": "not_run"}
     assert (tmp_path / "w" / "summary.json").is_file()
-    assert (tmp_path / "w" / "place_and_route-report.json").is_file()
+    assert (tmp_path / "w" / "place-and-route-report.json").is_file()
 
 
 def test_missing_stage_output(tmp_path):
@@ -175,9 +231,132 @@ def test_power_and_lvs_gates(tmp_path):
 
 
 def test_drc_dirty(tmp_path):
-    s = rp.run_corner("tt_025C_1v80", tmp_path / "w",  {},
-                      fake_runner({"drc": {"status": "violations", "violation_count": 4}}))
+    s = rp.run_corner("tt_025C_1v80", tmp_path / "w", {},
+                      fake_runner({"drc": {"status": "violations", "violation_count": 4,
+                                           "provenance": {"deck": {"content_hash": PINNED}}}}))
     assert any("DRC" in f for f in s["gate_findings"])
+
+
+# --------------------------------------------------------------------------
+# DRC runs through the release flow/drc-deck-coverage.json pins
+# --------------------------------------------------------------------------
+def test_drc_runs_through_the_pinned_release(tmp_path):
+    klt_cmds = []
+    work = tmp_path / "w"
+    s = rp.run_corner("tt_025C_1v80", work, {}, fake_runner(klt_cmds=klt_cmds))
+    assert s["stage_error"] is None
+    assert klt_cmds == [None] * 7 + [["uvx", "--from", rp.pinned_drc_release(), "klt"]]
+    assert rp.pinned_drc_release() == "klayout-tools==0.5.0"
+    assert json.loads((work / "invocation-drc.json").read_text())["klt_from"] == (
+        "klayout-tools==0.5.0")
+
+
+def test_drc_on_another_deck_is_a_stage_error(tmp_path):
+    r = fake_runner({"drc": {"status": "clean", "violation_count": 0,
+                             "provenance": {"deck": {"content_hash": "sha256:other"}}}})
+    s = rp.run_corner("tt_025C_1v80", tmp_path / "w", {}, r)
+    assert s["failed_stage"] == "drc"
+    assert "drc-deck-coverage.json pins" in s["stage_error"]
+
+
+# --------------------------------------------------------------------------
+# timing coverage and item-5 eligibility
+# --------------------------------------------------------------------------
+def complete_sta(**extra):
+    return {"worst_slack_ns": 0.5, "total_negative_slack_ns": 0.0,
+            "worst_hold_slack_ns": 0.1, "total_negative_hold_slack_ns": 0.0,
+            "timing_status": "constrained",
+            "clock_targets": {"clocks": rp.CLOCK_DOMAINS, "clock_groups": rp.CLOCK_GROUPS},
+            "constraint_completeness": {"status": "complete", "unclocked_registers": {"count": 0},
+                                        "unconstrained_endpoints": {"count": 0}},
+            **extra}
+
+
+def test_coverage_is_read_from_the_sta_envelope(tmp_path):
+    sta = complete_sta(constraint_completeness={
+        "status": "incomplete", "unclocked_registers": {"count": 0, "sample": []},
+        "unconstrained_endpoints": {"count": 33, "sample": ["DataIn[0]", "Clock"]}})
+    s = rp.run_corner("tt_025C_1v80", tmp_path / "w", {}, fake_runner({"sta": sta}))
+    cov = s["timing"]["coverage"]
+    assert cov["clocks_applied"] == rp.CLOCK_DOMAINS
+    assert cov["constraint_completeness"] == {
+        "status": "incomplete", "unconstrained_endpoints": 33, "unclocked_registers": 0,
+        "unconstrained_endpoint_sample": ["DataIn[0]", "Clock"], "unclocked_register_sample": []}
+    assert cov["cdc"] == {"mode": "asynchronous", "timed": False, "note": cov["cdc"]["note"]}
+    # the readouts and the CDC probe are recorded, never gated
+    assert "sta_clk_144" not in [f.split(":")[1].strip()[:10] for f in s["gate_findings"] if ":" in f]
+
+
+def test_item5_eligibility_is_strict(tmp_path):
+    assert rp.corner_eligible(
+        rp.run_corner("tt_025C_1v80", tmp_path / "a", {}, fake_runner({"sta": complete_sta()}))["timing"]
+    ) is True
+    unclocked = complete_sta(constraint_completeness={
+        "status": "incomplete", "unclocked_registers": {"count": 43},
+        "unconstrained_endpoints": {"count": 0}})
+    assert rp.corner_eligible(
+        rp.run_corner("tt_025C_1v80", tmp_path / "b", {}, fake_runner({"sta": unclocked}))["timing"]
+    ) is False
+    missing_domain = complete_sta(clock_targets={
+        "clocks": [rp.CLOCK_DOMAINS[0]], "clock_groups": []})
+    assert rp.corner_eligible(
+        rp.run_corner("tt_025C_1v80", tmp_path / "c", {}, fake_runner({"sta": missing_domain}))["timing"]
+    ) is False
+    assert rp.corner_eligible(
+        rp.run_corner("ss_n40C_1v60", tmp_path / "d", {},
+                      fake_runner({"sta": complete_sta(worst_slack_ns=-1.15,
+                                                        total_negative_slack_ns=-13.9)}))["timing"]
+    ) is False
+
+
+# --------------------------------------------------------------------------
+# the supply-to-signal pairing is read from the envelope
+# --------------------------------------------------------------------------
+def test_supply_to_signal_pairings_are_read_from_the_envelope():
+    lvs = {"power_connectivity": {"power_pins": ["VGND", "VPWR"]},
+           "net_correspondence": [
+               {"layout": "VGND", "reference": None, "pin": True},
+               {"layout": "VGND", "reference": "TXREADY", "pin": True},
+               {"layout": "DataIn[0]", "reference": "DataIn[0]", "pin": True},
+               {"layout": "VPB", "reference": "x", "pin": True},
+           ]}
+    assert rp.supply_to_signal_pairings(lvs) == [
+        {"layout": "VGND", "reference": "TXREADY", "pin": True},
+        {"layout": "VPB", "reference": "x", "pin": True},
+    ]
+    assert rp.supply_to_signal_pairings({"net_correspondence": []}) == []
+
+
+def test_erc_gates(tmp_path):
+    ok = {"status": "violations", "erc_status": "clean", "erc_finding_count": 0,
+          "nets": [{"name": "VPWR", "matched_islands": 1}, {"name": "VGND", "matched_islands": 1}],
+          "erc_coverage": {"checked": ["erc.missing_tie:[\"a\"]", "erc.supply_short",
+                                       "erc.supply_short.substrate"],
+                           "skipped": [], "inapplicable": []},
+          "gates": [{"gate_id": "g", "net": "n", "antenna_verdict": "pass_partial"}]}
+    assert rp.erc_findings("tt_025C_1v80", ok) == []
+    split = dict(ok, nets=[{"name": "VPWR", "matched_islands": 2}])
+    assert any("one island" in f for f in rp.erc_findings("tt_025C_1v80", split))
+    skipped = dict(ok, erc_coverage={"checked": ["erc.missing_tie:[\"a\"]"],
+                                     "skipped": ["erc.missing_tie:[\"b\"]"], "inapplicable": []})
+    findings = rp.erc_findings("tt_025C_1v80", skipped)
+    assert any("supply_short" in f for f in findings) and any("skipped tie" in f for f in findings)
+    meta = rp.erc_meta(ok)
+    assert meta["antenna"]["verdicts"] == {"pass_partial": 1}
+    assert meta["supply_islands"] == {"VPWR": 1, "VGND": 1} and meta["ties_skipped"] == []
+
+
+# --------------------------------------------------------------------------
+# ERC needs the committed spec and GDS
+# --------------------------------------------------------------------------
+def test_erc_refuses_without_the_committed_spec_or_gds(tmp_path, monkeypatch):
+    monkeypatch.setattr(rp, "ERC_SPEC", tmp_path / "missing.json")
+    with pytest.raises(run_flow.StageError, match="ERC supply spec missing"):
+        rp.run_erc({}, fake_runner())
+    monkeypatch.setattr(rp, "ERC_SPEC", tmp_path / "spec.json")
+    (tmp_path / "spec.json").write_text("{}")
+    with pytest.raises(run_flow.StageError, match="not committed yet"):
+        rp.run_erc({}, fake_runner())
 
 
 # --------------------------------------------------------------------------
@@ -293,11 +472,12 @@ def test_optional_flags_reach_the_plan_the_runner_and_the_saved_invocations(
         *extract_flags,
     ]
     drc = ["drc", gds, "--deck", "sky130", *drc_flags]
-    assert calls[2] == extract and calls[4] == drc
+    assert calls[5] == extract and calls[7] == drc
     assert json.loads((work / "invocation-extract.json").read_text()) == {
         "argv": ["klt", *extract]
     }
-    assert json.loads((work / "invocation-drc.json").read_text()) == {"argv": ["klt", *drc]}
+    assert json.loads((work / "invocation-drc.json").read_text()) == {
+        "argv": ["klt", *drc], "klt_from": rp.pinned_drc_release()}
 
 
 def test_extract_output_falls_back_to_the_envelope_netlist(tmp_path):
@@ -305,13 +485,29 @@ def test_extract_output_falls_back_to_the_envelope_netlist(tmp_path):
     fallback.write_text("* reported by the envelope\n")
     inner = fake_runner()
 
-    def run(args, cwd, env):
+    def run(args, cwd, env, klt_cmd=None):
         if args[0] == "extract":
             return {"status": "ok", "netlist_path": str(fallback)}
-        return inner(args, cwd, env)
+        return inner(args, cwd, env, klt_cmd)
 
     work = tmp_path / "w"
     s = rp.run_corner("tt_025C_1v80", work, {}, run)
     assert s["stage_error"] is None
     lvs_req = json.loads((work / "request-lvs.json").read_text())
     assert lvs_req["layout"]["netlist"] == str(fallback)
+
+
+# --------------------------------------------------------------------------
+# supersedes stays within the physical kind
+# --------------------------------------------------------------------------
+def test_supersedes_only_physical_records(tmp_path):
+    records = tmp_path / "records"
+    records.mkdir()
+    (records / "20261207-062115-bc42d86-tt_025C_1v80.md").write_text(
+        "<!-- record-meta\n" + json.dumps({"record_kind": "synthesis-only"}) + "\n-->\n")
+    (records / "20261208-000000-abc0000-tt_025C_1v80.md").write_text(
+        "<!-- record-meta\n" + json.dumps({"record_kind": "physical"}) + "\n-->\n")
+    assert rp.latest_physical_record_for_corner(records, "tt_025C_1v80") == (
+        "20261208-000000-abc0000-tt_025C_1v80")
+    assert rp.latest_physical_record_for_corner(records, "ss_n40C_1v60") is None
+    assert rp.standing_synthesis_record(records) == "20261207-062115-bc42d86-tt_025C_1v80"

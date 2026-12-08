@@ -1,35 +1,57 @@
 #!/usr/bin/env python3
 """Drive stages 2-6 (PAR, STA, extract, LVS, DRC) for the real UTMI top, per corner.
 
-Sibling of `flow/run_synth_utmi_top.py` (stage 1) and `flow/run_flow.py` (the
-`smoke-utmi_stub` driver, left untouched). This script is plumbing only: it
-substitutes the corner into committed requests, chains one stage's resolved
-output path into the next stage's input, keeps every resolved request and raw
-`klt` envelope, and applies gates. It writes NO evidence record and commits
-nothing: everything lands under the gitignored `flow/build/utmi-top-physical/
-<corner>/`, including a `summary.json` whose `claims` block is always all
-false. A physical record, a signoff citation or a timing-closure statement is a
-later, separate step.
+Sibling of `flow/run_synth_utmi_top.py` (stage 1) and `run_flow.py` (the
+`smoke-utmi_stub` driver, left untouched). This script substitutes the corner
+into committed requests, chains one stage's resolved output path into the next
+stage's input, keeps every resolved request and raw `klt` envelope, applies
+gates, and -- unless `--no-record` is passed -- mints one append-only
+`record_kind: "physical"` record per corner under `flow/utmi-top/records/`
+(issue #117). A record is written whatever the gates said: a failed corner is
+evidence too, and the lint holds the record to its own envelopes rather than
+to a pass. What this script never writes is a signoff citation or a
+timing-closure statement; `timing.coverage.item_5_eligible` is computed from
+the measurements and is `false` whenever any of them is missing or negative.
 
 Input netlist: `design/netlist/usb_utmi_top.v` (committed by issue #104); this
-driver never re-runs synthesis.
+driver never re-runs synthesis. The netlist is staged byte for byte into each
+corner's work directory because `openroad` on this fleet is a container
+wrapper that bind-mounts only `$PWD` (see `stage_netlist`).
 
-Timing coverage (disclosed in every summary): only `clk_144` (144 MHz,
-6.944 ns) is constrained, because `klt place-and-route` / `klt sta` carry a
-single `clock_port` / `clock_period_ns`. `clk_utmi` (30 MHz) has no constraint
-and the clk_144 <-> clk_utmi CDC is not timed. An OpenSTA sentinel
-(`wns >= 1e+30`, "unconstrained") is NOT closure and fails this driver's exit
-status. A numeric pass covers the clk_144 domain only.
+Timing. Four `klt sta` sessions run per corner, all against this corner's own
+routed DEF:
+
+  sta          request-sta-usb_utmi_top.json           BOTH clocks declared
+               (the gate)                              (clk_144 @ 6.944 ns,
+                                                       clk_utmi @ 33.333 ns) in
+                                                       asynchronous clock groups
+  sta_clk_144  request-sta-clk_144-usb_utmi_top.json   the 144 MHz domain alone
+  sta_clk_utmi request-sta-clk_utmi-usb_utmi_top.json  the 30 MHz domain alone
+  sta_cdc      request-sta-cdc-usb_utmi_top.json       both clocks, no groups:
+               (the CDC probe)                         the crossing timed as if
+                                                       the clocks were synchronous
+
+Only `sta` gates. The two per-domain runs are readouts; the CDC probe is a
+pessimistic measurement of the crossing under an assumption decision record
+0001 (Decision 3) says is false, recorded so the crossing is never described
+as "not looked at". An OpenSTA sentinel (`wns >= 1e+30`, "unconstrained") is
+NOT closure, a negative WNS or TNS fails the corner, and so does a negative
+hold WNS/TNS. `klt place-and-route` itself declared only `clk_144`, so the
+30 MHz domain has no synthesized clock tree; the record discloses that.
+
+DRC runs through the klt release `flow/drc-deck-coverage.json` pins
+(`--drc-klt-from` overrides), because `flow/check_records.py` refuses a record
+whose deck hash is not the one that file enumerates gaps for.
 
 Usage:
 
-    PDK=sky130A python3 flow/run_physical_utmi_top.py --corners tt_025C_1v80
-    python3 flow/run_physical_utmi_top.py --dry-run               # all six corners
-    python3 flow/run_physical_utmi_top.py --dry-run --corners tt_025C_1v80
+    PDK=sky130A python3 flow/run_physical_utmi_top.py --corners tt_025C_1v80 --no-record
+    PDK=sky130A python3 flow/run_physical_utmi_top.py             # all six corners, records
+    python3 flow/run_physical_utmi_top.py --dry-run               # the plan, nothing executed
 
-Exit codes: 0 every stage ran and every gate passed, 1 a gate failed or timing
-was not a constrained pass, 2 a stage/environment failed outright (the summary
-still records the stages that did run, and the failure).
+Exit codes: 0 every stage ran and every gate passed, 1 a gate failed (records
+are still written), 2 a stage or the environment failed outright (no record is
+written; the per-corner `summary.json` files keep what did run).
 """
 
 from __future__ import annotations
@@ -46,12 +68,20 @@ from typing import Callable
 FLOW_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(FLOW_DIR))
 import run_flow  # noqa: E402  (path set above on purpose)
+from check_records import (  # noqa: E402  (path set above on purpose)
+    RECORD_KIND_PHYSICAL,
+    is_sentinel,
+    supply_to_signal_pairings,
+)
 
 REPO_ROOT = run_flow.REPO_ROOT
 EXPERIMENT = "utmi-top"
 TOP = "usb_utmi_top"
 NETLIST = REPO_ROOT / "design" / "netlist" / "usb_utmi_top.v"
 BUILD_ROOT = run_flow.BUILD_DIR / "utmi-top-physical"
+RECORDS_DIR = FLOW_DIR / EXPERIMENT / "records"
+ARTIFACTS_DIR = FLOW_DIR / EXPERIMENT / "artifacts"
+LAYOUT_DIR = REPO_ROOT / "layout"
 SUMMARY_SCHEMA = "usb2phy.flow.physical-run-summary/1"
 
 STUB_PAR = FLOW_DIR / "request-par-utmi_stub.json"
@@ -60,37 +90,82 @@ STUB_LVS = FLOW_DIR / "request-lvs-utmi_stub.json"
 REQUESTS = {
     "place_and_route": FLOW_DIR / f"request-par-{TOP}.json",
     "sta": FLOW_DIR / f"request-sta-{TOP}.json",
+    "sta_clk_144": FLOW_DIR / f"request-sta-clk_144-{TOP}.json",
+    "sta_clk_utmi": FLOW_DIR / f"request-sta-clk_utmi-{TOP}.json",
+    "sta_cdc": FLOW_DIR / f"request-sta-cdc-{TOP}.json",
     "extract": FLOW_DIR / f"request-extract-{TOP}.json",
     "lvs": FLOW_DIR / f"request-lvs-{TOP}.json",
     "drc": FLOW_DIR / f"request-drc-{TOP}.json",
 }
-STAGE_ORDER = ["place_and_route", "sta", "extract", "lvs", "drc"]
+STAGE_ORDER = ["place_and_route", "sta", "sta_clk_144", "sta_clk_utmi", "sta_cdc",
+               "extract", "lvs", "drc"]
+# Work-directory / artifact file names, per stage.
+REPORT_NAMES = {
+    "place_and_route": "place-and-route-report.json",
+    "sta": "sta-report.json",
+    "sta_clk_144": "sta-clk_144-report.json",
+    "sta_clk_utmi": "sta-clk_utmi-report.json",
+    "sta_cdc": "sta-cdc-report.json",
+    "extract": "extract-report.json",
+    "lvs": "lvs-report.json",
+    "drc": "drc-report.json",
+    "erc": "erc-report.json",
+}
+REQUEST_NAMES = {
+    "place_and_route": "request-par.json",
+    "sta": "request-sta.json",
+    "sta_clk_144": "request-sta-clk_144.json",
+    "sta_clk_utmi": "request-sta-clk_utmi.json",
+    "sta_cdc": "request-sta-cdc.json",
+    "extract": "invocation-extract.json",
+    "lvs": "request-lvs.json",
+    "drc": "invocation-drc.json",
+}
 
 CLOCK_PORT = "clk_144"
 CLOCK_PERIOD_NS = 6.944
+UTMI_CLOCK_PORT = "clk_utmi"
+UTMI_CLOCK_PERIOD_NS = 33.333
+CLOCK_DOMAINS = [
+    {"port": CLOCK_PORT, "period_ns": CLOCK_PERIOD_NS},
+    {"port": UTMI_CLOCK_PORT, "period_ns": UTMI_CLOCK_PERIOD_NS},
+]
+CLOCK_GROUPS = [[CLOCK_PORT], [UTMI_CLOCK_PORT]]
 
-TIMING_COVERAGE = {
-    "constrained": [{"port": CLOCK_PORT, "frequency_mhz": 144, "period_ns": CLOCK_PERIOD_NS}],
-    "unconstrained": [
-        {
-            "port": "clk_utmi",
-            "frequency_mhz": 30,
-            "reason": "klt place-and-route / klt sta accept one clock_port; no second clock.",
-        }
-    ],
-    "cdc_covered": False,
-    "note": (
-        "Only clk_144 is constrained. clk_utmi (30 MHz) has no constraint and the "
-        "clk_144 <-> clk_utmi CDC paths are not timed. No I/O delays are applied "
-        "(klayout-tools#1865). Nothing here is a closure claim for either domain."
-    ),
+NOMINAL_CORNER = "tt_025C_1v80"
+ERC_SPEC = LAYOUT_DIR / f"erc-supply-spec-{TOP}.json"
+ERC_REPORT = LAYOUT_DIR / f"erc-supply-report-{TOP}.json"
+ERC_ARGV = ["erc", f"layout/{TOP}.gds", run_flow.rel_to_repo(ERC_SPEC),
+            "--top", TOP, "--deck", "sky130", "--pdk", "sky130"]
+LAYOUT_COPIES = {
+    "gds": (f"{TOP}.gds", "routed GDS (DEF merged with the standard-cell GDS views)"),
+    "def": (f"{TOP}.def", "routed DEF"),
+    "verilog": (f"{TOP}.asbuilt.v", "as-built gate-level netlist (the LVS reference)"),
+    "extracted": (f"{TOP}.extracted.spice", "layout-derived netlist (the LVS layout side)"),
 }
+
+TIMING_COVERAGE_NOTE = (
+    "Both clock domains are declared to klt sta and placed in asynchronous clock "
+    "groups, so every register is clocked and the clk_144 <-> clk_utmi crossing is "
+    "excluded from timing as decision record 0001 (Decision 3) defines it -- a "
+    "synchronizer crossing, not a timed path. The per-domain readouts "
+    "(sta_clk_144, sta_clk_utmi) time each domain alone; the CDC probe (sta_cdc) "
+    "times the crossing as if the clocks were synchronous, which is pessimistic "
+    "and is recorded, never gated. No I/O delays are applied: the ratified spec "
+    "levies no I/O timing budget, so input-first-stage and output-port endpoints "
+    "stay unconstrained and constraint_completeness is 'incomplete'. klt "
+    "place-and-route declared only clk_144, so the 30 MHz domain has no "
+    "synthesized clock tree (its PAR envelope's clock_roots lists clk_144 alone). "
+    "Nothing here is a closure claim for either domain."
+)
 
 NO_CLAIMS = {
     "timing_closure": False,
     "signoff": False,
-    "physical_success": False,
-    "note": "Plumbing run only; see module docstring.",
+    "note": (
+        "Evidence only. Read the record's per-stage verdicts and "
+        "timing.coverage; this summary claims nothing on their behalf."
+    ),
 }
 
 
@@ -106,9 +181,9 @@ def resolve_par(corner: str, netlist: str) -> dict:
     return run_flow.resolve_par(REQUESTS["place_and_route"], corner, netlist)
 
 
-def resolve_sta(corner: str, def_path: str) -> dict:
-    """STA request from the real-top template (shared resolver: `run_flow.resolve_sta`)."""
-    return run_flow.resolve_sta(REQUESTS["sta"], corner, def_path)
+def resolve_sta(corner: str, def_path: str, stage: str = "sta") -> dict:
+    """STA request from one of the real-top STA templates (shared `run_flow.resolve_sta`)."""
+    return run_flow.resolve_sta(REQUESTS[stage], corner, def_path)
 
 
 def resolve_lvs(layout_netlist: str, reference_netlist: str) -> dict:
@@ -124,6 +199,17 @@ def extract_argv(gds_path: str, output: str) -> list[str]:
 def drc_argv(gds_path: str) -> list[str]:
     """`klt drc` argv from the real-top template (shared builder: `run_flow.drc_argv`)."""
     return run_flow.drc_argv(run_flow.load_json(REQUESTS["drc"]), gds_path)
+
+
+def pinned_drc_release(coverage: dict | None = None) -> str:
+    """The klt release `flow/drc-deck-coverage.json` enumerates the deck's gaps for."""
+    coverage = coverage if coverage is not None else run_flow.load_json(FLOW_DIR / "drc-deck-coverage.json")
+    return f"klayout-tools=={coverage['klt_release']['package_version']}"
+
+
+def pinned_deck_hash(coverage: dict | None = None) -> str:
+    coverage = coverage if coverage is not None else run_flow.load_json(FLOW_DIR / "drc-deck-coverage.json")
+    return coverage["content_hash"]
 
 
 def static_gate_problems(corner: str) -> list[str]:
@@ -142,8 +228,21 @@ def static_gate_problems(corner: str) -> list[str]:
     if cons.get("clock_port") != CLOCK_PORT or cons.get("clock_period_ns") != CLOCK_PERIOD_NS:
         problems.append(f"PAR constraints are not {CLOCK_PORT} @ {CLOCK_PERIOD_NS} ns")
     sta_cons = (resolve_sta(corner, "x.def").get("constraints")) or {}
-    if sta_cons != cons:
-        problems.append("STA constraints differ from PAR constraints")
+    if sta_cons.get("clocks") != CLOCK_DOMAINS:
+        problems.append("STA constraints do not declare both committed clock domains")
+    if sta_cons.get("clock_groups") != CLOCK_GROUPS:
+        problems.append("STA constraints do not place the two clocks in asynchronous groups")
+    cdc_cons = (resolve_sta(corner, "x.def", "sta_cdc").get("constraints")) or {}
+    if cdc_cons != {"clocks": CLOCK_DOMAINS}:
+        problems.append("the CDC probe must declare both clocks and no clock groups")
+    for stage, port, period in (
+        ("sta_clk_144", CLOCK_PORT, CLOCK_PERIOD_NS),
+        ("sta_clk_utmi", UTMI_CLOCK_PORT, UTMI_CLOCK_PERIOD_NS),
+    ):
+        if (resolve_sta(corner, "x.def", stage).get("constraints")) != {
+            "clock_port": port, "clock_period_ns": period
+        }:
+            problems.append(f"{stage} constraints are not {port} @ {period} ns")
     lvs = resolve_lvs("a", "b")
     if (lvs.get("options") or {}).get("power_connectivity") != (
         run_flow.load_json(STUB_LVS).get("options") or {}
@@ -160,9 +259,15 @@ def plan(corner: str, work: Path) -> list[dict]:
     out = work / ".klt" / "extract" / f"{TOP}.gate.spice"
     return [
         {"stage": "place_and_route", "cmd": ["place-and-route", "request-par.json"],
-         "request": resolve_par(corner, str(NETLIST))},
+         "request": resolve_par(corner, str(work / NETLIST.name))},
         {"stage": "sta", "cmd": ["sta", "request-sta.json"],
          "request": resolve_sta(corner, f"<PAR def_path under {par_dir}>")},
+        {"stage": "sta_clk_144", "cmd": ["sta", "request-sta-clk_144.json"],
+         "request": resolve_sta(corner, f"<PAR def_path under {par_dir}>", "sta_clk_144")},
+        {"stage": "sta_clk_utmi", "cmd": ["sta", "request-sta-clk_utmi.json"],
+         "request": resolve_sta(corner, f"<PAR def_path under {par_dir}>", "sta_clk_utmi")},
+        {"stage": "sta_cdc", "cmd": ["sta", "request-sta-cdc.json"],
+         "request": resolve_sta(corner, f"<PAR def_path under {par_dir}>", "sta_cdc")},
         {"stage": "extract", "cmd": extract_argv("<PAR gds_path>", str(out)), "request": None},
         {"stage": "lvs", "cmd": ["lvs", "request-lvs.json"],
          "request": resolve_lvs(str(out), "<PAR verilog_path>")},
@@ -182,6 +287,97 @@ def _save(work: Path, name: str, data) -> str:
     return name
 
 
+def stage_netlist(work: Path) -> Path:
+    """Copy the committed netlist into the per-corner work directory, byte for byte.
+
+    `openroad` on this fleet is a container wrapper that bind-mounts only
+    `$PWD`, `$PDK_ROOT` and `$TMPDIR`, and `klt place-and-route` runs it with
+    the request's own directory as `$PWD` -- so a netlist outside that
+    directory (`design/netlist/`) is unreadable from inside the container even
+    though this process can read it. The staged copy is what the PAR request
+    names; its sha256 is checked against the committed file so the record can
+    cite `design/netlist/usb_utmi_top.v` as the one true input.
+    """
+    staged = work / NETLIST.name
+    work.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(NETLIST, staged)
+    committed_hash = run_flow.sha256_file(NETLIST)
+    if run_flow.sha256_file(staged) != committed_hash:
+        raise run_flow.StageError(f"staged netlist {staged} differs from {run_flow.rel_to_repo(NETLIST)}")
+    return staged
+
+
+def hold_verdict(wns, tns) -> str:
+    if not isinstance(wns, (int, float)) or not isinstance(tns, (int, float)) or is_sentinel(wns):
+        return "fail"
+    return "pass" if wns >= 0 and tns >= 0 else "fail"
+
+
+def timing_coverage(sta: dict) -> dict:
+    """What the gating STA session did and did not constrain, read from its own envelope."""
+    targets = sta.get("clock_targets") or {}
+    cc = sta.get("constraint_completeness") or {}
+    clocks = [
+        {"port": c.get("port"), "period_ns": c.get("period_ns")}
+        for c in (targets.get("clocks") or [])
+        if isinstance(c, dict)
+    ]
+    return {
+        "clock_domains": CLOCK_DOMAINS,
+        "clocks_applied": clocks,
+        "clock_groups": targets.get("clock_groups") or [],
+        "timing_status": sta.get("timing_status"),
+        "constraint_completeness": {
+            "status": cc.get("status"),
+            "unconstrained_endpoints": (cc.get("unconstrained_endpoints") or {}).get("count"),
+            "unclocked_registers": (cc.get("unclocked_registers") or {}).get("count"),
+            "unconstrained_endpoint_sample": (cc.get("unconstrained_endpoints") or {}).get("sample") or [],
+            "unclocked_register_sample": (cc.get("unclocked_registers") or {}).get("sample") or [],
+        },
+        "worst_setup_path": sta.get("worst_setup_path"),
+        "worst_hold_path": sta.get("worst_hold_path"),
+        "worst_paths_by_group": sta.get("worst_paths_by_group"),
+        "cdc": {
+            "mode": "asynchronous",
+            "timed": False,
+            "note": (
+                "clk_144 and clk_utmi are in separate clock_groups, so OpenSTA does not "
+                "time the crossing between them. That is the ratified clocking model "
+                "(decision record 0001, Decision 3: a genuine asynchronous CDC with "
+                "2-flop synchronizers and a Gray-coded FIFO), not a check that the "
+                "synchronizers exist -- no CDC-structure lint ran. The sta_cdc probe "
+                "below times the same paths as if the clocks were synchronous."
+            ),
+        },
+        "note": TIMING_COVERAGE_NOTE,
+    }
+
+
+def corner_eligible(timing: dict) -> bool:
+    """Whether THIS corner's evidence could contribute to a T1 item 5 citation.
+
+    Strict on purpose: a constrained measurement on both declared domains, no
+    unclocked register, no unconstrained endpoint, and non-negative setup and
+    hold WNS/TNS. Any sentinel, gap or negative margin leaves it false. Reads
+    only `timing.coverage`, which `timing_coverage` fills from the gating STA
+    envelope, and the two verdicts.
+    """
+    cov = timing.get("coverage") or {}
+    cc = cov.get("constraint_completeness") or {}
+    applied = {c.get("port") for c in (cov.get("clocks_applied") or [])}
+    return bool(
+        timing.get("verdict") == "pass"
+        and timing.get("hold_verdict") == "pass"
+        and cov.get("timing_status") == "constrained"
+        and applied == {d["port"] for d in CLOCK_DOMAINS}
+        and cc.get("status") == "complete"
+        and cc.get("unclocked_registers") == 0
+        and cc.get("unconstrained_endpoints") == 0
+        and not is_sentinel(timing.get("worst_slack_ns"))
+        and not is_sentinel(timing.get("worst_hold_slack_ns"))
+    )
+
+
 def gate_findings(corner: str, results: dict) -> tuple[list[str], dict]:
     """Apply gates to whatever envelopes exist. Returns (findings, timing)."""
     findings: list[str] = []
@@ -191,15 +387,22 @@ def gate_findings(corner: str, results: dict) -> tuple[list[str], dict]:
         verdict, note = run_flow.evaluate_timing(
             sta.get("worst_slack_ns"), sta.get("total_negative_slack_ns"), None
         )
+        hold = hold_verdict(sta.get("worst_hold_slack_ns"), sta.get("total_negative_hold_slack_ns"))
         timing = {
             "verdict": verdict,
+            "hold_verdict": hold,
             "note": note,
             "worst_slack_ns": sta.get("worst_slack_ns"),
             "total_negative_slack_ns": sta.get("total_negative_slack_ns"),
-            "coverage": TIMING_COVERAGE,
+            "worst_hold_slack_ns": sta.get("worst_hold_slack_ns"),
+            "total_negative_hold_slack_ns": sta.get("total_negative_hold_slack_ns"),
+            "coverage": timing_coverage(sta),
         }
         if verdict != "pass":
             findings.append(f"{corner}: timing verdict {verdict!r} is not a constrained pass")
+        if hold != "pass":
+            findings.append(f"{corner}: hold verdict {hold!r} (WNS {sta.get('worst_hold_slack_ns')}, "
+                            f"TNS {sta.get('total_negative_hold_slack_ns')})")
     lvs = results.get("lvs")
     if lvs is not None:
         if lvs.get("status") != "match" or lvs.get("error_count"):
@@ -219,11 +422,84 @@ def gate_findings(corner: str, results: dict) -> tuple[list[str], dict]:
         findings.append(
             f"{corner}: DRC is {drc.get('status')!r} with {drc.get('violation_count')} violation(s)"
         )
+    erc = results.get("erc")
+    if erc is not None:
+        findings += erc_findings(corner, erc)
     return findings, timing
 
 
-def run_corner(corner: str, work: Path, env: dict, runner: Runner = run_flow.run_klt) -> dict:
+def erc_findings(corner: str, erc: dict) -> list[str]:
+    """The T1 item 11 supply read: one island per supply, no short, ties checked."""
+    findings: list[str] = []
+    if erc.get("erc_status") != "clean" or erc.get("erc_finding_count"):
+        findings.append(
+            f"{corner}: ERC connectivity is {erc.get('erc_status')!r} with "
+            f"{erc.get('erc_finding_count')} finding(s)"
+        )
+    islands = {n.get("name"): n.get("matched_islands") for n in (erc.get("nets") or [])}
+    if not islands or any(v != 1 for v in islands.values()):
+        findings.append(f"{corner}: ERC supplies are not one island each: {islands}")
+    cov = erc.get("erc_coverage") or {}
+    checked = cov.get("checked") or []
+    if not any(x.startswith("erc.supply_short") for x in checked):
+        findings.append(f"{corner}: ERC did not check erc.supply_short ({cov.get('inapplicable')})")
+    if not any(x.startswith("erc.missing_tie") for x in checked):
+        findings.append(f"{corner}: ERC checked no tie ({cov.get('skipped')})")
+    if cov.get("skipped"):
+        findings.append(f"{corner}: ERC skipped tie work {cov.get('skipped')}")
+    return findings
+
+
+def erc_meta(erc: dict) -> dict:
+    cov = erc.get("erc_coverage") or {}
+    checked = cov.get("checked") or []
+    gates = erc.get("gates") or []
+    violating = [g for g in gates if g.get("antenna_verdict") == "violate"]
+    tally: dict[str, int] = {}
+    for g in gates:
+        tally[g.get("antenna_verdict")] = tally.get(g.get("antenna_verdict"), 0) + 1
+    return {
+        "status": erc.get("status"),
+        "erc_status": erc.get("erc_status"),
+        "erc_finding_count": erc.get("erc_finding_count"),
+        "erc_findings": erc.get("erc_findings") or [],
+        "supply_islands": {n.get("name"): n.get("matched_islands") for n in (erc.get("nets") or [])},
+        "ties_checked": [x for x in checked if x.startswith("erc.missing_tie")],
+        "ties_skipped": [x for x in (cov.get("skipped") or []) if "missing_tie" in json.dumps(x)],
+        "supply_short_checked": [x for x in checked if x.startswith("erc.supply_short")],
+        "connectivity_inapplicable": cov.get("inapplicable") or [],
+        "antenna": {
+            "status": erc.get("status"),
+            "verdicts": tally,
+            "violating_gates": [
+                {"gate_id": g.get("gate_id"), "net": g.get("net"), "gate_area_um2": g.get("gate_area_um2"),
+                 "levels": g.get("levels")}
+                for g in violating
+            ],
+            "note": (
+                "The envelope's overall `status` is the antenna scope's verdict, a different "
+                "item's subject from the supply read. It is quoted verbatim here and is not "
+                "graded by this record. `pass_partial` is the sky130 antenna table's missing "
+                "poly/met3/met4/met5 limits (antenna:[\"levels\"], missing_antenna_limit)."
+            ),
+        },
+        "spec": run_flow.rel_to_repo(ERC_SPEC),
+        "report": run_flow.rel_to_repo(ERC_REPORT),
+        "input_content_hash": (erc.get("provenance") or {}).get("input", {}).get("content_hash"),
+        "spec_content_hash": (erc.get("provenance") or {}).get("spec", {}).get("content_hash"),
+    }
+
+
+def run_corner(
+    corner: str,
+    work: Path,
+    env: dict,
+    runner: Runner = run_flow.run_klt,
+    klt_cmd: list[str] | None = None,
+    coverage: dict | None = None,
+) -> dict:
     """Run stages 2-6 for one corner; always writes summary.json, even on failure."""
+    coverage = coverage if coverage is not None else run_flow.load_json(FLOW_DIR / "drc-deck-coverage.json")
     if work.exists():
         shutil.rmtree(work)
     work.mkdir(parents=True)
@@ -233,9 +509,21 @@ def run_corner(corner: str, work: Path, env: dict, runner: Runner = run_flow.run
     error: str | None = None
     failed_stage: str | None = None
     current = None
+    paths: dict[str, str] = {}
 
     def need(envelope: dict, key: str, stage: str) -> str:
         return run_flow.envelope_path(envelope.get(key), f"{stage}.{key}")
+
+    def record(stage, envelope, request_name=None):
+        results[stage] = envelope
+        files[stage] = {"envelope": _save(work, REPORT_NAMES[stage], envelope)}
+        if request_name:
+            files[stage]["request"] = request_name
+        stage_status[stage] = "ran"
+
+    def sta_stage(stage: str):
+        _save(work, REQUEST_NAMES[stage], resolve_sta(corner, paths["def"], stage))
+        record(stage, runner(["sta", REQUEST_NAMES[stage]], work, env), REQUEST_NAMES[stage])
 
     try:
         problems = static_gate_problems(corner)
@@ -244,15 +532,9 @@ def run_corner(corner: str, work: Path, env: dict, runner: Runner = run_flow.run
         if not NETLIST.is_file():
             raise run_flow.StageError(f"input netlist missing: {run_flow.rel_to_repo(NETLIST)}")
 
-        def record(stage, envelope, request_name=None, request=None):
-            results[stage] = envelope
-            files[stage] = {"envelope": _save(work, f"{stage}-report.json", envelope)}
-            if request_name:
-                files[stage]["request"] = request_name
-            stage_status[stage] = "ran"
-
         current = "place_and_route"
-        req = resolve_par(corner, str(NETLIST))
+        staged_netlist = stage_netlist(work)
+        req = resolve_par(corner, str(staged_netlist))
         _save(work, "request-par.json", req)
         par = runner(["place-and-route", "request-par.json"], work, env)
         record(current, par, "request-par.json")
@@ -262,9 +544,9 @@ def run_corner(corner: str, work: Path, env: dict, runner: Runner = run_flow.run
             "verilog": need(par, "verilog_path", current),
         }
 
-        current = "sta"
-        _save(work, "request-sta.json", resolve_sta(corner, paths["def"]))
-        record(current, runner(["sta", "request-sta.json"], work, env), "request-sta.json")
+        for stage in ("sta", "sta_clk_144", "sta_clk_utmi", "sta_cdc"):
+            current = stage
+            sta_stage(stage)
 
         current = "extract"
         out = (work / ".klt" / "extract" / f"{TOP}.gate.spice").resolve()
@@ -280,15 +562,24 @@ def run_corner(corner: str, work: Path, env: dict, runner: Runner = run_flow.run
                 raise run_flow.StageError(
                     f"extract reported netlist {out} but no such file exists"
                 )
+        paths["extracted"] = str(out)
 
         current = "lvs"
-        _save(work, "request-lvs.json", resolve_lvs(str(out), paths["verilog"]))
+        _save(work, "request-lvs.json", resolve_lvs(paths["extracted"], paths["verilog"]))
         record(current, runner(["lvs", "request-lvs.json"], work, env), "request-lvs.json")
 
         current = "drc"
+        klt_from = pinned_drc_release(coverage)
         argv = drc_argv(paths["gds"])
-        _save(work, "invocation-drc.json", {"argv": ["klt", *argv]})
-        record(current, runner(argv, work, env), "invocation-drc.json")
+        _save(work, "invocation-drc.json", {"argv": ["klt", *argv], "klt_from": klt_from})
+        record(current, runner(argv, work, env, klt_cmd or ["uvx", "--from", klt_from, "klt"]),
+               "invocation-drc.json")
+        deck_hash = (results[current].get("provenance") or {}).get("deck", {}).get("content_hash")
+        if deck_hash != pinned_deck_hash(coverage):
+            raise run_flow.StageError(
+                f"DRC ran deck {deck_hash} but flow/drc-deck-coverage.json pins "
+                f"{pinned_deck_hash(coverage)} -- the record could not be linted"
+            )
         current = None
     except run_flow.StageError as exc:
         error = str(exc)
@@ -307,8 +598,10 @@ def run_corner(corner: str, work: Path, env: dict, runner: Runner = run_flow.run
         "created_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "git_revision": run_flow.git_revision(),
         "input_netlist": run_flow.rel_to_repo(NETLIST),
+        "input_netlist_sha256": run_flow.sha256_file(NETLIST) if NETLIST.is_file() else None,
         "stage_status": stage_status,
         "files": files,
+        "paths": paths,
         "timing": timing,
         "gate_findings": findings,
         "stage_error": error,
@@ -319,24 +612,653 @@ def run_corner(corner: str, work: Path, env: dict, runner: Runner = run_flow.run
     return summary
 
 
+# ---------------------------------------------------------------------------
+# ERC (nominal corner only, once its GDS is committed under layout/)
+# ---------------------------------------------------------------------------
+def run_erc(env: dict, runner: Runner = run_flow.run_klt) -> dict:
+    """Run the committed ERC supply spec against the committed nominal GDS.
+
+    `klt erc` exits 3 on `status: violations`, which for this design is the
+    antenna scope's verdict; `run_klt` accepts exit 3 as a verdict envelope.
+    """
+    if not ERC_SPEC.is_file():
+        raise run_flow.StageError(f"ERC supply spec missing: {run_flow.rel_to_repo(ERC_SPEC)}")
+    if not (LAYOUT_DIR / f"{TOP}.gds").is_file():
+        raise run_flow.StageError(f"layout/{TOP}.gds is not committed yet")
+    return runner(ERC_ARGV, REPO_ROOT, env)
+
+
+# ---------------------------------------------------------------------------
+# Record writing
+# ---------------------------------------------------------------------------
+def rtl_sources() -> list[str]:
+    return sorted(
+        run_flow.rel_to_repo(p) for p in (REPO_ROOT / "rtl").glob("usb_*.v")
+    )
+
+
+def standing_synthesis_record(records_dir: Path = RECORDS_DIR) -> str | None:
+    """The newest `synthesis-only` record of the nominal corner, or `None`."""
+    if not records_dir.is_dir():
+        return None
+    ids = []
+    for p in records_dir.glob(f"*-{NOMINAL_CORNER}.md"):
+        try:
+            meta = read_record_meta(p)
+        except (ValueError, json.JSONDecodeError):
+            continue
+        if meta.get("record_kind") == "synthesis-only":
+            ids.append(p.stem)
+    return sorted(ids)[-1] if ids else None
+
+
+def read_record_meta(path: Path) -> dict:
+    text = path.read_text(encoding="utf-8")
+    start = text.index("<!-- record-meta") + len("<!-- record-meta")
+    end = text.index("-->", start)
+    return json.loads(text[start:end])
+
+
+def latest_physical_record_for_corner(records_dir: Path, corner: str) -> str | None:
+    """The newest already-committed `physical` record id for this corner, or `None`.
+
+    Scoped to the physical kind on purpose: the synthesis-only records in the
+    same directory stay standing, so a physical record must never name one in
+    `supersedes` -- doing so would exempt the synthesis record from freshness.
+    """
+    if not records_dir.is_dir():
+        return None
+    ids = []
+    for p in records_dir.glob(f"*-{corner}.md"):
+        if not p.stem.endswith(f"-{corner}"):
+            continue
+        try:
+            meta = read_record_meta(p)
+        except (ValueError, json.JSONDecodeError):
+            continue
+        if meta.get("record_kind") == RECORD_KIND_PHYSICAL:
+            ids.append(p.stem)
+    return sorted(ids)[-1] if ids else None
+
+
+def input_paths() -> list[Path]:
+    paths = [NETLIST, FLOW_DIR / "corners.json", FLOW_DIR / "drc-deck-coverage.json"]
+    paths += [REPO_ROOT / s for s in rtl_sources()]
+    paths += [REQUESTS[s] for s in STAGE_ORDER]
+    return paths
+
+
+def build_record_meta(
+    *,
+    record_id: str,
+    corner: str,
+    corners_run: list[str],
+    corners_cfg: dict,
+    subset_justification: str | None,
+    summary: dict,
+    results: dict,
+    item_5_eligible: bool,
+    supersedes: str | None,
+    erc: dict | None,
+    synthesis_record: str | None,
+    synthesis_netlist_sha256: str | None,
+    artifacts: list[dict],
+    or_version: str | None,
+    coverage: dict,
+) -> dict:
+    par, sta, extract, lvs, drc = (
+        results.get(k) or {} for k in ("place_and_route", "sta", "extract", "lvs", "drc")
+    )
+    power = run_flow.power_connectivity_meta(lvs)
+    timing = dict(summary["timing"])
+    eligible = corner_eligible(timing)
+    timing["corner"] = corner
+    timing["waiver"] = None
+    timing["setup_violation_count"] = sta.get("setup_violation_count")
+    timing["hold_violation_count"] = sta.get("hold_violation_count")
+    timing["measured_by"] = (
+        "klt sta against this corner's own routed DEF, both clocks declared in "
+        "asynchronous clock groups (request-sta-usb_utmi_top.json)"
+    )
+    timing["coverage"] = dict(timing.get("coverage") or {})
+    timing["coverage"]["corner_eligible"] = eligible
+    timing["coverage"]["item_5_eligible"] = bool(item_5_eligible and eligible)
+    timing["coverage"]["item_5_note"] = (
+        "T1 item 5 eligibility needs every committed corner's evidence to be a "
+        "constrained measurement of both clock domains with no unclocked register, "
+        "no unconstrained endpoint and non-negative setup and hold WNS/TNS. "
+        f"This corner {'is' if eligible else 'is not'} eligible; the run "
+        f"{'does' if set(corners_run) == set(corners_cfg.get('committed', [])) else 'does not'} "
+        "cover the whole committed matrix, and item_5_eligible is true only when "
+        "every corner of the run is eligible."
+    )
+
+    def readout(stage: str) -> dict:
+        env = results.get(stage) or {}
+        return {
+            "status": env.get("status"),
+            "timing_status": env.get("timing_status"),
+            "clock_targets": env.get("clock_targets"),
+            "worst_slack_ns": env.get("worst_slack_ns"),
+            "total_negative_slack_ns": env.get("total_negative_slack_ns"),
+            "worst_hold_slack_ns": env.get("worst_hold_slack_ns"),
+            "total_negative_hold_slack_ns": env.get("total_negative_hold_slack_ns"),
+            "setup_violation_count": env.get("setup_violation_count"),
+            "hold_violation_count": env.get("hold_violation_count"),
+            "unclocked_registers": ((env.get("constraint_completeness") or {}).get("unclocked_registers") or {}).get("count"),
+            "unconstrained_endpoints": ((env.get("constraint_completeness") or {}).get("unconstrained_endpoints") or {}).get("count"),
+            "worst_setup_path": env.get("worst_setup_path"),
+            "worst_paths_by_group": env.get("worst_paths_by_group"),
+        }
+
+    stage_status = summary["stage_status"]
+    erc_block: dict
+    if erc is not None:
+        erc_block = {"ran": True, **erc_meta(erc)}
+    else:
+        erc_block = {
+            "ran": False,
+            "status": "not_run",
+            "reason": (
+                "The ERC supply read is taken once, on the nominal corner's committed "
+                "GDS (layout/erc-supply-spec-usb_utmi_top.json -> "
+                "layout/erc-supply-report-usb_utmi_top.json); the PDN straps are the "
+                "same request block at every corner. See the "
+                f"{NOMINAL_CORNER} record of this run."
+            ),
+        }
+
+    inputs = [
+        {"path": run_flow.rel_to_repo(p), "content_hash": run_flow.sha256_file(p)}
+        for p in input_paths()
+        if p.exists()
+    ]
+    if erc is not None:
+        inputs.append({"path": run_flow.rel_to_repo(ERC_SPEC), "content_hash": run_flow.sha256_file(ERC_SPEC)})
+    netlist_hash = next(
+        (e["content_hash"] for e in inputs if e["path"] == run_flow.rel_to_repo(NETLIST)), None
+    )
+    klt_by_stage = {
+        name: (env.get("provenance") or {}).get("klt_version")
+        for name, env in results.items()
+    }
+    if erc is not None:
+        klt_by_stage["erc"] = (erc.get("provenance") or {}).get("klt_version")
+    return {
+        "schema": run_flow.RECORD_SCHEMA,
+        "record_kind": RECORD_KIND_PHYSICAL,
+        "record_id": record_id,
+        "experiment": EXPERIMENT,
+        "corner": corner,
+        "created_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "git_revision": summary["git_revision"],
+        "supersedes": supersedes,
+        "design": {
+            "hdl_toplevel": TOP,
+            "sources": rtl_sources(),
+            "anchors_design_claim": True,
+            "what_this_is": (
+                "The real UTMI digital top (usb_utmi_top), place-and-routed, timed, "
+                "extracted, compared and checked at this corner. This record anchors "
+                "claims about that physical implementation -- whatever its verdicts say."
+            ),
+            "netlist": {
+                "path": run_flow.rel_to_repo(NETLIST),
+                "sha256": netlist_hash,
+                "synthesis_record": synthesis_record,
+                "synthesis_record_netlist_sha256": synthesis_netlist_sha256,
+                "note": (
+                    "design/netlist/usb_utmi_top.v is the committed stage-1 output "
+                    "flow/run_synth_utmi_top.py pins; this driver never re-synthesizes. "
+                    "It is staged byte for byte into the corner's work directory "
+                    "because openroad's container wrapper mounts only $PWD."
+                ),
+            },
+        },
+        "corner_matrix": {
+            "committed": list(corners_cfg.get("committed", [])),
+            "run": list(corners_run),
+            "subset_justification": subset_justification,
+            "source": corners_cfg.get("source"),
+        },
+        "timing": timing,
+        "stages": {
+            "place_and_route": {
+                "status": par.get("status"),
+                "stage_reached": par.get("stage_reached"),
+                "engine": par.get("engine"),
+                "engine_version": par.get("engine_version"),
+                "seed": par.get("seed"),
+                "die_area_um2": par.get("die_area_um2"),
+                "core_area_um2": par.get("core_area_um2"),
+                "utilization_pct": par.get("utilization_pct"),
+                "wirelength_um": par.get("wirelength_um"),
+                "route_drc_violation_count": par.get("route_drc_violation_count"),
+                "antenna_violation_count": par.get("antenna_violation_count"),
+                "max_transition_violation_count": par.get("max_transition_violation_count"),
+                "max_capacitance_violation_count": par.get("max_capacitance_violation_count"),
+                "clock_skew_ns": par.get("clock_skew_ns"),
+                "clock_roots": par.get("clock_roots"),
+                "clock_roots_note": (
+                    "The clock roots klt place-and-route built a tree for. Only clk_144 "
+                    "is declared in request-par-usb_utmi_top.json, so the clk_utmi "
+                    "domain is routed as an ordinary net with no synthesized tree; the "
+                    "two-clock STA in this record times it as it lies."
+                ),
+                "worst_slack_ns": par.get("worst_slack_ns"),
+                "native_corner_sweep": par.get("corners"),
+                "native_corner_sweep_note": (
+                    "klt place-and-route's own pdk.sweep_corners breakdown: THIS corner's "
+                    "routed DEF re-timed against every committed liberty corner, worst "
+                    "setup/hold slack per corner, no per-corner TNS "
+                    "(klayout-tools#1866). A cross-check for the per-corner klt sta "
+                    "runs, which time each corner's own rebuild."
+                ),
+                "def_path": run_flow.rel_to_repo((summary.get("paths") or {}).get("def") or ""),
+                "gds_path": run_flow.rel_to_repo((summary.get("paths") or {}).get("gds") or ""),
+                "as_built_netlist_path": run_flow.rel_to_repo((summary.get("paths") or {}).get("verilog") or ""),
+                "power": par.get("power"),
+                "power_note": run_flow.POWER_CONNECTIVITY_NOTE,
+            },
+            "sta": {
+                "status": sta.get("status"),
+                "engine": sta.get("engine"),
+                "engine_version": sta.get("engine_version"),
+                "geometry_source": sta.get("geometry_source"),
+                "liberty_deck": (sta.get("provenance") or {}).get("deck"),
+                "constraints": (run_flow.load_json(REQUESTS["sta"]) or {}).get("constraints"),
+                **readout("sta"),
+            },
+            "sta_clk_144": {
+                "role": "readout: the 144 MHz domain timed alone (not a gate)",
+                **readout("sta_clk_144"),
+            },
+            "sta_clk_utmi": {
+                "role": "readout: the 30 MHz domain timed alone (not a gate)",
+                **readout("sta_clk_utmi"),
+            },
+            "sta_cdc": {
+                "role": (
+                    "CDC probe: both clocks declared with NO clock groups, so OpenSTA "
+                    "times the clk_144 <-> clk_utmi crossing as if the clocks were "
+                    "synchronous. Pessimistic by construction for an asynchronous "
+                    "crossing (decision record 0001, Decision 3); recorded, never gated."
+                ),
+                **readout("sta_cdc"),
+            },
+            "extract": {
+                "status": extract.get("status"),
+                "deck": (extract.get("provenance") or {}).get("deck"),
+                "net_count": extract.get("net_count"),
+                "pin_count": extract.get("pin_count"),
+                "device_count": extract.get("device_count"),
+                "netlist_sha256": extract.get("netlist_sha256"),
+            },
+            "lvs": {
+                "status": lvs.get("status"),
+                "engine": lvs.get("engine"),
+                "engine_version": (lvs.get("environment") or {}).get("engine_version"),
+                "error_count": lvs.get("error_count"),
+                "mismatch_count": lvs.get("mismatch_count"),
+                "category_counts": lvs.get("category_counts"),
+                "counts": lvs.get("counts"),
+                "warnings_only_mismatches": run_flow.warnings_only_mismatches(lvs),
+                "power_connectivity": power,
+                "supply_to_signal_pairings": supply_to_signal_pairings(lvs),
+                "supply_to_signal_note": (
+                    "net_correspondence rows that pair a layout supply net with a "
+                    "reference SIGNAL net. The stub's reports carry VGND -> TXREADY "
+                    "under an overall match (issues #59/#66/#69, klayout-tools#2136); "
+                    "this list is read mechanically from this corner's lvs-report.json, "
+                    "so an empty list is a measured absence, not an oversight."
+                ),
+                "reference": (
+                    "klt place-and-route's own as-built write_verilog netlist for this "
+                    "corner (post-CTS, post-resize, post-antenna-repair), converted by "
+                    "klt lvs's gate-level-verilog reference form -- NOT the pre-CTS "
+                    "synthesis netlist"
+                ),
+            },
+            "drc": {
+                "status": drc.get("status"),
+                "violation_count": drc.get("violation_count"),
+                "rule_counts": drc.get("rule_counts"),
+                "deck": {
+                    "name": drc.get("deck"),
+                    "engine": "curated",
+                    "content_hash": (drc.get("provenance") or {}).get("deck", {}).get("content_hash"),
+                    "klt_release": coverage.get("klt_release"),
+                    "known_coverage_gaps": run_flow.gap_digest(coverage),
+                    "full_enumeration": "flow/drc-deck-coverage.json",
+                    "runner": pinned_drc_release(coverage),
+                },
+                "coverage": drc.get("coverage", {}),
+            },
+            "erc": erc_block,
+        },
+        "provenance": {
+            "klt_version": (drc.get("provenance") or {}).get("klt_version"),
+            "klt_version_note": (
+                "klt_version is the DRC runner's (the pinned release the deck "
+                "enumeration describes); klt_version_by_stage is authoritative for "
+                "every stage."
+            ),
+            "klt_version_by_stage": klt_by_stage,
+            "klayout_version": (drc.get("provenance") or {}).get("klayout_version"),
+            "openroad_version": or_version,
+            "pdk": (par.get("provenance") or {}).get("pdk"),
+            "inputs": inputs,
+            "artifacts": artifacts,
+        },
+        "tool_gaps": TOOL_GAPS,
+        "gate_findings": list(summary["gate_findings"]),
+        "claims": NO_CLAIMS,
+    }
+
+
+TOOL_GAPS = [
+    "https://github.com/2AMLogic/klayout-tools/issues/1865",
+    "https://github.com/2AMLogic/klayout-tools/issues/1866",
+    "https://github.com/2AMLogic/klayout-tools/issues/1867",
+    "https://github.com/2AMLogic/klayout-tools/issues/1868",
+    "https://github.com/2AMLogic/klayout-tools/issues/2073",
+    "https://github.com/2AMLogic/klayout-tools/issues/2136",
+]
+
+
+def render_record(meta: dict) -> str:
+    t = meta["timing"]
+    s = meta["stages"]
+    cov = t["coverage"]
+    cc = cov.get("constraint_completeness") or {}
+    par, lvs, drc, erc = s["place_and_route"], s["lvs"], s["drc"], s["erc"]
+    gaps = "\n".join(
+        f"  - `{g['id']}` ({g['kind']}) — {g['summary']}" for g in drc["deck"]["known_coverage_gaps"]
+    )
+    skipped = (drc["coverage"] or {}).get("rules_skipped") or []
+    unruled = (drc["coverage"] or {}).get("layers_in_stream_without_rules") or []
+    warns = "\n".join(
+        f"  - `{m['category']}` ({m['severity']}) — {m['description']}"
+        for m in lvs["warnings_only_mismatches"]
+    ) or "  - none"
+    power = lvs["power_connectivity"]
+    pairings = lvs["supply_to_signal_pairings"]
+    pairing_text = (
+        "\n".join(f"  - layout `{p['layout']}` -> reference `{p['reference']}` (pin={p['pin']})" for p in pairings)
+        or "  - none — no layout supply net is paired with a reference signal net in this corner's `lvs-report.json`"
+    )
+    sweep = "\n".join(
+        f"  - `{c.get('name')}`: setup {c.get('setup_slack_ns')} ns, hold {c.get('hold_slack_ns')} ns, "
+        f"TNS {c.get('total_negative_setup_slack_ns')} ns"
+        for c in (par.get("native_corner_sweep") or [])
+    )
+
+    def readout_rows(stage: str) -> str:
+        b = s.get(stage) or {}
+        if b.get("status") in (None, "not_run"):
+            return f"- {stage}: not run"
+        return (
+            f"- `{stage}` — {b.get('role', 'the gate')}: WNS {b.get('worst_slack_ns')} ns, "
+            f"TNS {b.get('total_negative_slack_ns')} ns, hold WNS {b.get('worst_hold_slack_ns')} ns, "
+            f"{b.get('setup_violation_count')} setup / {b.get('hold_violation_count')} hold violators, "
+            f"unclocked registers {b.get('unclocked_registers')}, unconstrained endpoints "
+            f"{b.get('unconstrained_endpoints')}, timing_status {b.get('timing_status')}"
+        )
+
+    if erc.get("ran"):
+        ant = erc["antenna"]
+        erc_text = f"""
+## ERC supply read — connectivity **{str(erc['erc_status']).upper()}** ({erc['erc_finding_count']} finding(s))
+
+- Supplies / islands: {erc['supply_islands']} (each must be exactly 1)
+- Ties checked: {erc['ties_checked']}; ties skipped: {erc['ties_skipped']}
+- Supply short checked: {erc['supply_short_checked']}; inapplicable: {erc['connectivity_inapplicable']}
+- Antenna scope (not graded here): status `{ant['status']}`, verdicts {ant['verdicts']},
+  {len(ant['violating_gates'])} violating gate net(s): {[g['net'] for g in ant['violating_gates']]}
+- Spec `{erc['spec']}` (`{erc['spec_content_hash']}`), report `{erc['report']}`,
+  input GDS hash `{erc['input_content_hash']}`
+"""
+    else:
+        erc_text = f"""
+## ERC supply read — not run on this corner
+
+{erc['reason']}
+"""
+    return f"""<!-- record-meta
+{json.dumps(meta, indent=2)}
+-->
+
+# Record {meta['record_id']}
+
+- **Record ID**: `{meta['record_id']}` (record kind: `{meta['record_kind']}`)
+- **Corner**: `{meta['corner']}` (one of {len(meta['corner_matrix']['committed'])} committed corners)
+- **Created**: {meta['created_utc']} at git revision `{meta['git_revision'][:12]}`
+- **Supersedes**: {meta['supersedes'] or '—'}
+
+## What this record is
+
+The real UTMI digital top `{meta['design']['hdl_toplevel']}`, implemented physically at
+this corner: place and route, four STA sessions, extraction, LVS and DRC, from the
+committed synthesis netlist `{meta['design']['netlist']['path']}`
+(`{meta['design']['netlist']['sha256']}`). It anchors design claims about that
+implementation — meaning its verdicts are evidence, not that they passed.
+
+## Gate findings
+
+{chr(10).join(f'- {f}' for f in meta['gate_findings']) or '- none: every gate passed at this corner'}
+
+## Timing — setup verdict: **{t['verdict'].upper()}**, hold verdict: **{t['hold_verdict'].upper()}**
+
+| Field | Value |
+| --- | --- |
+| `worst_slack_ns` (setup WNS) | `{t['worst_slack_ns']}` |
+| `total_negative_slack_ns` (setup TNS) | `{t['total_negative_slack_ns']}` |
+| `worst_hold_slack_ns` | `{t['worst_hold_slack_ns']}` |
+| `total_negative_hold_slack_ns` | `{t['total_negative_hold_slack_ns']}` |
+| setup / hold violation count | {t['setup_violation_count']} / {t['hold_violation_count']} |
+| timing_status | `{cov['timing_status']}` |
+| clocks applied | {cov['clocks_applied']} |
+| clock groups | {cov['clock_groups']} |
+| constraint_completeness | `{cc.get('status')}`: {cc.get('unconstrained_endpoints')} unconstrained endpoint(s), {cc.get('unclocked_registers')} unclocked register(s) |
+| this corner item-5 eligible | **{cov['corner_eligible']}** |
+| run item-5 eligible | **{cov['item_5_eligible']}** |
+
+{readout_rows('sta')}
+{readout_rows('sta_clk_144')}
+{readout_rows('sta_clk_utmi')}
+{readout_rows('sta_cdc')}
+
+Worst setup path: `{json.dumps(cov.get('worst_setup_path'))}`
+
+Unconstrained endpoint sample: `{cc.get('unconstrained_endpoint_sample')}`
+
+{cov['cdc']['note']}
+
+{cov['item_5_note']}
+
+{cov['note']}
+
+Measured by: {t['measured_by']}.
+
+## Physical implementation
+
+- `klt place-and-route` status `{par['status']}`, `stage_reached: {par['stage_reached']}`, seed `{par['seed']}`
+- Die {par['die_area_um2']} µm², core {par['core_area_um2']} µm², utilization {par['utilization_pct']}%, wirelength {par['wirelength_um']} µm
+- Routing DRC violations (TritonRoute): {par['route_drc_violation_count']}; post-repair antenna violations: {par['antenna_violation_count']}
+- max_transition / max_capacitance violations reported by P&R: {par['max_transition_violation_count']} / {par['max_capacitance_violation_count']}
+- Clock roots: `{json.dumps(par['clock_roots'])}` — {par['clock_roots_note']}
+- PDN: `{json.dumps({k: (par['power'] or {}).get(k) for k in ('pdn', 'power_net', 'ground_net', 'tapcell_master')})}`
+- DEF: `{par['def_path']}`
+- GDS: `{par['gds_path']}`
+- As-built netlist: `{par['as_built_netlist_path']}`
+
+### This corner's routed DEF re-timed across the committed matrix (P&R's own sweep)
+
+{sweep}
+
+## DRC — verdict: **{str(drc['status']).upper()}** ({drc['violation_count']} violations)
+
+- Deck: `{drc['deck']['name']}` (`{drc['deck']['engine']}` engine), content hash
+  `{drc['deck']['content_hash']}`, run through `{drc['deck']['runner']}`
+  (klt `{(drc['deck']['klt_release'] or {}).get('package_version')}`).
+- **Known coverage gaps of this deck revision** (full text, with sources, in
+  `flow/drc-deck-coverage.json`):
+
+{gaps}
+
+- Per-run coverage, from this run's own envelope: {len(skipped)} rule(s) never
+  executed because their layers are absent from this stream; {len(unruled)}
+  layer(s) present in the stream that no rule in the deck references:
+  `{unruled}`. Read the verdict together with both, never alone.
+
+## LVS — verdict: **{str(lvs['status']).upper()}**
+
+- Engine: **`{lvs['engine']}`** (KLayout `{lvs['engine_version']}`); errors: {lvs['error_count']}; mismatch entries: {lvs['mismatch_count']}.
+- Reference: {lvs['reference']}
+- Counts: `{json.dumps(lvs['counts'])}`
+- Warnings-only mismatches, listed in full:
+
+{warns}
+
+### Power/ground connectivity — verdict: **{str(power['status']).upper()}**
+
+Pins `{power['power_pins']}`, {power['instance_count']} instances, {power['finding_count']} finding(s),
+`unchecked_expected_pins` `{power['unchecked_expected_pins']}`. This, not the signal
+`status` above, is the power verdict (issue #59; klayout-tools#1964).
+
+### Supply-to-signal correspondence artifact (#66, #69)
+
+{pairing_text}
+
+## Extraction
+
+- `klt extract` status `{s['extract']['status']}`: {s['extract']['net_count']} nets, {s['extract']['pin_count']} pins,
+  {s['extract']['device_count']} devices (zero by construction — abstract cells), netlist sha `{s['extract']['netlist_sha256']}`.
+{erc_text}
+## Corner matrix
+
+- Committed: {', '.join(f'`{c}`' for c in meta['corner_matrix']['committed'])}
+- Run: {', '.join(f'`{c}`' for c in meta['corner_matrix']['run'])}
+- Subset justification: {meta['corner_matrix']['subset_justification'] or '— (full matrix run)'}
+
+## Toolchain provenance
+
+- klt by stage: `{json.dumps(meta['provenance']['klt_version_by_stage'])}`
+- KLayout {meta['provenance']['klayout_version']}, OpenROAD {meta['provenance']['openroad_version']}
+- PDK: {json.dumps(meta['provenance']['pdk'])}
+
+## Tool gaps filed upstream while producing this record
+
+{chr(10).join(f'- {url}' for url in meta['tool_gaps'])}
+
+## Raw evidence
+
+Every resolved request and raw `klt` envelope behind the numbers above is committed
+verbatim under `flow/{meta['experiment']}/artifacts/{meta['record_id']}/`.
+"""
+
+
+def commit_corner(
+    summary: dict,
+    work: Path,
+    *,
+    record_id: str,
+    corners_run: list[str],
+    corners_cfg: dict,
+    subset_justification: str | None,
+    item_5_eligible: bool,
+    erc: dict | None,
+    coverage: dict,
+    or_version: str | None,
+    synthesis_record: str | None,
+    synthesis_sha: str | None,
+) -> Path:
+    """Copy this corner's requests and envelopes into the experiment, write its record."""
+    results = {}
+    for stage in STAGE_ORDER:
+        p = work / REPORT_NAMES[stage]
+        if p.is_file():
+            results[stage] = run_flow.load_json(p)
+    artifacts_dir = ARTIFACTS_DIR / record_id
+    artifacts_dir.mkdir(parents=True, exist_ok=True)
+    for stage in STAGE_ORDER:
+        for name in filter(None, (REPORT_NAMES[stage], REQUEST_NAMES.get(stage))):
+            src = work / name
+            if src.is_file():
+                shutil.copy2(src, artifacts_dir / name)
+    artifacts = [
+        {"path": run_flow.rel_to_repo(p), "content_hash": run_flow.sha256_file(p)}
+        for p in sorted(artifacts_dir.iterdir())
+        if p.is_file()
+    ]
+    if erc is not None:
+        shutil.copy2(work / REPORT_NAMES["erc"], ERC_REPORT)
+        artifacts.append({"path": run_flow.rel_to_repo(ERC_REPORT), "content_hash": run_flow.sha256_file(ERC_REPORT)})
+    paths = summary.get("paths") or {}
+    if summary["corner"] == NOMINAL_CORNER:
+        for key, src in (("gds", paths.get("gds")), ("def", paths.get("def")),
+                         ("verilog", paths.get("verilog")), ("extracted", paths.get("extracted"))):
+            name, _ = LAYOUT_COPIES[key]
+            shutil.copy2(src, LAYOUT_DIR / name)
+            artifacts.append({"path": f"layout/{name}", "content_hash": run_flow.sha256_file(LAYOUT_DIR / name)})
+    meta = build_record_meta(
+        record_id=record_id,
+        corner=summary["corner"],
+        corners_run=corners_run,
+        corners_cfg=corners_cfg,
+        subset_justification=subset_justification,
+        summary=summary,
+        results=results,
+        item_5_eligible=item_5_eligible,
+        supersedes=latest_physical_record_for_corner(RECORDS_DIR, summary["corner"]),
+        erc=erc,
+        synthesis_record=synthesis_record,
+        synthesis_netlist_sha256=synthesis_sha,
+        artifacts=artifacts,
+        or_version=or_version,
+        coverage=coverage,
+    )
+    RECORDS_DIR.mkdir(parents=True, exist_ok=True)
+    record_path = RECORDS_DIR / f"{record_id}.md"
+    record_path.write_text(render_record(meta), encoding="utf-8")
+    run_flow.rebuild_manifest(RECORDS_DIR)
+    return record_path
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--corners", help="comma-separated subset (default: all committed corners)")
+    ap.add_argument("--subset-justification", default=None,
+                    help="required when --corners names fewer than the full committed matrix")
     ap.add_argument("--dry-run", action="store_true", help="print the resolved plan and exit")
+    ap.add_argument("--no-record", action="store_true",
+                    help="run the stages and write only the per-corner summary.json; mint no record")
+    ap.add_argument("--drc-klt-from", metavar="REQUIREMENT", default=None,
+                    help="run DRC through `uvx --from REQUIREMENT klt` (default: the release "
+                         "flow/drc-deck-coverage.json pins)")
     args = ap.parse_args(argv)
 
-    committed = committed_corners()
+    corners_cfg = run_flow.load_json(FLOW_DIR / "corners.json")
+    coverage = run_flow.load_json(FLOW_DIR / "drc-deck-coverage.json")
+    committed = list(corners_cfg["committed"])
     corners = [c.strip() for c in args.corners.split(",")] if args.corners else committed
     unknown = [c for c in corners if c not in committed]
     if unknown:
         print(f"run_physical_utmi_top: corner(s) not in the committed matrix: {unknown}", file=sys.stderr)
         return 2
+    subset_justification = args.subset_justification
+    if len(corners) < len(committed) and not (args.no_record or args.dry_run or subset_justification):
+        print("run_physical_utmi_top: --corners names a subset; pass --subset-justification or --no-record",
+              file=sys.stderr)
+        return 2
+    klt_from = args.drc_klt_from or pinned_drc_release(coverage)
 
     print("flow/run_physical_utmi_top.py")
     print(f"  top      : {TOP}")
     print(f"  netlist  : {run_flow.rel_to_repo(NETLIST)}")
     print(f"  corners  : {', '.join(corners)}")
-    print(f"  timing   : {TIMING_COVERAGE['note']}")
+    print(f"  drc klt  : {klt_from} (deck {pinned_deck_hash(coverage)[:22]}...)")
+    print(f"  timing   : {TIMING_COVERAGE_NOTE}")
     if args.dry_run:
         for corner in corners:
             bad = static_gate_problems(corner)
@@ -351,6 +1273,7 @@ def main(argv: list[str] | None = None) -> int:
                   f" lvs.layout <- extract -o; lvs.reference <- {lvs['reference']['netlist']}")
             gates = "MISMATCH (see TEMPLATE PROBLEMS)" if bad else "identical to utmi_stub"
             print(f"    gates: PDN `power` block and LVS `power_connectivity` {gates}")
+        print(f"\n  erc      : (nominal {NOMINAL_CORNER} only, after its GDS is committed) klt {' '.join(ERC_ARGV)}")
         print("\n  dry run -- nothing executed")
         return 0
 
@@ -359,22 +1282,87 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     env = dict(os.environ)
     env.setdefault("PDK", "sky130A")
-    if run_flow.resolve_pdk_root(env) is None:
-        print("run_physical_utmi_top: could not resolve a PDK root", file=sys.stderr)
+    try:
+        if run_flow.resolve_pdk_root(env) is None:
+            print("run_physical_utmi_top: could not resolve a PDK root", file=sys.stderr)
+            return 2
+    except run_flow.StageError as exc:
+        print(f"run_physical_utmi_top: {exc}", file=sys.stderr)
         return 2
+    or_version = run_flow.openroad_version()
+    klt_cmd = ["uvx", "--from", klt_from, "klt"]
 
-    worst = 0
+    summaries: list[dict] = []
     for corner in corners:
         print(f"\n== corner {corner} ==")
-        summary = run_corner(corner, BUILD_ROOT / corner, env)
-        print(f"  timing={summary['timing']['verdict']}  stages={summary['stage_status']}")
+        summary = run_corner(corner, BUILD_ROOT / corner, env, klt_cmd=klt_cmd, coverage=coverage)
+        summaries.append(summary)
+        print(f"  timing={summary['timing'].get('verdict')}/{summary['timing'].get('hold_verdict')}"
+              f"  stages={summary['stage_status']}")
         for f in summary["gate_findings"]:
             print(f"  - {f}", file=sys.stderr)
-        if summary["stage_error"]:
-            worst = 2
-        elif summary["gate_findings"]:
-            worst = max(worst, 1)
-    return worst
+    if any(s["stage_error"] for s in summaries):
+        print("\nrun_physical_utmi_top: a stage failed; no record written (see summary.json)",
+              file=sys.stderr)
+        return 2
+    if args.no_record:
+        return 1 if any(s["gate_findings"] for s in summaries) else 0
+
+    eligible = all(corner_eligible(s["timing"]) for s in summaries) and set(corners) == set(committed)
+    stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S")
+    short_sha = run_flow.git_revision()[:7]
+    synthesis_record = standing_synthesis_record()
+    synthesis_sha = None
+    if synthesis_record:
+        synth_meta = read_record_meta(RECORDS_DIR / f"{synthesis_record}.md")
+        synthesis_sha = ((synth_meta.get("stages", {}).get("synthesize") or {}).get("netlist") or {}).get("sha256")
+    if synthesis_sha and synthesis_sha.replace("sha256:", "") != run_flow.sha256_file(NETLIST).replace("sha256:", ""):
+        print(f"run_physical_utmi_top: design/netlist/{NETLIST.name} is not the netlist the standing "
+              f"synthesis record {synthesis_record} pinned ({synthesis_sha}) -- re-run "
+              "flow/run_synth_utmi_top.py first", file=sys.stderr)
+        return 2
+
+    # ERC runs once, on the nominal corner's GDS, after that GDS is in layout/.
+    # commit_corner copies it there, so the nominal corner is committed first.
+    order = sorted(summaries, key=lambda s: s["corner"] != NOMINAL_CORNER)
+    erc: dict | None = None
+    written: list[Path] = []
+    for summary in order:
+        corner = summary["corner"]
+        work = BUILD_ROOT / corner
+        if corner == NOMINAL_CORNER:
+            paths = summary.get("paths") or {}
+            if paths.get("gds"):
+                shutil.copy2(paths["gds"], LAYOUT_DIR / LAYOUT_COPIES["gds"][0])
+            try:
+                erc = run_erc(env)
+            except run_flow.StageError as exc:
+                print(f"\nrun_physical_utmi_top: ERC failed on the nominal corner:\n  {exc}", file=sys.stderr)
+                return 2
+            run_flow.write_json(work / REPORT_NAMES["erc"], erc)
+            findings = erc_findings(corner, erc)
+            summary["gate_findings"] += findings
+            summary["stage_status"]["erc"] = "ran"
+            for f in findings:
+                print(f"  - {f}", file=sys.stderr)
+        record_id = f"{stamp}-{short_sha}-{corner}"
+        record = commit_corner(
+            summary, work, record_id=record_id, corners_run=corners, corners_cfg=corners_cfg,
+            subset_justification=subset_justification, item_5_eligible=eligible, erc=erc,
+            coverage=coverage, or_version=or_version, synthesis_record=synthesis_record,
+            synthesis_sha=synthesis_sha,
+        )
+        written.append(record)
+        print(f"  record -> {run_flow.rel_to_repo(record)}  (item_5_eligible={eligible})")
+
+    print(f"\nwrote {len(written)} record(s); refreshed {run_flow.rel_to_repo(RECORDS_DIR)}/MANIFEST.sha256")
+    if any(s["gate_findings"] for s in summaries):
+        print("\nrun_physical_utmi_top: GATE FAILURES (the records stand as evidence)", file=sys.stderr)
+        for s in summaries:
+            for f in s["gate_findings"]:
+                print(f"  - {f}", file=sys.stderr)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":

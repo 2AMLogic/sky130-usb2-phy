@@ -1009,19 +1009,55 @@ def test_rendered_power_section_discloses_the_correspondence_artifact():
 # --------------------------------------------------------------------------
 @pytest.fixture
 def synth_sandbox(sandbox: Path) -> Path:
-    """The `sandbox` plus a copy of the committed `utmi-top` experiment."""
+    """The `sandbox` plus the `utmi-top` experiment's synthesis-only records.
+
+    The physical records that live beside them (issue #117) cite artifacts
+    and layout copies under the real repo root, which this sandbox does not
+    carry; they get their own `phys_sandbox`. The manifest is filtered to the
+    copied records so layer 1 of the append-only check stays consistent.
+    """
     shutil.copy2(
         FLOW_DIR / "request-synth-usb_utmi_top.json", sandbox / "request-synth-usb_utmi_top.json"
     )
     for stage in ("par", "sta", "extract", "lvs", "drc"):
         name = f"request-{stage}-usb_utmi_top.json"
         shutil.copy2(FLOW_DIR / name, sandbox / name)
-    shutil.copytree(FLOW_DIR / "utmi-top" / "records", sandbox / "utmi-top" / "records")
+    for name in (
+        "request-sta-clk_144-usb_utmi_top.json",
+        "request-sta-clk_utmi-usb_utmi_top.json",
+        "request-sta-cdc-usb_utmi_top.json",
+    ):
+        shutil.copy2(FLOW_DIR / name, sandbox / name)
+    copy_utmi_top_records(sandbox, kinds={"synthesis-only"})
     return sandbox
 
 
+def copy_utmi_top_records(sandbox: Path, kinds: set[str]) -> None:
+    """Copy the committed `utmi-top` records of the given kinds with their manifest lines."""
+    records_src = FLOW_DIR / "utmi-top" / "records"
+    records = sandbox / "utmi-top" / "records"
+    records.mkdir(parents=True)
+    manifest = [
+        line
+        for line in (records_src / "MANIFEST.sha256").read_text(encoding="utf-8").splitlines()
+        if line.startswith("#") or not line.strip()
+    ]
+    for path in sorted(records_src.glob("*.md")):
+        if read_meta(path).get("record_kind") in kinds:
+            shutil.copy2(path, records / path.name)
+            manifest += [
+                line
+                for line in (records_src / "MANIFEST.sha256").read_text(encoding="utf-8").splitlines()
+                if line.endswith(f"  {path.name}")
+            ]
+    (records / "MANIFEST.sha256").write_text("\n".join(manifest) + "\n", encoding="utf-8")
+
+
 def synth_record(sandbox: Path) -> Path:
-    records = sorted((sandbox / "utmi-top" / "records").glob("*.md"))
+    records = sorted(
+        p for p in (sandbox / "utmi-top" / "records").glob("*.md")
+        if read_meta(p).get("record_kind") == "synthesis-only"
+    )
     assert records, "the utmi-top experiment has no committed record"
     return records[-1]
 
