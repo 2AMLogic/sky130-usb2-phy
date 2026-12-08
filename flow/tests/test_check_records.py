@@ -44,6 +44,15 @@ def real_record_paths() -> list[Path]:
     return sorted((FLOW_DIR / "smoke-utmi_stub" / "records").glob("*.md"))
 
 
+# The post-layout verification templates (issue #209) belong to the `utmi-top`
+# experiment's request table, so every sandbox that lints that experiment
+# carries them.
+POSTLAYOUT_REQUESTS = (
+    "request-extract-parasitics-usb_utmi_top.json",
+    "request-sta-sdf-usb_utmi_top.json",
+)
+
+
 @pytest.fixture
 def sandbox(tmp_path: Path) -> Path:
     """A self-contained copy of flow/ that a test may corrupt freely.
@@ -1026,6 +1035,7 @@ def synth_sandbox(sandbox: Path) -> Path:
         "request-sta-clk_144-usb_utmi_top.json",
         "request-sta-clk_utmi-usb_utmi_top.json",
         "request-sta-cdc-usb_utmi_top.json",
+        *POSTLAYOUT_REQUESTS,
     ):
         shutil.copy2(FLOW_DIR / name, sandbox / name)
     copy_utmi_top_records(sandbox, kinds={"synthesis-only"})
@@ -1871,6 +1881,7 @@ UTMI_TOP_REQUESTS = (
     "request-extract-usb_utmi_top.json",
     "request-lvs-usb_utmi_top.json",
     "request-drc-usb_utmi_top.json",
+    *POSTLAYOUT_REQUESTS,
 )
 
 

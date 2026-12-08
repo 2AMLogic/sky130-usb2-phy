@@ -1,0 +1,20 @@
+{
+  "schema": "usb2phy.flow.extract-invocation/1",
+  "_schema_note": "NOT a klt schema. `klt extract` is argv-only -- it has no request-document surface, unlike klt synthesize / place-and-route / sta / lvs. Filed upstream as klayout-tools#1867. flow/postlayout_verify_utmi_top.py translates this document into argv; if #1867 ever lands a real `klt.extract.request/1`, this file should be replaced by one rather than kept alongside it.",
+  "file": "layout/usb_utmi_top.gds",
+  "deck": "sky130",
+  "top": "usb_utmi_top",
+  "abstract_cells": "sky130_fd_sc_hd__*",
+  "def_net_names": true,
+  "def_net_connections": "layout/usb_utmi_top.def",
+  "def_pins": "layout/usb_utmi_top.def",
+  "parasitics": true,
+  "spef": ".klt/extract/usb_utmi_top.spef",
+  "no_netlist": true,
+  "_purpose_note": "Post-layout verification, T1 item 7 (issue #209): real per-net R/C of the COMMITTED routed stream, written as SPEF for the SDF-producing `klt sta` session (request-sta-sdf-usb_utmi_top.json). This is the same extraction `klt place-and-route`'s `post_route_spef` runs inside its own flow, re-run standalone against the committed layout/usb_utmi_top.gds so no committed physical record is re-minted. The driver stages the GDS and DEF into its work directory and substitutes both paths.",
+  "_abstract_cells_note": "Cell-instance granularity, as request-extract-usb_utmi_top.json: every standard cell becomes a pin-only black box, so the SPEF's *CONN entries name the gate-level instances `klt sta` links from the routed DEF.",
+  "_def_net_names_note": "Required for net-name correlation (klayout-tools#951): every routed net takes its DEF name, so the SPEF's *D_NET names are the strings the OpenSTA session has linked -- without it almost nothing annotates.",
+  "_def_pins_note": "Required alongside def_net_connections (klayout-tools#3257): restricts the promoted-pin set to the DEF's own PINS section, so only real design ports remain SPEF ports.",
+  "_def_net_connections_note": "Device-terminal (*I <inst>:<pin>) connectivity from the DEF's NETS section (klayout-tools#961), so `read_spef` attaches each net's parasitics to its driver/load pins instead of discarding the *D_NET block as unconnected.",
+  "_no_netlist_note": "Census-only: the schematic-equivalent SPICE netlist is request-extract-usb_utmi_top.json's deliverable and is already committed as layout/usb_utmi_top.extracted.spice; this invocation only writes the SPEF."
+}

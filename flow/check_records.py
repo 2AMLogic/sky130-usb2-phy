@@ -34,6 +34,14 @@ ambiguous about which rule it broke):
      `klt` envelope the record cites; both clock domains must be constrained;
      and item-5 eligibility is refused on any sentinel, coverage gap or
      negative margin. A failed corner is evidence, not a finding.
+ 10. Post-layout verification records of the real top (`record_kind:
+     "postlayout-verification"`, issue #209) -- every verdict, count and
+     hash must equal the committed envelope the record cites; the layout
+     inputs must be the ones the named `physical` record wrote; the cited
+     functional-verification run must be SDF-annotated and must be exactly
+     the full suite minus the measured white-box failures; and the
+     per-clock-domain SDF coverage is re-derived from the committed netlist
+     and SDF. A failed cited run is evidence, not a finding.
 
 Pure standard library, no `klt` and no PDK required, so CI can run it on
 every PR without provisioning an EDA toolchain. `--klt-check` opts into the
@@ -148,10 +156,16 @@ RECORD_KIND_ANALOG_LAYOUT = "analog-layout"
 # standing: a physical record never supersedes one, and its `supersedes` chain
 # runs through physical records only (`latest_physical_record_for_corner`).
 RECORD_KIND_PHYSICAL = "physical"
+# Post-layout verification of the real top (issue #209), driven by
+# flow/postlayout_verify_utmi_top.py. Supersedes within its own kind only, like
+# the physical records: it re-verifies the layout a physical record produced
+# and never replaces that record.
+RECORD_KIND_POSTLAYOUT = "postlayout-verification"
 VALID_RECORD_KINDS = {
     RECORD_KIND_SYNTH_ONLY,
     RECORD_KIND_ANALOG_LAYOUT,
     RECORD_KIND_PHYSICAL,
+    RECORD_KIND_POSTLAYOUT,
 }
 
 SYNTH_ONLY_REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = (
@@ -330,6 +344,106 @@ PHYSICAL_REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = tuple(
     ("provenance.klt_version_by_stage", False),
 )
 
+# --------------------------------------------------------------------------
+# Post-layout verification records of the real top (experiment `utmi-top`,
+# issue #209)
+#
+# T1 item 7 (digital): the UTMI cocotb suite re-run on the committed as-built
+# netlist with back-annotated post-route delays, driven by
+# flow/postlayout_verify_utmi_top.py. No stage of the six-stage flow ran, so
+# the record carries no `timing` block and no `stages.synthesize` /
+# `place_and_route` / `lvs` / `drc` result at all; what it carries is the
+# three stages that produce and consume the SDF, each held by
+# `check_postlayout` to its own committed envelope. The cited run's SDF
+# annotation, its test selection and its per-domain coverage are re-derived
+# from the envelopes, never trusted from the record.
+# --------------------------------------------------------------------------
+POSTLAYOUT_ENVELOPES = (
+    "extract-parasitics-report.json",
+    "sta-sdf-report.json",
+    "functional-verification-full-suite-report.json",
+    "functional-verification-report.json",
+)
+POSTLAYOUT_REQUESTS = (
+    "invocation-extract-parasitics.json",
+    "request-sta-sdf.json",
+    "request-postlayout-fv-full-suite.json",
+    "request-postlayout-fv.json",
+)
+POSTLAYOUT_LAYOUT_OUTPUTS = (
+    "layout/usb_utmi_top.spef",
+    "layout/usb_utmi_top.sdf",
+)
+POSTLAYOUT_FV_COUNT_KEYS = (
+    "status",
+    "test_count",
+    "passed_count",
+    "failed_count",
+    "skipped_count",
+)
+POSTLAYOUT_REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = (
+    ("schema", False),
+    ("record_kind", False),
+    ("record_id", False),
+    ("experiment", False),
+    ("corner", False),
+    ("created_utc", False),
+    ("git_revision", False),
+    ("supersedes", True),
+    ("design.hdl_toplevel", False),
+    ("design.sources", False),
+    ("design.anchors_design_claim", False),
+    ("design.netlist.path", False),
+    ("design.netlist.sha256", False),
+    ("design.netlist.physical_record", False),
+    ("design.layout.gds.path", False),
+    ("design.layout.gds.sha256", False),
+    ("design.layout.def.path", False),
+    ("design.layout.def.sha256", False),
+    ("corner_matrix.committed", False),
+    ("corner_matrix.run", False),
+    ("corner_matrix.subset_justification", True),
+    ("stages.parasitics_extract.status", False),
+    ("stages.parasitics_extract.input_content_hash", False),
+    ("stages.parasitics_extract.spef.path", False),
+    ("stages.sta_sdf.status", False),
+    ("stages.sta_sdf.spef.sha256", False),
+    ("stages.sta_sdf.sdf.path", False),
+    ("stages.sta_sdf.sdf.sha256", False),
+    ("stages.sta_sdf.clock_targets", False),
+    ("stages.sta_sdf.spef_annotation.annotation_complete", False),
+    ("stages.functional_verification.status", False),
+    ("stages.functional_verification.test_count", False),
+    ("stages.functional_verification.passed_count", False),
+    ("stages.functional_verification.failed_count", False),
+    ("stages.functional_verification.skipped_count", False),
+    ("stages.functional_verification.failing_tests", False),
+    ("stages.functional_verification.sdf.annotated", False),
+    ("stages.functional_verification.sdf.file.sha256", False),
+    ("stages.functional_verification.sdf.dropped", False),
+    ("stages.functional_verification.design_under_test.path", False),
+    ("stages.functional_verification.design_under_test.sha256", False),
+    ("stages.functional_verification.testcase_selection.excluded", False),
+    ("stages.functional_verification.clock_domain_coverage.clock_domains", False),
+    ("stages.functional_verification.cdc_disclosure", False),
+    ("stages.functional_verification_full_suite.status", False),
+    ("stages.functional_verification_full_suite.test_count", False),
+    ("stages.functional_verification_full_suite.passed_count", False),
+    ("stages.functional_verification_full_suite.failed_count", False),
+    ("stages.functional_verification_full_suite.skipped_count", False),
+    ("stages.functional_verification_full_suite.failing_tests", False),
+    ("stages.functional_verification_full_suite.sdf.annotated", False),
+    ("provenance.klt_version", False),
+    ("provenance.klt_version_by_stage", False),
+    ("provenance.klayout_version", False),
+    ("provenance.openroad_version", False),
+    ("provenance.pdk", False),
+    ("provenance.inputs", False),
+    ("provenance.artifacts", False),
+    ("tool_gaps", False),
+    ("claims.post_layout_functional", False),
+)
+
 # Committed request documents, and the fields each one must actually carry for
 # the stage it drives to be reproducible from the file alone.
 REQUEST_REQUIREMENTS: dict[str, tuple[str, ...]] = {
@@ -452,6 +566,37 @@ EXPERIMENT_REQUEST_REQUIREMENTS: dict[str, dict[str, tuple[str, ...]]] = {
         ),
         "request-sta-clk_144-usb_utmi_top.json": REQUEST_REQUIREMENTS["request-sta-utmi_stub.json"],
         "request-sta-clk_utmi-usb_utmi_top.json": REQUEST_REQUIREMENTS["request-sta-utmi_stub.json"],
+        # Post-layout verification (issue #209): the parasitics extraction that
+        # writes the SPEF, and the STA session that writes the SDF from it.
+        # `sdf` and `spef` are required so the request cannot silently degrade
+        # to an unannotated delay file (klt refuses `sdf` without `spef`; the
+        # lint refuses a template that drops either). Both clocks and the
+        # asynchronous groups are required for the same reason as the gating
+        # STA template: the SDF is written by a session that has the whole
+        # design under constraint.
+        "request-extract-parasitics-usb_utmi_top.json": (
+            "schema",
+            "file",
+            "deck",
+            "top",
+            "abstract_cells",
+            "def_net_names",
+            "def_net_connections",
+            "def_pins",
+            "parasitics",
+            "spef",
+        ),
+        "request-sta-sdf-usb_utmi_top.json": (
+            "schema",
+            "def",
+            "hdl_toplevel",
+            "pdk.cell_library",
+            "pdk.corner",
+            "spef",
+            "sdf",
+            "constraints.clocks",
+            "constraints.clock_groups",
+        ),
     },
 }
 
@@ -598,6 +743,8 @@ def check_required_fields(meta: dict, path: Path, findings: Findings) -> None:
         if kind == RECORD_KIND_ANALOG_LAYOUT
         else PHYSICAL_REQUIRED_FIELDS
         if kind == RECORD_KIND_PHYSICAL
+        else POSTLAYOUT_REQUIRED_FIELDS
+        if kind == RECORD_KIND_POSTLAYOUT
         else REQUIRED_FIELDS
     )
     for dotted, may_be_null in required:
@@ -1023,7 +1170,11 @@ def check_power_connectivity(
     """
     if superseded and meta.get("record_id") in superseded:
         return
-    if meta.get("record_kind") in (RECORD_KIND_SYNTH_ONLY, RECORD_KIND_ANALOG_LAYOUT):
+    if meta.get("record_kind") in (
+        RECORD_KIND_SYNTH_ONLY,
+        RECORD_KIND_ANALOG_LAYOUT,
+        RECORD_KIND_POSTLAYOUT,
+    ):
         return  # no place-and-route ran; the kind's own check owns this case
 
     try:
@@ -2158,6 +2309,335 @@ def check_physical(
         )
 
 
+def _postlayout_failing_tests(envelope: dict) -> list[dict]:
+    return [
+        {
+            "name": t.get("name"),
+            "error_type": t.get("error_type"),
+            "error_message": t.get("error_message"),
+        }
+        for t in (envelope.get("tests") or [])
+        if isinstance(t, dict) and t.get("status") != "passed"
+    ]
+
+
+def _postlayout_dropped(envelope: dict) -> dict:
+    dropped = ((envelope.get("environment") or {}).get("sdf") or {}).get("dropped") or {}
+    return {key: int((block or {}).get("count") or 0) for key, block in sorted(dropped.items())}
+
+
+def check_postlayout(meta: dict, path: Path, findings: Findings) -> None:
+    """Hold a `postlayout-verification` record to its own committed envelopes.
+
+    Issue #209, T1 item 7 (digital). Every verdict, count and hash in the
+    record must equal the committed envelope it cites: the extraction's
+    status, net count and RC counts; the SDF-producing session's clocks,
+    slack numbers and SPEF/SDF hashes; both functional-verification runs'
+    counts, failing tests and SDF annotation. Beyond that it refuses:
+
+    - a record that declines the design claim, names another top, or hashes a
+      GDS, DEF or as-built netlist that is not what the `physical` record it
+      names in `design.netlist.physical_record` wrote -- the post-layout
+      verification must be of the committed layout;
+    - a cited run that is not SDF-annotated (`environment.sdf.annotated` is
+      the grader's post-layout test for item 7, and the record must quote it),
+      or whose test set is not exactly the full suite minus the excluded
+      white-box tests, or an excluded test that did not fail on the full run
+      with AttributeError on an internal net it declares;
+    - a `clock_domain_coverage` block that differs from what the committed
+      as-built netlist and SDF actually give (re-derived here, stdlib only), or
+      a domain whose registers are not all named by the SDF;
+    - a `timing` block (this stage quotes the SDF-producing session under
+      `stages.sta_sdf` and makes no timing verdict), or a
+      `claims.post_layout_functional: true` the cited envelope does not carry.
+
+    A failed cited run is **not** a finding: the record stands as the
+    measurement, `claims.post_layout_functional` is false, and `signoff/
+    check.py` is what refuses to cite it.
+    """
+    if meta.get("record_kind") != RECORD_KIND_POSTLAYOUT:
+        return
+    from postlayout_verify_utmi_top import (  # noqa: E402  (local: the driver imports this module)
+        WHITEBOX_TESTS,
+        clock_domain_coverage,
+    )
+
+    name = path.name
+    tag = "postlayout"
+    stages = meta.get("stages")
+    if not isinstance(stages, dict):
+        return  # reported by check_required_fields
+    if isinstance(meta.get("timing"), dict):
+        findings.add(
+            tag,
+            f"{name}: a postlayout-verification record carries a `timing` block -- this stage "
+            "quotes the SDF-producing session under stages.sta_sdf and makes no timing verdict; "
+            "the timing evidence is the physical record it consumed",
+        )
+
+    design = meta.get("design") or {}
+    if design.get("hdl_toplevel") != PHYSICAL_TOP:
+        findings.add(tag, f"{name}: design.hdl_toplevel is {design.get('hdl_toplevel')!r}, not {PHYSICAL_TOP!r}")
+    if design.get("anchors_design_claim") is not True:
+        findings.add(
+            tag,
+            f"{name}: design.anchors_design_claim must be true -- this is the real top's "
+            "post-layout evidence, and declining the claim hides it",
+        )
+    inputs = meta.get("provenance", {}).get("inputs")
+    hashed = (
+        {e.get("path"): e.get("content_hash") for e in inputs if isinstance(e, dict)}
+        if isinstance(inputs, list)
+        else {}
+    )
+    on_disk = sorted(
+        p.relative_to(REPO_ROOT).as_posix() for p in (REPO_ROOT / "rtl").glob("usb_*.v")
+    )
+    if design.get("sources") != on_disk:
+        findings.add(
+            tag,
+            f"{name}: design.sources does not name exactly the rtl/usb_*.v in the tree "
+            f"(record: {design.get('sources')}, tree: {on_disk})",
+        )
+    layout = design.get("layout") if isinstance(design.get("layout"), dict) else {}
+    netlist = design.get("netlist") if isinstance(design.get("netlist"), dict) else {}
+    committed_inputs = {
+        "gds": (PHYSICAL_LAYOUT_COPIES[0], layout.get("gds")),
+        "def": (PHYSICAL_LAYOUT_COPIES[1], layout.get("def")),
+        "asbuilt": (PHYSICAL_LAYOUT_COPIES[2], netlist),
+    }
+    for role, (rel, block) in committed_inputs.items():
+        block = block if isinstance(block, dict) else {}
+        if block.get("path") != rel:
+            findings.add(tag, f"{name}: design {role} path is {block.get('path')!r}, not {rel}")
+        elif hashed.get(rel) != block.get("sha256"):
+            findings.add(
+                tag,
+                f"{name}: design {role} sha256 does not equal the file's provenance.inputs hash "
+                f"({rel})",
+            )
+    physical_id = netlist.get("physical_record")
+    physical_path = REPO_ROOT / "flow" / "utmi-top" / "records" / f"{physical_id}.md"
+    try:
+        physical_text = physical_path.read_text(encoding="utf-8")
+        start = physical_text.index("<!-- record-meta") + len("<!-- record-meta")
+        physical = json.loads(physical_text[start : physical_text.index("-->", start)])
+    except (OSError, ValueError, json.JSONDecodeError):
+        physical = None
+    if not isinstance(physical, dict) or physical.get("record_kind") != RECORD_KIND_PHYSICAL:
+        findings.add(
+            tag,
+            f"{name}: design.netlist.physical_record {physical_id!r} is not a committed physical "
+            "record -- the post-layout verification must name the run that produced the layout",
+        )
+    else:
+        wrote = {
+            e.get("path"): e.get("content_hash")
+            for e in (physical.get("provenance") or {}).get("artifacts") or []
+            if isinstance(e, dict)
+        }
+        for role, (rel, block) in committed_inputs.items():
+            block = block if isinstance(block, dict) else {}
+            if wrote.get(rel) != block.get("sha256"):
+                findings.add(
+                    tag,
+                    f"{name}: {rel} hashes to {block.get('sha256')} but physical record "
+                    f"{physical_id} wrote {wrote.get(rel)} -- this run verified a layout that "
+                    "record did not produce",
+                )
+
+    artifacts = meta.get("provenance", {}).get("artifacts")
+    artifact_hashes = (
+        {str(a.get("path")): a.get("content_hash") for a in artifacts if isinstance(a, dict)}
+        if isinstance(artifacts, list)
+        else {}
+    )
+    artifact_names = {Path(rel).name for rel in artifact_hashes}
+    missing = sorted(set(POSTLAYOUT_ENVELOPES + POSTLAYOUT_REQUESTS) - artifact_names)
+    if missing:
+        findings.add(tag, f"{name}: provenance.artifacts omits {missing}")
+    absent = sorted(set(POSTLAYOUT_LAYOUT_OUTPUTS) - set(artifact_hashes))
+    if absent:
+        findings.add(
+            tag,
+            f"{name}: the record must cite {absent} -- the SPEF and SDF are the evidence the "
+            "lint re-hashes against the envelopes",
+        )
+    if isinstance(artifacts, list):
+        check_hashed_entries(artifacts, name, "artifacts", tag, findings)
+    spef_rel, sdf_rel = POSTLAYOUT_LAYOUT_OUTPUTS
+
+    extract = stages.get("parasitics_extract") or {}
+    extract_env = load_artifact(meta, POSTLAYOUT_ENVELOPES[0])
+    if extract_env is None:
+        findings.add(tag, f"{name}: {POSTLAYOUT_ENVELOPES[0]} is missing or unreadable")
+    else:
+        parasitics = extract_env.get("parasitics") or {}
+        for key in ("status", "net_count", "pin_count"):
+            if extract.get(key) != extract_env.get(key):
+                findings.add(tag, f"{name}: stages.parasitics_extract.{key} is {extract.get(key)!r} but the envelope says {extract_env.get(key)!r}")
+        for key in ("r_count", "c_count", "cc_count"):
+            if extract.get(key) != parasitics.get(key):
+                findings.add(tag, f"{name}: stages.parasitics_extract.{key} is {extract.get(key)!r} but the envelope says {parasitics.get(key)!r}")
+        extract_prov = extract_env.get("provenance") or {}
+        if extract.get("input_content_hash") != (extract_prov.get("input") or {}).get("content_hash"):
+            findings.add(tag, f"{name}: stages.parasitics_extract.input_content_hash does not quote the envelope's provenance.input.content_hash")
+        elif extract.get("input_content_hash") != (layout.get("gds") or {}).get("sha256"):
+            findings.add(tag, f"{name}: the extraction ran on {extract.get('input_content_hash')}, not the committed {PHYSICAL_LAYOUT_COPIES[0]} this record hashes")
+        if ((extract.get("deck") or {}).get("content_hash")) != ((extract_prov.get("deck") or {}).get("content_hash")):
+            findings.add(tag, f"{name}: stages.parasitics_extract.deck.content_hash does not quote the envelope's deck")
+        spef_block = extract.get("spef") if isinstance(extract.get("spef"), dict) else {}
+        if spef_block.get("path") != spef_rel or spef_block.get("sha256") != artifact_hashes.get(spef_rel):
+            findings.add(tag, f"{name}: stages.parasitics_extract.spef must name {spef_rel} at its provenance.artifacts hash")
+
+    sta = stages.get("sta_sdf") or {}
+    sta_env = load_artifact(meta, POSTLAYOUT_ENVELOPES[1])
+    if sta_env is None:
+        findings.add(tag, f"{name}: {POSTLAYOUT_ENVELOPES[1]} is missing or unreadable")
+    else:
+        for key in (
+            "status",
+            "engine",
+            "engine_version",
+            "geometry_source",
+            "clock_targets",
+            "timing_status",
+            "worst_slack_ns",
+            "total_negative_slack_ns",
+            "worst_hold_slack_ns",
+            "total_negative_hold_slack_ns",
+            "setup_violation_count",
+            "hold_violation_count",
+        ):
+            if sta.get(key) != sta_env.get(key):
+                findings.add(tag, f"{name}: stages.sta_sdf.{key} is {sta.get(key)!r} but the envelope says {sta_env.get(key)!r}")
+        clocks = {c.get("port") for c in ((sta_env.get("clock_targets") or {}).get("clocks") or [])}
+        if clocks != set(PHYSICAL_CLOCK_DOMAINS):
+            findings.add(tag, f"{name}: the SDF-producing session constrained {sorted(clocks)}, not both {PHYSICAL_CLOCK_DOMAINS}")
+        spef_hash = "sha256:" + str(sta_env.get("spef_content_hash", "")).removeprefix("sha256:")
+        sdf_hash = (sta_env.get("sdf") or {}).get("content_hash")
+        if (sta.get("spef") or {}).get("sha256") != spef_hash or spef_hash != artifact_hashes.get(spef_rel):
+            findings.add(tag, f"{name}: stages.sta_sdf.spef.sha256, the envelope's spef_content_hash and the {spef_rel} artifact hash must agree")
+        if (sta.get("sdf") or {}).get("sha256") != sdf_hash or sdf_hash != artifact_hashes.get(sdf_rel):
+            findings.add(tag, f"{name}: stages.sta_sdf.sdf.sha256, the envelope's sdf.content_hash and the {sdf_rel} artifact hash must agree")
+        annotation = sta_env.get("spef_annotation") or {}
+        if (sta.get("spef_annotation") or {}).get("annotation_complete") != annotation.get("annotation_complete"):
+            findings.add(tag, f"{name}: stages.sta_sdf.spef_annotation.annotation_complete does not quote the envelope")
+        completeness = sta_env.get("constraint_completeness") or {}
+        if (sta.get("constraint_completeness") or {}).get("status") != completeness.get("status"):
+            findings.add(tag, f"{name}: stages.sta_sdf.constraint_completeness.status does not quote the envelope")
+
+    blocks = {}
+    for key, envelope_name in (
+        ("functional_verification", POSTLAYOUT_ENVELOPES[3]),
+        ("functional_verification_full_suite", POSTLAYOUT_ENVELOPES[2]),
+    ):
+        block = stages.get(key) or {}
+        blocks[key] = (block, load_artifact(meta, envelope_name))
+    for key, (block, envelope) in blocks.items():
+        label = f"stages.{key}"
+        if envelope is None:
+            findings.add(tag, f"{name}: the {label} envelope is missing or unreadable")
+            continue
+        for field in POSTLAYOUT_FV_COUNT_KEYS:
+            if block.get(field) != envelope.get(field):
+                findings.add(tag, f"{name}: {label}.{field} is {block.get(field)!r} but the envelope says {envelope.get(field)!r}")
+        if block.get("failing_tests") != _postlayout_failing_tests(envelope):
+            findings.add(tag, f"{name}: {label}.failing_tests does not list exactly the envelope's non-passing tests")
+        environment = envelope.get("environment") or {}
+        sdf_env = environment.get("sdf") or {}
+        annotated = (block.get("sdf") or {}).get("annotated")
+        if annotated is not sdf_env.get("annotated"):
+            findings.add(tag, f"{name}: {label}.sdf.annotated is {annotated!r} but the envelope says {sdf_env.get('annotated')!r}")
+        if annotated is not True:
+            findings.add(tag, f"{name}: {label} was not SDF-annotated -- a postlayout-verification record whose regression ran without back-annotated delays is the pre-layout run item 7 excludes")
+        provenance = envelope.get("provenance") or {}
+        sdf_pin = "sha256:" + str(provenance.get("sdf_sha256", "")).removeprefix("sha256:")
+        if ((block.get("sdf") or {}).get("file") or {}).get("sha256") != sdf_pin or sdf_pin != artifact_hashes.get(sdf_rel):
+            findings.add(tag, f"{name}: {label}.sdf.file.sha256, the envelope's provenance.sdf_sha256 and the {sdf_rel} artifact hash must agree")
+        sources = [e for e in (environment.get("sources") or []) if isinstance(e, dict)]
+        dut = block.get("design_under_test") or {}
+        netlist_pin = next(
+            (
+                e.get("sha256")
+                for e in sources
+                if isinstance(e.get("path"), str) and Path(e["path"]).name == Path(PHYSICAL_LAYOUT_COPIES[2]).name
+            ),
+            None,
+        )
+        if dut.get("path") != PHYSICAL_LAYOUT_COPIES[2]:
+            findings.add(tag, f"{name}: {label}.design_under_test.path is {dut.get('path')!r}, not the as-built netlist")
+        elif dut.get("sha256") != netlist_pin or dut.get("sha256") != (netlist.get("sha256") or "").removeprefix("sha256:"):
+            findings.add(tag, f"{name}: {label}.design_under_test.sha256 must equal the netlist's hash in the envelope's environment.sources and in design.netlist")
+        if block.get("source_pin") != (provenance.get("input") or {}).get("content_hash"):
+            findings.add(tag, f"{name}: {label}.source_pin does not quote the envelope's provenance.input.content_hash")
+        if key == "functional_verification" and (block.get("sdf") or {}).get("dropped") != _postlayout_dropped(envelope):
+            findings.add(tag, f"{name}: {label}.sdf.dropped does not quote the envelope's dropped classes and counts")
+
+    cited, cited_env = blocks["functional_verification"]
+    full, full_env = blocks["functional_verification_full_suite"]
+    if cited_env is not None and full_env is not None:
+        full_tests = {t.get("name"): t for t in (full_env.get("tests") or []) if isinstance(t, dict)}
+        cited_names = sorted(t.get("name") for t in (cited_env.get("tests") or []) if isinstance(t, dict))
+        selection = cited.get("testcase_selection") or {}
+        excluded = {e.get("name"): e for e in (selection.get("excluded") or []) if isinstance(e, dict)}
+        if sorted(excluded) != sorted(WHITEBOX_TESTS):
+            findings.add(tag, f"{name}: the excluded tests {sorted(excluded)} are not the driver's declared white-box set {sorted(WHITEBOX_TESTS)}")
+        for ex_name, entry in excluded.items():
+            test = full_tests.get(ex_name) or {}
+            reads = entry.get("reads") or []
+            message = str(test.get("error_message") or "")
+            if (
+                test.get("status") == "passed"
+                or test.get("error_type") != "AttributeError"
+                or not any(f"child object named {net}" in message for net in reads)
+            ):
+                findings.add(
+                    tag,
+                    f"{name}: excluded test {ex_name} did not fail on the full-suite run with "
+                    f"AttributeError on one of {reads} (status {test.get('status')!r}, "
+                    f"{test.get('error_type')!r}) -- only a measured white-box name failure "
+                    "may leave the cited suite",
+                )
+        stray = sorted(n for n, t in full_tests.items() if n not in excluded and t.get("status") != "passed")
+        if stray:
+            findings.add(tag, f"{name}: test(s) {stray} failed on the full-suite run but are not excluded -- the cited suite would fail")
+        if cited_names != sorted(n for n in full_tests if n not in excluded):
+            findings.add(tag, f"{name}: the cited run's tests are not exactly the full suite minus the excluded tests")
+        if (selection.get("selected_count")) != len(cited_names):
+            findings.add(tag, f"{name}: testcase_selection.selected_count is {selection.get('selected_count')!r}, the cited run has {len(cited_names)}")
+        passed = cited.get("status") == "pass" and (cited.get("sdf") or {}).get("annotated") is True
+        if (meta.get("claims") or {}).get("post_layout_functional") is not passed:
+            findings.add(tag, f"{name}: claims.post_layout_functional must be true exactly when the cited run passed with SDF annotated")
+
+    coverage = cited.get("clock_domain_coverage") or {}
+    netlist_path = REPO_ROOT / PHYSICAL_LAYOUT_COPIES[2]
+    sdf_path = REPO_ROOT / sdf_rel
+    if not (netlist_path.is_file() and sdf_path.is_file()):
+        findings.add(tag, f"{name}: cannot re-derive clock_domain_coverage -- {PHYSICAL_LAYOUT_COPIES[2]} or {sdf_rel} is missing")
+    else:
+        try:
+            derived = clock_domain_coverage(
+                netlist_path.read_text(encoding="utf-8"), sdf_path.read_text(encoding="utf-8")
+            )
+        except Exception as exc:  # the driver's StageError: an unattributable clock net
+            derived = None
+            findings.add(tag, f"{name}: clock_domain_coverage could not be re-derived from the committed netlist and SDF: {exc}")
+        if derived is not None:
+            domains = coverage.get("clock_domains") or {}
+            if domains != derived["clock_domains"]:
+                findings.add(tag, f"{name}: clock_domain_coverage.clock_domains is {domains} but the committed netlist and SDF give {derived['clock_domains']}")
+            for port, counts in (domains or {}).items():
+                if counts.get("registers") != counts.get("annotated_registers"):
+                    findings.add(tag, f"{name}: {counts.get('registers') - counts.get('annotated_registers')} register(s) of {port} are not named by the SDF")
+            if set(domains) != set(PHYSICAL_CLOCK_DOMAINS):
+                findings.add(tag, f"{name}: clock_domain_coverage must cover both {PHYSICAL_CLOCK_DOMAINS}")
+            if (coverage.get("annotated_instances"), coverage.get("instances")) != (derived["annotated_instances"], derived["instances"]):
+                findings.add(tag, f"{name}: clock_domain_coverage instance counts are {coverage.get('annotated_instances')}/{coverage.get('instances')} but the committed files give {derived['annotated_instances']}/{derived['instances']}")
+    if not str(cited.get("cdc_disclosure") or "").strip():
+        findings.add(tag, f"{name}: stages.functional_verification.cdc_disclosure is empty -- what the SDF run cannot exercise must be stated")
+
+
 def check_supersession_kinds(parsed: list[tuple[Path, dict]], findings: Findings) -> None:
     """`supersedes` stays within one record kind.
 
@@ -2358,6 +2838,7 @@ def check_corner_requests_agree(flow_dir: Path, corners: dict, findings: Finding
         "request-sta-clk_144-usb_utmi_top.json",
         "request-sta-clk_utmi-usb_utmi_top.json",
         "request-sta-cdc-usb_utmi_top.json",
+        "request-sta-sdf-usb_utmi_top.json",
     ):
         path = flow_dir / name
         if not path.exists():
@@ -2472,6 +2953,7 @@ def lint_experiment(
         check_synthesis_only(meta, path, findings, superseded)
         check_analog_layout(meta, path, findings, superseded)
         check_physical(meta, path, findings, committed)
+        check_postlayout(meta, path, findings)
     return len(record_paths)
 
 
