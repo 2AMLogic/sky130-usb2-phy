@@ -92,6 +92,19 @@ def tree(tmp_path, monkeypatch):
         shutil.copy(REAL_ROOT / rel, _mk(tmp_path / rel))
     for record in (REAL_ROOT / check.ITEM2_RECORDS).glob(f"*-{check.ITEM2_NOMINAL_CORNER}.md"):
         shutil.copy(record, _mk(tmp_path / record.relative_to(REAL_ROOT)))
+    # Digital items 3, 4, 11 (issue #118): the real top's native envelopes and
+    # the committed artifacts check_digital_native re-hashes them against.
+    for key in check.DIGITAL_CITATIONS:
+        for rel in check._cited_files(manifest["evidence"][key]):
+            shutil.copy(REAL_ROOT / rel, _mk(tmp_path / rel))
+    for rel in (
+        check.DIGITAL_STREAM,
+        check.DIGITAL_EXTRACTED,
+        check.DIGITAL_ASBUILT,
+        check.DIGITAL_NETLIST,
+        "layout/erc-supply-spec-usb_utmi_top.json",  # the spec the ERC report pins
+    ):
+        shutil.copy(REAL_ROOT / rel, _mk(tmp_path / rel))
     shutil.copy(REAL_ROOT / "spec" / "usb2-phy.md", _mk(tmp_path / "spec" / "usb2-phy.md"))
     shutil.copy(REAL_ROOT / "docs" / "characterization.md", _mk(tmp_path / "docs" / "characterization.md"))
     # klt resolves a `scope: repo` input path against the repo root it finds
@@ -1323,3 +1336,84 @@ def test_a_rejected_grader_stops_the_gate_before_any_regen_or_grading(
     ]
     assert "changed since the inventory was taken" not in err
     assert "no longer matches" not in err
+
+
+# --- Digital items 3, 4 and 11 (issue #118) --------------------------------
+
+
+def test_digital_native_citations_pass_on_the_real_tree(tree):
+    check, _ = tree
+    manifest = manifest_for(check)
+    assert set(check.DIGITAL_CITATIONS) <= set(manifest["evidence"])
+    assert "5.digital" not in manifest["evidence"]
+    assert check.check_digital_native(manifest)
+
+
+@pytest.mark.parametrize(
+    "mutated",
+    [
+        "layout/usb_utmi_top.gds",  # DRC and ERC input
+        "layout/usb_utmi_top.extracted.spice",  # LVS layout netlist
+        "layout/usb_utmi_top.asbuilt.v",  # LVS reference
+        "design/netlist/usb_utmi_top.v",  # place-and-route input
+    ],
+)
+def test_digital_citation_goes_stale_when_a_cited_input_moves(tree, mutated, capsys):
+    """Matching manifest and envelope hashes are not enough: the artifact behind
+    them is re-hashed, and restoring it makes the gate pass again."""
+    check, root = tree
+    path = root / mutated
+    original = path.read_bytes()
+    path.write_bytes(original + b"\n")
+    assert not check.check_digital_native(manifest_for(check))
+    assert f"input {mutated} changed since the envelope was produced" in capsys.readouterr().err
+    path.write_bytes(original)
+    assert check.check_digital_native(manifest_for(check))
+
+
+def test_digital_citation_fails_on_a_missing_input(tree, capsys):
+    check, root = tree
+    (root / "layout/usb_utmi_top.extracted.spice").unlink()
+    assert not check.check_digital_native(manifest_for(check))
+    assert "input layout/usb_utmi_top.extracted.spice does not exist" in capsys.readouterr().err
+
+
+def test_digital_citation_must_be_the_latest_records_own_envelope(tree, capsys):
+    check, root = tree
+    rel = check._cited_files(manifest_for(check)["evidence"]["3.digital"])[0]
+    with (root / rel).open("a") as handle:
+        handle.write("\n")
+    assert not check.check_digital_native(manifest_for(check))
+    assert "is not the envelope" in capsys.readouterr().err
+
+
+def test_digital_rows_are_isolated_from_analog_rows(tree, capsys):
+    check, _ = tree
+    manifest = manifest_for(check)
+    analog = manifest["evidence"]["3.analog"][0]
+    manifest["evidence"]["3.digital"] = dict(analog)
+    assert not check.check_digital_native(manifest)
+    assert "analog leaf" in capsys.readouterr().err
+    manifest = manifest_for(check)
+    manifest["evidence"]["3.analog"][0] = dict(manifest["evidence"]["3.digital"])
+    assert not check.check_digital_native(manifest)
+    assert "digital-partition artifact" in capsys.readouterr().err
+
+
+def test_item5_digital_cannot_be_cited_while_timing_is_ineligible(tree, capsys):
+    check, _ = tree
+    manifest = manifest_for(check)
+    manifest["evidence"]["5.digital"] = {"file": "flow/utmi-top/records/x", "content_hash": "sha256:0"}
+    assert not check.check_digital_native(manifest)
+    assert "item_5_eligible" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(shutil.which("klt") is None, reason="klt not on PATH")
+def test_grader_grades_the_digital_rows_met_and_leaves_analog_and_item5_alone(tree):
+    check, root = tree
+    report = grade(root)
+    rows = {(i["id"], i["partition"]): i for i in report["items"] if i["tier"] == "T1"}
+    for item in (3, 4, 11):
+        assert rows[(item, "digital")]["status"] == "met", rows[(item, "digital")]
+    assert rows[(5, "digital")]["status"] == "unmet"
+    assert rows[(11, "analog")]["status"] == "unmet"

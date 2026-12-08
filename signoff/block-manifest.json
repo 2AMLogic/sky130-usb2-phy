@@ -176,7 +176,7 @@
     ],
     "8": {
       "file": "signoff/evidence/characterization-report.json",
-      "content_hash": "sha256:169ffd1146b6aa92c38f62ce920507a124d79fd94d06b53d492e9765d7a046a1"
+      "content_hash": "sha256:b2c72a1bb8e24fe0b7528da69044e0ee3f7f24ad66804b0f0fb3041c8c47ae21"
     },
     "9": {
       "file": "signoff/evidence/item-9-testbenches.json",
@@ -330,6 +330,28 @@
         "rows": [
           "6-14"
         ]
+      }
+    ],
+    "3.digital": {
+      "file": "flow/utmi-top/artifacts/20261208-071918-d050c4e-tt_025C_1v80/drc-report.json",
+      "content_hash": "sha256:0f57348e98c8f175b2b77ffdb26e8bbd4cef4066363c5f216b34fa4aab1a949f"
+    },
+    "4.digital": {
+      "file": "flow/utmi-top/artifacts/20261208-071918-d050c4e-tt_025C_1v80/lvs-report.json",
+      "content_hash": "sha256:866cf61d1aa03cfb83667a1981f687f922da2e403137e5bdfda48872df9b293a"
+    },
+    "11.digital": [
+      {
+        "file": "layout/erc-supply-report-usb_utmi_top.json",
+        "content_hash": "sha256:0f57348e98c8f175b2b77ffdb26e8bbd4cef4066363c5f216b34fa4aab1a949f"
+      },
+      {
+        "file": "flow/utmi-top/artifacts/20261208-071918-d050c4e-tt_025C_1v80/lvs-report.json",
+        "content_hash": "sha256:866cf61d1aa03cfb83667a1981f687f922da2e403137e5bdfda48872df9b293a"
+      },
+      {
+        "file": "flow/utmi-top/artifacts/20261208-071918-d050c4e-tt_025C_1v80/place-and-route-report.json",
+        "content_hash": "sha256:4f38c4dca945536f3b0cf6b50df19879e2de1cc0095d44a23a592902c7272275"
       }
     ]
   },
