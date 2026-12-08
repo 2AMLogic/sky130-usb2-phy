@@ -13,6 +13,9 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-07
 
+- **PR #554**: refactor(flow): share PAR/STA/LVS request resolvers across UTMI drivers
+- **PR #552**: chore(loom): resync installed Loom to v0.20.108
+- **Issue #553** (closed): Share PAR, STA and LVS request resolution across UTMI drivers
 - **PR #550**: refactor(flow): share extract/DRC argv builders across UTMI drivers
 - **PR #548**: feat(flow): real-top stage 2-6 physical driver and request templates
 - **Issue #549** (closed): Share extraction and DRC command builders between the UTMI flow drivers
