@@ -374,13 +374,6 @@ POSTLAYOUT_LAYOUT_OUTPUTS = (
     "layout/usb_utmi_top.spef",
     "layout/usb_utmi_top.sdf",
 )
-POSTLAYOUT_FV_COUNT_KEYS = (
-    "status",
-    "test_count",
-    "passed_count",
-    "failed_count",
-    "skipped_count",
-)
 POSTLAYOUT_REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = (
     ("schema", False),
     ("record_kind", False),
@@ -2325,18 +2318,6 @@ def check_physical(
         )
 
 
-def _postlayout_failing_tests(envelope: dict) -> list[dict]:
-    return [
-        {
-            "name": t.get("name"),
-            "error_type": t.get("error_type"),
-            "error_message": t.get("error_message"),
-        }
-        for t in (envelope.get("tests") or [])
-        if isinstance(t, dict) and t.get("status") != "passed"
-    ]
-
-
 def _postlayout_dropped(envelope: dict) -> dict:
     dropped = ((envelope.get("environment") or {}).get("sdf") or {}).get("dropped") or {}
     return {key: int((block or {}).get("count") or 0) for key, block in sorted(dropped.items())}
@@ -2378,6 +2359,7 @@ def check_postlayout(
     from postlayout_verify_utmi_top import (  # noqa: E402  (local: the driver imports this module)
         WHITEBOX_TESTS,
         clock_domain_coverage,
+        fv_counts,
     )
 
     name = path.name
@@ -2561,10 +2543,12 @@ def check_postlayout(
         if envelope is None:
             findings.add(tag, f"{name}: the {label} envelope is missing or unreadable")
             continue
-        for field in POSTLAYOUT_FV_COUNT_KEYS:
-            if block.get(field) != envelope.get(field):
-                findings.add(tag, f"{name}: {label}.{field} is {block.get(field)!r} but the envelope says {envelope.get(field)!r}")
-        if block.get("failing_tests") != _postlayout_failing_tests(envelope):
+        summary = fv_counts(envelope)
+        failing_tests = summary.pop("failing_tests")
+        for field, expected in summary.items():
+            if block.get(field) != expected:
+                findings.add(tag, f"{name}: {label}.{field} is {block.get(field)!r} but the envelope says {expected!r}")
+        if block.get("failing_tests") != failing_tests:
             findings.add(tag, f"{name}: {label}.failing_tests does not list exactly the envelope's non-passing tests")
         environment = envelope.get("environment") or {}
         sdf_env = environment.get("sdf") or {}
