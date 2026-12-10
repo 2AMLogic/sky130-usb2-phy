@@ -4,18 +4,15 @@
 # .github/workflows/ci.yml; the resolved value becomes FLOW_LINT_BASE_REF,
 # which .github/scripts/lint.sh forwards to both lints' --base-ref.
 #
-# Inputs come from the workflow step's `env:` block (the same two-expression
-# plumbing sky130-comparator#332 uses), so nothing here interpolates GitHub
-# context expressions directly:
+# Inputs come from the workflow step's `env:` block:
 #
 #   EVENT    -- github.event_name: pull_request | push | merge_group
-#   BASE_REF -- github.base_ref                     (pull_request)
 #   BEFORE   -- github.event.before                 (push)
 #   MG_BASE  -- github.event.merge_group.base_sha   (merge_group)
 #
 # Behavior per event:
-#   pull_request -- fetch origin/"$BASE_REF" and use "origin/$BASE_REF", as
-#                   the inline step always did.
+#   pull_request -- first parent of the checked-out PR merge commit. Both
+#                   parents must be available in the checkout.
 #   push         -- "$BEFORE", falling back to HEAD~1 when unset (the first
 #                   push of a branch), as before.
 #   merge_group  -- "$MG_BASE", REQUIRED and required to resolve to a commit
@@ -39,11 +36,16 @@ fail() {
 
 case "${EVENT:-}" in
   pull_request)
-    [ -n "${BASE_REF:-}" ] \
-      || fail "pull_request event with an empty github.base_ref"
-    git fetch --no-tags origin "$BASE_REF" \
-      || fail "git fetch --no-tags origin $BASE_REF failed"
-    REF="origin/$BASE_REF"
+    lineage=$(git rev-list --parents -n 1 HEAD) \
+      || fail "cannot read the pull_request merge commit and its parents"
+    read -r _ base pr_head extra <<< "$lineage"
+    [[ -n "$pr_head" && -z "$extra" ]] \
+      || fail "pull_request requires a two-parent merge checkout with full history"
+    for parent in "$base" "$pr_head"; do
+      git cat-file -e "${parent}^{commit}" \
+        || fail "pull_request merge parent $parent is not available in this checkout"
+    done
+    REF="$base"
     ;;
   push)
     REF="${BEFORE:-HEAD~1}"

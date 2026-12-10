@@ -144,22 +144,12 @@ jobs:
       - name: Install pytest (the lint's own self-tests)
         run: python3 -m pip install pytest
 
-      # Resolve the ref the append-only rule is enforced against. On a PR that
-      # is the base branch as GitHub reports it; on a push to main it is the
-      # commit before the push; on a merge_group run it is the group's
-      # recorded base sha (github.event.merge_group.base_sha), which is
-      # required and must resolve in this checkout: github.base_ref and
-      # github.event.before are both empty there, so a silent push-style
-      # fallback would mis-base a multi-PR group instead of failing. The
-      # resolution (and the fail-closed merge_group handling) lives in
-      # .github/scripts/resolve-base-ref.sh, selftested in
-      # flow/tests/test_resolve_base_ref.py. Fetched explicitly so
-      # `git merge-base <ref> HEAD` can resolve: both lints fail if it
-      # cannot.
+      # PRs use the first parent of the checked-out two-parent merge commit.
+      # Pushes use the pre-push commit. A merge group can span several PRs,
+      # so it must supply the group's recorded base SHA.
       - name: Resolve the append-only base ref
         env:
           EVENT: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
           BEFORE: ${{ github.event.before }}
           MG_BASE: ${{ github.event.merge_group.base_sha }}
         run: .github/scripts/resolve-base-ref.sh
