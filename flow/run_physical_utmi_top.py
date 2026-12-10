@@ -71,9 +71,11 @@ sys.path.insert(0, str(FLOW_DIR))
 import run_flow  # noqa: E402  (path set above on purpose)
 from check_records import (  # noqa: E402  (path set above on purpose)
     RECORD_KIND_PHYSICAL,
+    RECORD_KIND_SYNTH_ONLY,
     is_sentinel,
     supply_to_signal_pairings,
 )
+from postlayout_verify_utmi_top import latest_record_of_kind, read_record_meta  # noqa: E402
 
 REPO_ROOT = run_flow.REPO_ROOT
 EXPERIMENT = "utmi-top"
@@ -640,24 +642,7 @@ def rtl_sources() -> list[str]:
 
 def standing_synthesis_record(records_dir: Path = RECORDS_DIR) -> str | None:
     """The newest `synthesis-only` record of the nominal corner, or `None`."""
-    if not records_dir.is_dir():
-        return None
-    ids = []
-    for p in records_dir.glob(f"*-{NOMINAL_CORNER}.md"):
-        try:
-            meta = read_record_meta(p)
-        except (ValueError, json.JSONDecodeError):
-            continue
-        if meta.get("record_kind") == "synthesis-only":
-            ids.append(p.stem)
-    return sorted(ids)[-1] if ids else None
-
-
-def read_record_meta(path: Path) -> dict:
-    text = path.read_text(encoding="utf-8")
-    start = text.index("<!-- record-meta") + len("<!-- record-meta")
-    end = text.index("-->", start)
-    return json.loads(text[start:end])
+    return latest_record_of_kind(records_dir, NOMINAL_CORNER, RECORD_KIND_SYNTH_ONLY)
 
 
 def latest_physical_record_for_corner(records_dir: Path, corner: str) -> str | None:
@@ -667,19 +652,7 @@ def latest_physical_record_for_corner(records_dir: Path, corner: str) -> str | N
     same directory stay standing, so a physical record must never name one in
     `supersedes` -- doing so would exempt the synthesis record from freshness.
     """
-    if not records_dir.is_dir():
-        return None
-    ids = []
-    for p in records_dir.glob(f"*-{corner}.md"):
-        if not p.stem.endswith(f"-{corner}"):
-            continue
-        try:
-            meta = read_record_meta(p)
-        except (ValueError, json.JSONDecodeError):
-            continue
-        if meta.get("record_kind") == RECORD_KIND_PHYSICAL:
-            ids.append(p.stem)
-    return sorted(ids)[-1] if ids else None
+    return latest_record_of_kind(records_dir, corner, RECORD_KIND_PHYSICAL)
 
 
 def input_paths() -> list[Path]:
