@@ -11,6 +11,17 @@ by the Guide triage agent. Newest entries first.
 
 ## Entries
 
+### 2026-12-10
+
+- **PR #574**: fix(flow): record the DRC runner that actually ran in UTMI physical records
+- **PR #576**: refactor: reuse _latest_nominal_record in digital signoff checks
+- **PR #571**: fix: keep UTMI synthesis supersession within its record kind
+- **PR #572**: ci: use the tested PR merge commit’s first parent for evidence lint
+- **Issue #573** (closed): Use the recorded DRC invocation as the real UTMI runner source
+- **Issue #575** (closed): Reuse the nominal UTMI record lookup across digital signoff checks
+- **Issue #570** (closed): Share kind-aware record selection across the real UTMI flow drivers
+- **Issue #535** (closed): Drop the extra Git fetch from the pull-request evidence lint
+
 ### 2026-12-08
 
 - **PR #566**: feat: SDF-annotated post-layout verification of usb_utmi_top, cited as 7.digital
