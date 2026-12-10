@@ -1,0 +1,52 @@
+{
+  "schema": "klt.functional_verification.request/1",
+  "_comment": "Template, not directly runnable: flow/postlayout_verify_utmi_top.py replaces `sources` with the host-resolved PDK model files (@PDK_VERILOG@ = <PDK_ROOT>/sky130A/libs.ref/sky130_fd_sc_hd/verilog) followed by the absolute path of the as-built netlist staged from layout/usb_utmi_top.asbuilt.v, and @SDF@ with the absolute path of the post-route SDF that run's `klt sta` session wrote. Unlike gatelevel-fv-request.template.json it carries NO `FUNCTIONAL` define -- the timing (specify-block) branch of the cell library is what `options.sdf` annotates, and klt rejects the combination. The as-run requests are committed beside each record as request-postlayout-fv-full-suite.json (testcase null: the whole suite, kept as the disclosure of what the as-built netlist cannot run) and request-postlayout-fv.json (testcase: the port-observable selection, the cited run).",
+  "engine": "icarus",
+  "sources": [
+    "/home/loom/.ciel/sky130A/libs.ref/sky130_fd_sc_hd/verilog/primitives.v",
+    "/home/loom/.ciel/sky130A/libs.ref/sky130_fd_sc_hd/verilog/sky130_fd_sc_hd.v",
+    "/workspace/work/2amlogic-sky130-usb2-phy-bd997fcb/.loom/worktrees/2amlogic-sky130-usb2-phy-bd997fcb/issue-573/flow/build/utmi-top-postlayout/usb_utmi_top.asbuilt.v"
+  ],
+  "hdl_toplevel": "usb_utmi_top",
+  "testbench": {
+    "module": "test_usb_utmi_top",
+    "testcase": [
+      "test_loopback_stuff_before_eop_payload",
+      "test_loopback_all_ones_payload",
+      "test_loopback_all_zeros_payload",
+      "test_loopback_max_length_bulk_payload",
+      "test_loopback_corrupted_crc_token",
+      "test_tx_only_max_length_bulk_payload",
+      "test_tx_only_max_length_isochronous_payload",
+      "test_tx_only_stuff_before_eop_payload",
+      "test_tx_only_all_ones_payload",
+      "test_tx_only_all_zeros_payload",
+      "test_tx_only_corrupted_crc_token",
+      "test_tx_only_truncated_packet",
+      "test_rx_only_max_length_bulk_payload",
+      "test_rx_only_max_length_isochronous_payload",
+      "test_rx_only_stuff_before_eop_payload",
+      "test_rx_only_all_ones_payload",
+      "test_rx_only_all_zeros_payload",
+      "test_rx_only_corrupted_crc_token",
+      "test_rx_only_truncated_packet",
+      "test_opmode_bypass_at_top_ports",
+      "test_opmode_non_driving_at_top_ports",
+      "test_suspendm_disables_the_line_drivers",
+      "test_txready_is_exactly_one_utmi_cycle_per_byte",
+      "test_negative_control_over_advancing_link_corrupts_packet"
+    ]
+  },
+  "options": {
+    "coverage": false,
+    "timescale": [
+      "1ns",
+      "1ps"
+    ],
+    "random_seed": 1,
+    "sdf": {
+      "file": "/workspace/work/2amlogic-sky130-usb2-phy-bd997fcb/.loom/worktrees/2amlogic-sky130-usb2-phy-bd997fcb/issue-573/flow/build/utmi-top-postlayout/.klt/sta/usb_utmi_top.tt_025C_1v80.sdf",
+      "corner": "typ"
+    }
+  }
+}

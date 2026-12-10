@@ -1,0 +1,14 @@
+{
+  "argv": [
+    "klt",
+    "drc",
+    "/workspace/work/2amlogic-sky130-usb2-phy-bd997fcb/.loom/worktrees/2amlogic-sky130-usb2-phy-bd997fcb/issue-573/flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/usb_utmi_top.gds",
+    "--deck",
+    "sky130",
+    "--engine",
+    "curated",
+    "--top",
+    "usb_utmi_top"
+  ],
+  "klt_from": "klayout-tools==0.5.0"
+}

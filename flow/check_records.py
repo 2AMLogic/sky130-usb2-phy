@@ -655,16 +655,18 @@ def check_hashed_entries(
     findings: Findings,
     *,
     exempt=None,
-) -> None:
+) -> set[str]:
     """Verify each `{path, content_hash}` provenance entry against the tree.
 
     The one hash loop every record kind shares: a malformed entry, a vanished
     file, or a hash mismatch is reported under `tag`, with `field` named so
     the operator knows which provenance list to fix. `exempt(rel_path)`
     suppresses only the mismatch finding (e.g. a superseded record's frozen
-    netlist); the file must exist either way.
+    netlist); the file must exist either way. Return the exempt paths whose
+    bytes have been replaced, so callers do not read them as historical data.
     """
     noun = {"inputs": "input", "artifacts": "artifact"}[field]
+    replaced = set()
     for entry in entries:
         if not isinstance(entry, dict) or "path" not in entry or "content_hash" not in entry:
             findings.add(
@@ -683,13 +685,17 @@ def check_hashed_entries(
             )
             continue
         actual = sha256_file(target)
-        if actual != entry["content_hash"] and not (exempt and exempt(rel)):
+        if actual != entry["content_hash"]:
+            if exempt and exempt(rel):
+                replaced.add(rel)
+                continue
             findings.add(
                 tag,
                 f"{record_name}: provenance {noun} {rel} has changed since this record was "
                 f"written (recorded {entry['content_hash']}, now {actual}) -- "
                 "the record is stale; re-run the flow and mint a new record",
             )
+    return replaced
 
 
 def dotted_get(data, path: str):
@@ -1994,7 +2000,8 @@ def physical_eligibility_problem(meta: dict, committed: list[str]) -> str | None
 
 
 def check_physical(
-    meta: dict, path: Path, findings: Findings, committed: list[str] | None = None
+    meta: dict, path: Path, findings: Findings, committed: list[str] | None = None,
+    *, is_superseded: bool = False,
 ) -> None:
     """Hold a `physical` record to its own committed envelopes.
 
@@ -2089,8 +2096,15 @@ def check_physical(
                 f"{name}: a non-nominal record cites layout/ artifact(s) {borrowed}; only the "
                 "nominal corner's physical files are committed",
             )
+    # A new nominal run replaces the shared layout copies. Each run's own
+    # requests and envelopes stay pinned, including those of superseded runs.
+    replaced = set()
     if isinstance(artifacts, list):
-        check_hashed_entries(artifacts, name, "artifacts", tag, findings)
+        shared_outputs = (*PHYSICAL_LAYOUT_COPIES, PHYSICAL_ERC_REPORT)
+        replaced = check_hashed_entries(
+            artifacts, name, "artifacts", tag, findings,
+            exempt=lambda rel: is_superseded and nominal and rel in shared_outputs,
+        )
 
     # 10c. timing: every figure equals the gating STA envelope.
     timing = meta.get("timing") or {}
@@ -2261,6 +2275,22 @@ def check_physical(
     if erc.get("ran") is not True:
         findings.add(tag, f"{name}: the nominal corner's record must carry the ERC supply read")
         return
+    gds_hash = (artifact_entry(meta, Path(PHYSICAL_LAYOUT_COPIES[0]).name) or {}).get("content_hash")
+    if erc.get("input_content_hash") != gds_hash:
+        findings.add(
+            tag,
+            f"{name}: stages.erc.input_content_hash ({erc.get('input_content_hash')!r}) is not the "
+            "committed layout/usb_utmi_top.gds hash this record cites -- the ERC report must "
+            "be the one run against the committed GDS",
+        )
+    if erc.get("spec_content_hash") != hashed.get(PHYSICAL_ERC_SPEC):
+        findings.add(
+            tag,
+            f"{name}: stages.erc.spec_content_hash does not equal the {PHYSICAL_ERC_SPEC} hash "
+            "in provenance.inputs",
+        )
+    if PHYSICAL_ERC_REPORT in replaced:
+        return  # The shared ERC report now describes the successor.
     report = load_artifact(meta, Path(PHYSICAL_ERC_REPORT).name)
     if report is None:
         findings.add(tag, f"{name}: {PHYSICAL_ERC_REPORT} is not a readable cited artifact")
@@ -2293,20 +2323,6 @@ def check_physical(
             f"{name}: stages.erc.antenna must quote the report's status ({report.get('status')!r}) "
             f"and verdict tally ({tally!r})",
         )
-    gds_hash = (artifact_entry(meta, Path(PHYSICAL_LAYOUT_COPIES[0]).name) or {}).get("content_hash")
-    if erc.get("input_content_hash") != gds_hash:
-        findings.add(
-            tag,
-            f"{name}: stages.erc.input_content_hash ({erc.get('input_content_hash')!r}) is not the "
-            "committed layout/usb_utmi_top.gds hash this record cites -- the ERC report must "
-            "be the one run against the committed GDS",
-        )
-    if erc.get("spec_content_hash") != hashed.get(PHYSICAL_ERC_SPEC):
-        findings.add(
-            tag,
-            f"{name}: stages.erc.spec_content_hash does not equal the {PHYSICAL_ERC_SPEC} hash "
-            "in provenance.inputs",
-        )
 
 
 def _postlayout_failing_tests(envelope: dict) -> list[dict]:
@@ -2326,7 +2342,9 @@ def _postlayout_dropped(envelope: dict) -> dict:
     return {key: int((block or {}).get("count") or 0) for key, block in sorted(dropped.items())}
 
 
-def check_postlayout(meta: dict, path: Path, findings: Findings) -> None:
+def check_postlayout(
+    meta: dict, path: Path, findings: Findings, *, is_superseded: bool = False
+) -> None:
     """Hold a `postlayout-verification` record to its own committed envelopes.
 
     Issue #209, T1 item 7 (digital). Every verdict, count and hash in the
@@ -2463,8 +2481,12 @@ def check_postlayout(meta: dict, path: Path, findings: Findings) -> None:
             f"{name}: the record must cite {absent} -- the SPEF and SDF are the evidence the "
             "lint re-hashes against the envelopes",
         )
+    replaced = set()
     if isinstance(artifacts, list):
-        check_hashed_entries(artifacts, name, "artifacts", tag, findings)
+        replaced = check_hashed_entries(
+            artifacts, name, "artifacts", tag, findings,
+            exempt=lambda rel: is_superseded and rel in POSTLAYOUT_LAYOUT_OUTPUTS,
+        )
     spef_rel, sdf_rel = POSTLAYOUT_LAYOUT_OUTPUTS
 
     extract = stages.get("parasitics_extract") or {}
@@ -2611,11 +2633,20 @@ def check_postlayout(meta: dict, path: Path, findings: Findings) -> None:
             findings.add(tag, f"{name}: claims.post_layout_functional must be true exactly when the cited run passed with SDF annotated")
 
     coverage = cited.get("clock_domain_coverage") or {}
+    domains = coverage.get("clock_domains") or {}
+    for port, counts in domains.items():
+        if counts.get("registers") != counts.get("annotated_registers"):
+            findings.add(tag, f"{name}: SDF annotation covers {counts.get('annotated_registers')} of {counts.get('registers')} register(s) of {port}")
+    if set(domains) != set(PHYSICAL_CLOCK_DOMAINS):
+        findings.add(tag, f"{name}: clock_domain_coverage must cover both {PHYSICAL_CLOCK_DOMAINS}")
     netlist_path = REPO_ROOT / PHYSICAL_LAYOUT_COPIES[2]
     sdf_path = REPO_ROOT / sdf_rel
     if not (netlist_path.is_file() and sdf_path.is_file()):
         findings.add(tag, f"{name}: cannot re-derive clock_domain_coverage -- {PHYSICAL_LAYOUT_COPIES[2]} or {sdf_rel} is missing")
-    else:
+    elif sdf_rel not in replaced and (
+        not is_superseded or sha256_file(netlist_path) == hashed.get(PHYSICAL_LAYOUT_COPIES[2])
+    ):
+        # Re-derive coverage only from the bytes this run actually used.
         try:
             derived = clock_domain_coverage(
                 netlist_path.read_text(encoding="utf-8"), sdf_path.read_text(encoding="utf-8")
@@ -2624,14 +2655,8 @@ def check_postlayout(meta: dict, path: Path, findings: Findings) -> None:
             derived = None
             findings.add(tag, f"{name}: clock_domain_coverage could not be re-derived from the committed netlist and SDF: {exc}")
         if derived is not None:
-            domains = coverage.get("clock_domains") or {}
             if domains != derived["clock_domains"]:
                 findings.add(tag, f"{name}: clock_domain_coverage.clock_domains is {domains} but the committed netlist and SDF give {derived['clock_domains']}")
-            for port, counts in (domains or {}).items():
-                if counts.get("registers") != counts.get("annotated_registers"):
-                    findings.add(tag, f"{name}: {counts.get('registers') - counts.get('annotated_registers')} register(s) of {port} are not named by the SDF")
-            if set(domains) != set(PHYSICAL_CLOCK_DOMAINS):
-                findings.add(tag, f"{name}: clock_domain_coverage must cover both {PHYSICAL_CLOCK_DOMAINS}")
             if (coverage.get("annotated_instances"), coverage.get("instances")) != (derived["annotated_instances"], derived["instances"]):
                 findings.add(tag, f"{name}: clock_domain_coverage instance counts are {coverage.get('annotated_instances')}/{coverage.get('instances')} but the committed files give {derived['annotated_instances']}/{derived['instances']}")
     if not str(cited.get("cdc_disclosure") or "").strip():
@@ -2952,8 +2977,9 @@ def lint_experiment(
         check_drc_deck(meta, path, coverage, findings)
         check_synthesis_only(meta, path, findings, superseded)
         check_analog_layout(meta, path, findings, superseded)
-        check_physical(meta, path, findings, committed)
-        check_postlayout(meta, path, findings)
+        is_superseded = meta.get("record_id") in superseded
+        check_physical(meta, path, findings, committed, is_superseded=is_superseded)
+        check_postlayout(meta, path, findings, is_superseded=is_superseded)
     return len(record_paths)
 
 

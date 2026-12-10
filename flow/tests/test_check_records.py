@@ -1909,7 +1909,7 @@ def physical_records(sandbox: Path) -> list[Path]:
 
 
 def nominal_physical_record(sandbox: Path) -> Path:
-    for p in physical_records(sandbox):
+    for p in reversed(physical_records(sandbox)):
         if read_meta(p)["corner"] == "tt_025C_1v80":
             return p
     raise AssertionError("no committed physical record for the nominal corner")
@@ -1927,9 +1927,30 @@ def test_committed_physical_records_pass_the_lint(phys_sandbox: Path):
     code, findings = run_lint(phys_sandbox)
     assert code == 0, findings.items
     records = physical_records(phys_sandbox)
-    assert sorted(read_meta(p)["corner"] for p in records) == sorted(
+    metas = [read_meta(p) for p in records]
+    superseded = check_records.superseded_record_ids(metas)
+    assert sorted(m["corner"] for m in metas if m["record_id"] not in superseded) == sorted(
         json.loads((FLOW_DIR / "corners.json").read_text())["committed"]
     )
+
+
+@pytest.mark.parametrize(("kind", "shared", "per_run", "check"), [
+    ("physical", "usb_utmi_top.gds", "drc-report.json", check_records.check_physical),
+    ("postlayout-verification", "usb_utmi_top.sdf", "sta-sdf-report.json", check_records.check_postlayout),
+])
+@pytest.mark.parametrize("superseded", [False, True])
+def test_only_superseded_shared_outputs_can_change(kind, shared, per_run, check, superseded):
+    records = (FLOW_DIR / "utmi-top" / "records").glob(f"*-{check_records.NOMINAL_CORNER}.md")
+    path = max(p for p in records if read_meta(p).get("record_kind") == kind)
+    meta = read_meta(path)
+    for filename in (shared, per_run):
+        check_records.artifact_entry(meta, filename)["content_hash"] = "sha256:" + "0" * 64
+
+    findings = check_records.Findings()
+    check(meta, path, findings, is_superseded=superseded)
+    mismatches = [msg for _, msg in findings.items if "has changed since this record" in msg]
+    assert any(per_run in msg for msg in mismatches)
+    assert any(shared in msg for msg in mismatches) == (not superseded)
 
 
 def test_physical_record_anchors_the_real_design_and_its_synthesis_record(phys_sandbox: Path):

@@ -1,0 +1,14 @@
+{
+  "schema": "klt.sta.request/1",
+  "def": "/workspace/work/2amlogic-sky130-usb2-phy-bd997fcb/.loom/worktrees/2amlogic-sky130-usb2-phy-bd997fcb/issue-573/flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/usb_utmi_top.def",
+  "hdl_toplevel": "usb_utmi_top",
+  "pdk": {
+    "cell_library": "sky130_fd_sc_hd",
+    "corner": "tt_025C_1v80"
+  },
+  "constraints": {
+    "clock_port": "clk_144",
+    "clock_period_ns": 6.944
+  },
+  "geometry_source": "routed"
+}
