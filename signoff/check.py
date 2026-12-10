@@ -887,25 +887,15 @@ def check_item2_digital(manifest: dict, root: Path | None = None) -> bool:
         )
         bad = True
     stream_hash = bound.get(ITEM2_DIGITAL_STREAM)
-    records = []
-    for path in (root / ITEM2_RECORDS).glob(f"*-{ITEM2_NOMINAL_CORNER}.md"):
-        try:
-            meta = _record_meta(path)
-        except (OSError, ValueError):
-            continue
-        if (
-            meta.get("record_kind") == ITEM2_RECORD_KIND
-            and meta.get("corner") == ITEM2_NOMINAL_CORNER
-        ):
-            records.append((path, meta))
-    if not records:
+    found = _latest_nominal_record(root, ITEM2_RECORD_KIND)
+    if found is None:
         fail(
             f"{envelope_rel}: no {ITEM2_RECORD_KIND} record of "
             f"{ITEM2_NOMINAL_CORNER} under {ITEM2_RECORDS} names a producing run"
         )
         bad = True
     else:
-        latest, meta = sorted(records, key=lambda item: item[0].stem)[-1]
+        latest, meta = found
         recorded = {
             entry.get("path"): entry.get("content_hash")
             for entry in (meta.get("provenance") or {}).get("artifacts") or []
@@ -913,14 +903,14 @@ def check_item2_digital(manifest: dict, root: Path | None = None) -> bool:
         if recorded.get(ITEM2_DIGITAL_STREAM) != stream_hash:
             fail(
                 f"{envelope_rel}: {ITEM2_DIGITAL_STREAM} is not the stream "
-                f"{latest.stem} wrote (recorded {recorded.get(ITEM2_DIGITAL_STREAM)}). "
+                f"{latest} wrote (recorded {recorded.get(ITEM2_DIGITAL_STREAM)}). "
                 "A new run replaces the stream; re-attest from a fresh regeneration."
             )
             bad = True
     if not bad:
         print(
             f"ok   {envelope_rel}: {len(bound)} attested inputs re-hash; the stream "
-            f"is {latest.stem}'s and regenerates by {generator}"
+            f"is {latest}'s and regenerates by {generator}"
         )
     return not bad
 
@@ -985,18 +975,11 @@ def check_digital_native(manifest: dict, root: Path | None = None) -> bool:
     root = root or REPO_ROOT
     evidence = manifest["evidence"]
     bad = False
-    records = []
-    for path in (root / ITEM2_RECORDS).glob(f"*-{ITEM2_NOMINAL_CORNER}.md"):
-        try:
-            meta = _record_meta(path)
-        except (OSError, ValueError):
-            continue
-        if meta.get("record_kind") == ITEM2_RECORD_KIND and meta.get("corner") == ITEM2_NOMINAL_CORNER:
-            records.append((path.stem, meta))
-    if not records:
+    found = _latest_nominal_record(root, ITEM2_RECORD_KIND)
+    if found is None:
         fail(f"digital citations: no {ITEM2_RECORD_KIND} record of {ITEM2_NOMINAL_CORNER} under {ITEM2_RECORDS}")
         return False
-    latest, meta = sorted(records, key=lambda item: item[0])[-1]
+    latest, meta = found
     recorded = {
         entry.get("path"): entry.get("content_hash")
         for entry in (meta.get("provenance") or {}).get("artifacts") or []

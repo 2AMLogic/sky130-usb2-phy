@@ -13,6 +13,7 @@ No klt, no PDK, no network.
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -20,6 +21,7 @@ import pytest
 
 FLOW_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(FLOW_DIR))
+import check_records  # noqa: E402
 import run_flow  # noqa: E402
 import run_synth_utmi_top as rs  # noqa: E402
 
@@ -119,3 +121,58 @@ def test_dry_run_needs_no_pdk(capsys):
     assert rs.main(["--dry-run"]) == 0
     out = capsys.readouterr().out
     assert "request-synth-usb_utmi_top.json" in out and "nothing executed" in out
+
+
+def test_written_record_supersedes_latest_synthesis_in_its_corner(tmp_path, monkeypatch):
+    flow = tmp_path / "flow"
+    records = flow / rs.EXPERIMENT / "records"
+    records.mkdir(parents=True)
+    latest_synth = f"20260102-000000-abc0002-{NOMINAL}"
+    parsed = {}
+    for record_id, kind in [
+        (latest_synth, "synthesis-only"),
+        (f"20260101-000000-abc0001-{NOMINAL}", "synthesis-only"),
+        (f"20260103-000000-abc0003-{NOMINAL}", "postlayout-verification"),
+        ("20260104-000000-abc0004-ss_n40C_1v60", "synthesis-only"),
+    ]:
+        meta = {"record_id": record_id, "record_kind": kind}
+        path = records / f"{record_id}.md"
+        path.write_text(f"<!-- record-meta\n{json.dumps(meta)}\n-->\n")
+        parsed[path] = meta
+
+    # Keep the real request, record writer and manifest, with all outputs in tmp_path.
+    for rel in [
+        *rs.sources_in_request(),
+        "flow/corners.json",
+        "verification/monitors.py",
+        "verification/test_usb_utmi_top.py",
+    ]:
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(rs.REPO_ROOT / rel, tmp_path / rel)
+    monkeypatch.setattr(rs, "FLOW_DIR", flow)
+    monkeypatch.setattr(rs, "REPO_ROOT", tmp_path)
+    netlist = tmp_path / "mock.v"
+    netlist.write_text("module usb_utmi_top(); endmodule\n")
+    run_flow.write_json(tmp_path / f"{rs.TOP}_stats.json", {"modules": {}})
+    envelope = {
+        "instance_counts_by_type": {},
+        "instance_count": 0,
+        "area_um2": 0,
+        "sequential_area_um2": 0,
+        "netlist_sha256": run_flow.sha256_file(netlist).removeprefix("sha256:"),
+        "provenance": {"deck": {"name": "mock"}, "klt_version": "mock"},
+    }
+    monkeypatch.setattr(run_flow, "resolve_pdk_root", lambda env: str(tmp_path))
+    monkeypatch.setattr(rs, "synth_once", lambda tag, env: (envelope, netlist, rs.SYNTH_REQUEST))
+    monkeypatch.setattr(rs, "liberty_cell_areas", lambda *args: {})
+    monkeypatch.setattr(rs, "fv_run", lambda *args: ({}, 0))
+    monkeypatch.setattr(rs, "read_klt_version", lambda *args: "mock")
+
+    assert rs.main([]) == 0
+    (written,) = set(records.glob("*.md")) - parsed.keys()
+    findings = check_records.Findings()
+    parsed[written] = check_records.extract_record_meta(written.read_text(), written, findings)
+    assert parsed[written]["record_kind"] == "synthesis-only"
+    assert parsed[written]["supersedes"] == latest_synth
+    check_records.check_supersession_kinds(list(parsed.items()), findings)
+    assert findings.items == []
