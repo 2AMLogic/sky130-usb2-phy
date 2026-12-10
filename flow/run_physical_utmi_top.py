@@ -208,6 +208,42 @@ def pinned_drc_release(coverage: dict | None = None) -> str:
     return f"klayout-tools=={coverage['klt_release']['package_version']}"
 
 
+def klt_from_of(klt_cmd: list[str] | None) -> str | None:
+    """The `--from` requirement of a `uvx --from REQ klt` command prefix, if it names one.
+
+    Both uvx spellings are read (`--from REQ` and `--from=REQ`). A blank
+    requirement counts as none.
+    """
+    for i, tok in enumerate(klt_cmd or []):
+        if tok == "--from" and i + 1 < len(klt_cmd):
+            req = klt_cmd[i + 1]
+        elif tok.startswith("--from="):
+            req = tok[len("--from="):]
+        else:
+            continue
+        return req.strip() or None
+    return None
+
+
+def recorded_drc_runner(work: Path) -> str:
+    """The DRC runner the corner's saved invocation says actually ran.
+
+    Never recomputed from the coverage default: a `--drc-klt-from` override
+    must reach the record. A missing or runner-less invocation means the
+    corner has to be re-run.
+    """
+    path = work / "invocation-drc.json"
+    if not path.is_file():
+        raise run_flow.StageError(f"{path.name} is missing from {work}; re-run the corner")
+    try:
+        runner = run_flow.load_json(path).get("klt_from")
+    except (ValueError, AttributeError):
+        runner = None
+    if not isinstance(runner, str) or not runner.strip():
+        raise run_flow.StageError(f"{path.name} in {work} names no DRC runner; re-run the corner")
+    return runner
+
+
 def pinned_deck_hash(coverage: dict | None = None) -> str:
     coverage = coverage if coverage is not None else run_flow.load_json(FLOW_DIR / "drc-deck-coverage.json")
     return coverage["content_hash"]
@@ -570,7 +606,16 @@ def run_corner(
         record(current, runner(["lvs", "request-lvs.json"], work, env), "request-lvs.json")
 
         current = "drc"
-        klt_from = pinned_drc_release(coverage)
+        # One effective requirement drives both the command and the saved invocation.
+        if klt_cmd:
+            klt_from = klt_from_of(klt_cmd)
+            if klt_from is None:
+                raise run_flow.StageError(
+                    f"DRC command prefix {klt_cmd!r} names no `--from` requirement; "
+                    "refusing to record the coverage default as the runner"
+                )
+        else:
+            klt_from = pinned_drc_release(coverage)
         argv = drc_argv(paths["gds"])
         _save(work, "invocation-drc.json", {"argv": ["klt", *argv], "klt_from": klt_from})
         record(current, runner(argv, work, env, klt_cmd or ["uvx", "--from", klt_from, "klt"]),
@@ -706,6 +751,7 @@ def build_record_meta(
     artifacts: list[dict],
     or_version: str | None,
     coverage: dict,
+    drc_runner: str,
 ) -> dict:
     par, sta, extract, lvs, drc = (
         results.get(k) or {} for k in ("place_and_route", "sta", "extract", "lvs", "drc")
@@ -931,7 +977,7 @@ def build_record_meta(
                     "klt_release": coverage.get("klt_release"),
                     "known_coverage_gaps": run_flow.gap_digest(coverage),
                     "full_enumeration": "flow/drc-deck-coverage.json",
-                    "runner": pinned_drc_release(coverage),
+                    "runner": drc_runner,
                 },
                 "coverage": drc.get("coverage", {}),
             },
@@ -1222,6 +1268,7 @@ def commit_corner(
         artifacts=artifacts,
         or_version=or_version,
         coverage=coverage,
+        drc_runner=recorded_drc_runner(work),
     )
     RECORDS_DIR.mkdir(parents=True, exist_ok=True)
     record_path = RECORDS_DIR / f"{record_id}.md"
@@ -1347,6 +1394,12 @@ def write_records(
         print("\nrun_physical_utmi_top: a stage failed; no record written (see summary.json)",
               file=sys.stderr)
         return 2
+    try:
+        for s in summaries:
+            recorded_drc_runner(BUILD_ROOT / s["corner"])
+    except run_flow.StageError as exc:
+        print(f"run_physical_utmi_top: {exc}", file=sys.stderr)
+        return 2
     eligible = all(corner_eligible(s["timing"]) for s in summaries) and set(corners) == set(committed)
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S")
     short_sha = run_flow.git_revision()[:7]
@@ -1432,6 +1485,11 @@ def summaries_from_build(corners: list[str]) -> list[dict] | None:
                 print(f"run_physical_utmi_top: {corner}'s work directory lacks {name}; re-run the corner",
                       file=sys.stderr)
                 return None
+        try:
+            recorded_drc_runner(BUILD_ROOT / corner)
+        except run_flow.StageError as exc:
+            print(f"run_physical_utmi_top: {corner}: {exc}", file=sys.stderr)
+            return None
         summaries.append(summary)
     return summaries
 

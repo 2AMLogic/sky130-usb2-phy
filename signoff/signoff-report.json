@@ -615,13 +615,13 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:bc33272c02b4657a2f5d6c874ece3941b56052620de4cf7cb19e1be23f8d9c36",
+        "content_hash": "sha256:82d863e2d8b3f450e0183a06f5bb6cdf03eb0bbababc67c9ec8b13fdcb289aa0",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
           "t1_item": 2,
           "path": null,
-          "content_hash": "sha256:bc33272c02b4657a2f5d6c874ece3941b56052620de4cf7cb19e1be23f8d9c36",
+          "content_hash": "sha256:82d863e2d8b3f450e0183a06f5bb6cdf03eb0bbababc67c9ec8b13fdcb289aa0",
           "input_verified": true,
           "members": [
             {
@@ -645,7 +645,7 @@
                 "path": "flow/run_physical_utmi_top.py",
                 "scope": "repo"
               },
-              "content_hash": "sha256:ee0a8f37e4a05afe6d86534f9d5ba740865d1174a7847c054b2d1a9bbcf0efbe",
+              "content_hash": "sha256:ca331779de129e259d215cffdd64976952d4f63d48d02621bf838c71cfe58b4e",
               "status": "verified"
             },
             {
@@ -653,7 +653,7 @@
                 "path": "layout/usb_utmi_top.gds",
                 "scope": "repo"
               },
-              "content_hash": "sha256:0f57348e98c8f175b2b77ffdb26e8bbd4cef4066363c5f216b34fa4aab1a949f",
+              "content_hash": "sha256:ff22f66db33044470fe85996e69bc9ecc8d7e5d98e98b323f69ff613fb24c422",
               "status": "verified"
             }
           ],
@@ -664,11 +664,11 @@
             "inventory_schema_version": 1,
             "check_count": 6,
             "passed_count": 6,
-            "description": "Digital layout for T1 item 2: the routed usb_utmi_top GDS at tt_025C_1v80 (the real UTMI digital top, issue #117), attested from the committed stream. The inputs are the committed place-and-route flow that produced it: the gate-level netlist it was routed from (stage 1's output), the P&R request the driver substitutes the corner into, and the driver itself (flow/run_physical_utmi_top.py, issue #116). The producing run is the append-only flow record flow/utmi-top/records/20261208-071918-d050c4e-tt_025C_1v80.md, whose provenance.inputs (the twelve RTL sources and every committed request) the flow lint holds fresh. Nothing named utmi_stub is bound: the stub's artifacts anchor no design claim (layout/README.md). Regeneration: the --generator command was re-run on 2026-12-08 in a clean worktree at e72379e12ba54396129a43687d91dbda7c9d1673 with the klt build the producing run's place-and-route envelope reinstalls from (0.10.1.dev1163+g5cdd0cf3b9dc), the OpenROAD image the openroad wrapper pins by digest (26Q3-1510-g6cb3f2b704) and the same PDK install (open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7). It exited 0 with every stage run; the GDS (sha256:0f57348e98c8f175b2b77ffdb26e8bbd4cef4066363c5f216b34fa4aab1a949f), the routed DEF, the as-built netlist and the extracted netlist were byte-identical to the committed layout/usb_utmi_top.* files, and LVS (match, power match), DRC (clean, 0 violations, pinned deck) and timing (setup WNS 4.08736 ns, hold WNS 0.02651 ns) repeated the record. With inputs declared, --regenerated-hash is the set digest of the re-run's stream and the committed inputs (the klt signoff --attest 2 contract), which is what the grader compares. The stream carries zero timestamps, so nothing in it depends on the wall clock. Determinism is established for that toolchain, seed (1) and thread count (1) only: another klt build, OpenROAD build or PDK install was not tried and is not claimed."
+            "description": "The nominal tt_025C_1v80 physical record flow/utmi-top/records/20261210-224812-8be06da-tt_025C_1v80.md produced layout/usb_utmi_top.gds (sha256:ff22f66db33044470fe85996e69bc9ecc8d7e5d98e98b323f69ff613fb24c422) from the declared gate-level netlist, place-and-route request and driver. On 2026-12-10, a second clean worktree at 8be06dab9481ba5542e60e297c8cb1234c371856 ran the recorded generator with klayout-tools==0.10.0, OpenROAD 26Q3-1510-g6cb3f2b704, open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7, seed 1 and one thread. The GDS, routed DEF, as-built Verilog and extracted SPICE netlist each matched the producing run byte for byte. The regeneration hash covers the GDS and the three declared inputs. DRC used the coverage-pinned runner klayout-tools==0.5.0 in both runs."
           },
           "regeneration": {
             "generator": "PDK=sky130A python3 flow/run_physical_utmi_top.py --corners tt_025C_1v80 --no-record",
-            "regenerated_hash": "sha256:bc33272c02b4657a2f5d6c874ece3941b56052620de4cf7cb19e1be23f8d9c36",
+            "regenerated_hash": "sha256:82d863e2d8b3f450e0183a06f5bb6cdf03eb0bbababc67c9ec8b13fdcb289aa0",
             "executed_by_klt": false
           }
         }
@@ -1386,11 +1386,11 @@
       "reason": null,
       "graded_by_build": true,
       "citation": {
-        "file": "flow/utmi-top/artifacts/20261208-071918-d050c4e-tt_025C_1v80/drc-report.json",
+        "file": "flow/utmi-top/artifacts/20261210-224812-8be06da-tt_025C_1v80/drc-report.json",
         "command": null,
         "kind": "drc",
         "check_status": "clean",
-        "content_hash": "sha256:0f57348e98c8f175b2b77ffdb26e8bbd4cef4066363c5f216b34fa4aab1a949f",
+        "content_hash": "sha256:ff22f66db33044470fe85996e69bc9ecc8d7e5d98e98b323f69ff613fb24c422",
         "input_verified": null,
         "exit_status": 0,
         "coverage": {
@@ -1569,7 +1569,7 @@
       "reason": null,
       "graded_by_build": true,
       "citation": {
-        "file": "flow/utmi-top/artifacts/20261208-071918-d050c4e-tt_025C_1v80/lvs-report.json",
+        "file": "flow/utmi-top/artifacts/20261210-224812-8be06da-tt_025C_1v80/lvs-report.json",
         "command": null,
         "kind": "lvs",
         "check_status": "match",
@@ -2185,7 +2185,7 @@
       "reason": null,
       "graded_by_build": true,
       "citation": {
-        "file": "flow/utmi-top/artifacts/20261208-175315-1e4a4ea-tt_025C_1v80/functional-verification-report.json",
+        "file": "flow/utmi-top/artifacts/20261210-225129-8be06da-tt_025C_1v80/functional-verification-report.json",
         "command": null,
         "kind": "functional-verification",
         "check_status": "pass",
@@ -2209,7 +2209,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:b2c72a1bb8e24fe0b7528da69044e0ee3f7f24ad66804b0f0fb3041c8c47ae21",
+        "content_hash": "sha256:84bd8d8c86bd7fddbe155764c1a6e05664083f6847191217faed2c75bf974783",
         "input_verified": null,
         "exit_status": 0,
         "input_verified_note": "declared_hash_unbound",
@@ -2233,7 +2233,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:b2c72a1bb8e24fe0b7528da69044e0ee3f7f24ad66804b0f0fb3041c8c47ae21",
+        "content_hash": "sha256:84bd8d8c86bd7fddbe155764c1a6e05664083f6847191217faed2c75bf974783",
         "input_verified": null,
         "exit_status": 0,
         "input_verified_note": "declared_hash_unbound",
@@ -2635,7 +2635,7 @@
         "command": null,
         "kind": "erc",
         "check_status": "violations",
-        "content_hash": "sha256:0f57348e98c8f175b2b77ffdb26e8bbd4cef4066363c5f216b34fa4aab1a949f",
+        "content_hash": "sha256:ff22f66db33044470fe85996e69bc9ecc8d7e5d98e98b323f69ff613fb24c422",
         "input_verified": true,
         "exit_status": 0,
         "coverage_qualification": {
@@ -2658,7 +2658,7 @@
             "command": null,
             "kind": "erc",
             "check_status": "violations",
-            "content_hash": "sha256:0f57348e98c8f175b2b77ffdb26e8bbd4cef4066363c5f216b34fa4aab1a949f",
+            "content_hash": "sha256:ff22f66db33044470fe85996e69bc9ecc8d7e5d98e98b323f69ff613fb24c422",
             "input_verified": true,
             "exit_status": 0,
             "coverage_qualification": {
@@ -2677,7 +2677,7 @@
             }
           },
           {
-            "file": "flow/utmi-top/artifacts/20261208-071918-d050c4e-tt_025C_1v80/lvs-report.json",
+            "file": "flow/utmi-top/artifacts/20261210-224812-8be06da-tt_025C_1v80/lvs-report.json",
             "command": null,
             "kind": "lvs",
             "check_status": "match",
@@ -2686,7 +2686,7 @@
             "exit_status": 0
           },
           {
-            "file": "flow/utmi-top/artifacts/20261208-071918-d050c4e-tt_025C_1v80/place-and-route-report.json",
+            "file": "flow/utmi-top/artifacts/20261210-224812-8be06da-tt_025C_1v80/place-and-route-report.json",
             "command": null,
             "kind": "place-and-route",
             "check_status": "ok",

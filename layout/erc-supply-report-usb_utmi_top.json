@@ -258737,14 +258737,13 @@
       "69/5",
       "83/44"
     ],
-    "well_assertion_coverage": [],
-    "well_selection_coverage": []
+    "well_assertion_coverage": []
   },
   "ties_disclosure": null,
   "provenance": {
-    "klt_version": "0.10.1.dev1163+g5cdd0cf3b9dc",
-    "klt_git_commit": "5cdd0cf3b9dcef7101aea0f39df42e6be732a046",
-    "klt_reinstall_spec": "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools@5cdd0cf3b9dcef7101aea0f39df42e6be732a046",
+    "klt_version": "0.10.0",
+    "klt_git_commit": "9152898a2cde84ba0ec2d95b1053ba3274053108",
+    "klt_reinstall_spec": "klayout-tools==0.10.0",
     "klayout_version": "0.30.14",
     "pdk": {
       "name": "sky130",
@@ -258753,11 +258752,11 @@
     },
     "deck": {
       "name": "sky130",
-      "content_hash": "sha256:4c9f613f8c991fb5bac882b4db0ee4a22cb6b8a6b8c93bc7e7869c2c8ceefc7a",
-      "released": false
+      "content_hash": "sha256:325e3e3961a67f0ea98be5aa5157fff686d63cad5943c2c18bcc8ac5d0f2f1fc",
+      "released": true
     },
     "input": {
-      "content_hash": "sha256:0f57348e98c8f175b2b77ffdb26e8bbd4cef4066363c5f216b34fa4aab1a949f",
+      "content_hash": "sha256:ff22f66db33044470fe85996e69bc9ecc8d7e5d98e98b323f69ff613fb24c422",
       "role": "layout"
     },
     "spec": {

@@ -369,7 +369,10 @@ def test_run_stages_refuses_a_missing_sdf(tmp_path, pdk_env):
 def test_layout_binding_names_the_latest_nominal_physical_record():
     records = FLOW_DIR / "utmi-top" / "records"
     latest = pv.latest_record_of_kind(records, pv.CORNER, "physical")
-    assert latest and latest.startswith("20261208-071918-")
+    assert latest == max(
+        path.stem for path in records.glob(f"*-{pv.CORNER}.md")
+        if pv.read_record_meta(path).get("record_kind") == "physical"
+    )
     assert pv.physical_record_for_layout(records, pv.layout_hashes()) == latest
     assert pv.latest_record_of_kind(records, "ss_n40C_1v60", pv.RECORD_KIND_POSTLAYOUT) is None
     postlayout = pv.latest_record_of_kind(records, pv.CORNER, pv.RECORD_KIND_POSTLAYOUT)
@@ -496,7 +499,9 @@ def test_mint_record_writes_a_record_the_lint_accepts(mint_tree, pdk_env):
     meta = pv.read_record_meta(record)
     assert meta["record_kind"] == pv.RECORD_KIND_POSTLAYOUT
     assert meta["claims"]["post_layout_functional"] is True
-    assert meta["design"]["netlist"]["physical_record"].startswith("20261208-071918-")
+    assert meta["design"]["netlist"]["physical_record"] == pv.latest_record_of_kind(
+        pv.RECORDS_DIR, pv.CORNER, "physical"
+    )
     assert meta["stages"]["functional_verification"]["design_under_test"]["sha256"] == (
         pv.run_flow.sha256_file(pv.STAGED_INPUTS["asbuilt"][1]).removeprefix("sha256:")
     )

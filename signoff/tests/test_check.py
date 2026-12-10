@@ -1460,8 +1460,7 @@ def _item7_envelope_rel(check, root: Path) -> str:
 def _write_item7_envelope(root: Path, rel: str, envelope: dict, check) -> None:
     """Edit the cited envelope and re-list it in the record, isolating the condition under test."""
     (root / rel).write_text(json.dumps(envelope))
-    records = sorted((root / check.ITEM7_RECORDS).glob(f"*-{check.ITEM7_NOMINAL_CORNER}.md"))
-    record = next(p for p in records if check._record_meta(p).get("record_kind") == check.ITEM7_RECORD_KIND)
+    record = root / check.ITEM7_RECORDS / f"{Path(rel).parent.name}.md"
     meta = check._record_meta(record)
     for artifact in meta["provenance"]["artifacts"]:
         if artifact["path"] == rel:
@@ -1588,15 +1587,19 @@ def test_item7_digital_must_cite_the_latest_records_own_cited_run(tree, capsys, 
     check, root = tree
     manifest = manifest_for(check)
     rel = _item7_envelope_rel(check, root)
-    records = sorted((root / check.ITEM7_RECORDS).glob(f"*-{check.ITEM7_NOMINAL_CORNER}.md"))
-    record = next(p for p in records if check._record_meta(p).get("record_kind") == check.ITEM7_RECORD_KIND)
+    records = sorted(
+        p for p in (root / check.ITEM7_RECORDS).glob(f"*-{check.ITEM7_NOMINAL_CORNER}.md")
+        if check._record_meta(p).get("record_kind") == check.ITEM7_RECORD_KIND
+    )
     if edit == "newer_record":
+        record = records[-1]
         later = record.with_name(f"29990101-000000-0000000-{check.ITEM7_NOMINAL_CORNER}.md")
         later.write_text(record.read_text().replace(record.stem, later.stem))
         assert not check.check_item7_digital(manifest)
         assert "must cite flow/utmi-top/artifacts/29990101-000000-0000000" in capsys.readouterr().err
     elif edit == "no_record":
-        record.unlink()
+        for record in records:
+            record.unlink()
         assert not check.check_item7_digital(manifest)
         assert f"no {check.ITEM7_RECORD_KIND} record" in capsys.readouterr().err
     elif edit == "other_file":

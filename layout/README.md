@@ -98,9 +98,9 @@ naming, and runs the ERC supply read against the committed GDS:
 
 The six physical-check files are hashed in the nominal record's
 `provenance.artifacts`
-(`flow/utmi-top/records/20261208-071918-d050c4e-tt_025C_1v80.md`); the SPEF
+(`flow/utmi-top/records/20261210-224812-8be06da-tt_025C_1v80.md`); the SPEF
 and SDF in the post-layout verification record's
-(`flow/utmi-top/records/20261208-175315-1e4a4ea-tt_025C_1v80.md`, issue #209);
+(`flow/utmi-top/records/20261210-225129-8be06da-tt_025C_1v80.md`, issue #209);
 the other five corners' DEF/GDS stay in gitignored scratch and are provenance
 only, as for the stub.
 
@@ -119,8 +119,8 @@ it and must re-mint the record. `signoff/check.py` re-hashes the whole chain
 latest physical record; editing any of them fails the signoff gate until both
 flows are re-run ([`signoff/README.md`](../signoff/README.md), item 7 digital).
 
-**Provenance.** Stages 2-6 ran at `d050c4e8` with klt
-`0.10.1.dev1163+g5cdd0cf3b9dc` (OpenROAD `26Q3-1510-g6cb3f2b704`, KLayout
+**Provenance.** The nominal corner ran at `8be06dab` with released klt
+`0.10.0` (OpenROAD `26Q3-1510-g6cb3f2b704`, KLayout
 `0.30.14`) on open_pdks `f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7`, except
 DRC, which ran through the pinned release `klayout-tools==0.5.0` so its deck
 hash is the one `flow/drc-deck-coverage.json` enumerates.
@@ -130,8 +130,8 @@ hash is the one `flow/drc-deck-coverage.json` enumerates.
 stream attestation that binds this stream and the flow inputs
 (`design/netlist/usb_utmi_top.v`, `flow/request-par-usb_utmi_top.json`,
 `flow/run_physical_utmi_top.py`) by hash and carries the regeneration claim:
-the driver's nominal-corner command, re-run on 2026-12-08 with the recorded
-klt build, reproduced the GDS, the DEF, the as-built netlist and the
+the driver's nominal-corner command, re-run on 2026-12-10 in a second clean checkout with the same
+toolchain, reproduced the GDS, the DEF, the as-built netlist and the
 extracted netlist byte for byte. Editing any of those four files fails the
 signoff gate until the stream is re-attested
 ([`signoff/README.md`](../signoff/README.md), "Refresh the item 2 digital
@@ -232,7 +232,7 @@ as [klayout-tools#9453](https://github.com/2AMLogic/klayout-tools/issues/9453).
 It is recorded, not waived: the report is committed verbatim, and the record's
 antenna block must equal it.
 
-`provenance.input.content_hash` of the report is `sha256:0f57348e…` — the
+`provenance.input.content_hash` of the report is `sha256:ff22f66d…` — the
 committed `usb_utmi_top.gds` — and `provenance.spec.content_hash` is
 `sha256:14ee4af0…`, the committed spec; the lint checks the first against the
 record's own GDS artifact hash and the second against the spec's
