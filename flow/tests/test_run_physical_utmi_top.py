@@ -587,3 +587,37 @@ def test_missing_or_runnerless_invocation_requires_a_rerun(tmp_path, monkeypatch
     assert rp.summaries_from_build(["tt_025C_1v80"]) is None
     with pytest.raises(run_flow.StageError):
         rp.recorded_drc_runner(work)
+
+
+def test_equals_spelling_of_from_is_the_recorded_runner(tmp_path, monkeypatch):
+    klt_cmds = []
+    cmd = ["uvx", f"--from={OVERRIDE}", "klt"]
+    work = tmp_path / "tt_025C_1v80"
+    s = rp.run_corner("tt_025C_1v80", work, {}, fake_runner(klt_cmds=klt_cmds), klt_cmd=cmd)
+    assert s["stage_error"] is None
+    assert klt_cmds[-1] == cmd
+    assert json.loads((work / "invocation-drc.json").read_text())["klt_from"] == OVERRIDE
+    meta = _reload_meta(monkeypatch, tmp_path)
+    assert meta["stages"]["drc"]["deck"]["runner"] == OVERRIDE
+
+
+@pytest.mark.parametrize("cmd", [["klt"], ["uvx", "klt"], ["uvx", "--from"], ["uvx", "--from=", "klt"],
+                                 ["uvx", "--from", "  ", "klt"]])
+def test_prefix_without_a_runner_is_refused_not_defaulted(tmp_path, cmd):
+    klt_cmds = []
+    work = tmp_path / "tt_025C_1v80"
+    s = rp.run_corner("tt_025C_1v80", work, {}, fake_runner(klt_cmds=klt_cmds), klt_cmd=cmd)
+    assert s["stage_error"]
+    assert not [c for c in klt_cmds if c is not None]  # DRC never launched
+    assert not (work / "invocation-drc.json").exists()
+
+
+def test_whitespace_only_runner_requires_a_rerun(tmp_path, monkeypatch):
+    work = tmp_path / "tt_025C_1v80"
+    rp.run_corner("tt_025C_1v80", work, {}, fake_runner())
+    monkeypatch.setattr(rp, "BUILD_ROOT", tmp_path)
+    inv = work / "invocation-drc.json"
+    inv.write_text(json.dumps({"argv": ["klt"], "klt_from": "  "}))
+    assert rp.summaries_from_build(["tt_025C_1v80"]) is None
+    with pytest.raises(run_flow.StageError):
+        rp.recorded_drc_runner(work)

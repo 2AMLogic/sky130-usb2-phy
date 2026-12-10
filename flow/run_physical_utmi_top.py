@@ -209,9 +209,19 @@ def pinned_drc_release(coverage: dict | None = None) -> str:
 
 
 def klt_from_of(klt_cmd: list[str] | None) -> str | None:
-    """The `--from` requirement of a `uvx --from REQ klt` command prefix, if it names one."""
-    if klt_cmd and "--from" in klt_cmd[:-1]:
-        return klt_cmd[klt_cmd.index("--from") + 1]
+    """The `--from` requirement of a `uvx --from REQ klt` command prefix, if it names one.
+
+    Both uvx spellings are read (`--from REQ` and `--from=REQ`). A blank
+    requirement counts as none.
+    """
+    for i, tok in enumerate(klt_cmd or []):
+        if tok == "--from" and i + 1 < len(klt_cmd):
+            req = klt_cmd[i + 1]
+        elif tok.startswith("--from="):
+            req = tok[len("--from="):]
+        else:
+            continue
+        return req.strip() or None
     return None
 
 
@@ -229,7 +239,7 @@ def recorded_drc_runner(work: Path) -> str:
         runner = run_flow.load_json(path).get("klt_from")
     except (ValueError, AttributeError):
         runner = None
-    if not isinstance(runner, str) or not runner:
+    if not isinstance(runner, str) or not runner.strip():
         raise run_flow.StageError(f"{path.name} in {work} names no DRC runner; re-run the corner")
     return runner
 
@@ -597,7 +607,15 @@ def run_corner(
 
         current = "drc"
         # One effective requirement drives both the command and the saved invocation.
-        klt_from = klt_from_of(klt_cmd) or pinned_drc_release(coverage)
+        if klt_cmd:
+            klt_from = klt_from_of(klt_cmd)
+            if klt_from is None:
+                raise run_flow.StageError(
+                    f"DRC command prefix {klt_cmd!r} names no `--from` requirement; "
+                    "refusing to record the coverage default as the runner"
+                )
+        else:
+            klt_from = pinned_drc_release(coverage)
         argv = drc_argv(paths["gds"])
         _save(work, "invocation-drc.json", {"argv": ["klt", *argv], "klt_from": klt_from})
         record(current, runner(argv, work, env, klt_cmd or ["uvx", "--from", klt_from, "klt"]),
