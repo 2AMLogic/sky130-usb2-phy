@@ -532,3 +532,58 @@ def test_records_from_build_refuses_an_incomplete_or_foreign_run(tmp_path, monke
                                    "input_netlist_sha256": run_flow.sha256_file(rp.NETLIST),
                                    "stage_error": None}))
     assert rp.summaries_from_build(["tt_025C_1v80"]) is None  # envelopes missing
+
+
+# --------------------------------------------------------------------------
+# The DRC runner label is the one that actually ran (issue #573)
+# --------------------------------------------------------------------------
+OVERRIDE = "klayout-tools==0.5.0+local"
+
+
+def _reload_meta(monkeypatch, tmp_path, corner="tt_025C_1v80"):
+    monkeypatch.setattr(rp, "BUILD_ROOT", tmp_path)
+    (summary,) = rp.summaries_from_build([corner])
+    work = tmp_path / corner
+    results = {}
+    for stage in rp.STAGE_ORDER:
+        p = work / rp.REPORT_NAMES[stage]
+        if p.is_file():
+            results[stage] = run_flow.load_json(p)
+    return rp.build_record_meta(
+        record_id="r", corner=corner, corners_run=[corner], corners_cfg={}, subset_justification=None,
+        summary=summary, results=results, item_5_eligible=False, supersedes=None, erc=None,
+        synthesis_record=None, synthesis_netlist_sha256=None, artifacts=[], or_version=None,
+        coverage=run_flow.load_json(FLOW_DIR / "drc-deck-coverage.json"),
+        drc_runner=rp.recorded_drc_runner(work),
+    )
+
+
+def test_drc_override_is_one_value_in_command_invocation_and_record(tmp_path, monkeypatch):
+    klt_cmds = []
+    cmd = ["uvx", "--from", OVERRIDE, "klt"]
+    work = tmp_path / "tt_025C_1v80"
+    s = rp.run_corner("tt_025C_1v80", work, {}, fake_runner(klt_cmds=klt_cmds), klt_cmd=cmd)
+    assert s["stage_error"] is None
+    assert klt_cmds[-1] == cmd
+    assert json.loads((work / "invocation-drc.json").read_text())["klt_from"] == OVERRIDE
+    meta = _reload_meta(monkeypatch, tmp_path)
+    assert meta["stages"]["drc"]["deck"]["runner"] == OVERRIDE
+
+
+def test_default_runner_still_reaches_the_record(tmp_path, monkeypatch):
+    rp.run_corner("tt_025C_1v80", tmp_path / "tt_025C_1v80", {}, fake_runner())
+    meta = _reload_meta(monkeypatch, tmp_path)
+    assert meta["stages"]["drc"]["deck"]["runner"] == rp.pinned_drc_release()
+
+
+def test_missing_or_runnerless_invocation_requires_a_rerun(tmp_path, monkeypatch):
+    work = tmp_path / "tt_025C_1v80"
+    rp.run_corner("tt_025C_1v80", work, {}, fake_runner())
+    monkeypatch.setattr(rp, "BUILD_ROOT", tmp_path)
+    inv = work / "invocation-drc.json"
+    inv.write_text(json.dumps({"argv": ["klt"]}))
+    assert rp.summaries_from_build(["tt_025C_1v80"]) is None
+    inv.unlink()
+    assert rp.summaries_from_build(["tt_025C_1v80"]) is None
+    with pytest.raises(run_flow.StageError):
+        rp.recorded_drc_runner(work)
