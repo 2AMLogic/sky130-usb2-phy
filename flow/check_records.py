@@ -1032,6 +1032,23 @@ def pass_problem(wns, tns) -> str | None:
     return None
 
 
+def hold_slack_ok(wns, tns) -> bool:
+    """True when hold WNS/TNS are real, non-negative measurements.
+
+    The one hold-slack rule inside the physical record lint, shared by corner
+    eligibility (physical_eligibility_problem) and the hold-verdict audit
+    (check_physical): both numbers numeric, WNS not the unconstrained
+    sentinel, and both margins >= 0 (zero slack passes).
+    """
+    return (
+        isinstance(wns, (int, float))
+        and isinstance(tns, (int, float))
+        and not is_sentinel(wns)
+        and wns >= 0
+        and tns >= 0
+    )
+
+
 def waiver_problem(waiver) -> str | None:
     """Why `waiver` is not a written waiver, or None when it is.
 
@@ -1967,13 +1984,7 @@ def physical_eligibility_problem(meta: dict, committed: list[str]) -> str | None
     missing_domains = sorted(set(PHYSICAL_CLOCK_DOMAINS) - applied)
     wns, tns = timing.get("worst_slack_ns"), timing.get("total_negative_slack_ns")
     hw, ht = timing.get("worst_hold_slack_ns"), timing.get("total_negative_hold_slack_ns")
-    hold_ok = (
-        isinstance(hw, (int, float))
-        and isinstance(ht, (int, float))
-        and not is_sentinel(hw)
-        and hw >= 0
-        and ht >= 0
-    )
+    hold_ok = hold_slack_ok(hw, ht)
     if timing.get("verdict") != "pass" or is_sentinel(wns) or pass_problem(wns, tns):
         return "the setup verdict is not a constrained pass"
     if timing.get("hold_verdict") != "pass" or not hold_ok:
@@ -2158,13 +2169,7 @@ def check_physical(
             "none, and a negative margin is recorded, never waived into a pass",
         )
     hw, ht = timing.get("worst_hold_slack_ns"), timing.get("total_negative_hold_slack_ns")
-    hold_ok = (
-        isinstance(hw, (int, float))
-        and isinstance(ht, (int, float))
-        and not is_sentinel(hw)
-        and hw >= 0
-        and ht >= 0
-    )
+    hold_ok = hold_slack_ok(hw, ht)
     if timing.get("hold_verdict") == "pass" and not hold_ok:
         findings.add(tag, f"{name}: timing.hold_verdict is 'pass' but hold WNS/TNS is {hw}/{ht}")
     if timing.get("hold_verdict") == "fail" and hold_ok:
