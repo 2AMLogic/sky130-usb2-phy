@@ -1,12 +1,8 @@
 """The CI base-ref resolver handles every event that can run the lint job.
 
 Direct tests of `.github/scripts/resolve-base-ref.sh` in a hermetic temp git
-repo (a bare `origin` plus a full clone): no klt, no PDK, no network. The
-merge_group cases are the point -- `github.base_ref` and `github.event.before`
-are both empty on a merge-group run, so a push-style fallback would silently
-mis-base the append-only lint at the group head's first parent; the resolver
-must demand the group's `base_sha` and fail closed when it is missing or
-unavailable.
+repo with a local bare origin. PRs require the first parent of the tested
+merge. A merge group can span several PRs and requires its recorded base SHA.
 """
 
 import os
@@ -19,7 +15,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = REPO_ROOT / ".github" / "scripts" / "resolve-base-ref.sh"
 
-ENV_KEYS = ("EVENT", "BASE_REF", "BEFORE", "MG_BASE", "GITHUB_ENV")
+ENV_KEYS = ("EVENT", "BEFORE", "MG_BASE", "GITHUB_ENV")
 
 
 def _git(*args: str, cwd: Path) -> subprocess.CompletedProcess:
@@ -27,12 +23,7 @@ def _git(*args: str, cwd: Path) -> subprocess.CompletedProcess:
 
 
 def _commit(cwd: Path, message: str) -> str:
-    result = _git(
-        "-c", "user.email=ci@example.invalid",
-        "-c", "user.name=CI",
-        "commit", "--allow-empty", "-m", message,
-        cwd=cwd,
-    )
+    result = _git("commit", "--allow-empty", "-m", message, cwd=cwd)
     assert result.returncode == 0, result.stderr
     rev = _git("rev-parse", "HEAD", cwd=cwd)
     assert rev.returncode == 0, rev.stderr
@@ -48,6 +39,8 @@ def repo(tmp_path: Path) -> Path:
     clone = tmp_path / "clone"
     r = _git("clone", str(origin), str(clone), cwd=tmp_path)
     assert r.returncode == 0, r.stderr
+    _git("config", "user.email", "ci@example.invalid", cwd=clone).check_returncode()
+    _git("config", "user.name", "CI", cwd=clone).check_returncode()
     _commit(clone, "base commit on main")
     r = _git("push", "origin", "main", cwd=clone)
     assert r.returncode == 0, r.stderr
@@ -73,9 +66,25 @@ def resolved(result: subprocess.CompletedProcess) -> str:
     return match.group(1)
 
 
-def test_pull_request_resolves_the_base_branch(repo, tmp_path):
-    result = run_script(repo, tmp_path, EVENT="pull_request", BASE_REF="main")
-    assert resolved(result) == "origin/main"
+def _checkout_merge(repo: Path, *branches: str) -> str:
+    for branch in branches:
+        _git("checkout", "-b", branch, "main", cwd=repo).check_returncode()
+        _commit(repo, branch)
+    _git("checkout", "--detach", "main", cwd=repo).check_returncode()
+    base = _commit(repo, "base tip after the branches diverged")
+    _git("merge", "--no-edit", *branches, cwd=repo).check_returncode()
+    return base
+
+
+def test_pull_request_exports_first_parent_offline(repo, tmp_path):
+    base = _checkout_merge(repo, "topic")
+    _git(
+        "remote", "set-url", "origin", str(tmp_path / "unavailable"), cwd=repo
+    ).check_returncode()
+    env_file = tmp_path / "github-env"
+    result = run_script(repo, tmp_path, EVENT="pull_request", GITHUB_ENV=str(env_file))
+    assert resolved(result) == base
+    assert env_file.read_text() == f"FLOW_LINT_BASE_REF={base}\n"
 
 
 def test_push_uses_before(repo, tmp_path):
@@ -110,9 +119,25 @@ def test_merge_group_with_unavailable_base_fails(repo, tmp_path):
     assert "not available in this checkout" in result.stderr
 
 
-def test_pull_request_without_base_ref_fails(repo, tmp_path):
-    result = run_script(repo, tmp_path, EVENT="pull_request", BASE_REF="")
+@pytest.mark.parametrize("checkout", ["single-parent", "octopus", "shallow"])
+def test_pull_request_requires_two_available_parents(repo, tmp_path, checkout):
+    if checkout == "single-parent":
+        _commit(repo, "PR head checked out directly")
+    elif checkout == "octopus":
+        _checkout_merge(repo, "one", "two")
+    else:
+        _checkout_merge(repo, "topic")
+        shallow = tmp_path / "shallow"
+        _git(
+            "clone", "--depth=1", repo.as_uri(), str(shallow), cwd=tmp_path
+        ).check_returncode()
+        repo = shallow
+    env_file = tmp_path / "github-env"
+    result = run_script(repo, tmp_path, EVENT="pull_request", GITHUB_ENV=str(env_file))
     assert result.returncode != 0
+    assert "two-parent" in result.stderr
+    assert result.stdout == ""
+    assert not env_file.exists()
 
 
 def test_unsupported_event_fails(repo, tmp_path):

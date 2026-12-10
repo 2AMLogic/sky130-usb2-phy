@@ -267,7 +267,8 @@ Enforced in two layers, because either alone is insufficient:
    record exists on disk with no manifest line (an unverifiable record).
    Works offline, with no git.
 2. **A base-ref comparison** — every record blob present at
-   `merge-base(origin/main, HEAD)` must be byte-identical in the working tree,
+   the merge base of the selected ref (locally, `origin/main`) and `HEAD`
+   must be byte-identical in the working tree,
    and no manifest line present there may be removed or rewritten. This closes
    the hole layer 1 cannot: an edit that also re-stamps the manifest. The base
    ref is not writable from a PR, so the comparison cannot be laundered.
@@ -290,13 +291,14 @@ CI runs both. Layer 2 needs real history, which is why the `flow-records` job
 checks out with `fetch-depth: 0` — and now, if that ever regresses, the lint
 fails instead of quietly dropping the check.
 
-The CI base ref comes from `.github/scripts/resolve-base-ref.sh`: the PR base
-branch, the pre-push commit, or — on a merge-queue (`merge_group`) run — the
-group's `merge_group.base_sha`, which is required and must resolve in the
-checkout. The empty `github.base_ref`/`github.event.before` of a merge-group
-run are never read as "fall back": a missing or unavailable base fails the
-step rather than mis-basing a multi-PR group (selftested in
-`flow/tests/test_resolve_base_ref.py`).
+On a pull request, `.github/scripts/resolve-base-ref.sh` uses the first
+parent of GitHub's checked-out merge commit. This pins both lints to the base
+commit GitHub tested even if the target branch advances. The resolver reads
+the local history and fails unless the checkout has exactly two resolvable
+parents. Pushes use the pre-push commit (or `HEAD~1` when unset). Merge
+groups require their recorded `merge_group.base_sha` to resolve in the
+checkout because a group can include several PRs. The resolver tests cover
+all three events in `flow/tests/test_resolve_base_ref.py`.
 
 ## Required fields
 
