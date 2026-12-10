@@ -6,7 +6,7 @@ machine-generated and is overwritten wholesale on each update; nothing
 outside the markers is touched by automation.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-09T18:57:00Z (snapshot; compare against live labels)_
+_Generated: 2026-12-10T07:56:30Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -41,7 +41,7 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-_None._
+- **#535**: Drop the extra Git fetch from the pull-request evidence lint
 
 ## PRs Awaiting Review
 
@@ -65,7 +65,7 @@ Issues carrying `loom:curated`.
 
 ## Proposed (Architect / Hermit)
 
-- **#535**: Drop the extra Git fetch from the pull-request evidence lint *(hermit)* *(held)*
+_None._
 
 ## Epics
 
@@ -79,11 +79,11 @@ Issues carrying `loom:curated`.
 | Very important | 1 |
 | Important | 0 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 1 |
-| In Progress (`loom:building`) | 0 |
+| In Progress (`loom:building`) | 1 |
 | Held, no other bucket | 3 |
 | PRs awaiting review | 0 |
 | Approved PRs awaiting merge | 0 |
 | Curated | 3 |
-| Architect / Hermit proposals | 1 |
+| Architect / Hermit proposals | 0 |
 | Active epics | 1 |
 <!-- guide:plan-body:end -->
