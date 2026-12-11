@@ -6,12 +6,12 @@ machine-generated and is overwritten wholesale on each update; nothing
 outside the markers is touched by automation.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-10T23:27:47Z (snapshot; compare against live labels)_
+_Generated: 2026-12-11T22:38:32Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
 
-_None._
+- **#588**: chore(loom): resync installed Loom to v0.20.125 *(held: champion merge-risk hold)*
 
 ## Very Important
 
@@ -29,7 +29,7 @@ _None._
 
 Human-approved issues (`loom:issue`) ready for implementation — excluding held (`loom:blocked`/`loom:operator`/`loom:frozen`), `loom:building`, and issues with an open linked PR (native admission `OPEN_PR`; listed under Issues with Open PRs).
 
-- **#577**: Reuse the post-layout FV summary in evidence lint
+_None._
 
 ## Issues with Open PRs (Not Dispatchable)
 
@@ -41,7 +41,7 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-- **#577**: Reuse the post-layout FV summary in evidence lint
+_None._
 
 ## PRs Awaiting Review
 
@@ -53,7 +53,7 @@ _None._
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides).
 
-_None._
+- **#588**: chore(loom): resync installed Loom to v0.20.125 *(held: champion merge-risk hold)*
 
 ## Proposed
 
@@ -75,14 +75,14 @@ _None._
 
 | Bucket | Count |
 |------|-------|
-| Operator merge-risk holds | 0 |
+| Operator merge-risk holds | 1 |
 | Very important | 1 |
 | Important | 1 |
-| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 1 |
-| In Progress (`loom:building`) | 1 |
-| Held, no other bucket | 3 |
+| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
+| In Progress (`loom:building`) | 0 |
+| Held, no other bucket | 4 |
 | PRs awaiting review | 0 |
-| Approved PRs awaiting merge | 0 |
+| Approved PRs awaiting merge | 1 |
 | Curated | 3 |
 | Architect / Hermit proposals | 0 |
 | Active epics | 1 |
