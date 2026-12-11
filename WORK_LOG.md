@@ -13,6 +13,8 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-11
 
+- **PR #586**: refactor(flow): derive corner lint coverage from request schemas
+- **Issue #585** (closed): Derive PDK corner lint coverage from request schemas
 - **PR #581**: refactor(flow): share the hold-slack rule within physical record lint
 - **Issue #582** (closed): flow: collapse duplicated record-meta reader and PDK Verilog lookup into shared helpers
 - **Issue #580** (closed): Share the hold-slack rule within physical record lint
