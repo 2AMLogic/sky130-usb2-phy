@@ -2,6 +2,39 @@
 
 Sections moved byte-for-byte from [WORK_LOG.md](../WORK_LOG.md) by `loom-daemon work-docs archive`.
 
+### 2026-10-10
+
+- **PR #143**: sim: resistor-set (225-point) sweep for the differential and single-ended receivers (#136)
+- **Issue #136** (closed): sim: resistor-set (sheet-resistance) sweep for the differential and single-ended receivers
+- **PR #142**: sim: resistor-sets variant for driver experiments (#135)
+
+- **Issue #127** (closed): sim harness: tb.json trim block fails open when measure_prefix/codes do not match declared measurements
+- **PR #139**: sim harness: fail closed on undeclared trim inputs (#127)
+
+- **PR #137**: sim: resistor sheet-resistance corner coverage, 225-point D+ pull-up record (#126)
+- **Issue #126** (closed): sim: resistor sheet-resistance spread is not in the 45-corner matrix (D+ pull-up trim coverage unrecorded)
+- **PR #134**: docs(sim): harness sharing analysis and upstream issue draft (#119)
+- **Issue #119** (closed): sim harness: extract a PDK-neutral core from gf180-usb2-phy so sky130-usb2-phy can vendor it byte-identically
+
+### 2026-10-09
+
+- **PR #131**: feat: sky130 FS line driver with OE, 45-corner signal-quality and static evidence (#112)
+- **Issue #112** (closed): analog port: FS line driver to sky130 - schematic with OE and 45-corner signal-quality testbench (inherits four failing driver rows)
+- **PR #125**: feat: sky130 trimmed D+ pull-up schematic and 45-corner tolerance record (#113)
+- **Issue #113** (closed): analog port: trimmed D+ pull-up and termination to sky130 - schematic and 45-corner tolerance testbench
+- **PR #124**: analog port: single-ended D+/D- receivers to sky130 with 45-corner threshold evidence (#110)
+- **Issue #110** (closed): analog port: single-ended receivers (D+ and D-) to sky130 - schematics and 45-corner threshold testbenches
+- **PR #122**: analog port: differential receiver to sky130 with 45-corner x 3 CM evidence (#111)
+- **Issue #111** (closed): analog port: differential receiver to sky130 - schematic and 45-corner sensitivity testbench at three common-mode points
+- **PR #120**: feat: sky130 analog sim harness and 45-corner PVT matrix (#109)
+- **Issue #109** (closed): analog port: bootstrap the sky130 analog sim harness and 45-corner PVT matrix (prerequisite for the #106 block ports)
+- **PR #114**: docs: plan the gf180-usb2-phy analog port; lift the no-analog scope rule (#106)
+- **Issue #106** (closed): scope: port the analog blocks from gf180-usb2-phy into this repo (operator ruling 2026-10-08); lift the no-analog rule and write the porting plan
+
+### 2026-10-08
+
+- **Issue #104** (closed): Digital T1 item 1: synthesize the real UTMI datapath (usb_utmi_top) and commit its gate-level netlist
+- **PR #107**: Digital T1 item 1: synthesize usb_utmi_top and commit its gate-level netlist
 ### 2026-10-03
 
 - **Issue #89** (closed): Guard telemetry: bare rm -rf / (filesystem-root wipe) DENY confirmed correct
