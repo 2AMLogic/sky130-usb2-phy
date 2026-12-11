@@ -549,6 +549,8 @@ EXPERIMENT_REQUEST_REQUIREMENTS: dict[str, dict[str, tuple[str, ...]]] = {
             "constraints.clocks",
             "constraints.clock_groups",
         ),
+        "request-sta-clk_144-usb_utmi_top.json": REQUEST_REQUIREMENTS["request-sta-utmi_stub.json"],
+        "request-sta-clk_utmi-usb_utmi_top.json": REQUEST_REQUIREMENTS["request-sta-utmi_stub.json"],
         "request-sta-cdc-usb_utmi_top.json": (
             "schema",
             "def",
@@ -557,8 +559,6 @@ EXPERIMENT_REQUEST_REQUIREMENTS: dict[str, dict[str, tuple[str, ...]]] = {
             "pdk.corner",
             "constraints.clocks",
         ),
-        "request-sta-clk_144-usb_utmi_top.json": REQUEST_REQUIREMENTS["request-sta-utmi_stub.json"],
-        "request-sta-clk_utmi-usb_utmi_top.json": REQUEST_REQUIREMENTS["request-sta-utmi_stub.json"],
         # Post-layout verification (issue #209): the parasitics extraction that
         # writes the SPEF, and the STA session that writes the SDF from it.
         # `sdf` and `spef` are required so the request cannot silently degrade
@@ -2839,21 +2839,21 @@ def check_requests(
     return checked
 
 
+def corner_request_names() -> list[str]:
+    """Request filenames whose schema requires `pdk.corner`, in table order.
+
+    Derived from the base and every experiment schema table so a new request
+    is covered by the corner/cell-library check without a second registration.
+    Independent of which experiments are in scope.
+    """
+    tables = [REQUEST_REQUIREMENTS, *EXPERIMENT_REQUEST_REQUIREMENTS.values()]
+    return [name for table in tables for name, fields in table.items() if "pdk.corner" in fields]
+
+
 def check_corner_requests_agree(flow_dir: Path, corners: dict, findings: Findings) -> None:
     """Every request's `pdk.corner` must name a corner in the committed matrix."""
     committed = set(corners.get("committed", []))
-    for name in (
-        "request-synth-utmi_stub.json",
-        "request-par-utmi_stub.json",
-        "request-sta-utmi_stub.json",
-        "request-synth-usb_utmi_top.json",
-        "request-par-usb_utmi_top.json",
-        "request-sta-usb_utmi_top.json",
-        "request-sta-clk_144-usb_utmi_top.json",
-        "request-sta-clk_utmi-usb_utmi_top.json",
-        "request-sta-cdc-usb_utmi_top.json",
-        "request-sta-sdf-usb_utmi_top.json",
-    ):
+    for name in corner_request_names():
         path = flow_dir / name
         if not path.exists():
             continue

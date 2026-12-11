@@ -864,6 +864,48 @@ def test_request_naming_an_uncommitted_corner_fails(sandbox: Path):
     assert "request" in checks_in(findings), findings.items
 
 
+def test_corner_matrix_check_covers_every_schema_request():
+    expected = [
+        "request-synth-utmi_stub.json",
+        "request-par-utmi_stub.json",
+        "request-sta-utmi_stub.json",
+        "request-synth-usb_utmi_top.json",
+        "request-par-usb_utmi_top.json",
+        "request-sta-usb_utmi_top.json",
+        "request-sta-clk_144-usb_utmi_top.json",
+        "request-sta-clk_utmi-usb_utmi_top.json",
+        "request-sta-cdc-usb_utmi_top.json",
+        "request-sta-sdf-usb_utmi_top.json",
+    ]
+    assert check_records.corner_request_names() == expected
+
+
+def test_corner_matrix_check_picks_up_new_schema_entry_without_second_registration(
+    sandbox: Path, monkeypatch
+):
+    name = "request-sta-new-usb_utmi_top.json"
+    monkeypatch.setitem(
+        check_records.EXPERIMENT_REQUEST_REQUIREMENTS["utmi-top"], name, ("schema", "pdk.corner")
+    )
+    (sandbox / name).write_text(
+        json.dumps({"schema": "x", "pdk": {"corner": "ss_n40C_1v28"}}), encoding="utf-8"
+    )
+    findings = check_records.Findings()
+    corners = json.loads((sandbox / "corners.json").read_text())
+    check_records.check_corner_requests_agree(sandbox, corners, findings)
+    assert any(name in msg for _, msg in findings.items), findings.items
+
+
+def test_corner_matrix_check_covers_real_top_request_in_smoke_only_run(sandbox: Path):
+    name = "request-sta-usb_utmi_top.json"
+    doc = json.loads((FLOW_DIR / name).read_text())
+    doc["pdk"]["corner"] = "ss_n40C_1v28"
+    (sandbox / name).write_text(json.dumps(doc), encoding="utf-8")
+    code, findings = run_lint(sandbox, "--experiment", "smoke-utmi_stub")
+    assert code == 1
+    assert any(name in msg and "corner" in msg for _, msg in findings.items), findings.items
+
+
 def test_unvalidated_stray_request_file_fails(sandbox: Path):
     (sandbox / "request-mystery-stage.json").write_text("{}", encoding="utf-8")
     code, findings = run_lint(sandbox)
