@@ -420,8 +420,48 @@ def test_driver_rejects_symlink_generated_reference_destination(
     assert source_netlist.read_bytes() == source_before
 
 
-def test_non_driver_distinct_reference_appears_in_provenance_after_netlist(
+def test_driver_rejects_destination_sharing_the_source_inode(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    scratch_root, _, driver_mod, cfg, frozen_reports = _prepare_scratch_leaf(
+        tmp_path, "differential_driver", monkeypatch
+    )
+    source = scratch_root / cfg.netlist
+    original = source.read_bytes()
+    dest = cfg.here / "lvs-reference.spice"
+    dest.unlink()
+    dest.hardlink_to(source)
+
+    cfg.derive_lvs_reference = lambda: pytest.fail("unexpected reference generation")
+    captured = _install_mock_subprocesses(monkeypatch, frozen_reports)
+    monkeypatch.setattr(sys, "argv", [str(cfg.here / "run_checks.py")])
+    assert driver_mod.main(cfg) == 2
+    assert captured["commands"] == []
+    assert source.read_bytes() == original
+    assert dest.samefile(source)
+
+
+def test_driver_publishes_generated_reference_as_a_fresh_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _, fake_pdk, _, cfg, frozen_reports = _prepare_scratch_leaf(
+        tmp_path, "differential_driver", monkeypatch
+    )
+    captured = _install_mock_subprocesses(monkeypatch, frozen_reports)
+    dest = cfg.here / "lvs-reference.spice"
+    previous = b"* previous reference\n"
+    dest.write_bytes(previous)
+    with dest.open("rb") as old_file:
+        _, failures = run_checks_common.run_all(cfg, {}, str(fake_pdk))
+        assert not failures
+        assert old_file.read() == previous
+    expected = (ANALOG_DIR / cfg.block / dest.name).read_bytes()
+    assert dest.read_bytes() == captured["native_lvs_ref_bytes"] == expected
+
+
+@pytest.mark.parametrize("symlink_to_source", [False, True], ids=["file", "symlink"])
+def test_non_driver_distinct_reference_appears_in_provenance_after_netlist(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, symlink_to_source: bool
 ):
     scratch_root, _, leaf_mod, cfg, frozen_reports = _prepare_scratch_leaf(
         tmp_path, "dplus_pullup", monkeypatch
@@ -430,7 +470,10 @@ def test_non_driver_distinct_reference_appears_in_provenance_after_netlist(
 
     custom_rel = "layout/analog/dplus_pullup/custom-ref.spice"
     custom_path = scratch_root / custom_rel
-    custom_path.write_text("* custom reference\n", encoding="utf-8")
+    if symlink_to_source:
+        custom_path.symlink_to(scratch_root / cfg.netlist)
+    else:
+        custom_path.write_text("* custom reference\n", encoding="utf-8")
 
     req_path = scratch_root / cfg.lvs_request
     req_doc = json.loads(req_path.read_text(encoding="utf-8"))
@@ -444,9 +487,13 @@ def test_non_driver_distinct_reference_appears_in_provenance_after_netlist(
     records = sorted((scratch_root / "flow" / cfg.experiment / "records").glob("2*.md"))
     meta = _extract_meta(records[0])
     assert meta["stages"]["lvs"]["reference"] == custom_rel
-    input_paths = [entry["path"] for entry in meta["provenance"]["inputs"]]
+    inputs = meta["provenance"]["inputs"]
+    input_paths = [entry["path"] for entry in inputs]
     netlist_idx = input_paths.index(cfg.netlist)
     assert input_paths[netlist_idx + 1] == custom_rel
+    assert inputs[netlist_idx + 1]["content_hash"] == run_checks_common.sha256_file(
+        custom_path
+    )
 
 
 def test_driver_rejects_directory_named_like_spice_file(

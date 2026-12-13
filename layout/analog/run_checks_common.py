@@ -180,7 +180,6 @@ def load_native_lvs_request(cfg: LeafConfig) -> NativeLvsRequest:
     resolved = candidate.resolve()
     if not resolved.is_relative_to(repo_root) or resolved == repo_root:
         raise ValueError(f"{cfg.lvs_request}: reference.netlist escapes the repository: {raw_ref!r}")
-    reference = resolved.relative_to(repo_root).as_posix()
 
     generated_dest: Path | None = None
     if cfg.derive_lvs_reference is not None:
@@ -190,7 +189,7 @@ def load_native_lvs_request(cfg: LeafConfig) -> NativeLvsRequest:
             raise ValueError(
                 f"{cfg.lvs_request}: generated reference destination cannot be a symlink: {raw_ref!r}"
             )
-        if resolved == source_netlist or reference == cfg.netlist:
+        if resolved == source_netlist or (candidate.exists() and candidate.samefile(source_netlist)):
             raise ValueError(
                 f"{cfg.lvs_request}: generated reference destination cannot overwrite source netlist {cfg.netlist!r}"
             )
@@ -206,11 +205,11 @@ def load_native_lvs_request(cfg: LeafConfig) -> NativeLvsRequest:
             raise ValueError(
                 f"{cfg.lvs_request}: generated reference destination cannot be a directory: {raw_ref!r}"
             )
-        generated_dest = resolved
+        generated_dest = candidate
 
     return NativeLvsRequest(
         raw=raw,
-        reference=reference,
+        reference=rel_candidate.as_posix(),
         content_hash=content_hash,
         generated_dest=generated_dest,
     )
@@ -255,7 +254,12 @@ def run_all(
     if cfg.derive_lvs_reference is not None:
         if native_lvs.generated_dest is None:
             raise ValueError(f"{cfg.lvs_request}: missing validated generated reference destination")
-        native_lvs.generated_dest.write_text(cfg.derive_lvs_reference(), encoding="utf-8")
+        dest = native_lvs.generated_dest
+        # Replace the directory entry so regeneration never truncates a shared inode.
+        with tempfile.TemporaryDirectory(dir=dest.parent) as scratch:
+            staged = Path(scratch) / dest.name
+            staged.write_text(cfg.derive_lvs_reference(), encoding="utf-8")
+            staged.replace(dest)
     request = {k: v for k, v in native_lvs.raw.items() if k != "_comment"}
     request["layout"] = {**request["layout"], "file": str(REPO_ROOT / request["layout"]["file"])}
     request["reference"] = {**request["reference"], "netlist": str(REPO_ROOT / native_lvs.reference)}
