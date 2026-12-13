@@ -1,10 +1,8 @@
 """Tests for the shared analog leaf check runner (`layout/analog/run_checks_common.py`).
 
-Exercises all five leaf entry points with frozen report fixtures from
-`flow/analog-layout-<leaf>/artifacts/` and mocked `gen.py` / `klt` subprocesses
-— no `klt` and no PDK required. `build_meta` measures the isolation layers of the
-committed GDS, so `klayout.db` (the `klayout` wheel) is required; without it the
-module is skipped.
+Exercises all five leaf entry points with frozen reports and isolation-layer
+measurements from `flow/analog-layout-<leaf>/` and mocked `gen.py` / `klt`
+subprocesses. The live measurement test requires `klayout.db`.
 """
 
 from __future__ import annotations
@@ -19,8 +17,6 @@ import sys
 from pathlib import Path
 
 import pytest
-
-pytest.importorskip("klayout.db")
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 FLOW_DIR = REPO_ROOT / "flow"
@@ -120,7 +116,19 @@ def _prepare_scratch_leaf(
     if hasattr(leaf_mod, "REPO_ROOT"):
         monkeypatch.setattr(leaf_mod, "REPO_ROOT", scratch_root)
 
-    _, _, artifacts_dir = _latest_committed_record(leaf)
+    _, committed_meta, artifacts_dir = _latest_committed_record(leaf)
+
+    def frozen_isolation_layers(gds_path: Path, top: str, erc_spec_path: Path) -> dict:
+        assert (gds_path, top, erc_spec_path) == (
+            scratch_root / cfg.gds,
+            leaf,
+            scratch_root / cfg.erc_spec,
+        )
+        return committed_meta["stages"]["erc"]["isolation_layers"]
+
+    monkeypatch.setattr(
+        run_checks_common, "measure_isolation_layers", frozen_isolation_layers
+    )
     frozen_reports = {
         stage: (artifacts_dir / filename).read_text(encoding="utf-8")
         for stage, filename in run_checks_common.REPORTS.items()
@@ -249,6 +257,10 @@ def test_all_leaves_match_committed_record_metadata_and_native_lvs_request(
         i["path"] for i in committed_meta["provenance"]["inputs"]
     ]
     assert new_meta["provenance"]["inputs"] == committed_meta["provenance"]["inputs"]
+    assert (
+        new_meta["stages"]["erc"]["isolation_layers"]
+        == committed_meta["stages"]["erc"]["isolation_layers"]
+    )
 
     findings = check_records.Findings()
     check_records.check_analog_layout(new_meta, records[0], findings)
@@ -260,6 +272,17 @@ def test_all_leaves_match_committed_record_metadata_and_native_lvs_request(
         ).read_bytes()
         assert captured["native_lvs_ref_bytes"] == committed_ref
         assert (cfg.here / "lvs-reference.spice").read_bytes() == committed_ref
+
+
+def test_live_isolation_layer_measurements_match_committed_records():
+    pytest.importorskip("klayout.db")
+    for leaf in LEAVES:
+        cfg = _load_leaf_module(leaf).CONFIG
+        _, committed_meta, _ = _latest_committed_record(leaf)
+        measured = run_checks_common.measure_isolation_layers(
+            REPO_ROOT / cfg.gds, leaf, REPO_ROOT / cfg.erc_spec
+        )
+        assert measured == committed_meta["stages"]["erc"]["isolation_layers"], leaf
 
 
 def test_driver_renamed_reference_updates_generation_tool_and_provenance(
