@@ -83,6 +83,8 @@ def tree(tmp_path, monkeypatch):
             _mk(tmp_path / record.relative_to(REAL_ROOT)).touch()
         gds = f"layout/analog/{leaf}/{leaf}.gds"
         shutil.copy(REAL_ROOT / gds, _mk(tmp_path / gds))
+        erc_spec = f"layout/analog/{leaf}/erc-supply-spec.json"
+        shutil.copy(REAL_ROOT / erc_spec, _mk(tmp_path / erc_spec))
     # Item 2 digital (issue #207): the stream attestation binds the stream and
     # the flow's inputs by hash, and check_item2_digital binds the stream to
     # the latest physical record of the nominal corner.

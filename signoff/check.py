@@ -563,6 +563,14 @@ def _native_inputs(envelope: dict, name: str) -> list[tuple[str, str | None, str
             ),
         ]
     layout = envelope.get("file") or {}
+    if name == "erc-supply-report.json":
+        spec_hash = ((envelope.get("provenance") or {}).get("spec") or {}).get(
+            "content_hash"
+        )
+        return [
+            (_repo_rel(layout) or "", prov_hash, "layout"),
+            (_repo_rel(envelope.get("spec") or "") or "", spec_hash, "supply spec"),
+        ]
     return [(_repo_rel(layout) or "", prov_hash, "layout")]
 
 
@@ -659,6 +667,9 @@ def check_native_citations(manifest: dict) -> bool:
                 src_path = REPO_ROOT / src
                 if role == "layout" and src != f"layout/analog/{leaf}/{leaf}.gds":
                     fail(f"{rel}: expected the committed layout of {leaf}, got {src!r}")
+                    bad = True
+                if role == "supply spec" and src != f"layout/analog/{leaf}/erc-supply-spec.json":
+                    fail(f"{rel}: expected the committed supply spec of {leaf}, got {src!r}")
                     bad = True
                 if not src or not src_path.is_file():
                     fail(f"{rel}: {role} {src!r} does not exist")
