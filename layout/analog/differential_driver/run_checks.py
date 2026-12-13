@@ -20,13 +20,13 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-from run_checks_common import REPO_ROOT, LeafConfig, main, sha256_file  # noqa: E402
+import run_checks_common  # noqa: E402
+from run_checks_common import LeafConfig, main, sha256_file  # noqa: E402
 
 BLOCK = "differential_driver"
-REL = HERE.relative_to(REPO_ROOT).as_posix()
+REL = HERE.relative_to(run_checks_common.REPO_ROOT).as_posix()
 NETLIST = f"design/netlist/{BLOCK}.spice"
 GENERATOR = f"{REL}/gen.py"
-LVS_REFERENCE = f"{REL}/lvs-reference.spice"
 
 # The xschem export names the MIM cap `sky130_fd_pr__cap_mim_m3_1` with W/L in micrometres.
 # `sky130.lvs` extracts the layout MIM as `sky130_fd_pr__model__cap_mim` (A and P parameters,
@@ -44,7 +44,7 @@ MIM_FF_PER_UM2 = 2.0  # the runset's own extraction constant (capacitor(..., 2e-
 
 def derive_lvs_reference() -> str:
     """The reference netlist with only the MIM cap lines rewritten for sky130.lvs's reader."""
-    src_path = REPO_ROOT / NETLIST
+    src_path = run_checks_common.REPO_ROOT / NETLIST
     out: list[str] = []
     caps = 0
     for line in src_path.read_text(encoding="utf-8").splitlines():
@@ -83,9 +83,7 @@ CONFIG = LeafConfig(
         "device classes carry B / W -- so the matched devices include their bulk nets."
     ),
     doc=__doc__,
-    inputs_after_netlist=[LVS_REFERENCE],
     extra_tool_gaps=["https://github.com/2AMLogic/klayout-tools/issues/4519"],
-    lvs_reference=LVS_REFERENCE,
     derive_lvs_reference=derive_lvs_reference,
 )
 
