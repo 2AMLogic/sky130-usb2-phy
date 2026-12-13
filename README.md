@@ -12,18 +12,18 @@ xschem + ngspice on the analog side.
 analog leaves have committed layout, parasitic extraction and post-layout
 simulation records. The PHY remains unassembled.**
 The full-speed receive and transmit paths (bit sync, NRZI encode/decode,
-(de)stuffing, framing, UTMI CDC) are implemented and verified under cocotb. A
-design-anchored synthesis experiment and gate-level netlist now exist for the
-real `usb_utmi_top`, with the disclosed combinational-loop and gate-level-test
-limitations recorded in the characterization report; real-UTMI place-and-route
-remains pending. The FS line driver, differential and single-ended receivers,
+(de)stuffing, framing, UTMI CDC) are implemented and verified under cocotb. The
+real `usb_utmi_top` has committed synthesis, place-and-route, physical
+verification and nominal-corner SDF-annotated simulation evidence. The slow
+`ss_n40C_1v60` corner has an open hold violation. The FS line driver,
+differential and single-ended receivers,
 and trimmed D+ pull-up have schematic-level sky130 simulation evidence, and
 each of those five leaves now has committed GDS with a clean `klt drc` record,
 a matching PDK-runset LVS record and a `clean_partial` `klt erc` record.
 The [post-layout records](#post-layout-records) cover individual leaf benches.
-The [committed T1 report](signoff/signoff-report.json) grades 11 of 22 rows
-`met`. For the analog partition, DRC and curated LVS (items 3 and 4) are
-`met`, and supply ERC (item 11) is `unmet`. Post-layout verification (analog
+The [committed T1 report](signoff/signoff-report.json) grades 17 of 22 rows
+`met`. For the analog partition, DRC, curated LVS and structural power
+delivery (items 3, 4 and 11) are `met`. Post-layout verification (analog
 item 7) remains `unmet` with reason `no_evidence` because the manifest has
 no partition-level post-layout citation.
 
@@ -43,8 +43,8 @@ A USB 2.0 PHY is an **assembly** — a PLL-based clock/data recovery path,
 line drivers, differential and single-ended receivers, a switchable D+
 pull-up, and a digital UTMI layer.
 
-- **Digital UTMI side** (RTL, verification, synthesis) — designed here; the
-  first slice, and the one with evidence today.
+- **Digital UTMI side** (RTL, verification, synthesis and physical implementation)
+  — designed here, with records under [`flow/utmi-top/`](flow/utmi-top/).
 - **Analog front end** (FS line driver, receivers, D+ pull-up and
   termination) — **ported into this repo from
   [`gf180-usb2-phy`](https://github.com/2AMLogic/gf180-usb2-phy)**, one block
@@ -66,11 +66,9 @@ pull-up, and a digital UTMI layer.
   serpentine's first bottom U-turn so the bias resistors draw their exact
   netlist lengths (30.00 µm XRB, 140.00 µm XRBIAS), and T1 item 4 (analog)
   reads `met` with all five leaves matching (the D+ pull-up control 20/20,
-  unchanged). Item 11 (analog) pairs each supply-ERC report with the same
-  curated LVS and remains `unmet / substrate_isolation_undecidable` — the
-  grader's substrate-isolation rule wants an ERC request naming the deck/PDK
-  family or `ties[].isolation_boxes` asserted, which the committed ERC specs
-  do not declare. The reports
+  unchanged). Item 11 (analog) grades `met` with each leaf's SKY130 supply-ERC
+  report paired with curated LVS and substrate-isolation measurements.
+  The reports
   also disclose their own gaps: LVS `power_connectivity` is `unchecked`, ERC
   antenna levels are `pass_partial`, and each DRC report lists layers present
   in the stream with no rules. The D+ pull-up
@@ -92,12 +90,10 @@ pull-up, and a digital UTMI layer.
   [`docs/disabled-pad-envelope-study.md`](docs/disabled-pad-envelope-study.md).
 
   *Mismatch:* committed Monte Carlo records exist for the
-  differential receiver, both single-ended receivers and the D+ pull-up trim,
-  and `sim/driver-matching-mismatch/` has all four of its declared corners
-  recorded as stored evidence (not yet cited by the manifest) — leaving spec
-  rows 6-06 and 6-14 formally uncovered (#331). *Integrated PHY behaviour:*
-  genuinely unverified; `usb_utmi_top`
-  place-and-route has not run. See [`design/README.md`](design/README.md) for
+  differential receiver, both single-ended receivers, D+ pull-up trim and
+  driver. The cited driver campaigns include failing corners, so analog
+  item 6 grades `unmet / check_failed`. *Integrated PHY behaviour* remains
+  unverified. See [`design/README.md`](design/README.md) for
   the per-block results and limitations.
 - **PLL** — not designed here: consumed by pinned reference to
   [`sky130-pll`](https://github.com/2AMLogic/sky130-pll)
@@ -149,11 +145,9 @@ reference).
 Maturity ladder: spec ratified → UTMI RTL verified → analog blocks available
 → assembly → DRC/LVS-clean → shuttle seat → measured silicon. **Current
 position: spec ratified, FS receive/transmit RTL implemented and
-cocotb-verified, and the real `usb_utmi_top` has a design-anchored
-synthesis-only record and committed gate-level netlist. On the digital side,
-P&R/STA/LVS/DRC have still been run only for the toolchain-plumbing stub, not
-the real UTMI RTL. All five analog leaves are DRC-clean, LVS-matching and
-ERC-`clean_partial`, with committed [post-layout records](#post-layout-records).
+cocotb-verified. The real `usb_utmi_top` has a committed routed layout and
+nominal-corner post-layout verification. All five analog leaves are DRC-clean
+and LVS-matching and have committed [post-layout records](#post-layout-records).
 The PHY remains at the pre-assembly stage.**
 
 ## Characterization
@@ -161,10 +155,9 @@ The PHY remains at the pre-assembly stage.**
 [`docs/characterization.md`](docs/characterization.md) is the authoritative
 characterization summary: every row of `spec/usb2-phy.md` §6 indexed against
 the evidence records that exist, per PVT corner, with the record id behind
-each entry. The real datapath now has one design-anchored, nominal-corner
-synthesis record, but it does not establish a spec-row result; the complete
-physical-flow records remain the `smoke-utmi_stub` toolchain experiment
-(`design.anchors_design_claim: false`).
+each entry. The [signoff notes](signoff/README.md) describe the real UTMI
+physical runs across six corners, including the hold violation and the
+unconstrained I/O endpoints that leave digital item 5 uncited.
 
 ## Repo layout
 
