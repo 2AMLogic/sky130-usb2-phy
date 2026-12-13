@@ -95,9 +95,7 @@ class LeafConfig:
     bulk_note_tail: str             # sentence tail after "still extracted and compared"
     doc: str = ""                   # the wrapper's __doc__ (first line used for --help)
     inputs_after_common: list[str] = field(default_factory=list)  # after gen_common.py
-    inputs_after_netlist: list[str] = field(default_factory=list)  # after the netlist
     extra_tool_gaps: list[str] = field(default_factory=list)  # appended to BASE_TOOL_GAPS
-    lvs_reference: str | None = None            # repo-relative path written before LVS
     derive_lvs_reference: Callable[[], str] | None = None
 
     @property
@@ -147,8 +145,87 @@ def klt(args: list[str], env: dict[str, str], out: Path) -> tuple[int, dict]:
     return proc.returncode, json.loads(proc.stdout)
 
 
-def run_all(cfg: LeafConfig, env: dict[str, str], pdk_root: str) -> tuple[dict[str, dict], list[str]]:
+@dataclass(frozen=True)
+class NativeLvsRequest:
+    raw: dict
+    reference: str
+    content_hash: str
+    generated_dest: Path | None = None
+
+
+def load_native_lvs_request(cfg: LeafConfig) -> NativeLvsRequest:
+    request_path = REPO_ROOT / cfg.lvs_request
+    raw_bytes = request_path.read_bytes()
+    content_hash = "sha256:" + hashlib.sha256(raw_bytes).hexdigest()
+    raw = json.loads(raw_bytes.decode("utf-8"))
+    if not isinstance(raw, dict):
+        raise ValueError(f"{cfg.lvs_request}: expected a JSON object")
+    reference_section = raw.get("reference")
+    if not isinstance(reference_section, dict):
+        raise ValueError(f"{cfg.lvs_request}: missing 'reference' object")
+    raw_ref = reference_section.get("netlist")
+    if not isinstance(raw_ref, str) or not raw_ref or raw_ref != raw_ref.strip():
+        raise ValueError(f"{cfg.lvs_request}: missing non-empty string 'reference.netlist'")
+    if "\\" in raw_ref or "\x00" in raw_ref or raw_ref.endswith("/"):
+        raise ValueError(
+            f"{cfg.lvs_request}: reference.netlist must be a repo-relative POSIX file path: {raw_ref!r}"
+        )
+    rel_candidate = Path(raw_ref)
+    if rel_candidate.is_absolute() or ".." in rel_candidate.parts:
+        raise ValueError(
+            f"{cfg.lvs_request}: reference.netlist must be a repo-relative path without '..': {raw_ref!r}"
+        )
+    repo_root = REPO_ROOT.resolve()
+    candidate = repo_root / rel_candidate
+    resolved = candidate.resolve()
+    if not resolved.is_relative_to(repo_root) or resolved == repo_root:
+        raise ValueError(f"{cfg.lvs_request}: reference.netlist escapes the repository: {raw_ref!r}")
+    reference = resolved.relative_to(repo_root).as_posix()
+
+    generated_dest: Path | None = None
+    if cfg.derive_lvs_reference is not None:
+        leaf_dir = cfg.here.resolve()
+        source_netlist = (repo_root / cfg.netlist).resolve()
+        if candidate.is_symlink():
+            raise ValueError(
+                f"{cfg.lvs_request}: generated reference destination cannot be a symlink: {raw_ref!r}"
+            )
+        if resolved == source_netlist or reference == cfg.netlist:
+            raise ValueError(
+                f"{cfg.lvs_request}: generated reference destination cannot overwrite source netlist {cfg.netlist!r}"
+            )
+        if rel_candidate.parent.as_posix() != cfg.rel or resolved.parent != leaf_dir:
+            raise ValueError(
+                f"{cfg.lvs_request}: generated reference destination must stay inside {cfg.rel!r}: {raw_ref!r}"
+            )
+        if resolved.suffix != ".spice":
+            raise ValueError(
+                f"{cfg.lvs_request}: generated reference destination must be a .spice file: {raw_ref!r}"
+            )
+        if resolved.is_dir():
+            raise ValueError(
+                f"{cfg.lvs_request}: generated reference destination cannot be a directory: {raw_ref!r}"
+            )
+        generated_dest = resolved
+
+    return NativeLvsRequest(
+        raw=raw,
+        reference=reference,
+        content_hash=content_hash,
+        generated_dest=generated_dest,
+    )
+
+
+def run_all(
+    cfg: LeafConfig,
+    env: dict[str, str],
+    pdk_root: str,
+    *,
+    native_lvs: NativeLvsRequest | None = None,
+) -> tuple[dict[str, dict], list[str]]:
     """Run steps 1-6. Returns ({stage: report}, [failure messages])."""
+    if native_lvs is None:
+        native_lvs = load_native_lvs_request(cfg)
     failures: list[str] = []
     reports: dict[str, dict] = {}
 
@@ -176,11 +253,12 @@ def run_all(cfg: LeafConfig, env: dict[str, str], pdk_root: str) -> tuple[dict[s
 
     log("  [4/6] klt lvs, PDK runset sky130.lvs")
     if cfg.derive_lvs_reference is not None:
-        (REPO_ROOT / cfg.lvs_reference).write_text(cfg.derive_lvs_reference(), encoding="utf-8")
-    request = json.loads((REPO_ROOT / cfg.lvs_request).read_text(encoding="utf-8"))
-    request.pop("_comment", None)
-    request["layout"]["file"] = str(REPO_ROOT / request["layout"]["file"])
-    request["reference"]["netlist"] = str(REPO_ROOT / request["reference"]["netlist"])
+        if native_lvs.generated_dest is None:
+            raise ValueError(f"{cfg.lvs_request}: missing validated generated reference destination")
+        native_lvs.generated_dest.write_text(cfg.derive_lvs_reference(), encoding="utf-8")
+    request = {k: v for k, v in native_lvs.raw.items() if k != "_comment"}
+    request["layout"] = {**request["layout"], "file": str(REPO_ROOT / request["layout"]["file"])}
+    request["reference"] = {**request["reference"], "netlist": str(REPO_ROOT / native_lvs.reference)}
     request["deck_file"] = request["deck_file"].replace("$PDK_ROOT", pdk_root)
     with tempfile.TemporaryDirectory(prefix="klt-lvs-request-") as scratch:
         scratch_request = Path(scratch) / "request-lvs.json"
@@ -224,18 +302,30 @@ def run_all(cfg: LeafConfig, env: dict[str, str], pdk_root: str) -> tuple[dict[s
 # --------------------------------------------------------------------------
 # The record
 # --------------------------------------------------------------------------
-def build_meta(cfg: LeafConfig, reports: dict[str, dict], pdk_root: str, record_id: str, supersedes: str | None) -> dict:
+def build_meta(
+    cfg: LeafConfig,
+    reports: dict[str, dict],
+    pdk_root: str,
+    record_id: str,
+    supersedes: str | None,
+    *,
+    native_lvs: NativeLvsRequest | None = None,
+) -> dict:
+    if native_lvs is None:
+        native_lvs = load_native_lvs_request(cfg)
     drc, nat, lvs, erc = (reports[k] for k in ("drc_curated", "drc_native", "lvs", "erc"))
     cov = drc["coverage"]
     lvs_runset = lvs["provenance"]["runset"]
     native_deck = Path(pdk_root) / "sky130A" / NATIVE_DECK
     erc_cov = erc["erc_coverage"]
     pin = json.loads((REPO_ROOT / "sim" / "pdk-pins.json").read_text(encoding="utf-8"))["current"]
+    extra_lvs_inputs = [native_lvs.reference] if native_lvs.reference != cfg.netlist else []
     inputs = [
         cfg.gds, cfg.generator, "layout/analog/gen_common.py", *cfg.inputs_after_common,
-        cfg.netlist, *cfg.inputs_after_netlist, cfg.erc_spec, cfg.lvs_request,
+        cfg.netlist, *extra_lvs_inputs, cfg.erc_spec, cfg.lvs_request,
         f"{cfg.rel}/request-lvs-curated.json", "sim/pdk-pins.json",
     ]
+    input_hashes = {cfg.lvs_request: native_lvs.content_hash}
     return {
         "schema": RECORD_SCHEMA,
         "record_kind": RECORD_KIND,
@@ -288,7 +378,7 @@ def build_meta(cfg: LeafConfig, reports: dict[str, dict], pdk_root: str, record_
             "lvs": {
                 "status": lvs["status"],
                 "engine": lvs["engine"],
-                "reference": cfg.lvs_reference or cfg.netlist,
+                "reference": native_lvs.reference,
                 "counts": lvs["counts"],
                 "device_census": lvs["device_census"],
                 "warnings_only_mismatches": [m for m in lvs["mismatches"] if m.get("severity") == "warning"],
@@ -339,7 +429,10 @@ def build_meta(cfg: LeafConfig, reports: dict[str, dict], pdk_root: str, record_
             "klt_version": drc["provenance"]["klt_version"],
             "klayout_version": drc["provenance"]["klayout_version"],
             "pdk": {"name": "sky130A", "open_pdks_commit": pin["open_pdks_commit"]},
-            "inputs": [{"path": p, "content_hash": sha256_file(REPO_ROOT / p)} for p in inputs],
+            "inputs": [
+                {"path": p, "content_hash": input_hashes.get(p) or sha256_file(REPO_ROOT / p)}
+                for p in inputs
+            ],
             "artifacts": [],
         },
         "tool_gaps": BASE_TOOL_GAPS + cfg.extra_tool_gaps,
@@ -427,13 +520,26 @@ device counts are reported by each comparison below.
     return body
 
 
-def mint_record(cfg: LeafConfig, reports: dict[str, dict], pdk_root: str) -> Path:
+def mint_record(
+    cfg: LeafConfig,
+    reports: dict[str, dict],
+    pdk_root: str,
+    *,
+    native_lvs: NativeLvsRequest | None = None,
+) -> Path:
     records_dir = FLOW_DIR / cfg.experiment / "records"
     records_dir.mkdir(parents=True, exist_ok=True)
     existing = sorted(p.stem for p in records_dir.glob("*.md"))
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d-%H%M%S")
     record_id = f"{stamp}-{run_flow.git_revision()[:7]}-{cfg.block}"
-    meta = build_meta(cfg, reports, pdk_root, record_id, existing[-1] if existing else None)
+    meta = build_meta(
+        cfg,
+        reports,
+        pdk_root,
+        record_id,
+        existing[-1] if existing else None,
+        native_lvs=native_lvs,
+    )
     art_dir = FLOW_DIR / cfg.experiment / "artifacts" / record_id
     art_dir.mkdir(parents=True, exist_ok=True)
     for name in REPORTS.values():
@@ -462,12 +568,18 @@ def main(cfg: LeafConfig) -> int:
         print("environment: no sky130A PDK found; see docs/environment-setup.md", file=sys.stderr)
         return 2
 
-    reports, failures = run_all(cfg, env, pdk_root)
+    try:
+        native_lvs = load_native_lvs_request(cfg)
+    except ValueError as exc:
+        print(f"configuration: {exc}", file=sys.stderr)
+        return 2
+
+    reports, failures = run_all(cfg, env, pdk_root, native_lvs=native_lvs)
     if failures:
         print("\nFAILED:\n  " + "\n  ".join(failures))
         return 1
     log("\nmandatory checks passed. Curated LVS " + reports["lvs_curated"]["status"])
     if args.record:
-        record = mint_record(cfg, reports, pdk_root)
+        record = mint_record(cfg, reports, pdk_root, native_lvs=native_lvs)
         log(f"record: {record.relative_to(REPO_ROOT)}")
     return 0
