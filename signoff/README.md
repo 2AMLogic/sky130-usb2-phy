@@ -63,9 +63,9 @@ checklist per partition, so the partition boundary is stated explicitly:
 manifest (even the kind-independent ones render twice, once per partition):
 `t1_item_count` is 22, not 11.
 
-## The current verdict: 16 of 22 rows met, 1 `not_applicable`
+## The current verdict: 17 of 22 rows met, 1 `not_applicable`
 
-**16 `met`, 1 `not_applicable`, 22 rows, `tier: null`** — read on 2026-12-08
+**17 `met`, 1 `not_applicable`, 22 rows, `tier: null`** — read on 2026-12-13
 from [`signoff-report.json`](signoff-report.json)'s own `t1_met_count`,
 `t1_not_applicable_count`, `t1_item_count` and `tier`, as graded by the
 pinned klt 0.10.0 released wheel ([`toolchain.json`](toolchain.json)). Those
@@ -76,7 +76,11 @@ The 0.10.0 re-pin (#331) moved item 6 analog to `check_failed`, and #458
 moved item 5 analog to `partial_coverage`. In #525, re-attesting the design
 sources under 0.10.0 restored both item 1 rows to `met`. Grouping the ERC
 and LVS reports by leaf let the grader identify the outstanding substrate
-isolation requirement on all five leaves for item 11 analog. #207 cited the
+isolation requirement on all five leaves for item 11 analog, which #591
+closed by passing `--deck sky130` alongside `--pdk sky130` in
+`layout/analog/run_checks_common.py` and re-minting all five leaf records
+under the pinned klt 0.10.0 wheel (moving `11.analog` to `met`, `16/22` →
+`17/22`). #207 cited the
 routed `usb_utmi_top` GDS as `2.digital` through a `klt signoff --attest 2`
 stream attestation, the first digital physical row to read `met`. #118 cited the real top's own
 DRC, LVS, ERC and place-and-route envelopes as `3.digital`, `4.digital` and `11.digital` (see the
@@ -115,7 +119,7 @@ items green off schematic-level records would be lying.
 | 8 — Characterization report (both) | **`met`** | Cites [`evidence/characterization-report.json`](evidence/characterization-report.json) — a hand-rolled `kind: generic` envelope (the one item this wrapper shape is allowed to satisfy) wrapping the committed, current [`docs/characterization.md`](../docs/characterization.md), with the envelope's `provenance.input.content_hash` pinning that file (sha256 `55242b39…`) and the manifest citing the same pin. Both partition rows read from the one bare `"8"` key (the doc's mixed-signal guidance: one citation, both partitions' rows). **Disclosed, not omitted:** the characterization report's own headline (as read 2026-11-16) is that nine of the 16 spec rows hold a committed PASS record at schematic level, none holds post-layout evidence, and the remaining seven read `NO EVIDENCE` — its per-row content is schematic-level or absent evidence, not measured performance. The envelope asserts the item 8 *artifact* exists, is committed and current — it does **not** assert that any spec row is characterized, measured, or passing. |
 | 9 — Testbenches shipped (both) | **`met`** | Cites [`evidence/item-9-testbenches.json`](evidence/item-9-testbenches.json), an artifact-anchored generic envelope (`t1_item: 9`) pinning [`inventory/item-9-testbenches.json`](inventory/item-9-testbenches.json): every suite in `verification/` (6 cocotb suites with their `klt functional-verification` requests, plus the pytest protocol model) and every analog testbench under `sim/*/testbench/` (9), each with the cold-start invocation from [`verification/README.md`](../verification/README.md) or [`sim/README.md`](../sim/README.md) and the pinned PDK revision (`docs/baseline.md`). **Disclosed, not omitted:** this asserts the testbenches are committed, inventoried and current — it does **not** assert that any of them passes; the pass/fail record is the CI `check-ci` job and the `sim/` records. The grader re-hashes the inventory only; `check.py` re-hashes every listed file and fails if a `verification/test_*.py`, `verification/request-*.json` or `sim/*/testbench/` file is not listed. |
 | 10 — Repo hygiene (both) | **`met`** | Cites [`evidence/item-10-hygiene.json`](evidence/item-10-hygiene.json), an artifact-anchored generic envelope (`t1_item: 10`) pinning [`inventory/item-10-hygiene.json`](inventory/item-10-hygiene.json): `README.md` (block statement, spec table, reproduction), the Apache-2.0 `LICENSE`, `.github/workflows/ci.yml`, and the CI commands that keep the harness and evidence formats valid (`npm run check:ci`, `npm run lint`, `python3 signoff/check.py`). Each command's members are its entry point and pin record (`.github/scripts/lint.sh`, `scripts/check-ci.sh`, `package.json`, `signoff/toolchain.json`), plus the sim-side lint source (`sim/check_records.py`, `sim/harness/append_only.py`), whose forced re-read caught the shared-module move in `f1fd9f22`. The gate's own source (`signoff/check.py`) and `flow/check_records.py` are deliberately **not** members (operator ruling 2026-12-06 on [#526](https://github.com/2AMLogic/sky130-usb2-phy/issues/526), option a): across the item-10 re-pins of 2026-10-17 to 2026-12-04 the two moved 16 and 9 times, 9 and 4 of those as the only change (counted 2026-12-07 with `git log --no-merges`), each owing a `--regen` under the pinned grader. The same disclosure as item 9 applies: it attests the artifacts exist and are current, not that CI is green. Because the README and the workflow are inventoried, editing either needs `python3 signoff/check.py --regen`; editing `signoff/check.py` or `flow/check_records.py` no longer does — CI still runs both lints and the gate on every PR, and `--pins-only` still re-hashes the nine remaining members. |
-| 11 — Power delivery, structural (analog) | `unmet` / `substrate_isolation_undecidable` | Each leaf cites its latest ERC supply report alongside the curated LVS report used for item 4. klt 0.10.0 grades all five pairs and reports the same reason on each. Each ERC report records one VDD island, one VSS island and zero findings. All five LVS reports match. The ERC specs assert `well_complement_of: [nwell]` for the substrate tie. To decide isolation the grader needs a deck/PDK family that lets ERC measure the isolation layers, or explicit `ties[].isolation_boxes` in the ERC spec. [Graded pairs](signoff-report.json) · [LVS repair #406](https://github.com/2AMLogic/sky130-usb2-phy/issues/406) |
+| 11 — Power delivery, structural (analog) | **`met`** | Each leaf cites its latest `erc-supply-report.json` alongside the curated `lvs-curated-report.json` used for item 4 (`members_covered: 5/5`, every citation `met`, `input_verified: true`, `substrate_continuity: {checked: true, by_assertion: false}` under klt 0.10.0, issue #591). `run_checks_common.py` invokes `klt erc` with `--deck sky130 --pdk sky130` (`sky130` deck content hash `sha256:325e3e3961a67f0ea98be5aa5157fff686d63cad5943c2c18bcc8ac5d0f2f1fc`, `released: true`), leaving each leaf's committed GDS and `erc-supply-spec.json` unchanged (no `ties[].isolation_boxes` is declared or justified: `dnwell` `64/18` has 0 shapes on all five leaves, and `nwell` `64/20` forms one merged well polygon per leaf, so every leaf resolves cleanly into native p-substrate `vsubs` tied via `psub_vss` and one drawn n-well tied via `nwell_vdd`/`nwell_vpu`, with `erc.supply_short.substrate` in `erc_coverage.checked`, 0 ERC findings, 1 island per supply, and `layers_in_stream_without_declaration: []`). **Curated LVS vs `power_connectivity`:** each paired `lvs-curated-report.json` matches with `net_correspondence` pairing both supply pins (`VDD`/`VSS`, or `VPU`/`VSS` for `dplus_pullup`), while its separate `power_connectivity.status` remains `unchecked` (subckt-call SPICE references carry their own supply pins in the ordinary compare; `power_connectivity` targets signal-only gate-level Verilog). **Driver negative control:** on the same `differential_driver.gds` (`sha256:14f907e4…`), `erc-supply-spec.json` (`sha256:81ac35e8…`) and klt 0.10.0, removing `--deck sky130` (or passing `--deck asap7`) keeps `VDD=1`/`VSS=1` and 0 ERC findings but omits `erc.supply_short.substrate`, reports `substrate_isolation_undecidable`, and grades `11.analog` as `unmet / substrate_isolation_undecidable` (pinned in `signoff/tests/test_check.py`). `check_native_citations` re-hashes each leaf's GDS, LVS reference netlist, and `erc-supply-spec.json`. [Per-leaf isolation table and controls](../layout/analog/README.md#substrate-isolation-by-leaf-item-11) · [Graded pairs](signoff-report.json) · [LVS repair #406](https://github.com/2AMLogic/sky130-usb2-phy/issues/406) |
 | 11 — Power delivery, structural (digital) | **`met`** | Cites, as one compound `"11.digital"` entry: `layout/erc-supply-report-usb_utmi_top.json` (`klt erc`, spec `layout/erc-supply-spec-usb_utmi_top.json`, `erc_status: clean`, 0 findings), the same LVS report as `4.digital`, and `…/place-and-route-report.json` (`power.pdn: true`, `tapcell_master: sky130_fd_sc_hd__tapvpwrvgnd_1`, straps on met1/met4/met5). **Disclosed:** the ERC envelope's own top-level `status` is `violations`, from antenna-rule coverage (9462 `missing_antenna_limit` skips, echoed in the report's `coverage_qualification`) rather than a supply finding; item 11 grades the three supply rules only (`signoff.md`, "Item 11 does not grade the ERC envelope's own `status`"). `check_digital_native` re-hashes the GDS (ERC), the extracted netlist and as-built netlist (LVS) and the P&R input netlist, and requires 4 and 11 to cite one LVS report. |
 
 **What is uncited, read off the manifest and not off this prose.** The keys
@@ -133,13 +137,12 @@ the 22 rows carry no citation at all, in two groups:
 An uncited row is the honest machine-readable statement — *no check backs
 this claim* — which is what `klt signoff` renders, with a `reason`, instead
 of guessing. **Uncited is not the only route to `unmet`:** items 5 and
-11 (analog) are *cited and still `unmet`* — on declared gaps, with every
+6 (analog) are *cited and still `unmet`* — on declared gaps, with every
 cited row backed by a passing limit-carrying envelope (item 5, since #458),
-and on the substrate-isolation grading requirement (item 11, whose
-curated LVS now matches after #406). Read each row's `reason` rather than
+and on four failing corner yield reports (item 6, since #331). Read each row's `reason` rather than
 inferring one from this list.
 
-**16 of 22 is a different number from the #29 hand-read's "1/10 pass (1 N/A)", and
+**17 of 22 is a different number from the #29 hand-read's "1/10 pass (1 N/A)", and
 both are honest reads of different questions.** The hand-read asked "does
 this repo contain the artifact the item describes?" — and for item 9 it
 does. The manifest asks "is there a passing, fresh, machine-readable
@@ -178,12 +181,13 @@ hand-written envelopes, `check.py` re-hashes `docs/characterization.md`
 
 - **Native-citation re-hashing (closed).** `check_native_citations` re-hashes
   the *input artifacts* behind the native `klt drc`/`lvs`/`erc` envelopes cited
-  for items 3, 4 and 11 -- each leaf GDS (all three kinds) and each LVS
-  reference netlist -- against the hashes the envelope recorded, and requires
-  every leaf to be cited once, from its latest `records/` entry. `klt` through
-  0.8.0 does not do this itself (upstream: klayout-tools#2196). Negative
-  controls in [`tests/`](tests/): a one-byte GDS change or an edited reference
-  netlist fails the gate.
+  for items 3, 4 and 11 -- each leaf GDS (all three kinds), each LVS reference
+  netlist, and each ERC `erc-supply-spec.json` -- against the hashes the
+  envelope recorded, and requires every leaf to be cited once, from its latest
+  `records/` entry. `klt` through 0.8.0 does not do this itself (upstream:
+  klayout-tools#2196). Negative controls in [`tests/`](tests/): a one-byte GDS
+  change, an edited reference netlist, or an edited `erc-supply-spec.json`
+  fails the gate.
 - **Store-pinned yield reports (closed).** For the ten driver and D+ pull-up
   reports (item 6) the grader reads the verdict from the committed file and
   takes the pin from the committed store manifest's recorded sha256 of the

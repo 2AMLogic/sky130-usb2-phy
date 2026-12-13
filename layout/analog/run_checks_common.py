@@ -74,6 +74,14 @@ NATIVE_DECK_VARS = {
     "thr": "2",
 }
 NATIVE_RULE_CATEGORIES = 244
+ERC_DECK = "sky130"
+ERC_DECK_HASH = "sha256:325e3e3961a67f0ea98be5aa5157fff686d63cad5943c2c18bcc8ac5d0f2f1fc"
+ERC_PDK = "sky130"
+ERC_SUBSTRATE_WORK_ID = "erc.supply_short.substrate"
+SKY130_ISOLATION_LAYERS = {
+    "dnwell": {"layer": "64/18", "role": "substrate_isolation"},
+    "nwell": {"layer": "64/20", "role": "nwell_ring_and_well_body"},
+}
 
 BASE_TOOL_GAPS = [
     "https://github.com/2AMLogic/klayout-tools/issues/3987",
@@ -133,6 +141,117 @@ def log(msg: str) -> None:
 
 def sha256_file(path: Path) -> str:
     return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def erc_argv(cfg: LeafConfig) -> list[str]:
+    return [
+        "erc", cfg.gds, cfg.erc_spec, "--top", cfg.block,
+        "--deck", ERC_DECK, "--pdk", ERC_PDK, "--format", "json",
+    ]
+
+
+def erc_findings(rep: dict, supply_nets: tuple[str, str]) -> list[str]:
+    failures: list[str] = []
+    if (
+        rep.get("erc_status") != "clean"
+        or rep.get("erc_finding_count") != 0
+        or rep.get("erc_findings")
+    ):
+        failures.append(
+            f"ERC erc_status {rep.get('erc_status')!r} with "
+            f"{rep.get('erc_finding_count')!r} finding(s): {rep.get('erc_findings')}"
+        )
+    islands = {n["name"]: n["matched_islands"] for n in rep.get("nets", [])}
+    sa, sb = supply_nets
+    if islands != {sa: 1, sb: 1}:
+        failures.append(f"ERC supply islands {islands} (want {sa} and {sb} exactly 1 each)")
+    cov = rep.get("erc_coverage") or {}
+    checked = cov.get("checked") or []
+    skipped = cov.get("skipped") or []
+    inapplicable = cov.get("inapplicable") or []
+    if not any(str(c).startswith("erc.missing_tie") for c in checked):
+        failures.append(f"ERC checked no erc.missing_tie ({skipped})")
+    ties_skipped = [
+        s for s in skipped
+        if isinstance(s, dict) and str(s.get("id", "")).startswith("erc.missing_tie")
+    ]
+    if ties_skipped:
+        failures.append(f"ERC skipped tie check(s): {ties_skipped}")
+    if ERC_SUBSTRATE_WORK_ID not in checked:
+        failures.append(
+            f"ERC did not check {ERC_SUBSTRATE_WORK_ID} (inapplicable: {inapplicable})"
+        )
+    short_inapp = [
+        i for i in inapplicable
+        if isinstance(i, dict) and str(i.get("id", "")).startswith("erc.supply_short")
+    ]
+    if short_inapp:
+        failures.append(f"ERC supply_short inapplicable: {short_inapp}")
+    deck = (rep.get("provenance") or {}).get("deck")
+    if not isinstance(deck, dict) or not str(deck.get("name") or "").strip() or not str(deck.get("content_hash") or "").strip():
+        failures.append(f"ERC missing verifiable provenance.deck identity ({deck!r})")
+    elif deck.get("name") != ERC_DECK or deck.get("content_hash") != ERC_DECK_HASH:
+        failures.append(
+            f"ERC provenance.deck {deck.get('name')!r} {deck.get('content_hash')!r} is not the "
+            f"pinned {ERC_DECK!r} deck {ERC_DECK_HASH!r}; its isolation verdict earns no credit"
+        )
+    return failures
+
+
+def measure_isolation_layers(gds_path: Path, top: str, erc_spec_path: Path) -> dict:
+    import klayout.db as kdb
+
+    ly = kdb.Layout()
+    ly.read(str(gds_path))
+    cell = ly.cell(top)
+    if cell is None:
+        raise SystemExit(f"top cell {top!r} not found in {gds_path}")
+    scale = ly.dbu * ly.dbu
+    measured: dict[str, dict] = {}
+    for name, info in SKY130_ISOLATION_LAYERS.items():
+        layer_num, dtype = (int(part) for part in info["layer"].split("/"))
+        idx = ly.find_layer(layer_num, dtype)
+        if idx is None:
+            measured[name] = {
+                "layer": info["layer"],
+                "role": info["role"],
+                "shape_count": 0,
+                "merged_polygons": 0,
+                "area_um2": 0.0,
+            }
+        else:
+            raw = kdb.Region(cell.begin_shapes_rec(idx))
+            merged = raw.merged()
+            measured[name] = {
+                "layer": info["layer"],
+                "role": info["role"],
+                "shape_count": raw.count(),
+                "merged_polygons": merged.count(),
+                "area_um2": round(merged.area() * scale, 4),
+            }
+    spec = json.loads(erc_spec_path.read_text(encoding="utf-8"))
+    isolation_boxes_declared = any(
+        bool(tie.get("isolation_boxes")) for tie in spec.get("ties", []) if isinstance(tie, dict)
+    )
+    return {
+        "deck_family": ERC_DECK,
+        "substrate_isolation_needs_nwell_ring": True,
+        "isolation_boxes_declared": isolation_boxes_declared,
+        "layers": measured,
+    }
+
+
+def _supply_net_correspondence(lvs_report: dict, supply_nets: tuple[str, str]) -> list[dict]:
+    wanted = set(supply_nets)
+    rows = []
+    for row in lvs_report.get("net_correspondence") or []:
+        if row.get("layout") in wanted or row.get("reference") in wanted:
+            rows.append({
+                "layout": row.get("layout"),
+                "reference": row.get("reference"),
+                "pin": bool(row.get("pin")),
+            })
+    return sorted(rows, key=lambda r: (str(r["layout"]), str(r["reference"])))
 
 
 def klt(args: list[str], env: dict[str, str], out: Path) -> tuple[int, dict]:
@@ -291,15 +410,10 @@ def run_all(
         else:
             log(f"    {stage}: {status}, devices {rep['counts']['devices']}")
 
-    log("  [6/6] klt erc, supply islands and ties")
-    rc, rep = klt(["erc", cfg.gds, cfg.erc_spec, "--top", cfg.block, "--pdk", "sky130", "--format", "json"], env, cfg.here / REPORTS["erc"])
+    log("  [6/6] klt erc, supply islands, ties and substrate isolation")
+    rc, rep = klt(erc_argv(cfg), env, cfg.here / REPORTS["erc"])
     reports["erc"] = rep
-    islands = {n["name"]: n["matched_islands"] for n in rep.get("nets", [])}
-    sa, sb = cfg.supply_nets
-    if islands != {sa: 1, sb: 1}:
-        failures.append(f"ERC supply islands {islands} (want {sa} and {sb} exactly 1 each)")
-    if rep.get("erc_finding_count") != 0:
-        failures.append(f"ERC findings: {rep.get('erc_findings')}")
+    failures.extend(erc_findings(rep, cfg.supply_nets))
     return reports, failures
 
 
@@ -322,6 +436,9 @@ def build_meta(
     lvs_runset = lvs["provenance"]["runset"]
     native_deck = Path(pdk_root) / "sky130A" / NATIVE_DECK
     erc_cov = erc["erc_coverage"]
+    erc_prov = erc["provenance"]
+    erc_deck = erc_prov.get("deck")
+    lvs_cur = reports["lvs_curated"]
     pin = json.loads((REPO_ROOT / "sim" / "pdk-pins.json").read_text(encoding="utf-8"))["current"]
     extra_lvs_inputs = [native_lvs.reference] if native_lvs.reference != cfg.netlist else []
     inputs = [
@@ -404,24 +521,49 @@ def build_meta(
                 },
                 "declared_not_recognized_count": len(lvs["coverage"]["declared_not_recognized"]),
             },
-            **{
-                stage: {
-                    "engine": reports[stage]["engine"],
-                    "reference": cfg.netlist,
-                    "status": reports[stage]["status"],
-                    "counts": reports[stage]["counts"],
-                    "category_error_counts": reports[stage]["category_error_counts"],
-                }
-                for stage in ("lvs_baseline", "lvs_curated")
+            "lvs_baseline": {
+                "engine": reports["lvs_baseline"]["engine"],
+                "reference": cfg.netlist,
+                "status": reports["lvs_baseline"]["status"],
+                "counts": reports["lvs_baseline"]["counts"],
+                "category_error_counts": reports["lvs_baseline"]["category_error_counts"],
+            },
+            "lvs_curated": {
+                "engine": lvs_cur["engine"],
+                "reference": cfg.netlist,
+                "status": lvs_cur["status"],
+                "counts": lvs_cur["counts"],
+                "category_error_counts": lvs_cur["category_error_counts"],
+                "supply_net_correspondence": _supply_net_correspondence(lvs_cur, cfg.supply_nets),
+                "power_connectivity": {
+                    "status": lvs_cur["power_connectivity"]["status"],
+                    "reason": lvs_cur["power_connectivity"]["reason"],
+                },
             },
             "erc": {
                 "status": erc["status"],
                 "erc_status": erc["erc_status"],
                 "erc_finding_count": erc["erc_finding_count"],
+                "spec_sha256": erc_prov["spec"]["content_hash"],
+                "deck": (
+                    {"name": erc_deck["name"], "content_hash": erc_deck["content_hash"]}
+                    if isinstance(erc_deck, dict)
+                    else None
+                ),
                 "supply_islands": {n["name"]: n["matched_islands"] for n in erc["nets"]},
                 "ties_checked": [c for c in erc_cov["checked"] if c.startswith("erc.missing_tie")],
                 "ties_skipped": [s for s in erc_cov["skipped"] if s["id"].startswith("erc.missing_tie")],
                 "ties_checked_by_well_assertion": erc_cov["checked_by_well_assertion"],
+                "supply_short_checked": [c for c in erc_cov["checked"] if c.startswith("erc.supply_short")],
+                "supply_short_inapplicable": [
+                    i for i in erc_cov["inapplicable"] if str(i.get("id", "")).startswith("erc.supply_short")
+                ],
+                "checked_by_assertion": erc_cov.get("checked_by_assertion", []),
+                "layers_in_stream_without_declaration": erc_cov.get("layers_in_stream_without_declaration", []),
+                "substrate_bodies": erc_prov.get("substrate_bodies", []),
+                "isolation_layers": measure_isolation_layers(
+                    REPO_ROOT / cfg.gds, cfg.block, REPO_ROOT / cfg.erc_spec
+                ),
                 "status_note": (
                     "the overall status is clean_partial because the antenna table has no met3 "
                     "limit (antenna coverage.skipped: missing_antenna_limit); item 11 is graded "
@@ -445,7 +587,9 @@ def build_meta(
 
 def render_record(cfg: LeafConfig, meta: dict) -> str:
     st = meta["stages"]
-    drc, nat, lvs, erc = st["drc_curated"], st["drc_native"], st["lvs"], st["erc"]
+    drc, nat, lvs, lvs_cur, erc = (
+        st["drc_curated"], st["drc_native"], st["lvs"], st["lvs_curated"], st["erc"]
+    )
     cov = drc["coverage"]
     counts = lvs["counts"]
     curated_rows = []
@@ -456,6 +600,13 @@ def render_record(cfg: LeafConfig, meta: dict) -> str:
             f"{devices['reference']} | {devices['matched']} |"
         )
     curated_table = "\n".join(curated_rows)
+    iso = erc["isolation_layers"]
+    dnw = iso["layers"]["dnwell"]
+    nw = iso["layers"]["nwell"]
+    cur_supply_corr = ", ".join(
+        f"`{r['layout']}` -> `{r['reference']}` (pin={r['pin']})"
+        for r in lvs_cur["supply_net_correspondence"]
+    )
     body = f"""<!-- record-meta
 {json.dumps(meta, indent=2)}
 -->
@@ -508,13 +659,23 @@ device counts are reported by each comparison below.
 |---|---|---:|---:|---:|
 {curated_table}
 
+- curated LVS supply-net correspondence (used by item 11): {cur_supply_corr}
+- curated LVS `power_connectivity` (separate from ERC and supply-net correspondence): `{lvs_cur['power_connectivity']['status']}` -- {lvs_cur['power_connectivity']['reason']}
+
 ## ERC (supply, T1 item 11)
 
-`klt erc` overall `status: {erc['status']}`, `erc_status: {erc['erc_status']}`, {erc['erc_finding_count']} findings.
+`klt erc` (`--deck {ERC_DECK} --pdk {ERC_PDK}`) overall `status: {erc['status']}`, `erc_status: {erc['erc_status']}`, {erc['erc_finding_count']} findings.
 {erc['status_note']}
 
+- deck: `{erc['deck']['name']}` (`{erc['deck']['content_hash']}`); supply spec `{cfg.erc_spec}` (`{erc['spec_sha256']}`)
 - supply islands: {json.dumps(erc['supply_islands'])} (`{cfg.supply_nets[0]}` and `{cfg.supply_nets[1]}` one island each)
 - `erc.missing_tie` checked: {', '.join(erc['ties_checked'])}; skipped: {json.dumps(erc['ties_skipped']) if erc['ties_skipped'] else 'none'}
+- `erc.supply_short` checked: {', '.join(erc['supply_short_checked'])}; inapplicable: {json.dumps(erc['supply_short_inapplicable']) if erc['supply_short_inapplicable'] else 'none'}; `checked_by_assertion`: {json.dumps(erc['checked_by_assertion'])}
+- isolation layers evaluated by `{iso['deck_family']}` (`substrate_isolation_needs_nwell_ring: {str(iso['substrate_isolation_needs_nwell_ring']).lower()}`, `isolation_boxes_declared: {str(iso['isolation_boxes_declared']).lower()}`):
+  - `dnwell` (`{dnw['layer']}`): {dnw['shape_count']} shape(s), {dnw['merged_polygons']} merged polygon(s), {dnw['area_um2']} um^2
+  - `nwell` (`{nw['layer']}`): {nw['shape_count']} shape(s), {nw['merged_polygons']} merged polygon(s), {nw['area_um2']} um^2
+- measured `substrate_bodies`: {json.dumps(erc['substrate_bodies'])}
+- `layers_in_stream_without_declaration`: {json.dumps(erc['layers_in_stream_without_declaration'])}
 - the substrate tie is graded by the region assertion `well_complement_of: [nwell]`
   (`checked_by_well_assertion`: {json.dumps(erc['ties_checked_by_well_assertion'])}), not by a drawn well layer.
 

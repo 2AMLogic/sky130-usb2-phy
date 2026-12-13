@@ -1705,6 +1705,12 @@ def find_chain_anomalies(parsed: list[tuple[Path, dict]]) -> list[str]:
 # Rule 9 -- analog layout records
 # --------------------------------------------------------------------------
 ANALOG_PDK_PINS = REPO_ROOT / "sim" / "pdk-pins.json"
+ANALOG_SUBSTRATE_ISOLATION_CUTOFF = "20261124-015258-bc17801-se_receiver_dp"
+ANALOG_ERC_DECK = {
+    "name": "sky130",
+    "content_hash": "sha256:325e3e3961a67f0ea98be5aa5157fff686d63cad5943c2c18bcc8ac5d0f2f1fc",
+}
+ANALOG_ISOLATION_LAYER_IDS = {"dnwell": "64/18", "nwell": "64/20"}
 ANALOG_REPORT_NAMES = (
     "drc-report.json",
     "drc-native-report.json",
@@ -1716,6 +1722,190 @@ VALID_ANALOG_POWER_STATUSES = {"match", "mismatch", "unchecked"}
 
 def _is_count(value) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _check_analog_erc_substrate_isolation(
+    meta: dict, path: Path, hashed: dict[str, str], findings: Findings
+) -> None:
+    name = path.name
+    tag = "analog-layout"
+    erc = (meta.get("stages") or {}).get("erc")
+    if not isinstance(erc, dict):
+        return
+    block = str(meta.get("block") or "")
+    spec_path = f"layout/analog/{block}/erc-supply-spec.json"
+
+    deck = erc.get("deck")
+    if (
+        not isinstance(deck, dict)
+        or not str(deck.get("name") or "").strip()
+        or not str(deck.get("content_hash") or "").strip()
+    ):
+        findings.add(
+            tag,
+            f"{name}: stages.erc.deck must record a verifiable deck name and content_hash",
+        )
+    elif {k: deck.get(k) for k in ANALOG_ERC_DECK} != ANALOG_ERC_DECK:
+        findings.add(
+            tag,
+            f"{name}: stages.erc.deck is {deck!r}, not the pinned SKY130 deck {ANALOG_ERC_DECK!r}",
+        )
+    if erc.get("spec_sha256") != hashed.get(spec_path):
+        findings.add(
+            tag,
+            f"{name}: stages.erc.spec_sha256 ({erc.get('spec_sha256')!r}) does not equal "
+            f"{spec_path}'s hash in provenance.inputs ({hashed.get(spec_path)!r})",
+        )
+    short_checked = erc.get("supply_short_checked")
+    if not isinstance(short_checked, list) or "erc.supply_short.substrate" not in short_checked:
+        findings.add(
+            tag,
+            f"{name}: stages.erc.supply_short_checked must include 'erc.supply_short.substrate' "
+            f"(got {short_checked!r})",
+        )
+    short_inapp = erc.get("supply_short_inapplicable")
+    if short_inapp != []:
+        findings.add(
+            tag,
+            f"{name}: stages.erc.supply_short_inapplicable must be empty (got {short_inapp!r})",
+        )
+    iso = erc.get("isolation_layers")
+    layers = iso.get("layers") if isinstance(iso, dict) else None
+    if (
+        not isinstance(iso, dict)
+        or not isinstance(iso.get("isolation_boxes_declared"), bool)
+        or not isinstance(layers, dict)
+        or not {"dnwell", "nwell"} <= set(layers)
+    ):
+        findings.add(
+            tag,
+            f"{name}: stages.erc.isolation_layers must record measured dnwell and nwell geometry "
+            "and isolation_boxes_declared",
+        )
+    else:
+        for layer_name, layer_id in ANALOG_ISOLATION_LAYER_IDS.items():
+            entry = layers.get(layer_name)
+            if not isinstance(entry, dict) or entry.get("layer") != layer_id:
+                findings.add(
+                    tag,
+                    f"{name}: stages.erc.isolation_layers.layers.{layer_name} must record "
+                    f"layer {layer_id!r} (got {entry!r})",
+                )
+                continue
+            for field in ("shape_count", "merged_polygons"):
+                if not _is_count(entry.get(field)) or entry[field] < 0:
+                    findings.add(
+                        tag,
+                        f"{name}: stages.erc.isolation_layers.layers.{layer_name}.{field} must be "
+                        f"a nonnegative integer (got {entry.get(field)!r})",
+                    )
+            area = entry.get("area_um2")
+            if isinstance(area, bool) or not isinstance(area, (int, float)) or not area >= 0:
+                findings.add(
+                    tag,
+                    f"{name}: stages.erc.isolation_layers.layers.{layer_name}.area_um2 must be "
+                    f"a nonnegative number (got {area!r})",
+                )
+
+    report = load_artifact(meta, "erc-supply-report.json")
+    if report is None:
+        findings.add(tag, f"{name}: erc-supply-report.json is not a readable cited artifact")
+        return
+    cov = report.get("erc_coverage") or {}
+    prov = report.get("provenance") or {}
+    rep_deck = prov.get("deck")
+    rep_deck_summary = (
+        {"name": rep_deck.get("name"), "content_hash": rep_deck.get("content_hash")}
+        if isinstance(rep_deck, dict)
+        else None
+    )
+    ties_checked, ties_skipped, rep_short_checked = _erc_lists(report)
+    rep_short_inapp = [
+        i for i in (cov.get("inapplicable") or [])
+        if isinstance(i, dict) and str(i.get("id", "")).startswith("erc.supply_short")
+    ]
+    if "erc.supply_short.substrate" not in rep_short_checked or rep_short_inapp:
+        findings.add(
+            tag,
+            f"{name}: frozen erc-supply-report.json did not decide substrate isolation "
+            f"(checked={rep_short_checked!r}, inapplicable={rep_short_inapp!r})",
+        )
+    if report.get("erc_status") != "clean" or report.get("erc_finding_count") != 0 or report.get("erc_findings"):
+        findings.add(
+            tag,
+            f"{name}: frozen erc-supply-report.json is not clean "
+            f"(erc_status={report.get('erc_status')!r}, findings={report.get('erc_finding_count')!r})",
+        )
+    expected = {
+        "erc_status": report.get("erc_status"),
+        "erc_finding_count": report.get("erc_finding_count"),
+        "spec_sha256": (prov.get("spec") or {}).get("content_hash"),
+        "deck": rep_deck_summary,
+        "supply_islands": {n.get("name"): n.get("matched_islands") for n in (report.get("nets") or [])},
+        "ties_checked": ties_checked,
+        "ties_skipped": ties_skipped,
+        "supply_short_checked": rep_short_checked,
+        "supply_short_inapplicable": rep_short_inapp,
+        "checked_by_assertion": cov.get("checked_by_assertion") or [],
+        "substrate_bodies": prov.get("substrate_bodies") or [],
+    }
+    for key, value in expected.items():
+        if erc.get(key) != value:
+            findings.add(
+                tag,
+                f"{name}: stages.erc.{key} is {erc.get(key)!r} but erc-supply-report.json says {value!r}",
+            )
+
+
+def _check_analog_curated_lvs_supply(meta: dict, path: Path, findings: Findings) -> None:
+    name = path.name
+    tag = "analog-layout"
+    stages = meta.get("stages") or {}
+    lvs_cur = stages.get("lvs_curated")
+    if not isinstance(lvs_cur, dict):
+        findings.add(tag, f"{name}: stages.lvs_curated is missing; records after the cutoff must carry it")
+        return
+    erc = stages.get("erc") if isinstance(stages.get("erc"), dict) else {}
+    supply_nets = set((erc.get("supply_islands") or {}).keys())
+    power = lvs_cur.get("power_connectivity") if isinstance(lvs_cur.get("power_connectivity"), dict) else {}
+    if power.get("status") not in VALID_ANALOG_POWER_STATUSES:
+        findings.add(
+            tag,
+            f"{name}: stages.lvs_curated.power_connectivity.status {power.get('status')!r} "
+            f"is not one of {sorted(VALID_ANALOG_POWER_STATUSES)}",
+        )
+    elif power["status"] == "unchecked" and not str(power.get("reason", "")).strip():
+        findings.add(tag, f"{name}: stages.lvs_curated.power_connectivity is 'unchecked' with no reason")
+    report = load_artifact(meta, "lvs-curated-report.json")
+    if report is None:
+        findings.add(tag, f"{name}: lvs-curated-report.json is not a readable cited artifact")
+        return
+    rep_power = report.get("power_connectivity") or {}
+    expected_power = {"status": rep_power.get("status"), "reason": rep_power.get("reason")}
+    if power != expected_power:
+        findings.add(
+            tag,
+            f"{name}: stages.lvs_curated.power_connectivity is {power!r} but "
+            f"lvs-curated-report.json says {expected_power!r}",
+        )
+    expected_corr = sorted(
+        (
+            {
+                "layout": row.get("layout"),
+                "reference": row.get("reference"),
+                "pin": bool(row.get("pin")),
+            }
+            for row in (report.get("net_correspondence") or [])
+            if row.get("layout") in supply_nets or row.get("reference") in supply_nets
+        ),
+        key=lambda r: (str(r["layout"]), str(r["reference"])),
+    )
+    if lvs_cur.get("supply_net_correspondence") != expected_corr or len(expected_corr) < len(supply_nets):
+        findings.add(
+            tag,
+            f"{name}: stages.lvs_curated.supply_net_correspondence is "
+            f"{lvs_cur.get('supply_net_correspondence')!r}, expected {expected_corr!r}",
+        )
 
 
 def check_analog_layout(
@@ -1871,6 +2061,10 @@ def check_analog_layout(
                 f"{name}: stages.erc.status is {erc.get('status')!r} with no status_note saying why "
                 "it is not 'clean'",
             )
+        record_id = str(meta.get("record_id") or "")
+        if record_id > ANALOG_SUBSTRATE_ISOLATION_CUTOFF:
+            _check_analog_erc_substrate_isolation(meta, path, hashed, findings)
+            _check_analog_curated_lvs_supply(meta, path, findings)
 
     # 9f. the decks and device models came from the pinned PDK revision (#151).
     pdk = meta.get("provenance", {}).get("pdk")

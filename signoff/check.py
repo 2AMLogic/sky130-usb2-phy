@@ -513,6 +513,11 @@ NATIVE_LEAVES = (
     "se_receiver_dp",
 )
 LVS_ENGINES = {"lvs-report.json": "klayout-runset", "lvs-curated-report.json": "klayout"}
+ERC_DECK = {
+    "name": "sky130",
+    "content_hash": "sha256:325e3e3961a67f0ea98be5aa5157fff686d63cad5943c2c18bcc8ac5d0f2f1fc",
+}
+
 NATIVE_ROLES = {
     "drc-report.json": "drc",
     "erc-supply-report.json": "erc",
@@ -563,6 +568,14 @@ def _native_inputs(envelope: dict, name: str) -> list[tuple[str, str | None, str
             ),
         ]
     layout = envelope.get("file") or {}
+    if name == "erc-supply-report.json":
+        spec_hash = ((envelope.get("provenance") or {}).get("spec") or {}).get(
+            "content_hash"
+        )
+        return [
+            (_repo_rel(layout) or "", prov_hash, "layout"),
+            (_repo_rel(envelope.get("spec") or "") or "", spec_hash, "supply spec"),
+        ]
     return [(_repo_rel(layout) or "", prov_hash, "layout")]
 
 
@@ -649,6 +662,16 @@ def check_native_citations(manifest: dict) -> bool:
             if name in LVS_ENGINES and envelope.get("engine") != LVS_ENGINES[name]:
                 fail(f"{rel}: expected LVS engine {LVS_ENGINES[name]}")
                 bad = True
+            if name == "erc-supply-report.json":
+                deck = (envelope.get("provenance") or {}).get("deck")
+                if not isinstance(deck, dict) or {
+                    k: deck.get(k) for k in ERC_DECK
+                } != ERC_DECK:
+                    fail(
+                        f"{rel}: provenance.deck is {deck!r}, not the pinned SKY130 "
+                        f"deck {ERC_DECK!r}; its isolation verdict earns no credit"
+                    )
+                    bad = True
             pinned = ((envelope.get("provenance") or {}).get("input") or {}).get(
                 "content_hash"
             )
@@ -659,6 +682,9 @@ def check_native_citations(manifest: dict) -> bool:
                 src_path = REPO_ROOT / src
                 if role == "layout" and src != f"layout/analog/{leaf}/{leaf}.gds":
                     fail(f"{rel}: expected the committed layout of {leaf}, got {src!r}")
+                    bad = True
+                if role == "supply spec" and src != f"layout/analog/{leaf}/erc-supply-spec.json":
+                    fail(f"{rel}: expected the committed supply spec of {leaf}, got {src!r}")
                     bad = True
                 if not src or not src_path.is_file():
                     fail(f"{rel}: {role} {src!r} does not exist")
