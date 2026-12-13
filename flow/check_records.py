@@ -1706,6 +1706,11 @@ def find_chain_anomalies(parsed: list[tuple[Path, dict]]) -> list[str]:
 # --------------------------------------------------------------------------
 ANALOG_PDK_PINS = REPO_ROOT / "sim" / "pdk-pins.json"
 ANALOG_SUBSTRATE_ISOLATION_CUTOFF = "20261124-015258-bc17801-se_receiver_dp"
+ANALOG_ERC_DECK = {
+    "name": "sky130",
+    "content_hash": "sha256:325e3e3961a67f0ea98be5aa5157fff686d63cad5943c2c18bcc8ac5d0f2f1fc",
+}
+ANALOG_ISOLATION_LAYER_IDS = {"dnwell": "64/18", "nwell": "64/20"}
 ANALOG_REPORT_NAMES = (
     "drc-report.json",
     "drc-native-report.json",
@@ -1740,6 +1745,11 @@ def _check_analog_erc_substrate_isolation(
             tag,
             f"{name}: stages.erc.deck must record a verifiable deck name and content_hash",
         )
+    elif {k: deck.get(k) for k in ANALOG_ERC_DECK} != ANALOG_ERC_DECK:
+        findings.add(
+            tag,
+            f"{name}: stages.erc.deck is {deck!r}, not the pinned SKY130 deck {ANALOG_ERC_DECK!r}",
+        )
     if erc.get("spec_sha256") != hashed.get(spec_path):
         findings.add(
             tag,
@@ -1772,6 +1782,30 @@ def _check_analog_erc_substrate_isolation(
             f"{name}: stages.erc.isolation_layers must record measured dnwell and nwell geometry "
             "and isolation_boxes_declared",
         )
+    else:
+        for layer_name, layer_id in ANALOG_ISOLATION_LAYER_IDS.items():
+            entry = layers.get(layer_name)
+            if not isinstance(entry, dict) or entry.get("layer") != layer_id:
+                findings.add(
+                    tag,
+                    f"{name}: stages.erc.isolation_layers.layers.{layer_name} must record "
+                    f"layer {layer_id!r} (got {entry!r})",
+                )
+                continue
+            for field in ("shape_count", "merged_polygons"):
+                if not _is_count(entry.get(field)) or entry[field] < 0:
+                    findings.add(
+                        tag,
+                        f"{name}: stages.erc.isolation_layers.layers.{layer_name}.{field} must be "
+                        f"a nonnegative integer (got {entry.get(field)!r})",
+                    )
+            area = entry.get("area_um2")
+            if isinstance(area, bool) or not isinstance(area, (int, float)) or not area >= 0:
+                findings.add(
+                    tag,
+                    f"{name}: stages.erc.isolation_layers.layers.{layer_name}.area_um2 must be "
+                    f"a nonnegative number (got {area!r})",
+                )
 
     report = load_artifact(meta, "erc-supply-report.json")
     if report is None:
@@ -1829,6 +1863,7 @@ def _check_analog_curated_lvs_supply(meta: dict, path: Path, findings: Findings)
     stages = meta.get("stages") or {}
     lvs_cur = stages.get("lvs_curated")
     if not isinstance(lvs_cur, dict):
+        findings.add(tag, f"{name}: stages.lvs_curated is missing; records after the cutoff must carry it")
         return
     erc = stages.get("erc") if isinstance(stages.get("erc"), dict) else {}
     supply_nets = set((erc.get("supply_islands") or {}).keys())

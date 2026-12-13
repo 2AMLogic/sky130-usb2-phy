@@ -355,7 +355,11 @@ and `klayout-tools==0.10.0` fixed:
    isolation credit (`11.analog` grades `unmet / substrate_isolation_undecidable`).
 
 Both controls are automated in `signoff/tests/test_check.py` and
-`flow/tests/test_analog_run_checks.py`.
+`flow/tests/test_analog_erc_isolation.py`. A third control runs `klt erc` with
+`--deck gf180mcu` on the committed driver: it decides isolation and is clean, so
+only the deck identity pin (`provenance.deck` must be the SKY130 deck name and
+content hash, enforced by `erc_findings()`, `flow/check_records.py` and
+`signoff/check.py`) denies it item 11 credit.
 
 ## `differential_driver/` differences
 

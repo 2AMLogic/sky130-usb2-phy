@@ -1440,6 +1440,57 @@ def test_item11_analog_rejects_modified_erc_supply_spec(tree, capsys):
     assert "erc-supply-spec.json changed" in capsys.readouterr().err
 
 
+def _driver_erc_envelope_path(check, root):
+    return root / next(
+        cite["file"]
+        for cite in native_citations(manifest_for(check), "11.analog")
+        if "/analog-layout-differential_driver/" in cite["file"]
+        and cite["file"].endswith("/erc-supply-report.json")
+    )
+
+
+@pytest.mark.parametrize(
+    "deck",
+    [
+        None,
+        {"name": "gf180mcu", "content_hash": "sha256:" + "a" * 64},
+        {"name": "sky130", "content_hash": "sha256:" + "0" * 64},
+    ],
+)
+def test_item11_analog_rejects_erc_envelope_from_a_non_sky130_deck(tree, capsys, deck):
+    check, root = tree
+    path = _driver_erc_envelope_path(check, root)
+    envelope = json.loads(path.read_text())
+    envelope["provenance"]["deck"] = deck
+    path.write_text(json.dumps(envelope))
+    assert not check.check_native_citations(manifest_for(check))
+    assert "not the pinned SKY130 deck" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(shutil.which("klt") is None, reason="klt not on PATH")
+def test_item11_analog_driver_control_gf180mcu_deck_earns_no_credit(tree, capsys):
+    """A real klt run with the wrong PDK family decides isolation and is clean,
+    so only the deck identity gate keeps it from earning item 11."""
+    check, root = tree
+    proc = subprocess.run(
+        [
+            "klt", "erc",
+            "layout/analog/differential_driver/differential_driver.gds",
+            "layout/analog/differential_driver/erc-supply-spec.json",
+            "--top", "differential_driver",
+            "--deck", "gf180mcu", "--pdk", "sky130", "--format", "json",
+        ],
+        check=False, cwd=root, capture_output=True, text=True,
+    )
+    assert proc.returncode == 0, proc.stderr
+    scratch = json.loads(proc.stdout)
+    assert scratch["erc_finding_count"] == 0
+    assert "erc.supply_short.substrate" in scratch["erc_coverage"]["checked"]
+    _driver_erc_envelope_path(check, root).write_text(proc.stdout)
+    assert not check.check_native_citations(manifest_for(check))
+    assert "not the pinned SKY130 deck" in capsys.readouterr().err
+
+
 @pytest.mark.skipif(shutil.which("klt") is None, reason="klt not on PATH")
 def test_grader_grades_the_digital_rows_met_and_leaves_item5_and_unresolved_analog_alone(tree):
     _check, root = tree

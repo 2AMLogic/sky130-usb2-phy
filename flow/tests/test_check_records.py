@@ -1534,6 +1534,59 @@ def test_analog_substrate_isolation_and_curated_lvs_fields_must_match_envelopes(
     assert "analog-layout" in checks_in(mutate_analog(analog_sandbox, mutate))
 
 
+@pytest.mark.parametrize(
+    "mutate,expected",
+    [
+        (
+            lambda m: m["stages"]["erc"]["deck"].update(name="gf180mcu"),
+            "not the pinned SKY130 deck",
+        ),
+        (
+            lambda m: m["stages"]["erc"]["deck"].update(content_hash="sha256:" + "0" * 64),
+            "not the pinned SKY130 deck",
+        ),
+        (
+            lambda m: m["stages"]["erc"]["isolation_layers"].update(layers={"dnwell": None, "nwell": None}),
+            "layers.dnwell must record layer",
+        ),
+        (
+            lambda m: m["stages"]["erc"]["isolation_layers"]["layers"]["nwell"].update(layer="0/0"),
+            "layers.nwell must record layer",
+        ),
+        (
+            lambda m: m["stages"]["erc"]["isolation_layers"]["layers"]["nwell"].update(shape_count=-5),
+            "nwell.shape_count must be a nonnegative integer",
+        ),
+        (
+            lambda m: m["stages"]["erc"]["isolation_layers"]["layers"]["dnwell"].update(merged_polygons=-1),
+            "dnwell.merged_polygons must be a nonnegative integer",
+        ),
+        (
+            lambda m: m["stages"]["erc"]["isolation_layers"]["layers"]["nwell"].update(area_um2=-1),
+            "nwell.area_um2 must be a nonnegative number",
+        ),
+        (
+            lambda m: m["stages"]["erc"]["isolation_layers"]["layers"]["nwell"].pop("area_um2"),
+            "nwell.area_um2 must be a nonnegative number",
+        ),
+        (lambda m: m["stages"].pop("lvs_curated"), "stages.lvs_curated is missing"),
+    ],
+)
+def test_analog_substrate_isolation_record_requirements(analog_sandbox: Path, mutate, expected):
+    findings = mutate_analog(analog_sandbox, mutate)
+    assert any(expected in msg for _, msg in findings.items), findings.items
+
+
+def test_analog_zero_isolation_layer_measurements_are_valid(analog_sandbox: Path):
+    def mutate(m):
+        m["stages"]["erc"]["isolation_layers"]["layers"]["dnwell"].update(
+            shape_count=0, merged_polygons=0, area_um2=0.0
+        )
+
+    findings = mutate_analog(analog_sandbox, mutate)
+    assert not any("isolation_layers" in msg for _, msg in findings.items), findings.items
+
+
 def test_analog_undecidable_frozen_erc_envelope_fails_lint(analog_sandbox: Path, monkeypatch):
     path = max((analog_sandbox / ANALOG_EXPERIMENT / "records").glob("*.md"))
     meta = read_meta(path)
