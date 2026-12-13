@@ -11,12 +11,12 @@ spec files); the generator helpers are shared in `gen_common.py` (see below).
 
 **This directory's frozen records are cited from `signoff/block-manifest.json`.**
 The five layout streams supply item 2 (analog, `met`). The latest frozen DRC,
-curated LVS and supply-ERC reports supply items 3, 4 and 11. The pinned klt
-0.9.2 grader reports `met` for DRC, `unmet / check_failed` for LVS, and
-`unmet / lvs_did_not_pass` for power delivery.
-See the [signoff verdicts](../../signoff/README.md). No layout here
-is post-layout verified (item 7 is not started) and none is matched-layout or
-density closed.
+curated LVS and supply-ERC reports supply items 3, 4 and 11, all three `met`
+under the pinned klt 0.10.0 grader (item 11 moved to `met` in #591 once
+`run_checks_common.py` passed `--deck sky130` alongside `--pdk sky130`).
+See the [signoff verdicts](../../signoff/README.md). Post-layout verification
+for the analog partition (item 7) remains uncited (`unmet / no_evidence`) and
+no leaf is matched-layout or density closed.
 
 Everything is re-derived for sky130 from the committed netlists. A gf180
 placement plan is source evidence for *topology*, never geometry
@@ -274,13 +274,88 @@ Every runset report remains frozen as `lvs-report.json`. All five read
 * Runset LVS matches the leaf reference netlist. `body_verification`
   is `null` for the runset engine, and `power_connectivity` is `unchecked`
   because the extraction is flat transistor-level.
-* `klt erc` reads VDD and VSS as one island each. The well tie is checked from
-  the drawn n-well; the substrate tie is checked from the region *outside* the
-  n-well (`well_complement_of`), an assertion about where substrate is, not a
-  drawn well layer. The overall status is `clean_partial` because the antenna
-  table has no met3 limit: item 11 is graded from the supply findings, not the status.
+* `klt erc` (`--deck sky130 --pdk sky130`) reads each supply as one island,
+  checks both ties, and evaluates `erc.supply_short.substrate` from the
+  `sky130` extraction deck's isolation layers (`dnwell` `64/18` and `nwell`
+  `64/20` with `substrate_isolation_needs_nwell_ring: true`). The well tie is
+  checked from the drawn n-well; the substrate tie is checked from the region
+  *outside* the n-well (`well_complement_of`), an assertion about where
+  substrate is, not a drawn well layer. The overall status is `clean_partial`
+  because the antenna table has no met3 limit: item 11 is graded from the
+  supply findings, not the status.
 * Not done and not claimed: dummy devices, density/fill, antenna closure above
   met2, parasitic extraction, matched-layout analysis, any simulation of the layout.
+
+## Substrate isolation by leaf (item 11)
+
+`layout/analog/run_checks_common.py` drives step 6 with
+`klt erc <gds> <spec> --top <leaf> --deck sky130 --pdk sky130 --format json`
+using the pinned released wheel `klayout-tools==0.10.0` (matching
+`signoff/toolchain.json` and `flow/run_physical_utmi_top.py`). The `sky130`
+deck (`content_hash: sha256:325e3e3961a67f0ea98be5aa5157fff686d63cad5943c2c18bcc8ac5d0f2f1fc`,
+`released: true`) evaluates two isolation layers:
+
+- `dnwell` (`64/18`, `substrate_isolation`): deep n-well isolation islands;
+- `nwell` (`64/20`, `substrate_isolation_needs_nwell_ring: true`): ring closure
+  for any `dnwell` island and the drawn PMOS well body.
+
+No leaf draws `dnwell` (`64/18`), so no `ties[].isolation_boxes` assertion is
+declared or justified (`checked_by_assertion: []`,
+`substrate_continuity: {checked: true, by_assertion: false}` on all five
+leaves). Every leaf has one merged `nwell` (`64/20`) polygon tied to `VDD`
+(or `VPU`) and one native p-substrate body `vsubs` tied to `VSS` via
+`psub_vss`. All five paired curated LVS reports (`lvs-curated-report.json`)
+read `status: match` with both supply pins paired in `net_correspondence`,
+while their separate `power_connectivity.status` remains `unchecked` (subckt-call
+SPICE references carry supply pins in the ordinary compare; `power_connectivity`
+checks signal-only gate-level Verilog; runset `lvs-report.json` also reports
+`power_connectivity: unchecked` because transistor-level extraction has no
+subcircuit power pins).
+
+| Leaf | Record (`klt 0.10.0`) | GDS SHA-256 | Supply spec SHA-256 | `dnwell` (`64/18`) | `nwell` (`64/20`) | `substrate_bodies` | ERC (`erc.supply_short.substrate`) | Curated LVS supply correspondence / `power_connectivity` |
+|---|---|---|---|---|---|---|---|---|
+| `differential_driver` | `20261213-052756-93becd5-differential_driver` | `sha256:14f907e4759507df7f92285e3aa54e95b07c338e4be354ccda39deebf46d6a16` | `sha256:81ac35e82a08df31d1f243fb28576776346ec4e4307dbabb76ee8455a5d13243` | 0 shapes (0.0 µm²) | 1 shape, 1 merged (3952.2496 µm²) | `vsubs` (`psub_vss`), well `412930,47580,691650,61760` (`nwell_vdd`) | checked, clean (0 findings, `VDD=1`, `VSS=1`) | `VDD->VDD`, `VSS->VSS` (`match` 80/80) / `unchecked` |
+| `differential_receiver` | `20261213-052832-93becd5-differential_receiver` | `sha256:d5ff844d9d1957bfb9dadab95fe505174af1122c22966d36aa407a86a53cfbc8` | `sha256:67f6d1e60c51aa8e09c1f49ffd84c88e81ffdff23fddbec5d0f68ee944337782` | 0 shapes (0.0 µm²) | 1 shape, 1 merged (255.8072 µm²) | `vsubs` (`psub_vss`), well `14120,20980,32160,35160` (`nwell_vdd`) | checked, clean (0 findings, `VDD=1`, `VSS=1`) | `VDD->VDD`, `VSS->VSS` (`match` 11/11) / `unchecked` |
+| `dplus_pullup` | `20261213-052843-93becd5-dplus_pullup` | `sha256:389fb5d9de15c0230c48b2c08c1cf29e5649d583a4df389e431c8a050af0b441` | `sha256:f511d308343e2caff35a04ddbee4a2edd865deae430aa7e42167ed2801717964` | 0 shapes (0.0 µm²) | 2 shapes, 1 merged (5939.911 µm²) | `vsubs` (`psub_vss`), well `-200,8310,400080,32060` (`nwell_vpu`) | checked, clean (0 findings, `VPU=1`, `VSS=1`) | `VPU->VPU`, `VSS->VSS` (`match` 20/20) / `unchecked` |
+| `se_receiver_dm` | `20261213-052853-93becd5-se_receiver_dm` | `sha256:67abfd416f3a19df3d671f0a3811c876df8a8a999e822931c3df92460cfc8056` | `sha256:a2a3828b99b65d053b07b4459a19090b4fc3a937c54782e2cd8932a3442cf18f` | 0 shapes (0.0 µm²) | 1 shape, 1 merged (255.8072 µm²) | `vsubs` (`psub_vss`), well `14120,20980,32160,35160` (`nwell_vdd`) | checked, clean (0 findings, `VDD=1`, `VSS=1`) | `VDD->VDD`, `VSS->VSS` (`match` 13/13) / `unchecked` |
+| `se_receiver_dp` | `20261213-052901-93becd5-se_receiver_dp` | `sha256:cd3a3f7a6b7ff8cc582a535d65c261d18fc805cfe5535b9eb785488358f98df2` | `sha256:320d01a13d73e11b632a5874f33ec2909a4d20d240dcdd567bdaf26b2ebc5b0d` | 0 shapes (0.0 µm²) | 1 shape, 1 merged (255.8072 µm²) | `vsubs` (`psub_vss`), well `14120,20980,32160,35160` (`nwell_vdd`) | checked, clean (0 findings, `VDD=1`, `VSS=1`) | `VDD->VDD`, `VSS->VSS` (`match` 13/13) / `unchecked` |
+
+### Driver negative controls (missing or inconsistent isolation input)
+
+Holding `layout/analog/differential_driver/differential_driver.gds`
+(`sha256:14f907e4759507df7f92285e3aa54e95b07c338e4be354ccda39deebf46d6a16`),
+`layout/analog/differential_driver/erc-supply-spec.json`
+(`sha256:81ac35e82a08df31d1f243fb28576776346ec4e4307dbabb76ee8455a5d13243`),
+and `klayout-tools==0.10.0` fixed:
+
+1. **Missing isolation input (`--deck` omitted):**
+   ```bash
+   klt erc layout/analog/differential_driver/differential_driver.gds \
+     layout/analog/differential_driver/erc-supply-spec.json \
+     --top differential_driver --pdk sky130 --format json
+   ```
+   Observed: exit `0`, `erc_status: clean`, `erc_finding_count: 0`,
+   `VDD: 1` island, `VSS: 1` island, `provenance.deck: null`,
+   `erc.supply_short.substrate` absent from `erc_coverage.checked`,
+   `erc_coverage.inapplicable` carries
+   `{"id": "erc.supply_short", "reason": "substrate_isolation_undecidable"}`.
+   Both `run_checks_common.erc_findings()` and `klt signoff --manifest` refuse
+   isolation credit (`11.analog` grades `unmet / substrate_isolation_undecidable`).
+2. **Non-isolating / mismatched deck (`--deck asap7`):**
+   ```bash
+   klt erc layout/analog/differential_driver/differential_driver.gds \
+     layout/analog/differential_driver/erc-supply-spec.json \
+     --top differential_driver --deck asap7 --pdk sky130 --format json
+   ```
+   Observed: exit `0`, `VDD: 1` island, `VSS: 1` island, `erc_finding_count: 0`,
+   `erc.supply_short.substrate` absent from `erc_coverage.checked`,
+   `erc_coverage.inapplicable` carries
+   `{"id": "erc.supply_short", "reason": "substrate_isolation_undecidable", "missing": ["the asap7 deck does not identify substrate isolation islands", ...]}`.
+   Both `run_checks_common.erc_findings()` and `klt signoff --manifest` refuse
+   isolation credit (`11.analog` grades `unmet / substrate_isolation_undecidable`).
+
+Both controls are automated in `signoff/tests/test_check.py` and
+`flow/tests/test_analog_run_checks.py`.
 
 ## `differential_driver/` differences
 

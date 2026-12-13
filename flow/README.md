@@ -158,7 +158,14 @@ the shared rules the lint (`check_analog_layout`) fails a record unless:
   that pin a curated LVS request also freeze the baseline and the comparison
   with MOS fingers combined. Both retain the measured `match` or `mismatch`;
 - every supply net in the ERC report is exactly one island, the ties were
-  actually *checked* (a skipped tie is not a pass), and `erc_finding_count` is 0;
+  actually *checked* (a skipped tie is not a pass), and `erc_finding_count` is 0.
+  Records minted after `ANALOG_SUBSTRATE_ISOLATION_CUTOFF` (#591) must also
+  record a verifiable `stages.erc.deck` (`sky130`), bind `spec_sha256` to
+  `erc-supply-spec.json`, evaluate `erc.supply_short.substrate` with empty
+  `supply_short_inapplicable` (verified against the frozen
+  `erc-supply-report.json`), record the measured `dnwell` (`64/18`) and `nwell`
+  (`64/20`) isolation-layer geometry, and match the frozen curated LVS report's
+  supply-net correspondence and separate `power_connectivity` block;
 - the GDS is the one the generator reproduces, the open_pdks revision is accepted by
   `sim/pdk-pins.json`, and the frozen report copies match their hashes;
 - `design.anchors_design_claim` is `false`: one leaf does not anchor a block claim.

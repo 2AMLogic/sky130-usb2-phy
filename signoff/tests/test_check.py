@@ -1432,15 +1432,89 @@ def test_item5_digital_cannot_be_cited_while_timing_is_ineligible(tree, capsys):
     assert "item_5_eligible" in capsys.readouterr().err
 
 
-@pytest.mark.skipif(shutil.which("klt") is None, reason="klt not on PATH")
-def test_grader_grades_the_digital_rows_met_and_leaves_analog_and_item5_alone(tree):
+def test_item11_analog_rejects_modified_erc_supply_spec(tree, capsys):
     check, root = tree
+    spec = root / "layout/analog/differential_driver/erc-supply-spec.json"
+    spec.write_text(spec.read_text() + " ")
+    assert not check.check_native_citations(manifest_for(check))
+    assert "erc-supply-spec.json changed" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(shutil.which("klt") is None, reason="klt not on PATH")
+def test_grader_grades_the_digital_rows_met_and_leaves_item5_and_unresolved_analog_alone(tree):
+    _check, root = tree
     report = grade(root)
     rows = {(i["id"], i["partition"]): i for i in report["items"] if i["tier"] == "T1"}
     for item in (3, 4, 11):
         assert rows[(item, "digital")]["status"] == "met", rows[(item, "digital")]
+    assert rows[(7, "digital")]["status"] == "met", rows[(7, "digital")]
+    assert rows[(11, "analog")]["status"] == "met", rows[(11, "analog")]
+    assert rows[(11, "analog")]["members_covered"] == 5
+    assert rows[(11, "analog")]["members_total"] == 5
+    for citation in rows[(11, "analog")]["citations"]:
+        pd = citation["power_delivery"]
+        assert pd["substrate_continuity"] == {"checked": True, "by_assertion": False}
+        assert pd["power_connectivity_status"] == "unchecked"
     assert rows[(5, "digital")]["status"] == "unmet"
-    assert rows[(11, "analog")]["status"] == "unmet"
+    assert rows[(5, "analog")]["status"] == "unmet"
+    assert rows[(6, "analog")]["status"] == "unmet"
+    assert rows[(7, "analog")]["status"] == "unmet"
+    assert report["tier"] is None
+
+
+@pytest.mark.skipif(shutil.which("klt") is None, reason="klt not on PATH")
+@pytest.mark.parametrize(
+    "extra_args",
+    [
+        [],
+        ["--deck", "asap7"],
+    ],
+)
+def test_item11_analog_driver_control_missing_or_non_isolating_deck_earns_no_credit(tree, extra_args):
+    check, root = tree
+    proc = subprocess.run(
+        [
+            "klt",
+            "erc",
+            "layout/analog/differential_driver/differential_driver.gds",
+            "layout/analog/differential_driver/erc-supply-spec.json",
+            "--top",
+            "differential_driver",
+            *extra_args,
+            "--pdk",
+            "sky130",
+            "--format",
+            "json",
+        ],
+        check=False,
+        cwd=root,
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 0, proc.stderr
+    scratch = json.loads(proc.stdout)
+    assert {n["name"]: n["matched_islands"] for n in scratch["nets"]} == {"VDD": 1, "VSS": 1}
+    assert scratch["erc_finding_count"] == 0
+    assert "erc.supply_short.substrate" not in scratch["erc_coverage"]["checked"]
+    assert any(
+        entry.get("id") == "erc.supply_short"
+        and entry.get("reason") == "substrate_isolation_undecidable"
+        for entry in scratch["erc_coverage"]["inapplicable"]
+    )
+    driver_erc = next(
+        cite["file"]
+        for cite in native_citations(manifest_for(check), "11.analog")
+        if "/analog-layout-differential_driver/" in cite["file"]
+        and cite["file"].endswith("/erc-supply-report.json")
+    )
+    (root / driver_erc).write_text(proc.stdout)
+    report = grade(root)
+    row = next(
+        i for i in report["items"] if i["tier"] == "T1" and i["id"] == 11 and i["partition"] == "analog"
+    )
+    assert row["status"] == "unmet"
+    assert row["reason"] == "substrate_isolation_undecidable"
+    assert driver_erc in row["detail"]["failed_citations"]
 
 
 # --- item 7 digital: the SDF-annotated post-layout regression (issue #209) ---
