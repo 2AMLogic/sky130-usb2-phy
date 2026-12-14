@@ -11,6 +11,14 @@ by the Guide triage agent. Newest entries first.
 
 ## Entries
 
+### 2026-12-13
+
+- **PR #595**: feat(analog): decide sky130 substrate isolation in five leaf ERC runs
+- **PR #594**: refactor(layout): derive analog LVS reference from native request
+- **PR #588**: chore(loom): resync installed Loom to v0.20.125
+- **Issue #592** (closed): Derive the analog LVS record reference from the native request
+- **Issue #591** (closed): T1 item 11 — make analog substrate isolation decidable on the five leaf cells
+
 ### 2026-12-11
 
 - **PR #586**: refactor(flow): derive corner lint coverage from request schemas
