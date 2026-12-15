@@ -1370,6 +1370,27 @@ def test_a_non_string_manifest_path_fails_rather_than_raising(tree, capsys):
     assert "unreadable or inconsistent" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("entry", ["yield", "samples"])
+def test_a_duplicated_store_entry_fails_only_the_citation_that_names_it(tree, capsys, entry):
+    """Each citation still looks its own entries up by exact name in the
+    shared list: an entry named twice resolves to nothing, as before, and
+    fails the citation that names it on its existing diagnostic while the
+    campaign's other citation passes."""
+    check, root = tree
+    first, second, manifest = _campaign_pair(check, root)
+    entries = json.loads(manifest.read_text())["entries"]
+    name = second["artifact_member"]
+    if entry == "yield":
+        name = name[: -len(".samples.json")] + ".yield.json"
+    entries.append(next(e for e in entries if e["name"] == name))
+    manifest.write_text(json.dumps({"schema_version": 1, "entries": entries}))
+    assert not check.check_item6_analog(_manifest(root), root)
+    err = capsys.readouterr().err
+    assert err.count("FAIL ") == 1
+    assert f"{second['artifact_manifest']}#{second['artifact_member']}" in err
+    assert "unreadable or inconsistent" in err
+
+
 def test_an_item6_pin_comes_from_the_manifest_that_verified_the_report(tree, monkeypatch):
     """Both entries a store-pinned citation resolves come off one read of
     the manifest. Read twice, a manifest replaced between the reads -- here
