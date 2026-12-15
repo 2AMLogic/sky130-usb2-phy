@@ -21,6 +21,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -251,6 +252,56 @@ def test_unregistered_new_record_fails(sandbox: Path):
     assert any(
         "absent from MANIFEST.sha256" in message for _, message in findings.items
     ), findings.items
+
+
+# --------------------------------------------------------------------------
+# Condition 2 -- one read per record serves both the manifest and the parser
+# --------------------------------------------------------------------------
+def test_record_is_read_once_for_manifest_and_metadata(
+    sandbox: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """The manifest digest and the parsed metadata come from the same read.
+
+    The target is rewritten on disk right after its first open, so a second
+    open would hand the linter bytes that fail both checks: the scan must open
+    it once and derive both results from those first bytes.
+    """
+    target = standing_record(sandbox)
+    rewritten = target.read_bytes().replace(b"<!-- record-meta", b"<!-- record-meta-gone")
+    real_open = Path.open
+    opens: list[Path] = []
+
+    def open_then_rewrite(self: Path, *args, **kwargs):
+        handle = real_open(self, *args, **kwargs)
+        if self == target:
+            opens.append(self)
+            if len(opens) == 1:
+                replacement = target.with_name(target.name + ".rewritten")
+                replacement.write_bytes(rewritten)
+                os.replace(replacement, target)
+        return handle
+
+    monkeypatch.setattr(Path, "open", open_then_rewrite)
+    code, findings = run_lint(sandbox)
+    assert len(opens) == 1, "the scan opened the record more than once"
+    assert code == 0, findings.items
+
+
+def test_read_record_hands_the_parser_what_read_text_would(tmp_path: Path):
+    """One read yields universal-newline text for the parser and a raw-byte digest."""
+    data = b'<!-- record-meta\r\n{"record_id": "x"}\r\n-->\rlone cr\rcrlf\n'
+    path = tmp_path / "crlf.md"
+    path.write_bytes(data)
+
+    text, digest = check_records.read_record(path)
+
+    assert text == path.read_text(encoding="utf-8") == (
+        '<!-- record-meta\n{"record_id": "x"}\n-->\nlone cr\ncrlf\n'
+    )
+    assert check_records.extract_record_meta(text, path, check_records.Findings()) == {
+        "record_id": "x"
+    }
+    assert digest == sha256_bytes(data)
 
 
 # --------------------------------------------------------------------------
@@ -1397,8 +1448,9 @@ def test_utmi_top_experiment_requires_its_request(synth_sandbox: Path):
 def test_stub_experiment_manifest_is_untouched_by_the_new_experiment():
     """The stub's append-only evidence must verify exactly as committed."""
     records = FLOW_DIR / "smoke-utmi_stub" / "records"
+    digests = {p.name: check_records.sha256_file(p) for p in sorted(records.glob("*.md"))}
     findings = check_records.Findings()
-    check_records.check_append_only_manifest(records, sorted(records.glob("*.md")), findings)
+    check_records.check_append_only_manifest(records, digests, findings)
     assert not findings.items
 
 
