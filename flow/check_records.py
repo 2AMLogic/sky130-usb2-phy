@@ -1072,14 +1072,28 @@ def record_is_superseded(meta: dict, superseded: set[str] | None) -> bool:
 
 
 def check_freshness(
-    meta: dict, path: Path, findings: Findings, superseded: set[str] | None = None
+    meta: dict,
+    path: Path,
+    findings: Findings,
+    superseded: set[str] | None = None,
+    *,
+    keep=None,
+    kept=None,
 ) -> None:
+    """Rule 4: every provenance input of a standing record still hashes to its pin.
+
+    A path in `keep` is read whole, its digest taken from those bytes, and they
+    are handed back as `kept[path]` (`check_hashed_entries`), so a later rule
+    that parses that input sees the very bytes the freshness digest came from,
+    never a second read (issue #709). A superseded record is not hashed at
+    all, so nothing is retained for it.
+    """
     if record_is_superseded(meta, superseded):
         return
     inputs = meta.get("provenance", {}).get("inputs")
     if not isinstance(inputs, list):
         return
-    check_hashed_entries(inputs, path.name, "inputs", "freshness", findings)
+    check_hashed_entries(inputs, path.name, "inputs", "freshness", findings, keep=keep, kept=kept)
 
 
 # --------------------------------------------------------------------------
@@ -2669,6 +2683,7 @@ def check_postlayout(
     *,
     by_filename: dict[str, dict],
     is_superseded: bool = False,
+    retained: dict[str, bytes] | None = None,
 ) -> None:
     """Hold a `postlayout-verification` record to its own committed envelopes.
 
@@ -2680,7 +2695,13 @@ def check_postlayout(
     opened once per record: the bytes the provenance digest was taken from are
     the ones parsed for the comparison (issue #686). The committed SDF is the
     same: the coverage below is re-derived from the bytes its artifact digest
-    came from, never from a second read (issue #703). Beyond that it refuses:
+    came from, never from a second read (issue #703). So is the as-built
+    netlist: the coverage is decoded from the bytes the freshness pass
+    digested for this record, which `retained` hands over (issue #709). Only a
+    netlist freshness did not retain -- the record does not cite it, or the
+    record is superseded, which freshness skips -- is read from disk, and for
+    a superseded record only behind the coverage guard below. Beyond that it
+    refuses:
 
     - a record that declines the design claim, names another top, or hashes a
       GDS, DEF or as-built netlist that is not what the `physical` record it
@@ -2814,7 +2835,7 @@ def check_postlayout(
             "lint re-hashes against the envelopes",
         )
     replaced = set()
-    kept: dict[str, bytes] = {}
+    kept: dict[str, bytes] = dict(retained or {})
     spef_rel, sdf_rel = POSTLAYOUT_LAYOUT_OUTPUTS
     if isinstance(artifacts, list):
         replaced = check_hashed_entries(
@@ -2985,7 +3006,8 @@ def check_postlayout(
         # Re-derive coverage only from the bytes this run actually used.
         try:
             derived = clock_domain_coverage(
-                netlist_path.read_text(encoding="utf-8"), retained_text(sdf_rel, sdf_path, kept)
+                retained_text(PHYSICAL_LAYOUT_COPIES[2], netlist_path, kept),
+                retained_text(sdf_rel, sdf_path, kept),
             )
         except Exception as exc:  # the driver's StageError: an unattributable clock net
             derived = None
@@ -3396,7 +3418,10 @@ def lint_experiment(
             )
         check_required_fields(meta, path, findings)
         check_corner_matrix(meta, path, committed, findings)
-        check_freshness(meta, path, findings, superseded)
+        retained: dict[str, bytes] = {}
+        check_freshness(
+            meta, path, findings, superseded, keep=(PHYSICAL_LAYOUT_COPIES[2],), kept=retained
+        )
         check_timing_gate(meta, path, findings)
         check_power_connectivity(meta, path, findings, superseded)
         check_drc_deck(meta, path, coverage, findings)
@@ -3404,7 +3429,14 @@ def lint_experiment(
         check_analog_layout(meta, path, findings, superseded)
         is_superseded = record_is_superseded(meta, superseded)
         check_physical(meta, path, findings, is_superseded=is_superseded)
-        check_postlayout(meta, path, findings, by_filename=by_filename, is_superseded=is_superseded)
+        check_postlayout(
+            meta,
+            path,
+            findings,
+            by_filename=by_filename,
+            is_superseded=is_superseded,
+            retained=retained,
+        )
     return len(record_paths)
 
 
