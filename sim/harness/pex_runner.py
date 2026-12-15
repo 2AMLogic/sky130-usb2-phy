@@ -1,7 +1,8 @@
 """Shared post-layout (klt pex) runner for the leaf benches.
 
-Each entry point supplies its leaf, deck, DUT shim and committed schematic
-reference. The differential driver supplies two requests in one bench directory.
+Each entry point supplies its leaf and committed schematic reference. The
+request names the deck, whose direct includes identify the files to freeze.
+The differential driver supplies two requests in one bench directory.
 Each run submits its request against the committed leaf GDS, checks the
 schematic leg against the reference, grades the extracted leg where the bench
 supplies an evaluator, and stages evidence for sim/run_store_evidence.py.
@@ -84,8 +85,6 @@ class Bench:
 
     leaf: str               # klt pex --top and the layout/analog/<leaf>/ GDS dir
     bench: str              # sim/<bench> directory; also the run_store_evidence name
-    deck: str               # testbench/<deck>, the bench-body netlist
-    shim: str               # testbench/<shim>, the pin-order schematic-leg DUT shim
     reference_report: Path  # this leaf's committed schematic record (raw report)
     grade_extracted: Callable[[Bench, dict, dict], dict] | None = None
     summarize: Callable[[dict], Iterable[str]] | None = None
@@ -109,12 +108,6 @@ class Bench:
     def tb(self, repo: Path = REPO) -> Path:
         return self.bench_dir(repo) / "testbench" / f"tb{self.suffix}.json"
 
-    def deck_path(self, repo: Path = REPO) -> Path:
-        return self.bench_dir(repo) / "testbench" / self.deck
-
-    def shim_path(self, repo: Path = REPO) -> Path:
-        return self.bench_dir(repo) / "testbench" / self.shim
-
 
 def head_sha(repo: Path = REPO) -> str:
     return subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=repo,
@@ -122,24 +115,38 @@ def head_sha(repo: Path = REPO) -> str:
 
 
 def deck_includes(deck: Path) -> list[str]:
-    """The deck's `.include` targets, in order, as named (relative to the testbench dir)."""
+    """Direct SPICE include targets, in deck order and relative to the deck."""
     out = []
     for line in deck.read_text().splitlines():
-        parts = line.split()
-        if len(parts) == 2 and parts[0].lower() == ".include":
-            out.append(line.split(None, 1)[1].strip().strip('"'))
+        parts = line.strip().split(maxsplit=1)
+        if len(parts) == 2 and parts[0].lower() in (".include", ".inc"):
+            target = parts[1]
+            if target[0] in ('"', "'") and target[-1] == target[0]:
+                target = target[1:-1]
+            out.append(target)
     return out
 
 
-def write_snapshot(cfg: Bench, rid: str, repo: Path = REPO) -> Path:
-    """Freeze the netlist as submitted into this bench's netlist-snapshots/<rid>.spice
-    (append-only)."""
-    snap = cfg.bench_dir(repo) / "netlist-snapshots" / f"{rid}.spice"
-    if snap.exists():
-        raise FileExistsError(f"{snap} exists; evidence is append-only")
+def stage_input(base: Path, name: Path, stage: Path) -> Path:
+    """Copy one testbench input to its corresponding path in the evidence directory."""
+    dest = stage / name
+    if not dest.resolve().is_relative_to(stage.resolve()):
+        raise ValueError(f"testbench input {name} falls outside the stage directory")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes((base / name).read_bytes())
+    return dest
+
+
+def write_snapshot(bench_dir: Path, rid: str, deck: Path, includes: list[str]) -> Path:
+    """Freeze the staged deck and its direct includes in an append-only snapshot."""
+    snap = bench_dir / "netlist-snapshots" / f"{rid}.spice"
+    body = snapshot_body(deck.parent, deck.name, includes)
     snap.parent.mkdir(parents=True, exist_ok=True)
-    deck = cfg.deck_path(repo)
-    snap.write_bytes(snapshot_body(deck.parent, cfg.deck, deck_includes(deck)))
+    try:
+        with snap.open("xb") as stream:
+            stream.write(body)
+    except FileExistsError as exc:
+        raise FileExistsError(f"{snap} exists; evidence is append-only") from exc
     return snap
 
 
@@ -221,7 +228,9 @@ def run_bench(cfg: Bench, args: argparse.Namespace, repo: Path) -> int:
               file=sys.stderr)
     envelope = json.loads(envelope_path.read_text())
 
-    tb = json.loads(cfg.tb(repo).read_text())
+    request = cfg.tb(repo)
+    staged_request = stage_input(request.parent, Path(request.name), stage)
+    tb = json.loads(staged_request.read_text())
     ok, rows = pex_equivalence.check_equivalence(envelope, tb,
                                                  json.loads(cfg.reference_report.read_text()),
                                                  require_pass_status=not cfg.check_nonzero_envelope)
@@ -231,10 +240,13 @@ def run_bench(cfg: Bench, args: argparse.Namespace, repo: Path) -> int:
     grading = None if cfg.grade_extracted is None else cfg.grade_extracted(cfg, envelope, tb)
     if grading is not None:
         (stage / "grading.json").write_text(json.dumps(grading, indent=1) + "\n")
-    for f in (cfg.tb(repo), cfg.deck_path(repo), cfg.shim_path(repo)):
-        (stage / f.name).write_bytes(f.read_bytes())
+    netlist = Path(tb["netlist"])
+    deck = stage_input(request.parent, netlist, stage)
+    includes = deck_includes(deck)
+    for name in includes:
+        stage_input(request.parent, netlist.parent / name, stage)
     try:
-        write_snapshot(cfg, rid, repo)
+        write_snapshot(cfg.bench_dir(repo), rid, deck, includes)
     except FileExistsError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 4

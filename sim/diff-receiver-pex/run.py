@@ -13,8 +13,6 @@ run writes equivalence.json only. The per-leaf facts this bench owns:
 - request: testbench/tb.json, the sensitivity bench re-run at tt_27c_3.30v and
   at sf_100c_3.00v, the binding corner of the committed 45-point schematic
   record (18 measurements x 3 common-mode points -> 36 equivalence rows)
-- deck: testbench/diff_receiver_pex_tb.spice; pin-order DUT shim:
-  testbench/differential_receiver_pex_dut.spice
 - committed schematic reference: sim/diff-receiver-sensitivity/corners/
   20261020-172719-ca4a45a/report.json
 
@@ -36,8 +34,6 @@ from harness.pex_runner import Bench, main  # noqa: E402
 BENCH = Bench(
     leaf="differential_receiver",
     bench="diff-receiver-pex",
-    deck="diff_receiver_pex_tb.spice",
-    shim="differential_receiver_pex_dut.spice",
     reference_report=REPO / "sim/diff-receiver-sensitivity/corners/20261020-172719-ca4a45a/report.json",
 )
 

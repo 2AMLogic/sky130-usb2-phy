@@ -29,6 +29,7 @@ import datetime
 import importlib.util
 import json
 import math
+import shutil
 import sys
 import types
 from pathlib import Path
@@ -177,9 +178,7 @@ def scratch_repo(tmp_path, cfg):
     """A scratch repo shaped for one bench: its committed testbench bytes at their
     real relative paths, so `main(..., repo=scratch)` never writes into this tree."""
     tb_dir = tmp_path / "repo" / "sim" / cfg.bench / "testbench"
-    tb_dir.mkdir(parents=True)
-    for f in (cfg.tb(), cfg.deck_path(), cfg.shim_path()):
-        (tb_dir / f.name).write_bytes(f.read_bytes())
+    shutil.copytree(cfg.tb().parent, tb_dir)
     return tmp_path / "repo"
 
 
@@ -191,11 +190,16 @@ def committed_snapshot(cfg):
     return snaps[-1]
 
 
+def requested_deck(cfg, repo=pex_runner.REPO):
+    request = cfg.tb(repo)
+    return request.parent / json.loads(request.read_text())["netlist"]
+
+
 def composed_snapshot(cfg, repo):
     """The bytes the shared runner must freeze for this bench in `repo`: the deck,
     then each in-deck include inlined behind its banner."""
-    deck = cfg.deck_path(repo)
-    return runner.snapshot_body(deck.parent, cfg.deck, pex_runner.deck_includes(deck))
+    deck = requested_deck(cfg, repo)
+    return runner.snapshot_body(deck.parent, deck.name, pex_runner.deck_includes(deck))
 
 
 def invoke(cfg, argv, repo):
@@ -219,7 +223,9 @@ def test_each_entry_point_owns_its_leaf_facts(bench):
     cfg, facts = cfg_of(bench), FACTS[bench]
     assert cfg.bench + cfg.suffix == bench and cfg.leaf == facts["leaf"]
     assert cfg.gds().is_file() and cfg.leaf in str(cfg.gds())
-    assert cfg.tb().is_file() and cfg.deck_path().is_file() and cfg.shim_path().is_file()
+    deck = requested_deck(cfg)
+    shim, = pex_runner.deck_includes(deck)
+    assert cfg.tb().is_file() and deck.is_file() and (deck.parent / shim).is_file()
     reference = {"static": "driver-static", "sq": "driver-signal-quality"}.get(
         cfg.variant, bench.removesuffix("-pex"))
     assert cfg.reference_report.is_file()
@@ -233,8 +239,9 @@ def test_each_entry_point_owns_its_leaf_facts(bench):
 def test_bench_configs_cover_five_distinct_leaves():
     benches = list(CONFIGS.values())
     assert len({p.leaf for p in benches}) == len({p.bench for p in benches}) == 5
-    assert len({p.shim for p in benches}) == 5
-    assert len({p.deck for p in benches}) == len({p.reference_report for p in benches}) == 6
+    decks = {requested_deck(p) for p in benches}
+    assert len({deck.parent / inc for deck in decks for inc in pex_runner.deck_includes(deck)}) == 5
+    assert len(decks) == len({p.reference_report for p in benches}) == 6
     assert {p.polarity for p in benches if p.polarity} == {"D+", "D-"}
     # the differential receiver and driver grade nothing (equivalence.json alone); the
     # receivers share one evaluator, the pull-up brings its own
@@ -299,8 +306,37 @@ def test_matching_leg_grades_and_freezes_under_the_own_bench(tmp_path, monkeypat
     assert snap.read_bytes() == composed_snapshot(cfg, scratch)
     if bench in COMPOSED:
         assert snap.read_bytes() == committed_snapshot(cfg).read_bytes()
-    for f in (cfg.tb(scratch), cfg.deck_path(scratch), cfg.shim_path(scratch)):
+    deck = requested_deck(cfg, scratch)
+    for f in (cfg.tb(scratch), deck, *(deck.parent / inc for inc in pex_runner.deck_includes(deck))):
         assert (stage / f.name).read_bytes() == f.read_bytes()
+
+
+def test_staging_and_snapshot_follow_the_requested_deck_and_its_includes(tmp_path, monkeypatch):
+    cfg = cfg_of("diff-receiver-pex")
+    scratch = scratch_repo(tmp_path, cfg)
+    request = cfg.tb(scratch)
+    tb = json.loads(request.read_text())
+    old_deck = request.parent / tb["netlist"]
+    old_shim = request.parent / "differential_receiver_pex_dut.spice"
+
+    tb["netlist"] = "revised/receiver.spice"
+    request.write_text(json.dumps(tb))
+    deck = request.parent / tb["netlist"]
+    deck.parent.mkdir()
+    shim = deck.parent / "revised dut.spice"
+    shim.write_bytes(b"* revised DUT\n" + old_shim.read_bytes())
+    deck.write_bytes(old_deck.read_bytes().replace(old_shim.name.encode(), shim.name.encode()))
+
+    fake_klt(monkeypatch, envelope_from_reference(cfg))
+    freeze_clock(monkeypatch)
+    stage = tmp_path / "work" / RID
+    assert invoke(cfg, ["--stage-dir", str(stage.parent)], scratch) == 0
+    for path in (request, deck, shim):
+        assert (stage / path.relative_to(request.parent)).read_bytes() == path.read_bytes()
+    assert not (stage / old_deck.name).exists() and not (stage / old_shim.name).exists()
+    snap = cfg.bench_dir(scratch) / "netlist-snapshots" / f"{RID}.spice"
+    assert snap.read_bytes() == (deck.read_bytes() + b"\n* ---- included: revised dut.spice ----\n"
+                                 + shim.read_bytes())
 
 
 @pytest.mark.parametrize("bench", list(FACTS))
@@ -610,11 +646,14 @@ def test_second_write_of_the_same_run_id_is_refused(tmp_path, monkeypatch, bench
     cfg = cfg_of(bench)
     scratch = scratch_repo(tmp_path, cfg)
     composed = composed_snapshot(cfg, scratch)
-    snap = pex_runner.write_snapshot(cfg, RID + cfg.suffix, scratch)
-    assert snap == cfg.bench_dir(scratch) / "netlist-snapshots" / f"{RID}{cfg.suffix}.spice"
+    deck = requested_deck(cfg, scratch)
+    includes = pex_runner.deck_includes(deck)
+    bench_dir, rid = cfg.bench_dir(scratch), RID + cfg.suffix
+    snap = pex_runner.write_snapshot(bench_dir, rid, deck, includes)
+    assert snap == bench_dir / "netlist-snapshots" / f"{rid}.spice"
     assert snap.read_bytes() == composed
     with pytest.raises(FileExistsError, match="append-only"):
-        pex_runner.write_snapshot(cfg, RID + cfg.suffix, scratch)
+        pex_runner.write_snapshot(bench_dir, rid, deck, includes)
     assert snap.read_bytes() == composed
     fake_klt(monkeypatch, envelope_from_reference(cfg))
     freeze_clock(monkeypatch)
