@@ -24,6 +24,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from conftest import pex_envelope
 
 SIM = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SIM))
@@ -48,19 +49,6 @@ BENCHES = {
     "dplus-pullup-pex": (PU_REFERENCE, "fs_hl/3.000V/100C", 26, "sf/3.000V/100C"),
     "diff-receiver-pex": (DIFF_REFERENCE, "sf/3.000V/100C", 18, "ff/3.000V/-40C"),
 }
-
-
-def envelope_from(reference, corners, measurements, status="pass"):
-    """A synthetic klt pex envelope whose schematic leg lifts (corner, measurement)
-    values verbatim from the committed reference -- the hermit probe's shape."""
-    values = {(c["corner_id"], m["name"]): m["value"]
-              for c in reference["corners"] for m in c["measurements"]}
-    delta = [{"corner_id": cid, "spec_row": name,
-              "schematic_value": values[(cid, name)],
-              "extracted_value": values[(cid, name)], "status": "pass"}
-             for cid in corners for name in measurements]
-    return {"status": status, "corner_count": len(corners), "delta": delta,
-            "passed": len(delta), "failed": 0, "errored": 0}
 
 
 def test_unit_corner_id_matches_the_report_spelling():
@@ -99,7 +87,7 @@ def test_extracted_corners_follow_the_request_in_order(bench):
     tb = json.loads((SIM / bench / "testbench/tb.json").read_text())
     names = [m["name"] for m in tb["measurements"]]
     committed = pex_equivalence.committed_values(reference)
-    env = envelope_from(reference, [binding, "tt/3.300V/27C"], names)  # delta: binding first
+    env = pex_envelope(reference, [binding, "tt/3.300V/27C"], names)  # delta: binding first
     for r in env["delta"]:
         r["extracted_value"] = r["schematic_value"] + 0.5
     corners = list(pex_equivalence.extracted_corners(env, tb))
@@ -124,7 +112,7 @@ def test_extracted_corners_grade_view_of_missing_duplicate_and_unrequested_rows(
     tb = json.loads((DP_PEX / "testbench/tb.json").read_text())
     names = [m["name"] for m in tb["measurements"]]
     tt, binding, unrequested = "tt/3.300V/27C", "ff_lh/3.000V/100C", "ff_ll/3.000V/100C"
-    env = envelope_from(DP_REFERENCE, [tt, binding], names)
+    env = pex_envelope(DP_REFERENCE, [tt, binding], names)
     committed = pex_equivalence.committed_values(DP_REFERENCE)
 
     def row(cid, name):
@@ -171,7 +159,7 @@ def test_reference_values_reproduce_equivalence(bench):
     reference, binding, n_meas, _ = BENCHES[bench]
     tb = json.loads((SIM / bench / "testbench/tb.json").read_text())
     names = [m["name"] for m in tb["measurements"]]
-    env = envelope_from(reference, ["tt/3.300V/27C", binding], names)
+    env = pex_envelope(reference, ["tt/3.300V/27C", binding], names)
     ok, rows = pex_equivalence.check_equivalence(env, tb, reference)
     assert ok, [r for r in rows if r["verdict"] != "ok"]
     assert len(rows) == 2 * n_meas and all(r["verdict"] == "ok" and r["rel_dev"] == 0 for r in rows)
@@ -187,7 +175,7 @@ def test_a_row_set_with_the_binding_corner_missing_fails(bench):
     reference, _, n_meas, unrequested = BENCHES[bench]
     tb = json.loads((SIM / bench / "testbench/tb.json").read_text())
     names = [m["name"] for m in tb["measurements"]]
-    env = envelope_from(reference, ["tt/3.300V/27C", unrequested], names)
+    env = pex_envelope(reference, ["tt/3.300V/27C", unrequested], names)
     assert len(env["delta"]) == 2 * n_meas  # the only thing a count-only gate checks
     committed = pex_equivalence.committed_values(reference)
     assert all(r["schematic_value"] == committed[(r["corner_id"], r["spec_row"])]
@@ -202,7 +190,7 @@ def test_a_row_set_with_the_binding_corner_missing_fails(bench):
 def test_duplicate_row_fails():
     tb = json.loads((DP_PEX / "testbench/tb.json").read_text())
     names = [m["name"] for m in tb["measurements"]]
-    env = envelope_from(DP_REFERENCE, ["tt/3.300V/27C", "ff_lh/3.000V/100C"], names)
+    env = pex_envelope(DP_REFERENCE, ["tt/3.300V/27C", "ff_lh/3.000V/100C"], names)
     env["delta"].append(dict(env["delta"][0]))
     ok, rows = pex_equivalence.check_equivalence(env, tb, DP_REFERENCE)
     assert not ok and any(r["verdict"] == "duplicate delta row" for r in rows)
@@ -211,7 +199,7 @@ def test_duplicate_row_fails():
 def test_non_finite_value_fails():
     tb = json.loads((DP_PEX / "testbench/tb.json").read_text())
     names = [m["name"] for m in tb["measurements"]]
-    env = envelope_from(DP_REFERENCE, ["tt/3.300V/27C", "ff_lh/3.000V/100C"], names)
+    env = pex_envelope(DP_REFERENCE, ["tt/3.300V/27C", "ff_lh/3.000V/100C"], names)
     env["delta"][3]["schematic_value"] = float("inf")
     env["delta"][4]["schematic_value"] = None
     ok, rows = pex_equivalence.check_equivalence(env, tb, DP_REFERENCE)
@@ -221,7 +209,7 @@ def test_non_finite_value_fails():
 def test_drifted_value_fails_within_tolerance_rules():
     tb = json.loads((DP_PEX / "testbench/tb.json").read_text())
     names = [m["name"] for m in tb["measurements"]]
-    env = envelope_from(DP_REFERENCE, ["tt/3.300V/27C", "ff_lh/3.000V/100C"], names)
+    env = pex_envelope(DP_REFERENCE, ["tt/3.300V/27C", "ff_lh/3.000V/100C"], names)
     env["delta"][0]["schematic_value"] *= 1 + 5e-4  # far above the 1e-6 gate
     ok, rows = pex_equivalence.check_equivalence(env, tb, DP_REFERENCE)
     assert not ok and any(r["verdict"] == "MISMATCH" for r in rows)
@@ -230,6 +218,6 @@ def test_drifted_value_fails_within_tolerance_rules():
 def test_envelope_status_must_be_pass():
     tb = json.loads((DP_PEX / "testbench/tb.json").read_text())
     names = [m["name"] for m in tb["measurements"]]
-    env = envelope_from(DP_REFERENCE, ["tt/3.300V/27C", "ff_lh/3.000V/100C"], names, status="error")
+    env = pex_envelope(DP_REFERENCE, ["tt/3.300V/27C", "ff_lh/3.000V/100C"], names, status="error")
     ok, rows = pex_equivalence.check_equivalence(env, tb, DP_REFERENCE)
     assert not ok and any("envelope status" in r["verdict"] for r in rows)
