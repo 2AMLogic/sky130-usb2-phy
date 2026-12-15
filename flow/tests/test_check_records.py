@@ -944,7 +944,8 @@ def test_corner_matrix_check_picks_up_new_schema_entry_without_second_registrati
     )
     findings = check_records.Findings()
     corners = json.loads((sandbox / "corners.json").read_text())
-    check_records.check_corner_requests_agree(sandbox, corners, findings)
+    documents = check_records.load_requests(sandbox, check_records.corner_request_names())
+    check_records.check_corner_requests_agree(documents, corners, findings)
     assert any(name in msg for _, msg in findings.items), findings.items
 
 
@@ -956,6 +957,100 @@ def test_corner_matrix_check_covers_real_top_request_in_smoke_only_run(sandbox: 
     code, findings = run_lint(sandbox, "--experiment", "smoke-utmi_stub")
     assert code == 1
     assert any(name in msg and "corner" in msg for _, msg in findings.items), findings.items
+
+
+def count_request_decodes(monkeypatch) -> list[str]:
+    """Wrap the request loader so a test sees every JSON decode it performs."""
+    decoded: list[str] = []
+    real = check_records.load_json
+
+    def counting(path: Path):
+        doc = real(path)
+        if path.name.startswith("request-"):
+            decoded.append(path.name)
+        return doc
+
+    monkeypatch.setattr(check_records, "load_json", counting)
+    return decoded
+
+
+def test_each_request_document_is_decoded_once_per_lint(sandbox: Path, monkeypatch):
+    """The schema pass and the corner pass read one parsed object, not two.
+
+    Three stub templates are named by both smoke's schema table and the
+    corner list, so each used to be decoded twice; the real-top STA template
+    is copied in so the corner-only path is covered too. Every present
+    request is decoded exactly once.
+    """
+    name = "request-sta-usb_utmi_top.json"
+    shutil.copy2(FLOW_DIR / name, sandbox / name)
+    decoded = count_request_decodes(monkeypatch)
+
+    code, findings = run_lint(sandbox)
+    assert code == 0, findings.items
+    present = sorted(p.name for p in sandbox.glob("request-*.json"))
+    assert len(present) == 7
+    assert sorted(decoded) == present, decoded
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("[]", "top level must be a JSON object"),
+        ("null", "top level must be a JSON object"),
+        ('{"pdk": null}', "missing required field `pdk.corner`"),
+        ('{"pdk": []}', "missing required field `pdk.corner`"),
+    ],
+)
+def test_malformed_active_request_is_a_finding_not_a_crash(
+    sandbox: Path, text: str, expected: str
+):
+    """The corner pass judges the same object the schema pass judged.
+
+    A request whose root or `pdk` block is not an object used to pass the
+    schema pass -- which recorded its findings -- and then abort the lint
+    with an uncaught `AttributeError` before any of them was printed.
+    """
+    name = "request-sta-utmi_stub.json"
+    (sandbox / name).write_text(text, encoding="utf-8")
+
+    code, findings = run_lint(sandbox)
+    assert code == 1
+    assert any(
+        check == "request" and name in msg and expected in msg
+        for check, msg in findings.items
+    ), findings.items
+
+
+def test_request_whose_corner_is_not_a_string_is_a_finding_not_a_crash(sandbox: Path):
+    """`pdk.corner` is looked up in a set of names; an unhashable value there
+    used to raise `TypeError` from the corner pass instead of being reported."""
+    name = "request-sta-utmi_stub.json"
+    doc = json.loads((sandbox / name).read_text(encoding="utf-8"))
+    doc["pdk"]["corner"] = ["tt_025C_1v80"]
+    (sandbox / name).write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+    code, findings = run_lint(sandbox)
+    assert code == 1
+    assert any(
+        check == "request" and name in msg and "committed matrix" in msg
+        for check, msg in findings.items
+    ), findings.items
+
+
+@pytest.mark.parametrize("text", ["[]", "null", '{"pdk": null}', '{"pdk": []}', "{not json"])
+def test_malformed_inactive_template_does_not_break_a_scoped_lint(sandbox: Path, text: str):
+    """Shape is the owning experiment's schema pass to judge.
+
+    In a smoke-only run the real-top templates are read for the corner and
+    library comparison alone; one with nothing to compare is skipped, the
+    same as one that is not valid JSON, rather than taking the lint down.
+    """
+    name = "request-sta-usb_utmi_top.json"
+    (sandbox / name).write_text(text, encoding="utf-8")
+
+    code, findings = run_lint(sandbox, "--experiment", "smoke-utmi_stub")
+    assert code == 0, findings.items
 
 
 def test_unvalidated_stray_request_file_fails(sandbox: Path):
