@@ -1202,31 +1202,64 @@ def test_a_store_pinned_item6_report_is_judged_on_the_bytes_its_digest_came_from
     assert "must be the stored verdict byte-for-byte" in why
 
 
-# --- one read per store-backed artifact-store manifest (issue #617) ---------
+# --- one read per store-backed artifact-store manifest (issues #617, #649) --
 #
 # A store-pinned item-6 citation resolves two entries from one committed
 # artifact-store manifest: the yield entry its report is verified against
-# and the samples entry its pin comes from. Item 5 resolves one. Every
-# citation's manifest is read once, so the pin cannot come from a snapshot
-# of the manifest other than the one that verified the report.
+# and the samples entry its pin comes from. Item 5 resolves one. Within one
+# pass each manifest is parsed once and nothing else: item 5's six
+# citations each have their own manifest, and item 6's ten citations share
+# the five campaign manifests, so the two yield citations of a campaign are
+# judged against the same version of it. The parsed lists are the pass's
+# own; the next pass reads the file as it stands then.
 
 
 def _store_pinned_cites(check, root: Path, *keys: str) -> list[dict]:
     return [c for key in keys for c in _manifest(root)["evidence"][getattr(check, key)] if c.get("artifact_manifest")]
 
 
+def _campaign_pair(check, root: Path) -> tuple[dict, dict, Path]:
+    """The first campaign's two item-6 yield citations, in manifest order,
+    and the one committed store manifest they share."""
+    cites = _store_pinned_cites(check, root, "ITEM6_ANALOG_KEY")
+    first = cites[0]
+    second = next(c for c in cites[1:] if c["artifact_manifest"] == first["artifact_manifest"])
+    return first, second, root / first["artifact_manifest"]
+
+
+def _campaign_version(entries: list[dict], cite: dict) -> bytes:
+    """A version of a campaign manifest holding only what ``cite`` resolves:
+    its samples entry and the paired yield entry its report is verified
+    against -- an incomplete campaign, which fails that citation's partner."""
+    member = cite["artifact_member"]
+    names = {member, member[: -len(".samples.json")] + ".yield.json"}
+    return json.dumps({"schema_version": 1, "entries": [e for e in entries if e["name"] in names]}).encode()
+
+
+def _edit_item6_citation(root: Path, cite: dict, **overrides) -> None:
+    """Rewrite the citation sharing ``cite``'s store member on the copy's
+    block manifest with ``overrides``."""
+    path = root / "signoff" / "block-manifest.json"
+    block = json.loads(path.read_text())
+    for c in block["evidence"]["6.analog"]:
+        if c.get("artifact_member") == cite["artifact_member"]:
+            c.update(overrides)
+    path.write_text(json.dumps(block))
+
+
 @pytest.mark.parametrize(
-    ("caller", "keys", "count"),
+    ("caller", "keys", "citations", "opens"),
     [
-        ("check_item5_analog", ("ITEM5_ANALOG_KEY",), 6),
-        ("check_item6_analog", ("ITEM6_ANALOG_KEY",), 10),
-        ("refresh_item6", ("ITEM5_ANALOG_KEY", "ITEM6_ANALOG_KEY"), 16),
+        ("check_item5_analog", ("ITEM5_ANALOG_KEY",), 6, 6),
+        ("check_item6_analog", ("ITEM6_ANALOG_KEY",), 10, 5),
+        ("refresh_item6", ("ITEM5_ANALOG_KEY", "ITEM6_ANALOG_KEY"), 16, 11),
     ],
 )
-def test_each_store_backed_citation_reads_its_store_manifest_once(tree, monkeypatch, caller, keys, count):
-    """Verification for each item and --regen open a store-backed citation's
-    artifact-store manifest exactly once: as many opens as citations, since
-    two item-6 citations share each of the five campaign manifests."""
+def test_each_pass_parses_each_store_manifest_once(tree, monkeypatch, caller, keys, citations, opens):
+    """Verification for each item and --regen open each store-backed
+    artifact-store manifest exactly once per pass: item 5's six citations
+    each name their own, item 6's ten citations share the five campaign
+    manifests, and --regen runs both passes."""
     check, root = tree
     cites = _store_pinned_cites(check, root, *keys)
     opened = _track_opens(monkeypatch, {root / c["artifact_manifest"] for c in cites})
@@ -1234,8 +1267,160 @@ def test_each_store_backed_citation_reads_its_store_manifest_once(tree, monkeypa
         check.refresh_item6(_manifest(root))
     else:
         assert getattr(check, caller)(_manifest(root), root)
-    assert len(cites) == count
-    assert sorted(opened) == sorted(root / c["artifact_manifest"] for c in cites)
+    assert len(cites) == citations
+    assert len(opened) == opens == len(set(opened))
+
+
+def test_both_citations_of_a_campaign_are_judged_against_one_manifest_version(tree, monkeypatch, capsys):
+    """Each campaign manifest supplies two yield citations, and one parsed
+    entry list serves both. Parsed per citation, a manifest replaced between
+    the two opens -- here first a version holding only the first report's
+    entries, then one holding only the second's -- passed both citations
+    against a campaign that never held both at once, where either version
+    alone fails. The second citation is judged against the list the first
+    parsed, and fails on its own entry missing from that version."""
+    check, root = tree
+    first, second, manifest = _campaign_pair(check, root)
+    entries = json.loads(manifest.read_text())["entries"]
+    for cite in (first, second):
+        manifest.write_bytes(_campaign_version(entries, cite))
+        assert not check.check_item6_analog(_manifest(root), root)
+        capsys.readouterr()
+    manifest.write_bytes(_campaign_version(entries, first))
+    opened = _track_opens(monkeypatch, {manifest}, _campaign_version(entries, second))
+    assert not check.check_item6_analog(_manifest(root), root)
+    assert opened == [manifest]
+    err = capsys.readouterr().err
+    assert f"{second['artifact_manifest']}#{second['artifact_member']}" in err
+    assert "yield entry paired with the samples member is unreadable or inconsistent" in err
+
+
+def test_regen_judges_both_citations_of_a_campaign_against_one_manifest_version(tree, monkeypatch, capsys):
+    """--regen's item-6 pass parses each campaign manifest once for both of
+    its citations, with the gate's scope. Parsed per citation, a manifest
+    swapped between the opens re-pinned the second citation off a version
+    the first was never judged against. The second citation must resolve to
+    nothing off the one parsed list: its stale pin is left as written and
+    the reason noted, as for any citation whose entry does not resolve."""
+    check, root = tree
+    first, second, manifest = _campaign_pair(check, root)
+    entries = json.loads(manifest.read_text())["entries"]
+    stale = "sha256:" + "c" * 64
+    _edit_item6_citation(root, first, content_hash=stale)
+    _edit_item6_citation(root, second, content_hash=stale)
+    manifest.write_bytes(_campaign_version(entries, first))
+    opened = _track_opens(monkeypatch, {manifest}, _campaign_version(entries, second))
+    block = _manifest(root)
+    check.refresh_item6(block)
+    assert opened == [manifest]
+    pins = {c.get("artifact_member"): c["content_hash"] for c in block["evidence"][check.ITEM6_ANALOG_KEY]}
+    assert pins[first["artifact_member"]] != stale
+    assert pins[second["artifact_member"]] == stale
+    note = capsys.readouterr().err
+    assert "pin left untouched" in note
+    assert f"{second['artifact_manifest']}#{second['artifact_member']}" in note
+
+
+@pytest.mark.parametrize("earlier", ["check_item6_analog", "refresh_item6"])
+@pytest.mark.parametrize("later", ["check_item6_analog", "refresh_item6"])
+def test_a_later_pass_reads_the_campaign_manifest_as_it_stands_then(
+    tree, monkeypatch, capsys, earlier, later
+):
+    """The parsed manifests are one pass's own: nothing is kept between the
+    gate's pass, --regen's and the next invocation. After a pass judged a
+    campaign against an incomplete version, a pass that follows opens the
+    restored file once and resolves both citations from it."""
+    check, root = tree
+    first, second, manifest = _campaign_pair(check, root)
+    entries = json.loads(manifest.read_text())["entries"]
+    manifest.write_bytes(_campaign_version(entries, first))
+    if earlier == "refresh_item6":
+        check.refresh_item6(_manifest(root))
+        assert "pin left untouched" in capsys.readouterr().err
+    else:
+        assert not check.check_item6_analog(_manifest(root), root)
+        assert "yield entry paired with the samples member" in capsys.readouterr().err
+    manifest.write_text(json.dumps({"schema_version": 1, "entries": entries}))
+    if later == "refresh_item6":
+        # The gate compares a citation's pin; --regen is the pass that
+        # derives one, so only its later pass starts from a stale pin.
+        _edit_item6_citation(root, second, content_hash="sha256:" + "c" * 64)
+    opened = _track_opens(monkeypatch, {manifest})
+    if later == "refresh_item6":
+        block = _manifest(root)
+        check.refresh_item6(block)
+        cite = next(
+            c for c in block["evidence"][check.ITEM6_ANALOG_KEY] if c.get("artifact_member") == second["artifact_member"]
+        )
+        recorded = next(e["sha256"] for e in entries if e["name"] == second["artifact_member"])
+        assert cite["content_hash"] == f"sha256:{recorded}"
+        assert "pin left untouched" not in capsys.readouterr().err
+    else:
+        assert check.check_item6_analog(_manifest(root), root)
+    assert opened == [manifest]
+
+
+def test_a_non_string_manifest_path_fails_rather_than_raising(tree, capsys):
+    """`artifact_manifest` is whatever the manifest's author wrote. A
+    non-string one is never a key of the pass's parsed manifests: it
+    resolves to nothing and fails the gate, as unread."""
+    check, root = tree
+    _add_store_citation(root, artifact_manifest=["manifests/artifacts/x.manifest.json"])
+    assert not check.check_item6_analog(_manifest(root), root)
+    assert "unreadable or inconsistent" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("rejected_first", [True, False], ids=["rejected-first", "valid-first"])
+@pytest.mark.parametrize("pass_name", ["gate", "regen"])
+def test_store_manifest_path_is_validated_for_each_citation(tree, capsys, rejected_first, pass_name):
+    check, root = tree
+    first, second, _ = _campaign_pair(check, root)
+    rejected, valid = (first, second) if rejected_first else (second, first)
+    rejected_path = f"./{rejected['artifact_manifest']}"
+    problem = (
+        f"{rejected_path}#{rejected['artifact_member']}: the artifact-store manifest or the yield "
+        "entry paired with the samples member is unreadable or inconsistent"
+    )
+    _edit_item6_citation(root, rejected, artifact_manifest=rejected_path)
+
+    if pass_name == "gate":
+        assert not check.check_item6_analog(_manifest(root), root)
+        err = capsys.readouterr().err
+        assert err.count("FAIL ") == 1
+        assert problem in err
+    else:
+        stale = "sha256:" + "c" * 64
+        _edit_item6_citation(root, rejected, content_hash=stale)
+        _edit_item6_citation(root, valid, content_hash=stale)
+        block = _manifest(root)
+        check.refresh_item6(block)
+        pins = {c.get("artifact_member"): c["content_hash"] for c in block["evidence"][check.ITEM6_ANALOG_KEY]}
+        assert pins[valid["artifact_member"]] == valid["content_hash"]
+        assert pins[rejected["artifact_member"]] == stale
+        err = capsys.readouterr().err
+        assert err.count("pin left untouched") == 1
+        assert problem in err
+
+
+@pytest.mark.parametrize("entry", ["yield", "samples"])
+def test_a_duplicated_store_entry_fails_only_the_citation_that_names_it(tree, capsys, entry):
+    """Each citation still looks its own entries up by exact name in the
+    shared list: an entry named twice resolves to nothing, as before, and
+    fails the citation that names it on its existing diagnostic while the
+    campaign's other citation passes."""
+    check, root = tree
+    first, second, manifest = _campaign_pair(check, root)
+    entries = json.loads(manifest.read_text())["entries"]
+    name = second["artifact_member"]
+    if entry == "yield":
+        name = name[: -len(".samples.json")] + ".yield.json"
+    entries.append(next(e for e in entries if e["name"] == name))
+    manifest.write_text(json.dumps({"schema_version": 1, "entries": entries}))
+    assert not check.check_item6_analog(_manifest(root), root)
+    err = capsys.readouterr().err
+    assert err.count("FAIL ") == 1
+    assert f"{second['artifact_manifest']}#{second['artifact_member']}" in err
+    assert "unreadable or inconsistent" in err
 
 
 def test_an_item6_pin_comes_from_the_manifest_that_verified_the_report(tree, monkeypatch):
