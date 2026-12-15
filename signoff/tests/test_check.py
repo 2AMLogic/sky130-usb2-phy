@@ -46,74 +46,112 @@ needs_pinned_klt = pytest.mark.skipif(
 )
 
 
+class _Stage:
+    """Copies the real tree's files into one test's throwaway tree, each once.
+
+    The inventories, citations and records of several items name the same
+    files -- the item 2 and item 7 records share a records directory, and a
+    leaf GDS is both an item 2 inventory member and a native-check input --
+    so a file asked for again stays as copied and a records directory asked
+    for again is not rescanned (issue #732). A test still gets its own copy
+    of every file: a mutation never reaches the real tree or another test.
+    """
+
+    def __init__(self, real_root: Path, root: Path):
+        self._real_root = real_root
+        self._root = root
+        self._copied: set[Path] = set()
+        self._scanned: dict[tuple[str, str], tuple[Path, ...]] = {}
+
+    def adopt(self, directory: Path, ignore: tuple[str, ...] = ()) -> None:
+        """Copy a real-tree directory in bulk and count its files as copied."""
+        shutil.copytree(directory, self._root / directory.relative_to(self._real_root),
+                        ignore=shutil.ignore_patterns(*ignore))
+        self._copied.update(
+            f for f in directory.rglob("*")
+            if f.is_file() and not set(ignore).intersection(f.relative_to(directory).parts)
+        )
+
+    def copy(self, source: Path) -> None:
+        """Copy a real-tree file to its repository-relative path in the copy."""
+        if source not in self._copied:
+            self._copied.add(source)
+            shutil.copy(source, _mk(self._root / source.relative_to(self._real_root)))
+
+    def records(self, directory: str, corner: str) -> tuple[Path, ...]:
+        """The real tree's ``*-<corner>.md`` records under a records directory."""
+        if (directory, corner) not in self._scanned:
+            self._scanned[directory, corner] = tuple(
+                sorted((self._real_root / directory).glob(f"*-{corner}.md"))
+            )
+        return self._scanned[directory, corner]
+
+
 @pytest.fixture()
 def tree(tmp_path, monkeypatch):
     """A copy of the signoff dir plus every file an inventory lists."""
     check = _load_check()
-    shutil.copytree(SIGNOFF, tmp_path / "signoff", ignore=shutil.ignore_patterns("tests"))
+    stage = _Stage(REAL_ROOT, tmp_path)
+    stage.adopt(SIGNOFF, ignore=("tests",))
     names = [v[0] for v in check.ANCHORED.values()]
     for name in names:
         inventory = json.loads((REAL_ROOT / name).read_text())
         for member in check._members(inventory):
-            dest = tmp_path / member["path"]
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy(REAL_ROOT / member["path"], dest)
+            stage.copy(REAL_ROOT / member["path"])
     for _inventory, envelope_rel in check.ATTESTED.values():
         envelope = json.loads((REAL_ROOT / envelope_rel).read_text())
         for entry in envelope["attestation"]["checks"]:
             if entry["check"] == "present":
-                dest = tmp_path / entry["path"]
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy(REAL_ROOT / entry["path"], dest)
+                stage.copy(REAL_ROOT / entry["path"])
     manifest = json.loads((REAL_ROOT / "signoff" / "block-manifest.json").read_text())
     for cite in manifest["evidence"][check.ITEM6_ANALOG_KEY]:
-        shutil.copy(REAL_ROOT / cite["file"], _mk(tmp_path / cite["file"]))
+        stage.copy(REAL_ROOT / cite["file"])
         if cite.get("artifact_manifest"):
             # Store-pinned: the samples bytes stay in the fleet store, so only
             # the committed store manifest is copied, for the offline pin.
             rel = cite["artifact_manifest"]
-            shutil.copy(REAL_ROOT / rel, _mk(tmp_path / rel))
+            stage.copy(REAL_ROOT / rel)
             continue
         report = REAL_ROOT / cite["file"]
         samples = report.parent / json.loads(report.read_text())["samples"]
-        shutil.copy(samples, _mk(tmp_path / samples.relative_to(REAL_ROOT)))
+        stage.copy(samples)
     # Item-5 analog citations: store-pinned corner reports (issue #458). The
     # verdict envelope is committed and copied; the rest of each run stays in
     # the fleet store, so only its committed store manifest is copied beside it.
     for cite in manifest["evidence"][check.ITEM5_ANALOG_KEY]:
-        shutil.copy(REAL_ROOT / cite["file"], _mk(tmp_path / cite["file"]))
+        stage.copy(REAL_ROOT / cite["file"])
         rel = cite["artifact_manifest"]
-        shutil.copy(REAL_ROOT / rel, _mk(tmp_path / rel))
+        stage.copy(REAL_ROOT / rel)
     # Native analog citations (items 3, 4, 11): the cited envelopes, the leaf
     # records dirs (for the latest-record check) and each LVS reference netlist.
     for key in check.NATIVE_CITATIONS:
         for cite in native_citations(manifest, key):
             envelope_path = REAL_ROOT / cite["file"]
-            shutil.copy(envelope_path, _mk(tmp_path / cite["file"]))
+            stage.copy(envelope_path)
             if envelope_path.name in check.LVS_ENGINES:
                 ref = check._repo_rel(json.loads(envelope_path.read_text())["reference"])
-                shutil.copy(REAL_ROOT / ref, _mk(tmp_path / ref))
+                stage.copy(REAL_ROOT / ref)
     for leaf in check.NATIVE_LEAVES:
         for record in (REAL_ROOT / f"flow/analog-layout-{leaf}/records").glob("2*.md"):
             _mk(tmp_path / record.relative_to(REAL_ROOT)).touch()
         gds = f"layout/analog/{leaf}/{leaf}.gds"
-        shutil.copy(REAL_ROOT / gds, _mk(tmp_path / gds))
+        stage.copy(REAL_ROOT / gds)
         erc_spec = f"layout/analog/{leaf}/erc-supply-spec.json"
-        shutil.copy(REAL_ROOT / erc_spec, _mk(tmp_path / erc_spec))
+        stage.copy(REAL_ROOT / erc_spec)
     # Item 2 digital (issue #207): the stream attestation binds the stream and
     # the flow's inputs by hash, and check_item2_digital binds the stream to
     # the latest physical record of the nominal corner.
     stream_envelope = json.loads((REAL_ROOT / check.ITEM2_DIGITAL[1]).read_text())
     for member in stream_envelope["provenance"]["input"]["paths"]:
         rel = member["path"]["path"]
-        shutil.copy(REAL_ROOT / rel, _mk(tmp_path / rel))
-    for record in (REAL_ROOT / check.ITEM2_RECORDS).glob(f"*-{check.ITEM2_NOMINAL_CORNER}.md"):
-        shutil.copy(record, _mk(tmp_path / record.relative_to(REAL_ROOT)))
+        stage.copy(REAL_ROOT / rel)
+    for record in stage.records(check.ITEM2_RECORDS, check.ITEM2_NOMINAL_CORNER):
+        stage.copy(record)
     # Digital items 3, 4, 11 (issue #118): the real top's native envelopes and
     # the committed artifacts check_digital_native re-hashes them against.
     for key in check.DIGITAL_CITATIONS:
         for rel in check._cited_files(manifest["evidence"][key]):
-            shutil.copy(REAL_ROOT / rel, _mk(tmp_path / rel))
+            stage.copy(REAL_ROOT / rel)
     for rel in (
         check.DIGITAL_STREAM,
         check.DIGITAL_EXTRACTED,
@@ -121,13 +159,13 @@ def tree(tmp_path, monkeypatch):
         check.DIGITAL_NETLIST,
         "layout/erc-supply-spec-usb_utmi_top.json",  # the spec the ERC report pins
     ):
-        shutil.copy(REAL_ROOT / rel, _mk(tmp_path / rel))
+        stage.copy(REAL_ROOT / rel)
     # Item 7 digital (issue #209): the post-layout record's envelopes, the SPEF
     # and SDF it committed, and the routed DEF the SDF-producing session read.
     item7 = manifest["evidence"].get(check.ITEM7_DIGITAL_KEY)
     if item7:
-        for record in (REAL_ROOT / check.ITEM7_RECORDS).glob(f"*-{check.ITEM7_NOMINAL_CORNER}.md"):
-            shutil.copy(record, _mk(tmp_path / record.relative_to(REAL_ROOT)))
+        for record in stage.records(check.ITEM7_RECORDS, check.ITEM7_NOMINAL_CORNER):
+            stage.copy(record)
         for name in (
             check.ITEM7_ENVELOPE,
             check.ITEM7_FULL_SUITE_ENVELOPE,
@@ -135,12 +173,12 @@ def tree(tmp_path, monkeypatch):
             check.ITEM7_EXTRACT_ENVELOPE,
         ):
             rel = f"{check.DIGITAL_DIR}/{Path(item7['file']).parent.name}/{name}"
-            shutil.copy(REAL_ROOT / rel, _mk(tmp_path / rel))
+            stage.copy(REAL_ROOT / rel)
     for rel in (check.ITEM7_SDF, check.ITEM7_SPEF, "layout/usb_utmi_top.def"):
         if (REAL_ROOT / rel).is_file():
-            shutil.copy(REAL_ROOT / rel, _mk(tmp_path / rel))
-    shutil.copy(REAL_ROOT / "spec" / "usb2-phy.md", _mk(tmp_path / "spec" / "usb2-phy.md"))
-    shutil.copy(REAL_ROOT / "docs" / "characterization.md", _mk(tmp_path / "docs" / "characterization.md"))
+            stage.copy(REAL_ROOT / rel)
+    stage.copy(REAL_ROOT / "spec" / "usb2-phy.md")
+    stage.copy(REAL_ROOT / "docs" / "characterization.md")
     # klt resolves a `scope: repo` input path against the repo root it finds
     # from the evidence file; give the copy one.
     (tmp_path / ".git").mkdir()
@@ -165,6 +203,25 @@ def _mk(path: Path) -> Path:
 def test_fresh_copy_passes(tree):
     check, _ = tree
     assert check.check_inventory_members()
+
+
+def test_the_fixture_copies_each_input_once(request, monkeypatch):
+    """Several inventories, citations and records name the same file, and the
+    fixture copies it once: a second copy of a source and destination already
+    copied writes the bytes already there (issue #732)."""
+    copied = []
+    real_copyfile = shutil.copyfile
+
+    def copyfile(source, dest, *args, **kwargs):
+        # copy, copy2 and copytree all write through copyfile.
+        copied.append(str(dest))
+        return real_copyfile(source, dest, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "copyfile", copyfile)
+    request.getfixturevalue("tree")
+    repeated = sorted({dest for dest in copied if copied.count(dest) > 1})
+    assert copied
+    assert not repeated, f"copied more than once: {repeated}"
 
 
 @pytest.mark.parametrize(
