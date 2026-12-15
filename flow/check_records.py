@@ -653,6 +653,7 @@ def check_hashed_entries(
     exempt=None,
     keep=None,
     kept=None,
+    observed=None,
 ) -> set[str]:
     """Verify each `{path, content_hash}` provenance entry against the tree.
 
@@ -667,11 +668,14 @@ def check_hashed_entries(
     taken from those bytes and they are handed back as `kept[path]`, so a
     caller that also parses the file compares the very bytes it just verified
     (issues #652 and #686). Each citation of that path is checked against the
-    same digest. Every other file keeps streaming through `sha256_file`.
+    same digest. `observed` maps a path to a digest the caller has already
+    taken of it for this record: an entry citing that exact path is compared
+    against it and is not hashed again (issue #705). Every other file keeps
+    streaming through `sha256_file`.
     """
     noun = {"inputs": "input", "artifacts": "artifact"}[field]
     replaced = set()
-    retained_digests: dict[str, str] = {}
+    retained_digests: dict[str, str] = dict(observed or {})
     for entry in entries:
         if not isinstance(entry, dict) or "path" not in entry or "content_hash" not in entry:
             findings.add(
@@ -1413,6 +1417,7 @@ def check_synthesis_only(
 
     # 8b. the synthesis result is internally consistent.
     synth = stages.get("synthesize")
+    netlist_digests: dict[str, str] = {}
     if isinstance(synth, dict):
         if synth.get("status") != "ok":
             findings.add("synthesis-only", f"{name}: stages.synthesize.status is not 'ok'")
@@ -1469,11 +1474,13 @@ def check_synthesis_only(
                     "synthesis-only",
                     f"{name}: netlist {netlist['path']} does not exist",
                 )
-            elif not is_superseded and "sha256:" + str(netlist.get("sha256")) != sha256_file(target):
-                findings.add(
-                    "synthesis-only",
-                    f"{name}: netlist {netlist['path']} no longer matches the recorded sha256",
-                )
+            elif not is_superseded:
+                netlist_digests[netlist["path"]] = actual = sha256_file(target)
+                if "sha256:" + str(netlist.get("sha256")) != actual:
+                    findings.add(
+                        "synthesis-only",
+                        f"{name}: netlist {netlist['path']} no longer matches the recorded sha256",
+                    )
 
     # 8c. the gate-level result cannot be a false pass.
     gl = stages.get("gate_level_functional_verification")
@@ -1554,6 +1561,7 @@ def check_synthesis_only(
             "synthesis-only",
             findings,
             exempt=lambda rel: is_superseded and rel == netlist_path,
+            observed=netlist_digests,
         )
 
 
