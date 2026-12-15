@@ -1061,12 +1061,24 @@ def build_record_meta(
     physical_record: str,
     sdf_rel: str,
     spef_rel: str,
+    digests: dict[str, str],
 ) -> dict:
+    """Assemble the record's metadata from the envelopes minting already verified.
+
+    `digests` maps a repo-relative path to the `sha256:` digest minting checked
+    that file against; a layout input is cited by that digest, never re-read,
+    so the record describes the bytes that passed the comparison.
+    """
     requests = summary["requests"]
     classification = summary.get("classification") or {"selected": [], "excluded": [], "test_count": 0}
     netlist_rel = run_flow.rel_to_repo(STAGED_INPUTS["asbuilt"][1])
     artifact_dir = f"flow/{EXPERIMENT}/artifacts/{summary['record_id']}"
     fv = results["functional_verification"]
+    inputs = []
+    for path in input_paths():
+        if path.exists():
+            rel = run_flow.rel_to_repo(path)
+            inputs.append({"path": rel, "content_hash": digests.get(rel) or run_flow.sha256_file(path)})
     fv_block = fv_stage(
         fv,
         requests["functional_verification"],
@@ -1120,15 +1132,12 @@ def build_record_meta(
             ),
             "netlist": {
                 "path": netlist_rel,
-                "sha256": run_flow.sha256_file(STAGED_INPUTS["asbuilt"][1]),
+                "sha256": digests[netlist_rel],
                 "role": "the DUT: as-built post-route gate-level netlist (the LVS reference)",
                 "physical_record": physical_record,
             },
             "layout": {
-                key: {
-                    "path": run_flow.rel_to_repo(committed),
-                    "sha256": run_flow.sha256_file(committed),
-                }
+                key: {"path": run_flow.rel_to_repo(committed), "sha256": digests[run_flow.rel_to_repo(committed)]}
                 for key in ("gds", "def")
                 for _name, committed in [STAGED_INPUTS[key]]
             },
@@ -1162,11 +1171,7 @@ def build_record_meta(
             "klayout_version": (results["parasitics_extract"].get("provenance") or {}).get("klayout_version"),
             "openroad_version": results["sta_sdf"].get("engine_version"),
             "pdk": (results["sta_sdf"].get("provenance") or {}).get("pdk"),
-            "inputs": [
-                {"path": run_flow.rel_to_repo(p), "content_hash": run_flow.sha256_file(p)}
-                for p in input_paths()
-                if p.exists()
-            ],
+            "inputs": inputs,
             "artifacts": artifacts,
         },
         "tool_gaps": TOOL_GAPS,
@@ -1333,7 +1338,11 @@ def mint_record(summary: dict, work: Path) -> Path:
     envelopes must be in the work directory, the committed layout must still be
     the one the latest physical record wrote, and the produced SPEF and SDF
     must be the bytes the envelopes hashed -- so a half-committed record is
-    not a state this function can leave behind.
+    not a state this function can leave behind. Every file is hashed once:
+    the digests that passed those comparisons are the ones the record cites,
+    and each committed copy is checked against the digest of the file it was
+    copied from, so a produced file rewritten after its envelope hashed it is
+    refused like a corrupted copy.
     """
     results = load_envelopes(work)
     missing = [REPORT_NAMES[s] for s in STAGE_ORDER if s not in results]
@@ -1343,7 +1352,8 @@ def mint_record(summary: dict, work: Path) -> Path:
     for key, path in produced.items():
         if not path.is_file():
             raise StageError(f"produced {key} file {path} is gone; nothing to record")
-    physical_record = physical_record_for_layout(RECORDS_DIR, layout_hashes())
+    digests = layout_hashes()
+    physical_record = physical_record_for_layout(RECORDS_DIR, digests)
     supersedes = latest_record_of_kind(RECORDS_DIR, CORNER, RECORD_KIND_POSTLAYOUT)
     sdf_hash = run_flow.sha256_file(produced["sdf"])
     recorded = ((results["sta_sdf"].get("sdf") or {}).get("content_hash"),) + tuple(
@@ -1359,6 +1369,7 @@ def mint_record(summary: dict, work: Path) -> Path:
     spef_hash = run_flow.sha256_file(produced["spef"])
     if results["sta_sdf"].get("spef_content_hash") not in (spef_hash, spef_hash.removeprefix("sha256:")):
         raise StageError(f"the produced SPEF hashes to {spef_hash}, not what `klt sta` read")
+    verified = {"spef": spef_hash, "sdf": sdf_hash}
 
     record_id = "{stamp}-{sha}-{corner}".format(
         stamp=dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S"),
@@ -1371,18 +1382,21 @@ def mint_record(summary: dict, work: Path) -> Path:
     for stage in STAGE_ORDER:
         run_flow.write_json(artifacts_dir / REPORT_NAMES[stage], results[stage])
         run_flow.write_json(artifacts_dir / REQUEST_NAMES[stage], summary["requests"][stage])
+    committed = {}
     for key, name in COMMITTED_OUTPUTS.items():
         shutil.copy2(produced[key], LAYOUT_DIR / name)
-        if run_flow.sha256_file(LAYOUT_DIR / name) != run_flow.sha256_file(produced[key]):
-            raise StageError(f"committed copy {name} differs from the produced file")
+        copied = run_flow.sha256_file(LAYOUT_DIR / name)
+        if copied != verified[key]:
+            raise StageError(
+                f"committed copy {name} differs from the produced file the envelopes hashed: "
+                f"{copied} != {verified[key]}"
+            )
+        committed[f"layout/{name}"] = verified[key]
     artifacts = [
         {"path": run_flow.rel_to_repo(p), "content_hash": run_flow.sha256_file(p)}
         for p in sorted(artifacts_dir.iterdir())
         if p.is_file()
-    ] + [
-        {"path": f"layout/{name}", "content_hash": run_flow.sha256_file(LAYOUT_DIR / name)}
-        for name in COMMITTED_OUTPUTS.values()
-    ]
+    ] + [{"path": rel, "content_hash": digest} for rel, digest in committed.items()]
     pdk = summary["environment"]["pdk"]
     meta = build_record_meta(
         summary=summary,
@@ -1395,6 +1409,7 @@ def mint_record(summary: dict, work: Path) -> Path:
         physical_record=physical_record,
         sdf_rel=f"layout/{COMMITTED_OUTPUTS['sdf']}",
         spef_rel=f"layout/{COMMITTED_OUTPUTS['spef']}",
+        digests={**digests, **committed},
     )
     record_path = RECORDS_DIR / f"{record_id}.md"
     record_path.write_text(render_record(meta), encoding="utf-8")
