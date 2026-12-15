@@ -127,6 +127,24 @@ def write_meta(path: Path, meta: dict) -> None:
     path.write_text(rebuilt, encoding="utf-8")
 
 
+def write_meta_payload(path: Path, payload: str) -> None:
+    """Replace a record's `record-meta` JSON with a literal, object-shaped or not."""
+    text = path.read_text(encoding="utf-8")
+    start = text.index("<!-- record-meta") + len("<!-- record-meta")
+    end = text.index("-->", start)
+    path.write_text(text[:start] + "\n" + payload + "\n" + text[end:], encoding="utf-8")
+
+
+def run_cli(flow_dir: Path) -> subprocess.CompletedProcess[str]:
+    """Run the lint as a subprocess: its real exit code, report and stderr."""
+    return subprocess.run(
+        [sys.executable, str(FLOW_DIR / "check_records.py"), "--flow-dir", str(flow_dir), "--no-git"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
 def rebuild_manifest(records_dir: Path) -> None:
     """Re-stamp the manifest so a test isolates the condition it is testing."""
     lines = ["# test manifest"]
@@ -1050,9 +1068,10 @@ def test_record_meta_round_trips_as_json():
     ("no record-meta block at all\n", None),
     ("<!-- record-meta\n{\"record_kind\": \"physical\"}\n", None),
     ("<!-- record-meta\n{not json}\n-->\n", None),
+    ("<!-- record-meta\n[]\n-->\n", None),
     (b"\xff\xfe<!-- record-meta\n{}\n-->\n", None),
     (None, None),
-], ids=["well-formed", "no-block", "unterminated", "invalid-json", "not-utf8", "missing"])
+], ids=["well-formed", "no-block", "unterminated", "invalid-json", "not-an-object", "not-utf8", "missing"])
 def test_a_cited_record_that_cannot_be_read_or_parsed_is_none(tmp_path: Path, content, expected):
     path = tmp_path / "cited.md"
     if isinstance(content, bytes):
@@ -1060,6 +1079,99 @@ def test_a_cited_record_that_cannot_be_read_or_parsed_is_none(tmp_path: Path, co
     elif content is not None:
         path.write_text(content, encoding="utf-8")
     assert check_records.load_cited_record(path) == expected
+
+
+# --------------------------------------------------------------------------
+# Issue #692: a record-meta block whose JSON root is not an object
+#
+# `[]`, `null`, a string, a number and a boolean all parse, so without a
+# root-shape guard at the decode site they flowed into the record checks,
+# which index into them -- and the lint died with a traceback after the
+# earlier passes had already recorded their findings, before the report
+# printed. `null` was worse: it took the `meta is None` skip and the record
+# passed unexamined. Each shape must be a `record-meta` finding like any
+# other malformed block.
+# --------------------------------------------------------------------------
+NON_OBJECT_ROOTS = [
+    ("[]", "list"),
+    ("null", "NoneType"),
+    ('"text"', "str"),
+    ("1", "int"),
+    ("true", "bool"),
+]
+ROOT_SHAPES = ["array", "null", "string", "number", "boolean"]
+
+
+@pytest.mark.parametrize(("payload", "python_type"), NON_OBJECT_ROOTS, ids=ROOT_SHAPES)
+def test_record_meta_root_that_is_not_an_object_is_a_finding(
+    sandbox: Path, payload: str, python_type: str
+):
+    """One `record-meta` finding naming the record, and nothing else: the
+    manifest is re-stamped so the append-only check stays quiet and a
+    stray finding from another check -- or a crash inside one -- shows."""
+    target = standing_record(sandbox)
+    write_meta_payload(target, payload)
+    rebuild_manifest(target.parent)
+
+    code, findings = run_lint(sandbox)
+
+    assert code == 1
+    assert findings.items == [
+        ("record-meta", f"{target.name}: record-meta must be a JSON object, not {python_type}")
+    ]
+
+
+@pytest.mark.parametrize(("payload", "python_type"), NON_OBJECT_ROOTS, ids=ROOT_SHAPES)
+def test_record_meta_root_that_is_not_an_object_exits_1_without_a_traceback(
+    sandbox: Path, payload: str, python_type: str
+):
+    """The CLI: exit 1 for the finding, the report on stdout, nothing on stderr."""
+    target = standing_record(sandbox)
+    write_meta_payload(target, payload)
+    rebuild_manifest(target.parent)
+
+    result = run_cli(sandbox)
+
+    assert result.returncode == 1, result.stderr
+    assert "Traceback" not in result.stderr, result.stderr
+    assert "FAIL -- 1 finding(s):" in result.stdout, result.stdout
+    expected = f"[record-meta]  {target.name}: record-meta must be a JSON object, not {python_type}"
+    assert expected in result.stdout, result.stdout
+
+
+@pytest.mark.parametrize(("content", "finding"), [
+    ("no block at all\n", "no `<!-- record-meta ... -->` block"),
+    ("<!-- record-meta\n{}\n", "unterminated `<!-- record-meta` block"),
+    ("<!-- record-meta\n[]\n-->\n", "record-meta must be a JSON object, not list"),
+    ("<!-- record-meta\nnull\n-->\n", "record-meta must be a JSON object, not NoneType"),
+], ids=["no-block", "unterminated", "array", "null"])
+def test_malformed_record_meta_is_one_finding_and_none(tmp_path: Path, content: str, finding: str):
+    """Each malformed shape is reported once, at the decode site, and nothing is returned."""
+    path = tmp_path / "cited.md"
+    findings = check_records.Findings()
+
+    assert check_records.extract_record_meta(content, path, findings) is None
+    assert findings.items == [("record-meta", f"{path.name}: {finding}")]
+
+
+def test_invalid_json_record_meta_keeps_its_finding(tmp_path: Path):
+    path = tmp_path / "cited.md"
+    findings = check_records.Findings()
+
+    assert check_records.extract_record_meta("<!-- record-meta\n{not json}\n-->\n", path, findings) is None
+    [(check, message)] = findings.items
+    assert check == "record-meta"
+    assert message.startswith(f"{path.name}: record-meta is not valid JSON: ")
+
+
+def test_empty_object_record_meta_stays_on_the_field_validation_path(sandbox: Path):
+    """`{}` is a well-formed root: the field checks own it, not the root-shape guard."""
+    target = standing_record(sandbox)
+    code, findings = edit_and_lint(sandbox, target, {})
+
+    assert code == 1
+    assert "record-meta" not in checks_in(findings), findings.items
+    assert "required-field" in checks_in(findings), findings.items
 
 
 # --------------------------------------------------------------------------
