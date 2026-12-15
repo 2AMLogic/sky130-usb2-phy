@@ -1184,7 +1184,8 @@ class ManifestSnapshot:
         self._read = True
         try:
             text = self.path.read_text(encoding="utf-8")
-        except FileNotFoundError:
+        except (FileNotFoundError, NotADirectoryError):
+            # A `records/` that became a regular file has no manifest either.
             return
         self._parsed = ao.parse_manifest_text(text)
 

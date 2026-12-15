@@ -792,6 +792,37 @@ def test_a_missing_live_manifest_is_reported_by_both_layers_from_one_read(
     ] + [MISSING], findings.items
 
 
+def test_a_records_dir_that_became_a_file_still_reports_both_layers(
+    git_sandbox: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """`records/` replaced by a regular file: reading the manifest raises
+    NotADirectoryError, which is a missing manifest, not a crash -- the merge-base
+    removals and the records-directory finding both reach the report."""
+    records = git_sandbox / "smoke-utmi_stub" / "records"
+    manifest = stub_manifest(git_sandbox)
+    entries = sorted(
+        line.split()[1]
+        for line in manifest.read_text(encoding="utf-8").splitlines()
+        if line and not line.startswith("#")
+    )
+    shutil.rmtree(records)
+    records.write_text("not a directory\n", encoding="utf-8")
+
+    code, findings = run_git_lint(
+        monkeypatch, git_sandbox, "--base-ref", "main", "--experiment", "smoke-utmi_stub"
+    )
+
+    assert code == 1
+    messages = [msg for _, msg in findings.items]
+    for name in entries:
+        assert f"{MANIFEST_REL}: entry for {name} {REMOVED}" in messages
+    assert any("was deleted (D) relative to main" in msg for msg in messages), messages
+    assert any(
+        msg.endswith("smoke-utmi_stub/records does not exist -- there is no evidence to lint")
+        for msg in messages
+    ), messages
+
+
 def test_an_unresolvable_base_ref_is_a_finding_and_the_disk_check_still_runs(
     git_sandbox: Path, monkeypatch: pytest.MonkeyPatch
 ):
