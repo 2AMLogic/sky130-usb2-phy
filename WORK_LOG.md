@@ -11,6 +11,8 @@ by the Guide triage agent. Newest entries first.
 
 ## Entries
 
+### 2026-12-15
+
 - **PR #605**: refactor: reuse the record-meta parser for post-layout citations
 - **PR #603**: refactor(flow): make check_physical_item5 the sole owner of item-5 eligibility
 - **PR #601**: refactor: route signoff item 1 set pins through _set_digest
