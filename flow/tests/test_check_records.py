@@ -127,6 +127,24 @@ def write_meta(path: Path, meta: dict) -> None:
     path.write_text(rebuilt, encoding="utf-8")
 
 
+def write_meta_payload(path: Path, payload: str) -> None:
+    """Replace a record's `record-meta` JSON with a literal, object-shaped or not."""
+    text = path.read_text(encoding="utf-8")
+    start = text.index("<!-- record-meta") + len("<!-- record-meta")
+    end = text.index("-->", start)
+    path.write_text(text[:start] + "\n" + payload + "\n" + text[end:], encoding="utf-8")
+
+
+def run_cli(flow_dir: Path) -> subprocess.CompletedProcess[str]:
+    """Run the lint as a subprocess: its real exit code, report and stderr."""
+    return subprocess.run(
+        [sys.executable, str(FLOW_DIR / "check_records.py"), "--flow-dir", str(flow_dir), "--no-git"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
 def rebuild_manifest(records_dir: Path) -> None:
     """Re-stamp the manifest so a test isolates the condition it is testing."""
     lines = ["# test manifest"]
@@ -944,7 +962,8 @@ def test_corner_matrix_check_picks_up_new_schema_entry_without_second_registrati
     )
     findings = check_records.Findings()
     corners = json.loads((sandbox / "corners.json").read_text())
-    check_records.check_corner_requests_agree(sandbox, corners, findings)
+    documents = check_records.load_requests(sandbox, check_records.corner_request_names())
+    check_records.check_corner_requests_agree(documents, corners, findings)
     assert any(name in msg for _, msg in findings.items), findings.items
 
 
@@ -956,6 +975,100 @@ def test_corner_matrix_check_covers_real_top_request_in_smoke_only_run(sandbox: 
     code, findings = run_lint(sandbox, "--experiment", "smoke-utmi_stub")
     assert code == 1
     assert any(name in msg and "corner" in msg for _, msg in findings.items), findings.items
+
+
+def count_request_decodes(monkeypatch) -> list[str]:
+    """Wrap the request loader so a test sees every JSON decode it performs."""
+    decoded: list[str] = []
+    real = check_records.load_json
+
+    def counting(path: Path):
+        doc = real(path)
+        if path.name.startswith("request-"):
+            decoded.append(path.name)
+        return doc
+
+    monkeypatch.setattr(check_records, "load_json", counting)
+    return decoded
+
+
+def test_each_request_document_is_decoded_once_per_lint(sandbox: Path, monkeypatch):
+    """The schema pass and the corner pass read one parsed object, not two.
+
+    Three stub templates are named by both smoke's schema table and the
+    corner list, so each used to be decoded twice; the real-top STA template
+    is copied in so the corner-only path is covered too. Every present
+    request is decoded exactly once.
+    """
+    name = "request-sta-usb_utmi_top.json"
+    shutil.copy2(FLOW_DIR / name, sandbox / name)
+    decoded = count_request_decodes(monkeypatch)
+
+    code, findings = run_lint(sandbox)
+    assert code == 0, findings.items
+    present = sorted(p.name for p in sandbox.glob("request-*.json"))
+    assert len(present) == 7
+    assert sorted(decoded) == present, decoded
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("[]", "top level must be a JSON object"),
+        ("null", "top level must be a JSON object"),
+        ('{"pdk": null}', "missing required field `pdk.corner`"),
+        ('{"pdk": []}', "missing required field `pdk.corner`"),
+    ],
+)
+def test_malformed_active_request_is_a_finding_not_a_crash(
+    sandbox: Path, text: str, expected: str
+):
+    """The corner pass judges the same object the schema pass judged.
+
+    A request whose root or `pdk` block is not an object used to pass the
+    schema pass -- which recorded its findings -- and then abort the lint
+    with an uncaught `AttributeError` before any of them was printed.
+    """
+    name = "request-sta-utmi_stub.json"
+    (sandbox / name).write_text(text, encoding="utf-8")
+
+    code, findings = run_lint(sandbox)
+    assert code == 1
+    assert any(
+        check == "request" and name in msg and expected in msg
+        for check, msg in findings.items
+    ), findings.items
+
+
+def test_request_whose_corner_is_not_a_string_is_a_finding_not_a_crash(sandbox: Path):
+    """`pdk.corner` is looked up in a set of names; an unhashable value there
+    used to raise `TypeError` from the corner pass instead of being reported."""
+    name = "request-sta-utmi_stub.json"
+    doc = json.loads((sandbox / name).read_text(encoding="utf-8"))
+    doc["pdk"]["corner"] = ["tt_025C_1v80"]
+    (sandbox / name).write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+    code, findings = run_lint(sandbox)
+    assert code == 1
+    assert any(
+        check == "request" and name in msg and "committed matrix" in msg
+        for check, msg in findings.items
+    ), findings.items
+
+
+@pytest.mark.parametrize("text", ["[]", "null", '{"pdk": null}', '{"pdk": []}', "{not json"])
+def test_malformed_inactive_template_does_not_break_a_scoped_lint(sandbox: Path, text: str):
+    """Shape is the owning experiment's schema pass to judge.
+
+    In a smoke-only run the real-top templates are read for the corner and
+    library comparison alone; one with nothing to compare is skipped, the
+    same as one that is not valid JSON, rather than taking the lint down.
+    """
+    name = "request-sta-usb_utmi_top.json"
+    (sandbox / name).write_text(text, encoding="utf-8")
+
+    code, findings = run_lint(sandbox, "--experiment", "smoke-utmi_stub")
+    assert code == 0, findings.items
 
 
 def test_unvalidated_stray_request_file_fails(sandbox: Path):
@@ -1043,6 +1156,99 @@ def test_record_meta_round_trips_as_json():
     for record in real_record_paths():
         meta = read_meta(record)
         assert json.loads(json.dumps(meta)) == copy.deepcopy(meta)
+
+
+# --------------------------------------------------------------------------
+# Issue #692: a record-meta block whose JSON root is not an object
+#
+# `[]`, `null`, a string, a number and a boolean all parse, so without a
+# root-shape guard at the decode site they flowed into the record checks,
+# which index into them -- and the lint died with a traceback after the
+# earlier passes had already recorded their findings, before the report
+# printed. `null` was worse: it took the `meta is None` skip and the record
+# passed unexamined. Each shape must be a `record-meta` finding like any
+# other malformed block.
+# --------------------------------------------------------------------------
+NON_OBJECT_ROOTS = [
+    ("[]", "list"),
+    ("null", "NoneType"),
+    ('"text"', "str"),
+    ("1", "int"),
+    ("true", "bool"),
+]
+ROOT_SHAPES = ["array", "null", "string", "number", "boolean"]
+
+
+@pytest.mark.parametrize(("payload", "python_type"), NON_OBJECT_ROOTS, ids=ROOT_SHAPES)
+def test_record_meta_root_that_is_not_an_object_is_a_finding(
+    sandbox: Path, payload: str, python_type: str
+):
+    """One `record-meta` finding naming the record, and nothing else: the
+    manifest is re-stamped so the append-only check stays quiet and a
+    stray finding from another check -- or a crash inside one -- shows."""
+    target = standing_record(sandbox)
+    write_meta_payload(target, payload)
+    rebuild_manifest(target.parent)
+
+    code, findings = run_lint(sandbox)
+
+    assert code == 1
+    assert findings.items == [
+        ("record-meta", f"{target.name}: record-meta must be a JSON object, not {python_type}")
+    ]
+
+
+@pytest.mark.parametrize(("payload", "python_type"), NON_OBJECT_ROOTS, ids=ROOT_SHAPES)
+def test_record_meta_root_that_is_not_an_object_exits_1_without_a_traceback(
+    sandbox: Path, payload: str, python_type: str
+):
+    """The CLI: exit 1 for the finding, the report on stdout, nothing on stderr."""
+    target = standing_record(sandbox)
+    write_meta_payload(target, payload)
+    rebuild_manifest(target.parent)
+
+    result = run_cli(sandbox)
+
+    assert result.returncode == 1, result.stderr
+    assert "Traceback" not in result.stderr, result.stderr
+    assert "FAIL -- 1 finding(s):" in result.stdout, result.stdout
+    expected = f"[record-meta]  {target.name}: record-meta must be a JSON object, not {python_type}"
+    assert expected in result.stdout, result.stdout
+
+
+@pytest.mark.parametrize(("content", "finding"), [
+    ("no block at all\n", "no `<!-- record-meta ... -->` block"),
+    ("<!-- record-meta\n{}\n", "unterminated `<!-- record-meta` block"),
+    ("<!-- record-meta\n[]\n-->\n", "record-meta must be a JSON object, not list"),
+    ("<!-- record-meta\nnull\n-->\n", "record-meta must be a JSON object, not NoneType"),
+], ids=["no-block", "unterminated", "array", "null"])
+def test_malformed_record_meta_is_one_finding_and_none(tmp_path: Path, content: str, finding: str):
+    """Each malformed shape is reported once, at the decode site, and nothing is returned."""
+    path = tmp_path / "cited.md"
+    findings = check_records.Findings()
+
+    assert check_records.extract_record_meta(content, path, findings) is None
+    assert findings.items == [("record-meta", f"{path.name}: {finding}")]
+
+
+def test_invalid_json_record_meta_keeps_its_finding(tmp_path: Path):
+    path = tmp_path / "cited.md"
+    findings = check_records.Findings()
+
+    assert check_records.extract_record_meta("<!-- record-meta\n{not json}\n-->\n", path, findings) is None
+    [(check, message)] = findings.items
+    assert check == "record-meta"
+    assert message.startswith(f"{path.name}: record-meta is not valid JSON: ")
+
+
+def test_empty_object_record_meta_stays_on_the_field_validation_path(sandbox: Path):
+    """`{}` is a well-formed root: the field checks own it, not the root-shape guard."""
+    target = standing_record(sandbox)
+    code, findings = edit_and_lint(sandbox, target, {})
+
+    assert code == 1
+    assert "record-meta" not in checks_in(findings), findings.items
+    assert "required-field" in checks_in(findings), findings.items
 
 
 # --------------------------------------------------------------------------
@@ -2671,7 +2877,8 @@ def test_committed_postlayout_records_pass_the_lint(postlayout_sandbox: Path):
     ("no record-meta block at all\n", "no `<!-- record-meta ... -->` block"),
     ("<!-- record-meta\n{\"record_kind\": \"physical\"}\n", "unterminated `<!-- record-meta` block"),
     ("<!-- record-meta\n{not json}\n-->\n", "record-meta is not valid JSON"),
-], ids=["no-block", "unterminated", "invalid-json"])
+    ("<!-- record-meta\n[]\n-->\n", "record-meta must be a JSON object, not list"),
+], ids=["no-block", "unterminated", "invalid-json", "not-an-object"])
 def test_a_cited_physical_record_the_scan_cannot_parse_fails_every_record_that_cites_it(
     postlayout_sandbox: Path, content: str, diagnostic: str
 ):
