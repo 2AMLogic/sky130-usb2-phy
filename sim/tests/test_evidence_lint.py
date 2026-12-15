@@ -9,15 +9,36 @@ from pathlib import Path
 
 import pytest
 
-from conftest import track_opens
+from conftest import copy_committed_record, track_opens
 from harness import evidence_lint as lint
+from harness import matrix as mx
 
 SIM = Path(__file__).resolve().parents[1]
 EXP = SIM / "smoke-inverter"
+EXP225 = SIM / "diff-receiver-sensitivity"  # committed PASS and FAIL records on the 225-point matrix
 PASS_RID = next(
     p.stem for p in sorted((EXP / "records").glob("*.md")) if "- **Status**: PASS" in p.read_text()
 )
 DIGEST_FINDING = f"{PASS_RID}: evidence.json sha256 does not match the one cited in the record's Links"
+
+
+def frozen_record(exp, status, matrix_id):
+    """The id of the first committed `status` record of `exp` whose frozen matrix is `matrix_id`."""
+    for cj in sorted((exp / "corners").glob("*/corners.json")):
+        rec = exp / "records" / f"{cj.parent.name}.md"
+        if f"- **Status**: {status}" in rec.read_text() and \
+                (json.loads(cj.read_text()).get("matrix_id") or mx.LEGACY_ID) == matrix_id:
+            return cj.parent.name
+
+
+FAIL_RID = frozen_record(EXP, "FAIL", mx.LEGACY_ID)
+PASS225_RID = frozen_record(EXP225, "PASS", mx.RESISTOR_SETS_ID)
+FAIL225_RID = frozen_record(EXP225, "FAIL", mx.RESISTOR_SETS_ID)
+
+#: A committed PASS and a FAIL record on each approved matrix.
+RECORDS = [(EXP, PASS_RID, "PASS"), (EXP, FAIL_RID, "FAIL"),
+           (EXP225, PASS225_RID, "PASS"), (EXP225, FAIL225_RID, "FAIL")]
+RECORD_IDS = ["pass45", "fail45", "pass225", "fail225"]
 
 
 def git(repo, *args):
@@ -282,3 +303,152 @@ def test_the_corner_caller_checks_on_past_a_digest_finding(committed, repo):
     mp.write_text(json.dumps(m, indent=2, sort_keys=True) + "\n")
     assert problems(repo, append_only=False) == [
         f"{EXP.name}: {DIGEST_FINDING}", f"{EXP.name}: {PASS_RID}: record Status PASS != evidence.json status FAIL"]
+
+
+# ---- one parse per frozen matrix (#665) -----------------------------------------------------------
+
+def frozen_matrices(sim=SIM):
+    """Every frozen `corners/<rid>/corners.json` the analog lint loads."""
+    return set(sim.glob("*/corners/*/corners.json"))
+
+
+def matrix_reads(monkeypatch, paths, replacement=None) -> list[Path]:
+    """Every `read_text` of a path in `paths` -- the parse reads, not the binary read the member hash
+    check makes of each evidence file -- in order. With `replacement`, every read after the first
+    returns that text: what a matrix replaced between two parses looks like to code that reads it
+    twice."""
+    paths, real, reads = set(paths), Path.read_text, []
+
+    def read_text(self, *args, **kwargs):
+        if self in paths:
+            reads.append(self)
+            if replacement is not None and len(reads) > 1:
+                return replacement
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read_text)
+    return reads
+
+
+@pytest.fixture
+def both_matrices(repo):
+    """`repo`, with the experiment holding the committed 225-point PASS and FAIL records added
+    beside smoke-inverter's 45-point pair."""
+    dst = repo / "sim" / EXP225.name
+    shutil.copytree(EXP225 / "testbench", dst / "testbench")
+    for rid in (PASS225_RID, FAIL225_RID):
+        copy_committed_record(EXP225, dst, rid)
+    return repo
+
+
+def reseal(repo, exp, rid, edit):
+    """Apply `edit(cdir, manifest)` to a record's evidence, then re-seal every hash (the member
+    hashes and the Links citation), so only the semantic checks can notice."""
+    cdir = repo / "sim" / exp.name / "corners" / rid
+    m = json.loads((cdir / "evidence.json").read_text())
+    edit(cdir, m)
+    for name in m["files"]:
+        m["files"][name] = lint.sha256_file(cdir / name)
+    (cdir / "evidence.json").write_text(json.dumps(m, indent=2, sort_keys=True) + "\n")
+    rec = repo / "sim" / exp.name / "records" / f"{rid}.md"
+    rec.write_text(re.sub(r"evidence\.json sha256 `[0-9a-f]{64}`",
+                          f"evidence.json sha256 `{lint.sha256_file(cdir / 'evidence.json')}`", rec.read_text()))
+
+
+def rewrite_matrix(cdir, edit):
+    """Rewrite the frozen `corners.json` with `edit(data)` applied."""
+    d = json.loads((cdir / "corners.json").read_text())
+    edit(d)
+    (cdir / "corners.json").write_text(json.dumps(d, indent=2, sort_keys=True) + "\n")
+
+
+def _narrow(d):  # a self-declared matrix: one section fewer, its own point count consistent
+    d["process"].pop()
+    d["expected_points"] = len(d["process"]) * len(d["temperature_c"]) * len(d["supply_v"])
+
+
+def _miscount(d):  # the approved axes under a point count one short of what they expand to
+    d["expected_points"] -= 1
+
+
+def _off_pin(d):  # a PDK identity matching neither the current nor a retired pin
+    d["pdk"]["open_pdks_commit"], d["pdk"]["lib_sha256"] = "0" * 40, "0" * 64
+
+
+def _drop(cdir, m):
+    (cdir / "corners.json").unlink()
+    del m["files"]["corners.json"]
+
+
+VARIANTS = {  # what is wrong with the record's frozen corners.json
+    "valid": lambda cdir, m: None,
+    "missing": _drop,
+    "malformed": lambda cdir, m: (cdir / "corners.json").write_text("{"),
+    "unapproved": lambda cdir, m: rewrite_matrix(cdir, _narrow),
+    "miscounted": lambda cdir, m: rewrite_matrix(cdir, _miscount),
+    "pin-mismatched": lambda cdir, m: rewrite_matrix(cdir, _off_pin),
+}
+NOT_APPROVED = "frozen corners.json is not an approved matrix"
+UNREADABLE = "PASS record lacks readable corners/tb/request/report evidence"
+OFF_PIN = (f"frozen corners.json: PDK identity open_pdks {'0' * 40} / lib sha {'0' * 64} "
+           "matches no pin in sim/pdk-pins.json")
+
+
+def loader_error(path):
+    """What the matrix loader raises for the file at `path`, as the lint reports it."""
+    with pytest.raises((OSError, ValueError, mx.MatrixError)) as e:
+        mx.load(path)
+    return str(e.value)
+
+
+def test_each_committed_frozen_matrix_is_parsed_once(monkeypatch):
+    """`lint_all` parses each committed frozen matrix exactly once -- 45- and 225-point, PASS and
+    FAIL records alike -- where the PASS records' were parsed twice: once for the pin check and
+    again for the re-derivation."""
+    frozen = frozen_matrices()
+    assert {json.loads(p.read_text())["schema"] for p in frozen} == {mx.SCHEMA, mx.SCHEMA_V2}
+    assert {lint.parse_fields((p.parents[2] / "records" / f"{p.parent.name}.md").read_text())["Status"]
+            for p in frozen} == {"PASS", "FAIL"}
+    reads = matrix_reads(monkeypatch, frozen)
+    assert lint.lint_all(SIM) == []
+    assert Counter(reads) == Counter(frozen)
+
+
+@pytest.mark.parametrize("variant", sorted(VARIANTS))
+@pytest.mark.parametrize("exp, rid, status", RECORDS, ids=RECORD_IDS)
+def test_frozen_matrix_findings_are_preserved_with_one_parse(both_matrices, monkeypatch, exp, rid, status, variant):
+    """A valid, missing, malformed, unapproved, miscounted or pin-mismatched frozen matrix keeps
+    its findings on the PASS and the FAIL path, on both approved matrices, and is parsed once.
+    A missing matrix is only a PASS record's problem; the loader's own error is the finding, also
+    for the PASS record that cannot be re-derived without it."""
+    repo = both_matrices
+    reseal(repo, exp, rid, VARIANTS[variant])
+    if variant == "pin-mismatched":
+        want = [f"{rid}: {OFF_PIN}"]
+        if status == "PASS" and exp is EXP225:
+            want.append(f"{rid}: evidence PDK identity differs from the pin in corners.json")
+    elif variant == "valid":
+        want = []
+    else:
+        err = loader_error(repo / "sim" / exp.name / "corners" / rid / "corners.json")
+        want = [] if status == "FAIL" else [f"{rid}: {UNREADABLE} ({err})"]
+        if variant != "missing":
+            want.insert(0, f"{rid}: {NOT_APPROVED} ({err})")
+    frozen = frozen_matrices(repo / "sim")
+    reads = matrix_reads(monkeypatch, frozen)
+    assert problems(repo, append_only=False) == [f"{exp.name}: {w}" for w in want]
+    assert Counter(reads) == Counter(frozen)
+
+
+@pytest.mark.parametrize("exp, rid, status", [r for r in RECORDS if r[2] == "PASS"], ids=["pass45", "pass225"])
+def test_a_matrix_replaced_after_its_one_parse_cannot_supply_the_pass_verdicts_matrix(
+        both_matrices, monkeypatch, exp, rid, status):
+    """The pin check and the PASS re-derivation grade the same read. Parsed twice, a matrix
+    replaced between the parses failed the re-derivation with a matrix the pin check never saw;
+    parsed once, the replacement is never read."""
+    cj = both_matrices / "sim" / exp.name / "corners" / rid / "corners.json"
+    d = json.loads(cj.read_text())
+    _narrow(d)
+    reads = matrix_reads(monkeypatch, {cj}, json.dumps(d, indent=2, sort_keys=True) + "\n")
+    assert problems(both_matrices, append_only=False) == []
+    assert reads == [cj]
