@@ -782,13 +782,17 @@ def read_record(path: Path) -> tuple[str, str]:
 # Condition 1 -- required fields
 # --------------------------------------------------------------------------
 def check_required_fields(meta: dict, path: Path, findings: Findings) -> None:
-    if "record_kind" in meta and meta["record_kind"] not in VALID_RECORD_KINDS:
+    kind = meta.get("record_kind")
+    if "record_kind" in meta and not isinstance(kind, str):
+        findings.add(
+            "required-field", f"{path.name}: record_kind must be a string, got {kind!r}"
+        )
+    elif kind is not None and kind not in VALID_RECORD_KINDS:
         findings.add(
             "required-field",
-            f"{path.name}: record_kind {meta['record_kind']!r} is not one of "
+            f"{path.name}: record_kind {kind!r} is not one of "
             f"{sorted(VALID_RECORD_KINDS)} (omit it for a full-flow record)",
         )
-    kind = meta.get("record_kind")
     required = (
         SYNTH_ONLY_REQUIRED_FIELDS
         if kind == RECORD_KIND_SYNTH_ONLY
@@ -1000,7 +1004,12 @@ def check_corner_matrix(
         )
         return
 
-    if sorted(declared) != sorted(committed):
+    if not all(isinstance(corner, str) for corner in declared):
+        findings.add(
+            "corner-matrix",
+            f"{path.name}: corner_matrix.committed must be a list of strings, got {declared!r}",
+        )
+    elif sorted(declared) != sorted(committed):
         findings.add(
             "corner-matrix",
             f"{path.name}: corner_matrix.committed does not match flow/corners.json "
@@ -1751,7 +1760,9 @@ def find_chain_anomalies(parsed: list[tuple[Path, dict]]) -> list[str]:
     # digital mint pass -- legitimately one record per committed corner at
     # one sha -- from looking like a fork, and the kind component keeps a
     # synthesis-only and a physical record of the same corner (issue #117)
-    # from looking like one too: they are different claims, not rivals.
+    # from looking like one too: they are different claims, not rivals. A
+    # `record_kind` that is not a string is `check_required_fields`' finding
+    # (issue #701); here it keys like an absent one, so the key stays hashable.
     superseded = superseded_record_ids([meta for _, meta in parsed])
     tips: dict[tuple[str, str, str], list[str]] = {}
     for _, meta in parsed:
@@ -1761,7 +1772,8 @@ def find_chain_anomalies(parsed: list[tuple[Path, dict]]) -> list[str]:
         match = RECORD_ID_RE.match(record_id)
         if match is None:
             continue  # a malformed id is `record-id`'s finding, not this warning's
-        key = (match.group("sha"), match.group("corner"), meta.get("record_kind") or "")
+        kind = meta.get("record_kind")
+        key = (match.group("sha"), match.group("corner"), kind if isinstance(kind, str) else "")
         tips.setdefault(key, []).append(record_id)
     for (sha, corner, kind), members in sorted(tips.items()):
         if len(members) < 2:
