@@ -10,7 +10,8 @@ PASS record is re-derived from the raw envelope: exactly the frozen matrix's
 unique tuples (45 for the original matrix, 225 for the approved resistor-set matrix; the
 frozen matrix must equal an approved configuration), each simulated successfully with
 finite measurements inside the testbench bounds, a batch job id, and a request that is the sky130 matrix
-(no gf180 path / `typical` / 125 C / +-10 % supply).
+(no gf180 path / `typical` / 125 C / +-10 % supply). Each record's frozen matrix is loaded once:
+the PDK pin check of every record and this re-derivation share the one validated matrix.
 
 Append-only is enforced against an explicit base ref (`--base-ref`, CI passes
 FLOW_LINT_BASE_REF): any added file under records/, netlist-snapshots/ or
@@ -21,7 +22,9 @@ an unresolvable base ref FAILS (a shallow clone must not silently skip it).
 from __future__ import annotations
 
 import argparse
+import errno
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -37,6 +40,7 @@ CORNER_LOG_RE = re.compile(r"^(?P<p>[a-z]+(?:_[a-z]+)?)_(?P<t>-?\d+(?:\.\d+)?)c_
 EVIDENCE_PATH_RE = re.compile(r"^(sim/[^/]+/(records|netlist-snapshots|corners|campaigns)/|manifests/artifacts/)")
 MANIFEST_CITE_RE = re.compile(r"(manifests/artifacts/[\w.-]+\.manifest\.json) \(manifest sha256 `([0-9a-f]{64})`\)")
 STORED_ROW_RE = re.compile(r"^\| `([^`]+)` \| (\d+) \| `([0-9a-f]{64})` \|$", re.MULTILINE)
+UNREADABLE_EVIDENCE = "PASS record lacks readable corners/tb/request/report evidence"
 
 
 def check_append_only(repo: Path, base_ref: str) -> list[str]:
@@ -150,18 +154,18 @@ def check_evidence_dir(cdir: Path, rid: str, record_sha_of_manifest: str | None)
     return problems, m
 
 
-def check_pass_record(exp_dir: Path, cdir: Path, rid: str, m: dict) -> list[str]:
-    """Re-derive the verdict of a PASS record from the raw envelope."""
+def check_pass_record(exp_dir: Path, cdir: Path, rid: str, m: dict, matrix: mx.Matrix) -> list[str]:
+    """Re-derive the verdict of a PASS record from the raw envelope, against its frozen `matrix` as
+    the matrix loader validated it (an approved configuration of its full expansion)."""
     problems: list[str] = []
     try:
-        matrix = mx.from_dict(json.loads((cdir / "corners.json").read_text()))
         tb = json.loads((cdir / "tb.json").read_text())
         request = json.loads((cdir / "request.json").read_text())
         report = json.loads((cdir / "report.json").read_text())
-    except (OSError, ValueError, mx.MatrixError) as exc:
-        return [f"{rid}: PASS record lacks readable corners/tb/request/report evidence ({exc})"]
-    # The matrix must be an approved configuration (from_dict above) AND the one this record's
-    # experiment variant, evidence manifest and (for resistor-set matrices) section mapping name.
+    except (OSError, ValueError) as exc:
+        return [f"{rid}: {UNREADABLE_EVIDENCE} ({exc})"]
+    # The matrix must be the one this record's experiment variant, evidence manifest and (for
+    # resistor-set matrices) section mapping name.
     try:
         tb = rs.resolve_tb(tb, m.get("variant"))
     except rs.VariantError as exc:
@@ -187,8 +191,6 @@ def check_pass_record(exp_dir: Path, cdir: Path, rid: str, m: dict) -> list[str]
     problems += [f"{rid}: request: {p}" for p in mx.check_request(request, matrix)]
     if request.get("backend") != "batch" or m.get("backend") != "batch":
         problems.append(f"{rid}: a PASS record must come from the batch backend")
-    if len(matrix.points()) != matrix.expected_points:
-        problems.append(f"{rid}: matrix does not expand to {matrix.expected_points} points")
     if len(m.get("results", [])) != matrix.expected_points:
         problems.append(f"{rid}: evidence.json lists {len(m.get('results', []))} results, "
                         f"expected {matrix.expected_points}")
@@ -244,17 +246,28 @@ def lint_experiment(exp_dir: Path) -> list[str]:
             continue
         if m.get("status") != status:
             problems.append(f"{rid}: record Status {status} != evidence.json status {m.get('status')}")
-        if (cdir / "corners.json").is_file():  # any record, PASS or FAIL: the frozen matrix is approved
+        # Share the validated matrix between the PDK pin check and PASS re-derivation.
+        matrix_path = cdir / "corners.json"
+        frozen, matrix_err = None, None
+        if matrix_path.is_file():
             try:
-                frozen = mx.from_dict(json.loads((cdir / "corners.json").read_text()))
+                frozen = mx.load(matrix_path)
             except (OSError, ValueError, mx.MatrixError) as exc:
+                matrix_err = exc
                 problems.append(f"{rid}: frozen corners.json is not an approved matrix ({exc})")
             else:
                 bad_pin = mx.pin_problem(frozen.pdk, rid)
                 if bad_pin:
                     problems.append(f"{rid}: frozen corners.json: {bad_pin}")
         if status == "PASS" and not errs:
-            problems += check_pass_record(exp_dir, cdir, rid, m)
+            if frozen is None:
+                # Member checks already report unlisted paths. Preserve the missing-file error
+                # when the matrix is absent and those checks passed.
+                if matrix_err is None:
+                    matrix_err = FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), str(matrix_path))
+                problems.append(f"{rid}: {UNREADABLE_EVIDENCE} ({matrix_err})")
+            else:
+                problems += check_pass_record(exp_dir, cdir, rid, m, frozen)
         if status == "FAIL" and m.get("status") == "FAIL" and not m.get("problems"):
             problems.append(f"{rid}: FAIL record must state its problems")
     for sub in ("netlist-snapshots", "corners"):
