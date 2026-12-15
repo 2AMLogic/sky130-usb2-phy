@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from harness import matrix as mx, mismatch as mm, mismatch_lint as ml
+from conftest import track_opens
 
 SIM = Path(__file__).resolve().parents[1]
 PINS = json.loads((SIM / "pdk-pins.json").read_text())["current"]
@@ -362,6 +363,29 @@ def test_committed_mismatch_records_pass_the_lint():
     assert ml.lint_all(SIM) == []
 
 
+# ---- one read per committed campaign manifest (#641) --------------------------------------------
+
+def test_the_campaign_manifest_is_read_once(tmp_path, monkeypatch):
+    """`check_evidence_dir` opens `campaigns/<rid>/evidence.json` once, where hashing it against
+    the record's citation and then parsing it took two."""
+    exp = build_tree(tmp_path)
+    mp = exp / f"campaigns/{RID}/evidence.json"
+    opened = track_opens(monkeypatch, {mp})
+    assert lint(exp) == []
+    assert opened == [mp]
+
+
+def test_the_mismatch_caller_stops_at_a_digest_finding(tmp_path):
+    """Mismatch caller: any finding from `check_evidence_dir` ends the record's checks, so a digest
+    finding is reported alone -- the usable manifest's status mismatch is not reached."""
+    exp = build_tree(tmp_path)
+    mp = exp / f"campaigns/{RID}/evidence.json"
+    m = json.loads(mp.read_text())
+    m["status"] = "FAIL"
+    mp.write_text(json.dumps(m, indent=2, sort_keys=True) + "\n")
+    assert lint(exp) == [f"{RID}: evidence.json sha256 does not match the one cited in the record's Links"]
+
+
 # ------------------------------------------------- corner-scoped runs and records (--corner, #268)
 
 SECOND = {"id": "binding", "process": "ff_mm", "temperature_c": 100.0, "supply_v": 3.0, "basis": "b2"}
@@ -542,3 +566,13 @@ def test_recorded_run_fails_closed_before_submitting(monkeypatch):
     assert calls == []
     import run_mismatch
     assert run_mismatch.main(["diff-receiver-mismatch"]) == 4
+
+
+def test_load_json_reports_a_filename_it_cannot_open_instead_of_raising():
+    """A manifest-supplied filename with an embedded NUL makes `read_bytes()` raise `ValueError`,
+    not `OSError`; it is the `unreadable JSON` finding, as before the single-read change."""
+    from harness import integrity
+    bad = Path("yield\0.json")
+    problems = []
+    assert integrity.load_json(bad, problems, "rec") is None
+    assert len(problems) == 1 and problems[0].startswith("rec: unreadable JSON yield")

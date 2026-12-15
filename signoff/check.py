@@ -658,7 +658,9 @@ def _native_citations(key: str, cited: list) -> list[dict]:
     return parts
 
 
-def _verify_native_report(rel: str, leaf: str, name: str) -> tuple[bool, str | None] | None:
+def _verify_native_report(
+    rel: str, leaf: str, name: str, digests: dict[Path, str]
+) -> tuple[bool, str | None] | None:
     """Open one cited envelope, check what it records and re-hash its inputs.
 
     Returns (clean, pinned), `pinned` being the input content hash the envelope
@@ -666,7 +668,10 @@ def _verify_native_report(rel: str, leaf: str, name: str) -> tuple[bool, str | N
     the envelope could not be read (already reported). Items 4 and 11 cite each
     leaf's one LVS report: a caller verifies a report path once per run and
     reuses the result for its other citation, so the two citations cannot see
-    different versions of it and a stale input is one finding.
+    different versions of it and a stale input is one finding. `digests` is the
+    run's observed sha256 of each committed leaf GDS: the DRC, LVS and ERC
+    reports of a leaf share one read of the stream, and each still compares
+    its own recorded hash to it. Every other input is hashed per report.
     """
     try:
         envelope = json.loads((REPO_ROOT / rel).read_text())
@@ -687,7 +692,8 @@ def _verify_native_report(rel: str, leaf: str, name: str) -> tuple[bool, str | N
             clean = False
     for src, recorded, role in _native_inputs(envelope, name):
         src_path = REPO_ROOT / src
-        if role == "layout" and src != f"layout/analog/{leaf}/{leaf}.gds":
+        leaf_gds = role == "layout" and src == f"layout/analog/{leaf}/{leaf}.gds"
+        if role == "layout" and not leaf_gds:
             fail(f"{rel}: expected the committed layout of {leaf}, got {src!r}")
             clean = False
         if role == "supply spec" and src != f"layout/analog/{leaf}/erc-supply-spec.json":
@@ -696,7 +702,7 @@ def _verify_native_report(rel: str, leaf: str, name: str) -> tuple[bool, str | N
         if not src or not src_path.is_file():
             fail(f"{rel}: {role} {src!r} does not exist")
             clean = False
-        elif sha256_file(src_path) != recorded:
+        elif (_digest(src_path, digests) if leaf_gds else sha256_file(src_path)) != recorded:
             fail(
                 f"{rel}: its {role} {src} changed since the envelope was "
                 f"produced (recorded {recorded}); the citation is stale.\n"
@@ -718,10 +724,14 @@ def check_native_citations(manifest: dict) -> bool:
     cite each leaf's one LVS report: each report path is opened and verified
     once per run (`_verify_native_report`), its failure fails every item that
     cites it, and each citation compares its own pin to the one hash recorded.
+    Each leaf GDS is hashed once per run and its digest shared by the DRC, LVS
+    and ERC reports of that leaf, so they all judge one version of the stream;
+    nothing is kept between invocations, so an edit is seen by the next run.
     """
     ok = True
     selected_lvs = {"4.analog": set(), "11.analog": set()}
     reports: dict[str, tuple[bool, str | None] | None] = {}
+    digests: dict[Path, str] = {}
     for key, required in NATIVE_CITATIONS.items():
         cited = manifest["evidence"].get(key)
         if not isinstance(cited, list):
@@ -761,7 +771,7 @@ def check_native_citations(manifest: dict) -> bool:
                 fail(f"{key}: {rel} is not the latest record of {leaf} ({records[-1:]})")
                 bad = True
             if rel not in reports:
-                reports[rel] = _verify_native_report(rel, leaf, name)
+                reports[rel] = _verify_native_report(rel, leaf, name, digests)
             result = reports[rel]
             if result is None:
                 bad = True
@@ -855,6 +865,8 @@ def _digest(path: Path, digests: dict[Path, str]) -> str:
     observation against their own recorded pins, so a file edited between
     two checks cannot be judged as two versions in one run. Only the digest
     is shared; every pin comparison and diagnostic stays with its caller.
+    The native analog citations use a separate memo for leaf GDS streams
+    (issue #644).
     """
     if path not in digests:
         digests[path] = sha256_file(path)
