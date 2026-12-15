@@ -4098,6 +4098,12 @@ def unhashed(dotted: str) -> str:
     return f"{dotted} {{v}} is not in provenance.inputs (unhashed input)"
 
 
+def not_a_string_element(block: str, index: int) -> str:
+    """The shared shape pass's finding for one malformed string-array element: the
+    block's path, then the offending element's own full path."""
+    return f"{block} must be an array of strings, but element(s) at {block}[{index}] are not strings"
+
+
 def set_leaf(meta: dict, dotted: str, value) -> None:
     """Replace the leaf that `a.b[2].c` names in `meta` with `value`, in place."""
     tokens: list = []
@@ -4170,11 +4176,12 @@ SCALAR_SITES = [
           "power-connectivity", not_one_of("stages.lvs.power_connectivity.status", check_records.VALID_POWER_CONNECTIVITY_STATUSES)),
     *leaf_site("phys_sandbox", nominal_physical_record, "stages.lvs.power_connectivity.status", "array",
           "power-connectivity", not_one_of("stages.lvs.power_connectivity.status", check_records.VALID_POWER_CONNECTIVITY_STATUSES)),
-    # A list member tested against a set of paths.
+    # A list member the shared shape pass drops whole before the set test reads
+    # it, naming the element by its full path.
     *leaf_site("synth_sandbox", synth_record, "design.sources[0]", "array object",
-          "synthesis-only", must_be("design.sources[0]", "a string")),
+          "record-shape", not_a_string_element("design.sources", 0)),
     *leaf_site("phys_sandbox", nominal_physical_record, "design.sources[0]", "array object",
-          "physical", must_be("design.sources[0]", "a string")),
+          "record-shape", not_a_string_element("design.sources", 0)),
     # A dict key.
     *leaf_site("analog_sandbox", newest_analog_record, "design.netlist", "array object", "analog-layout", unhashed("design.netlist")),
     *leaf_site("analog_sandbox", newest_analog_record, "design.gds", "array object", "analog-layout", unhashed("design.gds")),
@@ -4220,6 +4227,7 @@ CLI_SITES = [
         "analog_sandbox-stages.lvs.power_connectivity.status=array",
         f"postlayout_sandbox-{TESTCASE_EXCLUDED}[0].name=number",
         "postlayout_sandbox-design.netlist.sha256=boolean",
+        "phys_sandbox-design.sources[0]=array",
     )
 ]
 
@@ -4614,8 +4622,8 @@ def json_name(value) -> str:
 def shape_message(record: str, label: str, expected: str, value) -> str:
     """The one finding a wrong-shaped block produces, spelled as the lint spells it."""
     if expected == check_records.STRING_ARRAY and isinstance(value, list):
-        bad = [i for i, item in enumerate(value) if not isinstance(item, str)]
-        return f"{record}: {label} must be {expected}, but element(s) at {bad} are not strings"
+        bad = [f"{label}[{i}]" for i, item in enumerate(value) if not isinstance(item, str)]
+        return f"{record}: {label} must be {expected}, but element(s) at {', '.join(bad)} are not strings"
     return f"{record}: {label} must be {expected}, not {json_name(value)}"
 
 
@@ -4704,8 +4712,6 @@ MEASURED_SITES = [
     site(PHYSICAL, "design", "x", "an object", "check_physical_synthesis_tie"),
     site(PHYSICAL, "design.netlist", 1, "an object", "check_physical_synthesis_tie"),
     site(PHYSICAL, "design.sources", 1, "an array of strings", "check_physical"),
-    site(PHYSICAL, "design.sources", [[]], "an array of strings", "check_physical"),
-    site(SYNTH, "design.sources", [[]], "an array of strings", "check_synthesis_only"),
     site(PHYSICAL, "provenance.artifacts", 1, "an array", "artifact_entry"),
     site(PHYSICAL, "timing", "x", "an object", "check_physical_item5"),
     site(PHYSICAL, "timing.coverage", 1, "an object", "check_physical_item5"),
