@@ -13,6 +13,14 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-15
 
+- **PR #640**: fix: hash each item 1 inventory from the bytes signoff parses
+- **PR #635**: refactor: verify shared analog LVS reports once per native gate run
+- **PR #637**: fix: read each cited artifact manifest once in the evidence lint
+- **PR #629**: perf: scan the nominal UTMI records once per signoff gate run
+- **Issue #636** (closed): Hash item 1 source inventories from the bytes signoff parses
+- **Issue #631** (closed): Verify the shared analog LVS reports once per signoff run
+- **Issue #630** (closed): Read each cited simulation artifact manifest once
+- **Issue #624** (closed): Read nominal UTMI records once per digital signoff run
 - **PR #626**: fix: reuse one item 9 inventory parse for signoff hash and completeness
 - **PR #628**: test(signoff): restore the store-manifest read-count check
 - **PR #619**: fix: read each store-backed signoff manifest once in its resolver
