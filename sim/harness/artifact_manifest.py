@@ -15,6 +15,7 @@ duplicate; the same bytes under that run's own evidence path are.
 
 from __future__ import annotations
 
+import io
 import json
 import re
 import subprocess
@@ -65,30 +66,43 @@ def entry_problems(entry) -> list[str]:
     return out
 
 
-def load_manifest(path: Path) -> tuple[dict | None, list[str]]:
-    """`(manifest, problems)`; manifest is None when the file cannot be used at all."""
+def load_manifest_bytes(raw: bytes, label: str) -> tuple[dict | None, list[str]]:
+    """`(manifest, problems)` for a manifest's bytes `raw`, named `label` in its diagnostics;
+    manifest is None when the bytes cannot be used at all. The bytes are decoded as
+    `Path.read_text()` decodes the file (locale encoding, universal newlines)."""
     try:
-        text = Path(path).read_text()
+        with io.TextIOWrapper(io.BytesIO(raw)) as fh:
+            text = fh.read()
         data = json.loads(text)
     except (OSError, ValueError) as exc:
-        return None, [f"{path.name}: unreadable manifest JSON ({exc})"]
+        return None, [f"{label}: unreadable manifest JSON ({exc})"]
     if not isinstance(data, dict) or data.get("schema_version") != SCHEMA_VERSION \
             or not isinstance(data.get("entries"), list) or set(data) != {"schema_version", "entries"}:
-        return None, [f"{path.name}: not {{schema_version: {SCHEMA_VERSION}, entries: [...]}}"]
+        return None, [f"{label}: not {{schema_version: {SCHEMA_VERSION}, entries: [...]}}"]
     problems = []
     if FORBIDDEN_RE.search(text):
-        problems.append(f"{path.name}: names a storage location or URL (s3://, arn:aws:, http, presigned query)")
+        problems.append(f"{label}: names a storage location or URL (s3://, arn:aws:, http, presigned query)")
     if not data["entries"]:
-        problems.append(f"{path.name}: no entries")
+        problems.append(f"{label}: no entries")
     seen = set()
     for i, e in enumerate(data["entries"]):
-        problems += [f"{path.name}: entry {i}: {p}" for p in entry_problems(e)]
+        problems += [f"{label}: entry {i}: {p}" for p in entry_problems(e)]
         if isinstance(e, dict):
             key = (e.get("sha256"), e.get("name"))
             if key in seen:
-                problems.append(f"{path.name}: entry {i}: duplicate sha256+name")
+                problems.append(f"{label}: entry {i}: duplicate sha256+name")
             seen.add(key)
     return data, problems
+
+
+def load_manifest(path: Path) -> tuple[dict | None, list[str]]:
+    """`(manifest, problems)`; manifest is None when the file cannot be used at all."""
+    path = Path(path)
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        return None, [f"{path.name}: unreadable manifest JSON ({exc})"]
+    return load_manifest_bytes(raw, path.name)
 
 
 def tracked_files(repo: Path) -> tuple[list[str] | None, str]:

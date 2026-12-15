@@ -4,6 +4,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
+import builtins  # noqa: E402
+import io  # noqa: E402
 import json  # noqa: E402
 import shutil  # noqa: E402
 
@@ -52,6 +54,40 @@ def copy_committed_record(src_exp: Path, dst_exp: Path, rid: str) -> None:
     shutil.copy(src_exp / "netlist-snapshots" / f"{rid}.spice",
                 dst_exp / "netlist-snapshots" / f"{rid}.spice")
     shutil.copytree(src_exp / "corners" / rid, dst_exp / "corners" / rid)
+
+
+def track_opens(monkeypatch, paths, replacement: bytes | None = None) -> list[Path]:
+    """Record every open of a path in `paths` -- `Path.open` (`read_text` / `read_bytes`) and the
+    builtin `open` alike -- in the order opened. With `replacement`, every read after the first
+    is served those bytes instead of the file: what a file replaced between two reads looks like
+    to code that opens it twice."""
+    paths = set(paths)
+    real_path_open, real_open = Path.open, builtins.open
+    opened = []
+
+    def swapped(path, mode):
+        opened.append(path)
+        if replacement is not None and len(opened) > 1 and mode in ("r", "rb"):
+            return io.BytesIO(replacement) if "b" in mode else io.TextIOWrapper(io.BytesIO(replacement))
+        return None
+
+    def path_open(self, mode="r", *args, **kwargs):
+        if self in paths:
+            served = swapped(self, mode)
+            if served is not None:
+                return served
+        return real_path_open(self, mode, *args, **kwargs)
+
+    def builtin_open(file, mode="r", *args, **kwargs):
+        if isinstance(file, Path) and file in paths:
+            served = swapped(file, mode)
+            if served is not None:
+                return served
+        return real_open(file, mode, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", path_open)
+    monkeypatch.setattr(builtins, "open", builtin_open)
+    return opened
 
 
 # ---- synthetic `klt sim` report builders shared by the analog self-tests ----

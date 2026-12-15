@@ -8,10 +8,12 @@ import json
 import re
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
 import pytest
 
+from conftest import track_opens
 from harness import artifact_manifest as am, evidence_lint as lint, evidence_store as es, runner
 from test_harness import sandbox, stub_klt  # noqa: F401  (fixtures)
 
@@ -301,6 +303,144 @@ def test_cli_exit_codes(tmp_path):
     script = str(REPO / "scripts/check_artifact_manifests.py")
     assert subprocess.run([sys.executable, script, str(ok)], capture_output=True).returncode == 0
     assert subprocess.run([sys.executable, script, str(bad)], capture_output=True).returncode == 1
+
+
+# ---- one read per cited manifest (#630) ---------------------------------------------------------
+
+def cited_manifest(tmp_path, raw=None, entries=None, name="b-run.manifest.json"):
+    """`(repo, cite, path, raw)`: one manifest committed under `repo/manifests/artifacts/<name>`
+    and the `manifest_cite` citation of exactly its bytes."""
+    repo = tmp_path / "repo"
+    path = repo / "manifests/artifacts" / name
+    path.parent.mkdir(parents=True)
+    if raw is None:
+        entries = [entry("b/run/x.log", b"stored bytes")] if entries is None else entries
+        raw = (json.dumps({"schema_version": 1, "entries": entries}, indent=2) + "\n").encode()
+    path.write_bytes(raw)
+    return repo, (path.relative_to(repo).as_posix(), hashlib.sha256(raw).hexdigest()), path, raw
+
+
+def test_each_cited_manifest_is_read_once_per_citation(monkeypatch):
+    """`lint_all` resolves every manifest citation in the committed records through one open of
+    the cited file, where hashing it and then parsing it through the path-based loader took two."""
+    resolved = []
+    real = lint.load_cited_manifest
+
+    def counting(cite, ident, repo):
+        resolved.append(repo / cite[0])
+        return real(cite, ident, repo)
+
+    monkeypatch.setattr(lint, "load_cited_manifest", counting)
+    opened = track_opens(monkeypatch, (REPO / "manifests/artifacts").glob("*.manifest.json"))
+    assert lint.lint_all(REPO / "sim") == []
+    assert resolved and Counter(opened) == Counter(resolved)
+
+
+def test_a_valid_citation_is_read_once(tmp_path, monkeypatch):
+    repo, cite, path, _ = cited_manifest(tmp_path)
+    opened = track_opens(monkeypatch, {path})
+    data, problems = lint.load_cited_manifest(cite, "x", repo)
+    assert problems == [] and [e["name"] for e in data["entries"]] == ["b/run/x.log"]
+    assert opened == [path]
+
+
+def test_a_manifest_replaced_after_the_first_read_cannot_supply_the_entries(tmp_path, monkeypatch):
+    """The digest and the entries come from the same read. Hashed from one read and parsed from
+    another, a manifest replaced in between was accepted under the cited digest and its record
+    checked against the replacement's entries."""
+    repo, cite, path, _ = cited_manifest(tmp_path)
+    replaced = json.dumps({"schema_version": 1, "entries": [entry("b/run/other.log", b"replaced")]}).encode()
+    opened = track_opens(monkeypatch, {path}, replaced)
+    data, problems = lint.load_cited_manifest(cite, "x", repo)
+    assert problems == [] and [e["name"] for e in data["entries"]] == ["b/run/x.log"]
+    assert opened == [path]
+
+
+def test_a_digest_mismatch_is_reported_and_the_manifest_is_still_checked(tmp_path, monkeypatch):
+    """A wrong citation digest does not hide the manifest: the record's Stored evidence table is
+    still checked against the entries read with that digest."""
+    repo, cite, path, raw = cited_manifest(tmp_path)
+    rows = [{"name": e["name"], "size": e["size"], "sha256": e["sha256"]} for e in json.loads(raw)["entries"]]
+    summary = (f"manifests/artifacts/{cite[0]} (manifest sha256 `{'0' * 64}`)\n\n"
+               + "\n".join(es.stored_table(rows)) + "\n")
+    opened = track_opens(monkeypatch, {path})
+    assert lint.check_stored_summary(summary, "x", repo) == ["x: manifest sha256 does not match the one cited"]
+    problems = lint.check_stored_summary(summary.replace("`b/run/x.log`", "`b/run/y.log`"), "x", repo)
+    assert problems[0] == "x: manifest sha256 does not match the one cited"
+    assert any("Stored evidence table lacks manifest object(s)" in p for p in problems)
+    data, problems = lint.load_cited_manifest((cite[0], "0" * 64), "x", repo)
+    assert problems == ["x: manifest sha256 does not match the one cited"]
+    assert [e["name"] for e in data["entries"]] == ["b/run/x.log"]
+    assert opened == [path] * 3
+
+
+def test_a_missing_cited_manifest_is_reported_without_a_read(tmp_path, monkeypatch):
+    repo, cite, path, _ = cited_manifest(tmp_path)
+    path.unlink()
+    opened = track_opens(monkeypatch, {path})
+    assert lint.load_cited_manifest(cite, "x", repo) == (None, [f"x: cited manifest {cite[0]} is missing"])
+    assert opened == []
+
+
+@pytest.mark.parametrize("raw", [
+    b"{",
+    b"[]",
+    b'{"schema_version": 2, "entries": []}',
+    b'{"schema_version": 1, "entries": []}\xff',
+], ids=["truncated", "not-an-object", "wrong-schema-version", "not-text"])
+def test_an_unusable_cited_manifest_keeps_the_path_loaders_diagnostic(tmp_path, monkeypatch, raw):
+    """Unusable bytes are reported exactly as the path-based loader reports them, from the one read."""
+    repo, cite, path, _ = cited_manifest(tmp_path, raw=raw)
+    expected = am.load_manifest(path)
+    opened = track_opens(monkeypatch, {path})
+    data, problems = lint.load_cited_manifest(cite, "x", repo)
+    assert data is None and problems == [f"x: {p}" for p in expected[1]]
+    assert opened == [path]
+
+
+def test_invalid_entries_are_reported_and_the_manifest_is_still_usable(tmp_path, monkeypatch):
+    repo, cite, path, _ = cited_manifest(tmp_path, entries=[{"sha256": "x"}])
+    expected = am.load_manifest(path)
+    opened = track_opens(monkeypatch, {path})
+    data, problems = lint.load_cited_manifest(cite, "x", repo)
+    assert data["entries"] == [{"sha256": "x"}] and problems == [f"x: {p}" for p in expected[1]]
+    assert any("entry 0" in p for p in problems)
+    assert opened == [path]
+
+
+def test_the_cited_digest_is_over_the_bytes_on_disk_not_the_decoded_text(tmp_path, monkeypatch):
+    """A manifest committed with CRLF line endings: the digest is of the raw bytes, while the
+    validator parses the text `read_text()` gives, with LF only."""
+    entries = [entry("b/run/x.log", b"stored bytes")]
+    lf = (json.dumps({"schema_version": 1, "entries": entries}, indent=2) + "\n").encode()
+    repo, cite, path, raw = cited_manifest(tmp_path, raw=lf.replace(b"\n", b"\r\n"))
+    assert raw != lf and path.read_text() == lf.decode()
+    opened = track_opens(monkeypatch, {path})
+    data, problems = lint.load_cited_manifest(cite, "x", repo)
+    assert problems == [] and data["entries"] == entries
+    assert opened == [path]
+    opened.clear()
+    data, problems = lint.load_cited_manifest((cite[0], hashlib.sha256(lf).hexdigest()), "x", repo)
+    assert problems == ["x: manifest sha256 does not match the one cited"] and data["entries"] == entries
+    assert opened == [path]
+
+
+@pytest.mark.parametrize("raw", [
+    b'{"schema_version": 1, "entries": []}\r\n\r\n',
+    '{"schema_version": 1, "entries": [{"name": "b/run/café.log"}]}\n'.encode(),
+    b'{"schema_version": 1, "entries": []}\xff',
+], ids=["crlf", "non-ascii", "not-text"])
+def test_the_bytes_validator_decodes_as_read_text_does(tmp_path, raw):
+    """`load_manifest_bytes` is `load_manifest` without the file read: the same text decoding
+    (locale encoding, universal newlines) and the same diagnostics for the same bytes."""
+    _, _, path, _ = cited_manifest(tmp_path, raw=raw)
+    assert am.load_manifest_bytes(raw, path.name) == am.load_manifest(path)
+
+
+def test_load_manifest_keeps_its_diagnostic_for_an_unreadable_file(tmp_path):
+    data, problems = am.load_manifest(tmp_path / "b-run.manifest.json")
+    assert data is None and len(problems) == 1
+    assert problems[0].startswith("b-run.manifest.json: unreadable manifest JSON (")
 
 
 # ---- gitignore and repo hygiene ----------------------------------------------------------------
