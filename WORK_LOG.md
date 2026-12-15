@@ -13,6 +13,10 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-15
 
+- **PR #702**: fix: report a wrong-shaped nested record-meta block as a finding
+- **PR #728**: refactor(sim): drop the unused polarity field from the PEX bench config
+- **Issue #693** (closed): Lint crashes on a wrong-shaped nested record-meta block instead of reporting a finding
+- **Issue #633** (closed): Remove the unused receiver polarity field from the PEX bench config
 - **PR #725**: fix: read each analog evidence record once in the lint
 - **Issue #723** (closed): Read stored analog record Markdown once during lint
 - **PR #722**: fix: report wrong-typed scalar record leaves as lint findings

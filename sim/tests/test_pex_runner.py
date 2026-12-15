@@ -22,7 +22,8 @@ exit code; only equivalence does).
 
 Toolchain-free: the klt pex call is faked with an envelope whose schematic leg
 lifts (corner, measurement) values verbatim from the bench's own committed
-reference record (the same shape sim/tests/test_pex_equivalence.py builds), runs
+reference record (the same shape sim/tests/test_pex_equivalence.py builds:
+`conftest.pex_envelope`), runs
 land in a scratch repo + stage directory, and every byte compared against is
 committed in this tree.
 """
@@ -39,7 +40,7 @@ import types
 from pathlib import Path
 
 import pytest
-from conftest import track_opens
+from conftest import pex_envelope, track_opens
 
 SIM = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SIM))
@@ -118,26 +119,19 @@ def measurements_of(cfg):
 def envelope_from_reference(cfg, *, corners=None, extracted_tweak=None, schematic_tweak=None):
     """A synthetic klt pex envelope over `corners` (default: exactly this bench's
     requested corners) x its measurements, schematic values lifted verbatim from
-    its own committed record. `schematic_tweak`/`extracted_tweak` optionally
-    perturb one row's leg."""
+    its own committed record (`conftest.pex_envelope`). `schematic_tweak`/
+    `extracted_tweak` optionally perturb one row's leg."""
     tb = json.loads(cfg.tb().read_text())
-    committed = pex_equivalence.committed_values(reference_of(cfg))
     names = [m["name"] for m in tb["measurements"]]
     if corners is None:
         corners = list(dict.fromkeys(cid for cid, _ in pex_equivalence.expected_pairs(tb)))
-    delta = []
-    for cid in corners:
-        for name in names:
-            row = {"corner_id": cid, "spec_row": name,
-                   "schematic_value": committed[(cid, name)],
-                   "extracted_value": committed[(cid, name)], "status": "pass"}
-            if schematic_tweak and (cid, name) == schematic_tweak[0]:
-                row["schematic_value"] *= 1 + schematic_tweak[1]
-            if extracted_tweak and (cid, name) == extracted_tweak[0]:
-                row["extracted_value"] = extracted_tweak[1](row["extracted_value"])
-            delta.append(row)
-    return {"status": "pass", "corner_count": len(corners), "delta": delta,
-            "passed": len(delta), "failed": 0, "errored": 0}
+    env = pex_envelope(reference_of(cfg), corners, names)
+    for row in env["delta"]:
+        if schematic_tweak and (row["corner_id"], row["spec_row"]) == schematic_tweak[0]:
+            row["schematic_value"] *= 1 + schematic_tweak[1]
+        if extracted_tweak and (row["corner_id"], row["spec_row"]) == extracted_tweak[0]:
+            row["extracted_value"] = extracted_tweak[1](row["extracted_value"])
+    return env
 
 
 def cfg_measure(cfg):

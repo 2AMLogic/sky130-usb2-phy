@@ -142,6 +142,28 @@ def synthetic_report(matrix, values_for, *, tamper=None, environment=None, prove
     return rep
 
 
+# ---- synthetic `klt pex` envelope shared by the pex equivalence + runner self-tests ----
+# One pinned envelope shape: when the envelope `klt pex` emits gains or renames a
+# field, this is the single place to update.
+
+def pex_envelope(reference, corners, measurements, *, status="pass"):
+    """A synthetic `klt pex` envelope: one delta row per (corner, measurement) of
+    `corners` x `measurements`, in that order, each leg lifting its value verbatim
+    from the committed `klt sim` reference report -- the shape a schematic leg that
+    matches the record has. `corners` are corner ids of that reference, requested
+    by the bench or not. The lookup is deliberately not
+    `pex_equivalence.committed_values`: a fixture read through the gate's own
+    parser would inherit a regression in it."""
+    values = {(c["corner_id"], m["name"]): m["value"]
+              for c in reference["corners"] for m in c["measurements"]}
+    delta = [{"corner_id": cid, "spec_row": name,
+              "schematic_value": values[(cid, name)],
+              "extracted_value": values[(cid, name)], "status": "pass"}
+             for cid in corners for name in measurements]
+    return {"status": status, "corner_count": len(corners), "delta": delta,
+            "passed": len(delta), "failed": 0, "errored": 0}
+
+
 # ---- run manifest + record-render arguments shared by the record-text self-tests ----
 # One place that knows the fixed run-manifest keys `runner.render_record` reads.
 
