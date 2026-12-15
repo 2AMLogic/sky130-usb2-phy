@@ -439,14 +439,21 @@ def build_meta(
     erc_prov = erc["provenance"]
     erc_deck = erc_prov.get("deck")
     lvs_cur = reports["lvs_curated"]
-    pin = json.loads((REPO_ROOT / "sim" / "pdk-pins.json").read_text(encoding="utf-8"))["current"]
+    pin_path = "sim/pdk-pins.json"
+    pin_bytes = (REPO_ROOT / pin_path).read_bytes()
+    pin = json.loads(pin_bytes.decode("utf-8"))["current"]
     extra_lvs_inputs = [native_lvs.reference] if native_lvs.reference != cfg.netlist else []
     inputs = [
         cfg.gds, cfg.generator, "layout/analog/gen_common.py", *cfg.inputs_after_common,
         cfg.netlist, *extra_lvs_inputs, cfg.erc_spec, cfg.lvs_request,
-        f"{cfg.rel}/request-lvs-curated.json", "sim/pdk-pins.json",
+        f"{cfg.rel}/request-lvs-curated.json", pin_path,
     ]
-    input_hashes = {cfg.lvs_request: native_lvs.content_hash}
+    gds_sha256 = sha256_file(REPO_ROOT / cfg.gds)
+    input_hashes = {
+        cfg.lvs_request: native_lvs.content_hash,
+        cfg.gds: gds_sha256,
+        pin_path: "sha256:" + hashlib.sha256(pin_bytes).hexdigest(),
+    }
     return {
         "schema": RECORD_SCHEMA,
         "record_kind": RECORD_KIND,
@@ -469,7 +476,7 @@ def build_meta(
         },
         "reproducibility": {
             "generator": cfg.generator,
-            "gds_sha256": sha256_file(REPO_ROOT / cfg.gds),
+            "gds_sha256": gds_sha256,
             "regenerated_identical": True,
         },
         "stages": {
