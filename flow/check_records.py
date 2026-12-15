@@ -862,13 +862,17 @@ def read_record(path: Path) -> tuple[str, str]:
 # Condition 1 -- required fields
 # --------------------------------------------------------------------------
 def check_required_fields(meta: dict, path: Path, findings: Findings) -> None:
-    if "record_kind" in meta and meta["record_kind"] not in VALID_RECORD_KINDS:
+    kind = meta.get("record_kind")
+    if "record_kind" in meta and not isinstance(kind, str):
+        findings.add(
+            "required-field", f"{path.name}: record_kind must be a string, got {kind!r}"
+        )
+    elif kind is not None and kind not in VALID_RECORD_KINDS:
         findings.add(
             "required-field",
-            f"{path.name}: record_kind {meta['record_kind']!r} is not one of "
+            f"{path.name}: record_kind {kind!r} is not one of "
             f"{sorted(VALID_RECORD_KINDS)} (omit it for a full-flow record)",
         )
-    kind = meta.get("record_kind")
     required = (
         SYNTH_ONLY_REQUIRED_FIELDS
         if kind == RECORD_KIND_SYNTH_ONLY
@@ -1080,7 +1084,12 @@ def check_corner_matrix(
         )
         return
 
-    if sorted(declared) != sorted(committed):
+    if not all(isinstance(corner, str) for corner in declared):
+        findings.add(
+            "corner-matrix",
+            f"{path.name}: corner_matrix.committed must be a list of strings, got {declared!r}",
+        )
+    elif sorted(declared) != sorted(committed):
         findings.add(
             "corner-matrix",
             f"{path.name}: corner_matrix.committed does not match flow/corners.json "
@@ -1152,9 +1161,18 @@ def check_freshness(
     path: Path,
     findings: Findings,
     superseded: set[str] | None = None,
+    *,
+    keep=None,
+    kept=None,
     pins: PdkPinSnapshot | None = None,
 ) -> None:
-    """Every input a standing record cites still hashes to what it recorded.
+    """Rule 4: every provenance input of a standing record still hashes to its pin.
+
+    A path in `keep` is read whole, its digest taken from those bytes, and they
+    are handed back as `kept[path]` (`check_hashed_entries`), so a later rule
+    that parses that input sees the very bytes the freshness digest came from,
+    never a second read (issue #709). A superseded record is not hashed at
+    all, so nothing is retained for it.
 
     `pins` is the invocation's read of the PDK pin file: a citation of it is
     compared against that one digest rather than hashed again (issue #714).
@@ -1170,6 +1188,8 @@ def check_freshness(
         "inputs",
         "freshness",
         findings,
+        keep=keep,
+        kept=kept,
         observed=(pins if pins is not None else PdkPinSnapshot()).observed(inputs),
     )
 
@@ -1851,7 +1871,9 @@ def find_chain_anomalies(parsed: list[tuple[Path, dict]]) -> list[str]:
     # digital mint pass -- legitimately one record per committed corner at
     # one sha -- from looking like a fork, and the kind component keeps a
     # synthesis-only and a physical record of the same corner (issue #117)
-    # from looking like one too: they are different claims, not rivals.
+    # from looking like one too: they are different claims, not rivals. A
+    # `record_kind` that is not a string is `check_required_fields`' finding
+    # (issue #701); here it keys like an absent one, so the key stays hashable.
     superseded = superseded_record_ids([meta for _, meta in parsed])
     tips: dict[tuple[str, str, str], list[str]] = {}
     for _, meta in parsed:
@@ -1861,7 +1883,8 @@ def find_chain_anomalies(parsed: list[tuple[Path, dict]]) -> list[str]:
         match = RECORD_ID_RE.match(record_id)
         if match is None:
             continue  # a malformed id is `record-id`'s finding, not this warning's
-        key = (match.group("sha"), match.group("corner"), meta.get("record_kind") or "")
+        kind = meta.get("record_kind")
+        key = (match.group("sha"), match.group("corner"), kind if isinstance(kind, str) else "")
         tips.setdefault(key, []).append(record_id)
     for (sha, corner, kind), members in sorted(tips.items()):
         if len(members) < 2:
@@ -2777,6 +2800,7 @@ def check_postlayout(
     *,
     by_filename: dict[str, dict],
     is_superseded: bool = False,
+    retained: dict[str, bytes] | None = None,
 ) -> None:
     """Hold a `postlayout-verification` record to its own committed envelopes.
 
@@ -2788,7 +2812,13 @@ def check_postlayout(
     opened once per record: the bytes the provenance digest was taken from are
     the ones parsed for the comparison (issue #686). The committed SDF is the
     same: the coverage below is re-derived from the bytes its artifact digest
-    came from, never from a second read (issue #703). Beyond that it refuses:
+    came from, never from a second read (issue #703). So is the as-built
+    netlist: the coverage is decoded from the bytes the freshness pass
+    digested for this record, which `retained` hands over (issue #709). Only a
+    netlist freshness did not retain -- the record does not cite it, or the
+    record is superseded, which freshness skips -- is read from disk, and for
+    a superseded record only behind the coverage guard below. Beyond that it
+    refuses:
 
     - a record that declines the design claim, names another top, or hashes a
       GDS, DEF or as-built netlist that is not what the `physical` record it
@@ -2922,7 +2952,7 @@ def check_postlayout(
             "lint re-hashes against the envelopes",
         )
     replaced = set()
-    kept: dict[str, bytes] = {}
+    kept: dict[str, bytes] = dict(retained or {})
     spef_rel, sdf_rel = POSTLAYOUT_LAYOUT_OUTPUTS
     if isinstance(artifacts, list):
         replaced = check_hashed_entries(
@@ -3093,7 +3123,8 @@ def check_postlayout(
         # Re-derive coverage only from the bytes this run actually used.
         try:
             derived = clock_domain_coverage(
-                netlist_path.read_text(encoding="utf-8"), retained_text(sdf_rel, sdf_path, kept)
+                retained_text(PHYSICAL_LAYOUT_COPIES[2], netlist_path, kept),
+                retained_text(sdf_rel, sdf_path, kept),
             )
         except Exception as exc:  # the driver's StageError: an unattributable clock net
             derived = None
@@ -3510,7 +3541,16 @@ def lint_experiment(
             )
         check_required_fields(meta, path, findings)
         check_corner_matrix(meta, path, committed, findings)
-        check_freshness(meta, path, findings, superseded, pins)
+        retained: dict[str, bytes] = {}
+        check_freshness(
+            meta,
+            path,
+            findings,
+            superseded,
+            keep=(PHYSICAL_LAYOUT_COPIES[2],),
+            kept=retained,
+            pins=pins,
+        )
         check_timing_gate(meta, path, findings)
         check_power_connectivity(meta, path, findings, superseded)
         check_drc_deck(meta, path, coverage, findings)
@@ -3518,7 +3558,14 @@ def lint_experiment(
         check_analog_layout(meta, path, findings, superseded, pins)
         is_superseded = record_is_superseded(meta, superseded)
         check_physical(meta, path, findings, is_superseded=is_superseded)
-        check_postlayout(meta, path, findings, by_filename=by_filename, is_superseded=is_superseded)
+        check_postlayout(
+            meta,
+            path,
+            findings,
+            by_filename=by_filename,
+            is_superseded=is_superseded,
+            retained=retained,
+        )
     return len(record_paths)
 
 

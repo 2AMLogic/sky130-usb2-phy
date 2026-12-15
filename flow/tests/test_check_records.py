@@ -1336,6 +1336,168 @@ def test_empty_object_record_meta_stays_on_the_field_validation_path(sandbox: Pa
 
 
 # --------------------------------------------------------------------------
+# Issue #701: a scalar record-meta field of the wrong JSON type
+#
+# #692 guards the block's root, and the nested-container pass of #693 is
+# deliberately not extended to leaf types. The scalar leaves between them
+# reached the checks unchecked: `record_kind` was hashed by a set-membership
+# test (`check_required_fields`) and, when truthy, by the duplicate-tip key
+# (`find_chain_anomalies`, which runs before the per-record loop);
+# `corner_matrix.committed` was sorted. A list or an object in either place
+# killed the lint with a traceback before the report printed. Each is now one
+# finding naming the record and the field, and the rest of the report still
+# prints.
+# --------------------------------------------------------------------------
+WRONG_TYPED_KINDS = [
+    ([], "empty-list"),
+    ({}, "empty-object"),
+    (["physical"], "list"),
+    ({"kind": "physical"}, "object"),
+    (5, "number"),
+    (True, "boolean"),
+    (None, "null"),
+]
+
+
+def findings_naming(findings: check_records.Findings, field: str) -> list[tuple[str, str]]:
+    """The findings whose message names `field`. A record that stays in play can
+    draw cascade findings from other checks; the one under test is isolated by
+    the field it names."""
+    return [item for item in findings.items if field in item[1]]
+
+
+@pytest.mark.parametrize(
+    "value", [v for v, _ in WRONG_TYPED_KINDS], ids=[i for _, i in WRONG_TYPED_KINDS]
+)
+def test_record_kind_that_is_not_a_string_is_one_finding(sandbox: Path, value):
+    target = standing_record(sandbox)
+    meta = read_meta(target)
+    assert "record_kind" not in meta, "fixture record is expected to be a full-flow one"
+    meta["record_kind"] = value
+
+    code, findings = edit_and_lint(sandbox, target, meta)
+
+    assert code == 1
+    assert findings_naming(findings, "record_kind") == [
+        ("required-field", f"{target.name}: record_kind must be a string, got {value!r}")
+    ]
+
+
+@pytest.mark.parametrize(
+    "value", [[], {}, ["physical"]], ids=["empty-list", "empty-object", "list"]
+)
+def test_wrong_typed_record_kind_on_a_physical_record_exits_1_without_a_traceback(
+    phys_sandbox: Path, value
+):
+    """The issue's reproduction: `record_kind` broken on a committed `physical`
+    record. `[]` and `{}` reached the set-membership hash; a truthy value
+    reached `find_chain_anomalies` first. Exit 1, the report on stdout, the
+    finding in it, nothing on stderr."""
+    target = nominal_physical_record(phys_sandbox)
+    meta = read_meta(target)
+    assert meta["record_kind"] == "physical"
+    meta["record_kind"] = value
+
+    write_meta(target, meta)
+    rebuild_manifest(target.parent)
+    result = run_cli(phys_sandbox)
+
+    assert result.returncode == 1, result.stderr
+    assert result.stderr == "", result.stderr
+    assert "FAIL -- " in result.stdout, result.stdout
+    expected = f"[required-field]  {target.name}: record_kind must be a string, got {value!r}"
+    assert expected in result.stdout, result.stdout
+
+
+def test_an_unknown_string_record_kind_keeps_its_own_finding(sandbox: Path):
+    """A string that is not a valid kind is the other way to be wrong: it keeps
+    the `is not one of` diagnostic, so the two findings stay distinguishable."""
+    target = standing_record(sandbox)
+    meta = read_meta(target)
+    meta["record_kind"] = "bogus"
+
+    code, findings = edit_and_lint(sandbox, target, meta)
+
+    assert code == 1
+    assert findings_naming(findings, "record_kind") == [
+        (
+            "required-field",
+            f"{target.name}: record_kind 'bogus' is not one of "
+            f"{sorted(check_records.VALID_RECORD_KINDS)} (omit it for a full-flow record)",
+        )
+    ]
+
+
+def test_find_chain_anomalies_buckets_a_non_string_record_kind_with_an_absent_one(
+    tmp_path: Path,
+):
+    """The duplicate-tip key must hash. A truthy `record_kind` used to reach it
+    as-is and raise; `check_required_fields` is the check that reports it."""
+    sha, corner = "beef202", "tt_025C_1v80"
+    wrong_kind = {
+        "record_id": f"20261201-000000-{sha}-{corner}",
+        "supersedes": None,
+        "record_kind": ["physical"],
+    }
+    full_flow = {"record_id": f"20261201-000930-{sha}-{corner}", "supersedes": None}
+
+    messages = check_records.find_chain_anomalies(
+        [(tmp_path / "a.md", wrong_kind), (tmp_path / "b.md", full_flow)]
+    )
+
+    assert len(messages) == 1, messages
+    assert "kind" not in messages[0], messages[0]
+
+
+WRONG_TYPED_COMMITTED = [
+    ([1, "x"], "mixed"),
+    ([{}, {}], "objects"),
+    ([1, 2], "numbers"),
+]
+
+
+@pytest.mark.parametrize(
+    "value", [v for v, _ in WRONG_TYPED_COMMITTED], ids=[i for _, i in WRONG_TYPED_COMMITTED]
+)
+def test_corner_matrix_committed_with_non_string_elements_is_one_finding(
+    sandbox: Path, value
+):
+    """`declared` is compared to `corners.json` by sorting it, so the
+    comparison is skipped and the shape reported instead."""
+    target = standing_record(sandbox)
+    meta = read_meta(target)
+    assert all(isinstance(corner, str) for corner in meta["corner_matrix"]["committed"])
+    meta["corner_matrix"]["committed"] = value
+
+    code, findings = edit_and_lint(sandbox, target, meta)
+
+    assert code == 1
+    assert findings.items == [
+        ("corner-matrix", f"{target.name}: corner_matrix.committed must be a list of strings, got {value!r}")
+    ]
+
+
+@pytest.mark.parametrize("value", [[1, "x"], [{}, {}]], ids=["mixed", "objects"])
+def test_corner_matrix_committed_with_non_string_elements_exits_1_without_a_traceback(
+    sandbox: Path, value
+):
+    """The CLI: the issue's reproduction on the committed full-flow record."""
+    target = standing_record(sandbox)
+    meta = read_meta(target)
+    meta["corner_matrix"]["committed"] = value
+
+    write_meta(target, meta)
+    rebuild_manifest(target.parent)
+    result = run_cli(sandbox)
+
+    assert result.returncode == 1, result.stderr
+    assert result.stderr == "", result.stderr
+    assert "FAIL -- " in result.stdout, result.stdout
+    expected = f"[corner-matrix]  {target.name}: corner_matrix.committed must be a list of strings, got {value!r}"
+    assert expected in result.stdout, result.stdout
+
+
+# --------------------------------------------------------------------------
 # Issue #66: the supply-to-signal correspondence artifact must stay disclosed
 # --------------------------------------------------------------------------
 SUPPLY_NETS = {"VGND", "VPWR", "VPB", "VNB"}
@@ -2338,7 +2500,7 @@ def test_changed_pdk_pin_digest_fails_freshness_and_not_the_revision_verdict(
 
     def verdicts(superseded: set[str]) -> list[tuple[str, str]]:
         findings = check_records.Findings()
-        check_records.check_freshness(meta, path, findings, superseded, pins)
+        check_records.check_freshness(meta, path, findings, superseded, pins=pins)
         check_records.check_analog_layout(meta, path, findings, superseded, pins)
         return findings.items
 
@@ -3320,6 +3482,279 @@ def test_postlayout_stale_sdf_fails_a_standing_record_on_hash_and_coverage(monke
         f"{coverage['annotated_instances']}/{coverage['instances']} but the committed files give "
         f"{derived['annotated_instances']}/{derived['instances']}"
     ) in messages, messages
+
+
+ASBUILT_NETLIST = "layout/usb_utmi_top.asbuilt.v"
+REPLACEMENT_NETLIST = "module usb_utmi_top ();\nendmodule\n"
+ZERO_COVERAGE = {
+    "clock_domains": {
+        port: {"registers": 0, "annotated_registers": 0} for port in check_records.PHYSICAL_CLOCK_DOMAINS
+    },
+    "annotated_instances": 0,
+    "instances": 0,
+}
+
+
+def findings_about(findings: check_records.Findings, path: Path) -> list[tuple[str, str]]:
+    """Every finding the lint reported on `path`, each with its check name."""
+    return [(tag, msg) for tag, msg in findings.items if msg.startswith(f"{path.name}: ")]
+
+
+def coverage_disagreements(path: Path, coverage: dict, derived: dict) -> list[tuple[str, str]]:
+    """The two findings for a record whose `clock_domain_coverage` is `coverage`
+    where the committed netlist and SDF give `derived`."""
+    return [
+        (
+            "postlayout",
+            (
+                f"{path.name}: clock_domain_coverage.clock_domains is {coverage['clock_domains']} but "
+                f"the committed netlist and SDF give {derived['clock_domains']}"
+            ),
+        ),
+        (
+            "postlayout",
+            (
+                f"{path.name}: clock_domain_coverage instance counts are "
+                f"{coverage['annotated_instances']}/{coverage['instances']} but the committed files give "
+                f"{derived['annotated_instances']}/{derived['instances']}"
+            ),
+        ),
+    ]
+
+
+def opens_for_record(
+    monkeypatch: pytest.MonkeyPatch, record: Path, target: Path, later: str | None = None
+) -> dict[str, int]:
+    """Count the opens of `target` each rule makes while `record` is linted.
+
+    Every open of `target` made for `record` after its first serves `later` in
+    place of the file -- the shape of a netlist replaced between the freshness
+    digest and the coverage pass (issue #709). `target` opened for any other
+    record, and any other path, opens normally.
+    """
+    real_open = Path.open
+    real_freshness = check_records.check_freshness
+    real_postlayout = check_records.check_postlayout
+    opens: dict[str, int] = {"freshness": 0, "postlayout": 0}
+    linting: list[str] = []
+
+    def open_counted(self: Path, *args, **kwargs):
+        if self != target or not linting:
+            return real_open(self, *args, **kwargs)
+        opens[linting[-1]] += 1
+        if later is not None and sum(opens.values()) > 1:
+            data = io.BytesIO(later.encode("utf-8"))
+            if "b" in (args[0] if args else kwargs.get("mode", "r")):
+                return data
+            return io.TextIOWrapper(data, encoding="utf-8")
+        return real_open(self, *args, **kwargs)
+
+    def scoped(rule: str, check):
+        def check_while_linting(meta: dict, path: Path, findings, *args, **kwargs):
+            if path.name != record.name:
+                return check(meta, path, findings, *args, **kwargs)
+            linting.append(rule)
+            try:
+                return check(meta, path, findings, *args, **kwargs)
+            finally:
+                linting.pop()
+
+        return check_while_linting
+
+    monkeypatch.setattr(Path, "open", open_counted)
+    monkeypatch.setattr(check_records, "check_freshness", scoped("freshness", real_freshness))
+    monkeypatch.setattr(check_records, "check_postlayout", scoped("postlayout", real_postlayout))
+    return opens
+
+
+def test_postlayout_netlist_is_read_once_for_freshness_and_coverage(
+    postlayout_sandbox: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """The netlist's freshness digest and the clock coverage come from one read (issue #709).
+
+    A second open would serve a netlist agreeing with the edited record, so the
+    lint flags the disagreement only if the coverage is re-derived from the
+    bytes the provenance digest was taken from.
+    """
+    from postlayout_verify_utmi_top import clock_domain_coverage
+
+    current, meta = current_postlayout_record()
+    path = postlayout_sandbox / "utmi-top" / "records" / current.name
+    target = check_records.REPO_ROOT / ASBUILT_NETLIST
+    sdf = (check_records.REPO_ROOT / "layout/usb_utmi_top.sdf").read_text(encoding="utf-8")
+    agreeing = clock_domain_coverage(REPLACEMENT_NETLIST, sdf)
+    committed = clock_domain_coverage(target.read_text(encoding="utf-8"), sdf)
+    coverage = meta["stages"]["functional_verification"]["clock_domain_coverage"]
+    for key in ("clock_domains", "annotated_instances", "instances"):
+        coverage[key] = agreeing[key]
+
+    opens = opens_for_record(monkeypatch, path, target, later=REPLACEMENT_NETLIST)
+    _, findings = edit_and_lint(postlayout_sandbox, path, meta)
+
+    assert opens == {"freshness": 1, "postlayout": 0}, f"the lint opened the netlist {opens}"
+    reported = findings_about(findings, path)
+    assert not any("has changed since this record" in msg for _, msg in reported), reported
+    assert [f for f in reported if "clock_domain_coverage" in f[1]] == coverage_disagreements(
+        path, agreeing, committed
+    )
+
+
+def test_postlayout_missing_netlist_keeps_both_diagnostics(
+    postlayout_sandbox: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A gone netlist is still a vanished input and a coverage that cannot be re-derived."""
+    current, _ = current_postlayout_record()
+    target = check_records.REPO_ROOT / ASBUILT_NETLIST
+    real_exists, real_is_file, real_open = Path.exists, Path.is_file, Path.open
+
+    def refuse(self: Path, *args, **kwargs):
+        if self == target:
+            raise AssertionError(f"the lint opened {self}")
+        return real_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "exists", lambda self: False if self == target else real_exists(self))
+    monkeypatch.setattr(Path, "is_file", lambda self: False if self == target else real_is_file(self))
+    monkeypatch.setattr(Path, "open", refuse)
+
+    code, findings = run_lint(postlayout_sandbox, "--experiment", "utmi-top")
+
+    assert code == 1
+    reported = findings_about(findings, current)
+    assert (
+        "freshness",
+        (
+            f"{current.name}: provenance input {ASBUILT_NETLIST} no longer exists -- "
+            "the record cites a file that is gone"
+        ),
+    ) in reported, reported
+    assert (
+        "postlayout",
+        (
+            f"{current.name}: cannot re-derive clock_domain_coverage -- {ASBUILT_NETLIST} or "
+            "layout/usb_utmi_top.sdf is missing"
+        ),
+    ) in reported, reported
+
+
+def test_postlayout_stale_netlist_fails_a_standing_record_on_freshness_and_coverage(
+    postlayout_sandbox: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A standing record's replaced netlist is a stale input, and the coverage
+    re-derives from those same replaced bytes (not from what the record says)."""
+    from postlayout_verify_utmi_top import clock_domain_coverage
+
+    current, meta = current_postlayout_record()
+    entry = next(e for e in meta["provenance"]["inputs"] if e["path"] == ASBUILT_NETLIST)
+    target = check_records.REPO_ROOT / ASBUILT_NETLIST
+    real_open = Path.open
+
+    def serve_replacement(self: Path, *args, **kwargs):
+        if self != target:
+            return real_open(self, *args, **kwargs)
+        data = io.BytesIO(REPLACEMENT_NETLIST.encode("utf-8"))
+        if "b" in (args[0] if args else kwargs.get("mode", "r")):
+            return data
+        return io.TextIOWrapper(data, encoding="utf-8")
+
+    monkeypatch.setattr(Path, "open", serve_replacement)
+    code, findings = run_lint(postlayout_sandbox, "--experiment", "utmi-top")
+    derived = clock_domain_coverage(
+        REPLACEMENT_NETLIST,
+        (check_records.REPO_ROOT / "layout/usb_utmi_top.sdf").read_text(encoding="utf-8"),
+    )
+    coverage = meta["stages"]["functional_verification"]["clock_domain_coverage"]
+
+    assert code == 1
+    reported = findings_about(findings, current)
+    assert (
+        "freshness",
+        (
+            f"{current.name}: provenance input {ASBUILT_NETLIST} has changed since this record was "
+            f"written (recorded {entry['content_hash']}, now "
+            f"{sha256_bytes(REPLACEMENT_NETLIST.encode('utf-8'))}) -- the record is stale; re-run the "
+            "flow and mint a new record"
+        ),
+    ) in reported, reported
+    assert [f for f in reported if "clock_domain_coverage" in f[1]] == coverage_disagreements(
+        current, coverage, derived
+    )
+
+
+@pytest.mark.parametrize(
+    "replaced", ["sdf", "netlist", None], ids=["replaced-sdf", "replaced-netlist", "intact"]
+)
+def test_superseded_postlayout_record_with_replaced_layout_inputs_skips_coverage(
+    monkeypatch: pytest.MonkeyPatch, replaced
+):
+    """The supersession guard stands, and freshness retains nothing for a superseded record.
+
+    Treated as superseded, the current record's replaced SDF or netlist is
+    neither flagged nor re-derived. With its layout inputs intact, the coverage
+    is re-derived from the netlist on disk: nothing was retained for it.
+    """
+    path, meta = current_postlayout_record()
+    coverage = meta["stages"]["functional_verification"]["clock_domain_coverage"]
+    expected = coverage_disagreements(path, ZERO_COVERAGE, dict(coverage))
+    coverage.update(ZERO_COVERAGE)
+    netlist_path = check_records.REPO_ROOT / ASBUILT_NETLIST
+    real_open = Path.open
+    opens: list[str] = []
+    served = {
+        "sdf": {check_records.REPO_ROOT / "layout/usb_utmi_top.sdf": "(DELAYFILE)\n"},
+        "netlist": {netlist_path: REPLACEMENT_NETLIST},
+        None: {},
+    }[replaced]
+
+    def open_served(self: Path, *args, **kwargs):
+        mode = args[0] if args else kwargs.get("mode", "r")
+        if self == netlist_path:
+            opens.append(mode)
+        if self not in served:
+            return real_open(self, *args, **kwargs)
+        data = io.BytesIO(served[self].encode("utf-8"))
+        return data if "b" in mode else io.TextIOWrapper(data, encoding="utf-8")
+
+    monkeypatch.setattr(Path, "open", open_served)
+    findings = check_records.Findings()
+    retained: dict[str, bytes] = {}
+    check_records.check_freshness(
+        meta, path, findings, {meta["record_id"]}, keep=(ASBUILT_NETLIST,), kept=retained
+    )
+    by_filename = {p.name: read_meta(p) for p in path.parent.glob("*.md")}
+    check_records.check_postlayout(
+        meta, path, findings, by_filename=by_filename, is_superseded=True, retained=retained
+    )
+
+    reported = findings_about(findings, path)
+    assert retained == {}
+    assert not any("has changed since this record" in msg for _, msg in reported), reported
+    if replaced is None:
+        assert [f for f in reported if "clock_domain_coverage" in f[1]] == expected, reported
+    else:
+        assert opens == (["rb"] if replaced == "netlist" else []), opens
+        assert not [f for f in reported if "clock_domain_coverage" in f[1]], reported
+
+
+def test_postlayout_coverage_falls_back_to_the_netlist_when_freshness_retained_none(
+    postlayout_sandbox: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A record that cites no netlist input has nothing retained for its
+    coverage; the coverage is still re-derived from the netlist on disk."""
+    current, meta = current_postlayout_record()
+    path = postlayout_sandbox / "utmi-top" / "records" / current.name
+    meta["provenance"]["inputs"] = [
+        entry for entry in meta["provenance"]["inputs"] if entry["path"] != ASBUILT_NETLIST
+    ]
+    coverage = meta["stages"]["functional_verification"]["clock_domain_coverage"]
+    expected = coverage_disagreements(path, ZERO_COVERAGE, dict(coverage))
+    coverage.update(ZERO_COVERAGE)
+
+    opens = opens_for_record(monkeypatch, path, check_records.REPO_ROOT / ASBUILT_NETLIST)
+    _, findings = edit_and_lint(postlayout_sandbox, path, meta)
+
+    assert opens == {"freshness": 0, "postlayout": 1}, f"the lint opened the netlist {opens}"
+    reported = findings_about(findings, path)
+    assert [f for f in reported if "clock_domain_coverage" in f[1]] == expected, reported
 
 
 def test_physical_falsely_passing_unconstrained_timing_fails(phys_sandbox: Path):
