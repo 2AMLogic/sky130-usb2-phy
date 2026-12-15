@@ -13,6 +13,13 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-15
 
+- **PR #688**: fix: decode flow request templates once and report malformed shapes
+- **PR #695**: fix: report a non-object record-meta root as a lint finding
+- **PR #687**: fix: share one item-6 statement parse across scan and row checks
+- **Issue #684** (closed): Parse each physical-flow request once during lint
+- **Issue #692** (closed): Lint crashes on a non-object record-meta block instead of reporting a finding
+- **Issue #679** (closed): Share the digital Monte Carlo statement between freshness and row checks
+
 - **PR #685**: fix: pin anchored signoff inventories from the bytes regen re-hashed
 - **PR #678**: perf: hash each attested netlist once per signoff gate run
 - **PR #683**: fix: diagnose a bad item 7 pin from the verified report digest
