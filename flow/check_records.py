@@ -2285,6 +2285,21 @@ def load_report(meta: dict, name: str, kept: dict[str, bytes]):
         return None
 
 
+def retained_text(rel: str, path: Path, kept: dict[str, bytes]) -> str:
+    """`path.read_text(encoding="utf-8")` over the bytes retained for `rel`.
+
+    When `check_hashed_entries` read `rel` whole into `kept`, the text is
+    decoded from those very bytes -- the ones the provenance digest was taken
+    from, universal newlines and all -- so a caller that parses the file never
+    sees a second read. Only when the hash loop never opened that path (the
+    record does not cite it, or the file is gone) does this read the file.
+    """
+    if rel not in kept:
+        return path.read_text(encoding="utf-8")
+    with io.TextIOWrapper(io.BytesIO(kept[rel]), encoding="utf-8") as handle:
+        return handle.read()
+
+
 def _erc_lists(report: dict) -> tuple[list, list, list]:
     cov = report.get("erc_coverage") or {}
     checked = cov.get("checked") or []
@@ -2663,7 +2678,9 @@ def check_postlayout(
     slack numbers and SPEF/SDF hashes; both functional-verification runs'
     counts, failing tests and SDF annotation. Each of these four envelopes is
     opened once per record: the bytes the provenance digest was taken from are
-    the ones parsed for the comparison (issue #686). Beyond that it refuses:
+    the ones parsed for the comparison (issue #686). The committed SDF is the
+    same: the coverage below is re-derived from the bytes its artifact digest
+    came from, never from a second read (issue #703). Beyond that it refuses:
 
     - a record that declines the design claim, names another top, or hashes a
       GDS, DEF or as-built netlist that is not what the `physical` record it
@@ -2798,13 +2815,13 @@ def check_postlayout(
         )
     replaced = set()
     kept: dict[str, bytes] = {}
+    spef_rel, sdf_rel = POSTLAYOUT_LAYOUT_OUTPUTS
     if isinstance(artifacts, list):
         replaced = check_hashed_entries(
             artifacts, name, "artifacts", tag, findings,
             exempt=lambda rel: is_superseded and rel in POSTLAYOUT_LAYOUT_OUTPUTS,
-            keep=cited_report_paths(meta, POSTLAYOUT_ENVELOPES), kept=kept,
+            keep=cited_report_paths(meta, POSTLAYOUT_ENVELOPES) | {sdf_rel}, kept=kept,
         )
-    spef_rel, sdf_rel = POSTLAYOUT_LAYOUT_OUTPUTS
 
     extract = stages.get("parasitics_extract") or {}
     extract_env = load_report(meta, POSTLAYOUT_ENVELOPES[0], kept)
@@ -2968,7 +2985,7 @@ def check_postlayout(
         # Re-derive coverage only from the bytes this run actually used.
         try:
             derived = clock_domain_coverage(
-                netlist_path.read_text(encoding="utf-8"), sdf_path.read_text(encoding="utf-8")
+                netlist_path.read_text(encoding="utf-8"), retained_text(sdf_rel, sdf_path, kept)
             )
         except Exception as exc:  # the driver's StageError: an unattributable clock net
             derived = None
