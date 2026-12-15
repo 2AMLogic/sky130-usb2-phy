@@ -1136,7 +1136,12 @@ def _item7_artifact(meta: dict, name: str) -> str | None:
 
 
 def _item7_envelope(root: Path, meta: dict, name: str, bad: list) -> dict | None:
-    """Load a committed envelope the record lists, verified byte-identical to its listing."""
+    """Load a committed envelope the record lists, verified byte-identical to its listing.
+
+    The file is read once: its sha256 is compared to the record's digest and
+    the same bytes are decoded afterwards, so the report data the gate judges
+    is the bytes the record binds, never whatever a second open returns.
+    """
     rel = _item7_artifact(meta, name)
     if rel is None:
         bad.append(f"the record lists no {name} in provenance.artifacts")
@@ -1148,12 +1153,17 @@ def _item7_envelope(root: Path, meta: dict, name: str, bad: list) -> dict | None
     recorded = next(
         (e.get("content_hash") for e in meta["provenance"]["artifacts"] if e.get("path") == rel), None
     )
-    if recorded != sha256_file(path):
+    try:
+        data = path.read_bytes()
+    except OSError as exc:
+        bad.append(f"{rel}: unreadable ({exc})")
+        return None
+    if recorded != "sha256:" + hashlib.sha256(data).hexdigest():
         bad.append(f"{rel} is not the envelope the record lists ({recorded}); recorded results are append-only")
         return None
     try:
-        return json.loads(path.read_text())
-    except (OSError, ValueError) as exc:
+        return json.loads(data)
+    except ValueError as exc:
         bad.append(f"{rel}: unreadable ({exc})")
         return None
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -1707,6 +1708,70 @@ def test_an_edited_item7_envelope_the_record_does_not_list_fails(tree, capsys):
         handle.write("\n")
     assert not check.check_item7_digital(manifest_for(check))
     assert "is not the envelope the record lists" in capsys.readouterr().err
+
+
+# _item7_envelope opens each committed report once and takes both the digest it
+# verifies and the JSON it returns off that one buffer. Every open in check.py
+# -- read_text, read_bytes, sha256_file -- goes through Path.open, so that is
+# where these tests count and swap.
+
+
+def test_an_item7_envelope_is_judged_on_the_bytes_it_hashed(tree, monkeypatch, capsys):
+    """A report replaced after the gate's first open must not reach the check:
+    the status and counts are read off the same bytes that matched the record's
+    digest, never off whatever a second open returns."""
+    check, root = tree
+    rel = _item7_envelope_rel(check, root)
+    committed = json.loads((root / rel).read_text())
+    replaced = dict(committed, status="fail", failed_count=1, passed_count=999)
+    real_open = Path.open
+    opened = []
+
+    def open_(self, mode="r", *args, **kwargs):
+        if self == root / rel:
+            opened.append(self)
+            if len(opened) > 1 and mode in ("r", "rb"):
+                payload = json.dumps(replaced).encode()
+                return io.BytesIO(payload) if "b" in mode else io.TextIOWrapper(io.BytesIO(payload))
+        return real_open(self, mode, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", open_)
+    assert check.check_item7_digital(manifest_for(check))
+    out = capsys.readouterr().out
+    assert f"{committed['passed_count']}/{committed['test_count']} passed" in out
+    assert "999" not in out
+
+
+@pytest.mark.parametrize(
+    "damage, expected",
+    [
+        ("missing", "is missing"),
+        pytest.param(
+            "mode_0", "unreadable", marks=pytest.mark.skipif(os.geteuid() == 0, reason="root reads a mode-0 file")
+        ),
+        ("malformed", "unreadable"),
+    ],
+)
+def test_an_item7_envelope_that_cannot_be_read_fails_on_its_diagnostic(tree, damage, expected):
+    """The one read supplies the digest and the JSON alike, so an envelope that
+    is missing, unreadable or malformed fails on its existing diagnostic
+    instead of raising out of the gate."""
+    check, root = tree
+    rel = _item7_envelope_rel(check, root)
+    _latest, meta = check._latest_nominal_record(root, check.ITEM7_RECORD_KIND)
+    path = root / rel
+    if damage == "missing":
+        path.unlink()
+    elif damage == "mode_0":
+        path.chmod(0)
+    else:
+        path.write_text("{")
+        for artifact in meta["provenance"]["artifacts"]:
+            if artifact["path"] == rel:
+                artifact["content_hash"] = check.sha256_file(path)
+    bad = []
+    assert check._item7_envelope(root, meta, check.ITEM7_ENVELOPE, bad) is None
+    assert len(bad) == 1 and expected in bad[0]
 
 
 @pytest.mark.parametrize("edit", ["newer_record", "no_record", "other_file", "older_sibling_edited"])
