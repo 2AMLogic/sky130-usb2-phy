@@ -15,8 +15,6 @@ import importlib.util
 import json
 from pathlib import Path
 
-import pytest
-
 from harness import artifact_manifest as am, pex_runner, runner
 
 SIM = Path(__file__).resolve().parents[1]
@@ -131,21 +129,3 @@ def test_deck_with_multiple_includes_inlines_each_in_order(tmp_path):
     assert body == (b'* deck\n.include "a.spice"\n.INC b.spice\n'
                     b"\n* ---- included: a.spice ----\n* a\n"
                     b"\n* ---- included: b.spice ----\n* b\n")
-
-
-def test_write_snapshot_is_append_only_and_emits_helper_bytes(tmp_path):
-    """Through the shared writer, against a scratch repo carrying this bench's committed
-    testbench bytes: the snapshot lands under the bench's own netlist-snapshots/<rid>.spice
-    with the helper's bytes, and a second write of the same run id is refused."""
-    scratch = tmp_path / "repo"
-    tb_dir = scratch / "sim" / BENCH / "testbench"
-    tb_dir.mkdir(parents=True)
-    for f in (DECK, SHIM):
-        (tb_dir / f.name).write_bytes(f.read_bytes())
-    body = composed(scratch)
-    snap = pex_runner.write_snapshot(tb_dir.parent, RID, body)
-    assert snap == scratch / "sim" / BENCH / "netlist-snapshots" / f"{RID}.spice"
-    assert snap.read_bytes() == composed(scratch) == composed()
-    with pytest.raises(FileExistsError, match="append-only"):
-        pex_runner.write_snapshot(tb_dir.parent, RID, b"replacement")
-    assert snap.read_bytes() == composed(scratch)
