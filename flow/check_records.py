@@ -719,7 +719,7 @@ def extract_record_meta(text: str, path: Path, findings: Findings):
     blob = text[start + len("<!-- record-meta") : end]
     try:
         return json.loads(blob)
-    except json.JSONDecodeError as exc:
+    except ValueError as exc:
         findings.add("record-meta", f"{path.name}: record-meta is not valid JSON: {exc}")
         return None
 
