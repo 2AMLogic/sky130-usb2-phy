@@ -830,13 +830,17 @@ def _set_digest(members: dict[str, str]) -> str:
 def _digest(path: Path, digests: dict[Path, str]) -> str:
     """`sha256_file(path)` as observed once per gate run.
 
-    ``digests`` is one invocation's memo of the committed artifacts the
-    digital checks re-hash (issue #639): the routed GDS, the as-built netlist
-    and the synthesis netlist are each bound by more than one of item 2, the
-    native digital citations and item 7, so the first check to open a path
-    records what it read and the rest compare that same observation against
-    their own recorded pins. Only the digest is shared; every pin comparison
-    and diagnostic stays with its caller.
+    ``digests`` is one invocation's memo of the files more than one re-hash
+    check opens. The committed artifacts the digital checks bind (issue #639)
+    -- the routed GDS, the as-built netlist and the synthesis netlist are
+    each bound by more than one of item 2, the native digital citations and
+    item 7 -- and the specification sources the rows files record (issue
+    #648), which the item-6 digital, item-6 analog and item-5 analog row
+    checks each compare against their own recorded pin. The first check to
+    open a path records what it read and the rest compare that same
+    observation against their own recorded pins, so a file edited between
+    two checks cannot be judged as two versions in one run. Only the digest
+    is shared; every pin comparison and diagnostic stays with its caller.
     """
     if path not in digests:
         digests[path] = sha256_file(path)
@@ -1649,14 +1653,23 @@ def refresh_anchored(manifest: dict) -> None:
         manifest["evidence"][item_id] = {"file": envelope_rel, "content_hash": pin}
 
 
-def _check_spec_hash(spec: dict, rel: str, root: Path, label: str) -> bool:
-    """Re-hash the spec markdown against the rows file's recorded source."""
+def _check_spec_hash(
+    spec: dict, rel: str, root: Path, label: str, digests: dict[Path, str] | None = None
+) -> bool:
+    """Re-hash the spec markdown against the rows file's recorded source.
+
+    The source is resolved against ``root`` and hashed through ``digests``,
+    the gate run's memo of observed digests, so rows files naming the same
+    source judge one observation of it; a standalone call observes its own.
+    A source that is not in the tree is reported and never hashed.
+    """
+    digests = digests if digests is not None else {}
     source = spec.get("source") or {}
     source_path = root / str(source.get("file", ""))
     if not source.get("file") or not source_path.is_file():
         fail(f"{rel}: source {source.get('file')!r} does not exist")
         return False
-    actual = sha256_file(source_path)
+    actual = _digest(source_path, digests)
     if actual != source.get("content_hash"):
         fail(
             f"{rel}: records {source.get('content_hash')} for "
@@ -1669,13 +1682,17 @@ def _check_spec_hash(spec: dict, rel: str, root: Path, label: str) -> bool:
     return True
 
 
-def check_item6_binding(manifest: dict, root: Path | None = None) -> bool:
+def check_item6_binding(
+    manifest: dict, root: Path | None = None, digests: dict[Path, str] | None = None
+) -> bool:
     """The item-6 digital statement is bound to the live spec markdown.
 
     `klt signoff` hash-pins the rows file and the statement but never opens
     spec/usb2-phy.md, so a spec edit would leave the "accounts for every row"
     claim silently stale. This re-hashes the markdown against the rows file's
     recorded source and requires the statement to name exactly the same rows.
+    `digests` is a gate run's shared memo of observed digests; a standalone
+    call observes its own.
     """
     root = root or REPO_ROOT
     try:
@@ -1684,7 +1701,7 @@ def check_item6_binding(manifest: dict, root: Path | None = None) -> bool:
     except (OSError, ValueError) as exc:
         fail(f"item 6 (digital): rows file or statement unreadable ({exc})")
         return False
-    ok = _check_spec_hash(spec, ITEM6_SPEC, root, "digital")
+    ok = _check_spec_hash(spec, ITEM6_SPEC, root, "digital", digests)
     spec_ids = sorted(r.get("id") for r in spec.get("rows", []))
     statement_ids = sorted(r.get("id") for r in statement.get("rows", []))
     if spec_ids != statement_ids:
@@ -1939,7 +1956,11 @@ def item5_corner_pin(root: Path, cite: dict) -> tuple[str | None, str]:
 
 
 def _check_analog_rows(
-    manifest: dict, key: str, rows_file: str, root: Path
+    manifest: dict,
+    key: str,
+    rows_file: str,
+    root: Path,
+    digests: dict[Path, str] | None = None,
 ) -> tuple[dict, list, bool] | None:
     """The analog row set declared under ``spec_rows.<key>`` is bound to its
     rows file -- the one implementation both analog items share.
@@ -1952,14 +1973,15 @@ def _check_analog_rows(
     Returns ``(spec, ids, ok)``: the parsed rows file, its row ids and whether
     the row set is bound. A caller gets the ids even after a mismatch so it
     can still judge its citations against them. ``None`` means the rows file
-    is unreadable and there is nothing to judge against.
+    is unreadable and there is nothing to judge against. ``digests`` is a gate
+    run's shared memo of observed digests; a standalone call observes its own.
     """
     try:
         spec = json.loads((root / rows_file).read_text())
     except (OSError, ValueError) as exc:
         fail(f"item {key.replace('.', ' (')}): rows file unreadable ({exc})")
         return None
-    ok = _check_spec_hash(spec, rows_file, root, "analog")
+    ok = _check_spec_hash(spec, rows_file, root, "analog", digests)
     ids = sorted(r.get("id") for r in spec.get("rows", []))
     declared = sorted(r.get("id") for r in (manifest.get("spec_rows") or {}).get(key, []))
     if declared != ids:
@@ -1972,13 +1994,17 @@ def _check_analog_rows(
     return spec, ids, ok
 
 
-def check_item6_analog(manifest: dict, root: Path | None = None) -> bool:
+def check_item6_analog(
+    manifest: dict, root: Path | None = None, digests: dict[Path, str] | None = None
+) -> bool:
     """The item-6 analog row set and its yield citations are bound to the tree.
 
     Re-hashes the spec markdown against the analog rows file, requires the
     manifest's declared `spec_rows."6.analog"` to equal that file's ids, and
     requires every cited `klt yield` report to name only declared rows and
-    to still hash (via its samples document) to the manifest's pin.
+    to still hash (via its samples document) to the manifest's pin. `digests`
+    is a gate run's shared memo of observed digests; a standalone call
+    observes its own.
 
     Two citation shapes are accepted, exactly the two the pinned grader
     takes (the store-pinned one since klt 0.10.0). Both resolve to one
@@ -2008,7 +2034,9 @@ def check_item6_analog(manifest: dict, root: Path | None = None) -> bool:
     that pin must equal the resolved hash.
     """
     root = root or REPO_ROOT
-    rows = _check_analog_rows(manifest, ITEM6_ANALOG_KEY, ITEM6_ANALOG_SPEC, root)
+    rows = _check_analog_rows(
+        manifest, ITEM6_ANALOG_KEY, ITEM6_ANALOG_SPEC, root, digests
+    )
     if rows is None:
         return False
     spec, spec_ids, ok = rows
@@ -2056,7 +2084,9 @@ def check_item6_analog(manifest: dict, root: Path | None = None) -> bool:
     return ok
 
 
-def check_item5_analog(manifest: dict, root: Path | None = None) -> bool:
+def check_item5_analog(
+    manifest: dict, root: Path | None = None, digests: dict[Path, str] | None = None
+) -> bool:
     """The item-5 analog row set and its 45-point corner citations are bound.
 
     Re-hashes the spec markdown against the analog rows file, requires the
@@ -2066,9 +2096,13 @@ def check_item5_analog(manifest: dict, root: Path | None = None) -> bool:
     (:func:`item5_corner_pin`): the committed report's recorded
     ``provenance.input.content_hash``, with the committed bytes first proven
     identical to the stored verdict through its committed store manifest.
+    `digests` is a gate run's shared memo of observed digests; a standalone
+    call observes its own.
     """
     root = root or REPO_ROOT
-    rows = _check_analog_rows(manifest, ITEM5_ANALOG_KEY, ITEM5_ANALOG_SPEC, root)
+    rows = _check_analog_rows(
+        manifest, ITEM5_ANALOG_KEY, ITEM5_ANALOG_SPEC, root, digests
+    )
     if rows is None:
         return False
     spec, spec_ids, ok = rows
@@ -2191,21 +2225,23 @@ def run_rehash_checks(manifest: dict) -> bool:
     into checking different things. The nominal UTMI records are scanned once
     up front and the selection is handed to the three digital checks that bind
     to a producing run, so within one invocation they all judge the same
-    records (issue #624). One memo of observed artifact digests is handed to
-    the same three checks, so each of the routed GDS, the as-built netlist and
-    the synthesis netlist is read once per invocation while every check still
-    compares it against its own recorded pin (issue #639). Nothing is kept
-    between invocations, so a record minted or an artifact edited since the
-    last run is seen by the next.
+    records (issue #624). One memo of observed digests is handed to those
+    three checks and to the three row checks that bind a rows file to the
+    specification source it records (issue #648), so each of the routed GDS,
+    the as-built netlist, the synthesis netlist and each specification source
+    is read once per invocation while every check still compares it against
+    its own recorded pin (issue #639). Nothing is kept between invocations,
+    so a record minted or a file edited since the last run is seen by the
+    next.
     """
     records = _latest_nominal_records(REPO_ROOT)
     digests: dict[Path, str] = {}
     ok = check_generic_envelopes(manifest)
     ok = check_inventory_members() and ok
     ok = check_anchored_envelopes(manifest) and ok
-    ok = check_item6_binding(manifest) and ok
-    ok = check_item6_analog(manifest) and ok
-    ok = check_item5_analog(manifest) and ok
+    ok = check_item6_binding(manifest, digests=digests) and ok
+    ok = check_item6_analog(manifest, digests=digests) and ok
+    ok = check_item5_analog(manifest, digests=digests) and ok
     ok = check_attested(manifest) and ok
     ok = check_item2_digital(manifest, records=records, digests=digests) and ok
     ok = check_digital_native(manifest, records=records, digests=digests) and ok

@@ -2719,6 +2719,154 @@ def test_a_standalone_digital_check_observes_the_root_it_is_given(tree, monkeypa
     assert "the parasitics were not extracted from the committed routed GDS" in err
 
 
+# --- one read of the spec per gate run (issue #648) ---------------------------
+#
+# The item-6 digital statement, the item-6 analog statistical rows and the
+# item-5 analog row set each record the spec markdown as their source and
+# re-hash it against their own recorded pin. Within one gate invocation the
+# three share one observed digest of each source they name, resolved against
+# the caller's root; each still compares it against its own recorded pin and
+# reports its own finding. Every digest goes through Path.open (sha256_file),
+# so that is where these tests count.
+
+_SPEC_SOURCE = "spec/usb2-phy.md"
+_ROWS_FILES = ["ITEM6_SPEC", "ITEM6_ANALOG_SPEC", "ITEM5_ANALOG_SPEC"]
+
+
+def _rows_probes(check) -> list[tuple[str, object]]:
+    """The three row checks, each with the rows file it binds to its source."""
+    return [
+        (check.ITEM6_SPEC, check.check_item6_binding),
+        (check.ITEM6_ANALOG_SPEC, check.check_item6_analog),
+        (check.ITEM5_ANALOG_SPEC, check.check_item5_analog),
+    ]
+
+
+def _record_another_pin(check, root: Path, rows_file: str, **source) -> None:
+    """Rewrite a rows file's recorded source (``file`` and/or ``content_hash``)."""
+    path = root / getattr(check, rows_file)
+    rows = json.loads(path.read_text())
+    rows["source"].update(source)
+    path.write_text(json.dumps(rows))
+
+
+def test_one_gate_run_hashes_the_specification_source_once(tree, monkeypatch):
+    """Item 6 digital, item 6 analog and item 5 analog take one observation of
+    the spec markdown they all record as their source: a passing
+    run_rehash_checks opens it once across the three, not once per rows file,
+    so no run can judge two versions of the spec."""
+    check, root = tree
+    source = root / _SPEC_SOURCE
+    for rows_file in _ROWS_FILES:
+        assert json.loads((root / getattr(check, rows_file)).read_text())["source"]["file"] == _SPEC_SOURCE
+    opened = _track_opens(monkeypatch, {source})
+    assert check.run_rehash_checks(manifest_for(check))
+    assert opened == [source]
+
+
+def test_a_second_gate_run_sees_the_spec_edited_since_the_first(tree, capsys):
+    """Nothing of the digest is kept between invocations: a spec edited after
+    one passing run is re-read by the next, and every rows file reports the
+    mismatch against its own recorded pin."""
+    check, root = tree
+    manifest = manifest_for(check)
+    assert check.run_rehash_checks(manifest)
+    with (root / _SPEC_SOURCE).open("a") as handle:
+        handle.write("\nA new row.\n")
+    capsys.readouterr()
+    assert not check.run_rehash_checks(manifest)
+    captured = capsys.readouterr()
+    for rows_file in _ROWS_FILES:
+        rel = getattr(check, rows_file)
+        recorded = json.loads((root / rel).read_text())["source"]["content_hash"]
+        assert f"FAIL {rel}: records {recorded} for {_SPEC_SOURCE} but it now hashes to" in captured.err
+        assert f"ok   {rel}:" not in captured.out
+
+
+@pytest.mark.parametrize("rows_file", _ROWS_FILES)
+def test_a_shared_spec_digest_is_judged_against_each_rows_files_own_pin(tree, monkeypatch, capsys, rows_file):
+    """What the three share is the observation, never a verdict: the spec is
+    opened once, and a rows file whose own record names another hash for it
+    fails alone on that comparison while the other two pass on the same
+    digest."""
+    check, root = tree
+    rel = getattr(check, rows_file)
+    _record_another_pin(check, root, rows_file, content_hash="sha256:" + "0" * 64)
+    source = root / _SPEC_SOURCE
+    opened = _track_opens(monkeypatch, {source})
+    capsys.readouterr()
+    assert not check.run_rehash_checks(manifest_for(check))
+    captured = capsys.readouterr()
+    assert opened == [source]
+    assert f"FAIL {rel}: records sha256:{'0' * 64} for {_SPEC_SOURCE} but it now hashes to" in captured.err
+    for other in _ROWS_FILES:
+        if other != rows_file:
+            assert f"FAIL {getattr(check, other)}:" not in captured.err
+            assert f"ok   {getattr(check, other)}: bound to {_SPEC_SOURCE};" in captured.out
+
+
+def test_rows_files_naming_different_sources_are_judged_separately(tree, capsys):
+    """Reuse is per source, not per run: a rows file recording another
+    document is judged against that document alone, so editing the spec
+    markdown moves only the rows files that record it."""
+    check, root = tree
+    other_source = "spec/other.md"
+    shutil.copy(root / _SPEC_SOURCE, _mk(root / other_source))
+    _record_another_pin(
+        check, root, "ITEM5_ANALOG_SPEC", file=other_source, content_hash=check.sha256_file(root / other_source)
+    )
+    with (root / _SPEC_SOURCE).open("a") as handle:
+        handle.write("\nA new row.\n")
+    capsys.readouterr()
+    assert not check.run_rehash_checks(manifest_for(check))
+    captured = capsys.readouterr()
+    for rows_file in ("ITEM6_SPEC", "ITEM6_ANALOG_SPEC"):
+        rel = getattr(check, rows_file)
+        assert f"FAIL {rel}: records" in captured.err
+        assert f"ok   {rel}:" not in captured.out
+    assert f"FAIL {check.ITEM5_ANALOG_SPEC}:" not in captured.err
+    assert f"ok   {check.ITEM5_ANALOG_SPEC}: bound to {other_source};" in captured.out
+
+
+@pytest.mark.parametrize("rows_file", _ROWS_FILES)
+def test_a_rows_file_whose_source_is_missing_fails_on_its_own(tree, capsys, rows_file):
+    """A rows file naming a source that is not in the tree reports that and is
+    judged against nothing -- never against another rows file's observation
+    of the spec -- while the other two still pass."""
+    check, root = tree
+    rel = getattr(check, rows_file)
+    _record_another_pin(check, root, rows_file, file="spec/nowhere.md")
+    capsys.readouterr()
+    assert not check.run_rehash_checks(manifest_for(check))
+    captured = capsys.readouterr()
+    assert f"FAIL {rel}: source 'spec/nowhere.md' does not exist" in captured.err
+    for other in _ROWS_FILES:
+        if other != rows_file:
+            assert f"FAIL {getattr(check, other)}:" not in captured.err
+            assert f"ok   {getattr(check, other)}: bound to {_SPEC_SOURCE};" in captured.out
+
+
+def test_a_standalone_rows_check_observes_the_root_it_is_given(tree, monkeypatch, capsys):
+    """Called outside run_rehash_checks, each row check takes its own
+    observation from the root it is given and keeps nothing for its next
+    call: a spec edited between two standalone calls is stale in the second,
+    for every rows file."""
+    check, root = tree
+    monkeypatch.setattr(check, "REPO_ROOT", root / "no-such-tree")
+    manifest = manifest_for(check)
+    probes = _rows_probes(check)
+    for _rel, probe in probes:
+        assert probe(manifest, root)
+    with (root / _SPEC_SOURCE).open("a") as handle:
+        handle.write("\n")
+    capsys.readouterr()
+    for _rel, probe in probes:
+        assert not probe(manifest, root)
+    err = capsys.readouterr().err
+    for rel, _probe in probes:
+        assert f"FAIL {rel}: records" in err
+
+
 @pytest.mark.skipif(shutil.which("klt") is None, reason="klt not on PATH")
 def test_grader_grades_item7_digital_met_and_refuses_an_unannotated_run(tree):
     """The shape CI depends on: the pinned grader reads the cited report and
