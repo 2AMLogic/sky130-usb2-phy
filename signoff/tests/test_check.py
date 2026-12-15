@@ -63,6 +63,15 @@ class _Stage:
         self._copied: set[Path] = set()
         self._scanned: dict[tuple[str, str], tuple[Path, ...]] = {}
 
+    def adopt(self, directory: Path, ignore: tuple[str, ...] = ()) -> None:
+        """Copy a real-tree directory in bulk and count its files as copied."""
+        shutil.copytree(directory, self._root / directory.relative_to(self._real_root),
+                        ignore=shutil.ignore_patterns(*ignore))
+        self._copied.update(
+            f for f in directory.rglob("*")
+            if f.is_file() and not set(ignore).intersection(f.relative_to(directory).parts)
+        )
+
     def copy(self, source: Path) -> None:
         """Copy a real-tree file to its repository-relative path in the copy."""
         if source not in self._copied:
@@ -82,8 +91,8 @@ class _Stage:
 def tree(tmp_path, monkeypatch):
     """A copy of the signoff dir plus every file an inventory lists."""
     check = _load_check()
-    shutil.copytree(SIGNOFF, tmp_path / "signoff", ignore=shutil.ignore_patterns("tests"))
     stage = _Stage(REAL_ROOT, tmp_path)
+    stage.adopt(SIGNOFF, ignore=("tests",))
     names = [v[0] for v in check.ANCHORED.values()]
     for name in names:
         inventory = json.loads((REAL_ROOT / name).read_text())
@@ -201,13 +210,14 @@ def test_the_fixture_copies_each_input_once(request, monkeypatch):
     fixture copies it once: a second copy of a source and destination already
     copied writes the bytes already there (issue #732)."""
     copied = []
-    real_copy = shutil.copy
+    real_copyfile = shutil.copyfile
 
-    def copy(source, dest, *args, **kwargs):
-        copied.append(dest)
-        return real_copy(source, dest, *args, **kwargs)
+    def copyfile(source, dest, *args, **kwargs):
+        # copy, copy2 and copytree all write through copyfile.
+        copied.append(str(dest))
+        return real_copyfile(source, dest, *args, **kwargs)
 
-    monkeypatch.setattr(shutil, "copy", copy)
+    monkeypatch.setattr(shutil, "copyfile", copyfile)
     request.getfixturevalue("tree")
     repeated = sorted({dest for dest in copied if copied.count(dest) > 1})
     assert copied
