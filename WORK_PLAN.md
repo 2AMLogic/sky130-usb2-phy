@@ -6,7 +6,7 @@ machine-generated and is overwritten wholesale on each update; nothing
 outside the markers is touched by automation.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-15T04:14:43Z (snapshot; compare against live labels)_
+_Generated: 2026-12-15T05:38:50Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -42,13 +42,15 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-- **#607**: Read each store-backed analog signoff report once
+- **#620**: Remove duplicate PEX deck and shim settings from the leaf runner
+- **#623**: Use one item 9 inventory parse for member hashes and completeness
+- **#624**: Read nominal UTMI records once per digital signoff run
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-_None._
+- **#622**: fix: stage and freeze the PEX inputs named by each request
 
 ## Approved (Awaiting Merge)
 
@@ -80,9 +82,9 @@ _None._
 | Very important | 1 |
 | Important | 2 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 1 |
+| In Progress (`loom:building`) | 3 |
 | Held, no other bucket | 2 |
-| PRs awaiting review | 0 |
+| PRs awaiting review | 1 |
 | Approved PRs awaiting merge | 1 |
 | Curated | 3 |
 | Architect / Hermit proposals | 0 |

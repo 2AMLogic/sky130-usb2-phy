@@ -243,7 +243,8 @@ def test_item1_input_set_must_match_the_tree_and_manifest(tree, edit):
 
 def test_item9_inventory_is_complete_for_the_real_tree():
     check = _load_check()
-    assert check.check_item9_complete(REAL_ROOT)
+    inventory = json.loads((REAL_ROOT / check.ANCHORED["9"][0]).read_text())
+    assert check.check_item9_complete(list(check._members(inventory)), REAL_ROOT)
 
 
 @pytest.mark.parametrize(
@@ -256,10 +257,44 @@ def test_item9_inventory_is_complete_for_the_real_tree():
 )
 def test_an_uninventoried_testbench_fails_the_gate(tree, added, capsys):
     check, root = tree
-    assert check.check_item9_complete(root)
+    assert check.check_inventory_members()
     _mk(root / added).write_text("{}\n")
-    assert not check.check_item9_complete(root)
+    assert not check.check_inventory_members()
     assert added in capsys.readouterr().err
+
+
+def test_item9_completeness_is_judged_on_the_members_that_were_rehashed(tree, monkeypatch, capsys):
+    """The rehash sequence parses the item 9 inventory once, and the list it
+    proves complete is the one whose member hashes it re-checked. Parsed
+    twice, an inventory whose first parse -- the re-hashed one -- came back
+    empty passed: zero members re-hashed, every path found by the second
+    parse. The one parse re-hashes nothing and fails on every testbench the
+    tree holds."""
+    check, root = tree
+    name = check.ANCHORED["9"][0]
+    parsed = _track_json_reads(monkeypatch, root / name, {"testbenches": []})
+    assert not check.run_rehash_checks(manifest_for(check))
+    assert parsed == [root / name]
+    err = capsys.readouterr().err
+    expected = check.expected_item9_files(root)
+    assert expected
+    for path in expected:
+        assert f"{name}: {path} is a testbench file but is not inventoried" in err
+
+
+def test_a_stale_member_and_an_uninventoried_testbench_are_both_reported(tree, capsys):
+    """A listed file whose hash fails does not skip completeness: the one
+    pass reports the stale member and the uninventoried testbench alike."""
+    check, root = tree
+    stale = "verification/test_usb_rx.py"
+    with (root / stale).open("a") as handle:
+        handle.write("\n# mutated\n")
+    added = "verification/test_new_suite.py"
+    _mk(root / added).write_text("{}\n")
+    assert not check.check_inventory_members()
+    err = capsys.readouterr().err
+    assert f"inventoried file {stale} changed since the inventory was taken" in err
+    assert f"{added} is a testbench file but is not inventoried" in err
 
 
 @pytest.mark.skipif(shutil.which("klt") is None, reason="klt not on PATH")
@@ -890,6 +925,26 @@ def _track_opens(monkeypatch, paths: set[Path], replacement: bytes | None = None
 
     monkeypatch.setattr(Path, "open", open_)
     return opened
+
+
+def _track_json_reads(monkeypatch, path: Path, first_parsed: object) -> list[Path]:
+    """Record every json.loads of ``path``'s committed text -- a JSON read,
+    as against the byte digest the generic envelope check takes of the same
+    file -- returning ``first_parsed`` for the first and the file's own
+    content for each after it: what an inventory replaced between two parses
+    looks like to a gate that parses it twice."""
+    text = path.read_text()
+    real_loads = json.loads
+    parsed = []
+
+    def loads(s, *args, **kwargs):
+        if s != text:
+            return real_loads(s, *args, **kwargs)
+        parsed.append(path)
+        return first_parsed if len(parsed) == 1 else real_loads(s, *args, **kwargs)
+
+    monkeypatch.setattr(json, "loads", loads)
+    return parsed
 
 
 def _store_backed_cites(check, root: Path) -> list[dict]:
@@ -2121,8 +2176,9 @@ def test_item7_digital_passes_on_the_real_tree(tree):
 
 def test_item7_digital_is_bound_to_the_physical_record_that_wrote_the_layout(tree):
     check, root = tree
-    latest, meta = check._latest_nominal_record(root, check.ITEM7_RECORD_KIND)
-    physical, wrote = check._latest_nominal_record(root, check.ITEM2_RECORD_KIND)
+    records = check._latest_nominal_records(root)
+    latest, meta = records[check.ITEM7_RECORD_KIND]
+    physical, wrote = records[check.ITEM2_RECORD_KIND]
     assert meta["design"]["netlist"]["physical_record"] == physical
     inputs = {e["path"]: e["content_hash"] for e in meta["provenance"]["inputs"]}
     artifacts = {e["path"]: e["content_hash"] for e in wrote["provenance"]["artifacts"]}
@@ -2252,7 +2308,7 @@ def test_an_item7_envelope_that_cannot_be_read_fails_on_its_diagnostic(tree, dam
     instead of raising out of the gate."""
     check, root = tree
     rel = _item7_envelope_rel(check, root)
-    _latest, meta = check._latest_nominal_record(root, check.ITEM7_RECORD_KIND)
+    _latest, meta = check._latest_nominal_records(root)[check.ITEM7_RECORD_KIND]
     path = root / rel
     if damage == "missing":
         path.unlink()
@@ -2315,6 +2371,137 @@ def test_item7_digital_rehash_is_in_the_pins_only_loop(tree):
     with (root / check.ITEM7_SDF).open("a") as handle:
         handle.write("\n")
     assert not check.run_rehash_checks(manifest_for(check))
+
+
+# The nominal UTMI records are selected in one scan per gate invocation and
+# the selection is shared by item 2, the native digital citations and item 7
+# (issue #624). Every read of a record's metadata goes through Path.open, so
+# that is where these tests count.
+
+
+def _nominal_records(check, root: Path) -> set[Path]:
+    return set((root / check.ITEM2_RECORDS).glob(f"*-{check.ITEM2_NOMINAL_CORNER}.md"))
+
+
+def _mint_record(check, root: Path, stem: str, meta: dict) -> str:
+    """Write a record under the nominal corner with `stem` as its filename stem."""
+    name = f"{stem}-{check.ITEM2_NOMINAL_CORNER}"
+    (root / check.ITEM2_RECORDS / f"{name}.md").write_text(
+        "<!-- record-meta\n" + json.dumps(meta, indent=2) + "\n-->\n"
+    )
+    return name
+
+
+def test_one_gate_run_reads_each_nominal_record_once(tree, monkeypatch):
+    """Item 2, the native digital citations and item 7 bind to producing runs
+    out of one scan: a passing run_rehash_checks opens every nominal-corner
+    record exactly once, not once per consumer."""
+    check, root = tree
+    records = _nominal_records(check, root)
+    assert {check.ITEM2_RECORD_KIND, check.ITEM7_RECORD_KIND} <= set(check._latest_nominal_records(root))
+    opened = _track_opens(monkeypatch, records)
+    assert check.run_rehash_checks(manifest_for(check))
+    assert sorted(opened) == sorted(records)
+
+
+def test_a_second_gate_run_sees_a_nominal_record_minted_since_the_first(tree, capsys):
+    """Nothing of the scan is kept between invocations: a physical and a
+    post-layout record minted after one passing run are what the next run
+    selects, and each digital check binds to the new producing run."""
+    check, root = tree
+    manifest = manifest_for(check)
+    assert check.run_rehash_checks(manifest)
+    before = check._latest_nominal_records(root)
+    # A re-run of the physical flow minted a record whose stream is not the
+    # attested one; a re-run of the post-layout flow minted one nothing cites.
+    physical = before[check.ITEM2_RECORD_KIND][1]
+    for artifact in physical["provenance"]["artifacts"]:
+        if artifact["path"] == check.ITEM2_DIGITAL_STREAM:
+            artifact["content_hash"] = "sha256:" + "0" * 64
+    minted = {
+        check.ITEM2_RECORD_KIND: _mint_record(check, root, "29990101-000000-0000000", physical),
+        check.ITEM7_RECORD_KIND: _mint_record(check, root, "29990102-000000-0000000", before[check.ITEM7_RECORD_KIND][1]),
+    }
+    after = check._latest_nominal_records(root)
+    assert {kind: stem for kind, (stem, _meta) in after.items()} == {
+        kind: stem for kind, (stem, _meta) in before.items()
+    } | minted
+    capsys.readouterr()
+    assert not check.run_rehash_checks(manifest)
+    err = capsys.readouterr().err
+    assert f"is not the stream {minted[check.ITEM2_RECORD_KIND]} wrote" in err
+    assert f"must cite {check.DIGITAL_DIR}/{minted[check.ITEM2_RECORD_KIND]}/" in err
+    assert f"must cite {check.DIGITAL_DIR}/{minted[check.ITEM7_RECORD_KIND]}/{check.ITEM7_ENVELOPE}" in err
+
+
+def test_the_digital_checks_judge_the_scan_they_are_handed(tree, monkeypatch, capsys):
+    """The three checks consume the shared scan rather than re-reading the
+    records: handed an empty one, each opens no record and reports its own
+    missing-record diagnostic."""
+    check, root = tree
+    opened = _track_opens(monkeypatch, _nominal_records(check, root))
+    manifest = manifest_for(check)
+    assert not check.check_item2_digital(manifest, records={})
+    assert not check.check_digital_native(manifest, records={})
+    assert not check.check_item7_digital(manifest, records={})
+    assert opened == []
+    err = capsys.readouterr().err
+    missing = f"no {check.ITEM2_RECORD_KIND} record of {check.ITEM2_NOMINAL_CORNER} under {check.ITEM2_RECORDS}"
+    assert f"{missing} names a producing run" in err
+    assert f"digital citations: {missing}" in err
+    assert (
+        f"{check.ITEM7_DIGITAL_KEY}: no {check.ITEM7_RECORD_KIND} record of "
+        f"{check.ITEM7_NOMINAL_CORNER} under {check.ITEM7_RECORDS}" in err
+    )
+
+
+def test_a_standalone_digital_check_scans_the_root_it_is_given(tree, monkeypatch):
+    """Called outside run_rehash_checks, each check scans the root it is
+    given and binds to that root's latest nominal records."""
+    check, root = tree
+    monkeypatch.setattr(check, "REPO_ROOT", root / "no-such-tree")
+    manifest = manifest_for(check)
+    assert check.check_item2_digital(manifest, root)
+    assert check.check_digital_native(manifest, root)
+    assert check.check_item7_digital(manifest, root)
+
+
+@pytest.mark.parametrize("kind", ["physical", "postlayout-verification"])
+@pytest.mark.parametrize(
+    "damage",
+    [
+        pytest.param(
+            "mode_0", marks=pytest.mark.skipif(os.geteuid() == 0, reason="root reads a mode-0 file")
+        ),
+        "malformed",
+    ],
+)
+def test_the_scan_skips_a_latest_record_it_cannot_read_or_parse(tree, kind, damage):
+    """The one scan keeps the per-kind selector's skip: a record whose metadata
+    is unreadable or not JSON is passed over, so its kind falls back to the
+    next record and the other kind's selection is untouched."""
+    check, root = tree
+    before = check._latest_nominal_records(root)
+    latest, _meta = before[kind]
+    path = root / check.ITEM2_RECORDS / f"{latest}.md"
+    if damage == "mode_0":
+        path.chmod(0)
+    else:
+        path.write_text("<!-- record-meta\n{\n-->\n")
+    after = check._latest_nominal_records(root)
+    other = check.ITEM7_RECORD_KIND if kind == check.ITEM2_RECORD_KIND else check.ITEM2_RECORD_KIND
+    assert after[other] == before[other]
+    assert after[kind][0] < latest
+
+
+def test_the_scan_ignores_a_record_of_no_string_kind(tree):
+    """A later record whose record_kind is not a string can match no
+    consumer's kind: the scan neither raises on it nor selects it."""
+    check, root = tree
+    before = check._latest_nominal_records(root)
+    meta = dict(before[check.ITEM2_RECORD_KIND][1], record_kind=[check.ITEM2_RECORD_KIND])
+    _mint_record(check, root, "29990101-000000-0000000", meta)
+    assert check._latest_nominal_records(root) == before
 
 
 @pytest.mark.skipif(shutil.which("klt") is None, reason="klt not on PATH")
