@@ -13,6 +13,26 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-15
 
+- **PR #655**: perf: hash each spec source once per signoff gate run
+- **Issue #648** (closed): Read the shared specification once per signoff gate run
+- **PR #656**: fix: parse each campaign store manifest once per item-6 signoff pass
+- **Issue #649** (closed): Use one campaign snapshot for paired yield citations
+- **PR #659**: fix: read physical reports once for flow provenance and verdict lint
+- **Issue #652** (closed): Read physical reports once for flow provenance and verdict lint
+- **PR #658**: refactor(flow): share request filenames and STA order in UTMI driver
+- **Issue #647** (closed): Share request filenames and STA order in the real UTMI dry run and runner
+- **PR #622**: fix: stage and freeze the PEX inputs named by each request
+- **Issue #620** (closed): Remove duplicate PEX deck and shim settings from the leaf runner
+- **PR #654**: perf: hash each analog leaf GDS once per native signoff run
+- **Issue #644** (closed): Share each analog leaf GDS digest across native signoff reports
+- **PR #646**: fix: read each committed simulation evidence manifest once
+- **Issue #641** (closed): Read each committed simulation evidence manifest once
+- **PR #638**: fix: validate signoff evidence envelopes from a single read
+- **Issue #632** (closed): Validate inventory-backed evidence envelopes from a single read
+- **PR #651**: fix: read GDS and PDK pin file once per analog layout record build
+- **Issue #642** (closed): Reuse GDS and PDK pin reads when minting analog layout records
+- **PR #645**: perf: hash each digital UTMI artifact once per signoff gate run
+- **Issue #639** (closed): Reuse routed GDS and netlist digests across digital T1 checks
 - **PR #640**: fix: hash each item 1 inventory from the bytes signoff parses
 - **PR #635**: refactor: verify shared analog LVS reports once per native gate run
 - **PR #637**: fix: read each cited artifact manifest once in the evidence lint
