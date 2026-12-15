@@ -544,7 +544,10 @@ two corners per receiver; it does not replace the corner records and says nothin
 
 Records: `diff-receiver-mismatch/records/`, `se-receiver-mismatch/records/`. Records minted before
 the artifact store keep their raw evidence (requests, decks, klt reports, sample sets, limits files,
-`klt yield` reports) in `<experiment>/campaigns/<record-id>/`, hashed by `evidence.json`.
+`klt yield` reports) in `<experiment>/campaigns/<record-id>/`, hashed by `evidence.json`. The lint
+reads each committed deck once: the `evidence.json` digest, the klt report's netlist hash and the
+nominal/control skew comparison (decoded from those bytes) all judge that one read, so a deck
+swapped while the lint runs cannot pass one of those checks and fail another (issue #738).
 
 New recorded runs store those files, plus `evidence.json`, in the artifact store (as the corner
 runner does, see "Stored evidence") and commit only `records/<record-id>.md` and

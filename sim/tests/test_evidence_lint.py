@@ -233,7 +233,7 @@ def test_the_manifest_is_read_once_whatever_the_citation(committed, monkeypatch,
     want = json.loads(mp.read_text())
     opened = track_opens(monkeypatch, {mp})
     cited = {"matching": cited, "absent": None}.get(cite, not_sha(cited))
-    assert lint.check_evidence_dir(cdir, PASS_RID, cited) == (findings, want)
+    assert lint.check_evidence_dir(cdir, PASS_RID, cited) == (findings, want, {})
     assert opened == [mp]
 
 
@@ -245,7 +245,7 @@ def test_a_manifest_replaced_after_the_first_read_cannot_supply_the_manifest(com
     want = json.loads(mp.read_text())
     replaced = json.dumps({**want, "files": {}}).encode()
     opened = track_opens(monkeypatch, {mp}, replaced)
-    assert lint.check_evidence_dir(cdir, PASS_RID, cited) == ([], want)
+    assert lint.check_evidence_dir(cdir, PASS_RID, cited) == ([], want, {})
     assert opened == [mp]
 
 
@@ -255,7 +255,7 @@ def test_a_wrong_citation_still_checks_the_members_against_the_usable_manifest(c
     (cdir / "tt_27c_3.30v.log").unlink()
     opened = track_opens(monkeypatch, {mp})
     assert lint.check_evidence_dir(cdir, PASS_RID, not_sha(cited)) == (
-        [DIGEST_FINDING, f"{PASS_RID}: referenced evidence tt_27c_3.30v.log is missing"], want)
+        [DIGEST_FINDING, f"{PASS_RID}: referenced evidence tt_27c_3.30v.log is missing"], want, {})
     assert opened == [mp]
 
 
@@ -269,8 +269,8 @@ def test_the_cited_digest_is_over_the_bytes_on_disk_not_the_decoded_text(committ
     assert mp.read_text() == lf.decode()
     want = json.loads(mp.read_text())
     opened = track_opens(monkeypatch, {mp})
-    assert lint.check_evidence_dir(cdir, PASS_RID, lint.sha256_bytes(crlf)) == ([], want)
-    assert lint.check_evidence_dir(cdir, PASS_RID, lint.sha256_bytes(lf)) == ([DIGEST_FINDING], want)
+    assert lint.check_evidence_dir(cdir, PASS_RID, lint.sha256_bytes(crlf)) == ([], want, {})
+    assert lint.check_evidence_dir(cdir, PASS_RID, lint.sha256_bytes(lf)) == ([DIGEST_FINDING], want, {})
     assert opened == [mp, mp]
 
 
@@ -284,8 +284,24 @@ def test_the_manifest_is_parsed_as_read_text_decodes_it(committed, variant):
     raw = {"crlf": lf.replace(b"\n", b"\r\n"), "malformed": b'{"record_id": ', "not-text": lf + b"\xff"}[variant]
     mp.write_bytes(raw)
     want = read_text_json(mp)
-    want = ([], want) if isinstance(want, dict) else ([want], None)
+    want = ([], want, {}) if isinstance(want, dict) else ([want], None, {})
     assert lint.check_evidence_dir(cdir, PASS_RID, lint.sha256_bytes(raw)) == want
+
+
+def test_a_caller_naming_members_gets_back_the_bytes_they_were_hashed_from(committed, monkeypatch):
+    """`keep` names the members a caller wants the bytes of: each is read once, its digest taken
+    over the bytes handed back, so a caller's own check of that file judges the bytes the file map
+    verified -- not a file replaced since, which a second read would hand it. Members `keep` does
+    not name are hashed and dropped; without `keep` nothing is handed back."""
+    cdir, mp, _ = committed
+    report = cdir / "report.json"
+    raw = report.read_bytes()
+    want = json.loads(mp.read_text())
+    opened = track_opens(monkeypatch, {mp, report})
+    assert lint.check_evidence_dir(cdir, PASS_RID, None, keep=lambda name: name == report.name) == (
+        [], want, {report.name: raw})
+    assert lint.check_evidence_dir(cdir, PASS_RID, None) == ([], want, {})
+    assert opened == [mp, report, mp, report]
 
 
 def test_a_missing_manifest_still_fails(committed, monkeypatch):
@@ -293,7 +309,7 @@ def test_a_missing_manifest_still_fails(committed, monkeypatch):
     mp.unlink()
     opened = track_opens(monkeypatch, {mp})
     assert lint.check_evidence_dir(cdir, PASS_RID, "0" * 64) == (
-        [f"{PASS_RID}: {cdir.name}/evidence.json missing"], None)
+        [f"{PASS_RID}: {cdir.name}/evidence.json missing"], None, {})
     assert opened == []
 
 
@@ -311,7 +327,7 @@ def test_an_unreadable_manifest_still_fails_the_lint(committed, repo, monkeypatc
 
     monkeypatch.setattr(Path, "open", denied)
     unreadable = f"{PASS_RID}: unreadable JSON evidence.json ("
-    found, m = lint.check_evidence_dir(cdir, PASS_RID, cited if cite == "cited" else None)
+    found, m, _ = lint.check_evidence_dir(cdir, PASS_RID, cited if cite == "cited" else None)
     assert m is None and len(found) == 1 and found[0].startswith(unreadable)
     assert any(p.startswith(f"{EXP.name}: {unreadable}") for p in problems(repo, append_only=False))
 
