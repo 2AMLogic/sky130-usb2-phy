@@ -414,15 +414,21 @@ def _members(node):
             yield from _members(value)
 
 
-def check_inventory_members() -> bool:
+def check_inventory_members(digests: dict[Path, str] | None = None) -> bool:
     """Every file an inventory lists still hashes to what it recorded.
 
     The item 9 inventory is parsed once, here: its members are re-hashed and
     check_item9_complete proves those same members cover every testbench,
     whether or not a member's hash failed, so a stale member and a missing
-    testbench are both reported.
+    testbench are both reported. The leaf GDS streams are hashed through
+    ``digests``, a gate run's shared memo of observed digests: they are the
+    layout input of the native analog citations too, so the first check to
+    open one records what it read and the other judges that same observation
+    against its own recorded hash (issue #663). Every other member is hashed
+    here alone. A standalone call observes its own.
     """
     ok = True
+    digests = digests if digests is not None else {}
     names = [v[0] for v in ANCHORED.values()]
     for name in names:
         path = REPO_ROOT / name
@@ -439,7 +445,11 @@ def check_inventory_members() -> bool:
             if not member_path.is_file():
                 fail(f"{name}: inventoried file {member['path']} does not exist")
                 bad = True
-            elif sha256_file(member_path) != member["sha256"]:
+            elif (
+                _digest(member_path, digests)
+                if member["path"] in ANALOG_LEAF_GDS
+                else sha256_file(member_path)
+            ) != member["sha256"]:
                 fail(
                     f"{name}: inventoried file {member['path']} changed since "
                     "the inventory was taken (stale).\n"
@@ -584,6 +594,12 @@ NATIVE_CITATIONS = {
     "4.analog": {"lvs"},
     "11.analog": {"erc", "lvs"},
 }
+# The five committed leaf GDS streams: members of the item 2 analog inventory
+# and the layout input of every native report of their leaf. Within one gate
+# invocation both checks share one observed digest of each (issue #663).
+ANALOG_LEAF_GDS = frozenset(
+    f"layout/analog/{leaf}/{leaf}.gds" for leaf in NATIVE_LEAVES
+)
 
 
 def _repo_rel(path: str | dict) -> str | None:
@@ -714,7 +730,9 @@ def _verify_native_report(
     return clean, ((envelope.get("provenance") or {}).get("input") or {}).get("content_hash")
 
 
-def check_native_citations(manifest: dict) -> bool:
+def check_native_citations(
+    manifest: dict, digests: dict[Path, str] | None = None
+) -> bool:
     """Every cited native envelope's input artifacts still hash as recorded.
 
     `klt signoff` (through 0.8.0) compares the manifest pin to the envelope's
@@ -728,11 +746,14 @@ def check_native_citations(manifest: dict) -> bool:
     Each leaf GDS is hashed once per run and its digest shared by the DRC, LVS
     and ERC reports of that leaf, so they all judge one version of the stream;
     nothing is kept between invocations, so an edit is seen by the next run.
+    `digests` is a gate run's shared memo of observed digests: the item 2
+    analog inventory, which lists each stream as a member, takes the first
+    observation of it (issue #663). A standalone call observes its own.
     """
     ok = True
     selected_lvs = {"4.analog": set(), "11.analog": set()}
     reports: dict[str, tuple[bool, str | None] | None] = {}
-    digests: dict[Path, str] = {}
+    digests = digests if digests is not None else {}
     for key, required in NATIVE_CITATIONS.items():
         cited = manifest["evidence"].get(key)
         if not isinstance(cited, list):
@@ -861,13 +882,14 @@ def _digest(path: Path, digests: dict[Path, str]) -> str:
     each bound by more than one of item 2, the native digital citations and
     item 7 -- and the specification sources the rows files record (issue
     #648), which the item-6 digital, item-6 analog and item-5 analog row
-    checks each compare against their own recorded pin. The first check to
-    open a path records what it read and the rest compare that same
+    checks each compare against their own recorded pin. The five analog leaf
+    GDS streams (issues #644, #663) are members of the item 2 analog inventory
+    and the layout input of each leaf's DRC, LVS and ERC reports, all of which
+    compare their own recorded hash to the one observation. The first check
+    to open a path records what it read and the rest compare that same
     observation against their own recorded pins, so a file edited between
     two checks cannot be judged as two versions in one run. Only the digest
     is shared; every pin comparison and diagnostic stays with its caller.
-    The native analog citations use a separate memo for leaf GDS streams
-    (issue #644).
     """
     if path not in digests:
         digests[path] = sha256_file(path)
@@ -2280,19 +2302,22 @@ def run_rehash_checks(manifest: dict) -> bool:
     into checking different things. The nominal UTMI records are scanned once
     up front and the selection is handed to the three digital checks that bind
     to a producing run, so within one invocation they all judge the same
-    records (issue #624). One memo of observed digests is handed to those
-    three checks and to the three row checks that bind a rows file to the
-    specification source it records (issue #648), so each of the routed GDS,
-    the as-built netlist, the synthesis netlist and each specification source
-    is read once per invocation while every check still compares it against
-    its own recorded pin (issue #639). Nothing is kept between invocations,
-    so a record minted or a file edited since the last run is seen by the
-    next.
+    records (issue #624). One memo of observed digests starts empty per
+    invocation and is handed to those three checks, to the three row checks
+    that bind a rows file to the specification source it records (issue
+    #648), and to the inventory check and the native analog citations for the
+    five leaf GDS streams the item 2 analog inventory lists and each leaf's
+    DRC, LVS and ERC reports cite (issue #663), so each of the routed GDS,
+    the as-built netlist, the synthesis netlist, each specification source
+    and each leaf GDS stream is read once per invocation while every check
+    still compares it against its own recorded pin (issue #639). Nothing is
+    kept between invocations, so a record minted or a file edited since the
+    last run is seen by the next.
     """
     records = _latest_nominal_records(REPO_ROOT)
     digests: dict[Path, str] = {}
     ok = check_evidence_envelopes(manifest)
-    ok = check_inventory_members() and ok
+    ok = check_inventory_members(digests=digests) and ok
     ok = check_item6_binding(manifest, digests=digests) and ok
     ok = check_item6_analog(manifest, digests=digests) and ok
     ok = check_item5_analog(manifest, digests=digests) and ok
@@ -2300,7 +2325,7 @@ def run_rehash_checks(manifest: dict) -> bool:
     ok = check_item2_digital(manifest, records=records, digests=digests) and ok
     ok = check_digital_native(manifest, records=records, digests=digests) and ok
     ok = check_item7_digital(manifest, records=records, digests=digests) and ok
-    ok = check_native_citations(manifest) and ok
+    ok = check_native_citations(manifest, digests=digests) and ok
     return ok
 
 
