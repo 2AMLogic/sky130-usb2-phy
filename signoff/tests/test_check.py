@@ -133,7 +133,7 @@ def tree(tmp_path, monkeypatch):
     monkeypatch.setattr(check, "REPO_ROOT", tmp_path)
     monkeypatch.setattr(check, "SIGNOFF_DIR", tmp_path / "signoff")
     monkeypatch.setattr(check, "MANIFEST", tmp_path / "signoff" / "block-manifest.json")
-    # check_generic_envelopes globs this constant (derived from the real root
+    # check_evidence_envelopes globs this constant (derived from the real root
     # at import time); main()-level tests need it pointed at the copy too.
     monkeypatch.setattr(check, "EVIDENCE_DIR", tmp_path / "signoff" / "evidence")
     # A --regen through main() rewrites the report and reads the grader pin:
@@ -362,6 +362,127 @@ def test_a_stale_member_and_an_uninventoried_testbench_are_both_reported(tree, c
     err = capsys.readouterr().err
     assert f"inventoried file {stale} changed since the inventory was taken" in err
     assert f"{added} is a testbench file but is not inventoried" in err
+
+
+# --- one read per anchored evidence envelope (issue #632) ---------------------
+#
+# The rehash sequence judges an anchored envelope twice: its pinned hash
+# against the inventory and the manifest (the generic freshness check), and
+# its item number, inventory binding and citation path (the anchored
+# check). Both run on the one parse, so the binding is judged on the
+# version whose pin was verified, and each required envelope is read even
+# when the evidence directory is gone.
+
+ANCHORED_ITEMS = ["2.analog", "9", "10"]
+
+
+def test_rehash_reads_each_anchored_and_attested_envelope_once(tree, monkeypatch):
+    """The anchored checks share a read, and only the attestation checks
+    open the attested envelopes."""
+    check, root = tree
+    envelopes = {root / entry[1] for entry in check.ANCHORED.values()}
+    envelopes.update(root / envelope for _, envelope in check.ATTESTED.values())
+    envelopes.add(root / check.ITEM2_DIGITAL[1])
+    opened = _track_opens(monkeypatch, envelopes)
+    assert check.run_rehash_checks(manifest_for(check))
+    assert len(envelopes) == 6
+    assert sorted(opened) == sorted(envelopes)
+
+
+@pytest.mark.parametrize("item", ANCHORED_ITEMS)
+@pytest.mark.parametrize(
+    ("edit", "expected"),
+    [
+        ("inventory_pin", "now hashes to"),
+        ("manifest_pin", "the manifest pins"),
+        ("item_number", "must declare t1_item"),
+        ("inventory_binding", "and bind"),
+        ("citation_path", "must cite"),
+    ],
+)
+def test_each_envelope_validation_independently_rejects_an_invalid_fixture(
+    tree, item, edit, expected, capsys
+):
+    """Generic freshness against the inventory pin and against the manifest
+    pin; the anchored item number, inventory binding and citation path: each
+    alone fails the gate, its diagnostic the only one reported."""
+    check, root = tree
+    rel = check.ANCHORED[item][1]
+    manifest = manifest_for(check)
+    envelope = json.loads((root / rel).read_text())
+    bogus = "sha256:" + "0" * 64
+    if edit == "inventory_pin":
+        # Envelope and manifest move together, as a --regen writes them, so
+        # only the comparison with the inventory's real hash can fail.
+        envelope["provenance"]["input"]["content_hash"] = bogus
+        manifest["evidence"][item]["content_hash"] = bogus
+    elif edit == "manifest_pin":
+        manifest["evidence"][item]["content_hash"] = bogus
+    elif edit == "item_number":
+        envelope["t1_item"] = 99
+    elif edit == "inventory_binding":
+        envelope["provenance"]["input"]["path"]["path"] = "signoff/inventory/other.json"
+    else:
+        manifest["evidence"][item]["file"] = "signoff/evidence/other.json"
+    (root / rel).write_text(json.dumps(envelope))
+
+    assert not check.check_evidence_envelopes(manifest)
+    failures = [
+        line for line in capsys.readouterr().err.splitlines() if line.startswith("FAIL ")
+    ]
+    assert len(failures) == 1
+    assert rel in failures[0] and expected in failures[0]
+
+
+def test_a_stale_pin_and_a_broken_binding_are_both_reported(tree, capsys):
+    """A generic freshness failure on an envelope does not skip its anchored
+    checks: the one pass reports both against the same parse."""
+    check, root = tree
+    rel = check.ANCHORED["10"][1]
+    envelope = json.loads((root / rel).read_text())
+    envelope["t1_item"] = 11
+    (root / rel).write_text(json.dumps(envelope))
+    with (root / check.ANCHORED["10"][0]).open("a") as handle:
+        handle.write(" ")
+    assert not check.check_evidence_envelopes(manifest_for(check))
+    err = capsys.readouterr().err
+    assert f"{rel}: pinned" in err and "now hashes to" in err
+    assert f"{rel}: must declare t1_item 10" in err
+
+
+@pytest.mark.parametrize("item", ANCHORED_ITEMS)
+def test_a_missing_anchored_envelope_fails_the_gate(tree, item, capsys):
+    """A required envelope nothing discovers any more is still read for its
+    own sake: the gate fails on its diagnostic instead of skipping it."""
+    check, root = tree
+    rel = check.ANCHORED[item][1]
+    (root / rel).unlink()
+    assert not check.run_rehash_checks(manifest_for(check))
+    assert f"{rel}: unreadable" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads a mode-0 file")
+@pytest.mark.parametrize("item", ANCHORED_ITEMS)
+def test_an_unreadable_anchored_envelope_fails_the_gate(tree, item, capsys):
+    """A required envelope that cannot be read is neither fresh nor bound:
+    the gate fails on its diagnostic instead of skipping it."""
+    check, root = tree
+    rel = check.ANCHORED[item][1]
+    (root / rel).chmod(0)
+    assert not check.run_rehash_checks(manifest_for(check))
+    assert f"{rel}: unreadable" in capsys.readouterr().err
+
+
+def test_an_absent_evidence_directory_fails_on_every_anchored_envelope(tree, capsys):
+    """With no evidence directory there is nothing to discover, so each of
+    the three required envelopes is read because it is required: the gate
+    fails on all three rather than vacuously on none."""
+    check, root = tree
+    shutil.rmtree(check.EVIDENCE_DIR)
+    assert not check.run_rehash_checks(manifest_for(check))
+    err = capsys.readouterr().err
+    for _, rel, _ in check.ANCHORED.values():
+        assert f"{rel}: unreadable" in err
 
 
 @pytest.mark.skipif(shutil.which("klt") is None, reason="klt not on PATH")
@@ -1249,13 +1370,31 @@ def test_native_citations_pass_on_the_real_tree(tree):
 
 @pytest.mark.parametrize("leaf", ["differential_driver", "se_receiver_dp"])
 def test_a_one_byte_leaf_gds_change_fails_the_native_gate(tree, leaf, capsys):
+    """A stream edited between two invocations is re-read by the second: each
+    of the leaf's DRC, LVS and ERC reports keeps its own stale finding against
+    the one digest that run observed."""
     check, root = tree
     gds = root / f"layout/analog/{leaf}/{leaf}.gds"
+    assert check.check_native_citations(manifest_for(check))
+    capsys.readouterr()
     data = bytearray(gds.read_bytes())
     data[-1] ^= 0x01
     gds.write_bytes(bytes(data))
     assert not check.check_native_citations(manifest_for(check))
-    assert f"{leaf}.gds changed since the envelope was produced" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert f"{leaf}.gds changed since the envelope was produced" in err
+    names = {
+        Path(c["file"]).name
+        for key in check.NATIVE_CITATIONS
+        for c in native_citations(manifest_for(check), key)
+        if f"/analog-layout-{leaf}/" in c["file"]
+    }
+    assert len(names) == 3
+    for name in names:
+        assert (
+            f"/{name}: its layout layout/analog/{leaf}/{leaf}.gds changed since the envelope was produced"
+            in err
+        )
     # The same edit also trips the item-2 inventory (the GDS is a member).
     assert not check.check_inventory_members()
 
@@ -1368,8 +1507,9 @@ def _lvs_reference(check, root, cite):
 
 def test_each_native_report_and_lvs_reference_is_opened_once(tree, monkeypatch):
     """A valid run reads each of the 15 distinct envelopes once, though items 4
-    and 11 share the five LVS reports, and hashes each of the five LVS reference
-    netlists once."""
+    and 11 share the five LVS reports, hashes each of the five LVS reference
+    netlists once, and reads each of the five leaf GDS streams once, though the
+    DRC, LVS and ERC reports of a leaf are all judged against it."""
     check, root = tree
     manifest = manifest_for(check)
     cites = {key: native_citations(manifest, key) for key in check.NATIVE_CITATIONS}
@@ -1379,10 +1519,11 @@ def test_each_native_report_and_lvs_reference_is_opened_once(tree, monkeypatch):
         for c in cites["11.analog"]
         if Path(c["file"]).name in check.LVS_ENGINES
     }
-    assert (len(reports), len(references)) == (15, 5)
-    opened = _track_opens(monkeypatch, reports | references)
+    streams = {root / f"layout/analog/{leaf}/{leaf}.gds" for leaf in check.NATIVE_LEAVES}
+    assert (len(reports), len(references), len(streams)) == (15, 5, 5)
+    opened = _track_opens(monkeypatch, reports | references | streams)
     assert check.check_native_citations(manifest)
-    assert sorted(opened) == sorted(reports | references)
+    assert sorted(opened) == sorted(reports | references | streams)
 
 
 @pytest.mark.parametrize("row", ["4.analog", "11.analog"])
@@ -1454,7 +1595,7 @@ def test_item2_digital_passes_on_the_real_tree(tree):
     # The attestation is klt's, not hand-rolled: the generic re-hash leaves it
     # to check_item2_digital and the ANCHORED rewrite never touches it.
     assert "2.digital" not in check.ANCHORED
-    assert check.check_generic_envelopes(manifest_for(check))
+    assert check.check_evidence_envelopes(manifest_for(check))
 
 
 @pytest.mark.parametrize(
@@ -2241,7 +2382,7 @@ def test_item7_digital_passes_on_the_real_tree(tree):
     assert manifest["evidence"][check.ITEM7_DIGITAL_KEY]["content_hash"] != check.sha256_file(root / rel)
     assert check.check_item7_digital(manifest)
     assert "7.digital" not in check.ANCHORED
-    assert check.check_generic_envelopes(manifest)
+    assert check.check_evidence_envelopes(manifest)
     assert check.check_digital_native(manifest)
 
 

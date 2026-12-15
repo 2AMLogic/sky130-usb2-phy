@@ -28,7 +28,8 @@ from pathlib import Path
 
 from . import append_only as ao, artifact_manifest as am, matrix as mx, results as rs
 from .integrity import (  # noqa: F401  (re-exported for callers and tests)
-    NO_SUPERSESSION_RE, RECORD_ID_RE, check_record_header, load_json, parse_fields, sha256_bytes, sha256_file)
+    NO_SUPERSESSION_RE, RECORD_ID_RE, check_record_header, load_json, load_json_bytes, parse_fields, sha256_bytes,
+    sha256_file)
 
 REQUIRED_FIELDS = ("Record ID", "Status", "Claim", "Netlist provenance", "Corner matrix run",
                    "Statistical convention", "Result", "Links", "Timestamp / author", "Supersedes")
@@ -112,13 +113,25 @@ def check_stored_summary(text: str, ident: str, repo: Path) -> list[str]:
 
 
 def check_evidence_dir(cdir: Path, rid: str, record_sha_of_manifest: str | None) -> tuple[list[str], dict | None]:
+    """`(problems, manifest)` for the evidence directory `cdir` and its `evidence.json`; the
+    manifest is None when the file is missing, unreadable or not a JSON object.
+
+    `evidence.json` is read once: when the record cites its sha256, the digest is taken over those
+    bytes and the same bytes are parsed, so a manifest replaced between a hash read and a parse
+    read cannot be accepted under the cited digest and its members checked against another's file
+    map. A wrong digest is reported, and the parsed manifest is still returned for the member
+    checks."""
     problems: list[str] = []
     manifest_path = cdir / "evidence.json"
     if not manifest_path.is_file():
         return [f"{rid}: {cdir.name}/evidence.json missing"], None
-    if record_sha_of_manifest and sha256_file(manifest_path) != record_sha_of_manifest:
+    try:
+        raw = manifest_path.read_bytes()
+    except OSError as exc:
+        return [f"{rid}: unreadable JSON {manifest_path.name} ({exc})"], None
+    if record_sha_of_manifest and sha256_bytes(raw) != record_sha_of_manifest:
         problems.append(f"{rid}: evidence.json sha256 does not match the one cited in the record's Links")
-    m = load_json(manifest_path, problems, rid)
+    m = load_json_bytes(raw, manifest_path.name, problems, rid)
     if not isinstance(m, dict):
         return problems, None
     if m.get("record_id") != rid:
