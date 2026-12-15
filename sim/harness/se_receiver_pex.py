@@ -23,7 +23,8 @@ grading.json evaluates the EXTRACTED leg per corner against the same criteria th
 committed bench grades (strict (0.8 V, 2.0 V) crossing window, single crossing,
 supply-relative output levels, supply current): klt pex grades only the request's
 declared supply-absolute limits, so the supply-relative checks are evaluated here,
-per corner, from the delta rows.
+per corner, on the raw extracted measurements the shared traversal
+(`pex_equivalence.extracted_corners`) reads from the delta rows.
 """
 
 from __future__ import annotations
@@ -33,10 +34,6 @@ import math
 
 from . import pex_equivalence, results
 from .pex_runner import Bench
-
-
-def supply_v(unit: dict) -> float:
-    return float(next(iter(unit["supply_v"].values())))
 
 
 def _corner_checks(cid: str, vdd: float, raw: dict, thresholds: dict) -> list[dict]:
@@ -103,17 +100,12 @@ def _corner_checks(cid: str, vdd: float, raw: dict, thresholds: dict) -> list[di
 def grade_extracted(cfg: Bench, envelope: dict, tb: dict) -> dict:
     """The bench's own checks, evaluated on the extracted leg per corner (the
     supply-relative criteria klt pex cannot declare in one request)."""
-    extracted = {(r.get("corner_id"), r.get("spec_row")): r.get("extracted_value")
-                 for r in envelope.get("delta") or []}
     # The reference belongs to <threshold bench>/corners/<run>/report.json.
     thresholds = json.loads((cfg.reference_report.parents[2] / "testbench/tb.json").read_text())
 
     corners = {}
     all_pass = True
-    for unit in tb["corners"]["units"]:
-        cid = pex_equivalence.unit_corner_id(unit)
-        vdd = supply_v(unit)
-        raw = {m["name"]: extracted.get((cid, m["name"])) for m in tb["measurements"]}
+    for cid, vdd, raw in pex_equivalence.extracted_corners(envelope, tb):
         rows = _corner_checks(cid, vdd, raw, thresholds)
         corners[cid] = {"supply_v": vdd, "checks": rows}
         all_pass = all_pass and all(r["verdict"] == "pass" for r in rows)

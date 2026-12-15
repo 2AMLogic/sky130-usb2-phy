@@ -29,7 +29,9 @@ the receivers' window/output-level checks (sim/harness/se_receiver_pex.py) and
 the pull-up's trim evaluation (its run.py). The differential receiver and driver
 write only equivalence.json. klt pex grades only the request's declared supply-absolute
 limits, so a bench's supply-relative or cross-row criteria are evaluated there,
-per corner, from the delta rows. A grading FAIL never changes the exit code --
+per corner, on the requested corners' raw extracted measurements as
+`pex_equivalence.extracted_corners` reads them from the delta rows (the one
+traversal behind every graded bench). A grading FAIL never changes the exit code --
 only equivalence does -- and `Bench.summarize`, when given, adds the bench's own
 lines over the grading to the end-of-run report.
 
@@ -88,8 +90,10 @@ class Bench:
 
     `grade_extracted(cfg, envelope, tb)`, when given, evaluates the extracted leg
     and returns the grading.json document (None: the bench writes only
-    equivalence.json). `summarize(grading)`, when given, returns the bench's own
-    lines over that document for the end-of-run report.
+    equivalence.json); its per-corner inputs come from
+    `pex_equivalence.extracted_corners(envelope, tb)`, shared by every graded
+    bench. `summarize(grading)`, when given, returns the bench's own lines over
+    that document for the end-of-run report.
     """
 
     leaf: str               # klt pex --top and the layout/analog/<leaf>/ GDS dir

@@ -6,8 +6,11 @@ issue #425 moved that implementation to sim/harness/pex_runner.py and put the tw
 remaining leaf runners on it -- sim/diff-receiver-pex/run.py, which also gave up
 its count-only inline equivalence gate for the shared exact-pair gate, and
 sim/dplus-pullup-pex/run.py. Each entry point supplies thin `Bench` configs (plus,
-for the pull-up, its own extracted-leg trim evaluator). What must not regress:
-each entry point still selects its OWN layout, testbench and reference record,
+for the pull-up, its own extracted-leg trim evaluator). Issue #664 took the
+envelope-to-grading translation both graded benches each carried -- delta rows to
+per-corner raw measurements -- into `pex_equivalence.extracted_corners`. What must
+not regress: each entry point still selects its OWN layout, testbench and
+reference record,
 stages and freezes its snapshot beneath its OWN bench directory, composes the
 snapshot as deck + inlined includes, keeps the committed per-bench snapshot
 byte-for-byte where the committed run already follows that composition, and
@@ -264,7 +267,8 @@ def test_no_entry_point_keeps_a_private_copy_of_the_flow(bench):
     and no entry point launches klt or git on its own."""
     mod = ENTRY[bench]
     assert mod.main is pex_runner.main and mod.Bench is pex_runner.Bench
-    for name in ("head_sha", "deck_includes", "write_snapshot", "pex_cmd", "check_equivalence"):
+    for name in ("head_sha", "deck_includes", "write_snapshot", "pex_cmd", "check_equivalence",
+                 "extracted_corners"):
         assert not hasattr(mod, name), name
     source = Path(mod.__file__).read_text()
     assert "subprocess" not in source and "argparse" not in source
@@ -946,3 +950,51 @@ def test_single_driver_bench_selection_runs_only_that_bench(monkeypatch, variant
                         lambda cfg, args, repo: calls.append(cfg.variant) or 0)
     assert DRIVER.main(DRIVER.BENCHES, ["--bench", variant]) == 0
     assert calls == [variant]
+
+
+# the two grading callbacks: the receivers' shared one and the pull-up's own
+GRADERS = {"se-receiver-dp-pex": SIM / "harness/se_receiver_pex.py",
+           "dplus-pullup-pex": SIM / "dplus-pullup-pex/run.py"}
+
+
+@pytest.mark.parametrize("bench", list(CHECKS))
+def test_grading_callbacks_take_their_corner_inputs_from_the_shared_traversal(monkeypatch, bench):
+    """Issue #664: both callbacks -- the receivers' shared one and the pull-up's
+    own -- used to translate the delta rows into per-corner inputs themselves.
+    Each now takes them from `pex_equivalence.extracted_corners` and nothing
+    else: what that one traversal yields is what gets graded -- which corners,
+    in its order, with its supply and its raw measurements."""
+    cfg = cfg_of(bench)
+    env = envelope_from_reference(cfg)
+    tb = json.loads(cfg.tb().read_text())
+    binding = FACTS[bench]["binding"][0]
+    real = pex_equivalence.extracted_corners
+    calls = []
+
+    def probe(envelope, request):
+        calls.append((envelope, request))
+        for cid, supply, raw in real(envelope, request):
+            if cid == TT:
+                yield cid, supply, dict.fromkeys(raw)  # nothing measured: every check FAILs
+            else:
+                yield cid, 2 * supply, raw
+
+    monkeypatch.setattr(pex_equivalence, "extracted_corners", probe)
+    grading = cfg.grade_extracted(cfg, env, tb)
+    assert calls == [(env, tb)]
+    assert list(grading["corners"]) == [TT, binding]
+    assert [c["supply_v"] for c in grading["corners"].values()] == [3.3, 6.0]
+    tt_checks = grading["corners"][TT]["checks"]
+    assert len(tt_checks) == CHECKS[bench] // 2 and all(r["verdict"] == "FAIL" for r in tt_checks)
+    assert not grading["all_pass"]
+
+
+@pytest.mark.parametrize("grader", list(GRADERS))
+def test_no_grader_keeps_a_private_copy_of_the_envelope_translation(grader):
+    """The envelope-to-grading contract -- the delta row's field names, and the
+    missing-value convention -- is spelled by the one shared traversal alone, so
+    a change to it is one edit, not one per grader."""
+    source = GRADERS[grader].read_text()
+    assert "extracted_corners(" in source
+    for token in ("extracted_value", "spec_row", 'unit["supply_v"]'):
+        assert token not in source, token
