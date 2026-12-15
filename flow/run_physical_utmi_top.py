@@ -98,8 +98,8 @@ REQUESTS = {
     "lvs": FLOW_DIR / f"request-lvs-{TOP}.json",
     "drc": FLOW_DIR / f"request-drc-{TOP}.json",
 }
-STAGE_ORDER = ["place_and_route", "sta", "sta_clk_144", "sta_clk_utmi", "sta_cdc",
-               "extract", "lvs", "drc"]
+STA_STAGES = ("sta", "sta_clk_144", "sta_clk_utmi", "sta_cdc")
+STAGE_ORDER = ["place_and_route", *STA_STAGES, "extract", "lvs", "drc"]
 # Work-directory / artifact file names, per stage.
 REPORT_NAMES = {
     "place_and_route": "place-and-route-report.json",
@@ -232,7 +232,7 @@ def recorded_drc_runner(work: Path) -> str:
     must reach the record. A missing or runner-less invocation means the
     corner has to be re-run.
     """
-    path = work / "invocation-drc.json"
+    path = work / REQUEST_NAMES["drc"]
     if not path.is_file():
         raise run_flow.StageError(f"{path.name} is missing from {work}; re-run the corner")
     try:
@@ -290,23 +290,29 @@ def static_gate_problems(corner: str) -> list[str]:
     return problems
 
 
+def sta_steps(corner: str, def_path: str) -> list[dict]:
+    """The STA sessions in run order, as plan steps: `klt sta` on each session's own request file.
+
+    `def_path` is the routed DEF every session times: a placeholder under the
+    preview, the PAR envelope's path under the runner.
+    """
+    return [
+        {"stage": stage, "cmd": ["sta", REQUEST_NAMES[stage]],
+         "request": resolve_sta(corner, def_path, stage)}
+        for stage in STA_STAGES
+    ]
+
+
 def plan(corner: str, work: Path) -> list[dict]:
     """The stage plan with placeholder chained paths (what --dry-run prints)."""
     par_dir = ".klt/place-and-route"
     out = work / ".klt" / "extract" / f"{TOP}.gate.spice"
     return [
-        {"stage": "place_and_route", "cmd": ["place-and-route", "request-par.json"],
+        {"stage": "place_and_route", "cmd": ["place-and-route", REQUEST_NAMES["place_and_route"]],
          "request": resolve_par(corner, str(work / NETLIST.name))},
-        {"stage": "sta", "cmd": ["sta", "request-sta.json"],
-         "request": resolve_sta(corner, f"<PAR def_path under {par_dir}>")},
-        {"stage": "sta_clk_144", "cmd": ["sta", "request-sta-clk_144.json"],
-         "request": resolve_sta(corner, f"<PAR def_path under {par_dir}>", "sta_clk_144")},
-        {"stage": "sta_clk_utmi", "cmd": ["sta", "request-sta-clk_utmi.json"],
-         "request": resolve_sta(corner, f"<PAR def_path under {par_dir}>", "sta_clk_utmi")},
-        {"stage": "sta_cdc", "cmd": ["sta", "request-sta-cdc.json"],
-         "request": resolve_sta(corner, f"<PAR def_path under {par_dir}>", "sta_cdc")},
+        *sta_steps(corner, f"<PAR def_path under {par_dir}>"),
         {"stage": "extract", "cmd": extract_argv("<PAR gds_path>", str(out)), "request": None},
-        {"stage": "lvs", "cmd": ["lvs", "request-lvs.json"],
+        {"stage": "lvs", "cmd": ["lvs", REQUEST_NAMES["lvs"]],
          "request": resolve_lvs(str(out), "<PAR verilog_path>")},
         {"stage": "drc", "cmd": drc_argv("<PAR gds_path>"), "request": None},
     ]
@@ -558,10 +564,6 @@ def run_corner(
             files[stage]["request"] = request_name
         stage_status[stage] = "ran"
 
-    def sta_stage(stage: str):
-        _save(work, REQUEST_NAMES[stage], resolve_sta(corner, paths["def"], stage))
-        record(stage, runner(["sta", REQUEST_NAMES[stage]], work, env), REQUEST_NAMES[stage])
-
     try:
         problems = static_gate_problems(corner)
         if problems:
@@ -570,27 +572,30 @@ def run_corner(
             raise run_flow.StageError(f"input netlist missing: {run_flow.rel_to_repo(NETLIST)}")
 
         current = "place_and_route"
+        request_name = REQUEST_NAMES[current]
         staged_netlist = stage_netlist(work)
-        req = resolve_par(corner, str(staged_netlist))
-        _save(work, "request-par.json", req)
-        par = runner(["place-and-route", "request-par.json"], work, env)
-        record(current, par, "request-par.json")
+        _save(work, request_name, resolve_par(corner, str(staged_netlist)))
+        par = runner(["place-and-route", request_name], work, env)
+        record(current, par, request_name)
         paths = {
             "def": need(par, "def_path", current),
             "gds": need(par, "gds_path", current),
             "verilog": need(par, "verilog_path", current),
         }
 
-        for stage in ("sta", "sta_clk_144", "sta_clk_utmi", "sta_cdc"):
-            current = stage
-            sta_stage(stage)
+        for step in sta_steps(corner, paths["def"]):
+            current = step["stage"]
+            request_name = REQUEST_NAMES[current]
+            _save(work, request_name, step["request"])
+            record(current, runner(step["cmd"], work, env), request_name)
 
         current = "extract"
         out = (work / ".klt" / "extract" / f"{TOP}.gate.spice").resolve()
         out.parent.mkdir(parents=True, exist_ok=True)
         argv = extract_argv(paths["gds"], str(out))
-        _save(work, "invocation-extract.json", {"argv": ["klt", *argv]})
-        record(current, runner(argv, work, env), "invocation-extract.json")
+        request_name = REQUEST_NAMES[current]
+        _save(work, request_name, {"argv": ["klt", *argv]})
+        record(current, runner(argv, work, env), request_name)
         if not out.is_file():
             # Fall back to the envelope's own path; a missing field raises here
             # rather than handing LVS a netlist that does not exist.
@@ -602,8 +607,9 @@ def run_corner(
         paths["extracted"] = str(out)
 
         current = "lvs"
-        _save(work, "request-lvs.json", resolve_lvs(paths["extracted"], paths["verilog"]))
-        record(current, runner(["lvs", "request-lvs.json"], work, env), "request-lvs.json")
+        request_name = REQUEST_NAMES[current]
+        _save(work, request_name, resolve_lvs(paths["extracted"], paths["verilog"]))
+        record(current, runner(["lvs", request_name], work, env), request_name)
 
         current = "drc"
         # One effective requirement drives both the command and the saved invocation.
@@ -617,9 +623,10 @@ def run_corner(
         else:
             klt_from = pinned_drc_release(coverage)
         argv = drc_argv(paths["gds"])
-        _save(work, "invocation-drc.json", {"argv": ["klt", *argv], "klt_from": klt_from})
+        request_name = REQUEST_NAMES[current]
+        _save(work, request_name, {"argv": ["klt", *argv], "klt_from": klt_from})
         record(current, runner(argv, work, env, klt_cmd or ["uvx", "--from", klt_from, "klt"]),
-               "invocation-drc.json")
+               request_name)
         deck_hash = (results[current].get("provenance") or {}).get("deck", {}).get("content_hash")
         if deck_hash != pinned_deck_hash(coverage):
             raise run_flow.StageError(
