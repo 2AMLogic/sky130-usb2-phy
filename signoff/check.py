@@ -1386,12 +1386,14 @@ def _item7_artifact(meta: dict, name: str) -> str | None:
     return None
 
 
-def _item7_envelope(root: Path, meta: dict, name: str, bad: list) -> dict | None:
+def _item7_envelope(root: Path, meta: dict, name: str, bad: list) -> tuple[dict, str] | None:
     """Load a committed envelope the record lists, verified byte-identical to its listing.
 
     The file is read once: its sha256 is compared to the record's digest and
     the same bytes are decoded afterwards, so the report data the gate judges
-    is the bytes the record binds, never whatever a second open returns.
+    is the bytes the record binds, never whatever a second open returns. The
+    decoded envelope comes back with that verified sha256, so a caller that
+    must speak of the file's own digest reuses this read rather than reopening.
     """
     rel = _item7_artifact(meta, name)
     if rel is None:
@@ -1409,11 +1411,12 @@ def _item7_envelope(root: Path, meta: dict, name: str, bad: list) -> dict | None
     except OSError as exc:
         bad.append(f"{rel}: unreadable ({exc})")
         return None
-    if recorded != "sha256:" + hashlib.sha256(data).hexdigest():
+    digest = "sha256:" + hashlib.sha256(data).hexdigest()
+    if recorded != digest:
         bad.append(f"{rel} is not the envelope the record lists ({recorded}); recorded results are append-only")
         return None
     try:
-        return json.loads(data.decode("utf-8"))
+        return json.loads(data.decode("utf-8")), digest
     except ValueError as exc:
         bad.append(f"{rel}: unreadable ({exc})")
         return None
@@ -1466,15 +1469,16 @@ def check_item7_digital(
             f"{ITEM7_RECORD_KIND} record {latest}); cited {cited['file']}\n{refresh}"
         )
         return False
-    envelope = _item7_envelope(root, meta, ITEM7_ENVELOPE, bad)
-    if envelope is None:
+    loaded = _item7_envelope(root, meta, ITEM7_ENVELOPE, bad)
+    if loaded is None:
         for message in bad:
             fail(f"{ITEM7_DIGITAL_KEY}: {message}")
         return False
+    envelope, report_sha256 = loaded
     provenance = envelope.get("provenance") or {}
     pin = ((provenance.get("input") or {}).get("content_hash")) or ""
     if cited.get("content_hash") != pin:
-        basis = "the report file's own sha256" if cited.get("content_hash") == sha256_file(root / rel) else "something else"
+        basis = "the report file's own sha256" if cited.get("content_hash") == report_sha256 else "something else"
         fail(
             f"{ITEM7_DIGITAL_KEY}: pins {cited.get('content_hash')} but the report records "
             f"provenance.input.content_hash {pin} ({basis}) -- the grader compares the "
@@ -1522,8 +1526,9 @@ def check_item7_digital(
         for e in ((meta.get("stages", {}).get("functional_verification") or {}).get("testcase_selection") or {}).get("excluded") or []
         if isinstance(e, dict)
     }
-    full = _item7_envelope(root, meta, ITEM7_FULL_SUITE_ENVELOPE, bad)
-    if full is not None:
+    loaded = _item7_envelope(root, meta, ITEM7_FULL_SUITE_ENVELOPE, bad)
+    if loaded is not None:
+        full, _ = loaded
         full_tests = {t.get("name"): t for t in (full.get("tests") or []) if isinstance(t, dict)}
         cited_tests = sorted(t.get("name") for t in (envelope.get("tests") or []) if isinstance(t, dict))
         for ex_name, entry in excluded.items():
@@ -1540,8 +1545,9 @@ def check_item7_digital(
             bad.append(f"tests {stray} fail on the full suite but are not excluded")
         if cited_tests != sorted(n for n in full_tests if n not in excluded):
             bad.append("the cited run is not exactly the full suite minus the excluded tests")
-    sta = _item7_envelope(root, meta, ITEM7_STA_ENVELOPE, bad)
-    if sta is not None:
+    loaded = _item7_envelope(root, meta, ITEM7_STA_ENVELOPE, bad)
+    if loaded is not None:
+        sta, _ = loaded
         sta_sdf = (sta.get("sdf") or {}).get("content_hash")
         sta_spef = "sha256:" + str(sta.get("spef_content_hash", "")).removeprefix("sha256:")
         sta_input = ((sta.get("provenance") or {}).get("input") or {}).get("content_hash")
@@ -1551,8 +1557,9 @@ def check_item7_digital(
             bad.append(f"{ITEM7_SPEF} is not the SPEF the SDF-producing session read")
         if not (root / ITEM7_DEF).is_file() or sha256_file(root / ITEM7_DEF) != sta_input:
             bad.append("the SDF-producing session did not read the committed routed DEF")
-    extract = _item7_envelope(root, meta, ITEM7_EXTRACT_ENVELOPE, bad)
-    if extract is not None:
+    loaded = _item7_envelope(root, meta, ITEM7_EXTRACT_ENVELOPE, bad)
+    if loaded is not None:
+        extract, _ = loaded
         extract_input = ((extract.get("provenance") or {}).get("input") or {}).get("content_hash")
         if not (root / DIGITAL_STREAM).is_file() or _digest(root / DIGITAL_STREAM, digests) != extract_input:
             bad.append("the parasitics were not extracted from the committed routed GDS")
