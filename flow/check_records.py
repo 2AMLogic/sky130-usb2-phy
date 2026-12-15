@@ -763,13 +763,183 @@ def load_cited_record(path: Path):
     The parser's own diagnostic goes to a throwaway `Findings`: the citing
     record reports the failed citation under its own check, and the main scan,
     which lints the cited record like any other, reports the format error on
-    the cited record itself.
+    the cited record itself. A block of the wrong shape inside is handled the
+    same way -- dropped here unreported, and reported on the cited record by
+    the main scan -- so the citation reads the same absent block the checks do.
     """
     try:
         text = path.read_text(encoding="utf-8")
     except (OSError, ValueError):
         return None
-    return extract_record_meta(text, path, Findings())
+    meta = extract_record_meta(text, path, Findings())
+    check_meta_shapes(meta, path, Findings())
+    return meta
+
+
+# --------------------------------------------------------------------------
+# Nested record-meta shape (issue #693)
+#
+# `extract_record_meta` guards the root of the block; the blocks inside it are
+# read by the record checks through unguarded `.get()` chains, iterations and
+# `len()` calls, so a `provenance` of `[]` reached `check_freshness` and killed
+# the lint with a traceback before the report printed (46 sites in 9 checks;
+# the same failure #684 and #692 fixed for the request and record-meta roots).
+#
+# `META_SHAPES` lists every block the checks index into without a shape guard
+# of their own, and `check_meta_shapes` runs over a record's decoded metadata
+# before any check sees it: a block of the wrong shape is one `record-shape`
+# finding naming the record and its dotted path, and is then dropped, so each
+# check handles it exactly as an absent block -- the case it already reasons
+# about. A block a check already guards and reports is that check's finding
+# and is deliberately not repeated here (`corner_matrix.committed` in
+# `check_corner_matrix`, `stages.place_and_route.power` in
+# `check_power_connectivity` for a full-flow record); a new unguarded read of
+# a block must add the block to the table.
+# --------------------------------------------------------------------------
+OBJECT = "an object"
+ARRAY = "an array"
+STRING_ARRAY = "an array of strings"
+
+META_SHAPES: dict[str, str] = {
+    "design": OBJECT,
+    "design.sources": STRING_ARRAY,
+    "design.netlist": OBJECT,
+    "design.layout.gds": OBJECT,
+    "provenance": OBJECT,
+    "provenance.artifacts": ARRAY,
+    "stages": OBJECT,
+    "stages.synthesize": OBJECT,
+    "stages.synthesize.netlist": OBJECT,
+    "stages.place_and_route.power": OBJECT,
+    "stages.lvs.warnings_only_mismatches": ARRAY,
+    "stages.drc.deck": OBJECT,
+    "stages.erc.supply_islands": OBJECT,
+    "timing": OBJECT,
+    "timing.coverage": OBJECT,
+    "timing.coverage.clocks_applied": ARRAY,
+    "timing.coverage.constraint_completeness": OBJECT,
+    "claims": OBJECT,
+    "stages.parasitics_extract": OBJECT,
+    "stages.parasitics_extract.deck": OBJECT,
+    "stages.sta_sdf": OBJECT,
+    "stages.sta_sdf.spef": OBJECT,
+    "stages.sta_sdf.sdf": OBJECT,
+    "stages.sta_sdf.spef_annotation": OBJECT,
+    "stages.sta_sdf.constraint_completeness": OBJECT,
+    "stages.functional_verification": OBJECT,
+    "stages.functional_verification.sdf": OBJECT,
+    "stages.functional_verification.sdf.file": OBJECT,
+    "stages.functional_verification.design_under_test": OBJECT,
+    "stages.functional_verification.testcase_selection": OBJECT,
+    "stages.functional_verification.testcase_selection.excluded": ARRAY,
+    # `excluded[]` is every object element of `excluded`.
+    "stages.functional_verification.testcase_selection.excluded[].reads": ARRAY,
+    "stages.functional_verification.clock_domain_coverage": OBJECT,
+    "stages.functional_verification.clock_domain_coverage.clock_domains": OBJECT,
+    # `clock_domains{}` is every value of `clock_domains`, one per clock.
+    "stages.functional_verification.clock_domain_coverage.clock_domains{}": OBJECT,
+    "stages.functional_verification_full_suite": OBJECT,
+    "stages.functional_verification_full_suite.sdf": OBJECT,
+    "stages.functional_verification_full_suite.sdf.file": OBJECT,
+    "stages.functional_verification_full_suite.design_under_test": OBJECT,
+}
+# Where a record kind gives a table path another meaning, and the path is not
+# the table's to report for that kind: an analog-layout record names its
+# netlist by path, so `design.netlist` is a string there, and a
+# synthesis-only record's `timing` is `check_synthesis_only`'s own to guard
+# (absent, `null`, or an object carrying no result field).
+META_SHAPE_EXEMPT: dict[str, str] = {
+    "design.netlist": RECORD_KIND_ANALOG_LAYOUT,
+    "timing": RECORD_KIND_SYNTH_ONLY,
+}
+
+
+def _shape_targets(
+    container, parts: list[str], label: str
+) -> list[tuple[dict, str | int, str]]:
+    """Every place a table path lands under `container`: `(holder, key, label)` triples.
+
+    `holder[key]` is the block and `label` its dotted path as a reader would
+    write it. Each segment names a key of an object; one spelled `name[]`
+    steps into every object element of the array `name` (`excluded[].reads`
+    reaches `excluded[0].reads`, `excluded[1].reads`, ...) and one spelled
+    `name{}` into every value of the object `name` (`clock_domains{}` reaches
+    `clock_domains.clk_144`, ...). A segment that meets a missing key, or a
+    container of another shape, ends that walk quietly: the block it stopped
+    at is another entry's finding, under its own name.
+    """
+    first, *rest = parts
+    name = first.rstrip("[]{}")
+    step = first[len(name):]
+    if not isinstance(container, dict) or name not in container:
+        return []
+    value, here = container[name], label + name
+    if step == "[]":
+        if not isinstance(value, list):
+            return []
+        children = [(value, i, f"{here}[{i}]") for i in range(len(value))]
+    elif step == "{}":
+        if not isinstance(value, dict):
+            return []
+        children = [(value, key, f"{here}.{key}") for key in value]
+    elif rest:
+        return _shape_targets(value, rest, here + ".") if isinstance(value, dict) else []
+    else:
+        return [(container, name, here)]
+    if not rest:
+        return children
+    return [
+        target
+        for holder, key, sub in children
+        if isinstance(holder[key], dict)
+        for target in _shape_targets(holder[key], rest, sub + ".")
+    ]
+
+
+def _json_type(value) -> str:
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "a boolean"
+    if isinstance(value, (int, float)):
+        return "a number"
+    if isinstance(value, str):
+        return "a string"
+    return "an array" if isinstance(value, list) else "an object"
+
+
+def _shape_problem(value, expected: str) -> str | None:
+    """Why `value` is not of the shape `expected` (`"... must be ..."`), or None."""
+    if expected == OBJECT:
+        return None if isinstance(value, dict) else f"must be {expected}, not {_json_type(value)}"
+    if not isinstance(value, list):
+        return f"must be {expected}, not {_json_type(value)}"
+    if expected == ARRAY:
+        return None
+    bad = [i for i, item in enumerate(value) if not isinstance(item, str)]
+    return f"must be {expected}, but element(s) at {bad} are not strings" if bad else None
+
+
+def check_meta_shapes(meta: dict, path: Path, findings: Findings) -> None:
+    """Drop every wrong-shaped `META_SHAPES` block in a record, reporting each one.
+
+    Runs over a record's decoded metadata before any check reads it: once in
+    the main scan, and again unreported on a cited record, which the main
+    scan reports like any other. Afterwards a table path is either absent or
+    has the shape the checks assume. The root is not this pass's to report --
+    a metadata block that did not decode to an object is the decode site's.
+    """
+    if not isinstance(meta, dict):
+        return
+    kind = meta.get("record_kind")
+    for dotted, expected in META_SHAPES.items():
+        if dotted in META_SHAPE_EXEMPT and kind == META_SHAPE_EXEMPT[dotted]:
+            continue
+        for holder, key, label in _shape_targets(meta, dotted.split("."), ""):
+            problem = _shape_problem(holder[key], expected)
+            if problem:
+                findings.add("record-shape", f"{path.name}: {label} {problem}")
+                del holder[key]
 
 
 # --------------------------------------------------------------------------
@@ -3260,6 +3430,7 @@ def lint_experiment(
         meta = extract_record_meta(texts[path.name], path, findings)
         if meta is None:
             continue
+        check_meta_shapes(meta, path, findings)
         parsed.append((path, meta))
 
     superseded = superseded_record_ids([meta for _, meta in parsed])
