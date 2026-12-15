@@ -112,8 +112,18 @@ def tracked_files(repo: Path) -> tuple[list[str] | None, str]:
     return [p for p in r.stdout.split("\0") if p], ""
 
 
-def committed_duplicates(repo: Path, manifest: dict, label: str, tracked: list[str]) -> list[str]:
-    """Stored objects whose bytes are also committed (see the module docstring for the match rule)."""
+def tracked_parts(tracked: list[str]) -> list[tuple[str, list[str], str, str]]:
+    """`(rel, dirs, base, stem)` per tracked path outside `manifests/`, in Git's order: what a
+    duplicate scan needs of a path, split once per repository check rather than once per manifest
+    (`check_repo` prepares one list for all of its manifests)."""
+    return [(rel, rel.split("/")[:-1], rel.rsplit("/", 1)[-1], Path(rel).stem)
+            for rel in tracked if not rel.startswith("manifests/")]
+
+
+def duplicate_problems(repo: Path, manifest: dict, label: str,
+                       split: list[tuple[str, list[str], str, str]]) -> list[str]:
+    """Stored objects whose bytes are also committed (see the module docstring for the match rule),
+    among the tracked paths `tracked_parts` split."""
     entries = []
     for e in manifest["entries"]:
         if not (isinstance(e, dict) and isinstance(e.get("sha256"), str)):
@@ -123,11 +133,7 @@ def committed_duplicates(repo: Path, manifest: dict, label: str, tracked: list[s
     run_dirs = {rd for _, rd, _ in entries if rd is not None}
     has_unscoped = any(rd is None for _, rd, _ in entries)
     problems = []
-    for rel in tracked:
-        if rel.startswith("manifests/"):
-            continue
-        dirs, base = rel.split("/")[:-1], rel.rsplit("/", 1)[-1]
-        stem = Path(rel).stem
+    for rel, dirs, base, stem in split:
         if not has_unscoped and not (run_dirs.intersection(dirs) or stem in run_dirs):
             continue
         scoped = [(e, rd, eb) for e, rd, eb in entries if rd is None or rd in dirs or stem == rd]
@@ -151,6 +157,11 @@ def committed_duplicates(repo: Path, manifest: dict, label: str, tracked: list[s
     return problems
 
 
+def committed_duplicates(repo: Path, manifest: dict, label: str, tracked: list[str]) -> list[str]:
+    """`duplicate_problems` over raw tracked paths: one manifest checked on its own."""
+    return duplicate_problems(repo, manifest, label, tracked_parts(tracked))
+
+
 def check_repo(repo: Path) -> list[str]:
     """All manifests under `repo/manifests/artifacts/`: schema, artifact: URIs, no committed duplicates."""
     problems: list[str] = []
@@ -166,6 +177,7 @@ def check_repo(repo: Path) -> list[str]:
         tracked, err = tracked_files(repo)
         if tracked is None:
             return problems + [f"cannot list tracked files to check for committed duplicates ({err})"]
+        split = tracked_parts(tracked)
         for p, data in loaded:
-            problems += committed_duplicates(repo, data, p.name, tracked)
+            problems += duplicate_problems(repo, data, p.name, split)
     return problems

@@ -225,11 +225,13 @@ def entry(name, data, uri=None):
             "uri": uri or f"artifact:evidence/o__r/{sha}", "name": name}
 
 
-def make_repo(tmp_path, entries, files=None):
+def make_repo(tmp_path, entries, files=None, manifests=None):
     r = tmp_path / "repo"
     (r / "manifests/artifacts").mkdir(parents=True)
     (r / "manifests/artifacts/b-run.manifest.json").write_text(
         json.dumps({"schema_version": 1, "entries": entries}))
+    for name, ents in (manifests or {}).items():
+        (r / "manifests/artifacts" / name).write_text(json.dumps({"schema_version": 1, "entries": ents}))
     for rel, data in (files or {}).items():
         (r / rel).parent.mkdir(parents=True, exist_ok=True)
         (r / rel).write_bytes(data)
@@ -303,6 +305,35 @@ def test_cli_exit_codes(tmp_path):
     script = str(REPO / "scripts/check_artifact_manifests.py")
     assert subprocess.run([sys.executable, script, str(ok)], capture_output=True).returncode == 0
     assert subprocess.run([sys.executable, script, str(bad)], capture_output=True).returncode == 1
+
+
+# ---- one split of the tracked paths per repository check (#743) --------------------------------
+
+def test_tracked_paths_are_split_once_across_manifests(tmp_path, monkeypatch):
+    """Two manifests, each with a committed duplicate of its own: `check_repo` splits the tracked
+    paths once for every manifest's scan, not once per manifest, keeping Git's order and the
+    `manifests/` exclusion, and each still reports exactly the duplicate it reports on its own."""
+    r = make_repo(tmp_path, [entry("bench-a/rid-a/x.log", b"stored bytes")],
+                  {"sim/bench-a/corners/rid-a/x.log": b"different",
+                   "sim/bench-b/corners/rid-b/other.log": b"loose bytes"},
+                  manifests={"c-run.manifest.json": [entry("bench-b/rid-b/c.log", b"loose bytes")]})
+    prepared = []
+    real = am.tracked_parts
+
+    def recording(tracked):
+        prepared.append(real(tracked))
+        return prepared[-1]
+
+    monkeypatch.setattr(am, "tracked_parts", recording)
+    problems = am.check_repo(r)
+    assert len(prepared) == 1
+    assert [rel for rel, _, _, _ in prepared[0]] == [p for p in am.tracked_files(r)[0]
+                                                     if not p.startswith("manifests/")]
+    sha = hashlib.sha256(b"loose bytes").hexdigest()[:12]
+    assert problems == [f"b-run.manifest.json: stored object bench-a/rid-a/x.log "
+                        f"is also committed at sim/bench-a/corners/rid-a/x.log",
+                        f"c-run.manifest.json: stored object bench-b/rid-b/c.log (sha256 {sha}...) "
+                        f"has its bytes committed at sim/bench-b/corners/rid-b/other.log"]
 
 
 # ---- one read per cited manifest (#630) ---------------------------------------------------------
