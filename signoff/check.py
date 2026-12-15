@@ -547,15 +547,25 @@ def check_inventory_members(
     return ok
 
 
-def check_attested(manifest: dict) -> bool:
+def check_attested(
+    manifest: dict, digests: dict[Path, str] | None = None
+) -> bool:
     """Re-hash item 1's sources, derived files and inventory without running its PDK checks.
 
     Each inventory is read once: the source and derived-file roles its
     envelope's present checks are held to come off the same bytes whose
     sha256 joins the attested input set, so the roles are judged on the
-    inventory the set digest pins.
+    inventory the set digest pins. `digests` is a gate run's shared memo of
+    observed digests (issue #670): the synthesis netlist is also bound by the
+    item 2 attestation and the native digital citations, and each SPICE
+    reference netlist by its leaf's LVS reports, so the first check to open
+    one records what it read and the rest compare that same observation
+    against their own recorded pins. Each attested file is still compared to
+    its own present-check hash here, the set digest is still taken over what
+    this run observed, and a standalone call observes its own.
     """
     ok = True
+    digests = digests if digests is not None else {}
     for key, (inventory_rel, envelope_rel) in ATTESTED.items():
         try:
             inventory_bytes = (REPO_ROOT / inventory_rel).read_bytes()
@@ -603,7 +613,7 @@ def check_attested(manifest: dict) -> bool:
                 fail(f"{envelope_rel}: attested file {rel} does not exist")
                 bad = True
                 continue
-            member_hashes[rel] = sha256_file(path)
+            member_hashes[rel] = _digest(path, digests)
             if member_hashes[rel] != recorded.get(rel):
                 fail(
                     f"{envelope_rel}: attested file {rel} changed since it was attested.\n{refresh}"
@@ -766,9 +776,10 @@ def _verify_native_report(
     leaf's one LVS report: a caller verifies a report path once per run and
     reuses the result for its other citation, so the two citations cannot see
     different versions of it and a stale input is one finding. `digests` is the
-    run's observed sha256 of each committed leaf GDS: the DRC, LVS and ERC
-    reports of a leaf share one read of the stream, and each still compares
-    its own recorded hash to it. Every other input is hashed per report.
+    run's observed sha256 of each shared input: the DRC, LVS and ERC reports of
+    a leaf share one read of the stream, and an LVS reference netlist shares
+    the read item 1's attestation took of it (issue #670), each still comparing
+    its own recorded hash to it. A supply spec is hashed per report.
     """
     try:
         envelope = json.loads((REPO_ROOT / rel).read_text())
@@ -790,6 +801,7 @@ def _verify_native_report(
     for src, recorded, role in _native_inputs(envelope, name):
         src_path = REPO_ROOT / src
         leaf_gds = role == "layout" and src == f"layout/analog/{leaf}/{leaf}.gds"
+        shared = leaf_gds or role == "reference netlist"
         if role == "layout" and not leaf_gds:
             fail(f"{rel}: expected the committed layout of {leaf}, got {src!r}")
             clean = False
@@ -799,7 +811,7 @@ def _verify_native_report(
         if not src or not src_path.is_file():
             fail(f"{rel}: {role} {src!r} does not exist")
             clean = False
-        elif (_digest(src_path, digests) if leaf_gds else sha256_file(src_path)) != recorded:
+        elif (_digest(src_path, digests) if shared else sha256_file(src_path)) != recorded:
             fail(
                 f"{rel}: its {role} {src} changed since the envelope was "
                 f"produced (recorded {recorded}); the citation is stale.\n"
@@ -842,11 +854,12 @@ def check_native_citations(manifest: dict, digests: dict[Path, str] | None = Non
     cites it, and each citation compares its own pin to the one hash recorded.
     Each leaf GDS is hashed once per run and its digest shared by the DRC, LVS
     and ERC reports of that leaf and the item 2 analog inventory, so they
-    all judge one version of the stream (issue #663).
+    all judge one version of the stream (issue #663). Each LVS report also
+    shares its reference netlist digest with item 1's attestation (issue #670).
     Each leaf's latest record is likewise listed once per run
     (`_latest_leaf_record`) and shared by every citation of the leaf, so items
     3, 4 and 11 all judge the same record current. A standalone call reads
-    the streams and lists the records afresh.
+    the streams and reference netlists and lists the records afresh.
     """
     ok = True
     selected_lvs = {"4.analog": set(), "11.analog": set()}
@@ -981,8 +994,10 @@ def _digest(path: Path, digests: dict[Path, str]) -> str:
     each bound by more than one of item 2, the native digital citations and
     item 7 -- and the specification sources the rows files record (issue
     #648), which the item-6 digital, item-6 analog and item-5 analog row
-    checks each compare against their own recorded pin. The five analog leaf
-    GDS streams (issues #644, #663) are members of the item 2 analog inventory
+    checks each compare against their own recorded pin. Item 1 also attests
+    the synthesis netlist and each SPICE reference netlist used by its leaf's
+    native LVS report (issue #670). The five analog leaf GDS streams
+    (issues #644, #663) are members of the item 2 analog inventory
     and the layout input of each leaf's DRC, LVS and ERC reports, all of which
     compare their own recorded hash to the one observation. The first check
     to open a path records what it read and the rest compare that same
@@ -2410,9 +2425,10 @@ def run_rehash_checks(manifest: dict) -> bool:
     to a producing run, so within one invocation they all judge the same
     records (issue #624). One memo of observed digests lets the relevant
     checks share one read of each routed GDS, as-built netlist and synthesis
-    netlist (issue #639), specification source (issue #648), and analog
-    leaf GDS (issue #663). Each check compares that digest against its own
-    recorded pin. Each anchored inventory is also read once.
+    netlist (issues #639, #670), specification source (issue #648), analog
+    leaf GDS (issue #663), and SPICE reference netlist (issue #670). Each check
+    compares that digest against its own recorded pin. Each anchored inventory
+    is also read once.
     The envelope check hashes those bytes and the member check parses them
     (issue #657). The next invocation reads the records and files afresh.
     """
@@ -2424,7 +2440,7 @@ def run_rehash_checks(manifest: dict) -> bool:
     ok = check_item6_binding(manifest, digests=digests) and ok
     ok = check_item6_analog(manifest, digests=digests) and ok
     ok = check_item5_analog(manifest, digests=digests) and ok
-    ok = check_attested(manifest) and ok
+    ok = check_attested(manifest, digests=digests) and ok
     ok = check_item2_digital(manifest, records=records, digests=digests) and ok
     ok = check_digital_native(manifest, records=records, digests=digests) and ok
     ok = check_item7_digital(manifest, records=records, digests=digests) and ok

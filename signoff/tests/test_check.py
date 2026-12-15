@@ -3443,29 +3443,16 @@ def _shared_digital_artifacts(check, root: Path) -> set[Path]:
 
 
 def test_one_gate_run_hashes_each_digital_artifact_once(tree, monkeypatch):
-    """Item 2, the native digital citations and item 7 take one observation per
-    artifact: a passing run_rehash_checks opens the routed GDS, the as-built
-    netlist and the synthesis netlist once each across the three, not once per
-    envelope or attestation that binds them."""
+    """Item 1, item 2, the native digital citations and item 7 take one
+    observation per artifact: a passing run_rehash_checks opens the routed GDS,
+    the as-built netlist and the synthesis netlist once each across the gate,
+    not once per envelope or attestation that binds them. Item 1 attests the
+    synthesis netlist through the same memo (issue #670)."""
     check, root = tree
     watched = _shared_digital_artifacts(check, root)
     opened = _track_opens(monkeypatch, watched)
-    # Item 1's attestation still hashes the synthesis netlist as a derived
-    # file on its own -- check_attested is kept out of this sharing (#636) --
-    # so its opens are cut out and only the digital checks' are counted.
-    bounds = []
-    real_attested = check.check_attested
-
-    def attesting(manifest):
-        first = len(opened)
-        ok = real_attested(manifest)
-        bounds.append((first, len(opened)))
-        return ok
-
-    monkeypatch.setattr(check, "check_attested", attesting)
     assert check.run_rehash_checks(manifest_for(check))
-    (first, last), = bounds
-    assert sorted(opened[:first] + opened[last:]) == sorted(watched)
+    assert sorted(opened) == sorted(watched)
 
 
 @pytest.mark.parametrize(
@@ -3726,6 +3713,200 @@ def test_a_standalone_rows_check_observes_the_root_it_is_given(tree, monkeypatch
     err = capsys.readouterr().err
     for rel, _probe in probes:
         assert f"FAIL {rel}: records" in err
+
+
+# --- one read of each attested netlist per gate run (issue #670) ----------------
+#
+# Item 1 attests the synthesis netlist (1.digital) and the five SPICE reference
+# netlists (1.analog) as derived files. The item 2 stream attestation and the
+# native digital citations bind the synthesis netlist too, and the native analog
+# LVS reports bind each reference netlist. Within one gate invocation item 1
+# and the native analog citations share the digital checks' memo of observed
+# digests (issue #639), so each netlist is read once per invocation and every
+# check still compares that observation against its own recorded pin. Every
+# digest goes through Path.open (sha256_file), so that is where these tests
+# count.
+
+_SYNTHESIS_NETLIST = "design/netlist/usb_utmi_top.v"
+_DRIVER_REFERENCE = "design/netlist/differential_driver.spice"
+
+_NETLIST_CHECK_OK = {
+    **_DIGITAL_CHECK_OK,
+    "item 1 digital": "ok   signoff/evidence/item-1-digital-sources.json:",
+    "item 1 analog": "ok   signoff/evidence/item-1-analog-sources.json:",
+    "3.analog": "ok   3.analog:",
+    "4.analog": "ok   4.analog:",
+    "11.analog": "ok   11.analog:",
+}
+
+
+def _shared_netlists(check) -> set[str]:
+    """The six netlists item 1 attests and a later check re-hashes: the
+    synthesis netlist, bound by the item 2 attestation and the native digital
+    citations too, and each leaf's SPICE reference netlist, bound by its LVS
+    reports too."""
+    return {_SYNTHESIS_NETLIST} | {f"design/netlist/{leaf}.spice" for leaf in check.NATIVE_LEAVES}
+
+
+def test_one_gate_run_hashes_each_attested_netlist_once(tree, monkeypatch):
+    """A passing run_rehash_checks opens the synthesis netlist and each of the
+    five SPICE reference netlists once across the whole gate: item 1 takes the
+    observation, and the digital checks and the native analog LVS reports
+    compare it against their own recorded pins."""
+    check, root = tree
+    watched = {root / rel for rel in _shared_netlists(check)}
+    assert len(watched) == 6
+    opened = _track_opens(monkeypatch, watched)
+    assert check.run_rehash_checks(manifest_for(check))
+    assert len(opened) == 6
+    assert sorted(opened) == sorted(watched)
+
+
+def test_a_stale_first_read_of_a_reference_netlist_fails_item1_and_native_lvs(tree, monkeypatch, capsys):
+    """The reference netlist is read once, by item 1, and native LVS judges
+    that same observation: a netlist replaced between the two reads -- here
+    stale on disk for the first read and the committed bytes served on every
+    read after it -- is stale under item 1 and under items 4 and 11 alike,
+    while item 3's DRC citations, which bind no netlist, still pass."""
+    check, root = tree
+    path = root / _DRIVER_REFERENCE
+    committed = path.read_bytes()
+    path.write_bytes(committed + b"\n* stale first read\n")
+    opened = _track_opens(monkeypatch, {path}, committed)
+    assert not check.run_rehash_checks(manifest_for(check))
+    captured = capsys.readouterr()
+    assert opened == [path]
+    assert f"attested file {_DRIVER_REFERENCE} changed since it was attested" in captured.err
+    assert f"its reference netlist {_DRIVER_REFERENCE} changed since the envelope was produced" in captured.err
+    for row in ("4.analog", "11.analog"):
+        assert _NETLIST_CHECK_OK[row] not in captured.out
+    assert _NETLIST_CHECK_OK["3.analog"] in captured.out
+
+
+@pytest.mark.parametrize(
+    "mutated, stale",
+    [
+        pytest.param(
+            _SYNTHESIS_NETLIST,
+            {
+                "item 1 digital": f"attested file {_SYNTHESIS_NETLIST} changed since it was attested",
+                "item 2": f"bound input {_SYNTHESIS_NETLIST} changed since the stream was attested",
+                "native digital citations": f"its input {_SYNTHESIS_NETLIST} changed since the envelope was produced",
+            },
+            id="synthesis-netlist",
+        ),
+        pytest.param(
+            _DRIVER_REFERENCE,
+            {
+                "item 1 analog": f"attested file {_DRIVER_REFERENCE} changed since it was attested",
+                "4.analog": f"its reference netlist {_DRIVER_REFERENCE} changed since the envelope was produced",
+                "11.analog": f"its reference netlist {_DRIVER_REFERENCE} changed since the envelope was produced",
+            },
+            id="reference-netlist",
+        ),
+    ],
+)
+def test_a_second_gate_run_sees_a_netlist_edited_since_the_first(tree, mutated, stale, capsys):
+    """Nothing of the digests is kept between invocations: a netlist edited
+    after one passing run is re-read by the next, every check that binds it
+    reports it stale on its own comparison, and the checks it does not bind
+    still pass."""
+    check, root = tree
+    manifest = manifest_for(check)
+    assert check.run_rehash_checks(manifest)
+    with (root / mutated).open("a") as handle:
+        handle.write("\n")
+    capsys.readouterr()
+    assert not check.run_rehash_checks(manifest)
+    captured = capsys.readouterr()
+    for name, ok_line in _NETLIST_CHECK_OK.items():
+        if name in stale:
+            assert stale[name] in captured.err
+            assert ok_line not in captured.out
+        else:
+            assert ok_line in captured.out
+
+
+@pytest.mark.parametrize(
+    "edit, alone, failing",
+    [
+        pytest.param(
+            "item1",
+            f"attested file {_SYNTHESIS_NETLIST} changed since it was attested",
+            {"item 1 digital"},
+            id="item-1-records-another-synthesis-hash",
+        ),
+        pytest.param(
+            "lvs",
+            f"its reference netlist {_DRIVER_REFERENCE} changed since the envelope was produced",
+            {"4.analog", "11.analog"},
+            id="lvs-records-another-reference-hash",
+        ),
+    ],
+)
+def test_a_shared_netlist_digest_is_judged_against_each_callers_own_pin(tree, monkeypatch, capsys, edit, alone, failing):
+    """What the checks share is the observation, never a verdict: the netlist
+    is opened once, and the check whose own envelope records another hash for
+    it fails alone on that comparison while the rest pass on the same digest.
+    Item 1's set digest is still taken from what was observed: the item 1
+    binding and manifest pin hold, and only its member comparison fails."""
+    check, root = tree
+    watched = {_SYNTHESIS_NETLIST, _DRIVER_REFERENCE}
+    if edit == "item1":
+        envelope_path = root / check.ATTESTED["1.digital"][1]
+        envelope = json.loads(envelope_path.read_text())
+        recorded = next(
+            c for c in envelope["attestation"]["checks"] if c.get("path") == _SYNTHESIS_NETLIST
+        )
+        assert recorded["content_hash"] == next(
+            m["content_hash"]
+            for m in envelope["provenance"]["input"]["paths"]
+            if m["path"]["path"] == _SYNTHESIS_NETLIST
+        )
+        recorded["content_hash"] = "sha256:" + "0" * 64
+        envelope_path.write_text(json.dumps(envelope))
+    else:
+        cite = _analog_lvs_citation(check, manifest_for(check), "4.analog")
+        envelope_path = root / cite["file"]
+        envelope = json.loads(envelope_path.read_text())
+        envelope["environment"]["reference_sha256"] = "0" * 64
+        envelope_path.write_text(json.dumps(envelope))
+    opened = _track_opens(monkeypatch, {root / rel for rel in watched})
+    capsys.readouterr()
+    assert not check.run_rehash_checks(manifest_for(check))
+    captured = capsys.readouterr()
+    assert len(opened) == 2
+    assert alone in captured.err
+    assert "must pin the attested input set" not in captured.err
+    assert "must bind every file and" not in captured.err
+    for name, ok_line in _NETLIST_CHECK_OK.items():
+        if name in failing:
+            assert ok_line not in captured.out
+        else:
+            assert ok_line in captured.out
+
+
+def test_standalone_item1_and_native_checks_each_observe_the_netlist_themselves(tree, monkeypatch, capsys):
+    """Called outside run_rehash_checks, check_attested and
+    check_native_citations each take their own observation and keep nothing for
+    their next call: one after the other they read the reference netlist twice,
+    and a netlist edited between two standalone calls is stale in the second,
+    in both checks."""
+    check, root = tree
+    path = root / _DRIVER_REFERENCE
+    opened = _track_opens(monkeypatch, {path})
+    probes = (check.check_attested, check.check_native_citations)
+    for probe in probes:
+        assert probe(manifest_for(check))
+    assert opened == [path, path]
+    with path.open("a") as handle:
+        handle.write("\n")
+    capsys.readouterr()
+    for probe in probes:
+        assert not probe(manifest_for(check))
+    err = capsys.readouterr().err
+    assert f"attested file {_DRIVER_REFERENCE} changed since it was attested" in err
+    assert f"its reference netlist {_DRIVER_REFERENCE} changed since the envelope was produced" in err
 
 
 @pytest.mark.skipif(shutil.which("klt") is None, reason="klt not on PATH")
