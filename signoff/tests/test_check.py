@@ -1562,6 +1562,81 @@ def test_item5_digital_cannot_be_cited_while_timing_is_ineligible(tree, capsys):
     assert "item_5_eligible" in capsys.readouterr().err
 
 
+# Items 4 and 11 cite one LVS report. Each row's path and pin are judged on
+# their own, and the shared envelope -- and each netlist it was computed from
+# -- is opened once however many rows cite it (_track_opens counts them).
+
+
+def _lvs_citation(manifest, key):
+    """The LVS citation under a digital row: item 4's dict, item 11's list member."""
+    cited = manifest["evidence"][key]
+    return cited if key == "4.digital" else next(c for c in cited if c["file"].endswith("/lvs-report.json"))
+
+
+def _other_row(key):
+    return "11.digital" if key == "4.digital" else "4.digital"
+
+
+@pytest.mark.parametrize("key", ["4.digital", "11.digital"])
+def test_an_incorrect_lvs_path_under_either_citing_row_fails(tree, capsys, key):
+    """Each row must name the canonical LVS report itself; a wrong path under
+    one row is that row's finding alone, and the other row's stays valid."""
+    check, _ = tree
+    manifest = manifest_for(check)
+    rel = _lvs_citation(manifest, _other_row(key))["file"]
+    _lvs_citation(manifest, key)["file"] = "flow/utmi-top/artifacts/29990101-000000-0000000/lvs-report.json"
+    assert not check.check_digital_native(manifest)
+    err = capsys.readouterr().err
+    assert f"{key}: must cite {rel}" in err
+    assert f"{_other_row(key)}: must cite" not in err
+
+
+@pytest.mark.parametrize("key", ["4.digital", "11.digital"])
+def test_an_incorrect_lvs_pin_under_either_citing_row_fails(tree, capsys, key):
+    """Each row's content_hash is compared to what the shared envelope records;
+    a wrong pin under one row is that row's finding alone."""
+    check, _ = tree
+    manifest = manifest_for(check)
+    cite = _lvs_citation(manifest, key)
+    pinned = json.loads((check.REPO_ROOT / cite["file"]).read_text())["provenance"]["input"]["content_hash"]
+    stale = "sha256:" + "0" * 64
+    cite["content_hash"] = stale
+    assert not check.check_digital_native(manifest)
+    err = capsys.readouterr().err
+    assert f"{key}: manifest pins {stale} but {cite['file']} records {pinned}" in err
+    assert f"{_other_row(key)}: manifest pins" not in err
+
+
+def test_the_shared_lvs_envelope_and_its_inputs_are_each_opened_once(tree, monkeypatch):
+    """A valid run reads the LVS envelope once -- the digest compared to the
+    record and the JSON decoded come off one buffer -- and hashes each of its
+    two netlists once, though both items 4 and 11 cite it."""
+    check, root = tree
+    lvs = manifest_for(check)["evidence"]["4.digital"]["file"]
+    watched = {root / lvs, root / check.DIGITAL_EXTRACTED, root / check.DIGITAL_ASBUILT}
+    opened = _track_opens(monkeypatch, watched)
+    assert check.check_digital_native(manifest_for(check))
+    assert sorted(opened) == sorted(watched)
+
+
+@pytest.mark.parametrize(
+    "mutated",
+    [
+        "layout/usb_utmi_top.extracted.spice",  # LVS layout netlist
+        "layout/usb_utmi_top.asbuilt.v",  # LVS reference
+    ],
+)
+def test_a_stale_lvs_input_is_reported_once_for_both_citing_rows(tree, mutated, capsys):
+    """The one LVS report is verified once, so its stale input is one finding,
+    not the same finding again under each citing row."""
+    check, root = tree
+    path = root / mutated
+    path.write_bytes(path.read_bytes() + b"\n")
+    assert not check.check_digital_native(manifest_for(check))
+    err = capsys.readouterr().err
+    assert err.count(f"input {mutated} changed since the envelope was produced") == 1
+
+
 def test_item11_analog_rejects_modified_erc_supply_spec(tree, capsys):
     check, root = tree
     spec = root / "layout/analog/differential_driver/erc-supply-spec.json"
