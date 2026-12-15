@@ -385,17 +385,15 @@ def check_evidence_envelopes(manifest: dict) -> bool:
         paths.update(EVIDENCE_DIR.glob("*.json"))
     for path in sorted(paths):
         rel = path.relative_to(REPO_ROOT)
+        if str(rel) in attested:
+            continue
         try:
             envelope = json.loads(path.read_text())
         except (OSError, ValueError) as exc:
             fail(f"{rel}: unreadable ({exc})")
             ok = False
             continue
-        if (
-            str(rel) not in attested
-            and isinstance(envelope, dict)
-            and envelope.get("kind") == "generic"
-        ):
+        if isinstance(envelope, dict) and envelope.get("kind") == "generic":
             ok = _check_generic_envelope(rel, envelope, manifest_pins) and ok
         if str(rel) in anchored:
             item_id = anchored[str(rel)]

@@ -309,16 +309,17 @@ def test_a_stale_member_and_an_uninventoried_testbench_are_both_reported(tree, c
 ANCHORED_ITEMS = ["2.analog", "9", "10"]
 
 
-def test_each_anchored_envelope_is_read_once_by_the_rehash_sequence(tree, monkeypatch):
-    """Verification opens each of the three inventory-backed envelopes
-    exactly once, and that one read serves both the generic freshness check
-    and the anchored binding check; the committed evidence passes."""
+def test_rehash_reads_each_anchored_and_attested_envelope_once(tree, monkeypatch):
+    """The anchored checks share a read, and only the attestation checks
+    open the attested envelopes."""
     check, root = tree
     envelopes = {root / entry[1] for entry in check.ANCHORED.values()}
+    envelopes.update(root / envelope for _, envelope in check.ATTESTED.values())
+    envelopes.add(root / check.ITEM2_DIGITAL[1])
     opened = _track_opens(monkeypatch, envelopes)
     assert check.run_rehash_checks(manifest_for(check))
-    assert len(envelopes) == 3
-    assert len(opened) == 3 == len(set(opened))
+    assert len(envelopes) == 6
+    assert sorted(opened) == sorted(envelopes)
 
 
 @pytest.mark.parametrize("item", ANCHORED_ITEMS)
