@@ -58,6 +58,7 @@ DRIVER = ENTRY["diff-driver-pex"]
 CONFIGS = {name: mod.BENCH for name, mod in ENTRY.items() if mod is not DRIVER}
 CONFIGS.update({f"{cfg.bench}-{cfg.variant}": cfg for cfg in DRIVER.BENCHES})
 RID = "20261201-120000-deadbee"  # frozen clock + patched head_sha; never a committed run id
+EXTRACTED = b"* klt extraction output\n"
 TT = "tt/3.300V/27C"
 
 # Per bench, the committed facts each entry point must keep (sim/README.md): the
@@ -139,7 +140,7 @@ def cfg_measure(cfg):
     return json.loads(cfg.tb().read_text())["measurements"][0]["name"]
 
 
-def fake_klt(monkeypatch, envelope, returncode=0):
+def fake_klt(monkeypatch, envelope, returncode=0, on_submit=None):
     """Replace every subprocess the shared runner launches: `klt pex` writes the
     fixture envelope to the request's --envelope-out (or answers a dry-run); git
     answers a fixed short sha. Returns the recorded klt command lines."""
@@ -152,6 +153,9 @@ def fake_klt(monkeypatch, envelope, returncode=0):
         stdout = json.dumps({"status": "accepted", "testbenches": [
             {"sim": {"units": [{"corner_id": "tt/3.300V/27C"}, {"corner_id": "ff_lh/3.000V/100C"}]}}]})
         if "--dry-run" not in cmd:
+            if on_submit:
+                on_submit(Path(cmd[3]))
+            Path(cmd[cmd.index("-o") + 1]).write_bytes(EXTRACTED)
             out = Path(cmd[cmd.index("--envelope-out") + 1])
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_text(json.dumps(envelope))
@@ -277,7 +281,8 @@ def test_matching_leg_grades_and_freezes_under_the_own_bench(tmp_path, monkeypat
     assert rc == 0, capsys.readouterr().err
     # own layout and own request, never a sibling leaf's
     cmd = calls[-1]
-    assert str(cfg.gds(scratch)) in cmd and str(cfg.tb(scratch)) in cmd
+    assert cmd[2:4] == [str(cfg.gds(scratch)), str(stage / cfg.tb(scratch).name)]
+    assert (stage / "extracted-netlist.spice").read_bytes() == EXTRACTED
     assert cmd[cmd.index("--top"):cmd.index("--top") + 2] == ["--top", cfg.leaf]
     joined = " ".join(cmd)
     for other, of in FACTS.items():
@@ -337,6 +342,85 @@ def test_staging_and_snapshot_follow_the_requested_deck_and_its_includes(tmp_pat
     snap = cfg.bench_dir(scratch) / "netlist-snapshots" / f"{RID}.spice"
     assert snap.read_bytes() == (deck.read_bytes() + b"\n* ---- included: revised dut.spice ----\n"
                                  + shim.read_bytes())
+
+
+def test_worktree_edits_after_submission_preserve_submitted_evidence(tmp_path, monkeypatch):
+    cfg = cfg_of("diff-receiver-pex")
+    scratch = scratch_repo(tmp_path, cfg)
+    request = cfg.tb(scratch)
+    submitted = {}
+
+    def edit_after_read(submitted_request):
+        tb = json.loads(submitted_request.read_bytes())
+        deck = submitted_request.parent / tb["netlist"]
+        shim_name, = pex_runner.deck_includes(deck)
+        shim = deck.parent / shim_name
+        for path in (submitted_request, deck, shim):
+            submitted[path.name] = path.read_bytes()
+
+        # Keep the measurements identical while changing all three source files.
+        (request.parent / "other.spice").write_text("* replacement circuit\n")
+        request.write_text(json.dumps(dict(tb, netlist="other.spice")))
+        (request.parent / deck.name).write_text("* edited deck\n")
+        (request.parent / shim.name).write_text("* edited shim\n")
+
+    expected_snapshot = composed_snapshot(cfg, scratch)
+    fake_klt(monkeypatch, envelope_from_reference(cfg), on_submit=edit_after_read)
+    freeze_clock(monkeypatch)
+    stage = tmp_path / "work" / RID
+    assert invoke(cfg, ["--stage-dir", str(stage.parent)], scratch) == 0
+    assert submitted and request.read_bytes() != submitted[request.name]
+    for name, data in submitted.items():
+        assert (stage / name).read_bytes() == data
+    assert not (stage / "other.spice").exists()
+    snap = cfg.bench_dir(scratch) / "netlist-snapshots" / f"{RID}.spice"
+    assert snap.read_bytes() == expected_snapshot
+
+
+@pytest.mark.parametrize(("source", "name"), [
+    ("deck", "extracted-netlist.spice"),
+    ("include", "extracted-netlist.spice"),
+    ("deck", "equivalence.json"),
+    ("include", "klt-pex/dut.spice"),
+    ("include", "KLT-PEX/dut.spice"),
+])
+def test_output_name_collision_refused_before_submission(tmp_path, monkeypatch, capsys, source, name):
+    cfg = cfg_of("diff-receiver-pex")
+    scratch = scratch_repo(tmp_path, cfg)
+    request = cfg.tb(scratch)
+    tb = json.loads(request.read_text())
+    deck = request.parent / tb["netlist"]
+    target = request.parent / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if source == "deck":
+        target.write_bytes(deck.read_bytes())
+        request.write_text(json.dumps(dict(tb, netlist=name)))
+    else:
+        shim, = pex_runner.deck_includes(deck)
+        target.write_bytes((deck.parent / shim).read_bytes())
+        deck.write_text(deck.read_text().replace(shim, name))
+    calls = fake_klt(monkeypatch, envelope_from_reference(cfg))
+    freeze_clock(monkeypatch)
+    stage = tmp_path / "work" / RID
+    assert invoke(cfg, ["--stage-dir", str(stage.parent)], scratch) == 2
+    assert name in capsys.readouterr().err
+    assert not calls
+    assert not (stage / name).exists()
+    assert not (cfg.bench_dir(scratch) / "netlist-snapshots").exists()
+
+
+def test_existing_run_directory_preserves_its_extracted_output(tmp_path, monkeypatch):
+    cfg = cfg_of("diff-receiver-pex")
+    scratch = scratch_repo(tmp_path, cfg)
+    stage = tmp_path / "work" / RID
+    stage.mkdir(parents=True)
+    extracted = stage / "extracted-netlist.spice"
+    extracted.write_bytes(b"* extraction from the run in progress\n")
+    calls = fake_klt(monkeypatch, envelope_from_reference(cfg))
+    freeze_clock(monkeypatch)
+    assert invoke(cfg, ["--stage-dir", str(stage.parent)], scratch) == 4
+    assert not calls
+    assert extracted.read_bytes() == b"* extraction from the run in progress\n"
 
 
 @pytest.mark.parametrize("bench", list(FACTS))

@@ -3,9 +3,10 @@
 Each entry point supplies its leaf and committed schematic reference. The
 request names the deck, whose direct includes identify the files to freeze.
 The differential driver supplies two requests in one bench directory.
-Each run submits its request against the committed leaf GDS, checks the
-schematic leg against the reference, grades the extracted leg where the bench
-supplies an evaluator, and stages evidence for sim/run_store_evidence.py.
+Each run submits a staged copy of its request, deck and direct includes
+against the committed leaf GDS. It checks the schematic leg against the
+reference, grades the extracted leg where the bench supplies an evaluator,
+and stages evidence for sim/run_store_evidence.py.
 
     python3 sim/<bench>/run.py --dry-run    # pre-flight, no extraction
     python3 sim/<bench>/run.py              # batch run, equivalence gate, staging
@@ -35,9 +36,9 @@ leg is expected to fail) a nonzero `klt pex` exit and a fail/error envelope stat
 retained and staged, and the equivalence verdict covers the schematic leg alone, so
 exit 0 keeps its meaning.
 
-Exit codes: 0, the schematic leg is equivalent; 2, klt pex refused or failed (its
-stdout/stderr kept under the stage dir); 3, the schematic leg is not equivalent;
-4, the run id's snapshot already exists.
+Exit codes: 0, the schematic leg is equivalent; 2, the inputs could not be staged
+or klt pex refused or failed (its stdout/stderr kept under the stage dir);
+3, the schematic leg is not equivalent; 4, the run's stage or snapshot already exists.
 
 The run's netlist is frozen as sim/<bench>/netlist-snapshots/<run-id>.spice in the
 bench's own directory, composed by the shared harness helper (`snapshot_body`: deck
@@ -67,6 +68,11 @@ from .runner import snapshot_body
 
 REPO = Path(__file__).resolve().parents[2]
 REL_TOL = pex_equivalence.REL_TOL
+# Top-level paths owned by the batch runner and its klt pex invocation.
+RUN_OUTPUTS = {
+    "command.txt", "extracted-netlist.spice", "pex-envelope.json", "klt-pex",
+    "pex-stdout.json", "pex-stderr.txt", "equivalence.json", "grading.json",
+}
 
 
 @dataclass(frozen=True)
@@ -129,11 +135,17 @@ def deck_includes(deck: Path) -> list[str]:
 
 def stage_input(base: Path, name: Path, stage: Path) -> Path:
     """Copy one testbench input to its corresponding path in the evidence directory."""
+    if name.is_absolute():
+        raise ValueError(f"testbench input {name} must be relative")
+    # Check every directory we may create, including ones traversed before '..'.
+    for path in (name, *name.parents):
+        relative = (stage / path).resolve().relative_to(stage)
+        if relative.parts and relative.parts[0].casefold() in RUN_OUTPUTS:
+            raise ValueError(f"testbench input {name} conflicts with run output {relative.parts[0]}")
     dest = stage / name
-    if not dest.resolve().is_relative_to(stage.resolve()):
-        raise ValueError(f"testbench input {name} falls outside the stage directory")
     dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes((base / name).read_bytes())
+    if not dest.is_file():  # multiple includes may reference the same captured file
+        dest.write_bytes((base / name).read_bytes())
     return dest
 
 
@@ -150,9 +162,9 @@ def write_snapshot(bench_dir: Path, rid: str, deck: Path, includes: list[str]) -
     return snap
 
 
-def pex_cmd(cfg: Bench, stage: Path, backend: str, wait: int, dry_run: bool,
+def pex_cmd(cfg: Bench, request: Path, stage: Path, backend: str, wait: int, dry_run: bool,
             repo: Path = REPO) -> list[str]:
-    cmd = ["klt", "pex", str(cfg.gds(repo)), str(cfg.tb(repo)),
+    cmd = ["klt", "pex", str(cfg.gds(repo)), str(request),
            "--top", cfg.leaf, "--pdk", "sky130A", "--deck", "sky130",
            "--backend", backend]
     if backend == "batch":
@@ -192,10 +204,11 @@ def main(cfg: Bench | tuple[Bench, ...], argv=None, repo: Path = REPO) -> int:
 
 def run_bench(cfg: Bench, args: argparse.Namespace, repo: Path) -> int:
     started = time.monotonic()
+    request = cfg.tb(repo)
     if args.dry_run:
         stage = args.stage_dir / f"dry-run{cfg.suffix}"
         stage.mkdir(parents=True, exist_ok=True)
-        cmd = pex_cmd(cfg, stage, args.backend, args.wait_for_capacity, True, repo)
+        cmd = pex_cmd(cfg, request, stage, args.backend, args.wait_for_capacity, True, repo)
         r = subprocess.run(cmd, cwd=repo, capture_output=True, text=True)
         (stage / "dry-run-stdout.json").write_text(r.stdout)
         (stage / "dry-run-stderr.txt").write_text(r.stderr)
@@ -209,9 +222,25 @@ def run_bench(cfg: Bench, args: argparse.Namespace, repo: Path) -> int:
 
     timestamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d-%H%M%S")
     rid = f"{timestamp}-{head_sha(repo)}{cfg.suffix}"
-    stage = args.stage_dir / rid
-    stage.mkdir(parents=True, exist_ok=True)
-    cmd = pex_cmd(cfg, stage, args.backend, args.wait_for_capacity, False, repo)
+    stage = args.stage_dir.resolve() / rid
+    try:
+        stage.mkdir(parents=True)
+    except FileExistsError:
+        print(f"error: {stage} exists; evidence is append-only", file=sys.stderr)
+        return 4
+    try:
+        staged_request = stage_input(request.parent, Path(request.name), stage)
+        tb = json.loads(staged_request.read_text())
+        netlist = Path(tb["netlist"])
+        deck = stage_input(request.parent, netlist, stage)
+        includes = deck_includes(deck)
+        for name in includes:
+            stage_input(request.parent, netlist.parent / name, stage)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        print(f"cannot stage testbench {request}: {exc}", file=sys.stderr)
+        return 2
+
+    cmd = pex_cmd(cfg, staged_request, stage, args.backend, args.wait_for_capacity, False, repo)
     (stage / "command.txt").write_text(" ".join(cmd) + "\n")
     print(f"submitting klt pex (backend {args.backend}); stage {stage}")
     r = subprocess.run(cmd, cwd=repo, capture_output=True, text=True)
@@ -228,9 +257,6 @@ def run_bench(cfg: Bench, args: argparse.Namespace, repo: Path) -> int:
               file=sys.stderr)
     envelope = json.loads(envelope_path.read_text())
 
-    request = cfg.tb(repo)
-    staged_request = stage_input(request.parent, Path(request.name), stage)
-    tb = json.loads(staged_request.read_text())
     ok, rows = pex_equivalence.check_equivalence(envelope, tb,
                                                  json.loads(cfg.reference_report.read_text()),
                                                  require_pass_status=not cfg.check_nonzero_envelope)
@@ -240,11 +266,6 @@ def run_bench(cfg: Bench, args: argparse.Namespace, repo: Path) -> int:
     grading = None if cfg.grade_extracted is None else cfg.grade_extracted(cfg, envelope, tb)
     if grading is not None:
         (stage / "grading.json").write_text(json.dumps(grading, indent=1) + "\n")
-    netlist = Path(tb["netlist"])
-    deck = stage_input(request.parent, netlist, stage)
-    includes = deck_includes(deck)
-    for name in includes:
-        stage_input(request.parent, netlist.parent / name, stage)
     try:
         write_snapshot(cfg.bench_dir(repo), rid, deck, includes)
     except FileExistsError as exc:
