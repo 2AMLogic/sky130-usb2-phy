@@ -658,6 +658,8 @@ def test_mint_record_refuses_a_layout_input_removed_after_verification(
     assert run_flow.rel_to_repo(missing) in str(exc.value)
     assert set(pv.RECORDS_DIR.glob("*.md")) == records
     assert manifest.read_bytes() == before
+    assert not pv.ARTIFACTS_DIR.exists()
+    assert all(not (pv.LAYOUT_DIR / name).exists() for name in pv.COMMITTED_OUTPUTS.values())
 
 
 def test_mint_record_refuses_a_work_directory_without_every_envelope(mint_tree, pdk_env):
