@@ -1654,11 +1654,28 @@ def store_yield_samples_pin(root: Path, manifest_rel: str, member: str) -> str |
     return None if entry is None else _store_pin(entry)
 
 
-def _report_samples_ref(root: Path, report_rel: str) -> str | None:
+def _read_report(path: Path) -> tuple[str, bytes] | None:
+    """One committed report, read once: its sha256 pin and the bytes.
+
+    A store-backed resolver proves a report is the stored verdict by hashing
+    it, then reads the metadata its pin comes from out of the same report.
+    Both come off this one buffer, so the report hashed is the report read:
+    opened twice, a report replaced between the opens could supply metadata
+    from a different version than the one verified against the store.
+    ``None`` when the file cannot be read.
+    """
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    return "sha256:" + hashlib.sha256(data).hexdigest(), data
+
+
+def _report_samples_ref(data: bytes) -> str | None:
     """The samples document a committed yield report names, or ``None``."""
     try:
-        samples = json.loads((root / report_rel).read_text())["samples"]
-    except (OSError, ValueError, KeyError, TypeError):
+        samples = json.loads(data.decode("utf-8"))["samples"]
+    except (ValueError, KeyError, TypeError):
         return None
     return samples if isinstance(samples, str) and samples else None
 
@@ -1679,7 +1696,9 @@ def item6_yield_pin(root: Path, cite: dict) -> tuple[str | None, str]:
       report is proven to be the stored verdict byte-for-byte, by hashing it
       against the stored yield entry paired with the samples member. An
       edited report resolves to nothing: it no longer binds to its entry,
-      so no pin is derived for it.
+      so no pin is derived for it. The report is read once
+      (:func:`_read_report`): the samples reference the member is matched
+      against and that digest come off the same bytes.
 
     Returns ``(pin, "")``, or ``(None, why)`` when the pin cannot be derived.
     Both :func:`check_item6_analog` and :func:`refresh_item6` resolve an
@@ -1704,9 +1723,11 @@ def item6_yield_pin(root: Path, cite: dict) -> tuple[str | None, str]:
             return None, f"{rel}: report or the samples document it names is unreadable"
         return actual, ""
     ref = f"{manifest_rel}#{member}"
-    samples_ref = _report_samples_ref(root, rel)
+    report = _read_report(root / rel)
+    samples_ref = None if report is None else _report_samples_ref(report[1])
     if samples_ref is None:
         return None, f"{rel}: a store-pinned citation's report must be committed and name its samples document"
+    envelope_pin = report[0]
     if (
         not isinstance(member, str)
         or not member.endswith(".samples.json")
@@ -1722,7 +1743,6 @@ def item6_yield_pin(root: Path, cite: dict) -> tuple[str | None, str]:
             f"{ref}: the artifact-store manifest or the yield entry paired with the "
             "samples member is unreadable or inconsistent"
         )
-    envelope_pin = sha256_file(root / rel) if (root / rel).is_file() else None
     if envelope_pin != _store_pin(stored):
         return None, (
             f"{rel}: hashes to {envelope_pin} but the store manifest records "
@@ -1757,7 +1777,9 @@ def item5_corner_pin(root: Path, cite: dict) -> tuple[str | None, str]:
     manifest records for ``artifact_member`` (:func:`_store_entry`). That is
     the one check the grader cannot make -- it never opens the bytes behind a
     store entry -- and it is what keeps a hand-edited verdict from passing
-    here or being absorbed by `--regen`.
+    here or being absorbed by `--regen`. The report is read once
+    (:func:`_read_report`): the pin is read off the same bytes that hashed
+    to the store entry's sha256.
 
     Returns ``(pin, "")``, or ``(None, why)`` when the pin cannot be derived.
     Both :func:`check_item5_analog` and :func:`refresh_item6` resolve an item-5
@@ -1786,7 +1808,11 @@ def item5_corner_pin(root: Path, cite: dict) -> tuple[str | None, str]:
     path = root / rel
     if not path.is_file():
         return None, f"{rel}: cited corner report is missing from the tree"
-    actual = sha256_file(path)
+    unreadable = f"{rel}: the report is unreadable or records no provenance.input.content_hash"
+    report = _read_report(path)
+    if report is None:
+        return None, unreadable
+    actual, data = report
     if actual != _store_pin(stored):
         return None, (
             f"{rel}: hashes to {actual} but the store manifest records "
@@ -1796,9 +1822,9 @@ def item5_corner_pin(root: Path, cite: dict) -> tuple[str | None, str]:
             f"the store (klt artifact get {manifest_rel}#{stored['name']})."
         )
     try:
-        pin = json.loads(path.read_text())["provenance"]["input"]["content_hash"]
-    except (OSError, ValueError, KeyError, TypeError):
-        return None, f"{rel}: the report is unreadable or records no provenance.input.content_hash"
+        pin = json.loads(data.decode("utf-8"))["provenance"]["input"]["content_hash"]
+    except (ValueError, KeyError, TypeError):
+        return None, unreadable
     if not isinstance(pin, str) or not pin:
         return None, f"{rel}: the report records no provenance.input.content_hash to pin"
     return pin, ""

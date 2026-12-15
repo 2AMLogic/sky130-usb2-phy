@@ -55,6 +55,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import re
 import shutil
@@ -724,6 +725,20 @@ def extract_record_meta(text: str, path: Path, findings: Findings):
         return None
 
 
+def read_record(path: Path) -> tuple[str, str]:
+    """Read a record once: `(text, sha256 digest)` from the very same bytes.
+
+    The digest is the form `MANIFEST.sha256` carries and the text is what
+    `Path.read_text` would have returned (UTF-8, universal newlines), so the
+    parser sees exactly what it always saw -- while a record that changes on
+    disk mid-lint can no longer be hashed one way and parsed another.
+    """
+    data = path.read_bytes()
+    with io.TextIOWrapper(io.BytesIO(data), encoding="utf-8") as handle:
+        text = handle.read()
+    return text, "sha256:" + hashlib.sha256(data).hexdigest()
+
+
 def load_cited_record(path: Path):
     """Parse the record a citation names, or `None` if it is unreadable or malformed.
 
@@ -837,25 +852,32 @@ def parse_manifest(path: Path, findings: Findings) -> dict[str, str] | None:
 
 
 def check_append_only_manifest(
-    records_dir: Path, record_paths: list[Path], findings: Findings
+    records_dir: Path, digests: dict[str, str], findings: Findings
 ) -> None:
+    """Layer 1: every manifest line matches a file on disk, and vice versa.
+
+    `digests` maps each top-level record's name to the digest of its one read
+    in `lint_experiment`. A manifest line naming anything the Markdown scan
+    does not cover is hashed here, as before.
+    """
     manifest_path = records_dir / "MANIFEST.sha256"
     entries = parse_manifest(manifest_path, findings)
     if entries is None:
         return
 
-    on_disk = {p.name for p in record_paths}
-
     for name, expected in sorted(entries.items()):
-        record = records_dir / name
-        if not record.exists():
-            findings.add(
-                "append-only",
-                f"{name} is listed in MANIFEST.sha256 but is not on disk -- "
-                "records are append-only and are never deleted",
-            )
-            continue
-        actual = sha256_file(record)
+        if name in digests:
+            actual = digests[name]
+        else:
+            record = records_dir / name
+            if not record.exists():
+                findings.add(
+                    "append-only",
+                    f"{name} is listed in MANIFEST.sha256 but is not on disk -- "
+                    "records are append-only and are never deleted",
+                )
+                continue
+            actual = sha256_file(record)
         if actual != expected:
             findings.add(
                 "append-only",
@@ -863,7 +885,7 @@ def check_append_only_manifest(
                 "a correction mints a new record that names the old one in `supersedes`",
             )
 
-    for name in sorted(on_disk - set(entries)):
+    for name in sorted(set(digests) - set(entries)):
         findings.add(
             "append-only",
             f"{name} is on disk but absent from MANIFEST.sha256 -- "
@@ -3167,12 +3189,17 @@ def lint_experiment(
     if not record_paths:
         findings.add("records", f"{records_dir} contains no records")
 
-    check_append_only_manifest(records_dir, record_paths, findings)
+    texts: dict[str, str] = {}
+    digests: dict[str, str] = {}
+    for path in record_paths:
+        texts[path.name], digests[path.name] = read_record(path)
+
+    check_append_only_manifest(records_dir, digests, findings)
     print(f"  append-only  : {experiment}: {len(record_paths)} record(s) checked against MANIFEST.sha256")
 
     parsed: list[tuple[Path, dict]] = []
     for path in record_paths:
-        meta = extract_record_meta(path.read_text(encoding="utf-8"), path, findings)
+        meta = extract_record_meta(texts[path.name], path, findings)
         if meta is None:
             continue
         parsed.append((path, meta))
