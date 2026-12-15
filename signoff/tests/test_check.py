@@ -573,6 +573,18 @@ def test_a_store_citation_whose_report_cannot_be_read_fails(tree, capsys, report
     assert "must be committed and name its samples document" in capsys.readouterr().err
 
 
+def test_item6_report_with_utf8_bom_fails_and_keeps_its_pin(tree, capsys):
+    check, root = tree
+    text = "\ufeff" + STORE_ENVELOPE_TEXT
+    stale = "sha256:" + "c" * 64
+    _add_store_citation(root, envelope=text, entries=_store_entries(_sha(text)), content_hash=stale)
+
+    assert not check.check_item6_analog(_manifest(root), root)
+    assert "must be committed and name its samples document" in capsys.readouterr().err
+    check.refresh_item6()
+    assert _manifest(root)["evidence"][check.ITEM6_ANALOG_KEY][-1]["content_hash"] == stale
+
+
 def test_a_citation_without_a_file_fails(tree, capsys):
     check, root = tree
     _add_store_manifest(root)
@@ -795,6 +807,25 @@ def test_an_edited_item5_report_fails_and_is_not_repinnable(tree, capsys):
     assert "klt artifact get" in err
     check.refresh_item6()
     assert not check.check_item5_analog(_manifest(root), root)
+
+
+def test_item5_report_with_utf8_bom_fails_and_keeps_its_pin(tree, capsys):
+    check, root = tree
+    stale = "sha256:" + "c" * 64
+    cite = _edit_item5_citation(root, content_hash=stale)
+    report = root / cite["file"]
+    data = b"\xef\xbb\xbf" + report.read_bytes()
+    report.write_bytes(data)
+    store = root / cite["artifact_manifest"]
+    manifest = json.loads(store.read_text())
+    entry = next(e for e in manifest["entries"] if e["name"] == cite["artifact_member"])
+    entry.update(sha256=hashlib.sha256(data).hexdigest(), size=len(data))
+    store.write_text(json.dumps(manifest))
+
+    assert not check.check_item5_analog(_manifest(root), root)
+    assert "the report is unreadable or records no provenance.input.content_hash" in capsys.readouterr().err
+    check.refresh_item6()
+    assert _item5_cites(root)[0]["content_hash"] == stale
 
 
 @pytest.mark.parametrize("edit", ["drop", "add", "undeclared-citation"])

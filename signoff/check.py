@@ -1664,7 +1664,7 @@ def _read_report(path: Path) -> tuple[str, bytes] | None:
 def _report_samples_ref(data: bytes) -> str | None:
     """The samples document a committed yield report names, or ``None``."""
     try:
-        samples = json.loads(data)["samples"]
+        samples = json.loads(data.decode("utf-8"))["samples"]
     except (ValueError, KeyError, TypeError):
         return None
     return samples if isinstance(samples, str) and samples else None
@@ -1812,7 +1812,7 @@ def item5_corner_pin(root: Path, cite: dict) -> tuple[str | None, str]:
             f"the store (klt artifact get {manifest_rel}#{stored['name']})."
         )
     try:
-        pin = json.loads(data)["provenance"]["input"]["content_hash"]
+        pin = json.loads(data.decode("utf-8"))["provenance"]["input"]["content_hash"]
     except (ValueError, KeyError, TypeError):
         return None, unreadable
     if not isinstance(pin, str) or not pin:
