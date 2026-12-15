@@ -236,6 +236,38 @@ def test_item1_input_set_must_match_the_tree_and_manifest(tree, edit):
     assert not check.check_attested(manifest)
 
 
+def test_item1_pins_its_input_set_through_the_shared_digest(tree, monkeypatch, capsys):
+    """Item 1 takes its pin from _set_digest, the one serializer item 2
+    already uses, over the inventory and every source and derived file."""
+    check, root = tree
+    manifest = manifest_for(check)
+    real = check._set_digest
+    calls = []
+
+    def recording(members):
+        calls.append((dict(members), real(members)))
+        return "sha256:" + "0" * 64
+
+    monkeypatch.setattr(check, "_set_digest", recording)
+    assert not check.check_attested(manifest)
+    err = capsys.readouterr().err
+    assert len(calls) == len(check.ATTESTED)
+    for key, (inventory_rel, envelope_rel) in check.ATTESTED.items():
+        assert (
+            f"FAIL {key}: {envelope_rel} and its manifest citation must pin the "
+            f"attested input set (sha256:{'0' * 64})."
+        ) in err
+        inventory = json.loads((root / inventory_rel).read_text())
+        members = {inventory_rel, *inventory["sources"]} | {
+            entry["path"] for entry in inventory["derived"]
+        }
+        [(seen, pin)] = [call for call in calls if set(call[0]) == members]
+        assert seen == {rel: check.sha256_file(root / rel) for rel in members}
+        envelope = json.loads((root / envelope_rel).read_text())
+        assert pin == envelope["provenance"]["input"]["content_hash"]
+        assert pin == manifest["evidence"][key]["content_hash"]
+
+
 def test_item9_inventory_is_complete_for_the_real_tree():
     check = _load_check()
     assert check.check_item9_complete(REAL_ROOT)
