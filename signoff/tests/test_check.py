@@ -503,6 +503,176 @@ def test_grader_renders_stale_when_the_bound_inventory_moves(tree, item):
     assert rows and all(r["reason"] == "stale_evidence" for r in rows)
 
 
+# --- one read per anchored inventory (issue #657) ------------------------------
+#
+# A rehash run judges each anchored inventory twice: the generic envelope
+# check hashes it against the envelope's and the manifest's pins, and
+# check_inventory_members parses it and re-hashes the files it lists. Both
+# judge one read of the file, so the member list that is verified is the one
+# the pinned bytes list. Every read of an inventory goes through Path.open,
+# so that is where these tests count and swap.
+
+
+def _anchored_inventories(check, root: Path) -> dict[str, Path]:
+    return {name: root / name for name, _envelope, _claim in check.ANCHORED.values()}
+
+
+def _inventory_without_readme(path: Path) -> dict:
+    """The item 10 inventory as it would read with README.md no longer listed."""
+    inventory = json.loads(path.read_text())
+    for artifact in inventory["artifacts"]:
+        artifact["members"] = [m for m in artifact["members"] if m["path"] != "README.md"]
+    return inventory
+
+
+@pytest.mark.parametrize(
+    "caller",
+    ["run_rehash_checks", "check_evidence_envelopes", "check_inventory_members", "pins_only"],
+)
+def test_each_anchored_inventory_is_read_once(tree, monkeypatch, caller):
+    """One gate run opens each of the three anchored inventories exactly once,
+    though the envelope check hashes it and the member check parses it; called
+    standalone, each check takes its own single read, and --pins-only, which
+    is the same loop, no more."""
+    check, root = tree
+    inventories = _anchored_inventories(check, root)
+    opened = _track_opens(monkeypatch, set(inventories.values()))
+    if caller == "run_rehash_checks":
+        assert check.run_rehash_checks(manifest_for(check))
+    elif caller == "check_evidence_envelopes":
+        assert check.check_evidence_envelopes(manifest_for(check))
+    elif caller == "check_inventory_members":
+        assert check.check_inventory_members()
+    else:
+        assert check.main(["--pins-only"]) == 0
+    assert len(inventories) == 3
+    assert sorted(opened) == sorted(inventories.values())
+
+
+def test_an_anchored_inventory_is_judged_on_the_bytes_it_hashed(tree, monkeypatch, capsys):
+    """The members re-hashed are the ones the pinned bytes list. Read twice,
+    an inventory whose first read -- the one hashed against the envelope's
+    pin -- returned the committed bytes and whose second returned a
+    replacement that no longer lists the edited README.md passed the gate:
+    the pin matched on bytes the member list never came from. The one read
+    keeps the committed bytes for both checks and reports the stale README."""
+    check, root = tree
+    name = check.ANCHORED["10"][0]
+    path = root / name
+    replacement = json.dumps(_inventory_without_readme(path), indent=2) + "\n"
+    with (root / "README.md").open("a") as handle:
+        handle.write("\n")
+    opened = _track_opens(monkeypatch, {path}, replacement.encode())
+    assert not check.run_rehash_checks(manifest_for(check))
+    assert opened == [path]
+    err = capsys.readouterr().err
+    assert f"{name}: inventoried file README.md changed since the inventory was taken" in err
+    assert f"{check.ANCHORED['10'][1]}: pinned" not in err
+
+
+def test_a_second_gate_run_sees_an_inventory_replaced_since_the_first(tree, capsys):
+    """Nothing of the read is kept between invocations: an inventory replaced
+    after one passing run is read anew by the next, which hashes the
+    replacement against the envelope's pin and re-hashes the files it lists."""
+    check, root = tree
+    manifest = manifest_for(check)
+    assert check.run_rehash_checks(manifest)
+    name, envelope = check.ANCHORED["10"][0], check.ANCHORED["10"][1]
+    replacement = _inventory_without_readme(root / name)
+    (root / name).write_text(json.dumps(replacement, indent=2) + "\n")
+    capsys.readouterr()
+    assert not check.run_rehash_checks(manifest)
+    captured = capsys.readouterr()
+    listed = len(list(check._members(replacement)))
+    assert f"{envelope}: pinned" in captured.err and "now hashes to" in captured.err
+    assert f"ok   {name}: {listed} inventoried files re-hash" in captured.out
+    assert f"{name}: " not in captured.err
+
+
+@pytest.mark.parametrize(
+    ("damage", "on_envelope"),
+    [
+        ("missing", "source {name!r} does not exist"),
+        pytest.param(
+            "mode_0",
+            "source {name!r} is unreadable",
+            marks=pytest.mark.skipif(os.geteuid() == 0, reason="root reads a mode-0 file"),
+        ),
+        ("malformed", "pinned"),
+        ("invalid_utf8", "pinned"),
+    ],
+)
+def test_an_anchored_inventory_that_cannot_be_read_fails_both_checks(
+    tree, capsys, damage, on_envelope
+):
+    """The one read supplies the envelope's digest and the member list alike,
+    so an inventory that is missing, unreadable or not UTF-8 JSON has
+    neither: the gate fails on the members' unreadable diagnostic and on the
+    envelope's own, instead of raising out of the gate."""
+    check, root = tree
+    name, envelope = check.ANCHORED["10"][0], check.ANCHORED["10"][1]
+    path = root / name
+    if damage == "missing":
+        path.unlink()
+    elif damage == "mode_0":
+        path.chmod(0)
+    elif damage == "invalid_utf8":
+        path.write_bytes(path.read_bytes() + b"\xff")
+    else:
+        path.write_bytes(b"{")
+    assert not check.run_rehash_checks(manifest_for(check))
+    err = capsys.readouterr().err
+    assert f"{name}: unreadable" in err
+    assert f"{envelope}: " + on_envelope.format(name=name) in err
+
+
+def test_a_damaged_inventory_is_reported_though_its_envelope_cannot_be_read(tree, capsys):
+    """Each inventory is read for its own sake, whatever its envelope did:
+    with the item 10 envelope gone the inventory is still parsed, and one
+    that is malformed fails on its own diagnostic too."""
+    check, root = tree
+    name, envelope = check.ANCHORED["10"][0], check.ANCHORED["10"][1]
+    (root / envelope).unlink()
+    (root / name).write_bytes(b"{")
+    assert not check.run_rehash_checks(manifest_for(check))
+    err = capsys.readouterr().err
+    assert f"{envelope}: unreadable" in err
+    assert f"{name}: unreadable" in err
+
+
+@pytest.mark.parametrize(
+    ("caller", "diagnostic"),
+    [
+        ("check_evidence_envelopes", "{envelope}: pinned"),
+        ("check_inventory_members", "{name}: unreadable"),
+    ],
+)
+def test_a_standalone_check_reads_the_inventories_itself(
+    tree, monkeypatch, capsys, caller, diagnostic
+):
+    """Called outside run_rehash_checks, each check takes its own read of
+    every inventory and keeps nothing for its next call: an inventory damaged
+    between two standalone calls is reported by the second, in that check's
+    own words."""
+    check, root = tree
+    manifest = manifest_for(check)
+
+    def run():
+        if caller == "check_evidence_envelopes":
+            return check.check_evidence_envelopes(manifest)
+        return check.check_inventory_members()
+
+    inventories = _anchored_inventories(check, root)
+    opened = _track_opens(monkeypatch, set(inventories.values()))
+    assert run()
+    assert sorted(opened) == sorted(inventories.values())
+    name, envelope = check.ANCHORED["10"][0], check.ANCHORED["10"][1]
+    (root / name).write_bytes(b"{")
+    capsys.readouterr()
+    assert not run()
+    assert diagnostic.format(name=name, envelope=envelope) in capsys.readouterr().err
+
+
 def _manifest(root: Path) -> dict:
     return json.loads((root / "signoff" / "block-manifest.json").read_text())
 

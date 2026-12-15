@@ -288,10 +288,42 @@ def save_manifest(manifest: dict) -> None:
     MANIFEST.write_text(json.dumps(manifest, indent=2) + "\n")
 
 
+def _read_anchored_inventories(root: Path | None = None) -> dict[str, bytes | OSError]:
+    """Each anchored inventory's bytes, read once per gate invocation.
+
+    Every inventory ``ANCHORED`` names is judged twice in a run: the generic
+    envelope check hashes it against the envelope's and the manifest's pins,
+    and check_inventory_members parses it and re-hashes what it lists. Both
+    take the same bytes from here (issue #657), so the members that are
+    verified are the ones the pinned version of the inventory lists -- read
+    twice, an inventory replaced between the reads could pass its pin on the
+    committed bytes and have a different member list re-hashed. An inventory
+    that cannot be read is kept as its OSError, for each check to report in
+    its own words. Nothing is kept between invocations, so an inventory
+    replaced since the last run is read anew by the next.
+    """
+    root = root or REPO_ROOT
+    observed: dict[str, bytes | OSError] = {}
+    for name in [v[0] for v in ANCHORED.values()]:
+        try:
+            observed[name] = (root / name).read_bytes()
+        except OSError as exc:
+            observed[name] = exc
+    return observed
+
+
 def _check_generic_envelope(
-    rel: Path, envelope: dict, manifest_pins: dict[str, str | None]
+    rel: Path,
+    envelope: dict,
+    manifest_pins: dict[str, str | None],
+    inventories: dict[str, bytes | OSError],
 ) -> bool:
-    """One parsed hand-rolled generic envelope's pinned hash matches its source."""
+    """One parsed hand-rolled generic envelope's pinned hash matches its source.
+
+    An anchored envelope wraps an inventory ``inventories`` holds, and its
+    digest is taken from that one observation -- the bytes
+    check_inventory_members parse. Any other source is hashed where it lies.
+    """
     source = envelope.get("source")
     pinned = (envelope.get("provenance") or {}).get("input", {}).get(
         "content_hash"
@@ -308,11 +340,20 @@ def _check_generic_envelope(
             "envelope's freshness cannot be verified at all"
         )
         return False
-    source_path = REPO_ROOT / source
-    if not source_path.is_file():
+    if source in inventories:
+        observed = inventories[source]
+        if isinstance(observed, FileNotFoundError):
+            fail(f"{rel}: source {source!r} does not exist")
+            return False
+        if isinstance(observed, OSError):
+            fail(f"{rel}: source {source!r} is unreadable ({observed})")
+            return False
+        actual = "sha256:" + hashlib.sha256(observed).hexdigest()
+    elif not (REPO_ROOT / source).is_file():
         fail(f"{rel}: source {source!r} does not exist")
         return False
-    actual = sha256_file(source_path)
+    else:
+        actual = sha256_file(REPO_ROOT / source)
     if actual != pinned:
         fail(
             f"{rel}: pinned {pinned} but {source} now hashes to {actual}.\n"
@@ -354,7 +395,9 @@ def _check_anchored_envelope(
     return ok
 
 
-def check_evidence_envelopes(manifest: dict) -> bool:
+def check_evidence_envelopes(
+    manifest: dict, inventories: dict[str, bytes | OSError] | None = None
+) -> bool:
     """Every generic envelope is fresh and every anchored envelope binds.
 
     Each envelope is read and parsed once, and both of its checks run on
@@ -365,8 +408,13 @@ def check_evidence_envelopes(manifest: dict) -> bool:
     pass both while neither version passed the gate on its own.
 
     The anchored envelopes are required: each is read whether or not the
-    evidence directory has it to discover.
+    evidence directory has it to discover. An anchored envelope's wrapped
+    inventory is judged on ``inventories``, a gate run's one read of each
+    (``_read_anchored_inventories``), which check_inventory_members parse
+    too; a standalone call reads them itself. Every other generic envelope
+    hashes its own source where it lies.
     """
+    inventories = inventories if inventories is not None else _read_anchored_inventories()
     ok = True
     # The manifest's pin for a generic citation must equal the wrapped
     # artifact's hash, because that is what the envelope records in
@@ -394,7 +442,7 @@ def check_evidence_envelopes(manifest: dict) -> bool:
             ok = False
             continue
         if isinstance(envelope, dict) and envelope.get("kind") == "generic":
-            ok = _check_generic_envelope(rel, envelope, manifest_pins) and ok
+            ok = _check_generic_envelope(rel, envelope, manifest_pins, inventories) and ok
         if str(rel) in anchored:
             item_id = anchored[str(rel)]
             ok = _check_anchored_envelope(item_id, envelope, str(rel), manifest) and ok
@@ -413,21 +461,30 @@ def _members(node):
             yield from _members(value)
 
 
-def check_inventory_members() -> bool:
+def check_inventory_members(inventories: dict[str, bytes | OSError] | None = None) -> bool:
     """Every file an inventory lists still hashes to what it recorded.
+
+    Each inventory arrives as the bytes ``_read_anchored_inventories`` read
+    once per gate run -- the bytes the generic envelope check hashed against
+    its pins -- and is parsed from them here, so the members re-hashed are
+    the ones the pinned inventory lists. ``inventories`` is a gate run's
+    observation; a standalone call reads its own.
 
     The item 9 inventory is parsed once, here: its members are re-hashed and
     check_item9_complete proves those same members cover every testbench,
     whether or not a member's hash failed, so a stale member and a missing
     testbench are both reported.
     """
+    inventories = inventories if inventories is not None else _read_anchored_inventories()
     ok = True
-    names = [v[0] for v in ANCHORED.values()]
-    for name in names:
-        path = REPO_ROOT / name
+    for name, observed in inventories.items():
+        if isinstance(observed, OSError):
+            fail(f"{name}: unreadable ({observed})")
+            ok = False
+            continue
         try:
-            inventory = json.loads(path.read_text())
-        except (OSError, ValueError) as exc:
+            inventory = json.loads(observed.decode("utf-8"))
+        except ValueError as exc:
             fail(f"{name}: unreadable ({exc})")
             ok = False
             continue
@@ -2219,14 +2276,17 @@ def run_rehash_checks(manifest: dict) -> bool:
     records (issue #624). One memo of observed artifact digests is handed to
     the same three checks, so each of the routed GDS, the as-built netlist and
     the synthesis netlist is read once per invocation while every check still
-    compares it against its own recorded pin (issue #639). Nothing is kept
-    between invocations, so a record minted or an artifact edited since the
-    last run is seen by the next.
+    compares it against its own recorded pin (issue #639). Each anchored
+    inventory is read once and its bytes handed to the envelope check that
+    pins it and the member check that parses it (issue #657). Nothing is kept
+    between invocations, so a record minted, an artifact edited or an
+    inventory replaced since the last run is seen by the next.
     """
     records = _latest_nominal_records(REPO_ROOT)
+    inventories = _read_anchored_inventories(REPO_ROOT)
     digests: dict[Path, str] = {}
-    ok = check_evidence_envelopes(manifest)
-    ok = check_inventory_members() and ok
+    ok = check_evidence_envelopes(manifest, inventories=inventories)
+    ok = check_inventory_members(inventories=inventories) and ok
     ok = check_item6_binding(manifest) and ok
     ok = check_item6_analog(manifest) and ok
     ok = check_item5_analog(manifest) and ok
