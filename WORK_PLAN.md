@@ -6,7 +6,7 @@ machine-generated and is overwritten wholesale on each update; nothing
 outside the markers is touched by automation.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-15T09:15:03Z (snapshot; compare against live labels)_
+_Generated: 2026-12-15T12:40:12Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -42,23 +42,23 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-- **#679**: Share the digital Monte Carlo statement between freshness and row checks
-- **#684**: Parse each physical-flow request once during lint
-- **#686**: Compare UTMI post-layout verdicts using the hashed envelopes
-- **#689**: Share the flow record manifest parser between both lint checks
+- **#693**: Lint crashes on a wrong-shaped nested record-meta block instead of reporting a finding
+- **#701**: Lint crashes on wrong-shaped scalar record-meta values, not only nested blocks
+- **#703**: Reuse the provenance-checked SDF for post-layout clock coverage
+- **#705**: Hash the standing synthesis netlist once per flow record
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-- **#687**: fix: share one item-6 statement parse across scan and row checks
-- **#688**: fix: decode flow request templates once and report malformed shapes
+- **#702**: fix: report a wrong-shaped nested record-meta block as a finding
 
 ## Approved (Awaiting Merge)
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides).
 
 - **#598**: chore(loom): resync installed Loom to v0.20.136 *(held: champion merge-risk hold)*
+- **#704**: fix: derive post-layout clock coverage from the hashed SDF bytes — closes #703
 
 ## Proposed
 
@@ -67,6 +67,8 @@ Issues carrying `loom:curated`.
 - **#394**: Merge queue: add the merge_group trigger and adapt the PR-metadata gates *(curated)* *(held)*
 - **#404**: T1 item 7 (analog): klt pex report for the differential_driver leaf, then cite all five leaf reports as 7.analog *(curated)* *(held)*
 - **#557**: Real UTMI top: close the ss_n40C_1v60 hold violation (and give clk_utmi a P&R clock tree) *(curated)* *(held)*
+- **#693**: Lint crashes on a wrong-shaped nested record-meta block instead of reporting a finding *(curated)*
+- **#701**: Lint crashes on wrong-shaped scalar record-meta values, not only nested blocks *(curated)*
 
 ## Proposed (Architect / Hermit)
 
@@ -87,9 +89,9 @@ Issues carrying `loom:curated`.
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
 | In Progress (`loom:building`) | 4 |
 | Held, no other bucket | 2 |
-| PRs awaiting review | 2 |
-| Approved PRs awaiting merge | 1 |
-| Curated | 3 |
+| PRs awaiting review | 1 |
+| Approved PRs awaiting merge | 2 |
+| Curated | 5 |
 | Architect / Hermit proposals | 2 |
 | Active epics | 1 |
 <!-- guide:plan-body:end -->
