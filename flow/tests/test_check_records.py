@@ -2536,6 +2536,30 @@ def test_physical_timing_number_differing_from_the_envelope_fails(phys_sandbox: 
         assert findings_msg(mutate_phys(phys_sandbox, set_value), "physical"), dotted
 
 
+def second_open_serves(monkeypatch: pytest.MonkeyPatch, target: Path, agreeing: dict) -> list[Path]:
+    """Make every open of `target` after the first serve `agreeing` as JSON.
+
+    Returns the list of opens of `target` seen so far, so a test can assert how
+    many there were. Any other path opens normally.
+    """
+    real_open = Path.open
+    opens: list[Path] = []
+
+    def open_then_agree(self: Path, *args, **kwargs):
+        if self != target:
+            return real_open(self, *args, **kwargs)
+        opens.append(self)
+        if len(opens) == 1:
+            return real_open(self, *args, **kwargs)
+        data = json.dumps(agreeing).encode("utf-8")
+        if "b" in (args[0] if args else kwargs.get("mode", "r")):
+            return io.BytesIO(data)
+        return io.TextIOWrapper(io.BytesIO(data), encoding="utf-8")
+
+    monkeypatch.setattr(Path, "open", open_then_agree)
+    return opens
+
+
 @pytest.mark.parametrize(("report", "dotted", "edited"), [
     ("sta-report.json", ("timing", "worst_slack_ns"), 99.0),
     ("place-and-route-report.json", ("stages", "place_and_route", "status"), "second read"),
@@ -2562,21 +2586,7 @@ def test_physical_report_is_read_once_for_provenance_and_verdict(
     for part in dotted[:-1]:
         node = node[part]
     node[dotted[-1]] = edited
-    real_open = Path.open
-    opens: list[Path] = []
-
-    def open_then_agree(self: Path, *args, **kwargs):
-        if self != target:
-            return real_open(self, *args, **kwargs)
-        opens.append(self)
-        if len(opens) == 1:
-            return real_open(self, *args, **kwargs)
-        data = json.dumps(agreeing).encode("utf-8")
-        if "b" in (args[0] if args else kwargs.get("mode", "r")):
-            return io.BytesIO(data)
-        return io.TextIOWrapper(io.BytesIO(data), encoding="utf-8")
-
-    monkeypatch.setattr(Path, "open", open_then_agree)
+    opens = second_open_serves(monkeypatch, target, agreeing)
     findings = check_records.Findings()
     check_records.check_physical(meta, path, findings)
     messages = findings_msg(findings, "physical")
@@ -2604,6 +2614,82 @@ def test_superseded_nominal_record_skips_only_the_replaced_erc_report(superseded
         not superseded)
     assert any("stages.erc.erc_status is" in msg for msg in messages) == (not superseded)
     assert any("stages.drc.violation_count differs from drc-report.json" in msg for msg in messages)
+
+
+@pytest.mark.parametrize(("report", "dotted"), [
+    ("extract-parasitics-report.json", ("stages", "parasitics_extract", "status")),
+    ("sta-sdf-report.json", ("stages", "sta_sdf", "status")),
+    ("functional-verification-report.json", ("stages", "functional_verification", "status")),
+    ("functional-verification-full-suite-report.json", ("stages", "functional_verification_full_suite", "status")),
+])
+def test_postlayout_envelope_is_read_once_for_provenance_and_verdict(
+    monkeypatch: pytest.MonkeyPatch, report, dotted
+):
+    """Every citation and the verdict use the first envelope read (issue #686).
+
+    A second open would serve an envelope agreeing with the edited record, so
+    the lint flags the disagreement only if the comparison reuses the bytes the
+    digest was taken from.
+    """
+    records = (FLOW_DIR / "utmi-top" / "records").glob(f"*-{check_records.NOMINAL_CORNER}.md")
+    path = max(p for p in records if read_meta(p).get("record_kind") == "postlayout-verification")
+    meta = read_meta(path)
+    entry = check_records.artifact_entry(meta, report)
+    wrong_hash = "sha256:" + "0" * 64
+    meta["provenance"]["artifacts"].extend([entry.copy(), {**entry, "content_hash": wrong_hash}])
+    target = check_records.REPO_ROOT / entry["path"]
+    agreeing = json.loads(target.read_text(encoding="utf-8"))
+    agreeing[dotted[-1]] = edited = "second read"
+    node = meta
+    for part in dotted[:-1]:
+        node = node[part]
+    node[dotted[-1]] = edited
+    opens = second_open_serves(monkeypatch, target, agreeing)
+    findings = check_records.Findings()
+    by_filename = {p.name: read_meta(p) for p in path.parent.glob("*.md")}
+    check_records.check_postlayout(meta, path, findings, by_filename=by_filename)
+    messages = findings_msg(findings, "postlayout")
+    assert len(opens) == 1, f"the lint opened {report} {len(opens)} time(s)"
+    mismatches = [msg for msg in messages if "has changed since this record" in msg]
+    assert len(mismatches) == 1, mismatches
+    assert entry["path"] in mismatches[0]
+    assert f"recorded {wrong_hash}, now {entry['content_hash']}" in mismatches[0]
+    assert any(".".join(dotted) in msg and f"is {edited!r}" in msg for msg in messages), messages
+
+
+@pytest.mark.parametrize(("report", "unreadable"), [
+    ("extract-parasitics-report.json", "extract-parasitics-report.json is missing or unreadable"),
+    ("sta-sdf-report.json", "sta-sdf-report.json is missing or unreadable"),
+    ("functional-verification-report.json",
+     "the stages.functional_verification envelope is missing or unreadable"),
+    ("functional-verification-full-suite-report.json",
+     "the stages.functional_verification_full_suite envelope is missing or unreadable"),
+])
+def test_postlayout_unreadable_envelope_is_still_a_finding(
+    monkeypatch: pytest.MonkeyPatch, report, unreadable
+):
+    """An envelope whose digested bytes are not JSON is reported as unreadable,
+    not as a hash mismatch and not as a crash (issue #686)."""
+    records = (FLOW_DIR / "utmi-top" / "records").glob(f"*-{check_records.NOMINAL_CORNER}.md")
+    path = max(p for p in records if read_meta(p).get("record_kind") == "postlayout-verification")
+    meta = read_meta(path)
+    entry = check_records.artifact_entry(meta, report)
+    target = check_records.REPO_ROOT / entry["path"]
+    entry["content_hash"] = sha256_bytes(b"not json")
+    real_open = Path.open
+
+    def serve_unreadable(self: Path, *args, **kwargs):
+        if self != target:
+            return real_open(self, *args, **kwargs)
+        return io.BytesIO(b"not json")
+
+    monkeypatch.setattr(Path, "open", serve_unreadable)
+    findings = check_records.Findings()
+    by_filename = {p.name: read_meta(p) for p in path.parent.glob("*.md")}
+    check_records.check_postlayout(meta, path, findings, by_filename=by_filename)
+    messages = findings_msg(findings, "postlayout")
+    assert f"{path.name}: {unreadable}" in messages, messages
+    assert not any("has changed since this record" in msg for msg in messages), messages
 
 
 def test_physical_falsely_passing_unconstrained_timing_fails(phys_sandbox: Path):
