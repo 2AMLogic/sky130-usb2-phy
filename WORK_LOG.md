@@ -13,6 +13,16 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-15
 
+- **PR #618**: refactor: save the signoff manifest once per regeneration
+- **PR #612**: fix: hash and decode one read of each item 7 envelope
+- **PR #615**: fix: verify each cited digital native envelope once in signoff
+- **PR #614**: fix(flow): read each record once for manifest digest and metadata
+- **PR #611**: fix: read each store-backed signoff report once in its resolver
+- **Issue #616** (closed): Write the signoff manifest once during regeneration
+- **Issue #609** (closed): Read each digital post-layout signoff envelope once
+- **Issue #613** (closed): Verify the LVS report shared by digital items 4 and 11 once
+- **Issue #610** (closed): Read each flow evidence record once for hashing and parsing
+- **Issue #607** (closed): Read each store-backed analog signoff report once
 - **PR #605**: refactor: reuse the record-meta parser for post-layout citations
 - **PR #603**: refactor(flow): make check_physical_item5 the sole owner of item-5 eligibility
 - **PR #601**: refactor: route signoff item 1 set pins through _set_digest
