@@ -54,6 +54,7 @@ Exit codes: 0 clean, 1 one or more findings, 2 usage/internal error.
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import io
 import json
@@ -1184,9 +1185,10 @@ class ManifestSnapshot:
         self._read = True
         try:
             text = self.path.read_text(encoding="utf-8")
-        except (FileNotFoundError, NotADirectoryError):
-            # A `records/` that became a regular file has no manifest either.
-            return
+        except OSError as exc:
+            if exc.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP):
+                return
+            raise
         self._parsed = ao.parse_manifest_text(text)
 
     @property

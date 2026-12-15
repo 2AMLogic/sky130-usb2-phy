@@ -769,11 +769,12 @@ def test_each_lint_reads_the_live_manifest_for_itself(git_sandbox: Path, monkeyp
     assert opens == [manifest, manifest]
 
 
-def test_a_missing_live_manifest_is_reported_by_both_layers_from_one_read(
-    git_sandbox: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("manifest_state", ["absent", "symlink-loop"])
+@pytest.mark.parametrize("use_git", [True, False], ids=["base-ref", "no-git"])
+def test_missing_live_manifest_diagnostics(
+    git_sandbox: Path, monkeypatch: pytest.MonkeyPatch, manifest_state: str, use_git: bool
 ):
-    """No manifest on disk: layer 2 sees every merge-base entry removed and layer 1
-    sees the file missing, and one attempt at reading it is all either layer makes."""
+    """Both modes report a missing manifest. Git also reports each historical entry."""
     manifest = stub_manifest(git_sandbox)
     entries = sorted(
         line.split()[1]
@@ -781,15 +782,20 @@ def test_a_missing_live_manifest_is_reported_by_both_layers_from_one_read(
         if line and not line.startswith("#")
     )
     manifest.unlink()
-    opens = track_manifest_opens(monkeypatch, {manifest: b""})
+    if manifest_state == "symlink-loop":
+        manifest.symlink_to(manifest.name)
+    opens = track_manifest_opens(monkeypatch, {manifest: None})
 
-    code, findings = run_git_lint(monkeypatch, git_sandbox, "--base-ref", "main")
+    expected = []
+    if use_git:
+        code, findings = run_git_lint(monkeypatch, git_sandbox, "--base-ref", "main")
+        expected = [f"{MANIFEST_REL}: entry for {name} {REMOVED}" for name in entries]
+    else:
+        code, findings = run_lint(git_sandbox)
 
     assert code == 1
     assert len(opens) <= 1, "a missing manifest, too, is attempted at most once"
-    assert findings_msg(findings, "append-only") == [
-        f"{MANIFEST_REL}: entry for {name} {REMOVED}" for name in entries
-    ] + [MISSING], findings.items
+    assert findings_msg(findings, "append-only") == expected + [MISSING], findings.items
 
 
 def test_a_records_dir_that_became_a_file_still_reports_both_layers(
