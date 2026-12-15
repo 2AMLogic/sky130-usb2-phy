@@ -1370,13 +1370,31 @@ def test_native_citations_pass_on_the_real_tree(tree):
 
 @pytest.mark.parametrize("leaf", ["differential_driver", "se_receiver_dp"])
 def test_a_one_byte_leaf_gds_change_fails_the_native_gate(tree, leaf, capsys):
+    """A stream edited between two invocations is re-read by the second: each
+    of the leaf's DRC, LVS and ERC reports keeps its own stale finding against
+    the one digest that run observed."""
     check, root = tree
     gds = root / f"layout/analog/{leaf}/{leaf}.gds"
+    assert check.check_native_citations(manifest_for(check))
+    capsys.readouterr()
     data = bytearray(gds.read_bytes())
     data[-1] ^= 0x01
     gds.write_bytes(bytes(data))
     assert not check.check_native_citations(manifest_for(check))
-    assert f"{leaf}.gds changed since the envelope was produced" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert f"{leaf}.gds changed since the envelope was produced" in err
+    names = {
+        Path(c["file"]).name
+        for key in check.NATIVE_CITATIONS
+        for c in native_citations(manifest_for(check), key)
+        if f"/analog-layout-{leaf}/" in c["file"]
+    }
+    assert len(names) == 3
+    for name in names:
+        assert (
+            f"/{name}: its layout layout/analog/{leaf}/{leaf}.gds changed since the envelope was produced"
+            in err
+        )
     # The same edit also trips the item-2 inventory (the GDS is a member).
     assert not check.check_inventory_members()
 
@@ -1489,8 +1507,9 @@ def _lvs_reference(check, root, cite):
 
 def test_each_native_report_and_lvs_reference_is_opened_once(tree, monkeypatch):
     """A valid run reads each of the 15 distinct envelopes once, though items 4
-    and 11 share the five LVS reports, and hashes each of the five LVS reference
-    netlists once."""
+    and 11 share the five LVS reports, hashes each of the five LVS reference
+    netlists once, and reads each of the five leaf GDS streams once, though the
+    DRC, LVS and ERC reports of a leaf are all judged against it."""
     check, root = tree
     manifest = manifest_for(check)
     cites = {key: native_citations(manifest, key) for key in check.NATIVE_CITATIONS}
@@ -1500,10 +1519,11 @@ def test_each_native_report_and_lvs_reference_is_opened_once(tree, monkeypatch):
         for c in cites["11.analog"]
         if Path(c["file"]).name in check.LVS_ENGINES
     }
-    assert (len(reports), len(references)) == (15, 5)
-    opened = _track_opens(monkeypatch, reports | references)
+    streams = {root / f"layout/analog/{leaf}/{leaf}.gds" for leaf in check.NATIVE_LEAVES}
+    assert (len(reports), len(references), len(streams)) == (15, 5, 5)
+    opened = _track_opens(monkeypatch, reports | references | streams)
     assert check.check_native_citations(manifest)
-    assert sorted(opened) == sorted(reports | references)
+    assert sorted(opened) == sorted(reports | references | streams)
 
 
 @pytest.mark.parametrize("row", ["4.analog", "11.analog"])
