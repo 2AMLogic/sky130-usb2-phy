@@ -11,6 +11,13 @@ by the Guide triage agent. Newest entries first.
 
 ## Entries
 
+- **PR #605**: refactor: reuse the record-meta parser for post-layout citations
+- **PR #603**: refactor(flow): make check_physical_item5 the sole owner of item-5 eligibility
+- **PR #601**: refactor: route signoff item 1 set pins through _set_digest
+- **Issue #604** (closed): Reuse the flow metadata parser when validating a post-layout citation
+- **Issue #602** (closed): Validate physical item-5 eligibility once per claim
+- **Issue #600** (closed): Reuse the signoff input-set digest for item 1 attestations
+
 ### 2026-12-13
 
 - **PR #595**: feat(analog): decide sky130 substrate isolation in five leaf ERC runs
