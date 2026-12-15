@@ -1761,6 +1761,40 @@ def test_netlist_replaced_after_its_first_read_fails_both_pins(
         assert any(finding in m for m in messages), (finding, messages)
 
 
+def test_netlist_removed_after_its_first_read_is_still_reported_missing(
+    synth_sandbox: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """Sharing 8b's digest must not hide a netlist that vanished before rule 8e.
+
+    The file is unlinked right after rule 8b hashes it. Rule 8e's pin on the
+    same path must still report the missing artifact, and the content is
+    still hashed only once.
+    """
+    path = standing_netlist(synth_sandbox)["path"]
+    # Work on a copy under a throwaway root: the committed netlist must survive.
+    root = tmp_path / "root"
+    (root / path).parent.mkdir(parents=True)
+    shutil.copy2(check_records.REPO_ROOT / path, root / path)
+    monkeypatch.setattr(check_records, "REPO_ROOT", root)
+    target = root / path
+    real = check_records.sha256_file
+    reads: list[Path] = []
+
+    def hash_then_remove(p: Path):
+        digest = real(p)
+        if p == target:
+            reads.append(p)
+            p.unlink()
+        return digest
+
+    monkeypatch.setattr(check_records, "sha256_file", hash_then_remove)
+
+    messages = findings_msg(standing_synth_findings(synth_sandbox), "synthesis-only")
+
+    assert len(reads) == 1
+    assert any(f"provenance artifact {path} no longer exists" in m for m in messages), messages
+
+
 def test_each_netlist_pin_is_compared_independently(synth_sandbox: Path):
     """A shared digest is not a shared verdict: each pin still stands alone."""
 

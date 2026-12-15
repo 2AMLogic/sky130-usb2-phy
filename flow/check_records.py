@@ -686,15 +686,15 @@ def check_hashed_entries(
             continue
         rel = entry["path"]
         target = REPO_ROOT / rel
-        if rel in retained_digests:
-            actual = retained_digests[rel]
-        elif not target.exists():
+        if not target.exists():
             findings.add(
                 tag,
                 f"{record_name}: provenance {noun} {rel} no longer exists -- "
                 "the record cites a file that is gone",
             )
             continue
+        if rel in retained_digests:
+            actual = retained_digests[rel]
         elif kept is not None and str(rel) in (keep or ()):
             kept[str(rel)] = data = target.read_bytes()
             actual = "sha256:" + hashlib.sha256(data).hexdigest()
