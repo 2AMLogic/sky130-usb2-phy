@@ -482,7 +482,7 @@ def mint_tree(tmp_path, monkeypatch):
     return tmp_path
 
 
-def test_mint_record_writes_a_record_the_lint_accepts(mint_tree, pdk_env):
+def test_mint_record_writes_a_record_the_lint_accepts(mint_tree, pdk_env, monkeypatch):
     import check_records
 
     full = committed_full_suite()
@@ -490,11 +490,26 @@ def test_mint_record_writes_a_record_the_lint_accepts(mint_tree, pdk_env):
     work = mint_tree / "work"
     summary = pv.run_stages(pdk_env, work, runner=minting_runner([], full, cited), klt_cmd=["klt"])
     assert summary["stage_error"] is None, summary["stage_error"]
+    hashed: list[Path] = []
+    sha256_file = run_flow.sha256_file
+
+    def counting_sha256_file(path):
+        hashed.append(Path(path))
+        return sha256_file(path)
+
+    monkeypatch.setattr(run_flow, "sha256_file", counting_sha256_file)
     record = pv.mint_record(summary, work)
+    layout = mint_tree / "layout"
+    verified = [
+        *(committed for _name, committed in pv.STAGED_INPUTS.values()),
+        *(Path(path) for path in summary["paths"].values()),
+        *(layout / name for name in pv.COMMITTED_OUTPUTS.values()),
+    ]
+    assert len(verified) == 7 and sorted(hashed.count(p) for p in verified) == [1] * 7
     assert record.parent == mint_tree / "flow" / "utmi-top" / "records"
     assert record.name == f"{summary['record_id']}.md"
-    assert (mint_tree / "layout" / "usb_utmi_top.sdf").is_file()
-    assert (mint_tree / "layout" / "usb_utmi_top.spef").is_file()
+    assert (layout / "usb_utmi_top.sdf").is_file()
+    assert (layout / "usb_utmi_top.spef").is_file()
     assert all(a["path"].startswith("flow/utmi-top/artifacts/") or a["path"].startswith("layout/") for a in pv.read_record_meta(record)["provenance"]["artifacts"])
     meta = pv.read_record_meta(record)
     assert meta["record_kind"] == pv.RECORD_KIND_POSTLAYOUT
@@ -503,8 +518,11 @@ def test_mint_record_writes_a_record_the_lint_accepts(mint_tree, pdk_env):
         pv.RECORDS_DIR, pv.CORNER, "physical"
     )
     assert meta["stages"]["functional_verification"]["design_under_test"]["sha256"] == (
-        pv.run_flow.sha256_file(pv.STAGED_INPUTS["asbuilt"][1]).removeprefix("sha256:")
+        sha256_file(pv.STAGED_INPUTS["asbuilt"][1]).removeprefix("sha256:")
     )
+    artifacts = {a["path"]: a["content_hash"] for a in meta["provenance"]["artifacts"]}
+    for key, name in pv.COMMITTED_OUTPUTS.items():
+        assert artifacts[f"layout/{name}"] == sha256_file(Path(summary["paths"][key]))
     assert sorted(a["path"].rsplit("/", 1)[1] for a in meta["provenance"]["artifacts"]) == sorted(
         [*pv.REPORT_NAMES.values(), *pv.REQUEST_NAMES.values(), "usb_utmi_top.sdf", "usb_utmi_top.spef"]
     )
@@ -579,6 +597,69 @@ def test_mint_record_refuses_before_writing_when_the_sdf_is_not_the_annotated_on
         pv.mint_record(summary, work)
     assert not (mint_tree / "flow" / "utmi-top" / "artifacts").exists()
     assert not (mint_tree / "layout" / "usb_utmi_top.sdf").exists()
+
+
+@pytest.mark.parametrize("changed", ["produced file", "committed copy"])
+def test_mint_record_refuses_a_committed_copy_that_is_not_the_verified_file(
+    mint_tree, pdk_env, monkeypatch, changed
+):
+    """The copy is checked against the digest the envelopes verified, not against the produced file as it is now.
+
+    A produced file rewritten after its envelope hashed it must fail the same
+    way a corrupted destination does: neither is the bytes the record would cite.
+    """
+    full = committed_full_suite()
+    cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
+    work = mint_tree / "work"
+    summary = pv.run_stages(pdk_env, work, runner=minting_runner([], full, cited), klt_cmd=["klt"])
+    name = pv.COMMITTED_OUTPUTS["sdf"]
+    copy2 = shutil.copy2
+
+    def rewrite(path):
+        path.write_bytes(path.read_bytes() + b"(CORRUPTED)\n")
+
+    def tampered_copy2(src, dst, *args, **kwargs):
+        if Path(dst).name == name and changed == "produced file":
+            rewrite(Path(src))
+        copy2(src, dst, *args, **kwargs)
+        if Path(dst).name == name and changed == "committed copy":
+            rewrite(Path(dst))
+
+    monkeypatch.setattr(shutil, "copy2", tampered_copy2)
+    with pytest.raises(pv.StageError, match="committed copy usb_utmi_top.sdf"):
+        pv.mint_record(summary, work)
+    assert not (pv.RECORDS_DIR / f"{summary['record_id']}.md").exists()
+
+
+@pytest.mark.parametrize("key", ["gds", "def", "asbuilt"])
+def test_mint_record_refuses_a_layout_input_removed_after_verification(
+    mint_tree, pdk_env, monkeypatch, key
+):
+    full = committed_full_suite()
+    cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
+    work = mint_tree / "work"
+    summary = pv.run_stages(pdk_env, work, runner=minting_runner([], full, cited), klt_cmd=["klt"])
+    assert summary["stage_error"] is None, summary["stage_error"]
+    run_flow.rebuild_manifest(pv.RECORDS_DIR)
+    manifest = pv.RECORDS_DIR / "MANIFEST.sha256"
+    before = manifest.read_bytes()
+    records = set(pv.RECORDS_DIR.glob("*.md"))
+    physical_record_for_layout = pv.physical_record_for_layout
+    _name, missing = pv.STAGED_INPUTS[key]
+
+    def remove_after_verification(records_dir, artifacts):
+        result = physical_record_for_layout(records_dir, artifacts)
+        missing.rename(work / missing.name)
+        return result
+
+    monkeypatch.setattr(pv, "physical_record_for_layout", remove_after_verification)
+    with pytest.raises(pv.StageError, match="missing required layout input") as exc:
+        pv.mint_record(summary, work)
+    assert run_flow.rel_to_repo(missing) in str(exc.value)
+    assert set(pv.RECORDS_DIR.glob("*.md")) == records
+    assert manifest.read_bytes() == before
+    assert not pv.ARTIFACTS_DIR.exists()
+    assert all(not (pv.LAYOUT_DIR / name).exists() for name in pv.COMMITTED_OUTPUTS.values())
 
 
 def test_mint_record_refuses_a_work_directory_without_every_envelope(mint_tree, pdk_env):
