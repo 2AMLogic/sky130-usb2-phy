@@ -216,36 +216,49 @@ def sha256_file(path: Path) -> str:
     return "sha256:" + digest.hexdigest()
 
 
-def check_toolchain_pin() -> bool:
-    """The grading klt must be the pinned released registry wheel."""
+def grader_identity_problem() -> str | None:
+    """Why the ``klt`` on PATH is not the pinned released registry wheel, or
+    None when it is.
+
+    The one definition of "the pinned grading build". ``check_toolchain_pin``
+    (the gate) fails on the reason and the signoff tests' shared skip marker
+    skips on it, so those tests run under exactly the builds the gate grades
+    with and neither can drift from the other. Which builds are a problem is
+    decided here alone; what a problem means is each caller's decision.
+    """
     if not TOOLCHAIN.is_file():
-        fail("signoff/toolchain.json is missing -- no grading-build pin recorded")
-        return False
+        return "signoff/toolchain.json is missing -- no grading-build pin recorded"
     try:
         pinned = json.loads(TOOLCHAIN.read_text())["klt"]["package_version"]
     except (OSError, ValueError, KeyError) as exc:
-        fail(f"{TOOLCHAIN.name}: unreadable grading pin ({exc})")
-        return False
+        return f"{TOOLCHAIN.name}: unreadable grading pin ({exc})"
     if pinned != GRADER_PACKAGE_VERSION:
-        fail(
+        return (
             f"signoff/toolchain.json pins klt {pinned!r} but check.py pins "
             f"{GRADER_PACKAGE_VERSION!r} -- these pins must move together, "
             "with the CI job's pip install"
         )
-        return False
-    proc = subprocess.run(
-        ["klt", "version", "--format", "json"],
-        capture_output=True,
-        text=True,
-    )
+    if shutil.which("klt") is None:
+        return (
+            "klt is not on PATH (the pinned grading build is the released "
+            f"wheel {GRADER_PACKAGE_VERSION}, git_tag {GRADER_GIT_TAG})"
+        )
+    try:
+        proc = subprocess.run(
+            ["klt", "version", "--format", "json"],
+            capture_output=True,
+            text=True,
+        )
+    except OSError as exc:
+        return f"klt version could not run: {exc}"
     if proc.returncode != 0:
-        fail(f"klt version exited {proc.returncode}:\n{proc.stderr.strip()}")
-        return False
+        return f"klt version exited {proc.returncode}:\n{proc.stderr.strip()}"
     try:
         identity = json.loads(proc.stdout)
     except ValueError as exc:
-        fail(f"klt version produced output that is not valid JSON: {exc}")
-        return False
+        return f"klt version produced output that is not valid JSON: {exc}"
+    if not isinstance(identity, dict):
+        return f"klt version produced output that is not a JSON object: {proc.stdout.strip()}"
     got = (
         identity.get("package_version"),
         identity.get("git_tag"),
@@ -253,7 +266,7 @@ def check_toolchain_pin() -> bool:
     )
     want = (GRADER_PACKAGE_VERSION, GRADER_GIT_TAG, True)
     if got != want:
-        fail(
+        return (
             "the klt on PATH is not the pinned grading build.\n"
             f"     wanted: released wheel {want[0]} (git_tag {want[1]}, "
             "is_release true)\n"
@@ -267,8 +280,19 @@ def check_toolchain_pin() -> bool:
             "Install the pin:\n"
             f"       pip install klayout-tools=={GRADER_PACKAGE_VERSION}"
         )
+    return None
+
+
+def check_toolchain_pin() -> bool:
+    """The grading klt must be the pinned released registry wheel."""
+    problem = grader_identity_problem()
+    if problem is not None:
+        fail(problem)
         return False
-    print(f"ok   grader is the pinned released wheel (klt {got[0]}, {got[1]})")
+    print(
+        "ok   grader is the pinned released wheel "
+        f"(klt {GRADER_PACKAGE_VERSION}, {GRADER_GIT_TAG})"
+    )
     return True
 
 

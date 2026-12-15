@@ -32,6 +32,20 @@ def _load_check():
     return module
 
 
+def _pinned_klt_skip_reason(check) -> str | None:
+    """Why the grader-dependent tests cannot run here: None when the klt on
+    PATH is the pinned grader, else the gate's own reason, on one line."""
+    problem = check.grader_identity_problem()
+    return None if problem is None else " ".join(problem.split())
+
+
+_KLT_SKIP_REASON = _pinned_klt_skip_reason(_load_check())
+needs_pinned_klt = pytest.mark.skipif(
+    _KLT_SKIP_REASON is not None,
+    reason=_KLT_SKIP_REASON or "klt on PATH is the pinned grader",
+)
+
+
 @pytest.fixture()
 def tree(tmp_path, monkeypatch):
     """A copy of the signoff dir plus every file an inventory lists."""
@@ -491,7 +505,7 @@ def test_an_absent_evidence_directory_fails_on_every_anchored_envelope(tree, cap
         assert f"{rel}: unreadable" in err
 
 
-@pytest.mark.skipif(shutil.which("klt") is None, reason="klt not on PATH")
+@needs_pinned_klt
 @pytest.mark.parametrize("item", ["9", "10"])
 def test_grader_renders_stale_when_the_bound_inventory_moves(tree, item):
     """Changing the audited artifact without re-pinning is stale_evidence."""
@@ -1219,7 +1233,7 @@ def test_regen_repins_a_store_citation_from_the_store_manifest(tree):
     assert check.check_item6_analog(manifest, root)
 
 
-@pytest.mark.skipif(shutil.which("klt") is None, reason="klt not on PATH")
+@needs_pinned_klt
 def test_grader_resolves_the_committed_store_pinned_citations_offline(tree):
     """The committed manifest's ten store-pinned citations grade with the
     samples bytes absent and no broker: every pin verifies, rows 6-06 and
@@ -1872,7 +1886,7 @@ def test_an_unreadable_rows_file_fails_the_analog_gate(tree, item, capsys):
     assert "undeclared" not in err
 
 
-@pytest.mark.skipif(shutil.which("klt") is None, reason="klt not on PATH")
+@needs_pinned_klt
 def test_grader_grades_the_committed_item5_citations_offline(tree):
     """The committed manifest's six item-5 citations grade from the tree
     alone, with no broker: every citation met, no row failed or uncovered,
@@ -1912,7 +1926,7 @@ def test_item6_texts_avoid_the_graders_statistical_vocabulary():
         assert not [w for w in SCAN_WORDS if w in text], rel
 
 
-@pytest.mark.skipif(shutil.which("klt") is None, reason="klt not on PATH")
+@needs_pinned_klt
 def test_grader_refuses_a_scan_word_in_a_statement_class(tree):
     check, root = tree
     path = root / check.ITEM6_STATEMENT
@@ -2565,7 +2579,7 @@ def test_item2_digital_ignores_synthesis_only_records_for_the_stream_binding(tre
     assert check.check_item2_digital(manifest_for(check))
 
 
-@pytest.mark.skipif(shutil.which("klt") is None, reason="klt not on PATH")
+@needs_pinned_klt
 def test_grader_grades_the_item2_digital_attestation_met(tree):
     """The shape CI depends on: the pinned grader re-hashes the bound set,
     grades the regeneration claim and renders the digital row met with the
@@ -2583,7 +2597,7 @@ def test_grader_grades_the_item2_digital_attestation_met(tree):
     assert rows["analog"]["status"] == "met"
 
 
-@pytest.mark.skipif(shutil.which("klt") is None, reason="klt not on PATH")
+@needs_pinned_klt
 def test_grader_renders_item2_digital_stale_when_a_bound_input_moves(tree):
     """Editing a declared input while the stream stays byte-identical is
     stale_evidence for the digital row alone."""
@@ -2760,6 +2774,123 @@ def test_a_rejected_grader_stops_the_gate_before_any_regen_or_grading(
     ]
     assert "changed since the inventory was taken" not in err
     assert "no longer matches" not in err
+
+
+# --- the grader-dependent tests run only under the pinned wheel (issue #706) ---
+#
+# Every test in this file that runs the real `klt` carries
+# `needs_pinned_klt`, the module-level marker near the top. The marker asks
+# the gate's own identity probe, `grader_identity_problem`, and skips with
+# the gate's reason, so those tests run under exactly the builds
+# `python3 signoff/check.py` grades with. The presence-only gate it replaced
+# ran them under any klt at all: a host's newer dev build graded the item-2
+# analog row unmet and failed a test whose committed row grades met under
+# the pin.
+
+
+def _klt_identity(check, build: str) -> dict:
+    """The `version --format json` identity of a named klt build: the pinned
+    released wheel, a host's newer dev build, or the same version number
+    built from git -- the klayout-tools#2216 case, which a version-only
+    comparison lets through and the gate rejects on build identity."""
+    if build == "pinned-wheel":
+        return {
+            "package_version": check.GRADER_PACKAGE_VERSION,
+            "git_tag": check.GRADER_GIT_TAG,
+            "is_release": True,
+        }
+    if build == "newer-dev-build":
+        return {"package_version": "0.10.6.dev4+g9919349350d2", "git_tag": None, "is_release": False}
+    assert build == "same-version-snapshot"
+    return {"package_version": check.GRADER_PACKAGE_VERSION, "git_tag": None, "is_release": False}
+
+
+def _klt_with_identity(monkeypatch, tmp_path_factory, identity: dict) -> None:
+    """A `klt` stub first on PATH that answers `version --format json` with
+    `identity` and refuses everything else."""
+    bindir = tmp_path_factory.mktemp("klt-stub")
+    _klt_stub(bindir, identity, bindir / "commands.log")
+    monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ.get('PATH', '')}")
+
+
+def _klt_answering(
+    bindir: Path, stdout: str = "", exit_code: int = 0, stderr: str = ""
+) -> None:
+    """A `klt` in `bindir` that writes `stdout` and `stderr` and exits with
+    `exit_code`, whatever it is asked."""
+    stub = _mk(bindir / "klt")
+    stub.write_text(
+        f"#!{sys.executable}\n"
+        "import sys\n"
+        f"sys.stdout.write({stdout!r})\n"
+        f"sys.stderr.write({stderr!r})\n"
+        f"sys.exit({exit_code})\n"
+    )
+    stub.chmod(0o755)
+
+
+@pytest.mark.parametrize(
+    "build", ["pinned-wheel", "newer-dev-build", "same-version-snapshot"]
+)
+def test_the_klt_marker_skips_exactly_the_builds_the_gate_rejects(
+    tree, monkeypatch, tmp_path_factory, capsys, build
+):
+    """The marker and the gate judge PATH with one probe, so the
+    grader-dependent tests run under exactly the klt the gate grades with:
+    the pinned wheel passes the gate and runs them; any other build fails
+    the gate and skips them, with the gate's own reason on one line, naming
+    the build found and the pin wanted."""
+    check, _ = tree
+    identity = _klt_identity(check, build)
+    _klt_with_identity(monkeypatch, tmp_path_factory, identity)
+
+    reason = _pinned_klt_skip_reason(check)
+
+    gate_ok = check.check_toolchain_pin()
+    err = capsys.readouterr().err
+    assert gate_ok is (build == "pinned-wheel")
+    assert (reason is None) is gate_ok
+    if gate_ok:
+        assert err == ""
+        return
+    assert reason == " ".join(err.removeprefix("FAIL ").split())
+    assert identity["package_version"] in reason
+    assert check.GRADER_PACKAGE_VERSION in reason
+    assert check.GRADER_GIT_TAG in reason
+
+
+@pytest.mark.parametrize(
+    ("answer", "words"),
+    [
+        (None, "klt is not on PATH"),
+        (("", 7, "boom"), "klt version exited 7: boom"),
+        (("klt 0.10.0", 0, ""), "klt version produced output that is not valid JSON"),
+        (("[]", 0, ""), "klt version produced output that is not a JSON object"),
+    ],
+    ids=["absent", "exits-nonzero", "not-json", "not-an-object"],
+)
+def test_the_klt_marker_skips_rather_than_errors_on_an_unusable_klt(
+    tree, monkeypatch, tmp_path, capsys, answer, words
+):
+    """No klt at all, or one that cannot say what it is, skips the
+    grader-dependent tests with a clear reason and never raises: the marker
+    is judged when this module is imported, so an exception there would be
+    a collection error. The gate fails the same PATH with the same words.
+    An absent klt still names the pin to install."""
+    check, _ = tree
+    bindir = _mk(tmp_path / "klt-stub" / "klt").parent
+    if answer is not None:
+        _klt_answering(bindir, *answer)
+    monkeypatch.setenv("PATH", str(bindir))
+
+    reason = _pinned_klt_skip_reason(check)
+
+    assert reason is not None and words in reason
+    assert "\n" not in reason
+    if answer is None:
+        assert check.GRADER_PACKAGE_VERSION in reason
+    assert not check.check_toolchain_pin()
+    assert reason == " ".join(capsys.readouterr().err.removeprefix("FAIL ").split())
 
 
 # --- --regen saves the manifest once (issue #616) ------------------------------
@@ -3176,7 +3307,7 @@ def test_item11_analog_rejects_erc_envelope_from_a_non_sky130_deck(tree, capsys,
     assert "not the pinned SKY130 deck" in capsys.readouterr().err
 
 
-@pytest.mark.skipif(shutil.which("klt") is None, reason="klt not on PATH")
+@needs_pinned_klt
 def test_item11_analog_driver_control_gf180mcu_deck_earns_no_credit(tree, capsys):
     """A real klt run with the wrong PDK family decides isolation and is clean,
     so only the deck identity gate keeps it from earning item 11."""
@@ -3200,7 +3331,7 @@ def test_item11_analog_driver_control_gf180mcu_deck_earns_no_credit(tree, capsys
     assert "not the pinned SKY130 deck" in capsys.readouterr().err
 
 
-@pytest.mark.skipif(shutil.which("klt") is None, reason="klt not on PATH")
+@needs_pinned_klt
 def test_grader_grades_the_digital_rows_met_and_leaves_item5_and_unresolved_analog_alone(tree):
     _check, root = tree
     report = grade(root)
@@ -3222,7 +3353,7 @@ def test_grader_grades_the_digital_rows_met_and_leaves_item5_and_unresolved_anal
     assert report["tier"] is None
 
 
-@pytest.mark.skipif(shutil.which("klt") is None, reason="klt not on PATH")
+@needs_pinned_klt
 @pytest.mark.parametrize(
     "extra_args",
     [
@@ -4217,7 +4348,7 @@ def test_standalone_item1_and_native_checks_each_observe_the_netlist_themselves(
     assert f"its reference netlist {_DRIVER_REFERENCE} changed since the envelope was produced" in err
 
 
-@pytest.mark.skipif(shutil.which("klt") is None, reason="klt not on PATH")
+@needs_pinned_klt
 def test_grader_grades_item7_digital_met_and_refuses_an_unannotated_run(tree):
     """The shape CI depends on: the pinned grader reads the cited report and
     renders the digital row met on environment.sdf.annotated; the same report
