@@ -13,6 +13,8 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-15
 
+- **PR #725**: fix: read each analog evidence record once in the lint
+- **Issue #723** (closed): Read stored analog record Markdown once during lint
 - **PR #722**: fix: report wrong-typed scalar record leaves as lint findings
 - **PR #717**: fix: read the PDK pin file once per flow evidence lint
 - **PR #713**: test: gate signoff grader tests on the pinned klt build identity
