@@ -27,7 +27,6 @@ from harness.se_receiver_pex import grade_extracted, summarize  # noqa: E402
 BENCH = Bench(
     leaf="se_receiver_dp",
     bench="se-receiver-dp-pex",
-    polarity="D+",
     reference_report=REPO / ("sim/se-receiver-dp-thresholds/corners/"
                              "20261020-205102-ea63f5c/report.json"),
     grade_extracted=grade_extracted,

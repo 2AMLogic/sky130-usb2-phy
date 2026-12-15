@@ -101,7 +101,6 @@ class Bench:
     reference_report: Path  # this leaf's committed schematic record (raw report)
     grade_extracted: Callable[[Bench, dict, dict], dict] | None = None
     summarize: Callable[[dict], Iterable[str]] | None = None
-    polarity: str = ""      # "D+" or "D-": docstrings and diagnostics only
     variant: str = ""       # distinguishes tb-<variant>.json and its staged run and snapshot
     # Drivers: klt pex exits nonzero with envelope status fail/error for the failing
     # extracted leg. Retain that envelope, and judge only the schematic leg (the
