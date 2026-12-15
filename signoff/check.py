@@ -651,6 +651,55 @@ def _native_citations(key: str, cited: list) -> list[dict]:
     return parts
 
 
+def _verify_native_report(rel: str, leaf: str, name: str) -> tuple[bool, str | None] | None:
+    """Open one cited envelope, check what it records and re-hash its inputs.
+
+    Returns (clean, pinned), `pinned` being the input content hash the envelope
+    records for each citing item to compare its own pin against, or None when
+    the envelope could not be read (already reported). Items 4 and 11 cite each
+    leaf's one LVS report: a caller verifies a report path once per run and
+    reuses the result for its other citation, so the two citations cannot see
+    different versions of it and a stale input is one finding.
+    """
+    try:
+        envelope = json.loads((REPO_ROOT / rel).read_text())
+    except (OSError, ValueError) as exc:
+        fail(f"{rel}: unreadable ({exc})")
+        return None
+    clean = True
+    if name in LVS_ENGINES and envelope.get("engine") != LVS_ENGINES[name]:
+        fail(f"{rel}: expected LVS engine {LVS_ENGINES[name]}")
+        clean = False
+    if name == "erc-supply-report.json":
+        deck = (envelope.get("provenance") or {}).get("deck")
+        if not isinstance(deck, dict) or {k: deck.get(k) for k in ERC_DECK} != ERC_DECK:
+            fail(
+                f"{rel}: provenance.deck is {deck!r}, not the pinned SKY130 "
+                f"deck {ERC_DECK!r}; its isolation verdict earns no credit"
+            )
+            clean = False
+    for src, recorded, role in _native_inputs(envelope, name):
+        src_path = REPO_ROOT / src
+        if role == "layout" and src != f"layout/analog/{leaf}/{leaf}.gds":
+            fail(f"{rel}: expected the committed layout of {leaf}, got {src!r}")
+            clean = False
+        if role == "supply spec" and src != f"layout/analog/{leaf}/erc-supply-spec.json":
+            fail(f"{rel}: expected the committed supply spec of {leaf}, got {src!r}")
+            clean = False
+        if not src or not src_path.is_file():
+            fail(f"{rel}: {role} {src!r} does not exist")
+            clean = False
+        elif sha256_file(src_path) != recorded:
+            fail(
+                f"{rel}: its {role} {src} changed since the envelope was "
+                f"produced (recorded {recorded}); the citation is stale.\n"
+                "     Re-run the leaf's checks and commit a new flow/ record "
+                "(records are append-only), then cite it."
+            )
+            clean = False
+    return clean, ((envelope.get("provenance") or {}).get("input") or {}).get("content_hash")
+
+
 def check_native_citations(manifest: dict) -> bool:
     """Every cited native envelope's input artifacts still hash as recorded.
 
@@ -658,10 +707,14 @@ def check_native_citations(manifest: dict) -> bool:
     own recorded hash and never opens the layout or reference netlist behind a
     native envelope, so this re-hashes them: the leaf GDS (all three envelope
     kinds) and the LVS reference netlist. It also requires the citation to name
-    each analog leaf exactly once, for the leaf's latest record.
+    each analog leaf exactly once, for the leaf's latest record. Items 4 and 11
+    cite each leaf's one LVS report: each report path is opened and verified
+    once per run (`_verify_native_report`), its failure fails every item that
+    cites it, and each citation compares its own pin to the one hash recorded.
     """
     ok = True
     selected_lvs = {"4.analog": set(), "11.analog": set()}
+    reports: dict[str, tuple[bool, str | None] | None] = {}
     for key, required in NATIVE_CITATIONS.items():
         cited = manifest["evidence"].get(key)
         if not isinstance(cited, list):
@@ -700,51 +753,18 @@ def check_native_citations(manifest: dict) -> bool:
             if not records or record != records[-1]:
                 fail(f"{key}: {rel} is not the latest record of {leaf} ({records[-1:]})")
                 bad = True
-            path = REPO_ROOT / rel
-            try:
-                envelope = json.loads(path.read_text())
-            except (OSError, ValueError) as exc:
-                fail(f"{rel}: unreadable ({exc})")
+            if rel not in reports:
+                reports[rel] = _verify_native_report(rel, leaf, name)
+            result = reports[rel]
+            if result is None:
                 bad = True
                 continue
-            if name in LVS_ENGINES and envelope.get("engine") != LVS_ENGINES[name]:
-                fail(f"{rel}: expected LVS engine {LVS_ENGINES[name]}")
+            clean, pinned = result
+            if not clean:
                 bad = True
-            if name == "erc-supply-report.json":
-                deck = (envelope.get("provenance") or {}).get("deck")
-                if not isinstance(deck, dict) or {
-                    k: deck.get(k) for k in ERC_DECK
-                } != ERC_DECK:
-                    fail(
-                        f"{rel}: provenance.deck is {deck!r}, not the pinned SKY130 "
-                        f"deck {ERC_DECK!r}; its isolation verdict earns no credit"
-                    )
-                    bad = True
-            pinned = ((envelope.get("provenance") or {}).get("input") or {}).get(
-                "content_hash"
-            )
             if cite.get("content_hash") != pinned:
                 fail(f"{key}: manifest pins {cite.get('content_hash')} but {rel} records {pinned}")
                 bad = True
-            for src, recorded, role in _native_inputs(envelope, name):
-                src_path = REPO_ROOT / src
-                if role == "layout" and src != f"layout/analog/{leaf}/{leaf}.gds":
-                    fail(f"{rel}: expected the committed layout of {leaf}, got {src!r}")
-                    bad = True
-                if role == "supply spec" and src != f"layout/analog/{leaf}/erc-supply-spec.json":
-                    fail(f"{rel}: expected the committed supply spec of {leaf}, got {src!r}")
-                    bad = True
-                if not src or not src_path.is_file():
-                    fail(f"{rel}: {role} {src!r} does not exist")
-                    bad = True
-                elif sha256_file(src_path) != recorded:
-                    fail(
-                        f"{rel}: its {role} {src} changed since the envelope was "
-                        f"produced (recorded {recorded}); the citation is stale.\n"
-                        "     Re-run the leaf's checks and commit a new flow/ record "
-                        "(records are append-only), then cite it."
-                    )
-                    bad = True
         for leaf, got in by_leaf.items():
             if got != required:
                 fail(f"{key}: leaf {leaf} cites {sorted(got)}, wants {sorted(required)}")
@@ -814,7 +834,9 @@ def _set_digest(members: dict[str, str]) -> str:
     return "sha256:" + hashlib.sha256(lines.encode()).hexdigest()
 
 
-def check_item2_digital(manifest: dict, root: Path | None = None) -> bool:
+def check_item2_digital(
+    manifest: dict, root: Path | None = None, records: dict[str, tuple[str, dict]] | None = None
+) -> bool:
     """The item-2 digital stream attestation still binds the tree.
 
     The cited envelope is produced by `klt signoff --attest 2 --input
@@ -832,9 +854,11 @@ def check_item2_digital(manifest: dict, root: Path | None = None) -> bool:
     wrote (`provenance.artifacts`): the flow record is the append-only
     evidence of the producing run, so a re-run that minted a new record and
     replaced layout/usb_utmi_top.gds fails here until the stream is
-    re-attested from a fresh regeneration.
+    re-attested from a fresh regeneration. `records` is a gate run's shared
+    `_latest_nominal_records` scan; a standalone call scans `root` itself.
     """
     root = root or REPO_ROOT
+    records = records if records is not None else _latest_nominal_records(root)
     inventory_rel, envelope_rel = ITEM2_DIGITAL
     refresh = (
         f"     With klt {GRADER_PACKAGE_VERSION} on PATH, re-attest after re-running "
@@ -939,7 +963,7 @@ def check_item2_digital(manifest: dict, root: Path | None = None) -> bool:
         )
         bad = True
     stream_hash = bound.get(ITEM2_DIGITAL_STREAM)
-    found = _latest_nominal_record(root, ITEM2_RECORD_KIND)
+    found = records.get(ITEM2_RECORD_KIND)
     if found is None:
         fail(
             f"{envelope_rel}: no {ITEM2_RECORD_KIND} record of "
@@ -1013,7 +1037,9 @@ def _cited_files(cited) -> list[str]:
     return []
 
 
-def check_digital_native(manifest: dict, root: Path | None = None) -> bool:
+def check_digital_native(
+    manifest: dict, root: Path | None = None, records: dict[str, tuple[str, dict]] | None = None
+) -> bool:
     """The digital item 3, 4 and 11 citations still bind the committed tree.
 
     Each cited envelope must be the real top's own (never the stub's, never an
@@ -1026,12 +1052,14 @@ def check_digital_native(manifest: dict, root: Path | None = None) -> bool:
     envelope is read into one buffer: its digest is compared to the record's
     and the JSON every citation's pin is compared to is decoded off the same
     bytes. Item 5 (digital) may be cited only when the record's corner set is
-    eligible.
+    eligible. `records` is a gate run's shared `_latest_nominal_records` scan;
+    a standalone call scans `root` itself.
     """
     root = root or REPO_ROOT
+    records = records if records is not None else _latest_nominal_records(root)
     evidence = manifest["evidence"]
     bad = False
-    found = _latest_nominal_record(root, ITEM2_RECORD_KIND)
+    found = records.get(ITEM2_RECORD_KIND)
     if found is None:
         fail(f"digital citations: no {ITEM2_RECORD_KIND} record of {ITEM2_NOMINAL_CORNER} under {ITEM2_RECORDS}")
         return False
@@ -1153,17 +1181,29 @@ ITEM7_SDF = "layout/usb_utmi_top.sdf"
 ITEM7_SPEF = "layout/usb_utmi_top.spef"
 
 
-def _latest_nominal_record(root: Path, kind: str) -> tuple[str, dict] | None:
-    """The latest record of `kind` for the nominal corner under flow/utmi-top/records, or None."""
-    records = []
+def _latest_nominal_records(root: Path) -> dict[str, tuple[str, dict]]:
+    """The latest nominal-corner record of each kind under flow/utmi-top/records.
+
+    One scan reads every candidate's metadata once and keys the result by
+    `record_kind`, so the digital checks of one gate run share a single
+    selection (issue #624). Per kind the record with the greatest filename
+    stem wins, whatever order the glob yields. A record whose metadata cannot
+    be read or parsed is skipped, and one of another corner, of no string
+    kind, is ignored -- never selected for any consumer.
+    """
+    latest: dict[str, tuple[str, dict]] = {}
     for path in (root / ITEM7_RECORDS).glob(f"*-{ITEM7_NOMINAL_CORNER}.md"):
         try:
             meta = _record_meta(path)
         except (OSError, ValueError):
             continue
-        if meta.get("record_kind") == kind and meta.get("corner") == ITEM7_NOMINAL_CORNER:
-            records.append((path.stem, meta))
-    return sorted(records, key=lambda item: item[0])[-1] if records else None
+        kind = meta.get("record_kind")
+        if not isinstance(kind, str) or meta.get("corner") != ITEM7_NOMINAL_CORNER:
+            continue
+        found = latest.get(kind)
+        if found is None or path.stem > found[0]:
+            latest[kind] = (path.stem, meta)
+    return latest
 
 
 def _item7_artifact(meta: dict, name: str) -> str | None:
@@ -1207,7 +1247,9 @@ def _item7_envelope(root: Path, meta: dict, name: str, bad: list) -> dict | None
         return None
 
 
-def check_item7_digital(manifest: dict, root: Path | None = None) -> bool:
+def check_item7_digital(
+    manifest: dict, root: Path | None = None, records: dict[str, tuple[str, dict]] | None = None
+) -> bool:
     """The digital item 7 citation still binds the committed tree (issue #209).
 
     The citation must name the cited run of the latest `postlayout-verification`
@@ -1220,7 +1262,8 @@ def check_item7_digital(manifest: dict, root: Path | None = None) -> bool:
     digest must be the committed as-built netlist's), the SDF, the SPEF, and
     the GDS and DEF the extraction and the SDF-producing session consumed;
     and the layout inputs must still be the ones the latest `physical`
-    record wrote.
+    record wrote. `records` is a gate run's shared `_latest_nominal_records`
+    scan; a standalone call scans `root` itself.
     """
     root = root or REPO_ROOT
     refresh = (
@@ -1232,8 +1275,9 @@ def check_item7_digital(manifest: dict, root: Path | None = None) -> bool:
     cited = manifest["evidence"].get(ITEM7_DIGITAL_KEY)
     if not isinstance(cited, dict) or not isinstance(cited.get("file"), str):
         return True  # uncited is an honest statement, not rot
+    records = records if records is not None else _latest_nominal_records(root)
     bad: list[str] = []
-    found = _latest_nominal_record(root, ITEM7_RECORD_KIND)
+    found = records.get(ITEM7_RECORD_KIND)
     if found is None:
         fail(f"{ITEM7_DIGITAL_KEY}: no {ITEM7_RECORD_KIND} record of {ITEM7_NOMINAL_CORNER} under {ITEM7_RECORDS}\n{refresh}")
         return False
@@ -1332,7 +1376,7 @@ def check_item7_digital(manifest: dict, root: Path | None = None) -> bool:
         extract_input = ((extract.get("provenance") or {}).get("input") or {}).get("content_hash")
         if not (root / DIGITAL_STREAM).is_file() or sha256_file(root / DIGITAL_STREAM) != extract_input:
             bad.append("the parasitics were not extracted from the committed routed GDS")
-    physical = _latest_nominal_record(root, ITEM2_RECORD_KIND)
+    physical = records.get(ITEM2_RECORD_KIND)
     if physical is None:
         bad.append(f"no {ITEM2_RECORD_KIND} record of {ITEM7_NOMINAL_CORNER} names the layout's producing run")
     else:
@@ -2116,17 +2160,22 @@ def run_rehash_checks(manifest: dict) -> bool:
     """The stdlib re-hash checks -- the grader-free half of the gate.
 
     Shared by the default path and --pins-only so the two can never drift
-    into checking different things.
+    into checking different things. The nominal UTMI records are scanned once
+    up front and the selection is handed to the three digital checks that bind
+    to a producing run, so within one invocation they all judge the same
+    records (issue #624); nothing is kept between invocations, so a record
+    minted since the last run is seen by the next.
     """
+    records = _latest_nominal_records(REPO_ROOT)
     ok = check_evidence_envelopes(manifest)
     ok = check_inventory_members() and ok
     ok = check_item6_binding(manifest) and ok
     ok = check_item6_analog(manifest) and ok
     ok = check_item5_analog(manifest) and ok
     ok = check_attested(manifest) and ok
-    ok = check_item2_digital(manifest) and ok
-    ok = check_digital_native(manifest) and ok
-    ok = check_item7_digital(manifest) and ok
+    ok = check_item2_digital(manifest, records=records) and ok
+    ok = check_digital_native(manifest, records=records) and ok
+    ok = check_item7_digital(manifest, records=records) and ok
     ok = check_native_citations(manifest) and ok
     return ok
 

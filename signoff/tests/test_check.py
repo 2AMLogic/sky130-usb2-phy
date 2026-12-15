@@ -1407,6 +1407,72 @@ def test_previous_record_cannot_supply_current_lvs(tree, capsys):
     assert "not the latest record" in capsys.readouterr().err
 
 
+def _analog_lvs_citation(check, manifest, row, leaf="differential_driver"):
+    """The LVS citation of `leaf` under an analog row (item 11's pairs flattened)."""
+    return next(
+        c for c in native_citations(manifest, row)
+        if f"/analog-layout-{leaf}/" in c["file"] and Path(c["file"]).name in check.LVS_ENGINES
+    )
+
+
+def _lvs_reference(check, root, cite):
+    return check._repo_rel(json.loads((root / cite["file"]).read_text())["reference"])
+
+
+def test_each_native_report_and_lvs_reference_is_opened_once(tree, monkeypatch):
+    """A valid run reads each of the 15 distinct envelopes once, though items 4
+    and 11 share the five LVS reports, and hashes each of the five LVS reference
+    netlists once."""
+    check, root = tree
+    manifest = manifest_for(check)
+    cites = {key: native_citations(manifest, key) for key in check.NATIVE_CITATIONS}
+    reports = {root / c["file"] for row in cites.values() for c in row}
+    references = {
+        root / _lvs_reference(check, root, c)
+        for c in cites["11.analog"]
+        if Path(c["file"]).name in check.LVS_ENGINES
+    }
+    assert (len(reports), len(references)) == (15, 5)
+    opened = _track_opens(monkeypatch, reports | references)
+    assert check.check_native_citations(manifest)
+    assert sorted(opened) == sorted(reports | references)
+
+
+@pytest.mark.parametrize("row", ["4.analog", "11.analog"])
+def test_an_incorrect_lvs_pin_under_either_native_analog_row_fails(tree, capsys, row):
+    """Each row's content_hash is compared on its own to the one pin the shared
+    LVS report records; a wrong pin under one row is that row's finding alone."""
+    check, root = tree
+    manifest = manifest_for(check)
+    cite = _analog_lvs_citation(check, manifest, row)
+    other = "11.analog" if row == "4.analog" else "4.analog"
+    assert cite["file"] == _analog_lvs_citation(check, manifest, other)["file"]
+    pinned = json.loads((root / cite["file"]).read_text())["provenance"]["input"]["content_hash"]
+    stale = "sha256:" + "0" * 64
+    cite["content_hash"] = stale
+    assert not check.check_native_citations(manifest)
+    err = capsys.readouterr().err
+    assert f"{row}: manifest pins {stale} but {cite['file']} records {pinned}" in err
+    assert f"{other}: manifest pins" not in err
+
+
+def test_a_stale_shared_lvs_input_fails_each_citing_item_with_one_finding(tree, capsys):
+    """The one LVS report is verified once, so its stale reference netlist is one
+    finding, and it fails under both items that cite it: neither prints its ok
+    line, while item 3's DRC citations still pass."""
+    check, root = tree
+    cite = _analog_lvs_citation(check, manifest_for(check), "4.analog", "se_receiver_dm")
+    reference = _lvs_reference(check, root, cite)
+    with (root / reference).open("a") as handle:
+        handle.write("* mutated\n")
+    assert not check.check_native_citations(manifest_for(check))
+    captured = capsys.readouterr()
+    assert captured.err.count(f"reference netlist {reference} changed since the envelope was produced") == 1
+    for row in ("4.analog", "11.analog"):
+        assert f"ok   {row}:" not in captured.out
+    assert "ok   3.analog:" in captured.out
+
+
 # --- item 2 digital: the routed usb_utmi_top stream attestation (issue #207)
 
 
@@ -2234,8 +2300,9 @@ def test_item7_digital_passes_on_the_real_tree(tree):
 
 def test_item7_digital_is_bound_to_the_physical_record_that_wrote_the_layout(tree):
     check, root = tree
-    latest, meta = check._latest_nominal_record(root, check.ITEM7_RECORD_KIND)
-    physical, wrote = check._latest_nominal_record(root, check.ITEM2_RECORD_KIND)
+    records = check._latest_nominal_records(root)
+    latest, meta = records[check.ITEM7_RECORD_KIND]
+    physical, wrote = records[check.ITEM2_RECORD_KIND]
     assert meta["design"]["netlist"]["physical_record"] == physical
     inputs = {e["path"]: e["content_hash"] for e in meta["provenance"]["inputs"]}
     artifacts = {e["path"]: e["content_hash"] for e in wrote["provenance"]["artifacts"]}
@@ -2365,7 +2432,7 @@ def test_an_item7_envelope_that_cannot_be_read_fails_on_its_diagnostic(tree, dam
     instead of raising out of the gate."""
     check, root = tree
     rel = _item7_envelope_rel(check, root)
-    _latest, meta = check._latest_nominal_record(root, check.ITEM7_RECORD_KIND)
+    _latest, meta = check._latest_nominal_records(root)[check.ITEM7_RECORD_KIND]
     path = root / rel
     if damage == "missing":
         path.unlink()
@@ -2428,6 +2495,137 @@ def test_item7_digital_rehash_is_in_the_pins_only_loop(tree):
     with (root / check.ITEM7_SDF).open("a") as handle:
         handle.write("\n")
     assert not check.run_rehash_checks(manifest_for(check))
+
+
+# The nominal UTMI records are selected in one scan per gate invocation and
+# the selection is shared by item 2, the native digital citations and item 7
+# (issue #624). Every read of a record's metadata goes through Path.open, so
+# that is where these tests count.
+
+
+def _nominal_records(check, root: Path) -> set[Path]:
+    return set((root / check.ITEM2_RECORDS).glob(f"*-{check.ITEM2_NOMINAL_CORNER}.md"))
+
+
+def _mint_record(check, root: Path, stem: str, meta: dict) -> str:
+    """Write a record under the nominal corner with `stem` as its filename stem."""
+    name = f"{stem}-{check.ITEM2_NOMINAL_CORNER}"
+    (root / check.ITEM2_RECORDS / f"{name}.md").write_text(
+        "<!-- record-meta\n" + json.dumps(meta, indent=2) + "\n-->\n"
+    )
+    return name
+
+
+def test_one_gate_run_reads_each_nominal_record_once(tree, monkeypatch):
+    """Item 2, the native digital citations and item 7 bind to producing runs
+    out of one scan: a passing run_rehash_checks opens every nominal-corner
+    record exactly once, not once per consumer."""
+    check, root = tree
+    records = _nominal_records(check, root)
+    assert {check.ITEM2_RECORD_KIND, check.ITEM7_RECORD_KIND} <= set(check._latest_nominal_records(root))
+    opened = _track_opens(monkeypatch, records)
+    assert check.run_rehash_checks(manifest_for(check))
+    assert sorted(opened) == sorted(records)
+
+
+def test_a_second_gate_run_sees_a_nominal_record_minted_since_the_first(tree, capsys):
+    """Nothing of the scan is kept between invocations: a physical and a
+    post-layout record minted after one passing run are what the next run
+    selects, and each digital check binds to the new producing run."""
+    check, root = tree
+    manifest = manifest_for(check)
+    assert check.run_rehash_checks(manifest)
+    before = check._latest_nominal_records(root)
+    # A re-run of the physical flow minted a record whose stream is not the
+    # attested one; a re-run of the post-layout flow minted one nothing cites.
+    physical = before[check.ITEM2_RECORD_KIND][1]
+    for artifact in physical["provenance"]["artifacts"]:
+        if artifact["path"] == check.ITEM2_DIGITAL_STREAM:
+            artifact["content_hash"] = "sha256:" + "0" * 64
+    minted = {
+        check.ITEM2_RECORD_KIND: _mint_record(check, root, "29990101-000000-0000000", physical),
+        check.ITEM7_RECORD_KIND: _mint_record(check, root, "29990102-000000-0000000", before[check.ITEM7_RECORD_KIND][1]),
+    }
+    after = check._latest_nominal_records(root)
+    assert {kind: stem for kind, (stem, _meta) in after.items()} == {
+        kind: stem for kind, (stem, _meta) in before.items()
+    } | minted
+    capsys.readouterr()
+    assert not check.run_rehash_checks(manifest)
+    err = capsys.readouterr().err
+    assert f"is not the stream {minted[check.ITEM2_RECORD_KIND]} wrote" in err
+    assert f"must cite {check.DIGITAL_DIR}/{minted[check.ITEM2_RECORD_KIND]}/" in err
+    assert f"must cite {check.DIGITAL_DIR}/{minted[check.ITEM7_RECORD_KIND]}/{check.ITEM7_ENVELOPE}" in err
+
+
+def test_the_digital_checks_judge_the_scan_they_are_handed(tree, monkeypatch, capsys):
+    """The three checks consume the shared scan rather than re-reading the
+    records: handed an empty one, each opens no record and reports its own
+    missing-record diagnostic."""
+    check, root = tree
+    opened = _track_opens(monkeypatch, _nominal_records(check, root))
+    manifest = manifest_for(check)
+    assert not check.check_item2_digital(manifest, records={})
+    assert not check.check_digital_native(manifest, records={})
+    assert not check.check_item7_digital(manifest, records={})
+    assert opened == []
+    err = capsys.readouterr().err
+    missing = f"no {check.ITEM2_RECORD_KIND} record of {check.ITEM2_NOMINAL_CORNER} under {check.ITEM2_RECORDS}"
+    assert f"{missing} names a producing run" in err
+    assert f"digital citations: {missing}" in err
+    assert (
+        f"{check.ITEM7_DIGITAL_KEY}: no {check.ITEM7_RECORD_KIND} record of "
+        f"{check.ITEM7_NOMINAL_CORNER} under {check.ITEM7_RECORDS}" in err
+    )
+
+
+def test_a_standalone_digital_check_scans_the_root_it_is_given(tree, monkeypatch):
+    """Called outside run_rehash_checks, each check scans the root it is
+    given and binds to that root's latest nominal records."""
+    check, root = tree
+    monkeypatch.setattr(check, "REPO_ROOT", root / "no-such-tree")
+    manifest = manifest_for(check)
+    assert check.check_item2_digital(manifest, root)
+    assert check.check_digital_native(manifest, root)
+    assert check.check_item7_digital(manifest, root)
+
+
+@pytest.mark.parametrize("kind", ["physical", "postlayout-verification"])
+@pytest.mark.parametrize(
+    "damage",
+    [
+        pytest.param(
+            "mode_0", marks=pytest.mark.skipif(os.geteuid() == 0, reason="root reads a mode-0 file")
+        ),
+        "malformed",
+    ],
+)
+def test_the_scan_skips_a_latest_record_it_cannot_read_or_parse(tree, kind, damage):
+    """The one scan keeps the per-kind selector's skip: a record whose metadata
+    is unreadable or not JSON is passed over, so its kind falls back to the
+    next record and the other kind's selection is untouched."""
+    check, root = tree
+    before = check._latest_nominal_records(root)
+    latest, _meta = before[kind]
+    path = root / check.ITEM2_RECORDS / f"{latest}.md"
+    if damage == "mode_0":
+        path.chmod(0)
+    else:
+        path.write_text("<!-- record-meta\n{\n-->\n")
+    after = check._latest_nominal_records(root)
+    other = check.ITEM7_RECORD_KIND if kind == check.ITEM2_RECORD_KIND else check.ITEM2_RECORD_KIND
+    assert after[other] == before[other]
+    assert after[kind][0] < latest
+
+
+def test_the_scan_ignores_a_record_of_no_string_kind(tree):
+    """A later record whose record_kind is not a string can match no
+    consumer's kind: the scan neither raises on it nor selects it."""
+    check, root = tree
+    before = check._latest_nominal_records(root)
+    meta = dict(before[check.ITEM2_RECORD_KIND][1], record_kind=[check.ITEM2_RECORD_KIND])
+    _mint_record(check, root, "29990101-000000-0000000", meta)
+    assert check._latest_nominal_records(root) == before
 
 
 @pytest.mark.skipif(shutil.which("klt") is None, reason="klt not on PATH")
