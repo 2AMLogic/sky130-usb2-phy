@@ -2536,14 +2536,16 @@ def test_physical_timing_number_differing_from_the_envelope_fails(phys_sandbox: 
         assert findings_msg(mutate_phys(phys_sandbox, set_value), "physical"), dotted
 
 
-def second_open_serves(monkeypatch: pytest.MonkeyPatch, target: Path, agreeing: dict) -> list[Path]:
-    """Make every open of `target` after the first serve `agreeing` as JSON.
+def second_open_serves(monkeypatch: pytest.MonkeyPatch, target: Path, agreeing: dict | str) -> list[Path]:
+    """Make every open of `target` after the first serve `agreeing`.
 
-    Returns the list of opens of `target` seen so far, so a test can assert how
-    many there were. Any other path opens normally.
+    A dict is served as JSON and a string as the UTF-8 text it is, which is
+    what an SDF is. Returns the list of opens of `target` seen so far, so a
+    test can assert how many there were. Any other path opens normally.
     """
     real_open = Path.open
     opens: list[Path] = []
+    data = (json.dumps(agreeing) if isinstance(agreeing, dict) else agreeing).encode("utf-8")
 
     def open_then_agree(self: Path, *args, **kwargs):
         if self != target:
@@ -2551,7 +2553,6 @@ def second_open_serves(monkeypatch: pytest.MonkeyPatch, target: Path, agreeing: 
         opens.append(self)
         if len(opens) == 1:
             return real_open(self, *args, **kwargs)
-        data = json.dumps(agreeing).encode("utf-8")
         if "b" in (args[0] if args else kwargs.get("mode", "r")):
             return io.BytesIO(data)
         return io.TextIOWrapper(io.BytesIO(data), encoding="utf-8")
@@ -2690,6 +2691,128 @@ def test_postlayout_unreadable_envelope_is_still_a_finding(
     messages = findings_msg(findings, "postlayout")
     assert f"{path.name}: {unreadable}" in messages, messages
     assert not any("has changed since this record" in msg for msg in messages), messages
+
+
+def current_postlayout_record() -> tuple[Path, dict]:
+    """The standing nominal-corner post-layout record of the committed experiment."""
+    records = (FLOW_DIR / "utmi-top" / "records").glob(f"*-{check_records.NOMINAL_CORNER}.md")
+    path = max(p for p in records if read_meta(p).get("record_kind") == "postlayout-verification")
+    return path, read_meta(path)
+
+
+def test_postlayout_sdf_is_read_once_for_provenance_and_coverage(monkeypatch: pytest.MonkeyPatch):
+    """The SDF's provenance digest and the clock coverage come from one read (issue #703).
+
+    A second open would serve an SDF agreeing with the edited record, so the
+    lint flags the disagreement only if the coverage is re-derived from the
+    bytes the digest was taken from.
+    """
+    path, meta = current_postlayout_record()
+    entry = check_records.artifact_entry(meta, "usb_utmi_top.sdf")
+    wrong_hash = "sha256:" + "0" * 64
+    meta["provenance"]["artifacts"].extend([entry.copy(), {**entry, "content_hash": wrong_hash}])
+    target = check_records.REPO_ROOT / entry["path"]
+    coverage = meta["stages"]["functional_verification"]["clock_domain_coverage"]
+    unannotated = coverage["unannotated_instances"]
+    assert unannotated, "the committed SDF names every instance; nothing for a replacement to add"
+    # An SDF that also names the instances the committed one leaves out (the
+    # constant-binds, which carry no timing arc) agrees with a record counting them.
+    agreeing = target.read_text(encoding="utf-8") + "".join(
+        f"(CELL (INSTANCE \\{u['instance'].replace('/', '\\/')}))\n" for u in unannotated
+    )
+    annotated = coverage["annotated_instances"]
+    coverage["annotated_instances"] += len(unannotated)
+    opens = second_open_serves(monkeypatch, target, agreeing)
+    findings = check_records.Findings()
+    by_filename = {p.name: read_meta(p) for p in path.parent.glob("*.md")}
+    check_records.check_postlayout(meta, path, findings, by_filename=by_filename)
+    messages = findings_msg(findings, "postlayout")
+    assert len(opens) == 1, f"the lint opened {entry['path']} {len(opens)} time(s)"
+    assert [msg for msg in messages if "has changed since this record" in msg] == [
+        (
+            f"{path.name}: provenance artifact {entry['path']} has changed since this record was "
+            f"written (recorded {wrong_hash}, now {entry['content_hash']}) -- the record is stale; "
+            "re-run the flow and mint a new record"
+        )
+    ]
+    assert [msg for msg in messages if "clock_domain_coverage" in msg] == [
+        (
+            f"{path.name}: clock_domain_coverage instance counts are "
+            f"{coverage['annotated_instances']}/{coverage['instances']} but the committed files give "
+            f"{annotated}/{coverage['instances']}"
+        )
+    ]
+
+
+def test_postlayout_missing_sdf_keeps_both_diagnostics(monkeypatch: pytest.MonkeyPatch):
+    """A gone SDF is still a vanished artifact and a coverage that cannot be re-derived."""
+    path, meta = current_postlayout_record()
+    target = check_records.REPO_ROOT / "layout/usb_utmi_top.sdf"
+    real_exists, real_is_file, real_open = Path.exists, Path.is_file, Path.open
+
+    def refuse(self: Path, *args, **kwargs):
+        if self == target:
+            raise AssertionError(f"the lint opened {self}")
+        return real_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "exists", lambda self: False if self == target else real_exists(self))
+    monkeypatch.setattr(Path, "is_file", lambda self: False if self == target else real_is_file(self))
+    monkeypatch.setattr(Path, "open", refuse)
+    findings = check_records.Findings()
+    by_filename = {p.name: read_meta(p) for p in path.parent.glob("*.md")}
+    check_records.check_postlayout(meta, path, findings, by_filename=by_filename)
+    messages = findings_msg(findings, "postlayout")
+    assert (
+        f"{path.name}: provenance artifact layout/usb_utmi_top.sdf no longer exists -- "
+        "the record cites a file that is gone"
+    ) in messages, messages
+    assert (
+        f"{path.name}: cannot re-derive clock_domain_coverage -- layout/usb_utmi_top.asbuilt.v "
+        "or layout/usb_utmi_top.sdf is missing"
+    ) in messages, messages
+
+
+def test_postlayout_stale_sdf_fails_a_standing_record_on_hash_and_coverage(monkeypatch: pytest.MonkeyPatch):
+    """A standing record's replaced SDF is a stale artifact, and the coverage
+    re-derives from those same replaced bytes (not from what the record says)."""
+    from postlayout_verify_utmi_top import clock_domain_coverage
+
+    path, meta = current_postlayout_record()
+    entry = check_records.artifact_entry(meta, "usb_utmi_top.sdf")
+    target = check_records.REPO_ROOT / entry["path"]
+    stale = "(DELAYFILE)\n"
+    real_open = Path.open
+
+    def serve_stale(self: Path, *args, **kwargs):
+        if self != target:
+            return real_open(self, *args, **kwargs)
+        data = io.BytesIO(stale.encode("utf-8"))
+        if "b" in (args[0] if args else kwargs.get("mode", "r")):
+            return data
+        return io.TextIOWrapper(data, encoding="utf-8")
+
+    monkeypatch.setattr(Path, "open", serve_stale)
+    findings = check_records.Findings()
+    by_filename = {p.name: read_meta(p) for p in path.parent.glob("*.md")}
+    check_records.check_postlayout(meta, path, findings, by_filename=by_filename)
+    messages = findings_msg(findings, "postlayout")
+    coverage = meta["stages"]["functional_verification"]["clock_domain_coverage"]
+    netlist = (check_records.REPO_ROOT / "layout/usb_utmi_top.asbuilt.v").read_text(encoding="utf-8")
+    derived = clock_domain_coverage(netlist, stale)
+    assert (
+        f"{path.name}: provenance artifact layout/usb_utmi_top.sdf has changed since this record "
+        f"was written (recorded {entry['content_hash']}, now {sha256_bytes(stale.encode('utf-8'))}) "
+        "-- the record is stale; re-run the flow and mint a new record"
+    ) in messages, messages
+    assert (
+        f"{path.name}: clock_domain_coverage.clock_domains is {coverage['clock_domains']} but the "
+        f"committed netlist and SDF give {derived['clock_domains']}"
+    ) in messages, messages
+    assert (
+        f"{path.name}: clock_domain_coverage instance counts are "
+        f"{coverage['annotated_instances']}/{coverage['instances']} but the committed files give "
+        f"{derived['annotated_instances']}/{derived['instances']}"
+    ) in messages, messages
 
 
 def test_physical_falsely_passing_unconstrained_timing_fails(phys_sandbox: Path):
