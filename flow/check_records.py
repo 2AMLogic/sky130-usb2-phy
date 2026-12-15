@@ -2314,16 +2314,33 @@ def load_report(meta: dict, name: str, kept: dict[str, bytes]):
 def retained_text(rel: str, path: Path, kept: dict[str, bytes]) -> str:
     """`path.read_text(encoding="utf-8")` over the bytes retained for `rel`.
 
-    When `check_hashed_entries` read `rel` whole into `kept`, the text is
-    decoded from those very bytes -- the ones the provenance digest was taken
-    from, universal newlines and all -- so a caller that parses the file never
-    sees a second read. Only when the hash loop never opened that path (the
-    record does not cite it, or the file is gone) does this read the file.
+    When `check_hashed_entries` or `retain_pinned_bytes` read `rel` whole
+    into `kept`, the text is decoded from those very bytes -- the ones the
+    provenance digest was taken from, universal newlines and all -- so a
+    caller that parses the file never sees a second read. Only when no hash
+    check opened that path (the record does not cite it, or the file is gone)
+    does this read the file.
     """
     if rel not in kept:
         return path.read_text(encoding="utf-8")
     with io.TextIOWrapper(io.BytesIO(kept[rel]), encoding="utf-8") as handle:
         return handle.read()
+
+
+def retain_pinned_bytes(rel: str, path: Path, pinned: str, kept: dict[str, bytes]) -> bool:
+    """Read `path` once and retain its bytes as `kept[rel]` while they hash to `pinned`.
+
+    The historical netlist guard of a superseded post-layout record, whose
+    freshness pass retained nothing: the digest is taken from the bytes read
+    and, when it is the record's pin, those same bytes are handed back for
+    `retained_text`, so the coverage is never decoded from a second read
+    (issue #716). A replaced file is neither retained nor a finding.
+    """
+    data = path.read_bytes()
+    if "sha256:" + hashlib.sha256(data).hexdigest() != pinned:
+        return False
+    kept[rel] = data
+    return True
 
 
 def _erc_lists(report: dict) -> tuple[list, list, list]:
@@ -2709,11 +2726,11 @@ def check_postlayout(
     same: the coverage below is re-derived from the bytes its artifact digest
     came from, never from a second read (issue #703). So is the as-built
     netlist: the coverage is decoded from the bytes the freshness pass
-    digested for this record, which `retained` hands over (issue #709). Only a
-    netlist freshness did not retain -- the record does not cite it, or the
-    record is superseded, which freshness skips -- is read from disk, and for
-    a superseded record only behind the coverage guard below. Beyond that it
-    refuses:
+    digested for this record, which `retained` hands over (issue #709) -- or,
+    for a superseded record, which freshness skips, from the one read the
+    coverage guard below takes its digest from (issue #716). Only a netlist
+    no hash check read -- a standing record that does not cite it -- is read
+    from disk. Beyond that it refuses:
 
     - a record that declines the design claim, names another top, or hashes a
       GDS, DEF or as-built netlist that is not what the `physical` record it
@@ -3008,17 +3025,19 @@ def check_postlayout(
             findings.add(tag, f"{name}: SDF annotation covers {counts.get('annotated_registers')} of {counts.get('registers')} register(s) of {port}")
     if set(domains) != set(PHYSICAL_CLOCK_DOMAINS):
         findings.add(tag, f"{name}: clock_domain_coverage must cover both {PHYSICAL_CLOCK_DOMAINS}")
-    netlist_path = REPO_ROOT / PHYSICAL_LAYOUT_COPIES[2]
+    netlist_rel = PHYSICAL_LAYOUT_COPIES[2]
+    netlist_path = REPO_ROOT / netlist_rel
     sdf_path = REPO_ROOT / sdf_rel
     if not (netlist_path.is_file() and sdf_path.is_file()):
-        findings.add(tag, f"{name}: cannot re-derive clock_domain_coverage -- {PHYSICAL_LAYOUT_COPIES[2]} or {sdf_rel} is missing")
+        findings.add(tag, f"{name}: cannot re-derive clock_domain_coverage -- {netlist_rel} or {sdf_rel} is missing")
     elif sdf_rel not in replaced and (
-        not is_superseded or sha256_file(netlist_path) == hashed.get(PHYSICAL_LAYOUT_COPIES[2])
+        not is_superseded
+        or retain_pinned_bytes(netlist_rel, netlist_path, hashed.get(netlist_rel), kept)
     ):
         # Re-derive coverage only from the bytes this run actually used.
         try:
             derived = clock_domain_coverage(
-                retained_text(PHYSICAL_LAYOUT_COPIES[2], netlist_path, kept),
+                retained_text(netlist_rel, netlist_path, kept),
                 retained_text(sdf_rel, sdf_path, kept),
             )
         except Exception as exc:  # the driver's StageError: an unattributable clock net

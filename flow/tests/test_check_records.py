@@ -3419,8 +3419,10 @@ def test_superseded_postlayout_record_with_replaced_layout_inputs_skips_coverage
     """The supersession guard stands, and freshness retains nothing for a superseded record.
 
     Treated as superseded, the current record's replaced SDF or netlist is
-    neither flagged nor re-derived. With its layout inputs intact, the coverage
-    is re-derived from the netlist on disk: nothing was retained for it.
+    neither flagged nor re-derived. With its layout inputs intact, the
+    coverage is re-derived from the netlist's one read -- the historical
+    guard's -- since freshness retained nothing for it: a second open would
+    serve a netlist agreeing with the edited record (issue #716).
     """
     path, meta = current_postlayout_record()
     coverage = meta["stages"]["functional_verification"]["clock_domain_coverage"]
@@ -3439,9 +3441,11 @@ def test_superseded_postlayout_record_with_replaced_layout_inputs_skips_coverage
         mode = args[0] if args else kwargs.get("mode", "r")
         if self == netlist_path:
             opens.append(mode)
-        if self not in served:
+        # Intact inputs: a second read of the netlist sees a replaced file.
+        text = REPLACEMENT_NETLIST if self == netlist_path and len(opens) > 1 else served.get(self)
+        if text is None:
             return real_open(self, *args, **kwargs)
-        data = io.BytesIO(served[self].encode("utf-8"))
+        data = io.BytesIO(text.encode("utf-8"))
         return data if "b" in mode else io.TextIOWrapper(data, encoding="utf-8")
 
     monkeypatch.setattr(Path, "open", open_served)
@@ -3459,6 +3463,7 @@ def test_superseded_postlayout_record_with_replaced_layout_inputs_skips_coverage
     assert retained == {}
     assert not any("has changed since this record" in msg for _, msg in reported), reported
     if replaced is None:
+        assert opens == ["rb"], opens
         assert [f for f in reported if "clock_domain_coverage" in f[1]] == expected, reported
     else:
         assert opens == (["rb"] if replaced == "netlist" else []), opens
