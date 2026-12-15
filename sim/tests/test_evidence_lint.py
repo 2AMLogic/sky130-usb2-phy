@@ -336,6 +336,38 @@ def test_the_corner_caller_checks_on_past_a_digest_finding(committed, repo):
         f"{EXP.name}: {DIGEST_FINDING}", f"{EXP.name}: {PASS_RID}: record Status PASS != evidence.json status FAIL"]
 
 
+# ---- one read per record (#723) -------------------------------------------------------------------
+
+RECORD_TEXT = ("# x -- 20261114-130000-abc1234\n\n- **Record ID**: 20261114-130000-abc1234\n- **Status**: PASS\n\n"
+               "| name | size | sha256 |\n|---|---|---|\n")
+
+
+def test_the_header_check_hands_back_the_text_it_parsed(tmp_path, monkeypatch):
+    """`check_record_header` returns the Markdown it parsed the fields from, read once, and a file
+    whose name is not a record id is reported without being read."""
+    records = tmp_path / "records"
+    records.mkdir()
+    rec = records / "20261114-130000-abc1234.md"
+    rec.write_text(RECORD_TEXT)
+    readme = records / "README.md"
+    readme.write_text("not a record\n")
+    opened = track_opens(monkeypatch, {rec, readme})
+    fields = {"Record ID": "20261114-130000-abc1234", "Status": "PASS"}
+    assert lint.check_record_header(rec, records, ("Record ID",)) == (fields, RECORD_TEXT, [])
+    assert lint.check_record_header(readme, records, ("Record ID",)) == (
+        None, None, ["README.md: not a <YYYYMMDD>-<HHMMSS>-<sha> record id"])
+    assert opened == [rec]
+
+
+def test_each_committed_record_is_read_once(monkeypatch):
+    """`lint_all` opens no committed record twice -- the corner and the mismatch experiments'
+    stored records alike -- where the header check and the Stored evidence table check each
+    read the file."""
+    opened = track_opens(monkeypatch, SIM.glob("*/records/*.md"))
+    assert lint.lint_all(SIM) == []
+    assert opened and len(opened) == len(set(opened))
+
+
 # ---- one parse per frozen matrix (#665) -----------------------------------------------------------
 
 def frozen_matrices(sim=SIM):

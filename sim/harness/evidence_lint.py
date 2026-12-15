@@ -11,7 +11,9 @@ unique tuples (45 for the original matrix, 225 for the approved resistor-set mat
 frozen matrix must equal an approved configuration), each simulated successfully with
 finite measurements inside the testbench bounds, a batch job id, and a request that is the sky130 matrix
 (no gf180 path / `typical` / 125 C / +-10 % supply). Each record's frozen matrix is loaded once:
-the PDK pin check of every record and this re-derivation share the one validated matrix.
+the PDK pin check of every record and this re-derivation share the one validated matrix. Each
+record is read once: its header check and, for a record citing stored evidence, its Stored
+evidence table check share the one read.
 
 Append-only is enforced against an explicit base ref (`--base-ref`, CI passes
 FLOW_LINT_BASE_REF): any added file under records/, netlist-snapshots/ or
@@ -219,7 +221,7 @@ def lint_experiment(exp_dir: Path) -> list[str]:
     for rec in sorted(records.glob("*.md")) if records.is_dir() else []:
         rid = rec.stem
         rids.add(rid)
-        fields, errs = check_record_header(rec, records, REQUIRED_FIELDS)
+        fields, text, errs = check_record_header(rec, records, REQUIRED_FIELDS)
         problems += errs
         if fields is None:
             continue
@@ -230,7 +232,7 @@ def lint_experiment(exp_dir: Path) -> list[str]:
         if MANIFEST_CITE_RE.search(fields.get("Links", "")):
             # bytes live in the artifact store: the raw envelope cannot be re-derived here
             # (klt artifact get/verify does that); check the citation and that no copy is committed
-            problems += check_stored_summary(rec.read_text(), rid, exp_dir.parent.parent)
+            problems += check_stored_summary(text, rid, exp_dir.parent.parent)
             if cdir.exists():
                 problems.append(f"{rid}: corners/{rid}/ is committed but the record cites stored evidence")
             continue

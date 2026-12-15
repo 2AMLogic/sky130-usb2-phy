@@ -490,3 +490,38 @@ def test_stored_table_matching_only_a_citation_outside_links_is_rejected(tree4, 
     assert opened == [mp], opened
     assert any(f"{rid}: Stored evidence table lacks manifest object(s)" in p for p in problems), problems
     assert any(f"{rid}: Stored evidence table lists object(s) not in the manifest" in p for p in problems), problems
+
+
+# ---- one read per record (#723) ------------------------------------------------------------------
+
+@pytest.fixture
+def corner_scoped(tree4, monkeypatch):
+    """A corner-scoped stored record minted into `tree4` as `(experiment, record path)`; it lints clean."""
+    spec, rid, work, campaigns = graded(tree4, monkeypatch, spec4(), ["tt"], "20261114-130000-abc1234")
+    status = mm._grade_and_record(spec, tree4, work, rid, datetime.datetime.now(), "klt", ENV,
+                                  campaigns, [], True, "", None, [spec["corners"][0]])
+    assert status == 0
+    return tree4, tree4 / "records" / f"{rid}.md"
+
+
+def test_a_stored_record_is_read_once(corner_scoped, monkeypatch):
+    """`lint_experiment` opens a stored record once: the header check and the Stored evidence
+    table check read the same text, where the table check reopened the file the header had just
+    parsed."""
+    exp, rec = corner_scoped
+    opened = track_opens(monkeypatch, {rec})
+    assert ml.lint_experiment(exp) == []
+    assert opened == [rec]
+
+
+def test_a_record_replaced_after_its_first_read_cannot_supply_the_table(corner_scoped, monkeypatch):
+    """The header fields and the table come from the same read. Parsed from one read and taken
+    from another, a record replaced in between had the manifest its Links cites resolved from
+    one version and its table checked against the replacement's."""
+    exp, rec = corner_scoped
+    other = [entry(f"x-mismatch/{RID}/evidence.json"), entry(f"x-mismatch/{RID}/mc.json", b"another run")]
+    head, _, tail = rec.read_text().partition("## Stored evidence\n")
+    _, _, rest = tail.partition("\nFetch with")
+    opened = track_opens(monkeypatch, {rec}, (head + "\n".join(es.stored_table(other)) + "\n" + rest).encode())
+    assert ml.lint_experiment(exp) == []
+    assert opened == [rec]

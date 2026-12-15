@@ -63,13 +63,16 @@ def parse_fields(text: str) -> dict[str, str]:
 def check_record_header(rec: Path, records_dir: Path, required_fields: tuple[str, ...]):
     """Validate a record's id, required fields, Record ID == filename, Status and Supersedes.
 
-    Returns `(fields, problems)`; `fields` is None when the filename is not a record id
-    (nothing further can be checked)."""
+    Returns `(fields, text, problems)`: `text` is the record's Markdown as read for `fields`, so a
+    caller's stored-evidence check sees the table of the same version of the record as the header.
+    `fields` and `text` are None when the filename is not a record id (nothing is read and
+    nothing further can be checked)."""
     rid = rec.stem
     if not RECORD_ID_RE.match(rid):
-        return None, [f"{rec.name}: not a <YYYYMMDD>-<HHMMSS>-<sha> record id"]
+        return None, None, [f"{rec.name}: not a <YYYYMMDD>-<HHMMSS>-<sha> record id"]
     problems: list[str] = []
-    fields = parse_fields(rec.read_text())
+    text = rec.read_text()
+    fields = parse_fields(text)
     for f in required_fields:
         if not fields.get(f):
             problems.append(f"{rid}: required field {f!r} missing or empty")
@@ -82,4 +85,4 @@ def check_record_header(rec: Path, records_dir: Path, required_fields: tuple[str
         ref = re.search(r"\d{8}-\d{6}-[0-9a-f]{7,40}", sup)
         if not ref or not (records_dir / f"{ref.group(0)}.md").is_file():
             problems.append(f"{rid}: Supersedes names a record that does not exist")
-    return fields, problems
+    return fields, text, problems
