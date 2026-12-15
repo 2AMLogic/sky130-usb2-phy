@@ -26,6 +26,7 @@ import os
 import shutil
 import subprocess
 import sys
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -2322,6 +2323,293 @@ def test_analog_report_is_read_once_for_provenance_and_verdict(
 
 
 # --------------------------------------------------------------------------
+# Rules 4 and 9f -- the PDK pin file is read once per lint (issue #714)
+#
+# Every analog layout record cites `sim/pdk-pins.json`, which rule 4 hashes
+# and rule 9f parses. `main` reads it once, on demand, and hands the snapshot
+# to both rules, so a pin file replaced mid-lint cannot satisfy one check and
+# betray the other -- and a lint that cites it nowhere never opens it.
+# --------------------------------------------------------------------------
+PIN_REL = "sim/pdk-pins.json"  # the path every analog record cites
+ANALOG_EXPERIMENTS = ("analog-layout-differential_driver", "analog-layout-differential_receiver")
+STALE_TAIL = " -- the record is stale; re-run the flow and mint a new record"
+
+
+@pytest.fixture
+def multi_analog_sandbox(sandbox: Path) -> Path:
+    """The `sandbox` plus two committed analog layout experiments."""
+    for experiment in ANALOG_EXPERIMENTS:
+        shutil.copytree(FLOW_DIR / experiment / "records", sandbox / experiment / "records")
+    return sandbox
+
+
+def analog_record_names(sandbox: Path, standing: bool) -> set[str]:
+    """File names of the analog records under `sandbox` that stand, or that are superseded."""
+    names: set[str] = set()
+    for records_dir in sorted(sandbox.glob("analog-layout-*/records")):
+        paths = sorted(records_dir.glob("*.md"))
+        superseded = check_records.superseded_record_ids([read_meta(p) for p in paths])
+        names.update(p.name for p in paths if (p.stem not in superseded) == standing)
+    return names
+
+
+def pin_document(current: str, retired: list[dict] = ()) -> bytes:
+    """A pin document accepting `current` and each of `retired`, as file bytes."""
+    return json.dumps(
+        {"current": {"open_pdks_commit": current}, "retired": list(retired)}
+    ).encode("utf-8")
+
+
+def serve_pdk_pins(
+    monkeypatch: pytest.MonkeyPatch, served: dict[str, bytes | None]
+) -> list[str]:
+    """Make every open of the PDK pin file read `served["now"]`; return the opens.
+
+    Each open's mode is appended, so a test can assert how many there were.
+    `None` in `served["now"]` is a file that is gone: opening it raises
+    `FileNotFoundError` and the path does not exist. If provided,
+    `served["after_first_open"]` becomes the file's state after its first open.
+    Changing `served["now"]` between two lints gives each lint its own file.
+    """
+    target = check_records.ANALOG_PDK_PINS
+    real_open, real_exists = Path.open, Path.exists
+    opens: list[str] = []
+
+    def serving_open(self: Path, *args, **kwargs):
+        if self != target:
+            return real_open(self, *args, **kwargs)
+        mode = args[0] if args else kwargs.get("mode", "r")
+        opens.append(mode)
+        data = served["now"]
+        if len(opens) == 1 and "after_first_open" in served:
+            served["now"] = served["after_first_open"]
+        if data is None:
+            raise FileNotFoundError(f"{self} is gone")
+        if "b" in mode:
+            return io.BytesIO(data)
+        return io.TextIOWrapper(io.BytesIO(data), encoding="utf-8")
+
+    def serving_exists(self: Path, *args, **kwargs):
+        if self == target:
+            return served["now"] is not None
+        return real_exists(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", serving_open)
+    monkeypatch.setattr(Path, "exists", serving_exists)
+    return opens
+
+
+@pytest.mark.parametrize("file_removed", [False, True], ids=["replaced", "removed"])
+def test_pdk_pin_file_is_read_once_per_lint(
+    multi_analog_sandbox: Path, monkeypatch: pytest.MonkeyPatch, file_removed: bool
+):
+    """One open of `sim/pdk-pins.json` serves rules 4 and 9f for every record.
+
+    The one open serves a pin file whose current commit is nobody's. On a
+    second open the file is gone or serves the committed bytes. A record
+    is flagged only if the freshness digest and the revision verdict both come
+    from the first read -- and the superseded records, exempt from freshness,
+    still get the date-sensitive revision check.
+    """
+    first_bytes = pin_document("0" * 40)
+    replacement = None if file_removed else check_records.ANALOG_PDK_PINS.read_bytes()
+    opens = serve_pdk_pins(monkeypatch, {"now": first_bytes, "after_first_open": replacement})
+
+    code, findings = run_lint(multi_analog_sandbox)
+
+    assert code == 1
+    assert opens == ["rb"], f"the lint opened the pin file {len(opens)} time(s)"
+    revisions = [m for tag, m in findings.items if "is not a pin" in m]
+    stale = findings_msg(findings, "freshness")
+    assert {m.split(":")[0] for m in revisions} == analog_record_names(
+        multi_analog_sandbox, standing=False
+    ) | analog_record_names(multi_analog_sandbox, standing=True)
+    assert {m.split(":")[0] for m in stale} == analog_record_names(
+        multi_analog_sandbox, standing=True
+    )
+    first_read = sha256_bytes(first_bytes)
+    assert all(
+        f"provenance input {PIN_REL} has changed since this record was written (recorded " in m
+        and f", now {first_read}){STALE_TAIL}" in m
+        for m in stale
+    ), stale
+    assert len(findings.items) == len(revisions) + len(stale), findings.items
+
+
+def test_each_lint_reads_the_pdk_pin_file_for_itself(
+    multi_analog_sandbox: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """The snapshot lives one lint: the next lint in the same process reads again.
+
+    Nothing may survive on the module between `main` calls, or one lint's pin
+    document would judge every later one.
+    """
+    real = check_records.ANALOG_PDK_PINS.read_bytes()
+    served = {"now": pin_document("0" * 40)}
+    opens = serve_pdk_pins(monkeypatch, served)
+
+    assert run_lint(multi_analog_sandbox)[0] == 1
+    served["now"] = real
+    code, findings = run_lint(multi_analog_sandbox)
+
+    assert code == 0, findings.items
+    assert opens == ["rb", "rb"]
+
+
+def test_digital_only_lint_never_opens_the_pdk_pin_file(sandbox: Path, monkeypatch):
+    """On demand means absent: no analog record, no citation, no open."""
+    opens = serve_pdk_pins(monkeypatch, {"now": pin_document("0" * 40)})
+    assert not any(
+        PIN_REL in p.read_text(encoding="utf-8") for p in sandbox.rglob("*.md")
+    ), "the sandbox must not cite the pin file for this test to mean anything"
+
+    code, findings = run_lint(sandbox)
+
+    assert code == 0, findings.items
+    assert opens == []
+
+
+@pytest.mark.parametrize("file_appears", [False, True], ids=["absent", "appears"])
+def test_missing_pdk_pin_file_fails_standing_records_only(
+    analog_sandbox: Path, monkeypatch: pytest.MonkeyPatch, file_appears: bool
+):
+    """A gone pin file is still reported -- by rule 4, for standing records.
+
+    Rule 9f has nothing to judge by and stays quiet, as it did before the
+    snapshot; a superseded record keeps its freshness exemption.
+    """
+    replacement = check_records.ANALOG_PDK_PINS.read_bytes() if file_appears else None
+    opens = serve_pdk_pins(monkeypatch, {"now": None, "after_first_open": replacement})
+
+    code, findings = run_lint(analog_sandbox)
+
+    assert code == 1
+    assert opens == ["rb"], "a missing file, too, is attempted at most once"
+    assert findings_msg(findings, "analog-layout") == []
+    stale = findings_msg(findings, "freshness")
+    assert {m.split(":")[0] for m in stale} == analog_record_names(analog_sandbox, standing=True)
+    assert all(f"provenance input {PIN_REL} no longer exists -- " in m for m in stale), stale
+    assert len(findings.items) == len(stale), findings.items
+
+
+def test_changed_pdk_pin_digest_fails_freshness_and_not_the_revision_verdict(
+    analog_sandbox: Path, tmp_path: Path
+):
+    """A shared read is not a shared verdict: rule 4 judges the bytes, 9f the document.
+
+    Re-indented, the pin document still accepts every record's commit while
+    its digest matches none: a standing record goes stale, a superseded one
+    keeps its exemption, and neither is a revision finding.
+    """
+    path = sorted((analog_sandbox / ANALOG_EXPERIMENT / "records").glob("*.md"))[-1]
+    meta = read_meta(path)
+    real = check_records.ANALOG_PDK_PINS.read_bytes()
+    pin_copy = tmp_path / "pdk-pins.json"
+    pin_copy.write_bytes(json.dumps(json.loads(real), indent=4).encode("utf-8"))
+    pins = check_records.PdkPinSnapshot(pin_copy)
+    recorded = next(e["content_hash"] for e in meta["provenance"]["inputs"] if e["path"] == PIN_REL)
+    assert pins.digest != recorded and pins.document == json.loads(real)
+
+    def verdicts(superseded: set[str]) -> list[tuple[str, str]]:
+        findings = check_records.Findings()
+        check_records.check_freshness(meta, path, findings, superseded, pins=pins)
+        check_records.check_analog_layout(meta, path, findings, superseded, pins)
+        return findings.items
+
+    assert verdicts(set()) == [(
+        "freshness",
+        f"{path.name}: provenance input {PIN_REL} has changed since this record was written "
+        f"(recorded {recorded}, now {pins.digest}){STALE_TAIL}",
+    )]
+    assert verdicts({meta["record_id"]}) == []
+
+
+def test_retired_pdk_pin_is_accepted_only_through_its_records_through(
+    analog_sandbox: Path, tmp_path: Path
+):
+    """Rule 9f keeps the pin dates: a retired commit passes through its last day only."""
+    path = sorted((analog_sandbox / ANALOG_EXPERIMENT / "records").glob("*.md"))[-1]
+    meta = read_meta(path)
+    day = date.fromisoformat(meta["record_id"][:8])
+    through, after = ((day + timedelta(days=n)).strftime("%Y%m%d") for n in (0, 1))
+    retired = "c" * 40
+    pin_copy = tmp_path / "pdk-pins.json"
+    pin_copy.write_bytes(
+        pin_document("0" * 40, [{"open_pdks_commit": retired, "records_through": through}])
+    )
+    pins = check_records.PdkPinSnapshot(pin_copy)
+
+    def revision_findings(commit: str, day_: str) -> list[str]:
+        edited = copy.deepcopy(meta)
+        edited["record_id"] = day_ + meta["record_id"][8:]
+        edited["provenance"]["pdk"]["open_pdks_commit"] = commit
+        findings = check_records.Findings()
+        check_records.check_analog_layout(edited, path, findings, superseded=set(), pins=pins)
+        return [m for m in findings_msg(findings, "analog-layout") if "is not a pin" in m]
+
+    refused = [
+        f"{path.name}: provenance.pdk.open_pdks_commit {retired} is not a pin {PIN_REL} accepts "
+        "for this record's date (the decks and models must match the pinned PDK)"
+    ]
+    assert revision_findings(retired, through) == []
+    assert revision_findings(retired, after) == refused
+    assert revision_findings("0" * 40, after) == []
+
+
+@pytest.mark.parametrize("data", [b"{not json", b"[]", b"null", b'"current"', b"\xff"])
+def test_pdk_pin_file_that_is_not_a_json_object_is_a_finding_not_a_crash(
+    analog_sandbox: Path, tmp_path: Path, data: bytes
+):
+    """The revision check cannot judge by a document that is not an object.
+
+    The lint used to crash on such a file; it now reports, per record, the
+    commit it could not check.
+    """
+    path = sorted((analog_sandbox / ANALOG_EXPERIMENT / "records").glob("*.md"))[-1]
+    meta = read_meta(path)
+    pin_copy = tmp_path / "pdk-pins.json"
+    pin_copy.write_bytes(data)
+
+    findings = check_records.Findings()
+    check_records.check_analog_layout(
+        meta, path, findings, superseded=set(), pins=check_records.PdkPinSnapshot(pin_copy)
+    )
+
+    commit = meta["provenance"]["pdk"]["open_pdks_commit"]
+    assert findings_msg(findings, "analog-layout") == [
+        f"{path.name}: {PIN_REL} is not a JSON object, so provenance.pdk.open_pdks_commit "
+        f"{commit} cannot be checked against a pin"
+    ]
+
+
+@pytest.mark.parametrize("data", [pin_document("0" * 40), b"\xff"], ids=["json", "invalid-utf8"])
+def test_equivalent_pin_citations_in_digital_records_share_the_snapshot(
+    sandbox: Path, monkeypatch: pytest.MonkeyPatch, data: bytes
+):
+    """Freshness uses the digest for equivalent paths even if decoding fails."""
+    path = standing_record(sandbox)
+    meta = read_meta(path)
+    recorded = sha256_bytes(check_records.ANALOG_PDK_PINS.read_bytes())
+    replacement = check_records.ANALOG_PDK_PINS.read_bytes()
+    opens = serve_pdk_pins(monkeypatch, {"now": data, "after_first_open": replacement})
+    pins = check_records.PdkPinSnapshot()
+    inputs = meta["provenance"]["inputs"]
+    citations = (PIN_REL, "./sim/pdk-pins.json", "sim//pdk-pins.json")
+    inputs.extend({"path": rel, "content_hash": recorded} for rel in citations)
+    findings = check_records.Findings()
+
+    check_records.check_freshness(meta, path, findings, superseded=set(), pins=pins)
+
+    assert opens == ["rb"]
+    digest = sha256_bytes(data)
+    assert findings_msg(findings, "freshness") == [
+        f"{path.name}: provenance input {rel} has changed since this record was written "
+        f"(recorded {recorded}, now {digest}){STALE_TAIL}"
+        for rel in citations
+    ]
+
+
+# --------------------------------------------------------------------------
 # Rule 8f -- a superseding record must disclose a netlist-hash delta
 #
 # `lint_experiment` pairs each record with its `supersedes` target and, when
@@ -2581,10 +2869,10 @@ def test_record_lookup_is_built_once_per_experiment(
         builds.append(active["experiment"])
         return real_by_id(parsed)
 
-    def tracking_lint(flow_dir, experiment, committed, coverage, findings):
+    def tracking_lint(flow_dir, experiment, committed, coverage, findings, **kwargs):
         active["experiment"] = experiment
         linted.append(experiment)
-        return real_lint(flow_dir, experiment, committed, coverage, findings)
+        return real_lint(flow_dir, experiment, committed, coverage, findings, **kwargs)
 
     monkeypatch.setattr(check_records, "record_metadata_by_id", counting_by_id)
     monkeypatch.setattr(check_records, "lint_experiment", tracking_lint)
