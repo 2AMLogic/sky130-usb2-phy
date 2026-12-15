@@ -1335,6 +1335,168 @@ def test_empty_object_record_meta_stays_on_the_field_validation_path(sandbox: Pa
 
 
 # --------------------------------------------------------------------------
+# Issue #701: a scalar record-meta field of the wrong JSON type
+#
+# #692 guards the block's root, and the nested-container pass of #693 is
+# deliberately not extended to leaf types. The scalar leaves between them
+# reached the checks unchecked: `record_kind` was hashed by a set-membership
+# test (`check_required_fields`) and, when truthy, by the duplicate-tip key
+# (`find_chain_anomalies`, which runs before the per-record loop);
+# `corner_matrix.committed` was sorted. A list or an object in either place
+# killed the lint with a traceback before the report printed. Each is now one
+# finding naming the record and the field, and the rest of the report still
+# prints.
+# --------------------------------------------------------------------------
+WRONG_TYPED_KINDS = [
+    ([], "empty-list"),
+    ({}, "empty-object"),
+    (["physical"], "list"),
+    ({"kind": "physical"}, "object"),
+    (5, "number"),
+    (True, "boolean"),
+    (None, "null"),
+]
+
+
+def findings_naming(findings: check_records.Findings, field: str) -> list[tuple[str, str]]:
+    """The findings whose message names `field`. A record that stays in play can
+    draw cascade findings from other checks; the one under test is isolated by
+    the field it names."""
+    return [item for item in findings.items if field in item[1]]
+
+
+@pytest.mark.parametrize(
+    "value", [v for v, _ in WRONG_TYPED_KINDS], ids=[i for _, i in WRONG_TYPED_KINDS]
+)
+def test_record_kind_that_is_not_a_string_is_one_finding(sandbox: Path, value):
+    target = standing_record(sandbox)
+    meta = read_meta(target)
+    assert "record_kind" not in meta, "fixture record is expected to be a full-flow one"
+    meta["record_kind"] = value
+
+    code, findings = edit_and_lint(sandbox, target, meta)
+
+    assert code == 1
+    assert findings_naming(findings, "record_kind") == [
+        ("required-field", f"{target.name}: record_kind must be a string, got {value!r}")
+    ]
+
+
+@pytest.mark.parametrize(
+    "value", [[], {}, ["physical"]], ids=["empty-list", "empty-object", "list"]
+)
+def test_wrong_typed_record_kind_on_a_physical_record_exits_1_without_a_traceback(
+    phys_sandbox: Path, value
+):
+    """The issue's reproduction: `record_kind` broken on a committed `physical`
+    record. `[]` and `{}` reached the set-membership hash; a truthy value
+    reached `find_chain_anomalies` first. Exit 1, the report on stdout, the
+    finding in it, nothing on stderr."""
+    target = nominal_physical_record(phys_sandbox)
+    meta = read_meta(target)
+    assert meta["record_kind"] == "physical"
+    meta["record_kind"] = value
+
+    write_meta(target, meta)
+    rebuild_manifest(target.parent)
+    result = run_cli(phys_sandbox)
+
+    assert result.returncode == 1, result.stderr
+    assert result.stderr == "", result.stderr
+    assert "FAIL -- " in result.stdout, result.stdout
+    expected = f"[required-field]  {target.name}: record_kind must be a string, got {value!r}"
+    assert expected in result.stdout, result.stdout
+
+
+def test_an_unknown_string_record_kind_keeps_its_own_finding(sandbox: Path):
+    """A string that is not a valid kind is the other way to be wrong: it keeps
+    the `is not one of` diagnostic, so the two findings stay distinguishable."""
+    target = standing_record(sandbox)
+    meta = read_meta(target)
+    meta["record_kind"] = "bogus"
+
+    code, findings = edit_and_lint(sandbox, target, meta)
+
+    assert code == 1
+    assert findings_naming(findings, "record_kind") == [
+        (
+            "required-field",
+            f"{target.name}: record_kind 'bogus' is not one of "
+            f"{sorted(check_records.VALID_RECORD_KINDS)} (omit it for a full-flow record)",
+        )
+    ]
+
+
+def test_find_chain_anomalies_buckets_a_non_string_record_kind_with_an_absent_one(
+    tmp_path: Path,
+):
+    """The duplicate-tip key must hash. A truthy `record_kind` used to reach it
+    as-is and raise; `check_required_fields` is the check that reports it."""
+    sha, corner = "beef202", "tt_025C_1v80"
+    wrong_kind = {
+        "record_id": f"20261201-000000-{sha}-{corner}",
+        "supersedes": None,
+        "record_kind": ["physical"],
+    }
+    full_flow = {"record_id": f"20261201-000930-{sha}-{corner}", "supersedes": None}
+
+    messages = check_records.find_chain_anomalies(
+        [(tmp_path / "a.md", wrong_kind), (tmp_path / "b.md", full_flow)]
+    )
+
+    assert len(messages) == 1, messages
+    assert "kind" not in messages[0], messages[0]
+
+
+WRONG_TYPED_COMMITTED = [
+    ([1, "x"], "mixed"),
+    ([{}, {}], "objects"),
+    ([1, 2], "numbers"),
+]
+
+
+@pytest.mark.parametrize(
+    "value", [v for v, _ in WRONG_TYPED_COMMITTED], ids=[i for _, i in WRONG_TYPED_COMMITTED]
+)
+def test_corner_matrix_committed_with_non_string_elements_is_one_finding(
+    sandbox: Path, value
+):
+    """`declared` is compared to `corners.json` by sorting it, so the
+    comparison is skipped and the shape reported instead."""
+    target = standing_record(sandbox)
+    meta = read_meta(target)
+    assert all(isinstance(corner, str) for corner in meta["corner_matrix"]["committed"])
+    meta["corner_matrix"]["committed"] = value
+
+    code, findings = edit_and_lint(sandbox, target, meta)
+
+    assert code == 1
+    assert findings.items == [
+        ("corner-matrix", f"{target.name}: corner_matrix.committed must be a list of strings, got {value!r}")
+    ]
+
+
+@pytest.mark.parametrize("value", [[1, "x"], [{}, {}]], ids=["mixed", "objects"])
+def test_corner_matrix_committed_with_non_string_elements_exits_1_without_a_traceback(
+    sandbox: Path, value
+):
+    """The CLI: the issue's reproduction on the committed full-flow record."""
+    target = standing_record(sandbox)
+    meta = read_meta(target)
+    meta["corner_matrix"]["committed"] = value
+
+    write_meta(target, meta)
+    rebuild_manifest(target.parent)
+    result = run_cli(sandbox)
+
+    assert result.returncode == 1, result.stderr
+    assert result.stderr == "", result.stderr
+    assert "FAIL -- " in result.stdout, result.stdout
+    expected = f"[corner-matrix]  {target.name}: corner_matrix.committed must be a list of strings, got {value!r}"
+    assert expected in result.stdout, result.stdout
+
+
+# --------------------------------------------------------------------------
 # Issue #66: the supply-to-signal correspondence artifact must stay disclosed
 # --------------------------------------------------------------------------
 SUPPLY_NETS = {"VGND", "VPWR", "VPB", "VNB"}
