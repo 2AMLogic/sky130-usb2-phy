@@ -654,6 +654,7 @@ def check_hashed_entries(
     keep=None,
     kept=None,
     observed=None,
+    use_observed_existence=False,
 ) -> set[str]:
     """Verify each `{path, content_hash}` provenance entry against the tree.
 
@@ -668,15 +669,16 @@ def check_hashed_entries(
     taken from those bytes and they are handed back as `kept[path]`, so a
     caller that also parses the file compares the very bytes it just verified
     (issues #652 and #686). Each citation of that path is checked against the
-    same digest. `observed` maps a path to a digest the caller has already
-    taken of it -- for this record (issue #705), or of the shared PDK pin file
-    for this whole lint (issue #714): an entry citing that exact path is
-    compared against it and is not hashed again. Every other file keeps
-    streaming through `sha256_file`.
+    same digest. `observed` maps a cited path to its previously read digest
+    (issue #705). With `use_observed_existence`, an observed digest also
+    establishes that the file existed, and an observed `None` means it was
+    missing (issue #714). Other files use a live existence check and stream
+    through `sha256_file` when a digest is needed.
     """
     noun = {"inputs": "input", "artifacts": "artifact"}[field]
     replaced = set()
-    retained_digests: dict[str, str] = dict(observed or {})
+    observed = observed or {}
+    retained_digests: dict[str, str | None] = dict(observed)
     for entry in entries:
         if not isinstance(entry, dict) or "path" not in entry or "content_hash" not in entry:
             findings.add(
@@ -687,14 +689,10 @@ def check_hashed_entries(
             continue
         rel = entry["path"]
         target = REPO_ROOT / rel
-        if not target.exists():
-            findings.add(
-                tag,
-                f"{record_name}: provenance {noun} {rel} no longer exists -- "
-                "the record cites a file that is gone",
-            )
-            continue
-        if rel in retained_digests:
+        has_observed_existence = use_observed_existence and rel in observed
+        if not has_observed_existence and not target.exists():
+            actual = None
+        elif rel in retained_digests:
             actual = retained_digests[rel]
         elif kept is not None and str(rel) in (keep or ()):
             kept[str(rel)] = data = target.read_bytes()
@@ -702,6 +700,13 @@ def check_hashed_entries(
             retained_digests[rel] = actual
         else:
             actual = sha256_file(target)
+        if actual is None:
+            findings.add(
+                tag,
+                f"{record_name}: provenance {noun} {rel} no longer exists -- "
+                "the record cites a file that is gone",
+            )
+            continue
         if actual != entry["content_hash"]:
             if exempt and exempt(rel):
                 replaced.add(rel)
@@ -758,7 +763,6 @@ class PdkPinSnapshot:
 
     def __init__(self, path: Path | None = None) -> None:
         self.path = ANALOG_PDK_PINS if path is None else path
-        self._data: bytes | None = None
         self._digest: str | None = None
         self._document: object = None
         self._read = False
@@ -769,20 +773,19 @@ class PdkPinSnapshot:
             return
         self._read = True
         try:
-            self._data = self.path.read_bytes()
+            data = self.path.read_bytes()
         except FileNotFoundError:
             return
-        self._digest = "sha256:" + hashlib.sha256(self._data).hexdigest()
+        self._digest = "sha256:" + hashlib.sha256(data).hexdigest()
         try:
-            self._document = load_json_bytes(self._data)
-        except json.JSONDecodeError:
+            self._document = load_json_bytes(data)
+        except (UnicodeDecodeError, json.JSONDecodeError):
             self._document = None
 
     @property
     def exists(self) -> bool:
         """The file was there when read."""
-        self._load()
-        return self._data is not None
+        return self.digest is not None
 
     @property
     def digest(self) -> str | None:
@@ -797,19 +800,18 @@ class PdkPinSnapshot:
         self._load()
         return self._document
 
-    def observed(self, entries: list) -> dict[str, str] | None:
-        """`{path: digest}` for `check_hashed_entries` when `entries` cites the
-        pin file.
-
-        `None` when they do not cite it, or it was gone, so the hash loop
-        reads and reports the file exactly as it would without a snapshot.
-        """
-        if not any(
-            isinstance(e, dict) and e.get("path") == ANALOG_PDK_PINS_REL for e in entries
-        ):
-            return None
-        digest = self.digest
-        return None if digest is None else {ANALOG_PDK_PINS_REL: digest}
+    def observed(self, entries: list) -> dict[str, str | None]:
+        """Map each spelling of a pin citation to the first read's result."""
+        pin_path = Path(ANALOG_PDK_PINS_REL)
+        citations = {
+            entry["path"]
+            for entry in entries
+            if isinstance(entry, dict)
+            and "content_hash" in entry
+            and isinstance(entry.get("path"), str)
+            and Path(entry["path"]) == pin_path
+        }
+        return dict.fromkeys(citations, self.digest) if citations else {}
 
 
 def extract_record_meta(text: str, path: Path, findings: Findings):
@@ -1174,8 +1176,8 @@ def check_freshness(
     never a second read (issue #709). A superseded record is not hashed at
     all, so nothing is retained for it.
 
-    `pins` is the invocation's read of the PDK pin file: a citation of it is
-    compared against that one digest rather than hashed again (issue #714).
+    `pins` supplies the invocation's digest or missing-file observation for
+    each citation of the PDK pin file (issue #714).
     """
     if record_is_superseded(meta, superseded):
         return
@@ -1191,6 +1193,7 @@ def check_freshness(
         keep=keep,
         kept=kept,
         observed=(pins if pins is not None else PdkPinSnapshot()).observed(inputs),
+        use_observed_existence=True,
     )
 
 

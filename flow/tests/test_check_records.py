@@ -2360,13 +2360,16 @@ def pin_document(current: str, retired: list[dict] = ()) -> bytes:
     ).encode("utf-8")
 
 
-def serve_pdk_pins(monkeypatch: pytest.MonkeyPatch, served: dict) -> list[str]:
+def serve_pdk_pins(
+    monkeypatch: pytest.MonkeyPatch, served: dict[str, bytes | None]
+) -> list[str]:
     """Make every open of the PDK pin file read `served["now"]`; return the opens.
 
     Each open's mode is appended, so a test can assert how many there were.
     `None` in `served["now"]` is a file that is gone: opening it raises
-    `FileNotFoundError` and the path does not exist. Changing `served["now"]`
-    between two lints gives each lint its own file.
+    `FileNotFoundError` and the path does not exist. If provided,
+    `served["after_first_open"]` becomes the file's state after its first open.
+    Changing `served["now"]` between two lints gives each lint its own file.
     """
     target = check_records.ANALOG_PDK_PINS
     real_open, real_exists = Path.open, Path.exists
@@ -2377,15 +2380,18 @@ def serve_pdk_pins(monkeypatch: pytest.MonkeyPatch, served: dict) -> list[str]:
             return real_open(self, *args, **kwargs)
         mode = args[0] if args else kwargs.get("mode", "r")
         opens.append(mode)
-        if served["now"] is None:
+        data = served["now"]
+        if len(opens) == 1 and "after_first_open" in served:
+            served["now"] = served["after_first_open"]
+        if data is None:
             raise FileNotFoundError(f"{self} is gone")
         if "b" in mode:
-            return io.BytesIO(served["now"])
-        return io.TextIOWrapper(io.BytesIO(served["now"]), encoding="utf-8")
+            return io.BytesIO(data)
+        return io.TextIOWrapper(io.BytesIO(data), encoding="utf-8")
 
     def serving_exists(self: Path, *args, **kwargs):
-        if self == target and served["now"] is None:
-            return False
+        if self == target:
+            return served["now"] is not None
         return real_exists(self, *args, **kwargs)
 
     monkeypatch.setattr(Path, "open", serving_open)
@@ -2393,17 +2399,21 @@ def serve_pdk_pins(monkeypatch: pytest.MonkeyPatch, served: dict) -> list[str]:
     return opens
 
 
-def test_pdk_pin_file_is_read_once_per_lint(multi_analog_sandbox: Path, monkeypatch):
+@pytest.mark.parametrize("file_removed", [False, True], ids=["replaced", "removed"])
+def test_pdk_pin_file_is_read_once_per_lint(
+    multi_analog_sandbox: Path, monkeypatch: pytest.MonkeyPatch, file_removed: bool
+):
     """One open of `sim/pdk-pins.json` serves rules 4 and 9f for every record.
 
-    The one open serves a pin file whose current commit is nobody's; a second
-    would serve the committed one, which every record satisfies. So a record
+    The one open serves a pin file whose current commit is nobody's. On a
+    second open the file is gone or serves the committed bytes. A record
     is flagged only if the freshness digest and the revision verdict both come
     from the first read -- and the superseded records, exempt from freshness,
     still get the date-sensitive revision check.
     """
-    served = {"now": pin_document("0" * 40)}
-    opens = serve_pdk_pins(monkeypatch, served)
+    first_bytes = pin_document("0" * 40)
+    replacement = None if file_removed else check_records.ANALOG_PDK_PINS.read_bytes()
+    opens = serve_pdk_pins(monkeypatch, {"now": first_bytes, "after_first_open": replacement})
 
     code, findings = run_lint(multi_analog_sandbox)
 
@@ -2417,7 +2427,7 @@ def test_pdk_pin_file_is_read_once_per_lint(multi_analog_sandbox: Path, monkeypa
     assert {m.split(":")[0] for m in stale} == analog_record_names(
         multi_analog_sandbox, standing=True
     )
-    first_read = sha256_bytes(served["now"])
+    first_read = sha256_bytes(first_bytes)
     assert all(
         f"provenance input {PIN_REL} has changed since this record was written (recorded " in m
         and f", now {first_read}){STALE_TAIL}" in m
@@ -2459,15 +2469,17 @@ def test_digital_only_lint_never_opens_the_pdk_pin_file(sandbox: Path, monkeypat
     assert opens == []
 
 
+@pytest.mark.parametrize("file_appears", [False, True], ids=["absent", "appears"])
 def test_missing_pdk_pin_file_fails_standing_records_only(
-    analog_sandbox: Path, monkeypatch: pytest.MonkeyPatch
+    analog_sandbox: Path, monkeypatch: pytest.MonkeyPatch, file_appears: bool
 ):
     """A gone pin file is still reported -- by rule 4, for standing records.
 
     Rule 9f has nothing to judge by and stays quiet, as it did before the
     snapshot; a superseded record keeps its freshness exemption.
     """
-    opens = serve_pdk_pins(monkeypatch, {"now": None})
+    replacement = check_records.ANALOG_PDK_PINS.read_bytes() if file_appears else None
+    opens = serve_pdk_pins(monkeypatch, {"now": None, "after_first_open": replacement})
 
     code, findings = run_lint(analog_sandbox)
 
@@ -2544,9 +2556,9 @@ def test_retired_pdk_pin_is_accepted_only_through_its_records_through(
     assert revision_findings("0" * 40, after) == []
 
 
-@pytest.mark.parametrize("text", ["{not json", "[]", "null", '"current"'])
+@pytest.mark.parametrize("data", [b"{not json", b"[]", b"null", b'"current"', b"\xff"])
 def test_pdk_pin_file_that_is_not_a_json_object_is_a_finding_not_a_crash(
-    analog_sandbox: Path, tmp_path: Path, text: str
+    analog_sandbox: Path, tmp_path: Path, data: bytes
 ):
     """The revision check cannot judge by a document that is not an object.
 
@@ -2556,7 +2568,7 @@ def test_pdk_pin_file_that_is_not_a_json_object_is_a_finding_not_a_crash(
     path = sorted((analog_sandbox / ANALOG_EXPERIMENT / "records").glob("*.md"))[-1]
     meta = read_meta(path)
     pin_copy = tmp_path / "pdk-pins.json"
-    pin_copy.write_text(text, encoding="utf-8")
+    pin_copy.write_bytes(data)
 
     findings = check_records.Findings()
     check_records.check_analog_layout(
@@ -2570,24 +2582,30 @@ def test_pdk_pin_file_that_is_not_a_json_object_is_a_finding_not_a_crash(
     ]
 
 
-def test_every_records_citation_of_the_pdk_pin_file_is_judged_by_the_snapshot(
-    sandbox: Path, tmp_path: Path
+@pytest.mark.parametrize("data", [pin_document("0" * 40), b"\xff"], ids=["json", "invalid-utf8"])
+def test_equivalent_pin_citations_in_digital_records_share_the_snapshot(
+    sandbox: Path, monkeypatch: pytest.MonkeyPatch, data: bytes
 ):
-    """Rule 4 covers any record's citation of the file, not only an analog record's."""
+    """Freshness uses the digest for equivalent paths even if decoding fails."""
     path = standing_record(sandbox)
     meta = read_meta(path)
     recorded = sha256_bytes(check_records.ANALOG_PDK_PINS.read_bytes())
-    meta["provenance"]["inputs"].append({"path": PIN_REL, "content_hash": recorded})
-    pin_copy = tmp_path / "pdk-pins.json"
-    pin_copy.write_bytes(pin_document("0" * 40))
-    pins = check_records.PdkPinSnapshot(pin_copy)
-
+    replacement = check_records.ANALOG_PDK_PINS.read_bytes()
+    opens = serve_pdk_pins(monkeypatch, {"now": data, "after_first_open": replacement})
+    pins = check_records.PdkPinSnapshot()
+    inputs = meta["provenance"]["inputs"]
+    citations = (PIN_REL, "./sim/pdk-pins.json", "sim//pdk-pins.json")
+    inputs.extend({"path": rel, "content_hash": recorded} for rel in citations)
     findings = check_records.Findings()
+
     check_records.check_freshness(meta, path, findings, superseded=set(), pins=pins)
 
+    assert opens == ["rb"]
+    digest = sha256_bytes(data)
     assert findings_msg(findings, "freshness") == [
-        f"{path.name}: provenance input {PIN_REL} has changed since this record was written "
-        f"(recorded {recorded}, now {pins.digest}){STALE_TAIL}"
+        f"{path.name}: provenance input {rel} has changed since this record was written "
+        f"(recorded {recorded}, now {digest}){STALE_TAIL}"
+        for rel in citations
     ]
 
 
