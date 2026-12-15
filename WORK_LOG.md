@@ -13,6 +13,21 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-15
 
+- **PR #722**: fix: report wrong-typed scalar record leaves as lint findings
+- **PR #717**: fix: read the PDK pin file once per flow evidence lint
+- **PR #713**: test: gate signoff grader tests on the pinned klt build identity
+- **PR #721**: test: remove the duplicate PEX snapshot writer test
+- **PR #718**: fix: reuse the historical netlist read for post-layout coverage
+- **PR #711**: fix: type-guard record_kind and corner_matrix.committed in the flow record lint
+- **PR #712**: fix: derive post-layout clock coverage from the hashed netlist
+- **Issue #710** (closed): Flow record lint crashes on 15 more wrong-typed scalar leaves (sweep for #701)
+- **Issue #714** (closed): Read the PDK pin file once during flow evidence lint
+- **Issue #706** (closed): signoff grader: T1 item-2 analog row grades unmet, failing a klt-gated test that CI always skips
+- **Issue #719** (closed): Remove the duplicate PEX snapshot writer test
+- **Issue #716** (closed): Read the historical netlist once when linting post-layout clock coverage
+- **Issue #701** (closed): Lint crashes on wrong-shaped scalar record-meta values, not only nested blocks
+- **Issue #709** (closed): Reuse the checked as-built netlist for clock coverage
+
 - **PR #704**: fix: derive post-layout clock coverage from the hashed SDF bytes
 - **PR #708**: fix: share one netlist digest between flow lint rules 8b and 8e
 - **Issue #703** (closed): Reuse the provenance-checked SDF for post-layout clock coverage
