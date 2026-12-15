@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import io
 import json
 import os
 import shutil
@@ -2250,6 +2251,76 @@ def test_physical_timing_number_differing_from_the_envelope_fails(phys_sandbox: 
             node[dotted[-1]] = value
 
         assert findings_msg(mutate_phys(phys_sandbox, set_value), "physical"), dotted
+
+
+@pytest.mark.parametrize(("report", "dotted", "edited"), [
+    ("sta-report.json", ("timing", "worst_slack_ns"), 99.0),
+    ("place-and-route-report.json", ("stages", "place_and_route", "status"), "second read"),
+    ("lvs-report.json", ("stages", "lvs", "status"), "second read"),
+    ("drc-report.json", ("stages", "drc", "status"), "second read"),
+    ("erc-supply-report-usb_utmi_top.json", ("stages", "erc", "erc_status"), "second read"),
+])
+def test_physical_report_is_read_once_for_provenance_and_verdict(
+    phys_sandbox: Path, monkeypatch: pytest.MonkeyPatch, report, dotted, edited
+):
+    """One open per compared report: its provenance digest and the JSON the
+    verdict comparison uses come from the same bytes (issue #652).
+
+    A second open would serve a report agreeing with the edited record, so the
+    lint flags the disagreement only if the comparison reuses the bytes the
+    digest was taken from.
+    """
+    path = nominal_physical_record(phys_sandbox)
+    meta = read_meta(path)
+    target = check_records.REPO_ROOT / check_records.artifact_entry(meta, report)["path"]
+    agreeing = json.loads(target.read_text(encoding="utf-8"))
+    agreeing[dotted[-1]] = edited
+    node = meta
+    for part in dotted[:-1]:
+        node = node[part]
+    node[dotted[-1]] = edited
+    real_open = Path.open
+    opens: list[Path] = []
+
+    def open_then_agree(self: Path, *args, **kwargs):
+        if self != target:
+            return real_open(self, *args, **kwargs)
+        opens.append(self)
+        if len(opens) == 1:
+            return real_open(self, *args, **kwargs)
+        data = json.dumps(agreeing).encode("utf-8")
+        if "b" in (args[0] if args else kwargs.get("mode", "r")):
+            return io.BytesIO(data)
+        return io.TextIOWrapper(io.BytesIO(data), encoding="utf-8")
+
+    monkeypatch.setattr(Path, "open", open_then_agree)
+    findings = check_records.Findings()
+    check_records.check_physical(meta, path, findings)
+    messages = findings_msg(findings, "physical")
+    assert len(opens) == 1, f"the lint opened {report} {len(opens)} time(s)"
+    assert not any("has changed since this record" in msg for msg in messages), messages
+    assert any(".".join(dotted) in msg and report in msg for msg in messages), messages
+
+
+@pytest.mark.parametrize("superseded", [False, True])
+def test_superseded_nominal_record_skips_only_the_replaced_erc_report(superseded):
+    """A superseded nominal record's replaced ERC report is neither flagged nor
+    compared; its own pinned reports still are (issue #652)."""
+    records = (FLOW_DIR / "utmi-top" / "records").glob(f"*-{check_records.NOMINAL_CORNER}.md")
+    path = max(p for p in records if read_meta(p).get("record_kind") == "physical")
+    meta = read_meta(path)
+    erc = Path(check_records.PHYSICAL_ERC_REPORT).name
+    check_records.artifact_entry(meta, erc)["content_hash"] = "sha256:" + "0" * 64
+    meta["stages"]["erc"]["erc_status"] = "edited"
+    meta["stages"]["drc"]["violation_count"] = "edited"
+
+    findings = check_records.Findings()
+    check_records.check_physical(meta, path, findings, is_superseded=superseded)
+    messages = findings_msg(findings, "physical")
+    assert any("has changed since this record" in msg and erc in msg for msg in messages) == (
+        not superseded)
+    assert any("stages.erc.erc_status is" in msg for msg in messages) == (not superseded)
+    assert any("stages.drc.violation_count differs from drc-report.json" in msg for msg in messages)
 
 
 def test_physical_falsely_passing_unconstrained_timing_fails(phys_sandbox: Path):
