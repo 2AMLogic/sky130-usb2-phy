@@ -14,6 +14,7 @@ import json
 import os
 import shutil
 import subprocess
+from collections.abc import Iterable
 from pathlib import Path
 
 from . import HARNESS_VERSION, evidence_store as es, matrix as mx, pdk_pin, results as rs, spec_limits
@@ -144,7 +145,7 @@ def invoke_klt(request_path: Path, outdir: Path, backend: str, workdir: Path,
     return report, proc.stderr or "", proc.returncode
 
 
-def snapshot_body(base: Path, netlist: str, includes: list[str]) -> bytes:
+def compose_snapshot(deck: bytes, includes: Iterable[tuple[str, bytes]]) -> bytes:
     """The frozen netlist snapshot body, in the one shared format every runner emits.
 
     The deck's bytes, then for each include a `\n* ---- included: <path> ----\n` banner
@@ -153,10 +154,16 @@ def snapshot_body(base: Path, netlist: str, includes: list[str]) -> bytes:
     and keeps its bytes distinct from the deck staged into the artifact store, so
     `artifact_manifest.committed_duplicates` has no byte-identity to match.
     """
-    body = (base / netlist).read_bytes()
-    for inc in includes:  # design netlists the deck instantiates, frozen into the snapshot
-        body += b"\n* ---- included: " + inc.encode() + b" ----\n" + (base / inc).read_bytes()
-    return body
+    parts = [deck]
+    for name, data in includes:
+        parts.extend((f"\n* ---- included: {name} ----\n".encode(), data))
+    return b"".join(parts)
+
+
+def snapshot_body(base: Path, netlist: str, includes: list[str]) -> bytes:
+    """Read the circuit files and compose them in the shared snapshot format."""
+    included_bytes = ((name, (base / name).read_bytes()) for name in includes)
+    return compose_snapshot((base / netlist).read_bytes(), included_bytes)
 
 
 def write_evidence(exp_dir: Path, rid: str, parts: dict) -> Path:
