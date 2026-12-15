@@ -373,8 +373,12 @@ grades the extracted leg (`grading.json` in each run's manifest): the receivers
 against the bench's own window/output-level checks, the pull-up through
 `sim/harness/trim.py` over the 16 extracted code voltages.
 
-Each leaf calls `sim/harness/pex_runner.py` with its leaf name, deck, pin-order
-shim, committed reference record and bench directory. The driver also names
+Each leaf calls `sim/harness/pex_runner.py` with its leaf name, committed
+reference record and bench directory. The runner reads the deck path from the
+request and the pin-order shim path from the deck's `.include`. It stages those
+files relative to the testbench directory. When an input lives elsewhere in the
+repository, it stages the request, deck and direct includes at their repository-
+relative paths under the run's `repo-inputs/` directory. The driver also names
 the static and signal-quality variants for its requests and run IDs.
 `sim/tests/test_pex_runner.py` exercises all five entry points. The single-ended
 receivers share extracted-leg grading in `sim/harness/se_receiver_pex.py`.
