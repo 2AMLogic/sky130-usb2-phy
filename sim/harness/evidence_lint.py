@@ -28,7 +28,7 @@ from pathlib import Path
 
 from . import append_only as ao, artifact_manifest as am, matrix as mx, results as rs
 from .integrity import (  # noqa: F401  (re-exported for callers and tests)
-    NO_SUPERSESSION_RE, RECORD_ID_RE, check_record_header, load_json, parse_fields, sha256_file)
+    NO_SUPERSESSION_RE, RECORD_ID_RE, check_record_header, load_json, parse_fields, sha256_bytes, sha256_file)
 
 REQUIRED_FIELDS = ("Record ID", "Status", "Claim", "Netlist provenance", "Corner matrix run",
                    "Statistical convention", "Result", "Links", "Timestamp / author", "Supersedes")
@@ -62,17 +62,21 @@ def manifest_cite(text: str) -> tuple[str, str] | None:
 def load_cited_manifest(cite: tuple[str, str], ident: str, repo: Path) -> tuple[dict | None, list[str]]:
     """`(manifest, problems)` for a citation `manifest_cite` returned.
 
-    The cited file must exist under `repo` and hash to the cited sha256. A bad hash or an invalid
-    entry is reported but the entries are still returned, so the caller can check the rest of the
-    record against the one manifest it cites; the manifest is None only when nothing can be read.
+    The cited file must exist under `repo` and hash to the cited sha256. It is read once: the
+    digest and the parsed entries come from the same bytes, so a manifest replaced between a
+    hash read and a parse read cannot be accepted as one version and checked as another. A bad
+    hash or an invalid entry is reported but the entries are still returned, so the caller can
+    check the rest of the record against the one manifest it cites; the manifest is None only
+    when nothing can be read.
     """
     path = repo / cite[0]
     if not path.is_file():
         return None, [f"{ident}: cited manifest {cite[0]} is missing"]
+    raw = path.read_bytes()
     problems = []
-    if sha256_file(path) != cite[1]:
+    if sha256_bytes(raw) != cite[1]:
         problems.append(f"{ident}: manifest sha256 does not match the one cited")
-    data, errs = am.load_manifest(path)
+    data, errs = am.load_manifest_bytes(raw, path.name)
     problems += [f"{ident}: {e}" for e in errs]
     if data is None:
         return None, problems
