@@ -61,6 +61,8 @@ import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Iterable
+from dataclasses import dataclass
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -3122,27 +3124,70 @@ def check_drc_deck(meta: dict, path: Path, coverage: dict, findings: Findings) -
 # --------------------------------------------------------------------------
 # Rule 7 -- committed request documents
 # --------------------------------------------------------------------------
-def check_requests(
-    flow_dir: Path, findings: Findings, experiments: list[str] | None = None
-) -> int:
-    checked = 0
+def required_requests(experiments: list[str] | None = None) -> dict[str, tuple[str, ...]]:
+    """The request-to-required-fields table the selected experiments activate.
+
+    The base table plus every selected experiment's own entries; `None`
+    selects every experiment.
+    """
     requirements = dict(REQUEST_REQUIREMENTS)
-    known = set(requirements)
     for exp, extra in EXPERIMENT_REQUEST_REQUIREMENTS.items():
-        known.update(extra)
         if experiments is None or exp in experiments:
             requirements.update(extra)
+    return requirements
+
+
+@dataclass(frozen=True)
+class RequestDocument:
+    """One committed request as a single lint invocation read it.
+
+    `doc` is the parsed JSON value -- any JSON type, since the shape is the
+    checker's question, not the loader's -- or `error` says why there is none.
+    """
+
+    doc: object = None
+    error: Exception | None = None
+
+
+def load_requests(flow_dir: Path, names: Iterable[str]) -> dict[str, RequestDocument]:
+    """Open and decode each named request once, and only once.
+
+    `main` hands the one mapping to both the schema pass and the corner pass,
+    so a request both of them read costs one file open and one JSON decode,
+    and the corner pass judges the very object the schema pass judged.
+    """
+    documents: dict[str, RequestDocument] = {}
+    for name in sorted(names):
+        try:
+            documents[name] = RequestDocument(doc=load_json(flow_dir / name))
+        except (FileNotFoundError, json.JSONDecodeError) as exc:
+            documents[name] = RequestDocument(error=exc)
+    return documents
+
+
+def check_requests(
+    flow_dir: Path,
+    documents: dict[str, RequestDocument],
+    requirements: dict[str, tuple[str, ...]],
+    findings: Findings,
+) -> int:
+    """Every active request is present, decodes, and carries its stage's fields.
+
+    `requirements` is `required_requests(experiments)`, so only the selected
+    experiments' requests are required and counted. Returns how many decoded.
+    """
+    checked = 0
+    known = set(REQUEST_REQUIREMENTS).union(*EXPERIMENT_REQUEST_REQUIREMENTS.values())
     for name, required in sorted(requirements.items()):
-        path = flow_dir / name
-        if not path.exists():
+        document = documents[name]
+        if isinstance(document.error, FileNotFoundError):
             findings.add("request", f"{name} is missing -- every stage must be committed data")
             continue
-        try:
-            doc = load_json(path)
-        except json.JSONDecodeError as exc:
-            findings.add("request", f"{name}: not valid JSON: {exc}")
+        if isinstance(document.error, json.JSONDecodeError):
+            findings.add("request", f"{name}: not valid JSON: {document.error}")
             continue
         checked += 1
+        doc = document.doc
         if not isinstance(doc, dict):
             findings.add("request", f"{name}: top level must be a JSON object")
             continue
@@ -3178,26 +3223,34 @@ def corner_request_names() -> list[str]:
     return [name for table in tables for name, fields in table.items() if "pdk.corner" in fields]
 
 
-def check_corner_requests_agree(flow_dir: Path, corners: dict, findings: Findings) -> None:
-    """Every request's `pdk.corner` must name a corner in the committed matrix."""
+def check_corner_requests_agree(
+    documents: dict[str, RequestDocument], corners: dict, findings: Findings
+) -> None:
+    """Every present request's `pdk.corner` must name a corner in the committed matrix.
+
+    Reads the documents `load_requests` already decoded, for every schema's
+    templates whether or not their experiment is in scope. A request that did
+    not decode, or whose root or `pdk` block is not an object, has nothing to
+    compare: an active one already carries the schema pass's finding, and the
+    rest are for their own experiment's run to report.
+    """
     committed = set(corners.get("committed", []))
     for name in corner_request_names():
-        path = flow_dir / name
-        if not path.exists():
+        document = documents[name]
+        if document.error is not None or not isinstance(document.doc, dict):
             continue
-        try:
-            doc = load_json(path)
-        except json.JSONDecodeError:
+        pdk = document.doc.get("pdk")
+        if not isinstance(pdk, dict):
             continue
-        corner = doc.get("pdk", {}).get("corner")
-        if corner is not None and corner not in committed:
+        corner = pdk.get("corner")
+        if corner is not None and not (isinstance(corner, str) and corner in committed):
             findings.add(
                 "request",
                 f"{name}: pdk.corner {corner!r} is not in flow/corners.json's committed "
                 "matrix -- the request template's default corner must be one the repo "
                 "actually commits to",
             )
-        library = doc.get("pdk", {}).get("cell_library")
+        library = pdk.get("cell_library")
         if library is not None and library != corners.get("cell_library"):
             findings.add(
                 "request",
@@ -3377,8 +3430,10 @@ def main(argv: list[str] | None = None, findings: Findings | None = None) -> int
         )
     print(f"  base ref     : {base_ref_status}")
 
-    n_requests = check_requests(flow_dir, findings, experiments)
-    check_corner_requests_agree(flow_dir, corners, findings)
+    requirements = required_requests(experiments)
+    documents = load_requests(flow_dir, requirements.keys() | set(corner_request_names()))
+    n_requests = check_requests(flow_dir, documents, requirements, findings)
+    check_corner_requests_agree(documents, corners, findings)
     print(f"  requests     : {n_requests} committed request document(s) validated")
 
     total_records = 0
