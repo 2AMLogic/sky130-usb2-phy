@@ -283,6 +283,11 @@ def load_manifest() -> dict | None:
     return manifest
 
 
+def save_manifest(manifest: dict) -> None:
+    """Write ``manifest`` back: the one place a refresh reaches the file."""
+    MANIFEST.write_text(json.dumps(manifest, indent=2) + "\n")
+
+
 def check_generic_envelopes(manifest: dict) -> bool:
     """Every hand-rolled generic envelope's pinned hash matches its source."""
     ok = True
@@ -1457,7 +1462,7 @@ def check_drift(report: dict) -> bool:
     return False
 
 
-def refresh_item8_source_hash() -> str | None:
+def refresh_item8_source_hash(manifest: dict) -> str | None:
     """--regen: re-derive the item-8 pins from the current artifact hash.
 
     Mirrors gf180-sram's regenerate.sh: the wrapper's pin is a pure
@@ -1490,15 +1495,13 @@ def refresh_item8_source_hash() -> str | None:
         envelope["provenance"]["input"]["content_hash"] = new_hash
         envelope_path.write_text(json.dumps(envelope, indent=2) + "\n")
 
-    manifest = json.loads(MANIFEST.read_text())
     entry = manifest["evidence"].get("8")
     if isinstance(entry, dict):
         entry["content_hash"] = new_hash
-    MANIFEST.write_text(json.dumps(manifest, indent=2) + "\n")
     return new_hash
 
 
-def refresh_anchored() -> None:
+def refresh_anchored(manifest: dict) -> None:
     """--regen: re-hash inventory members, re-bind envelopes and the manifest.
 
     Same honesty price as refresh_item8_source_hash: a refreshed hash is an
@@ -1521,7 +1524,6 @@ def refresh_anchored() -> None:
                 file=sys.stderr,
             )
             path.write_text(json.dumps(inventory, indent=2) + "\n")
-    manifest = json.loads(MANIFEST.read_text())
     for item_id, (inventory, envelope_rel, claim) in ANCHORED.items():
         pin = sha256_file(REPO_ROOT / inventory)
         envelope = {
@@ -1549,7 +1551,6 @@ def refresh_anchored() -> None:
         }
         (REPO_ROOT / envelope_rel).write_text(json.dumps(envelope, indent=2) + "\n")
         manifest["evidence"][item_id] = {"file": envelope_rel, "content_hash": pin}
-    MANIFEST.write_text(json.dumps(manifest, indent=2) + "\n")
 
 
 def _check_spec_hash(spec: dict, rel: str, root: Path, label: str) -> bool:
@@ -2024,7 +2025,7 @@ def _repin_analog_citations(
             )
 
 
-def refresh_item6() -> None:
+def refresh_item6(manifest: dict) -> None:
     """--regen: re-pin the item-6 and item-5 analog citations to the tree.
 
     Re-pins each cited `klt yield` report through :func:`item6_yield_pin`
@@ -2043,7 +2044,6 @@ def refresh_item6() -> None:
     is deliberately NOT refreshed: re-pinning it is the human act of
     re-reading the spec and re-accounting for its rows, not a derivation.
     """
-    manifest = json.loads(MANIFEST.read_text())
     entry = (manifest["evidence"].get(ITEM6_KEY) or {}).get("not_applicable")
     if isinstance(entry, dict):
         for part, rel in (("spec", ITEM6_SPEC), ("statement", ITEM6_STATEMENT)):
@@ -2054,7 +2054,6 @@ def refresh_item6() -> None:
     _repin_analog_citations(
         ITEM5_ANALOG_KEY, manifest["evidence"].get(ITEM5_ANALOG_KEY) or [], item5_corner_pin
     )
-    MANIFEST.write_text(json.dumps(manifest, indent=2) + "\n")
 
 
 def pinned_grader_version() -> str:
@@ -2159,14 +2158,12 @@ def main(argv: list[str] | None = None) -> int:
     manifest = load_manifest()
 
     if args.regen and manifest is not None:
-        refreshed = refresh_item8_source_hash()
+        refreshed = refresh_item8_source_hash(manifest)
         if refreshed is None:
             return 1
-        refresh_anchored()
-        refresh_item6()
-        manifest = load_manifest()
-        if manifest is None:
-            return 1
+        refresh_anchored(manifest)
+        refresh_item6(manifest)
+        save_manifest(manifest)
 
     if manifest is None:
         return 1

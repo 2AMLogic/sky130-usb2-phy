@@ -136,6 +136,10 @@ def tree(tmp_path, monkeypatch):
     # check_generic_envelopes globs this constant (derived from the real root
     # at import time); main()-level tests need it pointed at the copy too.
     monkeypatch.setattr(check, "EVIDENCE_DIR", tmp_path / "signoff" / "evidence")
+    # A --regen through main() rewrites the report and reads the grader pin:
+    # both must land in the copy, never in the real tree.
+    monkeypatch.setattr(check, "REPORT", tmp_path / "signoff" / "signoff-report.json")
+    monkeypatch.setattr(check, "TOOLCHAIN", tmp_path / "signoff" / "toolchain.json")
     return check, tmp_path
 
 
@@ -514,8 +518,9 @@ def test_a_non_string_member_fails_rather_than_raising(tree, capsys):
     _add_store_citation(root, artifact_member=5)
     assert not check.check_item6_analog(_manifest(root), root)
     assert "must be the full store name of the samples entry" in capsys.readouterr().err
-    check.refresh_item6()
-    assert not check.check_item6_analog(_manifest(root), root)
+    manifest = _manifest(root)
+    check.refresh_item6(manifest)
+    assert not check.check_item6_analog(manifest, root)
 
 
 def test_a_member_not_matching_the_reports_samples_reference_fails(tree, capsys):
@@ -553,11 +558,12 @@ def test_an_edited_committed_report_fails_and_is_not_repinnable(tree, capsys):
     err = capsys.readouterr().err
     assert "must be the stored verdict byte-for-byte" in err
     assert "klt artifact get" in err
-    check.refresh_item6()
+    manifest = _manifest(root)
+    check.refresh_item6(manifest)
     note = capsys.readouterr().err
     assert "pin left untouched" in note and "must be the stored verdict" in note
-    assert _manifest(root)["evidence"][check.ITEM6_ANALOG_KEY][-1]["content_hash"] == stale
-    assert not check.check_item6_analog(_manifest(root), root)
+    assert manifest["evidence"][check.ITEM6_ANALOG_KEY][-1]["content_hash"] == stale
+    assert not check.check_item6_analog(manifest, root)
 
 
 @pytest.mark.parametrize("report", ["missing", "no_samples_reference"])
@@ -581,8 +587,9 @@ def test_item6_report_with_utf8_bom_fails_and_keeps_its_pin(tree, capsys):
 
     assert not check.check_item6_analog(_manifest(root), root)
     assert "must be committed and name its samples document" in capsys.readouterr().err
-    check.refresh_item6()
-    assert _manifest(root)["evidence"][check.ITEM6_ANALOG_KEY][-1]["content_hash"] == stale
+    manifest = _manifest(root)
+    check.refresh_item6(manifest)
+    assert manifest["evidence"][check.ITEM6_ANALOG_KEY][-1]["content_hash"] == stale
 
 
 def test_a_citation_without_a_file_fails(tree, capsys):
@@ -599,10 +606,11 @@ def test_a_citation_without_a_file_fails(tree, capsys):
 def test_regen_repins_a_store_citation_from_the_store_manifest(tree):
     check, root = tree
     _add_store_citation(root, content_hash="sha256:" + "c" * 64)
-    check.refresh_item6()
-    cite = _manifest(root)["evidence"][check.ITEM6_ANALOG_KEY][-1]
+    manifest = _manifest(root)
+    check.refresh_item6(manifest)
+    cite = manifest["evidence"][check.ITEM6_ANALOG_KEY][-1]
     assert cite["content_hash"] == f"sha256:{STORE_SAMPLES_SHA}"
-    assert check.check_item6_analog(_manifest(root), root)
+    assert check.check_item6_analog(manifest, root)
 
 
 @pytest.mark.skipif(shutil.which("klt") is None, reason="klt not on PATH")
@@ -720,9 +728,10 @@ def test_an_item5_citation_naming_a_nonexistent_store_member_fails_and_is_not_re
     err = capsys.readouterr().err
     assert f"{cite['artifact_manifest']}#{cite['artifact_member']}" in err
     assert "unreadable or inconsistent" in err
-    check.refresh_item6()
-    assert _item5_cites(root)[0]["content_hash"] == "stale"
-    assert not check.check_item5_analog(_manifest(root), root)
+    manifest = _manifest(root)
+    check.refresh_item6(manifest)
+    assert manifest["evidence"][check.ITEM5_ANALOG_KEY][0]["content_hash"] == "stale"
+    assert not check.check_item5_analog(manifest, root)
 
 
 def test_a_citation_whose_store_manifest_is_missing_fails_and_is_not_repinned(tree, capsys):
@@ -731,8 +740,9 @@ def test_a_citation_whose_store_manifest_is_missing_fails_and_is_not_repinned(tr
     (root / cite["artifact_manifest"]).unlink()
     assert not check.check_item5_analog(_manifest(root), root)
     assert "unreadable or inconsistent" in capsys.readouterr().err
-    check.refresh_item6()
-    assert _item5_cites(root)[0]["content_hash"] == "stale"
+    manifest = _manifest(root)
+    check.refresh_item6(manifest)
+    assert manifest["evidence"][check.ITEM5_ANALOG_KEY][0]["content_hash"] == "stale"
 
 
 def test_a_store_manifest_outside_the_store_dir_pins_nothing(tree):
@@ -779,18 +789,20 @@ def test_a_file_hash_pin_on_a_limit_carrying_report_fails(tree, capsys):
     cite = _edit_item5_citation(root, content_hash=check.sha256_file(root / _item5_cites(root)[0]["file"]))
     assert not check.check_item5_analog(_manifest(root), root)
     assert "for its input" in capsys.readouterr().err
-    check.refresh_item6()
-    assert _item5_cites(root)[0]["content_hash"] == _input_pin(root, cite)
-    assert check.check_item5_analog(_manifest(root), root)
+    manifest = _manifest(root)
+    check.refresh_item6(manifest)
+    assert manifest["evidence"][check.ITEM5_ANALOG_KEY][0]["content_hash"] == _input_pin(root, cite)
+    assert check.check_item5_analog(manifest, root)
 
 
 def test_a_stale_item5_pin_fails_and_regen_repins_it(tree):
     check, root = tree
     cite = _edit_item5_citation(root, content_hash="sha256:" + "c" * 64)
     assert not check.check_item5_analog(_manifest(root), root)
-    check.refresh_item6()
-    assert _item5_cites(root)[0]["content_hash"] == _input_pin(root, cite)
-    assert check.check_item5_analog(_manifest(root), root)
+    manifest = _manifest(root)
+    check.refresh_item6(manifest)
+    assert manifest["evidence"][check.ITEM5_ANALOG_KEY][0]["content_hash"] == _input_pin(root, cite)
+    assert check.check_item5_analog(manifest, root)
 
 
 def test_an_edited_item5_report_fails_and_is_not_repinnable(tree, capsys):
@@ -805,8 +817,10 @@ def test_an_edited_item5_report_fails_and_is_not_repinnable(tree, capsys):
     err = capsys.readouterr().err
     assert "must be the stored verdict byte-for-byte" in err
     assert "klt artifact get" in err
-    check.refresh_item6()
-    assert not check.check_item5_analog(_manifest(root), root)
+    manifest = _manifest(root)
+    check.refresh_item6(manifest)
+    assert manifest["evidence"][check.ITEM5_ANALOG_KEY][0] == _item5_cites(root)[0]
+    assert not check.check_item5_analog(manifest, root)
 
 
 def test_item5_report_with_utf8_bom_fails_and_keeps_its_pin(tree, capsys):
@@ -824,8 +838,9 @@ def test_item5_report_with_utf8_bom_fails_and_keeps_its_pin(tree, capsys):
 
     assert not check.check_item5_analog(_manifest(root), root)
     assert "the report is unreadable or records no provenance.input.content_hash" in capsys.readouterr().err
-    check.refresh_item6()
-    assert _item5_cites(root)[0]["content_hash"] == stale
+    manifest = _manifest(root)
+    check.refresh_item6(manifest)
+    assert manifest["evidence"][check.ITEM5_ANALOG_KEY][0]["content_hash"] == stale
 
 
 @pytest.mark.parametrize("edit", ["drop", "add", "undeclared-citation"])
@@ -895,7 +910,7 @@ def test_each_store_backed_report_is_read_once(tree, monkeypatch, caller, count)
     reports = {root / c["file"] for c in _store_backed_cites(check, root)}
     opened = _track_opens(monkeypatch, reports)
     if caller == "refresh_item6":
-        getattr(check, caller)()
+        check.refresh_item6(_manifest(root))
     else:
         assert getattr(check, caller)(_manifest(root), root)
     assert len(reports) == 16
@@ -1022,7 +1037,9 @@ def test_grader_refuses_a_scan_word_in_a_statement_class(tree):
     statement = json.loads(path.read_text())
     statement["rows"][0]["class"] = "yield bound"
     path.write_text(json.dumps(statement))
-    check.refresh_item6()
+    manifest = _manifest(root)
+    check.refresh_item6(manifest)
+    check.save_manifest(manifest)
     proc = subprocess.run(
         ["klt", "signoff", "--manifest", "signoff/block-manifest.json", "--format", "json"],
         cwd=root,
@@ -1423,9 +1440,10 @@ def test_pins_only_and_regen_are_mutually_exclusive(tree, capsys):
 # --- the pinned grader is a prerequisite for grading and --regen (issue #545)
 
 
-def _klt_stub(bindir: Path, identity: dict, log: Path) -> None:
+def _klt_stub(bindir: Path, identity: dict, log: Path, report: dict | None = None) -> None:
     """An executable `klt` in `bindir` that appends every command it receives
-    to `log`, answers `version --format json` with `identity` and refuses
+    to `log`, answers `version --format json` with `identity`, answers
+    `signoff --manifest` with `report` when one is given, and refuses
     everything else."""
     stub = _mk(bindir / "klt")
     stub.write_text(
@@ -1436,9 +1454,29 @@ def _klt_stub(bindir: Path, identity: dict, log: Path) -> None:
         "if sys.argv[1:] == ['version', '--format', 'json']:\n"
         f"    print(json.dumps({identity!r}))\n"
         "    sys.exit(0)\n"
+        f"if {report is not None!r} and sys.argv[1:3] == ['signoff', '--manifest']:\n"
+        f"    print(json.dumps({report!r}))\n"
+        "    sys.exit(0)\n"
         "sys.exit(2)\n"
     )
     stub.chmod(0o755)
+
+
+def _pinned_klt_on_path(check, monkeypatch, tmp_path_factory) -> None:
+    """Put a `klt` stub on PATH that passes the identity check and answers
+    `signoff --manifest` with a fixed report."""
+    bindir = tmp_path_factory.mktemp("klt-stub")
+    _klt_stub(
+        bindir,
+        {
+            "package_version": check.GRADER_PACKAGE_VERSION,
+            "git_tag": check.GRADER_GIT_TAG,
+            "is_release": True,
+        },
+        bindir / "commands.log",
+        report={"tier": "T1", "t1_item_count": 1, "t1_met_count": 1},
+    )
+    monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ.get('PATH', '')}")
 
 
 def _tree_bytes(root: Path) -> dict[str, bytes]:
@@ -1490,6 +1528,128 @@ def test_a_rejected_grader_stops_the_gate_before_any_regen_or_grading(
     ]
     assert "changed since the inventory was taken" not in err
     assert "no longer matches" not in err
+
+
+# --- --regen saves the manifest once (issue #616) ------------------------------
+#
+# The three refresh helpers update the manifest main() already loaded and
+# never touch the file: only main() saves it, once, after the whole refresh
+# sequence. Every read_text and write_text goes through Path.open, so that is
+# where these tests count the wrapper's manifest opens, by mode.
+
+
+def _track_manifest_opens(monkeypatch, manifest: Path) -> list[str]:
+    """Every open of ``manifest`` from here on, as its open mode."""
+    real_open = Path.open
+    opens = []
+
+    def open_(self, mode="r", *args, **kwargs):
+        if self == manifest:
+            opens.append(mode)
+        return real_open(self, mode, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", open_)
+    return opens
+
+
+def _regen_through_the_cli(check, monkeypatch, tmp_path_factory) -> int:
+    """main(["--regen"]) under a klt stub that passes the identity check,
+    asserting the wrapper read the manifest once and wrote it once."""
+    _pinned_klt_on_path(check, monkeypatch, tmp_path_factory)
+    opens = _track_manifest_opens(monkeypatch, check.MANIFEST)
+    rc = check.main(["--regen"])
+    assert opens == ["r", "w"]
+    return rc
+
+
+def test_regen_leaves_a_fresh_manifest_byte_identical(tree, monkeypatch, tmp_path_factory):
+    """On a tree whose pins are all current, --regen re-derives the same
+    manifest: the committed bytes come back unchanged through the one save."""
+    check, root = tree
+    committed = check.MANIFEST.read_bytes()
+
+    assert _regen_through_the_cli(check, monkeypatch, tmp_path_factory) == 0
+
+    with open(check.MANIFEST, "rb") as handle:
+        assert handle.read() == committed
+
+
+def test_regen_repairs_a_stale_item5_pin(tree, monkeypatch, tmp_path_factory):
+    """A stale regenerable pin reaches disk through the one save: the re-hash
+    checks fail on the committed manifest and pass on the saved one, which
+    re-pins the citation to the input hash its report records."""
+    check, root = tree
+    cite = _edit_item5_citation(root, content_hash="sha256:" + "c" * 64)
+    assert not check.run_rehash_checks(_manifest(root))
+
+    assert _regen_through_the_cli(check, monkeypatch, tmp_path_factory) == 0
+
+    assert _item5_cites(root)[0]["content_hash"] == _input_pin(root, cite)
+    assert check.run_rehash_checks(_manifest(root))
+
+
+def test_regen_repairs_a_stale_item8_pin(tree, monkeypatch, tmp_path_factory):
+    """A moved characterization report re-pins item 8 in the envelope and
+    the manifest alike."""
+    check, root = tree
+    with (root / "docs" / "characterization.md").open("a") as handle:
+        handle.write("\n")
+    assert not check.run_rehash_checks(_manifest(root))
+
+    assert _regen_through_the_cli(check, monkeypatch, tmp_path_factory) == 0
+
+    expected = check.sha256_file(root / "docs" / "characterization.md")
+    assert _manifest(root)["evidence"]["8"]["content_hash"] == expected
+    envelope = json.loads((root / check.CHARACTERIZATION_ENVELOPE).read_text())
+    assert envelope["provenance"]["input"]["content_hash"] == expected
+    assert check.run_rehash_checks(_manifest(root))
+
+
+def test_regen_repairs_a_stale_anchored_pin(tree, monkeypatch, tmp_path_factory):
+    """A moved inventoried file re-hashes its inventory and re-pins the
+    envelope the manifest cites for it."""
+    check, root = tree
+    with (root / "README.md").open("a") as handle:
+        handle.write("\n")
+    assert not check.run_rehash_checks(_manifest(root))
+
+    assert _regen_through_the_cli(check, monkeypatch, tmp_path_factory) == 0
+
+    inventory = check.ANCHORED["10"][0]
+    expected = check.sha256_file(root / inventory)
+    assert _manifest(root)["evidence"]["10"]["content_hash"] == expected
+    assert check.run_rehash_checks(_manifest(root))
+
+
+@pytest.mark.parametrize("later", ["refresh_anchored", "refresh_item6"])
+def test_a_later_refresh_that_raises_leaves_the_manifest_unsaved(
+    tree, monkeypatch, tmp_path_factory, later
+):
+    """No refresh publishes its own copy of the manifest. The item-8 refresh
+    has already re-derived a new pin in memory when a later refresh raises:
+    the committed manifest stays byte-for-byte as it was -- still carrying
+    the stale item-8 pin -- and was never opened for writing."""
+    check, root = tree
+    _pinned_klt_on_path(check, monkeypatch, tmp_path_factory)
+    with (root / "docs" / "characterization.md").open("a") as handle:
+        handle.write("\n")
+    committed = check.MANIFEST.read_bytes()
+    assert json.loads(committed)["evidence"]["8"]["content_hash"] != check.sha256_file(
+        root / "docs" / "characterization.md"
+    )
+
+    def raise_(manifest):
+        raise RuntimeError(f"{later} failed")
+
+    monkeypatch.setattr(check, later, raise_)
+    opens = _track_manifest_opens(monkeypatch, check.MANIFEST)
+
+    with pytest.raises(RuntimeError, match=f"{later} failed"):
+        check.main(["--regen"])
+
+    with open(check.MANIFEST, "rb") as handle:
+        assert handle.read() == committed
+    assert opens == ["r"]
 
 
 # --- Digital items 3, 4 and 11 (issue #118) --------------------------------
