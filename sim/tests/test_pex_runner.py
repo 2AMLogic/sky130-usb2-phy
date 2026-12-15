@@ -29,6 +29,7 @@ import datetime
 import importlib.util
 import json
 import math
+import os
 import shutil
 import sys
 import types
@@ -344,6 +345,65 @@ def test_staging_and_snapshot_follow_the_requested_deck_and_its_includes(tmp_pat
                                  + shim.read_bytes())
 
 
+@pytest.mark.parametrize("absolute", [False, True], ids=["relative", "absolute"])
+def test_staging_and_snapshot_use_klt_expanded_paths(tmp_path, monkeypatch, absolute):
+    cfg = cfg_of("diff-receiver-pex")
+    scratch = scratch_repo(tmp_path, cfg)
+    request = cfg.tb(scratch)
+    tb = json.loads(request.read_bytes())
+    original_deck = request.parent / tb["netlist"]
+    original_include, = pex_runner.deck_includes(original_deck)
+
+    deck = request.parent / "selected deck" / original_deck.name
+    include_root = request.parent if absolute else deck.parent
+    dut = include_root / "selected DUT" / original_include
+    monkeypatch.setenv("PEX_DECK_DIR", str(deck.parent) if absolute else deck.parent.name)
+    monkeypatch.setenv("PEX_DUT_DIR", str(dut.parent) if absolute else dut.parent.name)
+    tb["netlist"] = "${PEX_DECK_DIR}/" + deck.name
+    include = "$PEX_DUT_DIR/" + dut.name
+    request.write_text(json.dumps(tb))
+    deck.parent.mkdir()
+    deck.write_text(original_deck.read_text().replace(original_include, include))
+    dut.parent.mkdir()
+    dut.write_bytes((original_deck.parent / original_include).read_bytes() + b"\n* selected DUT\n")
+
+    # Literal-path files exercise the silent evidence mismatch as well as lookup.
+    literal_deck = request.parent / tb["netlist"]
+    literal_deck.parent.mkdir()
+    literal_deck.write_bytes(deck.read_bytes() + b"\n* stale deck\n")
+    for parent in (deck.parent, literal_deck.parent):
+        literal_dut = parent / include
+        literal_dut.parent.mkdir()
+        literal_dut.write_bytes(b"* stale DUT\n")
+
+    submitted = {}
+
+    def read_inputs(submitted_request):
+        submitted_tb = json.loads(submitted_request.read_bytes())
+        submitted_deck = submitted_request.parent / os.path.expandvars(submitted_tb["netlist"])
+        submitted_include, = pex_runner.deck_includes(submitted_deck)
+        submitted_dut = submitted_deck.parent / os.path.expandvars(submitted_include)
+        assert (submitted_deck, submitted_dut) == (deck, dut)
+        for path in (submitted_request, submitted_deck, submitted_dut):
+            submitted[path.relative_to(request.parent)] = path.read_bytes()
+
+    fake_klt(monkeypatch, envelope_from_reference(cfg), on_submit=read_inputs)
+    freeze_clock(monkeypatch)
+    stage = tmp_path / "work" / RID
+    assert invoke(cfg, ["--stage-dir", str(stage.parent)], scratch) == 0
+    for name in (request.name, deck.relative_to(request.parent), dut.relative_to(request.parent)):
+        path = Path(name)
+        assert (stage / path).is_file(), f"KLT selected {path}, but it was not staged"
+        assert (stage / path).read_bytes() == submitted[path]
+    assert not (stage / literal_deck.relative_to(request.parent)).exists()
+    assert (stage / "extracted-netlist.spice").read_bytes() == EXTRACTED
+    snap = cfg.bench_dir(scratch) / "netlist-snapshots" / f"{RID}.spice"
+    deck_bytes = submitted[deck.relative_to(request.parent)]
+    dut_bytes = submitted[dut.relative_to(request.parent)]
+    include_name = os.path.relpath(dut, deck.parent).encode()
+    assert snap.read_bytes() == deck_bytes + b"\n* ---- included: " + include_name + b" ----\n" + dut_bytes
+
+
 @pytest.mark.parametrize("dependency", ["nested-include", "local-models"])
 def test_submitted_request_resolves_local_dependencies(tmp_path, monkeypatch, dependency):
     cfg = cfg_of("diff-receiver-pex")
@@ -420,14 +480,17 @@ def test_worktree_edits_after_submission_refuse_snapshot(tmp_path, monkeypatch, 
     assert not snap.exists()
 
 
-@pytest.mark.parametrize(("source", "name"), [
-    ("deck", "extracted-netlist.spice"),
-    ("include", "extracted-netlist.spice"),
-    ("deck", "equivalence.json"),
-    ("include", "klt-pex/dut.spice"),
-    ("include", "KLT-PEX/dut.spice"),
+@pytest.mark.parametrize(("source", "name", "expand"), [
+    ("deck", "extracted-netlist.spice", False),
+    ("include", "extracted-netlist.spice", False),
+    ("deck", "equivalence.json", False),
+    ("include", "klt-pex/dut.spice", False),
+    ("include", "KLT-PEX/dut.spice", False),
+    ("deck", "extracted-netlist.spice", True),
+    ("include", "extracted-netlist.spice", True),
 ])
-def test_output_name_collision_refused_before_submission(tmp_path, monkeypatch, capsys, source, name):
+def test_output_name_collision_refused_before_submission(tmp_path, monkeypatch, capsys, source,
+                                                         name, expand):
     cfg = cfg_of("diff-receiver-pex")
     scratch = scratch_repo(tmp_path, cfg)
     request = cfg.tb(scratch)
@@ -435,18 +498,22 @@ def test_output_name_collision_refused_before_submission(tmp_path, monkeypatch, 
     deck = request.parent / tb["netlist"]
     target = request.parent / name
     target.parent.mkdir(parents=True, exist_ok=True)
+    declared = name
+    if expand:
+        monkeypatch.setenv("PEX_INPUT", name)
+        declared = "${PEX_INPUT}"
     if source == "deck":
         target.write_bytes(deck.read_bytes())
-        request.write_text(json.dumps(dict(tb, netlist=name)))
+        request.write_text(json.dumps(dict(tb, netlist=declared)))
     else:
         shim, = pex_runner.deck_includes(deck)
         target.write_bytes((deck.parent / shim).read_bytes())
-        deck.write_text(deck.read_text().replace(shim, name))
+        deck.write_text(deck.read_text().replace(shim, declared))
     calls = fake_klt(monkeypatch, envelope_from_reference(cfg))
     freeze_clock(monkeypatch)
     stage = tmp_path / "work" / RID
     assert invoke(cfg, ["--stage-dir", str(stage.parent)], scratch) == 2
-    assert name in capsys.readouterr().err
+    assert f"conflicts with run output {Path(name).parts[0]}" in capsys.readouterr().err
     assert not calls
     assert not (stage / name).exists()
     assert not (cfg.bench_dir(scratch) / "netlist-snapshots").exists()

@@ -58,6 +58,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import os
 import subprocess
 import sys
 import time
@@ -135,6 +136,11 @@ def deck_includes(deck: Path) -> list[str]:
     return out
 
 
+def expand_input_path(name: str) -> str:
+    """Apply KLT's path expansion before locating a testbench input."""
+    return os.path.expanduser(os.path.expandvars(name))
+
+
 def input_stamp(path: Path) -> tuple[int, int, int, int, int]:
     """Identify the source file and catch edits even if its bytes are restored."""
     stat = path.stat()
@@ -144,7 +150,7 @@ def input_stamp(path: Path) -> tuple[int, int, int, int, int]:
 def stage_input(base: Path, name: Path, stage: Path, stamps: dict[Path, tuple[int, ...]]) -> Path:
     """Copy one testbench input to its corresponding path in the evidence directory."""
     if name.is_absolute():
-        raise ValueError(f"testbench input {name} must be relative")
+        name = name.relative_to(base.absolute())
     # Check every directory we may create, including ones traversed before '..'.
     for path in (name, *name.parents):
         relative = (stage / path).resolve().relative_to(stage)
@@ -242,11 +248,14 @@ def run_bench(cfg: Bench, args: argparse.Namespace, repo: Path) -> int:
     try:
         staged_request = stage_input(request.parent, Path(request.name), stage, stamps)
         tb = json.loads(staged_request.read_text())
-        netlist = Path(tb["netlist"])
+        netlist = Path(expand_input_path(tb["netlist"]))
         deck = stage_input(request.parent, netlist, stage, stamps)
-        includes = deck_includes(deck)
-        for name in includes:
-            stage_input(request.parent, netlist.parent / name, stage, stamps)
+        includes = []
+        for target in deck_includes(deck):
+            name = expand_input_path(target)
+            included = stage_input(request.parent, netlist.parent / name, stage, stamps)
+            # Snapshot banners use staged paths relative to the deck.
+            includes.append(os.path.relpath(included, deck.parent) if Path(name).is_absolute() else name)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print(f"cannot stage testbench {request}: {exc}", file=sys.stderr)
         return 2
