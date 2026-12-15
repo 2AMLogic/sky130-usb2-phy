@@ -4,6 +4,7 @@ load, finite-number test, and the record-header check common to every append-onl
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import math
 import re
@@ -30,12 +31,24 @@ def finite(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
+def load_json_bytes(raw: bytes, name: str, problems: list[str], what: str):
+    """`load_json` without the file read: `raw` is decoded and diagnosed exactly as `load_json`
+    decodes and diagnoses the file it names (locale encoding, universal newlines)."""
+    try:
+        with io.TextIOWrapper(io.BytesIO(raw)) as fh:
+            return json.loads(fh.read())
+    except (OSError, ValueError) as exc:
+        problems.append(f"{what}: unreadable JSON {name} ({exc})")
+        return None
+
+
 def load_json(path: Path, problems: list[str], what: str):
     try:
-        return json.loads(path.read_text())
-    except (OSError, ValueError) as exc:
+        raw = path.read_bytes()
+    except (OSError, ValueError) as exc:  # ValueError: a filename with an embedded NUL
         problems.append(f"{what}: unreadable JSON {path.name} ({exc})")
         return None
+    return load_json_bytes(raw, path.name, problems, what)
 
 
 def parse_fields(text: str) -> dict[str, str]:

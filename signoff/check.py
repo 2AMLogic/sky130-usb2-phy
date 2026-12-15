@@ -288,11 +288,86 @@ def save_manifest(manifest: dict) -> None:
     MANIFEST.write_text(json.dumps(manifest, indent=2) + "\n")
 
 
-def check_generic_envelopes(manifest: dict) -> bool:
-    """Every hand-rolled generic envelope's pinned hash matches its source."""
+def _check_generic_envelope(
+    rel: Path, envelope: dict, manifest_pins: dict[str, str | None]
+) -> bool:
+    """One parsed hand-rolled generic envelope's pinned hash matches its source."""
+    source = envelope.get("source")
+    pinned = (envelope.get("provenance") or {}).get("input", {}).get(
+        "content_hash"
+    )
+    if not source:
+        fail(
+            f"{rel}: a generic envelope must name the artifact it wraps in "
+            '"source", so its freshness can be re-derived'
+        )
+        return False
+    if not pinned:
+        fail(
+            f"{rel}: no provenance.input.content_hash -- an unpinned generic "
+            "envelope's freshness cannot be verified at all"
+        )
+        return False
+    source_path = REPO_ROOT / source
+    if not source_path.is_file():
+        fail(f"{rel}: source {source!r} does not exist")
+        return False
+    actual = sha256_file(source_path)
+    if actual != pinned:
+        fail(
+            f"{rel}: pinned {pinned} but {source} now hashes to {actual}.\n"
+            f"     {source} changed since this characterization claim was "
+            "made. Re-read it, update the envelope's summary\n"
+            "     if the disclosed result moved, then re-pin the hash "
+            "(python3 signoff/check.py --regen) and update\n"
+            "     signoff/README.md's claimed verdict to match."
+        )
+        return False
+    pin_in_manifest = manifest_pins.get(str(rel))
+    if pin_in_manifest is not None and pin_in_manifest != pinned:
+        fail(
+            f"{rel}: the manifest pins {pin_in_manifest} but the envelope "
+            f"records {pinned} -- the citation renders stale_evidence"
+        )
+        return False
+    print(f"ok   {rel}: pinned hash matches {source}")
+    return True
+
+
+def _check_anchored_envelope(
+    item_id: str, envelope: dict, envelope_rel: str, manifest: dict
+) -> bool:
+    """One parsed anchored envelope declares its item and binds its inventory."""
+    inventory = ANCHORED[item_id][0]
     ok = True
-    if not EVIDENCE_DIR.is_dir():
-        return ok
+    bound = ((envelope.get("provenance") or {}).get("input") or {}).get("path")
+    bound = bound.get("path") if isinstance(bound, dict) else bound
+    if envelope.get("t1_item") != int(item_id.split(".")[0]) or bound != inventory:
+        fail(
+            f"{envelope_rel}: must declare t1_item {item_id} and bind "
+            f"provenance.input.path {inventory!r}"
+        )
+        ok = False
+    if str((manifest["evidence"].get(item_id) or {}).get("file")) != envelope_rel:
+        fail(f"signoff/block-manifest.json: item {item_id} must cite {envelope_rel}")
+        ok = False
+    return ok
+
+
+def check_evidence_envelopes(manifest: dict) -> bool:
+    """Every generic envelope is fresh and every anchored envelope binds.
+
+    Each envelope is read and parsed once, and both of its checks run on
+    that one object: the generic check compares the pinned hash with the
+    wrapped artifact and the manifest pin, and the anchored check verifies
+    the item number, the inventory binding and the citation path. Reopened
+    for the second check, an envelope replaced between the two reads could
+    pass both while neither version passed the gate on its own.
+
+    The anchored envelopes are required: each is read whether or not the
+    evidence directory has it to discover.
+    """
+    ok = True
     # The manifest's pin for a generic citation must equal the wrapped
     # artifact's hash, because that is what the envelope records in
     # provenance.input.content_hash and what the grader compares the
@@ -304,62 +379,25 @@ def check_generic_envelopes(manifest: dict) -> bool:
     # check_attested and check_item2_digital verify the whole input set and
     # the manifest pin of the envelope `klt signoff --attest` produced.
     attested = {envelope for _, envelope in ATTESTED.values()} | {ITEM2_DIGITAL[1]}
-    for path in sorted(EVIDENCE_DIR.glob("*.json")):
+    anchored = {entry[1]: item_id for item_id, entry in ANCHORED.items()}
+    paths = {REPO_ROOT / rel for rel in anchored}
+    if EVIDENCE_DIR.is_dir():
+        paths.update(EVIDENCE_DIR.glob("*.json"))
+    for path in sorted(paths):
         rel = path.relative_to(REPO_ROOT)
         if str(rel) in attested:
-            continue  # check_attested verifies the whole input set and its manifest pin.
+            continue
         try:
             envelope = json.loads(path.read_text())
         except (OSError, ValueError) as exc:
             fail(f"{rel}: unreadable ({exc})")
             ok = False
             continue
-        if not isinstance(envelope, dict) or envelope.get("kind") != "generic":
-            continue
-        source = envelope.get("source")
-        pinned = (envelope.get("provenance") or {}).get("input", {}).get(
-            "content_hash"
-        )
-        if not source:
-            fail(
-                f"{rel}: a generic envelope must name the artifact it wraps in "
-                '"source", so its freshness can be re-derived'
-            )
-            ok = False
-            continue
-        if not pinned:
-            fail(
-                f"{rel}: no provenance.input.content_hash -- an unpinned generic "
-                "envelope's freshness cannot be verified at all"
-            )
-            ok = False
-            continue
-        source_path = REPO_ROOT / source
-        if not source_path.is_file():
-            fail(f"{rel}: source {source!r} does not exist")
-            ok = False
-            continue
-        actual = sha256_file(source_path)
-        if actual != pinned:
-            fail(
-                f"{rel}: pinned {pinned} but {source} now hashes to {actual}.\n"
-                f"     {source} changed since this characterization claim was "
-                "made. Re-read it, update the envelope's summary\n"
-                "     if the disclosed result moved, then re-pin the hash "
-                "(python3 signoff/check.py --regen) and update\n"
-                "     signoff/README.md's claimed verdict to match."
-            )
-            ok = False
-            continue
-        pin_in_manifest = manifest_pins.get(str(rel))
-        if pin_in_manifest is not None and pin_in_manifest != pinned:
-            fail(
-                f"{rel}: the manifest pins {pin_in_manifest} but the envelope "
-                f"records {pinned} -- the citation renders stale_evidence"
-            )
-            ok = False
-            continue
-        print(f"ok   {rel}: pinned hash matches {source}")
+        if isinstance(envelope, dict) and envelope.get("kind") == "generic":
+            ok = _check_generic_envelope(rel, envelope, manifest_pins) and ok
+        if str(rel) in anchored:
+            item_id = anchored[str(rel)]
+            ok = _check_anchored_envelope(item_id, envelope, str(rel), manifest) and ok
     return ok
 
 
@@ -781,30 +819,6 @@ def check_item9_complete(members: list[dict], root: Path | None = None) -> bool:
     return not missing
 
 
-def check_anchored_envelopes(manifest: dict) -> bool:
-    """Every anchored envelope declares its item and binds its inventory."""
-    ok = True
-    for item_id, (inventory, envelope_rel, _claim) in ANCHORED.items():
-        try:
-            envelope = json.loads((REPO_ROOT / envelope_rel).read_text())
-        except (OSError, ValueError) as exc:
-            fail(f"{envelope_rel}: unreadable ({exc})")
-            ok = False
-            continue
-        bound = ((envelope.get("provenance") or {}).get("input") or {}).get("path")
-        bound = bound.get("path") if isinstance(bound, dict) else bound
-        if envelope.get("t1_item") != int(item_id.split(".")[0]) or bound != inventory:
-            fail(
-                f"{envelope_rel}: must declare t1_item {item_id} and bind "
-                f"provenance.input.path {inventory!r}"
-            )
-            ok = False
-        if str((manifest["evidence"].get(item_id) or {}).get("file")) != envelope_rel:
-            fail(f"signoff/block-manifest.json: item {item_id} must cite {envelope_rel}")
-            ok = False
-    return ok
-
-
 def _record_meta(path: Path) -> dict:
     """The JSON block of a flow record's `<!-- record-meta ... -->` header."""
     text = path.read_text(encoding="utf-8")
@@ -827,8 +841,27 @@ def _set_digest(members: dict[str, str]) -> str:
     return "sha256:" + hashlib.sha256(lines.encode()).hexdigest()
 
 
+def _digest(path: Path, digests: dict[Path, str]) -> str:
+    """`sha256_file(path)` as observed once per gate run.
+
+    ``digests`` is one invocation's memo of the committed artifacts the
+    digital checks re-hash (issue #639): the routed GDS, the as-built netlist
+    and the synthesis netlist are each bound by more than one of item 2, the
+    native digital citations and item 7, so the first check to open a path
+    records what it read and the rest compare that same observation against
+    their own recorded pins. Only the digest is shared; every pin comparison
+    and diagnostic stays with its caller.
+    """
+    if path not in digests:
+        digests[path] = sha256_file(path)
+    return digests[path]
+
+
 def check_item2_digital(
-    manifest: dict, root: Path | None = None, records: dict[str, tuple[str, dict]] | None = None
+    manifest: dict,
+    root: Path | None = None,
+    records: dict[str, tuple[str, dict]] | None = None,
+    digests: dict[Path, str] | None = None,
 ) -> bool:
     """The item-2 digital stream attestation still binds the tree.
 
@@ -849,9 +882,12 @@ def check_item2_digital(
     replaced layout/usb_utmi_top.gds fails here until the stream is
     re-attested from a fresh regeneration. `records` is a gate run's shared
     `_latest_nominal_records` scan; a standalone call scans `root` itself.
+    `digests` is a gate run's shared memo of artifact digests; a standalone
+    call observes its own.
     """
     root = root or REPO_ROOT
     records = records if records is not None else _latest_nominal_records(root)
+    digests = digests if digests is not None else {}
     inventory_rel, envelope_rel = ITEM2_DIGITAL
     refresh = (
         f"     With klt {GRADER_PACKAGE_VERSION} on PATH, re-attest after re-running "
@@ -898,7 +934,7 @@ def check_item2_digital(
             fail(f"{envelope_rel}: bound input {member.get('path')!r} does not exist")
             bad = True
             continue
-        actual = sha256_file(path)
+        actual = _digest(path, digests)
         bound[rel] = actual
         if actual != member.get("content_hash"):
             fail(
@@ -1031,7 +1067,10 @@ def _cited_files(cited) -> list[str]:
 
 
 def check_digital_native(
-    manifest: dict, root: Path | None = None, records: dict[str, tuple[str, dict]] | None = None
+    manifest: dict,
+    root: Path | None = None,
+    records: dict[str, tuple[str, dict]] | None = None,
+    digests: dict[Path, str] | None = None,
 ) -> bool:
     """The digital item 3, 4 and 11 citations still bind the committed tree.
 
@@ -1046,10 +1085,12 @@ def check_digital_native(
     and the JSON every citation's pin is compared to is decoded off the same
     bytes. Item 5 (digital) may be cited only when the record's corner set is
     eligible. `records` is a gate run's shared `_latest_nominal_records` scan;
-    a standalone call scans `root` itself.
+    a standalone call scans `root` itself. `digests` is a gate run's shared
+    memo of artifact digests; a standalone call observes its own.
     """
     root = root or REPO_ROOT
     records = records if records is not None else _latest_nominal_records(root)
+    digests = digests if digests is not None else {}
     evidence = manifest["evidence"]
     bad = False
     found = records.get(ITEM2_RECORD_KIND)
@@ -1119,7 +1160,7 @@ def check_digital_native(
             if not src_path.is_file():
                 fail(f"{rel}: input {src} does not exist")
                 bad = True
-            elif sha256_file(src_path) != want:
+            elif _digest(src_path, digests) != want:
                 fail(
                     f"{rel}: its input {src} changed since the envelope was produced "
                     f"(recorded {want}); the citation is stale.\n"
@@ -1241,7 +1282,10 @@ def _item7_envelope(root: Path, meta: dict, name: str, bad: list) -> dict | None
 
 
 def check_item7_digital(
-    manifest: dict, root: Path | None = None, records: dict[str, tuple[str, dict]] | None = None
+    manifest: dict,
+    root: Path | None = None,
+    records: dict[str, tuple[str, dict]] | None = None,
+    digests: dict[Path, str] | None = None,
 ) -> bool:
     """The digital item 7 citation still binds the committed tree (issue #209).
 
@@ -1256,7 +1300,8 @@ def check_item7_digital(
     the GDS and DEF the extraction and the SDF-producing session consumed;
     and the layout inputs must still be the ones the latest `physical`
     record wrote. `records` is a gate run's shared `_latest_nominal_records`
-    scan; a standalone call scans `root` itself.
+    scan; a standalone call scans `root` itself. `digests` is a gate run's
+    shared memo of artifact digests; a standalone call observes its own.
     """
     root = root or REPO_ROOT
     refresh = (
@@ -1269,6 +1314,7 @@ def check_item7_digital(
     if not isinstance(cited, dict) or not isinstance(cited.get("file"), str):
         return True  # uncited is an honest statement, not rot
     records = records if records is not None else _latest_nominal_records(root)
+    digests = digests if digests is not None else {}
     bad: list[str] = []
     found = records.get(ITEM7_RECORD_KIND)
     if found is None:
@@ -1327,7 +1373,10 @@ def check_item7_digital(
     if netlist is None:
         fail(f"{rel}: environment.sources names no as-built netlist")
         bad.append("dut")
-    elif not (root / DIGITAL_ASBUILT).is_file() or sha256_file(root / DIGITAL_ASBUILT).removeprefix("sha256:") != netlist.get("sha256"):
+    elif (
+        not (root / DIGITAL_ASBUILT).is_file()
+        or _digest(root / DIGITAL_ASBUILT, digests).removeprefix("sha256:") != netlist.get("sha256")
+    ):
         fail(f"{ITEM7_DIGITAL_KEY}: the cited run simulated a netlist that is not the committed {DIGITAL_ASBUILT}")
         bad.append("dut")
     excluded = {
@@ -1367,7 +1416,7 @@ def check_item7_digital(
     extract = _item7_envelope(root, meta, ITEM7_EXTRACT_ENVELOPE, bad)
     if extract is not None:
         extract_input = ((extract.get("provenance") or {}).get("input") or {}).get("content_hash")
-        if not (root / DIGITAL_STREAM).is_file() or sha256_file(root / DIGITAL_STREAM) != extract_input:
+        if not (root / DIGITAL_STREAM).is_file() or _digest(root / DIGITAL_STREAM, digests) != extract_input:
             bad.append("the parasitics were not extracted from the committed routed GDS")
     physical = records.get(ITEM2_RECORD_KIND)
     if physical is None:
@@ -2156,20 +2205,24 @@ def run_rehash_checks(manifest: dict) -> bool:
     into checking different things. The nominal UTMI records are scanned once
     up front and the selection is handed to the three digital checks that bind
     to a producing run, so within one invocation they all judge the same
-    records (issue #624); nothing is kept between invocations, so a record
-    minted since the last run is seen by the next.
+    records (issue #624). One memo of observed artifact digests is handed to
+    the same three checks, so each of the routed GDS, the as-built netlist and
+    the synthesis netlist is read once per invocation while every check still
+    compares it against its own recorded pin (issue #639). Nothing is kept
+    between invocations, so a record minted or an artifact edited since the
+    last run is seen by the next.
     """
     records = _latest_nominal_records(REPO_ROOT)
-    ok = check_generic_envelopes(manifest)
+    digests: dict[Path, str] = {}
+    ok = check_evidence_envelopes(manifest)
     ok = check_inventory_members() and ok
-    ok = check_anchored_envelopes(manifest) and ok
     ok = check_item6_binding(manifest) and ok
     ok = check_item6_analog(manifest) and ok
     ok = check_item5_analog(manifest) and ok
     ok = check_attested(manifest) and ok
-    ok = check_item2_digital(manifest, records=records) and ok
-    ok = check_digital_native(manifest, records=records) and ok
-    ok = check_item7_digital(manifest, records=records) and ok
+    ok = check_item2_digital(manifest, records=records, digests=digests) and ok
+    ok = check_digital_native(manifest, records=records, digests=digests) and ok
+    ok = check_item7_digital(manifest, records=records, digests=digests) and ok
     ok = check_native_citations(manifest) and ok
     return ok
 

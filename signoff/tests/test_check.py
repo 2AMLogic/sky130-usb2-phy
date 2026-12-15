@@ -133,7 +133,7 @@ def tree(tmp_path, monkeypatch):
     monkeypatch.setattr(check, "REPO_ROOT", tmp_path)
     monkeypatch.setattr(check, "SIGNOFF_DIR", tmp_path / "signoff")
     monkeypatch.setattr(check, "MANIFEST", tmp_path / "signoff" / "block-manifest.json")
-    # check_generic_envelopes globs this constant (derived from the real root
+    # check_evidence_envelopes globs this constant (derived from the real root
     # at import time); main()-level tests need it pointed at the copy too.
     monkeypatch.setattr(check, "EVIDENCE_DIR", tmp_path / "signoff" / "evidence")
     # A --regen through main() rewrites the report and reads the grader pin:
@@ -362,6 +362,127 @@ def test_a_stale_member_and_an_uninventoried_testbench_are_both_reported(tree, c
     err = capsys.readouterr().err
     assert f"inventoried file {stale} changed since the inventory was taken" in err
     assert f"{added} is a testbench file but is not inventoried" in err
+
+
+# --- one read per anchored evidence envelope (issue #632) ---------------------
+#
+# The rehash sequence judges an anchored envelope twice: its pinned hash
+# against the inventory and the manifest (the generic freshness check), and
+# its item number, inventory binding and citation path (the anchored
+# check). Both run on the one parse, so the binding is judged on the
+# version whose pin was verified, and each required envelope is read even
+# when the evidence directory is gone.
+
+ANCHORED_ITEMS = ["2.analog", "9", "10"]
+
+
+def test_rehash_reads_each_anchored_and_attested_envelope_once(tree, monkeypatch):
+    """The anchored checks share a read, and only the attestation checks
+    open the attested envelopes."""
+    check, root = tree
+    envelopes = {root / entry[1] for entry in check.ANCHORED.values()}
+    envelopes.update(root / envelope for _, envelope in check.ATTESTED.values())
+    envelopes.add(root / check.ITEM2_DIGITAL[1])
+    opened = _track_opens(monkeypatch, envelopes)
+    assert check.run_rehash_checks(manifest_for(check))
+    assert len(envelopes) == 6
+    assert sorted(opened) == sorted(envelopes)
+
+
+@pytest.mark.parametrize("item", ANCHORED_ITEMS)
+@pytest.mark.parametrize(
+    ("edit", "expected"),
+    [
+        ("inventory_pin", "now hashes to"),
+        ("manifest_pin", "the manifest pins"),
+        ("item_number", "must declare t1_item"),
+        ("inventory_binding", "and bind"),
+        ("citation_path", "must cite"),
+    ],
+)
+def test_each_envelope_validation_independently_rejects_an_invalid_fixture(
+    tree, item, edit, expected, capsys
+):
+    """Generic freshness against the inventory pin and against the manifest
+    pin; the anchored item number, inventory binding and citation path: each
+    alone fails the gate, its diagnostic the only one reported."""
+    check, root = tree
+    rel = check.ANCHORED[item][1]
+    manifest = manifest_for(check)
+    envelope = json.loads((root / rel).read_text())
+    bogus = "sha256:" + "0" * 64
+    if edit == "inventory_pin":
+        # Envelope and manifest move together, as a --regen writes them, so
+        # only the comparison with the inventory's real hash can fail.
+        envelope["provenance"]["input"]["content_hash"] = bogus
+        manifest["evidence"][item]["content_hash"] = bogus
+    elif edit == "manifest_pin":
+        manifest["evidence"][item]["content_hash"] = bogus
+    elif edit == "item_number":
+        envelope["t1_item"] = 99
+    elif edit == "inventory_binding":
+        envelope["provenance"]["input"]["path"]["path"] = "signoff/inventory/other.json"
+    else:
+        manifest["evidence"][item]["file"] = "signoff/evidence/other.json"
+    (root / rel).write_text(json.dumps(envelope))
+
+    assert not check.check_evidence_envelopes(manifest)
+    failures = [
+        line for line in capsys.readouterr().err.splitlines() if line.startswith("FAIL ")
+    ]
+    assert len(failures) == 1
+    assert rel in failures[0] and expected in failures[0]
+
+
+def test_a_stale_pin_and_a_broken_binding_are_both_reported(tree, capsys):
+    """A generic freshness failure on an envelope does not skip its anchored
+    checks: the one pass reports both against the same parse."""
+    check, root = tree
+    rel = check.ANCHORED["10"][1]
+    envelope = json.loads((root / rel).read_text())
+    envelope["t1_item"] = 11
+    (root / rel).write_text(json.dumps(envelope))
+    with (root / check.ANCHORED["10"][0]).open("a") as handle:
+        handle.write(" ")
+    assert not check.check_evidence_envelopes(manifest_for(check))
+    err = capsys.readouterr().err
+    assert f"{rel}: pinned" in err and "now hashes to" in err
+    assert f"{rel}: must declare t1_item 10" in err
+
+
+@pytest.mark.parametrize("item", ANCHORED_ITEMS)
+def test_a_missing_anchored_envelope_fails_the_gate(tree, item, capsys):
+    """A required envelope nothing discovers any more is still read for its
+    own sake: the gate fails on its diagnostic instead of skipping it."""
+    check, root = tree
+    rel = check.ANCHORED[item][1]
+    (root / rel).unlink()
+    assert not check.run_rehash_checks(manifest_for(check))
+    assert f"{rel}: unreadable" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads a mode-0 file")
+@pytest.mark.parametrize("item", ANCHORED_ITEMS)
+def test_an_unreadable_anchored_envelope_fails_the_gate(tree, item, capsys):
+    """A required envelope that cannot be read is neither fresh nor bound:
+    the gate fails on its diagnostic instead of skipping it."""
+    check, root = tree
+    rel = check.ANCHORED[item][1]
+    (root / rel).chmod(0)
+    assert not check.run_rehash_checks(manifest_for(check))
+    assert f"{rel}: unreadable" in capsys.readouterr().err
+
+
+def test_an_absent_evidence_directory_fails_on_every_anchored_envelope(tree, capsys):
+    """With no evidence directory there is nothing to discover, so each of
+    the three required envelopes is read because it is required: the gate
+    fails on all three rather than vacuously on none."""
+    check, root = tree
+    shutil.rmtree(check.EVIDENCE_DIR)
+    assert not check.run_rehash_checks(manifest_for(check))
+    err = capsys.readouterr().err
+    for _, rel, _ in check.ANCHORED.values():
+        assert f"{rel}: unreadable" in err
 
 
 @pytest.mark.skipif(shutil.which("klt") is None, reason="klt not on PATH")
@@ -1454,7 +1575,7 @@ def test_item2_digital_passes_on_the_real_tree(tree):
     # The attestation is klt's, not hand-rolled: the generic re-hash leaves it
     # to check_item2_digital and the ANCHORED rewrite never touches it.
     assert "2.digital" not in check.ANCHORED
-    assert check.check_generic_envelopes(manifest_for(check))
+    assert check.check_evidence_envelopes(manifest_for(check))
 
 
 @pytest.mark.parametrize(
@@ -2241,7 +2362,7 @@ def test_item7_digital_passes_on_the_real_tree(tree):
     assert manifest["evidence"][check.ITEM7_DIGITAL_KEY]["content_hash"] != check.sha256_file(root / rel)
     assert check.check_item7_digital(manifest)
     assert "7.digital" not in check.ANCHORED
-    assert check.check_generic_envelopes(manifest)
+    assert check.check_evidence_envelopes(manifest)
     assert check.check_digital_native(manifest)
 
 
@@ -2573,6 +2694,150 @@ def test_the_scan_ignores_a_record_of_no_string_kind(tree):
     meta = dict(before[check.ITEM2_RECORD_KIND][1], record_kind=[check.ITEM2_RECORD_KIND])
     _mint_record(check, root, "29990101-000000-0000000", meta)
     assert check._latest_nominal_records(root) == before
+
+
+# The routed GDS, the as-built netlist and the synthesis netlist are each
+# bound by more than one digital check: item 2 attests them as the stream and
+# its inputs, the native DRC / LVS / ERC / P&R envelopes record them, and the
+# item 7 chain re-hashes the as-built netlist and the GDS. Within one gate
+# invocation those three checks share one observed digest per artifact
+# (issue #639); each still compares it against its own recorded pin and
+# reports its own finding. Every digest goes through Path.open (sha256_file),
+# so that is where these tests count.
+
+_DIGITAL_CHECK_OK = {
+    "item 2": "ok   signoff/evidence/item-2-digital-layout.json:",
+    "native digital citations": "ok   digital items 3, 4, 11:",
+    "item 7": "ok   7.digital:",
+}
+
+
+def _shared_digital_artifacts(check, root: Path) -> set[Path]:
+    """The three committed artifacts more than one digital check re-hashes."""
+    return {root / rel for rel in (check.DIGITAL_STREAM, check.DIGITAL_ASBUILT, check.DIGITAL_NETLIST)}
+
+
+def test_one_gate_run_hashes_each_digital_artifact_once(tree, monkeypatch):
+    """Item 2, the native digital citations and item 7 take one observation per
+    artifact: a passing run_rehash_checks opens the routed GDS, the as-built
+    netlist and the synthesis netlist once each across the three, not once per
+    envelope or attestation that binds them."""
+    check, root = tree
+    watched = _shared_digital_artifacts(check, root)
+    opened = _track_opens(monkeypatch, watched)
+    # Item 1's attestation still hashes the synthesis netlist as a derived
+    # file on its own -- check_attested is kept out of this sharing (#636) --
+    # so its opens are cut out and only the digital checks' are counted.
+    bounds = []
+    real_attested = check.check_attested
+
+    def attesting(manifest):
+        first = len(opened)
+        ok = real_attested(manifest)
+        bounds.append((first, len(opened)))
+        return ok
+
+    monkeypatch.setattr(check, "check_attested", attesting)
+    assert check.run_rehash_checks(manifest_for(check))
+    (first, last), = bounds
+    assert sorted(opened[:first] + opened[last:]) == sorted(watched)
+
+
+@pytest.mark.parametrize(
+    "mutated, stale",
+    [
+        pytest.param(
+            "layout/usb_utmi_top.gds",
+            {
+                "item 2": "bound input layout/usb_utmi_top.gds changed since the stream was attested",
+                "native digital citations": "its input layout/usb_utmi_top.gds changed since the envelope was produced",
+                "item 7": "the parasitics were not extracted from the committed routed GDS",
+            },
+            id="routed-gds",
+        ),
+        pytest.param(
+            "layout/usb_utmi_top.asbuilt.v",
+            {
+                "native digital citations": "its input layout/usb_utmi_top.asbuilt.v changed since the envelope was produced",
+                "item 7": "simulated a netlist that is not the committed layout/usb_utmi_top.asbuilt.v",
+            },
+            id="asbuilt-netlist",
+        ),
+        pytest.param(
+            "design/netlist/usb_utmi_top.v",
+            {
+                "item 2": "bound input design/netlist/usb_utmi_top.v changed since the stream was attested",
+                "native digital citations": "its input design/netlist/usb_utmi_top.v changed since the envelope was produced",
+            },
+            id="synthesis-netlist",
+        ),
+    ],
+)
+def test_a_second_gate_run_sees_an_artifact_edited_since_the_first(tree, mutated, stale, capsys):
+    """Nothing of the digests is kept between invocations: an artifact edited
+    after one passing run is re-read by the next, every check that binds it
+    reports it stale on its own comparison, and the checks it does not bind
+    still pass."""
+    check, root = tree
+    manifest = manifest_for(check)
+    assert check.run_rehash_checks(manifest)
+    with (root / mutated).open("a") as handle:
+        handle.write("\n")
+    capsys.readouterr()
+    assert not check.run_rehash_checks(manifest)
+    captured = capsys.readouterr()
+    for name, ok_line in _DIGITAL_CHECK_OK.items():
+        if name in stale:
+            assert stale[name] in captured.err
+            assert ok_line not in captured.out
+        else:
+            assert ok_line in captured.out
+
+
+def test_a_shared_digest_is_judged_against_each_callers_own_pin(tree, monkeypatch, capsys):
+    """What the checks share is the observation, never a verdict: the GDS is
+    opened once, and a check whose own envelope records another hash for it
+    fails alone on that comparison while the other two pass on the same
+    digest."""
+    check, root = tree
+    envelope_path = root / check.ITEM2_DIGITAL[1]
+    envelope = json.loads(envelope_path.read_text())
+    for member in envelope["provenance"]["input"]["paths"]:
+        if member["path"]["path"] == check.ITEM2_DIGITAL_STREAM:
+            member["content_hash"] = "sha256:" + "0" * 64
+    envelope_path.write_text(json.dumps(envelope))
+    opened = _track_opens(monkeypatch, {root / check.DIGITAL_STREAM})
+    capsys.readouterr()
+    assert not check.run_rehash_checks(manifest_for(check))
+    captured = capsys.readouterr()
+    assert opened == [root / check.DIGITAL_STREAM]
+    assert "bound input layout/usb_utmi_top.gds changed since the stream was attested" in captured.err
+    assert "its input layout/usb_utmi_top.gds changed" not in captured.err
+    assert "parasitics were not extracted" not in captured.err
+    assert _DIGITAL_CHECK_OK["native digital citations"] in captured.out
+    assert _DIGITAL_CHECK_OK["item 7"] in captured.out
+
+
+def test_a_standalone_digital_check_observes_the_root_it_is_given(tree, monkeypatch, capsys):
+    """Called outside run_rehash_checks, each check takes its own observation
+    from the root it is given and keeps nothing for its next call: an artifact
+    edited between two standalone calls is stale in the second, in every check
+    that binds it."""
+    check, root = tree
+    monkeypatch.setattr(check, "REPO_ROOT", root / "no-such-tree")
+    manifest = manifest_for(check)
+    probes = (check.check_item2_digital, check.check_digital_native, check.check_item7_digital)
+    for probe in probes:
+        assert probe(manifest, root)
+    with (root / check.DIGITAL_STREAM).open("a") as handle:
+        handle.write("\n")
+    capsys.readouterr()
+    for probe in probes:
+        assert not probe(manifest, root)
+    err = capsys.readouterr().err
+    assert "bound input layout/usb_utmi_top.gds changed since the stream was attested" in err
+    assert "its input layout/usb_utmi_top.gds changed since the envelope was produced" in err
+    assert "the parasitics were not extracted from the committed routed GDS" in err
 
 
 @pytest.mark.skipif(shutil.which("klt") is None, reason="klt not on PATH")
