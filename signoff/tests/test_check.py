@@ -241,6 +241,73 @@ def test_item1_input_set_must_match_the_tree_and_manifest(tree, edit):
     assert not check.check_attested(manifest)
 
 
+@pytest.mark.parametrize("caller", ["check_attested", "pins_only"])
+def test_each_item1_inventory_is_read_once(tree, monkeypatch, caller):
+    """check_attested and the grader-free --pins-only run open each item 1
+    inventory exactly once: one read supplies the source and derived-file
+    roles and the inventory's sha256 alike."""
+    check, root = tree
+    inventories = {root / inventory for inventory, _envelope in check.ATTESTED.values()}
+    opened = _track_opens(monkeypatch, inventories)
+    if caller == "pins_only":
+        assert check.main(["--pins-only"]) == 0
+    else:
+        assert check.check_attested(manifest_for(check))
+    assert len(inventories) == 2
+    assert sorted(opened) == sorted(inventories)
+
+
+@pytest.mark.parametrize("key", ["1.digital", "1.analog"])
+def test_an_item1_inventory_is_judged_on_the_bytes_it_hashed(tree, monkeypatch, key, capsys):
+    """The roles the envelope's present checks are held to come off the same
+    bytes whose sha256 joins the attested input set. Read twice, an inventory
+    replaced between the reads -- here one with a newline appended on the
+    first read and the committed bytes on the second -- parsed to the same
+    roles and hashed to the committed digest, and passed."""
+    check, root = tree
+    inventory, evidence = check.ATTESTED[key]
+    path = root / inventory
+    committed = path.read_bytes()
+    path.write_bytes(committed + b"\n")
+    opened = _track_opens(monkeypatch, {path}, committed)
+    assert not check.check_attested(manifest_for(check))
+    assert opened == [path]
+    assert f"must bind every file and {inventory}" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        "missing",
+        pytest.param(
+            "mode_0", marks=pytest.mark.skipif(os.geteuid() == 0, reason="root reads a mode-0 file")
+        ),
+        "malformed",
+        "invalid_utf8",
+        "utf8_bom",
+    ],
+)
+def test_an_item1_inventory_that_cannot_be_read_fails_on_its_diagnostic(tree, capsys, damage):
+    """The one read supplies the roles and the digest alike, so an inventory
+    that is missing, unreadable or not UTF-8 JSON fails on its existing
+    diagnostic instead of raising out of the gate."""
+    check, root = tree
+    inventory, evidence = check.ATTESTED["1.digital"]
+    path = root / inventory
+    if damage == "missing":
+        path.unlink()
+    elif damage == "mode_0":
+        path.chmod(0)
+    elif damage == "utf8_bom":
+        path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes())
+    elif damage == "invalid_utf8":
+        path.write_bytes(path.read_bytes() + b"\xff")
+    else:
+        path.write_bytes(b"{")
+    assert not check.check_attested(manifest_for(check))
+    assert f"{inventory} / {evidence}: unreadable" in capsys.readouterr().err
+
+
 def test_item9_inventory_is_complete_for_the_real_tree():
     check = _load_check()
     inventory = json.loads((REAL_ROOT / check.ANCHORED["9"][0]).read_text())

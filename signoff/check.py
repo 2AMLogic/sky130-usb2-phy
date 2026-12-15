@@ -457,11 +457,18 @@ def check_inventory_members() -> bool:
 
 
 def check_attested(manifest: dict) -> bool:
-    """Re-hash item 1's sources, derived files and inventory without running its PDK checks."""
+    """Re-hash item 1's sources, derived files and inventory without running its PDK checks.
+
+    Each inventory is read once: the source and derived-file roles its
+    envelope's present checks are held to come off the same bytes whose
+    sha256 joins the attested input set, so the roles are judged on the
+    inventory the set digest pins.
+    """
     ok = True
     for key, (inventory_rel, envelope_rel) in ATTESTED.items():
         try:
-            inventory = json.loads((REPO_ROOT / inventory_rel).read_text())
+            inventory_bytes = (REPO_ROOT / inventory_rel).read_bytes()
+            inventory = json.loads(inventory_bytes.decode("utf-8"))
             envelope = json.loads((REPO_ROOT / envelope_rel).read_text())
         except (OSError, ValueError) as exc:
             fail(f"{inventory_rel} / {envelope_rel}: unreadable ({exc})")
@@ -495,7 +502,9 @@ def check_attested(manifest: dict) -> bool:
                 f"{envelope_rel}: present checks differ from the files in {inventory_rel}.\n{refresh}"
             )
             bad = True
-        member_hashes = {inventory_rel: sha256_file(REPO_ROOT / inventory_rel)}
+        member_hashes = {
+            inventory_rel: "sha256:" + hashlib.sha256(inventory_bytes).hexdigest()
+        }
         recorded = {c.get("path"): c.get("content_hash") for c in present}
         for rel in roles:
             path = REPO_ROOT / rel
