@@ -22,7 +22,9 @@ an unresolvable base ref FAILS (a shallow clone must not silently skip it).
 from __future__ import annotations
 
 import argparse
+import errno
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -244,22 +246,25 @@ def lint_experiment(exp_dir: Path) -> list[str]:
             continue
         if m.get("status") != status:
             problems.append(f"{rid}: record Status {status} != evidence.json status {m.get('status')}")
-        # Any record, PASS or FAIL, freezes an approved matrix and is judged against the PDK pin it
-        # ran under. It is loaded once: the PASS re-derivation grades the same validated matrix the
-        # pin check saw. Absent is only a PASS record's problem; anything else is reported here.
+        # Share the validated matrix between the PDK pin check and PASS re-derivation.
+        matrix_path = cdir / "corners.json"
         frozen, matrix_err = None, None
-        try:
-            frozen = mx.load(cdir / "corners.json")
-        except (OSError, ValueError, mx.MatrixError) as exc:
-            matrix_err = exc
-            if not isinstance(exc, FileNotFoundError):
+        if matrix_path.is_file():
+            try:
+                frozen = mx.load(matrix_path)
+            except (OSError, ValueError, mx.MatrixError) as exc:
+                matrix_err = exc
                 problems.append(f"{rid}: frozen corners.json is not an approved matrix ({exc})")
-        else:
-            bad_pin = mx.pin_problem(frozen.pdk, rid)
-            if bad_pin:
-                problems.append(f"{rid}: frozen corners.json: {bad_pin}")
+            else:
+                bad_pin = mx.pin_problem(frozen.pdk, rid)
+                if bad_pin:
+                    problems.append(f"{rid}: frozen corners.json: {bad_pin}")
         if status == "PASS" and not errs:
-            if frozen is None:  # absent, unreadable or not approved: no matrix to grade against
+            if frozen is None:
+                # Member checks already report unlisted paths. Preserve the missing-file error
+                # when the matrix is absent and those checks passed.
+                if matrix_err is None:
+                    matrix_err = FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), str(matrix_path))
                 problems.append(f"{rid}: {UNREADABLE_EVIDENCE} ({matrix_err})")
             else:
                 problems += check_pass_record(exp_dir, cdir, rid, m, frozen)

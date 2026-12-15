@@ -380,9 +380,15 @@ def _drop(cdir, m):
     del m["files"]["corners.json"]
 
 
+def _replace_with_directory(cdir, m):
+    _drop(cdir, m)
+    (cdir / "corners.json").mkdir()
+
+
 VARIANTS = {  # what is wrong with the record's frozen corners.json
     "valid": lambda cdir, m: None,
     "missing": _drop,
+    "directory": _replace_with_directory,
     "malformed": lambda cdir, m: (cdir / "corners.json").write_text("{"),
     "unapproved": lambda cdir, m: rewrite_matrix(cdir, _narrow),
     "miscounted": lambda cdir, m: rewrite_matrix(cdir, _miscount),
@@ -417,27 +423,29 @@ def test_each_committed_frozen_matrix_is_parsed_once(monkeypatch):
 @pytest.mark.parametrize("variant", sorted(VARIANTS))
 @pytest.mark.parametrize("exp, rid, status", RECORDS, ids=RECORD_IDS)
 def test_frozen_matrix_findings_are_preserved_with_one_parse(both_matrices, monkeypatch, exp, rid, status, variant):
-    """A valid, missing, malformed, unapproved, miscounted or pin-mismatched frozen matrix keeps
-    its findings on the PASS and the FAIL path, on both approved matrices, and is parsed once.
-    A missing matrix is only a PASS record's problem; the loader's own error is the finding, also
-    for the PASS record that cannot be re-derived without it."""
+    """Frozen matrices keep their findings on the PASS and FAIL paths for both approved matrices.
+    A missing matrix is only a PASS record's problem. An unlisted directory triggers the member
+    finding and is skipped by the matrix loader."""
     repo = both_matrices
     reseal(repo, exp, rid, VARIANTS[variant])
+    matrix_path = repo / "sim" / exp.name / "corners" / rid / "corners.json"
     if variant == "pin-mismatched":
         want = [f"{rid}: {OFF_PIN}"]
         if status == "PASS" and exp is EXP225:
             want.append(f"{rid}: evidence PDK identity differs from the pin in corners.json")
     elif variant == "valid":
         want = []
+    elif variant == "directory":
+        want = [f"{rid}: unreferenced file corners.json in evidence directory"]
     else:
-        err = loader_error(repo / "sim" / exp.name / "corners" / rid / "corners.json")
+        err = loader_error(matrix_path)
         want = [] if status == "FAIL" else [f"{rid}: {UNREADABLE} ({err})"]
         if variant != "missing":
             want.insert(0, f"{rid}: {NOT_APPROVED} ({err})")
     frozen = frozen_matrices(repo / "sim")
-    reads = matrix_reads(monkeypatch, frozen)
+    reads = matrix_reads(monkeypatch, frozen | {matrix_path})
     assert problems(repo, append_only=False) == [f"{exp.name}: {w}" for w in want]
-    assert Counter(reads) == Counter(frozen)
+    assert Counter(reads) == Counter(path for path in frozen if path.is_file())
 
 
 @pytest.mark.parametrize("exp, rid, status", [r for r in RECORDS if r[2] == "PASS"], ids=["pass45", "pass225"])
