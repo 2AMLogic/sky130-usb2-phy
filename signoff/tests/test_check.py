@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -812,6 +813,104 @@ def test_a_row_set_mismatch_fails_the_item5_analog_gate(tree, edit, capsys):
     assert not check.check_item5_analog(_manifest(root), root)
     err = capsys.readouterr().err
     assert "must equal the rows" in err or "undeclared" in err
+
+
+# --- one read per store-backed report (issue #607) ---------------------------
+#
+# Each store-backed resolver opens its cited report once and takes both the
+# digest it verifies and the metadata its pin comes from off that one buffer.
+# Opened twice, a report replaced between the opens could supply metadata
+# from a different version than the one verified against the store. Every
+# open in check.py -- read_text, read_bytes, sha256_file -- goes through
+# Path.open, so that is where these tests count and swap.
+
+
+def _track_opens(monkeypatch, paths: set[Path], replacement: bytes | None = None) -> list[Path]:
+    """Record every open of a path in ``paths``; with ``replacement``, serve
+    those bytes instead of the file on every read after the first -- what a
+    report replaced between two opens looks like to a resolver that opens
+    it twice."""
+    real_open = Path.open
+    opened = []
+
+    def open_(self, mode="r", *args, **kwargs):
+        if self in paths:
+            opened.append(self)
+            if replacement is not None and len(opened) > 1 and mode in ("r", "rb"):
+                if "b" in mode:
+                    return io.BytesIO(replacement)
+                return io.TextIOWrapper(io.BytesIO(replacement))
+        return real_open(self, mode, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", open_)
+    return opened
+
+
+def _store_backed_cites(check, root: Path) -> list[dict]:
+    manifest = _manifest(root)
+    return manifest["evidence"][check.ITEM5_ANALOG_KEY] + [
+        c for c in manifest["evidence"][check.ITEM6_ANALOG_KEY] if c.get("artifact_manifest")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("caller", "count"),
+    [("check_item5_analog", 6), ("check_item6_analog", 10), ("refresh_item6", 16)],
+)
+def test_each_store_backed_report_is_read_once(tree, monkeypatch, caller, count):
+    """Verification for each item and --regen open every store-backed
+    report they judge exactly once: as many opens as distinct reports."""
+    check, root = tree
+    reports = {root / c["file"] for c in _store_backed_cites(check, root)}
+    opened = _track_opens(monkeypatch, reports)
+    if caller == "refresh_item6":
+        getattr(check, caller)()
+    else:
+        assert getattr(check, caller)(_manifest(root), root)
+    assert len(reports) == 16
+    assert len(opened) == count == len(set(opened))
+
+
+def test_an_item5_pin_comes_from_the_report_that_was_hashed(tree, monkeypatch):
+    """A report replaced after the resolver's first open must not supply
+    the pin: the input hash is read off the same bytes that matched the
+    store digest, never off whatever a second open returns."""
+    check, root = tree
+    cite = _item5_cites(root)[0]
+    report = root / cite["file"]
+    expected = _input_pin(root, cite)
+    replaced = json.loads(report.read_text())
+    replaced["provenance"]["input"]["content_hash"] = "sha256:" + "e" * 64
+    _track_opens(monkeypatch, {report}, (json.dumps(replaced) + "\n").encode())
+    assert check.item5_corner_pin(root, cite) == (expected, "")
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads a mode-0 file")
+def test_an_unreadable_item5_report_fails_rather_than_raising(tree, capsys):
+    """The one read supplies the digest and the pin alike, so a report that
+    cannot be read has neither: the gate fails on the existing diagnostic
+    instead of raising out of the resolver."""
+    check, root = tree
+    cite = _item5_cites(root)[0]
+    (root / cite["file"]).chmod(0)
+    assert check.item5_corner_pin(root, cite)[0] is None
+    assert not check.check_item5_analog(_manifest(root), root)
+    assert "the report is unreadable or records no provenance.input.content_hash" in capsys.readouterr().err
+
+
+def test_a_store_pinned_item6_report_is_judged_on_the_bytes_its_digest_came_from(tree, monkeypatch):
+    """The samples reference the member is matched against comes off the
+    same buffer whose sha256 is compared to the store entry. Opened twice,
+    a report that is not the stored verdict passed once the second open
+    returned the stored bytes."""
+    check, root = tree
+    _add_store_citation(root)
+    stored = (root / STORE_ENVELOPE).read_bytes()
+    (root / STORE_ENVELOPE).write_bytes(STORE_ENVELOPE_TEXT.replace('"pass"', '"fail"').encode())
+    _track_opens(monkeypatch, {root / STORE_ENVELOPE}, stored)
+    pin, why = check.item6_yield_pin(root, _manifest(root)["evidence"][check.ITEM6_ANALOG_KEY][-1])
+    assert pin is None
+    assert "must be the stored verdict byte-for-byte" in why
 
 
 # Both analog items bind their declared row set to its rows file through one
