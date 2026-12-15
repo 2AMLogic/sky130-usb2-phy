@@ -12,7 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from harness import (artifact_manifest as am, evidence_store as es, matrix as mx, mismatch as mm,
+from conftest import track_opens
+from harness import (evidence_store as es, matrix as mx, mismatch as mm,
                      mismatch_lint as ml, runner)
 from test_mismatch import PINS, synth_spec, ymeas
 
@@ -470,16 +471,10 @@ def test_stored_table_matching_only_a_citation_outside_links_is_rejected(tree4, 
     status = mm._grade_and_record(spec, tree4, work, rid, datetime.datetime.now(), "klt", ENV,
                                   campaigns, [], True, "", None, [spec["corners"][0]])
     assert status == 0
-    loads = []
-    real = am.load_manifest
-
-    def counting(path):
-        loads.append(Path(path).name)
-        return real(path)
-
-    monkeypatch.setattr(am, "load_manifest", counting)
+    mp = es.manifest_path("x-mismatch", rid)
+    opened = track_opens(monkeypatch, {mp})
     assert ml.lint_experiment(tree4) == []
-    assert loads == [f"x-mismatch-{rid}.manifest.json"]  # the Links manifest, once
+    assert opened == [mp]  # the Links manifest, once
     # another record's manifest: cited from Claim, which precedes Links, and its table swapped in
     other = [entry(f"x-mismatch/{RID}/evidence.json"), entry(f"x-mismatch/{RID}/mc.json", b"another run")]
     osha, _ = write_manifest(tree4.parent.parent, f"x-mismatch-{RID}.manifest.json", other)
@@ -490,8 +485,8 @@ def test_stored_table_matching_only_a_citation_outside_links_is_rejected(tree4, 
     head, _, tail = text.partition("## Stored evidence\n")
     _, _, rest = tail.partition("\nFetch with")
     rec.write_text(head + "\n".join(es.stored_table(other)) + "\n" + rest)
-    loads.clear()
+    opened.clear()
     problems = ml.lint_experiment(tree4)
-    assert loads == [f"x-mismatch-{rid}.manifest.json"], loads
+    assert opened == [mp], opened
     assert any(f"{rid}: Stored evidence table lacks manifest object(s)" in p for p in problems), problems
     assert any(f"{rid}: Stored evidence table lists object(s) not in the manifest" in p for p in problems), problems
