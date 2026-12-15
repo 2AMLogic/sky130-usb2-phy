@@ -649,6 +649,8 @@ def check_hashed_entries(
     findings: Findings,
     *,
     exempt=None,
+    keep=None,
+    kept=None,
 ) -> set[str]:
     """Verify each `{path, content_hash}` provenance entry against the tree.
 
@@ -658,6 +660,11 @@ def check_hashed_entries(
     suppresses only the mismatch finding (e.g. a superseded record's frozen
     netlist); the file must exist either way. Return the exempt paths whose
     bytes have been replaced, so callers do not read them as historical data.
+
+    A path in `keep` is read once, whole, when `kept` is given: its digest is
+    taken from those bytes and they are handed back as `kept[path]`, so a
+    caller that also parses the file compares the very bytes it just verified
+    (issue #652). Every other file keeps streaming through `sha256_file`.
     """
     noun = {"inputs": "input", "artifacts": "artifact"}[field]
     replaced = set()
@@ -678,7 +685,11 @@ def check_hashed_entries(
                 "the record cites a file that is gone",
             )
             continue
-        actual = sha256_file(target)
+        if kept is not None and str(rel) in (keep or ()) and str(rel) not in kept:
+            kept[str(rel)] = data = target.read_bytes()
+            actual = "sha256:" + hashlib.sha256(data).hexdigest()
+        else:
+            actual = sha256_file(target)
         if actual != entry["content_hash"]:
             if exempt and exempt(rel):
                 replaced.add(rel)
@@ -704,6 +715,13 @@ def dotted_get(data, path: str):
 
 def load_json(path: Path):
     with path.open(encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def load_json_bytes(data: bytes):
+    """`load_json` over bytes already read: the same UTF-8 text handle, so the
+    parse -- and every decode or JSON error -- is what opening the file gives."""
+    with io.TextIOWrapper(io.BytesIO(data), encoding="utf-8") as handle:
         return json.load(handle)
 
 
@@ -2155,6 +2173,15 @@ def check_analog_layout(
 NOMINAL_CORNER = "tt_025C_1v80"
 PHYSICAL_ERC_REPORT = "layout/erc-supply-report-usb_utmi_top.json"
 PHYSICAL_ERC_SPEC = "layout/erc-supply-spec-usb_utmi_top.json"
+# The reports `check_physical` compares the record against; each is read once
+# per record so its provenance digest and its compared JSON share one open.
+PHYSICAL_REPORTS = (
+    "place-and-route-report.json",
+    "sta-report.json",
+    "lvs-report.json",
+    "drc-report.json",
+    Path(PHYSICAL_ERC_REPORT).name,
+)
 
 
 def supply_to_signal_pairings(lvs: dict) -> list[dict]:
@@ -2197,6 +2224,34 @@ def load_artifact(meta: dict, name: str):
         return None
     try:
         return load_json(path)
+    except json.JSONDecodeError:
+        return None
+
+
+def cited_report_paths(meta: dict) -> set[str]:
+    """The paths of the compared reports this record cites, first match each."""
+    return {
+        str(entry["path"])
+        for report in PHYSICAL_REPORTS
+        if (entry := artifact_entry(meta, report)) is not None
+    }
+
+
+def load_report(meta: dict, name: str, kept: dict[str, bytes]):
+    """A compared report's JSON, parsed from the bytes its provenance check digested.
+
+    `kept` maps a cited path to the bytes `check_hashed_entries` read for it
+    during this record's check, and the entry used is the first match
+    `artifact_entry` selects, as `load_artifact` would take -- so the verdict
+    comparison sees exactly the bytes the digest came from, never a re-read.
+    Only when the hash loop never opened that entry (a malformed entry, or a
+    file that is gone) does this fall back to `load_artifact`'s own read.
+    """
+    entry = artifact_entry(meta, name)
+    if entry is None or str(entry["path"]) not in kept:
+        return load_artifact(meta, name)
+    try:
+        return load_json_bytes(kept[str(entry["path"])])
     except json.JSONDecodeError:
         return None
 
@@ -2344,17 +2399,19 @@ def check_physical(
     # A new nominal run replaces the shared layout copies. Each run's own
     # requests and envelopes stay pinned, including those of superseded runs.
     replaced = set()
+    kept: dict[str, bytes] = {}
     if isinstance(artifacts, list):
         shared_outputs = (*PHYSICAL_LAYOUT_COPIES, PHYSICAL_ERC_REPORT)
         replaced = check_hashed_entries(
             artifacts, name, "artifacts", tag, findings,
             exempt=lambda rel: is_superseded and nominal and rel in shared_outputs,
+            keep=cited_report_paths(meta), kept=kept,
         )
 
     # 10c. timing: every figure equals the gating STA envelope.
     timing = meta.get("timing") or {}
     cov = timing.get("coverage") or {}
-    sta = load_artifact(meta, "sta-report.json")
+    sta = load_report(meta, "sta-report.json", kept)
     if sta is not None:
         for key in (
             "worst_slack_ns",
@@ -2434,7 +2491,7 @@ def check_physical(
         )
 
     # 10d. place and route: the PDN echo and the clock roots are the envelope's.
-    par = load_artifact(meta, "place-and-route-report.json")
+    par = load_report(meta, "place-and-route-report.json", kept)
     sp = stages.get("place_and_route") if isinstance(stages.get("place_and_route"), dict) else {}
     if par is not None:
         for key in ("status", "stage_reached", "power", "clock_roots"):
@@ -2451,7 +2508,7 @@ def check_physical(
         )
 
     # 10e. LVS: verdict, warnings and the supply-to-signal pairing are the envelope's.
-    lvs = load_artifact(meta, "lvs-report.json")
+    lvs = load_report(meta, "lvs-report.json", kept)
     sl = stages.get("lvs") if isinstance(stages.get("lvs"), dict) else {}
     if lvs is not None:
         for key in ("status", "error_count"):
@@ -2483,7 +2540,7 @@ def check_physical(
 
     # 10f. DRC: verdict, count and deck hash are the envelope's (the pinned deck
     # and gap enumeration are `check_drc_deck`'s).
-    drc = load_artifact(meta, "drc-report.json")
+    drc = load_report(meta, "drc-report.json", kept)
     sd = stages.get("drc") if isinstance(stages.get("drc"), dict) else {}
     if drc is not None:
         for key in ("status", "violation_count", "coverage"):
@@ -2522,7 +2579,7 @@ def check_physical(
         )
     if PHYSICAL_ERC_REPORT in replaced:
         return  # The shared ERC report now describes the successor.
-    report = load_artifact(meta, Path(PHYSICAL_ERC_REPORT).name)
+    report = load_report(meta, Path(PHYSICAL_ERC_REPORT).name, kept)
     if report is None:
         findings.add(tag, f"{name}: {PHYSICAL_ERC_REPORT} is not a readable cited artifact")
         return
