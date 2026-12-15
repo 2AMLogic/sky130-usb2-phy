@@ -9,11 +9,18 @@ when the envelope's delta carries every expected pair exactly once, nothing extr
 finite values throughout, and each schematic_value equal to the committed record's
 value at relative deviation <= 1e-6. Toolchain-free: pure functions over committed
 JSON, nothing written, no klt.
+
+The graded benches (the single-ended receivers, the D+ pull-up) read the
+extracted leg of the same request through `extracted_corners`: each requested
+corner's id, supply and raw extracted measurements, in request order, for a
+bench's `grade_extracted` callback. That is a view, not a gate -- which rows
+are valid, and the exit status, stay with `check_equivalence`.
 """
 
 from __future__ import annotations
 
 import math
+from collections.abc import Iterator
 
 REL_TOL = 1e-6
 
@@ -38,6 +45,27 @@ def expected_pairs(tb: dict) -> list[tuple[str, str]]:
     if not units or not names:
         raise ValueError("tb.json declares no corner units or no measurements")
     return [(unit_corner_id(u), n) for u in units for n in names]
+
+
+def extracted_corners(envelope: dict, tb: dict) -> Iterator[tuple[str, float, dict]]:
+    """The extracted leg per requested corner, in request order, as a bench's
+    ``grade_extracted`` reads it: ``(corner id, supply voltage, raw measurements)``.
+
+    ``raw`` maps every measurement name of the request to that (corner id,
+    spec_row) delta row's ``extracted_value`` -- None where the envelope carries
+    no such row and where the row carries no extracted value. Rows the request
+    did not ask for are never read, and of duplicate rows the last one is. A
+    value passes through as it came (a bool, a string, a non-finite float):
+    failing it is the bench's own check. This is the grading view alone; which
+    rows are valid, and the exit status, stay with ``check_equivalence``.
+    """
+    extracted = {(r.get("corner_id"), r.get("spec_row")): r.get("extracted_value")
+                 for r in envelope.get("delta") or []}
+    names = [m["name"] for m in tb["measurements"]]
+    for unit in tb["corners"]["units"]:
+        cid = unit_corner_id(unit)
+        supply = float(next(iter(unit["supply_v"].values())))
+        yield cid, supply, {name: extracted.get((cid, name)) for name in names}
 
 
 def committed_values(reference_report: dict) -> dict[tuple[str, str], float]:

@@ -19,6 +19,7 @@ klt, no ngspice, nothing written.
 """
 
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -86,6 +87,80 @@ def test_expected_pairs_are_the_requested_bench_not_the_reference_matrix(bench):
     # exist there, so lifting their rows into a delta is possible
     assert (unrequested, tb["measurements"][0]["name"]) not in pairs
     assert unrequested in {c["corner_id"] for c in reference["corners"]}
+
+
+@pytest.mark.parametrize("bench", list(BENCHES))
+def test_extracted_corners_follow_the_request_in_order(bench):
+    """The grading view per bench: one (corner id, supply, raw measurements) per
+    requested unit, in the request's own order -- not the delta's, not the
+    reference matrix's -- each raw map keyed by the request's measurements (the
+    pairs `expected_pairs` names) and carrying the rows' extracted leg verbatim."""
+    reference, binding, n_meas, _ = BENCHES[bench]
+    tb = json.loads((SIM / bench / "testbench/tb.json").read_text())
+    names = [m["name"] for m in tb["measurements"]]
+    committed = pex_equivalence.committed_values(reference)
+    env = envelope_from(reference, [binding, "tt/3.300V/27C"], names)  # delta: binding first
+    for r in env["delta"]:
+        r["extracted_value"] = r["schematic_value"] + 0.5
+    corners = list(pex_equivalence.extracted_corners(env, tb))
+    assert [cid for cid, _, _ in corners] == ["tt/3.300V/27C", binding]
+    assert [supply for _, supply, _ in corners] == [3.3, 3.0]
+    assert [list(raw) for _, _, raw in corners] == [names, names]
+    pairs = [(cid, name) for cid, _, raw in corners for name in raw]
+    assert pairs == pex_equivalence.expected_pairs(tb) and len(pairs) == 2 * n_meas
+    assert all(raw[name] == committed[(cid, name)] + 0.5 for cid, _, raw in corners for name in raw)
+    # the request's order is the traversal's order
+    reordered = {**tb, "corners": {**tb["corners"], "units": tb["corners"]["units"][::-1]}}
+    assert [cid for cid, _, _ in pex_equivalence.extracted_corners(env, reordered)] == [
+        binding, "tt/3.300V/27C"]
+
+
+def test_extracted_corners_grade_view_of_missing_duplicate_and_unrequested_rows():
+    """What the grading view reads, pinned: a requested row the envelope lacks,
+    or that carries no extracted value, is None; of duplicate rows the last one
+    is read; rows the request never asked for -- another corner's, or a
+    measurement it never named -- are never read; a value passes through as it
+    came. The same envelope fails the gate: the view does not judge rows."""
+    tb = json.loads((DP_PEX / "testbench/tb.json").read_text())
+    names = [m["name"] for m in tb["measurements"]]
+    tt, binding, unrequested = "tt/3.300V/27C", "ff_lh/3.000V/100C", "ff_ll/3.000V/100C"
+    env = envelope_from(DP_REFERENCE, [tt, binding], names)
+    committed = pex_equivalence.committed_values(DP_REFERENCE)
+
+    def row(cid, name):
+        return next(r for r in env["delta"] if (r["corner_id"], r["spec_row"]) == (cid, name))
+
+    env["delta"].remove(row(tt, names[0]))            # absent -> None
+    del row(tt, names[1])["extracted_value"]          # no extracted value -> None
+    row(tt, names[2])["extracted_value"] = "invalid"  # passes through as it came
+    row(tt, names[3])["extracted_value"] = False
+    row(tt, names[4])["extracted_value"] = float("inf")
+    row(tt, names[6])["extracted_value"] = float("nan")
+    env["delta"].append(dict(row(tt, names[5]), extracted_value=0.125))  # duplicate: last read
+    env["delta"].insert(0, dict(row(binding, names[0]), extracted_value=9.0))  # earlier: not
+    env["delta"] += [{"corner_id": unrequested, "spec_row": n, "schematic_value": 0.0,
+                      "extracted_value": 0.0, "status": "pass"} for n in names]
+    env["delta"].append({"corner_id": tt, "spec_row": "vref_v", "schematic_value": 0.0,
+                         "extracted_value": 0.0, "status": "pass"})
+    assert not pex_equivalence.check_equivalence(env, tb, DP_REFERENCE)[0]
+
+    corners = {cid: raw for cid, _, raw in pex_equivalence.extracted_corners(env, tb)}
+    assert list(corners) == [tt, binding]
+    assert {k: v for k, v in corners[tt].items() if k != names[6]} == {
+        names[0]: None, names[1]: None, names[2]: "invalid", names[3]: False,
+        names[4]: float("inf"), names[5]: 0.125}
+    assert math.isnan(corners[tt][names[6]])
+    assert corners[binding] == {name: committed[(binding, name)] for name in names}
+
+
+@pytest.mark.parametrize("envelope", [{}, {"delta": None}, {"delta": []}],
+                         ids=["no-delta", "null-delta", "empty-delta"])
+def test_extracted_corners_read_an_absent_leg_as_all_missing(envelope):
+    tb = json.loads((DP_PEX / "testbench/tb.json").read_text())
+    names = [m["name"] for m in tb["measurements"]]
+    corners = list(pex_equivalence.extracted_corners(envelope, tb))
+    assert [cid for cid, _, _ in corners] == ["tt/3.300V/27C", "ff_lh/3.000V/100C"]
+    assert all(raw == dict.fromkeys(names) for _, _, raw in corners)
 
 
 @pytest.mark.parametrize("bench", list(BENCHES))

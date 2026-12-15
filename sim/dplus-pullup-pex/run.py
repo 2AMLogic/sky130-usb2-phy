@@ -46,8 +46,6 @@ from harness.pex_runner import Bench, main  # noqa: E402
 
 def grade_extracted(cfg: Bench, envelope: dict, tb: dict) -> dict:
     """The committed bench's own evaluator on the extracted leg, per corner."""
-    extracted = {(r.get("corner_id"), r.get("spec_row")): r.get("extracted_value")
-                 for r in envelope.get("delta") or []}
     # The reference belongs to <tolerance bench>/corners/<run>/report.json.
     bench_tb = json.loads((cfg.reference_report.parents[2] / "testbench/tb.json").read_text())
     trim_cfg = bench_tb["trim"]
@@ -55,10 +53,7 @@ def grade_extracted(cfg: Bench, envelope: dict, tb: dict) -> dict:
     prefix = trim_cfg["measure_prefix"]
     corners = {}
     all_pass = True
-    for unit in tb["corners"]["units"]:
-        cid = pex_equivalence.unit_corner_id(unit)
-        vpu = float(next(iter(unit["supply_v"].values())))
-        raw = {m["name"]: extracted.get((cid, m["name"])) for m in tb["measurements"]}
+    for cid, vpu, raw in pex_equivalence.extracted_corners(envelope, tb):
         meas = results.scaled_measurements(raw.items(), bench_tb["measure"])
         rows = []
         for name in ("voff_d1_v", "voff_d0_v"):
