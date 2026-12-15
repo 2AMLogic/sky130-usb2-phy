@@ -1039,16 +1039,20 @@ def _json_type(value) -> str:
     return "an array" if isinstance(value, list) else "an object"
 
 
-def _shape_problem(value, expected: str) -> str | None:
-    """Why `value` is not of the shape `expected` (`"... must be ..."`), or None."""
+def _shape_problem(value, expected: str, label: str) -> str | None:
+    """Why `value` at `label` is not of the shape `expected` (`"... must be ..."`), or None.
+
+    A string array names each offending element by its full path
+    (`design.sources[0]`), as a reader would write it in the record.
+    """
     if expected == OBJECT:
         return None if isinstance(value, dict) else f"must be {expected}, not {_json_type(value)}"
     if not isinstance(value, list):
         return f"must be {expected}, not {_json_type(value)}"
     if expected == ARRAY:
         return None
-    bad = [i for i, item in enumerate(value) if not isinstance(item, str)]
-    return f"must be {expected}, but element(s) at {bad} are not strings" if bad else None
+    bad = [f"{label}[{i}]" for i, item in enumerate(value) if not isinstance(item, str)]
+    return f"must be {expected}, but element(s) at {', '.join(bad)} are not strings" if bad else None
 
 
 def check_meta_shapes(meta: dict, path: Path, findings: Findings) -> None:
@@ -1069,7 +1073,7 @@ def check_meta_shapes(meta: dict, path: Path, findings: Findings) -> None:
         if dotted in META_SHAPE_ONLY_FOR and kind != META_SHAPE_ONLY_FOR[dotted]:
             continue
         for holder, key, label in _shape_targets(meta, dotted.split("."), ""):
-            problem = _shape_problem(holder[key], expected)
+            problem = _shape_problem(holder[key], expected, label)
             if problem:
                 findings.add("record-shape", f"{path.name}: {label} {problem}")
                 del holder[key]
