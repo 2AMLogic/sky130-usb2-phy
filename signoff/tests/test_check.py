@@ -2970,6 +2970,71 @@ def test_an_item7_envelope_is_judged_on_the_bytes_it_hashed(tree, monkeypatch, c
 
 
 @pytest.mark.parametrize(
+    "edit, basis",
+    [
+        ("file_hash_pin", "the report file's own sha256"),
+        ("other_pin", "something else"),
+    ],
+)
+def test_an_item7_bad_pin_is_diagnosed_without_reopening_the_report(tree, monkeypatch, capsys, edit, basis):
+    """The bad-pin diagnostic takes the report's own sha256 from the digest the
+    one read verified, so the cited report is never reopened for it: one that
+    becomes unreadable after validation still gets the gate's explanation
+    instead of an exception out of the gate."""
+    check, root = tree
+    rel = _item7_envelope_rel(check, root)
+    manifest = manifest_for(check)
+    manifest["evidence"][check.ITEM7_DIGITAL_KEY]["content_hash"] = (
+        check.sha256_file(root / rel) if edit == "file_hash_pin" else "sha256:" + "0" * 64
+    )
+    (root / "signoff" / "block-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    real_open = Path.open
+    opened = []
+
+    def open_(self, mode="r", *args, **kwargs):
+        if self == root / rel:
+            opened.append(self)
+            if len(opened) > 1 and mode in ("r", "rb"):
+                raise FileNotFoundError(f"{rel}: vanished after the gate verified it")
+        return real_open(self, mode, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", open_)
+    assert not check.check_item7_digital(manifest_for(check))
+    err = capsys.readouterr().err
+    assert "the grader compares the recorded design-sources digest" in err
+    assert f"({basis})" in err
+    assert opened == [root / rel]
+
+
+def test_an_item7_bad_pin_is_diagnosed_against_the_report_the_loader_verified(tree, capsys):
+    """The loader finds a record's report by its filename, so the file it
+    verified need not sit at the cited path: the diagnostic names the verified
+    file's own sha256, never a fresh hash of whatever the cited path holds."""
+    check, root = tree
+    rel = _item7_envelope_rel(check, root)
+    record = root / check.ITEM7_RECORDS / f"{Path(rel).parent.name}.md"
+    meta = check._record_meta(record)
+    moved = f"{check.DIGITAL_DIR}/20000101-000000-0000000-{check.ITEM7_NOMINAL_CORNER}/{check.ITEM7_ENVELOPE}"
+    (root / moved).parent.mkdir(parents=True)
+    (root / moved).write_text(json.dumps(json.loads((root / rel).read_text()), indent=2))
+    assert check.sha256_file(root / moved) != check.sha256_file(root / rel)
+    meta["provenance"]["artifacts"].insert(0, {"path": moved, "content_hash": check.sha256_file(root / moved)})
+    text = record.read_text()
+    start = text.index("<!-- record-meta") + len("<!-- record-meta")
+    end = text.index("-->", start)
+    record.write_text(text[:start] + "\n" + json.dumps(meta, indent=2) + "\n" + text[end:])
+    assert check._item7_artifact(check._record_meta(record), check.ITEM7_ENVELOPE) == moved
+    manifest = manifest_for(check)
+    manifest["evidence"][check.ITEM7_DIGITAL_KEY]["content_hash"] = check.sha256_file(root / moved)
+    (root / "signoff" / "block-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    capsys.readouterr()
+    assert not check.check_item7_digital(manifest_for(check))
+    err = capsys.readouterr().err
+    assert "the grader compares the recorded design-sources digest" in err
+    assert "(the report file's own sha256)" in err
+
+
+@pytest.mark.parametrize(
     "damage, expected",
     [
         ("missing", "is missing"),
