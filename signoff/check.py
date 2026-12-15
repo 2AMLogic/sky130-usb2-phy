@@ -82,6 +82,7 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -1740,6 +1741,30 @@ def _read_store_manifest(root: Path, manifest_rel: str) -> list | None:
     return entries if isinstance(entries, list) else None
 
 
+def _store_manifest(root: Path, manifest_rel: str, manifests: dict[Path, list | None]) -> list | None:
+    """`_read_store_manifest` as parsed once per pass per manifest path.
+
+    ``manifests`` is one pass's memo of the artifact-store manifests its
+    citations have parsed, keyed by path (issue #649). One campaign manifest
+    supplies both of its campaign's item-6 yield citations, and a citation
+    that read it for itself could be judged against a version of the
+    campaign its paired citation never saw: read per citation, a manifest
+    replaced between the two opens -- one holding only the first report's
+    entries, then one holding only the second's -- passed both against an
+    incomplete campaign. So the first citation to name a manifest reads it
+    and the next takes the same list, each still looking up its own report's
+    paired yield entry and its own samples entry. Nothing outlives the pass:
+    a later pass starts empty and reads the file as it stands then. A
+    non-string path is never a key; it resolves to nothing, as unread.
+    """
+    if not isinstance(manifest_rel, str):
+        return _read_store_manifest(root, manifest_rel)
+    path = root / manifest_rel
+    if path not in manifests:
+        manifests[path] = _read_store_manifest(root, manifest_rel)
+    return manifests[path]
+
+
 def _store_entry(entries: list | None, member: str) -> dict | None:
     """One entry of a parsed artifact-store manifest, by exact ``name``.
 
@@ -1784,7 +1809,9 @@ def _report_samples_ref(data: bytes) -> str | None:
     return samples if isinstance(samples, str) and samples else None
 
 
-def item6_yield_pin(root: Path, cite: dict) -> tuple[str | None, str]:
+def item6_yield_pin(
+    root: Path, cite: dict, manifests: dict[Path, list | None] | None = None
+) -> tuple[str | None, str]:
     """The pin `klt signoff` compares for an item-6 `klt yield` citation.
 
     Resolves a citation to the one hash the grader takes its pin from, for
@@ -1802,10 +1829,16 @@ def item6_yield_pin(root: Path, cite: dict) -> tuple[str | None, str]:
       report resolves to nothing: it no longer binds to its entry, so no pin
       is derived for it. The report is read once (:func:`_read_report`): the
       samples reference the member is matched against and that digest come
-      off the same bytes. The store manifest is read once as well
-      (:func:`_read_store_manifest`): the yield entry the report is verified
+      off the same bytes. The store manifest is parsed once per pass
+      (:func:`_store_manifest`): the yield entry the report is verified
       against and the samples entry the pin comes from are looked up in the
-      same entries.
+      same entries, and so are those of the citation's paired report from
+      the same campaign.
+
+    `manifests` is the pass's memo of parsed store manifests, keyed by path:
+    both yield citations of one campaign are judged against one version of
+    its manifest. A standalone call reads the manifest for itself; nothing
+    is kept between passes, so a later pass reads the current file.
 
     Returns ``(pin, "")``, or ``(None, why)`` when the pin cannot be derived.
     Both :func:`check_item6_analog` and :func:`refresh_item6` resolve an
@@ -1814,6 +1847,7 @@ def item6_yield_pin(root: Path, cite: dict) -> tuple[str | None, str]:
     fails verification with its stale pin left untouched by `--regen`.
     """
     cite = cite if isinstance(cite, dict) else {}
+    manifests = manifests if manifests is not None else {}
     rel = cite.get("file")
     manifest_rel = cite.get("artifact_manifest")
     member = cite.get("artifact_member")
@@ -1844,7 +1878,7 @@ def item6_yield_pin(root: Path, cite: dict) -> tuple[str | None, str]:
             f"{rel}: artifact_member {member!r} must be the full store name of the "
             f"samples entry the report names ({samples_ref!r})"
         )
-    entries = _read_store_manifest(root, manifest_rel)
+    entries = _store_manifest(root, manifest_rel, manifests)
     stored = _store_entry(entries, member[: -len(".samples.json")] + ".yield.json")
     if stored is None:
         return None, (
@@ -2006,6 +2040,12 @@ def check_item6_analog(manifest: dict, root: Path | None = None) -> bool:
     What stays here, and only here, is the citation's own validation: its
     rows must be declared, a store-pinned citation must carry a pin, and
     that pin must equal the resolved hash.
+
+    The two yield citations of one campaign share its store manifest. One
+    parsed entry list per manifest path serves the whole loop
+    (:func:`_store_manifest`), so both are judged against the same version
+    of their campaign; the memo is this pass's own, and the `--regen` pass
+    and the next invocation each start afresh and read the current file.
     """
     root = root or REPO_ROOT
     rows = _check_analog_rows(manifest, ITEM6_ANALOG_KEY, ITEM6_ANALOG_SPEC, root)
@@ -2016,6 +2056,7 @@ def check_item6_analog(manifest: dict, root: Path | None = None) -> bool:
     if not isinstance(citations, list) or not citations:
         fail(f"signoff/block-manifest.json: {ITEM6_ANALOG_KEY} must cite the committed klt yield reports")
         return False
+    manifests: dict[Path, list | None] = {}
     for cite in citations:
         cite = cite if isinstance(cite, dict) else {}
         rel = cite.get("file")
@@ -2024,7 +2065,7 @@ def check_item6_analog(manifest: dict, root: Path | None = None) -> bool:
         if not cite.get("rows") or undeclared:
             fail(f"{rel}: must cite declared rows only; undeclared {undeclared or 'none cited'}")
             ok = False
-        expected, problem = item6_yield_pin(root, cite)
+        expected, problem = item6_yield_pin(root, cite, manifests)
         if expected is None:
             fail(problem)
             ok = False
@@ -2140,13 +2181,21 @@ def refresh_item6(manifest: dict) -> None:
     for the gate to fail on. The spec-markdown hash inside either rows file
     is deliberately NOT refreshed: re-pinning it is the human act of
     re-reading the spec and re-accounting for its rows, not a derivation.
+
+    The item-6 pass parses each campaign's store manifest once for both of
+    its yield citations, with the same scope as the gate's loop
+    (:func:`item6_yield_pin`): the memo is this pass's own, so the gate's
+    pass, this one and the next invocation each read the current file.
     """
     entry = (manifest["evidence"].get(ITEM6_KEY) or {}).get("not_applicable")
     if isinstance(entry, dict):
         for part, rel in (("spec", ITEM6_SPEC), ("statement", ITEM6_STATEMENT)):
             entry[part] = {"file": rel, "content_hash": sha256_file(REPO_ROOT / rel)}
+    manifests: dict[Path, list | None] = {}
     _repin_analog_citations(
-        ITEM6_ANALOG_KEY, manifest["evidence"].get(ITEM6_ANALOG_KEY) or [], item6_yield_pin
+        ITEM6_ANALOG_KEY,
+        manifest["evidence"].get(ITEM6_ANALOG_KEY) or [],
+        partial(item6_yield_pin, manifests=manifests),
     )
     _repin_analog_citations(
         ITEM5_ANALOG_KEY, manifest["evidence"].get(ITEM5_ANALOG_KEY) or [], item5_corner_pin
