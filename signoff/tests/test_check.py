@@ -1043,7 +1043,7 @@ def test_each_store_backed_citation_reads_its_store_manifest_once(tree, monkeypa
     cites = _store_pinned_cites(check, root, *keys)
     opened = _track_opens(monkeypatch, {root / c["artifact_manifest"] for c in cites})
     if caller == "refresh_item6":
-        getattr(check, caller)()
+        check.refresh_item6(_manifest(root))
     else:
         assert getattr(check, caller)(_manifest(root), root)
     assert len(cites) == count
