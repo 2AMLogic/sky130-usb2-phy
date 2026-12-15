@@ -672,14 +672,28 @@ def test_standing_record_missing_power_echo_fails(sandbox: Path):
     assert "power-connectivity" in checks_in(findings), findings.items
 
 
-def test_superseded_record_missing_power_echo_stays_exempt(sandbox: Path):
-    """The vintage exemption is real: a superseded record may still lack `power`.
+def test_standing_record_with_null_power_echo_reports_malformed_echo(sandbox: Path):
+    target = pdn_record(sandbox)
+    meta = read_meta(target)
+    meta["stages"]["place_and_route"]["power"] = None
 
-    This repo's own committed evidence already has this shape -- records
-    minted before `request-par-utmi_stub.json` grew its `power` block, later
-    superseded by a record that carries one. They are frozen, append-only
-    evidence and must not be retro-failed just because a *later* record's
-    schema grew a field they never had.
+    code, findings = edit_and_lint(sandbox, target, meta)
+
+    assert code == 1
+    assert findings.items == [
+        ("power-connectivity", f"{target.name}: stages.place_and_route.power must be an object")
+    ]
+
+
+@pytest.mark.parametrize("null_echo", [False, True], ids=["missing", "null"])
+def test_superseded_record_with_missing_or_null_power_echo_stays_exempt(
+    sandbox: Path, null_echo: bool,
+):
+    """A superseded record keeps the power check's vintage exemption.
+
+    Committed evidence includes superseded records from before
+    `request-par-utmi_stub.json` grew its `power` block. A recorded null also
+    stays exempt when the tool omitted the echo.
     """
     records = sorted((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))
     metas = {p.stem: read_meta(p) for p in records}
@@ -694,7 +708,12 @@ def test_superseded_record_missing_power_echo_stays_exempt(sandbox: Path):
         "this test needs one to demonstrate the exemption without fabricating it"
     )
 
-    code, findings = run_lint(sandbox)
+    if null_echo:
+        meta = metas[target.stem]
+        meta["stages"]["place_and_route"]["power"] = None
+        code, findings = edit_and_lint(sandbox, target, meta)
+    else:
+        code, findings = run_lint(sandbox)
     assert code == 0, findings.items
     assert "power-connectivity" not in checks_in(findings), findings.items
 
@@ -3399,6 +3418,8 @@ def well_shaped(dotted: str, terminal):
     terminal, so a test can watch the sibling survive.
     """
     meta: dict = {}
+    if dotted in check_records.META_SHAPE_ONLY_FOR:
+        meta["record_kind"] = check_records.META_SHAPE_ONLY_FOR[dotted]
     node = meta
     label = ""
     parts = dotted.split(".")

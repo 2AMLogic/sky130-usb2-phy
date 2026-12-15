@@ -792,11 +792,9 @@ def read_record(path: Path) -> tuple[str, str]:
 # before any check sees it: a block of the wrong shape is one `record-shape`
 # finding naming the record and its dotted path, and is then dropped, so each
 # check handles it exactly as an absent block -- the case it already reasons
-# about. A block a check already guards and reports is that check's finding
-# and is deliberately not repeated here (`corner_matrix.committed` in
-# `check_corner_matrix`, `stages.place_and_route.power` in
-# `check_power_connectivity` for a full-flow record); a new unguarded read of
-# a block must add the block to the table.
+# about. A check with its own guard keeps its diagnostic (for example,
+# `corner_matrix.committed` in `check_corner_matrix`). A new unguarded read
+# needs its block in the table.
 # --------------------------------------------------------------------------
 OBJECT = "an object"
 ARRAY = "an array"
@@ -853,6 +851,11 @@ META_SHAPES: dict[str, str] = {
 META_SHAPE_EXEMPT: dict[str, str] = {
     "design.netlist": RECORD_KIND_ANALOG_LAYOUT,
     "timing": RECORD_KIND_SYNTH_ONLY,
+}
+# Only check_physical reads this echo without a guard. Full-flow records keep
+# the original value for check_power_connectivity and its supersession check.
+META_SHAPE_ONLY_FOR: dict[str, str] = {
+    "stages.place_and_route.power": RECORD_KIND_PHYSICAL,
 }
 
 
@@ -928,15 +931,16 @@ def check_meta_shapes(meta: dict, path: Path, findings: Findings) -> None:
     Runs over a record's decoded metadata before any check reads it, so the
     cross-record checks and the `by_filename` citation lookup, which are built
     from the same metadata, see the same absent block the record's own checks
-    do. Afterwards a table path is either absent or has the shape the checks
-    assume. The root is not this pass's to report -- a metadata block that
-    did not decode to an object is the decode site's.
+    do. Afterwards an applicable table path is either absent or has the shape
+    the checks assume. The decode site reports metadata with a non-object root.
     """
     if not isinstance(meta, dict):
         return
     kind = meta.get("record_kind")
     for dotted, expected in META_SHAPES.items():
         if dotted in META_SHAPE_EXEMPT and kind == META_SHAPE_EXEMPT[dotted]:
+            continue
+        if dotted in META_SHAPE_ONLY_FOR and kind != META_SHAPE_ONLY_FOR[dotted]:
             continue
         for holder, key, label in _shape_targets(meta, dotted.split("."), ""):
             problem = _shape_problem(holder[key], expected)
