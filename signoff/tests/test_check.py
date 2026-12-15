@@ -2442,6 +2442,150 @@ def test_the_scan_ignores_a_record_of_no_string_kind(tree):
     assert check._latest_nominal_records(root) == before
 
 
+# The routed GDS, the as-built netlist and the synthesis netlist are each
+# bound by more than one digital check: item 2 attests them as the stream and
+# its inputs, the native DRC / LVS / ERC / P&R envelopes record them, and the
+# item 7 chain re-hashes the as-built netlist and the GDS. Within one gate
+# invocation those three checks share one observed digest per artifact
+# (issue #639); each still compares it against its own recorded pin and
+# reports its own finding. Every digest goes through Path.open (sha256_file),
+# so that is where these tests count.
+
+_DIGITAL_CHECK_OK = {
+    "item 2": "ok   signoff/evidence/item-2-digital-layout.json:",
+    "native digital citations": "ok   digital items 3, 4, 11:",
+    "item 7": "ok   7.digital:",
+}
+
+
+def _shared_digital_artifacts(check, root: Path) -> set[Path]:
+    """The three committed artifacts more than one digital check re-hashes."""
+    return {root / rel for rel in (check.DIGITAL_STREAM, check.DIGITAL_ASBUILT, check.DIGITAL_NETLIST)}
+
+
+def test_one_gate_run_hashes_each_digital_artifact_once(tree, monkeypatch):
+    """Item 2, the native digital citations and item 7 take one observation per
+    artifact: a passing run_rehash_checks opens the routed GDS, the as-built
+    netlist and the synthesis netlist once each across the three, not once per
+    envelope or attestation that binds them."""
+    check, root = tree
+    watched = _shared_digital_artifacts(check, root)
+    opened = _track_opens(monkeypatch, watched)
+    # Item 1's attestation still hashes the synthesis netlist as a derived
+    # file on its own -- check_attested is kept out of this sharing (#636) --
+    # so its opens are cut out and only the digital checks' are counted.
+    bounds = []
+    real_attested = check.check_attested
+
+    def attesting(manifest):
+        first = len(opened)
+        ok = real_attested(manifest)
+        bounds.append((first, len(opened)))
+        return ok
+
+    monkeypatch.setattr(check, "check_attested", attesting)
+    assert check.run_rehash_checks(manifest_for(check))
+    (first, last), = bounds
+    assert sorted(opened[:first] + opened[last:]) == sorted(watched)
+
+
+@pytest.mark.parametrize(
+    "mutated, stale",
+    [
+        pytest.param(
+            "layout/usb_utmi_top.gds",
+            {
+                "item 2": "bound input layout/usb_utmi_top.gds changed since the stream was attested",
+                "native digital citations": "its input layout/usb_utmi_top.gds changed since the envelope was produced",
+                "item 7": "the parasitics were not extracted from the committed routed GDS",
+            },
+            id="routed-gds",
+        ),
+        pytest.param(
+            "layout/usb_utmi_top.asbuilt.v",
+            {
+                "native digital citations": "its input layout/usb_utmi_top.asbuilt.v changed since the envelope was produced",
+                "item 7": "simulated a netlist that is not the committed layout/usb_utmi_top.asbuilt.v",
+            },
+            id="asbuilt-netlist",
+        ),
+        pytest.param(
+            "design/netlist/usb_utmi_top.v",
+            {
+                "item 2": "bound input design/netlist/usb_utmi_top.v changed since the stream was attested",
+                "native digital citations": "its input design/netlist/usb_utmi_top.v changed since the envelope was produced",
+            },
+            id="synthesis-netlist",
+        ),
+    ],
+)
+def test_a_second_gate_run_sees_an_artifact_edited_since_the_first(tree, mutated, stale, capsys):
+    """Nothing of the digests is kept between invocations: an artifact edited
+    after one passing run is re-read by the next, every check that binds it
+    reports it stale on its own comparison, and the checks it does not bind
+    still pass."""
+    check, root = tree
+    manifest = manifest_for(check)
+    assert check.run_rehash_checks(manifest)
+    with (root / mutated).open("a") as handle:
+        handle.write("\n")
+    capsys.readouterr()
+    assert not check.run_rehash_checks(manifest)
+    captured = capsys.readouterr()
+    for name, ok_line in _DIGITAL_CHECK_OK.items():
+        if name in stale:
+            assert stale[name] in captured.err
+            assert ok_line not in captured.out
+        else:
+            assert ok_line in captured.out
+
+
+def test_a_shared_digest_is_judged_against_each_callers_own_pin(tree, monkeypatch, capsys):
+    """What the checks share is the observation, never a verdict: the GDS is
+    opened once, and a check whose own envelope records another hash for it
+    fails alone on that comparison while the other two pass on the same
+    digest."""
+    check, root = tree
+    envelope_path = root / check.ITEM2_DIGITAL[1]
+    envelope = json.loads(envelope_path.read_text())
+    for member in envelope["provenance"]["input"]["paths"]:
+        if member["path"]["path"] == check.ITEM2_DIGITAL_STREAM:
+            member["content_hash"] = "sha256:" + "0" * 64
+    envelope_path.write_text(json.dumps(envelope))
+    opened = _track_opens(monkeypatch, {root / check.DIGITAL_STREAM})
+    capsys.readouterr()
+    assert not check.run_rehash_checks(manifest_for(check))
+    captured = capsys.readouterr()
+    assert opened == [root / check.DIGITAL_STREAM]
+    assert "bound input layout/usb_utmi_top.gds changed since the stream was attested" in captured.err
+    assert "its input layout/usb_utmi_top.gds changed" not in captured.err
+    assert "parasitics were not extracted" not in captured.err
+    assert _DIGITAL_CHECK_OK["native digital citations"] in captured.out
+    assert _DIGITAL_CHECK_OK["item 7"] in captured.out
+
+
+def test_a_standalone_digital_check_observes_the_root_it_is_given(tree, monkeypatch, capsys):
+    """Called outside run_rehash_checks, each check takes its own observation
+    from the root it is given and keeps nothing for its next call: an artifact
+    edited between two standalone calls is stale in the second, in every check
+    that binds it."""
+    check, root = tree
+    monkeypatch.setattr(check, "REPO_ROOT", root / "no-such-tree")
+    manifest = manifest_for(check)
+    probes = (check.check_item2_digital, check.check_digital_native, check.check_item7_digital)
+    for probe in probes:
+        assert probe(manifest, root)
+    with (root / check.DIGITAL_STREAM).open("a") as handle:
+        handle.write("\n")
+    capsys.readouterr()
+    for probe in probes:
+        assert not probe(manifest, root)
+    err = capsys.readouterr().err
+    assert "bound input layout/usb_utmi_top.gds changed since the stream was attested" in err
+    assert "its input layout/usb_utmi_top.gds changed since the envelope was produced" in err
+    assert "the parasitics were not extracted from the committed routed GDS" in err
+
+
 @pytest.mark.skipif(shutil.which("klt") is None, reason="klt not on PATH")
 def test_grader_grades_item7_digital_met_and_refuses_an_unannotated_run(tree):
     """The shape CI depends on: the pinned grader reads the cited report and

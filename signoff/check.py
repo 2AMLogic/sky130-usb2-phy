@@ -798,8 +798,27 @@ def _set_digest(members: dict[str, str]) -> str:
     return "sha256:" + hashlib.sha256(lines.encode()).hexdigest()
 
 
+def _digest(path: Path, digests: dict[Path, str]) -> str:
+    """`sha256_file(path)` as observed once per gate run.
+
+    ``digests`` is one invocation's memo of the committed artifacts the
+    digital checks re-hash (issue #639): the routed GDS, the as-built netlist
+    and the synthesis netlist are each bound by more than one of item 2, the
+    native digital citations and item 7, so the first check to open a path
+    records what it read and the rest compare that same observation against
+    their own recorded pins. Only the digest is shared; every pin comparison
+    and diagnostic stays with its caller.
+    """
+    if path not in digests:
+        digests[path] = sha256_file(path)
+    return digests[path]
+
+
 def check_item2_digital(
-    manifest: dict, root: Path | None = None, records: dict[str, tuple[str, dict]] | None = None
+    manifest: dict,
+    root: Path | None = None,
+    records: dict[str, tuple[str, dict]] | None = None,
+    digests: dict[Path, str] | None = None,
 ) -> bool:
     """The item-2 digital stream attestation still binds the tree.
 
@@ -820,9 +839,12 @@ def check_item2_digital(
     replaced layout/usb_utmi_top.gds fails here until the stream is
     re-attested from a fresh regeneration. `records` is a gate run's shared
     `_latest_nominal_records` scan; a standalone call scans `root` itself.
+    `digests` is a gate run's shared memo of artifact digests; a standalone
+    call observes its own.
     """
     root = root or REPO_ROOT
     records = records if records is not None else _latest_nominal_records(root)
+    digests = digests if digests is not None else {}
     inventory_rel, envelope_rel = ITEM2_DIGITAL
     refresh = (
         f"     With klt {GRADER_PACKAGE_VERSION} on PATH, re-attest after re-running "
@@ -869,7 +891,7 @@ def check_item2_digital(
             fail(f"{envelope_rel}: bound input {member.get('path')!r} does not exist")
             bad = True
             continue
-        actual = sha256_file(path)
+        actual = _digest(path, digests)
         bound[rel] = actual
         if actual != member.get("content_hash"):
             fail(
@@ -1002,7 +1024,10 @@ def _cited_files(cited) -> list[str]:
 
 
 def check_digital_native(
-    manifest: dict, root: Path | None = None, records: dict[str, tuple[str, dict]] | None = None
+    manifest: dict,
+    root: Path | None = None,
+    records: dict[str, tuple[str, dict]] | None = None,
+    digests: dict[Path, str] | None = None,
 ) -> bool:
     """The digital item 3, 4 and 11 citations still bind the committed tree.
 
@@ -1017,10 +1042,12 @@ def check_digital_native(
     and the JSON every citation's pin is compared to is decoded off the same
     bytes. Item 5 (digital) may be cited only when the record's corner set is
     eligible. `records` is a gate run's shared `_latest_nominal_records` scan;
-    a standalone call scans `root` itself.
+    a standalone call scans `root` itself. `digests` is a gate run's shared
+    memo of artifact digests; a standalone call observes its own.
     """
     root = root or REPO_ROOT
     records = records if records is not None else _latest_nominal_records(root)
+    digests = digests if digests is not None else {}
     evidence = manifest["evidence"]
     bad = False
     found = records.get(ITEM2_RECORD_KIND)
@@ -1090,7 +1117,7 @@ def check_digital_native(
             if not src_path.is_file():
                 fail(f"{rel}: input {src} does not exist")
                 bad = True
-            elif sha256_file(src_path) != want:
+            elif _digest(src_path, digests) != want:
                 fail(
                     f"{rel}: its input {src} changed since the envelope was produced "
                     f"(recorded {want}); the citation is stale.\n"
@@ -1212,7 +1239,10 @@ def _item7_envelope(root: Path, meta: dict, name: str, bad: list) -> dict | None
 
 
 def check_item7_digital(
-    manifest: dict, root: Path | None = None, records: dict[str, tuple[str, dict]] | None = None
+    manifest: dict,
+    root: Path | None = None,
+    records: dict[str, tuple[str, dict]] | None = None,
+    digests: dict[Path, str] | None = None,
 ) -> bool:
     """The digital item 7 citation still binds the committed tree (issue #209).
 
@@ -1227,7 +1257,8 @@ def check_item7_digital(
     the GDS and DEF the extraction and the SDF-producing session consumed;
     and the layout inputs must still be the ones the latest `physical`
     record wrote. `records` is a gate run's shared `_latest_nominal_records`
-    scan; a standalone call scans `root` itself.
+    scan; a standalone call scans `root` itself. `digests` is a gate run's
+    shared memo of artifact digests; a standalone call observes its own.
     """
     root = root or REPO_ROOT
     refresh = (
@@ -1240,6 +1271,7 @@ def check_item7_digital(
     if not isinstance(cited, dict) or not isinstance(cited.get("file"), str):
         return True  # uncited is an honest statement, not rot
     records = records if records is not None else _latest_nominal_records(root)
+    digests = digests if digests is not None else {}
     bad: list[str] = []
     found = records.get(ITEM7_RECORD_KIND)
     if found is None:
@@ -1298,7 +1330,10 @@ def check_item7_digital(
     if netlist is None:
         fail(f"{rel}: environment.sources names no as-built netlist")
         bad.append("dut")
-    elif not (root / DIGITAL_ASBUILT).is_file() or sha256_file(root / DIGITAL_ASBUILT).removeprefix("sha256:") != netlist.get("sha256"):
+    elif (
+        not (root / DIGITAL_ASBUILT).is_file()
+        or _digest(root / DIGITAL_ASBUILT, digests).removeprefix("sha256:") != netlist.get("sha256")
+    ):
         fail(f"{ITEM7_DIGITAL_KEY}: the cited run simulated a netlist that is not the committed {DIGITAL_ASBUILT}")
         bad.append("dut")
     excluded = {
@@ -1338,7 +1373,7 @@ def check_item7_digital(
     extract = _item7_envelope(root, meta, ITEM7_EXTRACT_ENVELOPE, bad)
     if extract is not None:
         extract_input = ((extract.get("provenance") or {}).get("input") or {}).get("content_hash")
-        if not (root / DIGITAL_STREAM).is_file() or sha256_file(root / DIGITAL_STREAM) != extract_input:
+        if not (root / DIGITAL_STREAM).is_file() or _digest(root / DIGITAL_STREAM, digests) != extract_input:
             bad.append("the parasitics were not extracted from the committed routed GDS")
     physical = records.get(ITEM2_RECORD_KIND)
     if physical is None:
@@ -2127,10 +2162,15 @@ def run_rehash_checks(manifest: dict) -> bool:
     into checking different things. The nominal UTMI records are scanned once
     up front and the selection is handed to the three digital checks that bind
     to a producing run, so within one invocation they all judge the same
-    records (issue #624); nothing is kept between invocations, so a record
-    minted since the last run is seen by the next.
+    records (issue #624). One memo of observed artifact digests is handed to
+    the same three checks, so each of the routed GDS, the as-built netlist and
+    the synthesis netlist is read once per invocation while every check still
+    compares it against its own recorded pin (issue #639). Nothing is kept
+    between invocations, so a record minted or an artifact edited since the
+    last run is seen by the next.
     """
     records = _latest_nominal_records(REPO_ROOT)
+    digests: dict[Path, str] = {}
     ok = check_generic_envelopes(manifest)
     ok = check_inventory_members() and ok
     ok = check_anchored_envelopes(manifest) and ok
@@ -2138,9 +2178,9 @@ def run_rehash_checks(manifest: dict) -> bool:
     ok = check_item6_analog(manifest) and ok
     ok = check_item5_analog(manifest) and ok
     ok = check_attested(manifest) and ok
-    ok = check_item2_digital(manifest, records=records) and ok
-    ok = check_digital_native(manifest, records=records) and ok
-    ok = check_item7_digital(manifest, records=records) and ok
+    ok = check_item2_digital(manifest, records=records, digests=digests) and ok
+    ok = check_digital_native(manifest, records=records, digests=digests) and ok
+    ok = check_item7_digital(manifest, records=records, digests=digests) and ok
     ok = check_native_citations(manifest) and ok
     return ok
 
