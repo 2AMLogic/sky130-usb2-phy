@@ -13,6 +13,11 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-15
 
+- **PR #704**: fix: derive post-layout clock coverage from the hashed SDF bytes
+- **PR #708**: fix: share one netlist digest between flow lint rules 8b and 8e
+- **Issue #703** (closed): Reuse the provenance-checked SDF for post-layout clock coverage
+- **Issue #705** (closed): Hash the standing synthesis netlist once per flow record
+
 - **PR #694**: refactor: share the flow manifest parser between both lint checks
 - **PR #690**: fix: read post-layout envelopes once for flow provenance and verdicts
 - **PR #700**: fix: read analog layout reports once for provenance and verdict lint
