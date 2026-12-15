@@ -33,7 +33,7 @@ REQUIRED_FIELDS = ("Record ID", "Status", "Claim", "Netlist provenance", "Corner
 
 def check_record(exp_dir: Path, rec: Path) -> list[str]:
     rid = rec.stem
-    fields, problems = check_record_header(rec, exp_dir / "records", REQUIRED_FIELDS)
+    fields, text, problems = check_record_header(rec, exp_dir / "records", REQUIRED_FIELDS)
     if fields is None:
         return problems
     status = fields.get("Status")
@@ -48,7 +48,7 @@ def check_record(exp_dir: Path, rec: Path) -> list[str]:
         data, errs = el.load_cited_manifest(cite, rid, exp_dir.parent.parent)
         problems += errs
         if data is not None:  # None: missing or unreadable, reported above
-            problems += el.check_stored_table(rec.read_text(), rid, data)
+            problems += el.check_stored_table(text, rid, data)
             problems += stored_coverage(fields, rid, exp_dir, data)
         if cdir.exists():
             problems.append(f"{rid}: campaigns/{rid}/ is committed but the record cites stored evidence")

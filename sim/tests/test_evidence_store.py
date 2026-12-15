@@ -443,6 +443,28 @@ def test_load_manifest_keeps_its_diagnostic_for_an_unreadable_file(tmp_path):
     assert problems[0].startswith("b-run.manifest.json: unreadable manifest JSON (")
 
 
+# ---- one read per record (#723) ------------------------------------------------------------------
+
+def test_a_stored_record_is_read_once(stored, monkeypatch):
+    """`lint_all` opens a stored record once: the header check and the Stored evidence table
+    check read the same text, where the table check reopened the file the header had just parsed."""
+    sim, rec, _ = stored
+    opened = track_opens(monkeypatch, {rec})
+    assert lint.lint_all(sim) == []
+    assert opened == [rec]
+
+
+def test_a_record_replaced_after_its_first_read_cannot_supply_the_table(stored, monkeypatch):
+    """The header fields and the table come from the same read. Parsed from one read and taken
+    from another, a record replaced in between had its Links citation resolved against one
+    version and its table checked against the replacement's."""
+    sim, rec, _ = stored
+    replaced = "\n".join(l for l in rec.read_text().splitlines() if "evidence.json`" not in l or "|" not in l) + "\n"
+    opened = track_opens(monkeypatch, {rec}, replaced.encode())
+    assert lint.lint_all(sim) == []
+    assert opened == [rec]
+
+
 # ---- gitignore and repo hygiene ----------------------------------------------------------------
 
 def test_new_corner_logs_and_stage_are_git_ignored():
