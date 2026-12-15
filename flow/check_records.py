@@ -778,21 +778,6 @@ def read_record(path: Path) -> tuple[str, str]:
     return text, "sha256:" + hashlib.sha256(data).hexdigest()
 
 
-def load_cited_record(path: Path):
-    """Parse the record a citation names, or `None` if it is unreadable or malformed.
-
-    The parser's own diagnostic goes to a throwaway `Findings`: the citing
-    record reports the failed citation under its own check, and the main scan,
-    which lints the cited record like any other, reports the format error on
-    the cited record itself.
-    """
-    try:
-        text = path.read_text(encoding="utf-8")
-    except (OSError, ValueError):
-        return None
-    return extract_record_meta(text, path, Findings())
-
-
 # --------------------------------------------------------------------------
 # Condition 1 -- required fields
 # --------------------------------------------------------------------------
@@ -1804,6 +1789,9 @@ ANALOG_REPORT_NAMES = (
     "lvs-report.json",
     "erc-supply-report.json",
 )
+# The reports the post-cutoff comparisons read; each is read once per record
+# so its provenance digest and its compared JSON share one open (issue #699).
+ANALOG_REPORTS = ("erc-supply-report.json", "lvs-curated-report.json")
 VALID_ANALOG_POWER_STATUSES = {"match", "mismatch", "unchecked"}
 
 
@@ -1812,7 +1800,7 @@ def _is_count(value) -> bool:
 
 
 def _check_analog_erc_substrate_isolation(
-    meta: dict, path: Path, hashed: dict[str, str], findings: Findings
+    meta: dict, path: Path, hashed: dict[str, str], findings: Findings, kept: dict[str, bytes]
 ) -> None:
     name = path.name
     tag = "analog-layout"
@@ -1894,7 +1882,7 @@ def _check_analog_erc_substrate_isolation(
                     f"a nonnegative number (got {area!r})",
                 )
 
-    report = load_artifact(meta, "erc-supply-report.json")
+    report = load_report(meta, "erc-supply-report.json", kept)
     if report is None:
         findings.add(tag, f"{name}: erc-supply-report.json is not a readable cited artifact")
         return
@@ -1944,7 +1932,9 @@ def _check_analog_erc_substrate_isolation(
             )
 
 
-def _check_analog_curated_lvs_supply(meta: dict, path: Path, findings: Findings) -> None:
+def _check_analog_curated_lvs_supply(
+    meta: dict, path: Path, findings: Findings, kept: dict[str, bytes]
+) -> None:
     name = path.name
     tag = "analog-layout"
     stages = meta.get("stages") or {}
@@ -1963,7 +1953,7 @@ def _check_analog_curated_lvs_supply(meta: dict, path: Path, findings: Findings)
         )
     elif power["status"] == "unchecked" and not str(power.get("reason", "")).strip():
         findings.add(tag, f"{name}: stages.lvs_curated.power_connectivity is 'unchecked' with no reason")
-    report = load_artifact(meta, "lvs-curated-report.json")
+    report = load_report(meta, "lvs-curated-report.json", kept)
     if report is None:
         findings.add(tag, f"{name}: lvs-curated-report.json is not a readable cited artifact")
         return
@@ -2148,10 +2138,6 @@ def check_analog_layout(
                 f"{name}: stages.erc.status is {erc.get('status')!r} with no status_note saying why "
                 "it is not 'clean'",
             )
-        record_id = str(meta.get("record_id") or "")
-        if record_id > ANALOG_SUBSTRATE_ISOLATION_CUTOFF:
-            _check_analog_erc_substrate_isolation(meta, path, hashed, findings)
-            _check_analog_curated_lvs_supply(meta, path, findings)
 
     # 9f. the decks and device models came from the pinned PDK revision (#151).
     pdk = meta.get("provenance", {}).get("pdk")
@@ -2170,8 +2156,13 @@ def check_analog_layout(
                 "accepts for this record's date (the decks and models must match the pinned PDK)",
             )
 
-    # 9g. every report from this run has a frozen, hash-anchored copy.
+    # 9g. every report from this run has a frozen, hash-anchored copy. The two
+    # a post-cutoff record compares are read once, whole, so that one open
+    # serves both the digest and the comparison (issue #699); every other
+    # artifact keeps streaming.
+    post_cutoff = str(meta.get("record_id") or "") > ANALOG_SUBSTRATE_ISOLATION_CUTOFF
     artifacts = meta.get("provenance", {}).get("artifacts")
+    kept: dict[str, bytes] = {}
     if isinstance(artifacts, list):
         names = {Path(str(a.get("path", ""))).name for a in artifacts if isinstance(a, dict)}
         required = set(ANALOG_REPORT_NAMES)
@@ -2180,7 +2171,16 @@ def check_analog_layout(
         missing = sorted(required - names)
         if missing:
             findings.add(tag, f"{name}: provenance.artifacts omits report(s) {missing}")
-        check_hashed_entries(artifacts, name, "artifacts", tag, findings)
+        check_hashed_entries(
+            artifacts, name, "artifacts", tag, findings,
+            keep=cited_report_paths(meta, ANALOG_REPORTS) if post_cutoff else None, kept=kept,
+        )
+
+    # 9h. past the cutoff, the substrate-isolation and curated-LVS reads are
+    # the frozen reports' own, compared from the bytes 9g digested.
+    if post_cutoff and isinstance(erc, dict):
+        _check_analog_erc_substrate_isolation(meta, path, hashed, findings, kept)
+        _check_analog_curated_lvs_supply(meta, path, findings, kept)
 
     gaps = meta.get("tool_gaps")
     if not isinstance(gaps, list) or not all(isinstance(g, str) and g.startswith("https://") for g in gaps):
@@ -2248,12 +2248,11 @@ def load_artifact(meta: dict, name: str):
         return None
 
 
-def cited_report_paths(meta: dict, names: tuple[str, ...]) -> set[str]:
-    """The paths of the compared reports named in `names` this record cites, first
-    match each."""
+def cited_report_paths(meta: dict, reports: tuple[str, ...] = PHYSICAL_REPORTS) -> set[str]:
+    """The paths of the compared `reports` this record cites, first match each."""
     return {
         str(entry["path"])
-        for report in names
+        for report in reports
         if (entry := artifact_entry(meta, report)) is not None
     }
 
@@ -2426,7 +2425,7 @@ def check_physical(
         replaced = check_hashed_entries(
             artifacts, name, "artifacts", tag, findings,
             exempt=lambda rel: is_superseded and nominal and rel in shared_outputs,
-            keep=cited_report_paths(meta, PHYSICAL_REPORTS), kept=kept,
+            keep=cited_report_paths(meta), kept=kept,
         )
 
     # 10c. timing: every figure equals the gating STA envelope.
@@ -2640,7 +2639,12 @@ def _postlayout_dropped(envelope: dict) -> dict:
 
 
 def check_postlayout(
-    meta: dict, path: Path, findings: Findings, *, is_superseded: bool = False
+    meta: dict,
+    path: Path,
+    findings: Findings,
+    *,
+    by_filename: dict[str, dict],
+    is_superseded: bool = False,
 ) -> None:
     """Hold a `postlayout-verification` record to its own committed envelopes.
 
@@ -2671,6 +2675,14 @@ def check_postlayout(
     A failed cited run is **not** a finding: the record stands as the
     measurement, `claims.post_layout_functional` is false, and `signoff/
     check.py` is what refuses to cite it.
+
+    `by_filename` is the experiment's parsed records keyed by filename -- the
+    same bytes the manifest was checked against and the metadata checks read.
+    The citation is resolved from it, never by opening a second copy of the
+    cited file, so a `physical` record that the scan could not parse, or that
+    is not in this experiment's `records/`, is reported here as the failed
+    citation it is; the format error itself stays with the cited record,
+    where the main scan reports it.
     """
     if meta.get("record_kind") != RECORD_KIND_POSTLAYOUT:
         return
@@ -2735,7 +2747,7 @@ def check_postlayout(
                 f"({rel})",
             )
     physical_id = netlist.get("physical_record")
-    physical = load_cited_record(REPO_ROOT / "flow" / "utmi-top" / "records" / f"{physical_id}.md")
+    physical = by_filename.get(f"{physical_id}.md")
     if not isinstance(physical, dict) or physical.get("record_kind") != RECORD_KIND_PHYSICAL:
         findings.add(
             tag,
@@ -3341,6 +3353,7 @@ def lint_experiment(
 
     superseded = superseded_record_ids([meta for _, meta in parsed])
     by_id = record_metadata_by_id(parsed)
+    by_filename = {cited.name: cited_meta for cited, cited_meta in parsed}
     check_netlist_delta_disclosure(parsed, by_id, findings)
     check_supersession_kinds(parsed, by_id, findings)
     check_physical_synthesis_tie(parsed, by_id, findings)
@@ -3365,7 +3378,7 @@ def lint_experiment(
         check_analog_layout(meta, path, findings, superseded)
         is_superseded = record_is_superseded(meta, superseded)
         check_physical(meta, path, findings, is_superseded=is_superseded)
-        check_postlayout(meta, path, findings, is_superseded=is_superseded)
+        check_postlayout(meta, path, findings, by_filename=by_filename, is_superseded=is_superseded)
     return len(record_paths)
 
 
