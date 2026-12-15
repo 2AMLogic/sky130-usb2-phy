@@ -515,8 +515,10 @@ def test_grader_renders_stale_when_the_bound_inventory_moves(tree, item):
 # check hashes it against the envelope's and the manifest's pins, and
 # check_inventory_members parses it and re-hashes the files it lists. Both
 # judge one read of the file, so the member list that is verified is the one
-# the pinned bytes list. Every read of an inventory goes through Path.open,
-# so that is where these tests count and swap.
+# the pinned bytes list. --regen's refresh reads each inventory once as well
+# (issue #676): the members are re-hashed from that read and the pin it
+# publishes is the digest of those same bytes. Every read of an inventory
+# goes through Path.open, so that is where these tests count and swap.
 
 
 def _anchored_inventories(check, root: Path) -> dict[str, Path]:
@@ -531,14 +533,28 @@ def _inventory_without_readme(path: Path) -> dict:
     return inventory
 
 
+def _item9_inventory_without(path: Path, testbench: str) -> dict:
+    """The item 9 inventory as it would read with one testbench no longer listed."""
+    inventory = json.loads(path.read_text())
+    inventory["testbenches"] = [t for t in inventory["testbenches"] if t["id"] != testbench]
+    return inventory
+
+
 @pytest.mark.parametrize(
     "caller",
-    ["run_rehash_checks", "check_evidence_envelopes", "check_inventory_members", "pins_only"],
+    [
+        "run_rehash_checks",
+        "check_evidence_envelopes",
+        "check_inventory_members",
+        "refresh_anchored",
+        "pins_only",
+    ],
 )
 def test_each_anchored_inventory_is_read_once(tree, monkeypatch, caller):
     """One gate run opens each of the three anchored inventories exactly once,
     though the envelope check hashes it and the member check parses it; called
-    standalone, each check takes its own single read, and --pins-only, which
+    standalone, each check takes its own single read, --regen's refresh reads
+    it once to re-hash its members and derive its pin, and --pins-only, which
     is the same loop, no more."""
     check, root = tree
     inventories = _anchored_inventories(check, root)
@@ -549,6 +565,8 @@ def test_each_anchored_inventory_is_read_once(tree, monkeypatch, caller):
         assert check.check_evidence_envelopes(manifest_for(check))
     elif caller == "check_inventory_members":
         assert check.check_inventory_members()
+    elif caller == "refresh_anchored":
+        check.refresh_anchored(manifest_for(check))
     else:
         assert check.main(["--pins-only"]) == 0
     assert len(inventories) == 3
@@ -1285,17 +1303,21 @@ def test_a_row_set_mismatch_fails_the_item5_analog_gate(tree, edit, capsys):
 # Path.open, so that is where these tests count and swap.
 
 
-def _track_opens(monkeypatch, paths: set[Path], replacement: bytes | None = None) -> list[Path]:
+def _track_opens(
+    monkeypatch, paths: set[Path], replacement: bytes | None = None, modes: list[str] | None = None
+) -> list[Path]:
     """Record every open of a path in ``paths``; with ``replacement``, serve
     those bytes instead of the file on every read after the first -- what a
     report replaced between two opens looks like to a resolver that opens
-    it twice."""
+    it twice. With ``modes``, append each recorded open's mode beside it."""
     real_open = Path.open
     opened = []
 
     def open_(self, mode="r", *args, **kwargs):
         if self in paths:
             opened.append(self)
+            if modes is not None:
+                modes.append(mode)
             if replacement is not None and len(opened) > 1 and mode in ("r", "rb"):
                 if "b" in mode:
                     return io.BytesIO(replacement)
@@ -2469,18 +2491,35 @@ def test_regen_repairs_a_stale_item8_pin(tree, monkeypatch, tmp_path_factory):
 
 def test_regen_repairs_a_stale_anchored_pin(tree, monkeypatch, tmp_path_factory):
     """A moved inventoried file re-hashes its inventory and re-pins the
-    envelope the manifest cites for it."""
+    envelope the manifest cites for it. Both pins are the digest of the bytes
+    written. The inventories whose members did not move are not rewritten --
+    original bytes, formatting and all -- and both their pins are the digest
+    of those as committed."""
     check, root = tree
     with (root / "README.md").open("a") as handle:
         handle.write("\n")
     assert not check.run_rehash_checks(_manifest(root))
+    committed = {item: (root / entry[0]).read_bytes() for item, entry in check.ANCHORED.items()}
 
     assert _regen_through_the_cli(check, monkeypatch, tmp_path_factory) == 0
 
-    inventory = check.ANCHORED["10"][0]
-    expected = check.sha256_file(root / inventory)
-    assert _manifest(root)["evidence"]["10"]["content_hash"] == expected
-    assert check.run_rehash_checks(_manifest(root))
+    manifest = _manifest(root)
+    for item, (name, envelope_rel, _claim) in check.ANCHORED.items():
+        with open(root / name, "rb") as handle:
+            on_disk = handle.read()
+        pin = "sha256:" + hashlib.sha256(on_disk).hexdigest()
+        assert manifest["evidence"][item]["content_hash"] == pin
+        envelope = json.loads((root / envelope_rel).read_text())
+        assert envelope["provenance"]["input"]["content_hash"] == pin
+        if item == "10":
+            assert on_disk != committed[item]
+            readme = next(
+                m for m in check._members(json.loads(on_disk)) if m["path"] == "README.md"
+            )
+            assert readme["sha256"] == check.sha256_file(root / "README.md")
+        else:
+            assert on_disk == committed[item]
+    assert check.run_rehash_checks(manifest)
 
 
 @pytest.mark.parametrize("later", ["refresh_anchored", "refresh_item6"])
@@ -2512,6 +2551,101 @@ def test_a_later_refresh_that_raises_leaves_the_manifest_unsaved(
     with open(check.MANIFEST, "rb") as handle:
         assert handle.read() == committed
     assert opens == ["r"]
+
+
+# --- the refresh pins the bytes it re-hashed from (issue #676) ----------------
+#
+# refresh_anchored reads each inventory once: its members are re-hashed from
+# that read, and the pin it publishes to the envelope and the manifest alike
+# is the digest of those same bytes -- as read when no member moved, as
+# written when one did. The verification that follows the manifest save reads
+# the finished files afresh (_read_anchored_inventories), so a file replaced
+# after the refresh is reported against the pin rather than matched by it.
+
+
+def test_the_refresh_reads_each_inventory_once_and_rewrites_only_the_one_that_moved(
+    tree, monkeypatch, capsys
+):
+    """A moved member costs no second read: each inventory is read once, the
+    one whose member moved is then written once, and the other two are not
+    written at all. The note names the one inventory whose member moved, and
+    only that one."""
+    check, root = tree
+    with (root / "README.md").open("a") as handle:
+        handle.write("\n")
+    inventories = _anchored_inventories(check, root)
+    moved = inventories[check.ANCHORED["10"][0]]
+    modes: list[str] = []
+    opened = _track_opens(monkeypatch, set(inventories.values()), modes=modes)
+
+    check.refresh_anchored(manifest_for(check))
+
+    by_path: dict[Path, list[str]] = {}
+    for path, mode in zip(opened, modes, strict=True):
+        by_path.setdefault(path, []).append(mode)
+    assert by_path == {
+        inventories[check.ANCHORED["2.analog"][0]]: ["rb"],
+        inventories[check.ANCHORED["9"][0]]: ["rb"],
+        moved: ["rb", "wb"],
+    }
+    notes = [
+        line
+        for line in capsys.readouterr().err.splitlines()
+        if line.startswith("note ") and ": re-hashed " in line
+    ]
+    assert notes == [f"note {check.ANCHORED['10'][0]}: re-hashed README.md."]
+
+
+def test_regen_pins_an_inventory_no_member_of_which_moved_by_the_bytes_as_they_lie(
+    tree, monkeypatch, tmp_path_factory
+):
+    """No member moved, so the refresh rewrites nothing: an inventory whose
+    formatting was changed is pinned by the bytes as they lie -- not by a
+    re-serialisation of its content -- and is left exactly as it lies."""
+    check, root = tree
+    name, envelope_rel, _claim = check.ANCHORED["2.analog"]
+    inventory = json.loads((root / name).read_text())
+    reformatted = (json.dumps(inventory, indent=4) + "\n").encode()
+    (root / name).write_bytes(reformatted)
+    assert not check.run_rehash_checks(_manifest(root))
+
+    assert _regen_through_the_cli(check, monkeypatch, tmp_path_factory) == 0
+
+    with open(root / name, "rb") as handle:
+        assert handle.read() == reformatted
+    pin = "sha256:" + hashlib.sha256(reformatted).hexdigest()
+    assert _manifest(root)["evidence"]["2.analog"]["content_hash"] == pin
+    envelope = json.loads((root / envelope_rel).read_text())
+    assert envelope["provenance"]["input"]["content_hash"] == pin
+    assert check.run_rehash_checks(_manifest(root))
+
+
+def test_an_inventory_replaced_between_the_refresh_and_the_verification_is_reported(
+    tree, monkeypatch, tmp_path_factory, capsys
+):
+    """The verification judges the finished files on its own read. An item 9
+    inventory replaced after the refresh's one read -- here one testbench
+    fewer -- is pinned by neither: the refresh derived its pin from the
+    original bytes, so the envelope check reports the replacement against
+    it. Reopened for the pin, the refresh would have published the
+    replacement's hash and the verification would have passed on it."""
+    check, root = tree
+    name, envelope_rel, _claim = check.ANCHORED["9"]
+    with open(root / name, "rb") as handle:
+        original = handle.read()
+    replacement = _item9_inventory_without(root / name, "smoke-inverter")
+    replaced = (json.dumps(replacement, indent=2) + "\n").encode()
+    assert replaced != original
+    opened = _track_opens(monkeypatch, {root / name}, replaced)
+
+    assert _regen_through_the_cli(check, monkeypatch, tmp_path_factory) == 1
+
+    assert opened == [root / name, root / name]
+    pin = "sha256:" + hashlib.sha256(original).hexdigest()
+    assert _manifest(root)["evidence"]["9"]["content_hash"] == pin
+    envelope = json.loads((root / envelope_rel).read_text())
+    assert envelope["provenance"]["input"]["content_hash"] == pin
+    assert f"{envelope_rel}: pinned {pin} but {name} now hashes to" in capsys.readouterr().err
 
 
 # --- Digital items 3, 4 and 11 (issue #118) --------------------------------
