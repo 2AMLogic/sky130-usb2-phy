@@ -695,6 +695,7 @@ def check_hashed_entries(
     keep=None,
     kept=None,
     observed=None,
+    use_observed_existence=False,
 ) -> set[str]:
     """Verify each `{path, content_hash}` provenance entry against the tree.
 
@@ -709,15 +710,17 @@ def check_hashed_entries(
     taken from those bytes and they are handed back as `kept[path]`, so a
     caller that also parses the file compares the very bytes it just verified
     (issues #652 and #686). Each citation of that path is checked against the
-    same digest. `observed` maps a path to a digest the caller has already
-    taken of it for this record: an entry citing that exact path is compared
-    against it and is not hashed again (issue #705). Every other file keeps
-    streaming through `sha256_file`. An entry whose `path` is not a string is
-    `check_provenance_paths`' finding and is not hashed.
+    same digest. `observed` maps a cited path to its previously read digest
+    (issue #705). With `use_observed_existence`, an observed digest also
+    establishes that the file existed, and an observed `None` means it was
+    missing (issue #714). Other files use a live existence check and stream
+    through `sha256_file` when a digest is needed. An entry whose `path` is
+    not a string is `check_provenance_paths`' finding and is not hashed.
     """
     noun = {"inputs": "input", "artifacts": "artifact"}[field]
     replaced = set()
-    retained_digests: dict[str, str] = dict(observed or {})
+    observed = observed or {}
+    retained_digests: dict[str, str | None] = dict(observed)
     for entry in entries:
         if not isinstance(entry, dict) or "path" not in entry or "content_hash" not in entry:
             findings.add(
@@ -730,14 +733,10 @@ def check_hashed_entries(
         if not isinstance(rel, str):
             continue  # named by check_provenance_paths
         target = REPO_ROOT / rel
-        if not target.exists():
-            findings.add(
-                tag,
-                f"{record_name}: provenance {noun} {rel} no longer exists -- "
-                "the record cites a file that is gone",
-            )
-            continue
-        if rel in retained_digests:
+        has_observed_existence = use_observed_existence and rel in observed
+        if not has_observed_existence and not target.exists():
+            actual = None
+        elif rel in retained_digests:
             actual = retained_digests[rel]
         elif kept is not None and str(rel) in (keep or ()):
             kept[str(rel)] = data = target.read_bytes()
@@ -745,6 +744,13 @@ def check_hashed_entries(
             retained_digests[rel] = actual
         else:
             actual = sha256_file(target)
+        if actual is None:
+            findings.add(
+                tag,
+                f"{record_name}: provenance {noun} {rel} no longer exists -- "
+                "the record cites a file that is gone",
+            )
+            continue
         if actual != entry["content_hash"]:
             if exempt and exempt(rel):
                 replaced.add(rel)
@@ -778,6 +784,78 @@ def load_json_bytes(data: bytes):
     parse -- and every decode or JSON error -- is what opening the file gives."""
     with io.TextIOWrapper(io.BytesIO(data), encoding="utf-8") as handle:
         return json.load(handle)
+
+
+# The PDK pin document every analog layout record cites (rule 4 hashes it)
+# and is judged by (rule 9f parses it): the one input two rules read, so it
+# gets one reader.
+ANALOG_PDK_PINS_REL = "sim/pdk-pins.json"
+ANALOG_PDK_PINS = REPO_ROOT / ANALOG_PDK_PINS_REL
+
+
+class PdkPinSnapshot:
+    """`sim/pdk-pins.json` as one lint invocation read it: once, on demand.
+
+    `main` creates one per invocation and hands it to the rules that need the
+    file. Rule 4 compares every citation of the file against `digest`, and
+    rule 9f judges a recorded open_pdks commit against `document`; both derive
+    from the same bytes, so a pin file replaced mid-lint cannot satisfy one
+    check and betray the other (issue #714). Nothing is read until a rule
+    asks: a lint that cites the file nowhere -- a digital-only run -- never
+    opens it.
+    """
+
+    def __init__(self, path: Path | None = None) -> None:
+        self.path = ANALOG_PDK_PINS if path is None else path
+        self._digest: str | None = None
+        self._document: object = None
+        self._read = False
+
+    def _load(self) -> None:
+        """Read, digest and parse the file the first time a rule asks for it."""
+        if self._read:
+            return
+        self._read = True
+        try:
+            data = self.path.read_bytes()
+        except FileNotFoundError:
+            return
+        self._digest = "sha256:" + hashlib.sha256(data).hexdigest()
+        try:
+            self._document = load_json_bytes(data)
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self._document = None
+
+    @property
+    def exists(self) -> bool:
+        """The file was there when read."""
+        return self.digest is not None
+
+    @property
+    def digest(self) -> str | None:
+        """`sha256:<hex>` of the bytes read, or `None` when the file was gone."""
+        self._load()
+        return self._digest
+
+    @property
+    def document(self) -> object:
+        """The parsed pin document, whatever JSON type it is; `None` when the
+        file was gone or its bytes do not decode."""
+        self._load()
+        return self._document
+
+    def observed(self, entries: list) -> dict[str, str | None]:
+        """Map each spelling of a pin citation to the first read's result."""
+        pin_path = Path(ANALOG_PDK_PINS_REL)
+        citations = {
+            entry["path"]
+            for entry in entries
+            if isinstance(entry, dict)
+            and "content_hash" in entry
+            and isinstance(entry.get("path"), str)
+            and Path(entry["path"]) == pin_path
+        }
+        return dict.fromkeys(citations, self.digest) if citations else {}
 
 
 def extract_record_meta(text: str, path: Path, findings: Findings):
@@ -830,13 +908,17 @@ def read_record(path: Path) -> tuple[str, str]:
 # Condition 1 -- required fields
 # --------------------------------------------------------------------------
 def check_required_fields(meta: dict, path: Path, findings: Findings) -> None:
-    if "record_kind" in meta and meta["record_kind"] not in VALID_RECORD_KINDS:
+    kind = meta.get("record_kind")
+    if "record_kind" in meta and not isinstance(kind, str):
+        findings.add(
+            "required-field", f"{path.name}: record_kind must be a string, got {kind!r}"
+        )
+    elif kind is not None and kind not in VALID_RECORD_KINDS:
         findings.add(
             "required-field",
-            f"{path.name}: record_kind {meta['record_kind']!r} is not one of "
+            f"{path.name}: record_kind {kind!r} is not one of "
             f"{sorted(VALID_RECORD_KINDS)} (omit it for a full-flow record)",
         )
-    kind = meta.get("record_kind")
     required = (
         SYNTH_ONLY_REQUIRED_FIELDS
         if kind == RECORD_KIND_SYNTH_ONLY
@@ -1048,7 +1130,12 @@ def check_corner_matrix(
         )
         return
 
-    if sorted(declared) != sorted(committed):
+    if not all(isinstance(corner, str) for corner in declared):
+        findings.add(
+            "corner-matrix",
+            f"{path.name}: corner_matrix.committed must be a list of strings, got {declared!r}",
+        )
+    elif sorted(declared) != sorted(committed):
         findings.add(
             "corner-matrix",
             f"{path.name}: corner_matrix.committed does not match flow/corners.json "
@@ -1116,14 +1203,42 @@ def record_is_superseded(meta: dict, superseded: set[str] | None) -> bool:
 
 
 def check_freshness(
-    meta: dict, path: Path, findings: Findings, superseded: set[str] | None = None
+    meta: dict,
+    path: Path,
+    findings: Findings,
+    superseded: set[str] | None = None,
+    *,
+    keep=None,
+    kept=None,
+    pins: PdkPinSnapshot | None = None,
 ) -> None:
+    """Rule 4: every provenance input of a standing record still hashes to its pin.
+
+    A path in `keep` is read whole, its digest taken from those bytes, and they
+    are handed back as `kept[path]` (`check_hashed_entries`), so a later rule
+    that parses that input sees the very bytes the freshness digest came from,
+    never a second read (issue #709). A superseded record is not hashed at
+    all, so nothing is retained for it.
+
+    `pins` supplies the invocation's digest or missing-file observation for
+    each citation of the PDK pin file (issue #714).
+    """
     if record_is_superseded(meta, superseded):
         return
     inputs = meta.get("provenance", {}).get("inputs")
     if not isinstance(inputs, list):
         return
-    check_hashed_entries(inputs, path.name, "inputs", "freshness", findings)
+    check_hashed_entries(
+        inputs,
+        path.name,
+        "inputs",
+        "freshness",
+        findings,
+        keep=keep,
+        kept=kept,
+        observed=(pins if pins is not None else PdkPinSnapshot()).observed(inputs),
+        use_observed_existence=True,
+    )
 
 
 # --------------------------------------------------------------------------
@@ -1813,7 +1928,9 @@ def find_chain_anomalies(parsed: list[tuple[Path, dict]]) -> list[str]:
     # digital mint pass -- legitimately one record per committed corner at
     # one sha -- from looking like a fork, and the kind component keeps a
     # synthesis-only and a physical record of the same corner (issue #117)
-    # from looking like one too: they are different claims, not rivals.
+    # from looking like one too: they are different claims, not rivals. A
+    # `record_kind` that is not a string is `check_required_fields`' finding
+    # (issue #701); here it keys like an absent one, so the key stays hashable.
     superseded = superseded_record_ids([meta for _, meta in parsed])
     tips: dict[tuple[str, str, str], list[str]] = {}
     for _, meta in parsed:
@@ -1823,7 +1940,8 @@ def find_chain_anomalies(parsed: list[tuple[Path, dict]]) -> list[str]:
         match = RECORD_ID_RE.match(record_id)
         if match is None:
             continue  # a malformed id is `record-id`'s finding, not this warning's
-        key = (match.group("sha"), match.group("corner"), meta.get("record_kind") or "")
+        kind = meta.get("record_kind")
+        key = (match.group("sha"), match.group("corner"), kind if isinstance(kind, str) else "")
         tips.setdefault(key, []).append(record_id)
     for (sha, corner, kind), members in sorted(tips.items()):
         if len(members) < 2:
@@ -1839,7 +1957,6 @@ def find_chain_anomalies(parsed: list[tuple[Path, dict]]) -> list[str]:
 # --------------------------------------------------------------------------
 # Rule 9 -- analog layout records
 # --------------------------------------------------------------------------
-ANALOG_PDK_PINS = REPO_ROOT / "sim" / "pdk-pins.json"
 ANALOG_SUBSTRATE_ISOLATION_CUTOFF = "20261124-015258-bc17801-se_receiver_dp"
 ANALOG_ERC_DECK = {
     "name": "sky130",
@@ -2050,12 +2167,17 @@ def _check_analog_curated_lvs_supply(
 
 
 def check_analog_layout(
-    meta: dict, path: Path, findings: Findings, superseded: set[str] | None = None
+    meta: dict,
+    path: Path,
+    findings: Findings,
+    superseded: set[str] | None = None,
+    pins: PdkPinSnapshot | None = None,
 ) -> None:
     """Hold an `analog-layout` record to what DRC, LVS and ERC each said.
 
     Freshness against the current tree (the superseded exemption) is
     `check_freshness`'s job; this checks the record's internal consistency.
+    `pins` is the invocation's read of the PDK pin file (rule 9f).
     """
     if meta.get("record_kind") != RECORD_KIND_ANALOG_LAYOUT:
         return
@@ -2064,6 +2186,7 @@ def check_analog_layout(
     stages = meta.get("stages")
     if not isinstance(stages, dict):
         return  # reported by check_required_fields
+    pins = pins if pins is not None else PdkPinSnapshot()
 
     design = meta.get("design") if isinstance(meta.get("design"), dict) else {}
     if design.get("anchors_design_claim") is not False:
@@ -2208,21 +2331,32 @@ def check_analog_layout(
             )
 
     # 9f. the decks and device models came from the pinned PDK revision (#151).
+    # The pin document is the invocation's one read of the file -- the bytes
+    # every freshness check digested (issue #714). A superseded record keeps
+    # this date-sensitive check; only its freshness is exempt.
     pdk = meta.get("provenance", {}).get("pdk")
     commit = pdk.get("open_pdks_commit") if isinstance(pdk, dict) else None
-    if ANALOG_PDK_PINS.exists() and isinstance(commit, str):
-        pins = load_json(ANALOG_PDK_PINS)
-        allowed = {pins.get("current", {}).get("open_pdks_commit")}
-        stamp = str(meta.get("record_id", ""))[:8]
-        for retired in pins.get("retired", []):
-            if isinstance(retired, dict) and stamp <= str(retired.get("records_through", "")):
-                allowed.add(retired.get("open_pdks_commit"))
-        if commit not in allowed:
+    if isinstance(commit, str) and pins.exists:
+        document = pins.document
+        if not isinstance(document, dict):
             findings.add(
                 tag,
-                f"{name}: provenance.pdk.open_pdks_commit {commit} is not a pin sim/pdk-pins.json "
-                "accepts for this record's date (the decks and models must match the pinned PDK)",
+                f"{name}: {ANALOG_PDK_PINS_REL} is not a JSON object, so provenance.pdk."
+                f"open_pdks_commit {commit} cannot be checked against a pin",
             )
+        else:
+            allowed = {document.get("current", {}).get("open_pdks_commit")}
+            stamp = str(meta.get("record_id", ""))[:8]
+            for retired in document.get("retired", []):
+                if isinstance(retired, dict) and stamp <= str(retired.get("records_through", "")):
+                    allowed.add(retired.get("open_pdks_commit"))
+            if commit not in allowed:
+                findings.add(
+                    tag,
+                    f"{name}: provenance.pdk.open_pdks_commit {commit} is not a pin "
+                    f"{ANALOG_PDK_PINS_REL} accepts for this record's date (the decks and "
+                    "models must match the pinned PDK)",
+                )
 
     # 9g. every report from this run has a frozen, hash-anchored copy. The two
     # a post-cutoff record compares are read once, whole, so that one open
@@ -2347,16 +2481,33 @@ def load_report(meta: dict, name: str, kept: dict[str, bytes]):
 def retained_text(rel: str, path: Path, kept: dict[str, bytes]) -> str:
     """`path.read_text(encoding="utf-8")` over the bytes retained for `rel`.
 
-    When `check_hashed_entries` read `rel` whole into `kept`, the text is
-    decoded from those very bytes -- the ones the provenance digest was taken
-    from, universal newlines and all -- so a caller that parses the file never
-    sees a second read. Only when the hash loop never opened that path (the
-    record does not cite it, or the file is gone) does this read the file.
+    When `check_hashed_entries` or `retain_pinned_bytes` read `rel` whole
+    into `kept`, the text is decoded from those very bytes -- the ones the
+    provenance digest was taken from, universal newlines and all -- so a
+    caller that parses the file never sees a second read. Only when no hash
+    check opened that path (the record does not cite it, or the file is gone)
+    does this read the file.
     """
     if rel not in kept:
         return path.read_text(encoding="utf-8")
     with io.TextIOWrapper(io.BytesIO(kept[rel]), encoding="utf-8") as handle:
         return handle.read()
+
+
+def retain_pinned_bytes(rel: str, path: Path, pinned: str, kept: dict[str, bytes]) -> bool:
+    """Read `path` once and retain its bytes as `kept[rel]` while they hash to `pinned`.
+
+    The historical netlist guard of a superseded post-layout record, whose
+    freshness pass retained nothing: the digest is taken from the bytes read
+    and, when it is the record's pin, those same bytes are handed back for
+    `retained_text`, so the coverage is never decoded from a second read
+    (issue #716). A replaced file is neither retained nor a finding.
+    """
+    data = path.read_bytes()
+    if "sha256:" + hashlib.sha256(data).hexdigest() != pinned:
+        return False
+    kept[rel] = data
+    return True
 
 
 def _erc_lists(report: dict) -> tuple[list, list, list]:
@@ -2740,6 +2891,7 @@ def check_postlayout(
     *,
     by_filename: dict[str, dict],
     is_superseded: bool = False,
+    retained: dict[str, bytes] | None = None,
 ) -> None:
     """Hold a `postlayout-verification` record to its own committed envelopes.
 
@@ -2751,7 +2903,13 @@ def check_postlayout(
     opened once per record: the bytes the provenance digest was taken from are
     the ones parsed for the comparison (issue #686). The committed SDF is the
     same: the coverage below is re-derived from the bytes its artifact digest
-    came from, never from a second read (issue #703). Beyond that it refuses:
+    came from, never from a second read (issue #703). So is the as-built
+    netlist: the coverage is decoded from the bytes the freshness pass
+    digested for this record, which `retained` hands over (issue #709) -- or,
+    for a superseded record, which freshness skips, from the one read the
+    coverage guard below takes its digest from (issue #716). Only a netlist
+    no hash check read -- a standing record that does not cite it -- is read
+    from disk. Beyond that it refuses:
 
     - a record that declines the design claim, names another top, or hashes a
       GDS, DEF or as-built netlist that is not what the `physical` record it
@@ -2877,7 +3035,7 @@ def check_postlayout(
             "lint re-hashes against the envelopes",
         )
     replaced = set()
-    kept: dict[str, bytes] = {}
+    kept: dict[str, bytes] = dict(retained or {})
     spef_rel, sdf_rel = POSTLAYOUT_LAYOUT_OUTPUTS
     if isinstance(artifacts, list):
         replaced = check_hashed_entries(
@@ -3059,17 +3217,20 @@ def check_postlayout(
             findings.add(tag, f"{name}: SDF annotation covers {counts.get('annotated_registers')} of {counts.get('registers')} register(s) of {port}")
     if set(domains) != set(PHYSICAL_CLOCK_DOMAINS):
         findings.add(tag, f"{name}: clock_domain_coverage must cover both {PHYSICAL_CLOCK_DOMAINS}")
-    netlist_path = REPO_ROOT / PHYSICAL_LAYOUT_COPIES[2]
+    netlist_rel = PHYSICAL_LAYOUT_COPIES[2]
+    netlist_path = REPO_ROOT / netlist_rel
     sdf_path = REPO_ROOT / sdf_rel
     if not (netlist_path.is_file() and sdf_path.is_file()):
-        findings.add(tag, f"{name}: cannot re-derive clock_domain_coverage -- {PHYSICAL_LAYOUT_COPIES[2]} or {sdf_rel} is missing")
+        findings.add(tag, f"{name}: cannot re-derive clock_domain_coverage -- {netlist_rel} or {sdf_rel} is missing")
     elif sdf_rel not in replaced and (
-        not is_superseded or sha256_file(netlist_path) == hashed.get(PHYSICAL_LAYOUT_COPIES[2])
+        not is_superseded
+        or retain_pinned_bytes(netlist_rel, netlist_path, hashed.get(netlist_rel), kept)
     ):
         # Re-derive coverage only from the bytes this run actually used.
         try:
             derived = clock_domain_coverage(
-                netlist_path.read_text(encoding="utf-8"), retained_text(sdf_rel, sdf_path, kept)
+                retained_text(netlist_rel, netlist_path, kept),
+                retained_text(sdf_rel, sdf_path, kept),
             )
         except Exception as exc:  # the driver's StageError: an unattributable clock net
             derived = None
@@ -3445,14 +3606,20 @@ def lint_experiment(
     committed: list[str],
     coverage: dict,
     findings: Findings,
+    pins: PdkPinSnapshot | None = None,
 ) -> int:
-    """Lint one experiment's records; returns the number of records found."""
+    """Lint one experiment's records; returns the number of records found.
+
+    `pins` is the invocation's read of the PDK pin file, shared with every
+    other experiment; without one this experiment gets its own.
+    """
     records_dir = flow_dir / experiment / "records"
     if not records_dir.is_dir():
         findings.add(
             "records", f"{records_dir} does not exist -- there is no evidence to lint"
         )
         return 0
+    pins = pins if pins is not None else PdkPinSnapshot()
 
     record_paths = sorted(p for p in records_dir.glob("*.md"))
     if not record_paths:
@@ -3493,15 +3660,31 @@ def lint_experiment(
         check_required_fields(meta, path, findings)
         check_provenance_paths(meta, path, findings)
         check_corner_matrix(meta, path, committed, findings)
-        check_freshness(meta, path, findings, superseded)
+        retained: dict[str, bytes] = {}
+        check_freshness(
+            meta,
+            path,
+            findings,
+            superseded,
+            keep=(PHYSICAL_LAYOUT_COPIES[2],),
+            kept=retained,
+            pins=pins,
+        )
         check_timing_gate(meta, path, findings)
         check_power_connectivity(meta, path, findings, superseded)
         check_drc_deck(meta, path, coverage, findings)
         check_synthesis_only(meta, path, findings, superseded)
-        check_analog_layout(meta, path, findings, superseded)
+        check_analog_layout(meta, path, findings, superseded, pins)
         is_superseded = record_is_superseded(meta, superseded)
         check_physical(meta, path, findings, is_superseded=is_superseded)
-        check_postlayout(meta, path, findings, by_filename=by_filename, is_superseded=is_superseded)
+        check_postlayout(
+            meta,
+            path,
+            findings,
+            by_filename=by_filename,
+            is_superseded=is_superseded,
+            retained=retained,
+        )
     return len(record_paths)
 
 
@@ -3582,10 +3765,11 @@ def main(argv: list[str] | None = None, findings: Findings | None = None) -> int
     check_corner_requests_agree(documents, corners, findings)
     print(f"  requests     : {n_requests} committed request document(s) validated")
 
+    pins = PdkPinSnapshot()
     total_records = 0
     for experiment in experiments:
         total_records += lint_experiment(
-            flow_dir, experiment, committed, coverage, findings
+            flow_dir, experiment, committed, coverage, findings, pins=pins
         )
         if not (flow_dir / experiment / "records").is_dir():
             print()
