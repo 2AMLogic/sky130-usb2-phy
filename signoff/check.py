@@ -791,6 +791,25 @@ def _verify_native_report(
     return clean, ((envelope.get("provenance") or {}).get("input") or {}).get("content_hash")
 
 
+def _latest_leaf_record(leaf: str, latest: dict[str, str | None]) -> str | None:
+    """The greatest `2*.md` stem under a leaf's records dir, listed once per run.
+
+    ``latest`` is one invocation's memo of each analog leaf's current record
+    (issue #662): items 3, 4 and 11 all cite every leaf, so the first validated
+    citation of a leaf lists its records and every citation of that leaf is
+    compared against the same observation. A leaf with no record is memoized
+    as None like any other result. The filename glob and lexical order still
+    decide which record is current; nothing is kept between invocations, so a
+    record minted since the last run is seen by the next.
+    """
+    if leaf not in latest:
+        latest[leaf] = max(
+            (p.stem for p in (REPO_ROOT / f"flow/analog-layout-{leaf}/records").glob("2*.md")),
+            default=None,
+        )
+    return latest[leaf]
+
+
 def check_native_citations(manifest: dict) -> bool:
     """Every cited native envelope's input artifacts still hash as recorded.
 
@@ -803,13 +822,17 @@ def check_native_citations(manifest: dict) -> bool:
     once per run (`_verify_native_report`), its failure fails every item that
     cites it, and each citation compares its own pin to the one hash recorded.
     Each leaf GDS is hashed once per run and its digest shared by the DRC, LVS
-    and ERC reports of that leaf, so they all judge one version of the stream;
-    nothing is kept between invocations, so an edit is seen by the next run.
+    and ERC reports of that leaf, so they all judge one version of the stream.
+    Each leaf's latest record is likewise listed once per run
+    (`_latest_leaf_record`) and shared by every citation of the leaf, so items
+    3, 4 and 11 all judge the same record current; nothing is kept between
+    invocations, so an edit or a new record is seen by the next run.
     """
     ok = True
     selected_lvs = {"4.analog": set(), "11.analog": set()}
     reports: dict[str, tuple[bool, str | None] | None] = {}
     digests: dict[Path, str] = {}
+    latest: dict[str, str | None] = {}
     for key, required in NATIVE_CITATIONS.items():
         cited = manifest["evidence"].get(key)
         if not isinstance(cited, list):
@@ -841,12 +864,12 @@ def check_native_citations(manifest: dict) -> bool:
             by_leaf[leaf].add(role)
             if role == "lvs":
                 selected_lvs[key].add(rel)
-            records = sorted(
-                p.stem
-                for p in (REPO_ROOT / f"flow/analog-layout-{leaf}/records").glob("2*.md")
-            )
-            if not records or record != records[-1]:
-                fail(f"{key}: {rel} is not the latest record of {leaf} ({records[-1:]})")
+            current = _latest_leaf_record(leaf, latest)
+            if record != current:
+                fail(
+                    f"{key}: {rel} is not the latest record of {leaf} "
+                    f"({[] if current is None else [current]})"
+                )
                 bad = True
             if rel not in reports:
                 reports[rel] = _verify_native_report(rel, leaf, name, digests)

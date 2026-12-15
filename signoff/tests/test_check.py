@@ -1869,6 +1869,96 @@ def test_previous_record_cannot_supply_current_lvs(tree, capsys):
     assert "not the latest record" in capsys.readouterr().err
 
 
+def _leaf_records(root: Path, leaf: str) -> Path:
+    return root / f"flow/analog-layout-{leaf}/records"
+
+
+def _track_scans(monkeypatch, directories: set[Path], extra: list[Path] | None = None) -> list[Path]:
+    """Record every `2*.md` glob of a directory in ``directories``; with
+    ``extra``, a directory's second and later globs also yield those names --
+    what a record appended after the first lookup of its leaf looks like to a
+    gate that lists the directory again."""
+    real_glob = Path.glob
+    scanned = []
+
+    def glob_(self, pattern="*", *args, **kwargs):
+        if pattern != "2*.md" or self not in directories:
+            return real_glob(self, pattern, *args, **kwargs)
+        scanned.append(self)
+        found = real_glob(self, pattern, *args, **kwargs)
+        if extra is not None and scanned.count(self) > 1:
+            found = [*found, *extra]
+        return found
+
+    monkeypatch.setattr(Path, "glob", glob_)
+    return scanned
+
+
+def test_one_gate_run_scans_each_leaf_records_directory_once(tree, monkeypatch):
+    """Items 3, 4 and 11 cite four envelopes per leaf and bind each to the
+    leaf's latest record out of one listing: a passing run_rehash_checks globs
+    each of the five records directories once."""
+    check, root = tree
+    directories = {_leaf_records(root, leaf) for leaf in check.NATIVE_LEAVES}
+    cites = [
+        c for row in check.NATIVE_CITATIONS for c in native_citations(manifest_for(check), row)
+    ]
+    assert len(cites) == 4 * len(check.NATIVE_LEAVES)
+    scanned = _track_scans(monkeypatch, directories)
+    assert check.run_rehash_checks(manifest_for(check))
+    assert sorted(scanned) == sorted(directories)
+
+
+def test_a_leaf_without_a_record_is_listed_once_and_fails_every_citing_row(tree, monkeypatch, capsys):
+    """The empty listing is the run's observation of that leaf like any other:
+    each of its four citations fails its own row's latest-record check against
+    one glob of the empty directory."""
+    check, root = tree
+    records = _leaf_records(root, "differential_driver")
+    for record in records.glob("2*.md"):
+        record.unlink()
+    directories = {_leaf_records(root, leaf) for leaf in check.NATIVE_LEAVES}
+    scanned = _track_scans(monkeypatch, directories)
+    assert not check.check_native_citations(manifest_for(check))
+    assert sorted(scanned) == sorted(directories)
+    captured = capsys.readouterr()
+    assert captured.err.count("is not the latest record of differential_driver ([])") == 4
+    for row in check.NATIVE_CITATIONS:
+        assert f"ok   {row}:" not in captured.out
+
+
+def test_a_second_gate_run_sees_a_leaf_record_minted_since_the_first(tree, capsys):
+    """Nothing of the listing is kept between invocations: a record minted
+    under a leaf after one passing run is the latest one for the next, and
+    every row citing that leaf reports its citations against it."""
+    check, root = tree
+    manifest = manifest_for(check)
+    assert check.check_native_citations(manifest)
+    (_leaf_records(root, "differential_driver") / "29990101-later.md").touch()
+    capsys.readouterr()
+    assert not check.check_native_citations(manifest)
+    captured = capsys.readouterr()
+    finding = "is not the latest record of differential_driver (['29990101-later'])"
+    assert captured.err.count(finding) == 4
+    for row in check.NATIVE_CITATIONS:
+        assert f"ok   {row}:" not in captured.out
+
+
+def test_a_record_appended_mid_run_does_not_split_the_rows_judging_a_leaf(tree, monkeypatch, capsys):
+    """A record that appears under a leaf after the run's first listing of it
+    is the next run's to judge: within this one, item 3's verdict on the leaf
+    is items 4 and 11's too, instead of passing a record they report as not
+    the latest."""
+    check, root = tree
+    records = _leaf_records(root, "differential_driver")
+    scanned = _track_scans(monkeypatch, {records}, extra=[records / "29990101-later.md"])
+    assert check.check_native_citations(manifest_for(check))
+    assert scanned == [records]
+    captured = capsys.readouterr()
+    for row in check.NATIVE_CITATIONS:
+        assert f"ok   {row}:" in captured.out
+
+
 def _analog_lvs_citation(check, manifest, row, leaf="differential_driver"):
     """The LVS citation of `leaf` under an analog row (item 11's pairs flattened)."""
     return next(
