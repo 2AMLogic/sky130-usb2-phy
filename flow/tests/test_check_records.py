@@ -756,14 +756,28 @@ def test_standing_record_missing_power_echo_fails(sandbox: Path):
     assert "power-connectivity" in checks_in(findings), findings.items
 
 
-def test_superseded_record_missing_power_echo_stays_exempt(sandbox: Path):
-    """The vintage exemption is real: a superseded record may still lack `power`.
+def test_standing_record_with_null_power_echo_reports_malformed_echo(sandbox: Path):
+    target = pdn_record(sandbox)
+    meta = read_meta(target)
+    meta["stages"]["place_and_route"]["power"] = None
 
-    This repo's own committed evidence already has this shape -- records
-    minted before `request-par-utmi_stub.json` grew its `power` block, later
-    superseded by a record that carries one. They are frozen, append-only
-    evidence and must not be retro-failed just because a *later* record's
-    schema grew a field they never had.
+    code, findings = edit_and_lint(sandbox, target, meta)
+
+    assert code == 1
+    assert findings.items == [
+        ("power-connectivity", f"{target.name}: stages.place_and_route.power must be an object")
+    ]
+
+
+@pytest.mark.parametrize("null_echo", [False, True], ids=["missing", "null"])
+def test_superseded_record_with_missing_or_null_power_echo_stays_exempt(
+    sandbox: Path, null_echo: bool,
+):
+    """A superseded record keeps the power check's vintage exemption.
+
+    Committed evidence includes superseded records from before
+    `request-par-utmi_stub.json` grew its `power` block. A recorded null also
+    stays exempt when the tool omitted the echo.
     """
     records = sorted((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))
     metas = {p.stem: read_meta(p) for p in records}
@@ -778,7 +792,12 @@ def test_superseded_record_missing_power_echo_stays_exempt(sandbox: Path):
         "this test needs one to demonstrate the exemption without fabricating it"
     )
 
-    code, findings = run_lint(sandbox)
+    if null_echo:
+        meta = metas[target.stem]
+        meta["stages"]["place_and_route"]["power"] = None
+        code, findings = edit_and_lint(sandbox, target, meta)
+    else:
+        code, findings = run_lint(sandbox)
     assert code == 0, findings.items
     assert "power-connectivity" not in checks_in(findings), findings.items
 
@@ -4493,3 +4512,428 @@ def test_a_postlayout_record_citing_anything_but_a_physical_record_fails(
     code, findings = edit_and_lint(postlayout_sandbox, path, meta)
     assert code == 1
     assert findings_msg(findings, "postlayout") == [failed_citation(path.name, cited)]
+
+
+# --------------------------------------------------------------------------
+# Issue #693: a nested record-meta block of the wrong shape
+#
+# The decode site guards the block's root (issue #692); the blocks inside it
+# reach the record checks unguarded, so a `provenance` of `[]` killed the
+# lint with a traceback before the report printed. One shape pass over the
+# decoded metadata now reports every such block by its dotted path and hands
+# the checks an absent one instead: exit 1, the whole report, no traceback.
+# --------------------------------------------------------------------------
+SYNTH = check_records.RECORD_KIND_SYNTH_ONLY
+ANALOG = check_records.RECORD_KIND_ANALOG_LAYOUT
+PHYSICAL = check_records.RECORD_KIND_PHYSICAL
+POSTLAYOUT = check_records.RECORD_KIND_POSTLAYOUT
+
+
+def newest_record(flow_dir: Path, kind: str | None) -> Path:
+    """The newest committed record of `kind` under a flow dir (`None`: a full-flow record)."""
+    records = sorted(
+        p for p in flow_dir.glob("*/records/*.md") if read_meta(p).get("record_kind") == kind
+    )
+    assert records, f"no {kind or 'full-flow'} record under {flow_dir}"
+    return records[-1]
+
+
+def block_at(container, parts: list[str], label: str) -> tuple[dict, str | int, str]:
+    """`(holder, key, label)`: the first place a table path lands in `container`.
+
+    The tests' own reading of the path grammar -- `name` for a key of an
+    object, `name[]` for the object elements of an array, `name{}` for the
+    values of an object -- written out separately so a test does not lean on
+    the lint's walker to find what that walker might have missed.
+    """
+    first, *rest = parts
+    name = first.rstrip("[]{}")
+    step = first[len(name):]
+    if step == "[]":
+        index = next(i for i, e in enumerate(container[name]) if isinstance(e, dict))
+        if not rest:
+            return container[name], index, f"{label}{name}[{index}]"
+        return block_at(container[name][index], rest, f"{label}{name}[{index}].")
+    if step == "{}":
+        key = next(iter(container[name]))
+        if not rest:
+            return container[name], key, f"{label}{name}.{key}"
+        return block_at(container[name][key], rest, f"{label}{name}.{key}.")
+    if not rest:
+        return container, name, f"{label}{name}"
+    return block_at(container[name], rest, f"{label}{name}.")
+
+
+def record_text(path: Path, meta: dict) -> str:
+    """A record's text with its `record-meta` JSON replaced by `meta`."""
+    text = path.read_text(encoding="utf-8")
+    start = text.index("<!-- record-meta")
+    end = text.index("-->", start) + len("-->")
+    return text[:start] + "<!-- record-meta\n" + json.dumps(meta, indent=2) + "\n-->" + text[end:]
+
+
+def lint_with_record(monkeypatch, record: Path, meta: dict) -> check_records.Findings:
+    """Lint `record`'s experiment through `lint_experiment` with `meta` in place of its block.
+
+    The experiment is the committed one, other records intact, read from the
+    repo; only this record's text is swapped, in memory, so nothing is written
+    and the append-only layer (which sees the edited bytes) is not what is
+    under test.
+    """
+    text = record_text(record, meta)
+    digest = sha256_bytes(text.encode("utf-8"))
+    read_record = check_records.read_record
+    monkeypatch.setattr(
+        check_records,
+        "read_record",
+        lambda p: (text, digest) if p.name == record.name else read_record(p),
+    )
+    committed = json.loads((FLOW_DIR / "corners.json").read_text(encoding="utf-8"))["committed"]
+    coverage = json.loads((FLOW_DIR / "drc-deck-coverage.json").read_text(encoding="utf-8"))
+    findings = check_records.Findings()
+    experiment = record.parent.parent.name
+    check_records.lint_experiment(FLOW_DIR, experiment, committed, coverage, findings)
+    return findings
+
+
+def shape_findings(findings: check_records.Findings, record: Path) -> list[str]:
+    """The `record-shape` messages a lint produced for `record`."""
+    return [
+        message
+        for tag, message in findings.items
+        if tag == "record-shape" and message.startswith(f"{record.name}: ")
+    ]
+
+
+def json_name(value) -> str:
+    """The JSON name of a wrong shape, as the finding spells it."""
+    names = {type(None): "null", bool: "a boolean", int: "a number", str: "a string", dict: "an object"}
+    return names.get(type(value), "an array")
+
+
+def shape_message(record: str, label: str, expected: str, value) -> str:
+    """The one finding a wrong-shaped block produces, spelled as the lint spells it."""
+    if expected == check_records.STRING_ARRAY and isinstance(value, list):
+        bad = [i for i, item in enumerate(value) if not isinstance(item, str)]
+        return f"{record}: {label} must be {expected}, but element(s) at {bad} are not strings"
+    return f"{record}: {label} must be {expected}, not {json_name(value)}"
+
+
+# --------------------------------------------------------------------------
+# The acceptance shape: exit 1, a finding naming the file and the dotted
+# path, the rest of the report, never a traceback.
+# --------------------------------------------------------------------------
+NON_OBJECT_PROVENANCE = [
+    ([], "an array"),
+    ("x", "a string"),
+    (1, "a number"),
+    (True, "a boolean"),
+    (None, "null"),
+]
+NON_OBJECT_IDS = ["array", "string", "number", "boolean", "null"]
+
+
+@pytest.mark.parametrize(("provenance", "actual"), NON_OBJECT_PROVENANCE, ids=NON_OBJECT_IDS)
+def test_wrong_shaped_nested_block_is_a_finding_naming_the_path(sandbox: Path, provenance, actual: str):
+    """The issue's reproduction: `provenance` wrong-shaped on a standing record."""
+    target = standing_record(sandbox)
+    meta = read_meta(target)
+    meta["provenance"] = provenance
+
+    code, findings = edit_and_lint(sandbox, target, meta)
+
+    assert code == 1
+    expected = f"{target.name}: provenance must be an object, not {actual}"
+    assert ("record-shape", expected) in findings.items
+    assert not any(check == "record-meta" for check, _ in findings.items), findings.items
+
+
+def test_wrong_shaped_nested_block_exits_1_with_the_report_and_no_traceback(sandbox: Path):
+    """The CLI: exit 1 for the finding, the report on stdout, nothing on stderr."""
+    target = standing_record(sandbox)
+    meta = read_meta(target)
+    meta["provenance"] = []
+    edit_and_lint(sandbox, target, meta)
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(FLOW_DIR / "check_records.py"),
+            "--flow-dir",
+            str(sandbox),
+            "--no-git",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 1, result.stderr
+    assert "Traceback" not in result.stderr, result.stderr
+    assert "FAIL --" in result.stdout, result.stdout
+    finding = f"{target.name}: provenance must be an object, not an array"
+    assert "[record-shape" in result.stdout and finding in result.stdout
+    # The rest of the report still prints: every other record was linted too.
+    assert "append-only  : smoke-utmi_stub:" in result.stdout, result.stdout
+
+
+def site(kind: str | None, dotted: str, value, expected: str, check: str) -> pytest.ParameterSet:
+    """One measured crash site; the id names the check that raised on it."""
+    tail = dotted.rsplit(".", 1)[-1]
+    who = f"{check}[{kind or 'full-flow'}]"
+    return pytest.param(kind, dotted, value, expected, check, id=f"{who}.{tail}={json_name(value)}")
+
+
+# One (record kind, dotted path, wrong shape, expected shape) per crash site
+# the issue measured, tagged with the check that raised on it. A synthesis
+# record's blocks are read by the physical records citing it, so those cases
+# lint `utmi-top` with every kind present.
+FV = "stages.functional_verification"
+MEASURED_SITES = [
+    site(None, "provenance", [], "an object", "check_freshness"),
+    site(SYNTH, "provenance", "x", "an object", "check_synthesis_only"),
+    site(ANALOG, "provenance", 1, "an object", "check_analog_layout"),
+    site(PHYSICAL, "provenance", True, "an object", "check_physical"),
+    site(POSTLAYOUT, "provenance", None, "an object", "check_postlayout"),
+    site(
+        POSTLAYOUT, f"{FV}.clock_domain_coverage.clock_domains.clk_144", [], "an object", "check_postlayout"
+    ),
+    site(SYNTH, "stages", True, "an object", "check_physical_synthesis_tie"),
+    site(SYNTH, "stages.synthesize", 1, "an object", "check_physical_synthesis_tie"),
+    site(SYNTH, "stages.synthesize.netlist", "x", "an object", "check_physical_synthesis_tie"),
+    site(PHYSICAL, "design", "x", "an object", "check_physical_synthesis_tie"),
+    site(PHYSICAL, "design.netlist", 1, "an object", "check_physical_synthesis_tie"),
+    site(PHYSICAL, "design.sources", 1, "an array of strings", "check_physical"),
+    site(PHYSICAL, "design.sources", [[]], "an array of strings", "check_physical"),
+    site(SYNTH, "design.sources", [[]], "an array of strings", "check_synthesis_only"),
+    site(PHYSICAL, "provenance.artifacts", 1, "an array", "artifact_entry"),
+    site(PHYSICAL, "timing", "x", "an object", "check_physical_item5"),
+    site(PHYSICAL, "timing.coverage", 1, "an object", "check_physical_item5"),
+    site(PHYSICAL, "timing.coverage.clocks_applied", 1, "an array", "check_physical"),
+    site(PHYSICAL, "timing.coverage.constraint_completeness", "x", "an object", "check_physical"),
+    site(PHYSICAL, "stages.place_and_route.power", "x", "an object", "check_physical"),
+    site(PHYSICAL, "stages.lvs.warnings_only_mismatches", 1, "an array", "check_physical"),
+    site(PHYSICAL, "stages.drc.deck", "x", "an object", "check_physical"),
+    site(ANALOG, "stages.erc.supply_islands", "x", "an object", "_check_analog_curated_lvs_supply"),
+    site(POSTLAYOUT, "design.layout.gds", 1, "an object", "check_postlayout"),
+    site(POSTLAYOUT, "stages.parasitics_extract", True, "an object", "check_postlayout"),
+    site(POSTLAYOUT, "stages.parasitics_extract.deck", "x", "an object", "check_postlayout"),
+    site(POSTLAYOUT, "stages.sta_sdf", "x", "an object", "check_postlayout"),
+    site(POSTLAYOUT, "stages.sta_sdf.spef", 1, "an object", "check_postlayout"),
+    site(POSTLAYOUT, "stages.sta_sdf.sdf", True, "an object", "check_postlayout"),
+    site(POSTLAYOUT, "stages.sta_sdf.spef_annotation", "x", "an object", "check_postlayout"),
+    site(POSTLAYOUT, "stages.sta_sdf.constraint_completeness", 1, "an object", "check_postlayout"),
+    site(POSTLAYOUT, FV, "x", "an object", "check_postlayout"),
+    site(POSTLAYOUT, f"{FV}.sdf", 1, "an object", "check_postlayout"),
+    site(POSTLAYOUT, f"{FV}.sdf.file", True, "an object", "check_postlayout"),
+    site(POSTLAYOUT, f"{FV}.design_under_test", "x", "an object", "check_postlayout"),
+    site(POSTLAYOUT, f"{FV}.testcase_selection", 1, "an object", "check_postlayout"),
+    site(POSTLAYOUT, f"{FV}.testcase_selection.excluded", 1, "an array", "check_postlayout"),
+    site(POSTLAYOUT, f"{FV}.testcase_selection.excluded[].reads", 1, "an array", "check_postlayout"),
+    site(POSTLAYOUT, f"{FV}_full_suite", 1, "an object", "check_postlayout"),
+    site(POSTLAYOUT, f"{FV}_full_suite.sdf.file", "x", "an object", "check_postlayout"),
+    site(POSTLAYOUT, "claims", "x", "an object", "check_postlayout"),
+    site(POSTLAYOUT, f"{FV}.clock_domain_coverage", "x", "an object", "check_postlayout"),
+    site(POSTLAYOUT, f"{FV}.clock_domain_coverage.clock_domains", 1, "an object", "check_postlayout"),
+]
+
+
+@pytest.mark.parametrize(("kind", "dotted", "value", "expected", "check"), MEASURED_SITES)
+def test_every_measured_site_is_a_finding_not_a_crash(
+    monkeypatch, kind, dotted: str, value, expected: str, check: str
+):
+    """Each crash site the issue measured, through the lint with the other records intact.
+
+    `lint_experiment` is the real sequence, so the cross-record checks that
+    read a sibling's blocks (the physical/synthesis tie, the item-5 run rule)
+    see the mutation too. Before the fix every one of these raised.
+    """
+    record = newest_record(FLOW_DIR, kind)
+    meta = read_meta(record)
+    holder, key, label = block_at(meta, dotted.split("."), "")
+    assert isinstance(holder[key], (dict, list)), (dotted, holder[key])  # a block, to wrong-shape
+    holder[key] = value
+
+    findings = lint_with_record(monkeypatch, record, meta)
+
+    expected_message = shape_message(record.name, label, expected, value)
+    assert shape_findings(findings, record) == [expected_message], (check, dotted, findings.items)
+
+
+def test_a_cited_record_with_a_wrong_shaped_block_is_read_as_absent_not_a_crash(monkeypatch):
+    """A citation resolves the cited record from the scan's parsed metadata.
+
+    `by_filename` is built after the shape pass, so a post-layout record
+    citing a physical record whose `provenance.artifacts` is wrong-shaped
+    reads the same absent block the physical record's own checks do, and the
+    wrong shape is reported once, on the cited record.
+    """
+    citing = newest_record(FLOW_DIR, POSTLAYOUT)
+    physical_id = read_meta(citing)["design"]["netlist"]["physical_record"]
+    cited = FLOW_DIR / "utmi-top" / "records" / f"{physical_id}.md"
+    meta = read_meta(cited)
+    meta["provenance"]["artifacts"] = 1
+
+    findings = lint_with_record(monkeypatch, cited, meta)
+
+    assert shape_findings(findings, cited) == [
+        f"{cited.name}: provenance.artifacts must be an array, not a number"
+    ]
+    assert any(
+        tag == "postlayout" and message.startswith(f"{citing.name}: ") and "wrote None" in message
+        for tag, message in findings.items
+    ), findings.items
+
+
+# --------------------------------------------------------------------------
+# The pass itself: every table path, every wrong shape
+# --------------------------------------------------------------------------
+WRONG_SHAPES = {
+    check_records.OBJECT: [[], "x", 1, True, None],
+    check_records.ARRAY: [{}, "x", 1, True, None],
+    check_records.STRING_ARRAY: [{}, "x", 1, True, None, [1], [[]]],
+}
+RIGHT_SHAPE = {
+    check_records.OBJECT: {},
+    check_records.ARRAY: [],
+    check_records.STRING_ARRAY: ["rtl/usb_utmi_top.v"],
+}
+
+
+def well_shaped(dotted: str, terminal):
+    """A metadata tree with every segment of `dotted` well shaped, ending in `terminal`.
+
+    Returns the tree, the container holding the terminal, its key or index,
+    and the label the lint gives it. A `name[]` segment gets one object
+    element and a `name{}` segment two values, of which `first` is the
+    terminal, so a test can watch the sibling survive.
+    """
+    meta: dict = {}
+    if dotted in check_records.META_SHAPE_ONLY_FOR:
+        meta["record_kind"] = check_records.META_SHAPE_ONLY_FOR[dotted]
+    node = meta
+    label = ""
+    parts = dotted.split(".")
+    for i, part in enumerate(parts):
+        name = part.rstrip("[]{}")
+        step = part[len(name):]
+        last = i == len(parts) - 1
+        if step == "[]":
+            node[name] = [terminal if last else {}]
+            label, holder, key, node = f"{label}{name}[0]", node[name], 0, node[name][0]
+        elif step == "{}":
+            node[name] = {"first": terminal if last else {}}
+            if last:
+                node[name]["second"] = RIGHT_SHAPE[check_records.META_SHAPES[dotted]]
+            label = f"{label}{name}.first"
+            holder, key, node = node[name], "first", node[name]["first"]
+        else:
+            node[name] = terminal if last else {}
+            label, holder, key, node = f"{label}{name}", node, name, node[name]
+        if not last:
+            label += "."
+    return meta, holder, key, label
+
+
+def short(dotted: str) -> str:
+    return dotted.replace("stages.functional_verification", "fv")
+
+
+@pytest.mark.parametrize("dotted", sorted(check_records.META_SHAPES), ids=short)
+def test_every_wrong_shape_at_a_table_path_is_one_finding_and_dropped(dotted: str):
+    """Table-driven over `META_SHAPES`, so a new entry is covered as it is added."""
+    shape = check_records.META_SHAPES[dotted]
+    for value in WRONG_SHAPES[shape]:
+        meta, holder, key, label = well_shaped(dotted, value)
+        findings = check_records.Findings()
+
+        check_records.check_meta_shapes(meta, Path("r.md"), findings)
+
+        expected = shape_message("r.md", label, shape, value)
+        assert findings.items == [("record-shape", expected)], (dotted, value, findings.items)
+        if isinstance(holder, dict) and "second" in holder:
+            assert holder == {"second": RIGHT_SHAPE[shape]}, holder  # the sibling survives
+        else:
+            assert key not in holder, (dotted, holder)  # dropped: the checks see an absent block
+
+
+@pytest.mark.parametrize("dotted", sorted(check_records.META_SHAPES), ids=short)
+def test_a_well_shaped_table_path_is_left_alone(dotted: str):
+    shape = check_records.META_SHAPES[dotted]
+    meta, _, _, _ = well_shaped(dotted, RIGHT_SHAPE[shape])
+    before = copy.deepcopy(meta)
+    findings = check_records.Findings()
+
+    check_records.check_meta_shapes(meta, Path("r.md"), findings)
+
+    assert findings.items == [] and meta == before, dotted
+
+
+def test_a_wrong_shaped_parent_is_reported_once_under_its_own_name():
+    """Its children are not reported again: the walk ends at the dropped parent."""
+    findings = check_records.Findings()
+    meta = {"stages": "x", "timing": {"coverage": 1, "verdict": "pass"}}
+
+    check_records.check_meta_shapes(meta, Path("r.md"), findings)
+
+    assert findings.items == [
+        ("record-shape", "r.md: stages must be an object, not a string"),
+        ("record-shape", "r.md: timing.coverage must be an object, not a number"),
+    ]
+    assert meta == {"timing": {"verdict": "pass"}}  # `timing` itself is well shaped and stays
+
+
+def test_the_pass_leaves_the_committed_evidence_untouched():
+    """Valid records stay on their existing validation path: nothing reported, nothing dropped."""
+    for experiment in sorted(p for p in FLOW_DIR.iterdir() if (p / "records").is_dir()):
+        for path in sorted((experiment / "records").glob("*.md")):
+            meta = read_meta(path)
+            before = copy.deepcopy(meta)
+            findings = check_records.Findings()
+
+            check_records.check_meta_shapes(meta, path, findings)
+
+            assert findings.items == [] and meta == before, path.name
+
+
+def nested(dotted: str, value) -> dict:
+    """`{"a": {"b": value}}` for a plain-segment path `"a.b"`."""
+    meta: dict = {}
+    node = meta
+    *head, last = dotted.split(".")
+    for part in head:
+        node = node.setdefault(part, {})
+    node[last] = value
+    return meta
+
+
+@pytest.mark.parametrize(("kind", "dotted", "value"), [
+    (ANALOG, "design.netlist", "design/netlist/se_receiver_dp.spice"),
+    (SYNTH, "timing", None),
+], ids=["analog-netlist-is-a-path", "synthesis-timing-is-its-own-check"])
+def test_a_kind_that_gives_a_table_path_another_meaning_is_not_reported(kind, dotted, value):
+    """An analog-layout record names its netlist by path; a synthesis-only record's
+    `timing` is `check_synthesis_only`'s to guard (absent, `null`, or an object)."""
+    meta = {"record_kind": kind, **nested(dotted, value)}
+    findings = check_records.Findings()
+
+    check_records.check_meta_shapes(meta, Path("r.md"), findings)
+
+    assert findings.items == []
+    assert meta == {"record_kind": kind, **nested(dotted, value)}
+
+
+@pytest.mark.parametrize(("kind", "dotted"), [
+    (SYNTH, "design.netlist"),
+    (PHYSICAL, "timing"),
+    (ANALOG, "timing"),
+], ids=["synthesis-netlist", "physical-timing", "analog-timing"])
+def test_the_exemption_is_the_kind_s_not_the_path_s(kind, dotted):
+    meta = {"record_kind": kind, **nested(dotted, None)}
+    holder, key, _ = block_at(meta, dotted.split("."), "")
+    findings = check_records.Findings()
+
+    check_records.check_meta_shapes(meta, Path("r.md"), findings)
+
+    assert findings.items == [("record-shape", f"r.md: {dotted} must be an object, not null")]
+    assert key not in holder  # dropped like any other wrong-shaped block
