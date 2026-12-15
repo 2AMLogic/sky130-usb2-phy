@@ -284,7 +284,9 @@ Both layers read `MANIFEST.sha256` through one parser
 (`parse_manifest_text` in `sim/harness/append_only.py`), so they cannot
 disagree about which digests a manifest declares; they differ only in what a
 malformed line does — layer 1 reports it with its line number, layer 2 reads
-past it (issue #689).
+past it (issue #689). Within one lint run the two layers also read the working
+tree's manifest once, and judge the same parse, so a manifest rewritten while
+the lint runs cannot satisfy one layer and betray the other (issue #726).
 
 Two properties of layer 2 are deliberate, and `sim/harness/append_only.py` is
 the single implementation of them that both this lint and the analog evidence

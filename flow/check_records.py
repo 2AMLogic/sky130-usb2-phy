@@ -54,6 +54,7 @@ Exit codes: 0 clean, 1 one or more findings, 2 usage/internal error.
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import io
 import json
@@ -1160,40 +1161,72 @@ def check_required_fields(meta: dict, path: Path, findings: Findings) -> None:
 # --------------------------------------------------------------------------
 # Condition 2 -- append-only
 # --------------------------------------------------------------------------
-def parse_manifest(path: Path, findings: Findings) -> dict[str, str] | None:
-    """Layer 1's read of `MANIFEST.sha256`: its entries, with malformed rows reported.
+class ManifestSnapshot:
+    """One experiment's `MANIFEST.sha256` as one lint invocation read it: once, on demand.
 
-    The grammar is the one `sim/harness/append_only.py` parses for layer 2 as
-    well (issue #689), so the two layers cannot disagree about which digests a
-    manifest declares. The policy stays this layer's own: each malformed row is
-    a finding at its line number, and the readable entries are still returned
-    to be verified. A missing manifest is a finding, not an empty manifest, and
-    returns `None`.
+    `main` creates one per experiment and hands it to both layers of the
+    append-only rule. Layer 2 compares the merge base's entries against
+    `parsed.entries`; layer 1 reports `parsed.malformed` by line number and
+    verifies `parsed.entries` against the record digests. Both derive from the
+    same parse, so a manifest rewritten on disk mid-lint cannot satisfy one
+    layer and betray the other (issue #726). `parsed` is `None` when the file
+    was not there.
     """
-    if not path.exists():
-        findings.add("append-only", f"{path.name} is missing -- records cannot be verified")
-        return None
-    parsed = ao.parse_manifest_text(path.read_text(encoding="utf-8"))
-    for lineno, raw in parsed.malformed:
-        findings.add("append-only", f"{path.name}:{lineno}: malformed entry {raw!r}")
-    return parsed.entries
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self._parsed: ao.ManifestParse | None = None
+        self._read = False
+
+    def _load(self) -> None:
+        """Read and parse the file the first time a layer asks for it."""
+        if self._read:
+            return
+        self._read = True
+        try:
+            text = self.path.read_text(encoding="utf-8")
+        except OSError as exc:
+            if exc.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP):
+                return
+            raise
+        self._parsed = ao.parse_manifest_text(text)
+
+    @property
+    def parsed(self) -> ao.ManifestParse | None:
+        """The one parse of the file, or `None` when it was not there."""
+        self._load()
+        return self._parsed
 
 
 def check_append_only_manifest(
-    records_dir: Path, digests: dict[str, str], findings: Findings
+    records_dir: Path,
+    digests: dict[str, str],
+    findings: Findings,
+    manifest: ManifestSnapshot | None = None,
 ) -> None:
     """Layer 1: every manifest line matches a file on disk, and vice versa.
 
     `digests` maps each top-level record's name to the digest of its one read
     in `lint_experiment`. A manifest line naming anything the Markdown scan
     does not cover is hashed here, as before.
+
+    `manifest` is the invocation's read of the manifest file, shared with
+    layer 2 (issue #726); without one this check takes its own. The grammar is
+    the one layer 2 parses with as well (issue #689), so the two layers cannot
+    disagree about which digests a manifest declares; the policy stays this
+    layer's own: each malformed row is a finding at its line number, and the
+    readable entries are still verified. A missing manifest is a finding, not
+    an empty manifest.
     """
     manifest_path = records_dir / "MANIFEST.sha256"
-    entries = parse_manifest(manifest_path, findings)
-    if entries is None:
+    parsed = (ManifestSnapshot(manifest_path) if manifest is None else manifest).parsed
+    if parsed is None:
+        findings.add("append-only", f"{manifest_path.name} is missing -- records cannot be verified")
         return
+    for lineno, raw in parsed.malformed:
+        findings.add("append-only", f"{manifest_path.name}:{lineno}: malformed entry {raw!r}")
 
-    for name, expected in sorted(entries.items()):
+    for name, expected in sorted(parsed.entries.items()):
         if name in digests:
             actual = digests[name]
         else:
@@ -1213,7 +1246,7 @@ def check_append_only_manifest(
                 "a correction mints a new record that names the old one in `supersedes`",
             )
 
-    for name in sorted(set(digests) - set(entries)):
+    for name in sorted(set(digests) - set(parsed.entries)):
         findings.add(
             "append-only",
             f"{name} is on disk but absent from MANIFEST.sha256 -- "
@@ -1227,6 +1260,7 @@ def check_append_only_base_ref(
     base_ref: str,
     findings: Findings,
     repo_root: Path = REPO_ROOT,
+    manifests: dict[str, ManifestSnapshot] | None = None,
 ) -> str:
     """Layer 2: the real append-only enforcement, compared against a base ref.
 
@@ -1242,6 +1276,12 @@ def check_append_only_base_ref(
       branch point.
     * An unresolvable base ref is a finding, not a skip. `--no-git` is the only
       way to opt out, and it says so in the report.
+
+    `manifests` holds the invocation's read of each experiment's live
+    `MANIFEST.sha256`, the same one layer 1 verifies against the record
+    digests, so both layers judge one version of the file (issue #726); without
+    one this layer takes its own. No manifest is read before the merge base
+    resolves.
 
     Returns a one-line status for the report; findings go to `findings`.
     """
@@ -1268,9 +1308,18 @@ def check_append_only_base_ref(
     problems = ao.check_paths_append_only(
         repo_root, merge_base, pathspec, record_re.match, base_ref
     )
+    if manifests is None:
+        manifests = {
+            experiment: ManifestSnapshot(flow_dir / experiment / "records" / "MANIFEST.sha256")
+            for experiment in experiments
+        }
     for experiment in experiments:
         problems += ao.check_manifest_append_only(
-            repo_root, merge_base, f"{flow_rel}/{experiment}/records/MANIFEST.sha256", base_ref
+            repo_root,
+            merge_base,
+            f"{flow_rel}/{experiment}/records/MANIFEST.sha256",
+            base_ref,
+            live=manifests[experiment].parsed,
         )
 
     for problem in problems:
@@ -3783,11 +3832,15 @@ def lint_experiment(
     coverage: dict,
     findings: Findings,
     pins: PdkPinSnapshot | None = None,
+    manifest: ManifestSnapshot | None = None,
 ) -> int:
     """Lint one experiment's records; returns the number of records found.
 
     `pins` is the invocation's read of the PDK pin file, shared with every
-    other experiment; without one this experiment gets its own.
+    other experiment; without one this experiment gets its own. `manifest` is
+    the invocation's read of this experiment's `MANIFEST.sha256`, shared with
+    the base-ref comparison that ran before this (issue #726); without one this
+    experiment gets its own.
     """
     records_dir = flow_dir / experiment / "records"
     if not records_dir.is_dir():
@@ -3806,7 +3859,7 @@ def lint_experiment(
     for path in record_paths:
         texts[path.name], digests[path.name] = read_record(path)
 
-    check_append_only_manifest(records_dir, digests, findings)
+    check_append_only_manifest(records_dir, digests, findings, manifest=manifest)
     print(f"  append-only  : {experiment}: {len(record_paths)} record(s) checked against MANIFEST.sha256")
 
     parsed: list[tuple[Path, dict]] = []
@@ -3928,11 +3981,17 @@ def main(argv: list[str] | None = None, findings: Findings | None = None) -> int
         ) or ["smoke-utmi_stub"]
     print(f"  experiment   : {', '.join(experiments)}")
 
+    # One read of each live manifest serves both layers of the append-only
+    # rule (issue #726): layer 2 below, then layer 1 in `lint_experiment`.
+    manifests = {
+        experiment: ManifestSnapshot(flow_dir / experiment / "records" / "MANIFEST.sha256")
+        for experiment in experiments
+    }
     if args.no_git:
         base_ref_status = "skipped (--no-git); layer 1 (MANIFEST.sha256) still runs"
     else:
         base_ref_status = check_append_only_base_ref(
-            flow_dir, experiments, args.base_ref, findings
+            flow_dir, experiments, args.base_ref, findings, manifests=manifests
         )
     print(f"  base ref     : {base_ref_status}")
 
@@ -3946,7 +4005,13 @@ def main(argv: list[str] | None = None, findings: Findings | None = None) -> int
     total_records = 0
     for experiment in experiments:
         total_records += lint_experiment(
-            flow_dir, experiment, committed, coverage, findings, pins=pins
+            flow_dir,
+            experiment,
+            committed,
+            coverage,
+            findings,
+            pins=pins,
+            manifest=manifests[experiment],
         )
         if not (flow_dir / experiment / "records").is_dir():
             print()

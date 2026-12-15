@@ -63,7 +63,7 @@
         },
         {
           "path": "sim/harness/append_only.py",
-          "sha256": "sha256:cec8625b4db8816d0ddfb8f34f5892e322caff7716fa60a52bcfcb52adb3647d"
+          "sha256": "sha256:f849684056ce96077c011261962a825670ca9c3de9840d924c625e06968ba64c"
         }
       ]
     },
