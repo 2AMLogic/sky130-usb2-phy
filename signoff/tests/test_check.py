@@ -241,6 +241,73 @@ def test_item1_input_set_must_match_the_tree_and_manifest(tree, edit):
     assert not check.check_attested(manifest)
 
 
+@pytest.mark.parametrize("caller", ["check_attested", "pins_only"])
+def test_each_item1_inventory_is_read_once(tree, monkeypatch, caller):
+    """check_attested and the grader-free --pins-only run open each item 1
+    inventory exactly once: one read supplies the source and derived-file
+    roles and the inventory's sha256 alike."""
+    check, root = tree
+    inventories = {root / inventory for inventory, _envelope in check.ATTESTED.values()}
+    opened = _track_opens(monkeypatch, inventories)
+    if caller == "pins_only":
+        assert check.main(["--pins-only"]) == 0
+    else:
+        assert check.check_attested(manifest_for(check))
+    assert len(inventories) == 2
+    assert sorted(opened) == sorted(inventories)
+
+
+@pytest.mark.parametrize("key", ["1.digital", "1.analog"])
+def test_an_item1_inventory_is_judged_on_the_bytes_it_hashed(tree, monkeypatch, key, capsys):
+    """The roles the envelope's present checks are held to come off the same
+    bytes whose sha256 joins the attested input set. Read twice, an inventory
+    replaced between the reads -- here one with a newline appended on the
+    first read and the committed bytes on the second -- parsed to the same
+    roles and hashed to the committed digest, and passed."""
+    check, root = tree
+    inventory, evidence = check.ATTESTED[key]
+    path = root / inventory
+    committed = path.read_bytes()
+    path.write_bytes(committed + b"\n")
+    opened = _track_opens(monkeypatch, {path}, committed)
+    assert not check.check_attested(manifest_for(check))
+    assert opened == [path]
+    assert f"must bind every file and {inventory}" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        "missing",
+        pytest.param(
+            "mode_0", marks=pytest.mark.skipif(os.geteuid() == 0, reason="root reads a mode-0 file")
+        ),
+        "malformed",
+        "invalid_utf8",
+        "utf8_bom",
+    ],
+)
+def test_an_item1_inventory_that_cannot_be_read_fails_on_its_diagnostic(tree, capsys, damage):
+    """The one read supplies the roles and the digest alike, so an inventory
+    that is missing, unreadable or not UTF-8 JSON fails on its existing
+    diagnostic instead of raising out of the gate."""
+    check, root = tree
+    inventory, evidence = check.ATTESTED["1.digital"]
+    path = root / inventory
+    if damage == "missing":
+        path.unlink()
+    elif damage == "mode_0":
+        path.chmod(0)
+    elif damage == "utf8_bom":
+        path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes())
+    elif damage == "invalid_utf8":
+        path.write_bytes(path.read_bytes() + b"\xff")
+    else:
+        path.write_bytes(b"{")
+    assert not check.check_attested(manifest_for(check))
+    assert f"{inventory} / {evidence}: unreadable" in capsys.readouterr().err
+
+
 def test_item9_inventory_is_complete_for_the_real_tree():
     check = _load_check()
     inventory = json.loads((REAL_ROOT / check.ANCHORED["9"][0]).read_text())
@@ -1285,6 +1352,72 @@ def test_previous_record_cannot_supply_current_lvs(tree, capsys):
     (root / path.parents[2] / "records" / "29990101-later.md").touch()
     assert not check.check_native_citations(manifest)
     assert "not the latest record" in capsys.readouterr().err
+
+
+def _analog_lvs_citation(check, manifest, row, leaf="differential_driver"):
+    """The LVS citation of `leaf` under an analog row (item 11's pairs flattened)."""
+    return next(
+        c for c in native_citations(manifest, row)
+        if f"/analog-layout-{leaf}/" in c["file"] and Path(c["file"]).name in check.LVS_ENGINES
+    )
+
+
+def _lvs_reference(check, root, cite):
+    return check._repo_rel(json.loads((root / cite["file"]).read_text())["reference"])
+
+
+def test_each_native_report_and_lvs_reference_is_opened_once(tree, monkeypatch):
+    """A valid run reads each of the 15 distinct envelopes once, though items 4
+    and 11 share the five LVS reports, and hashes each of the five LVS reference
+    netlists once."""
+    check, root = tree
+    manifest = manifest_for(check)
+    cites = {key: native_citations(manifest, key) for key in check.NATIVE_CITATIONS}
+    reports = {root / c["file"] for row in cites.values() for c in row}
+    references = {
+        root / _lvs_reference(check, root, c)
+        for c in cites["11.analog"]
+        if Path(c["file"]).name in check.LVS_ENGINES
+    }
+    assert (len(reports), len(references)) == (15, 5)
+    opened = _track_opens(monkeypatch, reports | references)
+    assert check.check_native_citations(manifest)
+    assert sorted(opened) == sorted(reports | references)
+
+
+@pytest.mark.parametrize("row", ["4.analog", "11.analog"])
+def test_an_incorrect_lvs_pin_under_either_native_analog_row_fails(tree, capsys, row):
+    """Each row's content_hash is compared on its own to the one pin the shared
+    LVS report records; a wrong pin under one row is that row's finding alone."""
+    check, root = tree
+    manifest = manifest_for(check)
+    cite = _analog_lvs_citation(check, manifest, row)
+    other = "11.analog" if row == "4.analog" else "4.analog"
+    assert cite["file"] == _analog_lvs_citation(check, manifest, other)["file"]
+    pinned = json.loads((root / cite["file"]).read_text())["provenance"]["input"]["content_hash"]
+    stale = "sha256:" + "0" * 64
+    cite["content_hash"] = stale
+    assert not check.check_native_citations(manifest)
+    err = capsys.readouterr().err
+    assert f"{row}: manifest pins {stale} but {cite['file']} records {pinned}" in err
+    assert f"{other}: manifest pins" not in err
+
+
+def test_a_stale_shared_lvs_input_fails_each_citing_item_with_one_finding(tree, capsys):
+    """The one LVS report is verified once, so its stale reference netlist is one
+    finding, and it fails under both items that cite it: neither prints its ok
+    line, while item 3's DRC citations still pass."""
+    check, root = tree
+    cite = _analog_lvs_citation(check, manifest_for(check), "4.analog", "se_receiver_dm")
+    reference = _lvs_reference(check, root, cite)
+    with (root / reference).open("a") as handle:
+        handle.write("* mutated\n")
+    assert not check.check_native_citations(manifest_for(check))
+    captured = capsys.readouterr()
+    assert captured.err.count(f"reference netlist {reference} changed since the envelope was produced") == 1
+    for row in ("4.analog", "11.analog"):
+        assert f"ok   {row}:" not in captured.out
+    assert "ok   3.analog:" in captured.out
 
 
 # --- item 2 digital: the routed usb_utmi_top stream attestation (issue #207)

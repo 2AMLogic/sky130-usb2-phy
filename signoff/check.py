@@ -419,11 +419,18 @@ def check_inventory_members() -> bool:
 
 
 def check_attested(manifest: dict) -> bool:
-    """Re-hash item 1's sources, derived files and inventory without running its PDK checks."""
+    """Re-hash item 1's sources, derived files and inventory without running its PDK checks.
+
+    Each inventory is read once: the source and derived-file roles its
+    envelope's present checks are held to come off the same bytes whose
+    sha256 joins the attested input set, so the roles are judged on the
+    inventory the set digest pins.
+    """
     ok = True
     for key, (inventory_rel, envelope_rel) in ATTESTED.items():
         try:
-            inventory = json.loads((REPO_ROOT / inventory_rel).read_text())
+            inventory_bytes = (REPO_ROOT / inventory_rel).read_bytes()
+            inventory = json.loads(inventory_bytes.decode("utf-8"))
             envelope = json.loads((REPO_ROOT / envelope_rel).read_text())
         except (OSError, ValueError) as exc:
             fail(f"{inventory_rel} / {envelope_rel}: unreadable ({exc})")
@@ -457,7 +464,9 @@ def check_attested(manifest: dict) -> bool:
                 f"{envelope_rel}: present checks differ from the files in {inventory_rel}.\n{refresh}"
             )
             bad = True
-        member_hashes = {inventory_rel: sha256_file(REPO_ROOT / inventory_rel)}
+        member_hashes = {
+            inventory_rel: "sha256:" + hashlib.sha256(inventory_bytes).hexdigest()
+        }
         recorded = {c.get("path"): c.get("content_hash") for c in present}
         for rel in roles:
             path = REPO_ROOT / rel
@@ -611,6 +620,55 @@ def _native_citations(key: str, cited: list) -> list[dict]:
     return parts
 
 
+def _verify_native_report(rel: str, leaf: str, name: str) -> tuple[bool, str | None] | None:
+    """Open one cited envelope, check what it records and re-hash its inputs.
+
+    Returns (clean, pinned), `pinned` being the input content hash the envelope
+    records for each citing item to compare its own pin against, or None when
+    the envelope could not be read (already reported). Items 4 and 11 cite each
+    leaf's one LVS report: a caller verifies a report path once per run and
+    reuses the result for its other citation, so the two citations cannot see
+    different versions of it and a stale input is one finding.
+    """
+    try:
+        envelope = json.loads((REPO_ROOT / rel).read_text())
+    except (OSError, ValueError) as exc:
+        fail(f"{rel}: unreadable ({exc})")
+        return None
+    clean = True
+    if name in LVS_ENGINES and envelope.get("engine") != LVS_ENGINES[name]:
+        fail(f"{rel}: expected LVS engine {LVS_ENGINES[name]}")
+        clean = False
+    if name == "erc-supply-report.json":
+        deck = (envelope.get("provenance") or {}).get("deck")
+        if not isinstance(deck, dict) or {k: deck.get(k) for k in ERC_DECK} != ERC_DECK:
+            fail(
+                f"{rel}: provenance.deck is {deck!r}, not the pinned SKY130 "
+                f"deck {ERC_DECK!r}; its isolation verdict earns no credit"
+            )
+            clean = False
+    for src, recorded, role in _native_inputs(envelope, name):
+        src_path = REPO_ROOT / src
+        if role == "layout" and src != f"layout/analog/{leaf}/{leaf}.gds":
+            fail(f"{rel}: expected the committed layout of {leaf}, got {src!r}")
+            clean = False
+        if role == "supply spec" and src != f"layout/analog/{leaf}/erc-supply-spec.json":
+            fail(f"{rel}: expected the committed supply spec of {leaf}, got {src!r}")
+            clean = False
+        if not src or not src_path.is_file():
+            fail(f"{rel}: {role} {src!r} does not exist")
+            clean = False
+        elif sha256_file(src_path) != recorded:
+            fail(
+                f"{rel}: its {role} {src} changed since the envelope was "
+                f"produced (recorded {recorded}); the citation is stale.\n"
+                "     Re-run the leaf's checks and commit a new flow/ record "
+                "(records are append-only), then cite it."
+            )
+            clean = False
+    return clean, ((envelope.get("provenance") or {}).get("input") or {}).get("content_hash")
+
+
 def check_native_citations(manifest: dict) -> bool:
     """Every cited native envelope's input artifacts still hash as recorded.
 
@@ -618,10 +676,14 @@ def check_native_citations(manifest: dict) -> bool:
     own recorded hash and never opens the layout or reference netlist behind a
     native envelope, so this re-hashes them: the leaf GDS (all three envelope
     kinds) and the LVS reference netlist. It also requires the citation to name
-    each analog leaf exactly once, for the leaf's latest record.
+    each analog leaf exactly once, for the leaf's latest record. Items 4 and 11
+    cite each leaf's one LVS report: each report path is opened and verified
+    once per run (`_verify_native_report`), its failure fails every item that
+    cites it, and each citation compares its own pin to the one hash recorded.
     """
     ok = True
     selected_lvs = {"4.analog": set(), "11.analog": set()}
+    reports: dict[str, tuple[bool, str | None] | None] = {}
     for key, required in NATIVE_CITATIONS.items():
         cited = manifest["evidence"].get(key)
         if not isinstance(cited, list):
@@ -660,51 +722,18 @@ def check_native_citations(manifest: dict) -> bool:
             if not records or record != records[-1]:
                 fail(f"{key}: {rel} is not the latest record of {leaf} ({records[-1:]})")
                 bad = True
-            path = REPO_ROOT / rel
-            try:
-                envelope = json.loads(path.read_text())
-            except (OSError, ValueError) as exc:
-                fail(f"{rel}: unreadable ({exc})")
+            if rel not in reports:
+                reports[rel] = _verify_native_report(rel, leaf, name)
+            result = reports[rel]
+            if result is None:
                 bad = True
                 continue
-            if name in LVS_ENGINES and envelope.get("engine") != LVS_ENGINES[name]:
-                fail(f"{rel}: expected LVS engine {LVS_ENGINES[name]}")
+            clean, pinned = result
+            if not clean:
                 bad = True
-            if name == "erc-supply-report.json":
-                deck = (envelope.get("provenance") or {}).get("deck")
-                if not isinstance(deck, dict) or {
-                    k: deck.get(k) for k in ERC_DECK
-                } != ERC_DECK:
-                    fail(
-                        f"{rel}: provenance.deck is {deck!r}, not the pinned SKY130 "
-                        f"deck {ERC_DECK!r}; its isolation verdict earns no credit"
-                    )
-                    bad = True
-            pinned = ((envelope.get("provenance") or {}).get("input") or {}).get(
-                "content_hash"
-            )
             if cite.get("content_hash") != pinned:
                 fail(f"{key}: manifest pins {cite.get('content_hash')} but {rel} records {pinned}")
                 bad = True
-            for src, recorded, role in _native_inputs(envelope, name):
-                src_path = REPO_ROOT / src
-                if role == "layout" and src != f"layout/analog/{leaf}/{leaf}.gds":
-                    fail(f"{rel}: expected the committed layout of {leaf}, got {src!r}")
-                    bad = True
-                if role == "supply spec" and src != f"layout/analog/{leaf}/erc-supply-spec.json":
-                    fail(f"{rel}: expected the committed supply spec of {leaf}, got {src!r}")
-                    bad = True
-                if not src or not src_path.is_file():
-                    fail(f"{rel}: {role} {src!r} does not exist")
-                    bad = True
-                elif sha256_file(src_path) != recorded:
-                    fail(
-                        f"{rel}: its {role} {src} changed since the envelope was "
-                        f"produced (recorded {recorded}); the citation is stale.\n"
-                        "     Re-run the leaf's checks and commit a new flow/ record "
-                        "(records are append-only), then cite it."
-                    )
-                    bad = True
         for leaf, got in by_leaf.items():
             if got != required:
                 fail(f"{key}: leaf {leaf} cites {sorted(got)}, wants {sorted(required)}")
