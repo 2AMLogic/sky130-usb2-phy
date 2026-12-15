@@ -13,6 +13,12 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-15
 
+- **PR #626**: fix: reuse one item 9 inventory parse for signoff hash and completeness
+- **PR #628**: test(signoff): restore the store-manifest read-count check
+- **PR #619**: fix: read each store-backed signoff manifest once in its resolver
+- **Issue #623** (closed): Use one item 9 inventory parse for member hashes and completeness
+- **Issue #627** (closed): Restore the signoff store-manifest read-count test on main
+- **Issue #617** (closed): Read the artifact-store manifest once per item 6 yield citation
 - **PR #618**: refactor: save the signoff manifest once per regeneration
 - **PR #612**: fix: hash and decode one read of each item 7 envelope
 - **PR #615**: fix: verify each cited digital native envelope once in signoff
