@@ -280,6 +280,12 @@ Enforced in two layers, because either alone is insufficient:
    the hole layer 1 cannot: an edit that also re-stamps the manifest. The base
    ref is not writable from a PR, so the comparison cannot be laundered.
 
+Both layers read `MANIFEST.sha256` through one parser
+(`parse_manifest_text` in `sim/harness/append_only.py`), so they cannot
+disagree about which digests a manifest declares; they differ only in what a
+malformed line does — layer 1 reports it with its line number, layer 2 reads
+past it (issue #689).
+
 Two properties of layer 2 are deliberate, and `sim/harness/append_only.py` is
 the single implementation of them that both this lint and the analog evidence
 lint (`sim/check_records.py`) call, so the two cannot drift apart:

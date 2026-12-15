@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from conftest import copy_committed_record, track_opens
+from harness import append_only as ao
 from harness import evidence_lint as lint
 from harness import matrix as mx
 
@@ -118,6 +119,36 @@ def test_rename_fails(repo):
 def test_unavailable_base_history_fails(repo):
     assert any("not available" in x for x in lint.check_append_only(repo, "origin/nope"))
     assert any("no base ref" in x for x in lint.check_append_only(repo, ""))
+
+
+# ---- one MANIFEST.sha256 grammar for both evidence lints (#689) ---------------------------------
+
+#: Comments, blank and whitespace-only lines, padded and tab-separated entries, a
+#: malformed row (a bare digest), a padded malformed row (three fields) and a
+#: repeated filename.
+MANIFEST_TEXT = (
+    "# Append-only record manifest. One line per record: <sha256>  <filename>.\n"
+    "\n"
+    "  sha256:aaa   first.md  \n"
+    "sha256:bbb\tsecond.md\n"
+    "sha256:ccc\n"
+    "   \n"
+    "  # an indented comment\n"
+    "  sha256:ddd third.md trailing-field\n"
+    "sha256:eee first.md\n"
+)
+
+
+def test_the_shared_manifest_parser_keeps_the_entries_and_locates_the_malformed_rows():
+    """The one grammar both lints read a flow `MANIFEST.sha256` with (issue #689): two
+    whitespace-separated fields are an entry and the last one for a name wins; every other
+    non-comment line is malformed, reported at its 1-based line number and verbatim."""
+    parsed = ao.parse_manifest_text(MANIFEST_TEXT)
+    assert parsed.entries == {"first.md": "sha256:eee", "second.md": "sha256:bbb"}
+    assert parsed.malformed == (
+        (5, "sha256:ccc"),
+        (8, "  sha256:ddd third.md trailing-field"),
+    )
 
 
 def test_missing_referenced_evidence_fails(repo):
