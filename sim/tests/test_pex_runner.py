@@ -204,7 +204,7 @@ def composed_snapshot(cfg, repo):
     """The bytes the shared runner must freeze for this bench in `repo`: the deck,
     then each in-deck include inlined behind its banner."""
     deck = requested_deck(cfg, repo)
-    return runner.snapshot_body(deck.parent, deck.name, pex_runner.deck_includes(deck))
+    return runner.snapshot_body(deck.parent, deck.name, pex_runner.deck_includes(deck.read_text()))
 
 
 def invoke(cfg, argv, repo):
@@ -229,7 +229,7 @@ def test_each_entry_point_owns_its_leaf_facts(bench):
     assert cfg.bench + cfg.suffix == bench and cfg.leaf == facts["leaf"]
     assert cfg.gds().is_file() and cfg.leaf in str(cfg.gds())
     deck = requested_deck(cfg)
-    shim, = pex_runner.deck_includes(deck)
+    shim, = pex_runner.deck_includes(deck.read_text())
     assert cfg.tb().is_file() and deck.is_file() and (deck.parent / shim).is_file()
     reference = {"static": "driver-static", "sq": "driver-signal-quality"}.get(
         cfg.variant, bench.removesuffix("-pex"))
@@ -245,7 +245,7 @@ def test_bench_configs_cover_five_distinct_leaves():
     benches = list(CONFIGS.values())
     assert len({p.leaf for p in benches}) == len({p.bench for p in benches}) == 5
     decks = {requested_deck(p) for p in benches}
-    assert len({deck.parent / inc for deck in decks for inc in pex_runner.deck_includes(deck)}) == 5
+    assert len({deck.parent / inc for deck in decks for inc in pex_runner.deck_includes(deck.read_text())}) == 5
     assert len(decks) == len({p.reference_report for p in benches}) == 6
     assert {p.polarity for p in benches if p.polarity} == {"D+", "D-"}
     # the differential receiver and driver grade nothing (equivalence.json alone); the
@@ -313,7 +313,7 @@ def test_matching_leg_grades_and_freezes_under_the_own_bench(tmp_path, monkeypat
     if bench in COMPOSED:
         assert snap.read_bytes() == committed_snapshot(cfg).read_bytes()
     deck = requested_deck(cfg, scratch)
-    for f in (cfg.tb(scratch), deck, *(deck.parent / inc for inc in pex_runner.deck_includes(deck))):
+    for f in (cfg.tb(scratch), deck, *(deck.parent / inc for inc in pex_runner.deck_includes(deck.read_text()))):
         assert (stage / f.name).read_bytes() == f.read_bytes()
 
 
@@ -345,6 +345,51 @@ def test_staging_and_snapshot_follow_the_requested_deck_and_its_includes(tmp_pat
                                  + shim.read_bytes())
 
 
+@pytest.mark.parametrize("shared_deck", [False, True], ids=["shared-include", "shared-deck"])
+def test_staging_and_snapshot_follow_sibling_inputs(tmp_path, monkeypatch, shared_deck):
+    cfg = cfg_of("diff-receiver-pex")
+    scratch = scratch_repo(tmp_path, cfg)
+    request = cfg.tb(scratch)
+    tb = json.loads(request.read_bytes())
+    original_deck = request.parent / tb["netlist"]
+    original_include, = pex_runner.deck_includes(original_deck.read_text())
+
+    deck = original_deck
+    if shared_deck:
+        deck = request.parent.parent / "shared" / original_deck.name
+        deck.parent.mkdir()
+        tb["netlist"] = os.path.relpath(deck, request.parent)
+        request.write_text(json.dumps(tb))
+    dut = request.parent.parent / "devices" / original_include
+    dut.parent.mkdir()
+    dut.write_bytes((original_deck.parent / original_include).read_bytes() + b"\n* shared DUT\n")
+    include = os.path.relpath(dut, deck.parent)
+    deck.write_text(original_deck.read_text().replace(original_include, include))
+
+    submitted = {}
+
+    def read_inputs(submitted_request):
+        submitted_tb = json.loads(submitted_request.read_bytes())
+        submitted_deck = (submitted_request.parent / submitted_tb["netlist"]).resolve()
+        submitted_include, = pex_runner.deck_includes(submitted_deck.read_text())
+        submitted_dut = (submitted_deck.parent / submitted_include).resolve()
+        assert (submitted_request, submitted_deck, submitted_dut) == (request, deck, dut)
+        for path in (submitted_request, submitted_deck, submitted_dut):
+            submitted[path] = path.read_bytes()
+
+    fake_klt(monkeypatch, envelope_from_reference(cfg), on_submit=read_inputs)
+    freeze_clock(monkeypatch)
+    stage = tmp_path / "work" / RID
+    assert invoke(cfg, ["--stage-dir", str(stage.parent)], scratch) == 0
+    for path in (request, deck, dut):
+        staged = stage / "repo-inputs" / path.relative_to(scratch)
+        assert staged.read_bytes() == submitted[path]
+    assert (stage / "extracted-netlist.spice").read_bytes() == EXTRACTED
+    snap = cfg.bench_dir(scratch) / "netlist-snapshots" / f"{RID}.spice"
+    banner = f"\n* ---- included: {include} ----\n".encode()
+    assert snap.read_bytes() == submitted[deck] + banner + submitted[dut]
+
+
 @pytest.mark.parametrize("absolute", [False, True], ids=["relative", "absolute"])
 def test_staging_and_snapshot_use_klt_expanded_paths(tmp_path, monkeypatch, absolute):
     cfg = cfg_of("diff-receiver-pex")
@@ -352,7 +397,7 @@ def test_staging_and_snapshot_use_klt_expanded_paths(tmp_path, monkeypatch, abso
     request = cfg.tb(scratch)
     tb = json.loads(request.read_bytes())
     original_deck = request.parent / tb["netlist"]
-    original_include, = pex_runner.deck_includes(original_deck)
+    original_include, = pex_runner.deck_includes(original_deck.read_text())
 
     deck = request.parent / "selected deck" / original_deck.name
     include_root = request.parent if absolute else deck.parent
@@ -381,7 +426,7 @@ def test_staging_and_snapshot_use_klt_expanded_paths(tmp_path, monkeypatch, abso
     def read_inputs(submitted_request):
         submitted_tb = json.loads(submitted_request.read_bytes())
         submitted_deck = submitted_request.parent / os.path.expandvars(submitted_tb["netlist"])
-        submitted_include, = pex_runner.deck_includes(submitted_deck)
+        submitted_include, = pex_runner.deck_includes(submitted_deck.read_text())
         submitted_dut = submitted_deck.parent / os.path.expandvars(submitted_include)
         assert (submitted_deck, submitted_dut) == (deck, dut)
         for path in (submitted_request, submitted_deck, submitted_dut):
@@ -412,7 +457,7 @@ def test_submitted_request_resolves_local_dependencies(tmp_path, monkeypatch, de
     tb = json.loads(request.read_bytes())
     if dependency == "nested-include":
         deck = request.parent / tb["netlist"]
-        shim_name, = pex_runner.deck_includes(deck)
+        shim_name, = pex_runner.deck_includes(deck.read_text())
         shim = deck.parent / shim_name
         shim.write_bytes(shim.read_bytes() + b'\n.include "bias.spice"\n')
         path = shim.parent / "bias.spice"
@@ -427,9 +472,9 @@ def test_submitted_request_resolves_local_dependencies(tmp_path, monkeypatch, de
         submitted_tb = json.loads(submitted_request.read_bytes())
         if dependency == "nested-include":
             submitted_deck = submitted_request.parent / submitted_tb["netlist"]
-            submitted_shim_name, = pex_runner.deck_includes(submitted_deck)
+            submitted_shim_name, = pex_runner.deck_includes(submitted_deck.read_text())
             submitted_shim = submitted_deck.parent / submitted_shim_name
-            include, = pex_runner.deck_includes(submitted_shim)
+            include, = pex_runner.deck_includes(submitted_shim.read_text())
             resolved = submitted_shim.parent / include
         else:
             resolved = submitted_request.parent / submitted_tb["models"]["lib"]
@@ -452,7 +497,7 @@ def test_worktree_edits_after_submission_refuse_snapshot(tmp_path, monkeypatch, 
         nonlocal edited
         tb = json.loads(submitted_request.read_bytes())
         deck = submitted_request.parent / tb["netlist"]
-        shim_name, = pex_runner.deck_includes(deck)
+        shim_name, = pex_runner.deck_includes(deck.read_text())
         shim = deck.parent / shim_name
         for path in (submitted_request, deck, shim):
             submitted[path.name] = path.read_bytes()
@@ -506,7 +551,7 @@ def test_output_name_collision_refused_before_submission(tmp_path, monkeypatch, 
         target.write_bytes(deck.read_bytes())
         request.write_text(json.dumps(dict(tb, netlist=declared)))
     else:
-        shim, = pex_runner.deck_includes(deck)
+        shim, = pex_runner.deck_includes(deck.read_text())
         target.write_bytes((deck.parent / shim).read_bytes())
         deck.write_text(deck.read_text().replace(shim, declared))
     calls = fake_klt(monkeypatch, envelope_from_reference(cfg))
@@ -841,7 +886,7 @@ def test_second_write_of_the_same_run_id_is_refused(tmp_path, monkeypatch, bench
     scratch = scratch_repo(tmp_path, cfg)
     composed = composed_snapshot(cfg, scratch)
     deck = requested_deck(cfg, scratch)
-    includes = pex_runner.deck_includes(deck)
+    includes = pex_runner.deck_includes(deck.read_text())
     bench_dir, rid = cfg.bench_dir(scratch), RID + cfg.suffix
     snap = pex_runner.write_snapshot(bench_dir, rid, deck, includes)
     assert snap == bench_dir / "netlist-snapshots" / f"{rid}.spice"

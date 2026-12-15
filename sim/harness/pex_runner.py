@@ -123,10 +123,10 @@ def head_sha(repo: Path = REPO) -> str:
                           capture_output=True, text=True, check=True).stdout.strip()[:7]
 
 
-def deck_includes(deck: Path) -> list[str]:
+def deck_includes(text: str) -> list[str]:
     """Direct SPICE include targets, in deck order and relative to the deck."""
     out = []
-    for line in deck.read_text().splitlines():
+    for line in text.splitlines():
         parts = line.strip().split(maxsplit=1)
         if len(parts) == 2 and parts[0].lower() in (".include", ".inc"):
             target = parts[1]
@@ -147,22 +147,51 @@ def input_stamp(path: Path) -> tuple[int, int, int, int, int]:
     return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
 
 
-def stage_input(base: Path, name: Path, stage: Path, stamps: dict[Path, tuple[int, ...]]) -> Path:
-    """Copy one testbench input to its corresponding path in the evidence directory."""
-    if name.is_absolute():
-        name = name.relative_to(base.absolute())
-    # Check every directory we may create, including ones traversed before '..'.
-    for path in (name, *name.parents):
-        relative = (stage / path).resolve().relative_to(stage)
-        if relative.parts and relative.parts[0].casefold() in RUN_OUTPUTS:
-            raise ValueError(f"testbench input {name} conflicts with run output {relative.parts[0]}")
-    dest = stage / name
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    source = base / name
-    stamps.setdefault(name, input_stamp(source))
-    if not dest.is_file():  # multiple includes may reference the same captured file
-        dest.write_bytes(source.read_bytes())
-    return dest
+def stage_inputs(request: Path, stage: Path, repo: Path):
+    """Capture the submitted files and stage their bytes in a shared directory layout."""
+    repo = Path(os.path.abspath(repo))
+    captured: dict[Path, tuple[Path, tuple[int, ...], bytes]] = {}
+
+    def capture(source: Path) -> bytes:
+        if source not in captured:
+            # Normalize the destination only. KLT opens the source path as written.
+            location = Path(os.path.abspath(source))
+            if not location.is_relative_to(repo):
+                raise ValueError(f"testbench input {source} is outside the repository")
+            captured[source] = location, input_stamp(source), source.read_bytes()
+        return captured[source][2]
+
+    tb = json.loads(capture(request))
+    deck = request.parent / expand_input_path(tb["netlist"])
+    includes = [deck.parent / expand_input_path(target)
+                for target in deck_includes(capture(deck).decode())]
+    for include in includes:
+        capture(include)
+
+    base = Path(os.path.abspath(request.parent))
+    stage_base = stage
+    if any(not location.is_relative_to(base) for location, _, _ in captured.values()):
+        # Mirror the repository layout so sibling references stay inside the run.
+        base, stage_base = repo, stage / "repo-inputs"
+
+    staged = {}
+    for source, (location, stamp, data) in captured.items():
+        dest = stage_base / location.relative_to(base)
+        top = dest.relative_to(stage).parts[0]
+        if top.casefold() in RUN_OUTPUTS:
+            raise ValueError(f"testbench input {source} conflicts with run output {top}")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if dest.is_file():
+            if dest.read_bytes() != data:
+                raise ValueError(f"testbench input {source} conflicts with staged input {dest}")
+        else:
+            dest.write_bytes(data)
+        staged[source] = dest, stamp
+
+    staged_deck = staged[deck][0]
+    staged_includes = [os.path.relpath(staged[include][0], staged_deck.parent)
+                       for include in includes]
+    return tb, staged_deck, staged_includes, staged
 
 
 def write_snapshot(bench_dir: Path, rid: str, deck: Path, includes: list[str]) -> Path:
@@ -244,18 +273,8 @@ def run_bench(cfg: Bench, args: argparse.Namespace, repo: Path) -> int:
     except FileExistsError:
         print(f"error: {stage} exists; evidence is append-only", file=sys.stderr)
         return 4
-    stamps: dict[Path, tuple[int, ...]] = {}
     try:
-        staged_request = stage_input(request.parent, Path(request.name), stage, stamps)
-        tb = json.loads(staged_request.read_text())
-        netlist = Path(expand_input_path(tb["netlist"]))
-        deck = stage_input(request.parent, netlist, stage, stamps)
-        includes = []
-        for target in deck_includes(deck):
-            name = expand_input_path(target)
-            included = stage_input(request.parent, netlist.parent / name, stage, stamps)
-            # Snapshot banners use staged paths relative to the deck.
-            includes.append(os.path.relpath(included, deck.parent) if Path(name).is_absolute() else name)
+        tb, deck, includes, staged = stage_inputs(request, stage, repo)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print(f"cannot stage testbench {request}: {exc}", file=sys.stderr)
         return 2
@@ -277,9 +296,8 @@ def run_bench(cfg: Bench, args: argparse.Namespace, repo: Path) -> int:
         print(f"klt pex exited {r.returncode}; checking and staging the returned envelope",
               file=sys.stderr)
     try:
-        for name, stamp in stamps.items():
-            source = request.parent / name
-            if input_stamp(source) != stamp or source.read_bytes() != (stage / name).read_bytes():
+        for source, (dest, stamp) in staged.items():
+            if input_stamp(source) != stamp or source.read_bytes() != dest.read_bytes():
                 raise ValueError(f"testbench input changed: {source}")
     except (OSError, ValueError) as exc:
         print(f"cannot use PEX result: {exc}", file=sys.stderr)

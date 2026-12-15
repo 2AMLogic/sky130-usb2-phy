@@ -92,7 +92,7 @@ def test_snapshot_body_reproduces_the_sibling_snapshot_byte_for_byte():
 
 def test_pex_snapshot_freezes_the_circuit_not_the_bare_deck():
     assert json.loads(CFG.tb().read_text())["netlist"] == DECK.name
-    assert pex_runner.deck_includes(DECK) == [SHIM.name]
+    assert pex_runner.deck_includes(DECK.read_text()) == [SHIM.name]
     body = composed()
     deck, shim = DECK.read_bytes(), SHIM.read_bytes()
     assert b".subckt differential_receiver" in body
@@ -103,7 +103,7 @@ def test_pex_snapshot_freezes_the_circuit_not_the_bare_deck():
 
 
 def test_committed_duplicates_accepts_a_helper_written_snapshot(tmp_path):
-    body = runner.snapshot_body(DECK.parent, DECK.name, pex_runner.deck_includes(DECK))
+    body = runner.snapshot_body(DECK.parent, DECK.name, pex_runner.deck_includes(DECK.read_text()))
     repo, manifest, label, tracked = pex_shape(tmp_path, body)
     assert am.committed_duplicates(repo, manifest, label, tracked) == []
 
@@ -127,7 +127,7 @@ def test_deck_with_multiple_includes_inlines_each_in_order(tmp_path):
     (tmp_path / "b.spice").write_bytes(b"* b\n")
     deck = tmp_path / "deck.spice"
     deck.write_bytes(b'* deck\n.include "a.spice"\n.INC b.spice\n')
-    body = runner.snapshot_body(tmp_path, deck.name, pex_runner.deck_includes(deck))
+    body = runner.snapshot_body(tmp_path, deck.name, pex_runner.deck_includes(deck.read_text()))
     assert body == (b'* deck\n.include "a.spice"\n.INC b.spice\n'
                     b"\n* ---- included: a.spice ----\n* a\n"
                     b"\n* ---- included: b.spice ----\n* b\n")
@@ -143,7 +143,7 @@ def test_write_snapshot_is_append_only_and_emits_helper_bytes(tmp_path):
     for f in (DECK, SHIM):
         (tb_dir / f.name).write_bytes(f.read_bytes())
     deck = tb_dir / DECK.name
-    includes = pex_runner.deck_includes(deck)
+    includes = pex_runner.deck_includes(deck.read_text())
     snap = pex_runner.write_snapshot(tb_dir.parent, RID, deck, includes)
     assert snap == scratch / "sim" / BENCH / "netlist-snapshots" / f"{RID}.spice"
     assert snap.read_bytes() == composed(scratch) == composed()
