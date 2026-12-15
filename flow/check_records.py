@@ -664,11 +664,12 @@ def check_hashed_entries(
     A path in `keep` is read once, whole, when `kept` is given: its digest is
     taken from those bytes and they are handed back as `kept[path]`, so a
     caller that also parses the file compares the very bytes it just verified
-    (issues #652 and #686). Every other file keeps streaming through
-    `sha256_file`.
+    (issues #652 and #686). Each citation of that path is checked against the
+    same digest. Every other file keeps streaming through `sha256_file`.
     """
     noun = {"inputs": "input", "artifacts": "artifact"}[field]
     replaced = set()
+    retained_digests: dict[str, str] = {}
     for entry in entries:
         if not isinstance(entry, dict) or "path" not in entry or "content_hash" not in entry:
             findings.add(
@@ -679,16 +680,19 @@ def check_hashed_entries(
             continue
         rel = entry["path"]
         target = REPO_ROOT / rel
-        if not target.exists():
+        if rel in retained_digests:
+            actual = retained_digests[rel]
+        elif not target.exists():
             findings.add(
                 tag,
                 f"{record_name}: provenance {noun} {rel} no longer exists -- "
                 "the record cites a file that is gone",
             )
             continue
-        if kept is not None and str(rel) in (keep or ()) and str(rel) not in kept:
+        elif kept is not None and str(rel) in (keep or ()):
             kept[str(rel)] = data = target.read_bytes()
             actual = "sha256:" + hashlib.sha256(data).hexdigest()
+            retained_digests[rel] = actual
         else:
             actual = sha256_file(target)
         if actual != entry["content_hash"]:

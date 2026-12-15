@@ -2379,8 +2379,7 @@ def test_superseded_nominal_record_skips_only_the_replaced_erc_report(superseded
 def test_postlayout_envelope_is_read_once_for_provenance_and_verdict(
     monkeypatch: pytest.MonkeyPatch, report, dotted
 ):
-    """One open per post-layout envelope: its provenance digest and the JSON the
-    verdict comparison uses come from the same bytes (issue #686).
+    """Every citation and the verdict use the first envelope read (issue #686).
 
     A second open would serve an envelope agreeing with the edited record, so
     the lint flags the disagreement only if the comparison reuses the bytes the
@@ -2389,7 +2388,10 @@ def test_postlayout_envelope_is_read_once_for_provenance_and_verdict(
     records = (FLOW_DIR / "utmi-top" / "records").glob(f"*-{check_records.NOMINAL_CORNER}.md")
     path = max(p for p in records if read_meta(p).get("record_kind") == "postlayout-verification")
     meta = read_meta(path)
-    target = check_records.REPO_ROOT / check_records.artifact_entry(meta, report)["path"]
+    entry = check_records.artifact_entry(meta, report)
+    wrong_hash = "sha256:" + "0" * 64
+    meta["provenance"]["artifacts"].extend([entry.copy(), {**entry, "content_hash": wrong_hash}])
+    target = check_records.REPO_ROOT / entry["path"]
     agreeing = json.loads(target.read_text(encoding="utf-8"))
     agreeing[dotted[-1]] = edited = "second read"
     node = meta
@@ -2401,7 +2403,10 @@ def test_postlayout_envelope_is_read_once_for_provenance_and_verdict(
     check_records.check_postlayout(meta, path, findings)
     messages = findings_msg(findings, "postlayout")
     assert len(opens) == 1, f"the lint opened {report} {len(opens)} time(s)"
-    assert not any("has changed since this record" in msg for msg in messages), messages
+    mismatches = [msg for msg in messages if "has changed since this record" in msg]
+    assert len(mismatches) == 1, mismatches
+    assert entry["path"] in mismatches[0]
+    assert f"recorded {wrong_hash}, now {entry['content_hash']}" in mismatches[0]
     assert any(".".join(dotted) in msg and f"is {edited!r}" in msg for msg in messages), messages
 
 
