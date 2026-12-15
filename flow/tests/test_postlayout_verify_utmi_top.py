@@ -451,6 +451,23 @@ def minting_runner(calls: list, full: dict, cited: dict):
     return run
 
 
+def scanned_by_filename(records: Path, scan) -> dict[str, dict]:
+    """The filename-keyed metadata `lint_experiment` hands `check_postlayout`.
+
+    Built the way the scan builds it, so a record whose metadata does not
+    parse is absent from the lookup and its format error lands in `scan`,
+    on the cited record.
+    """
+    import check_records
+
+    by_filename = {}
+    for path in sorted(records.glob("*.md")):
+        meta = check_records.extract_record_meta(check_records.read_record(path)[0], path, scan)
+        if meta is not None:
+            by_filename[path.name] = meta
+    return by_filename
+
+
 @pytest.fixture
 def mint_tree(tmp_path, monkeypatch):
     """The driver's write targets moved to a throwaway tree the lint reads as the repo.
@@ -527,7 +544,9 @@ def test_mint_record_writes_a_record_the_lint_accepts(mint_tree, pdk_env, monkey
         [*pv.REPORT_NAMES.values(), *pv.REQUEST_NAMES.values(), "usb_utmi_top.sdf", "usb_utmi_top.spef"]
     )
     findings = check_records.Findings()
-    check_records.check_postlayout(meta, record, findings)
+    check_records.check_postlayout(
+        meta, record, findings, by_filename=scanned_by_filename(pv.RECORDS_DIR, check_records.Findings())
+    )
     assert findings.items == []
     check_records.check_required_fields(meta, record, findings)
     assert findings.items == []
@@ -545,9 +564,10 @@ def test_lint_reports_a_cited_physical_record_it_cannot_parse_as_a_failed_citati
 ):
     """A malformed cited record is the citing record's citation failure, not a crash.
 
-    The citation path reuses the main scan's parser with a throwaway collector,
-    so the format error itself stays with the cited record, where the main scan
-    reports it.
+    The citation is resolved from the records the scan parsed, and a record it
+    cannot parse is not among them, so the citation fails on the citing
+    record; the format error itself stays with the cited record, where the
+    main scan reports it.
     """
     import check_records
 
@@ -565,8 +585,13 @@ def test_lint_reports_a_cited_physical_record_it_cannot_parse_as_a_failed_citati
     with pytest.raises(ValueError) as rejected:
         json.loads(f"\n{record_meta}\n")
 
+    scan = check_records.Findings()
+    by_filename = scanned_by_filename(records, scan)
+    assert cited.name not in by_filename
+    assert scan.items == [("record-meta", f"{cited.name}: record-meta is not valid JSON: {rejected.value}")]
+
     findings = check_records.Findings()
-    check_records.check_postlayout(meta, record, findings)
+    check_records.check_postlayout(meta, record, findings, by_filename=by_filename)
     assert any(
         tag == "postlayout"
         and msg == f"{record.name}: design.netlist.physical_record {physical_id!r} is not a committed "
@@ -574,10 +599,6 @@ def test_lint_reports_a_cited_physical_record_it_cannot_parse_as_a_failed_citati
         for tag, msg in findings.items
     ), findings.items
     assert "record-meta" not in {tag for tag, _ in findings.items}
-
-    scan = check_records.Findings()
-    assert check_records.extract_record_meta(cited.read_text(encoding="utf-8"), cited, scan) is None
-    assert scan.items == [("record-meta", f"{cited.name}: record-meta is not valid JSON: {rejected.value}")]
 
 
 def test_mint_record_refuses_before_writing_when_the_sdf_is_not_the_annotated_one(mint_tree, pdk_env):

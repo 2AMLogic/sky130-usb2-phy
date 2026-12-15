@@ -1045,23 +1045,6 @@ def test_record_meta_round_trips_as_json():
         assert json.loads(json.dumps(meta)) == copy.deepcopy(meta)
 
 
-@pytest.mark.parametrize(("content", "expected"), [
-    ("<!-- record-meta\n{\"record_kind\": \"physical\"}\n-->\n", {"record_kind": "physical"}),
-    ("no record-meta block at all\n", None),
-    ("<!-- record-meta\n{\"record_kind\": \"physical\"}\n", None),
-    ("<!-- record-meta\n{not json}\n-->\n", None),
-    (b"\xff\xfe<!-- record-meta\n{}\n-->\n", None),
-    (None, None),
-], ids=["well-formed", "no-block", "unterminated", "invalid-json", "not-utf8", "missing"])
-def test_a_cited_record_that_cannot_be_read_or_parsed_is_none(tmp_path: Path, content, expected):
-    path = tmp_path / "cited.md"
-    if isinstance(content, bytes):
-        path.write_bytes(content)
-    elif content is not None:
-        path.write_text(content, encoding="utf-8")
-    assert check_records.load_cited_record(path) == expected
-
-
 # --------------------------------------------------------------------------
 # Issue #66: the supply-to-signal correspondence artifact must stay disclosed
 # --------------------------------------------------------------------------
@@ -2139,9 +2122,17 @@ UTMI_TOP_REQUESTS = (
 )
 
 
+def utmi_top_sandbox(sandbox: Path, kinds: set[str]) -> Path:
+    """The `sandbox` plus the `utmi-top` requests and the committed records of `kinds`."""
+    for name in UTMI_TOP_REQUESTS:
+        shutil.copy2(FLOW_DIR / name, sandbox / name)
+    copy_utmi_top_records(sandbox, kinds=kinds)
+    return sandbox
+
+
 @pytest.fixture
 def phys_sandbox(sandbox: Path) -> Path:
-    """The `sandbox` plus every committed `utmi-top` record and request.
+    """The `sandbox` plus the `utmi-top` synthesis-only and physical records and requests.
 
     A physical record cites envelopes and `layout/` copies under the real repo
     root, and the lint reads them from there (`check_hashed_entries`,
@@ -2149,10 +2140,7 @@ def phys_sandbox(sandbox: Path) -> Path:
     only; a test that wants a different envelope edits the RECORD, which is
     exactly the fabrication the lint must catch.
     """
-    for name in UTMI_TOP_REQUESTS:
-        shutil.copy2(FLOW_DIR / name, sandbox / name)
-    copy_utmi_top_records(sandbox, kinds={"synthesis-only", "physical"})
-    return sandbox
+    return utmi_top_sandbox(sandbox, kinds={"synthesis-only", "physical"})
 
 
 def physical_records(sandbox: Path) -> list[Path]:
@@ -2201,7 +2189,12 @@ def test_only_superseded_shared_outputs_can_change(kind, shared, per_run, check,
         check_records.artifact_entry(meta, filename)["content_hash"] = "sha256:" + "0" * 64
 
     findings = check_records.Findings()
-    check(meta, path, findings, is_superseded=superseded)
+    lookup = (
+        {"by_filename": {p.name: read_meta(p) for p in path.parent.glob("*.md")}}
+        if check is check_records.check_postlayout
+        else {}
+    )
+    check(meta, path, findings, is_superseded=superseded, **lookup)
     mismatches = [msg for _, msg in findings.items if "has changed since this record" in msg]
     assert any(per_run in msg for msg in mismatches)
     assert any(shared in msg for msg in mismatches) == (not superseded)
@@ -2621,3 +2614,151 @@ def test_synthesis_and_physical_tips_of_one_corner_do_not_fork():
         record("20261208-000000-abc0000-tt_025C_1v80", "physical"),
         record("20261208-000001-abc0000-tt_025C_1v80", "physical"),
     ])) == 1
+
+
+# --------------------------------------------------------------------------
+# Post-layout citations of the physical record (issue #696)
+#
+# `check_postlayout` resolves `design.netlist.physical_record` from the
+# records the scan parsed for the experiment being linted, keyed by filename.
+# It opens no second copy of the cited file, so a lint of an alternate flow
+# directory whose cited record is malformed fails every record that cites it
+# even while the checkout's own copy stays valid.
+# --------------------------------------------------------------------------
+@pytest.fixture
+def postlayout_sandbox(sandbox: Path) -> Path:
+    """The `sandbox` plus every committed `utmi-top` record and request.
+
+    The post-layout records cite the physical records beside them and, like
+    those, envelopes and `layout/` copies under the real repo root, which the
+    lint reads from there; the sandbox carries the records and their manifest
+    only.
+    """
+    return utmi_top_sandbox(sandbox, kinds={"synthesis-only", "physical", "postlayout-verification"})
+
+
+def postlayout_citations(records: Path) -> dict[str, str]:
+    """Each post-layout record in `records`, by filename, and the physical record it cites."""
+    return {
+        p.name: read_meta(p)["design"]["netlist"]["physical_record"]
+        for p in sorted(records.glob("*.md"))
+        if read_meta(p).get("record_kind") == "postlayout-verification"
+    }
+
+
+def newest_cited_physical_record(records: Path) -> tuple[str, list[str]]:
+    """The newest physical record any post-layout record cites, and the records citing it."""
+    citations = postlayout_citations(records)
+    physical_id = max(citations.values())
+    affected = [name for name, cited in citations.items() if cited == physical_id]
+    assert affected, citations
+    return physical_id, affected
+
+
+def failed_citation(name: str, physical_id: str) -> str:
+    return (
+        f"{name}: design.netlist.physical_record {physical_id!r} is not a committed physical record -- "
+        "the post-layout verification must name the run that produced the layout"
+    )
+
+
+def test_committed_postlayout_records_pass_the_lint(postlayout_sandbox: Path):
+    code, findings = run_lint(postlayout_sandbox)
+    assert code == 0, findings.items
+
+
+@pytest.mark.parametrize(("content", "diagnostic"), [
+    ("no record-meta block at all\n", "no `<!-- record-meta ... -->` block"),
+    ("<!-- record-meta\n{\"record_kind\": \"physical\"}\n", "unterminated `<!-- record-meta` block"),
+    ("<!-- record-meta\n{not json}\n-->\n", "record-meta is not valid JSON"),
+], ids=["no-block", "unterminated", "invalid-json"])
+def test_a_cited_physical_record_the_scan_cannot_parse_fails_every_record_that_cites_it(
+    postlayout_sandbox: Path, content: str, diagnostic: str
+):
+    """The citation is resolved from the records the scan linted, never from the checkout.
+
+    The sandbox is an alternate `--flow-dir`; the checkout's copy of the cited
+    record stays valid, which is what a second read would have found. The scan
+    reports the cited record's own format error and, on each post-layout record
+    naming it, the failed citation.
+    """
+    records = postlayout_sandbox / "utmi-top" / "records"
+    physical_id, affected = newest_cited_physical_record(records)
+    cited = records / f"{physical_id}.md"
+    cited.write_text(content, encoding="utf-8")
+    assert read_meta(FLOW_DIR / "utmi-top" / "records" / cited.name)["record_kind"] == "physical"
+
+    code, findings = run_lint(postlayout_sandbox, "--experiment", "utmi-top")
+    assert code == 1
+    assert any(
+        tag == "record-meta" and msg.startswith(f"{cited.name}: {diagnostic}")
+        for tag, msg in findings.items
+    ), findings.items
+    assert sorted(findings_msg(findings, "postlayout")) == sorted(
+        failed_citation(name, physical_id) for name in affected
+    ), findings.items
+
+
+def test_a_cited_physical_record_absent_from_the_linted_directory_fails_its_citations(
+    postlayout_sandbox: Path,
+):
+    """A cited record missing from the linted directory is a failed citation, not a reason to look elsewhere."""
+    records = postlayout_sandbox / "utmi-top" / "records"
+    physical_id, affected = newest_cited_physical_record(records)
+    (records / f"{physical_id}.md").unlink()
+
+    code, findings = run_lint(postlayout_sandbox, "--experiment", "utmi-top")
+    assert code == 1
+    assert any(
+        tag == "append-only" and msg.startswith(f"{physical_id}.md is listed in MANIFEST.sha256 but is not on disk")
+        for tag, msg in findings.items
+    ), findings.items
+    assert sorted(findings_msg(findings, "postlayout")) == sorted(
+        failed_citation(name, physical_id) for name in affected
+    ), findings.items
+
+
+def test_a_cited_physical_record_that_wrote_another_layout_fails_its_citations(
+    postlayout_sandbox: Path,
+):
+    """The artifact-hash comparison reads the cited record the scan linted, not the checkout's copy."""
+    records = postlayout_sandbox / "utmi-top" / "records"
+    physical_id, affected = newest_cited_physical_record(records)
+    recorded = {name: read_meta(records / name)["design"]["layout"]["gds"]["sha256"] for name in affected}
+    bogus = "sha256:" + "0" * 64
+    cited = records / f"{physical_id}.md"
+    meta = read_meta(cited)
+    check_records.artifact_entry(meta, "usb_utmi_top.gds")["content_hash"] = bogus
+    write_meta(cited, meta)
+    rebuild_manifest(records)
+    checkout_copy = read_meta(FLOW_DIR / "utmi-top" / "records" / cited.name)
+    assert check_records.artifact_entry(checkout_copy, "usb_utmi_top.gds")["content_hash"] in recorded.values()
+
+    code, findings = run_lint(postlayout_sandbox, "--experiment", "utmi-top")
+    assert code == 1
+    assert sorted(findings_msg(findings, "postlayout")) == sorted(
+        f"{name}: layout/usb_utmi_top.gds hashes to {recorded[name]} but physical record {physical_id} "
+        f"wrote {bogus} -- this run verified a layout that record did not produce"
+        for name in affected
+    ), findings.items
+
+
+@pytest.mark.parametrize("pick", [
+    lambda records: next(
+        p.stem for p in sorted(records.glob("*.md")) if read_meta(p).get("record_kind") == "synthesis-only"
+    ),
+    lambda records: "20990101-000000-deadbee-tt_025C_1v80",
+], ids=["synthesis-only-record", "no-such-record"])
+def test_a_postlayout_record_citing_anything_but_a_physical_record_fails(
+    postlayout_sandbox: Path, pick
+):
+    """The lookup keeps the physical-kind check: a committed record of another kind is no citation."""
+    records = postlayout_sandbox / "utmi-top" / "records"
+    path = records / max(postlayout_citations(records))
+    meta = read_meta(path)
+    cited = pick(records)
+    meta["design"]["netlist"]["physical_record"] = cited
+
+    code, findings = edit_and_lint(postlayout_sandbox, path, meta)
+    assert code == 1
+    assert findings_msg(findings, "postlayout") == [failed_citation(path.name, cited)]

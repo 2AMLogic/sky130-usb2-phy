@@ -757,21 +757,6 @@ def read_record(path: Path) -> tuple[str, str]:
     return text, "sha256:" + hashlib.sha256(data).hexdigest()
 
 
-def load_cited_record(path: Path):
-    """Parse the record a citation names, or `None` if it is unreadable or malformed.
-
-    The parser's own diagnostic goes to a throwaway `Findings`: the citing
-    record reports the failed citation under its own check, and the main scan,
-    which lints the cited record like any other, reports the format error on
-    the cited record itself.
-    """
-    try:
-        text = path.read_text(encoding="utf-8")
-    except (OSError, ValueError):
-        return None
-    return extract_record_meta(text, path, Findings())
-
-
 # --------------------------------------------------------------------------
 # Condition 1 -- required fields
 # --------------------------------------------------------------------------
@@ -2618,7 +2603,12 @@ def _postlayout_dropped(envelope: dict) -> dict:
 
 
 def check_postlayout(
-    meta: dict, path: Path, findings: Findings, *, is_superseded: bool = False
+    meta: dict,
+    path: Path,
+    findings: Findings,
+    *,
+    by_filename: dict[str, dict],
+    is_superseded: bool = False,
 ) -> None:
     """Hold a `postlayout-verification` record to its own committed envelopes.
 
@@ -2647,6 +2637,14 @@ def check_postlayout(
     A failed cited run is **not** a finding: the record stands as the
     measurement, `claims.post_layout_functional` is false, and `signoff/
     check.py` is what refuses to cite it.
+
+    `by_filename` is the experiment's parsed records keyed by filename -- the
+    same bytes the manifest was checked against and the metadata checks read.
+    The citation is resolved from it, never by opening a second copy of the
+    cited file, so a `physical` record that the scan could not parse, or that
+    is not in this experiment's `records/`, is reported here as the failed
+    citation it is; the format error itself stays with the cited record,
+    where the main scan reports it.
     """
     if meta.get("record_kind") != RECORD_KIND_POSTLAYOUT:
         return
@@ -2711,7 +2709,7 @@ def check_postlayout(
                 f"({rel})",
             )
     physical_id = netlist.get("physical_record")
-    physical = load_cited_record(REPO_ROOT / "flow" / "utmi-top" / "records" / f"{physical_id}.md")
+    physical = by_filename.get(f"{physical_id}.md")
     if not isinstance(physical, dict) or physical.get("record_kind") != RECORD_KIND_PHYSICAL:
         findings.add(
             tag,
@@ -3264,6 +3262,7 @@ def lint_experiment(
 
     superseded = superseded_record_ids([meta for _, meta in parsed])
     by_id = record_metadata_by_id(parsed)
+    by_filename = {cited.name: cited_meta for cited, cited_meta in parsed}
     check_netlist_delta_disclosure(parsed, by_id, findings)
     check_supersession_kinds(parsed, by_id, findings)
     check_physical_synthesis_tie(parsed, by_id, findings)
@@ -3288,7 +3287,7 @@ def lint_experiment(
         check_analog_layout(meta, path, findings, superseded)
         is_superseded = record_is_superseded(meta, superseded)
         check_physical(meta, path, findings, is_superseded=is_superseded)
-        check_postlayout(meta, path, findings, is_superseded=is_superseded)
+        check_postlayout(meta, path, findings, by_filename=by_filename, is_superseded=is_superseded)
     return len(record_paths)
 
 
