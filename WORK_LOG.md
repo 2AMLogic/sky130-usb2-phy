@@ -11,6 +11,15 @@ by the Guide triage agent. Newest entries first.
 
 ## Entries
 
+### 2026-12-15
+
+- **PR #605**: refactor: reuse the record-meta parser for post-layout citations
+- **PR #603**: refactor(flow): make check_physical_item5 the sole owner of item-5 eligibility
+- **PR #601**: refactor: route signoff item 1 set pins through _set_digest
+- **Issue #604** (closed): Reuse the flow metadata parser when validating a post-layout citation
+- **Issue #602** (closed): Validate physical item-5 eligibility once per claim
+- **Issue #600** (closed): Reuse the signoff input-set digest for item 1 attestations
+
 ### 2026-12-13
 
 - **PR #595**: feat(analog): decide sky130 substrate isolation in five leaf ERC runs
@@ -446,15 +455,4 @@ by the Guide triage agent. Newest entries first.
 - **PR #162**: sim: record driver-signal-quality 225-point resistor-sets run via sharded batch jobs
 - **Issue #135** (closed): sim: resistor-set (sheet-resistance) sweep for the driver (series resistor, bias, MIM caps)
 - **PR #157**: Bump Repo Skills 0.24.1 -> 0.24.3
-
-### 2026-10-15
-
-- **PR #155**: docs: add disabled-pad envelope study and proposed DR-0006
-- **Issue #130** (closed): FS driver: disabled pad forced above VDD forward-biases output PMOS junction (up to -259 uA at 3.6 V pad on 3.0 V rail)
-- **PR #148**: Bump Repo Skills 0.19.5 -> 0.24.1
-
-### 2026-10-13
-
-- **PR #146**: chore(loom): drop onIdle [auditor]; follow the fleet idle-role setting
-- **PR #145**: chore(loom): disable buildGate for now (pre-PR preflight off)
 
