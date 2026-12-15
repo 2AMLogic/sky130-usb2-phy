@@ -1776,10 +1776,24 @@ def refresh_anchored(manifest: dict) -> None:
 
     Same honesty price as refresh_item8_source_hash: a refreshed hash is an
     observation, not an audit -- re-read what changed first.
+
+    Each inventory is opened once. Its members are re-hashed from the bytes
+    that read returned, and the pin published for it -- to its envelope and
+    to the manifest alike -- is the digest of those same bytes when no member
+    moved, so the file is left as it lies, formatting included; when one did
+    move, the updated inventory is serialised once, written, and the pin is
+    the digest of the bytes written (issue #676). Reopened for
+    the pin, an inventory replaced between the two reads would have its
+    replacement's hash published over a member list that came from the
+    original. The verification that follows the manifest save reads the
+    finished files afresh (``_read_anchored_inventories``), so a file
+    replaced after this refresh is still reported against the pin.
     """
+    pins: dict[str, str] = {}
     for name in [v[0] for v in ANCHORED.values()]:
         path = REPO_ROOT / name
-        inventory = json.loads(path.read_text())
+        observed = path.read_bytes()
+        inventory = json.loads(observed.decode("utf-8"))
         moved = []
         for member in _members(inventory):
             new = sha256_file(REPO_ROOT / member["path"])
@@ -1793,9 +1807,11 @@ def refresh_anchored(manifest: dict) -> None:
                 "claim moved.",
                 file=sys.stderr,
             )
-            path.write_text(json.dumps(inventory, indent=2) + "\n")
+            observed = (json.dumps(inventory, indent=2) + "\n").encode("utf-8")
+            path.write_bytes(observed)
+        pins[name] = "sha256:" + hashlib.sha256(observed).hexdigest()
     for item_id, (inventory, envelope_rel, claim) in ANCHORED.items():
-        pin = sha256_file(REPO_ROOT / inventory)
+        pin = pins[inventory]
         envelope = {
             "schema_version": 1,
             "kind": "generic",
@@ -2430,7 +2446,10 @@ def run_rehash_checks(manifest: dict) -> bool:
     compares that digest against its own recorded pin. Each anchored inventory
     is also read once.
     The envelope check hashes those bytes and the member check parses them
-    (issue #657). The next invocation reads the records and files afresh.
+    (issue #657). A --regen refresh reads each inventory once itself and
+    hands nothing here: the finished files are judged on this loop's own
+    read, so a file replaced after the refresh is still reported (issue
+    #676). The next invocation reads the records and files afresh.
     """
     records = _latest_nominal_records(REPO_ROOT)
     inventories = _read_anchored_inventories(REPO_ROOT)
