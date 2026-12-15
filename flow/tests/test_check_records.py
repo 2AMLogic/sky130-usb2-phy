@@ -4044,6 +4044,309 @@ def test_synthesis_and_physical_tips_of_one_corner_do_not_fork():
 
 
 # --------------------------------------------------------------------------
+# Issue #710: a scalar record-meta leaf of the wrong JSON type
+#
+# #692 guards the block's root and #701 two named scalars; the nested blocks
+# are #693's. Every other scalar leaf reached the checks unchecked, where five
+# patterns -- a path join, a numeric comparison, a set-membership test, a dict
+# key and a sort -- raised on a wrong-typed value before the report printed.
+# Each site is now a finding naming the record and its dotted path, and the
+# rest of the report still prints.
+# --------------------------------------------------------------------------
+WRONG_JSON_TYPES = {
+    "array": [],
+    "object": {},
+    "number": 1,
+    "boolean": True,
+    "null": None,
+    "string": "x",
+}
+TESTCASE_EXCLUDED = "stages.functional_verification.testcase_selection.excluded"
+SLACKS = "timing.worst_slack_ns and .total_negative_slack_ns must both be numbers"
+
+
+def must_be(dotted: str, expected: str) -> str:
+    """`<dotted> must be <expected>, got <value>`: a finding naming the leaf and its type."""
+    return f"{dotted} must be {expected}, got {{v}}"
+
+
+def not_one_of(dotted: str, valid: set[str]) -> str:
+    """A set-membership finding, which already quotes the value it refused."""
+    return f"{dotted} {{v}} is not one of {sorted(valid)}"
+
+
+def unhashed(dotted: str) -> str:
+    return f"{dotted} {{v}} is not in provenance.inputs (unhashed input)"
+
+
+def set_leaf(meta: dict, dotted: str, value) -> None:
+    """Replace the leaf that `a.b[2].c` names in `meta` with `value`, in place."""
+    tokens: list = []
+    for part in dotted.split("."):
+        name, bracket, index = part.partition("[")
+        tokens.append(name)
+        if bracket:
+            tokens.append(int(index.rstrip("]")))
+    node = meta
+    for token in tokens[:-1]:
+        node = node[token]
+    node[tokens[-1]] = value
+
+
+def newest_analog_record(sandbox: Path) -> Path:
+    return max((sandbox / ANALOG_EXPERIMENT / "records").glob("*.md"))
+
+
+def newest_postlayout_record(sandbox: Path) -> Path:
+    records = sandbox / "utmi-top" / "records"
+    return records / max(postlayout_citations(records))
+
+
+def leaf_site(
+    fixture: str, pick, dotted: str, types: str, check: str, template: str
+) -> list[pytest.ParameterSet]:
+    """One param per wrong type (space-separated `WRONG_JSON_TYPES` names) at one
+    measured crash site. The id names the sandbox, the leaf and the type;
+    `template` carries `{v}` for the value's repr."""
+    return [
+        pytest.param(
+            fixture, pick, dotted, WRONG_JSON_TYPES[wrong], check, template,
+            id=f"{fixture}-{dotted}={wrong}",
+        )
+        for wrong in types.split()
+    ]
+
+
+SCALAR_SITES = [
+    # A path join: the shared hash loop, so every record kind has a row.
+    *leaf_site("sandbox", standing_record, "provenance.inputs[0].path", "array object number null",
+          "provenance", must_be("provenance.inputs[0].path", "a string")),
+    *leaf_site("sandbox", standing_record, "provenance.artifacts[0].path", "array",
+          "provenance", must_be("provenance.artifacts[0].path", "a string")),
+    *leaf_site("synth_sandbox", synth_record, "provenance.inputs[0].path", "array",
+          "provenance", must_be("provenance.inputs[0].path", "a string")),
+    # A superseded record's inputs are never re-hashed, so the hash loop is
+    # not reached to say it.
+    *leaf_site("synth_sandbox", superseded_synth_record, "provenance.inputs[0].path", "array",
+          "provenance", must_be("provenance.inputs[0].path", "a string")),
+    *leaf_site("analog_sandbox", newest_analog_record, "provenance.inputs[0].path", "array",
+          "provenance", must_be("provenance.inputs[0].path", "a string")),
+    *leaf_site("phys_sandbox", nominal_physical_record, "provenance.artifacts[0].path", "object",
+          "provenance", must_be("provenance.artifacts[0].path", "a string")),
+    *leaf_site("postlayout_sandbox", newest_postlayout_record, "provenance.inputs[0].path", "array",
+          "provenance", must_be("provenance.inputs[0].path", "a string")),
+    # A numeric comparison: `pass_problem` asked by `physical_eligibility_problem`.
+    *leaf_site("phys_sandbox", nominal_physical_record, "timing.worst_slack_ns", "array null object string",
+          "timing-gate", SLACKS),
+    *leaf_site("phys_sandbox", nominal_physical_record, "timing.total_negative_slack_ns", "array null object string",
+          "timing-gate", SLACKS),
+    # A set-membership test.
+    *leaf_site("sandbox", standing_record, "timing.verdict", "array object", "timing-gate",
+          not_one_of("timing.verdict", check_records.VALID_TIMING_VERDICTS)),
+    *leaf_site("analog_sandbox", newest_analog_record, "stages.lvs.power_connectivity.status", "array object",
+          "analog-layout", not_one_of("stages.lvs.power_connectivity.status", check_records.VALID_ANALOG_POWER_STATUSES)),
+    *leaf_site("analog_sandbox", newest_analog_record, "stages.lvs_curated.power_connectivity.status", "array object",
+          "analog-layout", not_one_of("stages.lvs_curated.power_connectivity.status", check_records.VALID_ANALOG_POWER_STATUSES)),
+    *leaf_site("sandbox", standing_record, "stages.lvs.power_connectivity.status", "array object",
+          "power-connectivity", not_one_of("stages.lvs.power_connectivity.status", check_records.VALID_POWER_CONNECTIVITY_STATUSES)),
+    *leaf_site("phys_sandbox", nominal_physical_record, "stages.lvs.power_connectivity.status", "array",
+          "power-connectivity", not_one_of("stages.lvs.power_connectivity.status", check_records.VALID_POWER_CONNECTIVITY_STATUSES)),
+    # A list member tested against a set of paths.
+    *leaf_site("synth_sandbox", synth_record, "design.sources[0]", "array object",
+          "synthesis-only", must_be("design.sources[0]", "a string")),
+    *leaf_site("phys_sandbox", nominal_physical_record, "design.sources[0]", "array object",
+          "physical", must_be("design.sources[0]", "a string")),
+    # A dict key.
+    *leaf_site("analog_sandbox", newest_analog_record, "design.netlist", "array object", "analog-layout", unhashed("design.netlist")),
+    *leaf_site("analog_sandbox", newest_analog_record, "design.gds", "array object", "analog-layout", unhashed("design.gds")),
+    *leaf_site("analog_sandbox", newest_analog_record, "design.generator", "array object", "analog-layout", unhashed("design.generator")),
+    *leaf_site("phys_sandbox", nominal_physical_record, "timing.coverage.clocks_applied[0].port", "array object",
+          "physical", must_be("timing.coverage.clocks_applied[0].port", "a string")),
+    *leaf_site("postlayout_sandbox", newest_postlayout_record, TESTCASE_EXCLUDED + "[0].name", "array object",
+          "postlayout", must_be(TESTCASE_EXCLUDED + "[0].name", "a string")),
+    *leaf_site("sandbox", standing_record, "stages.drc.deck.known_coverage_gaps[0].id", "array object",
+          "drc-deck", must_be("stages.drc.deck.known_coverage_gaps[0].id", "a string")),
+    # A sort: the name hashes, but does not order against the strings beside it.
+    *leaf_site("postlayout_sandbox", newest_postlayout_record, TESTCASE_EXCLUDED + "[0].name", "number boolean null",
+          "postlayout", must_be(TESTCASE_EXCLUDED + "[0].name", "a string")),
+    # An attribute (`str.removeprefix`).
+    *leaf_site("postlayout_sandbox", newest_postlayout_record, "design.netlist.sha256", "number boolean",
+          "postlayout", must_be("design.netlist.sha256", "a string")),
+]
+
+
+@pytest.mark.parametrize(("fixture", "pick", "dotted", "value", "check", "template"), SCALAR_SITES)
+def test_wrong_typed_scalar_leaf_is_a_finding_naming_the_path(
+    request: pytest.FixtureRequest, fixture: str, pick, dotted: str, value, check: str, template: str
+):
+    """The issue's sites, one leaf at a time: a finding under the check that
+    reads the leaf, naming the record and the dotted path; never a traceback."""
+    flow_dir: Path = request.getfixturevalue(fixture)
+    record = pick(flow_dir)
+    meta = read_meta(record)
+    set_leaf(meta, dotted, value)
+
+    code, findings = edit_and_lint(flow_dir, record, meta)
+
+    assert code == 1
+    expected = f"{record.name}: " + template.replace("{v}", repr(value))
+    assert (check, expected) in findings.items, findings.items
+
+
+CLI_SITES = [
+    next(p for p in SCALAR_SITES if p.id == wanted)
+    for wanted in (
+        "sandbox-provenance.inputs[0].path=array",
+        "phys_sandbox-timing.worst_slack_ns=string",
+        "analog_sandbox-stages.lvs.power_connectivity.status=array",
+        f"postlayout_sandbox-{TESTCASE_EXCLUDED}[0].name=number",
+        "postlayout_sandbox-design.netlist.sha256=boolean",
+    )
+]
+
+
+@pytest.mark.parametrize(("fixture", "pick", "dotted", "value", "check", "template"), CLI_SITES)
+def test_wrong_typed_scalar_leaf_exits_1_with_the_report_and_no_traceback(
+    request: pytest.FixtureRequest, fixture: str, pick, dotted: str, value, check: str, template: str
+):
+    """The CLI: exit 1 for the finding, the whole report on stdout, nothing on stderr."""
+    flow_dir: Path = request.getfixturevalue(fixture)
+    record = pick(flow_dir)
+    meta = read_meta(record)
+    set_leaf(meta, dotted, value)
+
+    write_meta(record, meta)
+    rebuild_manifest(record.parent)
+    result = run_cli(flow_dir)
+
+    assert result.returncode == 1, result.stderr
+    assert result.stderr == "", result.stderr
+    assert "FAIL -- " in result.stdout, result.stdout
+    expected = f"{record.name}: " + template.replace("{v}", repr(value))
+    assert f"[{check}" in result.stdout and expected in result.stdout, result.stdout
+    # The rest of the report still prints: every experiment was linted.
+    assert f"append-only  : {record.parent.parent.name}:" in result.stdout, result.stdout
+
+
+def test_findings_from_the_rest_of_the_run_still_print_after_a_wrong_typed_leaf(sandbox: Path):
+    """One wrong-typed leaf neither hides the other records' findings nor the report."""
+    records = sorted((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))
+    target = standing_record(sandbox)
+    other = next(p for p in records if p != target)
+    meta = read_meta(target)
+    meta["timing"]["verdict"] = []
+    write_meta(target, meta)
+    write_meta(other, {k: v for k, v in read_meta(other).items() if k != "tool_gaps"})
+    rebuild_manifest(target.parent)
+
+    result = run_cli(sandbox)
+
+    assert result.returncode == 1, result.stderr
+    assert result.stderr == "", result.stderr
+    assert "FAIL -- " in result.stdout, result.stdout
+    verdict = (
+        f"{target.name}: timing.verdict [] is not one of "
+        f"{sorted(check_records.VALID_TIMING_VERDICTS)}"
+    )
+    assert "[timing-gate" in result.stdout and verdict in result.stdout, result.stdout
+    assert f"[required-field]  {other.name}: missing required field `tool_gaps`" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "value", [[], {}, True, 1.0, 2], ids=["array", "object", "boolean", "float", "multiple-islands"]
+)
+def test_supply_island_count_finding_names_the_net(analog_sandbox: Path, value):
+    path = newest_analog_record(analog_sandbox)
+    meta = read_meta(path)
+    islands = meta["stages"]["erc"]["supply_islands"]
+    net = min(islands)
+    islands[net] = value
+    write_meta(path, meta)
+    rebuild_manifest(path.parent)
+
+    result = run_cli(analog_sandbox)
+
+    assert result.returncode == 1, result.stderr
+    assert result.stderr == "", result.stderr
+    assert "FAIL -- " in result.stdout, result.stdout
+    expected = f"{path.name}: stages.erc.supply_islands.{net} must be the integer 1, got {value!r}"
+    assert expected in result.stdout, result.stdout
+
+
+def test_clock_port_finding_uses_original_index(phys_sandbox: Path):
+    path = nominal_physical_record(phys_sandbox)
+    meta = read_meta(path)
+    clocks = meta["timing"]["coverage"]["clocks_applied"]
+    clocks.insert(0, None)
+    clocks[1]["port"] = []
+    write_meta(path, meta)
+    rebuild_manifest(path.parent)
+
+    result = run_cli(phys_sandbox)
+
+    assert result.returncode == 1, result.stderr
+    assert result.stderr == "", result.stderr
+    assert "FAIL -- " in result.stdout, result.stdout
+    field = f"{path.name}: timing.coverage.clocks_applied"
+    assert f"{field}[1].port must be a string, got []" in result.stdout, result.stdout
+    assert f"{field}[0].port" not in result.stdout, result.stdout
+
+
+def test_cited_physical_record_with_a_wrong_typed_artifact_path_fails_its_citations_quietly(
+    postlayout_sandbox: Path,
+):
+    """`check_postlayout` keys the cited record's artifacts by `path` too. The
+    cited record's own finding names the entry; each citing record gets its
+    failed-citation finding, and nothing raises."""
+    records = postlayout_sandbox / "utmi-top" / "records"
+    physical_id, affected = newest_cited_physical_record(records)
+    cited = records / f"{physical_id}.md"
+    meta = read_meta(cited)
+    gds_entry = check_records.artifact_entry(meta, "usb_utmi_top.gds")
+    index = meta["provenance"]["artifacts"].index(gds_entry)
+    gds_entry["path"] = []
+    write_meta(cited, meta)
+    rebuild_manifest(records)
+
+    code, findings = run_lint(postlayout_sandbox, "--experiment", "utmi-top")
+
+    assert code == 1
+    assert ("provenance", f"{cited.name}: provenance.artifacts[{index}].path must be a string, got []") in findings.items, findings.items
+    for name in affected:
+        assert any(
+            check == "postlayout"
+            and message.startswith(
+                f"{name}: layout/usb_utmi_top.gds hashes to "
+                f"{read_meta(records / name)['design']['layout']['gds']['sha256']} "
+                f"but physical record {physical_id} wrote None"
+            )
+            for check, message in findings.items
+        ), (name, findings.items)
+
+
+def test_pass_problem_refuses_a_wrong_typed_slack_instead_of_raising():
+    """The rule is total: every caller gets the answer, not a traceback."""
+    assert check_records.pass_problem([], 0) == "WNS and TNS must both be numbers"
+    assert check_records.pass_problem(0.1, None) == "WNS and TNS must both be numbers"
+    assert check_records.pass_problem(0, 0) is None
+    assert check_records.physical_eligibility_problem(
+        {"timing": {"verdict": "pass", "worst_slack_ns": [], "total_negative_slack_ns": 0}}
+    ) == "the setup verdict is not a constrained pass"
+
+
+def test_hashes_by_path_leaves_out_every_path_that_is_not_a_string():
+    entries = [
+        {"path": "a", "content_hash": "sha256:1"},
+        {"path": [], "content_hash": "sha256:2"},
+        {"path": None},
+        {"content_hash": "sha256:3"},
+        "junk",
+    ]
+    assert check_records.hashes_by_path(entries) == {"a": "sha256:1"}
+    assert check_records.hashes_by_path(None) == {}
+
+
+# --------------------------------------------------------------------------
 # Post-layout citations of the physical record (issue #696)
 #
 # `check_postlayout` resolves `design.netlist.physical_record` from the
