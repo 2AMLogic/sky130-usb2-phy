@@ -396,6 +396,7 @@ def test_rehash_reads_each_anchored_and_attested_envelope_once(tree, monkeypatch
         ("inventory_pin", "now hashes to"),
         ("manifest_pin", "the manifest pins"),
         ("item_number", "must declare t1_item"),
+        ("inventory_source", "must name its inventory"),
         ("inventory_binding", "and bind"),
         ("citation_path", "must cite"),
     ],
@@ -404,8 +405,8 @@ def test_each_envelope_validation_independently_rejects_an_invalid_fixture(
     tree, item, edit, expected, capsys
 ):
     """Generic freshness against the inventory pin and against the manifest
-    pin; the anchored item number, inventory binding and citation path: each
-    alone fails the gate, its diagnostic the only one reported."""
+    pin; the anchored item number, inventory source, binding and citation
+    path: each alone fails the gate, its diagnostic the only one reported."""
     check, root = tree
     rel = check.ANCHORED[item][1]
     manifest = manifest_for(check)
@@ -420,6 +421,11 @@ def test_each_envelope_validation_independently_rejects_an_invalid_fixture(
         manifest["evidence"][item]["content_hash"] = bogus
     elif edit == "item_number":
         envelope["t1_item"] = 99
+    elif edit == "inventory_source":
+        inventory = check.ANCHORED[item][0]
+        other = "signoff/inventory/other.json"
+        shutil.copyfile(root / inventory, root / other)
+        envelope["source"] = other
     elif edit == "inventory_binding":
         envelope["provenance"]["input"]["path"]["path"] = "signoff/inventory/other.json"
     else:
@@ -547,6 +553,21 @@ def test_each_anchored_inventory_is_read_once(tree, monkeypatch, caller):
         assert check.main(["--pins-only"]) == 0
     assert len(inventories) == 3
     assert sorted(opened) == sorted(inventories.values())
+
+
+@pytest.mark.parametrize("item", ANCHORED_ITEMS)
+def test_an_anchored_source_alias_uses_the_saved_inventory(tree, monkeypatch, item):
+    check, root = tree
+    name, rel, _claim = check.ANCHORED[item]
+    envelope_path = root / rel
+    envelope = json.loads(envelope_path.read_text())
+    alias = f"signoff/evidence/../inventory/{Path(name).name}"
+    envelope["source"] = alias
+    envelope_path.write_text(json.dumps(envelope))
+    opened = _track_opens(monkeypatch, {root / name, root / alias})
+
+    assert check.run_rehash_checks(manifest_for(check))
+    assert opened == [root / name]
 
 
 def test_an_anchored_inventory_is_judged_on_the_bytes_it_hashed(tree, monkeypatch, capsys):

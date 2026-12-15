@@ -317,12 +317,15 @@ def _check_generic_envelope(
     envelope: dict,
     manifest_pins: dict[str, str | None],
     inventories: dict[str, bytes | OSError],
+    *,
+    anchored_inventory: str | None,
 ) -> bool:
     """One parsed hand-rolled generic envelope's pinned hash matches its source.
 
-    An anchored envelope wraps an inventory ``inventories`` holds, and its
-    digest is taken from that one observation -- the bytes
-    check_inventory_members parse. Any other source is hashed where it lies.
+    The anchored envelope's identity selects its inventory. Its source must
+    name that inventory, and its digest comes from the bytes
+    check_inventory_members parses. Other generic envelopes hash their source
+    where it lies.
     """
     source = envelope.get("source")
     pinned = (envelope.get("provenance") or {}).get("input", {}).get(
@@ -340,8 +343,21 @@ def _check_generic_envelope(
             "envelope's freshness cannot be verified at all"
         )
         return False
-    if source in inventories:
-        observed = inventories[source]
+    if anchored_inventory is not None:
+        if source != anchored_inventory:
+            try:
+                matches = isinstance(source, str) and (REPO_ROOT / source).samefile(
+                    REPO_ROOT / anchored_inventory
+                )
+            except (OSError, ValueError):
+                matches = False
+            if not matches:
+                fail(
+                    f"{rel}: an anchored envelope must name its inventory "
+                    f'{anchored_inventory!r} in "source", got {source!r}'
+                )
+                return False
+        observed = inventories[anchored_inventory]
         if isinstance(observed, FileNotFoundError):
             fail(f"{rel}: source {source!r} does not exist")
             return False
@@ -433,7 +449,8 @@ def check_evidence_envelopes(
         paths.update(EVIDENCE_DIR.glob("*.json"))
     for path in sorted(paths):
         rel = path.relative_to(REPO_ROOT)
-        if str(rel) in attested:
+        envelope_rel = str(rel)
+        if envelope_rel in attested:
             continue
         try:
             envelope = json.loads(path.read_text())
@@ -441,11 +458,14 @@ def check_evidence_envelopes(
             fail(f"{rel}: unreadable ({exc})")
             ok = False
             continue
+        item_id = anchored.get(envelope_rel)
         if isinstance(envelope, dict) and envelope.get("kind") == "generic":
-            ok = _check_generic_envelope(rel, envelope, manifest_pins, inventories) and ok
-        if str(rel) in anchored:
-            item_id = anchored[str(rel)]
-            ok = _check_anchored_envelope(item_id, envelope, str(rel), manifest) and ok
+            inventory = ANCHORED[item_id][0] if item_id is not None else None
+            ok = _check_generic_envelope(
+                rel, envelope, manifest_pins, inventories, anchored_inventory=inventory
+            ) and ok
+        if item_id is not None:
+            ok = _check_anchored_envelope(item_id, envelope, envelope_rel, manifest) and ok
     return ok
 
 
