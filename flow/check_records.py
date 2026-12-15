@@ -653,6 +653,7 @@ def check_hashed_entries(
     exempt=None,
     keep=None,
     kept=None,
+    observed=None,
 ) -> set[str]:
     """Verify each `{path, content_hash}` provenance entry against the tree.
 
@@ -667,11 +668,14 @@ def check_hashed_entries(
     taken from those bytes and they are handed back as `kept[path]`, so a
     caller that also parses the file compares the very bytes it just verified
     (issues #652 and #686). Each citation of that path is checked against the
-    same digest. Every other file keeps streaming through `sha256_file`.
+    same digest. `observed` maps a path to a digest the caller has already
+    taken of it for this record: an entry citing that exact path is compared
+    against it and is not hashed again (issue #705). Every other file keeps
+    streaming through `sha256_file`.
     """
     noun = {"inputs": "input", "artifacts": "artifact"}[field]
     replaced = set()
-    retained_digests: dict[str, str] = {}
+    retained_digests: dict[str, str] = dict(observed or {})
     for entry in entries:
         if not isinstance(entry, dict) or "path" not in entry or "content_hash" not in entry:
             findings.add(
@@ -682,15 +686,15 @@ def check_hashed_entries(
             continue
         rel = entry["path"]
         target = REPO_ROOT / rel
-        if rel in retained_digests:
-            actual = retained_digests[rel]
-        elif not target.exists():
+        if not target.exists():
             findings.add(
                 tag,
                 f"{record_name}: provenance {noun} {rel} no longer exists -- "
                 "the record cites a file that is gone",
             )
             continue
+        if rel in retained_digests:
+            actual = retained_digests[rel]
         elif kept is not None and str(rel) in (keep or ()):
             kept[str(rel)] = data = target.read_bytes()
             actual = "sha256:" + hashlib.sha256(data).hexdigest()
@@ -1422,6 +1426,7 @@ def check_synthesis_only(
 
     # 8b. the synthesis result is internally consistent.
     synth = stages.get("synthesize")
+    netlist_digests: dict[str, str] = {}
     if isinstance(synth, dict):
         if synth.get("status") != "ok":
             findings.add("synthesis-only", f"{name}: stages.synthesize.status is not 'ok'")
@@ -1478,11 +1483,13 @@ def check_synthesis_only(
                     "synthesis-only",
                     f"{name}: netlist {netlist['path']} does not exist",
                 )
-            elif not is_superseded and "sha256:" + str(netlist.get("sha256")) != sha256_file(target):
-                findings.add(
-                    "synthesis-only",
-                    f"{name}: netlist {netlist['path']} no longer matches the recorded sha256",
-                )
+            elif not is_superseded:
+                netlist_digests[netlist["path"]] = actual = sha256_file(target)
+                if "sha256:" + str(netlist.get("sha256")) != actual:
+                    findings.add(
+                        "synthesis-only",
+                        f"{name}: netlist {netlist['path']} no longer matches the recorded sha256",
+                    )
 
     # 8c. the gate-level result cannot be a false pass.
     gl = stages.get("gate_level_functional_verification")
@@ -1563,6 +1570,7 @@ def check_synthesis_only(
             "synthesis-only",
             findings,
             exempt=lambda rel: is_superseded and rel == netlist_path,
+            observed=netlist_digests,
         )
 
 
@@ -2289,6 +2297,21 @@ def load_report(meta: dict, name: str, kept: dict[str, bytes]):
         return None
 
 
+def retained_text(rel: str, path: Path, kept: dict[str, bytes]) -> str:
+    """`path.read_text(encoding="utf-8")` over the bytes retained for `rel`.
+
+    When `check_hashed_entries` read `rel` whole into `kept`, the text is
+    decoded from those very bytes -- the ones the provenance digest was taken
+    from, universal newlines and all -- so a caller that parses the file never
+    sees a second read. Only when the hash loop never opened that path (the
+    record does not cite it, or the file is gone) does this read the file.
+    """
+    if rel not in kept:
+        return path.read_text(encoding="utf-8")
+    with io.TextIOWrapper(io.BytesIO(kept[rel]), encoding="utf-8") as handle:
+        return handle.read()
+
+
 def _erc_lists(report: dict) -> tuple[list, list, list]:
     cov = report.get("erc_coverage") or {}
     checked = cov.get("checked") or []
@@ -2667,7 +2690,9 @@ def check_postlayout(
     slack numbers and SPEF/SDF hashes; both functional-verification runs'
     counts, failing tests and SDF annotation. Each of these four envelopes is
     opened once per record: the bytes the provenance digest was taken from are
-    the ones parsed for the comparison (issue #686). Beyond that it refuses:
+    the ones parsed for the comparison (issue #686). The committed SDF is the
+    same: the coverage below is re-derived from the bytes its artifact digest
+    came from, never from a second read (issue #703). Beyond that it refuses:
 
     - a record that declines the design claim, names another top, or hashes a
       GDS, DEF or as-built netlist that is not what the `physical` record it
@@ -2802,13 +2827,13 @@ def check_postlayout(
         )
     replaced = set()
     kept: dict[str, bytes] = {}
+    spef_rel, sdf_rel = POSTLAYOUT_LAYOUT_OUTPUTS
     if isinstance(artifacts, list):
         replaced = check_hashed_entries(
             artifacts, name, "artifacts", tag, findings,
             exempt=lambda rel: is_superseded and rel in POSTLAYOUT_LAYOUT_OUTPUTS,
-            keep=cited_report_paths(meta, POSTLAYOUT_ENVELOPES), kept=kept,
+            keep=cited_report_paths(meta, POSTLAYOUT_ENVELOPES) | {sdf_rel}, kept=kept,
         )
-    spef_rel, sdf_rel = POSTLAYOUT_LAYOUT_OUTPUTS
 
     extract = stages.get("parasitics_extract") or {}
     extract_env = load_report(meta, POSTLAYOUT_ENVELOPES[0], kept)
@@ -2972,7 +2997,7 @@ def check_postlayout(
         # Re-derive coverage only from the bytes this run actually used.
         try:
             derived = clock_domain_coverage(
-                netlist_path.read_text(encoding="utf-8"), sdf_path.read_text(encoding="utf-8")
+                netlist_path.read_text(encoding="utf-8"), retained_text(sdf_rel, sdf_path, kept)
             )
         except Exception as exc:  # the driver's StageError: an unattributable clock net
             derived = None
