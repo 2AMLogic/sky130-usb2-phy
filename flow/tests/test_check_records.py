@@ -1679,6 +1679,160 @@ def test_netlist_hash_drift_fails(synth_sandbox: Path):
     assert "synthesis-only" in checks_in(mutate_synth(synth_sandbox, drift))
 
 
+def standing_synth_findings(synth_sandbox: Path, mutate=None) -> check_records.Findings:
+    """Rule 8 run alone on the standing synthesis-only record.
+
+    A whole-experiment lint also re-hashes the netlist for every superseded
+    record's exempt artifact pin (rule 8e still reads the file it exempts), so
+    a count of hashes within the standing check must invoke rule 8 on that one
+    record. `mutate` edits the record's metadata in memory before the check.
+    """
+    records = sorted((synth_sandbox / "utmi-top" / "records").glob("*.md"))
+    superseded = check_records.superseded_record_ids([read_meta(p) for p in records])
+    path = synth_record(synth_sandbox)
+    assert path.stem not in superseded, "the newest synthesis-only record must stand"
+    meta = read_meta(path)
+    if mutate is not None:
+        mutate(meta)
+    findings = check_records.Findings()
+    check_records.check_synthesis_only(meta, path, findings, superseded)
+    return findings
+
+
+def hash_netlist_as(
+    monkeypatch: pytest.MonkeyPatch, target: Path, first: str | None = None
+) -> list[Path]:
+    """Wrap the file hasher so a test sees every hash of `target`.
+
+    The first hash of `target` observes `first` when given -- the shape of a
+    netlist replaced between two reads of one lint -- and every other hash is
+    real. Returns the hashes of `target` seen so far.
+    """
+    real = check_records.sha256_file
+    reads: list[Path] = []
+
+    def hash_then_replace(path: Path):
+        if path != target:
+            return real(path)
+        reads.append(path)
+        return first if first is not None and len(reads) == 1 else real(path)
+
+    monkeypatch.setattr(check_records, "sha256_file", hash_then_replace)
+    return reads
+
+
+def standing_netlist(synth_sandbox: Path) -> dict:
+    return read_meta(synth_record(synth_sandbox))["stages"]["synthesize"]["netlist"]
+
+
+def test_standing_synthesis_check_hashes_the_netlist_once(
+    synth_sandbox: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Rules 8b and 8e each compare their pin against one read of the netlist.
+
+    The runner writes `design/netlist/usb_utmi_top.v` into both
+    `stages.synthesize.netlist` and `provenance.artifacts`; hashed twice, a
+    file replaced mid-lint could satisfy one pin and fail the other.
+    """
+    reads = hash_netlist_as(
+        monkeypatch, check_records.REPO_ROOT / standing_netlist(synth_sandbox)["path"]
+    )
+
+    findings = standing_synth_findings(synth_sandbox)
+
+    assert findings.items == []
+    assert len(reads) == 1, "the standing synthesis check hashed the netlist more than once"
+
+
+def test_netlist_replaced_after_its_first_read_fails_both_pins(
+    synth_sandbox: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """One observation serves both pins: a replaced netlist fails 8b and 8e alike."""
+    path = standing_netlist(synth_sandbox)["path"]
+    reads = hash_netlist_as(monkeypatch, check_records.REPO_ROOT / path, "sha256:" + "0" * 64)
+
+    messages = findings_msg(standing_synth_findings(synth_sandbox), "synthesis-only")
+
+    assert len(reads) == 1
+    for finding in (
+        f"netlist {path} no longer matches the recorded sha256",
+        f"provenance artifact {path} has changed since this record was written",
+    ):
+        assert any(finding in m for m in messages), (finding, messages)
+
+
+def test_netlist_removed_after_its_first_read_is_still_reported_missing(
+    synth_sandbox: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """Sharing 8b's digest must not hide a netlist that vanished before rule 8e.
+
+    The file is unlinked right after rule 8b hashes it. Rule 8e's pin on the
+    same path must still report the missing artifact, and the content is
+    still hashed only once.
+    """
+    path = standing_netlist(synth_sandbox)["path"]
+    # Work on a copy under a throwaway root: the committed netlist must survive.
+    root = tmp_path / "root"
+    (root / path).parent.mkdir(parents=True)
+    shutil.copy2(check_records.REPO_ROOT / path, root / path)
+    monkeypatch.setattr(check_records, "REPO_ROOT", root)
+    target = root / path
+    real = check_records.sha256_file
+    reads: list[Path] = []
+
+    def hash_then_remove(p: Path):
+        digest = real(p)
+        if p == target:
+            reads.append(p)
+            p.unlink()
+        return digest
+
+    monkeypatch.setattr(check_records, "sha256_file", hash_then_remove)
+
+    messages = findings_msg(standing_synth_findings(synth_sandbox), "synthesis-only")
+
+    assert len(reads) == 1
+    assert any(f"provenance artifact {path} no longer exists" in m for m in messages), messages
+
+
+def test_each_netlist_pin_is_compared_independently(synth_sandbox: Path):
+    """A shared digest is not a shared verdict: each pin still stands alone."""
+
+    def corrupt_result_pin(meta: dict):
+        meta["stages"]["synthesize"]["netlist"]["sha256"] = "0" * 64
+
+    def corrupt_provenance_pin(meta: dict):
+        netlist_path = meta["stages"]["synthesize"]["netlist"]["path"]
+        for entry in meta["provenance"]["artifacts"]:
+            if entry["path"] == netlist_path:
+                entry["content_hash"] = "sha256:" + "0" * 64
+
+    for corrupt, drift in (
+        (corrupt_result_pin, "no longer matches the recorded sha256"),
+        (corrupt_provenance_pin, "has changed since this record was written"),
+    ):
+        messages = findings_msg(standing_synth_findings(synth_sandbox, corrupt), "synthesis-only")
+        assert len(messages) == 1 and drift in messages[0], (corrupt.__name__, messages)
+
+
+def test_artifact_citing_another_path_is_hashed_on_its_own(synth_sandbox: Path):
+    """Only the exact netlist path shares 8b's digest; any other path is read."""
+    source = read_meta(synth_record(synth_sandbox))["design"]["sources"][0]
+
+    def cite_a_source_as_the_netlist(meta: dict):
+        netlist_path = meta["stages"]["synthesize"]["netlist"]["path"]
+        digest = next(
+            a["content_hash"] for a in meta["provenance"]["artifacts"] if a["path"] == netlist_path
+        )
+        meta["provenance"]["artifacts"].append({"path": source, "content_hash": digest})
+
+    messages = findings_msg(
+        standing_synth_findings(synth_sandbox, cite_a_source_as_the_netlist), "synthesis-only"
+    )
+    assert len(messages) == 1, messages
+    assert f"provenance artifact {source} has changed since this record was written" in messages[0]
+
+
 def test_non_reproducible_netlist_without_normalisation_fails(synth_sandbox: Path):
     def diverge(meta):
         meta["stages"]["synthesize"]["reproduction"]["byte_identical"] = False
