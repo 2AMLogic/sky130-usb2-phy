@@ -12,6 +12,7 @@ import hashlib
 import json
 import re
 import shutil
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -384,6 +385,119 @@ def test_the_mismatch_caller_stops_at_a_digest_finding(tmp_path):
     m["status"] = "FAIL"
     mp.write_text(json.dumps(m, indent=2, sort_keys=True) + "\n")
     assert lint(exp) == [f"{RID}: evidence.json sha256 does not match the one cited in the record's Links"]
+
+
+# ---- one read per committed campaign deck (#738) ------------------------------------------------
+
+CONTROL_STEM = mm.campaign_stem("r", "tt", "control")
+
+
+def synthetic_decks(exp):
+    return {exp / "campaigns" / RID / f"{mm.campaign_stem('r', 'tt', k)}.spice" for k in ("nominal", "control")}
+
+
+def test_each_committed_deck_is_read_once(monkeypatch):
+    """`lint_all` opens each committed Monte Carlo deck once, where verifying it against the
+    evidence.json file map, reading its text for the skew check and hashing it again for the klt
+    report's netlist hash took three."""
+    decks = set(SIM.glob("*/campaigns/*/*.spice"))
+    opened = track_opens(monkeypatch, decks)
+    assert ml.lint_all(SIM) == []
+    assert decks and Counter(opened) == Counter(decks)
+
+
+def test_the_campaign_decks_are_read_once(tmp_path, monkeypatch):
+    """The synthetic record's two decks likewise: one open each serves the manifest's file map,
+    the report's netlist hash and the nominal/control skew comparison."""
+    exp = build_tree(tmp_path)
+    decks = synthetic_decks(exp)
+    opened = track_opens(monkeypatch, decks)
+    assert lint(exp) == []
+    assert Counter(opened) == Counter(decks)
+
+
+def test_a_deck_replaced_after_its_first_open_cannot_reach_the_deck_checks(tmp_path, monkeypatch):
+    """The report's netlist hash and the skew comparison judge the bytes the file map verified.
+    Read again, a control deck swapped after that hash was reported as both a deck the report
+    does not pin and not the nominal deck plus the skew; it is not read again, so the verdict
+    comes from the one deck the file map verified."""
+    exp = build_tree(tmp_path)
+    control = exp / "campaigns" / RID / f"{CONTROL_STEM}.spice"
+    opened = track_opens(monkeypatch, {control}, b"* swapped\nXR2 a b L=99 mult=1\n")
+    assert lint(exp) == []
+    assert opened == [control]
+
+
+def crlf_decks(pin):
+    """A tweak rewriting both decks with CRLF line endings; each report's `netlist_sha256` is
+    `pin(raw)` of the bytes on disk, and the sample set keeps pinning the rewritten reports."""
+    def tw(spec, files, samples, yld):
+        for kind, key in (("nominal", "nominal"), ("control", "negative_control")):
+            stem = mm.campaign_stem("r", "tt", kind)
+            raw = files[f"{stem}.spice"].replace(b"\n", b"\r\n")
+            files[f"{stem}.spice"] = raw
+            rep = json.loads(files[f"{stem}.report.json"])
+            rep["environment"]["netlist_sha256"] = pin(raw)
+            rb = json.dumps(rep).encode()
+            files[f"{stem}.report.json"] = rb
+            samples["derivation"][key]["content_hash"] = f"sha256:{sha(rb)}"
+    return tw
+
+
+def test_a_crlf_deck_is_pinned_as_its_bytes_and_compared_as_read_text_decodes_it(tmp_path, monkeypatch):
+    """A deck committed with CRLF line endings: the report's netlist hash is of the raw bytes,
+    while the skew comparison sees the text `read_text()` gives, LF only -- both from one open.
+    A report pinning that LF text instead is the report-pin finding alone: the file map still
+    verifies the CRLF bytes, and the decoded control is still the nominal deck plus the skew."""
+    exp = build_tree(tmp_path / "raw", crlf_decks(sha))
+    decks = synthetic_decks(exp)
+    opened = track_opens(monkeypatch, decks)
+    assert lint(exp) == []
+    assert Counter(opened) == Counter(decks)
+    exp = build_tree(tmp_path / "text", crlf_decks(lambda raw: sha(raw.replace(b"\r\n", b"\n"))))
+    assert lint(exp) == [f"{RID}: r-tt-{k}: deck sha256 differs from the netlist hash in the klt report"
+                         for k in ("nominal", "control")]
+
+
+def control_report(files, samples, **change):
+    """Rewrite the control deck's report with `change` applied to its environment, the sample set
+    still pinning it."""
+    rep = json.loads(files[f"{CONTROL_STEM}.report.json"])
+    rep["environment"].update(change)
+    rb = json.dumps(rep).encode()
+    files[f"{CONTROL_STEM}.report.json"] = rb
+    samples["derivation"]["negative_control"]["content_hash"] = f"sha256:{sha(rb)}"
+
+
+def unpinned_report(spec, files, samples, yld):
+    control_report(files, samples, netlist_sha256="0" * 64)
+
+
+def skewed_control_deck(spec, files, samples, yld):
+    """A control deck that is not the nominal deck plus the declared skew, pinned consistently."""
+    body = b"* deck\nXR2 a b L=99 mult=1\n"
+    files[f"{CONTROL_STEM}.spice"] = body
+    control_report(files, samples, netlist_sha256=sha(body))
+
+
+def edit_control_deck_on_disk(exp):
+    """The deck on disk is no longer the one evidence.json's file map hashed."""
+    deck = exp / "campaigns" / RID / f"{CONTROL_STEM}.spice"
+    deck.write_bytes(deck.read_bytes() + b"\n")
+
+
+@pytest.mark.parametrize("tweak, after, finding", [
+    (None, edit_control_deck_on_disk, f"{RID}: {CONTROL_STEM}.spice sha256 mismatch (evidence was altered)"),
+    (unpinned_report, None, f"{RID}: {CONTROL_STEM}: deck sha256 differs from the netlist hash in the klt report"),
+    (skewed_control_deck, None, f"{RID}: r-tt: control deck is not the nominal deck plus the declared skew"),
+])
+def test_a_bad_manifest_pin_report_pin_or_control_skew_is_each_reported_alone(tmp_path, tweak, after, finding):
+    """Both pins and the skew comparison keep their own findings, and each is reached with the
+    other two checks satisfied."""
+    exp = build_tree(tmp_path, tweak)
+    if after:
+        after(exp)
+    assert lint(exp) == [finding]
 
 
 # ------------------------------------------------- corner-scoped runs and records (--corner, #268)
