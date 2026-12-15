@@ -23,15 +23,18 @@ Two decisions are deliberate and are the whole reason this module exists:
 
 Each caller resolves the comparison point once with `resolve_merge_base` and
 then runs whichever assertions its evidence tree needs, so an unresolvable base
-ref is reported once rather than once per assertion. Pure standard library plus
-git; messages are returned unprefixed, for the caller to tag with its own check
-name.
+ref is reported once rather than once per assertion. The flow lint's
+`MANIFEST.sha256` grammar lives here too (`parse_manifest_text`, issue #689):
+its two layers read the file through that one parser and differ only in what
+they do with a malformed line. Pure standard library plus git; messages are
+returned unprefixed, for the caller to tag with its own check name.
 """
 
 from __future__ import annotations
 
 import subprocess
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 
@@ -89,22 +92,45 @@ def check_paths_append_only(
     return problems
 
 
-def parse_manifest_entries(text: str) -> dict[str, str]:
-    """`MANIFEST.sha256` as `{record name: digest}`; comments and junk ignored.
+@dataclass(frozen=True)
+class ManifestParse:
+    """What one `MANIFEST.sha256` text declares, and the lines that declare nothing.
 
-    Deliberately lenient: this is the *base* side of a comparison, so a
-    malformed line in a historical manifest must not crash the check. The live
-    side's well-formedness is layer 1's business.
+    `entries` maps record name to digest, the last line for a name winning.
+    `malformed` holds each non-comment line that is not `<digest> <name>`, as
+    `(line number, raw line)` in file order -- 1-based, as an editor counts.
+    """
+
+    entries: dict[str, str]
+    malformed: tuple[tuple[int, str], ...]
+
+
+def parse_manifest_text(text: str) -> ManifestParse:
+    """Parse `MANIFEST.sha256` text once, for every check that reads it (issue #689).
+
+    The writer (`flow/run_flow.py`'s `rebuild_manifest`) defines one format --
+    `<sha256>  <filename>` a line, `#` comments and blank lines ignored -- so
+    each check reads that format here instead of keeping its own copy of the
+    grammar. What a caller does with the result is its own policy: the flow
+    lint's layer 1 reports `malformed` by line number and goes on to verify
+    `entries`, while `check_manifest_append_only` takes `entries` alone,
+    deliberately lenient, because this is the *base* side of a comparison and a
+    malformed line in a historical manifest must not crash the check -- the
+    live side's well-formedness is layer 1's business.
     """
     entries: dict[str, str] = {}
-    for raw in text.splitlines():
+    malformed: list[tuple[int, str]] = []
+    for lineno, raw in enumerate(text.splitlines(), 1):
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
         parts = line.split()
-        if len(parts) == 2:
-            entries[parts[1]] = parts[0]
-    return entries
+        if len(parts) != 2:
+            malformed.append((lineno, raw))
+            continue
+        digest, name = parts
+        entries[name] = digest
+    return ManifestParse(entries, tuple(malformed))
 
 
 def check_manifest_append_only(
@@ -122,10 +148,10 @@ def check_manifest_append_only(
     base_blob = _git_bytes(repo, "show", f"{merge_base}:{manifest_rel}")
     if base_blob is None:
         return []  # no manifest at the merge base: nothing to preserve
-    base_entries = parse_manifest_entries(base_blob.decode("utf-8", errors="replace"))
+    base_entries = parse_manifest_text(base_blob.decode("utf-8", errors="replace")).entries
     live_path = repo / manifest_rel
     live_entries = (
-        parse_manifest_entries(live_path.read_text(encoding="utf-8"))
+        parse_manifest_text(live_path.read_text(encoding="utf-8")).entries
         if live_path.is_file()
         else {}
     )

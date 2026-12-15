@@ -852,21 +852,22 @@ def check_required_fields(meta: dict, path: Path, findings: Findings) -> None:
 # Condition 2 -- append-only
 # --------------------------------------------------------------------------
 def parse_manifest(path: Path, findings: Findings) -> dict[str, str] | None:
+    """Layer 1's read of `MANIFEST.sha256`: its entries, with malformed rows reported.
+
+    The grammar is the one `sim/harness/append_only.py` parses for layer 2 as
+    well (issue #689), so the two layers cannot disagree about which digests a
+    manifest declares. The policy stays this layer's own: each malformed row is
+    a finding at its line number, and the readable entries are still returned
+    to be verified. A missing manifest is a finding, not an empty manifest, and
+    returns `None`.
+    """
     if not path.exists():
         findings.add("append-only", f"{path.name} is missing -- records cannot be verified")
         return None
-    entries: dict[str, str] = {}
-    for lineno, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        parts = line.split()
-        if len(parts) != 2:
-            findings.add("append-only", f"{path.name}:{lineno}: malformed entry {raw!r}")
-            continue
-        digest, name = parts
-        entries[name] = digest
-    return entries
+    parsed = ao.parse_manifest_text(path.read_text(encoding="utf-8"))
+    for lineno, raw in parsed.malformed:
+        findings.add("append-only", f"{path.name}:{lineno}: malformed entry {raw!r}")
+    return parsed.entries
 
 
 def check_append_only_manifest(

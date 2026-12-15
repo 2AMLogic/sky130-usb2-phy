@@ -255,6 +255,47 @@ def test_unregistered_new_record_fails(sandbox: Path):
     ), findings.items
 
 
+@pytest.mark.parametrize(
+    "junk", ["sha256:only-one-field", "sha256:abc a-name.md trailing-field"]
+)
+def test_a_malformed_manifest_row_is_reported_at_its_line(sandbox: Path, junk: str):
+    """Layer 1 reads the manifest with the grammar it shares with layer 2 (issue #689) and
+    keeps its own diagnostics: a row that is not `<digest> <name>` is a finding at its own
+    line number, and the readable rows are still verified around it."""
+    records_dir = sandbox / "smoke-utmi_stub" / "records"
+    victim = sorted(records_dir.glob("*.md"))[0]
+    victim.write_text(
+        victim.read_text(encoding="utf-8") + "\n<!-- quietly appended after the fact -->\n",
+        encoding="utf-8",
+    )
+    manifest = records_dir / "MANIFEST.sha256"
+    lines = manifest.read_text(encoding="utf-8").splitlines()
+    lines.insert(3, junk)  # the row just above `victim`'s own entry
+    manifest.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    code, findings = run_lint(sandbox)
+    assert code == 1
+    stamped = next(line.split()[0] for line in lines if line.endswith(victim.name))
+    assert [message for check, message in findings.items if check == "append-only"] == [
+        f"MANIFEST.sha256:4: malformed entry {junk!r}",
+        f"{victim.name} has been edited in place (manifest {stamped}, on disk "
+        f"{sha256_bytes(victim.read_bytes())}) -- a correction mints a new record that names "
+        "the old one in `supersedes`",
+    ]
+
+
+def test_a_missing_manifest_is_a_finding_and_not_a_clean_exit(sandbox: Path):
+    """No manifest leaves the records unverifiable: said so, and red (not skipped)."""
+    (sandbox / "smoke-utmi_stub" / "records" / "MANIFEST.sha256").unlink()
+
+    code, findings = run_lint(sandbox)
+    assert code == 1
+    assert any(
+        check == "append-only" and message == "MANIFEST.sha256 is missing -- records cannot be verified"
+        for check, message in findings.items
+    ), findings.items
+
+
 # --------------------------------------------------------------------------
 # Condition 2 -- one read per record serves both the manifest and the parser
 # --------------------------------------------------------------------------
@@ -429,6 +470,48 @@ def test_manifest_line_removal_is_caught(tmp_path: Path):
     findings = base_ref_findings(repo, "main")
     messages = [message for _, message in findings.items]
     assert any(kept.name in m and "was removed" in m for m in messages), messages
+
+
+#: A manifest row that is neither a comment nor `<digest> <name>`: layer 1 reports it;
+#: layer 2 reads past it for the entries the manifest does declare.
+JUNK_ROW = "sha256:not-a-digest a-name.md trailing-field"
+
+
+@pytest.mark.parametrize("where, base_ref", [("historical", "topic"), ("live", "main")])
+def test_a_malformed_manifest_row_does_not_retire_the_historical_comparison(
+    tmp_path: Path, where: str, base_ref: str
+):
+    """Both layers read the manifest through one parser and keep their own policies (issue
+    #689). A malformed row is layer 1's to report; layer 2 still compares the valid entries
+    around it, whether the row sits in the committed (historical) manifest or only in the
+    working tree's. The valid entry this branch removed is a finding; the one it kept is not."""
+    repo, records_dir = git_repo_with_two_evidence_commits(tmp_path)
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
+
+    git("checkout", "-q", "-b", "topic", "main")  # both records, so two manifest entries
+    kept, removed = sorted(records_dir.glob("*.md"))
+    manifest = records_dir / "MANIFEST.sha256"
+    if where == "historical":
+        manifest.write_text(
+            manifest.read_text(encoding="utf-8") + JUNK_ROW + "\n", encoding="utf-8"
+        )
+        git("commit", "-qam", "manifest: a malformed row is committed")
+    live = [
+        line
+        for line in manifest.read_text(encoding="utf-8").splitlines()
+        if removed.name not in line
+    ]
+    if where == "live":
+        live.append(JUNK_ROW)
+    manifest.write_text("\n".join(live) + "\n", encoding="utf-8")
+
+    findings = base_ref_findings(repo, base_ref)
+    assert [message for _, message in findings.items] == [
+        f"flow/smoke-utmi_stub/records/MANIFEST.sha256: entry for {removed.name} present at "
+        f"merge-base({base_ref}, HEAD) was removed -- manifest lines are appended, never deleted"
+    ], f"the malformed row in the {where} manifest retired the comparison: {findings.items}"
 
 
 def test_unresolvable_base_ref_fails_rather_than_skipping(tmp_path: Path):
