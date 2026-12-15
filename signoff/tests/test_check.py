@@ -1750,6 +1750,7 @@ def test_an_item7_envelope_is_judged_on_the_bytes_it_hashed(tree, monkeypatch, c
             "mode_0", "unreadable", marks=pytest.mark.skipif(os.geteuid() == 0, reason="root reads a mode-0 file")
         ),
         ("malformed", "unreadable"),
+        ("utf8_bom", "unreadable"),
     ],
 )
 def test_an_item7_envelope_that_cannot_be_read_fails_on_its_diagnostic(tree, damage, expected):
@@ -1765,7 +1766,7 @@ def test_an_item7_envelope_that_cannot_be_read_fails_on_its_diagnostic(tree, dam
     elif damage == "mode_0":
         path.chmod(0)
     else:
-        path.write_text("{")
+        path.write_bytes(b"\xef\xbb\xbf{}" if damage == "utf8_bom" else b"{")
         for artifact in meta["provenance"]["artifacts"]:
             if artifact["path"] == rel:
                 artifact["content_hash"] = check.sha256_file(path)

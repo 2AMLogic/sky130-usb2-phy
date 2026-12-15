@@ -1162,7 +1162,7 @@ def _item7_envelope(root: Path, meta: dict, name: str, bad: list) -> dict | None
         bad.append(f"{rel} is not the envelope the record lists ({recorded}); recorded results are append-only")
         return None
     try:
-        return json.loads(data)
+        return json.loads(data.decode("utf-8"))
     except ValueError as exc:
         bad.append(f"{rel}: unreadable ({exc})")
         return None
