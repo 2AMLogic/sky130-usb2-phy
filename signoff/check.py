@@ -798,7 +798,9 @@ def _set_digest(members: dict[str, str]) -> str:
     return "sha256:" + hashlib.sha256(lines.encode()).hexdigest()
 
 
-def check_item2_digital(manifest: dict, root: Path | None = None) -> bool:
+def check_item2_digital(
+    manifest: dict, root: Path | None = None, records: dict[str, tuple[str, dict]] | None = None
+) -> bool:
     """The item-2 digital stream attestation still binds the tree.
 
     The cited envelope is produced by `klt signoff --attest 2 --input
@@ -816,9 +818,11 @@ def check_item2_digital(manifest: dict, root: Path | None = None) -> bool:
     wrote (`provenance.artifacts`): the flow record is the append-only
     evidence of the producing run, so a re-run that minted a new record and
     replaced layout/usb_utmi_top.gds fails here until the stream is
-    re-attested from a fresh regeneration.
+    re-attested from a fresh regeneration. `records` is a gate run's shared
+    `_latest_nominal_records` scan; a standalone call scans `root` itself.
     """
     root = root or REPO_ROOT
+    records = records if records is not None else _latest_nominal_records(root)
     inventory_rel, envelope_rel = ITEM2_DIGITAL
     refresh = (
         f"     With klt {GRADER_PACKAGE_VERSION} on PATH, re-attest after re-running "
@@ -923,7 +927,7 @@ def check_item2_digital(manifest: dict, root: Path | None = None) -> bool:
         )
         bad = True
     stream_hash = bound.get(ITEM2_DIGITAL_STREAM)
-    found = _latest_nominal_record(root, ITEM2_RECORD_KIND)
+    found = records.get(ITEM2_RECORD_KIND)
     if found is None:
         fail(
             f"{envelope_rel}: no {ITEM2_RECORD_KIND} record of "
@@ -997,7 +1001,9 @@ def _cited_files(cited) -> list[str]:
     return []
 
 
-def check_digital_native(manifest: dict, root: Path | None = None) -> bool:
+def check_digital_native(
+    manifest: dict, root: Path | None = None, records: dict[str, tuple[str, dict]] | None = None
+) -> bool:
     """The digital item 3, 4 and 11 citations still bind the committed tree.
 
     Each cited envelope must be the real top's own (never the stub's, never an
@@ -1010,12 +1016,14 @@ def check_digital_native(manifest: dict, root: Path | None = None) -> bool:
     envelope is read into one buffer: its digest is compared to the record's
     and the JSON every citation's pin is compared to is decoded off the same
     bytes. Item 5 (digital) may be cited only when the record's corner set is
-    eligible.
+    eligible. `records` is a gate run's shared `_latest_nominal_records` scan;
+    a standalone call scans `root` itself.
     """
     root = root or REPO_ROOT
+    records = records if records is not None else _latest_nominal_records(root)
     evidence = manifest["evidence"]
     bad = False
-    found = _latest_nominal_record(root, ITEM2_RECORD_KIND)
+    found = records.get(ITEM2_RECORD_KIND)
     if found is None:
         fail(f"digital citations: no {ITEM2_RECORD_KIND} record of {ITEM2_NOMINAL_CORNER} under {ITEM2_RECORDS}")
         return False
@@ -1137,17 +1145,29 @@ ITEM7_SDF = "layout/usb_utmi_top.sdf"
 ITEM7_SPEF = "layout/usb_utmi_top.spef"
 
 
-def _latest_nominal_record(root: Path, kind: str) -> tuple[str, dict] | None:
-    """The latest record of `kind` for the nominal corner under flow/utmi-top/records, or None."""
-    records = []
+def _latest_nominal_records(root: Path) -> dict[str, tuple[str, dict]]:
+    """The latest nominal-corner record of each kind under flow/utmi-top/records.
+
+    One scan reads every candidate's metadata once and keys the result by
+    `record_kind`, so the digital checks of one gate run share a single
+    selection (issue #624). Per kind the record with the greatest filename
+    stem wins, whatever order the glob yields. A record whose metadata cannot
+    be read or parsed is skipped, and one of another corner, of no string
+    kind, is ignored -- never selected for any consumer.
+    """
+    latest: dict[str, tuple[str, dict]] = {}
     for path in (root / ITEM7_RECORDS).glob(f"*-{ITEM7_NOMINAL_CORNER}.md"):
         try:
             meta = _record_meta(path)
         except (OSError, ValueError):
             continue
-        if meta.get("record_kind") == kind and meta.get("corner") == ITEM7_NOMINAL_CORNER:
-            records.append((path.stem, meta))
-    return sorted(records, key=lambda item: item[0])[-1] if records else None
+        kind = meta.get("record_kind")
+        if not isinstance(kind, str) or meta.get("corner") != ITEM7_NOMINAL_CORNER:
+            continue
+        found = latest.get(kind)
+        if found is None or path.stem > found[0]:
+            latest[kind] = (path.stem, meta)
+    return latest
 
 
 def _item7_artifact(meta: dict, name: str) -> str | None:
@@ -1191,7 +1211,9 @@ def _item7_envelope(root: Path, meta: dict, name: str, bad: list) -> dict | None
         return None
 
 
-def check_item7_digital(manifest: dict, root: Path | None = None) -> bool:
+def check_item7_digital(
+    manifest: dict, root: Path | None = None, records: dict[str, tuple[str, dict]] | None = None
+) -> bool:
     """The digital item 7 citation still binds the committed tree (issue #209).
 
     The citation must name the cited run of the latest `postlayout-verification`
@@ -1204,7 +1226,8 @@ def check_item7_digital(manifest: dict, root: Path | None = None) -> bool:
     digest must be the committed as-built netlist's), the SDF, the SPEF, and
     the GDS and DEF the extraction and the SDF-producing session consumed;
     and the layout inputs must still be the ones the latest `physical`
-    record wrote.
+    record wrote. `records` is a gate run's shared `_latest_nominal_records`
+    scan; a standalone call scans `root` itself.
     """
     root = root or REPO_ROOT
     refresh = (
@@ -1216,8 +1239,9 @@ def check_item7_digital(manifest: dict, root: Path | None = None) -> bool:
     cited = manifest["evidence"].get(ITEM7_DIGITAL_KEY)
     if not isinstance(cited, dict) or not isinstance(cited.get("file"), str):
         return True  # uncited is an honest statement, not rot
+    records = records if records is not None else _latest_nominal_records(root)
     bad: list[str] = []
-    found = _latest_nominal_record(root, ITEM7_RECORD_KIND)
+    found = records.get(ITEM7_RECORD_KIND)
     if found is None:
         fail(f"{ITEM7_DIGITAL_KEY}: no {ITEM7_RECORD_KIND} record of {ITEM7_NOMINAL_CORNER} under {ITEM7_RECORDS}\n{refresh}")
         return False
@@ -1316,7 +1340,7 @@ def check_item7_digital(manifest: dict, root: Path | None = None) -> bool:
         extract_input = ((extract.get("provenance") or {}).get("input") or {}).get("content_hash")
         if not (root / DIGITAL_STREAM).is_file() or sha256_file(root / DIGITAL_STREAM) != extract_input:
             bad.append("the parasitics were not extracted from the committed routed GDS")
-    physical = _latest_nominal_record(root, ITEM2_RECORD_KIND)
+    physical = records.get(ITEM2_RECORD_KIND)
     if physical is None:
         bad.append(f"no {ITEM2_RECORD_KIND} record of {ITEM7_NOMINAL_CORNER} names the layout's producing run")
     else:
@@ -2100,8 +2124,13 @@ def run_rehash_checks(manifest: dict) -> bool:
     """The stdlib re-hash checks -- the grader-free half of the gate.
 
     Shared by the default path and --pins-only so the two can never drift
-    into checking different things.
+    into checking different things. The nominal UTMI records are scanned once
+    up front and the selection is handed to the three digital checks that bind
+    to a producing run, so within one invocation they all judge the same
+    records (issue #624); nothing is kept between invocations, so a record
+    minted since the last run is seen by the next.
     """
+    records = _latest_nominal_records(REPO_ROOT)
     ok = check_generic_envelopes(manifest)
     ok = check_inventory_members() and ok
     ok = check_anchored_envelopes(manifest) and ok
@@ -2109,9 +2138,9 @@ def run_rehash_checks(manifest: dict) -> bool:
     ok = check_item6_analog(manifest) and ok
     ok = check_item5_analog(manifest) and ok
     ok = check_attested(manifest) and ok
-    ok = check_item2_digital(manifest) and ok
-    ok = check_digital_native(manifest) and ok
-    ok = check_item7_digital(manifest) and ok
+    ok = check_item2_digital(manifest, records=records) and ok
+    ok = check_digital_native(manifest, records=records) and ok
+    ok = check_item7_digital(manifest, records=records) and ok
     ok = check_native_citations(manifest) and ok
     return ok
 
