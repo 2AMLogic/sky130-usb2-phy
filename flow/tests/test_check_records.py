@@ -127,6 +127,24 @@ def write_meta(path: Path, meta: dict) -> None:
     path.write_text(rebuilt, encoding="utf-8")
 
 
+def write_meta_payload(path: Path, payload: str) -> None:
+    """Replace a record's `record-meta` JSON with a literal, object-shaped or not."""
+    text = path.read_text(encoding="utf-8")
+    start = text.index("<!-- record-meta") + len("<!-- record-meta")
+    end = text.index("-->", start)
+    path.write_text(text[:start] + "\n" + payload + "\n" + text[end:], encoding="utf-8")
+
+
+def run_cli(flow_dir: Path) -> subprocess.CompletedProcess[str]:
+    """Run the lint as a subprocess: its real exit code, report and stderr."""
+    return subprocess.run(
+        [sys.executable, str(FLOW_DIR / "check_records.py"), "--flow-dir", str(flow_dir), "--no-git"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
 def rebuild_manifest(records_dir: Path) -> None:
     """Re-stamp the manifest so a test isolates the condition it is testing."""
     lines = ["# test manifest"]
@@ -944,7 +962,8 @@ def test_corner_matrix_check_picks_up_new_schema_entry_without_second_registrati
     )
     findings = check_records.Findings()
     corners = json.loads((sandbox / "corners.json").read_text())
-    check_records.check_corner_requests_agree(sandbox, corners, findings)
+    documents = check_records.load_requests(sandbox, check_records.corner_request_names())
+    check_records.check_corner_requests_agree(documents, corners, findings)
     assert any(name in msg for _, msg in findings.items), findings.items
 
 
@@ -956,6 +975,100 @@ def test_corner_matrix_check_covers_real_top_request_in_smoke_only_run(sandbox: 
     code, findings = run_lint(sandbox, "--experiment", "smoke-utmi_stub")
     assert code == 1
     assert any(name in msg and "corner" in msg for _, msg in findings.items), findings.items
+
+
+def count_request_decodes(monkeypatch) -> list[str]:
+    """Wrap the request loader so a test sees every JSON decode it performs."""
+    decoded: list[str] = []
+    real = check_records.load_json
+
+    def counting(path: Path):
+        doc = real(path)
+        if path.name.startswith("request-"):
+            decoded.append(path.name)
+        return doc
+
+    monkeypatch.setattr(check_records, "load_json", counting)
+    return decoded
+
+
+def test_each_request_document_is_decoded_once_per_lint(sandbox: Path, monkeypatch):
+    """The schema pass and the corner pass read one parsed object, not two.
+
+    Three stub templates are named by both smoke's schema table and the
+    corner list, so each used to be decoded twice; the real-top STA template
+    is copied in so the corner-only path is covered too. Every present
+    request is decoded exactly once.
+    """
+    name = "request-sta-usb_utmi_top.json"
+    shutil.copy2(FLOW_DIR / name, sandbox / name)
+    decoded = count_request_decodes(monkeypatch)
+
+    code, findings = run_lint(sandbox)
+    assert code == 0, findings.items
+    present = sorted(p.name for p in sandbox.glob("request-*.json"))
+    assert len(present) == 7
+    assert sorted(decoded) == present, decoded
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("[]", "top level must be a JSON object"),
+        ("null", "top level must be a JSON object"),
+        ('{"pdk": null}', "missing required field `pdk.corner`"),
+        ('{"pdk": []}', "missing required field `pdk.corner`"),
+    ],
+)
+def test_malformed_active_request_is_a_finding_not_a_crash(
+    sandbox: Path, text: str, expected: str
+):
+    """The corner pass judges the same object the schema pass judged.
+
+    A request whose root or `pdk` block is not an object used to pass the
+    schema pass -- which recorded its findings -- and then abort the lint
+    with an uncaught `AttributeError` before any of them was printed.
+    """
+    name = "request-sta-utmi_stub.json"
+    (sandbox / name).write_text(text, encoding="utf-8")
+
+    code, findings = run_lint(sandbox)
+    assert code == 1
+    assert any(
+        check == "request" and name in msg and expected in msg
+        for check, msg in findings.items
+    ), findings.items
+
+
+def test_request_whose_corner_is_not_a_string_is_a_finding_not_a_crash(sandbox: Path):
+    """`pdk.corner` is looked up in a set of names; an unhashable value there
+    used to raise `TypeError` from the corner pass instead of being reported."""
+    name = "request-sta-utmi_stub.json"
+    doc = json.loads((sandbox / name).read_text(encoding="utf-8"))
+    doc["pdk"]["corner"] = ["tt_025C_1v80"]
+    (sandbox / name).write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+    code, findings = run_lint(sandbox)
+    assert code == 1
+    assert any(
+        check == "request" and name in msg and "committed matrix" in msg
+        for check, msg in findings.items
+    ), findings.items
+
+
+@pytest.mark.parametrize("text", ["[]", "null", '{"pdk": null}', '{"pdk": []}', "{not json"])
+def test_malformed_inactive_template_does_not_break_a_scoped_lint(sandbox: Path, text: str):
+    """Shape is the owning experiment's schema pass to judge.
+
+    In a smoke-only run the real-top templates are read for the corner and
+    library comparison alone; one with nothing to compare is skipped, the
+    same as one that is not valid JSON, rather than taking the lint down.
+    """
+    name = "request-sta-usb_utmi_top.json"
+    (sandbox / name).write_text(text, encoding="utf-8")
+
+    code, findings = run_lint(sandbox, "--experiment", "smoke-utmi_stub")
+    assert code == 0, findings.items
 
 
 def test_unvalidated_stray_request_file_fails(sandbox: Path):
@@ -1045,21 +1158,97 @@ def test_record_meta_round_trips_as_json():
         assert json.loads(json.dumps(meta)) == copy.deepcopy(meta)
 
 
-@pytest.mark.parametrize(("content", "expected"), [
-    ("<!-- record-meta\n{\"record_kind\": \"physical\"}\n-->\n", {"record_kind": "physical"}),
-    ("no record-meta block at all\n", None),
-    ("<!-- record-meta\n{\"record_kind\": \"physical\"}\n", None),
-    ("<!-- record-meta\n{not json}\n-->\n", None),
-    (b"\xff\xfe<!-- record-meta\n{}\n-->\n", None),
-    (None, None),
-], ids=["well-formed", "no-block", "unterminated", "invalid-json", "not-utf8", "missing"])
-def test_a_cited_record_that_cannot_be_read_or_parsed_is_none(tmp_path: Path, content, expected):
+# --------------------------------------------------------------------------
+# Issue #692: a record-meta block whose JSON root is not an object
+#
+# `[]`, `null`, a string, a number and a boolean all parse, so without a
+# root-shape guard at the decode site they flowed into the record checks,
+# which index into them -- and the lint died with a traceback after the
+# earlier passes had already recorded their findings, before the report
+# printed. `null` was worse: it took the `meta is None` skip and the record
+# passed unexamined. Each shape must be a `record-meta` finding like any
+# other malformed block.
+# --------------------------------------------------------------------------
+NON_OBJECT_ROOTS = [
+    ("[]", "list"),
+    ("null", "NoneType"),
+    ('"text"', "str"),
+    ("1", "int"),
+    ("true", "bool"),
+]
+ROOT_SHAPES = ["array", "null", "string", "number", "boolean"]
+
+
+@pytest.mark.parametrize(("payload", "python_type"), NON_OBJECT_ROOTS, ids=ROOT_SHAPES)
+def test_record_meta_root_that_is_not_an_object_is_a_finding(
+    sandbox: Path, payload: str, python_type: str
+):
+    """One `record-meta` finding naming the record, and nothing else: the
+    manifest is re-stamped so the append-only check stays quiet and a
+    stray finding from another check -- or a crash inside one -- shows."""
+    target = standing_record(sandbox)
+    write_meta_payload(target, payload)
+    rebuild_manifest(target.parent)
+
+    code, findings = run_lint(sandbox)
+
+    assert code == 1
+    assert findings.items == [
+        ("record-meta", f"{target.name}: record-meta must be a JSON object, not {python_type}")
+    ]
+
+
+@pytest.mark.parametrize(("payload", "python_type"), NON_OBJECT_ROOTS, ids=ROOT_SHAPES)
+def test_record_meta_root_that_is_not_an_object_exits_1_without_a_traceback(
+    sandbox: Path, payload: str, python_type: str
+):
+    """The CLI: exit 1 for the finding, the report on stdout, nothing on stderr."""
+    target = standing_record(sandbox)
+    write_meta_payload(target, payload)
+    rebuild_manifest(target.parent)
+
+    result = run_cli(sandbox)
+
+    assert result.returncode == 1, result.stderr
+    assert "Traceback" not in result.stderr, result.stderr
+    assert "FAIL -- 1 finding(s):" in result.stdout, result.stdout
+    expected = f"[record-meta]  {target.name}: record-meta must be a JSON object, not {python_type}"
+    assert expected in result.stdout, result.stdout
+
+
+@pytest.mark.parametrize(("content", "finding"), [
+    ("no block at all\n", "no `<!-- record-meta ... -->` block"),
+    ("<!-- record-meta\n{}\n", "unterminated `<!-- record-meta` block"),
+    ("<!-- record-meta\n[]\n-->\n", "record-meta must be a JSON object, not list"),
+    ("<!-- record-meta\nnull\n-->\n", "record-meta must be a JSON object, not NoneType"),
+], ids=["no-block", "unterminated", "array", "null"])
+def test_malformed_record_meta_is_one_finding_and_none(tmp_path: Path, content: str, finding: str):
+    """Each malformed shape is reported once, at the decode site, and nothing is returned."""
     path = tmp_path / "cited.md"
-    if isinstance(content, bytes):
-        path.write_bytes(content)
-    elif content is not None:
-        path.write_text(content, encoding="utf-8")
-    assert check_records.load_cited_record(path) == expected
+    findings = check_records.Findings()
+
+    assert check_records.extract_record_meta(content, path, findings) is None
+    assert findings.items == [("record-meta", f"{path.name}: {finding}")]
+
+
+def test_invalid_json_record_meta_keeps_its_finding(tmp_path: Path):
+    path = tmp_path / "cited.md"
+    findings = check_records.Findings()
+
+    assert check_records.extract_record_meta("<!-- record-meta\n{not json}\n-->\n", path, findings) is None
+    [(check, message)] = findings.items
+    assert check == "record-meta"
+    assert message.startswith(f"{path.name}: record-meta is not valid JSON: ")
+
+
+def test_empty_object_record_meta_stays_on_the_field_validation_path(sandbox: Path):
+    """`{}` is a well-formed root: the field checks own it, not the root-shape guard."""
+    target = standing_record(sandbox)
+    code, findings = edit_and_lint(sandbox, target, {})
+
+    assert code == 1
+    assert "record-meta" not in checks_in(findings), findings.items
+    assert "required-field" in checks_in(findings), findings.items
 
 
 # --------------------------------------------------------------------------
@@ -1672,18 +1861,65 @@ def test_analog_undecidable_frozen_erc_envelope_fails_lint(analog_sandbox: Path,
     erc_copy["erc_coverage"]["inapplicable"] = [
         {"id": "erc.supply_short", "reason": "substrate_isolation_undecidable", "missing": ["--deck"]}
     ]
-    orig_load = check_records.load_artifact
+    orig_load = check_records.load_report
 
-    def fake_load(record_meta, artifact_name):
+    def fake_load(record_meta, artifact_name, kept):
         if artifact_name == "erc-supply-report.json":
             return erc_copy
-        return orig_load(record_meta, artifact_name)
+        return orig_load(record_meta, artifact_name, kept)
 
-    monkeypatch.setattr(check_records, "load_artifact", fake_load)
+    monkeypatch.setattr(check_records, "load_report", fake_load)
     findings = check_records.Findings()
     check_records.check_analog_layout(meta, path, findings, superseded=set())
     assert "analog-layout" in checks_in(findings)
     assert any("did not decide substrate isolation" in msg for _, msg in findings.items), findings.items
+
+
+@pytest.mark.parametrize(("report", "dotted", "edited"), [
+    ("erc-supply-report.json", ("stages", "erc", "erc_status"), "second read"),
+    ("lvs-curated-report.json", ("stages", "lvs_curated", "power_connectivity"), {
+        "status": "match", "reason": None}),
+])
+def test_analog_report_is_read_once_for_provenance_and_verdict(
+    analog_sandbox: Path, monkeypatch: pytest.MonkeyPatch, report, dotted, edited
+):
+    """One open per compared analog report: its provenance digest and the JSON
+    the post-cutoff comparison uses come from the same bytes (issue #699).
+
+    A second open would serve a report agreeing with the edited record, so the
+    lint flags the disagreement only if the comparison reuses the bytes the
+    digest was taken from.
+    """
+    path = sorted((analog_sandbox / ANALOG_EXPERIMENT / "records").glob("*.md"))[-1]
+    meta = read_meta(path)
+    target = check_records.REPO_ROOT / check_records.artifact_entry(meta, report)["path"]
+    agreeing = json.loads(target.read_text(encoding="utf-8"))
+    agreeing[dotted[-1]] = edited
+    node = meta
+    for part in dotted[:-1]:
+        node = node[part]
+    node[dotted[-1]] = edited
+    real_open = Path.open
+    opens: list[Path] = []
+
+    def open_then_agree(self: Path, *args, **kwargs):
+        if self != target:
+            return real_open(self, *args, **kwargs)
+        opens.append(self)
+        if len(opens) == 1:
+            return real_open(self, *args, **kwargs)
+        data = json.dumps(agreeing).encode("utf-8")
+        if "b" in (args[0] if args else kwargs.get("mode", "r")):
+            return io.BytesIO(data)
+        return io.TextIOWrapper(io.BytesIO(data), encoding="utf-8")
+
+    monkeypatch.setattr(Path, "open", open_then_agree)
+    findings = check_records.Findings()
+    check_records.check_analog_layout(meta, path, findings, superseded=set())
+    messages = findings_msg(findings, "analog-layout")
+    assert len(opens) == 1, f"the lint opened {report} {len(opens)} time(s)"
+    assert not any("has changed since this record" in msg for msg in messages), messages
+    assert any(".".join(dotted) in msg and report in msg for msg in messages), messages
 
 
 # --------------------------------------------------------------------------
@@ -2139,9 +2375,17 @@ UTMI_TOP_REQUESTS = (
 )
 
 
+def utmi_top_sandbox(sandbox: Path, kinds: set[str]) -> Path:
+    """The `sandbox` plus the `utmi-top` requests and the committed records of `kinds`."""
+    for name in UTMI_TOP_REQUESTS:
+        shutil.copy2(FLOW_DIR / name, sandbox / name)
+    copy_utmi_top_records(sandbox, kinds=kinds)
+    return sandbox
+
+
 @pytest.fixture
 def phys_sandbox(sandbox: Path) -> Path:
-    """The `sandbox` plus every committed `utmi-top` record and request.
+    """The `sandbox` plus the `utmi-top` synthesis-only and physical records and requests.
 
     A physical record cites envelopes and `layout/` copies under the real repo
     root, and the lint reads them from there (`check_hashed_entries`,
@@ -2149,10 +2393,7 @@ def phys_sandbox(sandbox: Path) -> Path:
     only; a test that wants a different envelope edits the RECORD, which is
     exactly the fabrication the lint must catch.
     """
-    for name in UTMI_TOP_REQUESTS:
-        shutil.copy2(FLOW_DIR / name, sandbox / name)
-    copy_utmi_top_records(sandbox, kinds={"synthesis-only", "physical"})
-    return sandbox
+    return utmi_top_sandbox(sandbox, kinds={"synthesis-only", "physical"})
 
 
 def physical_records(sandbox: Path) -> list[Path]:
@@ -2201,7 +2442,12 @@ def test_only_superseded_shared_outputs_can_change(kind, shared, per_run, check,
         check_records.artifact_entry(meta, filename)["content_hash"] = "sha256:" + "0" * 64
 
     findings = check_records.Findings()
-    check(meta, path, findings, is_superseded=superseded)
+    lookup = (
+        {"by_filename": {p.name: read_meta(p) for p in path.parent.glob("*.md")}}
+        if check is check_records.check_postlayout
+        else {}
+    )
+    check(meta, path, findings, is_superseded=superseded, **lookup)
     mismatches = [msg for _, msg in findings.items if "has changed since this record" in msg]
     assert any(per_run in msg for msg in mismatches)
     assert any(shared in msg for msg in mismatches) == (not superseded)
@@ -2290,6 +2536,30 @@ def test_physical_timing_number_differing_from_the_envelope_fails(phys_sandbox: 
         assert findings_msg(mutate_phys(phys_sandbox, set_value), "physical"), dotted
 
 
+def second_open_serves(monkeypatch: pytest.MonkeyPatch, target: Path, agreeing: dict) -> list[Path]:
+    """Make every open of `target` after the first serve `agreeing` as JSON.
+
+    Returns the list of opens of `target` seen so far, so a test can assert how
+    many there were. Any other path opens normally.
+    """
+    real_open = Path.open
+    opens: list[Path] = []
+
+    def open_then_agree(self: Path, *args, **kwargs):
+        if self != target:
+            return real_open(self, *args, **kwargs)
+        opens.append(self)
+        if len(opens) == 1:
+            return real_open(self, *args, **kwargs)
+        data = json.dumps(agreeing).encode("utf-8")
+        if "b" in (args[0] if args else kwargs.get("mode", "r")):
+            return io.BytesIO(data)
+        return io.TextIOWrapper(io.BytesIO(data), encoding="utf-8")
+
+    monkeypatch.setattr(Path, "open", open_then_agree)
+    return opens
+
+
 @pytest.mark.parametrize(("report", "dotted", "edited"), [
     ("sta-report.json", ("timing", "worst_slack_ns"), 99.0),
     ("place-and-route-report.json", ("stages", "place_and_route", "status"), "second read"),
@@ -2316,21 +2586,7 @@ def test_physical_report_is_read_once_for_provenance_and_verdict(
     for part in dotted[:-1]:
         node = node[part]
     node[dotted[-1]] = edited
-    real_open = Path.open
-    opens: list[Path] = []
-
-    def open_then_agree(self: Path, *args, **kwargs):
-        if self != target:
-            return real_open(self, *args, **kwargs)
-        opens.append(self)
-        if len(opens) == 1:
-            return real_open(self, *args, **kwargs)
-        data = json.dumps(agreeing).encode("utf-8")
-        if "b" in (args[0] if args else kwargs.get("mode", "r")):
-            return io.BytesIO(data)
-        return io.TextIOWrapper(io.BytesIO(data), encoding="utf-8")
-
-    monkeypatch.setattr(Path, "open", open_then_agree)
+    opens = second_open_serves(monkeypatch, target, agreeing)
     findings = check_records.Findings()
     check_records.check_physical(meta, path, findings)
     messages = findings_msg(findings, "physical")
@@ -2358,6 +2614,82 @@ def test_superseded_nominal_record_skips_only_the_replaced_erc_report(superseded
         not superseded)
     assert any("stages.erc.erc_status is" in msg for msg in messages) == (not superseded)
     assert any("stages.drc.violation_count differs from drc-report.json" in msg for msg in messages)
+
+
+@pytest.mark.parametrize(("report", "dotted"), [
+    ("extract-parasitics-report.json", ("stages", "parasitics_extract", "status")),
+    ("sta-sdf-report.json", ("stages", "sta_sdf", "status")),
+    ("functional-verification-report.json", ("stages", "functional_verification", "status")),
+    ("functional-verification-full-suite-report.json", ("stages", "functional_verification_full_suite", "status")),
+])
+def test_postlayout_envelope_is_read_once_for_provenance_and_verdict(
+    monkeypatch: pytest.MonkeyPatch, report, dotted
+):
+    """Every citation and the verdict use the first envelope read (issue #686).
+
+    A second open would serve an envelope agreeing with the edited record, so
+    the lint flags the disagreement only if the comparison reuses the bytes the
+    digest was taken from.
+    """
+    records = (FLOW_DIR / "utmi-top" / "records").glob(f"*-{check_records.NOMINAL_CORNER}.md")
+    path = max(p for p in records if read_meta(p).get("record_kind") == "postlayout-verification")
+    meta = read_meta(path)
+    entry = check_records.artifact_entry(meta, report)
+    wrong_hash = "sha256:" + "0" * 64
+    meta["provenance"]["artifacts"].extend([entry.copy(), {**entry, "content_hash": wrong_hash}])
+    target = check_records.REPO_ROOT / entry["path"]
+    agreeing = json.loads(target.read_text(encoding="utf-8"))
+    agreeing[dotted[-1]] = edited = "second read"
+    node = meta
+    for part in dotted[:-1]:
+        node = node[part]
+    node[dotted[-1]] = edited
+    opens = second_open_serves(monkeypatch, target, agreeing)
+    findings = check_records.Findings()
+    by_filename = {p.name: read_meta(p) for p in path.parent.glob("*.md")}
+    check_records.check_postlayout(meta, path, findings, by_filename=by_filename)
+    messages = findings_msg(findings, "postlayout")
+    assert len(opens) == 1, f"the lint opened {report} {len(opens)} time(s)"
+    mismatches = [msg for msg in messages if "has changed since this record" in msg]
+    assert len(mismatches) == 1, mismatches
+    assert entry["path"] in mismatches[0]
+    assert f"recorded {wrong_hash}, now {entry['content_hash']}" in mismatches[0]
+    assert any(".".join(dotted) in msg and f"is {edited!r}" in msg for msg in messages), messages
+
+
+@pytest.mark.parametrize(("report", "unreadable"), [
+    ("extract-parasitics-report.json", "extract-parasitics-report.json is missing or unreadable"),
+    ("sta-sdf-report.json", "sta-sdf-report.json is missing or unreadable"),
+    ("functional-verification-report.json",
+     "the stages.functional_verification envelope is missing or unreadable"),
+    ("functional-verification-full-suite-report.json",
+     "the stages.functional_verification_full_suite envelope is missing or unreadable"),
+])
+def test_postlayout_unreadable_envelope_is_still_a_finding(
+    monkeypatch: pytest.MonkeyPatch, report, unreadable
+):
+    """An envelope whose digested bytes are not JSON is reported as unreadable,
+    not as a hash mismatch and not as a crash (issue #686)."""
+    records = (FLOW_DIR / "utmi-top" / "records").glob(f"*-{check_records.NOMINAL_CORNER}.md")
+    path = max(p for p in records if read_meta(p).get("record_kind") == "postlayout-verification")
+    meta = read_meta(path)
+    entry = check_records.artifact_entry(meta, report)
+    target = check_records.REPO_ROOT / entry["path"]
+    entry["content_hash"] = sha256_bytes(b"not json")
+    real_open = Path.open
+
+    def serve_unreadable(self: Path, *args, **kwargs):
+        if self != target:
+            return real_open(self, *args, **kwargs)
+        return io.BytesIO(b"not json")
+
+    monkeypatch.setattr(Path, "open", serve_unreadable)
+    findings = check_records.Findings()
+    by_filename = {p.name: read_meta(p) for p in path.parent.glob("*.md")}
+    check_records.check_postlayout(meta, path, findings, by_filename=by_filename)
+    messages = findings_msg(findings, "postlayout")
+    assert f"{path.name}: {unreadable}" in messages, messages
+    assert not any("has changed since this record" in msg for msg in messages), messages
 
 
 def test_physical_falsely_passing_unconstrained_timing_fails(phys_sandbox: Path):
@@ -2624,6 +2956,155 @@ def test_synthesis_and_physical_tips_of_one_corner_do_not_fork():
 
 
 # --------------------------------------------------------------------------
+# Post-layout citations of the physical record (issue #696)
+#
+# `check_postlayout` resolves `design.netlist.physical_record` from the
+# records the scan parsed for the experiment being linted, keyed by filename.
+# It opens no second copy of the cited file, so a lint of an alternate flow
+# directory whose cited record is malformed fails every record that cites it
+# even while the checkout's own copy stays valid.
+# --------------------------------------------------------------------------
+@pytest.fixture
+def postlayout_sandbox(sandbox: Path) -> Path:
+    """The `sandbox` plus every committed `utmi-top` record and request.
+
+    The post-layout records cite the physical records beside them and, like
+    those, envelopes and `layout/` copies under the real repo root, which the
+    lint reads from there; the sandbox carries the records and their manifest
+    only.
+    """
+    return utmi_top_sandbox(sandbox, kinds={"synthesis-only", "physical", "postlayout-verification"})
+
+
+def postlayout_citations(records: Path) -> dict[str, str]:
+    """Each post-layout record in `records`, by filename, and the physical record it cites."""
+    return {
+        p.name: read_meta(p)["design"]["netlist"]["physical_record"]
+        for p in sorted(records.glob("*.md"))
+        if read_meta(p).get("record_kind") == "postlayout-verification"
+    }
+
+
+def newest_cited_physical_record(records: Path) -> tuple[str, list[str]]:
+    """The newest physical record any post-layout record cites, and the records citing it."""
+    citations = postlayout_citations(records)
+    physical_id = max(citations.values())
+    affected = [name for name, cited in citations.items() if cited == physical_id]
+    assert affected, citations
+    return physical_id, affected
+
+
+def failed_citation(name: str, physical_id: str) -> str:
+    return (
+        f"{name}: design.netlist.physical_record {physical_id!r} is not a committed physical record -- "
+        "the post-layout verification must name the run that produced the layout"
+    )
+
+
+def test_committed_postlayout_records_pass_the_lint(postlayout_sandbox: Path):
+    code, findings = run_lint(postlayout_sandbox)
+    assert code == 0, findings.items
+
+
+@pytest.mark.parametrize(("content", "diagnostic"), [
+    ("no record-meta block at all\n", "no `<!-- record-meta ... -->` block"),
+    ("<!-- record-meta\n{\"record_kind\": \"physical\"}\n", "unterminated `<!-- record-meta` block"),
+    ("<!-- record-meta\n{not json}\n-->\n", "record-meta is not valid JSON"),
+    ("<!-- record-meta\n[]\n-->\n", "record-meta must be a JSON object, not list"),
+], ids=["no-block", "unterminated", "invalid-json", "not-an-object"])
+def test_a_cited_physical_record_the_scan_cannot_parse_fails_every_record_that_cites_it(
+    postlayout_sandbox: Path, content: str, diagnostic: str
+):
+    """The citation is resolved from the records the scan linted, never from the checkout.
+
+    The sandbox is an alternate `--flow-dir`; the checkout's copy of the cited
+    record stays valid, which is what a second read would have found. The scan
+    reports the cited record's own format error and, on each post-layout record
+    naming it, the failed citation.
+    """
+    records = postlayout_sandbox / "utmi-top" / "records"
+    physical_id, affected = newest_cited_physical_record(records)
+    cited = records / f"{physical_id}.md"
+    cited.write_text(content, encoding="utf-8")
+    assert read_meta(FLOW_DIR / "utmi-top" / "records" / cited.name)["record_kind"] == "physical"
+
+    code, findings = run_lint(postlayout_sandbox, "--experiment", "utmi-top")
+    assert code == 1
+    assert any(
+        tag == "record-meta" and msg.startswith(f"{cited.name}: {diagnostic}")
+        for tag, msg in findings.items
+    ), findings.items
+    assert sorted(findings_msg(findings, "postlayout")) == sorted(
+        failed_citation(name, physical_id) for name in affected
+    ), findings.items
+
+
+def test_a_cited_physical_record_absent_from_the_linted_directory_fails_its_citations(
+    postlayout_sandbox: Path,
+):
+    """A cited record missing from the linted directory is a failed citation, not a reason to look elsewhere."""
+    records = postlayout_sandbox / "utmi-top" / "records"
+    physical_id, affected = newest_cited_physical_record(records)
+    (records / f"{physical_id}.md").unlink()
+
+    code, findings = run_lint(postlayout_sandbox, "--experiment", "utmi-top")
+    assert code == 1
+    assert any(
+        tag == "append-only" and msg.startswith(f"{physical_id}.md is listed in MANIFEST.sha256 but is not on disk")
+        for tag, msg in findings.items
+    ), findings.items
+    assert sorted(findings_msg(findings, "postlayout")) == sorted(
+        failed_citation(name, physical_id) for name in affected
+    ), findings.items
+
+
+def test_a_cited_physical_record_that_wrote_another_layout_fails_its_citations(
+    postlayout_sandbox: Path,
+):
+    """The artifact-hash comparison reads the cited record the scan linted, not the checkout's copy."""
+    records = postlayout_sandbox / "utmi-top" / "records"
+    physical_id, affected = newest_cited_physical_record(records)
+    recorded = {name: read_meta(records / name)["design"]["layout"]["gds"]["sha256"] for name in affected}
+    bogus = "sha256:" + "0" * 64
+    cited = records / f"{physical_id}.md"
+    meta = read_meta(cited)
+    check_records.artifact_entry(meta, "usb_utmi_top.gds")["content_hash"] = bogus
+    write_meta(cited, meta)
+    rebuild_manifest(records)
+    checkout_copy = read_meta(FLOW_DIR / "utmi-top" / "records" / cited.name)
+    assert check_records.artifact_entry(checkout_copy, "usb_utmi_top.gds")["content_hash"] in recorded.values()
+
+    code, findings = run_lint(postlayout_sandbox, "--experiment", "utmi-top")
+    assert code == 1
+    assert sorted(findings_msg(findings, "postlayout")) == sorted(
+        f"{name}: layout/usb_utmi_top.gds hashes to {recorded[name]} but physical record {physical_id} "
+        f"wrote {bogus} -- this run verified a layout that record did not produce"
+        for name in affected
+    ), findings.items
+
+
+@pytest.mark.parametrize("pick", [
+    lambda records: next(
+        p.stem for p in sorted(records.glob("*.md")) if read_meta(p).get("record_kind") == "synthesis-only"
+    ),
+    lambda records: "20990101-000000-deadbee-tt_025C_1v80",
+], ids=["synthesis-only-record", "no-such-record"])
+def test_a_postlayout_record_citing_anything_but_a_physical_record_fails(
+    postlayout_sandbox: Path, pick
+):
+    """The lookup keeps the physical-kind check: a committed record of another kind is no citation."""
+    records = postlayout_sandbox / "utmi-top" / "records"
+    path = records / max(postlayout_citations(records))
+    meta = read_meta(path)
+    cited = pick(records)
+    meta["design"]["netlist"]["physical_record"] = cited
+
+    code, findings = edit_and_lint(postlayout_sandbox, path, meta)
+    assert code == 1
+    assert findings_msg(findings, "postlayout") == [failed_citation(path.name, cited)]
+
+
+# --------------------------------------------------------------------------
 # Issue #693: a nested record-meta block of the wrong shape
 #
 # The decode site guards the block's root (issue #692); the blocks inside it
@@ -2870,32 +3351,26 @@ def test_every_measured_site_is_a_finding_not_a_crash(
 
 
 def test_a_cited_record_with_a_wrong_shaped_block_is_read_as_absent_not_a_crash(monkeypatch):
-    """`load_cited_record` re-reads a record from disk, outside the main scan's pass.
+    """A citation resolves the cited record from the scan's parsed metadata.
 
-    The citation must see the same absent block the scan hands the checks;
-    the wrong shape itself stays the cited record's own finding, reported by
-    the scan like any format error.
+    `by_filename` is built after the shape pass, so a post-layout record
+    citing a physical record whose `provenance.artifacts` is wrong-shaped
+    reads the same absent block the physical record's own checks do, and the
+    wrong shape is reported once, on the cited record.
     """
     citing = newest_record(FLOW_DIR, POSTLAYOUT)
     physical_id = read_meta(citing)["design"]["netlist"]["physical_record"]
-    cited_path = FLOW_DIR / "utmi-top" / "records" / f"{physical_id}.md"
-    cited = read_meta(cited_path)
-    cited["provenance"]["artifacts"] = 1
-    extract = check_records.extract_record_meta
-    monkeypatch.setattr(
-        check_records,
-        "extract_record_meta",
-        lambda text, path, findings: (
-            copy.deepcopy(cited) if path == cited_path else extract(text, path, findings)
-        ),
-    )
-    findings = check_records.Findings()
+    cited = FLOW_DIR / "utmi-top" / "records" / f"{physical_id}.md"
+    meta = read_meta(cited)
+    meta["provenance"]["artifacts"] = 1
 
-    check_records.check_postlayout(read_meta(citing), citing, findings)
+    findings = lint_with_record(monkeypatch, cited, meta)
 
-    assert "record-shape" not in checks_in(findings)
+    assert shape_findings(findings, cited) == [
+        f"{cited.name}: provenance.artifacts must be an array, not a number"
+    ]
     assert any(
-        tag == "postlayout" and "but physical record" in message and "wrote None" in message
+        tag == "postlayout" and message.startswith(f"{citing.name}: ") and "wrote None" in message
         for tag, message in findings.items
     ), findings.items
 

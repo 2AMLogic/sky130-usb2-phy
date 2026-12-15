@@ -61,6 +61,8 @@ import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Iterable
+from dataclasses import dataclass
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -664,10 +666,12 @@ def check_hashed_entries(
     A path in `keep` is read once, whole, when `kept` is given: its digest is
     taken from those bytes and they are handed back as `kept[path]`, so a
     caller that also parses the file compares the very bytes it just verified
-    (issue #652). Every other file keeps streaming through `sha256_file`.
+    (issues #652 and #686). Each citation of that path is checked against the
+    same digest. Every other file keeps streaming through `sha256_file`.
     """
     noun = {"inputs": "input", "artifacts": "artifact"}[field]
     replaced = set()
+    retained_digests: dict[str, str] = {}
     for entry in entries:
         if not isinstance(entry, dict) or "path" not in entry or "content_hash" not in entry:
             findings.add(
@@ -678,16 +682,19 @@ def check_hashed_entries(
             continue
         rel = entry["path"]
         target = REPO_ROOT / rel
-        if not target.exists():
+        if rel in retained_digests:
+            actual = retained_digests[rel]
+        elif not target.exists():
             findings.add(
                 tag,
                 f"{record_name}: provenance {noun} {rel} no longer exists -- "
                 "the record cites a file that is gone",
             )
             continue
-        if kept is not None and str(rel) in (keep or ()) and str(rel) not in kept:
+        elif kept is not None and str(rel) in (keep or ()):
             kept[str(rel)] = data = target.read_bytes()
             actual = "sha256:" + hashlib.sha256(data).hexdigest()
+            retained_digests[rel] = actual
         else:
             actual = sha256_file(target)
         if actual != entry["content_hash"]:
@@ -726,7 +733,14 @@ def load_json_bytes(data: bytes):
 
 
 def extract_record_meta(text: str, path: Path, findings: Findings):
-    """Pull the `<!-- record-meta ... -->` JSON block out of a record."""
+    """Pull the `<!-- record-meta ... -->` JSON block out of a record.
+
+    Returns `None` -- after recording one `record-meta` finding -- when the
+    block is missing, unterminated, not valid JSON, or not a JSON object.
+    The root shape is checked here because every consumer indexes into the
+    metadata: `[]`, `null` or a scalar parses, and would otherwise reach the
+    record checks and crash the lint before its report prints.
+    """
     start = text.find("<!-- record-meta")
     if start == -1:
         findings.add("record-meta", f"{path.name}: no `<!-- record-meta ... -->` block")
@@ -737,10 +751,17 @@ def extract_record_meta(text: str, path: Path, findings: Findings):
         return None
     blob = text[start + len("<!-- record-meta") : end]
     try:
-        return json.loads(blob)
+        meta = json.loads(blob)
     except ValueError as exc:
         findings.add("record-meta", f"{path.name}: record-meta is not valid JSON: {exc}")
         return None
+    if not isinstance(meta, dict):
+        findings.add(
+            "record-meta",
+            f"{path.name}: record-meta must be a JSON object, not {type(meta).__name__}",
+        )
+        return None
+    return meta
 
 
 def read_record(path: Path) -> tuple[str, str]:
@@ -755,25 +776,6 @@ def read_record(path: Path) -> tuple[str, str]:
     with io.TextIOWrapper(io.BytesIO(data), encoding="utf-8") as handle:
         text = handle.read()
     return text, "sha256:" + hashlib.sha256(data).hexdigest()
-
-
-def load_cited_record(path: Path):
-    """Parse the record a citation names, or `None` if it is unreadable or malformed.
-
-    The parser's own diagnostic goes to a throwaway `Findings`: the citing
-    record reports the failed citation under its own check, and the main scan,
-    which lints the cited record like any other, reports the format error on
-    the cited record itself. A block of the wrong shape inside is handled the
-    same way -- dropped here unreported, and reported on the cited record by
-    the main scan -- so the citation reads the same absent block the checks do.
-    """
-    try:
-        text = path.read_text(encoding="utf-8")
-    except (OSError, ValueError):
-        return None
-    meta = extract_record_meta(text, path, Findings())
-    check_meta_shapes(meta, path, Findings())
-    return meta
 
 
 # --------------------------------------------------------------------------
@@ -923,11 +925,12 @@ def _shape_problem(value, expected: str) -> str | None:
 def check_meta_shapes(meta: dict, path: Path, findings: Findings) -> None:
     """Drop every wrong-shaped `META_SHAPES` block in a record, reporting each one.
 
-    Runs over a record's decoded metadata before any check reads it: once in
-    the main scan, and again unreported on a cited record, which the main
-    scan reports like any other. Afterwards a table path is either absent or
-    has the shape the checks assume. The root is not this pass's to report --
-    a metadata block that did not decode to an object is the decode site's.
+    Runs over a record's decoded metadata before any check reads it, so the
+    cross-record checks and the `by_filename` citation lookup, which are built
+    from the same metadata, see the same absent block the record's own checks
+    do. Afterwards a table path is either absent or has the shape the checks
+    assume. The root is not this pass's to report -- a metadata block that
+    did not decode to an object is the decode site's.
     """
     if not isinstance(meta, dict):
         return
@@ -940,8 +943,6 @@ def check_meta_shapes(meta: dict, path: Path, findings: Findings) -> None:
             if problem:
                 findings.add("record-shape", f"{path.name}: {label} {problem}")
                 del holder[key]
-
-
 # --------------------------------------------------------------------------
 # Condition 1 -- required fields
 # --------------------------------------------------------------------------
@@ -1953,6 +1954,9 @@ ANALOG_REPORT_NAMES = (
     "lvs-report.json",
     "erc-supply-report.json",
 )
+# The reports the post-cutoff comparisons read; each is read once per record
+# so its provenance digest and its compared JSON share one open (issue #699).
+ANALOG_REPORTS = ("erc-supply-report.json", "lvs-curated-report.json")
 VALID_ANALOG_POWER_STATUSES = {"match", "mismatch", "unchecked"}
 
 
@@ -1961,7 +1965,7 @@ def _is_count(value) -> bool:
 
 
 def _check_analog_erc_substrate_isolation(
-    meta: dict, path: Path, hashed: dict[str, str], findings: Findings
+    meta: dict, path: Path, hashed: dict[str, str], findings: Findings, kept: dict[str, bytes]
 ) -> None:
     name = path.name
     tag = "analog-layout"
@@ -2043,7 +2047,7 @@ def _check_analog_erc_substrate_isolation(
                     f"a nonnegative number (got {area!r})",
                 )
 
-    report = load_artifact(meta, "erc-supply-report.json")
+    report = load_report(meta, "erc-supply-report.json", kept)
     if report is None:
         findings.add(tag, f"{name}: erc-supply-report.json is not a readable cited artifact")
         return
@@ -2093,7 +2097,9 @@ def _check_analog_erc_substrate_isolation(
             )
 
 
-def _check_analog_curated_lvs_supply(meta: dict, path: Path, findings: Findings) -> None:
+def _check_analog_curated_lvs_supply(
+    meta: dict, path: Path, findings: Findings, kept: dict[str, bytes]
+) -> None:
     name = path.name
     tag = "analog-layout"
     stages = meta.get("stages") or {}
@@ -2112,7 +2118,7 @@ def _check_analog_curated_lvs_supply(meta: dict, path: Path, findings: Findings)
         )
     elif power["status"] == "unchecked" and not str(power.get("reason", "")).strip():
         findings.add(tag, f"{name}: stages.lvs_curated.power_connectivity is 'unchecked' with no reason")
-    report = load_artifact(meta, "lvs-curated-report.json")
+    report = load_report(meta, "lvs-curated-report.json", kept)
     if report is None:
         findings.add(tag, f"{name}: lvs-curated-report.json is not a readable cited artifact")
         return
@@ -2297,10 +2303,6 @@ def check_analog_layout(
                 f"{name}: stages.erc.status is {erc.get('status')!r} with no status_note saying why "
                 "it is not 'clean'",
             )
-        record_id = str(meta.get("record_id") or "")
-        if record_id > ANALOG_SUBSTRATE_ISOLATION_CUTOFF:
-            _check_analog_erc_substrate_isolation(meta, path, hashed, findings)
-            _check_analog_curated_lvs_supply(meta, path, findings)
 
     # 9f. the decks and device models came from the pinned PDK revision (#151).
     pdk = meta.get("provenance", {}).get("pdk")
@@ -2319,8 +2321,13 @@ def check_analog_layout(
                 "accepts for this record's date (the decks and models must match the pinned PDK)",
             )
 
-    # 9g. every report from this run has a frozen, hash-anchored copy.
+    # 9g. every report from this run has a frozen, hash-anchored copy. The two
+    # a post-cutoff record compares are read once, whole, so that one open
+    # serves both the digest and the comparison (issue #699); every other
+    # artifact keeps streaming.
+    post_cutoff = str(meta.get("record_id") or "") > ANALOG_SUBSTRATE_ISOLATION_CUTOFF
     artifacts = meta.get("provenance", {}).get("artifacts")
+    kept: dict[str, bytes] = {}
     if isinstance(artifacts, list):
         names = {Path(str(a.get("path", ""))).name for a in artifacts if isinstance(a, dict)}
         required = set(ANALOG_REPORT_NAMES)
@@ -2329,7 +2336,16 @@ def check_analog_layout(
         missing = sorted(required - names)
         if missing:
             findings.add(tag, f"{name}: provenance.artifacts omits report(s) {missing}")
-        check_hashed_entries(artifacts, name, "artifacts", tag, findings)
+        check_hashed_entries(
+            artifacts, name, "artifacts", tag, findings,
+            keep=cited_report_paths(meta, ANALOG_REPORTS) if post_cutoff else None, kept=kept,
+        )
+
+    # 9h. past the cutoff, the substrate-isolation and curated-LVS reads are
+    # the frozen reports' own, compared from the bytes 9g digested.
+    if post_cutoff and isinstance(erc, dict):
+        _check_analog_erc_substrate_isolation(meta, path, hashed, findings, kept)
+        _check_analog_curated_lvs_supply(meta, path, findings, kept)
 
     gaps = meta.get("tool_gaps")
     if not isinstance(gaps, list) or not all(isinstance(g, str) and g.startswith("https://") for g in gaps):
@@ -2397,11 +2413,11 @@ def load_artifact(meta: dict, name: str):
         return None
 
 
-def cited_report_paths(meta: dict) -> set[str]:
-    """The paths of the compared reports this record cites, first match each."""
+def cited_report_paths(meta: dict, reports: tuple[str, ...] = PHYSICAL_REPORTS) -> set[str]:
+    """The paths of the compared `reports` this record cites, first match each."""
     return {
         str(entry["path"])
-        for report in PHYSICAL_REPORTS
+        for report in reports
         if (entry := artifact_entry(meta, report)) is not None
     }
 
@@ -2788,7 +2804,12 @@ def _postlayout_dropped(envelope: dict) -> dict:
 
 
 def check_postlayout(
-    meta: dict, path: Path, findings: Findings, *, is_superseded: bool = False
+    meta: dict,
+    path: Path,
+    findings: Findings,
+    *,
+    by_filename: dict[str, dict],
+    is_superseded: bool = False,
 ) -> None:
     """Hold a `postlayout-verification` record to its own committed envelopes.
 
@@ -2796,7 +2817,9 @@ def check_postlayout(
     record must equal the committed envelope it cites: the extraction's
     status, net count and RC counts; the SDF-producing session's clocks,
     slack numbers and SPEF/SDF hashes; both functional-verification runs'
-    counts, failing tests and SDF annotation. Beyond that it refuses:
+    counts, failing tests and SDF annotation. Each of these four envelopes is
+    opened once per record: the bytes the provenance digest was taken from are
+    the ones parsed for the comparison (issue #686). Beyond that it refuses:
 
     - a record that declines the design claim, names another top, or hashes a
       GDS, DEF or as-built netlist that is not what the `physical` record it
@@ -2817,6 +2840,14 @@ def check_postlayout(
     A failed cited run is **not** a finding: the record stands as the
     measurement, `claims.post_layout_functional` is false, and `signoff/
     check.py` is what refuses to cite it.
+
+    `by_filename` is the experiment's parsed records keyed by filename -- the
+    same bytes the manifest was checked against and the metadata checks read.
+    The citation is resolved from it, never by opening a second copy of the
+    cited file, so a `physical` record that the scan could not parse, or that
+    is not in this experiment's `records/`, is reported here as the failed
+    citation it is; the format error itself stays with the cited record,
+    where the main scan reports it.
     """
     if meta.get("record_kind") != RECORD_KIND_POSTLAYOUT:
         return
@@ -2881,7 +2912,7 @@ def check_postlayout(
                 f"({rel})",
             )
     physical_id = netlist.get("physical_record")
-    physical = load_cited_record(REPO_ROOT / "flow" / "utmi-top" / "records" / f"{physical_id}.md")
+    physical = by_filename.get(f"{physical_id}.md")
     if not isinstance(physical, dict) or physical.get("record_kind") != RECORD_KIND_PHYSICAL:
         findings.add(
             tag,
@@ -2922,15 +2953,17 @@ def check_postlayout(
             "lint re-hashes against the envelopes",
         )
     replaced = set()
+    kept: dict[str, bytes] = {}
     if isinstance(artifacts, list):
         replaced = check_hashed_entries(
             artifacts, name, "artifacts", tag, findings,
             exempt=lambda rel: is_superseded and rel in POSTLAYOUT_LAYOUT_OUTPUTS,
+            keep=cited_report_paths(meta, POSTLAYOUT_ENVELOPES), kept=kept,
         )
     spef_rel, sdf_rel = POSTLAYOUT_LAYOUT_OUTPUTS
 
     extract = stages.get("parasitics_extract") or {}
-    extract_env = load_artifact(meta, POSTLAYOUT_ENVELOPES[0])
+    extract_env = load_report(meta, POSTLAYOUT_ENVELOPES[0], kept)
     if extract_env is None:
         findings.add(tag, f"{name}: {POSTLAYOUT_ENVELOPES[0]} is missing or unreadable")
     else:
@@ -2953,7 +2986,7 @@ def check_postlayout(
             findings.add(tag, f"{name}: stages.parasitics_extract.spef must name {spef_rel} at its provenance.artifacts hash")
 
     sta = stages.get("sta_sdf") or {}
-    sta_env = load_artifact(meta, POSTLAYOUT_ENVELOPES[1])
+    sta_env = load_report(meta, POSTLAYOUT_ENVELOPES[1], kept)
     if sta_env is None:
         findings.add(tag, f"{name}: {POSTLAYOUT_ENVELOPES[1]} is missing or unreadable")
     else:
@@ -2995,7 +3028,7 @@ def check_postlayout(
         ("functional_verification_full_suite", POSTLAYOUT_ENVELOPES[2]),
     ):
         block = stages.get(key) or {}
-        blocks[key] = (block, load_artifact(meta, envelope_name))
+        blocks[key] = (block, load_report(meta, envelope_name, kept))
     for key, (block, envelope) in blocks.items():
         label = f"stages.{key}"
         if envelope is None:
@@ -3278,27 +3311,70 @@ def check_drc_deck(meta: dict, path: Path, coverage: dict, findings: Findings) -
 # --------------------------------------------------------------------------
 # Rule 7 -- committed request documents
 # --------------------------------------------------------------------------
-def check_requests(
-    flow_dir: Path, findings: Findings, experiments: list[str] | None = None
-) -> int:
-    checked = 0
+def required_requests(experiments: list[str] | None = None) -> dict[str, tuple[str, ...]]:
+    """The request-to-required-fields table the selected experiments activate.
+
+    The base table plus every selected experiment's own entries; `None`
+    selects every experiment.
+    """
     requirements = dict(REQUEST_REQUIREMENTS)
-    known = set(requirements)
     for exp, extra in EXPERIMENT_REQUEST_REQUIREMENTS.items():
-        known.update(extra)
         if experiments is None or exp in experiments:
             requirements.update(extra)
+    return requirements
+
+
+@dataclass(frozen=True)
+class RequestDocument:
+    """One committed request as a single lint invocation read it.
+
+    `doc` is the parsed JSON value -- any JSON type, since the shape is the
+    checker's question, not the loader's -- or `error` says why there is none.
+    """
+
+    doc: object = None
+    error: Exception | None = None
+
+
+def load_requests(flow_dir: Path, names: Iterable[str]) -> dict[str, RequestDocument]:
+    """Open and decode each named request once, and only once.
+
+    `main` hands the one mapping to both the schema pass and the corner pass,
+    so a request both of them read costs one file open and one JSON decode,
+    and the corner pass judges the very object the schema pass judged.
+    """
+    documents: dict[str, RequestDocument] = {}
+    for name in sorted(names):
+        try:
+            documents[name] = RequestDocument(doc=load_json(flow_dir / name))
+        except (FileNotFoundError, json.JSONDecodeError) as exc:
+            documents[name] = RequestDocument(error=exc)
+    return documents
+
+
+def check_requests(
+    flow_dir: Path,
+    documents: dict[str, RequestDocument],
+    requirements: dict[str, tuple[str, ...]],
+    findings: Findings,
+) -> int:
+    """Every active request is present, decodes, and carries its stage's fields.
+
+    `requirements` is `required_requests(experiments)`, so only the selected
+    experiments' requests are required and counted. Returns how many decoded.
+    """
+    checked = 0
+    known = set(REQUEST_REQUIREMENTS).union(*EXPERIMENT_REQUEST_REQUIREMENTS.values())
     for name, required in sorted(requirements.items()):
-        path = flow_dir / name
-        if not path.exists():
+        document = documents[name]
+        if isinstance(document.error, FileNotFoundError):
             findings.add("request", f"{name} is missing -- every stage must be committed data")
             continue
-        try:
-            doc = load_json(path)
-        except json.JSONDecodeError as exc:
-            findings.add("request", f"{name}: not valid JSON: {exc}")
+        if isinstance(document.error, json.JSONDecodeError):
+            findings.add("request", f"{name}: not valid JSON: {document.error}")
             continue
         checked += 1
+        doc = document.doc
         if not isinstance(doc, dict):
             findings.add("request", f"{name}: top level must be a JSON object")
             continue
@@ -3334,26 +3410,34 @@ def corner_request_names() -> list[str]:
     return [name for table in tables for name, fields in table.items() if "pdk.corner" in fields]
 
 
-def check_corner_requests_agree(flow_dir: Path, corners: dict, findings: Findings) -> None:
-    """Every request's `pdk.corner` must name a corner in the committed matrix."""
+def check_corner_requests_agree(
+    documents: dict[str, RequestDocument], corners: dict, findings: Findings
+) -> None:
+    """Every present request's `pdk.corner` must name a corner in the committed matrix.
+
+    Reads the documents `load_requests` already decoded, for every schema's
+    templates whether or not their experiment is in scope. A request that did
+    not decode, or whose root or `pdk` block is not an object, has nothing to
+    compare: an active one already carries the schema pass's finding, and the
+    rest are for their own experiment's run to report.
+    """
     committed = set(corners.get("committed", []))
     for name in corner_request_names():
-        path = flow_dir / name
-        if not path.exists():
+        document = documents[name]
+        if document.error is not None or not isinstance(document.doc, dict):
             continue
-        try:
-            doc = load_json(path)
-        except json.JSONDecodeError:
+        pdk = document.doc.get("pdk")
+        if not isinstance(pdk, dict):
             continue
-        corner = doc.get("pdk", {}).get("corner")
-        if corner is not None and corner not in committed:
+        corner = pdk.get("corner")
+        if corner is not None and not (isinstance(corner, str) and corner in committed):
             findings.add(
                 "request",
                 f"{name}: pdk.corner {corner!r} is not in flow/corners.json's committed "
                 "matrix -- the request template's default corner must be one the repo "
                 "actually commits to",
             )
-        library = doc.get("pdk", {}).get("cell_library")
+        library = pdk.get("cell_library")
         if library is not None and library != corners.get("cell_library"):
             findings.add(
                 "request",
@@ -3435,6 +3519,7 @@ def lint_experiment(
 
     superseded = superseded_record_ids([meta for _, meta in parsed])
     by_id = record_metadata_by_id(parsed)
+    by_filename = {cited.name: cited_meta for cited, cited_meta in parsed}
     check_netlist_delta_disclosure(parsed, by_id, findings)
     check_supersession_kinds(parsed, by_id, findings)
     check_physical_synthesis_tie(parsed, by_id, findings)
@@ -3459,7 +3544,7 @@ def lint_experiment(
         check_analog_layout(meta, path, findings, superseded)
         is_superseded = record_is_superseded(meta, superseded)
         check_physical(meta, path, findings, is_superseded=is_superseded)
-        check_postlayout(meta, path, findings, is_superseded=is_superseded)
+        check_postlayout(meta, path, findings, by_filename=by_filename, is_superseded=is_superseded)
     return len(record_paths)
 
 
@@ -3534,8 +3619,10 @@ def main(argv: list[str] | None = None, findings: Findings | None = None) -> int
         )
     print(f"  base ref     : {base_ref_status}")
 
-    n_requests = check_requests(flow_dir, findings, experiments)
-    check_corner_requests_agree(flow_dir, corners, findings)
+    requirements = required_requests(experiments)
+    documents = load_requests(flow_dir, requirements.keys() | set(corner_request_names()))
+    n_requests = check_requests(flow_dir, documents, requirements, findings)
+    check_corner_requests_agree(documents, corners, findings)
     print(f"  requests     : {n_requests} committed request document(s) validated")
 
     total_records = 0
