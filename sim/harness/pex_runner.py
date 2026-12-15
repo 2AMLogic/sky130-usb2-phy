@@ -46,7 +46,7 @@ the stage dir);
 3, the schematic leg is not equivalent; 4, the run's stage or snapshot already exists.
 
 The run's netlist is frozen as sim/<bench>/netlist-snapshots/<run-id>.spice in the
-bench's own directory, composed by the shared harness helper (`snapshot_body`: deck
+bench's own directory, composed by the shared harness helper (`compose_snapshot`: deck
 bytes, then each in-deck `.include` target inlined behind a
 `* ---- included: <path> ----` banner). The snapshot differs from the deck staged
 into the artifact store and is written into the tracked tree immediately. The store
@@ -69,7 +69,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import pex_equivalence
-from .runner import snapshot_body
+from .runner import compose_snapshot
 
 REPO = Path(__file__).resolve().parents[2]
 REL_TOL = pex_equivalence.REL_TOL
@@ -193,15 +193,13 @@ def stage_inputs(request: Path, stage: Path, repo: Path):
         staged[source] = dest, stamp
 
     staged_deck = staged[deck][0]
-    staged_includes = [os.path.relpath(staged[include][0], staged_deck.parent)
-                       for include in includes]
+    staged_includes = [staged[include][0] for include in includes]
     return tb, staged_deck, staged_includes, staged
 
 
-def write_snapshot(bench_dir: Path, rid: str, deck: Path, includes: list[str]) -> Path:
-    """Freeze the staged deck and its direct includes in an append-only snapshot."""
+def write_snapshot(bench_dir: Path, rid: str, body: bytes) -> Path:
+    """Write the frozen circuit to an append-only snapshot."""
     snap = bench_dir / "netlist-snapshots" / f"{rid}.spice"
-    body = snapshot_body(deck.parent, deck.name, includes)
     snap.parent.mkdir(parents=True, exist_ok=True)
     try:
         with snap.open("xb") as stream:
@@ -299,9 +297,15 @@ def run_bench(cfg: Bench, args: argparse.Namespace, repo: Path) -> int:
     if r.returncode:
         print(f"klt pex exited {r.returncode}; checking and staging the returned envelope",
               file=sys.stderr)
+    staged_bytes = {}
     try:
         for source, (dest, stamp) in staged.items():
-            if input_stamp(source) != stamp or source.read_bytes() != dest.read_bytes():
+            if dest not in staged_bytes:
+                staged_bytes[dest] = dest.read_bytes()
+            if (
+                input_stamp(source) != stamp
+                or source.read_bytes() != staged_bytes[dest]
+            ):
                 raise ValueError(f"testbench input changed: {source}")
     except (OSError, ValueError) as exc:
         print(f"cannot use PEX result: {exc}", file=sys.stderr)
@@ -317,8 +321,12 @@ def run_bench(cfg: Bench, args: argparse.Namespace, repo: Path) -> int:
     grading = None if cfg.grade_extracted is None else cfg.grade_extracted(cfg, envelope, tb)
     if grading is not None:
         (stage / "grading.json").write_text(json.dumps(grading, indent=1) + "\n")
+    included_bytes = [
+        (os.path.relpath(path, deck.parent), staged_bytes[path]) for path in includes
+    ]
+    body = compose_snapshot(staged_bytes[deck], included_bytes)
     try:
-        write_snapshot(cfg.bench_dir(repo), rid, deck, includes)
+        write_snapshot(cfg.bench_dir(repo), rid, body)
     except FileExistsError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 4

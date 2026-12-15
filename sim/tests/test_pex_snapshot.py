@@ -142,11 +142,10 @@ def test_write_snapshot_is_append_only_and_emits_helper_bytes(tmp_path):
     tb_dir.mkdir(parents=True)
     for f in (DECK, SHIM):
         (tb_dir / f.name).write_bytes(f.read_bytes())
-    deck = tb_dir / DECK.name
-    includes = pex_runner.deck_includes(deck.read_text())
-    snap = pex_runner.write_snapshot(tb_dir.parent, RID, deck, includes)
+    body = composed(scratch)
+    snap = pex_runner.write_snapshot(tb_dir.parent, RID, body)
     assert snap == scratch / "sim" / BENCH / "netlist-snapshots" / f"{RID}.spice"
     assert snap.read_bytes() == composed(scratch) == composed()
     with pytest.raises(FileExistsError, match="append-only"):
-        pex_runner.write_snapshot(tb_dir.parent, RID, deck, includes)
+        pex_runner.write_snapshot(tb_dir.parent, RID, b"replacement")
     assert snap.read_bytes() == composed(scratch)

@@ -39,6 +39,7 @@ import types
 from pathlib import Path
 
 import pytest
+from conftest import track_opens
 
 SIM = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SIM))
@@ -529,6 +530,77 @@ def test_worktree_edits_after_submission_refuse_snapshot(tmp_path, monkeypatch, 
     assert not snap.exists()
 
 
+def test_each_staged_circuit_input_is_opened_once_after_submission(
+    tmp_path, monkeypatch
+):
+    cfg = cfg_of("diff-receiver-pex")
+    scratch = scratch_repo(tmp_path, cfg)
+    deck = requested_deck(cfg, scratch)
+    (shim,) = pex_runner.deck_includes(deck.read_text())
+    extra = deck.parent / "extra.spice"
+    extra.write_bytes(b"* another include\n")
+    with deck.open("a") as stream:
+        stream.write(f'\n.include "{extra.name}"\n.include "{extra.name}"\n')
+    expected = composed_snapshot(cfg, scratch)
+
+    stage = tmp_path / "work" / RID
+    paths = [stage / name for name in (deck.name, shim, extra.name)]
+    opened = track_opens(monkeypatch, paths)
+    fake_klt(
+        monkeypatch, envelope_from_reference(cfg), on_submit=lambda _: opened.clear()
+    )
+    freeze_clock(monkeypatch)
+    assert invoke(cfg, ["--stage-dir", str(stage.parent)], scratch) == 0
+    assert sorted(opened) == sorted(paths)
+    snap = cfg.bench_dir(scratch) / "netlist-snapshots" / f"{RID}.spice"
+    assert snap.read_bytes() == expected
+
+
+def test_staged_include_edit_before_comparison_refuses_snapshot(
+    tmp_path, monkeypatch, capsys
+):
+    cfg = cfg_of("diff-receiver-pex")
+    scratch = scratch_repo(tmp_path, cfg)
+    deck = requested_deck(cfg, scratch)
+    (shim,) = pex_runner.deck_includes(deck.read_text())
+    stage = tmp_path / "work" / RID
+
+    def edit_staged_include(_request):
+        (stage / shim).write_bytes(b"* changed during submission\n")
+
+    fake_klt(monkeypatch, envelope_from_reference(cfg), on_submit=edit_staged_include)
+    freeze_clock(monkeypatch)
+    assert invoke(cfg, ["--stage-dir", str(stage.parent)], scratch) == 2
+    assert f"testbench input changed: {deck.parent / shim}" in capsys.readouterr().err
+    assert not (stage / "equivalence.json").exists()
+    assert not (cfg.bench_dir(scratch) / "netlist-snapshots").exists()
+
+
+def test_staged_include_replaced_during_grading_freezes_compared_bytes(
+    tmp_path, monkeypatch
+):
+    cfg = cfg_of("diff-receiver-pex")
+    scratch = scratch_repo(tmp_path, cfg)
+    deck = requested_deck(cfg, scratch)
+    (shim,) = pex_runner.deck_includes(deck.read_text())
+    expected = composed_snapshot(cfg, scratch)
+    stage = tmp_path / "work" / RID
+    check_equivalence = pex_equivalence.check_equivalence
+    replacement = b"* replacement after input comparison\n"
+
+    def grade_with_replacement(*args, **kwargs):
+        (stage / shim).write_bytes(replacement)
+        return check_equivalence(*args, **kwargs)
+
+    monkeypatch.setattr(pex_equivalence, "check_equivalence", grade_with_replacement)
+    fake_klt(monkeypatch, envelope_from_reference(cfg))
+    freeze_clock(monkeypatch)
+    assert invoke(cfg, ["--stage-dir", str(stage.parent)], scratch) == 0
+    assert (stage / shim).read_bytes() == replacement
+    snap = cfg.bench_dir(scratch) / "netlist-snapshots" / f"{RID}.spice"
+    assert snap.read_bytes() == expected
+
+
 @pytest.mark.parametrize(("source", "name", "expand"), [
     ("deck", "extracted-netlist.spice", False),
     ("include", "extracted-netlist.spice", False),
@@ -889,14 +961,12 @@ def test_second_write_of_the_same_run_id_is_refused(tmp_path, monkeypatch, bench
     cfg = cfg_of(bench)
     scratch = scratch_repo(tmp_path, cfg)
     composed = composed_snapshot(cfg, scratch)
-    deck = requested_deck(cfg, scratch)
-    includes = pex_runner.deck_includes(deck.read_text())
     bench_dir, rid = cfg.bench_dir(scratch), RID + cfg.suffix
-    snap = pex_runner.write_snapshot(bench_dir, rid, deck, includes)
+    snap = pex_runner.write_snapshot(bench_dir, rid, composed)
     assert snap == bench_dir / "netlist-snapshots" / f"{rid}.spice"
     assert snap.read_bytes() == composed
     with pytest.raises(FileExistsError, match="append-only"):
-        pex_runner.write_snapshot(bench_dir, rid, deck, includes)
+        pex_runner.write_snapshot(bench_dir, rid, b"replacement")
     assert snap.read_bytes() == composed
     fake_klt(monkeypatch, envelope_from_reference(cfg))
     freeze_clock(monkeypatch)

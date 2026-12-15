@@ -515,8 +515,10 @@ def test_grader_renders_stale_when_the_bound_inventory_moves(tree, item):
 # check hashes it against the envelope's and the manifest's pins, and
 # check_inventory_members parses it and re-hashes the files it lists. Both
 # judge one read of the file, so the member list that is verified is the one
-# the pinned bytes list. Every read of an inventory goes through Path.open,
-# so that is where these tests count and swap.
+# the pinned bytes list. --regen's refresh reads each inventory once as well
+# (issue #676): the members are re-hashed from that read and the pin it
+# publishes is the digest of those same bytes. Every read of an inventory
+# goes through Path.open, so that is where these tests count and swap.
 
 
 def _anchored_inventories(check, root: Path) -> dict[str, Path]:
@@ -531,14 +533,28 @@ def _inventory_without_readme(path: Path) -> dict:
     return inventory
 
 
+def _item9_inventory_without(path: Path, testbench: str) -> dict:
+    """The item 9 inventory as it would read with one testbench no longer listed."""
+    inventory = json.loads(path.read_text())
+    inventory["testbenches"] = [t for t in inventory["testbenches"] if t["id"] != testbench]
+    return inventory
+
+
 @pytest.mark.parametrize(
     "caller",
-    ["run_rehash_checks", "check_evidence_envelopes", "check_inventory_members", "pins_only"],
+    [
+        "run_rehash_checks",
+        "check_evidence_envelopes",
+        "check_inventory_members",
+        "refresh_anchored",
+        "pins_only",
+    ],
 )
 def test_each_anchored_inventory_is_read_once(tree, monkeypatch, caller):
     """One gate run opens each of the three anchored inventories exactly once,
     though the envelope check hashes it and the member check parses it; called
-    standalone, each check takes its own single read, and --pins-only, which
+    standalone, each check takes its own single read, --regen's refresh reads
+    it once to re-hash its members and derive its pin, and --pins-only, which
     is the same loop, no more."""
     check, root = tree
     inventories = _anchored_inventories(check, root)
@@ -549,6 +565,8 @@ def test_each_anchored_inventory_is_read_once(tree, monkeypatch, caller):
         assert check.check_evidence_envelopes(manifest_for(check))
     elif caller == "check_inventory_members":
         assert check.check_inventory_members()
+    elif caller == "refresh_anchored":
+        check.refresh_anchored(manifest_for(check))
     else:
         assert check.main(["--pins-only"]) == 0
     assert len(inventories) == 3
@@ -1459,17 +1477,21 @@ def test_a_row_set_mismatch_fails_the_item5_analog_gate(tree, edit, capsys):
 # Path.open, so that is where these tests count and swap.
 
 
-def _track_opens(monkeypatch, paths: set[Path], replacement: bytes | None = None) -> list[Path]:
+def _track_opens(
+    monkeypatch, paths: set[Path], replacement: bytes | None = None, modes: list[str] | None = None
+) -> list[Path]:
     """Record every open of a path in ``paths``; with ``replacement``, serve
     those bytes instead of the file on every read after the first -- what a
     report replaced between two opens looks like to a resolver that opens
-    it twice."""
+    it twice. With ``modes``, append each recorded open's mode beside it."""
     real_open = Path.open
     opened = []
 
     def open_(self, mode="r", *args, **kwargs):
         if self in paths:
             opened.append(self)
+            if modes is not None:
+                modes.append(mode)
             if replacement is not None and len(opened) > 1 and mode in ("r", "rb"):
                 if "b" in mode:
                     return io.BytesIO(replacement)
@@ -2817,18 +2839,35 @@ def test_regen_repairs_a_stale_item8_pin(tree, monkeypatch, tmp_path_factory):
 
 def test_regen_repairs_a_stale_anchored_pin(tree, monkeypatch, tmp_path_factory):
     """A moved inventoried file re-hashes its inventory and re-pins the
-    envelope the manifest cites for it."""
+    envelope the manifest cites for it. Both pins are the digest of the bytes
+    written. The inventories whose members did not move are not rewritten --
+    original bytes, formatting and all -- and both their pins are the digest
+    of those as committed."""
     check, root = tree
     with (root / "README.md").open("a") as handle:
         handle.write("\n")
     assert not check.run_rehash_checks(_manifest(root))
+    committed = {item: (root / entry[0]).read_bytes() for item, entry in check.ANCHORED.items()}
 
     assert _regen_through_the_cli(check, monkeypatch, tmp_path_factory) == 0
 
-    inventory = check.ANCHORED["10"][0]
-    expected = check.sha256_file(root / inventory)
-    assert _manifest(root)["evidence"]["10"]["content_hash"] == expected
-    assert check.run_rehash_checks(_manifest(root))
+    manifest = _manifest(root)
+    for item, (name, envelope_rel, _claim) in check.ANCHORED.items():
+        with open(root / name, "rb") as handle:
+            on_disk = handle.read()
+        pin = "sha256:" + hashlib.sha256(on_disk).hexdigest()
+        assert manifest["evidence"][item]["content_hash"] == pin
+        envelope = json.loads((root / envelope_rel).read_text())
+        assert envelope["provenance"]["input"]["content_hash"] == pin
+        if item == "10":
+            assert on_disk != committed[item]
+            readme = next(
+                m for m in check._members(json.loads(on_disk)) if m["path"] == "README.md"
+            )
+            assert readme["sha256"] == check.sha256_file(root / "README.md")
+        else:
+            assert on_disk == committed[item]
+    assert check.run_rehash_checks(manifest)
 
 
 @pytest.mark.parametrize("later", ["refresh_anchored", "refresh_item6"])
@@ -2860,6 +2899,101 @@ def test_a_later_refresh_that_raises_leaves_the_manifest_unsaved(
     with open(check.MANIFEST, "rb") as handle:
         assert handle.read() == committed
     assert opens == ["r"]
+
+
+# --- the refresh pins the bytes it re-hashed from (issue #676) ----------------
+#
+# refresh_anchored reads each inventory once: its members are re-hashed from
+# that read, and the pin it publishes to the envelope and the manifest alike
+# is the digest of those same bytes -- as read when no member moved, as
+# written when one did. The verification that follows the manifest save reads
+# the finished files afresh (_read_anchored_inventories), so a file replaced
+# after the refresh is reported against the pin rather than matched by it.
+
+
+def test_the_refresh_reads_each_inventory_once_and_rewrites_only_the_one_that_moved(
+    tree, monkeypatch, capsys
+):
+    """A moved member costs no second read: each inventory is read once, the
+    one whose member moved is then written once, and the other two are not
+    written at all. The note names the one inventory whose member moved, and
+    only that one."""
+    check, root = tree
+    with (root / "README.md").open("a") as handle:
+        handle.write("\n")
+    inventories = _anchored_inventories(check, root)
+    moved = inventories[check.ANCHORED["10"][0]]
+    modes: list[str] = []
+    opened = _track_opens(monkeypatch, set(inventories.values()), modes=modes)
+
+    check.refresh_anchored(manifest_for(check))
+
+    by_path: dict[Path, list[str]] = {}
+    for path, mode in zip(opened, modes, strict=True):
+        by_path.setdefault(path, []).append(mode)
+    assert by_path == {
+        inventories[check.ANCHORED["2.analog"][0]]: ["rb"],
+        inventories[check.ANCHORED["9"][0]]: ["rb"],
+        moved: ["rb", "wb"],
+    }
+    notes = [
+        line
+        for line in capsys.readouterr().err.splitlines()
+        if line.startswith("note ") and ": re-hashed " in line
+    ]
+    assert notes == [f"note {check.ANCHORED['10'][0]}: re-hashed README.md."]
+
+
+def test_regen_pins_an_inventory_no_member_of_which_moved_by_the_bytes_as_they_lie(
+    tree, monkeypatch, tmp_path_factory
+):
+    """No member moved, so the refresh rewrites nothing: an inventory whose
+    formatting was changed is pinned by the bytes as they lie -- not by a
+    re-serialisation of its content -- and is left exactly as it lies."""
+    check, root = tree
+    name, envelope_rel, _claim = check.ANCHORED["2.analog"]
+    inventory = json.loads((root / name).read_text())
+    reformatted = (json.dumps(inventory, indent=4) + "\n").encode()
+    (root / name).write_bytes(reformatted)
+    assert not check.run_rehash_checks(_manifest(root))
+
+    assert _regen_through_the_cli(check, monkeypatch, tmp_path_factory) == 0
+
+    with open(root / name, "rb") as handle:
+        assert handle.read() == reformatted
+    pin = "sha256:" + hashlib.sha256(reformatted).hexdigest()
+    assert _manifest(root)["evidence"]["2.analog"]["content_hash"] == pin
+    envelope = json.loads((root / envelope_rel).read_text())
+    assert envelope["provenance"]["input"]["content_hash"] == pin
+    assert check.run_rehash_checks(_manifest(root))
+
+
+def test_an_inventory_replaced_between_the_refresh_and_the_verification_is_reported(
+    tree, monkeypatch, tmp_path_factory, capsys
+):
+    """The verification judges the finished files on its own read. An item 9
+    inventory replaced after the refresh's one read -- here one testbench
+    fewer -- is pinned by neither: the refresh derived its pin from the
+    original bytes, so the envelope check reports the replacement against
+    it. Reopened for the pin, the refresh would have published the
+    replacement's hash and the verification would have passed on it."""
+    check, root = tree
+    name, envelope_rel, _claim = check.ANCHORED["9"]
+    with open(root / name, "rb") as handle:
+        original = handle.read()
+    replacement = _item9_inventory_without(root / name, "smoke-inverter")
+    replaced = (json.dumps(replacement, indent=2) + "\n").encode()
+    assert replaced != original
+    opened = _track_opens(monkeypatch, {root / name}, replaced)
+
+    assert _regen_through_the_cli(check, monkeypatch, tmp_path_factory) == 1
+
+    assert opened == [root / name, root / name]
+    pin = "sha256:" + hashlib.sha256(original).hexdigest()
+    assert _manifest(root)["evidence"]["9"]["content_hash"] == pin
+    envelope = json.loads((root / envelope_rel).read_text())
+    assert envelope["provenance"]["input"]["content_hash"] == pin
+    assert f"{envelope_rel}: pinned {pin} but {name} now hashes to" in capsys.readouterr().err
 
 
 # --- Digital items 3, 4 and 11 (issue #118) --------------------------------
@@ -3318,6 +3452,71 @@ def test_an_item7_envelope_is_judged_on_the_bytes_it_hashed(tree, monkeypatch, c
 
 
 @pytest.mark.parametrize(
+    "edit, basis",
+    [
+        ("file_hash_pin", "the report file's own sha256"),
+        ("other_pin", "something else"),
+    ],
+)
+def test_an_item7_bad_pin_is_diagnosed_without_reopening_the_report(tree, monkeypatch, capsys, edit, basis):
+    """The bad-pin diagnostic takes the report's own sha256 from the digest the
+    one read verified, so the cited report is never reopened for it: one that
+    becomes unreadable after validation still gets the gate's explanation
+    instead of an exception out of the gate."""
+    check, root = tree
+    rel = _item7_envelope_rel(check, root)
+    manifest = manifest_for(check)
+    manifest["evidence"][check.ITEM7_DIGITAL_KEY]["content_hash"] = (
+        check.sha256_file(root / rel) if edit == "file_hash_pin" else "sha256:" + "0" * 64
+    )
+    (root / "signoff" / "block-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    real_open = Path.open
+    opened = []
+
+    def open_(self, mode="r", *args, **kwargs):
+        if self == root / rel:
+            opened.append(self)
+            if len(opened) > 1 and mode in ("r", "rb"):
+                raise FileNotFoundError(f"{rel}: vanished after the gate verified it")
+        return real_open(self, mode, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", open_)
+    assert not check.check_item7_digital(manifest_for(check))
+    err = capsys.readouterr().err
+    assert "the grader compares the recorded design-sources digest" in err
+    assert f"({basis})" in err
+    assert opened == [root / rel]
+
+
+def test_an_item7_bad_pin_is_diagnosed_against_the_report_the_loader_verified(tree, capsys):
+    """The loader finds a record's report by its filename, so the file it
+    verified need not sit at the cited path: the diagnostic names the verified
+    file's own sha256, never a fresh hash of whatever the cited path holds."""
+    check, root = tree
+    rel = _item7_envelope_rel(check, root)
+    record = root / check.ITEM7_RECORDS / f"{Path(rel).parent.name}.md"
+    meta = check._record_meta(record)
+    moved = f"{check.DIGITAL_DIR}/20000101-000000-0000000-{check.ITEM7_NOMINAL_CORNER}/{check.ITEM7_ENVELOPE}"
+    (root / moved).parent.mkdir(parents=True)
+    (root / moved).write_text(json.dumps(json.loads((root / rel).read_text()), indent=2))
+    assert check.sha256_file(root / moved) != check.sha256_file(root / rel)
+    meta["provenance"]["artifacts"].insert(0, {"path": moved, "content_hash": check.sha256_file(root / moved)})
+    text = record.read_text()
+    start = text.index("<!-- record-meta") + len("<!-- record-meta")
+    end = text.index("-->", start)
+    record.write_text(text[:start] + "\n" + json.dumps(meta, indent=2) + "\n" + text[end:])
+    assert check._item7_artifact(check._record_meta(record), check.ITEM7_ENVELOPE) == moved
+    manifest = manifest_for(check)
+    manifest["evidence"][check.ITEM7_DIGITAL_KEY]["content_hash"] = check.sha256_file(root / moved)
+    (root / "signoff" / "block-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    capsys.readouterr()
+    assert not check.check_item7_digital(manifest_for(check))
+    err = capsys.readouterr().err
+    assert "the grader compares the recorded design-sources digest" in err
+    assert "(the report file's own sha256)" in err
+
+
+@pytest.mark.parametrize(
     "damage, expected",
     [
         ("missing", "is missing"),
@@ -3552,29 +3751,16 @@ def _shared_digital_artifacts(check, root: Path) -> set[Path]:
 
 
 def test_one_gate_run_hashes_each_digital_artifact_once(tree, monkeypatch):
-    """Item 2, the native digital citations and item 7 take one observation per
-    artifact: a passing run_rehash_checks opens the routed GDS, the as-built
-    netlist and the synthesis netlist once each across the three, not once per
-    envelope or attestation that binds them."""
+    """Item 1, item 2, the native digital citations and item 7 take one
+    observation per artifact: a passing run_rehash_checks opens the routed GDS,
+    the as-built netlist and the synthesis netlist once each across the gate,
+    not once per envelope or attestation that binds them. Item 1 attests the
+    synthesis netlist through the same memo (issue #670)."""
     check, root = tree
     watched = _shared_digital_artifacts(check, root)
     opened = _track_opens(monkeypatch, watched)
-    # Item 1's attestation still hashes the synthesis netlist as a derived
-    # file on its own -- check_attested is kept out of this sharing (#636) --
-    # so its opens are cut out and only the digital checks' are counted.
-    bounds = []
-    real_attested = check.check_attested
-
-    def attesting(manifest):
-        first = len(opened)
-        ok = real_attested(manifest)
-        bounds.append((first, len(opened)))
-        return ok
-
-    monkeypatch.setattr(check, "check_attested", attesting)
     assert check.run_rehash_checks(manifest_for(check))
-    (first, last), = bounds
-    assert sorted(opened[:first] + opened[last:]) == sorted(watched)
+    assert sorted(opened) == sorted(watched)
 
 
 @pytest.mark.parametrize(
@@ -3835,6 +4021,200 @@ def test_a_standalone_rows_check_observes_the_root_it_is_given(tree, monkeypatch
     err = capsys.readouterr().err
     for rel, _probe in probes:
         assert f"FAIL {rel}: records" in err
+
+
+# --- one read of each attested netlist per gate run (issue #670) ----------------
+#
+# Item 1 attests the synthesis netlist (1.digital) and the five SPICE reference
+# netlists (1.analog) as derived files. The item 2 stream attestation and the
+# native digital citations bind the synthesis netlist too, and the native analog
+# LVS reports bind each reference netlist. Within one gate invocation item 1
+# and the native analog citations share the digital checks' memo of observed
+# digests (issue #639), so each netlist is read once per invocation and every
+# check still compares that observation against its own recorded pin. Every
+# digest goes through Path.open (sha256_file), so that is where these tests
+# count.
+
+_SYNTHESIS_NETLIST = "design/netlist/usb_utmi_top.v"
+_DRIVER_REFERENCE = "design/netlist/differential_driver.spice"
+
+_NETLIST_CHECK_OK = {
+    **_DIGITAL_CHECK_OK,
+    "item 1 digital": "ok   signoff/evidence/item-1-digital-sources.json:",
+    "item 1 analog": "ok   signoff/evidence/item-1-analog-sources.json:",
+    "3.analog": "ok   3.analog:",
+    "4.analog": "ok   4.analog:",
+    "11.analog": "ok   11.analog:",
+}
+
+
+def _shared_netlists(check) -> set[str]:
+    """The six netlists item 1 attests and a later check re-hashes: the
+    synthesis netlist, bound by the item 2 attestation and the native digital
+    citations too, and each leaf's SPICE reference netlist, bound by its LVS
+    reports too."""
+    return {_SYNTHESIS_NETLIST} | {f"design/netlist/{leaf}.spice" for leaf in check.NATIVE_LEAVES}
+
+
+def test_one_gate_run_hashes_each_attested_netlist_once(tree, monkeypatch):
+    """A passing run_rehash_checks opens the synthesis netlist and each of the
+    five SPICE reference netlists once across the whole gate: item 1 takes the
+    observation, and the digital checks and the native analog LVS reports
+    compare it against their own recorded pins."""
+    check, root = tree
+    watched = {root / rel for rel in _shared_netlists(check)}
+    assert len(watched) == 6
+    opened = _track_opens(monkeypatch, watched)
+    assert check.run_rehash_checks(manifest_for(check))
+    assert len(opened) == 6
+    assert sorted(opened) == sorted(watched)
+
+
+def test_a_stale_first_read_of_a_reference_netlist_fails_item1_and_native_lvs(tree, monkeypatch, capsys):
+    """The reference netlist is read once, by item 1, and native LVS judges
+    that same observation: a netlist replaced between the two reads -- here
+    stale on disk for the first read and the committed bytes served on every
+    read after it -- is stale under item 1 and under items 4 and 11 alike,
+    while item 3's DRC citations, which bind no netlist, still pass."""
+    check, root = tree
+    path = root / _DRIVER_REFERENCE
+    committed = path.read_bytes()
+    path.write_bytes(committed + b"\n* stale first read\n")
+    opened = _track_opens(monkeypatch, {path}, committed)
+    assert not check.run_rehash_checks(manifest_for(check))
+    captured = capsys.readouterr()
+    assert opened == [path]
+    assert f"attested file {_DRIVER_REFERENCE} changed since it was attested" in captured.err
+    assert f"its reference netlist {_DRIVER_REFERENCE} changed since the envelope was produced" in captured.err
+    for row in ("4.analog", "11.analog"):
+        assert _NETLIST_CHECK_OK[row] not in captured.out
+    assert _NETLIST_CHECK_OK["3.analog"] in captured.out
+
+
+@pytest.mark.parametrize(
+    "mutated, stale",
+    [
+        pytest.param(
+            _SYNTHESIS_NETLIST,
+            {
+                "item 1 digital": f"attested file {_SYNTHESIS_NETLIST} changed since it was attested",
+                "item 2": f"bound input {_SYNTHESIS_NETLIST} changed since the stream was attested",
+                "native digital citations": f"its input {_SYNTHESIS_NETLIST} changed since the envelope was produced",
+            },
+            id="synthesis-netlist",
+        ),
+        pytest.param(
+            _DRIVER_REFERENCE,
+            {
+                "item 1 analog": f"attested file {_DRIVER_REFERENCE} changed since it was attested",
+                "4.analog": f"its reference netlist {_DRIVER_REFERENCE} changed since the envelope was produced",
+                "11.analog": f"its reference netlist {_DRIVER_REFERENCE} changed since the envelope was produced",
+            },
+            id="reference-netlist",
+        ),
+    ],
+)
+def test_a_second_gate_run_sees_a_netlist_edited_since_the_first(tree, mutated, stale, capsys):
+    """Nothing of the digests is kept between invocations: a netlist edited
+    after one passing run is re-read by the next, every check that binds it
+    reports it stale on its own comparison, and the checks it does not bind
+    still pass."""
+    check, root = tree
+    manifest = manifest_for(check)
+    assert check.run_rehash_checks(manifest)
+    with (root / mutated).open("a") as handle:
+        handle.write("\n")
+    capsys.readouterr()
+    assert not check.run_rehash_checks(manifest)
+    captured = capsys.readouterr()
+    for name, ok_line in _NETLIST_CHECK_OK.items():
+        if name in stale:
+            assert stale[name] in captured.err
+            assert ok_line not in captured.out
+        else:
+            assert ok_line in captured.out
+
+
+@pytest.mark.parametrize(
+    "edit, alone, failing",
+    [
+        pytest.param(
+            "item1",
+            f"attested file {_SYNTHESIS_NETLIST} changed since it was attested",
+            {"item 1 digital"},
+            id="item-1-records-another-synthesis-hash",
+        ),
+        pytest.param(
+            "lvs",
+            f"its reference netlist {_DRIVER_REFERENCE} changed since the envelope was produced",
+            {"4.analog", "11.analog"},
+            id="lvs-records-another-reference-hash",
+        ),
+    ],
+)
+def test_a_shared_netlist_digest_is_judged_against_each_callers_own_pin(tree, monkeypatch, capsys, edit, alone, failing):
+    """What the checks share is the observation, never a verdict: the netlist
+    is opened once, and the check whose own envelope records another hash for
+    it fails alone on that comparison while the rest pass on the same digest.
+    Item 1's set digest is still taken from what was observed: the item 1
+    binding and manifest pin hold, and only its member comparison fails."""
+    check, root = tree
+    watched = {_SYNTHESIS_NETLIST, _DRIVER_REFERENCE}
+    if edit == "item1":
+        envelope_path = root / check.ATTESTED["1.digital"][1]
+        envelope = json.loads(envelope_path.read_text())
+        recorded = next(
+            c for c in envelope["attestation"]["checks"] if c.get("path") == _SYNTHESIS_NETLIST
+        )
+        assert recorded["content_hash"] == next(
+            m["content_hash"]
+            for m in envelope["provenance"]["input"]["paths"]
+            if m["path"]["path"] == _SYNTHESIS_NETLIST
+        )
+        recorded["content_hash"] = "sha256:" + "0" * 64
+        envelope_path.write_text(json.dumps(envelope))
+    else:
+        cite = _analog_lvs_citation(check, manifest_for(check), "4.analog")
+        envelope_path = root / cite["file"]
+        envelope = json.loads(envelope_path.read_text())
+        envelope["environment"]["reference_sha256"] = "0" * 64
+        envelope_path.write_text(json.dumps(envelope))
+    opened = _track_opens(monkeypatch, {root / rel for rel in watched})
+    capsys.readouterr()
+    assert not check.run_rehash_checks(manifest_for(check))
+    captured = capsys.readouterr()
+    assert len(opened) == 2
+    assert alone in captured.err
+    assert "must pin the attested input set" not in captured.err
+    assert "must bind every file and" not in captured.err
+    for name, ok_line in _NETLIST_CHECK_OK.items():
+        if name in failing:
+            assert ok_line not in captured.out
+        else:
+            assert ok_line in captured.out
+
+
+def test_standalone_item1_and_native_checks_each_observe_the_netlist_themselves(tree, monkeypatch, capsys):
+    """Called outside run_rehash_checks, check_attested and
+    check_native_citations each take their own observation and keep nothing for
+    their next call: one after the other they read the reference netlist twice,
+    and a netlist edited between two standalone calls is stale in the second,
+    in both checks."""
+    check, root = tree
+    path = root / _DRIVER_REFERENCE
+    opened = _track_opens(monkeypatch, {path})
+    probes = (check.check_attested, check.check_native_citations)
+    for probe in probes:
+        assert probe(manifest_for(check))
+    assert opened == [path, path]
+    with path.open("a") as handle:
+        handle.write("\n")
+    capsys.readouterr()
+    for probe in probes:
+        assert not probe(manifest_for(check))
+    err = capsys.readouterr().err
+    assert f"attested file {_DRIVER_REFERENCE} changed since it was attested" in err
+    assert f"its reference netlist {_DRIVER_REFERENCE} changed since the envelope was produced" in err
 
 
 @pytest.mark.skipif(shutil.which("klt") is None, reason="klt not on PATH")
