@@ -725,6 +725,180 @@ def test_a_statement_row_mismatch_fails_the_item6_gate(tree, edit, capsys):
     assert "must account for exactly the rows" in capsys.readouterr().err
 
 
+# --- one read of the item-6 digital statement per gate run (issue #679) ------
+#
+# The rehash sequence judges the item-6 digital statement twice: the generic
+# evidence scan opens every top-level evidence JSON, the statement among
+# them, to decide whether the generic freshness checks apply, and
+# check_item6_binding holds the statement's rows to the rows file's. Both run
+# on the one parse run_rehash_checks takes up front, so the rows judged are
+# the ones the scan looked at. Called standalone, each check reads the
+# statement itself, and the next pass opens it afresh.
+
+
+def _statement_versions(check, root: Path) -> dict[str, dict]:
+    """Two statements built from the committed one: one with no rows, and one
+    keeping every row while declaring itself a generic envelope that names no
+    source. Neither passes the gate when both checks see it."""
+    committed = json.loads((root / check.ITEM6_STATEMENT).read_text())
+    return {"no-rows": {"rows": []}, "sourceless-generic": dict(committed, kind="generic")}
+
+
+_SOURCELESS = 'a generic envelope must name the artifact it wraps in "source"'
+_NO_ROWS = "must account for exactly the rows"
+
+
+@pytest.mark.parametrize("caller", ["run_rehash_checks", "pins_only"])
+def test_one_gate_run_reads_the_item6_statement_once(tree, monkeypatch, caller):
+    """A passing run opens the statement exactly once though the scan and the
+    row check both look at it; --pins-only, the same loop, no more."""
+    check, root = tree
+    statement = root / check.ITEM6_STATEMENT
+    opened = _track_opens(monkeypatch, {statement})
+    if caller == "pins_only":
+        assert check.main(["--pins-only"]) == 0
+    else:
+        assert check.run_rehash_checks(manifest_for(check))
+    assert opened == [statement]
+
+
+def test_the_item6_rows_are_judged_on_the_statement_the_scan_saw(tree, monkeypatch, capsys):
+    """The rows held to the rows file come from the one parse the scan looked
+    at. Read twice, a statement whose first read -- the scan's -- held no
+    rows and whose second -- the row check's -- held every row of a
+    sourceless generic envelope passed the gate: the scan saw no generic
+    envelope to verify, and the row check every row it wanted. The one read
+    keeps the rowless version for both and reports the missing rows."""
+    check, root = tree
+    statement = root / check.ITEM6_STATEMENT
+    versions = _statement_versions(check, root)
+    statement.write_text(json.dumps(versions["no-rows"]))
+    opened = _track_opens(
+        monkeypatch, {statement}, json.dumps(versions["sourceless-generic"]).encode()
+    )
+    assert not check.run_rehash_checks(manifest_for(check))
+    assert opened == [statement]
+    err = capsys.readouterr().err
+    assert f"{check.ITEM6_STATEMENT}: {_NO_ROWS} of {check.ITEM6_SPEC}" in err
+    assert _SOURCELESS not in err
+
+
+@pytest.mark.parametrize(
+    ("version", "reported", "unreported"),
+    [
+        ("sourceless-generic", _SOURCELESS, _NO_ROWS),
+        ("no-rows", _NO_ROWS, _SOURCELESS),
+    ],
+)
+def test_a_second_gate_run_sees_the_item6_statement_replaced_since_the_first(
+    tree, capsys, version, reported, unreported
+):
+    """Nothing of the parse is kept between invocations: a statement replaced
+    after one passing run is read anew by the next, and the check the
+    replacement concerns reports it -- the scan a sourceless generic
+    envelope, the row check a statement with no rows -- and the other passes
+    on the same parse."""
+    check, root = tree
+    manifest = manifest_for(check)
+    assert check.run_rehash_checks(manifest)
+    replaced = _statement_versions(check, root)[version]
+    (root / check.ITEM6_STATEMENT).write_text(json.dumps(replaced))
+    capsys.readouterr()
+    assert not check.run_rehash_checks(manifest)
+    err = capsys.readouterr().err
+    assert f"{check.ITEM6_STATEMENT}: {reported}" in err
+    assert unreported not in err
+
+
+@pytest.mark.parametrize(
+    ("damage", "discovered"),
+    [
+        ("missing", False),
+        pytest.param(
+            "mode_0", True, marks=pytest.mark.skipif(os.geteuid() == 0, reason="root reads a mode-0 file")
+        ),
+        ("malformed", True),
+        ("invalid_utf8", True),
+    ],
+)
+def test_an_item6_statement_that_cannot_be_read_fails_the_gate(
+    tree, monkeypatch, capsys, damage, discovered
+):
+    """The one read supplies the scan and the row check alike, so a statement
+    that is missing, unreadable or not JSON fails the gate on each check's
+    own diagnostic, from a single open. A missing statement is nothing the
+    scan discovers: only the row check reports it."""
+    check, root = tree
+    path = root / check.ITEM6_STATEMENT
+    if damage == "missing":
+        path.unlink()
+    elif damage == "mode_0":
+        path.chmod(0)
+    elif damage == "invalid_utf8":
+        path.write_bytes(path.read_bytes() + b"\xff")
+    else:
+        path.write_bytes(b"{")
+    opened = _track_opens(monkeypatch, {path})
+    assert not check.run_rehash_checks(manifest_for(check))
+    assert opened == [path]
+    err = capsys.readouterr().err
+    assert "item 6 (digital): rows file or statement unreadable" in err
+    scanned = f"{check.ITEM6_STATEMENT}: unreadable" in err
+    assert scanned is discovered
+
+
+@pytest.mark.parametrize(
+    ("caller", "version", "reported"),
+    [
+        ("check_evidence_envelopes", "sourceless-generic", _SOURCELESS),
+        ("check_item6_binding", "no-rows", _NO_ROWS),
+    ],
+)
+def test_a_standalone_item6_check_reads_the_statement_itself(
+    tree, monkeypatch, capsys, caller, version, reported
+):
+    """Called outside run_rehash_checks, each check takes its own read of the
+    statement and keeps nothing for its next call: a statement replaced
+    between two standalone calls is judged as it stands by the second."""
+    check, root = tree
+    statement = root / check.ITEM6_STATEMENT
+    replaced = _statement_versions(check, root)[version]
+    probe = getattr(check, caller)
+    opened = _track_opens(monkeypatch, {statement})
+    assert probe(manifest_for(check))
+    assert opened == [statement]
+    statement.write_text(json.dumps(replaced))
+    opened.clear()
+    capsys.readouterr()
+    assert not probe(manifest_for(check))
+    assert opened == [statement]
+    assert reported in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("caller", "version", "reported"),
+    [
+        ("check_evidence_envelopes", "sourceless-generic", _SOURCELESS),
+        ("check_item6_binding", "no-rows", _NO_ROWS),
+    ],
+)
+def test_each_item6_check_judges_the_statement_it_is_handed(
+    tree, monkeypatch, capsys, caller, version, reported
+):
+    """What a check is handed is what it judges: handed the pass's parse of
+    the statement, each check reports on that object and opens nothing."""
+    check, root = tree
+    statement = _statement_versions(check, root)[version]
+    opened = _track_opens(monkeypatch, {root / check.ITEM6_STATEMENT})
+    manifest = manifest_for(check)
+    if caller == "check_evidence_envelopes":
+        assert not check.check_evidence_envelopes(manifest, statement=statement)
+    else:
+        assert not check.check_item6_binding(manifest, root, statement=statement)
+    assert opened == []
+    assert reported in capsys.readouterr().err
+
+
 def test_item6_analog_binding_passes_on_the_real_tree(tree):
     check, root = tree
     assert check.check_item6_analog(_manifest(root), root)

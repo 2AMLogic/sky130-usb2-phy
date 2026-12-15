@@ -413,7 +413,9 @@ def _check_anchored_envelope(
 
 
 def check_evidence_envelopes(
-    manifest: dict, inventories: dict[str, bytes | OSError] | None = None
+    manifest: dict,
+    inventories: dict[str, bytes | OSError] | None = None,
+    statement: dict | OSError | ValueError | None = None,
 ) -> bool:
     """Every generic envelope is fresh and every anchored envelope binds.
 
@@ -430,6 +432,14 @@ def check_evidence_envelopes(
     (``_read_anchored_inventories``), which check_inventory_members parse
     too; a standalone call reads them itself. Every other generic envelope
     hashes its own source where it lies.
+
+    The item-6 digital statement is discovered here like any other evidence
+    JSON, for whether it declares itself generic, and its rows are judged by
+    check_item6_binding. ``statement`` is a gate run's one parse of it
+    (``_read_item6_statement``), judged by both so the rows held to the rows
+    file are the ones this scan looked at; a standalone call reads it itself.
+    One that could not be read or parsed is kept as its error, reported here
+    in this check's words.
     """
     inventories = inventories if inventories is not None else _read_anchored_inventories()
     ok = True
@@ -453,10 +463,15 @@ def check_evidence_envelopes(
         envelope_rel = str(rel)
         if envelope_rel in attested:
             continue
-        try:
-            envelope = json.loads(path.read_text())
-        except (OSError, ValueError) as exc:
-            fail(f"{rel}: unreadable ({exc})")
+        if envelope_rel == ITEM6_STATEMENT and statement is not None:
+            envelope = statement
+        else:
+            try:
+                envelope = json.loads(path.read_text())
+            except (OSError, ValueError) as exc:
+                envelope = exc
+        if isinstance(envelope, (OSError, ValueError)):
+            fail(f"{rel}: unreadable ({envelope})")
             ok = False
             continue
         item_id = anchored.get(envelope_rel)
@@ -1830,8 +1845,32 @@ def _check_spec_hash(
     return True
 
 
+def _read_item6_statement(root: Path | None = None) -> dict | OSError | ValueError:
+    """The item-6 digital statement, read and parsed once per gate invocation.
+
+    The statement is judged twice in a run: check_evidence_envelopes opens
+    every evidence JSON to decide whether the generic freshness checks apply,
+    and check_item6_binding holds its rows to the rows file's. Both take the
+    same object from here (issue #679), so the rows judged are the ones the
+    scan looked at -- read twice, a statement replaced between the reads
+    could show the scan a plain statement and the row check another, one
+    declaring itself generic without a source, that passed on its rows. One
+    that cannot be read or parsed is kept as its error, for each check to
+    report in its own words. Nothing is kept between invocations, so a
+    statement replaced since the last run is read anew by the next.
+    """
+    root = root or REPO_ROOT
+    try:
+        return json.loads((root / ITEM6_STATEMENT).read_text())
+    except (OSError, ValueError) as exc:
+        return exc
+
+
 def check_item6_binding(
-    manifest: dict, root: Path | None = None, digests: dict[Path, str] | None = None
+    manifest: dict,
+    root: Path | None = None,
+    digests: dict[Path, str] | None = None,
+    statement: dict | OSError | ValueError | None = None,
 ) -> bool:
     """The item-6 digital statement is bound to the live spec markdown.
 
@@ -1840,14 +1879,20 @@ def check_item6_binding(
     claim silently stale. This re-hashes the markdown against the rows file's
     recorded source and requires the statement to name exactly the same rows.
     `digests` is a gate run's shared memo of observed digests; a standalone
-    call observes its own.
+    call observes its own. `statement` is the same run's one parse of the
+    statement (``_read_item6_statement``), the object the freshness scan
+    looked at; a standalone call reads it itself.
     """
     root = root or REPO_ROOT
+    if statement is None:
+        statement = _read_item6_statement(root)
     try:
         spec = json.loads((root / ITEM6_SPEC).read_text())
-        statement = json.loads((root / ITEM6_STATEMENT).read_text())
+        unreadable = statement if isinstance(statement, (OSError, ValueError)) else None
     except (OSError, ValueError) as exc:
-        fail(f"item 6 (digital): rows file or statement unreadable ({exc})")
+        unreadable = exc
+    if unreadable is not None:
+        fail(f"item 6 (digital): rows file or statement unreadable ({unreadable})")
         return False
     ok = _check_spec_hash(spec, ITEM6_SPEC, root, "digital", digests)
     spec_ids = sorted(r.get("id") for r in spec.get("rows", []))
@@ -2407,14 +2452,18 @@ def run_rehash_checks(manifest: dict) -> bool:
     leaf GDS (issue #663). Each check compares that digest against its own
     recorded pin. Each anchored inventory is also read once.
     The envelope check hashes those bytes and the member check parses them
-    (issue #657). The next invocation reads the records and files afresh.
+    (issue #657). The item-6 digital statement is read and parsed once too:
+    the envelope check decides whether it is generic and the item-6 binding
+    check judges its rows, both on that one object (issue #679). The next
+    invocation reads the records and files afresh.
     """
     records = _latest_nominal_records(REPO_ROOT)
     inventories = _read_anchored_inventories(REPO_ROOT)
+    statement = _read_item6_statement(REPO_ROOT)
     digests: dict[Path, str] = {}
-    ok = check_evidence_envelopes(manifest, inventories=inventories)
+    ok = check_evidence_envelopes(manifest, inventories=inventories, statement=statement)
     ok = check_inventory_members(inventories=inventories, digests=digests) and ok
-    ok = check_item6_binding(manifest, digests=digests) and ok
+    ok = check_item6_binding(manifest, digests=digests, statement=statement) and ok
     ok = check_item6_analog(manifest, digests=digests) and ok
     ok = check_item5_analog(manifest, digests=digests) and ok
     ok = check_attested(manifest) and ok
