@@ -664,7 +664,8 @@ def check_hashed_entries(
     A path in `keep` is read once, whole, when `kept` is given: its digest is
     taken from those bytes and they are handed back as `kept[path]`, so a
     caller that also parses the file compares the very bytes it just verified
-    (issue #652). Every other file keeps streaming through `sha256_file`.
+    (issues #652 and #686). Every other file keeps streaming through
+    `sha256_file`.
     """
     noun = {"inputs": "input", "artifacts": "artifact"}[field]
     replaced = set()
@@ -2227,11 +2228,12 @@ def load_artifact(meta: dict, name: str):
         return None
 
 
-def cited_report_paths(meta: dict) -> set[str]:
-    """The paths of the compared reports this record cites, first match each."""
+def cited_report_paths(meta: dict, names: tuple[str, ...]) -> set[str]:
+    """The paths of the compared reports named in `names` this record cites, first
+    match each."""
     return {
         str(entry["path"])
-        for report in PHYSICAL_REPORTS
+        for report in names
         if (entry := artifact_entry(meta, report)) is not None
     }
 
@@ -2404,7 +2406,7 @@ def check_physical(
         replaced = check_hashed_entries(
             artifacts, name, "artifacts", tag, findings,
             exempt=lambda rel: is_superseded and nominal and rel in shared_outputs,
-            keep=cited_report_paths(meta), kept=kept,
+            keep=cited_report_paths(meta, PHYSICAL_REPORTS), kept=kept,
         )
 
     # 10c. timing: every figure equals the gating STA envelope.
@@ -2626,7 +2628,9 @@ def check_postlayout(
     record must equal the committed envelope it cites: the extraction's
     status, net count and RC counts; the SDF-producing session's clocks,
     slack numbers and SPEF/SDF hashes; both functional-verification runs'
-    counts, failing tests and SDF annotation. Beyond that it refuses:
+    counts, failing tests and SDF annotation. Each of these four envelopes is
+    opened once per record: the bytes the provenance digest was taken from are
+    the ones parsed for the comparison (issue #686). Beyond that it refuses:
 
     - a record that declines the design claim, names another top, or hashes a
       GDS, DEF or as-built netlist that is not what the `physical` record it
@@ -2752,15 +2756,17 @@ def check_postlayout(
             "lint re-hashes against the envelopes",
         )
     replaced = set()
+    kept: dict[str, bytes] = {}
     if isinstance(artifacts, list):
         replaced = check_hashed_entries(
             artifacts, name, "artifacts", tag, findings,
             exempt=lambda rel: is_superseded and rel in POSTLAYOUT_LAYOUT_OUTPUTS,
+            keep=cited_report_paths(meta, POSTLAYOUT_ENVELOPES), kept=kept,
         )
     spef_rel, sdf_rel = POSTLAYOUT_LAYOUT_OUTPUTS
 
     extract = stages.get("parasitics_extract") or {}
-    extract_env = load_artifact(meta, POSTLAYOUT_ENVELOPES[0])
+    extract_env = load_report(meta, POSTLAYOUT_ENVELOPES[0], kept)
     if extract_env is None:
         findings.add(tag, f"{name}: {POSTLAYOUT_ENVELOPES[0]} is missing or unreadable")
     else:
@@ -2783,7 +2789,7 @@ def check_postlayout(
             findings.add(tag, f"{name}: stages.parasitics_extract.spef must name {spef_rel} at its provenance.artifacts hash")
 
     sta = stages.get("sta_sdf") or {}
-    sta_env = load_artifact(meta, POSTLAYOUT_ENVELOPES[1])
+    sta_env = load_report(meta, POSTLAYOUT_ENVELOPES[1], kept)
     if sta_env is None:
         findings.add(tag, f"{name}: {POSTLAYOUT_ENVELOPES[1]} is missing or unreadable")
     else:
@@ -2825,7 +2831,7 @@ def check_postlayout(
         ("functional_verification_full_suite", POSTLAYOUT_ENVELOPES[2]),
     ):
         block = stages.get(key) or {}
-        blocks[key] = (block, load_artifact(meta, envelope_name))
+        blocks[key] = (block, load_report(meta, envelope_name, kept))
     for key, (block, envelope) in blocks.items():
         label = f"stages.{key}"
         if envelope is None:
