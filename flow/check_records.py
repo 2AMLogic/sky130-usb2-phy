@@ -2302,17 +2302,18 @@ def check_analog_layout(
     erc = stages.get("erc")
     if isinstance(erc, dict):
         islands = erc.get("supply_islands")
-        if (
-            not isinstance(islands, dict)
-            or len(islands) < 2
-            or not all(isinstance(island_count, (int, float)) for island_count in islands.values())
-            or set(islands.values()) != {1}
-        ):
+        if not isinstance(islands, dict) or len(islands) < 2:
             findings.add(
                 tag,
-                f"{name}: stages.erc.supply_islands is {islands!r}; at least two supplies, each "
-                "exactly one island",
+                f"{name}: stages.erc.supply_islands must name at least two supply nets, got {islands!r}",
             )
+        if isinstance(islands, dict):
+            for net, count in islands.items():
+                if not _is_count(count) or count != 1:
+                    findings.add(
+                        tag,
+                        f"{name}: stages.erc.supply_islands.{net} must be the integer 1, got {count!r}",
+                    )
         if erc.get("erc_finding_count") != 0:
             findings.add(tag, f"{name}: stages.erc.erc_finding_count is {erc.get('erc_finding_count')!r}, not 0")
         if not erc.get("ties_checked"):
@@ -2708,17 +2709,19 @@ def check_physical(
         sta_stage = stages.get("sta") if isinstance(stages.get("sta"), dict) else {}
         if sta_stage.get("timing_status") != sta.get("timing_status"):
             findings.add(tag, f"{name}: stages.sta.timing_status differs from sta-report.json")
-    recorded_ports = [
-        c.get("port") for c in (cov.get("clocks_applied") or []) if isinstance(c, dict)
-    ]
-    for index, port in enumerate(recorded_ports):
-        if not isinstance(port, str):
+    applied_ports = set()
+    for index, clock in enumerate(cov.get("clocks_applied") or []):
+        if not isinstance(clock, dict):
+            continue
+        port = clock.get("port")
+        if isinstance(port, str):
+            applied_ports.add(port)
+        else:
             findings.add(
                 tag,
                 f"{name}: timing.coverage.clocks_applied[{index}].port must be a string, "
                 f"got {port!r}",
             )
-    applied_ports = {port for port in recorded_ports if isinstance(port, str)}
     undeclared = sorted(set(PHYSICAL_CLOCK_DOMAINS) - applied_ports)
     if undeclared:
         findings.add(

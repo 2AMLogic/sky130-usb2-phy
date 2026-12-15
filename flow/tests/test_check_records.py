@@ -4252,28 +4252,44 @@ def test_findings_from_the_rest_of_the_run_still_print_after_a_wrong_typed_leaf(
     assert f"[required-field]  {other.name}: missing required field `tool_gaps`" in result.stdout
 
 
-@pytest.mark.parametrize("value", [[], {}], ids=["array", "object"])
-def test_supply_island_count_that_is_not_a_number_is_the_islands_finding(
-    analog_sandbox: Path, value
-):
-    """`set(islands.values())` raised on an unhashable count; the record's own
-    finding (which quotes the whole block) says it instead."""
+@pytest.mark.parametrize(
+    "value", [[], {}, True, 1.0, 2], ids=["array", "object", "boolean", "float", "multiple-islands"]
+)
+def test_supply_island_count_finding_names_the_net(analog_sandbox: Path, value):
     path = newest_analog_record(analog_sandbox)
     meta = read_meta(path)
     islands = meta["stages"]["erc"]["supply_islands"]
     net = min(islands)
     islands[net] = value
+    write_meta(path, meta)
+    rebuild_manifest(path.parent)
 
-    code, findings = edit_and_lint(analog_sandbox, path, meta)
+    result = run_cli(analog_sandbox)
 
-    assert code == 1
-    messages = [message for check, message in findings.items if check == "analog-layout"]
-    assert any(
-        message.startswith(f"{path.name}: stages.erc.supply_islands is " + "{")
-        and f"{net!r}: {value!r}" in message
-        and message.endswith("; at least two supplies, each exactly one island")
-        for message in messages
-    ), findings.items
+    assert result.returncode == 1, result.stderr
+    assert result.stderr == "", result.stderr
+    assert "FAIL -- " in result.stdout, result.stdout
+    expected = f"{path.name}: stages.erc.supply_islands.{net} must be the integer 1, got {value!r}"
+    assert expected in result.stdout, result.stdout
+
+
+def test_clock_port_finding_uses_original_index(phys_sandbox: Path):
+    path = nominal_physical_record(phys_sandbox)
+    meta = read_meta(path)
+    clocks = meta["timing"]["coverage"]["clocks_applied"]
+    clocks.insert(0, None)
+    clocks[1]["port"] = []
+    write_meta(path, meta)
+    rebuild_manifest(path.parent)
+
+    result = run_cli(phys_sandbox)
+
+    assert result.returncode == 1, result.stderr
+    assert result.stderr == "", result.stderr
+    assert "FAIL -- " in result.stdout, result.stdout
+    field = f"{path.name}: timing.coverage.clocks_applied"
+    assert f"{field}[1].port must be a string, got []" in result.stdout, result.stdout
+    assert f"{field}[0].port" not in result.stdout, result.stdout
 
 
 def test_cited_physical_record_with_a_wrong_typed_artifact_path_fails_its_citations_quietly(
