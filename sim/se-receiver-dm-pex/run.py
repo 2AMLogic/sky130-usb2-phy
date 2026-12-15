@@ -8,8 +8,6 @@ behind every leaf pex bench; the extracted-leg grading both receivers share is
 sim/harness/se_receiver_pex.py. The per-leaf facts this bench owns:
 
 - leaf/layout: se_receiver_dm (layout/analog/se_receiver_dm/se_receiver_dm.gds)
-- deck: testbench/se_rx_dm_pex_tb.spice; pin-order DUT shim:
-  testbench/se_receiver_dm_pex_dut.spice
 - committed schematic reference: sim/se-receiver-dm-thresholds/corners/
   20261020-203356-ea63f5c/report.json (the D- 225-point resistor-set record)
 
@@ -30,8 +28,6 @@ BENCH = Bench(
     leaf="se_receiver_dm",
     bench="se-receiver-dm-pex",
     polarity="D-",
-    deck="se_rx_dm_pex_tb.spice",
-    shim="se_receiver_dm_pex_dut.spice",
     reference_report=REPO / ("sim/se-receiver-dm-thresholds/corners/"
                              "20261020-203356-ea63f5c/report.json"),
     grade_extracted=grade_extracted,

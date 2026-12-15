@@ -43,13 +43,11 @@ from harness.pex_runner import Bench, main  # noqa: E402
 BENCHES = (
     Bench(
         leaf="differential_driver", bench="diff-driver-pex", variant="static",
-        deck="driver_static_pex_tb.spice", shim="differential_driver_pex_dut.spice",
         reference_report=REPO / "sim/driver-static/corners/20261020-194710-ca4a45a/report.json",
         check_nonzero_envelope=True,
     ),
     Bench(
         leaf="differential_driver", bench="diff-driver-pex", variant="sq",
-        deck="driver_sq_pex_tb.spice", shim="differential_driver_pex_dut.spice",
         reference_report=REPO / "sim/driver-signal-quality/corners/20261020-181618-ca4a45a/report.json",
         check_nonzero_envelope=True,
     ),

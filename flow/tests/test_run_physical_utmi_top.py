@@ -498,6 +498,52 @@ def test_extract_output_falls_back_to_the_envelope_netlist(tmp_path):
     assert lvs_req["layout"]["netlist"] == str(fallback)
 
 
+def check_plan_matches_run(work, steps, calls, summary):
+    """Every planned stage ran once, in order, on the file the plan names, and was recorded so."""
+    assert [s["stage"] for s in steps] == rp.STAGE_ORDER
+    assert len(calls) == len(steps)
+    for step, call in zip(steps, calls):
+        stage = step["stage"]
+        request_name = rp.REQUEST_NAMES[stage]
+        assert call[0] == step["cmd"][0]
+        assert (work / request_name).is_file()
+        assert summary["files"][stage] == {
+            "envelope": rp.REPORT_NAMES[stage], "request": request_name}
+        if step["request"] is not None:
+            assert call == step["cmd"] == [call[0], request_name]
+        else:
+            assert json.loads((work / request_name).read_text())["argv"] == ["klt", *call]
+
+
+def test_preview_and_runner_agree_on_order_and_request_files(tmp_path):
+    work = tmp_path / "w"
+    steps = rp.plan("tt_025C_1v80", work)
+    assert [s["stage"] for s in steps if s["cmd"][0] == "sta"] == list(rp.STA_STAGES)
+    calls = []
+    s = rp.run_corner("tt_025C_1v80", work, {}, fake_runner(calls=calls))
+    assert s["stage_error"] is None and s["gate_findings"] == []
+    check_plan_matches_run(work, steps, calls, s)
+
+
+@pytest.mark.parametrize("stage", rp.STAGE_ORDER)
+def test_a_renamed_request_file_reaches_the_preview_the_runner_and_the_summary(
+    tmp_path, monkeypatch, capsys, stage
+):
+    renamed = f"renamed-{stage}.json"
+    monkeypatch.setitem(rp.REQUEST_NAMES, stage, renamed)
+    work = tmp_path / "w"
+    steps = rp.plan("tt_025C_1v80", work)
+    calls = []
+    s = rp.run_corner("tt_025C_1v80", work, {}, fake_runner(calls=calls))
+    assert s["stage_error"] is None
+    check_plan_matches_run(work, steps, calls, s)
+    (step,) = [x for x in steps if x["stage"] == stage]
+    if step["request"] is not None:
+        assert step["cmd"] == [step["cmd"][0], renamed]
+        assert rp.main(["--dry-run", "--corners", "tt_025C_1v80"]) == 0
+        assert f"klt {' '.join(step['cmd'])}" in capsys.readouterr().out
+
+
 # --------------------------------------------------------------------------
 # supersedes stays within the physical kind
 # --------------------------------------------------------------------------
