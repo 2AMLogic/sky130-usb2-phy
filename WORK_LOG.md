@@ -13,6 +13,15 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-15
 
+- **PR #694**: refactor: share the flow manifest parser between both lint checks
+- **PR #690**: fix: read post-layout envelopes once for flow provenance and verdicts
+- **PR #700**: fix: read analog layout reports once for provenance and verdict lint
+- **PR #698**: fix: resolve flow post-layout citations from the scanned records
+- **Issue #689** (closed): Share the flow record manifest parser between both lint checks
+- **Issue #686** (closed): Compare UTMI post-layout verdicts using the hashed envelopes
+- **Issue #699** (closed): Read analog layout reports once for artifact and verdict checks
+- **Issue #696** (closed): Use the selected flow directory for cited physical records
+
 - **PR #688**: fix: decode flow request templates once and report malformed shapes
 - **PR #695**: fix: report a non-object record-meta root as a lint finding
 - **PR #687**: fix: share one item-6 statement parse across scan and row checks
