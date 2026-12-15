@@ -13,6 +13,12 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-15
 
+- **PR #668**: perf: list each analog leaf's records once per native signoff run
+- **Issue #662** (closed): Select each analog leaf’s latest record once
+- **PR #661**: fix: read each anchored signoff inventory once per gate run
+- **Issue #657** (closed): Hash anchored signoff inventories from the bytes used for member checks
+- **PR #660**: refactor: reuse verified digests when minting post-layout records
+- **Issue #650** (closed): Reuse verified artifact digests when minting UTMI post-layout records
 - **PR #655**: perf: hash each spec source once per signoff gate run
 - **Issue #648** (closed): Read the shared specification once per signoff gate run
 - **PR #656**: fix: parse each campaign store manifest once per item-6 signoff pass
