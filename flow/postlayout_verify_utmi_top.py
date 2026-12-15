@@ -1061,24 +1061,33 @@ def build_record_meta(
     physical_record: str,
     sdf_rel: str,
     spef_rel: str,
-    digests: dict[str, str],
+    layout_digests: dict[str, str],
 ) -> dict:
     """Assemble the record's metadata from the envelopes minting already verified.
 
-    `digests` maps a repo-relative path to the `sha256:` digest minting checked
-    that file against; a layout input is cited by that digest, never re-read,
-    so the record describes the bytes that passed the comparison.
+    Required layout inputs must still exist. Cite their verified digests
+    so the record describes the bytes that passed the physical-record comparison.
     """
     requests = summary["requests"]
     classification = summary.get("classification") or {"selected": [], "excluded": [], "test_count": 0}
     netlist_rel = run_flow.rel_to_repo(STAGED_INPUTS["asbuilt"][1])
     artifact_dir = f"flow/{EXPERIMENT}/artifacts/{summary['record_id']}"
     fv = results["functional_verification"]
+    required_inputs = {committed for _name, committed in STAGED_INPUTS.values()}
     inputs = []
     for path in input_paths():
-        if path.exists():
-            rel = run_flow.rel_to_repo(path)
-            inputs.append({"path": rel, "content_hash": digests.get(rel) or run_flow.sha256_file(path)})
+        rel = run_flow.rel_to_repo(path)
+        if path in required_inputs:
+            if not path.is_file():
+                raise StageError(f"missing required layout input {rel}")
+            if rel not in layout_digests:
+                raise StageError(f"required layout input {rel} was not verified")
+            content_hash = layout_digests[rel]
+        elif path.exists():
+            content_hash = run_flow.sha256_file(path)
+        else:
+            continue
+        inputs.append({"path": rel, "content_hash": content_hash})
     fv_block = fv_stage(
         fv,
         requests["functional_verification"],
@@ -1132,12 +1141,15 @@ def build_record_meta(
             ),
             "netlist": {
                 "path": netlist_rel,
-                "sha256": digests[netlist_rel],
+                "sha256": layout_digests[netlist_rel],
                 "role": "the DUT: as-built post-route gate-level netlist (the LVS reference)",
                 "physical_record": physical_record,
             },
             "layout": {
-                key: {"path": run_flow.rel_to_repo(committed), "sha256": digests[run_flow.rel_to_repo(committed)]}
+                key: {
+                    "path": run_flow.rel_to_repo(committed),
+                    "sha256": layout_digests[run_flow.rel_to_repo(committed)],
+                }
                 for key in ("gds", "def")
                 for _name, committed in [STAGED_INPUTS[key]]
             },
@@ -1334,15 +1346,11 @@ verbatim under `flow/{meta['experiment']}/artifacts/{meta['record_id']}/`.
 def mint_record(summary: dict, work: Path) -> Path:
     """Commit the requests, envelopes, SPEF and SDF, then write the record.
 
-    Everything that can refuse runs before anything is written: the four
-    envelopes must be in the work directory, the committed layout must still be
-    the one the latest physical record wrote, and the produced SPEF and SDF
-    must be the bytes the envelopes hashed -- so a half-committed record is
-    not a state this function can leave behind. Every file is hashed once:
-    the digests that passed those comparisons are the ones the record cites,
-    and each committed copy is checked against the digest of the file it was
-    copied from, so a produced file rewritten after its envelope hashed it is
-    refused like a corrupted copy.
+    Before copying evidence, require the four envelopes, check the layout
+    against the latest physical record, and check the produced SPEF and SDF
+    against their envelopes. Check copies against those same digests, and
+    require the layout inputs to still exist when assembling metadata before
+    writing the record and manifest. The record cites the verified digests.
     """
     results = load_envelopes(work)
     missing = [REPORT_NAMES[s] for s in STAGE_ORDER if s not in results]
@@ -1352,8 +1360,8 @@ def mint_record(summary: dict, work: Path) -> Path:
     for key, path in produced.items():
         if not path.is_file():
             raise StageError(f"produced {key} file {path} is gone; nothing to record")
-    digests = layout_hashes()
-    physical_record = physical_record_for_layout(RECORDS_DIR, digests)
+    layout_digests = layout_hashes()
+    physical_record = physical_record_for_layout(RECORDS_DIR, layout_digests)
     supersedes = latest_record_of_kind(RECORDS_DIR, CORNER, RECORD_KIND_POSTLAYOUT)
     sdf_hash = run_flow.sha256_file(produced["sdf"])
     recorded = ((results["sta_sdf"].get("sdf") or {}).get("content_hash"),) + tuple(
@@ -1409,7 +1417,7 @@ def mint_record(summary: dict, work: Path) -> Path:
         physical_record=physical_record,
         sdf_rel=f"layout/{COMMITTED_OUTPUTS['sdf']}",
         spef_rel=f"layout/{COMMITTED_OUTPUTS['spef']}",
-        digests={**digests, **committed},
+        layout_digests=layout_digests,
     )
     record_path = RECORDS_DIR / f"{record_id}.md"
     record_path.write_text(render_record(meta), encoding="utf-8")

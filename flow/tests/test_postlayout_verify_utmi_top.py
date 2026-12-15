@@ -631,6 +631,35 @@ def test_mint_record_refuses_a_committed_copy_that_is_not_the_verified_file(
     assert not (pv.RECORDS_DIR / f"{summary['record_id']}.md").exists()
 
 
+@pytest.mark.parametrize("key", ["gds", "def", "asbuilt"])
+def test_mint_record_refuses_a_layout_input_removed_after_verification(
+    mint_tree, pdk_env, monkeypatch, key
+):
+    full = committed_full_suite()
+    cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
+    work = mint_tree / "work"
+    summary = pv.run_stages(pdk_env, work, runner=minting_runner([], full, cited), klt_cmd=["klt"])
+    assert summary["stage_error"] is None, summary["stage_error"]
+    run_flow.rebuild_manifest(pv.RECORDS_DIR)
+    manifest = pv.RECORDS_DIR / "MANIFEST.sha256"
+    before = manifest.read_bytes()
+    records = set(pv.RECORDS_DIR.glob("*.md"))
+    physical_record_for_layout = pv.physical_record_for_layout
+    _name, missing = pv.STAGED_INPUTS[key]
+
+    def remove_after_verification(records_dir, artifacts):
+        result = physical_record_for_layout(records_dir, artifacts)
+        missing.rename(work / missing.name)
+        return result
+
+    monkeypatch.setattr(pv, "physical_record_for_layout", remove_after_verification)
+    with pytest.raises(pv.StageError, match="missing required layout input") as exc:
+        pv.mint_record(summary, work)
+    assert run_flow.rel_to_repo(missing) in str(exc.value)
+    assert set(pv.RECORDS_DIR.glob("*.md")) == records
+    assert manifest.read_bytes() == before
+
+
 def test_mint_record_refuses_a_work_directory_without_every_envelope(mint_tree, pdk_env):
     with pytest.raises(pv.StageError, match="nothing to record"):
         pv.mint_record({"paths": {}, "requests": {}}, mint_tree / "empty")
