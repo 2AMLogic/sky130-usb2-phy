@@ -19,6 +19,7 @@ Pure standard library plus pytest. No `klt`, no PDK, no network.
 from __future__ import annotations
 
 import copy
+import functools
 import hashlib
 import io
 import json
@@ -572,6 +573,248 @@ def test_a_flow_dir_outside_the_repo_is_a_finding_not_a_silent_pass(tmp_path: Pa
     )
     assert "not run" in status
     assert any("--no-git" in message for _, message in findings.items), findings.items
+
+
+# --------------------------------------------------------------------------
+# Condition 2 -- the live manifest is read once per lint (issue #726)
+#
+# Both layers of the append-only rule read the working tree's `MANIFEST.sha256`:
+# layer 2 compares the merge base's entries against it, layer 1 reports its
+# malformed rows and verifies its entries against the record digests. `main`
+# reads it once per experiment and hands the one parse to both, so a manifest
+# rewritten on disk mid-lint cannot satisfy one layer and betray the other.
+# --------------------------------------------------------------------------
+MANIFEST_REL = "flow/smoke-utmi_stub/records/MANIFEST.sha256"
+REMOVED = (
+    "present at merge-base(main, HEAD) was removed -- manifest lines are appended, "
+    "never deleted"
+)
+MISSING = "MANIFEST.sha256 is missing -- records cannot be verified"
+
+
+@pytest.fixture
+def git_sandbox(phys_sandbox: Path) -> Path:
+    """`phys_sandbox` committed to a throwaway git repo, on a branch at `main`'s tip.
+
+    The repo root is the sandbox's parent, so the flow dir is `<root>/flow` and
+    merge-base(`main`, HEAD) is the tip itself: layer 2 compares the working
+    tree's two experiments against exactly what was committed.
+    """
+    if shutil.which("git") is None:
+        pytest.skip("git is not available")
+    repo = phys_sandbox.parent
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
+
+    git("init", "-q", "-b", "main")
+    git("config", "user.email", "t@example.invalid")
+    git("config", "user.name", "test")
+    git("add", "-A")
+    git("commit", "-qm", "evidence: the committed stub and top records")
+    git("checkout", "-q", "-b", "topic")
+    return phys_sandbox
+
+
+def run_git_lint(
+    monkeypatch: pytest.MonkeyPatch, flow_dir: Path, *extra: str
+) -> tuple[int, check_records.Findings]:
+    """`main` over a sandbox committed to a git repo, layer 2 against that repo.
+
+    `main` leaves `repo_root` at its default -- this repo -- so the forwarder
+    names the sandbox's own. Everything else `main` hands down, the shared
+    manifests included, passes through untouched.
+    """
+    monkeypatch.setattr(
+        check_records,
+        "check_append_only_base_ref",
+        functools.partial(
+            check_records.check_append_only_base_ref, repo_root=flow_dir.resolve().parent
+        ),
+    )
+    findings = check_records.Findings()
+    code = check_records.main(["--flow-dir", str(flow_dir), *extra], findings=findings)
+    return code, findings
+
+
+def track_manifest_opens(
+    monkeypatch: pytest.MonkeyPatch, after_first_open: dict[Path, bytes | None]
+) -> list[Path]:
+    """Log every read of each named manifest; after the first, swap in `after_first_open[path]`.
+
+    A later read of the same manifest would get those bytes, so a layer that
+    read the manifest for itself would be judged by bytes the first layer never
+    saw. `None` tracks a manifest and leaves it alone. Returns the reads, one
+    entry each, in order.
+    """
+    real_open = Path.open
+    opens: list[Path] = []
+
+    def open_then_swap(self: Path, *args, **kwargs):
+        mode = args[0] if args else kwargs.get("mode", "r")
+        if self not in after_first_open or any(flag in mode for flag in "wax+"):
+            return real_open(self, *args, **kwargs)
+        first = self not in opens
+        opens.append(self)
+        handle = real_open(self, *args, **kwargs)
+        if first and after_first_open[self] is not None:
+            swapped = self.with_name(self.name + ".swapped")
+            swapped.write_bytes(after_first_open[self])
+            os.replace(swapped, self)
+        return handle
+
+    monkeypatch.setattr(Path, "open", open_then_swap)
+    return opens
+
+
+def stub_manifest(sandbox: Path) -> Path:
+    return sandbox / "smoke-utmi_stub" / "records" / "MANIFEST.sha256"
+
+
+def test_git_sandbox_is_clean_against_its_own_base(git_sandbox: Path, monkeypatch):
+    """The fixture is a consistent committed tree: layer 2 is silent before any edit."""
+    code, findings = run_git_lint(monkeypatch, git_sandbox, "--base-ref", "main")
+    assert code == 0, findings.items
+
+
+@pytest.mark.parametrize("history", ["removed", "rewritten"])
+def test_live_manifest_is_read_once_per_lint(
+    git_sandbox: Path, monkeypatch: pytest.MonkeyPatch, history: str
+):
+    """One read of the manifest serves both layers, and each reports from that read.
+
+    The working tree's manifest has lost or rewritten an entry the merge base
+    has, and gained a malformed row. Right after the lint's first read the
+    committed manifest is put back, so a layer 1 that read for itself would
+    have nothing to report: layer 2's history finding and layer 1's row and
+    digest findings must all come from the first read.
+    """
+    manifest = stub_manifest(git_sandbox)
+    victim = sorted(manifest.parent.glob("*.md"))[0]
+    committed = manifest.read_bytes()
+    lines = committed.decode("utf-8").splitlines()
+    lines.insert(3, JUNK_ROW)
+    at = next(i for i, line in enumerate(lines) if line.endswith(victim.name))
+    stamped, on_disk = lines[at].split()[0], sha256_bytes(victim.read_bytes())
+    assert stamped == on_disk, "fixture: the committed manifest must verify before the edit"
+    restamped = sha256_bytes(b"rewritten")
+    if history == "removed":
+        del lines[at]
+    else:
+        lines[at] = f"{restamped}  {victim.name}"
+    manifest.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    manifests = [manifest, git_sandbox / "utmi-top" / "records" / "MANIFEST.sha256"]
+    opens = track_manifest_opens(
+        monkeypatch, {manifest: committed, manifests[1]: manifests[1].read_bytes()}
+    )
+
+    code, findings = run_git_lint(monkeypatch, git_sandbox, "--base-ref", "main")
+
+    assert opens == manifests, f"the lint read a manifest {opens.count(manifest)} time(s)"
+    assert code == 1
+    layer2, layer1 = {
+        "removed": (
+            f"{MANIFEST_REL}: entry for {victim.name} {REMOVED}",
+            f"{victim.name} is on disk but absent from MANIFEST.sha256 -- "
+            "every record must be registered when it is added",
+        ),
+        "rewritten": (
+            f"{MANIFEST_REL}: entry for {victim.name} was rewritten ({stamped} -> {restamped}) "
+            "-- a correction mints a new record",
+            f"{victim.name} has been edited in place (manifest {restamped}, on disk {on_disk}) "
+            "-- a correction mints a new record that names the old one in `supersedes`",
+        ),
+    }[history]
+    assert findings.items == [
+        ("append-only", layer2),
+        ("append-only", f"MANIFEST.sha256:4: malformed entry {JUNK_ROW!r}"),
+        ("append-only", layer1),
+    ], findings.items
+
+
+def test_each_live_manifest_is_read_once_in_the_disk_only_lint(
+    phys_sandbox: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """`--no-git` leaves layer 1 the only reader, and it reads each manifest once."""
+    manifests = sorted(phys_sandbox.glob("*/records/MANIFEST.sha256"))
+    assert len(manifests) == 2, "the sandbox must carry two experiments for this to mean anything"
+    opens = track_manifest_opens(monkeypatch, dict.fromkeys(manifests, b""))
+
+    code, findings = run_lint(phys_sandbox)
+
+    assert code == 0, findings.items
+    assert opens == manifests, f"a manifest was read {len(opens) - len(manifests)} extra time(s)"
+
+
+def test_each_lint_reads_the_live_manifest_for_itself(git_sandbox: Path, monkeypatch):
+    """The shared parse lives one lint: the next lint in the same process reads again."""
+    manifest = stub_manifest(git_sandbox)
+    committed = manifest.read_bytes()
+    row = len(committed.decode("utf-8").splitlines()) + 1
+    manifest.write_bytes(committed + JUNK_ROW.encode("utf-8") + b"\n")
+    opens = track_manifest_opens(monkeypatch, {manifest: None})
+
+    code, findings = run_git_lint(monkeypatch, git_sandbox, "--base-ref", "main")
+    assert code == 1
+    assert findings.items == [
+        ("append-only", f"MANIFEST.sha256:{row}: malformed entry {JUNK_ROW!r}")
+    ], findings.items
+    assert opens == [manifest]
+
+    manifest.write_bytes(committed)
+    code, findings = run_git_lint(monkeypatch, git_sandbox, "--base-ref", "main")
+
+    assert code == 0, findings.items
+    assert opens == [manifest, manifest]
+
+
+def test_a_missing_live_manifest_is_reported_by_both_layers_from_one_read(
+    git_sandbox: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """No manifest on disk: layer 2 sees every merge-base entry removed and layer 1
+    sees the file missing, and one attempt at reading it is all either layer makes."""
+    manifest = stub_manifest(git_sandbox)
+    entries = sorted(
+        line.split()[1]
+        for line in manifest.read_text(encoding="utf-8").splitlines()
+        if line and not line.startswith("#")
+    )
+    manifest.unlink()
+    opens = track_manifest_opens(monkeypatch, {manifest: b""})
+
+    code, findings = run_git_lint(monkeypatch, git_sandbox, "--base-ref", "main")
+
+    assert code == 1
+    assert len(opens) <= 1, "a missing manifest, too, is attempted at most once"
+    assert findings_msg(findings, "append-only") == [
+        f"{MANIFEST_REL}: entry for {name} {REMOVED}" for name in entries
+    ] + [MISSING], findings.items
+
+
+def test_an_unresolvable_base_ref_is_a_finding_and_the_disk_check_still_runs(
+    git_sandbox: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """The merge-base failure keeps its shape through `main`: one finding, layer 1
+    still runs, and the manifest is still read once."""
+    manifest = stub_manifest(git_sandbox)
+    committed = manifest.read_bytes()
+    row = len(committed.decode("utf-8").splitlines()) + 1
+    manifest.write_bytes(committed + JUNK_ROW.encode("utf-8") + b"\n")
+    opens = track_manifest_opens(monkeypatch, {manifest: None})
+
+    code, findings = run_git_lint(monkeypatch, git_sandbox, "--base-ref", "origin/nope")
+
+    assert code == 1
+    assert findings.items == [
+        (
+            "append-only",
+            "base ref 'origin/nope' is not available in this checkout (fetch full history); "
+            "the required check cannot be skipped",
+        ),
+        ("append-only", f"MANIFEST.sha256:{row}: malformed entry {JUNK_ROW!r}"),
+    ], findings.items
+    assert opens == [manifest]
 
 
 # --------------------------------------------------------------------------

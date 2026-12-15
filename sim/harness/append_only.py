@@ -25,9 +25,10 @@ Each caller resolves the comparison point once with `resolve_merge_base` and
 then runs whichever assertions its evidence tree needs, so an unresolvable base
 ref is reported once rather than once per assertion. The flow lint's
 `MANIFEST.sha256` grammar lives here too (`parse_manifest_text`, issue #689):
-its two layers read the file through that one parser and differ only in what
-they do with a malformed line. Pure standard library plus git; messages are
-returned unprefixed, for the caller to tag with its own check name.
+its two layers read the working tree's manifest once per invocation, through
+that one parser, and differ only in what they do with a malformed line. Pure
+standard library plus git; messages are returned unprefixed, for the caller to
+tag with its own check name.
 """
 
 from __future__ import annotations
@@ -134,7 +135,7 @@ def parse_manifest_text(text: str) -> ManifestParse:
 
 
 def check_manifest_append_only(
-    repo: Path, merge_base: str, manifest_rel: str, base_ref: str
+    repo: Path, merge_base: str, manifest_rel: str, base_ref: str, *, live: ManifestParse | None
 ) -> list[str]:
     """No `MANIFEST.sha256` line present at the merge base may be removed or rewritten.
 
@@ -144,17 +145,17 @@ def check_manifest_append_only(
     layer 1's hole, an in-place record edit that re-stamps its own manifest
     line. Compared at the merge base, so a worktree behind the base ref is not
     read as having removed the lines it simply has not merged yet.
+
+    `live` is the working tree's manifest as the caller parsed it, or `None`
+    when the file is not there. The caller reads it once and hands the same
+    parse to every check that needs the file (issue #726), so a manifest
+    rewritten mid-run cannot pass this comparison and fail the other.
     """
     base_blob = _git_bytes(repo, "show", f"{merge_base}:{manifest_rel}")
     if base_blob is None:
         return []  # no manifest at the merge base: nothing to preserve
     base_entries = parse_manifest_text(base_blob.decode("utf-8", errors="replace")).entries
-    live_path = repo / manifest_rel
-    live_entries = (
-        parse_manifest_text(live_path.read_text(encoding="utf-8")).entries
-        if live_path.is_file()
-        else {}
-    )
+    live_entries = {} if live is None else live.entries
     problems = []
     for name, digest in sorted(base_entries.items()):
         if name not in live_entries:
