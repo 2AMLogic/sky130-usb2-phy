@@ -12,8 +12,6 @@ requested corners x 26 measurements = 52 rows. The per-leaf facts this bench own
 - request: testbench/tb.json, the pull-up tolerance bench re-run at tt_27c_3.30v
   and at fs_hl_100c_3.00v, the binding corner of the committed 225-point
   resistor-set schematic record
-- deck: testbench/dplus_pullup_pex_tb.spice; pin-order DUT shim:
-  testbench/dplus_pullup_pex_dut.spice
 - committed schematic reference: sim/dplus-pullup-tolerance/corners/
   20261020-174658-ca4a45a/report.json
 
@@ -113,8 +111,6 @@ def summarize(grading: dict) -> list[str]:
 BENCH = Bench(
     leaf="dplus_pullup",
     bench="dplus-pullup-pex",
-    deck="dplus_pullup_pex_tb.spice",
-    shim="dplus_pullup_pex_dut.spice",
     reference_report=REPO / "sim/dplus-pullup-tolerance/corners/20261020-174658-ca4a45a/report.json",
     grade_extracted=grade_extracted,
     summarize=summarize,
