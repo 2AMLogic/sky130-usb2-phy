@@ -473,12 +473,7 @@ def check_attested(manifest: dict) -> bool:
                 f"{envelope_rel}: provenance.input.paths must bind every file and {inventory_rel}.\n{refresh}"
             )
             bad = True
-        # klt hashes the UTF-8 sha256sum lines in path order for a repo-local input set.
-        lines = "".join(
-            f"{digest.removeprefix('sha256:')}  {rel}\n"
-            for rel, digest in sorted(member_hashes.items())
-        )
-        pin = "sha256:" + hashlib.sha256(lines.encode()).hexdigest()
+        pin = _set_digest(member_hashes)
         citation = manifest["evidence"].get(key)
         if (
             binding.get("content_hash") != pin
@@ -778,8 +773,10 @@ def _record_meta(path: Path) -> dict:
 def _set_digest(members: dict[str, str]) -> str:
     """The pin `klt signoff` takes for a repo-local input set.
 
-    klt hashes the UTF-8 sha256sum lines in path order; check_attested builds
-    the same pin inline for item 1.
+    klt hashes the UTF-8 sha256sum lines in path order. Both callers build
+    their set and take the pin from here: check_attested for item 1 (the
+    inventory, each source and each derived file) and check_item2_digital for
+    item 2 (the stream and its declared inputs).
     """
     lines = "".join(
         f"{digest.removeprefix('sha256:')}  {rel}\n"
