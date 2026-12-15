@@ -3857,3 +3857,25 @@ def test_grader_grades_item7_digital_met_and_refuses_an_unannotated_run(tree):
     row = next(i for i in grade(root)["items"] if i["tier"] == "T1" and i["id"] == 7 and i["partition"] == "digital")
     assert row["status"] == "unmet"
     assert row["reason"] == "not_post_layout"
+
+
+def test_a_json_null_item6_statement_is_read_once_and_fails_the_gate(tree, monkeypatch, capsys):
+    """A statement that parses to JSON null is a shared validation error, not
+    a request for either check to read the file itself."""
+    check, root = tree
+    statement = root / check.ITEM6_STATEMENT
+    statement.write_text("null")
+    opened = _track_opens(monkeypatch, {statement})
+    assert not check.run_rehash_checks(manifest_for(check))
+    assert opened == [statement]
+    assert "must be a JSON object" in capsys.readouterr().err
+
+
+def test_a_captured_item6_statement_is_scanned_when_the_listing_omits_it(tree, capsys):
+    """A statement the caller captured still gets the generic freshness check
+    when the evidence directory listing does not show it."""
+    check, root = tree
+    sourceless = _statement_versions(check, root)["sourceless-generic"]
+    (root / check.ITEM6_STATEMENT).unlink()
+    assert not check.check_evidence_envelopes(manifest_for(check), statement=sourceless)
+    assert _SOURCELESS in capsys.readouterr().err

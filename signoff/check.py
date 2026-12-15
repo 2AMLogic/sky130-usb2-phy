@@ -458,6 +458,11 @@ def check_evidence_envelopes(
     paths = {REPO_ROOT / rel for rel in anchored}
     if EVIDENCE_DIR.is_dir():
         paths.update(EVIDENCE_DIR.glob("*.json"))
+    if isinstance(statement, dict):
+        # A statement captured by the caller is scanned whether or not the
+        # directory listing still shows it, so the row check never judges a
+        # statement the freshness check skipped.
+        paths.add(REPO_ROOT / ITEM6_STATEMENT)
     for path in sorted(paths):
         rel = path.relative_to(REPO_ROOT)
         envelope_rel = str(rel)
@@ -1861,9 +1866,14 @@ def _read_item6_statement(root: Path | None = None) -> dict | OSError | ValueErr
     """
     root = root or REPO_ROOT
     try:
-        return json.loads((root / ITEM6_STATEMENT).read_text())
+        parsed = json.loads((root / ITEM6_STATEMENT).read_text())
     except (OSError, ValueError) as exc:
         return exc
+    if not isinstance(parsed, dict):
+        # A parsed JSON null must not look like "no observation supplied" to
+        # the consumers, which would read the file again themselves.
+        return ValueError(f"{ITEM6_STATEMENT} must be a JSON object")
+    return parsed
 
 
 def check_item6_binding(
