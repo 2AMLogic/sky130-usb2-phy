@@ -447,14 +447,3 @@ by the Guide triage agent. Newest entries first.
 - **Issue #135** (closed): sim: resistor-set (sheet-resistance) sweep for the driver (series resistor, bias, MIM caps)
 - **PR #157**: Bump Repo Skills 0.24.1 -> 0.24.3
 
-### 2026-10-15
-
-- **PR #155**: docs: add disabled-pad envelope study and proposed DR-0006
-- **Issue #130** (closed): FS driver: disabled pad forced above VDD forward-biases output PMOS junction (up to -259 uA at 3.6 V pad on 3.0 V rail)
-- **PR #148**: Bump Repo Skills 0.19.5 -> 0.24.1
-
-### 2026-10-13
-
-- **PR #146**: chore(loom): drop onIdle [auditor]; follow the fleet idle-role setting
-- **PR #145**: chore(loom): disable buildGate for now (pre-PR preflight off)
-
