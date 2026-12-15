@@ -1622,23 +1622,34 @@ def yield_samples_pin(root: Path, report_rel: str) -> str | None:
     return sha256_file(path) if path.is_file() else None
 
 
-def _store_entry(root: Path, manifest_rel: str, member: str) -> dict | None:
-    """One entry of a committed artifact-store manifest, by exact ``name``.
+def _read_store_manifest(root: Path, manifest_rel: str) -> list | None:
+    """One committed artifact-store manifest, read once: its entries.
 
-    ``None`` unless the manifest is committed under ``manifests/artifacts/``,
-    parses, and lists exactly one entry named ``member`` carrying a sha256.
+    ``None`` unless the manifest is committed under ``manifests/artifacts/``
+    and parses to an ``entries`` list. A store-pinned item-6 citation
+    resolves both its entries -- the yield entry its report is verified
+    against and the samples entry its pin comes from -- off this one list:
+    opened twice, a manifest replaced between the opens could verify the
+    report against one snapshot and take the pin from another that no
+    longer pairs that report with anything.
     """
     prefix = f"{STORE_MANIFEST_DIR}/"
-    if (
-        not isinstance(manifest_rel, str)
-        or not manifest_rel.startswith(prefix)
-        or not isinstance(member, str)
-        or not member
-    ):
+    if not isinstance(manifest_rel, str) or not manifest_rel.startswith(prefix):
         return None
     try:
         entries = json.loads((root / manifest_rel).read_text())["entries"]
     except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return entries if isinstance(entries, list) else None
+
+
+def _store_entry(entries: list | None, member: str) -> dict | None:
+    """One entry of a parsed artifact-store manifest, by exact ``name``.
+
+    ``None`` unless ``entries`` lists exactly one entry named ``member``
+    carrying a sha256.
+    """
+    if entries is None or not isinstance(member, str) or not member:
         return None
     hits = [e for e in entries if isinstance(e, dict) and e.get("name") == member]
     if len(hits) != 1 or not isinstance(hits[0].get("sha256"), str) or not hits[0]["sha256"]:
@@ -1648,20 +1659,6 @@ def _store_entry(root: Path, manifest_rel: str, member: str) -> dict | None:
 
 def _store_pin(entry: dict) -> str:
     return f"sha256:{entry['sha256'].removeprefix('sha256:')}"
-
-
-def store_yield_samples_pin(root: Path, manifest_rel: str, member: str) -> str | None:
-    """The pin `klt signoff` compares for a store-pinned `klt yield` citation.
-
-    The grader hashes the samples document a yield report names, resolved
-    next to the report; when those bytes are not on disk and the citation
-    names an ``artifact_manifest``, it takes instead the ``sha256`` that
-    *committed* store manifest records for the ``artifact_member`` entry
-    (klayout-tools#5963) and marks the basis ``artifact_manifest``. This
-    returns that same pin, so `--regen` and the grader cannot disagree.
-    """
-    entry = _store_entry(root, manifest_rel, member)
-    return None if entry is None else _store_pin(entry)
 
 
 def _read_report(path: Path) -> tuple[str, bytes] | None:
@@ -1702,13 +1699,16 @@ def item6_yield_pin(root: Path, cite: dict) -> tuple[str | None, str]:
     * a **store-pinned** citation (`file` + `artifact_manifest` +
       `artifact_member`) keeps the samples bytes in the fleet store; the
       pin is the committed store manifest's recorded sha256 for the samples
-      entry (:func:`store_yield_samples_pin`) -- but only once the committed
-      report is proven to be the stored verdict byte-for-byte, by hashing it
-      against the stored yield entry paired with the samples member. An
-      edited report resolves to nothing: it no longer binds to its entry,
-      so no pin is derived for it. The report is read once
-      (:func:`_read_report`): the samples reference the member is matched
-      against and that digest come off the same bytes.
+      entry (:func:`_store_entry`) -- but only once the committed report is
+      proven to be the stored verdict byte-for-byte, by hashing it against
+      the stored yield entry paired with the samples member. An edited
+      report resolves to nothing: it no longer binds to its entry, so no pin
+      is derived for it. The report is read once (:func:`_read_report`): the
+      samples reference the member is matched against and that digest come
+      off the same bytes. The store manifest is read once as well
+      (:func:`_read_store_manifest`): the yield entry the report is verified
+      against and the samples entry the pin comes from are looked up in the
+      same entries.
 
     Returns ``(pin, "")``, or ``(None, why)`` when the pin cannot be derived.
     Both :func:`check_item6_analog` and :func:`refresh_item6` resolve an
@@ -1747,7 +1747,8 @@ def item6_yield_pin(root: Path, cite: dict) -> tuple[str | None, str]:
             f"{rel}: artifact_member {member!r} must be the full store name of the "
             f"samples entry the report names ({samples_ref!r})"
         )
-    stored = _store_entry(root, manifest_rel, member[: -len(".samples.json")] + ".yield.json")
+    entries = _read_store_manifest(root, manifest_rel)
+    stored = _store_entry(entries, member[: -len(".samples.json")] + ".yield.json")
     if stored is None:
         return None, (
             f"{ref}: the artifact-store manifest or the yield entry paired with the "
@@ -1761,13 +1762,13 @@ def item6_yield_pin(root: Path, cite: dict) -> tuple[str | None, str]:
             "recorded results are append-only. Restore it from the store "
             f"(klt artifact get {manifest_rel}#{stored['name']})."
         )
-    actual = store_yield_samples_pin(root, manifest_rel, member)
-    if actual is None:
+    samples = _store_entry(entries, member)
+    if samples is None:
         return None, (
             f"{ref}: the artifact-store manifest or the samples "
             "entry it must name is unreadable or inconsistent"
         )
-    return actual, ""
+    return _store_pin(samples), ""
 
 
 def item5_corner_pin(root: Path, cite: dict) -> tuple[str | None, str]:
@@ -1809,7 +1810,7 @@ def item5_corner_pin(root: Path, cite: dict) -> tuple[str | None, str]:
             "'artifact_member' (the full store name of the corner report entry), "
             "never one alone"
         )
-    stored = _store_entry(root, manifest_rel, member)
+    stored = _store_entry(_read_store_manifest(root, manifest_rel), member)
     if stored is None:
         return None, (
             f"{manifest_rel}#{member}: the artifact-store manifest or the corner "

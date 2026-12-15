@@ -944,6 +944,73 @@ def test_a_store_pinned_item6_report_is_judged_on_the_bytes_its_digest_came_from
     assert "must be the stored verdict byte-for-byte" in why
 
 
+# --- one read per store-backed artifact-store manifest (issue #617) ---------
+#
+# A store-pinned item-6 citation resolves two entries from one committed
+# artifact-store manifest: the yield entry its report is verified against
+# and the samples entry its pin comes from. Item 5 resolves one. Every
+# citation's manifest is read once, so the pin cannot come from a snapshot
+# of the manifest other than the one that verified the report.
+
+
+def _store_pinned_cites(check, root: Path, *keys: str) -> list[dict]:
+    return [c for key in keys for c in _manifest(root)["evidence"][getattr(check, key)] if c.get("artifact_manifest")]
+
+
+@pytest.mark.parametrize(
+    ("caller", "keys", "count"),
+    [
+        ("check_item5_analog", ("ITEM5_ANALOG_KEY",), 6),
+        ("check_item6_analog", ("ITEM6_ANALOG_KEY",), 10),
+        ("refresh_item6", ("ITEM5_ANALOG_KEY", "ITEM6_ANALOG_KEY"), 16),
+    ],
+)
+def test_each_store_backed_citation_reads_its_store_manifest_once(tree, monkeypatch, caller, keys, count):
+    """Verification for each item and --regen open a store-backed citation's
+    artifact-store manifest exactly once: as many opens as citations, since
+    two item-6 citations share each of the five campaign manifests."""
+    check, root = tree
+    cites = _store_pinned_cites(check, root, *keys)
+    opened = _track_opens(monkeypatch, {root / c["artifact_manifest"] for c in cites})
+    if caller == "refresh_item6":
+        getattr(check, caller)()
+    else:
+        assert getattr(check, caller)(_manifest(root), root)
+    assert len(cites) == count
+    assert sorted(opened) == sorted(root / c["artifact_manifest"] for c in cites)
+
+
+def test_an_item6_pin_comes_from_the_manifest_that_verified_the_report(tree, monkeypatch):
+    """Both entries a store-pinned citation resolves come off one read of
+    the manifest. Read twice, a manifest replaced between the reads -- here
+    one whose paired yield entry is gone and whose samples entry has moved
+    -- had the report verified against the first snapshot and returned the
+    pin the second records, for a samples entry nothing was verified
+    against."""
+    check, root = tree
+    _add_store_citation(root)
+    moved = json.dumps({"schema_version": 1, "entries": [{"sha256": "d" * 64, "size": 10, "name": STORE_MEMBER}]})
+    opened = _track_opens(monkeypatch, {root / STORE_MANIFEST}, moved.encode())
+    cite = _manifest(root)["evidence"][check.ITEM6_ANALOG_KEY][-1]
+    assert check.item6_yield_pin(root, cite) == (f"sha256:{STORE_SAMPLES_SHA}", "")
+    assert opened == [root / STORE_MANIFEST]
+
+
+@pytest.mark.parametrize("item", ["5", "6"])
+def test_a_store_manifest_whose_entries_are_not_a_list_fails_rather_than_raising(tree, capsys, item):
+    """The one read parses the manifest; an ``entries`` that is not a list
+    leaves nothing to look a name up in. Each item's resolver, sharing that
+    lookup, fails the gate on its existing diagnostic -- looking a name up
+    in a non-list once raised out of the resolver."""
+    check, root = tree
+    if item == "6":
+        _add_store_citation(root, entries=5)
+    else:
+        (root / _item5_cites(root)[0]["artifact_manifest"]).write_text(json.dumps({"schema_version": 1, "entries": 5}))
+    assert not getattr(check, f"check_item{item}_analog")(_manifest(root), root)
+    assert "unreadable or inconsistent" in capsys.readouterr().err
+
+
 # Both analog items bind their declared row set to its rows file through one
 # shared validation (_check_analog_rows); these pin it for both callers.
 
