@@ -2905,6 +2905,21 @@ def test_one_gate_run_hashes_the_specification_source_once(tree, monkeypatch):
     assert opened == [source]
 
 
+@pytest.mark.parametrize("alias", ["spec/../spec/usb2-phy.md", "spec/linked.md"])
+def test_rows_using_spec_path_aliases_share_the_first_read(tree, monkeypatch, capsys, alias):
+    check, root = tree
+    source = root / _SPEC_SOURCE
+    if alias == "spec/linked.md":
+        (root / alias).symlink_to(source)
+    _record_another_pin(check, root, "ITEM5_ANALOG_SPEC", file=alias)
+    opened = _track_opens(monkeypatch, {source, root / alias}, replacement=b"edited spec\n")
+
+    ok = check.run_rehash_checks(manifest_for(check))
+    assert len(opened) == 1
+    assert ok
+    assert f"ok   {check.ITEM5_ANALOG_SPEC}: bound to {alias};" in capsys.readouterr().out
+
+
 def test_a_second_gate_run_sees_the_spec_edited_since_the_first(tree, capsys):
     """Nothing of the digest is kept between invocations: a spec edited after
     one passing run is re-read by the next, and every rows file reports the

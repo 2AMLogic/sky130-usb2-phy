@@ -1695,7 +1695,7 @@ def _check_spec_hash(
     if not source.get("file") or not source_path.is_file():
         fail(f"{rel}: source {source.get('file')!r} does not exist")
         return False
-    actual = _digest(source_path, digests)
+    actual = _digest(source_path.resolve(), digests)
     if actual != source.get("content_hash"):
         fail(
             f"{rel}: records {source.get('content_hash')} for "
