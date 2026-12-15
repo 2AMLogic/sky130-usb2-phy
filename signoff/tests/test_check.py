@@ -1287,9 +1287,12 @@ def test_previous_record_cannot_supply_current_lvs(tree, capsys):
     assert "not the latest record" in capsys.readouterr().err
 
 
-def _analog_lvs_citation(manifest, row, leaf="differential_driver"):
+def _analog_lvs_citation(check, manifest, row, leaf="differential_driver"):
     """The LVS citation of `leaf` under an analog row (item 11's pairs flattened)."""
-    return next(c for c in native_citations(manifest, row) if f"/analog-layout-{leaf}/" in c["file"])
+    return next(
+        c for c in native_citations(manifest, row)
+        if f"/analog-layout-{leaf}/" in c["file"] and Path(c["file"]).name in check.LVS_ENGINES
+    )
 
 
 def _lvs_reference(check, root, cite):
@@ -1321,14 +1324,15 @@ def test_an_incorrect_lvs_pin_under_either_native_analog_row_fails(tree, capsys,
     LVS report records; a wrong pin under one row is that row's finding alone."""
     check, root = tree
     manifest = manifest_for(check)
-    cite = _analog_lvs_citation(manifest, row)
+    cite = _analog_lvs_citation(check, manifest, row)
+    other = "11.analog" if row == "4.analog" else "4.analog"
+    assert cite["file"] == _analog_lvs_citation(check, manifest, other)["file"]
     pinned = json.loads((root / cite["file"]).read_text())["provenance"]["input"]["content_hash"]
     stale = "sha256:" + "0" * 64
     cite["content_hash"] = stale
     assert not check.check_native_citations(manifest)
     err = capsys.readouterr().err
     assert f"{row}: manifest pins {stale} but {cite['file']} records {pinned}" in err
-    other = "11.analog" if row == "4.analog" else "4.analog"
     assert f"{other}: manifest pins" not in err
 
 
@@ -1337,7 +1341,7 @@ def test_a_stale_shared_lvs_input_fails_each_citing_item_with_one_finding(tree, 
     finding, and it fails under both items that cite it: neither prints its ok
     line, while item 3's DRC citations still pass."""
     check, root = tree
-    cite = _analog_lvs_citation(manifest_for(check), "4.analog", "se_receiver_dm")
+    cite = _analog_lvs_citation(check, manifest_for(check), "4.analog", "se_receiver_dm")
     reference = _lvs_reference(check, root, cite)
     with (root / reference).open("a") as handle:
         handle.write("* mutated\n")
