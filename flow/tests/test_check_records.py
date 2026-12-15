@@ -2209,6 +2209,19 @@ def test_physical_item5_eligibility_cannot_be_asserted(phys_sandbox: Path):
         "item_5_eligible" in msg
         for msg in findings_msg(mutate_phys(phys_sandbox, lambda m: m["timing"]["coverage"].__setitem__("item_5_eligible", True)), "physical")
     )
+
+
+def test_check_physical_leaves_the_item5_claim_to_the_run_rule(phys_sandbox: Path):
+    """One owner: `check_physical` audits the corner, `check_physical_item5` judges the run claim."""
+    path = nominal_physical_record(phys_sandbox)
+    meta = read_meta(path)
+    meta["timing"]["coverage"]["item_5_eligible"] = True
+
+    findings = check_records.Findings()
+    check_records.check_physical(meta, path, findings)
+    assert not any("item_5_eligible" in msg for msg in findings_msg(findings, "physical"))
+
+
 def test_physical_record_understating_a_complete_corner_fails(phys_sandbox: Path):
     """A pass on both verdicts with complete coverage must say it is eligible."""
     def complete(meta: dict):
@@ -2331,6 +2344,42 @@ def test_item5_needs_every_corner_of_the_run(tmp_path: Path):
     check_records.check_physical_item5([record("a", True, True), record("b", True, False)],
                                        committed, findings)
     assert any("2 record(s) for 3 committed" in msg for _, msg in findings.items)
+
+
+def test_item5_claim_on_a_complete_run_with_an_incomplete_declared_matrix_fails(tmp_path: Path):
+    """Six records on disk do not make a run the committed matrix if the record says otherwise."""
+    committed = ["a", "b", "c"]
+    def record(corner: str, item5: bool) -> tuple[Path, dict]:
+        meta = {"record_kind": "physical", "record_id": f"20261208-000000-abc0000-{corner}",
+                "corner_matrix": {"run": ["a", "b"]},
+                "timing": {"coverage": {"corner_eligible": True, "item_5_eligible": item5}}}
+        return tmp_path / f"{corner}.md", meta
+
+    findings = check_records.Findings()
+    check_records.check_physical_item5(
+        [record("a", True), record("b", False), record("c", False)], committed, findings)
+    assert len(findings.items) == 1, findings.items
+    assert findings.items[0][1] == (
+        "a.md: item_5_eligible is true but corner_matrix.run declares ['a', 'b'], "
+        "not the committed matrix ['a', 'b', 'c']")
+
+
+def test_item5_claim_on_a_record_without_a_string_id_fails(tmp_path: Path):
+    """A record that cannot be grouped with a run cannot have its claim checked against siblings."""
+    def record(record_id, item5: bool) -> tuple[Path, dict]:
+        meta = {"record_kind": "physical", "record_id": record_id,
+                "corner_matrix": {"run": ["a", "b", "c"]},
+                "timing": {"coverage": {"corner_eligible": True, "item_5_eligible": item5}}}
+        return tmp_path / f"{record_id}.md", meta
+
+    findings = check_records.Findings()
+    check_records.check_physical_item5(
+        [record(20261208, True), record(None, True)], ["a", "b", "c"], findings)
+    assert len(findings.items) == 2, findings.items
+    assert all("item_5_eligible" in msg and "record_id" in msg for _, msg in findings.items)
+    findings = check_records.Findings()
+    check_records.check_physical_item5([record(20261208, False)], ["a", "b", "c"], findings)
+    assert not findings.items
 
 
 def test_a_failed_physical_corner_is_evidence_not_a_finding(tmp_path: Path):

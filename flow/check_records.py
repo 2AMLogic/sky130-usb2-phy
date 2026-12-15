@@ -2162,7 +2162,7 @@ def _erc_lists(report: dict) -> tuple[list, list, list]:
     )
 
 
-def physical_eligibility_problem(meta: dict, committed: list[str]) -> str | None:
+def physical_eligibility_problem(meta: dict) -> str | None:
     """Why this record cannot claim item-5 corner eligibility, or `None`.
 
     The one eligibility rule, shared by the lint and its tests: a constrained
@@ -2198,8 +2198,7 @@ def physical_eligibility_problem(meta: dict, committed: list[str]) -> str | None
 
 
 def check_physical(
-    meta: dict, path: Path, findings: Findings, committed: list[str] | None = None,
-    *, is_superseded: bool = False,
+    meta: dict, path: Path, findings: Findings, *, is_superseded: bool = False,
 ) -> None:
     """Hold a `physical` record to its own committed envelopes.
 
@@ -2217,7 +2216,6 @@ def check_physical(
     stages = meta.get("stages")
     if not isinstance(stages, dict):
         return  # reported by check_required_fields
-    committed = committed or []
 
     # 10a. identity: the real top, its RTL, its committed netlist, a design claim.
     design = meta.get("design") or {}
@@ -2372,7 +2370,7 @@ def check_physical(
             f"{name}: timing.hold_verdict is 'fail' but hold WNS {hw} ns and TNS {ht} ns are "
             "non-negative -- state the real verdict",
         )
-    problem = physical_eligibility_problem(meta, committed)
+    problem = physical_eligibility_problem(meta)
     if cov.get("corner_eligible") is True and problem:
         findings.add(
             tag,
@@ -2384,14 +2382,6 @@ def check_physical(
             tag,
             f"{name}: timing.coverage.corner_eligible is false but every eligibility condition "
             "holds -- the record understates its own evidence",
-        )
-    if cov.get("item_5_eligible") is True and (
-        cov.get("corner_eligible") is not True or sorted(meta.get("corner_matrix", {}).get("run") or []) != sorted(committed)
-    ):
-        findings.add(
-            tag,
-            f"{name}: timing.coverage.item_5_eligible is true but this corner is not eligible "
-            "or the run does not cover the whole committed matrix",
         )
 
     # 10d. place and route: the PDN echo and the clock roots are the envelope's.
@@ -2907,13 +2897,27 @@ def check_physical_synthesis_tie(parsed: list[tuple[Path, dict]], findings: Find
 def check_physical_item5(parsed: list[tuple[Path, dict]], committed: list[str], findings: Findings) -> None:
     """`item_5_eligible` is a property of the whole run, never of one corner.
 
-    Records of one run share their id's `<stamp>-<sha>` prefix. A record that
-    claims eligibility while a sibling of the same run is not corner-eligible,
-    or while the run does not cover the committed matrix, overstates the run.
+    The one owner of that claim; `check_physical` audits each corner's own
+    eligibility and nothing more. Records of one run share their id's
+    `<stamp>-<sha>` prefix. A record that claims eligibility while the run
+    does not cover the committed matrix -- in the members it has or in the
+    matrix it declares -- or while a sibling of the same run is not
+    corner-eligible, overstates the run. A record whose id is not a string
+    cannot be grouped with a run, so its claim is refused outright rather
+    than left unchecked.
     """
     runs: dict[str, list[tuple[Path, dict]]] = {}
     for path, meta in parsed:
-        if meta.get("record_kind") != RECORD_KIND_PHYSICAL or not isinstance(meta.get("record_id"), str):
+        if meta.get("record_kind") != RECORD_KIND_PHYSICAL:
+            continue
+        if not isinstance(meta.get("record_id"), str):
+            cov = (meta.get("timing") or {}).get("coverage") or {}
+            if cov.get("item_5_eligible") is True:
+                findings.add(
+                    "physical",
+                    f"{path.name}: item_5_eligible is true but record_id {meta.get('record_id')!r} is "
+                    "not a string -- the record cannot be grouped with its run to prove the claim",
+                )
             continue
         runs.setdefault(meta["record_id"].rsplit("-", 1)[0], []).append((path, meta))
     for members in runs.values():
@@ -2921,11 +2925,18 @@ def check_physical_item5(parsed: list[tuple[Path, dict]], committed: list[str], 
             cov = (meta.get("timing") or {}).get("coverage") or {}
             if cov.get("item_5_eligible") is not True:
                 continue
-            if len(members) != len(committed) or sorted((meta.get("corner_matrix") or {}).get("run") or []) != sorted(committed):
+            if len(members) != len(committed):
                 findings.add(
                     "physical",
                     f"{path.name}: item_5_eligible is true but the run has {len(members)} record(s) "
                     f"for {len(committed)} committed corner(s) -- item 5 needs six-corner coverage",
+                )
+            declared = sorted((meta.get("corner_matrix") or {}).get("run") or [])
+            if declared != sorted(committed):
+                findings.add(
+                    "physical",
+                    f"{path.name}: item_5_eligible is true but corner_matrix.run declares {declared}, "
+                    f"not the committed matrix {sorted(committed)}",
                 )
             for _, other in members:
                 ocov = (other.get("timing") or {}).get("coverage") or {}
@@ -3161,7 +3172,7 @@ def lint_experiment(
         check_synthesis_only(meta, path, findings, superseded)
         check_analog_layout(meta, path, findings, superseded)
         is_superseded = meta.get("record_id") in superseded
-        check_physical(meta, path, findings, committed, is_superseded=is_superseded)
+        check_physical(meta, path, findings, is_superseded=is_superseded)
         check_postlayout(meta, path, findings, is_superseded=is_superseded)
     return len(record_paths)
 
