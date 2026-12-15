@@ -1588,17 +1588,16 @@ def record_metadata_by_id(parsed: list[tuple[Path, dict]]) -> dict[str, dict]:
 
 
 def check_netlist_delta_disclosure(
-    parsed: list[tuple[Path, dict]], findings: Findings
+    parsed: list[tuple[Path, dict]], by_id: dict[str, dict], findings: Findings
 ) -> None:
     """Pairwise Rule 8f over one experiment's parsed records (issue #387).
 
     Kept a small pure helper over `(path, meta)` pairs so the test suite can
     drive it directly; `lint_experiment` supplies the records it has already
-    parsed. A `supersedes` target absent from this experiment is not this
-    rule's finding -- the pairwise comparison needs both sides in hand.
+    parsed and the `record_id` lookup built from them. A `supersedes` target
+    absent from this experiment is not this rule's finding -- the pairwise
+    comparison needs both sides in hand.
     """
-    by_id = record_metadata_by_id(parsed)
-
     for path, meta in parsed:
         record_id = meta.get("record_id")
         if not isinstance(record_id, str) or not record_id:
@@ -2936,7 +2935,9 @@ def check_postlayout(
         findings.add(tag, f"{name}: stages.functional_verification.cdc_disclosure is empty -- what the SDF run cannot exercise must be stated")
 
 
-def check_supersession_kinds(parsed: list[tuple[Path, dict]], findings: Findings) -> None:
+def check_supersession_kinds(
+    parsed: list[tuple[Path, dict]], by_id: dict[str, dict], findings: Findings
+) -> None:
     """`supersedes` stays within one record kind.
 
     `utmi-top` holds synthesis-only and physical records side by side. A
@@ -2945,7 +2946,6 @@ def check_supersession_kinds(parsed: list[tuple[Path, dict]], findings: Findings
     replacement; the reverse would say a physical run was re-synthesized.
     A target absent from this experiment is not this rule's finding.
     """
-    by_id = record_metadata_by_id(parsed)
     for path, meta in parsed:
         prior = meta.get("supersedes")
         if not (isinstance(prior, str) and prior.strip()):
@@ -2963,9 +2963,10 @@ def check_supersession_kinds(parsed: list[tuple[Path, dict]], findings: Findings
             )
 
 
-def check_physical_synthesis_tie(parsed: list[tuple[Path, dict]], findings: Findings) -> None:
+def check_physical_synthesis_tie(
+    parsed: list[tuple[Path, dict]], by_id: dict[str, dict], findings: Findings
+) -> None:
     """A physical record's netlist is the one its standing synthesis record pinned."""
-    by_id = record_metadata_by_id(parsed)
     for path, meta in parsed:
         if meta.get("record_kind") != RECORD_KIND_PHYSICAL:
             continue
@@ -3262,9 +3263,10 @@ def lint_experiment(
         parsed.append((path, meta))
 
     superseded = superseded_record_ids([meta for _, meta in parsed])
-    check_netlist_delta_disclosure(parsed, findings)
-    check_supersession_kinds(parsed, findings)
-    check_physical_synthesis_tie(parsed, findings)
+    by_id = record_metadata_by_id(parsed)
+    check_netlist_delta_disclosure(parsed, by_id, findings)
+    check_supersession_kinds(parsed, by_id, findings)
+    check_physical_synthesis_tie(parsed, by_id, findings)
     check_physical_item5(parsed, committed, findings)
     for message in find_chain_anomalies(parsed):
         findings.warn("chain", message)

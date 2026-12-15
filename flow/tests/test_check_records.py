@@ -1913,13 +1913,50 @@ def test_pure_helper_reports_directly(tmp_path: Path):
         ),
     ]
 
-    check_records.check_netlist_delta_disclosure(metas, findings)
+    by_id = check_records.record_metadata_by_id(metas)
+
+    check_records.check_netlist_delta_disclosure(metas, by_id, findings)
     assert findings, "a bare hash change with no disclosure must be a finding"
 
     metas[1][1]["stages"]["synthesize"]["netlist_delta"] = complete_disclosure()
     clean = check_records.Findings()
-    check_records.check_netlist_delta_disclosure(metas, clean)
+    check_records.check_netlist_delta_disclosure(metas, by_id, clean)
     assert not clean, clean.items
+
+
+# --------------------------------------------------------------------------
+# One record-ID lookup per experiment serves every cross-record check
+# (issue #672)
+#
+# `lint_experiment` parses an experiment's records once and indexes them by
+# `record_id` from that same snapshot; the netlist-delta, supersession-kind
+# and physical-to-synthesis checks all receive that lookup rather than each
+# rebuilding it from the list they were handed.
+# --------------------------------------------------------------------------
+def test_record_lookup_is_built_once_per_experiment(
+    sandbox: Path, monkeypatch: pytest.MonkeyPatch
+):
+    real_by_id = check_records.record_metadata_by_id
+    real_lint = check_records.lint_experiment
+    linted: list[str] = []
+    builds: list[str] = []
+    active = {"experiment": None}
+
+    def counting_by_id(parsed):
+        builds.append(active["experiment"])
+        return real_by_id(parsed)
+
+    def tracking_lint(flow_dir, experiment, committed, coverage, findings):
+        active["experiment"] = experiment
+        linted.append(experiment)
+        return real_lint(flow_dir, experiment, committed, coverage, findings)
+
+    monkeypatch.setattr(check_records, "record_metadata_by_id", counting_by_id)
+    monkeypatch.setattr(check_records, "lint_experiment", tracking_lint)
+    code, findings = run_lint(sandbox)
+    assert code == 0, findings.items
+    assert linted, "the sandbox linted no experiment"
+    assert builds == linted, "each experiment must build the lookup exactly once"
 
 
 # --------------------------------------------------------------------------
