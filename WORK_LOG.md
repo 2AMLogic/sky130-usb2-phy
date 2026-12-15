@@ -13,6 +13,13 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-15
 
+- **PR #736**: test: copy each signoff fixture input once per fixture setup
+- **PR #735**: test: share the synthetic PEX envelope builder across the PEX suites
+- **PR #733**: fix: report malformed string-array elements by full path in the lint
+- **Issue #732** (closed): Copy each signoff fixture input once per test
+- **Issue #734** (closed): Share the synthetic PEX envelope builder across tests
+- **Issue #730** (closed): Restore evidence lint on main for malformed design.sources entries
+
 - **PR #702**: fix: report a wrong-shaped nested record-meta block as a finding
 - **PR #728**: refactor(sim): drop the unused polarity field from the PEX bench config
 - **Issue #693** (closed): Lint crashes on a wrong-shaped nested record-meta block instead of reporting a finding
