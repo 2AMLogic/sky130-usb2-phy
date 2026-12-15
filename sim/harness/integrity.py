@@ -45,7 +45,7 @@ def load_json_bytes(raw: bytes, name: str, problems: list[str], what: str):
 def load_json(path: Path, problems: list[str], what: str):
     try:
         raw = path.read_bytes()
-    except OSError as exc:
+    except (OSError, ValueError) as exc:  # ValueError: a filename with an embedded NUL
         problems.append(f"{what}: unreadable JSON {path.name} ({exc})")
         return None
     return load_json_bytes(raw, path.name, problems, what)

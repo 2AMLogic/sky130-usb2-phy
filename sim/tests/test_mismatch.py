@@ -566,3 +566,13 @@ def test_recorded_run_fails_closed_before_submitting(monkeypatch):
     assert calls == []
     import run_mismatch
     assert run_mismatch.main(["diff-receiver-mismatch"]) == 4
+
+
+def test_load_json_reports_a_filename_it_cannot_open_instead_of_raising():
+    """A manifest-supplied filename with an embedded NUL makes `read_bytes()` raise `ValueError`,
+    not `OSError`; it is the `unreadable JSON` finding, as before the single-read change."""
+    from harness import integrity
+    bad = Path("yield\0.json")
+    problems = []
+    assert integrity.load_json(bad, problems, "rec") is None
+    assert len(problems) == 1 and problems[0].startswith("rec: unreadable JSON yield")
