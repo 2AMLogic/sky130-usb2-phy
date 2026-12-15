@@ -13,6 +13,14 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-15
 
+- **PR #671**: fix: share one leaf GDS digest across inventory and native checks
+- **PR #675**: refactor: build record-ID lookup once per lint experiment
+- **PR #669**: refactor: load each frozen corner matrix once in the evidence lint
+- **PR #667**: refactor(sim): share the PEX graders' extracted-corner traversal
+- **Issue #663** (closed): Reuse leaf GDS digests across the analog inventory and native signoff checks
+- **Issue #672** (closed): Build the flow lint record ID lookup once per experiment
+- **Issue #665** (closed): Reuse the validated corner matrix when linting PASS records
+- **Issue #664** (closed): Share extracted-corner input handling across PEX graders
 - **PR #668**: perf: list each analog leaf's records once per native signoff run
 - **Issue #662** (closed): Select each analog leaf’s latest record once
 - **PR #661**: fix: read each anchored signoff inventory once per gate run
