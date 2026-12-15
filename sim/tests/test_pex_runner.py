@@ -281,7 +281,7 @@ def test_matching_leg_grades_and_freezes_under_the_own_bench(tmp_path, monkeypat
     assert rc == 0, capsys.readouterr().err
     # own layout and own request, never a sibling leaf's
     cmd = calls[-1]
-    assert cmd[2:4] == [str(cfg.gds(scratch)), str(stage / cfg.tb(scratch).name)]
+    assert cmd[2:4] == [str(cfg.gds(scratch)), str(cfg.tb(scratch))]
     assert (stage / "extracted-netlist.spice").read_bytes() == EXTRACTED
     assert cmd[cmd.index("--top"):cmd.index("--top") + 2] == ["--top", cfg.leaf]
     joined = " ".join(cmd)
@@ -344,13 +344,52 @@ def test_staging_and_snapshot_follow_the_requested_deck_and_its_includes(tmp_pat
                                  + shim.read_bytes())
 
 
-def test_worktree_edits_after_submission_preserve_submitted_evidence(tmp_path, monkeypatch):
+@pytest.mark.parametrize("dependency", ["nested-include", "local-models"])
+def test_submitted_request_resolves_local_dependencies(tmp_path, monkeypatch, dependency):
+    cfg = cfg_of("diff-receiver-pex")
+    scratch = scratch_repo(tmp_path, cfg)
+    request = cfg.tb(scratch)
+    tb = json.loads(request.read_bytes())
+    if dependency == "nested-include":
+        deck = request.parent / tb["netlist"]
+        shim_name, = pex_runner.deck_includes(deck)
+        shim = deck.parent / shim_name
+        shim.write_bytes(shim.read_bytes() + b'\n.include "bias.spice"\n')
+        path = shim.parent / "bias.spice"
+    else:
+        tb["models"] = {"lib": "local-models.spice"}
+        request.write_text(json.dumps(tb))
+        path = request.parent / tb["models"]["lib"]
+    data = b"* local dependency\n"
+    path.write_bytes(data)
+
+    def read_dependency(submitted_request):
+        submitted_tb = json.loads(submitted_request.read_bytes())
+        if dependency == "nested-include":
+            submitted_deck = submitted_request.parent / submitted_tb["netlist"]
+            submitted_shim_name, = pex_runner.deck_includes(submitted_deck)
+            submitted_shim = submitted_deck.parent / submitted_shim_name
+            include, = pex_runner.deck_includes(submitted_shim)
+            resolved = submitted_shim.parent / include
+        else:
+            resolved = submitted_request.parent / submitted_tb["models"]["lib"]
+        assert resolved.read_bytes() == data
+
+    fake_klt(monkeypatch, envelope_from_reference(cfg), on_submit=read_dependency)
+    freeze_clock(monkeypatch)
+    assert invoke(cfg, ["--stage-dir", str(tmp_path / "work")], scratch) == 0
+
+
+@pytest.mark.parametrize("changed", ["request", "deck", "include", "restored"])
+def test_worktree_edits_after_submission_refuse_snapshot(tmp_path, monkeypatch, capsys, changed):
     cfg = cfg_of("diff-receiver-pex")
     scratch = scratch_repo(tmp_path, cfg)
     request = cfg.tb(scratch)
     submitted = {}
+    edited = None
 
     def edit_after_read(submitted_request):
+        nonlocal edited
         tb = json.loads(submitted_request.read_bytes())
         deck = submitted_request.parent / tb["netlist"]
         shim_name, = pex_runner.deck_includes(deck)
@@ -358,23 +397,27 @@ def test_worktree_edits_after_submission_preserve_submitted_evidence(tmp_path, m
         for path in (submitted_request, deck, shim):
             submitted[path.name] = path.read_bytes()
 
-        # Keep the measurements identical while changing all three source files.
-        (request.parent / "other.spice").write_text("* replacement circuit\n")
-        request.write_text(json.dumps(dict(tb, netlist="other.spice")))
-        (request.parent / deck.name).write_text("* edited deck\n")
-        (request.parent / shim.name).write_text("* edited shim\n")
+        edited = {"request": request, "deck": deck, "include": shim, "restored": shim}[changed]
+        if changed == "request":
+            (request.parent / "other.spice").write_text("* replacement circuit\n")
+            request.write_text(json.dumps(dict(tb, netlist="other.spice")))
+        else:
+            edited.write_text("* edited circuit\n")
+        if changed == "restored":
+            edited.write_bytes(submitted[edited.name])
 
-    expected_snapshot = composed_snapshot(cfg, scratch)
     fake_klt(monkeypatch, envelope_from_reference(cfg), on_submit=edit_after_read)
     freeze_clock(monkeypatch)
     stage = tmp_path / "work" / RID
-    assert invoke(cfg, ["--stage-dir", str(stage.parent)], scratch) == 0
-    assert submitted and request.read_bytes() != submitted[request.name]
+    assert invoke(cfg, ["--stage-dir", str(stage.parent)], scratch) == 2
+    assert f"testbench input changed: {edited}" in capsys.readouterr().err
     for name, data in submitted.items():
         assert (stage / name).read_bytes() == data
-    assert not (stage / "other.spice").exists()
+    assert (stage / "extracted-netlist.spice").read_bytes() == EXTRACTED
+    assert (stage / "pex-envelope.json").is_file()
+    assert not (stage / "equivalence.json").exists()
     snap = cfg.bench_dir(scratch) / "netlist-snapshots" / f"{RID}.spice"
-    assert snap.read_bytes() == expected_snapshot
+    assert not snap.exists()
 
 
 @pytest.mark.parametrize(("source", "name"), [
