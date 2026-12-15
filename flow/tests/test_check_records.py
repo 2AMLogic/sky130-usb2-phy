@@ -993,6 +993,23 @@ def test_record_meta_round_trips_as_json():
         assert json.loads(json.dumps(meta)) == copy.deepcopy(meta)
 
 
+@pytest.mark.parametrize(("content", "expected"), [
+    ("<!-- record-meta\n{\"record_kind\": \"physical\"}\n-->\n", {"record_kind": "physical"}),
+    ("no record-meta block at all\n", None),
+    ("<!-- record-meta\n{\"record_kind\": \"physical\"}\n", None),
+    ("<!-- record-meta\n{not json}\n-->\n", None),
+    (b"\xff\xfe<!-- record-meta\n{}\n-->\n", None),
+    (None, None),
+], ids=["well-formed", "no-block", "unterminated", "invalid-json", "not-utf8", "missing"])
+def test_a_cited_record_that_cannot_be_read_or_parsed_is_none(tmp_path: Path, content, expected):
+    path = tmp_path / "cited.md"
+    if isinstance(content, bytes):
+        path.write_bytes(content)
+    elif content is not None:
+        path.write_text(content, encoding="utf-8")
+    assert check_records.load_cited_record(path) == expected
+
+
 # --------------------------------------------------------------------------
 # Issue #66: the supply-to-signal correspondence artifact must stay disclosed
 # --------------------------------------------------------------------------

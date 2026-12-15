@@ -719,9 +719,24 @@ def extract_record_meta(text: str, path: Path, findings: Findings):
     blob = text[start + len("<!-- record-meta") : end]
     try:
         return json.loads(blob)
-    except json.JSONDecodeError as exc:
+    except ValueError as exc:
         findings.add("record-meta", f"{path.name}: record-meta is not valid JSON: {exc}")
         return None
+
+
+def load_cited_record(path: Path):
+    """Parse the record a citation names, or `None` if it is unreadable or malformed.
+
+    The parser's own diagnostic goes to a throwaway `Findings`: the citing
+    record reports the failed citation under its own check, and the main scan,
+    which lints the cited record like any other, reports the format error on
+    the cited record itself.
+    """
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return None
+    return extract_record_meta(text, path, Findings())
 
 
 # --------------------------------------------------------------------------
@@ -2618,13 +2633,7 @@ def check_postlayout(
                 f"({rel})",
             )
     physical_id = netlist.get("physical_record")
-    physical_path = REPO_ROOT / "flow" / "utmi-top" / "records" / f"{physical_id}.md"
-    try:
-        physical_text = physical_path.read_text(encoding="utf-8")
-        start = physical_text.index("<!-- record-meta") + len("<!-- record-meta")
-        physical = json.loads(physical_text[start : physical_text.index("-->", start)])
-    except (OSError, ValueError, json.JSONDecodeError):
-        physical = None
+    physical = load_cited_record(REPO_ROOT / "flow" / "utmi-top" / "records" / f"{physical_id}.md")
     if not isinstance(physical, dict) or physical.get("record_kind") != RECORD_KIND_PHYSICAL:
         findings.add(
             tag,
