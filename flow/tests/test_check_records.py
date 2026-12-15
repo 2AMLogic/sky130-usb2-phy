@@ -1861,18 +1861,65 @@ def test_analog_undecidable_frozen_erc_envelope_fails_lint(analog_sandbox: Path,
     erc_copy["erc_coverage"]["inapplicable"] = [
         {"id": "erc.supply_short", "reason": "substrate_isolation_undecidable", "missing": ["--deck"]}
     ]
-    orig_load = check_records.load_artifact
+    orig_load = check_records.load_report
 
-    def fake_load(record_meta, artifact_name):
+    def fake_load(record_meta, artifact_name, kept):
         if artifact_name == "erc-supply-report.json":
             return erc_copy
-        return orig_load(record_meta, artifact_name)
+        return orig_load(record_meta, artifact_name, kept)
 
-    monkeypatch.setattr(check_records, "load_artifact", fake_load)
+    monkeypatch.setattr(check_records, "load_report", fake_load)
     findings = check_records.Findings()
     check_records.check_analog_layout(meta, path, findings, superseded=set())
     assert "analog-layout" in checks_in(findings)
     assert any("did not decide substrate isolation" in msg for _, msg in findings.items), findings.items
+
+
+@pytest.mark.parametrize(("report", "dotted", "edited"), [
+    ("erc-supply-report.json", ("stages", "erc", "erc_status"), "second read"),
+    ("lvs-curated-report.json", ("stages", "lvs_curated", "power_connectivity"), {
+        "status": "match", "reason": None}),
+])
+def test_analog_report_is_read_once_for_provenance_and_verdict(
+    analog_sandbox: Path, monkeypatch: pytest.MonkeyPatch, report, dotted, edited
+):
+    """One open per compared analog report: its provenance digest and the JSON
+    the post-cutoff comparison uses come from the same bytes (issue #699).
+
+    A second open would serve a report agreeing with the edited record, so the
+    lint flags the disagreement only if the comparison reuses the bytes the
+    digest was taken from.
+    """
+    path = sorted((analog_sandbox / ANALOG_EXPERIMENT / "records").glob("*.md"))[-1]
+    meta = read_meta(path)
+    target = check_records.REPO_ROOT / check_records.artifact_entry(meta, report)["path"]
+    agreeing = json.loads(target.read_text(encoding="utf-8"))
+    agreeing[dotted[-1]] = edited
+    node = meta
+    for part in dotted[:-1]:
+        node = node[part]
+    node[dotted[-1]] = edited
+    real_open = Path.open
+    opens: list[Path] = []
+
+    def open_then_agree(self: Path, *args, **kwargs):
+        if self != target:
+            return real_open(self, *args, **kwargs)
+        opens.append(self)
+        if len(opens) == 1:
+            return real_open(self, *args, **kwargs)
+        data = json.dumps(agreeing).encode("utf-8")
+        if "b" in (args[0] if args else kwargs.get("mode", "r")):
+            return io.BytesIO(data)
+        return io.TextIOWrapper(io.BytesIO(data), encoding="utf-8")
+
+    monkeypatch.setattr(Path, "open", open_then_agree)
+    findings = check_records.Findings()
+    check_records.check_analog_layout(meta, path, findings, superseded=set())
+    messages = findings_msg(findings, "analog-layout")
+    assert len(opens) == 1, f"the lint opened {report} {len(opens)} time(s)"
+    assert not any("has changed since this record" in msg for msg in messages), messages
+    assert any(".".join(dotted) in msg and report in msg for msg in messages), messages
 
 
 # --------------------------------------------------------------------------
