@@ -726,7 +726,14 @@ def load_json_bytes(data: bytes):
 
 
 def extract_record_meta(text: str, path: Path, findings: Findings):
-    """Pull the `<!-- record-meta ... -->` JSON block out of a record."""
+    """Pull the `<!-- record-meta ... -->` JSON block out of a record.
+
+    Returns `None` -- after recording one `record-meta` finding -- when the
+    block is missing, unterminated, not valid JSON, or not a JSON object.
+    The root shape is checked here because every consumer indexes into the
+    metadata: `[]`, `null` or a scalar parses, and would otherwise reach the
+    record checks and crash the lint before its report prints.
+    """
     start = text.find("<!-- record-meta")
     if start == -1:
         findings.add("record-meta", f"{path.name}: no `<!-- record-meta ... -->` block")
@@ -737,10 +744,17 @@ def extract_record_meta(text: str, path: Path, findings: Findings):
         return None
     blob = text[start + len("<!-- record-meta") : end]
     try:
-        return json.loads(blob)
+        meta = json.loads(blob)
     except ValueError as exc:
         findings.add("record-meta", f"{path.name}: record-meta is not valid JSON: {exc}")
         return None
+    if not isinstance(meta, dict):
+        findings.add(
+            "record-meta",
+            f"{path.name}: record-meta must be a JSON object, not {type(meta).__name__}",
+        )
+        return None
+    return meta
 
 
 def read_record(path: Path) -> tuple[str, str]:
