@@ -643,6 +643,47 @@ def sha256_file(path: Path) -> str:
     return "sha256:" + digest.hexdigest()
 
 
+def check_provenance_paths(meta: dict, path: Path, findings: Findings) -> None:
+    """Every provenance entry that carries a `path` carries a string (issue #710).
+
+    `check_hashed_entries` joins each path onto the repo root and the record
+    checks key their lookups by it, so a list or an object there raised before
+    the report printed. Said once per entry here, for every record whether or
+    not it stands: a superseded record's inputs are never re-hashed, so the
+    hash loop is not always reached to say it. The hash loop and the lookups
+    (`hashes_by_path`) then pass such an entry by. An entry with no `path` at
+    all stays `check_hashed_entries`' finding.
+    """
+    provenance = meta.get("provenance")
+    for field in ("inputs", "artifacts"):
+        entries = provenance.get(field) if isinstance(provenance, dict) else None
+        if not isinstance(entries, list):
+            continue
+        for index, entry in enumerate(entries):
+            if isinstance(entry, dict) and "path" in entry and not isinstance(entry["path"], str):
+                findings.add(
+                    "provenance",
+                    f"{path.name}: provenance.{field}[{index}].path must be a string, "
+                    f"got {entry['path']!r}",
+                )
+
+
+def hashes_by_path(entries) -> dict[str, str]:
+    """`{path: content_hash}` over the entries that carry a string `path`.
+
+    A wrong-typed `path` is `check_provenance_paths`' finding and is left out
+    here, so a lookup built on the result can neither raise on an unhashable
+    key nor match one.
+    """
+    if not isinstance(entries, list):
+        return {}
+    return {
+        entry["path"]: entry.get("content_hash")
+        for entry in entries
+        if isinstance(entry, dict) and isinstance(entry.get("path"), str)
+    }
+
+
 def check_hashed_entries(
     entries: list,
     record_name: str,
@@ -671,7 +712,8 @@ def check_hashed_entries(
     same digest. `observed` maps a path to a digest the caller has already
     taken of it for this record: an entry citing that exact path is compared
     against it and is not hashed again (issue #705). Every other file keeps
-    streaming through `sha256_file`.
+    streaming through `sha256_file`. An entry whose `path` is not a string is
+    `check_provenance_paths`' finding and is not hashed.
     """
     noun = {"inputs": "input", "artifacts": "artifact"}[field]
     replaced = set()
@@ -685,6 +727,8 @@ def check_hashed_entries(
             )
             continue
         rel = entry["path"]
+        if not isinstance(rel, str):
+            continue  # named by check_provenance_paths
         target = REPO_ROOT / rel
         if not target.exists():
             findings.add(
@@ -1094,8 +1138,13 @@ def pass_problem(wns, tns) -> str | None:
 
     The one constrained-pass rule, shared by the drivers (run_flow.evaluate_timing,
     which produces the verdict) and the lint (check_timing_gate, which audits a
-    recorded one): WNS >= 0 AND TNS >= 0, from a real measurement.
+    recorded one): WNS >= 0 AND TNS >= 0, from a real measurement. A slack that
+    is not a number is no measurement either: the rule says so for every
+    caller, since one of them (`physical_eligibility_problem`) asks without
+    having checked the record's types first (issue #710).
     """
+    if not isinstance(wns, (int, float)) or not isinstance(tns, (int, float)):
+        return "WNS and TNS must both be numbers"
     if is_sentinel(wns):
         return "the unconstrained sentinel is not a measurement, so a 'pass' on it is a false claim"
     if wns < 0:
@@ -1147,7 +1196,7 @@ def check_timing_gate(meta: dict, path: Path, findings: Findings) -> None:
     waiver = timing.get("waiver")
     note = timing.get("note")
 
-    if verdict not in VALID_TIMING_VERDICTS:
+    if not isinstance(verdict, str) or verdict not in VALID_TIMING_VERDICTS:
         findings.add(
             "timing-gate",
             f"{path.name}: timing.verdict {verdict!r} is not one of "
@@ -1313,7 +1362,7 @@ def check_power_connectivity(
         return
 
     status = power.get("status")
-    if status not in VALID_POWER_CONNECTIVITY_STATUSES:
+    if not isinstance(status, str) or status not in VALID_POWER_CONNECTIVITY_STATUSES:
         findings.add(
             "power-connectivity",
             f"{path.name}: stages.lvs.power_connectivity.status {status!r} is not one of "
@@ -1518,9 +1567,14 @@ def check_synthesis_only(
     sources = design.get("sources") if isinstance(design, dict) else None
     inputs = meta.get("provenance", {}).get("inputs")
     if isinstance(sources, list) and isinstance(inputs, list):
-        hashed = {e.get("path") for e in inputs if isinstance(e, dict)}
-        for src in sources:
-            if src not in hashed:
+        hashed = set(hashes_by_path(inputs))
+        for index, src in enumerate(sources):
+            if not isinstance(src, str):
+                findings.add(
+                    "synthesis-only",
+                    f"{name}: design.sources[{index}] must be a string, got {src!r}",
+                )
+            elif src not in hashed:
                 findings.add(
                     "synthesis-only",
                     f"{name}: source {src} is not in provenance.inputs (unhashed source)",
@@ -1954,13 +2008,14 @@ def _check_analog_curated_lvs_supply(
     erc = stages.get("erc") if isinstance(stages.get("erc"), dict) else {}
     supply_nets = set((erc.get("supply_islands") or {}).keys())
     power = lvs_cur.get("power_connectivity") if isinstance(lvs_cur.get("power_connectivity"), dict) else {}
-    if power.get("status") not in VALID_ANALOG_POWER_STATUSES:
+    status = power.get("status")
+    if not isinstance(status, str) or status not in VALID_ANALOG_POWER_STATUSES:
         findings.add(
             tag,
-            f"{name}: stages.lvs_curated.power_connectivity.status {power.get('status')!r} "
+            f"{name}: stages.lvs_curated.power_connectivity.status {status!r} "
             f"is not one of {sorted(VALID_ANALOG_POWER_STATUSES)}",
         )
-    elif power["status"] == "unchecked" and not str(power.get("reason", "")).strip():
+    elif status == "unchecked" and not str(power.get("reason", "")).strip():
         findings.add(tag, f"{name}: stages.lvs_curated.power_connectivity is 'unchecked' with no reason")
     report = load_report(meta, "lvs-curated-report.json", kept)
     if report is None:
@@ -2027,17 +2082,15 @@ def check_analog_layout(
             "generator does not reproduce byte for byte is not evidence",
         )
     inputs = meta.get("provenance", {}).get("inputs")
-    hashed = (
-        {e.get("path"): e.get("content_hash") for e in inputs if isinstance(e, dict)}
-        if isinstance(inputs, list)
-        else {}
-    )
+    hashed = hashes_by_path(inputs)
     for field in ("netlist", "gds", "generator"):
-        if design.get(field) not in hashed:
+        value = design.get(field)
+        if not isinstance(value, str) or value not in hashed:
             findings.add(
-                tag, f"{name}: design.{field} {design.get(field)!r} is not in provenance.inputs (unhashed input)"
+                tag, f"{name}: design.{field} {value!r} is not in provenance.inputs (unhashed input)"
             )
-    gds_hash = hashed.get(design.get("gds"))
+    gds = design.get("gds")
+    gds_hash = hashed.get(gds) if isinstance(gds, str) else None
     if gds_hash is not None and gds_hash != str(repro.get("gds_sha256")):
         findings.add(
             tag,
@@ -2112,20 +2165,26 @@ def check_analog_layout(
                 "an unreported field must say why",
             )
         power = lvs.get("power_connectivity") if isinstance(lvs.get("power_connectivity"), dict) else {}
-        if power.get("status") not in VALID_ANALOG_POWER_STATUSES:
+        status = power.get("status")
+        if not isinstance(status, str) or status not in VALID_ANALOG_POWER_STATUSES:
             findings.add(
                 tag,
-                f"{name}: stages.lvs.power_connectivity.status {power.get('status')!r} is not one "
+                f"{name}: stages.lvs.power_connectivity.status {status!r} is not one "
                 f"of {sorted(VALID_ANALOG_POWER_STATUSES)}",
             )
-        elif power["status"] == "unchecked" and not str(power.get("reason", "")).strip():
+        elif status == "unchecked" and not str(power.get("reason", "")).strip():
             findings.add(tag, f"{name}: power_connectivity is 'unchecked' with no reason")
 
     # 9e. ERC: every supply net one island, ties actually checked, never skipped.
     erc = stages.get("erc")
     if isinstance(erc, dict):
         islands = erc.get("supply_islands")
-        if not isinstance(islands, dict) or len(islands) < 2 or set(islands.values()) != {1}:
+        if (
+            not isinstance(islands, dict)
+            or len(islands) < 2
+            or not all(isinstance(island_count, (int, float)) for island_count in islands.values())
+            or set(islands.values()) != {1}
+        ):
             findings.add(
                 tag,
                 f"{name}: stages.erc.supply_islands is {islands!r}; at least two supplies, each "
@@ -2322,7 +2381,11 @@ def physical_eligibility_problem(meta: dict) -> str | None:
     timing = meta.get("timing") or {}
     cov = timing.get("coverage") or {}
     cc = cov.get("constraint_completeness") or {}
-    applied = {c.get("port") for c in (cov.get("clocks_applied") or []) if isinstance(c, dict)}
+    applied = {
+        c.get("port")
+        for c in (cov.get("clocks_applied") or [])
+        if isinstance(c, dict) and isinstance(c.get("port"), str)
+    }
     missing_domains = sorted(set(PHYSICAL_CLOCK_DOMAINS) - applied)
     wns, tns = timing.get("worst_slack_ns"), timing.get("total_negative_slack_ns")
     hw, ht = timing.get("worst_hold_slack_ns"), timing.get("total_negative_hold_slack_ns")
@@ -2376,11 +2439,7 @@ def check_physical(
             "physical evidence, and declining the claim hides it",
         )
     inputs = meta.get("provenance", {}).get("inputs")
-    hashed = (
-        {e.get("path"): e.get("content_hash") for e in inputs if isinstance(e, dict)}
-        if isinstance(inputs, list)
-        else {}
-    )
+    hashed = hashes_by_path(inputs)
     on_disk = sorted(
         p.relative_to(REPO_ROOT).as_posix() for p in (REPO_ROOT / "rtl").glob("usb_*.v")
     )
@@ -2391,8 +2450,10 @@ def check_physical(
             f"{name}: design.sources does not name exactly the rtl/usb_*.v in the tree "
             f"(record: {sources}, tree: {on_disk}) -- a mismatched design identity",
         )
-    for src in sources or []:
-        if src not in hashed:
+    for index, src in enumerate(sources or []):
+        if not isinstance(src, str):
+            findings.add(tag, f"{name}: design.sources[{index}] must be a string, got {src!r}")
+        elif src not in hashed:
             findings.add(tag, f"{name}: source {src} is not in provenance.inputs (unhashed source)")
     netlist = design.get("netlist") if isinstance(design.get("netlist"), dict) else {}
     if netlist.get("path") != "design/netlist/usb_utmi_top.v":
@@ -2496,7 +2557,17 @@ def check_physical(
         sta_stage = stages.get("sta") if isinstance(stages.get("sta"), dict) else {}
         if sta_stage.get("timing_status") != sta.get("timing_status"):
             findings.add(tag, f"{name}: stages.sta.timing_status differs from sta-report.json")
-    applied_ports = {c.get("port") for c in (cov.get("clocks_applied") or []) if isinstance(c, dict)}
+    recorded_ports = [
+        c.get("port") for c in (cov.get("clocks_applied") or []) if isinstance(c, dict)
+    ]
+    for index, port in enumerate(recorded_ports):
+        if not isinstance(port, str):
+            findings.add(
+                tag,
+                f"{name}: timing.coverage.clocks_applied[{index}].port must be a string, "
+                f"got {port!r}",
+            )
+    applied_ports = {port for port in recorded_ports if isinstance(port, str)}
     undeclared = sorted(set(PHYSICAL_CLOCK_DOMAINS) - applied_ports)
     if undeclared:
         findings.add(
@@ -2741,11 +2812,7 @@ def check_postlayout(
             "post-layout evidence, and declining the claim hides it",
         )
     inputs = meta.get("provenance", {}).get("inputs")
-    hashed = (
-        {e.get("path"): e.get("content_hash") for e in inputs if isinstance(e, dict)}
-        if isinstance(inputs, list)
-        else {}
-    )
+    hashed = hashes_by_path(inputs)
     on_disk = sorted(
         p.relative_to(REPO_ROOT).as_posix() for p in (REPO_ROOT / "rtl").glob("usb_*.v")
     )
@@ -2781,11 +2848,7 @@ def check_postlayout(
             "record -- the post-layout verification must name the run that produced the layout",
         )
     else:
-        wrote = {
-            e.get("path"): e.get("content_hash")
-            for e in (physical.get("provenance") or {}).get("artifacts") or []
-            if isinstance(e, dict)
-        }
+        wrote = hashes_by_path((physical.get("provenance") or {}).get("artifacts"))
         for role, (rel, block) in committed_inputs.items():
             block = block if isinstance(block, dict) else {}
             if wrote.get(rel) != block.get("sha256"):
@@ -2883,6 +2946,15 @@ def check_postlayout(
         if (sta.get("constraint_completeness") or {}).get("status") != completeness.get("status"):
             findings.add(tag, f"{name}: stages.sta_sdf.constraint_completeness.status does not quote the envelope")
 
+    # The record's own netlist hash, bare, as `netlist_pin` is the envelope's.
+    # One that is not a string is named here, and no run's hash equals it.
+    design_sha = netlist.get("sha256")
+    if isinstance(design_sha, str):
+        design_pin = design_sha.removeprefix("sha256:")
+    else:
+        findings.add(tag, f"{name}: design.netlist.sha256 must be a string, got {design_sha!r}")
+        design_pin = None
+
     blocks = {}
     for key, envelope_name in (
         ("functional_verification", POSTLAYOUT_ENVELOPES[3]),
@@ -2925,7 +2997,7 @@ def check_postlayout(
         )
         if dut.get("path") != PHYSICAL_LAYOUT_COPIES[2]:
             findings.add(tag, f"{name}: {label}.design_under_test.path is {dut.get('path')!r}, not the as-built netlist")
-        elif dut.get("sha256") != netlist_pin or dut.get("sha256") != (netlist.get("sha256") or "").removeprefix("sha256:"):
+        elif dut.get("sha256") != netlist_pin or dut.get("sha256") != design_pin:
             findings.add(tag, f"{name}: {label}.design_under_test.sha256 must equal the netlist's hash in the envelope's environment.sources and in design.netlist")
         if block.get("source_pin") != (provenance.get("input") or {}).get("content_hash"):
             findings.add(tag, f"{name}: {label}.source_pin does not quote the envelope's provenance.input.content_hash")
@@ -2938,7 +3010,19 @@ def check_postlayout(
         full_tests = {t.get("name"): t for t in (full_env.get("tests") or []) if isinstance(t, dict)}
         cited_names = sorted(t.get("name") for t in (cited_env.get("tests") or []) if isinstance(t, dict))
         selection = cited.get("testcase_selection") or {}
-        excluded = {e.get("name"): e for e in (selection.get("excluded") or []) if isinstance(e, dict)}
+        excluded = {}
+        for index, entry in enumerate(selection.get("excluded") or []):
+            if not isinstance(entry, dict):
+                continue
+            ex_name = entry.get("name")
+            if not isinstance(ex_name, str):
+                findings.add(
+                    tag,
+                    f"{name}: stages.functional_verification.testcase_selection.excluded[{index}].name "
+                    f"must be a string, got {ex_name!r}",
+                )
+            else:
+                excluded[ex_name] = entry
         if sorted(excluded) != sorted(WHITEBOX_TESTS):
             findings.add(tag, f"{name}: the excluded tests {sorted(excluded)} are not the driver's declared white-box set {sorted(WHITEBOX_TESTS)}")
         for ex_name, entry in excluded.items():
@@ -3151,7 +3235,19 @@ def check_drc_deck(meta: dict, path: Path, coverage: dict, findings: Findings) -
         return
 
     expected_ids = {g["id"] for g in coverage.get("known_gaps", []) if isinstance(g, dict)}
-    recorded_ids = {g.get("id") for g in gaps if isinstance(g, dict)}
+    recorded_ids = set()
+    for index, gap in enumerate(gaps):
+        if not isinstance(gap, dict):
+            continue
+        gap_id = gap.get("id")
+        if not isinstance(gap_id, str):
+            findings.add(
+                "drc-deck",
+                f"{path.name}: stages.drc.deck.known_coverage_gaps[{index}].id must be a string, "
+                f"got {gap_id!r}",
+            )
+            continue
+        recorded_ids.add(gap_id)
     missing = sorted(expected_ids - recorded_ids)
     if missing:
         findings.add(
@@ -3395,6 +3491,7 @@ def lint_experiment(
                 f"lives under flow/{experiment}/",
             )
         check_required_fields(meta, path, findings)
+        check_provenance_paths(meta, path, findings)
         check_corner_matrix(meta, path, committed, findings)
         check_freshness(meta, path, findings, superseded)
         check_timing_gate(meta, path, findings)
