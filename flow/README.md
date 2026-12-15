@@ -741,9 +741,13 @@ and the whole ERC block including the antenna tally. Beyond that it refuses:
 - a corner whose STA did not constrain both `clk_144` and `clk_utmi`;
 - a `corner_eligible: true` with a sentinel, a negative setup **or hold**
   margin, an unclocked register, an unconstrained endpoint or an incomplete
-  `constraint_completeness` — and an `item_5_eligible: true` unless every
-  record of the same run is corner-eligible and the run covers all six
-  committed corners;
+  `constraint_completeness`;
+- an `item_5_eligible: true` unless every record of the same run is
+  corner-eligible and the run covers all six committed corners — a property
+  of the run, so `check_physical_item5` is its one owner: it is checked once
+  per run, against the members the run has and the matrix the record
+  declares, and a record whose id cannot be grouped with a run is refused
+  outright;
 - a `supply_to_signal_pairings` list that differs from what the committed
   `lvs-report.json` actually pairs (the stub's VGND → TXREADY artifact,
   #66/#69, is recorded or measured absent, never asserted);
