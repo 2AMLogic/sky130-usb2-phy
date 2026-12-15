@@ -997,8 +997,12 @@ def check_digital_native(manifest: dict, root: Path | None = None) -> bool:
     corner, must be byte-identical to the artifact that record lists, and the
     committed layout/netlist artifacts it was computed from must still hash as
     it recorded -- matching manifest and envelope hashes alone prove nothing
-    about the artifact behind them. Items 4 and 11 must cite one LVS report.
-    Item 5 (digital) may be cited only when the record's corner set is eligible.
+    about the artifact behind them. Items 4 and 11 must cite one LVS report;
+    each cited envelope kind is verified once however many rows cite it. The
+    envelope is read into one buffer: its digest is compared to the record's
+    and the JSON every citation's pin is compared to is decoded off the same
+    bytes. Item 5 (digital) may be cited only when the record's corner set is
+    eligible.
     """
     root = root or REPO_ROOT
     evidence = manifest["evidence"]
@@ -1014,7 +1018,7 @@ def check_digital_native(manifest: dict, root: Path | None = None) -> bool:
     }
     expected = {kind: f"{DIGITAL_DIR}/{latest}/{name}" for kind, name in DIGITAL_KINDS.items()}
     expected["erc"] = DIGITAL_ERC
-    lvs_cited: dict[str, str] = {}
+    citations: dict[str, list[tuple[str, dict]]] = {}
     for key, kinds in DIGITAL_CITATIONS.items():
         cited = evidence.get(key)
         if isinstance(cited, dict):
@@ -1038,40 +1042,46 @@ def check_digital_native(manifest: dict, root: Path | None = None) -> bool:
                 )
                 bad = True
                 continue
-            if kind == "lvs":
-                lvs_cited[key] = rel
-            try:
-                envelope = json.loads((root / rel).read_text())
-            except (OSError, ValueError) as exc:
-                fail(f"{rel}: unreadable ({exc})")
-                bad = True
-                continue
-            pinned = ((envelope.get("provenance") or {}).get("input") or {}).get("content_hash")
+            citations.setdefault(kind, []).append((key, cite))
+    for kind, cites in citations.items():
+        rel = expected[kind]
+        try:
+            data = (root / rel).read_bytes()
+        except OSError as exc:
+            fail(f"{rel}: unreadable ({exc})")
+            bad = True
+            continue
+        if recorded.get(rel) != "sha256:" + hashlib.sha256(data).hexdigest():
+            fail(
+                f"{rel} is not the envelope {latest} wrote (record lists "
+                f"{recorded.get(rel)}); cite the latest record's own output"
+            )
+            bad = True
+            continue
+        try:
+            envelope = json.loads(data.decode("utf-8"))
+        except ValueError as exc:
+            fail(f"{rel}: unreadable ({exc})")
+            bad = True
+            continue
+        pinned = ((envelope.get("provenance") or {}).get("input") or {}).get("content_hash")
+        for key, cite in cites:
             if cite.get("content_hash") != pinned:
                 fail(f"{key}: manifest pins {cite.get('content_hash')} but {rel} records {pinned}")
                 bad = True
-            if recorded.get(rel) != sha256_file(root / rel):
+        for src, want in _digital_recorded_inputs(kind, envelope):
+            src_path = root / src
+            if not src_path.is_file():
+                fail(f"{rel}: input {src} does not exist")
+                bad = True
+            elif sha256_file(src_path) != want:
                 fail(
-                    f"{key}: {rel} is not the envelope {latest} wrote (record lists "
-                    f"{recorded.get(rel)}); cite the latest record's own output"
+                    f"{rel}: its input {src} changed since the envelope was produced "
+                    f"(recorded {want}); the citation is stale.\n"
+                    "     Re-run flow/run_physical_utmi_top.py (records are append-only), "
+                    "then cite the new run."
                 )
                 bad = True
-            for src, want in _digital_recorded_inputs(kind, envelope):
-                src_path = root / src
-                if not src_path.is_file():
-                    fail(f"{rel}: input {src} does not exist")
-                    bad = True
-                elif sha256_file(src_path) != want:
-                    fail(
-                        f"{rel}: its input {src} changed since the envelope was produced "
-                        f"(recorded {want}); the citation is stale.\n"
-                        "     Re-run flow/run_physical_utmi_top.py (records are append-only), "
-                        "then cite the new run."
-                    )
-                    bad = True
-    if len(set(lvs_cited.values())) > 1:
-        fail(f"4.digital and 11.digital must cite the same LVS report: {sorted(lvs_cited.values())}")
-        bad = True
     for key, cited in evidence.items():
         files = _cited_files(cited)
         if key.endswith(".digital") and any("analog-layout-" in f or "utmi_stub" in f for f in files):
@@ -1141,7 +1151,12 @@ def _item7_artifact(meta: dict, name: str) -> str | None:
 
 
 def _item7_envelope(root: Path, meta: dict, name: str, bad: list) -> dict | None:
-    """Load a committed envelope the record lists, verified byte-identical to its listing."""
+    """Load a committed envelope the record lists, verified byte-identical to its listing.
+
+    The file is read once: its sha256 is compared to the record's digest and
+    the same bytes are decoded afterwards, so the report data the gate judges
+    is the bytes the record binds, never whatever a second open returns.
+    """
     rel = _item7_artifact(meta, name)
     if rel is None:
         bad.append(f"the record lists no {name} in provenance.artifacts")
@@ -1153,12 +1168,17 @@ def _item7_envelope(root: Path, meta: dict, name: str, bad: list) -> dict | None
     recorded = next(
         (e.get("content_hash") for e in meta["provenance"]["artifacts"] if e.get("path") == rel), None
     )
-    if recorded != sha256_file(path):
+    try:
+        data = path.read_bytes()
+    except OSError as exc:
+        bad.append(f"{rel}: unreadable ({exc})")
+        return None
+    if recorded != "sha256:" + hashlib.sha256(data).hexdigest():
         bad.append(f"{rel} is not the envelope the record lists ({recorded}); recorded results are append-only")
         return None
     try:
-        return json.loads(path.read_text())
-    except (OSError, ValueError) as exc:
+        return json.loads(data.decode("utf-8"))
+    except ValueError as exc:
         bad.append(f"{rel}: unreadable ({exc})")
         return None
 
