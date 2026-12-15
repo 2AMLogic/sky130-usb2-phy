@@ -25,7 +25,7 @@ import re
 from pathlib import Path
 
 from . import evidence_lint as el, matrix as mx, mismatch as mm
-from .integrity import check_record_header, load_json, sha256_file
+from .integrity import check_record_header, load_json, read_text_bytes, sha256_bytes, sha256_file
 
 REQUIRED_FIELDS = ("Record ID", "Status", "Claim", "Netlist provenance", "Corners run", "Statistical convention",
                    "Monte Carlo", "Result", "Links", "Timestamp / author", "Supersedes")
@@ -58,7 +58,8 @@ def check_record(exp_dir: Path, rec: Path) -> list[str]:
     cited = re.search(r"evidence\.json sha256 `([0-9a-f]{64})`", fields.get("Links", ""))
     if not cited:
         problems.append(f"{rid}: Links must cite the evidence.json sha256")
-    errs, m = el.check_evidence_dir(cdir, rid, cited.group(1) if cited else None)
+    errs, m, decks = el.check_evidence_dir(cdir, rid, cited.group(1) if cited else None,
+                                           keep=lambda name: name.endswith(".spice"))
     problems += errs
     if m is None or errs:
         return problems
@@ -69,7 +70,7 @@ def check_record(exp_dir: Path, rec: Path) -> list[str]:
     bad_pin = mx.pin_problem(m.get("pdk") or {}, rid)
     if bad_pin:
         problems.append(f"{rid}: {bad_pin}")
-    derived, why = derive(cdir, rid, m)
+    derived, why = derive(cdir, rid, m, decks)
     problems += why
     if derived is not None:
         if status == "PASS" and derived:
@@ -254,8 +255,13 @@ def covered_corners(rid: str, m: dict, declared: dict[str, dict]) -> tuple[dict[
     return out, []
 
 
-def derive(cdir: Path, rid: str, m: dict) -> tuple[list[str] | None, list[str]]:
-    """(criteria failures re-derived from the raw files, structural problems with the evidence)."""
+def derive(cdir: Path, rid: str, m: dict, decks: dict[str, bytes]) -> tuple[list[str] | None, list[str]]:
+    """(criteria failures re-derived from the raw files, structural problems with the evidence).
+
+    `decks` is the `.spice` members' bytes as `evidence_lint.check_evidence_dir` read them to verify
+    the file map: the klt report's netlist hash is taken over them and the nominal/control skew
+    comparison decodes them as `read_text()` would, so both judge the deck the file map verified
+    rather than whatever a later open of the deck would hand back."""
     bad: list[str] = []
     spec = load_json(cdir / "mc.json", bad, rid)
     if not isinstance(spec, dict) or spec.get("schema") != mm.SCHEMA:
@@ -295,8 +301,8 @@ def derive(cdir: Path, rid: str, m: dict) -> tuple[list[str] | None, list[str]]:
             bad.append(f"{rid}: {stem}: a Monte Carlo record must come from the batch backend")
         if not str(request["corners"]["process"][0]).endswith("_mm"):
             bad.append(f"{rid}: {stem}: process section {request['corners']['process']} is not a mismatch (`*_mm`) section")
-        body = (cdir / f"{stem}.spice").read_text()
-        bodies[(c["receiver"], c["corner"], c["kind"])] = body
+        raw = decks[f"{stem}.spice"]
+        bodies[(c["receiver"], c["corner"], c["kind"])] = read_text_bytes(raw)
         if not c.get("report"):
             failing.append(f"{stem}: campaign did not complete (no report)")
             continue
@@ -304,7 +310,7 @@ def derive(cdir: Path, rid: str, m: dict) -> tuple[list[str] | None, list[str]]:
         if not isinstance(report, dict):
             continue
         env = report.get("environment") or {}
-        if env.get("netlist_sha256") != sha256_file(cdir / f"{stem}.spice"):
+        if env.get("netlist_sha256") != sha256_bytes(raw):
             bad.append(f"{rid}: {stem}: deck sha256 differs from the netlist hash in the klt report")
         mcs = [x for x in report.get("corners", []) if isinstance(x, dict) and x.get("monte_carlo")]
         if len(mcs) != request["monte_carlo"]["n"]:

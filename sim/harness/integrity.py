@@ -27,6 +27,13 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def read_text_bytes(raw: bytes) -> str:
+    """`Path.read_text()` without the file read: `raw` is decoded as `read_text()` decodes a file
+    (locale encoding, universal newlines)."""
+    with io.TextIOWrapper(io.BytesIO(raw)) as fh:
+        return fh.read()
+
+
 def finite(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
@@ -35,8 +42,7 @@ def load_json_bytes(raw: bytes, name: str, problems: list[str], what: str):
     """`load_json` without the file read: `raw` is decoded and diagnosed exactly as `load_json`
     decodes and diagnoses the file it names (locale encoding, universal newlines)."""
     try:
-        with io.TextIOWrapper(io.BytesIO(raw)) as fh:
-            return json.loads(fh.read())
+        return json.loads(read_text_bytes(raw))
     except (OSError, ValueError) as exc:
         problems.append(f"{what}: unreadable JSON {name} ({exc})")
         return None

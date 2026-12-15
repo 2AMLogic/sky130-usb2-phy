@@ -29,6 +29,7 @@ import json
 import os
 import re
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 from . import append_only as ao, artifact_manifest as am, matrix as mx, results as rs
@@ -118,42 +119,54 @@ def check_stored_summary(text: str, ident: str, repo: Path) -> list[str]:
     return problems + check_stored_table(text, ident, data)
 
 
-def check_evidence_dir(cdir: Path, rid: str, record_sha_of_manifest: str | None) -> tuple[list[str], dict | None]:
-    """`(problems, manifest)` for the evidence directory `cdir` and its `evidence.json`; the
+def check_evidence_dir(cdir: Path, rid: str, record_sha_of_manifest: str | None,
+                       keep: Callable[[str], bool] | None = None) -> tuple[list[str], dict | None, dict[str, bytes]]:
+    """`(problems, manifest, kept)` for the evidence directory `cdir` and its `evidence.json`; the
     manifest is None when the file is missing, unreadable or not a JSON object.
 
     `evidence.json` is read once: when the record cites its sha256, the digest is taken over those
     bytes and the same bytes are parsed, so a manifest replaced between a hash read and a parse
     read cannot be accepted under the cited digest and its members checked against another's file
     map. A wrong digest is reported, and the parsed manifest is still returned for the member
-    checks."""
+    checks.
+
+    Each member is read once too: its digest is taken over the bytes read, and a member whose
+    name `keep` accepts is handed back in `kept` as those same bytes, so a caller's own check of
+    that file judges what the file map was verified against rather than a file replaced since
+    (a second read could hand it either version). A member `keep` does not name is hashed and
+    dropped; without `keep`, `kept` is empty."""
     problems: list[str] = []
+    kept: dict[str, bytes] = {}
     manifest_path = cdir / "evidence.json"
     if not manifest_path.is_file():
-        return [f"{rid}: {cdir.name}/evidence.json missing"], None
+        return [f"{rid}: {cdir.name}/evidence.json missing"], None, kept
     try:
         raw = manifest_path.read_bytes()
     except OSError as exc:
-        return [f"{rid}: unreadable JSON {manifest_path.name} ({exc})"], None
+        return [f"{rid}: unreadable JSON {manifest_path.name} ({exc})"], None, kept
     if record_sha_of_manifest and sha256_bytes(raw) != record_sha_of_manifest:
         problems.append(f"{rid}: evidence.json sha256 does not match the one cited in the record's Links")
     m = load_json_bytes(raw, manifest_path.name, problems, rid)
     if not isinstance(m, dict):
-        return problems, None
+        return problems, None, kept
     if m.get("record_id") != rid:
         problems.append(f"{rid}: evidence.json record_id is {m.get('record_id')!r}")
     files = m.get("files")
     if not isinstance(files, dict):
-        return problems + [f"{rid}: evidence.json has no files map"], m
+        return problems + [f"{rid}: evidence.json has no files map"], m, kept
     on_disk = {p.name for p in cdir.iterdir() if p.name != "evidence.json"}
     for name in sorted(set(files) - on_disk):
         problems.append(f"{rid}: referenced evidence {name} is missing")
     for name in sorted(on_disk - set(files)):
         problems.append(f"{rid}: unreferenced file {name} in evidence directory")
     for name, digest in files.items():
-        if name in on_disk and sha256_file(cdir / name) != digest:
-            problems.append(f"{rid}: {name} sha256 mismatch (evidence was altered)")
-    return problems, m
+        if name in on_disk:
+            raw = (cdir / name).read_bytes()
+            if sha256_bytes(raw) != digest:
+                problems.append(f"{rid}: {name} sha256 mismatch (evidence was altered)")
+            if keep is not None and keep(name):
+                kept[name] = raw
+    return problems, m, kept
 
 
 def check_pass_record(exp_dir: Path, cdir: Path, rid: str, m: dict, matrix: mx.Matrix) -> list[str]:
@@ -242,7 +255,7 @@ def lint_experiment(exp_dir: Path) -> list[str]:
         cited = re.search(r"evidence\.json sha256 `([0-9a-f]{64})`", fields.get("Links", ""))
         if not cited:
             problems.append(f"{rid}: Links must cite the evidence.json sha256")
-        errs, m = check_evidence_dir(cdir, rid, cited.group(1) if cited else None)
+        errs, m, _ = check_evidence_dir(cdir, rid, cited.group(1) if cited else None)
         problems += errs
         if m is None:
             continue
