@@ -8,6 +8,7 @@ subprocesses. The live measurement test requires `klayout.db`.
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import importlib.util
 import json
 import re
@@ -192,6 +193,38 @@ def _install_mock_subprocesses(
     return captured
 
 
+def _install_volatile_inputs(
+    monkeypatch: pytest.MonkeyPatch, first_read: dict[Path, bytes]
+) -> dict[Path, int]:
+    resolved = {path.resolve(): (path, data) for path, data in first_read.items()}
+    reads = dict.fromkeys(first_read, 0)
+    real_read_text = Path.read_text
+    real_read_bytes = Path.read_bytes
+
+    def serve(self: Path) -> bytes | None:
+        entry = resolved.get(self.resolve())
+        if entry is None:
+            return None
+        path, data = entry
+        reads[path] += 1
+        return data if reads[path] == 1 else data + b"\n"
+
+    def volatile_read_text(self: Path, *args, **kwargs):
+        data = serve(self)
+        if data is None:
+            return real_read_text(self, *args, **kwargs)
+        encoding = kwargs.get("encoding") or (args[0] if args else None) or "utf-8"
+        return data.decode(encoding)
+
+    def volatile_read_bytes(self: Path):
+        data = serve(self)
+        return real_read_bytes(self) if data is None else data
+
+    monkeypatch.setattr(Path, "read_text", volatile_read_text)
+    monkeypatch.setattr(Path, "read_bytes", volatile_read_bytes)
+    return reads
+
+
 def test_leaf_config_has_no_redundant_lvs_reference_fields():
     field_names = {f.name for f in dataclasses.fields(run_checks_common.LeafConfig)}
     assert "lvs_reference" not in field_names
@@ -215,10 +248,14 @@ def test_all_leaves_match_committed_record_metadata_and_native_lvs_request(
         tmp_path, leaf, monkeypatch
     )
     captured = _install_mock_subprocesses(monkeypatch, frozen_reports)
+    gds_path, pin_path = scratch_root / cfg.gds, scratch_root / "sim" / "pdk-pins.json"
+    gds_bytes, pin_bytes = gds_path.read_bytes(), pin_path.read_bytes()
+    reads = _install_volatile_inputs(monkeypatch, {gds_path: gds_bytes, pin_path: pin_bytes})
     monkeypatch.setattr(sys, "argv", [str(cfg.here / "run_checks.py"), "--record"])
 
     rc = leaf_mod.main(cfg)
     assert rc == 0
+    assert reads == {gds_path: 1, pin_path: 1}
 
     raw_req = json.loads((scratch_root / cfg.lvs_request).read_text(encoding="utf-8"))
     expected_native_req = {k: v for k, v in raw_req.items() if k != "_comment"}
@@ -257,6 +294,14 @@ def test_all_leaves_match_committed_record_metadata_and_native_lvs_request(
         i["path"] for i in committed_meta["provenance"]["inputs"]
     ]
     assert new_meta["provenance"]["inputs"] == committed_meta["provenance"]["inputs"]
+    by_path = {i["path"]: i["content_hash"] for i in new_meta["provenance"]["inputs"]}
+    assert by_path[cfg.gds] == "sha256:" + hashlib.sha256(gds_bytes).hexdigest()
+    assert new_meta["reproducibility"]["gds_sha256"] == by_path[cfg.gds]
+    assert by_path["sim/pdk-pins.json"] == "sha256:" + hashlib.sha256(pin_bytes).hexdigest()
+    assert new_meta["provenance"]["pdk"] == {
+        "name": "sky130A",
+        "open_pdks_commit": json.loads(pin_bytes)["current"]["open_pdks_commit"],
+    }
     assert (
         new_meta["stages"]["erc"]["isolation_layers"]
         == committed_meta["stages"]["erc"]["isolation_layers"]
