@@ -13,6 +13,14 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-15
 
+- **PR #685**: fix: pin anchored signoff inventories from the bytes regen re-hashed
+- **PR #678**: perf: hash each attested netlist once per signoff gate run
+- **PR #683**: fix: diagnose a bad item 7 pin from the verified report digest
+- **PR #682**: fix: freeze PEX snapshots from validated input bytes
+- **Issue #676** (closed): Pin anchored signoff inventories from the bytes used during regeneration
+- **Issue #670** (closed): Reuse attested netlist digests across signoff checks
+- **Issue #677** (closed): Remove the extra report read from the digital item 7 pin diagnostic
+- **Issue #680** (closed): Freeze PEX netlist snapshots from the validated staged bytes
 - **PR #671**: fix: share one leaf GDS digest across inventory and native checks
 - **PR #675**: refactor: build record-ID lookup once per lint experiment
 - **PR #669**: refactor: load each frozen corner matrix once in the evidence lint
@@ -513,4 +521,3 @@ by the Guide triage agent. Newest entries first.
 - **PR #162**: sim: record driver-signal-quality 225-point resistor-sets run via sharded batch jobs
 - **Issue #135** (closed): sim: resistor-set (sheet-resistance) sweep for the driver (series resistor, bias, MIM caps)
 - **PR #157**: Bump Repo Skills 0.24.1 -> 0.24.3
-
