@@ -517,6 +517,38 @@ def test_mint_record_writes_a_record_the_lint_accepts(mint_tree, pdk_env):
     assert record.name in manifest
 
 
+def test_lint_reports_a_cited_physical_record_it_cannot_parse_as_a_failed_citation(mint_tree):
+    """A malformed cited record is the citing record's citation failure, not a crash.
+
+    The citation path reuses the main scan's parser with a throwaway collector,
+    so the format error itself stays with the cited record, where the main scan
+    reports it.
+    """
+    import check_records
+
+    records = mint_tree / "flow" / "utmi-top" / "records"
+    latest = pv.latest_record_of_kind(records, pv.CORNER, pv.RECORD_KIND_POSTLAYOUT)
+    record = records / f"{latest}.md"
+    meta = pv.read_record_meta(record)
+    physical_id = meta["design"]["netlist"]["physical_record"]
+    cited = records / f"{physical_id}.md"
+    cited.write_text("<!-- record-meta\n{not json}\n-->\n", encoding="utf-8")
+
+    findings = check_records.Findings()
+    check_records.check_postlayout(meta, record, findings)
+    assert any(
+        tag == "postlayout"
+        and msg == f"{record.name}: design.netlist.physical_record {physical_id!r} is not a committed "
+        "physical record -- the post-layout verification must name the run that produced the layout"
+        for tag, msg in findings.items
+    ), findings.items
+    assert "record-meta" not in {tag for tag, _ in findings.items}
+
+    scan = check_records.Findings()
+    check_records.extract_record_meta(cited.read_text(encoding="utf-8"), cited, scan)
+    assert [tag for tag, _ in scan.items] == ["record-meta"]
+
+
 def test_mint_record_refuses_before_writing_when_the_sdf_is_not_the_annotated_one(mint_tree, pdk_env):
     full = committed_full_suite()
     cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
