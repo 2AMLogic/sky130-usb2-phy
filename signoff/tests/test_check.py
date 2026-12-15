@@ -243,7 +243,8 @@ def test_item1_input_set_must_match_the_tree_and_manifest(tree, edit):
 
 def test_item9_inventory_is_complete_for_the_real_tree():
     check = _load_check()
-    assert check.check_item9_complete(REAL_ROOT)
+    inventory = json.loads((REAL_ROOT / check.ANCHORED["9"][0]).read_text())
+    assert check.check_item9_complete(list(check._members(inventory)), REAL_ROOT)
 
 
 @pytest.mark.parametrize(
@@ -256,10 +257,44 @@ def test_item9_inventory_is_complete_for_the_real_tree():
 )
 def test_an_uninventoried_testbench_fails_the_gate(tree, added, capsys):
     check, root = tree
-    assert check.check_item9_complete(root)
+    assert check.check_inventory_members()
     _mk(root / added).write_text("{}\n")
-    assert not check.check_item9_complete(root)
+    assert not check.check_inventory_members()
     assert added in capsys.readouterr().err
+
+
+def test_item9_completeness_is_judged_on_the_members_that_were_rehashed(tree, monkeypatch, capsys):
+    """The rehash sequence parses the item 9 inventory once, and the list it
+    proves complete is the one whose member hashes it re-checked. Parsed
+    twice, an inventory whose first parse -- the re-hashed one -- came back
+    empty passed: zero members re-hashed, every path found by the second
+    parse. The one parse re-hashes nothing and fails on every testbench the
+    tree holds."""
+    check, root = tree
+    name = check.ANCHORED["9"][0]
+    parsed = _track_json_reads(monkeypatch, root / name, {"testbenches": []})
+    assert not check.run_rehash_checks(manifest_for(check))
+    assert parsed == [root / name]
+    err = capsys.readouterr().err
+    expected = check.expected_item9_files(root)
+    assert expected
+    for path in expected:
+        assert f"{name}: {path} is a testbench file but is not inventoried" in err
+
+
+def test_a_stale_member_and_an_uninventoried_testbench_are_both_reported(tree, capsys):
+    """A listed file whose hash fails does not skip completeness: the one
+    pass reports the stale member and the uninventoried testbench alike."""
+    check, root = tree
+    stale = "verification/test_usb_rx.py"
+    with (root / stale).open("a") as handle:
+        handle.write("\n# mutated\n")
+    added = "verification/test_new_suite.py"
+    _mk(root / added).write_text("{}\n")
+    assert not check.check_inventory_members()
+    err = capsys.readouterr().err
+    assert f"inventoried file {stale} changed since the inventory was taken" in err
+    assert f"{added} is a testbench file but is not inventoried" in err
 
 
 @pytest.mark.skipif(shutil.which("klt") is None, reason="klt not on PATH")
@@ -890,6 +925,26 @@ def _track_opens(monkeypatch, paths: set[Path], replacement: bytes | None = None
 
     monkeypatch.setattr(Path, "open", open_)
     return opened
+
+
+def _track_json_reads(monkeypatch, path: Path, first_parsed: object) -> list[Path]:
+    """Record every json.loads of ``path``'s committed text -- a JSON read,
+    as against the byte digest the generic envelope check takes of the same
+    file -- returning ``first_parsed`` for the first and the file's own
+    content for each after it: what an inventory replaced between two parses
+    looks like to a gate that parses it twice."""
+    text = path.read_text()
+    real_loads = json.loads
+    parsed = []
+
+    def loads(s, *args, **kwargs):
+        if s != text:
+            return real_loads(s, *args, **kwargs)
+        parsed.append(path)
+        return first_parsed if len(parsed) == 1 else real_loads(s, *args, **kwargs)
+
+    monkeypatch.setattr(json, "loads", loads)
+    return parsed
 
 
 def _store_backed_cites(check, root: Path) -> list[dict]:

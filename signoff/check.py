@@ -376,7 +376,13 @@ def _members(node):
 
 
 def check_inventory_members() -> bool:
-    """Every file an inventory lists still hashes to what it recorded."""
+    """Every file an inventory lists still hashes to what it recorded.
+
+    The item 9 inventory is parsed once, here: its members are re-hashed and
+    check_item9_complete proves those same members cover every testbench,
+    whether or not a member's hash failed, so a stale member and a missing
+    testbench are both reported.
+    """
     ok = True
     names = [v[0] for v in ANCHORED.values()]
     for name in names:
@@ -407,6 +413,8 @@ def check_inventory_members() -> bool:
             ok = False
         else:
             print(f"ok   {name}: {len(members)} inventoried files re-hash")
+        if name == ANCHORED["9"][0]:
+            ok = check_item9_complete(members, REPO_ROOT) and ok
     return ok
 
 
@@ -722,16 +730,16 @@ def expected_item9_files(root: Path) -> set[str]:
     return found
 
 
-def check_item9_complete(root: Path | None = None) -> bool:
-    """Item 9 claims *every* suite is inventoried: a new one must fail the gate."""
+def check_item9_complete(members: list[dict], root: Path | None = None) -> bool:
+    """Item 9 claims *every* suite is inventoried: a new one must fail the gate.
+
+    ``members`` are the item 9 inventory's entries as check_inventory_members
+    parsed and re-hashed them -- the one read of that file -- so the list
+    proven complete is the list whose hashes were checked.
+    """
     root = root or REPO_ROOT
     name = ANCHORED["9"][0]
-    try:
-        inventory = json.loads((root / name).read_text())
-    except (OSError, ValueError) as exc:
-        fail(f"{name}: unreadable ({exc})")
-        return False
-    listed = {member["path"] for member in _members(inventory)}
+    listed = {member["path"] for member in members}
     missing = sorted(expected_item9_files(root) - listed)
     for path in missing:
         fail(
@@ -2089,14 +2097,13 @@ def print_pins_refresh_recipe() -> None:
 
 
 def run_rehash_checks(manifest: dict) -> bool:
-    """The twelve stdlib re-hash checks -- the grader-free half of the gate.
+    """The stdlib re-hash checks -- the grader-free half of the gate.
 
     Shared by the default path and --pins-only so the two can never drift
     into checking different things.
     """
     ok = check_generic_envelopes(manifest)
     ok = check_inventory_members() and ok
-    ok = check_item9_complete() and ok
     ok = check_anchored_envelopes(manifest) and ok
     ok = check_item6_binding(manifest) and ok
     ok = check_item6_analog(manifest) and ok
