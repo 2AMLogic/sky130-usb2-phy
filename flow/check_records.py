@@ -796,6 +796,8 @@ def check_required_fields(meta: dict, path: Path, findings: Findings) -> None:
                 f"{path.name}: record_id corner field {match.group('corner')!r} "
                 f"does not match `corner` ({meta.get('corner')!r})",
             )
+    elif record_id is not None:
+        findings.add("record-id", f"{path.name}: record_id must be a string, got {record_id!r}")
 
 
 # --------------------------------------------------------------------------
@@ -998,10 +1000,15 @@ def superseded_record_ids(metas: list[dict]) -> set[str]:
     return ids
 
 
+def record_is_superseded(meta: dict, superseded: set[str] | None) -> bool:
+    record_id = meta.get("record_id")
+    return isinstance(record_id, str) and superseded is not None and record_id in superseded
+
+
 def check_freshness(
     meta: dict, path: Path, findings: Findings, superseded: set[str] | None = None
 ) -> None:
-    if superseded and meta.get("record_id") in superseded:
+    if record_is_superseded(meta, superseded):
         return
     inputs = meta.get("provenance", {}).get("inputs")
     if not isinstance(inputs, list):
@@ -1184,7 +1191,7 @@ def check_power_connectivity(
     earlier schema and stays exempt. A standing record with no `power` key is
     a finding, not a pass-by-omission.
     """
-    if superseded and meta.get("record_id") in superseded:
+    if record_is_superseded(meta, superseded):
         return
     if meta.get("record_kind") in (
         RECORD_KIND_SYNTH_ONLY,
@@ -1296,7 +1303,7 @@ def check_synthesis_only(
     if meta.get("record_kind") != RECORD_KIND_SYNTH_ONLY:
         return
     name = path.name
-    is_superseded = bool(superseded) and meta.get("record_id") in superseded
+    is_superseded = record_is_superseded(meta, superseded)
     stages = meta.get("stages")
     if not isinstance(stages, dict):
         return  # reported by check_required_fields
@@ -1516,6 +1523,15 @@ def check_synthesis_only(
 NETLIST_DELTA_DISCLOSURE_CUTOFF = "20261117-051541-1378c0e-tt_025C_1v80"
 
 
+def record_metadata_by_id(parsed: list[tuple[Path, dict]]) -> dict[str, dict]:
+    by_id: dict[str, dict] = {}
+    for _, meta in parsed:
+        record_id = meta.get("record_id")
+        if isinstance(record_id, str) and record_id:
+            by_id[record_id] = meta
+    return by_id
+
+
 def check_netlist_delta_disclosure(
     parsed: list[tuple[Path, dict]], findings: Findings
 ) -> None:
@@ -1526,11 +1542,7 @@ def check_netlist_delta_disclosure(
     parsed. A `supersedes` target absent from this experiment is not this
     rule's finding -- the pairwise comparison needs both sides in hand.
     """
-    by_id: dict[str, tuple[Path, dict]] = {}
-    for path, meta in parsed:
-        record_id = meta.get("record_id")
-        if isinstance(record_id, str) and record_id:
-            by_id[record_id] = (path, meta)
+    by_id = record_metadata_by_id(parsed)
 
     for path, meta in parsed:
         record_id = meta.get("record_id")
@@ -1545,7 +1557,7 @@ def check_netlist_delta_disclosure(
         if prior is None:
             continue
         stages = meta.get("stages")
-        prior_stages = prior[1].get("stages")
+        prior_stages = prior.get("stages")
         synth = stages.get("synthesize") if isinstance(stages, dict) else None
         prior_synth = (
             prior_stages.get("synthesize") if isinstance(prior_stages, dict) else None
@@ -1603,7 +1615,7 @@ def check_netlist_delta_disclosure(
         # records do not carry is a misstatement, not a disclosure. A missing
         # or non-string provenance.klt_version is required-fields' finding,
         # not this rule's.
-        recorded_prior = prior[1].get("provenance")
+        recorded_prior = prior.get("provenance")
         recorded_new = meta.get("provenance")
         prior_klt_recorded = (
             recorded_prior.get("klt_version")
@@ -2845,7 +2857,7 @@ def check_supersession_kinds(parsed: list[tuple[Path, dict]], findings: Findings
     replacement; the reverse would say a physical run was re-synthesized.
     A target absent from this experiment is not this rule's finding.
     """
-    by_id = {meta.get("record_id"): meta for _, meta in parsed if meta.get("record_id")}
+    by_id = record_metadata_by_id(parsed)
     for path, meta in parsed:
         prior = meta.get("supersedes")
         if not (isinstance(prior, str) and prior.strip()):
@@ -2865,7 +2877,7 @@ def check_supersession_kinds(parsed: list[tuple[Path, dict]], findings: Findings
 
 def check_physical_synthesis_tie(parsed: list[tuple[Path, dict]], findings: Findings) -> None:
     """A physical record's netlist is the one its standing synthesis record pinned."""
-    by_id = {meta.get("record_id"): meta for _, meta in parsed if meta.get("record_id")}
+    by_id = record_metadata_by_id(parsed)
     for path, meta in parsed:
         if meta.get("record_kind") != RECORD_KIND_PHYSICAL:
             continue
@@ -2906,6 +2918,7 @@ def check_physical_item5(parsed: list[tuple[Path, dict]], committed: list[str], 
     cannot be grouped with a run, so its claim is refused outright rather
     than left unchecked.
     """
+    committed_matrix = sorted(committed)
     runs: dict[str, list[tuple[Path, dict]]] = {}
     for path, meta in parsed:
         if meta.get("record_kind") != RECORD_KIND_PHYSICAL:
@@ -2931,12 +2944,19 @@ def check_physical_item5(parsed: list[tuple[Path, dict]], committed: list[str], 
                     f"{path.name}: item_5_eligible is true but the run has {len(members)} record(s) "
                     f"for {len(committed)} committed corner(s) -- item 5 needs six-corner coverage",
                 )
-            declared = sorted((meta.get("corner_matrix") or {}).get("run") or [])
-            if declared != sorted(committed):
+            matrix = meta.get("corner_matrix")
+            run = matrix.get("run") if isinstance(matrix, dict) else None
+            if not isinstance(run, list) or not all(isinstance(corner, str) for corner in run):
                 findings.add(
                     "physical",
-                    f"{path.name}: item_5_eligible is true but corner_matrix.run declares {declared}, "
-                    f"not the committed matrix {sorted(committed)}",
+                    f"{path.name}: item_5_eligible is true but corner_matrix.run must be "
+                    f"a list of strings, got {run!r}",
+                )
+            elif sorted(run) != committed_matrix:
+                findings.add(
+                    "physical",
+                    f"{path.name}: item_5_eligible is true but corner_matrix.run declares {sorted(run)}, "
+                    f"not the committed matrix {committed_matrix}",
                 )
             for _, other in members:
                 ocov = (other.get("timing") or {}).get("coverage") or {}
@@ -3171,7 +3191,7 @@ def lint_experiment(
         check_drc_deck(meta, path, coverage, findings)
         check_synthesis_only(meta, path, findings, superseded)
         check_analog_layout(meta, path, findings, superseded)
-        is_superseded = meta.get("record_id") in superseded
+        is_superseded = record_is_superseded(meta, superseded)
         check_physical(meta, path, findings, is_superseded=is_superseded)
         check_postlayout(meta, path, findings, is_superseded=is_superseded)
     return len(record_paths)

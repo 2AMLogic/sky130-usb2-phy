@@ -2211,6 +2211,45 @@ def test_physical_item5_eligibility_cannot_be_asserted(phys_sandbox: Path):
     )
 
 
+@pytest.mark.parametrize("declared_run", [
+    1, None, "tt_025C_1v80", {"tt_025C_1v80": True}, ["tt_025C_1v80", 1],
+])
+def test_item5_malformed_run_matrix_reports_both_findings(phys_sandbox: Path, declared_run):
+    path = nominal_physical_record(phys_sandbox)
+    meta = read_meta(path)
+    meta["corner_matrix"]["run"] = declared_run
+    meta["timing"]["coverage"]["item_5_eligible"] = True
+
+    code, findings = edit_and_lint(phys_sandbox, path, meta)
+    assert code == 1
+    prefix = f"{path.name}: item_5_eligible is true but "
+    messages = [
+        msg.removeprefix(prefix)
+        for msg in findings_msg(findings, "physical")
+        if msg.startswith(prefix)
+    ]
+    assert any("1 record(s) for 6 committed corner(s)" in msg for msg in messages), messages
+    assert f"corner_matrix.run must be a list of strings, got {declared_run!r}" in messages
+
+
+@pytest.mark.parametrize("record_id", [
+    ["tt_025C_1v80"], {"corner": "tt_025C_1v80"}, [], {},
+])
+def test_item5_array_or_object_record_id_fails_lint(phys_sandbox: Path, record_id):
+    path = nominal_physical_record(phys_sandbox)
+    meta = read_meta(path)
+    meta["record_id"] = record_id
+    meta["timing"]["coverage"]["item_5_eligible"] = True
+
+    code, findings = edit_and_lint(phys_sandbox, path, meta)
+    assert code == 1
+    assert f"{path.name}: record_id must be a string, got {record_id!r}" in findings_msg(findings, "record-id")
+    assert any(
+        f"{path.name}: item_5_eligible is true but record_id {record_id!r} is not a string" in msg
+        for msg in findings_msg(findings, "physical")
+    )
+
+
 def test_check_physical_leaves_the_item5_claim_to_the_run_rule(phys_sandbox: Path):
     """One owner: `check_physical` audits the corner, `check_physical_item5` judges the run claim."""
     path = nominal_physical_record(phys_sandbox)
