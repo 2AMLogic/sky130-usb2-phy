@@ -174,5 +174,7 @@ def test_written_record_supersedes_latest_synthesis_in_its_corner(tmp_path, monk
     parsed[written] = check_records.extract_record_meta(written.read_text(), written, findings)
     assert parsed[written]["record_kind"] == "synthesis-only"
     assert parsed[written]["supersedes"] == latest_synth
-    check_records.check_supersession_kinds(list(parsed.items()), findings)
+    pairs = list(parsed.items())
+    by_id = check_records.record_metadata_by_id(pairs)
+    check_records.check_supersession_kinds(pairs, by_id, findings)
     assert findings.items == []

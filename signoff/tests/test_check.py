@@ -2027,6 +2027,180 @@ def test_a_stale_shared_lvs_input_fails_each_citing_item_with_one_finding(tree, 
     assert "ok   3.analog:" in captured.out
 
 
+# Each committed leaf GDS is a member of the item 2 analog inventory and the
+# layout input of its leaf's DRC, LVS and ERC reports. Within one gate
+# invocation check_inventory_members and check_native_citations share one
+# observed digest per stream (issue #663); each still compares it against its
+# own recorded hash and reports its own finding. Every digest goes through
+# Path.open (sha256_file), so that is where these tests count.
+
+_ITEM2_ANALOG_OK = "ok   signoff/inventory/item-2-analog-layout.json: 10 inventoried files re-hash"
+_ANALOG_ROWS_OK = {row: f"ok   {row}:" for row in ("3.analog", "4.analog", "11.analog")}
+
+
+def _leaf_gds(check, root: Path, leaf: str) -> Path:
+    return root / f"layout/analog/{leaf}/{leaf}.gds"
+
+
+def _flip_last_byte(path: Path) -> None:
+    data = bytearray(path.read_bytes())
+    data[-1] ^= 0x01
+    path.write_bytes(bytes(data))
+
+
+def _leaf_stale_findings(rel: str) -> tuple[str, str]:
+    """The inventory's and each native report's own stale finding for `rel`."""
+    return (
+        f"inventoried file {rel} changed since the inventory was taken (stale)",
+        f"its layout {rel} changed since the envelope was produced",
+    )
+
+
+def test_one_gate_run_hashes_each_leaf_gds_once(tree, monkeypatch):
+    """A passing run_rehash_checks opens each of the five leaf GDS streams
+    once: the item 2 analog inventory takes the observation, and the leaf's
+    DRC, LVS and ERC reports compare their own recorded hashes to it."""
+    check, root = tree
+    streams = {_leaf_gds(check, root, leaf) for leaf in check.NATIVE_LEAVES}
+    assert len(streams) == 5
+    opened = _track_opens(monkeypatch, streams)
+    assert check.run_rehash_checks(manifest_for(check))
+    assert sorted(opened) == sorted(streams)
+
+
+@pytest.mark.parametrize("leaf", ["differential_driver", "se_receiver_dp"])
+def test_a_stale_leaf_gds_fails_the_inventory_and_every_native_report_of_its_leaf(tree, capsys, leaf):
+    """A stream that no longer hashes as committed is stale to the inventory
+    and to its leaf's DRC, LVS and ERC reports alike, each on its own
+    comparison against its own recorded hash; the other leaves still pass."""
+    check, root = tree
+    rel = _leaf_gds(check, root, leaf).relative_to(root).as_posix()
+    inventory_stale, native_stale = _leaf_stale_findings(rel)
+    _flip_last_byte(root / rel)
+    assert not check.run_rehash_checks(manifest_for(check))
+    captured = capsys.readouterr()
+    assert inventory_stale in captured.err
+    assert captured.err.count(native_stale) == 3
+    assert _ITEM2_ANALOG_OK not in captured.out
+    for ok_line in _ANALOG_ROWS_OK.values():
+        assert ok_line not in captured.out
+    for other in check.NATIVE_LEAVES:
+        if other != leaf:
+            assert f"{other}.gds" not in captured.err
+
+
+def test_a_second_gate_run_sees_a_leaf_gds_edited_since_the_first(tree, capsys):
+    """Nothing of the digests is kept between invocations: a stream edited
+    after one passing run is re-read by the next, and the inventory and each
+    of the leaf's DRC, LVS and ERC reports report it stale."""
+    check, root = tree
+    leaf = "differential_driver"
+    gds = _leaf_gds(check, root, leaf)
+    rel = gds.relative_to(root).as_posix()
+    inventory_stale, native_stale = _leaf_stale_findings(rel)
+    manifest = manifest_for(check)
+    assert check.run_rehash_checks(manifest)
+    with gds.open("ab") as handle:
+        handle.write(b"\x00")
+    capsys.readouterr()
+    assert not check.run_rehash_checks(manifest)
+    captured = capsys.readouterr()
+    assert inventory_stale in captured.err
+    assert captured.err.count(native_stale) == 3
+    assert _ITEM2_ANALOG_OK not in captured.out
+    for ok_line in _ANALOG_ROWS_OK.values():
+        assert ok_line not in captured.out
+
+
+def test_the_inventory_and_the_native_reports_judge_one_observation_of_a_leaf_gds(tree, monkeypatch, capsys):
+    """A stream that changes under the gate is judged on one version of its
+    bytes: a second open would see the committed stream again, but the
+    inventory's read is the one every native report of the leaf compares its
+    recorded hash to, so the stale observation is diagnosed by all four rather
+    than by the inventory alone -- and the stream is opened once."""
+    check, root = tree
+    leaf = "differential_driver"
+    gds = _leaf_gds(check, root, leaf)
+    rel = gds.relative_to(root).as_posix()
+    inventory_stale, native_stale = _leaf_stale_findings(rel)
+    committed = gds.read_bytes()
+    _flip_last_byte(gds)
+    opened = _track_opens(monkeypatch, {gds}, replacement=committed)
+    assert not check.run_rehash_checks(manifest_for(check))
+    captured = capsys.readouterr()
+    assert inventory_stale in captured.err
+    assert captured.err.count(native_stale) == 3
+    assert _ITEM2_ANALOG_OK not in captured.out
+    for ok_line in _ANALOG_ROWS_OK.values():
+        assert ok_line not in captured.out
+    assert opened == [gds]
+
+
+@pytest.mark.parametrize("caller", ["inventory", "native"])
+def test_a_shared_leaf_gds_digest_is_judged_against_each_callers_own_pin(tree, monkeypatch, capsys, caller):
+    """What the checks share is the observation, never a verdict: the stream
+    is opened once, and the check whose own record names another hash for it
+    fails alone on that comparison while the others pass on the same digest."""
+    check, root = tree
+    leaf = "differential_driver"
+    gds = _leaf_gds(check, root, leaf)
+    rel = gds.relative_to(root).as_posix()
+    inventory_stale, native_stale = _leaf_stale_findings(rel)
+    stale = "sha256:" + "0" * 64
+    if caller == "inventory":
+        inventory_path = root / check.ANCHORED["2.analog"][0]
+        inventory = json.loads(inventory_path.read_text())
+        next(m for m in check._members(inventory) if m["path"] == rel)["sha256"] = stale
+        inventory_path.write_text(json.dumps(inventory))
+    else:
+        report = next(
+            c["file"]
+            for c in native_citations(manifest_for(check), "3.analog")
+            if f"/analog-layout-{leaf}/" in c["file"]
+        )
+        envelope_path = root / report
+        envelope = json.loads(envelope_path.read_text())
+        envelope["provenance"]["input"]["content_hash"] = stale
+        envelope_path.write_text(json.dumps(envelope))
+    opened = _track_opens(monkeypatch, {gds})
+    capsys.readouterr()
+    assert not check.run_rehash_checks(manifest_for(check))
+    captured = capsys.readouterr()
+    assert opened == [gds]
+    if caller == "inventory":
+        assert inventory_stale in captured.err
+        assert native_stale not in captured.err
+        for ok_line in _ANALOG_ROWS_OK.values():
+            assert ok_line in captured.out
+    else:
+        assert f"{native_stale} (recorded {stale})" in captured.err
+        assert inventory_stale not in captured.err
+        assert _ITEM2_ANALOG_OK in captured.out
+
+
+def test_a_standalone_inventory_or_native_check_observes_the_root_it_is_given(tree, capsys):
+    """Called outside run_rehash_checks, each check takes its own observation
+    and keeps nothing for its next call: a stream edited between two
+    standalone calls is stale in the second, to the inventory and to the
+    native reports alike."""
+    check, root = tree
+    leaf = "differential_driver"
+    gds = _leaf_gds(check, root, leaf)
+    rel = gds.relative_to(root).as_posix()
+    inventory_stale, native_stale = _leaf_stale_findings(rel)
+    manifest = manifest_for(check)
+    assert check.check_inventory_members()
+    assert check.check_native_citations(manifest)
+    with gds.open("ab") as handle:
+        handle.write(b"\x00")
+    capsys.readouterr()
+    assert not check.check_inventory_members()
+    assert not check.check_native_citations(manifest)
+    err = capsys.readouterr().err
+    assert inventory_stale in err
+    assert native_stale in err
+
+
 # --- item 2 digital: the routed usb_utmi_top stream attestation (issue #207)
 
 
