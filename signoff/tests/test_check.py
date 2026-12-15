@@ -1370,6 +1370,38 @@ def test_a_non_string_manifest_path_fails_rather_than_raising(tree, capsys):
     assert "unreadable or inconsistent" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("rejected_first", [True, False], ids=["rejected-first", "valid-first"])
+@pytest.mark.parametrize("pass_name", ["gate", "regen"])
+def test_store_manifest_path_is_validated_for_each_citation(tree, capsys, rejected_first, pass_name):
+    check, root = tree
+    first, second, _ = _campaign_pair(check, root)
+    rejected, valid = (first, second) if rejected_first else (second, first)
+    rejected_path = f"./{rejected['artifact_manifest']}"
+    problem = (
+        f"{rejected_path}#{rejected['artifact_member']}: the artifact-store manifest or the yield "
+        "entry paired with the samples member is unreadable or inconsistent"
+    )
+    _edit_item6_citation(root, rejected, artifact_manifest=rejected_path)
+
+    if pass_name == "gate":
+        assert not check.check_item6_analog(_manifest(root), root)
+        err = capsys.readouterr().err
+        assert err.count("FAIL ") == 1
+        assert problem in err
+    else:
+        stale = "sha256:" + "c" * 64
+        _edit_item6_citation(root, rejected, content_hash=stale)
+        _edit_item6_citation(root, valid, content_hash=stale)
+        block = _manifest(root)
+        check.refresh_item6(block)
+        pins = {c.get("artifact_member"): c["content_hash"] for c in block["evidence"][check.ITEM6_ANALOG_KEY]}
+        assert pins[valid["artifact_member"]] == valid["content_hash"]
+        assert pins[rejected["artifact_member"]] == stale
+        err = capsys.readouterr().err
+        assert err.count("pin left untouched") == 1
+        assert problem in err
+
+
 @pytest.mark.parametrize("entry", ["yield", "samples"])
 def test_a_duplicated_store_entry_fails_only_the_citation_that_names_it(tree, capsys, entry):
     """Each citation still looks its own entries up by exact name in the
