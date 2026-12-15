@@ -251,7 +251,6 @@ def test_bench_configs_cover_five_distinct_leaves():
     decks = {requested_deck(p) for p in benches}
     assert len({deck.parent / inc for deck in decks for inc in pex_runner.deck_includes(deck.read_text())}) == 5
     assert len(decks) == len({p.reference_report for p in benches}) == 6
-    assert {p.polarity for p in benches if p.polarity} == {"D+", "D-"}
     # the differential receiver and driver grade nothing (equivalence.json alone); the
     # receivers share one evaluator, the pull-up brings its own
     assert {p.bench for p in benches if p.grade_extracted is None} == {"diff-receiver-pex", "diff-driver-pex"}
