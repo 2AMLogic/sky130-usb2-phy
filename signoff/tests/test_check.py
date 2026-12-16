@@ -4097,6 +4097,37 @@ def test_a_physical_record_with_a_non_object_row_fails_every_digital_check_on_a_
         assert "ok   3.analog:" in captured.out
 
 
+@pytest.mark.parametrize("bad_path", [[], {}, ["a"], {"k": 1}, 7])
+@pytest.mark.parametrize("through_the_gate", [True, False], ids=["gate_run", "standalone"])
+def test_a_physical_row_with_an_unusable_path_fails_every_digital_check_on_a_diagnostic(
+    tree, capsys, bad_path, through_the_gate
+):
+    """A row whose `path` is not a string (an array or object is unhashable)
+    fails the three digital checks on a diagnostic naming the record and the
+    field, and the gate still runs the remaining checks."""
+    check, root = tree
+    manifest = manifest_for(check)
+    latest, path = _physical_record(check, root)
+    meta = check._record_meta(path)
+    index = len(meta["provenance"]["artifacts"])
+    meta["provenance"]["artifacts"].append({"path": bad_path})
+    _write_record(path, meta)
+    if through_the_gate:
+        assert not check.run_rehash_checks(manifest)
+    else:
+        records = check._latest_nominal_records(root)
+        assert not check.check_item2_digital(manifest, records=records)
+        assert not check.check_digital_native(manifest, records=records)
+        assert not check.check_item7_digital(manifest, records=records)
+    captured = capsys.readouterr()
+    diagnostic = f"physical record {latest}: provenance.artifacts[{index}].path is not a string ({bad_path!r})"
+    assert f"{check.ITEM2_DIGITAL[1]}: {diagnostic}" in captured.err
+    assert f"digital citations: {diagnostic}" in captured.err
+    assert f"{check.ITEM7_DIGITAL_KEY}: {diagnostic}" in captured.err
+    if through_the_gate:
+        assert "ok   3.analog:" in captured.out
+
+
 @pytest.mark.parametrize(
     "where, passes",
     [

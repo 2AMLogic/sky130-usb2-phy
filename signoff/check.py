@@ -1455,7 +1455,9 @@ def _physical_artifacts(
     three consult, so the record's rows are read by one rule: the key is the
     row's `path` as written, and a path listed twice keeps the digest of its
     last row. A row that is not an object carries no path to key, so the
-    record cannot be read for any file the run wrote: the lookup is then the
+    record cannot be read for any file the run wrote, and a row whose `path`
+    is present but not a string (an array or object cannot key a lookup)
+    fails the same way, naming the field: the lookup is then the
     diagnostic that says so, kept as the error for each check to report in
     its own words rather than an exception out of the gate. None when the
     scan selected no physical record; each check keeps its own
@@ -1475,7 +1477,13 @@ def _physical_artifacts(
                 f"{ITEM2_RECORD_KIND} record {latest}: provenance.artifacts[{index}] "
                 f"is not an object ({entry!r})"
             )
-        wrote[entry.get("path")] = entry.get("content_hash")
+        path = entry.get("path")
+        if path is not None and not isinstance(path, str):
+            return ValueError(
+                f"{ITEM2_RECORD_KIND} record {latest}: provenance.artifacts[{index}].path "
+                f"is not a string ({path!r})"
+            )
+        wrote[path] = entry.get("content_hash")
     return wrote
 
 
