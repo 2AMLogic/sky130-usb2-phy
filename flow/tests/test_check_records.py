@@ -3214,6 +3214,181 @@ def test_an_alternate_flow_dir_never_vouches_for_a_citation_of_the_repo_document
 
 
 # --------------------------------------------------------------------------
+# The RTL source inventory is listed once per lint (issue #771)
+#
+# Three digital record checks judge a record's `design.sources` against the
+# `rtl/usb_*.v` files in the tree: rule 8d requires every one of them to be
+# named and hashed, and rule 10a and the post-layout identity check require
+# exactly those, in order. `main` lists the directory once, on demand, and
+# hands the one inventory to all three, so every digital record is judged by
+# the same tree -- a source that appears or vanishes while the lint runs
+# cannot be required of one record and waived for the next -- and a lint that
+# judges no digital record never scans the directory.
+# --------------------------------------------------------------------------
+RTL_DIR = check_records.REPO_ROOT / "rtl"
+RTL_GLOB = "usb_*.v"
+ADDED_SOURCE = "rtl/usb_added.v"
+# (record kind, the check name that kind's source finding is reported under)
+DIGITAL_RECORDS = (
+    ("synthesis-only", "synthesis-only"),
+    ("physical", "physical"),
+    ("postlayout-verification", "postlayout"),
+)
+
+
+def digital_record_names(sandbox: Path) -> dict[str, set[str]]:
+    """File names of the digital records under `sandbox`, by check name."""
+    checks = dict(DIGITAL_RECORDS)
+    names: dict[str, set[str]] = {check: set() for check in checks.values()}
+    for path in sorted(sandbox.glob("*/records/*.md")):
+        check = checks.get(read_meta(path).get("record_kind"))
+        if check is not None:
+            names[check].add(path.name)
+    return names
+
+
+def committed_rtl_sources() -> list[Path]:
+    return sorted(RTL_DIR.glob(RTL_GLOB))
+
+
+def tree_with_an_added_source() -> list[Path]:
+    """The committed tree's listing plus a source that is not on disk."""
+    return [*committed_rtl_sources(), RTL_DIR / Path(ADDED_SOURCE).name]
+
+
+def serve_rtl_sources(
+    monkeypatch: pytest.MonkeyPatch, served: dict[str, list[Path]]
+) -> list[str]:
+    """Make every glob of `rtl/usb_*.v` list `served["now"]`; return the globs.
+
+    Each glob is appended to the returned list in order, so a test can assert
+    how many there were. `served["now"]` is looked up on every glob, so a test
+    may change it between two lints and give each its own tree. If provided,
+    `served["after_first_glob"]` becomes the listing from its second glob on.
+    """
+    real_glob = Path.glob
+    globs: list[str] = []
+
+    def serving_glob(self: Path, pattern: str, *args, **kwargs):
+        if self != RTL_DIR or pattern != RTL_GLOB:
+            return real_glob(self, pattern, *args, **kwargs)
+        globs.append(pattern)
+        listing = served["now"]
+        if len(globs) == 1 and "after_first_glob" in served:
+            served["now"] = served["after_first_glob"]
+        return iter(listing)
+
+    monkeypatch.setattr(Path, "glob", serving_glob)
+    return globs
+
+
+def test_rtl_sources_are_listed_once_per_lint(
+    postlayout_sandbox: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """One listing of `rtl/usb_*.v` serves rules 8d, 10a and the post-layout check.
+
+    The one listing names a source that is not on disk. From the second
+    listing on the committed tree is back, so a check that listed the
+    directory for itself would find nothing to report: every digital record,
+    of all three kinds, is flagged against the first listing alone, each by
+    its own check's diagnostic.
+    """
+    globs = serve_rtl_sources(
+        monkeypatch,
+        {"now": tree_with_an_added_source(), "after_first_glob": committed_rtl_sources()},
+    )
+    expected = digital_record_names(postlayout_sandbox)
+    assert all(expected.values()), "fixture: every digital kind must be under the sandbox"
+
+    code, findings = run_lint(postlayout_sandbox)
+
+    assert code == 1
+    assert globs == [RTL_GLOB], f"the lint listed {RTL_DIR} {len(globs)} time(s)"
+    assert all(ADDED_SOURCE in message for _, message in findings.items), findings.items
+    flagged: dict[str, set[str]] = {}
+    for check, message in findings.items:
+        flagged.setdefault(check, set()).add(message.split(":")[0])
+    assert flagged == expected
+    assert len(findings.items) == sum(len(names) for names in expected.values())
+
+
+def test_each_lint_lists_the_rtl_sources_for_itself(
+    postlayout_sandbox: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """The inventory lives one lint: the next lint in the same process lists again.
+
+    A source appears in the tree between two lints. The first saw the committed
+    tree and was clean; the second must judge every digital record by the tree
+    as it lists it now, whichever check asks first. Nothing may survive on the
+    module between `main` calls, or one lint's inventory would go on judging
+    every later one.
+    """
+    committed, grown = committed_rtl_sources(), tree_with_an_added_source()
+    served = {"now": committed}
+    globs = serve_rtl_sources(monkeypatch, served)
+
+    assert run_lint(postlayout_sandbox)[0] == 0
+    served["now"] = grown
+    code, findings = run_lint(postlayout_sandbox)
+
+    assert code == 1
+    assert len(findings.items) == sum(
+        len(names) for names in digital_record_names(postlayout_sandbox).values()
+    )
+    assert all(ADDED_SOURCE in message for _, message in findings.items), findings.items
+    assert globs == [RTL_GLOB, RTL_GLOB]
+
+
+def test_lint_without_a_digital_record_never_lists_the_rtl_sources(
+    multi_analog_sandbox: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """On demand means absent: no digital record to judge, no listing."""
+    globs = serve_rtl_sources(monkeypatch, {"now": committed_rtl_sources()})
+    assert not any(digital_record_names(multi_analog_sandbox).values())
+
+    code, findings = run_lint(multi_analog_sandbox)
+
+    assert code == 0, findings.items
+    assert globs == []
+
+
+def call_digital_check(kind: str, record: Path, findings: check_records.Findings) -> None:
+    """Run the check that owns `kind` on `record`, as the suite calls it directly."""
+    meta = read_meta(record)
+    if kind == "synthesis-only":
+        check_records.check_synthesis_only(meta, record, findings, superseded=set())
+    elif kind == "physical":
+        check_records.check_physical(meta, record, findings)
+    else:
+        by_filename = {p.name: read_meta(p) for p in record.parent.glob("*.md")}
+        check_records.check_postlayout(meta, record, findings, by_filename=by_filename)
+
+
+@pytest.mark.parametrize("kind", [kind for kind, _ in DIGITAL_RECORDS])
+def test_a_digital_check_called_on_its_own_lists_the_rtl_sources_for_itself(
+    postlayout_sandbox: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+):
+    """A check called directly, without an inventory, still judges by the tree.
+
+    The inventory is optional to each check, as the pin snapshot is to rules 4
+    and 9f: the suite's direct calls keep listing the directory for
+    themselves, once per call.
+    """
+    records = sorted((postlayout_sandbox / "utmi-top" / "records").glob("*.md"))
+    record = [p for p in records if read_meta(p).get("record_kind") == kind][-1]
+    globs = serve_rtl_sources(monkeypatch, {"now": tree_with_an_added_source()})
+    findings = check_records.Findings()
+
+    call_digital_check(kind, record, findings)
+
+    assert globs == [RTL_GLOB]
+    about_the_added_source = [
+        (check, message) for check, message in findings.items if ADDED_SOURCE in message
+    ]
+    assert [check for check, _ in about_the_added_source] == [dict(DIGITAL_RECORDS)[kind]]
+
+
+# --------------------------------------------------------------------------
 # Rule 8f -- a superseding record must disclose a netlist-hash delta
 #
 # `lint_experiment` pairs each record with its `supersedes` target and, when
