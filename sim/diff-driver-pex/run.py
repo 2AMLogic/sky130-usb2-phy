@@ -30,6 +30,13 @@ The shared runner checks each requested (corner, measurement) pair against the
 committed reference. A combined run finishes both benches and returns the first
 nonzero exit code. Each bench keeps its own run id suffix for staged evidence
 and append-only netlist snapshots.
+
+Both benches extract with `--resistance-graph` (klt 0.10.0, which carries
+klayout-tools#7028/#7029): each pad lead (DP, DM: one device face and one
+promoted top-level pin) then takes the graph-solved resistance between its
+terminals as its lumped R, where the legacy per-fragment series sum charged
+the wide, short contacted device heads along their long axis (~2 k ohm on
+klt 0.9.3, ~790 ohm on the legacy kernel of 0.10.0, against ~27 ohm solved).
 """
 
 import sys
@@ -44,12 +51,12 @@ BENCHES = (
     Bench(
         leaf="differential_driver", bench="diff-driver-pex", variant="static",
         reference_report=REPO / "sim/driver-static/corners/20261020-194710-ca4a45a/report.json",
-        check_nonzero_envelope=True,
+        check_nonzero_envelope=True, resistance_graph=True,
     ),
     Bench(
         leaf="differential_driver", bench="diff-driver-pex", variant="sq",
         reference_report=REPO / "sim/driver-signal-quality/corners/20261020-181618-ca4a45a/report.json",
-        check_nonzero_envelope=True,
+        check_nonzero_envelope=True, resistance_graph=True,
     ),
 )
 

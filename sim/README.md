@@ -322,6 +322,20 @@ The committed runs reproduced all 171 static pairs and all
 `--bench both`, the runner finishes static and then signal quality and returns
 the first nonzero exit code.
 
+Both benches extract with `--resistance-graph` (`Bench.resistance_graph`).
+The driver's two pad leads (DP, DM: one device face and one promoted
+top-level pin) are the shape the legacy per-fragment series sum over-charges
+-- a wide, short contacted device head counted along its long axis -- and on
+klt 0.10.0 (which carries klayout-tools#7028 and #7029) the resistance graph
+solves each as a two-terminal path between its device face and its pin, `klt
+pex` writing that `selected_resistance_ohm` as the net's lumped R. Measured on
+the committed GDS by a local extract-only probe (klt 0.10.0, klayout 0.30.13,
+curated deck `sky130`): `RDP_t0` 26.93 ohm and `RDM_t0` 27.18 ohm, against
+790.1 / 790.4 ohm from the same release's legacy kernel and 1993.2 / 1993.5
+ohm from the klt 0.9.3 producer of the first records. Every other net keeps
+its established model; `extraction.resistance_graph` in each envelope lists it
+per net.
+
 ```bash
 python3 sim/diff-driver-pex/run.py --dry-run    # pre-flight, no extraction
 python3 sim/diff-driver-pex/run.py              # batch runs, equivalence gates, staging
@@ -329,18 +343,19 @@ python3 sim/diff-driver-pex/run.py --bench static    # one bench only
 ```
 
 The committed runs (records `20261121-013701-e0b9d95-static` FAIL,
-`20261121-015751-e0b9d95-sq` ERROR) are **not** item-7 citable evidence: the
-MIM capacitors and both resistor families extract cleanly on the curated deck
-(`cap_mim` 4:4, re-bound to the same wrapper subckt), but every pad-referred
-row is dominated by a parasitics-model artifact -- the fragment kernel's
-equivalent-rectangle square count charges the wide, short contacted device
-heads along their long axis (~2 k ohm where the drawn path is ~20-30 ohm).
-`attribution_walk.py` reproduces the extractor's number from the GDS alone
-and attributes it per fragment; the tool's `--resistance-graph` remedy cannot
-take over these nets (the sky130 deck publishes no licon cut resistance).
+`20261121-015751-e0b9d95-sq` ERROR; klt 0.9.3, legacy extraction) are **not**
+item-7 citable evidence: the MIM capacitors and both resistor families extract
+cleanly on the curated deck (`cap_mim` 4:4, re-bound to the same wrapper
+subckt), but every pad-referred row is dominated by the parasitics-model
+artifact the graph mode now removes. `attribution_walk.py` reproduces the
+legacy extractor's number from the GDS alone and attributes it per fragment.
 Upstream owners: klayout-tools#7028 (kernel direction) and klayout-tools#7029
-(licon cut gap). Re-run this harness unchanged once they land. Evidence in
-the fleet artifact store (`campaigns/`, no `corners/` committed).
+(graph terminal on a promoted pin). The graph-mode re-run through this harness
+supersedes both records once its measurement legs have run on the batch fleet;
+the 2026-12-16 submissions were refused `batch_no_capacity` (the shared spot
+budget sat above its vCPU ceiling through three capacity waits), so no leg ran
+and nothing was recorded. Evidence in the fleet artifact store (`campaigns/`,
+no `corners/` committed).
 
 ## se-receiver-dp-pex, se-receiver-dm-pex, dplus-pullup-pex
 
