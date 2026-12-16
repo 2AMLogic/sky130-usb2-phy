@@ -15,7 +15,10 @@ the bytes the file map verified: the file-map digest, the klt report's netlist h
 nominal/control skew comparison (decks); the report's run checks and the sample set's derivation
 pins (reports); and the request, yield, sample-set and limits checks, decoded from the frozen
 `mc.json`, the requests, the yield reports, the sample sets and the limits files. The batch
-bookkeeping and the klt transcript are hashed for the file map only.
+bookkeeping and the klt transcript are hashed for the file map only. The PDK identity of each
+record is judged against the one read of `sim/pdk-pins.json` an invocation makes: the lazy reader
+`evidence_lint.lint_all` creates is handed to the corner records and the Monte Carlo records
+alike (`matrix.pin_reader`), and an invocation that judges no committed record never opens it.
 
 Campaign and yield completeness is checked against the corners the record *declares it covers*
 (`evidence.json` `corners`), not the full declared matrix, so a `--corner`-scoped run can land
@@ -29,6 +32,7 @@ PASS/FAIL verdict is still not re-derivable here: those bytes live in the artifa
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 from . import evidence_lint as el, matrix as mx, mismatch as mm
@@ -69,7 +73,12 @@ def member_json(cdir: Path, rid: str, members: dict[str, bytes], name: str, bad:
     return None if raw is None else load_json_bytes(raw, name, bad, rid)
 
 
-def check_record(exp_dir: Path, rec: Path) -> list[str]:
+def check_record(exp_dir: Path, rec: Path, read_pins: Callable[[], dict] | None = None) -> list[str]:
+    """Problems with one Monte Carlo record.
+
+    `read_pins` is the invocation's reader of sim/pdk-pins.json (`mx.pin_reader`), the same one
+    the corner records are judged through; without one the pin file is read for this record alone.
+    """
     rid = rec.stem
     fields, text, problems = check_record_header(rec, exp_dir / "records", REQUIRED_FIELDS)
     if fields is None:
@@ -104,7 +113,7 @@ def check_record(exp_dir: Path, rec: Path) -> list[str]:
         return problems + [f"{rid}: evidence.json schema is {m.get('schema')!r}"]
     if m.get("status") != status:
         problems.append(f"{rid}: record Status {status} != evidence.json status {m.get('status')}")
-    bad_pin = mx.pin_problem(m.get("pdk") or {}, rid)
+    bad_pin = mx.pin_problem(m.get("pdk") or {}, rid, read_pins)
     if bad_pin:
         problems.append(f"{rid}: {bad_pin}")
     derived, why = derive(cdir, rid, m, members)
@@ -422,13 +431,19 @@ def derive(cdir: Path, rid: str, m: dict, members: dict[str, bytes]) -> tuple[li
     return failing, bad
 
 
-def lint_experiment(exp_dir: Path) -> list[str]:
+def lint_experiment(exp_dir: Path, read_pins: Callable[[], dict] | None = None) -> list[str]:
+    """Problems with one experiment's Monte Carlo records.
+
+    `read_pins` is the invocation's reader of sim/pdk-pins.json (`mx.pin_reader`), shared with
+    every other experiment of both record families; without one this experiment gets its own.
+    """
     problems: list[str] = []
+    read_pins = read_pins if read_pins is not None else mx.pin_reader()
     rec_dir = exp_dir / "records"
     rids = set()
     for rec in sorted(rec_dir.glob("*.md")) if rec_dir.is_dir() else []:
         rids.add(rec.stem)
-        problems += check_record(exp_dir, rec)
+        problems += check_record(exp_dir, rec, read_pins)
     d = exp_dir / "campaigns"
     for p in sorted(d.iterdir()) if d.is_dir() else []:
         if p.is_file() and p.suffix == ".md":  # stored-evidence summary (run_store_evidence.py)
@@ -438,8 +453,14 @@ def lint_experiment(exp_dir: Path) -> list[str]:
     return problems
 
 
-def lint_all(sim_dir: Path = mx.SIM_DIR) -> list[str]:
+def lint_all(sim_dir: Path = mx.SIM_DIR, read_pins: Callable[[], dict] | None = None) -> list[str]:
+    """Problems with every Monte Carlo experiment under `sim_dir`.
+
+    `read_pins` is the invocation's reader of sim/pdk-pins.json (`mx.pin_reader`), the one
+    `evidence_lint.lint_all` hands both record families; without one this call makes its own.
+    """
     problems: list[str] = []
+    read_pins = read_pins if read_pins is not None else mx.pin_reader()
     for exp in sorted(p for p in sim_dir.iterdir() if (p / "testbench" / "mc.json").is_file()):
-        problems += [f"{exp.name}: {p}" for p in lint_experiment(exp)]
+        problems += [f"{exp.name}: {p}" for p in lint_experiment(exp, read_pins)]
     return problems
