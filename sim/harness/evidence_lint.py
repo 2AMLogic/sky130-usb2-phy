@@ -10,8 +10,11 @@ PASS record is re-derived from the raw envelope: exactly the frozen matrix's
 unique tuples (45 for the original matrix, 225 for the approved resistor-set matrix; the
 frozen matrix must equal an approved configuration), each simulated successfully with
 finite measurements inside the testbench bounds, a batch job id, and a request that is the sky130 matrix
-(no gf180 path / `typical` / 125 C / +-10 % supply). Each record's frozen matrix is loaded once:
-the PDK pin check of every record and this re-derivation share the one validated matrix. Each
+(no gf180 path / `typical` / 125 C / +-10 % supply). Each evidence file is read once: the digest
+the `evidence.json` file map is verified with is taken over bytes that are handed to the checks
+that judge the file -- the frozen matrix (parsed once; its approved-configuration and PDK pin
+check of every record and the PASS re-derivation share the one validated matrix), the testbench,
+the request and the report -- so the verdict judges the bytes the manifest authenticated. Each
 record is read once: its header check and, for a record citing stored evidence, its Stored
 evidence table check share the one read.
 
@@ -34,8 +37,8 @@ from pathlib import Path
 
 from . import append_only as ao, artifact_manifest as am, matrix as mx, results as rs
 from .integrity import (  # noqa: F401  (re-exported for callers and tests)
-    NO_SUPERSESSION_RE, RECORD_ID_RE, check_record_header, load_json, load_json_bytes, parse_fields, sha256_bytes,
-    sha256_file)
+    NO_SUPERSESSION_RE, RECORD_ID_RE, check_record_header, load_json, load_json_bytes, parse_fields,
+    read_text_bytes, sha256_bytes, sha256_file)
 
 REQUIRED_FIELDS = ("Record ID", "Status", "Claim", "Netlist provenance", "Corner matrix run",
                    "Statistical convention", "Result", "Links", "Timestamp / author", "Supersedes")
@@ -44,6 +47,20 @@ EVIDENCE_PATH_RE = re.compile(r"^(sim/[^/]+/(records|netlist-snapshots|corners|c
 MANIFEST_CITE_RE = re.compile(r"(manifests/artifacts/[\w.-]+\.manifest\.json) \(manifest sha256 `([0-9a-f]{64})`\)")
 STORED_ROW_RE = re.compile(r"^\| `([^`]+)` \| (\d+) \| `([0-9a-f]{64})` \|$", re.MULTILINE)
 UNREADABLE_EVIDENCE = "PASS record lacks readable corners/tb/request/report evidence"
+#: The JSON members of a committed corner record the lint judges itself: the frozen matrix of every
+#: record, and the testbench, request and report a PASS verdict is re-derived from.
+CORNER_INPUTS = frozenset({"corners.json", "tb.json", "request.json", "report.json"})
+
+
+def missing_file(path: Path) -> FileNotFoundError:
+    """The error reading an absent `path` raises, for a finding about a file that is neither listed
+    in the evidence file map nor on disk (the member checks report nothing for it)."""
+    return FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), str(path))
+
+
+def parse_matrix(raw: bytes) -> mx.Matrix:
+    """`mx.load` without the file read: `raw` is decoded as `mx.load` decodes the file it names."""
+    return mx.from_dict(json.loads(read_text_bytes(raw)))
 
 
 def check_append_only(repo: Path, base_ref: str) -> list[str]:
@@ -169,15 +186,22 @@ def check_evidence_dir(cdir: Path, rid: str, record_sha_of_manifest: str | None,
     return problems, m, kept
 
 
-def check_pass_record(exp_dir: Path, cdir: Path, rid: str, m: dict, matrix: mx.Matrix) -> list[str]:
+def check_pass_record(exp_dir: Path, cdir: Path, rid: str, m: dict, matrix: mx.Matrix,
+                      inputs: dict[str, bytes]) -> list[str]:
     """Re-derive the verdict of a PASS record from the raw envelope, against its frozen `matrix` as
-    the matrix loader validated it (an approved configuration of its full expansion)."""
+    the matrix loader validated it (an approved configuration of its full expansion).
+
+    `inputs` holds the testbench, request and report bytes as `check_evidence_dir` read them to
+    verify the file map, so the verdict judges the files that were verified rather than whatever a
+    later open of each would hand back."""
     problems: list[str] = []
     try:
-        tb = json.loads((cdir / "tb.json").read_text())
-        request = json.loads((cdir / "request.json").read_text())
-        report = json.loads((cdir / "report.json").read_text())
-    except (OSError, ValueError) as exc:
+        tb = json.loads(read_text_bytes(inputs["tb.json"]))
+        request = json.loads(read_text_bytes(inputs["request.json"]))
+        report = json.loads(read_text_bytes(inputs["report.json"]))
+    except KeyError as exc:
+        return [f"{rid}: {UNREADABLE_EVIDENCE} ({missing_file(cdir / exc.args[0])})"]
+    except ValueError as exc:
         return [f"{rid}: {UNREADABLE_EVIDENCE} ({exc})"]
     # The matrix must be the one this record's experiment variant, evidence manifest and (for
     # resistor-set matrices) section mapping name.
@@ -255,18 +279,22 @@ def lint_experiment(exp_dir: Path) -> list[str]:
         cited = re.search(r"evidence\.json sha256 `([0-9a-f]{64})`", fields.get("Links", ""))
         if not cited:
             problems.append(f"{rid}: Links must cite the evidence.json sha256")
-        errs, m, _ = check_evidence_dir(cdir, rid, cited.group(1) if cited else None)
+        errs, m, inputs = check_evidence_dir(cdir, rid, cited.group(1) if cited else None,
+                                             keep=lambda name: name in CORNER_INPUTS)
         problems += errs
         if m is None:
             continue
         if m.get("status") != status:
             problems.append(f"{rid}: record Status {status} != evidence.json status {m.get('status')}")
-        # Share the validated matrix between the PDK pin check and PASS re-derivation.
-        matrix_path = cdir / "corners.json"
+        # Any record, PASS or FAIL, freezes an approved matrix and is judged against the PDK pin it
+        # ran under. It is parsed once, from the bytes the member check hashed, and shared: the
+        # PASS re-derivation grades the same validated matrix the pin check saw. Absent is only a
+        # PASS record's problem; anything else is reported here.
         frozen, matrix_err = None, None
-        if matrix_path.is_file():
+        raw = inputs.get("corners.json")
+        if raw is not None:
             try:
-                frozen = mx.load(matrix_path)
+                frozen = parse_matrix(raw)
             except (OSError, ValueError, mx.MatrixError) as exc:
                 matrix_err = exc
                 problems.append(f"{rid}: frozen corners.json is not an approved matrix ({exc})")
@@ -278,11 +306,10 @@ def lint_experiment(exp_dir: Path) -> list[str]:
             if frozen is None:
                 # Member checks already report unlisted paths. Preserve the missing-file error
                 # when the matrix is absent and those checks passed.
-                if matrix_err is None:
-                    matrix_err = FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), str(matrix_path))
+                matrix_err = matrix_err if matrix_err is not None else missing_file(cdir / "corners.json")
                 problems.append(f"{rid}: {UNREADABLE_EVIDENCE} ({matrix_err})")
             else:
-                problems += check_pass_record(exp_dir, cdir, rid, m, frozen)
+                problems += check_pass_record(exp_dir, cdir, rid, m, frozen, inputs)
         if status == "FAIL" and m.get("status") == "FAIL" and not m.get("problems"):
             problems.append(f"{rid}: FAIL record must state its problems")
     for sub in ("netlist-snapshots", "corners"):

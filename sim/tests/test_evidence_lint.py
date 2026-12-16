@@ -384,29 +384,26 @@ def test_each_committed_record_is_read_once(monkeypatch):
     assert opened and len(opened) == len(set(opened))
 
 
-# ---- one parse per frozen matrix (#665) -----------------------------------------------------------
+# ---- one read per committed corner JSON input (#665, #745) -----------------------------------------
 
-def frozen_matrices(sim=SIM):
-    """Every frozen `corners/<rid>/corners.json` the analog lint loads."""
-    return set(sim.glob("*/corners/*/corners.json"))
+#: The JSON members the corner caller judges itself: the frozen matrix of every record and the
+#: testbench, request and report a PASS verdict is re-derived from.
+INPUT_NAMES = ("corners.json", "tb.json", "request.json", "report.json")
+PASS_RECORDS = [r for r in RECORDS if r[2] == "PASS"]
+PASS_IDS = ["pass45", "pass225"]
 
 
-def matrix_reads(monkeypatch, paths, replacement=None) -> list[Path]:
-    """Every `read_text` of a path in `paths` -- the parse reads, not the binary read the member hash
-    check makes of each evidence file -- in order. With `replacement`, every read after the first
-    returns that text: what a matrix replaced between two parses looks like to code that reads it
-    twice."""
-    paths, real, reads = set(paths), Path.read_text, []
+def corner_inputs(sim=SIM):
+    """Every committed `corners/<rid>/` JSON the corner caller judges itself."""
+    return set(sim.glob("*/corners/*/corners.json")) | {
+        p for name in INPUT_NAMES[1:] for p in sim.glob(f"*/corners/*/{name}")}
 
-    def read_text(self, *args, **kwargs):
-        if self in paths:
-            reads.append(self)
-            if replacement is not None and len(reads) > 1:
-                return replacement
-        return real(self, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "read_text", read_text)
-    return reads
+def raised(call):
+    """`str()` of what `call()` raises, as the lint reports it."""
+    with pytest.raises((OSError, ValueError)) as e:
+        call()
+    return str(e.value)
 
 
 @pytest.fixture
@@ -468,6 +465,7 @@ VARIANTS = {  # what is wrong with the record's frozen corners.json
     "valid": lambda cdir, m: None,
     "missing": _drop,
     "directory": _replace_with_directory,
+    "unlisted": lambda cdir, m: m["files"].pop("corners.json"),  # on disk, but the file map does not name it
     "malformed": lambda cdir, m: (cdir / "corners.json").write_text("{"),
     "unapproved": lambda cdir, m: rewrite_matrix(cdir, _narrow),
     "miscounted": lambda cdir, m: rewrite_matrix(cdir, _miscount),
@@ -479,32 +477,28 @@ OFF_PIN = (f"frozen corners.json: PDK identity open_pdks {'0' * 40} / lib sha {'
            "matches no pin in sim/pdk-pins.json")
 
 
-def loader_error(path):
-    """What the matrix loader raises for the file at `path`, as the lint reports it."""
-    with pytest.raises((OSError, ValueError, mx.MatrixError)) as e:
-        mx.load(path)
-    return str(e.value)
-
-
-def test_each_committed_frozen_matrix_is_parsed_once(monkeypatch):
-    """`lint_all` parses each committed frozen matrix exactly once -- 45- and 225-point, PASS and
-    FAIL records alike -- where the PASS records' were parsed twice: once for the pin check and
-    again for the re-derivation."""
-    frozen = frozen_matrices()
-    assert {json.loads(p.read_text())["schema"] for p in frozen} == {mx.SCHEMA, mx.SCHEMA_V2}
+def test_each_committed_corner_json_input_is_read_once(monkeypatch):
+    """`lint_all` opens each committed corner JSON input exactly once -- 45- and 225-point, PASS and
+    FAIL records alike -- where the member hash check read each once and the check that judges it
+    read it again: every frozen matrix for the approved-configuration and PDK pin checks, and a
+    PASS record's testbench, request and report for the re-derivation."""
+    inputs = corner_inputs()
+    assert {p.name for p in inputs} == set(INPUT_NAMES)
+    assert {json.loads((p.parent / "corners.json").read_text())["schema"] for p in inputs} == {mx.SCHEMA, mx.SCHEMA_V2}
     assert {lint.parse_fields((p.parents[2] / "records" / f"{p.parent.name}.md").read_text())["Status"]
-            for p in frozen} == {"PASS", "FAIL"}
-    reads = matrix_reads(monkeypatch, frozen)
+            for p in inputs} == {"PASS", "FAIL"}
+    opened = track_opens(monkeypatch, inputs)
     assert lint.lint_all(SIM) == []
-    assert Counter(reads) == Counter(frozen)
+    assert Counter(opened) == Counter(inputs)
 
 
 @pytest.mark.parametrize("variant", sorted(VARIANTS))
 @pytest.mark.parametrize("exp, rid, status", RECORDS, ids=RECORD_IDS)
 def test_frozen_matrix_findings_are_preserved_with_one_parse(both_matrices, monkeypatch, exp, rid, status, variant):
     """Frozen matrices keep their findings on the PASS and FAIL paths for both approved matrices.
-    A missing matrix is only a PASS record's problem. An unlisted directory triggers the member
-    finding and is skipped by the matrix loader."""
+    A missing matrix is only a PASS record's problem. An unlisted matrix -- a directory, or a file
+    the file map does not name -- triggers the member finding and is not parsed: the map verified
+    no bytes of it."""
     repo = both_matrices
     reseal(repo, exp, rid, VARIANTS[variant])
     matrix_path = repo / "sim" / exp.name / "corners" / rid / "corners.json"
@@ -514,28 +508,85 @@ def test_frozen_matrix_findings_are_preserved_with_one_parse(both_matrices, monk
             want.append(f"{rid}: evidence PDK identity differs from the pin in corners.json")
     elif variant == "valid":
         want = []
-    elif variant == "directory":
+    elif variant in ("directory", "unlisted"):
         want = [f"{rid}: unreferenced file corners.json in evidence directory"]
     else:
-        err = loader_error(matrix_path)
+        err = raised(lambda: mx.load(matrix_path))
         want = [] if status == "FAIL" else [f"{rid}: {UNREADABLE} ({err})"]
         if variant != "missing":
             want.insert(0, f"{rid}: {NOT_APPROVED} ({err})")
-    frozen = frozen_matrices(repo / "sim")
-    reads = matrix_reads(monkeypatch, frozen | {matrix_path})
+    inputs = corner_inputs(repo / "sim")
+    opened = track_opens(monkeypatch, inputs)
     assert problems(repo, append_only=False) == [f"{exp.name}: {w}" for w in want]
-    assert Counter(reads) == Counter(path for path in frozen if path.is_file())
+    expect = {p for p in inputs if p.is_file()}
+    if variant == "unlisted":
+        expect.discard(matrix_path)  # not in the file map: the member check never opens it
+    assert Counter(opened) == Counter(expect)
 
 
-@pytest.mark.parametrize("exp, rid, status", [r for r in RECORDS if r[2] == "PASS"], ids=["pass45", "pass225"])
-def test_a_matrix_replaced_after_its_one_parse_cannot_supply_the_pass_verdicts_matrix(
-        both_matrices, monkeypatch, exp, rid, status):
-    """The pin check and the PASS re-derivation grade the same read. Parsed twice, a matrix
-    replaced between the parses failed the re-derivation with a matrix the pin check never saw;
-    parsed once, the replacement is never read."""
-    cj = both_matrices / "sim" / exp.name / "corners" / rid / "corners.json"
-    d = json.loads(cj.read_text())
-    _narrow(d)
-    reads = matrix_reads(monkeypatch, {cj}, json.dumps(d, indent=2, sort_keys=True) + "\n")
+def _tampered(cdir, name):  # altered after sealing: only the member digest notices
+    p = cdir / name
+    p.write_bytes(p.read_bytes() + b"x")
+
+
+def _malformed(cdir, m, name):  # resealed, but not JSON
+    (cdir / name).write_text("{")
+
+
+def _absent(cdir, m, name):  # resealed without it: neither listed nor on disk
+    (cdir / name).unlink()
+    del m["files"][name]
+
+
+@pytest.mark.parametrize("variant", ["tampered", "malformed", "missing"])
+@pytest.mark.parametrize("name", INPUT_NAMES)
+@pytest.mark.parametrize("exp, rid, status", PASS_RECORDS, ids=PASS_IDS)
+def test_pass_input_findings_are_preserved_with_one_read(both_matrices, monkeypatch, exp, rid, status, name, variant):
+    """A PASS record's four JSON inputs keep their findings. A tampered input is the member digest's
+    finding alone -- nothing is re-derived from an evidence directory that failed its file map, but
+    a matrix still is parsed and reported as not approved. A resealed malformed or missing input is
+    still unreadable to the re-derivation, a missing matrix included."""
+    repo = both_matrices
+    cdir = repo / "sim" / exp.name / "corners" / rid
+    path = cdir / name
+    if variant == "tampered":
+        _tampered(cdir, name)
+        want = [f"{rid}: {name} sha256 mismatch (evidence was altered)"]
+        if name == "corners.json":  # the bytes the digest rejected are the ones parsed
+            want.append(f"{rid}: {NOT_APPROVED} ({raised(lambda: mx.load(path))})")
+    elif variant == "malformed":
+        reseal(repo, exp, rid, lambda cdir, m: _malformed(cdir, m, name))
+        err = raised(lambda: json.loads("{"))
+        want = ([f"{rid}: {NOT_APPROVED} ({err})"] if name == "corners.json" else []) \
+            + [f"{rid}: {UNREADABLE} ({err})"]
+    else:
+        reseal(repo, exp, rid, lambda cdir, m: _absent(cdir, m, name))
+        want = [f"{rid}: {UNREADABLE} ({raised(lambda: path.read_text())})"]
+    inputs = corner_inputs(repo / "sim")
+    opened = track_opens(monkeypatch, inputs)
+    assert problems(repo, append_only=False) == [f"{exp.name}: {w}" for w in want]
+    assert Counter(opened) == Counter(p for p in inputs if p.is_file())
+
+
+REPLACEMENTS = {  # what a second read of a PASS record's input could hand back instead
+    "corners.json": _narrow,
+    "tb.json": lambda d: d["measure"].update(vzz_absent={"spice": "v(vzz_absent)"}),  # asks for what was never measured
+    "request.json": lambda d: d.update(backend="local"),  # a run that never went to the batch fleet
+    "report.json": lambda d: d["corners"].pop(),  # a corner short of the matrix
+}
+
+
+@pytest.mark.parametrize("name", sorted(REPLACEMENTS))
+@pytest.mark.parametrize("exp, rid, status", PASS_RECORDS, ids=PASS_IDS)
+def test_an_input_replaced_after_its_member_read_cannot_supply_the_pass_verdicts_input(
+        both_matrices, monkeypatch, exp, rid, status, name):
+    """The file map and the checks that judge its members grade the same read. Read twice, an input
+    replaced in between passed its digest check and was then judged on the replacement's contents
+    -- a narrowed matrix failing the pin check, a local-backend request failing the re-derivation;
+    read once, the replacement is never read."""
+    path = both_matrices / "sim" / exp.name / "corners" / rid / name
+    d = json.loads(path.read_text())
+    REPLACEMENTS[name](d)
+    opened = track_opens(monkeypatch, {path}, json.dumps(d, indent=2, sort_keys=True).encode())
     assert problems(both_matrices, append_only=False) == []
-    assert reads == [cj]
+    assert opened == [path]
