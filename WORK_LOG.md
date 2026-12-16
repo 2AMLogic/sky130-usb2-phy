@@ -13,6 +13,11 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-16
 
+- **PR #775**: fix: parse and hash the same mc.json bytes for stored coverage
+- **PR #773**: feat(sim): extract the driver pex benches with the resistance graph
+- **PR #772**: refactor: share one RTL source inventory across flow record checks
+- **Issue #774** (closed): Read live mc.json once for stored Monte Carlo coverage
+- **Issue #771** (closed): Share one RTL source inventory across digital flow record checks
 - **PR #769**: chore(loom): resync installed Loom to v0.20.144
 - **PR #768**: refactor: drop the sim runner's test-only PDK wrappers
 - **PR #766**: fix: share one physical-record artifact lookup across signoff checks
