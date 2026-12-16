@@ -550,7 +550,9 @@ nominal/control skew comparison (decoded from those bytes) all judge that one re
 swapped while the lint runs cannot pass one of those checks and fail another (issue #738). Each
 committed klt report is read once too: the `evidence.json` digest, the report's run checks (sample
 count, seed, executed PDK) and the sample set's derivation pins all judge the one read the file map
-verified (issue #753).
+verified (issue #753). So is every other JSON document the verdict is derived from -- the frozen
+`mc.json`, each request, and each yield report, sample set and limits file (issue #757); the batch
+bookkeeping (`klt-batch-set*.json`) and the klt transcript are hashed for `evidence.json` only.
 
 New recorded runs store those files, plus `evidence.json`, in the artifact store (as the corner
 runner does, see "Stored evidence") and commit only `records/<record-id>.md` and

@@ -10,9 +10,12 @@ declared replacement, the executed-PDK identity, the pairing hashes in each samp
 the grading of every `klt yield` report (`mismatch.grade`). A PASS record cannot survive any
 of these; a FAIL record must state its problems.
 
-Each committed deck and simulator report is read once: the file-map digest, the klt report's
-netlist hash and the nominal/control skew comparison (decks), and the report's run checks and
-the sample set's derivation pins (reports) all judge the bytes the file map verified.
+Each committed campaign member the verdict is derived from is read once, and every check judges
+the bytes the file map verified: the file-map digest, the klt report's netlist hash and the
+nominal/control skew comparison (decks); the report's run checks and the sample set's derivation
+pins (reports); and the request, yield, sample-set and limits checks, decoded from the frozen
+`mc.json`, the requests, the yield reports, the sample sets and the limits files. The batch
+bookkeeping and the klt transcript are hashed for the file map only.
 
 Campaign and yield completeness is checked against the corners the record *declares it covers*
 (`evidence.json` `corners`), not the full declared matrix, so a `--corner`-scoped run can land
@@ -34,7 +37,36 @@ from .integrity import (
 
 REQUIRED_FIELDS = ("Record ID", "Status", "Claim", "Netlist provenance", "Corners run", "Statistical convention",
                    "Monte Carlo", "Result", "Links", "Timestamp / author", "Supersedes")
-CAMPAIGN_INPUTS = (".spice", ".report.json")
+CAMPAIGN_INPUTS = (".spice", ".request.json", ".report.json", ".samples.json", ".limits.json", ".yield.json")
+FROZEN_SPEC = "mc.json"
+
+
+def judged(name: str) -> bool:
+    """`check_evidence_dir`'s `keep`: whether `derive` is handed member `name`'s verified bytes.
+
+    The campaign members the verdict is derived from, by suffix (`CAMPAIGN_INPUTS`): the decks and
+    the simulator reports, and the JSON the re-derivation decodes -- each request, yield report,
+    sample set and limits file -- plus the frozen `mc.json` (`FROZEN_SPEC`), named outright.
+    Everything else, the batch bookkeeping and the klt transcript, is hashed for the file map and
+    dropped."""
+    return name == FROZEN_SPEC or name.endswith(CAMPAIGN_INPUTS)
+
+
+def member_bytes(cdir: Path, rid: str, members: dict[str, bytes], name: str, bad: list[str]) -> bytes | None:
+    """The member `name`'s bytes as `check_evidence_dir` read them to verify the file map, or None
+    with a finding on `bad` when the file map verified no bytes of it (the member checks say
+    nothing about a file that is neither listed nor on disk)."""
+    raw = members.get(name)
+    if raw is None:
+        bad.append(f"{rid}: unreadable JSON {name} ({el.missing_file(cdir / name)})")
+    return raw
+
+
+def member_json(cdir: Path, rid: str, members: dict[str, bytes], name: str, bad: list[str]):
+    """`member_bytes` decoded with `load_json_bytes`: None with a finding on `bad` when the file
+    map verified no bytes of the member or it is not JSON."""
+    raw = member_bytes(cdir, rid, members, name, bad)
+    return None if raw is None else load_json_bytes(raw, name, bad, rid)
 
 
 def check_record(exp_dir: Path, rec: Path) -> list[str]:
@@ -64,8 +96,7 @@ def check_record(exp_dir: Path, rec: Path) -> list[str]:
     cited = re.search(r"evidence\.json sha256 `([0-9a-f]{64})`", fields.get("Links", ""))
     if not cited:
         problems.append(f"{rid}: Links must cite the evidence.json sha256")
-    errs, m, members = el.check_evidence_dir(cdir, rid, cited.group(1) if cited else None,
-                                             keep=lambda name: name.endswith(CAMPAIGN_INPUTS))
+    errs, m, members = el.check_evidence_dir(cdir, rid, cited.group(1) if cited else None, keep=judged)
     problems += errs
     if m is None or errs:
         return problems
@@ -264,15 +295,18 @@ def covered_corners(rid: str, m: dict, declared: dict[str, dict]) -> tuple[dict[
 def derive(cdir: Path, rid: str, m: dict, members: dict[str, bytes]) -> tuple[list[str] | None, list[str]]:
     """(criteria failures re-derived from the raw files, structural problems with the evidence).
 
-    `members` is the `.spice` and `.report.json` members' bytes as `evidence_lint.check_evidence_dir`
-    read them to verify the file map, so each check judges the file the file map verified rather
-    than whatever a later open of it would hand back: the klt report's netlist hash is taken over
-    the deck bytes and the nominal/control skew comparison decodes them as `read_text()` would; a
-    report is decoded from its bytes for its run checks, and each sample set's derivation pins are
-    compared with the sha256 of those bytes. A declared report the file map verified no bytes of is
-    reported here (the member checks say nothing about a file that is neither listed nor on disk)."""
+    `members` is the campaign members `evidence_lint.check_evidence_dir` read to verify the file
+    map -- the decks, the simulator reports and the JSON documents the verdict is derived from --
+    so each check judges the file the file map verified rather than whatever a later open of it
+    would hand back: the klt report's netlist hash is taken over the deck bytes and the
+    nominal/control skew comparison decodes them as `read_text()` would; a report is decoded from
+    its bytes for its run checks, and each sample set's derivation pins are compared with the
+    sha256 of those bytes; the frozen `mc.json`, each request and each yield report, sample set and
+    limits file are decoded from their bytes. A required JSON member the file map verified no bytes
+    of is reported here (the member checks say nothing about a file that is neither listed nor on
+    disk)."""
     bad: list[str] = []
-    spec = load_json(cdir / "mc.json", bad, rid)
+    spec = member_json(cdir, rid, members, FROZEN_SPEC, bad)
     if not isinstance(spec, dict) or spec.get("schema") != mm.SCHEMA:
         return None, bad + [f"{rid}: frozen mc.json is missing or not a {mm.SCHEMA} document"]
     rcvs = {r["id"]: r for r in spec["receivers"]}
@@ -298,7 +332,7 @@ def derive(cdir: Path, rid: str, m: dict, members: dict[str, bytes]) -> tuple[li
         if rcv is None or corner is None or stem != mm.campaign_stem(c["receiver"], c["corner"], c["kind"]):
             bad.append(f"{rid}: campaign {stem} does not match the declared receivers/corners")
             continue
-        request = load_json(cdir / f"{stem}.request.json", bad, rid)
+        request = member_json(cdir, rid, members, f"{stem}.request.json", bad)
         if not isinstance(request, dict):
             continue
         control = c["kind"] == "control"
@@ -316,9 +350,8 @@ def derive(cdir: Path, rid: str, m: dict, members: dict[str, bytes]) -> tuple[li
             failing.append(f"{stem}: campaign did not complete (no report)")
             continue
         name = f"{stem}.report.json"
-        report_raw = members.get(name)
+        report_raw = member_bytes(cdir, rid, members, name, bad)
         if report_raw is None:
-            bad.append(f"{rid}: unreadable JSON {name} ({el.missing_file(cdir / name)})")
             continue
         report = load_json_bytes(report_raw, name, bad, rid)
         if not isinstance(report, dict):
@@ -360,9 +393,9 @@ def derive(cdir: Path, rid: str, m: dict, members: dict[str, bytes]) -> tuple[li
         if rcv is None or corner is None:
             bad.append(f"{rid}: yield entry {r}/{cn} is not a declared receiver/corner")
             continue
-        yld = load_json(cdir / y["yield"], bad, rid)
-        samples = load_json(cdir / y["samples"], bad, rid)
-        limits = load_json(cdir / y["limits"], bad, rid)
+        yld = member_json(cdir, rid, members, y["yield"], bad)
+        samples = member_json(cdir, rid, members, y["samples"], bad)
+        limits = member_json(cdir, rid, members, y["limits"], bad)
         if not all(isinstance(x, dict) for x in (yld, samples, limits)):
             continue
         if limits != mm.resolve_limits(spec, rcv, corner):
