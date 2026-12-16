@@ -47,6 +47,7 @@ FLOW_DIR = REPO_ROOT / "flow"
 sys.path.insert(0, str(FLOW_DIR))
 
 import run_flow  # noqa: E402  (resolve_pdk_root, git_revision, rebuild_manifest)
+from record_projections import supply_net_correspondence  # noqa: E402
 
 RECORD_SCHEMA = "usb2phy.flow.record/1"
 RECORD_KIND = "analog-layout"
@@ -239,19 +240,6 @@ def measure_isolation_layers(gds_path: Path, top: str, erc_spec_path: Path) -> d
         "isolation_boxes_declared": isolation_boxes_declared,
         "layers": measured,
     }
-
-
-def _supply_net_correspondence(lvs_report: dict, supply_nets: tuple[str, str]) -> list[dict]:
-    wanted = set(supply_nets)
-    rows = []
-    for row in lvs_report.get("net_correspondence") or []:
-        if row.get("layout") in wanted or row.get("reference") in wanted:
-            rows.append({
-                "layout": row.get("layout"),
-                "reference": row.get("reference"),
-                "pin": bool(row.get("pin")),
-            })
-    return sorted(rows, key=lambda r: (str(r["layout"]), str(r["reference"])))
 
 
 def klt(args: list[str], env: dict[str, str], out: Path) -> tuple[int, dict]:
@@ -541,7 +529,7 @@ def build_meta(
                 "status": lvs_cur["status"],
                 "counts": lvs_cur["counts"],
                 "category_error_counts": lvs_cur["category_error_counts"],
-                "supply_net_correspondence": _supply_net_correspondence(lvs_cur, cfg.supply_nets),
+                "supply_net_correspondence": supply_net_correspondence(lvs_cur, cfg.supply_nets),
                 "power_connectivity": {
                     "status": lvs_cur["power_connectivity"]["status"],
                     "reason": lvs_cur["power_connectivity"]["reason"],

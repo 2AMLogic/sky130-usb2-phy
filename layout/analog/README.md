@@ -48,6 +48,13 @@ issue, supply-net pair, record prose, extra provenance inputs) and, for
 runner's path is deliberately not in a record's `provenance.inputs`. A change to the
 runner must leave every leaf's reports byte-identical for unchanged inputs.
 
+The `stages.lvs_curated.supply_net_correspondence` a record carries is not the
+runner's own arithmetic: it is `supply_net_correspondence` in
+`flow/record_projections.py`, applied to the curated LVS report and the leaf's
+supply-net pair -- the one projection `flow/check_records.py` re-applies to the
+frozen report when it lints, so the writer cannot mint rows the lint rejects
+(#748).
+
 The poly-resistor family was reconciled into the shared helpers per ruling
 #238 ("reconciles the mos/resistor variants explicitly"): the
 `res_xhigh_po` serpentine is `gen_common.xhigh_resistor` (carrying the

@@ -165,7 +165,10 @@ the shared rules the lint (`check_analog_layout`) fails a record unless:
   `supply_short_inapplicable` (verified against the frozen
   `erc-supply-report.json`), record the measured `dnwell` (`64/18`) and `nwell`
   (`64/20`) isolation-layer geometry, and match the frozen curated LVS report's
-  supply-net correspondence and separate `power_connectivity` block;
+  supply-net correspondence -- `record_projections.supply_net_correspondence`
+  of that report, the one projection the record writer also records with, so
+  the writer cannot mint rows the lint rejects (#748) -- and its separate
+  `power_connectivity` block;
 - the GDS is the one the generator reproduces, the open_pdks revision is accepted by
   `sim/pdk-pins.json`, and the frozen report copies match their hashes;
 - `design.anchors_design_claim` is `false`: one leaf does not anchor a block claim.
@@ -223,6 +226,7 @@ flow/
   run_physical_utmi_top.py       # sibling driver: utmi-top, stages 2-6
   postlayout_verify_utmi_top.py  # sibling driver: utmi-top, SDF-annotated item 7 (issue #209)
   check_records.py               # the lint
+  record_projections.py          # envelope-to-record projections the writers and the lint share (#748)
   tests/                         # the lint's own self-tests
   build/<corner>/                # per-corner scratch (gitignored)
   smoke-utmi_stub/               # <experiment-slug>
