@@ -13,6 +13,15 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-16
 
+- **PR #769**: chore(loom): resync installed Loom to v0.20.144
+- **PR #768**: refactor: drop the sim runner's test-only PDK wrappers
+- **PR #766**: fix: share one physical-record artifact lookup across signoff checks
+- **PR #765**: fix: read the corner matrix and DRC deck coverage once per flow lint
+- **PR #763**: fix: read the PDK pin file once per simulation evidence lint
+- **Issue #767** (closed): Remove the simulation runner's test-only PDK wrappers
+- **Issue #762** (closed): Reuse the nominal UTMI physical record's artifact lookup across signoff checks
+- **Issue #761** (closed): Use one read of the corner matrix and DRC coverage in flow lint
+- **Issue #759** (closed): Read the PDK pins once during simulation evidence lint
 - **PR #598**: chore(loom): resync installed Loom to v0.20.136
 - **PR #758**: fix: read each committed Monte Carlo JSON document once in the lint
 - **PR #756**: refactor: resolve compared flow report citations once per record
