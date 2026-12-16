@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import itertools
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -210,14 +211,38 @@ def check_request(request: dict, matrix: Matrix) -> list[str]:
     return problems
 
 
-def pin_problem(pdk: dict, record_id: str) -> str | None:
+def pin_reader(path: Path = PDK_PINS_JSON) -> Callable[[], dict]:
+    """A lazy reader of the pin document for one lint invocation.
+
+    `path` (sim/pdk-pins.json) is read and parsed the first time the reader is called and never
+    again, so every record the invocation judges gets the pin decision of one read: a pin file
+    replaced while the lint runs cannot accept one record and reject another. Nothing is read
+    until a record is judged, so an invocation that judges no committed record never opens the
+    file. The reader lives one invocation: a later one makes its own and reads the file anew.
+    """
+    document: dict | None = None
+
+    def read() -> dict:
+        nonlocal document
+        if document is None:
+            document = json.loads(path.read_text())
+        return document
+
+    return read
+
+
+def pin_problem(pdk: dict, record_id: str, read_pins: Callable[[], dict] | None = None) -> str | None:
     """Why a record's PDK identity is not acceptable, or None.
 
     Records are append-only evidence, so each is judged against the pin it ran under: it must
     equal the current pin or a retired one (sim/pdk-pins.json). A retired pin is accepted only
     for records whose id date is within its `records_through`, so a new record cannot carry it.
+
+    `read_pins` supplies the parsed pin document (`pin_reader`): a lint judging many records
+    passes one reader, so they all share a single read of the file. Without one the file is read
+    here, on every call.
     """
-    pins = json.loads(PDK_PINS_JSON.read_text())
+    pins = read_pins() if read_pins is not None else json.loads(PDK_PINS_JSON.read_text())
     ident = (pdk.get("open_pdks_commit"), pdk.get("lib_sha256"))
     if ident == (pins["current"]["open_pdks_commit"], pins["current"]["lib_sha256"]):
         return None
