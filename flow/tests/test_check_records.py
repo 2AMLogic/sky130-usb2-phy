@@ -2984,9 +2984,8 @@ def test_equivalent_pin_citations_in_digital_records_share_the_snapshot(
 # hashes each citation; the corner matrix rule and rule 6 judge by the
 # documents `main` parsed at startup. `main` reads each once and hands the
 # read to all three, so a document replaced mid-lint cannot be applied as one
-# version and attested to as another. The documents come from `--flow-dir`
-# while the citations name the repo's own files, so under an alternate
-# `--flow-dir` a citation is hashed live, as it always was.
+# version and attested to as another. A citation of the loaded document
+# uses its digest, and a citation of a separate file is hashed live.
 # --------------------------------------------------------------------------
 FLOW_DOCUMENTS = ("flow/corners.json", "flow/drc-deck-coverage.json")
 
@@ -3094,6 +3093,84 @@ def test_each_lint_reads_the_flow_document_for_itself(monkeypatch: pytest.Monkey
 
     assert code == 0, findings.items
     assert opens == [document, document]
+
+
+@pytest.mark.parametrize("rel", FLOW_DOCUMENTS, ids=document_id)
+@pytest.mark.parametrize("citation_kind", ["alternate-flow-dir", "parent-component"])
+def test_citations_of_the_loaded_flow_document_use_its_first_read(
+    sandbox: Path, monkeypatch: pytest.MonkeyPatch, rel: str, citation_kind: str
+):
+    repo_root = sandbox.parent
+    monkeypatch.setattr(check_records, "REPO_ROOT", repo_root)
+    for name in ("rtl", "layout", "verification"):
+        (repo_root / name).symlink_to(REPO_ROOT / name, target_is_directory=True)
+    artifacts = Path("smoke-utmi_stub/artifacts")
+    (sandbox / artifacts).symlink_to(FLOW_DIR / artifacts, target_is_directory=True)
+    script = "postlayout_verify_utmi_stub.py"
+    (sandbox / script).symlink_to(FLOW_DIR / script)
+
+    name = Path(rel).name
+    if citation_kind == "alternate-flow-dir":
+        flow_dir = repo_root / "alternate-flow"
+        shutil.copytree(sandbox, flow_dir, symlinks=True)
+        citation = f"{flow_dir.name}/{name}"
+    else:
+        flow_dir = sandbox
+        (flow_dir / "tests").mkdir()
+        citation = f"flow/tests/../{name}"
+
+    document = flow_dir / name
+    committed = document.read_bytes()
+    first_read = committed + b"\n"
+    recorded = sha256_bytes(committed)
+    record = standing_record(flow_dir)
+    meta = read_meta(record)
+    entry = next(e for e in meta["provenance"]["inputs"] if e["path"] == rel)
+    assert entry["content_hash"] == recorded
+    entry["path"] = citation
+    write_meta(record, meta)
+    rebuild_manifest(record.parent)
+
+    served = {document: first_read}
+    if repo_root / citation != document:
+        served[repo_root / citation] = committed
+    opens = serve_flow_documents(monkeypatch, served, {document: committed})
+
+    code, findings = run_lint(flow_dir)
+
+    expected = (
+        f"{record.name}: provenance input {citation} has changed since this record was written "
+        f"(recorded {recorded}, now {sha256_bytes(first_read)}){STALE_TAIL}"
+    )
+    assert code == 1, findings.items
+    expected_records = {record.name}
+    if flow_dir == sandbox:
+        expected_records.update(records_citing(flow_dir, rel))
+    stale = findings_msg(findings, "freshness")
+    assert expected in stale
+    assert {message.split(":")[0] for message in stale} == expected_records
+    assert len(findings.items) == len(stale)
+    assert opens == [document]
+
+
+@pytest.mark.parametrize("rel", FLOW_DOCUMENTS, ids=document_id)
+def test_flow_document_citation_through_a_non_directory_is_missing(
+    sandbox: Path, monkeypatch: pytest.MonkeyPatch, rel: str
+):
+    monkeypatch.setattr(check_records, "REPO_ROOT", sandbox.parent)
+    name = Path(rel).name
+    document = check_records.FlowDocument(sandbox / name)
+    citation = f"flow/{name}/../{name}"
+    meta = {"provenance": {"inputs": [{"path": citation, "content_hash": document.digest}]}}
+    record = standing_record(sandbox)
+    findings = check_records.Findings()
+
+    check_records.check_freshness(meta, record, findings, documents=(document,))
+
+    assert findings.items == [
+        ("freshness", f"{record.name}: provenance input {citation} no longer exists -- "
+         "the record cites a file that is gone")
+    ]
 
 
 @pytest.mark.parametrize("rel", FLOW_DOCUMENTS, ids=document_id)
@@ -5210,10 +5287,8 @@ def lint_with_record(monkeypatch, record: Path, meta: dict) -> check_records.Fin
         "read_record",
         lambda p: (text, digest) if p.name == record.name else read_record(p),
     )
-    corners = check_records.FlowDocument(FLOW_DIR / "corners.json", check_records.CORNERS_REL)
-    coverage = check_records.FlowDocument(
-        FLOW_DIR / "drc-deck-coverage.json", check_records.DRC_DECK_COVERAGE_REL
-    )
+    corners = check_records.FlowDocument(FLOW_DIR / "corners.json")
+    coverage = check_records.FlowDocument(FLOW_DIR / "drc-deck-coverage.json")
     findings = check_records.Findings()
     experiment = record.parent.parent.name
     check_records.lint_experiment(FLOW_DIR, experiment, corners, coverage, findings)

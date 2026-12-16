@@ -790,20 +790,14 @@ def load_json_bytes(data: bytes):
         return json.load(handle)
 
 
-def citations_of(entries: list, rel: Path) -> set[str]:
-    """Every spelling of `rel` among the provenance entries' `path` values.
-
-    The hash loop's `observed` map is keyed by the string a record carries, so
-    each spelling -- `sim/pdk-pins.json` and `./sim/pdk-pins.json` name one
-    file -- gets its own entry.
-    """
+def cited_paths(entries: list) -> set[str]:
+    """The original path strings of entries eligible for the hash loop."""
     return {
         entry["path"]
         for entry in entries
         if isinstance(entry, dict)
         and "content_hash" in entry
         and isinstance(entry.get("path"), str)
-        and Path(entry["path"]) == rel
     }
 
 
@@ -867,17 +861,14 @@ class PdkPinSnapshot:
 
     def observed(self, entries: list) -> dict[str, str | None]:
         """Map each spelling of a pin citation to the first read's result."""
-        citations = citations_of(entries, Path(ANALOG_PDK_PINS_REL))
+        pin = Path(ANALOG_PDK_PINS_REL)
+        citations = {rel for rel in cited_paths(entries) if Path(rel) == pin}
         return dict.fromkeys(citations, self.digest) if citations else {}
 
 
 # The two documents `main` reads before any record is judged: the corner
 # matrix every record's `corner_matrix` block answers to, and the deck
 # coverage rule 6 pins a DRC record's deck by. Records cite both as inputs.
-CORNERS_REL = "flow/corners.json"
-DRC_DECK_COVERAGE_REL = "flow/drc-deck-coverage.json"
-
-
 class FlowDocument:
     """A flow document as one lint invocation read it: once, at startup.
 
@@ -888,25 +879,32 @@ class FlowDocument:
     so a document replaced mid-lint cannot be applied as one version and
     attested to as another (issue #761).
 
-    The document comes from `--flow-dir`; a record's citation names the repo's
-    own file. `observed` vouches for a citation only when the file read is
-    that file: under an alternate `--flow-dir` the citation names another
-    file, which rule 4 then hashes live like any other input.
+    The document comes from `--flow-dir`. Citations resolving to that file
+    use its first digest. Citations of other files are hashed live.
     """
 
-    def __init__(self, path: Path, cited: str) -> None:
+    def __init__(self, path: Path) -> None:
         self.path = path
-        self.cited = Path(cited)
-        data = path.read_bytes()
+        self.target = path.resolve(strict=True)
+        data = self.target.read_bytes()
         self.digest = "sha256:" + hashlib.sha256(data).hexdigest()
         self.document = load_json_bytes(data)
 
-    def observed(self, entries: list) -> dict[str, str | None]:
+    def observed(self, entries: list) -> dict[str, str]:
         """Map each spelling of a citation of the file read to its digest."""
-        if self.path != REPO_ROOT / self.cited:
-            return {}
-        citations = citations_of(entries, self.cited)
-        return dict.fromkeys(citations, self.digest) if citations else {}
+        observed = {}
+        for rel in cited_paths(entries):
+            target = REPO_ROOT / rel
+            if target not in (self.path, self.target):
+                try:
+                    resolved = target.resolve(strict=True)
+                except (OSError, RuntimeError, ValueError):
+                    continue  # The hash loop handles paths that cannot be resolved.
+                # Resolution may collapse ".." after a non-directory component.
+                if resolved != self.target or not target.exists():
+                    continue
+            observed[rel] = self.digest
+        return observed
 
 
 def extract_record_meta(text: str, path: Path, findings: Findings):
@@ -4033,8 +4031,8 @@ def main(argv: list[str] | None = None, findings: Findings | None = None) -> int
         if not path.exists():
             print(f"check_records: missing {path}", file=sys.stderr)
             return 2
-    corners = FlowDocument(corners_path, CORNERS_REL)
-    coverage = FlowDocument(coverage_path, DRC_DECK_COVERAGE_REL)
+    corners = FlowDocument(corners_path)
+    coverage = FlowDocument(coverage_path)
     committed = corners.document.get("committed", [])
 
     print("flow/check_records.py")
