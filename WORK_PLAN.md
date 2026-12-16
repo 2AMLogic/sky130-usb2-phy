@@ -6,7 +6,7 @@ machine-generated and is overwritten wholesale on each update; nothing
 outside the markers is touched by automation.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-15T15:59:28Z (snapshot; compare against live labels)_
+_Generated: 2026-12-16T02:15:15Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -42,13 +42,13 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-- **#693**: Lint crashes on a wrong-shaped nested record-meta block instead of reporting a finding
+- **#745**: Reuse hashed corner evidence JSON when linting committed records
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-- **#702**: fix: report a wrong-shaped nested record-meta block as a finding
+_None._
 
 ## Approved (Awaiting Merge)
 
@@ -63,13 +63,10 @@ Issues carrying `loom:curated`.
 - **#394**: Merge queue: add the merge_group trigger and adapt the PR-metadata gates *(curated)* *(held)*
 - **#404**: T1 item 7 (analog): klt pex report for the differential_driver leaf, then cite all five leaf reports as 7.analog *(curated)* *(held)*
 - **#557**: Real UTMI top: close the ss_n40C_1v60 hold violation (and give clk_utmi a P&R clock tree) *(curated)* *(held)*
-- **#693**: Lint crashes on a wrong-shaped nested record-meta block instead of reporting a finding *(curated)*
 
 ## Proposed (Architect / Hermit)
 
-- **#633**: Remove the unused receiver polarity field from the PEX bench config *(hermit)* *(held)*
 - **#673**: Use the Links citation once when linting stored corner records *(hermit)* *(held)*
-- **#723**: Read stored analog record Markdown once during lint *(hermit)*
 
 ## Epics
 
@@ -84,10 +81,10 @@ Issues carrying `loom:curated`.
 | Important | 2 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
 | In Progress (`loom:building`) | 1 |
-| Held, no other bucket | 2 |
-| PRs awaiting review | 1 |
+| Held, no other bucket | 3 |
+| PRs awaiting review | 0 |
 | Approved PRs awaiting merge | 1 |
-| Curated | 4 |
-| Architect / Hermit proposals | 3 |
+| Curated | 3 |
+| Architect / Hermit proposals | 1 |
 | Active epics | 1 |
 <!-- guide:plan-body:end -->
