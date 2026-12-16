@@ -547,7 +547,10 @@ the artifact store keep their raw evidence (requests, decks, klt reports, sample
 `klt yield` reports) in `<experiment>/campaigns/<record-id>/`, hashed by `evidence.json`. The lint
 reads each committed deck once: the `evidence.json` digest, the klt report's netlist hash and the
 nominal/control skew comparison (decoded from those bytes) all judge that one read, so a deck
-swapped while the lint runs cannot pass one of those checks and fail another (issue #738).
+swapped while the lint runs cannot pass one of those checks and fail another (issue #738). Each
+committed klt report is read once too: the `evidence.json` digest, the report's run checks (sample
+count, seed, executed PDK) and the sample set's derivation pins all judge the one read the file map
+verified (issue #753).
 
 New recorded runs store those files, plus `evidence.json`, in the artifact store (as the corner
 runner does, see "Stored evidence") and commit only `records/<record-id>.md` and

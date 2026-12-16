@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from harness import matrix as mx, mismatch as mm, mismatch_lint as ml
+from harness import evidence_lint as el, matrix as mx, mismatch as mm, mismatch_lint as ml
 from conftest import track_opens
 
 SIM = Path(__file__).resolve().parents[1]
@@ -498,6 +498,176 @@ def test_a_bad_manifest_pin_report_pin_or_control_skew_is_each_reported_alone(tm
     if after:
         after(exp)
     assert lint(exp) == [finding]
+
+
+# ---- one read per committed campaign report (#753) ------------------------------------------------
+
+
+def synthetic_reports(exp):
+    return {exp / "campaigns" / RID / f"{mm.campaign_stem('r', 'tt', k)}.report.json" for k in ("nominal", "control")}
+
+
+def test_each_committed_report_is_read_once(monkeypatch):
+    """`lint_all` opens each committed simulator report once, where verifying it against the
+    evidence.json file map, decoding it for the report's run checks and hashing it again for the
+    sample set's derivation pin took three."""
+    reports = set(SIM.glob("*/campaigns/*/*.report.json"))
+    opened = track_opens(monkeypatch, reports)
+    assert ml.lint_all(SIM) == []
+    assert reports and Counter(opened) == Counter(reports)
+
+
+def test_the_campaign_reports_are_read_once(tmp_path, monkeypatch):
+    """The synthetic record's nominal and control reports likewise: one open each serves the
+    manifest's file map, the report's run checks and the sample set's derivation pin."""
+    exp = build_tree(tmp_path)
+    reports = synthetic_reports(exp)
+    opened = track_opens(monkeypatch, reports)
+    assert lint(exp) == []
+    assert Counter(opened) == Counter(reports)
+
+
+def test_derive_is_handed_the_decks_and_the_reports_and_nothing_else(tmp_path, monkeypatch):
+    """Retention covers the simulator reports alongside the decks: the requests, sample sets,
+    limits and yield reports are hashed for the file map and not handed back, as before."""
+    handed, real = {}, ml.derive
+
+    def spy(cdir, rid, m, members):
+        handed.update(members)
+        return real(cdir, rid, m, members)
+    monkeypatch.setattr(ml, "derive", spy)
+    exp = build_tree(tmp_path)
+    assert lint(exp) == []
+    assert set(handed) == {f"{mm.campaign_stem('r', 'tt', k)}{suffix}"
+                           for k in ("nominal", "control") for suffix in (".spice", ".report.json")}
+
+
+SWAPPED_REPORT = json.dumps({"environment": {"netlist_sha256": "0" * 64, "monte_carlo": {"seed": 8}},
+                             "corners": []}).encode()
+
+
+def test_a_report_replaced_after_its_first_open_cannot_reach_the_report_checks(tmp_path, monkeypatch):
+    """The report's run checks and the sample set's derivation pin judge the bytes the file map
+    verified. Read again, a control report swapped after that hash was reported as pinning another
+    deck, drawn with another seed, with too few samples and not the report the sample set pins; it
+    is not read again, so the verdict comes from the one report the file map verified."""
+    exp = build_tree(tmp_path)
+    control = exp / "campaigns" / RID / f"{CONTROL_STEM}.report.json"
+    opened = track_opens(monkeypatch, {control}, SWAPPED_REPORT)
+    assert lint(exp) == []
+    assert opened == [control]
+
+
+def edit_control_report_on_disk(exp):
+    """The report on disk is no longer the one evidence.json's file map hashed (the sample set
+    still pins the original)."""
+    report = exp / "campaigns" / RID / f"{CONTROL_STEM}.report.json"
+    report.write_bytes(report.read_bytes() + b" ")
+
+
+def unpinned_samples(spec, files, samples, yld):
+    """A sample set whose negative-control pin names a report that is not the committed one."""
+    samples["derivation"]["negative_control"]["content_hash"] = "sha256:" + "0" * 64
+
+
+def reseeded_control_report(spec, files, samples, yld):
+    """A control report of another seed; the file map and the sample set pin both cover it."""
+    control_report(files, samples, monte_carlo={"seed": 8})
+
+
+@pytest.mark.parametrize("tweak, after, finding", [
+    (None, edit_control_report_on_disk,
+     f"{RID}: {CONTROL_STEM}.report.json sha256 mismatch (evidence was altered)"),
+    (unpinned_samples, None,
+     f"{RID}: r-tt.samples.json: negative_control hash does not pin {CONTROL_STEM}.report.json"),
+    (reseeded_control_report, None, f"{RID}: {CONTROL_STEM}: report seed 8 != 7"),
+])
+def test_a_bad_file_map_digest_sample_pin_or_report_run_is_each_reported_alone(tmp_path, tweak, after, finding):
+    """A report the file map does not verify, a sample set pin that does not name the verified
+    report and a report failing a run check each keep their own finding, and each is reached with
+    the other two checks satisfied: a bad file-map digest ends the record's checks before any pin
+    is compared, and a verified report is still judged by its bytes and its pin."""
+    exp = build_tree(tmp_path, tweak)
+    if after:
+        after(exp)
+    assert lint(exp) == [finding]
+
+
+def malformed_control_report(spec, files, samples, yld):
+    """A control report that is not JSON; the file map and the sample set pin both cover it."""
+    files[f"{CONTROL_STEM}.report.json"] = b"{"
+    samples["derivation"]["negative_control"]["content_hash"] = "sha256:" + sha(b"{")
+
+
+def test_a_malformed_report_is_the_unreadable_json_finding_alone(tmp_path, monkeypatch):
+    """A report that is not JSON is decoded from the bytes the file map verified: the finding is
+    the decode's alone -- the file map verifies those bytes and the sample set pins them -- and
+    the report is not opened again for the pin comparison."""
+    exp = build_tree(tmp_path, malformed_control_report)
+    report = exp / "campaigns" / RID / f"{CONTROL_STEM}.report.json"
+    opened = track_opens(monkeypatch, {report})
+    probs = lint(exp)
+    assert len(probs) == 1 and probs[0].startswith(f"{RID}: unreadable JSON {CONTROL_STEM}.report.json (")
+    assert opened == [report]
+
+
+def incomplete_control(exp, status):
+    """What the harness records when the control campaign returns no report: `report: false` and
+    no `exec_pdk` in evidence.json, no report on disk, and no sample set or yield report for the
+    (receiver, corner). `status` FAIL states the problems the harness states; PASS claims the
+    incomplete record."""
+    cdir = exp / "campaigns" / RID
+    m = json.loads((cdir / "evidence.json").read_text())
+    m["status"] = status
+    m["problems"] = [] if status == "PASS" else [f"{CONTROL_STEM}: campaign did not complete: null",
+                                                 "0 of 1 (receiver, corner) yield reports were produced"]
+    m["yields"] = []
+    for c in m["campaigns"]:
+        if c["kind"] == "control":
+            c["report"], c["exec_pdk"] = False, None
+    files = {p.name: p.read_bytes() for p in cdir.iterdir() if p.name != "evidence.json"}
+    for name in (f"{CONTROL_STEM}.report.json", "r-tt.samples.json", "r-tt.limits.json", "r-tt.yield.json"):
+        del files[name]
+        (cdir / name).unlink()
+    write_tree(exp, cdir, files, m)
+
+
+@pytest.mark.parametrize("status, findings", [
+    ("FAIL", []),
+    ("PASS", [f"{RID}: a PASS record has a failing criterion: {CONTROL_STEM}: campaign did not complete (no report)",
+              f"{RID}: a PASS record has a failing criterion: yield reports present for [], expected every "
+              "(receiver, corner) over the covered corners ['tt']",
+              f"{RID}: evidence.json problems disagree with the re-derived list"]),
+])
+def test_an_incomplete_campaign_without_a_report_takes_the_incomplete_campaign_path(tmp_path, monkeypatch,
+                                                                                   status, findings):
+    """No report for a campaign that did not complete: the existing findings are its report. The
+    absent report is never opened and no pin is compared for it, the nominal report is still read
+    once; a FAIL record stating the problem is clean and a PASS record is not."""
+    exp = build_tree(tmp_path)
+    incomplete_control(exp, status)
+    nominal = exp / "campaigns" / RID / f"{mm.campaign_stem('r', 'tt', 'nominal')}.report.json"
+    opened = track_opens(monkeypatch, synthetic_reports(exp))
+    assert lint(exp) == findings
+    assert opened == [nominal]
+
+
+def test_a_declared_report_without_verified_bytes_is_a_finding(tmp_path, monkeypatch):
+    """A campaign that declares a report the file map does not list and that is not on disk: the
+    member checks report nothing for it, so `derive` reports the unreadable-JSON finding it
+    raised when it opened the absent file, and nothing further is checked for it."""
+    exp = build_tree(tmp_path)
+    cdir = exp / "campaigns" / RID
+    m = json.loads((cdir / "evidence.json").read_text())
+    files = {p.name: p.read_bytes() for p in cdir.iterdir() if p.name != "evidence.json"}
+    report = cdir / f"{CONTROL_STEM}.report.json"
+    del files[report.name]
+    report.unlink()
+    write_tree(exp, cdir, files, m)
+    nominal = cdir / f"{mm.campaign_stem('r', 'tt', 'nominal')}.report.json"
+    opened = track_opens(monkeypatch, synthetic_reports(exp))
+    assert lint(exp) == [f"{RID}: unreadable JSON {report.name} ({el.missing_file(report)})"]
+    assert opened == [nominal]
 
 
 # ------------------------------------------------- corner-scoped runs and records (--corner, #268)
