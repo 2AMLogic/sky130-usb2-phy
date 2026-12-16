@@ -527,9 +527,11 @@ def test_the_campaign_reports_are_read_once(tmp_path, monkeypatch):
     assert Counter(opened) == Counter(reports)
 
 
-def test_derive_is_handed_the_decks_and_the_reports_and_nothing_else(tmp_path, monkeypatch):
-    """Retention covers the simulator reports alongside the decks: the requests, sample sets,
-    limits and yield reports are hashed for the file map and not handed back, as before."""
+def test_derive_is_handed_the_decks_the_reports_and_the_campaign_json_and_nothing_else(tmp_path, monkeypatch):
+    """Retention covers the JSON the re-derivation decodes alongside the decks and the simulator
+    reports: the frozen `mc.json`, each request, and each sample set, limits file and yield report
+    are handed back as the bytes the file map verified. The batch bookkeeping and the klt
+    transcript are hashed for the file map and not handed back."""
     handed, real = {}, ml.derive
 
     def spy(cdir, rid, m, members):
@@ -538,8 +540,9 @@ def test_derive_is_handed_the_decks_and_the_reports_and_nothing_else(tmp_path, m
     monkeypatch.setattr(ml, "derive", spy)
     exp = build_tree(tmp_path)
     assert lint(exp) == []
-    assert set(handed) == {f"{mm.campaign_stem('r', 'tt', k)}{suffix}"
-                           for k in ("nominal", "control") for suffix in (".spice", ".report.json")}
+    assert set(handed) == {"mc.json", "r-tt.samples.json", "r-tt.limits.json", "r-tt.yield.json"} | {
+        f"{mm.campaign_stem('r', 'tt', k)}{suffix}"
+        for k in ("nominal", "control") for suffix in (".spice", ".request.json", ".report.json")}
 
 
 SWAPPED_REPORT = json.dumps({"environment": {"netlist_sha256": "0" * 64, "monte_carlo": {"seed": 8}},
@@ -668,6 +671,152 @@ def test_a_declared_report_without_verified_bytes_is_a_finding(tmp_path, monkeyp
     opened = track_opens(monkeypatch, synthetic_reports(exp))
     assert lint(exp) == [f"{RID}: unreadable JSON {report.name} ({el.missing_file(report)})"]
     assert opened == [nominal]
+
+
+# ---- one read per committed campaign JSON document (#757) ----------------------------------------
+
+DOCUMENTS = ("mc.json", f"{CONTROL_STEM}.request.json", "r-tt.yield.json", "r-tt.samples.json", "r-tt.limits.json")
+SPEC_FINDING = f"{RID}: frozen mc.json is missing or not a {mm.SCHEMA} document"
+BESIDE_UNREADABLE = [(n, [SPEC_FINDING] if n == "mc.json" else []) for n in DOCUMENTS]
+
+
+def synthetic_json(exp):
+    return set((exp / "campaigns" / RID).glob("*.json"))
+
+
+def swapped_json(name: str) -> bytes:
+    """Bytes that, served in place of the committed `name` on a later read, fail its checks:
+    another seed in the frozen spec, another backend in a request, a failing yield report, a
+    sample set pinning another report and other limits."""
+    spec = synth_spec()
+    request = mm.build_request(spec, spec["receivers"][0], spec["corners"][0], True, f"{CONTROL_STEM}.spice")
+    return {
+        "mc.json": json.dumps(dict(spec, monte_carlo={"n": 400, "n_control": 50, "seed": 8, "vary": "mismatch"})),
+        f"{CONTROL_STEM}.request.json": json.dumps(dict(request, backend="local")),
+        "r-tt.yield.json": json.dumps({"status": "fail", "measurements": []}),
+        "r-tt.samples.json": json.dumps({"derivation": {k: {"content_hash": "sha256:" + "0" * 64}
+                                                        for k in ("nominal", "negative_control")}}),
+        "r-tt.limits.json": "{}",
+    }[name].encode()
+
+
+def test_each_committed_campaign_json_is_read_once(monkeypatch):
+    """`lint_all` opens each committed campaign JSON once -- the frozen `mc.json`, every request,
+    yield report, sample set and limits file, and the batch bookkeeping beside them -- where
+    verifying it against the evidence.json file map and reopening the five derived-from kinds for
+    the check that judges each took 82 opens over the 50 files."""
+    jsons = set(SIM.glob("*/campaigns/*/*.json"))
+    opened = track_opens(monkeypatch, jsons)
+    assert ml.lint_all(SIM) == []
+    assert jsons and Counter(opened) == Counter(jsons)
+
+
+def test_the_campaign_json_is_read_once(tmp_path, monkeypatch):
+    """The synthetic record's likewise: one open each serves the manifest's file map, and the
+    check that judges the document."""
+    exp = build_tree(tmp_path)
+    jsons = synthetic_json(exp)
+    opened = track_opens(monkeypatch, jsons)
+    assert lint(exp) == []
+    assert Counter(opened) == Counter(jsons)
+
+
+@pytest.mark.parametrize("name", DOCUMENTS)
+def test_a_json_document_replaced_after_its_first_open_cannot_reach_its_checks(tmp_path, monkeypatch, name):
+    """Each JSON document the verdict is derived from is decoded from the bytes the file map
+    verified. Read again, a document swapped after that hash fails its own checks; it is not read
+    again, so the verdict comes from the one document the file map verified. The swapped document
+    is not a benign one: handed to `derive` in place of the verified bytes -- what a second read
+    would have served -- it fails the checks it was denied."""
+    exp = build_tree(tmp_path)
+    doc = exp / "campaigns" / RID / name
+    opened = track_opens(monkeypatch, {doc}, swapped_json(name))
+    assert lint(exp) == []
+    assert opened == [doc]
+    cdir = exp / "campaigns" / RID
+    m = json.loads((cdir / "evidence.json").read_text())
+    members = {p.name: p.read_bytes() for p in cdir.iterdir() if p.name != "evidence.json"}
+    members[name] = swapped_json(name)
+    failing, bad = ml.derive(cdir, RID, m, members)
+    assert failing or bad
+
+
+def edit_on_disk(exp, name):
+    """The member on disk is no longer the one evidence.json's file map hashed."""
+    p = exp / "campaigns" / RID / name
+    p.write_bytes(p.read_bytes() + b" ")
+
+
+@pytest.mark.parametrize("name", DOCUMENTS)
+def test_a_json_document_changed_before_its_first_read_is_the_digest_finding_alone(tmp_path, monkeypatch, name):
+    """A required JSON member changed before the lint's first read of it: the file map's digest
+    is taken over the changed bytes, so the finding is the digest mismatch alone, and the document
+    is not opened again for the checks the digest finding ended."""
+    exp = build_tree(tmp_path)
+    edit_on_disk(exp, name)
+    doc = exp / "campaigns" / RID / name
+    opened = track_opens(monkeypatch, {doc})
+    assert lint(exp) == [f"{RID}: {name} sha256 mismatch (evidence was altered)"]
+    assert opened == [doc]
+
+
+def remove_member(exp, name):
+    """Take `name` out of the record entirely -- neither listed in the file map nor on disk --
+    so the member checks say nothing about it."""
+    cdir = exp / "campaigns" / RID
+    m = json.loads((cdir / "evidence.json").read_text())
+    files = {p.name: p.read_bytes() for p in cdir.iterdir() if p.name != "evidence.json"}
+    del files[name]
+    (cdir / name).unlink()
+    write_tree(exp, cdir, files, m)
+
+
+@pytest.mark.parametrize("name, beside", BESIDE_UNREADABLE)
+def test_a_required_json_member_absent_from_the_verified_file_map_is_the_unreadable_json_finding(
+        tmp_path, name, beside):
+    """A document the verdict needs that the file map does not list and that is not on disk: the
+    member checks report nothing for it, so `derive` reports the unreadable-JSON finding for it
+    (the one opening the absent file raised), with the frozen spec's own finding beside it for
+    `mc.json`, and nothing further is checked for it."""
+    exp = build_tree(tmp_path)
+    remove_member(exp, name)
+    missing = el.missing_file(exp / "campaigns" / RID / name)
+    assert lint(exp) == [f"{RID}: unreadable JSON {name} ({missing})"] + beside
+
+
+def rewrite_member(exp, name, data):
+    """Replace member `name`'s bytes and hash them into the file map: the file map now verifies
+    `data`."""
+    cdir = exp / "campaigns" / RID
+    m = json.loads((cdir / "evidence.json").read_text())
+    files = {p.name: p.read_bytes() for p in cdir.iterdir() if p.name != "evidence.json"}
+    files[name] = data
+    write_tree(exp, cdir, files, m)
+
+
+@pytest.mark.parametrize("name, beside", BESIDE_UNREADABLE)
+def test_a_malformed_required_json_member_is_the_unreadable_json_finding_alone(tmp_path, monkeypatch, name, beside):
+    """A required JSON member that is not JSON is decoded from the bytes the file map verified:
+    the finding is the decode's alone (the frozen spec's own finding beside it for `mc.json`), and
+    the member is not opened again."""
+    exp = build_tree(tmp_path)
+    rewrite_member(exp, name, b"{")
+    doc = exp / "campaigns" / RID / name
+    opened = track_opens(monkeypatch, {doc})
+    probs = lint(exp)
+    assert len(probs) == 1 + len(beside) and probs[0].startswith(f"{RID}: unreadable JSON {name} (")
+    assert probs[1:] == beside
+    assert opened == [doc]
+
+
+@pytest.mark.parametrize("name", ["klt-batch-set.json", "klt-stderr.txt"])
+def test_batch_bookkeeping_and_the_transcript_stay_hash_only(tmp_path, name):
+    """The batch bookkeeping and the klt transcript stay on the hash-only path: each is still
+    verified against the file map, so one changed on disk is the digest finding alone, and the
+    retention test above shows neither is handed to `derive`."""
+    exp = build_tree(tmp_path)
+    edit_on_disk(exp, name)
+    assert lint(exp) == [f"{RID}: {name} sha256 mismatch (evidence was altered)"]
 
 
 # ------------------------------------------------- corner-scoped runs and records (--corner, #268)
