@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from conftest import track_opens
 from harness import matrix as mx, pdk_pin, runner
 
 SIM = Path(__file__).resolve().parents[1]
@@ -189,3 +190,45 @@ def test_netlist_shim_fails_when_no_tree_exists(home):
     out = run_shim({"HOME": str(home)})
     assert out.returncode != 0
     assert "sky130A not found" in out.stderr
+
+
+# ---- one read of the pin file per lint invocation (#759) -----------------------------------------
+
+
+def test_a_shared_reader_reads_the_file_once_and_judges_like_the_standalone_helper(monkeypatch):
+    """`pin_problem` through one `pin_reader` returns the two-argument helper's verdicts for every
+    rule -- the current pin, a retired pin within and after its cutoff, a mixed identity and an
+    unknown one -- and reads `sim/pdk-pins.json` once for all of them, where the helper reads it on
+    every call."""
+    cur = {"open_pdks_commit": NEW, "lib_sha256": LIB_SHA}
+    old = {"open_pdks_commit": OLD, "lib_sha256": LIB_SHA}
+    cases = [(cur, "20261020-000000-abcdef0"), (old, "20261010-072418-0d51889"), (old, "20261020-000000-abcdef0"),
+             ({"open_pdks_commit": NEW, "lib_sha256": "0" * 64}, "20261020-000000-abcdef0"),
+             ({"open_pdks_commit": "deadbeef", "lib_sha256": LIB_SHA}, "20261010-072418-0d51889")]
+    opened = track_opens(monkeypatch, {mx.PDK_PINS_JSON})
+    read = mx.pin_reader()
+    assert opened == []
+    shared = [mx.pin_problem(pdk, rid, read) for pdk, rid in cases]
+    assert opened == [mx.PDK_PINS_JSON]
+    standalone = [mx.pin_problem(pdk, rid) for pdk, rid in cases]
+    assert shared == standalone
+    assert [v is None for v in shared] == [True, True, False, False, False]
+    assert "was retired" in shared[2] and all("matches no pin" in v for v in shared[3:])
+    assert opened == [mx.PDK_PINS_JSON] * (1 + len(cases))
+
+
+def test_a_later_reader_reads_the_file_anew(monkeypatch):
+    """The parsed document lives one reader. A pin file replaced after a reader's first read
+    cannot reach the records that reader judges, and a new reader -- a later lint invocation --
+    reads the file again and judges by the replacement."""
+    cur = {"open_pdks_commit": NEW, "lib_sha256": LIB_SHA}
+    rid = "20261020-000000-abcdef0"
+    pins = json.loads(mx.PDK_PINS_JSON.read_text())
+    pins["current"]["open_pdks_commit"], pins["retired"] = "0" * 40, []
+    opened = track_opens(monkeypatch, {mx.PDK_PINS_JSON}, json.dumps(pins).encode())
+    first = mx.pin_reader()
+    assert mx.pin_problem(cur, rid, first) is None
+    assert mx.pin_problem(cur, rid, first) is None
+    assert opened == [mx.PDK_PINS_JSON]
+    assert "matches no pin" in mx.pin_problem(cur, rid, mx.pin_reader())
+    assert opened == [mx.PDK_PINS_JSON, mx.PDK_PINS_JSON]

@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from conftest import track_opens
-from harness import artifact_manifest as am, evidence_lint as lint, evidence_store as es, runner
+from harness import artifact_manifest as am, evidence_lint as lint, evidence_store as es, matrix as mx, runner
 from test_harness import sandbox, stub_klt  # noqa: F401  (fixtures)
 
 REPO = Path(__file__).resolve().parents[2]
@@ -494,6 +494,20 @@ def test_a_record_replaced_after_its_first_read_cannot_supply_the_table(stored, 
     opened = track_opens(monkeypatch, {rec}, replaced.encode())
     assert lint.lint_all(sim) == []
     assert opened == [rec]
+
+
+# ---- one read of the PDK pin file per lint, on demand (#759) -------------------------------------
+
+
+def test_a_lint_of_stored_citations_only_never_opens_the_pdk_pin_file(stored, monkeypatch):
+    """The pin file is read on demand, and only a committed frozen matrix is judged against a
+    pin: a record citing stored evidence is checked by its manifest and table alone, so a tree
+    of nothing but stored citations opens `sim/pdk-pins.json` not once."""
+    sim, _, _ = stored
+    assert not list(sim.glob("*/corners/*"))
+    opened = track_opens(monkeypatch, {mx.PDK_PINS_JSON})
+    assert lint.lint_all(sim) == []
+    assert opened == []
 
 
 # ---- gitignore and repo hygiene ----------------------------------------------------------------

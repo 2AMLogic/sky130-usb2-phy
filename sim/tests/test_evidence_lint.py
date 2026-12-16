@@ -590,3 +590,55 @@ def test_an_input_replaced_after_its_member_read_cannot_supply_the_pass_verdicts
     opened = track_opens(monkeypatch, {path}, json.dumps(d, indent=2, sort_keys=True).encode())
     assert problems(both_matrices, append_only=False) == []
     assert opened == [path]
+
+
+# ---- one read of the PDK pin file per lint (#759) ------------------------------------------------
+
+
+def pin_records(sim=SIM):
+    """`(corner record ids, Monte Carlo record ids)`: the committed records the lint judges
+    against a pin -- every frozen corner matrix and every committed Monte Carlo manifest."""
+    return ({p.parent.name for p in sim.glob("*/corners/*/corners.json")},
+            {p.parent.name for p in sim.glob("*/campaigns/*/evidence.json")})
+
+
+def repinned(commit):
+    """The committed pin document with `commit` as its only pin, as file bytes: a valid document
+    that no committed record's PDK identity matches."""
+    pins = json.loads(mx.PDK_PINS_JSON.read_text())
+    pins["current"]["open_pdks_commit"] = commit
+    pins["retired"] = []
+    return json.dumps(pins, indent=2).encode()
+
+
+NO_PIN = "matches no pin in sim/pdk-pins.json"
+
+
+def test_the_pdk_pin_file_is_read_once_across_both_record_families(monkeypatch):
+    """`lint_all` opens `sim/pdk-pins.json` exactly once, where the pin check of every corner
+    record's frozen matrix and of every Monte Carlo record's PDK identity read and parsed the file
+    for itself: one open per committed record, 53 on the committed tree."""
+    corner, campaigns = pin_records()
+    assert corner and campaigns
+    opened = track_opens(monkeypatch, {mx.PDK_PINS_JSON})
+    assert lint.lint_all(SIM) == []
+    assert opened == [mx.PDK_PINS_JSON]
+
+
+def test_the_cli_judges_one_run_by_one_read_and_the_next_run_by_a_new_one(monkeypatch, capsys):
+    """`main` reads the pin file once per invocation, and every committed record of both families
+    takes that read's decision. The file changes after its first read: read once per record, the
+    first record passed and the other 52 were judged by the replacement and failed their pin
+    checks; read once, the run passes and never sees the replacement. The next invocation in the
+    same process opens the file anew and judges every committed record by the new document."""
+    corner, campaigns = pin_records()
+    assert len(corner | campaigns) > 1
+    opened = track_opens(monkeypatch, {mx.PDK_PINS_JSON}, repinned("0" * 40))
+    code = lint.main(["--no-append-only"])
+    assert opened == [mx.PDK_PINS_JSON]
+    assert code == 0 and "analog evidence lint: OK" in capsys.readouterr().out
+    assert lint.main(["--no-append-only"]) == 1
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith("FAIL ")]
+    assert all(NO_PIN in line for line in lines) and len(lines) == len(corner | campaigns)
+    assert {re.search(r"\d{8}-\d{6}-[0-9a-f]+", line)[0] for line in lines} == corner | campaigns
+    assert opened == [mx.PDK_PINS_JSON, mx.PDK_PINS_JSON]

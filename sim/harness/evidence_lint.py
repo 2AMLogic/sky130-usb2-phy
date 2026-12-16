@@ -18,6 +18,11 @@ the request and the report -- so the verdict judges the bytes the manifest authe
 record is read once: its header check and, for a record citing stored evidence, its Stored
 evidence table check share the one read.
 
+`sim/pdk-pins.json` is read once per invocation (`lint_all`), the first time a committed record
+is judged against a pin: every corner record's frozen matrix and every Monte Carlo record's PDK
+identity are judged through one lazy reader (`matrix.pin_reader`), so a run decides every record
+by the same pin document, and a run that only checks stored citations never opens the file.
+
 Append-only is enforced against an explicit base ref (`--base-ref`, CI passes
 FLOW_LINT_BASE_REF): any added file under records/, netlist-snapshots/ or
 corners/ is fine; a modified, deleted, renamed or type-changed one fails, and
@@ -251,8 +256,14 @@ def check_pass_record(exp_dir: Path, cdir: Path, rid: str, m: dict, matrix: mx.M
     return problems
 
 
-def lint_experiment(exp_dir: Path) -> list[str]:
+def lint_experiment(exp_dir: Path, read_pins: Callable[[], dict] | None = None) -> list[str]:
+    """Problems with one experiment's corner records.
+
+    `read_pins` is the invocation's reader of sim/pdk-pins.json (`mx.pin_reader`), shared with
+    every other experiment of both record families; without one this experiment gets its own.
+    """
     problems: list[str] = []
+    read_pins = read_pins if read_pins is not None else mx.pin_reader()
     records = exp_dir / "records"
     rids = set()
     for rec in sorted(records.glob("*.md")) if records.is_dir() else []:
@@ -299,7 +310,7 @@ def lint_experiment(exp_dir: Path) -> list[str]:
                 matrix_err = exc
                 problems.append(f"{rid}: frozen corners.json is not an approved matrix ({exc})")
             else:
-                bad_pin = mx.pin_problem(frozen.pdk, rid)
+                bad_pin = mx.pin_problem(frozen.pdk, rid, read_pins)
                 if bad_pin:
                     problems.append(f"{rid}: frozen corners.json: {bad_pin}")
         if status == "PASS" and not errs:
@@ -320,8 +331,16 @@ def lint_experiment(exp_dir: Path) -> list[str]:
     return problems
 
 
-def lint_all(sim_dir: Path = mx.SIM_DIR) -> list[str]:
+def lint_all(sim_dir: Path = mx.SIM_DIR, read_pins: Callable[[], dict] | None = None) -> list[str]:
+    """Problems with every experiment under `sim_dir`: the corner records, then the Monte Carlo
+    records.
+
+    One `read_pins` (`mx.pin_reader`) serves the whole invocation -- both record families -- and
+    is read lazily, so a tree with no committed record never opens sim/pdk-pins.json. Without one
+    this invocation makes its own; the next invocation reads the file anew.
+    """
     problems: list[str] = []
+    read_pins = read_pins if read_pins is not None else mx.pin_reader()
     for matrix_id, cfg in mx.APPROVED_MATRICES.items():
         path = sim_dir / cfg["file"]
         if matrix_id != mx.LEGACY_ID and not path.is_file():
@@ -332,10 +351,10 @@ def lint_all(sim_dir: Path = mx.SIM_DIR) -> list[str]:
         except (OSError, ValueError, mx.MatrixError) as exc:
             problems.append(f"{cfg['file']}: {exc}")
     for exp in sorted(p for p in sim_dir.iterdir() if (p / "testbench" / "tb.json").is_file()):
-        problems += [f"{exp.name}: {p}" for p in lint_experiment(exp)]
+        problems += [f"{exp.name}: {p}" for p in lint_experiment(exp, read_pins)]
     from . import mismatch_lint  # experiments with testbench/mc.json (mismatch Monte Carlo)
 
-    return problems + mismatch_lint.lint_all(sim_dir)
+    return problems + mismatch_lint.lint_all(sim_dir, read_pins)
 
 
 def main(argv=None) -> int:
