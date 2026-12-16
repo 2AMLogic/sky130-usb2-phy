@@ -10,6 +10,10 @@ declared replacement, the executed-PDK identity, the pairing hashes in each samp
 the grading of every `klt yield` report (`mismatch.grade`). A PASS record cannot survive any
 of these; a FAIL record must state its problems.
 
+Each committed deck and simulator report is read once: the file-map digest, the klt report's
+netlist hash and the nominal/control skew comparison (decks), and the report's run checks and
+the sample set's derivation pins (reports) all judge the bytes the file map verified.
+
 Campaign and yield completeness is checked against the corners the record *declares it covers*
 (`evidence.json` `corners`), not the full declared matrix, so a `--corner`-scoped run can land
 one corner per record. On the committed-evidence path that declaration is checked against the
@@ -25,10 +29,12 @@ import re
 from pathlib import Path
 
 from . import evidence_lint as el, matrix as mx, mismatch as mm
-from .integrity import check_record_header, load_json, read_text_bytes, sha256_bytes, sha256_file
+from .integrity import (
+    check_record_header, load_json, load_json_bytes, read_text_bytes, sha256_bytes, sha256_file)
 
 REQUIRED_FIELDS = ("Record ID", "Status", "Claim", "Netlist provenance", "Corners run", "Statistical convention",
                    "Monte Carlo", "Result", "Links", "Timestamp / author", "Supersedes")
+CAMPAIGN_INPUTS = (".spice", ".report.json")
 
 
 def check_record(exp_dir: Path, rec: Path) -> list[str]:
@@ -58,8 +64,8 @@ def check_record(exp_dir: Path, rec: Path) -> list[str]:
     cited = re.search(r"evidence\.json sha256 `([0-9a-f]{64})`", fields.get("Links", ""))
     if not cited:
         problems.append(f"{rid}: Links must cite the evidence.json sha256")
-    errs, m, decks = el.check_evidence_dir(cdir, rid, cited.group(1) if cited else None,
-                                           keep=lambda name: name.endswith(".spice"))
+    errs, m, members = el.check_evidence_dir(cdir, rid, cited.group(1) if cited else None,
+                                             keep=lambda name: name.endswith(CAMPAIGN_INPUTS))
     problems += errs
     if m is None or errs:
         return problems
@@ -70,7 +76,7 @@ def check_record(exp_dir: Path, rec: Path) -> list[str]:
     bad_pin = mx.pin_problem(m.get("pdk") or {}, rid)
     if bad_pin:
         problems.append(f"{rid}: {bad_pin}")
-    derived, why = derive(cdir, rid, m, decks)
+    derived, why = derive(cdir, rid, m, members)
     problems += why
     if derived is not None:
         if status == "PASS" and derived:
@@ -255,13 +261,16 @@ def covered_corners(rid: str, m: dict, declared: dict[str, dict]) -> tuple[dict[
     return out, []
 
 
-def derive(cdir: Path, rid: str, m: dict, decks: dict[str, bytes]) -> tuple[list[str] | None, list[str]]:
+def derive(cdir: Path, rid: str, m: dict, members: dict[str, bytes]) -> tuple[list[str] | None, list[str]]:
     """(criteria failures re-derived from the raw files, structural problems with the evidence).
 
-    `decks` is the `.spice` members' bytes as `evidence_lint.check_evidence_dir` read them to verify
-    the file map: the klt report's netlist hash is taken over them and the nominal/control skew
-    comparison decodes them as `read_text()` would, so both judge the deck the file map verified
-    rather than whatever a later open of the deck would hand back."""
+    `members` is the `.spice` and `.report.json` members' bytes as `evidence_lint.check_evidence_dir`
+    read them to verify the file map, so each check judges the file the file map verified rather
+    than whatever a later open of it would hand back: the klt report's netlist hash is taken over
+    the deck bytes and the nominal/control skew comparison decodes them as `read_text()` would; a
+    report is decoded from its bytes for its run checks, and each sample set's derivation pins are
+    compared with the sha256 of those bytes. A declared report the file map verified no bytes of is
+    reported here (the member checks say nothing about a file that is neither listed nor on disk)."""
     bad: list[str] = []
     spec = load_json(cdir / "mc.json", bad, rid)
     if not isinstance(spec, dict) or spec.get("schema") != mm.SCHEMA:
@@ -301,12 +310,17 @@ def derive(cdir: Path, rid: str, m: dict, decks: dict[str, bytes]) -> tuple[list
             bad.append(f"{rid}: {stem}: a Monte Carlo record must come from the batch backend")
         if not str(request["corners"]["process"][0]).endswith("_mm"):
             bad.append(f"{rid}: {stem}: process section {request['corners']['process']} is not a mismatch (`*_mm`) section")
-        raw = decks[f"{stem}.spice"]
+        raw = members[f"{stem}.spice"]
         bodies[(c["receiver"], c["corner"], c["kind"])] = read_text_bytes(raw)
         if not c.get("report"):
             failing.append(f"{stem}: campaign did not complete (no report)")
             continue
-        report = load_json(cdir / f"{stem}.report.json", bad, rid)
+        name = f"{stem}.report.json"
+        report_raw = members.get(name)
+        if report_raw is None:
+            bad.append(f"{rid}: unreadable JSON {name} ({el.missing_file(cdir / name)})")
+            continue
+        report = load_json_bytes(report_raw, name, bad, rid)
         if not isinstance(report, dict):
             continue
         env = report.get("environment") or {}
@@ -356,9 +370,10 @@ def derive(cdir: Path, rid: str, m: dict, decks: dict[str, bytes]) -> tuple[list
         der = samples.get("derivation") or {}
         for key, kind in (("nominal", "nominal"), ("negative_control", "control")):
             src = (der.get(key) or {}).get("content_hash")
-            rep = cdir / f"{mm.campaign_stem(r, cn, kind)}.report.json"
-            if rep.is_file() and src != f"sha256:{sha256_file(rep)}":
-                bad.append(f"{rid}: {y['samples']}: {key} hash does not pin {rep.name}")
+            name = f"{mm.campaign_stem(r, cn, kind)}.report.json"
+            report_raw = members.get(name)
+            if report_raw is not None and src != f"sha256:{sha256_bytes(report_raw)}":
+                bad.append(f"{rid}: {y['samples']}: {key} hash does not pin {name}")
         if yld.get("status") != y.get("yield_status"):
             bad.append(f"{rid}: {y['yield']}: status {yld.get('status')!r} != evidence.json {y.get('yield_status')!r}")
         digest, probs = mm.grade(rcv, yld)
