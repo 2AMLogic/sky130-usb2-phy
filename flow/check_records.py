@@ -69,6 +69,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 FLOW_DIR = REPO_ROOT / "flow"
 
+sys.path.insert(0, str(FLOW_DIR))
+from record_projections import supply_net_correspondence  # noqa: E402  (path set above on purpose)
+
 # The append-only base-ref rule has one implementation for every evidence tree
 # in this repo (issue #276); `sim/harness/` is where this repo keeps the shared
 # evidence machinery, as scripts/check_artifact_manifests.py does too.
@@ -2368,18 +2371,7 @@ def _check_analog_curated_lvs_supply(
             f"{name}: stages.lvs_curated.power_connectivity is {power!r} but "
             f"lvs-curated-report.json says {expected_power!r}",
         )
-    expected_corr = sorted(
-        (
-            {
-                "layout": row.get("layout"),
-                "reference": row.get("reference"),
-                "pin": bool(row.get("pin")),
-            }
-            for row in (report.get("net_correspondence") or [])
-            if row.get("layout") in supply_nets or row.get("reference") in supply_nets
-        ),
-        key=lambda r: (str(r["layout"]), str(r["reference"])),
-    )
+    expected_corr = supply_net_correspondence(report, supply_nets)
     if lvs_cur.get("supply_net_correspondence") != expected_corr or len(expected_corr) < len(supply_nets):
         findings.add(
             tag,

@@ -2493,6 +2493,73 @@ def test_analog_substrate_isolation_and_curated_lvs_fields_must_match_envelopes(
 
 
 @pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda m: m["stages"]["lvs_curated"].pop("supply_net_correspondence"),
+        lambda m: m["stages"]["lvs_curated"].update(supply_net_correspondence=None),
+        lambda m: m["stages"]["lvs_curated"].update(supply_net_correspondence=[]),
+        lambda m: m["stages"]["lvs_curated"]["supply_net_correspondence"].reverse(),
+        lambda m: m["stages"]["lvs_curated"]["supply_net_correspondence"][0].update(pin=False),
+        lambda m: m["stages"]["lvs_curated"]["supply_net_correspondence"][0].update(reference="VSS"),
+        lambda m: m["stages"]["lvs_curated"]["supply_net_correspondence"].pop(0),
+        lambda m: m["stages"]["lvs_curated"]["supply_net_correspondence"].append(
+            {"layout": "VPU", "reference": "VPU", "pin": True}
+        ),
+    ],
+)
+def test_analog_curated_lvs_supply_correspondence_diagnostic_names_both_sides(
+    analog_sandbox: Path, mutate
+):
+    """A missing or changed correspondence is reported as the one diagnostic:
+    the recorded rows, then the rows the frozen curated LVS report projects to
+    (which are the committed record's own rows, since it lints clean)."""
+    path = sorted((analog_sandbox / ANALOG_EXPERIMENT / "records").glob("*.md"))[-1]
+    meta = read_meta(path)
+    expected = copy.deepcopy(meta["stages"]["lvs_curated"]["supply_net_correspondence"])
+    assert len(expected) == 2
+    mutate(meta)
+    recorded = meta["stages"]["lvs_curated"].get("supply_net_correspondence")
+
+    findings = mutate_analog(analog_sandbox, mutate)
+
+    assert findings_msg(findings, "analog-layout") == [
+        f"{path.name}: stages.lvs_curated.supply_net_correspondence is "
+        f"{recorded!r}, expected {expected!r}"
+    ]
+
+
+def test_analog_lint_takes_its_expected_correspondence_from_the_shared_projection(
+    analog_sandbox: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """The lint projects the frozen curated LVS report it read itself, with the
+    record's own ERC supply names, through the one shared projection the writer
+    records with (issue #748)."""
+    path = sorted((analog_sandbox / ANALOG_EXPERIMENT / "records").glob("*.md"))[-1]
+    meta = read_meta(path)
+    recorded = copy.deepcopy(meta["stages"]["lvs_curated"]["supply_net_correspondence"])
+    frozen_path = check_records.REPO_ROOT / check_records.artifact_entry(
+        meta, "lvs-curated-report.json"
+    )["path"]
+    frozen = json.loads(frozen_path.read_text(encoding="utf-8"))
+    projected = [{"layout": "VDD", "reference": "VSS", "pin": False}]
+    calls: list[tuple[dict, object]] = []
+
+    def spy(report: dict, supply_nets):
+        calls.append((report, supply_nets))
+        return projected
+
+    monkeypatch.setattr(check_records, "supply_net_correspondence", spy)
+    findings = check_records.Findings()
+    check_records.check_analog_layout(meta, path, findings, superseded=set())
+
+    assert calls == [(frozen, set(meta["stages"]["erc"]["supply_islands"]))]
+    assert findings_msg(findings, "analog-layout") == [
+        f"{path.name}: stages.lvs_curated.supply_net_correspondence is "
+        f"{recorded!r}, expected {projected!r}"
+    ]
+
+
+@pytest.mark.parametrize(
     "mutate,expected",
     [
         (

@@ -27,6 +27,7 @@ sys.path.insert(0, str(FLOW_DIR))
 sys.path.insert(0, str(ANALOG_DIR))
 
 import check_records
+import record_projections
 import run_checks_common
 
 LEAVES = (
@@ -317,6 +318,50 @@ def test_all_leaves_match_committed_record_metadata_and_native_lvs_request(
         ).read_bytes()
         assert captured["native_lvs_ref_bytes"] == committed_ref
         assert (cfg.here / "lvs-reference.spice").read_bytes() == committed_ref
+
+
+@pytest.mark.parametrize("leaf", LEAVES)
+def test_committed_supply_correspondence_is_the_shared_projection_of_the_frozen_report(leaf: str):
+    """The rows each stored record carries are the projection of its frozen
+    curated LVS report, from the leaf's configured supply pair and from the
+    recorded ERC supply names alike: each supply paired with itself, as a pin."""
+    _, committed_meta, artifacts_dir = _latest_committed_record(leaf)
+    report = json.loads((artifacts_dir / "lvs-curated-report.json").read_text(encoding="utf-8"))
+    cfg = _load_leaf_module(leaf).CONFIG
+    expected = [{"layout": net, "reference": net, "pin": True} for net in cfg.supply_nets]
+
+    assert record_projections.supply_net_correspondence(report, cfg.supply_nets) == expected
+    assert record_projections.supply_net_correspondence(
+        report, set(committed_meta["stages"]["erc"]["supply_islands"])
+    ) == expected
+    assert committed_meta["stages"]["lvs_curated"]["supply_net_correspondence"] == expected
+
+
+def test_writer_records_the_shared_projection_with_the_leaf_s_own_supplies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """`build_meta` projects the run's curated LVS report, with the leaf's
+    configured supply pair, through the one shared projection the lint expects
+    (issue #748)."""
+    _scratch_root, fake_pdk, _, cfg, frozen_reports = _prepare_scratch_leaf(
+        tmp_path, "dplus_pullup", monkeypatch
+    )
+    reports = {stage: json.loads(text) for stage, text in frozen_reports.items()}
+    projected = [{"layout": "VPU", "reference": "VSS", "pin": False}]
+    calls: list[tuple[dict, object]] = []
+
+    def spy(report: dict, supply_nets):
+        calls.append((report, supply_nets))
+        return projected
+
+    monkeypatch.setattr(run_checks_common, "supply_net_correspondence", spy)
+    meta = run_checks_common.build_meta(
+        cfg, reports, str(fake_pdk), "20261213-000000-338f1e9-dplus_pullup", None
+    )
+
+    assert cfg.supply_nets == ("VPU", "VSS")
+    assert calls == [(reports["lvs_curated"], ("VPU", "VSS"))]
+    assert meta["stages"]["lvs_curated"]["supply_net_correspondence"] == projected
 
 
 def test_live_isolation_layer_measurements_match_committed_records():
