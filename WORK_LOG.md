@@ -11,6 +11,11 @@ by the Guide triage agent. Newest entries first.
 
 ## Entries
 
+### 2026-12-16
+
+- **PR #747**: fix: judge corner evidence JSON from the bytes the file map hashed
+- **Issue #745** (closed): Reuse hashed corner evidence JSON when linting committed records
+
 ### 2026-12-15
 
 - **PR #744**: perf: split tracked paths once across artifact duplicate scans
@@ -574,8 +579,3 @@ by the Guide triage agent. Newest entries first.
 - **Issue #165** (closed): Re-pin the signoff grader to klayout-tools 0.7.0 and cite T1 items 1 (digital), 9 and 10 with artifact-anchored envelopes
 - **Issue #164** (closed): Fix the combinational loop in rtl/usb_rx_cdc.v (wr_en depends on itself through full) and re-synthesize usb_utmi_top
 
-### 2026-10-16
-
-- **PR #162**: sim: record driver-signal-quality 225-point resistor-sets run via sharded batch jobs
-- **Issue #135** (closed): sim: resistor-set (sheet-resistance) sweep for the driver (series resistor, bias, MIM caps)
-- **PR #157**: Bump Repo Skills 0.24.1 -> 0.24.3
