@@ -251,6 +251,10 @@ def test_bench_configs_cover_five_distinct_leaves():
     assert cfg_of("se-receiver-dp-pex").grade_extracted is cfg_of("se-receiver-dm-pex").grade_extracted
     assert cfg_of("dplus-pullup-pex").grade_extracted is not cfg_of("se-receiver-dp-pex").grade_extracted
     assert all((p.grade_extracted is None) == (p.summarize is None) for p in benches)
+    # only the driver's two benches extract with the resistance graph: its pad leads are
+    # the wide, short contacted heads the legacy per-fragment series sum over-charges
+    assert {p.bench + p.suffix for p in benches if p.resistance_graph} == {
+        "diff-driver-pex-static", "diff-driver-pex-sq"}
 
 
 @pytest.mark.parametrize("bench", list(ENTRY))
@@ -281,6 +285,7 @@ def test_matching_leg_grades_and_freezes_under_the_own_bench(tmp_path, monkeypat
     # own layout and own request, never a sibling leaf's
     cmd = calls[-1]
     assert cmd[2:4] == [str(cfg.gds(scratch)), str(cfg.tb(scratch))]
+    assert ("--resistance-graph" in cmd) == cfg.resistance_graph
     assert (stage / "extracted-netlist.spice").read_bytes() == EXTRACTED
     assert cmd[cmd.index("--top"):cmd.index("--top") + 2] == ["--top", cfg.leaf]
     joined = " ".join(cmd)
@@ -978,6 +983,7 @@ def test_dry_run_is_a_pre_flight_without_extraction(tmp_path, monkeypatch, capsy
     assert rc == 0
     cmd = calls[-1]
     assert "--dry-run" in cmd and "-o" not in cmd and "--envelope-out" not in cmd
+    assert ("--resistance-graph" in cmd) == cfg.resistance_graph
     assert str(cfg.gds(scratch)) in cmd and cmd[cmd.index("--top") + 1] == cfg.leaf
     assert (tmp_path / "work" / f"dry-run{cfg.suffix}" / "dry-run-stdout.json").is_file()
     assert "dry-run: status=accepted" in capsys.readouterr().out

@@ -40,6 +40,10 @@ leg is expected to fail) a nonzero `klt pex` exit and a fail/error envelope stat
 retained and staged, and the equivalence verdict covers the schematic leg alone, so
 exit 0 keeps its meaning.
 
+For a bench with `resistance_graph` (the differential driver) the `klt pex` call adds
+`--resistance-graph`, and the extracted leg simulates the graph-solved lumped R of
+every two-terminal net the graph solves in place of the legacy per-fragment series sum.
+
 Exit codes: 0, the schematic leg is equivalent; 2, the inputs could not be staged,
 changed during the run, or klt pex refused or failed (its stdout/stderr kept under
 the stage dir);
@@ -106,6 +110,12 @@ class Bench:
     # extracted leg. Retain that envelope, and judge only the schematic leg (the
     # envelope-status row is skipped); every other bench keeps both checks.
     check_nonzero_envelope: bool = False
+    # Pass `--resistance-graph`: klt pex then writes each two-terminal net's
+    # graph-solved `selected_resistance_ohm` as its lumped R instead of the legacy
+    # per-fragment series sum, which charges a wide, short contacted device head
+    # along its long axis. The driver's pad leads (DP, DM: one device face, one
+    # promoted pin) are that shape; a net the graph does not solve keeps the legacy value.
+    resistance_graph: bool = False
 
     @property
     def suffix(self) -> str:
@@ -213,6 +223,8 @@ def pex_cmd(cfg: Bench, request: Path, stage: Path, backend: str, wait: int, dry
     cmd = ["klt", "pex", str(cfg.gds(repo)), str(request),
            "--top", cfg.leaf, "--pdk", "sky130A", "--deck", "sky130",
            "--backend", backend]
+    if cfg.resistance_graph:
+        cmd.append("--resistance-graph")
     if backend == "batch":
         cmd += ["--wait-for-capacity", str(wait)]
     if dry_run:
