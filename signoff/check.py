@@ -1059,6 +1059,7 @@ def check_item2_digital(
     root: Path | None = None,
     records: dict[str, tuple[str, dict]] | None = None,
     digests: dict[Path, str] | None = None,
+    wrote: dict[str, str | None] | ValueError | None = None,
 ) -> bool:
     """The item-2 digital stream attestation still binds the tree.
 
@@ -1080,11 +1081,14 @@ def check_item2_digital(
     re-attested from a fresh regeneration. `records` is a gate run's shared
     `_latest_nominal_records` scan; a standalone call scans `root` itself.
     `digests` is a gate run's shared memo of artifact digests; a standalone
-    call observes its own.
+    call observes its own. `wrote` is the same run's one projection of that
+    scan's physical record (``_physical_artifacts``); a standalone call
+    projects the record itself.
     """
     root = root or REPO_ROOT
     records = records if records is not None else _latest_nominal_records(root)
     digests = digests if digests is not None else {}
+    wrote = wrote if wrote is not None else _physical_artifacts(records)
     inventory_rel, envelope_rel = ITEM2_DIGITAL
     refresh = (
         f"     With klt {GRADER_PACKAGE_VERSION} on PATH, re-attest after re-running "
@@ -1197,15 +1201,14 @@ def check_item2_digital(
         )
         bad = True
     else:
-        latest, meta = found
-        recorded = {
-            entry.get("path"): entry.get("content_hash")
-            for entry in (meta.get("provenance") or {}).get("artifacts") or []
-        }
-        if recorded.get(ITEM2_DIGITAL_STREAM) != stream_hash:
+        latest, _meta = found
+        if isinstance(wrote, ValueError):
+            fail(f"{envelope_rel}: {wrote}")
+            bad = True
+        elif wrote.get(ITEM2_DIGITAL_STREAM) != stream_hash:
             fail(
                 f"{envelope_rel}: {ITEM2_DIGITAL_STREAM} is not the stream "
-                f"{latest} wrote (recorded {recorded.get(ITEM2_DIGITAL_STREAM)}). "
+                f"{latest} wrote (recorded {wrote.get(ITEM2_DIGITAL_STREAM)}). "
                 "A new run replaces the stream; re-attest from a fresh regeneration."
             )
             bad = True
@@ -1268,6 +1271,7 @@ def check_digital_native(
     root: Path | None = None,
     records: dict[str, tuple[str, dict]] | None = None,
     digests: dict[Path, str] | None = None,
+    wrote: dict[str, str | None] | ValueError | None = None,
 ) -> bool:
     """The digital item 3, 4 and 11 citations still bind the committed tree.
 
@@ -1283,22 +1287,24 @@ def check_digital_native(
     bytes. Item 5 (digital) may be cited only when the record's corner set is
     eligible. `records` is a gate run's shared `_latest_nominal_records` scan;
     a standalone call scans `root` itself. `digests` is a gate run's shared
-    memo of artifact digests; a standalone call observes its own.
+    memo of artifact digests; a standalone call observes its own. `wrote` is
+    the same run's one projection of that scan's physical record
+    (``_physical_artifacts``); a standalone call projects the record itself.
     """
     root = root or REPO_ROOT
     records = records if records is not None else _latest_nominal_records(root)
     digests = digests if digests is not None else {}
+    wrote = wrote if wrote is not None else _physical_artifacts(records)
     evidence = manifest["evidence"]
     bad = False
     found = records.get(ITEM2_RECORD_KIND)
     if found is None:
         fail(f"digital citations: no {ITEM2_RECORD_KIND} record of {ITEM2_NOMINAL_CORNER} under {ITEM2_RECORDS}")
         return False
+    if isinstance(wrote, ValueError):
+        fail(f"digital citations: {wrote}")
+        return False
     latest, meta = found
-    recorded = {
-        entry.get("path"): entry.get("content_hash")
-        for entry in (meta.get("provenance") or {}).get("artifacts") or []
-    }
     expected = {kind: f"{DIGITAL_DIR}/{latest}/{name}" for kind, name in DIGITAL_KINDS.items()}
     expected["erc"] = DIGITAL_ERC
     citations: dict[str, list[tuple[str, dict]]] = {}
@@ -1334,10 +1340,10 @@ def check_digital_native(
             fail(f"{rel}: unreadable ({exc})")
             bad = True
             continue
-        if recorded.get(rel) != "sha256:" + hashlib.sha256(data).hexdigest():
+        if wrote.get(rel) != "sha256:" + hashlib.sha256(data).hexdigest():
             fail(
                 f"{rel} is not the envelope {latest} wrote (record lists "
-                f"{recorded.get(rel)}); cite the latest record's own output"
+                f"{wrote.get(rel)}); cite the latest record's own output"
             )
             bad = True
             continue
@@ -1437,6 +1443,42 @@ def _latest_nominal_records(root: Path) -> dict[str, tuple[str, dict]]:
     return latest
 
 
+def _physical_artifacts(
+    records: dict[str, tuple[str, dict]],
+) -> dict[str, str | None] | ValueError | None:
+    """The latest physical record's `provenance.artifacts` by exact path, projected once per gate run.
+
+    Item 2, the native digital citations and item 7 each bind to the run the
+    latest `physical` record of the nominal corner names, and each compares
+    a committed file against the digest that record lists for its exact path
+    (issue #762). One traversal of the artifact list builds the lookup all
+    three consult, so the record's rows are read by one rule: the key is the
+    row's `path` as written, and a path listed twice keeps the digest of its
+    last row. A row that is not an object carries no path to key, so the
+    record cannot be read for any file the run wrote: the lookup is then the
+    diagnostic that says so, kept as the error for each check to report in
+    its own words rather than an exception out of the gate. None when the
+    scan selected no physical record; each check keeps its own
+    missing-record diagnostic. Item 7's own reports are selected from the
+    post-layout record by suffix and first match (``_item7_artifact``),
+    not through this lookup. Nothing is kept between invocations, so a
+    record replaced since the last run is projected anew by the next.
+    """
+    found = records.get(ITEM2_RECORD_KIND)
+    if found is None:
+        return None
+    latest, meta = found
+    wrote: dict[str, str | None] = {}
+    for index, entry in enumerate((meta.get("provenance") or {}).get("artifacts") or []):
+        if not isinstance(entry, dict):
+            return ValueError(
+                f"{ITEM2_RECORD_KIND} record {latest}: provenance.artifacts[{index}] "
+                f"is not an object ({entry!r})"
+            )
+        wrote[entry.get("path")] = entry.get("content_hash")
+    return wrote
+
+
 def _item7_artifact(meta: dict, name: str, bad: list) -> dict | None:
     """The first row of a record's provenance.artifacts whose path ends in `name`, or None.
 
@@ -1497,6 +1539,7 @@ def check_item7_digital(
     root: Path | None = None,
     records: dict[str, tuple[str, dict]] | None = None,
     digests: dict[Path, str] | None = None,
+    wrote: dict[str, str | None] | ValueError | None = None,
 ) -> bool:
     """The digital item 7 citation still binds the committed tree (issue #209).
 
@@ -1513,6 +1556,10 @@ def check_item7_digital(
     record wrote. `records` is a gate run's shared `_latest_nominal_records`
     scan; a standalone call scans `root` itself. `digests` is a gate run's
     shared memo of artifact digests; a standalone call observes its own.
+    `wrote` is the same run's one projection of that scan's physical record
+    (``_physical_artifacts``); a standalone call projects the record itself.
+    The post-layout record's own reports are still selected from that record
+    by suffix and first match (``_item7_artifact``).
     """
     root = root or REPO_ROOT
     refresh = (
@@ -1526,6 +1573,7 @@ def check_item7_digital(
         return True  # uncited is an honest statement, not rot
     records = records if records is not None else _latest_nominal_records(root)
     digests = digests if digests is not None else {}
+    wrote = wrote if wrote is not None else _physical_artifacts(records)
     bad: list[str] = []
     found = records.get(ITEM7_RECORD_KIND)
     if found is None:
@@ -1636,8 +1684,9 @@ def check_item7_digital(
     physical = records.get(ITEM2_RECORD_KIND)
     if physical is None:
         bad.append(f"no {ITEM2_RECORD_KIND} record of {ITEM7_NOMINAL_CORNER} names the layout's producing run")
+    elif isinstance(wrote, ValueError):
+        bad.append(str(wrote))
     else:
-        wrote = {e.get("path"): e.get("content_hash") for e in (physical[1].get("provenance") or {}).get("artifacts") or [] if isinstance(e, dict)}
         inputs = {e.get("path"): e.get("content_hash") for e in (meta.get("provenance") or {}).get("inputs") or [] if isinstance(e, dict)}
         for path in (DIGITAL_STREAM, ITEM7_DEF, DIGITAL_ASBUILT):
             if inputs.get(path) != wrote.get(path):
@@ -2529,12 +2578,14 @@ def run_rehash_checks(manifest: dict) -> bool:
     into checking different things. The nominal UTMI records are scanned once
     up front and the selection is handed to the three digital checks that bind
     to a producing run, so within one invocation they all judge the same
-    records (issue #624). One memo of observed digests lets the relevant
-    checks share one read of each routed GDS, as-built netlist and synthesis
-    netlist (issues #639, #670), specification source (issue #648), analog
-    leaf GDS (issue #663), and SPICE reference netlist (issue #670). Each check
-    compares that digest against its own recorded pin. Each anchored inventory
-    is also read once.
+    records (issue #624); the selected physical record's artifact rows are
+    projected once into the lookup those three consult (issue #762), so they
+    all read that record by one rule. One memo of observed digests lets the
+    relevant checks share one read of each routed GDS, as-built netlist and
+    synthesis netlist (issues #639, #670), specification source (issue #648),
+    analog leaf GDS (issue #663), and SPICE reference netlist (issue #670).
+    Each check compares that digest against its own recorded pin. Each
+    anchored inventory is also read once.
     The envelope check hashes those bytes and the member check parses them
     (issue #657). The item-6 digital statement is read and parsed once too:
     the envelope check decides whether it is generic and the item-6 binding
@@ -2545,6 +2596,7 @@ def run_rehash_checks(manifest: dict) -> bool:
     reads the records and files afresh.
     """
     records = _latest_nominal_records(REPO_ROOT)
+    wrote = _physical_artifacts(records)
     inventories = _read_anchored_inventories(REPO_ROOT)
     statement = _read_item6_statement(REPO_ROOT)
     digests: dict[Path, str] = {}
@@ -2554,9 +2606,9 @@ def run_rehash_checks(manifest: dict) -> bool:
     ok = check_item6_analog(manifest, digests=digests) and ok
     ok = check_item5_analog(manifest, digests=digests) and ok
     ok = check_attested(manifest, digests=digests) and ok
-    ok = check_item2_digital(manifest, records=records, digests=digests) and ok
-    ok = check_digital_native(manifest, records=records, digests=digests) and ok
-    ok = check_item7_digital(manifest, records=records, digests=digests) and ok
+    ok = check_item2_digital(manifest, records=records, digests=digests, wrote=wrote) and ok
+    ok = check_digital_native(manifest, records=records, digests=digests, wrote=wrote) and ok
+    ok = check_item7_digital(manifest, records=records, digests=digests, wrote=wrote) and ok
     ok = check_native_citations(manifest, digests=digests) and ok
     return ok
 
