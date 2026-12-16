@@ -525,3 +525,16 @@ def test_a_record_replaced_after_its_first_read_cannot_supply_the_table(corner_s
     opened = track_opens(monkeypatch, {rec}, (head + "\n".join(es.stored_table(other)) + "\n" + rest).encode())
     assert ml.lint_experiment(exp) == []
     assert opened == [rec]
+
+
+# ---- one read of the PDK pin file per lint, on demand (#759) -------------------------------------
+
+
+def test_a_stored_record_never_opens_the_pdk_pin_file(corner_scoped, monkeypatch):
+    """Only a committed campaign is judged against a pin: a Monte Carlo record citing stored
+    evidence is checked by its manifest, table and declared coverage alone, so the invocation's
+    reader of `sim/pdk-pins.json` is never asked (#759)."""
+    exp, _ = corner_scoped
+    opened = track_opens(monkeypatch, {mx.PDK_PINS_JSON})
+    assert ml.lint_experiment(exp) == []
+    assert opened == []

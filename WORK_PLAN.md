@@ -6,12 +6,12 @@ machine-generated and is overwritten wholesale on each update; nothing
 outside the markers is touched by automation.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-16T02:15:15Z (snapshot; compare against live labels)_
+_Generated: 2026-12-16T06:26:41Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
 
-- **#598**: chore(loom): resync installed Loom to v0.20.136 *(held: champion merge-risk hold)*
+_None._
 
 ## Very Important
 
@@ -42,19 +42,20 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-- **#745**: Reuse hashed corner evidence JSON when linting committed records
+- **#759**: Read the PDK pins once during simulation evidence lint
+- **#761**: Use one read of the corner matrix and DRC coverage in flow lint
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-_None._
+- **#763**: fix: read the PDK pin file once per simulation evidence lint
 
 ## Approved (Awaiting Merge)
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides).
 
-- **#598**: chore(loom): resync installed Loom to v0.20.136 *(held: champion merge-risk hold)*
+_None._
 
 ## Proposed
 
@@ -63,10 +64,12 @@ Issues carrying `loom:curated`.
 - **#394**: Merge queue: add the merge_group trigger and adapt the PR-metadata gates *(curated)* *(held)*
 - **#404**: T1 item 7 (analog): klt pex report for the differential_driver leaf, then cite all five leaf reports as 7.analog *(curated)* *(held)*
 - **#557**: Real UTMI top: close the ss_n40C_1v60 hold violation (and give clk_utmi a P&R clock tree) *(curated)* *(held)*
+- **#673**: Use the Links citation once when linting stored corner records *(curated)* *(held)*
 
 ## Proposed (Architect / Hermit)
 
 - **#673**: Use the Links citation once when linting stored corner records *(hermit)* *(held)*
+- **#762**: Reuse the nominal UTMI physical record's artifact lookup across signoff checks *(hermit)*
 
 ## Epics
 
@@ -76,15 +79,15 @@ Issues carrying `loom:curated`.
 
 | Bucket | Count |
 |------|-------|
-| Operator merge-risk holds | 1 |
+| Operator merge-risk holds | 0 |
 | Very important | 1 |
 | Important | 2 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 1 |
+| In Progress (`loom:building`) | 2 |
 | Held, no other bucket | 3 |
-| PRs awaiting review | 0 |
-| Approved PRs awaiting merge | 1 |
-| Curated | 3 |
-| Architect / Hermit proposals | 1 |
+| PRs awaiting review | 1 |
+| Approved PRs awaiting merge | 0 |
+| Curated | 4 |
+| Architect / Hermit proposals | 2 |
 | Active epics | 1 |
 <!-- guide:plan-body:end -->
