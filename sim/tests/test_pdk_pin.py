@@ -49,15 +49,17 @@ def test_both_pin_files_name_the_ciel_revision():
 
 def test_ciel_is_searched_and_volare_is_not(home):
     fake_tree(home / ".volare", OLD)
-    assert runner.find_pdk_dir("sky130A") is None
+    assert pdk_pin.search_tree("sky130A", pdk_pin.ngspice_tree) is None
     ciel = fake_tree(home / ".ciel", NEW)
-    assert runner.find_pdk_dir("sky130A") == ciel
+    _, tree = pdk_pin.search_tree("sky130A", pdk_pin.ngspice_tree)
+    assert tree == ciel
 
 
 def test_ciel_wins_over_a_stray_volare_tree(home):
     fake_tree(home / ".volare", OLD)
     ciel = fake_tree(home / ".ciel", NEW)
-    assert runner.find_pdk_dir("sky130A") == ciel
+    _, tree = pdk_pin.search_tree("sky130A", pdk_pin.ngspice_tree)
+    assert tree == ciel
 
 
 def test_explicit_pdk_root_is_searched_first_and_still_checked(home, tmp_path, monkeypatch):
@@ -65,7 +67,8 @@ def test_explicit_pdk_root_is_searched_first_and_still_checked(home, tmp_path, m
     stale = tmp_path / "stale"
     fake_tree(stale, OLD)
     monkeypatch.setenv("PDK_ROOT", str(stale))
-    assert runner.find_pdk_dir("sky130A") == stale / "sky130A"
+    _, tree = pdk_pin.search_tree("sky130A", pdk_pin.ngspice_tree)
+    assert tree == stale / "sky130A"
     with pytest.raises(runner.RunError) as exc:
         runner.check_env(LEGACY)
     assert OLD in str(exc.value) and NEW in str(exc.value)
@@ -73,7 +76,7 @@ def test_explicit_pdk_root_is_searched_first_and_still_checked(home, tmp_path, m
 
 def test_missing_sources_is_unknown_not_a_match(home):
     pdk = fake_tree(home / ".ciel", None)
-    assert runner.pdk_open_pdks_commit(pdk) == "unknown"
+    assert pdk_pin.open_pdks_commit(pdk) == "unknown"
     with pytest.raises(runner.RunError) as exc:
         runner.check_env(LEGACY)
     assert "unknown" in str(exc.value) and NEW in str(exc.value)

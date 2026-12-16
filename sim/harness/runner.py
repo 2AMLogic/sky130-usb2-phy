@@ -29,17 +29,6 @@ class RunError(RuntimeError):
     pass
 
 
-def find_pdk_dir(name: str) -> Path | None:
-    """The installed `<name>` tree with an ngspice library dir, or None (shared search: `pdk_pin`)."""
-    hit = pdk_pin.search_tree(name, pdk_pin.ngspice_tree)
-    return hit[1] if hit else None
-
-
-def pdk_open_pdks_commit(pdk: Path) -> str:
-    """The open_pdks revision in the tree's `SOURCES` file, or "unknown" (shared parse: `pdk_pin`)."""
-    return pdk_pin.open_pdks_commit(pdk)
-
-
 def lib_section_includes(lib_path: Path) -> dict[str, list[str]]:
     """`.lib <section>` -> the `.include` targets between it and its `.endl`.
 
