@@ -3500,6 +3500,14 @@ def _write_item7_envelope(root: Path, rel: str, envelope: dict, check) -> None:
     (root / "signoff" / "block-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
 
+def _write_item7_record(record: Path, meta: dict) -> None:
+    """Rewrite a record's `<!-- record-meta -->` block from an edited `meta`."""
+    text = record.read_text()
+    start = text.index("<!-- record-meta") + len("<!-- record-meta")
+    end = text.index("-->", start)
+    record.write_text(text[:start] + "\n" + json.dumps(meta, indent=2) + "\n" + text[end:])
+
+
 def test_item7_digital_passes_on_the_real_tree(tree):
     """The digital partition of item 7 cites the cited run of the latest
     postlayout-verification record: a passing, SDF-annotated regression whose
@@ -3607,6 +3615,40 @@ def test_an_edited_item7_envelope_the_record_does_not_list_fails(tree, capsys):
     assert "is not the envelope the record lists" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("row", [None, "a string", ["a", "list"], 0])
+def test_an_item7_record_with_a_non_object_row_before_its_report_fails_on_a_diagnostic(tree, capsys, row):
+    """The path and the expected digest of a report come off one traversal of
+    the record's artifact list, so a row that is not an object ahead of the
+    report fails the record with a diagnostic instead of a second lookup
+    raising out of the gate."""
+    check, root = tree
+    rel = _item7_envelope_rel(check, root)
+    record = root / check.ITEM7_RECORDS / f"{Path(rel).parent.name}.md"
+    meta = check._record_meta(record)
+    meta["provenance"]["artifacts"].insert(0, row)
+    _write_item7_record(record, meta)
+    assert not check.check_item7_digital(manifest_for(check))
+    err = capsys.readouterr().err
+    assert f"{check.ITEM7_DIGITAL_KEY}: provenance.artifacts[0] is not an object ({row!r})" in err
+
+
+@pytest.mark.parametrize("digest", ["sha256:" + "0" * 64, None])
+def test_an_item7_report_row_listed_first_binds_the_digest_a_later_row_would_pass(tree, capsys, digest):
+    """The first row naming the report is the one the file is held to: a
+    duplicate ahead of the genuine row with a wrong or missing digest is
+    rejected, and the diagnostic names that first row's digest."""
+    check, root = tree
+    rel = _item7_envelope_rel(check, root)
+    record = root / check.ITEM7_RECORDS / f"{Path(rel).parent.name}.md"
+    meta = check._record_meta(record)
+    duplicate = {"path": rel} if digest is None else {"path": rel, "content_hash": digest}
+    meta["provenance"]["artifacts"].insert(0, duplicate)
+    _write_item7_record(record, meta)
+    capsys.readouterr()
+    assert not check.check_item7_digital(manifest_for(check))
+    assert f"is not the envelope the record lists ({digest})" in capsys.readouterr().err
+
+
 # _item7_envelope opens each committed report once and takes both the digest it
 # verifies and the JSON it returns off that one buffer. Every open in check.py
 # -- read_text, read_bytes, sha256_file -- goes through Path.open, so that is
@@ -3693,7 +3735,7 @@ def test_an_item7_bad_pin_is_diagnosed_against_the_report_the_loader_verified(tr
     start = text.index("<!-- record-meta") + len("<!-- record-meta")
     end = text.index("-->", start)
     record.write_text(text[:start] + "\n" + json.dumps(meta, indent=2) + "\n" + text[end:])
-    assert check._item7_artifact(check._record_meta(record), check.ITEM7_ENVELOPE) == moved
+    assert check._item7_artifact(check._record_meta(record), check.ITEM7_ENVELOPE, [])["path"] == moved
     manifest = manifest_for(check)
     manifest["evidence"][check.ITEM7_DIGITAL_KEY]["content_hash"] = check.sha256_file(root / moved)
     (root / "signoff" / "block-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
