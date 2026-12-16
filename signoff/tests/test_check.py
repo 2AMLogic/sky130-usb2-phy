@@ -3500,7 +3500,7 @@ def _write_item7_envelope(root: Path, rel: str, envelope: dict, check) -> None:
     (root / "signoff" / "block-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
 
-def _write_item7_record(record: Path, meta: dict) -> None:
+def _write_record(record: Path, meta: dict) -> None:
     """Rewrite a record's `<!-- record-meta -->` block from an edited `meta`."""
     text = record.read_text()
     start = text.index("<!-- record-meta") + len("<!-- record-meta")
@@ -3626,7 +3626,7 @@ def test_an_item7_record_with_a_non_object_row_before_its_report_fails_on_a_diag
     record = root / check.ITEM7_RECORDS / f"{Path(rel).parent.name}.md"
     meta = check._record_meta(record)
     meta["provenance"]["artifacts"].insert(0, row)
-    _write_item7_record(record, meta)
+    _write_record(record, meta)
     assert not check.check_item7_digital(manifest_for(check))
     err = capsys.readouterr().err
     assert f"{check.ITEM7_DIGITAL_KEY}: provenance.artifacts[0] is not an object ({row!r})" in err
@@ -3643,7 +3643,7 @@ def test_an_item7_report_row_listed_first_binds_the_digest_a_later_row_would_pas
     meta = check._record_meta(record)
     duplicate = {"path": rel} if digest is None else {"path": rel, "content_hash": digest}
     meta["provenance"]["artifacts"].insert(0, duplicate)
-    _write_item7_record(record, meta)
+    _write_record(record, meta)
     capsys.readouterr()
     assert not check.check_item7_digital(manifest_for(check))
     assert f"is not the envelope the record lists ({digest})" in capsys.readouterr().err
@@ -3957,6 +3957,232 @@ def test_the_scan_ignores_a_record_of_no_string_kind(tree):
     meta = dict(before[check.ITEM2_RECORD_KIND][1], record_kind=[check.ITEM2_RECORD_KIND])
     _mint_record(check, root, "29990101-000000-0000000", meta)
     assert check._latest_nominal_records(root) == before
+
+
+# The latest physical record's artifact rows are projected once per gate
+# invocation -- keyed by exact path, a repeated path keeping its last-listed
+# digest -- and item 2, the native digital citations and item 7 all consult
+# that one lookup (issue #762). The projection is a traversal of rows the
+# scan already parsed, so these tests count the traversal itself.
+
+
+class _CountedRows(list):
+    """A record's artifact rows, counting how many times they are traversed."""
+
+    def __init__(self, rows):
+        super().__init__(rows)
+        self.traversals = 0
+
+    def __iter__(self):
+        self.traversals += 1
+        return super().__iter__()
+
+
+def _physical_record(check, root: Path) -> tuple[str, Path]:
+    """The latest physical record of the nominal corner: its stem and its file."""
+    latest, _meta = check._latest_nominal_records(root)[check.ITEM2_RECORD_KIND]
+    return latest, root / check.ITEM2_RECORDS / f"{latest}.md"
+
+
+def _edit_physical_record(check, root: Path, edit) -> str:
+    """Rewrite the latest physical record with ``edit`` applied to its artifact
+    rows; the record's stem."""
+    latest, meta = check._latest_nominal_records(root)[check.ITEM2_RECORD_KIND]
+    edit(meta["provenance"]["artifacts"])
+    _write_record(root / check.ITEM2_RECORDS / f"{latest}.md", meta)
+    return latest
+
+
+def test_one_gate_run_projects_the_physical_artifacts_once(tree, monkeypatch):
+    """Item 2, the native digital citations and item 7 consult one projection
+    of the latest physical record's artifact rows: a passing run_rehash_checks
+    traverses that list once, not once per consumer."""
+    check, root = tree
+    records = check._latest_nominal_records(root)
+    meta = records[check.ITEM2_RECORD_KIND][1]
+    rows = _CountedRows(meta["provenance"]["artifacts"])
+    meta["provenance"]["artifacts"] = rows
+    monkeypatch.setattr(check, "_latest_nominal_records", lambda _root: records)
+    assert check.run_rehash_checks(manifest_for(check))
+    assert rows.traversals == 1
+
+
+def test_a_second_gate_run_observes_a_physical_record_replaced_since_the_first(tree, capsys):
+    """Nothing of the lookup is kept between invocations: a physical record
+    rewritten after one passing run -- the same run, other digests for the
+    stream and for a cited envelope -- is what the next run projects, and
+    each check fails on its own comparison against it."""
+    check, root = tree
+    manifest = manifest_for(check)
+    assert check.run_rehash_checks(manifest)
+    latest, _path = _physical_record(check, root)
+    stale = "sha256:" + "0" * 64
+    drc = manifest["evidence"]["3.digital"]["file"]
+
+    def restale(rows):
+        for row in rows:
+            if row["path"] in (check.ITEM2_DIGITAL_STREAM, drc):
+                row["content_hash"] = stale
+
+    _edit_physical_record(check, root, restale)
+    capsys.readouterr()
+    assert not check.run_rehash_checks(manifest)
+    err = capsys.readouterr().err
+    assert f"is not the stream {latest} wrote (recorded {stale})" in err
+    assert f"{drc} is not the envelope {latest} wrote (record lists {stale})" in err
+    assert f"{check.ITEM2_DIGITAL_STREAM} is not the file {latest} wrote" in err
+
+
+def test_the_physical_artifact_lookup_keeps_exact_paths_and_the_last_listed_digest(tree):
+    """The lookup is keyed by each row's exact path -- a same-named file
+    under another directory is its own key -- a path listed twice keeps its
+    last row's digest, a row that records none reads as None, and a scan that
+    selected no physical record projects nothing."""
+    check, _root = tree
+    drc = f"{check.DIGITAL_DIR}/20000101-000000-0000000-tt_025C_1v80/drc-report.json"
+    stale = "sha256:" + "0" * 64
+    genuine = "sha256:" + "1" * 64
+    meta = {
+        "provenance": {
+            "artifacts": [
+                {"path": drc, "content_hash": stale},
+                {"path": "elsewhere/drc-report.json", "content_hash": genuine},
+                {"path": check.ITEM2_DIGITAL_STREAM, "content_hash": stale},
+                {"path": "layout/usb_utmi_top.def"},
+                {"path": check.ITEM2_DIGITAL_STREAM, "content_hash": genuine},
+            ]
+        }
+    }
+    records = {check.ITEM2_RECORD_KIND: ("20000101-000000-0000000-tt_025C_1v80", meta)}
+    assert check._physical_artifacts(records) == {
+        drc: stale,
+        "elsewhere/drc-report.json": genuine,
+        check.ITEM2_DIGITAL_STREAM: genuine,
+        "layout/usb_utmi_top.def": None,
+    }
+    assert check._physical_artifacts({}) is None
+
+
+@pytest.mark.parametrize("row", [None, "a string", ["a", "list"], 0])
+@pytest.mark.parametrize("through_the_gate", [True, False], ids=["gate_run", "standalone"])
+def test_a_physical_record_with_a_non_object_row_fails_every_digital_check_on_a_diagnostic(
+    tree, capsys, row, through_the_gate
+):
+    """A row that is not an object carries no path to look up, so the record
+    cannot be read for any file the run wrote: item 2, the native citations
+    and item 7 each fail on that one diagnostic in their own words, through
+    the gate's shared lookup and through a standalone call's own projection
+    alike. The gate completes -- item 2 and the native citations used to
+    raise out of it -- and the checks that bind no producing run still pass."""
+    check, root = tree
+    manifest = manifest_for(check)
+    latest, path = _physical_record(check, root)
+    meta = check._record_meta(path)
+    index = len(meta["provenance"]["artifacts"])
+    meta["provenance"]["artifacts"].append(row)
+    _write_record(path, meta)
+    if through_the_gate:
+        assert not check.run_rehash_checks(manifest)
+    else:
+        records = check._latest_nominal_records(root)
+        assert not check.check_item2_digital(manifest, records=records)
+        assert not check.check_digital_native(manifest, records=records)
+        assert not check.check_item7_digital(manifest, records=records)
+    captured = capsys.readouterr()
+    diagnostic = f"physical record {latest}: provenance.artifacts[{index}] is not an object ({row!r})"
+    assert f"{check.ITEM2_DIGITAL[1]}: {diagnostic}" in captured.err
+    assert f"digital citations: {diagnostic}" in captured.err
+    assert f"{check.ITEM7_DIGITAL_KEY}: {diagnostic}" in captured.err
+    if through_the_gate:
+        assert "ok   3.analog:" in captured.out
+
+
+@pytest.mark.parametrize("bad_path", [[], {}, ["a"], {"k": 1}, 7])
+@pytest.mark.parametrize("through_the_gate", [True, False], ids=["gate_run", "standalone"])
+def test_a_physical_row_with_an_unusable_path_fails_every_digital_check_on_a_diagnostic(
+    tree, capsys, bad_path, through_the_gate
+):
+    """A row whose `path` is not a string (an array or object is unhashable)
+    fails the three digital checks on a diagnostic naming the record and the
+    field, and the gate still runs the remaining checks."""
+    check, root = tree
+    manifest = manifest_for(check)
+    latest, path = _physical_record(check, root)
+    meta = check._record_meta(path)
+    index = len(meta["provenance"]["artifacts"])
+    meta["provenance"]["artifacts"].append({"path": bad_path})
+    _write_record(path, meta)
+    if through_the_gate:
+        assert not check.run_rehash_checks(manifest)
+    else:
+        records = check._latest_nominal_records(root)
+        assert not check.check_item2_digital(manifest, records=records)
+        assert not check.check_digital_native(manifest, records=records)
+        assert not check.check_item7_digital(manifest, records=records)
+    captured = capsys.readouterr()
+    diagnostic = f"physical record {latest}: provenance.artifacts[{index}].path is not a string ({bad_path!r})"
+    assert f"{check.ITEM2_DIGITAL[1]}: {diagnostic}" in captured.err
+    assert f"digital citations: {diagnostic}" in captured.err
+    assert f"{check.ITEM7_DIGITAL_KEY}: {diagnostic}" in captured.err
+    if through_the_gate:
+        assert "ok   3.analog:" in captured.out
+
+
+@pytest.mark.parametrize(
+    "where, passes",
+    [
+        pytest.param("appended", False, id="stale-row-listed-last"),
+        pytest.param("prepended", True, id="stale-row-listed-first"),
+    ],
+)
+def test_a_repeated_physical_artifact_path_is_held_to_its_last_listed_digest(tree, capsys, where, passes):
+    """A path the record lists twice is looked up by its last row: a stale
+    duplicate of the stream's row after the genuine one is the digest item 2
+    and item 7 compare and reject, and the same duplicate ahead of it is
+    superseded, so the gate passes."""
+    check, root = tree
+    manifest = manifest_for(check)
+    latest, _path = _physical_record(check, root)
+    stale = "sha256:" + "0" * 64
+
+    def duplicate(rows):
+        again = dict(next(r for r in rows if r["path"] == check.ITEM2_DIGITAL_STREAM), content_hash=stale)
+        if where == "appended":
+            rows.append(again)
+        else:
+            rows.insert(0, again)
+
+    _edit_physical_record(check, root, duplicate)
+    assert check.run_rehash_checks(manifest) is passes
+    err = capsys.readouterr().err
+    if passes:
+        assert "FAIL" not in err
+    else:
+        assert f"is not the stream {latest} wrote (recorded {stale})" in err
+        assert f"{check.ITEM2_DIGITAL_STREAM} is not the file {latest} wrote" in err
+
+
+def test_a_physical_artifact_row_is_looked_up_by_its_exact_path(tree, capsys):
+    """A cited envelope is found by the exact path the record lists, never
+    by its basename: with the record naming the DRC envelope under another
+    run's directory, the lookup has no entry for the cited path and the
+    native citations reject the envelope, though the row carries the digest
+    the committed file hashes to."""
+    check, root = tree
+    manifest = manifest_for(check)
+    drc = manifest["evidence"]["3.digital"]["file"]
+    latest, path = _physical_record(check, root)
+    listed = next(r for r in check._record_meta(path)["provenance"]["artifacts"] if r["path"] == drc)
+    assert listed["content_hash"] == check.sha256_file(root / drc)
+    moved = f"{check.DIGITAL_DIR}/29990101-000000-0000000-tt_025C_1v80/drc-report.json"
+
+    def move(rows):
+        next(r for r in rows if r["path"] == drc)["path"] = moved
+
+    _edit_physical_record(check, root, move)
+    capsys.readouterr()
+    assert not check.check_digital_native(manifest)
+    assert f"{drc} is not the envelope {latest} wrote (record lists None)" in capsys.readouterr().err
 
 
 # The routed GDS, the as-built netlist and the synthesis netlist are each
