@@ -294,18 +294,32 @@ def test_stored_manifest_without_campaign_objects_fails_closed(tmp_path):
     assert any("no mismatch campaign object" in p for p in problems), problems
 
 
-def test_stored_byte_exact_definition_mismatch_is_rejected(tmp_path):
+@pytest.mark.parametrize(("corners_run", "finding"), [
+    ("tt: ff_mm / 27 C / 3.3 V", "covered corner 'tt' differs from the corner the live mc.json declares"),
+    ("tt: not-a-definition", "its definition cannot be compared with the live mc.json"),
+])
+def test_stored_byte_exact_definitions_use_the_spec_as_first_read(tmp_path, monkeypatch, corners_run, finding):
     exp = make_exp(tmp_path)
+    spec_path = exp / "testbench/mc.json"
+    frozen = spec_path.read_bytes()
     msha, data = write_manifest(tmp_path, f"x-mismatch-{RID}.manifest.json",
-                          [entry(f"x-mismatch/{RID}/mc.json", (exp / "testbench/mc.json").read_bytes()),
-                           *campaign_entries(RID, ["tt"])])
-    problems = ml.stored_coverage(sfields(sha=msha, corners_run="tt: ff_mm / 27 C / 3.3 V"),
-                                  RID, exp, data)
-    assert any(f"{RID}: covered corner 'tt' differs from the corner the live mc.json declares" in p
-               for p in problems), problems
-    unparseable = ml.stored_coverage(sfields(sha=msha, corners_run="tt: not-a-definition"),
-                                     RID, exp, data)
-    assert any("cannot be compared" in p for p in unparseable), unparseable
+                                [entry(f"x-mismatch/{RID}/mc.json", frozen), *campaign_entries(RID, ["tt"])])
+    opened = track_opens(monkeypatch, {spec_path}, replacement=frozen + b"\n")
+    problems = ml.stored_coverage(sfields(sha=msha, corners_run=corners_run), RID, exp, data)
+    assert any(finding in p for p in problems), problems
+    assert opened == [spec_path]
+
+
+@pytest.mark.parametrize("contents", [None, b"{"], ids=["missing", "invalid-json"])
+def test_stored_coverage_reports_unreadable_live_spec(tmp_path, contents):
+    spec_path = tmp_path / "testbench/mc.json"
+    if contents is not None:
+        spec_path.parent.mkdir()
+        spec_path.write_bytes(contents)
+    unreadable, coverage = ml.stored_coverage(sfields(), RID, tmp_path, {"entries": []})
+    assert unreadable.startswith(f"{RID}: unreadable JSON mc.json (")
+    assert coverage == (f"{RID}: live testbench/mc.json is missing or not a {mm.SCHEMA} document; "
+                        "corner coverage cannot be checked")
 
 
 def test_stored_degraded_mode_still_checks_ids_and_clause(tmp_path):
