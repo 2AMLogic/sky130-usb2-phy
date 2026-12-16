@@ -36,8 +36,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from . import evidence_lint as el, matrix as mx, mismatch as mm
-from .integrity import (
-    check_record_header, load_json, load_json_bytes, read_text_bytes, sha256_bytes, sha256_file)
+from .integrity import check_record_header, load_json_bytes, read_text_bytes, sha256_bytes
 
 REQUIRED_FIELDS = ("Record ID", "Status", "Claim", "Netlist provenance", "Corners run", "Statistical convention",
                    "Monte Carlo", "Result", "Links", "Timestamp / author", "Supersedes")
@@ -163,7 +162,14 @@ def stored_coverage(fields: dict, rid: str, exp_dir: Path, data: dict) -> list[s
     claiming full confidence.
     """
     bad: list[str] = []
-    spec = load_json(exp_dir / "testbench" / "mc.json", bad, rid)
+    spec_path = exp_dir / "testbench" / "mc.json"
+    try:
+        spec_bytes = spec_path.read_bytes()
+    except (OSError, ValueError) as exc:
+        bad.append(f"{rid}: unreadable JSON {spec_path.name} ({exc})")
+        spec = None
+    else:
+        spec = load_json_bytes(spec_bytes, spec_path.name, bad, rid)
     if not isinstance(spec, dict) or spec.get("schema") != mm.SCHEMA:
         return bad + [f"{rid}: live testbench/mc.json is missing or not a {mm.SCHEMA} document; "
                       f"corner coverage cannot be checked"]
@@ -206,7 +212,7 @@ def stored_coverage(fields: dict, rid: str, exp_dir: Path, data: dict) -> list[s
     mc_entries = [e for e in data["entries"] if isinstance(e, dict)
                   and (e.get("name") or "").rsplit("/", 1)[-1] == "mc.json"]
     shas = sorted({e["sha256"] for e in mc_entries if isinstance(e.get("sha256"), str)})
-    byte_exact = len(shas) == 1 and shas[0] == sha256_file(exp_dir / "testbench" / "mc.json")
+    byte_exact = len(shas) == 1 and shas[0] == sha256_bytes(spec_bytes)
     if len(shas) != 1:
         bad.append(f"{rid}: the cited manifest has no single mc.json object; which spec the campaign "
                    f"froze cannot be established")
