@@ -13,6 +13,17 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-16
 
+- **PR #598**: chore(loom): resync installed Loom to v0.20.136
+- **PR #758**: fix: read each committed Monte Carlo JSON document once in the lint
+- **PR #756**: refactor: resolve compared flow report citations once per record
+- **PR #754**: fix: read each committed Monte Carlo report once in the mismatch lint
+- **PR #752**: fix: read an item 7 report's path and digest from one artifact row
+- **PR #749**: refactor: share the analog LVS supply correspondence projection
+- **Issue #757** (closed): Reuse verified JSON throughout committed Monte Carlo lint
+- **Issue #755** (closed): Resolve compared flow evidence report citations once
+- **Issue #753** (closed): Use verified Monte Carlo report bytes for lint and sample-set pins
+- **Issue #750** (closed): Resolve the item 7 report path and digest from one artifact row
+- **Issue #748** (closed): Share the analog LVS supply correspondence projection
 - **PR #747**: fix: judge corner evidence JSON from the bytes the file map hashed
 - **Issue #745** (closed): Reuse hashed corner evidence JSON when linting committed records
 
