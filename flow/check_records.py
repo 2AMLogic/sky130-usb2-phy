@@ -907,6 +907,42 @@ class FlowDocument:
         return observed
 
 
+# The RTL sources three digital record checks judge a record's `design.sources`
+# against (rule 8d, rule 10a and the post-layout identity check): the one
+# directory listing three rules read, so it gets one reader.
+class RtlSourceInventory:
+    """The repo's `rtl/usb_*.v` files as one lint invocation listed them: once, on demand.
+
+    `main` creates one per invocation and hands it to the three digital record
+    checks that judge a record's `design.sources`: rule 8d requires every
+    listed source to be named and every named source hashed, and rule 10a and
+    the post-layout identity check require `design.sources` to be exactly the
+    listed sources, in order. Every digital record is judged against the same
+    tree, so a source added or removed while the lint runs cannot be required
+    of one record and waived for the next (issue #771). Nothing is listed
+    until a check asks: a lint that judges no digital record never scans the
+    directory. The inventory lives one `main` call -- a later invocation
+    lists the tree again.
+    """
+
+    def __init__(self) -> None:
+        self._sources: list[str] | None = None
+
+    def _load(self) -> None:
+        """List the directory the first time a check asks for it."""
+        if self._sources is None:
+            self._sources = sorted(
+                p.relative_to(REPO_ROOT).as_posix()
+                for p in (REPO_ROOT / "rtl").glob("usb_*.v")
+            )
+
+    @property
+    def sources(self) -> list[str]:
+        """The `rtl/usb_*.v` paths, repo-relative and sorted."""
+        self._load()
+        return self._sources
+
+
 def extract_record_meta(text: str, path: Path, findings: Findings):
     """Pull the `<!-- record-meta ... -->` JSON block out of a record.
 
@@ -1796,7 +1832,12 @@ def check_power_connectivity(
 # Rule 8 -- synthesis-only records
 # --------------------------------------------------------------------------
 def check_synthesis_only(
-    meta: dict, path: Path, findings: Findings, superseded: set[str] | None = None
+    meta: dict,
+    path: Path,
+    findings: Findings,
+    superseded: set[str] | None = None,
+    *,
+    rtl_sources: RtlSourceInventory | None = None,
 ) -> None:
     """Hold a `synthesis-only` record to what it claims and to nothing more.
 
@@ -1804,6 +1845,10 @@ def check_synthesis_only(
     newest record can be re-hashed against it; a superseded record is frozen
     evidence of the netlist it reported and its recorded hash is not compared
     to the current file (same reasoning as `superseded_record_ids`).
+
+    `rtl_sources` is the invocation's listing of `rtl/usb_*.v`, shared with
+    the physical and post-layout checks (issue #771); without one this check
+    lists the directory for itself.
     """
     if meta.get("record_kind") != RECORD_KIND_SYNTH_ONLY:
         return
@@ -1973,9 +2018,7 @@ def check_synthesis_only(
             findings.add(
                 "synthesis-only", f"{name}: rtl/utmi_stub.v is the stub, not the real top"
             )
-        on_disk = sorted(
-            p.relative_to(REPO_ROOT).as_posix() for p in (REPO_ROOT / "rtl").glob("usb_*.v")
-        )
+        on_disk = (RtlSourceInventory() if rtl_sources is None else rtl_sources).sources
         missing = [p for p in on_disk if p not in sources]
         if missing:
             findings.add(
@@ -2835,7 +2878,12 @@ def physical_eligibility_problem(meta: dict) -> str | None:
 
 
 def check_physical(
-    meta: dict, path: Path, findings: Findings, *, is_superseded: bool = False,
+    meta: dict,
+    path: Path,
+    findings: Findings,
+    *,
+    is_superseded: bool = False,
+    rtl_sources: RtlSourceInventory | None = None,
 ) -> None:
     """Hold a `physical` record to its own committed envelopes.
 
@@ -2845,6 +2893,10 @@ def check_physical(
     cites, or that claims more than the envelopes carry -- a pass on a
     sentinel, an item-5 eligibility with a negative margin, a missing clock
     domain, or a supply-to-signal pairing the LVS report does not have.
+
+    `rtl_sources` is the invocation's listing of `rtl/usb_*.v`, shared with
+    the synthesis-only and post-layout checks (issue #771); without one this
+    check lists the directory for itself.
     """
     if meta.get("record_kind") != RECORD_KIND_PHYSICAL:
         return
@@ -2866,9 +2918,7 @@ def check_physical(
         )
     inputs = meta.get("provenance", {}).get("inputs")
     hashed = hashes_by_path(inputs)
-    on_disk = sorted(
-        p.relative_to(REPO_ROOT).as_posix() for p in (REPO_ROOT / "rtl").glob("usb_*.v")
-    )
+    on_disk = (RtlSourceInventory() if rtl_sources is None else rtl_sources).sources
     sources = design.get("sources")
     if sources != on_disk:
         findings.add(
@@ -3173,6 +3223,7 @@ def check_postlayout(
     by_filename: dict[str, dict],
     is_superseded: bool = False,
     retained: dict[str, bytes] | None = None,
+    rtl_sources: RtlSourceInventory | None = None,
 ) -> None:
     """Hold a `postlayout-verification` record to its own committed envelopes.
 
@@ -3219,6 +3270,10 @@ def check_postlayout(
     is not in this experiment's `records/`, is reported here as the failed
     citation it is; the format error itself stays with the cited record,
     where the main scan reports it.
+
+    `rtl_sources` is the invocation's listing of `rtl/usb_*.v`, shared with
+    the synthesis-only and physical checks (issue #771); without one this
+    check lists the directory for itself.
     """
     if meta.get("record_kind") != RECORD_KIND_POSTLAYOUT:
         return
@@ -3252,9 +3307,7 @@ def check_postlayout(
         )
     inputs = meta.get("provenance", {}).get("inputs")
     hashed = hashes_by_path(inputs)
-    on_disk = sorted(
-        p.relative_to(REPO_ROOT).as_posix() for p in (REPO_ROOT / "rtl").glob("usb_*.v")
-    )
+    on_disk = (RtlSourceInventory() if rtl_sources is None else rtl_sources).sources
     if design.get("sources") != on_disk:
         findings.add(
             tag,
@@ -3893,6 +3946,7 @@ def lint_experiment(
     findings: Findings,
     pins: PdkPinSnapshot | None = None,
     manifest: ManifestSnapshot | None = None,
+    rtl_sources: RtlSourceInventory | None = None,
 ) -> int:
     """Lint one experiment's records; returns the number of records found.
 
@@ -3904,7 +3958,10 @@ def lint_experiment(
     other experiment; without one this experiment gets its own. `manifest` is
     the invocation's read of this experiment's `MANIFEST.sha256`, shared with
     the base-ref comparison that ran before this (issue #726); without one this
-    experiment gets its own.
+    experiment gets its own. `rtl_sources` is the invocation's listing of the
+    `rtl/usb_*.v` sources, shared with every other experiment and judged by
+    rule 8d, rule 10a and the post-layout identity check (issue #771); without
+    one this experiment gets its own.
     """
     records_dir = flow_dir / experiment / "records"
     if not records_dir.is_dir():
@@ -3913,6 +3970,7 @@ def lint_experiment(
         )
         return 0
     pins = pins if pins is not None else PdkPinSnapshot()
+    rtl_sources = rtl_sources if rtl_sources is not None else RtlSourceInventory()
     committed = corners.document.get("committed", [])
 
     record_paths = sorted(p for p in records_dir.glob("*.md"))
@@ -3969,10 +4027,12 @@ def lint_experiment(
         check_timing_gate(meta, path, findings)
         check_power_connectivity(meta, path, findings, superseded)
         check_drc_deck(meta, path, coverage.document, findings)
-        check_synthesis_only(meta, path, findings, superseded)
+        check_synthesis_only(meta, path, findings, superseded, rtl_sources=rtl_sources)
         check_analog_layout(meta, path, findings, superseded, pins)
         is_superseded = record_is_superseded(meta, superseded)
-        check_physical(meta, path, findings, is_superseded=is_superseded)
+        check_physical(
+            meta, path, findings, is_superseded=is_superseded, rtl_sources=rtl_sources
+        )
         check_postlayout(
             meta,
             path,
@@ -3980,6 +4040,7 @@ def lint_experiment(
             by_filename=by_filename,
             is_superseded=is_superseded,
             retained=retained,
+            rtl_sources=rtl_sources,
         )
     return len(record_paths)
 
@@ -4068,6 +4129,7 @@ def main(argv: list[str] | None = None, findings: Findings | None = None) -> int
     print(f"  requests     : {n_requests} committed request document(s) validated")
 
     pins = PdkPinSnapshot()
+    rtl_sources = RtlSourceInventory()
     total_records = 0
     for experiment in experiments:
         total_records += lint_experiment(
@@ -4078,6 +4140,7 @@ def main(argv: list[str] | None = None, findings: Findings | None = None) -> int
             findings,
             pins=pins,
             manifest=manifests[experiment],
+            rtl_sources=rtl_sources,
         )
         if not (flow_dir / experiment / "records").is_dir():
             print()
