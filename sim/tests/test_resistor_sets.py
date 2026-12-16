@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from conftest import RL, copy_committed_record, full_environment, full_provenance, synthetic_report, v_of
-from harness import evidence_lint as lint, matrix as mx, results as rs, runner
+from harness import evidence_lint as lint, matrix as mx, pdk_pin, results as rs, runner
 
 SIM = Path(__file__).resolve().parents[1]
 EXP = SIM / "dplus-pullup-tolerance"
@@ -138,9 +138,10 @@ def test_a_section_missing_from_the_library_is_a_mismatch(tmp_path):
 
 
 def test_pinned_library_mapping_if_installed():
-    pdk = runner.find_pdk_dir("sky130A")
-    if pdk is None:
+    hit = pdk_pin.search_tree("sky130A", pdk_pin.ngspice_tree)
+    if hit is None:
         pytest.skip("sky130A not installed here")
+    _, pdk = hit
     lib = pdk / RES.pdk["lib"]
     if runner.sha256_file(lib) != RES.pdk["lib_sha256"]:
         pytest.skip("installed library is not the pinned one")
