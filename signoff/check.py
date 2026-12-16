@@ -1437,34 +1437,45 @@ def _latest_nominal_records(root: Path) -> dict[str, tuple[str, dict]]:
     return latest
 
 
-def _item7_artifact(meta: dict, name: str) -> str | None:
-    """The repo path of `name` in a record's provenance.artifacts, or None."""
-    for entry in (meta.get("provenance") or {}).get("artifacts") or []:
-        if isinstance(entry, dict) and str(entry.get("path", "")).endswith("/" + name):
-            return str(entry["path"])
+def _item7_artifact(meta: dict, name: str, bad: list) -> dict | None:
+    """The first row of a record's provenance.artifacts whose path ends in `name`, or None.
+
+    One traversal selects the row, and the caller takes the path and the
+    recorded digest from that same row (issue #750): a non-object row met
+    before the match fails the record with a diagnostic rather than being
+    stepped over for a second lookup to trip on, and a record that lists no
+    `name` fails the same way.
+    """
+    for index, entry in enumerate((meta.get("provenance") or {}).get("artifacts") or []):
+        if not isinstance(entry, dict):
+            bad.append(f"provenance.artifacts[{index}] is not an object ({entry!r}) and precedes the {name} row")
+            return None
+        if str(entry.get("path", "")).endswith("/" + name):
+            return entry
+    bad.append(f"the record lists no {name} in provenance.artifacts")
     return None
 
 
 def _item7_envelope(root: Path, meta: dict, name: str, bad: list) -> tuple[dict, str] | None:
     """Load a committed envelope the record lists, verified byte-identical to its listing.
 
-    The file is read once: its sha256 is compared to the record's digest and
-    the same bytes are decoded afterwards, so the report data the gate judges
-    is the bytes the record binds, never whatever a second open returns. The
-    decoded envelope comes back with that verified sha256, so a caller that
-    must speak of the file's own digest reuses this read rather than reopening.
+    The path and the expected digest come off the one artifact row the record
+    lists first for `name`. The file is read once: its sha256 is compared to
+    the record's digest and the same bytes are decoded afterwards, so the
+    report data the gate judges is the bytes the record binds, never whatever
+    a second open returns. The decoded envelope comes back with that
+    verified sha256, so a caller that must speak of the file's own digest
+    reuses this read rather than reopening.
     """
-    rel = _item7_artifact(meta, name)
-    if rel is None:
-        bad.append(f"the record lists no {name} in provenance.artifacts")
+    row = _item7_artifact(meta, name, bad)
+    if row is None:
         return None
+    rel = str(row["path"])
     path = root / rel
     if not path.is_file():
         bad.append(f"{rel} is missing")
         return None
-    recorded = next(
-        (e.get("content_hash") for e in meta["provenance"]["artifacts"] if e.get("path") == rel), None
-    )
+    recorded = row.get("content_hash")
     try:
         data = path.read_bytes()
     except OSError as exc:
