@@ -2629,10 +2629,10 @@ def test_analog_undecidable_frozen_erc_envelope_fails_lint(analog_sandbox: Path,
     ]
     orig_load = check_records.load_report
 
-    def fake_load(record_meta, artifact_name, kept):
+    def fake_load(cited_paths, artifact_name, kept):
         if artifact_name == "erc-supply-report.json":
             return erc_copy
-        return orig_load(record_meta, artifact_name, kept)
+        return orig_load(cited_paths, artifact_name, kept)
 
     monkeypatch.setattr(check_records, "load_report", fake_load)
     findings = check_records.Findings()
@@ -3442,7 +3442,7 @@ def phys_sandbox(sandbox: Path) -> Path:
 
     A physical record cites envelopes and `layout/` copies under the real repo
     root, and the lint reads them from there (`check_hashed_entries`,
-    `load_artifact`), so the sandbox carries the records and their manifest
+    `load_report`), so the sandbox carries the records and their manifest
     only; a test that wants a different envelope edits the RECORD, which is
     exactly the fabrication the lint must catch.
     """
@@ -3647,6 +3647,112 @@ def test_physical_report_is_read_once_for_provenance_and_verdict(
     assert len(opens) == 1, f"the lint opened {report} {len(opens)} time(s)"
     assert not any("has changed since this record" in msg for msg in messages), messages
     assert any(".".join(dotted) in msg and report in msg for msg in messages), messages
+
+
+@pytest.mark.parametrize("leading", ["committed", "agreeing"])
+def test_physical_same_basename_citations_use_the_first_path(
+    phys_sandbox: Path, monkeypatch: pytest.MonkeyPatch, leading: str
+):
+    """Two rows ending in one report name: the first cited path is the report (issue #755).
+
+    Each compared report is resolved to one citation per record, and that one
+    path serves both the provenance digest and the verdict comparison. So
+    whichever row comes first is the report -- opened once -- and the row
+    behind it, a different file that agrees with the edited record, is never
+    parsed. The row behind is still hashed: a wrong hash on it is its own
+    finding.
+    """
+    path = nominal_physical_record(phys_sandbox)
+    meta = read_meta(path)
+    committed = check_records.artifact_entry(meta, "sta-report.json")
+    real = check_records.REPO_ROOT / committed["path"]
+    agreeing = json.loads(real.read_text(encoding="utf-8"))
+    agreeing["worst_slack_ns"] = 99.0
+    meta["timing"]["worst_slack_ns"] = 99.0
+    data = json.dumps(agreeing).encode("utf-8")
+    other = check_records.REPO_ROOT / "layout/other-run/sta-report.json"
+    behind = {
+        "path": other.relative_to(check_records.REPO_ROOT).as_posix(),
+        "content_hash": sha256_bytes(data),
+    }
+    rows = {"committed": [committed, behind], "agreeing": [behind, committed]}[leading]
+    artifacts = meta["provenance"]["artifacts"]
+    at = artifacts.index(committed)
+    artifacts[at : at + 1] = rows
+    opens: dict[Path, int] = {real: 0, other: 0}
+    real_open, real_exists = Path.open, Path.exists
+
+    def serve(self: Path, *args, **kwargs):
+        if self == other:
+            opens[self] += 1
+            return io.BytesIO(data)
+        if self == real:
+            opens[self] += 1
+        return real_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", serve)
+    monkeypatch.setattr(Path, "exists", lambda self: True if self == other else real_exists(self))
+    findings = check_records.Findings()
+    check_records.check_physical(meta, path, findings)
+    messages = findings_msg(findings, "physical")
+    assert opens == {real: 1, other: 1}, f"the lint opened {opens}"
+    assert not any("has changed since this record" in msg for msg in messages), messages
+    assert any("timing.worst_slack_ns" in msg for msg in messages) == (leading == "committed"), messages
+
+    trailing = rows[1]
+    original = trailing["content_hash"]
+    trailing["content_hash"] = "sha256:" + "0" * 64
+    findings = check_records.Findings()
+    check_records.check_physical(meta, path, findings)
+    assert [msg for msg in findings_msg(findings, "physical") if "has changed since this record" in msg] == [
+        f"{path.name}: provenance artifact {trailing['path']} has changed since this record was "
+        f"written (recorded {trailing['content_hash']}, now {original}) -- "
+        "the record is stale; re-run the flow and mint a new record"
+    ]
+
+
+def test_report_reader_follows_the_selected_citation(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """`cited_report_paths` picks each report's first citation and `load_report` follows it (issue #755).
+
+    With no bytes retained for that path the reader reads the same selected
+    path, never the record's other citation of the name, and a report that is
+    not cited, gone or not JSON is no report.
+    """
+    for rel in ("second/sta-report.json", "first/sta-report.json", "first/drc-report.json"):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(json.dumps({"row": Path(rel).parent.name}), encoding="utf-8")
+    (tmp_path / "first/drc-report.json").write_text("not json", encoding="utf-8")
+    meta = {
+        "provenance": {
+            "artifacts": [
+                {"path": rel, "content_hash": "sha256:" + "1" * 64}
+                for rel in (
+                    "second/sta-report.json",
+                    "first/sta-report.json",
+                    "first/sta-clk_144-report.json",
+                    "first/drc-report.json",
+                    "first/lvs-report.json",
+                )
+            ]
+        }
+    }
+    monkeypatch.setattr(check_records, "REPO_ROOT", tmp_path)
+
+    cited = check_records.cited_report_paths(meta)
+
+    assert cited == {
+        "sta-report.json": "second/sta-report.json",
+        "lvs-report.json": "first/lvs-report.json",
+        "drc-report.json": "first/drc-report.json",
+    }
+    assert check_records.load_report(cited, "sta-report.json", {}) == {"row": "second"}
+    assert check_records.load_report(cited, "drc-report.json", {}) is None
+    assert check_records.load_report(cited, "lvs-report.json", {}) is None
+    assert check_records.load_report(cited, "place-and-route-report.json", {}) is None
+    assert check_records.load_report(cited, "sta-report.json", {"second/sta-report.json": b"not json"}) is None
+    assert check_records.load_report(cited, "sta-report.json", {"first/sta-report.json": b'{"row": "first"}'}) == {
+        "row": "second"
+    }
 
 
 @pytest.mark.parametrize("superseded", [False, True])
