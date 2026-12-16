@@ -13,6 +13,15 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-15
 
+- **PR #744**: perf: split tracked paths once across artifact duplicate scans
+- **PR #742**: docs: replace the roadmap's copied status with links to its sources
+- **PR #740**: fix: read each committed Monte Carlo deck once in the mismatch lint
+- **PR #737**: fix: read each live flow manifest once per lint
+- **Issue #743** (closed): Reuse tracked path components across artifact duplicate scans
+- **Issue #741** (closed): Remove duplicated evidence and backlog status from the hand-written roadmap
+- **Issue #738** (closed): Bind Monte Carlo SPICE skew checks to verified deck bytes
+- **Issue #726** (closed): Read each flow record manifest once during lint
+
 - **PR #736**: test: copy each signoff fixture input once per fixture setup
 - **PR #735**: test: share the synthetic PEX envelope builder across the PEX suites
 - **PR #733**: fix: report malformed string-array elements by full path in the lint
