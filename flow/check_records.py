@@ -790,6 +790,23 @@ def load_json_bytes(data: bytes):
         return json.load(handle)
 
 
+def citations_of(entries: list, rel: Path) -> set[str]:
+    """Every spelling of `rel` among the provenance entries' `path` values.
+
+    The hash loop's `observed` map is keyed by the string a record carries, so
+    each spelling -- `sim/pdk-pins.json` and `./sim/pdk-pins.json` name one
+    file -- gets its own entry.
+    """
+    return {
+        entry["path"]
+        for entry in entries
+        if isinstance(entry, dict)
+        and "content_hash" in entry
+        and isinstance(entry.get("path"), str)
+        and Path(entry["path"]) == rel
+    }
+
+
 # The PDK pin document every analog layout record cites (rule 4 hashes it)
 # and is judged by (rule 9f parses it): the one input two rules read, so it
 # gets one reader.
@@ -850,15 +867,45 @@ class PdkPinSnapshot:
 
     def observed(self, entries: list) -> dict[str, str | None]:
         """Map each spelling of a pin citation to the first read's result."""
-        pin_path = Path(ANALOG_PDK_PINS_REL)
-        citations = {
-            entry["path"]
-            for entry in entries
-            if isinstance(entry, dict)
-            and "content_hash" in entry
-            and isinstance(entry.get("path"), str)
-            and Path(entry["path"]) == pin_path
-        }
+        citations = citations_of(entries, Path(ANALOG_PDK_PINS_REL))
+        return dict.fromkeys(citations, self.digest) if citations else {}
+
+
+# The two documents `main` reads before any record is judged: the corner
+# matrix every record's `corner_matrix` block answers to, and the deck
+# coverage rule 6 pins a DRC record's deck by. Records cite both as inputs.
+CORNERS_REL = "flow/corners.json"
+DRC_DECK_COVERAGE_REL = "flow/drc-deck-coverage.json"
+
+
+class FlowDocument:
+    """A flow document as one lint invocation read it: once, at startup.
+
+    `main` reads `flow/corners.json` and `flow/drc-deck-coverage.json` before
+    the first record is judged and hands each to the rules that need it: the
+    corner matrix rule and rule 6 judge `document`, and rule 4 compares every
+    citation of the file against `digest`. Both derive from the same bytes,
+    so a document replaced mid-lint cannot be applied as one version and
+    attested to as another (issue #761).
+
+    The document comes from `--flow-dir`; a record's citation names the repo's
+    own file. `observed` vouches for a citation only when the file read is
+    that file: under an alternate `--flow-dir` the citation names another
+    file, which rule 4 then hashes live like any other input.
+    """
+
+    def __init__(self, path: Path, cited: str) -> None:
+        self.path = path
+        self.cited = Path(cited)
+        data = path.read_bytes()
+        self.digest = "sha256:" + hashlib.sha256(data).hexdigest()
+        self.document = load_json_bytes(data)
+
+    def observed(self, entries: list) -> dict[str, str | None]:
+        """Map each spelling of a citation of the file read to its digest."""
+        if self.path != REPO_ROOT / self.cited:
+            return {}
+        citations = citations_of(entries, self.cited)
         return dict.fromkeys(citations, self.digest) if citations else {}
 
 
@@ -1436,6 +1483,7 @@ def check_freshness(
     keep=None,
     kept=None,
     pins: PdkPinSnapshot | None = None,
+    documents: Iterable[FlowDocument] = (),
 ) -> None:
     """Rule 4: every provenance input of a standing record still hashes to its pin.
 
@@ -1446,13 +1494,17 @@ def check_freshness(
     all, so nothing is retained for it.
 
     `pins` supplies the invocation's digest or missing-file observation for
-    each citation of the PDK pin file (issue #714).
+    each citation of the PDK pin file (issue #714), and each of `documents`
+    its digest for each citation of the flow file it read (issue #761).
     """
     if record_is_superseded(meta, superseded):
         return
     inputs = meta.get("provenance", {}).get("inputs")
     if not isinstance(inputs, list):
         return
+    observed: dict[str, str | None] = {}
+    for snapshot in (pins if pins is not None else PdkPinSnapshot(), *documents):
+        observed.update(snapshot.observed(inputs))
     check_hashed_entries(
         inputs,
         path.name,
@@ -1461,7 +1513,7 @@ def check_freshness(
         findings,
         keep=keep,
         kept=kept,
-        observed=(pins if pins is not None else PdkPinSnapshot()).observed(inputs),
+        observed=observed,
         use_observed_existence=True,
     )
 
@@ -3838,14 +3890,18 @@ def run_klt_checks(artifacts_root: Path, findings: Findings) -> str:
 def lint_experiment(
     flow_dir: Path,
     experiment: str,
-    committed: list[str],
-    coverage: dict,
+    corners: FlowDocument,
+    coverage: FlowDocument,
     findings: Findings,
     pins: PdkPinSnapshot | None = None,
     manifest: ManifestSnapshot | None = None,
 ) -> int:
     """Lint one experiment's records; returns the number of records found.
 
+    `corners` and `coverage` are the invocation's reads of `flow/corners.json`
+    and `flow/drc-deck-coverage.json`, shared with every other experiment: the
+    corner matrix rule and rule 6 judge their documents, and rule 4 compares
+    each record's citation of either against their digests (issue #761).
     `pins` is the invocation's read of the PDK pin file, shared with every
     other experiment; without one this experiment gets its own. `manifest` is
     the invocation's read of this experiment's `MANIFEST.sha256`, shared with
@@ -3859,6 +3915,7 @@ def lint_experiment(
         )
         return 0
     pins = pins if pins is not None else PdkPinSnapshot()
+    committed = corners.document.get("committed", [])
 
     record_paths = sorted(p for p in records_dir.glob("*.md"))
     if not record_paths:
@@ -3909,10 +3966,11 @@ def lint_experiment(
             keep=(PHYSICAL_LAYOUT_COPIES[2],),
             kept=retained,
             pins=pins,
+            documents=(corners, coverage),
         )
         check_timing_gate(meta, path, findings)
         check_power_connectivity(meta, path, findings, superseded)
-        check_drc_deck(meta, path, coverage, findings)
+        check_drc_deck(meta, path, coverage.document, findings)
         check_synthesis_only(meta, path, findings, superseded)
         check_analog_layout(meta, path, findings, superseded, pins)
         is_superseded = record_is_superseded(meta, superseded)
@@ -3975,9 +4033,9 @@ def main(argv: list[str] | None = None, findings: Findings | None = None) -> int
         if not path.exists():
             print(f"check_records: missing {path}", file=sys.stderr)
             return 2
-    corners = load_json(corners_path)
-    coverage = load_json(coverage_path)
-    committed = corners.get("committed", [])
+    corners = FlowDocument(corners_path, CORNERS_REL)
+    coverage = FlowDocument(coverage_path, DRC_DECK_COVERAGE_REL)
+    committed = corners.document.get("committed", [])
 
     print("flow/check_records.py")
     print(f"  flow dir     : {flow_dir.relative_to(REPO_ROOT) if flow_dir.is_relative_to(REPO_ROOT) else flow_dir}")
@@ -4008,7 +4066,7 @@ def main(argv: list[str] | None = None, findings: Findings | None = None) -> int
     requirements = required_requests(experiments)
     documents = load_requests(flow_dir, requirements.keys() | set(corner_request_names()))
     n_requests = check_requests(flow_dir, documents, requirements, findings)
-    check_corner_requests_agree(documents, corners, findings)
+    check_corner_requests_agree(documents, corners.document, findings)
     print(f"  requests     : {n_requests} committed request document(s) validated")
 
     pins = PdkPinSnapshot()
@@ -4017,7 +4075,7 @@ def main(argv: list[str] | None = None, findings: Findings | None = None) -> int
         total_records += lint_experiment(
             flow_dir,
             experiment,
-            committed,
+            corners,
             coverage,
             findings,
             pins=pins,

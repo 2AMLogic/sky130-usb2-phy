@@ -2976,6 +2976,167 @@ def test_equivalent_pin_citations_in_digital_records_share_the_snapshot(
 
 
 # --------------------------------------------------------------------------
+# Condition 3, rules 4 and 6 -- the corner matrix and the DRC deck coverage
+# document are read once per lint (issue #761)
+#
+# The UTMI records cite `flow/corners.json` in `provenance.inputs`; the
+# full-flow and physical ones also cite `flow/drc-deck-coverage.json`. Rule 4
+# hashes each citation; the corner matrix rule and rule 6 judge by the
+# documents `main` parsed at startup. `main` reads each once and hands the
+# read to all three, so a document replaced mid-lint cannot be applied as one
+# version and attested to as another. The documents come from `--flow-dir`
+# while the citations name the repo's own files, so under an alternate
+# `--flow-dir` a citation is hashed live, as it always was.
+# --------------------------------------------------------------------------
+FLOW_DOCUMENTS = ("flow/corners.json", "flow/drc-deck-coverage.json")
+
+
+def document_id(rel: str) -> str:
+    return Path(rel).name
+
+
+def records_citing(flow_dir: Path, rel: str) -> set[str]:
+    """File names of the standing records under `flow_dir` that cite `rel` as an input."""
+    names: set[str] = set()
+    for records_dir in sorted(flow_dir.glob("*/records")):
+        paths = sorted(records_dir.glob("*.md"))
+        metas = [read_meta(p) for p in paths]
+        superseded = check_records.superseded_record_ids(metas)
+        for path, meta in zip(paths, metas):
+            if path.stem in superseded:
+                continue
+            inputs = meta["provenance"]["inputs"]
+            if any(isinstance(e, dict) and e.get("path") == rel for e in inputs):
+                names.add(path.name)
+    return names
+
+
+def serve_flow_documents(
+    monkeypatch: pytest.MonkeyPatch,
+    served: dict[Path, bytes],
+    after_first_open: dict[Path, bytes] | None = None,
+) -> list[Path]:
+    """Make every open of each document in `served` read those bytes; return the opens.
+
+    Each open is appended to the returned list in order, so a test can assert
+    how many there were. `served[path]` is looked up on every open, so a test
+    may change it between two lints and give each its own file. A path in
+    `after_first_open` reads `served[path]` on its first open and those bytes
+    from its second open on.
+    """
+    real_open = Path.open
+    later = after_first_open or {}
+    opens: list[Path] = []
+
+    def serving_open(self: Path, *args, **kwargs):
+        mode = args[0] if args else kwargs.get("mode", "r")
+        if self not in served or any(flag in mode for flag in "wax+"):
+            return real_open(self, *args, **kwargs)
+        opens.append(self)
+        data = served[self]
+        if self in later and opens.count(self) == 1:
+            served[self] = later[self]
+        if "b" in mode:
+            return io.BytesIO(data)
+        return io.TextIOWrapper(io.BytesIO(data), encoding="utf-8")
+
+    monkeypatch.setattr(Path, "open", serving_open)
+    return opens
+
+
+@pytest.mark.parametrize("rel", FLOW_DOCUMENTS, ids=document_id)
+def test_flow_document_is_read_once_per_lint(monkeypatch: pytest.MonkeyPatch, rel: str):
+    """One open of the document serves rules 3, 4 and 6 for every record.
+
+    The one open serves the committed JSON with a newline appended: another
+    file, the same document, so the rules that judge by it stay quiet. From
+    the second open on the committed bytes are back, so a rule 4 that read for
+    itself would find every pin intact: a standing record goes stale only
+    because the lint compares against the bytes it parsed, and a superseded
+    record keeps its freshness exemption.
+    """
+    document = FLOW_DIR / Path(rel).name
+    committed = document.read_bytes()
+    served = {document: committed + b"\n"}
+    opens = serve_flow_documents(monkeypatch, served, {document: committed})
+    standing = records_citing(FLOW_DIR, rel)
+    assert len(standing) > 1, "fixture: several standing records must cite the document"
+
+    code, findings = run_lint(FLOW_DIR)
+
+    assert code == 1
+    assert opens == [document], f"the lint opened {rel} {len(opens)} time(s)"
+    stale = findings_msg(findings, "freshness")
+    assert {m.split(":")[0] for m in stale} == standing
+    assert all(
+        f"provenance input {rel} has changed since this record was written (recorded " in m
+        and f", now {sha256_bytes(committed + b'\n')}){STALE_TAIL}" in m
+        for m in stale
+    ), stale
+    assert len(findings.items) == len(stale), findings.items
+
+
+@pytest.mark.parametrize("rel", FLOW_DOCUMENTS, ids=document_id)
+def test_each_lint_reads_the_flow_document_for_itself(monkeypatch: pytest.MonkeyPatch, rel: str):
+    """The read lives one lint: the next lint in the same process reads again.
+
+    Nothing may survive on the module between `main` calls, or one lint's
+    document would go on judging -- and hashing for -- every later one.
+    """
+    document = FLOW_DIR / Path(rel).name
+    committed = document.read_bytes()
+    served = {document: committed + b"\n"}
+    opens = serve_flow_documents(monkeypatch, served)
+
+    assert run_lint(FLOW_DIR)[0] == 1
+    served[document] = committed
+    code, findings = run_lint(FLOW_DIR)
+
+    assert code == 0, findings.items
+    assert opens == [document, document]
+
+
+@pytest.mark.parametrize("rel", FLOW_DOCUMENTS, ids=document_id)
+def test_an_alternate_flow_dir_never_vouches_for_a_citation_of_the_repo_document(
+    sandbox: Path, monkeypatch: pytest.MonkeyPatch, rel: str
+):
+    """Under an alternate `--flow-dir` a citation names the repo's file, and only that file.
+
+    The sandbox's document is the committed JSON re-indented: the same rules,
+    another digest. Its records cite the repo's document by its committed
+    digest and must not go stale because the lint loaded a different file of
+    that name -- nor escape: when the repo's file no longer hashes to the
+    pin, the finding names that file's digest.
+    """
+    document = FLOW_DIR / Path(rel).name
+    committed = document.read_bytes()
+    reindented = json.dumps(json.loads(committed), indent=4).encode("utf-8")
+    (sandbox / document.name).write_bytes(reindented)
+    served = {document: committed}
+    serve_flow_documents(monkeypatch, served)
+    standing = records_citing(sandbox, rel)
+    assert standing, "fixture: a standing record must cite the document"
+    assert sha256_bytes(reindented) != sha256_bytes(committed)
+
+    code, findings = run_lint(sandbox)
+
+    assert code == 0, findings.items
+
+    served[document] = committed + b"\n"
+    code, findings = run_lint(sandbox)
+
+    assert code == 1
+    stale = findings_msg(findings, "freshness")
+    assert {m.split(":")[0] for m in stale} == standing
+    assert all(
+        f"provenance input {rel} has changed since this record was written (recorded " in m
+        and f", now {sha256_bytes(committed + b'\n')}){STALE_TAIL}" in m
+        for m in stale
+    ), stale
+    assert len(findings.items) == len(stale), findings.items
+
+
+# --------------------------------------------------------------------------
 # Rule 8f -- a superseding record must disclose a netlist-hash delta
 #
 # `lint_experiment` pairs each record with its `supersedes` target and, when
@@ -5049,11 +5210,13 @@ def lint_with_record(monkeypatch, record: Path, meta: dict) -> check_records.Fin
         "read_record",
         lambda p: (text, digest) if p.name == record.name else read_record(p),
     )
-    committed = json.loads((FLOW_DIR / "corners.json").read_text(encoding="utf-8"))["committed"]
-    coverage = json.loads((FLOW_DIR / "drc-deck-coverage.json").read_text(encoding="utf-8"))
+    corners = check_records.FlowDocument(FLOW_DIR / "corners.json", check_records.CORNERS_REL)
+    coverage = check_records.FlowDocument(
+        FLOW_DIR / "drc-deck-coverage.json", check_records.DRC_DECK_COVERAGE_REL
+    )
     findings = check_records.Findings()
     experiment = record.parent.parent.name
-    check_records.lint_experiment(FLOW_DIR, experiment, committed, coverage, findings)
+    check_records.lint_experiment(FLOW_DIR, experiment, corners, coverage, findings)
     return findings
 
 
