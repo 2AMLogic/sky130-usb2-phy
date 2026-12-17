@@ -194,7 +194,8 @@ with no manifest to cite.
 Fetch with `klt artifact get`; check with `klt artifact verify manifests/artifacts/<name>.manifest.json`
 (needs the broker, so CI does not run it). CI (`scripts/check_artifact_manifests.py`, in `lint.sh`)
 validates schema, `artifact:` URIs only, and that no stored object's bytes are also committed. The
-record lint checks a stored record's manifest citation and table; it cannot re-derive the PASS verdict
+record lint checks a stored record's manifest citation and table, and every stored campaign
+summary's, in any experiment (issue #806); it cannot re-derive the PASS verdict
 from raw bytes it does not have. Re-derive from `klt artifact get` output when auditing. Historical
 committed `corners/<record-id>/` evidence is unchanged and still linted in full; the `.gitignore` log
 exception was dropped so new logs cannot be re-admitted.
@@ -225,6 +226,12 @@ python3 and git. It fails on:
   plus the declared skew, whose reports do not show the pinned models executed on every shard,
   whose sample sets do not pin the committed reports by hash, or whose `klt yield` reports do
   not re-grade as a PASS (yield claim, sample size, detected negative control, non-zero spread).
+- a stored campaign summary (`campaigns/*.md`, issue #806) with no manifest citation, one
+  naming a file not in the repo or by a sha256 it does not hash to, or a Stored evidence table
+  that does not list exactly the manifest's objects. Every experiment's summaries are checked,
+  whatever testbench it has and without a `records/<id>.md` of their own: a standalone
+  summary, a superseded run kept for its stored bytes included, is an evidence record in its
+  own right.
 
 Self-tests: `python3 -m pytest sim/tests` (matrix, request, mocked batch
 success/failure, git-fixture append-only cases). CI never submits a job.

@@ -18,6 +18,13 @@ the request and the report -- so the verdict judges the bytes the manifest authe
 record is read once: its header check and, for a record citing stored evidence, its Stored
 evidence table check share the one read.
 
+A stored campaign summary (`sim/<slug>/campaigns/<name>.md`, `run_store_evidence.py`) is a
+standalone evidence record: `check_campaign_summaries` judges every one of them by the same
+`check_stored_summary` -- a manifest cited by sha256 and a Stored evidence table listing exactly
+its objects -- whatever testbench configuration its experiment has, with or without a
+`records/<name>.md` of its own. The Monte Carlo lint leaves these files to that check and
+reports only a legacy `campaigns/<id>/` evidence directory that no record cites.
+
 `sim/pdk-pins.json` is read once per invocation (`lint_all`), the first time a committed record
 is judged against a pin: every corner record's frozen matrix and every Monte Carlo record's PDK
 identity are judged through one lazy reader (`matrix.pin_reader`), so a run decides every record
@@ -326,9 +333,35 @@ def lint_experiment(exp_dir: Path, read_pins: Callable[[], dict] | None = None) 
     return problems
 
 
+def check_campaign_summaries(sim_dir: Path = mx.SIM_DIR) -> list[str]:
+    """Problems with every stored campaign summary under `sim_dir`, each named by its experiment.
+
+    A regular `sim/<slug>/campaigns/<name>.md` (`run_store_evidence.py`) is a standalone
+    evidence record: `check_stored_summary` judges its manifest citation and Stored evidence
+    table on their own, whether or not a `records/<name>.md` or any prose names it, and in an
+    experiment with a corner testbench, a Monte Carlo testbench, both or neither. Prose that
+    explains how a campaign was used is not parsed: a summary no record mentions, a superseded
+    run kept for its stored bytes, is checked like any other. Each summary is read once.
+    """
+    problems: list[str] = []
+    for exp in sorted(p for p in sim_dir.iterdir() if (p / "campaigns").is_dir()):
+        repo = exp.parent.parent
+        for summary in sorted((exp / "campaigns").glob("*.md")):
+            if not summary.is_file():
+                continue
+            ident = f"campaigns/{summary.name}"
+            try:
+                text = summary.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError) as exc:
+                problems.append(f"{exp.name}: {ident}: unreadable campaign summary ({exc})")
+                continue
+            problems += [f"{exp.name}: {p}" for p in check_stored_summary(text, ident, repo)]
+    return problems
+
+
 def lint_all(sim_dir: Path = mx.SIM_DIR, read_pins: Callable[[], dict] | None = None) -> list[str]:
-    """Problems with every experiment under `sim_dir`: the corner records, then the Monte Carlo
-    records.
+    """Problems with every experiment under `sim_dir`: the corner records, then the stored
+    campaign summaries (every experiment's, once), then the Monte Carlo records.
 
     One `read_pins` (`mx.pin_reader`) serves the whole invocation -- both record families -- and
     is read lazily, so a tree with no committed record never opens sim/pdk-pins.json. Without one
@@ -347,6 +380,7 @@ def lint_all(sim_dir: Path = mx.SIM_DIR, read_pins: Callable[[], dict] | None = 
             problems.append(f"{cfg['file']}: {exc}")
     for exp in sorted(p for p in sim_dir.iterdir() if (p / "testbench" / "tb.json").is_file()):
         problems += [f"{exp.name}: {p}" for p in lint_experiment(exp, read_pins)]
+    problems += check_campaign_summaries(sim_dir)
     from . import mismatch_lint  # experiments with testbench/mc.json (mismatch Monte Carlo)
 
     return problems + mismatch_lint.lint_all(sim_dir, read_pins)

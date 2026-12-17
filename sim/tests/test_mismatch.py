@@ -1078,6 +1078,29 @@ def test_stored_record_must_not_also_commit_campaigns(tmp_path):
     assert any("is committed but the record cites stored evidence" in p for p in lint(exp))
 
 
+# ---- a stored campaign summary is the shared check's, once (#806) ---------------------------------
+
+def test_a_campaign_summary_is_reported_once_and_the_legacy_orphan_check_stays(tmp_path):
+    """Beside a committed record, a stored summary and an uncited legacy `campaigns/<id>/`
+    directory: the combined lint reports each once, the summary by its path. `mismatch_lint`
+    leaves the summaries to the shared check of `evidence_lint.lint_all` -- read by both, the
+    damaged one would be reported twice -- and keeps reporting the uncited directory."""
+    exp = build_tree(tmp_path)
+    shutil.copy(SIM / "corners.json", exp.parent / "corners.json")
+    summary = exp / "campaigns" / f"{RID}-probe.md"
+    summary.write_text(f"- **Manifest**: manifests/artifacts/x-mismatch-probe.manifest.json "
+                       f"(manifest sha256 `{sha(b'')}`)\n")
+    uncited = exp / "campaigns" / f"{RID[:-1]}1"
+    uncited.mkdir()
+    missing = "cited manifest manifests/artifacts/x-mismatch-probe.manifest.json is missing"
+    assert el.lint_all(exp.parent) == [f"x-mismatch: campaigns/{summary.name}: {missing}",
+                                       f"x-mismatch: campaigns/{uncited.name}: no summary record cites it"]
+    assert ml.lint_all(exp.parent) == [f"x-mismatch: campaigns/{uncited.name}: no summary record cites it"]
+    summary.unlink()
+    uncited.rmdir()
+    assert el.lint_all(exp.parent) == []
+
+
 def test_recorded_run_fails_closed_before_submitting(monkeypatch):
     from harness import evidence_store as es
 
