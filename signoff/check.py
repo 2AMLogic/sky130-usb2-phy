@@ -2333,6 +2333,19 @@ def _check_analog_rows(
     return spec, ids, ok
 
 
+def _check_analog_citation_rows(
+    cite: dict, spec_ids: list[str], rel: str | None
+) -> bool:
+    rows = cite.get("rows", [])
+    undeclared = sorted(set(rows).difference(spec_ids))
+    if not rows or undeclared:
+        fail(
+            f"{rel}: must cite declared rows only; undeclared {undeclared or 'none cited'}"
+        )
+        return False
+    return True
+
+
 def check_item6_analog(
     manifest: dict, root: Path | None = None, digests: dict[Path, str] | None = None
 ) -> bool:
@@ -2368,9 +2381,8 @@ def check_item6_analog(
       the report's own `samples` field names, and the citation's
       `content_hash` must equal that entry's recorded sha256.
 
-    What stays here, and only here, is the citation's own validation: its
-    rows must be declared, a store-pinned citation must carry a pin, and
-    that pin must equal the resolved hash.
+    A citation with invalid rows is still checked against the resolved pin.
+    A store-pinned citation must supply a nonempty `content_hash`.
 
     The two yield citations of one campaign share its store manifest. One
     parsed entry list per manifest path serves the whole loop
@@ -2394,9 +2406,7 @@ def check_item6_analog(
         cite = cite if isinstance(cite, dict) else {}
         rel = cite.get("file")
         manifest_rel = cite.get("artifact_manifest")
-        undeclared = sorted(set(cite.get("rows", [])) - set(spec_ids))
-        if not cite.get("rows") or undeclared:
-            fail(f"{rel}: must cite declared rows only; undeclared {undeclared or 'none cited'}")
+        if not _check_analog_citation_rows(cite, spec_ids, rel):
             ok = False
         expected, problem = item6_yield_pin(root, cite, manifests)
         if expected is None:
@@ -2459,9 +2469,7 @@ def check_item5_analog(
     for cite in citations:
         cite = cite if isinstance(cite, dict) else {}
         rel = cite.get("file", "")
-        undeclared = sorted(set(cite.get("rows", [])) - set(spec_ids))
-        if not cite.get("rows") or undeclared:
-            fail(f"{rel}: must cite declared rows only; undeclared {undeclared or 'none cited'}")
+        if not _check_analog_citation_rows(cite, spec_ids, rel):
             ok = False
         expected, problem = item5_corner_pin(root, cite)
         if expected is None:
