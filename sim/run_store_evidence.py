@@ -46,16 +46,16 @@ def main(argv=None) -> int:
         if not files:
             raise ValueError("nothing to store")
         es.preflight()
-        rows = es.store_files(args.bench, rid, files, staged.parent / f"{rid}.manifest.json")
+        rows, msha = es.store_files(args.bench, rid, files, staged.parent / f"{rid}.manifest.json")
+        if msha is None:
+            raise ValueError("klt wrote no manifest (it writes none when every input is empty); nothing was recorded")
     except es.StoreUnavailable as exc:
         print(f"error: artifact store unavailable, nothing was recorded: {exc}", file=sys.stderr)
         return 4
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 3
-    import hashlib
 
-    msha = hashlib.sha256(es.manifest_path(args.bench, rid).read_bytes()).hexdigest()
     summary.parent.mkdir(parents=True, exist_ok=True)
     summary.write_text("\n".join([
         f"# {args.bench} -- {rid} (stored evidence)", "", args.note or "Campaign outputs stored in the fleet artifact store.", "",

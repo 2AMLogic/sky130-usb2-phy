@@ -95,14 +95,24 @@ def load_manifest_bytes(raw: bytes, label: str) -> tuple[dict | None, list[str]]
     return data, problems
 
 
-def load_manifest(path: Path) -> tuple[dict | None, list[str]]:
-    """`(manifest, problems)`; manifest is None when the file cannot be used at all."""
+def read_manifest(path: Path) -> tuple[bytes | None, dict | None, list[str]]:
+    """`(raw, manifest, problems)` for the manifest file at `path`, from one read: `raw` is its
+    bytes and `(manifest, problems)` what `load_manifest_bytes` makes of them, so a caller that
+    publishes `raw` publishes what `manifest` was validated from. `raw` is None when the file
+    cannot be read; `manifest` is None when the bytes cannot be used at all."""
     path = Path(path)
     try:
         raw = path.read_bytes()
     except OSError as exc:
-        return None, [f"{path.name}: unreadable manifest JSON ({exc})"]
-    return load_manifest_bytes(raw, path.name)
+        return None, None, [f"{path.name}: unreadable manifest JSON ({exc})"]
+    data, problems = load_manifest_bytes(raw, path.name)
+    return raw, data, problems
+
+
+def load_manifest(path: Path) -> tuple[dict | None, list[str]]:
+    """`(manifest, problems)`; manifest is None when the file cannot be used at all."""
+    _, data, problems = read_manifest(path)
+    return data, problems
 
 
 def tracked_files(repo: Path) -> tuple[list[str] | None, str]:
