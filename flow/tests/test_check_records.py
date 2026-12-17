@@ -5438,6 +5438,30 @@ def test_physical_record_dropping_a_clock_domain_fails(phys_sandbox: Path):
     assert any("clk_utmi" in msg for msg in findings_msg(mutate_phys(phys_sandbox, one_clock), "physical"))
 
 
+def test_physical_corner_eligibility_names_the_clock_audits_missing_domains(phys_sandbox: Path):
+    """One list for both findings: the corner verdict reuses the clock audit's
+    missing domains instead of reading the rows again (issue #818)."""
+    path = nominal_physical_record(phys_sandbox)
+    timing = read_meta(path)["timing"]
+    if (
+        timing["verdict"] != "pass" or timing["hold_verdict"] != "pass"
+        or timing["coverage"]["timing_status"] != "constrained"
+    ):
+        pytest.skip("the committed nominal corner does not reach the clock-coverage condition")
+
+    def one_clock_and_a_claim(meta: dict):
+        meta["timing"]["coverage"]["clocks_applied"] = [{"port": "clk_144", "period_ns": 6.944}]
+        meta["timing"]["coverage"]["corner_eligible"] = True
+
+    messages = findings_msg(mutate_phys(phys_sandbox, one_clock_and_a_claim), "physical")
+    audit = f"{path.name}: STA did not constrain clock domain(s) ['clk_utmi']"
+    assert f"{audit} -- every register in each declared domain must be timed before the corner reads as covered" in messages, messages
+    assert (
+        f"{path.name}: timing.coverage.corner_eligible is true but STA did not constrain clock "
+        "domain(s) ['clk_utmi'] -- a sentinel, a coverage gap or a negative margin cannot become success"
+    ) in messages, messages
+
+
 def test_physical_item5_eligibility_cannot_be_asserted(phys_sandbox: Path):
     assert any(
         "corner_eligible" in msg
@@ -5978,9 +6002,41 @@ def test_pass_problem_refuses_a_wrong_typed_slack_instead_of_raising():
     assert check_records.pass_problem([], 0) == "WNS and TNS must both be numbers"
     assert check_records.pass_problem(0.1, None) == "WNS and TNS must both be numbers"
     assert check_records.pass_problem(0, 0) is None
+    no_clocks = {"timing": {"verdict": "pass", "worst_slack_ns": [], "total_negative_slack_ns": 0}}
     assert check_records.physical_eligibility_problem(
-        {"timing": {"verdict": "pass", "worst_slack_ns": [], "total_negative_slack_ns": 0}}
+        no_clocks, sorted(check_records.PHYSICAL_CLOCK_DOMAINS)
     ) == "the setup verdict is not a constrained pass"
+
+
+def test_eligibility_problem_keeps_its_order_and_quotes_the_audited_clock_list():
+    """The clock audit's missing-domain list is the helper's only clock input,
+    and it is reported after setup, hold and timing status, as before (issue #818)."""
+    def timing(**broken) -> dict:
+        fields = {
+            "verdict": "pass", "worst_slack_ns": 4.0, "total_negative_slack_ns": 0,
+            "hold_verdict": "pass", "worst_hold_slack_ns": 0.02, "total_negative_hold_slack_ns": 0,
+            "coverage": {
+                "timing_status": "constrained",
+                "constraint_completeness": {
+                    "status": "complete", "unconstrained_endpoints": 0, "unclocked_registers": 0},
+            },
+        }
+        return {"timing": {**fields, **broken}}
+
+    problem = check_records.physical_eligibility_problem
+    meta = timing(verdict="fail", hold_verdict="fail")
+    meta["timing"]["coverage"]["timing_status"] = "unconstrained"
+    assert problem(meta, ["clk_utmi"]) == "the setup verdict is not a constrained pass"
+    meta["timing"]["verdict"] = "pass"
+    assert problem(meta, ["clk_utmi"]) == "the hold verdict is not a non-negative measurement"
+    meta["timing"]["hold_verdict"] = "pass"
+    assert problem(meta, ["clk_utmi"]) == "timing_status is 'unconstrained', not 'constrained'"
+    meta["timing"]["coverage"]["timing_status"] = "constrained"
+    assert problem(meta, ["clk_utmi"]) == "STA did not constrain clock domain(s) ['clk_utmi']"
+    assert problem(meta, ["clk_144", "clk_utmi"]) == "STA did not constrain clock domain(s) ['clk_144', 'clk_utmi']"
+    assert problem(meta, []) is None
+    meta["timing"]["coverage"]["clocks_applied"] = [{"port": "clk_144"}, {"port": "clk_utmi"}]
+    assert problem(meta, ["clk_utmi"]) == "STA did not constrain clock domain(s) ['clk_utmi']"
 
 
 def test_hashes_by_path_leaves_out_every_path_that_is_not_a_string():
