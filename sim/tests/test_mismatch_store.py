@@ -719,3 +719,22 @@ def test_an_incomplete_selected_report_keeps_its_finding(tree, monkeypatch, coll
     assert evidence()["status"] == "FAIL" and evidence()["problems"] == [INCOMPLETE]
     assert consumed[f"{STEM['control']}.report.json"] == reports["control"]
     assert stored()[f"{STEM['control']}.report.json"] == sha(reports["control"])
+
+
+@pytest.mark.parametrize("collected", [False, True], ids=["submitted", "collected"])
+def test_a_malformed_selected_report_is_staged_before_parsing(tree, monkeypatch, collected):
+    reports = {kind: campaign_report(kind, f"klt-sim-{kind}") for kind in KINDS}
+    finished, envelope = batch_set_dir("truncated" if collected else RUN_ID, tree, reports)
+    malformed = b'{\r\n  "corners": ['
+    selected(finished)["control"].write_bytes(malformed)
+    klt_stubbed(monkeypatch, None if collected else envelope, {})
+    work = work_dir(RUN_ID)
+    source = selected(work)["control"]
+    opened = track_opens(monkeypatch, {source}, reads_only=True)
+
+    with pytest.raises(json.JSONDecodeError):
+        mm.run("x-mismatch", "klt", None, None, 4, True,
+               from_work=[finished] if collected else None)
+
+    assert opened == [source]
+    assert (work / f"{STEM['control']}.report.json").read_bytes() == malformed

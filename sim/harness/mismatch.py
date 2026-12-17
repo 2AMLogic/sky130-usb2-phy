@@ -348,12 +348,12 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
             c["report"] = None
         else:
             raw = path.read_bytes()
+            (work / f"{c['stem']}.report.json").write_bytes(raw)
             doc = json.loads(read_text_bytes(raw))
             if not _every_sample_simulated(doc):
                 problems.append(f"{c['stem']}: not every sample simulated (a lost, interrupted or errored "
                                 "sample); the report is kept as the evidence of that")
             c["report"] = path
-            (work / f"{c['stem']}.report.json").write_bytes(raw)
             c["exec_pdk"] = exec_pdk(doc)
             problems += pdk_problems(c["stem"], c["exec_pdk"], {"open_pdks_commit": env_info["open_pdks_commit"],
                                                                  "lib_sha256": env_info["lib_sha256"]})
