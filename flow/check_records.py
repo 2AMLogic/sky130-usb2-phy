@@ -3811,7 +3811,7 @@ class RequestDocument:
     checker's question, not the loader's -- or `error` says why there is none.
     `target` is the resolved path opened for `path`. `digest` is of the bytes
     read from that target: the ones decoded into `doc` or rejected with
-    `error`. Both are `None` when the file was missing.
+    `error`. Both are `None` when the file could not be read.
     """
 
     path: Path
@@ -3854,12 +3854,15 @@ def load_requests(flow_dir: Path, names: Iterable[str]) -> dict[str, RequestDocu
     for name in sorted(names):
         path = flow_dir / name
         try:
+            # Let the OS check the original spelling: resolve() can simplify
+            # an invalid symlink target such as "sta.json/" to a regular file.
+            path.stat()
             target = path.resolve(strict=True)
             if target in by_target:
                 documents[name] = replace(by_target[target], path=path)
                 continue
             data = target.read_bytes()
-        except FileNotFoundError as exc:
+        except OSError as exc:
             documents[name] = RequestDocument(path=path, error=exc)
             continue
         digest = "sha256:" + hashlib.sha256(data).hexdigest()
@@ -3890,6 +3893,9 @@ def check_requests(
         document = documents[name]
         if isinstance(document.error, FileNotFoundError):
             findings.add("request", f"{name} is missing -- every stage must be committed data")
+            continue
+        if isinstance(document.error, OSError):
+            findings.add("request", f"{name}: cannot read request: {document.error}")
             continue
         if isinstance(document.error, json.JSONDecodeError):
             findings.add("request", f"{name}: not valid JSON: {document.error}")

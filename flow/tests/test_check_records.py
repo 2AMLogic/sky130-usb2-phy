@@ -3532,6 +3532,24 @@ def test_an_unusable_active_request_fails_the_cli(sandbox: Path, kind: str):
     assert completed.stderr == "", completed.stderr
 
 
+@pytest.mark.parametrize("link_target", [
+    "sta.json/",
+    # This STA template sorts before the smoke request, so it is already cached.
+    "corners.json/../request-sta-clk_144-usb_utmi_top.json",
+])
+def test_unusable_request_symlink_fails_the_cli(sandbox: Path, link_target: str):
+    request = sandbox / "request-sta-utmi_stub.json"
+    request.rename(sandbox / Path(link_target).name)
+    request.symlink_to(link_target)
+
+    completed = run_cli(sandbox)
+
+    assert completed.returncode == 1, completed.stdout
+    assert "FAIL -- 1 finding(s):" in completed.stdout
+    assert f"[request]  {request.name}: cannot read request" in completed.stdout
+    assert completed.stderr == "", completed.stderr
+
+
 # --------------------------------------------------------------------------
 # The RTL source inventory is listed once per lint (issue #771)
 #
