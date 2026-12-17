@@ -13,8 +13,15 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-17
 
+- **PR #788**: refactor: share the corner-matrix byte decoder with the evidence lint
+- **PR #786**: fix: judge flow request citations by the bytes the lint decoded
+- **PR #784**: refactor: share one evidence staging path between both sim runners
 - **PR #780**: fix: freeze a corner run's testbench and matrix as loaded
 - **PR #778**: feat(sim): record the driver pex tool refusal on klt 0.10.0
+- **PR #777**: Bump Repo Skills 0.26.1 -> 0.29.20
+- **Issue #787** (closed): Share the corner-matrix byte decoder between the runner and record lint
+- **Issue #782** (closed): Share the artifact staging and upload path for recorded simulations
+- **Issue #781** (closed): Use the validated flow request bytes for provenance checks
 - **Issue #779** (closed): Freeze corner-run inputs from the bytes the runner loaded
 
 ### 2026-12-16
