@@ -231,13 +231,19 @@ def pdk_problems(stem: str, ex: dict, pdk: dict) -> list[str]:
     return out
 
 
-def _complete(report_path: Path) -> bool:
+def _every_sample_simulated(report: dict) -> bool:
     """Every sample of a klt report simulated (none errored, lost or interrupted)."""
+    corners = report.get("corners") or []
+    return bool(corners) and all(c.get("status") in ("pass", "fail") for c in corners)
+
+
+def _complete(report_path: Path) -> bool:
+    """`_every_sample_simulated` of the report file at `report_path`; one that cannot be read or
+    parsed is not complete."""
     try:
-        corners = json.loads(report_path.read_text()).get("corners") or []
+        return _every_sample_simulated(json.loads(report_path.read_text()))
     except (OSError, ValueError):
         return False
-    return bool(corners) and all(c.get("status") in ("pass", "fail") for c in corners)
 
 
 def _git(*args: str) -> str:
@@ -259,14 +265,12 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
     if record:
         es.preflight()  # fail closed before submitting the grid: recorded bytes go to the artifact store only
     matrix = mx.load_by_id(mx.LEGACY_ID)
-    env_info = runner.check_env(matrix)
-    lib = Path(env_info["lib"])
-    # one parse for the whole run: mismatch-specific sections (e.g. tt_mm) are outside the
-    # base matrix, so the available names are the library's own section keys
-    available = runner.lib_section_includes(lib)
+    env_info, available = runner.check_env_with_sections(matrix)
+    # mismatch-specific sections (e.g. tt_mm) are outside the base matrix, so the available names
+    # are the library's own section keys, from the one read the PDK check made
     missing = [c["process"] for c in covered if c["process"] not in available]
     if missing:
-        raise MismatchError(f"{lib} has no .lib section(s) {missing}")
+        raise MismatchError(f"{env_info['lib']} has no .lib section(s) {missing}")
     if record and only:
         raise MismatchError("a subset run cannot be recorded; drop --only or pass --no-write")
 
@@ -353,12 +357,14 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
             problems.append(f"{c['stem']}: campaign did not complete: {json.dumps(r.get('error'))}")
             c["report"] = None
         else:
-            if not _complete(path):
+            raw = path.read_bytes()
+            (work / f"{c['stem']}.report.json").write_bytes(raw)
+            doc = json.loads(read_text_bytes(raw))
+            if not _every_sample_simulated(doc):
                 problems.append(f"{c['stem']}: not every sample simulated (a lost, interrupted or errored "
                                 "sample); the report is kept as the evidence of that")
             c["report"] = path
-            (work / f"{c['stem']}.report.json").write_bytes(path.read_bytes())
-            c["exec_pdk"] = exec_pdk(json.loads(path.read_text()))
+            c["exec_pdk"] = exec_pdk(doc)
             problems += pdk_problems(c["stem"], c["exec_pdk"], {"open_pdks_commit": env_info["open_pdks_commit"],
                                                                  "lib_sha256": env_info["lib_sha256"]})
     if problems:
