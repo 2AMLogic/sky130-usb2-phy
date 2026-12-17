@@ -55,6 +55,7 @@ from __future__ import annotations
 
 import argparse
 import errno
+import fnmatch
 import hashlib
 import io
 import json
@@ -1009,39 +1010,79 @@ class FlowDocument:
 
 
 # The RTL sources three digital record checks judge a record's `design.sources`
-# against (rule 8d, rule 10a and the post-layout identity check): the one
-# directory listing three rules read, so it gets one reader.
-class RtlSourceInventory:
-    """The repo's `rtl/usb_*.v` files as one lint invocation listed them: once, on demand.
+# against (rule 8d, rule 10a and the post-layout identity check) and that rule
+# 4 hashes under every standing record citing one: one reader for the
+# directory listing and one for each cited source's bytes.
+RTL_SOURCE_DIR = Path("rtl")
+RTL_SOURCE_GLOB = "usb_*.v"
 
-    `main` creates one per invocation and hands it to the three digital record
-    checks that judge a record's `design.sources`: rule 8d requires every
-    listed source to be named and every named source hashed, and rule 10a and
-    the post-layout identity check require `design.sources` to be exactly the
+
+def is_rtl_source(rel: str) -> bool:
+    """Whether a cited path is an RTL source rule 4 reads once: `rtl/usb_*.v`, by shape.
+
+    Judged on the cited path itself, so equivalent spellings of one source are
+    one source, and a file that merely shares the name under another
+    directory -- the netlist `design/netlist/usb_utmi_top.v` among them -- is
+    not one. It is the same rule `RtlSourceInventory` lists the directory by.
+    """
+    cited = Path(rel)
+    return cited.parent == RTL_SOURCE_DIR and fnmatch.fnmatchcase(cited.name, RTL_SOURCE_GLOB)
+
+
+class RtlSourceInventory:
+    """The repo's `rtl/usb_*.v` sources as one lint invocation saw them: each read once, on demand.
+
+    `main` creates one per invocation and hands it to the checks that read the
+    sources. Three digital record checks judge a record's `design.sources`
+    against `sources`, the directory listing: rule 8d requires every listed
+    source to be named and every named source hashed, and rule 10a and the
+    post-layout identity check require `design.sources` to be exactly the
     listed sources, in order. Every digital record is judged against the same
     tree, so a source added or removed while the lint runs cannot be required
-    of one record and waived for the next (issue #771). Nothing is listed
-    until a check asks: a lint that judges no digital record never scans the
-    directory. The inventory lives one `main` call -- a later invocation
-    lists the tree again.
+    of one record and waived for the next (issue #771).
+
+    Rule 4 asks `observed` for each citation of a source and is handed the
+    digest of the invocation's first read of it, or `None` when it was gone
+    then, so the standing records citing one source are all judged against
+    the same bytes and a source edited while the lint runs cannot pass one of
+    them and fail the next (issue #829). Nothing is listed and no source is
+    read until a check asks: a lint that judges no digital record never scans
+    the directory. The inventory lives one `main` call -- a later invocation
+    lists the tree and reads each cited source again.
     """
 
     def __init__(self) -> None:
         self._sources: list[str] | None = None
+        self._digests: dict[Path, str | None] = {}
 
     def _load(self) -> None:
         """List the directory the first time a check asks for it."""
         if self._sources is None:
             self._sources = sorted(
                 p.relative_to(REPO_ROOT).as_posix()
-                for p in (REPO_ROOT / "rtl").glob("usb_*.v")
+                for p in (REPO_ROOT / RTL_SOURCE_DIR).glob(RTL_SOURCE_GLOB)
             )
+
+    def _digest(self, rel: str) -> str | None:
+        """Hash the cited source the first time a citation of it is judged."""
+        cited = Path(rel)
+        if cited not in self._digests:
+            target = REPO_ROOT / rel
+            try:
+                self._digests[cited] = sha256_file(target) if target.exists() else None
+            except FileNotFoundError:
+                self._digests[cited] = None
+        return self._digests[cited]
 
     @property
     def sources(self) -> list[str]:
         """The `rtl/usb_*.v` paths, repo-relative and sorted."""
         self._load()
         return self._sources
+
+    def observed(self, citations: Iterable[str]) -> dict[str, str | None]:
+        """Map each spelling of an RTL source citation to the first read's result."""
+        return {rel: self._digest(rel) for rel in citations if is_rtl_source(rel)}
 
 
 def extract_record_meta(text: str, path: Path, findings: Findings):
@@ -1620,6 +1661,7 @@ def check_freshness(
     pins: PdkPinSnapshot | None = None,
     documents: Iterable[FlowDocument] = (),
     requests: RequestSnapshot | None = None,
+    rtl_sources: RtlSourceInventory | None = None,
 ) -> None:
     """Rule 4: every provenance input of a standing record still hashes to its pin.
 
@@ -1636,7 +1678,10 @@ def check_freshness(
     (issue #781). The citations are collected once and, for `documents` and
     `requests`, resolved once each: where more than one of them read the file
     a citation names, the request's digest is the citation's, then a later
-    document's (issue #790).
+    document's (issue #790). `rtl_sources` supplies the digest, or
+    missing-file observation, of the invocation's first read of each cited
+    `rtl/usb_*.v` source (issue #829); without one, each call gets its own.
+    RTL citations requested for byte retention use the hash loop's whole-file read.
     """
     if record_is_superseded(meta, superseded):
         return
@@ -1646,6 +1691,12 @@ def check_freshness(
     citations = cited_paths(inputs)
     observed: dict[str, str | None] = {}
     observed.update((pins if pins is not None else PdkPinSnapshot()).observed(citations))
+    rtl_citations = citations
+    if kept is not None and keep:
+        rtl_citations = {rel for rel in citations if rel not in keep}
+    observed.update(
+        (rtl_sources if rtl_sources is not None else RtlSourceInventory()).observed(rtl_citations)
+    )
     snapshots = (*documents, requests) if requests is not None else (*documents,)
     observed.update(observed_citation_digests(snapshots, citations))
     check_hashed_entries(
@@ -4143,15 +4194,17 @@ def lint_experiment(
     other experiment; without one this experiment gets its own. `manifest` is
     the invocation's read of this experiment's `MANIFEST.sha256`, shared with
     the base-ref comparison that ran before this (issue #726); without one this
-    experiment gets its own. `rtl_sources` is the invocation's listing of the
-    `rtl/usb_*.v` sources, shared with every other experiment and judged by
-    rule 8d, rule 10a and the post-layout identity check (issue #771); without
-    one this experiment gets its own. `requests` is the invocation's load of
-    the request templates, the bytes the schema and PDK checks judged; rule 4
-    compares each record's citation of one against its digest (issue #781),
-    and without it each citation is hashed live. `spef` is the invocation's
-    read of the committed SPEF the post-layout records cite as an artifact
-    (issue #828); without one this experiment gets its own.
+    experiment gets its own. `rtl_sources` is the invocation's view of the
+    `rtl/usb_*.v` sources, shared with every other experiment: its listing is
+    judged by rule 8d, rule 10a and the post-layout identity check (issue
+    #771), and rule 4 compares each record's citation of a source against the
+    digest it first read (issue #829); without one this experiment gets its
+    own. `requests` is the invocation's load of the request templates, the
+    bytes the schema and PDK checks judged; rule 4 compares each record's
+    citation of one against its digest (issue #781), and without it each
+    citation is hashed live. `spef` is the invocation's read of the committed
+    SPEF the post-layout records cite as an artifact (issue #828); without one
+    this experiment gets its own.
     """
     records_dir = flow_dir / experiment / "records"
     if not records_dir.is_dir():
@@ -4215,6 +4268,7 @@ def lint_experiment(
             pins=pins,
             documents=(corners, coverage),
             requests=requests,
+            rtl_sources=rtl_sources,
         )
         check_timing_gate(meta, path, findings)
         check_power_connectivity(meta, path, findings, superseded)
