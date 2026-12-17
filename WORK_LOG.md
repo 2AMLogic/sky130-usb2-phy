@@ -13,6 +13,16 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-17
 
+- **PR #816**: fix: stop flow lint on the record scan's own missing-dir result
+- **Issue #812** (closed): Use the experiment scan result to stop flow lint on missing records
+- **PR #817**: fix: skip the disk probe for retained post-layout coverage inputs
+- **Issue #813** (closed): Skip repeat file checks when post-layout coverage has the bytes
+- **PR #810**: fix(flow): bind UTMI physical evidence to the netlist PAR read
+- **Issue #803** (closed): Bind place-and-route summaries to the verified synthesis netlist
+- **PR #811**: fix: lint the stored campaign summaries of every sim experiment
+- **Issue #806** (closed): sim evidence lint: campaigns/*.md summaries are unchecked outside Monte Carlo experiments
+- **PR #808**: fix(flow): mint UTMI post-layout records from the gated envelopes
+- **Issue #804** (closed): Reuse the gated envelopes when minting UTMI post-layout records
 - **PR #805**: fix: publish the artifact manifest bytes that passed validation
 - **Issue #799** (closed): Publish simulation artifact manifests from the bytes validated
 - **PR #801**: fix: read the sim harness model library once per preflight
