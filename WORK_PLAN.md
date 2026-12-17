@@ -6,7 +6,7 @@ machine-generated and is overwritten wholesale on each update; nothing
 outside the markers is touched by automation.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-17T19:12:34Z (snapshot; compare against live labels)_
+_Generated: 2026-12-17T20:28:58Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -42,15 +42,13 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-- **#803**: Bind place-and-route summaries to the verified synthesis netlist
-- **#812**: Use the experiment scan result to stop flow lint on missing records
-- **#813**: Skip repeat file checks when post-layout coverage has the bytes
+- **#824**: Publish the DRC invocation the UTMI record writer validated
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-- **#810**: fix(flow): bind UTMI physical evidence to the netlist PAR read
+- **#826**: fix: publish the validated UTMI DRC invocation
 
 ## Approved (Awaiting Merge)
 
@@ -71,6 +69,7 @@ Issues carrying `loom:curated`.
 
 - **#673**: Use the Links citation once when linting stored corner records *(hermit)* *(held)*
 - **#807**: Bind digital item 7 verification to the report the manifest cites *(hermit)* *(held)*
+- **#815**: Install the signoff CI grader from the recorded toolchain pin *(hermit)* *(held)*
 
 ## Epics
 
@@ -84,11 +83,11 @@ Issues carrying `loom:curated`.
 | Very important | 1 |
 | Important | 2 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 3 |
+| In Progress (`loom:building`) | 1 |
 | Held, no other bucket | 3 |
 | PRs awaiting review | 1 |
 | Approved PRs awaiting merge | 0 |
 | Curated | 4 |
-| Architect / Hermit proposals | 2 |
+| Architect / Hermit proposals | 3 |
 | Active epics | 1 |
 <!-- guide:plan-body:end -->
