@@ -16,7 +16,9 @@ the measurements and is `false` whenever any of them is missing or negative.
 Input netlist: `design/netlist/usb_utmi_top.v` (committed by issue #104); this
 driver never re-runs synthesis. The netlist is staged byte for byte into each
 corner's work directory because `openroad` on this fleet is a container
-wrapper that bind-mounts only `$PWD` (see `stage_netlist`).
+wrapper that bind-mounts only `$PWD` (see `stage_netlist`). The digest verified
+at staging is the one every summary and record names: a source regenerated
+while the stages run is refused before anything is published (exit 2).
 
 Timing. Four `klt sta` sessions run per corner, all against this corner's own
 routed DEF:
@@ -330,7 +332,7 @@ def _save(work: Path, name: str, data) -> str:
     return name
 
 
-def stage_netlist(work: Path) -> Path:
+def stage_netlist(work: Path) -> tuple[Path, str]:
     """Copy the committed netlist into the per-corner work directory, byte for byte.
 
     `openroad` on this fleet is a container wrapper that bind-mounts only
@@ -339,15 +341,19 @@ def stage_netlist(work: Path) -> Path:
     directory (`design/netlist/`) is unreadable from inside the container even
     though this process can read it. The staged copy is what the PAR request
     names; its sha256 is checked against the committed file so the record can
-    cite `design/netlist/usb_utmi_top.v` as the one true input.
+    cite `design/netlist/usb_utmi_top.v` as the one true input. Returns the
+    staged copy and that verified digest -- the only digest the run's evidence
+    may name, because the committed file can be regenerated while the stages
+    run.
     """
     staged = work / NETLIST.name
     work.mkdir(parents=True, exist_ok=True)
     shutil.copy2(NETLIST, staged)
     committed_hash = run_flow.sha256_file(NETLIST)
-    if run_flow.sha256_file(staged) != committed_hash:
+    staged_hash = run_flow.sha256_file(staged)
+    if staged_hash != committed_hash:
         raise run_flow.StageError(f"staged netlist {staged} differs from {run_flow.rel_to_repo(NETLIST)}")
-    return staged
+    return staged, staged_hash
 
 
 def hold_verdict(wns, tns) -> str:
@@ -553,6 +559,7 @@ def run_corner(
     failed_stage: str | None = None
     current = None
     paths: dict[str, str] = {}
+    input_digest: str | None = None
 
     def need(envelope: dict, key: str, stage: str) -> str:
         return run_flow.envelope_path(envelope.get(key), f"{stage}.{key}")
@@ -573,7 +580,7 @@ def run_corner(
 
         current = "place_and_route"
         request_name = REQUEST_NAMES[current]
-        staged_netlist = stage_netlist(work)
+        staged_netlist, input_digest = stage_netlist(work)
         _save(work, request_name, resolve_par(corner, str(staged_netlist)))
         par = runner(["place-and-route", request_name], work, env)
         record(current, par, request_name)
@@ -651,7 +658,7 @@ def run_corner(
         "created_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "git_revision": run_flow.git_revision(),
         "input_netlist": run_flow.rel_to_repo(NETLIST),
-        "input_netlist_sha256": run_flow.sha256_file(NETLIST) if NETLIST.is_file() else None,
+        "input_netlist_sha256": input_digest,
         "stage_status": stage_status,
         "files": files,
         "paths": paths,
@@ -822,16 +829,15 @@ def build_record_meta(
             ),
         }
 
+    netlist_hash = summary.get("input_netlist_sha256")
     inputs = [
-        {"path": run_flow.rel_to_repo(p), "content_hash": run_flow.sha256_file(p)}
+        {"path": run_flow.rel_to_repo(p),
+         "content_hash": netlist_hash if p == NETLIST else run_flow.sha256_file(p)}
         for p in input_paths()
         if p.exists()
     ]
     if erc is not None:
         inputs.append({"path": run_flow.rel_to_repo(ERC_SPEC), "content_hash": run_flow.sha256_file(ERC_SPEC)})
-    netlist_hash = next(
-        (e["content_hash"] for e in inputs if e["path"] == run_flow.rel_to_repo(NETLIST)), None
-    )
     klt_by_stage = {
         name: (env.get("provenance") or {}).get("klt_version")
         for name, env in results.items()
@@ -1379,6 +1385,16 @@ def main(argv: list[str] | None = None) -> int:
     return write_records(summaries, corners, corners_cfg, subset_justification, env, coverage, or_version)
 
 
+def names_live_netlist(summary: dict, live_digest: str) -> bool:
+    """Whether `summary` names `live_digest`, the digest of the netlist now at `NETLIST`.
+
+    A summary's digest is the one `stage_netlist` verified, so it identifies
+    the netlist place-and-route actually read; the committed file can be
+    regenerated while the stages run.
+    """
+    return summary.get("input_netlist_sha256") == live_digest
+
+
 def write_records(
     summaries: list[dict],
     corners: list[str],
@@ -1392,6 +1408,9 @@ def write_records(
 
     The nominal corner is committed first because `commit_corner` is what puts
     its GDS under `layout/`, and the ERC read runs against that committed copy.
+    Before any of that, every summary must name the netlist now in the tree,
+    and that netlist the one the standing synthesis record pinned, so nothing
+    is copied or read from a netlist place-and-route did not read.
     Returns the exit code: 1 when any gate failed, else 0 (the records stand
     either way); a stage error or an ERC failure returns 2 after writing
     nothing more.
@@ -1400,6 +1419,13 @@ def write_records(
     if any(s["stage_error"] for s in summaries):
         print("\nrun_physical_utmi_top: a stage failed; no record written (see summary.json)",
               file=sys.stderr)
+        return 2
+    live_digest = run_flow.sha256_file(NETLIST)
+    stale = [s["corner"] for s in summaries if not names_live_netlist(s, live_digest)]
+    if stale:
+        print(f"\nrun_physical_utmi_top: design/netlist/{NETLIST.name} is not the netlist "
+              f"place-and-route read for {', '.join(stale)} (tree {live_digest[:19]}) -- it was "
+              "regenerated during the run; re-run the corner(s). No record written", file=sys.stderr)
         return 2
     try:
         for s in summaries:
@@ -1415,7 +1441,7 @@ def write_records(
     if synthesis_record:
         synth_meta = read_record_meta(RECORDS_DIR / f"{synthesis_record}.md")
         synthesis_sha = ((synth_meta.get("stages", {}).get("synthesize") or {}).get("netlist") or {}).get("sha256")
-    if synthesis_sha and synthesis_sha.replace("sha256:", "") != run_flow.sha256_file(NETLIST).replace("sha256:", ""):
+    if synthesis_sha and synthesis_sha.replace("sha256:", "") != live_digest.replace("sha256:", ""):
         print(f"run_physical_utmi_top: design/netlist/{NETLIST.name} is not the netlist the standing "
               f"synthesis record {synthesis_record} pinned ({synthesis_sha}) -- re-run "
               "flow/run_synth_utmi_top.py first", file=sys.stderr)
@@ -1466,7 +1492,7 @@ def summaries_from_build(corners: list[str]) -> list[dict] | None:
 
     Refuses anything that would mint a record the envelopes cannot back: a
     corner without a summary, a summary with a stage error, one written at a
-    different HEAD, or one whose netlist is not the committed file.
+    different HEAD, or one whose verified digest is not the committed netlist's.
     """
     head = run_flow.git_revision()
     netlist_hash = run_flow.sha256_file(NETLIST)
@@ -1482,7 +1508,7 @@ def summaries_from_build(corners: list[str]) -> list[dict] | None:
             print(f"run_physical_utmi_top: {corner}'s last run ended in a stage error; re-run the corner",
                   file=sys.stderr)
             return None
-        if summary.get("git_revision") != head or summary.get("input_netlist_sha256") != netlist_hash:
+        if summary.get("git_revision") != head or not names_live_netlist(summary, netlist_hash):
             print(f"run_physical_utmi_top: {corner}'s last run was at {str(summary.get('git_revision'))[:12]} "
                   f"with netlist {str(summary.get('input_netlist_sha256'))[:19]}, not this tree "
                   f"({head[:12]}, {netlist_hash[:19]}); re-run the corner", file=sys.stderr)
