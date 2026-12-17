@@ -850,6 +850,58 @@ def test_publishing_refuses_a_nominal_summary_that_names_no_gds_source(
 OVERRIDE = "klayout-tools==0.5.0+local"
 
 
+@pytest.mark.parametrize("from_build", [False, True], ids=["immediate", "records-from-build"])
+@pytest.mark.parametrize("replacement", [b'{"klt_from":"replacement"}', b'{}'],
+                         ids=["new-runner", "runnerless"])
+def test_publishing_archives_the_validated_drc_invocation(tmp_path, monkeypatch, from_build, replacement):
+    name = rp.REQUEST_NAMES["drc"]
+    source = tmp_path / "build" / NOMINAL / name
+    original = b""
+
+    def erc(env):
+        nonlocal original
+        original = source.read_bytes()
+        source.write_bytes(replacement)
+        return CLEAN_ERC
+
+    sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), erc)
+    write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST)})
+    args = PUBLISH + ["--drc-klt-from", OVERRIDE]
+    if from_build:
+        assert rp.main(args + ["--no-record"]) == 0
+        # A saved invocation need not have the writer's original JSON formatting.
+        source.write_bytes(source.read_bytes() + b"\r\n")
+        args = PUBLISH + ["--records-from-build"]
+    assert rp.main(args) == 0
+    (record,) = (p for p in rp.RECORDS_DIR.glob("*.md") if p.stem != SYNTHESIS_RECORD)
+    meta = rp.read_record_meta(record)
+    archived = rp.ARTIFACTS_DIR / record.stem / name
+    assert archived.read_bytes() == original
+    assert meta["stages"]["drc"]["deck"]["runner"] == json.loads(original)["klt_from"] == OVERRIDE
+    assert {"path": run_flow.rel_to_repo(archived),
+            "content_hash": run_flow.sha256_file(archived)} in meta["provenance"]["artifacts"]
+
+
+def test_invalid_drc_invocation_in_later_corner_stops_publication(tmp_path, monkeypatch):
+    sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)),
+            lambda env: pytest.fail("ERC ran with an invalid DRC invocation"))
+    write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST)})
+    other = next(c for c in CORNERS if c != NOMINAL)
+    run = rp.run_corner
+
+    def run_with_invalid_invocation(corner, work, env, **kwargs):
+        summary = run(corner, work, env, **kwargs)
+        if corner == other:
+            (work / rp.REQUEST_NAMES["drc"]).write_text("{}")
+        return summary
+
+    monkeypatch.setattr(rp, "run_corner", run_with_invalid_invocation)
+    assert rp.main(["--corners", f"{NOMINAL},{other}", "--subset-justification", "mocked corners"]) == 2
+    assert not list(rp.LAYOUT_DIR.iterdir())
+    assert not rp.ARTIFACTS_DIR.exists()
+    assert list(rp.RECORDS_DIR.iterdir()) == [rp.RECORDS_DIR / f"{SYNTHESIS_RECORD}.md"]
+
+
 def _reload_meta(monkeypatch, tmp_path, corner="tt_025C_1v80"):
     monkeypatch.setattr(rp, "BUILD_ROOT", tmp_path)
     (summary,) = rp.summaries_from_build([corner])
@@ -864,7 +916,7 @@ def _reload_meta(monkeypatch, tmp_path, corner="tt_025C_1v80"):
         summary=summary, results=results, item_5_eligible=False, supersedes=None, erc=None,
         synthesis_record=None, synthesis_netlist_sha256=None, artifacts=[], or_version=None,
         coverage=run_flow.load_json(FLOW_DIR / "drc-deck-coverage.json"),
-        drc_runner=rp.recorded_drc_runner(work),
+        drc_runner=rp.read_drc_invocation(work).runner,
     )
 
 
@@ -896,7 +948,7 @@ def test_missing_or_runnerless_invocation_requires_a_rerun(tmp_path, monkeypatch
     inv.unlink()
     assert rp.summaries_from_build(["tt_025C_1v80"]) is None
     with pytest.raises(run_flow.StageError):
-        rp.recorded_drc_runner(work)
+        rp.read_drc_invocation(work)
 
 
 def test_equals_spelling_of_from_is_the_recorded_runner(tmp_path, monkeypatch):
@@ -930,4 +982,4 @@ def test_whitespace_only_runner_requires_a_rerun(tmp_path, monkeypatch):
     inv.write_text(json.dumps({"argv": ["klt"], "klt_from": "  "}))
     assert rp.summaries_from_build(["tt_025C_1v80"]) is None
     with pytest.raises(run_flow.StageError):
-        rp.recorded_drc_runner(work)
+        rp.read_drc_invocation(work)
