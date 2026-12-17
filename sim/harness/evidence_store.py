@@ -17,7 +17,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import matrix as mx
-from .integrity import sha256_bytes, sha256_file
+from .integrity import sha256_bytes
 
 KLT = "klt"
 BROKER_ENV = "KLT_ARTIFACT_BROKER"
@@ -76,12 +76,17 @@ def put_file(path: Path, name: str, manifest: Path) -> None:
                                f"{(r.stderr or r.stdout).strip()[-400:]}")
 
 
-def store_files(bench: str, rid: str, files: dict[str, Path], tmp_manifest: Path) -> list[dict]:
-    """Put each `name -> staged file`, then publish the manifest. Returns `{name,size,sha256}` rows.
+def store_files(bench: str, rid: str, files: dict[str, Path], tmp_manifest: Path) -> tuple[list[dict], str | None]:
+    """Put each `name -> staged file`, then publish the manifest. Returns the `{name,size,sha256}`
+    rows and the published manifest's sha256.
 
     Zero-byte files are not storable (a manifest entry needs size >= 1) and are listed with
     size 0 and the empty-input digest instead. The committed manifest appears only after every
-    put succeeded; on failure the staged files stay where they are.
+    put succeeded; on failure the staged files stay where they are. The manifest klt wrote is
+    read once, after the final put: the rows, the published bytes and the digest are all taken
+    from that read, so the scratch file cannot change between its validation and its
+    publication. With every input empty klt writes no manifest: nothing is published, the rows
+    are the size-0 ones and the digest is None.
     """
     from . import artifact_manifest as am
 
@@ -95,8 +100,9 @@ def store_files(bench: str, rid: str, files: dict[str, Path], tmp_manifest: Path
             rows.append({"name": name, "size": 0, "sha256": hashlib.sha256(b"").hexdigest()})
             continue
         put_file(p, name, tmp_manifest)
+    msha = None
     if tmp_manifest.is_file():
-        data, problems = am.load_manifest(tmp_manifest)
+        raw, data, problems = am.read_manifest(tmp_manifest)
         if problems or data is None:
             raise StoreUnavailable("klt wrote an unusable manifest: " + "; ".join(problems[:3]))
         for e in data["entries"]:
@@ -106,8 +112,9 @@ def store_files(bench: str, rid: str, files: dict[str, Path], tmp_manifest: Path
         if missing:
             raise StoreUnavailable(f"manifest lacks entries for {missing[:3]}")
         final.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(tmp_manifest, final)
-    return sorted(rows, key=lambda r: r["name"])
+        final.write_bytes(raw)
+        msha = sha256_bytes(raw)
+    return sorted(rows, key=lambda r: r["name"]), msha
 
 
 def stage_bytes(stage: Path, files: dict[str, bytes]) -> dict[str, Path]:
@@ -126,15 +133,18 @@ def store_run(bench: str, rid: str, stage: Path, payload: dict[str, bytes], mani
     completed in place with `files` (each member's sha256) and staged with the payload as
     `evidence.json` under `stage`. Everything is uploaded as `<bench>/<rid>/<name>` and the
     store manifest published (`store_files`). Returns the evidence.json sha256, the published
-    manifest's sha256 and the store rows: what the record cites. Nothing is published unless
+    manifest's sha256 (the digest `store_files` took over the bytes it validated, never a re-read
+    of the published path) and the store rows: what the record cites. Nothing is published unless
     every put succeeded; on failure the staged files stay under `stage`.
     """
     manifest["files"] = {n: sha256_bytes(d) for n, d in sorted(payload.items())}
     files = {**payload, "evidence.json": (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()}
     staged = stage_bytes(stage, files)
-    rows = store_files(bench, rid, {f"{bench}/{rid}/{n}": p for n, p in staged.items()},
-                       stage.parent / f"{rid}.manifest.json")
-    return sha256_bytes(files["evidence.json"]), sha256_file(manifest_path(bench, rid)), rows
+    rows, msha = store_files(bench, rid, {f"{bench}/{rid}/{n}": p for n, p in staged.items()},
+                             stage.parent / f"{rid}.manifest.json")
+    if msha is None:
+        raise StoreUnavailable("klt wrote no manifest for the uploaded objects: nothing was published")
+    return sha256_bytes(files["evidence.json"]), msha, rows
 
 
 def stored_table(rows: list[dict]) -> list[str]:
