@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import functools
 import json
+import os
+import shutil
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -48,6 +52,30 @@ def fake_runner(overrides=None, fail_at=None, calls=None, klt_cmds=None):
             return {"status": "clean", "violation_count": 0,
                     "provenance": {"deck": {"content_hash": PINNED}}}
         raise AssertionError(stage)
+
+    return run
+
+
+def par_outputs(dir_: Path) -> dict:
+    """A PAR envelope naming mocked def/gds/verilog files that exist under `dir_`."""
+    d = dir_ / "par"
+    d.mkdir()
+    for name in ("a.def", "a.gds", "a.v"):
+        (d / name).write_text(f"mocked {name}\n")
+    return {"place-and-route": {"def_path": str(d / "a.def"), "gds_path": str(d / "a.gds"),
+                                "verilog_path": str(d / "a.v")}}
+
+
+def regenerating_runner(read: list, dir_: Path):
+    """Every stage succeeds, but PAR notes the digest it read and the source is regenerated."""
+    inner = fake_runner(par_outputs(dir_))
+
+    def run(args, cwd, env, klt_cmd=None):
+        if args[0] == "place-and-route":
+            request = json.loads((Path(cwd) / args[1]).read_text())
+            read.append(run_flow.sha256_file(Path(request["netlist"])))
+            rp.NETLIST.write_text(rp.NETLIST.read_text() + "// regenerated while the stages ran\n")
+        return inner(args, cwd, env, klt_cmd)
 
     return run
 
@@ -147,7 +175,44 @@ def test_netlist_is_staged_byte_identical_into_the_work_dir(tmp_path):
     staged = work / "usb_utmi_top.v"
     assert staged.read_bytes() == rp.NETLIST.read_bytes()
     assert json.loads((work / "request-par.json").read_text())["netlist"] == str(staged)
-    assert rp.stage_netlist(tmp_path / "w2").read_bytes() == rp.NETLIST.read_bytes()
+    copy, digest = rp.stage_netlist(tmp_path / "w2")
+    assert copy.read_bytes() == rp.NETLIST.read_bytes()
+    assert digest == run_flow.sha256_file(rp.NETLIST)
+
+
+def test_summary_names_the_netlist_par_read_not_a_source_regenerated_mid_run(tmp_path, monkeypatch):
+    source = tmp_path / "usb_utmi_top.v"
+    source.write_text("module usb_utmi_top(input a); endmodule\n")
+    monkeypatch.setattr(rp, "NETLIST", source)
+    before = run_flow.sha256_file(source)
+    read = []
+    work = tmp_path / "w"
+    s = rp.run_corner("tt_025C_1v80", work, {}, regenerating_runner(read, tmp_path))
+    assert s["stage_error"] is None and read == [before]
+    assert s["input_netlist_sha256"] == before == run_flow.sha256_file(work / "usb_utmi_top.v")
+    assert run_flow.sha256_file(source) != before
+
+
+@pytest.mark.parametrize("how,failed_stage", [
+    ("template_gate_refuses_first", None), ("staged_copy_differs", "place_and_route")])
+def test_until_the_copy_is_verified_there_is_no_input_digest(tmp_path, monkeypatch, how, failed_stage):
+    source = tmp_path / "usb_utmi_top.v"
+    source.write_text("module usb_utmi_top(input a); endmodule\n")
+    monkeypatch.setattr(rp, "NETLIST", source)
+    if how == "template_gate_refuses_first":
+        bad = tmp_path / "request-sta-x.json"
+        doc = run_flow.load_json(rp.REQUESTS["sta"])
+        doc["constraints"] = {"clock_port": "clk_144", "clock_period_ns": 6.944}
+        bad.write_text(json.dumps(doc))
+        monkeypatch.setitem(rp.REQUESTS, "sta", bad)
+    else:
+        monkeypatch.setattr(rp, "shutil", SimpleNamespace(
+            copy2=lambda src, dst: Path(dst).write_text("not what synthesis wrote\n"),
+            rmtree=shutil.rmtree))
+    calls = []
+    s = rp.run_corner("tt_025C_1v80", tmp_path / "w", {}, fake_runner(calls=calls))
+    assert s["failed_stage"] == failed_stage and s["stage_error"] and calls == []
+    assert s["input_netlist"] == str(source) and s["input_netlist_sha256"] is None
 
 
 def test_sentinel_timing_is_not_closure(tmp_path):
@@ -568,6 +633,9 @@ def test_records_from_build_refuses_an_incomplete_or_foreign_run(tmp_path, monke
     summary.write_text(json.dumps({"git_revision": run_flow.git_revision(),
                                    "input_netlist_sha256": "sha256:not-the-netlist", "stage_error": None}))
     assert rp.summaries_from_build(["tt_025C_1v80"]) is None  # another netlist
+    summary.write_text(json.dumps({"git_revision": run_flow.git_revision(),
+                                   "input_netlist_sha256": None, "stage_error": None}))
+    assert rp.summaries_from_build(["tt_025C_1v80"]) is None  # netlist never verified at staging
     summary.write_text(json.dumps({"git_revision": "other", "stage_error": None}))
     assert rp.summaries_from_build(["tt_025C_1v80"]) is None  # another HEAD
     summary.write_text(json.dumps({"git_revision": run_flow.git_revision(),
@@ -578,6 +646,139 @@ def test_records_from_build_refuses_an_incomplete_or_foreign_run(tmp_path, monke
                                    "input_netlist_sha256": run_flow.sha256_file(rp.NETLIST),
                                    "stage_error": None}))
     assert rp.summaries_from_build(["tt_025C_1v80"]) is None  # envelopes missing
+
+
+# --------------------------------------------------------------------------
+# Publishing names the netlist place-and-route read, on both paths
+# --------------------------------------------------------------------------
+NOMINAL = "tt_025C_1v80"
+CLEAN_ERC = {
+    "status": "violations", "erc_status": "clean", "erc_finding_count": 0,
+    "nets": [{"name": "VPWR", "matched_islands": 1}, {"name": "VGND", "matched_islands": 1}],
+    "erc_coverage": {"checked": ["erc.missing_tie:[\"a\"]", "erc.supply_short"],
+                     "skipped": [], "inapplicable": []},
+    "gates": [{"gate_id": "g", "net": "n", "antenna_verdict": "pass_partial"}],
+}
+PUBLISH = ["--corners", NOMINAL, "--subset-justification", "one mocked corner"]
+SYNTHESIS_RECORD = f"20261217-000000-abcdef0-{NOMINAL}"
+
+
+def sandbox(monkeypatch, tmp_path, runner, erc) -> Path:
+    """`rp.main` with nothing real: a temporary source netlist, every output under tmp_path."""
+    source = tmp_path / "usb_utmi_top.v"
+    source.write_text("module usb_utmi_top(input a); endmodule\n")
+    (tmp_path / "layout").mkdir()
+    (tmp_path / "erc-spec.json").write_text("{}")
+    (tmp_path / "bin").mkdir()
+    klt = tmp_path / "bin" / "klt"
+    klt.write_text("#!/bin/sh\nexit 1\n")
+    klt.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setattr(rp, "NETLIST", source)
+    monkeypatch.setattr(rp, "BUILD_ROOT", tmp_path / "build")
+    monkeypatch.setattr(rp, "RECORDS_DIR", tmp_path / "records")
+    monkeypatch.setattr(rp, "ARTIFACTS_DIR", tmp_path / "artifacts")
+    monkeypatch.setattr(rp, "LAYOUT_DIR", tmp_path / "layout")
+    monkeypatch.setattr(rp, "ERC_SPEC", tmp_path / "erc-spec.json")
+    monkeypatch.setattr(rp, "ERC_REPORT", tmp_path / "layout" / "erc-report.json")
+    monkeypatch.setattr(rp.run_flow, "resolve_pdk_root", lambda env: "/pdk")
+    monkeypatch.setattr(rp.run_flow, "openroad_version", lambda: None)
+    monkeypatch.setattr(rp, "standing_synthesis_record",
+                        functools.partial(rp.standing_synthesis_record, records_dir=rp.RECORDS_DIR))
+    monkeypatch.setattr(rp, "run_corner", functools.partial(rp.run_corner, runner=runner))
+    monkeypatch.setattr(rp, "run_erc", erc)
+    return source
+
+
+def publish(from_build: bool) -> int:
+    """`rp.main`'s exit code down either publication path."""
+    if from_build:
+        assert rp.run_corner(NOMINAL, rp.BUILD_ROOT / NOMINAL, {})["stage_error"] is None
+    return rp.main(PUBLISH + (["--records-from-build"] if from_build else []))
+
+
+def refuse_erc(env):
+    pytest.fail("ERC ran before the netlist was checked")
+
+
+def write_synthesis_record(netlist: dict) -> None:
+    synthesis = {
+        "record_kind": "synthesis-only",
+        "stages": {"synthesize": {"netlist": netlist}},
+    }
+    rp.RECORDS_DIR.mkdir()
+    (rp.RECORDS_DIR / f"{SYNTHESIS_RECORD}.md").write_text(
+        "<!-- record-meta\n" + json.dumps(synthesis) + "\n-->\n"
+    )
+
+
+@pytest.mark.parametrize("from_build", [False, True], ids=["immediate", "records-from-build"])
+def test_publishing_refuses_a_netlist_par_did_not_read_before_writing_evidence(
+        tmp_path, monkeypatch, capsys, from_build):
+    source = sandbox(monkeypatch, tmp_path, regenerating_runner([], tmp_path), refuse_erc)
+    assert publish(from_build) == 2
+    err = capsys.readouterr().err
+    assert NOMINAL in err and "re-run" in err
+    assert ("not this tree" if from_build else "is not the netlist place-and-route read for") in err
+    assert not rp.RECORDS_DIR.exists() and not rp.ARTIFACTS_DIR.exists()
+    assert not (rp.LAYOUT_DIR / "usb_utmi_top.gds").exists() and not rp.ERC_REPORT.exists()
+    saved = json.loads((rp.BUILD_ROOT / NOMINAL / "summary.json").read_text())["input_netlist_sha256"]
+    assert saved != run_flow.sha256_file(source)
+
+
+@pytest.mark.parametrize("from_build", [False, True], ids=["immediate", "records-from-build"])
+@pytest.mark.parametrize(
+    ("netlist", "error"),
+    [
+        pytest.param(None, "no standing synthesis record", id="missing-record"),
+        pytest.param({}, "does not pin a netlist digest", id="missing-pin"),
+        pytest.param({"sha256": "0" * 64}, "is not the netlist the standing", id="mismatched-pin"),
+    ],
+)
+def test_publishing_requires_a_matching_standing_synthesis_pin(
+        tmp_path, monkeypatch, capsys, from_build, netlist, error):
+    sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), refuse_erc)
+    if netlist is not None:
+        write_synthesis_record(netlist)
+    assert publish(from_build) == 2
+    assert error in capsys.readouterr().err
+    assert [p.name for p in rp.RECORDS_DIR.glob("*")] == (
+        [f"{SYNTHESIS_RECORD}.md"] if netlist is not None else []
+    )
+    assert not rp.ARTIFACTS_DIR.exists()
+    assert list(rp.LAYOUT_DIR.iterdir()) == []
+    assert not (rp.BUILD_ROOT / NOMINAL / rp.REPORT_NAMES["erc"]).exists()
+
+
+@pytest.mark.parametrize("from_build", [False, True], ids=["immediate", "records-from-build"])
+@pytest.mark.parametrize("move_source", [False, True], ids=["source-present", "source-moved-in-erc"])
+def test_record_netlist_fields_are_the_digest_the_summary_verified(
+        tmp_path, monkeypatch, from_build, move_source):
+    moved = tmp_path / "moved-netlist.v"
+
+    def erc(env):
+        if move_source:
+            source.rename(moved)
+        return CLEAN_ERC
+
+    source = sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), erc)
+    digest = run_flow.sha256_file(source)
+    synth_pin = digest.removeprefix("sha256:")
+    write_synthesis_record({"sha256": synth_pin})
+    assert publish(from_build) == 0
+    if move_source:
+        assert not source.exists()
+        moved.rename(source)
+    summary = json.loads((rp.BUILD_ROOT / NOMINAL / "summary.json").read_text())
+    (record,) = (p for p in rp.RECORDS_DIR.glob("*.md") if p.stem != SYNTHESIS_RECORD)
+    meta = rp.read_record_meta(record)
+    assert summary["input_netlist_sha256"] == digest
+    netlist = meta["design"]["netlist"]
+    assert netlist["sha256"] == digest
+    assert netlist["synthesis_record"] == SYNTHESIS_RECORD
+    assert netlist["synthesis_record_netlist_sha256"] == synth_pin
+    assert [e for e in meta["provenance"]["inputs"] if e["path"] == netlist["path"]] == [
+        {"path": netlist["path"], "content_hash": digest}]
 
 
 # --------------------------------------------------------------------------
