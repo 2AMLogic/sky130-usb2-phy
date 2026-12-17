@@ -6,7 +6,7 @@ machine-generated and is overwritten wholesale on each update; nothing
 outside the markers is touched by automation.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-17T17:14:05Z (snapshot; compare against live labels)_
+_Generated: 2026-12-17T19:12:34Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -30,7 +30,7 @@ _None._
 
 Human-approved issues (`loom:issue`) ready for implementation — excluding held (`loom:blocked`/`loom:operator`/`loom:frozen`), `loom:building`, and issues with an open linked PR (native admission `OPEN_PR`; listed under Issues with Open PRs).
 
-- **#791**: Freeze the Monte Carlo specification from the bytes the runner loaded
+_None._
 
 ## Issues with Open PRs (Not Dispatchable)
 
@@ -42,13 +42,15 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-- **#790**: Resolve flow lint provenance input citations once per record
+- **#803**: Bind place-and-route summaries to the verified synthesis netlist
+- **#812**: Use the experiment scan result to stop flow lint on missing records
+- **#813**: Skip repeat file checks when post-layout coverage has the bytes
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-_None._
+- **#810**: fix(flow): bind UTMI physical evidence to the netlist PAR read
 
 ## Approved (Awaiting Merge)
 
@@ -68,6 +70,7 @@ Issues carrying `loom:curated`.
 ## Proposed (Architect / Hermit)
 
 - **#673**: Use the Links citation once when linting stored corner records *(hermit)* *(held)*
+- **#807**: Bind digital item 7 verification to the report the manifest cites *(hermit)* *(held)*
 
 ## Epics
 
@@ -80,12 +83,12 @@ Issues carrying `loom:curated`.
 | Operator merge-risk holds | 0 |
 | Very important | 1 |
 | Important | 2 |
-| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 1 |
-| In Progress (`loom:building`) | 1 |
+| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
+| In Progress (`loom:building`) | 3 |
 | Held, no other bucket | 3 |
-| PRs awaiting review | 0 |
+| PRs awaiting review | 1 |
 | Approved PRs awaiting merge | 0 |
 | Curated | 4 |
-| Architect / Hermit proposals | 1 |
+| Architect / Hermit proposals | 2 |
 | Active epics | 1 |
 <!-- guide:plan-body:end -->
