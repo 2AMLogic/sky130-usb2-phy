@@ -114,6 +114,24 @@ def test_limits_scale_with_the_corner_supply():
     assert all(v["target_yield"] == spec["yield"]["target_yield"] for v in binding.values())
 
 
+def test_spec_loader_returns_the_bytes_of_its_one_read(tmp_path, monkeypatch):
+    """`load_spec_with_bytes` hands back the parsed spec and the bytes it was parsed from, out of
+    one read, decoded as `read_text()` decodes a file (CRLF included): the bytes a run freezes as
+    `mc.json`. `load_spec` keeps returning the spec alone, and either refuses a foreign schema."""
+    exp = tmp_path / "x-mismatch"
+    (exp / "testbench").mkdir(parents=True)
+    path = exp / "testbench/mc.json"
+    raw = json.dumps(synth_spec(), indent=1).replace("\n", "\r\n").encode() + b"\r\n"
+    path.write_bytes(raw)
+    assert mm.load_spec(exp) == synth_spec()
+    opened = track_opens(monkeypatch, {path}, b'{"schema": "replaced"}')
+    assert mm.load_spec_with_bytes(exp) == (synth_spec(), raw)
+    assert opened == [path]
+    path.write_text('{"schema": "replaced"}')
+    with pytest.raises(mm.MismatchError, match="schema is 'replaced'"):
+        mm.load_spec(exp)
+
+
 # ---------------------------------------------------------------- grading
 
 

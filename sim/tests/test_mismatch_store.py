@@ -34,7 +34,6 @@ def tree(tmp_path, monkeypatch):
     monkeypatch.setattr(runner, "WORK_DIR", sim / ".work")
     monkeypatch.setattr(runner, "check_env", lambda m: dict(ENV))
     monkeypatch.setattr(runner, "lib_section_includes", lambda lib: {"tt_mm": []})
-    monkeypatch.setattr(mm, "load_spec", lambda d: synth_spec())
     monkeypatch.setattr(mm, "_git", lambda *a: "abc1234")
     return exp
 
@@ -111,10 +110,15 @@ def graded(tree, monkeypatch, spec, corners, rid):
     return spec, rid, work, campaigns
 
 
+def frozen(exp):
+    """The bytes of the spec a fixture wrote: what a run loaded from `testbench/mc.json`."""
+    return (exp / "testbench/mc.json").read_bytes()
+
+
 def record(tree, monkeypatch):
     spec, rid, work, campaigns = graded(tree, monkeypatch, synth_spec(), ["tt"], "20261023-120000-abc1234")
-    status = mm._grade_and_record(spec, tree, work, rid, __import__("datetime").datetime.now(), "klt", ENV,
-                                  campaigns, [], True, "")
+    status = mm._grade_and_record(spec, frozen(tree), tree, work, rid, __import__("datetime").datetime.now(), "klt",
+                                  ENV, campaigns, [], True, "")
     return status, rid
 
 
@@ -171,6 +175,111 @@ def test_rerun_of_a_stored_record_is_refused(tree, monkeypatch):
 
 def test_historical_mismatch_records_are_unchanged_by_the_new_rules():
     assert ml.lint_all(REPO / "sim") == []
+
+
+# ---- the frozen spec is the bytes the run loaded (#791) -----------------------------------------
+
+FINISHED, RUN = "20261023-110000-abc1234", "20261023-120000-abc1234"
+YLD = {"status": "pass", "measurements": [ymeas("vth"), ymeas("lvl", negative_control=None)]}
+
+
+def synth_report(n, job):
+    """A finished `klt sim` report for one campaign: every sample simulated, the pinned models
+    staged, a batch job id."""
+    return json.dumps({
+        "environment": {"models_lib_sha256": ENV["lib_sha256"],
+                        "remote": {"job_id": job, "instance_type": "c7i", "lifecycle": "spot",
+                                   "worker_environment": {"pdk": {"models_staged": True,
+                                                                  "stamp_text": "open_pdks old"}}}},
+        "provenance": {"pdk": {"version": f"open_pdks {ENV['open_pdks_commit']}"}},
+        "corners": [{"status": "pass", "monte_carlo": {"sample_index": i}} for i in range(n)],
+    }).encode()
+
+
+def stub_klt(monkeypatch):
+    """Every klt verb a run calls, on synthetic output: `sim --batch-set` finishes each request's
+    report under `-o out` and names it in the envelope; `yield-samples` and `yield` grade PASS."""
+    mc = synth_spec()["monte_carlo"]
+
+    def run(cmd, cwd, env=None):
+        out = ""
+        if cmd[1] == "sim":
+            envelope = {"requests": []}
+            for arg in cmd:
+                if arg.endswith(".request.json"):
+                    stem = arg.removesuffix(".request.json")
+                    (cwd / "out" / f"{stem}.request").mkdir(parents=True)
+                    (cwd / "out" / f"{stem}.request" / "report.json").write_bytes(
+                        synth_report(mc["n_control"] if stem.endswith("-control") else mc["n"],
+                                     f"klt-sim-{stem}"))
+                    envelope["requests"].append({"request": arg, "report": f"out/{stem}.request/report.json",
+                                                 "job_ids": [f"klt-sim-{stem}"]})
+            out = json.dumps(envelope)
+        elif cmd[1] == "yield":
+            out = json.dumps(YLD)
+        return type("P", (), {"returncode": 0, "stdout": out, "stderr": ""})()
+
+    monkeypatch.setattr(mm, "_run", run)
+    monkeypatch.setattr(runner, "tool_version", lambda c: "klt test")
+
+
+def edit_spec_after_loading(tree, monkeypatch):
+    """From the moment the run has loaded `mc.json` (`check_env` runs after the load, before a
+    request is built) the live file says 85 C. Returns the path and the loaded bytes."""
+    path = tree / "testbench/mc.json"
+    loaded = path.read_bytes()
+    check_env, untracked_open = runner.check_env, Path.open
+
+    def edit(matrix):
+        env = check_env(matrix)
+        spec = json.loads(loaded)
+        spec["corners"][0]["temperature_c"] = 85.0
+        with untracked_open(path, "w") as fh:  # the edit is the test's write, not one of the run's reads
+            fh.write(json.dumps(spec))
+        return env
+
+    monkeypatch.setattr(runner, "check_env", edit)
+    return path, loaded
+
+
+@pytest.mark.parametrize("collected", [False, True], ids=["fresh-submission", "from-work"])
+def test_spec_edited_after_loading_is_frozen_as_loaded(tree, monkeypatch, collected):
+    """`mc.json` is rewritten once the run has loaded it (27 C -> 85 C). The requests and the PASS
+    record still carry the loaded corner, and the staged `mc.json` and its digest in evidence.json
+    and in the published manifest are the loaded bytes -- CRLF line endings and all -- because the
+    run reads the spec once, before the edit. The stored-record lint accepts the result."""
+    path = tree / "testbench/mc.json"
+    path.write_bytes(json.dumps(synth_spec(), indent=1).replace("\n", "\r\n").encode() + b"\r\n")
+    stub_klt(monkeypatch)
+    finished = None
+    if collected:
+        # what a previous run left finished under .work/: requests and decks equal to what the live
+        # spec generates, so the collection compares equal and resubmits nothing
+        monkeypatch.setattr(runner, "allocate_record_id", lambda records_dir, now: FINISHED)
+        assert mm.run("x-mismatch", "klt", None, None, 4, False) == 0
+        finished = runner.WORK_DIR / "x-mismatch" / FINISHED
+    monkeypatch.setattr(runner, "allocate_record_id", lambda records_dir, now: RUN)
+    path, loaded = edit_spec_after_loading(tree, monkeypatch)
+    opened = track_opens(monkeypatch, {path})
+    assert mm.run("x-mismatch", "klt", None, None, 4, True,
+                  from_work=[finished] if finished else None) == 0
+    assert opened == [path]
+    assert json.loads(path.read_text())["corners"][0]["temperature_c"] == 85.0  # the edit happened
+    stage = runner.WORK_DIR / ".stage/x-mismatch" / RUN
+    request = json.loads((stage / "r-tt-nominal.request.json").read_text())
+    assert request["corners"]["temperature_c"] == [27.0]
+    assert (stage / "mc.json").read_bytes() == loaded
+    digest = hashlib.sha256(loaded).hexdigest()
+    evidence = json.loads((stage / "evidence.json").read_bytes())
+    assert evidence["status"] == "PASS" and evidence["files"]["mc.json"] == digest
+    assert [c["temperature_c"] for c in evidence["corners"]] == [27.0]
+    entries = json.loads(es.manifest_path("x-mismatch", RUN).read_text())["entries"]
+    assert next(e["sha256"] for e in entries if e["name"] == f"x-mismatch/{RUN}/mc.json") == digest
+    rec = (tree / "records" / f"{RUN}.md").read_text()
+    assert "- **Status**: PASS" in rec and "tt: tt_mm / 27 C / 3.3 V" in rec
+    assert f"| `x-mismatch/{RUN}/mc.json` | {len(loaded)} | `{digest}` |" in rec
+    assert ("collected (`--from-work`)" in rec) is collected
+    assert ml.lint_experiment(tree) == []
 
 
 # ---- stored-path corner-coverage lint (#292) --------------------------------------------------
@@ -446,14 +555,13 @@ def tree4(tmp_path, monkeypatch):
     monkeypatch.setattr(runner, "WORK_DIR", sim / ".work")
     monkeypatch.setattr(runner, "check_env", lambda m: dict(ENV))
     monkeypatch.setattr(runner, "lib_section_includes", lambda lib: {"tt_mm": []})
-    monkeypatch.setattr(mm, "load_spec", lambda d: spec4())
     monkeypatch.setattr(mm, "_git", lambda *a: "abc1234")
     return exp
 
 
 def test_corner_scoped_stored_record_lints_clean_end_to_end(tree4, monkeypatch):
     spec, rid, work, campaigns = graded(tree4, monkeypatch, spec4(), ["tt"], "20261114-130000-abc1234")
-    status = mm._grade_and_record(spec, tree4, work, rid, datetime.datetime.now(), "klt", ENV,
+    status = mm._grade_and_record(spec, frozen(tree4), tree4, work, rid, datetime.datetime.now(), "klt", ENV,
                                   campaigns, [], True, "", None, [spec["corners"][0]])
     assert status == 0
     assert ml.lint_experiment(tree4) == []
@@ -462,7 +570,7 @@ def test_corner_scoped_stored_record_lints_clean_end_to_end(tree4, monkeypatch):
 def test_full_stored_record_edited_to_under_declare_is_rejected(tree4, monkeypatch):
     spec, rid, work, campaigns = graded(tree4, monkeypatch, spec4(),
                                         ["tt", "binding", "fs100v36", "sf40v36"], "20261114-130000-abc1234")
-    status = mm._grade_and_record(spec, tree4, work, rid, datetime.datetime.now(), "klt", ENV,
+    status = mm._grade_and_record(spec, frozen(tree4), tree4, work, rid, datetime.datetime.now(), "klt", ENV,
                                   campaigns, [], True, "")
     assert status == 0
     assert ml.lint_experiment(tree4) == []  # as minted: full coverage, byte-exact frozen spec
@@ -482,7 +590,7 @@ def test_full_stored_record_edited_to_under_declare_is_rejected(tree4, monkeypat
 
 def test_stored_table_matching_only_a_citation_outside_links_is_rejected(tree4, monkeypatch):
     spec, rid, work, campaigns = graded(tree4, monkeypatch, spec4(), ["tt"], "20261114-130000-abc1234")
-    status = mm._grade_and_record(spec, tree4, work, rid, datetime.datetime.now(), "klt", ENV,
+    status = mm._grade_and_record(spec, frozen(tree4), tree4, work, rid, datetime.datetime.now(), "klt", ENV,
                                   campaigns, [], True, "", None, [spec["corners"][0]])
     assert status == 0
     mp = es.manifest_path("x-mismatch", rid)
@@ -512,7 +620,7 @@ def test_stored_table_matching_only_a_citation_outside_links_is_rejected(tree4, 
 def corner_scoped(tree4, monkeypatch):
     """A corner-scoped stored record minted into `tree4` as `(experiment, record path)`; it lints clean."""
     spec, rid, work, campaigns = graded(tree4, monkeypatch, spec4(), ["tt"], "20261114-130000-abc1234")
-    status = mm._grade_and_record(spec, tree4, work, rid, datetime.datetime.now(), "klt", ENV,
+    status = mm._grade_and_record(spec, frozen(tree4), tree4, work, rid, datetime.datetime.now(), "klt", ENV,
                                   campaigns, [], True, "", None, [spec["corners"][0]])
     assert status == 0
     return tree4, tree4 / "records" / f"{rid}.md"
