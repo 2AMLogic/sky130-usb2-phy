@@ -742,7 +742,7 @@ def latest_physical_record_for_corner(records_dir: Path, corner: str) -> str | N
 
 
 def input_paths() -> list[Path]:
-    paths = [NETLIST, FLOW_DIR / "corners.json", FLOW_DIR / "drc-deck-coverage.json"]
+    paths = [FLOW_DIR / "corners.json", FLOW_DIR / "drc-deck-coverage.json"]
     paths += [REPO_ROOT / s for s in rtl_sources()]
     paths += [REQUESTS[s] for s in STAGE_ORDER]
     return paths
@@ -829,13 +829,14 @@ def build_record_meta(
             ),
         }
 
-    netlist_hash = summary.get("input_netlist_sha256")
-    inputs = [
-        {"path": run_flow.rel_to_repo(p),
-         "content_hash": netlist_hash if p == NETLIST else run_flow.sha256_file(p)}
+    netlist_path = run_flow.rel_to_repo(NETLIST)
+    netlist_hash = summary["input_netlist_sha256"]
+    inputs = [{"path": netlist_path, "content_hash": netlist_hash}]
+    inputs.extend(
+        {"path": run_flow.rel_to_repo(p), "content_hash": run_flow.sha256_file(p)}
         for p in input_paths()
         if p.exists()
-    ]
+    )
     if erc is not None:
         inputs.append({"path": run_flow.rel_to_repo(ERC_SPEC), "content_hash": run_flow.sha256_file(ERC_SPEC)})
     klt_by_stage = {
@@ -863,7 +864,7 @@ def build_record_meta(
                 "claims about that physical implementation -- whatever its verdicts say."
             ),
             "netlist": {
-                "path": run_flow.rel_to_repo(NETLIST),
+                "path": netlist_path,
                 "sha256": netlist_hash,
                 "synthesis_record": synthesis_record,
                 "synthesis_record_netlist_sha256": synthesis_netlist_sha256,
@@ -1433,20 +1434,28 @@ def write_records(
     except run_flow.StageError as exc:
         print(f"run_physical_utmi_top: {exc}", file=sys.stderr)
         return 2
-    eligible = all(corner_eligible(s["timing"]) for s in summaries) and set(corners) == set(committed)
-    stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S")
-    short_sha = run_flow.git_revision()[:7]
     synthesis_record = standing_synthesis_record()
-    synthesis_sha = None
-    if synthesis_record:
-        synth_meta = read_record_meta(RECORDS_DIR / f"{synthesis_record}.md")
-        synthesis_sha = ((synth_meta.get("stages", {}).get("synthesize") or {}).get("netlist") or {}).get("sha256")
-    if synthesis_sha and synthesis_sha.replace("sha256:", "") != live_digest.replace("sha256:", ""):
+    if synthesis_record is None:
+        print("run_physical_utmi_top: no standing synthesis record -- run "
+              "flow/run_synth_utmi_top.py first. No record written", file=sys.stderr)
+        return 2
+    synth_meta = read_record_meta(RECORDS_DIR / f"{synthesis_record}.md")
+    synth_stage = (synth_meta.get("stages") or {}).get("synthesize") or {}
+    synthesis_sha = (synth_stage.get("netlist") or {}).get("sha256")
+    if not isinstance(synthesis_sha, str) or not synthesis_sha:
+        print(f"run_physical_utmi_top: standing synthesis record {synthesis_record} "
+              "does not pin a netlist digest -- re-run flow/run_synth_utmi_top.py first. "
+              "No record written", file=sys.stderr)
+        return 2
+    if synthesis_sha.removeprefix("sha256:") != live_digest.removeprefix("sha256:"):
         print(f"run_physical_utmi_top: design/netlist/{NETLIST.name} is not the netlist the standing "
               f"synthesis record {synthesis_record} pinned ({synthesis_sha}) -- re-run "
               "flow/run_synth_utmi_top.py first", file=sys.stderr)
         return 2
 
+    eligible = all(corner_eligible(s["timing"]) for s in summaries) and set(corners) == set(committed)
+    stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S")
+    short_sha = run_flow.git_revision()[:7]
     erc: dict | None = None
     written: list[Path] = []
     for summary in sorted(summaries, key=lambda s: s["corner"] != NOMINAL_CORNER):

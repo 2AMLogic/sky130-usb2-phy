@@ -660,6 +660,7 @@ CLEAN_ERC = {
     "gates": [{"gate_id": "g", "net": "n", "antenna_verdict": "pass_partial"}],
 }
 PUBLISH = ["--corners", NOMINAL, "--subset-justification", "one mocked corner"]
+SYNTHESIS_RECORD = f"20261217-000000-abcdef0-{NOMINAL}"
 
 
 def sandbox(monkeypatch, tmp_path, runner, erc) -> Path:
@@ -700,6 +701,17 @@ def refuse_erc(env):
     pytest.fail("ERC ran before the netlist was checked")
 
 
+def write_synthesis_record(netlist: dict) -> None:
+    synthesis = {
+        "record_kind": "synthesis-only",
+        "stages": {"synthesize": {"netlist": netlist}},
+    }
+    rp.RECORDS_DIR.mkdir()
+    (rp.RECORDS_DIR / f"{SYNTHESIS_RECORD}.md").write_text(
+        "<!-- record-meta\n" + json.dumps(synthesis) + "\n-->\n"
+    )
+
+
 @pytest.mark.parametrize("from_build", [False, True], ids=["immediate", "records-from-build"])
 def test_publishing_refuses_a_netlist_par_did_not_read_before_writing_evidence(
         tmp_path, monkeypatch, capsys, from_build):
@@ -714,31 +726,59 @@ def test_publishing_refuses_a_netlist_par_did_not_read_before_writing_evidence(
     assert saved != run_flow.sha256_file(source)
 
 
-def test_publishing_refuses_a_netlist_the_standing_synthesis_record_did_not_pin(
-        tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("from_build", [False, True], ids=["immediate", "records-from-build"])
+@pytest.mark.parametrize(
+    ("netlist", "error"),
+    [
+        pytest.param(None, "no standing synthesis record", id="missing-record"),
+        pytest.param({}, "does not pin a netlist digest", id="missing-pin"),
+        pytest.param({"sha256": "0" * 64}, "is not the netlist the standing", id="mismatched-pin"),
+    ],
+)
+def test_publishing_requires_a_matching_standing_synthesis_pin(
+        tmp_path, monkeypatch, capsys, from_build, netlist, error):
     sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), refuse_erc)
-    synthesis = {"record_kind": "synthesis-only", "stages": {"synthesize": {"netlist": {"sha256": "0" * 64}}}}
-    rp.RECORDS_DIR.mkdir()
-    standing = f"20261217-000000-abcdef0-{NOMINAL}.md"
-    (rp.RECORDS_DIR / standing).write_text("<!-- record-meta\n" + json.dumps(synthesis) + "\n-->\n")
-    assert publish(False) == 2
-    assert "standing synthesis record" in capsys.readouterr().err
-    assert [p.name for p in rp.RECORDS_DIR.iterdir()] == [standing]
-    assert not rp.ARTIFACTS_DIR.exists() and not (rp.LAYOUT_DIR / "usb_utmi_top.gds").exists()
+    if netlist is not None:
+        write_synthesis_record(netlist)
+    assert publish(from_build) == 2
+    assert error in capsys.readouterr().err
+    assert [p.name for p in rp.RECORDS_DIR.glob("*")] == (
+        [f"{SYNTHESIS_RECORD}.md"] if netlist is not None else []
+    )
+    assert not rp.ARTIFACTS_DIR.exists()
+    assert list(rp.LAYOUT_DIR.iterdir()) == []
+    assert not (rp.BUILD_ROOT / NOMINAL / rp.REPORT_NAMES["erc"]).exists()
 
 
 @pytest.mark.parametrize("from_build", [False, True], ids=["immediate", "records-from-build"])
-def test_record_netlist_fields_are_the_digest_the_summary_verified(tmp_path, monkeypatch, from_build):
-    source = sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), lambda env: CLEAN_ERC)
+@pytest.mark.parametrize("move_source", [False, True], ids=["source-present", "source-moved-in-erc"])
+def test_record_netlist_fields_are_the_digest_the_summary_verified(
+        tmp_path, monkeypatch, from_build, move_source):
+    moved = tmp_path / "moved-netlist.v"
+
+    def erc(env):
+        if move_source:
+            source.rename(moved)
+        return CLEAN_ERC
+
+    source = sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), erc)
+    digest = run_flow.sha256_file(source)
+    synth_pin = digest.removeprefix("sha256:")
+    write_synthesis_record({"sha256": synth_pin})
     assert publish(from_build) == 0
+    if move_source:
+        assert not source.exists()
+        moved.rename(source)
     summary = json.loads((rp.BUILD_ROOT / NOMINAL / "summary.json").read_text())
-    (record,) = rp.RECORDS_DIR.glob("*.md")
+    (record,) = (p for p in rp.RECORDS_DIR.glob("*.md") if p.stem != SYNTHESIS_RECORD)
     meta = rp.read_record_meta(record)
-    assert summary["input_netlist_sha256"] == run_flow.sha256_file(source)
-    assert meta["design"]["netlist"]["sha256"] == summary["input_netlist_sha256"]
-    netlist = meta["design"]["netlist"]["path"]
-    assert [e for e in meta["provenance"]["inputs"] if e["path"] == netlist] == [
-        {"path": netlist, "content_hash": summary["input_netlist_sha256"]}]
+    assert summary["input_netlist_sha256"] == digest
+    netlist = meta["design"]["netlist"]
+    assert netlist["sha256"] == digest
+    assert netlist["synthesis_record"] == SYNTHESIS_RECORD
+    assert netlist["synthesis_record_netlist_sha256"] == synth_pin
+    assert [e for e in meta["provenance"]["inputs"] if e["path"] == netlist["path"]] == [
+        {"path": netlist["path"], "content_hash": digest}]
 
 
 # --------------------------------------------------------------------------
