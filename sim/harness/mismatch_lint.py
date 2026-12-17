@@ -442,6 +442,9 @@ def lint_experiment(exp_dir: Path, read_pins: Callable[[], dict] | None = None) 
 
     `read_pins` is the invocation's reader of sim/pdk-pins.json (`mx.pin_reader`), shared with
     every other experiment of both record families; without one this experiment gets its own.
+    A stored campaign summary (`campaigns/*.md`) is not judged here: `evidence_lint.lint_all`
+    checks every experiment's, once (`check_campaign_summaries`). What is left under
+    `campaigns/` is a legacy evidence directory `campaigns/<id>/`, which a record must cite.
     """
     problems: list[str] = []
     read_pins = read_pins if read_pins is not None else mx.pin_reader()
@@ -452,9 +455,7 @@ def lint_experiment(exp_dir: Path, read_pins: Callable[[], dict] | None = None) 
         problems += check_record(exp_dir, rec, read_pins)
     d = exp_dir / "campaigns"
     for p in sorted(d.iterdir()) if d.is_dir() else []:
-        if p.is_file() and p.suffix == ".md":  # stored-evidence summary (run_store_evidence.py)
-                    problems += el.check_stored_summary(p.read_text(), f"campaigns/{p.name}", exp_dir.parent.parent)
-        elif p.stem not in rids:
+        if not (p.is_file() and p.suffix == ".md") and p.stem not in rids:
             problems.append(f"campaigns/{p.name}: no summary record cites it")
     return problems
 

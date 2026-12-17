@@ -12,6 +12,7 @@ import pytest
 from conftest import copy_committed_record, track_opens
 from harness import append_only as ao
 from harness import evidence_lint as lint
+from harness import evidence_store as es
 from harness import matrix as mx
 
 SIM = Path(__file__).resolve().parents[1]
@@ -642,3 +643,164 @@ def test_the_cli_judges_one_run_by_one_read_and_the_next_run_by_a_new_one(monkey
     assert all(NO_PIN in line for line in lines) and len(lines) == len(corner | campaigns)
     assert {re.search(r"\d{8}-\d{6}-[0-9a-f]+", line)[0] for line in lines} == corner | campaigns
     assert opened == [mx.PDK_PINS_JSON, mx.PDK_PINS_JSON]
+
+
+# ---- stored campaign summaries are checked in every experiment (#806) ------------------------------
+
+#: What an experiment's `testbench/` holds: the corner pass visits the first, the Monte Carlo
+#: pass the second, and neither pass the third. No record exists, so the file is never read.
+TESTBENCH = {"corner": "tb.json", "monte-carlo": "mc.json", "neither": "tb-static.json"}
+CAMPAIGN, LATER = "20261216-232644-c6efd11-static", "20261217-000000-abcdef0-sq"
+DISCOVERY = "20261121-000805-cd85ff5"  # the superseded se-receiver-dp-pex run, kept without a record
+
+
+def store_campaign(tmp_path, monkeypatch, config, rid=CAMPAIGN, bench="x-pex"):
+    """`(sim, summary, manifest)` after `run_store_evidence.py` stores a staged directory holding
+    a nested and an empty member, with `klt artifact put` the conftest stub. The experiment's
+    `testbench/` holds only the file `config` names. The summary is the one the CLI writes,
+    `sim/<bench>/campaigns/<rid>.md`: no `records/<rid>.md` exists and no prose names it."""
+    sim = tmp_path / "sim"
+    (sim / bench / "testbench").mkdir(parents=True, exist_ok=True)
+    (sim / bench / "testbench" / TESTBENCH[config]).write_text("{}")
+    shutil.copy(SIM / "corners.json", sim / "corners.json")
+    staged = tmp_path / "work" / "camp" / rid
+    (staged / "klt-pex").mkdir(parents=True)
+    (staged / "klt-pex" / "run.log").write_bytes(b"ngspice log\n")
+    (staged / "klt-stderr.txt").write_bytes(b"")
+    monkeypatch.setattr(mx, "SIM_DIR", sim)
+    import run_store_evidence
+
+    assert run_store_evidence.main([bench, str(staged)]) == 0
+    return sim, sim / bench / "campaigns" / f"{rid}.md", es.manifest_path(bench, rid)
+
+
+def zeros_digest(text):
+    return re.sub(r"manifest sha256 `[0-9a-f]{64}`", f"manifest sha256 `{'0' * 64}`", text)
+
+
+def drop_row(text, name):
+    return "".join(line for line in text.splitlines(keepends=True) if not line.startswith(f"| `{name}` |"))
+
+
+def drop_first_row(text):
+    lines = text.splitlines(keepends=True)
+    del lines[next(i for i, line in enumerate(lines) if line.startswith("| `"))]
+    return "".join(lines)
+
+
+def skew_row(text, name):
+    return re.sub(rf"(\| `{re.escape(name)}` \| \d+ \| `)[0-9a-f]{{64}}", lambda m: m[1] + "0" * 64, text)
+
+
+RUN_LOG = f"x-pex/{CAMPAIGN}/klt-pex/run.log"
+DAMAGE = {  # the edit applied to a valid summary, and the findings it must raise, in order
+    "wrong-digest": (zeros_digest, ["manifest sha256 does not match the one cited"]),
+    "missing-row": (lambda text: drop_row(text, RUN_LOG),
+                    [f"Stored evidence table lacks manifest object(s) ['{RUN_LOG}']"]),
+    "mismatched-row": (lambda text: skew_row(text, RUN_LOG),
+                       [f"Stored evidence table lacks manifest object(s) ['{RUN_LOG}']",
+                        f"Stored evidence table lists object(s) not in the manifest ['{RUN_LOG}']"]),
+}
+
+
+def committed_tree(tmp_path, experiment):
+    """`sim` of a scratch copy of the committed `experiment`, with `corners.json` and every
+    manifest its records and campaign summaries cite."""
+    sim = tmp_path / "sim"
+    shutil.copytree(SIM / experiment, sim / experiment, ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copy(SIM / "corners.json", sim / "corners.json")
+    for page in (sim / experiment).glob("*/*.md"):
+        for rel in {cite[0] for cite in lint.MANIFEST_CITE_RE.findall(page.read_text())}:
+            (sim.parent / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(SIM.parent / rel, sim.parent / rel)
+    return sim
+
+
+@pytest.mark.parametrize("config", sorted(TESTBENCH))
+def test_a_standalone_summary_passes_and_is_checked_once_in_every_experiment(tmp_path, monkeypatch, config):
+    """A valid summary needs no same-id record and no prose reference, and the combined lint
+    checks it once whatever its experiment's testbench holds: the corner pass reads nothing of
+    it, the Monte Carlo pass leaves it to the shared check, and an experiment with neither file
+    is visited by that check alone. The summary and its cited manifest are each read once."""
+    sim, summary, mpath = store_campaign(tmp_path, monkeypatch, config)
+    assert not (sim / "x-pex/records").exists()
+    opened = track_opens(monkeypatch, {summary, mpath})
+    assert lint.lint_all(sim) == []
+    assert Counter(opened) == Counter({summary, mpath})
+
+
+@pytest.mark.parametrize("damage", sorted(DAMAGE))
+@pytest.mark.parametrize("config", sorted(TESTBENCH))
+def test_a_damaged_summary_fails_the_combined_lint_by_its_own_path(tmp_path, monkeypatch, config, damage):
+    """Outside Monte Carlo: a wrong citation digest and a missing or a mismatched Stored evidence
+    row each fail the combined lint, naming the summary. `mismatch_lint` used to read a summary
+    only under an experiment with `mc.json`, so every other experiment's passed unchecked."""
+    sim, summary, _ = store_campaign(tmp_path, monkeypatch, config)
+    edit, findings = DAMAGE[damage]
+    summary.write_text(edit(summary.read_text()))
+    assert lint.lint_all(sim) == [f"x-pex: campaigns/{summary.name}: {f}" for f in findings]
+
+
+def test_each_damaged_summary_is_reported_separately_by_its_path(tmp_path, monkeypatch):
+    sim, first, _ = store_campaign(tmp_path, monkeypatch, "neither")
+    _, second, _ = store_campaign(tmp_path, monkeypatch, "neither", rid=LATER)
+    first.write_text(zeros_digest(first.read_text()))
+    second.write_text(drop_row(second.read_text(), f"x-pex/{LATER}/klt-pex/run.log"))
+    assert lint.lint_all(sim) == [
+        f"x-pex: campaigns/{first.name}: manifest sha256 does not match the one cited",
+        (f"x-pex: campaigns/{second.name}: Stored evidence table lacks manifest object(s) "
+         f"['x-pex/{LATER}/klt-pex/run.log']")]
+
+
+def test_the_cli_fails_on_a_damaged_summary_of_an_experiment_no_pass_visits(tmp_path, monkeypatch, capsys):
+    """The issue's reproduction, `diff-driver-pex`'s shape: the summary passed
+    `sim/check_records.py --no-append-only` with exit 0 and `analog evidence lint: OK`."""
+    sim, summary, _ = store_campaign(tmp_path, monkeypatch, "neither")
+    capsys.readouterr()  # the store CLI's own line
+    run = lint.lint_all
+    monkeypatch.setattr(lint, "lint_all", lambda: run(sim))
+    assert lint.main(["--no-append-only"]) == 0
+    assert capsys.readouterr().out.splitlines() == ["analog evidence lint: OK"]
+    summary.write_text(zeros_digest(summary.read_text()))
+    assert lint.main(["--no-append-only"]) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        f"FAIL x-pex: campaigns/{summary.name}: manifest sha256 does not match the one cited",
+        "analog evidence lint: FAILED"]
+
+
+@pytest.mark.parametrize("damage", ["wrong-digest", "missing-row"])
+@pytest.mark.parametrize("experiment, name", [
+    ("diff-driver-pex", "20261216-232644-c6efd11-static"),  # neither testbench file
+    ("se-receiver-dp-pex", DISCOVERY),  # a summary no record cites
+], ids=["diff-driver-pex", "discovery-run"])
+def test_the_committed_summaries_of_the_reproduction_now_fail_once_damaged(tmp_path, experiment, name, damage):
+    """A valid copy of either committed summary passes on its own. Its citation digest zeroed, or
+    its first Stored evidence row removed, is exactly one finding naming the summary."""
+    sim = committed_tree(tmp_path, experiment)
+    summary = sim / experiment / "campaigns" / f"{name}.md"
+    first = lint.STORED_ROW_RE.findall(summary.read_text())[0][0]
+    assert lint.lint_all(sim) == []
+    summary.write_text({"wrong-digest": zeros_digest, "missing-row": drop_first_row}[damage](summary.read_text()))
+    want = ("manifest sha256 does not match the one cited" if damage == "wrong-digest"
+            else f"Stored evidence table lacks manifest object(s) ['{first}']")
+    assert lint.lint_all(sim) == [f"{experiment}: campaigns/{name}.md: {want}"]
+
+
+def test_each_committed_campaign_summary_is_checked_once(monkeypatch):
+    """`lint_all` hands every committed `campaigns/*.md` to `check_stored_summary` exactly once,
+    the superseded discovery run included: those of the experiments no lint read before, and
+    those of the Monte Carlo experiments, which `mismatch_lint` no longer reads again."""
+    summaries = sorted(SIM.glob("*/campaigns/*.md"))
+    discovery = SIM / f"se-receiver-dp-pex/campaigns/{DISCOVERY}.md"
+    assert discovery in summaries and not (discovery.parents[1] / "records" / discovery.name).exists()
+    checked, real = [], lint.check_stored_summary
+
+    def counting(text, ident, repo):
+        checked.append(ident)
+        return real(text, ident, repo)
+
+    monkeypatch.setattr(lint, "check_stored_summary", counting)
+    opened = track_opens(monkeypatch, summaries)
+    assert lint.lint_all(SIM) == []
+    assert [c for c in checked if c.startswith("campaigns/")] == [f"campaigns/{p.name}" for p in summaries]
+    assert Counter(opened) == Counter(summaries)
