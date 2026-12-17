@@ -768,6 +768,34 @@ def test_the_cli_fails_on_a_damaged_summary_of_an_experiment_no_pass_visits(tmp_
         "analog evidence lint: FAILED"]
 
 
+@pytest.mark.parametrize("fault", ["invalid-utf8", "permission-denied"])
+def test_cli_reports_unreadable_summary_and_later_digest_error(tmp_path, monkeypatch, capsys, fault):
+    sim = committed_tree(tmp_path, "diff-driver-pex")
+    campaigns = sim / "diff-driver-pex" / "campaigns"
+    first = campaigns / "20261121-013701-e0b9d95-static.md"
+    later = campaigns / "20261121-015751-e0b9d95-sq.md"
+    later.write_text(zeros_digest(later.read_text()))
+    if fault == "invalid-utf8":
+        first.write_bytes(first.read_bytes() + b"\xff")
+    else:
+        read_text = Path.read_text
+
+        def deny_first(path, *args, **kwargs):
+            if path == first:
+                raise PermissionError("permission denied")
+            return read_text(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "read_text", deny_first)
+
+    lint_all = lint.lint_all
+    monkeypatch.setattr(lint, "lint_all", lambda: lint_all(sim))
+    assert lint.main(["--no-append-only"]) == 1
+    unreadable, digest, status = capsys.readouterr().out.splitlines()
+    assert unreadable.startswith(f"FAIL diff-driver-pex: campaigns/{first.name}: unreadable campaign summary")
+    assert digest == f"FAIL diff-driver-pex: campaigns/{later.name}: manifest sha256 does not match the one cited"
+    assert status == "analog evidence lint: FAILED"
+
+
 @pytest.mark.parametrize("damage", ["wrong-digest", "missing-row"])
 @pytest.mark.parametrize("experiment, name", [
     ("diff-driver-pex", "20261216-232644-c6efd11-static"),  # neither testbench file

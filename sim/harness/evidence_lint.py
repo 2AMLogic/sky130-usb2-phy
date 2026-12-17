@@ -347,9 +347,15 @@ def check_campaign_summaries(sim_dir: Path = mx.SIM_DIR) -> list[str]:
     for exp in sorted(p for p in sim_dir.iterdir() if (p / "campaigns").is_dir()):
         repo = exp.parent.parent
         for summary in sorted((exp / "campaigns").glob("*.md")):
-            if summary.is_file():
-                problems += [f"{exp.name}: {p}" for p in
-                             check_stored_summary(summary.read_text(), f"campaigns/{summary.name}", repo)]
+            if not summary.is_file():
+                continue
+            ident = f"campaigns/{summary.name}"
+            try:
+                text = summary.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError) as exc:
+                problems.append(f"{exp.name}: {ident}: unreadable campaign summary ({exc})")
+                continue
+            problems += [f"{exp.name}: {p}" for p in check_stored_summary(text, ident, repo)]
     return problems
 
 
