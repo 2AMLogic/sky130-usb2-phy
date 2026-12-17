@@ -1014,22 +1014,55 @@ def test_a_drifted_cited_samples_document_fails_the_item6_analog_gate(tree, caps
     assert "samples document now hashes to" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("edit", ["drop", "add", "undeclared-citation"])
-def test_a_row_set_mismatch_fails_the_item6_analog_gate(tree, edit, capsys):
+@pytest.fixture(params=["5.analog", "6.analog"])
+def analog_row_gate(tree, request):
     check, root = tree
-    path = root / "signoff" / "block-manifest.json"
-    manifest = json.loads(path.read_text())
-    declared = manifest["spec_rows"][check.ITEM6_ANALOG_KEY]
+    key = request.param
+    gates = {
+        check.ITEM5_ANALOG_KEY: check.check_item5_analog,
+        check.ITEM6_ANALOG_KEY: check.check_item6_analog,
+    }
+    return key, _manifest(root), gates[key]
+
+
+@pytest.mark.parametrize("edit", ["drop", "add"])
+def test_a_declared_row_mismatch_fails_the_analog_gate(analog_row_gate, edit, capsys):
+    key, manifest, gate = analog_row_gate
+    declared = manifest["spec_rows"][key]
     if edit == "drop":
         declared.pop()
-    elif edit == "add":
-        declared.append({"id": "6-99"})
     else:
-        manifest["evidence"][check.ITEM6_ANALOG_KEY][0]["rows"] = ["6-99"]
-    path.write_text(json.dumps(manifest))
-    assert not check.check_item6_analog(_manifest(root), root)
-    err = capsys.readouterr().err
-    assert "must equal the rows" in err or "undeclared" in err
+        declared.append({"id": "6-99"})
+    assert not gate(manifest)
+    assert f"spec_rows.{key} must equal the rows" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("rows", "diagnostic"),
+    [
+        (["6-99", "6-98"], "['6-98', '6-99']"),
+        ([], "none cited"),
+    ],
+)
+def test_invalid_citation_rows_still_allow_pin_checks(
+    analog_row_gate, rows, diagnostic, capsys
+):
+    key, manifest, gate = analog_row_gate
+    cite = manifest["evidence"][key][0]
+    cite["rows"] = rows
+    row_error = (
+        f"FAIL {cite['file']}: must cite declared rows only; undeclared {diagnostic}"
+    )
+    assert not gate(manifest)
+    assert row_error in capsys.readouterr().err.splitlines()
+
+    expected_pin = cite["content_hash"]
+    cite["content_hash"] = "sha256:" + "0" * 64
+    assert not gate(manifest)
+    errors = capsys.readouterr().err.splitlines()
+    assert row_error in errors
+    pin_error = f"FAIL {cite['file']}: pinned to {cite['content_hash']}"
+    assert any(line.startswith(pin_error) and expected_pin in line for line in errors)
 
 
 # --- store-pinned item-6 citations (issue #331) -----------------------------
@@ -1520,24 +1553,6 @@ def test_item5_report_with_utf8_bom_fails_and_keeps_its_pin(tree, capsys):
     manifest = _manifest(root)
     check.refresh_item6(manifest)
     assert manifest["evidence"][check.ITEM5_ANALOG_KEY][0]["content_hash"] == stale
-
-
-@pytest.mark.parametrize("edit", ["drop", "add", "undeclared-citation"])
-def test_a_row_set_mismatch_fails_the_item5_analog_gate(tree, edit, capsys):
-    check, root = tree
-    path = root / "signoff" / "block-manifest.json"
-    manifest = json.loads(path.read_text())
-    declared = manifest["spec_rows"][check.ITEM5_ANALOG_KEY]
-    if edit == "drop":
-        declared.pop()
-    elif edit == "add":
-        declared.append({"id": "6-99"})
-    else:
-        manifest["evidence"][check.ITEM5_ANALOG_KEY][0]["rows"] = ["6-99"]
-    path.write_text(json.dumps(manifest))
-    assert not check.check_item5_analog(_manifest(root), root)
-    err = capsys.readouterr().err
-    assert "must equal the rows" in err or "undeclared" in err
 
 
 # --- one read per store-backed report (issue #607) ---------------------------
