@@ -63,11 +63,6 @@ def missing_file(path: Path) -> FileNotFoundError:
     return FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), str(path))
 
 
-def parse_matrix(raw: bytes) -> mx.Matrix:
-    """`mx.load` without the file read: `raw` is decoded as `mx.load` decodes the file it names."""
-    return mx.from_dict(json.loads(read_text_bytes(raw)))
-
-
 def check_append_only(repo: Path, base_ref: str) -> list[str]:
     """Only additions are allowed under sim/*/{records,netlist-snapshots,corners,campaigns}/.
 
@@ -305,7 +300,7 @@ def lint_experiment(exp_dir: Path, read_pins: Callable[[], dict] | None = None) 
         raw = inputs.get("corners.json")
         if raw is not None:
             try:
-                frozen = parse_matrix(raw)
+                frozen = mx.from_bytes(raw)
             except (OSError, ValueError, mx.MatrixError) as exc:
                 matrix_err = exc
                 problems.append(f"{rid}: frozen corners.json is not an approved matrix ({exc})")
