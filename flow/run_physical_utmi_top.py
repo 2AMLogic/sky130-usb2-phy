@@ -66,7 +66,7 @@ import os
 import shutil
 import sys
 from pathlib import Path
-from typing import Callable
+from typing import Callable, NamedTuple
 
 FLOW_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(FLOW_DIR))
@@ -227,8 +227,13 @@ def klt_from_of(klt_cmd: list[str] | None) -> str | None:
     return None
 
 
-def recorded_drc_runner(work: Path) -> str:
-    """The DRC runner the corner's saved invocation says actually ran.
+class DrcInvocation(NamedTuple):
+    contents: bytes
+    runner: str
+
+
+def read_drc_invocation(work: Path) -> DrcInvocation:
+    """Read the exact bytes to archive and the runner they identify.
 
     Never recomputed from the coverage default: a `--drc-klt-from` override
     must reach the record. A missing or runner-less invocation means the
@@ -238,12 +243,16 @@ def recorded_drc_runner(work: Path) -> str:
     if not path.is_file():
         raise run_flow.StageError(f"{path.name} is missing from {work}; re-run the corner")
     try:
-        runner = run_flow.load_json(path).get("klt_from")
+        contents = path.read_bytes()
+    except OSError as exc:
+        raise run_flow.StageError(f"cannot read {path}: {exc}; re-run the corner") from exc
+    try:
+        runner = json.loads(contents.decode("utf-8")).get("klt_from")
     except (ValueError, AttributeError):
         runner = None
     if not isinstance(runner, str) or not runner.strip():
         raise run_flow.StageError(f"{path.name} in {work} names no DRC runner; re-run the corner")
-    return runner
+    return DrcInvocation(contents, runner)
 
 
 def pinned_deck_hash(coverage: dict | None = None) -> str:
@@ -1234,6 +1243,7 @@ def commit_corner(
     or_version: str | None,
     synthesis_record: str | None,
     synthesis_sha: str | None,
+    drc_invocation: DrcInvocation,
 ) -> Path:
     """Copy this corner's requests and envelopes into the experiment, write its record.
 
@@ -1251,7 +1261,9 @@ def commit_corner(
     for stage in STAGE_ORDER:
         for name in filter(None, (REPORT_NAMES[stage], REQUEST_NAMES.get(stage))):
             src = work / name
-            if src.is_file():
+            if name == REQUEST_NAMES["drc"]:
+                (artifacts_dir / name).write_bytes(drc_invocation.contents)
+            elif src.is_file():
                 shutil.copy2(src, artifacts_dir / name)
     artifacts = [
         {"path": run_flow.rel_to_repo(p), "content_hash": run_flow.sha256_file(p)}
@@ -1288,7 +1300,7 @@ def commit_corner(
         artifacts=artifacts,
         or_version=or_version,
         coverage=coverage,
-        drc_runner=recorded_drc_runner(work),
+        drc_runner=drc_invocation.runner,
     )
     RECORDS_DIR.mkdir(parents=True, exist_ok=True)
     record_path = RECORDS_DIR / f"{record_id}.md"
@@ -1439,8 +1451,9 @@ def write_records(
               "regenerated during the run; re-run the corner(s). No record written", file=sys.stderr)
         return 2
     try:
-        for s in summaries:
-            recorded_drc_runner(BUILD_ROOT / s["corner"])
+        drc_invocations = {
+            s["corner"]: read_drc_invocation(BUILD_ROOT / s["corner"]) for s in summaries
+        }
     except run_flow.StageError as exc:
         print(f"run_physical_utmi_top: {exc}", file=sys.stderr)
         return 2
@@ -1495,7 +1508,7 @@ def write_records(
             summary, work, record_id=record_id, corners_run=corners, corners_cfg=corners_cfg,
             subset_justification=subset_justification, item_5_eligible=eligible, erc=erc,
             coverage=coverage, or_version=or_version, synthesis_record=synthesis_record,
-            synthesis_sha=synthesis_sha,
+            synthesis_sha=synthesis_sha, drc_invocation=drc_invocations[corner],
         )
         written.append(record)
         print(f"  record -> {run_flow.rel_to_repo(record)}  (item_5_eligible={eligible})")
@@ -1542,7 +1555,7 @@ def summaries_from_build(corners: list[str]) -> list[dict] | None:
                       file=sys.stderr)
                 return None
         try:
-            recorded_drc_runner(BUILD_ROOT / corner)
+            read_drc_invocation(BUILD_ROOT / corner)
         except run_flow.StageError as exc:
             print(f"run_physical_utmi_top: {corner}: {exc}", file=sys.stderr)
             return None
