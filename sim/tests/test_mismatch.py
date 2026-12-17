@@ -19,6 +19,7 @@ import pytest
 
 from harness import evidence_lint as el, matrix as mx, mismatch as mm, mismatch_lint as ml
 from conftest import track_opens
+from test_pdk_pin import NEW, approved_library, fake_tree
 
 SIM = Path(__file__).resolve().parents[1]
 PINS = json.loads((SIM / "pdk-pins.json").read_text())["current"]
@@ -938,23 +939,97 @@ def test_a_corner_scoped_record_still_demands_every_covered_campaign(tmp_path):
 
 def test_only_still_cannot_be_recorded_and_does_not_widen_the_corner_scope(monkeypatch):
     """--only stays a no-write debugging subset; --corner is the recordable one."""
-    parses = []
+    checks = []
     monkeypatch.setattr(mm.es, "preflight", lambda: None)
-    monkeypatch.setattr(mm.runner, "check_env", lambda m: {"lib": "x"})
+    monkeypatch.setattr(mm.runner, "check_env_with_sections",
+                        lambda m: checks.append(m) or ({"lib": "x"}, ["tt_mm", "fs_mm", "sf_mm", "ff_mm"]))
     monkeypatch.setattr(mm.runner, "lib_section_includes",
-                        lambda lib: parses.append(lib) or dict.fromkeys(
-                            ["tt_mm", "fs_mm", "sf_mm", "ff_mm"], []))
+                        lambda lib: pytest.fail("the library was parsed again after the PDK check"))
     monkeypatch.setattr(mm, "_run", lambda *a, **k: pytest.fail("submitted a request"))
     for corners in (None, ["tt"]):  # the refusal is unchanged, with or without a corner scope
         with pytest.raises(mm.MismatchError, match="a subset run cannot be recorded"):
             mm.run("driver-matching-mismatch", "klt", None, None, 4, True, ["match"], corner_ids=corners)
-    # the available section names are parsed once per run, not once per selected corner (#413)
-    assert parses == [Path("x"), Path("x")]
+    # the library is checked once per run, not once per selected corner, and never parsed again (#413, #796)
+    assert len(checks) == 2
     # --only narrows campaign stems within the selected corners; it names no corner of its own
     spec = mm.load_spec(SIM / "driver-matching-mismatch")
     stems = [mm.campaign_stem(r["id"], c["id"], k) for r in spec["receivers"]
              for c in mm.select_corners(spec, ["tt"]) for k in ("nominal", "control")]
     assert stems == ["match-tt-nominal", "match-tt-control", "xover-tt-nominal", "xover-tt-control"]
+
+
+# ---- the model library is read once per run (#796) ---------------------------------------------
+
+TT_MM = b".lib tt_mm\n.include corners/tt.spice\n.endl\n"
+
+
+@pytest.fixture
+def installed_pdk(tmp_path, monkeypatch):
+    """The synthetic experiment under a fake HOME whose `~/.ciel/sky130A` is at the pinned revision,
+    so a run preflights the real `check_env`. Returns the installed model library's path."""
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("PDK_ROOT", raising=False)
+    sim = tmp_path / "sim"
+    exp = sim / "x-mismatch"
+    (exp / "testbench").mkdir(parents=True)
+    (exp / "testbench/mc.json").write_text(json.dumps(synth_spec()))
+    (exp / "testbench/t.spice").write_text("* deck\nXR2 a b L=14 mult=1\n")
+    monkeypatch.setattr(mx, "SIM_DIR", sim)
+    monkeypatch.setattr(mm.runner, "WORK_DIR", sim / ".work")
+    monkeypatch.setattr(mm, "_run", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("submitted")))
+    return fake_tree(home / ".ciel", NEW) / "libs.tech" / "ngspice" / "sky130.lib.spice"
+
+
+def test_mismatch_preflight_opens_the_library_once(installed_pdk, monkeypatch):
+    """One open of the model library per Monte Carlo run: the base-matrix check and the digest read
+    it, and the availability of the mismatch sections (here `tt_mm`, which no base matrix names)
+    comes from that same read. This was two opens for the PDK check plus a third for the parse."""
+    installed_pdk.write_bytes(approved_library() + TT_MM)
+    opened = track_opens(monkeypatch, {installed_pdk})
+    with pytest.raises(RuntimeError, match="submitted"):  # the preflight passed; the stub stops the run
+        mm.run("x-mismatch", "klt", None, None, 4, False)
+    assert opened == [installed_pdk]
+
+
+def test_a_mismatch_section_only_the_replacement_library_declares_is_refused(installed_pdk, monkeypatch):
+    """The library on disk lacks `tt_mm`; from its second open on, every read is served a
+    replacement that declares it. The run still refuses the missing section -- availability is
+    judged by the one read the PDK check made -- so no request is built."""
+    installed_pdk.write_bytes(approved_library())
+    opened = track_opens(monkeypatch, {installed_pdk}, approved_library() + TT_MM)
+    with pytest.raises(mm.MismatchError, match=r"has no \.lib section\(s\) \['tt_mm'\]"):
+        mm.run("x-mismatch", "klt", None, None, 4, False)
+    assert opened == [installed_pdk]
+
+
+def test_execution_host_check_judges_the_digest_of_the_library_the_preflight_read(installed_pdk, monkeypatch,
+                                                                                 capsys):
+    """The `lib_sha256` the execution-host check holds is the preflight read's: a batch report whose
+    `models_lib_sha256` is not the digest of the installed library is a BATCH ERROR naming both."""
+    installed_pdk.write_bytes(approved_library() + TT_MM)
+    digest = hashlib.sha256(installed_pdk.read_bytes()).hexdigest()
+
+    def batch(cmd, cwd, env=None):
+        envelope = {"requests": []}
+        for arg in cmd:
+            if arg.endswith(".request.json"):
+                stem = arg.removesuffix(".request.json")
+                out = cwd / "out" / f"{stem}.request"
+                out.mkdir(parents=True)
+                (out / "report.json").write_text(json.dumps({
+                    "environment": {"models_lib_sha256": "0" * 64,
+                                    "remote": {"job_id": "klt-sim-test",
+                                               "worker_environment": {"pdk": {"models_staged": True}}}},
+                    "provenance": {"pdk": {"version": f"open_pdks {NEW}"}},
+                    "corners": [{"status": "pass", "monte_carlo": {"sample_index": i}} for i in range(4)]}))
+                envelope["requests"].append({"request": arg, "report": f"out/{stem}.request/report.json",
+                                              "job_ids": ["klt-sim-test"]})
+        return type("P", (), {"returncode": 0, "stdout": json.dumps(envelope), "stderr": ""})()
+
+    monkeypatch.setattr(mm, "_run", batch)
+    assert mm.run("x-mismatch", "klt", None, None, 4, False) == 2
+    assert f"models library sha256 {'0' * 64} != pinned {digest}" in capsys.readouterr().out
 
 
 def to_stored(tmp_path, tweak=None):

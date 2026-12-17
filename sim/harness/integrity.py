@@ -27,10 +27,10 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def read_text_bytes(raw: bytes) -> str:
+def read_text_bytes(raw: bytes, errors: str = "strict") -> str:
     """`Path.read_text()` without the file read: `raw` is decoded as `read_text()` decodes a file
-    (locale encoding, universal newlines)."""
-    with io.TextIOWrapper(io.BytesIO(raw)) as fh:
+    (locale encoding, universal newlines), with `errors` as `read_text(errors=...)` passes it."""
+    with io.TextIOWrapper(io.BytesIO(raw), errors=errors) as fh:
         return fh.read()
 
 
