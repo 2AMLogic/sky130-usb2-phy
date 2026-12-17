@@ -3435,7 +3435,11 @@ def test_a_loaded_request_vouches_for_every_spelling_that_names_its_file(
         {"path": rel, "content_hash": "sha256:" + "0" * 64} for rel in [*vouched, *left_alone]
     ]
 
-    assert snapshot.observed(entries) == dict.fromkeys(vouched, documents[name].digest)
+    observed = check_records.observed_citation_digests(
+        (snapshot,), check_records.cited_paths(entries)
+    )
+
+    assert observed == dict.fromkeys(vouched, documents[name].digest)
 
 
 def test_a_missing_active_request_is_reported_by_both_rules(
@@ -3548,6 +3552,302 @@ def test_unusable_request_symlink_fails_the_cli(sandbox: Path, link_target: str)
     assert "FAIL -- 1 finding(s):" in completed.stdout
     assert f"[request]  {request.name}: cannot read request" in completed.stdout
     assert completed.stderr == "", completed.stderr
+
+
+# --------------------------------------------------------------------------
+# Rule 4 -- a provenance citation is resolved once per record (issue #790)
+#
+# The corner matrix, the DRC deck coverage and the request templates are each
+# read once per lint (issues #761 and #781), and rule 4 answers a record's
+# citation from those reads. Each snapshot used to collect the record's
+# citations and resolve, for itself, every one that was not its own file: an
+# input none of them read cost one lookup per snapshot and was still vouched
+# for by none. `check_freshness` now collects the citations once and
+# `observed_citation_digests` makes one pass: of the snapshots whose file the
+# citation names, the one applied last gives its digest, and a path is
+# resolved at most once for all of them. The pass lives one record.
+# --------------------------------------------------------------------------
+def count_resolutions(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
+    """Every `Path.resolve` call from here on, in order."""
+    real_resolve = Path.resolve
+    resolved: list[Path] = []
+
+    def counting_resolve(self: Path, *args, **kwargs):
+        resolved.append(self)
+        return real_resolve(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "resolve", counting_resolve)
+    return resolved
+
+
+def snapshots_of_one_file(
+    sandbox: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[check_records.FlowDocument, check_records.FlowDocument, check_records.RequestSnapshot]:
+    """The matrix, the coverage and one request, each read from one file to its own bytes.
+
+    Each of the three is a link to `flow/real.json`, and every open of that
+    file serves different bytes, so the snapshots share a target and no two
+    of their digests agree.
+    """
+    flow = sandbox.resolve()
+    real = flow / "real.json"
+    real.write_text("{}\n", encoding="utf-8")
+    served = {real: b'{"read": 1}\n'}
+    serve_flow_documents(monkeypatch, served)
+    snapshots = []
+    for name in ("corners.json", "drc-deck-coverage.json", "request-sta-utmi_stub.json"):
+        (sandbox / name).unlink()
+        (sandbox / name).symlink_to(real.name)
+        if name.startswith("request-"):
+            documents = check_records.load_requests(flow, [name])
+            snapshots.append(check_records.RequestSnapshot(documents))
+        else:
+            snapshots.append(check_records.FlowDocument(flow / name))
+        served[real] = b'{"read": %d}\n' % (len(snapshots) + 1)
+    return tuple(snapshots)
+
+
+def test_a_citation_is_resolved_once_for_every_snapshot(
+    sandbox: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """One lookup per cited path decides for the matrix, the coverage and the requests alike.
+
+    The record cites each snapshot's own file by its load path, a file none of
+    them read, and a path that does not resolve. The request is asked first,
+    so its own load path is never resolved; each document's own, the file and
+    the unresolvable path are resolved exactly once, where the three snapshots
+    together took two lookups for each document's own path and three for each
+    of the others. The unmatched file is hashed live and the unresolvable one
+    reported gone, as before.
+    """
+    repo_root = sandbox.resolve().parent
+    monkeypatch.setattr(check_records, "REPO_ROOT", repo_root)
+    corners = check_records.FlowDocument(sandbox / "corners.json")
+    coverage = check_records.FlowDocument(sandbox / "drc-deck-coverage.json")
+    name = "request-sta-utmi_stub.json"
+    documents = check_records.load_requests(sandbox.resolve(), [name])
+    requests = check_records.RequestSnapshot(documents)
+    plain = repo_root / "plain.txt"
+    plain.write_text("an input no snapshot read\n", encoding="utf-8")
+    meta = {
+        "provenance": {
+            "inputs": [
+                {"path": "flow/corners.json", "content_hash": corners.digest},
+                {"path": "flow/drc-deck-coverage.json", "content_hash": coverage.digest},
+                {"path": f"flow/{name}", "content_hash": documents[name].digest},
+                {"path": "plain.txt", "content_hash": sha256_bytes(plain.read_bytes())},
+                {"path": "flow/missing/deep.json", "content_hash": "sha256:" + "0" * 64},
+            ]
+        }
+    }
+    record = sandbox / "record.md"
+    resolved = count_resolutions(monkeypatch)
+
+    findings = check_records.Findings()
+    check_records.check_freshness(
+        meta, record, findings, documents=(corners, coverage), requests=requests
+    )
+
+    assert sorted(resolved) == sorted(
+        repo_root / rel
+        for rel in (
+            "flow/corners.json",
+            "flow/drc-deck-coverage.json",
+            "plain.txt",
+            "flow/missing/deep.json",
+        )
+    )
+    assert findings.items == [
+        (
+            "freshness",
+            f"{record.name}: provenance input flow/missing/deep.json no longer exists -- "
+            "the record cites a file that is gone",
+        )
+    ]
+
+
+def test_each_record_resolves_its_citations_for_itself(
+    sandbox: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A resolution lives one record: the next one sees a path repointed since.
+
+    The first record cites a link to the corner matrix and answers to that
+    read's digest. The link is then pointed at another file, whose intact
+    hash the second record cites: it is hashed live and passes, where a
+    resolution kept from the first record would hold it to the matrix.
+    """
+    monkeypatch.setattr(check_records, "REPO_ROOT", sandbox.parent)
+    corners = check_records.FlowDocument(sandbox / "corners.json")
+    waivers = (sandbox / "waivers.json").read_bytes()
+    link = sandbox / "link.json"
+    link.symlink_to("corners.json")
+    citation = "flow/link.json"
+
+    def freshness(content_hash: str) -> list[tuple[str, str]]:
+        meta = {"provenance": {"inputs": [{"path": citation, "content_hash": content_hash}]}}
+        findings = check_records.Findings()
+        check_records.check_freshness(meta, sandbox / "record.md", findings, documents=(corners,))
+        return findings.items
+
+    recorded = "sha256:" + "0" * 64
+    assert freshness(recorded) == [(
+        "freshness",
+        f"record.md: provenance input {citation} has changed since this record was written "
+        f"(recorded {recorded}, now {corners.digest}){STALE_TAIL}",
+    )]
+
+    link.unlink()
+    link.symlink_to("waivers.json")
+
+    assert freshness(sha256_bytes(waivers)) == []
+
+
+@pytest.mark.parametrize(
+    ("citation", "lookups"),
+    [("flow/corners.json", 4), ("flow/tests/../corners.json", 6), ("flow/real.json", 0)],
+    ids=["load-path", "alias", "target"],
+)
+def test_the_last_read_of_a_file_answers_every_citation_of_it(
+    sandbox: Path, monkeypatch: pytest.MonkeyPatch, citation: str, lookups: int
+):
+    """Where snapshots share a file, the last one applied answers, however it is named.
+
+    The matrix is loaded through a link, so its own load path names the
+    request's file as well: a request outranks both documents, and a later
+    document an earlier one, by the order of `documents` alone, whether the
+    citation is that load path, another alias or the target itself. Each of
+    the six records looks the path up once, except where the first snapshot
+    asked claims it outright -- the matrix's own load path with nothing
+    before it -- and the target is never looked up at all.
+    """
+    repo_root = sandbox.resolve().parent
+    monkeypatch.setattr(check_records, "REPO_ROOT", repo_root)
+    (sandbox / "tests").mkdir()
+    corners, coverage, requests = snapshots_of_one_file(sandbox, monkeypatch)
+    latest = requests.digests_by_target[corners.target]
+    assert coverage.target == corners.target
+    assert len({corners.digest, coverage.digest, latest}) == 3
+    record = sandbox / "record.md"
+    resolved = count_resolutions(monkeypatch)
+    order = (
+        ((corners,), None, corners.digest),
+        ((corners, coverage), None, coverage.digest),
+        ((coverage, corners), None, corners.digest),
+        ((corners,), requests, latest),
+        ((corners, coverage), requests, latest),
+        ((coverage, corners), requests, latest),
+    )
+
+    for documents, snapshot, winner in order:
+        loser = next(d for d in (corners.digest, coverage.digest, latest) if d != winner)
+        meta = {"provenance": {"inputs": [{"path": citation, "content_hash": loser}]}}
+        findings = check_records.Findings()
+
+        check_records.check_freshness(
+            meta, record, findings, documents=documents, requests=snapshot
+        )
+
+        assert findings.items == [(
+            "freshness",
+            f"{record.name}: provenance input {citation} has changed since this record was "
+            f"written (recorded {loser}, now {winner}){STALE_TAIL}",
+        )], (documents, snapshot)
+
+    assert resolved == [repo_root / citation] * lookups
+
+
+def test_an_unusable_spelling_vouches_for_no_snapshot(
+    sandbox: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A spelling through a non-directory is no snapshot's citation, resolved once for all.
+
+    `flow/corners.json/../corners.json` resolves to the file every snapshot
+    read, but only by collapsing `..` over a file, and the spelling itself
+    does not exist. No snapshot's digest stands behind it, and the hash loop
+    reports the input gone.
+    """
+    repo_root = sandbox.resolve().parent
+    monkeypatch.setattr(check_records, "REPO_ROOT", repo_root)
+    snapshots = snapshots_of_one_file(sandbox, monkeypatch)
+    citation = "flow/corners.json/../corners.json"
+    record = sandbox / "record.md"
+    resolved = count_resolutions(monkeypatch)
+
+    observed = check_records.observed_citation_digests(snapshots, [citation])
+    assert observed == {}
+    assert resolved == [repo_root / citation]
+    meta = {"provenance": {"inputs": [{"path": citation, "content_hash": snapshots[0].digest}]}}
+    findings = check_records.Findings()
+    check_records.check_freshness(
+        meta, record, findings, documents=snapshots[:2], requests=snapshots[2]
+    )
+
+    assert resolved == [repo_root / citation] * 2
+    assert findings.items == [
+        (
+            "freshness",
+            f"{record.name}: provenance input {citation} no longer exists -- "
+            "the record cites a file that is gone",
+        )
+    ]
+
+
+def test_a_failed_resolution_leaves_a_later_snapshot_its_own_citation(
+    sandbox: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A snapshot's own load path needs no resolution, so one that no longer resolves still answers.
+
+    The matrix is unlinked after the lint read it. Its citation cannot be
+    resolved, so no snapshot matches through that, and the document `main`
+    read is still the snapshot that answers: by that read's digest, not by a
+    missing-file finding, as when each snapshot looked on its own.
+    """
+    repo_root = sandbox.resolve().parent
+    monkeypatch.setattr(check_records, "REPO_ROOT", repo_root)
+    corners = check_records.FlowDocument(sandbox / "corners.json")
+    coverage = check_records.FlowDocument(sandbox / "drc-deck-coverage.json")
+    name = "request-sta-utmi_stub.json"
+    requests = check_records.RequestSnapshot(check_records.load_requests(sandbox.resolve(), [name]))
+    (sandbox / "corners.json").unlink()
+    citation = "flow/corners.json"
+    recorded = "sha256:" + "0" * 64
+    meta = {"provenance": {"inputs": [{"path": citation, "content_hash": recorded}]}}
+    record = sandbox / "record.md"
+    resolved = count_resolutions(monkeypatch)
+
+    findings = check_records.Findings()
+    check_records.check_freshness(
+        meta, record, findings, documents=(corners, coverage), requests=requests
+    )
+
+    assert resolved == [repo_root / citation]
+    assert findings.items == [(
+        "freshness",
+        f"{record.name}: provenance input {citation} has changed since this record was written "
+        f"(recorded {recorded}, now {corners.digest}){STALE_TAIL}",
+    )]
+
+
+def test_rule_4_resolves_no_cited_path_twice_in_a_record(monkeypatch: pytest.MonkeyPatch):
+    """Across the committed tree, a record asks the filesystem about a path at most once."""
+    resolved = count_resolutions(monkeypatch)
+    per_record: dict[Path, list[Path]] = {}
+    real_freshness = check_records.check_freshness
+
+    def counting_freshness(meta: dict, path: Path, *args, **kwargs):
+        before = len(resolved)
+        try:
+            return real_freshness(meta, path, *args, **kwargs)
+        finally:
+            per_record.setdefault(path, []).extend(resolved[before:])
+
+    monkeypatch.setattr(check_records, "check_freshness", counting_freshness)
+
+    assert run_lint(FLOW_DIR)[0] == 0
+
+    repeated = {path: paths for path, paths in per_record.items() if len(set(paths)) != len(paths)}
+    assert sum(map(len, per_record.values())) > 0
+    assert repeated == {}
 
 
 # --------------------------------------------------------------------------

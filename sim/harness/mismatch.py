@@ -36,11 +36,23 @@ class MismatchError(RuntimeError):
     pass
 
 
-def load_spec(exp_dir: Path) -> dict:
-    spec = json.loads((exp_dir / "testbench" / "mc.json").read_text())
+def load_spec_with_bytes(exp_dir: Path) -> tuple[dict, bytes]:
+    """`load_spec` plus the bytes it was parsed from, out of one read.
+
+    A run hands those bytes to the recorder, so the `mc.json` it archives -- and the digest the
+    manifest cites -- is the spec its requests were built from (or, for `--from-work`, compared
+    with), whatever the live file says by the time the fleet is done.
+    """
+    raw = (exp_dir / "testbench" / "mc.json").read_bytes()
+    spec = json.loads(read_text_bytes(raw))
     if spec.get("schema") != SCHEMA:
         raise MismatchError(f"{exp_dir.name}: mc.json schema is {spec.get('schema')!r}, expected {SCHEMA!r}")
-    return spec
+    return spec, raw
+
+
+def load_spec(exp_dir: Path) -> dict:
+    """The parsed spec alone (the `--list` listing)."""
+    return load_spec_with_bytes(exp_dir)[0]
 
 
 def select_corners(spec: dict, corner_ids: list[str] | None) -> list[dict]:
@@ -247,7 +259,7 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
         capacity_retries: int = 0, from_work: list[Path] | None = None,
         corner_ids: list[str] | None = None) -> int:
     exp_dir = mx.SIM_DIR / experiment
-    spec = load_spec(exp_dir)
+    spec, spec_bytes = load_spec_with_bytes(exp_dir)
     # reject a bad corner selection from the committed spec alone, before anything needs the store
     covered = select_corners(spec, corner_ids)
     if record:
@@ -361,12 +373,12 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
         print("BATCH ERROR: " + "; ".join(problems))
         if not record:
             return 2
-    return _grade_and_record(spec, exp_dir, work, rid, now, klt, env_info, campaigns, problems, record, supersedes,
-                             [d.name for d in from_work] if from_work else None, covered)
+    return _grade_and_record(spec, spec_bytes, exp_dir, work, rid, now, klt, env_info, campaigns, problems, record,
+                             supersedes, [d.name for d in from_work] if from_work else None, covered)
 
 
-def _grade_and_record(spec, exp_dir, work, rid, now, klt, env_info, campaigns, problems, record, supersedes,
-                      collected_from=None, covered=None) -> int:
+def _grade_and_record(spec, spec_bytes: bytes, exp_dir, work, rid, now, klt, env_info, campaigns, problems, record,
+                      supersedes, collected_from=None, covered=None) -> int:
     covered = list(spec["corners"]) if covered is None else covered
     yields = []
     cpath = {(c["receiver"], c["corner"], c["kind"]): c for c in campaigns}
@@ -419,7 +431,8 @@ def _grade_and_record(spec, exp_dir, work, rid, now, klt, env_info, campaigns, p
     rec = exp_dir / "records" / f"{rid}.md"
     if cdir.exists() or rec.exists() or es.manifest_path(exp_dir.name, rid).exists():
         raise MismatchError(f"{rid}: evidence exists; records are append-only")
-    files = {"mc.json": (exp_dir / "testbench" / "mc.json").read_bytes(),
+    # the spec as loaded, not the live file: the requests were built (or compared) from these bytes
+    files = {"mc.json": spec_bytes,
              "klt-stderr.txt": (work / "klt-stderr.txt").read_bytes(),
              "klt-batch-set.json": (work / "klt-batch-set.json").read_bytes()}
     for extra in sorted(work.glob("klt-batch-set-*.json")):  # original envelopes of a --from-work collection
