@@ -8,6 +8,7 @@ usable the run fails closed, before anything is simulated, and nothing is commit
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import shutil
 import socket
@@ -16,6 +17,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import matrix as mx
+from .integrity import sha256_bytes, sha256_file
 
 KLT = "klt"
 BROKER_ENV = "KLT_ARTIFACT_BROKER"
@@ -115,6 +117,24 @@ def stage_bytes(stage: Path, files: dict[str, bytes]) -> dict[str, Path]:
         (stage / name).write_bytes(data)
         out[name] = stage / name
     return out
+
+
+def store_run(bench: str, rid: str, stage: Path, payload: dict[str, bytes], manifest: dict) -> tuple[str, str, list[dict]]:
+    """The sequence every recorded run shares: seal `evidence.json`, stage, upload, publish.
+
+    `payload` is the run's raw output by member name and `manifest` its evidence metadata,
+    completed in place with `files` (each member's sha256) and staged with the payload as
+    `evidence.json` under `stage`. Everything is uploaded as `<bench>/<rid>/<name>` and the
+    store manifest published (`store_files`). Returns the evidence.json sha256, the published
+    manifest's sha256 and the store rows: what the record cites. Nothing is published unless
+    every put succeeded; on failure the staged files stay under `stage`.
+    """
+    manifest["files"] = {n: sha256_bytes(d) for n, d in sorted(payload.items())}
+    files = {**payload, "evidence.json": (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()}
+    staged = stage_bytes(stage, files)
+    rows = store_files(bench, rid, {f"{bench}/{rid}/{n}": p for n, p in staged.items()},
+                       stage.parent / f"{rid}.manifest.json")
+    return sha256_bytes(files["evidence.json"]), sha256_file(manifest_path(bench, rid)), rows
 
 
 def stored_table(rows: list[dict]) -> list[str]:
