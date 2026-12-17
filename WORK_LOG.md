@@ -45,6 +45,12 @@ by the Guide triage agent. Newest entries first.
 - **Issue #782** (closed): Share the artifact staging and upload path for recorded simulations
 - **Issue #781** (closed): Use the validated flow request bytes for provenance checks
 - **Issue #779** (closed): Freeze corner-run inputs from the bytes the runner loaded
+- **PR #825**: refactor: thread flow lint's superseded set into chain warnings
+- **PR #823**: fix: stage the nominal UTMI GDS once for the ERC read and record
+- **PR #822**: refactor: reuse audited missing clock domains for corner eligibility
+- **Issue #821** (closed): Reuse flow lint’s superseded-record set in chain warnings
+- **Issue #819** (closed): Stage the nominal UTMI GDS once for ERC and record publishing
+- **Issue #818** (closed): Reuse the physical clock audit’s missing-domain result for corner eligibility
 
 ### 2026-12-16
 
