@@ -63,7 +63,7 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -801,28 +801,29 @@ def cited_paths(entries: list) -> set[str]:
     }
 
 
-def citations_resolving_to(
-    path: Path, target: Path, digest: str, citations: Iterable[str]
+def observed_citation_digests(
+    targets_by_path: Mapping[Path, Path],
+    digests_by_target: Mapping[Path, str],
+    citations: Iterable[str],
 ) -> dict[str, str]:
-    """Map each cited path that names the file at `target` onto `digest`.
+    """Map citations of already-read files to the digests of those reads.
 
-    The file-identity rule of every document one lint reads once for all its
-    rules (issues #761 and #781): the read vouches for a citation only when
-    the citation is the document's own path, as given, or resolves to where
-    the document lives. Every other spelling is left out for the hash loop to
-    hash live -- under an alternate `--flow-dir`, the repository's own file
-    of that name.
+    A citation can use the original load path, the resolved target, or
+    another path that resolves to that target. Citations of other files are
+    left to the hash loop.
     """
     observed = {}
     for rel in citations:
         cited = REPO_ROOT / rel
-        if cited not in (path, target):
+        digest = digests_by_target.get(targets_by_path.get(cited, cited))
+        if digest is None:
             try:
                 resolved = cited.resolve(strict=True)
             except (OSError, RuntimeError, ValueError):
                 continue  # The hash loop handles paths that cannot be resolved.
+            digest = digests_by_target.get(resolved)
             # Resolution may collapse ".." after a non-directory component.
-            if resolved != target or not cited.exists():
+            if digest is None or not cited.exists():
                 continue
         observed[rel] = digest
     return observed
@@ -919,7 +920,9 @@ class FlowDocument:
 
     def observed(self, entries: list) -> dict[str, str]:
         """Map each spelling of a citation of the file read to its digest."""
-        return citations_resolving_to(self.path, self.target, self.digest, cited_paths(entries))
+        return observed_citation_digests(
+            {self.path: self.target}, {self.target: self.digest}, cited_paths(entries)
+        )
 
 
 # The RTL sources three digital record checks judge a record's `design.sources`
@@ -3806,73 +3809,67 @@ class RequestDocument:
 
     `doc` is the parsed JSON value -- any JSON type, since the shape is the
     checker's question, not the loader's -- or `error` says why there is none.
-    `digest` is of the bytes read from `path`: the ones `doc` was decoded
-    from, or `error` was raised on. It is `None` only when the file was
-    missing.
+    `target` is the resolved path opened for `path`. `digest` is of the bytes
+    read from that target: the ones decoded into `doc` or rejected with
+    `error`. Both are `None` when the file was missing.
     """
 
     path: Path
+    target: Path | None = None
     doc: object = None
     error: Exception | None = None
     digest: str | None = None
 
-    def observed(self, citations: Iterable[str]) -> dict[str, str]:
-        """Map each citation that names the file read to its digest.
-
-        A citation is vouched for only when it is this document's own path or
-        resolves to it (`citations_resolving_to`); the hash loop hashes every
-        other file for itself. A document whose file was missing has no digest
-        to offer, so its citations are left to be reported as vanished.
-        """
-        if self.digest is None:
-            return {}
-        return citations_resolving_to(self.path, self.path, self.digest, citations)
-
 
 class RequestSnapshot:
-    """The request templates one lint invocation loaded, answering for all of them.
-
-    Rule 4 asks one `observed` per record for every input the record cites.
-    Each citation is offered to the one document of its file name, so a
-    record's inputs are scanned once rather than once per template, and a
-    template cited under another file name is never asked.
-    """
+    """Index the request digests for one lint invocation by load path and target."""
 
     def __init__(self, documents: Mapping[str, RequestDocument]) -> None:
-        self.by_name = {document.path.name: document for document in documents.values()}
+        self.targets_by_path: dict[Path, Path] = {}
+        self.digests_by_target: dict[Path, str] = {}
+        for document in documents.values():
+            if document.target is not None and document.digest is not None:
+                self.targets_by_path[document.path] = document.target
+                self.digests_by_target[document.target] = document.digest
 
     def observed(self, entries: list) -> dict[str, str]:
         """Map each spelling of a citation of a loaded request to its digest."""
-        observed = {}
-        for rel in cited_paths(entries):
-            document = self.by_name.get(Path(rel).name)
-            if document is not None:
-                observed.update(document.observed((rel,)))
-        return observed
+        return observed_citation_digests(
+            self.targets_by_path, self.digests_by_target, cited_paths(entries)
+        )
 
 
 def load_requests(flow_dir: Path, names: Iterable[str]) -> dict[str, RequestDocument]:
-    """Open and decode each named request once, and only once.
+    """Open and decode each resolved request template once.
 
     `main` hands the one mapping to the schema pass, the corner pass and, as
     a `RequestSnapshot`, rule 4, so a request all of them read costs one file
     open and one JSON decode, the corner pass judges the very object the
     schema pass judged, and a record citing the request is judged fresh or
-    stale by the very bytes they judged (issue #781).
+    stale by the very bytes they judged (issue #781). Multiple templates
+    resolving to the same target share that observation.
     """
     documents: dict[str, RequestDocument] = {}
+    by_target: dict[Path, RequestDocument] = {}
     for name in sorted(names):
         path = flow_dir / name
         try:
-            data = path.read_bytes()
+            target = path.resolve(strict=True)
+            if target in by_target:
+                documents[name] = replace(by_target[target], path=path)
+                continue
+            data = target.read_bytes()
         except FileNotFoundError as exc:
             documents[name] = RequestDocument(path=path, error=exc)
             continue
         digest = "sha256:" + hashlib.sha256(data).hexdigest()
         try:
-            documents[name] = RequestDocument(path=path, doc=load_json_bytes(data), digest=digest)
+            document = RequestDocument(
+                path=path, target=target, doc=load_json_bytes(data), digest=digest
+            )
         except json.JSONDecodeError as exc:
-            documents[name] = RequestDocument(path=path, error=exc, digest=digest)
+            document = RequestDocument(path=path, target=target, error=exc, digest=digest)
+        documents[name] = by_target[target] = document
     return documents
 
 

@@ -3352,6 +3352,69 @@ def test_an_alternate_flow_dir_never_vouches_for_a_citation_of_the_repo_request(
     assert len(findings.items) == len(stale), findings.items
 
 
+@pytest.mark.parametrize("symlink_at", ["load-path", "citation"])
+def test_request_citations_use_the_first_read_through_symlinks(
+    sandbox: Path, monkeypatch: pytest.MonkeyPatch, symlink_at: str
+):
+    """Every citation gets the bytes read for schema validation through either spelling."""
+    repo_root = sandbox_as_repo_root(sandbox, monkeypatch)
+    name = "request-sta-utmi_stub.json"
+    document = sandbox / name
+    citation = f"flow/{name}"
+
+    if symlink_at == "load-path":
+        flow_dir = repo_root / "alternate-flow"
+        shutil.copytree(sandbox, flow_dir, symlinks=True)
+        alias = flow_dir / name
+        alias.unlink()
+        alias.symlink_to(document)
+    else:
+        flow_dir = sandbox
+        alias = sandbox / "sta-template.json"
+        alias.symlink_to(document.name)
+        records_dir = flow_dir / "smoke-utmi_stub" / "records"
+        for record in records_dir.glob("*.md"):
+            meta = read_meta(record)
+            for entry in meta["provenance"]["inputs"]:
+                if entry["path"] == citation:
+                    entry["path"] = f"flow/{alias.name}"
+            write_meta(record, meta)
+        rebuild_manifest(records_dir)
+        citation = f"flow/{alias.name}"
+
+    citations = records_citing(flow_dir, citation)
+    assert len(citations) > 1, "fixture: several standing records must cite the template"
+    committed = document.read_bytes()
+    first_read = committed + b"\n"
+    document.write_bytes(first_read)
+    replacement = repo_root / "committed-request.json"
+    replacement.write_bytes(committed)
+    real_open = Path.open
+    opens: list[Path] = []
+
+    def open_then_restore(self: Path, *args, **kwargs):
+        handle = real_open(self, *args, **kwargs)
+        if self in (document, alias):
+            opens.append(self)
+            if len(opens) == 1:
+                os.replace(replacement, document)
+        return handle
+
+    monkeypatch.setattr(Path, "open", open_then_restore)
+    code, findings = run_lint(flow_dir)
+
+    assert (code, len(opens)) == (1, 1), (opens, findings.items)
+    expected = [
+        (
+            "freshness",
+            f"{record}: provenance input {citation} has changed since this record was written "
+            f"(recorded {sha256_bytes(committed)}, now {sha256_bytes(first_read)}){STALE_TAIL}",
+        )
+        for record in citations
+    ]
+    assert sorted(findings.items) == sorted(expected)
+
+
 def test_a_loaded_request_vouches_for_every_spelling_that_names_its_file(
     sandbox: Path, monkeypatch: pytest.MonkeyPatch
 ):
