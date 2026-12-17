@@ -1080,16 +1080,17 @@ def test_stored_record_must_not_also_commit_campaigns(tmp_path):
 
 def test_recorded_run_fails_closed_before_submitting(monkeypatch):
     from harness import evidence_store as es
-    calls = []
 
-    def boom():
+    def fail_store_preflight():
         raise es.StoreUnavailable("no broker")
-    monkeypatch.setattr(es, "preflight", boom)
-    monkeypatch.setattr(mm.runner, "check_env", lambda m: calls.append("env") or {"lib": "x"})
-    monkeypatch.setattr(mm, "_run", lambda *a, **k: calls.append("run"))
+
+    monkeypatch.setattr(es, "preflight", fail_store_preflight)
+    monkeypatch.setattr(mm.runner, "check_env_with_sections",
+                        lambda matrix: pytest.fail("PDK check reached without a successful store preflight"))
+    monkeypatch.setattr(mm, "_run",
+                        lambda *a, **k: pytest.fail("submission reached without a successful store preflight"))
     with pytest.raises(es.StoreUnavailable):
         mm.run("diff-receiver-mismatch", "klt", None, None, 4, True)
-    assert calls == []
     import run_mismatch
     assert run_mismatch.main(["diff-receiver-mismatch"]) == 4
 

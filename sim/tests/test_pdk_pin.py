@@ -188,18 +188,26 @@ def test_check_env_refusals_name_what_is_wrong_with_the_library(home):
       b".endl tt\r\n.lib e\r\n.endl\r\n"),
      {"tt": ["corners/tt.spice", "r+c/res_typical__cap_typical.spice"], "e": []}),
     (b".LIB tt\r.INCLUDE corners/tt.spice\r.ENDL", {"tt": ["corners/tt.spice"]}),
-    (b".include outside.spice\n.lib t\xfft\n.include x.spice\n.endl\n.include after.spice",
-     {"t\ufffdt": ["x.spice"]}),
-], ids=["crlf", "lone-cr-and-upper-case", "undecodable-byte"])
+], ids=["crlf", "lone-cr-and-upper-case"])
 def test_section_mapping_is_parsed_from_the_bytes_read_text_would_decode(tmp_path, raw, want):
-    """`lib_section_includes_bytes` decodes captured bytes as `read_text(errors="replace")` decodes
-    the file (universal newlines, undecodable bytes replaced, never dropped): a corrupt section
-    name is not read as the section it resembles, and an `.include` outside a section is ignored."""
+    """Captured bytes use the same universal newlines as `Path.read_text`."""
     lib = tmp_path / "sky130.lib.spice"
     lib.write_bytes(raw)
     assert integrity.read_text_bytes(raw, errors="replace") == lib.read_text(errors="replace")
     assert runner.lib_section_includes_bytes(raw) == want
     assert runner.lib_section_includes(lib) == want
+
+
+def test_section_mapping_preserves_the_locale_decoded_section_name(tmp_path):
+    raw = b".include outside.spice\n.lib t\xfft\n.include x.spice\n.endl\n.include after.spice"
+    lib = tmp_path / "sky130.lib.spice"
+    lib.write_bytes(raw)
+    decoded = lib.read_text(errors="replace")
+    _, section = decoded.splitlines()[1].split()
+    assert section != "tt"
+    assert integrity.read_text_bytes(raw, errors="replace") == decoded
+    assert runner.lib_section_includes_bytes(raw) == {section: ["x.spice"]}
+    assert runner.lib_section_includes(lib) == {section: ["x.spice"]}
 
 
 def test_known_pins_by_record_date():
