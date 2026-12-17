@@ -13,6 +13,10 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-17
 
+- **PR #795**: refactor: resolve flow lint provenance citations once per record
+- **PR #794**: fix: freeze a Monte Carlo run's spec as the bytes it loaded
+- **Issue #790** (closed): Resolve flow lint provenance input citations once per record
+- **Issue #791** (closed): Freeze the Monte Carlo specification from the bytes the runner loaded
 - **PR #788**: refactor: share the corner-matrix byte decoder with the evidence lint
 - **PR #786**: fix: judge flow request citations by the bytes the lint decoded
 - **PR #784**: refactor: share one evidence staging path between both sim runners

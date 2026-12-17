@@ -8,11 +8,13 @@ real tree is never mutated.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -4715,3 +4717,280 @@ def test_a_captured_item6_statement_is_scanned_when_the_listing_omits_it(tree, c
     (root / check.ITEM6_STATEMENT).unlink()
     assert not check.check_evidence_envelopes(manifest_for(check), statement=sourceless)
     assert _SOURCELESS in capsys.readouterr().err
+
+
+# --- the drift diagnostic walks the projection (issue #797) --------------------
+#
+# check_drift compares the committed report with what the tree grades to on
+# `projection` and names what moved. The names it walks are the projection's
+# own top-level keys: while it kept a six-name tuple in step with the
+# projection, a field added to the projection alone failed the gate with the
+# general mismatch and no field named.
+
+_MET_ANALOG = ("T1", 1, "analog")
+_UNMET_ANALOG = ("T1", 5, "analog")
+_NAMED_FIELD = re.compile(r"^     ~ (\w+): committed (.*) -> now (.*)$")
+
+
+@pytest.fixture()
+def drift(tmp_path, monkeypatch):
+    """The report of record under a throwaway root, for check_drift alone.
+
+    check_drift reads the committed side from REPORT and is handed the side
+    the tree grades to now, so these tests need neither the manifest nor the
+    grader: the real committed report is the committed side, and a test
+    edits a copy for the other.
+    """
+    check = _load_check()
+    committed = json.loads(
+        (REAL_ROOT / "signoff" / "signoff-report.json").read_text()
+    )
+    report = _mk(tmp_path / "signoff" / "signoff-report.json")
+    report.write_text(json.dumps(committed))
+    monkeypatch.setattr(check, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(check, "REPORT", report)
+    return check, committed
+
+
+def _now(committed: dict, **fields) -> dict:
+    """The committed report as the tree grades to it now: a deep copy with
+    the named top-level fields replaced."""
+    return dict(copy.deepcopy(committed), **fields)
+
+
+def _moved(was):
+    """A value of the same shape as ``was`` that differs from it."""
+    if was is None:
+        return "moved"
+    return was + 1 if isinstance(was, int) else f"{was} moved"
+
+
+def _key(row: dict) -> tuple:
+    """The key check_drift gives a row."""
+    return row["tier"], row["id"], row["partition"]
+
+
+def _row(committed: dict, key: tuple) -> dict:
+    """The committed row at ``key``."""
+    return next(r for r in committed["items"] if _key(r) == key)
+
+
+def _verdict(row: dict) -> str:
+    return f"{row['status']}/{row['reason']}"
+
+
+def _rows_edited(committed: dict, key: tuple, **fields) -> list[dict]:
+    """The committed rows with the row at ``key`` updated."""
+    return [
+        dict(copy.deepcopy(r), **fields) if _key(r) == key else copy.deepcopy(r)
+        for r in committed["items"]
+    ]
+
+
+def _cited_differently(committed: dict) -> dict:
+    """The committed report with every row's citation and grading build
+    replaced: what a grader release that only adds citation detail renders."""
+    now = copy.deepcopy(committed)
+    for row in now["items"]:
+        row["citation"] = {"content_hash": "sha256:" + "0" * 64}
+        row["graded_by_build"] = "another-build"
+    return now
+
+
+def _named_fields(captured) -> dict[str, tuple[str, str]]:
+    """The top-level fields the drift diagnostic named, each with the
+    committed and the current value it printed. A row is keyed by a tuple,
+    which never matches ``\\w+``."""
+    return {
+        m.group(1): (m.group(2), m.group(3))
+        for m in map(_NAMED_FIELD.match, captured.err.splitlines())
+        if m
+    }
+
+
+def test_an_unchanged_report_matches_what_the_tree_grades_to(drift, capsys):
+    check, committed = drift
+    assert check.check_drift(copy.deepcopy(committed))
+    captured = capsys.readouterr()
+    assert captured.out == (
+        "ok   signoff/signoff-report.json matches what the current tree grades to\n"
+    )
+    assert captured.err == ""
+
+
+@pytest.mark.parametrize(
+    "field", ["block", "kind", "tier", "t1_item_count", "t1_met_count", "source_doc"]
+)
+def test_each_projected_top_level_field_that_moved_is_named_with_both_values(
+    drift, capsys, field
+):
+    """One projected top-level field moving fails the comparison and names
+    that field and nothing else, with the committed and the current value."""
+    check, committed = drift
+    was, now = committed[field], _moved(committed[field])
+    assert not check.check_drift(_now(committed, **{field: now}))
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "no longer matches what the current tree grades to" in captured.err
+    assert _named_fields(captured) == {field: (repr(was), repr(now))}
+
+
+def test_a_field_added_to_the_projection_is_named_without_a_second_list(
+    drift, monkeypatch, capsys
+):
+    """A maintainer adds a top-level field to `projection` alone and it
+    moves: the gate fails and names the field with both values, as it does
+    the six the projection has carried all along (issue #797)."""
+    check, committed = drift
+    project = check.projection
+
+    def projection(report: dict) -> dict:
+        return dict(
+            project(report),
+            t1_not_applicable_count=report.get("t1_not_applicable_count"),
+        )
+
+    monkeypatch.setattr(check, "projection", projection)
+    was = committed["t1_not_applicable_count"]
+    assert not check.check_drift(_now(committed, t1_not_applicable_count=was + 1))
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "no longer matches what the current tree grades to" in captured.err
+    assert _named_fields(captured) == {
+        "t1_not_applicable_count": (repr(was), repr(was + 1))
+    }
+
+
+@pytest.mark.parametrize(
+    ("key", "fields"),
+    [
+        pytest.param(
+            _MET_ANALOG, {"status": "unmet", "reason": "no_evidence"}, id="status"
+        ),
+        pytest.param(_UNMET_ANALOG, {"reason": "no_evidence"}, id="reason"),
+    ],
+)
+def test_a_row_whose_verdict_moved_is_named_with_both_verdicts_and_no_field(
+    drift, capsys, key, fields
+):
+    check, committed = drift
+    old = _row(committed, key)
+    edited = dict(old, **fields)
+    now = _now(committed, items=_rows_edited(committed, key, **fields))
+    assert not check.check_drift(now)
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    moved = f"     ~ {key}: committed {_verdict(old)} -> now {_verdict(edited)}"
+    assert f"{moved}\n" in captured.err
+    assert _named_fields(captured) == {}
+
+
+def test_an_added_row_is_named_and_no_top_level_field_is(drift, capsys):
+    check, committed = drift
+    added = dict(copy.deepcopy(_row(committed, _MET_ANALOG)), partition="extra")
+    assert not check.check_drift(_now(committed, items=committed["items"] + [added]))
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    key = _key(added)
+    line = f"     + new checklist row {key}: {added['status']} ({added['reason']})"
+    assert f"{line}\n" in captured.err
+    assert _named_fields(captured) == {}
+
+
+def test_a_removed_row_is_named_and_no_top_level_field_is(drift, capsys):
+    check, committed = drift
+    kept = [copy.deepcopy(r) for r in committed["items"] if _key(r) != _MET_ANALOG]
+    assert not check.check_drift(_now(committed, items=kept))
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    line = f"     - checklist row {_MET_ANALOG} no longer rendered"
+    assert f"{line}\n" in captured.err
+    assert _named_fields(captured) == {}
+
+
+def test_a_reordered_report_still_fails_without_naming_a_top_level_field(
+    drift, capsys
+):
+    check, committed = drift
+    reordered = list(reversed(committed["items"]))
+    assert not check.check_drift(_now(committed, items=reordered))
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "no longer matches what the current tree grades to" in captured.err
+    assert _named_fields(captured) == {}
+
+
+@pytest.mark.parametrize(
+    "leave_out",
+    [
+        pytest.param(
+            lambda committed: dict(committed, schema_version=2), id="schema-version"
+        ),
+        pytest.param(lambda committed: dict(committed, build={}), id="grader-build"),
+        pytest.param(_cited_differently, id="row-citations"),
+    ],
+)
+def test_what_the_projection_leaves_out_is_not_drift(drift, capsys, leave_out):
+    """The projection decides what counts as drift: a change it leaves out
+    still matches."""
+    check, committed = drift
+    assert check.check_drift(leave_out(copy.deepcopy(committed)))
+    captured = capsys.readouterr()
+    assert "matches what the current tree grades to" in captured.out
+    assert captured.err == ""
+
+
+def test_the_rows_are_named_first_then_the_fields_in_projection_order(
+    drift, capsys
+):
+    """With a row and several fields moved at once, the row line comes
+    first, then one line per moved field in the projection's own order, then
+    the refresh recipe."""
+    check, committed = drift
+    moved = ("tier", "t1_met_count", "source_doc")
+    rows = _rows_edited(committed, _MET_ANALOG, status="unmet", reason="no_evidence")
+    fields = {field: _moved(committed[field]) for field in moved}
+    assert not check.check_drift(_now(committed, items=rows, **fields))
+    captured = capsys.readouterr()
+    lines = captured.err.splitlines()
+    was = _verdict(_row(committed, _MET_ANALOG))
+    assert lines[0].startswith("FAIL signoff/signoff-report.json no longer matches")
+    assert lines[1 : 2 + len(moved)] == [
+        f"     ~ {_MET_ANALOG}: committed {was} -> now unmet/no_evidence"
+    ] + [
+        f"     ~ {field}: committed {committed[field]!r} -> now {fields[field]!r}"
+        for field in moved
+    ]
+    assert lines[-2].strip() == "python3 signoff/check.py --regen"
+
+
+def test_the_gate_names_each_projected_field_the_grader_moved(
+    tree, monkeypatch, tmp_path_factory, capsys
+):
+    """Through main(): the grader answers a report that moved in every
+    projected top-level field and lost every row, and the gate exits 1 with
+    one line per field, each carrying the committed and the graded value."""
+    check, root = tree
+    committed = json.loads(check.REPORT.read_text())
+    fields = [field for field in check.projection(committed) if field != "items"]
+    graded = dict({field: _moved(committed[field]) for field in fields}, items=[])
+    bindir = tmp_path_factory.mktemp("klt-stub")
+    _klt_stub(
+        bindir,
+        {
+            "package_version": check.GRADER_PACKAGE_VERSION,
+            "git_tag": check.GRADER_GIT_TAG,
+            "is_release": True,
+        },
+        bindir / "commands.log",
+        report=graded,
+    )
+    monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ.get('PATH', '')}")
+
+    assert check.main([]) == 1
+
+    captured = capsys.readouterr()
+    assert "no longer matches what the current tree grades to" in captured.err
+    assert _named_fields(captured) == {
+        field: (repr(committed[field]), repr(graded[field])) for field in fields
+    }
