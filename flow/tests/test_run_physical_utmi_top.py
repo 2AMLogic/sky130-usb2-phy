@@ -782,6 +782,69 @@ def test_record_netlist_fields_are_the_digest_the_summary_verified(
 
 
 # --------------------------------------------------------------------------
+# The record cites the GDS the ERC read, on both paths
+# --------------------------------------------------------------------------
+def erc_on_the_staged_gds(rebuild: Path | None = None):
+    """An ERC read of the staged layout GDS that reports the digest it read, as `klt erc` does."""
+    def erc(env):
+        if rebuild is not None:
+            rebuild.write_text("rebuilt after the ERC read\n")
+        return {**CLEAN_ERC, "provenance": {
+            "input": {"content_hash": run_flow.sha256_file(rp.LAYOUT_DIR / "usb_utmi_top.gds")}}}
+
+    return erc
+
+
+@pytest.mark.parametrize("from_build", [False, True], ids=["immediate", "records-from-build"])
+def test_record_cites_the_gds_the_erc_read_however_the_build_gds_moves_after(
+        tmp_path, monkeypatch, from_build):
+    build_gds = tmp_path / "par" / "a.gds"
+    sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), erc_on_the_staged_gds(build_gds))
+    write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST).removeprefix("sha256:")})
+    assert publish(from_build) == 0
+    staged = rp.LAYOUT_DIR / "usb_utmi_top.gds"
+    (record,) = (p for p in rp.RECORDS_DIR.glob("*.md") if p.stem != SYNTHESIS_RECORD)
+    meta = rp.read_record_meta(record)
+    cited = [e for e in meta["provenance"]["artifacts"] if e["path"] == "layout/usb_utmi_top.gds"]
+    assert cited == [{"path": "layout/usb_utmi_top.gds", "content_hash": run_flow.sha256_file(staged)}]
+    assert meta["stages"]["erc"]["input_content_hash"] == cited[0]["content_hash"]
+    assert build_gds.read_text() == "rebuilt after the ERC read\n"
+    assert staged.read_text() == "mocked a.gds\n"
+    assert sorted(p.name for p in rp.LAYOUT_DIR.iterdir()) == [
+        "erc-report.json", "usb_utmi_top.asbuilt.v", "usb_utmi_top.def", "usb_utmi_top.extracted.spice",
+        "usb_utmi_top.gds"]
+
+
+def refuse_stale_erc(env):
+    pytest.fail("ERC read a layout file no summary named")
+
+
+@pytest.mark.parametrize("from_build", [False, True], ids=["immediate", "records-from-build"])
+def test_publishing_refuses_a_nominal_summary_that_names_no_gds_source(
+        tmp_path, monkeypatch, capsys, from_build):
+    sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), refuse_stale_erc)
+    old = rp.LAYOUT_DIR / "usb_utmi_top.gds"
+    old.write_text("an older layout, from a run no summary names\n")
+    run = rp.run_corner
+
+    def sourceless(corner, work, env, **kwargs):
+        summary = run(corner, work, env, **kwargs)
+        del summary["paths"]["gds"]
+        run_flow.write_json(work / "summary.json", summary)
+        return summary
+
+    monkeypatch.setattr(rp, "run_corner", sourceless)
+    write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST).removeprefix("sha256:")})
+    assert publish(from_build) == 2
+    assert "names no routed GDS" in capsys.readouterr().err
+    assert list(rp.LAYOUT_DIR.iterdir()) == [old]
+    assert old.read_text() == "an older layout, from a run no summary names\n"
+    assert [p.name for p in rp.RECORDS_DIR.glob("*")] == [f"{SYNTHESIS_RECORD}.md"]
+    assert not rp.ARTIFACTS_DIR.exists() and not rp.ERC_REPORT.exists()
+    assert not (rp.BUILD_ROOT / NOMINAL / rp.REPORT_NAMES["erc"]).exists()
+
+
+# --------------------------------------------------------------------------
 # The DRC runner label is the one that actually ran (issue #573)
 # --------------------------------------------------------------------------
 OVERRIDE = "klayout-tools==0.5.0+local"

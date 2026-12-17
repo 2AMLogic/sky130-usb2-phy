@@ -701,8 +701,13 @@ written; the per-corner `summary.json` under `flow/build/utmi-top-physical/
   no record) if the hash still differs. Re-deriving the gap enumeration for
   the newer deck is a separate, reviewed change, not something a run may do
   implicitly.
-- **ERC runs once, on the nominal corner's committed GDS**, after that corner's
-  `layout/usb_utmi_top.*` copies are written: `klt erc
+- **ERC runs once, on the nominal corner's committed GDS**. That corner's
+  routed GDS is staged as `layout/usb_utmi_top.gds` -- the only copy, made
+  before the read runs -- and the record hashes that same file alongside the
+  newly copied routed DEF, as-built Verilog and extracted SPICE, so the GDS
+  digest it cites is the one the read ran against. The nominal summary must
+  name that GDS source: without one the driver exits 2, writes nothing and
+  reads no older `layout/` file in its place. The read is `klt erc
   layout/usb_utmi_top.gds layout/erc-supply-spec-usb_utmi_top.json --top
   usb_utmi_top --deck sky130 --pdk sky130`. `--deck` is what lets klt measure
   substrate isolation and actually check `erc.supply_short`; the spec's
