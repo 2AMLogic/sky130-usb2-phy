@@ -265,14 +265,12 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
     if record:
         es.preflight()  # fail closed before submitting the grid: recorded bytes go to the artifact store only
     matrix = mx.load_by_id(mx.LEGACY_ID)
-    env_info = runner.check_env(matrix)
-    lib = Path(env_info["lib"])
-    # one parse for the whole run: mismatch-specific sections (e.g. tt_mm) are outside the
-    # base matrix, so the available names are the library's own section keys
-    available = runner.lib_section_includes(lib)
+    env_info, available = runner.check_env_with_sections(matrix)
+    # mismatch-specific sections (e.g. tt_mm) are outside the base matrix, so the available names
+    # are the library's own section keys, from the one read the PDK check made
     missing = [c["process"] for c in covered if c["process"] not in available]
     if missing:
-        raise MismatchError(f"{lib} has no .lib section(s) {missing}")
+        raise MismatchError(f"{env_info['lib']} has no .lib section(s) {missing}")
     if record and only:
         raise MismatchError("a subset run cannot be recorded; drop --only or pass --no-write")
 

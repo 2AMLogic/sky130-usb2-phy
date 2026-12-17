@@ -32,8 +32,7 @@ def tree(tmp_path, monkeypatch):
     (exp / "testbench/t.spice").write_text("* deck\nXR2 a b L=14 mult=1\n")
     monkeypatch.setattr(mx, "SIM_DIR", sim)
     monkeypatch.setattr(runner, "WORK_DIR", sim / ".work")
-    monkeypatch.setattr(runner, "check_env", lambda m: dict(ENV))
-    monkeypatch.setattr(runner, "lib_section_includes", lambda lib: {"tt_mm": []})
+    monkeypatch.setattr(runner, "check_env_with_sections", lambda m: (dict(ENV), ["tt_mm"]))
     monkeypatch.setattr(mm, "_git", lambda *a: "abc1234")
     return exp
 
@@ -228,17 +227,17 @@ def edit_spec_after_loading(tree, monkeypatch):
     request is built) the live file says 85 C. Returns the path and the loaded bytes."""
     path = tree / "testbench/mc.json"
     loaded = path.read_bytes()
-    check_env, untracked_open = runner.check_env, Path.open
+    check_env_with_sections, untracked_open = runner.check_env_with_sections, Path.open
 
     def edit(matrix):
-        env = check_env(matrix)
+        env = check_env_with_sections(matrix)
         spec = json.loads(loaded)
         spec["corners"][0]["temperature_c"] = 85.0
         with untracked_open(path, "w") as fh:  # the edit is the test's write, not one of the run's reads
             fh.write(json.dumps(spec))
         return env
 
-    monkeypatch.setattr(runner, "check_env", edit)
+    monkeypatch.setattr(runner, "check_env_with_sections", edit)
     return path, loaded
 
 
@@ -553,8 +552,7 @@ def tree4(tmp_path, monkeypatch):
     (exp / "testbench/mc.json").write_text(json.dumps(spec4()))
     monkeypatch.setattr(mx, "SIM_DIR", sim)
     monkeypatch.setattr(runner, "WORK_DIR", sim / ".work")
-    monkeypatch.setattr(runner, "check_env", lambda m: dict(ENV))
-    monkeypatch.setattr(runner, "lib_section_includes", lambda lib: {"tt_mm": []})
+    monkeypatch.setattr(runner, "check_env_with_sections", lambda m: (dict(ENV), ["tt_mm"]))
     monkeypatch.setattr(mm, "_git", lambda *a: "abc1234")
     return exp
 

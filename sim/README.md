@@ -64,6 +64,13 @@ model library SHA-256 `17c208a6...e075f64`. The runner refuses to run if the
 submitting host's PDK differs from the pin, and a PASS record must show the
 klt envelope reporting the same library hash and open_pdks version.
 
+The preflight behind `--check-env` and both runners (`check_env`) reads the installed
+library once. The section mapping, the name of every `.lib` section the library declares
+(the Monte Carlo runner checks `tt_mm` and its siblings against them) and the `lib_sha256`
+the pin and the execution-host checks compare all come from that one read's bytes, so a
+library replaced on disk mid-preflight cannot be checked as one file and recorded as
+another (issue #796).
+
 ## Layout
 
 ```

@@ -33,14 +33,12 @@ class RunError(RuntimeError):
     pass
 
 
-def lib_section_includes(lib_path: Path) -> dict[str, list[str]]:
-    """`.lib <section>` -> the `.include` targets between it and its `.endl`.
-
-    Every section declaration gets a key, empty ones included, so the mapping's keys are
-    also the set of section names the library makes available."""
+def lib_section_includes_bytes(lib_bytes: bytes) -> dict[str, list[str]]:
+    """`lib_section_includes` without the file read: `lib_bytes` is decoded exactly as that helper
+    decodes the library it names (locale encoding, universal newlines, undecodable bytes replaced)."""
     out: dict[str, list[str]] = {}
     cur = None
-    for line in lib_path.read_text(errors="replace").splitlines():
+    for line in read_text_bytes(lib_bytes, errors="replace").splitlines():
         parts = line.split()
         if len(parts) == 2 and parts[0].lower() == ".lib":
             cur = parts[1]
@@ -50,6 +48,14 @@ def lib_section_includes(lib_path: Path) -> dict[str, list[str]]:
         elif cur is not None and parts and parts[0].lower() == ".include":
             out[cur].append(line.split(None, 1)[1].strip().strip('"'))
     return out
+
+
+def lib_section_includes(lib_path: Path) -> dict[str, list[str]]:
+    """`.lib <section>` -> the `.include` targets between it and its `.endl`.
+
+    Every section declaration gets a key, empty ones included, so the mapping's keys are
+    also the set of section names the library makes available."""
+    return lib_section_includes_bytes(lib_path.read_bytes())
 
 
 def expected_includes(section: str) -> list[str]:
@@ -71,8 +77,14 @@ def section_evidence(inc: dict[str, list[str]], sections) -> tuple[dict, list[st
     return ev, bad
 
 
-def check_env(matrix: mx.Matrix) -> dict:
-    """Confirm, on this host, the PDK, model library and corner sections."""
+def check_env_with_sections(matrix: mx.Matrix) -> tuple[dict, list[str]]:
+    """Confirm, on this host, the PDK, model library and corner sections, from one read of the library.
+
+    Returns the `--check-env` fields and the name of every `.lib` section the library declares:
+    the matrix's own, and any other, which a caller may need (the Monte Carlo campaigns name
+    `tt_mm` and its siblings; no base matrix lists them). The library is read once -- its section
+    mapping is parsed from the captured bytes and `lib_sha256` is their digest -- so a library
+    replaced on disk after that read cannot be checked as one file and recorded as another."""
     _, pdk, commit, _ = pdk_pin.resolve_pinned_tree(
         matrix.pdk["name"], pdk_pin.ngspice_tree,
         pin=matrix.pdk["open_pdks_commit"], error=RunError,
@@ -80,15 +92,23 @@ def check_env(matrix: mx.Matrix) -> dict:
     lib = pdk / matrix.pdk["lib"]
     if not lib.is_file():
         raise RunError(f"model library missing: {lib}")
-    inc = lib_section_includes(lib)
+    lib_bytes = lib.read_bytes()
+    inc = lib_section_includes_bytes(lib_bytes)
     missing = [s for s in matrix.process if s not in inc]
     if missing:
         raise RunError(f"{lib} has no .lib section(s) {missing}")
     sections, bad = section_evidence(inc, matrix.process)
     if bad:
         raise RunError("pinned library section mapping differs from the approved one: " + "; ".join(bad[:3]))
-    return {"path": str(pdk), "lib": str(lib), "lib_sha256": sha256_file(lib), "open_pdks_commit": commit,
-            "sections_present": list(matrix.process), "sections": sections}
+    return ({"path": str(pdk), "lib": str(lib), "lib_sha256": sha256_bytes(lib_bytes),
+             "open_pdks_commit": commit, "sections_present": list(matrix.process), "sections": sections},
+            list(inc))
+
+
+def check_env(matrix: mx.Matrix) -> dict:
+    """The `--check-env` fields of `check_env_with_sections`: the PDK, model library and corner
+    sections on this host."""
+    return check_env_with_sections(matrix)[0]
 
 
 def _git(*args: str) -> str:
