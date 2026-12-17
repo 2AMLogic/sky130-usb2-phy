@@ -1007,7 +1007,10 @@ class RtlSourceInventory:
         cited = Path(rel)
         if cited not in self._digests:
             target = REPO_ROOT / rel
-            self._digests[cited] = sha256_file(target) if target.exists() else None
+            try:
+                self._digests[cited] = sha256_file(target) if target.exists() else None
+            except FileNotFoundError:
+                self._digests[cited] = None
         return self._digests[cited]
 
     @property
@@ -1617,6 +1620,7 @@ def check_freshness(
     document's (issue #790). `rtl_sources` supplies the digest, or
     missing-file observation, of the invocation's first read of each cited
     `rtl/usb_*.v` source (issue #829); without one, each call gets its own.
+    RTL citations requested for byte retention use the hash loop's whole-file read.
     """
     if record_is_superseded(meta, superseded):
         return
@@ -1626,8 +1630,11 @@ def check_freshness(
     citations = cited_paths(inputs)
     observed: dict[str, str | None] = {}
     observed.update((pins if pins is not None else PdkPinSnapshot()).observed(citations))
+    rtl_citations = citations
+    if kept is not None and keep:
+        rtl_citations = {rel for rel in citations if rel not in keep}
     observed.update(
-        (rtl_sources if rtl_sources is not None else RtlSourceInventory()).observed(citations)
+        (rtl_sources if rtl_sources is not None else RtlSourceInventory()).observed(rtl_citations)
     )
     snapshots = (*documents, requests) if requests is not None else (*documents,)
     observed.update(observed_citation_digests(snapshots, citations))

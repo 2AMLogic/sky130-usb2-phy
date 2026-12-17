@@ -4254,6 +4254,38 @@ def test_one_read_of_an_rtl_source_judges_every_citation(
     assert len(findings.items) == len(stale), findings.items
 
 
+def test_rtl_source_missing_on_first_open_stays_missing_for_all_citations(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    source = check_records.REPO_ROOT / HASHED_SOURCE
+    citations = records_citing(FLOW_DIR, HASHED_SOURCE)
+    assert len(citations) > 1
+    real_open = Path.open
+    attempts = []
+
+    def open_after_disappearance(path: Path, *args, **kwargs):
+        if path == source:
+            attempts.append(path)
+            if len(attempts) == 1:
+                raise FileNotFoundError(path)
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", open_after_disappearance)
+
+    code, findings = run_lint(FLOW_DIR)
+
+    assert code == 1
+    assert attempts == [source]
+    assert sorted(findings.items) == [
+        (
+            "freshness",
+            f"{name}: provenance input {HASHED_SOURCE} no longer exists -- "
+            "the record cites a file that is gone",
+        )
+        for name in sorted(citations)
+    ]
+
+
 def test_each_lint_reads_the_rtl_sources_for_itself(monkeypatch: pytest.MonkeyPatch):
     """The digests live one lint: the next lint in the same process reads again.
 
@@ -4373,6 +4405,24 @@ def test_rule_4_called_on_its_own_reads_each_cited_source_once_per_call(
     assert findings.items == [], findings.items
     assert first_call.count(source) == 1, first_call
     assert sorted(hashes).count(source) == 2, hashes
+
+
+def test_freshness_retains_requested_rtl_source_bytes(monkeypatch: pytest.MonkeyPatch):
+    source = check_records.REPO_ROOT / HASHED_SOURCE
+    data = source.read_bytes()
+    pin = {"path": HASHED_SOURCE, "content_hash": sha256_bytes(data)}
+    meta = {"provenance": {"inputs": [pin, pin]}}
+    hashes = count_file_hashes(monkeypatch)
+    retained: dict[str, bytes] = {}
+    findings = check_records.Findings()
+
+    check_records.check_freshness(
+        meta, Path("record.md"), findings, keep={HASHED_SOURCE}, kept=retained
+    )
+
+    assert findings.items == []
+    assert retained == {HASHED_SOURCE: data}
+    assert hashes == []
 
 
 def test_freshness_matches_rtl_citations_by_path_shape(monkeypatch: pytest.MonkeyPatch):
