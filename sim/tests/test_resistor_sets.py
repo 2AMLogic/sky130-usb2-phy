@@ -145,7 +145,16 @@ def test_pinned_library_mapping_if_installed():
     lib = pdk / RES.pdk["lib"]
     if runner.sha256_file(lib) != RES.pdk["lib_sha256"]:
         pytest.skip("installed library is not the pinned one")
-    assert runner.section_evidence(runner.lib_section_includes(lib), RES.process)[1] == []
+    ev, bad = runner.section_evidence(runner.lib_section_includes(lib), RES.process)
+    assert bad == []
+    if pdk_pin.open_pdks_commit(pdk) != RES.pdk["open_pdks_commit"]:
+        pytest.skip("installed PDK is not at the pinned open_pdks revision")
+    # the one-read preflight digests and maps that same installed library to the pin (#796)
+    env, available = runner.check_env_with_sections(RES)
+    assert env["lib"] == str(lib) and env["lib_sha256"] == RES.pdk["lib_sha256"]
+    assert env["sections"] == ev and env["sections_present"] == list(RES.process)
+    assert set(available) == set(runner.lib_section_includes(lib))
+    assert "tt_mm" in available  # a section no base matrix names, which the Monte Carlo runner needs
 
 
 # ---- variants

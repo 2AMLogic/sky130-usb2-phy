@@ -3,6 +3,7 @@
 Fake PDK trees in tmp dirs stand in for the installed ones; nothing needs klt, ngspice or a real PDK.
 """
 
+import hashlib
 import json
 import os
 import subprocess
@@ -11,8 +12,9 @@ from pathlib import Path
 
 import pytest
 
+import run_corners
 from conftest import track_opens
-from harness import matrix as mx, pdk_pin, runner
+from harness import integrity, matrix as mx, pdk_pin, runner
 
 SIM = Path(__file__).resolve().parents[1]
 NEW = "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
@@ -91,14 +93,19 @@ def test_matching_revision_passes_the_revision_check(home, monkeypatch):
     assert "no .lib section" in str(exc.value)
 
 
-def write_approved_sections(lib: Path, matrix: mx.Matrix = LEGACY) -> None:
-    """Give the fake library the exact `.lib` sections check_env's approved map expects."""
+def approved_library(matrix: mx.Matrix = LEGACY, newline: str = "\n", without=()) -> bytes:
+    """The library bytes check_env's approved map expects: one `.lib` section per matrix section
+    (minus `without`), each loading exactly the approved includes."""
     lines = []
     for s in sorted(matrix.process):
-        lines.append(f".lib {s}")
-        lines += [f".include {t}" for t in runner.expected_includes(s)]
-        lines.append(".endl")
-    (lib.parent / lib.name).write_text("\n".join(lines) + "\n")
+        if s not in without:
+            lines += [f".lib {s}", *[f".include {t}" for t in runner.expected_includes(s)], ".endl"]
+    return newline.join(lines + [""]).encode()
+
+
+def write_approved_sections(lib: Path, matrix: mx.Matrix = LEGACY) -> None:
+    """Give the fake library the exact `.lib` sections check_env's approved map expects."""
+    lib.write_bytes(approved_library(matrix))
 
 
 def test_check_env_success_returns_the_pinned_commit(home):
@@ -114,26 +121,93 @@ def test_check_env_success_returns_the_pinned_commit(home):
 
 
 @pytest.mark.parametrize("matrix_id", [mx.LEGACY_ID, mx.RESISTOR_SETS_ID])
-def test_check_env_parses_the_library_text_once(home, monkeypatch, matrix_id):
-    """One parse of the model library per PVT preflight, whatever the matrix size (#413):
-    the missing-section check and the approved-include comparison share one
-    `lib_section_includes` pass (this was N+1 text reads for N sections). The provenance
-    hash reads bytes, so a text-read count of 1 means the text was parsed once."""
+def test_check_env_opens_the_library_once(home, monkeypatch, matrix_id):
+    """One open of the model library per PVT preflight, whatever the matrix size (#413, #796): the
+    missing-section check, the approved-include comparison and the `lib_sha256` digest all judge
+    the bytes of a single open, where this was one text read for the mapping plus a second open
+    for the digest."""
     matrix = mx.load_by_id(matrix_id)
     pdk = fake_tree(home / ".ciel", NEW)
     lib = pdk / "libs.tech" / "ngspice" / "sky130.lib.spice"
     write_approved_sections(lib, matrix)
-    reads = []
-    real = Path.read_text
+    digest = hashlib.sha256(lib.read_bytes()).hexdigest()
+    opened = track_opens(monkeypatch, {lib})
+    env = runner.check_env(matrix)
+    assert opened == [lib]
+    assert env["lib_sha256"] == digest
 
-    def counting_read_text(self, *args, **kwargs):
-        if self == lib:
-            reads.append(self)
-        return real(self, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "read_text", counting_read_text)
-    assert runner.check_env(matrix)["open_pdks_commit"] == NEW
-    assert len(reads) == 1
+def test_library_replaced_after_its_first_open_is_checked_as_first_read(home, monkeypatch):
+    """The library is swapped on disk after its first open: a CRLF original whose `tt` section
+    loads the approved includes, then a replacement that loads another corner file and hashes
+    differently. The mapping check and the digest both judge the first read -- the digest is the
+    original's, CRLF bytes and all -- and the replacement is never opened."""
+    pdk = fake_tree(home / ".ciel", NEW)
+    lib = pdk / "libs.tech" / "ngspice" / "sky130.lib.spice"
+    original = approved_library(newline="\r\n")
+    lib.write_bytes(original)
+    replacement = original.replace(b"corners/tt.spice", b"corners/zz.spice") + b"* replaced\n"
+    opened = track_opens(monkeypatch, {lib}, replacement)
+    env = runner.check_env(LEGACY)
+    assert opened == [lib]
+    assert env["lib_sha256"] == hashlib.sha256(original).hexdigest()
+    assert env["sections"]["tt"]["includes"] == runner.expected_includes("tt")
+
+
+@pytest.mark.parametrize("matrix_id", [mx.LEGACY_ID, mx.RESISTOR_SETS_ID])
+def test_check_env_output_names_the_fields_it_always_did(home, capsys, matrix_id):
+    """`--check-env` prints the six fields it printed before #796, the digest over the file's bytes."""
+    matrix = mx.load_by_id(matrix_id)
+    pdk = fake_tree(home / ".ciel", NEW)
+    lib = pdk / "libs.tech" / "ngspice" / "sky130.lib.spice"
+    write_approved_sections(lib, matrix)
+    assert run_corners.main(["--check-env", "--matrix", matrix_id]) == 0
+    ev, bad = runner.section_evidence(runner.lib_section_includes(lib), matrix.process)
+    assert bad == []
+    want = {"path": str(pdk), "lib": str(lib), "lib_sha256": hashlib.sha256(lib.read_bytes()).hexdigest(),
+            "open_pdks_commit": NEW, "sections_present": list(matrix.process), "sections": ev}
+    assert capsys.readouterr().out == "".join(f"{k}: {v}\n" for k, v in want.items())
+
+
+def test_check_env_refusals_name_what_is_wrong_with_the_library(home):
+    pdk = fake_tree(home / ".ciel", NEW)
+    lib = pdk / "libs.tech" / "ngspice" / "sky130.lib.spice"
+    lib.write_bytes(approved_library().replace(b"corners/ss.spice", b"corners/zz.spice"))
+    with pytest.raises(runner.RunError, match=r"approved one: ss: library includes \['corners/zz.spice'"):
+        runner.check_env(LEGACY)
+    lib.write_bytes(approved_library(without={"ss"}))
+    with pytest.raises(runner.RunError, match=r"has no \.lib section\(s\) \['ss'\]"):
+        runner.check_env(LEGACY)
+    lib.unlink()
+    with pytest.raises(runner.RunError, match="model library missing"):
+        runner.check_env(LEGACY)
+
+
+@pytest.mark.parametrize("raw, want", [
+    ((b'.lib tt\r\n.include "corners/tt.spice"\r\n.include r+c/res_typical__cap_typical.spice\r\n'
+      b".endl tt\r\n.lib e\r\n.endl\r\n"),
+     {"tt": ["corners/tt.spice", "r+c/res_typical__cap_typical.spice"], "e": []}),
+    (b".LIB tt\r.INCLUDE corners/tt.spice\r.ENDL", {"tt": ["corners/tt.spice"]}),
+], ids=["crlf", "lone-cr-and-upper-case"])
+def test_section_mapping_is_parsed_from_the_bytes_read_text_would_decode(tmp_path, raw, want):
+    """Captured bytes use the same universal newlines as `Path.read_text`."""
+    lib = tmp_path / "sky130.lib.spice"
+    lib.write_bytes(raw)
+    assert integrity.read_text_bytes(raw, errors="replace") == lib.read_text(errors="replace")
+    assert runner.lib_section_includes_bytes(raw) == want
+    assert runner.lib_section_includes(lib) == want
+
+
+def test_section_mapping_preserves_the_locale_decoded_section_name(tmp_path):
+    raw = b".include outside.spice\n.lib t\xfft\n.include x.spice\n.endl\n.include after.spice"
+    lib = tmp_path / "sky130.lib.spice"
+    lib.write_bytes(raw)
+    decoded = lib.read_text(errors="replace")
+    _, section = decoded.splitlines()[1].split()
+    assert section != "tt"
+    assert integrity.read_text_bytes(raw, errors="replace") == decoded
+    assert runner.lib_section_includes_bytes(raw) == {section: ["x.spice"]}
+    assert runner.lib_section_includes(lib) == {section: ["x.spice"]}
 
 
 def test_known_pins_by_record_date():
