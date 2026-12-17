@@ -177,19 +177,12 @@ def write_evidence(exp_dir: Path, rid: str, parts: dict) -> Path:
         files["report.json"] = (json.dumps(parts["report"], indent=2) + "\n").encode()
     files.update(parts["logs"])
     manifest = dict(parts["manifest"])
-    manifest["files"] = {n: sha256_bytes(d) for n, d in sorted(files.items())}
     manifest["snapshot_sha256"] = sha256_bytes(parts["body"])
-    mbytes = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()
-    files["evidence.json"] = mbytes
-    stage = WORK_DIR / ".stage" / bench / rid
-    staged = es.stage_bytes(stage, files)
-    rows = es.store_files(bench, rid, {f"{bench}/{rid}/{n}": p for n, p in staged.items()},
-                          stage.parent / f"{rid}.manifest.json")
-    msha = sha256_file(es.manifest_path(bench, rid))
+    esha, msha, rows = es.store_run(bench, rid, WORK_DIR / ".stage" / bench / rid, files, manifest)
     snap.parent.mkdir(parents=True, exist_ok=True)
     rec.parent.mkdir(parents=True, exist_ok=True)
     snap.write_bytes(parts["body"])
-    rec.write_text(render_record(rid, manifest, sha256_bytes(mbytes), parts, stored=(msha, rows)))
+    rec.write_text(render_record(rid, manifest, esha, parts, stored=(msha, rows)))
     return rec
 
 

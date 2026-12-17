@@ -145,6 +145,37 @@ def test_zero_byte_file_is_listed_not_stored(sandbox, monkeypatch, tmp_path):
     assert len(json.loads(es.manifest_path("smoke-inverter", "20261023-000000-abcdef0").read_text())["entries"]) == 1
 
 
+def test_store_run_seals_stages_uploads_and_cites_the_published_manifest(sandbox, monkeypatch):
+    """The one packaging sequence both runners call, pinned: the `files` digests, the evidence.json
+    bytes, the staging paths and artifact names, the upload order and the returned digests."""
+    uploads = []
+    real = es.put_file
+
+    def put(path, name, manifest):
+        uploads.append(name)
+        real(path, name, manifest)
+
+    monkeypatch.setattr(es, "put_file", put)
+    rid = "20261023-000000-abcdef0"
+    stage = runner.WORK_DIR / ".stage" / "x-bench" / rid
+    manifest = {"schema": "x/1", "record_id": rid, "experiment": "x-bench", "status": "PASS", "snapshot_sha256": "s"}
+    payload = {"b.json": b"{}", "a.txt": b"abc", "empty.txt": b""}
+    esha, msha, rows = es.store_run("x-bench", rid, stage, payload, manifest)
+    sealed = json.dumps(manifest, indent=2, sort_keys=True) + "\n"
+    assert manifest["files"] == {"a.txt": runner.sha256_bytes(b"abc"), "b.json": runner.sha256_bytes(b"{}"),
+                                 "empty.txt": runner.sha256_bytes(b"")}
+    assert sorted(p.name for p in stage.iterdir()) == ["a.txt", "b.json", "empty.txt", "evidence.json"]
+    assert (stage / "evidence.json").read_text() == sealed and (stage / "a.txt").read_bytes() == b"abc"
+    assert uploads == [f"x-bench/{rid}/a.txt", f"x-bench/{rid}/b.json", f"x-bench/{rid}/evidence.json"]  # by name; the empty member is listed, not put
+    names = [f"x-bench/{rid}/{n}" for n in ("a.txt", "b.json", "empty.txt", "evidence.json")]
+    assert [r["name"] for r in rows] == names
+    assert {r["name"]: (r["size"], r["sha256"]) for r in rows}[f"x-bench/{rid}/a.txt"] == (3, runner.sha256_bytes(b"abc"))
+    assert esha == runner.sha256_bytes(sealed.encode())
+    published = es.manifest_path("x-bench", rid)
+    assert msha == runner.sha256_file(published)
+    assert published.read_bytes() == (stage.parent / f"{rid}.manifest.json").read_bytes()
+
+
 def test_rerun_of_a_stored_manifest_is_refused(sandbox, monkeypatch, tmp_path):
     stub_klt(monkeypatch, tmp_path)
     runner.run("smoke-inverter", "batch", True, {})
