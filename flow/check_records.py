@@ -62,7 +62,7 @@ import re
 import shutil
 import subprocess
 import sys
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -802,30 +802,53 @@ def cited_paths(entries: list) -> set[str]:
 
 
 def observed_citation_digests(
-    targets_by_path: Mapping[Path, Path],
-    digests_by_target: Mapping[Path, str],
+    snapshots: Sequence[FlowDocument | RequestSnapshot],
     citations: Iterable[str],
 ) -> dict[str, str]:
     """Map citations of already-read files to the digests of those reads.
 
-    A citation can use the original load path, the resolved target, or
-    another path that resolves to that target. Citations of other files are
-    left to the hash loop.
+    Every snapshot keeps the same two lookups, `targets_by_path` (each path it
+    loaded, resolved) and `digests_by_target`. A citation can use a load
+    path, the resolved target, or another path that resolves to that target;
+    citations of other files are left to the hash loop.
+
+    `snapshots` is in rising precedence: where more than one read the file a
+    citation names, the last one's digest is the citation's, whether it is
+    named by its load path, its target or an alias.
+
+    One pass serves every snapshot (issue #790): a citation is resolved, and
+    its original spelling checked for existence, at most once for all of
+    them. The check is needed because resolution may collapse ".." after a
+    non-directory component. The pass lives one record: the next record
+    resolves again, so a path changed in between is observed.
     """
     observed = {}
     for rel in citations:
         cited = REPO_ROOT / rel
-        digest = digests_by_target.get(targets_by_path.get(cited, cited))
-        if digest is None:
-            try:
-                resolved = cited.resolve(strict=True)
-            except (OSError, RuntimeError, ValueError):
-                continue  # The hash loop handles paths that cannot be resolved.
-            digest = digests_by_target.get(resolved)
-            # Resolution may collapse ".." after a non-directory component.
-            if digest is None or not cited.exists():
-                continue
-        observed[rel] = digest
+        target: Path | None = None
+        # Cleared once the citation is known to name no target by resolving:
+        # it does not resolve, or its original spelling does not exist.
+        by_resolution = True
+        for snapshot in reversed(snapshots):
+            digest = snapshot.digests_by_target.get(snapshot.targets_by_path.get(cited, cited))
+            if digest is None:
+                if not by_resolution:
+                    continue
+                if target is None:
+                    try:
+                        target = cited.resolve(strict=True)
+                    except (OSError, RuntimeError, ValueError):
+                        by_resolution = False
+                        continue  # The hash loop handles paths that cannot be resolved.
+                digest = snapshot.digests_by_target.get(target)
+                if digest is None:
+                    continue
+                # Resolution may collapse ".." after a non-directory component.
+                by_resolution = cited.exists()
+                if not by_resolution:
+                    continue
+            observed[rel] = digest
+            break
     return observed
 
 
@@ -887,10 +910,10 @@ class PdkPinSnapshot:
         self._load()
         return self._document
 
-    def observed(self, entries: list) -> dict[str, str | None]:
+    def observed(self, citations: Iterable[str]) -> dict[str, str | None]:
         """Map each spelling of a pin citation to the first read's result."""
         pin = Path(ANALOG_PDK_PINS_REL)
-        citations = {rel for rel in cited_paths(entries) if Path(rel) == pin}
+        citations = {rel for rel in citations if Path(rel) == pin}
         return dict.fromkeys(citations, self.digest) if citations else {}
 
 
@@ -909,6 +932,9 @@ class FlowDocument:
 
     The document comes from `--flow-dir`. Citations resolving to that file
     use its first digest. Citations of other files are hashed live.
+
+    `targets_by_path` and `digests_by_target` are what rule 4 looks a
+    citation up in, the same two maps `RequestSnapshot` keeps.
     """
 
     def __init__(self, path: Path) -> None:
@@ -917,12 +943,8 @@ class FlowDocument:
         data = self.target.read_bytes()
         self.digest = "sha256:" + hashlib.sha256(data).hexdigest()
         self.document = load_json_bytes(data)
-
-    def observed(self, entries: list) -> dict[str, str]:
-        """Map each spelling of a citation of the file read to its digest."""
-        return observed_citation_digests(
-            {self.path: self.target}, {self.target: self.digest}, cited_paths(entries)
-        )
+        self.targets_by_path = {path: self.target}
+        self.digests_by_target = {self.target: self.digest}
 
 
 # The RTL sources three digital record checks judge a record's `design.sources`
@@ -1550,18 +1572,21 @@ def check_freshness(
     each citation of the PDK pin file (issue #714), each of `documents` its
     digest for each citation of the flow file it read (issue #761), and
     `requests` the digest of the loaded template for each citation naming one
-    (issue #781).
+    (issue #781). The citations are collected once and, for `documents` and
+    `requests`, resolved once each: where more than one of them read the file
+    a citation names, the request's digest is the citation's, then a later
+    document's (issue #790).
     """
     if record_is_superseded(meta, superseded):
         return
     inputs = meta.get("provenance", {}).get("inputs")
     if not isinstance(inputs, list):
         return
+    citations = cited_paths(inputs)
     observed: dict[str, str | None] = {}
-    for snapshot in (pins if pins is not None else PdkPinSnapshot(), *documents):
-        observed.update(snapshot.observed(inputs))
-    if requests is not None:
-        observed.update(requests.observed(inputs))
+    observed.update((pins if pins is not None else PdkPinSnapshot()).observed(citations))
+    snapshots = (*documents, requests) if requests is not None else (*documents,)
+    observed.update(observed_citation_digests(snapshots, citations))
     check_hashed_entries(
         inputs,
         path.name,
@@ -3822,7 +3847,11 @@ class RequestDocument:
 
 
 class RequestSnapshot:
-    """Index the request digests for one lint invocation by load path and target."""
+    """Index the request digests for one lint invocation by load path and target.
+
+    `targets_by_path` and `digests_by_target` are what rule 4 looks a
+    citation up in, the same two maps a `FlowDocument` keeps.
+    """
 
     def __init__(self, documents: Mapping[str, RequestDocument]) -> None:
         self.targets_by_path: dict[Path, Path] = {}
@@ -3831,12 +3860,6 @@ class RequestSnapshot:
             if document.target is not None and document.digest is not None:
                 self.targets_by_path[document.path] = document.target
                 self.digests_by_target[document.target] = document.digest
-
-    def observed(self, entries: list) -> dict[str, str]:
-        """Map each spelling of a citation of a loaded request to its digest."""
-        return observed_citation_digests(
-            self.targets_by_path, self.digests_by_target, cited_paths(entries)
-        )
 
 
 def load_requests(flow_dir: Path, names: Iterable[str]) -> dict[str, RequestDocument]:
