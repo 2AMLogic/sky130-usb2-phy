@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import full_environment, full_provenance, synthetic_report
+from conftest import full_environment, full_provenance, synthetic_report, track_opens
 from harness import evidence_lint as lint, matrix as mx, results as rs, runner
 
 SIM = Path(__file__).resolve().parents[1]
@@ -54,6 +54,22 @@ def test_duplicate_or_dropped_tuple_is_rejected():
     assert any("duplicate" in p for p in mx.check_request(req, MATRIX))
     req["corners"]["temperature_c"] = [-40, 27]
     assert any("differ" in p for p in mx.check_request(req, MATRIX))
+
+
+def test_matrix_loader_returns_the_bytes_of_its_one_read(monkeypatch):
+    """`load_by_id_with_bytes` hands back the approved matrix and the bytes it was validated
+    from, out of one read: a file replaced after that read cannot supply the bytes a runner
+    freezes. `load_by_id` keeps returning the matrix alone."""
+    path, raw = mx.CORNERS_JSON, mx.CORNERS_JSON.read_bytes()
+    assert mx.load_by_id(mx.LEGACY_ID) == MATRIX
+    opened = track_opens(monkeypatch, {path}, b'{"matrix_id": "replaced"}')
+    assert mx.load_by_id_with_bytes(mx.LEGACY_ID) == (MATRIX, raw)
+    assert opened == [path]
+    with pytest.raises(mx.MatrixError, match="not approved"):
+        mx.load_by_id_with_bytes("self-declared")
+    monkeypatch.setattr(mx, "CORNERS_JSON", mx.SIM_DIR / "corners-resistor-sets.json")
+    with pytest.raises(mx.MatrixError, match="declares"):
+        mx.load_by_id_with_bytes(mx.LEGACY_ID)
 
 
 def fake_report(tamper=None):
@@ -138,6 +154,47 @@ def test_batch_success_writes_a_record_the_lint_accepts(sandbox, monkeypatch, tm
     assert lint.lint_all(sandbox) == []
     rec = next((sandbox / "smoke-inverter/records").glob("*.md")).read_text()
     assert "- **Status**: PASS" in rec and "klt-sim-test" in rec
+
+
+def test_inputs_replaced_after_loading_are_frozen_as_loaded(sandbox, monkeypatch, tmp_path):
+    """Both live files are replaced once the run has loaded its configuration. The request and
+    the PASS verdict still come from the loaded testbench and matrix, and the record freezes
+    their bytes: neither file is opened again, so an edit made while the grid runs -- here a new
+    claim and timeout, and a matrix declaring one point -- cannot reach the evidence."""
+    tb_path = sandbox / "smoke-inverter/testbench/tb.json"
+    matrix_path = sandbox / "corners.json"
+    tb_bytes, matrix_bytes = tb_path.read_bytes(), matrix_path.read_bytes()
+    opened = track_opens(monkeypatch, {tb_path, matrix_path})
+    check_env = runner.check_env
+
+    def replace_after_loading(matrix):
+        env = check_env(matrix)
+        tb = json.loads(tb_bytes)
+        tb.update(claim="replaced while the grid ran", timeout_s=1)
+        tb_path.write_text(json.dumps(tb))
+        live = json.loads(matrix_bytes)
+        live["expected_points"] = 1
+        matrix_path.write_text(json.dumps(live))
+        opened.clear()
+        return env
+
+    monkeypatch.setattr(runner, "check_env", replace_after_loading)
+    stub_klt(monkeypatch, tmp_path)
+    assert runner.run("smoke-inverter", "batch", True, {}) == 0
+    assert opened == []
+    rid = next((sandbox / "smoke-inverter/records").glob("*.md")).stem
+    stage = tmp_path / "work/.stage/smoke-inverter" / rid
+    request_bytes = (stage / "request.json").read_bytes()
+    evidence = json.loads((stage / "evidence.json").read_bytes())
+    assert json.loads(request_bytes) == rs.build_request(TB, MATRIX, backend="batch")
+    assert evidence["status"] == "PASS" and len(evidence["results"]) == 45
+    assert evidence["axes"] == {"process": list(MATRIX.process), "temperature_c": list(MATRIX.temperature_c),
+                                "supply_v": list(MATRIX.supply_v)}
+    for name, original in (("tb.json", tb_bytes), ("corners.json", matrix_bytes)):
+        assert (stage / name).read_bytes() == original
+        assert evidence["files"][name] == runner.sha256_bytes(original)
+    rec = (sandbox / "smoke-inverter/records" / f"{rid}.md").read_text()
+    assert f"- **Claim**: {TB['claim']}" in rec and "45/45 corners simulated" in rec
 
 
 def test_backend_error_fails_without_any_local_run(sandbox, monkeypatch, tmp_path):

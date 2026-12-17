@@ -12,6 +12,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from .integrity import read_text_bytes
+
 SIM_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = SIM_DIR.parent
 CORNERS_JSON = SIM_DIR / "corners.json"
@@ -149,21 +151,38 @@ def from_dict(data: dict) -> Matrix:
     return matrix
 
 
+def from_bytes(raw: bytes) -> Matrix:
+    """`load` without the file read: `raw` is decoded and validated as `load` decodes and validates
+    the file it names (locale encoding, universal newlines)."""
+    return from_dict(json.loads(read_text_bytes(raw)))
+
+
 def load(path: Path = CORNERS_JSON) -> Matrix:
     """The original 45-point matrix by default; any approved file by path."""
-    data = json.loads(Path(path).read_text())
-    return from_dict(data)
+    return from_bytes(Path(path).read_bytes())
 
 
 def load_by_id(matrix_id: str) -> Matrix:
     """The approved matrix with this id, from its file next to sim/corners.json."""
+    return load_by_id_with_bytes(matrix_id)[0]
+
+
+def load_by_id_with_bytes(matrix_id: str) -> tuple[Matrix, bytes]:
+    """`(matrix, raw)`: the approved matrix with this id and the bytes it was validated from.
+
+    Both come from one read of the matrix's file, so a runner that freezes `raw` as evidence
+    archives the configuration its request and grading were built from even if the file is edited
+    while the run is under way; a second read could hand it the replacement. The matrix is
+    validated exactly as `load_by_id` validates it.
+    """
     if matrix_id not in APPROVED_MATRICES:
         raise MatrixError(f"matrix {matrix_id!r} is not approved {sorted(APPROVED_MATRICES)}")
     path = CORNERS_JSON if matrix_id == LEGACY_ID else SIM_DIR / APPROVED_MATRICES[matrix_id]["file"]
-    matrix = load(path)
+    raw = Path(path).read_bytes()
+    matrix = from_bytes(raw)
     if matrix.matrix_id != matrix_id:
         raise MatrixError(f"{path.name} declares {matrix.matrix_id!r}, expected {matrix_id!r}")
-    return matrix
+    return matrix, raw
 
 
 def check_request(request: dict, matrix: Matrix) -> list[str]:
