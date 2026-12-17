@@ -589,7 +589,10 @@ bookkeeping (`klt-batch-set*.json`) and the klt transcript are hashed for `evide
 New recorded runs store those files, plus `evidence.json`, in the artifact store (as the corner
 runner does, see "Stored evidence") and commit only `records/<record-id>.md` and
 `manifests/artifacts/<experiment>-<record-id>.manifest.json`; nothing is written under
-`campaigns/`. `run_mismatch.py` checks the store before it submits anything and exits 4 with
+`campaigns/`. The frozen `mc.json` is the bytes the run loaded: the runner reads the live spec
+once, before it builds the requests (or compares them, for `--from-work`), and stages those bytes,
+so a spec edited while the fleet runs cannot be archived as the one the run used (issue #791).
+`run_mismatch.py` checks the store before it submits anything and exits 4 with
 nothing written if it is unusable; `--no-write` does not need the store. `mismatch_lint` checks a
 stored record's manifest citation and Stored evidence table, cross-checks its `Corners run`
 coverage declaration against the committed manifest (`stored_coverage`: the campaign object names
