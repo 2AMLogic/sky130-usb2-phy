@@ -11,6 +11,12 @@ by the Guide triage agent. Newest entries first.
 
 ## Entries
 
+### 2026-12-17
+
+- **PR #780**: fix: freeze a corner run's testbench and matrix as loaded
+- **PR #778**: feat(sim): record the driver pex tool refusal on klt 0.10.0
+- **Issue #779** (closed): Freeze corner-run inputs from the bytes the runner loaded
+
 ### 2026-12-16
 
 - **PR #775**: fix: parse and hash the same mc.json bytes for stored coverage
@@ -596,11 +602,4 @@ by the Guide triage agent. Newest entries first.
 
 - **PR #153**: feat: re-pin open_pdks to the ciel f6eeac7 revision and verify the PDK revision at resolution
 - **Issue #151** (closed): Re-pin open_pdks to f6eeac7 (ciel) — fleet retires volare c6d73a3
-
-### 2026-10-17
-
-- **PR #169**: fix(rtl): register RX FIFO full flag to remove wr_en combinational loop
-- **PR #168**: build(signoff): re-pin grader to klayout-tools 0.7.0 and cite T1 items 9 and 10
-- **Issue #165** (closed): Re-pin the signoff grader to klayout-tools 0.7.0 and cite T1 items 1 (digital), 9 and 10 with artifact-anchored envelopes
-- **Issue #164** (closed): Fix the combinational loop in rtl/usb_rx_cdc.v (wr_en depends on itself through full) and re-synthesize usb_utmi_top
 
