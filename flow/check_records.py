@@ -4042,8 +4042,13 @@ def lint_experiment(
     manifest: ManifestSnapshot | None = None,
     rtl_sources: RtlSourceInventory | None = None,
     requests: RequestSnapshot | None = None,
-) -> int:
-    """Lint one experiment's records; returns the number of records found.
+) -> int | None:
+    """Lint one experiment's records; returns how many records it found.
+
+    `None` comes back instead when the experiment has no `records/` directory
+    to scan: the finding is recorded, and the caller stops on that result
+    rather than look at the filesystem again (issue #812). An existing, empty
+    directory is scanned and counted as 0.
 
     `corners` and `coverage` are the invocation's reads of `flow/corners.json`
     and `flow/drc-deck-coverage.json`, shared with every other experiment: the
@@ -4066,7 +4071,7 @@ def lint_experiment(
         findings.add(
             "records", f"{records_dir} does not exist -- there is no evidence to lint"
         )
-        return 0
+        return None
     pins = pins if pins is not None else PdkPinSnapshot()
     rtl_sources = rtl_sources if rtl_sources is not None else RtlSourceInventory()
     committed = corners.document.get("committed", [])
@@ -4234,7 +4239,7 @@ def main(argv: list[str] | None = None, findings: Findings | None = None) -> int
     rtl_sources = RtlSourceInventory()
     total_records = 0
     for experiment in experiments:
-        total_records += lint_experiment(
+        scanned = lint_experiment(
             flow_dir,
             experiment,
             corners,
@@ -4245,11 +4250,12 @@ def main(argv: list[str] | None = None, findings: Findings | None = None) -> int
             rtl_sources=rtl_sources,
             requests=requests,
         )
-        if not (flow_dir / experiment / "records").is_dir():
+        if scanned is None:
             print()
             print("FAIL")
             findings.report()
             return 1
+        total_records += scanned
 
     if args.klt_check:
         for experiment in experiments:

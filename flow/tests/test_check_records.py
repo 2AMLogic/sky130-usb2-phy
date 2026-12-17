@@ -829,6 +829,81 @@ def test_a_records_dir_that_became_a_file_still_reports_both_layers(
     ), messages
 
 
+def track_linted_experiments(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Log every experiment `main` hands to `lint_experiment`, in order."""
+    real_lint = check_records.lint_experiment
+    linted: list[str] = []
+
+    def tracking_lint(flow_dir, experiment, *args, **kwargs):
+        linted.append(experiment)
+        return real_lint(flow_dir, experiment, *args, **kwargs)
+
+    monkeypatch.setattr(check_records, "lint_experiment", tracking_lint)
+    return linted
+
+
+def test_a_records_dir_that_appears_after_its_failed_check_stops_the_lint(
+    git_sandbox: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """One observation decides whether an experiment could be linted: the scan's.
+
+    `records/` answers absent to the scan's check and present to any later one.
+    The lint must stop at the missing-directory finding, not go on to scan the
+    next experiment as though the first had been judged (issue #812).
+    """
+    stub_records = git_sandbox.resolve() / "smoke-utmi_stub" / "records"
+    real_is_dir = Path.is_dir
+    answers: list[bool] = []
+
+    def absent_at_its_first_check(self: Path) -> bool:
+        present = real_is_dir(self)
+        if self == stub_records:
+            answers.append(present)
+            return present and len(answers) > 1
+        return present
+
+    monkeypatch.setattr(Path, "is_dir", absent_at_its_first_check)
+    linted = track_linted_experiments(monkeypatch)
+
+    code, findings = run_git_lint(
+        monkeypatch,
+        git_sandbox,
+        "--base-ref",
+        "main",
+        "--experiment",
+        "smoke-utmi_stub",
+        "--experiment",
+        "utmi-top",
+    )
+
+    assert code == 1
+    assert findings_msg(findings, "records") == [
+        f"{stub_records} does not exist -- there is no evidence to lint"
+    ]
+    assert linted == ["smoke-utmi_stub"], "the experiment after the missing one was scanned"
+    assert answers and all(answers), answers
+
+
+def test_an_existing_empty_records_dir_is_scanned_and_reported_as_empty(
+    phys_sandbox: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """An empty `records/` is a directory the scan found nothing in, not one it
+    could not open: the lint goes on, and the finding reaches the regular report
+    (issue #812)."""
+    records = phys_sandbox.resolve() / "smoke-utmi_stub" / "records"
+    shutil.rmtree(records)
+    records.mkdir()
+    linted = track_linted_experiments(monkeypatch)
+
+    code, findings = run_lint(
+        phys_sandbox, "--experiment", "smoke-utmi_stub", "--experiment", "utmi-top"
+    )
+
+    assert code == 1
+    assert findings_msg(findings, "records") == [f"{records} contains no records"]
+    assert linted == ["smoke-utmi_stub", "utmi-top"]
+
+
 def test_an_unresolvable_base_ref_is_a_finding_and_the_disk_check_still_runs(
     git_sandbox: Path, monkeypatch: pytest.MonkeyPatch
 ):
