@@ -1820,17 +1820,10 @@ def check_drift(report: dict) -> bool:
             )
     for key in by_id:
         print(f"     - checklist row {key} no longer rendered", file=sys.stderr)
-    for field in (
-        "block",
-        "kind",
-        "tier",
-        "t1_item_count",
-        "t1_met_count",
-        "source_doc",
-    ):
-        if want[field] != got[field]:
+    for field, was in want.items():
+        if field != "items" and was != got[field]:
             print(
-                f"     ~ {field}: committed {want[field]!r} -> now {got[field]!r}",
+                f"     ~ {field}: committed {was!r} -> now {got[field]!r}",
                 file=sys.stderr,
             )
     print(
