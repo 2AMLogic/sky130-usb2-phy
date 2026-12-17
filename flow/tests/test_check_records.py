@@ -1360,38 +1360,45 @@ def test_corner_matrix_check_covers_real_top_request_in_smoke_only_run(sandbox: 
     assert any(name in msg and "corner" in msg for _, msg in findings.items), findings.items
 
 
-def count_request_decodes(monkeypatch) -> list[str]:
-    """Wrap the request loader so a test sees every JSON decode it performs."""
-    decoded: list[str] = []
-    real = check_records.load_json
+def count_request_opens(monkeypatch, flow_dir: Path) -> list[str]:
+    """Wrap `Path.open` so a test sees every successful open of a template under `flow_dir`.
 
-    def counting(path: Path):
-        doc = real(path)
-        if path.name.startswith("request-"):
-            decoded.append(path.name)
-        return doc
+    A sandbox's records cite the repository's own templates, which stay the
+    hash loop's to open, so opens of any other directory are not counted.
+    Install it after `serve_flow_documents`, so it wraps that server and the
+    opens it answers from memory are counted too.
+    """
+    root = flow_dir.resolve()
+    opened: list[str] = []
+    real_open = Path.open
 
-    monkeypatch.setattr(check_records, "load_json", counting)
-    return decoded
+    def counting_open(self: Path, *args, **kwargs):
+        handle = real_open(self, *args, **kwargs)
+        if self.parent == root and self.name.startswith("request-"):
+            opened.append(self.name)
+        return handle
+
+    monkeypatch.setattr(Path, "open", counting_open)
+    return opened
 
 
-def test_each_request_document_is_decoded_once_per_lint(sandbox: Path, monkeypatch):
+def test_each_request_document_is_read_once_per_lint(sandbox: Path, monkeypatch):
     """The schema pass and the corner pass read one parsed object, not two.
 
     Three stub templates are named by both smoke's schema table and the
     corner list, so each used to be decoded twice; the real-top STA template
     is copied in so the corner-only path is covered too. Every present
-    request is decoded exactly once.
+    request is opened, and so decoded, exactly once.
     """
     name = "request-sta-usb_utmi_top.json"
     shutil.copy2(FLOW_DIR / name, sandbox / name)
-    decoded = count_request_decodes(monkeypatch)
+    opened = count_request_opens(monkeypatch, sandbox)
 
     code, findings = run_lint(sandbox)
     assert code == 0, findings.items
     present = sorted(p.name for p in sandbox.glob("request-*.json"))
     assert len(present) == 7
-    assert sorted(decoded) == present, decoded
+    assert sorted(opened) == present, opened
 
 
 @pytest.mark.parametrize(
@@ -2994,9 +3001,13 @@ def document_id(rel: str) -> str:
     return Path(rel).name
 
 
-def records_citing(flow_dir: Path, rel: str) -> set[str]:
-    """File names of the standing records under `flow_dir` that cite `rel` as an input."""
-    names: set[str] = set()
+def records_citing(flow_dir: Path, rel: str) -> list[str]:
+    """File names of the standing records under `flow_dir` that cite `rel` as an input.
+
+    Named once per citation: rule 4 reports one finding per citation, so a
+    caller comparing against them needs no second count.
+    """
+    names: list[str] = []
     for records_dir in sorted(flow_dir.glob("*/records")):
         paths = sorted(records_dir.glob("*.md"))
         metas = [read_meta(p) for p in paths]
@@ -3005,8 +3016,7 @@ def records_citing(flow_dir: Path, rel: str) -> set[str]:
             if path.stem in superseded:
                 continue
             inputs = meta["provenance"]["inputs"]
-            if any(isinstance(e, dict) and e.get("path") == rel for e in inputs):
-                names.add(path.name)
+            names += [path.name for e in inputs if isinstance(e, dict) and e.get("path") == rel]
     return names
 
 
@@ -3066,7 +3076,7 @@ def test_flow_document_is_read_once_per_lint(monkeypatch: pytest.MonkeyPatch, re
     assert code == 1
     assert opens == [document], f"the lint opened {rel} {len(opens)} time(s)"
     stale = findings_msg(findings, "freshness")
-    assert {m.split(":")[0] for m in stale} == standing
+    assert {m.split(":")[0] for m in stale} == set(standing)
     assert all(
         f"provenance input {rel} has changed since this record was written (recorded " in m
         and f", now {sha256_bytes(committed + b'\n')}){STALE_TAIL}" in m
@@ -3204,13 +3214,340 @@ def test_an_alternate_flow_dir_never_vouches_for_a_citation_of_the_repo_document
 
     assert code == 1
     stale = findings_msg(findings, "freshness")
-    assert {m.split(":")[0] for m in stale} == standing
+    assert {m.split(":")[0] for m in stale} == set(standing)
     assert all(
         f"provenance input {rel} has changed since this record was written (recorded " in m
         and f", now {sha256_bytes(committed + b'\n')}){STALE_TAIL}" in m
         for m in stale
     ), stale
     assert len(findings.items) == len(stale), findings.items
+
+
+# --------------------------------------------------------------------------
+# Rules 4 and 7 -- the request templates are read once per lint (issue #781)
+#
+# The digital records cite their stage's `flow/request-*.json` template in
+# `provenance.inputs`. Rule 7 and the corner pass decode every template at
+# startup, and rule 4 used to open and hash it again for each standing record
+# citing it, so a template replaced in between was validated as one file and
+# attested as another. `load_requests` now digests the bytes it decodes, and
+# rule 4 compares a citation of that file against them, by the file-identity
+# rule the corner matrix and DRC coverage already use.
+# --------------------------------------------------------------------------
+REQUEST_TEMPLATES = tuple(sorted(p.name for p in FLOW_DIR.glob("request-*.json")))
+# One template the corner pass also judges, and one it does not.
+REQUEST_LIFETIME_TEMPLATES = ("request-sta-usb_utmi_top.json", "request-extract-utmi_stub.json")
+
+
+def sandbox_as_repo_root(sandbox: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Make the sandbox's parent stand in for the repository root.
+
+    A record cites its inputs relative to `REPO_ROOT`, so with `REPO_ROOT` at
+    the sandbox's parent its `flow/<template>` citation names the sandbox's
+    copy -- the file the lint loads. The rest of what a smoke record cites is
+    linked in from the real repository.
+    """
+    repo_root = sandbox.parent
+    monkeypatch.setattr(check_records, "REPO_ROOT", repo_root)
+    for name in ("rtl", "layout", "verification"):
+        (repo_root / name).symlink_to(REPO_ROOT / name, target_is_directory=True)
+    artifacts = Path("smoke-utmi_stub/artifacts")
+    (sandbox / artifacts).symlink_to(FLOW_DIR / artifacts, target_is_directory=True)
+    script = "postlayout_verify_utmi_stub.py"
+    (sandbox / script).symlink_to(FLOW_DIR / script)
+    return repo_root
+
+
+@pytest.mark.parametrize("name", REQUEST_TEMPLATES)
+def test_request_template_is_read_once_per_lint(monkeypatch: pytest.MonkeyPatch, name: str):
+    """One open of a request serves rules 4 and 7 and the corner pass for every record.
+
+    The one open serves the committed JSON with a newline appended: the same
+    document, so the schema and PDK checks stay quiet. From the second open
+    on the committed bytes are back, so a rule 4 that hashed for itself
+    would find every pin intact: a standing record goes stale only because
+    the lint compares its citation against the bytes it decoded.
+    """
+    document = FLOW_DIR / name
+    rel = f"flow/{name}"
+    committed = document.read_bytes()
+    served = {document: committed + b"\n"}
+    opens = serve_flow_documents(monkeypatch, served, {document: committed})
+    citations = records_citing(FLOW_DIR, rel)
+    assert citations, "fixture: a standing record must cite the template"
+
+    code, findings = run_lint(FLOW_DIR)
+
+    assert code == 1
+    assert opens == [document], f"the lint opened {rel} {len(opens)} time(s)"
+    stale = findings_msg(findings, "freshness")
+    assert sorted(m.split(":")[0] for m in stale) == sorted(citations)
+    assert all(
+        f"provenance input {rel} has changed since this record was written (recorded " in m
+        and f", now {sha256_bytes(committed + b'\n')}){STALE_TAIL}" in m
+        for m in stale
+    ), stale
+    assert len(findings.items) == len(stale), findings.items
+
+
+@pytest.mark.parametrize("name", REQUEST_LIFETIME_TEMPLATES)
+def test_each_lint_reads_the_request_template_for_itself(
+    monkeypatch: pytest.MonkeyPatch, name: str
+):
+    """The read lives one lint: the next lint in the same process reads again.
+
+    Nothing may survive on the module between `main` calls, or one lint's
+    request would go on judging -- and hashing for -- every later one.
+    """
+    document = FLOW_DIR / name
+    committed = document.read_bytes()
+    served = {document: committed + b"\n"}
+    opens = serve_flow_documents(monkeypatch, served)
+
+    assert run_lint(FLOW_DIR)[0] == 1
+    served[document] = committed
+    code, findings = run_lint(FLOW_DIR)
+
+    assert code == 0, findings.items
+    assert opens == [document, document]
+
+
+def test_an_alternate_flow_dir_never_vouches_for_a_citation_of_the_repo_request(
+    sandbox: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Under an alternate `--flow-dir` a citation names the repo's template, and only that file.
+
+    The sandbox's template is the committed JSON re-indented: the same
+    document, another digest. Its records cite the repo's template by its
+    committed digest and must not go stale because the lint loaded a
+    different file of that name -- nor escape: when the repo's file no
+    longer hashes to the pin, the finding names that file's digest.
+    """
+    rel = "flow/request-sta-utmi_stub.json"
+    document = FLOW_DIR / Path(rel).name
+    committed = document.read_bytes()
+    reindented = json.dumps(json.loads(committed), indent=4).encode("utf-8")
+    (sandbox / document.name).write_bytes(reindented)
+    served = {document: committed}
+    serve_flow_documents(monkeypatch, served)
+    citations = records_citing(sandbox, rel)
+    assert citations, "fixture: a standing record must cite the template"
+    assert sha256_bytes(reindented) != sha256_bytes(committed)
+
+    code, findings = run_lint(sandbox)
+
+    assert code == 0, findings.items
+
+    served[document] = committed + b"\n"
+    code, findings = run_lint(sandbox)
+
+    assert code == 1
+    stale = findings_msg(findings, "freshness")
+    assert sorted(m.split(":")[0] for m in stale) == sorted(citations)
+    assert all(
+        f"provenance input {rel} has changed since this record was written (recorded " in m
+        and f", now {sha256_bytes(committed + b'\n')}){STALE_TAIL}" in m
+        for m in stale
+    ), stale
+    assert len(findings.items) == len(stale), findings.items
+
+
+@pytest.mark.parametrize("symlink_at", ["load-path", "citation"])
+def test_request_citations_use_the_first_read_through_symlinks(
+    sandbox: Path, monkeypatch: pytest.MonkeyPatch, symlink_at: str
+):
+    """Every citation gets the bytes read for schema validation through either spelling."""
+    repo_root = sandbox_as_repo_root(sandbox, monkeypatch)
+    name = "request-sta-utmi_stub.json"
+    document = sandbox / name
+    citation = f"flow/{name}"
+
+    if symlink_at == "load-path":
+        flow_dir = repo_root / "alternate-flow"
+        shutil.copytree(sandbox, flow_dir, symlinks=True)
+        alias = flow_dir / name
+        alias.unlink()
+        alias.symlink_to(document)
+    else:
+        flow_dir = sandbox
+        alias = sandbox / "sta-template.json"
+        alias.symlink_to(document.name)
+        records_dir = flow_dir / "smoke-utmi_stub" / "records"
+        for record in records_dir.glob("*.md"):
+            meta = read_meta(record)
+            for entry in meta["provenance"]["inputs"]:
+                if entry["path"] == citation:
+                    entry["path"] = f"flow/{alias.name}"
+            write_meta(record, meta)
+        rebuild_manifest(records_dir)
+        citation = f"flow/{alias.name}"
+
+    citations = records_citing(flow_dir, citation)
+    assert len(citations) > 1, "fixture: several standing records must cite the template"
+    committed = document.read_bytes()
+    first_read = committed + b"\n"
+    document.write_bytes(first_read)
+    replacement = repo_root / "committed-request.json"
+    replacement.write_bytes(committed)
+    real_open = Path.open
+    opens: list[Path] = []
+
+    def open_then_restore(self: Path, *args, **kwargs):
+        handle = real_open(self, *args, **kwargs)
+        if self in (document, alias):
+            opens.append(self)
+            if len(opens) == 1:
+                os.replace(replacement, document)
+        return handle
+
+    monkeypatch.setattr(Path, "open", open_then_restore)
+    code, findings = run_lint(flow_dir)
+
+    assert (code, len(opens)) == (1, 1), (opens, findings.items)
+    expected = [
+        (
+            "freshness",
+            f"{record}: provenance input {citation} has changed since this record was written "
+            f"(recorded {sha256_bytes(committed)}, now {sha256_bytes(first_read)}){STALE_TAIL}",
+        )
+        for record in citations
+    ]
+    assert sorted(findings.items) == sorted(expected)
+
+
+def test_a_loaded_request_vouches_for_every_spelling_that_names_its_file(
+    sandbox: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A citation gets the loaded request's digest only when it resolves to that file.
+
+    The plain path, a redundant `..` and a leading `.` all name the sandbox's
+    template. Another flow document, a same-named file somewhere else, a path
+    that does not resolve and a non-string are the hash loop's to judge.
+    """
+    monkeypatch.setattr(check_records, "REPO_ROOT", sandbox.parent)
+    name = "request-sta-utmi_stub.json"
+    (sandbox / "tests").mkdir()
+    documents = check_records.load_requests(sandbox.resolve(), [name])
+    snapshot = check_records.RequestSnapshot(documents)
+    vouched = [f"flow/{name}", f"flow/tests/../{name}", f"./flow/{name}"]
+    left_alone = ["flow/corners.json", f"layout/{name}", f"flow/missing/{name}", 7]
+    entries = [
+        {"path": rel, "content_hash": "sha256:" + "0" * 64} for rel in [*vouched, *left_alone]
+    ]
+
+    assert snapshot.observed(entries) == dict.fromkeys(vouched, documents[name].digest)
+
+
+def test_a_missing_active_request_is_reported_by_both_rules(
+    sandbox: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A template the lint cannot load still fails every standing record citing it.
+
+    Rule 7 says the request is missing; rule 4, with no digest to compare,
+    goes on saying each citation's file is gone rather than passing silently.
+    """
+    name = "request-sta-utmi_stub.json"
+    rel = f"flow/{name}"
+    sandbox_as_repo_root(sandbox, monkeypatch)
+    citations = records_citing(sandbox, rel)
+    assert citations, "fixture: a standing record must cite the template"
+    (sandbox / name).unlink()
+
+    code, findings = run_lint(sandbox)
+
+    assert code == 1
+    assert findings_msg(findings, "request") == [
+        f"{name} is missing -- every stage must be committed data"
+    ]
+    assert findings_msg(findings, "freshness") == [
+        f"{record}: provenance input {rel} no longer exists -- "
+        "the record cites a file that is gone"
+        for record in citations
+    ]
+    assert len(findings.items) == len(citations) + 1, findings.items
+
+
+def test_a_malformed_active_request_stales_its_citations_by_the_bytes_rejected(
+    sandbox: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Rule 7 rejects some bytes; rule 4 hashes those same bytes.
+
+    The template's first open serves bytes that are not JSON and later opens
+    the committed ones. Rule 7 reports the parse error, and every standing
+    citation goes stale against the digest of the rejected bytes -- where a
+    second read would have found them clean against the committed file.
+    """
+    name = "request-sta-utmi_stub.json"
+    rel = f"flow/{name}"
+    sandbox_as_repo_root(sandbox, monkeypatch)
+    citations = records_citing(sandbox, rel)
+    assert citations, "fixture: a standing record must cite the template"
+    document = sandbox.resolve() / name
+    committed = document.read_bytes()
+    malformed = b"{not json"
+    document.write_bytes(malformed)
+    served = {document: malformed}
+    opens = serve_flow_documents(monkeypatch, served, {document: committed})
+
+    code, findings = run_lint(sandbox)
+
+    assert code == 1
+    assert opens == [document]
+    with pytest.raises(json.JSONDecodeError) as rejected:
+        json.loads(malformed)
+    assert findings_msg(findings, "request") == [f"{name}: not valid JSON: {rejected.value}"]
+    stale = findings_msg(findings, "freshness")
+    assert sorted(m.split(":")[0] for m in stale) == sorted(citations)
+    assert all(
+        f"provenance input {rel} has changed since this record was written (recorded " in m
+        and f", now {sha256_bytes(malformed)}){STALE_TAIL}" in m
+        for m in stale
+    ), stale
+    assert len(findings.items) == len(stale) + 1, findings.items
+
+
+@pytest.mark.parametrize("kind", ["missing", "malformed"])
+def test_an_unusable_active_request_fails_the_cli(sandbox: Path, kind: str):
+    """The entry point CI runs reports an unusable active template and exits 1.
+
+    The records cite the repository's own templates, intact here, so the
+    report holds rule 7's diagnostic alone -- printed, with no traceback.
+    """
+    name = "request-drc-utmi_stub.json"
+    path = sandbox / name
+    if kind == "missing":
+        path.unlink()
+    else:
+        path.write_text("{not json", encoding="utf-8")
+    diagnostic = {
+        "missing": f"{name} is missing -- every stage must be committed data",
+        "malformed": f"{name}: not valid JSON: ",
+    }[kind]
+
+    completed = run_cli(sandbox)
+
+    assert completed.returncode == 1
+    assert "FAIL -- 1 finding(s):" in completed.stdout
+    assert diagnostic in completed.stdout, completed.stdout
+    assert completed.stderr == "", completed.stderr
+
+
+@pytest.mark.parametrize("link_target", [
+    "sta.json/",
+    # This STA template sorts before the smoke request, so it is already cached.
+    "corners.json/../request-sta-clk_144-usb_utmi_top.json",
+])
+def test_unusable_request_symlink_fails_the_cli(sandbox: Path, link_target: str):
+    request = sandbox / "request-sta-utmi_stub.json"
+    request.rename(sandbox / Path(link_target).name)
+    request.symlink_to(link_target)
+
+    completed = run_cli(sandbox)
+
+    assert completed.returncode == 1, completed.stdout
+    assert "FAIL -- 1 finding(s):" in completed.stdout
+    assert f"[request]  {request.name}: cannot read request" in completed.stdout
+    assert completed.stderr == "", completed.stderr
 
 
 # --------------------------------------------------------------------------
