@@ -1235,7 +1235,12 @@ def commit_corner(
     synthesis_record: str | None,
     synthesis_sha: str | None,
 ) -> Path:
-    """Copy this corner's requests and envelopes into the experiment, write its record."""
+    """Copy this corner's requests and envelopes into the experiment, write its record.
+
+    On the nominal corner, `layout/<TOP>.gds` is not copied: `write_records`
+    staged it there before the ERC read, and the record hashes that file where
+    it lies, so the GDS digest it cites is the one the read ran against.
+    """
     results = {}
     for stage in STAGE_ORDER:
         p = work / REPORT_NAMES[stage]
@@ -1261,10 +1266,11 @@ def commit_corner(
         artifacts.append({"path": run_flow.rel_to_repo(ERC_REPORT), "content_hash": run_flow.sha256_file(ERC_REPORT)})
     paths = summary.get("paths") or {}
     if summary["corner"] == NOMINAL_CORNER:
-        for key, src in (("gds", paths.get("gds")), ("def", paths.get("def")),
-                         ("verilog", paths.get("verilog")), ("extracted", paths.get("extracted"))):
+        name, _ = LAYOUT_COPIES["gds"]
+        artifacts.append({"path": f"layout/{name}", "content_hash": run_flow.sha256_file(LAYOUT_DIR / name)})
+        for key in ("def", "verilog", "extracted"):
             name, _ = LAYOUT_COPIES[key]
-            shutil.copy2(src, LAYOUT_DIR / name)
+            shutil.copy2(paths.get(key), LAYOUT_DIR / name)
             artifacts.append({"path": f"layout/{name}", "content_hash": run_flow.sha256_file(LAYOUT_DIR / name)})
     meta = build_record_meta(
         record_id=record_id,
@@ -1407,8 +1413,12 @@ def write_records(
 ) -> int:
     """Mint one physical record per summary; ERC runs here, on the nominal corner.
 
-    The nominal corner is committed first because `commit_corner` is what puts
-    its GDS under `layout/`, and the ERC read runs against that committed copy.
+    The nominal corner goes first: its routed GDS is staged under `layout/`
+    once, the ERC read runs against that staged copy, and `commit_corner`
+    hashes the same file for the record, so the GDS digest the record cites is
+    the one the read ran against. The nominal summary must name that GDS
+    source; when it does not, nothing is staged, read or written, and an older
+    `layout/` file is never read in its place.
     Before any of that, every summary must name the netlist now in the tree,
     and that netlist the one the standing synthesis record pinned, so nothing
     is copied or read from a netlist place-and-route did not read.
@@ -1452,6 +1462,12 @@ def write_records(
               f"synthesis record {synthesis_record} pinned ({synthesis_sha}) -- re-run "
               "flow/run_synth_utmi_top.py first", file=sys.stderr)
         return 2
+    nominal = next((s for s in summaries if s["corner"] == NOMINAL_CORNER), None)
+    staged_gds = (nominal.get("paths") or {}).get("gds") if nominal is not None else None
+    if nominal is not None and not staged_gds:
+        print(f"\nrun_physical_utmi_top: the {NOMINAL_CORNER} summary names no routed GDS to stage as "
+              f"layout/{LAYOUT_COPIES['gds'][0]} -- re-run the corner. No record written", file=sys.stderr)
+        return 2
 
     eligible = all(corner_eligible(s["timing"]) for s in summaries) and set(corners) == set(committed)
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S")
@@ -1462,9 +1478,7 @@ def write_records(
         corner = summary["corner"]
         work = BUILD_ROOT / corner
         if corner == NOMINAL_CORNER:
-            paths = summary.get("paths") or {}
-            if paths.get("gds"):
-                shutil.copy2(paths["gds"], LAYOUT_DIR / LAYOUT_COPIES["gds"][0])
+            shutil.copy2(staged_gds, LAYOUT_DIR / LAYOUT_COPIES["gds"][0])
             try:
                 erc = run_erc(env)
             except run_flow.StageError as exc:
