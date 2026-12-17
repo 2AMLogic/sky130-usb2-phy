@@ -58,7 +58,9 @@ Exit codes: 0 the cited regression passed with SDF annotated (and, unless
 `--no-record`, a record was written), 1 a gate failed (the record is still
 written: a failed run is evidence), 2 a stage or the environment failed
 outright (no record; `summary.json` under `flow/build/utmi-top-postlayout/`
-keeps what did run).
+keeps what did run). A record is minted from the envelopes the gates were
+computed on; the report files under `flow/build/utmi-top-postlayout/` are
+kept for inspection only.
 """
 
 from __future__ import annotations
@@ -608,8 +610,12 @@ def run_stages(
     work: Path,
     runner: Runner = run_flow.run_klt,
     klt_cmd: list[str] | None = None,
-) -> dict:
-    """Run the stages; always writes summary.json, even on failure."""
+) -> tuple[dict, dict[str, dict]]:
+    """Run the stages; always writes summary.json, even on failure.
+
+    Returns the summary and the envelopes its gate findings were computed
+    from. The reports written under `work` are inspection copies.
+    """
     if work.exists():
         shutil.rmtree(work)
     work.mkdir(parents=True)
@@ -718,15 +724,7 @@ def run_stages(
     for stage, envelope in results.items():
         run_flow.write_json(work / REPORT_NAMES[stage], envelope)
     run_flow.write_json(work / "summary.json", summary)
-    return summary
-
-
-def load_envelopes(work: Path) -> dict[str, dict]:
-    return {
-        stage: run_flow.load_json(work / REPORT_NAMES[stage])
-        for stage in STAGE_ORDER
-        if (work / REPORT_NAMES[stage]).is_file()
-    }
+    return summary, results
 
 
 # ---------------------------------------------------------------------------
@@ -1341,8 +1339,13 @@ verbatim under `flow/{meta['experiment']}/artifacts/{meta['record_id']}/`.
 """
 
 
-def mint_record(summary: dict, work: Path) -> Path:
+def mint_record(summary: dict, results: dict) -> Path:
     """Commit the requests, envelopes, SPEF and SDF, then write the record.
+
+    `results` are the envelopes `run_stages` computed the summary's gate
+    findings from, so the record and the exit status describe the same run;
+    the reports saved under the build directory are inspection copies and are
+    never read back.
 
     Before copying evidence, require the four envelopes, check the layout
     against the latest physical record, check the produced SPEF and SDF
@@ -1350,10 +1353,9 @@ def mint_record(summary: dict, work: Path) -> Path:
     files must still exist when collected. Check copies against the verified
     output digests before writing the record and manifest.
     """
-    results = load_envelopes(work)
     missing = [REPORT_NAMES[s] for s in STAGE_ORDER if s not in results]
     if missing:
-        raise StageError(f"work directory lacks {missing}; nothing to record")
+        raise StageError(f"the stage run produced no {missing}; nothing to record")
     produced = {key: Path(path) for key, path in summary["paths"].items()}
     for key, path in produced.items():
         if not path.is_file():
@@ -1469,7 +1471,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"postlayout_verify_utmi_top: {exc}", file=sys.stderr)
         return 2
 
-    summary = run_stages(env, BUILD_ROOT, klt_cmd=klt_cmd)
+    summary, results = run_stages(env, BUILD_ROOT, klt_cmd=klt_cmd)
     print(f"  stages   : {summary['stage_status']}")
     for finding in summary["gate_findings"]:
         print(f"  - {finding}", file=sys.stderr)
@@ -1482,7 +1484,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.no_record:
         return 1 if summary["gate_findings"] else 0
     try:
-        record = mint_record(summary, BUILD_ROOT)
+        record = mint_record(summary, results)
     except run_flow.StageError as exc:
         print(f"postlayout_verify_utmi_top: {exc}", file=sys.stderr)
         return 2

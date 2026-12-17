@@ -309,7 +309,9 @@ def test_run_stages_runs_extract_sta_then_both_suites(tmp_path, pdk_env):
     calls: list = []
     work_sdf = tmp_path / "work" / ".klt" / "sta" / "usb_utmi_top.tt_025C_1v80.sdf"
     work = tmp_path / "work"
-    summary = pv.run_stages(pdk_env, work, runner=fake_runner(full, cited, work_sdf, calls), klt_cmd=["klt"])
+    summary, envelopes = pv.run_stages(
+        pdk_env, work, runner=fake_runner(full, cited, work_sdf, calls), klt_cmd=["klt"]
+    )
     assert summary["stage_error"] is None
     assert summary["stage_status"] == {s: "ran" for s in pv.STAGE_ORDER}
     assert summary["gate_findings"] == []
@@ -328,6 +330,9 @@ def test_run_stages_runs_extract_sta_then_both_suites(tmp_path, pdk_env):
     assert json.loads((work / "summary.json").read_text())["classification"]["selected"] == (
         summary["classification"]["selected"]
     )
+    assert [json.loads((work / pv.REPORT_NAMES[s]).read_text()) for s in pv.STAGE_ORDER] == [
+        envelopes[s] for s in pv.STAGE_ORDER
+    ]
 
 
 def test_run_stages_stops_when_the_full_suite_drifts(tmp_path, pdk_env):
@@ -336,7 +341,7 @@ def test_run_stages_stops_when_the_full_suite_drifts(tmp_path, pdk_env):
         full["tests"][0]["error_type"] = "AssertionError"
     full = _full_suite_with(drift)
     calls: list = []
-    summary = pv.run_stages(
+    summary, _envelopes = pv.run_stages(
         pdk_env, tmp_path / "work", runner=fake_runner(full, _fv(), tmp_path / "s.sdf", calls), klt_cmd=["klt"]
     )
     assert summary["stage_status"]["functional_verification"] == "not_run"
@@ -349,7 +354,7 @@ def test_run_stages_records_a_failing_cited_run_as_evidence(tmp_path, pdk_env):
     full = committed_full_suite()
     cited = _fv(status="fail", names=[t["name"] for t in full["tests"] if t["name"] not in pv.WHITEBOX_TESTS])
     calls: list = []
-    summary = pv.run_stages(
+    summary, _envelopes = pv.run_stages(
         pdk_env, tmp_path / "work", runner=fake_runner(full, cited, tmp_path / "s.sdf", calls), klt_cmd=["klt"]
     )
     assert summary["stage_error"] is None
@@ -361,7 +366,7 @@ def test_run_stages_refuses_a_missing_sdf(tmp_path, pdk_env):
         if args[0] == "sta":
             return {"status": "ok", "sdf": {"path": str(cwd / "nowhere.sdf"), "scope": "repo"}}
         return fake_runner(_fv(), _fv(), tmp_path / "s.sdf", [])(args, cwd, env, klt_cmd)
-    summary = pv.run_stages(pdk_env, tmp_path / "work", runner=runner, klt_cmd=["klt"])
+    summary, _envelopes = pv.run_stages(pdk_env, tmp_path / "work", runner=runner, klt_cmd=["klt"])
     assert summary["failed_stage"] == "sta_sdf"
     assert "no such file" in summary["stage_error"]
 
@@ -451,6 +456,17 @@ def minting_runner(calls: list, full: dict, cited: dict):
     return run
 
 
+def no_sdf_runner():
+    """A minting runner whose STA session reports an SDF it never wrote."""
+
+    def run(args, cwd, env, klt_cmd=None):
+        if args[0] == "sta":
+            return {"status": "ok", "sdf": {"path": str(cwd / "nowhere.sdf"), "scope": "repo"}}
+        return minting_runner([], committed_full_suite(), _fv())(args, cwd, env, klt_cmd)
+
+    return run
+
+
 def scanned_by_filename(records: Path, scan) -> dict[str, dict]:
     """The filename-keyed metadata `lint_experiment` hands `check_postlayout`.
 
@@ -505,7 +521,9 @@ def test_mint_record_writes_a_record_the_lint_accepts(mint_tree, pdk_env, monkey
     full = committed_full_suite()
     cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
     work = mint_tree / "work"
-    summary = pv.run_stages(pdk_env, work, runner=minting_runner([], full, cited), klt_cmd=["klt"])
+    summary, envelopes = pv.run_stages(
+        pdk_env, work, runner=minting_runner([], full, cited), klt_cmd=["klt"]
+    )
     assert summary["stage_error"] is None, summary["stage_error"]
     hashed: list[Path] = []
     sha256_file = run_flow.sha256_file
@@ -515,7 +533,7 @@ def test_mint_record_writes_a_record_the_lint_accepts(mint_tree, pdk_env, monkey
         return sha256_file(path)
 
     monkeypatch.setattr(run_flow, "sha256_file", counting_sha256_file)
-    record = pv.mint_record(summary, work)
+    record = pv.mint_record(summary, envelopes)
     layout = mint_tree / "layout"
     verified = [
         *(committed for _name, committed in pv.STAGED_INPUTS.values()),
@@ -613,9 +631,9 @@ def test_mint_record_refuses_before_writing_when_the_sdf_is_not_the_annotated_on
             Path(cwd / ".klt" / "sta" / "usb_utmi_top.tt_025C_1v80.sdf").write_text("(DELAYFILE)\n")
         return envelope
 
-    summary = pv.run_stages(pdk_env, work, runner=tampered, klt_cmd=["klt"])
+    summary, envelopes = pv.run_stages(pdk_env, work, runner=tampered, klt_cmd=["klt"])
     with pytest.raises(pv.StageError, match="did not annotate this file"):
-        pv.mint_record(summary, work)
+        pv.mint_record(summary, envelopes)
     assert not (mint_tree / "flow" / "utmi-top" / "artifacts").exists()
     assert not (mint_tree / "layout" / "usb_utmi_top.sdf").exists()
 
@@ -632,7 +650,9 @@ def test_mint_record_refuses_a_committed_copy_that_is_not_the_verified_file(
     full = committed_full_suite()
     cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
     work = mint_tree / "work"
-    summary = pv.run_stages(pdk_env, work, runner=minting_runner([], full, cited), klt_cmd=["klt"])
+    summary, envelopes = pv.run_stages(
+        pdk_env, work, runner=minting_runner([], full, cited), klt_cmd=["klt"]
+    )
     name = pv.COMMITTED_OUTPUTS["sdf"]
     copy2 = shutil.copy2
 
@@ -648,7 +668,7 @@ def test_mint_record_refuses_a_committed_copy_that_is_not_the_verified_file(
 
     monkeypatch.setattr(shutil, "copy2", tampered_copy2)
     with pytest.raises(pv.StageError, match="committed copy usb_utmi_top.sdf"):
-        pv.mint_record(summary, work)
+        pv.mint_record(summary, envelopes)
     assert not (pv.RECORDS_DIR / f"{summary['record_id']}.md").exists()
 
 
@@ -659,7 +679,9 @@ def test_mint_record_refuses_a_layout_input_removed_after_verification(
     full = committed_full_suite()
     cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
     work = mint_tree / "work"
-    summary = pv.run_stages(pdk_env, work, runner=minting_runner([], full, cited), klt_cmd=["klt"])
+    summary, envelopes = pv.run_stages(
+        pdk_env, work, runner=minting_runner([], full, cited), klt_cmd=["klt"]
+    )
     assert summary["stage_error"] is None, summary["stage_error"]
     run_flow.rebuild_manifest(pv.RECORDS_DIR)
     manifest = pv.RECORDS_DIR / "MANIFEST.sha256"
@@ -675,7 +697,7 @@ def test_mint_record_refuses_a_layout_input_removed_after_verification(
 
     monkeypatch.setattr(pv, "physical_record_for_layout", remove_after_verification)
     with pytest.raises(pv.StageError, match="missing required layout input") as exc:
-        pv.mint_record(summary, work)
+        pv.mint_record(summary, envelopes)
     assert run_flow.rel_to_repo(missing) in str(exc.value)
     assert set(pv.RECORDS_DIR.glob("*.md")) == records
     assert manifest.read_bytes() == before
@@ -683,6 +705,97 @@ def test_mint_record_refuses_a_layout_input_removed_after_verification(
     assert all(not (pv.LAYOUT_DIR / name).exists() for name in pv.COMMITTED_OUTPUTS.values())
 
 
-def test_mint_record_refuses_a_work_directory_without_every_envelope(mint_tree, pdk_env):
+def test_mint_record_refuses_a_run_without_every_envelope(mint_tree, pdk_env):
+    summary, envelopes = pv.run_stages(pdk_env, mint_tree / "work", runner=no_sdf_runner(), klt_cmd=["klt"])
+    assert set(envelopes) == set(pv.STAGE_ORDER[:2])
     with pytest.raises(pv.StageError, match="nothing to record"):
-        pv.mint_record({"paths": {}, "requests": {}}, mint_tree / "empty")
+        pv.mint_record(summary, envelopes)
+    assert not pv.ARTIFACTS_DIR.exists()
+    assert not (mint_tree / "layout" / "usb_utmi_top.sdf").exists()
+
+
+def run_cli(mint_tree, monkeypatch, runner, argv=("--klt", "klt"), after_gating=None):
+    """Drive `main` in the throwaway tree with a fake tool runner.
+
+    Returns the exit status and what `run_stages` returned. `after_gating`
+    runs between the gates and the record writer, where a change to the build
+    directory would land.
+    """
+    seen = {}
+    run_stages = pv.run_stages
+
+    def stages(env, work, klt_cmd=None):
+        seen["run"] = run_stages(env, work, runner=runner, klt_cmd=klt_cmd)
+        if after_gating is not None:
+            after_gating(work, seen["run"])
+        return seen["run"]
+
+    monkeypatch.setattr(pv, "run_stages", stages)
+    monkeypatch.setattr(pv, "BUILD_ROOT", mint_tree / "build")
+    monkeypatch.setattr(pv.shutil, "which", lambda _command: "/bin/klt")
+    return pv.main(list(argv)), seen["run"]
+
+
+def test_cli_mints_the_record_from_the_gated_envelopes_not_the_saved_reports(mint_tree, pdk_env, monkeypatch):
+    """A build-directory report replaced after gating is inspection data, never evidence."""
+    full = committed_full_suite()
+    cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
+    records = set(pv.RECORDS_DIR.glob("*.md"))
+    replaced = {}
+
+    def replace_the_saved_cited_report(work, _run):
+        saved = json.loads((work / pv.CITED_ARTIFACT).read_text())
+        saved.update(status="fail", failed_count=1)
+        (work / pv.CITED_ARTIFACT).write_text(json.dumps(saved))
+        replaced.update(saved)
+
+    status, (summary, envelopes) = run_cli(
+        mint_tree, monkeypatch, minting_runner([], full, cited), after_gating=replace_the_saved_cited_report
+    )
+    (record,) = set(pv.RECORDS_DIR.glob("*.md")) - records
+    artifacts = pv.ARTIFACTS_DIR / record.stem
+    for stage in pv.STAGE_ORDER:
+        assert json.loads((artifacts / pv.REPORT_NAMES[stage]).read_text()) == envelopes[stage]
+    assert json.loads((mint_tree / "build" / pv.CITED_ARTIFACT).read_text()) == replaced
+    assert replaced["status"] == "fail" and envelopes["functional_verification"]["status"] == "pass"
+    meta = pv.read_record_meta(record)
+    assert meta["gate_findings"] == summary["gate_findings"] == []
+    assert meta["claims"]["post_layout_functional"] is True
+    assert meta["stages"]["functional_verification"]["status"] == "pass"
+    assert status == 0
+
+
+def test_cli_records_a_failed_gate_and_exits_1(mint_tree, pdk_env, monkeypatch):
+    full = committed_full_suite()
+    cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
+    cited.update(status="fail", failed_count=1)
+    records = set(pv.RECORDS_DIR.glob("*.md"))
+    status, (summary, _envelopes) = run_cli(mint_tree, monkeypatch, minting_runner([], full, cited))
+    (record,) = set(pv.RECORDS_DIR.glob("*.md")) - records
+    meta = pv.read_record_meta(record)
+    assert status == 1
+    assert meta["gate_findings"] == summary["gate_findings"] != []
+    assert meta["claims"]["post_layout_functional"] is False
+    assert meta["stages"]["functional_verification"]["status"] == "fail"
+
+
+def test_cli_exits_2_without_a_record_when_a_stage_fails(mint_tree, pdk_env, monkeypatch):
+    records = set(pv.RECORDS_DIR.glob("*.md"))
+    status, (summary, _envelopes) = run_cli(mint_tree, monkeypatch, no_sdf_runner())
+    assert status == 2 and summary["stage_error"]
+    assert set(pv.RECORDS_DIR.glob("*.md")) == records
+    assert not pv.ARTIFACTS_DIR.exists()
+    assert not (mint_tree / "layout" / "usb_utmi_top.sdf").exists()
+
+
+def test_cli_no_record_leaves_the_build_directory_only(mint_tree, pdk_env, monkeypatch):
+    full = committed_full_suite()
+    cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
+    records = set(pv.RECORDS_DIR.glob("*.md"))
+    status, _run = run_cli(
+        mint_tree, monkeypatch, minting_runner([], full, cited), argv=("--klt", "klt", "--no-record")
+    )
+    assert status == 0
+    assert set(pv.RECORDS_DIR.glob("*.md")) == records
+    assert not pv.ARTIFACTS_DIR.exists()
+    assert (mint_tree / "build" / "summary.json").is_file()

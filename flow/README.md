@@ -842,6 +842,8 @@ Exit codes: `0` the cited regression passed with SDF annotated and a record
 was written, `1` a gate failed (the record is still written: a failed run is
 evidence), `2` a stage or the environment failed outright (no record;
 `summary.json` under `flow/build/utmi-top-postlayout/` keeps what did run).
+The record is minted from the envelopes the gates were computed on; the
+report files under `flow/build/utmi-top-postlayout/` are inspection copies.
 `klt functional-verification` needs cocotb in klt's own environment, so the
 default `--klt` is a throwaway `uvx` environment of the released grader wheel
 (`klayout-tools[functional-verification]==0.10.0`, `--with cocotb==2.1.0`).
