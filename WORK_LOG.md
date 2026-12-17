@@ -13,6 +13,14 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-17
 
+- **PR #805**: fix: publish the artifact manifest bytes that passed validation
+- **Issue #799** (closed): Publish simulation artifact manifests from the bytes validated
+- **PR #801**: fix: read the sim harness model library once per preflight
+- **Issue #796** (closed): Share the captured ngspice library across PDK checks
+- **PR #798**: fix: read each selected Monte Carlo campaign report once
+- **Issue #793** (closed): Use one selected Monte Carlo campaign report read for staging and provenance
+- **PR #802**: refactor: derive signoff drift diagnostics from the projection
+- **Issue #797** (closed): Use the signoff report projection for drift diagnostics
 - **PR #795**: refactor: resolve flow lint provenance citations once per record
 - **PR #794**: fix: freeze a Monte Carlo run's spec as the bytes it loaded
 - **Issue #790** (closed): Resolve flow lint provenance input citations once per record
