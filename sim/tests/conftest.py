@@ -56,16 +56,19 @@ def copy_committed_record(src_exp: Path, dst_exp: Path, rid: str) -> None:
     shutil.copytree(src_exp / "corners" / rid, dst_exp / "corners" / rid)
 
 
-def track_opens(monkeypatch, paths, replacement: bytes | None = None) -> list[Path]:
+def track_opens(monkeypatch, paths, replacement: bytes | None = None, reads_only: bool = False) -> list[Path]:
     """Record every open of a path in `paths` -- `Path.open` (`read_text` / `read_bytes`) and the
     builtin `open` alike -- in the order opened. With `replacement`, every read after the first
     is served those bytes instead of the file: what a file replaced between two reads looks like
-    to code that opens it twice."""
+    to code that opens it twice. With `reads_only`, an open for writing is neither recorded nor
+    counted as a read: a file `shutil.copytree` writes before the code under test reads it."""
     paths = set(paths)
     real_path_open, real_open = Path.open, builtins.open
     opened = []
 
     def swapped(path, mode):
+        if reads_only and mode not in ("r", "rb"):
+            return None
         opened.append(path)
         if replacement is not None and len(opened) > 1 and mode in ("r", "rb"):
             return io.BytesIO(replacement) if "b" in mode else io.TextIOWrapper(io.BytesIO(replacement))
