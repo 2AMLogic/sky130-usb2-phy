@@ -262,6 +262,9 @@ def test_variant_run_writes_a_225_point_record_the_lint_accepts(sandbox):
     assert not (sandbox / EXP.name / "corners" / rid).exists()  # bytes went to the store, not to git
     cdir = sandbox.parent / "work/.stage" / EXP.name / rid
     man = json.loads((cdir / "evidence.json").read_text())
+    frozen = (SIM / "corners-resistor-sets.json").read_bytes()
+    assert (cdir / "corners.json").read_bytes() == frozen
+    assert man["files"]["corners.json"] == runner.sha256_bytes(frozen)
     assert man["variant"] == "resistor-sets" and man["matrix_id"] == mx.RESISTOR_SETS_ID
     assert man["sections"]["ss_hl"]["resistor_set"] == "high" and len(man["sections"]) == 25
     assert len([n for n in man["files"] if n.endswith(".log")]) == 225

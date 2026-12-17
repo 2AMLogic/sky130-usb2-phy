@@ -164,6 +164,11 @@ testbench/matrix, klt report and stderr, every per-corner `.log` and `evidence.j
   git; the snapshot convention above applies here too: a bench with an in-deck `.include`
   freezes the included file inlined, and the runner writes it -- never by hand).
 
+The frozen `tb.json` and `corners.json` of a `run_corners.py` record are the bytes the run loaded
+its configuration from: the runner reads each live file once, before it builds the request, and
+stages those bytes, so a testbench or matrix edited while the grid runs cannot put inputs the run
+did not use into the record (issue #779).
+
 `python3 sim/run_store_evidence.py <bench> <staged-dir>` does the same for a staged campaign
 directory (e.g. Monte Carlo output under `sim/.work/`), writing `sim/<bench>/campaigns/<run-id>.md`.
 

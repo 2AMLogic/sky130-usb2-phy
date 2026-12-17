@@ -4,6 +4,10 @@ The full grid (45 or 225 points, per the approved matrix the experiment/variant 
 (`--backend batch` on the klt command line *and* `backend` in the request). A
 backend error fails the run: there is no local fallback for a grid. A local
 backend exists only for single-corner debug probes that are never recorded.
+
+The live testbench and matrix are each read once, before the request is built, and
+the bytes those reads supplied are the copies the record freezes: an edit to either
+file while the grid runs cannot archive inputs the run did not use.
 """
 
 from __future__ import annotations
@@ -18,7 +22,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from . import HARNESS_VERSION, evidence_store as es, matrix as mx, pdk_pin, results as rs, spec_limits
-from .integrity import sha256_bytes, sha256_file  # noqa: F401  (re-exported)
+from .integrity import read_text_bytes, sha256_bytes, sha256_file  # noqa: F401  (re-exported)
 from .evidence_store import StoreUnavailable  # noqa: F401  (re-exported for the CLI)
 
 KLT = "klt"
@@ -300,14 +304,13 @@ def run(experiment: str, backend: str, record: bool, subset: dict, supersedes: s
     tb_path = exp_dir / "testbench" / "tb.json"
     if not tb_path.is_file():
         raise RunError(f"no experiment {experiment!r}: {tb_path} missing")
-    tb_raw = json.loads(tb_path.read_text())
+    tb_bytes = tb_path.read_bytes()
+    tb_raw = json.loads(read_text_bytes(tb_bytes))
     try:
         tb = rs.resolve_tb(tb_raw, variant)
-        matrix = mx.load_by_id(rs.tb_matrix_id(tb_raw, variant))
+        matrix, matrix_bytes = mx.load_by_id_with_bytes(rs.tb_matrix_id(tb_raw, variant))
     except (rs.VariantError, mx.MatrixError) as exc:
         raise RunError(str(exc)) from exc
-    matrix_path = mx.CORNERS_JSON if matrix.matrix_id == mx.LEGACY_ID else (
-        mx.SIM_DIR / mx.APPROVED_MATRICES[matrix.matrix_id]["file"])
     body = snapshot_body(exp_dir / "testbench", tb["netlist"], tb.get("include", []))
 
     full = not any(subset.values())
@@ -363,8 +366,8 @@ def run(experiment: str, backend: str, record: bool, subset: dict, supersedes: s
         "pdk": {"name": matrix.pdk["name"], "open_pdks_commit": env["open_pdks_commit"],
                 "lib_sha256": env["lib_sha256"], "lib": matrix.pdk["lib"]},
     }
-    parts = {"body": body, "request_bytes": request_bytes, "tb_bytes": tb_path.read_bytes(),
-             "matrix_bytes": matrix_path.read_bytes(), "claim": tb["claim"], "supersedes": supersedes,
+    parts = {"body": body, "request_bytes": request_bytes, "tb_bytes": tb_bytes,
+             "matrix_bytes": matrix_bytes, "claim": tb["claim"], "supersedes": supersedes,
              "record_meta": tb.get("record") or {},
              "logs": {}, "stderr": "", "report": None,
              "spec_limits": {"mapping": spec_map}}
