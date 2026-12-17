@@ -2808,10 +2808,10 @@ def pin_document(current: str, retired: list[dict] = ()) -> bytes:
     ).encode("utf-8")
 
 
-def serve_pdk_pins(
-    monkeypatch: pytest.MonkeyPatch, served: dict[str, bytes | None]
+def serve_one_file(
+    monkeypatch: pytest.MonkeyPatch, target: Path, served: dict[str, bytes | None]
 ) -> list[str]:
-    """Make every open of the PDK pin file read `served["now"]`; return the opens.
+    """Make every open of `target` read `served["now"]`; return the opens.
 
     Each open's mode is appended, so a test can assert how many there were.
     `None` in `served["now"]` is a file that is gone: opening it raises
@@ -2819,7 +2819,6 @@ def serve_pdk_pins(
     `served["after_first_open"]` becomes the file's state after its first open.
     Changing `served["now"]` between two lints gives each lint its own file.
     """
-    target = check_records.ANALOG_PDK_PINS
     real_open, real_exists = Path.open, Path.exists
     opens: list[str] = []
 
@@ -2845,6 +2844,13 @@ def serve_pdk_pins(
     monkeypatch.setattr(Path, "open", serving_open)
     monkeypatch.setattr(Path, "exists", serving_exists)
     return opens
+
+
+def serve_pdk_pins(
+    monkeypatch: pytest.MonkeyPatch, served: dict[str, bytes | None]
+) -> list[str]:
+    """`serve_one_file` for the PDK pin file, `sim/pdk-pins.json`."""
+    return serve_one_file(monkeypatch, check_records.ANALOG_PDK_PINS, served)
 
 
 @pytest.mark.parametrize("file_removed", [False, True], ids=["replaced", "removed"])
@@ -5779,6 +5785,247 @@ def test_postlayout_coverage_needs_neither_input_on_disk_once_it_has_their_bytes
     assert opens == reads, f"the lint opened {rel} {opens}"
     reported = findings_about(findings, path)
     assert [f for f in reported if "clock_domain_coverage" in f[1]] == expected, reported
+
+
+# --------------------------------------------------------------------------
+# The committed SPEF is hashed once per lint (issue #828)
+#
+# Every post-layout record of the real top cites the same committed
+# `layout/usb_utmi_top.spef` as an artifact, and the artifact hash loop only
+# digests it: no check parses it, unlike the SDF and the envelopes above,
+# whose bytes each record's own hash pass retains. `main` observes the file
+# once, on a record's first valid citation of it, and hands that digest --
+# or that the file is missing -- to every record's artifact hash loop. Each
+# record still compares it with its own pin, a missing file is still reported
+# by every record that cites it, and a superseded record's mismatch is still
+# exempt.
+# --------------------------------------------------------------------------
+SPEF_REL = check_records.POSTLAYOUT_LAYOUT_OUTPUTS[0]
+SPEF_PATH = check_records.REPO_ROOT / SPEF_REL
+REBUILT_SPEF = b"*SPEF rebuilt while the lint was not looking\n"
+
+
+def postlayout_chain(sandbox: Path) -> tuple[list[tuple[Path, dict]], list[tuple[Path, dict]]]:
+    """The post-layout records under `sandbox`'s `utmi-top` experiment, oldest first:
+    `(standing, superseded)`, each with its metadata."""
+    parsed = [
+        (path, read_meta(path))
+        for path in sorted((sandbox / "utmi-top" / "records").glob("*.md"))
+    ]
+    records = [
+        (path, meta)
+        for path, meta in parsed
+        if meta.get("record_kind") == "postlayout-verification"
+    ]
+    superseded = check_records.superseded_record_ids([meta for _, meta in records])
+    return (
+        [(path, meta) for path, meta in records if meta["record_id"] not in superseded],
+        [(path, meta) for path, meta in records if meta["record_id"] in superseded],
+    )
+
+
+def spef_pin(meta: dict) -> str:
+    """The hash a record pins its committed SPEF artifact at."""
+    return check_records.artifact_entry(meta, Path(SPEF_REL).name)["content_hash"]
+
+
+def stale_spef(name: str, recorded: str, data: bytes) -> tuple[str, str]:
+    """The artifact finding for record `name` once the SPEF hashes to `data`."""
+    return (
+        "postlayout",
+        f"{name}: provenance artifact {SPEF_REL} has changed since this record was written "
+        f"(recorded {recorded}, now {sha256_bytes(data)}) -- the record is stale; re-run the "
+        "flow and mint a new record",
+    )
+
+
+def gone_spef(name: str) -> tuple[str, str]:
+    """The artifact finding for record `name` once the SPEF is missing."""
+    return (
+        "postlayout",
+        f"{name}: provenance artifact {SPEF_REL} no longer exists -- the record cites a file "
+        "that is gone",
+    )
+
+
+def postlayout_lookup(path: Path) -> dict[str, dict]:
+    """The experiment's records by filename, as `lint_experiment` hands them to the check."""
+    return {p.name: read_meta(p) for p in path.parent.glob("*.md")}
+
+
+def test_postlayout_spef_is_hashed_once_per_lint(
+    postlayout_sandbox: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """One open of the committed SPEF serves every post-layout record's artifact check.
+
+    The one open serves a rebuilt SPEF; a second would serve the committed
+    file again. So a lint that hashed the file once per record would open it
+    once per record and flag nothing, and the lint flags exactly the standing
+    records only if every record's pin is compared with the first read. The
+    superseded records keep their mismatch exemption, and the extraction and
+    STA comparisons, which judge each record's own pins, report nothing.
+    """
+    standing, superseded = postlayout_chain(postlayout_sandbox)
+    assert standing and superseded, "fixture: the chain must hold both kinds of record"
+    served = {"now": REBUILT_SPEF, "after_first_open": SPEF_PATH.read_bytes()}
+    opens = serve_one_file(monkeypatch, SPEF_PATH, served)
+
+    code, findings = run_lint(postlayout_sandbox)
+
+    assert code == 1
+    assert opens == ["rb"], f"the lint opened the SPEF {len(opens)} time(s)"
+    assert findings.items == [
+        stale_spef(path.name, spef_pin(meta), REBUILT_SPEF) for path, meta in standing
+    ], findings.items
+
+
+def test_each_lint_hashes_the_spef_for_itself(
+    postlayout_sandbox: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """The observation lives one lint: the next lint in the same process reads again.
+
+    The SPEF is rebuilt between two lints. The first read the committed file
+    and was clean; the second must judge the standing record by the file as
+    it reads it now. Nothing may survive on the module between `main` calls,
+    or one lint's digest would go on judging every later one.
+    """
+    served = {"now": SPEF_PATH.read_bytes()}
+    opens = serve_one_file(monkeypatch, SPEF_PATH, served)
+
+    assert run_lint(postlayout_sandbox)[0] == 0
+    served["now"] = REBUILT_SPEF
+    code, findings = run_lint(postlayout_sandbox)
+
+    assert code == 1
+    assert opens == ["rb", "rb"], f"the lint opened the SPEF {len(opens)} time(s)"
+    (current, meta), *rest = postlayout_chain(postlayout_sandbox)[0]
+    assert not rest, "fixture: one standing post-layout record"
+    assert findings.items == [stale_spef(current.name, spef_pin(meta), REBUILT_SPEF)], (
+        findings.items
+    )
+
+
+@pytest.mark.parametrize("file_appears", [False, True], ids=["absent", "appears"])
+def test_missing_spef_is_reported_by_every_record_that_cites_it(
+    postlayout_sandbox: Path, monkeypatch: pytest.MonkeyPatch, file_appears: bool
+):
+    """A gone SPEF is still reported -- by every record citing it, standing or superseded.
+
+    The file is missing at the lint's one look for it; from a second look on
+    it would be back, so a record behind the first must not ask again. Each
+    gets the diagnostic the hash loop gave it before the digest was shared.
+    """
+    standing, superseded = postlayout_chain(postlayout_sandbox)
+    assert standing and superseded, "fixture: the chain must hold both kinds of record"
+    real_exists, real_open = Path.exists, Path.open
+    looks: list[Path] = []
+
+    def found_after_the_first_look(self: Path, *args, **kwargs):
+        if self != SPEF_PATH:
+            return real_exists(self, *args, **kwargs)
+        looks.append(self)
+        return file_appears and len(looks) > 1
+
+    def refuse(self: Path, *args, **kwargs):
+        assert self != SPEF_PATH, f"the lint opened {self}"
+        return real_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "exists", found_after_the_first_look)
+    monkeypatch.setattr(Path, "open", refuse)
+
+    code, findings = run_lint(postlayout_sandbox)
+
+    assert code == 1
+    assert looks == [SPEF_PATH], f"the lint looked for the SPEF {len(looks)} time(s)"
+    assert findings.items == [
+        gone_spef(path.name) for path, _ in sorted(standing + superseded)
+    ], findings.items
+
+
+def test_lint_without_a_postlayout_record_never_opens_the_spef(
+    phys_sandbox: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """On demand means absent: no post-layout record, no citation, no open."""
+    opens = serve_one_file(monkeypatch, SPEF_PATH, {"now": REBUILT_SPEF})
+    assert postlayout_chain(phys_sandbox) == ([], [])
+
+    code, findings = run_lint(phys_sandbox)
+
+    assert code == 0, findings.items
+    assert opens == []
+
+
+@pytest.mark.parametrize("citation", ["omitted", "unhashed"])
+def test_a_postlayout_record_that_cites_no_spef_does_not_open_it(
+    monkeypatch: pytest.MonkeyPatch, citation: str
+):
+    """The file is read for a record's valid artifact citation, not for the lack of one.
+
+    The standing record's SPEF row is dropped, or left without the hash the
+    hash loop needs: each is its own finding, and neither makes the lint read
+    a file the record does not cite.
+    """
+    path, meta = current_postlayout_record()
+    entry = check_records.artifact_entry(meta, Path(SPEF_REL).name)
+    if citation == "omitted":
+        meta["provenance"]["artifacts"].remove(entry)
+        expected = (
+            f"{path.name}: the record must cite ['{SPEF_REL}'] -- the SPEF and SDF are the "
+            "evidence the lint re-hashes against the envelopes"
+        )
+    else:
+        del entry["content_hash"]
+        expected = (
+            f"{path.name}: provenance.artifacts entry must carry `path` and `content_hash`: "
+            f"{entry!r}"
+        )
+    opens = serve_one_file(monkeypatch, SPEF_PATH, {"now": REBUILT_SPEF})
+    findings = check_records.Findings()
+
+    check_records.check_postlayout(meta, path, findings, by_filename=postlayout_lookup(path))
+
+    assert expected in findings_msg(findings, "postlayout"), findings.items
+    assert opens == []
+
+
+def test_a_postlayout_check_called_on_its_own_hashes_the_spef_for_itself(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A check called directly, without a snapshot, still judges the file on disk.
+
+    The snapshot is optional to the check, as the pin snapshot is to rules 4
+    and 9f: the suite's direct calls keep hashing the file for themselves,
+    once per call.
+    """
+    path, meta = current_postlayout_record()
+    opens = serve_one_file(monkeypatch, SPEF_PATH, {"now": REBUILT_SPEF})
+    findings = [check_records.Findings() for _ in range(2)]
+
+    for found in findings:
+        check_records.check_postlayout(meta, path, found, by_filename=postlayout_lookup(path))
+
+    assert opens == ["rb", "rb"], f"the check opened the SPEF {len(opens)} time(s)"
+    expected = [stale_spef(path.name, spef_pin(meta), REBUILT_SPEF)]
+    assert [found.items for found in findings] == [expected, expected], findings
+
+
+def test_spef_snapshot_reads_the_spef_under_the_repo_root_the_lint_runs_with(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """The default path follows `REPO_ROOT`, as the hash loop resolves a citation.
+
+    A lint of another tree -- the mint tests repoint `REPO_ROOT` at one --
+    must judge that tree's SPEF, never the one under the checkout the module
+    was imported from.
+    """
+    monkeypatch.setattr(check_records, "REPO_ROOT", tmp_path)
+    (tmp_path / SPEF_REL).parent.mkdir(parents=True)
+    (tmp_path / SPEF_REL).write_bytes(REBUILT_SPEF)
+
+    snapshot = check_records.PostlayoutSpefSnapshot()
+
+    assert snapshot.path == tmp_path / SPEF_REL
+    assert snapshot.digest == sha256_bytes(REBUILT_SPEF)
 
 
 def test_physical_falsely_passing_unconstrained_timing_fails(phys_sandbox: Path):

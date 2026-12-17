@@ -918,6 +918,67 @@ class PdkPinSnapshot:
         return dict.fromkeys(citations, self.digest) if citations else {}
 
 
+# The committed SPEF every post-layout record of the real top cites as an
+# artifact and no check parses: the artifact hash loop only digests it.
+POSTLAYOUT_SPEF_REL = POSTLAYOUT_LAYOUT_OUTPUTS[0]
+
+
+class PostlayoutSpefSnapshot:
+    """`layout/usb_utmi_top.spef` as one lint invocation read it: once, on demand.
+
+    `main` creates one per invocation and hands it to the post-layout check.
+    Every post-layout record of the real top cites the same committed SPEF as
+    an artifact, and the artifact hash loop only digests it, so the first
+    record to cite it supplies its digest -- or that the file is missing --
+    to the hash loop for every record. Each record still compares that digest
+    with its own pin, a missing file is still reported for every citing
+    record, and a superseded record's mismatch keeps its exemption; a SPEF
+    rebuilt mid-lint can no longer be judged one way for one record and
+    another way for the next (issue #828). The SDF and the envelopes are not
+    shared this way: each record's hash pass retains their bytes for the
+    checks that parse them (issues #686 and #703). Nothing is read until a
+    record cites the file, and the observation lives one `main` call -- a
+    later invocation reads the file again. The path is resolved when the
+    snapshot is made, against the repo root the lint runs with, as the hash
+    loop resolves each citation, and the file is looked for as the loop looks
+    for any artifact: one that is not there is a missing artifact, not an
+    error.
+    """
+
+    def __init__(self, path: Path | None = None) -> None:
+        self.path = REPO_ROOT / POSTLAYOUT_SPEF_REL if path is None else path
+        self._digest: str | None = None
+        self._read = False
+
+    def _load(self) -> None:
+        """Look for the file and digest it the first time a record cites it."""
+        if self._read:
+            return
+        self._read = True
+        if self.path.exists():
+            self._digest = sha256_file(self.path)
+
+    @property
+    def digest(self) -> str | None:
+        """`sha256:<hex>` of the bytes read, or `None` when the file was gone."""
+        self._load()
+        return self._digest
+
+    def observed(self, entries: list) -> dict[str, str | None]:
+        """Map the SPEF's artifact citation to the first read's result.
+
+        `entries` is a record's `provenance.artifacts`. A list that cites the
+        SPEF eligible for the hash loop gets `{spef: digest}`, or `{spef:
+        None}` when the file was gone: the hash loop then reports the missing
+        file for that record as it did before the digest was shared. Any
+        other list gets `{}` and reads nothing -- a record that cites no SPEF
+        is `check_postlayout`'s own finding.
+        """
+        if POSTLAYOUT_SPEF_REL not in cited_paths(entries):
+            return {}
+        return {POSTLAYOUT_SPEF_REL: self.digest}
+
+
 # The two documents `main` reads before any record is judged: the corner
 # matrix every record's `corner_matrix` block answers to, and the deck
 # coverage rule 6 pins a DRC record's deck by. Records cite both as inputs.
@@ -3327,6 +3388,7 @@ def check_postlayout(
     is_superseded: bool = False,
     retained: dict[str, bytes] | None = None,
     rtl_sources: RtlSourceInventory | None = None,
+    spef: PostlayoutSpefSnapshot | None = None,
 ) -> None:
     """Hold a `postlayout-verification` record to its own committed envelopes.
 
@@ -3346,7 +3408,10 @@ def check_postlayout(
     no hash check read -- a standing record that does not cite it -- is read
     from disk, and only an input the coverage still has to read is looked
     for there: one whose bytes were retained is not asked of the filesystem
-    again (issue #813). Beyond that it refuses:
+    again (issue #813). The committed SPEF is hashed once per lint, not per
+    record: no check parses it, so every record's artifact citation is judged
+    by the one digest `spef` took, or by its absence (issue #828). Beyond
+    that it refuses:
 
     - a record that declines the design claim, names another top, or hashes a
       GDS, DEF or as-built netlist that is not what the `physical` record it
@@ -3378,7 +3443,9 @@ def check_postlayout(
 
     `rtl_sources` is the invocation's listing of `rtl/usb_*.v`, shared with
     the synthesis-only and physical checks (issue #771); without one this
-    check lists the directory for itself.
+    check lists the directory for itself. `spef` is the invocation's read of
+    the committed SPEF (issue #828); without one this check reads it for
+    itself.
     """
     if meta.get("record_kind") != RECORD_KIND_POSTLAYOUT:
         return
@@ -3478,6 +3545,7 @@ def check_postlayout(
     spef_rel, sdf_rel = POSTLAYOUT_LAYOUT_OUTPUTS
     cited_paths: dict[str, str] = {}
     if isinstance(artifacts, list):
+        spef = spef if spef is not None else PostlayoutSpefSnapshot()
         # The envelopes are cited once, here: the same paths decide which
         # bytes the hash pass retains and which the comparisons parse.
         cited_paths = cited_report_paths(meta, POSTLAYOUT_ENVELOPES)
@@ -3485,6 +3553,8 @@ def check_postlayout(
             artifacts, name, "artifacts", tag, findings,
             exempt=lambda rel: is_superseded and rel in POSTLAYOUT_LAYOUT_OUTPUTS,
             keep=set(cited_paths.values()) | {sdf_rel}, kept=kept,
+            observed=spef.observed(artifacts),
+            use_observed_existence=True,
         )
 
     extract = stages.get("parasitics_extract") or {}
@@ -4107,6 +4177,7 @@ def lint_experiment(
     manifest: ManifestSnapshot | None = None,
     rtl_sources: RtlSourceInventory | None = None,
     requests: RequestSnapshot | None = None,
+    spef: PostlayoutSpefSnapshot | None = None,
 ) -> int | None:
     """Lint one experiment's records; returns how many records it found.
 
@@ -4131,7 +4202,9 @@ def lint_experiment(
     own. `requests` is the invocation's load of the request templates, the
     bytes the schema and PDK checks judged; rule 4 compares each record's
     citation of one against its digest (issue #781), and without it each
-    citation is hashed live.
+    citation is hashed live. `spef` is the invocation's read of the committed
+    SPEF the post-layout records cite as an artifact (issue #828); without one
+    this experiment gets its own.
     """
     records_dir = flow_dir / experiment / "records"
     if not records_dir.is_dir():
@@ -4141,6 +4214,7 @@ def lint_experiment(
         return None
     pins = pins if pins is not None else PdkPinSnapshot()
     rtl_sources = rtl_sources if rtl_sources is not None else RtlSourceInventory()
+    spef = spef if spef is not None else PostlayoutSpefSnapshot()
     committed = corners.document.get("committed", [])
 
     record_paths = sorted(p for p in records_dir.glob("*.md"))
@@ -4213,6 +4287,7 @@ def lint_experiment(
             is_superseded=is_superseded,
             retained=retained,
             rtl_sources=rtl_sources,
+            spef=spef,
         )
     return len(record_paths)
 
@@ -4305,6 +4380,7 @@ def main(argv: list[str] | None = None, findings: Findings | None = None) -> int
 
     pins = PdkPinSnapshot()
     rtl_sources = RtlSourceInventory()
+    spef = PostlayoutSpefSnapshot()
     total_records = 0
     for experiment in experiments:
         scanned = lint_experiment(
@@ -4317,6 +4393,7 @@ def main(argv: list[str] | None = None, findings: Findings | None = None) -> int
             manifest=manifests[experiment],
             rtl_sources=rtl_sources,
             requests=requests,
+            spef=spef,
         )
         if scanned is None:
             print()
