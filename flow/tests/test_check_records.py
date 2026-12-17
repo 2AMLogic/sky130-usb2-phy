@@ -1823,7 +1823,7 @@ def test_find_chain_anomalies_buckets_a_non_string_record_kind_with_an_absent_on
     full_flow = {"record_id": f"20261201-000930-{sha}-{corner}", "supersedes": None}
 
     messages = check_records.find_chain_anomalies(
-        [(tmp_path / "a.md", wrong_kind), (tmp_path / "b.md", full_flow)]
+        [(tmp_path / "a.md", wrong_kind), (tmp_path / "b.md", full_flow)], set()
     )
 
     assert len(messages) == 1, messages
@@ -4503,6 +4503,10 @@ def test_find_chain_anomalies_is_pure_over_parsed_metas(tmp_path: Path):
         path = tmp_path / f"{record_id}.md"
         return (path, {"record_id": record_id, "supersedes": supersedes})
 
+    def anomalies(records: list[tuple[Path, dict]]) -> list[str]:
+        superseded = check_records.superseded_record_ids([meta for _, meta in records])
+        return check_records.find_chain_anomalies(records, superseded)
+
     parent = "20261201-000000-aaa1111-tt_025C_1v80"
     forked = [
         record(parent, None),
@@ -4511,7 +4515,7 @@ def test_find_chain_anomalies_is_pure_over_parsed_metas(tmp_path: Path):
         record("20261204-000000-ddddddd-tt_025C_1v80", "   "),
         record("20261205-000000-eeeeeee-tt_025C_1v80", None),
     ]
-    messages = check_records.find_chain_anomalies(forked)
+    messages = anomalies(forked)
     assert len(messages) == 1, messages
     assert parent in messages[0], messages
     assert "bbb2222" in messages[0] and "ccc3333" in messages[0]
@@ -4521,7 +4525,7 @@ def test_find_chain_anomalies_is_pure_over_parsed_metas(tmp_path: Path):
         record("20261201-000930-beef202-tt_025C_1v80", None),
         record("20261201-001000-beef202-ff_n40C_1v95", None),
     ]
-    messages = check_records.find_chain_anomalies(dupes)
+    messages = anomalies(dupes)
     assert len(messages) == 1, messages
     assert "beef202" in messages[0] and "tt_025C_1v80" in messages[0]
     assert "ff_n40C_1v95" not in messages[0]
@@ -4533,7 +4537,7 @@ def test_find_chain_anomalies_is_pure_over_parsed_metas(tmp_path: Path):
         record(second, first),
         record("20261203-000000-ccc3333-tt_025C_1v80", second),
     ]
-    assert check_records.find_chain_anomalies(linear) == []
+    assert anomalies(linear) == []
 
 
 # --------------------------------------------------------------------------
@@ -5701,11 +5705,11 @@ def test_synthesis_and_physical_tips_of_one_corner_do_not_fork():
     assert check_records.find_chain_anomalies([
         record("20261208-000000-abc0000-tt_025C_1v80", "synthesis-only"),
         record("20261208-000000-abc0000-tt_025C_1v80", "physical"),
-    ]) == []
+    ], set()) == []
     assert len(check_records.find_chain_anomalies([
         record("20261208-000000-abc0000-tt_025C_1v80", "physical"),
         record("20261208-000001-abc0000-tt_025C_1v80", "physical"),
-    ])) == 1
+    ], set())) == 1
 
 
 # --------------------------------------------------------------------------

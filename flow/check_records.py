@@ -2255,7 +2255,9 @@ def check_netlist_delta_disclosure(
             )
 
 
-def find_chain_anomalies(parsed: list[tuple[Path, dict]]) -> list[str]:
+def find_chain_anomalies(
+    parsed: list[tuple[Path, dict]], superseded: set[str]
+) -> list[str]:
     """Warn-only scan of one experiment's supersede graph (issue #442).
 
     A forked chain -- one record named in `supersedes` by two or more records
@@ -2266,6 +2268,10 @@ def find_chain_anomalies(parsed: list[tuple[Path, dict]]) -> list[str]:
     human should reconcile which tip is canonical", not "the evidence is
     corrupt". Like `check_netlist_delta_disclosure`, this is a pure helper
     over `(path, meta)` pairs so the test suite can drive it standalone.
+
+    `superseded` is the experiment's `superseded_record_ids` set -- the one the
+    freshness exemption is judged against -- so a standing record means the
+    same thing here as it does there; the scan does not derive its own.
     """
     messages: list[str] = []
 
@@ -2297,7 +2303,6 @@ def find_chain_anomalies(parsed: list[tuple[Path, dict]]) -> list[str]:
     # from looking like one too: they are different claims, not rivals. A
     # `record_kind` that is not a string is `check_required_fields`' finding
     # (issue #701); here it keys like an absent one, so the key stays hashable.
-    superseded = superseded_record_ids([meta for _, meta in parsed])
     tips: dict[tuple[str, str, str], list[str]] = {}
     for _, meta in parsed:
         record_id = meta.get("record_id")
@@ -4112,7 +4117,7 @@ def lint_experiment(
     check_supersession_kinds(parsed, by_id, findings)
     check_physical_synthesis_tie(parsed, by_id, findings)
     check_physical_item5(parsed, committed, findings)
-    for message in find_chain_anomalies(parsed):
+    for message in find_chain_anomalies(parsed, superseded):
         findings.warn("chain", message)
 
     for path, meta in parsed:
