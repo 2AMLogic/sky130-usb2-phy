@@ -62,7 +62,7 @@ import re
 import shutil
 import subprocess
 import sys
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -801,6 +801,33 @@ def cited_paths(entries: list) -> set[str]:
     }
 
 
+def citations_resolving_to(
+    path: Path, target: Path, digest: str, citations: Iterable[str]
+) -> dict[str, str]:
+    """Map each cited path that names the file at `target` onto `digest`.
+
+    The file-identity rule of every document one lint reads once for all its
+    rules (issues #761 and #781): the read vouches for a citation only when
+    the citation is the document's own path, as given, or resolves to where
+    the document lives. Every other spelling is left out for the hash loop to
+    hash live -- under an alternate `--flow-dir`, the repository's own file
+    of that name.
+    """
+    observed = {}
+    for rel in citations:
+        cited = REPO_ROOT / rel
+        if cited not in (path, target):
+            try:
+                resolved = cited.resolve(strict=True)
+            except (OSError, RuntimeError, ValueError):
+                continue  # The hash loop handles paths that cannot be resolved.
+            # Resolution may collapse ".." after a non-directory component.
+            if resolved != target or not cited.exists():
+                continue
+        observed[rel] = digest
+    return observed
+
+
 # The PDK pin document every analog layout record cites (rule 4 hashes it)
 # and is judged by (rule 9f parses it): the one input two rules read, so it
 # gets one reader.
@@ -892,19 +919,7 @@ class FlowDocument:
 
     def observed(self, entries: list) -> dict[str, str]:
         """Map each spelling of a citation of the file read to its digest."""
-        observed = {}
-        for rel in cited_paths(entries):
-            target = REPO_ROOT / rel
-            if target not in (self.path, self.target):
-                try:
-                    resolved = target.resolve(strict=True)
-                except (OSError, RuntimeError, ValueError):
-                    continue  # The hash loop handles paths that cannot be resolved.
-                # Resolution may collapse ".." after a non-directory component.
-                if resolved != self.target or not target.exists():
-                    continue
-            observed[rel] = self.digest
-        return observed
+        return citations_resolving_to(self.path, self.target, self.digest, cited_paths(entries))
 
 
 # The RTL sources three digital record checks judge a record's `design.sources`
@@ -1518,6 +1533,7 @@ def check_freshness(
     kept=None,
     pins: PdkPinSnapshot | None = None,
     documents: Iterable[FlowDocument] = (),
+    requests: RequestSnapshot | None = None,
 ) -> None:
     """Rule 4: every provenance input of a standing record still hashes to its pin.
 
@@ -1528,8 +1544,10 @@ def check_freshness(
     all, so nothing is retained for it.
 
     `pins` supplies the invocation's digest or missing-file observation for
-    each citation of the PDK pin file (issue #714), and each of `documents`
-    its digest for each citation of the flow file it read (issue #761).
+    each citation of the PDK pin file (issue #714), each of `documents` its
+    digest for each citation of the flow file it read (issue #761), and
+    `requests` the digest of the loaded template for each citation naming one
+    (issue #781).
     """
     if record_is_superseded(meta, superseded):
         return
@@ -1539,6 +1557,8 @@ def check_freshness(
     observed: dict[str, str | None] = {}
     for snapshot in (pins if pins is not None else PdkPinSnapshot(), *documents):
         observed.update(snapshot.observed(inputs))
+    if requests is not None:
+        observed.update(requests.observed(inputs))
     check_hashed_entries(
         inputs,
         path.name,
@@ -3786,25 +3806,73 @@ class RequestDocument:
 
     `doc` is the parsed JSON value -- any JSON type, since the shape is the
     checker's question, not the loader's -- or `error` says why there is none.
+    `digest` is of the bytes read from `path`: the ones `doc` was decoded
+    from, or `error` was raised on. It is `None` only when the file was
+    missing.
     """
 
+    path: Path
     doc: object = None
     error: Exception | None = None
+    digest: str | None = None
+
+    def observed(self, citations: Iterable[str]) -> dict[str, str]:
+        """Map each citation that names the file read to its digest.
+
+        A citation is vouched for only when it is this document's own path or
+        resolves to it (`citations_resolving_to`); the hash loop hashes every
+        other file for itself. A document whose file was missing has no digest
+        to offer, so its citations are left to be reported as vanished.
+        """
+        if self.digest is None:
+            return {}
+        return citations_resolving_to(self.path, self.path, self.digest, citations)
+
+
+class RequestSnapshot:
+    """The request templates one lint invocation loaded, answering for all of them.
+
+    Rule 4 asks one `observed` per record for every input the record cites.
+    Each citation is offered to the one document of its file name, so a
+    record's inputs are scanned once rather than once per template, and a
+    template cited under another file name is never asked.
+    """
+
+    def __init__(self, documents: Mapping[str, RequestDocument]) -> None:
+        self.by_name = {document.path.name: document for document in documents.values()}
+
+    def observed(self, entries: list) -> dict[str, str]:
+        """Map each spelling of a citation of a loaded request to its digest."""
+        observed = {}
+        for rel in cited_paths(entries):
+            document = self.by_name.get(Path(rel).name)
+            if document is not None:
+                observed.update(document.observed((rel,)))
+        return observed
 
 
 def load_requests(flow_dir: Path, names: Iterable[str]) -> dict[str, RequestDocument]:
     """Open and decode each named request once, and only once.
 
-    `main` hands the one mapping to both the schema pass and the corner pass,
-    so a request both of them read costs one file open and one JSON decode,
-    and the corner pass judges the very object the schema pass judged.
+    `main` hands the one mapping to the schema pass, the corner pass and, as
+    a `RequestSnapshot`, rule 4, so a request all of them read costs one file
+    open and one JSON decode, the corner pass judges the very object the
+    schema pass judged, and a record citing the request is judged fresh or
+    stale by the very bytes they judged (issue #781).
     """
     documents: dict[str, RequestDocument] = {}
     for name in sorted(names):
+        path = flow_dir / name
         try:
-            documents[name] = RequestDocument(doc=load_json(flow_dir / name))
-        except (FileNotFoundError, json.JSONDecodeError) as exc:
-            documents[name] = RequestDocument(error=exc)
+            data = path.read_bytes()
+        except FileNotFoundError as exc:
+            documents[name] = RequestDocument(path=path, error=exc)
+            continue
+        digest = "sha256:" + hashlib.sha256(data).hexdigest()
+        try:
+            documents[name] = RequestDocument(path=path, doc=load_json_bytes(data), digest=digest)
+        except json.JSONDecodeError as exc:
+            documents[name] = RequestDocument(path=path, error=exc, digest=digest)
     return documents
 
 
@@ -3947,6 +4015,7 @@ def lint_experiment(
     pins: PdkPinSnapshot | None = None,
     manifest: ManifestSnapshot | None = None,
     rtl_sources: RtlSourceInventory | None = None,
+    requests: RequestSnapshot | None = None,
 ) -> int:
     """Lint one experiment's records; returns the number of records found.
 
@@ -3961,7 +4030,10 @@ def lint_experiment(
     experiment gets its own. `rtl_sources` is the invocation's listing of the
     `rtl/usb_*.v` sources, shared with every other experiment and judged by
     rule 8d, rule 10a and the post-layout identity check (issue #771); without
-    one this experiment gets its own.
+    one this experiment gets its own. `requests` is the invocation's load of
+    the request templates, the bytes the schema and PDK checks judged; rule 4
+    compares each record's citation of one against its digest (issue #781),
+    and without it each citation is hashed live.
     """
     records_dir = flow_dir / experiment / "records"
     if not records_dir.is_dir():
@@ -4023,6 +4095,7 @@ def lint_experiment(
             kept=retained,
             pins=pins,
             documents=(corners, coverage),
+            requests=requests,
         )
         check_timing_gate(meta, path, findings)
         check_power_connectivity(meta, path, findings, superseded)
@@ -4127,6 +4200,9 @@ def main(argv: list[str] | None = None, findings: Findings | None = None) -> int
     n_requests = check_requests(flow_dir, documents, requirements, findings)
     check_corner_requests_agree(documents, corners.document, findings)
     print(f"  requests     : {n_requests} committed request document(s) validated")
+    # The one load serves rule 4 as well: a record citing a template is
+    # judged by the bytes the schema and PDK checks just judged (issue #781).
+    requests = RequestSnapshot(documents)
 
     pins = PdkPinSnapshot()
     rtl_sources = RtlSourceInventory()
@@ -4141,6 +4217,7 @@ def main(argv: list[str] | None = None, findings: Findings | None = None) -> int
             pins=pins,
             manifest=manifests[experiment],
             rtl_sources=rtl_sources,
+            requests=requests,
         )
         if not (flow_dir / experiment / "records").is_dir():
             print()
