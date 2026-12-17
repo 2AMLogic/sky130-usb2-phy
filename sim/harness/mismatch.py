@@ -25,6 +25,7 @@ import subprocess
 from pathlib import Path
 
 from . import HARNESS_VERSION, evidence_store as es, matrix as mx, runner
+from .integrity import read_text_bytes
 
 SCHEMA = "sky130-usb2-phy.sim.mismatch/1"
 EVIDENCE_SCHEMA = "sky130-usb2-phy.sim.mismatch-evidence/1"
@@ -218,13 +219,19 @@ def pdk_problems(stem: str, ex: dict, pdk: dict) -> list[str]:
     return out
 
 
-def _complete(report_path: Path) -> bool:
+def _every_sample_simulated(report: dict) -> bool:
     """Every sample of a klt report simulated (none errored, lost or interrupted)."""
+    corners = report.get("corners") or []
+    return bool(corners) and all(c.get("status") in ("pass", "fail") for c in corners)
+
+
+def _complete(report_path: Path) -> bool:
+    """`_every_sample_simulated` of the report file at `report_path`; one that cannot be read or
+    parsed is not complete."""
     try:
-        corners = json.loads(report_path.read_text()).get("corners") or []
+        return _every_sample_simulated(json.loads(report_path.read_text()))
     except (OSError, ValueError):
         return False
-    return bool(corners) and all(c.get("status") in ("pass", "fail") for c in corners)
 
 
 def _git(*args: str) -> str:
@@ -340,12 +347,14 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
             problems.append(f"{c['stem']}: campaign did not complete: {json.dumps(r.get('error'))}")
             c["report"] = None
         else:
-            if not _complete(path):
+            raw = path.read_bytes()
+            doc = json.loads(read_text_bytes(raw))
+            if not _every_sample_simulated(doc):
                 problems.append(f"{c['stem']}: not every sample simulated (a lost, interrupted or errored "
                                 "sample); the report is kept as the evidence of that")
             c["report"] = path
-            (work / f"{c['stem']}.report.json").write_bytes(path.read_bytes())
-            c["exec_pdk"] = exec_pdk(json.loads(path.read_text()))
+            (work / f"{c['stem']}.report.json").write_bytes(raw)
+            c["exec_pdk"] = exec_pdk(doc)
             problems += pdk_problems(c["stem"], c["exec_pdk"], {"open_pdks_commit": env_info["open_pdks_commit"],
                                                                  "lib_sha256": env_info["lib_sha256"]})
     if problems:
