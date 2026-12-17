@@ -2891,7 +2891,7 @@ def _erc_lists(report: dict) -> tuple[list, list, list]:
     )
 
 
-def physical_eligibility_problem(meta: dict) -> str | None:
+def physical_eligibility_problem(meta: dict, missing_domains: list[str]) -> str | None:
     """Why this record cannot claim item-5 corner eligibility, or `None`.
 
     The one eligibility rule, shared by the lint and its tests: a constrained
@@ -2899,16 +2899,15 @@ def physical_eligibility_problem(meta: dict) -> str | None:
     unconstrained endpoint, and non-negative setup and hold WNS/TNS -- with
     the numbers taken from the record and required to equal the committed
     STA envelope by `check_physical`.
+
+    `missing_domains` is the clock audit's own result: the sorted declared
+    domains that `timing.coverage.clocks_applied` does not name, which
+    `check_physical` also reports as its finding. The verdict is read off
+    that list and never derives a second one (issue #818).
     """
     timing = meta.get("timing") or {}
     cov = timing.get("coverage") or {}
     cc = cov.get("constraint_completeness") or {}
-    applied = {
-        c.get("port")
-        for c in (cov.get("clocks_applied") or [])
-        if isinstance(c, dict) and isinstance(c.get("port"), str)
-    }
-    missing_domains = sorted(set(PHYSICAL_CLOCK_DOMAINS) - applied)
     wns, tns = timing.get("worst_slack_ns"), timing.get("total_negative_slack_ns")
     hw, ht = timing.get("worst_hold_slack_ns"), timing.get("total_negative_hold_slack_ns")
     hold_ok = hold_slack_ok(hw, ht)
@@ -3126,7 +3125,7 @@ def check_physical(
             f"{name}: timing.hold_verdict is 'fail' but hold WNS {hw} ns and TNS {ht} ns are "
             "non-negative -- state the real verdict",
         )
-    problem = physical_eligibility_problem(meta)
+    problem = physical_eligibility_problem(meta, undeclared)
     if cov.get("corner_eligible") is True and problem:
         findings.add(
             tag,
