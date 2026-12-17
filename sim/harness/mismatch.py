@@ -25,7 +25,6 @@ import subprocess
 from pathlib import Path
 
 from . import HARNESS_VERSION, evidence_store as es, matrix as mx, runner
-from .integrity import sha256_bytes, sha256_file
 
 SCHEMA = "sky130-usb2-phy.sim.mismatch/1"
 EVIDENCE_SCHEMA = "sky130-usb2-phy.sim.mismatch-evidence/1"
@@ -438,18 +437,11 @@ def _grade_and_record(spec, exp_dir, work, rid, now, klt, env_info, campaigns, p
         # the corners this record covers (a subset of the frozen mc.json's when the run was
         # scoped with --corner); mismatch_lint derives campaign/yield completeness from it
         "corners": covered, "campaigns": camp_rows, "yields": yields,
-        "files": {n: sha256_bytes(d) for n, d in sorted(files.items())},
     }
-    mbytes = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()
-    files["evidence.json"] = mbytes
-    stage = runner.WORK_DIR / ".stage" / exp_dir.name / rid
-    staged = es.stage_bytes(stage, files)
-    rows = es.store_files(exp_dir.name, rid, {f"{exp_dir.name}/{rid}/{n}": p for n, p in staged.items()},
-                          stage.parent / f"{rid}.manifest.json")
-    msha = sha256_file(es.manifest_path(exp_dir.name, rid))
+    bench = exp_dir.name
+    esha, msha, rows = es.store_run(bench, rid, runner.WORK_DIR / ".stage" / bench / rid, files, manifest)
     rec.parent.mkdir(parents=True, exist_ok=True)
-    rec.write_text(render_record(spec, rid, manifest, sha256_bytes(mbytes), supersedes,
-                                 stored=(msha, rows)))
+    rec.write_text(render_record(spec, rid, manifest, esha, supersedes, stored=(msha, rows)))
     print(f"record: {rec}")
     return 0 if status == "PASS" else 1
 
