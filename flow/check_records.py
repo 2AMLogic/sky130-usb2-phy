@@ -3289,7 +3289,9 @@ def check_postlayout(
     for a superseded record, which freshness skips, from the one read the
     coverage guard below takes its digest from (issue #716). Only a netlist
     no hash check read -- a standing record that does not cite it -- is read
-    from disk. Beyond that it refuses:
+    from disk, and only an input the coverage still has to read is looked
+    for there: one whose bytes were retained is not asked of the filesystem
+    again (issue #813). Beyond that it refuses:
 
     - a record that declines the design claim, names another top, or hashes a
       GDS, DEF or as-built netlist that is not what the `physical` record it
@@ -3606,7 +3608,15 @@ def check_postlayout(
     netlist_rel = PHYSICAL_LAYOUT_COPIES[2]
     netlist_path = REPO_ROOT / netlist_rel
     sdf_path = REPO_ROOT / sdf_rel
-    if not (netlist_path.is_file() and sdf_path.is_file()):
+    # Only an input the coverage still has to read is looked for on disk --
+    # always a superseded record's netlist, whose pinned read is its own
+    # (issue #716); one whose bytes a hash check retained is not (issue #813).
+    from_disk = [
+        path
+        for rel, path in ((netlist_rel, netlist_path), (sdf_rel, sdf_path))
+        if rel not in kept or (is_superseded and rel == netlist_rel)
+    ]
+    if not all(path.is_file() for path in from_disk):
         findings.add(tag, f"{name}: cannot re-derive clock_domain_coverage -- {netlist_rel} or {sdf_rel} is missing")
     elif sdf_rel not in replaced and (
         not is_superseded

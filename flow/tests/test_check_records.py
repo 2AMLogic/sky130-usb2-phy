@@ -5302,6 +5302,50 @@ def test_postlayout_coverage_falls_back_to_the_netlist_when_freshness_retained_n
     assert [f for f in reported if "clock_domain_coverage" in f[1]] == expected, reported
 
 
+@pytest.mark.parametrize(
+    ("rel", "reads"),
+    [
+        (ASBUILT_NETLIST, {"freshness": 1, "postlayout": 0}),
+        (check_records.POSTLAYOUT_LAYOUT_OUTPUTS[1], {"freshness": 0, "postlayout": 1}),
+    ],
+    ids=["netlist", "sdf"],
+)
+def test_postlayout_coverage_needs_neither_input_on_disk_once_it_has_their_bytes(
+    postlayout_sandbox: Path, monkeypatch: pytest.MonkeyPatch, rel: str, reads: dict[str, int]
+):
+    """An input deleted between its digest and the coverage pass is not missing.
+
+    The bytes the freshness or the artifact digest was taken from are the
+    ones the coverage decodes, so the coverage asks the filesystem for
+    neither input again (issue #813). The input is gone from the filesystem's
+    point of view from the lint's first open of it for this record on -- the
+    open handle still reads the bytes, as with a file unlinked after its
+    open. The record claims a coverage the committed files do not give, and
+    the lint reports that against the retained bytes rather than a coverage
+    it cannot re-derive.
+    """
+    current, meta = current_postlayout_record()
+    path = postlayout_sandbox / "utmi-top" / "records" / current.name
+    target = check_records.REPO_ROOT / rel
+    coverage = meta["stages"]["functional_verification"]["clock_domain_coverage"]
+    expected = coverage_disagreements(path, ZERO_COVERAGE, dict(coverage))
+    coverage.update(ZERO_COVERAGE)
+    opens = opens_for_record(monkeypatch, path, target)
+    real_exists, real_is_file = Path.exists, Path.is_file
+
+    def gone(self: Path) -> bool:
+        return self == target and sum(opens.values()) > 0
+
+    monkeypatch.setattr(Path, "exists", lambda self: False if gone(self) else real_exists(self))
+    monkeypatch.setattr(Path, "is_file", lambda self: False if gone(self) else real_is_file(self))
+
+    _, findings = edit_and_lint(postlayout_sandbox, path, meta)
+
+    assert opens == reads, f"the lint opened {rel} {opens}"
+    reported = findings_about(findings, path)
+    assert [f for f in reported if "clock_domain_coverage" in f[1]] == expected, reported
+
+
 def test_physical_falsely_passing_unconstrained_timing_fails(phys_sandbox: Path):
     def fake_pass(meta: dict):
         meta["timing"]["worst_slack_ns"] = 1e39
