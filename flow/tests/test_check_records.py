@@ -4101,6 +4101,312 @@ def test_a_digital_check_called_on_its_own_lists_the_rtl_sources_for_itself(
 
 
 # --------------------------------------------------------------------------
+# Rule 4 -- each RTL source is hashed once per lint (issue #829)
+#
+# The digital records cite every `rtl/usb_*.v` source in `provenance.inputs`.
+# Rule 4 used to open and hash each cited source again for every standing
+# record, so a source edited while the lint ran was judged against one
+# content by the first record citing it and another by the next. The
+# invocation's inventory now reads each cited source once and rule 4 compares
+# every citation against that read, as it does the PDK pin file's, the flow
+# documents' and the request templates' reads.
+# --------------------------------------------------------------------------
+HASHED_SOURCE = "rtl/usb_utmi_top.v"
+EDITED_DIGEST = "sha256:" + "0" * 64
+
+
+def count_file_hashes(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
+    """Wrap the file hasher so a test sees every path the lint hashes."""
+    real = check_records.sha256_file
+    hashes: list[Path] = []
+
+    def counting(path: Path):
+        hashes.append(path)
+        return real(path)
+
+    monkeypatch.setattr(check_records, "sha256_file", counting)
+    return hashes
+
+
+def serve_rtl_source_bytes(
+    monkeypatch: pytest.MonkeyPatch, rel: str, served: dict[str, str | None]
+) -> list[str | None]:
+    """Make every read of `rel` see `served["now"]`; return what each read saw.
+
+    A read is the lint asking whether the file is there and finding it gone,
+    or asking and then hashing it; what each read saw is appended to the
+    returned list, so a test can assert how many there were. `None` in
+    `served["now"]` is a file that is gone: the path does not exist, and
+    hashing it fails as the real one would. If provided,
+    `served["after_first"]` is what the file holds from its second read on.
+    Changing `served["now"]` between two lints gives each lint its own file.
+    """
+    target = check_records.REPO_ROOT / rel
+    real_hash, real_exists = check_records.sha256_file, Path.exists
+    observations: list[str | None] = []
+
+    def read() -> str | None:
+        now = served["now"]
+        observations.append(now)
+        if len(observations) == 1 and "after_first" in served:
+            served["now"] = served["after_first"]
+        return now
+
+    def serving_hash(path: Path):
+        if path != target:
+            return real_hash(path)
+        digest = read()
+        if digest is None:
+            raise FileNotFoundError(f"{target} is gone")
+        return digest
+
+    def serving_exists(self: Path, *args, **kwargs):
+        if self != target:
+            return real_exists(self, *args, **kwargs)
+        if served["now"] is None:
+            read()
+            return False
+        return True
+
+    monkeypatch.setattr(check_records, "sha256_file", serving_hash)
+    monkeypatch.setattr(Path, "exists", serving_exists)
+    return observations
+
+
+def records_citing_in(records_dir: Path, rel: str, standing: bool) -> list[Path]:
+    """The records under `records_dir` citing `rel` that stand, or that are superseded."""
+    paths = sorted(records_dir.glob("*.md"))
+    superseded = check_records.superseded_record_ids([read_meta(p) for p in paths])
+    return [
+        p
+        for p in paths
+        if (p.stem not in superseded) == standing
+        and any(
+            isinstance(e, dict) and e.get("path") == rel
+            for e in read_meta(p)["provenance"]["inputs"]
+        )
+    ]
+
+
+def committed_source_digest() -> str:
+    return sha256_bytes((check_records.REPO_ROOT / HASHED_SOURCE).read_bytes())
+
+
+def test_each_rtl_source_is_hashed_once_per_lint(monkeypatch: pytest.MonkeyPatch):
+    """Rule 4 hashes each `rtl/usb_*.v` source once, however many records cite it.
+
+    Every standing digital record cites every source, so hashed per citation
+    a source cost one read per such record: on the committed evidence of the
+    issue, seven reads of each of the twelve sources, 84 per lint.
+    """
+    sources = check_records.RtlSourceInventory().sources
+    citations = [name for source in sources for name in records_citing(FLOW_DIR, source)]
+    assert len(citations) > len(sources), (
+        "fixture: the standing records must cite the sources more than once"
+    )
+    hashes = count_file_hashes(monkeypatch)
+
+    code, findings = run_lint(FLOW_DIR)
+
+    assert code == 0, findings.items
+    wanted = [check_records.REPO_ROOT / source for source in sources]
+    assert sorted(path for path in hashes if path in wanted) == sorted(wanted), hashes
+
+
+@pytest.mark.parametrize("state", ["changed", "gone", "removed-after-its-read"])
+def test_one_read_of_an_rtl_source_judges_every_citation(
+    monkeypatch: pytest.MonkeyPatch, state: str
+):
+    """One read of `rtl/usb_utmi_top.v` serves rule 4 for every record citing it.
+
+    The one read sees the source changed or gone; what any later read would
+    find -- the committed source, or no file at all -- is what the file holds
+    from its second read on. A rule 4 that hashed for itself would find every
+    pin intact, or report a different loss, from the second record on: each
+    is flagged only because its own citation is compared against the first
+    read, and each by its own finding. A superseded record keeps its
+    freshness exemption.
+    """
+    served = {
+        "now": None if state == "gone" else EDITED_DIGEST,
+        "after_first": None if state == "removed-after-its-read" else committed_source_digest(),
+    }
+    citations = records_citing(FLOW_DIR, HASHED_SOURCE)
+    assert len(citations) > 1, "fixture: several standing records must cite the source"
+    first = served["now"]
+    observations = serve_rtl_source_bytes(monkeypatch, HASHED_SOURCE, served)
+
+    code, findings = run_lint(FLOW_DIR)
+
+    assert code == 1
+    assert observations == [first], f"the lint read the source {len(observations)} time(s)"
+    stale = findings_msg(findings, "freshness")
+    assert sorted(m.split(":")[0] for m in stale) == sorted(citations), stale
+    for message in stale:
+        if first is None:
+            assert f"provenance input {HASHED_SOURCE} no longer exists -- " in message
+            continue
+        assert (
+            f"provenance input {HASHED_SOURCE} has changed since this record was written (recorded "
+            in message
+        )
+        assert f", now {first}){STALE_TAIL}" in message
+    assert len(findings.items) == len(stale), findings.items
+
+
+def test_each_lint_reads_the_rtl_sources_for_itself(monkeypatch: pytest.MonkeyPatch):
+    """The digests live one lint: the next lint in the same process reads again.
+
+    A source is edited between two lints. The first read the committed bytes
+    and was clean; the second must judge every citation by the source as it
+    reads it now. Nothing may survive on the module between `main` calls, or
+    one lint's digests would go on vouching for every later one.
+    """
+    citations = records_citing(FLOW_DIR, HASHED_SOURCE)
+    committed = committed_source_digest()
+    served = {"now": committed}
+    observations = serve_rtl_source_bytes(monkeypatch, HASHED_SOURCE, served)
+
+    assert run_lint(FLOW_DIR)[0] == 0
+    served["now"] = EDITED_DIGEST
+    code, findings = run_lint(FLOW_DIR)
+
+    assert code == 1
+    stale = findings_msg(findings, "freshness")
+    assert sorted(m.split(":")[0] for m in stale) == sorted(citations)
+    assert all(f", now {EDITED_DIGEST}){STALE_TAIL}" in m for m in stale), stale
+    assert len(findings.items) == len(stale), findings.items
+    assert observations == [committed, EDITED_DIGEST]
+
+
+def test_a_shared_source_digest_is_not_a_shared_verdict(postlayout_sandbox: Path):
+    """Each citation is compared against its own record's pin.
+
+    The source is untouched, so a record whose pin still matches it stays
+    clean whatever has happened to another record's: corrupting one pin fails
+    that record alone, whichever record it is. One read of the source is not
+    one verdict for all.
+    """
+    records = postlayout_sandbox / "utmi-top" / "records"
+    citing = records_citing_in(records, HASHED_SOURCE, standing=True)
+    assert len(citing) > 1, "fixture: several standing records must cite the source"
+    now = committed_source_digest()
+    flagged: set[str] = set()
+
+    for record in citing:
+        meta = read_meta(record)
+        pin = next(e for e in meta["provenance"]["inputs"] if e["path"] == HASHED_SOURCE)
+        pin["content_hash"] = EDITED_DIGEST
+        code, findings = edit_and_lint(postlayout_sandbox, record, meta)
+        flagged.add(record.name)
+
+        assert code == 1
+        assert sorted(m.split(":")[0] for m in findings_msg(findings, "freshness")) == sorted(
+            flagged
+        ), record.name
+        assert (
+            "freshness",
+            f"{record.name}: provenance input {HASHED_SOURCE} has changed since this record was "
+            f"written (recorded {EDITED_DIGEST}, now {now}){STALE_TAIL}",
+        ) in findings.items, (record.name, findings.items)
+        assert len(findings.items) == len(flagged), (record.name, findings.items)
+
+
+def test_a_superseded_records_citations_neither_read_nor_stock_a_source(
+    postlayout_sandbox: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A superseded record returns before any read; the first standing citation reads.
+
+    The same inventory is handed a superseded record's citations and then a
+    standing record's. The first leaves it empty -- a superseded record is
+    exempt from freshness, so nothing may be read on its account -- and the
+    standing record's citations are each served by one read.
+    """
+    records = postlayout_sandbox / "utmi-top" / "records"
+    retired = records_citing_in(records, HASHED_SOURCE, standing=False)
+    standing = records_citing_in(records, HASHED_SOURCE, standing=True)
+    assert retired and len(standing) > 1, "fixture: both kinds of record must cite the source"
+    superseded = check_records.superseded_record_ids([read_meta(p) for p in records.glob("*.md")])
+    inventory = check_records.RtlSourceInventory()
+    hashes = count_file_hashes(monkeypatch)
+    findings = check_records.Findings()
+
+    check_records.check_freshness(
+        read_meta(retired[0]), retired[0], findings, superseded, rtl_sources=inventory
+    )
+
+    assert findings.items == [] and hashes == [], (findings.items, hashes)
+
+    check_records.check_freshness(
+        read_meta(standing[0]), standing[0], findings, superseded, rtl_sources=inventory
+    )
+
+    assert findings.items == [], findings.items
+    wanted = [check_records.REPO_ROOT / source for source in inventory.sources]
+    assert sorted(path for path in hashes if path in wanted) == sorted(wanted), hashes
+
+
+def test_rule_4_called_on_its_own_reads_each_cited_source_once_per_call(
+    postlayout_sandbox: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """The inventory is optional to rule 4, as the pin snapshot is: each call reads for itself.
+
+    A record citing one source twice, under two spellings, is served by a
+    single read; a second call, with no inventory handed to it, reads the
+    source again rather than trust the first call's.
+    """
+    records = postlayout_sandbox / "utmi-top" / "records"
+    record = records_citing_in(records, HASHED_SOURCE, standing=True)[0]
+    meta = read_meta(record)
+    pin = next(e for e in meta["provenance"]["inputs"] if e["path"] == HASHED_SOURCE)
+    meta["provenance"]["inputs"].append(
+        {"path": f"rtl//{Path(HASHED_SOURCE).name}", "content_hash": pin["content_hash"]}
+    )
+    hashes = count_file_hashes(monkeypatch)
+    findings = check_records.Findings()
+    source = check_records.REPO_ROOT / HASHED_SOURCE
+
+    check_records.check_freshness(meta, record, findings, superseded=set())
+    first_call = sorted(hashes)
+    check_records.check_freshness(meta, record, findings, superseded=set())
+
+    assert findings.items == [], findings.items
+    assert first_call.count(source) == 1, first_call
+    assert sorted(hashes).count(source) == 2, hashes
+
+
+def test_freshness_matches_rtl_citations_by_path_shape(monkeypatch: pytest.MonkeyPatch):
+    """The observation follows the `rtl/usb_*.v` shape, not the directory listing.
+
+    Every spelling of a source is answered from its one read, and a source
+    no listing could carry -- one that is not in the tree -- is observed
+    missing rather than left to a live hash. A file that merely shares the
+    name under another path is not an RTL source by this rule and is not
+    answered. The listing is never asked for any of it.
+    """
+    inventory = check_records.RtlSourceInventory()
+    globs = serve_rtl_sources(monkeypatch, {"now": committed_rtl_sources()})
+    hashes = count_file_hashes(monkeypatch)
+    source = check_records.REPO_ROOT / HASHED_SOURCE
+    spellings = (HASHED_SOURCE, f"rtl//{Path(HASHED_SOURCE).name}", f"./{HASHED_SOURCE}")
+    absent = "rtl/usb_not_in_the_tree.v"
+    elsewhere = (
+        "design/netlist/" + Path(HASHED_SOURCE).name,
+        "rtl/utmi_stub.v",
+        str(source),
+    )
+    citations = {*spellings, absent, *elsewhere}
+
+    observed = inventory.observed(citations)
+    asked_again = inventory.observed(citations)
+
+    assert globs == []
+    assert hashes == [source]
+    assert observed == {rel: committed_source_digest() for rel in spellings} | {absent: None}
+    assert asked_again == observed
+
+
+# --------------------------------------------------------------------------
 # Rule 8f -- a superseding record must disclose a netlist-hash delta
 #
 # `lint_experiment` pairs each record with its `supersedes` target and, when
