@@ -13,6 +13,14 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-17
 
+- **PR #833**: fix: hash each cited RTL source once per flow lint
+- **Issue #829** (closed): Reuse RTL source digests across flow record freshness checks
+- **PR #832**: perf: hash the shared UTMI SPEF once per flow lint
+- **Issue #828** (closed): Hash the shared UTMI SPEF once per flow lint scan
+- **PR #831**: refactor: share citation row validation for analog signoff
+- **Issue #830** (closed): Share the citation row-scope check for analog signoff items 5 and 6
+- **PR #826**: fix: publish the validated UTMI DRC invocation
+- **Issue #824** (closed): Publish the DRC invocation the UTMI record writer validated
 - **PR #816**: fix: stop flow lint on the record scan's own missing-dir result
 - **Issue #812** (closed): Use the experiment scan result to stop flow lint on missing records
 - **PR #817**: fix: skip the disk probe for retained post-layout coverage inputs
