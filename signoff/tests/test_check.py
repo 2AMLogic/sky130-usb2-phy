@@ -3735,32 +3735,25 @@ def test_an_item7_bad_pin_is_diagnosed_without_reopening_the_report(tree, monkey
     assert opened == [root / rel]
 
 
-def test_an_item7_bad_pin_is_diagnosed_against_the_report_the_loader_verified(tree, capsys):
-    """The loader finds a record's report by its filename, so the file it
-    verified need not sit at the cited path: the diagnostic names the verified
-    file's own sha256, never a fresh hash of whatever the cited path holds."""
+def test_item7_rejects_a_first_report_row_at_another_path(tree, monkeypatch, capsys):
+    """Even a byte-identical report from another run cannot stand in for the citation."""
     check, root = tree
-    rel = _item7_envelope_rel(check, root)
+    manifest = manifest_for(check)
+    rel = manifest["evidence"][check.ITEM7_DIGITAL_KEY]["file"]
     record = root / check.ITEM7_RECORDS / f"{Path(rel).parent.name}.md"
     meta = check._record_meta(record)
-    moved = f"{check.DIGITAL_DIR}/20000101-000000-0000000-{check.ITEM7_NOMINAL_CORNER}/{check.ITEM7_ENVELOPE}"
-    (root / moved).parent.mkdir(parents=True)
-    (root / moved).write_text(json.dumps(json.loads((root / rel).read_text()), indent=2))
-    assert check.sha256_file(root / moved) != check.sha256_file(root / rel)
-    meta["provenance"]["artifacts"].insert(0, {"path": moved, "content_hash": check.sha256_file(root / moved)})
-    text = record.read_text()
-    start = text.index("<!-- record-meta") + len("<!-- record-meta")
-    end = text.index("-->", start)
-    record.write_text(text[:start] + "\n" + json.dumps(meta, indent=2) + "\n" + text[end:])
-    assert check._item7_artifact(check._record_meta(record), check.ITEM7_ENVELOPE, [])["path"] == moved
-    manifest = manifest_for(check)
-    manifest["evidence"][check.ITEM7_DIGITAL_KEY]["content_hash"] = check.sha256_file(root / moved)
-    (root / "signoff" / "block-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
-    capsys.readouterr()
-    assert not check.check_item7_digital(manifest_for(check))
+    other = f"{check.DIGITAL_DIR}/other-run/{check.ITEM7_ENVELOPE}"
+    shutil.copyfile(root / rel, _mk(root / other))
+    meta["provenance"]["artifacts"].insert(
+        0, {"path": other, "content_hash": check.sha256_file(root / other)}
+    )
+    _write_record(record, meta)
+
+    opened = _track_opens(monkeypatch, {root / rel, root / other})
+    assert not check.check_item7_digital(manifest)
     err = capsys.readouterr().err
-    assert "the grader compares the recorded design-sources digest" in err
-    assert "(the report file's own sha256)" in err
+    assert f"the record lists {other} but the manifest cites {rel}" in err
+    assert opened == []
 
 
 @pytest.mark.parametrize(

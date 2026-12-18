@@ -1506,21 +1506,22 @@ def _item7_artifact(meta: dict, name: str, bad: list) -> dict | None:
     return None
 
 
-def _item7_envelope(root: Path, meta: dict, name: str, bad: list) -> tuple[dict, str] | None:
+def _item7_envelope(
+    root: Path, meta: dict, name: str, bad: list, *, cited_path: str | None = None
+) -> tuple[dict, str] | None:
     """Load a committed envelope the record lists, verified byte-identical to its listing.
 
-    The path and the expected digest come off the one artifact row the record
-    lists first for `name`. The file is read once: its sha256 is compared to
-    the record's digest and the same bytes are decoded afterwards, so the
-    report data the gate judges is the bytes the record binds, never whatever
-    a second open returns. The decoded envelope comes back with that
-    verified sha256, so a caller that must speak of the file's own digest
-    reuses this read rather than reopening.
+    The first artifact row for `name` supplies the expected digest and must
+    name the cited path when one is provided. Hash and decode the same bytes
+    so the caller receives both the verified envelope and its file digest.
     """
     row = _item7_artifact(meta, name, bad)
     if row is None:
         return None
-    rel = str(row["path"])
+    rel = row["path"] if cited_path is None else cited_path
+    if row["path"] != rel:
+        bad.append(f"the record lists {row['path']} but the manifest cites {rel}")
+        return None
     path = root / rel
     if not path.is_file():
         bad.append(f"{rel} is missing")
@@ -1595,7 +1596,7 @@ def check_item7_digital(
             f"{ITEM7_RECORD_KIND} record {latest}); cited {cited['file']}\n{refresh}"
         )
         return False
-    loaded = _item7_envelope(root, meta, ITEM7_ENVELOPE, bad)
+    loaded = _item7_envelope(root, meta, ITEM7_ENVELOPE, bad, cited_path=cited["file"])
     if loaded is None:
         for message in bad:
             fail(f"{ITEM7_DIGITAL_KEY}: {message}")
