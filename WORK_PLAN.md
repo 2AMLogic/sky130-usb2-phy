@@ -6,7 +6,7 @@ machine-generated and is overwritten wholesale on each update; nothing
 outside the markers is touched by automation.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-18T19:59:26Z (snapshot; compare against live labels)_
+_Generated: 2026-12-18T22:27:59Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -63,13 +63,10 @@ Issues carrying `loom:curated`.
 - **#394**: Merge queue: add the merge_group trigger and adapt the PR-metadata gates *(curated)* *(held)*
 - **#404**: T1 item 7 (analog): klt pex report for the differential_driver leaf, then cite all five leaf reports as 7.analog *(curated)* *(held)*
 - **#557**: Real UTMI top: close the ss_n40C_1v60 hold violation (and give clk_utmi a P&R clock tree) *(curated)* *(held)*
-- **#673**: Use the Links citation once when linting stored corner records *(curated)* *(held)*
 
 ## Proposed (Architect / Hermit)
 
-- **#673**: Use the Links citation once when linting stored corner records *(hermit)* *(held)*
-- **#807**: Bind digital item 7 verification to the report the manifest cites *(hermit)* *(held)*
-- **#815**: Install the signoff CI grader from the recorded toolchain pin *(hermit)* *(held)*
+_None._
 
 ## Epics
 
@@ -87,7 +84,7 @@ Issues carrying `loom:curated`.
 | Held, no other bucket | 3 |
 | PRs awaiting review | 0 |
 | Approved PRs awaiting merge | 0 |
-| Curated | 4 |
-| Architect / Hermit proposals | 3 |
+| Curated | 3 |
+| Architect / Hermit proposals | 0 |
 | Active epics | 1 |
 <!-- guide:plan-body:end -->
