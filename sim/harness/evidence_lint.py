@@ -279,10 +279,13 @@ def lint_experiment(exp_dir: Path, read_pins: Callable[[], dict] | None = None) 
         if not (exp_dir / "netlist-snapshots" / f"{rid}.spice").is_file():
             problems.append(f"{rid}: netlist-snapshots/{rid}.spice missing")
         cdir = exp_dir / "corners" / rid
-        if MANIFEST_CITE_RE.search(fields.get("Links", "")):
-            # bytes live in the artifact store: the raw envelope cannot be re-derived here
-            # (klt artifact get/verify does that); check the citation and that no copy is committed
-            problems += check_stored_summary(text, rid, exp_dir.parent.parent)
+        cite = manifest_cite(fields.get("Links", ""))
+        if cite is not None:
+            # Other fields can cite related runs. Links identifies this record's stored evidence.
+            data, errs = load_cited_manifest(cite, rid, exp_dir.parent.parent)
+            problems += errs
+            if data is not None:
+                problems += check_stored_table(text, rid, data)
             if cdir.exists():
                 problems.append(f"{rid}: corners/{rid}/ is committed but the record cites stored evidence")
             continue
