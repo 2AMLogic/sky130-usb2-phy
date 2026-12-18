@@ -179,13 +179,32 @@ jobs:
         with:
           python-version: "3.12"
 
-      # Keep this pin in sync with signoff/toolchain.json and
-      # signoff/check.py's GRADER_* constants: the committed report is only
-      # byte-comparable when graded with the released registry wheel it was
-      # committed from (same-version git snapshots have been observed to
-      # grade differently -- klayout-tools#2216).
+      # The grader version is read, not spelled: the requirement pip installs
+      # is built from klt.package_version in signoff/toolchain.json, so a
+      # re-pin edits the pin file and signoff/check.py's GRADER_* constants,
+      # not this workflow. A missing or malformed pin fails the step before
+      # pip runs. What it installs is still held to the released registry
+      # wheel the committed report was graded with (same-version git
+      # snapshots grade differently -- klayout-tools#2216) by the version log
+      # below and by signoff/check.py.
       - name: Install the pinned grading klt (klayout-tools)
-        run: python3 -m pip install klayout-tools==0.10.0
+        run: |
+          requirement="$(python3 - <<'PY'
+          import json, re, sys
+          try:
+              with open("signoff/toolchain.json", encoding="utf-8") as handle:
+                  version = json.load(handle)["klt"]["package_version"]
+          except (OSError, ValueError, KeyError, TypeError) as exc:
+              sys.exit(f"signoff/toolchain.json: unreadable klt.package_version ({exc})")
+          if not isinstance(version, str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)*", version):
+              sys.exit(
+                  "signoff/toolchain.json: klt.package_version is not a release "
+                  f"version: {version!r}"
+              )
+          print(f"klayout-tools=={version}")
+          PY
+          )"
+          python3 -m pip install "$requirement"
 
       - name: Confirm the grading build is the pinned release
         run: klt version --format json

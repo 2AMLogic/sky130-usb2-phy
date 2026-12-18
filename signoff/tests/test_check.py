@@ -5002,3 +5002,173 @@ def test_the_gate_names_each_projected_field_the_grader_moved(
     assert _named_fields(captured) == {
         field: (repr(committed[field]), repr(graded[field])) for field in fields
     }
+
+
+# --- the signoff job installs the grader its pin records (issue #815) ---
+#
+# The `signoff` job of .github/workflows/ci.yml names no grader version of
+# its own: its install step builds the pip requirement from
+# `klt.package_version` in signoff/toolchain.json, and a missing or
+# malformed pin stops the step before pip runs. The workflow is an item-10
+# inventory member, so these tests run the step's script as the committed
+# workflow spells it -- read from the file, never a copy kept beside it --
+# the way GitHub Actions runs a `run:` step, with `python3 -m pip` recorded
+# rather than run.
+
+WORKFLOW = REAL_ROOT / ".github" / "workflows" / "ci.yml"
+INSTALL_STEP = "Install the pinned grading klt (klayout-tools)"
+PIN_FILE = "signoff/toolchain.json"
+
+
+def _workflow_steps() -> dict[str, dict[str, list[str]]]:
+    """Each job's steps as name -> the step's own lines, with the step's
+    eight-space indentation removed. Reads the layout this workflow is
+    written in -- a job key at two spaces, a step's `- name:` at six, its
+    keys at eight -- and nothing else: a step written any other way is not
+    found, and the tests below fail on that rather than guess."""
+    jobs: dict[str, dict[str, list[str]]] = {}
+    job = step = None
+    for line in WORKFLOW.read_text().splitlines():
+        if re.match(r"  \S+:$", line):
+            job = line.strip().removesuffix(":")
+            jobs[job] = {}
+            step = None
+        elif line.startswith("      - name: "):
+            step = line.removeprefix("      - name: ")
+            jobs[job][step] = []
+        elif step is not None and line.startswith("        "):
+            jobs[job][step].append(line[8:])
+        elif line.strip():
+            step = None
+    return jobs
+
+
+def _run_script(lines: list[str]) -> str | None:
+    """A step's `run` script from its lines: the command of a one-line
+    `run:`, the text of a `run: |` block, or None for a step without one."""
+    for index, line in enumerate(lines):
+        if line == "run: |":
+            return "\n".join(inner[2:] for inner in lines[index + 1 :]) + "\n"
+        if line.startswith("run: "):
+            return line.removeprefix("run: ")
+    return None
+
+
+def _signoff_run_scripts() -> dict[str, str | None]:
+    """The signoff job's steps as name -> `run` script."""
+    steps = _workflow_steps().get("signoff")
+    assert steps is not None, "the signoff job"
+    return {name: _run_script(lines) for name, lines in steps.items()}
+
+
+def _run_install_step(
+    root: Path, tmp_path: Path
+) -> tuple[subprocess.CompletedProcess, list[list[str]]]:
+    """Run the install step's script as GitHub Actions runs a `run:` step:
+    `bash --noprofile --norc -eo pipefail` on a script file, from ``root``.
+    A ``python3`` first on PATH records every ``python3 -m`` call to a log
+    and exits 0, and hands anything else to the real interpreter, so the
+    pin reader runs for real and nothing is installed. Returns the process
+    and the recorded ``python3 -m`` argv lists."""
+    bindir = _mk(tmp_path / "stub" / "python3").parent
+    log = bindir / "python3-m.log"
+    stub = _mk(bindir / "python3")
+    stub.write_text(
+        "#!/bin/sh\n"
+        f'if [ "$1" = "-m" ]; then printf "%s\\n" "$*" >> "{log}"; exit 0; fi\n'
+        f'exec "{sys.executable}" "$@"\n'
+    )
+    stub.chmod(0o755)
+    script = tmp_path / "install-step.sh"
+    script.write_text(_signoff_run_scripts()[INSTALL_STEP])
+    proc = subprocess.run(
+        ["bash", "--noprofile", "--norc", "-eo", "pipefail", str(script)],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        env=dict(os.environ, PATH=f"{bindir}{os.pathsep}{os.environ.get('PATH', '')}"),
+    )
+    calls = [line.split() for line in log.read_text().splitlines()] if log.is_file() else []
+    return proc, calls
+
+
+def _pin_document(klt: object = {"package_version": "0.10.0"}) -> bytes:
+    """A pin file whose `klt` node is ``klt``, as UTF-8 bytes."""
+    return json.dumps({"schema_version": 1, "klt": klt}).encode("utf-8")
+
+
+def test_the_signoff_job_installs_the_grader_its_pin_records(tmp_path):
+    """Against the committed pin, the install step hands pip exactly one
+    requirement: `klayout-tools==` plus `klt.package_version`, the
+    requirement the workflow used to spell as a literal of its own, and the
+    version signoff/check.py pins. No step of the job spells a
+    `klayout-tools==<version>` literal, so the pin file is the job's only
+    source of the grader version and a re-pin edits the workflow not at
+    all."""
+    (tmp_path / "signoff").mkdir()
+    shutil.copy(REAL_ROOT / PIN_FILE, tmp_path / PIN_FILE)
+
+    proc, calls = _run_install_step(tmp_path, tmp_path)
+
+    assert proc.returncode == 0, proc.stderr
+    pin = json.loads((REAL_ROOT / PIN_FILE).read_text())["klt"]["package_version"]
+    assert calls == [["-m", "pip", "install", f"klayout-tools=={pin}"]]
+    assert pin == _load_check().GRADER_PACKAGE_VERSION
+    scripts = _signoff_run_scripts()
+    assert scripts[INSTALL_STEP] is not None
+    assert [
+        name
+        for name, script in scripts.items()
+        if script and re.search(r"klayout-tools==[0-9]", script)
+    ] == []
+
+
+@pytest.mark.parametrize(
+    "document",
+    [
+        pytest.param(None, id="missing"),
+        pytest.param(b"", id="empty"),
+        pytest.param(b'{"klt": ', id="truncated-json"),
+        pytest.param(b"\xef\xbb\xbf" + _pin_document(), id="utf8-bom"),
+        pytest.param(b"[]", id="not-an-object"),
+        pytest.param(b'{"schema_version": 1}', id="no-klt"),
+        pytest.param(_pin_document(klt=None), id="klt-null"),
+        pytest.param(_pin_document(klt=[]), id="klt-list"),
+        pytest.param(_pin_document(klt={}), id="no-package-version"),
+        pytest.param(_pin_document(klt={"package_version": None}), id="version-null"),
+        pytest.param(_pin_document(klt={"package_version": 0.1}), id="version-number"),
+        pytest.param(_pin_document(klt={"package_version": ["0.10.0"]}), id="version-list"),
+        pytest.param(_pin_document(klt={"package_version": ""}), id="version-empty"),
+        pytest.param(_pin_document(klt={"package_version": " 0.10.0"}), id="version-padded"),
+        pytest.param(_pin_document(klt={"package_version": "0.10.0\n"}), id="version-newline"),
+        pytest.param(_pin_document(klt={"package_version": "latest"}), id="version-word"),
+        pytest.param(_pin_document(klt={"package_version": "v0.10.0"}), id="version-git-tag"),
+        pytest.param(
+            _pin_document(klt={"package_version": "0.10.0 --index-url https://example.invalid"}),
+            id="version-carrying-a-pip-option",
+        ),
+        pytest.param(
+            _pin_document(klt={"package_version": "klayout-tools==0.10.0"}),
+            id="version-already-a-requirement",
+        ),
+    ],
+)
+def test_a_missing_or_malformed_pin_fails_the_install_step_before_pip(
+    tmp_path, document
+):
+    """With no readable `klt.package_version` -- the file absent, not JSON,
+    not an object, without the key, or holding anything but a plain dotted
+    release version -- the install step exits non-zero, names the pin file
+    on stderr and prints no requirement, and never reaches pip: the failed
+    read is the step's last command (errexit, the default for a `run:`
+    step), so nothing is installed from a pin nobody can read."""
+    pin = _mk(tmp_path / PIN_FILE)
+    if document is not None:
+        pin.write_bytes(document)
+
+    proc, calls = _run_install_step(tmp_path, tmp_path)
+
+    assert proc.returncode != 0
+    assert calls == []
+    assert PIN_FILE in proc.stderr
+    assert proc.stdout == ""

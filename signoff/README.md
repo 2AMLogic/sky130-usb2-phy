@@ -445,12 +445,15 @@ about neither of them:
   of `main()`) is **not** the instruction to follow on a shared worker —
   provision the throwaway venv above instead.
 
-**Where the pin lives: three files that move together.** A re-pin updates
-`signoff/toolchain.json`, the `GRADER_PACKAGE_VERSION`/`GRADER_GIT_TAG`
-constants in `signoff/check.py`, and the `pip install` in
-`.github/workflows/ci.yml`'s `signoff` job as one change —
-`check_toolchain_pin()` fails if the first two disagree, so half a re-pin is
-worse than none.
+**Where the pin lives: two files that move together.** A re-pin updates
+`signoff/toolchain.json` and the `GRADER_PACKAGE_VERSION`/`GRADER_GIT_TAG`
+constants in `signoff/check.py` as one change — `check_toolchain_pin()`
+fails if the two disagree, so half a re-pin is worse than none. The workflow
+is not a third: the `signoff` job's install step builds its pip requirement
+from `klt.package_version` in `signoff/toolchain.json` (issue #815), fails
+before pip runs when the pin is missing or malformed, and still hands the
+wheel it installs to `klt version --format json` and to the gate's
+release-identity check.
 
 The re-hash half of the gate needs no grader at all: `--pins-only` runs the
 ten stdlib re-hash checks with no `klt` on PATH — the cheap
