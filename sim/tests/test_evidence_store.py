@@ -389,6 +389,33 @@ def test_lint_flags_table_manifest_disagreement(stored):
     assert any("lacks manifest object" in p for p in lint.lint_all(sim))
 
 
+def test_stored_table_uses_the_links_manifest_with_an_earlier_citation(stored, monkeypatch):
+    sim, rec, links_path = stored
+    other = json.loads(links_path.read_text())
+    name = other["entries"][0]["name"]
+    other_name = f"{name}.other"
+    other["entries"][0]["name"] = other_name
+    other_path = links_path.with_name("other.manifest.json")
+    other_path.write_text(json.dumps(other))
+    other_rel = other_path.relative_to(sim.parent).as_posix()
+    citation = f"{other_rel} (manifest sha256 `{runner.sha256_file(other_path)}`)"
+    text = rec.read_text().replace("- **Claim**: ", f"- **Claim**: {citation}; ", 1)
+    assert text.index(citation) < text.index("- **Links**:")
+    rec.write_text(text)
+
+    opened = track_opens(monkeypatch, {links_path, other_path})
+    assert lint.lint_experiment(sim / "smoke-inverter") == []
+    assert opened == [links_path]
+
+    opened.clear()
+    rec.write_text(text.replace(f"| `{name}` |", f"| `{other_name}` |", 1))
+    assert lint.lint_experiment(sim / "smoke-inverter") == [
+        f"{rec.stem}: Stored evidence table lacks manifest object(s) {[name]}",
+        f"{rec.stem}: Stored evidence table lists object(s) not in the manifest {[other_name]}",
+    ]
+    assert opened == [links_path]
+
+
 def test_lint_rejects_committed_corners_next_to_a_stored_record(stored):
     sim, rec, mp = stored
     (sim / "smoke-inverter/corners" / rec.stem).mkdir(parents=True)
