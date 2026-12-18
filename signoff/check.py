@@ -199,7 +199,8 @@ ITEM2_RECORD_KIND = "physical"
 RAN_CLEAN = (0, 3)
 
 # The grading build identity, asserted two ways (see check 1 above). Keep in
-# sync with signoff/toolchain.json and the `signoff` CI job's pip pin.
+# sync with signoff/toolchain.json, the one place the `signoff` CI job reads
+# the grader version it installs from.
 GRADER_PACKAGE_VERSION = "0.10.0"
 GRADER_GIT_TAG = "v0.10.0"
 
@@ -235,8 +236,7 @@ def grader_identity_problem() -> str | None:
     if pinned != GRADER_PACKAGE_VERSION:
         return (
             f"signoff/toolchain.json pins klt {pinned!r} but check.py pins "
-            f"{GRADER_PACKAGE_VERSION!r} -- these pins must move together, "
-            "with the CI job's pip install"
+            f"{GRADER_PACKAGE_VERSION!r} -- these pins must move together"
         )
     if shutil.which("klt") is None:
         return (

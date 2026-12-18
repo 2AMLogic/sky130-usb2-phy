@@ -29,9 +29,10 @@ analog (five leaves) and digital (`usb_utmi_top`).
 Standing practices:
 
 - **Re-pin the grader to each klt release and regrade.** A release can change
-  how a row grades, so once [`signoff/toolchain.json`](../signoff/toolchain.json),
-  `signoff/check.py` and `.github/workflows/ci.yml` name one version, the
-  report is regenerated with it and read again.
+  how a row grades, so once [`signoff/toolchain.json`](../signoff/toolchain.json)
+  and `signoff/check.py` name one version, the report is regenerated with it
+  and read again. The `signoff` CI job installs whatever version the pin
+  records, so a re-pin does not edit the workflow.
 - **Cite the newest passing record.** Corner evidence is the limit-carrying
   `klt sim` envelope committed store-pinned under
   `signoff/evidence/item5-corner-envelopes/`; a row with no source block is
