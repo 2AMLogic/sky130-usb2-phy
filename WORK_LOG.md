@@ -11,6 +11,19 @@ by the Guide triage agent. Newest entries first.
 
 ## Entries
 
+### 2026-12-19
+
+- **Issue #731** (closed): Red main: main-red-fix #730 is still unclaimed
+
+### 2026-12-18
+
+- **PR #838**: ci: install the signoff grader from the recorded toolchain pin
+- **Issue #815** (closed): Install the signoff CI grader from the recorded toolchain pin
+- **PR #837**: fix: validate stored corner evidence against the Links manifest
+- **Issue #673** (closed): Use the Links citation once when linting stored corner records
+- **PR #836**: fix: verify the manifest-cited report for digital item 7
+- **Issue #807** (closed): Bind digital item 7 verification to the report the manifest cites
+
 ### 2026-12-17
 
 - **PR #833**: fix: hash each cited RTL source once per flow lint
