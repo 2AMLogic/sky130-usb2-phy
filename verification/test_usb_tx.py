@@ -20,16 +20,22 @@ issue #12 scope item 6), which is exactly `usbfs.timing.FS_BIT_PERIOD_NS`
 either side of the comparison.
 """
 
+import json
+from pathlib import Path
+
 import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import ClockCycles, NextTimeStep, ReadOnly, RisingEdge
 from cocotb.utils import get_sim_time
 
 from monitors import collect_tx_line_states
-from usbfs import packets, scenarios
-from usbfs.bits import bits_to_bytes
+from usbfs import packets, scenarios, stuffing
+from usbfs.bits import bits_to_bytes, bytes_to_bits
+from usbfs.linestate import LineState
 
 BIT_STB_PERIOD_CYCLES = 12  # 144 MHz / 12 = 12 MHz FS bit rate (issue scope item 6)
+
+GOLDEN = json.loads((Path(__file__).parent / "golden" / "vectors.json").read_text())
 
 # 144 MHz, expressed in whole picoseconds -- cocotb's `Clock` cannot
 # represent 1000/144 ns (6.944444... ns) exactly at the simulator's 1 ps
@@ -108,15 +114,21 @@ async def send_bytes(dut, data_bytes, capture_times=None):
     dut.TxValid.value = 0
 
 
-async def _run_scenario(dut, scenario):
+async def _run_bytes(dut, data_bytes):
+    """Reset, send `data_bytes` through the UTMI handshake, and return the
+    line states captured from SYNC through EOP."""
     _start_clock(dut)
     await reset(dut)
 
-    data_bytes = scenarios.byte_stream_for_scenario(scenario)
     send_task = cocotb.start_soon(send_bytes(dut, data_bytes))
     observed = await collect_tx_line_states(dut, dut.clk)
     await send_task
     return observed
+
+
+async def _run_scenario(dut, scenario):
+    data_bytes = scenarios.byte_stream_for_scenario(scenario)
+    return await _run_bytes(dut, data_bytes)
 
 
 # ---------------------------------------------------------------------------
@@ -227,12 +239,93 @@ async def test_stuff_bit_immediately_before_eop(dut):
     # line-state than the payload's own raw (pre-stuff) field would need.
     fields = scenario.fields
     raw = packets.raw_field_bits(fields["pid"], payload=scenario.payload)
-    from usbfs import stuffing
 
-    stuffed = stuffing.stuff(raw)
+    stuffed = packets.stuff_field(raw)
     assert len(stuffed) == len(raw) + 1
     assert stuffed[-1] == 0 and raw[-1] == 1
     assert len(observed) == 8 + len(stuffed) + 3  # SYNC(8) + stuffed field + EOP(3)
+
+
+# ---------------------------------------------------------------------------
+# The stuffing count opens on SYNC's final 1 (USB 2.0 section 7.1.9,
+# spec/decision-records/0010).
+# ---------------------------------------------------------------------------
+
+
+def _golden_first_byte_ff_wire():
+    """(byte stream, SYNC..EOP line states) of the golden
+    `wire_first_byte_ff_after_sync` vector: a first byte of 0xFF, then 0x00."""
+    vec = GOLDEN["wire_first_byte_ff_after_sync"]
+    sync = [LineState(s) for s in GOLDEN["nrzi_sync"]["expected_levels"]]
+    body = [LineState(s) for s in vec["line_states_after_sync"]]
+    return bytes(vec["byte_stream"]), sync + body + list(packets.EOP_STATES)
+
+
+@cocotb.test()
+async def test_first_byte_ones_continues_the_sync_one(dut):
+    """The stuffer's `sof` pulse lands on the first post-SYNC bit, and
+    the run it opens already holds SYNC's final 1: a first byte of 0xFF
+    is stuffed after five of its own ones. The wire is the golden
+    `wire_first_byte_ff_after_sync` vector cell for cell -- five K, then
+    four J after SYNC -- and equals what `usbfs.packets` builds for the
+    same bytes. It is not the wire a count opening at zero produces (six
+    K before the stuffed zero's transition, seven ones with SYNC's)."""
+    payload, golden_states = _golden_first_byte_ff_wire()
+    assert golden_states == packets.build_byte_stream(payload)
+
+    observed = await _run_bytes(dut, payload)
+    assert observed == golden_states
+    assert observed[8:13] == [LineState.K] * 5
+    assert observed[13:17] == [LineState.J] * 4
+    assert observed != packets.wrap_stuffed(stuffing.stuff(bytes_to_bits(payload)))
+
+
+@cocotb.test()
+async def test_first_bit_zero_still_resets_the_run(dut):
+    """A first post-SYNC bit of 0 resets the count as before. 0x7E carries
+    six ones at bit indices 1-6: they are stuffed after the sixth, not
+    after the fifth as a count still holding SYNC's 1 would place them."""
+    payload = bytes([0x7E, 0x00])
+    raw = bytes_to_bits(payload)
+    stuffed = packets.stuff_field(raw)
+    assert stuffed == stuffing.stuff(raw)  # the opening 1 is gone at bit 0
+    assert stuffed[:9] == [0, 1, 1, 1, 1, 1, 1, 0, 0]
+
+    observed = await _run_bytes(dut, payload)
+    assert observed == packets.wrap_stuffed(stuffed)
+
+
+@cocotb.test()
+async def test_each_packet_reopens_the_run_on_its_own_sync(dut):
+    """Back to back: a packet whose last bits leave the stuffer's run at
+    three (a lone 0xFF), then one beginning with 0xFF. The second
+    packet's wire is the standalone golden one cell for cell -- `sof`
+    reopens the run at SYNC's 1 and nothing carries over from the
+    earlier packet."""
+    _start_clock(dut)
+    await reset(dut)
+    second, golden_states = _golden_first_byte_ff_wire()
+    first = bytes([0xFF])
+    first_wire = packets.build_byte_stream(first)
+    assert packets.stuff_field(bytes_to_bits(first))[-4:] == [0, 1, 1, 1]
+
+    observed = []
+    for packet_bytes in (first, second):
+        send_task = cocotb.start_soon(send_bytes(dut, packet_bytes))
+        observed.append(
+            await collect_tx_line_states(
+                dut,
+                dut.clk,
+                max_assert_wait_cycles=BIT_STB_PERIOD_CYCLES,
+                max_release_wait_cycles=len(first_wire + golden_states)
+                * BIT_STB_PERIOD_CYCLES,
+            )
+        )
+        await send_task
+        await ClockCycles(dut.clk, 4 * BIT_STB_PERIOD_CYCLES)
+
+    assert observed[0] == first_wire
+    assert observed[1] == golden_states
 
 
 # ---------------------------------------------------------------------------

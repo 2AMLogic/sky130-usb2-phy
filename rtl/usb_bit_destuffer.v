@@ -10,16 +10,24 @@
 //
 // Applied to every bit **from SOP lock through EOP** (`enable`, driven by
 // usb_rx_framer.v's `rx_active`) -- per USB 2.0 Spec Rev 2.0 section 7.1.9,
-// stuffing covers everything after SYNC through the end of CRC, and
-// `verification/usbfs/stuffing.py`'s `stuff()`/`destuff()` (this module's
-// golden reference) start each packet's run counter fresh at 0, not
-// carrying over any count from SYNC or from idle. This module mirrors that:
-// while `enable` is low (not SOP-locked -- i.e. searching for SYNC, or idle
-// before/after a packet) it holds its run counter at zero and passes every
-// decoded bit through untouched, so `usb_rx_framer.v` can still search for
-// the (never-stuffed) SYNC pattern on this module's output. Real destuffing
-// (run counting, stuffed-0 removal, 7th-consecutive-1 violation detection)
-// only applies while `enable` is high.
+// stuffing covers everything after SYNC through the end of CRC. SYNC's
+// last bit is a `1` and the count starts there (spec/decision-records/
+// 0010), so this module holds its run counter at ONE while `enable` is
+// low and every packet's count opens at that value, mirroring
+// verification/usbfs/packets.py's `destuff_field()`; an earlier revision
+// held 0. Nothing leaks into it from outside the packet: the hold is
+// re-applied every cycle the line is not locked, so idle time of any
+// length contributes nothing and an earlier packet's run cannot carry
+// into the next one. While `enable` is low every decoded bit still passes
+// through untouched, so `usb_rx_framer.v` can search for the
+// (never-stuffed) SYNC pattern on this module's output. SYNC's final 1 is
+// counted, never forwarded: `rx_active` rises two clk_144 cycles after
+// that bit's `data_strobe` (this module's pipeline, then the framer's
+// register), the SYNC bits themselves were never enabled, and the next
+// `data_strobe` is a recovered bit period later -- so the opening value
+// is in place before the first post-SYNC bit is counted. Real destuffing
+// (run counting, stuffed-0 removal, 7th-consecutive-1 violation
+// detection) only applies while `enable` is high.
 //
 // This also fixes a real bug an earlier draft of this module had: without
 // an enable/reset-on-idle gate, an indefinitely long idle (continuous
@@ -48,11 +56,11 @@ module usb_bit_destuffer (
     output reg  stuff_err    // pulses on a bit-stuff violation
 );
 
-    reg [2:0] ones_run;  // 0..6, held at 0 whenever !enable
+    reg [2:0] ones_run;  // 0..6, held at 1 (SYNC's final 1) whenever !enable
 
     always @(posedge clk_144 or negedge rst_144_n) begin
         if (!rst_144_n) begin
-            ones_run  <= 3'd0;
+            ones_run  <= 3'd1;
             bit_valid <= 1'b0;
             out_bit   <= 1'b0;
             stuff_err <= 1'b0;
@@ -62,7 +70,7 @@ module usb_bit_destuffer (
             if (!enable) begin
                 // Not SOP-locked: transparent pass-through, no run
                 // counting, no stuffing errors possible (see header).
-                ones_run <= 3'd0;
+                ones_run <= 3'd1;
                 if (data_strobe) begin
                     bit_valid <= 1'b1;
                     out_bit   <= data_bit;

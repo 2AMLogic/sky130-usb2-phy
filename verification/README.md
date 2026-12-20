@@ -123,7 +123,11 @@ section number) or the CRC RevEng catalogue, or — where no published vector
 was available in this environment — an explicit statement of how this repo
 derived the value (e.g. `token_crc5_worked_example`, `stuff_before_eop_data_packet`,
 both reproduced from first principles by helper functions the test suite
-also exercises, not just hand-typed).
+also exercises, not just hand-typed). The bit-stuffing vectors state the
+count they open on (`start_run`): `bit_stuffing_six_ones` is the general
+rule from zero, `bit_stuffing_sync_one_carried` the same rule from SYNC's
+final `1`, and `wire_first_byte_ff_after_sync` its line states, which the
+TX and RX benches both check the RTL against.
 
 ### Running it cold — Layer 1/3 (pytest, no simulator required)
 
@@ -206,6 +210,17 @@ What it covers (mapping to issue #13's acceptance criteria):
 - **Bit-stuff violation -> `RxError`, no silent corruption**
   (`test_bit_stuff_violation_asserts_rxerror`, paired with a negative
   control, `test_no_bit_stuff_violation_on_clean_all_ones`).
+- **The destuffing count opens on SYNC's final `1`**
+  (`spec/decision-records/0010`): the golden `wire_first_byte_ff_after_sync`
+  cells (five K then four J after SYNC) and a longer stream come back as
+  the bytes sent, SYNC's `1` counted and never delivered
+  (`test_first_byte_ones_is_destuffed_from_the_sync_one`); a wire stuffed
+  from a count of zero on the same bytes is a run of seven ones with
+  SYNC's and asserts `RxError`
+  (`test_run_of_seven_ones_with_the_sync_one_asserts_rxerror`); and the
+  opening count is the same after a long idle, after an earlier packet
+  that left the run non-zero, and alone
+  (`test_sync_one_count_ignores_idle_and_earlier_packets`).
 - **EOP detection / `RxActive` deassertion at the correct byte boundary**
   (`test_eop_deasserts_rxactive_at_correct_boundary`, paired with negative
   controls `test_eop_window_check_rejects_dropped_rxactive`): `RxActive`
@@ -283,6 +298,17 @@ issue #12's own required edge cases:
   payloads, a token packet, and a truncated-packet base case.
 - The stuff-bit-immediately-before-EOP edge case, asserted explicitly (not
   merely covered incidentally by a longer payload).
+- The stuffing count opens on SYNC's final `1`
+  (`spec/decision-records/0010`): a first byte of `0xFF` goes out as the
+  golden `wire_first_byte_ff_after_sync` cells, five K then four J after
+  SYNC, and not as the wire a count opening at zero produces
+  (`test_first_byte_ones_continues_the_sync_one`); a first bit of `0`
+  still resets the count (`test_first_bit_zero_still_resets_the_run`);
+  and back-to-back packets each reopen it (`test_each_packet_reopens_the_run_on_its_own_sync`).
+  These drive bare byte streams through `packets.build_byte_stream()` --
+  no PID byte has more than four leading ones, so the PID-led scenarios
+  above are identical on the wire under either opening count
+  (`test_usbfs_model.py::test_pid_led_packets_are_invariant_to_the_sync_one`).
 - `TxReady` back-pressure timing: a stimulus with one isolated, unambiguous
   mid-byte stuff bit, verifying the byte-request interval stretches by
   exactly one bit-time when (and only when) a stuff bit falls within that

@@ -12,6 +12,27 @@ from .linestate import LineState, level_to_state, state_to_level
 # by one bit time of J.
 EOP_STATES = (LineState.SE0, LineState.SE0, LineState.J)
 
+# A packet's stuffed field begins right after SYNC, and SYNC's last bit is
+# a `1` (pid.SYNC_BYTE is 0x80, LSB-first 0000 0001): the consecutive-ones
+# count that places the first stuff bit opens at one, not zero (USB 2.0
+# section 7.1.9; spec/decision-records/0010). The shared
+# rtl/usb_bit_stuffer.v opens its `sof` run here and rtl/usb_bit_destuffer.v
+# holds it while not locked on a packet.
+SYNC_RUN = 1
+
+
+def stuff_field(raw_bits):
+    """Bit-stuff a post-SYNC field, the way `rtl/usb_bit_stuffer.v` does:
+    the count opens on SYNC's final `1` (`SYNC_RUN`)."""
+    return stuffing.stuff(raw_bits, run=SYNC_RUN)
+
+
+def destuff_field(stuffed_bits):
+    """The inverse of `stuff_field()`, the way `rtl/usb_bit_destuffer.v`
+    does: the count opens on SYNC's final `1`. Raises
+    `stuffing.StuffingError` on a seventh consecutive `1`."""
+    return stuffing.destuff(stuffed_bits, run=SYNC_RUN)
+
 
 class PacketError(ValueError):
     """A structural packet failure: bad SYNC, missing/misplaced EOP, a
@@ -69,7 +90,18 @@ def build(pid_name, *, addr=None, endp=None, frame_number=None, payload=None):
     raw = raw_field_bits(
         pid_name, addr=addr, endp=endp, frame_number=frame_number, payload=payload
     )
-    return wrap_stuffed(stuffing.stuff(raw))
+    return wrap_stuffed(stuff_field(raw))
+
+
+def build_byte_stream(data):
+    """The full `LineState` sequence for a bare byte stream: SYNC +
+    (bit-stuffed bytes) + EOP. `build()` without the PID/fields/CRC
+    structure -- what the byte-level codec (`rtl/usb_tx_serializer.v` on
+    send, `rtl/usb_rx_path.v` on receive) frames when it is handed bytes
+    directly. The stuffing count still opens on SYNC's final `1`, so this
+    is the reference for a stream whose first byte carries a long run of
+    ones, which no PID byte does (see `test_usbfs_model.py`)."""
+    return wrap_stuffed(stuff_field(bytes_to_bits(data)))
 
 
 def raw_mode_expected(payload_bytes):
@@ -117,7 +149,7 @@ def parse(states):
 
     data_levels = [state_to_level(s) for s in data_states]
     stuffed_bits = nrzi.decode(data_levels, start_level=sync_levels[-1])
-    raw = stuffing.destuff(stuffed_bits)
+    raw = destuff_field(stuffed_bits)
 
     if len(raw) < 8:
         raise PacketError("packet too short to contain a PID")

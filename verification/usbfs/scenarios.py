@@ -16,8 +16,7 @@ and for the randomized round-trip tests in `test_usbfs_model.py`.
 import random
 from dataclasses import dataclass
 
-from . import pid, stuffing
-from . import packets
+from . import packets, pid
 from .bits import bits_to_bytes
 from .linestate import LineState
 
@@ -131,7 +130,7 @@ def find_stuff_before_eop_payload(pid_name="DATA0"):
     for value in range(256):
         payload = bytes([value])
         raw = packets.raw_field_bits(pid_name, payload=payload)
-        stuffed = stuffing.stuff(raw)
+        stuffed = packets.stuff_field(raw)
         if len(stuffed) == len(raw) + 1 and stuffed[-1] == 0 and raw[-1] == 1:
             return payload
     raise LookupError("no 1-byte payload found with a trailing forced stuff bit")
@@ -224,7 +223,7 @@ def flip_crc_bit(pid_name, *, addr=None, endp=None, payload=None, bit_index=0):
         raise ValueError(f"{pid_name} has no CRC field to flip")
     idx = len(raw) - crc_width + (bit_index % crc_width)
     raw[idx] ^= 1
-    return packets.wrap_stuffed(stuffing.stuff(raw))
+    return packets.wrap_stuffed(packets.stuff_field(raw))
 
 
 def missing_stuff_bit(pid_name, *, payload=None):
