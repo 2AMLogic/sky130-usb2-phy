@@ -88,7 +88,7 @@
       "members": [
         {
           "path": "verification/test_usb_bit_sync.py",
-          "sha256": "sha256:ca9ee9b50e5d066f3613a1c956b63f10a9f4ed6066055b58ae447d5a08134124",
+          "sha256": "sha256:d24df815ec95ee7f993fd267f2084a9c6d1e610cac55a293bc478fcc813527e0",
           "role": "testbench"
         },
         {

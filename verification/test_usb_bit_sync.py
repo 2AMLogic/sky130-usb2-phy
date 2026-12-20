@@ -193,7 +193,10 @@ async def run_to(sampler, cycle):
 def schedule(r0, sampler, count=MAX_CAPTURES):
     """The capture schedule anchored at R0, read off the driven line:
     (R0 + 4j + 4, level at F_{R0 + 4j + 1}) for j < count."""
-    return [(r0 + RATIO * j + REPORT_DELAY, sampler.line_at_falling[r0 + RATIO * j + 1]) for j in range(count)]
+    return [
+        (r0 + RATIO * j + REPORT_DELAY, sampler.line_at_falling[r0 + RATIO * j + 1])
+        for j in range(count)
+    ]
 
 
 def check_strobes(sampler, expected, label):
@@ -211,7 +214,9 @@ def check_encoding(strobes, states, label):
 
 
 def check_idle(sampler, through_cycle, label):
-    assert sampler.strobes == [], f"{label}: unexpected strobes {sampler.strobes} through cycle {through_cycle}"
+    assert sampler.strobes == [], (
+        f"{label}: unexpected strobes {sampler.strobes} through cycle {through_cycle}"
+    )
 
 
 @cocotb.test()
