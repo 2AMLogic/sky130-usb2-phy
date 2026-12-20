@@ -654,8 +654,3 @@ by the Guide triage agent. Newest entries first.
 - **Issue #180** (closed): main red: klt signoff inventory pin item-10-hygiene is stale after a ci.yml change
 - **Issue #173** (closed): main red: 4 driver-signal-quality records (20261016) carry the retired open_pdks pin
 
-### 2026-10-20
-
-- **PR #153**: feat: re-pin open_pdks to the ciel f6eeac7 revision and verify the PDK revision at resolution
-- **Issue #151** (closed): Re-pin open_pdks to f6eeac7 (ciel) — fleet retires volare c6d73a3
-
