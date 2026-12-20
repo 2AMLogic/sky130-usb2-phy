@@ -80,6 +80,25 @@
       ]
     },
     {
+      "id": "test_usb_bit_sync",
+      "partition": "digital",
+      "engine": "cocotb + Icarus",
+      "cold_start": "klt functional-verification verification/request-usb-bit-sync.json --format json",
+      "cold_start_doc": "verification/README.md",
+      "members": [
+        {
+          "path": "verification/test_usb_bit_sync.py",
+          "sha256": "sha256:ca9ee9b50e5d066f3613a1c956b63f10a9f4ed6066055b58ae447d5a08134124",
+          "role": "testbench"
+        },
+        {
+          "path": "verification/request-usb-bit-sync.json",
+          "sha256": "sha256:d2866b3eaac55649261baffb034f888aba7094a4604ad57b1d7d97742cfb2e13",
+          "role": "klt functional-verification request"
+        }
+      ]
+    },
+    {
       "id": "test_usb_rx",
       "partition": "digital",
       "engine": "cocotb + Icarus",

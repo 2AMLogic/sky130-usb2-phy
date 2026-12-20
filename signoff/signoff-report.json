@@ -426,13 +426,13 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:f9098e5859b837f1bf44a1bf1950aafab0a806d9a7bbeae85c89c9d71e61b486",
+        "content_hash": "sha256:36672f692eb1a5847657404579b319a8b0cafd1254f30dc1acb8012d834053f4",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
           "t1_item": 1,
           "path": null,
-          "content_hash": "sha256:f9098e5859b837f1bf44a1bf1950aafab0a806d9a7bbeae85c89c9d71e61b486",
+          "content_hash": "sha256:36672f692eb1a5847657404579b319a8b0cafd1254f30dc1acb8012d834053f4",
           "input_verified": true,
           "members": [
             {
@@ -472,7 +472,7 @@
                 "path": "rtl/usb_bit_sync.v",
                 "scope": "repo"
               },
-              "content_hash": "sha256:361f9c615d3ef030584384de2f04fe29f43f4b9eb9da8ab95e3e15afdbb3a145",
+              "content_hash": "sha256:22d81d5a50bcd2320d5ab935b548b45ce3d4b6ed47ef50a7a7de0c3cadefa207",
               "status": "verified"
             },
             {
@@ -552,7 +552,7 @@
                 "path": "signoff/inventory/item-1-digital-sources.json",
                 "scope": "repo"
               },
-              "content_hash": "sha256:36367a105093ab74c5e9f048942fce87e05cac351767bea4f8e85e8ce0253a57",
+              "content_hash": "sha256:101cf6dea83ebfc4fa2c65ac8d7870b403606d3af663f8e9be8827e14c1b2dda",
               "status": "verified"
             }
           ],
@@ -663,7 +663,7 @@
             "inventory_schema_version": 1,
             "check_count": 6,
             "passed_count": 6,
-            "description": "The nominal tt_025C_1v80 physical record flow/utmi-top/records/20261210-224812-8be06da-tt_025C_1v80.md produced layout/usb_utmi_top.gds (sha256:ff22f66db33044470fe85996e69bc9ecc8d7e5d98e98b323f69ff613fb24c422) from the declared gate-level netlist, place-and-route request and driver. On 2026-12-10, a second clean worktree at 8be06dab9481ba5542e60e297c8cb1234c371856 ran the recorded generator with klayout-tools==0.10.0, OpenROAD 26Q3-1510-g6cb3f2b704, open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7, seed 1 and one thread. On 2026-12-17 a worktree at 272133176135f579249eb75fede727a02b9e70ef plus the driver's record-publishing change (issue #819), the only declared input whose bytes differ, ran it again under that toolchain, seed and thread count. A further run on 2026-12-17 used the driver from commit 212148f2d7d379a90f5615864619c0a242ed52a8 (issue #824) with the same toolchain, seed and thread count. The GDS, routed DEF, as-built Verilog and extracted SPICE netlist matched the producing run byte for byte in all three re-runs. The regeneration hash covers the GDS and the three declared inputs. DRC used the coverage-pinned runner klayout-tools==0.5.0 in every run."
+            "description": "The nominal tt_025C_1v80 physical record flow/utmi-top/records/20261220-071204-0454add-tt_025C_1v80.md produced layout/usb_utmi_top.gds (sha256:ff22f66db33044470fe85996e69bc9ecc8d7e5d98e98b323f69ff613fb24c422) from the declared gate-level netlist, place-and-route request and driver. On 2026-12-10, a second clean worktree at 8be06dab9481ba5542e60e297c8cb1234c371856 ran the recorded generator with klayout-tools==0.10.0, OpenROAD 26Q3-1510-g6cb3f2b704, open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7, seed 1 and one thread. On 2026-12-17 a worktree at 272133176135f579249eb75fede727a02b9e70ef plus the driver's record-publishing change (issue #819), the only declared input whose bytes differ, ran it again under that toolchain, seed and thread count. A further run on 2026-12-17 used the driver from commit 212148f2d7d379a90f5615864619c0a242ed52a8 (issue #824) with the same toolchain, seed and thread count. The six-corner run at 0454add35ff1a18a676079e97b8cd18e2db04595 on 2026-12-20 that minted this record (issue #841: an rtl/usb_bit_sync.v change that synthesizes to the byte-identical netlist) regenerated the nominal corner with the same toolchain, seed and thread count. The GDS, routed DEF, as-built Verilog and extracted SPICE netlist matched byte for byte across all of these runs, the 2026-12-10 production included. The regeneration hash covers the GDS and the three declared inputs. DRC used the coverage-pinned runner klayout-tools==0.5.0 in every run."
           },
           "regeneration": {
             "generator": "PDK=sky130A python3 flow/run_physical_utmi_top.py --corners tt_025C_1v80 --no-record",
@@ -1379,7 +1379,7 @@
       "reason": null,
       "graded_by_build": true,
       "citation": {
-        "file": "flow/utmi-top/artifacts/20261210-224812-8be06da-tt_025C_1v80/drc-report.json",
+        "file": "flow/utmi-top/artifacts/20261220-071204-0454add-tt_025C_1v80/drc-report.json",
         "command": null,
         "kind": "drc",
         "check_status": "clean",
@@ -1562,7 +1562,7 @@
       "reason": null,
       "graded_by_build": true,
       "citation": {
-        "file": "flow/utmi-top/artifacts/20261210-224812-8be06da-tt_025C_1v80/lvs-report.json",
+        "file": "flow/utmi-top/artifacts/20261220-071204-0454add-tt_025C_1v80/lvs-report.json",
         "command": null,
         "kind": "lvs",
         "check_status": "match",
@@ -2178,7 +2178,7 @@
       "reason": null,
       "graded_by_build": true,
       "citation": {
-        "file": "flow/utmi-top/artifacts/20261217-183408-9d028c3-tt_025C_1v80/functional-verification-report.json",
+        "file": "flow/utmi-top/artifacts/20261220-071628-0454add-tt_025C_1v80/functional-verification-report.json",
         "command": null,
         "kind": "functional-verification",
         "check_status": "pass",
@@ -2202,7 +2202,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:84bd8d8c86bd7fddbe155764c1a6e05664083f6847191217faed2c75bf974783",
+        "content_hash": "sha256:5da95e6c8a1033db3f2b3ccb5d2d1dc84e74812ffbed02527dd48172a76f6e3e",
         "input_verified": null,
         "exit_status": 0,
         "input_verified_note": "declared_hash_unbound",
@@ -2226,7 +2226,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:84bd8d8c86bd7fddbe155764c1a6e05664083f6847191217faed2c75bf974783",
+        "content_hash": "sha256:5da95e6c8a1033db3f2b3ccb5d2d1dc84e74812ffbed02527dd48172a76f6e3e",
         "input_verified": null,
         "exit_status": 0,
         "input_verified_note": "declared_hash_unbound",
@@ -2250,7 +2250,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:dd0b24b92e42aad23fd5b0afd4d6b3f8f1763a40b0aa3431c48c758d170c2238",
+        "content_hash": "sha256:d690000832dc07dddb56c48bd5a21f0fd1080fc541b052372934a91793018efd",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -2259,7 +2259,7 @@
             "path": "signoff/inventory/item-9-testbenches.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:dd0b24b92e42aad23fd5b0afd4d6b3f8f1763a40b0aa3431c48c758d170c2238",
+          "content_hash": "sha256:d690000832dc07dddb56c48bd5a21f0fd1080fc541b052372934a91793018efd",
           "input_verified": true,
           "summary": "T1 item 9: every cocotb suite in verification/ and every analog testbench under sim/*/testbench/ is committed, with its cold-start invocation and the pinned PDK revision. The audited artifact is signoff/inventory/item-9-testbenches.json; check.py additionally re-hashes every file it lists. This asserts the inventory is complete and current; it does not assert that any test passes or any spec row is met.",
           "source": "signoff/inventory/item-9-testbenches.json"
@@ -2281,7 +2281,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:dd0b24b92e42aad23fd5b0afd4d6b3f8f1763a40b0aa3431c48c758d170c2238",
+        "content_hash": "sha256:d690000832dc07dddb56c48bd5a21f0fd1080fc541b052372934a91793018efd",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -2290,7 +2290,7 @@
             "path": "signoff/inventory/item-9-testbenches.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:dd0b24b92e42aad23fd5b0afd4d6b3f8f1763a40b0aa3431c48c758d170c2238",
+          "content_hash": "sha256:d690000832dc07dddb56c48bd5a21f0fd1080fc541b052372934a91793018efd",
           "input_verified": true,
           "summary": "T1 item 9: every cocotb suite in verification/ and every analog testbench under sim/*/testbench/ is committed, with its cold-start invocation and the pinned PDK revision. The audited artifact is signoff/inventory/item-9-testbenches.json; check.py additionally re-hashes every file it lists. This asserts the inventory is complete and current; it does not assert that any test passes or any spec row is met.",
           "source": "signoff/inventory/item-9-testbenches.json"
@@ -2936,7 +2936,7 @@
             }
           },
           {
-            "file": "flow/utmi-top/artifacts/20261210-224812-8be06da-tt_025C_1v80/lvs-report.json",
+            "file": "flow/utmi-top/artifacts/20261220-071204-0454add-tt_025C_1v80/lvs-report.json",
             "command": null,
             "kind": "lvs",
             "check_status": "match",
@@ -2945,7 +2945,7 @@
             "exit_status": 0
           },
           {
-            "file": "flow/utmi-top/artifacts/20261210-224812-8be06da-tt_025C_1v80/place-and-route-report.json",
+            "file": "flow/utmi-top/artifacts/20261220-071204-0454add-tt_025C_1v80/place-and-route-report.json",
             "command": null,
             "kind": "place-and-route",
             "check_status": "ok",
