@@ -11,6 +11,13 @@ by the Guide triage agent. Newest entries first.
 
 ## Entries
 
+### 2026-12-20
+
+- **PR #848**: fix: open the bit-stuffing count on SYNC's final one
+- **Issue #846** (closed): Request: count the final SYNC one in the shared bit stuffer and destuffer
+- **PR #843**: feat: add 4x falling-edge capture mode to the usb_bit_sync sampler
+- **Issue #841** (closed): Request: falling-edge capture schedule for the shared usb_bit_sync sampler
+
 ### 2026-12-19
 
 - **Issue #731** (closed): Red main: main-red-fix #730 is still unclaimed
