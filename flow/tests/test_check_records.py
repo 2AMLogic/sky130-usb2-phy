@@ -6085,6 +6085,14 @@ def test_physical_item5_eligibility_cannot_be_asserted(phys_sandbox: Path):
 ])
 def test_item5_malformed_run_matrix_reports_both_findings(phys_sandbox: Path, declared_run):
     path = nominal_physical_record(phys_sandbox)
+    # The coverage finding needs a run with fewer members than committed
+    # corners. The nominal record stands alone in its run only when the other
+    # corners were not re-minted with it (a six-corner re-run gives it five
+    # siblings), so take the siblings out rather than rely on history.
+    run = read_meta(path)["record_id"].rsplit("-", 1)[0]
+    for sibling in physical_records(phys_sandbox):
+        if sibling != path and read_meta(sibling)["record_id"].rsplit("-", 1)[0] == run:
+            sibling.unlink()
     meta = read_meta(path)
     meta["corner_matrix"]["run"] = declared_run
     meta["timing"]["coverage"]["item_5_eligible"] = True

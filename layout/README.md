@@ -98,9 +98,9 @@ naming, and runs the ERC supply read against the committed GDS:
 
 The six physical-check files are hashed in the nominal record's
 `provenance.artifacts`
-(`flow/utmi-top/records/20261210-224812-8be06da-tt_025C_1v80.md`); the SPEF
+(`flow/utmi-top/records/20261220-071204-0454add-tt_025C_1v80.md`); the SPEF
 and SDF in the post-layout verification record's
-(`flow/utmi-top/records/20261217-183408-9d028c3-tt_025C_1v80.md`, issue #209);
+(`flow/utmi-top/records/20261220-071628-0454add-tt_025C_1v80.md`, issue #209);
 the other five corners' DEF/GDS stay in gitignored scratch and are provenance
 only, as for the stub.
 

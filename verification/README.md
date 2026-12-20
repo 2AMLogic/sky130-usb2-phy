@@ -228,6 +228,38 @@ unchanged) used only by the offset sweep, which deliberately drives beyond
 the physical USB FS tolerance to find where the design actually breaks —
 see that parameter's docstring.
 
+## `test_usb_bit_sync.py`: the 4x falling-edge capture schedule (issue #841)
+
+`rtl/usb_bit_sync.v` alone, elaborated with `FALLING_EDGE_CAPTURE = 1`
+(the request's `parameters` block) on a 48 MHz reference — four cycles per
+12 Mb/s bit. The default 12x path is not exercised here; `test_usb_rx.py`
+above is its regression.
+
+```bash
+klt functional-verification verification/request-usb-bit-sync.json --format json
+```
+
+Expectations are edge-indexed. With `R0` the first rising edge whose first
+synchronizer stage captures a transition and `F_k` the falling edge between
+`R_k` and `R_{k+1}`, bit `j` (0 to 6) is the line level at `F_{R0 + 4j + 1}`
+and is reported, with `bit_strobe`, for the cycle starting at
+`R_{R0 + 4j + 4}`. The bench derives `R0` from when it drives each
+transition and reads expected levels off the driven line at each falling
+edge, never from a DUT internal.
+
+- **No strobe until a transition** after reset, and none on a line that
+  stays idle.
+- **Seven captures on a stable line**, then no more, with the transition
+  driven just before and just after a rising reference edge (the schedule
+  moves out by one cycle for the latter).
+- **Re-anchoring**: a later transition restarts the schedule, and a capture
+  still in flight is reported with the level it took at its falling edge
+  even though `dp_sync`/`dm_sync` have already changed; a transition that
+  lands before the first capture has been taken drops that pending capture.
+- **EOP reconstruction**: SE0, SE0, J after a J and after a K (K to SE0
+  toggles no dp, so the running schedule samples it), and all of J, K, SE0
+  and SE1 recovered as `{bit_level, bit_level ^ bit_is_jk}`.
+
 ## `test_usb_tx.py`: the FS transmit-path harness (issue #12)
 
 The first real PHY RTL testbench in this repo (everything above is either

@@ -38,7 +38,7 @@
         "role": "source",
         "path": "rtl/usb_bit_sync.v",
         "passed": true,
-        "content_hash": "sha256:361f9c615d3ef030584384de2f04fe29f43f4b9eb9da8ab95e3e15afdbb3a145"
+        "content_hash": "sha256:22d81d5a50bcd2320d5ab935b548b45ce3d4b6ed47ef50a7a7de0c3cadefa207"
       },
       {
         "check": "present",
@@ -122,7 +122,7 @@
           "--pdk",
           "sky130A",
           "--check",
-          "flow/utmi-top/artifacts/20261125-214533-ccf13c5-tt_025C_1v80/synthesize-report.json"
+          "flow/utmi-top/artifacts/20261220-065045-0454add-tt_025C_1v80/synthesize-report.json"
         ],
         "cwd": ".",
         "exit_status": 0,
@@ -174,7 +174,7 @@
             "path": "rtl/usb_bit_sync.v",
             "scope": "repo"
           },
-          "content_hash": "sha256:361f9c615d3ef030584384de2f04fe29f43f4b9eb9da8ab95e3e15afdbb3a145"
+          "content_hash": "sha256:22d81d5a50bcd2320d5ab935b548b45ce3d4b6ed47ef50a7a7de0c3cadefa207"
         },
         {
           "path": {
@@ -244,10 +244,10 @@
             "path": "signoff/inventory/item-1-digital-sources.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:36367a105093ab74c5e9f048942fce87e05cac351767bea4f8e85e8ce0253a57"
+          "content_hash": "sha256:101cf6dea83ebfc4fa2c65ac8d7870b403606d3af663f8e9be8827e14c1b2dda"
         }
       ],
-      "content_hash": "sha256:f9098e5859b837f1bf44a1bf1950aafab0a806d9a7bbeae85c89c9d71e61b486"
+      "content_hash": "sha256:36672f692eb1a5847657404579b319a8b0cafd1254f30dc1acb8012d834053f4"
     }
   }
 }
