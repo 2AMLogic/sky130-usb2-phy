@@ -37,11 +37,13 @@ two; whether the section says so in words is the reviewers' reading to
 make, and the request, the curation and the Champion review all take it
 that way.
 
-What the zero opening did: for a post-SYNC stream beginning `0xFF`, the
-stuffer placed the stuffed zero after six of the byte's own ones, so with
-SYNC's the wire carried seven consecutive ones. Against that wire the
-measured receive path (cocotb, before this change) read `[0xDF, 0x01]`
-for a sent `0xFF, 0x00` and raised no `RxError`.
+For a post-SYNC stream beginning `0xFF`, a transmitter that starts at zero
+inserts the stuffed zero after six payload ones. With the final SYNC one,
+the wire carries seven consecutive ones. In cocotb, the old receive path
+also started at zero and delivered `FF 00` from that wire. When the
+transmitter counted the final SYNC one, it inserted the stuffed zero after
+five payload ones, and the old receive path decoded the same transmitted
+bytes as `DF 01`. Both runs kept `RxError` low.
 
 ## Decision
 
@@ -103,11 +105,12 @@ to relax.
 
 ## Consequences
 
-- **Where the change is visible.** Only on a post-SYNC stream whose
-  leading run of ones is five or longer: its first stuff bit moves one
-  bit earlier on send, and on receive a zero-opened stuffing of it
-  (seven consecutive ones with SYNC's) now asserts `RxError` where it was
-  accepted and mis-destuffed.
+- **Where the change is visible.** The wire encoding first changes at five
+  leading post-SYNC ones, when TX inserts a stuffed zero. If TX starts at
+  zero and sends exactly five leading ones, the updated RX can discard the
+  following data zero as stuffing while `RxError` stays low. A sixth
+  leading payload one from that TX is the seventh consecutive one on the
+  wire and asserts `RxError`.
 - **Where it is not: every PID-led packet is unchanged on the wire.**
   Measured, not assumed: a PID byte is its 4-bit type then the type's
   complement, LSB-first, so it holds a `0` within its first five bits
@@ -130,10 +133,13 @@ to relax.
   first-kind failed on the zero-opening RTL before the change and passes
   after. Not verified here: interoperation with any third-party USB
   device or host.
-- **A wire the old receive path accepted is now an error.** A
-  transmitter that opens its count at zero and sends five or more leading
-  ones after SYNC is reported as a bit-stuff violation, which is the
-  request's intent; there is no compatibility mode.
+- **Compatibility with transmitters that start at zero.** In cocotb, the
+  updated RX delivered only `1F` when that TX sent `1F 00` and kept
+  `RxError` low. The final SYNC one and the five payload ones fill the
+  receiver's count, so it consumes the next data zero as a stuffed bit.
+  With six or more leading payload ones, the updated RX flags the
+  seventh-one violation. Both ends need to count the final SYNC one to
+  agree on the encoding of these streams.
 - **The gate-level netlist changes**, so the standing synthesis, physical
   and post-layout records that pin the RTL hashes are re-minted with this
   change.
