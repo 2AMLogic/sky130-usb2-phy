@@ -470,7 +470,7 @@ says, and no more:
   the signoff manifest (see item 1 in [`signoff/README.md`](../signoff/README.md)).
 
 **Signoff citations of the routed top (#118).** The T1 report cites the routed
-`usb_utmi_top` physical record `20261220-071204-0454add-tt_025C_1v80` for the
+`usb_utmi_top` physical record `20261220-094556-f0dff8d-tt_025C_1v80` for the
 digital partition's items 3 (DRC), 4 (LVS) and 11 (power delivery, structural),
 each re-hashed against the committed `layout/usb_utmi_top.*` artifacts by
 `signoff/check.py`. Item 5 (digital) is deliberately uncited: no corner's

@@ -8,6 +8,15 @@
 // this module's `stuff_pending_after` output exists to let a caller
 // detect without wasting a bit-time (see usb_tx_framer.v).
 //
+// Where the count opens: SYNC (`0000 0001`, LSB-first) ends in a 1 and
+// the stuffing count starts there (spec/decision-records/0010, from
+// USB 2.0 section 7.1.9), so a packet's run is already at one when its
+// first post-SYNC bit arrives. The caller marks that bit with `sof`;
+// the `sof` branch below counts it on top of SYNC's 1 (a first bit of 0
+// still resets the run), where an earlier revision opened the run at 0.
+// verification/usbfs/packets.py's `stuff_field()` is the reference for
+// this opening value; `stuff()` itself stays the general rule at run 0.
+//
 // Clock domain: 144 MHz oversampling-clock domain (spec/decision-records/
 // 0001, Decision 3), gated by `bit_stb` (the bit-time strobe), same as
 // usb_nrzi_encoder.v.
@@ -39,9 +48,10 @@ module usb_bit_stuffer (
 
     input  wire bit_stb,             // one-cycle pulse: evaluate this bit-time
     input  wire bypass,              // 1 = stuffing disabled (raw/transparent mode)
-    input  wire sof,                 // pulse (coincident with bit_stb): reset the
-                                      // consecutive-ones run counter -- start of a
-                                      // new packet's stuffable field (post-SYNC)
+    input  wire sof,                 // pulse (coincident with bit_stb): the first bit
+                                      // of a new packet's stuffable field (post-SYNC) --
+                                      // reopen the consecutive-ones run at 1 (SYNC's
+                                      // final 1), then count this bit on top of it
     input  wire bit_in,              // candidate next real bit (LSB-first stream)
 
     output wire bit_out,             // this bit-time's bit in the stuffed domain
@@ -68,7 +78,9 @@ module usb_bit_stuffer (
             if (bypass) begin
                 run <= 3'd0;
             end else if (sof) begin
-                run <= bit_in ? 3'd1 : 3'd0;
+                // SYNC's final 1 is already in the count: this bit
+                // continues the run rather than opening it.
+                run <= bit_in ? 3'd2 : 3'd0;
             end else if (do_stuff) begin
                 run <= 3'd0;
             end else begin

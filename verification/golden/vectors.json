@@ -48,8 +48,27 @@
   "bit_stuffing_six_ones": {
     "description": "Bit stuffing over a bit stream containing exactly one run of six consecutive 1s: a 0 is inserted immediately after the sixth 1.",
     "provenance": "USB 2.0 Spec Rev 2.0, section 7.1.9, stated directly: 'a zero is inserted after every six consecutive ones in the data stream before the data is NRZI encoded.' This vector applies that rule by hand to a minimal input.",
+    "start_run": 0,
     "input_bits_lsb_first": [1, 0, 1, 1, 1, 1, 1, 1],
     "expected_stuffed_bits": [1, 0, 1, 1, 1, 1, 1, 1, 0]
+  },
+
+  "bit_stuffing_sync_one_carried": {
+    "description": "Bit stuffing of a field that follows SYNC, with the consecutive-ones count opening at one. SYNC (0x80, LSB-first 0000 0001) ends in a 1 and the stuffing count starts at SYNC (USB 2.0 section 7.1.9, as issue #846 reads it), so a first byte of 0xFF gets its stuffed zero after five of its own ones -- the SYNC one makes six -- one bit earlier than a fresh count (bit_stuffing_six_ones) would place it. Second byte 0x00: no further stuffing.",
+    "provenance": "USB 2.0 Spec Rev 2.0, section 7.1.9, as issue #846 reads it and spec/decision-records/0010 records: the stuffing count starts at SYNC, whose NRZI field the spec states directly as 'KJKJKJKK' -- the last two cells are both K, i.e. a '1' with no transition. Derived in this repo by applying the section's rule ('a zero is inserted after every six consecutive ones') with the run already at one. Cross-checked by test_usbfs_model.py: the same input under a fresh count places the zero after the sixth one, and destuffing with the same opening run returns the input.",
+    "input_bytes": [255, 0],
+    "input_bits_lsb_first": [1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0],
+    "start_run": 1,
+    "expected_stuffed_bits": [1, 1, 1, 1, 1, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]
+  },
+
+  "wire_first_byte_ff_after_sync": {
+    "description": "The line states that follow SYNC when the first byte after it is 0xFF and the second is 0x00, on a sender that counts the final SYNC one: bit_stuffing_sync_one_carried's stuffed bits, NRZI-encoded from the K level that SYNC ends on. Five K cells (the five ones), then four J (the stuffed zero's transition and the three remaining ones), then the alternating second byte. With SYNC's last cell that is six cells without a transition, never seven.",
+    "provenance": "Derived in this repo from bit_stuffing_sync_one_carried by the NRZI rule nrzi_sync states by hand (bit 0 -> transition, bit 1 -> no transition), starting from nrzi_sync's last level K. test_usb_tx.py::test_first_byte_ones_continues_the_sync_one checks rtl/usb_tx_serializer.v's output against these cells and test_usb_rx.py::test_first_byte_ones_is_destuffed_from_the_sync_one drives them into rtl/usb_rx_path.v; both expect exactly what usbfs.packets builds for the same byte stream.",
+    "byte_stream": [255, 0],
+    "start_level": "K",
+    "stuffed_bits_lsb_first": [1, 1, 1, 1, 1, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0],
+    "line_states_after_sync": ["K", "K", "K", "K", "K", "J", "J", "J", "J", "K", "J", "K", "J", "K", "J", "K", "J"]
   },
 
   "stuff_before_eop_data_packet": {

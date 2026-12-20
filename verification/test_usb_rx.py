@@ -88,17 +88,23 @@ plus trailing-sum check that was circular -- the sum after the last high
 sample is zero by construction, so it accepted any trace shape at all.
 """
 
+import json
+from pathlib import Path
+
 import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge, Timer
 from cocotb.utils import get_sim_time
 
 from monitors import Monitor, RxMonitor
-from usbfs import scenarios
+from usbfs import packets, scenarios, stuffing
+from usbfs.bits import bytes_to_bits
 from usbfs.linestate import LineState, to_dpdm
 from usbfs.packets import EOP_STATES
 from usbfs.timing import FS_BIT_PERIOD_NS, MAX_FREQ_OFFSET_PPM, TimingConfig
 from usbfs.transceiver import IdealTransceiver
+
+GOLDEN = json.loads((Path(__file__).parent / "golden" / "vectors.json").read_text())
 
 CLK144_PERIOD_NS_NOMINAL = 1000.0 / 144.0  # 6.9444... ns (144 MHz)
 CLK_UTMI_PERIOD_NS_NOMINAL = 1000.0 / 30.0  # 33.333... ns (30 MHz)
@@ -404,6 +410,111 @@ async def test_no_bit_stuff_violation_on_clean_all_ones(dut):
     mon = await _drive_and_receive(dut, scenario.states)
     assert not mon.saw_error
     assert bytes(mon.bytes) == scenarios.byte_stream_for_scenario(scenario)
+
+
+# ---------------------------------------------------------------------------
+# The destuffing count opens on SYNC's final 1 (USB 2.0 section 7.1.9,
+# spec/decision-records/0010).
+# ---------------------------------------------------------------------------
+
+# Idle ahead of SOP in the "long idle" case below: ~83 us of J, far
+# below the suspend threshold, and many times the run counter's depth.
+LONG_IDLE_BIT_TIMES = 1000
+
+
+def _golden_first_byte_ff_wire():
+    """(byte stream, SYNC..EOP line states) of the golden
+    `wire_first_byte_ff_after_sync` vector: a first byte of 0xFF, then 0x00."""
+    vec = GOLDEN["wire_first_byte_ff_after_sync"]
+    sync = [LineState(s) for s in GOLDEN["nrzi_sync"]["expected_levels"]]
+    body = [LineState(s) for s in vec["line_states_after_sync"]]
+    return bytes(vec["byte_stream"]), sync + body + list(EOP_STATES)
+
+
+@cocotb.test()
+async def test_first_byte_ones_is_destuffed_from_the_sync_one(dut):
+    """Drives the golden `wire_first_byte_ff_after_sync` cells (five K
+    then four J after SYNC: the stuffed zero after five payload ones) and
+    a longer stream whose stuff bits fall at several phases of the
+    count. Both come back as exactly the bytes that were stuffed --
+    SYNC's 1 is counted and never delivered as payload -- with no
+    RxError."""
+    await start_test(dut)
+    payload, golden_states = _golden_first_byte_ff_wire()
+    assert golden_states == packets.build_byte_stream(payload)
+
+    mon = await _drive_and_receive(dut, golden_states)
+    assert bytes(mon.bytes) == payload, f"got {mon.bytes!r}"
+    assert mon.bytes[0] == 0xFF  # SYNC's 1 is not payload
+    assert not mon.saw_error
+
+    longer = bytes([0xFF, 0xFF, 0x00, 0xFF, 0xFF, 0xFF])
+    longer_bits = bytes_to_bits(longer)
+    stuffed = packets.stuff_field(longer_bits)
+    # Stuff bits at several phases of the count, and placed differently
+    # from a count that opened at zero.
+    assert len(stuffed) - len(longer_bits) >= 3
+    assert stuffed != stuffing.stuff(longer_bits)
+    mon = await _drive_and_receive(dut, packets.wrap_stuffed(stuffed))
+    assert bytes(mon.bytes) == longer, f"got {mon.bytes!r}"
+    assert not mon.saw_error
+
+
+@cocotb.test()
+async def test_run_of_seven_ones_with_the_sync_one_asserts_rxerror(dut):
+    """Negative control: a sender that opened its count at zero puts the
+    stuffed zero after six payload ones; with SYNC's 1 that is seven
+    consecutive ones, and the destuffer -- counting from one -- pulses
+    `stuff_err` for it: RxError, and the corrupted stream is not
+    delivered as the clean bytes."""
+    await start_test(dut)
+    payload = bytes([0xFF, 0x00])
+    states = packets.wrap_stuffed(stuffing.stuff(bytes_to_bits(payload)))
+    assert states != packets.build_byte_stream(payload)
+
+    mon = await _drive_and_receive(dut, states)
+
+    assert mon.saw_error, "RxError was never asserted on the run of seven ones"
+    assert bytes(mon.bytes) != payload
+
+
+@cocotb.test()
+async def test_sync_one_count_ignores_idle_and_earlier_packets(dut):
+    """The count opens at one on SOP lock whatever came before: a long
+    idle, an earlier packet that left the run at three, or neither. All
+    three give the same bytes for a stream that begins with 0xFF."""
+    payload = bytes([0xFF, 0xFF, 0x00])
+    states = packets.build_byte_stream(payload)
+    earlier = bytes([0xFF])  # stuffed ...1,0,1,1,1: the run is 3 at EOP
+    assert packets.stuff_field(bytes_to_bits(earlier))[-4:] == [0, 1, 1, 1]
+
+    await start_test(dut)
+    alone = await _drive_and_receive(dut, states)
+    assert bytes(alone.bytes) == payload, f"alone: got {alone.bytes!r}"
+    assert not alone.saw_error
+
+    await start_test(dut)
+    after_idle = await _drive_and_receive(
+        dut, states, idle_bit_times=LONG_IDLE_BIT_TIMES
+    )
+    assert bytes(after_idle.bytes) == bytes(alone.bytes), (
+        f"after idle: got {after_idle.bytes!r}"
+    )
+    assert not after_idle.saw_error
+
+    await start_test(dut)
+    tx = IdealTransceiver(dut.dp, dut.dm)
+    mon = RxMonitor(dut)
+    mon.start()
+    await tx.drive_idle(4)
+    await tx.drive_states(packets.build_byte_stream(earlier))
+    await tx.drive_idle(2)  # the spec's minimum inter-packet idle
+    await tx.drive_states(states)
+    await tx.drive_idle(4)
+    await ClockCycles(dut.clk_utmi, 40)
+    mon.stop()
+    assert bytes(mon.bytes) == earlier + payload, f"back to back: got {mon.bytes!r}"
+    assert not mon.saw_error
 
 
 # ---------------------------------------------------------------------------
