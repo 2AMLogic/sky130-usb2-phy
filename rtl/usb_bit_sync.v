@@ -56,11 +56,40 @@
 // window, and the PLL's own 12-UI accumulated-jitter budget from Decision
 // 1 of the decision record above) and the measured first-failing offset
 // from the cocotb sweep.
+//
+// ---------------------------------------------------------------------
+// Opt-in 4x mode (FALLING_EDGE_CAPTURE = 1, issue #841)
+// ---------------------------------------------------------------------
+// A second capture schedule for a reference clock four cycles per bit
+// (48 MHz for 12 Mb/s), where both rising-edge sample phases of a 4-cycle
+// cell fail a phase budget that reserves the wire-jitter allowance at each
+// eye edge. Transition detection stays on rising edges and data capture
+// moves to falling edges. OVERSAMPLE_RATIO and CENTER_PHASE do not apply:
+// the schedule is fixed at four cycles. The port list is unchanged.
+//
+// Edge indices, with R0 the first rising edge whose first synchronizer
+// stage captures the transition and F_k the falling edge between R_k and
+// R_(k+1):
+//
+//   * A separate two-flop synchronizer clocked on falling edges samples the
+//     pads. Its stage 1 takes the line at F_k and its output carries that
+//     level after F_(k+1).
+//   * Bit j (j = 0..6) is the line level taken at F_(R0 + 4j + 1), one and
+//     a half cycles into the cell. It is held in the capture register at
+//     F_(R0 + 4j + 3) and reported, with bit_strobe, for the cycle starting
+//     at R_(R0 + 4j + 4).
+//   * Every transition re-anchors the schedule and drops a capture still in
+//     flight, so the new cell is never reported twice or off its own
+//     schedule. The schedule stops after seven captures (bit stuffing).
+//   * bit_level / bit_is_jk keep the default path's encoding, so {dp, dm}
+//     at a strobe is {bit_level, bit_level ^ bit_is_jk}; dp_sync / dm_sync
+//     remain the rising-edge synchronizer's continuously updated output.
 `default_nettype none
 
 module usb_bit_sync #(
-    parameter integer OVERSAMPLE_RATIO = 12,  // Decision 1: 144 MHz / 12 Mbps
-    parameter integer CENTER_PHASE     = 6    // sample point, cycles after an edge
+    parameter integer OVERSAMPLE_RATIO     = 12,  // Decision 1: 144 MHz / 12 Mbps
+    parameter integer CENTER_PHASE         = 6,   // sample point, cycles after an edge
+    parameter integer FALLING_EDGE_CAPTURE = 0    // 1: 4x falling-edge capture schedule
 ) (
     input  wire clk_144,
     input  wire rst_144_n,
@@ -77,8 +106,9 @@ module usb_bit_sync #(
     output wire dp_sync,
     output wire dm_sync,
 
-    // Recovered bit stream: bit_level is dp_sync sampled at the recovered
-    // bit-cell centre; bit_strobe pulses for exactly one clk_144 cycle
+    // Recovered bit stream: bit_level is the sampled line level -- dp_sync at
+    // the recovered bit-cell centre in the default mode, the falling-edge
+    // capture in 4x mode; bit_strobe pulses for exactly one clk_144 cycle
     // once per recovered bit period, the same cycle bit_level and
     // bit_is_jk are valid. usb_nrzi_decoder.v consumes all three.
     //
@@ -145,15 +175,101 @@ module usb_bit_sync #(
 
     wire is_center = (phase == CENTER_PHASE[PHASE_W-1:0]);
 
+    // ---- opt-in 4x mode: falling-edge capture schedule ----
+    // fe_sel is high for the cycle whose falling edge loads the capture
+    // register; fe_cap_dp / fe_cap_dm are that register's outputs. All three
+    // are undriven in the default mode, where the constant selects below
+    // take the rising-edge centre sample and nothing reads them.
+    wire fe_sel, fe_cap_dp, fe_cap_dm;
+
+    generate
+        if (FALLING_EDGE_CAPTURE != 0) begin : g_falling_edge_capture
+
+            localparam integer FE_RATIO        = 4;
+            localparam integer FE_MAX_CAPTURES = 7;
+
+            // Two-flop input synchronizer on the falling edge.
+            reg dp_f1, dp_f2, dm_f1, dm_f2;
+
+            always @(negedge clk_144 or negedge rst_144_n) begin
+                if (!rst_144_n) begin
+                    dp_f1 <= 1'b1;  // idle bus level (J: dp=1, dm=0)
+                    dp_f2 <= 1'b1;
+                    dm_f1 <= 1'b0;
+                    dm_f2 <= 1'b0;
+                end else begin
+                    dp_f1 <= dp;
+                    dp_f2 <= dp_f1;
+                    dm_f1 <= dm;
+                    dm_f2 <= dm_f1;
+                end
+            end
+
+            reg cap_dp, cap_dm;
+
+            // Loaded from the synchronizer output, which at F_(R0+4j+3) is
+            // the line level taken at F_(R0+4j+1).
+            always @(negedge clk_144 or negedge rst_144_n) begin
+                if (!rst_144_n) begin
+                    cap_dp <= 1'b1;
+                    cap_dm <= 1'b0;
+                end else if (fe_sel) begin
+                    cap_dp <= dp_f2;
+                    cap_dm <= dm_f2;
+                end
+            end
+
+            assign fe_cap_dp = cap_dp;
+            assign fe_cap_dm = cap_dm;
+
+            // Schedule counter, in the rising domain like edge_detect.
+            reg       sel;     // the falling edge of this cycle captures
+            reg       run;     // a transition has anchored the schedule
+            reg [1:0] phase4;  // position within the four-cycle group
+            reg [2:0] idx;     // captures taken for the current anchor
+
+            always @(posedge clk_144 or negedge rst_144_n) begin
+                if (!rst_144_n) begin
+                    sel    <= 1'b0;
+                    run    <= 1'b0;
+                    phase4 <= 2'b00;
+                    idx    <= 3'd0;
+                end else if (edge_detect) begin
+                    // edge_detect is high the cycle after R0, so this edge is
+                    // R0 + 2: clear any capture still in flight from the old
+                    // anchor and restart, so the next cycle's falling edge
+                    // (F_(R0+3)) takes the level sampled at F_(R0+1).
+                    sel    <= 1'b0;
+                    run    <= 1'b1;
+                    phase4 <= 2'b00;
+                    idx    <= 3'd0;
+                end else begin
+                    sel    <= run && (phase4 == 2'b00) && (idx < FE_MAX_CAPTURES[2:0]);
+                    phase4 <= (phase4 == FE_RATIO[1:0] - 2'b01) ? 2'b00 : (phase4 + 2'b01);
+                    if (sel) begin
+                        idx <= idx + 3'd1;
+                    end
+                end
+            end
+
+            assign fe_sel = sel;
+        end
+    endgenerate
+
+    // Default: dp_sync at the bit-cell centre. 4x mode: the falling-edge
+    // capture register, with the strobe the cycle after it is loaded. The
+    // selects are written in place: at the default FALLING_EDGE_CAPTURE they
+    // fold away and leave the default path's netlist as it was.
     always @(posedge clk_144 or negedge rst_144_n) begin
         if (!rst_144_n) begin
             bit_strobe <= 1'b0;
             bit_level  <= 1'b1;
             bit_is_jk  <= 1'b1;
         end else begin
-            bit_strobe <= is_center;
-            bit_level  <= dp_sync;
-            bit_is_jk  <= dp_sync ^ dm_sync;
+            bit_strobe <= (FALLING_EDGE_CAPTURE != 0) ? fe_sel    : is_center;
+            bit_level  <= (FALLING_EDGE_CAPTURE != 0) ? fe_cap_dp : dp_sync;
+            bit_is_jk  <= (FALLING_EDGE_CAPTURE != 0) ? (fe_cap_dp ^ fe_cap_dm)
+                                                     : (dp_sync ^ dm_sync);
         end
     end
 

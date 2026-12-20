@@ -1,0 +1,23 @@
+{
+  "schema": "klt.functional_verification.request/1",
+  "engine": "icarus",
+  "sources": [
+    "../rtl/usb_bit_sync.v"
+  ],
+  "hdl_toplevel": "usb_bit_sync",
+  "testbench": {
+    "module": "test_usb_bit_sync",
+    "testcase": null
+  },
+  "parameters": {
+    "FALLING_EDGE_CAPTURE": 1
+  },
+  "options": {
+    "coverage": false,
+    "timescale": [
+      "1ns",
+      "1ps"
+    ],
+    "random_seed": 1
+  }
+}
