@@ -216,6 +216,85 @@ CI) and finer (0.5% steps) around the measured failure region documented
 here; widen it locally for a tighter bound on the exact failure point if
 that precision is ever needed.
 
+## 7. Receiver edge skew: the analog input to the receive-path tests (#871)
+
+**Status: measured, 2026-12-21**, schematic-level, record
+[`sim/receiver-edge-skew/records/20261221-193725-dbac1c8.md`](../sim/receiver-edge-skew/records/20261221-193725-dbac1c8.md)
+(PASS 45/45, batch job `klt-sim-b0870e9355f3`). This is the receiver term the
+digital budget above leaves out: the three full-speed receiver outputs do not
+switch together. The differential receiver (`RXD`) and the single-ended D+ /
+D- receivers (`RXDP`, `RXDM`) were driven from one D+/D- stimulus in one
+transient deck, with 50 fF on each output and every crossing taken at VDD/2 of
+the corner supply, over the 45-point PVT grid, at the 4 ns and 20 ns line edge
+rates and at 1.3 / 1.65 / 2.0 V pad crossover voltages (the bounds and the
+midpoint of the ratified crossover row). It is a schematic measurement at that
+loading: no pad, package, cable, termination, level shifter, interconnect or
+layout parasitic is modelled, mismatch was not simulated, and no receiver-delay
+or skew limit is ratified, so nothing here is graded. Method and the full
+per-measurement ranges: `sim/README.md` under `receiver-edge-skew` and the
+record itself. One case was cross-checked by re-deriving the offsets and the
+low interval from the waveform's own time points (180 of 180 quantities agree
+with the `.meas` cards, worst 0.485 ps).
+
+Sign convention: an offset is the single-ended output's VDD/2 crossing time
+minus RXD's, so positive means the single-ended output switches after RXD.
+
+| Stimulus (edge rate, crossover) | `off_dp` J -> K | `off_dm` J -> K | `off_dp` K -> J | `off_dm` K -> J | both low | both high |
+|---|---|---|---|---|---|---|
+| 4 ns, 1.3 V | 0.90 to 5.59 | -2.01 to 0.56 | 0.03 to 0.38 | 1.12 to 7.35 | 0 | 0.89 to 7.06 |
+| 4 ns, 1.65 V | 1.47 to 6.22 | -2.46 to 0.06 | -0.04 to 0.38 | 1.93 to 8.61 | 0 | 1.86 to 8.23 |
+| 4 ns, 2.0 V | 1.96 to 6.78 | -2.97 to -0.37 | -0.18 to 0.47 | 2.76 to 9.86 | 0 | 2.83 to 9.40 |
+| 20 ns, 1.3 V | -1.04 to 3.90 | -1.68 to 1.75 | 0.12 to 1.53 | -1.03 to 4.94 | 0 to 2.56 | 0 to 4.77 |
+| 20 ns, 1.65 V | 1.70 to 7.58 | -3.84 to -0.38 | -2.00 to -0.19 | 2.05 to 9.30 | 0 | 2.30 to 10.60 |
+| 20 ns, 2.0 V | 4.37 to 11.03 | -6.40 to -2.57 | -4.30 to -1.67 | 5.04 to 13.48 | 0 | 7.16 to 16.44 |
+
+All values in ns, each the range over the 45 corners. `off_dp` is RXDP against
+RXD and `off_dm` RXDM against RXD; RXDP falls in J -> K and rises in K -> J,
+RXDM the reverse. "Both low" / "both high" is the interval within the
+transition during which both single-ended outputs read low (an SE0 indication)
+or both read high (an SE1 indication); the two never overlap.
+
+The observed cases the receive-path tests of #866 can use as displaced-edge
+stimulus:
+
+- **Largest offset, +13.48 ns** (`off_dm_e20_c2p0_kj`): RXDM falls 13.48 ns
+  after RXD rises in K -> J at `ss_-40c_3.00v`, 20 ns edges, 2.0 V crossover,
+  with RXDP rising 2.96 ns *before* RXD there (`off_dp_e20_c2p0_kj` = -2.96).
+  The pair reads high together for 16.44 ns.
+- **Largest offset, -6.40 ns** (`off_dm_e20_c2p0_jk`): RXDM rises 6.40 ns
+  before RXD falls in J -> K at `sf_-40c_3.00v`, 20 ns edges, 2.0 V crossover,
+  with RXDP falling 9.80 ns after RXD at the same corner and stimulus
+  (`off_dp_e20_c2p0_jk`); the pair reads high together for 16.20 ns.
+- **Longest both-low interval, 2.56 ns** (`both_low_e20_c1p3_*`): at
+  `fs_100c_3.60v`, 20 ns edges, 1.3 V crossover, in both transitions
+  (J -> K: `off_dp_e20_c1p3_jk` = -0.82, `off_dm_e20_c1p3_jk` = 1.75; K -> J:
+  `off_dp_e20_c1p3_kj` = 1.53, `off_dm_e20_c1p3_kj` = -1.03). It is the only
+  both-low case in the record: 21 of the 45 corners, all at 3.3 V or 3.6 V,
+  0.07 to 2.56 ns; every 4 ns case reads zero at every corner.
+- **Nominal corner** `tt_27c_3.30v`, J -> K then K -> J: 4 ns / 1.3 V `off_dp`
+  2.26 / 0.14, `off_dm` -0.60 / 3.06, both high 2.86 / 2.92; 20 ns / 2.0 V
+  `off_dp` 6.66 / -2.80, `off_dm` -4.22 / 8.07, both high 10.87 / 10.87; both
+  low 0 for every stimulus.
+
+What this means for the digital side, stated as measured fact and left to
+#866 to act on:
+
+1. During an ordinary J <-> K transition the two single-ended outputs overlap
+   **high** (SE1) for 0.9 to 16.4 ns in ten of the twelve stimuli at every
+   corner; they overlap **low** (SE0) only at the slowest edge rate with the
+   lowest crossover, and never for more than 2.56 ns. A line-state decode that
+   reads SE0 / SE1 straight from `RXDP` / `RXDM` therefore sees a false SE1,
+   or at the slow edge rate and low crossover a false SE0, on every data
+   transition unless the indication is qualified.
+2. The falling single-ended output lags RXD by up to 13.5 ns, about 1.9 cycles
+   of the 144 MHz oversampling clock (6.944 ns), and the rising one can lead
+   by up to 6.4 ns. The edge RXD recovers and the edges the single-ended
+   receivers deliver are up to two sampling cycles apart, with the sign set by
+   the crossover voltage and the magnitude by the edge rate and the ss / -40 C /
+   3.0 V corner.
+3. These numbers end at the 3.3 V receiver outputs with 50 fF; the level
+   shifter and interconnect are separate terms and are not in them.
+
 ## What this does and does not prove
 
 This proves the **digital** bit/edge synchronizer's margin against an
