@@ -426,13 +426,13 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:93e9bc791d0c9df718aa9ecea0d953a6b0c6e54364fbefde68a5740af6c06bea",
+        "content_hash": "sha256:f711002dc475c2f0166bd9d92be01d391522834af0dde3093c10150d1a31e726",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
           "t1_item": 1,
           "path": null,
-          "content_hash": "sha256:93e9bc791d0c9df718aa9ecea0d953a6b0c6e54364fbefde68a5740af6c06bea",
+          "content_hash": "sha256:f711002dc475c2f0166bd9d92be01d391522834af0dde3093c10150d1a31e726",
           "input_verified": true,
           "members": [
             {
@@ -440,7 +440,7 @@
                 "path": "design/netlist/usb_utmi_top.v",
                 "scope": "repo"
               },
-              "content_hash": "sha256:0775417f45a24b48cb7f4116ad5f1ccf0cc5a36839970796a16a0a304560b9e6",
+              "content_hash": "sha256:845ad9d4a0708b284058160cbf3f410aafc7137a8604ee9922eb59ead486e7ac",
               "status": "verified"
             },
             {
@@ -544,7 +544,7 @@
                 "path": "rtl/usb_utmi_top.v",
                 "scope": "repo"
               },
-              "content_hash": "sha256:3acbab836ff39b38cce9423a85016c1eba33e85b0c84ad443b0ee5818e5757df",
+              "content_hash": "sha256:99b5713f4a640b76c0110d06841f6d637f4ef2b62dcc1e3afe253bc00d7e34a5",
               "status": "verified"
             },
             {
@@ -552,7 +552,7 @@
                 "path": "signoff/inventory/item-1-digital-sources.json",
                 "scope": "repo"
               },
-              "content_hash": "sha256:adfeef5fa63093e2d99edf4987b09ae64620dddaf92b977caa28abfe8889ac60",
+              "content_hash": "sha256:5a060cf117c32cd36a8f20a771db9c1fa83c6cd0fea99f1a57a544980dc3f7aa",
               "status": "verified"
             }
           ],
@@ -614,13 +614,13 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:63f8fafac182bba9d351cce41999854f8373e3fd63498f8701ad57b0ce3bfdda",
+        "content_hash": "sha256:d9d05113cee2007023d11774fef1d51a459334943ee5f494cf1d68dbac19e4a0",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
           "t1_item": 2,
           "path": null,
-          "content_hash": "sha256:63f8fafac182bba9d351cce41999854f8373e3fd63498f8701ad57b0ce3bfdda",
+          "content_hash": "sha256:d9d05113cee2007023d11774fef1d51a459334943ee5f494cf1d68dbac19e4a0",
           "input_verified": true,
           "members": [
             {
@@ -628,7 +628,7 @@
                 "path": "design/netlist/usb_utmi_top.v",
                 "scope": "repo"
               },
-              "content_hash": "sha256:0775417f45a24b48cb7f4116ad5f1ccf0cc5a36839970796a16a0a304560b9e6",
+              "content_hash": "sha256:845ad9d4a0708b284058160cbf3f410aafc7137a8604ee9922eb59ead486e7ac",
               "status": "verified"
             },
             {
@@ -652,7 +652,7 @@
                 "path": "layout/usb_utmi_top.gds",
                 "scope": "repo"
               },
-              "content_hash": "sha256:e80caa6bc588abe21677a00d7e3cc8bf9febda011274e62db26afdaa55d8ccc4",
+              "content_hash": "sha256:1bc5e727bfe9456548a66c109008cfcebb991f8915ea077b69d6016a58021f69",
               "status": "verified"
             }
           ],
@@ -663,11 +663,11 @@
             "inventory_schema_version": 1,
             "check_count": 6,
             "passed_count": 6,
-            "description": "The nominal tt_025C_1v80 physical record flow/utmi-top/records/20261220-094556-f0dff8d-tt_025C_1v80.md produced layout/usb_utmi_top.gds (sha256:e80caa6bc588abe21677a00d7e3cc8bf9febda011274e62db26afdaa55d8ccc4) from the declared gate-level netlist, place-and-route request and driver. The netlist is new: issue #846 opens the bit-stuffing count on SYNC's final 1 in rtl/usb_bit_stuffer.v and rtl/usb_bit_destuffer.v, and the synthesis record flow/utmi-top/records/20261220-092758-f0dff8d-tt_025C_1v80.md re-synthesized it (927 cells, 308 flip-flops). This is a new layout, not a re-pin of the earlier stream: the byte-identity runs the superseded attestation listed described the layout the previous netlist produced (sha256:ff22f66db33044470fe85996e69bc9ecc8d7e5d98e98b323f69ff613fb24c422) and do not carry over to this one. The six-corner run at f0dff8d69fc4c0599ae1b4b16b467ff3f79c3cee on 2026-12-20 minted the record with klayout-tools==0.10.0, OpenROAD 26Q3-1510-g6cb3f2b704, open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7, seed 1 and one thread. A second run of the recorded generator on 2026-12-20, in the same worktree at that revision after the six-corner run and from the driver's cleared per-corner scratch, under the same toolchain, seed and thread count, reproduced the GDS, routed DEF, as-built Verilog and extracted SPICE netlist byte for byte. This attestation was re-minted on 2026-12-21 after issue #583 moved the driver's duplicated record-meta helpers into flow/run_flow.py, a behavior-preserving refactor that changed only the driver's hash: at 7af7eab21dc4739e12f13d151121d027c2ce196f, in a clean worktree and from cleared per-corner scratch, the recorded generator ran once more under the same toolchain, seed and thread count, exited 0 with every stage run, and reproduced the same four files byte for byte, with LVS matching (power match), DRC clean (0 violations, the pinned deck) and setup and hold closing at the record's margins (WNS 4.09784 ns, hold WNS 0.02651 ns). The regeneration hash covers the GDS and the three declared inputs. DRC used the coverage-pinned runner klayout-tools==0.5.0 in every run."
+            "description": "The nominal tt_025C_1v80 physical record flow/utmi-top/records/20261221-222119-399ab14-tt_025C_1v80.md produced layout/usb_utmi_top.gds (sha256:1bc5e727bfe9456548a66c109008cfcebb991f8915ea077b69d6016a58021f69) from the declared gate-level netlist, place-and-route request and driver. The netlist is new: issue #859 adds the pullup_en output to rtl/usb_utmi_top.v, driven from the synchronized TermSelect, and the synthesis record flow/utmi-top/records/20261221-220428-399ab14-tt_025C_1v80.md re-synthesized it (929 cells, 310 flip-flops). This is a new layout, not a re-pin of the earlier stream: the byte-identity runs the superseded attestation listed described the layout the previous netlist produced (sha256:e80caa6bc588abe21677a00d7e3cc8bf9febda011274e62db26afdaa55d8ccc4) and do not carry over to this one. The six-corner run at 399ab14f3eb3f2529f5b1c46c6eb0476892d76ad on 2026-12-21 minted the record with klayout-tools==0.10.0, OpenROAD 26Q3-1510-g6cb3f2b704, open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7, seed 1 and one thread. A second run of the recorded generator on 2026-12-21, in the same worktree at that revision after the six-corner run and from the driver's cleared per-corner scratch, under the same toolchain, seed and thread count, reproduced the GDS, routed DEF, as-built Verilog and extracted SPICE netlist byte for byte, with LVS matching (power match), DRC clean (0 violations, the pinned deck) and setup and hold closing at the record's margins (WNS 4.09784 ns, hold WNS 0.02651 ns). The regeneration hash covers the GDS and the three declared inputs. DRC used the coverage-pinned runner klayout-tools==0.5.0 in every run."
           },
           "regeneration": {
             "generator": "PDK=sky130A python3 flow/run_physical_utmi_top.py --corners tt_025C_1v80 --no-record",
-            "regenerated_hash": "sha256:63f8fafac182bba9d351cce41999854f8373e3fd63498f8701ad57b0ce3bfdda",
+            "regenerated_hash": "sha256:d9d05113cee2007023d11774fef1d51a459334943ee5f494cf1d68dbac19e4a0",
             "executed_by_klt": false
           }
         }
@@ -1379,11 +1379,11 @@
       "reason": null,
       "graded_by_build": true,
       "citation": {
-        "file": "flow/utmi-top/artifacts/20261220-094556-f0dff8d-tt_025C_1v80/drc-report.json",
+        "file": "flow/utmi-top/artifacts/20261221-222119-399ab14-tt_025C_1v80/drc-report.json",
         "command": null,
         "kind": "drc",
         "check_status": "clean",
-        "content_hash": "sha256:e80caa6bc588abe21677a00d7e3cc8bf9febda011274e62db26afdaa55d8ccc4",
+        "content_hash": "sha256:1bc5e727bfe9456548a66c109008cfcebb991f8915ea077b69d6016a58021f69",
         "input_verified": null,
         "exit_status": 0,
         "coverage": {
@@ -1403,6 +1403,7 @@
             "72/16",
             "78/44",
             "81/4",
+            "81/23",
             "83/44",
             "93/44",
             "94/20",
@@ -1562,11 +1563,11 @@
       "reason": null,
       "graded_by_build": true,
       "citation": {
-        "file": "flow/utmi-top/artifacts/20261220-094556-f0dff8d-tt_025C_1v80/lvs-report.json",
+        "file": "flow/utmi-top/artifacts/20261221-222119-399ab14-tt_025C_1v80/lvs-report.json",
         "command": null,
         "kind": "lvs",
         "check_status": "match",
-        "content_hash": "sha256:37e1221f80187c1162137ba7f102339c561e456ee260300b31165cc2462eeda1",
+        "content_hash": "sha256:14f3cca7e76794ddefdf79f18056311840935ab1815ee5a242747c04cea93d0f",
         "input_verified": null,
         "exit_status": 0
       }
@@ -2095,7 +2096,7 @@
         },
         "statement": {
           "file": "signoff/evidence/item-6-digital-not-applicable.json",
-          "content_hash": "sha256:ae86fe71ef8f38cfb72748b99099b9f2c0c8b6917319311c1f9676202f27adac",
+          "content_hash": "sha256:e18667d3e170117cd3a5f0900108b8ac83507f55dc31a3fb6349a72c48d41734",
           "rows": [
             {
               "id": "fs-signaling-rate",
@@ -2145,7 +2146,7 @@
             {
               "id": "pullup-control-interface",
               "class": "protocol/functional (bit-exact)",
-              "reason": "The enable is a single logic output sequenced by the reset, attach and suspend state machine; its value at each step is deterministic and checked bit-exactly."
+              "reason": "The enable is a single logic output (pullup_en), the 144 MHz-domain synchronized TermSelect. Its value through the attach, reset and suspend sequences is a deterministic function of those inputs and is checked cycle-exactly at the port by verification/test_usb_utmi_top.py (test_pullup_enable_*)."
             }
           ]
         }
@@ -2178,11 +2179,11 @@
       "reason": null,
       "graded_by_build": true,
       "citation": {
-        "file": "flow/utmi-top/artifacts/20261221-233806-b5f4744-tt_025C_1v80/functional-verification-report.json",
+        "file": "flow/utmi-top/artifacts/20261221-225755-ec5e1dc-tt_025C_1v80/functional-verification-report.json",
         "command": null,
         "kind": "functional-verification",
         "check_status": "pass",
-        "content_hash": "sha256:fc73f41b22b02f08845ae050c4ae07bdf16de88e4ee615d4523c5e0844ce65f1",
+        "content_hash": "sha256:e223b70fa76380dfa7908b2aaffbf8598b70b6f04b6ddce91abf6e3f42408bf8",
         "input_verified": null,
         "exit_status": 0
       }
@@ -2202,7 +2203,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:af13c47d0b1c361c0ee3720d8767e05c7e32fc21211a2c2b523933a1566b8eb9",
+        "content_hash": "sha256:e848572c5578ef6ba7150d186a4c70032903b8156e49e92ab4f6942a5b4512bb",
         "input_verified": null,
         "exit_status": 0,
         "input_verified_note": "declared_hash_unbound",
@@ -2226,7 +2227,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:af13c47d0b1c361c0ee3720d8767e05c7e32fc21211a2c2b523933a1566b8eb9",
+        "content_hash": "sha256:e848572c5578ef6ba7150d186a4c70032903b8156e49e92ab4f6942a5b4512bb",
         "input_verified": null,
         "exit_status": 0,
         "input_verified_note": "declared_hash_unbound",
@@ -2250,7 +2251,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:1cfc372564569d9a8cf367c1d5b67c5f3a704615d5a9d272dedb2d7c822ee94f",
+        "content_hash": "sha256:10b7af042625ad1d879f1826987c3506563cf4d87a6a96b82b156db6f4e4b95f",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -2259,7 +2260,7 @@
             "path": "signoff/inventory/item-9-testbenches.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:1cfc372564569d9a8cf367c1d5b67c5f3a704615d5a9d272dedb2d7c822ee94f",
+          "content_hash": "sha256:10b7af042625ad1d879f1826987c3506563cf4d87a6a96b82b156db6f4e4b95f",
           "input_verified": true,
           "summary": "T1 item 9: every cocotb suite in verification/ and every analog testbench under sim/*/testbench/ is committed, with its cold-start invocation and the pinned PDK revision. The audited artifact is signoff/inventory/item-9-testbenches.json; check.py additionally re-hashes every file it lists. This asserts the inventory is complete and current; it does not assert that any test passes or any spec row is met.",
           "source": "signoff/inventory/item-9-testbenches.json"
@@ -2281,7 +2282,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:1cfc372564569d9a8cf367c1d5b67c5f3a704615d5a9d272dedb2d7c822ee94f",
+        "content_hash": "sha256:10b7af042625ad1d879f1826987c3506563cf4d87a6a96b82b156db6f4e4b95f",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -2290,7 +2291,7 @@
             "path": "signoff/inventory/item-9-testbenches.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:1cfc372564569d9a8cf367c1d5b67c5f3a704615d5a9d272dedb2d7c822ee94f",
+          "content_hash": "sha256:10b7af042625ad1d879f1826987c3506563cf4d87a6a96b82b156db6f4e4b95f",
           "input_verified": true,
           "summary": "T1 item 9: every cocotb suite in verification/ and every analog testbench under sim/*/testbench/ is committed, with its cold-start invocation and the pinned PDK revision. The audited artifact is signoff/inventory/item-9-testbenches.json; check.py additionally re-hashes every file it lists. This asserts the inventory is complete and current; it does not assert that any test passes or any spec row is met.",
           "source": "signoff/inventory/item-9-testbenches.json"
@@ -2894,7 +2895,7 @@
         "command": null,
         "kind": "erc",
         "check_status": "violations",
-        "content_hash": "sha256:e80caa6bc588abe21677a00d7e3cc8bf9febda011274e62db26afdaa55d8ccc4",
+        "content_hash": "sha256:1bc5e727bfe9456548a66c109008cfcebb991f8915ea077b69d6016a58021f69",
         "input_verified": true,
         "exit_status": 0,
         "coverage_qualification": {
@@ -2903,12 +2904,12 @@
             {
               "id": "antenna:[\"levels\"]",
               "reason": "missing_antenna_limit",
-              "count": 9486
+              "count": 9522
             }
           ],
-          "skipped_total": 9486,
+          "skipped_total": 9522,
           "skipped_by_reason": {
-            "missing_antenna_limit": 9486
+            "missing_antenna_limit": 9522
           }
         },
         "parts": [
@@ -2917,7 +2918,7 @@
             "command": null,
             "kind": "erc",
             "check_status": "violations",
-            "content_hash": "sha256:e80caa6bc588abe21677a00d7e3cc8bf9febda011274e62db26afdaa55d8ccc4",
+            "content_hash": "sha256:1bc5e727bfe9456548a66c109008cfcebb991f8915ea077b69d6016a58021f69",
             "input_verified": true,
             "exit_status": 0,
             "coverage_qualification": {
@@ -2926,30 +2927,30 @@
                 {
                   "id": "antenna:[\"levels\"]",
                   "reason": "missing_antenna_limit",
-                  "count": 9486
+                  "count": 9522
                 }
               ],
-              "skipped_total": 9486,
+              "skipped_total": 9522,
               "skipped_by_reason": {
-                "missing_antenna_limit": 9486
+                "missing_antenna_limit": 9522
               }
             }
           },
           {
-            "file": "flow/utmi-top/artifacts/20261220-094556-f0dff8d-tt_025C_1v80/lvs-report.json",
+            "file": "flow/utmi-top/artifacts/20261221-222119-399ab14-tt_025C_1v80/lvs-report.json",
             "command": null,
             "kind": "lvs",
             "check_status": "match",
-            "content_hash": "sha256:37e1221f80187c1162137ba7f102339c561e456ee260300b31165cc2462eeda1",
+            "content_hash": "sha256:14f3cca7e76794ddefdf79f18056311840935ab1815ee5a242747c04cea93d0f",
             "input_verified": null,
             "exit_status": 0
           },
           {
-            "file": "flow/utmi-top/artifacts/20261220-094556-f0dff8d-tt_025C_1v80/place-and-route-report.json",
+            "file": "flow/utmi-top/artifacts/20261221-222119-399ab14-tt_025C_1v80/place-and-route-report.json",
             "command": null,
             "kind": "place-and-route",
             "check_status": "ok",
-            "content_hash": "sha256:0775417f45a24b48cb7f4116ad5f1ccf0cc5a36839970796a16a0a304560b9e6",
+            "content_hash": "sha256:845ad9d4a0708b284058160cbf3f410aafc7137a8604ee9922eb59ead486e7ac",
             "input_verified": null,
             "exit_status": 0
           }

@@ -242,7 +242,13 @@ Unresolved for sky130:
 - **Trim-code source.** No OTP/fuse/scan exists here and the UTMI interface
   has no trim port.
 - **Enable source.** `PU_EN` is the analog end of §6's pull-up enable row.
-  `rtl/usb_utmi_top.v` synchronizes `TermSelect` and has no consumer for it.
+  Its digital end exists since #859: `rtl/usb_utmi_top.v` drives a
+  `pullup_en` output from the synchronized `TermSelect`, and
+  `verification/test_usb_utmi_top.py` checks it cycle-exactly across attach,
+  reset and suspend sequences (the reset and suspend behaviour is proposed
+  in DR-0012, pending ratification). Still open here: connecting the two at
+  assembly, which needs the level shift between the 1.8 V core and the pad
+  domain.
 - **15 kohm pull-downs.** §6 lists "Downstream port pull-downs 15 kohm +/-5 %
   on each of D+/D-". Those are host / downstream-port resistors; this repo is
   a single-role FS device (§3). The source models the host's 15 kohm as a
