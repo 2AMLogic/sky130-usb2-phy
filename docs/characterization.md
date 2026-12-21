@@ -250,17 +250,22 @@ reasons and the difference matters:
   evidences this row as written, so the row stays `NO EVIDENCE`.
 - **§6-16 — pull-up enable from the UTMI layer.** The `dplus-pullup-tolerance`
   record reports the disabled-state D+ voltage and leakage as engineering
-  data only, not as a verdict on this row. On the digital side
-  `rtl/usb_utmi_top.v` has no pull-up-enable output port at all:
-  `TermSelect` arrives as a UTMI input whose consumer is the sibling
-  termination block, so its synchronized net is an attachment point for a
-  future consumer, not a driven control interface.
+  data only, not as a verdict on this row, and no record gives a verdict on
+  the `dplus_pullup` leaf's response to `PU_EN`. The digital side exists
+  since #859: `rtl/usb_utmi_top.v` drives a `pullup_en` output from the
+  synchronized `TermSelect`, and `request-usb-utmi_top.json` checks it
+  cycle-exactly across attach, reset and suspend sequences
+  (`test_pullup_enable_*`). That is RTL-level evidence of the digital half
+  of the row — adjacent evidence for this table, not an analog-sim record
+  (§4) — so the row stays `NO EVIDENCE` here until the analog side has a
+  verdict record.
 
-**The digital side of §6-08 and §6-13.** `rtl/usb_utmi_top.v` declares ports
-for §6-08 (`tx_drive_en`, `tx_oe`, `tx_dp`, `tx_dn`) and for the digitized
-pad-level inputs behind §6-13 (`dp`, `dm` → `LineState`). Existing RTL-level
-simulation of those ports is *adjacent* evidence, not row evidence — see §4
-for exactly what it is and why it does not close a row.
+**The digital side of §6-08, §6-13 and §6-16.** `rtl/usb_utmi_top.v` declares
+ports for §6-08 (`tx_drive_en`, `tx_oe`, `tx_dp`, `tx_dn`), for the digitized
+pad-level inputs behind §6-13 (`dp`, `dm` → `LineState`), and, since #859,
+for the pull-up enable of §6-16 (`pullup_en`). Existing RTL-level simulation
+of those ports is *adjacent* evidence, not row evidence — see §4 for exactly
+what it is and why it does not close a row.
 
 ## 3. Per-corner results from the landed records (toolchain-smoke scope)
 
