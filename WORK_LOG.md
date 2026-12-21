@@ -13,6 +13,8 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-21
 
+- **PR #873**: feat: accept a two-clock P&R request in the flow record lint
+- **Issue #863** (closed): Flow lint: accept a two-clock P&R request for usb_utmi_top, the repo-side decision #557 is waiting on
 - **PR #856**: refactor: drop unused superseded param from analog layout lint
 - **PR #854**: feat: driver pex resistance-network extraction and klt 0.10.9 records
 - **Issue #855** (closed): Remove the unused supersession argument from analog layout lint
