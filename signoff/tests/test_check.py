@@ -1414,7 +1414,7 @@ def test_the_real_trees_item5_citations_are_store_pinned(tree):
         assert cite["content_hash"] != check.sha256_file(root / cite["file"])
         assert json.loads((root / cite["file"]).read_text())["coverage"]["measurements_with_limits"] > 0
     assert sorted(r for c in cites for r in c["rows"]) == [
-        "6-04", "6-05", "6-06", "6-07", "6-08", "6-09", "6-10", "6-11", "6-11", "6-14",
+        "6-04", "6-05", "6-06", "6-07", "6-08", "6-09", "6-10", "6-11", "6-11", "6-14", "6-16",
     ]
     assert check.check_item5_analog(_manifest(root), root)
 

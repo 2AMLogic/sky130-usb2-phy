@@ -11,14 +11,15 @@ always was, not deleted.
 
 ## Headline
 
-> **Nine of the 16 rows of `spec/usb2-phy.md` §6 have a committed PASS
-> record at schematic level (§6-04…§6-11 and §6-14); none has post-layout
-> evidence. Seven rows read `NO EVIDENCE`: the three PLL rows (§6-01…§6-03),
-> the two squelch rows (§6-12, §6-13) and §6-15, §6-16.**
+> **Ten of the 16 rows of `spec/usb2-phy.md` §6 have a committed PASS
+> record at schematic level (§6-04…§6-11, §6-14 and §6-16); none has
+> post-layout evidence. Six rows read `NO EVIDENCE`: the three PLL rows
+> (§6-01…§6-03), the two squelch rows (§6-12, §6-13) and §6-15.**
 
-The nine PASS rows rest on the analog sim records of §1.1 (the `sim/*`
+The ten PASS rows rest on the analog sim records of §1.1 (the `sim/*`
 experiments, 45-point and 225-point PVT matrices, plus `klt yield` Monte
-Carlo for §6-09 and §6-11). They are **schematic-level**: xschem-exported
+Carlo for §6-09 and §6-11), and §6-16 on the 2026-12-21 re-run of the
+pull-up bench named in §2. They are **schematic-level**: xschem-exported
 netlists, no layout, no parasitic extraction, no regulator, not a signoff or
 catalog-tier claim. The 45-point matrix is process {tt, ff, ss, fs, sf} x
 temperature {-40, 27, 100} C x supply {3.0, 3.3, 3.6} V; the 225-point matrix
@@ -212,7 +213,7 @@ not "passes".
 | §6-13 | Squelch / envelope detector | Output interface to UTMI layer | 1-bit `SQUELCH`/`LineState`, at the oversampling rate | none | — | NO EVIDENCE |
 | §6-14 | Pull-up/pull-down and termination | FS device D+ pull-up | 1.5 kΩ ±5% to regulated 3.0–3.6 V | `dplus-pullup-tolerance` `20261020-174332-ca4a45a` (45), `20261020-174658-ca4a45a` (225) | 45, 225 | PASS (schematic-level) |
 | §6-15 | Pull-up/pull-down and termination | Downstream port pull-downs | 15 kΩ ±5% on each of D+/D− | none | — | NO EVIDENCE |
-| §6-16 | Pull-up/pull-down and termination | Control interface from UTMI layer | 1-bit pull-up enable/disable | none | — | NO EVIDENCE |
+| §6-16 | Pull-up/pull-down and termination | Control interface from UTMI layer | 1-bit pull-up enable/disable | `dplus-pullup-tolerance` `20261221-192209-55ced69` (enabled and disabled states, PU_EN at 0 or VPU) | 45 | PASS (analog side, schematic-level) |
 
 **Scope notes on the PASS rows.**
 
@@ -224,6 +225,16 @@ not "passes".
   Monte Carlo driver record exists.
 - §6-08 is the **analog side only**: the driver honors the drive-enable/OE
   truth table. The UTMI-side obligation is separate (see below).
+- §6-16 is the **analog side only**: with `PU_EN` tied to 0 or VPU, the
+  enabled pull-up presents its trimmed resistance (the §6-14 measurement of
+  the same record) and the disabled pull-up leaves D+ released against the
+  15 kΩ host load, at or below 0.8 V at both trim extremes (at most
+  0.117 mV over the 45 corners). 0.8 V is the single-ended receiver VIL of
+  §6-11, used here as an engineering criterion: the interface row has no
+  ratified number, and the check is the harness's, not an envelope limit.
+  Nothing is claimed about the sequencing the row names or about the 1.8 V
+  to VPU level shift. The UTMI-side obligation is separate (see below). The
+  enabled-state evidence is the §6-14 measurement and carries its caveats.
 - §6-09, §6-11: the Monte Carlo records cover local device mismatch only
   (`vary=mismatch`); global process spread is the separate corner axis. In
   `se-receiver-mismatch` the D+ and D− populations are numerically identical
@@ -232,7 +243,7 @@ not "passes".
 - §6-14: PASS when at least one trim code at each corner is inside 1.425–1.575
   kΩ (trim selected at test). No regulator and no trim storage are modeled.
 
-**Why the seven rows have no evidence**, by group — these are different
+**Why the six rows have no evidence**, by group — these are different
 reasons and the difference matters:
 
 - **§6-01…§6-03 — PLL.** The PLL is never designed here; it is consumed by
@@ -248,19 +259,16 @@ reasons and the difference matters:
   and builds no on-die pull-downs (DR-0003 Decision 3, also proposed). That
   load appears inside other experiments' testbenches but no record
   evidences this row as written, so the row stays `NO EVIDENCE`.
-- **§6-16 — pull-up enable from the UTMI layer.** The `dplus-pullup-tolerance`
-  record reports the disabled-state D+ voltage and leakage as engineering
-  data only, not as a verdict on this row. On the digital side
-  `rtl/usb_utmi_top.v` has no pull-up-enable output port at all:
-  `TermSelect` arrives as a UTMI input whose consumer is the sibling
-  termination block, so its synchronized net is an attachment point for a
-  future consumer, not a driven control interface.
 
-**The digital side of §6-08 and §6-13.** `rtl/usb_utmi_top.v` declares ports
-for §6-08 (`tx_drive_en`, `tx_oe`, `tx_dp`, `tx_dn`) and for the digitized
-pad-level inputs behind §6-13 (`dp`, `dm` → `LineState`). Existing RTL-level
-simulation of those ports is *adjacent* evidence, not row evidence — see §4
-for exactly what it is and why it does not close a row.
+**The digital side of §6-08, §6-13 and §6-16.** `rtl/usb_utmi_top.v` declares
+ports for §6-08 (`tx_drive_en`, `tx_oe`, `tx_dp`, `tx_dn`) and for the
+digitized pad-level inputs behind §6-13 (`dp`, `dm` → `LineState`); for §6-16
+it has no pull-up-enable output port at all: `TermSelect` arrives as a UTMI
+input whose consumer is the sibling termination block, so its synchronized
+net is an attachment point for a future consumer, not a driven control
+interface. Existing RTL-level simulation of those ports is *adjacent*
+evidence, not row evidence — see §4 for exactly what it is and why it does
+not close a row.
 
 ## 3. Per-corner results from the landed records (toolchain-smoke scope)
 
@@ -479,7 +487,7 @@ timing budget, klayout-tools#1865, and `ss_n40C_1v60` fails hold, #557). None
 of these citations is a §6 row result.
 
 The gap that would give the digital side of §6-08/§6-13/§6-16 row evidence
-(§6-08 has analog-side schematic-level evidence, §2) is still the
+(§6-08 and §6-16 have analog-side schematic-level evidence, §2) is still the
 physical flow for `usb_utmi_top` under this experiment slug (follow-on issue
 #105).
 

@@ -113,13 +113,14 @@
         "artifact_member": "se-receiver-dm-thresholds/20261123-021301-1a917d6/report.json"
       },
       {
-        "file": "signoff/evidence/item5-corner-envelopes/dplus-pullup-tolerance-20261123-021530-1a917d6.report.json",
+        "file": "signoff/evidence/item5-corner-envelopes/dplus-pullup-tolerance-20261221-192209-55ced69.report.json",
         "content_hash": "sha256:37910a13760838517c95975d3b02dbc032c1e2b1efb05baf97ca7e500a9266c2",
         "rows": [
-          "6-14"
+          "6-14",
+          "6-16"
         ],
-        "artifact_manifest": "manifests/artifacts/dplus-pullup-tolerance-20261123-021530-1a917d6.manifest.json",
-        "artifact_member": "dplus-pullup-tolerance/20261123-021530-1a917d6/report.json"
+        "artifact_manifest": "manifests/artifacts/dplus-pullup-tolerance-20261221-192209-55ced69.manifest.json",
+        "artifact_member": "dplus-pullup-tolerance/20261221-192209-55ced69/report.json"
       }
     ],
     "11.analog": [
@@ -176,11 +177,11 @@
     ],
     "8": {
       "file": "signoff/evidence/characterization-report.json",
-      "content_hash": "sha256:af13c47d0b1c361c0ee3720d8767e05c7e32fc21211a2c2b523933a1566b8eb9"
+      "content_hash": "sha256:ad69582d497abd0ab0dcfab22334dc4bf36f0c83d4c32e1018c841d7c571bc64"
     },
     "9": {
       "file": "signoff/evidence/item-9-testbenches.json",
-      "content_hash": "sha256:def3b1529de28cd0db2403723b1d31622575fb8914efb0adf6ba31417b130326"
+      "content_hash": "sha256:fc001ea5620e45bf1c66ddeec1d5a46029575c073d5cb92a306f6244e7e6cfab"
     },
     "10": {
       "file": "signoff/evidence/item-10-hygiene.json",
@@ -413,8 +414,7 @@
         "gap": "host-side load: DR-0003 Decision 3 proposes reading the 15 kOhm row as a host-side verification load, pending ratification"
       },
       {
-        "id": "6-16",
-        "gap": "digital-side element: the committed pull-up control evidence is UTMI-owned; no analog-side measurement exists in this partition"
+        "id": "6-16"
       }
     ],
     "6.analog": [

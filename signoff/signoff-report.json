@@ -201,8 +201,8 @@
     {
       "id": "6-16",
       "item": 5,
-      "state": "gap",
-      "gap": "digital-side element: the committed pull-up control evidence is UTMI-owned; no analog-side measurement exists in this partition",
+      "state": "unattributable",
+      "gap": null,
       "limits": null,
       "unit": null,
       "worst": null,
@@ -1640,9 +1640,10 @@
           "input_verified": null
         },
         {
-          "citation": "signoff/evidence/item5-corner-envelopes/dplus-pullup-tolerance-20261123-021530-1a917d6.report.json",
+          "citation": "signoff/evidence/item5-corner-envelopes/dplus-pullup-tolerance-20261221-192209-55ced69.report.json",
           "rows": [
-            "6-14"
+            "6-14",
+            "6-16"
           ],
           "status": "met",
           "reason": null,
@@ -1677,10 +1678,6 @@
           {
             "id": "6-15",
             "gap": "host-side load: DR-0003 Decision 3 proposes reading the 15 kOhm row as a host-side verification load, pending ratification"
-          },
-          {
-            "id": "6-16",
-            "gap": "digital-side element: the committed pull-up control evidence is UTMI-owned; no analog-side measurement exists in this partition"
           }
         ],
         "unratified_rows": [],
@@ -1693,7 +1690,8 @@
           "6-09": "asserted",
           "6-10": "asserted",
           "6-11": "asserted",
-          "6-14": "asserted"
+          "6-14": "asserted",
+          "6-16": "asserted"
         }
       }
     },
@@ -2202,7 +2200,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:af13c47d0b1c361c0ee3720d8767e05c7e32fc21211a2c2b523933a1566b8eb9",
+        "content_hash": "sha256:ad69582d497abd0ab0dcfab22334dc4bf36f0c83d4c32e1018c841d7c571bc64",
         "input_verified": null,
         "exit_status": 0,
         "input_verified_note": "declared_hash_unbound",
@@ -2226,7 +2224,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:af13c47d0b1c361c0ee3720d8767e05c7e32fc21211a2c2b523933a1566b8eb9",
+        "content_hash": "sha256:ad69582d497abd0ab0dcfab22334dc4bf36f0c83d4c32e1018c841d7c571bc64",
         "input_verified": null,
         "exit_status": 0,
         "input_verified_note": "declared_hash_unbound",
@@ -2250,7 +2248,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:def3b1529de28cd0db2403723b1d31622575fb8914efb0adf6ba31417b130326",
+        "content_hash": "sha256:fc001ea5620e45bf1c66ddeec1d5a46029575c073d5cb92a306f6244e7e6cfab",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -2259,7 +2257,7 @@
             "path": "signoff/inventory/item-9-testbenches.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:def3b1529de28cd0db2403723b1d31622575fb8914efb0adf6ba31417b130326",
+          "content_hash": "sha256:fc001ea5620e45bf1c66ddeec1d5a46029575c073d5cb92a306f6244e7e6cfab",
           "input_verified": true,
           "summary": "T1 item 9: every cocotb suite in verification/ and every analog testbench under sim/*/testbench/ is committed, with its cold-start invocation and the pinned PDK revision. The audited artifact is signoff/inventory/item-9-testbenches.json; check.py additionally re-hashes every file it lists. This asserts the inventory is complete and current; it does not assert that any test passes or any spec row is met.",
           "source": "signoff/inventory/item-9-testbenches.json"
@@ -2281,7 +2279,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:def3b1529de28cd0db2403723b1d31622575fb8914efb0adf6ba31417b130326",
+        "content_hash": "sha256:fc001ea5620e45bf1c66ddeec1d5a46029575c073d5cb92a306f6244e7e6cfab",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -2290,7 +2288,7 @@
             "path": "signoff/inventory/item-9-testbenches.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:def3b1529de28cd0db2403723b1d31622575fb8914efb0adf6ba31417b130326",
+          "content_hash": "sha256:fc001ea5620e45bf1c66ddeec1d5a46029575c073d5cb92a306f6244e7e6cfab",
           "input_verified": true,
           "summary": "T1 item 9: every cocotb suite in verification/ and every analog testbench under sim/*/testbench/ is committed, with its cold-start invocation and the pinned PDK revision. The audited artifact is signoff/inventory/item-9-testbenches.json; check.py additionally re-hashes every file it lists. This asserts the inventory is complete and current; it does not assert that any test passes or any spec row is met.",
           "source": "signoff/inventory/item-9-testbenches.json"
