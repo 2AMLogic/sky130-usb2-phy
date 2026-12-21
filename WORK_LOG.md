@@ -11,6 +11,11 @@ by the Guide triage agent. Newest entries first.
 
 ## Entries
 
+### 2026-12-21
+
+- **PR #852**: refactor: consolidate record-meta helpers into flow/run_flow.py
+- **Issue #583** (closed): Consolidate duplicated record-meta helpers in flow/
+
 ### 2026-12-20
 
 - **PR #848**: fix: open the bit-stuffing count on SYNC's final one
