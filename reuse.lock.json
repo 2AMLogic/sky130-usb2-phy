@@ -182,6 +182,10 @@
           "sha256": "4d4830b411e303b66755704a84e11e40f523585b659ac8e6d36c9a4ba36e85c1"
         },
         {
+          "upstream": "spec/decision-records/DR-002-row1-supply-range-ratification.md",
+          "sha256": "a396ff5ac059620c9b9465bb35bb6c98b8dadf1a9dfe428415857def4091aa49"
+        },
+        {
           "upstream": "spec/decision-records/DR-009-phase-output-scope-and-consumer-clock-gaps.md",
           "sha256": "9259dbf6ca407fd0fad32cde076013e923e33a75e8ce01e08833df665de7bf7a"
         },
@@ -190,12 +194,20 @@
           "sha256": "547606edbe5f20ddf9026f6e96b92f02a9ae581057c3ed88fde845b62a02230e"
         },
         {
+          "upstream": "measurements/report.md",
+          "sha256": "1bfb9c27e4891cb7319484b4191b542d8c8c9b0bc06a55a8cc34d7f677eeb05b"
+        },
+        {
           "upstream": "sim/vco/testbench/tb.json",
           "sha256": "027ae018cc5808b1c8f13485b61d04f12083910e47f29d9d02130e446b9850c5"
         },
         {
           "upstream": "sim/vco/records/20261130-070036-4154748.md",
           "sha256": "0d890587dc26425a7e398c0903c4f4621d9b4fc242a7fa3cf072084a13a2668a"
+        },
+        {
+          "upstream": "sim/pll-pex/records/20261212-115357-aff3100.md",
+          "sha256": "add5b289259c09ca477d3a964912b22d361f9966cb91b3f077f7c30f995ef2ad"
         },
         {
           "upstream": "sim/pll-lock/testbench/tb.json",
