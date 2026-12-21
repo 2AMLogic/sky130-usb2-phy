@@ -52,6 +52,8 @@ def test_every_mapped_row_is_declared_in_the_ratified_table():
 
 def test_row_bounds_cover_every_cited_row_of_the_six_benches():
     # The manifest's 5.analog citations (issue #401): rows 6-04..6-11 and 6-14.
+    # 6-08 and 6-16 are interface rows with no ratified number: cited since
+    # #458 and #864 from the record that measures them, never from a bound.
     assert set(sl.ROW_BOUNDS) == {"6-04", "6-05", "6-06", "6-07", "6-09", "6-11", "6-14"}
     assert set(sl.ROW_BOUNDS) <= ROW_IDS
 
@@ -245,6 +247,20 @@ def test_pullup_engineering_only_measurements_carry_no_limits():
     limits = sl.measurement_limits("dplus-pullup-tolerance", PULLUP)
     for n in ("vdp_c00_v", "vdp_c15_v", "voff_d1_v", "voff_d0_v", "ioff_dz_na", "isup_dh_na"):
         assert n not in limits
+
+
+def test_pullup_control_interface_row_is_a_harness_cross_check_never_a_request_limit():
+    # the analog side of row 6-16 (issue #864) is stated as the bench's claim
+    # and graded by the tb.json checks only, as the driver's 6-08 truth table
+    # is: neither interface row has a ratified number, so no bound is invented
+    # for either and the request stays exactly the row 6-14 record's
+    assert not {"6-08", "6-16"} & set(sl.ROW_BOUNDS)
+    for bench in ("driver-static", "dplus-pullup-tolerance"):
+        assert not {"6-08", "6-16"} & {row for row, _ in sl.BENCH_ROWS[bench].values()}
+    request, _ = limited_request(PULLUP, "dplus-pullup-tolerance")
+    assert {m["name"] for m in request["measurements"] if m.get("limits")} == {"r_c00_ohm", "r_c15_ohm"}
+    assert PULLUP["checks"]["voff_d1_v"] == {"max": 0.8}
+    assert PULLUP["checks"]["voff_d0_v"] == {"max": 0.8}
 
 
 def test_pullup_zero_qualifying_codes_fails_both_verdicts():

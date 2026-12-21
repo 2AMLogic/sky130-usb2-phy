@@ -16,8 +16,9 @@ from pathlib import Path
 
 import pytest
 
-from conftest import RL, copy_committed_record, meas, render, render_manifest, synthetic_report, v_of
-from harness import evidence_lint as lint, matrix as mx, results as rs, trim
+from conftest import (RL, copy_committed_record, full_environment, full_provenance, meas, render,
+                      render_manifest, synthetic_report, v_of)
+from harness import evidence_lint as lint, matrix as mx, results as rs, runner, trim
 
 SIM = Path(__file__).resolve().parents[1]
 REPO = SIM.parent
@@ -49,7 +50,7 @@ def good_values(vpu, rs_=None, tc=1.0):
     return vals
 
 
-def report(tamper=None, per_corner=None):
+def report(tamper=None, per_corner=None, environment=None, provenance=None):
     def values_for(p, t, v):
         # shift the ladder with temperature so the harness-integrity spread check is met
         scale = 1.0 + (t - 27.0) * 0.0009
@@ -57,7 +58,8 @@ def report(tamper=None, per_corner=None):
         if per_corner:
             vals.update(per_corner(p, t, v) or {})
         return {n: x / float(TB["measure"][n].get("scale", 1.0)) for n, x in vals.items()}
-    return synthetic_report(MATRIX, values_for, tamper=tamper)
+    return synthetic_report(MATRIX, values_for, tamper=tamper, environment=environment,
+                            provenance=provenance)
 
 
 def evaluate(rep):
@@ -246,6 +248,112 @@ def test_flat_resistance_across_the_grid_is_flagged():
     assert any("range_ohm spread" in p for p in probs), probs
 
 
+# ---- row 6-16, analog side: the claim, and a disabled pull-up that pulls D+ up (issue #864)
+
+ROW = "Control interface from UTMI layer"
+
+
+@pytest.mark.parametrize("variant", [None, "resistor-sets"])
+def test_claim_states_the_analog_side_of_the_control_interface_row_with_its_boundary(variant):
+    # the enable and disable states are a stated claim of the bench, in the
+    # shape the driver bench gives its own interface row: an engineering
+    # criterion (0.8 V, the ratified single-ended VIL) graded by the harness
+    # and never an envelope limit, and never read as covering what the bench
+    # cannot see (sequencing, the 1.8 V to VPU level shift)
+    vtb = rs.resolve_tb(TB, variant)
+    claim = vtb["claim"]
+    assert f"analog side of the section 6 row '{ROW}'" in claim
+    assert "enabled (PU_EN = VPU) the ladder reaches that window" in claim
+    assert "disabled (PU_EN = 0) D+ is released against the 15 kohm host load, at or below 0.8 V" in claim
+    assert "engineering criterion, not a ratified limit of the interface row" in claim
+    assert "no envelope limit, as the driver's enable truth-table bounds are" in claim
+    assert "nothing is claimed about the sequencing the row names or about the 1.8 V to VPU level shift" in claim
+    assert "Disabled-state leakage as engineering data" in claim
+    method = vtb["record"]["method"]
+    assert sum("nothing is claimed about the sequencing" in m and "digital side of the row" in m
+               for m in method) == 1
+    disabled = [m for m in method if m.startswith("Disabled state (PU_EN = 0)")]
+    assert len(disabled) == 1
+    assert "the disable half of the analog side of row 6-16" in disabled[0]
+    assert "engineering criterion" in disabled[0] and "carries no envelope limit" in disabled[0]
+    assert "No leakage limit is ratified" in disabled[0] and "sanity criterion" not in disabled[0]
+    assert "analog side of the ratified pull-up control-interface row" in vtb["record"]["footer"]
+    assert "does not cover the control sequencing or the 1.8 V to VPU level shift" in vtb["record"]["footer"]
+    # the claim rests on the checks that were already there: nothing was measured,
+    # bounded or limited anew for the row
+    assert vtb["checks"]["voff_d1_v"] == {"max": 0.8} and vtb["checks"]["voff_d0_v"] == {"max": 0.8}
+
+
+def _sandbox(monkeypatch, root):
+    """A scratch sim tree holding only this experiment, for the mocked runner."""
+    sim = root / "sim"
+    (sim / "dplus-pullup-tolerance").mkdir(parents=True)
+    shutil.copytree(EXP / "testbench", sim / "dplus-pullup-tolerance/testbench")
+    shutil.copy(SIM / "corners.json", sim / "corners.json")
+    (root / "design/netlist").mkdir(parents=True)
+    shutil.copy(REPO / "design/netlist/dplus_pullup.spice", root / "design/netlist/dplus_pullup.spice")
+    monkeypatch.setattr(mx, "SIM_DIR", sim)
+    monkeypatch.setattr(mx, "CORNERS_JSON", sim / "corners.json")
+    monkeypatch.setattr(runner, "WORK_DIR", root / "work")
+    monkeypatch.setattr(runner, "check_env", lambda m: {
+        "open_pdks_commit": m.pdk["open_pdks_commit"], "lib_sha256": m.pdk["lib_sha256"]})
+    monkeypatch.setattr(runner, "tool_version", lambda cmd: "klt test")
+    monkeypatch.setattr(runner, "_git", lambda *a: "abcdef0" if "--short=7" in a
+                        else ("abcdef0" * 5 + "abcde" if "rev-parse" in a else ""))
+    return sim
+
+
+def _stub_klt(monkeypatch, root, rep):
+    def fake(request_path, outdir, backend, workdir, pdk_root=None):
+        assert backend == "batch"
+        for c in rep["corners"]:
+            log = root / f"{c['process']}{c['temperature_c']}{c['supply_v']['vsup']}.log"
+            log.write_text("ngspice log\n")
+            c["artifacts"] = {"log": str(log)}
+        rep["environment"]["netlist_sha256"] = runner.sha256_bytes((workdir / "body.spice").read_bytes())
+        return rep, "", 0
+    monkeypatch.setattr(runner, "invoke_klt", fake)
+
+
+def _minted(sim, root):
+    """The one record the mocked runner wrote: its path, its text and the evidence.json it staged."""
+    rec = next((sim / "dplus-pullup-tolerance/records").glob("*.md"))
+    staged = root / "work/.stage/dplus-pullup-tolerance" / rec.stem
+    return rec, rec.read_text(), json.loads((staged / "evidence.json").read_text())
+
+
+@pytest.mark.parametrize("name", ["voff_d1_v", "voff_d0_v"])
+def test_a_disabled_pull_up_that_pulls_dplus_up_mints_a_fail_record(monkeypatch, tmp_path, name):
+    # the negative control for the analog side of row 6-16: one corner whose
+    # disabled pull-up leaves D+ above 0.8 V fails the corner and the record,
+    # whatever the enabled ladder measured there
+    sim = _sandbox(monkeypatch, tmp_path)
+    rep = report(tamper=lambda r: meas(r, 30, name).update(value=0.9),
+                 environment=full_environment(MATRIX), provenance=full_provenance(MATRIX))
+    _stub_klt(monkeypatch, tmp_path, rep)
+    assert runner.run("dplus-pullup-tolerance", "batch", True, {}) == 1
+    rec, text, evidence = _minted(sim, tmp_path)
+    c = rep["corners"][30]
+    cid = mx.corner_id(c["process"], c["temperature_c"], c["supply_v"]["vsup"])
+    assert "- **Status**: FAIL" in text and evidence["status"] == "FAIL"
+    assert f"- {cid}: {name}=0.9 above max 0.8" in text, text
+    assert [r["corner_id"] for r in evidence["results"] if r["status"] != "ok"] == [cid]
+    assert len(evidence["results"]) == 45  # the other 44 corners are untouched
+    assert lint.lint_all(sim) == []  # a FAIL record is kept as valid evidence
+
+
+def test_an_untouched_grid_mints_a_pass_record_claiming_the_analog_side_of_row_6_16(monkeypatch, tmp_path):
+    sim = _sandbox(monkeypatch, tmp_path)
+    rep = report(environment=full_environment(MATRIX), provenance=full_provenance(MATRIX))
+    _stub_klt(monkeypatch, tmp_path, rep)
+    assert runner.run("dplus-pullup-tolerance", "batch", True, {}) == 0
+    rec, text, evidence = _minted(sim, tmp_path)
+    assert "- **Status**: PASS" in text and evidence["status"] == "PASS"
+    assert f"- **Claim**: {TB['claim']}" in text
+    assert "- none" in text  # the Failures section
+    assert lint.lint_all(sim) == []
+
+
 # ---- tb.json and design consistency (the ratified window and load are not relaxed)
 
 def test_ratified_row_and_load_are_unrelaxed():
@@ -402,6 +510,19 @@ def test_lint_rejects_a_falsely_marked_pass(tmp_path):
     _rewrite(sim, PASS_RID, break_corner)
     probs = lint.lint_all(sim)
     assert any("no trim code inside [1425, 1575] ohm" in p for p in probs), probs
+
+
+@pytest.mark.skipif(PASS_RID is None, reason="no PASS record committed yet")
+@pytest.mark.parametrize("name", ["voff_d1_v", "voff_d0_v"])
+def test_lint_rejects_a_pass_whose_disabled_pull_up_pulls_dplus_up(tmp_path, name):
+    # the analog side of row 6-16 is graded from the record's own raw envelope:
+    # with D+ just above 0.8 V at one corner the record no longer re-derives
+    # as a PASS, whatever its Status line says
+    sim = _sealed_copy(tmp_path)
+    assert lint.lint_all(sim) == []
+    _rewrite(sim, PASS_RID, lambda rep: meas(rep, 20, name).update(value=0.8001))
+    probs = lint.lint_all(sim)
+    assert any(name in p and "above max 0.8" in p for p in probs), probs
 
 
 @pytest.mark.skipif(PASS_RID is None, reason="no PASS record committed yet")
