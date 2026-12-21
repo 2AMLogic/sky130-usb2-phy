@@ -2632,7 +2632,7 @@ def test_analog_lint_takes_its_expected_correspondence_from_the_shared_projectio
 
     monkeypatch.setattr(check_records, "supply_net_correspondence", spy)
     findings = check_records.Findings()
-    check_records.check_analog_layout(meta, path, findings, superseded=set())
+    check_records.check_analog_layout(meta, path, findings)
 
     assert calls == [(frozen, set(meta["stages"]["erc"]["supply_islands"]))]
     assert findings_msg(findings, "analog-layout") == [
@@ -2718,7 +2718,7 @@ def test_analog_undecidable_frozen_erc_envelope_fails_lint(analog_sandbox: Path,
 
     monkeypatch.setattr(check_records, "load_report", fake_load)
     findings = check_records.Findings()
-    check_records.check_analog_layout(meta, path, findings, superseded=set())
+    check_records.check_analog_layout(meta, path, findings)
     assert "analog-layout" in checks_in(findings)
     assert any("did not decide substrate isolation" in msg for _, msg in findings.items), findings.items
 
@@ -2763,7 +2763,7 @@ def test_analog_report_is_read_once_for_provenance_and_verdict(
 
     monkeypatch.setattr(Path, "open", open_then_agree)
     findings = check_records.Findings()
-    check_records.check_analog_layout(meta, path, findings, superseded=set())
+    check_records.check_analog_layout(meta, path, findings)
     messages = findings_msg(findings, "analog-layout")
     assert len(opens) == 1, f"the lint opened {report} {len(opens)} time(s)"
     assert not any("has changed since this record" in msg for msg in messages), messages
@@ -2967,7 +2967,7 @@ def test_changed_pdk_pin_digest_fails_freshness_and_not_the_revision_verdict(
     def verdicts(superseded: set[str]) -> list[tuple[str, str]]:
         findings = check_records.Findings()
         check_records.check_freshness(meta, path, findings, superseded, pins=pins)
-        check_records.check_analog_layout(meta, path, findings, superseded, pins)
+        check_records.check_analog_layout(meta, path, findings, pins=pins)
         return findings.items
 
     assert verdicts(set()) == [(
@@ -2998,7 +2998,7 @@ def test_retired_pdk_pin_is_accepted_only_through_its_records_through(
         edited["record_id"] = day_ + meta["record_id"][8:]
         edited["provenance"]["pdk"]["open_pdks_commit"] = commit
         findings = check_records.Findings()
-        check_records.check_analog_layout(edited, path, findings, superseded=set(), pins=pins)
+        check_records.check_analog_layout(edited, path, findings, pins=pins)
         return [m for m in findings_msg(findings, "analog-layout") if "is not a pin" in m]
 
     refused = [
@@ -3026,7 +3026,7 @@ def test_pdk_pin_file_that_is_not_a_json_object_is_a_finding_not_a_crash(
 
     findings = check_records.Findings()
     check_records.check_analog_layout(
-        meta, path, findings, superseded=set(), pins=check_records.PdkPinSnapshot(pin_copy)
+        meta, path, findings, pins=check_records.PdkPinSnapshot(pin_copy)
     )
 
     commit = meta["provenance"]["pdk"]["open_pdks_commit"]
