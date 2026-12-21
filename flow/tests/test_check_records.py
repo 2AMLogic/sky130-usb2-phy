@@ -2416,6 +2416,304 @@ def test_utmi_top_experiment_requires_its_request(synth_sandbox: Path):
     assert "request" in checks_in(findings)
 
 
+# --------------------------------------------------------------------------
+# The real top's P&R clock declaration (issue #863)
+# --------------------------------------------------------------------------
+PAR_TOP_REQUEST = "request-par-usb_utmi_top.json"
+GATING_STA_REQUEST = "request-sta-usb_utmi_top.json"
+SCALAR_CLOCK_PAIR = {"clock_port": "clk_144", "clock_period_ns": 6.944}
+CLOCK_KEYS = ("clock_port", "clock_period_ns", "clocks", "clock_groups")
+
+
+def gating_sta_clocks(sandbox: Path) -> dict:
+    """The list form, exactly as the sandbox's gating STA template declares it."""
+    constraints = json.loads((sandbox / GATING_STA_REQUEST).read_text(encoding="utf-8"))[
+        "constraints"
+    ]
+    return {key: copy.deepcopy(constraints[key]) for key in ("clocks", "clock_groups")}
+
+
+def rewrite_request(sandbox: Path, name: str, mutate) -> None:
+    path = sandbox / name
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    mutate(doc)
+    path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+
+
+def par_top_findings(sandbox: Path) -> tuple[int, list[str]]:
+    """Lint, and return the exit code with the `request` findings naming the P&R template."""
+    code, findings = run_lint(sandbox)
+    return code, [
+        message
+        for check, message in findings.items
+        if check == "request" and message.startswith(f"{PAR_TOP_REQUEST}:")
+    ]
+
+
+def lint_par_top_clocks(sandbox: Path, **clock_fields) -> tuple[int, list[str]]:
+    """Replace the P&R template's clock declaration with `clock_fields` and lint.
+
+    Only the four clock keys are touched, so whatever else `constraints`
+    carries stays as committed and the test isolates the declaration's form.
+    """
+
+    def mutate(doc: dict) -> None:
+        constraints = doc.setdefault("constraints", {})
+        for key in CLOCK_KEYS:
+            constraints.pop(key, None)
+        constraints.update(copy.deepcopy(clock_fields))
+
+    rewrite_request(sandbox, PAR_TOP_REQUEST, mutate)
+    return par_top_findings(sandbox)
+
+
+def test_committed_par_top_request_declares_its_clocks_exactly_once(synth_sandbox: Path):
+    """Whichever form the committed template carries, the lint accepts it as is."""
+    code, messages = par_top_findings(synth_sandbox)
+    assert code == 0, messages
+    assert not messages
+
+
+def test_par_top_request_in_the_scalar_form_passes(synth_sandbox: Path):
+    code, messages = lint_par_top_clocks(synth_sandbox, **SCALAR_CLOCK_PAIR)
+    assert code == 0, messages
+    assert not messages
+
+
+def test_par_top_request_in_the_gating_sta_templates_list_form_passes(synth_sandbox: Path):
+    """The two-clock request #557 needs: `clocks` and `clock_groups`, no scalar pair."""
+    clocks = gating_sta_clocks(synth_sandbox)
+    assert {clock["port"] for clock in clocks["clocks"]} == {"clk_144", "clk_utmi"}
+
+    code, messages = lint_par_top_clocks(synth_sandbox, **clocks)
+    assert code == 0, messages
+    assert not messages
+
+
+@pytest.mark.parametrize(
+    "scalar_keys, list_keys",
+    [
+        (("clock_port", "clock_period_ns"), ("clocks", "clock_groups")),
+        (("clock_port", "clock_period_ns"), ("clocks",)),
+        (("clock_port", "clock_period_ns"), ("clock_groups",)),
+        (("clock_port",), ("clocks", "clock_groups")),
+        (("clock_period_ns",), ("clocks", "clock_groups")),
+    ],
+)
+def test_par_top_request_carrying_both_clock_forms_fails(
+    synth_sandbox: Path, scalar_keys: tuple[str, ...], list_keys: tuple[str, ...]
+):
+    """`klt place-and-route` refuses a request that mixes the two forms.
+
+    Any field of one beside any field of the other counts: the list is
+    exclusive with each scalar field, and `clock_groups` needs `clocks`.
+    """
+    listed = gating_sta_clocks(synth_sandbox)
+    fields = {key: SCALAR_CLOCK_PAIR[key] for key in scalar_keys}
+    fields.update({key: listed[key] for key in list_keys})
+
+    code, messages = lint_par_top_clocks(synth_sandbox, **fields)
+    assert code == 1
+    assert len(messages) == 1, messages
+    assert "both forms" in messages[0]
+    for key in (*scalar_keys, *list_keys):
+        assert f"`constraints.{key}`" in messages[0]
+
+
+@pytest.mark.parametrize("constraints", [{}, {"input_delay_ns": 0}, None, [], "clk_144"])
+def test_par_top_request_declaring_no_clock_fails(synth_sandbox: Path, constraints):
+    """With no clock field at all, klt runs the request unconstrained."""
+    rewrite_request(
+        synth_sandbox, PAR_TOP_REQUEST, lambda doc: doc.update(constraints=constraints)
+    )
+    code, messages = par_top_findings(synth_sandbox)
+    assert code == 1
+    assert len(messages) == 1, messages
+    assert "declares no clock" in messages[0]
+
+
+def test_par_top_request_without_a_constraints_block_fails(synth_sandbox: Path):
+    rewrite_request(synth_sandbox, PAR_TOP_REQUEST, lambda doc: doc.pop("constraints"))
+    code, messages = par_top_findings(synth_sandbox)
+    assert code == 1
+    assert len(messages) == 1, messages
+    assert "declares no clock" in messages[0]
+
+
+@pytest.mark.parametrize(
+    "present, absent", [("clock_port", "clock_period_ns"), ("clock_period_ns", "clock_port")]
+)
+def test_par_top_request_with_half_the_scalar_pair_fails(
+    synth_sandbox: Path, present: str, absent: str
+):
+    code, messages = lint_par_top_clocks(synth_sandbox, **{present: SCALAR_CLOCK_PAIR[present]})
+    assert code == 1
+    assert messages == [f"{PAR_TOP_REQUEST}: missing required field `constraints.{absent}`"]
+
+
+def test_par_top_request_with_an_empty_scalar_clock_fails(synth_sandbox: Path):
+    code, messages = lint_par_top_clocks(synth_sandbox, clock_port=" ", clock_period_ns=6.944)
+    assert code == 1
+    assert messages == [f"{PAR_TOP_REQUEST}: field `constraints.clock_port` is empty"]
+
+
+def test_par_top_list_form_that_omits_clk_utmi_fails(synth_sandbox: Path):
+    """One clock in the list form is still a one-clock request."""
+    code, messages = lint_par_top_clocks(
+        synth_sandbox,
+        clocks=[{"port": "clk_144", "period_ns": 6.944}],
+        clock_groups=[["clk_144"]],
+    )
+    assert code == 1
+    assert len(messages) == 2, messages
+    for field in ("`constraints.clocks`", "`constraints.clock_groups`"):
+        assert any(field in m and GATING_STA_REQUEST in m for m in messages), messages
+
+
+def test_par_top_list_form_that_omits_clock_groups_fails(synth_sandbox: Path):
+    """Without the groups the crossing is timed as if the clocks were synchronous."""
+    code, messages = lint_par_top_clocks(
+        synth_sandbox, clocks=gating_sta_clocks(synth_sandbox)["clocks"]
+    )
+    assert code == 1
+    assert messages == [f"{PAR_TOP_REQUEST}: missing required field `constraints.clock_groups`"]
+
+
+def test_par_top_list_form_that_omits_clocks_fails(synth_sandbox: Path):
+    code, messages = lint_par_top_clocks(
+        synth_sandbox, clock_groups=gating_sta_clocks(synth_sandbox)["clock_groups"]
+    )
+    assert code == 1
+    assert messages == [f"{PAR_TOP_REQUEST}: missing required field `constraints.clocks`"]
+
+
+def test_par_top_list_form_with_a_null_clock_list_is_reported_once(synth_sandbox: Path):
+    """An empty field is named as empty, not a second time as a mismatch."""
+    code, messages = lint_par_top_clocks(
+        synth_sandbox, clocks=None, clock_groups=gating_sta_clocks(synth_sandbox)["clock_groups"]
+    )
+    assert code == 1
+    assert messages == [f"{PAR_TOP_REQUEST}: field `constraints.clocks` is empty"]
+
+
+def retime_clk_utmi(clocks: dict) -> None:
+    clocks["clocks"][1]["period_ns"] = 33.0
+
+
+def reorder_clocks(clocks: dict) -> None:
+    clocks["clocks"].reverse()
+
+
+def add_a_third_clock(clocks: dict) -> None:
+    clocks["clocks"].append({"port": "clk_480", "period_ns": 2.083})
+
+
+def merge_the_groups(clocks: dict) -> None:
+    clocks["clock_groups"] = [["clk_144", "clk_utmi"]]
+
+
+@pytest.mark.parametrize(
+    "mutate, field",
+    [
+        (retime_clk_utmi, "clocks"),
+        (reorder_clocks, "clocks"),
+        (add_a_third_clock, "clocks"),
+        (merge_the_groups, "clock_groups"),
+    ],
+)
+def test_par_top_list_form_that_differs_from_the_gating_sta_template_fails(
+    synth_sandbox: Path, mutate, field: str
+):
+    """Place-and-route and timing analysis may not declare different domains."""
+    clocks = gating_sta_clocks(synth_sandbox)
+    mutate(clocks)
+
+    code, messages = lint_par_top_clocks(synth_sandbox, **clocks)
+    assert code == 1
+    assert len(messages) == 1, messages
+    assert f"`constraints.{field}`" in messages[0]
+    assert GATING_STA_REQUEST in messages[0]
+
+
+def test_gating_sta_template_moving_away_from_the_par_list_form_fails(synth_sandbox: Path):
+    """The comparison binds both templates: editing the STA side alone is caught too."""
+    code, messages = lint_par_top_clocks(synth_sandbox, **gating_sta_clocks(synth_sandbox))
+    assert code == 0, messages
+
+    rewrite_request(
+        synth_sandbox,
+        GATING_STA_REQUEST,
+        lambda doc: doc["constraints"].update(clock_groups=[["clk_utmi"], ["clk_144"]]),
+    )
+    code, messages = par_top_findings(synth_sandbox)
+    assert code == 1
+    assert len(messages) == 1, messages
+    assert "`constraints.clock_groups`" in messages[0]
+    assert GATING_STA_REQUEST in messages[0]
+
+
+@pytest.mark.parametrize("text", ["{not json", "[]", "null", '{"constraints": []}'])
+def test_par_top_list_form_with_no_gating_sta_declaration_to_match_fails(
+    synth_sandbox: Path, text: str
+):
+    """A list form that cannot be compared is not a pass, and not a crash."""
+    clocks = gating_sta_clocks(synth_sandbox)
+    (synth_sandbox / GATING_STA_REQUEST).write_text(text, encoding="utf-8")
+
+    code, messages = lint_par_top_clocks(synth_sandbox, **clocks)
+    assert code == 1
+    assert len(messages) == 2, messages
+    for field in ("`constraints.clocks`", "`constraints.clock_groups`"):
+        assert any(field in m and GATING_STA_REQUEST in m for m in messages), messages
+
+
+def test_par_top_scalar_form_does_not_depend_on_the_gating_sta_template(synth_sandbox: Path):
+    """Only the list form is compared; a broken STA template is its own finding."""
+    (synth_sandbox / GATING_STA_REQUEST).write_text("{not json", encoding="utf-8")
+
+    code, messages = lint_par_top_clocks(synth_sandbox, **SCALAR_CLOCK_PAIR)
+    assert code == 1
+    assert not messages
+
+
+def test_par_top_request_keeps_every_inherited_field_but_the_clock_pair():
+    """The PDN fields the inheritance was written for (issue #59) stay required."""
+    scalar_pair = ("constraints.clock_port", "constraints.clock_period_ns")
+    stub = check_records.REQUEST_REQUIREMENTS["request-par-utmi_stub.json"]
+    top = check_records.EXPERIMENT_REQUEST_REQUIREMENTS["utmi-top"][PAR_TOP_REQUEST]
+
+    assert set(scalar_pair) <= set(stub)
+    assert top == tuple(field for field in stub if field not in scalar_pair)
+    assert {"power.power_net", "power.ground_net", "power.straps"} <= set(top)
+
+
+@pytest.mark.parametrize("form", ["scalar", "list"])
+def test_par_top_request_must_still_declare_a_power_block(synth_sandbox: Path, form: str):
+    clocks = SCALAR_CLOCK_PAIR if form == "scalar" else gating_sta_clocks(synth_sandbox)
+    rewrite_request(synth_sandbox, PAR_TOP_REQUEST, lambda doc: doc.pop("power"))
+
+    code, messages = lint_par_top_clocks(synth_sandbox, **clocks)
+    assert code == 1
+    assert any("`power.straps`" in m for m in messages), messages
+
+
+def test_stub_par_request_is_still_held_to_the_scalar_pair(synth_sandbox: Path):
+    """The alternative is the real top's alone: the stub has one clock domain."""
+    clocks = gating_sta_clocks(synth_sandbox)
+
+    def to_list_form(doc: dict) -> None:
+        doc["constraints"] = clocks
+
+    rewrite_request(synth_sandbox, "request-par-utmi_stub.json", to_list_form)
+    code, findings = run_lint(synth_sandbox)
+    assert code == 1
+    messages = [message for check, message in findings.items if check == "request"]
+    assert messages == [
+        "request-par-utmi_stub.json: missing required field `constraints.clock_port`",
+        "request-par-utmi_stub.json: missing required field `constraints.clock_period_ns`",
+    ]
+
+
 def test_stub_experiment_manifest_is_untouched_by_the_new_experiment():
     """The stub's append-only evidence must verify exactly as committed."""
     records = FLOW_DIR / "smoke-utmi_stub" / "records"
