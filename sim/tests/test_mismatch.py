@@ -943,8 +943,8 @@ def test_only_still_cannot_be_recorded_and_does_not_widen_the_corner_scope(monke
     monkeypatch.setattr(mm.es, "preflight", lambda: None)
     monkeypatch.setattr(mm.runner, "check_env_with_sections",
                         lambda m: checks.append(m) or ({"lib": "x"}, ["tt_mm", "fs_mm", "sf_mm", "ff_mm"]))
-    monkeypatch.setattr(mm.runner, "lib_section_includes",
-                        lambda lib: pytest.fail("the library was parsed again after the PDK check"))
+    monkeypatch.setattr(mm.runner, "lib_section_includes_bytes",
+                        lambda lib_bytes: pytest.fail("the library was parsed again after the PDK check"))
     monkeypatch.setattr(mm, "_run", lambda *a, **k: pytest.fail("submitted a request"))
     for corners in (None, ["tt"]):  # the refusal is unchanged, with or without a corner scope
         with pytest.raises(mm.MismatchError, match="a subset run cannot be recorded"):
