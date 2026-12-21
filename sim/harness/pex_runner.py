@@ -44,6 +44,14 @@ For a bench with `resistance_graph` (the differential driver) the `klt pex` call
 `--resistance-graph`, and the extracted leg simulates the graph-solved lumped R of
 every two-terminal net the graph solves in place of the legacy per-fragment series sum.
 
+For a bench with `resistance_network` (which requires `resistance_graph`; the differential
+driver) the call adds `--resistance-network` too: every solved graph with three or more
+ports whose faces and landings map onto the emitted card terminals is written as its
+Kron-reduced terminal network in place of the legacy star (klayout-tools#9966, first in
+the klt 0.10.9 release). The per-net outcome -- `reduced`, `scalar` or `legacy`, with its
+fallback reason -- is read from `extraction.resistance_graph.nets[].network` in the
+envelope, never assumed from the flag.
+
 Exit codes: 0, the schematic leg is equivalent; 2, the inputs could not be staged,
 changed during the run, or klt pex refused or failed (its stdout/stderr kept under
 the stage dir);
@@ -116,6 +124,11 @@ class Bench:
     # along its long axis. The driver's pad leads (DP, DM: one device face, one
     # promoted pin) are that shape; a net the graph does not solve keeps the legacy value.
     resistance_graph: bool = False
+    resistance_network: bool = False
+
+    def __post_init__(self) -> None:
+        if self.resistance_network and not self.resistance_graph:
+            raise ValueError(f"{self.bench}{self.suffix}: resistance_network requires resistance_graph")
 
     @property
     def suffix(self) -> str:
@@ -225,6 +238,8 @@ def pex_cmd(cfg: Bench, request: Path, stage: Path, backend: str, wait: int, dry
            "--backend", backend]
     if cfg.resistance_graph:
         cmd.append("--resistance-graph")
+    if cfg.resistance_network:
+        cmd.append("--resistance-network")
     if backend == "batch":
         cmd += ["--wait-for-capacity", str(wait)]
     if dry_run:
