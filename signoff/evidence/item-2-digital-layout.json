@@ -15,7 +15,7 @@
         "check": "stream_readable",
         "role": "layout",
         "passed": true,
-        "content_hash": "sha256:e80caa6bc588abe21677a00d7e3cc8bf9febda011274e62db26afdaa55d8ccc4"
+        "content_hash": "sha256:1bc5e727bfe9456548a66c109008cfcebb991f8915ea077b69d6016a58021f69"
       },
       {
         "check": "top_cell_non_empty",
@@ -36,7 +36,7 @@
         "role": "input",
         "path": "design/netlist/usb_utmi_top.v",
         "passed": true,
-        "content_hash": "sha256:0775417f45a24b48cb7f4116ad5f1ccf0cc5a36839970796a16a0a304560b9e6"
+        "content_hash": "sha256:845ad9d4a0708b284058160cbf3f410aafc7137a8604ee9922eb59ead486e7ac"
       },
       {
         "check": "present",
@@ -53,13 +53,13 @@
         "content_hash": "sha256:bdb840314b5dcab032a074911b9ad6f18b8d78f3072dafcb8ff4ff9465054baa"
       }
     ],
-    "description": "The nominal tt_025C_1v80 physical record flow/utmi-top/records/20261220-094556-f0dff8d-tt_025C_1v80.md produced layout/usb_utmi_top.gds (sha256:e80caa6bc588abe21677a00d7e3cc8bf9febda011274e62db26afdaa55d8ccc4) from the declared gate-level netlist, place-and-route request and driver. The netlist is new: issue #846 opens the bit-stuffing count on SYNC's final 1 in rtl/usb_bit_stuffer.v and rtl/usb_bit_destuffer.v, and the synthesis record flow/utmi-top/records/20261220-092758-f0dff8d-tt_025C_1v80.md re-synthesized it (927 cells, 308 flip-flops). This is a new layout, not a re-pin of the earlier stream: the byte-identity runs the superseded attestation listed described the layout the previous netlist produced (sha256:ff22f66db33044470fe85996e69bc9ecc8d7e5d98e98b323f69ff613fb24c422) and do not carry over to this one. The six-corner run at f0dff8d69fc4c0599ae1b4b16b467ff3f79c3cee on 2026-12-20 minted the record with klayout-tools==0.10.0, OpenROAD 26Q3-1510-g6cb3f2b704, open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7, seed 1 and one thread. A second run of the recorded generator on 2026-12-20, in the same worktree at that revision after the six-corner run and from the driver's cleared per-corner scratch, under the same toolchain, seed and thread count, reproduced the GDS, routed DEF, as-built Verilog and extracted SPICE netlist byte for byte. This attestation was re-minted on 2026-12-21 after issue #583 moved the driver's duplicated record-meta helpers into flow/run_flow.py, a behavior-preserving refactor that changed only the driver's hash: at 7af7eab21dc4739e12f13d151121d027c2ce196f, in a clean worktree and from cleared per-corner scratch, the recorded generator ran once more under the same toolchain, seed and thread count, exited 0 with every stage run, and reproduced the same four files byte for byte, with LVS matching (power match), DRC clean (0 violations, the pinned deck) and setup and hold closing at the record's margins (WNS 4.09784 ns, hold WNS 0.02651 ns). The regeneration hash covers the GDS and the three declared inputs. DRC used the coverage-pinned runner klayout-tools==0.5.0 in every run.",
+    "description": "The nominal tt_025C_1v80 physical record flow/utmi-top/records/20261221-211800-1b89d89-tt_025C_1v80.md produced layout/usb_utmi_top.gds (sha256:1bc5e727bfe9456548a66c109008cfcebb991f8915ea077b69d6016a58021f69) from the declared gate-level netlist, place-and-route request and driver. The netlist is new: issue #859 adds the pullup_en output to rtl/usb_utmi_top.v, driven from the synchronized TermSelect, and the synthesis record flow/utmi-top/records/20261221-211741-1b89d89-tt_025C_1v80.md re-synthesized it (929 cells, 310 flip-flops). This is a new layout, not a re-pin of the earlier stream: the byte-identity runs the superseded attestation listed described the layout the previous netlist produced (sha256:e80caa6bc588abe21677a00d7e3cc8bf9febda011274e62db26afdaa55d8ccc4) and do not carry over to this one. The six-corner run at 1b89d895bc2ab969a1d73fac0c39f41b61e28a56 on 2026-12-21 minted the record with klayout-tools==0.10.0, OpenROAD 26Q3-1510-g6cb3f2b704, open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7, seed 1 and one thread. A second run of the recorded generator on 2026-12-21, in the same worktree at that revision after the six-corner run and from the driver's cleared per-corner scratch, under the same toolchain, seed and thread count, reproduced the GDS, routed DEF, as-built Verilog and extracted SPICE netlist byte for byte, with LVS matching (power match), DRC clean (0 violations, the pinned deck) and setup and hold closing at the record's margins (WNS 4.09784 ns, hold WNS 0.02651 ns). The regeneration hash covers the GDS and the three declared inputs. DRC used the coverage-pinned runner klayout-tools==0.5.0 in every run.",
     "inventory": {
       "path": {
         "path": "signoff/inventory/item-2-digital-layout.json",
         "scope": "repo"
       },
-      "content_hash": "sha256:54381016792fc8809c98ac61edfb091fd0239cf433e44b12dcb60fba09f4b96c",
+      "content_hash": "sha256:d3ff57e1f006655447272c96d500d6ffaf6f774838d8fad15ef76367e2124284",
       "schema_version": 1
     }
   },
@@ -77,7 +77,7 @@
             "path": "design/netlist/usb_utmi_top.v",
             "scope": "repo"
           },
-          "content_hash": "sha256:0775417f45a24b48cb7f4116ad5f1ccf0cc5a36839970796a16a0a304560b9e6",
+          "content_hash": "sha256:845ad9d4a0708b284058160cbf3f410aafc7137a8604ee9922eb59ead486e7ac",
           "role": "input"
         },
         {
@@ -101,15 +101,15 @@
             "path": "layout/usb_utmi_top.gds",
             "scope": "repo"
           },
-          "content_hash": "sha256:e80caa6bc588abe21677a00d7e3cc8bf9febda011274e62db26afdaa55d8ccc4",
+          "content_hash": "sha256:1bc5e727bfe9456548a66c109008cfcebb991f8915ea077b69d6016a58021f69",
           "role": "stream"
         }
       ],
-      "content_hash": "sha256:63f8fafac182bba9d351cce41999854f8373e3fd63498f8701ad57b0ce3bfdda"
+      "content_hash": "sha256:d9d05113cee2007023d11774fef1d51a459334943ee5f494cf1d68dbac19e4a0"
     },
     "regeneration": {
       "generator": "PDK=sky130A python3 flow/run_physical_utmi_top.py --corners tt_025C_1v80 --no-record",
-      "regenerated_hash": "sha256:63f8fafac182bba9d351cce41999854f8373e3fd63498f8701ad57b0ce3bfdda"
+      "regenerated_hash": "sha256:d9d05113cee2007023d11774fef1d51a459334943ee5f494cf1d68dbac19e4a0"
     }
   }
 }

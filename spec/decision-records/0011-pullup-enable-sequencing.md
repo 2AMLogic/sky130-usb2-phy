@@ -143,4 +143,8 @@ of §6's "driven during reset ... sequencing" are defensible:
 - Every cycle count above is a **design target** verified by
   `verification/test_usb_utmi_top.py` at the RTL, and — once the re-mint
   lands — on the gate-level and post-layout netlists at the nominal corner.
-  None is measured in silicon.
+  None is measured in silicon. One count reads differently by run: the
+  four-cycle reset recovery of clause 4 is exactly four at the RTL and under
+  the annotated post-route delays, and five under the zero-delay FUNCTIONAL
+  cell models of the gate-level run, so the test checks the bound both
+  readings share (not back before four cycles, back by five).

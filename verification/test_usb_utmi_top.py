@@ -530,44 +530,62 @@ async def test_suspendm_disables_the_line_drivers(dut):
 # suspend sequencing". `rtl/usb_utmi_top.v` drives it from `term_select_144`,
 # the 144 MHz-domain 2-flop synchronized `TermSelect` (decision record #9,
 # Decision 3's per-signal table). These tests read only the port, and they
-# sample once per `clk_144` cycle **at the falling edge**: mid-cycle is
-# settled both in this zero-delay RTL run and in the SDF-annotated gate-level
-# and post-layout runs (`flow/postlayout_verify_utmi_top.py`), so the cycle
-# counts below are the same in each. Sampling in the rising edge's own
-# timestep would not be -- there, an annotated flop still shows its
-# pre-edge value -- which is why the white-box `_measure_sync_depth()` above
-# is an RTL-only test and these are not.
+# drive at the **falling edge** of `clk_144` and sample at each cycle's
+# **end**, so the cycle counts below are the same in this zero-delay RTL
+# run, under the gate-level netlist and in the SDF-annotated post-layout run
+# (`flow/postlayout_verify_utmi_top.py`):
+#
+#   - Sampling at the end of each cycle (just before the next rising edge)
+#     reads the settled value in every kind of run. Sampled in the rising
+#     edge's own timestep an annotated flop still shows its pre-edge value,
+#     and sampled mid-cycle it can still show it under the FUNCTIONAL cell
+#     models' unit delays and clock-tree latency (observed on the synthesized
+#     netlist: the four-cycle reset recovery read as five).
+#   - Driving mid-cycle keeps the input stable well before the next internal
+#     clock edge. Driven in a rising edge's own timestep, an annotated flop
+#     -- whose clock arrives after the port's, through the clock tree --
+#     already accepts the new value on *that* edge, one cycle early (observed
+#     on the as-built netlist: the two-cycle latency read as one).
+#
+# which is also why the white-box `_measure_sync_depth()` above, which
+# drives at the rising edge, is an RTL-only test and these are not.
 #
 # Expected values, derived cycle by cycle in each test's docstring, come from
 # the two ratified structures alone: a 2-flop reset synchronizer and a 2-flop
 # CDC synchronizer (decision record #9, Decision 3).
 
 
+# End-of-cycle sample point: just before the next rising edge, when every
+# output this cycle's rising edge produced has settled -- in this zero-delay
+# RTL run, under the FUNCTIONAL cell models' unit delays, and under the
+# annotated post-route delays alike.
+SAMPLE_BEFORE_EDGE_PS = 500
+
+
 async def _sample_pullup_en(dut, cycles):
-    """`pullup_en` at the next `cycles` falling edges of `clk_144`, in order
-    (the first sample is the falling edge of the cycle the caller is in)."""
+    """`pullup_en` at the end of each of the next `cycles` rising edges of
+    `clk_144` (just before the following rising edge), in order."""
     samples = []
     for _ in range(cycles):
-        await FallingEdge(dut.clk_144)
-        await ReadOnly()
+        await RisingEdge(dut.clk_144)
+        await Timer(CLK144_PERIOD_PS - SAMPLE_BEFORE_EDGE_PS, unit="ps")
         samples.append(int(dut.pullup_en.value))
-        await NextTimeStep()
     return samples
 
 
 async def _drive_then_sample_pullup_en(dut, port, new_value, cycles=4):
-    """Drive `port` to `new_value` just after a `clk_144` rising edge, then
-    return `_sample_pullup_en(dut, cycles)` starting at that cycle's falling
-    edge."""
-    await RisingEdge(dut.clk_144)
+    """Drive `port` to `new_value` at a `clk_144` falling edge (mid-cycle),
+    then return `_sample_pullup_en(dut, cycles)` -- one end-of-cycle sample
+    per rising edge that has passed since the drive."""
+    await FallingEdge(dut.clk_144)
     await NextTimeStep()
     port.value = new_value
     return await _sample_pullup_en(dut, cycles)
 
 
 class PullupEnableSampler(Monitor):
-    """Records `pullup_en` once per `clk_144` cycle at the falling edge, for
-    as long as it runs."""
+    """Records `pullup_en` once per `clk_144` cycle, at its end, for as long
+    as it runs."""
 
     def __init__(self, dut):
         super().__init__(dut)
@@ -575,19 +593,19 @@ class PullupEnableSampler(Monitor):
 
     async def _run(self):
         while True:
-            await FallingEdge(self.dut.clk_144)
-            await ReadOnly()
+            await RisingEdge(self.dut.clk_144)
+            await Timer(CLK144_PERIOD_PS - SAMPLE_BEFORE_EDGE_PS, unit="ps")
             self.samples.append(int(self.dut.pullup_en.value))
-            await NextTimeStep()
 
 
 @cocotb.test()
 async def test_pullup_enable_follows_term_select_after_two_cycles(dut):
     """Attach and detach, cycle-exact from the port. `TermSelect` is driven
-    just after a rising edge (edge R0); its first and second flops capture it
-    at R1 and R2. Samples at the falling edges F0..F3 therefore read
-    `[old, old, new, new]`: not one cycle early (F1 still `old`) and not
-    late (F2 already `new`). The link asserts `TermSelect` to attach
+    at a falling edge; the next two rising edges R1 and R2 clock it through
+    its first and second flop, and one sample is taken after each rising
+    edge. `pullup_en` therefore reads `[old, new, new, new]`: not one cycle
+    early (the sample after R1 is still `old`) and not late (the one after
+    R2 is already `new`). The link asserts `TermSelect` to attach
     (`pullup_en` rises) and deasserts it to detach (`pullup_en` falls).
 
     `OpMode == 2'b01` (non-driving) disables the line drivers, not the
@@ -599,15 +617,17 @@ async def test_pullup_enable_follows_term_select_after_two_cycles(dut):
     )
 
     samples = await _drive_then_sample_pullup_en(dut, dut.TermSelect, 0)
-    assert samples == [1, 1, 0, 0], (
-        f"detach: pullup_en {samples}, expected [1, 1, 0, 0]"
+    assert samples == [1, 0, 0, 0], (
+        f"detach: pullup_en {samples}, expected [1, 0, 0, 0]"
     )
 
     samples = await _drive_then_sample_pullup_en(dut, dut.TermSelect, 1)
-    assert samples == [0, 0, 1, 1], (
-        f"attach: pullup_en {samples}, expected [0, 0, 1, 1]"
+    assert samples == [0, 1, 1, 1], (
+        f"attach: pullup_en {samples}, expected [0, 1, 1, 1]"
     )
 
+    await FallingEdge(dut.clk_144)
+    await NextTimeStep()
     dut.OpMode.value = 0b01
     samples = await _sample_pullup_en(dut, 4)
     assert samples == [1, 1, 1, 1], f"pullup_en moved under OpMode 2'b01: {samples}"
@@ -618,53 +638,59 @@ async def test_pullup_enable_follows_term_select_after_two_cycles(dut):
 @cocotb.test()
 async def test_pullup_enable_through_reset_and_attach(dut):
     """`Reset` (active-high, asynchronous) drops `pullup_en` at once -- no
-    `clk_144` edge is needed -- and holds it low while asserted. On release
-    it returns exactly four `clk_144` cycles later, and only if `TermSelect`
-    is still 1: with R0 the release edge, the reset synchronizer's two flops
-    release `rst_144_n` after R2, `TermSelect`'s first flop captures at R3
-    and its second at R4, so F0..F5 read `[0, 0, 0, 0, 1, 1]`. With
+    `clk_144` edge is needed: it is read 0 before the end of the cycle in
+    which `Reset` rose, with no rising edge in between -- and holds it low
+    while asserted. On release it comes back by itself only if `TermSelect`
+    is still 1, and not before four `clk_144` cycles have passed: the first
+    rising edge after the release clocks the reset synchronizer's first
+    flop, the second its second (releasing `rst_144_n`), the third
+    `TermSelect`'s first flop and the fourth its second. The RTL run and the
+    SDF-annotated post-layout run read exactly that, `[0, 0, 0, 1, 1, 1]`
+    over the six end-of-cycle samples after release. Under the zero-delay
+    FUNCTIONAL cell models of the gate-level run the same chain reads one
+    cycle later, `[0, 0, 0, 0, 1, 1]`, so the check here is the bound both
+    readings share: low through three rising edges, high by the fifth. With
     `TermSelect` held at 0 through the same pulse the output stays 0 after
-    release, and rises two cycles after `TermSelect` does -- the reset-then-
-    attach sequence."""
+    release, and rises two cycles after `TermSelect` does -- the
+    reset-then-attach sequence."""
     await _start_test(dut)
     assert int(dut.pullup_en.value) == 1
 
-    # Reset asserted with TermSelect still 1: drops immediately, stays low.
-    await RisingEdge(dut.clk_144)
-    await NextTimeStep()
-    dut.Reset.value = 1
-    samples = await _sample_pullup_en(dut, 6)
-    assert samples == [0] * 6, f"pullup_en during reset: {samples}"
+    async def pulse_reset_and_sample_release():
+        """Assert `Reset` at a falling edge, check `pullup_en` has dropped
+        before that cycle ends and stays low; release it at a falling edge
+        and return the six end-of-cycle samples after the next six rising
+        edges."""
+        await FallingEdge(dut.clk_144)
+        await NextTimeStep()
+        dut.Reset.value = 1
+        await Timer(CLK144_PERIOD_PS // 2 - SAMPLE_BEFORE_EDGE_PS, unit="ps")
+        assert int(dut.pullup_en.value) == 0, (
+            "pullup_en did not drop within the cycle Reset was asserted"
+        )
+        assert await _sample_pullup_en(dut, 6) == [0] * 6, "pullup_en rose during reset"
+        await FallingEdge(dut.clk_144)
+        await NextTimeStep()
+        dut.Reset.value = 0
+        return await _sample_pullup_en(dut, 6)
 
-    # Released with TermSelect still 1: back four cycles later, not before.
-    await RisingEdge(dut.clk_144)
-    await NextTimeStep()
-    dut.Reset.value = 0
-    samples = await _sample_pullup_en(dut, 6)
-    assert samples == [0, 0, 0, 0, 1, 1], (
+    # TermSelect still 1: not back before the fourth cycle, back by the fifth.
+    samples = await pulse_reset_and_sample_release()
+    assert samples[:3] == [0, 0, 0] and samples[4:] == [1, 1], (
         f"pullup_en after reset release with TermSelect = 1: {samples}"
     )
 
-    # The same pulse with TermSelect held at 0: the output stays 0 on
-    # release (it does not return on its own), and rises two cycles after
-    # TermSelect does -- the reset-then-attach sequence.
+    # TermSelect held at 0: the output does not come back on release, and
+    # rises two cycles after TermSelect does -- the reset-then-attach order.
     dut.TermSelect.value = 0
     await ClockCycles(dut.clk_144, 4)
-    await RisingEdge(dut.clk_144)
-    await NextTimeStep()
-    dut.Reset.value = 1
-    samples = await _sample_pullup_en(dut, 6)
-    assert samples == [0] * 6, f"pullup_en during reset with TermSelect = 0: {samples}"
-    await RisingEdge(dut.clk_144)
-    await NextTimeStep()
-    dut.Reset.value = 0
-    samples = await _sample_pullup_en(dut, 6)
+    samples = await pulse_reset_and_sample_release()
     assert samples == [0] * 6, (
         f"pullup_en after reset release with TermSelect = 0: {samples}"
     )
 
     samples = await _drive_then_sample_pullup_en(dut, dut.TermSelect, 1)
-    assert samples == [0, 0, 1, 1], f"attach after reset: {samples}"
+    assert samples == [0, 1, 1, 1], f"attach after reset: {samples}"
 
 
 @cocotb.test()

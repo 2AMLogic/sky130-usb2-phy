@@ -932,7 +932,7 @@ minus the excluded ones, or an excluded test that did not fail on the full
 run with `AttributeError` on an internal net it declares; a
 `clock_domain_coverage` block that differs from what `clock_domain_coverage`
 re-derives from the committed netlist and SDF (every flop's CLK net walked
-back through the clock-tree buffers to its port; all 265 `clk_144` and 43
+back through the clock-tree buffers to its port; all 267 `clk_144` and 43
 `clk_utmi` registers named by the SDF; the four `conb_1` tie cells listed as
 carrying no arc); a `timing` block; and a `claims.post_layout_functional:
 true` the cited envelope does not carry. A failed cited run is evidence, not
