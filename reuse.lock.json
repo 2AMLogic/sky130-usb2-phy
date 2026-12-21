@@ -170,12 +170,56 @@
     },
     {
       "from": "2AMLogic/sky130-pll",
-      "commit": "a0af4e4368e72dca764c4a87e292cd6f5aed15f4",
+      "commit": "79242560f91bfadb78f48e2696e58458fa27d8fd",
       "mode": "fetched",
       "files": [
         {
           "upstream": "spec/target-spec.md",
-          "sha256": "471cc273b0bdf5151c65038a1b6071304bb77a8ca3614e02b11110c6af356999"
+          "sha256": "cb006d3dbfe14f6e3f6e50f3bb4d9a5fcb18dd7858d1a522daa68d7ecfb0c5b3"
+        },
+        {
+          "upstream": "spec/decision-records/README.md",
+          "sha256": "4d4830b411e303b66755704a84e11e40f523585b659ac8e6d36c9a4ba36e85c1"
+        },
+        {
+          "upstream": "spec/decision-records/DR-009-phase-output-scope-and-consumer-clock-gaps.md",
+          "sha256": "9259dbf6ca407fd0fad32cde076013e923e33a75e8ce01e08833df665de7bf7a"
+        },
+        {
+          "upstream": "spec/decision-records/DR-010-phase-or-multiplied-output-proposal.md",
+          "sha256": "547606edbe5f20ddf9026f6e96b92f02a9ae581057c3ed88fde845b62a02230e"
+        },
+        {
+          "upstream": "sim/vco/testbench/tb.json",
+          "sha256": "027ae018cc5808b1c8f13485b61d04f12083910e47f29d9d02130e446b9850c5"
+        },
+        {
+          "upstream": "sim/vco/records/20261130-070036-4154748.md",
+          "sha256": "0d890587dc26425a7e398c0903c4f4621d9b4fc242a7fa3cf072084a13a2668a"
+        },
+        {
+          "upstream": "sim/pll-lock/testbench/tb.json",
+          "sha256": "8ea3c56c2d665721a57f3f3f0cef8a15301a5c2dcda1ac3a390ec1adba48393b"
+        },
+        {
+          "upstream": "sim/pll-lock-25mhz/testbench/tb.json",
+          "sha256": "96867fee515813ce440b1b6fe5fe3b0975d45a4692371add772fdfbf5d5a0646"
+        },
+        {
+          "upstream": "sim/pll-lock-1mhz/testbench/tb.json",
+          "sha256": "841e9cf59a90b360398fdab1c15831fc2154237e631be63e684ac2dfe159be52"
+        },
+        {
+          "upstream": "sim/pll-lock-mc/records/20260925-224917-3a2dd6e.md",
+          "sha256": "be3d3bcc14beb2601fe4a4a1d8808e870ffc3845639744202e54251bb33e6fe7"
+        },
+        {
+          "upstream": "sim/divider/testbench/tb.json",
+          "sha256": "35750161a34d7964b15741b180af70f12751c1574506359019ed05a2f8d98115"
+        },
+        {
+          "upstream": "sim/divider-fmax/testbench/fmax.json",
+          "sha256": "0b7abecca797b3e996452d8eec5536ab9d55e57d9dbb28df4942886241536348"
         }
       ]
     }
