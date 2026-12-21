@@ -2647,7 +2647,6 @@ def check_analog_layout(
     meta: dict,
     path: Path,
     findings: Findings,
-    superseded: set[str] | None = None,
     pins: PdkPinSnapshot | None = None,
 ) -> None:
     """Hold an `analog-layout` record to what DRC, LVS and ERC each said.
@@ -4274,7 +4273,7 @@ def lint_experiment(
         check_power_connectivity(meta, path, findings, superseded)
         check_drc_deck(meta, path, coverage.document, findings)
         check_synthesis_only(meta, path, findings, superseded, rtl_sources=rtl_sources)
-        check_analog_layout(meta, path, findings, superseded, pins)
+        check_analog_layout(meta, path, findings, pins=pins)
         is_superseded = record_is_superseded(meta, superseded)
         check_physical(
             meta, path, findings, is_superseded=is_superseded, rtl_sources=rtl_sources
