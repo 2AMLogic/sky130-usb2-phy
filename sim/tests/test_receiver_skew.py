@@ -1,0 +1,310 @@
+"""Toolchain-free tests for the receiver edge-skew experiment (issue #871).
+
+No klt, ngspice or PDK: reports are synthetic. These prove the harness accepts a consistent
+grid, that a missing, non-finite or chattering crossing, a wrong-way first crossing, a wrong
+stimulus crossover voltage and an incomplete grid never pass, and that no timing measurement
+carries a limit (none is ratified). `recompute.py`'s waveform arithmetic is checked against
+piecewise-linear waveforms with known crossings. They say nothing about the circuit itself;
+that is the recorded 45-corner run.
+"""
+
+import importlib.util
+import json
+import math
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from conftest import meas, render, render_manifest, synthetic_report
+from harness import matrix as mx, results as rs, spec_limits
+
+SIM = Path(__file__).resolve().parents[1]
+REPO = SIM.parent
+EXP = "receiver-edge-skew"
+MATRIX = mx.load()
+TB = json.loads((SIM / EXP / "testbench/tb.json").read_text())
+CROSSOVERS = {"c1p3": 1.3, "c1p65": 1.65, "c2p0": 2.0}
+
+
+def load_recompute():
+    spec = importlib.util.spec_from_file_location("receiver_skew_recompute", SIM / EXP / "recompute.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def case_names(tag):
+    """The quantities of one (set, direction) case and a consistent set of values for it."""
+    pad, rxd, rxdp, rxdm = 103.0, 106.9, 109.1, 106.3
+    if tag.endswith("_kj"):
+        pad, rxd, rxdp, rxdm = 202.0, 205.0, 205.1, 208.1
+    return {
+        f"t_pad_{tag}_ns": pad, f"v_pad_{tag}_v": CROSSOVERS[tag.split("_")[1]],
+        f"t_rxd_{tag}_ns": rxd, f"t_rxd_first_{tag}_ns": rxd, f"t_rxd_last_{tag}_ns": rxd,
+        f"t_rxdp_{tag}_ns": rxdp, f"t_rxdp_first_{tag}_ns": rxdp, f"t_rxdp_last_{tag}_ns": rxdp,
+        f"t_rxdm_{tag}_ns": rxdm, f"t_rxdm_first_{tag}_ns": rxdm, f"t_rxdm_last_{tag}_ns": rxdm,
+        f"off_dp_{tag}_ns": rxdp - rxd, f"off_dm_{tag}_ns": rxdm - rxd,
+        f"both_low_{tag}_ns": max(0.0, rxdm - rxdp), f"both_high_{tag}_ns": max(0.0, rxdp - rxdm),
+    }
+
+
+def corner_values(_p=None, _t=None, _v=None):
+    """One corner's 180 values, consistent with every check (all corners alike)."""
+    out = {}
+    for n in TB["measure"]:
+        if n.startswith("t_rxd_") and "_first_" not in n and "_last_" not in n:
+            out.update(case_names(n[len("t_rxd_"):-len("_ns")]))
+    assert len(out) == len(TB["measure"])
+    return out
+
+
+def report(tamper=None):
+    return synthetic_report(MATRIX, corner_values, tamper=tamper)
+
+
+def test_good_grid_passes():
+    results, problems = rs.evaluate(report(), MATRIX.points(), TB)
+    assert problems == [] and len(results) == 45
+    assert all(len(r["measurements"]) == 180 for r in results)
+
+
+@pytest.mark.parametrize("tamper,needle", [
+    # a crossing the simulator cannot find (an output that never reaches VDD/2)
+    (lambda r: r["corners"][5]["measurements"].remove(meas(r, 5, "t_rxd_e4_c1p3_jk_ns")), "t_rxd_e4_c1p3_jk_ns"),
+    (lambda r: meas(r, 5, "t_rxdm_e20_c2p0_kj_ns").update(value=float("nan")), "t_rxdm_e20_c2p0_kj_ns"),
+    (lambda r: meas(r, 5, "off_dp_e4_c1p3_jk_ns").update(value=None), "off_dp_e4_c1p3_jk_ns"),
+    # chatter: the last crossing is not the directed one
+    (lambda r: meas(r, 6, "t_rxd_last_e4_c1p3_jk_ns").update(value=1.074e-07), "differs from t_rxd_e4_c1p3_jk_ns"),
+    (lambda r: meas(r, 6, "t_rxdp_last_e20_c1p65_kj_ns").update(value=2.1515e-07), "differs from t_rxdp_e20_c1p65_kj_ns"),
+    # wrong-way first crossing (wrong initial state, a glitch)
+    (lambda r: meas(r, 7, "t_rxdm_first_e4_c2p0_jk_ns").update(value=1.060e-07), "differs from t_rxdm_e4_c2p0_jk_ns"),
+    (lambda r: meas(r, 7, "t_rxd_first_e20_c2p0_kj_ns").update(value=2.1805e-07), "differs from t_rxd_e20_c2p0_kj_ns"),
+    # the stimulus did not cross where it was told to
+    (lambda r: meas(r, 8, "v_pad_e20_c2p0_kj_v").update(value=2.5), "above max 2.01"),
+    (lambda r: meas(r, 8, "v_pad_e4_c1p3_jk_v").update(value=1.0), "below min 1.29"),
+    # incomplete grid
+    (lambda r: r["corners"].pop(), "missing from report"),
+    (lambda r: r["corners"][2].update(status="error"), "simulation status"),
+    (lambda r: r["corners"].__setitem__(1, r["corners"][0]), "dup"),
+])
+def test_bad_case_never_passes(tamper, needle):
+    probs = rs.evaluate(report(tamper), MATRIX.points(), TB)[1]
+    assert any(needle in p for p in probs), probs
+
+
+def test_failure_names_corner_and_value():
+    probs = rs.evaluate(report(lambda r: meas(r, 0, "v_pad_e4_c1p3_jk_v").update(value=1.0)), MATRIX.points(), TB)[1]
+    assert any(p.startswith("tt_-40c_3.00v: v_pad_e4_c1p3_jk_v=1 ") for p in probs), probs
+
+
+def test_crossover_bound_edges_pass():
+    def edge(_p, _t, _v):
+        v = corner_values()
+        v["v_pad_e4_c1p3_jk_v"], v["v_pad_e20_c2p0_kj_v"] = 1.29, 2.01
+        return v
+    assert rs.evaluate(synthetic_report(MATRIX, edge), MATRIX.points(), TB)[1] == []
+
+
+def test_no_timing_measurement_is_graded():
+    """No receiver-delay or skew limit is ratified: the only bounds are the crossing flags and
+    the crossover-voltage check on the stimulus, and nothing maps to a spec row."""
+    assert spec_limits.measurement_limits(EXP, TB) == {}
+    for name, rule in TB["checks"].items():
+        if name.startswith("v_pad_"):
+            assert set(rule) == {"min", "max"}
+            nominal = CROSSOVERS[name.split("_")[3]]
+            assert rule == {"min": nominal - 0.01, "max": nominal + 0.01}
+        else:
+            assert set(rule) == {"same_as"} and rule["same_as"]["tol"] == 0.001
+            directed = name.replace("_first_", "_").replace("_last_", "_")
+            assert rule["same_as"]["measure"] == directed
+    assert set(TB["checks"]) == {n for n in TB["measure"] if "_first_" in n or "_last_" in n or n.startswith("v_pad_")}
+    for n in ("t_pad_e4_c1p3_jk_ns", "t_rxd_e20_c2p0_kj_ns", "off_dp_e4_c1p3_jk_ns", "off_dm_e20_c2p0_kj_ns",
+              "both_low_e4_c1p3_jk_ns", "both_high_e20_c2p0_kj_ns"):
+        assert n in TB["measure"] and n not in TB["checks"]
+
+
+def test_bench_shape():
+    assert TB["analysis"] == {"kind": "tran", "args": "10p 300n"}
+    assert TB["include"] == ["../../../design/netlist/differential_receiver.spice",
+                             "../../../design/netlist/se_receiver_dp.spice",
+                             "../../../design/netlist/se_receiver_dm.spice"]
+    m = TB["measure"]
+    assert len(m) == 180
+    assert m["both_low_e4_c1p3_jk_ns"]["spice"].endswith("PARAM='max(0, t_rxdm_e4_c1p3_jk_ns - t_rxdp_e4_c1p3_jk_ns)'")
+    assert m["both_low_e4_c1p3_kj_ns"]["spice"].endswith("PARAM='max(0, t_rxdp_e4_c1p3_kj_ns - t_rxdm_e4_c1p3_kj_ns)'")
+    assert m["both_high_e4_c1p3_jk_ns"]["spice"].endswith("PARAM='max(0, t_rxdp_e4_c1p3_jk_ns - t_rxdm_e4_c1p3_jk_ns)'")
+    assert m["t_rxd_e4_c1p3_jk_ns"]["spice"] == ".meas tran t_rxd_e4_c1p3_jk_ns WHEN v(rxd_e4_c1p3)=v(half) FALL=1 FROM=90n TO=180n"
+    assert m["t_rxd_e4_c1p3_kj_ns"]["spice"] == ".meas tran t_rxd_e4_c1p3_kj_ns WHEN v(rxd_e4_c1p3)=v(half) RISE=1 FROM=190n TO=290n"
+    assert m["t_rxdm_e4_c1p3_jk_ns"]["spice"].endswith("WHEN v(rxdm_e4_c1p3)=v(half) RISE=1 FROM=90n TO=180n")
+    assert "CROSS=1 FROM=90n TO=180n" in m["t_rxd_first_e4_c1p3_jk_ns"]["spice"]
+    assert "CROSS=LAST FROM=90n TO=180n" in m["t_rxd_last_e4_c1p3_jk_ns"]["spice"]
+    assert m["t_pad_e20_c2p0_jk_ns"]["spice"] == ".meas tran t_pad_e20_c2p0_jk_ns WHEN v(dp_e20_c2p0)=v(dm_e20_c2p0) CROSS=1 FROM=90n TO=180n"
+    assert m["v_pad_e20_c2p0_kj_v"]["spice"] == ".meas tran v_pad_e20_c2p0_kj_v FIND v(dp_e20_c2p0) WHEN v(dp_e20_c2p0)=v(dm_e20_c2p0) CROSS=1 FROM=190n TO=290n"
+    assert all(m[n]["scale"] == 1e9 for n in m if n.endswith("_ns")) and "scale" not in m["v_pad_e4_c1p3_jk_v"]
+
+
+def test_deck_drives_all_three_receivers_from_one_pair_per_set():
+    deck = (SIM / EXP / "testbench/receiver_skew_tb.spice").read_text()
+    assert deck.startswith("* Derived by sim/make_receiver_skew_tb.py; do not edit by hand.")
+    for e, T in (("e4", "5n"), ("e20", "25n")):
+        for c, vx in CROSSOVERS.items():
+            s = f"{e}_{c}"
+            assert f"vx_{s} vx_{s} 0 dc {vx:g}" in deck
+            assert f"edp_{s} dp_{s} 0 vol='v(vdd)*v(j_{e})'" in deck
+            assert f"xd_{s} vdd 0 dp_{s} dm_{s} rxd_{s} differential_receiver" in deck
+            assert f"xp_{s} vdd 0 dp_{s} rxdp_{s} se_receiver_dp" in deck
+            assert f"xm_{s} vdd 0 dm_{s} rxdm_{s} se_receiver_dm" in deck
+            for o in ("rxd", "rxdp", "rxdm"):
+                assert f"c{o}_{s} {o}_{s} 0 50f" in deck
+            skew = f"{T}*(1-2*v(vx_{s})/v(vdd))"
+            assert f"(time-100n-{skew})/{T}" in deck and f"(time-200n+{skew})/{T}" in deck
+        assert f"bj_{e} j_{e} 0 v='max(1-min(max((time-100n)/{T},0),1), min(max((time-200n)/{T},0),1))'" in deck
+    assert "ehalf half 0 vol='v(vdd)/2'" in deck and "vsup vdd 0 dc 3.3" in deck
+    for cell in ("differential_receiver", "se_receiver_dp", "se_receiver_dm"):
+        net = (REPO / f"design/netlist/{cell}.spice").read_text()
+        assert f".subckt {cell} " in net and "sky130_fd_pr__" in net and "gf180" not in net.lower()
+
+
+def test_record_discloses_method_and_no_limit():
+    m = render_manifest(EXP, MATRIX, "PASS", corner_values)
+    rec = render(m, TB)
+    assert "Monte Carlo was NOT run" in rec and "harness smoke deck" not in rec
+    assert "no receiver-delay or skew limit is ratified" in rec and "not graded" in rec
+    assert "Spec limits (envelope)" not in rec
+    assert "50 fF" in rec and "VDD/2" in rec and "1.3, 1.65, 2.0" in rec
+    assert "xschem exports of design/differential_receiver.sch" in rec
+    assert rec.count("\n| `") >= 180  # the ranges table lists every measurement
+    row = next(l for l in rec.splitlines() if l.startswith("| `off_dp_e20_c2p0_jk_ns`"))
+    assert row == "| `off_dp_e20_c2p0_jk_ns` | 45 | 2.2 (`ff_-40c_3.00v`) | 2.2 (`tt_27c_3.60v`) |"
+
+
+def test_generated_testbench_inputs_are_fresh():
+    script = SIM / "make_receiver_skew_tb.py"
+    assert subprocess.run([sys.executable, str(script), "--check"]).returncode == 0
+
+
+# ---- recompute.py: the waveform arithmetic ----
+
+def test_crossings_interpolate_and_filter():
+    rc = load_recompute()
+    t = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]
+    y = [1.0, 1.0, -1.0, -1.0, 1.0, 1.0]
+    assert rc.crossings(t, y, 0.0, 5.0) == [1.5, 3.5]
+    assert rc.crossings(t, y, 0.0, 5.0, "fall") == [1.5] and rc.crossings(t, y, 0.0, 5.0, "rise") == [3.5]
+    assert rc.crossings(t, y, 2.0, 3.0) == [] and rc.crossings(t, y, 1.6, 5.0) == [3.5]
+    assert rc.crossings([0.0, 1.0, 2.0], [0.0, 0.0, 1.0], 0.0, 2.0) == [1.0]   # flat zero, then up: leaves zero at t = 1
+    assert math.isclose(rc.interp(t, y, 1.75), -0.5) and math.isnan(rc.interp(t, y, 9.0))
+
+
+def _pwl(points_ns):
+    """A piecewise-linear waveform from (ns, V) points, evaluated at times in seconds."""
+    xs = [x * 1e-9 for x, _ in points_ns]
+    ys = [y for _, y in points_ns]
+
+    def f(tt):
+        for i in range(len(xs) - 1):
+            if xs[i] <= tt <= xs[i + 1]:
+                return ys[i] if xs[i + 1] == xs[i] else ys[i] + (ys[i + 1] - ys[i]) * (tt - xs[i]) / (xs[i + 1] - xs[i])
+        return ys[-1]
+    return f
+
+
+GRID_NS = (0, 90, 98.94, 100, 100.5, 101, 101.06, 101.5, 102, 102.5, 103, 103.5, 104, 104.5, 105, 105.5, 106,
+           106.06, 106.5, 107, 107.5, 108, 108.5, 109, 109.5, 110, 110.5, 111, 111.5, 180, 190, 198, 198.94,
+           199.5, 200, 200.5, 201, 201.5, 202, 202.5, 203, 203.5, 203.94, 204.5, 205, 205.5, 206, 206.5, 207,
+           207.5, 208, 208.5, 209, 209.5, 210, 210.5, 211, 211.5, 290, 300)
+VDD = 3.3
+# J -> K of set e4_c1p3: D+ falls 100 -> 105 ns, D- rises 101.06 -> 106.06 ns (they cross at 1.3 V,
+# 103.03 ns); K -> J mirrors it (cross at 201.97 ns). Each output is a ramp whose VDD/2 crossing
+# falls between grid points, so every expected time below exercises the interpolation.
+WAVEFORMS = {
+    "dp": [(0, VDD), (100, VDD), (105, 0), (200, 0), (205, VDD), (300, VDD)],
+    "dm": [(0, 0), (101.06, 0), (106.06, VDD), (198.94, VDD), (203.94, 0), (300, 0)],
+    "rxd": [(0, VDD), (103.9, VDD), (107.9, 0), (206.1, 0), (209.1, VDD), (300, VDD)],
+    "rxdp": [(0, VDD), (106.1, VDD), (110.1, 0), (205.1, 0), (208.1, VDD), (300, VDD)],
+    "rxdm": [(0, 0), (103.3, 0), (106.3, VDD), (207.1, VDD), (211.1, 0), (300, 0)],
+}
+
+
+def columns(rxd=None):
+    t = [x * 1e-9 for x in GRID_NS]
+    v = {f"{k}_e4_c1p3": [_pwl(rxd if k == "rxd" and rxd else pts)(x) for x in t] for k, pts in WAVEFORMS.items()}
+    v["half"] = [VDD / 2] * len(t)
+    return t, v
+
+
+def test_derive_recovers_known_crossings_from_a_piecewise_linear_waveform():
+    rc = load_recompute()
+    t, v = columns()
+    tag = "e4_c1p3_jk"
+    w = rc.derive(t, v, "e4_c1p3", "jk", (90e-9, 180e-9))
+    assert math.isclose(w[f"t_pad_{tag}_ns"], 103.03, abs_tol=1e-9)
+    assert math.isclose(w[f"v_pad_{tag}_v"], 1.3002, abs_tol=1e-9)   # 3.3 V x (1 - 3.03 / 5)
+    for o, expect in (("rxd", 105.9), ("rxdp", 108.1), ("rxdm", 104.8)):
+        assert math.isclose(w[f"t_{o}_{tag}_ns"], expect, abs_tol=1e-9), o
+        assert w[f"t_{o}_first_{tag}_ns"] == w[f"t_{o}_last_{tag}_ns"] == w[f"t_{o}_{tag}_ns"]
+        assert w[f"n_{o}_{tag}"] == 1
+    assert math.isclose(w[f"off_dp_{tag}_ns"], 2.2, abs_tol=1e-9) and math.isclose(w[f"off_dm_{tag}_ns"], -1.1, abs_tol=1e-9)
+    assert w[f"both_low_{tag}_ns"] == 0 and math.isclose(w[f"both_high_{tag}_ns"], 3.3, abs_tol=1e-9)
+    assert w[f"both_low_{tag}_ns"] - w[f"both_high_{tag}_ns"] == pytest.approx(w[f"off_dm_{tag}_ns"] - w[f"off_dp_{tag}_ns"])
+    tag = "e4_c1p3_kj"
+    w = rc.derive(t, v, "e4_c1p3", "kj", (190e-9, 290e-9))
+    assert math.isclose(w[f"t_pad_{tag}_ns"], 201.97, abs_tol=1e-9)
+    assert math.isclose(w[f"v_pad_{tag}_v"], 1.3002, abs_tol=1e-9)
+    for o, expect in (("rxd", 207.6), ("rxdp", 206.6), ("rxdm", 209.1)):
+        assert math.isclose(w[f"t_{o}_{tag}_ns"], expect, abs_tol=1e-9), o
+    assert w[f"both_low_{tag}_ns"] == 0 and math.isclose(w[f"both_high_{tag}_ns"], 2.5, abs_tol=1e-9)
+
+
+def test_derive_flags_a_missing_or_a_repeated_crossing():
+    rc = load_recompute()
+    t, v = columns(rxd=[(0, VDD), (300, VDD)])                      # RXD never reaches VDD/2
+    w = rc.derive(t, v, "e4_c1p3", "jk", (90e-9, 180e-9))
+    assert w["t_rxd_e4_c1p3_jk_ns"] is None and w["n_rxd_e4_c1p3_jk"] == 0
+    assert "off_dp_e4_c1p3_jk_ns" not in w and "both_low_e4_c1p3_jk_ns" not in w
+    t, v = columns(rxd=[(0, VDD), (103.5, VDD), (105.3, 0), (105.7, 0), (106.9, VDD), (107.1, VDD), (108.3, 0),
+                        (206.1, 0), (209.1, VDD), (300, VDD)])   # falls, bounces high, falls again
+    w = rc.derive(t, v, "e4_c1p3", "jk", (90e-9, 180e-9))
+    assert w["n_rxd_e4_c1p3_jk"] == 3
+    assert math.isclose(w["t_rxd_e4_c1p3_jk_ns"], 104.4, abs_tol=1e-9)
+    assert math.isclose(w["t_rxd_last_e4_c1p3_jk_ns"], 107.7, abs_tol=1e-9)
+    assert w["t_rxd_last_e4_c1p3_jk_ns"] > w["t_rxd_e4_c1p3_jk_ns"]      # what the bench's same_as flag sees
+    t, v = columns(rxd=[(0, 0), (103.9, 0), (107.9, VDD), (300, VDD)])  # wrong initial state: rises, never falls
+    w = rc.derive(t, v, "e4_c1p3", "jk", (90e-9, 180e-9))
+    assert w["t_rxd_e4_c1p3_jk_ns"] is None and w["t_rxd_first_e4_c1p3_jk_ns"] is not None
+
+
+def test_parse_wrdata_and_meas():
+    rc = load_recompute()
+    p = SIM / ".work" / "test-receiver-skew-wrdata.dat"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("0 1.5 0 3.3\n1e-9 1.6 1e-9 3.3\n\n2e-9 1.7 2e-9 3.2\n")
+    t, cols = rc.parse_wrdata(p, ["half", "vdd"])
+    assert t == [0.0, 1e-9, 2e-9] and cols == {"half": [1.5, 1.6, 1.7], "vdd": [3.3, 3.3, 3.2]}
+    p.write_text("0 1.5 0 3.3 0 1\n")
+    with pytest.raises(ValueError, match="expected 4"):
+        rc.parse_wrdata(p, ["half", "vdd"])
+    p.write_text("0 1.5 1e-9 3.3\n")
+    with pytest.raises(ValueError, match="scale columns differ"):
+        rc.parse_wrdata(p, ["half", "vdd"])
+    p.unlink()
+    log = "t_pad_x_ns =   1.03030e-07\nv_pad_x_v  =   1.30000e+00\nt_rxd_x_ns=   1.06858e-07\nbad_x = failed\n"
+    assert rc.parse_meas(log) == {"t_pad_x_ns": 1.0303e-07, "v_pad_x_v": 1.3, "t_rxd_x_ns": 1.06858e-07, "bad_x": None}
+
+
+def test_build_deck_and_windows():
+    rc = load_recompute()
+    deck = rc.build_deck("* body\nvsup vdd 0 dc 3.3\n", "/p/lib.spice", "ss", -40, 3.6, [".meas tran a WHEN v(x)=1"],
+                         "10p 300n", "/w/wave.dat", ["half", "dp_s"])
+    lines = deck.splitlines()
+    assert lines[:4] == ["* receiver-edge-skew recompute -- local single-corner probe, never recorded",
+                        ".lib /p/lib.spice ss", "* body", "vsup vdd 0 dc 3.3"]
+    assert lines[4:6] == [".temp -40", ".meas tran a WHEN v(x)=1"]
+    assert lines[6:] == [".control", "alter vsup=3.6", "tran 10p 300n", "wrdata /w/wave.dat v(half) v(dp_s)", "quit", ".endc", ".end"]
+    assert deck.endswith(".end\n")
+    assert {d: tuple(round(x, 12) for x in w) for d, w in rc.windows(TB).items()} == {
+        "jk": (90e-9, 180e-9), "kj": (190e-9, 290e-9)}
+    assert rc.sets_of(TB) == ["e4_c1p3", "e4_c1p65", "e4_c2p0", "e20_c1p3", "e20_c1p65", "e20_c2p0"]

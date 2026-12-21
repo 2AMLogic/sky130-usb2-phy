@@ -491,6 +491,25 @@
       ]
     },
     {
+      "id": "receiver-edge-skew",
+      "partition": "analog",
+      "engine": "ngspice via klt sim (45-point PVT grid, batch fleet)",
+      "cold_start": "python3 sim/run_corners.py receiver-edge-skew --klt-runner-version-check warn",
+      "cold_start_doc": "sim/README.md",
+      "members": [
+        {
+          "path": "sim/receiver-edge-skew/testbench/tb.json",
+          "sha256": "sha256:bcee2a3601b8f4e1e9849d783efd0dc99f455cfab53e96701925bde4c261b3df",
+          "role": "testbench definition"
+        },
+        {
+          "path": "sim/receiver-edge-skew/testbench/receiver_skew_tb.spice",
+          "sha256": "sha256:29fe539990dd436144699cc03580df36d128354582b5ccf8765159edbac2ba61",
+          "role": "testbench netlist"
+        }
+      ]
+    },
+    {
       "id": "smoke-inverter",
       "partition": "analog",
       "engine": "ngspice via klt sim (45-point PVT grid, batch fleet)",

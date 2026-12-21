@@ -9,7 +9,8 @@ This directory is the harness plus one experiment directory per block port (see
 [`docs/porting-plan.md`](../docs/porting-plan.md)): `smoke-inverter` (harness
 acceptance only), `diff-receiver-sensitivity` (#111, first block) and
 `se-receiver-dp-thresholds` / `se-receiver-dm-thresholds` (#110) and
-`dplus-pullup-tolerance` (#113) and `driver-signal-quality` / `driver-static` (#112).
+`dplus-pullup-tolerance` (#113) and `driver-signal-quality` / `driver-static` (#112) and
+`receiver-edge-skew` (#871, the three receivers timed together).
 
 ## Provenance and master
 
@@ -80,6 +81,7 @@ sim/
   run_corners.py               runner (stdlib only): --list, --check-env, <experiment>
   check_records.py             toolchain-free record lint (also run by `npm run lint`)
   make_se_receiver_tb.py       shared source rendering the se-receiver dp/dm testbench inputs (--check)
+  make_receiver_skew_tb.py     shared source rendering the receiver-edge-skew deck and tb.json (--check)
   harness/                     matrix.py results.py runner.py evidence_lint.py append_only.py
   tests/                       toolchain-free tests (pytest)
   <experiment-slug>/           e.g. smoke-inverter
@@ -803,6 +805,63 @@ the gf180 driver schematic, netlist, testbench and record that were read; the sk
 decks are new except for the carried 50 pF load, stimulus and measurement
 definitions named in `driver_tb.spice`. Results and device reasons:
 `design/README.md`.
+
+## receiver-edge-skew
+
+Edge timing skew between the three full-speed receiver outputs, measured together
+(#871): the differential receiver (`RXD`) and the D+ / D- single-ended receivers
+(`RXDP`, `RXDM`, `design/se_receiver_dp.sch`, `design/se_receiver_dm.sch`), each
+loaded with 50 fF, all driven by the same D+/D- stimulus so the digital receive path
+has measured edge offsets to exercise (`docs/bit-sync-budget.md` section 7). One
+transient deck (300 ns, max step 10 ps) holds six (edge rate, crossover) sets, each
+one D+/D- pair feeding all three leaves: 180 measurements per corner, one `klt sim`
+request for the 45-point grid. `sim/make_receiver_skew_tb.py` renders the deck and
+the tb.json from one parameterisation (`--check`, run by `sim/tests`, fails on a
+hand edit), as `make_se_receiver_tb.py` does for the threshold pair.
+
+Stimulus per set: line levels 0 V and the corner supply, J state (D+ high, D- low)
+until 100 ns, J -> K at 100 ns, K state until 200 ns, K -> J at 200 ns. Both lines
+are linear ramps of the same slope with a 10 %-90 % time of 4 ns (`e4`) or 20 ns
+(`e20`), the two bounds of the ratified rise/fall row; the D- ramp is displaced by
+delta = T x (1 - 2 Vx / VDD) against the D+ ramp so the lines cross at the absolute
+voltage Vx in both transitions at every supply, Vx in {1.3, 1.65, 2.0} V (`c1p3`,
+`c1p65`, `c2p0`): the two bounds and the midpoint of the ratified crossover row. The
+crossover matters because the single-ended-to-differential offset scales with
+VREF - Vx (VREF is about 0.425 x VDD), so every reported offset names its Vx. The
+obtained crossover is measured (`v_pad_*_v`) and checked within +/-10 mV of Vx.
+
+What is reported, per set and transition (`_jk` / `_kj`), every crossing at VDD/2
+of the corner supply within its transition window (90-180 ns, 190-290 ns):
+`t_pad_*` the D+/D- crossover time; `t_rxd_*`, `t_rxdp_*`, `t_rxdm_*` the three
+output crossings; `off_dp_*` = t_rxdp - t_rxd and `off_dm_*` = t_rxdm - t_rxd,
+signed; `both_low_*`, the time both single-ended outputs read low, and
+`both_high_*`, the time both read high (the two never overlap and their difference
+is off_dm - off_dp for J -> K, off_dp - off_dm for K -> J). Which side the overlap
+falls on is the measurement's outcome, not its premise, so both are reported.
+Flags: `t_*_first_*` (CROSS=1) and `t_*_last_*` (CROSS=LAST) must equal the directed
+crossing within 1 ps, so a chattering output or one whose first crossing runs the
+wrong way fails the corner and is named; a crossing the simulator cannot find is a
+missing measurement and fails the corner. No receiver-delay or skew limit is
+ratified: the timing measurements carry no bound, nothing maps to a spec row, and
+the record is a schematic measurement at the stated loading, not a graded claim.
+
+```bash
+python3 sim/run_corners.py receiver-edge-skew --klt-runner-version-check warn
+# single-corner local debug, never recorded:
+python3 sim/run_corners.py receiver-edge-skew --backend local \
+    --corner tt --temp 27 --supply 3.3 --no-write
+# cross-check: re-derive one corner's offsets and intervals from the waveform
+python3 sim/receiver-edge-skew/recompute.py --corner tt --temp 27 --supply 3.3
+```
+
+The cross-check (`sim/receiver-edge-skew/recompute.py`) is the issue's second
+acceptance criterion: it runs one corner of the committed netlist locally (a single
+`ngspice -b`, never recorded), dumps every simulator time point of the measured
+nodes, re-finds each crossing by linear interpolation between its bracketing points
+and compares the offsets and both intervals with the same run's `.meas` values
+and, given `--report`, with the recorded values at that corner.
+
+Records: `receiver-edge-skew/records/`.
 
 ## Known limits
 
