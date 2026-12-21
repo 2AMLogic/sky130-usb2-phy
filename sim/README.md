@@ -346,22 +346,22 @@ The committed runs reproduced all 171 static pairs and all
 `--bench both`, the runner finishes static and then signal quality and returns
 the first nonzero exit code.
 
-Both benches extract with `--resistance-graph` (`Bench.resistance_graph`).
-The driver's two pad leads (DP, DM: one device face and one promoted
-top-level pin) are the shape the legacy per-fragment series sum over-charges
--- a wide, short contacted device head counted along its long axis -- and on
-klt 0.10.0 (which carries klayout-tools#7028 and #7029) the resistance graph
-solves each as a two-terminal path between its device face and its pin, `klt
-pex` writing that `selected_resistance_ohm` as the net's lumped R. Measured on
-the committed GDS by a local extract-only probe (klt 0.10.0, klayout 0.30.13,
-curated deck `sky130`): `RDP_t0` 26.93 ohm and `RDM_t0` 27.18 ohm, against
-790.1 / 790.4 ohm from the same release's legacy kernel and 1993.2 / 1993.5
-ohm from the klt 0.9.3 producer of the first records. Every other net keeps
-its established model, and on this layout that is every net but the two leads:
-the graph solves two-terminal nets only, so of the leaf's 47 nets 14 fall back
-`graph_too_large` (both supply rails and 12 wide internal nets) and 31 fall
-back `terminal_count_not_two`; `extraction.resistance_graph` in each envelope
-lists it per net.
+Both benches extract with `--resistance-graph --resistance-network`
+(`Bench.resistance_graph` and `Bench.resistance_network`; the second requires the
+first, enforced where the `Bench` is built). The driver's two pad leads (DP, DM:
+one device face and one promoted top-level pin) are the shape the legacy
+per-fragment series sum over-charges -- a wide, short contacted device head counted
+along its long axis -- and on klt 0.10.0 (which carries klayout-tools#7028 and
+#7029) the resistance graph solves each as a two-terminal path between its device
+face and its pin, `klt pex` writing that `selected_resistance_ohm` as the net's
+lumped R: `RDP_t0` 26.93 ohm and `RDM_t0` 27.18 ohm, against 790.1 / 790.4 ohm from
+the same release's legacy kernel and 1993.2 / 1993.5 ohm from the klt 0.9.3 producer
+of the first records. Every other net keeps its established model unless the network
+mode reduces it: on klt 0.10.0 the graph solved two-terminal nets only, so of the
+leaf's 47 nets 14 fell back `graph_too_large` (both supply rails and 12 wide
+internal nets) and 31 fell back `terminal_count_not_two`, and
+`--resistance-network` replaced none of them (31 x `terminal_mismatch`);
+`extraction.resistance_graph` in each envelope lists the outcome per net.
 
 ```bash
 python3 sim/diff-driver-pex/run.py --dry-run    # pre-flight, no extraction
@@ -369,29 +369,47 @@ python3 sim/diff-driver-pex/run.py              # batch runs, equivalence gates,
 python3 sim/diff-driver-pex/run.py --bench static    # one bench only
 ```
 
-The committed runs (records `20261121-013701-e0b9d95-static` FAIL,
-`20261121-015751-e0b9d95-sq` ERROR; klt 0.9.3, legacy extraction) are **not**
+The records `20261121-013701-e0b9d95-static` FAIL and
+`20261121-015751-e0b9d95-sq` ERROR (klt 0.9.3, legacy extraction) are **not**
 item-7 citable evidence: the MIM capacitors and both resistor families extract
-cleanly on the curated deck (`cap_mim` 4:4, re-bound to the same wrapper
-subckt), but every pad-referred row is dominated by the parasitics-model
-artifact of which the graph mode removes the pad-lead share only.
-`attribution_walk.py` reproduces the
+cleanly on the curated deck (`cap_mim` 4:4, re-bound to the same wrapper subckt),
+but every pad-referred row was dominated by the parasitics-model artifact of which
+the graph mode removes the pad-lead share only. `attribution_walk.py` reproduces the
 legacy extractor's number from the GDS alone and attributes it per fragment.
 Upstream owners: klayout-tools#7028 (kernel direction) and klayout-tools#7029
 (graph terminal on a promoted pin). Record `20261216-232644-c6efd11-static`
-(REFUSED: a recorded tool refusal, not a measurement) closes the graph-mode
-route on klt 0.10.0: the graph solves the two pad leads and nothing else,
-`--resistance-network` (klayout-tools#6899) replaces none of the 45 legacy
-stars (31 x `terminal_mismatch`, 14 x `graph_too_large`), and a single-corner
-attribution probe shows the residual legacy arms -- led by each series
-resistor's inner-head arm, 124.5 / 157.8 ohm -- still setting the pad-referred
-rows at five to seven times their schematic values, the pad lead being 13-17 %
-of the excess. Upstream owner: klayout-tools#9965. The 2026-12-16 fleet
-measurement legs were refused `batch_no_capacity` for both benches (11 launch
-attempts each over a 3000 s capacity wait), so no leg ran. The leaf's report
-waits on a klt release carrying the fix; the re-run is this same harness.
-Evidence in the fleet artifact store (`campaigns/`,
-no `corners/` committed).
+(REFUSED: a recorded tool refusal, not a measurement) closed the graph-mode route on
+klt 0.10.0: the graph solved the two pad leads and nothing else, and a single-corner
+attribution probe showed the residual legacy arms -- led by each series resistor's
+inner-head arm, 124.5 / 157.8 ohm -- still setting the pad-referred rows at five to
+seven times their schematic values. Upstream owner of that gap: klayout-tools#9965.
+
+**Measured on klt 0.10.9 (records `20261221-110559-99ee65e-static` FAIL and
+`20261221-113007-99ee65e-sq` ERROR, both benches on the batch fleet; the
+producer is a throwaway klt 0.10.9 first on `PATH`, per signoff/README.md "How to
+re-run the grading").** The #9965 fix (klayout-tools#9966) moves 26 of the 47 nets
+onto a Kron-reduced terminal network, so the static leg measures the same three
+corners it always did (153/171 rows pass; rows 6-05 VOL and 6-08 output resistance
+fail at 5.4-8.1x their schematic values, numerically the 2026-12-16 probe at tt) and
+the signal-quality leg measures where it used to error (164/204 pass; rise/fall
+23.5-30.1 ns against 4-20 ns, cross-line ratios 0.80-0.85 and 1.10-1.12 against
+0.9-1.1, crossover 2.13 V against 2.0 V at `fs_100c_3.60v`). The residual is a
+different gap from #9965's: the two nets every unit of pad current crosses, and the
+output stage's gate nets, are refused by the graph's terminal cap -- 1432 graph
+terminals each against the default 64, because the cap counts every via landing
+before the #9966 card-terminal grouping is applied at emission -- so 17 nets keep
+the legacy star (13 `graph_too_large`, 4 `pair_resistance_unavailable`). A cap
+raise is not a harness option: with `--resistance-graph-max-terminals 256` the
+extraction had not returned after 2400 s on one core (556 s at default caps), as
+the 2026-12-16 all-caps probe had not in 2335 s. Upstream owner:
+klayout-tools#10135. The attribution probes stored with each record show what the
+residual carries: nulling all 1,281 legacy star arms and keeping the graph-derived
+networks and the pad-lead scalars restores every graded signal-quality row at tt
+and brings VOL inside its bound, while output resistance still reads about 62 ohm
+against the 28-44 ohm bound on the graph-solved pad leads alone -- a projection that
+a clean extraction would miss row 6-08 for a reason of the layout, to be confirmed
+only by that clean extraction. Neither record is item-7 citable. Evidence in the
+fleet artifact store (`campaigns/`, no `corners/` committed).
 
 ## se-receiver-dp-pex, se-receiver-dm-pex, dplus-pullup-pex
 
