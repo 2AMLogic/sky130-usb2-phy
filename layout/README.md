@@ -100,7 +100,7 @@ The six physical-check files are hashed in the nominal record's
 `provenance.artifacts`
 (`flow/utmi-top/records/20261221-222119-399ab14-tt_025C_1v80.md`); the SPEF
 and SDF in the post-layout verification record's
-(`flow/utmi-top/records/20261221-222530-399ab14-tt_025C_1v80.md`, issue #209);
+(`flow/utmi-top/records/20261221-225755-ec5e1dc-tt_025C_1v80.md`, issue #209);
 the other five corners' DEF/GDS stay in gitignored scratch and are provenance
 only, as for the stub.
 

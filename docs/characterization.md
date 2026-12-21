@@ -472,9 +472,9 @@ says, and no more:
   `pullup_en` from `term_select_144`, so that net is no longer pruned; on the
   gate-level netlist the white-box test still fails, now on `xcvr_select_144`,
   which keeps the count at one failure (record
-  [`flow/utmi-top/records/20261221-220428-399ab14-tt_025C_1v80.md`](../flow/utmi-top/records/20261221-220428-399ab14-tt_025C_1v80.md):
+  [`flow/utmi-top/records/20261221-225140-f6f0fde-tt_025C_1v80.md`](../flow/utmi-top/records/20261221-225140-f6f0fde-tt_025C_1v80.md):
   RTL 29/29, gate-level 28/29). The post-layout record
-  [`flow/utmi-top/records/20261221-222530-399ab14-tt_025C_1v80.md`](../flow/utmi-top/records/20261221-222530-399ab14-tt_025C_1v80.md)
+  [`flow/utmi-top/records/20261221-225755-ec5e1dc-tt_025C_1v80.md`](../flow/utmi-top/records/20261221-225755-ec5e1dc-tt_025C_1v80.md)
   cites 27/27 on the as-built netlist under the annotated SDF, the full suite
   minus the same two white-box tests.
 - Stages 2–6 (place and route, STA, extraction, LVS, DRC) were **not run**;

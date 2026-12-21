@@ -145,7 +145,7 @@
       "members": [
         {
           "path": "verification/test_usb_utmi_top.py",
-          "sha256": "sha256:bf6e4b9984d1c904e75542bddff6daffc03ab98cf392031e431b575f7096815c",
+          "sha256": "sha256:08d4053b006fe3005d5d1da188837c4ae3b0945d7cd0aecd9e66c94066500157",
           "role": "testbench"
         },
         {
