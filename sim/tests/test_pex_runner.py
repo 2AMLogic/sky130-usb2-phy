@@ -29,6 +29,7 @@ committed in this tree.
 """
 
 import copy
+import dataclasses
 import datetime
 import importlib.util
 import json
@@ -255,6 +256,28 @@ def test_bench_configs_cover_five_distinct_leaves():
     # the wide, short contacted heads the legacy per-fragment series sum over-charges
     assert {p.bench + p.suffix for p in benches if p.resistance_graph} == {
         "diff-driver-pex-static", "diff-driver-pex-sq"}
+    assert {p.bench + p.suffix for p in benches if p.resistance_network} == {
+        "diff-driver-pex-static", "diff-driver-pex-sq"}
+    assert all(p.resistance_graph for p in benches if p.resistance_network)
+
+
+def test_pex_cmd_pairs_the_network_flag_with_the_graph_flag(tmp_path):
+    """`--resistance-network` requires `--resistance-graph` (klt refuses the one
+    without the other), and on klt 0.10.9 -- which carries the klayout-tools#9966
+    fix that groups each card terminal's faces and landings onto one node -- it is
+    what moves the multi-terminal nets the graph alone left on the legacy star onto
+    a Kron-reduced terminal network. The shared command builder emits the two
+    together, graph first, on the batch and the dry-run forms alike; a bench that
+    asks for the network without the graph is refused where the config is built."""
+    cfg = cfg_of("diff-driver-pex-static")
+    for backend, dry_run in (("batch", False), ("batch", True), ("local", False)):
+        cmd = pex_runner.pex_cmd(cfg, cfg.tb(), tmp_path, backend, 600, dry_run)
+        assert cmd.index("--resistance-graph") < cmd.index("--resistance-network")
+    graph_only = dataclasses.replace(cfg, resistance_network=False)
+    cmd = pex_runner.pex_cmd(graph_only, cfg.tb(), tmp_path, "batch", 600, False)
+    assert "--resistance-graph" in cmd and "--resistance-network" not in cmd
+    with pytest.raises(ValueError, match="resistance_network requires resistance_graph"):
+        dataclasses.replace(cfg_of("diff-receiver-pex"), resistance_network=True)
 
 
 @pytest.mark.parametrize("bench", list(ENTRY))
@@ -286,6 +309,7 @@ def test_matching_leg_grades_and_freezes_under_the_own_bench(tmp_path, monkeypat
     cmd = calls[-1]
     assert cmd[2:4] == [str(cfg.gds(scratch)), str(cfg.tb(scratch))]
     assert ("--resistance-graph" in cmd) == cfg.resistance_graph
+    assert ("--resistance-network" in cmd) == cfg.resistance_network
     assert (stage / "extracted-netlist.spice").read_bytes() == EXTRACTED
     assert cmd[cmd.index("--top"):cmd.index("--top") + 2] == ["--top", cfg.leaf]
     joined = " ".join(cmd)
@@ -984,6 +1008,7 @@ def test_dry_run_is_a_pre_flight_without_extraction(tmp_path, monkeypatch, capsy
     cmd = calls[-1]
     assert "--dry-run" in cmd and "-o" not in cmd and "--envelope-out" not in cmd
     assert ("--resistance-graph" in cmd) == cfg.resistance_graph
+    assert ("--resistance-network" in cmd) == cfg.resistance_network
     assert str(cfg.gds(scratch)) in cmd and cmd[cmd.index("--top") + 1] == cfg.leaf
     assert (tmp_path / "work" / f"dry-run{cfg.suffix}" / "dry-run-stdout.json").is_file()
     assert "dry-run: status=accepted" in capsys.readouterr().out
