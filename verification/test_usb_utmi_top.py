@@ -86,9 +86,8 @@ from cocotb.triggers import (
     Timer,
 )
 
-from monitors import Monitor, RxMonitor, collect_tx_line_states
+from monitors import Monitor, RxMonitor, collect_tx_line_states, drive_and_receive
 from usbfs import packets, scenarios
-from usbfs.transceiver import IdealTransceiver
 
 # 144 MHz / 30 MHz, in whole picoseconds: neither period is an integer
 # number of nanoseconds (6.944... / 33.333...), the same reason
@@ -373,16 +372,7 @@ def _make_rx_only_test(name, builder):
     async def _test(dut):
         await _start_test(dut)
         scenario = builder()
-        rx = RxMonitor(dut)
-        rx.start()
-        try:
-            tx = IdealTransceiver(dut.dp, dut.dm)
-            await tx.drive_idle(4)
-            await tx.drive_states(scenario.states)
-            await tx.drive_idle(4)
-            await ClockCycles(dut.clk_utmi, 40)
-        finally:
-            rx.stop()
+        rx = await drive_and_receive(dut, scenario.states)
         assert bytes(rx.bytes) == scenarios.byte_stream_for_scenario(scenario), (
             f"{name}: RX byte mismatch, got {rx.bytes!r}"
         )
