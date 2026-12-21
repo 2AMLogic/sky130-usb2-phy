@@ -98,9 +98,9 @@ naming, and runs the ERC supply read against the committed GDS:
 
 The six physical-check files are hashed in the nominal record's
 `provenance.artifacts`
-(`flow/utmi-top/records/20261221-211800-1b89d89-tt_025C_1v80.md`); the SPEF
+(`flow/utmi-top/records/20261221-222119-399ab14-tt_025C_1v80.md`); the SPEF
 and SDF in the post-layout verification record's
-(`flow/utmi-top/records/20261221-212242-1b89d89-tt_025C_1v80.md`, issue #209);
+(`flow/utmi-top/records/20261221-222530-399ab14-tt_025C_1v80.md`, issue #209);
 the other five corners' DEF/GDS stay in gitignored scratch and are provenance
 only, as for the stub.
 
@@ -119,7 +119,7 @@ it and must re-mint the record. `signoff/check.py` re-hashes the whole chain
 latest physical record; editing any of them fails the signoff gate until both
 flows are re-run ([`signoff/README.md`](../signoff/README.md), item 7 digital).
 
-**Provenance.** The nominal corner ran at `1b89d895` with released klt
+**Provenance.** The nominal corner ran at `399ab14` with released klt
 `0.10.0` (OpenROAD `26Q3-1510-g6cb3f2b704`, KLayout
 `0.30.14`) on open_pdks `f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7`, except
 DRC, which ran through the pinned release `klayout-tools==0.5.0` so its deck
