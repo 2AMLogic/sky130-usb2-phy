@@ -7,7 +7,7 @@
       "id": "6-01",
       "item": 5,
       "state": "gap",
-      "gap": "PLL row: the PLL is consumed by pinned reference to 2AMLogic/sky130-pll and is never designed here (DR-0003 Decision 1); no in-tree evidence can exist",
+      "gap": "PLL row: the PLL is consumed by pinned reference to 2AMLogic/sky130-pll and is never designed here (DR-0003 Decision 1); no in-tree evidence can exist. The issue that would close it is 2AMLogic/sky130-pll#830, this block's requirement filed on that tracker (#862; re-read in docs/porting-plan.md)",
       "limits": null,
       "unit": null,
       "worst": null,
@@ -20,7 +20,7 @@
       "id": "6-02",
       "item": 5,
       "state": "gap",
-      "gap": "PLL row: the PLL is consumed by pinned reference to 2AMLogic/sky130-pll and is never designed here (DR-0003 Decision 1); no in-tree evidence can exist",
+      "gap": "PLL row: the PLL is consumed by pinned reference to 2AMLogic/sky130-pll and is never designed here (DR-0003 Decision 1); no in-tree evidence can exist. The issue that would close it is 2AMLogic/sky130-pll#830, this block's requirement filed on that tracker (#862; re-read in docs/porting-plan.md)",
       "limits": null,
       "unit": null,
       "worst": null,
@@ -33,7 +33,7 @@
       "id": "6-03",
       "item": 5,
       "state": "gap",
-      "gap": "PLL row: the PLL is consumed by pinned reference to 2AMLogic/sky130-pll and is never designed here (DR-0003 Decision 1); no in-tree evidence can exist",
+      "gap": "PLL row: the PLL is consumed by pinned reference to 2AMLogic/sky130-pll and is never designed here (DR-0003 Decision 1); no in-tree evidence can exist. The issue that would close it is 2AMLogic/sky130-pll#830, this block's requirement filed on that tracker (#862; re-read in docs/porting-plan.md)",
       "limits": null,
       "unit": null,
       "worst": null,
@@ -1656,15 +1656,15 @@
         "declared_gaps": [
           {
             "id": "6-01",
-            "gap": "PLL row: the PLL is consumed by pinned reference to 2AMLogic/sky130-pll and is never designed here (DR-0003 Decision 1); no in-tree evidence can exist"
+            "gap": "PLL row: the PLL is consumed by pinned reference to 2AMLogic/sky130-pll and is never designed here (DR-0003 Decision 1); no in-tree evidence can exist. The issue that would close it is 2AMLogic/sky130-pll#830, this block's requirement filed on that tracker (#862; re-read in docs/porting-plan.md)"
           },
           {
             "id": "6-02",
-            "gap": "PLL row: the PLL is consumed by pinned reference to 2AMLogic/sky130-pll and is never designed here (DR-0003 Decision 1); no in-tree evidence can exist"
+            "gap": "PLL row: the PLL is consumed by pinned reference to 2AMLogic/sky130-pll and is never designed here (DR-0003 Decision 1); no in-tree evidence can exist. The issue that would close it is 2AMLogic/sky130-pll#830, this block's requirement filed on that tracker (#862; re-read in docs/porting-plan.md)"
           },
           {
             "id": "6-03",
-            "gap": "PLL row: the PLL is consumed by pinned reference to 2AMLogic/sky130-pll and is never designed here (DR-0003 Decision 1); no in-tree evidence can exist"
+            "gap": "PLL row: the PLL is consumed by pinned reference to 2AMLogic/sky130-pll and is never designed here (DR-0003 Decision 1); no in-tree evidence can exist. The issue that would close it is 2AMLogic/sky130-pll#830, this block's requirement filed on that tracker (#862; re-read in docs/porting-plan.md)"
           },
           {
             "id": "6-12",
