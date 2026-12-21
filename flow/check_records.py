@@ -24,7 +24,9 @@ ambiguous about which rule it broke):
      `flow/drc-deck-coverage.json` enumerates gaps for, and the record must
      carry that enumeration.
   7. Request validity -- every committed `flow/request-*.json` must parse and
-     carry the fields its stage actually needs.
+     carry the fields its stage actually needs; the real top's P&R request
+     must declare its clocks exactly once, as the scalar pair or as the
+     gating STA template's own clock list and groups (issue #863).
   8. Analog layout records (`record_kind: "analog-layout"`, issue #167) -- a
      clean layout record must say what its DRC deck did not look at, LVS must
      be a match with nothing but warnings, the supply nets must each be one
@@ -523,6 +525,14 @@ REQUEST_REQUIREMENTS: dict[str, tuple[str, ...]] = {
     ),
 }
 
+# The two forms `klt place-and-route` takes a clock declaration in: one clock
+# as a scalar pair, or a list of clocks with their asynchronous groups. klt's
+# CLI reference makes the list "mutually exclusive with both scalar clock
+# fields", and `clock_groups` names ports out of `clocks`, so it belongs to
+# the list form.
+SCALAR_CLOCK_FIELDS: tuple[str, ...] = ("constraints.clock_port", "constraints.clock_period_ns")
+LIST_CLOCK_FIELDS: tuple[str, ...] = ("constraints.clocks", "constraints.clock_groups")
+
 # Request documents that belong to one experiment and are only required (and
 # only validated) when that experiment is in scope.
 EXPERIMENT_REQUEST_REQUIREMENTS: dict[str, dict[str, tuple[str, ...]]] = {
@@ -544,6 +554,15 @@ EXPERIMENT_REQUEST_REQUIREMENTS: dict[str, dict[str, tuple[str, ...]]] = {
             for name, fields in REQUEST_REQUIREMENTS.items()
             if not name.startswith(("request-synth-", "request-sta-"))
         },
+        # The P&R template keeps every inherited field but the stub's scalar
+        # clock pair (issue #863). On a design with two clock domains the
+        # clock declaration takes one of two forms, so it is judged by
+        # `REQUEST_CLOCK_REFERENCES`'s rule below and not by this field list.
+        "request-par-usb_utmi_top.json": tuple(
+            field
+            for field in REQUEST_REQUIREMENTS["request-par-utmi_stub.json"]
+            if field not in SCALAR_CLOCK_FIELDS
+        ),
         # The real top has two clock domains (issue #117). The gating STA
         # template declares both and separates them into asynchronous groups;
         # the CDC probe declares both with no groups; the two readouts are
@@ -599,6 +618,19 @@ EXPERIMENT_REQUEST_REQUIREMENTS: dict[str, dict[str, tuple[str, ...]]] = {
             "constraints.clock_groups",
         ),
     },
+}
+
+# Requests that must declare their clocks exactly once, in either form, each
+# mapped to the template its list form must equal (issue #863). The real
+# top's P&R template may carry the scalar pair, which routes the 30 MHz
+# domain as an ordinary net, or the gating STA template's own `clocks` and
+# `clock_groups`, so place-and-route and timing analysis cannot declare
+# different domains. The scalar alternative is here only so the committed
+# one-clock template stays clean until issue #557 re-runs the flow on the
+# list form; it is to be removed in that change, so a one-clock request
+# cannot come back.
+REQUEST_CLOCK_REFERENCES: dict[str, str] = {
+    "request-par-usb_utmi_top.json": "request-sta-usb_utmi_top.json",
 }
 
 
@@ -4033,6 +4065,96 @@ def load_requests(flow_dir: Path, names: Iterable[str]) -> dict[str, RequestDocu
     return documents
 
 
+def check_request_fields(
+    name: str, doc: dict, required: Iterable[str], findings: Findings
+) -> None:
+    """Each of `required` is present in the request and is not empty."""
+    for dotted in required:
+        try:
+            value = dotted_get(doc, dotted)
+        except KeyError:
+            findings.add("request", f"{name}: missing required field `{dotted}`")
+            continue
+        if value is None or (isinstance(value, str) and not value.strip()):
+            findings.add("request", f"{name}: field `{dotted}` is empty")
+
+
+def _declared_fields(doc: dict, fields: Iterable[str]) -> list[str]:
+    """The fields of `fields` the request carries a key for, whatever its value."""
+    declared = []
+    for dotted in fields:
+        try:
+            dotted_get(doc, dotted)
+        except KeyError:
+            continue
+        declared.append(dotted)
+    return declared
+
+
+def check_request_clock_declaration(
+    name: str, doc: dict, documents: Mapping[str, RequestDocument], findings: Findings
+) -> None:
+    """A `REQUEST_CLOCK_REFERENCES` request declares its clocks exactly once (issue #863).
+
+    The scalar pair or the list form, complete, and never a field of one
+    beside a field of the other: `klt place-and-route` refuses a request
+    that carries both, and runs one that carries neither unconstrained. A
+    list form must equal the reference template's, field for field; a
+    reference with nothing to compare against is a finding here too, since
+    an uncompared list form is not a checked one.
+    """
+    reference_name = REQUEST_CLOCK_REFERENCES[name]
+    scalar = _declared_fields(doc, SCALAR_CLOCK_FIELDS)
+    listed = _declared_fields(doc, LIST_CLOCK_FIELDS)
+
+    def quoted(fields: Iterable[str]) -> str:
+        return ", ".join(f"`{dotted}`" for dotted in fields)
+
+    if scalar and listed:
+        findings.add(
+            "request",
+            f"{name}: declares its clocks in both forms ({quoted(scalar)} and "
+            f"{quoted(listed)}) -- `klt place-and-route` takes the scalar pair or the "
+            "list form, never a field of each",
+        )
+        return
+    if not scalar and not listed:
+        findings.add(
+            "request",
+            f"{name}: declares no clock -- it must carry {quoted(SCALAR_CLOCK_FIELDS)}, or "
+            f"{quoted(LIST_CLOCK_FIELDS)} as {reference_name} declares them; with neither, "
+            "`klt place-and-route` runs unconstrained",
+        )
+        return
+    if scalar:
+        check_request_fields(name, doc, SCALAR_CLOCK_FIELDS, findings)
+        return
+
+    check_request_fields(name, doc, LIST_CLOCK_FIELDS, findings)
+    reference = documents.get(reference_name)
+    reference_doc = reference.doc if reference is not None and reference.error is None else None
+    for dotted in listed:
+        value = dotted_get(doc, dotted)
+        if value is None:
+            continue  # already reported as empty, just above
+        try:
+            expected = dotted_get(reference_doc, dotted)
+        except KeyError:
+            findings.add(
+                "request",
+                f"{name}: `{dotted}` cannot be checked -- {reference_name} declares none "
+                "to compare it with",
+            )
+            continue
+        if value != expected:
+            findings.add(
+                "request",
+                f"{name}: `{dotted}` is {value!r} but {reference_name} declares "
+                f"{expected!r} -- place-and-route and the gating STA session must declare "
+                "the same clock domains",
+            )
+
+
 def check_requests(
     flow_dir: Path,
     documents: dict[str, RequestDocument],
@@ -4062,14 +4184,9 @@ def check_requests(
         if not isinstance(doc, dict):
             findings.add("request", f"{name}: top level must be a JSON object")
             continue
-        for dotted in required:
-            try:
-                value = dotted_get(doc, dotted)
-            except KeyError:
-                findings.add("request", f"{name}: missing required field `{dotted}`")
-                continue
-            if value is None or (isinstance(value, str) and not value.strip()):
-                findings.add("request", f"{name}: field `{dotted}` is empty")
+        check_request_fields(name, doc, required, findings)
+        if name in REQUEST_CLOCK_REFERENCES:
+            check_request_clock_declaration(name, doc, documents, findings)
 
     # Stray request files that nothing knows how to validate are a trap: they
     # look authoritative and are not checked by anything.
