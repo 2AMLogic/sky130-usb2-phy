@@ -162,7 +162,7 @@ RECORD_KIND_ANALOG_LAYOUT = "analog-layout"
 # Stages 2-6 of the real top, driven by flow/run_physical_utmi_top.py (issue
 # #117). The synthesis-only records in the same experiment directory stay
 # standing: a physical record never supersedes one, and its `supersedes` chain
-# runs through physical records only (`latest_physical_record_for_corner`).
+# runs through physical records only (`run_flow.latest_record_of_kind`).
 RECORD_KIND_PHYSICAL = "physical"
 # Post-layout verification of the real top (issue #209), driven by
 # flow/postlayout_verify_utmi_top.py. Supersedes within its own kind only, like

@@ -506,6 +506,34 @@ def latest_record_for_corner(records_dir: Path, corner: str) -> str | None:
     return ids[-1] if ids else None
 
 
+def read_record_meta(path: Path) -> dict:
+    text = path.read_text(encoding="utf-8")
+    start = text.index("<!-- record-meta") + len("<!-- record-meta")
+    return json.loads(text[start : text.index("-->", start)])
+
+
+def latest_record_of_kind(records_dir: Path, corner: str, kind: str) -> str | None:
+    """The newest committed record id of one kind and corner, or `None`.
+
+    Scoped to the kind on purpose: `utmi-top` holds synthesis-only, physical
+    and postlayout-verification records side by side, and a record must never
+    name another kind in `supersedes` (that would exempt it from freshness).
+    """
+    if not records_dir.is_dir():
+        return None
+    ids = []
+    for path in records_dir.glob(f"*-{corner}.md"):
+        if not path.stem.endswith(f"-{corner}"):
+            continue
+        try:
+            meta = read_record_meta(path)
+        except (ValueError, json.JSONDecodeError):
+            continue
+        if meta.get("record_kind") == kind:
+            ids.append(path.stem)
+    return sorted(ids)[-1] if ids else None
+
+
 POWER_CONNECTIVITY_UNREPORTED_NOTE = (
     "This run's `klt lvs` emitted no `power_connectivity` block at all, so the "
     "power/ground half of LVS was NOT verified by this record. `klt lvs`'s "
