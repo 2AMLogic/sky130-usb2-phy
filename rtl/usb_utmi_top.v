@@ -25,8 +25,8 @@
 // =====================================================================
 // Every row of Decision 4's "Full UTMI port table" appears here
 // name-for-name and width-for-width. The last block is the pad-side
-// interface owed to the sibling analog canaries (`spec/usb2-phy.md` §6),
-// which Decision 4's UTMI-only table does not cover.
+// interface owed to the analog front end (`spec/usb2-phy.md` §6), which
+// Decision 4's UTMI-only table does not cover.
 //
 // | Port              | Dir | W | Decision 4 row / source                 |
 // |-------------------|-----|---|-----------------------------------------|
@@ -64,6 +64,10 @@
 // | `tx_oe`           | out | 1 | interface from UTMI layer -- differential |
 // | `tx_dp`           | out | 1 | drive enable, output enable (OE), TxD+/   |
 // | `tx_dn`           | out | 1 | TxD- data lines."                        |
+// | `pullup_en`       | out | 1 | §6, pull-up/pull-down row: "Control       |
+// |                   |     |   | interface from UTMI layer -- single-bit   |
+// |                   |     |   | pull-up enable/disable." Driven from      |
+// |                   |     |   | `term_select_144` (see below).            |
 //
 // Deliberately **not** brought out: `usb_rx_path.v`'s `BusReset`/`Suspend`
 // status outputs. They are not rows of Decision 4's table (that module's
@@ -198,17 +202,50 @@
 // gate touches `usb_tx_serializer.v`, whose FSM continues to run (and to
 // acknowledge bytes) exactly as it does in normal operation.
 //
-// `XcvrSelect`/`TermSelect` are synchronized here because Decision 3's
-// table specifies the crossing, but they have **no consumer inside this
-// repo**: `TermSelect`'s consumer is the pull-up/pull-down and termination
-// control interface (`spec/usb2-phy.md` §6) owned by a sibling analog
-// canary, and Decision 4 states this FS-only device treats every
-// `XcvrSelect` encoding as don't-care. No fake load is invented for
-// either; their synchronized 144 MHz-domain nets (`term_select_144`,
-// `xcvr_select_144`) are the attachment point for that future consumer,
-// and are verified as synchronizers by this repo's testbench. A synthesis
-// run will prune them until a consumer exists -- expected, and recorded
-// here rather than hidden.
+// `XcvrSelect` is synchronized here because Decision 3's table specifies
+// the crossing, but it has **no consumer inside this repo**: Decision 4
+// states this FS-only device treats every `XcvrSelect` encoding as
+// don't-care. No fake load is invented for it; its synchronized 144 MHz-
+// domain net (`xcvr_select_144`) is the attachment point for a future
+// consumer, and is verified as a synchronizer by this repo's testbench. A
+// synthesis run will prune it until a consumer exists -- expected, and
+// recorded here rather than hidden.
+//
+// `TermSelect` does have its consumer. Decision 3's table routes it to "the
+// 144 MHz domain logic that drives the pull-up/pull-down control interface
+// (`spec/usb2-phy.md` §6)", and §6's pull-up/pull-down row asks for a
+// "single-bit pull-up enable/disable". That row's digital end is
+// `pullup_en`, driven from `term_select_144`: the enable the in-tree
+// `dplus_pullup` leaf takes as `PU_EN` (`design/netlist/dplus_pullup.spice`),
+// so at assembly `PU_EN` is no longer undriven.
+//
+// =====================================================================
+// The D+ pull-up enable (`pullup_en`)
+// =====================================================================
+// What `pullup_en` follows, and what it deliberately does not. The reset
+// and suspend behaviour is **proposed** -- decision record
+// `spec/decision-records/0012-pullup-enable-sequencing.md`, which the
+// operator ratifies or amends -- and every clause below is pinned
+// cycle-exactly at this port by `verification/test_usb_utmi_top.py`.
+//
+//   attach / detach   It follows `TermSelect` through Decision 3's 2-flop
+//                     synchronizer: `pullup_en` changes exactly two
+//                     `clk_144` cycles after `TermSelect` does.
+//   `Reset`           Low while `Reset` is asserted (the synchronizer's
+//                     existing reset value, unchanged here), and back four
+//                     `clk_144` cycles after release -- two for the reset
+//                     synchronizer, two for the crossing -- but only if
+//                     `TermSelect` is 1. Attach is therefore `TermSelect`
+//                     rising after reset.
+//   `SuspendM`        Not a gate. `SuspendM == 0` disables the line
+//                     drivers (below); a suspended device is still
+//                     attached, so its pull-up stays on.
+//   `OpMode`          Not a gate either: `OpMode == 2'b01` (non-driving)
+//                     disables the drivers, not the attachment.
+//
+// Nothing sits between the `TermSelect` synchronizer and this port: the
+// level shifting the 1.8 V core output needs to reach `PU_EN` in the pad
+// domain is not designed here.
 
 `default_nettype none
 
@@ -245,13 +282,16 @@ module usb_utmi_top #(
     input  wire [1:0]  XcvrSelect,
     input  wire        SuspendM,
 
-    // ---- pad-side interface (spec/usb2-phy.md §6, sibling canaries) ----
+    // ---- pad-side interface (spec/usb2-phy.md §6, analog front end) ----
     input  wire        dp,
     input  wire        dm,
     output wire        tx_drive_en,
     output wire        tx_oe,
     output wire        tx_dp,
-    output wire        tx_dn
+    output wire        tx_dn,
+    // §6, pull-up/pull-down row: the D+ pull-up enable the in-tree
+    // `dplus_pullup` leaf takes as `PU_EN`.
+    output wire        pullup_en
 );
 
     // ---- Decision 4: the PHY sources the UTMI interface clock ----------
@@ -325,7 +365,7 @@ module usb_utmi_top #(
     wire [7:0] dataout_144     = dataout_s2;
     wire [1:0] opmode_144      = opmode_s2;
     wire [1:0] xcvr_select_144 = xcvrsel_s2;   // no in-repo consumer (header)
-    wire       term_select_144 = termsel_s2;   // no in-repo consumer (header)
+    wire       term_select_144 = termsel_s2;   // drives `pullup_en` (header)
     wire       suspendm_144    = suspendm_s2;
 
     // ---- FS transmit datapath (rtl/usb_tx_serializer.v, unmodified) ----
@@ -391,6 +431,12 @@ module usb_utmi_top #(
     assign tx_oe       = ser_tx_oe       & ~non_driving;
     assign tx_dp       = ser_tx_dp;
     assign tx_dn       = ser_tx_dn;
+
+    // ---- D+ pull-up enable (spec/usb2-phy.md §6, pull-up row) ----------
+    // The synchronized `TermSelect`, brought out unchanged: what it follows
+    // (attach, reset) and what it does not (SuspendM, OpMode) is in the
+    // header.
+    assign pullup_en = term_select_144;
 
     // ---- FS receive datapath (rtl/usb_rx_path.v, unmodified) -----------
     // Owns its own 144 -> 30 MHz crossings (usb_rx_cdc.v) and its own

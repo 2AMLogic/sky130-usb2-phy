@@ -250,17 +250,22 @@ reasons and the difference matters:
   evidences this row as written, so the row stays `NO EVIDENCE`.
 - **§6-16 — pull-up enable from the UTMI layer.** The `dplus-pullup-tolerance`
   record reports the disabled-state D+ voltage and leakage as engineering
-  data only, not as a verdict on this row. On the digital side
-  `rtl/usb_utmi_top.v` has no pull-up-enable output port at all:
-  `TermSelect` arrives as a UTMI input whose consumer is the sibling
-  termination block, so its synchronized net is an attachment point for a
-  future consumer, not a driven control interface.
+  data only, not as a verdict on this row, and no record gives a verdict on
+  the `dplus_pullup` leaf's response to `PU_EN`. The digital side exists
+  since #859: `rtl/usb_utmi_top.v` drives a `pullup_en` output from the
+  synchronized `TermSelect`, and `request-usb-utmi_top.json` checks it
+  cycle-exactly across attach, reset and suspend sequences
+  (`test_pullup_enable_*`). That is RTL-level evidence of the digital half
+  of the row — adjacent evidence for this table, not an analog-sim record
+  (§4) — so the row stays `NO EVIDENCE` here until the analog side has a
+  verdict record.
 
-**The digital side of §6-08 and §6-13.** `rtl/usb_utmi_top.v` declares ports
-for §6-08 (`tx_drive_en`, `tx_oe`, `tx_dp`, `tx_dn`) and for the digitized
-pad-level inputs behind §6-13 (`dp`, `dm` → `LineState`). Existing RTL-level
-simulation of those ports is *adjacent* evidence, not row evidence — see §4
-for exactly what it is and why it does not close a row.
+**The digital side of §6-08, §6-13 and §6-16.** `rtl/usb_utmi_top.v` declares
+ports for §6-08 (`tx_drive_en`, `tx_oe`, `tx_dp`, `tx_dn`), for the digitized
+pad-level inputs behind §6-13 (`dp`, `dm` → `LineState`), and, since #859,
+for the pull-up enable of §6-16 (`pullup_en`). Existing RTL-level simulation
+of those ports is *adjacent* evidence, not row evidence — see §4 for exactly
+what it is and why it does not close a row.
 
 ## 3. Per-corner results from the landed records (toolchain-smoke scope)
 
@@ -463,14 +468,22 @@ says, and no more:
   test peeks at the RTL net `term_select_144`, which synthesis removed
   (`TermSelect`/`XcvrSelect` have no consumers in the full-speed-only RTL).
   That is a hierarchy dependence of the white-box test, reported as a failure
-  and not worked around.
+  and not worked around. **Update (issue #859):** `usb_utmi_top` now drives
+  `pullup_en` from `term_select_144`, so that net is no longer pruned; on the
+  gate-level netlist the white-box test still fails, now on `xcvr_select_144`,
+  which keeps the count at one failure (record
+  [`flow/utmi-top/records/20261221-225140-f6f0fde-tt_025C_1v80.md`](../flow/utmi-top/records/20261221-225140-f6f0fde-tt_025C_1v80.md):
+  RTL 29/29, gate-level 28/29). The post-layout record
+  [`flow/utmi-top/records/20261221-225755-ec5e1dc-tt_025C_1v80.md`](../flow/utmi-top/records/20261221-225755-ec5e1dc-tt_025C_1v80.md)
+  cites 27/27 on the as-built netlist under the annotated SDF, the full suite
+  minus the same two white-box tests.
 - Stages 2–6 (place and route, STA, extraction, LVS, DRC) were **not run**;
   the record declares each `not_run`. This is not a §6 row result: no spec
   row moves off `NO EVIDENCE` on synthesis alone, and nothing here is cited by
   the signoff manifest (see item 1 in [`signoff/README.md`](../signoff/README.md)).
 
 **Signoff citations of the routed top (#118).** The T1 report cites the routed
-`usb_utmi_top` physical record `20261220-094556-f0dff8d-tt_025C_1v80` for the
+`usb_utmi_top` physical record `20261221-222119-399ab14-tt_025C_1v80` for the
 digital partition's items 3 (DRC), 4 (LVS) and 11 (power delivery, structural),
 each re-hashed against the committed `layout/usb_utmi_top.*` artifacts by
 `signoff/check.py`. Item 5 (digital) is deliberately uncited: no corner's

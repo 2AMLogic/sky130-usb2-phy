@@ -4,7 +4,7 @@
   "evidence": {
     "1.digital": {
       "file": "signoff/evidence/item-1-digital-sources.json",
-      "content_hash": "sha256:03f4575e3ef2c2b167452afe44b597b2f8bc621fcce370ad5157ef7331178f09"
+      "content_hash": "sha256:f711002dc475c2f0166bd9d92be01d391522834af0dde3093c10150d1a31e726"
     },
     "1.analog": {
       "file": "signoff/evidence/item-1-analog-sources.json",
@@ -16,7 +16,7 @@
     },
     "2.digital": {
       "file": "signoff/evidence/item-2-digital-layout.json",
-      "content_hash": "sha256:63f8fafac182bba9d351cce41999854f8373e3fd63498f8701ad57b0ce3bfdda"
+      "content_hash": "sha256:d9d05113cee2007023d11774fef1d51a459334943ee5f494cf1d68dbac19e4a0"
     },
     "3.analog": [
       {
@@ -176,11 +176,11 @@
     ],
     "8": {
       "file": "signoff/evidence/characterization-report.json",
-      "content_hash": "sha256:af13c47d0b1c361c0ee3720d8767e05c7e32fc21211a2c2b523933a1566b8eb9"
+      "content_hash": "sha256:e848572c5578ef6ba7150d186a4c70032903b8156e49e92ab4f6942a5b4512bb"
     },
     "9": {
       "file": "signoff/evidence/item-9-testbenches.json",
-      "content_hash": "sha256:fba3e67bfc5f223aa060121b907d6d333d48bf6ef79e5dc101db9205265902bd"
+      "content_hash": "sha256:9369cc98a181e2522853a031151d6f4829702357e591a075d4f33c6f51c9bbe9"
     },
     "10": {
       "file": "signoff/evidence/item-10-hygiene.json",
@@ -194,13 +194,13 @@
         },
         "statement": {
           "file": "signoff/evidence/item-6-digital-not-applicable.json",
-          "content_hash": "sha256:ae86fe71ef8f38cfb72748b99099b9f2c0c8b6917319311c1f9676202f27adac"
+          "content_hash": "sha256:e18667d3e170117cd3a5f0900108b8ac83507f55dc31a3fb6349a72c48d41734"
         }
       }
     },
     "7.digital": {
-      "file": "flow/utmi-top/artifacts/20261221-043343-7af7eab-tt_025C_1v80/functional-verification-report.json",
-      "content_hash": "sha256:fc73f41b22b02f08845ae050c4ae07bdf16de88e4ee615d4523c5e0844ce65f1"
+      "file": "flow/utmi-top/artifacts/20261221-225755-ec5e1dc-tt_025C_1v80/functional-verification-report.json",
+      "content_hash": "sha256:e223b70fa76380dfa7908b2aaffbf8598b70b6f04b6ddce91abf6e3f42408bf8"
     },
     "6.analog": [
       {
@@ -337,25 +337,25 @@
       }
     ],
     "3.digital": {
-      "file": "flow/utmi-top/artifacts/20261220-094556-f0dff8d-tt_025C_1v80/drc-report.json",
-      "content_hash": "sha256:e80caa6bc588abe21677a00d7e3cc8bf9febda011274e62db26afdaa55d8ccc4"
+      "file": "flow/utmi-top/artifacts/20261221-222119-399ab14-tt_025C_1v80/drc-report.json",
+      "content_hash": "sha256:1bc5e727bfe9456548a66c109008cfcebb991f8915ea077b69d6016a58021f69"
     },
     "4.digital": {
-      "file": "flow/utmi-top/artifacts/20261220-094556-f0dff8d-tt_025C_1v80/lvs-report.json",
-      "content_hash": "sha256:37e1221f80187c1162137ba7f102339c561e456ee260300b31165cc2462eeda1"
+      "file": "flow/utmi-top/artifacts/20261221-222119-399ab14-tt_025C_1v80/lvs-report.json",
+      "content_hash": "sha256:14f3cca7e76794ddefdf79f18056311840935ab1815ee5a242747c04cea93d0f"
     },
     "11.digital": [
       {
         "file": "layout/erc-supply-report-usb_utmi_top.json",
-        "content_hash": "sha256:e80caa6bc588abe21677a00d7e3cc8bf9febda011274e62db26afdaa55d8ccc4"
+        "content_hash": "sha256:1bc5e727bfe9456548a66c109008cfcebb991f8915ea077b69d6016a58021f69"
       },
       {
-        "file": "flow/utmi-top/artifacts/20261220-094556-f0dff8d-tt_025C_1v80/lvs-report.json",
-        "content_hash": "sha256:37e1221f80187c1162137ba7f102339c561e456ee260300b31165cc2462eeda1"
+        "file": "flow/utmi-top/artifacts/20261221-222119-399ab14-tt_025C_1v80/lvs-report.json",
+        "content_hash": "sha256:14f3cca7e76794ddefdf79f18056311840935ab1815ee5a242747c04cea93d0f"
       },
       {
-        "file": "flow/utmi-top/artifacts/20261220-094556-f0dff8d-tt_025C_1v80/place-and-route-report.json",
-        "content_hash": "sha256:0775417f45a24b48cb7f4116ad5f1ccf0cc5a36839970796a16a0a304560b9e6"
+        "file": "flow/utmi-top/artifacts/20261221-222119-399ab14-tt_025C_1v80/place-and-route-report.json",
+        "content_hash": "sha256:845ad9d4a0708b284058160cbf3f410aafc7137a8604ee9922eb59ead486e7ac"
       }
     ]
   },
@@ -363,15 +363,15 @@
     "5.analog": [
       {
         "id": "6-01",
-        "gap": "PLL row: the PLL is consumed by pinned reference to 2AMLogic/sky130-pll and is never designed here (DR-0003 Decision 1); no in-tree evidence can exist"
+        "gap": "PLL row: the PLL is consumed by pinned reference to 2AMLogic/sky130-pll and is never designed here (DR-0003 Decision 1); no in-tree evidence can exist. The issue that would close it is 2AMLogic/sky130-pll#830, this block's requirement filed on that tracker (#862; re-read in docs/porting-plan.md)"
       },
       {
         "id": "6-02",
-        "gap": "PLL row: the PLL is consumed by pinned reference to 2AMLogic/sky130-pll and is never designed here (DR-0003 Decision 1); no in-tree evidence can exist"
+        "gap": "PLL row: the PLL is consumed by pinned reference to 2AMLogic/sky130-pll and is never designed here (DR-0003 Decision 1); no in-tree evidence can exist. The issue that would close it is 2AMLogic/sky130-pll#830, this block's requirement filed on that tracker (#862; re-read in docs/porting-plan.md)"
       },
       {
         "id": "6-03",
-        "gap": "PLL row: the PLL is consumed by pinned reference to 2AMLogic/sky130-pll and is never designed here (DR-0003 Decision 1); no in-tree evidence can exist"
+        "gap": "PLL row: the PLL is consumed by pinned reference to 2AMLogic/sky130-pll and is never designed here (DR-0003 Decision 1); no in-tree evidence can exist. The issue that would close it is 2AMLogic/sky130-pll#830, this block's requirement filed on that tracker (#862; re-read in docs/porting-plan.md)"
       },
       {
         "id": "6-04"
