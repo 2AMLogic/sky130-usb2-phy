@@ -825,6 +825,23 @@ P&R envelope reports `max_transition` / `max_capacitance` violation counts of
 its own that the standalone STA session does not reproduce. Both are quoted
 from the envelopes, not interpreted.
 
+**The P&R template declares its clocks exactly once, in either form (issue
+#863).** `check_records.py` holds `request-par-usb_utmi_top.json` to every
+field the stub's P&R template must carry except the scalar clock pair, and
+judges the clock declaration by its own rule (`REQUEST_CLOCK_REFERENCES`).
+The template carries either `constraints.clock_port` with
+`constraints.clock_period_ns`, which is what is committed and what leaves the
+30 MHz domain without a clock tree, or `constraints.clocks` with
+`constraints.clock_groups`, and then both must equal the gating `sta`
+template's, so place-and-route and timing analysis cannot declare different
+domains. A field of one form beside a field of the other is a finding
+(`klt place-and-route` refuses such a request), and so is no clock field at
+all (klt would run it unconstrained). The scalar alternative is there so the
+committed template stays clean until the flow is re-run on the list form
+(issue #557); it is to be removed in that change, so a one-clock request
+cannot come back. The stub's P&R template has one clock domain and is still
+held to the scalar pair.
+
 ## Post-layout verification of the real top (`flow/postlayout_verify_utmi_top.py`, issue #209)
 
 T1 checklist item 7 (digital): the UTMI cocotb suite re-run against the
