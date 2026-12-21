@@ -232,9 +232,10 @@ not "passes".
   0.117 mV over the 45 corners). 0.8 V is the single-ended receiver VIL of
   §6-11, used here as an engineering criterion: the interface row has no
   ratified number, and the check is the harness's, not an envelope limit.
-  Nothing is claimed about the sequencing the row names or about the 1.8 V
-  to VPU level shift. The UTMI-side obligation is separate (see below). The
-  enabled-state evidence is the §6-14 measurement and carries its caveats.
+  Reset, attach and suspend sequencing belongs to the UTMI digital row
+  `pullup-control-interface` (#859, see below). The 1.8 V to VPU level shift
+  is a separate integration responsibility. The enabled-state evidence is
+  the §6-14 measurement and carries its caveats.
 - §6-09, §6-11: the Monte Carlo records cover local device mismatch only
   (`vary=mismatch`); global process spread is the separate corner axis. In
   `se-receiver-mismatch` the D+ and D− populations are numerically identical

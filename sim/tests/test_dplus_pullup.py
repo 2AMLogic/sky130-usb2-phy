@@ -241,13 +241,6 @@ def test_failure_names_corner_id_and_value():
     assert any(p.startswith("tt_-40c_3.00v: no trim code inside [1425, 1575] ohm (best code 15: ") for p in probs), probs
 
 
-def test_flat_resistance_across_the_grid_is_flagged():
-    rep = report(per_corner=lambda p, t, v: {f"vdp_c{k:02d}_v": v_of(1900.0 - 52 * k, v) for k in range(16)}
-                 | {"r_c00_ohm": 1900.0, "r_c15_ohm": 1900.0 - 52 * 15})
-    _, probs = evaluate(rep)
-    assert any("range_ohm spread" in p for p in probs), probs
-
-
 # ---- row 6-16, analog side: the claim, and a disabled pull-up that pulls D+ up (issue #864)
 
 ROW = "Control interface from UTMI layer"
@@ -267,18 +260,19 @@ def test_claim_states_the_analog_side_of_the_control_interface_row_with_its_boun
     assert "disabled (PU_EN = 0) D+ is released against the 15 kohm host load, at or below 0.8 V" in claim
     assert "engineering criterion, not a ratified limit of the interface row" in claim
     assert "no envelope limit, as the driver's enable truth-table bounds are" in claim
-    assert "nothing is claimed about the sequencing the row names or about the 1.8 V to VPU level shift" in claim
     assert "Disabled-state leakage as engineering data" in claim
     method = vtb["record"]["method"]
-    assert sum("nothing is claimed about the sequencing" in m and "digital side of the row" in m
-               for m in method) == 1
+    interface_method, = [m for m in method if m.startswith("Row 6-16, analog side")]
+    footer = vtb["record"]["footer"]
+    for statement in (claim, interface_method, footer):
+        assert "sequencing belongs to the digital row 'pullup-control-interface'" in statement
+        assert "Integration owns the 1.8 V to VPU level shift" in statement
     disabled = [m for m in method if m.startswith("Disabled state (PU_EN = 0)")]
     assert len(disabled) == 1
     assert "the disable half of the analog side of row 6-16" in disabled[0]
     assert "engineering criterion" in disabled[0] and "carries no envelope limit" in disabled[0]
     assert "No leakage limit is ratified" in disabled[0] and "sanity criterion" not in disabled[0]
-    assert "analog side of the ratified pull-up control-interface row" in vtb["record"]["footer"]
-    assert "does not cover the control sequencing or the 1.8 V to VPU level shift" in vtb["record"]["footer"]
+    assert "analog side of the ratified pull-up control-interface row" in footer
     # the claim rests on the checks that were already there: nothing was measured,
     # bounded or limited anew for the row
     assert vtb["checks"]["voff_d1_v"] == {"max": 0.8} and vtb["checks"]["voff_d0_v"] == {"max": 0.8}
@@ -534,22 +528,40 @@ def test_lint_rejects_a_pass_with_a_dropped_or_duplicated_corner(tmp_path):
         assert any(needle in p for p in lint.lint_all(sim)), needle
 
 
-def test_failed_attempts_are_kept_and_never_count_as_coverage():
-    fails = [p for p in RECORDS if "- **Status**: FAIL" in p.read_text()]
-    for p in fails:  # a FAIL record must state its problems and have no passing results
-        cdir = EXP / "corners" / p.stem
-        if cdir.is_dir():  # committed evidence: judge the manifest the lint re-derives from
-            m = json.loads((cdir / "evidence.json").read_text())
-            assert m["status"] == "FAIL" and m["problems"]
-            continue
-        # stored evidence (runs commit only their manifest): the bytes are in the fleet
-        # store, so the record text is what states the failure, bound to the store
-        text = p.read_text()
-        result = re.search(r"^- \*\*Result\*\*: FAIL -- (\d+)/(\d+) corners simulated .*; (\d+) problem\(s\)$",
-                           text, re.M)
-        assert result, text
-        assert int(result.group(3)) >= 1 and int(result.group(1)) < int(result.group(2)), text
-        section = text.split("## Failures", 1)[1].split("\n## ", 1)[0]
-        bullets = [line for line in section.splitlines() if line.startswith("- ")]
-        assert bullets and bullets != ["- none"], text
-        assert lint.check_stored_summary(text, p.stem, REPO) == []
+def _assert_stored_failure(text, record_id, repo):
+    result = re.search(r"^- \*\*Result\*\*: FAIL -- (\d+)/(\d+) corners simulated .*; (\d+) problem\(s\)$",
+                       text, re.M)
+    assert result, text
+    ok, total, problems = map(int, result.groups())
+    # A grid-wide check can fail even when every corner passes.
+    assert ok <= total and problems >= 1, result.group()
+    section = text.split("## Failures", 1)[1].split("\n## ", 1)[0]
+    bullets = [line for line in section.splitlines() if line.startswith("- ")]
+    assert bullets and bullets != ["- none"], text
+    assert lint.check_stored_summary(text, record_id, repo) == []
+
+
+@pytest.mark.parametrize("record", [p for p in RECORDS if "- **Status**: FAIL" in p.read_text()],
+                         ids=lambda p: p.stem)
+def test_failed_attempts_are_kept_and_never_count_as_coverage(record):
+    cdir = EXP / "corners" / record.stem
+    if cdir.is_dir():
+        evidence = json.loads((cdir / "evidence.json").read_text())
+        assert evidence["status"] == "FAIL" and evidence["problems"]
+    else:
+        _assert_stored_failure(record.read_text(), record.stem, REPO)
+
+
+def test_flat_resistance_across_the_grid_mints_a_stored_failure(monkeypatch, tmp_path):
+    sim = _sandbox(monkeypatch, tmp_path)
+    rep = report(per_corner=lambda p, t, v: good_values(v),
+                 environment=full_environment(MATRIX), provenance=full_provenance(MATRIX))
+    _stub_klt(monkeypatch, tmp_path, rep)
+    assert runner.run("dplus-pullup-tolerance", "batch", True, {}) == 1
+    record, text, evidence = _minted(sim, tmp_path)
+    assert evidence["status"] == "FAIL" and "- **Status**: FAIL" in text
+    assert "FAIL -- 45/45" in text
+    problem, = evidence["problems"]
+    assert problem.startswith("range_ohm spread 0.00% < 5.0%") and f"- {problem}" in text
+    _assert_stored_failure(text, record.stem, tmp_path)
+    assert lint.lint_all(sim) == []

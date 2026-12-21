@@ -208,7 +208,8 @@ grader can see, recorded in [`signoff/README.md`](../../README.md)'s item 5 row:
   extremes (at most 0.117 mV over the 45 corners). The 0.8 V bound is an
   engineering criterion -- the ratified single-ended receiver VIL of `6-11`,
   below which a host reads D+ low -- graded by the tb.json checks, as the
-  driver's truth-table bounds are for `6-08`. **What the credit does not
-  cover:** `PU_EN` is tied hard to 0 or `VPU`, so nothing is claimed about
-  the sequencing the row's text names or about the 1.8 V to `VPU` level
-  shift; both are the digital row `pullup-control-interface`.
+  driver's truth-table bounds are for `6-08`. The citation covers the two
+  static `PU_EN` states. The frozen record groups both exclusions under the
+  digital row. Only reset, attach and suspend sequencing belongs to
+  `pullup-control-interface` (#859). Integration owns the 1.8 V to `VPU`
+  level shift ([architecture](../../../spec/architecture.md)).

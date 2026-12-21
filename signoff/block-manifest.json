@@ -177,11 +177,11 @@
     ],
     "8": {
       "file": "signoff/evidence/characterization-report.json",
-      "content_hash": "sha256:ad69582d497abd0ab0dcfab22334dc4bf36f0c83d4c32e1018c841d7c571bc64"
+      "content_hash": "sha256:f7dfe22e05e8a9ccfb703e32f1f9c80d8e141c9893dd7824ea44f2ceb5559bdd"
     },
     "9": {
       "file": "signoff/evidence/item-9-testbenches.json",
-      "content_hash": "sha256:fc001ea5620e45bf1c66ddeec1d5a46029575c073d5cb92a306f6244e7e6cfab"
+      "content_hash": "sha256:376d96ba9ffbcfac081f7b80e0f553b41a3d2d7b2de34bd06af5d956a5dcc364"
     },
     "10": {
       "file": "signoff/evidence/item-10-hygiene.json",

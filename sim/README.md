@@ -753,9 +753,10 @@ own measurement; disabled (`PU_EN` = 0) D+ is released against the host load,
 at or below 0.8 V at both trim extremes. 0.8 V is the ratified single-ended
 receiver VIL, used as an engineering criterion and graded by the tb.json
 checks: the interface row has no ratified number, so the request carries no
-limit for it. `PU_EN` is tied hard to 0 or VPU, so nothing is claimed about
-the sequencing the row names or about the 1.8 V to VPU level shift, which are
-the digital side. The request, the checks and the netlist are unchanged from
+limit for it. The bench holds `PU_EN` at 0 or VPU. Reset, attach and suspend
+sequencing belongs to the digital row `pullup-control-interface` (#859).
+Integration owns the 1.8 V to VPU level shift.
+The request, the checks and the netlist are unchanged from
 the limit-carrying re-run: record `20261221-192209-55ced69` (PASS 45/45, job
 `klt-sim-7a6b3ad1c146`) is the record of that claim, and it reproduces
 `20261123-021530-1a917d6`'s 45 corners exactly.

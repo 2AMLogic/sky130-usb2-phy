@@ -2,7 +2,7 @@
   "schema_version": 1,
   "kind": "generic",
   "status": "pass",
-  "summary": "Aggregated characterization report for the sky130-usb2-phy block: docs/characterization.md indexes every row of the ratified spec's interface-requirement table (spec/usb2-phy.md sec 6) against the evidence records that exist, naming the record id and corner coverage (45-point PVT, 225-point resistor-set, Monte Carlo) behind every verdict. Per-row status as written there: ten of the 16 rows (sec 6-04 to 6-11, 6-14 and 6-16) have a committed PASS record, all schematic-level (no layout, no parasitic extraction, not post-layout, not signoff); six rows (PLL sec 6-01 to 6-03, squelch sec 6-12 and 6-13, sec 6-15) read NO EVIDENCE with the stated reason. The smoke-utmi_stub physical-flow records (design.anchors_design_claim: false) remain toolchain evidence and back no spec row. This envelope asserts that the aggregated, committed, current characterization artifact T1 item 8 asks for exists and states per-row status accurately; it does NOT assert post-layout, PLL, squelch or sec 6-15 evidence, and for sec 6-16 it asserts only the analog side (the enabled and disabled states), not the sequencing or the 1.8 V to VPU level shift, which are the digital side.",
+  "summary": "Aggregated characterization report for the sky130-usb2-phy block: docs/characterization.md indexes every row of the ratified spec's interface-requirement table (spec/usb2-phy.md sec 6) against the evidence records that exist, naming the record id and corner coverage (45-point PVT, 225-point resistor-set, Monte Carlo) behind every verdict. Per-row status as written there: ten of the 16 rows (sec 6-04 to 6-11, 6-14 and 6-16) have a committed PASS record, all schematic-level (no layout, no parasitic extraction, not post-layout, not signoff); six rows (PLL sec 6-01 to 6-03, squelch sec 6-12 and 6-13, sec 6-15) read NO EVIDENCE with the stated reason. The smoke-utmi_stub physical-flow records (design.anchors_design_claim: false) remain toolchain evidence and back no spec row. This envelope asserts that the aggregated, committed, current characterization artifact T1 item 8 asks for exists and states per-row status accurately; it does NOT assert post-layout, PLL, squelch or sec 6-15 evidence, and for sec 6-16 it asserts only the analog side (the enabled and disabled states). The digital row covers reset, attach and suspend sequencing. Integration owns the 1.8 V to VPU level shift.",
   "source": "docs/characterization.md",
   "provenance": {
     "klt_version": null,
@@ -10,7 +10,7 @@
     "pdk": null,
     "deck": null,
     "input": {
-      "content_hash": "sha256:ad69582d497abd0ab0dcfab22334dc4bf36f0c83d4c32e1018c841d7c571bc64"
+      "content_hash": "sha256:f7dfe22e05e8a9ccfb703e32f1f9c80d8e141c9893dd7824ea44f2ceb5559bdd"
     }
   }
 }
