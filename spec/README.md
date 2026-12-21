@@ -47,6 +47,7 @@ spec/
 | [0009](decision-records/0009-netlist-delta-disclosure-lint.md) | Netlist-delta disclosure lint for superseding records | Proposed |
 | [0010](decision-records/0010-bit-stuffing-count-opens-on-the-final-sync-one.md) | The bit-stuffing count opens on SYNC's final 1 | Proposed |
 | [0011](decision-records/0011-utmi-top-io-timing-budget.md) | I/O timing budget for the UTMI top (`usb_utmi_top`) | Proposed |
+| [0013](decision-records/0013-pll-lvs-status.md) | LVS status of the pinned `sky130-pll` reference | Proposed |
 
 A record is never deleted or rewritten once ratified — a later change
 supersedes it with a new record rather than editing history in place.
