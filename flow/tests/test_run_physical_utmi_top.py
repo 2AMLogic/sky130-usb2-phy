@@ -619,9 +619,9 @@ def test_supersedes_only_physical_records(tmp_path):
         "<!-- record-meta\n" + json.dumps({"record_kind": "synthesis-only"}) + "\n-->\n")
     (records / "20261208-000000-abc0000-tt_025C_1v80.md").write_text(
         "<!-- record-meta\n" + json.dumps({"record_kind": "physical"}) + "\n-->\n")
-    assert rp.latest_physical_record_for_corner(records, "tt_025C_1v80") == (
+    assert run_flow.latest_record_of_kind(records, "tt_025C_1v80", rp.RECORD_KIND_PHYSICAL) == (
         "20261208-000000-abc0000-tt_025C_1v80")
-    assert rp.latest_physical_record_for_corner(records, "ss_n40C_1v60") is None
+    assert run_flow.latest_record_of_kind(records, "ss_n40C_1v60", rp.RECORD_KIND_PHYSICAL) is None
     assert rp.standing_synthesis_record(records) == "20261207-062115-bc42d86-tt_025C_1v80"
 
 

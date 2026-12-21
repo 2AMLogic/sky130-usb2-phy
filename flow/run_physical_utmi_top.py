@@ -71,6 +71,7 @@ from typing import Callable, NamedTuple
 FLOW_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(FLOW_DIR))
 import run_flow  # noqa: E402  (path set above on purpose)
+from run_flow import latest_record_of_kind, read_record_meta  # noqa: E402  (path set above on purpose)
 from check_records import (  # noqa: E402  (path set above on purpose)
     RECORD_KIND_PHYSICAL,
     is_sentinel,
@@ -721,35 +722,6 @@ def standing_synthesis_record(records_dir: Path = RECORDS_DIR) -> str | None:
     return sorted(ids)[-1] if ids else None
 
 
-def read_record_meta(path: Path) -> dict:
-    text = path.read_text(encoding="utf-8")
-    start = text.index("<!-- record-meta") + len("<!-- record-meta")
-    end = text.index("-->", start)
-    return json.loads(text[start:end])
-
-
-def latest_physical_record_for_corner(records_dir: Path, corner: str) -> str | None:
-    """The newest already-committed `physical` record id for this corner, or `None`.
-
-    Scoped to the physical kind on purpose: the synthesis-only records in the
-    same directory stay standing, so a physical record must never name one in
-    `supersedes` -- doing so would exempt the synthesis record from freshness.
-    """
-    if not records_dir.is_dir():
-        return None
-    ids = []
-    for p in records_dir.glob(f"*-{corner}.md"):
-        if not p.stem.endswith(f"-{corner}"):
-            continue
-        try:
-            meta = read_record_meta(p)
-        except (ValueError, json.JSONDecodeError):
-            continue
-        if meta.get("record_kind") == RECORD_KIND_PHYSICAL:
-            ids.append(p.stem)
-    return sorted(ids)[-1] if ids else None
-
-
 def input_paths() -> list[Path]:
     paths = [FLOW_DIR / "corners.json", FLOW_DIR / "drc-deck-coverage.json"]
     paths += [REPO_ROOT / s for s in rtl_sources()]
@@ -1293,7 +1265,7 @@ def commit_corner(
         summary=summary,
         results=results,
         item_5_eligible=item_5_eligible,
-        supersedes=latest_physical_record_for_corner(RECORDS_DIR, summary["corner"]),
+        supersedes=latest_record_of_kind(RECORDS_DIR, summary["corner"], RECORD_KIND_PHYSICAL),
         erc=erc_report,
         synthesis_record=synthesis_record,
         synthesis_netlist_sha256=synthesis_sha,

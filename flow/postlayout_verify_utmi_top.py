@@ -79,6 +79,7 @@ from typing import Callable
 FLOW_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(FLOW_DIR))
 import run_flow  # noqa: E402  (path set above on purpose)
+from run_flow import latest_record_of_kind, read_record_meta  # noqa: E402  (path set above on purpose)
 from check_records import RECORD_KIND_POSTLAYOUT  # noqa: E402  (path set above on purpose)
 
 REPO_ROOT = run_flow.REPO_ROOT
@@ -730,34 +731,6 @@ def run_stages(
 # ---------------------------------------------------------------------------
 # Record writing
 # ---------------------------------------------------------------------------
-def read_record_meta(path: Path) -> dict:
-    text = path.read_text(encoding="utf-8")
-    start = text.index("<!-- record-meta") + len("<!-- record-meta")
-    return json.loads(text[start : text.index("-->", start)])
-
-
-def latest_record_of_kind(records_dir: Path, corner: str, kind: str) -> str | None:
-    """The newest committed record id of one kind and corner, or `None`.
-
-    Scoped to the kind on purpose: `utmi-top` holds synthesis-only, physical
-    and postlayout-verification records side by side, and a record must never
-    name another kind in `supersedes` (that would exempt it from freshness).
-    """
-    if not records_dir.is_dir():
-        return None
-    ids = []
-    for path in records_dir.glob(f"*-{corner}.md"):
-        if not path.stem.endswith(f"-{corner}"):
-            continue
-        try:
-            meta = read_record_meta(path)
-        except (ValueError, json.JSONDecodeError):
-            continue
-        if meta.get("record_kind") == kind:
-            ids.append(path.stem)
-    return sorted(ids)[-1] if ids else None
-
-
 def layout_hashes() -> dict[str, str]:
     return {
         run_flow.rel_to_repo(committed): run_flow.sha256_file(committed)
