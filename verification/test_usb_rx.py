@@ -96,7 +96,7 @@ from cocotb.clock import Clock
 from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge, Timer
 from cocotb.utils import get_sim_time
 
-from monitors import Monitor, RxMonitor
+from monitors import Monitor, RxMonitor, drive_and_receive
 from usbfs import packets, scenarios, stuffing
 from usbfs.bits import bytes_to_bits
 from usbfs.linestate import LineState, to_dpdm
@@ -190,25 +190,6 @@ class LineStateMonitor(Monitor):
             self.trace.append(int(self.dut.LineState.value))
 
 
-async def _drive_and_receive(dut, states, timing=None, idle_bit_times=4,
-                              settle_utmi_cycles=40, extra_monitors=()):
-    tx = IdealTransceiver(dut.dp, dut.dm, timing=timing)
-    mon = RxMonitor(dut)
-    mon.start()
-    for m in extra_monitors:
-        m.start()
-
-    await tx.drive_idle(idle_bit_times)
-    await tx.drive_states(states)
-    await tx.drive_idle(idle_bit_times)
-    await ClockCycles(dut.clk_utmi, settle_utmi_cycles)
-
-    mon.stop()
-    for m in extra_monitors:
-        m.stop()
-    return mon
-
-
 # ---------------------------------------------------------------------------
 # Zero-offset, bit-exact reception -- every usbfs.scenarios scenario.
 # ---------------------------------------------------------------------------
@@ -228,7 +209,7 @@ def _make_zero_offset_test(name, builder):
     async def _test(dut):
         await start_test(dut)
         scenario = builder()
-        mon = await _drive_and_receive(dut, scenario.states)
+        mon = await drive_and_receive(dut, scenario.states)
         assert bytes(mon.bytes) == scenarios.byte_stream_for_scenario(scenario), (
             f"{name}: byte mismatch, got {mon.bytes!r}"
         )
@@ -264,8 +245,9 @@ async def _run_offset_case(dut, host_offset_ppm, device_offset_ppm, scenario=Non
         scenario = scenarios.max_length_isochronous_payload()
     timing = TimingConfig(freq_offset_ppm=host_offset_ppm,
                            allow_out_of_spec=allow_out_of_spec)
-    mon = await _drive_and_receive(dut, scenario.states, timing=timing,
-                                    settle_utmi_cycles=60)
+    mon = await drive_and_receive(
+        dut, scenario.states, timing=timing, settle_utmi_cycles=60
+    )
     return scenario, mon
 
 
@@ -393,7 +375,7 @@ async def test_bit_stuff_violation_asserts_rxerror(dut):
     scenario = scenarios.all_ones_payload()
     mutated_states = scenarios.missing_stuff_bit("DATA1", payload=scenario.payload)
 
-    mon = await _drive_and_receive(dut, mutated_states)
+    mon = await drive_and_receive(dut, mutated_states)
 
     assert mon.saw_error, "RxError was never asserted on a bit-stuff violation"
     assert bytes(mon.bytes) != scenarios.byte_stream_for_scenario(scenario), (
@@ -407,7 +389,7 @@ async def test_no_bit_stuff_violation_on_clean_all_ones(dut):
     must not spuriously assert RxError."""
     await start_test(dut)
     scenario = scenarios.all_ones_payload()
-    mon = await _drive_and_receive(dut, scenario.states)
+    mon = await drive_and_receive(dut, scenario.states)
     assert not mon.saw_error
     assert bytes(mon.bytes) == scenarios.byte_stream_for_scenario(scenario)
 
@@ -443,7 +425,7 @@ async def test_first_byte_ones_is_destuffed_from_the_sync_one(dut):
     payload, golden_states = _golden_first_byte_ff_wire()
     assert golden_states == packets.build_byte_stream(payload)
 
-    mon = await _drive_and_receive(dut, golden_states)
+    mon = await drive_and_receive(dut, golden_states)
     assert bytes(mon.bytes) == payload, f"got {mon.bytes!r}"
     assert mon.bytes[0] == 0xFF  # SYNC's 1 is not payload
     assert not mon.saw_error
@@ -455,7 +437,7 @@ async def test_first_byte_ones_is_destuffed_from_the_sync_one(dut):
     # from a count that opened at zero.
     assert len(stuffed) - len(longer_bits) >= 3
     assert stuffed != stuffing.stuff(longer_bits)
-    mon = await _drive_and_receive(dut, packets.wrap_stuffed(stuffed))
+    mon = await drive_and_receive(dut, packets.wrap_stuffed(stuffed))
     assert bytes(mon.bytes) == longer, f"got {mon.bytes!r}"
     assert not mon.saw_error
 
@@ -472,7 +454,7 @@ async def test_run_of_seven_ones_with_the_sync_one_asserts_rxerror(dut):
     states = packets.wrap_stuffed(stuffing.stuff(bytes_to_bits(payload)))
     assert states != packets.build_byte_stream(payload)
 
-    mon = await _drive_and_receive(dut, states)
+    mon = await drive_and_receive(dut, states)
 
     assert mon.saw_error, "RxError was never asserted on the run of seven ones"
     assert bytes(mon.bytes) != payload
@@ -489,12 +471,12 @@ async def test_sync_one_count_ignores_idle_and_earlier_packets(dut):
     assert packets.stuff_field(bytes_to_bits(earlier))[-4:] == [0, 1, 1, 1]
 
     await start_test(dut)
-    alone = await _drive_and_receive(dut, states)
+    alone = await drive_and_receive(dut, states)
     assert bytes(alone.bytes) == payload, f"alone: got {alone.bytes!r}"
     assert not alone.saw_error
 
     await start_test(dut)
-    after_idle = await _drive_and_receive(
+    after_idle = await drive_and_receive(
         dut, states, idle_bit_times=LONG_IDLE_BIT_TIMES
     )
     assert bytes(after_idle.bytes) == bytes(alone.bytes), (
@@ -696,8 +678,13 @@ async def test_linestate_matches_driven_sequence(dut):
     scenario = scenarios.stuff_before_eop_payload()
     lsmon = LineStateMonitor(dut)
 
-    await _drive_and_receive(dut, scenario.states, idle_bit_times=4,
-                              settle_utmi_cycles=20, extra_monitors=(lsmon,))
+    await drive_and_receive(
+        dut,
+        scenario.states,
+        idle_bit_times=4,
+        settle_utmi_cycles=20,
+        extra_monitors=(lsmon,),
+    )
 
     driven = [LineState.J] * 4 + list(scenario.states) + [LineState.J] * 4
     expected_seq = _dedupe(_encode_state(s) for s in driven)
