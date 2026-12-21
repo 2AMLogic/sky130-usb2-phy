@@ -272,7 +272,7 @@ stimulus:
   both-low case in the record: 21 of the 45 corners, all at 3.3 V or 3.6 V,
   0.07 to 2.56 ns; every 4 ns case reads zero at every corner.
 - **Nominal corner** `tt_27c_3.30v`, J -> K then K -> J: 4 ns / 1.3 V `off_dp`
-  2.26 / 0.14, `off_dm` -0.60 / 3.06, both high 2.86 / 2.92; 20 ns / 2.0 V
+  2.26 / 0.14, `off_dm` -0.60 / 3.06, both high 2.86 / 2.91; 20 ns / 2.0 V
   `off_dp` 6.66 / -2.80, `off_dm` -4.22 / 8.07, both high 10.87 / 10.87; both
   low 0 for every stimulus.
 

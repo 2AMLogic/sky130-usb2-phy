@@ -14,10 +14,11 @@ import math
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from conftest import meas, render, render_manifest, synthetic_report
+from conftest import corner_envelope, meas, render, render_manifest, synthetic_report
 from harness import matrix as mx, results as rs, spec_limits
 
 SIM = Path(__file__).resolve().parents[1]
@@ -308,3 +309,56 @@ def test_build_deck_and_windows():
     assert {d: tuple(round(x, 12) for x in w) for d, w in rc.windows(TB).items()} == {
         "jk": (90e-9, 180e-9), "kj": (190e-9, 290e-9)}
     assert rc.sets_of(TB) == ["e4_c1p3", "e4_c1p65", "e4_c2p0", "e20_c1p3", "e20_c1p65", "e20_c2p0"]
+
+
+@pytest.mark.parametrize("meas_disagrees, report_mode, disagreements", [
+    (False, None, 0),
+    (True, None, 1),
+    (False, "matching", 0),
+    (False, "mismatch", 1),
+    (True, "mismatch", 2),
+    (False, "empty", 30),
+])
+def test_recompute_main(monkeypatch, tmp_path, capsys, meas_disagrees, report_mode, disagreements):
+    rc = load_recompute()
+    stimulus = "e4_c1p3"
+    point = ("tt", 27, VDD)
+    times, waveform = columns()
+    names = ["half", *(f"{node}_{stimulus}" for node in ("dp", "dm", "rxd", "rxdp", "rxdm"))]
+    reference = {}
+    for direction, window in rc.windows(TB).items():
+        derived = rc.derive(times, waveform, stimulus, direction, window)
+        reference.update({
+            name: derived[name] / TB["measure"][name].get("scale", 1.0)
+            for name in derived if name in TB["measure"]
+        })
+    measurement = f"v_pad_{stimulus}_jk_v"
+    measured = reference.copy()
+    if meas_disagrees:
+        measured[measurement] += 0.1
+
+    def simulate(argv, **_kwargs):
+        wave_path = Path(argv[-1]).with_name("wave.dat")
+        with wave_path.open("w") as wave_file:
+            for index, time in enumerate(times):
+                row = " ".join(f"{time:.16e} {waveform[name][index]:.16e}" for name in names)
+                wave_file.write(row + "\n")
+        log = "".join(f"{name} = {value:.16e}\n" for name, value in measured.items())
+        return subprocess.CompletedProcess(argv, 0, stdout=log, stderr="")
+
+    monkeypatch.setattr(rc, "sets_of", lambda _tb: [stimulus])
+    monkeypatch.setattr(rc.runner, "check_env", lambda matrix: dict(matrix.pdk))
+    monkeypatch.setattr(rc, "subprocess", SimpleNamespace(run=simulate))
+    argv = ["--corner", "tt", "--temp", "27", "--supply", str(VDD), "--work", str(tmp_path)]
+    if report_mode is not None:
+        recorded = reference.copy()
+        if report_mode == "mismatch":
+            recorded[measurement] += 0.1
+        elif report_mode == "empty":
+            recorded.clear()
+        report_file = tmp_path / "report.json"
+        report_file.write_text(json.dumps({"corners": [corner_envelope(point, recorded)]}))
+        argv.extend(["--report", str(report_file)])
+
+    assert rc.main(argv) == int(disagreements > 0)
+    assert capsys.readouterr().out.rstrip().endswith(f"disagreements: {disagreements}")

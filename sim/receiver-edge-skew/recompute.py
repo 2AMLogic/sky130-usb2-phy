@@ -245,7 +245,7 @@ def main(argv=None) -> int:
                         bad += 1
                     continue
                 ok_m, cell_m = _compare(name, val, meas.get(name), scale)
-                if recorded:
+                if args.report:
                     ok_r, cell_r = _compare(name, val, recorded.get(name), scale)
                     bad += not ok_r
                 else:
@@ -254,7 +254,6 @@ def main(argv=None) -> int:
                 if meas.get(name) is not None and val is not None:
                     kind = "v" if name.endswith("_v") else "s"
                     worst[kind] = max(worst[kind], abs(meas[name] * scale[name] - val))
-                bad += (not ok_m) + (not ok_r)
                 print(f"{name:<28}" + (f"{val:13.6g}" if val is not None else f"{'no crossing':>13}")
                       + cell_m + cell_r)
     print(f"worst |waveform - meas|: {worst['s'] * 1e3:.3g} ps on times, {worst['v'] * 1e3:.3g} mV on the "

@@ -896,7 +896,7 @@ reaches VDD/2 after RXD; every range is over the 45 corners):
   low during a transition, holds only at the slow edge rate and the low
   crossover; everywhere else the pair overlaps high instead.
 - At the nominal corner (`tt_27c_3.30v`), J -> K then K -> J: 4 ns / 1.3 V
-  `off_dp` 2.26 / 0.14, `off_dm` -0.60 / 3.06, both high 2.86 / 2.92 ns; 4 ns /
+  `off_dp` 2.26 / 0.14, `off_dm` -0.60 / 3.06, both high 2.86 / 2.91 ns; 4 ns /
   2.0 V 3.45 / -0.02, -1.54 / 5.01, 4.98 / 5.04 ns; 20 ns / 1.3 V 0.49 / 0.78,
   0.22 / 1.05, 0.27 / 0.27 ns; 20 ns / 2.0 V 6.66 / -2.80, -4.22 / 8.07,
   10.87 / 10.87 ns; both low 0 throughout.
