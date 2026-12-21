@@ -878,7 +878,7 @@ listed, so a re-run of the physical flow must land before this one:
 |---|---|---|
 | `parasitics_extract` | `klt extract --parasitics --spef` on the routed GDS, with `--def-net-names`, `--def-net-connections` and `--def-pins` from the routed DEF | `layout/usb_utmi_top.spef`: real per-net lumped RC, byte-reproducible (`*DATE` is a fixed placeholder) |
 | `sta_sdf` | `klt sta` with that SPEF, **both** `clk_144` and `clk_utmi` declared in asynchronous groups, and `sdf: true` (`write_sdf` right after `read_spef`) | `layout/usb_utmi_top.sdf`: the post-route delay file, written by a session that has the whole design under constraint |
-| `functional_verification` (twice) | `klt functional-verification` on `layout/usb_utmi_top.asbuilt.v` with the timing-branch cell models (no `FUNCTIONAL` define — klt rejects it with `options.sdf`) and `options.sdf` | the cited run (24/24, `annotated: true`) and the full suite, kept as the disclosure of what a gate-level DUT cannot run |
+| `functional_verification` (twice) | `klt functional-verification` on `layout/usb_utmi_top.asbuilt.v` with the timing-branch cell models (no `FUNCTIONAL` define — klt rejects it with `options.sdf`) and `options.sdf` | the cited run (27/27, `annotated: true`) and the full suite, kept as the disclosure of what a gate-level DUT cannot run |
 
 **Why the suite runs twice.** Two tests in `test_usb_utmi_top.py` are
 white-box RTL-structure assertions: they measure synchronizer depth by
@@ -889,7 +889,7 @@ synthesis-only record of issue #104 shows the same failure on the pre-CTS
 netlist. The suite is **not modified** ("changing the pre-layout suite" is out
 of scope) and the exclusion is **measured, not asserted**: the full suite is
 run first under the same SDF and committed as
-`functional-verification-full-suite-report.json` (24 passed, those 2 failed
+`functional-verification-full-suite-report.json` (27 passed, those 2 failed
 with `AttributeError`); the cited run is then exactly the full suite minus the
 tests that (`classify_full_suite`) find failing with `AttributeError` on an
 internal name each is declared to read. A test added to the module is cited by

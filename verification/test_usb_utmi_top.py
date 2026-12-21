@@ -542,7 +542,11 @@ async def test_suspendm_disables_the_line_drivers(dut):
 #     models' unit delays and clock-tree latency (observed on the synthesized
 #     netlist: the four-cycle reset recovery read as five).
 #   - Driving mid-cycle keeps the input stable well before the next internal
-#     clock edge. Driven in a rising edge's own timestep, an annotated flop
+#     clock edge. The drive is a fixed delay after the falling edge
+#     (`_drive_point()`), not `NextTimeStep()`: that resumes at the next
+#     scheduled simulator event, which can be the next rising edge itself
+#     (measured: a whole half-period later), where an asynchronous `Reset`
+#     assertion is indistinguishable from a synchronous one. Driven in a rising edge's own timestep, an annotated flop
 #     -- whose clock arrives after the port's, through the clock tree --
 #     already accepts the new value on *that* edge, one cycle early (observed
 #     on the as-built netlist: the two-cycle latency read as one).
@@ -561,6 +565,16 @@ async def test_suspendm_disables_the_line_drivers(dut):
 # annotated post-route delays alike.
 SAMPLE_BEFORE_EDGE_PS = 500
 
+# Input drive point: this long after a falling edge of `clk_144`, so half a
+# period minus this much ahead of the next rising edge.
+DRIVE_AFTER_FALL_PS = 1
+
+
+async def _drive_point(dut):
+    """Wait for the next mid-cycle drive point of `clk_144`."""
+    await FallingEdge(dut.clk_144)
+    await Timer(DRIVE_AFTER_FALL_PS, unit="ps")
+
 
 async def _sample_pullup_en(dut, cycles):
     """`pullup_en` at the end of each of the next `cycles` rising edges of
@@ -574,11 +588,10 @@ async def _sample_pullup_en(dut, cycles):
 
 
 async def _drive_then_sample_pullup_en(dut, port, new_value, cycles=4):
-    """Drive `port` to `new_value` at a `clk_144` falling edge (mid-cycle),
+    """Drive `port` to `new_value` just after a `clk_144` falling edge,
     then return `_sample_pullup_en(dut, cycles)` -- one end-of-cycle sample
     per rising edge that has passed since the drive."""
-    await FallingEdge(dut.clk_144)
-    await NextTimeStep()
+    await _drive_point(dut)
     port.value = new_value
     return await _sample_pullup_en(dut, cycles)
 
@@ -626,8 +639,7 @@ async def test_pullup_enable_follows_term_select_after_two_cycles(dut):
         f"attach: pullup_en {samples}, expected [0, 1, 1, 1]"
     )
 
-    await FallingEdge(dut.clk_144)
-    await NextTimeStep()
+    await _drive_point(dut)
     dut.OpMode.value = 0b01
     samples = await _sample_pullup_en(dut, 4)
     assert samples == [1, 1, 1, 1], f"pullup_en moved under OpMode 2'b01: {samples}"
@@ -644,12 +656,8 @@ async def test_pullup_enable_through_reset_and_attach(dut):
     is still 1, and not before four `clk_144` cycles have passed: the first
     rising edge after the release clocks the reset synchronizer's first
     flop, the second its second (releasing `rst_144_n`), the third
-    `TermSelect`'s first flop and the fourth its second. The RTL run and the
-    SDF-annotated post-layout run read exactly that, `[0, 0, 0, 1, 1, 1]`
-    over the six end-of-cycle samples after release. Under the zero-delay
-    FUNCTIONAL cell models of the gate-level run the same chain reads one
-    cycle later, `[0, 0, 0, 0, 1, 1]`, so the check here is the bound both
-    readings share: low through three rising edges, high by the fifth. With
+    `TermSelect`'s first flop and the fourth its second, so the six
+    end-of-cycle samples after release read exactly `[0, 0, 0, 1, 1, 1]`. With
     `TermSelect` held at 0 through the same pulse the output stays 0 after
     release, and rises two cycles after `TermSelect` does -- the
     reset-then-attach sequence."""
@@ -657,26 +665,26 @@ async def test_pullup_enable_through_reset_and_attach(dut):
     assert int(dut.pullup_en.value) == 1
 
     async def pulse_reset_and_sample_release():
-        """Assert `Reset` at a falling edge, check `pullup_en` has dropped
-        before that cycle ends and stays low; release it at a falling edge
-        and return the six end-of-cycle samples after the next six rising
+        """Assert `Reset` mid-cycle, check `pullup_en` has dropped before
+        the next rising edge and stays low; release it mid-cycle and
+        return the six end-of-cycle samples after the next six rising
         edges."""
-        await FallingEdge(dut.clk_144)
-        await NextTimeStep()
+        await _drive_point(dut)
         dut.Reset.value = 1
+        # Read before the next rising edge: only an asynchronous assertion
+        # can have dropped the output by here.
         await Timer(CLK144_PERIOD_PS // 2 - SAMPLE_BEFORE_EDGE_PS, unit="ps")
         assert int(dut.pullup_en.value) == 0, (
             "pullup_en did not drop within the cycle Reset was asserted"
         )
         assert await _sample_pullup_en(dut, 6) == [0] * 6, "pullup_en rose during reset"
-        await FallingEdge(dut.clk_144)
-        await NextTimeStep()
+        await _drive_point(dut)
         dut.Reset.value = 0
         return await _sample_pullup_en(dut, 6)
 
-    # TermSelect still 1: not back before the fourth cycle, back by the fifth.
+    # TermSelect still 1: back on the fourth cycle, neither earlier nor later.
     samples = await pulse_reset_and_sample_release()
-    assert samples[:3] == [0, 0, 0] and samples[4:] == [1, 1], (
+    assert samples == [0, 0, 0, 1, 1, 1], (
         f"pullup_en after reset release with TermSelect = 1: {samples}"
     )
 

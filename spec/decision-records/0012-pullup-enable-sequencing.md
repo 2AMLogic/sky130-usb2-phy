@@ -143,8 +143,11 @@ of §6's "driven during reset ... sequencing" are defensible:
 - Every cycle count above is a **design target** verified by
   `verification/test_usb_utmi_top.py` at the RTL, and — once the re-mint
   lands — on the gate-level and post-layout netlists at the nominal corner.
-  None is measured in silicon. One count reads differently by run: the
-  four-cycle reset recovery of clause 4 is exactly four at the RTL and under
-  the annotated post-route delays, and five under the zero-delay FUNCTIONAL
-  cell models of the gate-level run, so the test checks the bound both
-  readings share (not back before four cycles, back by five).
+  None is measured in silicon. The four-cycle reset recovery of clause 4 is
+  checked exactly (`[0, 0, 0, 1, 1, 1]` over the six cycles after release)
+  in all three runs. Inputs are driven a fixed 1 ps after a falling edge of
+  `clk_144`. An earlier stimulus used `NextTimeStep()`, which could place
+  the drive in the next rising edge's timestep: the gate-level run then read
+  five cycles, and the asynchronous assertion was not distinguished from a
+  synchronous one. That reading was an artefact of the stimulus, not of the
+  netlist.
