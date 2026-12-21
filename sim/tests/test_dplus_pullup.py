@@ -537,5 +537,19 @@ def test_lint_rejects_a_pass_with_a_dropped_or_duplicated_corner(tmp_path):
 def test_failed_attempts_are_kept_and_never_count_as_coverage():
     fails = [p for p in RECORDS if "- **Status**: FAIL" in p.read_text()]
     for p in fails:  # a FAIL record must state its problems and have no passing results
-        m = json.loads((EXP / "corners" / p.stem / "evidence.json").read_text())
-        assert m["status"] == "FAIL" and m["problems"]
+        cdir = EXP / "corners" / p.stem
+        if cdir.is_dir():  # committed evidence: judge the manifest the lint re-derives from
+            m = json.loads((cdir / "evidence.json").read_text())
+            assert m["status"] == "FAIL" and m["problems"]
+            continue
+        # stored evidence (runs commit only their manifest): the bytes are in the fleet
+        # store, so the record text is what states the failure, bound to the store
+        text = p.read_text()
+        result = re.search(r"^- \*\*Result\*\*: FAIL -- (\d+)/(\d+) corners simulated .*; (\d+) problem\(s\)$",
+                           text, re.M)
+        assert result, text
+        assert int(result.group(3)) >= 1 and int(result.group(1)) < int(result.group(2)), text
+        section = text.split("## Failures", 1)[1].split("\n## ", 1)[0]
+        bullets = [line for line in section.splitlines() if line.startswith("- ")]
+        assert bullets and bullets != ["- none"], text
+        assert lint.check_stored_summary(text, p.stem, REPO) == []
