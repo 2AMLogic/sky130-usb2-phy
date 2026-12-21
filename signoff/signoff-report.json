@@ -426,13 +426,13 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:03f4575e3ef2c2b167452afe44b597b2f8bc621fcce370ad5157ef7331178f09",
+        "content_hash": "sha256:93e9bc791d0c9df718aa9ecea0d953a6b0c6e54364fbefde68a5740af6c06bea",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
           "t1_item": 1,
           "path": null,
-          "content_hash": "sha256:03f4575e3ef2c2b167452afe44b597b2f8bc621fcce370ad5157ef7331178f09",
+          "content_hash": "sha256:93e9bc791d0c9df718aa9ecea0d953a6b0c6e54364fbefde68a5740af6c06bea",
           "input_verified": true,
           "members": [
             {
@@ -552,7 +552,7 @@
                 "path": "signoff/inventory/item-1-digital-sources.json",
                 "scope": "repo"
               },
-              "content_hash": "sha256:08397ada8927477a3134d948701d985f61c4c79e7ad27578994caae548b75319",
+              "content_hash": "sha256:adfeef5fa63093e2d99edf4987b09ae64620dddaf92b977caa28abfe8889ac60",
               "status": "verified"
             }
           ],
@@ -2178,7 +2178,7 @@
       "reason": null,
       "graded_by_build": true,
       "citation": {
-        "file": "flow/utmi-top/artifacts/20261221-043343-7af7eab-tt_025C_1v80/functional-verification-report.json",
+        "file": "flow/utmi-top/artifacts/20261221-233806-b5f4744-tt_025C_1v80/functional-verification-report.json",
         "command": null,
         "kind": "functional-verification",
         "check_status": "pass",
@@ -2250,7 +2250,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:def3b1529de28cd0db2403723b1d31622575fb8914efb0adf6ba31417b130326",
+        "content_hash": "sha256:1cfc372564569d9a8cf367c1d5b67c5f3a704615d5a9d272dedb2d7c822ee94f",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -2259,7 +2259,7 @@
             "path": "signoff/inventory/item-9-testbenches.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:def3b1529de28cd0db2403723b1d31622575fb8914efb0adf6ba31417b130326",
+          "content_hash": "sha256:1cfc372564569d9a8cf367c1d5b67c5f3a704615d5a9d272dedb2d7c822ee94f",
           "input_verified": true,
           "summary": "T1 item 9: every cocotb suite in verification/ and every analog testbench under sim/*/testbench/ is committed, with its cold-start invocation and the pinned PDK revision. The audited artifact is signoff/inventory/item-9-testbenches.json; check.py additionally re-hashes every file it lists. This asserts the inventory is complete and current; it does not assert that any test passes or any spec row is met.",
           "source": "signoff/inventory/item-9-testbenches.json"
@@ -2281,7 +2281,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:def3b1529de28cd0db2403723b1d31622575fb8914efb0adf6ba31417b130326",
+        "content_hash": "sha256:1cfc372564569d9a8cf367c1d5b67c5f3a704615d5a9d272dedb2d7c822ee94f",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -2290,7 +2290,7 @@
             "path": "signoff/inventory/item-9-testbenches.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:def3b1529de28cd0db2403723b1d31622575fb8914efb0adf6ba31417b130326",
+          "content_hash": "sha256:1cfc372564569d9a8cf367c1d5b67c5f3a704615d5a9d272dedb2d7c822ee94f",
           "input_verified": true,
           "summary": "T1 item 9: every cocotb suite in verification/ and every analog testbench under sim/*/testbench/ is committed, with its cold-start invocation and the pinned PDK revision. The audited artifact is signoff/inventory/item-9-testbenches.json; check.py additionally re-hashes every file it lists. This asserts the inventory is complete and current; it does not assert that any test passes or any spec row is met.",
           "source": "signoff/inventory/item-9-testbenches.json"
