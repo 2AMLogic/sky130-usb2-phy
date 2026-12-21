@@ -118,7 +118,7 @@ def _lib(tmp_path, broken=None):
 
 
 def _inc(tmp_path, broken=None):
-    return runner.lib_section_includes(_lib(tmp_path, broken=broken))
+    return runner.lib_section_includes_bytes(_lib(tmp_path, broken=broken).read_bytes())
 
 
 def test_section_mapping_is_checked_against_the_library(tmp_path):
@@ -133,7 +133,7 @@ def test_section_mapping_is_checked_against_the_library(tmp_path):
 def test_a_section_missing_from_the_library_is_a_mismatch(tmp_path):
     lib = _lib(tmp_path)
     lib.write_text(lib.read_text().replace(".lib lh\n", ".lib lh_renamed\n").replace(".endl lh\n", ".endl lh_renamed\n"))
-    _, bad = runner.section_evidence(runner.lib_section_includes(lib), RES.process)
+    _, bad = runner.section_evidence(runner.lib_section_includes_bytes(lib.read_bytes()), RES.process)
     assert any(b.startswith("lh:") for b in bad)
 
 
@@ -145,7 +145,7 @@ def test_pinned_library_mapping_if_installed():
     lib = pdk / RES.pdk["lib"]
     if runner.sha256_file(lib) != RES.pdk["lib_sha256"]:
         pytest.skip("installed library is not the pinned one")
-    ev, bad = runner.section_evidence(runner.lib_section_includes(lib), RES.process)
+    ev, bad = runner.section_evidence(runner.lib_section_includes_bytes(lib.read_bytes()), RES.process)
     assert bad == []
     if pdk_pin.open_pdks_commit(pdk) != RES.pdk["open_pdks_commit"]:
         pytest.skip("installed PDK is not at the pinned open_pdks revision")
@@ -153,7 +153,7 @@ def test_pinned_library_mapping_if_installed():
     env, available = runner.check_env_with_sections(RES)
     assert env["lib"] == str(lib) and env["lib_sha256"] == RES.pdk["lib_sha256"]
     assert env["sections"] == ev and env["sections_present"] == list(RES.process)
-    assert set(available) == set(runner.lib_section_includes(lib))
+    assert set(available) == set(runner.lib_section_includes_bytes(lib.read_bytes()))
     assert "tt_mm" in available  # a section no base matrix names, which the Monte Carlo runner needs
 
 
