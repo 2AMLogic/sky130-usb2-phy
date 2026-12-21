@@ -246,7 +246,7 @@ Unresolved for sky130:
   `pullup_en` output from the synchronized `TermSelect`, and
   `verification/test_usb_utmi_top.py` checks it cycle-exactly across attach,
   reset and suspend sequences (the reset and suspend behaviour is proposed
-  in DR-0011, pending ratification). Still open here: connecting the two at
+  in DR-0012, pending ratification). Still open here: connecting the two at
   assembly, which needs the level shift between the 1.8 V core and the pad
   domain.
 - **15 kohm pull-downs.** §6 lists "Downstream port pull-downs 15 kohm +/-5 %

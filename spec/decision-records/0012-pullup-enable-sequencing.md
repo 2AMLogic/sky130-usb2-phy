@@ -1,4 +1,4 @@
-# 0011: The D+ pull-up enable — what drives it, and what it survives
+# 0012: The D+ pull-up enable — what drives it, and what it survives
 
 - **Status**: proposed
 - **Date**: 2026-12-21

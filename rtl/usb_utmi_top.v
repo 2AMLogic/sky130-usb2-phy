@@ -224,7 +224,7 @@
 // =====================================================================
 // What `pullup_en` follows, and what it deliberately does not. The reset
 // and suspend behaviour is **proposed** -- decision record
-// `spec/decision-records/0011-pullup-enable-sequencing.md`, which the
+// `spec/decision-records/0012-pullup-enable-sequencing.md`, which the
 // operator ratifies or amends -- and every clause below is pinned
 // cycle-exactly at this port by `verification/test_usb_utmi_top.py`.
 //
