@@ -34,10 +34,15 @@ This suite drives **only the top's own ports**:
 3. **`OpMode`** `2'b10` (bit-stuffing/NRZI bypass) and `2'b01`
    (non-driving) observed at the top's own pad-side ports, plus the
    `SuspendM` driver gate.
-4. **CDC structure**: the synchronizer depth of every 30 -> 144 MHz
+4. **`pullup_en`**, the D+ pull-up enable `spec/usb2-phy.md` §6 names
+   (section 4 below): cycle-exact latency from `TermSelect` (attach and
+   detach), its value through a `Reset` pulse, and that neither `SuspendM`
+   nor `OpMode` drops it. Port-level on purpose, so the same checks run on
+   the gate-level and post-layout netlists.
+5. **CDC structure**: the synchronizer depth of every 30 -> 144 MHz
    crossing, and the "one byte per `TxReady`" property of the 144 -> 30 MHz
    acknowledge crossing.
-5. **A negative control** on the handshake crossing (below).
+6. **A negative control** on the handshake crossing (below).
 
 ---------------------------------------------------------------------
 The UTMI-side TX protocol this suite drives
@@ -72,7 +77,14 @@ no driver is enabled -- which is what makes the `OpMode = 2'b01` /
 
 import cocotb
 from cocotb.clock import Clock
-from cocotb.triggers import ClockCycles, NextTimeStep, ReadOnly, RisingEdge, Timer
+from cocotb.triggers import (
+    ClockCycles,
+    FallingEdge,
+    NextTimeStep,
+    ReadOnly,
+    RisingEdge,
+    Timer,
+)
 
 from monitors import Monitor, RxMonitor, collect_tx_line_states
 from usbfs import packets, scenarios
@@ -510,7 +522,249 @@ async def test_suspendm_disables_the_line_drivers(dut):
 
 
 # ---------------------------------------------------------------------------
-# 4. CDC structure: synchronizer depth, and one byte per TxReady.
+# 4. The D+ pull-up enable (`pullup_en`) at the top's own port.
+# ---------------------------------------------------------------------------
+#
+# `spec/usb2-phy.md` §6, pull-up/pull-down row: "Control interface from UTMI
+# layer -- single-bit pull-up enable/disable, driven during reset/attach/
+# suspend sequencing". `rtl/usb_utmi_top.v` drives it from `term_select_144`,
+# the 144 MHz-domain 2-flop synchronized `TermSelect` (decision record #9,
+# Decision 3's per-signal table). These tests read only the port, and they
+# drive at the **falling edge** of `clk_144` and sample at each cycle's
+# **end**, so the cycle counts below are the same in this zero-delay RTL
+# run, under the gate-level netlist and in the SDF-annotated post-layout run
+# (`flow/postlayout_verify_utmi_top.py`):
+#
+#   - Sampling at the end of each cycle (just before the next rising edge)
+#     reads the settled value in every kind of run. Sampled in the rising
+#     edge's own timestep an annotated flop still shows its pre-edge value,
+#     and sampled mid-cycle it can still show it under the FUNCTIONAL cell
+#     models' unit delays and clock-tree latency (observed on the synthesized
+#     netlist: the four-cycle reset recovery read as five).
+#   - Driving mid-cycle keeps the input stable well before the next internal
+#     clock edge. The drive is a fixed delay after the falling edge
+#     (`_drive_point()`), not `NextTimeStep()`: that resumes at the next
+#     scheduled simulator event, which can be the next rising edge itself
+#     (measured: a whole half-period later), where an asynchronous `Reset`
+#     assertion is indistinguishable from a synchronous one. Driven in a rising edge's own timestep, an annotated flop
+#     -- whose clock arrives after the port's, through the clock tree --
+#     already accepts the new value on *that* edge, one cycle early (observed
+#     on the as-built netlist: the two-cycle latency read as one).
+#
+# which is also why the white-box `_measure_sync_depth()` above, which
+# drives at the rising edge, is an RTL-only test and these are not.
+#
+# Expected values, derived cycle by cycle in each test's docstring, come from
+# the two ratified structures alone: a 2-flop reset synchronizer and a 2-flop
+# CDC synchronizer (decision record #9, Decision 3).
+
+
+# End-of-cycle sample point: just before the next rising edge, when every
+# output this cycle's rising edge produced has settled -- in this zero-delay
+# RTL run, under the FUNCTIONAL cell models' unit delays, and under the
+# annotated post-route delays alike.
+SAMPLE_BEFORE_EDGE_PS = 500
+
+# Input drive point: this long after a falling edge of `clk_144`, so half a
+# period minus this much ahead of the next rising edge.
+DRIVE_AFTER_FALL_PS = 1
+
+
+async def _drive_point(dut):
+    """Wait for the next mid-cycle drive point of `clk_144`."""
+    await FallingEdge(dut.clk_144)
+    await Timer(DRIVE_AFTER_FALL_PS, unit="ps")
+
+
+async def _sample_pullup_en(dut, cycles):
+    """`pullup_en` at the end of each of the next `cycles` rising edges of
+    `clk_144` (just before the following rising edge), in order."""
+    samples = []
+    for _ in range(cycles):
+        await RisingEdge(dut.clk_144)
+        await Timer(CLK144_PERIOD_PS - SAMPLE_BEFORE_EDGE_PS, unit="ps")
+        samples.append(int(dut.pullup_en.value))
+    return samples
+
+
+async def _drive_then_sample_pullup_en(dut, port, new_value, cycles=4):
+    """Drive `port` to `new_value` just after a `clk_144` falling edge,
+    then return `_sample_pullup_en(dut, cycles)` -- one end-of-cycle sample
+    per rising edge that has passed since the drive."""
+    await _drive_point(dut)
+    port.value = new_value
+    return await _sample_pullup_en(dut, cycles)
+
+
+class PullupEnableSampler(Monitor):
+    """Records `pullup_en` once per `clk_144` cycle, at its end, for as long
+    as it runs."""
+
+    def __init__(self, dut):
+        super().__init__(dut)
+        self.samples = []
+
+    async def _run(self):
+        while True:
+            await RisingEdge(self.dut.clk_144)
+            await Timer(CLK144_PERIOD_PS - SAMPLE_BEFORE_EDGE_PS, unit="ps")
+            self.samples.append(int(self.dut.pullup_en.value))
+
+
+@cocotb.test()
+async def test_pullup_enable_follows_term_select_after_two_cycles(dut):
+    """Attach and detach, cycle-exact from the port. `TermSelect` is driven
+    at a falling edge; the next two rising edges R1 and R2 clock it through
+    its first and second flop, and one sample is taken after each rising
+    edge. `pullup_en` therefore reads `[old, new, new, new]`: not one cycle
+    early (the sample after R1 is still `old`) and not late (the one after
+    R2 is already `new`). The link asserts `TermSelect` to attach
+    (`pullup_en` rises) and deasserts it to detach (`pullup_en` falls).
+
+    `OpMode == 2'b01` (non-driving) disables the line drivers, not the
+    pull-up -- a non-driving device is still attached -- so it is checked
+    not to move `pullup_en` either."""
+    await _start_test(dut)
+    assert int(dut.pullup_en.value) == 1, (
+        "TermSelect was held at 1 through reset; pullup_en should be 1"
+    )
+
+    samples = await _drive_then_sample_pullup_en(dut, dut.TermSelect, 0)
+    assert samples == [1, 0, 0, 0], (
+        f"detach: pullup_en {samples}, expected [1, 0, 0, 0]"
+    )
+
+    samples = await _drive_then_sample_pullup_en(dut, dut.TermSelect, 1)
+    assert samples == [0, 1, 1, 1], (
+        f"attach: pullup_en {samples}, expected [0, 1, 1, 1]"
+    )
+
+    await _drive_point(dut)
+    dut.OpMode.value = 0b01
+    samples = await _sample_pullup_en(dut, 4)
+    assert samples == [1, 1, 1, 1], f"pullup_en moved under OpMode 2'b01: {samples}"
+    dut.OpMode.value = 0b00
+    await ClockCycles(dut.clk_utmi, 4)
+
+
+@cocotb.test()
+async def test_pullup_enable_through_reset_and_attach(dut):
+    """`Reset` (active-high, asynchronous) drops `pullup_en` at once -- no
+    `clk_144` edge is needed: it is read 0 before the end of the cycle in
+    which `Reset` rose, with no rising edge in between -- and holds it low
+    while asserted. On release it comes back by itself only if `TermSelect`
+    is still 1, and not before four `clk_144` cycles have passed: the first
+    rising edge after the release clocks the reset synchronizer's first
+    flop, the second its second (releasing `rst_144_n`), the third
+    `TermSelect`'s first flop and the fourth its second, so the six
+    end-of-cycle samples after release read exactly `[0, 0, 0, 1, 1, 1]`. With
+    `TermSelect` held at 0 through the same pulse the output stays 0 after
+    release, and rises two cycles after `TermSelect` does -- the
+    reset-then-attach sequence."""
+    await _start_test(dut)
+    assert int(dut.pullup_en.value) == 1
+
+    async def pulse_reset_and_sample_release():
+        """Assert `Reset` mid-cycle, check `pullup_en` has dropped before
+        the next rising edge and stays low; release it mid-cycle and
+        return the six end-of-cycle samples after the next six rising
+        edges."""
+        await _drive_point(dut)
+        dut.Reset.value = 1
+        # Read before the next rising edge: only an asynchronous assertion
+        # can have dropped the output by here.
+        await Timer(CLK144_PERIOD_PS // 2 - SAMPLE_BEFORE_EDGE_PS, unit="ps")
+        assert int(dut.pullup_en.value) == 0, (
+            "pullup_en did not drop within the cycle Reset was asserted"
+        )
+        assert await _sample_pullup_en(dut, 6) == [0] * 6, "pullup_en rose during reset"
+        await _drive_point(dut)
+        dut.Reset.value = 0
+        return await _sample_pullup_en(dut, 6)
+
+    # TermSelect still 1: back on the fourth cycle, neither earlier nor later.
+    samples = await pulse_reset_and_sample_release()
+    assert samples == [0, 0, 0, 1, 1, 1], (
+        f"pullup_en after reset release with TermSelect = 1: {samples}"
+    )
+
+    # TermSelect held at 0: the output does not come back on release, and
+    # rises two cycles after TermSelect does -- the reset-then-attach order.
+    dut.TermSelect.value = 0
+    await ClockCycles(dut.clk_144, 4)
+    samples = await pulse_reset_and_sample_release()
+    assert samples == [0] * 6, (
+        f"pullup_en after reset release with TermSelect = 0: {samples}"
+    )
+
+    samples = await _drive_then_sample_pullup_en(dut, dut.TermSelect, 1)
+    assert samples == [0, 1, 1, 1], f"attach after reset: {samples}"
+
+
+@cocotb.test()
+async def test_pullup_enable_is_held_through_suspend(dut):
+    """`SuspendM` is active-low (Decision 4): `SuspendM == 0` commands the
+    PHY into suspend and gates the line drivers, but a suspended device is
+    still attached, so the pull-up stays on. `pullup_en` is sampled at every
+    cycle of a suspend / resume sequence and must read 1 throughout, across
+    the two-cycle `SuspendM` crossing in each direction.
+
+    Paired with a positive control on the same stimulus, so a suspend that
+    never reached the 144 MHz domain could not pass: while `SuspendM == 0`
+    a packet offered to the TX port is acknowledged but never drives
+    `tx_oe`/`tx_drive_en`, and after `SuspendM` returns to 1 the same
+    packet is transmitted bit-exactly."""
+    await _start_test(dut)
+    assert int(dut.pullup_en.value) == 1
+    scenario = scenarios.all_zeros_payload()
+    data_bytes = scenarios.byte_stream_for_scenario(scenario)
+
+    pullup = PullupEnableSampler(dut)
+    pullup.start()
+    try:
+        dut.SuspendM.value = 0
+        # Let the crossing settle before the first byte is offered, so the
+        # driver gate is in place when the serializer starts.
+        await ClockCycles(dut.clk_utmi, 4)
+        suspended = DriverMonitor(dut)
+        suspended.start()
+        try:
+            await _utmi_send_bytes(dut, data_bytes)
+            await ClockCycles(dut.clk_144, BIT_STB_PERIOD_CYCLES * 40)
+        finally:
+            suspended.stop()
+        assert not suspended.saw_oe, (
+            "positive control failed: tx_oe asserted while SuspendM == 0, so the "
+            "suspend stimulus did not reach the 144 MHz domain"
+        )
+        assert not suspended.saw_drive_en, "tx_drive_en asserted while SuspendM == 0"
+        assert set(pullup.samples) == {1}, (
+            f"pullup_en left 1 during suspend: {pullup.samples}"
+        )
+
+        dut.SuspendM.value = 1
+        await ClockCycles(dut.clk_utmi, 4)
+        resumed = DriverMonitor(dut)
+        resumed.start()
+        try:
+            send = cocotb.start_soon(_utmi_send_bytes(dut, data_bytes))
+            observed = await collect_tx_line_states(dut, dut.clk_144)
+            await send
+        finally:
+            resumed.stop()
+        assert resumed.saw_oe, "driving did not resume once suspend lifted"
+        assert observed == scenario.states, (
+            "packet was not transmitted correctly after resume"
+        )
+        assert set(pullup.samples) == {1}, (
+            f"pullup_en left 1 across suspend/resume: {pullup.samples}"
+        )
+    finally:
+        pullup.stop()
+
+
+# ---------------------------------------------------------------------------
+# 5. CDC structure: synchronizer depth, and one byte per TxReady.
 # ---------------------------------------------------------------------------
 
 
@@ -623,7 +877,7 @@ async def test_txready_is_exactly_one_utmi_cycle_per_byte(dut):
 
 
 # ---------------------------------------------------------------------------
-# 5. Negative control on the handshake crossing.
+# 6. Negative control on the handshake crossing.
 # ---------------------------------------------------------------------------
 
 

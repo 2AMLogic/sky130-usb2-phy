@@ -49,7 +49,7 @@
     {
       "id": "pullup-control-interface",
       "class": "protocol/functional (bit-exact)",
-      "reason": "The enable is a single logic output sequenced by the reset, attach and suspend state machine; its value at each step is deterministic and checked bit-exactly."
+      "reason": "The enable is a single logic output (pullup_en), the 144 MHz-domain synchronized TermSelect. Its value through the attach, reset and suspend sequences is a deterministic function of those inputs and is checked cycle-exactly at the port by verification/test_usb_utmi_top.py (test_pullup_enable_*)."
     }
   ]
 }
