@@ -394,12 +394,12 @@ fail at 5.4-8.1x their schematic values, numerically the 2026-12-16 probe at tt)
 the signal-quality leg measures where it used to error (164/204 pass; rise/fall
 23.5-30.1 ns against 4-20 ns, cross-line ratios 0.80-0.85 and 1.10-1.12 against
 0.9-1.1, crossover 2.13 V against 2.0 V at `fs_100c_3.60v`). The residual is a
-different gap from #9965's: the two nets every unit of pad current crosses, and the
-output stage's gate nets, are refused by the graph's terminal cap -- 1432 graph
-terminals each against the default 64, because the cap counts every via landing
-before the #9966 card-terminal grouping is applied at emission -- so 17 nets keep
-the legacy star (13 `graph_too_large`, 4 `pair_resistance_unavailable`). A cap
-raise is not a harness option: with `--resistance-graph-max-terminals 256` the
+different gap from #9965's: the graph refuses both pad-current nets (`$22`,
+`$36`, 1432 graph terminals each) and the output-stage gate nets (`$16`, `$30`,
+87 each; `$15`, `$29`, 141 each) against the default 64-terminal cap. The cap
+counts every via landing before the #9966 card-terminal grouping is applied at
+emission, so 17 nets keep the legacy star (13 `graph_too_large`, 4
+`pair_resistance_unavailable`). A cap raise is not a harness option: with `--resistance-graph-max-terminals 256` the
 extraction had not returned after 2400 s on one core (556 s at default caps), as
 the 2026-12-16 all-caps probe had not in 2335 s. Upstream owner:
 klayout-tools#10135. The attribution probes stored with each record show what the
