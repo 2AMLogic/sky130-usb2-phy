@@ -36,8 +36,8 @@ class RunError(RuntimeError):
 def lib_section_includes_bytes(lib_bytes: bytes) -> dict[str, list[str]]:
     """`.lib <section>` -> the `.include` targets between it and its `.endl`.
 
-    `lib_bytes` is the library's captured bytes, decoded as `Path.read_text()` decodes the file
-    (locale encoding, universal newlines, undecodable bytes replaced).
+    Decode the captured bytes as `Path.read_text(errors="replace")` would, using the
+    locale encoding, universal newlines and replacement characters for undecodable bytes.
 
     Every section declaration gets a key, empty ones included, so the mapping's keys are
     also the set of section names the library makes available."""
@@ -62,8 +62,10 @@ def expected_includes(section: str) -> list[str]:
 
 
 def section_evidence(inc: dict[str, list[str]], sections) -> tuple[dict, list[str]]:
-    """Resolved includes per section against the parsed library mapping (`lib_section_includes_bytes`),
-    and mismatches against the approved section map."""
+    """Return resolved includes per section and mismatches against the approved section map.
+
+    `lib_section_includes_bytes` builds the input mapping from library bytes using the
+    locale encoding, universal newlines and replacement characters for undecodable bytes."""
     ev, bad = {}, []
     for s in sections:
         got = inc.get(s)
