@@ -106,8 +106,8 @@ Statistical convention, Result, Links (cites the evidence.json SHA-256),
 Timestamp / author, Supersedes`. A `FAIL` record (backend error, missing or
 failed corners) is valid evidence and is kept. `Status` grades the run as a
 whole, so a `FAIL` record never counts as a pass for its grid. What its run
-measured, if anything, is in the record's body: see "Reading a `FAIL` record"
-below.
+measured, if anything, is in the record's body: see "Reading a record that is
+not `PASS`" below.
 
 **Which record to read.** This file describes the benches; it does not copy
 the outcome of any run. For the records cited against a spec row, read
@@ -130,26 +130,60 @@ open_pdks pin with the record it superseded. For anything else, open the
    them apart. Among `PASS` records, `Result` says what the run was graded
    against, for example "inside the ratified limits and engineering criteria"
    for a run whose request carried spec-row limits (see "Spec-row limits in
-   the request"). A `FAIL` record needs its body read as well, as follows.
+   the request"). A record with any other `Status` needs its body read as
+   well, as follows.
 
-**Reading a `FAIL` record.** `Status` is one verdict on the whole run. It does
-not say whether the run measured anything. The body does:
+**Reading a record that is not `PASS`.** `Status` is one verdict on the whole
+run. It does not say whether the run measured anything, and the word used
+does not either: the `diff-driver-pex` records write `ERROR` and `REFUSED`
+there as well as `FAIL`, and an `ERROR` record can hold values for most of
+its rows. Read the body for three things.
 
-- **A refused or errored run** returned no measurements and is not coverage.
-  Its "Measurement ranges over the grid" table has no rows, `Result` reads
-  "0/N corners", and "Failures" gives the backend error or each corner's error
-  status.
-- **A completed run** returned measurements, and they are evidence whatever
-  the `Status`: the ones that held support the spec rows they cover, and the
-  ones that missed record the failure. "Measurement ranges over the grid" gives, for
-  each measurement, the number of corners that returned a value and the
-  extremes. "Failures" lists every corner and measurement that missed its
-  bound, and any problem with the run as a whole (a provenance or PDK-identity
-  check), which qualifies everything the record measured. A measurement with a
-  value at every corner and no line under "Failures" held across the grid. A
-  Monte Carlo record gives a `status` for each measurement and corner under
-  "Yield per receiver and corner". A post-layout record sets the extracted
-  values against their bounds under "Schematic-vs-extracted delta".
+- **What the run returned.** A run that returned no measurements is not
+  coverage. A returned value is evidence of what was measured, whatever the
+  `Status`, at the corners or samples that returned it. Where to look depends
+  on the bench that wrote the record:
+  - A corner record with a "Measurement ranges over the grid" section gives
+    there, for each measurement, the number of corners with a value and the
+    extremes. No rows, or a sentence saying that no corner produced a
+    measurement, means nothing was returned, and "Failures" gives the backend
+    error or each corner's error status. A count below the grid size means
+    the measurement is missing at the other corners, which "Failures" names.
+    The "n/N corners" in `Result` counts the corners that passed (every
+    measurement finite and inside its bounds), not the corners that returned
+    values.
+  - A corner record without that section (`smoke-inverter`'s) puts its first
+    problems inline in `Result`; the evidence its `Links` field names has
+    each corner's status and measurements.
+  - A Monte Carlo record gives, under "Yield per receiver and corner", the
+    samples each yield rests on (`n`) and the samples that errored. No rows
+    there means no yield was graded, and "Failures" says why.
+  - A post-layout record sets schematic and extracted values side by side,
+    row by row. Where its table lists only some rows, the record says so, and
+    the stored `klt pex` envelope has them all.
+- **What was checked.** A returned value is a pass only against a check that
+  was applied to it. In a corner record the Method section states the bounds
+  and checks (a record without one applies the bounds in its frozen
+  `tb.json`), and a limit-carrying record lists the declared limits under
+  "Spec limits (envelope) and harness cross-check". A checked measurement
+  with a value at every corner and no line under "Failures" held across the
+  grid; one that missed is listed there by corner. For a measurement the
+  Method reports as data, with no bound or check, the count shows where it
+  was measured and nothing more: no line under "Failures" is not a pass. A
+  Monte Carlo record gives each row's limits and the `status` of its yield;
+  the row passes only if it also has no line under "Failures", where the
+  harness lists an insufficient sample size, errored samples and a negative
+  control it required and did not detect. A post-layout record names each
+  graded row's bound in its Method or beside the row, and a pass count taken
+  from `klt pex` includes rows that carry no limit. A `PASS` record is read
+  the same way: `PASS` says every check its Method states held, and a
+  measurement reported with no check was measured, not passed.
+- **What the record rules out.** "Failures" also lists any problem with the
+  run as a whole (a provenance or PDK-identity check), which qualifies
+  everything the record measured. A record can also say, in `Status`, `Claim`
+  or its closing scope line, what its values do not support: no
+  `diff-driver-pex` record is item-7 citable evidence, whichever of its rows
+  passed.
 
 **Snapshot convention**: the snapshot is the netlist *as simulated*. A deck with
 in-deck `.include` lines is frozen with each included file inlined after it, in the
