@@ -622,7 +622,8 @@ def test_supersedes_only_physical_records(tmp_path):
     assert run_flow.latest_record_of_kind(records, "tt_025C_1v80", rp.RECORD_KIND_PHYSICAL) == (
         "20261208-000000-abc0000-tt_025C_1v80")
     assert run_flow.latest_record_of_kind(records, "ss_n40C_1v60", rp.RECORD_KIND_PHYSICAL) is None
-    assert rp.standing_synthesis_record(records) == "20261207-062115-bc42d86-tt_025C_1v80"
+    assert run_flow.latest_record_of_kind(records, "tt_025C_1v80", rp.RECORD_KIND_SYNTH_ONLY) == (
+        "20261207-062115-bc42d86-tt_025C_1v80")
 
 
 def test_records_from_build_refuses_an_incomplete_or_foreign_run(tmp_path, monkeypatch):
@@ -683,8 +684,6 @@ def sandbox(monkeypatch, tmp_path, runner, erc) -> Path:
     monkeypatch.setattr(rp, "ERC_REPORT", tmp_path / "layout" / "erc-report.json")
     monkeypatch.setattr(rp.run_flow, "resolve_pdk_root", lambda env: "/pdk")
     monkeypatch.setattr(rp.run_flow, "openroad_version", lambda: None)
-    monkeypatch.setattr(rp, "standing_synthesis_record",
-                        functools.partial(rp.standing_synthesis_record, records_dir=rp.RECORDS_DIR))
     monkeypatch.setattr(rp, "run_corner", functools.partial(rp.run_corner, runner=runner))
     monkeypatch.setattr(rp, "run_erc", erc)
     return source

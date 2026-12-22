@@ -74,6 +74,7 @@ import run_flow  # noqa: E402  (path set above on purpose)
 from run_flow import latest_record_of_kind, read_record_meta  # noqa: E402  (path set above on purpose)
 from check_records import (  # noqa: E402  (path set above on purpose)
     RECORD_KIND_PHYSICAL,
+    RECORD_KIND_SYNTH_ONLY,
     is_sentinel,
     supply_to_signal_pairings,
 )
@@ -176,10 +177,6 @@ NO_CLAIMS = {
 # ---------------------------------------------------------------------------
 # Request resolution (pure; unit tested)
 # ---------------------------------------------------------------------------
-def committed_corners() -> list[str]:
-    return list(run_flow.load_json(FLOW_DIR / "corners.json")["committed"])
-
-
 def resolve_par(corner: str, netlist: str) -> dict:
     """PAR request from the real-top template (shared resolver: `run_flow.resolve_par`)."""
     return run_flow.resolve_par(REQUESTS["place_and_route"], corner, netlist)
@@ -707,21 +704,6 @@ def rtl_sources() -> list[str]:
     )
 
 
-def standing_synthesis_record(records_dir: Path = RECORDS_DIR) -> str | None:
-    """The newest `synthesis-only` record of the nominal corner, or `None`."""
-    if not records_dir.is_dir():
-        return None
-    ids = []
-    for p in records_dir.glob(f"*-{NOMINAL_CORNER}.md"):
-        try:
-            meta = read_record_meta(p)
-        except (ValueError, json.JSONDecodeError):
-            continue
-        if meta.get("record_kind") == "synthesis-only":
-            ids.append(p.stem)
-    return sorted(ids)[-1] if ids else None
-
-
 def input_paths() -> list[Path]:
     paths = [FLOW_DIR / "corners.json", FLOW_DIR / "drc-deck-coverage.json"]
     paths += [REPO_ROOT / s for s in rtl_sources()]
@@ -793,7 +775,6 @@ def build_record_meta(
             "worst_paths_by_group": env.get("worst_paths_by_group"),
         }
 
-    stage_status = summary["stage_status"]
     erc_block: dict
     if erc is not None:
         erc_block = {"ran": True, **erc_meta(erc)}
@@ -1429,7 +1410,7 @@ def write_records(
     except run_flow.StageError as exc:
         print(f"run_physical_utmi_top: {exc}", file=sys.stderr)
         return 2
-    synthesis_record = standing_synthesis_record()
+    synthesis_record = latest_record_of_kind(RECORDS_DIR, NOMINAL_CORNER, RECORD_KIND_SYNTH_ONLY)
     if synthesis_record is None:
         print("run_physical_utmi_top: no standing synthesis record -- run "
               "flow/run_synth_utmi_top.py first. No record written", file=sys.stderr)
