@@ -87,20 +87,20 @@ naming, and runs the ERC supply read against the committed GDS:
 
 | File | What it is | Produced by |
 |---|---|---|
-| `usb_utmi_top.gds` | Routed GDS of the real top (die 31 179 µm², utilization 43.4 %) | `klt place-and-route` (`gds_path`) |
+| `usb_utmi_top.gds` | Routed GDS of the real top (die 31 179 µm², utilization 43.8 %) | `klt place-and-route` (`gds_path`) |
 | `usb_utmi_top.def` | Routed DEF | `klt place-and-route` (`def_path`) |
 | `usb_utmi_top.asbuilt.v` | As-built gate-level netlist — the LVS reference | `klt place-and-route` (`verilog_path`) |
 | `usb_utmi_top.extracted.spice` | Layout-derived netlist at cell granularity — the LVS layout side | `klt extract --abstract-cells` |
 | `erc-supply-spec-usb_utmi_top.json` | The T1 item 11 supply spec for the real top, with sky130 well/substrate `ties[]` | committed data |
-| `erc-supply-report-usb_utmi_top.json` | Verbatim `klt erc --format json` run of that spec against the committed GDS (8.9 MB: 3 187 per-gate antenna tables) | `klt erc` |
-| `usb_utmi_top.spef` | Post-route parasitics of the committed GDS: one series R and one ground C per net plus vertical-overlap coupling, 1 000 nets. **The LVS-extraction's cell-level sibling, written for timing** | `klt extract --parasitics --spef` (issue #209) |
+| `erc-supply-report-usb_utmi_top.json` | Verbatim `klt erc --format json` run of that spec against the committed GDS (9.0 MB: 3 203 per-gate antenna tables) | `klt erc` |
+| `usb_utmi_top.spef` | Post-route parasitics of the committed GDS: one series R and one ground C per net plus vertical-overlap coupling, 1 005 nets. **The LVS-extraction's cell-level sibling, written for timing** | `klt extract --parasitics --spef` (issue #209) |
 | `usb_utmi_top.sdf` | Post-route delay file for T1 item 7 (digital): `klt sta` with both clock domains declared, `read_spef` then `write_sdf` on the SPEF above and the committed DEF | `klt sta` (`sdf: true`, issue #209) |
 
 The six physical-check files are hashed in the nominal record's
 `provenance.artifacts`
-(`flow/utmi-top/records/20261222-082604-7ceb48f-tt_025C_1v80.md`); the SPEF
+(`flow/utmi-top/records/20261222-180034-a1712fd-tt_025C_1v80.md`); the SPEF
 and SDF in the post-layout verification record's
-(`flow/utmi-top/records/20261222-082935-7ceb48f-tt_025C_1v80.md`, issue #209);
+(`flow/utmi-top/records/20261222-180521-a1712fd-tt_025C_1v80.md`, issue #209);
 the other five corners' DEF/GDS stay in gitignored scratch and are provenance
 only, as for the stub.
 
@@ -119,7 +119,7 @@ it and must re-mint the record. `signoff/check.py` re-hashes the whole chain
 latest physical record; editing any of them fails the signoff gate until both
 flows are re-run ([`signoff/README.md`](../signoff/README.md), item 7 digital).
 
-**Provenance.** The nominal corner ran at `7ceb48f` with released klt
+**Provenance.** The nominal corner ran at `a1712fd` with released klt
 `0.10.0` (OpenROAD `26Q3-1510-g6cb3f2b704`, KLayout
 `0.30.14`) on open_pdks `f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7`, except
 DRC, which ran through the pinned release `klayout-tools==0.5.0` so its deck
@@ -131,10 +131,12 @@ stream attestation that binds this stream and the flow inputs
 (`design/netlist/usb_utmi_top.v`, `flow/request-par-usb_utmi_top.json`,
 `flow/run_physical_utmi_top.py`) by hash and carries the regeneration claim:
 the driver's nominal-corner command, re-run on 2026-12-22 after the
-six-corner run that minted the record, under the same toolchain, reproduced the GDS, the DEF, the as-built netlist and the
-extracted netlist byte for byte. This layout is new with issue #866 (the
-netlist changed: the top gained the `rxd` input); the byte-identity statements
-of the attestation it supersedes described the previous layout only. Editing any of those four files fails the
+six-corner run that minted the record, under the same toolchain, reproduced
+the GDS, the DEF, the as-built netlist and the extracted netlist byte for
+byte. This layout is new with issue #557 (the netlist is unchanged; the
+place-and-route request now declares `clk_utmi` beside `clk_144`); the
+byte-identity statement of the attestation it supersedes described the
+previous layout only. Editing any of those four files fails the
 signoff gate until the stream is re-attested
 ([`signoff/README.md`](../signoff/README.md), "Refresh the item 2 digital
 attestation").
@@ -177,10 +179,10 @@ pruned before comparing (`topology.power_only_pruned`), four
 `reference_port_alias_joined` warnings (`Clock`, `tx_dp`, `tx_dn` and
 `pullup_en` are plain `assign` aliases in the netlist — `assign Clock =
 clk_utmi` is a clock feed-through to an output port), and
-`top_level_pins_anchored`. Counts: 1 000 layout nets, 989 reference nets,
-1 442 matched; 960 / 41 / 1 412 pins.
+`top_level_pins_anchored`. Counts at the nominal corner: 1 005 layout nets,
+993 reference nets, 1 441 matched; 965 / 41 / 1 412 pins.
 
-`power_connectivity.status: match` over 4 266 instances on pins `VGND`,
+`power_connectivity.status: match` over 4 252 instances on pins `VGND`,
 `VPB`, `VPWR`, 0 findings, `unchecked_expected_pins: []`. (`VPB` is admitted
 by the installed klt's "declared by every instantiated master" rule; the
 stub's spurious `Y` is gone on this build.)
@@ -219,15 +221,15 @@ GDS. The connectivity half is the item-11 read and it is **clean**:
 
 The envelope's **overall `status` is `violations` (exit 3), and that is the
 antenna scope's verdict, a different item's subject** — quoted in the record's
-`stages.erc.antenna`, not graded here. Of 3 187 gate nets, 3 186 are
+`stages.erc.antenna`, not graded here. Of 3 203 gate nets, 3 202 are
 `pass_partial` (the sky130 antenna table has no poly/met3/met4/met5 limit:
 `antenna:["levels"]`, `missing_antenna_limit`) and exactly **one `violate`**:
-gate net `D,HI,VPWR`, antenna ratio 3 479 at li1 against a limit of 75. That
+gate net `D,HI,VPWR`, antenna ratio 3 496 at li1 against a limit of 75. That
 net is the VPWR supply reached through `sky130_fd_sc_hd__conb_1`, the
 constant-bind cell that ties its `HI` output to VPWR on li1 inside the cell;
 the reset synchronizers' `D` inputs are driven by it, so the ERC connectivity
 model sees their gates on the VPWR net and attributes the whole supply grid's
-conductor area (1 746 µm² of li1) to one 0.5 µm² gate. The model has no
+conductor area (1 755 µm² of li1) to one 0.5 µm² gate. The model has no
 diffusion-diode accounting on sky130 and no supply-net exemption, so a
 supply-tied constant fails by construction; `klt place-and-route`'s own
 device-aware antenna check reported 0 violations after repair. Filed upstream
@@ -235,7 +237,7 @@ as [klayout-tools#9453](https://github.com/2AMLogic/klayout-tools/issues/9453).
 It is recorded, not waived: the report is committed verbatim, and the record's
 antenna block must equal it.
 
-`provenance.input.content_hash` of the report is `sha256:a0fde06b…` — the
+`provenance.input.content_hash` of the report is `sha256:6646daa9…` — the
 committed `usb_utmi_top.gds` — and `provenance.spec.content_hash` is
 `sha256:14ee4af0…`, the committed spec; the lint checks the first against the
 record's own GDS artifact hash and the second against the spec's
@@ -244,34 +246,88 @@ record's own GDS artifact hash and the second against the spec's
 ### Timing coverage, stated plainly
 
 Six-corner `klt sta` evidence is committed; none of it is a closure claim.
-Setup closes at every corner on that corner's own rebuild (WNS 1.43 ns at
-`ss_n40C_1v60`, the thinnest, to 5.0 ns at the fast corners) — but **item 5
-is not eligible**, for two measured reasons and one structural one:
+Setup closes at every corner on that corner's own rebuild (WNS 1.435 ns at
+`ss_n40C_1v60`, the thinnest, to 5.14 ns at `ff_n40C_1v95`), and **hold now
+passes at all six, each on its own rebuild** (`timing.hold_verdict: pass`,
+0 violations, hold TNS 0):
 
-1. **Hold fails at `ss_n40C_1v60`**: hold WNS −0.048 ns, TNS −0.144 ns, on the
-   reset-removal path `_50_/Q → _20_/RESET_B` (`rst_utmi_n` deasserting into a
-   `clk_utmi` flop) — the same path that is thinnest at every corner (0.015 ns
-   at `ss_100C_1v60`). A failed corner is committed as failed evidence
-   (`timing.verdict: pass`, `hold_verdict: fail`, in that record's
-   `gate_findings`).
-2. **33 endpoints are unconstrained at every corner**: the 19 output ports and
-   the 14 input-first-stage flop `D` pins have no arrival or required time,
-   because the ratified spec levies no I/O timing budget and none was invented.
+| Corner | Hold WNS, superseded run `20261222-082604-7ceb48f` | Hold WNS, run `20261222-180034-a1712fd` |
+|---|---|---|
+| `ss_n40C_1v60` | **−0.04795 ns** (3 endpoints, TNS −0.14385 ns) | **+0.10277 ns** |
+| `ss_100C_1v60` | +0.01544 ns | +0.01544 ns |
+| `tt_025C_1v80` | +0.02651 ns | +0.02651 ns |
+| `tt_100C_1v80` | +0.03649 ns | +0.03649 ns |
+| `ff_n40C_1v95` | +0.02132 ns | +0.02132 ns |
+| `ff_100C_1v95` | +0.03459 ns | +0.03459 ns |
+
+What changed (issue #557) is the place-and-route request, which now declares
+`clk_utmi` beside `clk_144` in the asynchronous groups the gating STA request
+already used. Two things follow, and they are different things:
+
+- **The 30 MHz domain has a clock tree.** Every corner's
+  `place_and_route.clock_roots` lists both domains (269 registers on
+  `clk_144`, 43 on `clk_utmi`), and `flow/run_physical_utmi_top.py` fails a
+  corner whose roots are not one per declared domain. The `clk_utmi` tree is
+  five `buf_4` clock buffers (one root, four leaves) at every corner; `Clock`
+  is still the plain feed-through `assign Clock = clk_utmi`, with no cell
+  between the two ports.
+- **Place-and-route's hold repair now sees the `clk_utmi` domain.** At
+  `ss_n40C_1v60` it found the three failing endpoints the superseded record
+  counted and inserted one `dlygate4sd3_1` on `rst_utmi_n`, between the reset
+  synchronizer's output flop (`_52_`) and the three `clk_utmi` flops it
+  releases. No other corner's build has a hold cell, because none had a
+  violation to repair.
+
+**The hold figures above are an ideal-clock measurement, and the tree does not
+enter them.** The gating `klt sta` session reports `clock_mode: ideal` with no
+parasitics annotated, as it did before, which is why five corners' margins are
+unchanged to five decimals: the closure at `ss_n40C_1v60` is the delay cell, not
+the tree. The thinnest margin is still a reset-removal check at every corner —
+`_52_/Q → _20_/RESET_B` (`rst_utmi_n` deasserting into a `clk_utmi` flop) at
+five, 0.015 ns at `ss_100C_1v60`, and a removal check inside `u_rx_cdc` at
+`ss_n40C_1v60` now that the repaired path is no longer the worst. The
+post-layout record's SDF-writing session annotates the nominal corner's SPEF
+and reports hold WNS +0.040 ns there, also under ideal clocks; no
+propagated-clock hold check of this layout is recorded.
+
+**Six corners were timed on six layouts, and one is committed.** Each verdict
+above is on that corner's own rebuild
+([`flow/README.md`](../flow/README.md), "Each corner gets its own full
+rebuild"). The build committed here is the nominal corner's, which has no hold
+cell, and its own cross-corner sweep says it does not close at the slow
+corners: `stages.place_and_route.native_corner_sweep` in the nominal record —
+place-and-route re-timing the committed DEF against every committed liberty
+corner — reads setup −2.389 ns and hold −0.027 ns at `ss_n40C_1v60`, and setup
+−0.642 ns at `ss_100C_1v60`. The same sweep is negative for hold at
+`ss_n40C_1v60` in every build but that corner's own (−0.026 to −0.033 ns), and
+non-negative at all six liberty corners only for the `ss_n40C_1v60` build
+(setup 0.12 to 5.02 ns, hold 0.14 to 0.28 ns). The setup shortfall of the
+nominal build was already in the superseded records; the hold shortfall is
+newly visible, because before #557 place-and-route knew one clock and its
+sweep never timed this path. So the violation is closed where it was
+measured, on the `ss_n40C_1v60` build, and the committed layout is not that
+build: #902.
+
+**Item 5 is still not eligible**, for one measured reason and one structural
+one:
+
+1. **36 endpoints are unconstrained at every corner**: the twenty output
+   ports (each record's truncated 20-name sample) and, read from the as-built
+   netlist, sixteen input-capture flop pins have no arrival or required time,
+   because the ratified spec levies no I/O timing budget and none was invented
+   (decision record 0011 proposes one and is not ratified).
    `constraint_completeness` is therefore `incomplete` everywhere.
-3. The 144 MHz / 30 MHz crossing is **not timed** — the two clocks are in
+2. The 144 MHz / 30 MHz crossing is **not timed** — the two clocks are in
    asynchronous groups, as decision record 0001 (Decision 3) defines them. The
    `sta_cdc` probe times it as if the clocks were synchronous and reports what
-   that assumption is worth: WNS −1.14 to −2.80 ns and TNS −55 to −248 ns
+   that assumption is worth: WNS −0.53 to −2.67 ns and TNS −22 to −240 ns
    across the six corners.
 
-Both clock domains *are* constrained (`unclocked_registers: 0` in the gating
+Both clock domains are constrained (`unclocked_registers: 0` in the gating
 session; the 30 MHz domain alone has ≥ 30 ns of setup slack at every corner).
-Two implementation facts the records disclose rather than fix: `klt
-place-and-route` declared only `clk_144`, so the 30 MHz domain has no
-synthesized clock tree (267 registers on `clk_144`, 43 on `clk_utmi` routed as
-an ordinary net), which is the likely origin of the reset-removal margin; and
-each P&R envelope reports `max_transition` / `max_capacitance` counts (6–393
-/ 1–19) that the standalone STA session does not reproduce.
+One implementation fact the records disclose rather than fix: each P&R
+envelope reports `max_transition` / `max_capacitance` counts (19–405 / 1–20)
+that the standalone STA session does not reproduce.
 
 ## Where the DRC and LVS reports land
 

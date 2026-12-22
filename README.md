@@ -14,8 +14,11 @@ simulation records. The PHY remains unassembled.**
 The full-speed receive and transmit paths (bit sync, NRZI encode/decode,
 (de)stuffing, framing, UTMI CDC) are implemented and verified under cocotb. The
 real `usb_utmi_top` has committed synthesis, place-and-route, physical
-verification and nominal-corner SDF-annotated simulation evidence. The slow
-`ss_n40C_1v60` corner has an open hold violation. The FS line driver,
+verification and nominal-corner SDF-annotated simulation evidence. Each of
+the six committed corners passes setup and hold on its own rebuild, under
+ideal clocks. That is not a closure claim: the committed layout is the
+nominal corner's build, which does not close at the slow corners (#902), and
+the I/O endpoints carry no timing budget. The FS line driver,
 differential and single-ended receivers,
 and trimmed D+ pull-up have schematic-level sky130 simulation evidence, and
 each of those five leaves now has committed GDS with a clean `klt drc` record,
@@ -156,8 +159,9 @@ The PHY remains at the pre-assembly stage.**
 characterization summary: every row of `spec/usb2-phy.md` §6 indexed against
 the evidence records that exist, per PVT corner, with the record id behind
 each entry. The [signoff notes](signoff/README.md) describe the real UTMI
-physical runs across six corners, including the hold violation and the
-unconstrained I/O endpoints that leave digital item 5 uncited.
+physical runs across six corners, including the unconstrained I/O endpoints
+that leave digital item 5 uncited and the per-corner rebuilds behind each
+corner's timing verdict.
 
 ## Repo layout
 

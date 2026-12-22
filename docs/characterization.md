@@ -494,20 +494,28 @@ says, and no more:
   39/40, the one failure the same white-box test. The post-layout record
   [`flow/utmi-top/records/20261222-082935-7ceb48f-tt_025C_1v80.md`](../flow/utmi-top/records/20261222-082935-7ceb48f-tt_025C_1v80.md)
   cites 38/38 on the as-built netlist under the annotated SDF, the full suite
-  minus the same two white-box tests.
+  minus the same two white-box tests. **Update (issue #557):** the netlist is
+  unchanged and the layout is not: place-and-route is now told about
+  `clk_utmi` as well as `clk_144`, so the 30 MHz domain has a clock tree. The
+  superseding post-layout record
+  [`flow/utmi-top/records/20261222-180521-a1712fd-tt_025C_1v80.md`](../flow/utmi-top/records/20261222-180521-a1712fd-tt_025C_1v80.md)
+  again cites 38/38 on the new as-built netlist under its annotated SDF, the
+  full suite minus the same two white-box tests.
 - Stages 2–6 (place and route, STA, extraction, LVS, DRC) were **not run**;
   the record declares each `not_run`. This is not a §6 row result: no spec
   row moves off `NO EVIDENCE` on synthesis alone, and nothing here is cited by
   the signoff manifest (see item 1 in [`signoff/README.md`](../signoff/README.md)).
 
 **Signoff citations of the routed top (#118).** The T1 report cites the routed
-`usb_utmi_top` physical record `20261222-082604-7ceb48f-tt_025C_1v80` for the
+`usb_utmi_top` physical record `20261222-180034-a1712fd-tt_025C_1v80` for the
 digital partition's items 3 (DRC), 4 (LVS) and 11 (power delivery, structural),
 each re-hashed against the committed `layout/usb_utmi_top.*` artifacts by
 `signoff/check.py`. Item 5 (digital) is deliberately uncited: no corner's
 `timing.coverage.item_5_eligible` is true (the I/O ports carry no ratified
-timing budget, klayout-tools#1865, and `ss_n40C_1v60` fails hold, #557). None
-of these citations is a §6 row result.
+timing budget, klayout-tools#1865; since #557 hold passes at all six corners,
+each on its own rebuild, which does not make a corner eligible, and the
+committed nominal build does not close at the slow corners, #902). None of
+these citations is a §6 row result.
 
 For §6-16, the `pullup_en` tests described in §2 exercise digital sequencing.
 The §6 analog evidence table covers the pull-up's static response to
