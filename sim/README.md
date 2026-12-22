@@ -101,13 +101,18 @@ sim/
 ```
 
 `<record-id>` = `<YYYYMMDD>-<HHMMSS>-<short-git-sha>`. A record has the fields
-`Record ID, Status (PASS|FAIL), Claim, Netlist provenance, Corner matrix run,
+`Record ID, Status, Claim, Netlist provenance, Corner matrix run,
 Statistical convention, Result, Links (cites the evidence.json SHA-256),
-Timestamp / author, Supersedes`. A `FAIL` record (backend error, missing or
-failed corners) is valid evidence and is kept. `Status` grades the run as a
-whole, so a `FAIL` record never counts as a pass for its grid. What its run
-measured, if anything, is in the record's body: see "Reading a record that is
-not `PASS`" below.
+Timestamp / author, Supersedes`. `Status` is exactly `PASS` or `FAIL` in the
+records of every bench with a `testbench/tb.json` or `testbench/mc.json`,
+where the lint rejects any other value. `diff-driver-pex` has neither file, so
+its records are outside that check: their ids end in `-static` or `-sq`, and
+`Status` opens with `FAIL`, `ERROR` or `REFUSED`, then says what the run
+returned. Do not select records by matching `PASS|FAIL`. A record that is not
+`PASS` (backend error, missing or failed corners) is valid evidence and is
+kept. `Status` grades the run as a whole, so such a record never counts as a
+pass for its grid. What its run measured, if anything, is in the record's
+body: see "Reading a record that is not `PASS`" below.
 
 **Which record to read.** This file describes the benches; it does not copy
 the outcome of any run. For the records cited against a spec row, read
