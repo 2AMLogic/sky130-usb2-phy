@@ -485,6 +485,15 @@ says, and no more:
   RTL 29/29, gate-level 28/29). The post-layout record
   [`flow/utmi-top/records/20261221-225755-ec5e1dc-tt_025C_1v80.md`](../flow/utmi-top/records/20261221-225755-ec5e1dc-tt_025C_1v80.md)
   cites 27/27 on the as-built netlist under the annotated SDF, the full suite
+  minus the same two white-box tests. **Update (issue #866):** `usb_utmi_top`
+  gains the `rxd` input, the differential receiver's output the receive path
+  recovers the data from (`spec/decision-records/0015`, proposed), and the
+  superseding synthesis record
+  [`flow/utmi-top/records/20261222-081112-7ceb48f-tt_025C_1v80.md`](../flow/utmi-top/records/20261222-081112-7ceb48f-tt_025C_1v80.md)
+  re-synthesized it: 924 cells (312 flip-flops), RTL 40/40 and gate-level
+  39/40, the one failure the same white-box test. The post-layout record
+  [`flow/utmi-top/records/20261222-082935-7ceb48f-tt_025C_1v80.md`](../flow/utmi-top/records/20261222-082935-7ceb48f-tt_025C_1v80.md)
+  cites 38/38 on the as-built netlist under the annotated SDF, the full suite
   minus the same two white-box tests.
 - Stages 2–6 (place and route, STA, extraction, LVS, DRC) were **not run**;
   the record declares each `not_run`. This is not a §6 row result: no spec
@@ -492,7 +501,7 @@ says, and no more:
   the signoff manifest (see item 1 in [`signoff/README.md`](../signoff/README.md)).
 
 **Signoff citations of the routed top (#118).** The T1 report cites the routed
-`usb_utmi_top` physical record `20261221-222119-399ab14-tt_025C_1v80` for the
+`usb_utmi_top` physical record `20261222-082604-7ceb48f-tt_025C_1v80` for the
 digital partition's items 3 (DRC), 4 (LVS) and 11 (power delivery, structural),
 each re-hashed against the committed `layout/usb_utmi_top.*` artifacts by
 `signoff/check.py`. Item 5 (digital) is deliberately uncited: no corner's
