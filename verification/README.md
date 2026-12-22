@@ -75,7 +75,10 @@ throwaway NRZI/stuffing helper.
 - **Layer 2 — DP/DM bus-functional model** (cocotb): `usbfs/transceiver.py`.
   `IdealTransceiver` drives and/or monitors a DP/DM pair at USB FS (12 Mbps)
   bit timing: SOP (SYNC), EOP, inter-packet delay, idle, reset (SE0 hold),
-  and suspend (J hold) sequencing.
+  and suspend (J hold) sequencing. `SplitReceiverTransceiver` drives the
+  three receiver outputs of the pad-side receive interface -- `rxd` and the
+  single-ended pair -- from one `LineState` sequence, with the pair
+  displaced against `rxd` by a `ReceiverSkew` (issue #866).
 - **Layer 3 — packet/traffic builders**: `usbfs/packets.py` (SYNC + PID +
   fields + CRC + EOP construction/parsing for token, data, and handshake
   packets) and `usbfs/scenarios.py` (the named stimulus scenarios and
@@ -243,6 +246,20 @@ unchanged) used only by the offset sweep, which deliberately drives beyond
 the physical USB FS tolerance to find where the design actually breaks —
 see that parameter's docstring.
 
+Since #866 the suite drives `rxd`, the differential receiver's output, as an
+ideal copy of `dp` (`IdealTransceiver(drive_rxd=...)`), which is what a path
+that recovered from `dp` always saw, so the expected values above are
+unchanged. One test drives the single-ended pair displaced against `rxd`
+instead:
+
+- **The pad-side receive interface** (`spec/decision-records/0015`):
+  `test_displaced_single_ended_edges_are_received_and_are_not_se0` drives
+  a transition-every-bit packet with the pair displaced by the measured
+  worst case of `sim/receiver-edge-skew` (11.03 / -5.19 / -2.96 / 13.48 ns)
+  and then held both low for the full 14 ns of USB 2.0 section 7.1.4.1 at
+  every transition; the packet is received byte-exact, `RxActive` forms one
+  interval inside the EOP window, and `BusReset` never asserts.
+
 ## `test_usb_bit_sync.py`: the 4x falling-edge capture schedule (issue #841)
 
 `rtl/usb_bit_sync.v` alone, elaborated with `FALLING_EDGE_CAPTURE = 1`
@@ -262,6 +279,19 @@ and is reported, with `bit_strobe`, for the cycle starting at
 transition and reads expected levels off the driven line at each falling
 edge, never from a DUT internal.
 
+The same bench runs a second time through the sampler's `rxd` path
+(`RECOVER_FROM_RXD = 1`, issue #866), with `rxd` driven as an ideal copy of
+`dp`, so the expected values are the same:
+
+```bash
+klt functional-verification verification/request-usb-bit-sync-rxd.json --format json
+```
+
+It shows the RXD synchronizers work under the falling-edge schedule; that
+the sampler takes the data from `rxd` and not from `dp` is shown on the
+144 MHz path, below. In that build the captured level is `rxd`'s, and
+`bit_is_jk` stays the captured single-ended pair (the last test below).
+
 - **No strobe until a transition** after reset, and none on a line that
   stays idle.
 - **Seven captures on a stable line**, then no more, with the transition
@@ -274,6 +304,17 @@ edge, never from a DUT internal.
 - **EOP reconstruction**: SE0, SE0, J after a J and after a K (K to SE0
   toggles no dp, so the running schedule samples it), and all of J, K, SE0
   and SE1 recovered as `{bit_level, bit_level ^ bit_is_jk}`.
+- **The J/K qualification is the single-ended pair, not `rxd`**
+  (`test_jk_qualification_is_the_single_ended_pair_not_rxd`): SE1 after a K
+  and SE0 after a J (and the two other pairings), driven one cell into a
+  running schedule with `rxd` held at the level of the J or K before it,
+  which is what a differential receiver with hysteresis does where D+ and
+  D- are equal. Every strobe carries `bit_is_jk` equal to the captured
+  `dp ^ dm`, so each equal-state cell reads 0; `rxd` is read back at each
+  capture. Written against the `rxd` build, where the captured level is
+  `rxd`'s and `rxd ^ dm` would have called two of the four cases a data
+  cell; on the `dp` build the invariant is checked alone, since `dp` is
+  the anchor there and two of the transitions re-anchor on it.
 
 ## `test_usb_tx.py`: the FS transmit-path harness (issue #12)
 
@@ -351,14 +392,17 @@ area) for this design.
 `usb_tx_serializer.v` and `usb_rx_path.v` unmodified and adds the TX-side
 30↔144 MHz CDC (`rtl/README.md` has the module table). This is the first
 suite that drives **only the top's own ports**: the 30 MHz UTMI interface on
-one side, the pad-side `dp`/`dm`/`tx_*` on the other, so the CDC and both
-datapaths are exercised together.
+one side, the pad-side `rxd`/`dp`/`dm`/`tx_*` on the other, so the CDC and
+both datapaths are exercised together. `rxd`, the differential receiver's
+output, is driven as an ideal copy of `dp` everywhere except in the
+pad-side receive interface tests below.
 
 ```bash
 klt functional-verification verification/request-usb-utmi_top.json --format json
 ```
 
-What it covers (26 tests, mapping to issue #52's acceptance criteria):
+What it covers (40 tests; issue #52's acceptance criteria, then the
+pad-side receive interface):
 
 - **DP/DM loopback** (`test_loopback_*`): a packet is handed to the UTMI TX
   ports at 30 MHz, transmitted, wired back from `tx_dp`/`tx_dn` into
@@ -394,3 +438,55 @@ fail, not just pass): replacing the toggle-based `TxReady` crossing with a
 plain 2-flop level synchronizer fails the loopback and the one-byte-per-
 acknowledge test; dropping the `TxValid` skew-guard flop, or collapsing a
 control synchronizer to one flop, fails the corresponding depth test.
+
+### The pad-side receive interface (issue #866, `spec/decision-records/0015`)
+
+The receive path takes bit timing and the bit level from `rxd` (USB 2.0
+section 7.1.4.1) and reads the single-ended pair for the J/K qualification
+of each sampled cell, SE0 and EOP, bus reset, suspend and `LineState`. The
+stimulus is `usbfs.transceiver.SplitReceiverTransceiver`: `rxd` switches at
+the differential crossover, the pair switches a `ReceiverSkew` later or
+earlier, and every test reads the driven writes back to prove the
+displacement it asked for was applied. All port-level, so they also run on
+the gate-level and SDF-annotated netlists (`flow/postlayout_verify_utmi_top.py`).
+
+- **The pair alone recovers nothing**
+  (`test_single_ended_pair_alone_recovers_nothing`): with `rxd` held at
+  idle J a full packet on `dp`/`dm` produces no SOP, no byte and no error,
+  while `LineState` reports the driven K and SE0; the same packet with
+  `rxd` beside the pair is received byte-exact.
+- **`rxd`'s level in SE0 is not relied on**
+  (`test_rxd_level_in_se0_is_not_relied_on`): EOP after a J and after a K
+  data cell, with `rxd` held through the SE0 pair, and with it reading K
+  there so that it re-anchors the sampler on entry and on exit.
+- **Displaced edges** (`test_displaced_edges_*`, seven cases): the four
+  corners `docs/bit-sync-budget.md` section 7 names from
+  `sim/receiver-edge-skew` and the per-direction extremes of its 20 ns /
+  2.0 V stimulus, each on a transition-every-bit packet.
+- **Both lines low at a transition is not an EOP**
+  (`test_both_lines_low_at_a_transition_is_not_an_eop`): 14 ns, the
+  TFST of section 7.1.4.1, at every transition.
+- **The tolerated skew** (`test_single_ended_displacement_within_three_cycles_is_received`):
+  each single-ended output one, two and three `clk_144` cycles from `rxd`,
+  in five arrangements of the pair (`SKEW_TOLERANCE_CYCLES = 3`).
+
+## `test_usb_utmi_top_dp_recovery.py`: the negative control of the receive interface (issue #866)
+
+The top built with `RECOVER_FROM_RXD = 0`, the configuration
+`spec/decision-records/0015` retires (bit timing and the bit level from
+the single-ended `dp`). Two tests that pass exactly when it shows what that
+configuration does, so the tests above cannot pass for a reason other than
+their `rxd` input:
+
+- a packet on `dp`/`dm` alone, `rxd` idle, **is** received;
+- the pair at the tolerated skew (three cycles, D+ falling late and rising
+  early, D- early) is **not** received -- at the measured skew this
+  configuration also receives in RTL simulation; the difference there is
+  the margin `docs/bit-sync-budget.md` section 8 derives.
+
+```bash
+klt functional-verification verification/request-usb-utmi_top-dp-recovery.json --format json
+```
+
+Each is paired with a positive control on the zero-displacement packet,
+which that build must receive.

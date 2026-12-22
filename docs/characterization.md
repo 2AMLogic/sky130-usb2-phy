@@ -260,9 +260,15 @@ reasons and the difference matters:
   load appears inside other experiments' testbenches but no record
   evidences this row as written, so the row stays `NO EVIDENCE`.
 
-**The digital side of §6-08, §6-13 and §6-16.** `rtl/usb_utmi_top.v` declares
-ports for §6-08 (`tx_drive_en`, `tx_oe`, `tx_dp`, `tx_dn`), for the digitized
-pad-level inputs behind §6-13 (`dp`, `dm` → `LineState`). Since #859 it also
+**The digital side of §6-08, §6-09, §6-10, §6-13 and §6-16.**
+`rtl/usb_utmi_top.v` declares ports for §6-08 (`tx_drive_en`, `tx_oe`,
+`tx_dp`, `tx_dn`), for the digitized pad-level inputs behind §6-13
+(`dp`, `dm` → `LineState`), and since #866 the input the receive path
+recovers the data from, `rxd`, the differential receiver's output of
+§6-09 / §6-10 (`spec/decision-records/0015`, proposed): the two rows'
+leaf now has its consumer, and the single-ended pair qualifies each cell
+and reports SE0, EOP, reset and suspend
+(`verification/test_usb_utmi_top.py`, section 7). Since #859 it also
 drives `pullup_en` from synchronized `TermSelect`.
 [`verification/request-usb-utmi_top.json`](../verification/request-usb-utmi_top.json)
 runs the cycle-exact `test_pullup_enable_*` tests for reset, attach and suspend

@@ -1,0 +1,25 @@
+{
+  "_comment": "The 4x falling-edge capture schedule of rtl/usb_bit_sync.v with recovery from rxd (RECOVER_FROM_RXD = 1, issue #866): the same bench as request-usb-bit-sync.json, with rxd driven as an ideal copy of dp, so the RXD synchronizers are exercised under the falling-edge schedule the consumer reuses. The 144 MHz path recovers from rxd through request-usb-rx.json and request-usb-utmi_top.json.",
+  "schema": "klt.functional_verification.request/1",
+  "engine": "icarus",
+  "sources": [
+    "../rtl/usb_bit_sync.v"
+  ],
+  "hdl_toplevel": "usb_bit_sync",
+  "testbench": {
+    "module": "test_usb_bit_sync",
+    "testcase": null
+  },
+  "parameters": {
+    "FALLING_EDGE_CAPTURE": 1,
+    "RECOVER_FROM_RXD": 1
+  },
+  "options": {
+    "coverage": false,
+    "timescale": [
+      "1ns",
+      "1ps"
+    ],
+    "random_seed": 1
+  }
+}

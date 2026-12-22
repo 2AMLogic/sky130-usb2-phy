@@ -10,37 +10,69 @@
 // ---------------------------------------------------------------------
 // Block 1 -- input synchronization
 // ---------------------------------------------------------------------
-// `dp`/`dm` arrive from the differential-receiver sibling canary
-// asynchronous to clk_144 (a real chip pin, not a locally-generated
-// signal). A 2-flop synchronizer resolves metastability before any
-// edge-sensitive logic touches them -- standard practice, independent of
-// the CDC discipline table in the decision record above (that table
-// governs the 144<->30 MHz *UTMI-side* boundary only; this is the
-// *pad-level* input synchronizer feeding the 144 MHz domain itself).
+// Three pad-level inputs arrive here, each asynchronous to clk_144 (a real
+// chip pin, not a locally-generated signal): `dp` and `dm`, the single-ended
+// D+ and D- receivers' digitized outputs, and `rxd`, the differential
+// receiver's output (1 for J, `design/README.md`). A 2-flop synchronizer
+// resolves metastability on each before any edge-sensitive logic touches
+// it -- standard practice, independent of the CDC discipline table in the
+// decision record above (that table governs the 144<->30 MHz *UTMI-side*
+// boundary only; this is the *pad-level* input synchronizer feeding the
+// 144 MHz domain itself).
 //
 // This module deliberately does **not** consume a separate `squelch`
 // input. `spec/usb2-phy.md` section 6 assigns SE0/EOP detection to the
 // differential receiver's own single-ended thresholds ("used for SE0/EOP
 // detection"), not to the squelch/envelope detector -- squelch's role in
 // USB PHYs is primarily HS signal-presence detection, out of scope for
-// this FS-only issue. `dp`/`dm` alone (already digitized by the receiver
-// sibling canary) carry everything this recovery logic needs.
+// this FS-only issue.
+//
+// Which input carries the data is `RECOVER_FROM_RXD`
+// (spec/decision-records/0015-pad-side-receive-interface.md, issue #866):
+//
+//   RECOVER_FROM_RXD = 1   Bit timing (every transition that re-anchors
+//                          the phase counter) and the bit level come from
+//                          `rxd`, as USB 2.0 section 7.1.4.1 requires: "A
+//                          differential input receiver must be used to
+//                          accept the USB data signal". The single-ended
+//                          pair keeps what section 6 assigns it, read from
+//                          `dp_sync`/`dm_sync` by the blocks after this
+//                          one: the J/K qualification of each sampled cell
+//                          (`bit_is_jk`), SE0 and EOP, bus reset, suspend
+//                          and `LineState`. This is the Sky130 receive path.
+//
+//   RECOVER_FROM_RXD = 0   (the default) Both come from `dp`, as they did
+//                          before that record. During J/K data signalling
+//                          dp and dm are complementary, so a dp toggle
+//                          marks every J<->K transition -- but a
+//                          single-ended threshold is not the differential
+//                          crossover, so the recovered bit timing then
+//                          moves with the edge direction by the skew the
+//                          receivers measure (`docs/bit-sync-budget.md`,
+//                          sections 7 and 8). The default keeps this module as a
+//                          consumer reuses it; it is built only as the
+//                          negative control of the RXD path.
+//
+// `rxd`'s level while the line is SE0 or SE1 is not defined by the
+// receiver (D+ and D- are equal). Nothing here depends on it: a cell
+// sampled in either state has `bit_is_jk` 0 and is not decoded, and the
+// sampler either re-anchors on an `rxd` toggle at an SE0 edge or free-runs
+// to the same bit centres.
 //
 // ---------------------------------------------------------------------
 // Block 2 -- bit/edge synchronizer (hard resync on every NRZI transition)
 // ---------------------------------------------------------------------
 // A free-running mod-`OVERSAMPLE_RATIO` phase counter tracks position
 // within the current bit cell. Every clk_144 cycle in which the
-// synchronized `dp` line changes value (an NRZI transition -- `dp` alone
-// is sufficient: during J/K data signaling dp and dm are complementary,
-// so a `dp` toggle exactly marks every J<->K transition) the counter is
-// **hard-reset** to the reference position (this is "re-align on every
-// transition" from the issue body, not a filtered/PLL-style tracking
-// loop). Between transitions the counter free-runs at the local 144 MHz
-// rate. `bit_strobe` pulses once per recovered bit period, coincident
-// with `bit_level` sampling the line at `CENTER_PHASE` cycles after the
-// last transition -- nominally the centre of the bit cell
-// (CENTER_PHASE=6 of a 12-cycle bit period).
+// synchronized recovery line -- `rxd` or `dp`, per `RECOVER_FROM_RXD` --
+// changes value (an NRZI transition) the counter is **hard-reset** to the
+// reference position (this is "re-align on every transition" from the
+// issue body, not a filtered/PLL-style tracking loop). Between transitions
+// the counter free-runs at the local 144 MHz rate. `bit_strobe` pulses
+// once per recovered bit period, coincident with `bit_level` sampling the
+// line at `CENTER_PHASE` cycles after the last transition -- nominally
+// the centre of the bit cell (CENTER_PHASE=6 of a 12-cycle bit period).
+// `bit_is_jk` is sampled in the same cycle, from the single-ended pair.
 //
 // Worst-case drift budget: bit stuffing (`rtl/usb_bit_destuffer.v`)
 // guarantees a transition at least every **seven** bit times (six
@@ -53,9 +85,9 @@
 // 7-bit-time (84 oversampling-cycle) gap, not over the whole packet. See
 // `docs/bit-sync-budget.md` for the full numeric derivation (quantization
 // error, host/device frequency-offset contribution over that 7-bit-time
-// window, and the PLL's own 12-UI accumulated-jitter budget from Decision
-// 1 of the decision record above) and the measured first-failing offset
-// from the cocotb sweep.
+// window, the PLL's own 12-UI accumulated-jitter budget from Decision 1 of
+// the decision record above, and the receiver skew of section 7) and the
+// measured first-failing offset from the cocotb sweep.
 //
 // ---------------------------------------------------------------------
 // Opt-in 4x mode (FALLING_EDGE_CAPTURE = 1, issue #841)
@@ -72,8 +104,8 @@
 // R_(k+1):
 //
 //   * A separate two-flop synchronizer clocked on falling edges samples the
-//     pads. Its stage 1 takes the line at F_k and its output carries that
-//     level after F_(k+1).
+//     recovery line. Its stage 1 takes the line at F_k and its output
+//     carries that level after F_(k+1).
 //   * Bit j (j = 0..6) is the line level taken at F_(R0 + 4j + 1), one and
 //     a half cycles into the cell. It is held in the capture register at
 //     F_(R0 + 4j + 3) and reported, with bit_strobe, for the cycle starting
@@ -84,33 +116,41 @@
 //   * bit_level / bit_is_jk keep the default path's encoding, so {dp, dm}
 //     at a strobe is {bit_level, bit_level ^ bit_is_jk}; dp_sync / dm_sync
 //     remain the rising-edge synchronizer's continuously updated output.
+//     With RECOVER_FROM_RXD = 1 the captured level is `rxd`'s, which
+//     equals dp's in J and K and is the receiver's own reading in SE0 and
+//     SE1; `bit_is_jk` is still the captured single-ended pair, `dp ^ dm`,
+//     taken from a D+ capture of its own, so an SE0 or SE1 cell is not
+//     data whatever `rxd` holds there.
 `default_nettype none
 
 module usb_bit_sync #(
     parameter integer OVERSAMPLE_RATIO     = 12,  // Decision 1: 144 MHz / 12 Mbps
     parameter integer CENTER_PHASE         = 6,   // sample point, cycles after an edge
-    parameter integer FALLING_EDGE_CAPTURE = 0    // 1: 4x falling-edge capture schedule
+    parameter integer FALLING_EDGE_CAPTURE = 0,   // 1: 4x falling-edge capture schedule
+    parameter integer RECOVER_FROM_RXD     = 0    // 1: timing and bit level from rxd
 ) (
     input  wire clk_144,
     input  wire rst_144_n,
 
-    // Raw pad-level inputs (differential-receiver sibling canary), async.
+    // Raw pad-level inputs (the receivers' digitized outputs), async:
+    // the single-ended D+/D- pair and the differential receiver's output.
     input  wire dp,
     input  wire dm,
+    input  wire rxd,
 
-    // Synchronized, continuously-updated 144 MHz-domain line levels.
-    // Consumed by usb_linestate.v (LineState[1:0]) and usb_rx_framer.v
-    // (EOP / bus-reset / suspend detection, which need the raw line state
-    // at every bit_strobe or every cycle, not just the decoded bit
-    // stream).
+    // Synchronized, continuously-updated 144 MHz-domain single-ended line
+    // levels. Consumed by usb_linestate.v (LineState[1:0]) and
+    // usb_rx_framer.v (EOP / bus-reset / suspend detection, which need the
+    // raw line state at every bit_strobe or every cycle, not just the
+    // decoded bit stream).
     output wire dp_sync,
     output wire dm_sync,
 
-    // Recovered bit stream: bit_level is the sampled line level -- dp_sync at
-    // the recovered bit-cell centre in the default mode, the falling-edge
-    // capture in 4x mode; bit_strobe pulses for exactly one clk_144 cycle
-    // once per recovered bit period, the same cycle bit_level and
-    // bit_is_jk are valid. usb_nrzi_decoder.v consumes all three.
+    // Recovered bit stream: bit_level is the sampled recovery line -- the
+    // line at the recovered bit-cell centre in the default mode, the
+    // falling-edge capture in 4x mode; bit_strobe pulses for exactly one
+    // clk_144 cycle once per recovered bit period, the same cycle bit_level
+    // and bit_is_jk are valid. usb_nrzi_decoder.v consumes all three.
     //
     // bit_is_jk: true when the sampled cell is a valid differential J or K
     // state (dp_sync != dm_sync) as opposed to SE0 (both 0, EOP/reset
@@ -125,8 +165,8 @@ module usb_bit_sync #(
     output reg  bit_is_jk,
 
     // One-cycle pulse the cycle a transition (candidate bit boundary) is
-    // detected on the synchronized dp line. Diagnostic / available for a
-    // future SOP-search optimization; not required for correct NRZI
+    // detected on the synchronized recovery line. Diagnostic / available
+    // for a future SOP-search optimization; not required for correct NRZI
     // decode (usb_rx_framer.v locks SOP from the destuffed bit stream).
     output wire edge_detect
 );
@@ -151,9 +191,55 @@ module usb_bit_sync #(
         end
     end
 
-    assign dp_sync      = dp_ff2;
-    assign dm_sync      = dm_ff2;
-    assign edge_detect  = dp_ff2 ^ dp_ff2_d;
+    assign dp_sync = dp_ff2;
+    assign dm_sync = dm_ff2;
+
+    // ---- opt-in RXD recovery: the differential receiver's synchronizer ----
+    // rxd_sync / rxd_edge are the rising-edge pair the phase counter and the
+    // centre sample read; fe_rxd_sync is the falling-edge synchronizer's
+    // output the 4x capture reads. The three wires and the rxd_ff* registers
+    // are undriven in the default mode, where the constant selects below
+    // take the dp path and nothing reads them.
+    wire rxd_sync, rxd_edge, fe_rxd_sync;
+    reg rxd_ff1, rxd_ff2, rxd_ff2_d;
+
+    generate
+        if (RECOVER_FROM_RXD != 0) begin : g_recover_from_rxd
+
+            always @(posedge clk_144 or negedge rst_144_n) begin
+                if (!rst_144_n) begin
+                    rxd_ff1   <= 1'b1;  // idle bus level (J: RXD = 1)
+                    rxd_ff2   <= 1'b1;
+                    rxd_ff2_d <= 1'b1;
+                end else begin
+                    rxd_ff1   <= rxd;
+                    rxd_ff2   <= rxd_ff1;
+                    rxd_ff2_d <= rxd_ff2;
+                end
+            end
+
+            assign rxd_sync = rxd_ff2;
+            assign rxd_edge = rxd_ff2 ^ rxd_ff2_d;
+
+            if (FALLING_EDGE_CAPTURE != 0) begin : g_falling_edge_sync
+                reg rxd_f1, rxd_f2;
+
+                always @(negedge clk_144 or negedge rst_144_n) begin
+                    if (!rst_144_n) begin
+                        rxd_f1 <= 1'b1;
+                        rxd_f2 <= 1'b1;
+                    end else begin
+                        rxd_f1 <= rxd;
+                        rxd_f2 <= rxd_f1;
+                    end
+                end
+
+                assign fe_rxd_sync = rxd_f2;
+            end
+        end
+    endgenerate
+
+    assign edge_detect = (RECOVER_FROM_RXD != 0) ? rxd_edge : (dp_ff2 ^ dp_ff2_d);
 
     // ---- block 2: hard-resync phase counter ----
     localparam integer PHASE_W = 4;  // OVERSAMPLE_RATIO <= 16 for this width
@@ -177,10 +263,11 @@ module usb_bit_sync #(
 
     // ---- opt-in 4x mode: falling-edge capture schedule ----
     // fe_sel is high for the cycle whose falling edge loads the capture
-    // register; fe_cap_dp / fe_cap_dm are that register's outputs. All three
-    // are undriven in the default mode, where the constant selects below
-    // take the rising-edge centre sample and nothing reads them.
-    wire fe_sel, fe_cap_dp, fe_cap_dm;
+    // register; fe_cap_dp / fe_cap_dm are that register's outputs and
+    // fe_cap_jk the J/K qualification of the captured cell. All four are
+    // undriven in the default mode, where the constant selects below take
+    // the rising-edge centre sample and nothing reads them.
+    wire fe_sel, fe_cap_dp, fe_cap_dm, fe_cap_jk;
 
     generate
         if (FALLING_EDGE_CAPTURE != 0) begin : g_falling_edge_capture
@@ -208,19 +295,39 @@ module usb_bit_sync #(
             reg cap_dp, cap_dm;
 
             // Loaded from the synchronizer output, which at F_(R0+4j+3) is
-            // the line level taken at F_(R0+4j+1).
+            // the recovery line's level taken at F_(R0+4j+1).
             always @(negedge clk_144 or negedge rst_144_n) begin
                 if (!rst_144_n) begin
                     cap_dp <= 1'b1;
                     cap_dm <= 1'b0;
                 end else if (fe_sel) begin
-                    cap_dp <= dp_f2;
+                    cap_dp <= (RECOVER_FROM_RXD != 0) ? fe_rxd_sync : dp_f2;
                     cap_dm <= dm_f2;
                 end
             end
 
             assign fe_cap_dp = cap_dp;
             assign fe_cap_dm = cap_dm;
+
+            // The J/K qualification of the captured cell is the
+            // single-ended pair at the capture. With cap_dp carrying `rxd`,
+            // whose level in SE0 and SE1 the receiver does not define, D+
+            // is captured beside it rather than read off it.
+            if (RECOVER_FROM_RXD != 0) begin : g_capture_pair
+                reg cap_dp_se;
+
+                always @(negedge clk_144 or negedge rst_144_n) begin
+                    if (!rst_144_n) begin
+                        cap_dp_se <= 1'b1;
+                    end else if (fe_sel) begin
+                        cap_dp_se <= dp_f2;
+                    end
+                end
+
+                assign fe_cap_jk = cap_dp_se ^ cap_dm;
+            end else begin : g_capture_level
+                assign fe_cap_jk = cap_dp ^ cap_dm;
+            end
 
             // Schedule counter, in the rising domain like edge_detect.
             reg       sel;     // the falling edge of this cycle captures
@@ -256,10 +363,13 @@ module usb_bit_sync #(
         end
     endgenerate
 
-    // Default: dp_sync at the bit-cell centre. 4x mode: the falling-edge
-    // capture register, with the strobe the cycle after it is loaded. The
-    // selects are written in place: at the default FALLING_EDGE_CAPTURE they
-    // fold away and leave the default path's netlist as it was.
+    // Default: the recovery line's synchronized level at the bit-cell
+    // centre -- dp_sync, or rxd_sync under RECOVER_FROM_RXD. 4x mode: the
+    // falling-edge capture register, with the strobe the cycle after it is
+    // loaded. bit_is_jk is always the single-ended pair: dp_sync ^ dm_sync,
+    // or in 4x mode the pair captured with the level. The selects are
+    // written in place: at the default parameters they fold away and leave
+    // the default path's netlist as it was.
     always @(posedge clk_144 or negedge rst_144_n) begin
         if (!rst_144_n) begin
             bit_strobe <= 1'b0;
@@ -267,9 +377,9 @@ module usb_bit_sync #(
             bit_is_jk  <= 1'b1;
         end else begin
             bit_strobe <= (FALLING_EDGE_CAPTURE != 0) ? fe_sel    : is_center;
-            bit_level  <= (FALLING_EDGE_CAPTURE != 0) ? fe_cap_dp : dp_sync;
-            bit_is_jk  <= (FALLING_EDGE_CAPTURE != 0) ? (fe_cap_dp ^ fe_cap_dm)
-                                                     : (dp_sync ^ dm_sync);
+            bit_level  <= (FALLING_EDGE_CAPTURE != 0) ? fe_cap_dp
+                          : ((RECOVER_FROM_RXD != 0)   ? rxd_sync  : dp_sync);
+            bit_is_jk  <= (FALLING_EDGE_CAPTURE != 0) ? fe_cap_jk : (dp_sync ^ dm_sync);
         end
     end
 

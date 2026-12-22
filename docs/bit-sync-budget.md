@@ -15,8 +15,11 @@ margin, and how that margin compares to the PLL jitter figure in
 bit/edge synchronizer: a free-running mod-12 phase counter tracks position
 within the current bit cell (`OVERSAMPLE_RATIO = 12`, matching 144 MHz / 12
 Mbps); every clk_144 cycle in which a synchronized NRZI transition is
-detected on `dp`, the counter is reset unconditionally to the reference
-position (phase 0). Between transitions the counter free-runs at the local
+detected on the recovery line, the counter is reset unconditionally to the
+reference position (phase 0). The recovery line is `rxd`, the differential
+receiver's output, since #866 (`spec/decision-records/0015`; section 8
+below); it was `dp` before, and the measurements of §4 below were taken
+through `dp`. Between transitions the counter free-runs at the local
 144 MHz rate, and `bit_strobe`/`bit_level` sample the line at
 `CENTER_PHASE = 6` — the exact centre of the recovered 12-cycle bit cell.
 
@@ -276,8 +279,8 @@ stimulus:
   `off_dp` 6.66 / -2.80, `off_dm` -4.22 / 8.07, both high 10.87 / 10.87; both
   low 0 for every stimulus.
 
-What this means for the digital side, stated as measured fact and left to
-#866 to act on:
+What this means for the digital side, stated as measured fact and acted on
+in section 8 (#866):
 
 1. During an ordinary J <-> K transition the two single-ended outputs overlap
    **high** (SE1) for 0.9 to 16.4 ns in ten of the twelve stimuli at every
@@ -294,6 +297,106 @@ What this means for the digital side, stated as measured fact and left to
    3.0 V corner.
 3. These numbers end at the 3.3 V receiver outputs with 50 fF; the level
    shifter and interconnect are separate terms and are not in them.
+
+## 8. What the receive path tolerates of that skew (#866)
+
+**Status: derived from the RTL, the tolerance measured at the RTL by
+committed tests, 2026-12-22**, by `verification/test_usb_utmi_top.py`
+(section 7 of that bench) and `verification/test_usb_rx.py` through `klt
+functional-verification` (klt 0.10.0: Icarus Verilog 13.0, cocotb 2.1.0);
+the RTL's own bounds in the table below were swept once, as the table says.
+The gate-level and SDF-annotated runs of the same tests at the nominal
+corner are in the post-layout record the re-mint of #866 cites.
+
+**The decision** (`spec/decision-records/0015`, proposed): bit timing and
+the bit level come from `rxd`, the differential receiver's output, as USB
+2.0 section 7.1.4.1 requires; the single-ended pair is read for the J/K
+qualification of each sampled cell, SE0 and EOP, bus reset, suspend and
+`LineState`. The sampler itself is unchanged (§1): the same 12x
+oversampling, the same hard resync on every transition, the same
+`CENTER_PHASE = 6`.
+
+**The sampler's timing, in clk_144 cycles.** For a transition on the
+recovery line at pad time `a`: the first synchronizer stage captures it at
+the first edge after `a`; `edge_detect` resets the phase counter two edges
+later; the sample is the level the first stage takes at phase
+`CENTER_PHASE = 6`, which is 6 or 7 edges after `a`; the strobe that
+presents it is two edges later still. One cycle of `a`'s placement is
+quantization and cannot be removed.
+
+**Three necessary conditions on every sampled cell**, with the next
+transition `a'` and the previous one `a"`. (ii) and (iii) are the bounds at
+which the RTL simulation of a zero-jitter clock first fails, each for the
+arrangement of the pair that isolates it, so each is the RTL's own:
+sweeping the offset with the section 7 bench of
+`verification/test_usb_utmi_top.py`, resetting the DUT between stimuli
+(2026-12-22, a one-off sweep, not a committed test), one output late with
+the other on time is received through 6 cycles and lost from 7, and the
+pair leading as a whole is received through 5 and lost from 6. In the other
+arrangements the two conditions add and the loss comes sooner: the falling
+output late and the rising one early is lost from 5 cycles, the reverse
+from 6. A pair that lags as a whole was still received at 9 cycles, because
+an unsettled pair that is still complementary qualifies and the level comes
+from `rxd`; (ii) bites when the lagging output leaves the other one reading
+an equal state at the sample. (i) is read off the sampler's timing and was
+not swept: it is a property of the recovery line, not of the pair.
+
+| | Condition | Bound | With `rxd` as the recovery line |
+|---|---|---|---|
+| (i) | the line is still in this cell at the sample | `a' - a > 7` | one bit is 12 cycles: **5 cycles = 34.7 ns** to spare, before the drift of §3 and the jitter of §5 |
+| (ii) | the single-ended pair has settled (J or K) by the sample | each output switches at most **6 cycles = 41.7 ns** after `a` | the latest measured switch is 13.48 ns, 1.9 cycles: 4.1 cycles inside |
+| (iii) | the pair still held the previous cell at the previous sample, 6 or 7 cycles after `a"` | with transitions every bit, each output switches no more than **5 cycles = 34.7 ns** before `a` | the earliest measured switch is 6.40 ns, 0.9 cycles: 4.1 cycles inside |
+
+**The tolerance recorded**: each single-ended output within three cycles
+(20.8 ns) of `rxd`'s edge, either way. That leaves three cycles in hand
+against (ii) and two against (iii) for what the RTL simulation does not
+model -- clock jitter, metastability resolution in the first stage,
+clock-tree delay -- and it covers every measured offset (1.9 cycles late,
+0.9 early) and the 14 ns of section 7.1.4.1 (2.0 cycles). It is a design
+target, pinned by `test_single_ended_displacement_within_three_cycles_is_received`
+at one, two and three cycles in five arrangements of the pair (late, early,
+each output falling late and rising early, the reverse, and two receivers
+that disagree); the constant is `SKEW_TOLERANCE_CYCLES`.
+
+**Both lines low or both high across a transition** is covered by (ii)
+and (iii) and by what reads the pair. The indication lasts until the later
+output switches (16.44 ns measured, 14 ns allowed by TFST for both-low),
+which (ii) requires to be before the sample; and it can never be an EOP or
+a reset, because EOP needs two SE0 samples and a J sample, samples are at
+least 6 cycles (41.7 ns) apart, and a bus reset needs 2.5 us. Driven with
+both lines low for the full 14 ns at every transition, the packet is
+received with one `RxActive` interval, no `RxError` and no `BusReset`
+(`test_both_lines_low_at_a_transition_is_not_an_eop`,
+`test_displaced_single_ended_edges_are_received_and_are_not_se0` in
+`test_usb_rx.py`). `rxd`'s level while the line is SE0 is not defined by
+the receiver and is not relied on: EOP is recognised with `rxd` held, and
+with it reading K so that it re-anchors the sampler on entry and on exit
+(`test_rxd_level_in_se0_is_not_relied_on`).
+
+**Measured cases as stimulus**: the four corners §7 names and the
+per-direction extremes of the 20 ns / 2.0 V stimulus, each driving a
+transition-every-bit packet (`test_displaced_edges_*`), with the driven
+writes read back in every test to prove the displacement was applied.
+
+**What recovery from `rxd` buys over recovery from `dp`.** With `dp` as
+the recovery line, `a` is D+'s own threshold crossing, displaced from the
+differential crossover by `d`, positive for a falling edge and negative for
+a rising one when the threshold is below the crossover. Condition (i)
+becomes `12 + d' - d > 7`: the *difference* between a falling and a rising
+edge's displacement comes out of the 5-cycle margin. At the measured worst
+pair (+11.03 ns falling, -4.30 ns rising, 20 ns edges, 2.0 V crossover)
+that is 15.3 of the 34.7 ns; at three cycles each way it is 41.7 ns, the
+margin is gone, and the packet is lost. At the measured skew a `dp` path
+still receives in RTL simulation -- the difference there is margin, not a
+byte error. The negative control
+(`verification/request-usb-utmi_top-dp-recovery.json`, which builds the top
+with `RECOVER_FROM_RXD = 0`) pins both facts: it receives the packet on
+`dp`/`dm` alone, and it loses it at the three-cycle tolerance.
+
+**Not in these numbers**: the level shifters and interconnect between the
+3.3 V receiver outputs and the 1.8 V core inputs; device mismatch of the
+receivers; the clock jitter and frequency offset, which are §3's and §5's
+terms and sit on top of (i) as before.
 
 ## What this does and does not prove
 
