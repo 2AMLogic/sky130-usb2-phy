@@ -138,19 +138,13 @@ def pinned_open_pdks_commit() -> str:
 
 
 def resolve_pdk_root(env: dict[str, str]) -> str | None:
-    """Resolve the PDK root klt will actually use, pin it into the env, and check its revision.
+    """Resolve the PDK root, pin it into the env, and check its revision.
 
-    An explicit `$PDK_ROOT` wins; otherwise `~/.ciel` is preferred when it holds the PDK, and only
-    then is `klt pdk find` asked. The resolved tree's open_pdks revision (its `SOURCES` file) must
-    equal the pin in sim/corners.json; a mismatch raises `StageError` naming both revisions rather
-    than silently running under whichever tree was found first.
-
-    Workaround for klayout-tools#1868: `klt place-and-route` can resolve a PDK
-    through its own search order with `$PDK_ROOT` unset, but
-    the documented container wrapper for `openroad` only bind-mounts
-    `$PDK_ROOT`. The stage then dies on an opaque `cannot read file <liberty>`
-    from inside the container. Asking for the root and exporting it makes the
-    two agree. Remove the klt fallback once #1868 is fixed.
+    An explicit `$PDK_ROOT` wins; otherwise `~/.ciel` is used when it holds the PDK, and exported
+    as `PDK_ROOT`. Nothing else is searched: with the PDK in neither place this returns `None`.
+    The resolved tree's open_pdks revision (its `SOURCES` file) must equal the pin in
+    sim/corners.json; a mismatch raises `StageError` naming both revisions rather than silently
+    running under a stale tree.
     """
     pdk = env.get("PDK") or "sky130A"
     root = env.get("PDK_ROOT")
@@ -158,20 +152,8 @@ def resolve_pdk_root(env: dict[str, str]) -> str | None:
         ciel = Path("~/.ciel").expanduser()
         if (ciel / pdk).is_dir():
             root = str(ciel)
-        elif shutil.which("klt") is not None:
-            cmd = ["klt", "pdk", "find", "--format", "json"]
-            if env.get("PDK"):
-                cmd = ["klt", "pdk", "find", "--pdk", env["PDK"], "--format", "json"]
-            result = subprocess.run(cmd, capture_output=True, text=True, env=env)
-            if result.returncode == 0:
-                try:
-                    root = json.loads(result.stdout).get("root")
-                except json.JSONDecodeError:
-                    root = None
-        if root:
             env["PDK_ROOT"] = root
             log(f"  PDK_ROOT was unset; pinned to the resolved root: {root}")
-            log("    (workaround for klayout-tools#1868 -- see flow/README.md)")
     if not root:
         return None
     # The shared revision check (sim/harness/pdk_pin.py): refuses a tree not at the sim pin,
@@ -1177,8 +1159,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if pdk_root is None:
         print(
-            "run_flow: could not resolve a PDK root (not under ~/.ciel and klt pdk find failed). "
-            "Set PDK_ROOT explicitly -- see docs/environment-setup.md",
+            "run_flow: could not resolve a PDK root (PDK_ROOT is unset and ~/.ciel does not hold "
+            "the PDK). Set PDK_ROOT explicitly -- see docs/environment-setup.md",
             file=sys.stderr,
         )
         return 2
