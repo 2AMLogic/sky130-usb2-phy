@@ -737,7 +737,12 @@ the routed DEF and the two LVS netlists as they appear (`run_flow.chain_par`
 / `chain_sta` / `chain_lvs`, the chained-path half of the resolvers above).
 So the clocks `klt sta` is handed are the ones the gate accepted, even if a
 template is edited while place-and-route runs; and a template the gate
-refuses stops the corner before any stage, with no request written.
+refuses stops the corner before any stage, with no request written. Before staging
+the nominal layout, the publisher reads each selected corner's saved
+`request-sta.json`. A malformed file or a JSON value other than an object
+stops publication with exit code 2. The publisher archives the checked bytes
+and quotes their `constraints` in `stages.sta.constraints` (issue #932).
+A missing request leaves that field `null`.
 
 ### Physical records (`record_kind: "physical"`)
 
