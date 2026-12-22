@@ -131,8 +131,9 @@ Runner skew: this record's provenance line shows the client (klt 0.7.0), but
 the fleet runner that executed it was klt 0.5.0 (`report.json`
 `runner_compatibility: mismatch`, requested with the version check in `warn`
 mode); all 45 corners still returned finite `.meas` values in the raw ngspice
-logs, and a re-run is due once the runner image is updated (tracked at
-`2AMLogic/klayout-tools` #2851, #2948, #2917; see `sim/README.md` Known limits).
+logs. The re-run is record `20261020-172719-ca4a45a`, which supersedes this one
+on fleet runner klt 0.7.0 with `runner_compatibility: match` (the skew's
+history is in `sim/README.md` Known limits).
 
 Single-corner debug probes run locally before the grid (unrecorded
 observations, no evidence file; do not cite as measured evidence; tail

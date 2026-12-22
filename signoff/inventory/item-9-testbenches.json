@@ -349,7 +349,7 @@
       "id": "diff-receiver-sensitivity",
       "partition": "analog",
       "engine": "ngspice via klt sim (45-point PVT grid, batch fleet)",
-      "cold_start": "python3 sim/run_corners.py diff-receiver-sensitivity --klt-runner-version-check warn",
+      "cold_start": "python3 sim/run_corners.py diff-receiver-sensitivity",
       "cold_start_doc": "sim/README.md",
       "members": [
         {
@@ -368,7 +368,7 @@
       "id": "dplus-pullup-tolerance",
       "partition": "analog",
       "engine": "ngspice via klt sim (45-point PVT grid, batch fleet)",
-      "cold_start": "python3 sim/run_corners.py dplus-pullup-tolerance --klt-runner-version-check warn",
+      "cold_start": "python3 sim/run_corners.py dplus-pullup-tolerance",
       "cold_start_doc": "sim/README.md",
       "members": [
         {
@@ -387,7 +387,7 @@
       "id": "dplus-pullup-load-14k25",
       "partition": "analog",
       "engine": "ngspice via klt sim (45-point PVT grid, batch fleet)",
-      "cold_start": "python3 sim/run_corners.py dplus-pullup-load-14k25 --klt-runner-version-check warn",
+      "cold_start": "python3 sim/run_corners.py dplus-pullup-load-14k25",
       "cold_start_doc": "sim/README.md",
       "members": [
         {
@@ -406,7 +406,7 @@
       "id": "dplus-pullup-load-15k75",
       "partition": "analog",
       "engine": "ngspice via klt sim (45-point PVT grid, batch fleet)",
-      "cold_start": "python3 sim/run_corners.py dplus-pullup-load-15k75 --klt-runner-version-check warn",
+      "cold_start": "python3 sim/run_corners.py dplus-pullup-load-15k75",
       "cold_start_doc": "sim/README.md",
       "members": [
         {
@@ -425,7 +425,7 @@
       "id": "dplus-pullup-load-24k80",
       "partition": "analog",
       "engine": "ngspice via klt sim (45-point PVT grid, batch fleet)",
-      "cold_start": "python3 sim/run_corners.py dplus-pullup-load-24k80 --klt-runner-version-check warn",
+      "cold_start": "python3 sim/run_corners.py dplus-pullup-load-24k80",
       "cold_start_doc": "sim/README.md",
       "members": [
         {
@@ -444,7 +444,7 @@
       "id": "driver-signal-quality",
       "partition": "analog",
       "engine": "ngspice via klt sim (45-point PVT grid, batch fleet)",
-      "cold_start": "python3 sim/run_corners.py driver-signal-quality --klt-runner-version-check warn",
+      "cold_start": "python3 sim/run_corners.py driver-signal-quality",
       "cold_start_doc": "sim/README.md",
       "members": [
         {
@@ -463,7 +463,7 @@
       "id": "driver-static",
       "partition": "analog",
       "engine": "ngspice via klt sim (45-point PVT grid, batch fleet)",
-      "cold_start": "python3 sim/run_corners.py driver-static --klt-runner-version-check warn",
+      "cold_start": "python3 sim/run_corners.py driver-static",
       "cold_start_doc": "sim/README.md",
       "members": [
         {
@@ -482,7 +482,7 @@
       "id": "se-receiver-dm-thresholds",
       "partition": "analog",
       "engine": "ngspice via klt sim (45-point PVT grid, batch fleet)",
-      "cold_start": "python3 sim/run_corners.py se-receiver-dm-thresholds --klt-runner-version-check warn",
+      "cold_start": "python3 sim/run_corners.py se-receiver-dm-thresholds",
       "cold_start_doc": "sim/README.md",
       "members": [
         {
@@ -501,7 +501,7 @@
       "id": "se-receiver-dp-thresholds",
       "partition": "analog",
       "engine": "ngspice via klt sim (45-point PVT grid, batch fleet)",
-      "cold_start": "python3 sim/run_corners.py se-receiver-dp-thresholds --klt-runner-version-check warn",
+      "cold_start": "python3 sim/run_corners.py se-receiver-dp-thresholds",
       "cold_start_doc": "sim/README.md",
       "members": [
         {
@@ -592,7 +592,7 @@
       "id": "receiver-edge-skew",
       "partition": "analog",
       "engine": "ngspice via klt sim (45-point PVT grid, batch fleet)",
-      "cold_start": "python3 sim/run_corners.py receiver-edge-skew --klt-runner-version-check warn",
+      "cold_start": "python3 sim/run_corners.py receiver-edge-skew",
       "cold_start_doc": "sim/README.md",
       "members": [
         {
@@ -611,7 +611,7 @@
       "id": "smoke-inverter",
       "partition": "analog",
       "engine": "ngspice via klt sim (45-point PVT grid, batch fleet)",
-      "cold_start": "python3 sim/run_corners.py smoke-inverter --klt-runner-version-check warn",
+      "cold_start": "python3 sim/run_corners.py smoke-inverter",
       "cold_start_doc": "sim/README.md",
       "members": [
         {
