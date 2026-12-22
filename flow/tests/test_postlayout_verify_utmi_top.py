@@ -18,6 +18,9 @@ import postlayout_verify_utmi_top as pv  # noqa: E402
 
 REAL_ENVELOPES = FLOW_DIR / "utmi-top" / "artifacts"
 COMMITTED = sorted(REAL_ENVELOPES.glob("*/functional-verification-full-suite-report.json"))
+STANDING = run_flow.read_record_meta(
+    FLOW_DIR / "utmi-top" / "records" / f"{COMMITTED[-1].parent.name}.md"
+)["stages"]
 
 
 def committed_full_suite() -> dict:
@@ -170,11 +173,9 @@ def test_clock_domain_coverage_counts_both_domains_from_the_committed_netlist():
         f'(CELL (CELLTYPE "x") (INSTANCE {name})))' for name, _c, _p in pv.parse_netlist_instances(NETLIST)
     )
     coverage = pv.clock_domain_coverage(NETLIST, sdf)
-    assert coverage["registers"] == 312
-    assert coverage["clock_domains"] == {
-        "clk_144": {"registers": 269, "annotated_registers": 269},
-        "clk_utmi": {"registers": 43, "annotated_registers": 43},
-    }
+    stated = STANDING["functional_verification"]["clock_domain_coverage"]
+    assert coverage["registers"] == stated["registers"]
+    assert coverage["clock_domains"] == stated["clock_domains"]
     assert coverage["annotated_instances"] == coverage["instances"]
     assert coverage["unannotated_instances"] == []
     assert coverage["sdf_cells"] == coverage["instances"]
@@ -214,9 +215,11 @@ def test_sdf_instance_names_are_read_in_netlist_spelling():
 def test_extract_warnings_are_classified_by_mechanism():
     envelope = json.loads((COMMITTED[-1].parent / "extract-parasitics-report.json").read_text())
     counts = pv.classify_extract_warnings(envelope["warnings"])
-    assert sum(counts.values()) == len(envelope["warnings"]) == 66
+    assert sum(counts.values()) == len(envelope["warnings"])
     assert "other" not in counts
-    assert counts["abstract_cell_without_substrate_tie_label"] == 61
+    assert {"count": len(envelope["warnings"]), "categories": counts} == (
+        STANDING["parasitics_extract"]["warnings"]
+    )
     assert set(counts) == {
         "abstract_cell_pins_tied_on_one_net", "abstract_cell_without_substrate_tie_label",
         "dead_metal", "def_pins_kept_internal", "layers_outside_deck",
@@ -329,7 +332,8 @@ def test_run_stages_runs_extract_sta_then_both_suites(tmp_path, pdk_env):
     assert sorted(cited_request["testbench"]["testcase"]) == sorted(summary["classification"]["selected"])
     assert cited_request["options"]["sdf"]["file"] == str(work_sdf)
     assert cited_request["sources"][2] == str(work / "usb_utmi_top.asbuilt.v")
-    assert summary["clock_domain_coverage"]["registers"] == 312
+    stated = STANDING["functional_verification"]["clock_domain_coverage"]
+    assert summary["clock_domain_coverage"]["registers"] == stated["registers"]
     assert summary["paths"]["sdf"] == str(work_sdf)
     assert json.loads((work / "summary.json").read_text())["classification"]["selected"] == (
         summary["classification"]["selected"]
