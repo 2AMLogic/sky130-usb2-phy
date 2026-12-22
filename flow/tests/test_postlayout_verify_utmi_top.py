@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -197,7 +198,10 @@ def test_clock_domain_coverage_lists_what_the_sdf_does_not_name():
 
 
 def test_clock_domain_coverage_refuses_to_guess_an_undriven_clock():
-    broken = NETLIST.replace(".CLK(clk_utmi)", ".CLK(nowhere_net)")
+    # Both domains reach their registers through a clock tree, so no CLK pin names a clock
+    # port; any one register on a net nothing drives is the case to refuse.
+    broken, edits = re.subn(r"\.CLK\([^)]+\)", ".CLK(nowhere_net)", NETLIST, count=1)
+    assert edits == 1
     with pytest.raises(pv.StageError, match="clock net"):
         pv.clock_domain_coverage(broken, "")
 
@@ -210,9 +214,9 @@ def test_sdf_instance_names_are_read_in_netlist_spelling():
 def test_extract_warnings_are_classified_by_mechanism():
     envelope = json.loads((COMMITTED[-1].parent / "extract-parasitics-report.json").read_text())
     counts = pv.classify_extract_warnings(envelope["warnings"])
-    assert sum(counts.values()) == len(envelope["warnings"]) == 67
+    assert sum(counts.values()) == len(envelope["warnings"]) == 66
     assert "other" not in counts
-    assert counts["abstract_cell_without_substrate_tie_label"] == 62
+    assert counts["abstract_cell_without_substrate_tie_label"] == 61
     assert set(counts) == {
         "abstract_cell_pins_tied_on_one_net", "abstract_cell_without_substrate_tie_label",
         "dead_metal", "def_pins_kept_internal", "layers_outside_deck",

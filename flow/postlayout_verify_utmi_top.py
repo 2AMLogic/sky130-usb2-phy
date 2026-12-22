@@ -233,10 +233,11 @@ CDC_DISCLOSURE_NOTE = (
     "crossing's functional behaviour IS exercised: every loopback, TX-only "
     "and RX-only test drives bytes through both domains and the Gray-coded "
     "FIFO under annotated delays. (4) One corner only: the annotated delays "
-    "are tt_025C_1v80, so no PVT extremum is simulated. (5) The 30 MHz domain "
-    "has no synthesized clock tree (`klt place-and-route` declared clk_144 "
-    "only, see the physical record); its clock net is routed as an ordinary "
-    "net and annotated as it lies."
+    "are tt_025C_1v80, so no PVT extremum is simulated. (5) Both domains "
+    "have a synthesized clock tree (`klt place-and-route` is given clk_144 "
+    "and clk_utmi, see the physical record's clock_roots); the delays "
+    "annotated on each tree are this one corner's, and the simulation checks "
+    "no skew or insertion limit on either."
 )
 
 TOOL_GAPS = [

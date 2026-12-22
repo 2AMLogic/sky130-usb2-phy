@@ -2417,7 +2417,7 @@ def test_utmi_top_experiment_requires_its_request(synth_sandbox: Path):
 
 
 # --------------------------------------------------------------------------
-# The real top's P&R clock declaration (issue #863)
+# The real top's P&R clock declaration (issues #863 and #557)
 # --------------------------------------------------------------------------
 PAR_TOP_REQUEST = "request-par-usb_utmi_top.json"
 GATING_STA_REQUEST = "request-sta-usb_utmi_top.json"
@@ -2467,17 +2467,44 @@ def lint_par_top_clocks(sandbox: Path, **clock_fields) -> tuple[int, list[str]]:
     return par_top_findings(sandbox)
 
 
-def test_committed_par_top_request_declares_its_clocks_exactly_once(synth_sandbox: Path):
-    """Whichever form the committed template carries, the lint accepts it as is."""
+def test_committed_par_top_request_declares_both_clock_domains(synth_sandbox: Path):
+    """The committed template is the list form, and the lint accepts it as is (issue #557)."""
+    constraints = json.loads((synth_sandbox / PAR_TOP_REQUEST).read_text(encoding="utf-8"))[
+        "constraints"
+    ]
+    assert constraints == gating_sta_clocks(synth_sandbox)
+    assert [clock["port"] for clock in constraints["clocks"]] == ["clk_144", "clk_utmi"]
+
     code, messages = par_top_findings(synth_sandbox)
     assert code == 0, messages
     assert not messages
 
 
-def test_par_top_request_in_the_scalar_form_passes(synth_sandbox: Path):
+def assert_refused_as_one_clock(messages: list[str], *carried: str) -> None:
+    """One finding: the scalar form, the fields carried, and the form to use instead."""
+    assert len(messages) == 1, messages
+    assert "scalar form" in messages[0]
+    for key in carried:
+        assert f"`constraints.{key}`" in messages[0]
+    for key in ("clocks", "clock_groups"):
+        assert f"`constraints.{key}`" in messages[0]
+    assert GATING_STA_REQUEST in messages[0]
+
+
+def test_par_top_request_in_the_scalar_form_fails(synth_sandbox: Path):
+    """A one-clock request cannot come back: `clk_utmi` would get no clock tree (issue #557)."""
     code, messages = lint_par_top_clocks(synth_sandbox, **SCALAR_CLOCK_PAIR)
-    assert code == 0, messages
-    assert not messages
+    assert code == 1
+    assert_refused_as_one_clock(messages, "clock_port", "clock_period_ns")
+
+
+def test_par_top_request_in_the_scalar_form_fails_whichever_clock_it_names(synth_sandbox: Path):
+    """The form is what leaves a domain without a tree, not which domain it names."""
+    code, messages = lint_par_top_clocks(
+        synth_sandbox, clock_port="clk_utmi", clock_period_ns=33.333
+    )
+    assert code == 1
+    assert_refused_as_one_clock(messages, "clock_port", "clock_period_ns")
 
 
 def test_par_top_request_in_the_gating_sta_templates_list_form_passes(synth_sandbox: Path):
@@ -2540,21 +2567,18 @@ def test_par_top_request_without_a_constraints_block_fails(synth_sandbox: Path):
     assert "declares no clock" in messages[0]
 
 
-@pytest.mark.parametrize(
-    "present, absent", [("clock_port", "clock_period_ns"), ("clock_period_ns", "clock_port")]
-)
-def test_par_top_request_with_half_the_scalar_pair_fails(
-    synth_sandbox: Path, present: str, absent: str
-):
+@pytest.mark.parametrize("present", ["clock_port", "clock_period_ns"])
+def test_par_top_request_with_half_the_scalar_pair_fails(synth_sandbox: Path, present: str):
+    """Half a scalar pair is refused as the scalar form, once, not completed field by field."""
     code, messages = lint_par_top_clocks(synth_sandbox, **{present: SCALAR_CLOCK_PAIR[present]})
     assert code == 1
-    assert messages == [f"{PAR_TOP_REQUEST}: missing required field `constraints.{absent}`"]
+    assert_refused_as_one_clock(messages, present)
 
 
 def test_par_top_request_with_an_empty_scalar_clock_fails(synth_sandbox: Path):
     code, messages = lint_par_top_clocks(synth_sandbox, clock_port=" ", clock_period_ns=6.944)
     assert code == 1
-    assert messages == [f"{PAR_TOP_REQUEST}: field `constraints.clock_port` is empty"]
+    assert_refused_as_one_clock(messages, "clock_port", "clock_period_ns")
 
 
 def test_par_top_list_form_that_omits_clk_utmi_fails(synth_sandbox: Path):
@@ -2667,13 +2691,15 @@ def test_par_top_list_form_with_no_gating_sta_declaration_to_match_fails(
         assert any(field in m and GATING_STA_REQUEST in m for m in messages), messages
 
 
-def test_par_top_scalar_form_does_not_depend_on_the_gating_sta_template(synth_sandbox: Path):
+def test_par_top_scalar_form_is_refused_without_reading_the_gating_sta_template(
+    synth_sandbox: Path,
+):
     """Only the list form is compared; a broken STA template is its own finding."""
     (synth_sandbox / GATING_STA_REQUEST).write_text("{not json", encoding="utf-8")
 
     code, messages = lint_par_top_clocks(synth_sandbox, **SCALAR_CLOCK_PAIR)
     assert code == 1
-    assert not messages
+    assert_refused_as_one_clock(messages, "clock_port", "clock_period_ns")
 
 
 def test_par_top_request_keeps_every_inherited_field_but_the_clock_pair():
@@ -2687,18 +2713,20 @@ def test_par_top_request_keeps_every_inherited_field_but_the_clock_pair():
     assert {"power.power_net", "power.ground_net", "power.straps"} <= set(top)
 
 
-@pytest.mark.parametrize("form", ["scalar", "list"])
-def test_par_top_request_must_still_declare_a_power_block(synth_sandbox: Path, form: str):
-    clocks = SCALAR_CLOCK_PAIR if form == "scalar" else gating_sta_clocks(synth_sandbox)
+def test_par_top_request_must_still_declare_a_power_block(synth_sandbox: Path):
+    clocks = gating_sta_clocks(synth_sandbox)
     rewrite_request(synth_sandbox, PAR_TOP_REQUEST, lambda doc: doc.pop("power"))
 
     code, messages = lint_par_top_clocks(synth_sandbox, **clocks)
     assert code == 1
-    assert any("`power.straps`" in m for m in messages), messages
+    assert [m for m in messages if "`power." in m] == [
+        f"{PAR_TOP_REQUEST}: missing required field `power.{field}`"
+        for field in ("power_net", "ground_net", "straps")
+    ]
 
 
 def test_stub_par_request_is_still_held_to_the_scalar_pair(synth_sandbox: Path):
-    """The alternative is the real top's alone: the stub has one clock domain."""
+    """The list form is the real top's alone: the stub has one clock domain."""
     clocks = gating_sta_clocks(synth_sandbox)
 
     def to_list_form(doc: dict) -> None:
