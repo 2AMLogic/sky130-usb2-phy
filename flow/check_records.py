@@ -555,9 +555,9 @@ EXPERIMENT_REQUEST_REQUIREMENTS: dict[str, dict[str, tuple[str, ...]]] = {
             if not name.startswith(("request-synth-", "request-sta-"))
         },
         # The P&R template keeps every inherited field but the stub's scalar
-        # clock pair (issue #863). On a design with two clock domains the
-        # clock declaration takes one of two forms, so it is judged by
-        # `REQUEST_CLOCK_REFERENCES`'s rule below and not by this field list.
+        # clock pair (issue #863). A design with two clock domains declares
+        # them as a list, which is judged by `REQUEST_CLOCK_REFERENCES`'s
+        # rule below and not by this field list.
         "request-par-usb_utmi_top.json": tuple(
             field
             for field in REQUEST_REQUIREMENTS["request-par-utmi_stub.json"]
@@ -620,15 +620,14 @@ EXPERIMENT_REQUEST_REQUIREMENTS: dict[str, dict[str, tuple[str, ...]]] = {
     },
 }
 
-# Requests that must declare their clocks exactly once, in either form, each
-# mapped to the template its list form must equal (issue #863). The real
-# top's P&R template may carry the scalar pair, which routes the 30 MHz
-# domain as an ordinary net, or the gating STA template's own `clocks` and
-# `clock_groups`, so place-and-route and timing analysis cannot declare
-# different domains. The scalar alternative is here only so the committed
-# one-clock template stays clean until issue #557 re-runs the flow on the
-# list form; it is to be removed in that change, so a one-clock request
-# cannot come back.
+# Requests that must declare their clocks in the list form, each mapped to the
+# template that list must equal (issue #863). The real top's P&R template
+# carries the gating STA template's own `clocks` and `clock_groups`, so
+# place-and-route and timing analysis cannot declare different domains. The
+# scalar pair is refused here (issue #557): it names one clock, and a domain
+# place-and-route is not told about is routed as an ordinary net with no
+# clock tree, which is how `ss_n40C_1v60` came to fail hold on the 30 MHz
+# domain's reset-removal path.
 REQUEST_CLOCK_REFERENCES: dict[str, str] = {
     "request-par-usb_utmi_top.json": "request-sta-usb_utmi_top.json",
 }
@@ -4094,14 +4093,15 @@ def _declared_fields(doc: dict, fields: Iterable[str]) -> list[str]:
 def check_request_clock_declaration(
     name: str, doc: dict, documents: Mapping[str, RequestDocument], findings: Findings
 ) -> None:
-    """A `REQUEST_CLOCK_REFERENCES` request declares its clocks exactly once (issue #863).
+    """A `REQUEST_CLOCK_REFERENCES` request declares its clocks once, as a list (issue #863).
 
-    The scalar pair or the list form, complete, and never a field of one
-    beside a field of the other: `klt place-and-route` refuses a request
-    that carries both, and runs one that carries neither unconstrained. A
-    list form must equal the reference template's, field for field; a
-    reference with nothing to compare against is a finding here too, since
-    an uncompared list form is not a checked one.
+    The list form, complete, and never beside a field of the scalar pair:
+    `klt place-and-route` refuses a request that carries both, and runs one
+    that carries neither unconstrained. The scalar pair alone is refused as
+    well (issue #557): it declares one clock, so the other domain gets no
+    clock tree. The list form must equal the reference template's, field for
+    field; a reference with nothing to compare against is a finding here
+    too, since an uncompared list form is not a checked one.
     """
     reference_name = REQUEST_CLOCK_REFERENCES[name]
     scalar = _declared_fields(doc, SCALAR_CLOCK_FIELDS)
@@ -4121,13 +4121,18 @@ def check_request_clock_declaration(
     if not scalar and not listed:
         findings.add(
             "request",
-            f"{name}: declares no clock -- it must carry {quoted(SCALAR_CLOCK_FIELDS)}, or "
-            f"{quoted(LIST_CLOCK_FIELDS)} as {reference_name} declares them; with neither, "
-            "`klt place-and-route` runs unconstrained",
+            f"{name}: declares no clock -- it must carry {quoted(LIST_CLOCK_FIELDS)} as "
+            f"{reference_name} declares them; without them `klt place-and-route` runs "
+            "unconstrained",
         )
         return
     if scalar:
-        check_request_fields(name, doc, SCALAR_CLOCK_FIELDS, findings)
+        findings.add(
+            "request",
+            f"{name}: declares its clock in the scalar form ({quoted(scalar)}), which names "
+            "one clock -- a domain place-and-route is not told about gets no clock tree; it "
+            f"must carry {quoted(LIST_CLOCK_FIELDS)} as {reference_name} declares them",
+        )
         return
 
     check_request_fields(name, doc, LIST_CLOCK_FIELDS, findings)

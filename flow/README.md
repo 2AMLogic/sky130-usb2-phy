@@ -817,30 +817,40 @@ it), the input-first-stage and output-port endpoints stay unconstrained, and
 states rather than works around. The lint re-derives the eligibility from
 the record's own numbers and fails a record that claims more.
 
-Two further facts about the implementation are disclosed in every record
-rather than fixed here, because fixing them is design work and not evidence
-work: `klt place-and-route` declared only `clk_144`, so the 30 MHz domain has
-no synthesized clock tree (its `clock_roots` lists `clk_144` alone and the
-`sta_clk_144` readout reports the other 43 registers unclocked); and the
-P&R envelope reports `max_transition` / `max_capacitance` violation counts of
-its own that the standalone STA session does not reproduce. Both are quoted
-from the envelopes, not interpreted.
+**Place-and-route is given both clocks, and its envelope is read back (issue
+#557).** `request-par-usb_utmi_top.json` declares `clk_144` and `clk_utmi` in
+asynchronous groups, exactly as the gating `sta` template does, so
+`klt place-and-route` synthesizes a clock tree for each domain. The request
+declaring a clock is not evidence that a tree was built for it, so the driver
+reads the P&R envelope's `clock_roots` (`clock_root_findings`): it must list
+one root per declared domain, at the declared period, each clocking at least
+one register. Anything else is a gate finding of the corner; the later stages
+still run and the record stands with the finding at its head. Until this
+change the request declared `clk_144` alone, the 30 MHz domain was routed as
+an ordinary net, and `ss_n40C_1v60` failed hold by 0.04795 ns on that domain's
+reset-removal path; the records of that period say so and are superseded, not
+edited. The `sta_clk_144` readout still reports the 30 MHz domain's registers
+as unclocked, because that session declares one clock by design.
 
-**The P&R template declares its clocks exactly once, in either form (issue
-#863).** `check_records.py` holds `request-par-usb_utmi_top.json` to every
-field the stub's P&R template must carry except the scalar clock pair, and
-judges the clock declaration by its own rule (`REQUEST_CLOCK_REFERENCES`).
-The template carries either `constraints.clock_port` with
-`constraints.clock_period_ns`, which is what is committed and what leaves the
-30 MHz domain without a clock tree, or `constraints.clocks` with
-`constraints.clock_groups`, and then both must equal the gating `sta`
-template's, so place-and-route and timing analysis cannot declare different
-domains. A field of one form beside a field of the other is a finding
-(`klt place-and-route` refuses such a request), and so is no clock field at
-all (klt would run it unconstrained). The scalar alternative is there so the
-committed template stays clean until the flow is re-run on the list form
-(issue #557); it is to be removed in that change, so a one-clock request
-cannot come back. The stub's P&R template has one clock domain and is still
+One further fact about the implementation is disclosed in every record rather
+than fixed here, because fixing it is design work and not evidence work: the
+P&R envelope reports `max_transition` / `max_capacitance` violation counts of
+its own that the standalone STA session does not reproduce. They are quoted
+from the envelope, not interpreted.
+
+**The P&R template declares its clocks once, as the gating STA template does
+(issues #863 and #557).** `check_records.py` holds
+`request-par-usb_utmi_top.json` to every field the stub's P&R template must
+carry except the scalar clock pair, and judges the clock declaration by its
+own rule (`REQUEST_CLOCK_REFERENCES`). The template carries
+`constraints.clocks` with `constraints.clock_groups`, and both must equal the
+gating `sta` template's, so place-and-route and timing analysis cannot declare
+different domains. The scalar pair (`constraints.clock_port` with
+`constraints.clock_period_ns`) is a finding: it names one clock, and the
+domain place-and-route is not told about gets no clock tree. A field of one
+form beside a field of the other is a finding too (`klt place-and-route`
+refuses such a request), and so is no clock field at all (klt would run it
+unconstrained). The stub's P&R template has one clock domain and is still
 held to the scalar pair.
 
 ## Post-layout verification of the real top (`flow/postlayout_verify_utmi_top.py`, issue #209)
@@ -919,9 +929,9 @@ the envelopes): Icarus applies no SDF `TIMINGCHECK` (307 blocks dropped), so
 setup/hold limits are never checked in simulation; 27 zero-delay
 `INTERCONNECT` entries Icarus cannot insert are dropped by class, none of
 which modelled a delay; the two white-box CDC-structure tests above; one
-corner only (`tt_025C_1v80`, the only committed layout); and the 30 MHz
-domain's clock net, routed as an ordinary net because the P&R request
-declares `clk_144` only, annotated as it lies. The crossing's *function* is
+corner only (`tt_025C_1v80`, the only committed layout); and that the delays
+annotated on the two clock trees are that one corner's, with no skew or
+insertion limit checked in simulation. The crossing's *function* is
 exercised: every loopback, TX-only and RX-only test drives bytes through both
 domains and the Gray-coded FIFO under annotated delays.
 

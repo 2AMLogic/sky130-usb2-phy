@@ -38,8 +38,12 @@ pessimistic measurement of the crossing under an assumption decision record
 0001 (Decision 3) says is false, recorded so the crossing is never described
 as "not looked at". An OpenSTA sentinel (`wns >= 1e+30`, "unconstrained") is
 NOT closure, a negative WNS or TNS fails the corner, and so does a negative
-hold WNS/TNS. `klt place-and-route` itself declared only `clk_144`, so the
-30 MHz domain has no synthesized clock tree; the record discloses that.
+hold WNS/TNS.
+
+`klt place-and-route` is given the same two clocks and asynchronous groups as
+the gate (issue #557), so each domain gets a synthesized clock tree. Its
+envelope's `clock_roots` is read back: a declared domain it lists no root for,
+or a root that clocks no register, is a gate finding of the corner.
 
 DRC runs through the klt release `flow/drc-deck-coverage.json` pins
 (`--drc-klt-from` overrides), because `flow/check_records.py` refuses a record
@@ -74,6 +78,7 @@ import run_flow  # noqa: E402  (path set above on purpose)
 from run_flow import latest_record_of_kind, read_record_meta  # noqa: E402  (path set above on purpose)
 from check_records import (  # noqa: E402  (path set above on purpose)
     RECORD_KIND_PHYSICAL,
+    RECORD_KIND_SYNTH_ONLY,
     is_sentinel,
     supply_to_signal_pairings,
 )
@@ -158,8 +163,10 @@ TIMING_COVERAGE_NOTE = (
     "and is recorded, never gated. No I/O delays are applied: the ratified spec "
     "levies no I/O timing budget, so input-first-stage and output-port endpoints "
     "stay unconstrained and constraint_completeness is 'incomplete'. klt "
-    "place-and-route declared only clk_144, so the 30 MHz domain has no "
-    "synthesized clock tree (its PAR envelope's clock_roots lists clk_144 alone). "
+    "place-and-route is given the same two clocks and groups "
+    "(request-par-usb_utmi_top.json), so each domain has a synthesized clock tree; "
+    "its PAR envelope's clock_roots lists the roots it built and the registers each "
+    "clocks, and a declared domain missing from that list is a gate finding. "
     "Nothing here is a closure claim for either domain."
 )
 
@@ -176,10 +183,6 @@ NO_CLAIMS = {
 # ---------------------------------------------------------------------------
 # Request resolution (pure; unit tested)
 # ---------------------------------------------------------------------------
-def committed_corners() -> list[str]:
-    return list(run_flow.load_json(FLOW_DIR / "corners.json")["committed"])
-
-
 def resolve_par(corner: str, netlist: str) -> dict:
     """PAR request from the real-top template (shared resolver: `run_flow.resolve_par`)."""
     return run_flow.resolve_par(REQUESTS["place_and_route"], corner, netlist)
@@ -273,9 +276,12 @@ def static_gate_problems(corner: str) -> list[str]:
     for key in ("floorplan", "io"):
         if par.get(key) != stub_par.get(key):
             problems.append(f"PAR `{key}` block differs from request-par-utmi_stub.json")
-    cons = par.get("constraints") or {}
-    if cons.get("clock_port") != CLOCK_PORT or cons.get("clock_period_ns") != CLOCK_PERIOD_NS:
-        problems.append(f"PAR constraints are not {CLOCK_PORT} @ {CLOCK_PERIOD_NS} ns")
+    if par.get("constraints") != {"clocks": CLOCK_DOMAINS, "clock_groups": CLOCK_GROUPS}:
+        problems.append(
+            "PAR constraints do not declare both committed clock domains in asynchronous "
+            "groups, and nothing else (a domain place-and-route is not told about gets no "
+            "clock tree)"
+        )
     sta_cons = (resolve_sta(corner, "x.def").get("constraints")) or {}
     if sta_cons.get("clocks") != CLOCK_DOMAINS:
         problems.append("STA constraints do not declare both committed clock domains")
@@ -437,10 +443,43 @@ def corner_eligible(timing: dict) -> bool:
     )
 
 
+def clock_root_findings(corner: str, par: dict) -> list[str]:
+    """Place-and-route built one clock tree per declared domain, read from its own envelope.
+
+    The request declaring both clocks is not evidence that both were built:
+    `klt place-and-route` has reached CTS having dropped a second declared
+    clock (klayout-tools#7945). So `clock_roots` must name exactly the
+    declared domains, each at its declared period and each clocking at least
+    one register. Order is not compared.
+    """
+    roots = par.get("clock_roots")
+    declared = [[d["port"], d["period_ns"]] for d in CLOCK_DOMAINS]
+    built = None
+    if isinstance(roots, list) and all(
+        isinstance(r, dict)
+        and type(r.get("clocked_registers")) is int
+        and r["clocked_registers"] > 0
+        for r in roots
+    ):
+        built = [[r.get("port"), r.get("period_ns")] for r in roots]
+    # Compared as multisets, keyed by JSON text so a null or malformed period
+    # is a mismatch and never an ordering error.
+    if built is not None and sorted(map(json.dumps, built)) == sorted(map(json.dumps, declared)):
+        return []
+    return [
+        f"{corner}: place-and-route clock roots {json.dumps(roots)} are not one root per "
+        f"declared domain ({', '.join(f'{port} @ {period} ns' for port, period in declared)}), "
+        "each clocking at least one register -- a domain without a root has no clock tree"
+    ]
+
+
 def gate_findings(corner: str, results: dict) -> tuple[list[str], dict]:
     """Apply gates to whatever envelopes exist. Returns (findings, timing)."""
     findings: list[str] = []
     timing: dict = {"verdict": "not_run"}
+    par = results.get("place_and_route")
+    if par is not None:
+        findings += clock_root_findings(corner, par)
     sta = results.get("sta")
     if sta is not None:
         verdict, note = run_flow.evaluate_timing(
@@ -707,21 +746,6 @@ def rtl_sources() -> list[str]:
     )
 
 
-def standing_synthesis_record(records_dir: Path = RECORDS_DIR) -> str | None:
-    """The newest `synthesis-only` record of the nominal corner, or `None`."""
-    if not records_dir.is_dir():
-        return None
-    ids = []
-    for p in records_dir.glob(f"*-{NOMINAL_CORNER}.md"):
-        try:
-            meta = read_record_meta(p)
-        except (ValueError, json.JSONDecodeError):
-            continue
-        if meta.get("record_kind") == "synthesis-only":
-            ids.append(p.stem)
-    return sorted(ids)[-1] if ids else None
-
-
 def input_paths() -> list[Path]:
     paths = [FLOW_DIR / "corners.json", FLOW_DIR / "drc-deck-coverage.json"]
     paths += [REPO_ROOT / s for s in rtl_sources()]
@@ -793,7 +817,6 @@ def build_record_meta(
             "worst_paths_by_group": env.get("worst_paths_by_group"),
         }
 
-    stage_status = summary["stage_status"]
     erc_block: dict
     if erc is not None:
         erc_block = {"ran": True, **erc_meta(erc)}
@@ -882,10 +905,11 @@ def build_record_meta(
                 "clock_skew_ns": par.get("clock_skew_ns"),
                 "clock_roots": par.get("clock_roots"),
                 "clock_roots_note": (
-                    "The clock roots klt place-and-route built a tree for. Only clk_144 "
-                    "is declared in request-par-usb_utmi_top.json, so the clk_utmi "
-                    "domain is routed as an ordinary net with no synthesized tree; the "
-                    "two-clock STA in this record times it as it lies."
+                    "The clock roots klt place-and-route built a tree for, with the "
+                    "registers each clocks. request-par-usb_utmi_top.json declares "
+                    "clk_144 and clk_utmi in asynchronous groups, as the gating STA "
+                    "request does, so one root per domain is expected here; a declared "
+                    "domain without one is listed under gate_findings."
                 ),
                 "worst_slack_ns": par.get("worst_slack_ns"),
                 "native_corner_sweep": par.get("corners"),
@@ -1429,7 +1453,7 @@ def write_records(
     except run_flow.StageError as exc:
         print(f"run_physical_utmi_top: {exc}", file=sys.stderr)
         return 2
-    synthesis_record = standing_synthesis_record()
+    synthesis_record = latest_record_of_kind(RECORDS_DIR, NOMINAL_CORNER, RECORD_KIND_SYNTH_ONLY)
     if synthesis_record is None:
         print("run_physical_utmi_top: no standing synthesis record -- run "
               "flow/run_synth_utmi_top.py first. No record written", file=sys.stderr)
