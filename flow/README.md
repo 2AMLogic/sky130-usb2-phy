@@ -959,10 +959,10 @@ physical record wrote; a cited run whose tests are not exactly the full suite
 minus the excluded ones, or an excluded test that did not fail on the full
 run with `AttributeError` on an internal net it declares; a
 `clock_domain_coverage` block that differs from what `clock_domain_coverage`
-re-derives from the committed netlist and SDF (every flop's CLK net walked
-back through the clock-tree buffers to its port; all 267 `clk_144` and 43
-`clk_utmi` registers named by the SDF; the four `conb_1` tie cells listed as
-carrying no arc); a `timing` block; and a `claims.post_layout_functional:
+re-derives from the committed netlist and SDF (each flop's CLK net traces
+through the clock-tree buffers to its port, the SDF names every register on
+`clk_144` and `clk_utmi`, and the `conb_1` tie cells carry no arc);
+a `timing` block; and a `claims.post_layout_functional:
 true` the cited envelope does not carry. A failed cited run is evidence, not
 a finding — the record stands with the claim `false`, and `signoff/check.py`
 (`check_item7_digital`) is what refuses to cite it.
