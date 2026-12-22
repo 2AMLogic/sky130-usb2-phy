@@ -209,8 +209,16 @@ treats the squelch threshold as a high-speed receiver parameter, and the
 pull-downs as the downstream port's. The ratified squelch row's table number
 and its 200 mV upper bound do not match the text. The ruling ratified a
 move, not a correction, so the row is carried into the high-speed stretch
-scope with its value and basis as ratified, and `spec/usb2-phy.md` §6 flags
-both for re-derivation before any high-speed commitment.
+scope with its historical value. The §6 basis cell marks the Table 7-2
+citation as superseded. Both the target and the citation require
+re-derivation before any high-speed commitment.
+
+The pull-down entry above describes the original USB 2.0 text. The
+USB-IF's *Pull-up/pull-down Resistors* ECN (`resistor_ecn.pdf`, p. 5,
+in the same specification bundle) amends Table 7-7 to allow 14.25–24.80
+kΩ on each downstream line. Decision 3 retained the project's 15 kΩ ±5%
+load condition. The nominal fixture alone establishes no result at
+either end of the ECN range.
 
 ### What the PR for #865 applied
 
@@ -218,7 +226,7 @@ This record's Consequences for Decisions 2 and 3, and nothing beyond them.
 
 | Handle | Before | After |
 |---|---|---|
-| 6-12, squelch detection threshold | row of the §6 full-speed table | §6 "High-speed stretch scope (not a commitment)", governed by §8.1's trigger; value and basis as ratified |
+| 6-12, squelch detection threshold | row of the §6 full-speed table | §6 "High-speed stretch scope (not a commitment)", governed by §8.1's trigger, with the historical value retained and the original citation marked superseded |
 | 6-13, squelch output interface (`SQUELCH`/`LineState`) | row of the §6 full-speed table | `SQUELCH` half: high-speed stretch scope. `LineState` half: new row 6-17 |
 | 6-15, downstream port pull-downs | "Downstream port pull-downs" | same handle, reworded "Host-side load condition: downstream port pull-downs"; the target cell (15 kohm +/-5 % on each of D+/D-) is byte-identical |
 | 6-17, single-ended receiver output interface | did not exist | "Single-bit `LineState` status per line (D+ and D-), sampled at the oversampling clock rate", under the receivers |
@@ -252,9 +260,14 @@ The item's declared row set is `signoff/spec/analog-rows.json`.
 - **6-15 leaves the set as a condition.** A load has no pass or fail of its
   own. It is applied at its nominal 15 kohm by the benches it conditions:
   `dplus-pullup-tolerance` and its mismatch and post-layout variants (D+ to
-  ground), and `driver-static` (the VOH reading with 15 kohm to ground).
-  None sweeps the +/-5 % tolerance. Whether they should is a
-  bench-coverage question this ruling does not decide.
+  ground), and `driver-static` (the `voh_*` reading). The latter also
+  grades `voh15_*` with 1.5 kohm to 3.6 V against 6-04 while DR-0004
+  awaits ratification. The receiver threshold benches force pad voltage.
+  The sibling [SG13G2 TX-DC row](https://github.com/2AMLogic/sg13g2-usb2-phy/blob/2123d6a/spec/target-spec.md)
+  repeats VOH at 14.25 kohm to ground and VOL at 1.425 kohm to 3.6 V.
+  The SKY130 runs use nominal loads only. Issue #865 explicitly deferred
+  endpoint measurements. Issue #907 tracks these driver loads and the
+  D+ pull-up coverage across the downstream termination range.
 - **6-17 enters the set as a declared gap, owned by #900.** It is not
   cited. The single-ended receiver threshold records measure each output's
   static logic levels at 45 corners, as engineering criteria under a claim

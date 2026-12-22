@@ -2053,7 +2053,7 @@
       "not_applicable": {
         "spec": {
           "file": "signoff/spec/digital-rows.json",
-          "content_hash": "sha256:88be5334f246cc67a8ff2115d5e2bc6dd535bb1add052b3edd626039154a360d",
+          "content_hash": "sha256:9297685b533232ba2f81f7df8e0ac739c95612df931373e0504f08e7d0c6052c",
           "status": "ratified",
           "row_count": 10
         },
@@ -2166,7 +2166,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:7c2921344990cccbe9e6db0a3a6cde08c72acd471161911b34433b760fe705a3",
+        "content_hash": "sha256:bbfec816518ceaa9e328db1435d756457d6dbdee000664ab7ba5594c1f1673b4",
         "input_verified": null,
         "exit_status": 0,
         "input_verified_note": "declared_hash_unbound",
@@ -2190,7 +2190,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:7c2921344990cccbe9e6db0a3a6cde08c72acd471161911b34433b760fe705a3",
+        "content_hash": "sha256:bbfec816518ceaa9e328db1435d756457d6dbdee000664ab7ba5594c1f1673b4",
         "input_verified": null,
         "exit_status": 0,
         "input_verified_note": "declared_hash_unbound",

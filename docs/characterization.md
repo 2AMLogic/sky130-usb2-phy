@@ -296,12 +296,13 @@ and the difference matters:
   giving 100–150 mV, as a high-speed parameter.
 - **§6-15 — host pull-downs.** A load condition (DR-0003 Decision 3,
   ratified 2026-12-22). A single-role FS device has no downstream-port
-  pull-downs, and none is built here. The benches model the host's 15 kΩ as
-  a testbench load: `dplus-pullup-tolerance` and its mismatch and
-  post-layout variants on D+, and `driver-static` for its VOH reading with
-  15 kΩ to ground. All apply the nominal value. None sweeps the ±5%
-  tolerance, so no record says how the cited rows behave at 14.25 kΩ or
-  15.75 kΩ.
+  pull-downs, and none is built here. The pull-up bench (`dplus-pullup-tolerance`) and its
+  mismatch and post-layout variants load D+ with 15 kΩ to ground. The
+  driver bench (`driver-static`) uses that load for its `voh_*` reading.
+  The driver also measures VOH with 1.5 kΩ to 3.6 V (`voh15_*`). Both
+  readings are graded against §6-04 pending DR-0004. The records cover
+  nominal fixtures only. Coverage at the project's ±5% limits and across
+  the USB-IF ECN's 14.25–24.80 kΩ downstream range is tracked in #907.
 
 **The digital side of §6-08, §6-09, §6-10, §6-17 and §6-16.**
 `rtl/usb_utmi_top.v` declares ports for §6-08 (`tx_drive_en`, `tx_oe`,

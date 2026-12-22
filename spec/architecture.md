@@ -144,9 +144,10 @@ block (#113), separate from the receivers, matching the source's partition
 pull-up is under UTMI-layer *control* even though it is analog silicon: the
 digital side must be able to enable/disable it (used for speed signaling
 during reset/attach and for suspend). That control signal is recorded as an
-interface requirement in `spec/usb2-phy.md` §6. The 15 kΩ pull-downs in §6
-belong to the host. The pull-up benches and the driver VOH test apply the
-nominal load (DR-0003 Decision 3, ratified 2026-12-22).
+interface requirement in `spec/usb2-phy.md` §6. The host supplies the
+pull-downs. The pull-up benches use the nominal 15 kΩ fixture in row 6-15.
+It is also one of the two VOH loads measured by `driver-static` (§6, rows
+6-04 and 6-15).
 
 ## Interface requirements (analog/digital boundary and PLL)
 
