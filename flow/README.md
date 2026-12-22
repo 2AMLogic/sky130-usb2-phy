@@ -732,6 +732,16 @@ load a fresh copy of a template and substitute only the corner and the chained
 path(s), so the committed `pdk.sweep_corners` list, the two-clock constraints
 and the LVS `power_connectivity` options pass through untouched.
 
+Those six templates (place-and-route, the four STA sessions, LVS) are read
+**once per corner**, before any stage (issue #914). The static gate checks the
+resolved documents, `--dry-run` prints its plan from them, and the runner
+saves the same ones as each stage's request, filling in the staged netlist,
+the routed DEF and the two LVS netlists as they appear (`run_flow.chain_par`
+/ `chain_sta` / `chain_lvs`, the chained-path half of the resolvers above).
+So the clocks `klt sta` is handed are the ones the gate accepted, even if a
+template is edited while place-and-route runs; and a template the gate
+refuses stops the corner before any stage, with no request written.
+
 ### Physical records (`record_kind: "physical"`)
 
 One record per corner under `flow/utmi-top/records/`, beside the

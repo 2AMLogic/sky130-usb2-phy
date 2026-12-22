@@ -9,6 +9,7 @@ import shutil
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Callable
 
 import pytest
 
@@ -165,6 +166,110 @@ def test_template_drift_is_a_static_gate_problem(monkeypatch, tmp_path):
     problems = rp.static_gate_problems("tt_025C_1v80")
     assert any("both committed clock domains" in p for p in problems)
     assert any("asynchronous groups" in p for p in problems)
+    calls = []
+    work = tmp_path / "w"
+    s = rp.run_corner("tt_025C_1v80", work, {}, fake_runner(calls=calls))
+    assert "both committed clock domains" in s["stage_error"]
+    assert "asynchronous groups" in s["stage_error"]
+    assert s["failed_stage"] is None and calls == []
+    assert not [p.name for p in work.iterdir() if p.name.startswith("request-")]
+
+
+# --------------------------------------------------------------------------
+# The requests the static gate checked are the ones the stages receive (#914)
+# --------------------------------------------------------------------------
+CHECKED_STAGES = ("place_and_route", *rp.STA_STAGES, "lvs")
+ONE_CLOCK = {"clock_port": "clk_144", "clock_period_ns": 6.944}
+# One top-level block per checked template, replaced by a value the static gate refuses.
+GATE_REFUSED = {
+    "place_and_route": ("constraints", ONE_CLOCK),
+    "sta": ("constraints", ONE_CLOCK),
+    "sta_clk_144": ("constraints", {"clock_port": "clk_144", "clock_period_ns": 10.0}),
+    "sta_clk_utmi": ("constraints", {"clock_port": "clk_utmi", "clock_period_ns": 10.0}),
+    "sta_cdc": ("constraints", {"clocks": rp.CLOCK_DOMAINS, "clock_groups": rp.CLOCK_GROUPS}),
+    "lvs": ("options", {}),
+}
+
+
+def template_copy(monkeypatch, tmp_path, stage: str) -> Path:
+    """Point `stage` at a temporary copy of its committed template."""
+    copy = tmp_path / rp.REQUESTS[stage].name
+    shutil.copy2(rp.REQUESTS[stage], copy)
+    monkeypatch.setitem(rp.REQUESTS, stage, copy)
+    return copy
+
+
+def drift(copy: Path, stage: str) -> None:
+    """Rewrite a template copy into one the static gate refuses."""
+    key, value = GATE_REFUSED[stage]
+    copy.write_text(json.dumps({**json.loads(copy.read_text()), key: value}))
+
+
+def checked_template_reads(monkeypatch) -> Callable[[], list[int]]:
+    """How often each of the six checked templates has been opened, in `CHECKED_STAGES` order."""
+    reads: list[Path] = []
+    load_json = run_flow.load_json
+
+    def counting(path):
+        reads.append(Path(path))
+        return load_json(path)
+
+    monkeypatch.setattr(run_flow, "load_json", counting)
+    return lambda: [reads.count(rp.REQUESTS[stage]) for stage in CHECKED_STAGES]
+
+
+def test_a_gating_sta_template_edited_during_place_and_route_does_not_reach_sta(tmp_path, monkeypatch):
+    """`klt sta` is handed the clocks the gate accepted, not a later read of the template."""
+    copy = template_copy(monkeypatch, tmp_path, "sta")
+    checked = json.loads(copy.read_text())
+    reads = checked_template_reads(monkeypatch)
+    inner = fake_runner()
+
+    def run(args, cwd, env, klt_cmd=None):
+        if args[0] == "place-and-route":
+            drift(copy, "sta")
+        return inner(args, cwd, env, klt_cmd)
+
+    work = tmp_path / "w"
+    s = rp.run_corner("tt_025C_1v80", work, {}, run)
+    assert s["stage_error"] is None and s["gate_findings"] == []
+    saved = json.loads((work / "request-sta.json").read_text())
+    assert saved["constraints"] == {"clocks": rp.CLOCK_DOMAINS, "clock_groups": rp.CLOCK_GROUPS}
+    assert saved == {**checked, "def": "/x/a.def", "pdk": {**checked["pdk"], "corner": "tt_025C_1v80"}}
+    assert reads() == [1] * len(CHECKED_STAGES)
+    # The edit is one the gate refuses; the run simply never read it.
+    problems = rp.static_gate_problems("tt_025C_1v80")
+    assert any("both committed clock domains" in p for p in problems)
+    assert any("asynchronous groups" in p for p in problems)
+
+
+@pytest.mark.parametrize("stage", CHECKED_STAGES)
+def test_every_stage_receives_the_request_the_gate_checked(tmp_path, monkeypatch, stage):
+    """A template that drifts once the gate has passed cannot change what its stage is handed."""
+    copy = template_copy(monkeypatch, tmp_path, stage)
+    key = GATE_REFUSED[stage][0]
+    checked = json.loads(copy.read_text())[key]
+    stage_netlist = rp.stage_netlist
+
+    def drift_while_staging(work):
+        drift(copy, stage)
+        return stage_netlist(work)
+
+    # Netlist staging is the first thing the runner does after the gate.
+    monkeypatch.setattr(rp, "stage_netlist", drift_while_staging)
+    work = tmp_path / "w"
+    s = rp.run_corner("tt_025C_1v80", work, {}, fake_runner())
+    assert s["stage_error"] is None and s["gate_findings"] == []
+    assert json.loads((work / rp.REQUEST_NAMES[stage]).read_text())[key] == checked
+    assert json.loads(copy.read_text())[key] != checked
+    assert rp.static_gate_problems("tt_025C_1v80")
+
+
+def test_dry_run_plans_from_the_requests_it_checked(monkeypatch, capsys):
+    reads = checked_template_reads(monkeypatch)
+    assert rp.main(["--dry-run"]) == 0
+    assert "TEMPLATE PROBLEMS" not in capsys.readouterr().out
+    assert reads() == [len(CORNERS)] * len(CHECKED_STAGES)
 
 
 def test_dry_run_all_corners(capsys):
