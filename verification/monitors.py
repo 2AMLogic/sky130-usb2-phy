@@ -1,20 +1,21 @@
-"""Shared cocotb helpers for the verification suites: background monitors
-plus the bounded TX line-state capture coroutine both TX-side suites use
-(issue #475).
+"""Shared cocotb helpers for monitoring UTMI, driving RX packets,
+and capturing TX line states.
 
 Deliberately a sibling of the `test_*.py` files, not part of the `usbfs`
 package: `usbfs/__init__.py` documents that cocotb-importing code is not
 imported there, and these helpers need `cocotb`.
 """
 
+from contextlib import ExitStack
 from operator import index
 
 import cocotb
-from cocotb.triggers import ReadOnly, RisingEdge
+from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
 from cocotb.utils import get_sim_time
 
 from usbfs.linestate import from_dpdm
 from usbfs.scenarios import FS_MAX_ISOCHRONOUS_PACKET_SIZE
+from usbfs.transceiver import IdealTransceiver
 
 
 class Monitor:
@@ -63,6 +64,24 @@ class RxMonitor(Monitor):
                 self.saw_error = True
             self.active_trace.append(bool(self.dut.RxActive.value))
             self.sample_times_ns.append(get_sim_time(units="ns"))
+
+
+async def drive_and_receive(
+    dut, states, timing=None, idle_bit_times=4, settle_utmi_cycles=40, extra_monitors=()
+):
+    """Drive one packet between idle intervals and return the stopped RX monitor."""
+    tx = IdealTransceiver(dut.dp, dut.dm, timing=timing)
+    rx = RxMonitor(dut)
+    with ExitStack() as cleanup:
+        for monitor in (rx, *extra_monitors):
+            monitor.start()
+            cleanup.callback(monitor.stop)
+
+        await tx.drive_idle(idle_bit_times)
+        await tx.drive_states(states)
+        await tx.drive_idle(idle_bit_times)
+        await ClockCycles(dut.clk_utmi, settle_utmi_cycles)
+    return rx
 
 
 # ---------------------------------------------------------------------------
