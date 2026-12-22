@@ -712,7 +712,8 @@ written; the per-corner `summary.json` under `flow/build/utmi-top-physical/
   usb_utmi_top --deck sky130 --pdk sky130`. `--deck` is what lets klt measure
   substrate isolation and actually check `erc.supply_short`; the spec's
   `ties[]` is what turns `erc.missing_tie` from the stub's not-computed
-  `no_ties_declared` into two checked ties. `klt erc` exits 3 on `status:
+  `no_ties_declared` into two checked ties (the stub's read was removed and
+  can be found at `75be39a5`). `klt erc` exits 3 on `status:
   violations`, which here is the antenna scope's verdict and is accepted as a
   verdict envelope, not a crash. See [`layout/README.md`](../layout/README.md).
 - **Records are written whatever the gates said.** A corner with a negative
