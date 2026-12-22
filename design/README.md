@@ -144,8 +144,10 @@ second inverter restored the rail. That corner is one of the closest to
 failing at the buffer, although the recorded output passed.
 
 Not covered here: mismatch offset, supply/common-mode transients, input
-capacitance and pad loading, dynamic behaviour (propagation delay, rise and
-fall at the USB data rate), layout parasitics.
+capacitance and pad loading, rise and fall at the USB data rate, layout
+parasitics. Propagation delay at the USB data rate is now measured, with the two
+single-ended receivers from the same stimulus, in `sim/receiver-edge-skew` (#871;
+`sim/README.md`).
 
 ## `se_receiver_dp.sch`, `se_receiver_dm.sch` (issue #110)
 
@@ -294,8 +296,9 @@ lines, matching the fleet result at that corner.
 Not covered here: mismatch offset (the 0.45 V margin each side is the budget
 for it, but no Monte Carlo was run), input hysteresis (the source has none
 and neither does this port), supply and line transients, input capacitance
-and pad loading, dynamic behaviour (propagation delay at the USB data rate),
-layout parasitics.
+and pad loading, layout parasitics. Propagation delay at the USB data rate is
+now measured, with the differential receiver from the same stimulus, in
+`sim/receiver-edge-skew` (#871; `sim/README.md`).
 
 ## `dplus_pullup.sch` (issue #113)
 
