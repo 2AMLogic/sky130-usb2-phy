@@ -21,8 +21,6 @@ artifacts into this directory, and only that corner's:
 | `utmi_stub.def` | Routed DEF | `klt place-and-route` (`def_path`) |
 | `utmi_stub.asbuilt.v` | As-built gate-level netlist: CTS buffers, `repair_design`/`repair_timing` resizes and antenna diodes included. **This is the LVS reference**, not the pre-CTS synthesis netlist | `klt place-and-route` (`verilog_path`) |
 | `utmi_stub.extracted.spice` | Layout-derived netlist at cell-instance granularity (every standard cell a pin-only black box). **This is the LVS layout side** | `klt extract --abstract-cells` |
-| `erc-supply-spec.json` | The **T1 item 11** (power delivery, structural) `klt erc` supply spec — every field justified inline (issue #72) | committed data (not a flow stage) |
-| `erc-supply-report.json` | Verbatim `klt erc --format json` run of that spec against the committed `utmi_stub.gds` — the item-11 supply read | `klt erc` (see "The ERC supply read" below) |
 
 Naming is `<hdl_toplevel>.<role>.<ext>`, with the routed DEF/GDS taking the
 bare `<hdl_toplevel>.<ext>` form. One top-level design per name — there is no
@@ -34,50 +32,6 @@ their DEF/GDS stay in gitignored scratch under `flow/build/<corner>/`. Their
 content hashes are recorded in their evidence records, so a run is
 reproducible and auditable; the files themselves are regenerated on demand
 rather than stored six times over.
-
-## The ERC supply read (T1 item 11, issue #72)
-
-The two `erc-*` files are one artifact pair, the structural power-delivery
-read the T1 checklist grew on 2026-09-17 (upstream
-[klayout-tools#2025](https://github.com/2AMLogic/klayout-tools/issues/2025)):
-the spec declares every supply (`VPWR`, `VGND` — the names the cited P&R
-response's own `power.power_net`/`.ground_net` report) as a `nets[]` entry
-with `"kind": "supply"`, and the report shows each resolving to **exactly one
-electrical island** — `erc_finding_count: 0`, with
-`erc.net_connectivity:["VPWR"]` and `["VGND"]` in its `erc_coverage.checked`
-(the tool stating the checks actually ran) and zero `erc.unconnected_net` /
-`erc.supply_short`. Per item 11, that supply-findings state is the graded
-quantity — **not** the envelope's overall `status: "clean_partial"`, whose
-`_partial` is the sky130 antenna table's met3-met5 coverage gap, a
-different item's subject.
-
-**The `erc.missing_tie` half is not computed, and the report says so
-mechanically**: `erc_coverage.inapplicable` carries
-`{"id": "erc.missing_tie:[]", "reason": "no_ties_declared"}`. Declaring
-`ties[]` on the klt release line this repo's records cite pins collapses a
-routed design into one island and reports a false `erc.supply_short`
-(upstream [klayout-tools#2169](https://github.com/2AMLogic/klayout-tools/issues/2169),
-reproduced four ways in `gf180-drone-fc`'s FRICTION F-034), so the spec
-deliberately omits it — see the spec's own `_comment` block. What stands in
-for the well-tie evidence, per the same records, is the real PDN the routed
-artifact was produced with (`stages.place_and_route.power`:
-`power.pdn: true`, `power.tapcell_master:
-"sky130_fd_sc_hd__tapvpwrvgnd_1"`, straps on met1/met4/met5 — all covered by
-the spec's stackup) and the same run's device-aware
-`stages.lvs.power_connectivity.status: "match"` on power pins VGND, VPB and
-VPWR. That is an absence-of-evidence disclosure, not a zero.
-
-**Pinned tool state.** The committed report's provenance pins itself:
-`provenance.input.content_hash` is `sha256:f234c14426e7…` — the committed
-`utmi_stub.gds`, byte for byte — and `provenance.spec.content_hash` is the
-committed spec. It was produced by klayout-tools at commit
-`e8ca621a6961879cec1af60cc932c3b3d58ddcaa` (upstream main, unreleased
-post-v0.5.0): the released `klt` v0.5.0 that this repo's flow records cite
-predates `stackup[0].active_layer` and silently ignores it (its spec
-validation accepts unknown keys), which would compute raw-poly antenna
-denominators while the spec looks like it requires `poly ∩ diff`. Re-verify
-either hash with `sha256sum`, and regenerate the report with the exact
-invocation recorded in the spec's `_comment`.
 
 ## The real UTMI top (issue #117)
 
@@ -208,9 +162,10 @@ GDS. The connectivity half is the item-11 read and it is **clean**:
 - **Both ties checked, none skipped**: `erc.missing_tie:["nwell_vpwr"]` (every
   merged n-well carries an n+ tap reaching VPWR on li1) and
   `erc.missing_tie:["psub_vgnd"]` (the substrate outside the n-wells carries a
-  p+ tap reaching VGND). This is the half the stub's spec could only declare
-  not-computed (`no_ties_declared`, klayout-tools#2169); the installed klt
-  evaluates each tie in its own extraction.
+  p+ tap reaching VGND). This is the half the stub's spec (removed, see
+  below) could only declare not-computed (`no_ties_declared`,
+  klayout-tools#2169); the installed klt evaluates each tie in its own
+  extraction.
 - **No supply short, including through the substrate**:
   `erc.supply_short` and `erc.supply_short.substrate` are both under
   `checked` — `--deck sky130` is what lets klt measure substrate isolation
@@ -240,6 +195,44 @@ committed `usb_utmi_top.gds` — and `provenance.spec.content_hash` is
 `sha256:14ee4af0…`, the committed spec; the lint checks the first against the
 record's own GDS artifact hash and the second against the spec's
 `provenance.inputs` hash.
+
+**The stub's read this spec is described against is no longer committed.**
+The spec's `_comment` describes it as "the stub's
+layout/erc-supply-spec.json with two changes" and its stackup and vias as
+"identical to the stub's spec". That spec and its report,
+`layout/erc-supply-report.json`, were a `klt erc` read of `utmi_stub`
+committed on 2026-09-21 (issue #72). They were removed under
+issue #872: nothing read them, and the report had described a superseded
+layout since `utmi_stub.gds` was regenerated on 2026-10-22. Both files can be
+found at `75be39a5` (`git show 75be39a5:layout/erc-supply-spec.json`). The
+`_comment` still names the removed file because the spec is a hashed input of
+the standing nominal record; it is to be corrected at the next physical
+re-run.
+
+**Where the stackup's layer numbers come from.** The removed spec recorded
+the derivation, and its `stackup`, `vias` and `nets` blocks are the ones the
+real top's spec carries unchanged. The GDS layer numbers are sky130's own
+drawn-layer numbers, resolved from the PDK's
+`libs.tech/klayout/tech/sky130A.lyp` (volare open_pdks
+`c6d73a35f524070e85faff4a6a9eef49553ebc2b`) and cross-checked against
+klayout-tools' curated sky130 deck layer table
+(`src/klayout_tools/decks/sky130.py`), agreeing in every entry:
+
+| Layer | GDS | Layer | GDS |
+|---|---|---|---|
+| `diff.drawing` | 65/20 | `met2.drawing` | 69/20 |
+| `poly.drawing` | 66/20 | `via2.drawing` | 69/44 |
+| `licon1.drawing` | 66/44 | `met3.drawing` | 70/20 |
+| `li1.drawing` | 67/20 | `via3.drawing` | 70/44 |
+| `mcon.drawing` | 67/44 | `met4.drawing` | 71/20 |
+| `met1.drawing` | 68/20 | `via4.drawing` | 71/44 |
+| `via.drawing` | 68/44 | `met5.drawing` | 72/20 |
+
+That derivation was made for the stub on its own PDK revision. The same
+fourteen entries were re-read on 2026-12-22 from the `sky130A.lyp` of
+open_pdks `f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7`, the revision the real
+top's records ran on, and are unchanged; the deck-table cross-check was not
+repeated.
 
 ### Timing coverage, stated plainly
 
@@ -302,7 +295,7 @@ claim.
 ## Regenerating
 
 ```bash
-PDK=sky130A python3 flow/run_flow.py                      # the stub's four files + ERC pair
+PDK=sky130A python3 flow/run_flow.py                      # the stub's four files
 PDK=sky130A python3 flow/run_physical_utmi_top.py          # usb_utmi_top.* + its ERC pair
 PDK=sky130A python3 flow/postlayout_verify_utmi_top.py     # usb_utmi_top.{spef,sdf} + the item-7 record
 ```
