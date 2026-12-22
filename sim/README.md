@@ -104,7 +104,10 @@ sim/
 `Record ID, Status (PASS|FAIL), Claim, Netlist provenance, Corner matrix run,
 Statistical convention, Result, Links (cites the evidence.json SHA-256),
 Timestamp / author, Supersedes`. A `FAIL` record (backend error, missing or
-failed corners) is valid evidence and is kept; it never counts as coverage.
+failed corners) is valid evidence and is kept. `Status` grades the run as a
+whole, so a `FAIL` record never counts as a pass for its grid. What its run
+measured, if anything, is in the record's body: see "Reading a `FAIL` record"
+below.
 
 **Which record to read.** This file describes the benches; it does not copy
 the outcome of any run. For the records cited against a spec row, read
@@ -124,11 +127,29 @@ open_pdks pin with the record it superseded. For anything else, open the
    `Supersedes` field, and follow those links to trace what it replaced.
 3. More than one record can match: a re-run that names no predecessor leaves
    the earlier record standing beside it. `Status` and the `Result` line tell
-   them apart. A `FAIL` record is not coverage (above); the record itself says
-   why it failed. Among `PASS` records, `Result` says what the run was graded
+   them apart. Among `PASS` records, `Result` says what the run was graded
    against, for example "inside the ratified limits and engineering criteria"
    for a run whose request carried spec-row limits (see "Spec-row limits in
-   the request").
+   the request"). A `FAIL` record needs its body read as well, as follows.
+
+**Reading a `FAIL` record.** `Status` is one verdict on the whole run. It does
+not say whether the run measured anything. The body does:
+
+- **A refused or errored run** returned no measurements and is not coverage.
+  Its "Measurement ranges over the grid" table has no rows, `Result` reads
+  "0/N corners", and "Failures" gives the backend error or each corner's error
+  status.
+- **A completed run** returned measurements, and they are evidence whatever
+  the `Status`: the ones that held support the spec rows they cover, and the
+  ones that missed record the failure. "Measurement ranges over the grid" gives, for
+  each measurement, the number of corners that returned a value and the
+  extremes. "Failures" lists every corner and measurement that missed its
+  bound, and any problem with the run as a whole (a provenance or PDK-identity
+  check), which qualifies everything the record measured. A measurement with a
+  value at every corner and no line under "Failures" held across the grid. A
+  Monte Carlo record gives a `status` for each measurement and corner under
+  "Yield per receiver and corner". A post-layout record sets the extracted
+  values against their bounds under "Schematic-vs-extracted delta".
 
 **Snapshot convention**: the snapshot is the netlist *as simulated*. A deck with
 in-deck `.include` lines is frozen with each included file inlined after it, in the
@@ -347,8 +368,9 @@ frozen matrix: a subset cannot be committed as `corners.json`
 evidence lives in the fleet artifact store (manifest under
 `manifests/artifacts/`, fetch with `klt artifact get`; no `corners/` directory
 is committed), staged with `python3 sim/run_store_evidence.py
-diff-receiver-pex <stage-dir>` into `campaigns/`, with records under
-`diff-receiver-pex/records/`.
+diff-receiver-pex <stage-dir>` into `campaigns/`.
+
+Records: `diff-receiver-pex/records/`.
 
 ## diff-driver-pex
 
