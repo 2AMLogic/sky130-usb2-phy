@@ -272,8 +272,10 @@ TRACEBACK = ('Traceback (most recent call last):\n  File "/home/u/.local/bin/klt
     ({"stdout": "[1, 2]\n", "returncode": 0}, "[1, 2]"),
     ({}, "no output on stderr or stdout"),
     ({"stderr": " \n\n"}, "no output on stderr or stdout"),
+    ({"stderr": " \n", "stdout": "worker stopped before startup\n"}, "worker stopped before startup"),
 ], ids=["json-code", "warning-then-json-code", "json-no-code", "traceback", "usage-on-stderr",
-        "array-on-stdout", "no-output", "blank-output"])
+        "array-on-stdout", "no-output", "blank-output",
+        "blank-stderr-stdout"])
 def test_backend_failure_bullet_names_what_the_backend_printed(detailed, monkeypatch, printed, reason):
     """The bullet is one line carrying the backend's own reason: a JSON error's `code` and
     `message`, after any `klt: warning:` lines; else the non-empty lines of what was printed,

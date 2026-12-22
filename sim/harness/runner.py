@@ -150,7 +150,7 @@ def invoke_klt(request_path: Path, outdir: Path, backend: str, workdir: Path,
         if not isinstance(report, dict):
             raise ValueError("not an object")
     except ValueError as exc:
-        output = proc.stderr or proc.stdout
+        output = proc.stderr if proc.stderr.strip() else proc.stdout
         raise RunError(
             f"klt sim ({backend}) produced no JSON report (exit {proc.returncode}); "
             f"{backend_failure_reason(output)}\n"
@@ -186,7 +186,8 @@ def backend_failure_reason(output: str) -> str:
     A refused request comes back as a JSON object with an `error` member -- its `message`, led by
     its `code` where the backend names one -- after any `klt: warning:` lines. Any other output
     (a traceback) is its non-empty lines joined on one line, keeping the end where the exception
-    is; no output says so. The full output stays in the stored `klt-stderr.txt`."""
+    is; no output says so. The stored `klt-stderr.txt` keeps the error text: this reason and the
+    last 1500 characters of the output."""
     text = output.strip()
     if not text:
         return "no output on stderr or stdout"
