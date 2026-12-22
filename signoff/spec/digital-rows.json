@@ -126,7 +126,7 @@
     {
       "id": "receiver-linestate-output-interface",
       "spec_section": "6",
-      "reason": "analog receiver interface row 6-17 (#110), the LineState half of the former squelch output-interface row; its digital consumer adds no row here, being already accounted as utmi-core-signal-set (LineState reporting) and oversampling-ratio (sampling at 144 MHz)"
+      "reason": "Row 6-17 (#110) covers the single-ended receiver outputs that supply LineState. The existing digital rows cover LineState reporting (utmi-core-signal-set) and the 144 MHz sampling clock (oversampling-ratio). Receiver output settling and skew remain ungraded under row 6-17 pending a ratified bound and a record graded against it (#900)."
     },
     {
       "id": "pullup-resistance",

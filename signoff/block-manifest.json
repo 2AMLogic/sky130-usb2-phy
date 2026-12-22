@@ -191,7 +191,7 @@
       "not_applicable": {
         "spec": {
           "file": "signoff/spec/digital-rows.json",
-          "content_hash": "sha256:14260c6194e13741ed37644778640cea041aaa749a9786db90d6d854df3b0119"
+          "content_hash": "sha256:47d2418188b7be8338d84400efdb3fc2822c97827317972fd4b3dc756ff47f4f"
         },
         "statement": {
           "file": "signoff/evidence/item-6-digital-not-applicable.json",
