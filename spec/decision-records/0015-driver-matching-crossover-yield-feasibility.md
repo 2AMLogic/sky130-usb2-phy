@@ -10,15 +10,18 @@
 - **Related**: #860 (this study), #40 and #23 (T1 item 6, "Where status lives"),
   #223 (the campaign that recorded the failures), #307 / DR-0008 (the crossover
   negative control), #404 (PEX, which a driver change would stale),
-  `signoff/evidence/item6-driver-pullup-store-pinned/` (the four failing reports),
+  `signoff/evidence/item6-driver-pullup-store-pinned/` (the four unmet citations),
   `design/netlist/differential_driver.spice` (the circuit studied, unchanged),
   `sim/driver-signal-quality/`, `sim/driver-static/`,
   `sim/driver-matching-mismatch/` (the three benches used, unchanged).
 
 ## Context
 
-T1 item 6 (analog) grades `unmet` / `check_failed`: four of its cited `klt yield`
-reports fail on their own record (`signoff/evidence/item6-driver-pullup-store-pinned/README.md`).
+T1 item 6 (analog) grades `unmet` / `check_failed` on four citations.
+The two matching reports and `xover-fs100v36` have top-level status `fail`.
+The fourth, `xover-sf40v36`, passes nominal yield on both directions, but
+its negative control is `not_detected`, so its citation is unmet.
+See `signoff/evidence/item6-driver-pullup-store-pinned/README.md`.
 No issue owned the remedy. This record is the bounded schematic-level feasibility
 study issue #860 asked for: re-derive the failure from the committed reports, run a
 small number of candidate levers on the committed benches, and conclude.
@@ -55,7 +58,7 @@ revision established and this study confirms by computation (appendix output):
   model a mean sitting exactly 2.326 sd (the 99 % quantile) from a bound passes
   400 of 400 with probability 0.99^400 = 0.018; 2.93 sd gives a coin flip (0.505);
   3.5 sd gives 0.911.
-- **Matching cannot be re-centered.** With `mean_sf40v36 = 1.0765`,
+- **A common shift alone cannot meet the modelled 99 % bounds at the measured spreads.** With `mean_sf40v36 = 1.0765`,
   `mean_fs100v30 = 0.9272` the corner-to-corner spread of the ratio's mean is
   0.1492 against a 0.2 window. At the 99 % quantile the two corners need
   `(0.1492) + 2.326 (0.0207 + 0.0123) = 0.2259 <= 0.2`: an excess of 0.026. A
@@ -66,9 +69,10 @@ revision established and this study confirms by computation (appendix output):
   about 2.3x the gate area on whichever devices dominate; which devices dominate
   has not been measured; section 5.1 measures what scaling that chain does to the sd.
 
-A reduced-n sd measurement resolves enough for this screening: at n = 100 the
-chi-square interval on sd is [0.878, 1.162] (normal model, 95 %), at n = 400 it is
-[0.935, 1.075].
+For a single ratio with independent normal draws, the two-sided 95 % interval
+for its population SD is the sample SD times [0.878, 1.162] at n = 100 or
+[0.935, 1.075] at n = 400. The four ratios share edge measurements. Each
+interval applies to one ratio individually.
 
 ### 2. Method
 
@@ -95,11 +99,12 @@ with the transformed netlist as the body; so the request carries the ratified
   executed models are the pinned ones. Client klt `0.10.11.dev31`, fleet runner
   klt `0.10.0` (`runner_compatibility: match`), ngspice 47, `c7i.4xlarge` / `m7i.4xlarge` Spot
   instances. Every batch submit carried `--wait-for-capacity 600`.
-- **Control.** Candidate `c0-base` is the committed netlist run through this
-  exploration path. Its 45-point `driver-signal-quality` result reproduces record
-  `20261122-153200-e260498` on every row quoted below (ratio 0.9279-1.0772,
-  crossover 1.4847-1.9933 V, rise 8.69-11.23 ns, fall 8.43-11.70 ns), so a
-  candidate's difference against `c0-base` is the candidate's and not the path's.
+- **Control.** On the unchanged netlist, the exploration reported D+ ratios of
+  0.9279–1.0772 and rising crossings of 1.4847–1.9933 V. These agree to the
+  quoted precision with the corresponding measurements in 45-point record
+  `20261122-153200-e260498`. Across all four graded ratios and both crossings,
+  that record gives 0.927808–1.0772 and 1.48444–1.9933 V. Section 3 names the
+  measurements responsible for these extrema.
 - 18 deterministic batch jobs (9 candidates x 2 benches, 45 corners each) and
   the Monte Carlo jobs of section 5; every job id is in the tables.
 
@@ -118,11 +123,21 @@ them (`ad = as = 0.29 W`, `pd = ps = 2 W + 0.58`, `nrd = nrs = 0.29 / W`).
 | `c4-nsrc9` | slew network, N-gate current | `XMP_NSRC_DP`, `XMP_NSRC_DM`: `mult=8 m=8` -> `9` (I_NSRC +12.5 %) |
 | `c5-psrc26` | slew network, P-gate current | `XMN_PSRC_DP`, `XMN_PSRC_DM`: `mult=25 m=25` -> `26` (I_PSRC +4 %) |
 
-Rise / fall time is quoted as max-min over the 45 corners.
+The control's complete 45-point extrema come from committed record
+`20261122-153200-e260498`. The exploration control (`klt-sim-c242eaf4bdd6`)
+passes 45/45. Its rise and fall ranges are 8.69–11.23 and 8.43–11.70 ns.
 
-| candidate | ratio min (corner) | ratio max (corner) | crossover min (corner) | crossover max (corner) | rise / fall (ns) | limit check | job ids |
+| Control, all graded measurements | Minimum (measurement, corner) | Maximum (measurement, corner) |
+|---|---|---|
+| Matching ratio | 0.927808 (`trf_dm_ratio` and `trf_x1_ratio`, `fs_100c_3.00v`) | 1.0772 (`trf_dp_ratio`, `sf_-40c_3.60v`) |
+| Crossover (V) | 1.48444 (`vcross_fall_v`, `sf_-40c_3.00v`) | 1.9933 (`vcross_rise_v`, `fs_100c_3.60v`) |
+
+The modified-candidate summaries below give the D+ ratio and rising crossing
+over the 45 corners. Their all-measurement extrema still require the worker
+reports. Rise and fall times are quoted as ranges.
+
+| candidate | D+ ratio min (corner) | D+ ratio max (corner) | rising crossover min (corner) | rising crossover max (corner) | rise / fall (ns) | limit check | job ID |
 |---|---|---|---|---|---|---|---|
-| `c0-base` | 0.9279 (`fs_100c_3.00v`) | 1.0772 (`sf_-40c_3.60v`) | 1.4847 (`sf_-40c_3.00v`) | 1.9933 (`fs_100c_3.60v`) | 8.69-11.23 / 8.43-11.70 | PASS 45/45 | `klt-sim-c242eaf4bdd6` |
 | `c1-area2` | 0.9339 (`fs_100c_3.00v`) | **1.1268** (`sf_-40c_3.60v`) | 1.4953 (`sf_-40c_3.00v`) | **2.0448** (`fs_100c_3.60v`) | 7.83-10.00 / 7.46-10.08 | FAIL 39/45: ratio > 1.1 on 1 corner, crossover > 2.0 V on 5 | `klt-sim-1956afd9710a` |
 | `c2-area4` | **0.9090** (`ss_100c_3.00v`) | **1.1154** (`sf_-40c_3.60v`) | 1.5825 (`sf_-40c_3.00v`) | **2.1631** (`ss_100c_3.60v`) | 6.87-8.44 / 6.46-9.22 | FAIL 33/45: ratio outside on 1 corner, crossover > 2.0 V on 11 | `klt-sim-1cc9d1a8a4c3` |
 | `c3-ndrv14` | 0.9364 (`fs_100c_3.00v`) | 1.0811 (`sf_-40c_3.60v`) | 1.4789 (`sf_-40c_3.00v`) | 1.9819 (`fs_100c_3.60v`) | 8.69-11.23 / 8.36-11.67 | PASS 45/45 | `klt-sim-29a364f67300` |
@@ -155,8 +170,7 @@ except the two area candidates, which raise it to 161-276 uA (`c1-area2`) and
 
 ### 4. What the screening shows: the two failing rows pull the same knobs in opposite directions
 
-Binding-corner shifts against the control (`vcross_rise_v`; `vcross_fall_v`
-tracks it within 0.3 mV on every candidate):
+Binding-corner shifts against the control for `trf_dp_ratio` and `vcross_rise_v`:
 
 | candidate | ratio `sf_-40c_3.60v` (delta) | ratio `fs_100c_3.00v` (delta) | crossover `fs_100c_3.60v` (delta, mV) | crossover `sf_-40c_3.00v` (delta, mV) | ratio mean spread `sf40v36 - fs100v30` |
 |---|---|---|---|---|---|
@@ -170,14 +184,12 @@ tracks it within 0.3 mV on every candidate):
 | `c7-ndrv17` | 1.0866 (+0.0094) | 0.9538 (+0.0260) | 1957.9 (-35.4) | 1468.0 (-16.7) | 0.1328 |
 | `c8-ndrv20` | 1.0863 (+0.0091) | 0.9631 (+0.0353) | 1944.2 (-49.1) | 1463.4 (-21.3) | 0.1232 |
 
-1. **The slew network is one knob, and the two rows need it in opposite
-   directions.** Faster N-gate slew (`c4-nsrc9`) lowers the crossover by 84 mV —
+1. **The two tested slew changes trade matching against crossover.** Faster N-gate slew (`c4-nsrc9`) lowers the crossover by 84 mV —
    more than the 27-44 mV the `fs100v36` crossover needs — and raises the ratio
    by 0.116 at `sf40v36`, 5.1x the deterministic margin there (1.1 - 1.0772 =
    0.023): 17 corners leave 0.9-1.1. Faster P-gate slew (`c5-psrc26`) lowers the
    ratio by 0.033 at `sf40v36` and raises the crossover 40 mV at `fs100v36`, to
-   2.033 V (2 corners leave 1.3-2.0 V). The coupling is intrinsic to the
-   ported topology: the rising edge is set by the P-gate slew and the falling
+   2.033 V (2 corners leave 1.3-2.0 V). For these two changes, the rising edge is set by the P-gate slew and the falling
    edge by the N-gate slew, so the rise/fall ratio and the D+/D- crossing
    point move together. In the differential transition D+ rises while D-
    falls, and for two edges that start together the crossing sits at
@@ -186,18 +198,15 @@ tracks it within 0.3 mV on every candidate):
    every row of the table shows (a linear-ramp picture that explains the
    sign, not the magnitude: at `fs_100c_3.60v` it gives 1.83 V against 1.99 V
    measured, the rest being the edges' relative start).
-2. **The P:N lever is weakly coupled but bounded.** Each N output unit
-   lowers the `fs100v36` crossover by 7-11 mV (diminishing) and costs
-   +0.001 to +0.004 in the `sf40v36` ratio mean (+0.0024 per unit at m = 17),
-   because the stronger N device turns on earlier while its extra gate
-   capacitance slows the N-gate slew, and the two effects nearly cancel in
-   the ratio. It also narrows the ratio's corner spread (0.149 to
-   0.133 at m = 17) by lifting `fs100v30` more than `sf40v36`. But each unit
-   lowers the low-side output resistance, and at m = 20 `rout_low` leaves
-   28-44 ohm (27.70 ohm at `sf_-40c_3.60v`, 4 corners). The lever stops at about
-   m = 17, where the crossover has moved -35 mV and `rout_low` has 0.26 ohm of
-   margin left (the committed design has 1.42 ohm, and the poly sheet spread
-   that would consume it is not in this grid: DR-0005).
+2. **Increasing N output strength shifts crossover and consumes Rout margin.**
+   Going from m = 13 to m = 17 lowers the `fs100v36` crossing by 35.4 mV
+   and raises the D+ ratio by 0.0094 at `sf40v36`. It raises the `fs100v30`
+   ratio by 0.0260, narrowing the spread between the two corners from 0.149
+   to 0.133. At m = 20, four points fall below the 28 ohm Rout limit,
+   reaching 27.70 ohm at `sf_-40c_3.60v`. Of the N-output settings tested,
+   m = 17 is the highest that passes both deterministic benches. It shifts crossover by -35 mV and leaves 0.26 ohm of margin, against
+   1.42 ohm for the committed design. Settings 18 and 19 were not measured.
+   This grid uses typical poly sheet resistance (DR-0005).
 3. **The area lever is not mean-neutral.** Doubling the bias / mirror chain's
    width at constant current halves its current density, which moves the means
    more than it could shrink the spread: the ratio at `sf40v36` rises 0.050
@@ -212,80 +221,83 @@ deck (`driver_mc_tb.spice`, `*_mm` sections, `vary = mismatch`, base seed 166, t
 per-sample seeds derived by `klt sim`), nominal campaigns only (no control load:
 the control verdicts are a property of the testbench and are in section 6). Each
 campaign is one request carrying the `match` and the `xover` measurements on one
-deck. The sd values are screening values: n = 100 with its chi-square interval
-stated, except where n = 400 is said.
+deck. The n = 100 runs screen candidates. The campaign grade uses n = 400.
 
-**Control.** `c0-base` at n = 100 gives ratio sd 0.0189 [0.0166, 0.0220] at
-`sf40v36` and 0.0112 [0.0099, 0.0130] at `fs100v30`, against the committed
-n = 400 values 0.0207 and 0.0123: inside the interval at both corners, so a
-candidate's sd difference against `c0-base` is the candidate's.
+**Reference for each ratio.** The committed `match-sf40v36.yield.json` and
+`match-fs100v30.yield.json` give the following n = 400 sample SDs. Brackets
+give the individual normal-model 95 % intervals from section 1.
+
+| Ratio | `sf40v36` SD [95 % CI] | `fs100v30` SD [95 % CI] |
+|---|---|---|
+| `trf_dp_ratio` | 0.02053 [0.01920, 0.02206] | 0.01227 [0.01148, 0.01319] |
+| `trf_dm_ratio` | 0.02010 [0.01880, 0.02160] | 0.01183 [0.01106, 0.01271] |
+| `trf_x1_ratio` | 0.02014 [0.01884, 0.02164] | 0.01194 [0.01116, 0.01283] |
+| `trf_x2_ratio` | 0.02067 [0.01933, 0.02222] | 0.01227 [0.01147, 0.01318] |
 
 ### 5.1 The area candidates: sd measured at the two binding ratio corners
 
 Both area candidates left a ratified bound at the limit check (section 3), which
-drops them. They were measured under mismatch anyway, so that the area lever is
-closed on its spread effect and not on the deterministic screen alone; neither is
-a go candidate.
+drops them. The mismatch runs also measured how the widths affect spread.
 
-| candidate | corner | ratio mean (4 ratios) | ratio sd, mean of 4 (95 % chi-square) | sd vs `c0-base` | samples above 1.1 or below 0.9, worst ratio | jobs |
+| candidate | corner | ratio mean (4 ratios) | ratio sd, mean of 4 (descriptive) | sd vs `c0-base` | samples above 1.1 or below 0.9, worst ratio | jobs |
 |---|---|---|---|---|---|---|
-| `c0-base` | `sf40v36` | 1.0730 | 0.0189 [0.0166, 0.0220] | — | 9/100 | `klt-sim-f9feec522cbf` `klt-sim-ea33071d3cc1` `klt-sim-401147a0cc0d` `klt-sim-27e51610adc7` |
-| `c1-area2` | `sf40v36` | 1.1291 | 0.0181 [0.0159, 0.0210] | -4 % | 95/100 | `klt-sim-ebcdb0dbf713` `klt-sim-880c0027a10b` `klt-sim-8ad805bcd11c` `klt-sim-8bf4e5f97a9f` |
-| `c2-area4` | `sf40v36` | 1.1137 | 0.0129 [0.0113, 0.0150] | -32 % | 89/100 | `klt-sim-173976d147d1` `klt-sim-d17ba89d0bda` `klt-sim-b108f0bcd3fa` `klt-sim-8438703bd81d` |
-| `c0-base` | `fs100v30` | 0.9252 | 0.0112 [0.0099, 0.0130] | — | 1/100 | `klt-sim-d9ac11d940a1` `klt-sim-7125ae5b6081` `klt-sim-502f24403000` `klt-sim-75629806ba46` |
-| `c1-area2` | `fs100v30` | 0.9354 | 0.0102 [0.0089, 0.0118] | -9 % | 0/100 | `klt-sim-2c1425cf27ad` `klt-sim-1b5eb7dbb184` `klt-sim-70a2766d6271` `klt-sim-5fe16eacc027` |
-| `c2-area4` | `fs100v30` | 0.9094 | 0.0072 [0.0064, 0.0084] | -35 % | 12/100 | `klt-sim-b57fa1048e00` `klt-sim-7d44f5ae0184` `klt-sim-7884f77b5ddc` `klt-sim-f299a1bfb050` |
+| `c0-base` | `sf40v36` | 1.0730 | 0.0189 | — | 9/100 | `klt-sim-f9feec522cbf` `klt-sim-ea33071d3cc1` `klt-sim-401147a0cc0d` `klt-sim-27e51610adc7` |
+| `c1-area2` | `sf40v36` | 1.1291 | 0.0181 | -4 % | 95/100 | `klt-sim-ebcdb0dbf713` `klt-sim-880c0027a10b` `klt-sim-8ad805bcd11c` `klt-sim-8bf4e5f97a9f` |
+| `c2-area4` | `sf40v36` | 1.1137 | 0.0129 | -32 % | 89/100 | `klt-sim-173976d147d1` `klt-sim-d17ba89d0bda` `klt-sim-b108f0bcd3fa` `klt-sim-8438703bd81d` |
+| `c0-base` | `fs100v30` | 0.9252 | 0.0112 | — | 1/100 | `klt-sim-d9ac11d940a1` `klt-sim-7125ae5b6081` `klt-sim-502f24403000` `klt-sim-75629806ba46` |
+| `c1-area2` | `fs100v30` | 0.9354 | 0.0102 | -9 % | 0/100 | `klt-sim-2c1425cf27ad` `klt-sim-1b5eb7dbb184` `klt-sim-70a2766d6271` `klt-sim-5fe16eacc027` |
+| `c2-area4` | `fs100v30` | 0.9094 | 0.0072 | -35 % | 12/100 | `klt-sim-b57fa1048e00` `klt-sim-7d44f5ae0184` `klt-sim-7884f77b5ddc` `klt-sim-f299a1bfb050` |
 
-- **The lever does cut the sd, but not soon enough.** x2 gives -4 % / -9 %,
-  inside the n = 100 interval; x4 gives -32 % / -35 %, outside it. A single
-  Pelgrom-scaled variance component would have to be 17 % of the total to explain
-  the x2 row and 71 % to explain the x4 row, so the x4 cut is not pure area
-  scaling: the re-widthed chain also changes the operating point (its mean shift,
-  section 4.3), and the circuit's mismatch sensitivities with it.
+- The average of the four sample SDs falls 4 % / 9 % at x2 and 32 % / 35 % at
+  x4 at the two corners. The published summaries give only the averages. The
+  individual SDs and their intervals require the sample values in the cited
+  shards. The ratios on a draw share rise and fall measurements.
 - **The mean moves first and the wrong way.** At `sf40v36` the ratio mean rises
   0.056 (x2) and 0.041 (x4); at `fs100v30` it falls 0.016 (x4). 89-95 of 100
   samples leave the window at `sf40v36`, against 9 for the control.
-- **Even with the mean restored, x4 falls short at the binding corner.** With
-  sd 0.0129 and the committed mean 1.0765 the `sf40v36` margin to 1.1 is
-  1.82 sd, a per-sample yield of 0.966 and a chance of 400/400 of about 1e-6;
-  the zero-failure rule needs 0.0080 there (section 1). At `fs100v30`, 0.0072
-  would be enough (needs 0.0093), which is the corner that already nearly passes.
+- A restored-mean calculation at `sf40v36` needs the x4 SD of
+  `trf_x2_ratio`. With its baseline mean 1.07648, an SD near 0.0080 gives a
+  roughly 50 % chance of 400/400 in the normal model. At `fs100v30` the
+  corresponding pair is `trf_dp_ratio` and mean 0.92724 (SD near 0.0093).
+  Given the corresponding SD `s` and fixed mean `mu`, the model probability
+  is `[Phi((1.1-mu)/s) - Phi((0.9-mu)/s)]^400`. The published averages
+  cannot supply either `s`. The empirical grade depends on the count inside
+  the window.
 - Crossover sd at `sf40v36` fell with the chain too (0.0179 V to 0.0126 V at x4),
   but that row already passes there.
 
 ### 5.2 The mean-moving candidates
 
-None clears the step 1 figures, so none goes on to a mismatch measurement as a
-go candidate: the slew candidates fail the limit check (section 3), and the
-P:N candidates move the `sf40v36` ratio mean the wrong way (+0.0024 per N unit)
-while stopping -29 mV (`c6-ndrv16`) to -35 mV (`c7-ndrv17`) short of the
--36 to -44 mV the `fs100v36` crossover needs for a coin flip to a 0.91 chance of
-400/400 (section 1). They were measured anyway, to state the shortfall under
-mismatch at the campaign's own n rather than estimate it.
+Both slew candidates exceed a deterministic limit (section 3). At m = 16
+and 17 the N-output candidates raise the binding `sf40v36` D+ ratio and
+lower the `fs100v36` rising crossing by 29 and 35 mV respectively.
+At the baseline crossover SD, section 1 models shifts of 36 and 44 mV for
+roughly 50 % and 91 % chances of 400/400. Section 5.2 compares those estimates
+with the observed samples.
 
 **Crossover at `fs100v36` — nominal yield** (the control verdict is a separate
 result, section 6):
 
-| candidate | n | `vcross_rise_v`: mean, sd, samples above 2.0 V (max) | `vcross_fall_v`: mean, sd, samples above 2.0 V (max) | nominal yield rise / fall | campaign rule (0 of n) | jobs |
+| candidate | n | `vcross_rise_v`: mean, sd, samples above 2.0 V (max) | `vcross_fall_v`: mean, sd, samples above 2.0 V (max) | nominal yield rise / fall | screen or n = 400 grade | jobs |
 |---|---|---|---|---|---|---|
 | committed (`c0-base`, record `20261115-172039-45b6298`) | 400 | 1.9942 V, 0.0138 V, 133/400 (2.0537 V) | 1.9942 V, 0.0142 V, 138/400 (2.0348 V) | 0.6675 / 0.6550 | fail | — |
-| `c6-ndrv16` | 100 | 1.9671 V, 0.0131 V, 0/100 (1.9991 V) | 1.9685 V, 0.0134 V, 2/100 (2.0027 V) | 1.0000 / 0.9800 | fail (fall 2 of 100: CP lower 0.92962) | `klt-sim-c865eb9daa52` `klt-sim-3d1ff4dd25db` `klt-sim-552497355166` `klt-sim-fb2f47750fec` |
+| `c6-ndrv16` | 100 | 1.9671 V, 0.0131 V, 0/100 (1.9991 V) | 1.9685 V, 0.0134 V, 2/100 (2.0027 V) | 1.0000 / 0.9800 | screen only (98/100 lower bound 0.92962, 100/100 lower bound 0.96378) | `klt-sim-c865eb9daa52` `klt-sim-3d1ff4dd25db` `klt-sim-552497355166` `klt-sim-fb2f47750fec` |
 | `c7-ndrv17` | **400** | 1.9587 V, 0.0140 V, **1/400** (2.0194 V) | 1.9588 V, 0.0144 V, 0/400 (1.9997 V) | 0.9975 / 1.0000 | **fail** (rise 1 of 400: CP lower 0.98615 < 0.99) | `klt-sim-367b4eeb9c9b` `klt-sim-a15b84b780d6` `klt-sim-05aad4dd719c` `klt-sim-7a415e38cc60` `klt-sim-2203a6ca10e7` `klt-sim-a48ea90eac97` `klt-sim-51f66574acfd` `klt-sim-9cab2932f124` |
 
-`c7-ndrv17` is the last point of the N-output lever before `rout_low` runs out
-of room (section 3), run at the campaign's own n = 400 and seed so it compares
-directly with the committed report. The re-centre is real — 399-400 of 400
-samples inside against 262-267 — and it fails the campaign's rule by one sample
-on `vcross_rise_v`: at 2.95 sd the chance of 400/400 was 0.50 (section 1), and
-the measurement landed on the other side of it. The sd is unchanged (0.0140 V
-against 0.0138 V): the lever moves the mean and nothing else.
+Even 100/100 gives a two-sided 95 % Clopper–Pearson lower bound of
+`0.025**(1/100) = 0.96378`. The m = 16 run measures the direction and size
+of the shift. Only m = 17, the highest passing setting tested on the two
+deterministic benches, was screened for crossover at n = 400 / seed 166.
+The original run summary reports 399/400 on the rising crossing and 400/400
+on the falling crossing. The rising result falls one sample short of the
+campaign rule. The appendix gives the check on the eight source shards.
 
-**Ratio at `sf40v36` with the N-output candidates** (n = 100): mean 1.0813,
+**Ratio at `sf40v36` with the N-output candidates.** The following means and
+SDs are averages across the four ratios (n = 100 per ratio): mean 1.0813,
 sd 0.0195, 16-18/100 above 1.1 (`c6-ndrv16`); mean 1.0823, sd 0.0196, 17-19/100
 (`c7-ndrv17`); against mean 1.0730, sd 0.0189, 6-9/100 for `c0-base`. The
 re-centre makes the matching row worse at its binding corner: the ratio mean
-rises 0.008-0.009, about half the 0.023 deterministic margin, and the sd does
-not move. Jobs: `klt-sim-08c28e9b96a6` `klt-sim-e9f98d18c1e0`
+rises 0.008–0.009 and the average SD rises 0.0006–0.0007. Jobs: `klt-sim-08c28e9b96a6` `klt-sim-e9f98d18c1e0`
 `klt-sim-4e01132c275c` `klt-sim-342dd0ba7337` (`c6-ndrv16`),
 `klt-sim-7aea9f8a4a78` `klt-sim-a5c5ddba99ff` `klt-sim-6235bae6c867`
 `klt-sim-1cbc57919604` (`c7-ndrv17`).
@@ -294,8 +306,8 @@ not move. Jobs: `klt-sim-08c28e9b96a6` `klt-sim-e9f98d18c1e0`
 
 | candidate | lever | limit check (section 3) | measured shortfall |
 |---|---|---|---|
-| `c1-area2` | area x2, bias chain | FAIL: ratio 1.1268 at `sf40v36`, crossover 2.0448 V at `fs100v36` | ratio mean +0.056 at `sf40v36`; sd -4 %, inside the n = 100 interval |
-| `c2-area4` | area x4, bias chain | FAIL: ratio 1.1154, 0.9090; crossover 2.1631 V | ratio mean +0.041 at `sf40v36`, -0.016 at `fs100v30`; sd -32 % / -35 %, but 0.0129 > 0.0080 needed at `sf40v36` even with the mean restored |
+| `c1-area2` | area x2, bias chain | FAIL: ratio 1.1268 at `sf40v36`, crossover 2.0448 V at `fs100v36` | ratio mean +0.056 at `sf40v36`; four-ratio average SD fell 4 % at that corner |
+| `c2-area4` | area x4, bias chain | FAIL: ratio 1.1154, 0.9090; crossover 2.1631 V | ratio mean +0.041 at `sf40v36`, -0.016 at `fs100v30`; four-ratio average SD fell 32 % / 35 % |
 | `c4-nsrc9` | slew, I_NSRC +1/8 | FAIL: ratio 1.1931 at `sf40v36` (17 corners) | crossover -84 mV bought with +0.116 of ratio against a 0.023 margin; not run under mismatch |
 | `c5-psrc26` | slew, I_PSRC +1/25 | FAIL: crossover 2.0332 V at `fs100v36` (2 corners) | ratio -0.033 at `sf40v36` bought with +40 mV of crossover against a 6.7 mV margin; not run under mismatch |
 | `c3-ndrv14` | P:N, N out m = 14 | PASS | crossover -11 mV of the -36 to -44 mV needed; ratio +0.004 at `sf40v36`; not run under mismatch |
@@ -327,32 +339,26 @@ lists below), not about every possible schematic change. This record
 `spec/architecture.md`: the section 6 rows stand as ratified, and the one open
 question it raises (point 3) is routed to the operator rather than decided here.
 
-1. **The rise/fall matching row cannot be re-centered and the area lever, as the
-   ported topology allows it to be applied, does not deliver a usable sd cut
-   without moving the mean past the bound.** The two binding ratio corners sit
-   0.149 apart in a 0.2 window; the slew-network knob that lowers one raises the
-   other past 1.1 or below 0.9 (section 4.1); and scaling the bias chain's area
-   moves the `sf40v36` ratio mean by +0.038 to +0.050, 1.7 to 2.2 times the margin, before
-   any sd benefit is banked (section 4.3, section 5). The shortfall is
-   measured, not estimated: with the means fixed the `sf40v36` sd must fall
-   from 0.0207 to 0.0080 for a coin-flip chance of 400/400.
-2. **The `fs100v36` crossover row can be re-centered, but not far enough to
-   pass the campaign's rule, and the re-centre costs Rout margin.** The N-output
-   lever reaches -29 mV (m = 16) to -35 mV (m = 17) before `rout_low` runs out
-   of room (section 4.2); section 5 states what that buys under mismatch at the
-   campaign's own n. It does not fix the control (section 6).
+1. **Both slew changes moved the two binding D+ ratios in the same direction.**
+   `c4-nsrc9` raised both ratios and exceeded 1.1 at 17 corners.
+   `c5-psrc26` lowered both, with a D+ range of 0.9021–1.0440. Its failing
+   measurement was crossover at 2.0332 V. Both area changes also exceeded
+   a deterministic limit at `sf40v36` (section 3).
+2. **Increasing N output strength improved crossover at a cost in Rout.**
+   At m = 17 the shift was -35 mV and the reported rising yield was 399/400.
+   The minimum `rout_low` was 28.26 ohm there and 27.70 ohm at m = 20,
+   below the 28 ohm limit. The boundary between those settings is unmeasured.
+   Control detection is a separate requirement (section 6).
 3. **The acceptance-basis question goes to the operator.** Nothing in this
    record relaxes a target. The operator picks; the options are laid out so the
    pick can be recorded by number.
    - **Option A: keep the basis as it stands** (0.99 at 95 % confidence, zero
      failures in 400, local mismatch stacked on the four binding global
-     corners). Then item 6 stays `unmet` until the driver's edge-rate control is
-     redesigned so the ratio's corner spread and mismatch sd both fall — a
-     topology change (a lever this study did not test, listed below), with its
-     own issue and the full re-mint cost (item 1 attestation, layout, DRC / LVS /
-     ERC, #404 PEX, the 45- and 225-point records, the four mismatch corners).
-     Nothing in this record is wasted under A: it is the baseline that redesign
-     is measured against.
+     corners). Item 6 stays unmet on the current evidence. Candidates include
+     gate-kick asymmetry, combined sizing and slew changes, or a redesign of
+     edge-rate control. A schematic change carried forward would require a
+     new item 1 attestation, layout, DRC / LVS / ERC, #404 PEX, the 45- and
+     225-point records and the four mismatch corners.
    - **Option B: re-rule the acceptance basis for the matching row.** The
      ratified spec gives a deterministic bound ("matched to within 10 %"), which
      the committed design meets on all 45 corners with 0.023-0.028 margin;
@@ -367,7 +373,7 @@ question it raises (point 3) is routed to the operator rather than decided here.
      and is the operator's to make.
    - **Option C: re-center the crossover only** (N output m 13 -> 17), as
      a bounded change that raises the `fs100v36` nominal yield from 0.66 to
-     0.9975-1.0 and none of the other figures. It still fails the campaign's
+     0.9975-1.0 in the reported sample. It still fails the campaign's
      rule there (399 of 400 on `vcross_rise_v`, section 5.2), stales the same
      evidence as A's redesign, makes the matching row worse at `sf40v36`
      (17-19 of 100 above 1.1 against 6-9), consumes 1.2 of the 1.4 ohm
@@ -375,32 +381,29 @@ question it raises (point 3) is routed to the operator rather than decided here.
      for the control. Ranked last: it pays the full re-mint cost and no row
      changes verdict.
 
-Every numeric value in sections 3-5 is an **exploration figure** from
-mismatch-free (section 3) or reduced-n (section 5) runs on the committed
-benches. None is a recorded signoff result, and nothing under `design/` changed,
-so no evidence was re-minted.
+The candidate results in sections 3–5 are exploration figures from the
+45-point grid, the n = 100 screens and the n = 400 crossover run. The
+cited committed records supply the baseline signoff comparisons.
 
 ## Alternatives considered
 
-- **Redesign the driver's edge-rate control now** (a replica or feedback scheme
-  that sets the gate slew from the output device's own current, so the ratio
-  stops following the P/N corner) — the one lever that attacks the 0.149 corner
-  spread itself. Not taken here: issue #860 scoped the study to device-level
-  levers on the committed schematic, and the downstream cost is the full re-mint
-  (Context). It is the natural owner of Option A's follow-up issue.
-- **Re-center the ratio with the slew network** — rejected by measurement:
-  every direction that helps one binding corner puts 17 corners (`c4-nsrc9`) or
-  the crossover (`c5-psrc26`) outside a ratified bound (section 4.1).
+- **Redesign the driver's edge-rate control.** A replica or feedback scheme
+  could reduce the ratio's sensitivity to the P/N corner. This is one possible
+  follow-up under Option A. Gate-kick asymmetry and combined device changes
+  also remain open.
+- **Re-center the ratio with the tested slew changes.** `c4-nsrc9` breaches
+  the upper ratio bound and `c5-psrc26` breaches the upper crossover bound
+  (section 4).
 - **Scale the bias chain's area to cut the sd** — rejected by measurement: the
   mean moves first (section 4.3) and both candidates leave a ratified bound at
-  the limit check. Section 5 measures what the scaling does to the sd anyway, so
-  the lever is closed on evidence rather than on the deterministic screen alone.
-- **Scale the N output to re-center the crossover further** (m >= 20) —
+  the limit check. Section 5 gives the mismatch screening results for those
+  two candidates.
+- **Scale the N output to m = 20** —
   rejected by measurement: `rout_low` leaves 28-44 ohm (section 3, static).
 - **Change `mc.json` corners, target yield or the manifest to make the item
   pass** — not a Builder's change: it is the verification-basis ruling this
   record routes to the operator (Option B).
-- **Drop the four failing citations** — rejected: the reports are hash-pinned
+- **Drop the four unmet citations** — rejected: the reports are hash-pinned
   append-only evidence of failure and the item must read `unmet` while they stand.
 
 ## Levers not tested
@@ -412,8 +415,7 @@ does not call the basis unreachable on their account:
   `XMP_KREP` / `XMN_KREPN` and their bias `XMP_KBIASN` / `XMN_KBIAS`): the kick
   sets how quickly each gate reaches threshold, so it should shift the
   edges' relative start (the crossover) more than their 10-90 % slope (the
-  ratio). It is the one untested knob that might decouple the two rows on the
-  committed schematic. Inferred from the topology, not simulated.
+  ratio). This possible way to adjust the two rows independently remains untested.
 - **The Miller capacitors alone** (`XCP` 42x42, `XCN` 24x24 um): they set the
   same I/C slew as the current sources and are expected to couple the same way;
   they were not varied separately.
@@ -437,27 +439,24 @@ does not call the basis unreachable on their account:
 - **Nothing is re-minted and nothing is relaxed.** `design/`, `spec/usb2-phy.md`,
   `signoff/block-manifest.json`, `sim/driver-matching-mismatch/testbench/` and
   every record are byte-identical; `python3 signoff/check.py --pins-only`
-  passes. Item 6 keeps reading `unmet` / `check_failed` on its four failing
+  passes. Item 6 keeps reading `unmet` / `check_failed` on its four unmet
   citations.
-- **What becomes possible:** the operator has a measured basis for the ruling
-  (Options A-C), and a redesign (Option A) starts from a quantified target —
-  the `sf40v36` ratio sd must reach about 0.008 with the mean fixed, or the
-  0.149 corner spread must shrink by 0.026 at the 99 % quantile — plus a
-  control harness (the `c0-base` reproduction) to measure itself against.
+- The control quantifies two design goals. At fixed `sf40v36` binding mean,
+  SD near 0.0080 gives roughly a 50 % chance of 400/400 in the normal model.
+  At fixed spreads, the 99 % model quantile needs the separation of the
+  binding means to shrink by about 0.026. Each is a comparison point for
+  further candidates under Option A.
 - **What does not change by itself:** the `fs100v36` crossover control. Even if
   the nominal crossover yield is re-centered, `xover-fs100v36` needs DR-0008
   ratified and the corner re-recorded; DR-0008 covers the control at both
-  `fs40v36` and `fs100v36`.
+  `sf40v36` and `fs100v36`.
 - **Cost of this study:** 18 deterministic 45-point batch jobs (about 3-8 min
   each on `c7i.4xlarge` / `m7i.4xlarge`) and the Monte Carlo jobs of section 5, on the Spot
-  fleet; no local grid was run. The exploration decks, requests and reports
-  are kept under `sim/.work/` (gitignored) on the Builder's host and are not
-  committed; every figure above is re-derivable from the job ids through
-  `klt sim <request> --attach <job id>` or by re-applying the transforms of
-  section 3 to the committed netlist.
+  fleet; no local grid was run. The study used the Builder's ignored `sim/.work/` directory.
+  The appendix describes read-only collection of the original worker reports.
 - **Limits of these figures.** (1) Schematic level: no extracted parasitics, no
   pad, no ESD. (2) Section 3 is mismatch-free; section 5's sd values are
-  reduced-n screening values with the stated intervals, not the campaign's
+  reduced-n screening summaries, not the campaign's
   n = 400 except where said. (3) The 45-point grid carries no resistor or MIM
   process spread. (4) Client and fleet runner klt revisions differ
   (`0.10.11.dev31` against `0.10.0`, `runner_compatibility: match`), the same
@@ -519,3 +518,69 @@ matching: spread 0.1492 + z(sd+sd) 0.0766 = 0.2259 vs window 0.2 -> excess 0.025
 crossover fs100v36: mean 1.9942, sd 0.0142; shift needed 27.3 mV at z=2.326, 35.8 mV at z=2.928, 44.0 mV at z=3.5
 pass rule: CP lower bound 400/400 -> 0.99082 399/400 -> 0.98615 397/400 -> 0.97824 396/400 -> 0.97460
 ```
+
+## Appendix: reading the original worker reports
+
+A batch worker writes its own klt output to
+`<jobs-prefix>/<job-id>/outputs/report.json`. Each Monte Carlo corner carries
+the global `monte_carlo.sample_index`. Use the IDs from **one candidate at one
+corner** per call. Reading these objects needs fleet archive read access. It
+requires neither a new simulation nor the Builder's original request.
+
+From a fresh checkout in Bash, set `KLT_BATCH_PROVISION_SCRIPT` to the fleet
+provision script installed for your batch client. This example reads the
+eight `c7-ndrv17` crossover shards, using the bucket, prefix, region and
+submit profile declared by that installation.
+
+```bash
+set -e
+source "$(dirname "${KLT_BATCH_PROVISION_SCRIPT:?}")/batch-fleet.env"
+reports=$(mktemp -d)
+study=spec/decision-records/evidence/driver_yield_study.py
+fetch_reports() {
+    files=()
+    for job in "$@"; do
+        file="$reports/$job.json"
+        aws --profile "$BATCH_SUBMIT_PROFILE" --region "$BATCH_REGION" s3 cp \
+            "s3://$BATCH_JOB_BUCKET/$BATCH_JOBS_PREFIX/$job/outputs/report.json" \
+            "$file" --only-show-errors
+        files+=("$file")
+    done
+}
+
+fetch_reports klt-sim-367b4eeb9c9b klt-sim-a15b84b780d6 \
+    klt-sim-05aad4dd719c klt-sim-7a415e38cc60 klt-sim-2203a6ca10e7 \
+    klt-sim-a48ea90eac97 klt-sim-51f66574acfd klt-sim-9cab2932f124
+python3 "$study" mismatch fs100v36 400 "${files[@]}"
+```
+
+The original summary predicts 400 distinct IDs (0–399), 399/400 rising,
+a single rising value of 2.0194 V, and 400/400 falling. Reconciliation
+against those eight worker objects is outstanding. The reader rejects
+duplicate, missing or unexpected IDs and incomplete measurements before
+printing per-measurement counts and the indices of crossover failures.
+
+For the n = 100 rows in section 5, pass the four job IDs from the same row
+to `fetch_reports` and use the corresponding corner and sample count. For example,
+the binding high-side ratio for x4 is `trf_x2_ratio` in this output:
+
+```bash
+fetch_reports klt-sim-173976d147d1 klt-sim-d17ba89d0bda \
+    klt-sim-b108f0bcd3fa klt-sim-8438703bd81d
+python3 "$study" mismatch sf40v36 100 "${files[@]}"
+```
+
+For each signal-quality row in section 3, fetch its single job and use the
+`grid` command. It checks the 45 PVT points and prints all ties among the
+four ratios and both crossing directions. The same command works offline
+on the committed 45-point control report used for the campaign's corner
+selection:
+
+```bash
+python3 spec/decision-records/evidence/driver_yield_study.py grid \
+    sim/driver-signal-quality/corners/20261009-182102-e232b2f/report.json
+```
+
+It returns 0.927808 (`trf_dm_ratio` and `trf_x1_ratio`) to 1.0772
+(`trf_dp_ratio`), and 1.48444 V (`vcross_fall_v`) to 1.9933 V
+(`vcross_rise_v`), matching the four control extrema and corners in section 3.
