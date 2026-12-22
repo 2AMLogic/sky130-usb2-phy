@@ -153,8 +153,8 @@ verdicts from the tb.json checks and the record states both sides
 ("Spec limits (envelope) and harness cross-check"); any per-corner
 disagreement is a problem that fails the record. Engineering-only bounds
 (truth tables, leakage, per-supply logic levels) stay harness checks: klt
-limits are absolute `min`/`max`, and a spec row without a number (6-08, 6-10)
-is evidenced by the envelope's other rows rather than a limit. A mapped
+limits are absolute `min`/`max`, and a spec row without a number (6-08, 6-10,
+6-16) is evidenced by the envelope's other rows rather than a limit. A mapped
 measurement may be a derived `expr` (ngspice evaluates it after the
 analysis; `dplus-pullup-tolerance`'s two extreme-code resistances are the
 first example) -- klt grades an `expr` entry's `limits` exactly like a
@@ -746,6 +746,25 @@ harness trim analysis above ("no trim code inside") turns spanning into
 compliance; the record states both verdicts. The harness-integrity spread
 check moved from `r_c00_ohm` to `range_ohm` (the ladder's trim span) when
 `r_c00_ohm` gained the ratified bound; see "Spec-row limits in the request".
+
+Since issue #864 the bench's claim also states the **analog side of the
+control-interface row** (`6-16`, 'Control interface from UTMI layer'), in the
+shape the driver bench states its own interface row (`6-08`): enabled
+(`PU_EN` = VPU) the ladder reaches the window, which is the resistance row's
+own measurement; disabled (`PU_EN` = 0) D+ is released against the host load,
+at or below 0.8 V at both trim extremes. 0.8 V is the ratified single-ended
+receiver VIL, used as an engineering criterion and graded by the tb.json
+checks: the interface row has no ratified number, so the request carries no
+limit for it. The bench holds `PU_EN` at 0 or VPU. Reset, attach and suspend
+sequencing belongs to the digital row `pullup-control-interface` (#859).
+Integration owns the 1.8 V to VPU level shift.
+The request, the checks and the netlist are unchanged from
+the limit-carrying re-run: record `20261221-192209-55ced69` (PASS 45/45, job
+`klt-sim-7a6b3ad1c146`) is the record of that claim, and it reproduces
+`20261123-021530-1a917d6`'s 45 corners exactly.
+`20261221-190447-de63462` is a FAIL attempt the fleet refused for capacity
+(`batch_no_capacity`, the 600 s capacity wait exhausted) before any
+simulation; it is kept and is not coverage.
 
 Records: `dplus-pullup-tolerance/records/`. The first two attempts
 (`20261009-172121-d85f0dc`, `20261009-172711-d85f0dc`) are FAIL records: the batch
