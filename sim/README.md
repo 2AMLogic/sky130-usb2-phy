@@ -172,7 +172,7 @@ python3 sim/run_corners.py smoke-inverter --backend local \
     --corner ss --temp -40 --supply 3.6 --no-write
 
 # The full grid: one `klt sim` request, submitted explicitly to the batch fleet.
-python3 sim/run_corners.py smoke-inverter --klt-runner-version-check warn
+python3 sim/run_corners.py smoke-inverter
 ```
 
 Rules the runner enforces: the 45-point grid is a single `klt sim --backend
@@ -295,8 +295,7 @@ Measurements: `voh_v`, `vol_v`, `vm_v`, `isup_ua`. The bounds in `tb.json`
 (for example VOH within 5 % of the rail, VM between 0.3 and 0.7 of the rail,
 a 3 % VM spread across the grid so that corner sections and temperature are
 shown to take effect) are harness plausibility bounds, **not** USB electrical
-claims. Measurements are `.meas dc` cards over a two-point dummy sweep because
-the fleet runner image is older than the client (below).
+claims. Measurements are `.meas dc` cards over a two-point dummy sweep.
 
 Records: `smoke-inverter/records/`.
 
@@ -327,8 +326,10 @@ Records: `diff-receiver-sensitivity/records/`. No Monte Carlo is run; each
 record says so. Record `20261009-121939-0555da1` ran on fleet runner klt 0.5.0
 against client 0.7.0 (its provenance line shows the client; `report.json` has
 `runner_compatibility: mismatch`, version check `warn`); all 45 corners
-returned finite `.meas` values in the raw logs, and a re-run is due once the
-runner image is updated (klayout-tools #2851, #2948, #2917, under Known limits).
+returned finite `.meas` values in the raw logs. Record
+`20261020-172719-ca4a45a` supersedes it: the same 45 points on fleet runner klt
+0.7.0, `runner_compatibility: match`, with no version-check override in its
+request (the history is under Known limits).
 
 ## diff-receiver-pex
 
@@ -511,8 +512,11 @@ surfaced per corner, never absorbed); see
 "Spec-row limits in the request".
 
 Records: `se-receiver-dp-thresholds/records/`, `se-receiver-dm-thresholds/records/`.
-No Monte Carlo is run; each record says so. Both ran on fleet runner klt
-0.5.0 against client 0.7.0 with the version check in `warn` mode, as above.
+No Monte Carlo is run; each record says so. The first 45-point pair,
+`20261009-142213-484240f` (D+) and `20261009-142853-484240f` (D-), ran on fleet
+runner klt 0.5.0 against client 0.7.0 with the version check in `warn` mode, as
+above; `20261020-204606-ea63f5c` and `20261020-202908-ea63f5c` supersede them
+(fleet runner klt 0.7.0, `runner_compatibility: match`).
 
 The D+ / D- pair is not hand-synchronised: `sim/make_se_receiver_tb.py` renders
 both `tb.json` files and all four `se_rx_*_tb.spice` decks (these two and the
@@ -703,7 +707,7 @@ corner (`.meas dc` over the two-point dummy sweep, as in the other experiments).
 Reproduce (the grid is submitted to the batch fleet, never run locally):
 
 ```bash
-python3 sim/run_corners.py dplus-pullup-tolerance --klt-runner-version-check warn
+python3 sim/run_corners.py dplus-pullup-tolerance
 # single-corner local debug, never recorded:
 python3 sim/run_corners.py dplus-pullup-tolerance --backend local \
     --corner ss --temp 100 --supply 3.0 --no-write
@@ -789,9 +793,9 @@ rendered and keeps its 15 kohm.
 
 ```bash
 python3 sim/make_dplus_pullup_load_tb.py --check
-python3 sim/run_corners.py dplus-pullup-load-14k25 --klt-runner-version-check warn
-python3 sim/run_corners.py dplus-pullup-load-15k75 --klt-runner-version-check warn
-python3 sim/run_corners.py dplus-pullup-load-24k80 --klt-runner-version-check warn
+python3 sim/run_corners.py dplus-pullup-load-14k25
+python3 sim/run_corners.py dplus-pullup-load-15k75
+python3 sim/run_corners.py dplus-pullup-load-24k80
 python3 sim/run_corners.py dplus-pullup-load-24k80 --variant resistor-sets   # 225 points
 # single-corner local debug, never recorded:
 python3 sim/run_corners.py dplus-pullup-load-24k80 --backend local \
@@ -851,8 +855,8 @@ and `per_supply` checks from earlier experiments are reused).
   resistance) from the ratified row table; see "Spec-row limits in the request".
 
 ```bash
-python3 sim/run_corners.py driver-signal-quality --klt-runner-version-check warn
-python3 sim/run_corners.py driver-static --klt-runner-version-check warn
+python3 sim/run_corners.py driver-signal-quality
+python3 sim/run_corners.py driver-static
 # single-corner local debug, never recorded:
 python3 sim/run_corners.py driver-static --backend local \
     --corner tt --temp 27 --supply 3.3 --no-write
@@ -906,7 +910,7 @@ ratified: the timing measurements carry no bound, nothing maps to a spec row, an
 the record is a schematic measurement at the stated loading, not a graded claim.
 
 ```bash
-python3 sim/run_corners.py receiver-edge-skew --klt-runner-version-check warn
+python3 sim/run_corners.py receiver-edge-skew
 # single-corner local debug, never recorded:
 python3 sim/run_corners.py receiver-edge-skew --backend local \
     --corner tt --temp 27 --supply 3.3 --no-write
@@ -956,11 +960,18 @@ No local grid was run; the single-corner probes above are debug runs.
 
 ## Known limits
 
-- **Fleet runner skew.** The batch fleet ran klt 0.5.0 against a 0.7.0 client.
-  The default `enforce` check fails every corner; `--klt-runner-version-check
-  warn` is needed and the request therefore avoids newer features (`expr`
-  measurements). The skew is already tracked at `2AMLogic/klayout-tools`
-  (#2851, #2948, #2917).
+- **Fleet runner version check.** The 16 runs of 2026-10-09 and 2026-10-10
+  whose envelope is committed met a klt 0.5.0 fleet runner with a 0.7.0 client
+  (`runner_compatibility: mismatch`; tracked at `2AMLogic/klayout-tools`
+  #2851, #2948 and #2917, all since closed), and 11 of them are PASS records
+  made with `--klt-runner-version-check warn`. Every committed envelope from
+  2026-10-16 on reports `match`, so the commands in this file run under klt's
+  default check (`enforce`), which refuses the job when the runner and the
+  client differ in major.minor; the harness records that refusal as a FAIL.
+  Pass `--klt-runner-version-check warn` for one run only, when the fleet
+  image lags the client, and give the reason where that record is described:
+  under `warn` the job runs anyway and the skew is only reported in the
+  envelope afterwards.
 - **Execution-host PDK identity is client-reported.** The envelope's
   `models_lib_sha256` and `provenance.pdk` come from the submitting host; they
   are checked against the pin but do not independently prove the fleet's PDK.
