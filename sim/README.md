@@ -843,6 +843,20 @@ at each load. The harness derives `r_cNN_ohm` from `V(DP)` as the `.meas` card
 prints it (six significant figures); the two `expr` values are computed by
 ngspice before printing. The two differ by up to 4e-5 relative (0.06 ohm) at
 24.80 kohm, against a smallest margin of 47 ohm to a window edge.
+
+Records, 225-point resistor-set matrix (`--variant resistor-sets`, 2026-12-22,
+HEAD `b08cc8e`, one fleet job each, all PASS 225/225):
+
+| Bench | Record | Job | Best-code `R_eff` over 225 points | Largest released D+ |
+|---|---|---|---|---|
+| `dplus-pullup-load-14k25` | `20261222-204823-b08cc8e` | `klt-sim-76de36e9f1da` | 1,468.13-1,531.46 ohm | 0.111 mV |
+| `dplus-pullup-load-15k75` | `20261222-204827-b08cc8e` | `klt-sim-2e5eb34a4470` | 1,466.75-1,530.73 ohm | 0.123 mV |
+| `dplus-pullup-load-24k80` | `20261222-204837-b08cc8e` | `klt-sim-96dca761652d` | 1,467.90-1,530.50 ohm | 0.193 mV |
+
+Over the 225 points the best code is 1-14 and two to four codes are in the
+window at every load, as at 15 kohm (`dplus-pullup-tolerance`
+`20261020-174658-ca4a45a`: 1,467.41-1,531.29 ohm). The smallest margin to a
+window edge is 41 ohm.
 No Monte Carlo and no extracted netlist: `dplus-pullup-mismatch` and
 `dplus-pullup-pex` keep the 15 kohm load.
 
