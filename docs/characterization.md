@@ -547,9 +547,12 @@ against the netlist they name, and say nothing about the current one.
 
 ## 4. The real UTMI RTL: what exists, and what it is not evidence of
 
-The digital UTMI layer is implemented and simulated, and that is genuinely
-different from the stub. It is still not §6 row evidence, for a specific
-reason: **no physical-flow record names it**.
+The digital UTMI layer is implemented, simulated, synthesized and routed, and
+that is genuinely different from the stub. It is still not §6 row evidence,
+for a specific reason: **every §6 row is a requirement on an analog block or
+on the PLL**, stating what the digital side needs from it, and a record of
+`usb_utmi_top` measures neither. Where a row also has a digital side, §2
+describes it.
 
 - What exists: `rtl/usb_utmi_top.v` (the integration top, issue #52/PR #53)
   over `rtl/usb_tx_serializer.v` / `rtl/usb_rx_path.v` and their submodules,
@@ -562,85 +565,76 @@ reason: **no physical-flow record names it**.
   ideal-transceiver model, which is exactly the floor `spec/usb2-phy.md` §7
   sets for this milestone.
 - What that is **not**: a place-and-route, timing, LVS, DRC or post-layout
-  result for the real datapath, at any corner. And an RTL simulation against a
-  behavioral model cannot, even in principle, evidence an electrical row like
-  §6-04's voltage swing or §6-05's output resistance.
+  result for the real datapath, at any corner. Those are the flow records
+  below. And an RTL simulation against a behavioral model cannot, even in
+  principle, evidence an electrical row like §6-04's voltage swing or §6-05's
+  output resistance.
 
-**Update (issue #104): the real top has now been synthesized — and only
-that.** Experiment `utmi-top` holds one synthesis-only record,
-[`flow/utmi-top/records/20261008-210449-1a11293-tt_025C_1v80.md`](../flow/utmi-top/records/20261008-210449-1a11293-tt_025C_1v80.md)
-(`design.hdl_toplevel: usb_utmi_top`, `design.anchors_design_claim: true`,
-every `rtl/usb_*.v` in `provenance.inputs`), with the gate-level netlist at
-[`design/netlist/usb_utmi_top.v`](../design/netlist/usb_utmi_top.v). What it
-says, and no more:
+**The flow records, named by rule.** Experiment `utmi-top`
+([`flow/utmi-top/records/`](../flow/utmi-top/records/)) holds the real top's
+flow records. Each one has `design.hdl_toplevel: usb_utmi_top` and
+`design.anchors_design_claim: true`, and each is one of three kinds
+(`record_kind`). The standing record of a kind is the newest record of that
+kind at the nominal corner `tt_025C_1v80`. A record id starts with its
+timestamp, so that is the last one in name order. The flow chains records by
+the same rule (`latest_record_of_kind` in
+[`flow/run_flow.py`](../flow/run_flow.py)). This section names no record id
+and copies no count from a run, so a re-mint has nothing to update here.
+Records are append-only and each names the one it `supersedes`, so the
+account of every earlier run is in the records.
 
-- 943 `sky130_fd_sc_hd` cells, 310 of them flip-flops, 11865.13 µm² (8100.27
-  µm² sequential), nominal corner `tt_025C_1v80` only; area by cell is in the
-  record. Two `klt synthesize` runs from clean scratch directories produced a
-  byte-identical netlist.
-- **`klt synthesize` exits 3: the RTL has a combinational loop.** In
-  `rtl/usb_rx_cdc.v`, `wr_en = rx_byte_valid & ~full` and `full` is computed
-  from `wptr_bin + wr_en`, so the write enable depends combinationally on
-  itself. The record discloses it; the RTL was not touched here. This is a
-  finding about the design, not a clean synthesis result.
-  **Update (issue #164): this finding is resolved.** The write-side full flag
-  is now registered (`full_q`), so the loop is gone: the superseding record
-  [`flow/utmi-top/records/20261017-193151-1e192d8-tt_025C_1v80.md`](../flow/utmi-top/records/20261017-193151-1e192d8-tt_025C_1v80.md)
-  reports `comb_loops: 0`, `has_critical: false`, `klt synthesize` exit 0, a
-  byte-identical netlist across two runs, 939 cells (311 flip-flops), and
-  gate-level `test_usb_utmi_top.py` at 25/26 (the same disclosed white-box-peek
-  failure). The bullets above describe the 2026-10-08 record as written; the
-  committed `design/netlist/usb_utmi_top.v` is now the regenerated one. No
-  timing, physical, DRC or LVS claim is added.
+- `synthesis-only`: the gate-level netlist
+  [`design/netlist/usb_utmi_top.v`](../design/netlist/usb_utmi_top.v), mapped
+  to `sky130_fd_sc_hd` at the nominal corner. The record gives the cell and
+  flip-flop counts, the area and the structural findings
+  (`stages.synthesize`), and two runs of `verification/test_usb_utmi_top.py`:
+  on the RTL, and on the netlist with zero-delay cell models. It declares
+  place and route, STA, extraction, LVS and DRC `not_run`.
+- `physical`: place and route, STA, extraction, LVS and DRC of the routed
+  top, one record per committed corner, each on that corner's own build. The
+  nominal corner's build is the layout committed as `layout/usb_utmi_top.*`,
+  and its record adds the ERC supply read of that layout.
+- `postlayout-verification`: the same suite re-run on the as-built netlist
+  `layout/usb_utmi_top.asbuilt.v`, with post-route delays back-annotated from
+  the committed layout, at the nominal corner.
+
+Two disclosures apply whichever records are standing:
+
 - The design has **two clocks** — `clk_144` (144 MHz) and `clk_utmi`
   (30 MHz) — and `klt synthesize`'s single `clock_period_ns` describes
-  neither separately. No timing claim is made for either domain.
-- The unmodified `verification/test_usb_utmi_top.py` still passes 26/26 on the
-  RTL. Against the gate-level netlist (sky130_fd_sc_hd zero-delay functional
-  models) it passes **25/26**; the one failure is
-  `test_control_input_synchronizer_depth_is_two`, an `AttributeError` — the
-  test peeks at the RTL net `term_select_144`, which synthesis removed
-  (`TermSelect`/`XcvrSelect` have no consumers in the full-speed-only RTL).
-  That is a hierarchy dependence of the white-box test, reported as a failure
-  and not worked around. **Update (issue #859):** `usb_utmi_top` now drives
-  `pullup_en` from `term_select_144`, so that net is no longer pruned; on the
-  gate-level netlist the white-box test still fails, now on `xcvr_select_144`,
-  which keeps the count at one failure (record
-  [`flow/utmi-top/records/20261221-225140-f6f0fde-tt_025C_1v80.md`](../flow/utmi-top/records/20261221-225140-f6f0fde-tt_025C_1v80.md):
-  RTL 29/29, gate-level 28/29). The post-layout record
-  [`flow/utmi-top/records/20261221-225755-ec5e1dc-tt_025C_1v80.md`](../flow/utmi-top/records/20261221-225755-ec5e1dc-tt_025C_1v80.md)
-  cites 27/27 on the as-built netlist under the annotated SDF, the full suite
-  minus the same two white-box tests. **Update (issue #866):** `usb_utmi_top`
-  gains the `rxd` input, the differential receiver's output the receive path
-  recovers the data from (`spec/decision-records/0015`, proposed), and the
-  superseding synthesis record
-  [`flow/utmi-top/records/20261222-081112-7ceb48f-tt_025C_1v80.md`](../flow/utmi-top/records/20261222-081112-7ceb48f-tt_025C_1v80.md)
-  re-synthesized it: 924 cells (312 flip-flops), RTL 40/40 and gate-level
-  39/40, the one failure the same white-box test. The post-layout record
-  [`flow/utmi-top/records/20261222-082935-7ceb48f-tt_025C_1v80.md`](../flow/utmi-top/records/20261222-082935-7ceb48f-tt_025C_1v80.md)
-  cites 38/38 on the as-built netlist under the annotated SDF, the full suite
-  minus the same two white-box tests. **Update (issue #557):** the netlist is
-  unchanged and the layout is not: place-and-route is now told about
-  `clk_utmi` as well as `clk_144`, so the 30 MHz domain has a clock tree. The
-  superseding post-layout record
-  [`flow/utmi-top/records/20261222-180521-a1712fd-tt_025C_1v80.md`](../flow/utmi-top/records/20261222-180521-a1712fd-tt_025C_1v80.md)
-  again cites 38/38 on the new as-built netlist under its annotated SDF, the
-  full suite minus the same two white-box tests.
-- Stages 2–6 (place and route, STA, extraction, LVS, DRC) were **not run**;
-  the record declares each `not_run`. This is not a §6 row result: no spec
-  row moves off `NO EVIDENCE` on synthesis alone, and nothing here is cited by
-  the signoff manifest (see item 1 in [`signoff/README.md`](../signoff/README.md)).
+  neither separately, so the synthesis record makes no timing claim for
+  either domain. The latest physical record at each corner declares both
+  clocks to place and route and to `klt sta`, in asynchronous clock groups.
+  Each domain is timed and the crossing between them is not. Every physical and
+  post-layout record states that it claims no timing closure (`claims.timing_closure: false`).
+- `verification/test_usb_utmi_top.py` is run unmodified, and its white-box
+  tests read RTL-internal nets by name (`dut.term_select_144` and others).
+  Where a gate-level netlist does not keep a name, the test raises
+  `AttributeError` before it asserts anything. That is a hierarchy dependence
+  of the white-box tests, reported as a failure and not worked around. The
+  synthesis record lists the tests that fail this way on the synthesized
+  netlist (`stages.gate_level_functional_verification.failing_tests`). The
+  post-layout record runs the suite twice on the as-built netlist: the full
+  suite, recorded as the disclosure
+  (`stages.functional_verification_full_suite`), and the cited run
+  (`stages.functional_verification`), which is the full suite minus the
+  white-box tests declared in `flow/postlayout_verify_utmi_top.py`. Its
+  `testcase_selection.excluded` lists each excluded test, the nets it reads
+  and how it failed.
 
-**Signoff citations of the routed top (#118).** The T1 report cites the routed
-`usb_utmi_top` physical record `20261222-180034-a1712fd-tt_025C_1v80` for the
-digital partition's items 3 (DRC), 4 (LVS) and 11 (power delivery, structural),
-each re-hashed against the committed `layout/usb_utmi_top.*` artifacts by
-`signoff/check.py`. Item 5 (digital) is deliberately uncited: no corner's
+**Signoff citations of the routed top (#118).** The T1 report cites the
+standing `physical` record of `usb_utmi_top` for the digital partition's
+items 3 (DRC), 4 (LVS) and 11 (power delivery, structural), each re-hashed
+against the committed `layout/usb_utmi_top.*` artifacts by `signoff/check.py`.
+The gate fails if the manifest cites the artifacts of any other record
+(`check_digital_native`), so the citation follows a re-mint with no edit
+here. Item 5 (digital) is deliberately uncited: no corner's
 `timing.coverage.item_5_eligible` is true (the I/O ports carry no ratified
 timing budget, klayout-tools#1865; since #557 hold passes at all six corners,
 each on its own rebuild, which does not make a corner eligible, and the
-committed nominal build does not close at the slow corners, #902). None of
-these citations is a §6 row result.
+committed nominal build does not close at the slow corners, #902).
+[`signoff/README.md`](../signoff/README.md) gives every digital item's
+citation and status. None of these citations is a §6 row result.
 
 For §6-16, the `pullup_en` tests described in §2 exercise digital sequencing.
 The §6 analog evidence table covers the pull-up's static response to
