@@ -232,7 +232,7 @@ fires, and none exists.
 
 | Row | Block | Interface requirement | Target value (as ratified) | Evidence record(s) | Status |
 |---|---|---|---|---|---|
-| §6-12 | Squelch / envelope detector | Squelch detection threshold | 100–200 mV differential envelope | none | HIGH-SPEED STRETCH (not owed) |
+| §6-12 | Squelch / envelope detector | Squelch detection threshold | 100–200 mV differential envelope; marked superseded in §6 | none | HIGH-SPEED STRETCH (not owed) |
 | §6-13 | Squelch / envelope detector | Output interface to UTMI layer | 1-bit `SQUELCH`, at the oversampling rate | none | HIGH-SPEED STRETCH (not owed) |
 
 **Scope notes on the PASS rows.**
@@ -292,8 +292,9 @@ and the difference matters:
   commitments (DR-0003 Decision 2, ratified 2026-12-22). The squelch /
   envelope detector has no source block and is not in the porting plan. No
   squelch evidence exists and none is claimed. The 100–200 mV value is
-  carried as ratified: the record's addendum reads the USB 2.0 text as
-  giving 100–150 mV, as a high-speed parameter.
+  carried as ratified and §6 marks it superseded, with no replacement: the
+  record's addendum reads the USB 2.0 text as giving 100–150 mV, as a
+  high-speed parameter.
 - **§6-15 — host pull-downs.** A load condition (DR-0003 Decision 3,
   ratified 2026-12-22). A single-role FS device has no downstream-port
   pull-downs, and none is built here. The pull-up bench (`dplus-pullup-tolerance`) and its
@@ -626,9 +627,15 @@ evidence still describes the source it names. The other twelve files appear
 in no record's `provenance.inputs` at all — that is the "no design-anchored
 evidence" finding, stated as a hash comparison rather than a claim.
 
-**Spec source indexed**: `spec/usb2-phy.md` §6 as of `1d78689`, 16 table
-rows. In that snapshot the report assigned handles by table position. Since
-DR-0003 was applied on 2026-12-22, each handle travels with its row.
+**Spec source indexed**: `spec/usb2-phy.md` §6 as it stands with DR-0003
+Decisions 2 and 3 applied (2026-12-22, #865). The file's sha256 when indexed
+was `81765ed3de3747b318e6a2ceaa649134b078537b90685354a8a4f54cea78a4d6`.
+That §6 carries 17 handles: 15 rows in the full-speed table (14 requirements
+and the host-load condition §6-15) and the two high-speed stretch rows
+(§6-12, §6-13). §2 reads each handle from the `Row` column, so a handle
+travels with its row. The `1d78689` snapshot named elsewhere in this section
+had 16 table rows and no `Row` column, and the report assigned its handles
+by table position. §2 no longer indexes that snapshot.
 
 ## 6. Refreshing this report
 
@@ -672,6 +679,7 @@ awk '/^## 6\./,/^## 7\./ {
 git rev-parse HEAD
 cat flow/smoke-utmi_stub/records/MANIFEST.sha256
 sha256sum rtl/*.v
+sha256sum spec/usb2-phy.md   # the spec snapshot section 2 indexes
 
 # 5. Re-derive "which sources any record actually measures".
 python3 - <<'PY'

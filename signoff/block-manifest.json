@@ -177,7 +177,7 @@
     ],
     "8": {
       "file": "signoff/evidence/characterization-report.json",
-      "content_hash": "sha256:bbfec816518ceaa9e328db1435d756457d6dbdee000664ab7ba5594c1f1673b4"
+      "content_hash": "sha256:7b396642dbe7fd39e1d9add8dd2239d3d2c8f034334dcfa7c8c0d2f8ea985139"
     },
     "9": {
       "file": "signoff/evidence/item-9-testbenches.json",
@@ -191,7 +191,7 @@
       "not_applicable": {
         "spec": {
           "file": "signoff/spec/digital-rows.json",
-          "content_hash": "sha256:9297685b533232ba2f81f7df8e0ac739c95612df931373e0504f08e7d0c6052c"
+          "content_hash": "sha256:844682ee45731f1810a49f2a3d10bc34f3bc52582b4ff43fa02b2111fc84b80a"
         },
         "statement": {
           "file": "signoff/evidence/item-6-digital-not-applicable.json",

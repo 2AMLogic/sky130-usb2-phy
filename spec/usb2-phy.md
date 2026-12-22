@@ -176,13 +176,15 @@ trigger fires.
 
 | Former row | Block | Interface requirement | Target value | USB 2.0 basis |
 |---|---|---|---|---|
-| 6-12 | Squelch / envelope detector | Squelch detection threshold (differential envelope) | 100–200 mV | Table 7-2 citation superseded by the [DR-0003 addendum](decision-records/0003-analog-port-scope-and-squelch-disposition.md#addendum-2026-12-22-decisions-2-and-3-ratified-and-the-usb-20-citation-check). See Tables 7-3 and 7-7. |
+| 6-12 | Squelch / envelope detector | Squelch detection threshold (differential envelope) | 100–200 mV as ratified on 2026-08-05. Superseded by the DR-0003 addendum's citation check: Tables 7-3 and 7-7 forbid a squelch indication at or above 150 mV. No replacement is ratified. | Table 7-2 citation superseded by the [DR-0003 addendum](decision-records/0003-analog-port-scope-and-squelch-disposition.md#addendum-2026-12-22-decisions-2-and-3-ratified-and-the-usb-20-citation-check). See Tables 7-3 and 7-7. |
 | 6-13 | Squelch / envelope detector | Output interface to UTMI layer | Single-bit `SQUELCH` status, sampled at the oversampling clock rate | Feeds RxActive generation in the UTMI layer |
 
-Table 7-2 covers low- and full-speed signaling. For high-speed receivers,
-Tables 7-3 and 7-7 require squelch at or below 100 mV differential
-magnitude and unsquelch at or above 150 mV. Re-derive the target and its
-basis before making a high-speed commitment under §8.1.
+Row 6-12's target and basis are both superseded. Table 7-2 covers low- and
+full-speed signaling. For high-speed receivers, Tables 7-3 and 7-7 require
+squelch at or below 100 mV differential magnitude and unsquelch at or above
+150 mV. The ratified upper bound of 200 mV is above that 150 mV limit. The
+ruling of 2026-12-22 moved the row and set no new value. Re-derive the
+target and its basis before making a high-speed commitment under §8.1.
 
 ## 7. Verification scope
 
