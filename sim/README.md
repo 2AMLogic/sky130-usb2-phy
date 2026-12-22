@@ -9,7 +9,8 @@ This directory is the harness plus one experiment directory per block port (see
 [`docs/porting-plan.md`](../docs/porting-plan.md)): `smoke-inverter` (harness
 acceptance only), `diff-receiver-sensitivity` (#111, first block) and
 `se-receiver-dp-thresholds` / `se-receiver-dm-thresholds` (#110) and
-`dplus-pullup-tolerance` (#113) and `driver-signal-quality` / `driver-static` (#112).
+`dplus-pullup-tolerance` (#113) and `driver-signal-quality` / `driver-static` (#112) and
+`receiver-edge-skew` (#871, the three receivers timed together).
 
 ## Provenance and master
 
@@ -80,6 +81,7 @@ sim/
   run_corners.py               runner (stdlib only): --list, --check-env, <experiment>
   check_records.py             toolchain-free record lint (also run by `npm run lint`)
   make_se_receiver_tb.py       shared source rendering the se-receiver dp/dm testbench inputs (--check)
+  make_receiver_skew_tb.py     shared source rendering the receiver-edge-skew deck and tb.json (--check)
   harness/                     matrix.py results.py runner.py evidence_lint.py append_only.py
   tests/                       toolchain-free tests (pytest)
   <experiment-slug>/           e.g. smoke-inverter
@@ -822,6 +824,123 @@ the gf180 driver schematic, netlist, testbench and record that were read; the sk
 decks are new except for the carried 50 pF load, stimulus and measurement
 definitions named in `driver_tb.spice`. Results and device reasons:
 `design/README.md`.
+
+## receiver-edge-skew
+
+Edge timing skew between the three full-speed receiver outputs, measured together
+(#871): the differential receiver (`RXD`) and the D+ / D- single-ended receivers
+(`RXDP`, `RXDM`, `design/se_receiver_dp.sch`, `design/se_receiver_dm.sch`), each
+loaded with 50 fF, all driven by the same D+/D- stimulus so the digital receive path
+has measured edge offsets to exercise (`docs/bit-sync-budget.md` section 7). One
+transient deck (300 ns, max step 10 ps) holds six (edge rate, crossover) sets, each
+one D+/D- pair feeding all three leaves: 180 measurements per corner, one `klt sim`
+request for the 45-point grid. `sim/make_receiver_skew_tb.py` renders the deck and
+the tb.json from one parameterisation (`--check`, run by `sim/tests`, fails on a
+hand edit), as `make_se_receiver_tb.py` does for the threshold pair.
+
+Stimulus per set: line levels 0 V and the corner supply, J state (D+ high, D- low)
+until 100 ns, J -> K at 100 ns, K state until 200 ns, K -> J at 200 ns. Both lines
+are linear ramps of the same slope with a 10 %-90 % time of 4 ns (`e4`) or 20 ns
+(`e20`), the two bounds of the ratified rise/fall row; the D- ramp is displaced by
+delta = T x (1 - 2 Vx / VDD) against the D+ ramp so the lines cross at the absolute
+voltage Vx in both transitions at every supply, Vx in {1.3, 1.65, 2.0} V (`c1p3`,
+`c1p65`, `c2p0`): the two bounds and the midpoint of the ratified crossover row. The
+crossover matters because the single-ended-to-differential offset scales with
+VREF - Vx (VREF is about 0.425 x VDD), so every reported offset names its Vx. The
+obtained crossover is measured (`v_pad_*_v`) and checked within +/-10 mV of Vx.
+
+What is reported, per set and transition (`_jk` / `_kj`), every crossing at VDD/2
+of the corner supply within its transition window (90-180 ns, 190-290 ns):
+`t_pad_*` the D+/D- crossover time; `t_rxd_*`, `t_rxdp_*`, `t_rxdm_*` the three
+output crossings; `off_dp_*` = t_rxdp - t_rxd and `off_dm_*` = t_rxdm - t_rxd,
+signed; `both_low_*`, the time both single-ended outputs read low, and
+`both_high_*`, the time both read high (the two never overlap and their difference
+is off_dm - off_dp for J -> K, off_dp - off_dm for K -> J). Which side the overlap
+falls on is the measurement's outcome, not its premise, so both are reported.
+Flags: `t_*_first_*` (CROSS=1) and `t_*_last_*` (CROSS=LAST) must equal the directed
+crossing within 1 ps, so a chattering output or one whose first crossing runs the
+wrong way fails the corner and is named; a crossing the simulator cannot find is a
+missing measurement and fails the corner. No receiver-delay or skew limit is
+ratified: the timing measurements carry no bound, nothing maps to a spec row, and
+the record is a schematic measurement at the stated loading, not a graded claim.
+
+```bash
+python3 sim/run_corners.py receiver-edge-skew --klt-runner-version-check warn
+# single-corner local debug, never recorded:
+python3 sim/run_corners.py receiver-edge-skew --backend local \
+    --corner tt --temp 27 --supply 3.3 --no-write
+# cross-check: re-derive one corner's offsets and intervals from the waveform
+python3 sim/receiver-edge-skew/recompute.py --corner tt --temp 27 --supply 3.3
+```
+
+The cross-check (`sim/receiver-edge-skew/recompute.py`) is the issue's second
+acceptance criterion: it runs one corner of the committed netlist locally (a single
+`ngspice -b`, never recorded), dumps every simulator time point of the measured
+nodes, re-finds each crossing by linear interpolation between its bracketing points
+and compares the offsets and both intervals with the same run's `.meas` values
+and, given `--report`, with the recorded values at that corner.
+
+Records: `receiver-edge-skew/records/`. Record `20261221-193725-dbac1c8` is PASS
+45/45 (batch job `klt-sim-b0870e9355f3`, client klt 0.10.11 against fleet
+ngspice 47, `--klt-runner-version-check warn`, about five minutes on the fleet;
+the pre-submit bound of 900 s x 45 + 120 s exceeds the fleet's 3600 s whole-job
+ceiling on paper and was submitted under the default `warn` mode, as the driver
+benches were). PASS means every corner produced 180 finite measurements, every
+output crossed VDD/2 exactly once per window and the stimulus crossed at its
+nominal voltage; no timing value is graded. What the record shows, as a
+schematic measurement at 50 fF (`off_*` positive: the single-ended output
+reaches VDD/2 after RXD; every range is over the 45 corners):
+
+- The single-ended output that **falls** lags RXD: in J -> K, RXDP after RXD by
+  -1.04 (20 ns, 1.3 V, `ff_100c_3.60v`) to 11.03 ns (20 ns, 2.0 V,
+  `ss_-40c_3.00v`); in K -> J, RXDM after RXD by -1.03 (20 ns, 1.3 V,
+  `fs_100c_3.60v`) to 13.48 ns (20 ns, 2.0 V, `ss_-40c_3.00v`), the largest
+  offset in the record, about 1.9 cycles of the 144 MHz oversampling clock.
+  The single-ended output that **rises** sits closer to RXD: RXDM rising in
+  J -> K within -6.40 (20 ns, 2.0 V, `sf_-40c_3.00v`) and +1.75 ns (20 ns,
+  1.3 V, `fs_100c_3.60v`), RXDP rising in K -> J within -4.30 (20 ns, 2.0 V,
+  `ff_100c_3.00v`) and +1.53 ns (20 ns, 1.3 V, `fs_100c_3.60v`). The lag grows
+  with Vx and with the edge time, as (VREF - Vx) / slope predicts. The largest
+  lag for every stimulus is at `ss_-40c_3.00v`. At the 2.0 V crossover, the
+  largest rising leads occur at `sf_-40c_3.00v` for RXDM and `ff_100c_3.00v`
+  for RXDP.
+- **Both single-ended outputs low** (`both_low_*`): zero at all 45 corners in
+  ten of the twelve cases, including every 4 ns case. Only the 1.3 V crossover at
+  20 ns shows it, at 21 corners, all at 3.3 V or 3.6 V where Vx is below VREF
+  (about 0.425 x VDD): 0.07 (`ss_100c_3.30v`) to 2.56 ns (`fs_100c_3.60v`), the
+  same interval in both transitions.
+- **Both single-ended outputs high** (`both_high_*`, an SE1 indication): 0.89
+  (4 ns, 1.3 V, `ff_100c_3.60v`) to 16.44 ns (K -> J, 20 ns, 2.0 V,
+  `ss_-40c_3.00v`) at all 45 corners in the other ten cases, and 0 to 4.77 ns at
+  24 corners for 20 ns, 1.3 V. The issue's premise, that the pair can both read
+  low during a transition, holds only at the slow edge rate and the low
+  crossover; everywhere else the pair overlaps high instead.
+- At the nominal corner (`tt_27c_3.30v`), J -> K then K -> J: 4 ns / 1.3 V
+  `off_dp` 2.26 / 0.14, `off_dm` -0.60 / 3.06, both high 2.86 / 2.91 ns; 4 ns /
+  2.0 V 3.45 / -0.02, -1.54 / 5.01, 4.98 / 5.04 ns; 20 ns / 1.3 V 0.49 / 0.78,
+  0.22 / 1.05, 0.27 / 0.27 ns; 20 ns / 2.0 V 6.66 / -2.80, -4.22 / 8.07,
+  10.87 / 10.87 ns; both low 0 throughout.
+- Mechanism (a local single-corner probe, an unrecorded observation, not
+  evidence): a single-ended receiver recognises an input falling from VDD
+  later than one rising from 0 V. At `tt_27c_3.30v`, 4 ns edges, 1.3 V, the
+  input's VREF crossing to the output crossing VDD/2 is 6.2 ns for the D+
+  receiver, whose input falls, and 3.1 ns for the D- receiver, whose input
+  rises; from the D+/D- crossover RXD takes 3.8 ns falling and 3.0 ns rising.
+  With the input high the tail node sits near 2 V and the mirror bias
+  (`LOADDIODE`) near 2.26 V; once the input falls, that bias recovers only as
+  fast as its near-threshold diode device charges it, so AMPOUT falls slowly,
+  whereas a rising input turns its device on hard and pulls the bias down
+  quickly. The rising single-ended output therefore leads the falling one in
+  both transitions, which is the both-high overlap; the differential receiver,
+  whose two inputs both move, sits between the two.
+- Cross-check (the issue's second acceptance criterion): `recompute.py` on the
+  committed snapshot at `tt_27c_3.30v`, compared with the same run's `.meas`
+  values and with the record's values fetched from the artifact store: 180 of
+  180 quantities agree, worst 0.485 ps between the waveform and `.meas` on a
+  crossing time and 7e-12 mV on the crossover voltage; the record's values equal
+  the local run's to the printed precision.
+
+No local grid was run; the single-corner probes above are debug runs.
 
 ## Known limits
 
