@@ -1,4 +1,4 @@
-# 0012: Driver matching and crossover miss the yield target — schematic-level levers studied, no lever tested closes the gap
+# 0015: Driver matching and crossover miss the yield target — schematic-level levers studied, no lever tested closes the gap
 
 - **Status**: proposed. It changes no ratified target: `spec/usb2-phy.md` section 6
   ("matched to within 10%", "1.3-2.0 V"), `sim/driver-matching-mismatch/testbench/mc.json`,

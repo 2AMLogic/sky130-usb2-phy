@@ -107,7 +107,7 @@
       "members": [
         {
           "path": "verification/test_usb_rx.py",
-          "sha256": "sha256:d67b5cf5b7da9fe8afefa056d6aa52e9eb3109461ffc7e540311eedce7dfbc76",
+          "sha256": "sha256:8cd659c66537a9f73af40fc29da2d03cd18d2ec9192f775b5247f5342a2f4809",
           "role": "testbench"
         },
         {
@@ -145,7 +145,7 @@
       "members": [
         {
           "path": "verification/test_usb_utmi_top.py",
-          "sha256": "sha256:1f22be71e136b91d85e2a0a0d6979eaa3402dc5e5aa0e979f39b1b5c9e25017c",
+          "sha256": "sha256:a7d1851f6fe49ba69eaf5530b038eb11b097e3a9085ab8641b131d1baf36b28a",
           "role": "testbench"
         },
         {
@@ -487,6 +487,25 @@
           "path": "sim/dplus-pullup-mismatch/testbench/make_mm_netlist.py",
           "sha256": "sha256:fe751035565d6a7d29781c1285f02c97a3723d25b21ed1cb5d5f2511d94182cd",
           "role": "generator for dplus_pullup_mm.spice"
+        }
+      ]
+    },
+    {
+      "id": "receiver-edge-skew",
+      "partition": "analog",
+      "engine": "ngspice via klt sim (45-point PVT grid, batch fleet)",
+      "cold_start": "python3 sim/run_corners.py receiver-edge-skew --klt-runner-version-check warn",
+      "cold_start_doc": "sim/README.md",
+      "members": [
+        {
+          "path": "sim/receiver-edge-skew/testbench/tb.json",
+          "sha256": "sha256:bcee2a3601b8f4e1e9849d783efd0dc99f455cfab53e96701925bde4c261b3df",
+          "role": "testbench definition"
+        },
+        {
+          "path": "sim/receiver-edge-skew/testbench/receiver_skew_tb.spice",
+          "sha256": "sha256:29fe539990dd436144699cc03580df36d128354582b5ccf8765159edbac2ba61",
+          "role": "testbench netlist"
         }
       ]
     },

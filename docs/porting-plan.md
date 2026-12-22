@@ -34,7 +34,7 @@ the sky130 schematics will be new designs, not vendored copies.
 | Repo | Commit | Read for |
 |---|---|---|
 | `2AMLogic/gf180-usb2-phy` | [`0aab24943aa1379026ccebb8e5746580f1eb7947`](https://github.com/2AMLogic/gf180-usb2-phy/tree/0aab24943aa1379026ccebb8e5746580f1eb7947) | schematics, netlists, testbenches, current records, evidence index, spec |
-| `2AMLogic/sky130-pll` | [`a0af4e4368e72dca764c4a87e292cd6f5aed15f4`](https://github.com/2AMLogic/sky130-pll/blob/a0af4e4368e72dca764c4a87e292cd6f5aed15f4/spec/target-spec.md) | `spec/target-spec.md`: output band, reference input, jitter metric |
+| `2AMLogic/sky130-pll` | [`79242560f91bfadb78f48e2696e58458fa27d8fd`](https://github.com/2AMLogic/sky130-pll/blob/79242560f91bfadb78f48e2696e58458fa27d8fd/spec/target-spec.md) | `spec/target-spec.md` (output band, reference input, jitter metric), its decision-record index and `DR-002`/`DR-009`/`DR-010`, the measurement inventory, the open-loop VCO sweep and whole-PLL startup records, and the lock, jitter and divider benches (15 files), re-pinned 2026-12-21 (#862). First read at `a0af4e4` on 2026-10-09 |
 | `2AMLogic/sky130-ldo` | [`7907775db9716676511eca1d53055b17b17ba200`](https://github.com/2AMLogic/sky130-ldo/tree/7907775db9716676511eca1d53055b17b17ba200) | README and `spec/target-spec.md`, for the pull-up supply question only (not imported) |
 | open_pdks `sky130A` | `c6d73a35f524070e85faff4a6a9eef49553ebc2b` (installed PDK) | which `sky130_fd_pr__*` device and resistor models exist, model L bins, resistor sheet parameters |
 
@@ -242,7 +242,13 @@ Unresolved for sky130:
 - **Trim-code source.** No OTP/fuse/scan exists here and the UTMI interface
   has no trim port.
 - **Enable source.** `PU_EN` is the analog end of §6's pull-up enable row.
-  `rtl/usb_utmi_top.v` synchronizes `TermSelect` and has no consumer for it.
+  Its digital end exists since #859: `rtl/usb_utmi_top.v` drives a
+  `pullup_en` output from the synchronized `TermSelect`, and
+  `verification/test_usb_utmi_top.py` checks it cycle-exactly across attach,
+  reset and suspend sequences (the reset and suspend behaviour is proposed
+  in DR-0012, pending ratification). Still open here: connecting the two at
+  assembly, which needs the level shift between the 1.8 V core and the pad
+  domain.
 - **15 kohm pull-downs.** §6 lists "Downstream port pull-downs 15 kohm +/-5 %
   on each of D+/D-". Those are host / downstream-port resistors; this repo is
   a single-role FS device (§3). The source models the host's 15 kohm as a
@@ -251,7 +257,8 @@ Unresolved for sky130:
 
 ### PLL (pinned reference, not ported)
 
-`sky130-pll` at `a0af4e4` was read for interface agreement only:
+First read, 2026-10-09: `sky130-pll` at `a0af4e4`, for interface agreement
+only (re-read 2026-12-21 below):
 
 - Output band 10-200 MHz is **DRAFT** there ("carried from gf180-pll and NOT
   assumed to hold"); this repo needs 144 MHz.
@@ -266,6 +273,53 @@ Unresolved for sky130:
 - `sky130-pll`'s spec names no consumer. Per REUSE.md ("its consumers are its
   spec"), this repo's requirement rows should be filed on `sky130-pll` when
   integration starts; this plan does not file them.
+
+**Re-read 2026-12-21 ([#862](https://github.com/2AMLogic/sky130-usb2-phy/issues/862)), at `7924256`.**
+The five bullets above are the 2026-10-09 reading at `a0af4e4` and are left
+as written. The pin now points at `7924256`, that repository's `main` when
+read, and [`reuse.lock.json`](../reuse.lock.json) stamps the 15 files
+read. Between the two commits its target spec changed in three places and no
+row changed status: row 2's and row 16's open-question cells and the
+lock-detector section gained pointers to `DR-009` and `DR-007`. Its LVS
+closure, [sky130-pll#18](https://github.com/2AMLogic/sky130-pll/issues/18),
+closed on 2026-12-12; the "sky130-pll LVS" row of the blockers table below
+and the "Not filed, and why" paragraph are the 2026-10-09 reading of that.
+
+This repo's requirement is now filed on that tracker as
+[sky130-pll#830](https://github.com/2AMLogic/sky130-pll/issues/830), in the
+form of its two earlier consumer requests (`sky130-pll#332`, `#333`): the
+12 MHz ± 0.25 % reference, the 144 MHz output, a 30 MHz output co-generated
+from the same VCO, the jitter bound in both of this repo's statements of it,
+and the −40 to 100 °C envelope. At this pin, **all three PHY requirements
+still lack signoff evidence**. [Roadmap question](ROADMAP.md)
+
+| This repo's row | Required here | Ratified there | DRAFT there | Evidence that exists there | Missing |
+|---|---|---|---|---|---|
+| 6-01 reference input, 12 MHz ± 0.25 % | `spec/usb2-phy.md` §6 | nothing on this number. Rows 19 and 20 (five process corners; −40 to 125 °C) are ratified and contain the −40 to 100 °C envelope of DR-0001 Decision 5 | row 3, reference input 1–25 MHz | lock benches drive `REF` at 1, 10 and 25 MHz only (`sim/pll-lock-1mhz`, `sim/pll-lock`, `sim/pll-lock-25mhz`) | any run at 12 MHz; ratification of row 3 |
+| 6-02 output jitter | §6: cycle-to-cycle < 4.17 ns at 144 MHz. DR-0001 Decision 1 (Proposed): 12-UI accumulated peak-to-peak < 4.17 ns | row 9: period jitter ≤ 1.0 % of the output period, RMS, at `CLK` in lock, DC-quiet supply, over the rows 19 × 20 × 1 grid and a local-mismatch Monte Carlo | row 11, integrated RMS jitter and phase noise ("not spec'd") | row 9's statistical axis only: `sim/pll-lock-mc/records/20260925-224917-3a2dd6e`, five draws at `tt`/125 °C/1.80 V, all locked at 250.3–250.4 MHz, 0.554–0.717 % RMS. Its target spec states that the deterministic grid's jitter column is declared and no committed `sim/pll-lock` record carries it | a metric that matches either statement here; any measurement at 144 MHz; the deterministic record |
+| 6-03 oversampling ratio, 12× (144 MHz) | §6: a 144 MHz output | nothing on this number | rows 2 (output band 10–200 MHz) and 4 (N = 4–64) | The open-loop VCO sweep (`sim/vco/records/20261130-070036-4154748`) covered 45/45 PVT points at ten `VCTRL` values from 0.8 V to 1.6 V. 144 MHz lies between swept points at 24 of 45 and below the lowest swept point (145.1–243.6 MHz at 0.8 V) at the other 21. The [output-band inventory](https://github.com/2AMLogic/sky130-pll/blob/79242560f91bfadb78f48e2696e58458fa27d8fd/measurements/report.md#L13-L19) also lists a [whole-PLL startup simulation](https://github.com/2AMLogic/sky130-pll/blob/79242560f91bfadb78f48e2696e58458fa27d8fd/sim/pll-pex/records/20261212-115357-aff3100.md). With feedback active, a 250 ns warm start across 45 PVT corners gave early CLK frequencies of 375–627 MHz (schematic) and 136–232 MHz (extracted). Eventual lock was undetermined | demonstrated lock at 144 MHz from a 12 MHz reference; a divider record at N = 12 (the benches declare 4, 5, 20, 25, 63 and 64); ratification of rows 2 and 4 |
+| 30 MHz output (DR-0001 Decision 2, Proposed) | 30 MHz from the same VCO as the 144 MHz output | nothing: v1 specifies a single `CLK` | `DR-009` and `DR-010`, both `proposed` in the index; the operator's `adopt` ruling on `sky130-pll#332` is recorded on that issue | `DR-010` adds a quarter-cycle phase output at the output frequency, not a second frequency. In the open-loop VCO sweep, 720 MHz (the least common multiple of 144 and 30) lies between swept points at 42 of 45 and above the highest swept point at the three `ss` / 1.62 V points (top 692.0–713.5 MHz); that record asks that top-of-band figures be re-measured before being quoted as numbers | a second output in the spec; ratification of Decision 2 here |
+
+The rows stay declared gaps in
+[`signoff/block-manifest.json`](../signoff/block-manifest.json), each naming
+`sky130-pll#830` as the issue that would close it. Citing PLL evidence as
+`met` waits for that repository to produce it against that requirement.
+
+The PLL's ratified row 1 specifies 1.62–1.98 V for its single 1.8 V supply. The PHY's
+proposed core envelope (DR-0001 Decision 5) is 1.60–1.95 V. The two ranges
+overlap at 1.62–1.95 V. The PLL adopts the ±10 % tolerance as a design
+assumption and its inventory lists no evidence for row 1. The shared-rail
+range is an integration note outside the filed requirement.
+[PLL supply decision](https://github.com/2AMLogic/sky130-pll/blob/79242560f91bfadb78f48e2696e58458fa27d8fd/spec/decision-records/DR-002-row1-supply-range-ratification.md#L39-L55) · [Row 1 inventory](https://github.com/2AMLogic/sky130-pll/blob/79242560f91bfadb78f48e2696e58458fa27d8fd/measurements/report.md#L11-L13)
+
+**For the operator.** The filed issue quotes the status as it reads. DR-0001
+is `Proposed` in its header and in [`spec/README.md`](../spec/README.md),
+while [DR-0002](../spec/decision-records/0002-shared-protocol-rtl-master-and-interfaces.md)
+calls it "the ratified record" and [`rtl/usb_utmi_top.v`](../rtl/usb_utmi_top.v)
+is built on its Decisions 2 and 3. So the 30 MHz output and the 12-UI metric
+are not told to `sky130-pll` as ratified. If Decision 2 is not ratified as
+written, the 30 MHz request in `sky130-pll#830` changes. Ratifying or
+amending DR-0001 is an operator call this re-read does not make.
 
 ### Squelch / envelope detector
 

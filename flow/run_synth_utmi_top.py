@@ -55,7 +55,6 @@ FLOW_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(FLOW_DIR))
 import run_flow  # noqa: E402  (path set above on purpose)
 from check_records import RECORD_KIND_SYNTH_ONLY, RECORD_SCHEMA, sha256_file  # noqa: E402
-from postlayout_verify_utmi_top import latest_record_of_kind  # noqa: E402
 
 REPO_ROOT = run_flow.REPO_ROOT
 EXPERIMENT = "utmi-top"
@@ -428,7 +427,7 @@ def main(argv: list[str] | None = None) -> int:
         "corner": corner,
         "created_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "git_revision": run_flow.git_revision(),
-        "supersedes": latest_record_of_kind(records_dir, corner, RECORD_KIND_SYNTH_ONLY),
+        "supersedes": run_flow.latest_record_of_kind(records_dir, corner, RECORD_KIND_SYNTH_ONLY),
         "design": {
             "hdl_toplevel": TOP,
             "sources": sources_in_request(),

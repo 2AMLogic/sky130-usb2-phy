@@ -6239,7 +6239,7 @@ module usb_tx_serializer(clk, rst_n, TxValid, TxReady, DataOut, OpMode, tx_drive
 endmodule
 
 module usb_utmi_top(clk_144, clk_utmi, Clock, Reset, TxValid, TxReady, DataOut, RxValid, RxActive, RxError, DataIn, LineState, OpMode, TermSelect, XcvrSelect, SuspendM, dp, dm, tx_drive_en, tx_oe, tx_dp
-, tx_dn);
+, tx_dn, pullup_en);
   input clk_144;
   wire clk_144;
   input clk_utmi;
@@ -6284,6 +6284,8 @@ module usb_utmi_top(clk_144, clk_utmi, Clock, Reset, TxValid, TxReady, DataOut, 
   wire tx_dp;
   output tx_dn;
   wire tx_dn;
+  output pullup_en;
+  wire pullup_en;
   wire _00_;
   wire _01_;
   wire _02_;
@@ -6315,6 +6317,9 @@ module usb_utmi_top(clk_144, clk_utmi, Clock, Reset, TxValid, TxReady, DataOut, 
   wire suspendm_144;
   wire suspendm_s1;
   wire suspendm_s2;
+  wire term_select_144;
+  wire termsel_s1;
+  wire termsel_s2;
   wire txready_144_q;
   wire txvalid_144;
   wire txvalid_s1;
@@ -6537,46 +6542,58 @@ module usb_utmi_top(clk_144, clk_utmi, Clock, Reset, TxValid, TxReady, DataOut, 
     .Q(opmode_s2[1]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfstp_2 _47_ (
+  sky130_fd_sc_hd__dfrtp_1 _47_ (
+    .CLK(clk_144),
+    .D(TermSelect),
+    .Q(termsel_s1),
+    .RESET_B(rst_144_n)
+  );
+  sky130_fd_sc_hd__dfrtp_1 _48_ (
+    .CLK(clk_144),
+    .D(termsel_s1),
+    .Q(termsel_s2),
+    .RESET_B(rst_144_n)
+  );
+  sky130_fd_sc_hd__dfstp_2 _49_ (
     .CLK(clk_144),
     .D(SuspendM),
     .Q(suspendm_s1),
     .SET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfstp_2 _48_ (
+  sky130_fd_sc_hd__dfstp_2 _50_ (
     .CLK(clk_144),
     .D(suspendm_s1),
     .Q(suspendm_s2),
     .SET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _49_ (
+  sky130_fd_sc_hd__dfrtp_1 _51_ (
     .CLK(clk_utmi),
-    .D(_07_),
+    .D(_08_),
     .Q(rstutmi_meta[0]),
     .RESET_B(_00_)
   );
-  sky130_fd_sc_hd__dfrtp_1 _50_ (
+  sky130_fd_sc_hd__dfrtp_1 _52_ (
     .CLK(clk_utmi),
     .D(rstutmi_meta[0]),
     .Q(rst_utmi_n),
-    .RESET_B(_02_)
+    .RESET_B(_03_)
   );
-  sky130_fd_sc_hd__dfrtp_1 _51_ (
+  sky130_fd_sc_hd__dfrtp_1 _53_ (
     .CLK(clk_144),
-    .D(_08_),
+    .D(_07_),
     .Q(rst144_meta[0]),
     .RESET_B(_01_)
   );
-  sky130_fd_sc_hd__dfrtp_1 _52_ (
+  sky130_fd_sc_hd__dfrtp_1 _54_ (
     .CLK(clk_144),
     .D(rst144_meta[0]),
     .Q(rst_144_n),
-    .RESET_B(_03_)
+    .RESET_B(_02_)
   );
-  sky130_fd_sc_hd__conb_1 _53_ (
+  sky130_fd_sc_hd__conb_1 _55_ (
     .HI(_07_)
   );
-  sky130_fd_sc_hd__conb_1 _54_ (
+  sky130_fd_sc_hd__conb_1 _56_ (
     .HI(_08_)
   );
   \$paramod$fb73b00de714e0d7f1e071b2eaa465b3462c054f\usb_rx_path  u_rx_path (
@@ -6604,11 +6621,13 @@ module usb_utmi_top(clk_144, clk_utmi, Clock, Reset, TxValid, TxReady, DataOut, 
     .tx_oe(ser_tx_oe)
   );
   assign suspendm_144 = suspendm_s2;
+  assign term_select_144 = termsel_s2;
   assign opmode_144 = opmode_s2;
   assign dataout_144 = dataout_s2;
   assign txvalid_144 = txvalid_s3;
   assign rstutmi_meta[1] = rst_utmi_n;
   assign rst144_meta[1] = rst_144_n;
+  assign pullup_en = termsel_s2;
   assign tx_dn = ser_tx_dn;
   assign tx_dp = ser_tx_dp;
   assign Clock = clk_utmi;
