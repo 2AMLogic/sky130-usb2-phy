@@ -2,21 +2,35 @@
 
 - **Status**: proposed. It changes no ratified target; `spec/usb2-phy.md` and
   `spec/architecture.md` are not edited. The PR that adds it changes no STA or
-  P&R request, no lint rule and no eligibility computation.
-- **Date**: 2026-12-21
+  P&R request, no lint rule and no eligibility computation, and neither does
+  the 2026-12-22 revision.
+- **Date**: 2026-12-21. Revised 2026-12-22 (issue #894).
 - **Decided by**: proposed by the Builder agent, issue #861. Needs operator
   ratification, and is **not** self-ratified by the PR that adds it.
-- **Related**: #861; #557 (hold failure and the `clk_utmi` clock tree, whose
-  six-corner re-run is where a ratified budget would first be applied); #859
-  (the `pullup_en` output, not landed); #869 (port-table reconciliation,
-  below); DR-0001 Decisions 2 to 5; `flow/README.md` "Timing: two clocks, four
-  STA sessions"; `signoff/README.md` row "5 — Full corner verification
-  (digital)"; upstream `2AMLogic/klayout-tools#10192` and `#10193`.
+- **Related**: #861; #894 (the 2026-12-22 revision); #557 (hold failure and the
+  `clk_utmi` clock tree, whose six-corner re-run is where a ratified budget
+  would first be applied); #859 (the `pullup_en` output); #866 (the `rxd`
+  input, PR #893) and DR-0015, proposed, whose clause 6 reserves this
+  revision; #869 (port-table reconciliation, below); DR-0001 Decisions 2 to 5;
+  `flow/README.md` "Timing: two clocks, four STA sessions"; `signoff/README.md`
+  row "5 — Full corner verification (digital)"; upstream
+  `2AMLogic/klayout-tools#10192` and `#10193`.
 
 Every number this record introduces is a **design target**. None is a verified
 result: no committed STA record applies it. The probe in "Evidence" was used to
 check that the constraint forms do what this record says they do. It is not
 evidence for T1 item 5 and nothing in `signoff/` may cite it.
+
+**Revised 2026-12-22 (issue #894).** The record was written against a 39-bit
+interface with two pad-side inputs. #859 then added the `pullup_en` output and
+#866 (PR #893) the `rxd` input, a third pad-side input of the same
+asynchronous class (DR-0015, proposed). The revision puts the port table,
+Decision 5, the `false_path_from` examples and the endpoint counts on the
+41-bit port list of `rtl/usb_utmi_top.v`. No budget value moves and nothing was
+re-run: Context and Evidence still describe the 2026-12-20 run and probe on
+the 39-bit interface, as measured. For the 41-bit interface, the 36
+unconstrained endpoints are measured (run `20261222-082604-7ceb48f`) and what
+would remain under this budget is labelled as expected.
 
 ## Context
 
@@ -33,6 +47,9 @@ budget before #861. Records 0001 to 0010 define the clocks, the CDC discipline
 and the port table, and none gives a port an arrival or a required time.
 
 ### The 33 endpoints, confirmed
+
+Historical: the 2026-12-20 netlist, 39 port bits, before `pullup_en` and
+`rxd` existed. Kept as measured; today's interface is the next subsection.
 
 The committed envelopes list a 20-name sample of the 33 (`truncated: true`).
 The probe resolved the rest on the routed DEF that record
@@ -52,6 +69,38 @@ Three inputs contribute nothing to the count. `TermSelect` and
 synthesis pruned their synchronizers, as `rtl/usb_utmi_top.v:201` says it
 would. `Reset` reaches only the `RESET_B` pins of the eight reset-synchronizer
 flops, and the engine lists none of them.
+
+### The interface since: `pullup_en` and `rxd` (2026-12-22)
+
+Two ports were added after that run. Both are in `rtl/usb_utmi_top.v` (`:319`
+to `:328`), and the port list is now 41 bits.
+
+- **`pullup_en`**, an output (#859). It is the `TermSelect` synchronizer's
+  second stage, wired to its port with no cell between
+  (`rtl/usb_utmi_top.v:473`). Decision 4 already budgets it. #859 also gave
+  `TermSelect` a consumer, so its first-stage capture pin is an endpoint today
+  where the list above has none for it.
+- **`rxd`**, an input (#866, PR #893): the differential receiver's output, the
+  input the receive path now recovers data from (DR-0015, proposed). It
+  reaches the first stage of a 2-flop synchronizer in `usb_bit_sync` from its
+  port with no cell between (`layout/usb_utmi_top.asbuilt.v:1180`,
+  `u_rx_path/u_bit_sync/_21_`), clocked by `clk_144`, exactly as `dp` and
+  `dm` do (`_30_` and `_32_` of that netlist). It is a third pad-side input of
+  the class Decision 5 excepts, and a third capture pin with no constraint.
+
+The committed STA request is unchanged: it carries only `clocks` and
+`clock_groups`. So the pad inputs were unconstrained before #866 and are
+unconstrained after it, and no timing verdict moved (nominal setup WNS
+3.87075 ns; `ss_n40C_1v60` still fails hold at −0.04795 ns, #557). Each of the
+six records of `20261222-082604-7ceb48f` reports **36** unconstrained
+endpoints, at every corner: the 33 above, the `pullup_en` port and
+`TermSelect`'s capture pin once #859 landed (35), and `rxd`'s capture pin
+(36). The count is measured; the split is not. Each record's 20-name sample is
+the twenty output ports, `pullup_en` included, and is truncated. The sixteen
+capture pins are read from the as-built netlist, and no constraint in this
+record has been applied to that netlist. This is a gap in the record, not in
+the timing: what the budget is expected to leave on this interface is under
+Decision, "What this does to the unconstrained endpoints".
 
 ### What the numbers rest on
 
@@ -82,9 +131,9 @@ primary text. DR-0001 Decision 4 asks for that in a superseding record, and
 
 ## Decision
 
-Each of the 39 port bits of `usb_utmi_top` gets one row. `T_utmi` is the
-33.333 ns `clk_utmi` period and `T_144` the 6.944 ns `clk_144` period, both as
-the STA request already declares them.
+Each of the 41 port bits of `usb_utmi_top` gets one row, and the rows sum to
+41. `T_utmi` is the 33.333 ns `clk_utmi` period and `T_144` the 6.944 ns
+`clk_144` period, both as the STA request already declares them.
 
 | # | Ports (bits) | Class | Constraint or exception |
 |---|---|---|---|
@@ -92,8 +141,8 @@ the STA request already declares them.
 | 1 | `DataIn[7:0]`, `RxValid`, `RxActive`, `RxError`, `TxReady`, `LineState[1:0]` (14) | link-side outputs | output delay against `clk_utmi`: `min_ns` 0.0, `max_ns` 20.0 |
 | 2 | `Clock` (1) | forwarded clock | must be the `clk_utmi` net; output delay against `clk_utmi`, `max_ns` 0.0, no `min_ns` |
 | 3 | `TxValid`, `DataOut[7:0]`, `OpMode[1:0]`, `SuspendM`, `TermSelect`, `XcvrSelect[1:0]` (15) | link-side inputs | input delay against `clk_utmi`: `min_ns` 0.0, `max_ns` 20.0, as a declaration that nothing checks; plus a 3.472 ns skew rule on `DataOut` against `TxValid` |
-| 4 | `tx_dp`, `tx_dn`, `tx_oe`, `tx_drive_en` (4), and `pullup_en` when #859 lands | pad-side outputs | output delay against `clk_144`: `max_ns` 3.472, no `min_ns`; plus a 0.25 ns skew bound on the `tx_dp`/`tx_dn` pair |
-| 5 | `dp`, `dm` (2) | pad-side inputs | exception: asynchronous. No delay against either local clock |
+| 4 | `tx_dp`, `tx_dn`, `tx_oe`, `tx_drive_en`, `pullup_en` (5) | pad-side outputs | output delay against `clk_144`: `max_ns` 3.472, no `min_ns`; plus a 0.25 ns skew bound on the `tx_dp`/`tx_dn` pair, which `pullup_en` does not get |
+| 5 | `rxd`, `dp`, `dm` (3) | pad-side inputs | exception: asynchronous. No delay against either local clock |
 | 6 | `Reset` (1) | asynchronous reset | exception: `false_path_from` |
 
 The same values apply at all six committed corners. An interface number does
@@ -172,10 +221,12 @@ truthfully and that is all it does. What protects these inputs is the
 synchronizer structure, the cocotb suite and the `sta_cdc` probe session, as
 before.
 
-`TermSelect` and `XcvrSelect[1:0]` take the same entry although they have no
-timing endpoint today (Context). The tool accepts a delay on an unconnected
-port (probe). They are listed now so that the port list and the budget do not
-drift apart when #859 gives `TermSelect` a consumer.
+`TermSelect` and `XcvrSelect[1:0]` take the same entry. All three ports were
+unconnected on the netlist probed, so none had a timing endpoint there
+(Context). On the current interface #859 has given `TermSelect` a consumer and
+a capture pin; only `XcvrSelect[1:0]` still has none. The tool accepts a delay
+on an unconnected port (probe), and `XcvrSelect[1:0]` is listed so that the
+port list and the budget do not drift apart.
 
 **The rule that is real: `DataOut` against `TxValid`.** On the first byte of a
 packet the link raises `TxValid` in the cycle it first presents `DataOut`.
@@ -232,16 +283,24 @@ the 0.7 V window. Two limits of this number are stated in "Consequences": the
 as-built outputs do not demonstrate it, and the driver cannot presently afford
 it.
 
-**`pullup_en` is owed.** #859 has not landed, so the port does not exist. When
-it does, it joins this class with the same clock-to-output entry. It follows a
-quasi-static input, so it gets no skew bound.
+**`pullup_en`** landed with #859 and joins this class with the same
+clock-to-output entry. It follows a quasi-static input, so it gets no skew
+bound.
 
-### Decision 5 — `dp` and `dm` are asynchronous, and are not given a local clock
+### Decision 5 — `rxd`, `dp` and `dm` are asynchronous, and are not given a local clock
 
-`dp` and `dm` carry the host's bit timing, which DR-0001 Decision 3 defines as
-"asynchronous to every local clock by construction". The oversampling in
-`usb_bit_sync` is the mechanism that resolves it. They are an **exception**: no
-arrival requirement against `clk_144` or `clk_utmi`.
+`rxd`, `dp` and `dm` carry the host's bit timing, which DR-0001 Decision 3
+defines as "asynchronous to every local clock by construction". The
+oversampling in `usb_bit_sync` is the mechanism that resolves it. They are an
+**exception**: no arrival requirement against `clk_144` or `clk_utmi`.
+
+Each of the three reaches a first-stage capture flop from its port with no
+cell between, and each capture flop is clocked by `clk_144`: one unconstrained
+endpoint per input, three in all. `rxd` is the differential receiver's output,
+the input the receive path recovers data from (DR-0015, proposed), added in
+#866 after the probe below. It is of exactly the class `dp` and `dm` are, so
+it takes the same exception and, like them, no input delay against a local
+clock.
 
 How the exception is written decides whether the completeness count can reach
 zero, so it is part of the decision.
@@ -250,9 +309,9 @@ zero, so it is part of the decision.
   the host domain (12 MHz, 83.333 ns, attached to no port) in its own
   asynchronous group. It is the one form that is both true and counted. `klt
   sta` cannot declare a clock without a port, and upstream #10192 asks for it.
-  **Until it can**, the request carries `false_path_from: ["dp", "dm"]`, the
-  two capture pins stay on the unconstrained list, and `constraint_completeness`
-  stays `incomplete` on those two pins alone.
+  **Until it can**, the request carries `false_path_from: ["rxd", "dp", "dm"]`,
+  the three capture pins stay on the unconstrained list, and
+  `constraint_completeness` stays `incomplete` on those three pins alone.
 - **5b (fallback, the operator's to choose).** Keep `false_path_from`, and rule
   that the eligibility computation may subtract exactly the endpoints this
   record names as exceptions. That is a change to
@@ -286,12 +345,12 @@ Keys are literal bit names, as `klt sta` requires.
 "input_delays": {
   "TxValid":  {"clock": "clk_utmi", "min_ns": 0.0, "max_ns": 20.0}
 },
-"false_path_from": ["Reset", "dp", "dm"]
+"false_path_from": ["Reset", "rxd", "dp", "dm"]
 ```
 
 - The `RxValid` entry repeats for `RxActive`, `RxError`, `TxReady`,
   `LineState[0]`, `LineState[1]` and `DataIn[0]` to `DataIn[7]`.
-- The `tx_dp` entry repeats for `tx_dn`, `tx_oe` and `tx_drive_en`.
+- The `tx_dp` entry repeats for `tx_dn`, `tx_oe`, `tx_drive_en` and `pullup_en`.
 - The `TxValid` entry repeats for `DataOut[0]` to `DataOut[7]`, `OpMode[0]`,
   `OpMode[1]`, `SuspendM`, `TermSelect`, `XcvrSelect[0]` and `XcvrSelect[1]`.
 
@@ -299,7 +358,14 @@ The two skew rules have no request field. Decision 4's is computed from
 `report_ports`. The link's half of Decision 3's is the link integrator's to
 meet.
 
-### What this does to the 33 endpoints
+### What this does to the unconstrained endpoints
+
+Ratifying this record does not by itself make T1 item 5 eligible: the pad-side
+capture pins stay until Decision 5a's tool support exists or the operator
+chooses 5b, and #557 must still close hold. How many they are depends on the
+interface.
+
+**On the interface probed (2026-12-20, 39 bits; historical, measured).**
 
 | Endpoints | Before | After | Why |
 |---|---|---|---|
@@ -309,9 +375,22 @@ meet.
 | 2 capture pins of `dp`, `dm` | unconstrained | **still unconstrained** | Decision 5 |
 | **Total** | **33** | **2** | |
 
-Ratifying this record does not by itself make T1 item 5 eligible. Two endpoints
-remain until Decision 5a's tool support exists or the operator chooses 5b, and
-#557 must still close hold.
+**On the 41-bit interface (2026-12-22; expected, not probed).** The six
+records of run `20261222-082604-7ceb48f` report 36 unconstrained endpoints at
+every corner, under a request that carries no I/O constraint. Under this
+budget:
+
+| Endpoints | Today | Under this budget | Why |
+|---|---|---|---|
+| 19 data output ports, `pullup_en` among them | unconstrained | constrained and timed | Decisions 1 and 4 |
+| `Clock` | unconstrained | counted as constrained, not measured | Decision 2 |
+| 13 link-side capture pins, `TermSelect`'s among them | unconstrained | counted as constrained, not timed | Decision 3 |
+| 3 capture pins of `rxd`, `dp`, `dm` | unconstrained | **still unconstrained** | Decision 5 |
+| **Total** | **36** | **3** | |
+
+The 36 is measured; the split is read from the as-built netlist (Context), and
+no constraint above has been applied to that netlist. Three capture pins are
+expected to remain on this interface, one more than on the interface probed.
 
 ### This extends
 
@@ -322,6 +401,12 @@ remain until Decision 5a's tool support exists or the operator chooses 5b, and
   port tables. No row of either is contradicted or superseded.
 
 ## Evidence: the probe behind the numbers
+
+**Historical (2026-12-20/21).** The probe ran on the 39-bit interface, before
+`pullup_en` and `rxd` existed. Its 33-endpoint baseline, its two residual
+capture pins and every figure below are kept as measured. Nothing was re-run
+on the 41-bit interface; where a figure depends on the interface, the value
+expected there is stated and labelled as expected.
 
 A throwaway run, not a record. klt `0.10.10.dev246+gee6e74a21e78`, OpenROAD
 `26Q3-1510-g6cb3f2b704`, `def` mode, ideal clocks, on `layout/usb_utmi_top.def`
@@ -348,12 +433,12 @@ of −3.3335 ns, on a port that is a wire to its own source. That is the
 clock-as-data reading in Decision 2. A generated clock on the `Clock` port, and
 an output delay naming one, are both request errors.
 
-**The whole budget**, on that one geometry at the six liberty corners. This is
-not the six-corner evidence run, in which every corner routes its own DEF. The
-hold WNS equals each corner's own committed record. The register-to-register
-setup WNS at the two `ss` corners does not (0.41 and 1.27 ns here, 1.40 and
-1.79 ns recorded), so every figure away from `tt_025C_1v80` is indicative
-only.
+**The whole budget**, on that one geometry at the six liberty corners, for the
+39-bit interface (historical). This is not the six-corner evidence run, in
+which every corner routes its own DEF. The hold WNS equals each corner's own
+committed record. The register-to-register setup WNS at the two `ss` corners
+does not (0.41 and 1.27 ns here, 1.40 and 1.79 ns recorded), so every figure
+away from `tt_025C_1v80` is indicative only.
 
 | Liberty corner | Unconstrained | Link-side output arrival, earliest / latest (ns) | Pad-side output arrival, latest (ns) | `tx_dp`/`tx_dn` window (ns) |
 |---|---|---|---|---|
@@ -370,6 +455,11 @@ endpoint. The only violators are the three `ss_n40C_1v60` removal endpoints
 that #557 already owns. The `tx_dp`/`tx_dn` window exceeds 0.25 ns at every
 corner.
 
+The `Unconstrained` column is the two `dp`, `dm` capture pins of the interface
+probed. On the 41-bit interface the same budget is expected to leave **three**,
+`rxd`'s capture pin joining them (Decision 5). That follows from the class
+rule; no session has been run on that interface to show it.
+
 ## Alternatives considered
 
 - **One scalar I/O delay on every port** (the open-flow default of a fixed
@@ -380,12 +470,12 @@ corner.
   probe shows the PHY needs about 1 ns, so a small link share buys the PHY
   nothing and costs the unknown side most of its cycle. The 60/40 split is a
   judgment, and the operator may move it; every value passes with wide margin.
-- **`dp`/`dm` given an input delay against `clk_utmi`.** It clears the count
-  today, because `clk_utmi` sits in the other asynchronous group and nothing is
-  timed. Rejected: it names a launch clock that is not the signal's, to make a
-  counter read zero.
-- **`dp`/`dm` timed against `clk_144`.** Rejected: it asserts a setup and hold
-  relation that a synchronizer's first stage does not have by construction.
+- **`rxd`/`dp`/`dm` given an input delay against `clk_utmi`.** It clears the
+  count today, because `clk_utmi` sits in the other asynchronous group and
+  nothing is timed. Rejected: it names a launch clock that is not the signal's,
+  to make a counter read zero.
+- **`rxd`/`dp`/`dm` timed against `clk_144`.** Rejected: it asserts a setup and
+  hold relation that a synchronizer's first stage does not have by construction.
 - **A numeric insertion bound on `Clock`**, such as 1.0 ns (`max_ns` 15.666).
   Rejected: under ideal clocks its slack is a constant 1.0005 ns, which then
   becomes the reported setup WNS at five of six corners in the probe and hides
@@ -404,11 +494,12 @@ corner.
   `flow/` and `flow/request-par-usb_utmi_top.json` are untouched here. How the
   P&R request can carry per-port delays was not examined. The natural carrier
   is #557's six-corner re-run, which #859 already plans to share.
-- **33 becomes 2, not 0.** See Decision 5.
+- **36 becomes 3, not 0; on the interface probed, 33 became 2.** See Decision 5.
 - **`complete`, when it is reached, will not mean every endpoint was timed.**
-  Thirteen of the 33 endpoints (`Clock` and the twelve link-side capture pins)
-  leave the list without a slack being computed for them. The record of the run
-  that first reports `complete` should say so.
+  Fourteen of the 36 endpoints (`Clock` and the thirteen link-side capture
+  pins; thirteen of the 33 on the interface probed) leave the list without a
+  slack being computed for them. The record of the run that first reports
+  `complete` should say so.
 - **The reported setup WNS will change.** In the probe the pad-side row is the
   worst setup path at the four `tt` and `ff` corners (2.48 to 2.86 ns, against
   4.1 to 5.2 ns recorded). That is a real check binding, not a regression.
