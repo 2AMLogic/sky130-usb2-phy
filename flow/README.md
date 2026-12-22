@@ -84,16 +84,13 @@ Exit codes: `0` every gate passed, `1` a gate failed (negative WNS without a
 waiver, DRC violations, LVS mismatch), `2` a stage or the environment failed
 outright.
 
-### One caveat about the environment
+### How the PDK root is resolved
 
-If `$PDK_ROOT` is unset, `run_flow.py` resolves it via `klt pdk find` and
-exports it before invoking any stage. That is a deliberate workaround for
-[klayout-tools#1868](https://github.com/2AMLogic/klayout-tools/issues/1868):
-`klt` can resolve a PDK through its own search order with
-`$PDK_ROOT` unset, but the documented container wrapper for `openroad` only
-bind-mounts `$PDK_ROOT` — so every stage dies on an opaque `cannot read file
-<liberty>` from inside the container. Delete the workaround once #1868 is
-fixed.
+`run_flow.py` uses `$PDK_ROOT` when it is set and `~/.ciel` otherwise, exports
+the result as `PDK_ROOT` before invoking any stage, and refuses a tree whose
+open_pdks revision differs from the pin in `sim/corners.json`. Nothing else is
+searched: with the PDK in neither place the run exits `2` and asks for
+`PDK_ROOT` — see [`docs/environment-setup.md`](../docs/environment-setup.md).
 
 ### Post-layout functional re-verification (issue #37)
 
@@ -122,9 +119,9 @@ below. Unlike
 the six committed `flow/request-*.json` documents, this stage's request
 cannot be a static committed file: its `sources` must name the PDK's
 `sky130_fd_sc_hd` behavioral Verilog models, which live outside this repo at
-a host-resolved path, so the script resolves the PDK root itself (the same
-`klt pdk find` workaround as `resolve_pdk_root` above) and builds the request
-in memory instead.
+a host-resolved path, so the script resolves the PDK root itself (through
+`run_flow.py`'s `resolve_pdk_root`, as above) and builds the request in memory
+instead.
 
 **The record is written by `run_flow.py`'s own machinery, not a second
 writer** (issue #63). `flow/postlayout_verify_utmi_stub.py` calls
