@@ -2737,6 +2737,81 @@ def test_pins_only_fails_on_a_mutated_pinned_member_and_prints_the_recipe(
     assert install_line.replace(check.pinned_grader_version(), "$VER") in readme
 
 
+_STATUS_ROW = re.compile(r"^\| (\d+) — [^|]*\((analog|digital|both)\) \|")
+
+
+def _status_row(item: str, partition: str) -> str:
+    """The one status-table row of ``item`` for ``partition``."""
+    rows = []
+    for line in (REAL_ROOT / "signoff" / "README.md").read_text().splitlines():
+        match = _STATUS_ROW.match(line)
+        if match and match.group(1, 2) == (item, partition):
+            rows.append(line)
+    assert len(rows) == 1, (item, partition, rows)
+    return rows[0]
+
+
+@pytest.mark.parametrize(
+    ("item", "partition", "citation", "digest_of"),
+    [
+        pytest.param(
+            "8",
+            "both",
+            r"pinning that file \(sha256 `([^`]*)`\)",
+            lambda check: check.load_manifest()["evidence"]["8"]["content_hash"],
+            id="item-8-the-manifest-pin",
+        ),
+        pytest.param(
+            "2",
+            "digital",
+            r"the GDS \(`sha256:([^`]*)`\)",
+            lambda check: check.sha256_file(REAL_ROOT / "layout/usb_utmi_top.gds"),
+            id="item-2-the-attested-stream",
+        ),
+        pytest.param(
+            "11",
+            "analog",
+            r"`differential_driver\.gds` \(`sha256:([^`]*)`\)",
+            lambda check: check.sha256_file(
+                REAL_ROOT / "layout/analog/differential_driver/differential_driver.gds"
+            ),
+            id="item-11-the-driver-gds",
+        ),
+        pytest.param(
+            "11",
+            "analog",
+            r"`erc-supply-spec\.json` \(`sha256:([^`]*)`\)",
+            lambda check: check.sha256_file(
+                REAL_ROOT
+                / "layout/analog/differential_driver/erc-supply-spec.json"
+            ),
+            id="item-11-the-erc-supply-spec",
+        ),
+    ],
+)
+def test_the_readme_abbreviates_the_hash_the_tree_holds(
+    item, partition, citation, digest_of
+):
+    """Every abbreviated sha256 the status table restates in prose is a
+    prefix of what the tree holds: the manifest pin for item 8, the file's
+    own hash for the rest. No gate reads these tokens -- check.py compares
+    pins against envelopes, never against this sentence -- so one rots
+    silently each time its file is re-pinned (issue #881: the item 8 token,
+    three times running). ``citation`` matches the artifact's own citation in
+    its item's row and captures the complete token, so two hashes trading
+    places or an extra leading digit fails, and so does a row reworded to
+    drop the citation. Deliberately not guarded: the superseded stream and
+    the open_pdks revision the item 2 row names, commit SHAs, and the full
+    klt deck hash -- none restates a file the tree holds."""
+    check = _load_check()
+    expected = digest_of(check).removeprefix("sha256:")[:8] + "…"
+    row = _status_row(item, partition)
+    tokens = re.findall(citation, row)
+    assert tokens and set(tokens) == {expected}, (
+        f"row {item} ({partition}) cites {tokens} at {citation!r}, not {expected}"
+    )
+
+
 def test_pins_only_is_not_readme_special_cased(tree, capsys):
     """Any pinned member moving fails the mode, not just README.md (here:
     signoff/toolchain.json, an item-10 inventory member)."""
