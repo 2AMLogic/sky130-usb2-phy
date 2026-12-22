@@ -209,10 +209,9 @@ treats the squelch threshold as a high-speed receiver parameter, and the
 pull-downs as the downstream port's. The ratified squelch row's table number
 and its 200 mV upper bound do not match the text. The ruling ratified a
 move, not a correction, so the row is carried into the high-speed stretch
-scope with its historical value. §6 marks that value and the Table 7-2
-citation as superseded, each in its own cell, and sets no replacement.
-Both the target and the citation require re-derivation before any
-high-speed commitment.
+scope with the original target (100–200 mV) and citation (Table 7-2).
+Before a high-speed commitment under §8.1, the ratifier must resolve
+the 200 mV versus 150 mV discrepancy and the table reference.
 
 The pull-down entry above describes the original USB 2.0 text. The
 USB-IF's *Pull-up/pull-down Resistors* ECN (`resistor_ecn.pdf`, p. 5,
@@ -227,7 +226,7 @@ This record's Consequences for Decisions 2 and 3, and nothing beyond them.
 
 | Handle | Before | After |
 |---|---|---|
-| 6-12, squelch detection threshold | row of the §6 full-speed table | §6 "High-speed stretch scope (not a commitment)", governed by §8.1's trigger, with the historical value retained; the value and the original citation are both marked superseded |
+| 6-12, squelch detection threshold | row of the §6 full-speed table | §6 "High-speed stretch scope (not a commitment)", governed by §8.1's trigger, with the ratified 100–200 mV target and Table 7-2 citation retained |
 | 6-13, squelch output interface (`SQUELCH`/`LineState`) | row of the §6 full-speed table | `SQUELCH` half: high-speed stretch scope. `LineState` half: new row 6-17 |
 | 6-15, downstream port pull-downs | "Downstream port pull-downs" | same handle, reworded "Host-side load condition: downstream port pull-downs"; the target cell (15 kohm +/-5 % on each of D+/D-) is byte-identical |
 | 6-17, single-ended receiver output interface | did not exist | "Single-bit `LineState` status per line (D+ and D-), sampled at the oversampling clock rate", under the receivers |
@@ -267,16 +266,17 @@ The item's declared row set is `signoff/spec/analog-rows.json`.
   The sibling [SG13G2 TX-DC row](https://github.com/2AMLogic/sg13g2-usb2-phy/blob/2123d6a/spec/target-spec.md)
   repeats VOH at 14.25 kohm to ground and VOL at 1.425 kohm to 3.6 V.
   The SKY130 runs use nominal loads only. Issue #865 explicitly deferred
-  endpoint measurements. Issue #907 tracks these driver loads and the
-  D+ pull-up coverage across the downstream termination range.
+  endpoint measurements. The characterization report specifies the
+  deferred tests for the driver and D+ pull-up across the downstream
+  termination range. [External load coverage](../../docs/characterization.md#external-load-coverage)
 - **6-17 enters the set as a declared gap, owned by #900.** It is not
   cited. The single-ended receiver threshold records measure each output's
   static logic levels at 45 corners, as engineering criteria under a claim
   scoped to the threshold row (6-11). `receiver-edge-skew` measures the
   outputs' edge timing and grades no timing value, because no receiver
-  delay is ratified. No record's claim states this row, and citing one for
-  a row its claim does not state would assert more than the record says
-  (the standard #864 set for row 6-16). The digital side of the
+  delay is ratified. Closing #900 requires a ratified settling or skew
+  bound and a record that grades the interface against it. The 144 MHz
+  digital sampling rate alone supplies no analog timing limit. The digital side of the
   row needs no new digital row: `LineState` reporting and sampling at the
   oversampling clock are already the digital rows `utmi-core-signal-set`
   and `oversampling-ratio` (`signoff/spec/digital-rows.json`).

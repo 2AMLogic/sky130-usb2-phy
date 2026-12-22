@@ -177,7 +177,7 @@
     ],
     "8": {
       "file": "signoff/evidence/characterization-report.json",
-      "content_hash": "sha256:7b396642dbe7fd39e1d9add8dd2239d3d2c8f034334dcfa7c8c0d2f8ea985139"
+      "content_hash": "sha256:480387e031220cae035035f236c58b34fe768f785018183793a48e628303f197"
     },
     "9": {
       "file": "signoff/evidence/item-9-testbenches.json",
@@ -191,7 +191,7 @@
       "not_applicable": {
         "spec": {
           "file": "signoff/spec/digital-rows.json",
-          "content_hash": "sha256:844682ee45731f1810a49f2a3d10bc34f3bc52582b4ff43fa02b2111fc84b80a"
+          "content_hash": "sha256:ddab67555a4bf843cb2f8b112149613920a9049cc0eb5faef399a9a277253e16"
         },
         "statement": {
           "file": "signoff/evidence/item-6-digital-not-applicable.json",
@@ -400,7 +400,7 @@
       },
       {
         "id": "6-17",
-        "gap": "single-ended receivers' output interface, the LineState half of the former squelch output-interface row, re-homed by DR-0003 Decision 2 (ratified 2026-12-22, #865): no committed record states this row as its claim. The threshold records measure each output's static logic levels as engineering criteria under a claim scoped to row 6-11, and receiver-edge-skew measures the outputs' edge timing without grading any value. The issue that would close it is #900"
+        "gap": "single-ended receivers' output interface, the LineState half of the former squelch output-interface row, re-homed by DR-0003 Decision 2 (ratified 2026-12-22, #865): no committed record states this row as its claim. The threshold records measure each output's static logic levels as engineering criteria under a claim scoped to row 6-11, and receiver-edge-skew measures the outputs' edge timing without grading any value. Closing #900 requires a ratified receiver settling or skew bound and a record that grades row 6-17 against it."
       },
       {
         "id": "6-14"
