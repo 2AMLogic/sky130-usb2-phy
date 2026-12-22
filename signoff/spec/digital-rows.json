@@ -2,7 +2,7 @@
   "status": "ratified",
   "source": {
     "file": "spec/usb2-phy.md",
-    "content_hash": "sha256:270266712950dc326a8879e3b8ca012ca5ce4cbf6ecd32b7014f138e61bd759d"
+    "content_hash": "sha256:61b5513eb5c0686e8d266c90c8c828ac9b5ae989a5a15e61beb2e07fc2f219ba"
   },
   "note": "Digital-partition rows of the ratified spec/usb2-phy.md (Ratified 2026-08-05), derived by hand from its sections 2-6 and re-read 2026-12-22 after DR-0003 Decisions 2 and 3 were ratified (issue #865), which changed no digital row. A repo-side gate (signoff/check.py) re-hashes the source and fails when it moves. Rows owned by the analog partition or the PLL, the high-speed stretch rows and the host-side load condition are listed under excluded and are not accounted for here.",
   "rows": [

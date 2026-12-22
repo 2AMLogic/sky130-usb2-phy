@@ -237,11 +237,9 @@ This record's Consequences for Decisions 2 and 3, and nothing beyond them.
 - **`spec/architecture.md`**: the squelch and pull-up partition rows, the
   block diagram's note, and the two sentences that called these questions
   open.
-- **Not edited, read as follows.** `spec/usb2-phy.md` §7's trigger lists the
-  analog assembly as "PLL + drivers + receivers + squelch detector": read it
-  without the squelch detector, which the full-speed assembly does not
-  have. §8.1 is unchanged; it already names a squelch block among the
-  high-speed triggers, and it is the trigger that governs the moved rows.
+- **Compliance review.** The §7 trigger now names the full-speed assembly
+  (PLL, drivers and receivers). Section 8.5 refers to that trigger. The
+  separate high-speed trigger in §8.1 governs the two squelch rows.
 - **`docs/characterization.md`** is re-graded for §6-12, §6-13, §6-15 and
   §6-17, and the files under `signoff/` that mirror §6 follow.
 

@@ -127,7 +127,7 @@ no numeric target below changed):
 | Current-mode drivers (the FS line driver) | ported in-tree from `gf180-usb2-phy` (#112) |
 | Differential receivers (differential and single-ended) | ported in-tree from `gf180-usb2-phy` (#111 differential, #110 single-ended) |
 | Squelch / envelope detector | not a full-speed block: no source block exists and none is planned. DR-0003 Decision 2 (ratified 2026-12-22) moved its two rows to the high-speed stretch scope recorded after the table below |
-| Pull-up/pull-down and termination | D+ pull-up ported in-tree from `gf180-usb2-phy` (#113). The 15 kΩ pull-downs are the host's: DR-0003 Decision 3 (ratified 2026-12-22) reads that row as the load this device is verified against, not as resistors this block instantiates |
+| Pull-up/pull-down and termination | D+ pull-up ported in-tree from `gf180-usb2-phy` (#113). The host supplies the 15 kΩ pull-downs specified as a load condition in row 6-15 (DR-0003 Decision 3, ratified 2026-12-22) |
 
 **Row handles.** The `Row` column is the handle that evidence cites each row
 by. Handles `6-01` to `6-16` are the rows' positions in this table as
@@ -155,11 +155,12 @@ Decision 2.
 | 6-15 | Pull-up/pull-down and termination | Host-side load condition: downstream port pull-downs | 15 kΩ ±5% on each of D+/D− | §7.1.5; a condition of verification, not an element of this block (DR-0003 Decision 3) |
 | 6-16 | Pull-up/pull-down and termination | Control interface from UTMI layer | Single-bit pull-up enable/disable, driven during reset/attach/suspend sequencing | Digital-side ownership of an analog-side element |
 
-**Row 6-15 is a load condition.** It states what the host presents on the
-bus: 15 kΩ ±5% from each of D+ and D− to ground. That is the load against
-which this device's pull-up, driver and receivers are verified. This block
-is a single-role full-speed device (§3) and instantiates no pull-downs, so
-the row has no pass or fail of its own (DR-0003 Decision 3).
+**Row 6-15 is a load condition.** The host presents 15 kΩ ±5% from each
+of D+ and D− to ground. This specifies the external load for verification
+of the device's pull-up, driver and receivers. The pull-up benches and the
+driver's VOH test apply nominal 15 kΩ to ground. The ±5% tolerance has
+not been swept. The device instantiates no pull-downs (§3), so row 6-15
+has no independent verdict (DR-0003 Decision 3).
 
 **High-speed stretch scope (not a commitment).** DR-0003 Decision 2 moved
 the two squelch / envelope detector rows out of the full-speed commitment.
@@ -191,8 +192,8 @@ when the analog sibling blocks land.
 
 **Link-level USB-IF compliance testing (electrical signal quality,
 protocol-analyzer captures, host interoperability) is explicitly deferred
-out of scope for this repo.** Trigger to revisit: once the analog assembly
-(PLL + drivers + receivers + squelch detector) is integrated and the block
+out of scope for this repo.** Trigger to revisit: once the full-speed analog assembly
+(PLL + drivers + receivers) is integrated and the block
 reaches "DRC/LVS-clean" or "shuttle seat" on the README's maturity ladder —
 compliance testing needs either real silicon or an analog-inclusive
 simulation testbench, neither of which exists pre-assembly. See Decision

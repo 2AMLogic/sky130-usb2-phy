@@ -13,9 +13,9 @@ always was, not deleted.
 
 > **Ten of the 14 full-speed requirement rows of `spec/usb2-phy.md` §6 have
 > a committed PASS record at schematic level (§6-04…§6-11, §6-14 and
-> §6-16); none has post-layout evidence. Four rows read `NO EVIDENCE`: the
-> three PLL rows (§6-01…§6-03) and §6-17, the single-ended receivers' output
-> interface.**
+> §6-16). A separate post-layout record confirms the §6-14 pull-up trim
+> criterion at two corners. Four rows read `NO EVIDENCE` — the three PLL
+> rows (§6-01…§6-03) and §6-17, the single-ended receivers' output interface.**
 
 Three handles are not requirement rows since the operator ruling of
 2026-12-22 on #865, which ratified Decisions 2 and 3 of
@@ -237,8 +237,12 @@ fires, and none exists.
 
 **Scope notes on the PASS rows.**
 
-- No record is post-layout: every one names a schematic-derived netlist
-  (`design/netlist/*.spice`) and states "no layout, no parasitic extraction".
+- The ten PASS grades in the table use schematic-derived netlists
+  (`design/netlist/*.spice`). A separate §6-14 extraction run passed all
+  52 schematic-to-extracted comparisons. Its best trim codes gave 1492.80 Ω
+  at tt, 3.30 V, 27 °C and 1478.02 Ω at fs_hl, 3.00 V, 100 °C. Post-layout
+  coverage in that run is limited to those two corners.
+  [Pull-up extraction record](../sim/dplus-pullup-pex/records/20261124-011843-274376a.md)
 - §6-04…§6-07 and §6-08: the five process sections of the pinned PDK all load
   the typical resistor/capacitor parameters, so poly-resistor sheet and MIM
   spread are not covered by the 45-point driver records, and no 225-point or
@@ -614,8 +618,8 @@ in no record's `provenance.inputs` at all — that is the "no design-anchored
 evidence" finding, stated as a hash comparison rather than a claim.
 
 **Spec source indexed**: `spec/usb2-phy.md` §6 as of `1d78689`, 16 table
-rows. If that table gains, loses, or reorders a row, §2's `§6-NN` handles
-shift and this report must be regenerated.
+rows. In that snapshot the report assigned handles by table position. Since
+DR-0003 was applied on 2026-12-22, each handle travels with its row.
 
 ## 6. Refreshing this report
 
@@ -644,10 +648,16 @@ for path in sorted(glob.glob("flow/smoke-utmi_stub/records/*.md")):
         st["drc"]["status"], st["lvs"]["status"], meta["supersedes"])))
 PY
 
-# 3. Re-derive section 2's row list from the spec (never edit spec/ to fit).
-#    Prints the 16 data rows, in order -- section 2's §6-NN handles are just
-#    this list numbered from 1.
-sed -n '/^## 6\./,/^## 7\./p' spec/usb2-phy.md | grep '^| ' | tail -n +2
+# 3. Read section 2's handles from the first column of the section 6 tables.
+#    The full-speed table has 14 requirements and one host-load condition.
+#    The stretch table contains the two deferred high-speed rows.
+awk '/^## 6\./,/^## 7\./ {
+  if (/^\| Row \|/) scope = "full-speed requirement"
+  if (/^\| Former row \|/) scope = "high-speed stretch"
+  if (/^\| 6-[0-9][0-9] \|/) {
+    print ($0 ~ /^\| 6-15 \|/ ? "host-load condition" : scope), $0
+  }
+}' spec/usb2-phy.md
 
 # 4. Re-derive section 5's provenance block.
 git rev-parse HEAD

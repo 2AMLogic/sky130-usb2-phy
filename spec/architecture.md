@@ -17,8 +17,8 @@ No interface value changed.
 **Squelch and pull-down rows revised 2026-12-22 (issue #865)** to the
 operator ruling of that date, which ratified Decisions 2 and 3 of the same
 record: the squelch / envelope detector is high-speed stretch scope, not a
-full-speed block, and the 15 kΩ pull-downs are the host-side load this
-device is verified against. No interface value changed.
+full-speed block, and row 6-15 specifies the host-side load for
+verification. No interface value changed.
 
 ## Why this document exists
 
@@ -145,8 +145,8 @@ pull-up is under UTMI-layer *control* even though it is analog silicon: the
 digital side must be able to enable/disable it (used for speed signaling
 during reset/attach and for suspend). That control signal is recorded as an
 interface requirement in `spec/usb2-phy.md` §6. The 15 kΩ pull-downs in §6
-are host-side: the row is the load this device is verified against, and no
-pull-downs are built here (DR-0003 Decision 3, ratified 2026-12-22).
+belong to the host. The pull-up benches and the driver VOH test apply the
+nominal load (DR-0003 Decision 3, ratified 2026-12-22).
 
 ## Interface requirements (analog/digital boundary and PLL)
 
