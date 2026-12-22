@@ -1082,6 +1082,52 @@ def test_record_quotes_the_archived_sta_request_not_a_template_edited_since(
     assert json.loads(copy.read_text())["constraints"] == ONE_CLOCK
 
 
+@pytest.mark.parametrize("contents", [b"{", b'["invalid"]'], ids=["malformed", "non-object"])
+def test_invalid_saved_sta_request_in_later_corner_preserves_evidence(tmp_path, monkeypatch, capsys, contents):
+    sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), lambda env: CLEAN_ERC)
+    write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST)})
+    other = next(c for c in CORNERS if c != NOMINAL)
+    args = ["--corners", f"{NOMINAL},{other}", "--subset-justification", "mocked corners"]
+    assert rp.main(args + ["--no-record"]) == 0
+    request = rp.BUILD_ROOT / other / rp.REQUEST_NAMES["sta"]
+    request.write_bytes(contents)
+    standing_gds = rp.LAYOUT_DIR / "usb_utmi_top.gds"
+    standing_gds.write_bytes(b"standing layout")
+
+    assert rp.main(args + ["--records-from-build"]) == 2
+    assert str(request) in capsys.readouterr().err
+    assert standing_gds.read_bytes() == b"standing layout"
+    assert list(rp.LAYOUT_DIR.iterdir()) == [standing_gds]
+    assert not rp.ARTIFACTS_DIR.exists()
+    assert list(rp.RECORDS_DIR.iterdir()) == [rp.RECORDS_DIR / f"{SYNTHESIS_RECORD}.md"]
+
+
+@pytest.mark.parametrize("from_build", [False, True], ids=["immediate", "records-from-build"])
+def test_record_archives_the_sta_bytes_checked_before_erc(tmp_path, monkeypatch, from_build):
+    name = rp.REQUEST_NAMES["sta"]
+    original = b""
+
+    def replace_during_erc(env):
+        nonlocal original
+        source = rp.BUILD_ROOT / NOMINAL / name
+        original = source.read_bytes()
+        source.write_bytes(b'{"constraints": {}}')
+        return CLEAN_ERC
+
+    sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), replace_during_erc)
+    write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST)})
+    args = PUBLISH
+    if from_build:
+        assert rp.main(args + ["--no-record"]) == 0
+        source = rp.BUILD_ROOT / NOMINAL / name
+        source.write_bytes(source.read_bytes() + b"\r\n")
+        args = args + ["--records-from-build"]
+    assert rp.main(args) == 0
+    meta, artifacts = published_record()
+    assert (artifacts / name).read_bytes() == original
+    assert meta["stages"]["sta"]["constraints"] == json.loads(original)["constraints"]
+
+
 def test_a_record_with_no_archived_sta_request_quotes_no_constraints(tmp_path, monkeypatch):
     """The template never stands in for a request that was not archived."""
     sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), lambda env: CLEAN_ERC)

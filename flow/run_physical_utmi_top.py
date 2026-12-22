@@ -264,6 +264,29 @@ def klt_from_of(klt_cmd: list[str] | None) -> str | None:
     return None
 
 
+class SavedStaRequest(NamedTuple):
+    contents: bytes
+    document: dict
+
+
+def read_saved_sta_request(work: Path) -> SavedStaRequest | None:
+    """Keep the bytes for the archive and their decoded object for the record."""
+    path = work / REQUEST_NAMES["sta"]
+    try:
+        contents = path.read_bytes()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise run_flow.StageError(f"cannot read {path}: {exc}; re-run the corner") from exc
+    try:
+        document = json.loads(contents.decode("utf-8"))
+    except (ValueError, RecursionError) as exc:
+        raise run_flow.StageError(f"invalid JSON in {path}: {exc}; re-run the corner") from exc
+    if not isinstance(document, dict):
+        raise run_flow.StageError(f"{path} must contain a JSON object; re-run the corner")
+    return SavedStaRequest(contents, document)
+
+
 class DrcInvocation(NamedTuple):
     contents: bytes
     runner: str
@@ -1285,6 +1308,7 @@ def commit_corner(
     synthesis_record: str | None,
     synthesis_sha: str | None,
     drc_invocation: DrcInvocation,
+    sta_request: SavedStaRequest | None,
 ) -> Path:
     """Copy this corner's requests and envelopes into the experiment, write its record.
 
@@ -1308,6 +1332,9 @@ def commit_corner(
             src = work / name
             if name == REQUEST_NAMES["drc"]:
                 (artifacts_dir / name).write_bytes(drc_invocation.contents)
+            elif name == REQUEST_NAMES["sta"]:
+                if sta_request is not None:
+                    (artifacts_dir / name).write_bytes(sta_request.contents)
             elif src.is_file():
                 shutil.copy2(src, artifacts_dir / name)
     artifacts = [
@@ -1315,8 +1342,6 @@ def commit_corner(
         for p in sorted(artifacts_dir.iterdir())
         if p.is_file()
     ]
-    archived_sta = artifacts_dir / REQUEST_NAMES["sta"]
-    sta_request = run_flow.load_json(archived_sta) if archived_sta.is_file() else None
     # Only the nominal corner carries the ERC read; the other corners' records
     # say so under stages.erc rather than borrowing the nominal report.
     erc_report = erc if summary["corner"] == NOMINAL_CORNER else None
@@ -1339,7 +1364,7 @@ def commit_corner(
         subset_justification=subset_justification,
         summary=summary,
         results=results,
-        sta_request=sta_request,
+        sta_request=sta_request.document if sta_request is not None else None,
         item_5_eligible=item_5_eligible,
         supersedes=latest_record_of_kind(RECORDS_DIR, summary["corner"], RECORD_KIND_PHYSICAL),
         erc=erc_report,
@@ -1504,6 +1529,9 @@ def write_records(
         drc_invocations = {
             s["corner"]: read_drc_invocation(BUILD_ROOT / s["corner"]) for s in summaries
         }
+        sta_requests = {
+            s["corner"]: read_saved_sta_request(BUILD_ROOT / s["corner"]) for s in summaries
+        }
     except run_flow.StageError as exc:
         print(f"run_physical_utmi_top: {exc}", file=sys.stderr)
         return 2
@@ -1559,6 +1587,7 @@ def write_records(
             subset_justification=subset_justification, item_5_eligible=eligible, erc=erc,
             coverage=coverage, or_version=or_version, synthesis_record=synthesis_record,
             synthesis_sha=synthesis_sha, drc_invocation=drc_invocations[corner],
+            sta_request=sta_requests[corner],
         )
         written.append(record)
         print(f"  record -> {run_flow.rel_to_repo(record)}  (item_5_eligible={eligible})")
