@@ -881,9 +881,10 @@ reaches VDD/2 after RXD; every range is over the 45 corners):
   J -> K within -6.40 (20 ns, 2.0 V, `sf_-40c_3.00v`) and +1.75 ns (20 ns,
   1.3 V, `fs_100c_3.60v`), RXDP rising in K -> J within -4.30 (20 ns, 2.0 V,
   `ff_100c_3.00v`) and +1.53 ns (20 ns, 1.3 V, `fs_100c_3.60v`). The lag grows
-  with Vx and with the edge time, as (VREF - Vx) / slope predicts; the largest
-  lag of every stimulus is at ss / -40 C / 3.0 V, and the largest lead at 2.0 V
-  at -40 C / 3.0 V (sf for RXDM rising, ff for RXDP rising).
+  with Vx and with the edge time, as (VREF - Vx) / slope predicts. The largest
+  lag for every stimulus is at `ss_-40c_3.00v`. At the 2.0 V crossover, the
+  largest rising leads occur at `sf_-40c_3.00v` for RXDM and `ff_100c_3.00v`
+  for RXDP.
 - **Both single-ended outputs low** (`both_low_*`): zero at all 45 corners in
   ten of the twelve cases, including every 4 ns case. Only the 1.3 V crossover at
   20 ns shows it, at 21 corners, all at 3.3 V or 3.6 V where Vx is below VREF
