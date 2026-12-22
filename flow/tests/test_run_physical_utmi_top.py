@@ -19,6 +19,9 @@ import run_physical_utmi_top as rp  # noqa: E402
 
 CORNERS = json.loads((FLOW_DIR / "corners.json").read_text())["committed"]
 PINNED = rp.pinned_deck_hash()
+# What `klt place-and-route` echoes once it has built a tree for each declared domain.
+BOTH_ROOTS = [{"port": "clk_144", "period_ns": 6.944, "clocked_registers": 269},
+              {"port": "clk_utmi", "period_ns": 33.333, "clocked_registers": 43}]
 
 
 def fake_runner(overrides=None, fail_at=None, calls=None, klt_cmds=None):
@@ -36,7 +39,7 @@ def fake_runner(overrides=None, fail_at=None, calls=None, klt_cmds=None):
             return overrides[stage]
         if stage == "place-and-route":
             return {"def_path": "/x/a.def", "gds_path": {"path": "flow/build/a.gds", "scope": "repo"},
-                    "verilog_path": "/x/a.v"}
+                    "verilog_path": "/x/a.v", "clock_roots": BOTH_ROOTS}
         if stage == "sta":
             return {"worst_slack_ns": 0.5, "total_negative_slack_ns": 0.0,
                     "worst_hold_slack_ns": 0.1, "total_negative_hold_slack_ns": 0.0}
@@ -63,7 +66,7 @@ def par_outputs(dir_: Path) -> dict:
     for name in ("a.def", "a.gds", "a.v"):
         (d / name).write_text(f"mocked {name}\n")
     return {"place-and-route": {"def_path": str(d / "a.def"), "gds_path": str(d / "a.gds"),
-                                "verilog_path": str(d / "a.v")}}
+                                "verilog_path": str(d / "a.v"), "clock_roots": BOTH_ROOTS}}
 
 
 def regenerating_runner(read: list, dir_: Path):
@@ -86,9 +89,49 @@ def test_templates_and_corner_substitution(corner):
     par = rp.resolve_par(corner, "/n.v")
     assert par["pdk"]["corner"] == corner
     assert par["hdl_toplevel"] == "usb_utmi_top"
-    assert par["constraints"] == {"clock_port": "clk_144", "clock_period_ns": 6.944}
+    assert par["constraints"] == {"clocks": rp.CLOCK_DOMAINS, "clock_groups": rp.CLOCK_GROUPS}
     assert par["pdk"]["sweep_corners"] == CORNERS
     assert rp.resolve_sta(corner, "d")["pdk"]["corner"] == corner
+
+
+def test_par_template_declares_the_clocks_the_gating_sta_template_does():
+    """Place-and-route builds a tree for every domain the gate then times (issue #557)."""
+    par = rp.resolve_par("tt_025C_1v80", "/n.v")["constraints"]
+    assert par == rp.resolve_sta("tt_025C_1v80", "d")["constraints"]
+    assert [c["port"] for c in par["clocks"]] == ["clk_144", "clk_utmi"]
+    assert {c["port"]: c["period_ns"] for c in par["clocks"]} == {"clk_144": 6.944, "clk_utmi": 33.333}
+
+
+PAR_CLOCK_DRIFTS = {
+    "scalar-pair": {"clock_port": "clk_144", "clock_period_ns": 6.944},
+    "list-without-clk_utmi": {"clocks": [{"port": "clk_144", "period_ns": 6.944}],
+                              "clock_groups": [["clk_144"]]},
+    "list-without-groups": {"clocks": [{"port": "clk_144", "period_ns": 6.944},
+                                       {"port": "clk_utmi", "period_ns": 33.333}]},
+    "another-utmi-period": {"clocks": [{"port": "clk_144", "period_ns": 6.944},
+                                       {"port": "clk_utmi", "period_ns": 16.667}],
+                            "clock_groups": [["clk_144"], ["clk_utmi"]]},
+    "one-synchronous-group": {"clocks": [{"port": "clk_144", "period_ns": 6.944},
+                                         {"port": "clk_utmi", "period_ns": 33.333}],
+                              "clock_groups": [["clk_144", "clk_utmi"]]},
+    "no-clock": {},
+}
+
+
+@pytest.mark.parametrize("constraints", PAR_CLOCK_DRIFTS.values(), ids=PAR_CLOCK_DRIFTS)
+def test_a_par_template_that_does_not_declare_both_domains_is_a_static_gate_problem(
+        monkeypatch, tmp_path, constraints):
+    """A one-clock P&R request cannot come back: the 30 MHz domain would lose its tree."""
+    bad = tmp_path / "request-par-x.json"
+    doc = run_flow.load_json(rp.REQUESTS["place_and_route"])
+    doc["constraints"] = constraints
+    bad.write_text(json.dumps(doc))
+    monkeypatch.setitem(rp.REQUESTS, "place_and_route", bad)
+    problems = rp.static_gate_problems("tt_025C_1v80")
+    assert [p for p in problems if p.startswith("PAR constraints")], problems
+    calls = []
+    s = rp.run_corner("tt_025C_1v80", tmp_path / "w", {}, fake_runner(calls=calls))
+    assert s["stage_error"] and "PAR constraints" in s["stage_error"] and calls == []
 
 
 def test_sta_templates_declare_both_clock_domains():
@@ -249,6 +292,59 @@ def test_negative_hold_is_its_own_gate_finding(tmp_path):
     assert s["timing"]["verdict"] == "pass" and s["timing"]["hold_verdict"] == "fail"
     assert any("hold verdict 'fail'" in f for f in s["gate_findings"])
     assert rp.corner_eligible(s["timing"]) is False
+
+
+def par_with_roots(roots) -> dict:
+    par = {"def_path": "/x/a.def", "gds_path": "/x/a.gds", "verilog_path": "/x/a.v"}
+    if roots is not ...:
+        par["clock_roots"] = roots
+    return {"place-and-route": par}
+
+
+def test_a_tree_for_each_declared_domain_is_no_finding(tmp_path):
+    s = rp.run_corner("tt_025C_1v80", tmp_path / "w", {}, fake_runner(par_with_roots(BOTH_ROOTS)))
+    assert s["stage_error"] is None and s["gate_findings"] == []
+    assert rp.clock_root_findings("tt_025C_1v80", {"clock_roots": list(reversed(BOTH_ROOTS))}) == []
+
+
+MISSING_TREES = {
+    "clk_144-alone": [BOTH_ROOTS[0]],
+    "clk_utmi-alone": [BOTH_ROOTS[1]],
+    "no-root": [],
+    "no-clock_roots-field": ...,
+    "null": None,
+    "not-a-list": {"clk_144": 269, "clk_utmi": 43},
+    "clk_utmi-clocks-no-register": [BOTH_ROOTS[0], {**BOTH_ROOTS[1], "clocked_registers": 0}],
+    "clk_utmi-count-unreported": [BOTH_ROOTS[0], {"port": "clk_utmi", "period_ns": 33.333}],
+    "clk_utmi-count-is-a-bool": [BOTH_ROOTS[0], {**BOTH_ROOTS[1], "clocked_registers": True}],
+    "clk_utmi-at-another-period": [BOTH_ROOTS[0], {**BOTH_ROOTS[1], "period_ns": 16.667}],
+    "an-undeclared-root": [*BOTH_ROOTS, {"port": "clk_480", "period_ns": 2.083, "clocked_registers": 4}],
+    "a-root-listed-twice": [*BOTH_ROOTS, BOTH_ROOTS[1]],
+    "a-root-listed-twice-once-with-no-period": [*BOTH_ROOTS, {**BOTH_ROOTS[1], "period_ns": None}],
+    "a-period-that-is-not-a-number": [BOTH_ROOTS[0], {**BOTH_ROOTS[1], "period_ns": {"ns": 33.333}}],
+    "a-root-that-is-not-an-object": [BOTH_ROOTS[0], "clk_utmi"],
+}
+
+
+@pytest.mark.parametrize("roots", MISSING_TREES.values(), ids=MISSING_TREES)
+def test_a_declared_domain_without_a_clock_tree_is_a_gate_finding(tmp_path, roots):
+    """Place-and-route can reach CTS having dropped a declared clock; that never reads as a pass.
+
+    The finding does not stop the corner: the later stages still run and the
+    record stands, with the finding at its head and the driver's exit code 1.
+    """
+    s = rp.run_corner("ss_n40C_1v60", tmp_path / "w", {}, fake_runner(par_with_roots(roots)))
+    assert s["stage_error"] is None and s["stage_status"]["drc"] == "ran"
+    (finding,) = s["gate_findings"]
+    assert finding.startswith("ss_n40C_1v60: place-and-route clock roots")
+    assert "clk_144" in finding and "clk_utmi" in finding
+    assert s["timing"]["verdict"] == "pass" and s["timing"]["hold_verdict"] == "pass"
+
+
+def test_clock_root_gate_is_silent_until_place_and_route_has_run(tmp_path):
+    s = rp.run_corner("tt_025C_1v80", tmp_path / "w", {}, fake_runner(fail_at="place-and-route"))
+    assert s["failed_stage"] == "place_and_route"
+    assert not [f for f in s["gate_findings"] if "clock roots" in f]
 
 
 def test_stage_failure_keeps_partial_results(tmp_path):
