@@ -6,6 +6,7 @@ No klt, ngspice or PDK is needed; `klt sim` is replaced by a stub.
 import copy
 import json
 import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -206,6 +207,113 @@ def test_backend_error_fails_without_any_local_run(sandbox, monkeypatch, tmp_pat
     rec = next((sandbox / "smoke-inverter/records").glob("*.md")).read_text()
     assert "- **Status**: FAIL" in rec
     assert lint.lint_all(sandbox) == []  # a failed attempt is preserved, valid, failed evidence
+
+
+# ---- what a refused `klt sim` printed, as the record's failure bullet states it ------------
+
+BACKEND_ERROR = "backend error: klt sim (batch) produced no JSON report (exit {}); "
+KLT_WARNING = ("klt: warning: 2 installs provide PDK variant 'sky130A'; read /home/ubuntu/.ciel "
+               "(search root: ~/.ciel), skipped /home/ubuntu/.volare (search root: ~/.volare).\n")
+
+
+def klt_error(message, code=None):
+    """The JSON object `klt` prints for a refused request: `code` only where the backend has one."""
+    err = {"command": "sim", "message": message, **({"code": code} if code else {})}
+    return json.dumps({"schema_version": 1, "error": err}, indent=2) + "\n"
+
+
+def stub_klt_process(monkeypatch, stdout="", stderr="", returncode=1):
+    """Replace the `klt sim` subprocess with one that printed no report -- `stdout`/`stderr` are
+    what the backend printed -- so the run fails through the real `invoke_klt`."""
+    monkeypatch.setattr(runner.subprocess, "run",
+                        lambda cmd, *a, **k: subprocess.CompletedProcess(cmd, returncode, stdout, stderr))
+
+
+def failed_record(sim, monkeypatch, **printed):
+    """Run the experiment against a `klt sim` that printed no report (`printed` as
+    `stub_klt_process` takes it); the record the failed attempt minted."""
+    stub_klt_process(monkeypatch, **printed)
+    assert runner.run("smoke-inverter", "batch", True, {}) == 2
+    return next((sim / "smoke-inverter/records").glob("*.md")).read_text()
+
+
+def failures_bullets(record):
+    """The bullets of a record's `## Failures` section."""
+    section = record.split("\n## Failures", 1)[1].split("\n## ", 1)[0]
+    return [ln for ln in section.splitlines() if ln.startswith("- ")]
+
+
+@pytest.fixture
+def detailed(sandbox):
+    """The sandbox experiment with a `record.detailed` block, as the analog blocks have: its
+    failures get a `## Failures` section of their own."""
+    path = sandbox / "smoke-inverter/testbench/tb.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "record": {"detailed": True}}))
+    return sandbox
+
+
+NO_CAPACITY = "batch backend failed: no capacity in any of the 30 pools after 3 attempt(s)"
+MAX_UNITS = "request.batch.max_units_per_job 20 leaves a job of 19 units"
+MAX_INSTANCES = ("batch backend failed: 8 instance(s) already running + 1 requested exceeds "
+                 "BATCH_MAX_CONCURRENT_INSTANCES=8")
+TRACEBACK = ('Traceback (most recent call last):\n  File "/home/u/.local/bin/klt", line 8, in <module>\n\n'
+             "KeyError: 'timeout_s'\n")
+
+
+@pytest.mark.parametrize("printed,reason", [
+    ({"stderr": klt_error(NO_CAPACITY, code="batch_no_capacity")}, f"batch_no_capacity: {NO_CAPACITY}"),
+    ({"stderr": KLT_WARNING + klt_error(MAX_UNITS, code="batch_max_units_per_job_invalid")},
+     f"batch_max_units_per_job_invalid: {MAX_UNITS}"),
+    ({"stderr": klt_error(MAX_INSTANCES)}, MAX_INSTANCES),
+    ({"stderr": TRACEBACK},
+     ('Traceback (most recent call last): | File "/home/u/.local/bin/klt", line 8, in <module> | '
+      "KeyError: 'timeout_s'")),
+    ({"stderr": "usage: klt sim REQUEST\n", "returncode": 2}, "usage: klt sim REQUEST"),
+    ({"stdout": "[1, 2]\n", "returncode": 0}, "[1, 2]"),
+    ({}, "no output on stderr or stdout"),
+    ({"stderr": " \n\n"}, "no output on stderr or stdout"),
+], ids=["json-code", "warning-then-json-code", "json-no-code", "traceback", "usage-on-stderr",
+        "array-on-stdout", "no-output", "blank-output"])
+def test_backend_failure_bullet_names_what_the_backend_printed(detailed, monkeypatch, printed, reason):
+    """The bullet is one line carrying the backend's own reason: a JSON error's `code` and
+    `message`, after any `klt: warning:` lines; else the non-empty lines of what was printed,
+    tail first; else that nothing was. The stored evidence stays valid."""
+    rec = failed_record(detailed, monkeypatch, **printed)
+    [bullet] = failures_bullets(rec)
+    assert bullet == "- " + BACKEND_ERROR.format(printed.get("returncode", 1)) + reason
+    assert lint.lint_all(detailed) == []
+
+
+def test_backend_failure_reason_reaches_a_smoke_records_result_line(sandbox, monkeypatch):
+    """A record without a `## Failures` section states the problem in its `Result` line, so a
+    message that spans lines in the JSON object arrives there on one line."""
+    stderr = KLT_WARNING + klt_error("first line\n  second line", code="batch_no_capacity")
+    rec = failed_record(sandbox, monkeypatch, stderr=stderr)
+    assert "\n## Failures" not in rec
+    [result] = [ln for ln in rec.splitlines() if ln.startswith("- **Result**: ")]
+    assert result.endswith("; problems: " + BACKEND_ERROR.format(1) + "batch_no_capacity: first line second line")
+
+
+def test_a_long_backend_error_message_is_cut_to_its_head(detailed, monkeypatch):
+    """The record is committed to a public repo: the reason is bounded, and a JSON message keeps
+    its start, where the backend says what went wrong. The object is parsed whole, before the
+    stored tail is cut: longer than that tail, it still reads as the error it is."""
+    stderr = klt_error("x" * 3000, code="batch_no_capacity")
+    [bullet] = failures_bullets(failed_record(detailed, monkeypatch, stderr=stderr))
+    reason = bullet.removeprefix("- " + BACKEND_ERROR.format(1))
+    assert len(reason) == runner.REASON_MAX_CHARS
+    assert reason.startswith("batch_no_capacity: xxx") and reason.endswith("...")
+
+
+def test_a_long_traceback_is_cut_to_its_tail(detailed, monkeypatch):
+    """The reason is bounded the other way round for a traceback: it keeps its end, where the
+    exception is named, and its first lines give way."""
+    lines = [f'  File "line{i}.py", line {i}' for i in range(60)]
+    stderr = "\n".join(lines) + "\nKeyError: 'timeout_s'\n"
+    [bullet] = failures_bullets(failed_record(detailed, monkeypatch, stderr=stderr))
+    reason = bullet.removeprefix("- " + BACKEND_ERROR.format(1))
+    assert len(reason) <= runner.REASON_MAX_CHARS
+    assert reason.endswith("KeyError: 'timeout_s'") and "line0" not in reason
 
 
 def test_incomplete_batch_result_is_recorded_as_fail(sandbox, monkeypatch, tmp_path):
