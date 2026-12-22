@@ -209,7 +209,9 @@ layout since `utmi_stub.gds` was regenerated on 2026-10-22. Both files can be
 found at `75be39a5` (`git show 75be39a5:layout/erc-supply-spec.json`). The
 `_comment` still names the removed file because the spec is a hashed input of
 the standing nominal record; it is to be corrected at the next physical
-re-run.
+re-run. The issue #557 re-run is not that one: its records
+(`20261222-180034-a1712fd`) were minted against the uncorrected spec before
+the removal landed, so the correction still waits.
 
 **Where the stackup's layer numbers come from.** The removed spec recorded
 the derivation, and its `stackup`, `vias` and `nets` blocks are the ones the
