@@ -1,0 +1,267 @@
+{
+  "schema_version": 1,
+  "engine": "icarus",
+  "hdl_toplevel": "usb_utmi_top",
+  "testbench": "test_usb_utmi_top",
+  "status": "pass",
+  "test_count": 40,
+  "passed_count": 40,
+  "failed_count": 0,
+  "skipped_count": 0,
+  "tests": [
+    {
+      "name": "test_loopback_stuff_before_eop_payload",
+      "status": "passed",
+      "sim_time_ns": 6066.606,
+      "real_time_s": 0.1532278060913086
+    },
+    {
+      "name": "test_loopback_all_ones_payload",
+      "status": "passed",
+      "sim_time_ns": 11566.551,
+      "real_time_s": 0.216278076171875
+    },
+    {
+      "name": "test_loopback_all_zeros_payload",
+      "status": "passed",
+      "sim_time_ns": 10733.225999999999,
+      "real_time_s": 0.18870091438293457
+    },
+    {
+      "name": "test_loopback_max_length_bulk_payload",
+      "status": "passed",
+      "sim_time_ns": 48132.852,
+      "real_time_s": 0.8675339221954346
+    },
+    {
+      "name": "test_loopback_corrupted_crc_token",
+      "status": "passed",
+      "sim_time_ns": 5299.947,
+      "real_time_s": 0.07592391967773438
+    },
+    {
+      "name": "test_tx_only_max_length_bulk_payload",
+      "status": "passed",
+      "sim_time_ns": 46149.82399999999,
+      "real_time_s": 0.6245667934417725
+    },
+    {
+      "name": "test_tx_only_max_length_isochronous_payload",
+      "status": "passed",
+      "sim_time_ns": 689775.296,
+      "real_time_s": 9.291022539138794
+    },
+    {
+      "name": "test_tx_only_stuff_before_eop_payload",
+      "status": "passed",
+      "sim_time_ns": 4069.1840000000084,
+      "real_time_s": 0.05840802192687988
+    },
+    {
+      "name": "test_tx_only_all_ones_payload",
+      "status": "passed",
+      "sim_time_ns": 9568.832000000053,
+      "real_time_s": 0.09302115440368652
+    },
+    {
+      "name": "test_tx_only_all_zeros_payload",
+      "status": "passed",
+      "sim_time_ns": 8735.551999999909,
+      "real_time_s": 0.10558366775512695
+    },
+    {
+      "name": "test_tx_only_corrupted_crc_token",
+      "status": "passed",
+      "sim_time_ns": 3319.23199999996,
+      "real_time_s": 0.04597663879394531
+    },
+    {
+      "name": "test_tx_only_truncated_packet",
+      "status": "passed",
+      "sim_time_ns": 4652.479999999981,
+      "real_time_s": 0.06331062316894531
+    },
+    {
+      "name": "test_rx_only_max_length_bulk_payload",
+      "status": "passed",
+      "sim_time_ns": 48032.853,
+      "real_time_s": 0.4415886402130127
+    },
+    {
+      "name": "test_rx_only_max_length_isochronous_payload",
+      "status": "passed",
+      "sim_time_ns": 691693.083,
+      "real_time_s": 6.906980276107788
+    },
+    {
+      "name": "test_rx_only_stuff_before_eop_payload",
+      "status": "passed",
+      "sim_time_ns": 5966.607000000076,
+      "real_time_s": 0.06139993667602539
+    },
+    {
+      "name": "test_rx_only_all_ones_payload",
+      "status": "passed",
+      "sim_time_ns": 11466.552000000142,
+      "real_time_s": 0.11140966415405273
+    },
+    {
+      "name": "test_rx_only_all_zeros_payload",
+      "status": "passed",
+      "sim_time_ns": 10633.226999999955,
+      "real_time_s": 0.0871584415435791
+    },
+    {
+      "name": "test_rx_only_corrupted_crc_token",
+      "status": "passed",
+      "sim_time_ns": 5199.947999999858,
+      "real_time_s": 0.045453548431396484
+    },
+    {
+      "name": "test_rx_only_truncated_packet",
+      "status": "passed",
+      "sim_time_ns": 6533.267999999924,
+      "real_time_s": 0.09448838233947754
+    },
+    {
+      "name": "test_opmode_bypass_at_top_ports",
+      "status": "passed",
+      "sim_time_ns": 3533.2979999999516,
+      "real_time_s": 0.045095205307006836
+    },
+    {
+      "name": "test_opmode_non_driving_at_top_ports",
+      "status": "passed",
+      "sim_time_ns": 12598.13599999994,
+      "real_time_s": 0.23229074478149414
+    },
+    {
+      "name": "test_suspendm_disables_the_line_drivers",
+      "status": "passed",
+      "sim_time_ns": 20035.439000000013,
+      "real_time_s": 0.28168463706970215
+    },
+    {
+      "name": "test_pullup_enable_follows_term_select_after_two_cycles",
+      "status": "passed",
+      "sim_time_ns": 533.3280000002123,
+      "real_time_s": 0.006192445755004883
+    },
+    {
+      "name": "test_pullup_enable_through_reset_and_attach",
+      "status": "passed",
+      "sim_time_ns": 548.0759999998845,
+      "real_time_s": 0.006737470626831055
+    },
+    {
+      "name": "test_pullup_enable_is_held_through_suspend",
+      "status": "passed",
+      "sim_time_ns": 19734.847999999998,
+      "real_time_s": 0.3415501117706299
+    },
+    {
+      "name": "test_control_input_synchronizer_depth_is_two",
+      "status": "passed",
+      "sim_time_ns": 499.9949999998789,
+      "real_time_s": 0.005889415740966797
+    },
+    {
+      "name": "test_txvalid_lags_dataout_by_the_skew_guard_flop",
+      "status": "passed",
+      "sim_time_ns": 866.658000000054,
+      "real_time_s": 0.018048524856567383
+    },
+    {
+      "name": "test_txready_is_exactly_one_utmi_cycle_per_byte",
+      "status": "passed",
+      "sim_time_ns": 8735.551999999909,
+      "real_time_s": 0.14376616477966309
+    },
+    {
+      "name": "test_negative_control_over_advancing_link_corrupts_packet",
+      "status": "passed",
+      "sim_time_ns": 66865.99800000014,
+      "real_time_s": 1.321173906326294
+    },
+    {
+      "name": "test_single_ended_pair_alone_recovers_nothing",
+      "status": "passed",
+      "sim_time_ns": 20966.456999999937,
+      "real_time_s": 0.26848840713500977
+    },
+    {
+      "name": "test_rxd_level_in_se0_is_not_relied_on",
+      "status": "passed",
+      "sim_time_ns": 48499.5149999999,
+      "real_time_s": 0.5815541744232178
+    },
+    {
+      "name": "test_displaced_edges_ss_n40c_3v00_e20_c2p0",
+      "status": "passed",
+      "sim_time_ns": 10633.227000000188,
+      "real_time_s": 0.11678910255432129
+    },
+    {
+      "name": "test_displaced_edges_sf_n40c_3v00_e20_c2p0",
+      "status": "passed",
+      "sim_time_ns": 10633.226999999955,
+      "real_time_s": 0.1269519329071045
+    },
+    {
+      "name": "test_displaced_edges_fs_100c_3v60_e20_c1p3",
+      "status": "passed",
+      "sim_time_ns": 10633.227000000188,
+      "real_time_s": 0.130598783493042
+    },
+    {
+      "name": "test_displaced_edges_tt_27c_3v30_e20_c2p0",
+      "status": "passed",
+      "sim_time_ns": 10633.226999999955,
+      "real_time_s": 0.13141775131225586
+    },
+    {
+      "name": "test_displaced_edges_tt_27c_3v30_e4_c1p3",
+      "status": "passed",
+      "sim_time_ns": 10633.227000000188,
+      "real_time_s": 0.14542245864868164
+    },
+    {
+      "name": "test_displaced_edges_e20_c2p0_latest",
+      "status": "passed",
+      "sim_time_ns": 10633.226999999955,
+      "real_time_s": 0.1334846019744873
+    },
+    {
+      "name": "test_displaced_edges_e20_c2p0_earliest",
+      "status": "passed",
+      "sim_time_ns": 10633.227000000188,
+      "real_time_s": 0.13649797439575195
+    },
+    {
+      "name": "test_both_lines_low_at_a_transition_is_not_an_eop",
+      "status": "passed",
+      "sim_time_ns": 10633.226999999955,
+      "real_time_s": 0.12687945365905762
+    },
+    {
+      "name": "test_single_ended_displacement_within_three_cycles_is_received",
+      "status": "passed",
+      "sim_time_ns": 155298.44700000016,
+      "real_time_s": 1.7417662143707275
+    }
+  ],
+  "coverage": null,
+  "trace": null,
+  "environment": {
+    "engine": "icarus",
+    "engine_version": "13.0",
+    "cocotb_version": "2.0.1",
+    "results_xml": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-866/verification/.klt/functional-verification/results_icarus.xml",
+    "test_log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-866/verification/.klt/functional-verification/test_icarus.log",
+    "build_log": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-866/verification/.klt/functional-verification/build_icarus.log",
+    "random_seed": 1,
+    "source_defines": {},
+    "initial_state": null,
+    "sdf": null
+  }
+}

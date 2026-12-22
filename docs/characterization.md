@@ -260,9 +260,15 @@ reasons and the difference matters:
   load appears inside other experiments' testbenches but no record
   evidences this row as written, so the row stays `NO EVIDENCE`.
 
-**The digital side of §6-08, §6-13 and §6-16.** `rtl/usb_utmi_top.v` declares
-ports for §6-08 (`tx_drive_en`, `tx_oe`, `tx_dp`, `tx_dn`), for the digitized
-pad-level inputs behind §6-13 (`dp`, `dm` → `LineState`). Since #859 it also
+**The digital side of §6-08, §6-09, §6-10, §6-13 and §6-16.**
+`rtl/usb_utmi_top.v` declares ports for §6-08 (`tx_drive_en`, `tx_oe`,
+`tx_dp`, `tx_dn`), for the digitized pad-level inputs behind §6-13
+(`dp`, `dm` → `LineState`), and since #866 the input the receive path
+recovers the data from, `rxd`, the differential receiver's output of
+§6-09 / §6-10 (`spec/decision-records/0015`, proposed): the two rows'
+leaf now has its consumer, and the single-ended pair qualifies each cell
+and reports SE0, EOP, reset and suspend
+(`verification/test_usb_utmi_top.py`, section 7). Since #859 it also
 drives `pullup_en` from synchronized `TermSelect`.
 [`verification/request-usb-utmi_top.json`](../verification/request-usb-utmi_top.json)
 runs the cycle-exact `test_pullup_enable_*` tests for reset, attach and suspend
@@ -479,6 +485,15 @@ says, and no more:
   RTL 29/29, gate-level 28/29). The post-layout record
   [`flow/utmi-top/records/20261221-225755-ec5e1dc-tt_025C_1v80.md`](../flow/utmi-top/records/20261221-225755-ec5e1dc-tt_025C_1v80.md)
   cites 27/27 on the as-built netlist under the annotated SDF, the full suite
+  minus the same two white-box tests. **Update (issue #866):** `usb_utmi_top`
+  gains the `rxd` input, the differential receiver's output the receive path
+  recovers the data from (`spec/decision-records/0015`, proposed), and the
+  superseding synthesis record
+  [`flow/utmi-top/records/20261222-081112-7ceb48f-tt_025C_1v80.md`](../flow/utmi-top/records/20261222-081112-7ceb48f-tt_025C_1v80.md)
+  re-synthesized it: 924 cells (312 flip-flops), RTL 40/40 and gate-level
+  39/40, the one failure the same white-box test. The post-layout record
+  [`flow/utmi-top/records/20261222-082935-7ceb48f-tt_025C_1v80.md`](../flow/utmi-top/records/20261222-082935-7ceb48f-tt_025C_1v80.md)
+  cites 38/38 on the as-built netlist under the annotated SDF, the full suite
   minus the same two white-box tests.
 - Stages 2–6 (place and route, STA, extraction, LVS, DRC) were **not run**;
   the record declares each `not_run`. This is not a §6 row result: no spec
@@ -486,7 +501,7 @@ says, and no more:
   the signoff manifest (see item 1 in [`signoff/README.md`](../signoff/README.md)).
 
 **Signoff citations of the routed top (#118).** The T1 report cites the routed
-`usb_utmi_top` physical record `20261221-222119-399ab14-tt_025C_1v80` for the
+`usb_utmi_top` physical record `20261222-082604-7ceb48f-tt_025C_1v80` for the
 digital partition's items 3 (DRC), 4 (LVS) and 11 (power delivery, structural),
 each re-hashed against the committed `layout/usb_utmi_top.*` artifacts by
 `signoff/check.py`. Item 5 (digital) is deliberately uncited: no corner's

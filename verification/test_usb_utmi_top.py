@@ -43,6 +43,11 @@ This suite drives **only the top's own ports**:
    crossing, and the "one byte per `TxReady`" property of the 144 -> 30 MHz
    acknowledge crossing.
 6. **A negative control** on the handshake crossing (below).
+7. **The pad-side receive interface** (section 7 below, `spec/decision-records/0015`):
+   bit timing and the bit level come from `rxd`, the differential
+   receiver's output; the single-ended pair is displaced against it, reads
+   both low for the 14 ns USB 2.0 allows at a transition, and on its own
+   recovers nothing.
 
 ---------------------------------------------------------------------
 The UTMI-side TX protocol this suite drives
@@ -68,7 +73,9 @@ The loopback wire
 ---------------------------------------------------------------------
 `_loopback_mirror()` copies `tx_dp`/`tx_dn` onto `dp`/`dm` once per
 `clk_144` edge -- one 6.94 ns cycle of delay, uniform, no jitter (the
-serializer's pad outputs only ever change on a `clk_144` edge). When
+serializer's pad outputs only ever change on a `clk_144` edge). `rxd`, the
+differential receiver's output, follows `tx_dp` in the same step: an ideal
+receiver reads J as 1 and K as 0, and takes D+'s level in SE0. When
 `tx_oe` is deasserted it drives idle J instead, modelling the FS device's
 1.5 kOhm D+ pull-up (`spec/usb2-phy.md` §6) holding the bus at J whenever
 no driver is enabled -- which is what makes the `OpMode = 2'b01` /
@@ -88,6 +95,9 @@ from cocotb.triggers import (
 
 from monitors import Monitor, RxMonitor, collect_tx_line_states, drive_and_receive
 from usbfs import packets, scenarios
+from usbfs.bits import bits_to_bytes
+from usbfs.linestate import LineState
+from usbfs.transceiver import IdealTransceiver, ReceiverSkew, SplitReceiverTransceiver
 
 # 144 MHz / 30 MHz, in whole picoseconds: neither period is an integer
 # number of nanoseconds (6.944... / 33.333...), the same reason
@@ -149,6 +159,7 @@ async def _reset_dut(dut):
     dut.SuspendM.value = 1        # active-low: 1 == not suspended
     dut.dp.value = 1              # idle J
     dut.dm.value = 0
+    dut.rxd.value = 1             # the differential receiver reads J
     await ClockCycles(dut.clk_144, 8)
     dut.Reset.value = 0
     # Both per-domain reset synchronizers must deassert before anything
@@ -231,7 +242,8 @@ class DriverMonitor(Monitor):
 
 class LoopbackWire(Monitor):
     """The DP/DM loopback: `tx_dp`/`tx_dn` -> `dp`/`dm`, resampled once per
-    `clk_144` edge (see the module docstring)."""
+    `clk_144` edge (see the module docstring). `rxd` follows `tx_dp` in the
+    same write."""
 
     def __init__(self, dut):
         super().__init__(dut)
@@ -247,6 +259,7 @@ class LoopbackWire(Monitor):
             await NextTimeStep()
             self.dut.dp.value = dp
             self.dut.dm.value = dm
+            self.dut.rxd.value = dp
 
 
 # ---------------------------------------------------------------------------
@@ -921,3 +934,326 @@ async def test_negative_control_over_advancing_link_corrupts_packet(dut):
     data_bytes, observed, rx2 = await _run_loopback(dut, scenario)
     assert observed == scenario.states
     assert bytes(rx2.bytes) == data_bytes
+
+
+# ---------------------------------------------------------------------------
+# 7. The pad-side receive interface: bit timing and the bit level come from
+#    `rxd` (issue #866, spec/decision-records/0015).
+# ---------------------------------------------------------------------------
+#
+# USB 2.0 section 7.1.4.1: "A differential input receiver must be used to
+# accept the USB data signal", with the single-ended receivers in addition.
+# `rxd` is the differential receiver's output (1 for J, `design/README.md`);
+# `dp`/`dm` are the single-ended pair, which the receive path still reads
+# for the J/K qualification of each sampled cell, SE0 and EOP, bus reset,
+# suspend and `LineState`. Three things are checked at the ports:
+#
+#   (a) the pair on its own recovers nothing -- the data path listens to
+#       `rxd` (`test_single_ended_pair_alone_recovers_nothing`);
+#   (b) a packet is received exactly however the pair is displaced against
+#       `rxd`, up to the skew the decision record tolerates: the measured
+#       cases below, the 14 ns both-low interval of section 7.1.4.1, and a
+#       sweep of +/- 1, 2 and 3 `clk_144` cycles;
+#   (c) `rxd`'s level while the line is SE0, which the receiver does not
+#       define, is not relied on: EOP is recognised whether `rxd` holds, or
+#       reads K through the SE0 pair and re-anchors the sampler on exit.
+#
+# The stimulus is `usbfs.transceiver.SplitReceiverTransceiver`: `rxd`
+# switches at the differential crossover (the start of each bit cell) and
+# the pair switches `ReceiverSkew` later or earlier. Every test reads the
+# driven `events` back and asserts the displacement it asked for was driven,
+# so a model that quietly stopped displacing fails rather than passes.
+#
+# Measured cases: the four corners `docs/bit-sync-budget.md` section 7 names
+# from `sim/receiver-edge-skew/records/20261221-193725-dbac1c8.md`, in ns
+# against RXD's crossing (positive: the single-ended output switches after
+# RXD), and the per-direction extremes of that record's widest stimulus
+# (20 ns edges, 2.0 V crossover) over its 45 corners. The measurements end
+# at 3.3 V receiver outputs with 50 fF; no level shifter or interconnect is
+# in them. All are port-level, so they also run on the gate-level and
+# SDF-annotated netlists (`flow/postlayout_verify_utmi_top.py`).
+
+CLK144_PERIOD_NS = CLK144_PERIOD_PS / 1000.0  # 6.944 ns
+
+# spec/decision-records/0015: each single-ended output may switch up to
+# three clk_144 cycles after `rxd`, and no earlier than three cycles before
+# it. Inside the RTL's own bounds (six cycles late, five early) by a cycle
+# on each side, and above every measured offset (13.48 ns, 1.9 cycles).
+SKEW_TOLERANCE_CYCLES = 3
+
+# USB 2.0 section 7.1.4.1: the single-ended receivers may both read low
+# (below VIH) for up to 14 ns (TFST) at a full-speed transition, and the
+# receiver logic must not interpret that as an SE0.
+TFST_NS = 14.0
+
+_MEASURED_SKEW = {
+    # Largest late offsets: RXDM 13.48 ns and RXDP 11.03 ns after RXD; the
+    # pair reads both high for 16.2 ns (J -> K) and 16.4 ns (K -> J).
+    "ss_n40c_3v00_e20_c2p0": ReceiverSkew(
+        rxdp_fall=11.0304, rxdm_rise=-5.1939, rxdp_rise=-2.9572, rxdm_fall=13.4796),
+    # Largest early offset: RXDM 6.40 ns before RXD in J -> K.
+    "sf_n40c_3v00_e20_c2p0": ReceiverSkew(
+        rxdp_fall=9.7985, rxdm_rise=-6.4043, rxdp_rise=-3.2702, rxdm_fall=12.9320),
+    # The record's only both-low case: 2.56 ns, in both directions.
+    "fs_100c_3v60_e20_c1p3": ReceiverSkew(
+        rxdp_fall=-0.8153, rxdm_rise=1.7496, rxdp_rise=1.5315, rxdm_fall=-1.0331),
+    "tt_27c_3v30_e20_c2p0": ReceiverSkew(
+        rxdp_fall=6.6562, rxdm_rise=-4.2168, rxdp_rise=-2.7999, rxdm_fall=8.0737),
+    "tt_27c_3v30_e4_c1p3": ReceiverSkew(
+        rxdp_fall=2.2585, rxdm_rise=-0.6022, rxdp_rise=0.1426, rxdm_fall=3.0573),
+}
+
+_ENVELOPE_SKEW = {
+    # Every offset of the 20 ns / 2.0 V stimulus lies between these two.
+    "e20_c2p0_latest": ReceiverSkew(
+        rxdp_fall=11.0304, rxdm_rise=-2.5733, rxdp_rise=-1.6655, rxdm_fall=13.4796),
+    "e20_c2p0_earliest": ReceiverSkew(
+        rxdp_fall=4.3700, rxdm_rise=-6.4043, rxdp_rise=-4.2972, rxdm_fall=5.0374),
+}
+
+# Both single-ended outputs read low for TFST_NS at every transition: the
+# falling one switches with RXD, the rising one 14 ns later.
+_TFST_SKEW = ReceiverSkew(rxdp_fall=0.0, rxdm_rise=TFST_NS,
+                          rxdp_rise=TFST_NS, rxdm_fall=0.0)
+
+
+def _rxactive_assertions(trace):
+    """How many separate intervals of True the trace holds."""
+    return sum(1 for prev, now in zip([False] + list(trace), trace) if now and not prev)
+
+
+async def _receive_from_split_pair(dut, states, skew, rxd_se0="hold", idle_bit_times=4):
+    """Drive one packet between idle intervals with the single-ended pair
+    displaced by `skew` against `rxd`; return the stopped RX monitor and the
+    transceiver (its `events` and `cell_starts` are the driven stimulus)."""
+    tx = SplitReceiverTransceiver(dut.dp, dut.dm, dut.rxd, skew=skew, rxd_se0=rxd_se0)
+    rx = RxMonitor(dut)
+    rx.start()
+    try:
+        await tx.drive_idle(idle_bit_times)
+        await tx.drive_states(states)
+        await tx.drive_idle(idle_bit_times)
+        await ClockCycles(dut.clk_utmi, 40)
+    finally:
+        rx.stop()
+    return rx, tx
+
+
+def _assert_packet_received(name, rx, data_bytes):
+    assert bytes(rx.bytes) == data_bytes, f"{name}: byte mismatch, got {rx.bytes!r}"
+    assert not rx.saw_error, f"{name}: unexpected RxError"
+    intervals = _rxactive_assertions(rx.active_trace)
+    assert intervals == 1, (
+        f"{name}: RxActive formed {intervals} intervals, expected exactly one "
+        "(a both-low interval taken for an EOP would end the packet early)")
+
+
+def _cell_writes(tx, cell):
+    """The driven writes that establish bit cell `cell`:
+    `{signal: (time_ns, value)}`, signals that did not change left out."""
+    return {signal: (t_ns, value) for t_ns, signal, value, c in tx.events if c == cell}
+
+
+def _data_transitions(tx):
+    """`(cell, writes)` for every driven J <-> K transition: the cells in
+    which `rxd`, `dp` and `dm` all changed."""
+    found = []
+    for cell in range(len(tx.cell_starts)):
+        writes = _cell_writes(tx, cell)
+        if "rxd" in writes and "dp" in writes and "dm" in writes:
+            found.append((cell, writes))
+    return found
+
+
+def _assert_displaced(tx, skew, name):
+    """Every J <-> K transition of the driven stimulus moved each
+    single-ended output by its `ReceiverSkew` offset against `rxd`."""
+    transitions = _data_transitions(tx)
+    for k, writes in transitions:
+        for signal in ("dp", "dm"):
+            t_ns, value = writes[signal]
+            offset = t_ns - writes["rxd"][0]
+            expected = skew.offset(signal, None, value)
+            assert abs(offset - expected) < 0.002, (
+                f"{name}: cell {k}, {signal} written {offset:.4f} ns from rxd, "
+                f"expected {expected:.4f} ns"
+            )
+    assert transitions, f"{name}: the stimulus drove no J <-> K transition"
+
+
+@cocotb.test()
+async def test_single_ended_pair_alone_recovers_nothing(dut):
+    """`rxd` is the recovery source: held at idle J, it delivers no
+    transition, and a full packet on `dp`/`dm` alone is not received -- no
+    SOP lock, no byte, no error. Paired with a positive control on each
+    half: the same packet on `dp`/`dm` does reach the DUT (`LineState`
+    reports K and SE0 as driven), and the same packet with `rxd` beside
+    the pair is received byte-exact."""
+    await _start_test(dut)
+    scenario = scenarios.all_zeros_payload()
+    data_bytes = scenarios.byte_stream_for_scenario(scenario)
+
+    class LineStateSampler(Monitor):
+        def __init__(self):
+            super().__init__(dut)
+            self.values = set()
+
+        async def _run(self):
+            while True:
+                await RisingEdge(self.dut.clk_utmi)
+                await ReadOnly()
+                self.values.add(int(self.dut.LineState.value))
+
+    dut.rxd.value = 1  # the differential receiver keeps reading idle J
+    line = LineStateSampler()
+    line.start()
+    try:
+        rx = await drive_and_receive(
+            dut, scenario.states, transceiver=IdealTransceiver(dut.dp, dut.dm)
+        )
+    finally:
+        line.stop()
+
+    assert rx.bytes == [], f"a packet on dp/dm alone was received: {rx.bytes!r}"
+    assert not rx.saw_active, "RxActive asserted with rxd held at J"
+    assert not rx.saw_error, "RxError asserted with rxd held at J"
+    # Positive control, stimulus half: the pair did carry the packet.
+    assert {0b01, 0b00, 0b10} <= line.values, (
+        f"LineState never saw the driven K / SE0 / J: {sorted(line.values)}"
+    )
+
+    # Positive control, receive half: the same states with `rxd` beside them.
+    rx2 = await drive_and_receive(dut, scenario.states)
+    _assert_packet_received("ideal receiver", rx2, data_bytes)
+
+
+@cocotb.test()
+async def test_rxd_level_in_se0_is_not_relied_on(dut):
+    """While the line is SE0, D+ and D- are equal and the differential
+    receiver defines no output. EOP is recognised from the single-ended
+    pair at the recovered bit centres whether `rxd` holds its last data
+    level through the SE0 pair (no re-anchor: the sampler free-runs from
+    the last J/K transition), or reads K there and so toggles at both SE0
+    edges (re-anchor on entry and on exit). Driven after a J and after a K
+    data cell, since what `rxd` holds depends on which one came last."""
+    await _start_test(dut)
+    j_then_eop = scenarios.all_zeros_payload()  # ... J, SE0, SE0, J
+    k_then_eop = packets.build("DATA0", payload=[0xFF])  # ... K, SE0, SE0, J
+    assert [s.value for s in j_then_eop.states[-4:]] == ["J", "SE0", "SE0", "J"]
+    assert [s.value for s in k_then_eop[-4:]] == ["K", "SE0", "SE0", "J"]
+
+    for rxd_se0 in ("hold", 0, 1):
+        for name, states, expected in (
+            ("J before EOP", j_then_eop.states,
+             scenarios.byte_stream_for_scenario(j_then_eop)),
+            ("K before EOP", k_then_eop,
+             bits_to_bytes(packets.raw_field_bits("DATA0", payload=[0xFF]))),
+        ):
+            rx, _tx = await _receive_from_split_pair(
+                dut, states, ReceiverSkew(), rxd_se0=rxd_se0
+            )
+            _assert_packet_received(f"rxd in SE0 {rxd_se0!r}, {name}", rx, expected)
+
+
+def _make_displaced_edges_test(name, skew):
+    async def _test(dut):
+        await _start_test(dut)
+        # Every cell a transition: the densest exposure to the displacement.
+        scenario = scenarios.all_zeros_payload()
+        rx, tx = await _receive_from_split_pair(dut, scenario.states, skew)
+        _assert_displaced(tx, skew, name)
+        _assert_packet_received(name, rx, scenarios.byte_stream_for_scenario(scenario))
+
+    _test.__name__ = f"test_displaced_edges_{name}"
+    _test.__qualname__ = _test.__name__
+    _test.__doc__ = (
+        f"The single-ended pair displaced against `rxd` ({name}): "
+        f"{skew.rxdp_fall:+.4f} / {skew.rxdm_rise:+.4f} ns in J -> K, "
+        f"{skew.rxdp_rise:+.4f} / {skew.rxdm_fall:+.4f} ns in K -> J. Received "
+        f"byte-exact, one RxActive interval, no RxError."
+    )
+    return _test
+
+
+for _name, _skew in {**_MEASURED_SKEW, **_ENVELOPE_SKEW}.items():
+    globals()[f"test_displaced_edges_{_name}"] = cocotb.test()(
+        _make_displaced_edges_test(_name, _skew)
+    )
+
+
+@cocotb.test()
+async def test_both_lines_low_at_a_transition_is_not_an_eop(dut):
+    """USB 2.0 section 7.1.4.1: at a full-speed transition the single-ended
+    receivers may both read low for up to 14 ns (TFST), and the receiver
+    logic must not interpret that as an SE0. Here every transition of the
+    packet holds both lines low for the full 14 ns -- the falling output
+    switches with `rxd`, the rising one 14 ns later -- and the packet is
+    still received byte-exact with one RxActive interval and no RxError: no
+    early EOP, no dropped bit."""
+    assert _TFST_SKEW.both_low_jk() == TFST_NS
+    assert _TFST_SKEW.both_low_kj() == TFST_NS
+    await _start_test(dut)
+    scenario = scenarios.all_zeros_payload()
+    rx, tx = await _receive_from_split_pair(dut, scenario.states, _TFST_SKEW)
+
+    # The stimulus really held both lines low for 14 ns at every J <-> K
+    # transition of the packet.
+    transitions = _data_transitions(tx)
+    # One per J <-> K transition, from the idle J into SYNC's first K on.
+    driven = [LineState.J] + list(scenario.states)
+    expected_count = sum(
+        1 for a, b in zip(driven, driven[1:])
+        if a != b and {a, b} <= {LineState.J, LineState.K}
+    )
+    assert len(transitions) == expected_count, (len(transitions), expected_count)
+    for _k, writes in transitions:
+        low = abs(writes["dm"][0] - writes["dp"][0])
+        assert abs(low - TFST_NS) < 0.002, f"both-low interval {low} ns"
+
+    _assert_packet_received("14 ns both-low at every transition", rx,
+                            scenarios.byte_stream_for_scenario(scenario))
+
+
+# Five ways the single-ended pair can sit against `rxd` at a displacement
+# of `o` ns, each within the record's tolerance of three cycles at
+# o = 3 x 6.944 ns. "late" and "early" move the whole pair one way.
+# "threshold below the crossover" is the measured pattern of
+# `sim/receiver-edge-skew` at a 2.0 V crossover: each output falls after
+# `rxd` and rises before it, so the pair reads both high across the
+# transition; "threshold above" is its 1.3 V crossover pattern (both low).
+# "D+ threshold below, D- early" is two receivers that disagree: D+ as in
+# the measured pattern, D- early both ways, so the pair is complementary
+# again before the next cell's sample. It is the one recovery from `dp`
+# cannot take (negative control, `test_usb_utmi_top_dp_recovery.py`): in
+# the others the mis-timed `dp` sample lands where the pair reads SE1 or
+# SE0, is not J/K, and is thrown away.
+_DISPLACEMENT_PATTERNS = {
+    "late": lambda o: ReceiverSkew(o, o, o, o),
+    "early": lambda o: ReceiverSkew(-o, -o, -o, -o),
+    "threshold below the crossover": lambda o: ReceiverSkew(o, -o, -o, o),
+    "threshold above the crossover": lambda o: ReceiverSkew(-o, o, o, -o),
+    "D+ threshold below, D- early": lambda o: ReceiverSkew(o, -o, -o, -o),
+}
+
+
+@cocotb.test()
+async def test_single_ended_displacement_within_three_cycles_is_received(dut):
+    """The skew `spec/decision-records/0015` tolerates: each single-ended
+    output switching one, two and three `clk_144` cycles from `rxd` -- the
+    pair late, early, and with the falling output late and the rising one
+    early (the measured pattern) and the reverse -- is received byte-exact.
+    Three cycles late leaves three before the RTL's own six-cycle bound,
+    three early leaves two before its five-cycle bound. The
+    "D+ threshold below, D- early" case at three cycles is the negative
+    control's stimulus: with recovery from `dp` it is not received
+    (`verification/test_usb_utmi_top_dp_recovery.py`)."""
+    await _start_test(dut)
+    scenario = scenarios.all_zeros_payload()
+    data_bytes = scenarios.byte_stream_for_scenario(scenario)
+    for cycles in range(1, SKEW_TOLERANCE_CYCLES + 1):
+        for pattern, make_skew in _DISPLACEMENT_PATTERNS.items():
+            skew = make_skew(cycles * CLK144_PERIOD_NS)
+            name = f"{pattern}, {cycles} cycles"
+            rx, tx = await _receive_from_split_pair(dut, scenario.states, skew)
+            _assert_displaced(tx, skew, name)
+            _assert_packet_received(name, rx, data_bytes)

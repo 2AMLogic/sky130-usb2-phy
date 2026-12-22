@@ -87,20 +87,20 @@ naming, and runs the ERC supply read against the committed GDS:
 
 | File | What it is | Produced by |
 |---|---|---|
-| `usb_utmi_top.gds` | Routed GDS of the real top (die 31 124 µm², utilization 43.3 %) | `klt place-and-route` (`gds_path`) |
+| `usb_utmi_top.gds` | Routed GDS of the real top (die 31 179 µm², utilization 43.4 %) | `klt place-and-route` (`gds_path`) |
 | `usb_utmi_top.def` | Routed DEF | `klt place-and-route` (`def_path`) |
 | `usb_utmi_top.asbuilt.v` | As-built gate-level netlist — the LVS reference | `klt place-and-route` (`verilog_path`) |
 | `usb_utmi_top.extracted.spice` | Layout-derived netlist at cell granularity — the LVS layout side | `klt extract --abstract-cells` |
 | `erc-supply-spec-usb_utmi_top.json` | The T1 item 11 supply spec for the real top, with sky130 well/substrate `ties[]` | committed data |
-| `erc-supply-report-usb_utmi_top.json` | Verbatim `klt erc --format json` run of that spec against the committed GDS (8.9 MB: 3 174 per-gate antenna tables) | `klt erc` |
-| `usb_utmi_top.spef` | Post-route parasitics of the committed GDS: one series R and one ground C per net plus vertical-overlap coupling, 1 005 nets. **The LVS-extraction's cell-level sibling, written for timing** | `klt extract --parasitics --spef` (issue #209) |
+| `erc-supply-report-usb_utmi_top.json` | Verbatim `klt erc --format json` run of that spec against the committed GDS (8.9 MB: 3 187 per-gate antenna tables) | `klt erc` |
+| `usb_utmi_top.spef` | Post-route parasitics of the committed GDS: one series R and one ground C per net plus vertical-overlap coupling, 1 000 nets. **The LVS-extraction's cell-level sibling, written for timing** | `klt extract --parasitics --spef` (issue #209) |
 | `usb_utmi_top.sdf` | Post-route delay file for T1 item 7 (digital): `klt sta` with both clock domains declared, `read_spef` then `write_sdf` on the SPEF above and the committed DEF | `klt sta` (`sdf: true`, issue #209) |
 
 The six physical-check files are hashed in the nominal record's
 `provenance.artifacts`
-(`flow/utmi-top/records/20261221-222119-399ab14-tt_025C_1v80.md`); the SPEF
+(`flow/utmi-top/records/20261222-082604-7ceb48f-tt_025C_1v80.md`); the SPEF
 and SDF in the post-layout verification record's
-(`flow/utmi-top/records/20261221-234506-18a2c93-tt_025C_1v80.md`, issue #209);
+(`flow/utmi-top/records/20261222-082935-7ceb48f-tt_025C_1v80.md`, issue #209);
 the other five corners' DEF/GDS stay in gitignored scratch and are provenance
 only, as for the stub.
 
@@ -108,7 +108,7 @@ only, as for the stub.
 derives the SPEF and the SDF from the committed GDS, DEF and as-built netlist
 above — never from a re-run of the physical flow — and re-runs
 `verification/test_usb_utmi_top.py` on `usb_utmi_top.asbuilt.v` with the SDF
-back-annotated through `klt functional-verification`. 27 of the suite's 29
+back-annotated through `klt functional-verification`. 38 of the suite's 40
 tests pass under annotated delays; the two white-box synchronizer-depth tests
 read RTL-internal net names that synthesis renamed and raise `AttributeError`
 on any gate-level netlist, which the record measures on a full-suite run and
@@ -119,7 +119,7 @@ it and must re-mint the record. `signoff/check.py` re-hashes the whole chain
 latest physical record; editing any of them fails the signoff gate until both
 flows are re-run ([`signoff/README.md`](../signoff/README.md), item 7 digital).
 
-**Provenance.** The nominal corner ran at `399ab14` with released klt
+**Provenance.** The nominal corner ran at `7ceb48f` with released klt
 `0.10.0` (OpenROAD `26Q3-1510-g6cb3f2b704`, KLayout
 `0.30.14`) on open_pdks `f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7`, except
 DRC, which ran through the pinned release `klayout-tools==0.5.0` so its deck
@@ -130,11 +130,11 @@ hash is the one `flow/drc-deck-coverage.json` enumerates.
 stream attestation that binds this stream and the flow inputs
 (`design/netlist/usb_utmi_top.v`, `flow/request-par-usb_utmi_top.json`,
 `flow/run_physical_utmi_top.py`) by hash and carries the regeneration claim:
-the driver's nominal-corner command, re-run on 2026-12-20 after the
+the driver's nominal-corner command, re-run on 2026-12-22 after the
 six-corner run that minted the record, under the same toolchain, reproduced the GDS, the DEF, the as-built netlist and the
-extracted netlist byte for byte. This layout is new with issue #859 (the
-netlist changed); the byte-identity statements of the attestation it
-supersedes described the previous layout only. Editing any of those four files fails the
+extracted netlist byte for byte. This layout is new with issue #866 (the
+netlist changed: the top gained the `rxd` input); the byte-identity statements
+of the attestation it supersedes described the previous layout only. Editing any of those four files fails the
 signoff gate until the stream is re-attested
 ([`signoff/README.md`](../signoff/README.md), "Refresh the item 2 digital
 attestation").
@@ -172,14 +172,15 @@ disclosure.
 
 `klt lvs` (layout = the extracted cell-level netlist, reference = the as-built
 netlist in `gate-level-verilog` form) reports `status: match`, 0 errors, at
-all six corners, with five warnings-only mismatches: the power-only cells
-pruned before comparing (`topology.power_only_pruned`), three
-`reference_port_alias_joined` warnings (`Clock`, `tx_dp`, `tx_dn` are plain
-`assign` aliases in the netlist — `assign Clock = clk_utmi` is a clock
-feed-through to an output port), and `top_level_pins_anchored`. Counts:
-1 005 layout nets, 995 reference nets, 1 483 matched; 964 / 40 / 1 451 pins.
+all six corners, with six warnings-only mismatches: the power-only cells
+pruned before comparing (`topology.power_only_pruned`), four
+`reference_port_alias_joined` warnings (`Clock`, `tx_dp`, `tx_dn` and
+`pullup_en` are plain `assign` aliases in the netlist — `assign Clock =
+clk_utmi` is a clock feed-through to an output port), and
+`top_level_pins_anchored`. Counts: 1 000 layout nets, 989 reference nets,
+1 442 matched; 960 / 41 / 1 412 pins.
 
-`power_connectivity.status: match` over 4 202 instances on pins `VGND`,
+`power_connectivity.status: match` over 4 266 instances on pins `VGND`,
 `VPB`, `VPWR`, 0 findings, `unchecked_expected_pins: []`. (`VPB` is admitted
 by the installed klt's "declared by every instantiated master" rule; the
 stub's spurious `Y` is gone on this build.)
@@ -218,15 +219,15 @@ GDS. The connectivity half is the item-11 read and it is **clean**:
 
 The envelope's **overall `status` is `violations` (exit 3), and that is the
 antenna scope's verdict, a different item's subject** — quoted in the record's
-`stages.erc.antenna`, not graded here. Of 3 174 gate nets, 3 173 are
+`stages.erc.antenna`, not graded here. Of 3 187 gate nets, 3 186 are
 `pass_partial` (the sky130 antenna table has no poly/met3/met4/met5 limit:
 `antenna:["levels"]`, `missing_antenna_limit`) and exactly **one `violate`**:
-gate net `D,HI,VPWR`, antenna ratio 3 496 at li1 against a limit of 75. That
+gate net `D,HI,VPWR`, antenna ratio 3 479 at li1 against a limit of 75. That
 net is the VPWR supply reached through `sky130_fd_sc_hd__conb_1`, the
 constant-bind cell that ties its `HI` output to VPWR on li1 inside the cell;
 the reset synchronizers' `D` inputs are driven by it, so the ERC connectivity
 model sees their gates on the VPWR net and attributes the whole supply grid's
-conductor area (1 762 µm² of li1) to one 0.5 µm² gate. The model has no
+conductor area (1 746 µm² of li1) to one 0.5 µm² gate. The model has no
 diffusion-diode accounting on sky130 and no supply-net exemption, so a
 supply-tied constant fails by construction; `klt place-and-route`'s own
 device-aware antenna check reported 0 violations after repair. Filed upstream
@@ -234,7 +235,7 @@ as [klayout-tools#9453](https://github.com/2AMLogic/klayout-tools/issues/9453).
 It is recorded, not waived: the report is committed verbatim, and the record's
 antenna block must equal it.
 
-`provenance.input.content_hash` of the report is `sha256:1bc5e727…` — the
+`provenance.input.content_hash` of the report is `sha256:a0fde06b…` — the
 committed `usb_utmi_top.gds` — and `provenance.spec.content_hash` is
 `sha256:14ee4af0…`, the committed spec; the lint checks the first against the
 record's own GDS artifact hash and the second against the spec's

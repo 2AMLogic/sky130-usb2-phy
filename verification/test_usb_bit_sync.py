@@ -85,6 +85,7 @@ class Sampler:
         self.live = {}
         self.edge = {}
         self.line_at_falling = {}
+        self.rxd_at_falling = {}
         self._task = None
 
     def start(self):
@@ -114,6 +115,7 @@ class Sampler:
             await FallingEdge(dut.clk_144)
             await ReadOnly()
             self.line_at_falling[k] = (int(dut.dp.value), int(dut.dm.value))
+            self.rxd_at_falling[k] = int(dut.rxd.value)
 
 
 def stop_clock():
@@ -134,6 +136,11 @@ def start_clock(dut):
 def set_line(dut, state):
     dut.dp.value = state[0]
     dut.dm.value = state[1]
+    # The differential receiver's output as an ideal copy of D+ (issue #866):
+    # the bench expects the same schedule whether the sampler recovers from
+    # `dp` (request-usb-bit-sync.json) or from `rxd`
+    # (request-usb-bit-sync-rxd.json).
+    dut.rxd.value = state[0]
 
 
 async def setup(dut, line=J):
@@ -181,6 +188,21 @@ async def transition_after_edge(dut, sampler, state, edge):
     set_line(dut, state)
     await await_rising(sampler, edge + 1)
     return edge + 1
+
+
+async def transition_rxd_held(dut, sampler, state, edge):
+    """Drive `state` on the single-ended pair DELTA_PS before rising edge
+    `edge`, leaving `rxd` where the last J or K put it. While D+ and D- are
+    equal the differential receiver defines no output, and one with
+    hysteresis holds its previous level, which depends on whether a J or a
+    K came last."""
+    await await_rising(sampler, edge - 1)
+    await FallingEdge(dut.clk_144)
+    await Timer(CLK_HALF_PS - DELTA_PS, unit="ps")
+    dut.dp.value = state[0]
+    dut.dm.value = state[1]
+    await await_rising(sampler, edge)
+    return edge
 
 
 async def run_to(sampler, cycle):
@@ -389,3 +411,78 @@ async def test_all_four_line_states_are_reconstructed(dut):
     assert [s.dp_dm for s in sampler.strobes] == [K, SE1, SE0] + [J] * MAX_CAPTURES
     assert [(s.level, s.jk) for s in (sampler.strobes[3], sampler.strobes[1])] == [ENCODING[J], ENCODING[SE1]]
     assert len(sampler.strobes) == 3 + MAX_CAPTURES
+
+
+@cocotb.test()
+async def test_jk_qualification_is_the_single_ended_pair_not_rxd(dut):
+    """The J/K qualification of a captured cell is the single-ended pair at
+    the capture, `dp ^ dm`, whatever `rxd` reads. While the line is SE0 or
+    SE1 the differential receiver defines no output and holds the level of
+    the J or K that came last, so under RECOVER_FROM_RXD the captured level
+    is `rxd`'s and `rxd ^ dm` would call two of the four cases a data cell:
+    J -> SE0 (`rxd` still 1 beside dm 0) and K -> SE1 (`rxd` still 0 beside
+    dm 1). Driven after a J and after a K, one cell into a running schedule
+    so the equal state is sampled: every such strobe carries `bit_is_jk` 0.
+    `rxd` is read back at each capture to show it really differed from D+.
+    With RECOVER_FROM_RXD = 0 the invariant holds trivially and is checked
+    alone, since `dp` is then the anchor and two of the four transitions
+    re-anchor on it."""
+    recover_from_rxd = int(dut.RECOVER_FROM_RXD.value) != 0
+    # (data state the schedule is anchored in, equal state that follows):
+    # `rxd` holds the first through the second.
+    for anchor, equal in ((K, SE1), (K, SE0), (J, SE1), (J, SE0)):
+        label = f"{anchor} -> {equal} with rxd held"
+        sampler = await setup(dut, J)
+        await await_rising(sampler, ANCHOR_CYCLE - 8)
+        r0 = await transition_before_edge(dut, sampler, K, ANCHOR_CYCLE)
+        if anchor is J:
+            r0 = await transition_before_edge(dut, sampler, J, r0 + RATIO)
+        re = await transition_rxd_held(dut, sampler, equal, r0 + RATIO)
+        assert re == r0 + RATIO
+        pulses = [k for k, v in sampler.edge.items() if v]
+        sampler = await run_to(sampler, r0 + RATIO * MAX_CAPTURES + SETTLE)
+        first = 0
+        if recover_from_rxd:
+            # rxd did not move, so nothing re-anchored: the schedule
+            # anchored at r0 runs its seven captures, bit 0 the data state,
+            # bits 1 to 6 the equal state. With a J anchor the K anchor
+            # before it still reports its bit 0, the cycle r0 falls on.
+            assert [k for k, v in sampler.edge.items() if v] == pulses, (
+                f"{label}: an equal state with rxd held must not re-anchor"
+            )
+            in_flight = [r0] if anchor is J else []
+            want = in_flight + [c for c, _ in schedule(r0, sampler)]
+            # Only the cycles: the pair is not reconstructed from the
+            # outputs here, because in the equal state the captured level
+            # is `rxd`'s, not D+'s.
+            assert [s.cycle for s in sampler.strobes] == want, (
+                f"{label}: strobe cycles differ: {[s.cycle for s in sampler.strobes]}"
+            )
+            first = len(in_flight)
+            assert len(sampler.strobes) == first + MAX_CAPTURES
+            assert sampler.strobes[first].dp_dm == anchor, f"{label}: bit 0 is the data state"
+        for s in sampler.strobes:
+            capture = s.cycle - REPORT_DELAY + 1
+            dp, dm = sampler.line_at_falling[capture]
+            assert s.jk == (dp ^ dm), (
+                f"{label}: strobe at R{s.cycle} captured dp/dm ({dp},{dm}) with rxd "
+                f"{sampler.rxd_at_falling[capture]} and reported bit_is_jk {s.jk}"
+            )
+        equal_strobes = [
+            s for s in sampler.strobes
+            if sampler.line_at_falling[s.cycle - REPORT_DELAY + 1][0]
+            == sampler.line_at_falling[s.cycle - REPORT_DELAY + 1][1]
+        ]
+        assert equal_strobes, f"{label}: the equal state was never sampled"
+        assert all(s.jk == 0 for s in equal_strobes), (
+            f"{label}: an SE0 / SE1 cell was qualified as data: "
+            f"{[(s.level, s.jk) for s in equal_strobes]}"
+        )
+        # The stimulus: `rxd` held the anchor's level through the equal
+        # state (and so read the other way round from D+ in the J -> SE0
+        # and K -> SE1 cases).
+        held = 1 if anchor is J else 0
+        assert all(
+            sampler.rxd_at_falling[s.cycle - REPORT_DELAY + 1] == held
+            for s in equal_strobes
+        ), f"{label}: rxd did not hold {held} through the equal state"

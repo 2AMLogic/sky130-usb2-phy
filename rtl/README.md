@@ -53,11 +53,24 @@ detection — are recorded by function as architecture-bound, not shared
 downstream surface, master-side interface changes carry an adaptation cost on
 the consumer and must be made recorded, not casually.
 
+One such change, recorded here: `usb_bit_sync.v` is not one of the four
+shared files, but `sg13g2-usb2-phy` reuses it with the same ports (#841).
+Issue #866 added an input, `rxd`, and a parameter, `RECOVER_FROM_RXD`, to
+it. The default (0) is the behaviour the consumer already has -- bit timing
+and the bit level from `dp`, no change to the netlist -- and the input is
+unused at that default, so a consumer need not connect it. The Sky130
+receive path sets 1 (`spec/decision-records/0015`). The consumer's next
+re-pin carries an unconnected input and nothing else.
+
 ## FS receive path (issue #13)
 
-The FS receive datapath, from the DP/DM line-level inputs (delivered by the
-receivers being ported in-tree, issues #110/#111; not part of this RTL) up to the
-UTMI byte interface. Clocking, CDC discipline, reset scheme, and the UTMI
+The FS receive datapath, from the three receiver outputs (`rxd`, the
+differential receiver's output, and the single-ended pair `dp`/`dm`; ported
+in-tree, issues #110/#111, not part of this RTL) up to the
+UTMI byte interface. Bit timing and the bit level come from `rxd`; the pair
+is read for the J/K qualification of each sampled cell, SE0 and EOP, bus
+reset, suspend and `LineState` (`spec/decision-records/0015`, proposed).
+Clocking, CDC discipline, reset scheme, and the UTMI
 port table are all fixed by
 `spec/decision-records/0001-clocking-cdc-jitter-metric-and-pvt-envelope.md`
 ("decision record #9") — none of it is invented in this RTL. Verified
@@ -67,7 +80,7 @@ margin is derived in `docs/bit-sync-budget.md`.
 
 | Module | Clock domain | Implements | Shared set (DR-0002) |
 |---|---|---|---|
-| `usb_bit_sync.v` | 144 MHz recovery (`clk_144`) | Pad-level input synchronization (2-flop) plus the 12x-oversampled, hard-resync-on-every-transition bit/edge synchronizer — `spec/architecture.md`'s "bit/edge synchronization logic" block; `spec/usb2-phy.md` §4/§6 (oversampling ratio, sampling margin). An opt-in `FALLING_EDGE_CAPTURE = 1` mode (issue #841) adds a 4x falling-edge capture schedule for a reference clock four cycles per bit, with the same ports and output encoding; the Sky130 receive path uses the default. | not shared — sync-detection pair, architecture-bound (Decision 4) |
+| `usb_bit_sync.v` | 144 MHz recovery (`clk_144`) | Pad-level input synchronization (2-flop) plus the 12x-oversampled, hard-resync-on-every-transition bit/edge synchronizer — `spec/architecture.md`'s "bit/edge synchronization logic" block; `spec/usb2-phy.md` §4/§6 (oversampling ratio, sampling margin). An opt-in `FALLING_EDGE_CAPTURE = 1` mode (issue #841) adds a 4x falling-edge capture schedule for a reference clock four cycles per bit, with the same ports and output encoding; the Sky130 receive path uses the default. An opt-in `RECOVER_FROM_RXD = 1` mode (issue #866) takes the transition and the bit level from a third input, `rxd`, the differential receiver's output, leaving `dp_sync`/`dm_sync` the single-ended levels; the Sky130 receive path sets it, the default keeps the `dp` behaviour for the consumer (`spec/decision-records/0015`, proposed). | not shared — sync-detection pair, architecture-bound (Decision 4) |
 | `usb_nrzi_decoder.v` | 144 MHz recovery | NRZI decode (mirrors the TX path's encoder) — `spec/usb2-phy.md` §7.1.9-equivalent NRZI rule (USB 2.0 Spec Rev 2.0 §7.1.9). Gated so SE0/SE1 bit cells (EOP, bus reset) are never decoded as if they were NRZI data. | **vendorable-shared** — canonical interface (Decision 3) |
 | `usb_bit_destuffer.v` | 144 MHz recovery | Bit destuffing and 7th-consecutive-1 (bit-stuff violation) detection, gated to run only from SOP lock through EOP — `spec/usb2-phy.md` §6/§7 (`RxError` on a bit-stuff violation, no silent corruption). The ones-count opens at one on SOP lock, SYNC's final `1`, and is held there while unlocked, so idle and earlier packets contribute nothing (`spec/decision-records/0010`). | **vendorable-shared** — canonical interface (Decision 3) |
 | `usb_rx_framer.v` | 144 MHz recovery | SOP/SYNC lock, EOP detection, byte deserialization, missing-EOP watchdog, and bus-reset (sustained SE0) / suspend (sustained idle J) detection — `spec/usb2-phy.md` §3/§6/§7 (`RxActive`, `RxError`, packet framing, reset/suspend signaling). | not shared — EOP-detection pair (Decision 4) + consumer architecture |
@@ -119,7 +132,7 @@ module `verification/request-usb-utmi_top.json` drives, and the
 
 | Module | Clock domain | Implements | Shared set (DR-0002) |
 |---|---|---|---|
-| `usb_utmi_top.v` | Both (integration top) | Instantiates `usb_tx_serializer.v` and `usb_rx_path.v` **unmodified**, exposes decision record #9 Decision 4's full UTMI port table (`Clock`, `Reset`, `TxValid`/`TxReady`/`DataOut[7:0]`, `RxValid`/`RxActive`/`RxError`/`DataIn[7:0]`, `LineState[1:0]`, `OpMode[1:0]`, `TermSelect`, `XcvrSelect[1:0]`, `SuspendM`) alongside the pad-side interface owed to the sibling analog canaries (`dp`/`dm` in, `tx_drive_en`/`tx_oe`/`tx_dp`/`tx_dn` out, `spec/usb2-phy.md` §6), and adds the TX-side 30↔144 MHz crossings and per-domain reset synchronizers Decision 3's CDC table specifies. | not shared — integration top (Decision 2) |
+| `usb_utmi_top.v` | Both (integration top) | Instantiates `usb_tx_serializer.v` and `usb_rx_path.v` **unmodified**, exposes decision record #9 Decision 4's full UTMI port table (`Clock`, `Reset`, `TxValid`/`TxReady`/`DataOut[7:0]`, `RxValid`/`RxActive`/`RxError`/`DataIn[7:0]`, `LineState[1:0]`, `OpMode[1:0]`, `TermSelect`, `XcvrSelect[1:0]`, `SuspendM`) alongside the pad-side interface to the analog front end (`rxd`/`dp`/`dm` in -- the differential and single-ended receivers' outputs, `spec/decision-records/0015` -- `tx_drive_en`/`tx_oe`/`tx_dp`/`tx_dn` out, `spec/usb2-phy.md` §6), and adds the TX-side 30↔144 MHz crossings and per-domain reset synchronizers Decision 3's CDC table specifies. | not shared — integration top (Decision 2) |
 
 What the top adds on top of the two datapaths (all derived in its header
 comment, which cross-references every port to Decision 4's table row):
@@ -142,9 +155,24 @@ comment, which cross-references every port to Decision 4's table row):
   drivers is an act on the pad-side control interface, which only exists at
   this level, so `usb_tx_serializer.v` (which implements only the
   `OpMode == 2'b10` bypass) is untouched.
+- **The pad-side receive interface** (`spec/decision-records/0015`,
+  proposed): `rxd` carries the data (USB 2.0 section 7.1.4.1), `dp`/`dm`
+  qualify it and report SE0, EOP, reset, suspend and `LineState`. The
+  receive path tolerates each single-ended output switching up to three
+  `clk_144` cycles from `rxd`, either way (`docs/bit-sync-budget.md`
+  section 8). `RECOVER_FROM_RXD`, passed down to `usb_bit_sync.v`, is 1
+  here; 0 builds the retired `dp`-recovery configuration for the negative
+  control only.
 
 Verified end-to-end by `verification/test_usb_utmi_top.py`: a DP/DM loopback
 (TX ports → pads → RX ports, byte-exact against `usbfs`), RX-only and TX-only
 replays of `test_usb_rx.py`/`test_usb_tx.py`'s scenario lists through the
 top's ports, `OpMode`/`SuspendM` behaviour at the pad-side ports, the
-synchronizer depths, and a negative control on the handshake crossing.
+synchronizer depths, a negative control on the handshake crossing, and
+the pad-side receive interface: the single-ended pair displaced against
+`rxd` by the measured receiver skew and by up to three oversampling cycles,
+both lines low for the 14 ns USB 2.0 allows at a transition, `rxd`'s
+undefined level in SE0, and the pair alone recovering nothing
+(`test_usb_utmi_top_dp_recovery.py`, run by
+`request-usb-utmi_top-dp-recovery.json`, is the negative control that
+builds the `dp`-recovery top).

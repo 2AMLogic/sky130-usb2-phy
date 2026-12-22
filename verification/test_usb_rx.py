@@ -1,8 +1,9 @@
 """cocotb testbench for the FS receive datapath (issue #13):
 `rtl/usb_bit_sync.v` .. `rtl/usb_rx_cdc.v`, wired together in
 `rtl/usb_rx_path.v`. Drives `usbfs.transceiver.IdealTransceiver` /
-`usbfs.scenarios` stimulus onto the DUT's `dp`/`dm` pads and checks the
-UTMI-side output (`RxValid`/`DataIn`/`RxActive`/`RxError`/`LineState`),
+`usbfs.scenarios` stimulus onto the DUT's `rxd`/`dp`/`dm` pads (`rxd`, the
+differential receiver's output, as an ideal copy of `dp`: the receive path
+recovers data from it since issue #866) and checks the UTMI-side output (`RxValid`/`DataIn`/`RxActive`/`RxError`/`LineState`),
 including the frequency-offset sweep this issue exists to exercise --
 "the frequency-offset tests are the point of this issue."
 
@@ -102,7 +103,7 @@ from usbfs.bits import bytes_to_bits
 from usbfs.linestate import LineState, to_dpdm
 from usbfs.packets import EOP_STATES
 from usbfs.timing import FS_BIT_PERIOD_NS, MAX_FREQ_OFFSET_PPM, TimingConfig
-from usbfs.transceiver import IdealTransceiver
+from usbfs.transceiver import IdealTransceiver, ReceiverSkew, SplitReceiverTransceiver
 
 GOLDEN = json.loads((Path(__file__).parent / "golden" / "vectors.json").read_text())
 
@@ -145,6 +146,7 @@ async def reset_dut(dut):
     dut.Reset.value = 1
     dut.dp.value = 1  # idle J
     dut.dm.value = 0
+    dut.rxd.value = 1  # the differential receiver reads J (issue #866)
     await ClockCycles(dut.clk_144, 8)
     dut.Reset.value = 0
     # Both per-domain reset synchronizers (rtl/usb_rx_cdc.v) need to
@@ -344,7 +346,7 @@ async def test_sop_lock_all_oversample_phases(dut):
         offset_ps = round(phase_idx * period_ps / 12)
         scenario = scenarios.stuff_before_eop_payload()
 
-        tx = IdealTransceiver(dut.dp, dut.dm)
+        tx = IdealTransceiver(dut.dp, dut.dm, drive_rxd=dut.rxd)
         mon = RxMonitor(dut)
         mon.start()
         await tx.drive_idle(2)
@@ -485,7 +487,7 @@ async def test_sync_one_count_ignores_idle_and_earlier_packets(dut):
     assert not after_idle.saw_error
 
     await start_test(dut)
-    tx = IdealTransceiver(dut.dp, dut.dm)
+    tx = IdealTransceiver(dut.dp, dut.dm, drive_rxd=dut.rxd)
     mon = RxMonitor(dut)
     mon.start()
     await tx.drive_idle(4)
@@ -576,7 +578,7 @@ async def _drive_packet_with_eop_timestamps(dut, scenario, idle_bit_times=4,
     assert tuple(scenario.states[-3:]) == EOP_STATES, (
         f"scenario {scenario.name} does not terminate in a well-formed EOP"
     )
-    tx = IdealTransceiver(dut.dp, dut.dm)
+    tx = IdealTransceiver(dut.dp, dut.dm, drive_rxd=dut.rxd)
     mon = RxMonitor(dut)
     mon.start()
 
@@ -665,6 +667,89 @@ async def test_eop_window_check_rejects_dropped_rxactive(dut):
     # controls with the positive case they are mutations of).
     _assert_rxactive_eop_window(mon.active_trace, mon.sample_times_ns,
                                 window_lo, window_hi)
+
+
+# ---------------------------------------------------------------------------
+# The pad-side receive interface (issue #866, spec/decision-records/0015):
+# the single-ended pair displaced against `rxd`.
+# ---------------------------------------------------------------------------
+#
+# Recovery takes bit timing and the bit level from `rxd`; `dp`/`dm` are
+# read for the J/K qualification of each sampled cell, SE0 and EOP, bus
+# reset and suspend. The two single-ended outputs do not switch together
+# with RXD, or with each other (`sim/receiver-edge-skew`), and USB 2.0
+# section 7.1.4.1 lets both read low for up to 14 ns (TFST) at a transition
+# without that being an SE0. Here the pair is displaced at every transition
+# by the measured worst case and by the full TFST interval, and the packet
+# is still received exactly: no EOP at a transition (one RxActive interval,
+# falling inside the EOP window), no `RxError`, and no `BusReset`.
+
+# Measured at `ss_-40c_3.00v`, 20 ns edges, 2.0 V crossover
+# (`docs/bit-sync-budget.md` section 7): the largest late offsets of the
+# record; the pair reads both high for 16.2 ns (J -> K) and 16.4 ns (K -> J).
+_MEASURED_SKEW = ReceiverSkew(rxdp_fall=11.0304, rxdm_rise=-5.1939,
+                              rxdp_rise=-2.9572, rxdm_fall=13.4796)
+# Both single-ended outputs low for 14 ns at every transition: the falling
+# one switches with `rxd`, the rising one TFST later.
+_TFST_SKEW = ReceiverSkew(rxdp_fall=0.0, rxdm_rise=14.0, rxdp_rise=14.0, rxdm_fall=0.0)
+
+
+class BusResetMonitor(Monitor):
+    """Records whether `BusReset` was ever asserted, once per clk_144 edge."""
+
+    def __init__(self, dut):
+        super().__init__(dut)
+        self.saw_reset = False
+
+    async def _run(self):
+        while True:
+            await RisingEdge(self.dut.clk_144)
+            await ReadOnly()
+            if self.dut.BusReset.value:
+                self.saw_reset = True
+
+
+@cocotb.test()
+async def test_displaced_single_ended_edges_are_received_and_are_not_se0(dut):
+    """With the pair displaced by the measured worst case, and then held
+    both low for the full 14 ns of section 7.1.4.1 at every transition, the
+    packet comes back byte-exact, RxActive forms one interval that falls
+    inside the EOP window (the same check as
+    `test_eop_deasserts_rxactive_at_correct_boundary`, measured here from
+    the driven cells of the split stimulus), and `BusReset` never asserts."""
+    await start_test(dut)
+    scenario = scenarios.all_zeros_payload()  # a transition in every cell
+    data_bytes = scenarios.byte_stream_for_scenario(scenario)
+    assert _TFST_SKEW.both_low_jk() == 14.0 and _TFST_SKEW.both_low_kj() == 14.0
+
+    for name, skew in (("measured worst case", _MEASURED_SKEW),
+                       ("14 ns both low", _TFST_SKEW)):
+        tx = SplitReceiverTransceiver(dut.dp, dut.dm, dut.rxd, skew=skew)
+        mon = RxMonitor(dut)
+        rst = BusResetMonitor(dut)
+        mon.start()
+        rst.start()
+        try:
+            await tx.drive_idle(4)
+            await tx.drive_states(scenario.states)
+            # The EOP's SE0->J cell is the packet's last; the idle after it
+            # starts one bit period later.
+            t_se0_to_j = tx.cell_starts[-1]
+            t_eop_end = get_sim_time(units="ns")
+            await tx.drive_idle(4)
+            await ClockCycles(dut.clk_utmi, 30)
+        finally:
+            rst.stop()
+            mon.stop()
+
+        assert bytes(mon.bytes) == data_bytes, f"{name}: byte mismatch, got {mon.bytes!r}"
+        assert not mon.saw_error, f"{name}: unexpected RxError"
+        assert not rst.saw_reset, f"{name}: a transition's both-low interval was taken for a bus reset"
+        _assert_rxactive_eop_window(
+            mon.active_trace, mon.sample_times_ns,
+            window_lo_ns=t_se0_to_j,
+            window_hi_ns=t_eop_end + EOP_DEASSERT_LATENCY_MAX_NS,
+        )
 
 
 # ---------------------------------------------------------------------------

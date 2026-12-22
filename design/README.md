@@ -46,10 +46,11 @@ port issues (`se_receiver_dp VDD VSS DP RXDP`, see `docs/porting-plan.md`).
 
 ### Output domain
 
-`RXD` is on the 3.3 V I/O rail. The 1.8 V core RTL (`rtl/usb_utmi_top.v`) has
-no differential-receiver input, only `dp`/`dm`. This issue states that domain
-and nothing more: **no level shifter is designed and no RTL is changed**; the
-3.3 V to 1.8 V crossing and the RTL input are integration items.
+`RXD` is on the 3.3 V I/O rail. The 1.8 V core RTL (`rtl/usb_utmi_top.v`) takes
+it as `rxd` since #866 (`spec/decision-records/0015`, proposed): the input
+the receive path recovers data from, beside the single-ended `dp`/`dm`. This
+issue states that domain and nothing more: **no level shifter is designed
+here**; the 3.3 V to 1.8 V crossing is an integration item.
 
 ### Sky130 device choices and reasons
 
@@ -199,8 +200,11 @@ an output.
 ### Output domain
 
 `RXDP` / `RXDM` are on the 3.3 V I/O rail. `rtl/usb_utmi_top.v` takes
-`dp`/`dm` as 1.8 V core inputs. **No level shifter is designed and no RTL is
-changed here**; the 3.3 V to 1.8 V crossing belongs to the integration issue.
+them as `dp`/`dm`, 1.8 V core inputs, since #866 beside the differential
+receiver's `rxd`: the pair qualifies each sampled cell as J/K and reports
+SE0, EOP, bus reset, suspend and `LineState`, and does not carry the data
+(`spec/decision-records/0015`, proposed). **No level shifter is designed
+here**; the 3.3 V to 1.8 V crossing belongs to the integration issue.
 
 ### Sky130 device choices and reasons
 

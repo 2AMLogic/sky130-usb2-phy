@@ -50,6 +50,7 @@ spec/
 | [0012](decision-records/0012-pullup-enable-sequencing.md) | The D+ pull-up enable: what drives it, and what it survives | Proposed |
 | [0013](decision-records/0013-pll-lvs-status.md) | LVS status of the pinned `sky130-pll` reference | Proposed |
 | [0014](decision-records/0014-utmi-105-port-table-reconciliation.md) | The UTMI port table against the primary UTMI 1.05 text | Proposed |
+| [0015](decision-records/0015-pad-side-receive-interface.md) | The pad-side receive interface: `rxd` carries the data, the single-ended pair qualifies it | Proposed |
 
 A record is never deleted or rewritten once ratified — a later change
 supersedes it with a new record rather than editing history in place.
