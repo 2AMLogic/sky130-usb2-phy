@@ -200,8 +200,8 @@ not "passes".
 | §6-01 | PLL | Reference input | 12 MHz ±0.25% (2500 ppm) crystal/resonator | none | — | NO EVIDENCE |
 | §6-02 | PLL | Output jitter (cycle-to-cycle, feeding oversampling clock) | < 5% of one bit period (< 4.17 ns at 144 MHz) | none | — | NO EVIDENCE |
 | §6-03 | PLL | Oversampling ratio delivered to bit/edge sync logic | 12× minimum | none | — | NO EVIDENCE |
-| §6-04 | Current-mode drivers | Output voltage swing, static | VOH 2.8–3.6 V, VOL 0.0–0.3 V | `driver-static` [`20261020-194710-ca4a45a`](../sim/driver-static/records/20261020-194710-ca4a45a.md) (nominal loads), [`20261222-203015-d83d7fb`](../sim/driver-static/records/20261222-203015-d83d7fb.md) (nominal and endpoint loads) | 45 | PASS (schematic-level, [nominal and endpoint driver loads](#external-load-coverage)) |
-| §6-05 | Current-mode drivers | Driver output resistance | 28–44 Ω | `driver-static` `20261020-194710-ca4a45a` | 45 | PASS (schematic-level) |
+| §6-04 | Current-mode drivers | Output voltage swing, static | VOH 2.8–3.6 V, VOL 0.0–0.3 V | `driver-static` [`20261020-194710-ca4a45a`](../sim/driver-static/records/20261020-194710-ca4a45a.md) (nominal loads), [`20261222-203015-d83d7fb`](../sim/driver-static/records/20261222-203015-d83d7fb.md) (nominal and endpoint loads), [`20261010-070333-23e660b`](../sim/driver-static/records/20261010-070333-23e660b.md) (nominal loads, earlier PDK pin) | 45, 225 nominal | PASS for VOH and VOL at the [loads measured on each matrix](#external-load-coverage) |
+| §6-05 | Current-mode drivers | Driver output resistance | 28–44 Ω | `driver-static` `20261020-194710-ca4a45a` (45), [`20261010-070333-23e660b`](../sim/driver-static/records/20261010-070333-23e660b.md) (225, earlier PDK pin) | 45, 225 | PASS at 45 points. FAIL at 27 of 225 resistor-set points. |
 | §6-06 | Current-mode drivers | Rise/fall time | 4–20 ns (10%–90%), matched within 10% | `driver-signal-quality` `20261020-181618-ca4a45a` | 45 | PASS (schematic-level) |
 | §6-07 | Current-mode drivers | Output signal crossover voltage | 1.3–2.0 V | `driver-signal-quality` `20261020-181618-ca4a45a` | 45 | PASS (schematic-level) |
 | §6-08 | Current-mode drivers | Control interface from UTMI layer | drive enable, OE, TxD+/TxD− | `driver-static` `20261020-194710-ca4a45a` (drive-enable/OE truth table) | 45 | PASS (analog side, schematic-level) |
@@ -218,10 +218,12 @@ not "passes".
 
 - No record is post-layout: every one names a schematic-derived netlist
   (`design/netlist/*.spice`) and states "no layout, no parasitic extraction".
-- §6-04…§6-07 and §6-08: the five process sections of the pinned PDK all load
-  the typical resistor/capacitor parameters, so poly-resistor sheet and MIM
-  spread are not covered by the 45-point driver records, and no 225-point or
-  Monte Carlo driver record exists.
+- The 45-point driver records for §6-04…§6-08 use typical resistor and
+  capacitor parameters. The [225-point nominal-load record](../sim/driver-static/records/20261010-070333-23e660b.md)
+  also varied those parameters under the earlier open_pdks pin (`c6d73a35`).
+  D+ and D− met the §6-04 VOH and VOL limits at all 225 points. Overall, 198
+  points passed and 27 failed. All 68 violations were on the §6-05
+  output-resistance checks.
 - §6-08 is the **analog side only**: the driver honors the drive-enable/OE
   truth table. The UTMI-side obligation is separate (see below).
 - §6-09, §6-11: the Monte Carlo records cover local device mismatch only
@@ -276,7 +278,7 @@ a separate decision. [Operator ruling on DR-0003](https://github.com/2AMLogic/sk
 Each case below names the record that measures it. 14.25 and 15.75 kΩ are
 the project fixture's ±5% endpoints. 24.80 kΩ is the ECN interoperability
 case: its result is a measurement, and no verdict in the §6 table rests on
-it. Every record here is schematic-level and deterministic. No case failed.
+it. All endpoint measurements below passed their schematic-level, deterministic checks.
 The cases still unmeasured are listed at the end of this section.
 
 **§6-04 — static driver.** One 45-corner record measures every load, each on
@@ -343,8 +345,9 @@ attach and suspend sequencing.
 
 - Pull-up local mismatch: the Monte Carlo bench keeps 15 kΩ. [Mismatch fixture](../sim/dplus-pullup-mismatch/testbench/dplus_pullup_mc_tb.spice)
 - Extracted pull-up: the extracted-netlist bench keeps 15 kΩ. [Extracted fixture](../sim/dplus-pullup-pex/testbench/dplus_pullup_pex_tb.spice)
-- Static driver over resistor sets or mismatch: no 225-point or Monte Carlo
-  `driver-static` record exists at any load.
+- Static driver VOH at 14.25 kΩ and VOL at 1.425 kΩ have 45-point PVT
+  coverage only. The 225-point run used the nominal loads. Static VOH
+  and VOL have no Monte Carlo record at any load.
 - One trim code held across voltage, temperature and host load: every
   pull-up record selects the best code per corner.
 
