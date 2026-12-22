@@ -200,7 +200,7 @@ not "passes".
 | §6-01 | PLL | Reference input | 12 MHz ±0.25% (2500 ppm) crystal/resonator | none | — | NO EVIDENCE |
 | §6-02 | PLL | Output jitter (cycle-to-cycle, feeding oversampling clock) | < 5% of one bit period (< 4.17 ns at 144 MHz) | none | — | NO EVIDENCE |
 | §6-03 | PLL | Oversampling ratio delivered to bit/edge sync logic | 12× minimum | none | — | NO EVIDENCE |
-| §6-04 | Current-mode drivers | Output voltage swing, static | VOH 2.8–3.6 V, VOL 0.0–0.3 V | `driver-static` `20261020-194710-ca4a45a` | 45 | PASS (schematic-level) |
+| §6-04 | Current-mode drivers | Output voltage swing, static | VOH 2.8–3.6 V, VOL 0.0–0.3 V | `driver-static` [`20261020-194710-ca4a45a`](../sim/driver-static/records/20261020-194710-ca4a45a.md) | 45 | PASS (schematic-level, [nominal driver loads](#external-load-coverage)) |
 | §6-05 | Current-mode drivers | Driver output resistance | 28–44 Ω | `driver-static` `20261020-194710-ca4a45a` | 45 | PASS (schematic-level) |
 | §6-06 | Current-mode drivers | Rise/fall time | 4–20 ns (10%–90%), matched within 10% | `driver-signal-quality` `20261020-181618-ca4a45a` | 45 | PASS (schematic-level) |
 | §6-07 | Current-mode drivers | Output signal crossover voltage | 1.3–2.0 V | `driver-signal-quality` `20261020-181618-ca4a45a` | 45 | PASS (schematic-level) |
@@ -210,9 +210,9 @@ not "passes".
 | §6-11 | Differential receivers | Single-ended receiver thresholds | VIH > 2.0 V, VIL < 0.8 V | `se-receiver-dp-thresholds` `20261020-204606-ea63f5c` (45), `20261020-205102-ea63f5c` (225); `se-receiver-dm-thresholds` `20261020-202908-ea63f5c` (45), `20261020-203356-ea63f5c` (225); `se-receiver-mismatch` `20261020-202608-a78d2ac` (MC) | 45, 225, MC | PASS (schematic-level) |
 | §6-12 | Squelch / envelope detector | Squelch detection threshold | 100–200 mV differential envelope | none | — | NO EVIDENCE |
 | §6-13 | Squelch / envelope detector | Output interface to UTMI layer | 1-bit `SQUELCH`/`LineState`, at the oversampling rate | none | — | NO EVIDENCE |
-| §6-14 | Pull-up/pull-down and termination | FS device D+ pull-up | 1.5 kΩ ±5% to regulated 3.0–3.6 V | `dplus-pullup-tolerance` `20261020-174332-ca4a45a` (45), `20261020-174658-ca4a45a` (225) | 45, 225 | PASS (schematic-level) |
+| §6-14 | Pull-up/pull-down and termination | FS device D+ pull-up | 1.5 kΩ ±5% to regulated 3.0–3.6 V | `dplus-pullup-tolerance` [`20261020-174332-ca4a45a`](../sim/dplus-pullup-tolerance/records/20261020-174332-ca4a45a.md) (45), [`20261020-174658-ca4a45a`](../sim/dplus-pullup-tolerance/records/20261020-174658-ca4a45a.md) (225) | 45, 225 | PASS (schematic-level, [15 kΩ host load](#external-load-coverage)) |
 | §6-15 | Pull-up/pull-down and termination | Downstream port pull-downs | 15 kΩ ±5% on each of D+/D− | none | — | NO EVIDENCE |
-| §6-16 | Pull-up/pull-down and termination | Control interface from UTMI layer | 1-bit pull-up enable/disable | `dplus-pullup-tolerance` `20261221-192209-55ced69` (enabled and disabled states, PU_EN at 0 or VPU) | 45 | PASS (analog side, schematic-level) |
+| §6-16 | Pull-up/pull-down and termination | Control interface from UTMI layer | 1-bit pull-up enable/disable | `dplus-pullup-tolerance` [`20261221-192209-55ced69`](../sim/dplus-pullup-tolerance/records/20261221-192209-55ced69.md) (enabled and disabled states, PU_EN at 0 or VPU) | 45 | PASS (analog side, schematic-level, [15 kΩ host load](#external-load-coverage)) |
 
 **Scope notes on the PASS rows.**
 
@@ -224,24 +224,11 @@ not "passes".
   Monte Carlo driver record exists.
 - §6-08 is the **analog side only**: the driver honors the drive-enable/OE
   truth table. The UTMI-side obligation is separate (see below).
-- §6-16 is the **analog side only**: with `PU_EN` tied to 0 or VPU, the
-  enabled pull-up presents its trimmed resistance (the §6-14 measurement of
-  the same record) and the disabled pull-up leaves D+ released against the
-  15 kΩ host load, at or below 0.8 V at both trim extremes (at most
-  0.117 mV over the 45 corners). 0.8 V is the single-ended receiver VIL of
-  §6-11, used here as an engineering criterion: the interface row has no
-  ratified number, and the check is the harness's, not an envelope limit.
-  Reset, attach and suspend sequencing belongs to the UTMI digital row
-  `pullup-control-interface` (#859, see below). The 1.8 V to VPU level shift
-  is a separate integration responsibility. The enabled-state evidence is
-  the §6-14 measurement and carries its caveats.
 - §6-09, §6-11: the Monte Carlo records cover local device mismatch only
   (`vary=mismatch`); global process spread is the separate corner axis. In
   `se-receiver-mismatch` the D+ and D− populations are numerically identical
   (same netlist, same seed), so they count as one population, not two
   independent draws (the record discloses this).
-- §6-14: PASS when at least one trim code at each corner is inside 1.425–1.575
-  kΩ (trim selected at test). No regulator and no trim storage are modeled.
 
 **Why the six rows have no evidence**, by group — these are different
 reasons and the difference matters:
@@ -256,7 +243,7 @@ reasons and the difference matters:
   exists and none is claimed.
 - **§6-15 — host pull-downs.** A single-role FS device has no downstream-port
   pull-downs; the porting plan models the host's 15 kΩ as a testbench load
-  and builds no on-die pull-downs (DR-0003 Decision 3, also proposed). That
+  and builds no on-die pull-downs (see the [Decision 3 ruling and fixture coverage](#external-load-coverage)). That
   load appears inside other experiments' testbenches but no record
   evidences this row as written, so the row stays `NO EVIDENCE`.
 
@@ -275,6 +262,60 @@ runs the cycle-exact `test_pullup_enable_*` tests for reset, attach and suspend
 sequencing. Those tests support the §6-16 digital row
 `pullup-control-interface`. The §6 table cites the pull-up bench's static
 analog measurements, and the 1.8 V to VPU level shift belongs to integration.
+
+### External load coverage
+
+The downstream port supplies a pull-down on each of D+ and D−. The project
+fixture spans 14.25–15.75 kΩ (15 kΩ ±5%). The USB-IF resistor ECN, page 5,
+amends Table 7-7 to allow 14.25–24.80 kΩ per line. The 24.80 kΩ case below
+checks interoperability. Adopting that value as a project target would require
+a separate decision. [Operator ruling on DR-0003](https://github.com/2AMLogic/sky130-usb2-phy/issues/865#issuecomment-7961919009)
+· [Application in PR #901](https://github.com/2AMLogic/sky130-usb2-phy/pull/901)
+· [USB-IF specification bundle, `resistor_ecn.pdf`](https://www.usb.org/sites/default/files/usb_20_20250603.zip)
+
+**§6-04 — static driver.** The nominal ranges below cover both D+ and D−
+over all 45 PVT corners. The sibling TX-DC row specifies two repeat tests at
+the heavier driver loads. Both repeats are deferred because the committed
+deck fixes the resistors at their nominal values. Keep both VOH measurements
+while DR-0004 is proposed. [Driver fixture](../sim/driver-static/testbench/driver_static_tb.spice)
+· [DR-0004](../spec/decision-records/0004-fs-driver-voh-vol-load-conditions.md)
+· [Sibling TX-DC row](https://github.com/2AMLogic/sg13g2-usb2-phy/blob/2123d6a/spec/target-spec.md)
+
+| Driven level on each pin | Nominal fixture | Recorded range | Endpoint test and grade on each pin at every corner |
+|---|---|---|---|
+| High, `voh_*` | 15 kΩ to ground | 2.99206–3.59288 V | 14.25 kΩ to ground, VOH 2.8–3.6 V |
+| High, `voh15_*` | 1.5 kΩ to 3.6 V | 3.012–3.600 V | Retain the literal §6-04 fixture and its 2.8–3.6 V grade |
+| Low, `vol_*` | 1.5 kΩ to 3.6 V | 0.06901–0.09746 V | 1.425 kΩ to 3.6 V, VOL 0–0.3 V |
+
+**§6-14 — enabled D+ pull-up.** Both the 45-point PVT and 225-point
+resistor-set records use 15 kΩ from D+ to ground. Repeat at 14.25 kΩ
+(shared lower endpoint), 15.75 kΩ (project upper) and 24.80 kΩ (ECN upper).
+At each load and corner, set `PU_EN = VPU` and measure D+ for all 16 trim
+codes. Use the applied resistance in ohms to calculate
+`R_eff = R_load × (VPU − V(D+)) / V(D+)`. At least one code must give
+1,425–1,575 Ω inclusive at each load and corner. The bench selects trim per
+corner and omits the regulator and trim storage.
+
+These runs are deferred until the deck and grader use the same endpoint
+load. The deck fixes each host resistor at 15 kΩ, and `trim.load_ohm`,
+`r_c00_ohm` and `r_c15_ohm` each assume 15,000 Ω. Changing only the
+calculation would reuse a pad voltage measured at the wrong load. The
+mismatch and extracted benches also keep the D+ load at 15 kΩ.
+[Pull-up fixture](../sim/dplus-pullup-tolerance/testbench/dplus_pullup_tb.spice)
+· [Trim and end-code calculations](../sim/dplus-pullup-tolerance/testbench/tb.json)
+· [Mismatch fixture](../sim/dplus-pullup-mismatch/testbench/dplus_pullup_mc_tb.spice)
+· [Extracted fixture](../sim/dplus-pullup-pex/testbench/dplus_pullup_pex_tb.spice)
+
+**§6-16 — analog enable/disable.** The enabled check uses the §6-14
+measurement at the same host load. With `PU_EN = 0` and 15 kΩ from D+ to
+ground, the largest recorded D+ voltage at either trim extreme was 0.117 mV
+over 45 corners. At each of 14.25, 15.75 and 24.80 kΩ, repeat the loaded
+release check over those corners at codes 0 and 15. Both D+ readings must
+be ≤ 0.8 V, an engineering check using the §6-11 receiver VIL. These
+measurements await the same loaded-deck runs as §6-14. Forcing D+ to 0 V
+or VPU measures leakage current and has no ratified current limit. The
+digital `pullup-control-interface` tests cover reset, attach and suspend
+sequencing.
 
 ## 3. Per-corner results from the landed records (toolchain-smoke scope)
 
