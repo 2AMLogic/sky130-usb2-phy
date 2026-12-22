@@ -25,6 +25,8 @@ LVS) are read once per corner, before any stage. The static gate checks those
 documents and the stages are handed the same ones, with the staged netlist,
 the routed DEF and the LVS netlists chained in as they appear, so a template
 edited while a stage runs cannot reach a later stage unchecked (issue #914).
+A record quotes its gating STA constraints from the request archived with it,
+so the same edit cannot reach the record either (issue #932).
 
 Timing. Four `klt sta` sessions run per corner, all against this corner's own
 routed DEF:
@@ -804,6 +806,7 @@ def build_record_meta(
     subset_justification: str | None,
     summary: dict,
     results: dict,
+    sta_request: dict | None,
     item_5_eligible: bool,
     supersedes: str | None,
     erc: dict | None,
@@ -974,7 +977,7 @@ def build_record_meta(
                 "engine_version": sta.get("engine_version"),
                 "geometry_source": sta.get("geometry_source"),
                 "liberty_deck": (sta.get("provenance") or {}).get("deck"),
-                "constraints": (run_flow.load_json(REQUESTS["sta"]) or {}).get("constraints"),
+                "constraints": (sta_request or {}).get("constraints"),
                 **readout("sta"),
             },
             "sta_clk_144": {
@@ -1288,6 +1291,10 @@ def commit_corner(
     On the nominal corner, `layout/<TOP>.gds` is not copied: `write_records`
     staged it there before the ERC read, and the record hashes that file where
     it lies, so the GDS digest it cites is the one the read ran against.
+    The record's gating STA constraints are those of the request archived
+    here, the one `klt sta` was handed; the template is not read again, so an
+    edit to it since cannot reach the record (issue #932). A corner with no
+    such request to archive records none.
     """
     results = {}
     for stage in STAGE_ORDER:
@@ -1308,6 +1315,8 @@ def commit_corner(
         for p in sorted(artifacts_dir.iterdir())
         if p.is_file()
     ]
+    archived_sta = artifacts_dir / REQUEST_NAMES["sta"]
+    sta_request = run_flow.load_json(archived_sta) if archived_sta.is_file() else None
     # Only the nominal corner carries the ERC read; the other corners' records
     # say so under stages.erc rather than borrowing the nominal report.
     erc_report = erc if summary["corner"] == NOMINAL_CORNER else None
@@ -1330,6 +1339,7 @@ def commit_corner(
         subset_justification=subset_justification,
         summary=summary,
         results=results,
+        sta_request=sta_request,
         item_5_eligible=item_5_eligible,
         supersedes=latest_record_of_kind(RECORDS_DIR, summary["corner"], RECORD_KIND_PHYSICAL),
         erc=erc_report,

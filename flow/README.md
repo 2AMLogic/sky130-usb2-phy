@@ -740,7 +740,11 @@ the routed DEF and the two LVS netlists as they appear (`run_flow.chain_par`
 / `chain_sta` / `chain_lvs`, the chained-path half of the resolvers above).
 So the clocks `klt sta` is handed are the ones the gate accepted, even if a
 template is edited while place-and-route runs; and a template the gate
-refuses stops the corner before any stage, with no request written.
+refuses stops the corner before any stage, with no request written. The
+record follows the same document through publication (issue #932): its
+`stages.sta.constraints` is read from the `request-sta.json` archived under
+the record's artifacts, never from the template, and is `null` when no such
+request was archived.
 
 ### Physical records (`record_kind: "physical"`)
 

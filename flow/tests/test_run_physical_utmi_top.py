@@ -1045,6 +1045,57 @@ def test_publishing_refuses_a_nominal_summary_that_names_no_gds_source(
 
 
 # --------------------------------------------------------------------------
+# The record quotes the constraints of the STA request it archives (issue #932)
+# --------------------------------------------------------------------------
+def published_record() -> tuple[dict, Path]:
+    """The one physical record a mocked publication minted, and its artifacts directory."""
+    (record,) = (p for p in rp.RECORDS_DIR.glob("*.md") if p.stem != SYNTHESIS_RECORD)
+    return rp.read_record_meta(record), rp.ARTIFACTS_DIR / record.stem
+
+
+@pytest.mark.parametrize("from_build", [False, True], ids=["immediate", "records-from-build"])
+def test_record_quotes_the_archived_sta_request_not_a_template_edited_since(
+        tmp_path, monkeypatch, from_build):
+    """A gating template edited during place-and-route reaches no stage, archive or record."""
+    copy = template_copy(monkeypatch, tmp_path, "sta")
+    name = rp.REQUEST_NAMES["sta"]
+    handed = []
+    inner = fake_runner(par_outputs(tmp_path))
+
+    def run(args, cwd, env, klt_cmd=None):
+        if args[0] == "place-and-route":
+            drift(copy, "sta")
+        elif args == ["sta", name]:
+            handed.append(json.loads((Path(cwd) / name).read_text()))
+        return inner(args, cwd, env, klt_cmd)
+
+    sandbox(monkeypatch, tmp_path, run, lambda env: CLEAN_ERC)
+    write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST).removeprefix("sha256:")})
+    assert publish(from_build) == 0
+    meta, artifacts = published_record()
+    (request,) = handed
+    archived = json.loads((artifacts / name).read_text())
+    assert archived == request
+    assert meta["stages"]["sta"]["constraints"] == archived["constraints"] == {
+        "clocks": rp.CLOCK_DOMAINS, "clock_groups": rp.CLOCK_GROUPS}
+    # The template now declares one clock; the record never opened it again.
+    assert json.loads(copy.read_text())["constraints"] == ONE_CLOCK
+
+
+def test_a_record_with_no_archived_sta_request_quotes_no_constraints(tmp_path, monkeypatch):
+    """The template never stands in for a request that was not archived."""
+    sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), lambda env: CLEAN_ERC)
+    write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST).removeprefix("sha256:")})
+    assert rp.main(PUBLISH + ["--no-record"]) == 0
+    (rp.BUILD_ROOT / NOMINAL / rp.REQUEST_NAMES["sta"]).unlink()
+    assert rp.main(PUBLISH + ["--records-from-build"]) == 0
+    meta, artifacts = published_record()
+    assert not (artifacts / rp.REQUEST_NAMES["sta"]).exists()
+    assert meta["stages"]["sta"]["constraints"] is None
+    assert run_flow.load_json(rp.REQUESTS["sta"])["constraints"] is not None
+
+
+# --------------------------------------------------------------------------
 # The DRC runner label is the one that actually ran (issue #573)
 # --------------------------------------------------------------------------
 OVERRIDE = "klayout-tools==0.5.0+local"
@@ -1113,7 +1164,8 @@ def _reload_meta(monkeypatch, tmp_path, corner="tt_025C_1v80"):
             results[stage] = run_flow.load_json(p)
     return rp.build_record_meta(
         record_id="r", corner=corner, corners_run=[corner], corners_cfg={}, subset_justification=None,
-        summary=summary, results=results, item_5_eligible=False, supersedes=None, erc=None,
+        summary=summary, results=results, sta_request=None, item_5_eligible=False, supersedes=None,
+        erc=None,
         synthesis_record=None, synthesis_netlist_sha256=None, artifacts=[], or_version=None,
         coverage=run_flow.load_json(FLOW_DIR / "drc-deck-coverage.json"),
         drc_runner=rp.read_drc_invocation(work).runner,
