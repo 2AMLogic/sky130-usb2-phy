@@ -209,9 +209,15 @@ treats the squelch threshold as a high-speed receiver parameter, and the
 pull-downs as the downstream port's. The ratified squelch row's table number
 and its 200 mV upper bound do not match the text. The ruling ratified a
 move, not a correction, so the row is carried into the high-speed stretch
-scope with the original target (100–200 mV) and citation (Table 7-2).
-Before a high-speed commitment under §8.1, the ratifier must resolve
-the 200 mV versus 150 mV discrepancy and the table reference.
+scope with the original target (100–200 mV) and citation (Table 7-2), both
+cells verbatim. §6 labels the stretch table's two value columns historical,
+and a note under that table names Tables 7-3 and 7-7 as the basis for the
+150 mV upper limit. The label is there because the range reaches 200 mV:
+read as a current target, it would admit a detector that still indicates
+squelch at 175 mV, which those tables do not allow. Neither the label nor
+the note sets a replacement value. Before a high-speed commitment under
+§8.1, the ratifier must resolve the 200 mV versus 150 mV discrepancy and the
+table reference. That is a separate ratification decision.
 
 The pull-down entry above describes the original USB 2.0 text. The
 USB-IF's *Pull-up/pull-down Resistors* ECN (`resistor_ecn.pdf`, p. 5,
@@ -226,7 +232,7 @@ This record's Consequences for Decisions 2 and 3, and nothing beyond them.
 
 | Handle | Before | After |
 |---|---|---|
-| 6-12, squelch detection threshold | row of the §6 full-speed table | §6 "High-speed stretch scope (not a commitment)", governed by §8.1's trigger, with the ratified 100–200 mV target and Table 7-2 citation retained |
+| 6-12, squelch detection threshold | row of the §6 full-speed table | §6 "High-speed stretch scope (not a commitment)", governed by §8.1's trigger, with the ratified 100–200 mV target and Table 7-2 citation retained verbatim under column headings that label them historical |
 | 6-13, squelch output interface (`SQUELCH`/`LineState`) | row of the §6 full-speed table | `SQUELCH` half: high-speed stretch scope. `LineState` half: new row 6-17 |
 | 6-15, downstream port pull-downs | "Downstream port pull-downs" | same handle, reworded "Host-side load condition: downstream port pull-downs"; the target cell (15 kohm +/-5 % on each of D+/D-) is byte-identical |
 | 6-17, single-ended receiver output interface | did not exist | "Single-bit `LineState` status per line (D+ and D-), sampled at the oversampling clock rate", under the receivers |

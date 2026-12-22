@@ -114,9 +114,17 @@ reference recorded in `reuse.lock.json`.
 | Squelch / envelope detector | no: not a full-speed block | none: no source block exists; HS-only function | out of full-speed scope (DR-0003 Decision 2, ratified 2026-12-22); its two §6 rows are recorded there as high-speed stretch scope, not a commitment, until §8.1's trigger fires |
 | Pull-up and termination | yes (D+ pull-up) | ported from `gf180-usb2-phy` `design/dplus_pullup.sch`; port issue #113 | source passes 45/45 with trim; pull-up supply and trim-code source undecided; the 15 kΩ pull-downs are the host's, a load condition this block does not instantiate (DR-0003 Decision 3, ratified 2026-12-22) |
 
-No ported block has sky130 evidence yet. A gf180 result in the last column
-is source evidence about the design being ported, not a claim about this
-repo; every row is re-measured on sky130 by its port issue.
+The results in the last column are gf180 source measurements. A gf180
+result is source evidence about the design being ported, not a claim about
+this repo; every row is re-measured on sky130 by its port issue. The sky130
+measurements are indexed row by row in §2 of the
+[characterization report](../docs/characterization.md), which gives each
+§6 row's record, corner coverage and verdict, and says which results are
+schematic-level and which are post-layout. The D+ pull-up results there
+(the schematic corner sweeps and the two-corner run on the extracted layout)
+were measured with the nominal 15 kΩ host load of row 6-15 on D+. The
+report's [external load coverage](../docs/characterization.md#external-load-coverage)
+lists the endpoint-load runs that are deferred.
 
 ### Resolving the two open rows from the original issue
 

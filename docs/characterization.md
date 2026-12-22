@@ -230,7 +230,7 @@ verification and has no pass or fail of its own.
 evidence is owed against either until the trigger in `spec/usb2-phy.md` §8.1
 fires, and none exists.
 
-| Row | Block | Interface requirement | Target value (as ratified) | Evidence record(s) | Status |
+| Row | Block | Interface requirement | Target value (historical, as ratified) | Evidence record(s) | Status |
 |---|---|---|---|---|---|
 | §6-12 | Squelch / envelope detector | Squelch detection threshold | 100–200 mV differential envelope | none | HIGH-SPEED STRETCH (not owed) |
 | §6-13 | Squelch / envelope detector | Output interface to UTMI layer | 1-bit `SQUELCH`, at the oversampling rate | none | HIGH-SPEED STRETCH (not owed) |
@@ -278,9 +278,12 @@ and the difference matters:
 - **§6-12, §6-13 — squelch.** High-speed stretch scope, not full-speed
   commitments (DR-0003 Decision 2, ratified 2026-12-22). The squelch /
   envelope detector has no source block and is not in the porting plan. No
-  squelch evidence exists and none is claimed. Section 6 retains the ratified target and citation.
-  The conflict with the high-speed threshold in the USB text is documented
-  in the [DR-0003 citation check](../spec/decision-records/0003-analog-port-scope-and-squelch-disposition.md#the-citation-check-decision-2-asked-a-ratifier-to-make).
+  squelch evidence exists and none is claimed. Section 6 retains the
+  ratified target and citation verbatim and labels both historical. Its
+  note on row 6-12 names Tables 7-3 and 7-7 as the basis for the 150 mV
+  upper limit, which the ratified 200 mV bound exceeds, and sets no
+  replacement. The conflict is documented in the
+  [DR-0003 citation check](../spec/decision-records/0003-analog-port-scope-and-squelch-disposition.md#the-citation-check-decision-2-asked-a-ratifier-to-make).
 - **§6-15 — host pull-downs.** A load condition (DR-0003 Decision 3,
   ratified 2026-12-22). A single-role FS device has no downstream-port
   pull-downs, and none is built here. The pull-up bench (`dplus-pullup-tolerance`) and its
@@ -671,7 +674,7 @@ evidence" finding, stated as a hash comparison rather than a claim.
 
 **Spec source indexed**: `spec/usb2-phy.md` §6 as it stands with DR-0003
 Decisions 2 and 3 applied (2026-12-22, #865). The file's sha256 when indexed
-was `3e737609621b9aac946dff09480fd71bc602b332bf2e4a4f084c7d093f56021d`.
+was `d89571e453e719f3a70ce45b8fd4932332a5b83e86af7e2a36cdc091529f9506`.
 That §6 carries 17 handles: 15 rows in the full-speed table (14 requirements
 and the host-load condition §6-15) and the two high-speed stretch rows
 (§6-12, §6-13). §2 reads each handle from the `Row` column, so a handle

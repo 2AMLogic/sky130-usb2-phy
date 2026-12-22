@@ -175,14 +175,29 @@ They are recorded here as ratified on 2026-08-05. No block in this repo owes
 them and no evidence is owed against them. They bind nothing until §8.1's
 trigger fires.
 
-| Former row | Block | Interface requirement | Target value | USB 2.0 basis |
+| Former row | Block | Interface requirement | Target value (historical) | USB 2.0 basis (historical) |
 |---|---|---|---|---|
 | 6-12 | Squelch / envelope detector | Squelch detection threshold (differential envelope) | 100–200 mV | Table 7-2 |
 | 6-13 | Squelch / envelope detector | Output interface to UTMI layer | Single-bit `SQUELCH` status, sampled at the oversampling clock rate | Feeds RxActive generation in the UTMI layer |
 
-The ruling moved row 6-12 with its original target and citation. Before a
-high-speed commitment under §8.1, resolve the discrepancy documented in the
-[DR-0003 citation check](decision-records/0003-analog-port-scope-and-squelch-disposition.md#the-citation-check-decision-2-asked-a-ratifier-to-make).
+**The two value columns are historical.** They record what was ratified on
+2026-08-05 and are not current targets. Row 6-13's target cell keeps the
+`SQUELCH` half of what was ratified (the `LineState` half is row 6-17).
+
+**Row 6-12 carries a known discrepancy with the USB 2.0 text.** Both cells
+are carried verbatim, because the ruling of 2026-12-22 moved the row and
+corrected nothing in it. The
+[DR-0003 citation check](decision-records/0003-analog-port-scope-and-squelch-disposition.md#the-citation-check-decision-2-asked-a-ratifier-to-make)
+reads the text as follows. Table 7-2 covers low- and full-speed signaling
+and has no squelch entry. Tables 7-3 and 7-7 are the basis for the
+high-speed squelch threshold: a receiver must indicate squelch at a
+differential magnitude of 100 mV or less, and must not indicate it at 150 mV
+or more. The historical 200 mV upper bound is above that 150 mV limit. A
+detector that still indicated squelch at 175 mV would sit inside the
+historical range and break that limit. The check is two agent readings of
+the text, and no human has confirmed them. This note sets no replacement
+value. A high-speed squelch target and its basis are a separate ratification
+decision, owed before any high-speed commitment under §8.1.
 
 ## 7. Verification scope
 
