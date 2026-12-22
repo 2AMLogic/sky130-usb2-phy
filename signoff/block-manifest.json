@@ -177,7 +177,7 @@
     ],
     "8": {
       "file": "signoff/evidence/characterization-report.json",
-      "content_hash": "sha256:4faa6db9f16f378ba2ef8e1ace3e25476fd2bae0c2be4e707fc7965b8b32c820"
+      "content_hash": "sha256:5c742f1077264ae26d9418c494db2062ee4b9bd86c84a5868ac4a7a6a897c992"
     },
     "9": {
       "file": "signoff/evidence/item-9-testbenches.json",
@@ -191,7 +191,7 @@
       "not_applicable": {
         "spec": {
           "file": "signoff/spec/digital-rows.json",
-          "content_hash": "sha256:29eae90a1eb795d625fa49db0a3f8e83a4639da7a1a2c39dcbaef59f1603c55a"
+          "content_hash": "sha256:514a389b76e927ec43fe4e43a4e21fd9a00b2e657b6bde38dc78d9d8d82e7107"
         },
         "statement": {
           "file": "signoff/evidence/item-6-digital-not-applicable.json",
@@ -399,19 +399,11 @@
         "id": "6-11"
       },
       {
-        "id": "6-12",
-        "gap": "no source block exists (DR-0003 Decision 2 proposes moving the squelch rows to HS stretch scope, pending ratification)"
-      },
-      {
-        "id": "6-13",
-        "gap": "no source block exists (DR-0003 Decision 2 proposes moving the squelch rows to HS stretch scope, pending ratification)"
+        "id": "6-17",
+        "gap": "single-ended receivers' output interface, the LineState half of the former squelch output-interface row, re-homed by DR-0003 Decision 2 (ratified 2026-12-22, #865): no committed record states this row as its claim. The threshold records measure each output's static logic levels as engineering criteria under a claim scoped to row 6-11, and receiver-edge-skew measures the outputs' edge timing without grading any value. The issue that would close it is #900"
       },
       {
         "id": "6-14"
-      },
-      {
-        "id": "6-15",
-        "gap": "host-side load: DR-0003 Decision 3 proposes reading the 15 kOhm row as a host-side verification load, pending ratification"
       },
       {
         "id": "6-16"

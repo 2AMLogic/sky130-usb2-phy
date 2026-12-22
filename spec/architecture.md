@@ -14,6 +14,12 @@ and the ownership changes it makes are recorded in
 the per-block port plan is [`docs/porting-plan.md`](../docs/porting-plan.md).
 No interface value changed.
 
+**Squelch and pull-down rows revised 2026-12-22 (issue #865)** to the
+operator ruling of that date, which ratified Decisions 2 and 3 of the same
+record: the squelch / envelope detector is high-speed stretch scope, not a
+full-speed block, and the 15 kΩ pull-downs are the host-side load this
+device is verified against. No interface value changed.
+
 ## Why this document exists
 
 A USB 2.0 PHY is an assembly. This document draws the line between what
@@ -79,7 +85,7 @@ this is the document that makes it enforceable.
    │ clock from 12 MHz ref     │   synchronization logic above
    │ (2AMLogic/sky130-pll,     │
    │  pinned reference; never  │   No squelch/envelope detector block:
-   │  designed here)           │   disposition proposed in DR-0003.
+   │  designed here)           │   high-speed stretch scope (DR-0003).
    └───────────────────────────┘
 ```
 
@@ -105,8 +111,8 @@ reference recorded in `reuse.lock.json`.
 | FS line driver ("current-mode drivers" in §6) | yes | ported from `gf180-usb2-phy` `design/differential_driver.sch` at `0aab249`; port issue #112 | source has schematic and 45-corner gf180 sweep; **4 driver rows fail in the source**; no OE in the source |
 | Differential receiver | yes | ported from `gf180-usb2-phy` `design/differential_receiver.sch`; port issue #111 | source passes its sensitivity row 45/45 (gf180, not sky130) |
 | Single-ended receivers (D+, D−) | yes | ported from `gf180-usb2-phy` `design/se_receiver_{dp,dm}.sch`; port issue #110 | source passes both threshold rows 45/45 (gf180, not sky130) |
-| Squelch / envelope detector | no block planned | none: no source block exists; HS-only function | proposed for removal from FS scope in DR-0003, pending ratification; §6 rows unchanged |
-| Pull-up and termination | yes (D+ pull-up) | ported from `gf180-usb2-phy` `design/dplus_pullup.sch`; port issue #113 | source passes 45/45 with trim; pull-up supply and trim-code source undecided; 15 kΩ pull-downs are host-side (DR-0003, proposed) |
+| Squelch / envelope detector | no: not a full-speed block | none: no source block exists; HS-only function | out of full-speed scope (DR-0003 Decision 2, ratified 2026-12-22); its two §6 rows are recorded there as high-speed stretch scope, not a commitment, until §8.1's trigger fires |
+| Pull-up and termination | yes (D+ pull-up) | ported from `gf180-usb2-phy` `design/dplus_pullup.sch`; port issue #113 | source passes 45/45 with trim; pull-up supply and trim-code source undecided; the 15 kΩ pull-downs are the host's, a load condition this block does not instantiate (DR-0003 Decision 3, ratified 2026-12-22) |
 
 No ported block has sky130 evidence yet. A gf180 result in the last column
 is source evidence about the design being ported, not a claim about this
@@ -139,8 +145,8 @@ pull-up is under UTMI-layer *control* even though it is analog silicon: the
 digital side must be able to enable/disable it (used for speed signaling
 during reset/attach and for suspend). That control signal is recorded as an
 interface requirement in `spec/usb2-phy.md` §6. The 15 kΩ pull-downs in §6
-are host-side; whether that row applies to this device is proposed in
-DR-0003.
+are host-side: the row is the load this device is verified against, and no
+pull-downs are built here (DR-0003 Decision 3, ratified 2026-12-22).
 
 ## Interface requirements (analog/digital boundary and PLL)
 
@@ -153,9 +159,11 @@ to this repo from `sky130-pll`.
 
 `spec/usb2-phy.md` §6 is the single authoritative source for these
 requirements — the full table of target values (PLL reference and jitter,
-driver output characteristics, receiver thresholds, squelch levels,
-pull-up/pull-down values) lives there, not here, to avoid maintaining two
-hand-synced copies. The block diagram above shows *where* each requirement
+driver output characteristics, receiver thresholds and output interface,
+the pull-up value and the host-side pull-down load) lives there, not here,
+to avoid maintaining two hand-synced copies. The squelch levels are recorded
+there too, as high-speed stretch scope and not as a requirement on any
+block in the diagram. The block diagram above shows *where* each requirement
 applies (the dashed analog/digital boundary labeled "interface reqs", and
 the PLL's clock into the bit/edge synchronization logic);
 `spec/usb2-phy.md` §6 is where the *values* are recorded.

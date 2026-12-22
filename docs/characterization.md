@@ -11,10 +11,19 @@ always was, not deleted.
 
 ## Headline
 
-> **Ten of the 16 rows of `spec/usb2-phy.md` §6 have a committed PASS
-> record at schematic level (§6-04…§6-11, §6-14 and §6-16); none has
-> post-layout evidence. Six rows read `NO EVIDENCE`: the three PLL rows
-> (§6-01…§6-03), the two squelch rows (§6-12, §6-13) and §6-15.**
+> **Ten of the 14 full-speed requirement rows of `spec/usb2-phy.md` §6 have
+> a committed PASS record at schematic level (§6-04…§6-11, §6-14 and
+> §6-16); none has post-layout evidence. Four rows read `NO EVIDENCE`: the
+> three PLL rows (§6-01…§6-03) and §6-17, the single-ended receivers' output
+> interface.**
+
+Three handles are not requirement rows since the operator ruling of
+2026-12-22 on #865, which ratified Decisions 2 and 3 of
+[DR-0003](../spec/decision-records/0003-analog-port-scope-and-squelch-disposition.md).
+The two squelch rows (§6-12, §6-13) are high-speed stretch scope, and §6-15
+is the host-side load the benches apply. None of the three is graded here.
+The ruling added no evidence: §6-17 is the `LineState` half of the old
+§6-13, and it starts at `NO EVIDENCE`.
 
 The ten PASS rows rest on the analog sim records of §1.1 (the `sim/*`
 experiments, 45-point and 225-point PVT matrices, plus `klt yield` Monte
@@ -182,9 +191,11 @@ re-run and is unchanged.
 
 ## 2. `spec/usb2-phy.md` §6 — per-row evidence index
 
-Rows are numbered top-to-bottom as they appear in §6's table; the spec itself
-does not number them, so `§6-NN` is this report's citation handle, not spec
-text. Nothing in `spec/` is modified by this report.
+Rows are cited by the handle in the `Row` column of §6's table, written
+`§6-NN`. Until 2026-12-22 the spec did not number its rows and the handles
+were this report's own, counted top-to-bottom. The spec then adopted them as
+fixed, so that moving the squelch rows renumbered nothing (DR-0003, addendum
+of 2026-12-22). Nothing in `spec/` is modified by this report.
 
 `Evidence record(s)` names the current record for the row (all under
 `sim/<experiment>/records/`; superseded records are indexed in §1.1, not
@@ -193,7 +204,8 @@ matrix, **225** = the 225-point resistor-set matrix, **MC** = Monte Carlo
 mismatch, n = 400 per corner, at `tt` (27 C, 3.3 V) and the binding corner.
 Every PASS below is **schematic-level** (no layout parasitics, not
 post-layout, not signoff). `NO EVIDENCE` means exactly that — not "fails",
-not "passes".
+not "passes". `LOAD CONDITION` marks the one row that states a condition of
+verification and has no pass or fail of its own.
 
 | Row | Sibling block | Interface requirement | Target value | Evidence record(s) | Coverage | Verdict |
 |---|---|---|---|---|---|---|
@@ -208,11 +220,20 @@ not "passes".
 | §6-09 | Differential receivers | Differential input sensitivity | \|(D+) − (D−)\| > 200 mV | `diff-receiver-sensitivity` `20261020-172719-ca4a45a` (45), `20261020-173124-ca4a45a` (225); `diff-receiver-mismatch` `20261020-202512-a78d2ac` (MC) | 45, 225, MC | PASS (schematic-level) |
 | §6-10 | Differential receivers | Common-mode input range | 0.8–2.5 V | `diff-receiver-sensitivity` `20261020-172719-ca4a45a` (45), `20261020-173124-ca4a45a` (225), at VCM 0.8 / 1.65 / 2.5 V | 45, 225 | PASS (schematic-level) |
 | §6-11 | Differential receivers | Single-ended receiver thresholds | VIH > 2.0 V, VIL < 0.8 V | `se-receiver-dp-thresholds` `20261020-204606-ea63f5c` (45), `20261020-205102-ea63f5c` (225); `se-receiver-dm-thresholds` `20261020-202908-ea63f5c` (45), `20261020-203356-ea63f5c` (225); `se-receiver-mismatch` `20261020-202608-a78d2ac` (MC) | 45, 225, MC | PASS (schematic-level) |
-| §6-12 | Squelch / envelope detector | Squelch detection threshold | 100–200 mV differential envelope | none | — | NO EVIDENCE |
-| §6-13 | Squelch / envelope detector | Output interface to UTMI layer | 1-bit `SQUELCH`/`LineState`, at the oversampling rate | none | — | NO EVIDENCE |
+| §6-17 | Differential receivers | Single-ended receiver output interface to UTMI layer | 1-bit `LineState` status per line (D+, D−), at the oversampling rate | none whose claim names the row | — | NO EVIDENCE |
 | §6-14 | Pull-up/pull-down and termination | FS device D+ pull-up | 1.5 kΩ ±5% to regulated 3.0–3.6 V | `dplus-pullup-tolerance` `20261020-174332-ca4a45a` (45), `20261020-174658-ca4a45a` (225) | 45, 225 | PASS (schematic-level) |
-| §6-15 | Pull-up/pull-down and termination | Downstream port pull-downs | 15 kΩ ±5% on each of D+/D− | none | — | NO EVIDENCE |
+| §6-15 | Pull-up/pull-down and termination | Host-side load condition: downstream port pull-downs | 15 kΩ ±5% on each of D+/D− | applied at nominal 15 kΩ by `dplus-pullup-tolerance` and `driver-static`; not a measured result | — | LOAD CONDITION (not graded) |
 | §6-16 | Pull-up/pull-down and termination | Control interface from UTMI layer | 1-bit pull-up enable/disable | `dplus-pullup-tolerance` `20261221-192209-55ced69` (enabled and disabled states, PU_EN at 0 or VPU) | 45 | PASS (analog side, schematic-level) |
+
+**Moved out of the full-speed table** by DR-0003 Decision 2 (ratified
+2026-12-22). The two rows are listed so their handles stay traceable. No
+evidence is owed against either until the trigger in `spec/usb2-phy.md` §8.1
+fires, and none exists.
+
+| Row | Block | Interface requirement | Target value (as ratified) | Evidence record(s) | Status |
+|---|---|---|---|---|---|
+| §6-12 | Squelch / envelope detector | Squelch detection threshold | 100–200 mV differential envelope | none | HIGH-SPEED STRETCH (not owed) |
+| §6-13 | Squelch / envelope detector | Output interface to UTMI layer | 1-bit `SQUELCH`, at the oversampling rate | none | HIGH-SPEED STRETCH (not owed) |
 
 **Scope notes on the PASS rows.**
 
@@ -243,26 +264,44 @@ not "passes".
 - §6-14: PASS when at least one trim code at each corner is inside 1.425–1.575
   kΩ (trim selected at test). No regulator and no trim storage are modeled.
 
-**Why the six rows have no evidence**, by group — these are different
-reasons and the difference matters:
+**Why four rows have no evidence**, by group — these are different reasons
+and the difference matters:
 
 - **§6-01…§6-03 — PLL.** The PLL is never designed here; it is consumed by
   pinned reference to `2AMLogic/sky130-pll` (`CLAUDE.md`). No PLL record is
   indexed by this report.
-- **§6-12, §6-13 — squelch.** The squelch / envelope detector has no source
-  block and is not in the porting plan; its disposition is DR-0003 Decision 2
-  ([`spec/decision-records/0003-analog-port-scope-and-squelch-disposition.md`](../spec/decision-records/0003-analog-port-scope-and-squelch-disposition.md)),
-  which is a *proposal*, not a ratified change to §6. No squelch evidence
-  exists and none is claimed.
-- **§6-15 — host pull-downs.** A single-role FS device has no downstream-port
-  pull-downs; the porting plan models the host's 15 kΩ as a testbench load
-  and builds no on-die pull-downs (DR-0003 Decision 3, also proposed). That
-  load appears inside other experiments' testbenches but no record
-  evidences this row as written, so the row stays `NO EVIDENCE`.
+- **§6-17 — single-ended receivers' output interface.** The row is new with
+  the ruling of 2026-12-22: it is the `LineState` half of the old squelch
+  output-interface row, re-homed to the receivers that produce it. No
+  committed record's claim names it, which this report's first refresh rule
+  requires ("Refreshing this report", below). Two records measure nearby
+  things. The threshold records behind §6-11 measure
+  each output's static logic levels at 45 corners, as engineering criteria
+  under a claim scoped to the threshold row. `receiver-edge-skew`
+  `20261221-193725-dbac1c8` measures the outputs' edge timing and grades no
+  timing value, none being ratified. Neither moves this row. The gap is
+  owned by #900.
 
-**The digital side of §6-08, §6-09, §6-10, §6-13 and §6-16.**
+**The three handles that are not requirement rows:**
+
+- **§6-12, §6-13 — squelch.** High-speed stretch scope, not full-speed
+  commitments (DR-0003 Decision 2, ratified 2026-12-22). The squelch /
+  envelope detector has no source block and is not in the porting plan. No
+  squelch evidence exists and none is claimed. The 100–200 mV value is
+  carried as ratified: the record's addendum reads the USB 2.0 text as
+  giving 100–150 mV, as a high-speed parameter.
+- **§6-15 — host pull-downs.** A load condition (DR-0003 Decision 3,
+  ratified 2026-12-22). A single-role FS device has no downstream-port
+  pull-downs, and none is built here. The benches model the host's 15 kΩ as
+  a testbench load: `dplus-pullup-tolerance` and its mismatch and
+  post-layout variants on D+, and `driver-static` for its VOH reading with
+  15 kΩ to ground. All apply the nominal value. None sweeps the ±5%
+  tolerance, so no record says how the cited rows behave at 14.25 kΩ or
+  15.75 kΩ.
+
+**The digital side of §6-08, §6-09, §6-10, §6-17 and §6-16.**
 `rtl/usb_utmi_top.v` declares ports for §6-08 (`tx_drive_en`, `tx_oe`,
-`tx_dp`, `tx_dn`), for the digitized pad-level inputs behind §6-13
+`tx_dp`, `tx_dn`), for the digitized pad-level inputs behind §6-17
 (`dp`, `dm` → `LineState`), and since #866 the input the receive path
 recovers the data from, `rxd`, the differential receiver's output of
 §6-09 / §6-10 (`spec/decision-records/0015`, proposed): the two rows'

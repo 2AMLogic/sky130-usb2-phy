@@ -25,7 +25,9 @@ issue's job, per [`docs/porting-plan.md`](../docs/porting-plan.md); see
 CLAUDE.md's scope-discipline rule and `spec/architecture.md`'s partition
 table for the ownership of each piece. (Ownership changed in this section
 and in §6's introduction and first-column heading only; every target value
-is as ratified on 2026-08-05.)
+is as ratified on 2026-08-05. On 2026-12-22, Decisions 2 and 3 of the same
+record changed which §6 rows are full-speed commitments. §6 records that
+change, and no numeric target moved with it.)
 
 ## 2. Signaling and speed target
 
@@ -115,34 +117,66 @@ table is the ratified, authoritative version of the same table drafted in
 
 **Where each block comes from** (ownership revised 2026-10-09 by
 [DR-0003](decision-records/0003-analog-port-scope-and-squelch-disposition.md)
-Decision 1, operator ruling of 2026-10-08; no target value below changed):
+Decision 1, operator ruling of 2026-10-08; row scope revised 2026-12-22 by
+Decisions 2 and 3 of the same record, operator ruling of 2026-12-22 on #865;
+no numeric target below changed):
 
 | Block | Source |
 |---|---|
 | PLL | pinned reference to `2AMLogic/sky130-pll` (full commit in `reuse.lock.json`); never designed here |
 | Current-mode drivers (the FS line driver) | ported in-tree from `gf180-usb2-phy` (#112) |
 | Differential receivers (differential and single-ended) | ported in-tree from `gf180-usb2-phy` (#111 differential, #110 single-ended) |
-| Squelch / envelope detector | no source block exists; DR-0003 Decision 2 **proposes** moving these rows to HS stretch scope, pending ratification — the rows below stand as ratified until then |
-| Pull-up/pull-down and termination | D+ pull-up ported in-tree from `gf180-usb2-phy` (#113); DR-0003 Decision 3 **proposes** reading the 15 kΩ row as a host-side verification load, pending ratification |
+| Squelch / envelope detector | not a full-speed block: no source block exists and none is planned. DR-0003 Decision 2 (ratified 2026-12-22) moved its two rows to the high-speed stretch scope recorded after the table below |
+| Pull-up/pull-down and termination | D+ pull-up ported in-tree from `gf180-usb2-phy` (#113). The 15 kΩ pull-downs are the host's: DR-0003 Decision 3 (ratified 2026-12-22) reads that row as the load this device is verified against, not as resistors this block instantiates |
 
-| Block | Interface requirement | Target value | USB 2.0 basis |
-|---|---|---|---|
-| PLL | Reference input | 12 MHz ±0.25% (2500 ppm) crystal/resonator | §7.1.11, FS clock tolerance, unsynchronized |
-| PLL | Output jitter (cycle-to-cycle, feeding oversampling clock) | < 5% of one bit period (< 4.17 ns at 144 MHz, 12× oversampling of 12 Mbps) | Derived — see §4 |
-| PLL | Oversampling ratio delivered to bit/edge sync logic | 12× minimum | Typical FS implementation; owed to this repo by the PLL |
-| Current-mode drivers | Output voltage swing, static | VOH 2.8–3.6 V (1.5 kΩ pull-up to 3.6 V), VOL 0.0–0.3 V | Table 7-2, FS driver |
-| Current-mode drivers | Driver output resistance | 28–44 Ω | Sets differential line impedance with cable |
-| Current-mode drivers | Rise/fall time | 4–20 ns (10%–90%), matched to within 10% rise vs. fall | §7.1.2, FS driver characteristics |
-| Current-mode drivers | Output signal crossover voltage | 1.3–2.0 V | §7.1.2 |
-| Current-mode drivers | Control interface from UTMI layer | Differential drive enable, output enable (OE), TxD+/TxD− data lines | Digital-to-analog handoff at the scope boundary |
-| Differential receivers | Differential input sensitivity | \|(D+) − (D−)\| > 200 mV | §7.1.4 |
-| Differential receivers | Common-mode input range | 0.8–2.5 V | §7.1.4 |
-| Differential receivers | Single-ended receiver thresholds | VIH > 2.0 V, VIL < 0.8 V | §7.1.4, used for SE0/EOP detection |
-| Squelch / envelope detector | Squelch detection threshold (differential envelope) | 100–200 mV | Table 7-2 |
-| Squelch / envelope detector | Output interface to UTMI layer | Single-bit `SQUELCH`/`LineState` status, sampled at the oversampling clock rate | Feeds RxActive generation in the UTMI layer |
-| Pull-up/pull-down and termination | FS device D+ pull-up | 1.5 kΩ ±5% to internally regulated 3.0–3.6 V | §7.1.5, speed signaling |
-| Pull-up/pull-down and termination | Downstream port pull-downs | 15 kΩ ±5% on each of D+/D− | §7.1.5 |
-| Pull-up/pull-down and termination | Control interface from UTMI layer | Single-bit pull-up enable/disable, driven during reset/attach/suspend sequencing | Digital-side ownership of an analog-side element |
+**Row handles.** The `Row` column is the handle that evidence cites each row
+by. Handles `6-01` to `6-16` are the rows' positions in this table as
+ratified on 2026-08-05. They are fixed: a handle is never renumbered or
+reused. `6-12` and `6-13` named the two squelch rows and left the full-speed
+table with them. `6-17` is new: it is the `LineState` half of the former
+`6-13`, re-homed to the single-ended receivers' output interface by DR-0003
+Decision 2.
+
+| Row | Block | Interface requirement | Target value | USB 2.0 basis |
+|---|---|---|---|---|
+| 6-01 | PLL | Reference input | 12 MHz ±0.25% (2500 ppm) crystal/resonator | §7.1.11, FS clock tolerance, unsynchronized |
+| 6-02 | PLL | Output jitter (cycle-to-cycle, feeding oversampling clock) | < 5% of one bit period (< 4.17 ns at 144 MHz, 12× oversampling of 12 Mbps) | Derived — see §4 |
+| 6-03 | PLL | Oversampling ratio delivered to bit/edge sync logic | 12× minimum | Typical FS implementation; owed to this repo by the PLL |
+| 6-04 | Current-mode drivers | Output voltage swing, static | VOH 2.8–3.6 V (1.5 kΩ pull-up to 3.6 V), VOL 0.0–0.3 V | Table 7-2, FS driver |
+| 6-05 | Current-mode drivers | Driver output resistance | 28–44 Ω | Sets differential line impedance with cable |
+| 6-06 | Current-mode drivers | Rise/fall time | 4–20 ns (10%–90%), matched to within 10% rise vs. fall | §7.1.2, FS driver characteristics |
+| 6-07 | Current-mode drivers | Output signal crossover voltage | 1.3–2.0 V | §7.1.2 |
+| 6-08 | Current-mode drivers | Control interface from UTMI layer | Differential drive enable, output enable (OE), TxD+/TxD− data lines | Digital-to-analog handoff at the scope boundary |
+| 6-09 | Differential receivers | Differential input sensitivity | \|(D+) − (D−)\| > 200 mV | §7.1.4 |
+| 6-10 | Differential receivers | Common-mode input range | 0.8–2.5 V | §7.1.4 |
+| 6-11 | Differential receivers | Single-ended receiver thresholds | VIH > 2.0 V, VIL < 0.8 V | §7.1.4, used for SE0/EOP detection |
+| 6-17 | Differential receivers | Single-ended receiver output interface to UTMI layer | Single-bit `LineState` status per line (D+ and D−), sampled at the oversampling clock rate | Feeds `LineState` generation in the UTMI layer; re-homed from the squelch output-interface row (DR-0003 Decision 2) |
+| 6-14 | Pull-up/pull-down and termination | FS device D+ pull-up | 1.5 kΩ ±5% to internally regulated 3.0–3.6 V | §7.1.5, speed signaling |
+| 6-15 | Pull-up/pull-down and termination | Host-side load condition: downstream port pull-downs | 15 kΩ ±5% on each of D+/D− | §7.1.5; a condition of verification, not an element of this block (DR-0003 Decision 3) |
+| 6-16 | Pull-up/pull-down and termination | Control interface from UTMI layer | Single-bit pull-up enable/disable, driven during reset/attach/suspend sequencing | Digital-side ownership of an analog-side element |
+
+**Row 6-15 is a load condition.** It states what the host presents on the
+bus: 15 kΩ ±5% from each of D+ and D− to ground. That is the load against
+which this device's pull-up, driver and receivers are verified. This block
+is a single-role full-speed device (§3) and instantiates no pull-downs, so
+the row has no pass or fail of its own (DR-0003 Decision 3).
+
+**High-speed stretch scope (not a commitment).** DR-0003 Decision 2 moved
+the two squelch / envelope detector rows out of the full-speed commitment.
+They are recorded here as ratified on 2026-08-05. No block in this repo owes
+them and no evidence is owed against them. They bind nothing until §8.1's
+trigger fires.
+
+| Former row | Block | Interface requirement | Target value | USB 2.0 basis |
+|---|---|---|---|---|
+| 6-12 | Squelch / envelope detector | Squelch detection threshold (differential envelope) | 100–200 mV | Table 7-2 |
+| 6-13 | Squelch / envelope detector | Output interface to UTMI layer | Single-bit `SQUELCH` status, sampled at the oversampling clock rate | Feeds RxActive generation in the UTMI layer |
+
+The 100–200 mV value and its Table 7-2 basis are carried as ratified, not as
+checked. The USB 2.0 text gives the squelch threshold as a high-speed
+parameter, V<sub>HSSQ</sub> 100–150 mV, in Tables 7-3 and 7-7 (DR-0003,
+addendum of 2026-12-22). Re-derive both from that text before any high-speed
+commitment is made.
 
 ## 7. Verification scope
 
