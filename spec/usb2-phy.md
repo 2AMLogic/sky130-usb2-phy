@@ -165,8 +165,9 @@ The D+ pull-up benches use 15 kΩ to ground. On both D+ and D−,
 ground (`voh_*`) and 1.5 kΩ to 3.6 V (`voh15_*`). The interpretation
 of row 6-04's parenthetical is still proposed in
 [DR-0004](decision-records/0004-fs-driver-voh-vol-load-conditions.md).
-These fixtures use nominal loads. The characterization report identifies
-the deferred endpoint tests for the driver and D+ pull-up. Row 6-15 has no
+These fixtures use nominal loads. The characterization report names the
+records that measure the driver and the D+ pull-up at the load endpoints
+and lists the cases still unmeasured. Row 6-15 has no
 independent verdict. [External load coverage](../docs/characterization.md#external-load-coverage)
 
 **High-speed stretch scope (not a commitment).** DR-0003 Decision 2 moved

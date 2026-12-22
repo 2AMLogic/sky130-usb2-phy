@@ -107,6 +107,12 @@ BENCH_ROWS: dict[str, dict[str, tuple[str, str]]] = {
         "voh15_dm_v": ("6-04", "voh"),
         "vol_dp_v": ("6-04", "vol"),
         "vol_dm_v": ("6-04", "vol"),
+        # the heavier-load endpoints (issue #916): the same row and roles as the
+        # nominal fixtures above, on their own driver instances
+        "voh_14k25_dp_v": ("6-04", "voh"),
+        "voh_14k25_dm_v": ("6-04", "voh"),
+        "vol_1k425_dp_v": ("6-04", "vol"),
+        "vol_1k425_dm_v": ("6-04", "vol"),
         "rout_high_dp_ohm": ("6-05", "rout"),
         "rout_low_dp_ohm": ("6-05", "rout"),
         "rout_high_dm_ohm": ("6-05", "rout"),
@@ -164,6 +170,18 @@ BENCH_ROWS: dict[str, dict[str, tuple[str, str]]] = {
         "r_c15_ohm": ("6-14", "r_eff_max"),
     },
 }
+
+#: The D+ pull-up at the external host-load endpoints (issue #916): one bench per
+#: applied load, rendered by sim/make_dplus_pullup_load_tb.py, each carrying the
+#: nominal bench's two reachability roles. Its `expr` measurements use that
+#: bench's own load, so the envelope grades the row's window on a resistance
+#: computed from the resistor the deck applies. 24k80 is the USB-IF resistor ECN
+#: interoperability case: the row's window is graded there as a measurement, and
+#: the load is not a project target.
+PULLUP_LOAD_BENCHES = ("dplus-pullup-load-14k25", "dplus-pullup-load-15k75", "dplus-pullup-load-24k80")
+for _bench in PULLUP_LOAD_BENCHES:
+    BENCH_ROWS[_bench] = dict(BENCH_ROWS["dplus-pullup-tolerance"])
+del _bench
 
 
 def load_rows(path: str | Path | None = None) -> dict[str, dict]:

@@ -1,0 +1,161 @@
+{
+  "name": "dplus-pullup-load-15k75",
+  "description": "sky130 trimmed D+ pull-up (design/dplus_pullup.sch): effective pull-up resistance at every one of the 16 trim codes and the disabled release level, with 15.75 kohm (15750 ohm) from D+ to ground, across the 45-point PVT matrix.",
+  "claim": "Effective D+ pull-up resistance of the sky130 trimmed pull-up over the 45-point PVT matrix with 15.75 kohm (15750 ohm) from D+ to ground in place of the nominal 15 kohm host load. Load grade: the upper endpoint of the project host-load fixture (15 kohm +5 %). (spec/usb2-phy.md section 6 row 'FS device D+ pull-up': 1.5 kohm +/-5 %, i.e. 1.425-1.575 kohm, to 3.0-3.6 V.) PASS when at least one trim code at each corner is inside the inclusive window, with the effective resistance computed from the applied 15750 ohm (trim selected at test; a different code may be chosen per corner), and when the disabled pull-up (PU_EN = 0) leaves D+ at or below 0.8 V into the same load at both trim extremes -- the two static states of the analog side of the section 6 row 'Control interface from UTMI layer' at this load. The 0.8 V bound is an engineering check taken from the ratified single-ended receiver VIL (row 6-11), not a ratified limit of the interface row: a harness check with no envelope limit. The ratified window and the nominal 15 kohm bench (sim/dplus-pullup-tolerance) are unchanged. The bench holds PU_EN at 0 or VPU. Schematic-level, deterministic, no mismatch (no Monte Carlo), no layout parasitics, no regulator, no trim storage; not a signoff or catalog-tier claim.",
+  "netlist": "dplus_pullup_load_15k75_tb.spice",
+  "include": [
+    "../../../design/netlist/dplus_pullup.spice"
+  ],
+  "analysis": {
+    "kind": "dc",
+    "args": "vdum 0 1 1"
+  },
+  "timeout_s": 900,
+  "measure": {
+    "vdp_c00_v": {
+      "spice": ".meas dc vdp_c00_v FIND v(dp00) AT=0"
+    },
+    "vdp_c01_v": {
+      "spice": ".meas dc vdp_c01_v FIND v(dp01) AT=0"
+    },
+    "vdp_c02_v": {
+      "spice": ".meas dc vdp_c02_v FIND v(dp02) AT=0"
+    },
+    "vdp_c03_v": {
+      "spice": ".meas dc vdp_c03_v FIND v(dp03) AT=0"
+    },
+    "vdp_c04_v": {
+      "spice": ".meas dc vdp_c04_v FIND v(dp04) AT=0"
+    },
+    "vdp_c05_v": {
+      "spice": ".meas dc vdp_c05_v FIND v(dp05) AT=0"
+    },
+    "vdp_c06_v": {
+      "spice": ".meas dc vdp_c06_v FIND v(dp06) AT=0"
+    },
+    "vdp_c07_v": {
+      "spice": ".meas dc vdp_c07_v FIND v(dp07) AT=0"
+    },
+    "vdp_c08_v": {
+      "spice": ".meas dc vdp_c08_v FIND v(dp08) AT=0"
+    },
+    "vdp_c09_v": {
+      "spice": ".meas dc vdp_c09_v FIND v(dp09) AT=0"
+    },
+    "vdp_c10_v": {
+      "spice": ".meas dc vdp_c10_v FIND v(dp10) AT=0"
+    },
+    "vdp_c11_v": {
+      "spice": ".meas dc vdp_c11_v FIND v(dp11) AT=0"
+    },
+    "vdp_c12_v": {
+      "spice": ".meas dc vdp_c12_v FIND v(dp12) AT=0"
+    },
+    "vdp_c13_v": {
+      "spice": ".meas dc vdp_c13_v FIND v(dp13) AT=0"
+    },
+    "vdp_c14_v": {
+      "spice": ".meas dc vdp_c14_v FIND v(dp14) AT=0"
+    },
+    "vdp_c15_v": {
+      "spice": ".meas dc vdp_c15_v FIND v(dp15) AT=0"
+    },
+    "r_c00_ohm": {
+      "expr": "vecmin(15750*(v(vdd)-v(dp00))/v(dp00))"
+    },
+    "r_c15_ohm": {
+      "expr": "vecmin(15750*(v(vdd)-v(dp15))/v(dp15))"
+    },
+    "voff_d1_v": {
+      "spice": ".meas dc voff_d1_v FIND v(dpd1) AT=0"
+    },
+    "voff_d0_v": {
+      "spice": ".meas dc voff_d0_v FIND v(dpd0) AT=0"
+    },
+    "ioff_d1_na": {
+      "spice": ".meas dc ioff_d1_na FIND i(vmd1) AT=0",
+      "scale": 1000000000.0
+    },
+    "ioff_d0_na": {
+      "spice": ".meas dc ioff_d0_na FIND i(vmd0) AT=0",
+      "scale": 1000000000.0
+    }
+  },
+  "trim": {
+    "codes": 16,
+    "measure_prefix": "vdp_c",
+    "load_ohm": 15750,
+    "target_ohm": 1500,
+    "lo_ohm": 1425,
+    "hi_ohm": 1575
+  },
+  "checks": {
+    "voff_d1_v": {
+      "max": 0.8
+    },
+    "voff_d0_v": {
+      "max": 0.8
+    },
+    "r_c00_ohm": {
+      "min": 1425.0
+    },
+    "r_c15_ohm": {
+      "max": 1575.0
+    },
+    "range_ohm": {
+      "min_spread_pct": 5.0
+    }
+  },
+  "record": {
+    "netlist_provenance": "schematic-derived netlist: xschem export of design/dplus_pullup.sch (design/netlist/dplus_pullup.spice, inlined in the snapshot below) plus the rendered testbench deck; no layout, no parasitic extraction",
+    "statistical_convention": "deterministic PVT corners only (5 process x 3 temperature x 3 supply); mismatch / Monte Carlo was NOT run. The process sections of the pinned PDK select the typical resistor parameter set at every process corner (res_typical__cap_typical), so this grid exercises the MOS corners and temperature on the ladder, not the resistor sheet-resistance spread",
+    "bounds": "the ratified limits and engineering criteria in the Method section (tb.json trim and checks)",
+    "footer": "Scope: schematic-level electrical evidence for one block at one host load, 15.75 kohm (15750 ohm): the project host-load fixture's endpoint. PASS means some trim code per corner is inside 1.425-1.575 kohm with R_eff computed from the applied load, and a disabled pull-up leaves D+ at or below 0.8 V (an engineering check from the row 6-11 VIL). It does not show that one calibration code survives voltage, temperature and host load, and does not cover resistor sheet-resistance spread, mismatch, the pull-up supply (VPU is an input), trim storage, layout, DRC/LVS, extracted parasitics or integrated-PHY behaviour. It does not relax any target. A FAIL record is evidence of failure, not compliance.",
+    "detailed": true,
+    "corner_table": [
+      "best_code",
+      "best_r_ohm",
+      "n_in_window",
+      "r_c00_ohm",
+      "r_c15_ohm",
+      "voff_d1_v",
+      "voff_d0_v"
+    ],
+    "method": [
+      "Host load: 15.75 kohm (15750 ohm) from D+ to ground on every instance. Load grade: the upper endpoint of the project host-load fixture (15 kohm +5 %). The nominal 15 kohm measurement is the separate bench sim/dplus-pullup-tolerance; nothing here replaces it.",
+      "One source for the load: sim/make_dplus_pullup_load_tb.py renders the deck's resistors, `trim.load_ohm` and the constant in the two `expr` measurements from the single value 15750 ohm, and sim/tests/test_dplus_pullup_loads.py fails if a committed file disagrees with the renderer or with another.",
+      "Stimulus: 16 pull-up instances (PU_EN = VPU), one per trim code 0..15, TRIM<i> = bit i of the code (TRIM<i> = 1 shorts ladder segment i, code 0 = maximum resistance). Control inputs sit at 0 or VPU (the documented control domain). VPU = the swept supply `vsup` (3.0 / 3.3 / 3.6 V).",
+      "Raw measurement: V(DP) per code (`vdp_cNN_v`, DC operating point). Derived by sim/harness/trim.py: I_load = V(DP)/15750 ohm [A, from D+ into the load]; R_eff = (VPU - V(DP))/I_load [ohm]. R_eff includes the enable switch, the ladder and the bypass switches. A code with V(DP) not finite, not > 0 or not < VPU yields no resistance and fails the corner.",
+      "Acceptance (existential over codes, within each corner): at least one code with 1425 <= R_eff <= 1575 ohm, inclusive bounds, at each unique corner of the selected matrix (45 for the base experiment, 225 for the resistor-sets variant). The bound is NOT applied to every code. All 16 codes must be present and finite at every corner. Best code = smallest |R_eff - 1500|, ties to the lowest code. Missing, duplicate or unexpected corners, a failed simulation, missing/non-finite code data or a corner with no passing code make the record FAIL.",
+      "Row 6-14 in the request: the code-0 and code-15 effective resistances are also derived on the execution host as `expr` measurements (`r_c00_ohm`, `r_c15_ohm`; ngspice evaluates 15750*(V(VDD)-V(DP))/V(DP) after the analysis; `vecmin` reduces over the dummy two-point sweep, whose points are identical) and carry the row's window as two one-sided limits the envelope grades per corner: `r_c00_ohm` >= 1425 ohm and `r_c15_ohm` <= 1575 ohm. The two bounds say the ladder SPANS the window; only the harness trim analysis above (`n_in_window` >= 1) turns spanning into a code inside it. The record states both verdicts.",
+      "Per-corner derived data: `r_cNN_ohm` (all codes), `best_code`, `best_r_ohm`, `best_err_ohm`, `n_in_window`, `step_cNN_ohm` (R(code-1) - R(code)), `step_min_ohm`, `step_max_ohm`, `range_ohm` (R(code 0) - R(code 15)), `n_nonmonotonic`.",
+      "Limit of the selection: the best code is chosen independently per corner. That shows the trim range and step cover every corner at this load; it does not show that one calibration code is valid across voltage, temperature and host load after trim at one condition.",
+      "Disabled state (PU_EN = 0): `voff_d1_v` / `voff_d0_v` = V(DP) with TRIM=1111 / 0000 (both trim extremes) and the same 15750 ohm load. Harness check: D+ at or below 0.8 V at both extremes, i.e. released, not pulled up. 0.8 V is an engineering check taken from the ratified single-ended receiver VIL (the 'Single-ended receiver thresholds' row, 6-11), below which a host reads D+ low. The interface row has no number of its own, so the bound carries no envelope limit. `ioff_d1_na` / `ioff_d0_na` = current the disabled pull-up delivers into D+ through the load (positive out of the pull-up); data only, no leakage limit is ratified and none is applied. The forced-D+ leakage conditions (D+ at 0 V or VPU) do not depend on the load and stay in sim/dplus-pullup-tolerance.",
+      "`range_ohm` (the ladder's trim span) spreading >= 5 % across the grid is a harness-integrity bound (temperature and MOS corner sections took effect), not a spec row."
+    ]
+  },
+  "variants": {
+    "resistor-sets": {
+      "matrix_id": "pvt225-mos-rc",
+      "claim": "Effective D+ pull-up resistance of the sky130 trimmed pull-up over the 225-point resistor-set matrix (the 45 temperature/supply/MOS points of the base experiment repeated for each of the five pinned-library resistor/capacitor parameter sets typical, ll, hh, hl, lh; sim/corners-resistor-sets.json, spec/decision-records/0005-resistor-sheet-resistance-corner-coverage.md) with 15.75 kohm (15750 ohm) from D+ to ground in place of the nominal 15 kohm host load. Load grade: the upper endpoint of the project host-load fixture (15 kohm +5 %). (spec/usb2-phy.md section 6 row 'FS device D+ pull-up': 1.5 kohm +/-5 %, i.e. 1.425-1.575 kohm, to 3.0-3.6 V.) PASS when at least one trim code at each point is inside the inclusive window, with the effective resistance computed from the applied 15750 ohm (trim selected at test; a different code may be chosen per point), and when the disabled pull-up (PU_EN = 0) leaves D+ at or below 0.8 V into the same load at both trim extremes -- the two static states of the analog side of the section 6 row 'Control interface from UTMI layer' at this load. The 0.8 V bound is an engineering check taken from the ratified single-ended receiver VIL (row 6-11), not a ratified limit of the interface row: a harness check with no envelope limit. The ratified window and the nominal 15 kohm bench (sim/dplus-pullup-tolerance) are unchanged. The bench holds PU_EN at 0 or VPU. Schematic-level, deterministic, no mismatch (no Monte Carlo), no layout parasitics, no regulator, no trim storage; not a signoff or catalog-tier claim.",
+      "record": {
+        "statistical_convention": "deterministic corners only (5 MOS corners x 5 resistor/capacitor parameter sets x 3 temperature x 3 supply); mismatch / Monte Carlo was NOT run. The suffixed sections (ll, hh, hl, lh) select the pinned library's res_low/res_high and cap_low/cap_high sets together with the matching drawn-width tolerances (tol_*); the ladder resistor (res_generic_po) responds through rp1 and tol_poly, so these are the PDK's own sheet-resistance corners but they are not resistor-only sections, and the PDK ships them as global corners (all resistors move together), not as per-device spread",
+        "method": [
+          "Host load: 15.75 kohm (15750 ohm) from D+ to ground on every instance. Load grade: the upper endpoint of the project host-load fixture (15 kohm +5 %). The nominal 15 kohm measurement is the separate bench sim/dplus-pullup-tolerance; nothing here replaces it.",
+          "One source for the load: sim/make_dplus_pullup_load_tb.py renders the deck's resistors, `trim.load_ohm` and the constant in the two `expr` measurements from the single value 15750 ohm, and sim/tests/test_dplus_pullup_loads.py fails if a committed file disagrees with the renderer or with another.",
+          "Stimulus: 16 pull-up instances (PU_EN = VPU), one per trim code 0..15, TRIM<i> = bit i of the code (TRIM<i> = 1 shorts ladder segment i, code 0 = maximum resistance). Control inputs sit at 0 or VPU (the documented control domain). VPU = the swept supply `vsup` (3.0 / 3.3 / 3.6 V).",
+          "Raw measurement: V(DP) per code (`vdp_cNN_v`, DC operating point). Derived by sim/harness/trim.py: I_load = V(DP)/15750 ohm [A, from D+ into the load]; R_eff = (VPU - V(DP))/I_load [ohm]. R_eff includes the enable switch, the ladder and the bypass switches. A code with V(DP) not finite, not > 0 or not < VPU yields no resistance and fails the corner.",
+          "Acceptance (existential over codes, within each corner): at least one code with 1425 <= R_eff <= 1575 ohm, inclusive bounds, at each unique corner of the selected matrix (45 for the base experiment, 225 for the resistor-sets variant). The bound is NOT applied to every code. All 16 codes must be present and finite at every corner. Best code = smallest |R_eff - 1500|, ties to the lowest code. Missing, duplicate or unexpected corners, a failed simulation, missing/non-finite code data or a corner with no passing code make the record FAIL.",
+          "Row 6-14 in the request: the code-0 and code-15 effective resistances are also derived on the execution host as `expr` measurements (`r_c00_ohm`, `r_c15_ohm`; ngspice evaluates 15750*(V(VDD)-V(DP))/V(DP) after the analysis; `vecmin` reduces over the dummy two-point sweep, whose points are identical) and carry the row's window as two one-sided limits the envelope grades per corner: `r_c00_ohm` >= 1425 ohm and `r_c15_ohm` <= 1575 ohm. The two bounds say the ladder SPANS the window; only the harness trim analysis above (`n_in_window` >= 1) turns spanning into a code inside it. The record states both verdicts.",
+          "Per-corner derived data: `r_cNN_ohm` (all codes), `best_code`, `best_r_ohm`, `best_err_ohm`, `n_in_window`, `step_cNN_ohm` (R(code-1) - R(code)), `step_min_ohm`, `step_max_ohm`, `range_ohm` (R(code 0) - R(code 15)), `n_nonmonotonic`.",
+          "Limit of the selection: the best code is chosen independently per corner. That shows the trim range and step cover every corner at this load; it does not show that one calibration code is valid across voltage, temperature and host load after trim at one condition.",
+          "Disabled state (PU_EN = 0): `voff_d1_v` / `voff_d0_v` = V(DP) with TRIM=1111 / 0000 (both trim extremes) and the same 15750 ohm load. Harness check: D+ at or below 0.8 V at both extremes, i.e. released, not pulled up. 0.8 V is an engineering check taken from the ratified single-ended receiver VIL (the 'Single-ended receiver thresholds' row, 6-11), below which a host reads D+ low. The interface row has no number of its own, so the bound carries no envelope limit. `ioff_d1_na` / `ioff_d0_na` = current the disabled pull-up delivers into D+ through the load (positive out of the pull-up); data only, no leakage limit is ratified and none is applied. The forced-D+ leakage conditions (D+ at 0 V or VPU) do not depend on the load and stay in sim/dplus-pullup-tolerance.",
+          "`range_ohm` (the ladder's trim span) spreading >= 5 % across the grid is a harness-integrity bound (temperature and MOS corner sections took effect), not a spec row.",
+          "Resistor coverage: each point's process section is one of 25 pinned-library sections = 5 MOS corners x {typical, ll, hh, hl, lh}; the section -> (MOS file, resistor set, capacitor set) mapping and the resolved library includes are recorded in evidence.json (`sections`) and checked by the lint against the approved map. The bare sections `ll`, `hh`, `hl`, `lh` carry the tt MOS corner. The host load is an ideal resistor and does not move with the section.",
+          "Compatibility: this record is a supplement to, not a replacement for, the 45-point record at the same load (res_typical only)."
+        ],
+        "footer": "Scope: schematic-level electrical evidence for one block at one host load, 15.75 kohm (15750 ohm): the project host-load fixture's endpoint. PASS means some trim code per point is inside 1.425-1.575 kohm with R_eff computed from the applied load, and a disabled pull-up leaves D+ at or below 0.8 V (an engineering check from the row 6-11 VIL). It does not show that one calibration code survives voltage, temperature and host load, and does not cover per-device resistor spread, mismatch, the pull-up supply (VPU is an input), trim storage, layout, DRC/LVS, extracted parasitics or integrated-PHY behaviour. It does not relax any target. A FAIL record is evidence of failure, not compliance."
+      }
+    }
+  }
+}

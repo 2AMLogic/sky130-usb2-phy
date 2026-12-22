@@ -271,10 +271,10 @@ The item's declared row set is `signoff/spec/analog-rows.json`.
   awaits ratification. The receiver threshold benches force pad voltage.
   The sibling [SG13G2 TX-DC row](https://github.com/2AMLogic/sg13g2-usb2-phy/blob/2123d6a/spec/target-spec.md)
   repeats VOH at 14.25 kohm to ground and VOL at 1.425 kohm to 3.6 V.
-  The SKY130 runs use nominal loads only. Issue #865 explicitly deferred
-  endpoint measurements. The characterization report specifies the
-  deferred tests for the driver and D+ pull-up across the downstream
-  termination range. [External load coverage](../../docs/characterization.md#external-load-coverage)
+  The SKY130 runs this record relied on use nominal loads only. Issue #865
+  explicitly deferred endpoint measurements, and #916 has since recorded
+  them for the driver and D+ pull-up. The characterization report names
+  those records and lists the cases still unmeasured. [External load coverage](../../docs/characterization.md#external-load-coverage)
 - **6-17 enters the set as a declared gap, owned by #900.** It is not
   cited. The single-ended receiver threshold records measure each output's
   static logic levels at 45 corners, as engineering criteria under a claim

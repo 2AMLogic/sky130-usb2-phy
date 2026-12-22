@@ -124,7 +124,7 @@ schematic-level and which are post-layout. The D+ pull-up results there
 (the schematic corner sweeps and the two-corner run on the extracted layout)
 were measured with the nominal 15 kΩ host load of row 6-15 on D+. The
 report's [external load coverage](../docs/characterization.md#external-load-coverage)
-lists the endpoint-load runs that are deferred.
+names the endpoint-load records and lists the cases still unmeasured.
 
 ### Resolving the two open rows from the original issue
 

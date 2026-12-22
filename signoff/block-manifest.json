@@ -177,11 +177,11 @@
     ],
     "8": {
       "file": "signoff/evidence/characterization-report.json",
-      "content_hash": "sha256:d3c76a3daf5866600a7471bf8f1bad14140275f05b284bd3080d7a2f012e37c6"
+      "content_hash": "sha256:036c5e7551dd2869925cddae92c08baeeae71fe40e5735c5393c6a32534fb18e"
     },
     "9": {
       "file": "signoff/evidence/item-9-testbenches.json",
-      "content_hash": "sha256:0a2dc68b29decac60f26143ca404e8ebcbf74c7e1e0b6d02433e9bcf5235918f"
+      "content_hash": "sha256:0f865c29737b862b38990efa274aa51838482e5062f3ee352e99a8dcc2ceec83"
     },
     "10": {
       "file": "signoff/evidence/item-10-hygiene.json",
@@ -191,7 +191,7 @@
       "not_applicable": {
         "spec": {
           "file": "signoff/spec/digital-rows.json",
-          "content_hash": "sha256:a53f1d687ce71a3a54cfdd15a57ab4fd10874045b220344b1881e5957a6d58ec"
+          "content_hash": "sha256:14260c6194e13741ed37644778640cea041aaa749a9786db90d6d854df3b0119"
         },
         "statement": {
           "file": "signoff/evidence/item-6-digital-not-applicable.json",
