@@ -109,6 +109,24 @@ def test_resolve_synth_without_a_corner_keeps_the_committed_one(top):
 
 
 # --------------------------------------------------------------------------
+# A chained path that is not known yet is filled in later, by the same substitution
+# --------------------------------------------------------------------------
+@pytest.mark.parametrize("top", TOPS)
+def test_filling_in_a_chained_path_later_equals_resolving_with_it(top):
+    par = run_flow.resolve_par(template("par", top), "c", "<netlist>")
+    sta = run_flow.resolve_sta(template("sta", top), "c", "<def>")
+    lvs = run_flow.resolve_lvs(template("lvs", top), "<layout>", "<reference>")
+    assert run_flow.chain_par(par, NETLIST) is par
+    assert run_flow.chain_sta(sta, DEF) is sta
+    assert run_flow.chain_lvs(lvs, LAYOUT, REFERENCE) is lvs
+    # Compared as JSON text: key order is part of what a stage hands to `klt`.
+    assert json.dumps(par) == json.dumps(run_flow.resolve_par(template("par", top), "c", NETLIST))
+    assert json.dumps(sta) == json.dumps(run_flow.resolve_sta(template("sta", top), "c", DEF))
+    assert json.dumps(lvs) == json.dumps(
+        run_flow.resolve_lvs(template("lvs", top), LAYOUT, REFERENCE))
+
+
+# --------------------------------------------------------------------------
 # No shared state: every call resolves a fresh document
 # --------------------------------------------------------------------------
 def _append_sweep(request: dict) -> None:

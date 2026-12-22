@@ -16,7 +16,7 @@
     },
     "2.digital": {
       "file": "signoff/evidence/item-2-digital-layout.json",
-      "content_hash": "sha256:c71b4e69e7b397966186fcf91acf955455cd137033ddced2a6fba61d7dcabb12"
+      "content_hash": "sha256:966d7a132b21ee8fa07f668950a32ca1f95683125bdfa0d61d36da9fa27a4e09"
     },
     "3.analog": [
       {
@@ -181,7 +181,7 @@
     },
     "9": {
       "file": "signoff/evidence/item-9-testbenches.json",
-      "content_hash": "sha256:06fb2015d0c45d24232274b26dbd1081521c1c1da5ea15f688c8101d9729c66d"
+      "content_hash": "sha256:0f865c29737b862b38990efa274aa51838482e5062f3ee352e99a8dcc2ceec83"
     },
     "10": {
       "file": "signoff/evidence/item-10-hygiene.json",
