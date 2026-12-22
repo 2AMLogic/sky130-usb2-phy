@@ -162,7 +162,7 @@ def test_check_env_output_names_the_fields_it_always_did(home, capsys, matrix_id
     lib = pdk / "libs.tech" / "ngspice" / "sky130.lib.spice"
     write_approved_sections(lib, matrix)
     assert run_corners.main(["--check-env", "--matrix", matrix_id]) == 0
-    ev, bad = runner.section_evidence(runner.lib_section_includes(lib), matrix.process)
+    ev, bad = runner.section_evidence(runner.lib_section_includes_bytes(lib.read_bytes()), matrix.process)
     assert bad == []
     want = {"path": str(pdk), "lib": str(lib), "lib_sha256": hashlib.sha256(lib.read_bytes()).hexdigest(),
             "open_pdks_commit": NEW, "sections_present": list(matrix.process), "sections": ev}
@@ -195,7 +195,6 @@ def test_section_mapping_is_parsed_from_the_bytes_read_text_would_decode(tmp_pat
     lib.write_bytes(raw)
     assert integrity.read_text_bytes(raw, errors="replace") == lib.read_text(errors="replace")
     assert runner.lib_section_includes_bytes(raw) == want
-    assert runner.lib_section_includes(lib) == want
 
 
 def test_section_mapping_preserves_the_locale_decoded_section_name(tmp_path):
@@ -207,7 +206,6 @@ def test_section_mapping_preserves_the_locale_decoded_section_name(tmp_path):
     assert section != "tt"
     assert integrity.read_text_bytes(raw, errors="replace") == decoded
     assert runner.lib_section_includes_bytes(raw) == {section: ["x.spice"]}
-    assert runner.lib_section_includes(lib) == {section: ["x.spice"]}
 
 
 def test_known_pins_by_record_date():

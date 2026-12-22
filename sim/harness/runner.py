@@ -34,8 +34,13 @@ class RunError(RuntimeError):
 
 
 def lib_section_includes_bytes(lib_bytes: bytes) -> dict[str, list[str]]:
-    """`lib_section_includes` without the file read: `lib_bytes` is decoded exactly as that helper
-    decodes the library it names (locale encoding, universal newlines, undecodable bytes replaced)."""
+    """`.lib <section>` -> the `.include` targets between it and its `.endl`.
+
+    Decode the captured bytes as `Path.read_text(errors="replace")` would, using the
+    locale encoding, universal newlines and replacement characters for undecodable bytes.
+
+    Every section declaration gets a key, empty ones included, so the mapping's keys are
+    also the set of section names the library makes available."""
     out: dict[str, list[str]] = {}
     cur = None
     for line in read_text_bytes(lib_bytes, errors="replace").splitlines():
@@ -50,14 +55,6 @@ def lib_section_includes_bytes(lib_bytes: bytes) -> dict[str, list[str]]:
     return out
 
 
-def lib_section_includes(lib_path: Path) -> dict[str, list[str]]:
-    """`.lib <section>` -> the `.include` targets between it and its `.endl`.
-
-    Every section declaration gets a key, empty ones included, so the mapping's keys are
-    also the set of section names the library makes available."""
-    return lib_section_includes_bytes(lib_path.read_bytes())
-
-
 def expected_includes(section: str) -> list[str]:
     mos, res, cap = mx.SECTION_MAP[section]
     rc = f"r+c/res_{res}__cap_{cap}"
@@ -65,8 +62,10 @@ def expected_includes(section: str) -> list[str]:
 
 
 def section_evidence(inc: dict[str, list[str]], sections) -> tuple[dict, list[str]]:
-    """Resolved includes per section against the parsed library mapping (`lib_section_includes`),
-    and mismatches against the approved section map."""
+    """Return resolved includes per section and mismatches against the approved section map.
+
+    `lib_section_includes_bytes` builds the input mapping from library bytes using the
+    locale encoding, universal newlines and replacement characters for undecodable bytes."""
     ev, bad = {}, []
     for s in sections:
         got = inc.get(s)
