@@ -28,8 +28,9 @@ asynchronous class (DR-0015, proposed). The revision puts the port table,
 Decision 5, the `false_path_from` examples and the endpoint counts on the
 41-bit port list of `rtl/usb_utmi_top.v`. No budget value moves and nothing was
 re-run: Context and Evidence still describe the 2026-12-20 run and probe on
-the 39-bit interface, as measured, and every count for the 41-bit interface is
-labelled as expected.
+the 39-bit interface, as measured. For the 41-bit interface, the 36
+unconstrained endpoints are measured (run `20261222-082604-7ceb48f`) and what
+would remain under this budget is labelled as expected.
 
 ## Context
 
@@ -220,10 +221,12 @@ truthfully and that is all it does. What protects these inputs is the
 synchronizer structure, the cocotb suite and the `sta_cdc` probe session, as
 before.
 
-`TermSelect` and `XcvrSelect[1:0]` take the same entry although they have no
-timing endpoint today (Context). The tool accepts a delay on an unconnected
-port (probe). They are listed now so that the port list and the budget do not
-drift apart when #859 gives `TermSelect` a consumer.
+`TermSelect` and `XcvrSelect[1:0]` take the same entry. All three ports were
+unconnected on the netlist probed, so none had a timing endpoint there
+(Context). On the current interface #859 has given `TermSelect` a consumer and
+a capture pin; only `XcvrSelect[1:0]` still has none. The tool accepts a delay
+on an unconnected port (probe), and `XcvrSelect[1:0]` is listed so that the
+port list and the budget do not drift apart.
 
 **The rule that is real: `DataOut` against `TxValid`.** On the first byte of a
 packet the link raises `TxValid` in the cycle it first presents `DataOut`.
