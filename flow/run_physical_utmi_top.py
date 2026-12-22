@@ -20,6 +20,12 @@ wrapper that bind-mounts only `$PWD` (see `stage_netlist`). The digest verified
 at staging is the one every summary and record names: a source regenerated
 while the stages run is refused before anything is published (exit 2).
 
+Requests: the six request templates (place-and-route, the four STA sessions,
+LVS) are read once per corner, before any stage. The static gate checks those
+documents and the stages are handed the same ones, with the staged netlist,
+the routed DEF and the LVS netlists chained in as they appear, so a template
+edited while a stage runs cannot reach a later stage unchecked (issue #914).
+
 Timing. Four `klt sta` sessions run per corner, all against this corner's own
 routed DEF:
 
@@ -108,6 +114,9 @@ REQUESTS = {
 }
 STA_STAGES = ("sta", "sta_clk_144", "sta_clk_utmi", "sta_cdc")
 STAGE_ORDER = ["place_and_route", *STA_STAGES, "extract", "lvs", "drc"]
+# What a request names for a chained path until the stage producing it has run.
+PLAN_DEF = "<PAR def_path under .klt/place-and-route>"
+PLAN_VERILOG = "<PAR verilog_path>"
 # Work-directory / artifact file names, per stage.
 REPORT_NAMES = {
     "place_and_route": "place-and-route-report.json",
@@ -198,6 +207,28 @@ def resolve_lvs(layout_netlist: str, reference_netlist: str) -> dict:
     return run_flow.resolve_lvs(REQUESTS["lvs"], layout_netlist, reference_netlist)
 
 
+def extract_output(work: Path) -> Path:
+    """Where `klt extract -o` writes this corner's layout netlist."""
+    return work / ".klt" / "extract" / f"{TOP}.gate.spice"
+
+
+def resolve_requests(corner: str, work: Path) -> dict[str, dict]:
+    """This corner's six request documents, each template read exactly once.
+
+    The static gate checks these documents, and the preview prints and the
+    runner saves the same ones, so a template edited after the gate cannot
+    reach a stage (issue #914). The chained paths are the preview's here: the
+    planned staged netlist and extract output, and placeholders for what
+    place-and-route has yet to write. `run_corner` chains the real paths in
+    (`run_flow.chain_*`) as the stages producing them return.
+    """
+    return {
+        "place_and_route": resolve_par(corner, str(work / NETLIST.name)),
+        **{stage: resolve_sta(corner, PLAN_DEF, stage) for stage in STA_STAGES},
+        "lvs": resolve_lvs(str(extract_output(work)), PLAN_VERILOG),
+    }
+
+
 def extract_argv(gds_path: str, output: str) -> list[str]:
     """`klt extract` argv from the real-top template (shared builder: `run_flow.extract_argv`)."""
     return run_flow.extract_argv(run_flow.load_json(REQUESTS["extract"]), gds_path, output)
@@ -264,10 +295,16 @@ def pinned_deck_hash(coverage: dict | None = None) -> str:
     return coverage["content_hash"]
 
 
-def static_gate_problems(corner: str) -> list[str]:
-    """Check the committed templates still honour the issue's invariants."""
+def static_gate_problems(corner: str, requests: dict[str, dict] | None = None) -> list[str]:
+    """Check this corner's requests still honour the issue's invariants.
+
+    `requests` is the `resolve_requests` set the caller goes on to preview or
+    run. Without one, a set is resolved from the templates only to be checked.
+    """
+    if requests is None:
+        requests = resolve_requests(corner, BUILD_ROOT / corner)
     problems: list[str] = []
-    par = resolve_par(corner, str(NETLIST))
+    par = requests["place_and_route"]
     stub_par = run_flow.load_json(STUB_PAR)
     if par.get("hdl_toplevel") != TOP:
         problems.append(f"PAR hdl_toplevel is {par.get('hdl_toplevel')!r}, expected {TOP!r}")
@@ -282,23 +319,23 @@ def static_gate_problems(corner: str) -> list[str]:
             "groups, and nothing else (a domain place-and-route is not told about gets no "
             "clock tree)"
         )
-    sta_cons = (resolve_sta(corner, "x.def").get("constraints")) or {}
+    sta_cons = requests["sta"].get("constraints") or {}
     if sta_cons.get("clocks") != CLOCK_DOMAINS:
         problems.append("STA constraints do not declare both committed clock domains")
     if sta_cons.get("clock_groups") != CLOCK_GROUPS:
         problems.append("STA constraints do not place the two clocks in asynchronous groups")
-    cdc_cons = (resolve_sta(corner, "x.def", "sta_cdc").get("constraints")) or {}
+    cdc_cons = requests["sta_cdc"].get("constraints") or {}
     if cdc_cons != {"clocks": CLOCK_DOMAINS}:
         problems.append("the CDC probe must declare both clocks and no clock groups")
     for stage, port, period in (
         ("sta_clk_144", CLOCK_PORT, CLOCK_PERIOD_NS),
         ("sta_clk_utmi", UTMI_CLOCK_PORT, UTMI_CLOCK_PERIOD_NS),
     ):
-        if (resolve_sta(corner, "x.def", stage).get("constraints")) != {
+        if requests[stage].get("constraints") != {
             "clock_port": port, "clock_period_ns": period
         }:
             problems.append(f"{stage} constraints are not {port} @ {period} ns")
-    lvs = resolve_lvs("a", "b")
+    lvs = requests["lvs"]
     if (lvs.get("options") or {}).get("power_connectivity") != (
         run_flow.load_json(STUB_LVS).get("options") or {}
     ).get("power_connectivity"):
@@ -308,30 +345,33 @@ def static_gate_problems(corner: str) -> list[str]:
     return problems
 
 
-def sta_steps(corner: str, def_path: str) -> list[dict]:
+def sta_steps(requests: dict[str, dict]) -> list[dict]:
     """The STA sessions in run order, as plan steps: `klt sta` on each session's own request file.
 
-    `def_path` is the routed DEF every session times: a placeholder under the
-    preview, the PAR envelope's path under the runner.
+    Every session times the routed DEF its request names: a placeholder under
+    the preview, the PAR envelope's path once the runner has chained it in.
     """
     return [
-        {"stage": stage, "cmd": ["sta", REQUEST_NAMES[stage]],
-         "request": resolve_sta(corner, def_path, stage)}
+        {"stage": stage, "cmd": ["sta", REQUEST_NAMES[stage]], "request": requests[stage]}
         for stage in STA_STAGES
     ]
 
 
-def plan(corner: str, work: Path) -> list[dict]:
-    """The stage plan with placeholder chained paths (what --dry-run prints)."""
-    par_dir = ".klt/place-and-route"
-    out = work / ".klt" / "extract" / f"{TOP}.gate.spice"
+def plan(corner: str, work: Path, requests: dict[str, dict] | None = None) -> list[dict]:
+    """The stage plan with placeholder chained paths (what --dry-run prints).
+
+    Built from `requests` when the caller has already resolved (and checked)
+    this corner's set, so the plan shows the documents the gate read.
+    """
+    if requests is None:
+        requests = resolve_requests(corner, work)
+    out = extract_output(work)
     return [
         {"stage": "place_and_route", "cmd": ["place-and-route", REQUEST_NAMES["place_and_route"]],
-         "request": resolve_par(corner, str(work / NETLIST.name))},
-        *sta_steps(corner, f"<PAR def_path under {par_dir}>"),
+         "request": requests["place_and_route"]},
+        *sta_steps(requests),
         {"stage": "extract", "cmd": extract_argv("<PAR gds_path>", str(out)), "request": None},
-        {"stage": "lvs", "cmd": ["lvs", REQUEST_NAMES["lvs"]],
-         "request": resolve_lvs(str(out), "<PAR verilog_path>")},
+        {"stage": "lvs", "cmd": ["lvs", REQUEST_NAMES["lvs"]], "request": requests["lvs"]},
         {"stage": "drc", "cmd": drc_argv("<PAR gds_path>"), "request": None},
     ]
 
@@ -621,7 +661,8 @@ def run_corner(
         stage_status[stage] = "ran"
 
     try:
-        problems = static_gate_problems(corner)
+        requests = resolve_requests(corner, work)
+        problems = static_gate_problems(corner, requests)
         if problems:
             raise run_flow.StageError("template invariants violated: " + "; ".join(problems))
         if not NETLIST.is_file():
@@ -630,7 +671,7 @@ def run_corner(
         current = "place_and_route"
         request_name = REQUEST_NAMES[current]
         staged_netlist, input_digest = stage_netlist(work)
-        _save(work, request_name, resolve_par(corner, str(staged_netlist)))
+        _save(work, request_name, run_flow.chain_par(requests[current], str(staged_netlist)))
         par = runner(["place-and-route", request_name], work, env)
         record(current, par, request_name)
         paths = {
@@ -639,14 +680,14 @@ def run_corner(
             "verilog": need(par, "verilog_path", current),
         }
 
-        for step in sta_steps(corner, paths["def"]):
+        for step in sta_steps(requests):
             current = step["stage"]
             request_name = REQUEST_NAMES[current]
-            _save(work, request_name, step["request"])
+            _save(work, request_name, run_flow.chain_sta(step["request"], paths["def"]))
             record(current, runner(step["cmd"], work, env), request_name)
 
         current = "extract"
-        out = (work / ".klt" / "extract" / f"{TOP}.gate.spice").resolve()
+        out = extract_output(work).resolve()
         out.parent.mkdir(parents=True, exist_ok=True)
         argv = extract_argv(paths["gds"], str(out))
         request_name = REQUEST_NAMES[current]
@@ -664,7 +705,8 @@ def run_corner(
 
         current = "lvs"
         request_name = REQUEST_NAMES[current]
-        _save(work, request_name, resolve_lvs(paths["extracted"], paths["verilog"]))
+        _save(work, request_name,
+              run_flow.chain_lvs(requests[current], paths["extracted"], paths["verilog"]))
         record(current, runner(["lvs", request_name], work, env), request_name)
 
         current = "drc"
@@ -1345,9 +1387,11 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  timing   : {TIMING_COVERAGE_NOTE}")
     if args.dry_run:
         for corner in corners:
-            bad = static_gate_problems(corner)
+            work = BUILD_ROOT / corner
+            requests = resolve_requests(corner, work)
+            bad = static_gate_problems(corner, requests)
             print(f"\n== corner {corner} ==" + (f"  TEMPLATE PROBLEMS: {bad}" if bad else ""))
-            steps = {s["stage"]: s for s in plan(corner, BUILD_ROOT / corner)}
+            steps = {s["stage"]: s for s in plan(corner, work, requests)}
             for step in steps.values():
                 print(f"  {step['stage']:<16} klt {' '.join(step['cmd'])}")
             par, sta, lvs = (steps[k]["request"] for k in ("place_and_route", "sta", "lvs"))
