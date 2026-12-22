@@ -29,7 +29,6 @@ def home(tmp_path, monkeypatch):
     h = tmp_path / "home"
     h.mkdir()
     monkeypatch.setenv("HOME", str(h))
-    monkeypatch.setattr(run_flow.shutil, "which", lambda name: None)  # klt absent: no fallback
     return h
 
 
