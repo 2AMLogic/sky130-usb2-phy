@@ -49,6 +49,7 @@ spec/
 | [0011](decision-records/0011-utmi-top-io-timing-budget.md) | I/O timing budget for the UTMI top (`usb_utmi_top`) | Proposed |
 | [0012](decision-records/0012-pullup-enable-sequencing.md) | The D+ pull-up enable: what drives it, and what it survives | Proposed |
 | [0013](decision-records/0013-pll-lvs-status.md) | LVS status of the pinned `sky130-pll` reference | Proposed |
+| [0014](decision-records/0014-utmi-105-port-table-reconciliation.md) | The UTMI port table against the primary UTMI 1.05 text | Proposed |
 
 A record is never deleted or rewritten once ratified — a later change
 supersedes it with a new record rather than editing history in place.

@@ -1,0 +1,1226 @@
+{
+  "name": "receiver-edge-skew",
+  "description": "sky130 full-speed receivers (design/differential_receiver.sch, design/se_receiver_dp.sch, design/se_receiver_dm.sch) driven by one D+/D- J <-> K stimulus at 4 ns and 20 ns line edge rates and 1.3 / 1.65 / 2.0 V pad crossover voltages, across the 45-point PVT matrix: the time of each output's VDD/2 crossing against the others.",
+  "claim": "Edge timing skew between the three full-speed receiver outputs (RXD from the differential receiver, RXDP and RXDM from the single-ended receivers) responding to the same D+/D- J-to-K and K-to-J transitions at 4 ns and 20 ns line edge rates and 1.3 / 1.65 / 2.0 V pad crossover voltages over the 45-point PVT matrix, with 50 fF on each output: signed offsets of RXDP and RXDM from RXD at VDD/2, and the intervals within each transition during which both single-ended outputs read low, or both read high. Schematic measurement at the stated loading; no receiver-delay limit is ratified, so no timing value is graded. Schematic-level, deterministic, no mismatch (no Monte Carlo), no passive-process spread, no pad, package, cable, level-shifter or interconnect model, no layout parasitics; not a signoff claim.",
+  "netlist": "receiver_skew_tb.spice",
+  "include": [
+    "../../../design/netlist/differential_receiver.spice",
+    "../../../design/netlist/se_receiver_dp.spice",
+    "../../../design/netlist/se_receiver_dm.spice"
+  ],
+  "analysis": {
+    "kind": "tran",
+    "args": "10p 300n"
+  },
+  "timeout_s": 900,
+  "measure": {
+    "t_pad_e4_c1p3_jk_ns": {
+      "spice": ".meas tran t_pad_e4_c1p3_jk_ns WHEN v(dp_e4_c1p3)=v(dm_e4_c1p3) CROSS=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "v_pad_e4_c1p3_jk_v": {
+      "spice": ".meas tran v_pad_e4_c1p3_jk_v FIND v(dp_e4_c1p3) WHEN v(dp_e4_c1p3)=v(dm_e4_c1p3) CROSS=1 FROM=90n TO=180n"
+    },
+    "t_rxd_e4_c1p3_jk_ns": {
+      "spice": ".meas tran t_rxd_e4_c1p3_jk_ns WHEN v(rxd_e4_c1p3)=v(half) FALL=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxd_first_e4_c1p3_jk_ns": {
+      "spice": ".meas tran t_rxd_first_e4_c1p3_jk_ns WHEN v(rxd_e4_c1p3)=v(half) CROSS=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxd_last_e4_c1p3_jk_ns": {
+      "spice": ".meas tran t_rxd_last_e4_c1p3_jk_ns WHEN v(rxd_e4_c1p3)=v(half) CROSS=LAST FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxdp_e4_c1p3_jk_ns": {
+      "spice": ".meas tran t_rxdp_e4_c1p3_jk_ns WHEN v(rxdp_e4_c1p3)=v(half) FALL=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxdp_first_e4_c1p3_jk_ns": {
+      "spice": ".meas tran t_rxdp_first_e4_c1p3_jk_ns WHEN v(rxdp_e4_c1p3)=v(half) CROSS=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxdp_last_e4_c1p3_jk_ns": {
+      "spice": ".meas tran t_rxdp_last_e4_c1p3_jk_ns WHEN v(rxdp_e4_c1p3)=v(half) CROSS=LAST FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxdm_e4_c1p3_jk_ns": {
+      "spice": ".meas tran t_rxdm_e4_c1p3_jk_ns WHEN v(rxdm_e4_c1p3)=v(half) RISE=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxdm_first_e4_c1p3_jk_ns": {
+      "spice": ".meas tran t_rxdm_first_e4_c1p3_jk_ns WHEN v(rxdm_e4_c1p3)=v(half) CROSS=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxdm_last_e4_c1p3_jk_ns": {
+      "spice": ".meas tran t_rxdm_last_e4_c1p3_jk_ns WHEN v(rxdm_e4_c1p3)=v(half) CROSS=LAST FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "off_dp_e4_c1p3_jk_ns": {
+      "spice": ".meas tran off_dp_e4_c1p3_jk_ns PARAM='t_rxdp_e4_c1p3_jk_ns - t_rxd_e4_c1p3_jk_ns'",
+      "scale": 1000000000.0
+    },
+    "off_dm_e4_c1p3_jk_ns": {
+      "spice": ".meas tran off_dm_e4_c1p3_jk_ns PARAM='t_rxdm_e4_c1p3_jk_ns - t_rxd_e4_c1p3_jk_ns'",
+      "scale": 1000000000.0
+    },
+    "both_low_e4_c1p3_jk_ns": {
+      "spice": ".meas tran both_low_e4_c1p3_jk_ns PARAM='max(0, t_rxdm_e4_c1p3_jk_ns - t_rxdp_e4_c1p3_jk_ns)'",
+      "scale": 1000000000.0
+    },
+    "both_high_e4_c1p3_jk_ns": {
+      "spice": ".meas tran both_high_e4_c1p3_jk_ns PARAM='max(0, t_rxdp_e4_c1p3_jk_ns - t_rxdm_e4_c1p3_jk_ns)'",
+      "scale": 1000000000.0
+    },
+    "t_pad_e4_c1p3_kj_ns": {
+      "spice": ".meas tran t_pad_e4_c1p3_kj_ns WHEN v(dp_e4_c1p3)=v(dm_e4_c1p3) CROSS=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "v_pad_e4_c1p3_kj_v": {
+      "spice": ".meas tran v_pad_e4_c1p3_kj_v FIND v(dp_e4_c1p3) WHEN v(dp_e4_c1p3)=v(dm_e4_c1p3) CROSS=1 FROM=190n TO=290n"
+    },
+    "t_rxd_e4_c1p3_kj_ns": {
+      "spice": ".meas tran t_rxd_e4_c1p3_kj_ns WHEN v(rxd_e4_c1p3)=v(half) RISE=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxd_first_e4_c1p3_kj_ns": {
+      "spice": ".meas tran t_rxd_first_e4_c1p3_kj_ns WHEN v(rxd_e4_c1p3)=v(half) CROSS=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxd_last_e4_c1p3_kj_ns": {
+      "spice": ".meas tran t_rxd_last_e4_c1p3_kj_ns WHEN v(rxd_e4_c1p3)=v(half) CROSS=LAST FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxdp_e4_c1p3_kj_ns": {
+      "spice": ".meas tran t_rxdp_e4_c1p3_kj_ns WHEN v(rxdp_e4_c1p3)=v(half) RISE=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxdp_first_e4_c1p3_kj_ns": {
+      "spice": ".meas tran t_rxdp_first_e4_c1p3_kj_ns WHEN v(rxdp_e4_c1p3)=v(half) CROSS=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxdp_last_e4_c1p3_kj_ns": {
+      "spice": ".meas tran t_rxdp_last_e4_c1p3_kj_ns WHEN v(rxdp_e4_c1p3)=v(half) CROSS=LAST FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxdm_e4_c1p3_kj_ns": {
+      "spice": ".meas tran t_rxdm_e4_c1p3_kj_ns WHEN v(rxdm_e4_c1p3)=v(half) FALL=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxdm_first_e4_c1p3_kj_ns": {
+      "spice": ".meas tran t_rxdm_first_e4_c1p3_kj_ns WHEN v(rxdm_e4_c1p3)=v(half) CROSS=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxdm_last_e4_c1p3_kj_ns": {
+      "spice": ".meas tran t_rxdm_last_e4_c1p3_kj_ns WHEN v(rxdm_e4_c1p3)=v(half) CROSS=LAST FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "off_dp_e4_c1p3_kj_ns": {
+      "spice": ".meas tran off_dp_e4_c1p3_kj_ns PARAM='t_rxdp_e4_c1p3_kj_ns - t_rxd_e4_c1p3_kj_ns'",
+      "scale": 1000000000.0
+    },
+    "off_dm_e4_c1p3_kj_ns": {
+      "spice": ".meas tran off_dm_e4_c1p3_kj_ns PARAM='t_rxdm_e4_c1p3_kj_ns - t_rxd_e4_c1p3_kj_ns'",
+      "scale": 1000000000.0
+    },
+    "both_low_e4_c1p3_kj_ns": {
+      "spice": ".meas tran both_low_e4_c1p3_kj_ns PARAM='max(0, t_rxdp_e4_c1p3_kj_ns - t_rxdm_e4_c1p3_kj_ns)'",
+      "scale": 1000000000.0
+    },
+    "both_high_e4_c1p3_kj_ns": {
+      "spice": ".meas tran both_high_e4_c1p3_kj_ns PARAM='max(0, t_rxdm_e4_c1p3_kj_ns - t_rxdp_e4_c1p3_kj_ns)'",
+      "scale": 1000000000.0
+    },
+    "t_pad_e4_c1p65_jk_ns": {
+      "spice": ".meas tran t_pad_e4_c1p65_jk_ns WHEN v(dp_e4_c1p65)=v(dm_e4_c1p65) CROSS=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "v_pad_e4_c1p65_jk_v": {
+      "spice": ".meas tran v_pad_e4_c1p65_jk_v FIND v(dp_e4_c1p65) WHEN v(dp_e4_c1p65)=v(dm_e4_c1p65) CROSS=1 FROM=90n TO=180n"
+    },
+    "t_rxd_e4_c1p65_jk_ns": {
+      "spice": ".meas tran t_rxd_e4_c1p65_jk_ns WHEN v(rxd_e4_c1p65)=v(half) FALL=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxd_first_e4_c1p65_jk_ns": {
+      "spice": ".meas tran t_rxd_first_e4_c1p65_jk_ns WHEN v(rxd_e4_c1p65)=v(half) CROSS=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxd_last_e4_c1p65_jk_ns": {
+      "spice": ".meas tran t_rxd_last_e4_c1p65_jk_ns WHEN v(rxd_e4_c1p65)=v(half) CROSS=LAST FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxdp_e4_c1p65_jk_ns": {
+      "spice": ".meas tran t_rxdp_e4_c1p65_jk_ns WHEN v(rxdp_e4_c1p65)=v(half) FALL=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxdp_first_e4_c1p65_jk_ns": {
+      "spice": ".meas tran t_rxdp_first_e4_c1p65_jk_ns WHEN v(rxdp_e4_c1p65)=v(half) CROSS=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxdp_last_e4_c1p65_jk_ns": {
+      "spice": ".meas tran t_rxdp_last_e4_c1p65_jk_ns WHEN v(rxdp_e4_c1p65)=v(half) CROSS=LAST FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxdm_e4_c1p65_jk_ns": {
+      "spice": ".meas tran t_rxdm_e4_c1p65_jk_ns WHEN v(rxdm_e4_c1p65)=v(half) RISE=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxdm_first_e4_c1p65_jk_ns": {
+      "spice": ".meas tran t_rxdm_first_e4_c1p65_jk_ns WHEN v(rxdm_e4_c1p65)=v(half) CROSS=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxdm_last_e4_c1p65_jk_ns": {
+      "spice": ".meas tran t_rxdm_last_e4_c1p65_jk_ns WHEN v(rxdm_e4_c1p65)=v(half) CROSS=LAST FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "off_dp_e4_c1p65_jk_ns": {
+      "spice": ".meas tran off_dp_e4_c1p65_jk_ns PARAM='t_rxdp_e4_c1p65_jk_ns - t_rxd_e4_c1p65_jk_ns'",
+      "scale": 1000000000.0
+    },
+    "off_dm_e4_c1p65_jk_ns": {
+      "spice": ".meas tran off_dm_e4_c1p65_jk_ns PARAM='t_rxdm_e4_c1p65_jk_ns - t_rxd_e4_c1p65_jk_ns'",
+      "scale": 1000000000.0
+    },
+    "both_low_e4_c1p65_jk_ns": {
+      "spice": ".meas tran both_low_e4_c1p65_jk_ns PARAM='max(0, t_rxdm_e4_c1p65_jk_ns - t_rxdp_e4_c1p65_jk_ns)'",
+      "scale": 1000000000.0
+    },
+    "both_high_e4_c1p65_jk_ns": {
+      "spice": ".meas tran both_high_e4_c1p65_jk_ns PARAM='max(0, t_rxdp_e4_c1p65_jk_ns - t_rxdm_e4_c1p65_jk_ns)'",
+      "scale": 1000000000.0
+    },
+    "t_pad_e4_c1p65_kj_ns": {
+      "spice": ".meas tran t_pad_e4_c1p65_kj_ns WHEN v(dp_e4_c1p65)=v(dm_e4_c1p65) CROSS=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "v_pad_e4_c1p65_kj_v": {
+      "spice": ".meas tran v_pad_e4_c1p65_kj_v FIND v(dp_e4_c1p65) WHEN v(dp_e4_c1p65)=v(dm_e4_c1p65) CROSS=1 FROM=190n TO=290n"
+    },
+    "t_rxd_e4_c1p65_kj_ns": {
+      "spice": ".meas tran t_rxd_e4_c1p65_kj_ns WHEN v(rxd_e4_c1p65)=v(half) RISE=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxd_first_e4_c1p65_kj_ns": {
+      "spice": ".meas tran t_rxd_first_e4_c1p65_kj_ns WHEN v(rxd_e4_c1p65)=v(half) CROSS=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxd_last_e4_c1p65_kj_ns": {
+      "spice": ".meas tran t_rxd_last_e4_c1p65_kj_ns WHEN v(rxd_e4_c1p65)=v(half) CROSS=LAST FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxdp_e4_c1p65_kj_ns": {
+      "spice": ".meas tran t_rxdp_e4_c1p65_kj_ns WHEN v(rxdp_e4_c1p65)=v(half) RISE=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxdp_first_e4_c1p65_kj_ns": {
+      "spice": ".meas tran t_rxdp_first_e4_c1p65_kj_ns WHEN v(rxdp_e4_c1p65)=v(half) CROSS=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxdp_last_e4_c1p65_kj_ns": {
+      "spice": ".meas tran t_rxdp_last_e4_c1p65_kj_ns WHEN v(rxdp_e4_c1p65)=v(half) CROSS=LAST FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxdm_e4_c1p65_kj_ns": {
+      "spice": ".meas tran t_rxdm_e4_c1p65_kj_ns WHEN v(rxdm_e4_c1p65)=v(half) FALL=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxdm_first_e4_c1p65_kj_ns": {
+      "spice": ".meas tran t_rxdm_first_e4_c1p65_kj_ns WHEN v(rxdm_e4_c1p65)=v(half) CROSS=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxdm_last_e4_c1p65_kj_ns": {
+      "spice": ".meas tran t_rxdm_last_e4_c1p65_kj_ns WHEN v(rxdm_e4_c1p65)=v(half) CROSS=LAST FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "off_dp_e4_c1p65_kj_ns": {
+      "spice": ".meas tran off_dp_e4_c1p65_kj_ns PARAM='t_rxdp_e4_c1p65_kj_ns - t_rxd_e4_c1p65_kj_ns'",
+      "scale": 1000000000.0
+    },
+    "off_dm_e4_c1p65_kj_ns": {
+      "spice": ".meas tran off_dm_e4_c1p65_kj_ns PARAM='t_rxdm_e4_c1p65_kj_ns - t_rxd_e4_c1p65_kj_ns'",
+      "scale": 1000000000.0
+    },
+    "both_low_e4_c1p65_kj_ns": {
+      "spice": ".meas tran both_low_e4_c1p65_kj_ns PARAM='max(0, t_rxdp_e4_c1p65_kj_ns - t_rxdm_e4_c1p65_kj_ns)'",
+      "scale": 1000000000.0
+    },
+    "both_high_e4_c1p65_kj_ns": {
+      "spice": ".meas tran both_high_e4_c1p65_kj_ns PARAM='max(0, t_rxdm_e4_c1p65_kj_ns - t_rxdp_e4_c1p65_kj_ns)'",
+      "scale": 1000000000.0
+    },
+    "t_pad_e4_c2p0_jk_ns": {
+      "spice": ".meas tran t_pad_e4_c2p0_jk_ns WHEN v(dp_e4_c2p0)=v(dm_e4_c2p0) CROSS=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "v_pad_e4_c2p0_jk_v": {
+      "spice": ".meas tran v_pad_e4_c2p0_jk_v FIND v(dp_e4_c2p0) WHEN v(dp_e4_c2p0)=v(dm_e4_c2p0) CROSS=1 FROM=90n TO=180n"
+    },
+    "t_rxd_e4_c2p0_jk_ns": {
+      "spice": ".meas tran t_rxd_e4_c2p0_jk_ns WHEN v(rxd_e4_c2p0)=v(half) FALL=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxd_first_e4_c2p0_jk_ns": {
+      "spice": ".meas tran t_rxd_first_e4_c2p0_jk_ns WHEN v(rxd_e4_c2p0)=v(half) CROSS=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxd_last_e4_c2p0_jk_ns": {
+      "spice": ".meas tran t_rxd_last_e4_c2p0_jk_ns WHEN v(rxd_e4_c2p0)=v(half) CROSS=LAST FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxdp_e4_c2p0_jk_ns": {
+      "spice": ".meas tran t_rxdp_e4_c2p0_jk_ns WHEN v(rxdp_e4_c2p0)=v(half) FALL=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxdp_first_e4_c2p0_jk_ns": {
+      "spice": ".meas tran t_rxdp_first_e4_c2p0_jk_ns WHEN v(rxdp_e4_c2p0)=v(half) CROSS=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxdp_last_e4_c2p0_jk_ns": {
+      "spice": ".meas tran t_rxdp_last_e4_c2p0_jk_ns WHEN v(rxdp_e4_c2p0)=v(half) CROSS=LAST FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxdm_e4_c2p0_jk_ns": {
+      "spice": ".meas tran t_rxdm_e4_c2p0_jk_ns WHEN v(rxdm_e4_c2p0)=v(half) RISE=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxdm_first_e4_c2p0_jk_ns": {
+      "spice": ".meas tran t_rxdm_first_e4_c2p0_jk_ns WHEN v(rxdm_e4_c2p0)=v(half) CROSS=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxdm_last_e4_c2p0_jk_ns": {
+      "spice": ".meas tran t_rxdm_last_e4_c2p0_jk_ns WHEN v(rxdm_e4_c2p0)=v(half) CROSS=LAST FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "off_dp_e4_c2p0_jk_ns": {
+      "spice": ".meas tran off_dp_e4_c2p0_jk_ns PARAM='t_rxdp_e4_c2p0_jk_ns - t_rxd_e4_c2p0_jk_ns'",
+      "scale": 1000000000.0
+    },
+    "off_dm_e4_c2p0_jk_ns": {
+      "spice": ".meas tran off_dm_e4_c2p0_jk_ns PARAM='t_rxdm_e4_c2p0_jk_ns - t_rxd_e4_c2p0_jk_ns'",
+      "scale": 1000000000.0
+    },
+    "both_low_e4_c2p0_jk_ns": {
+      "spice": ".meas tran both_low_e4_c2p0_jk_ns PARAM='max(0, t_rxdm_e4_c2p0_jk_ns - t_rxdp_e4_c2p0_jk_ns)'",
+      "scale": 1000000000.0
+    },
+    "both_high_e4_c2p0_jk_ns": {
+      "spice": ".meas tran both_high_e4_c2p0_jk_ns PARAM='max(0, t_rxdp_e4_c2p0_jk_ns - t_rxdm_e4_c2p0_jk_ns)'",
+      "scale": 1000000000.0
+    },
+    "t_pad_e4_c2p0_kj_ns": {
+      "spice": ".meas tran t_pad_e4_c2p0_kj_ns WHEN v(dp_e4_c2p0)=v(dm_e4_c2p0) CROSS=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "v_pad_e4_c2p0_kj_v": {
+      "spice": ".meas tran v_pad_e4_c2p0_kj_v FIND v(dp_e4_c2p0) WHEN v(dp_e4_c2p0)=v(dm_e4_c2p0) CROSS=1 FROM=190n TO=290n"
+    },
+    "t_rxd_e4_c2p0_kj_ns": {
+      "spice": ".meas tran t_rxd_e4_c2p0_kj_ns WHEN v(rxd_e4_c2p0)=v(half) RISE=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxd_first_e4_c2p0_kj_ns": {
+      "spice": ".meas tran t_rxd_first_e4_c2p0_kj_ns WHEN v(rxd_e4_c2p0)=v(half) CROSS=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxd_last_e4_c2p0_kj_ns": {
+      "spice": ".meas tran t_rxd_last_e4_c2p0_kj_ns WHEN v(rxd_e4_c2p0)=v(half) CROSS=LAST FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxdp_e4_c2p0_kj_ns": {
+      "spice": ".meas tran t_rxdp_e4_c2p0_kj_ns WHEN v(rxdp_e4_c2p0)=v(half) RISE=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxdp_first_e4_c2p0_kj_ns": {
+      "spice": ".meas tran t_rxdp_first_e4_c2p0_kj_ns WHEN v(rxdp_e4_c2p0)=v(half) CROSS=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxdp_last_e4_c2p0_kj_ns": {
+      "spice": ".meas tran t_rxdp_last_e4_c2p0_kj_ns WHEN v(rxdp_e4_c2p0)=v(half) CROSS=LAST FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxdm_e4_c2p0_kj_ns": {
+      "spice": ".meas tran t_rxdm_e4_c2p0_kj_ns WHEN v(rxdm_e4_c2p0)=v(half) FALL=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxdm_first_e4_c2p0_kj_ns": {
+      "spice": ".meas tran t_rxdm_first_e4_c2p0_kj_ns WHEN v(rxdm_e4_c2p0)=v(half) CROSS=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxdm_last_e4_c2p0_kj_ns": {
+      "spice": ".meas tran t_rxdm_last_e4_c2p0_kj_ns WHEN v(rxdm_e4_c2p0)=v(half) CROSS=LAST FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "off_dp_e4_c2p0_kj_ns": {
+      "spice": ".meas tran off_dp_e4_c2p0_kj_ns PARAM='t_rxdp_e4_c2p0_kj_ns - t_rxd_e4_c2p0_kj_ns'",
+      "scale": 1000000000.0
+    },
+    "off_dm_e4_c2p0_kj_ns": {
+      "spice": ".meas tran off_dm_e4_c2p0_kj_ns PARAM='t_rxdm_e4_c2p0_kj_ns - t_rxd_e4_c2p0_kj_ns'",
+      "scale": 1000000000.0
+    },
+    "both_low_e4_c2p0_kj_ns": {
+      "spice": ".meas tran both_low_e4_c2p0_kj_ns PARAM='max(0, t_rxdp_e4_c2p0_kj_ns - t_rxdm_e4_c2p0_kj_ns)'",
+      "scale": 1000000000.0
+    },
+    "both_high_e4_c2p0_kj_ns": {
+      "spice": ".meas tran both_high_e4_c2p0_kj_ns PARAM='max(0, t_rxdm_e4_c2p0_kj_ns - t_rxdp_e4_c2p0_kj_ns)'",
+      "scale": 1000000000.0
+    },
+    "t_pad_e20_c1p3_jk_ns": {
+      "spice": ".meas tran t_pad_e20_c1p3_jk_ns WHEN v(dp_e20_c1p3)=v(dm_e20_c1p3) CROSS=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "v_pad_e20_c1p3_jk_v": {
+      "spice": ".meas tran v_pad_e20_c1p3_jk_v FIND v(dp_e20_c1p3) WHEN v(dp_e20_c1p3)=v(dm_e20_c1p3) CROSS=1 FROM=90n TO=180n"
+    },
+    "t_rxd_e20_c1p3_jk_ns": {
+      "spice": ".meas tran t_rxd_e20_c1p3_jk_ns WHEN v(rxd_e20_c1p3)=v(half) FALL=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxd_first_e20_c1p3_jk_ns": {
+      "spice": ".meas tran t_rxd_first_e20_c1p3_jk_ns WHEN v(rxd_e20_c1p3)=v(half) CROSS=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxd_last_e20_c1p3_jk_ns": {
+      "spice": ".meas tran t_rxd_last_e20_c1p3_jk_ns WHEN v(rxd_e20_c1p3)=v(half) CROSS=LAST FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxdp_e20_c1p3_jk_ns": {
+      "spice": ".meas tran t_rxdp_e20_c1p3_jk_ns WHEN v(rxdp_e20_c1p3)=v(half) FALL=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxdp_first_e20_c1p3_jk_ns": {
+      "spice": ".meas tran t_rxdp_first_e20_c1p3_jk_ns WHEN v(rxdp_e20_c1p3)=v(half) CROSS=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxdp_last_e20_c1p3_jk_ns": {
+      "spice": ".meas tran t_rxdp_last_e20_c1p3_jk_ns WHEN v(rxdp_e20_c1p3)=v(half) CROSS=LAST FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxdm_e20_c1p3_jk_ns": {
+      "spice": ".meas tran t_rxdm_e20_c1p3_jk_ns WHEN v(rxdm_e20_c1p3)=v(half) RISE=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxdm_first_e20_c1p3_jk_ns": {
+      "spice": ".meas tran t_rxdm_first_e20_c1p3_jk_ns WHEN v(rxdm_e20_c1p3)=v(half) CROSS=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxdm_last_e20_c1p3_jk_ns": {
+      "spice": ".meas tran t_rxdm_last_e20_c1p3_jk_ns WHEN v(rxdm_e20_c1p3)=v(half) CROSS=LAST FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "off_dp_e20_c1p3_jk_ns": {
+      "spice": ".meas tran off_dp_e20_c1p3_jk_ns PARAM='t_rxdp_e20_c1p3_jk_ns - t_rxd_e20_c1p3_jk_ns'",
+      "scale": 1000000000.0
+    },
+    "off_dm_e20_c1p3_jk_ns": {
+      "spice": ".meas tran off_dm_e20_c1p3_jk_ns PARAM='t_rxdm_e20_c1p3_jk_ns - t_rxd_e20_c1p3_jk_ns'",
+      "scale": 1000000000.0
+    },
+    "both_low_e20_c1p3_jk_ns": {
+      "spice": ".meas tran both_low_e20_c1p3_jk_ns PARAM='max(0, t_rxdm_e20_c1p3_jk_ns - t_rxdp_e20_c1p3_jk_ns)'",
+      "scale": 1000000000.0
+    },
+    "both_high_e20_c1p3_jk_ns": {
+      "spice": ".meas tran both_high_e20_c1p3_jk_ns PARAM='max(0, t_rxdp_e20_c1p3_jk_ns - t_rxdm_e20_c1p3_jk_ns)'",
+      "scale": 1000000000.0
+    },
+    "t_pad_e20_c1p3_kj_ns": {
+      "spice": ".meas tran t_pad_e20_c1p3_kj_ns WHEN v(dp_e20_c1p3)=v(dm_e20_c1p3) CROSS=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "v_pad_e20_c1p3_kj_v": {
+      "spice": ".meas tran v_pad_e20_c1p3_kj_v FIND v(dp_e20_c1p3) WHEN v(dp_e20_c1p3)=v(dm_e20_c1p3) CROSS=1 FROM=190n TO=290n"
+    },
+    "t_rxd_e20_c1p3_kj_ns": {
+      "spice": ".meas tran t_rxd_e20_c1p3_kj_ns WHEN v(rxd_e20_c1p3)=v(half) RISE=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxd_first_e20_c1p3_kj_ns": {
+      "spice": ".meas tran t_rxd_first_e20_c1p3_kj_ns WHEN v(rxd_e20_c1p3)=v(half) CROSS=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxd_last_e20_c1p3_kj_ns": {
+      "spice": ".meas tran t_rxd_last_e20_c1p3_kj_ns WHEN v(rxd_e20_c1p3)=v(half) CROSS=LAST FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxdp_e20_c1p3_kj_ns": {
+      "spice": ".meas tran t_rxdp_e20_c1p3_kj_ns WHEN v(rxdp_e20_c1p3)=v(half) RISE=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxdp_first_e20_c1p3_kj_ns": {
+      "spice": ".meas tran t_rxdp_first_e20_c1p3_kj_ns WHEN v(rxdp_e20_c1p3)=v(half) CROSS=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxdp_last_e20_c1p3_kj_ns": {
+      "spice": ".meas tran t_rxdp_last_e20_c1p3_kj_ns WHEN v(rxdp_e20_c1p3)=v(half) CROSS=LAST FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxdm_e20_c1p3_kj_ns": {
+      "spice": ".meas tran t_rxdm_e20_c1p3_kj_ns WHEN v(rxdm_e20_c1p3)=v(half) FALL=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxdm_first_e20_c1p3_kj_ns": {
+      "spice": ".meas tran t_rxdm_first_e20_c1p3_kj_ns WHEN v(rxdm_e20_c1p3)=v(half) CROSS=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxdm_last_e20_c1p3_kj_ns": {
+      "spice": ".meas tran t_rxdm_last_e20_c1p3_kj_ns WHEN v(rxdm_e20_c1p3)=v(half) CROSS=LAST FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "off_dp_e20_c1p3_kj_ns": {
+      "spice": ".meas tran off_dp_e20_c1p3_kj_ns PARAM='t_rxdp_e20_c1p3_kj_ns - t_rxd_e20_c1p3_kj_ns'",
+      "scale": 1000000000.0
+    },
+    "off_dm_e20_c1p3_kj_ns": {
+      "spice": ".meas tran off_dm_e20_c1p3_kj_ns PARAM='t_rxdm_e20_c1p3_kj_ns - t_rxd_e20_c1p3_kj_ns'",
+      "scale": 1000000000.0
+    },
+    "both_low_e20_c1p3_kj_ns": {
+      "spice": ".meas tran both_low_e20_c1p3_kj_ns PARAM='max(0, t_rxdp_e20_c1p3_kj_ns - t_rxdm_e20_c1p3_kj_ns)'",
+      "scale": 1000000000.0
+    },
+    "both_high_e20_c1p3_kj_ns": {
+      "spice": ".meas tran both_high_e20_c1p3_kj_ns PARAM='max(0, t_rxdm_e20_c1p3_kj_ns - t_rxdp_e20_c1p3_kj_ns)'",
+      "scale": 1000000000.0
+    },
+    "t_pad_e20_c1p65_jk_ns": {
+      "spice": ".meas tran t_pad_e20_c1p65_jk_ns WHEN v(dp_e20_c1p65)=v(dm_e20_c1p65) CROSS=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "v_pad_e20_c1p65_jk_v": {
+      "spice": ".meas tran v_pad_e20_c1p65_jk_v FIND v(dp_e20_c1p65) WHEN v(dp_e20_c1p65)=v(dm_e20_c1p65) CROSS=1 FROM=90n TO=180n"
+    },
+    "t_rxd_e20_c1p65_jk_ns": {
+      "spice": ".meas tran t_rxd_e20_c1p65_jk_ns WHEN v(rxd_e20_c1p65)=v(half) FALL=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxd_first_e20_c1p65_jk_ns": {
+      "spice": ".meas tran t_rxd_first_e20_c1p65_jk_ns WHEN v(rxd_e20_c1p65)=v(half) CROSS=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxd_last_e20_c1p65_jk_ns": {
+      "spice": ".meas tran t_rxd_last_e20_c1p65_jk_ns WHEN v(rxd_e20_c1p65)=v(half) CROSS=LAST FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxdp_e20_c1p65_jk_ns": {
+      "spice": ".meas tran t_rxdp_e20_c1p65_jk_ns WHEN v(rxdp_e20_c1p65)=v(half) FALL=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxdp_first_e20_c1p65_jk_ns": {
+      "spice": ".meas tran t_rxdp_first_e20_c1p65_jk_ns WHEN v(rxdp_e20_c1p65)=v(half) CROSS=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxdp_last_e20_c1p65_jk_ns": {
+      "spice": ".meas tran t_rxdp_last_e20_c1p65_jk_ns WHEN v(rxdp_e20_c1p65)=v(half) CROSS=LAST FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxdm_e20_c1p65_jk_ns": {
+      "spice": ".meas tran t_rxdm_e20_c1p65_jk_ns WHEN v(rxdm_e20_c1p65)=v(half) RISE=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxdm_first_e20_c1p65_jk_ns": {
+      "spice": ".meas tran t_rxdm_first_e20_c1p65_jk_ns WHEN v(rxdm_e20_c1p65)=v(half) CROSS=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxdm_last_e20_c1p65_jk_ns": {
+      "spice": ".meas tran t_rxdm_last_e20_c1p65_jk_ns WHEN v(rxdm_e20_c1p65)=v(half) CROSS=LAST FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "off_dp_e20_c1p65_jk_ns": {
+      "spice": ".meas tran off_dp_e20_c1p65_jk_ns PARAM='t_rxdp_e20_c1p65_jk_ns - t_rxd_e20_c1p65_jk_ns'",
+      "scale": 1000000000.0
+    },
+    "off_dm_e20_c1p65_jk_ns": {
+      "spice": ".meas tran off_dm_e20_c1p65_jk_ns PARAM='t_rxdm_e20_c1p65_jk_ns - t_rxd_e20_c1p65_jk_ns'",
+      "scale": 1000000000.0
+    },
+    "both_low_e20_c1p65_jk_ns": {
+      "spice": ".meas tran both_low_e20_c1p65_jk_ns PARAM='max(0, t_rxdm_e20_c1p65_jk_ns - t_rxdp_e20_c1p65_jk_ns)'",
+      "scale": 1000000000.0
+    },
+    "both_high_e20_c1p65_jk_ns": {
+      "spice": ".meas tran both_high_e20_c1p65_jk_ns PARAM='max(0, t_rxdp_e20_c1p65_jk_ns - t_rxdm_e20_c1p65_jk_ns)'",
+      "scale": 1000000000.0
+    },
+    "t_pad_e20_c1p65_kj_ns": {
+      "spice": ".meas tran t_pad_e20_c1p65_kj_ns WHEN v(dp_e20_c1p65)=v(dm_e20_c1p65) CROSS=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "v_pad_e20_c1p65_kj_v": {
+      "spice": ".meas tran v_pad_e20_c1p65_kj_v FIND v(dp_e20_c1p65) WHEN v(dp_e20_c1p65)=v(dm_e20_c1p65) CROSS=1 FROM=190n TO=290n"
+    },
+    "t_rxd_e20_c1p65_kj_ns": {
+      "spice": ".meas tran t_rxd_e20_c1p65_kj_ns WHEN v(rxd_e20_c1p65)=v(half) RISE=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxd_first_e20_c1p65_kj_ns": {
+      "spice": ".meas tran t_rxd_first_e20_c1p65_kj_ns WHEN v(rxd_e20_c1p65)=v(half) CROSS=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxd_last_e20_c1p65_kj_ns": {
+      "spice": ".meas tran t_rxd_last_e20_c1p65_kj_ns WHEN v(rxd_e20_c1p65)=v(half) CROSS=LAST FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxdp_e20_c1p65_kj_ns": {
+      "spice": ".meas tran t_rxdp_e20_c1p65_kj_ns WHEN v(rxdp_e20_c1p65)=v(half) RISE=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxdp_first_e20_c1p65_kj_ns": {
+      "spice": ".meas tran t_rxdp_first_e20_c1p65_kj_ns WHEN v(rxdp_e20_c1p65)=v(half) CROSS=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxdp_last_e20_c1p65_kj_ns": {
+      "spice": ".meas tran t_rxdp_last_e20_c1p65_kj_ns WHEN v(rxdp_e20_c1p65)=v(half) CROSS=LAST FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxdm_e20_c1p65_kj_ns": {
+      "spice": ".meas tran t_rxdm_e20_c1p65_kj_ns WHEN v(rxdm_e20_c1p65)=v(half) FALL=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxdm_first_e20_c1p65_kj_ns": {
+      "spice": ".meas tran t_rxdm_first_e20_c1p65_kj_ns WHEN v(rxdm_e20_c1p65)=v(half) CROSS=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxdm_last_e20_c1p65_kj_ns": {
+      "spice": ".meas tran t_rxdm_last_e20_c1p65_kj_ns WHEN v(rxdm_e20_c1p65)=v(half) CROSS=LAST FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "off_dp_e20_c1p65_kj_ns": {
+      "spice": ".meas tran off_dp_e20_c1p65_kj_ns PARAM='t_rxdp_e20_c1p65_kj_ns - t_rxd_e20_c1p65_kj_ns'",
+      "scale": 1000000000.0
+    },
+    "off_dm_e20_c1p65_kj_ns": {
+      "spice": ".meas tran off_dm_e20_c1p65_kj_ns PARAM='t_rxdm_e20_c1p65_kj_ns - t_rxd_e20_c1p65_kj_ns'",
+      "scale": 1000000000.0
+    },
+    "both_low_e20_c1p65_kj_ns": {
+      "spice": ".meas tran both_low_e20_c1p65_kj_ns PARAM='max(0, t_rxdp_e20_c1p65_kj_ns - t_rxdm_e20_c1p65_kj_ns)'",
+      "scale": 1000000000.0
+    },
+    "both_high_e20_c1p65_kj_ns": {
+      "spice": ".meas tran both_high_e20_c1p65_kj_ns PARAM='max(0, t_rxdm_e20_c1p65_kj_ns - t_rxdp_e20_c1p65_kj_ns)'",
+      "scale": 1000000000.0
+    },
+    "t_pad_e20_c2p0_jk_ns": {
+      "spice": ".meas tran t_pad_e20_c2p0_jk_ns WHEN v(dp_e20_c2p0)=v(dm_e20_c2p0) CROSS=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "v_pad_e20_c2p0_jk_v": {
+      "spice": ".meas tran v_pad_e20_c2p0_jk_v FIND v(dp_e20_c2p0) WHEN v(dp_e20_c2p0)=v(dm_e20_c2p0) CROSS=1 FROM=90n TO=180n"
+    },
+    "t_rxd_e20_c2p0_jk_ns": {
+      "spice": ".meas tran t_rxd_e20_c2p0_jk_ns WHEN v(rxd_e20_c2p0)=v(half) FALL=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxd_first_e20_c2p0_jk_ns": {
+      "spice": ".meas tran t_rxd_first_e20_c2p0_jk_ns WHEN v(rxd_e20_c2p0)=v(half) CROSS=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxd_last_e20_c2p0_jk_ns": {
+      "spice": ".meas tran t_rxd_last_e20_c2p0_jk_ns WHEN v(rxd_e20_c2p0)=v(half) CROSS=LAST FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxdp_e20_c2p0_jk_ns": {
+      "spice": ".meas tran t_rxdp_e20_c2p0_jk_ns WHEN v(rxdp_e20_c2p0)=v(half) FALL=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxdp_first_e20_c2p0_jk_ns": {
+      "spice": ".meas tran t_rxdp_first_e20_c2p0_jk_ns WHEN v(rxdp_e20_c2p0)=v(half) CROSS=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxdp_last_e20_c2p0_jk_ns": {
+      "spice": ".meas tran t_rxdp_last_e20_c2p0_jk_ns WHEN v(rxdp_e20_c2p0)=v(half) CROSS=LAST FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxdm_e20_c2p0_jk_ns": {
+      "spice": ".meas tran t_rxdm_e20_c2p0_jk_ns WHEN v(rxdm_e20_c2p0)=v(half) RISE=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxdm_first_e20_c2p0_jk_ns": {
+      "spice": ".meas tran t_rxdm_first_e20_c2p0_jk_ns WHEN v(rxdm_e20_c2p0)=v(half) CROSS=1 FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "t_rxdm_last_e20_c2p0_jk_ns": {
+      "spice": ".meas tran t_rxdm_last_e20_c2p0_jk_ns WHEN v(rxdm_e20_c2p0)=v(half) CROSS=LAST FROM=90n TO=180n",
+      "scale": 1000000000.0
+    },
+    "off_dp_e20_c2p0_jk_ns": {
+      "spice": ".meas tran off_dp_e20_c2p0_jk_ns PARAM='t_rxdp_e20_c2p0_jk_ns - t_rxd_e20_c2p0_jk_ns'",
+      "scale": 1000000000.0
+    },
+    "off_dm_e20_c2p0_jk_ns": {
+      "spice": ".meas tran off_dm_e20_c2p0_jk_ns PARAM='t_rxdm_e20_c2p0_jk_ns - t_rxd_e20_c2p0_jk_ns'",
+      "scale": 1000000000.0
+    },
+    "both_low_e20_c2p0_jk_ns": {
+      "spice": ".meas tran both_low_e20_c2p0_jk_ns PARAM='max(0, t_rxdm_e20_c2p0_jk_ns - t_rxdp_e20_c2p0_jk_ns)'",
+      "scale": 1000000000.0
+    },
+    "both_high_e20_c2p0_jk_ns": {
+      "spice": ".meas tran both_high_e20_c2p0_jk_ns PARAM='max(0, t_rxdp_e20_c2p0_jk_ns - t_rxdm_e20_c2p0_jk_ns)'",
+      "scale": 1000000000.0
+    },
+    "t_pad_e20_c2p0_kj_ns": {
+      "spice": ".meas tran t_pad_e20_c2p0_kj_ns WHEN v(dp_e20_c2p0)=v(dm_e20_c2p0) CROSS=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "v_pad_e20_c2p0_kj_v": {
+      "spice": ".meas tran v_pad_e20_c2p0_kj_v FIND v(dp_e20_c2p0) WHEN v(dp_e20_c2p0)=v(dm_e20_c2p0) CROSS=1 FROM=190n TO=290n"
+    },
+    "t_rxd_e20_c2p0_kj_ns": {
+      "spice": ".meas tran t_rxd_e20_c2p0_kj_ns WHEN v(rxd_e20_c2p0)=v(half) RISE=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxd_first_e20_c2p0_kj_ns": {
+      "spice": ".meas tran t_rxd_first_e20_c2p0_kj_ns WHEN v(rxd_e20_c2p0)=v(half) CROSS=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxd_last_e20_c2p0_kj_ns": {
+      "spice": ".meas tran t_rxd_last_e20_c2p0_kj_ns WHEN v(rxd_e20_c2p0)=v(half) CROSS=LAST FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxdp_e20_c2p0_kj_ns": {
+      "spice": ".meas tran t_rxdp_e20_c2p0_kj_ns WHEN v(rxdp_e20_c2p0)=v(half) RISE=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxdp_first_e20_c2p0_kj_ns": {
+      "spice": ".meas tran t_rxdp_first_e20_c2p0_kj_ns WHEN v(rxdp_e20_c2p0)=v(half) CROSS=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxdp_last_e20_c2p0_kj_ns": {
+      "spice": ".meas tran t_rxdp_last_e20_c2p0_kj_ns WHEN v(rxdp_e20_c2p0)=v(half) CROSS=LAST FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxdm_e20_c2p0_kj_ns": {
+      "spice": ".meas tran t_rxdm_e20_c2p0_kj_ns WHEN v(rxdm_e20_c2p0)=v(half) FALL=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxdm_first_e20_c2p0_kj_ns": {
+      "spice": ".meas tran t_rxdm_first_e20_c2p0_kj_ns WHEN v(rxdm_e20_c2p0)=v(half) CROSS=1 FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "t_rxdm_last_e20_c2p0_kj_ns": {
+      "spice": ".meas tran t_rxdm_last_e20_c2p0_kj_ns WHEN v(rxdm_e20_c2p0)=v(half) CROSS=LAST FROM=190n TO=290n",
+      "scale": 1000000000.0
+    },
+    "off_dp_e20_c2p0_kj_ns": {
+      "spice": ".meas tran off_dp_e20_c2p0_kj_ns PARAM='t_rxdp_e20_c2p0_kj_ns - t_rxd_e20_c2p0_kj_ns'",
+      "scale": 1000000000.0
+    },
+    "off_dm_e20_c2p0_kj_ns": {
+      "spice": ".meas tran off_dm_e20_c2p0_kj_ns PARAM='t_rxdm_e20_c2p0_kj_ns - t_rxd_e20_c2p0_kj_ns'",
+      "scale": 1000000000.0
+    },
+    "both_low_e20_c2p0_kj_ns": {
+      "spice": ".meas tran both_low_e20_c2p0_kj_ns PARAM='max(0, t_rxdp_e20_c2p0_kj_ns - t_rxdm_e20_c2p0_kj_ns)'",
+      "scale": 1000000000.0
+    },
+    "both_high_e20_c2p0_kj_ns": {
+      "spice": ".meas tran both_high_e20_c2p0_kj_ns PARAM='max(0, t_rxdm_e20_c2p0_kj_ns - t_rxdp_e20_c2p0_kj_ns)'",
+      "scale": 1000000000.0
+    }
+  },
+  "checks": {
+    "v_pad_e4_c1p3_jk_v": {
+      "min": 1.29,
+      "max": 1.31
+    },
+    "t_rxd_first_e4_c1p3_jk_ns": {
+      "same_as": {
+        "measure": "t_rxd_e4_c1p3_jk_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxd_last_e4_c1p3_jk_ns": {
+      "same_as": {
+        "measure": "t_rxd_e4_c1p3_jk_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdp_first_e4_c1p3_jk_ns": {
+      "same_as": {
+        "measure": "t_rxdp_e4_c1p3_jk_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdp_last_e4_c1p3_jk_ns": {
+      "same_as": {
+        "measure": "t_rxdp_e4_c1p3_jk_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdm_first_e4_c1p3_jk_ns": {
+      "same_as": {
+        "measure": "t_rxdm_e4_c1p3_jk_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdm_last_e4_c1p3_jk_ns": {
+      "same_as": {
+        "measure": "t_rxdm_e4_c1p3_jk_ns",
+        "tol": 0.001
+      }
+    },
+    "v_pad_e4_c1p3_kj_v": {
+      "min": 1.29,
+      "max": 1.31
+    },
+    "t_rxd_first_e4_c1p3_kj_ns": {
+      "same_as": {
+        "measure": "t_rxd_e4_c1p3_kj_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxd_last_e4_c1p3_kj_ns": {
+      "same_as": {
+        "measure": "t_rxd_e4_c1p3_kj_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdp_first_e4_c1p3_kj_ns": {
+      "same_as": {
+        "measure": "t_rxdp_e4_c1p3_kj_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdp_last_e4_c1p3_kj_ns": {
+      "same_as": {
+        "measure": "t_rxdp_e4_c1p3_kj_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdm_first_e4_c1p3_kj_ns": {
+      "same_as": {
+        "measure": "t_rxdm_e4_c1p3_kj_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdm_last_e4_c1p3_kj_ns": {
+      "same_as": {
+        "measure": "t_rxdm_e4_c1p3_kj_ns",
+        "tol": 0.001
+      }
+    },
+    "v_pad_e4_c1p65_jk_v": {
+      "min": 1.64,
+      "max": 1.66
+    },
+    "t_rxd_first_e4_c1p65_jk_ns": {
+      "same_as": {
+        "measure": "t_rxd_e4_c1p65_jk_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxd_last_e4_c1p65_jk_ns": {
+      "same_as": {
+        "measure": "t_rxd_e4_c1p65_jk_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdp_first_e4_c1p65_jk_ns": {
+      "same_as": {
+        "measure": "t_rxdp_e4_c1p65_jk_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdp_last_e4_c1p65_jk_ns": {
+      "same_as": {
+        "measure": "t_rxdp_e4_c1p65_jk_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdm_first_e4_c1p65_jk_ns": {
+      "same_as": {
+        "measure": "t_rxdm_e4_c1p65_jk_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdm_last_e4_c1p65_jk_ns": {
+      "same_as": {
+        "measure": "t_rxdm_e4_c1p65_jk_ns",
+        "tol": 0.001
+      }
+    },
+    "v_pad_e4_c1p65_kj_v": {
+      "min": 1.64,
+      "max": 1.66
+    },
+    "t_rxd_first_e4_c1p65_kj_ns": {
+      "same_as": {
+        "measure": "t_rxd_e4_c1p65_kj_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxd_last_e4_c1p65_kj_ns": {
+      "same_as": {
+        "measure": "t_rxd_e4_c1p65_kj_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdp_first_e4_c1p65_kj_ns": {
+      "same_as": {
+        "measure": "t_rxdp_e4_c1p65_kj_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdp_last_e4_c1p65_kj_ns": {
+      "same_as": {
+        "measure": "t_rxdp_e4_c1p65_kj_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdm_first_e4_c1p65_kj_ns": {
+      "same_as": {
+        "measure": "t_rxdm_e4_c1p65_kj_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdm_last_e4_c1p65_kj_ns": {
+      "same_as": {
+        "measure": "t_rxdm_e4_c1p65_kj_ns",
+        "tol": 0.001
+      }
+    },
+    "v_pad_e4_c2p0_jk_v": {
+      "min": 1.99,
+      "max": 2.01
+    },
+    "t_rxd_first_e4_c2p0_jk_ns": {
+      "same_as": {
+        "measure": "t_rxd_e4_c2p0_jk_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxd_last_e4_c2p0_jk_ns": {
+      "same_as": {
+        "measure": "t_rxd_e4_c2p0_jk_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdp_first_e4_c2p0_jk_ns": {
+      "same_as": {
+        "measure": "t_rxdp_e4_c2p0_jk_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdp_last_e4_c2p0_jk_ns": {
+      "same_as": {
+        "measure": "t_rxdp_e4_c2p0_jk_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdm_first_e4_c2p0_jk_ns": {
+      "same_as": {
+        "measure": "t_rxdm_e4_c2p0_jk_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdm_last_e4_c2p0_jk_ns": {
+      "same_as": {
+        "measure": "t_rxdm_e4_c2p0_jk_ns",
+        "tol": 0.001
+      }
+    },
+    "v_pad_e4_c2p0_kj_v": {
+      "min": 1.99,
+      "max": 2.01
+    },
+    "t_rxd_first_e4_c2p0_kj_ns": {
+      "same_as": {
+        "measure": "t_rxd_e4_c2p0_kj_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxd_last_e4_c2p0_kj_ns": {
+      "same_as": {
+        "measure": "t_rxd_e4_c2p0_kj_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdp_first_e4_c2p0_kj_ns": {
+      "same_as": {
+        "measure": "t_rxdp_e4_c2p0_kj_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdp_last_e4_c2p0_kj_ns": {
+      "same_as": {
+        "measure": "t_rxdp_e4_c2p0_kj_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdm_first_e4_c2p0_kj_ns": {
+      "same_as": {
+        "measure": "t_rxdm_e4_c2p0_kj_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdm_last_e4_c2p0_kj_ns": {
+      "same_as": {
+        "measure": "t_rxdm_e4_c2p0_kj_ns",
+        "tol": 0.001
+      }
+    },
+    "v_pad_e20_c1p3_jk_v": {
+      "min": 1.29,
+      "max": 1.31
+    },
+    "t_rxd_first_e20_c1p3_jk_ns": {
+      "same_as": {
+        "measure": "t_rxd_e20_c1p3_jk_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxd_last_e20_c1p3_jk_ns": {
+      "same_as": {
+        "measure": "t_rxd_e20_c1p3_jk_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdp_first_e20_c1p3_jk_ns": {
+      "same_as": {
+        "measure": "t_rxdp_e20_c1p3_jk_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdp_last_e20_c1p3_jk_ns": {
+      "same_as": {
+        "measure": "t_rxdp_e20_c1p3_jk_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdm_first_e20_c1p3_jk_ns": {
+      "same_as": {
+        "measure": "t_rxdm_e20_c1p3_jk_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdm_last_e20_c1p3_jk_ns": {
+      "same_as": {
+        "measure": "t_rxdm_e20_c1p3_jk_ns",
+        "tol": 0.001
+      }
+    },
+    "v_pad_e20_c1p3_kj_v": {
+      "min": 1.29,
+      "max": 1.31
+    },
+    "t_rxd_first_e20_c1p3_kj_ns": {
+      "same_as": {
+        "measure": "t_rxd_e20_c1p3_kj_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxd_last_e20_c1p3_kj_ns": {
+      "same_as": {
+        "measure": "t_rxd_e20_c1p3_kj_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdp_first_e20_c1p3_kj_ns": {
+      "same_as": {
+        "measure": "t_rxdp_e20_c1p3_kj_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdp_last_e20_c1p3_kj_ns": {
+      "same_as": {
+        "measure": "t_rxdp_e20_c1p3_kj_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdm_first_e20_c1p3_kj_ns": {
+      "same_as": {
+        "measure": "t_rxdm_e20_c1p3_kj_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdm_last_e20_c1p3_kj_ns": {
+      "same_as": {
+        "measure": "t_rxdm_e20_c1p3_kj_ns",
+        "tol": 0.001
+      }
+    },
+    "v_pad_e20_c1p65_jk_v": {
+      "min": 1.64,
+      "max": 1.66
+    },
+    "t_rxd_first_e20_c1p65_jk_ns": {
+      "same_as": {
+        "measure": "t_rxd_e20_c1p65_jk_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxd_last_e20_c1p65_jk_ns": {
+      "same_as": {
+        "measure": "t_rxd_e20_c1p65_jk_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdp_first_e20_c1p65_jk_ns": {
+      "same_as": {
+        "measure": "t_rxdp_e20_c1p65_jk_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdp_last_e20_c1p65_jk_ns": {
+      "same_as": {
+        "measure": "t_rxdp_e20_c1p65_jk_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdm_first_e20_c1p65_jk_ns": {
+      "same_as": {
+        "measure": "t_rxdm_e20_c1p65_jk_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdm_last_e20_c1p65_jk_ns": {
+      "same_as": {
+        "measure": "t_rxdm_e20_c1p65_jk_ns",
+        "tol": 0.001
+      }
+    },
+    "v_pad_e20_c1p65_kj_v": {
+      "min": 1.64,
+      "max": 1.66
+    },
+    "t_rxd_first_e20_c1p65_kj_ns": {
+      "same_as": {
+        "measure": "t_rxd_e20_c1p65_kj_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxd_last_e20_c1p65_kj_ns": {
+      "same_as": {
+        "measure": "t_rxd_e20_c1p65_kj_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdp_first_e20_c1p65_kj_ns": {
+      "same_as": {
+        "measure": "t_rxdp_e20_c1p65_kj_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdp_last_e20_c1p65_kj_ns": {
+      "same_as": {
+        "measure": "t_rxdp_e20_c1p65_kj_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdm_first_e20_c1p65_kj_ns": {
+      "same_as": {
+        "measure": "t_rxdm_e20_c1p65_kj_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdm_last_e20_c1p65_kj_ns": {
+      "same_as": {
+        "measure": "t_rxdm_e20_c1p65_kj_ns",
+        "tol": 0.001
+      }
+    },
+    "v_pad_e20_c2p0_jk_v": {
+      "min": 1.99,
+      "max": 2.01
+    },
+    "t_rxd_first_e20_c2p0_jk_ns": {
+      "same_as": {
+        "measure": "t_rxd_e20_c2p0_jk_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxd_last_e20_c2p0_jk_ns": {
+      "same_as": {
+        "measure": "t_rxd_e20_c2p0_jk_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdp_first_e20_c2p0_jk_ns": {
+      "same_as": {
+        "measure": "t_rxdp_e20_c2p0_jk_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdp_last_e20_c2p0_jk_ns": {
+      "same_as": {
+        "measure": "t_rxdp_e20_c2p0_jk_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdm_first_e20_c2p0_jk_ns": {
+      "same_as": {
+        "measure": "t_rxdm_e20_c2p0_jk_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdm_last_e20_c2p0_jk_ns": {
+      "same_as": {
+        "measure": "t_rxdm_e20_c2p0_jk_ns",
+        "tol": 0.001
+      }
+    },
+    "v_pad_e20_c2p0_kj_v": {
+      "min": 1.99,
+      "max": 2.01
+    },
+    "t_rxd_first_e20_c2p0_kj_ns": {
+      "same_as": {
+        "measure": "t_rxd_e20_c2p0_kj_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxd_last_e20_c2p0_kj_ns": {
+      "same_as": {
+        "measure": "t_rxd_e20_c2p0_kj_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdp_first_e20_c2p0_kj_ns": {
+      "same_as": {
+        "measure": "t_rxdp_e20_c2p0_kj_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdp_last_e20_c2p0_kj_ns": {
+      "same_as": {
+        "measure": "t_rxdp_e20_c2p0_kj_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdm_first_e20_c2p0_kj_ns": {
+      "same_as": {
+        "measure": "t_rxdm_e20_c2p0_kj_ns",
+        "tol": 0.001
+      }
+    },
+    "t_rxdm_last_e20_c2p0_kj_ns": {
+      "same_as": {
+        "measure": "t_rxdm_e20_c2p0_kj_ns",
+        "tol": 0.001
+      }
+    }
+  },
+  "record": {
+    "netlist_provenance": "schematic-derived netlists: xschem exports of design/differential_receiver.sch, design/se_receiver_dp.sch and design/se_receiver_dm.sch (design/netlist/differential_receiver.spice, se_receiver_dp.spice, se_receiver_dm.spice, byte-identical to the decks frozen in the snapshot below) plus the testbench deck; no layout, no parasitic extraction",
+    "statistical_convention": "deterministic PVT corners only (5 process x 3 temperature x 3 supply); mismatch / Monte Carlo was NOT run, so receiver offset from device mismatch is not covered by this record. The five sky130 process sections all load the typical resistor and capacitor parameters, so the VREF divider's sheet-resistance spread is not covered either; resistor temperature coefficients are.",
+    "bounds": "the engineering criteria in the Method section (tb.json checks: crossing flags and the stimulus crossover voltage); the timing measurements themselves carry no limit, none being ratified",
+    "footer": "Scope: schematic-level timing evidence for the three receiver leaves at the stated stimulus and loading. It does not claim a receiver-delay or skew limit (none is ratified), layout, DRC/LVS, mismatch, passive-process spread, pad, package, cable, level shifting, interconnect or signoff, and does not relax any target. A FAIL record is evidence of failure, not compliance.",
+    "detailed": true,
+    "method": [
+      "Stimulus: one ideal D+/D- pair per (edge rate, crossover) set, line levels 0 V and the corner supply (so the input never exceeds the receiver's own rail); J state (D+ high, D- low) until 100 ns, J -> K transition starting at 100 ns, K state until 200 ns, K -> J starting at 200 ns, J to the end of the 300 ns window. Each line is a linear ramp whose 10 %-90 % time is 4 ns (`e4`) or 20 ns (`e20`), the two bounds of the ratified rise/fall row; both lines of a set have the same slope.",
+      "Crossover voltage: the D- ramp is displaced in time by delta = T x (1 - 2 Vx / VDD) against the D+ ramp (T the full ramp time), leading for Vx above mid-rail and lagging below, so D+ and D- cross at the absolute voltage Vx in both transitions at every corner supply: Vx in {1.3, 1.65, 2.0} V (`c1p3`, `c1p65`, `c2p0`), the two bounds and the midpoint of the ratified crossover row. The crossover actually obtained is measured (`v_pad_*_v`: D+ at v(dp) = v(dm)) and must lie within +/-10 mV of the nominal Vx.",
+      "Loads and thresholds: 50 fF from each receiver output to ground, an on-chip logic fanout assumption stated for reproduction (no load is ratified); each output's crossing is its crossing of VDD/2 of the corner supply (node `half`), the decision level the other receiver benches use. Transient window 0-300 ns, max step 10p. The measurement ends at the receiver outputs: pad, package, cable, termination, level shifter and interconnect are not modelled.",
+      "Times (`*_ns`, from the start of the window, linearly interpolated between time points, each within its transition window, J -> K 90-180 ns and K -> J 190-290 ns): `t_pad_*` the D+/D- crossover; `t_rxd_*` RXD through VDD/2, falling in J -> K and rising in K -> J; `t_rxdp_*` RXDP the same way; `t_rxdm_*` RXDM rising in J -> K and falling in K -> J.",
+      "Flags. A crossing the simulator cannot find (an output that never reaches VDD/2 in its window) is a missing measurement and fails the corner (harness rule). `t_*_first_*` (CROSS=1, either direction) and `t_*_last_*` (CROSS=LAST, either direction) must each equal the directed crossing within 1 ps (`same_as`), so an output that crosses VDD/2 more than once (chatter) or whose first crossing runs the wrong way (a wrong initial state, a glitch) fails the corner and is named under Failures.",
+      "Offsets: `off_dp_*` = t_rxdp - t_rxd and `off_dm_*` = t_rxdm - t_rxd, signed, positive when the single-ended output reaches VDD/2 after RXD.",
+      "Both-low interval: `both_low_*` = the time within the transition for which RXDP and RXDM are both below VDD/2: max(0, t_rxdm - t_rxdp) for J -> K (RXDP falls, then RXDM rises) and max(0, t_rxdp - t_rxdm) for K -> J (RXDM falls, then RXDP rises); zero when the two do not overlap. `both_high_*` is the mirror image, the time for which both read high (an SE1 indication): max(0, t_rxdp - t_rxdm) for J -> K and max(0, t_rxdm - t_rxdp) for K -> J. The two never overlap, and both_low - both_high = off_dm - off_dp (J -> K) or off_dp - off_dm (K -> J). Which side the overlap falls on is an outcome of the measurement, not an assumption of the bench, so both are reported.",
+      "No limit: no receiver-delay or skew limit is ratified. The timing measurements carry no bound and are reported, not graded; the only checks are the crossing flags and the crossover-voltage check on the stimulus.",
+      "Cross-check (issue #871): `sim/receiver-edge-skew/recompute.py` re-derives the offsets and the two intervals of one corner from the waveform itself -- every simulator time point of a local single-corner run of the same netlist, each crossing linearly interpolated between the bracketing points -- and compares them with that run's `.meas` values and with the recorded values of this record at the corner; the case and its result are stated in sim/README.md under `receiver-edge-skew`."
+    ]
+  }
+}
