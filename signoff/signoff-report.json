@@ -2248,7 +2248,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:e21a43fce7ef74e5c41641ece97fa1e6e1029f7deec1b71d1f647509f7edc880",
+        "content_hash": "sha256:0a2dc68b29decac60f26143ca404e8ebcbf74c7e1e0b6d02433e9bcf5235918f",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -2257,7 +2257,7 @@
             "path": "signoff/inventory/item-9-testbenches.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:e21a43fce7ef74e5c41641ece97fa1e6e1029f7deec1b71d1f647509f7edc880",
+          "content_hash": "sha256:0a2dc68b29decac60f26143ca404e8ebcbf74c7e1e0b6d02433e9bcf5235918f",
           "input_verified": true,
           "summary": "T1 item 9: every cocotb suite in verification/ and every analog testbench under sim/*/testbench/ is committed, with its cold-start invocation and the pinned PDK revision. The audited artifact is signoff/inventory/item-9-testbenches.json; check.py additionally re-hashes every file it lists. This asserts the inventory is complete and current; it does not assert that any test passes or any spec row is met.",
           "source": "signoff/inventory/item-9-testbenches.json"
@@ -2279,7 +2279,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:e21a43fce7ef74e5c41641ece97fa1e6e1029f7deec1b71d1f647509f7edc880",
+        "content_hash": "sha256:0a2dc68b29decac60f26143ca404e8ebcbf74c7e1e0b6d02433e9bcf5235918f",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -2288,7 +2288,7 @@
             "path": "signoff/inventory/item-9-testbenches.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:e21a43fce7ef74e5c41641ece97fa1e6e1029f7deec1b71d1f647509f7edc880",
+          "content_hash": "sha256:0a2dc68b29decac60f26143ca404e8ebcbf74c7e1e0b6d02433e9bcf5235918f",
           "input_verified": true,
           "summary": "T1 item 9: every cocotb suite in verification/ and every analog testbench under sim/*/testbench/ is committed, with its cold-start invocation and the pinned PDK revision. The audited artifact is signoff/inventory/item-9-testbenches.json; check.py additionally re-hashes every file it lists. This asserts the inventory is complete and current; it does not assert that any test passes or any spec row is met.",
           "source": "signoff/inventory/item-9-testbenches.json"
