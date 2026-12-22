@@ -381,6 +381,63 @@
       ]
     },
     {
+      "id": "dplus-pullup-load-14k25",
+      "partition": "analog",
+      "engine": "ngspice via klt sim (45-point PVT grid, batch fleet)",
+      "cold_start": "python3 sim/run_corners.py dplus-pullup-load-14k25 --klt-runner-version-check warn",
+      "cold_start_doc": "sim/README.md",
+      "members": [
+        {
+          "path": "sim/dplus-pullup-load-14k25/testbench/tb.json",
+          "sha256": "sha256:59585fc510d834b57113c13c0e733cb44fe6dbae946a5c076aabd1ef590ff4c9",
+          "role": "testbench definition"
+        },
+        {
+          "path": "sim/dplus-pullup-load-14k25/testbench/dplus_pullup_load_14k25_tb.spice",
+          "sha256": "sha256:396fd3349620bc57d42b4b47995f7a0c85da3c1eb5abb8dc8f003984968a65c2",
+          "role": "testbench netlist"
+        }
+      ]
+    },
+    {
+      "id": "dplus-pullup-load-15k75",
+      "partition": "analog",
+      "engine": "ngspice via klt sim (45-point PVT grid, batch fleet)",
+      "cold_start": "python3 sim/run_corners.py dplus-pullup-load-15k75 --klt-runner-version-check warn",
+      "cold_start_doc": "sim/README.md",
+      "members": [
+        {
+          "path": "sim/dplus-pullup-load-15k75/testbench/tb.json",
+          "sha256": "sha256:96997ecee2e7811ad1f9aba9d205ddc9133d0d5f7b0455506cc9f91e38581b41",
+          "role": "testbench definition"
+        },
+        {
+          "path": "sim/dplus-pullup-load-15k75/testbench/dplus_pullup_load_15k75_tb.spice",
+          "sha256": "sha256:f98dcc5f9fea3ab89b3405ce26b21a31444744dcb86aa130a59a34aff8e6a89d",
+          "role": "testbench netlist"
+        }
+      ]
+    },
+    {
+      "id": "dplus-pullup-load-24k80",
+      "partition": "analog",
+      "engine": "ngspice via klt sim (45-point PVT grid, batch fleet)",
+      "cold_start": "python3 sim/run_corners.py dplus-pullup-load-24k80 --klt-runner-version-check warn",
+      "cold_start_doc": "sim/README.md",
+      "members": [
+        {
+          "path": "sim/dplus-pullup-load-24k80/testbench/tb.json",
+          "sha256": "sha256:f7c1d78de934b58ca2ef3e96b3e90511efe08d0d1e1d13c86319f681976df4b4",
+          "role": "testbench definition"
+        },
+        {
+          "path": "sim/dplus-pullup-load-24k80/testbench/dplus_pullup_load_24k80_tb.spice",
+          "sha256": "sha256:2c1233aef0bb50bad482eec980ea5df049052fdb761092b598e1efbf81c312e7",
+          "role": "testbench netlist"
+        }
+      ]
+    },
+    {
       "id": "driver-signal-quality",
       "partition": "analog",
       "engine": "ngspice via klt sim (45-point PVT grid, batch fleet)",
@@ -408,12 +465,12 @@
       "members": [
         {
           "path": "sim/driver-static/testbench/tb.json",
-          "sha256": "sha256:3755bcc2b213fdf722a2e6fd8e733adfe6468f73d68cbcf157f5ebe6787004ec",
+          "sha256": "sha256:0a04f3ece36bf7c18dfbdef4ebbd346eaf6efde1842c3718f90ac2254631d9fa",
           "role": "testbench definition"
         },
         {
           "path": "sim/driver-static/testbench/driver_static_tb.spice",
-          "sha256": "sha256:7e64e92227886d66b283de633b2384c4535fb199ed5f466488f10cb0b410abef",
+          "sha256": "sha256:0075372538ef9b7757a81ff8cb861cde2efd796e3af7d27d9686dab80399dec8",
           "role": "testbench netlist"
         }
       ]

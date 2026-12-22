@@ -10,7 +10,9 @@ This directory is the harness plus one experiment directory per block port (see
 acceptance only), `diff-receiver-sensitivity` (#111, first block) and
 `se-receiver-dp-thresholds` / `se-receiver-dm-thresholds` (#110) and
 `dplus-pullup-tolerance` (#113) and `driver-signal-quality` / `driver-static` (#112) and
-`receiver-edge-skew` (#871, the three receivers timed together).
+`receiver-edge-skew` (#871, the three receivers timed together) and
+`dplus-pullup-load-14k25` / `-15k75` / `-24k80` (#916, the pull-up at the
+host-load endpoints).
 
 ## Provenance and master
 
@@ -82,6 +84,7 @@ sim/
   check_records.py             toolchain-free record lint (also run by `npm run lint`)
   make_se_receiver_tb.py       shared source rendering the se-receiver dp/dm testbench inputs (--check)
   make_receiver_skew_tb.py     shared source rendering the receiver-edge-skew deck and tb.json (--check)
+  make_dplus_pullup_load_tb.py shared source rendering the three dplus-pullup-load-* decks and tb.json (--check)
   harness/                     matrix.py results.py runner.py evidence_lint.py append_only.py
   tests/                       toolchain-free tests (pytest)
   <experiment-slug>/           e.g. smoke-inverter
@@ -780,6 +783,69 @@ coverage" below for the supplemental 225-point matrix. Provenance:
 notes, testbench, record); the sky130 deck and evaluator are new code, not
 byte-copies, and the existential selection is this port's own addition.
 
+## dplus-pullup-load-14k25, dplus-pullup-load-15k75, dplus-pullup-load-24k80
+
+The same pull-up, trim sweep and release check as `dplus-pullup-tolerance`,
+with a different resistor from D+ to ground: one bench per applied load
+(issue #916; `docs/characterization.md`, "External load coverage").
+
+| Bench | Applied load | What the load is |
+|---|---|---|
+| `dplus-pullup-load-14k25` | 14,250 ohm | project host-load fixture, lower endpoint (15 kohm -5 %) |
+| `dplus-pullup-load-15k75` | 15,750 ohm | project host-load fixture, upper endpoint (15 kohm +5 %) |
+| `dplus-pullup-load-24k80` | 24,800 ohm | upper bound of the USB-IF resistor ECN range: an interoperability case, not a project target |
+
+`R_eff = R_load x (VPU - V(DP)) / V(DP)`, so a grader that multiplies by a
+resistance the deck did not apply reports a number that is not the pull-up's
+resistance (off by the ratio of the two loads). The three benches are
+therefore not hand-written: `sim/make_dplus_pullup_load_tb.py` renders each
+deck and `tb.json` from one value per bench, which is the only source of the
+deck's 18 load resistors, `trim.load_ohm` and the constant in the two `expr`
+measurements. `--check` exits 1 when a committed file is stale, and
+`sim/tests/test_dplus_pullup_loads.py` runs it and also compares the three
+places in the committed files with each other. The nominal bench is not
+rendered and keeps its 15 kohm.
+
+```bash
+python3 sim/make_dplus_pullup_load_tb.py --check
+python3 sim/run_corners.py dplus-pullup-load-14k25 --klt-runner-version-check warn
+python3 sim/run_corners.py dplus-pullup-load-15k75 --klt-runner-version-check warn
+python3 sim/run_corners.py dplus-pullup-load-24k80 --klt-runner-version-check warn
+python3 sim/run_corners.py dplus-pullup-load-24k80 --variant resistor-sets   # 225 points
+# single-corner local debug, never recorded:
+python3 sim/run_corners.py dplus-pullup-load-24k80 --backend local \
+    --corner ss --temp 100 --supply 3.0 --no-write
+```
+
+Each bench holds 16 enabled instances (`PU_EN` = VPU, one trim code each) and
+two disabled ones (`PU_EN` = 0, TRIM = 1111 and 0000), all into the bench's
+load. Grading is the nominal bench's, unchanged: at least one code inside the
+inclusive 1,425-1,575 ohm window at every corner (the `trim` block), row
+6-14's two reachability limits on `r_c00_ohm` / `r_c15_ohm` in the request,
+and D+ at or below 0.8 V when disabled. 0.8 V is an engineering check taken
+from the row 6-11 VIL and carries no envelope limit. The forced-D+ leakage
+conditions of the nominal bench do not depend on the load and are not
+repeated. No harness code changed: `spec_limits.BENCH_ROWS` maps each bench
+to the same two roles as the nominal bench.
+
+Records, 45-point matrix (2026-12-22, HEAD `d83d7fb`, one fleet job each, all PASS 45/45):
+
+| Bench | Record | Job | Best-code `R_eff` over 45 corners | Largest released D+ |
+|---|---|---|---|---|
+| `dplus-pullup-load-14k25` | `20261222-203019-d83d7fb` | `klt-sim-4ae5a665f0ea` | 1,475.39-1,527.45 ohm | 0.111 mV |
+| `dplus-pullup-load-15k75` | `20261222-203023-d83d7fb` | `klt-sim-1fc14310c7c1` | 1,474.57-1,526.68 ohm | 0.123 mV |
+| `dplus-pullup-load-24k80` | `20261222-203026-d83d7fb` | `klt-sim-7df0bbd9e30c` | 1,473.88-1,527.20 ohm | 0.193 mV |
+
+At every corner and load the best code is 6-10 and two or three codes are in
+the window, as at 15 kohm (`dplus-pullup-tolerance` `20261221-192209-55ced69`:
+1,474.97-1,527.05 ohm, 0.117 mV). The largest released D+ is at `fs_100c_3.60v`
+at each load. The harness derives `r_cNN_ohm` from `V(DP)` as the `.meas` card
+prints it (six significant figures); the two `expr` values are computed by
+ngspice before printing. The two differ by up to 4e-5 relative (0.06 ohm) at
+24.80 kohm, against a smallest margin of 47 ohm to a window edge.
+No Monte Carlo and no extracted netlist: `dplus-pullup-mismatch` and
+`dplus-pullup-pex` keep the 15 kohm load.
+
 ## driver-signal-quality, driver-static
 
 The sky130 FS line driver (`design/differential_driver.sch`, pins `VDD VSS TXDP
@@ -800,7 +866,13 @@ and `per_supply` checks from earlier experiments are reused).
   (1.5 kohm to 3.6 V), total output resistance high and low, the 16-combination
   enable truth table (both lines), disabled-pad leakage over 0-3.6 V forcing.
   VOH/VOL load readings: `spec/decision-records/0004-fs-driver-voh-vol-load-conditions.md`
-  (proposed). Since the limit-carrying re-run (issue #401), `driver-static`'s request
+  (proposed). Since issue #916 the deck also holds the two heavier-load
+  endpoints on their own driver instances: VOH into 14.25 kohm to ground
+  (`voh_14k25_dp_v` / `voh_14k25_dm_v`) and VOL into 1.425 kohm to 3.6 V
+  (`vol_1k425_dp_v` / `vol_1k425_dm_v`), graded against the same row 6-04
+  bounds. The nominal fixtures (`voh_*`, `vol_*`) and the literal reading
+  (`voh15_*`) keep their names, loads and checks, and the record's Method
+  names the load behind each measurement. Since the limit-carrying re-run (issue #401), `driver-static`'s request
   carries `measurements[].limits` for rows 6-04 (VOH/VOL) and 6-05 (output
   resistance) from the ratified row table; see "Spec-row limits in the request".
 
@@ -818,6 +890,13 @@ are FAIL attempts the fleet refused: `BATCH_MAX_CONCURRENT_INSTANCES` then
 `batch_no_capacity`) and `driver-static/records/` (`20261009-185058-e232b2f` PASS
 45/45, job `klt-sim-d7588a09de82`; `20261009-181043-e232b2f` FAIL, fleet at its
 instance limit). FAIL attempts are kept and are not coverage; no local grid was run.
+The endpoint record is `20261222-203015-d83d7fb` (PASS 45/45, job
+`klt-sim-44b82ba14386`): VOH into 14.25 kohm 2.99164-3.59251 V and VOL into
+1.425 kohm 0.07258-0.10247 V on both lines. The nominal VOH, VOL and
+output-resistance values equal `20261120-231636-18ee366`'s at all 45 corners
+(VOH 2.99206-3.59288 V, VOL 0.06901-0.09746 V). Of the 2,565 readings the two
+records share, 34 differ, all disabled-pad leakage data: by at most 0.34 pA on
+picoamp currents and 5e-5 relative on the forward-biased junction current.
 No Monte Carlo; resistor and MIM-capacitor process spread is not in the 45-point grid
 (typical parameter set in all five sections; see "Resistor-set coverage"). Provenance: `reuse.lock.json` stamps
 the gf180 driver schematic, netlist, testbench and record that were read; the sky130
