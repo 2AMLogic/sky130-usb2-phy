@@ -328,8 +328,7 @@ def resolve_par(template: Path, corner: str, netlist: str) -> dict:
     """
     request = load_json(template)
     request["pdk"]["corner"] = corner
-    request["netlist"] = netlist
-    return request
+    return chain_par(request, netlist)
 
 
 def resolve_sta(template: Path, corner: str, def_path: str) -> dict:
@@ -340,8 +339,7 @@ def resolve_sta(template: Path, corner: str, def_path: str) -> dict:
     """
     request = load_json(template)
     request["pdk"]["corner"] = corner
-    request["def"] = def_path
-    return request
+    return chain_sta(request, def_path)
 
 
 def resolve_lvs(template: Path, layout_netlist: str, reference_netlist: str) -> dict:
@@ -351,7 +349,24 @@ def resolve_lvs(template: Path, layout_netlist: str, reference_netlist: str) -> 
     layout netlist) and `reference.netlist` (the as-built gate-level netlist);
     the `options.power_connectivity` gate stays exactly as committed.
     """
-    request = load_json(template)
+    return chain_lvs(load_json(template), layout_netlist, reference_netlist)
+
+
+# The chained-path half of each resolver, on a request that is already loaded.
+# A driver that resolves a request before the stage feeding it has run fills
+# the path in with these once it exists, without opening the template again
+# (issue #914). Each changes `request` in place and returns it.
+def chain_par(request: dict, netlist: str) -> dict:
+    request["netlist"] = netlist
+    return request
+
+
+def chain_sta(request: dict, def_path: str) -> dict:
+    request["def"] = def_path
+    return request
+
+
+def chain_lvs(request: dict, layout_netlist: str, reference_netlist: str) -> dict:
     request["layout"]["netlist"] = layout_netlist
     request["reference"]["netlist"] = reference_netlist
     return request
