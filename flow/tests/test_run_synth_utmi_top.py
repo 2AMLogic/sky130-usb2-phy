@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import json
 import shutil
+import subprocess
 import sys
+import textwrap
 from pathlib import Path
 
 import pytest
@@ -121,6 +123,23 @@ def test_dry_run_needs_no_pdk(capsys):
     assert rs.main(["--dry-run"]) == 0
     out = capsys.readouterr().out
     assert "request-synth-usb_utmi_top.json" in out and "nothing executed" in out
+
+
+def test_dry_run_startup_does_not_load_the_postlayout_driver():
+    """The record selector comes from `run_flow`, so the driver's startup (`--dry-run`
+    included) never imports the later post-layout stage (#884)."""
+    probe = textwrap.dedent(
+        f"""\
+        import json, sys
+        sys.path.insert(0, {str(FLOW_DIR)!r})
+        import run_synth_utmi_top as rs
+        rc = rs.main(["--dry-run"])
+        print(json.dumps(dict(rc=rc, postlayout_loaded="postlayout_verify_utmi_top" in sys.modules)))
+        """
+    )
+    proc = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout.splitlines()[-1]) == {"rc": 0, "postlayout_loaded": False}
 
 
 def test_written_record_supersedes_latest_synthesis_in_its_corner(tmp_path, monkeypatch):
