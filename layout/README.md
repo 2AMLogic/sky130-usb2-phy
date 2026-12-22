@@ -100,7 +100,7 @@ The six physical-check files are hashed in the nominal record's
 `provenance.artifacts`
 (`flow/utmi-top/records/20261221-222119-399ab14-tt_025C_1v80.md`); the SPEF
 and SDF in the post-layout verification record's
-(`flow/utmi-top/records/20261221-225755-ec5e1dc-tt_025C_1v80.md`, issue #209);
+(`flow/utmi-top/records/20261221-234506-18a2c93-tt_025C_1v80.md`, issue #209);
 the other five corners' DEF/GDS stay in gitignored scratch and are provenance
 only, as for the stub.
 
@@ -108,7 +108,7 @@ only, as for the stub.
 derives the SPEF and the SDF from the committed GDS, DEF and as-built netlist
 above — never from a re-run of the physical flow — and re-runs
 `verification/test_usb_utmi_top.py` on `usb_utmi_top.asbuilt.v` with the SDF
-back-annotated through `klt functional-verification`. 24 of the suite's 26
+back-annotated through `klt functional-verification`. 27 of the suite's 29
 tests pass under annotated delays; the two white-box synchronizer-depth tests
 read RTL-internal net names that synthesis renamed and raise `AttributeError`
 on any gate-level netlist, which the record measures on a full-suite run and
