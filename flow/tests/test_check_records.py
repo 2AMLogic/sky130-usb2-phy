@@ -1931,18 +1931,46 @@ def synth_sandbox(sandbox: Path) -> Path:
     return sandbox
 
 
+def current_records(metas: dict[str, dict], generations: int = 1) -> set[str]:
+    """The ids in `metas` that stand, the `generations` each supersedes, and what they cite.
+
+    `metas` maps record id to metadata. Every re-mint supersedes a whole
+    generation, so the count this returns does not grow with the history
+    behind it. A cited record stays however old it is: the lint fails a
+    post-layout record without its physical record, and a physical record
+    without its synthesis record.
+    """
+    keep: set[str] = set()
+    front = set(metas) - check_records.superseded_record_ids(list(metas.values()))
+    for _ in range(generations + 1):
+        keep |= front
+        front = {metas[rid].get("supersedes") for rid in front} & set(metas)
+    for citation in ("physical_record", "synthesis_record"):
+        cited = {((metas[rid].get("design") or {}).get("netlist") or {}).get(citation) for rid in keep}
+        keep |= cited & set(metas)
+    return keep
+
+
 def copy_utmi_top_records(sandbox: Path, kinds: set[str]) -> None:
-    """Copy the committed `utmi-top` records of the given kinds with their manifest lines."""
+    """Copy the `current_records` of the given `utmi-top` kinds with their manifest lines.
+
+    Older generations stay behind: every lint of a sandbox would read them,
+    and `test_committed_records_pass_the_lint` already covers all of them.
+    """
     records_src = FLOW_DIR / "utmi-top" / "records"
     records = sandbox / "utmi-top" / "records"
     records.mkdir(parents=True)
+    metas = {path.stem: read_meta(path) for path in records_src.glob("*.md")}
+    current = current_records(
+        {rid: meta for rid, meta in metas.items() if meta.get("record_kind") in kinds}
+    )
     manifest = [
         line
         for line in (records_src / "MANIFEST.sha256").read_text(encoding="utf-8").splitlines()
         if line.startswith("#") or not line.strip()
     ]
     for path in sorted(records_src.glob("*.md")):
-        if read_meta(path).get("record_kind") in kinds:
+        if path.stem in current:
             shutil.copy2(path, records / path.name)
             manifest += [
                 line
@@ -5208,7 +5236,7 @@ UTMI_TOP_REQUESTS = (
 
 
 def utmi_top_sandbox(sandbox: Path, kinds: set[str]) -> Path:
-    """The `sandbox` plus the `utmi-top` requests and the committed records of `kinds`."""
+    """The `sandbox` plus the `utmi-top` requests and the `current_records` of `kinds`."""
     for name in UTMI_TOP_REQUESTS:
         shutil.copy2(FLOW_DIR / name, sandbox / name)
     copy_utmi_top_records(sandbox, kinds=kinds)
@@ -6965,7 +6993,7 @@ def test_hashes_by_path_leaves_out_every_path_that_is_not_a_string():
 # --------------------------------------------------------------------------
 @pytest.fixture
 def postlayout_sandbox(sandbox: Path) -> Path:
-    """The `sandbox` plus every committed `utmi-top` record and request.
+    """The `sandbox` plus the `utmi-top` requests and `current_records` of every kind.
 
     The post-layout records cite the physical records beside them and, like
     those, envelopes and `layout/` copies under the real repo root, which the
@@ -7161,13 +7189,26 @@ def record_text(path: Path, meta: dict) -> str:
     return text[:start] + "<!-- record-meta\n" + json.dumps(meta, indent=2) + "\n-->" + text[end:]
 
 
-def lint_with_record(monkeypatch, record: Path, meta: dict) -> check_records.Findings:
+@pytest.fixture(scope="session")
+def current_utmi_top(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A flow directory holding only the `utmi-top` `current_records` of every kind.
+
+    One copy serves the whole session, so a test must not write to it.
+    """
+    flow_dir = tmp_path_factory.mktemp("current-utmi-top")
+    copy_utmi_top_records(flow_dir, kinds={SYNTH, PHYSICAL, POSTLAYOUT})
+    return flow_dir
+
+
+def lint_with_record(
+    monkeypatch, current_utmi_top: Path, record: Path, meta: dict
+) -> check_records.Findings:
     """Lint `record`'s experiment through `lint_experiment` with `meta` in place of its block.
 
-    The experiment is the committed one, other records intact, read from the
-    repo; only this record's text is swapped, in memory, so nothing is written
-    and the append-only layer (which sees the edited bytes) is not what is
-    under test.
+    The other records are the committed ones, intact: `utmi-top`'s come from
+    the `current_utmi_top` copy, any other experiment's from the repo. Only
+    this record's text is swapped, in memory, so nothing is written and the
+    append-only layer (which sees the edited bytes) is not what is under test.
     """
     text = record_text(record, meta)
     digest = sha256_bytes(text.encode("utf-8"))
@@ -7181,7 +7222,8 @@ def lint_with_record(monkeypatch, record: Path, meta: dict) -> check_records.Fin
     coverage = check_records.FlowDocument(FLOW_DIR / "drc-deck-coverage.json")
     findings = check_records.Findings()
     experiment = record.parent.parent.name
-    check_records.lint_experiment(FLOW_DIR, experiment, corners, coverage, findings)
+    flow_dir = current_utmi_top if experiment == "utmi-top" else FLOW_DIR
+    check_records.lint_experiment(flow_dir, experiment, corners, coverage, findings)
     return findings
 
 
@@ -7327,7 +7369,7 @@ MEASURED_SITES = [
 
 @pytest.mark.parametrize(("kind", "dotted", "value", "expected", "check"), MEASURED_SITES)
 def test_every_measured_site_is_a_finding_not_a_crash(
-    monkeypatch, kind, dotted: str, value, expected: str, check: str
+    monkeypatch, current_utmi_top: Path, kind, dotted: str, value, expected: str, check: str
 ):
     """Each crash site the issue measured, through the lint with the other records intact.
 
@@ -7341,13 +7383,15 @@ def test_every_measured_site_is_a_finding_not_a_crash(
     assert isinstance(holder[key], (dict, list)), (dotted, holder[key])  # a block, to wrong-shape
     holder[key] = value
 
-    findings = lint_with_record(monkeypatch, record, meta)
+    findings = lint_with_record(monkeypatch, current_utmi_top, record, meta)
 
     expected_message = shape_message(record.name, label, expected, value)
     assert shape_findings(findings, record) == [expected_message], (check, dotted, findings.items)
 
 
-def test_a_cited_record_with_a_wrong_shaped_block_is_read_as_absent_not_a_crash(monkeypatch):
+def test_a_cited_record_with_a_wrong_shaped_block_is_read_as_absent_not_a_crash(
+    monkeypatch, current_utmi_top: Path
+):
     """A citation resolves the cited record from the scan's parsed metadata.
 
     `by_filename` is built after the shape pass, so a post-layout record
@@ -7361,7 +7405,7 @@ def test_a_cited_record_with_a_wrong_shaped_block_is_read_as_absent_not_a_crash(
     meta = read_meta(cited)
     meta["provenance"]["artifacts"] = 1
 
-    findings = lint_with_record(monkeypatch, cited, meta)
+    findings = lint_with_record(monkeypatch, current_utmi_top, cited, meta)
 
     assert shape_findings(findings, cited) == [
         f"{cited.name}: provenance.artifacts must be an array, not a number"
