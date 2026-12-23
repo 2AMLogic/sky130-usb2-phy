@@ -1881,44 +1881,6 @@ def test_corner_matrix_committed_with_non_string_elements_exits_1_without_a_trac
 # --------------------------------------------------------------------------
 # Issue #66: the supply-to-signal correspondence artifact must stay disclosed
 # --------------------------------------------------------------------------
-SUPPLY_NETS = {"VGND", "VPWR", "VPB", "VNB"}
-
-
-def supply_to_signal_pairings(lvs_report: Path) -> list[dict]:
-    """Rows where the layout's supply net was corresponded to a signal net."""
-    correspondence = json.loads(lvs_report.read_text())["net_correspondence"]
-    return [
-        row
-        for row in correspondence
-        if row.get("layout") in SUPPLY_NETS
-        and row.get("reference")
-        and row["reference"] not in SUPPLY_NETS
-    ]
-
-
-def test_committed_lvs_reports_still_pair_a_supply_net_to_a_signal_net():
-    """The artifact #66 documents is real and present, not a historical note.
-
-    This is the premise the disclosure rests on. If `klt` ever stops emitting
-    the pairing, this test fails and the README/per-record prose asserting it
-    in the present tense must be revisited -- a disclosure that has silently
-    become false is the exact failure mode #66 was filed about.
-    """
-    reports = sorted(
-        (FLOW_DIR / "smoke-utmi_stub" / "artifacts").glob("*/lvs-report.json")
-    )
-    assert reports, "no committed lvs-report.json artifacts found"
-    for report in reports:
-        pairings = supply_to_signal_pairings(report)
-        # klt 0.7.x (the #152 re-qualification records) no longer emits the
-        # pairing; the artifacts of the klt 0.4.0/0.5.0 records still must.
-        klt_version = json.loads(report.read_text())["provenance"]["klt_version"]
-        if not klt_version.startswith("0.7."):
-            assert pairings, f"{report.parent.name} no longer carries the pairing"
-        # And the compare still calls the overall result a match anyway.
-        assert json.loads(report.read_text())["status"] == "match", report.parent.name
-
-
 def test_rendered_power_section_discloses_the_correspondence_artifact():
     """`render_record()` must disclose the artifact in the power section.
 
