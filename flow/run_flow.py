@@ -206,6 +206,10 @@ def envelope_path(value, field: str) -> str:
 
     The object form is repo-relative to the *invoking* repo, which is this
     repo -- `run_flow.py` always runs `klt` with a cwd inside `flow/build/`.
+
+    Only a reported path resolves here. A `klt synthesize` response that
+    redacts its netlist as `scope: "external"` goes through
+    `synthesize_netlist_path`, which locates the file from `run_id`.
     """
     if isinstance(value, str) and value:
         return str(Path(value).resolve())
@@ -220,6 +224,48 @@ def envelope_path(value, field: str) -> str:
             "scope carries no path at all (klayout-tools#2073)."
         )
     raise StageError(f"`{field}` is missing from the stage response: {value!r}")
+
+
+def synthesize_netlist_path(response: dict, request_dir: Path) -> str:
+    """Resolve a `klt synthesize` response's `netlist_path` to an absolute path.
+
+    A path klt reports goes through `envelope_path` as before. But klt answers
+    `{"path": null, "scope": "external"}` -- no path to chain -- when it cannot
+    express the netlist's location relative to the invoking repo, as the
+    installed klt does for a request under a git-ignored directory such as
+    `flow/build/<corner>/`, where both drivers write theirs. The netlist was
+    still written: into the run directory the response's `run_id` names, next
+    to the request file -- `<request dir>/.klt/synthesize/<run_id>/
+    <hdl_toplevel>_synth.v` (klt `docs/cli/synthesize.md`, "Artifacts written
+    to `.klt/synthesize/<run_id>/`").
+
+    `request_dir` is the directory the request file was passed from (the `cwd`
+    `klt` ran in). The path is rebuilt from this response alone and the file
+    has to exist: `.klt/synthesize/` keeps every earlier run, so searching it
+    for a directory would chain another run's netlist.
+    """
+    field = "synthesize.netlist_path"
+    value = response.get("netlist_path")
+    if not (isinstance(value, dict) and value.get("scope") == "external" and not value.get("path")):
+        return envelope_path(value, field)
+    redacted = f"`{field}` is redacted as `scope: \"external\"`"
+    for name in ("run_id", "hdl_toplevel"):
+        item = response.get(name)
+        if not (isinstance(item, str) and item):
+            raise StageError(
+                f"{redacted}, so the netlist is "
+                "`<request dir>/.klt/synthesize/<run_id>/<hdl_toplevel>_synth.v`, but "
+                f"`synthesize.{name}` is missing from the stage response: {item!r}"
+            )
+    netlist = (
+        request_dir / ".klt" / "synthesize" / response["run_id"] / f"{response['hdl_toplevel']}_synth.v"
+    ).resolve()
+    if not netlist.is_file():
+        raise StageError(
+            f"{redacted} and the netlist is not at the path its `run_id` names: {netlist}. "
+            "Every run keeps its own directory there, so this flow does not search for one."
+        )
+    return str(netlist)
 
 
 # --------------------------------------------------------------------------
@@ -1201,7 +1247,7 @@ def main(argv: list[str] | None = None) -> int:
             par = stage_place_and_route(
                 corner,
                 work,
-                envelope_path(synth.get("netlist_path"), "synthesize.netlist_path"),
+                synthesize_netlist_path(synth, work),
                 env,
             )
             if not par.get("gds_path"):

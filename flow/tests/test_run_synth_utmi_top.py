@@ -110,6 +110,94 @@ def test_two_runs_write_byte_identical_requests_in_separate_scratch_dirs(tmp_pat
     assert b.parent == tmp_path / "utmi-top" / "run-b"
 
 
+EXTERNAL_RUN = "run-0f1e2d3c"
+RUN_DIR = f".klt/synthesize/{EXTERNAL_RUN}"
+ABSENT = object()
+
+
+def external_envelope() -> dict:
+    """What the installed klt answers for a request under git-ignored `flow/build/` (#957).
+
+    No path to chain (`netlist_path` is `{"path": None, "scope": "external"}`),
+    but the netlist is in the run directory the response's `run_id` names, next
+    to the request file.
+    """
+    return {
+        "status": "ok",
+        "netlist_path": {"path": None, "scope": "external"},
+        "run_id": EXTERNAL_RUN,
+        "hdl_toplevel": rs.TOP,
+    }
+
+
+def record_run_klt_writing(monkeypatch, envelope: dict, files: dict[str, str]) -> list[dict]:
+    """Like `record_run_klt`, but the fake also leaves `files` (relative to its cwd) on disk."""
+    calls: list[dict] = []
+
+    def fake(args, cwd, env, klt_cmd=None):
+        calls.append({"args": list(args), "cwd": cwd})
+        for rel, text in files.items():
+            (Path(cwd) / rel).parent.mkdir(parents=True, exist_ok=True)
+            (Path(cwd) / rel).write_text(text)
+        return dict(envelope)
+
+    monkeypatch.setattr(run_flow, "run_klt", fake)
+    return calls
+
+
+def located(tmp_path) -> Path:
+    """`<request dir>/.klt/synthesize/<run_id>/<hdl_toplevel>_synth.v` for run-a, absolute."""
+    return (tmp_path / "utmi-top" / "run-a" / RUN_DIR / f"{rs.TOP}_synth.v").resolve()
+
+
+def test_synth_once_locates_an_external_netlist_from_the_run_id(tmp_path, monkeypatch):
+    text = f"module {rs.TOP}; endmodule\n"
+    calls = record_run_klt_writing(monkeypatch, external_envelope(), {f"{RUN_DIR}/{rs.TOP}_synth.v": text})
+    envelope, netlist, _ = rs.synth_once("run-a", {})
+    assert calls == [{"args": ["synthesize", "request-synth.json"], "cwd": tmp_path / "utmi-top" / "run-a"}]
+    assert netlist == located(tmp_path)
+    assert netlist.read_text() == text
+    assert envelope == external_envelope()
+
+
+def test_synth_once_refuses_an_external_netlist_that_is_not_there(tmp_path, monkeypatch):
+    record_run_klt_writing(monkeypatch, external_envelope(), {})
+    with pytest.raises(run_flow.StageError) as raised:
+        rs.synth_once("run-a", {})
+    assert str(located(tmp_path)) in str(raised.value)
+
+
+def test_a_newer_run_directory_does_not_stand_in_for_the_netlist(tmp_path, monkeypatch):
+    other = f".klt/synthesize/run-ffffff/{rs.TOP}_synth.v"
+    record_run_klt_writing(monkeypatch, external_envelope(), {other: "another run's netlist"})
+    with pytest.raises(run_flow.StageError) as raised:
+        rs.synth_once("run-a", {})
+    message = str(raised.value)
+    assert str(located(tmp_path)) in message and "run-ffffff" not in message
+
+
+@pytest.mark.parametrize("run_id", [ABSENT, None, ""], ids=["absent", "null", "empty"])
+def test_synth_once_refuses_an_external_netlist_without_a_run_id(tmp_path, monkeypatch, run_id):
+    response = external_envelope()
+    if run_id is ABSENT:
+        del response["run_id"]
+    else:
+        response["run_id"] = run_id
+    record_run_klt_writing(monkeypatch, response, {})
+    with pytest.raises(run_flow.StageError) as raised:
+        rs.synth_once("run-a", {})
+    assert "`synthesize.run_id`" in str(raised.value)
+
+
+def test_synth_once_refuses_an_external_netlist_without_a_toplevel(tmp_path, monkeypatch):
+    response = external_envelope()
+    del response["hdl_toplevel"]
+    record_run_klt_writing(monkeypatch, response, {})
+    with pytest.raises(run_flow.StageError) as raised:
+        rs.synth_once("run-a", {})
+    assert "`synthesize.hdl_toplevel`" in str(raised.value)
+
+
 def test_record_sources_and_request_sources_name_the_same_files():
     request = run_flow.resolve_synth(rs.SYNTH_REQUEST)
     repo_sources = [

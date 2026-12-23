@@ -154,7 +154,7 @@ def synth_once(tag: str, env: dict[str, str]) -> tuple[dict, Path, Path]:
     req_path = work / "request-synth.json"
     run_flow.write_json(req_path, request)
     envelope = run_flow.run_klt(["synthesize", req_path.name], work, env)
-    netlist = Path(run_flow.envelope_path(envelope.get("netlist_path"), "synthesize.netlist_path"))
+    netlist = Path(run_flow.synthesize_netlist_path(envelope, work))
     return envelope, netlist, req_path
 
 
