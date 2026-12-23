@@ -8,8 +8,8 @@ It is here because a design that trivial makes every failure in the physical
 flow unambiguously a *tool* failure: there is no circuit complex enough to
 blame. Nothing recorded under `flow/smoke-utmi_stub/` says anything about the
 USB 2.0 PHY's eventual area, timing, or correctness, and no record here may
-be cited as evidence for a `spec/` claim. The real UTMI digital layer, when it
-exists, gets its own records in this same format.
+be cited as evidence for a `spec/` claim. The real UTMI digital layer has its
+own records in this same format, under `flow/utmi-top/records/`.
 
 **This file is the authoritative convention.** `flow/check_records.py` is its
 enforcement. Where the two disagree, this file wins and the script is the
@@ -106,9 +106,11 @@ This augments the *existing* nominal-corner record rather than opening a new
 experiment slug: it mints a new record that `supersedes` the newest
 `tt_025C_1v80` record, regenerating that record's six-stage measurements
 unchanged from its own committed `klt` envelopes and adding a
-`functional_verification` stage on top — see
-`flow/smoke-utmi_stub/records/20260919-001148-0f7636d-tt_025C_1v80.md` for
-the current result and exactly what it does and does not model (in short: a
+`functional_verification` stage on top. The current result is the standing
+nominal-corner record — the `tt_025C_1v80` record under
+`flow/smoke-utmi_stub/records/` that no other record `supersedes`; its
+"Post-layout functional verification" section says exactly what the stage
+does and does not model (in short: a
 functional-only, zero-delay check against `layout/utmi_stub.asbuilt.v` — LVS
 already proved that structurally equivalent to `layout/utmi_stub.extracted.spice`,
 the netlist `klt functional-verification` cannot simulate directly — no SDF
@@ -499,13 +501,12 @@ Four things close it, and all four are enforced, not documented:
   corresponded `VGND` to `TXREADY` and still reported `match`. Naming the
   nets makes it absolute — verified by construction: re-running `klt lvs` on
   the committed `tt_025C_1v80` artifacts with `VPWR` declared as `TXREADY`
-  returns `power_connectivity.status: "mismatch"` ("must reach net 'TXREADY'
-  … but 57 instance(s) reach a different net") while the signal `status`
+  returns `power_connectivity.status: "mismatch"` while the signal `status`
   stays `match`. `klt lvs` also emits no finding for a declared pin it never
   resolved, so `unchecked_expected_pins` is recorded and gated on as well
-  (klayout-tools#1978) — the `klt` build behind the current records predates
-  that field, so it reads `null` there and the gate is latent rather than
-  exercised.
+  (klayout-tools#1978): a non-empty list is a gate failure, and `null` means
+  the `klt` build that wrote the record predates the field, so that gate had
+  nothing to read.
 - **Every record carries `stages.lvs.power_connectivity`**, `klt lvs`'s
   separate power/ground verdict (klayout-tools#1964), reported *beside*
   `status` and never folded into it. `run_flow.py` records a klt build that
@@ -519,53 +520,49 @@ Four things close it, and all four are enforced, not documented:
   retro-failed — they are append-only evidence of exactly the state this
   section describes.
 
-What the committed evidence now says, concretely: every record reports
-`place_and_route.power.pdn: true` with a real `tapcell_master`, and
-`lvs.power_connectivity.status: match` over 57 instances with zero findings,
-at all six corners. Read that verdict together with the LVS `status` above
-it, never instead of it.
+What the committed evidence says is read from each record, not from this
+file: `stages.place_and_route.power` (`pdn`, `tapcell_master`) says whether a
+grid was generated, and `stages.lvs.power_connectivity` — its `status`,
+`instance_count` and `finding_count` — is the verdict on it. Read that
+verdict together with the LVS `status` beside it, never instead of it.
 
 **One caveat, in the check itself, filed as
 [klayout-tools#2076](https://github.com/2AMLogic/klayout-tools/issues/2076).**
-Every record's `power_connectivity.power_pins` reads
-`["VGND", "VPB", "VPWR", "Y"]`. `Y` is a signal output, not a supply: `klt`
-derives the power-pin universe as "declared by the library, not carried by
-the gate-level-Verilog reference", and CTS's clock-load `inv_1` has its `Y`
-output dangling, so no reference pin of that name exists to subtract. Here it
-is harmless — one instance, so the check's "all instances of this pin reach
-the same net" rule passes trivially, and the `VGND`/`VPWR`/`VPB` half of the
-verdict is the real one. It will **not** stay harmless on the real UTMI
-layer: CTS emits a clock load per leaf, and two of them on different leaf
-nets turn that rule into a spurious `mismatch`. Expect to re-read this
-verdict, not just inherit it, when the real datapath goes through.
+`klt` derives the power-pin universe as "declared by the library, not carried
+by the gate-level-Verilog reference", so a signal output that no reference
+pin names can be admitted into `power_connectivity.power_pins`. At one
+instance the check's "all instances of this pin reach the same net" rule
+passes trivially and the entry is harmless, as it was where this flow met it:
+the records that carry the 2026-09-18 run's LVS measurement list `Y` because
+CTS's clock-load `inv_1` had its `Y` output dangling, leaving no reference
+pin of that name to subtract. At two instances on different nets that rule
+turns the entry into a spurious `mismatch`. So read the `power_pins` list of
+each record for an entry that is not a supply, rather than inheriting the
+verdict.
 
-**The `VGND` → `TXREADY` pairing is still present in every committed
-`lvs-report.json`, present tense, and that is expected.** It is not only the
-pre-#59 evidence: all six corners of the post-PDN `20260918-214755-fb60e2c-*`
-set still carry, verbatim,
+**The `VGND` → `TXREADY` pairing belongs to two superseded runs, not to this
+flow.** The `lvs-report.json` of every corner of the 2026-09-15 and
+2026-09-18 runs carries, verbatim,
 `{"layout": "VGND", "reference": "TXREADY", "pin": true}` in
 `net_correspondence`, under an overall `status: "match"` — the same pairing
-issue #59 was filed about, unremoved by the PDN fix described above. (Each
-corner carries four `VGND` rows: three with `"reference": null` — the
-dropped-supply-net behaviour this section opens with — and this fourth
-mis-pairing.)
-
-This is not an oversight left over from #59. It is the direct consequence of
-the `gate-level-verilog` reference carrying no supply pins at all, the same
-root cause as the dropped rows beside it: with no `VGND` of its own to match
-against, the compare has nothing to reject the correspondence *with*, so it
-pairs the rail off against an unrelated signal net and reports `match`
-regardless. Expect it to reappear every time this record set is regenerated
-against a reference of the same shape; it is not something a future `klt` run
-is expected to clear on its own.
+issue #59 was filed about, which the PDN fix described above did not remove.
+(Each of those reports carries four `VGND` rows: three with
+`"reference": null` — the dropped-supply-net behaviour this section opens
+with — and this fourth mis-pairing.) A reader of those reports still needs
+the reason: with no `VGND` of its own to match against, the compare has
+nothing to reject the correspondence *with*, so it pairs the rail off against
+an unrelated signal net and reports `match` regardless. The 2026-10-22
+regeneration carries no such row, and nothing in a stub record says which
+case a report is in — the stub driver does not record the list — so read a
+report's own `net_correspondence` for it.
 
 **This is exactly why `power_connectivity` — not the LVS `status` above it —
 is this flow's power verdict.** `power_connectivity` is derived from the
 library's own declared supply pins rather than from the reference's
 (non-existent) supply nets, so it is the field that actually answers "is
 `VGND` connected correctly" — and it answers it independently of anything
-`net_correspondence` says. Read a `net_correspondence` expecting this pairing
-to be in it, and do not read its `match` as saying anything whatsoever about
+`net_correspondence` says. Whether or not a `net_correspondence` carries such
+a pairing, do not read its `match` as saying anything whatsoever about
 power. Filed generically upstream as
 [klayout-tools#2136](https://github.com/2AMLogic/klayout-tools/issues/2136)
 (a signal compare that corresponds a supply net to an unrelated signal net
@@ -901,7 +898,7 @@ listed, so a re-run of the physical flow must land before this one:
 |---|---|---|
 | `parasitics_extract` | `klt extract --parasitics --spef` on the routed GDS, with `--def-net-names`, `--def-net-connections` and `--def-pins` from the routed DEF | `layout/usb_utmi_top.spef`: real per-net lumped RC, byte-reproducible (`*DATE` is a fixed placeholder) |
 | `sta_sdf` | `klt sta` with that SPEF, **both** `clk_144` and `clk_utmi` declared in asynchronous groups, and `sdf: true` (`write_sdf` right after `read_spef`) | `layout/usb_utmi_top.sdf`: the post-route delay file, written by a session that has the whole design under constraint |
-| `functional_verification` (twice) | `klt functional-verification` on `layout/usb_utmi_top.asbuilt.v` with the timing-branch cell models (no `FUNCTIONAL` define — klt rejects it with `options.sdf`) and `options.sdf` | the cited run (27/27, `annotated: true`) and the full suite, kept as the disclosure of what a gate-level DUT cannot run |
+| `functional_verification` (twice) | `klt functional-verification` on `layout/usb_utmi_top.asbuilt.v` with the timing-branch cell models (no `FUNCTIONAL` define — klt rejects it with `options.sdf`) and `options.sdf` | the cited run (`annotated: true`, its counts under the record's `stages.functional_verification`) and the full suite, kept as the disclosure of what a gate-level DUT cannot run |
 
 **Why the suite runs twice.** Two tests in `test_usb_utmi_top.py` are
 white-box RTL-structure assertions: they measure synchronizer depth by
@@ -912,8 +909,8 @@ synthesis-only record of issue #104 shows the same failure on the pre-CTS
 netlist. The suite is **not modified** ("changing the pre-layout suite" is out
 of scope) and the exclusion is **measured, not asserted**: the full suite is
 run first under the same SDF and committed as
-`functional-verification-full-suite-report.json` (27 passed, those 2 failed
-with `AttributeError`); the cited run is then exactly the full suite minus the
+`functional-verification-full-suite-report.json` (those 2 failing with
+`AttributeError`); the cited run is then exactly the full suite minus the
 tests that (`classify_full_suite`) find failing with `AttributeError` on an
 internal name each is declared to read. A test added to the module is cited by
 default; a declared white-box test that passes, fails for another reason or
@@ -937,11 +934,13 @@ carries OpenSTA's `(DATE …)` stamp, so it is not byte-reproducible; the
 committed file is the one the cited run annotated.
 
 **What the record discloses that the run cannot exercise** (all quoted from
-the envelopes): Icarus applies no SDF `TIMINGCHECK` (307 blocks dropped), so
-setup/hold limits are never checked in simulation; 27 zero-delay
-`INTERCONNECT` entries Icarus cannot insert are dropped by class, none of
-which modelled a delay; the two white-box CDC-structure tests above; one
-corner only (`tt_025C_1v80`, the only committed layout); and that the delays
+the envelopes, the drop counts under
+`stages.functional_verification.sdf.dropped`): Icarus applies no SDF
+`TIMINGCHECK`, so every block is dropped and setup/hold limits are never
+checked in simulation; the zero-delay `INTERCONNECT` entries Icarus cannot
+insert are dropped by class, none of which modelled a delay; the two
+white-box CDC-structure tests above; one corner only (`tt_025C_1v80`, the
+only committed layout); and that the delays
 annotated on the two clock trees are that one corner's, with no skew or
 insertion limit checked in simulation. The crossing's *function* is
 exercised: every loopback, TX-only and RX-only test drives bytes through both
@@ -1028,11 +1027,12 @@ Stated so no reader mistakes the committed GDS for a signoff artifact:
   (`layout/utmi_stub.asbuilt.v`, LVS-proven structurally equivalent to
   `layout/utmi_stub.extracted.spice`) and it passed — see
   `flow/postlayout_verify_utmi_stub.py` and the `functional_verification`
-  stage of `flow/smoke-utmi_stub/records/20260919-001148-0f7636d-tt_025C_1v80.md`,
-  the standing nominal-corner record, which re-ran the regression against the
-  post-PDN netlist issue #59 committed (issue #63; the earlier
-  `…-9281bc4-…` record it descends from names the pre-PDN netlist and stands
-  as history only). That is a **functional-only** check (zero-delay
+  stage of the standing nominal-corner record (the `tt_025C_1v80` record
+  under `flow/smoke-utmi_stub/records/` that no other record `supersedes`),
+  which re-ran the regression against the committed post-PDN as-built
+  netlist (issue #63, on the PDN of issue #59; the earlier `…-9281bc4-…`
+  record it descends from names the pre-PDN netlist and stands as history
+  only). That is a **functional-only** check (zero-delay
   `FUNCTIONAL` cell models, no SDF back-annotation — no post-route SDF exists
   for the stub), and only for the toolchain-smoke design. It is **not** a
   timing-annotated re-verification — see that record's own "Post-layout
@@ -1041,4 +1041,6 @@ Stated so no reader mistakes the committed GDS for a signoff artifact:
   **not** is a timing simulation in the STA sense (Icarus applies no SDF
   `TIMINGCHECK`) or anything beyond the nominal corner.
 - **No antenna/ERC signoff.** `klt place-and-route` reports zero post-repair
-  antenna violations; a real ERC pass (`klt erc`) has not been run.
+  antenna violations, and `klt erc` has run only as the real top's supply
+  read (see "Real-top physical driver and records" above) — a
+  supply-connectivity result, not a signoff.
