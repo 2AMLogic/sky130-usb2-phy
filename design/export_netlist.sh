@@ -15,9 +15,8 @@
 # `--no-provenance-header` keeps klt's `** klt-netlist-inputs:` provenance line out
 # of design/netlist/<cell>.spice: the committed netlists predate that line and their
 # content hashes are pinned in signoff/evidence/item-1-analog-sources.json.
-# design/check_netlist.py passes the same flag so it compares against exactly what
-# this script writes. Needs klayout-tools newer than 0.8.0 (which
-# signoff/toolchain.json pins for grading and which predates the flag).
+# design/check_netlist.py ignores comment lines with `--check --ignore-comments`.
+# The grader pinned in signoff/toolchain.json (klt 0.10.0) supports both flags.
 set -euo pipefail
 cell="${1:?usage: export_netlist.sh <cell>}"
 here="$(cd "$(dirname "$0")" && pwd)"
