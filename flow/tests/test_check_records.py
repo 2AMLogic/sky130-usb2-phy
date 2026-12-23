@@ -3662,36 +3662,40 @@ def sandbox_as_repo_root(sandbox: Path, monkeypatch: pytest.MonkeyPatch) -> Path
     return repo_root
 
 
-@pytest.mark.parametrize("name", REQUEST_TEMPLATES)
-def test_request_template_is_read_once_per_lint(monkeypatch: pytest.MonkeyPatch, name: str):
-    """One open of a request serves rules 4 and 7 and the corner pass for every record.
+def test_request_templates_are_read_once_per_lint(monkeypatch: pytest.MonkeyPatch):
+    """One open of each request serves rules 4 and 7 and the corner pass for every record.
 
     The one open serves the committed JSON with a newline appended: the same
     document, so the schema and PDK checks stay quiet. From the second open
     on the committed bytes are back, so a rule 4 that hashed for itself
     would find every pin intact: a standing record goes stale only because
-    the lint compares its citation against the bytes it decoded.
+    the lint compares its citation against the bytes it decoded. Each
+    template has its own digest, so one lint judges all of them.
     """
-    document = FLOW_DIR / name
-    rel = f"flow/{name}"
-    committed = document.read_bytes()
-    served = {document: committed + b"\n"}
-    opens = serve_flow_documents(monkeypatch, served, {document: committed})
-    citations = records_citing(FLOW_DIR, rel)
-    assert citations, "fixture: a standing record must cite the template"
+    documents = [FLOW_DIR / name for name in REQUEST_TEMPLATES]
+    committed = {document: document.read_bytes() for document in documents}
+    served = {document: data + b"\n" for document, data in committed.items()}
+    opens = serve_flow_documents(monkeypatch, served, committed)
 
     code, findings = run_lint(FLOW_DIR)
 
     assert code == 1
-    assert opens == [document], f"the lint opened {rel} {len(opens)} time(s)"
+    assert sorted(opens) == documents, "a template was not opened exactly once"
     stale = findings_msg(findings, "freshness")
-    assert sorted(m.split(":")[0] for m in stale) == sorted(citations)
-    assert all(
-        f"provenance input {rel} has changed since this record was written (recorded " in m
-        and f", now {sha256_bytes(committed + b'\n')}){STALE_TAIL}" in m
-        for m in stale
-    ), stale
-    assert len(findings.items) == len(stale), findings.items
+    expected = 0
+    for document, data in committed.items():
+        rel = f"flow/{document.name}"
+        citations = records_citing(FLOW_DIR, rel)
+        assert citations, f"fixture: a standing record must cite {rel}"
+        expected += len(citations)
+        of_template = [
+            m
+            for m in stale
+            if f"provenance input {rel} has changed since this record was written (recorded " in m
+            and f", now {sha256_bytes(data + b'\n')}){STALE_TAIL}" in m
+        ]
+        assert sorted(m.split(":")[0] for m in of_template) == sorted(citations), (rel, stale)
+    assert len(findings.items) == len(stale) == expected, findings.items
 
 
 @pytest.mark.parametrize("name", REQUEST_LIFETIME_TEMPLATES)
