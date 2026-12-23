@@ -20,7 +20,7 @@ artifacts into this directory, and only that corner's:
 | `utmi_stub.gds` | Routed GDS — the DEF merged with the standard-cell GDS views via KLayout's `pya`, in-process | `klt place-and-route` (`gds_path`) |
 | `utmi_stub.def` | Routed DEF | `klt place-and-route` (`def_path`) |
 | `utmi_stub.asbuilt.v` | As-built gate-level netlist: CTS buffers, `repair_design`/`repair_timing` resizes and antenna diodes included. **This is the LVS reference**, not the pre-CTS synthesis netlist | `klt place-and-route` (`verilog_path`) |
-| `utmi_stub.extracted.spice` | Layout-derived netlist at cell-instance granularity (every standard cell a pin-only black box). **This is the LVS layout side** | `klt extract --abstract-cells` |
+| `utmi_stub.extracted.spice` | Layout-derived netlist at cell-instance granularity (every standard cell a pin-only black box). **This is the LVS layout side** | `klt extract` (`abstract_cells`) |
 
 Naming is `<hdl_toplevel>.<role>.<ext>`, with the routed DEF/GDS taking the
 bare `<hdl_toplevel>.<ext>` form. One top-level design per name — there is no
@@ -44,10 +44,10 @@ naming, and runs the ERC supply read against the committed GDS:
 | `usb_utmi_top.gds` | Routed GDS of the real top | `klt place-and-route` (`gds_path`) |
 | `usb_utmi_top.def` | Routed DEF | `klt place-and-route` (`def_path`) |
 | `usb_utmi_top.asbuilt.v` | As-built gate-level netlist — the LVS reference | `klt place-and-route` (`verilog_path`) |
-| `usb_utmi_top.extracted.spice` | Layout-derived netlist at cell granularity — the LVS layout side | `klt extract --abstract-cells` |
+| `usb_utmi_top.extracted.spice` | Layout-derived netlist at cell granularity — the LVS layout side | `klt extract` (`abstract_cells`) |
 | `erc-supply-spec-usb_utmi_top.json` | The T1 item 11 supply spec for the real top, with sky130 well/substrate `ties[]` | committed data |
 | `erc-supply-report-usb_utmi_top.json` | Verbatim supply-connectivity and per-gate antenna report for that spec and the committed GDS | `klt erc --format json` |
-| `usb_utmi_top.spef` | Post-route parasitics for timing, extracted from the committed GDS with one series R and one ground C per net plus vertical-overlap coupling | `klt extract --parasitics --spef` (issue #209) |
+| `usb_utmi_top.spef` | Post-route parasitics for timing, extracted from the committed GDS with one series R and one ground C per net plus vertical-overlap coupling | `klt extract` (`parasitics`, `spef`; issue #209) |
 | `usb_utmi_top.sdf` | Post-route delay file for T1 item 7 (digital): `klt sta` with both clock domains declared, `read_spef` then `write_sdf` on the SPEF above and the committed DEF | `klt sta` (`sdf: true`, issue #209) |
 
 In the [UTMI top records](../flow/utmi-top/records/), use the newest record

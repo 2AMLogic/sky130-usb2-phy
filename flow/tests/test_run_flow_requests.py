@@ -1,10 +1,11 @@
-"""The shared `klt` request resolvers (#553, #558).
+"""The shared `klt` request resolvers (#553, #558, #929).
 
-`klt synthesize`, `klt place-and-route`, `klt sta` and `klt lvs` each take a
-request document, and both UTMI drivers build that document the same way from
-their own committed template: substitute the corner (synthesis: only the stub
-sweep) and the chained path(s), change nothing else. That substitution lives
-once -- `run_flow.resolve_synth` / `resolve_par` / `resolve_sta` /
+`klt synthesize`, `klt place-and-route`, `klt sta`, `klt extract` and
+`klt lvs` each take a request document, and both UTMI drivers build that
+document the same way from their own committed template: substitute the corner
+(synthesis: only the stub sweep; extraction and LVS name none) and the chained
+path(s), change nothing else. That substitution lives once --
+`run_flow.resolve_synth` / `resolve_par` / `resolve_sta` / `resolve_extract` /
 `resolve_lvs` -- and each driver calls it with its own template: the stub's
 `stage_*` functions here, `run_physical_utmi_top.py` in its own tests and
 `run_synth_utmi_top.py` in `test_run_synth_utmi_top.py`.
@@ -36,6 +37,7 @@ TOPS = ["utmi_stub", "usb_utmi_top"]
 
 NETLIST = "/w/.klt/synthesize/x_synth.v"
 DEF = "/w/.klt/place-and-route/x.def"
+GDS = "/w/.klt/place-and-route/x.gds"
 LAYOUT = "/w/.klt/extract/x.gate.spice"
 REFERENCE = "/w/.klt/place-and-route/x.v"
 
@@ -65,6 +67,32 @@ def test_resolve_sta_substitutes_the_corner_and_def_only(top, corner):
     resolved = run_flow.resolve_sta(template("sta", top), corner, DEF)
     assert resolved == {**doc, "def": DEF, "pdk": {**doc["pdk"], "corner": corner}}
     assert list(resolved) == list(doc) and list(resolved["pdk"]) == list(doc["pdk"])
+
+
+@pytest.mark.parametrize("top", TOPS)
+def test_resolve_extract_substitutes_the_gds_and_the_output_only(top):
+    doc = run_flow.load_json(template("extract", top))
+    resolved = run_flow.resolve_extract(template("extract", top), GDS, LAYOUT)
+    assert resolved == {**doc, "file": GDS, "output": LAYOUT}
+    assert resolved["top"] == top
+    assert resolved["abstract_cells"] == "sky130_fd_sc_hd__*" and resolved["def_net_names"] is True
+    assert list(resolved) == list(doc)
+
+
+@pytest.mark.parametrize("name", [*TOPS, "parasitics-usb_utmi_top"])
+def test_extraction_templates_are_klt_requests_without_notes(name):
+    """klt refuses a request with a key it does not know, a `_note` included."""
+    doc = run_flow.load_json(FLOW_DIR / f"request-extract-{name}.json")
+    assert doc["schema"] == "klt.extract.request/1"
+    assert [key for key in doc if key.startswith("_")] == []
+
+
+def test_resolve_extract_passes_a_key_it_does_not_know_through(tmp_path):
+    """What the flag translators dropped without a word now reaches klt, which judges it."""
+    path = tmp_path / "request.json"
+    path.write_text(json.dumps({"file": "a", "output": "b", "parasitics": True, "def_netnames": True}))
+    assert run_flow.resolve_extract(path, GDS, LAYOUT) == {
+        "file": GDS, "output": LAYOUT, "parasitics": True, "def_netnames": True}
 
 
 @pytest.mark.parametrize("top", TOPS)
@@ -115,13 +143,17 @@ def test_resolve_synth_without_a_corner_keeps_the_committed_one(top):
 def test_filling_in_a_chained_path_later_equals_resolving_with_it(top):
     par = run_flow.resolve_par(template("par", top), "c", "<netlist>")
     sta = run_flow.resolve_sta(template("sta", top), "c", "<def>")
+    extract = run_flow.resolve_extract(template("extract", top), "<gds>", "<output>")
     lvs = run_flow.resolve_lvs(template("lvs", top), "<layout>", "<reference>")
     assert run_flow.chain_par(par, NETLIST) is par
     assert run_flow.chain_sta(sta, DEF) is sta
+    assert run_flow.chain_extract(extract, GDS, LAYOUT) is extract
     assert run_flow.chain_lvs(lvs, LAYOUT, REFERENCE) is lvs
     # Compared as JSON text: key order is part of what a stage hands to `klt`.
     assert json.dumps(par) == json.dumps(run_flow.resolve_par(template("par", top), "c", NETLIST))
     assert json.dumps(sta) == json.dumps(run_flow.resolve_sta(template("sta", top), "c", DEF))
+    assert json.dumps(extract) == json.dumps(
+        run_flow.resolve_extract(template("extract", top), GDS, LAYOUT))
     assert json.dumps(lvs) == json.dumps(
         run_flow.resolve_lvs(template("lvs", top), LAYOUT, REFERENCE))
 
@@ -135,6 +167,10 @@ def _append_sweep(request: dict) -> None:
 
 def _rename_library(request: dict) -> None:
     request["pdk"]["cell_library"] = "bogus_library"
+
+
+def _drop_abstraction(request: dict) -> None:
+    del request["abstract_cells"]
 
 
 def _rewire_power(request: dict) -> None:
@@ -154,6 +190,8 @@ def _reroute_source(request: dict) -> None:
                      _append_sweep, id="par"),
         pytest.param(run_flow.resolve_sta, "request-sta-utmi_stub.json", ("c", DEF),
                      _rename_library, id="sta"),
+        pytest.param(run_flow.resolve_extract, "request-extract-utmi_stub.json", (GDS, LAYOUT),
+                     _drop_abstraction, id="extract"),
         pytest.param(run_flow.resolve_lvs, "request-lvs-utmi_stub.json", (LAYOUT, REFERENCE),
                      _rewire_power, id="lvs"),
     ],
@@ -189,17 +227,23 @@ def test_stub_stages_write_the_resolved_request_and_run_klt_on_it(tmp_path, monk
     run_flow.stage_synthesize(corner, tmp_path, {})
     run_flow.stage_place_and_route(corner, tmp_path, NETLIST, {})
     run_flow.stage_sta(corner, tmp_path, DEF, {})
+    envelope, output = run_flow.stage_extract(tmp_path, GDS, {})
     run_flow.stage_lvs(tmp_path, LAYOUT, REFERENCE, {})
+    assert envelope == {"status": "ok"}
+    assert output == str((tmp_path / ".klt" / "extract" / "utmi_stub.gate.spice").resolve())
+    assert Path(output).parent.is_dir()
     assert calls == [
         {"args": ["synthesize", "request-synth.json"], "cwd": tmp_path},
         {"args": ["place-and-route", "request-par.json"], "cwd": tmp_path},
         {"args": ["sta", "request-sta.json"], "cwd": tmp_path},
+        {"args": ["extract", "request-extract.json"], "cwd": tmp_path},
         {"args": ["lvs", "request-lvs.json"], "cwd": tmp_path},
     ]
 
     synth = run_flow.load_json(template("synth", "utmi_stub"))
     par = run_flow.load_json(template("par", "utmi_stub"))
     sta = run_flow.load_json(template("sta", "utmi_stub"))
+    extract = run_flow.load_json(template("extract", "utmi_stub"))
     lvs = run_flow.load_json(template("lvs", "utmi_stub"))
     assert json.loads((tmp_path / "request-synth.json").read_text()) == {
         **synth,
@@ -216,12 +260,18 @@ def test_stub_stages_write_the_resolved_request_and_run_klt_on_it(tmp_path, monk
         "def": DEF,
         "pdk": {**sta["pdk"], "corner": corner},
     }
+    assert json.loads((tmp_path / "request-extract.json").read_text()) == {
+        **extract,
+        "file": GDS,
+        "output": output,
+    }
     assert json.loads((tmp_path / "request-lvs.json").read_text()) == {
         **lvs,
         "layout": {**lvs["layout"], "netlist": LAYOUT},
         "reference": {**lvs["reference"], "netlist": REFERENCE},
     }
-    assert sorted(p.name for p in tmp_path.iterdir()) == [
+    assert sorted(p.name for p in tmp_path.iterdir() if p.is_file()) == [
+        "request-extract.json",
         "request-lvs.json",
         "request-par.json",
         "request-sta.json",

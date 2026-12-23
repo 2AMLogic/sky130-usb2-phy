@@ -45,7 +45,7 @@ def fake_runner(overrides=None, fail_at=None, calls=None, klt_cmds=None):
             return {"worst_slack_ns": 0.5, "total_negative_slack_ns": 0.0,
                     "worst_hold_slack_ns": 0.1, "total_negative_hold_slack_ns": 0.0}
         if stage == "extract":
-            out = Path(args[args.index("-o") + 1])
+            out = Path(json.loads((cwd / args[1]).read_text())["output"])
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_text("* mocked extracted netlist\n")
             return {"status": "ok"}
@@ -265,6 +265,22 @@ def test_every_stage_receives_the_request_the_gate_checked(tmp_path, monkeypatch
     assert rp.static_gate_problems("tt_025C_1v80")
 
 
+def test_an_extraction_template_edited_during_place_and_route_does_not_reach_klt(tmp_path, monkeypatch):
+    copy = template_copy(monkeypatch, tmp_path, "extract")
+    committed = json.loads(copy.read_text())
+    inner = fake_runner()
+
+    def run(args, cwd, env, klt_cmd=None):
+        if args[0] == "place-and-route":
+            copy.write_text(json.dumps({**committed, "abstract_cells": "nothing_*"}))
+        return inner(args, cwd, env, klt_cmd)
+
+    work = tmp_path / "w"
+    assert rp.run_corner("tt_025C_1v80", work, {}, run)["stage_error"] is None
+    saved = json.loads((work / rp.REQUEST_NAMES["extract"]).read_text())
+    assert saved["abstract_cells"] == committed["abstract_cells"] == "sky130_fd_sc_hd__*"
+
+
 def test_dry_run_plans_from_the_requests_it_checked(monkeypatch, capsys):
     reads = checked_template_reads(monkeypatch)
     assert rp.main(["--dry-run"]) == 0
@@ -303,7 +319,13 @@ def test_happy_path_chains_and_retains(tmp_path):
                  "request-sta-clk_utmi.json", "request-sta-cdc.json"):
         req = json.loads((work / name).read_text())
         assert req["def"] == "/x/a.def" and req["pdk"]["corner"] == "tt_025C_1v80"
-    assert calls[5][1].endswith("a.gds") or calls[5][1].endswith("flow/build/a.gds")
+    assert calls[5] == ["extract", "invocation-extract.json"]
+    extract_req = json.loads((work / "invocation-extract.json").read_text())
+    assert extract_req == {
+        **run_flow.load_json(rp.REQUESTS["extract"]),
+        "file": str((run_flow.REPO_ROOT / "flow" / "build" / "a.gds").resolve()),
+        "output": str(rp.extract_output(work).resolve()),
+    }
     lvs_req = json.loads((work / "request-lvs.json").read_text())
     assert lvs_req["reference"]["netlist"] == "/x/a.v"
     assert lvs_req["layout"]["netlist"].endswith("usb_utmi_top.gate.spice")
@@ -627,29 +649,23 @@ def test_erc_refuses_without_the_committed_spec_or_gds(tmp_path, monkeypatch):
 
 
 # --------------------------------------------------------------------------
-# `klt extract` / `klt drc` argv come from the shared builders in run_flow (#549)
+# `klt drc` argv comes from the shared builder in run_flow (#549)
 # --------------------------------------------------------------------------
-def test_committed_templates_pinned_argv():
-    extract_doc = run_flow.load_json(rp.REQUESTS["extract"])
+def test_committed_drc_template_pinned_argv():
     drc_doc = run_flow.load_json(rp.REQUESTS["drc"])
-    assert rp.extract_argv("/g/a.gds", "/o/x.spice") == run_flow.extract_argv(
-        extract_doc, "/g/a.gds", "/o/x.spice"
-    ) == [
-        "extract", "/g/a.gds", "--deck", "sky130", "--top", "usb_utmi_top", "-o", "/o/x.spice",
-        "--abstract-cells", "sky130_fd_sc_hd__*", "--def-net-names",
-    ]
     assert rp.drc_argv("/g/a.gds") == run_flow.drc_argv(drc_doc, "/g/a.gds") == [
         "drc", "/g/a.gds", "--deck", "sky130", "--engine", "curated", "--top", "usb_utmi_top",
     ]
 
 
 # --------------------------------------------------------------------------
-# PAR / STA / LVS requests come from the shared resolvers in run_flow (#553)
+# PAR / STA / extraction / LVS requests come from the shared resolvers in run_flow (#553, #929)
 # --------------------------------------------------------------------------
 @pytest.mark.parametrize("corner", CORNERS)
 def test_committed_templates_pinned_requests(corner):
     par_doc = run_flow.load_json(rp.REQUESTS["place_and_route"])
     sta_doc = run_flow.load_json(rp.REQUESTS["sta"])
+    extract_doc = run_flow.load_json(rp.REQUESTS["extract"])
     lvs_doc = run_flow.load_json(rp.REQUESTS["lvs"])
     assert rp.resolve_par(corner, "/n.v") == run_flow.resolve_par(
         rp.REQUESTS["place_and_route"], corner, "/n.v"
@@ -657,6 +673,9 @@ def test_committed_templates_pinned_requests(corner):
     assert rp.resolve_sta(corner, "/a.def") == run_flow.resolve_sta(
         rp.REQUESTS["sta"], corner, "/a.def"
     ) == {**sta_doc, "def": "/a.def", "pdk": {**sta_doc["pdk"], "corner": corner}}
+    assert rp.resolve_extract("/a.gds", "/a.spice") == run_flow.resolve_extract(
+        rp.REQUESTS["extract"], "/a.gds", "/a.spice"
+    ) == {**extract_doc, "file": "/a.gds", "output": "/a.spice"}
     assert rp.resolve_lvs("/a.spice", "/a.v") == run_flow.resolve_lvs(
         rp.REQUESTS["lvs"], "/a.spice", "/a.v"
     ) == {**lvs_doc,
@@ -664,25 +683,13 @@ def test_committed_templates_pinned_requests(corner):
           "reference": {**lvs_doc["reference"], "netlist": "/a.v"}}
 
 
-def test_dry_run_prints_the_committed_extract_and_drc_argv(capsys):
+def test_dry_run_prints_the_extraction_request_and_the_committed_drc_argv(capsys):
     assert rp.main(["--dry-run", "--corners", "tt_025C_1v80"]) == 0
     out = capsys.readouterr().out
-    out_path = rp.BUILD_ROOT / "tt_025C_1v80" / ".klt" / "extract" / "usb_utmi_top.gate.spice"
-    assert (
-        f"klt extract <PAR gds_path> --deck sky130 --top usb_utmi_top -o {out_path} "
-        "--abstract-cells sky130_fd_sc_hd__* --def-net-names"
-    ) in out
+    assert "klt extract invocation-extract.json\n" in out
     assert "klt drc <PAR gds_path> --deck sky130 --engine curated --top usb_utmi_top" in out
 
 
-EXTRACT_ALL_FLAGS = [
-    "--abstract-cells", "sky130_fd_sc_hd__*",
-    "--abstract-cell-lef", "/pdk/cells.lef",
-    "--def-net-names",
-    "--deck-option", "opt_a=1",
-    "--deck-option", "opt_b=text",
-    "--deck-option", "opt_c=2.5",
-]
 DRC_ALL_FLAGS = [
     "--engine", "klayout",
     "--top", "x_top",
@@ -694,27 +701,28 @@ DRC_ALL_FLAGS = [
 
 
 @pytest.mark.parametrize(
-    "extract_doc,drc_doc,extract_flags,drc_flags",
+    "extract_doc,drc_doc,drc_flags",
     [
         pytest.param(
-            {"deck": "sky130", "top": "x_top", "output": ".klt/extract/x.gate.spice",
-             "abstract_cells": "sky130_fd_sc_hd__*", "abstract_cell_lef": "/pdk/cells.lef",
-             "def_net_names": True, "deck_options": {"opt_a": 1, "opt_b": "text", "opt_c": 2.5}},
+            {"schema": "klt.extract.request/1", "file": "x.gds", "deck": "sky130", "top": "x_top",
+             "output": ".klt/extract/x.gate.spice", "abstract_cells": "sky130_fd_sc_hd__*",
+             "abstract_cell_lef": "/pdk/cells.lef", "def_net_names": True,
+             "deck_options": {"opt_a": 1, "opt_b": "text", "opt_c": 2.5}, "parasitics": True},
             {"deck": "sky130", "engine": "klayout", "top": "x_top",
              "deck_vars": {"var_a": 1, "var_b": "text", "var_c": 0.5}, "timeout_s": 120},
-            EXTRACT_ALL_FLAGS, DRC_ALL_FLAGS,
-            id="every_optional_flag",
+            DRC_ALL_FLAGS,
+            id="every_optional_setting",
         ),
         pytest.param(
-            {"deck": "sky130", "top": "x_top", "output": ".klt/extract/x.gate.spice"},
+            {"file": "x.gds", "output": ".klt/extract/x.gate.spice"},
             {"deck": "sky130"},
-            [], ["--engine", "curated"],
+            ["--engine", "curated"],
             id="defaults",
         ),
     ],
 )
-def test_optional_flags_reach_the_plan_the_runner_and_the_saved_invocations(
-    tmp_path, monkeypatch, extract_doc, drc_doc, extract_flags, drc_flags
+def test_optional_settings_reach_the_plan_the_runner_and_the_saved_invocations(
+    tmp_path, monkeypatch, extract_doc, drc_doc, drc_flags
 ):
     ep, dp = tmp_path / "request-extract-x.json", tmp_path / "request-drc-x.json"
     ep.write_text(json.dumps(extract_doc))
@@ -723,26 +731,20 @@ def test_optional_flags_reach_the_plan_the_runner_and_the_saved_invocations(
     monkeypatch.setitem(rp.REQUESTS, "drc", dp)
     work = tmp_path / "w"
     planned_out = work / ".klt" / "extract" / "usb_utmi_top.gate.spice"
-    steps = {s["stage"]: s["cmd"] for s in rp.plan("tt_025C_1v80", work)}
-    assert steps["extract"] == [
-        "extract", "<PAR gds_path>", "--deck", "sky130", "--top", "x_top", "-o", str(planned_out),
-        *extract_flags,
-    ]
-    assert steps["drc"] == ["drc", "<PAR gds_path>", "--deck", "sky130", *drc_flags]
+    steps = {s["stage"]: s for s in rp.plan("tt_025C_1v80", work)}
+    assert steps["extract"]["cmd"] == ["extract", "invocation-extract.json"]
+    assert steps["extract"]["request"] == {
+        **extract_doc, "file": "<PAR gds_path>", "output": str(planned_out)}
+    assert steps["drc"]["cmd"] == ["drc", "<PAR gds_path>", "--deck", "sky130", *drc_flags]
 
     calls = []
     s = rp.run_corner("tt_025C_1v80", work, {}, fake_runner(calls=calls))
     assert s["stage_error"] is None and s["gate_findings"] == []
     gds = str((run_flow.REPO_ROOT / "flow" / "build" / "a.gds").resolve())
-    extract = [
-        "extract", gds, "--deck", "sky130", "--top", "x_top", "-o", str(planned_out.resolve()),
-        *extract_flags,
-    ]
     drc = ["drc", gds, "--deck", "sky130", *drc_flags]
-    assert calls[5] == extract and calls[7] == drc
+    assert calls[5] == ["extract", "invocation-extract.json"] and calls[7] == drc
     assert json.loads((work / "invocation-extract.json").read_text()) == {
-        "argv": ["klt", *extract]
-    }
+        **extract_doc, "file": gds, "output": str(planned_out.resolve())}
     assert json.loads((work / "invocation-drc.json").read_text()) == {
         "argv": ["klt", *drc], "klt_from": rp.pinned_drc_release()}
 

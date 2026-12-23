@@ -1,0 +1,130 @@
+{
+  "schema_version": 2,
+  "engine": "yosys",
+  "engine_version": "0.67+post",
+  "hdl_toplevel": "utmi_stub",
+  "parameters": {},
+  "defines": {},
+  "run_id": "run-d88cfad97b4e477b8ed637a5a5b4270f",
+  "status": "ok",
+  "instance_count": 9,
+  "area_um2": 225.216,
+  "sequential_area_um2": 225.216,
+  "instance_counts_by_type": {
+    "sky130_fd_sc_hd__dfrtp_1": 9
+  },
+  "macros": [],
+  "macro_instance_counts_by_type": {},
+  "macro_instance_count": 0,
+  "cells_without_area": [],
+  "leakage_power_nw": 169.61535,
+  "leakage_by_type_nw": {
+    "sky130_fd_sc_hd__dfrtp_1": 18.84615
+  },
+  "timing": null,
+  "clock_targets": {
+    "clocks": [],
+    "delay_target_ps": 33333,
+    "delay_target_basis": "clock_period_ns",
+    "per_clock_enforced": false
+  },
+  "sta": null,
+  "sta_unavailable_reason": "the optional klt_statime_native extension is not installed (it is not shipped with the published klayout-tools package), so no gate-level static timing analysis was attempted -- from a repo checkout, run `uv sync --group statime` (or `maturin develop --release` inside native/statime/) and re-run to populate `sta`; from an installed package, `klt sta` with a `verilog` request gives a netlist-level timing estimate (needs OpenSTA)",
+  "structural": {
+    "latches": 0,
+    "expected_latches": 0,
+    "unexpected_latches": 0,
+    "comb_loops": 0,
+    "multi_driven": 0,
+    "has_critical": false
+  },
+  "cell_exclusions": {
+    "mode": "additive",
+    "requested": [],
+    "library_defaults": [
+      "sky130_fd_sc_hd__lpflow_*",
+      "sky130_fd_sc_hd__probe*"
+    ],
+    "effective": [
+      "sky130_fd_sc_hd__lpflow_*",
+      "sky130_fd_sc_hd__probe*"
+    ],
+    "validated": null,
+    "engine_supports_dont_use": true
+  },
+  "abc_constr": {
+    "source": "builtin",
+    "driving_cell": "sky130_fd_sc_hd__buf_1",
+    "load_ff": 5.0
+  },
+  "warnings": {
+    "total": 1,
+    "by_category": {
+      "timing_unavailable": 1
+    },
+    "representatives": [
+      {
+        "category": "timing_unavailable",
+        "count": 1,
+        "text": "The current invocation's ABC log has no readable stime summary and its statistics dump cannot attribute a delay to this run; timing is null and any requested clock target remains unverified."
+      }
+    ]
+  },
+  "memory_mapping": {
+    "status": "none_detected",
+    "reason": null,
+    "modules": [],
+    "script_path": {
+      "path": "flow/build/ss_100C_1v60/.klt/synthesize/run-d88cfad97b4e477b8ed637a5a5b4270f/utmi_stub_memory_evidence.ys",
+      "scope": "repo"
+    }
+  },
+  "blackbox_modules": [],
+  "netlist_path": {
+    "path": "flow/build/ss_100C_1v60/.klt/synthesize/run-d88cfad97b4e477b8ed637a5a5b4270f/utmi_stub_synth.v",
+    "scope": "repo"
+  },
+  "netlist_sha256": "194342003fb5e14f3cb4117fe47014512bcc403b5769522b3633c793d78c318e",
+  "netlist_sha256_banner_normalised": "bdd113042a8d0511317b00149a95e3ab0b729751af71fa695c017f1541d3b5b4",
+  "script_path": {
+    "path": "flow/build/ss_100C_1v60/.klt/synthesize/run-d88cfad97b4e477b8ed637a5a5b4270f/synth_utmi_stub.ys",
+    "scope": "repo"
+  },
+  "run_script_path": {
+    "path": "flow/build/ss_100C_1v60/.klt/synthesize/run-d88cfad97b4e477b8ed637a5a5b4270f/synth_utmi_stub.run.ys",
+    "scope": "repo"
+  },
+  "provenance": {
+    "klt_version": "0.10.0",
+    "klt_git_commit": "9152898a2cde84ba0ec2d95b1053ba3274053108",
+    "klt_reinstall_spec": "klayout-tools==0.10.0",
+    "klayout_version": "0.30.14",
+    "pdk": {
+      "name": "sky130A",
+      "source": "PDK_ROOT environment variable",
+      "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+      "install": {
+        "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
+        "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+        "via": "artifact-broker",
+        "synced": "2026-11-23T06:50:51Z"
+      },
+      "store_layout": "manager_family"
+    },
+    "deck": {
+      "name": "sky130_fd_sc_hd__ss_100C_1v60",
+      "content_hash": "sha256:9b24f0db3967ac67b4cae1f74bb480fd47922d18d0ed577e3c121739b412c361",
+      "released": false
+    },
+    "input": {
+      "content_hash": "sha256:b11cf0e00737eff6a01a76a37e08a0508a22827a1a438c3194d891c31750d548",
+      "role": "source"
+    },
+    "parameters": {},
+    "defines": {}
+  },
+  "equivalence": null,
+  "restructuring": null,
+  "arithmetic": null,
+  "baseline": null
+}

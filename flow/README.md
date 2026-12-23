@@ -47,17 +47,54 @@ three things to those documents: substitutes the corner, rewrites relative
 paths to absolute, and chains one stage's output into the next stage's input.
 It never invents a parameter that is not in a committed file.
 
-### Two of the six requests are not `klt` schemas
+### One of the six requests is not a `klt` schema
 
-`klt extract` and `klt drc` are argv-only — they have no request-document
-surface, unlike the other four stages. `request-extract-utmi_stub.json` and
-`request-drc-utmi_stub.json` therefore carry a repo-local
-`usb2phy.flow.*-invocation/1` schema that `run_flow.py` translates into argv
-(`extract_argv` / `drc_argv`: the one translation both drivers share, issue
-#549), and each says so in its own `_schema_note`. Filed upstream as
-[klayout-tools#1867](https://github.com/2AMLogic/klayout-tools/issues/1867);
-if that lands a real `klt.extract.request/1` / `klt.drc.request/1`, these two
-files should be *replaced* by real ones, not kept alongside them.
+`request-drc-utmi_stub.json` carries a repo-local
+`usb2phy.flow.drc-invocation/1` schema that `run_flow.py` translates into argv
+(`drc_argv`: the one translation both drivers share, issue #549). The reason is
+the deck pin: DRC runs through the klt release
+[`drc-deck-coverage.json`](drc-deck-coverage.json) pins the curated deck to
+(`klayout-tools==0.5.0`), and `klt drc` takes no request document in that
+release. Later releases take one
+([klayout-tools#1867](https://github.com/2AMLogic/klayout-tools/issues/1867)),
+so the file should be *replaced* by a real request when the deck pin moves, not
+kept alongside one.
+
+### What the extraction requests set, and why
+
+The three extraction templates are `klt.extract.request/1` documents. klt
+refuses a request with a key it does not know, so they carry no notes; the
+reasons are here.
+
+- **`abstract_cells`** (all three): every standard cell becomes a pin-only
+  black box. A digital gate-level LVS needs it: the reference side is
+  `klt place-and-route`'s as-built `write_verilog` netlist, which instantiates
+  cells, not transistors, so a transistor-level extraction could never match
+  it. In the parasitics run it makes the SPEF's `*CONN` entries name the
+  gate-level instances `klt sta` links from the routed DEF.
+- **`def_net_names`** (all three): every routed net takes its DEF name
+  (klayout-tools#951), so the SPEF's `*D_NET` names are the strings the OpenSTA
+  session has linked. Without it almost nothing annotates.
+
+`request-extract-parasitics-usb_utmi_top.json` alone also sets:
+
+- **`parasitics`, `spef`**: real per-net R/C of the committed routed stream,
+  written as SPEF for the SDF-producing `klt sta` session. klt resolves a
+  relative path in a request against the request's own directory; the driver
+  saves the request in its work directory, so the SPEF lands there.
+- **`def_net_connections`**: device-terminal (`*I <inst>:<pin>`) connectivity
+  from the DEF's `NETS` section (klayout-tools#961), so `read_spef` attaches
+  each net's parasitics to its driver and load pins instead of discarding the
+  `*D_NET` block as unconnected.
+- **`def_pins`**: needed beside `def_net_connections` (klayout-tools#3257). It
+  restricts the promoted pins to the DEF's own `PINS` section, so only real
+  design ports remain SPEF ports.
+- **`report_parasitics: "slim"`**: the report leaves out what the SPEF already
+  carries, chiefly each net's coupling list, and keeps the totals, the per-net
+  R and C and the integrity summary.
+- **`no_netlist`**: the SPICE netlist is the LVS extraction's deliverable
+  (`request-extract-usb_utmi_top.json`), already committed as
+  `layout/usb_utmi_top.extracted.spice`.
 
 ## Running it
 
@@ -716,22 +753,25 @@ written; the per-corner `summary.json` under `flow/build/utmi-top-physical/
   listed at the top; the driver's exit code is `1`. Only a stage or
   environment failure writes nothing.
 
-The `klt extract` and `klt drc` argument lists — the printed plan, the
-`invocation-extract.json` / `invocation-drc.json` saved beside each envelope,
-and the argv actually run — come from the same translation the stub driver
-uses, `run_flow.extract_argv` / `run_flow.drc_argv`, fed this driver's own
-templates (issue #549). The PAR, STA and LVS requests are resolved the same
-way (issue #553): `run_flow.resolve_par` / `resolve_sta` / `resolve_lvs` each
-load a fresh copy of a template and substitute only the corner and the chained
-path(s), so the committed `pdk.sweep_corners` list, the two-clock constraints
-and the LVS `power_connectivity` options pass through untouched.
+The `klt drc` argument list — the printed plan, the `invocation-drc.json`
+saved beside the envelope, and the argv actually run — comes from the same
+translation the stub driver uses, `run_flow.drc_argv`, fed this driver's own
+template (issue #549). The PAR, STA, extraction and LVS requests are shared
+with the stub driver too (issues #553, #929): `run_flow.resolve_par` /
+`resolve_sta` / `resolve_extract` / `resolve_lvs` each load a fresh copy of a
+template and substitute only the corner and the chained path(s), so the
+committed `pdk.sweep_corners` list, the two-clock constraints, the extraction
+settings and the LVS `power_connectivity` options pass through untouched. The
+extraction request is saved as `invocation-extract.json`, the name it had when
+it held an argument list; records from before issue #929 still hold one there.
 
-Those six templates (place-and-route, the four STA sessions, LVS) are read
-**once per corner**, before any stage (issue #914). The static gate checks the
-resolved documents, `--dry-run` prints its plan from them, and the runner
-saves the same ones as each stage's request, filling in the staged netlist,
-the routed DEF and the two LVS netlists as they appear (`run_flow.chain_par`
-/ `chain_sta` / `chain_lvs`, the chained-path half of the resolvers above).
+Those seven templates (place-and-route, the four STA sessions, extraction,
+LVS) are read **once per corner**, before any stage (issue #914). The static
+gate checks the resolved documents (it has no rule for the extraction one),
+`--dry-run` prints its plan from them, and the runner saves the same ones as
+each stage's request, filling in the staged netlist, the routed DEF and GDS
+and the two LVS netlists as they appear (`run_flow.chain_par` / `chain_sta` /
+`chain_extract` / `chain_lvs`, the chained-path half of the resolvers above).
 So the clocks `klt sta` is handed are the ones the gate accepted, even if a
 template is edited while place-and-route runs; and a template the gate
 refuses stops the corner before any stage, with no request written. Before staging
@@ -896,7 +936,7 @@ listed, so a re-run of the physical flow must land before this one:
 
 | Stage | What runs | What it delivers |
 |---|---|---|
-| `parasitics_extract` | `klt extract --parasitics --spef` on the routed GDS, with `--def-net-names`, `--def-net-connections` and `--def-pins` from the routed DEF | `layout/usb_utmi_top.spef`: real per-net lumped RC, byte-reproducible (`*DATE` is a fixed placeholder) |
+| `parasitics_extract` | `klt extract` with `parasitics` and `spef` on the routed GDS, and `def_net_names`, `def_net_connections` and `def_pins` from the routed DEF (see "What the extraction requests set, and why") | `layout/usb_utmi_top.spef`: real per-net lumped RC, byte-reproducible (`*DATE` is a fixed placeholder) |
 | `sta_sdf` | `klt sta` with that SPEF, **both** `clk_144` and `clk_utmi` declared in asynchronous groups, and `sdf: true` (`write_sdf` right after `read_spef`) | `layout/usb_utmi_top.sdf`: the post-route delay file, written by a session that has the whole design under constraint |
 | `functional_verification` (twice) | `klt functional-verification` on `layout/usb_utmi_top.asbuilt.v` with the timing-branch cell models (no `FUNCTIONAL` define — klt rejects it with `options.sdf`) and `options.sdf` | the cited run (`annotated: true`, its counts under the record's `stages.functional_verification`) and the full suite, kept as the disclosure of what a gate-level DUT cannot run |
 
@@ -987,7 +1027,7 @@ tool at `2AMLogic/klayout-tools`, and each is linked from every record:
 |---|---|
 | [#1865](https://github.com/2AMLogic/klayout-tools/issues/1865) | No `set_input_delay`/`set_output_delay`/SDC surface on `place-and-route` or `sta`, and the `1e+39` unconstrained sentinel is returned as if it were slack. |
 | [#1866](https://github.com/2AMLogic/klayout-tools/issues/1866) | The per-corner sweep reports WNS only — no per-corner TNS, so recovering it costs one extra `klt sta` run per corner. |
-| [#1867](https://github.com/2AMLogic/klayout-tools/issues/1867) | `klt drc` and `klt extract` are the only physical-flow stages with no request-document surface. |
+| [#1867](https://github.com/2AMLogic/klayout-tools/issues/1867) | `klt drc` and `klt extract` had no request-document surface. Closed upstream: extraction here reads `klt.extract.request/1`. DRC stays argv-only in this flow while the curated deck is pinned to klt 0.5.0, which predates the change. |
 | [#1868](https://github.com/2AMLogic/klayout-tools/issues/1868) | `place-and-route` resolves the PDK via a search root, but the documented `openroad` container wrapper only mounts `$PDK_ROOT` — every stage dies on an opaque `cannot read file`. |
 | [#2073](https://github.com/2AMLogic/klayout-tools/issues/2073) | Stage responses use two shapes for the same output-artifact path field — `synthesize` emits `{"path": …, "scope": "repo"}`, `place-and-route` a plain absolute string — with `schema_version` unchanged, so a flow chaining the stages cannot detect which it will get. `run_flow.py`'s `envelope_path()` accepts both. |
 | [#2076](https://github.com/2AMLogic/klayout-tools/issues/2076) | `lvs`'s `power_connectivity` admits a dangling signal output (CTS's clock-load `inv_1.Y`) into its power-pin universe when the design has no other carrier of that pin name — harmless at one instance, a spurious `mismatch` at two. See "The power-connectivity rule". |

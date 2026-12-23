@@ -112,6 +112,20 @@ def standing_record(sandbox: Path) -> Path:
     return standing[0]
 
 
+def first_record(sandbox: Path) -> Path:
+    """The oldest record that supersedes nothing.
+
+    Overwriting a record's whole metadata block also erases its `supersedes`,
+    so the record it replaced stands again and is judged for freshness against
+    today's templates. A test that wants the overwritten block's finding alone
+    has to overwrite one that replaced nothing.
+    """
+    records = sorted((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))
+    first = [p for p in records if not read_meta(p).get("supersedes")]
+    assert first, "fixture has no record that supersedes nothing"
+    return first[0]
+
+
 def read_meta(path: Path) -> dict:
     text = path.read_text(encoding="utf-8")
     start = text.index("<!-- record-meta") + len("<!-- record-meta")
@@ -1651,7 +1665,7 @@ def test_record_meta_root_that_is_not_an_object_is_a_finding(
     """One `record-meta` finding naming the record, and nothing else: the
     manifest is re-stamped so the append-only check stays quiet and a
     stray finding from another check -- or a crash inside one -- shows."""
-    target = standing_record(sandbox)
+    target = first_record(sandbox)
     write_meta_payload(target, payload)
     rebuild_manifest(target.parent)
 
@@ -1668,7 +1682,7 @@ def test_record_meta_root_that_is_not_an_object_exits_1_without_a_traceback(
     sandbox: Path, payload: str, python_type: str
 ):
     """The CLI: exit 1 for the finding, the report on stdout, nothing on stderr."""
-    target = standing_record(sandbox)
+    target = first_record(sandbox)
     write_meta_payload(target, payload)
     rebuild_manifest(target.parent)
 
