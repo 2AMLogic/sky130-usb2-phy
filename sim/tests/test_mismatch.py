@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from harness import evidence_lint as el, matrix as mx, mismatch as mm, mismatch_lint as ml
+from harness import evidence_lint as el, matrix as mx, mismatch as mm, mismatch_lint as ml, runner
 from conftest import track_opens
 from test_pdk_pin import NEW, approved_library, fake_tree
 
@@ -100,6 +100,101 @@ def test_control_replacement_must_match_exactly_once(tmp_path):
     (exp / "testbench/t.spice").write_text("* t\n")
     with pytest.raises(mm.MismatchError):
         mm.build_body(exp, rcv, True)
+
+
+# ---- one assembly of each nominal deck per run (#968) ----
+
+
+def stage(monkeypatch, sim, work, experiment, only=None):
+    """Stage an unrecorded run of `experiment` under `sim` with the PDK check stubbed, stopping at
+    the batch submission. Returns ({stem: deck bytes}, {stem: request})."""
+    monkeypatch.setattr(mx, "SIM_DIR", sim)
+    monkeypatch.setattr(runner, "WORK_DIR", work)
+    monkeypatch.setattr(runner, "allocate_record_id", lambda records_dir, now: RID)
+    monkeypatch.setattr(runner, "check_env_with_sections",
+                        lambda matrix: ({"lib": mm.LIB, "path": "/pdk/sky130A"}, ["tt_mm", "fs_mm", "sf_mm"]))
+    monkeypatch.setattr(mm, "_run", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("submitted")))
+    with pytest.raises(RuntimeError, match="submitted"):
+        mm.run(experiment, "klt", None, None, 4, False, only)
+    d = work / experiment / RID
+    return ({p.name.removesuffix(".spice"): p.read_bytes() for p in d.glob("*.spice")},
+            {p.name.removesuffix(".request.json"): json.loads(p.read_text()) for p in d.glob("*.request.json")})
+
+
+def driver_sources():
+    """The driver spec, its testbench and its one include as the runner opens them, and the nominal
+    deck they assemble to."""
+    tb_dir = SIM / "driver-matching-mismatch" / "testbench"
+    spec = mm.load_spec(tb_dir.parent)
+    inc = spec["receivers"][0]["include"][0]
+    tb, netlist = tb_dir / "driver_mc_tb.spice", tb_dir / inc
+    return spec, tb, netlist, tb.read_text() + f"\n* ---- included: {inc} ----\n" + netlist.read_text()
+
+
+def driver_deck(spec, nominal, stem):
+    """The deck campaign `stem` must stage: `nominal`, plus its receiver's declared load in a control."""
+    rcv = next(r for r in spec["receivers"] if stem.startswith(f"{r['id']}-"))
+    (rep,) = rcv["control"]["replace"]
+    return (nominal.replace(rep["find"], rep["with"]) if stem.endswith("-control") else nominal).encode()
+
+
+def test_driver_controls_and_nominal_come_from_one_read_of_each_source(tmp_path, monkeypatch):
+    """The full driver grid with the testbench and the netlist both edited after their first read
+    (the D+ load 50 pF -> 55 pF, the netlist replaced): each source is read once, so all 16 decks
+    are the first read and every control differs from its nominal deck by its declared load alone."""
+    spec, tb, netlist, nominal = driver_sources()
+    edited = tb.read_bytes().replace(b"cdp dp 0 50p", b"cdp dp 0 55p")
+    assert edited != tb.read_bytes()
+    tb_opened = track_opens(monkeypatch, {tb}, edited)
+    netlist_opened = track_opens(monkeypatch, {netlist}, b"* edited\n")
+    decks, requests = stage(monkeypatch, SIM, tmp_path, "driver-matching-mismatch")
+    assert (tb_opened, netlist_opened) == ([tb], [netlist])
+    stems = {mm.campaign_stem(r, c["id"], kind) for r in ("match", "xover") for c in spec["corners"]
+             for kind in ("nominal", "control")}
+    assert len(stems) == 16 and set(decks) == set(requests) == stems
+    assert decks == {stem: driver_deck(spec, nominal, stem) for stem in stems}
+    assert len(set(decks.values())) == 3  # nominal, the 330 ohm control, the 180 ohm control
+    assert all(requests[stem]["netlist"] == f"{stem}.spice" for stem in stems)
+
+
+def test_a_single_control_stem_is_staged_from_its_nominal_text(tmp_path, monkeypatch):
+    """`--only` one control: its nominal text is assembled for it, and only the control is staged."""
+    spec, tb, netlist, nominal = driver_sources()
+    opened = track_opens(monkeypatch, {tb, netlist})
+    decks, requests = stage(monkeypatch, SIM, tmp_path, "driver-matching-mismatch", ["match-tt-control"])
+    assert opened == [tb, netlist]
+    assert decks == {"match-tt-control": driver_deck(spec, nominal, "match-tt-control")}
+    assert set(requests) == {"match-tt-control"}
+
+
+def test_a_nominal_only_selection_never_builds_the_control(tmp_path, monkeypatch):
+    """A control whose replacement no longer matches stops the runs that select it and no other."""
+    tb_dir = tmp_path / "sim" / "x-mismatch" / "testbench"
+    tb_dir.mkdir(parents=True)
+    (tb_dir / "mc.json").write_text(json.dumps(synth_spec()))
+    (tb_dir / "t.spice").write_text("* deck without the control's card\n")
+    decks, _ = stage(monkeypatch, tmp_path / "sim", tmp_path / "work", "x-mismatch", ["r-tt-nominal"])
+    assert decks == {"r-tt-nominal": b"* deck without the control's card\n"}
+    with pytest.raises(mm.MismatchError, match="matches 0 times, expected exactly once"):
+        mm.run("x-mismatch", "klt", None, None, 4, False, ["r-tt-control"])
+
+
+def test_receivers_share_a_nominal_deck_only_with_the_same_ordered_includes(tmp_path, monkeypatch):
+    """Two receivers on one testbench whose include lists differ in order alone keep their own decks."""
+    spec = synth_spec()
+    rcv = spec["receivers"][0]
+    spec["receivers"] = [{**rcv, "id": "r", "include": ["a.inc", "b.inc"]},
+                         {**rcv, "id": "q", "include": ["b.inc", "a.inc"]}]
+    tb_dir = tmp_path / "sim" / "x-mismatch" / "testbench"
+    tb_dir.mkdir(parents=True)
+    (tb_dir / "mc.json").write_text(json.dumps(spec))
+    for name, text in (("t.spice", "* deck\nXR2 a b L=14 mult=1\n"), ("a.inc", "* a\n"), ("b.inc", "* b\n")):
+        (tb_dir / name).write_text(text)
+    decks, _ = stage(monkeypatch, tmp_path / "sim", tmp_path / "work", "x-mismatch")
+    a, b = "\n* ---- included: a.inc ----\n* a\n", "\n* ---- included: b.inc ----\n* b\n"
+    for rid, tail in (("r", a + b), ("q", b + a)):
+        assert decks[f"{rid}-tt-nominal"] == ("* deck\nXR2 a b L=14 mult=1\n" + tail).encode()
+        assert decks[f"{rid}-tt-control"] == ("* deck\nXR2 a b L=60 mult=1\n" + tail).encode()
 
 
 def test_limits_scale_with_the_corner_supply():
