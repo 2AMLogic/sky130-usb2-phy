@@ -171,12 +171,23 @@ measurements that carry a bound; every one passed at all 45 corners.
 | `dplus-pullup-tolerance` | `6-14`, `6-16` | 2 of 28 | `r_c00_ohm` >= 1425 ohm, `r_c15_ohm` <= 1575 ohm (`6-14`; `6-16` carries none -- see below) | met |
 
 The item as a whole: `unmet / partial_coverage`, `failed_rows` empty,
-`uncovered_rows` empty, the six remaining rows declared gaps (PLL
-`6-01`..`6-03`, squelch `6-12`/`6-13`, pull-downs `6-15`). The verdict moved
+`uncovered_rows` empty, the four remaining rows declared gaps (PLL
+`6-01`..`6-03`, and `6-17`, the single-ended receivers' output interface,
+owned by #900). The verdict moved
 from `no_limits_checked` (all nine cited rows in
 `failed_rows`) when #458 cited the limit-carrying reports; #864 added
 `6-16` to the asserted rows without moving the item's status, since it stays
 `unmet` on the declared gaps. No row flips the item to `met`.
+
+The declared row set changed on 2026-12-22, when the operator ratified
+DR-0003 Decisions 2 and 3 on #865, and no citation here moved with it. The
+squelch rows `6-12` and `6-13` left the set as high-speed stretch scope. The
+pull-down row `6-15` left it as a host-side load condition, which has no
+pass or fail of its own; the pull-up and driver reports above were run with
+that load at its nominal 15 kohm. `6-17` entered as a gap. The two
+`se-receiver-*-thresholds` reports above measure each receiver's static
+output levels, but their claims are scoped to `6-11`, so neither is cited
+for `6-17`.
 
 **Three disclosed limits on what "asserted" rests for**, none of which the
 grader can see, recorded in [`signoff/README.md`](../../README.md)'s item 5 row:

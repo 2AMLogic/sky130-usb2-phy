@@ -2,9 +2,9 @@
   "status": "ratified",
   "source": {
     "file": "spec/usb2-phy.md",
-    "content_hash": "sha256:b80cbc2207d251bc6240fbd0a8f3dd4af25534c4b7de78398868c4b0c4f4e634"
+    "content_hash": "sha256:45c80e06067047fbcb34c9f2b43dc7b0e41241833549cb8d0a274199dc3b99cb"
   },
-  "note": "Statistical (matching, offset or trim-limited) rows of the analog interface-requirement table in section 6 of the ratified spec/usb2-phy.md (Ratified 2026-08-05), selected by hand. Row ids are `6-NN`, NN being the 1-based position of the row in that table, which has no id column (counted 2026-10-28); inserting or reordering table rows renumbers them, which the repo-side gate (signoff/check.py) catches by re-hashing the source. Rows of section 6 not listed here (static levels, PLL rows, squelch, control interfaces) are not claimed to be statistical or non-statistical by this file.",
+  "note": "Statistical (matching, offset or trim-limited) rows of the analog interface-requirement table in section 6 of the ratified spec/usb2-phy.md (Ratified 2026-08-05), selected by hand. Row ids are the handles in that table's Row column (re-read 2026-12-22, when DR-0003 Decisions 2 and 3 were ratified on issue #865 and the handles were written into the spec). They were assigned from row position in the table as ratified (counted 2026-10-28) and are fixed: a handle is never renumbered or reused, and the repo-side gate (signoff/check.py) re-hashes the source, so an edit to the table fails until this file is re-read against it. Rows of section 6 not listed here (static levels, PLL rows, interfaces, the host-side load condition) are not claimed to be statistical or non-statistical by this file; the squelch rows are high-speed stretch scope and not full-speed rows at all.",
   "rows": [
     {
       "id": "6-06",

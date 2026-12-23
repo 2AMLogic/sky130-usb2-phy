@@ -2,9 +2,9 @@
   "status": "ratified",
   "source": {
     "file": "spec/usb2-phy.md",
-    "content_hash": "sha256:b80cbc2207d251bc6240fbd0a8f3dd4af25534c4b7de78398868c4b0c4f4e634"
+    "content_hash": "sha256:45c80e06067047fbcb34c9f2b43dc7b0e41241833549cb8d0a274199dc3b99cb"
   },
-  "note": "Digital-partition rows of the ratified spec/usb2-phy.md (Ratified 2026-08-05), derived by hand from its sections 2-6. A repo-side gate (signoff/check.py) re-hashes the source and fails when it moves. Rows owned by the analog partition or the PLL are listed under excluded and are not accounted for here.",
+  "note": "Digital-partition rows of the ratified spec/usb2-phy.md (Ratified 2026-08-05), derived by hand from its sections 2-6 and re-read 2026-12-22 after DR-0003 Decisions 2 and 3 were ratified (issue #865), which changed no digital row. A repo-side gate (signoff/check.py) re-hashes the source and fails when it moves. Rows owned by the analog partition or the PLL, the high-speed stretch rows and the host-side load condition are listed under excluded and are not accounted for here.",
   "rows": [
     {
       "id": "fs-signaling-rate",
@@ -116,12 +116,17 @@
     {
       "id": "squelch-detection-threshold",
       "spec_section": "6",
-      "reason": "analog row, DR-0003 Decision 2 proposes HS stretch scope"
+      "reason": "high-speed stretch scope, not a full-speed commitment of either partition (DR-0003 Decision 2, ratified 2026-12-22)"
     },
     {
       "id": "squelch-output-interface",
       "spec_section": "6",
-      "reason": "owned with the squelch detector, DR-0003 Decision 2"
+      "reason": "the SQUELCH half is high-speed stretch scope, not a full-speed commitment (DR-0003 Decision 2, ratified 2026-12-22); the LineState half was re-homed and is listed as receiver-linestate-output-interface"
+    },
+    {
+      "id": "receiver-linestate-output-interface",
+      "spec_section": "6",
+      "reason": "Row 6-17 (#110) covers the single-ended receiver outputs that supply LineState. The existing digital rows cover LineState reporting (utmi-core-signal-set) and the 144 MHz sampling clock (oversampling-ratio). Receiver output settling and skew remain ungraded under row 6-17 pending a ratified bound and a record graded against it (#900)."
     },
     {
       "id": "pullup-resistance",
@@ -131,7 +136,7 @@
     {
       "id": "pulldown-resistance",
       "spec_section": "6",
-      "reason": "analog termination row, DR-0003 Decision 3"
+      "reason": "host-side load condition, not an element of this block and not a row of either partition (DR-0003 Decision 3, ratified 2026-12-22)"
     }
   ]
 }

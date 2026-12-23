@@ -2,9 +2,9 @@
   "status": "ratified",
   "source": {
     "file": "spec/usb2-phy.md",
-    "content_hash": "sha256:b80cbc2207d251bc6240fbd0a8f3dd4af25534c4b7de78398868c4b0c4f4e634"
+    "content_hash": "sha256:45c80e06067047fbcb34c9f2b43dc7b0e41241833549cb8d0a274199dc3b99cb"
   },
-  "note": "All sixteen interface-requirement rows of the analog table in section 6 of the ratified spec/usb2-phy.md (Ratified 2026-08-05), selected by hand. Row ids are `6-NN`, NN being the 1-based position of the row in that table, which has no id column (counted 2026-11-14); inserting or reordering table rows renumbers them, which the repo-side gate (signoff/check.py) catches by re-hashing the source. Namespace: this file claims the analog partition's rows only. signoff/spec/digital-rows.json claims the digital side of the two control-interface rows under slug ids (driver-control-interface for 6-08, pullup-control-interface for 6-16) and lists the rest of section 6 under excluded; the two files do not collide. This file claims only the analog side of the two control-interface rows, each cited from the record that measures it and without an envelope limit, because neither row has a ratified number: 6-08 (the drive-enable/OE behaviour the driver testbenches exercise) and, since issue #864, 6-16 (the pull-up's enabled and disabled states with PU_EN at 0 or VPU, which the pull-up bench measures against the 15 kohm host load; before that issue 6-16 was declared a gap). Reset, attach and suspend sequencing belongs to the digital row `pullup-control-interface`. Integration owns the 1.8 V to VPU level shift.",
+  "note": "The fourteen rows of the full-speed analog table in section 6 of the ratified spec/usb2-phy.md (Ratified 2026-08-05; row scope revised 2026-12-22 by DR-0003 Decisions 2 and 3, operator ruling on issue #865) against which analog corner evidence is owed, selected by hand. Row ids are the handles in that table's Row column (re-read 2026-12-22). `6-01` to `6-16` were assigned from row position in the table as ratified (counted 2026-11-14) and are fixed since the ruling: a handle is never renumbered or reused, and the repo-side gate (signoff/check.py) re-hashes the source, so an edit to the table fails until this file is re-read against it. Not in this set, each for the reason DR-0003's addendum of 2026-12-22 records: `6-12` and `6-13`, the squelch rows, which are high-speed stretch scope and not full-speed commitments; and `6-15`, the host-side 15 kohm pull-down load, which is a condition of verification with no pass or fail of its own. The schematic pull-up runs use 14.25, 15 and 15.75 kohm on both the 45-point and 225-point matrices. The mismatch and extracted pull-up runs use only 15 kohm. The 45-point static driver run measures VOH at 14.25 kohm as well as at nominal load. The 225-point driver run uses only nominal loads. `6-17` is new with that ruling: the LineState half of the former `6-13`, re-homed to the single-ended receivers' output interface. Namespace: this file claims the analog partition's rows only. signoff/spec/digital-rows.json claims the digital side of the two control-interface rows under slug ids (driver-control-interface for 6-08, pullup-control-interface for 6-16) and lists the rest of section 6 under excluded; the two files do not collide. This file claims only the analog side of the three interface rows, none of which has a ratified number. Two are cited from the record that measures them, without an envelope limit: 6-08 (the drive-enable/OE behaviour the driver testbenches exercise) and, since issue #864, 6-16 (the pull-up's enabled and disabled states with PU_EN at 0 or VPU, which the pull-up bench measures against the 15 kohm host load; before that issue 6-16 was declared a gap). The third, 6-17, is a declared gap: no committed record states the single-ended receivers' output interface as its claim (issue #900). Reset, attach and suspend sequencing belongs to the digital row `pullup-control-interface`. Integration owns the 1.8 V to VPU level shift.",
   "rows": [
     {
       "id": "6-01",
@@ -62,24 +62,14 @@
       "requirement": "Differential receivers: single-ended receiver thresholds VIH > 2.0 V, VIL < 0.8 V"
     },
     {
-      "id": "6-12",
+      "id": "6-17",
       "spec_section": "6",
-      "requirement": "Squelch / envelope detector: squelch detection threshold (differential envelope) 100-200 mV"
-    },
-    {
-      "id": "6-13",
-      "spec_section": "6",
-      "requirement": "Squelch / envelope detector: output interface to UTMI layer - single-bit SQUELCH/LineState status, sampled at the oversampling clock rate"
+      "requirement": "Differential receivers: single-ended receiver output interface to UTMI layer - single-bit LineState status per line (D+ and D-), sampled at the oversampling clock rate (analog side of the interface: what each single-ended receiver presents at its output). The digital rows cover LineState reporting and sampling at the oversampling clock. Integration owns the level shift to the 1.8 V domain."
     },
     {
       "id": "6-14",
       "spec_section": "6",
       "requirement": "Pull-up/pull-down and termination: FS device D+ pull-up 1.5 kOhm +/-5% to internally regulated 3.0-3.6 V"
-    },
-    {
-      "id": "6-15",
-      "spec_section": "6",
-      "requirement": "Pull-up/pull-down and termination: downstream port pull-downs 15 kOhm +/-5% on each of D+/D-"
     },
     {
       "id": "6-16",

@@ -38,7 +38,7 @@ spec/
 |---|---|---|
 | [0001](decision-records/0001-clocking-cdc-jitter-metric-and-pvt-envelope.md) | Clocking, CDC discipline, jitter metric, and PVT envelope | Proposed |
 | [0002](decision-records/0002-shared-protocol-rtl-master-and-interfaces.md) | Shared USB protocol RTL — master, classification, and canonical interfaces | Proposed |
-| [0003](decision-records/0003-analog-port-scope-and-squelch-disposition.md) | Analog partition ported in-tree; squelch and 15 kΩ row disposition | Decision 1 ratified (operator ruling 2026-10-08); Decisions 2–3 proposed |
+| [0003](decision-records/0003-analog-port-scope-and-squelch-disposition.md) | Analog partition ported in-tree; squelch and 15 kΩ row disposition | Ratified: Decision 1 (operator ruling 2026-10-08), Decisions 2–3 (operator ruling 2026-12-22) |
 | [0004](decision-records/0004-fs-driver-voh-vol-load-conditions.md) | FS driver VOH/VOL load conditions | Proposed |
 | [0005](decision-records/0005-resistor-sheet-resistance-corner-coverage.md) | Resistor sheet-resistance corner coverage for recorded analog evidence | Proposed |
 | [0006](decision-records/0006-disabled-pad-leakage-envelope.md) | Disabled-pad voltage envelope and leakage budget for the FS line driver | Proposed |
