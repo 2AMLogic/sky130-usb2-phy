@@ -1247,7 +1247,7 @@ Instances with an SDF CELL: {cov.get('annotated_instances')} of {cov.get('instan
 
 ## Parasitics extraction
 
-- `klt extract --parasitics` status `{ext['status']}`, deck `{(ext['deck'] or {}).get('name')}` (`{(ext['deck'] or {}).get('content_hash')}`, parasitic corner `{(ext['deck'] or {}).get('parasitic_corner')}`), klt {ext['klt_version']}, KLayout {ext['klayout_version']} (tested-version mismatch: {ext['klayout_version_mismatch']})
+- `klt extract` with `parasitics` set: status `{ext['status']}`, deck `{(ext['deck'] or {}).get('name')}` (`{(ext['deck'] or {}).get('content_hash')}`, parasitic corner `{(ext['deck'] or {}).get('parasitic_corner')}`), klt {ext['klt_version']}, KLayout {ext['klayout_version']} (tested-version mismatch: {ext['klayout_version_mismatch']})
 - Input `{ext['input_content_hash']}`; {ext['net_count']} nets, {ext['pin_count']} pins; {ext['r_count']} resistors, {ext['c_count']} capacitors, {ext['cc_count']} coupling capacitors; integrity `{json.dumps(ext['integrity'])}`
 - Warnings: {ext['warnings']['count']} (`{json.dumps(ext['warnings']['categories'])}`)
 
