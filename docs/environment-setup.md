@@ -67,7 +67,7 @@ On a shared fleet host, do not change the shared `klt`; run the stub smoke test
 from the repository root in a throwaway environment instead:
 
 ```bash
-uvx --from 'klayout-tools[functional-verification]' \
+uvx --isolated --from 'klayout-tools[functional-verification]' \
   klt functional-verification verification/request-utmi_stub.json --format json
 ```
 
