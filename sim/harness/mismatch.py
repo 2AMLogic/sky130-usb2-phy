@@ -316,7 +316,8 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
         # output, but only if each request and deck is exactly what this spec generates -- nothing
         # is resubmitted and nothing is edited. A campaign takes its report from the LAST directory
         # that has a complete one (every sample simulated), else from the last that has any.
-        envelope = {"requests": []}
+        # Only the selected output directories are copied, once every candidate has been compared.
+        chosen: dict[str, tuple[dict, Path | None]] = {}  # by request: envelope entry, its output directory
         for k, d in enumerate(from_work):
             src = json.loads((d / "klt-batch-set.json").read_text())
             shutil.copy(d / "klt-batch-set.json", work / f"klt-batch-set-{k}.json")
@@ -330,16 +331,17 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
                         raise MismatchError(f"{d}: {stem}{suffix} differs from what mc.json generates now")
                 rep = d / r["report"] if r.get("report") else None
                 have = rep is not None and rep.is_file()
-                prev = next((e for e in envelope["requests"] if e["request"] == r["request"]), None)
-                if prev is not None and prev["complete"] and not (have and _complete(rep)):
-                    continue
-                if prev is not None:
-                    envelope["requests"].remove(prev)
-                    shutil.rmtree(work / "out" / f"{stem}.request", ignore_errors=True)
-                if have:
-                    shutil.copytree(rep.parent, work / "out" / f"{stem}.request")
-                envelope["requests"].append({**r, "report": f"out/{stem}.request/report.json" if have else None,
-                                             "complete": bool(have and _complete(rep)), "from": d.name})
+                complete = have and _complete(rep)
+                if r["request"] in chosen:
+                    if chosen[r["request"]][0]["complete"] and not complete:
+                        continue
+                    del chosen[r["request"]]  # so that the replacement goes last in the envelope
+                chosen[r["request"]] = ({**r, "report": f"out/{stem}.request/report.json" if have else None,
+                                         "complete": complete, "from": d.name}, rep.parent if have else None)
+        for entry, out in chosen.values():
+            if out is not None:
+                shutil.copytree(out, (work / entry["report"]).parent)
+        envelope = {"requests": [entry for entry, _ in chosen.values()]}
         (work / "klt-batch-set.json").write_text(json.dumps(envelope, indent=2) + "\n")
         (work / "klt-stderr.txt").write_text("".join(
             f"--- {d.name} ---\n" + (d / "klt-stderr.txt").read_text() for d in from_work))
