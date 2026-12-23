@@ -15,12 +15,12 @@ directory cannot change what a request means), and it chains one stage's
 output path into the next stage's input. It never invents a parameter that
 is not in a committed file.
 
-Two of the six stages -- `klt extract` and `klt drc` -- have no
-request-document surface in `klt` at all (argv only; filed upstream as
-klayout-tools#1867), so their committed documents carry a repo-local
-`usb2phy.flow.*-invocation/1` schema that this script translates into argv
-(`extract_argv` / `drc_argv`, which `run_physical_utmi_top.py` reuses for the
-real-top templates). They are deliberately NOT labelled as `klt` schemas.
+One of the six stages, `klt drc`, has no request-document surface in the
+klt release that runs it (0.5.0, the one `flow/drc-deck-coverage.json` pins
+the curated deck to), so its committed document carries a repo-local
+`usb2phy.flow.drc-invocation/1` schema that this script translates into argv
+(`drc_argv`, which `run_physical_utmi_top.py` reuses for the real-top
+template). It is deliberately NOT labelled as a `klt` schema.
 
 Usage:
 
@@ -237,33 +237,16 @@ def envelope_path(value, field: str) -> str:
 
 
 # --------------------------------------------------------------------------
-# Argument builders for the argv-only stages (klayout-tools#1867)
+# Argument builder for the argv-only stage (klayout-tools#1867)
 # --------------------------------------------------------------------------
-def extract_argv(doc: dict, gds_path: str, output: str) -> list[str]:
-    """Translate an extract-invocation document into `klt extract` argv.
-
-    Pure: `doc` is the already-loaded `usb2phy.flow.extract-invocation/1`
-    document (each driver passes its own template), `gds_path` and `output`
-    are the resolved paths the stage chains. An optional flag is emitted only
-    when its key is present and truthy.
-    """
-    args = ["extract", gds_path, "--deck", doc["deck"], "--top", doc["top"], "-o", output]
-    if doc.get("abstract_cells"):
-        args += ["--abstract-cells", doc["abstract_cells"]]
-    if doc.get("abstract_cell_lef"):
-        args += ["--abstract-cell-lef", doc["abstract_cell_lef"]]
-    if doc.get("def_net_names"):
-        args += ["--def-net-names"]
-    for key, value in (doc.get("deck_options") or {}).items():
-        args += ["--deck-option", f"{key}={value}"]
-    return args
-
-
 def drc_argv(doc: dict, gds_path: str) -> list[str]:
     """Translate a drc-invocation document into `klt drc` argv.
 
-    Pure, like `extract_argv`. An absent `engine` selects klt's `curated`
-    deck, the engine both committed templates pin.
+    Pure: `doc` is the already-loaded `usb2phy.flow.drc-invocation/1` document
+    (each driver passes its own template), `gds_path` is the resolved path the
+    stage chains. An optional flag is emitted only when its key is present and
+    truthy. An absent `engine` selects klt's `curated` deck, the engine both
+    committed templates pin.
     """
     args = ["drc", gds_path, "--deck", doc["deck"], "--engine", doc.get("engine", "curated")]
     if doc.get("top"):
@@ -276,7 +259,7 @@ def drc_argv(doc: dict, gds_path: str) -> list[str]:
 
 
 # --------------------------------------------------------------------------
-# Request resolvers for the request-document stages (issues #553, #558)
+# Request resolvers for the request-document stages (issues #553, #558, #929)
 # --------------------------------------------------------------------------
 def resolve_synth(template: Path, corner: str | None = None) -> dict:
     """Resolve a `klt.synthesize.request/1` template into a runnable request.
@@ -324,6 +307,15 @@ def resolve_sta(template: Path, corner: str, def_path: str) -> dict:
     return chain_sta(request, def_path)
 
 
+def resolve_extract(template: Path, gds_path: str, output: str) -> dict:
+    """Resolve a `klt.extract.request/1` template with its two chained paths.
+
+    Pure, like `resolve_par`: substitutes `file` (the routed GDS) and `output`
+    (where the layout netlist goes), nothing else.
+    """
+    return chain_extract(load_json(template), gds_path, output)
+
+
 def resolve_lvs(template: Path, layout_netlist: str, reference_netlist: str) -> dict:
     """Resolve a `klt.lvs.request/1` template with the two chained netlists.
 
@@ -345,6 +337,12 @@ def chain_par(request: dict, netlist: str) -> dict:
 
 def chain_sta(request: dict, def_path: str) -> dict:
     request["def"] = def_path
+    return request
+
+
+def chain_extract(request: dict, gds_path: str, output: str) -> dict:
+    request["file"] = gds_path
+    request["output"] = output
     return request
 
 
@@ -381,10 +379,12 @@ def stage_sta(corner: str, work: Path, def_path: str, env: dict[str, str]) -> di
 
 
 def stage_extract(work: Path, gds_path: str, env: dict[str, str]) -> tuple[dict, str]:
-    doc = load_json(FLOW_DIR / "request-extract-utmi_stub.json")
-    output = str((work / ".klt" / "extract" / Path(doc["output"]).name).resolve())
+    request = load_json(FLOW_DIR / "request-extract-utmi_stub.json")
+    output = str((work / ".klt" / "extract" / Path(request["output"]).name).resolve())
     Path(output).parent.mkdir(parents=True, exist_ok=True)
-    return run_klt(extract_argv(doc, gds_path, output), work, env), output
+    path = work / "request-extract.json"
+    write_json(path, chain_extract(request, gds_path, output))
+    return run_klt(["extract", path.name], work, env), output
 
 
 def stage_lvs(
@@ -1254,6 +1254,7 @@ def main(argv: list[str] | None = None) -> int:
             "request-synth.json",
             "request-par.json",
             "request-sta.json",
+            "request-extract.json",
             "request-lvs.json",
         ):
             if (work / name).exists():

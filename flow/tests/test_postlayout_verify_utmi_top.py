@@ -36,32 +36,30 @@ def synthetic_pdk(tmp_path: Path) -> Path:
     return tmp_path / "pdk"
 
 
-def test_extract_argv_emits_each_flag_only_when_declared():
-    doc = {
-        "file": "layout/usb_utmi_top.gds", "deck": "sky130", "top": "usb_utmi_top",
-        "abstract_cells": "sky130_fd_sc_hd__*", "def_net_names": True,
-        "def_net_connections": "layout/usb_utmi_top.def", "def_pins": "layout/usb_utmi_top.def",
-        "parasitics": True, "spef": ".klt/extract/usb_utmi_top.spef", "no_netlist": True,
+def test_extract_request_substitutes_only_the_staged_layout():
+    template = json.loads(pv.EXTRACT_REQUEST.read_text())
+    request = pv.resolve_extract_parasitics(pv.EXTRACT_REQUEST, "/w/g.gds", "/w/d.def")
+    assert request == {
+        **template, "file": "/w/g.gds", "def_net_connections": "/w/d.def", "def_pins": "/w/d.def"}
+    assert list(request) == list(template)
+
+
+def test_committed_extract_template_states_the_whole_run():
+    """The template a record pins names every setting of the run, the slim report included."""
+    assert json.loads(pv.EXTRACT_REQUEST.read_text()) == {
+        "schema": "klt.extract.request/1",
+        "file": "layout/usb_utmi_top.gds",
+        "deck": "sky130",
+        "top": "usb_utmi_top",
+        "abstract_cells": "sky130_fd_sc_hd__*",
+        "def_net_names": True,
+        "def_net_connections": "layout/usb_utmi_top.def",
+        "def_pins": "layout/usb_utmi_top.def",
+        "parasitics": True,
+        "spef": ".klt/extract/usb_utmi_top.spef",
+        "report_parasitics": "slim",
+        "no_netlist": True,
     }
-    argv = pv.extract_parasitics_argv(doc, "/w/usb_utmi_top.gds", "/w/usb_utmi_top.def")
-    assert argv[:6] == ["extract", "/w/usb_utmi_top.gds", "--deck", "sky130", "--top", "usb_utmi_top"]
-    assert "--parasitics" in argv and "--def-net-names" in argv and "--no-netlist" in argv
-    assert argv[argv.index("--spef") + 1] == ".klt/extract/usb_utmi_top.spef"
-    assert argv[argv.index("--def-net-connections") + 1] == "/w/usb_utmi_top.def"
-    assert argv[argv.index("--def-pins") + 1] == "/w/usb_utmi_top.def"
-    assert "-o" not in argv
-    bare = pv.extract_parasitics_argv({"deck": "sky130", "top": "t"}, "g", "d")
-    assert bare == ["extract", "g", "--deck", "sky130", "--top", "t"]
-
-
-def test_committed_extract_document_carries_the_correlation_flags():
-    doc = json.loads(pv.EXTRACT_REQUEST.read_text())
-    argv = pv.extract_parasitics_argv(dict(doc, report_parasitics="slim"), "g", "d")
-    for flag in ("--parasitics", "--def-net-names", "--def-pins", "--def-net-connections",
-                 "--abstract-cells", "--spef", "--no-netlist", "--report-parasitics"):
-        assert flag in argv, flag
-    assert doc["file"] == "layout/usb_utmi_top.gds"
-    assert doc["def_net_connections"] == doc["def_pins"] == "layout/usb_utmi_top.def"
 
 
 def test_sta_sdf_request_substitutes_only_the_chained_values():
@@ -323,9 +321,12 @@ def test_run_stages_runs_extract_sta_then_both_suites(tmp_path, pdk_env):
     assert summary["stage_status"] == {s: "ran" for s in pv.STAGE_ORDER}
     assert summary["gate_findings"] == []
     assert [c[0] for c in calls] == ["extract", "sta", "functional-verification", "functional-verification"]
-    assert calls[0][calls[0].index("--def-net-names") + 1].startswith("--")
-    assert calls[0][1] == str(work / "usb_utmi_top.gds")
-    assert calls[0][calls[0].index("--def-net-connections") + 1] == str(work / "usb_utmi_top.def")
+    assert calls[0] == ["extract", "invocation-extract-parasitics.json"]
+    extract_request = json.loads((work / "invocation-extract-parasitics.json").read_text())
+    assert extract_request == summary["requests"]["parasitics_extract"] == pv.resolve_extract_parasitics(
+        pv.EXTRACT_REQUEST, str(work / "usb_utmi_top.gds"), str(work / "usb_utmi_top.def"))
+    # klt resolves the relative `spef` beside the saved request, where the driver looks for it.
+    assert summary["paths"]["spef"] == str((work / extract_request["spef"]).resolve())
     full_request = json.loads(calls[2][1])
     cited_request = json.loads(calls[3][1])
     assert full_request["testbench"]["testcase"] is None
