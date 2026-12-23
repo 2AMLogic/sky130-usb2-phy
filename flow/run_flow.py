@@ -558,7 +558,7 @@ POWER_CONNECTIVITY_NOTE = (
     "silently not asked (klayout-tools#1978) and this flow fails on it. Note "
     "that `power_pins` can also over-report: klayout-tools#2076 -- a dangling "
     "signal output is admitted as a power pin when the design has no other "
-    "carrier of that pin name, which is why `Y` appears there."
+    "carrier of that pin name."
 )
 
 
