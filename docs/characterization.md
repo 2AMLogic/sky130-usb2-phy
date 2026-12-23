@@ -206,6 +206,24 @@ pinned `0.10.0`. Its GDS, DEF and as-built netlist are byte-identical, and
 writes with either form of input (`abstract-cell n-well body pin bound to the
 restored well conductor`). DRC stayed on klt `0.5.0` in both flows.
 
+### 1.4 Real-top records re-minted without the dead-metal rows (#940)
+
+`omit_dead_metal` is now set in the two `klt extract` requests of the real top
+(`flow/README.md`, "What the extraction requests set, and why"). The seven
+standing records hash those files, so they were re-minted: the physical ones
+at `9a990f9`, and the post-layout one at `82677ed`, which adds them.
+
+| Experiment | Superseded | New | Scope |
+|---|---|---|---|
+| `utmi-top` physical (6 corners) | `20261223-015922-bf0d553-<corner>` | `20261223-025601-9a990f9-<corner>` | P&R, STA, extract, LVS, DRC, and ERC at `tt_025C_1v80` |
+| `utmi-top` post-layout | `20261223-020406-4d49ed0-tt_025C_1v80` | `20261223-025929-82677ed-tt_025C_1v80` | parasitics, SDF, annotated FV (38/38 pass) |
+
+**No measured value moved.** Every verdict, count and margin equals the
+superseded record's. The GDS, routed DEF, as-built netlist, extracted netlist
+and SPEF are byte-identical to the files already committed; the SDF differs
+only in its date stamp. The extraction reports no longer list each dead-metal
+cluster. Their totals per layer are the superseded reports' totals.
+
 ## 2. `spec/usb2-phy.md` §6 — per-row evidence index
 
 Rows are numbered top-to-bottom as they appear in §6's table; the spec itself
