@@ -153,8 +153,10 @@ Records: `sim/se-receiver-dp-thresholds/records/` and
 resistor-set matrix), `sim/se-receiver-mismatch/records/` (Monte Carlo, both
 cells), `sim/se-receiver-dp-pex/records/` and `sim/se-receiver-dm-pex/records/`
 (post-layout) and `sim/receiver-edge-skew/records/` (edge timing with the
-differential receiver). The threshold in the corner records is the systematic
-offset only.
+differential receiver). In the deterministic threshold sweeps, `vth_v` is the
+line voltage at which the receiver switches. The systematic comparator offset
+is `vth_v - vref_v`. The Monte Carlo bench measures how local device mismatch
+affects the switching threshold.
 
 Regenerate the netlists with `design/export_netlist.sh se_receiver_dp` and
 `design/export_netlist.sh se_receiver_dm` (run here with xschem 3.4.4 and the
@@ -430,12 +432,12 @@ DR-0003 are unchanged.
 
 ### Findings and limits
 
-**The trim code is chosen per corner.** A PASS means at least one code at each
-corner is inside the inclusive 1425-1575 ohm window. That proves the trim range
-and step cover the corners, not that one calibration code stays in the window
-across voltage and temperature after trimming at a single condition (different
-codes are best at different corners). `R_eff` per code is in each record for
-anyone who wants to compute the spread of a single fixed code.
+**The deterministic tolerance bench selects trim independently at each corner.**
+A PASS on this bench requires at least one code inside the inclusive
+1425-1575 ohm window at every corner. Different codes can satisfy that
+requirement at different corners. To check whether one calibration code stays
+in the window across voltage and temperature, follow its `r_cNN_ohm` field
+in the `evidence.json` from a [completed tolerance sweep](../sim/dplus-pullup-tolerance/records/20261221-192209-55ced69.md#stored-evidence).
 
 **No leakage limit is ratified and none is claimed** for the disabled state
 (`PU_EN` = 0). The recorded currents are engineering data (model leakage; the
