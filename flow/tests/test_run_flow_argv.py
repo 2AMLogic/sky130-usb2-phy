@@ -16,6 +16,7 @@ Mocked runners only. No `klt`, no PDK, no network.
 
 from __future__ import annotations
 
+import copy
 import json
 import sys
 from pathlib import Path
@@ -36,6 +37,8 @@ DRC_ALL = {
     "timeout_s": 120,
 }
 DRC_MIN = {"deck": "sky130"}
+COVERAGE = {"content_hash": "sha256:pinned"}
+DRC_OK = {"status": "ok", "provenance": {"deck": {"content_hash": "sha256:pinned"}}}
 
 DRC_ALL_ARGV = [
     "drc", GDS, "--deck", "sky130", "--engine", "klayout", "--top", "x_top",
@@ -88,31 +91,27 @@ def record_run_klt(monkeypatch) -> list[dict]:
 
     def fake(args, cwd, env, klt_cmd=None):
         calls.append({"args": list(args), "cwd": cwd, "env": env, "klt_cmd": klt_cmd})
-        return {"status": "ok"}
+        return copy.deepcopy(DRC_OK)
 
     monkeypatch.setattr(run_flow, "run_klt", fake)
     return calls
 
 
-def test_stage_drc_runs_the_builder_argv_and_forwards_the_alternate_executable(
-    tmp_path, monkeypatch
-):
+def test_stage_drc_runs_the_builder_argv_through_the_named_release(tmp_path, monkeypatch):
     (tmp_path / "request-drc-utmi_stub.json").write_text(json.dumps(DRC_ALL))
     monkeypatch.setattr(run_flow, "FLOW_DIR", tmp_path)
     calls = record_run_klt(monkeypatch)
     work, env = tmp_path / "w", {"PDK": "sky130A"}
-    alt = ["uvx", "--from", "klayout-tools==0.5.0", "klt"]
-    assert run_flow.stage_drc(work, GDS, env, alt) == {"status": "ok"}
-    assert run_flow.stage_drc(work, GDS, env) == {"status": "ok"}
+    assert run_flow.stage_drc(work, GDS, env, COVERAGE, "klayout-tools==1.2.3") == DRC_OK
     assert calls == [
-        {"args": DRC_ALL_ARGV, "cwd": work, "env": env, "klt_cmd": alt},
-        {"args": DRC_ALL_ARGV, "cwd": work, "env": env, "klt_cmd": None},
+        {"args": DRC_ALL_ARGV, "cwd": work, "env": env,
+         "klt_cmd": ["uvx", "--from", "klayout-tools==1.2.3", "klt"]},
     ]
 
 
 def test_stub_stage_reads_the_committed_stub_template(tmp_path, monkeypatch):
     calls = record_run_klt(monkeypatch)
-    run_flow.stage_drc(tmp_path / "w", GDS, {})
+    run_flow.stage_drc(tmp_path / "w", GDS, {}, COVERAGE, "klayout-tools==1.2.3")
     assert [c["args"] for c in calls] == [
         ["drc", GDS, "--deck", "sky130", "--engine", "curated", "--top", "utmi_stub"],
     ]
