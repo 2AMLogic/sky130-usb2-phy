@@ -201,8 +201,10 @@ cells differ only in pin names, so they share one issue. The 0.6 V margin each
 side of `VREF` is eaten by comparator offset, which a DC sweep does not
 model.
 
-Measured on sky130 (#110, schematic level, deterministic PVT, see
-`design/README.md`): threshold 1.2505-1.5136 V over the 45 corners, about
+The [D+ threshold records](../sim/se-receiver-dp-thresholds/records/) and
+[D− threshold records](../sim/se-receiver-dm-thresholds/records/) for sky130
+(#110, schematic level, deterministic PVT) show a threshold range of
+1.2505-1.5136 V over the 45 corners, about
 0.42 x `VDD` with -12.6...-29.1 mV systematic offset from `VREF`, leaving at
 least 450 mV to either end of the window. That margin is the budget for
 mismatch offset, which was not simulated.

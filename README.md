@@ -96,8 +96,8 @@ pull-up, and a digital UTMI layer.
   differential receiver, both single-ended receivers, D+ pull-up trim and
   driver. The cited driver campaigns include failing corners, so analog
   item 6 grades `unmet / check_failed`. *Integrated PHY behaviour* remains
-  unverified. See [`design/README.md`](design/README.md) for
-  the per-block results and limitations.
+  unverified. See [`design/README.md`](design/README.md) for per-block design
+  notes and limits. Each block's `Records:` line lists its bench directories.
 - **PLL** — not designed here: consumed by pinned reference to
   [`sky130-pll`](https://github.com/2AMLogic/sky130-pll)
   (see [`reuse.lock.json`](reuse.lock.json)).
