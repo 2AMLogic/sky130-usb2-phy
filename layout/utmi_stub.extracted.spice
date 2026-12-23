@@ -1,4 +1,11 @@
 * extracted by klt extract --deck sky130
+* klt: abstract-cell n-well body pin bound to the restored well conductor: sky130_fd_sc_hd__buf_4 VPB
+* klt: abstract-cell n-well body pin bound to the restored well conductor: sky130_fd_sc_hd__dfrtp_1 VPB
+* klt: abstract-cell n-well body pin bound to the restored well conductor: sky130_fd_sc_hd__fill_1 VPB
+* klt: abstract-cell n-well body pin bound to the restored well conductor: sky130_fd_sc_hd__fill_2 VPB
+* klt: abstract-cell n-well body pin bound to the restored well conductor: sky130_fd_sc_hd__fill_4 VPB
+* klt: abstract-cell n-well body pin bound to the restored well conductor: sky130_fd_sc_hd__fill_8 VPB
+* klt: abstract-cell n-well body pin bound to the restored well conductor: sky130_fd_sc_hd__inv_1 VPB
 
 * cell utmi_stub
 * pin DataIn[0]

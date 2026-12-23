@@ -12,7 +12,7 @@ Three stages, all against the COMMITTED nominal-corner layout
 (`layout/usb_utmi_top.gds` / `.def` / `.asbuilt.v`, the files the latest
 `physical` record of issue #117 wrote):
 
-  1. parasitics_extract  `klt extract --parasitics --spef` on the routed GDS:
+  1. parasitics_extract  `klt extract` with `parasitics` and `spef` on the routed GDS:
                         real per-net R/C as SPEF. The same extraction
                         `klt place-and-route`'s `post_route_spef` runs inside
                         its own flow, re-run standalone so no physical record
@@ -241,7 +241,6 @@ CDC_DISCLOSURE_NOTE = (
 )
 
 TOOL_GAPS = [
-    "https://github.com/2AMLogic/klayout-tools/issues/1867",
     "https://github.com/2AMLogic/klayout-tools/issues/1868",
 ]
 
@@ -269,33 +268,21 @@ class SuiteDrift(StageError):
 # ---------------------------------------------------------------------------
 # Pure request resolution and envelope reading (unit tested)
 # ---------------------------------------------------------------------------
-def extract_parasitics_argv(doc: dict, gds_path: str, def_path: str) -> list[str]:
-    """Translate the extract-parasitics document into `klt extract` argv.
+def resolve_extract_parasitics(template: Path, gds_path: str, def_path: str) -> dict:
+    """The parasitics extraction request: the template with the staged GDS and DEF.
 
-    Pure: the committed document names the committed GDS/DEF for provenance;
-    the driver substitutes the staged copies it hashes against them, so klt
-    runs with every input inside the work directory the openroad container
-    wrapper bind-mounts. An optional flag is emitted only when its key is
-    present and truthy, as `run_flow.extract_argv` does for the LVS extraction.
+    Pure, like `run_flow.resolve_extract`: the committed template names the
+    committed GDS/DEF for provenance; the driver substitutes the staged copies
+    it hashes against them, so klt runs with every input inside the work
+    directory the openroad container wrapper bind-mounts. `spef` stays
+    relative, as committed: klt resolves it against the directory of the
+    request document, which the driver saves in the work directory.
     """
-    args = ["extract", gds_path, "--deck", doc["deck"], "--top", doc["top"]]
-    if doc.get("abstract_cells"):
-        args += ["--abstract-cells", doc["abstract_cells"]]
-    if doc.get("def_net_names"):
-        args += ["--def-net-names"]
-    if doc.get("def_net_connections"):
-        args += ["--def-net-connections", def_path]
-    if doc.get("def_pins"):
-        args += ["--def-pins", def_path]
-    if doc.get("parasitics"):
-        args += ["--parasitics"]
-    if doc.get("spef"):
-        args += ["--spef", doc["spef"]]
-    if doc.get("report_parasitics"):
-        args += ["--report-parasitics", doc["report_parasitics"]]
-    if doc.get("no_netlist"):
-        args += ["--no-netlist"]
-    return args
+    request = run_flow.load_json(template)
+    request["file"] = gds_path
+    request["def_net_connections"] = def_path
+    request["def_pins"] = def_path
+    return request
 
 
 def resolve_sta_sdf(template: Path, corner: str, def_path: str, spef_path: str) -> dict:
@@ -642,17 +629,13 @@ def run_stages(
 
         current = "parasitics_extract"
         launched.add(current)
-        extract_doc = dict(
-            run_flow.load_json(EXTRACT_REQUEST),
-            file=run_flow.rel_to_repo(STAGED_INPUTS["gds"][1]),
-            def_net_connections=run_flow.rel_to_repo(STAGED_INPUTS["def"][1]),
-            def_pins=run_flow.rel_to_repo(STAGED_INPUTS["def"][1]),
-            report_parasitics="slim",
+        extract_request = resolve_extract_parasitics(
+            EXTRACT_REQUEST, str(staged[f"{TOP}.gds"]), str(staged[f"{TOP}.def"])
         )
-        argv = extract_parasitics_argv(extract_doc, str(staged[f"{TOP}.gds"]), str(staged[f"{TOP}.def"]))
-        requests[current] = {"argv": ["klt", *argv, "--format", "json"], "document": extract_doc}
-        results[current] = runner(argv, work, env, klt_cmd)
-        spef = (work / extract_doc["spef"]).resolve()
+        run_flow.write_json(work / REQUEST_NAMES[current], extract_request)
+        requests[current] = extract_request
+        results[current] = runner(["extract", REQUEST_NAMES[current]], work, env, klt_cmd)
+        spef = (work / extract_request["spef"]).resolve()
         if not spef.is_file():
             raise StageError(f"extraction reported success but wrote no SPEF at {spef}")
         produced["spef"] = str(spef)
@@ -837,7 +820,7 @@ def classify_extract_warnings(warnings: list) -> dict[str, int]:
     return dict(sorted(counts.items()))
 
 
-def extract_stage(envelope: dict, invocation: dict, spef_rel: str, spef_sha256: str) -> dict:
+def extract_stage(envelope: dict, request: dict, spef_rel: str, spef_sha256: str) -> dict:
     parasitics = envelope.get("parasitics") or {}
     provenance = envelope.get("provenance") or {}
     deck = provenance.get("deck") or {}
@@ -869,7 +852,7 @@ def extract_stage(envelope: dict, invocation: dict, spef_rel: str, spef_sha256: 
         "klt_version": provenance.get("klt_version"),
         "klayout_version": provenance.get("klayout_version"),
         "klayout_version_mismatch": provenance.get("klayout_version_mismatch"),
-        "invocation": {"argv": invocation.get("argv")},
+        "request": request,
         "warnings": {"count": len(warnings), "categories": categories},
         "note": (
             "Real per-net lumped RC (one series R and one ground C per net, plus "
@@ -1264,7 +1247,7 @@ Instances with an SDF CELL: {cov.get('annotated_instances')} of {cov.get('instan
 
 ## Parasitics extraction
 
-- `klt extract --parasitics` status `{ext['status']}`, deck `{(ext['deck'] or {}).get('name')}` (`{(ext['deck'] or {}).get('content_hash')}`, parasitic corner `{(ext['deck'] or {}).get('parasitic_corner')}`), klt {ext['klt_version']}, KLayout {ext['klayout_version']} (tested-version mismatch: {ext['klayout_version_mismatch']})
+- `klt extract` with `parasitics` set: status `{ext['status']}`, deck `{(ext['deck'] or {}).get('name')}` (`{(ext['deck'] or {}).get('content_hash')}`, parasitic corner `{(ext['deck'] or {}).get('parasitic_corner')}`), klt {ext['klt_version']}, KLayout {ext['klayout_version']} (tested-version mismatch: {ext['klayout_version_mismatch']})
 - Input `{ext['input_content_hash']}`; {ext['net_count']} nets, {ext['pin_count']} pins; {ext['r_count']} resistors, {ext['c_count']} capacitors, {ext['cc_count']} coupling capacitors; integrity `{json.dumps(ext['integrity'])}`
 - Warnings: {ext['warnings']['count']} (`{json.dumps(ext['warnings']['categories'])}`)
 
@@ -1424,9 +1407,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  inputs   : {', '.join(run_flow.rel_to_repo(c) for _n, c in STAGED_INPUTS.values())}")
     print(f"  klt      : {args.klt}")
     if args.dry_run:
-        doc = run_flow.load_json(EXTRACT_REQUEST)
-        doc["report_parasitics"] = "slim"
-        print("  parasitics: klt " + " ".join(extract_parasitics_argv(doc, "<staged gds>", "<staged def>")))
+        print(f"  parasitics: klt extract <{REQUEST_NAMES['parasitics_extract']}>  (staged gds + def -> spef)")
         print("  sta_sdf  : klt sta <request-sta-sdf.json>  (both clocks; spef -> sdf)")
         print("  fv       : klt functional-verification <inline request> x2 (full suite, then selected)")
         print("  dry run -- nothing executed")

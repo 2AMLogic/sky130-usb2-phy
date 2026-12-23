@@ -1,0 +1,332 @@
+{
+  "schema_version": 4,
+  "engine": "icarus",
+  "hdl_toplevel": "usb_utmi_top",
+  "testbench": "test_usb_utmi_top",
+  "status": "pass",
+  "test_count": 38,
+  "passed_count": 38,
+  "failed_count": 0,
+  "skipped_count": 0,
+  "tests": [
+    {
+      "name": "test_loopback_stuff_before_eop_payload",
+      "status": "passed",
+      "sim_time_ns": 6066.606,
+      "real_time_s": 0.519
+    },
+    {
+      "name": "test_loopback_all_ones_payload",
+      "status": "passed",
+      "sim_time_ns": 11566.551,
+      "real_time_s": 0.539
+    },
+    {
+      "name": "test_loopback_all_zeros_payload",
+      "status": "passed",
+      "sim_time_ns": 10733.225999999999,
+      "real_time_s": 0.455
+    },
+    {
+      "name": "test_loopback_max_length_bulk_payload",
+      "status": "passed",
+      "sim_time_ns": 48132.852,
+      "real_time_s": 2.047
+    },
+    {
+      "name": "test_loopback_corrupted_crc_token",
+      "status": "passed",
+      "sim_time_ns": 5299.947,
+      "real_time_s": 0.191
+    },
+    {
+      "name": "test_tx_only_max_length_bulk_payload",
+      "status": "passed",
+      "sim_time_ns": 46149.82399999999,
+      "real_time_s": 1.357
+    },
+    {
+      "name": "test_tx_only_max_length_isochronous_payload",
+      "status": "passed",
+      "sim_time_ns": 689775.296,
+      "real_time_s": 19.32
+    },
+    {
+      "name": "test_tx_only_stuff_before_eop_payload",
+      "status": "passed",
+      "sim_time_ns": 4069.1840000000084,
+      "real_time_s": 0.14
+    },
+    {
+      "name": "test_tx_only_all_ones_payload",
+      "status": "passed",
+      "sim_time_ns": 9568.832000000053,
+      "real_time_s": 0.329
+    },
+    {
+      "name": "test_tx_only_all_zeros_payload",
+      "status": "passed",
+      "sim_time_ns": 8735.551999999909,
+      "real_time_s": 0.265
+    },
+    {
+      "name": "test_tx_only_corrupted_crc_token",
+      "status": "passed",
+      "sim_time_ns": 3319.23199999996,
+      "real_time_s": 0.11
+    },
+    {
+      "name": "test_tx_only_truncated_packet",
+      "status": "passed",
+      "sim_time_ns": 4652.479999999981,
+      "real_time_s": 0.122
+    },
+    {
+      "name": "test_rx_only_max_length_bulk_payload",
+      "status": "passed",
+      "sim_time_ns": 48032.853,
+      "real_time_s": 1.45
+    },
+    {
+      "name": "test_rx_only_max_length_isochronous_payload",
+      "status": "passed",
+      "sim_time_ns": 691693.083,
+      "real_time_s": 17.841
+    },
+    {
+      "name": "test_rx_only_stuff_before_eop_payload",
+      "status": "passed",
+      "sim_time_ns": 5966.607000000076,
+      "real_time_s": 0.127
+    },
+    {
+      "name": "test_rx_only_all_ones_payload",
+      "status": "passed",
+      "sim_time_ns": 11466.552000000142,
+      "real_time_s": 0.282
+    },
+    {
+      "name": "test_rx_only_all_zeros_payload",
+      "status": "passed",
+      "sim_time_ns": 10633.226999999955,
+      "real_time_s": 0.227
+    },
+    {
+      "name": "test_rx_only_corrupted_crc_token",
+      "status": "passed",
+      "sim_time_ns": 5199.947999999858,
+      "real_time_s": 0.108
+    },
+    {
+      "name": "test_rx_only_truncated_packet",
+      "status": "passed",
+      "sim_time_ns": 6533.267999999924,
+      "real_time_s": 0.153
+    },
+    {
+      "name": "test_opmode_bypass_at_top_ports",
+      "status": "passed",
+      "sim_time_ns": 3533.2979999999516,
+      "real_time_s": 0.079
+    },
+    {
+      "name": "test_opmode_non_driving_at_top_ports",
+      "status": "passed",
+      "sim_time_ns": 12632.855999999912,
+      "real_time_s": 0.307
+    },
+    {
+      "name": "test_suspendm_disables_the_line_drivers",
+      "status": "passed",
+      "sim_time_ns": 20068.772000000114,
+      "real_time_s": 0.536
+    },
+    {
+      "name": "test_pullup_enable_follows_term_select_after_two_cycles",
+      "status": "passed",
+      "sim_time_ns": 533.3279999999795,
+      "real_time_s": 0.01
+    },
+    {
+      "name": "test_pullup_enable_through_reset_and_attach",
+      "status": "passed",
+      "sim_time_ns": 548.0759999998845,
+      "real_time_s": 0.009
+    },
+    {
+      "name": "test_pullup_enable_is_held_through_suspend",
+      "status": "passed",
+      "sim_time_ns": 19734.847999999998,
+      "real_time_s": 0.514
+    },
+    {
+      "name": "test_txready_is_exactly_one_utmi_cycle_per_byte",
+      "status": "passed",
+      "sim_time_ns": 8735.551999999909,
+      "real_time_s": 0.211
+    },
+    {
+      "name": "test_negative_control_over_advancing_link_corrupts_packet",
+      "status": "passed",
+      "sim_time_ns": 66865.99800000014,
+      "real_time_s": 2.021
+    },
+    {
+      "name": "test_single_ended_pair_alone_recovers_nothing",
+      "status": "passed",
+      "sim_time_ns": 20966.456999999937,
+      "real_time_s": 0.417
+    },
+    {
+      "name": "test_rxd_level_in_se0_is_not_relied_on",
+      "status": "passed",
+      "sim_time_ns": 48499.5149999999,
+      "real_time_s": 1.009
+    },
+    {
+      "name": "test_displaced_edges_ss_n40c_3v00_e20_c2p0",
+      "status": "passed",
+      "sim_time_ns": 10633.226999999955,
+      "real_time_s": 0.251
+    },
+    {
+      "name": "test_displaced_edges_sf_n40c_3v00_e20_c2p0",
+      "status": "passed",
+      "sim_time_ns": 10633.226999999955,
+      "real_time_s": 0.278
+    },
+    {
+      "name": "test_displaced_edges_fs_100c_3v60_e20_c1p3",
+      "status": "passed",
+      "sim_time_ns": 10633.226999999955,
+      "real_time_s": 0.283
+    },
+    {
+      "name": "test_displaced_edges_tt_27c_3v30_e20_c2p0",
+      "status": "passed",
+      "sim_time_ns": 10633.226999999955,
+      "real_time_s": 0.277
+    },
+    {
+      "name": "test_displaced_edges_tt_27c_3v30_e4_c1p3",
+      "status": "passed",
+      "sim_time_ns": 10633.226999999955,
+      "real_time_s": 0.276
+    },
+    {
+      "name": "test_displaced_edges_e20_c2p0_latest",
+      "status": "passed",
+      "sim_time_ns": 10633.226999999955,
+      "real_time_s": 0.269
+    },
+    {
+      "name": "test_displaced_edges_e20_c2p0_earliest",
+      "status": "passed",
+      "sim_time_ns": 10633.226999999955,
+      "real_time_s": 0.28
+    },
+    {
+      "name": "test_both_lines_low_at_a_transition_is_not_an_eop",
+      "status": "passed",
+      "sim_time_ns": 10633.226999999955,
+      "real_time_s": 0.289
+    },
+    {
+      "name": "test_single_ended_displacement_within_three_cycles_is_received",
+      "status": "passed",
+      "sim_time_ns": 155298.44700000016,
+      "real_time_s": 3.817
+    }
+  ],
+  "coverage": null,
+  "trace": null,
+  "environment": {
+    "engine": "icarus",
+    "engine_version": "13.0",
+    "tools": [],
+    "cocotb_version": "2.1.0",
+    "results_xml": {
+      "path": "verification/.klt/functional-verification/results_icarus.xml",
+      "scope": "repo",
+      "sha256": "sha256:45c99ce5f84650c7dab079779b93d724eebead0bf6de0514cc5f0059fd645a55"
+    },
+    "test_log": {
+      "path": "verification/.klt/functional-verification/test_icarus.log",
+      "scope": "repo",
+      "sha256": "sha256:85c6fe9e1e8e62bde1b72604288884eae0305569200d14174900d1f0b5738d33"
+    },
+    "build_log": {
+      "path": "verification/.klt/functional-verification/build_icarus.log",
+      "scope": "repo",
+      "sha256": "sha256:32d6de3225d3f08f0c91005c16e7243ed9d30ca69a886896b912472a4d51e5fb"
+    },
+    "random_seed": 1,
+    "source_defines": [],
+    "env": {},
+    "parameters": {},
+    "plusargs": [],
+    "initial_state": null,
+    "sdf": {
+      "file": {
+        "path": "flow/build/utmi-top-postlayout/.klt/sta/usb_utmi_top.tt_025C_1v80.sdf",
+        "scope": "repo",
+        "sha256": "sha256:a8b0b5e56b8a1f3a641d3ddc82b20fba95dce41e4c69427526ce983aceb7261d"
+      },
+      "corner": "typ",
+      "entries": "all",
+      "annotated": true,
+      "partial": true,
+      "dropped": {
+        "timingcheck": {
+          "count": 311,
+          "reason": "Icarus Verilog implements SDF delay annotation (IOPATH/INTERCONNECT) but not SDF TIMINGCHECK -- every TIMINGCHECK section in the SDF is dropped, so $setup/$hold/$width checks run against the cell library's own placeholder timing, not the characterised limits in the SDF"
+        },
+        "zero_delay_alias_port_interconnect": {
+          "count": 4,
+          "reason": "Icarus Verilog cannot insert an intermodpath onto a top-level port bit the gate-level netlist drives through a Verilog 'assign' alias (the shape a P&R backend produces for a constant/tie-cell-driven output: 'assign uio_oe[0] = net0;'), so every INTERCONNECT entry with such a destination fails with 'Could not find intermodpath!'. Entries whose every min:typ:max delay value is zero model no delay at any corner, so they are removed before annotation and counted here instead of failing the run -- a non-zero-delay entry on the same destination is left in place and still fails loudly"
+        },
+        "zero_delay_bus_port_source_interconnect": {
+          "count": 10,
+          "reason": "Icarus Verilog can fail to insert an intermodpath for an INTERCONNECT entry whose source is a bit-selected top-level input port -- such an entry fails with 'Could not find intermodpath!'. Entries whose every min:typ:max delay value is zero model no delay at any corner, so they are removed before annotation and counted here instead of failing the run -- a non-zero-delay entry on the same source is left in place and still fails loudly"
+        },
+        "zero_delay_internal_bus_net_interconnect": {
+          "count": 14,
+          "reason": "Icarus Verilog fails to insert an intermodpath for EVERY INTERCONNECT entry that runs across a bit-select of an internal wire -- both endpoints are ordinary instance pins, and the entry's text is byte-identical to an entry on a scalar net that annotates cleanly, so the decision is made from the netlist the run already compiles (measured live on Icarus 13.0, issue #6075: 0-of-N entries applied at any fanout, unlike a top-level port bit's last-declared-survivor rule). Entries whose every min:typ:max delay value is zero model no delay at any corner, so they are removed before annotation and counted here instead of failing the run -- a non-zero-delay entry on the same net is left in place and still fails loudly"
+        }
+      },
+      "timescale": "1ns",
+      "time_unit": "1ns"
+    },
+    "sources": [
+      {
+        "path": null,
+        "scope": "external",
+        "sha256": "7d4b1441d06b0f2b9662befa675a0484d77149e04eb42a5f1fa2d4cfded7b2ce"
+      },
+      {
+        "path": null,
+        "scope": "external",
+        "sha256": "4a183a476baef9abb68d82808d24d8f2907ed7b6cdebff8d03002f45b12e7833"
+      },
+      {
+        "path": "flow/build/utmi-top-postlayout/usb_utmi_top.asbuilt.v",
+        "scope": "repo",
+        "sha256": "ccc93ba135a4f9c7f28c532908f05db52e55b529621bde777a797c3300151a8c"
+      }
+    ]
+  },
+  "provenance": {
+    "klt_version": "0.10.0",
+    "klt_git_commit": "9152898a2cde84ba0ec2d95b1053ba3274053108",
+    "klt_reinstall_spec": "klayout-tools==0.10.0",
+    "klayout_version": "0.30.14",
+    "pdk": null,
+    "deck": null,
+    "input": {
+      "role": "source",
+      "content_hash": "sha256:4a2b7dc25a52932c9ed57675684fa4bcc27ae6cb52b59b55ae0e1fccf481c50f"
+    },
+    "request_sha256": "861340df8e20c10afc3bc3e7140c9804daf6096717cdc71a891f96cd630038c0",
+    "sdf_sha256": "a8b0b5e56b8a1f3a641d3ddc82b20fba95dce41e4c69427526ce983aceb7261d"
+  }
+}

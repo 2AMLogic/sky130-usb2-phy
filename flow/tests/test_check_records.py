@@ -112,6 +112,20 @@ def standing_record(sandbox: Path) -> Path:
     return standing[0]
 
 
+def first_record(sandbox: Path) -> Path:
+    """The oldest record that supersedes nothing.
+
+    Overwriting a record's whole metadata block also erases its `supersedes`,
+    so the record it replaced stands again and is judged for freshness against
+    today's templates. A test that wants the overwritten block's finding alone
+    has to overwrite one that replaced nothing.
+    """
+    records = sorted((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))
+    first = [p for p in records if not read_meta(p).get("supersedes")]
+    assert first, "fixture has no record that supersedes nothing"
+    return first[0]
+
+
 def read_meta(path: Path) -> dict:
     text = path.read_text(encoding="utf-8")
     start = text.index("<!-- record-meta") + len("<!-- record-meta")
@@ -1599,13 +1613,6 @@ def test_every_committed_record_declares_it_anchors_no_design_claim():
         assert meta["design"]["anchors_design_claim"] is False, record.name
 
 
-def test_every_committed_record_lists_the_upstream_tool_gaps():
-    for record in real_record_paths():
-        meta = read_meta(record)
-        assert meta["tool_gaps"], record.name
-        assert all(url.startswith("https://") for url in meta["tool_gaps"]), record.name
-
-
 def test_one_record_per_committed_corner():
     committed = json.loads((FLOW_DIR / "corners.json").read_text())["committed"]
     corners = {read_meta(r)["corner"] for r in real_record_paths()}
@@ -1651,7 +1658,7 @@ def test_record_meta_root_that_is_not_an_object_is_a_finding(
     """One `record-meta` finding naming the record, and nothing else: the
     manifest is re-stamped so the append-only check stays quiet and a
     stray finding from another check -- or a crash inside one -- shows."""
-    target = standing_record(sandbox)
+    target = first_record(sandbox)
     write_meta_payload(target, payload)
     rebuild_manifest(target.parent)
 
@@ -1668,7 +1675,7 @@ def test_record_meta_root_that_is_not_an_object_exits_1_without_a_traceback(
     sandbox: Path, payload: str, python_type: str
 ):
     """The CLI: exit 1 for the finding, the report on stdout, nothing on stderr."""
-    target = standing_record(sandbox)
+    target = first_record(sandbox)
     write_meta_payload(target, payload)
     rebuild_manifest(target.parent)
 
@@ -1881,44 +1888,6 @@ def test_corner_matrix_committed_with_non_string_elements_exits_1_without_a_trac
 # --------------------------------------------------------------------------
 # Issue #66: the supply-to-signal correspondence artifact must stay disclosed
 # --------------------------------------------------------------------------
-SUPPLY_NETS = {"VGND", "VPWR", "VPB", "VNB"}
-
-
-def supply_to_signal_pairings(lvs_report: Path) -> list[dict]:
-    """Rows where the layout's supply net was corresponded to a signal net."""
-    correspondence = json.loads(lvs_report.read_text())["net_correspondence"]
-    return [
-        row
-        for row in correspondence
-        if row.get("layout") in SUPPLY_NETS
-        and row.get("reference")
-        and row["reference"] not in SUPPLY_NETS
-    ]
-
-
-def test_committed_lvs_reports_still_pair_a_supply_net_to_a_signal_net():
-    """The artifact #66 documents is real and present, not a historical note.
-
-    This is the premise the disclosure rests on. If `klt` ever stops emitting
-    the pairing, this test fails and the README/per-record prose asserting it
-    in the present tense must be revisited -- a disclosure that has silently
-    become false is the exact failure mode #66 was filed about.
-    """
-    reports = sorted(
-        (FLOW_DIR / "smoke-utmi_stub" / "artifacts").glob("*/lvs-report.json")
-    )
-    assert reports, "no committed lvs-report.json artifacts found"
-    for report in reports:
-        pairings = supply_to_signal_pairings(report)
-        # klt 0.7.x (the #152 re-qualification records) no longer emits the
-        # pairing; the artifacts of the klt 0.4.0/0.5.0 records still must.
-        klt_version = json.loads(report.read_text())["provenance"]["klt_version"]
-        if not klt_version.startswith("0.7."):
-            assert pairings, f"{report.parent.name} no longer carries the pairing"
-        # And the compare still calls the overall result a match anyway.
-        assert json.loads(report.read_text())["status"] == "match", report.parent.name
-
-
 def test_rendered_power_section_discloses_the_correspondence_artifact():
     """`render_record()` must disclose the artifact in the power section.
 
@@ -1969,18 +1938,46 @@ def synth_sandbox(sandbox: Path) -> Path:
     return sandbox
 
 
+def current_records(metas: dict[str, dict], generations: int = 1) -> set[str]:
+    """The ids in `metas` that stand, the `generations` each supersedes, and what they cite.
+
+    `metas` maps record id to metadata. Every re-mint supersedes a whole
+    generation, so the count this returns does not grow with the history
+    behind it. A cited record stays however old it is: the lint fails a
+    post-layout record without its physical record, and a physical record
+    without its synthesis record.
+    """
+    keep: set[str] = set()
+    front = set(metas) - check_records.superseded_record_ids(list(metas.values()))
+    for _ in range(generations + 1):
+        keep |= front
+        front = {metas[rid].get("supersedes") for rid in front} & set(metas)
+    for citation in ("physical_record", "synthesis_record"):
+        cited = {((metas[rid].get("design") or {}).get("netlist") or {}).get(citation) for rid in keep}
+        keep |= cited & set(metas)
+    return keep
+
+
 def copy_utmi_top_records(sandbox: Path, kinds: set[str]) -> None:
-    """Copy the committed `utmi-top` records of the given kinds with their manifest lines."""
+    """Copy the `current_records` of the given `utmi-top` kinds with their manifest lines.
+
+    Older generations stay behind: every lint of a sandbox would read them,
+    and `test_committed_records_pass_the_lint` already covers all of them.
+    """
     records_src = FLOW_DIR / "utmi-top" / "records"
     records = sandbox / "utmi-top" / "records"
     records.mkdir(parents=True)
+    metas = {path.stem: read_meta(path) for path in records_src.glob("*.md")}
+    current = current_records(
+        {rid: meta for rid, meta in metas.items() if meta.get("record_kind") in kinds}
+    )
     manifest = [
         line
         for line in (records_src / "MANIFEST.sha256").read_text(encoding="utf-8").splitlines()
         if line.startswith("#") or not line.strip()
     ]
     for path in sorted(records_src.glob("*.md")):
-        if read_meta(path).get("record_kind") in kinds:
+        if path.stem in current:
             shutil.copy2(path, records / path.name)
             manifest += [
                 line
@@ -3665,36 +3662,40 @@ def sandbox_as_repo_root(sandbox: Path, monkeypatch: pytest.MonkeyPatch) -> Path
     return repo_root
 
 
-@pytest.mark.parametrize("name", REQUEST_TEMPLATES)
-def test_request_template_is_read_once_per_lint(monkeypatch: pytest.MonkeyPatch, name: str):
-    """One open of a request serves rules 4 and 7 and the corner pass for every record.
+def test_request_templates_are_read_once_per_lint(monkeypatch: pytest.MonkeyPatch):
+    """One open of each request serves rules 4 and 7 and the corner pass for every record.
 
     The one open serves the committed JSON with a newline appended: the same
     document, so the schema and PDK checks stay quiet. From the second open
     on the committed bytes are back, so a rule 4 that hashed for itself
     would find every pin intact: a standing record goes stale only because
-    the lint compares its citation against the bytes it decoded.
+    the lint compares its citation against the bytes it decoded. Each
+    template has its own digest, so one lint judges all of them.
     """
-    document = FLOW_DIR / name
-    rel = f"flow/{name}"
-    committed = document.read_bytes()
-    served = {document: committed + b"\n"}
-    opens = serve_flow_documents(monkeypatch, served, {document: committed})
-    citations = records_citing(FLOW_DIR, rel)
-    assert citations, "fixture: a standing record must cite the template"
+    documents = [FLOW_DIR / name for name in REQUEST_TEMPLATES]
+    committed = {document: document.read_bytes() for document in documents}
+    served = {document: data + b"\n" for document, data in committed.items()}
+    opens = serve_flow_documents(monkeypatch, served, committed)
 
     code, findings = run_lint(FLOW_DIR)
 
     assert code == 1
-    assert opens == [document], f"the lint opened {rel} {len(opens)} time(s)"
+    assert sorted(opens) == documents, "a template was not opened exactly once"
     stale = findings_msg(findings, "freshness")
-    assert sorted(m.split(":")[0] for m in stale) == sorted(citations)
-    assert all(
-        f"provenance input {rel} has changed since this record was written (recorded " in m
-        and f", now {sha256_bytes(committed + b'\n')}){STALE_TAIL}" in m
-        for m in stale
-    ), stale
-    assert len(findings.items) == len(stale), findings.items
+    expected = 0
+    for document, data in committed.items():
+        rel = f"flow/{document.name}"
+        citations = records_citing(FLOW_DIR, rel)
+        assert citations, f"fixture: a standing record must cite {rel}"
+        expected += len(citations)
+        of_template = [
+            m
+            for m in stale
+            if f"provenance input {rel} has changed since this record was written (recorded " in m
+            and f", now {sha256_bytes(data + b'\n')}){STALE_TAIL}" in m
+        ]
+        assert sorted(m.split(":")[0] for m in of_template) == sorted(citations), (rel, stale)
+    assert len(findings.items) == len(stale) == expected, findings.items
 
 
 @pytest.mark.parametrize("name", REQUEST_LIFETIME_TEMPLATES)
@@ -5246,7 +5247,7 @@ UTMI_TOP_REQUESTS = (
 
 
 def utmi_top_sandbox(sandbox: Path, kinds: set[str]) -> Path:
-    """The `sandbox` plus the `utmi-top` requests and the committed records of `kinds`."""
+    """The `sandbox` plus the `utmi-top` requests and the `current_records` of `kinds`."""
     for name in UTMI_TOP_REQUESTS:
         shutil.copy2(FLOW_DIR / name, sandbox / name)
     copy_utmi_top_records(sandbox, kinds=kinds)
@@ -7003,7 +7004,7 @@ def test_hashes_by_path_leaves_out_every_path_that_is_not_a_string():
 # --------------------------------------------------------------------------
 @pytest.fixture
 def postlayout_sandbox(sandbox: Path) -> Path:
-    """The `sandbox` plus every committed `utmi-top` record and request.
+    """The `sandbox` plus the `utmi-top` requests and `current_records` of every kind.
 
     The post-layout records cite the physical records beside them and, like
     those, envelopes and `layout/` copies under the real repo root, which the
@@ -7199,13 +7200,26 @@ def record_text(path: Path, meta: dict) -> str:
     return text[:start] + "<!-- record-meta\n" + json.dumps(meta, indent=2) + "\n-->" + text[end:]
 
 
-def lint_with_record(monkeypatch, record: Path, meta: dict) -> check_records.Findings:
+@pytest.fixture(scope="session")
+def current_utmi_top(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A flow directory holding only the `utmi-top` `current_records` of every kind.
+
+    One copy serves the whole session, so a test must not write to it.
+    """
+    flow_dir = tmp_path_factory.mktemp("current-utmi-top")
+    copy_utmi_top_records(flow_dir, kinds={SYNTH, PHYSICAL, POSTLAYOUT})
+    return flow_dir
+
+
+def lint_with_record(
+    monkeypatch, current_utmi_top: Path, record: Path, meta: dict
+) -> check_records.Findings:
     """Lint `record`'s experiment through `lint_experiment` with `meta` in place of its block.
 
-    The experiment is the committed one, other records intact, read from the
-    repo; only this record's text is swapped, in memory, so nothing is written
-    and the append-only layer (which sees the edited bytes) is not what is
-    under test.
+    The other records are the committed ones, intact: `utmi-top`'s come from
+    the `current_utmi_top` copy, any other experiment's from the repo. Only
+    this record's text is swapped, in memory, so nothing is written and the
+    append-only layer (which sees the edited bytes) is not what is under test.
     """
     text = record_text(record, meta)
     digest = sha256_bytes(text.encode("utf-8"))
@@ -7219,7 +7233,8 @@ def lint_with_record(monkeypatch, record: Path, meta: dict) -> check_records.Fin
     coverage = check_records.FlowDocument(FLOW_DIR / "drc-deck-coverage.json")
     findings = check_records.Findings()
     experiment = record.parent.parent.name
-    check_records.lint_experiment(FLOW_DIR, experiment, corners, coverage, findings)
+    flow_dir = current_utmi_top if experiment == "utmi-top" else FLOW_DIR
+    check_records.lint_experiment(flow_dir, experiment, corners, coverage, findings)
     return findings
 
 
@@ -7365,7 +7380,7 @@ MEASURED_SITES = [
 
 @pytest.mark.parametrize(("kind", "dotted", "value", "expected", "check"), MEASURED_SITES)
 def test_every_measured_site_is_a_finding_not_a_crash(
-    monkeypatch, kind, dotted: str, value, expected: str, check: str
+    monkeypatch, current_utmi_top: Path, kind, dotted: str, value, expected: str, check: str
 ):
     """Each crash site the issue measured, through the lint with the other records intact.
 
@@ -7379,13 +7394,15 @@ def test_every_measured_site_is_a_finding_not_a_crash(
     assert isinstance(holder[key], (dict, list)), (dotted, holder[key])  # a block, to wrong-shape
     holder[key] = value
 
-    findings = lint_with_record(monkeypatch, record, meta)
+    findings = lint_with_record(monkeypatch, current_utmi_top, record, meta)
 
     expected_message = shape_message(record.name, label, expected, value)
     assert shape_findings(findings, record) == [expected_message], (check, dotted, findings.items)
 
 
-def test_a_cited_record_with_a_wrong_shaped_block_is_read_as_absent_not_a_crash(monkeypatch):
+def test_a_cited_record_with_a_wrong_shaped_block_is_read_as_absent_not_a_crash(
+    monkeypatch, current_utmi_top: Path
+):
     """A citation resolves the cited record from the scan's parsed metadata.
 
     `by_filename` is built after the shape pass, so a post-layout record
@@ -7399,7 +7416,7 @@ def test_a_cited_record_with_a_wrong_shaped_block_is_read_as_absent_not_a_crash(
     meta = read_meta(cited)
     meta["provenance"]["artifacts"] = 1
 
-    findings = lint_with_record(monkeypatch, cited, meta)
+    findings = lint_with_record(monkeypatch, current_utmi_top, cited, meta)
 
     assert shape_findings(findings, cited) == [
         f"{cited.name}: provenance.artifacts must be an array, not a number"

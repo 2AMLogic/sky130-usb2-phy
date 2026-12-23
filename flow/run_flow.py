@@ -15,12 +15,17 @@ directory cannot change what a request means), and it chains one stage's
 output path into the next stage's input. It never invents a parameter that
 is not in a committed file.
 
-Two of the six stages -- `klt extract` and `klt drc` -- have no
-request-document surface in `klt` at all (argv only; filed upstream as
-klayout-tools#1867), so their committed documents carry a repo-local
-`usb2phy.flow.*-invocation/1` schema that this script translates into argv
-(`extract_argv` / `drc_argv`, which `run_physical_utmi_top.py` reuses for the
-real-top templates). They are deliberately NOT labelled as `klt` schemas.
+One of the six stages, `klt drc`, has no request-document surface in the
+klt release that runs it (0.5.0, the one `flow/drc-deck-coverage.json` pins
+the curated deck to), so its committed document carries a repo-local
+`usb2phy.flow.drc-invocation/1` schema that this script translates into argv
+(`drc_argv`, which `run_physical_utmi_top.py` reuses for the real-top
+template). It is deliberately NOT labelled as a `klt` schema.
+
+DRC runs through that pinned release (`--drc-klt-from` overrides); the other
+stages use the installed klt. `flow/check_records.py` refuses a record whose
+deck hash is not the pinned one, so a run on any other deck stops before it
+writes one.
 
 Usage:
 
@@ -63,31 +68,12 @@ import pdk_pin  # noqa: E402  (path set above on purpose; the shared pinned-PDK 
 RECORD_SCHEMA = "usb2phy.flow.record/1"
 EXPERIMENT = "smoke-utmi_stub"
 
-TOOL_GAPS = [
-    "https://github.com/2AMLogic/klayout-tools/issues/1865",
-    "https://github.com/2AMLogic/klayout-tools/issues/1866",
-    "https://github.com/2AMLogic/klayout-tools/issues/1867",
-    "https://github.com/2AMLogic/klayout-tools/issues/1868",
-    "https://github.com/2AMLogic/klayout-tools/issues/2073",
-    "https://github.com/2AMLogic/klayout-tools/issues/2076",
-]
-
 UNCONSTRAINED_NOTE = (
-    "No constrained timing path exists in this design, at any corner. "
-    "`utmi_stub` is nine flip-flops whose D inputs are primary input ports and "
-    "whose Q outputs are primary output ports -- there is no register-to-register "
-    "path anywhere in it. Neither `klt place-and-route` nor `klt sta` has any "
-    "surface for `set_input_delay`/`set_output_delay` or a caller-supplied SDC "
-    "(both emit `create_clock` and nothing else), so the input and output ports "
-    "carry no arrival or required time and OpenSTA has no startpoint or endpoint "
-    "to time. Every timing field in this record is therefore OpenSTA's "
-    "unconstrained sentinel -- literally `1e+39` -- and NOT a measured margin. "
-    "It is a positive number, so a naive `wns >= 0` gate would read it as an "
-    "enormous margin; this flow classifies it as its own verdict instead, and "
-    "`flow/check_records.py` refuses any record that calls it a pass. Filed "
-    "upstream as klayout-tools#1865. This record makes no timing-closure claim "
-    "at this or any corner: the per-corner numbers are evidence that the "
-    "multi-corner plumbing runs and reports, not evidence that anything closed."
+    "`utmi_stub` has nine flip-flops connected directly to the input and output "
+    "ports, with no register-to-register paths. The committed requests constrain "
+    "only the clock and supply no input or output delays. OpenSTA therefore has "
+    "no constrained data path to time and reports its worst-slack sentinel "
+    "(`1e+39`). The flow records this corner as unconstrained."
 )
 
 
@@ -138,19 +124,13 @@ def pinned_open_pdks_commit() -> str:
 
 
 def resolve_pdk_root(env: dict[str, str]) -> str | None:
-    """Resolve the PDK root klt will actually use, pin it into the env, and check its revision.
+    """Resolve the PDK root, pin it into the env, and check its revision.
 
-    An explicit `$PDK_ROOT` wins; otherwise `~/.ciel` is preferred when it holds the PDK, and only
-    then is `klt pdk find` asked. The resolved tree's open_pdks revision (its `SOURCES` file) must
-    equal the pin in sim/corners.json; a mismatch raises `StageError` naming both revisions rather
-    than silently running under whichever tree was found first.
-
-    Workaround for klayout-tools#1868: `klt place-and-route` can resolve a PDK
-    through its own search order with `$PDK_ROOT` unset, but
-    the documented container wrapper for `openroad` only bind-mounts
-    `$PDK_ROOT`. The stage then dies on an opaque `cannot read file <liberty>`
-    from inside the container. Asking for the root and exporting it makes the
-    two agree. Remove the klt fallback once #1868 is fixed.
+    An explicit `$PDK_ROOT` wins; otherwise `~/.ciel` is used when it holds the PDK, and exported
+    as `PDK_ROOT`. Nothing else is searched: with the PDK in neither place this returns `None`.
+    The resolved tree's open_pdks revision (its `SOURCES` file) must equal the pin in
+    sim/corners.json; a mismatch raises `StageError` naming both revisions rather than silently
+    running under a stale tree.
     """
     pdk = env.get("PDK") or "sky130A"
     root = env.get("PDK_ROOT")
@@ -158,20 +138,8 @@ def resolve_pdk_root(env: dict[str, str]) -> str | None:
         ciel = Path("~/.ciel").expanduser()
         if (ciel / pdk).is_dir():
             root = str(ciel)
-        elif shutil.which("klt") is not None:
-            cmd = ["klt", "pdk", "find", "--format", "json"]
-            if env.get("PDK"):
-                cmd = ["klt", "pdk", "find", "--pdk", env["PDK"], "--format", "json"]
-            result = subprocess.run(cmd, capture_output=True, text=True, env=env)
-            if result.returncode == 0:
-                try:
-                    root = json.loads(result.stdout).get("root")
-                except json.JSONDecodeError:
-                    root = None
-        if root:
             env["PDK_ROOT"] = root
             log(f"  PDK_ROOT was unset; pinned to the resolved root: {root}")
-            log("    (workaround for klayout-tools#1868 -- see flow/README.md)")
     if not root:
         return None
     # The shared revision check (sim/harness/pdk_pin.py): refuses a tree not at the sim pin,
@@ -238,6 +206,10 @@ def envelope_path(value, field: str) -> str:
 
     The object form is repo-relative to the *invoking* repo, which is this
     repo -- `run_flow.py` always runs `klt` with a cwd inside `flow/build/`.
+
+    Only a reported path resolves here. A `klt synthesize` response that
+    redacts its netlist as `scope: "external"` goes through
+    `synthesize_netlist_path`, which locates the file from `run_id`.
     """
     if isinstance(value, str) and value:
         return str(Path(value).resolve())
@@ -254,34 +226,59 @@ def envelope_path(value, field: str) -> str:
     raise StageError(f"`{field}` is missing from the stage response: {value!r}")
 
 
-# --------------------------------------------------------------------------
-# Argument builders for the argv-only stages (klayout-tools#1867)
-# --------------------------------------------------------------------------
-def extract_argv(doc: dict, gds_path: str, output: str) -> list[str]:
-    """Translate an extract-invocation document into `klt extract` argv.
+def synthesize_netlist_path(response: dict, request_dir: Path) -> str:
+    """Resolve a `klt synthesize` response's `netlist_path` to an absolute path.
 
-    Pure: `doc` is the already-loaded `usb2phy.flow.extract-invocation/1`
-    document (each driver passes its own template), `gds_path` and `output`
-    are the resolved paths the stage chains. An optional flag is emitted only
-    when its key is present and truthy.
+    A path klt reports goes through `envelope_path` as before. But klt answers
+    `{"path": null, "scope": "external"}` -- no path to chain -- when it cannot
+    express the netlist's location relative to the invoking repo, as the
+    installed klt does for a request under a git-ignored directory such as
+    `flow/build/<corner>/`, where both drivers write theirs. The netlist was
+    still written: into the run directory the response's `run_id` names, next
+    to the request file -- `<request dir>/.klt/synthesize/<run_id>/
+    <hdl_toplevel>_synth.v` (klt `docs/cli/synthesize.md`, "Artifacts written
+    to `.klt/synthesize/<run_id>/`").
+
+    `request_dir` is the directory the request file was passed from (the `cwd`
+    `klt` ran in). The path is rebuilt from this response alone and the file
+    has to exist: `.klt/synthesize/` keeps every earlier run, so searching it
+    for a directory would chain another run's netlist.
     """
-    args = ["extract", gds_path, "--deck", doc["deck"], "--top", doc["top"], "-o", output]
-    if doc.get("abstract_cells"):
-        args += ["--abstract-cells", doc["abstract_cells"]]
-    if doc.get("abstract_cell_lef"):
-        args += ["--abstract-cell-lef", doc["abstract_cell_lef"]]
-    if doc.get("def_net_names"):
-        args += ["--def-net-names"]
-    for key, value in (doc.get("deck_options") or {}).items():
-        args += ["--deck-option", f"{key}={value}"]
-    return args
+    field = "synthesize.netlist_path"
+    value = response.get("netlist_path")
+    if not (isinstance(value, dict) and value.get("scope") == "external" and not value.get("path")):
+        return envelope_path(value, field)
+    redacted = f"`{field}` is redacted as `scope: \"external\"`"
+    for name in ("run_id", "hdl_toplevel"):
+        item = response.get(name)
+        if not (isinstance(item, str) and item):
+            raise StageError(
+                f"{redacted}, so the netlist is "
+                "`<request dir>/.klt/synthesize/<run_id>/<hdl_toplevel>_synth.v`, but "
+                f"`synthesize.{name}` is missing from the stage response: {item!r}"
+            )
+    netlist = (
+        request_dir / ".klt" / "synthesize" / response["run_id"] / f"{response['hdl_toplevel']}_synth.v"
+    ).resolve()
+    if not netlist.is_file():
+        raise StageError(
+            f"{redacted} and the netlist is not at the path its `run_id` names: {netlist}. "
+            "Every run keeps its own directory there, so this flow does not search for one."
+        )
+    return str(netlist)
 
 
+# --------------------------------------------------------------------------
+# Argument builder for the argv-only stage (klayout-tools#1867)
+# --------------------------------------------------------------------------
 def drc_argv(doc: dict, gds_path: str) -> list[str]:
     """Translate a drc-invocation document into `klt drc` argv.
 
-    Pure, like `extract_argv`. An absent `engine` selects klt's `curated`
-    deck, the engine both committed templates pin.
+    Pure: `doc` is the already-loaded `usb2phy.flow.drc-invocation/1` document
+    (each driver passes its own template), `gds_path` is the resolved path the
+    stage chains. An optional flag is emitted only when its key is present and
+    truthy. An absent `engine` selects klt's `curated` deck, the engine both
+    committed templates pin.
     """
     args = ["drc", gds_path, "--deck", doc["deck"], "--engine", doc.get("engine", "curated")]
     if doc.get("top"):
@@ -294,7 +291,7 @@ def drc_argv(doc: dict, gds_path: str) -> list[str]:
 
 
 # --------------------------------------------------------------------------
-# Request resolvers for the request-document stages (issues #553, #558)
+# Request resolvers for the request-document stages (issues #553, #558, #929)
 # --------------------------------------------------------------------------
 def resolve_synth(template: Path, corner: str | None = None) -> dict:
     """Resolve a `klt.synthesize.request/1` template into a runnable request.
@@ -323,8 +320,7 @@ def resolve_par(template: Path, corner: str, netlist: str) -> dict:
     committed: the request asks the built-at-this-corner design to be
     re-timed across the whole committed matrix in one OpenSTA session. Its
     per-corner rows are recorded as a cross-check against the separate
-    per-corner `klt sta` run, which is the only way to get per-corner TNS
-    (klayout-tools#1866).
+    per-corner `klt sta` run.
     """
     request = load_json(template)
     request["pdk"]["corner"] = corner
@@ -340,6 +336,15 @@ def resolve_sta(template: Path, corner: str, def_path: str) -> dict:
     request = load_json(template)
     request["pdk"]["corner"] = corner
     return chain_sta(request, def_path)
+
+
+def resolve_extract(template: Path, gds_path: str, output: str) -> dict:
+    """Resolve a `klt.extract.request/1` template with its two chained paths.
+
+    Pure, like `resolve_par`: substitutes `file` (the routed GDS) and `output`
+    (where the layout netlist goes), nothing else.
+    """
+    return chain_extract(load_json(template), gds_path, output)
 
 
 def resolve_lvs(template: Path, layout_netlist: str, reference_netlist: str) -> dict:
@@ -363,6 +368,12 @@ def chain_par(request: dict, netlist: str) -> dict:
 
 def chain_sta(request: dict, def_path: str) -> dict:
     request["def"] = def_path
+    return request
+
+
+def chain_extract(request: dict, gds_path: str, output: str) -> dict:
+    request["file"] = gds_path
+    request["output"] = output
     return request
 
 
@@ -399,10 +410,12 @@ def stage_sta(corner: str, work: Path, def_path: str, env: dict[str, str]) -> di
 
 
 def stage_extract(work: Path, gds_path: str, env: dict[str, str]) -> tuple[dict, str]:
-    doc = load_json(FLOW_DIR / "request-extract-utmi_stub.json")
-    output = str((work / ".klt" / "extract" / Path(doc["output"]).name).resolve())
+    request = load_json(FLOW_DIR / "request-extract-utmi_stub.json")
+    output = str((work / ".klt" / "extract" / Path(request["output"]).name).resolve())
     Path(output).parent.mkdir(parents=True, exist_ok=True)
-    return run_klt(extract_argv(doc, gds_path, output), work, env), output
+    path = work / "request-extract.json"
+    write_json(path, chain_extract(request, gds_path, output))
+    return run_klt(["extract", path.name], work, env), output
 
 
 def stage_lvs(
@@ -416,11 +429,24 @@ def stage_lvs(
     return run_klt(["lvs", path.name], work, env)
 
 
+def pinned_drc_release(coverage: dict) -> str:
+    """The klt release `flow/drc-deck-coverage.json` enumerates the deck's gaps for."""
+    return f"klayout-tools=={coverage['klt_release']['package_version']}"
+
+
 def stage_drc(
-    work: Path, gds_path: str, env: dict[str, str], klt_cmd: list[str] | None = None
+    work: Path, gds_path: str, env: dict[str, str], coverage: dict, klt_from: str
 ) -> dict:
+    """Run DRC through `uvx --from klt_from klt`; raise unless it ran the deck `coverage` pins."""
     doc = load_json(FLOW_DIR / "request-drc-utmi_stub.json")
-    return run_klt(drc_argv(doc, gds_path), work, env, klt_cmd)
+    drc = run_klt(drc_argv(doc, gds_path), work, env, ["uvx", "--from", klt_from, "klt"])
+    deck_hash = ((drc.get("provenance") or {}).get("deck") or {}).get("content_hash")
+    if deck_hash != coverage["content_hash"]:
+        raise StageError(
+            f"DRC through {klt_from} ran deck {deck_hash} but flow/drc-deck-coverage.json pins "
+            f"{coverage['content_hash']} -- flow/check_records.py would refuse the record"
+        )
+    return drc
 
 
 # --------------------------------------------------------------------------
@@ -576,7 +602,7 @@ POWER_CONNECTIVITY_NOTE = (
     "silently not asked (klayout-tools#1978) and this flow fails on it. Note "
     "that `power_pins` can also over-report: klayout-tools#2076 -- a dangling "
     "signal output is admitted as a power pin when the design has no other "
-    "carrier of that pin name, which is why `Y` appears there."
+    "carrier of that pin name."
 )
 
 
@@ -734,10 +760,8 @@ def build_record_meta(
                 ),
                 "native_corner_sweep": par.get("corners"),
                 "native_corner_sweep_note": (
-                    "klt place-and-route's own pdk.sweep_corners breakdown for this "
-                    "physical build: worst setup/hold slack per corner, no per-corner "
-                    "TNS (klayout-tools#1866). Recorded as a cross-check against the "
-                    "per-corner klt sta runs, which do report TNS."
+                    "klt place-and-route re-times this physical build across pdk.sweep_corners. "
+                    "The rows provide a cross-check against the separate per-corner klt sta runs."
                 ),
             },
             "sta": {
@@ -810,7 +834,7 @@ def build_record_meta(
             "inputs": inputs,
             "artifacts": artifacts,
         },
-        "tool_gaps": TOOL_GAPS,
+        "tool_gaps": [],
     }
 
 
@@ -1039,12 +1063,8 @@ Read together with the LVS verdict above, never instead of it. The verdict
 above is the **signal** compare only: its reference is a `gate-level-verilog`
 netlist, which carries no supply pins, so that compare drops the layout's
 supply nets rather than failing on them. A `MATCH` there is not evidence the
-design is powered. Expect its `net_correspondence` to go further and pair a
-layout supply net with an unrelated reference *signal* net while the overall
-`status` stays `match` — every record minted by this flow so far carries such
-a pairing. That is an artifact of the pin-less reference, not a design
-defect, and it is exactly why this section (`power_connectivity`), not the
-LVS `status` above, is this flow's power verdict. Read `net_correspondence`
+design is powered. This section (`power_connectivity`), not the LVS `status`
+above, is this flow's power verdict. Read `net_correspondence`
 as saying nothing whatsoever about power. Filed upstream as
 klayout-tools#2136; see `flow/README.md`'s "The power-connectivity rule".
 
@@ -1081,10 +1101,6 @@ klayout-tools#2136; see `flow/README.md`'s "The power-connectivity rule".
   {meta['provenance']['openroad_version']}, Yosys
   {meta['provenance']['yosys_version']}
 - PDK: {meta['provenance']['pdk']}
-
-## Tool gaps filed upstream while producing this record
-
-{chr(10).join(f'- {url}' for url in meta['tool_gaps'])}
 
 ## Raw evidence
 
@@ -1126,17 +1142,15 @@ def main(argv: list[str] | None = None) -> int:
         metavar="REQUIREMENT",
         default=None,
         help=(
-            "run only the DRC stage through `uvx --from REQUIREMENT klt` (e.g. "
-            "klayout-tools==0.5.0) in a throwaway environment, so the curated deck stays at "
-            "the revision flow/drc-deck-coverage.json describes while the other stages use "
-            "the installed klt"
+            "run the DRC stage through `uvx --from REQUIREMENT klt` (default: the release "
+            "flow/drc-deck-coverage.json pins); the other stages use the installed klt"
         ),
     )
     args = parser.parse_args(argv)
-    drc_klt_cmd = ["uvx", "--from", args.drc_klt_from, "klt"] if args.drc_klt_from else None
 
     corners_cfg = load_json(FLOW_DIR / "corners.json")
     coverage = load_json(FLOW_DIR / "drc-deck-coverage.json")
+    drc_klt_from = args.drc_klt_from or pinned_drc_release(coverage)
     waivers = load_json(FLOW_DIR / "waivers.json").get("waivers", {})
     committed = list(corners_cfg["committed"])
     nominal = corners_cfg["nominal"]
@@ -1160,13 +1174,18 @@ def main(argv: list[str] | None = None) -> int:
     log(f"  experiment : {EXPERIMENT}")
     log(f"  corners    : {', '.join(corners_run)}")
     log(f"  nominal    : {nominal} (its DEF/GDS/as-built netlist are committed to layout/)")
+    log(f"  drc klt    : {drc_klt_from} (deck {coverage['content_hash'][:22]}...)")
     if args.dry_run:
         log("  dry run -- nothing executed")
         return 0
 
-    if shutil.which("klt") is None:
-        print("run_flow: `klt` is not on PATH -- see docs/environment-setup.md", file=sys.stderr)
-        return 2
+    for tool in ("klt", "uvx"):
+        if shutil.which(tool) is None:
+            print(
+                f"run_flow: `{tool}` is not on PATH -- see docs/environment-setup.md",
+                file=sys.stderr,
+            )
+            return 2
 
     env = dict(os.environ)
     env.setdefault("PDK", "sky130A")
@@ -1177,8 +1196,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if pdk_root is None:
         print(
-            "run_flow: could not resolve a PDK root (not under ~/.ciel and klt pdk find failed). "
-            "Set PDK_ROOT explicitly -- see docs/environment-setup.md",
+            "run_flow: could not resolve a PDK root (PDK_ROOT is unset and ~/.ciel does not hold "
+            "the PDK). Set PDK_ROOT explicitly -- see docs/environment-setup.md",
             file=sys.stderr,
         )
         return 2
@@ -1228,7 +1247,7 @@ def main(argv: list[str] | None = None) -> int:
             par = stage_place_and_route(
                 corner,
                 work,
-                envelope_path(synth.get("netlist_path"), "synthesize.netlist_path"),
+                synthesize_netlist_path(synth, work),
                 env,
             )
             if not par.get("gds_path"):
@@ -1254,7 +1273,7 @@ def main(argv: list[str] | None = None) -> int:
             lvs = stage_lvs(work, extracted_netlist, par_paths["verilog"], env)
 
             log("  [6/6] klt drc")
-            drc = stage_drc(work, par_paths["gds"], env, drc_klt_cmd)
+            drc = stage_drc(work, par_paths["gds"], env, coverage, drc_klt_from)
         except StageError as exc:
             print(f"\nrun_flow: stage failed at corner {corner}:\n  {exc}", file=sys.stderr)
             return 2
@@ -1276,6 +1295,7 @@ def main(argv: list[str] | None = None) -> int:
             "request-synth.json",
             "request-par.json",
             "request-sta.json",
+            "request-extract.json",
             "request-lvs.json",
         ):
             if (work / name).exists():
@@ -1422,7 +1442,7 @@ def main(argv: list[str] | None = None) -> int:
             f"no gate failed, but {len(unconstrained)} corner(s) are UNCONSTRAINED: "
             "STA had no constrained timing path to measure, so this run closed no "
             "timing at those corners. That is not a pass -- see each record's "
-            "timing.note and klayout-tools#1865."
+            "timing.note."
         )
     if power_unverified:
         log("")

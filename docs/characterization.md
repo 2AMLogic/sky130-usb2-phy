@@ -189,6 +189,50 @@ separately. No spec row constrains wirelength and no verdict changed, so no
 movement issue is filed. The `utmi-top` gate-level FV failure predates this
 re-run and is unchanged.
 
+### 1.3 Digital flow records re-minted for the extraction request (#929)
+
+`klt extract` is now driven by a `klt.extract.request/1` document in place of
+a repo-local one translated into flags. The three committed request files are
+hashed inputs of the records, so the thirteen standing ones were re-minted:
+the stub and physical records at `bf0d553`, and the post-layout one at
+`4d49ed0`, which adds those records.
+
+| Experiment | Superseded | New | Scope |
+|---|---|---|---|
+| `smoke-utmi_stub` (6 corners) | `20261022-072118-57ba26c-<corner>`; at `tt_025C_1v80`, `20261022-072504-57ba26c-tt_025C_1v80` | `20261223-014129-bf0d553-<corner>` | synth, P&R, STA, extract, LVS, DRC |
+| `smoke-utmi_stub` (`tt_025C_1v80`) | `20261223-014129-bf0d553-tt_025C_1v80` | `20261223-014443-bf0d553-tt_025C_1v80` | the six stages + post-layout functional verification (2/2 pass) |
+| `utmi-top` physical (6 corners) | `20261222-180034-a1712fd-<corner>` | `20261223-015922-bf0d553-<corner>` | P&R, STA, extract, LVS, DRC, and ERC at `tt_025C_1v80` |
+| `utmi-top` post-layout | `20261222-180521-a1712fd-tt_025C_1v80` | `20261223-020406-4d49ed0-tt_025C_1v80` | parasitics, SDF, annotated FV (38/38 pass) |
+
+**No measured value moved.** Every verdict, count and margin equals the
+superseded record's. For `utmi-top` the GDS, routed DEF, as-built netlist,
+extracted netlist and SPEF are byte-identical to the files already committed;
+the SDF differs only in its date stamp.
+
+For the stub the non-DRC stages also moved from klt `0.7.1.dev2430` to the
+pinned `0.10.0`. Its GDS, DEF and as-built netlist are byte-identical, and
+`layout/utmi_stub.extracted.spice` gained seven comment lines that klt `0.10.0`
+writes with either form of input (`abstract-cell n-well body pin bound to the
+restored well conductor`). DRC stayed on klt `0.5.0` in both flows.
+
+### 1.4 Real-top records re-minted without the dead-metal rows (#940)
+
+`omit_dead_metal` is now set in the two `klt extract` requests of the real top
+(`flow/README.md`, "What the extraction requests set, and why"). The seven
+standing records hash those files, so they were re-minted: the physical ones
+at `9a990f9`, and the post-layout one at `82677ed`, which adds them.
+
+| Experiment | Superseded | New | Scope |
+|---|---|---|---|
+| `utmi-top` physical (6 corners) | `20261223-015922-bf0d553-<corner>` | `20261223-025601-9a990f9-<corner>` | P&R, STA, extract, LVS, DRC, and ERC at `tt_025C_1v80` |
+| `utmi-top` post-layout | `20261223-020406-4d49ed0-tt_025C_1v80` | `20261223-025929-82677ed-tt_025C_1v80` | parasitics, SDF, annotated FV (38/38 pass) |
+
+**No measured value moved.** Every verdict, count and margin equals the
+superseded record's. The GDS, routed DEF, as-built netlist, extracted netlist
+and SPEF are byte-identical to the files already committed; the SDF differs
+only in its date stamp. The extraction reports no longer list each dead-metal
+cluster. Their totals per layer are the superseded reports' totals.
+
 ## 2. `spec/usb2-phy.md` §6 — per-row evidence index
 
 Rows are cited by the handle in the `Row` column of §6's table, written

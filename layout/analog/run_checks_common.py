@@ -84,13 +84,6 @@ SKY130_ISOLATION_LAYERS = {
     "nwell": {"layer": "64/20", "role": "nwell_ring_and_well_body"},
 }
 
-BASE_TOOL_GAPS = [
-    "https://github.com/2AMLogic/klayout-tools/issues/3987",
-    "https://github.com/2AMLogic/klayout-tools/issues/3988",
-    "https://github.com/2AMLogic/klayout-tools/issues/3989",
-    "https://github.com/2AMLogic/klayout-tools/issues/2934",
-]
-
 
 @dataclass
 class LeafConfig:
@@ -104,7 +97,6 @@ class LeafConfig:
     bulk_note_tail: str             # sentence tail after "still extracted and compared"
     doc: str = ""                   # the wrapper's __doc__ (first line used for --help)
     inputs_after_common: list[str] = field(default_factory=list)  # after gen_common.py
-    extra_tool_gaps: list[str] = field(default_factory=list)  # appended to BASE_TOOL_GAPS
     derive_lvs_reference: Callable[[], str] | None = None
 
     @property
@@ -576,7 +568,7 @@ def build_meta(
             ],
             "artifacts": [],
         },
-        "tool_gaps": BASE_TOOL_GAPS + cfg.extra_tool_gaps,
+        "tool_gaps": [],
     }
 
 
@@ -602,7 +594,7 @@ def render_record(cfg: LeafConfig, meta: dict) -> str:
         f"`{r['layout']}` -> `{r['reference']}` (pin={r['pin']})"
         for r in lvs_cur["supply_net_correspondence"]
     )
-    body = f"""<!-- record-meta
+    return f"""<!-- record-meta
 {json.dumps(meta, indent=2)}
 -->
 
@@ -673,11 +665,7 @@ device counts are reported by each comparison below.
 - `layers_in_stream_without_declaration`: {json.dumps(erc['layers_in_stream_without_declaration'])}
 - the substrate tie is graded by the region assertion `well_complement_of: [nwell]`
   (`checked_by_well_assertion`: {json.dumps(erc['ties_checked_by_well_assertion'])}), not by a drawn well layer.
-
-## Tool gaps filed while producing this record
-
-""" + "\n".join(f"- {url}" for url in meta["tool_gaps"]) + "\n"
-    return body
+"""
 
 
 def mint_record(

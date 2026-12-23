@@ -94,13 +94,6 @@ CLOCK_NOTE = (
     "in this record is a timing claim for either domain."
 )
 
-TOOL_GAPS = [
-    # `klt synthesize` has one clock_period_ns for a two-clock design.
-    "https://github.com/2AMLogic/klayout-tools/issues/2883",
-    # `options.defines` with a null value fails in released klt 0.7.0.
-    "https://github.com/2AMLogic/klayout-tools/issues/2884",
-]
-
 STAGES_NOT_RUN_REASON = (
     "Out of scope for this record: issue #104 is synthesis only. Place and route, "
     "timing, extraction, LVS and DRC for the real top are the follow-on issue #105; "
@@ -161,7 +154,7 @@ def synth_once(tag: str, env: dict[str, str]) -> tuple[dict, Path, Path]:
     req_path = work / "request-synth.json"
     run_flow.write_json(req_path, request)
     envelope = run_flow.run_klt(["synthesize", req_path.name], work, env)
-    netlist = Path(run_flow.envelope_path(envelope.get("netlist_path"), "synthesize.netlist_path"))
+    netlist = Path(run_flow.synthesize_netlist_path(envelope, work))
     return envelope, netlist, req_path
 
 
@@ -520,7 +513,7 @@ def main(argv: list[str] | None = None) -> int:
             "inputs": inputs,
             "artifacts": artifacts,
         },
-        "tool_gaps": TOOL_GAPS,
+        "tool_gaps": [],
     }
 
     record_path = records_dir / f"{record_id}.md"

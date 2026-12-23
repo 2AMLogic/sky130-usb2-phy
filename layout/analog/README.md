@@ -184,20 +184,6 @@ means re-running that search, not hand-placing it.
 
 ## Curated LVS by leaf
 
-The records use the producer from the initial probe, klt
-`0.9.2.dev111+g978f7464fae1`. Its curated DRC lists 54 unmodelled rules.
-The preceding records from `0.9.3.dev310+ga638216e7fea` list 347. The
-records minted for the #406 bias-resistor repair (and the D+ pull-up control
-re-run that the shared-generator change made stale) use klt
-`0.9.3.dev2626+g0e5dd121c7d2`, whose curated DRC also lists 347 unmodelled
-rules. In the cited records the KLayout module is 0.30.14
-(`lvs-curated-report.json`, `drc-report.json`, `erc-supply-report.json`);
-0.30.12 is only the `/usr/bin/klayout` deck binary that
-`drc-native-report.json` records (with `klayout_module_version: 0.30.14`).
-The curated DRC rules checked and skipped, native
-DRC rule categories and ERC checks are identical for each leaf across these
-sets of records.
-
 Both curated comparisons use the committed GDS and `design/netlist/<leaf>.spice`
 with the sky130 subcircuit-call reader. The first preserves the default comparison
 in `lvs-curated-baseline-report.json`. Its layout counts include individual MOS
@@ -208,45 +194,29 @@ The cited comparison checks MOS flavour and combines only parallel
 `nfet__hvi` and `pfet__hvi` devices on each side. It compares resistor R, L
 and W, and requests C, area and perimeter for the driver's MIM capacitors.
 Without the passive geometry checks all five folded circuits match on topology.
-Each leaf uses the same cited report for items 4 and 11. Both columns of counts
-give layout / reference / matched devices.
+Each leaf uses the same cited report for items 4 and 11: the
+`lvs-curated-report.json` that `signoff/block-manifest.json` lists for the
+leaf under `4.analog`. Its `artifacts/<record-id>/` directory names the
+record, `flow/analog-layout-<leaf>/records/<record-id>.md`, which states both
+comparisons' layout / reference / matched counts, the producer and the record
+it supersedes.
 
-| Leaf | Curated baseline (all mismatch) | Cited curated LVS | Device class unrecognised | Open issue |
-|---|---:|---|---|---|
-| `differential_driver` | 356/244/82 | [match (80/80/80)](../../flow/analog-layout-differential_driver/artifacts/20261123-000447-6beff8e-differential_driver/lvs-curated-report.json) | None | None |
-| `differential_receiver` | 21/20/19 | [match (11/11/11)](../../flow/analog-layout-differential_receiver/artifacts/20261123-000453-6beff8e-differential_receiver/lvs-curated-report.json) | None | None |
-| `dplus_pullup` | 265/40/10 | [match (20/20/20)](../../flow/analog-layout-dplus_pullup/artifacts/20261123-000436-6beff8e-dplus_pullup/lvs-curated-report.json) | None | None |
-| `se_receiver_dm` | 23/22/21 | [match (13/13/13)](../../flow/analog-layout-se_receiver_dm/artifacts/20261123-000459-6beff8e-se_receiver_dm/lvs-curated-report.json) | None | None |
-| `se_receiver_dp` | 23/22/21 | [match (13/13/13)](../../flow/analog-layout-se_receiver_dp/artifacts/20261123-000505-6beff8e-se_receiver_dp/lvs-curated-report.json) | None | None |
+| Leaf | Curated baseline | Cited curated LVS | Device class unrecognised | Open issue |
+|---|---|---|---|---|
+| `differential_driver` | `mismatch` | `match` | None | None |
+| `differential_receiver` | `mismatch` | `match` | None | None |
+| `dplus_pullup` | `mismatch` | `match` | None | None |
+| `se_receiver_dm` | `mismatch` | `match` | None | None |
+| `se_receiver_dp` | `mismatch` | `match` | None | None |
 
-Per leaf the `6beff8e` re-mint exists twice: the `supersedes` fields of the
-records show two complete, clean tips at the same git sha, minted ~90
-seconds apart during PR #421's conflict repair (apparently a double
-`run_checks.py --record` pass over the five leaves, once superseding the
-branch's `eb818d5` records and once superseding main's `1c6e2b3` re-mints).
-Both chains ran the same committed GDS — the reports'
-`provenance.input.content_hash` values are equal — with identical verdicts
-and device counts. The manifest cites the `eb818d5`-descended chain (driver
-`20261123-000447`), the one this section's producer history describes; the
-`1c6e2b3`-descended chain (driver `20261123-000313`) is an unreferenced
-duplicate tip, kept because records are append-only.
-
-The curated LVS envelopes report aggregate counts. For the per-class census
-below, each pair gives SPICE X-card instances before multiplier expansion /
-drawn devices from `klt extract --deck sky130 --top <leaf> --no-netlist --format
-json layout/analog/<leaf>/<leaf>.gds` (`device_counts`). The five source models
-carry the `sky130_fd_pr__` prefix. The extractor labels their families `nfet`,
-`pfet`, `res_generic_po`, `res_xhigh_po` and `sky130_fd_pr__model__cap_mim`.
-The curated requests distinguish the high-voltage MOS flavours during LVS.
-The frozen runset `device_census` independently gives counts after combining.
-
-| Leaf | nfet_g5v0d10v5 | pfet_g5v0d10v5 | res_generic_po | res_xhigh_po_1p41 | cap_mim_m3_1 |
-|---|---:|---:|---:|---:|---:|
-| `differential_driver` | 37/139 | 36/210 | 2/2 | 1/1 | 4/4 |
-| `differential_receiver` | 6/9 | 4/11 | 0/0 | 1/1 | 0/0 |
-| `dplus_pullup` | 5/5 | 10/255 | 5/5 | 0/0 | 0/0 |
-| `se_receiver_dm` | 6/9 | 4/11 | 0/0 | 3/3 | 0/0 |
-| `se_receiver_dp` | 6/9 | 4/11 | 0/0 | 3/3 | 0/0 |
+The curated LVS envelopes report aggregate counts. For the drawn devices by
+class, run `klt extract --deck sky130 --top <leaf> --no-netlist --format json
+layout/analog/<leaf>/<leaf>.gds` and read `device_counts`. The five source
+models carry the `sky130_fd_pr__` prefix. The extractor labels their families
+`nfet`, `pfet`, `res_generic_po`, `res_xhigh_po` and
+`sky130_fd_pr__model__cap_mim`. The curated requests distinguish the
+high-voltage MOS flavours during LVS. The frozen runset `device_census`
+(`lvs-report.json`) gives the counts by class after combining.
 
 - **Bias resistor.** The generator now draws the exact netlist lengths: XRB
   measures 30.00 µm and each XRBIAS 140.00 µm at the 1.41 µm width (#406's

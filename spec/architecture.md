@@ -201,8 +201,9 @@ ported block, each verified standalone at schematic level over sky130 PVT
 corners before any assembly: the analog sim harness (#109) first, then the
 single-ended receivers (#110), differential receiver (#111), FS line driver
 (#112) and D+ pull-up (#113), in any order once #109 lands. See
-[`docs/porting-plan.md`](../docs/porting-plan.md) for the per-block source,
-device choices still open, and inherited risks.
+[`docs/porting-plan.md`](../docs/porting-plan.md) for each block's source and
+inherited risks, and [`design/README.md`](../design/README.md) for its sky130
+device choices and the reasons behind them.
 
 Once those blocks and the `sky130-pll` reference reach a usable state, the
 digital slice becomes the digital half of the full assembly integration —

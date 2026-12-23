@@ -7,6 +7,7 @@ import datetime
 import hashlib
 import json
 import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -701,8 +702,9 @@ def selected(work):
 def batch_set_dir(name, exp, reports):
     """A work directory as a finished `klt sim --batch-set` leaves it: each campaign's deck and
     request as mc.json generates them, and `reports` ({kind: report bytes}) where the envelope
-    names them. Returns `(directory, the envelope klt printed)`: the run's own directory for a
-    submission, an earlier one to collect with `--from-work`."""
+    names them, each beside a `klt.log` naming its directory and campaign. Returns `(directory,
+    the envelope klt printed)`: the run's own directory for a submission, an earlier one to
+    collect with `--from-work`."""
     d = work_dir(name)
     spec = synth_spec()
     rcv, corner = spec["receivers"][0], spec["corners"][0]
@@ -716,12 +718,35 @@ def batch_set_dir(name, exp, reports):
         out = d / "out" / f"{stem}.request"
         out.mkdir(parents=True)
         (out / "report.json").write_bytes(reports[kind])
+        (out / "klt.log").write_text(f"{name} {kind}\n")
         requests.append({"request": f"{stem}.request.json", "report": f"out/{stem}.request/report.json",
                          "job_ids": [json.loads(reports[kind])["environment"]["remote"]["job_id"]]})
     envelope = json.dumps({"requests": requests})
     (d / "klt-batch-set.json").write_text(envelope)
     (d / "klt-stderr.txt").write_text("")
     return d, envelope
+
+
+def track_output_copies(monkeypatch, work):
+    """`(copied, deleted)`: the (source, destination) of every directory tree copied into `work`'s
+    `out/` and every tree deleted from it, in order."""
+    out = work / "out"
+    real_copytree, real_rmtree = shutil.copytree, shutil.rmtree
+    copied, deleted = [], []
+
+    def copytree(src, dst, *args, **kwargs):
+        if out in Path(dst).parents:
+            copied.append((Path(src), Path(dst)))
+        return real_copytree(src, dst, *args, **kwargs)
+
+    def rmtree(path, *args, **kwargs):
+        if out in Path(path).parents:
+            deleted.append(Path(path))
+        return real_rmtree(path, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "copytree", copytree)
+    monkeypatch.setattr(shutil, "rmtree", rmtree)
+    return copied, deleted
 
 
 def klt_stubbed(monkeypatch, envelope, consumed):
@@ -792,7 +817,8 @@ def test_a_collected_report_is_read_once_and_the_last_complete_candidate_is_the_
     """`--from-work` over two finished batch-sets, the later one completing the nominal campaign
     and returning an incomplete control: the control is taken from the earlier one. The copy the
     campaign block reads is read once, whatever directory it was collected from, and the bytes
-    `yield-samples` graded and the evidence writer stored are that copy's."""
+    `yield-samples` graded and the evidence writer stored are that copy's. Each selected output
+    directory is copied once, auxiliary files included, and no copy is deleted (#977)."""
     earlier = {k: campaign_report(k, f"klt-sim-earlier-{k}") for k in KINDS}
     later = {"nominal": campaign_report("nominal", "klt-sim-later-nominal"),
              "control": campaign_report("control", "klt-sim-later-control", last="error")}
@@ -802,13 +828,36 @@ def test_a_collected_report_is_read_once_and_the_last_complete_candidate_is_the_
     klt_stubbed(monkeypatch, None, consumed)
     work = work_dir(RUN_ID)
     opened = track_opens(monkeypatch, {selected(work)[kind]}, unpinned(kind), reads_only=True)
+    copied, deleted = track_output_copies(monkeypatch, work)
     status = mm.run("x-mismatch", "klt", None, None, 4, True, from_work=[first, second])
+    sources = {"nominal": second, "control": first}
+    assert sorted(copied) == sorted((selected(d)[k].parent, selected(work)[k].parent) for k, d in sources.items())
+    assert deleted == []
+    assert {k: (selected(work)[k].parent / "klt.log").read_text() for k in KINDS} == {
+        "nominal": "later nominal\n", "control": "earlier control\n"}
     assert opened == [selected(work)[kind]]
     assert_graded_and_stored(consumed, {"nominal": later["nominal"], "control": earlier["control"]})
     assert status == 0
     collected = json.loads((work / "klt-batch-set.json").read_text())["requests"]
     assert {Path(r["request"]).name: r["from"] for r in collected} == {
         f"{STEM[k]}.request.json": source for k, source in (("nominal", "later"), ("control", "earlier"))}
+
+
+@pytest.mark.parametrize("suffix", [".request.json", ".spice"])
+def test_a_candidate_that_would_not_be_selected_is_still_compared_with_the_spec(tree, monkeypatch, suffix):
+    """A later attempt whose control is incomplete loses to the earlier complete one, and its
+    request and deck are byte-compared all the same: a difference stops the collection, before
+    any output directory is copied (#977)."""
+    first, _ = batch_set_dir("earlier", tree, {k: campaign_report(k, f"klt-sim-earlier-{k}") for k in KINDS})
+    second, _ = batch_set_dir("later", tree, {
+        k: campaign_report(k, f"klt-sim-later-{k}", last="error" if k == "control" else None) for k in KINDS})
+    edited = second / f"{STEM['control']}{suffix}"
+    edited.write_bytes(edited.read_bytes() + b"\n")
+    klt_stubbed(monkeypatch, None, {})
+    copied, _ = track_output_copies(monkeypatch, work_dir(RUN_ID))
+    with pytest.raises(mm.MismatchError, match=re.escape(f"{edited.name} differs from what mc.json generates now")):
+        mm.run("x-mismatch", "klt", None, None, 4, True, from_work=[first, second])
+    assert copied == []
 
 
 @pytest.mark.parametrize("collected", [False, True], ids=["submitted", "collected"])

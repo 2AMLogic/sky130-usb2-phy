@@ -8,8 +8,8 @@ It is here because a design that trivial makes every failure in the physical
 flow unambiguously a *tool* failure: there is no circuit complex enough to
 blame. Nothing recorded under `flow/smoke-utmi_stub/` says anything about the
 USB 2.0 PHY's eventual area, timing, or correctness, and no record here may
-be cited as evidence for a `spec/` claim. The real UTMI digital layer, when it
-exists, gets its own records in this same format.
+be cited as evidence for a `spec/` claim. The real UTMI digital layer has its
+own records in this same format, under `flow/utmi-top/records/`.
 
 **This file is the authoritative convention.** `flow/check_records.py` is its
 enforcement. Where the two disagree, this file wins and the script is the
@@ -47,17 +47,64 @@ three things to those documents: substitutes the corner, rewrites relative
 paths to absolute, and chains one stage's output into the next stage's input.
 It never invents a parameter that is not in a committed file.
 
-### Two of the six requests are not `klt` schemas
+### One of the six requests is not a `klt` schema
 
-`klt extract` and `klt drc` are argv-only — they have no request-document
-surface, unlike the other four stages. `request-extract-utmi_stub.json` and
-`request-drc-utmi_stub.json` therefore carry a repo-local
-`usb2phy.flow.*-invocation/1` schema that `run_flow.py` translates into argv
-(`extract_argv` / `drc_argv`: the one translation both drivers share, issue
-#549), and each says so in its own `_schema_note`. Filed upstream as
-[klayout-tools#1867](https://github.com/2AMLogic/klayout-tools/issues/1867);
-if that lands a real `klt.extract.request/1` / `klt.drc.request/1`, these two
-files should be *replaced* by real ones, not kept alongside them.
+`request-drc-utmi_stub.json` carries a repo-local
+`usb2phy.flow.drc-invocation/1` schema that `run_flow.py` translates into argv
+(`drc_argv`: the one translation both drivers share, issue #549). The reason is
+the deck pin: DRC runs through the klt release
+[`drc-deck-coverage.json`](drc-deck-coverage.json) pins the curated deck to
+(`klayout-tools==0.5.0`), and `klt drc` takes no request document in that
+release. Later releases take one
+([klayout-tools#1867](https://github.com/2AMLogic/klayout-tools/issues/1867)),
+so the file should be *replaced* by a real request when the deck pin moves, not
+kept alongside one.
+
+### What the extraction requests set, and why
+
+The three extraction templates are `klt.extract.request/1` documents. klt
+refuses a request with a key it does not know, so they carry no notes; the
+reasons are here.
+
+- **`abstract_cells`** (all three): every standard cell becomes a pin-only
+  black box. A digital gate-level LVS needs it: the reference side is
+  `klt place-and-route`'s as-built `write_verilog` netlist, which instantiates
+  cells, not transistors, so a transistor-level extraction could never match
+  it. In the parasitics run it makes the SPEF's `*CONN` entries name the
+  gate-level instances `klt sta` links from the routed DEF.
+- **`def_net_names`** (all three): every routed net takes its DEF name
+  (klayout-tools#951), so the SPEF's `*D_NET` names are the strings the OpenSTA
+  session has linked. Without it almost nothing annotates.
+
+The two real-top templates also set:
+
+- **`omit_dead_metal`**: the report leaves out the `dead_metal` rows, one per
+  metal cluster that joins no extracted net. With `abstract_cells` set, the
+  wiring inside every abstracted cell is such a cluster, so the list grows with
+  the instance count and nothing here reads it. klt still detects dead metal:
+  the report keeps the totals per layer in `dead_metal_summary` and the one
+  warning that states them, and says `dead_metal_omitted: true`. To get the
+  rows, run the archived request again without this key.
+
+`request-extract-parasitics-usb_utmi_top.json` alone also sets:
+
+- **`parasitics`, `spef`**: real per-net R/C of the committed routed stream,
+  written as SPEF for the SDF-producing `klt sta` session. klt resolves a
+  relative path in a request against the request's own directory; the driver
+  saves the request in its work directory, so the SPEF lands there.
+- **`def_net_connections`**: device-terminal (`*I <inst>:<pin>`) connectivity
+  from the DEF's `NETS` section (klayout-tools#961), so `read_spef` attaches
+  each net's parasitics to its driver and load pins instead of discarding the
+  `*D_NET` block as unconnected.
+- **`def_pins`**: needed beside `def_net_connections` (klayout-tools#3257). It
+  restricts the promoted pins to the DEF's own `PINS` section, so only real
+  design ports remain SPEF ports.
+- **`report_parasitics: "slim"`**: the report leaves out what the SPEF already
+  carries, chiefly each net's coupling list, and keeps the totals, the per-net
+  R and C and the integrity summary.
+- **`no_netlist`**: the SPICE netlist is the LVS extraction's deliverable
+  (`request-extract-usb_utmi_top.json`), already committed as
+  `layout/usb_utmi_top.extracted.spice`.
 
 ## Running it
 
@@ -73,8 +120,12 @@ PDK=sky130A python3 flow/run_flow.py --corners tt_025C_1v80 \
 python3 flow/run_flow.py --dry-run
 ```
 
-Prerequisites: `klt`, a `sky130A` PDK install, and an `openroad` binary on
-`$PATH` — see [`docs/environment-setup.md`](../docs/environment-setup.md).
+Prerequisites: `klt`, `uvx`, a `sky130A` PDK install, and an `openroad` binary
+on `$PATH` — see [`docs/environment-setup.md`](../docs/environment-setup.md).
+DRC runs through `uvx --from` at the release `drc-deck-coverage.json` pins
+(`--drc-klt-from` overrides); the other five stages use the installed `klt`. If
+DRC still ran a different deck, the run exits `2` before writing that corner's
+record.
 Per-corner scratch lands in `flow/build/<corner>/` (gitignored). Records and
 raw `klt` envelopes land under `flow/smoke-utmi_stub/` (committed). The
 nominal corner's physical artifacts are copied into `layout/` (committed) —
@@ -84,16 +135,13 @@ Exit codes: `0` every gate passed, `1` a gate failed (negative WNS without a
 waiver, DRC violations, LVS mismatch), `2` a stage or the environment failed
 outright.
 
-### One caveat about the environment
+### How the PDK root is resolved
 
-If `$PDK_ROOT` is unset, `run_flow.py` resolves it via `klt pdk find` and
-exports it before invoking any stage. That is a deliberate workaround for
-[klayout-tools#1868](https://github.com/2AMLogic/klayout-tools/issues/1868):
-`klt` can resolve a PDK through its own search order with
-`$PDK_ROOT` unset, but the documented container wrapper for `openroad` only
-bind-mounts `$PDK_ROOT` — so every stage dies on an opaque `cannot read file
-<liberty>` from inside the container. Delete the workaround once #1868 is
-fixed.
+`run_flow.py` uses `$PDK_ROOT` when it is set and `~/.ciel` otherwise, exports
+the result as `PDK_ROOT` before invoking any stage, and refuses a tree whose
+open_pdks revision differs from the pin in `sim/corners.json`. Nothing else is
+searched: with the PDK in neither place the run exits `2` and asks for
+`PDK_ROOT` — see [`docs/environment-setup.md`](../docs/environment-setup.md).
 
 ### Post-layout functional re-verification (issue #37)
 
@@ -109,9 +157,11 @@ This augments the *existing* nominal-corner record rather than opening a new
 experiment slug: it mints a new record that `supersedes` the newest
 `tt_025C_1v80` record, regenerating that record's six-stage measurements
 unchanged from its own committed `klt` envelopes and adding a
-`functional_verification` stage on top — see
-`flow/smoke-utmi_stub/records/20260919-001148-0f7636d-tt_025C_1v80.md` for
-the current result and exactly what it does and does not model (in short: a
+`functional_verification` stage on top. The current result is the standing
+nominal-corner record — the `tt_025C_1v80` record under
+`flow/smoke-utmi_stub/records/` that no other record `supersedes`; its
+"Post-layout functional verification" section says exactly what the stage
+does and does not model (in short: a
 functional-only, zero-delay check against `layout/utmi_stub.asbuilt.v` — LVS
 already proved that structurally equivalent to `layout/utmi_stub.extracted.spice`,
 the netlist `klt functional-verification` cannot simulate directly — no SDF
@@ -122,9 +172,9 @@ below. Unlike
 the six committed `flow/request-*.json` documents, this stage's request
 cannot be a static committed file: its `sources` must name the PDK's
 `sky130_fd_sc_hd` behavioral Verilog models, which live outside this repo at
-a host-resolved path, so the script resolves the PDK root itself (the same
-`klt pdk find` workaround as `resolve_pdk_root` above) and builds the request
-in memory instead.
+a host-resolved path, so the script resolves the PDK root itself (through
+`run_flow.py`'s `resolve_pdk_root`, as above) and builds the request in memory
+instead.
 
 **The record is written by `run_flow.py`'s own machinery, not a second
 writer** (issue #63). `flow/postlayout_verify_utmi_stub.py` calls
@@ -203,13 +253,10 @@ re-run against that corner's liberty, not just re-timed. That is more
 expensive than one build swept across corners, and it is the point: this flow
 exists to put the *tools* under load at every corner, not only OpenSTA.
 
-Each corner is additionally re-timed by `klt sta` against its own routed DEF,
-because that is the only way to get per-corner **TNS**: `klt
-place-and-route`'s own `pdk.sweep_corners` breakdown reports worst slack per
-corner and no TNS
-([klayout-tools#1866](https://github.com/2AMLogic/klayout-tools/issues/1866)).
-The native sweep's rows are recorded anyway, as a cross-check, under
-`stages.place_and_route.native_corner_sweep`.
+Each corner also gets a standalone `klt sta` run against its own routed DEF.
+For comparison, `stages.place_and_route.native_corner_sweep` records the
+timing rows that `klt place-and-route` reports when it sweeps the same build
+across the committed corners.
 
 ---
 
@@ -423,22 +470,18 @@ evidence, and it is stated here rather than buried in a record.
 
 `utmi_stub` is nine flip-flops whose `D` inputs are primary input ports and
 whose `Q` outputs are primary output ports. **There is no
-register-to-register path anywhere in it.** Neither `klt place-and-route` nor
-`klt sta` has any surface for `set_input_delay` / `set_output_delay` or a
-caller-supplied SDC — both emit `create_clock` and nothing else — so the
-ports carry no arrival or required time, OpenSTA has no startpoint or
-endpoint, and every timing field comes back as its unconstrained sentinel,
-literally `1e+39`.
+register-to-register path anywhere in it.** The stub's P&R and STA requests
+constrain only the clock. Without input or output delays, OpenSTA has no
+constrained data path to time and reports its worst-slack sentinel, `1e+39`.
 
 That sentinel is a *positive number*. A naive `wns >= 0` gate reads it as an
 enormous margin and reports "timing closed" with maximum confidence on zero
 evidence. This flow classifies it as its own verdict precisely so that cannot
 happen here, and `check_records.py` fails any record that calls it a pass.
 
-Filed upstream as
-[klayout-tools#1865](https://github.com/2AMLogic/klayout-tools/issues/1865),
-with a suggested fix for the sentinel-as-measurement trap independent of the
-missing constraint surface.
+The original report covered both the missing I/O delay support and the risk
+of interpreting the sentinel as measured slack.
+[klayout-tools#1865](https://github.com/2AMLogic/klayout-tools/issues/1865)
 
 **Consequence, stated plainly: this flow has closed no timing, at any corner.**
 The six committed records are evidence that the multi-corner plumbing runs,
@@ -502,13 +545,12 @@ Four things close it, and all four are enforced, not documented:
   corresponded `VGND` to `TXREADY` and still reported `match`. Naming the
   nets makes it absolute — verified by construction: re-running `klt lvs` on
   the committed `tt_025C_1v80` artifacts with `VPWR` declared as `TXREADY`
-  returns `power_connectivity.status: "mismatch"` ("must reach net 'TXREADY'
-  … but 57 instance(s) reach a different net") while the signal `status`
+  returns `power_connectivity.status: "mismatch"` while the signal `status`
   stays `match`. `klt lvs` also emits no finding for a declared pin it never
   resolved, so `unchecked_expected_pins` is recorded and gated on as well
-  (klayout-tools#1978) — the `klt` build behind the current records predates
-  that field, so it reads `null` there and the gate is latent rather than
-  exercised.
+  (klayout-tools#1978): a non-empty list is a gate failure, and `null` means
+  the `klt` build that wrote the record predates the field, so that gate had
+  nothing to read.
 - **Every record carries `stages.lvs.power_connectivity`**, `klt lvs`'s
   separate power/ground verdict (klayout-tools#1964), reported *beside*
   `status` and never folded into it. `run_flow.py` records a klt build that
@@ -522,53 +564,49 @@ Four things close it, and all four are enforced, not documented:
   retro-failed — they are append-only evidence of exactly the state this
   section describes.
 
-What the committed evidence now says, concretely: every record reports
-`place_and_route.power.pdn: true` with a real `tapcell_master`, and
-`lvs.power_connectivity.status: match` over 57 instances with zero findings,
-at all six corners. Read that verdict together with the LVS `status` above
-it, never instead of it.
+What the committed evidence says is read from each record, not from this
+file: `stages.place_and_route.power` (`pdn`, `tapcell_master`) says whether a
+grid was generated, and `stages.lvs.power_connectivity` — its `status`,
+`instance_count` and `finding_count` — is the verdict on it. Read that
+verdict together with the LVS `status` beside it, never instead of it.
 
 **One caveat, in the check itself, filed as
 [klayout-tools#2076](https://github.com/2AMLogic/klayout-tools/issues/2076).**
-Every record's `power_connectivity.power_pins` reads
-`["VGND", "VPB", "VPWR", "Y"]`. `Y` is a signal output, not a supply: `klt`
-derives the power-pin universe as "declared by the library, not carried by
-the gate-level-Verilog reference", and CTS's clock-load `inv_1` has its `Y`
-output dangling, so no reference pin of that name exists to subtract. Here it
-is harmless — one instance, so the check's "all instances of this pin reach
-the same net" rule passes trivially, and the `VGND`/`VPWR`/`VPB` half of the
-verdict is the real one. It will **not** stay harmless on the real UTMI
-layer: CTS emits a clock load per leaf, and two of them on different leaf
-nets turn that rule into a spurious `mismatch`. Expect to re-read this
-verdict, not just inherit it, when the real datapath goes through.
+`klt` derives the power-pin universe as "declared by the library, not carried
+by the gate-level-Verilog reference", so a signal output that no reference
+pin names can be admitted into `power_connectivity.power_pins`. At one
+instance the check's "all instances of this pin reach the same net" rule
+passes trivially and the entry is harmless, as it was where this flow met it:
+the records that carry the 2026-09-18 run's LVS measurement list `Y` because
+CTS's clock-load `inv_1` had its `Y` output dangling, leaving no reference
+pin of that name to subtract. At two instances on different nets that rule
+turns the entry into a spurious `mismatch`. So read the `power_pins` list of
+each record for an entry that is not a supply, rather than inheriting the
+verdict.
 
-**The `VGND` → `TXREADY` pairing is still present in every committed
-`lvs-report.json`, present tense, and that is expected.** It is not only the
-pre-#59 evidence: all six corners of the post-PDN `20260918-214755-fb60e2c-*`
-set still carry, verbatim,
+**The `VGND` → `TXREADY` pairing belongs to two superseded runs, not to this
+flow.** The `lvs-report.json` of every corner of the 2026-09-15 and
+2026-09-18 runs carries, verbatim,
 `{"layout": "VGND", "reference": "TXREADY", "pin": true}` in
 `net_correspondence`, under an overall `status: "match"` — the same pairing
-issue #59 was filed about, unremoved by the PDN fix described above. (Each
-corner carries four `VGND` rows: three with `"reference": null` — the
-dropped-supply-net behaviour this section opens with — and this fourth
-mis-pairing.)
-
-This is not an oversight left over from #59. It is the direct consequence of
-the `gate-level-verilog` reference carrying no supply pins at all, the same
-root cause as the dropped rows beside it: with no `VGND` of its own to match
-against, the compare has nothing to reject the correspondence *with*, so it
-pairs the rail off against an unrelated signal net and reports `match`
-regardless. Expect it to reappear every time this record set is regenerated
-against a reference of the same shape; it is not something a future `klt` run
-is expected to clear on its own.
+issue #59 was filed about, which the PDN fix described above did not remove.
+(Each of those reports carries four `VGND` rows: three with
+`"reference": null` — the dropped-supply-net behaviour this section opens
+with — and this fourth mis-pairing.) A reader of those reports still needs
+the reason: with no `VGND` of its own to match against, the compare has
+nothing to reject the correspondence *with*, so it pairs the rail off against
+an unrelated signal net and reports `match` regardless. The 2026-10-22
+regeneration carries no such row, and nothing in a stub record says which
+case a report is in — the stub driver does not record the list — so read a
+report's own `net_correspondence` for it.
 
 **This is exactly why `power_connectivity` — not the LVS `status` above it —
 is this flow's power verdict.** `power_connectivity` is derived from the
 library's own declared supply pins rather than from the reference's
 (non-existent) supply nets, so it is the field that actually answers "is
 `VGND` connected correctly" — and it answers it independently of anything
-`net_correspondence` says. Read a `net_correspondence` expecting this pairing
-to be in it, and do not read its `match` as saying anything whatsoever about
+`net_correspondence` says. Whether or not a `net_correspondence` carries such
+a pairing, do not read its `match` as saying anything whatsoever about
 power. Filed generically upstream as
 [klayout-tools#2136](https://github.com/2AMLogic/klayout-tools/issues/2136)
 (a signal compare that corresponds a supply net to an unrelated signal net
@@ -722,25 +760,33 @@ written; the per-corner `summary.json` under `flow/build/utmi-top-physical/
   listed at the top; the driver's exit code is `1`. Only a stage or
   environment failure writes nothing.
 
-The `klt extract` and `klt drc` argument lists — the printed plan, the
-`invocation-extract.json` / `invocation-drc.json` saved beside each envelope,
-and the argv actually run — come from the same translation the stub driver
-uses, `run_flow.extract_argv` / `run_flow.drc_argv`, fed this driver's own
-templates (issue #549). The PAR, STA and LVS requests are resolved the same
-way (issue #553): `run_flow.resolve_par` / `resolve_sta` / `resolve_lvs` each
-load a fresh copy of a template and substitute only the corner and the chained
-path(s), so the committed `pdk.sweep_corners` list, the two-clock constraints
-and the LVS `power_connectivity` options pass through untouched.
+The `klt drc` argument list — the printed plan, the `invocation-drc.json`
+saved beside the envelope, and the argv actually run — comes from the same
+translation the stub driver uses, `run_flow.drc_argv`, fed this driver's own
+template (issue #549). The PAR, STA, extraction and LVS requests are shared
+with the stub driver too (issues #553, #929): `run_flow.resolve_par` /
+`resolve_sta` / `resolve_extract` / `resolve_lvs` each load a fresh copy of a
+template and substitute only the corner and the chained path(s), so the
+committed `pdk.sweep_corners` list, the two-clock constraints, the extraction
+settings and the LVS `power_connectivity` options pass through untouched. The
+extraction request is saved as `invocation-extract.json`, the name it had when
+it held an argument list; records from before issue #929 still hold one there.
 
-Those six templates (place-and-route, the four STA sessions, LVS) are read
-**once per corner**, before any stage (issue #914). The static gate checks the
-resolved documents, `--dry-run` prints its plan from them, and the runner
-saves the same ones as each stage's request, filling in the staged netlist,
-the routed DEF and the two LVS netlists as they appear (`run_flow.chain_par`
-/ `chain_sta` / `chain_lvs`, the chained-path half of the resolvers above).
+Those seven templates (place-and-route, the four STA sessions, extraction,
+LVS) are read **once per corner**, before any stage (issue #914). The static
+gate checks the resolved documents (it has no rule for the extraction one),
+`--dry-run` prints its plan from them, and the runner saves the same ones as
+each stage's request, filling in the staged netlist, the routed DEF and GDS
+and the two LVS netlists as they appear (`run_flow.chain_par` / `chain_sta` /
+`chain_extract` / `chain_lvs`, the chained-path half of the resolvers above).
 So the clocks `klt sta` is handed are the ones the gate accepted, even if a
 template is edited while place-and-route runs; and a template the gate
-refuses stops the corner before any stage, with no request written.
+refuses stops the corner before any stage, with no request written. Before staging
+the nominal layout, the publisher reads each selected corner's saved
+`request-sta.json`. A malformed file or a JSON value other than an object
+stops publication with exit code 2. The publisher archives the checked bytes
+and quotes their `constraints` in `stages.sta.constraints` (issue #932).
+A missing request leaves that field `null`.
 
 ### Physical records (`record_kind: "physical"`)
 
@@ -897,9 +943,9 @@ listed, so a re-run of the physical flow must land before this one:
 
 | Stage | What runs | What it delivers |
 |---|---|---|
-| `parasitics_extract` | `klt extract --parasitics --spef` on the routed GDS, with `--def-net-names`, `--def-net-connections` and `--def-pins` from the routed DEF | `layout/usb_utmi_top.spef`: real per-net lumped RC, byte-reproducible (`*DATE` is a fixed placeholder) |
+| `parasitics_extract` | `klt extract` with `parasitics` and `spef` on the routed GDS, and `def_net_names`, `def_net_connections` and `def_pins` from the routed DEF (see "What the extraction requests set, and why") | `layout/usb_utmi_top.spef`: real per-net lumped RC, byte-reproducible (`*DATE` is a fixed placeholder) |
 | `sta_sdf` | `klt sta` with that SPEF, **both** `clk_144` and `clk_utmi` declared in asynchronous groups, and `sdf: true` (`write_sdf` right after `read_spef`) | `layout/usb_utmi_top.sdf`: the post-route delay file, written by a session that has the whole design under constraint |
-| `functional_verification` (twice) | `klt functional-verification` on `layout/usb_utmi_top.asbuilt.v` with the timing-branch cell models (no `FUNCTIONAL` define — klt rejects it with `options.sdf`) and `options.sdf` | the cited run (27/27, `annotated: true`) and the full suite, kept as the disclosure of what a gate-level DUT cannot run |
+| `functional_verification` (twice) | `klt functional-verification` on `layout/usb_utmi_top.asbuilt.v` with the timing-branch cell models (no `FUNCTIONAL` define — klt rejects it with `options.sdf`) and `options.sdf` | the cited run (`annotated: true`, its counts under the record's `stages.functional_verification`) and the full suite, kept as the disclosure of what a gate-level DUT cannot run |
 
 **Why the suite runs twice.** Two tests in `test_usb_utmi_top.py` are
 white-box RTL-structure assertions: they measure synchronizer depth by
@@ -910,8 +956,8 @@ synthesis-only record of issue #104 shows the same failure on the pre-CTS
 netlist. The suite is **not modified** ("changing the pre-layout suite" is out
 of scope) and the exclusion is **measured, not asserted**: the full suite is
 run first under the same SDF and committed as
-`functional-verification-full-suite-report.json` (27 passed, those 2 failed
-with `AttributeError`); the cited run is then exactly the full suite minus the
+`functional-verification-full-suite-report.json` (those 2 failing with
+`AttributeError`); the cited run is then exactly the full suite minus the
 tests that (`classify_full_suite`) find failing with `AttributeError` on an
 internal name each is declared to read. A test added to the module is cited by
 default; a declared white-box test that passes, fails for another reason or
@@ -935,11 +981,13 @@ carries OpenSTA's `(DATE …)` stamp, so it is not byte-reproducible; the
 committed file is the one the cited run annotated.
 
 **What the record discloses that the run cannot exercise** (all quoted from
-the envelopes): Icarus applies no SDF `TIMINGCHECK` (307 blocks dropped), so
-setup/hold limits are never checked in simulation; 27 zero-delay
-`INTERCONNECT` entries Icarus cannot insert are dropped by class, none of
-which modelled a delay; the two white-box CDC-structure tests above; one
-corner only (`tt_025C_1v80`, the only committed layout); and that the delays
+the envelopes, the drop counts under
+`stages.functional_verification.sdf.dropped`): Icarus applies no SDF
+`TIMINGCHECK`, so every block is dropped and setup/hold limits are never
+checked in simulation; the zero-delay `INTERCONNECT` entries Icarus cannot
+insert are dropped by class, none of which modelled a delay; the two
+white-box CDC-structure tests above; one corner only (`tt_025C_1v80`, the
+only committed layout); and that the delays
 annotated on the two clock trees are that one corner's, with no skew or
 insertion limit checked in simulation. The crossing's *function* is
 exercised: every loopback, TX-only and RX-only test drives bytes through both
@@ -979,25 +1027,24 @@ a finding — the record stands with the claim `false`, and `signoff/check.py`
 
 ## Upstream tool gaps found while building this flow
 
-Per `CLAUDE.md`'s friction protocol, each is filed generically against the
-tool at `2AMLogic/klayout-tools`, and each is linked from every record:
+These issues were filed against `2AMLogic/klayout-tools` while building the
+flow. All are closed upstream.
 
-| Issue | Gap |
+| Issue | Gap at the time of filing |
 |---|---|
 | [#1865](https://github.com/2AMLogic/klayout-tools/issues/1865) | No `set_input_delay`/`set_output_delay`/SDC surface on `place-and-route` or `sta`, and the `1e+39` unconstrained sentinel is returned as if it were slack. |
 | [#1866](https://github.com/2AMLogic/klayout-tools/issues/1866) | The per-corner sweep reports WNS only — no per-corner TNS, so recovering it costs one extra `klt sta` run per corner. |
-| [#1867](https://github.com/2AMLogic/klayout-tools/issues/1867) | `klt drc` and `klt extract` are the only physical-flow stages with no request-document surface. |
+| [#1867](https://github.com/2AMLogic/klayout-tools/issues/1867) | `klt drc` and `klt extract` had no request-document surface. Closed upstream: extraction here reads `klt.extract.request/1`. DRC stays argv-only in this flow while the curated deck is pinned to klt 0.5.0, which predates the change. |
 | [#1868](https://github.com/2AMLogic/klayout-tools/issues/1868) | `place-and-route` resolves the PDK via a search root, but the documented `openroad` container wrapper only mounts `$PDK_ROOT` — every stage dies on an opaque `cannot read file`. |
 | [#2073](https://github.com/2AMLogic/klayout-tools/issues/2073) | Stage responses use two shapes for the same output-artifact path field — `synthesize` emits `{"path": …, "scope": "repo"}`, `place-and-route` a plain absolute string — with `schema_version` unchanged, so a flow chaining the stages cannot detect which it will get. `run_flow.py`'s `envelope_path()` accepts both. |
 | [#2076](https://github.com/2AMLogic/klayout-tools/issues/2076) | `lvs`'s `power_connectivity` admits a dangling signal output (CTS's clock-load `inv_1.Y`) into its power-pin universe when the design has no other carrier of that pin name — harmless at one instance, a spurious `mismatch` at two. See "The power-connectivity rule". |
 | [#2136](https://github.com/2AMLogic/klayout-tools/issues/2136) | `lvs`'s signal compare corresponds a supply net in the layout to an unrelated signal net in the reference and still reports `status: "match"` on that pairing, with no distinguishing flag, when the reference (`gate-level-verilog`) carries no supply pins to match against. See "The power-connectivity rule". |
 | [#9453](https://github.com/2AMLogic/klayout-tools/issues/9453) | `erc --pdk sky130` reports an antenna `violate` on every gate whose net is a supply rail reached through a tie cell: no diode credit on sky130 and no contacted-diffusion disclosure (the #6975/#7243 field is GF180-only). Found on the real top's ERC read (issue #117); see `layout/README.md`. |
 
-An earlier filing,
-[#560](https://github.com/2AMLogic/klayout-tools/issues/560) (`klt synthesize`
-crashes on a Yosys build with no `sequential_area` field), came out of the
-synthesis baseline in [`docs/baseline.md`](../docs/baseline.md) and is
-worked around by using `yowasp-yosys`.
+The [synthesis baseline](../docs/baseline.md) exposed a crash in
+`klt synthesize` 0.2.0 when Yosys omitted `sequential_area` from its
+statistics. The upstream issue closed on 2026-08-05.
+[klayout-tools#560](https://github.com/2AMLogic/klayout-tools/issues/560)
 
 ## What this flow does *not* produce
 
@@ -1026,11 +1073,12 @@ Stated so no reader mistakes the committed GDS for a signoff artifact:
   (`layout/utmi_stub.asbuilt.v`, LVS-proven structurally equivalent to
   `layout/utmi_stub.extracted.spice`) and it passed — see
   `flow/postlayout_verify_utmi_stub.py` and the `functional_verification`
-  stage of `flow/smoke-utmi_stub/records/20260919-001148-0f7636d-tt_025C_1v80.md`,
-  the standing nominal-corner record, which re-ran the regression against the
-  post-PDN netlist issue #59 committed (issue #63; the earlier
-  `…-9281bc4-…` record it descends from names the pre-PDN netlist and stands
-  as history only). That is a **functional-only** check (zero-delay
+  stage of the standing nominal-corner record (the `tt_025C_1v80` record
+  under `flow/smoke-utmi_stub/records/` that no other record `supersedes`),
+  which re-ran the regression against the committed post-PDN as-built
+  netlist (issue #63, on the PDN of issue #59; the earlier `…-9281bc4-…`
+  record it descends from names the pre-PDN netlist and stands as history
+  only). That is a **functional-only** check (zero-delay
   `FUNCTIONAL` cell models, no SDF back-annotation — no post-route SDF exists
   for the stub), and only for the toolchain-smoke design. It is **not** a
   timing-annotated re-verification — see that record's own "Post-layout
@@ -1039,4 +1087,6 @@ Stated so no reader mistakes the committed GDS for a signoff artifact:
   **not** is a timing simulation in the STA sense (Icarus applies no SDF
   `TIMINGCHECK`) or anything beyond the nominal corner.
 - **No antenna/ERC signoff.** `klt place-and-route` reports zero post-repair
-  antenna violations; a real ERC pass (`klt erc`) has not been run.
+  antenna violations, and `klt erc` has run only as the real top's supply
+  read (see "Real-top physical driver and records" above) — a
+  supply-connectivity result, not a signoff.

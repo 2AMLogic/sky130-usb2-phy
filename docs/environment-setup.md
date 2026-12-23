@@ -28,7 +28,7 @@ rest (klt invocations, PDK fetch, environment variables) is unchanged.
 | `klt` (klayout-tools) | 0.2.0 | `uv tool install klayout-tools` (already present on this machine) |
 | Icarus Verilog | **12.0** (stable) | `apt install iverilog` (Ubuntu noble universe) |
 | cocotb | 2.0.1 | `uv pip install --python <klt's tool venv> cocotb` |
-| Yosys | **0.67** (git sha1 `2d1509d1b`) | [`yowasp-yosys`](https://pypi.org/project/yowasp-yosys/) `0.67.0.0.post1190` (pip) — **not** the distro `apt install yosys` package; see §4's friction note for why |
+| Yosys | **0.67+post** (git sha1 `b8e7da6f40ae8f552c116bf6c359b07c6533e159`) | Native Release build, GNU `/usr/bin/c++ 13.3.0`, recorded in the [UTMI top netlist](../design/netlist/usb_utmi_top.v) |
 | ciel | **2.6.1** | `pip install ciel==2.6.1` (or `uvx --from ciel==2.6.1 ciel ...`) |
 | sky130A PDK | open_pdks commit **`f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7`** | `ciel enable` (§5), installed under `~/.ciel/sky130A` |
 
@@ -36,9 +36,8 @@ The sky130A hash above is the one recorded here for reproducibility; re-check
 `ciel output --pdk-family sky130` (or `cat ~/.ciel/sky130A/SOURCES`) if a later session shows a different hash and
 update this doc rather than silently treating a drifted PDK as equivalent.
 
-The August install resolved cocotb 2.0.1. Section 3.1 records a later
-run with 2.1.0 on CPython 3.14.6. For a fresh install, use §3 to select
-the cocotb version supported by the installed `klt` release.
+The August install resolved cocotb 2.0.1. For a fresh install, use §3 to
+select the cocotb version supported by the installed `klt` release.
 
 ## 2. Install Icarus Verilog
 
@@ -64,155 +63,48 @@ export PATH="$(uv tool dir --bin):$PATH"
 The UTMI stub smoke test in §7 exercises the install under Icarus and
 reports the resolved `cocotb_version`.
 
-### 3.1 Recorded: unpinned cocotb on a **Python 3.14** `klt` environment (2026-09-29)
-
-This earlier setup was measured end-to-end on Ubuntu, x86_64.
-
-| Fact | Value |
-|---|---|
-| Interpreter | CPython **3.14.6** |
-| `klt` | **0.6.0+ge55764df04d8** (same git rev as this machine's `uv tool install`ed `klt`) |
-| Before installing cocotb | `klt functional-verification` reported `cocotb is not installed (import failed: No module named 'cocotb_tools')` and the hint `(cocotb 2.0 supports Python <= 3.13)` |
-| Unpinned `uv pip install … cocotb` | resolves **cocotb 2.1.0**, installs `cocotb-2.1.0-cp314-cp314-manylinux2014_x86_64…whl` — **no version-refusal error** |
-| After installing cocotb | all five `verification/request-*.json` testbenches report `"status": "pass"` (59 tests: 2 + 19 + 10 + 26 + 2, 0 failed), `"cocotb_version": "2.1.0"`, `"engine_version": "13.0"` |
-
-That `klt` build printed the Python 3.13 hint on any `cocotb_tools` import
-failure. On the date of this run, cocotb 2.1.0 declared
-`requires-python >= 3.9` and shipped the CPython 3.14 wheel used above.
-
-**How to reproduce this without touching a shared `klt` install.** On a shared
-fleet host, `$(uv tool dir)/klayout-tools/` is provisioned identically across
-every worker and must not be mutated. Build the equivalent environment inside
-your own worktree instead — same `klt` rev, same unpinned cocotb command, only
-the `--python` target differs:
+On a shared fleet host, do not change the shared `klt`; run the stub smoke test
+from the repository root in a throwaway environment instead:
 
 ```bash
-# from your worktree root; everything lands under the gitignored .loom/tmp/
-export UV_PYTHON_INSTALL_DIR="$PWD/.loom/tmp/uv-python"
-export UV_CACHE_DIR="$PWD/.loom/tmp/uv-cache"
-uv venv --python 3.14 .loom/tmp/venv314
-# pin the SAME klt rev the shared tool has: see $(uv tool dir)/klayout-tools/uv-receipt.toml
-uv pip install --python .loom/tmp/venv314/bin/python \
-  "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools.git@<rev>"
-uv pip install --python .loom/tmp/venv314/bin/python cocotb   # reproduce the September install
-.loom/tmp/venv314/bin/klt functional-verification verification/request-utmi_stub.json --format json
-rm -rf .loom/tmp/venv314 .loom/tmp/uv-python .loom/tmp/uv-cache   # scratch, never evidence
+uvx --isolated --from 'klayout-tools[functional-verification]' \
+  klt functional-verification verification/request-utmi_stub.json --format json
 ```
 
-### 3.2 Related: `signoff` grading needs its own pinned `klt` venv
+### 3.1 Related: `signoff` grading needs its own pinned `klt` venv
 
 The verification harness above runs on whatever `klt` the machine has. The
 signoff gate (`python3 signoff/check.py`, see [`signoff/README.md`](../signoff/README.md))
 is stricter: it hard-fails unless the `klt` on `PATH` is the *released
 registry wheel* pinned in `signoff/toolchain.json` — the shared fleet `klt`
 (`~/.local/bin/klt`, a git snapshot with `is_release false`) and a one-shot
-`uvx --from …` invocation both fail it. Build the throwaway venv the same way
-as the cocotb environment above (never host-wide, never over the shared tool)
-and run the gate through it — the version-agnostic recipe and its caveats
-(wrong-grader false drift, the `uvx` trap, the grader-free `--pins-only`
-half) live in `signoff/README.md` §
+`uvx --from …` invocation both fail it. Build a throwaway venv (never
+host-wide, never over the shared tool) and run the gate through it — the
+version-agnostic recipe and its caveats (wrong-grader false drift, the `uvx`
+trap, the grader-free `--pins-only` half) live in `signoff/README.md` §
 [How to re-run the grading](../signoff/README.md#how-to-re-run-the-grading);
 one recipe, one home, not duplicated here.
 
-## 4. Install a working Yosys via `yowasp-yosys` (not `apt install yosys`)
+## 4. Select the native Yosys build
 
-**Do not rely on Ubuntu noble's `apt install yosys`** — it installs
-**Yosys 0.33**, which is missing a `sequential_area` field in `yosys stat
--json` output that `klt synthesize` (0.2.0) unconditionally reads,
-**crashing every synthesis run** with:
-
-```
-KeyError: 'sequential_area'
-```
-
-This reproduces even against `2AMLogic/sky130-modexp`'s own `modexp.v` +
-its own `docs/baseline.md` recipe — it is not specific to this repo's RTL.
-Filed as a generic tool-gap issue against `2AMLogic/klayout-tools`:
-[2AMLogic/klayout-tools#560](https://github.com/2AMLogic/klayout-tools/issues/560),
-per `CLAUDE.md`'s friction protocol. `sky130-modexp`'s `docs/baseline.md`
-was itself measured against "Yosys 0.67+post" — i.e. this gap was already
-latent, just not documented anywhere reproducible until now.
-
-The fix that actually works on this machine: install
-[`yowasp-yosys`](https://pypi.org/project/yowasp-yosys/), a pip-distributed,
-sandboxed (WASM/`wasmtime`) build of Yosys, at the same 0.67 vintage
-`sky130-modexp`'s baseline was measured against, and put it on `PATH` as
-`yosys`:
-
-```bash
-pip install --user --break-system-packages yowasp-yosys
-ln -sf "$(command -v yowasp-yosys)" "$(dirname "$(command -v yowasp-yosys)")/yosys"
-yosys --version   # expect: "Yosys 0.67 ..."
-```
-
-This works **only** because `~/.local/bin` is first on `PATH` by default on
-this machine (`echo $PATH`) — confirm that before relying on the symlink, or
-`apt remove yosys` (or otherwise ensure `~/.local/bin` precedes `/usr/bin`)
-if it is not.
-
-### A `yowasp-yosys` filesystem gotcha: avoid `/tmp` for synthesis working dirs
-
-`yowasp-yosys` runs Yosys inside a `wasmtime` WASI sandbox that preopens most
-top-level host directories by absolute path **except `/tmp`**, which it
-remaps to its own private per-invocation temp directory (see
-`yowasp_runtime.run_wasm`). A `klt synthesize` request whose working
-directory is under `/tmp` therefore fails with a confusing "script file...
-No such file or directory" — the file is really there on the host, just not
-visible inside the sandbox at that path. **Run `klt synthesize` from a
-directory under your home directory (or elsewhere outside `/tmp`)**, not a
-`/tmp` scratch dir, when using `yowasp-yosys`.
+Put the native Yosys build listed in §1 on your session's `PATH` and check it
+with `yosys --version`. Yosys writes its build identity into the first line of
+the netlist, so a different header changes the file's SHA-256. Ubuntu noble's
+`apt install yosys` supplies version 0.33.
 
 ### Agent-session scratch: use `.loom/tmp/` in your worktree
 
-Autonomous sessions (Loom sweeps, worktree-resident agents — anyone whose
-cwd is an issue worktree under `.loom/worktrees/`) should put intermediate
-scratch output — comparison runs between two revisions, intermediate JSON,
-stderr captures — in **`.loom/tmp/` at the root of their own worktree**, not
-`/tmp`. The directory is gitignored (entry `.loom/tmp/` in the repo-owned
-section of `.gitignore`, #76), survives inside the worktree only, and is
-throwaway: scratch is never recorded evidence (append-only evidence stays in
-its own trees, e.g. `sim/*/corners/`, `flow/smoke-utmi_stub/`) and never
-reaches a commit.
+In an issue worktree, put intermediate output such as comparison results and
+stderr captures in `.loom/tmp/` at the worktree root. Git ignores this
+directory. Keep recorded evidence separate from scratch output.
 
-Why not `/tmp`: the `worktree-write-confinement` guard scans Bash write
-targets statically, and a quoted redirect target containing a command
-substitution with a pipe — e.g. the shape that was denied twice on
-2026-09-18 (`.loom/logs/guard-decisions.log`) —
-`klt erc ... > "/tmp/erc-$(echo $label|tr -d '()').json"` —
-mis-tokenizes, and the truncated fragment is misresolved against the main
-checkout, failing closed as `worktree-write-confinement` while a managed
-worktree exists. In-worktree, fully-literal scratch targets resolve cleanly
-by construction.
+While a managed worktree exists, the guard denies writes to `.loom/tmp/` in
+the main checkout. For scratch output there, use the directory printed by
+`loom-daemon scratch dir <name>`. The command requires a session-provided
+`CLAUDE_CODE_SESSION_ID`. If your session lacks one, use the issue worktree.
 
-Worked example — comparing ERC reports between two revisions from a
-worktree-resident session (note: typed-out filenames, one command per
-revision, no command substitution in the write targets):
-
-```bash
-# cwd = your issue worktree root (e.g. .loom/worktrees/issue-76)
-klt erc old.gds /path/to/spec.json --top top --format json > ".loom/tmp/erc-old.json" 2> ".loom/tmp/erc-old.err" || true
-klt erc new.gds /path/to/spec.json --top top --format json > ".loom/tmp/erc-new.json" 2> ".loom/tmp/erc-new.err" || true
-```
-
-Rules of thumb for guard-compatible scratch writes:
-
-1. Type out the filename per run (fully-literal targets) — simplest and
-   always allowed inside your worktree.
-2. If a computed component is unavoidable, declare it literally in the SAME
-   command before the write — `label=OLD; ... > ".loom/tmp/erc-$label.json"`
-   — so the guard's same-command resolver sees the resolved path.
-3. Keep `$(...)` (especially with pipes inside) out of write targets: an
-   unresolvable target fails closed even when the destination is in-worktree.
-
-Boundary (unchanged by this convention): while any `.loom-managed` worktree
-exists, sessions in the **main checkout remain confined** by
-worktree-isolation — a `>.loom/tmp/...` write from the main checkout is
-still denied; only worktree-resident sessions gain the scratch path.
-Spelled-out literal `/tmp` targets also remain allowed as before —
-`.loom/tmp/` is the sanctioned, discoverable default, not a new restriction.
-
-Cleanup is optional and local: `rm -rf .loom/tmp/` from the owning worktree
-(its contents are untracked and never enter diffs or commits).
+In either checkout, spell out the directory in the write target. The guard
+denies a target such as `"$D/erc-old.json"` if it cannot resolve `$D`.
 
 ## 5. Fetch the sky130 PDK via ciel
 
@@ -260,18 +152,10 @@ Expected (abbreviated): `"status": "pass"`, `"passed_count": 2`,
 
 ## 8. Smoke test: `klt synthesize` against `sky130_fd_sc_hd`
 
-Run from a scratch directory **outside `/tmp`** (see §4's gotcha):
+From the repository root, run the committed synthesis request.
 
 ```bash
-mkdir -p ~/scratch/utmi_stub_synth && cd ~/scratch/utmi_stub_synth
-cp /path/to/sky130-usb2-phy/rtl/utmi_stub.v .
-cat > req.json <<'JSON'
-{ "schema": "klt.synthesize.request/1", "engine": "yosys",
-  "sources": ["utmi_stub.v"], "hdl_toplevel": "utmi_stub",
-  "pdk": { "cell_library": "sky130_fd_sc_hd", "corner": "tt_025C_1v80" },
-  "constraints": { "clock_period_ns": null } }
-JSON
-PDK=sky130A klt synthesize req.json --format json
+PDK=sky130A klt synthesize flow/request-synth-utmi_stub.json --format json
 ```
 
 Expected: `"status": "ok"`, `"instance_count": 9`, all
@@ -283,28 +167,18 @@ logic). See [`docs/baseline.md`](baseline.md) for the full recorded result.
 - [ ] From a **new terminal**, confirm `iverilog -V` reports the expected
       Icarus version (12.0 on the Ubuntu system in §1) and
       `klt --version` prints the installed version.
-- [ ] Confirm `yosys --version` resolves to `~/.local/bin/yosys` (the
-      `yowasp-yosys` symlink from §4), **not** `/usr/bin/yosys` — `which
-      yosys` should print the `~/.local/bin` path.
+- [ ] Confirm `yosys --version` reports the native build listed in §1,
+      including its full git SHA.
 - [ ] Confirm `klt pdk find --format json` reports `"variant": "sky130A"`
       and the pinned hash from §1/§5, not silently a different install.
 - [ ] Run `klt functional-verification verification/request-utmi_stub.json
       --format json` from the repo root and confirm `"status": "pass"`.
       Record the reported `cocotb_version`.
-- [ ] Run the §8 synthesis smoke test from a non-`/tmp` scratch directory and
+- [ ] Run the §8 synthesis smoke test from the repository root and
       confirm `"status": "ok"` with `"instance_count": 9`.
 
 ## 10. Known friction filed against `2AMLogic/klayout-tools`
 
-- [2AMLogic/klayout-tools#560](https://github.com/2AMLogic/klayout-tools/issues/560) —
-  `klt synthesize` crashes (`KeyError: 'sequential_area'`) against Yosys
-  builds whose `stat -json` output omits the sequential/combinational area
-  split (e.g. Ubuntu noble's distro-packaged Yosys 0.33) — see §4. Filed
-  generically (no design-specific detail) per `CLAUDE.md`'s friction
-  protocol.
-- [2AMLogic/klayout-tools#2610](https://github.com/2AMLogic/klayout-tools/issues/2610) —
-  `klt functional-verification`'s "cocotb is not installed" message hardcodes
-  a stale `(cocotb 2.0 supports Python <= 3.13)` hint, emitted on any
-  `cocotb_tools` import failure regardless of the installed/available cocotb
-  version — see the September measurement in §3.1. Filed generically per
-  `CLAUDE.md`'s friction protocol.
+- `klt synthesize` 0.2.0 crashed when Yosys omitted `sequential_area` from
+  its statistics. The upstream issue closed on 2026-08-05.
+  [2AMLogic/klayout-tools#560](https://github.com/2AMLogic/klayout-tools/issues/560)

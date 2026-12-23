@@ -20,11 +20,14 @@ wrapper that bind-mounts only `$PWD` (see `stage_netlist`). The digest verified
 at staging is the one every summary and record names: a source regenerated
 while the stages run is refused before anything is published (exit 2).
 
-Requests: the six request templates (place-and-route, the four STA sessions,
-LVS) are read once per corner, before any stage. The static gate checks those
-documents and the stages are handed the same ones, with the staged netlist,
-the routed DEF and the LVS netlists chained in as they appear, so a template
-edited while a stage runs cannot reach a later stage unchecked (issue #914).
+Requests: the seven request templates (place-and-route, the four STA sessions,
+extraction, LVS) are read once per corner, before any stage. The static gate
+checks those documents (it has no rule for the extraction one) and the stages
+are handed the same ones, with the staged netlist, the routed DEF and GDS and
+the LVS netlists chained in as they appear, so a template edited while a stage
+runs cannot reach a later stage unchecked (issue #914).
+A record quotes its gating STA constraints from the request archived with it,
+so the same edit cannot reach the record either (issue #932).
 
 Timing. Four `klt sta` sessions run per corner, all against this corner's own
 routed DEF:
@@ -116,6 +119,7 @@ STA_STAGES = ("sta", "sta_clk_144", "sta_clk_utmi", "sta_cdc")
 STAGE_ORDER = ["place_and_route", *STA_STAGES, "extract", "lvs", "drc"]
 # What a request names for a chained path until the stage producing it has run.
 PLAN_DEF = "<PAR def_path under .klt/place-and-route>"
+PLAN_GDS = "<PAR gds_path>"
 PLAN_VERILOG = "<PAR verilog_path>"
 # Work-directory / artifact file names, per stage.
 REPORT_NAMES = {
@@ -202,18 +206,23 @@ def resolve_sta(corner: str, def_path: str, stage: str = "sta") -> dict:
     return run_flow.resolve_sta(REQUESTS[stage], corner, def_path)
 
 
+def resolve_extract(gds_path: str, output: str) -> dict:
+    """Extraction request from the real-top template (shared `run_flow.resolve_extract`)."""
+    return run_flow.resolve_extract(REQUESTS["extract"], gds_path, output)
+
+
 def resolve_lvs(layout_netlist: str, reference_netlist: str) -> dict:
     """LVS request from the real-top template (shared resolver: `run_flow.resolve_lvs`)."""
     return run_flow.resolve_lvs(REQUESTS["lvs"], layout_netlist, reference_netlist)
 
 
 def extract_output(work: Path) -> Path:
-    """Where `klt extract -o` writes this corner's layout netlist."""
+    """Where `klt extract` writes this corner's layout netlist (the request's `output`)."""
     return work / ".klt" / "extract" / f"{TOP}.gate.spice"
 
 
 def resolve_requests(corner: str, work: Path) -> dict[str, dict]:
-    """This corner's six request documents, each template read exactly once.
+    """This corner's seven request documents, each template read exactly once.
 
     The static gate checks these documents, and the preview prints and the
     runner saves the same ones, so a template edited after the gate cannot
@@ -225,13 +234,9 @@ def resolve_requests(corner: str, work: Path) -> dict[str, dict]:
     return {
         "place_and_route": resolve_par(corner, str(work / NETLIST.name)),
         **{stage: resolve_sta(corner, PLAN_DEF, stage) for stage in STA_STAGES},
+        "extract": resolve_extract(PLAN_GDS, str(extract_output(work))),
         "lvs": resolve_lvs(str(extract_output(work)), PLAN_VERILOG),
     }
-
-
-def extract_argv(gds_path: str, output: str) -> list[str]:
-    """`klt extract` argv from the real-top template (shared builder: `run_flow.extract_argv`)."""
-    return run_flow.extract_argv(run_flow.load_json(REQUESTS["extract"]), gds_path, output)
 
 
 def drc_argv(gds_path: str) -> list[str]:
@@ -260,6 +265,29 @@ def klt_from_of(klt_cmd: list[str] | None) -> str | None:
             continue
         return req.strip() or None
     return None
+
+
+class SavedStaRequest(NamedTuple):
+    contents: bytes
+    document: dict
+
+
+def read_saved_sta_request(work: Path) -> SavedStaRequest | None:
+    """Keep the bytes for the archive and their decoded object for the record."""
+    path = work / REQUEST_NAMES["sta"]
+    try:
+        contents = path.read_bytes()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise run_flow.StageError(f"cannot read {path}: {exc}; re-run the corner") from exc
+    try:
+        document = json.loads(contents.decode("utf-8"))
+    except (ValueError, RecursionError) as exc:
+        raise run_flow.StageError(f"invalid JSON in {path}: {exc}; re-run the corner") from exc
+    if not isinstance(document, dict):
+        raise run_flow.StageError(f"{path} must contain a JSON object; re-run the corner")
+    return SavedStaRequest(contents, document)
 
 
 class DrcInvocation(NamedTuple):
@@ -365,14 +393,13 @@ def plan(corner: str, work: Path, requests: dict[str, dict] | None = None) -> li
     """
     if requests is None:
         requests = resolve_requests(corner, work)
-    out = extract_output(work)
     return [
         {"stage": "place_and_route", "cmd": ["place-and-route", REQUEST_NAMES["place_and_route"]],
          "request": requests["place_and_route"]},
         *sta_steps(requests),
-        {"stage": "extract", "cmd": extract_argv("<PAR gds_path>", str(out)), "request": None},
+        {"stage": "extract", "cmd": ["extract", REQUEST_NAMES["extract"]], "request": requests["extract"]},
         {"stage": "lvs", "cmd": ["lvs", REQUEST_NAMES["lvs"]], "request": requests["lvs"]},
-        {"stage": "drc", "cmd": drc_argv("<PAR gds_path>"), "request": None},
+        {"stage": "drc", "cmd": drc_argv(PLAN_GDS), "request": None},
     ]
 
 
@@ -689,10 +716,9 @@ def run_corner(
         current = "extract"
         out = extract_output(work).resolve()
         out.parent.mkdir(parents=True, exist_ok=True)
-        argv = extract_argv(paths["gds"], str(out))
         request_name = REQUEST_NAMES[current]
-        _save(work, request_name, {"argv": ["klt", *argv]})
-        record(current, runner(argv, work, env), request_name)
+        _save(work, request_name, run_flow.chain_extract(requests[current], paths["gds"], str(out)))
+        record(current, runner(["extract", request_name], work, env), request_name)
         if not out.is_file():
             # Fall back to the envelope's own path; a missing field raises here
             # rather than handing LVS a netlist that does not exist.
@@ -804,6 +830,7 @@ def build_record_meta(
     subset_justification: str | None,
     summary: dict,
     results: dict,
+    sta_request: dict | None,
     item_5_eligible: bool,
     supersedes: str | None,
     erc: dict | None,
@@ -974,7 +1001,7 @@ def build_record_meta(
                 "engine_version": sta.get("engine_version"),
                 "geometry_source": sta.get("geometry_source"),
                 "liberty_deck": (sta.get("provenance") or {}).get("deck"),
-                "constraints": (run_flow.load_json(REQUESTS["sta"]) or {}).get("constraints"),
+                "constraints": (sta_request or {}).get("constraints"),
                 **readout("sta"),
             },
             "sta_clk_144": {
@@ -1282,12 +1309,17 @@ def commit_corner(
     synthesis_record: str | None,
     synthesis_sha: str | None,
     drc_invocation: DrcInvocation,
+    sta_request: SavedStaRequest | None,
 ) -> Path:
     """Copy this corner's requests and envelopes into the experiment, write its record.
 
     On the nominal corner, `layout/<TOP>.gds` is not copied: `write_records`
     staged it there before the ERC read, and the record hashes that file where
     it lies, so the GDS digest it cites is the one the read ran against.
+    The record's gating STA constraints are those of the request archived
+    here, the one `klt sta` was handed; the template is not read again, so an
+    edit to it since cannot reach the record (issue #932). A corner with no
+    such request to archive records none.
     """
     results = {}
     for stage in STAGE_ORDER:
@@ -1301,6 +1333,9 @@ def commit_corner(
             src = work / name
             if name == REQUEST_NAMES["drc"]:
                 (artifacts_dir / name).write_bytes(drc_invocation.contents)
+            elif name == REQUEST_NAMES["sta"]:
+                if sta_request is not None:
+                    (artifacts_dir / name).write_bytes(sta_request.contents)
             elif src.is_file():
                 shutil.copy2(src, artifacts_dir / name)
     artifacts = [
@@ -1330,6 +1365,7 @@ def commit_corner(
         subset_justification=subset_justification,
         summary=summary,
         results=results,
+        sta_request=sta_request.document if sta_request is not None else None,
         item_5_eligible=item_5_eligible,
         supersedes=latest_record_of_kind(RECORDS_DIR, summary["corner"], RECORD_KIND_PHYSICAL),
         erc=erc_report,
@@ -1397,8 +1433,8 @@ def main(argv: list[str] | None = None) -> int:
             par, sta, lvs = (steps[k]["request"] for k in ("place_and_route", "sta", "lvs"))
             print(f"    par.pdk.corner={par['pdk']['corner']}  sta.pdk.corner={sta['pdk']['corner']}"
                   f"  par.netlist={run_flow.rel_to_repo(par['netlist'])}")
-            print(f"    chain: sta.def <- {sta['def']}; extract/drc gds <- <PAR gds_path>;"
-                  f" lvs.layout <- extract -o; lvs.reference <- {lvs['reference']['netlist']}")
+            print(f"    chain: sta.def <- {sta['def']}; extract.file and drc gds <- {PLAN_GDS};"
+                  f" lvs.layout <- extract.output; lvs.reference <- {lvs['reference']['netlist']}")
             gates = "MISMATCH (see TEMPLATE PROBLEMS)" if bad else "identical to utmi_stub"
             print(f"    gates: PDN `power` block and LVS `power_connectivity` {gates}")
         print(f"\n  erc      : (nominal {NOMINAL_CORNER} only, after its GDS is committed) klt {' '.join(ERC_ARGV)}")
@@ -1494,6 +1530,9 @@ def write_records(
         drc_invocations = {
             s["corner"]: read_drc_invocation(BUILD_ROOT / s["corner"]) for s in summaries
         }
+        sta_requests = {
+            s["corner"]: read_saved_sta_request(BUILD_ROOT / s["corner"]) for s in summaries
+        }
     except run_flow.StageError as exc:
         print(f"run_physical_utmi_top: {exc}", file=sys.stderr)
         return 2
@@ -1549,6 +1588,7 @@ def write_records(
             subset_justification=subset_justification, item_5_eligible=eligible, erc=erc,
             coverage=coverage, or_version=or_version, synthesis_record=synthesis_record,
             synthesis_sha=synthesis_sha, drc_invocation=drc_invocations[corner],
+            sta_request=sta_requests[corner],
         )
         written.append(record)
         print(f"  record -> {run_flow.rel_to_repo(record)}  (item_5_eligible={eligible})")
