@@ -75,12 +75,23 @@ def select_corners(spec: dict, corner_ids: list[str] | None) -> list[dict]:
     return [c for c in spec["corners"] if c["id"] in want]
 
 
-def build_body(exp_dir: Path, rcv: dict, control: bool) -> bytes:
-    """The testbench deck plus the included design netlists; the control applies its replacements."""
-    tb_dir = exp_dir / "testbench"
-    text = (tb_dir / rcv["netlist"]).read_text()
-    for inc in rcv.get("include", []):
-        text += f"\n* ---- included: {inc} ----\n" + (tb_dir / inc).read_text()
+def build_body(exp_dir: Path, rcv: dict, control: bool,
+               nominals: dict[tuple[str, ...], str] | None = None) -> bytes:
+    """The testbench deck plus the included design netlists; the control applies its replacements.
+
+    `nominals` holds the nominal text of each (testbench, *includes) already assembled. A run passes
+    one dict throughout, so a control and its nominal deck come from the same read of their sources
+    and differ by the declared replacements alone, whatever the live files say by then.
+    """
+    nominals = {} if nominals is None else nominals
+    source = (rcv["netlist"], *rcv.get("include", []))
+    if source not in nominals:
+        tb_dir = exp_dir / "testbench"
+        text = (tb_dir / rcv["netlist"]).read_text()
+        for inc in rcv.get("include", []):
+            text += f"\n* ---- included: {inc} ----\n" + (tb_dir / inc).read_text()
+        nominals[source] = text
+    text = nominals[source]
     if control:
         for rep in rcv["control"]["replace"]:
             if text.count(rep["find"]) != 1:
@@ -279,14 +290,17 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
     work = runner.WORK_DIR / experiment / rid
     work.mkdir(parents=True, exist_ok=True)
     campaigns = []
+    nominals: dict[tuple[str, ...], str] = {}
     for rcv in spec["receivers"]:
+        bodies: dict[str, bytes] = {}  # by kind: a corner changes the request, never the deck
         for corner in covered:
             for kind in ("nominal", "control"):
                 stem = campaign_stem(rcv["id"], corner["id"], kind)
                 if only and rcv["id"] not in only and stem not in only:
                     continue
-                body = build_body(exp_dir, rcv, kind == "control")
-                (work / f"{stem}.spice").write_bytes(body)
+                if kind not in bodies:
+                    bodies[kind] = build_body(exp_dir, rcv, kind == "control", nominals)
+                (work / f"{stem}.spice").write_bytes(bodies[kind])
                 request = build_request(spec, rcv, corner, kind == "control", f"{stem}.spice", runner_version_check)
                 (work / f"{stem}.request.json").write_text(json.dumps(request, indent=2) + "\n")
                 campaigns.append({"receiver": rcv["id"], "corner": corner["id"], "kind": kind, "stem": stem})
