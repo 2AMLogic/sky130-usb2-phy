@@ -444,10 +444,11 @@ attach and suspend sequencing.
   applies no such load. No §6 verdict rests on either: the §6-04 PASS is
   scoped to the loads measured. The VOH window is not expected to bind
   at either load. That is an argument from the circuit, not a
-  measurement. The §6-04 VOH fixture is a resistor to ground, and the
-  driver is powered from `vsup` alone (3.0, 3.3 or 3.6 V over the 45
-  corners), so the pad cannot settle above `vsup`, which is 3.6 V at
-  most: the ceiling of the VOH window. A lighter resistor draws less
+  measurement. The §6-04 VOH fixtures for the host pull-down loads,
+  `voh_*` and `voh_14k25_*`, are resistors to ground, and the driver is
+  powered from `vsup` alone (3.0, 3.3 or 3.6 V over the 45 corners), so
+  the pad cannot settle above `vsup`, which is 3.6 V at most: the
+  ceiling of the VOH window. A lighter resistor draws less
   current than 15 kΩ at the same pad voltage, so the driver's pull-up
   drops less and VOH settles no lower than its 15 kΩ value at that
   corner. The lowest of those is 2.99206 V, above the 2.8 V floor. The
