@@ -5,5 +5,6 @@
   "top": "usb_utmi_top",
   "output": ".klt/extract/usb_utmi_top.gate.spice",
   "abstract_cells": "sky130_fd_sc_hd__*",
-  "def_net_names": true
+  "def_net_names": true,
+  "omit_dead_metal": true
 }

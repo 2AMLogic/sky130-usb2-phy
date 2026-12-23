@@ -68,31 +68,12 @@ import pdk_pin  # noqa: E402  (path set above on purpose; the shared pinned-PDK 
 RECORD_SCHEMA = "usb2phy.flow.record/1"
 EXPERIMENT = "smoke-utmi_stub"
 
-TOOL_GAPS = [
-    "https://github.com/2AMLogic/klayout-tools/issues/1865",
-    "https://github.com/2AMLogic/klayout-tools/issues/1866",
-    "https://github.com/2AMLogic/klayout-tools/issues/1867",
-    "https://github.com/2AMLogic/klayout-tools/issues/1868",
-    "https://github.com/2AMLogic/klayout-tools/issues/2073",
-    "https://github.com/2AMLogic/klayout-tools/issues/2076",
-]
-
 UNCONSTRAINED_NOTE = (
-    "No constrained timing path exists in this design, at any corner. "
-    "`utmi_stub` is nine flip-flops whose D inputs are primary input ports and "
-    "whose Q outputs are primary output ports -- there is no register-to-register "
-    "path anywhere in it. Neither `klt place-and-route` nor `klt sta` has any "
-    "surface for `set_input_delay`/`set_output_delay` or a caller-supplied SDC "
-    "(both emit `create_clock` and nothing else), so the input and output ports "
-    "carry no arrival or required time and OpenSTA has no startpoint or endpoint "
-    "to time. Every timing field in this record is therefore OpenSTA's "
-    "unconstrained sentinel -- literally `1e+39` -- and NOT a measured margin. "
-    "It is a positive number, so a naive `wns >= 0` gate would read it as an "
-    "enormous margin; this flow classifies it as its own verdict instead, and "
-    "`flow/check_records.py` refuses any record that calls it a pass. Filed "
-    "upstream as klayout-tools#1865. This record makes no timing-closure claim "
-    "at this or any corner: the per-corner numbers are evidence that the "
-    "multi-corner plumbing runs and reports, not evidence that anything closed."
+    "`utmi_stub` has nine flip-flops connected directly to the input and output "
+    "ports, with no register-to-register paths. The committed requests constrain "
+    "only the clock and supply no input or output delays. OpenSTA therefore has "
+    "no constrained data path to time and reports its worst-slack sentinel "
+    "(`1e+39`). The flow records this corner as unconstrained."
 )
 
 
@@ -339,8 +320,7 @@ def resolve_par(template: Path, corner: str, netlist: str) -> dict:
     committed: the request asks the built-at-this-corner design to be
     re-timed across the whole committed matrix in one OpenSTA session. Its
     per-corner rows are recorded as a cross-check against the separate
-    per-corner `klt sta` run, which is the only way to get per-corner TNS
-    (klayout-tools#1866).
+    per-corner `klt sta` run.
     """
     request = load_json(template)
     request["pdk"]["corner"] = corner
@@ -780,10 +760,8 @@ def build_record_meta(
                 ),
                 "native_corner_sweep": par.get("corners"),
                 "native_corner_sweep_note": (
-                    "klt place-and-route's own pdk.sweep_corners breakdown for this "
-                    "physical build: worst setup/hold slack per corner, no per-corner "
-                    "TNS (klayout-tools#1866). Recorded as a cross-check against the "
-                    "per-corner klt sta runs, which do report TNS."
+                    "klt place-and-route re-times this physical build across pdk.sweep_corners. "
+                    "The rows provide a cross-check against the separate per-corner klt sta runs."
                 ),
             },
             "sta": {
@@ -856,7 +834,7 @@ def build_record_meta(
             "inputs": inputs,
             "artifacts": artifacts,
         },
-        "tool_gaps": TOOL_GAPS,
+        "tool_gaps": [],
     }
 
 
@@ -1123,10 +1101,6 @@ klayout-tools#2136; see `flow/README.md`'s "The power-connectivity rule".
   {meta['provenance']['openroad_version']}, Yosys
   {meta['provenance']['yosys_version']}
 - PDK: {meta['provenance']['pdk']}
-
-## Tool gaps filed upstream while producing this record
-
-{chr(10).join(f'- {url}' for url in meta['tool_gaps'])}
 
 ## Raw evidence
 
@@ -1468,7 +1442,7 @@ def main(argv: list[str] | None = None) -> int:
             f"no gate failed, but {len(unconstrained)} corner(s) are UNCONSTRAINED: "
             "STA had no constrained timing path to measure, so this run closed no "
             "timing at those corners. That is not a pass -- see each record's "
-            "timing.note and klayout-tools#1865."
+            "timing.note."
         )
     if power_unverified:
         log("")
