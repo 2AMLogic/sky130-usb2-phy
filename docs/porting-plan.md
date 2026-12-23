@@ -109,7 +109,7 @@ One row per block.
 | D+ pull-up and termination | [`design/dplus_pullup.sch`](https://github.com/2AMLogic/gf180-usb2-phy/blob/0aab24943aa1379026ccebb8e5746580f1eb7947/design/dplus_pullup.sch), [`netlist`](https://github.com/2AMLogic/gf180-usb2-phy/blob/0aab24943aa1379026ccebb8e5746580f1eb7947/design/netlist/dplus_pullup.spice) | `pfet_03v3` x66 (switches, 10 x W=100u each), `nfet_03v3` x6; ladder `ppolyf_u` (W=4u) x6: 1000 ohm base + 30/60/120/240/480 ohm binary trim | 1.5 kohm +/-5 % (trim range must cover sky130 sheet spread + temperature + switch Ron) | [#113](https://github.com/2AMLogic/sky130-usb2-phy/issues/113) |
 | Analog sim harness (prerequisite) | **Done (#109):** [`sim/`](../sim/README.md) -- [`sim/corners.json`](../sim/corners.json) (45-point sky130 matrix), [`sim/run_corners.py`](../sim/run_corners.py), [`sim/check_records.py`](../sim/check_records.py); master = `gf180-usb2-phy` @ `0aab249` (immediate lineage; `gf180-bandgap` ancestry), read not vendored (see [`sim/README.md`](../sim/README.md) "Provenance and master"); smoke record [`sim/smoke-inverter/records/`](../sim/smoke-inverter/records/) | n/a | n/a | [#109](https://github.com/2AMLogic/sky130-usb2-phy/issues/109) |
 | PLL | not ported: pinned reference to `sky130-pll` | n/a | jitter metric and band agreement (see PLL section) | none in this repo (integration) |
-| Squelch / envelope detector | no source block exists (gf180 spec excludes it as HS-only) | n/a | n/a | none: disposition proposed in DR-0003 |
+| Squelch / envelope detector | no source block exists (gf180 spec excludes it as HS-only) | n/a | n/a | none: not ported. DR-0003 Decision 2 (ratified 2026-12-22) moved its two §6 rows to the high-speed stretch scope |
 
 ### FS line driver (#112)
 
@@ -181,6 +181,15 @@ Source: 1.5 kohm nominal trim ladder (1000 ohm base + 5-bit binary,
 `dplus_pullup DP VPU_REG VSS PU_EN TRIM0..TRIM4`. Its PASS is "some trim code
 lands in band at every corner", i.e. trim selected at test.
 
+Not built here: the 15 kohm pull-downs. §6's row 6-15 ("Host-side load
+condition: downstream port pull-downs", 15 kohm +/-5 % on each of D+/D-) is
+not a device element: those are host / downstream-port resistors and this
+repo is a single-role FS device (§3). DR-0003 Decision 3 (ratified
+2026-12-22) reads the row as the host-side load against which the device's
+pull-up, driver and receivers are verified. That is how the source and #113
+already treated it: both model the 15 kohm as a testbench load, and #113
+builds no on-die pull-downs.
+
 Unresolved for sky130:
 
 - **Pull-up supply.** §6 requires the pull-up to go to an internally
@@ -204,11 +213,6 @@ Unresolved for sky130:
   in DR-0012, pending ratification). Still open here: connecting the two at
   assembly, which needs the level shift between the 1.8 V core and the pad
   domain.
-- **15 kohm pull-downs.** §6 lists "Downstream port pull-downs 15 kohm +/-5 %
-  on each of D+/D-". Those are host / downstream-port resistors; this repo is
-  a single-role FS device (§3). The source models the host's 15 kohm as a
-  testbench load. #113 does the same and builds no on-die pull-downs; whether
-  the row applies to this block is an open spec question recorded in DR-0003.
 
 ### PLL (pinned reference, not ported)
 
@@ -279,9 +283,12 @@ amending DR-0001 is an operator call this re-read does not make.
 ### Squelch / envelope detector
 
 No source block exists: the gf180 spec explicitly excludes squelch as an HS
-feature. This repo's §6 still lists two squelch rows. The FS/HS rationale and
-the proposed removal (pending ratification; the ratified rows are unchanged)
-are in
+feature, and none is built here. DR-0003 Decision 2 (ratified 2026-12-22)
+moved the two §6 squelch rows, 6-12 and 6-13, out of the full-speed
+commitment into the high-speed stretch scope, where they bind nothing until
+§8.1's trigger fires; the `LineState` half of 6-13 was re-homed to the
+single-ended receivers as row 6-17. The FS/HS rationale and the USB 2.0
+citation check are in
 [DR-0003](../spec/decision-records/0003-analog-port-scope-and-squelch-disposition.md).
 
 ## Blockers: planning versus integration
@@ -292,4 +299,3 @@ are in
 | Pull-up supply source (`sky130-ldo` evaluate) | a 3.0-3.6 V source for `VPU` is chosen (options under "D+ pull-up and termination" above) |
 | Trim-code source for the pull-up | something stores the code selected at test and drives the `TRIM` pins |
 | 3.3 V <-> 1.8 V level shifting at the analog/digital boundary | level shifters exist for the receiver outputs, the driver inputs and the pull-up controls |
-| Squelch and 15 kohm row disposition (DR-0003 ratification) | DR-0003 Decisions 2 and 3 are ratified (spec closure) |
