@@ -800,9 +800,9 @@ does not state the interface row in its `Claim`.
 Records: `dplus-pullup-tolerance/records/`. No Monte Carlo is run, and
 **the pinned PDK's five bare process sections all use the typical resistor parameter set**
 (`res_typical__cap_typical`), so the 45-point grid covers MOS corners and the resistor
-temperature coefficient but not the resistor sheet-resistance spread; see
-`design/README.md` for the separate, unrecorded design-basis check and "Resistor-set
-coverage" below for the supplemental 225-point matrix. Provenance:
+temperature coefficient but not the resistor sheet-resistance spread; see "Resistor-set
+coverage" below for the supplemental 225-point matrix, which also reproduces the
+design-basis check in `design/README.md`. Provenance:
 `reuse.lock.json` stamps the gf180 source files read (schematic, netlist, design
 notes, testbench, record); the sky130 deck and evaluator are new code, not
 byte-copies, and the existential selection is this port's own addition.
@@ -906,8 +906,7 @@ No Monte Carlo; resistor and MIM-capacitor process spread is not in the 45-point
 (typical parameter set in all five sections; see "Resistor-set coverage"). Provenance: `reuse.lock.json` stamps
 the gf180 driver schematic, netlist, testbench and record that were read; the sky130
 decks are new except for the carried 50 pF load, stimulus and measurement
-definitions named in `driver_tb.spice`. Results and device reasons:
-`design/README.md`.
+definitions named in `driver_tb.spice`. Device reasons: `design/README.md`.
 
 ## receiver-edge-skew
 

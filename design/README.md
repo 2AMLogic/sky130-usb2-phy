@@ -2,11 +2,20 @@
 
 Analog schematics (xschem). One block per port issue (so far: `differential_receiver`, `se_receiver_dp` / `se_receiver_dm`, `dplus_pullup` and `differential_driver`, below): the analog blocks are ported here from `gf180-usb2-phy` (operator ruling 2026-10-08, #40) — see [`docs/porting-plan.md`](../docs/porting-plan.md).
 
+**Run results are not copied here.** This file holds each block's pin contract,
+topology and device reasons, with only the figures those reasons argue from. Each
+block's `Records:` line names its bench directories, the Monte Carlo and
+post-layout ones included.
+[`sim/README.md`](../sim/README.md) ("Which record to read") explains how to
+choose a record there and how to read one that is not `PASS`, and
+[`docs/characterization.md`](../docs/characterization.md) indexes the records
+cited against each spec row.
+
 `design/netlist/` holds synthesized gate-level netlists of the digital partition.
 `netlist/usb_utmi_top.v` is the Yosys/`sky130_fd_sc_hd` mapping of the real UTMI top
-(experiment `utmi-top`, [`flow/README.md`](../flow/README.md)); it is synthesis output
-only, not placed, routed or signed off, and the record beside it discloses a combinational
-loop found in the RTL.
+(experiment `utmi-top`); it is synthesis output only, and
+[`flow/README.md`](../flow/README.md) describes the place-and-route stages that
+consume it.
 
 ## `differential_receiver.sch` (issue #111)
 
@@ -16,12 +25,12 @@ and its netlist; stamped in `reuse.lock.json`). The topology is carried; every
 device was re-chosen for sky130 and every number re-measured. Nothing from the
 gf180 evidence (its record `20261008-193113-2e9f63e`) is a sky130 claim.
 
-**Status: measured at schematic level only** (no layout, no parasitics, no
-mismatch). Evidence: `sim/diff-receiver-sensitivity/records/20261009-121939-0555da1.md`
-(PASS 45/45 PVT corners at each of the common-mode points 0.8 / 1.65 / 2.5 V,
-batch job `klt-sim-dc49c715a6f2`). **Mismatch / Monte Carlo was not run**, so
-input-offset spread is not covered; the measured input-referred threshold is
-the systematic (deterministic) offset only.
+Records: `sim/diff-receiver-sensitivity/records/` (45-point PVT grid and
+225-point resistor-set matrix), `sim/diff-receiver-mismatch/records/` (Monte
+Carlo), `sim/diff-receiver-pex/records/` (post-layout) and
+`sim/receiver-edge-skew/records/` (edge timing with the single-ended receivers).
+The input-referred threshold in the corner records is the systematic
+(deterministic) offset only.
 
 Regenerate the netlist from the schematic with
 `design/export_netlist.sh differential_receiver` (xschem 3.4.7 with the sky130
@@ -91,7 +100,7 @@ of the chosen devices.
    resistor model, but the five bare sections `tt ff ss fs sf` all load the
    typical resistor set, so the 45-corner grid does **not** cover its
    sheet-resistance spread (#126, `sim/README.md` "Resistor-set coverage").
-   The supplemental 225-point resistor-set sweep (#136, record `20261010-094000-0d51889`,
+   The supplemental 225-point resistor-set sweep (#136, `sim/diff-receiver-sensitivity/`,
    675 point x common-mode combinations) passes with the same bounds: threshold
    -76.5 to -12.5 mV. It covers the PDK's global resistor/capacitor sets (with their drawn-width
    tolerances), not per-device mismatch, Monte Carlo or layout parasitics. Measured supply current for the whole receiver at
@@ -104,36 +113,12 @@ of the chosen devices.
    The testbench connects `VDD` to the swept source `vsup`.
 4. **Output domain:** 3.3 V, see above.
 
-### What the grid shows (record 20261009-121939-0555da1)
+### Findings and limits
 
-Input-referred threshold (`VDIFF = DP - DM` at which `RXD = VDD/2`, rising
-sweep, 1 mV step), over all 45 corners:
-
-| Common mode | min | max | worst corner |
-|---|---|---|---|
-| 0.8 V | -28.8 mV | -15.5 mV | `fs_100c_3.60v` |
-| 1.65 V | -29.5 mV | -12.5 mV | `sf_100c_3.60v` |
-| 2.5 V | -76.0 mV | -16.5 mV | `sf_100c_3.00v` |
-
-All inside the +/-200 mV bound; the worst-case margin to -200 mV is 124 mV and
-to +200 mV is 212 mV (the systematic offset is negative: the receiver
-switches to J when DP is still slightly below DM). Output beyond the boundary:
-RXD >= 1.0 x VDD (to the printed digits) for every VDIFF in [+200, +400] mV
-(the +200.5..+400 mV window and the +200 mV probe agree), and the low output
-peaks at 3.85 uV over [-400, -200.5] mV and at 4.13 uV at the -200 mV probe
-(both at 2.5 V common mode, `sf_100c_3.00v`), at all 135 PVT x
-common-mode combinations. The 2.5 V common-mode
-ceiling is the weakest point (largest threshold shift and largest low-level
-leakage, both at `sf` 100 C 3.0 V): this is the gf180 failure mechanism's
-sky130 counterpart. It does not fail here, with the P-heavy first inverter.
-
-Runner skew: this record's provenance line shows the client (klt 0.7.0), but
-the fleet runner that executed it was klt 0.5.0 (`report.json`
-`runner_compatibility: mismatch`, requested with the version check in `warn`
-mode); all 45 corners still returned finite `.meas` values in the raw ngspice
-logs. The re-run is record `20261020-172719-ca4a45a`, which supersedes this one
-on fleet runner klt 0.7.0 with `runner_compatibility: match` (the skew's
-history is in `sim/README.md` Known limits).
+The 2.5 V common-mode ceiling is the weakest point (largest threshold shift and
+largest low-level leakage, both at `sf` 100 C 3.0 V): this is the gf180 failure
+mechanism's sky130 counterpart. It does not fail here, with the P-heavy first
+inverter.
 
 Single-corner debug probes run locally before the grid (unrecorded
 observations, no evidence file; do not cite as measured evidence; tail
@@ -145,11 +130,10 @@ inverter output reached only 2.61 V (of 3.0 V) at `sf` -40 C 3.0 V before the
 second inverter restored the rail. That corner is one of the closest to
 failing at the buffer, although the recorded output passed.
 
-Not covered here: mismatch offset, supply/common-mode transients, input
-capacitance and pad loading, rise and fall at the USB data rate, layout
-parasitics. Propagation delay at the USB data rate is now measured, with the two
-single-ended receivers from the same stimulus, in `sim/receiver-edge-skew` (#871;
-`sim/README.md`).
+Not covered here: supply/common-mode transients, input capacitance and pad
+loading, rise and fall at the USB data rate. Propagation delay at the USB data
+rate is measured, with the two single-ended receivers from the same stimulus, in
+`sim/receiver-edge-skew` (#871; `sim/README.md`).
 
 ## `se_receiver_dp.sch`, `se_receiver_dm.sch` (issue #110)
 
@@ -164,14 +148,13 @@ evidence (records `20260817-203631-a408cb6` / `20260817-203654-a408cb6`) is a
 sky130 claim. The two cells are the same circuit and differ only in the
 names of the line input and the output pin.
 
-**Status: measured at schematic level only** (no layout, no parasitics, no
-mismatch). Evidence:
-`sim/se-receiver-dp-thresholds/records/20261009-142213-484240f.md` (D+, PASS
-45/45, batch job `klt-sim-a011a5f8e3fc`) and
-`sim/se-receiver-dm-thresholds/records/20261009-142853-484240f.md` (D-, PASS
-45/45, batch job `klt-sim-00d222e79282`). **Mismatch / Monte Carlo was not
-run**: comparator offset from device mismatch and divider-resistor mismatch
-are not covered; the measured threshold contains the systematic offset only.
+Records: `sim/se-receiver-dp-thresholds/records/` and
+`sim/se-receiver-dm-thresholds/records/` (45-point PVT grid and 225-point
+resistor-set matrix), `sim/se-receiver-mismatch/records/` (Monte Carlo, both
+cells), `sim/se-receiver-dp-pex/records/` and `sim/se-receiver-dm-pex/records/`
+(post-layout) and `sim/receiver-edge-skew/records/` (edge timing with the
+differential receiver). The threshold in the corner records is the systematic
+offset only.
 
 Regenerate the netlists with `design/export_netlist.sh se_receiver_dp` and
 `design/export_netlist.sh se_receiver_dm` (run here with xschem 3.4.4 and the
@@ -252,8 +235,8 @@ ratiometric `R1`/`R2` divider off `VDD`.
    current where 1.4 V is close to that corner's threshold. `RBIAS` sets the
    bias current, so its absolute spread matters; it is the same resistor as
    in the differential receiver (L = 140 um), whose bias was shown to work
-   across the grid. The supplemental 225-point resistor-set records (#136: D+
-   `20261010-074010-0d51889`, D- `20261010-090217-0d51889`) keep the threshold at
+   across the grid. The supplemental 225-point resistor-set sweeps (#136,
+   `sim/se-receiver-dp-thresholds/` and `sim/se-receiver-dm-thresholds/`) keep the threshold at
    1.250-1.514 V and `VREF` at 0.4249-0.4254 x `VDD` (1.275-1.531 V) with the PDK's
    global resistor/capacitor sets, all bounds unchanged and passing; the global sets
    move R1, R2 and `RBIAS` together, so independent R1/R2 mismatch is not covered.
@@ -266,44 +249,20 @@ ratiometric `R1`/`R2` divider off `VDD`.
    source `vsup`.
 4. **Output domain:** 3.3 V, see above.
 
-### What the grids show
+### Findings and limits
 
-The two records are identical in every measured value (same circuit, same
-deck apart from names). Over the 45 corners:
-
-| Quantity | min | max | Criterion |
-|---|---|---|---|
-| Switching threshold `vth_v` (first rising crossing of `VDD/2`) | 1.2505 V (`ff_100c_3.00v`) | 1.5136 V (`ss_-40c_3.60v`) | strictly inside (0.8, 2.0) V |
-| Last crossing `vth_last_v` | equal to `vth_v` at every corner (difference 0) | | within 1 mV of `vth_v` |
-| Threshold minus `VREF` (systematic offset) | -29.1 mV (`sf_100c_3.60v`) | -12.6 mV (`ss_-40c_3.00v`) | not a criterion |
-| Output max over input 0-0.8 V | | 48 nV (`fs_100c_3.60v`) | <= 0.1 x `VDD` |
-| Output min over input 2.0-3.0 V | = `VDD` at every corner (to printed digits) | | >= 0.9 x `VDD` |
-
-The worst margin to the ratified window is 450.5 mV above 0.8 V (at
-`ff_100c_3.00v`) and 486.4 mV below 2.0 V (at `ss_-40c_3.60v`). The threshold
-follows the supply (about 0.42 x `VDD`), so the low-supply corners sit
-nearest 0.8 V and the high-supply corners nearest 2.0 V. One rising crossing
-and nothing else at every corner: the response is monotonic over the swept
-0-3.0 V.
-
-Runner skew: as for the differential receiver, the fleet runner was klt
-0.5.0 against client 0.7.0 (`report.json` `runner_compatibility: mismatch`,
-version check `warn`); all 45 corners per line returned finite `.meas`
-values in the raw ngspice-46 logs. The execution-host PDK identity is
-client-reported (see `sim/README.md` Known limits). The D- record shows
-`dirty=True` because the D+ evidence was still uncommitted when it ran; both
-ran on commit `484240f`.
+The threshold follows the supply (about 0.42 x `VDD`), so the low-supply corners
+sit nearest 0.8 V and the high-supply corners nearest 2.0 V.
 
 Single-corner local debug (unrecorded, `--backend local --no-write`,
 `tt` 27 C 3.3 V, ngspice-42): threshold 1.383 V, `VREF` 1.403 V for both
 lines, matching the fleet result at that corner.
 
-Not covered here: mismatch offset (the 0.45 V margin each side is the budget
-for it, but no Monte Carlo was run), input hysteresis (the source has none
-and neither does this port), supply and line transients, input capacitance
-and pad loading, layout parasitics. Propagation delay at the USB data rate is
-now measured, with the differential receiver from the same stimulus, in
-`sim/receiver-edge-skew` (#871; `sim/README.md`).
+Not covered here: input hysteresis (the source has none and neither does this
+port), supply and line transients, input capacitance and pad loading.
+Propagation delay at the USB data rate is measured, with the differential
+receiver from the same stimulus, in `sim/receiver-edge-skew` (#871;
+`sim/README.md`).
 
 ## `dplus_pullup.sch` (issue #113)
 
@@ -317,8 +276,12 @@ bit, all-zero code = maximum resistance); every device and every number was
 re-derived for sky130. Nothing from the gf180 evidence (record
 `20260905-185112-6bfe679`, PASS 45/45) is a sky130 claim.
 
-**Status: schematic level only** (no layout, no parasitics, no mismatch, no
-regulator, no trim storage). Evidence: see "What the grid shows" below.
+Records: `sim/dplus-pullup-tolerance/records/` (45-point PVT grid and 225-point
+resistor-set matrix), `sim/dplus-pullup-load-14k25/records/`,
+`sim/dplus-pullup-load-15k75/records/` and `sim/dplus-pullup-load-24k80/records/`
+(other host loads), `sim/dplus-pullup-mismatch/records/` (Monte Carlo) and
+`sim/dplus-pullup-pex/records/` (post-layout).
+
 Regenerate the netlist with `design/export_netlist.sh dplus_pullup`; two
 consecutive exports on that host are byte-identical (xschem 3.4.4, installed
 open_pdks `sky130A` symbols); across hosts only `+` wrapping may differ, so check
@@ -348,10 +311,9 @@ claim is **"with the trim code selected at test"**, exactly as the source's.
 Where the code is stored is open (integrator).
 
 **`PU_EN` is the analog end of the section 6 "Control interface from UTMI
-layer" pull-up enable row.** `rtl/usb_utmi_top.v` synchronizes `TermSelect`
-and has no consumer for it; the intended connection is `TermSelect` (after
-the synchronizer) to `PU_EN` through a 1.8 V to `VPU` level shifter. No RTL is
-changed here and no connection is made.
+layer" pull-up enable row.** `rtl/usb_utmi_top.v` drives its `pullup_en` output
+from the synchronized `TermSelect`. The 1.8 V to `VPU` level shifter between
+that output and `PU_EN` is an integration item.
 
 **`VPU` source is undecided at the repo level** and not decided here. Options
 recorded, not chosen: an integrator-supplied rail; the 3.3 V I/O rail itself
@@ -400,15 +362,15 @@ DR-0003 are unchanged.
    MOS corners and the resistor temperature coefficient (`tc1r` 8.916e-4,
    `tc2r` 8.443e-7, `tnom` 30 C: factor 0.942 at -40 C, 1.067 at 100 C) but not
    the resistor sheet-resistance spread. That spread is what the trim range
-   exists for. It is now covered by a **recorded** supplemental sweep (#126,
+   exists for. It is covered by a **recorded** supplemental sweep (#126,
    `spec/decision-records/0005-resistor-sheet-resistance-corner-coverage.md`,
-   `sim/dplus-pullup-tolerance/records/20261010-014615-8ebfb55.md`): all 16
+   `sim/dplus-pullup-tolerance/`): all 16
    codes at 225 points = 5 MOS corners x {typical, `ll`, `hh`, `hl`, `lh`} x
-   3 temperatures x 3 supplies, batch job `klt-sim-10dfd5d87262`. The suffixed
+   3 temperatures x 3 supplies. The suffixed
    sections also change the capacitor set and the `tol_*` width tolerances, and
    they are the PDK's global corners, not per-device spread. The two
    single-corner local runs that this item used to carry as an unrecorded
-   check are reproduced exactly by that record:
+   check are reproduced exactly by that sweep:
 
    | Condition | R(code 0) | R(code 15) |
    |---|---|---|
@@ -425,8 +387,8 @@ DR-0003 are unchanged.
    window (minimum `n_in_window` = 2, e.g. `tt` 27 C 3.6 V) and the best code
    is between 1 and 14 (never an end code), and the per-point best resistance
    is 1467 to 1531 ohm (computed from the stored raw V(DP)). Local
-   mismatch Monte Carlo is now recorded separately
-   (`sim/dplus-pullup-mismatch/records/20261029-123112-2573ff3.md`: MOS mismatch from the PDK plus an
+   mismatch Monte Carlo is a separate bench
+   (`sim/dplus-pullup-mismatch/`: MOS mismatch from the PDK plus an
    explicit, assumed ladder-resistor spread, because the pinned PDK has no
    mismatch model for `res_generic_po`); global resistor spread is still the
    corner axis, and the best code is still chosen per point (per die in the
@@ -466,69 +428,23 @@ DR-0003 are unchanged.
    inverters from `VPU` to `VSS`; they exist so `PU_EN` and `TRIM` are
    active-high at the pin while the PMOS switches are active-low.
 
-### What the grid shows
+### Findings and limits
 
-Record `sim/dplus-pullup-tolerance/records/20261009-172948-d85f0dc.md`:
-**PASS 45/45**, batch job `klt-sim-92dd587c3e36` (fleet runner klt 0.5.0 against
-client 0.7.0, version check `warn`, see `sim/README.md` Known limits).
-Two earlier attempts the same day were refused by the batch fleet before any
-simulation (`batch_no_capacity`: no capacity in any of the 30 pools); their
-FAIL records `20261009-172121-d85f0dc` and `20261009-172711-d85f0dc` are kept
-as evidence of the attempts and do not count as coverage.
+**The trim code is chosen per corner.** A PASS means at least one code at each
+corner is inside the inclusive 1425-1575 ohm window. That proves the trim range
+and step cover the corners, not that one calibration code stays in the window
+across voltage and temperature after trimming at a single condition (different
+codes are best at different corners). `R_eff` per code is in each record for
+anyone who wants to compute the spread of a single fixed code.
 
-Method: 16 pull-up instances (one per trim code) at each corner, `PU_EN` = `VPU`,
-15 kohm host load from D+ to ground, `VPU` = `vsup`; `I_load = V(DP)/15000`,
-`R_eff = (VPU - V(DP))/I_load`, which includes the enable and bypass
-switches. PASS is existential **within each corner**: at least one code in
-the inclusive 1425-1575 ohm window, with all 16 codes present and finite.
+**No leakage limit is ratified and none is claimed** for the disabled state
+(`PU_EN` = 0). The recorded currents are engineering data (model leakage; the
+cell has no ESD structure and no pad). The 0.8 V ceiling on D+ while disabled is
+the ratified single-ended VIL used as an engineering criterion, not a leakage
+limit.
 
-| Quantity | min | max |
-|---|---|---|
-| Best code (closest to 1500 ohm, ties to the lowest) | 6 (`ff_-40c_3.00v`, 15 corners at code 6) | 10 (`tt_100c_3.60v`); codes used: 6, 7, 8, 9, 10 |
-| Best-code resistance | 1474.97 ohm (`tt_100c_3.60v`) | 1527.05 ohm (`ff_100c_3.30v`) |
-| Codes inside the window per corner | 2 (`ff_100c_3.00v`) | 3 (`tt_27c_3.30v`) |
-| `R_eff` code 0 (maximum) | 1785.67 ohm (`fs_-40c_3.60v`) | 2027.27 ohm (`sf_100c_3.00v`) |
-| `R_eff` code 15 (minimum) | 1021.22 ohm (`fs_-40c_3.60v`) | 1241.73 ohm (`sf_100c_3.00v`) |
-| Trim range (code 0 minus code 15) | 724.5 ohm (`sf_-40c_3.00v`) | 840.5 ohm (`fs_100c_3.60v`) |
-| Trim step (adjacent codes) | 45.57 ohm (`sf_-40c_3.00v`, code 7 to 8) | 56.46 ohm (`fs_100c_3.60v`, code 14 to 15) |
-| Non-monotonic adjacent pairs | 0 at every corner | |
-
-The step is 3.0-3.8 % of 1500 ohm, so the 150 ohm window always holds 2-3
-codes. The per-corner table (best code, best resistance, steps, range) is in
-the record; every raw `V(DP)` and every derived resistance is in
-`corners/20261009-172948-d85f0dc/evidence.json` and `report.json`.
-
-**Limits of this PASS.** (1) The code is chosen **per corner**: this proves the
-trim range and step cover all 45 corners, not that one calibration code stays
-in the window across voltage and temperature after trimming at a single
-condition (codes 6 to 10 are best at different corners; the grid does not
-show the spread of a single fixed code, although `R_eff` per code is in the
-record for anyone who wants to compute it). (2) The grid does not exercise
-the resistor sheet-resistance spread (item 2 above; the supplemental 225-point
-record covers the PDK's global resistor sets). (3) Schematic level:
-no mismatch in these corner records (local-mismatch Monte Carlo is in
-`sim/dplus-pullup-mismatch/records/20261029-123112-2573ff3.md`), no extracted parasitics, no layout. (4) `VPU` is an
-input, there is no regulator and no trim storage; nothing here is an
-integrated-PHY claim.
-
-**Disabled state** (`PU_EN` = 0, all 45 corners, same record). Conditions
-applied: d1 and d0 = TRIM 1111 / 0000 with the 15 kohm host load to ground;
-dz = TRIM 1111 with D+ forced to 0 V; dh = TRIM 1111 with D+ forced to `VPU`.
-
-| Quantity | min | max |
-|---|---|---|
-| `V(DP)`, loaded by 15 kohm (d1 / d0) | 1.8 uV (`sf_-40c_3.00v`) | 117 uV (`fs_100c_3.60v`) |
-| Current delivered into D+ by the pull-up, loaded (d1 / d0) | 0.12 nA | 7.79 nA (`fs_100c_3.60v`) |
-| Current delivered into D+, D+ forced to 0 V (dz) | 0.12 nA | 7.79 nA (`fs_100c_3.60v`) |
-| Current into D+ with D+ at `VPU` (dh) | -7.8 pA (`fs_100c_3.60v`) | +11.0 pA (`tt_-40c_3.60v`) |
-| Current drawn from `VPU` (d1, d0, dz) | 0.14 nA | 12.2 nA (d0, `sf_100c_3.60v`) |
-| Current drawn from `VPU` (dh) | 0.018 nA | 2.4 nA (`sf_100c_3.60v`) |
-
-D+ is not pulled up: with the 15 kohm load it stays at or below 117 uV, far
-below the sanity criterion of 0.8 V (the ratified single-ended VIL; an
-engineering criterion, not a leakage limit). **No leakage limit is ratified
-and none is claimed**: the currents are engineering data at schematic level
-(model leakage; no ESD structures, no pad, no layout).
+`VPU` is an input: the cell has no regulator and no trim storage, so nothing
+here is an integrated-PHY claim.
 
 ## `differential_driver.sch` (issue #112)
 
@@ -545,12 +461,14 @@ device was re-derived for sky130. Nothing from the gf180 evidence (record
 `20260817-203552-a408cb6`, four FAIL rows) is a sky130 claim; the four rows
 were re-measured.
 
-**Status: schematic level only** (no layout, no parasitics, no level shifter,
-no passive-process spread; local device mismatch is Monte-Carlo-recorded at
-`tt` (PASS), `sf40v36` (FAIL), `fs100v36` (match PASS, xover FAIL) and
-`fs100v30` (match FAIL, xover PASS) —
-`sim/driver-matching-mismatch/records/`). Evidence: "What the grids show"
-below. Regenerate the netlist with `design/export_netlist.sh
+Records: `sim/driver-static/records/` and `sim/driver-signal-quality/records/`
+(each holds a 45-point PVT history and a separate 225-point resistor-set
+history), `sim/driver-matching-mismatch/records/` (Monte Carlo, one corner per
+record) and `sim/diff-driver-pex/records/` (post-layout). Read every history
+before citing a row as met: the 45-point grid varies neither the passive process
+nor device mismatch.
+
+Regenerate the netlist with `design/export_netlist.sh
 differential_driver`; two consecutive exports on that host are byte-identical to the
 committed `design/netlist/differential_driver.spice` (xschem 3.4.4, installed
 open_pdks `sky130A` symbols; across hosts only `+` wrapping may differ, which
@@ -610,7 +528,7 @@ current-limited or ESD-protected here.
    3:1 in width (P 800 um : N 260 um), because sky130 thick-oxide hole mobility
    is lower than electron mobility. The measured result is a high-side output
    resistance of 29.8-40.2 ohm and a low-side one of 29.4-42.2 ohm over the 45
-   corners (record below).
+   corners (`sim/driver-static/`).
 2. **Series resistor: `res_generic_po`, W = 20 um.** The 28-44 ohm row is the
    total including FET on-resistance (FET Ron is about 8 ohm at `tt`/27 C, so
    RSER is sized at 26 ohm). `res_generic_po` was chosen over `res_generic_m1`
@@ -620,11 +538,12 @@ current-limited or ESD-protected here.
    area but the widest stated spread, 9.5-14.8 ohm/sq, and a thin film in a
    path that carries the full drive current). Poly in a wide 20 um strip keeps
    the current density low. The resistor's temperature behaviour is in the
-   grid (the -40/27/100 C axis); **its process sheet-resistance spread is not**:
-   the five sky130 process sections all load the typical resistor parameters
-   (the same limit as the pull-up, #113). The 28-44 ohm margin (1.4 ohm on the
-   low side) would be consumed by a wider `rp1` spread; that is not claimed
-   either way.
+   45-point grid (the -40/27/100 C axis); **its process sheet-resistance spread
+   is not**: the five sky130 process sections all load the typical resistor
+   parameters (the same limit as the pull-up, #113). The supplemental 225-point
+   resistor-set matrix in `sim/driver-static/` varies it. The 28-44 ohm margin
+   over the 45-point grid is thin (1.4 ohm on the low side), so read that row
+   on the 225-point matrix as well.
 3. **Edge-rate control: not the source's poly gate resistor.** The source
    slows the gates with a poly RC and into a fixed ~36 ohm metal resistor; the
    source evidence shows that this gives a corner-dependent edge (22.3 ns at
@@ -677,84 +596,17 @@ and are repeated in every record.)
   peak). Pad current is reported separately from the enabled output
   resistance.
 
-### What the grids show
+### Findings and limits
 
-45-corner runs, `klt sim` on the Spot batch fleet (tt/ff/ss/fs/sf x -40/27/100
-C x 3.0/3.3/3.6 V; deterministic, no mismatch, no resistor/capacitor spread).
-Fleet runner klt 0.5.0 against client 0.7.0 (`runner_compatibility:
-mismatch`, version check `warn`; the same skew as #111). Each record's
-`report.json` shows 45 results, all finite.
+**Forcing the pad above `VDD` while the driver is disabled forward-biases the
+output PMOS drain junction.** This is real behaviour of the schematic when the
+pad can sit above `VDD`; no limit exists, so it is reported, not judged. DR-0006
+(`spec/decision-records/0006-disabled-pad-leakage-envelope.md`) proposes an
+envelope and budget, awaiting operator ratification.
 
-**Signal quality**, record `20261009-182102-e232b2f` (batch job
-`klt-sim-cfe0e1417464`), 50 pF per line: PASS 45/45.
-
-| Row (spec section 6) | Bound | Sky130 result (min / max, corner) | Verdict |
-|---|---|---|---|
-| Rise time, D+ and D- | 4-20 ns | 8.69 (`ff_100c_3.60v`) / 11.23 (`ss_-40c_3.00v`) | PASS 45/45 |
-| Fall time, D+ and D- | 4-20 ns | 8.43 (`ff_100c_3.60v`) / 11.70 (`ss_-40c_3.00v`) | PASS 45/45 |
-| Rise/fall matching, all four pairings | 0.9-1.1 | 0.9279 (`fs_100c_3.00v`) / 1.0772 (`sf_-40c_3.60v`) | PASS 45/45 |
-| Crossover, rising and falling | 1.3-2.0 V | 1.4844 (`sf_-40c_3.00v`) / **1.9933** (`fs_100c_3.60v`) | PASS 45/45 |
-| Monotonic single crossing | first = second = last | all slopes of the right sign; 1 rising and 1 falling crossing | PASS 45/45 |
-| Aggregate FS signal quality | all of the above | derived from the rows above | PASS 45/45 |
-
-Margins are thin in two places: crossover 6.7 mV below 2.0 V at the
-fast-P/slow-N, hot, high-supply corner, and matching 0.9279 at `fs_100c_3.00v`
-(bound 0.9). Mismatch and passive spread, which are not in the grid, could
-move both; the PASS is for the deterministic grid only. Mismatch is now
-measured at `tt` (six graded rows, all PASS:
-`sim/driver-matching-mismatch/records/20261115-040553-f76df63.md`), at
-`sf40v36`, which fails all four rise/fall ratios against the 1.1 bound
-(`sim/driver-matching-mismatch/records/20261115-064022-f76df63.md`), and at
-`fs100v36` — the thin-margin crossover corner itself — where the mismatch tail
-does move it: match PASS (all four ratios yield 1), xover FAIL (empirical
-yield 0.6675 / 0.655 against the 0.99 target:
-`sim/driver-matching-mismatch/records/20261115-172039-45b6298.md`), and at
-`fs100v30`, the thinnest low-side matching margin: the four ratios' mismatch
-tails cross the 0.9 bound there (3-4 of 400 samples per ratio, worst 0.8755;
-crossover still PASSes —
-`sim/driver-matching-mismatch/records/20261115-141134-38bdad2.md`); passive
-spread is still unsimulated. The four rows that
-failed in gf180 pass here; that is a sky130 measurement, not an inference from
-gf180.
-
-**Static**, record `20261009-185058-e232b2f` (batch job
-`klt-sim-d7588a09de82`): PASS 45/45.
-
-| Row | Bound | Sky130 result (min / max, corner) | Verdict |
-|---|---|---|---|
-| VOH, 15 kohm to ground | 2.8-3.6 V | 2.992 (`sf_100c_3.00v`) / 3.593 (`fs_-40c_3.60v`) | PASS 45/45 |
-| VOH, 1.5 kohm to 3.6 V (literal reading) | 2.8-3.6 V | 3.012 (`fs_-40c_3.00v`) / 3.600 (`tt_27c_3.60v`) | PASS 45/45 (reaches the 3.6 V bound as the driver is pulled toward the 3.6 V load) |
-| VOL, 1.5 kohm to 3.6 V | 0.0-0.3 V | 0.069 (`sf_-40c_3.60v`) / 0.097 (`fs_100c_3.00v`) | PASS 45/45 |
-| Output resistance, driving high | 28-44 ohm | 29.8 (`fs_-40c_3.60v`) / 40.2 (`sf_100c_3.00v`) | PASS 45/45 |
-| Output resistance, driving low | 28-44 ohm | 29.4 (`sf_-40c_3.60v`) / 42.2 (`fs_100c_3.00v`) | PASS 45/45 |
-| Enable truth table (16 combinations, both lines) | driven 1 >= 0.95 VDD, driven 0 <= 0.05 VDD, released 0.48-0.52 VDD (engineering criteria) | driven high 2.994-3.595 V, driven low 4.5-7.2 mV, released 1.4999-1.8 V (VDD/2) | PASS 45/45 |
-
-**Disabled-pad leakage (engineering data; no ratified limit exists and none is
-applied):** pad forced 0-3.6 V while disabled, current out of the pad: -22.7
-nA to +6.3 nA at 0, 1.5 and 3.0 V across the grid; the held line at VDD/2
-carries -14.2 nA to +0.05 nA. **Forcing the pad to 3.6 V on a 3.0 V rail
-forward-biases the output PMOS drain junction: -259 uA at `fs_100c_3.00v`** (-3
-nA at `tt` 27 C 3.3 V). This is real behaviour of the schematic when the pad
-can sit above `VDD` while the driver is disabled; no limit exists, so it is
-reported, not judged; DR-0006 (`spec/decision-records/0006-disabled-pad-leakage-envelope.md`) proposes an envelope and budget, awaiting operator ratification. Enable/disable
-transitions into a pad forced to `VDD`/2: disabled current up to 14.2 nA
-(`sf_100c_3.60v`), enable at 102.6-106.0 ns after the `OE` edge at 100 ns,
-release at 209.9-226.4 ns after the 200 ns edge, enabled current 33-59 mA
-(sign correct on all four pad-and-data cases), and a wrong-polarity peak of up
-to 3.0 mA (`ff_-40c_3.60v`) during the transition; static supply current
-150.8-254.7 uA (bias network).
-
-**Limits of these PASSes.** (1) Schematic level: no extracted parasitics, no
-layout, no pad or ESD; mismatch / Monte Carlo recorded at all four corners —
-`tt` (PASS), `sf40v36` (FAIL — mismatch moves the rise/fall ratios out of
-0.9-1.1), `fs100v36` (match PASS, xover FAIL —
-`sim/driver-matching-mismatch/records/20261115-172039-45b6298.md`) and
-`fs100v30` (match FAIL, xover PASS —
-`sim/driver-matching-mismatch/records/20261115-141134-38bdad2.md`).
-(2) The grid does not
-exercise resistor or MIM capacitor process spread (item 2 above); both are in
-the edge rate and the output resistance. (3) The load for VOH/VOL awaits DR-0004
-ratification. (4) The harness job ran on a fleet runner older than the client.
-(5) Two earlier attempts per experiment that the fleet refused for capacity
-(`BATCH_MAX_CONCURRENT_INSTANCES`, then `batch_no_capacity`) are kept as FAIL
-records; no local fallback was run.
+**Limits.** (1) The cell has no pad or ESD structure. (2) The 45-point grid does
+not exercise resistor or MIM capacitor process spread (item 2 above), and both
+are in the edge rate and the output resistance. It does not exercise device
+mismatch either. A result on that grid therefore does not carry over to the
+225-point or Monte Carlo runs. (3) The load for VOH/VOL awaits DR-0004
+ratification.
