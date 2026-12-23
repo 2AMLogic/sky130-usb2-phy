@@ -36,9 +36,8 @@ The sky130A hash above is the one recorded here for reproducibility; re-check
 `ciel output --pdk-family sky130` (or `cat ~/.ciel/sky130A/SOURCES`) if a later session shows a different hash and
 update this doc rather than silently treating a drifted PDK as equivalent.
 
-The August install resolved cocotb 2.0.1. Section 3.1 records a later
-run with 2.1.0 on CPython 3.14.6. For a fresh install, use §3 to select
-the cocotb version supported by the installed `klt` release.
+The August install resolved cocotb 2.0.1. For a fresh install, use §3 to
+select the cocotb version supported by the installed `klt` release.
 
 ## 2. Install Icarus Verilog
 
@@ -64,53 +63,25 @@ export PATH="$(uv tool dir --bin):$PATH"
 The UTMI stub smoke test in §7 exercises the install under Icarus and
 reports the resolved `cocotb_version`.
 
-### 3.1 Recorded: unpinned cocotb on a **Python 3.14** `klt` environment (2026-09-29)
-
-This earlier setup was measured end-to-end on Ubuntu, x86_64.
-
-| Fact | Value |
-|---|---|
-| Interpreter | CPython **3.14.6** |
-| `klt` | **0.6.0+ge55764df04d8** (same git rev as this machine's `uv tool install`ed `klt`) |
-| Before installing cocotb | `klt functional-verification` reported `cocotb is not installed (import failed: No module named 'cocotb_tools')` and the hint `(cocotb 2.0 supports Python <= 3.13)` |
-| Unpinned `uv pip install … cocotb` | resolves **cocotb 2.1.0**, installs `cocotb-2.1.0-cp314-cp314-manylinux2014_x86_64…whl` — **no version-refusal error** |
-| After installing cocotb | all five `verification/request-*.json` testbenches report `"status": "pass"` (59 tests: 2 + 19 + 10 + 26 + 2, 0 failed), `"cocotb_version": "2.1.0"`, `"engine_version": "13.0"` |
-
-That `klt` build printed the Python 3.13 hint on any `cocotb_tools` import
-failure. On the date of this run, cocotb 2.1.0 declared
-`requires-python >= 3.9` and shipped the CPython 3.14 wheel used above.
-
-**How to reproduce this without touching a shared `klt` install.** On a shared
-fleet host, `$(uv tool dir)/klayout-tools/` is provisioned identically across
-every worker and must not be mutated. Build the equivalent environment inside
-your own worktree instead — same `klt` rev, same unpinned cocotb command, only
-the `--python` target differs:
+On a shared fleet host, do not change the shared `klt`; run the stub smoke test
+from the repository root in a throwaway environment instead:
 
 ```bash
-# from your worktree root; everything lands under the gitignored .loom/tmp/
-export UV_PYTHON_INSTALL_DIR="$PWD/.loom/tmp/uv-python"
-export UV_CACHE_DIR="$PWD/.loom/tmp/uv-cache"
-uv venv --python 3.14 .loom/tmp/venv314
-# pin the SAME klt rev the shared tool has: see $(uv tool dir)/klayout-tools/uv-receipt.toml
-uv pip install --python .loom/tmp/venv314/bin/python \
-  "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools.git@<rev>"
-uv pip install --python .loom/tmp/venv314/bin/python cocotb   # reproduce the September install
-.loom/tmp/venv314/bin/klt functional-verification verification/request-utmi_stub.json --format json
-rm -rf .loom/tmp/venv314 .loom/tmp/uv-python .loom/tmp/uv-cache   # scratch, never evidence
+uvx --isolated --from 'klayout-tools[functional-verification]' \
+  klt functional-verification verification/request-utmi_stub.json --format json
 ```
 
-### 3.2 Related: `signoff` grading needs its own pinned `klt` venv
+### 3.1 Related: `signoff` grading needs its own pinned `klt` venv
 
 The verification harness above runs on whatever `klt` the machine has. The
 signoff gate (`python3 signoff/check.py`, see [`signoff/README.md`](../signoff/README.md))
 is stricter: it hard-fails unless the `klt` on `PATH` is the *released
 registry wheel* pinned in `signoff/toolchain.json` — the shared fleet `klt`
 (`~/.local/bin/klt`, a git snapshot with `is_release false`) and a one-shot
-`uvx --from …` invocation both fail it. Build the throwaway venv the same way
-as the cocotb environment above (never host-wide, never over the shared tool)
-and run the gate through it — the version-agnostic recipe and its caveats
-(wrong-grader false drift, the `uvx` trap, the grader-free `--pins-only`
-half) live in `signoff/README.md` §
+`uvx --from …` invocation both fail it. Build a throwaway venv (never
+host-wide, never over the shared tool) and run the gate through it — the
+version-agnostic recipe and its caveats (wrong-grader false drift, the `uvx`
+trap, the grader-free `--pins-only` half) live in `signoff/README.md` §
 [How to re-run the grading](../signoff/README.md#how-to-re-run-the-grading);
 one recipe, one home, not duplicated here.
 
@@ -249,9 +220,3 @@ logic). See [`docs/baseline.md`](baseline.md) for the full recorded result.
 - `klt synthesize` 0.2.0 crashed when Yosys omitted `sequential_area` from
   its statistics. The upstream issue closed on 2026-08-05.
   [2AMLogic/klayout-tools#560](https://github.com/2AMLogic/klayout-tools/issues/560)
-- [2AMLogic/klayout-tools#2610](https://github.com/2AMLogic/klayout-tools/issues/2610) —
-  `klt functional-verification`'s "cocotb is not installed" message hardcodes
-  a stale `(cocotb 2.0 supports Python <= 3.13)` hint, emitted on any
-  `cocotb_tools` import failure regardless of the installed/available cocotb
-  version — see the September measurement in §3.1. Filed generically per
-  `CLAUDE.md`'s friction protocol.
