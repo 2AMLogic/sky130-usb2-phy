@@ -994,11 +994,10 @@ tool at `2AMLogic/klayout-tools`, and each is linked from every record:
 | [#2136](https://github.com/2AMLogic/klayout-tools/issues/2136) | `lvs`'s signal compare corresponds a supply net in the layout to an unrelated signal net in the reference and still reports `status: "match"` on that pairing, with no distinguishing flag, when the reference (`gate-level-verilog`) carries no supply pins to match against. See "The power-connectivity rule". |
 | [#9453](https://github.com/2AMLogic/klayout-tools/issues/9453) | `erc --pdk sky130` reports an antenna `violate` on every gate whose net is a supply rail reached through a tie cell: no diode credit on sky130 and no contacted-diffusion disclosure (the #6975/#7243 field is GF180-only). Found on the real top's ERC read (issue #117); see `layout/README.md`. |
 
-An earlier filing,
-[#560](https://github.com/2AMLogic/klayout-tools/issues/560) (`klt synthesize`
-crashes on a Yosys build with no `sequential_area` field), came out of the
-synthesis baseline in [`docs/baseline.md`](../docs/baseline.md) and is
-worked around by using `yowasp-yosys`.
+The [synthesis baseline](../docs/baseline.md) exposed a crash in
+`klt synthesize` 0.2.0 when Yosys omitted `sequential_area` from its
+statistics. The upstream issue closed on 2026-08-05.
+[klayout-tools#560](https://github.com/2AMLogic/klayout-tools/issues/560)
 
 ## What this flow does *not* produce
 
