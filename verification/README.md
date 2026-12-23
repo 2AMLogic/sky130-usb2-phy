@@ -22,7 +22,7 @@ runner, CI installs pytest and Icarus Verilog, then runs
   `klt` is absent the runner's skip warning names that same glob — so no
   summary of the coverage needs a parallel edit.
 
-**Not installed in CI, on purpose:** Yosys (`yowasp-yosys`) and the sky130A
+**Not installed in CI, on purpose:** Yosys and the sky130A
 PDK (`ciel enable`), the other two pieces of
 `docs/environment-setup.md`'s full bootstrap. `npm run check:ci` never calls
 `klt synthesize` — none of the `request-*.json` files drive a synthesis
