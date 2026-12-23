@@ -10,5 +10,6 @@
   "parasitics": true,
   "spef": ".klt/extract/usb_utmi_top.spef",
   "report_parasitics": "slim",
-  "no_netlist": true
+  "no_netlist": true,
+  "omit_dead_metal": true
 }

@@ -76,6 +76,16 @@ reasons are here.
   (klayout-tools#951), so the SPEF's `*D_NET` names are the strings the OpenSTA
   session has linked. Without it almost nothing annotates.
 
+The two real-top templates also set:
+
+- **`omit_dead_metal`**: the report leaves out the `dead_metal` rows, one per
+  metal cluster that joins no extracted net. With `abstract_cells` set, the
+  wiring inside every abstracted cell is such a cluster, so the list grows with
+  the instance count and nothing here reads it. klt still detects dead metal:
+  the report keeps the totals per layer in `dead_metal_summary` and the one
+  warning that states them, and says `dead_metal_omitted: true`. To get the
+  rows, run the archived request again without this key.
+
 `request-extract-parasitics-usb_utmi_top.json` alone also sets:
 
 - **`parasitics`, `spef`**: real per-net R/C of the committed routed stream,
