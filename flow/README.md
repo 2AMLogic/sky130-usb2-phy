@@ -110,8 +110,12 @@ PDK=sky130A python3 flow/run_flow.py --corners tt_025C_1v80 \
 python3 flow/run_flow.py --dry-run
 ```
 
-Prerequisites: `klt`, a `sky130A` PDK install, and an `openroad` binary on
-`$PATH` — see [`docs/environment-setup.md`](../docs/environment-setup.md).
+Prerequisites: `klt`, `uvx`, a `sky130A` PDK install, and an `openroad` binary
+on `$PATH` — see [`docs/environment-setup.md`](../docs/environment-setup.md).
+DRC runs through `uvx --from` at the release `drc-deck-coverage.json` pins
+(`--drc-klt-from` overrides); the other five stages use the installed `klt`. If
+DRC still ran a different deck, the run exits `2` before writing that corner's
+record.
 Per-corner scratch lands in `flow/build/<corner>/` (gitignored). Records and
 raw `klt` envelopes land under `flow/smoke-utmi_stub/` (committed). The
 nominal corner's physical artifacts are copied into `layout/` (committed) —

@@ -22,6 +22,11 @@ the curated deck to), so its committed document carries a repo-local
 (`drc_argv`, which `run_physical_utmi_top.py` reuses for the real-top
 template). It is deliberately NOT labelled as a `klt` schema.
 
+DRC runs through that pinned release (`--drc-klt-from` overrides); the other
+stages use the installed klt. `flow/check_records.py` refuses a record whose
+deck hash is not the pinned one, so a run on any other deck stops before it
+writes one.
+
 Usage:
 
     PDK=sky130A python3 flow/run_flow.py                 # every committed corner
@@ -398,11 +403,24 @@ def stage_lvs(
     return run_klt(["lvs", path.name], work, env)
 
 
+def pinned_drc_release(coverage: dict) -> str:
+    """The klt release `flow/drc-deck-coverage.json` enumerates the deck's gaps for."""
+    return f"klayout-tools=={coverage['klt_release']['package_version']}"
+
+
 def stage_drc(
-    work: Path, gds_path: str, env: dict[str, str], klt_cmd: list[str] | None = None
+    work: Path, gds_path: str, env: dict[str, str], coverage: dict, klt_from: str
 ) -> dict:
+    """Run DRC through `uvx --from klt_from klt`; raise unless it ran the deck `coverage` pins."""
     doc = load_json(FLOW_DIR / "request-drc-utmi_stub.json")
-    return run_klt(drc_argv(doc, gds_path), work, env, klt_cmd)
+    drc = run_klt(drc_argv(doc, gds_path), work, env, ["uvx", "--from", klt_from, "klt"])
+    deck_hash = ((drc.get("provenance") or {}).get("deck") or {}).get("content_hash")
+    if deck_hash != coverage["content_hash"]:
+        raise StageError(
+            f"DRC through {klt_from} ran deck {deck_hash} but flow/drc-deck-coverage.json pins "
+            f"{coverage['content_hash']} -- flow/check_records.py would refuse the record"
+        )
+    return drc
 
 
 # --------------------------------------------------------------------------
@@ -1104,17 +1122,15 @@ def main(argv: list[str] | None = None) -> int:
         metavar="REQUIREMENT",
         default=None,
         help=(
-            "run only the DRC stage through `uvx --from REQUIREMENT klt` (e.g. "
-            "klayout-tools==0.5.0) in a throwaway environment, so the curated deck stays at "
-            "the revision flow/drc-deck-coverage.json describes while the other stages use "
-            "the installed klt"
+            "run the DRC stage through `uvx --from REQUIREMENT klt` (default: the release "
+            "flow/drc-deck-coverage.json pins); the other stages use the installed klt"
         ),
     )
     args = parser.parse_args(argv)
-    drc_klt_cmd = ["uvx", "--from", args.drc_klt_from, "klt"] if args.drc_klt_from else None
 
     corners_cfg = load_json(FLOW_DIR / "corners.json")
     coverage = load_json(FLOW_DIR / "drc-deck-coverage.json")
+    drc_klt_from = args.drc_klt_from or pinned_drc_release(coverage)
     waivers = load_json(FLOW_DIR / "waivers.json").get("waivers", {})
     committed = list(corners_cfg["committed"])
     nominal = corners_cfg["nominal"]
@@ -1138,13 +1154,18 @@ def main(argv: list[str] | None = None) -> int:
     log(f"  experiment : {EXPERIMENT}")
     log(f"  corners    : {', '.join(corners_run)}")
     log(f"  nominal    : {nominal} (its DEF/GDS/as-built netlist are committed to layout/)")
+    log(f"  drc klt    : {drc_klt_from} (deck {coverage['content_hash'][:22]}...)")
     if args.dry_run:
         log("  dry run -- nothing executed")
         return 0
 
-    if shutil.which("klt") is None:
-        print("run_flow: `klt` is not on PATH -- see docs/environment-setup.md", file=sys.stderr)
-        return 2
+    for tool in ("klt", "uvx"):
+        if shutil.which(tool) is None:
+            print(
+                f"run_flow: `{tool}` is not on PATH -- see docs/environment-setup.md",
+                file=sys.stderr,
+            )
+            return 2
 
     env = dict(os.environ)
     env.setdefault("PDK", "sky130A")
@@ -1232,7 +1253,7 @@ def main(argv: list[str] | None = None) -> int:
             lvs = stage_lvs(work, extracted_netlist, par_paths["verilog"], env)
 
             log("  [6/6] klt drc")
-            drc = stage_drc(work, par_paths["gds"], env, drc_klt_cmd)
+            drc = stage_drc(work, par_paths["gds"], env, coverage, drc_klt_from)
         except StageError as exc:
             print(f"\nrun_flow: stage failed at corner {corner}:\n  {exc}", file=sys.stderr)
             return 2
