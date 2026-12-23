@@ -1613,13 +1613,6 @@ def test_every_committed_record_declares_it_anchors_no_design_claim():
         assert meta["design"]["anchors_design_claim"] is False, record.name
 
 
-def test_every_committed_record_lists_the_upstream_tool_gaps():
-    for record in real_record_paths():
-        meta = read_meta(record)
-        assert meta["tool_gaps"], record.name
-        assert all(url.startswith("https://") for url in meta["tool_gaps"]), record.name
-
-
 def test_one_record_per_committed_corner():
     committed = json.loads((FLOW_DIR / "corners.json").read_text())["committed"]
     corners = {read_meta(r)["corner"] for r in real_record_paths()}

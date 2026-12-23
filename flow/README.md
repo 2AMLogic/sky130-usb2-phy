@@ -243,13 +243,10 @@ re-run against that corner's liberty, not just re-timed. That is more
 expensive than one build swept across corners, and it is the point: this flow
 exists to put the *tools* under load at every corner, not only OpenSTA.
 
-Each corner is additionally re-timed by `klt sta` against its own routed DEF,
-because that is the only way to get per-corner **TNS**: `klt
-place-and-route`'s own `pdk.sweep_corners` breakdown reports worst slack per
-corner and no TNS
-([klayout-tools#1866](https://github.com/2AMLogic/klayout-tools/issues/1866)).
-The native sweep's rows are recorded anyway, as a cross-check, under
-`stages.place_and_route.native_corner_sweep`.
+Each corner also gets a standalone `klt sta` run against its own routed DEF.
+For comparison, `stages.place_and_route.native_corner_sweep` records the
+timing rows that `klt place-and-route` reports when it sweeps the same build
+across the committed corners.
 
 ---
 
@@ -463,22 +460,18 @@ evidence, and it is stated here rather than buried in a record.
 
 `utmi_stub` is nine flip-flops whose `D` inputs are primary input ports and
 whose `Q` outputs are primary output ports. **There is no
-register-to-register path anywhere in it.** Neither `klt place-and-route` nor
-`klt sta` has any surface for `set_input_delay` / `set_output_delay` or a
-caller-supplied SDC — both emit `create_clock` and nothing else — so the
-ports carry no arrival or required time, OpenSTA has no startpoint or
-endpoint, and every timing field comes back as its unconstrained sentinel,
-literally `1e+39`.
+register-to-register path anywhere in it.** The stub's P&R and STA requests
+constrain only the clock. Without input or output delays, OpenSTA has no
+constrained data path to time and reports its worst-slack sentinel, `1e+39`.
 
 That sentinel is a *positive number*. A naive `wns >= 0` gate reads it as an
 enormous margin and reports "timing closed" with maximum confidence on zero
 evidence. This flow classifies it as its own verdict precisely so that cannot
 happen here, and `check_records.py` fails any record that calls it a pass.
 
-Filed upstream as
-[klayout-tools#1865](https://github.com/2AMLogic/klayout-tools/issues/1865),
-with a suggested fix for the sentinel-as-measurement trap independent of the
-missing constraint surface.
+The original report covered both the missing I/O delay support and the risk
+of interpreting the sentinel as measured slack.
+[klayout-tools#1865](https://github.com/2AMLogic/klayout-tools/issues/1865)
 
 **Consequence, stated plainly: this flow has closed no timing, at any corner.**
 The six committed records are evidence that the multi-corner plumbing runs,
@@ -1024,10 +1017,10 @@ a finding — the record stands with the claim `false`, and `signoff/check.py`
 
 ## Upstream tool gaps found while building this flow
 
-Per `CLAUDE.md`'s friction protocol, each is filed generically against the
-tool at `2AMLogic/klayout-tools`, and each is linked from every record:
+These issues were filed against `2AMLogic/klayout-tools` while building the
+flow. All are closed upstream.
 
-| Issue | Gap |
+| Issue | Gap at the time of filing |
 |---|---|
 | [#1865](https://github.com/2AMLogic/klayout-tools/issues/1865) | No `set_input_delay`/`set_output_delay`/SDC surface on `place-and-route` or `sta`, and the `1e+39` unconstrained sentinel is returned as if it were slack. |
 | [#1866](https://github.com/2AMLogic/klayout-tools/issues/1866) | The per-corner sweep reports WNS only — no per-corner TNS, so recovering it costs one extra `klt sta` run per corner. |
