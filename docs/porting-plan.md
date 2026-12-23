@@ -1,12 +1,14 @@
 # Analog porting plan: gf180-usb2-phy to sky130
 
-Status: planning document, issue #106. Written 2026-10-09. **No analog
-circuit exists in this repository yet.** Nothing here is a sky130 electrical
-claim: every gf180 result quoted below is *source evidence* about the design
-being ported, measured on a different PDK over a different PVT envelope.
-sky130 results come only from the per-block port issues listed at the end,
-each against this repo's ratified targets in
-[`spec/usb2-phy.md`](../spec/usb2-phy.md) §6.
+Status: planning document, issue #106. Written 2026-10-09. The analog sim
+harness (#109) and the four block ports (#110 to #113) it planned are merged.
+Nothing here is a sky130 electrical claim: every gf180 result quoted below is
+*source evidence* about the design being ported, measured on a different PDK
+over a different PVT envelope. For sky130 results against this repo's ratified
+targets in [`spec/usb2-phy.md`](../spec/usb2-phy.md) §6, read
+[`characterization.md`](characterization.md) and the records it cites. For each
+block's device choices and the reasons, read
+[`design/README.md`](../design/README.md).
 
 ## The ruling this plan implements
 
@@ -29,7 +31,7 @@ is shaped by high-speed requirements.
 Every source read for this plan, at the commit read. The same files are
 stamped (SHA-256 of the upstream bytes at that commit, `mode: fetched`) in
 [`reuse.lock.json`](../reuse.lock.json). No gf180 bytes are committed here:
-the sky130 schematics will be new designs, not vendored copies.
+the sky130 schematics are new designs, not vendored copies.
 
 | Repo | Commit | Read for |
 |---|---|---|
@@ -92,50 +94,22 @@ These deltas apply to every block and are why no gf180 number carries over.
 | PDK | `gf180mcuD` | `sky130A` |
 | Supplies | single 3.3 V rail for logic and analog | 1.8 V core + 3.3 V I/O (`spec/usb2-phy.md` §5) |
 | Analog PVT envelope | -40/27/125 degC, 2.97-3.63 V | -40...100 degC, I/O 3.0-3.6 V (DR-0001 Decision 5); corner set fixed by #109 |
-| MOS devices | `nfet_03v3` / `pfet_03v3`, L >= 0.28 um | no direct equivalent; see "Device candidates" |
+| MOS devices | `nfet_03v3` / `pfet_03v3`, L >= 0.28 um | no direct equivalent; choices and reasons in [`design/README.md`](../design/README.md) |
 | Digital/analog boundary | same rail, no level shifting | 3.3 V analog <-> 1.8 V core needs level shifting (integration item, not owned by any port issue) |
-
-### Device candidates (sky130, unresolved)
-
-Read from the installed open_pdks `sky130A` library; existence of a model is
-all this establishes. **No mapping is decided by this plan.** Each port issue
-chooses, measures and records its own devices; voltage-class names alone are
-not a mapping.
-
-- MOS devices that see the 3.3 V rail:
-  `sky130_fd_pr__nfet_g5v0d10v5` / `sky130_fd_pr__pfet_g5v0d10v5` (thick
-  oxide; model bins start at L = 0.5 um, versus gf180's 0.28 um), and the
-  native `sky130_fd_pr__nfet_03v3_nvt` (near-zero threshold, also L >= 0.5 um;
-  not a drop-in for an enhancement device). The core `*_01v8*` devices are
-  not candidates for anything across the 3.3 V rail. `spec/usb2-phy.md` §5
-  already names this choice ("native 3.3 V vs. 5 V-tolerant thick-oxide
-  devices operated at 3.3 V") as an implementation decision; it is now owed
-  by the port issues in this repo.
-- Resistors: `sky130_fd_pr__res_generic_po` (sheet parameter `rp1` 48.2
-  ohm/sq nominal; the open_pdks parameter sets span 42.2-55.8),
-  `sky130_fd_pr__res_high_po_*` and `res_xhigh_po_*` (fixed widths 0.35,
-  0.69, 1.41, 2.85, 5.73 um), diffusion resistors (`res_generic_nd`/`pd`,
-  with `__hv` variants), and interconnect resistors `res_generic_l1` (li1,
-  12.2 ohm/sq nominal; 9.5-14.8) and `res_generic_m1` (met1, 0.125 ohm/sq;
-  0.105-0.145). Which parameter set belongs to which process corner has to
-  be read from the corner files at design time; the spans above are only
-  the min and max values that appear.
 
 ## Per-block plan
 
-One row per block. "Inherited failing rows" means rows that fail in the
-gf180 evidence index at the pinned commit; a sky130 port starts from the same
-topology and must re-measure them, not assume them fixed or failed.
+One row per block.
 
-| Block | Source (gf180 @ `0aab249`) | Source devices and resistors | sky130 choices owed (unresolved) | §6 targets at risk on sky130 | Inherited failing rows | Port issue |
-|---|---|---|---|---|---|---|
-| FS line driver | [`design/differential_driver.sch`](https://github.com/2AMLogic/gf180-usb2-phy/blob/0aab24943aa1379026ccebb8e5746580f1eb7947/design/differential_driver.sch), [`netlist`](https://github.com/2AMLogic/gf180-usb2-phy/blob/0aab24943aa1379026ccebb8e5746580f1eb7947/design/netlist/differential_driver.spice) | `nfet_03v3` x4, `pfet_03v3` x4; gate-slew `ppolyf_u` (W=1u L=2u) x2; series `rm1` (W=2u L=800u, ~36 ohm) x2 | **Resolved (#112):** MOS `sky130_fd_pr__nfet_g5v0d10v5` / `pfet_g5v0d10v5` at L = 0.5 um, P:N about 3:1 (800:260 um) re-derived for matched Ron (`nfet_03v3_nvt` considered, not used); series `res_generic_po` W 20 / L 10.8 um (about 26 ohm; m1 and li1 considered); no gate-slew resistor: switched mirrored gate currents + MIM Miller caps; output enable added (`EN` = `DRVEN` AND `OE`, both FETs off when disabled); pins `VDD VSS TXDP TXDM DRVEN OE DP DM`, inputs `VDD` domain (level shifter not designed). Reasons: [`design/README.md`](../design/README.md) | rise/fall time, rise/fall matching, crossover, output resistance (28-44 ohm incl. FET Ron), VOH/VOL | **none on sky130 at schematic level**: all four inherited rows PASS 45/45 (thin margins: crossover max 1.9933 V, matching min 0.9279) | **Done at schematic level ([#112](https://github.com/2AMLogic/sky130-usb2-phy/issues/112)):** [`design/differential_driver.sch`](../design/differential_driver.sch), signal-quality record `20261009-182102-e232b2f` PASS 45/45 (rise 8.69-11.23 ns, fall 8.43-11.70 ns, matching 0.928-1.077, crossover 1.484-1.993 V, 50 pF per line) and static record `20261009-185058-e232b2f` PASS 45/45 (VOH 2.99-3.59 V into 15 kohm, VOL 0.069-0.097 V, Rout 29.4-42.2 ohm); no mismatch or resistor-spread run; failed capacity attempts kept; VOH/VOL load reading proposed in DR-0004 |
-| Differential receiver | [`design/differential_receiver.sch`](https://github.com/2AMLogic/gf180-usb2-phy/blob/0aab24943aa1379026ccebb8e5746580f1eb7947/design/differential_receiver.sch), [`netlist`](https://github.com/2AMLogic/gf180-usb2-phy/blob/0aab24943aa1379026ccebb8e5746580f1eb7947/design/netlist/differential_receiver.spice) | `nfet_03v3` x6, `pfet_03v3` x4; bias `ppolyf_u_1k` (W=2u L=400u) x1 | **Resolved (#111):** MOS `sky130_fd_pr__nfet_g5v0d10v5` / `pfet_g5v0d10v5` at L = 0.5 um (`nfet_03v3_nvt` and a complementary pair considered, not needed, not simulated); bias `res_xhigh_po_1p41` L = 140 um; pins `VDD VSS DP DM RXD`; `RXD` on the 3.3 V domain (level shifter not designed; the RTL input `rxd` is #866). Reasons: [`design/README.md`](../design/README.md) | common-mode range 0.8-2.5 V at both ends; sensitivity > 200 mV | none (sensitivity passes 45/45 at the pin) | **Done at schematic level ([#111](https://github.com/2AMLogic/sky130-usb2-phy/issues/111)):** [`design/differential_receiver.sch`](../design/differential_receiver.sch), record `20261009-121939-0555da1`, PASS 45/45 at each of 0.8 / 1.65 / 2.5 V (threshold -76...-12.5 mV; no mismatch run) |
-| Single-ended receivers (D+, D-) | [`se_receiver_dp.sch`](https://github.com/2AMLogic/gf180-usb2-phy/blob/0aab24943aa1379026ccebb8e5746580f1eb7947/design/se_receiver_dp.sch), [`se_receiver_dm.sch`](https://github.com/2AMLogic/gf180-usb2-phy/blob/0aab24943aa1379026ccebb8e5746580f1eb7947/design/se_receiver_dm.sch), netlists [`dp`](https://github.com/2AMLogic/gf180-usb2-phy/blob/0aab24943aa1379026ccebb8e5746580f1eb7947/design/netlist/se_receiver_dp.spice) / [`dm`](https://github.com/2AMLogic/gf180-usb2-phy/blob/0aab24943aa1379026ccebb8e5746580f1eb7947/design/netlist/se_receiver_dm.spice) | each: `nfet_03v3` x6, `pfet_03v3` x4; `ppolyf_u_1k` x3 (VREF divider 1900/1400 ohm, bias) | **Resolved (#110):** MOS `sky130_fd_pr__nfet_g5v0d10v5` / `pfet_g5v0d10v5` at L = 0.5 um (differential-receiver sizing reused; `nfet_03v3_nvt` not needed); divider `R1`/`R2` and bias `RBIAS` all `res_xhigh_po_1p41` (L 19 / 14 / 140 um; ratiometric `VREF` = 0.425 x `VDD`); pins `VDD VSS DP RXDP` / `VDD VSS DM RXDM`; `RXDP`/`RXDM` on the 3.3 V domain (level shifter not designed). Reasons: [`design/README.md`](../design/README.md) | VIH > 2.0 V / VIL < 0.8 V threshold window under mismatch | none (45/45 each) | **Done at schematic level ([#110](https://github.com/2AMLogic/sky130-usb2-phy/issues/110)):** [`design/se_receiver_dp.sch`](../design/se_receiver_dp.sch) / [`se_receiver_dm.sch`](../design/se_receiver_dm.sch), records `20261009-142213-484240f` (D+) and `20261009-142853-484240f` (D-), PASS 45/45 each (threshold 1.2505-1.5136 V, strictly inside 0.8-2.0 V; outputs valid over 0-0.8 V and 2.0-3.0 V; no mismatch run) |
-| D+ pull-up and termination | [`design/dplus_pullup.sch`](https://github.com/2AMLogic/gf180-usb2-phy/blob/0aab24943aa1379026ccebb8e5746580f1eb7947/design/dplus_pullup.sch), [`netlist`](https://github.com/2AMLogic/gf180-usb2-phy/blob/0aab24943aa1379026ccebb8e5746580f1eb7947/design/netlist/dplus_pullup.spice) | `pfet_03v3` x66 (switches, 10 x W=100u each), `nfet_03v3` x6; ladder `ppolyf_u` (W=4u) x6: 1000 ohm base + 30/60/120/240/480 ohm binary trim | **Resolved (#113):** ladder `sky130_fd_pr__res_generic_po` W = 2 um (base L 40.3 um, about 1.0 kohm; 4 bits, segments L 2.4 / 4.8 / 9.6 / 19.2 um, LSB about 60 ohm before switch Ron); switches `pfet_g5v0d10v5` L = 0.5 um (enable 1000 um, bypass 800 / 400 / 200 / 100 um); pins `DP VPU VSS PU_EN TRIM0..TRIM3`. **Open (integration):** `VPU` source (kept an input), trim-code source (integration input; claim is "trim selected at test"), `PU_EN` connection (`TermSelect`, no RTL consumer), 15 kohm row (DR-0003). Reasons: [`design/README.md`](../design/README.md) | 1.5 kohm +/-5 % (trim range must cover sky130 sheet spread + temperature + switch Ron) | none (45/45 with best trim code per corner) | **Done at schematic level ([#113](https://github.com/2AMLogic/sky130-usb2-phy/issues/113)):** [`design/dplus_pullup.sch`](../design/dplus_pullup.sch), record `20261009-172948-d85f0dc`, PASS 45/45 (best code 6-10, 1475-1527 ohm, step 45.6-56.5 ohm, 2-3 codes in window per corner; code chosen per corner; resistor sheet-resistance spread not in the grid; disabled state: D+ at most 117 uV, leakage as data only; no mismatch run). Two earlier FAIL attempts (`batch_no_capacity`) kept |
-| Analog sim harness (prerequisite) | **Done (#109):** [`sim/`](../sim/README.md) -- [`sim/corners.json`](../sim/corners.json) (45-point sky130 matrix), [`sim/run_corners.py`](../sim/run_corners.py), [`sim/check_records.py`](../sim/check_records.py); master = `gf180-usb2-phy` @ `0aab249` (immediate lineage; `gf180-bandgap` ancestry), read not vendored (see [`sim/README.md`](../sim/README.md) "Provenance and master"); smoke record [`sim/smoke-inverter/records/`](../sim/smoke-inverter/records/) | n/a | resolved: sky130A `sky130.lib.spice` sections tt/ff/ss/fs/sf, -40/27/100 C, 3.0/3.3/3.6 V | n/a | n/a | [#109](https://github.com/2AMLogic/sky130-usb2-phy/issues/109) |
-| PLL | not ported: pinned reference to `sky130-pll` | n/a | n/a | jitter metric and band agreement (see PLL section) | n/a | none in this repo (integration) |
-| Squelch / envelope detector | no source block exists (gf180 spec excludes it as HS-only) | n/a | n/a | n/a | n/a | none: disposition proposed in DR-0003 |
+| Block | Source (gf180 @ `0aab249`) | Source devices and resistors | §6 targets at risk on sky130 | Port issue |
+|---|---|---|---|---|
+| FS line driver | [`design/differential_driver.sch`](https://github.com/2AMLogic/gf180-usb2-phy/blob/0aab24943aa1379026ccebb8e5746580f1eb7947/design/differential_driver.sch), [`netlist`](https://github.com/2AMLogic/gf180-usb2-phy/blob/0aab24943aa1379026ccebb8e5746580f1eb7947/design/netlist/differential_driver.spice) | `nfet_03v3` x4, `pfet_03v3` x4; gate-slew `ppolyf_u` (W=1u L=2u) x2; series `rm1` (W=2u L=800u, ~36 ohm) x2 | rise/fall time, rise/fall matching, crossover, output resistance (28-44 ohm incl. FET Ron), VOH/VOL | [#112](https://github.com/2AMLogic/sky130-usb2-phy/issues/112) |
+| Differential receiver | [`design/differential_receiver.sch`](https://github.com/2AMLogic/gf180-usb2-phy/blob/0aab24943aa1379026ccebb8e5746580f1eb7947/design/differential_receiver.sch), [`netlist`](https://github.com/2AMLogic/gf180-usb2-phy/blob/0aab24943aa1379026ccebb8e5746580f1eb7947/design/netlist/differential_receiver.spice) | `nfet_03v3` x6, `pfet_03v3` x4; bias `ppolyf_u_1k` (W=2u L=400u) x1 | common-mode range 0.8-2.5 V at both ends; sensitivity > 200 mV | [#111](https://github.com/2AMLogic/sky130-usb2-phy/issues/111) |
+| Single-ended receivers (D+, D-) | [`se_receiver_dp.sch`](https://github.com/2AMLogic/gf180-usb2-phy/blob/0aab24943aa1379026ccebb8e5746580f1eb7947/design/se_receiver_dp.sch), [`se_receiver_dm.sch`](https://github.com/2AMLogic/gf180-usb2-phy/blob/0aab24943aa1379026ccebb8e5746580f1eb7947/design/se_receiver_dm.sch), netlists [`dp`](https://github.com/2AMLogic/gf180-usb2-phy/blob/0aab24943aa1379026ccebb8e5746580f1eb7947/design/netlist/se_receiver_dp.spice) / [`dm`](https://github.com/2AMLogic/gf180-usb2-phy/blob/0aab24943aa1379026ccebb8e5746580f1eb7947/design/netlist/se_receiver_dm.spice) | each: `nfet_03v3` x6, `pfet_03v3` x4; `ppolyf_u_1k` x3 (VREF divider 1900/1400 ohm, bias) | VIH > 2.0 V / VIL < 0.8 V threshold window under mismatch | [#110](https://github.com/2AMLogic/sky130-usb2-phy/issues/110) |
+| D+ pull-up and termination | [`design/dplus_pullup.sch`](https://github.com/2AMLogic/gf180-usb2-phy/blob/0aab24943aa1379026ccebb8e5746580f1eb7947/design/dplus_pullup.sch), [`netlist`](https://github.com/2AMLogic/gf180-usb2-phy/blob/0aab24943aa1379026ccebb8e5746580f1eb7947/design/netlist/dplus_pullup.spice) | `pfet_03v3` x66 (switches, 10 x W=100u each), `nfet_03v3` x6; ladder `ppolyf_u` (W=4u) x6: 1000 ohm base + 30/60/120/240/480 ohm binary trim | 1.5 kohm +/-5 % (trim range must cover sky130 sheet spread + temperature + switch Ron) | [#113](https://github.com/2AMLogic/sky130-usb2-phy/issues/113) |
+| Analog sim harness (prerequisite) | **Done (#109):** [`sim/`](../sim/README.md) -- [`sim/corners.json`](../sim/corners.json) (45-point sky130 matrix), [`sim/run_corners.py`](../sim/run_corners.py), [`sim/check_records.py`](../sim/check_records.py); master = `gf180-usb2-phy` @ `0aab249` (immediate lineage; `gf180-bandgap` ancestry), read not vendored (see [`sim/README.md`](../sim/README.md) "Provenance and master"); smoke record [`sim/smoke-inverter/records/`](../sim/smoke-inverter/records/) | n/a | n/a | [#109](https://github.com/2AMLogic/sky130-usb2-phy/issues/109) |
+| PLL | not ported: pinned reference to `sky130-pll` | n/a | jitter metric and band agreement (see PLL section) | none in this repo (integration) |
+| Squelch / envelope detector | no source block exists (gf180 spec excludes it as HS-only) | n/a | n/a | none: disposition proposed in DR-0003 |
 
 ### FS line driver (#112)
 
@@ -154,7 +128,7 @@ Inherited failures, from the index at the pin (record
 | Rise/fall matching within 10 % | FAIL 36/45, ratio 0.979-1.402 | pull-up weaker than pull-down |
 | Full-speed signal quality (aggregate) | FAIL on the rows above; monotonic single crossing passes 45/45 | aggregate |
 
-Gaps the source does not cover and the port must add: an output-enable path
+Gaps the source does not cover, which the port added: an output-enable path
 (§6 "Control interface from UTMI layer" requires drive enable and OE, and
 `rtl/usb_utmi_top.v` already drives `tx_drive_en`, `tx_oe`, `tx_dp`,
 `tx_dn`); and measurements of VOH/VOL and output resistance, which have no
@@ -165,18 +139,6 @@ voltage-mode CMOS driver with a series resistor, which is the usual FS
 structure; current-mode drive is the HS technique. This plan does not
 rename the ratified row; it records the difference so a reader does not
 assume an HS-style driver is being ported.
-
-**sky130 outcome (#112, schematic level).** The output-enable path and the
-VOH/VOL and output-resistance measurements the source lacked were added. All
-four inherited rows PASS 45/45 on sky130 in record `20261009-182102-e232b2f`
-(50 pF per line); the static rows PASS 45/45 in `20261009-185058-e232b2f`.
-This is a sky130 measurement; the gf180 failures were not inferred away. The
-mechanism change (current-controlled gate slew instead of the source's poly
-gate resistor) and the device reasons are in
-[`design/README.md`](../design/README.md). Margins are thin (crossover up to
-1.9933 V against 2.0 V; matching down to 0.9279 against 0.9), no mismatch or
-resistor-spread run, and the VOH/VOL load reading is proposed in
-[DR-0004](../spec/decision-records/0004-fs-driver-voh-vol-load-conditions.md).
 
 ### Differential receiver (#111)
 
@@ -189,8 +151,8 @@ pull its output below its tail node, so at 2.5 V common mode a mid-rail
 buffer never reads a K state) is a property of the topology, not of gf180.
 On sky130's thick-oxide devices the 0.8 V floor (tail plus input-pair V_GS)
 and the 2.5 V ceiling were both at risk; both were measured in #111 (schematic
-level, no mismatch) and the ported topology passes with the P-heavy buffer
-(see `design/README.md`).
+level) and the ported topology passes with the P-heavy buffer (see
+`design/README.md`).
 
 ### Single-ended receivers (#110)
 
@@ -200,14 +162,6 @@ Same OTA/buffer core comparing each line to a ratiometric `VREF` (1.4 V at
 cells differ only in pin names, so they share one issue. The 0.6 V margin each
 side of `VREF` is eaten by comparator offset, which a DC sweep does not
 model.
-
-The [D+ threshold records](../sim/se-receiver-dp-thresholds/records/) and
-[D− threshold records](../sim/se-receiver-dm-thresholds/records/) for sky130
-(#110, schematic level, deterministic PVT) show a threshold range of
-1.2505-1.5136 V over the 45 corners, about
-0.42 x `VDD` with -12.6...-29.1 mV systematic offset from `VREF`, leaving at
-least 450 mV to either end of the window. That margin is the budget for
-mismatch offset, which was not simulated.
 
 Integration note: `rtl/usb_utmi_top.v` takes `rxd`, `dp` and `dm` as 1.8 V
 digital inputs (#866, `spec/decision-records/0015` proposed). It recovers
@@ -226,12 +180,6 @@ Source: 1.5 kohm nominal trim ladder (1000 ohm base + 5-bit binary,
 (maximum resistance). Pin contract:
 `dplus_pullup DP VPU_REG VSS PU_EN TRIM0..TRIM4`. Its PASS is "some trim code
 lands in band at every corner", i.e. trim selected at test.
-
-**Port result (#113, schematic level):** the topology was carried with a 4-bit
-ladder re-derived for sky130 (device choices and the resistor-corner caveat in
-[`design/README.md`](../design/README.md)); the 45-corner run passes with the
-best code selected per corner (record `20261009-172948-d85f0dc`). The items
-below stay open at the integration level and were not decided by the port.
 
 Unresolved for sky130:
 
@@ -290,7 +238,7 @@ row changed status: row 2's and row 16's open-question cells and the
 lock-detector section gained pointers to `DR-009` and `DR-007`. Its LVS
 closure, [sky130-pll#18](https://github.com/2AMLogic/sky130-pll/issues/18),
 closed on 2026-12-12; the "sky130-pll LVS" row of the blockers table below
-and the "Not filed, and why" paragraph are the 2026-10-09 reading of that.
+keeps the 2026-10-09 wording.
 
 This repo's requirement is now filed on that tracker as
 [sky130-pll#830](https://github.com/2AMLogic/sky130-pll/issues/830), in the
@@ -338,33 +286,10 @@ are in
 
 ## Blockers: planning versus integration
 
-| Item | Blocks planning (this document)? | Blocks block-level port issues? | Blocks integration? |
-|---|---|---|---|
-| #109 analog sim harness | no | **yes** (all four) | yes |
-| Digital P&R (#105), synthesis follow-ups (#104) | no | no | yes |
-| sky130-pll LVS (sky130-pll#18), band and jitter-metric agreement | no | no | yes |
-| Pull-up supply source (`sky130-ldo` evaluate) | no | no (#113 keeps VPU an input) | yes |
-| Trim-code source for the pull-up | no | no | yes |
-| 3.3 V <-> 1.8 V level shifting at the analog/digital boundary | no | no | yes |
-| Squelch and 15 kohm row disposition (DR-0003 ratification) | no | no | yes (spec closure) |
-
-## Follow-up issues filed from this plan
-
-All filed as children of #106 with `loom:triage`; each needs its own Curator
-pass.
-
-| Issue | Block | Depends on |
-|---|---|---|
-| [#109](https://github.com/2AMLogic/sky130-usb2-phy/issues/109) | analog sim harness and 45-corner sky130 PVT matrix | none |
-| [#110](https://github.com/2AMLogic/sky130-usb2-phy/issues/110) | single-ended receivers (D+, D-) | #109 |
-| [#111](https://github.com/2AMLogic/sky130-usb2-phy/issues/111) | differential receiver | #109 |
-| [#112](https://github.com/2AMLogic/sky130-usb2-phy/issues/112) | FS line driver (four inherited failing rows) | #109 |
-| [#113](https://github.com/2AMLogic/sky130-usb2-phy/issues/113) | D+ pull-up and termination | #109 |
-
-Not filed, and why: layout/DRC/LVS per block (needs the schematics first);
-assembly and level shifting (needs all four blocks); PLL integration (needs
-sky130-pll#18 and the metric agreement above); squelch (proposed removal,
-DR-0003).
-
-This plan does not complete any T1 analog item. T1 items 1, 2, 5 and 7
-(analog) stay `unmet` until the port issues land evidence.
+| Item | Blocks integration until |
+|---|---|
+| sky130-pll LVS (sky130-pll#18), band and jitter-metric agreement | the PHY requirements filed as [sky130-pll#830](https://github.com/2AMLogic/sky130-pll/issues/830) have evidence there; [DR-0013](../spec/decision-records/0013-pll-lvs-status.md) leaves open whether the LVS part is retired |
+| Pull-up supply source (`sky130-ldo` evaluate) | a 3.0-3.6 V source for `VPU` is chosen (options under "D+ pull-up and termination" above) |
+| Trim-code source for the pull-up | something stores the code selected at test and drives the `TRIM` pins |
+| 3.3 V <-> 1.8 V level shifting at the analog/digital boundary | level shifters exist for the receiver outputs, the driver inputs and the pull-up controls |
+| Squelch and 15 kohm row disposition (DR-0003 ratification) | DR-0003 Decisions 2 and 3 are ratified (spec closure) |
