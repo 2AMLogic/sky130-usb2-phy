@@ -50,16 +50,16 @@
         "role": "input",
         "path": "flow/run_physical_utmi_top.py",
         "passed": true,
-        "content_hash": "sha256:ca5f91674a71238281c32533e3c66e59e6ca674eb4678f5e0f8e4a113a39bcd2"
+        "content_hash": "sha256:0fa0ec36fb32a0163b1935a48f1a575f4c5a2b2b92e3faf3f76239e228cdacdb"
       }
     ],
-    "description": "The nominal tt_025C_1v80 physical record flow/utmi-top/records/20261222-180034-a1712fd-tt_025C_1v80.md produced layout/usb_utmi_top.gds (sha256:6646daa958994d2b3f0a94e67a9c67ef2c8f29d7e2433f60384087a07c3e19e1) from the declared gate-level netlist, place-and-route request and driver. The netlist is unchanged (sha256:6a51979eb585d17d75b955e5f43a724fe4a12d8fc8c85111d94f0e2e144c0dce, synthesis record flow/utmi-top/records/20261222-081112-7ceb48f-tt_025C_1v80.md); the place-and-route request is new: issue #557 declares clk_utmi beside clk_144, in asynchronous clock groups, so the 30 MHz domain has a synthesized clock tree (clock_roots: 269 registers on clk_144, 43 on clk_utmi), and the driver now fails a corner whose clock roots are not one per declared domain. This is a new layout, not a re-pin of the earlier stream: the byte-identity run the superseded attestation listed described the layout the one-clock request produced (sha256:a0fde06bf05d5edb9939a290122a8574d3c06af2207d93cad911e184aa786e1f) and does not carry over to this one. The six-corner run at a1712fdc7264de324f3925cfc46eebd9472f3f26 on 2026-12-22 minted the record with klayout-tools==0.10.0, OpenROAD 26Q3-1510-g6cb3f2b704, open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7, seed 1 and one thread; the six corners' stages ran one after another in a single --no-record pass and the six records were minted in one --records-from-build pass, so they share one run id. A second run of the recorded generator on 2026-12-22, in the same worktree at that revision after the six-corner run and from the driver's cleared per-corner scratch, under the same toolchain, seed and thread count, reproduced the GDS, routed DEF, as-built Verilog and extracted SPICE netlist byte for byte, with LVS matching (power match), DRC clean (0 violations, the pinned deck) and setup and hold closing at the record's margins (WNS 3.87075 ns, hold WNS 0.02651 ns). This attestation was re-minted on 2026-12-22 after issue #914 made the driver read its six request templates (place-and-route, the four STA sessions, LVS) once per corner and hand each stage the request its static gate checked, instead of opening each template a second time; the requests an unedited template set resolves to are unchanged, so the change moved only the driver's hash: at 5b52c6aa27e3155a3a4a226b0c269c625d1ce4d0, in a clean worktree and from per-corner scratch the run created, the recorded generator ran once more under the same toolchain, seed and thread count, exited 0 with every stage run, and reproduced the same four files byte for byte, with LVS matching (power match), DRC clean (0 violations, the pinned deck) and the same setup and hold margins (WNS 3.87075 ns, hold WNS 0.02651 ns). It was re-minted again on 2026-12-22 after issue #932 made a record quote its gating STA constraints from the request archived with it instead of from a fresh read of the template; that code runs only when a record is published, which the --no-record generator never does, so this change too moved only the driver's hash: at cc9dd83df3a66363fd44e45387576fd026ea0271, in a clean worktree and from per-corner scratch the run created, the recorded generator ran once more under the same toolchain, seed and thread count, exited 0 with every stage run, and reproduced the same four files byte for byte, with LVS matching (power match), DRC clean (0 violations, the pinned deck) and the same setup and hold margins (WNS 3.87075 ns, hold WNS 0.02651 ns). At 5f0161fc7a6419778469731e34fcd4a42653c762, the publisher began validating all saved gating STA requests before staging the nominal layout. The recorded generator ran from fresh scratch with the same tool versions, seed and thread count. All eight stages passed and the GDS, routed DEF, as-built Verilog and extracted SPICE again matched the committed files byte for byte. The regeneration hash covers the GDS and the three declared inputs. DRC used the coverage-pinned runner klayout-tools==0.5.0 in every run.",
+    "description": "The nominal tt_025C_1v80 physical record flow/utmi-top/records/20261223-015922-bf0d553-tt_025C_1v80.md produced layout/usb_utmi_top.gds (sha256:6646daa958994d2b3f0a94e67a9c67ef2c8f29d7e2433f60384087a07c3e19e1) from the declared gate-level netlist, place-and-route request and driver. The stream is the one committed since issue #557 gave both clock domains a synthesized clock tree (clock_roots: 269 registers on clk_144, 43 on clk_utmi); it was first produced by record 20261222-180034-a1712fd-tt_025C_1v80, which this one supersedes. The netlist (sha256:6a51979eb585d17d75b955e5f43a724fe4a12d8fc8c85111d94f0e2e144c0dce, synthesis record flow/utmi-top/records/20261222-081112-7ceb48f-tt_025C_1v80.md) and the place-and-route request are unchanged. The driver changed: issue #929 made it hand klt extract a klt.extract.request/1 document, read once per corner with the other request templates, instead of translating a repo-local document into flags. Extraction runs after place-and-route, so the change cannot reach the stream. The six-corner run at bf0d553ce0c10fe51a46afdafac4e07ecc0e72fa on 2026-12-23 minted the record with klayout-tools==0.10.0, OpenROAD 26Q3-1510-g6cb3f2b704, open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7, seed 1 and one thread; the corners' stages ran as two --no-record groups of three and the six records were minted in one --records-from-build pass, so they share one run id. That run, from per-corner scratch it created, reproduced the committed GDS, routed DEF, as-built Verilog and extracted SPICE netlist byte for byte. The recorded generator then ran once more on 2026-12-23 in the same worktree at 4d49ed00bf5ac88abdb8630527a96b02532f2e25, which adds the records and leaves the three declared inputs as they were, from the driver's cleared per-corner scratch and under the same toolchain, seed and thread count: it exited 0 with every stage run and reproduced the same four files byte for byte, with LVS matching (power match), DRC clean (0 violations, the pinned deck) and setup and hold closing at the record's margins (WNS 3.87075 ns, hold WNS 0.02651 ns). The regeneration hash covers the GDS and the three declared inputs. DRC used the coverage-pinned runner klayout-tools==0.5.0 in every run.",
     "inventory": {
       "path": {
         "path": "signoff/inventory/item-2-digital-layout.json",
         "scope": "repo"
       },
-      "content_hash": "sha256:b038a91f2589a79f78ef72a6f023bf5038d55ef10f85b47a5883fd0856c3122a",
+      "content_hash": "sha256:fab279a2c9787d3e53f6e78d469e1fca7d1411b5e1000e1e9a68010c5ade411b",
       "schema_version": 1
     }
   },
@@ -93,7 +93,7 @@
             "path": "flow/run_physical_utmi_top.py",
             "scope": "repo"
           },
-          "content_hash": "sha256:ca5f91674a71238281c32533e3c66e59e6ca674eb4678f5e0f8e4a113a39bcd2",
+          "content_hash": "sha256:0fa0ec36fb32a0163b1935a48f1a575f4c5a2b2b92e3faf3f76239e228cdacdb",
           "role": "input"
         },
         {
@@ -105,11 +105,11 @@
           "role": "stream"
         }
       ],
-      "content_hash": "sha256:350a2f791fc0845a88cb00fead2309261abf90b9823ce3cb61b6ee52020864df"
+      "content_hash": "sha256:6d25ec6178548a67e1431537c6d3b5bcb90739753077db48ad683558dc26d9b7"
     },
     "regeneration": {
       "generator": "PDK=sky130A python3 flow/run_physical_utmi_top.py --corners tt_025C_1v80 --no-record",
-      "regenerated_hash": "sha256:350a2f791fc0845a88cb00fead2309261abf90b9823ce3cb61b6ee52020864df"
+      "regenerated_hash": "sha256:6d25ec6178548a67e1431537c6d3b5bcb90739753077db48ad683558dc26d9b7"
     }
   }
 }
