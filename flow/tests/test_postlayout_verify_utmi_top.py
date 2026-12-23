@@ -59,6 +59,7 @@ def test_committed_extract_template_states_the_whole_run():
         "spef": ".klt/extract/usb_utmi_top.spef",
         "report_parasitics": "slim",
         "no_netlist": True,
+        "omit_dead_metal": True,
     }
 
 
