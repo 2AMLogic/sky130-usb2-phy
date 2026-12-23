@@ -83,7 +83,6 @@ CONFIG = LeafConfig(
         "device classes carry B / W -- so the matched devices include their bulk nets."
     ),
     doc=__doc__,
-    extra_tool_gaps=["https://github.com/2AMLogic/klayout-tools/issues/4519"],
     derive_lvs_reference=derive_lvs_reference,
 )
 
