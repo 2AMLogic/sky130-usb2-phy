@@ -37,7 +37,13 @@ module usb_rx_path #(
     // recover from `dp`, the configuration that record retires, which a
     // testbench builds as its negative control
     // (verification/request-usb-utmi_top-dp-recovery.json).
-    parameter integer RECOVER_FROM_RXD     = 1
+    parameter integer RECOVER_FROM_RXD     = 1,
+    // Passed to usb_bit_sync.v. 1: the opt-in 4x falling-edge capture
+    // schedule (issue #841), on a 48 MHz `clk_144`. 0, the default: the 12x
+    // centre-sample path on 144 MHz. A testbench builds the 4x path through
+    // the receive path to sweep it like the default
+    // (verification/request-usb-rx-4x.json).
+    parameter integer FALLING_EDGE_CAPTURE = 0
 ) (
     // Asynchronous reset (Link -> PHY `Reset`), active-high -- Decision 3
     // of spec/decision-records/0001-...md.
@@ -76,7 +82,8 @@ module usb_rx_path #(
     wire bit_strobe, bit_level, bit_is_jk;
 
     usb_bit_sync #(
-        .RECOVER_FROM_RXD (RECOVER_FROM_RXD)
+        .RECOVER_FROM_RXD     (RECOVER_FROM_RXD),
+        .FALLING_EDGE_CAPTURE (FALLING_EDGE_CAPTURE)
     ) u_bit_sync (
         .clk_144    (clk_144),
         .rst_144_n  (rst_144_n),

@@ -327,6 +327,38 @@ async def test_reanchor_reports_the_captured_level_not_the_live_one(dut):
 
 
 @cocotb.test()
+async def test_edge_cycle_capture_is_dropped_once_it_holds_the_new_level(dut):
+    """The same two transitions, with the second one landing in the first
+    half of the cycle before its R0. The anchor's bit 0 is again in flight in
+    the cycle the transition is detected in, but the level it took at
+    F_{R0 + 1} is now already J: reported, it would sample the new cell
+    beside the re-anchored schedule's own first capture (issue #1000), so
+    it is dropped. Driven after F_{R0 + 1} instead, the same capture holds
+    K and is reported, as the test above expects."""
+    for side in ("after R_(R0 + 1)", "before R_(R0 + 2)"):
+        label = f"edge-cycle capture ({side})"
+        sampler = await setup(dut, J)
+        await await_rising(sampler, ANCHOR_CYCLE - 8)
+        r0 = await transition_before_edge(dut, sampler, K, ANCHOR_CYCLE)
+        new_level_first = side.startswith("after")
+        if new_level_first:
+            rp = await transition_after_edge(dut, sampler, J, r0 + 1)
+            head = []
+        else:
+            rp = await transition_before_edge(dut, sampler, J, r0 + 2)
+            head = [(r0 + REPORT_DELAY, K)]
+        assert rp == r0 + 2
+        assert sampler.line_at_falling[r0 + 1] == (J if new_level_first else K), (
+            f"{label}: the bench must place the transition on the named side of F_{{R0 + 1}}"
+        )
+        sampler = await run_to(sampler, rp + RATIO * MAX_CAPTURES + SETTLE)
+        check_strobes(sampler, head + schedule(rp, sampler), label)
+        check_encoding(sampler.strobes, ([K] if head else []) + [J] * MAX_CAPTURES, label)
+        assert len(sampler.strobes) == len(head) + MAX_CAPTURES
+        assert [(s.cycle, s.dp_dm) for s in sampler.strobes[:len(head)]] == head
+
+
+@cocotb.test()
 async def test_reanchor_drops_a_pending_capture(dut):
     """A transition one cycle after the anchor arrives before bit 0 has been
     taken. That pending sample would sit half a cycle after the new anchor, so
