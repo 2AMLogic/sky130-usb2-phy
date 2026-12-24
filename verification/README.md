@@ -257,6 +257,35 @@ What it covers (mapping to issue #13's acceptance criteria):
   would be too tight given the CDC latency involved).
 - **Bus reset (sustained SE0) / suspend (sustained idle J) detection**
   (`test_bus_reset_detected_on_sustained_se0`, `test_suspend_detected_on_sustained_idle_j`).
+- **A short EOP is received at every phase and rate** (issue #999)
+  (`test_short_eop_is_received_over_all_phases_and_rate_tolerances`): USB
+  2.0 lets a full-speed receiver see as little as 82 ns of SE0 in an EOP
+  (TFEOPR, Table 7-9, "Must accept as valid EOP") where a transmitter
+  sends 160 to 175 ns (TFEOPT), and the detector this issue replaces
+  wanted SE0 at two bit strobes a bit time apart, so it missed every EOP
+  shorter than about 125 ns and the packet ended as a bit-stuff
+  violation. An SE0 of 82, 95, 110, 125, 140, 155, 170 or 175 ns ends the
+  packet at each of the 12 oversampling phases, at nominal timing and at
+  both ends of the ±2500 ppm rate tolerance (section 7.1.11) with host
+  and device offset in opposite directions: 576 of 576 cases byte-exact,
+  no `RxError`, no `BusReset`, `RxActive` down inside the EOP window. No
+  phase is left out; the scenario's own packet locks the SYNC at each one
+  first (#1000 is fixed).
+- **A short EOP behind a displaced pair**
+  (`test_short_eop_is_received_with_the_pair_displaced`): the same 82 ns
+  EOP with the single-ended pair three `clk_144` cycles behind `rxd`
+  (the window of `spec/decision-records/0018`) at every phase, with `rxd`
+  holding its last level through the SE0, reading it as K and reading it
+  as J -- 72 of 72 received the same way. The `rxd` transition that ends
+  the SE0 then falls eight cycles into the run the pair shows, the least
+  margin the detector's threshold has over an SE0 that must be accepted.
+- **14 ns of SE0 at a transition is not an EOP** (issue #999)
+  (`test_se0_of_14_ns_at_a_transition_is_not_an_eop`): both lines low for
+  the full 14 ns of TFST (section 7.1.4.1: "Logic in the receiver must
+  ensure that that this is not interpreted as an SE0") at every
+  transition of a packet, at each of the 12 phases for two packets: the
+  packet is received byte-exact, `RxActive` forms one interval inside the
+  EOP window, and `BusReset` never asserts.
 
 `verification/usbfs/timing.py`'s `TimingConfig` gained an
 `allow_out_of_spec` escape hatch (default `False`, existing behavior
@@ -364,6 +393,44 @@ capture already held the new level and was reported two cycles before the
 re-anchored one. On the sampler as #1000 found it, 11 of the 96 gaps lost
 the second packet that way, and the 12x fix alone did not move that
 number.
+
+### A short EOP on the 4x schedule, and the two negative controls (issue #999)
+
+The EOP tests above have three more requests. CI globs them like the rest
+(`scripts/check-ci.sh`) and runs them one at a time, as a local run should:
+four requests started together in one checkout failed within seconds on
+assertions each passes alone, all writing `verification/.klt/`. Runs that
+must overlap take distinct `-o` directories.
+
+```bash
+klt functional-verification verification/request-usb-rx-eop-4x.json --format json
+klt functional-verification verification/request-usb-rx-eop-strobe.json --format json
+klt functional-verification verification/request-usb-rx-eop-single-sample.json --format json
+```
+
+- **`request-usb-rx-eop-4x.json`** builds the receive path on the 4x
+  falling-edge capture schedule at 48 MHz as `request-usb-rx-4x.json`
+  does, with the EOP's thresholds for that clock (`EOP_SE0_MIN_CYCLES = 3`,
+  `EOP_SE0_QUIET_MIN_CYCLES = 2`: a cycle is 20.8 ns, 14 ns at most one
+  cycle and 82 ns at least three). `test_usb_rx_4x.py` runs the short-EOP
+  sweep and the 14 ns transition on it: 576 of 576 and 24 of 24.
+- **`request-usb-rx-eop-strobe.json`** builds the detector issue #999
+  retired (`EOP_STROBE_QUALIFY = 1`: the line at each bit strobe, SE0, SE0,
+  J), as the negative control of the duration-qualified one.
+  `test_usb_rx_eop_strobe.py` shows it receiving the transmitter's own EOP
+  at all 24 cases and missing an SE0 of 82 ns and of 130 ns at all 24: the
+  packet is not lost at SYNC, and it ends in `RxError` with the wrong
+  bytes.
+- **`request-usb-rx-eop-single-sample.json`** builds the duration-qualified
+  detector with a threshold of one cycle, the control that accepts a
+  single low sample. `test_usb_rx_eop_single_sample.py` shows it receiving
+  the 82 ns EOP at every phase and cutting the packet at the 14 ns
+  both-low of a K to J transition at every phase, `RxActive` falling
+  before the EOP's own SE0 begins.
+
+The three benches count `RxError` from the first sample `RxActive` is high
+on: the framer holds `rx_error` from a packet that raised it until the next
+SYNC locks, and each of these follows a packet that raised it.
 
 ## `test_usb_tx.py`: the FS transmit-path harness (issue #12)
 

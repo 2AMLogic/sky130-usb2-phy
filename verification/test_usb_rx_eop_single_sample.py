@@ -21,8 +21,8 @@ from test_usb_rx import (
     TRANSITION_SE0_MAX_NS,
     _TFST_SKEW,
     _assert_received,
+    _control_packet_at_every_phase,
     _eop_sweep_scenarios,
-    _lock_phases,
     _packet_failure,
     _receive_at_phase,
     start_test,
@@ -37,10 +37,9 @@ async def test_single_sample_eop_accepts_the_short_eop(dut):
     about the short SE0."""
     await start_test(dut)
     for scenario in _eop_sweep_scenarios():
-        locked, expected = await _lock_phases(dut, scenario)
-        assert locked, f"{scenario.name}: no phase locked the control packet"
+        expected = await _control_packet_at_every_phase(dut, scenario)
         for width in (EOP_SWEEP_WIDTHS_NS[0], EOP_SWEEP_WIDTHS_NS[-1]):
-            for phase in locked:
+            for phase in range(EOP_SWEEP_PHASES):
                 what = f"SE0 of {width} ns, {scenario.name}, phase {phase}/12"
                 mon, rst, _t, stamps = await _receive_at_phase(
                     dut, scenario.states, phase, se0_ns=width
@@ -59,8 +58,8 @@ async def test_single_sample_eop_ends_the_packet_at_a_14_ns_transition(dut):
     assert _TFST_SKEW.both_low_kj() == TRANSITION_SE0_MAX_NS
     cut = 0
     for scenario in _eop_sweep_scenarios():
-        locked, expected = await _lock_phases(dut, scenario)
-        for phase in locked:
+        expected = await _control_packet_at_every_phase(dut, scenario)
+        for phase in range(EOP_SWEEP_PHASES):
             what = (f"both lines low {TRANSITION_SE0_MAX_NS:.0f} ns at every transition, "
                     f"{scenario.name}, phase {phase}/12")
             mon, _rst, _t, stamps = await _receive_at_phase(

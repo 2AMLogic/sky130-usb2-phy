@@ -17,12 +17,13 @@ the module the request names, not in what it imports.
 import cocotb
 
 from test_usb_rx import (
+    EOP_SWEEP_PHASES,
     CLK_UTMI_PERIOD_NS_NOMINAL,
     TRANSITION_SE0_MAX_NS,
     _TFST_SKEW,
     _assert_received,
+    _control_packet_at_every_phase,
     _eop_sweep_scenarios,
-    _lock_phases,
     _log_eop_sweep,
     _packet_failure,
     _receive_at_phase,
@@ -40,10 +41,10 @@ async def test_short_eop_is_received_over_all_phases_and_rate_tolerances(dut):
     at every oversampling phase, at nominal timing and at both ends of the
     rate tolerance with host and device offset in opposite directions:
     exactly the packet's bytes, no `RxError`, no `BusReset`, and `RxActive`
-    falling inside the EOP window. A phase where the control packet, with
-    the scenario's own EOP, is lost at SYNC is listed and not counted."""
-    passed, excluded = await _sweep_eop_width(dut, CLK48_PERIOD_NS_NOMINAL)
-    _log_eop_sweep(dut, passed, excluded, "short-EOP sweep at 48 MHz, 4x")
+    falling inside the EOP window. Every phase is run: the control packet
+    locks the SYNC at each one first."""
+    received = await _sweep_eop_width(dut, CLK48_PERIOD_NS_NOMINAL)
+    _log_eop_sweep(dut, received, "short-EOP sweep at 48 MHz, 4x")
 
 
 @cocotb.test()
@@ -57,8 +58,9 @@ async def test_se0_of_14_ns_at_a_transition_is_not_an_eop(dut):
     assert _TFST_SKEW.both_low_jk() == TRANSITION_SE0_MAX_NS
     assert _TFST_SKEW.both_low_kj() == TRANSITION_SE0_MAX_NS
     for scenario in _eop_sweep_scenarios():
-        locked, expected = await _lock_phases(dut, scenario, clk144_period_ns=CLK48_PERIOD_NS_NOMINAL)
-        for phase in locked:
+        expected = await _control_packet_at_every_phase(
+            dut, scenario, clk144_period_ns=CLK48_PERIOD_NS_NOMINAL)
+        for phase in range(EOP_SWEEP_PHASES):
             what = (f"both lines low {TRANSITION_SE0_MAX_NS:.0f} ns at every transition, "
                     f"{scenario.name}, phase {phase}/12")
             mon, rst, _t, stamps = await _receive_at_phase(

@@ -970,15 +970,16 @@ EOP_SWEEP_OFFSETS_PPM = (
 _PHASE_MARGIN_PS = 200
 
 
-# `RxActive` must be up by this long after the packet's first transition if
-# the framer locked its SYNC: the eight SYNC bit cells, up to one more bit
-# period for the last SYNC bit's strobe (the sampler places a cell's strobe
-# about ten clk_144 cycles after the cell begins, four on the 4x schedule),
-# then the framer's registration and the same clk_utmi crossing and sampling
-# terms as `EOP_DEASSERT_LATENCY_MAX_NS`.
-def sop_assert_latency_max_ns(clk144_period_ns=CLK144_PERIOD_NS_NOMINAL):
-    return (9 * FS_BIT_PERIOD_NS + 3 * clk144_period_ns
-            + 3 * CLK_UTMI_PERIOD_NS_NOMINAL + CLK_UTMI_PERIOD_NS_NOMINAL)
+# The single-ended pair may sit three clk_144 cycles from `rxd`
+# (spec/decision-records/0018). Every output that far behind `rxd` is the
+# displacement `_receive_at_phase` can drive, since its receivers must not
+# lead `rxd`. With it an 82 ns SE0 is seen whole and 20.8 ns late, and the
+# `rxd` transition that ends the SE0 falls inside the run the pair shows,
+# 61 ns (eight cycles) after that run began: the least margin
+# `EOP_SE0_MIN_CYCLES` has over an SE0 a receiver must still accept.
+EOP_PAIR_LAG_NS = 3 * CLK144_PERIOD_NS_NOMINAL
+_EOP_LAG_SKEW = ReceiverSkew(rxdp_fall=EOP_PAIR_LAG_NS, rxdm_rise=EOP_PAIR_LAG_NS,
+                             rxdp_rise=EOP_PAIR_LAG_NS, rxdm_fall=EOP_PAIR_LAG_NS)
 
 
 def _eop_sweep_scenarios():
@@ -991,20 +992,6 @@ def _eop_sweep_scenarios():
     ends_in_k = scenarios.all_ones_payload(n_bytes=1)
     assert (ends_in_j.states[-4], ends_in_k.states[-4]) == (LineState.J, LineState.K)
     return [ends_in_j, ends_in_k]
-
-
-def _lost_at_sync(mon, t_start, clk144_period_ns=CLK144_PERIOD_NS_NOMINAL):
-    """Issue #1000's signature: `RxActive` did not rise within
-    `sop_assert_latency_max_ns` of the packet's first transition, so the
-    framer did not lock the SYNC pattern where the packet put it. At some
-    clock phases the first SYNC bit is strobed twice and the pattern is
-    not found; what follows is no EOP measurement. The packet may then be
-    dropped outright (no `RxActive`, no byte, no `RxError`) or locked
-    again on a later run of bits and deliver garbage with no error; both
-    are the same loss."""
-    first = next((t for t, a in zip(mon.sample_times_ns, mon.active_trace) if a), None)
-    return (first is None
-            or first > t_start + sop_assert_latency_max_ns(clk144_period_ns))
 
 
 def _packet_failure(mon, expected_bytes):
@@ -1023,6 +1010,33 @@ def _packet_failure(mon, expected_bytes):
     return None
 
 
+class _PacketRxMonitor(RxMonitor):
+    """`RxMonitor`, with `RxError` attributed to the packet. The framer holds
+    `rx_error` from the cycle a packet raised it until the next SYNC locks
+    (`rtl/usb_rx_framer.v`), and a monitor is started before its packet:
+    where the EOP variants are packets that raise it
+    (`test_usb_rx_eop_strobe.py`), it would otherwise report the previous
+    packet's error for a clean one. `saw_error` counts `RxError` from the
+    first sample `RxActive` is high on; `error_trace` has every sample."""
+
+    def __init__(self, dut):
+        super().__init__(dut)
+        self.error_trace = []  # one bool per clk_utmi edge
+
+    async def _run(self):
+        while True:
+            await RisingEdge(self.dut.clk_utmi)
+            await ReadOnly()
+            if self.dut.RxValid.value:
+                self.bytes.append(int(self.dut.DataIn.value))
+            error = bool(self.dut.RxError.value)
+            self.error_trace.append(error)
+            self.active_trace.append(bool(self.dut.RxActive.value))
+            self.sample_times_ns.append(get_sim_time(units="ns"))
+            if error and self.saw_active:
+                self.saw_error = True
+
+
 async def _align_to_phase(dut, phase, clk_period_ps):
     """Return at the instant to issue a write for it to land `phase` whole
     clk_144 periods, and `phase` twelfths of one more, after the rising
@@ -1039,8 +1053,8 @@ async def _align_to_phase(dut, phase, clk_period_ps):
 
 
 async def _receive_at_phase(dut, states, phase, *, se0_ns=None, skew=None,
-                            timing=None, clk_period_ps=None, idle_bit_times=4,
-                            settle_utmi_cycles=30):
+                            rxd_se0="hold", timing=None, clk_period_ps=None,
+                            idle_bit_times=4, settle_utmi_cycles=30):
     """Drive one packet between idle intervals with its first transition at
     oversampling phase `phase`, and return the receive monitor, the bus
     reset monitor, the time of that first transition and the EOP timestamps
@@ -1056,11 +1070,12 @@ async def _receive_at_phase(dut, states, phase, *, se0_ns=None, skew=None,
     one phase see the same clock relationship.
 
     `clk_period_ps` is the running clk_144 period (nominal by default).
-    `se0_ns` drives EOP's SE0 for that time in place of its two bit cells,
-    on the ideal receivers. `skew` instead drives the single-ended pair
-    displaced against `rxd` (`SplitReceiverTransceiver`), which must not
-    lead `rxd`: the first cell's `rxd` crossover is then the write this
-    sequence issues first. With neither, the packet is the scenario's own.
+    `se0_ns` drives EOP's SE0 for that time in place of its two bit cells.
+    `skew` drives the single-ended pair displaced against `rxd`
+    (`SplitReceiverTransceiver`), which must not lead `rxd`: the first
+    cell's `rxd` crossover is then the write this sequence issues first.
+    `rxd_se0` is what `rxd` reads in SE0 there (`SplitReceiverTransceiver`).
+    With neither `se0_ns` nor `skew`, the packet is the scenario's own.
     """
     assert tuple(states[-3:]) == EOP_STATES, "does not terminate in a well-formed EOP"
     timing = timing if timing is not None else TimingConfig()
@@ -1070,9 +1085,9 @@ async def _receive_at_phase(dut, states, phase, *, se0_ns=None, skew=None,
         tx = IdealTransceiver(dut.dp, dut.dm, drive_rxd=dut.rxd, timing=timing)
     else:
         assert min(skew.rxdp_fall, skew.rxdp_rise, skew.rxdm_rise, skew.rxdm_fall) >= 0.0
-        assert se0_ns is None
-        tx = SplitReceiverTransceiver(dut.dp, dut.dm, dut.rxd, skew=skew, timing=timing)
-    mon = RxMonitor(dut)
+        tx = SplitReceiverTransceiver(dut.dp, dut.dm, dut.rxd, skew=skew, rxd_se0=rxd_se0,
+                                      timing=timing)
+    mon = _PacketRxMonitor(dut)
     rst = BusResetMonitor(dut)
     mon.start()
     rst.start()
@@ -1086,15 +1101,17 @@ async def _receive_at_phase(dut, states, phase, *, se0_ns=None, skew=None,
             await tx.drive_states(states[:-3])  # SYNC + stuffed body
             await tx.drive_state_for(LineState.SE0, se0_ns)
             t_se0_to_j = get_sim_time(units="ns")
+            await tx.drive_states(states[-1:])  # EOP's terminating J bit
+            t_eop_end = get_sim_time(units="ns")
         elif skew is None:
             await tx.drive_states(states[:-1])  # through EOP's two SE0 cells
             t_se0_to_j = get_sim_time(units="ns")
+            await tx.drive_states(states[-1:])  # EOP's terminating J bit
+            t_eop_end = get_sim_time(units="ns")
         else:
             await tx.drive_states(states)
             t_se0_to_j = tx.cell_starts[-1]
-        if skew is None:
-            await tx.drive_states(states[-1:])  # EOP's terminating J bit
-        t_eop_end = get_sim_time(units="ns")
+            t_eop_end = get_sim_time(units="ns")
         await tx.drive_idle(idle_bit_times)
         await ClockCycles(dut.clk_utmi, settle_utmi_cycles)
     finally:
@@ -1113,86 +1130,58 @@ def _assert_received(failure, rst, mon, stamps, what,
                                 + eop_deassert_latency_max_ns(clk144_period_ns))
 
 
-async def _lock_phases(dut, scenario, timing=None, clk144_period_ns=CLK144_PERIOD_NS_NOMINAL):
+async def _control_packet_at_every_phase(dut, scenario, timing=None,
+                                      clk144_period_ns=CLK144_PERIOD_NS_NOMINAL):
     """Drive the scenario's own packet, EOP of two bit cells, at every
-    oversampling phase, and return the phases where its SYNC was locked and
-    the packet received, with the byte stream expected of it. A phase where
-    it was lost at SYNC (`_lost_at_sync`, issue #1000) is logged and left
-    out: nothing can be measured about the EOP there. A phase that locked
-    the SYNC and still did not deliver the packet is not #1000's and fails
-    here."""
+    oversampling phase, and require each to come back byte-exact with no
+    `RxError`: the control for the EOP variants driven at that phase, which
+    shows the phase locks the SYNC and carries the packet. Returns the byte
+    stream expected of it."""
     expected = scenarios.byte_stream_for_scenario(scenario)
-    clk_period_ps = round(clk144_period_ns * 1000)
-    locked = []
     for phase in range(EOP_SWEEP_PHASES):
-        mon, _rst, t_start, _stamps = await _receive_at_phase(
-            dut, scenario.states, phase, timing=timing, clk_period_ps=clk_period_ps
+        mon, _rst, _t, _stamps = await _receive_at_phase(
+            dut, scenario.states, phase, timing=timing,
+            clk_period_ps=round(clk144_period_ns * 1000),
         )
-        if _lost_at_sync(mon, t_start, clk144_period_ns):
-            dut._log.info(f"{scenario.name}: phase {phase}/12 lost at SYNC (issue #1000): "
-                          f"bytes {mon.bytes!r}, RxError {mon.saw_error}")
-            continue
-        assert _packet_failure(mon, expected) is None, (
-            f"control packet with a two-bit EOP, {scenario.name}, phase {phase}/12: "
-            f"{_packet_failure(mon, expected)}"
-        )
-        locked.append(phase)
-    assert locked, f"{scenario.name}: no phase locked the control packet"
-    return locked, expected
+        what = f"control packet with a two-bit EOP, {scenario.name}, phase {phase}/12"
+        assert _packet_failure(mon, expected) is None, f"{what}: {_packet_failure(mon, expected)}"
+    return expected
 
 
 async def _sweep_eop_width(dut, clk144_period_ns):
     """The grid of issue #999's first acceptance criterion, for the clk_144
-    period given (144 MHz here, 48 MHz on the 4x schedule). Returns the
-    (offset, scenario, phase, SE0 width) cases received and, per phase
-    left out, the label saying why."""
-    passed, excluded = [], []
+    period given (144 MHz here, 48 MHz on the 4x schedule): SE0 from the
+    82 ns a receiver must accept to the 175 ns a transmitter sends, at
+    every oversampling phase, at nominal timing and at both ends of the
+    rate tolerance with host and device offset in opposite directions.
+    Returns how many cases were received; each one that was not raises."""
+    assert (EOP_SWEEP_WIDTHS_NS[0], EOP_SWEEP_WIDTHS_NS[-1]) == (EOP_SE0_RECEIVER_MIN_NS,
+                                                                EOP_SE0_TRANSMITTER_MAX_NS)
+    received = 0
     for host_ppm, device_ppm in EOP_SWEEP_OFFSETS_PPM:
         clk144_ns, clk_utmi_ns = await _device_clock_periods(device_ppm, clk144_period_ns)
         await start_test(dut, clk144_ns, clk_utmi_ns)
         timing = TimingConfig(freq_offset_ppm=host_ppm)
         for scenario in _eop_sweep_scenarios():
             label = f"host {host_ppm:+.0f} ppm, clk_144 {device_ppm:+.0f} ppm, {scenario.name}"
-            locked, expected = await _lock_phases(dut, scenario, timing, clk144_ns)
+            expected = await _control_packet_at_every_phase(dut, scenario, timing, clk144_ns)
             for phase in range(EOP_SWEEP_PHASES):
-                if phase not in locked:
-                    excluded.append(f"{label}, phase {phase}/12 (control packet lost at SYNC, issue #1000)")
-            for phase in locked:
                 for width in EOP_SWEEP_WIDTHS_NS:
                     what = f"SE0 of {width} ns, {label}, phase {phase}/12"
-                    mon, rst, t_start, stamps = await _receive_at_phase(
+                    mon, rst, _t, stamps = await _receive_at_phase(
                         dut, scenario.states, phase, se0_ns=width, timing=timing,
                         clk_period_ps=round(clk144_ns * 1000),
                     )
-                    assert not _lost_at_sync(mon, t_start, clk144_ns), (
-                        f"{what}: lost at SYNC, though the control packet locked it "
-                        "at this phase"
-                    )
                     _assert_received(_packet_failure(mon, expected), rst, mon, stamps, what,
                                      clk144_ns)
-                    passed.append(what)
-    return passed, excluded
+                    received += 1
+    return received
 
 
-def _log_eop_sweep(dut, passed, excluded, what):
-    widths = len(EOP_SWEEP_WIDTHS_NS)
-    cases = len(EOP_SWEEP_OFFSETS_PPM) * 2 * EOP_SWEEP_PHASES * widths
-    assert len(passed) + len(excluded) * widths == cases, (
-        f"{len(passed)} received + {len(excluded) * widths} not run != {cases} cases"
-    )
-    for line in excluded:
-        dut._log.info(f"{what}, NOT RUN and not counted as a pass: {line}")
-    dut._log.info(
-        f"{what}: {len(passed)} of {cases} cases received byte-exact with no RxError; "
-        f"{len(excluded) * widths} cases at {len(excluded)} phases not run because the "
-        "control packet is lost at SYNC (issue #1000), listed above and counted as neither"
-    )
-    # A sweep that skips most of its phases shows nothing; #1000 costs
-    # about one phase in twelve.
-    assert len(excluded) * widths <= cases // 4, (
-        f"{what}: the control packet was lost at {len(excluded)} phases, too many "
-        "for the sweep to say anything about the EOP"
-    )
+def _log_eop_sweep(dut, received, what):
+    cases = len(EOP_SWEEP_OFFSETS_PPM) * 2 * EOP_SWEEP_PHASES * len(EOP_SWEEP_WIDTHS_NS)
+    assert received == cases, f"{what}: {received} of {cases} cases received"
+    dut._log.info(f"{what}: {received} of {cases} cases received byte-exact with no RxError")
 
 
 @cocotb.test()
@@ -1202,10 +1191,37 @@ async def test_short_eop_is_received_over_all_phases_and_rate_tolerances(dut):
     at every oversampling phase, at nominal timing and at both ends of the
     rate tolerance with host and device offset in opposite directions:
     exactly the packet's bytes, no `RxError`, no `BusReset`, and `RxActive`
-    falling inside the EOP window. A phase where the control packet, with
-    the scenario's own EOP, is lost at SYNC is listed and not counted."""
-    passed, excluded = await _sweep_eop_width(dut, CLK144_PERIOD_NS_NOMINAL)
-    _log_eop_sweep(dut, passed, excluded, "short-EOP sweep at 144 MHz, 12x")
+    falling inside the EOP window. Every phase is run: the control packet
+    locks the SYNC at each one first."""
+    received = await _sweep_eop_width(dut, CLK144_PERIOD_NS_NOMINAL)
+    _log_eop_sweep(dut, received, "short-EOP sweep at 144 MHz, 12x")
+
+
+@cocotb.test()
+async def test_short_eop_is_received_with_the_pair_displaced(dut):
+    """The 82 ns EOP (TFEOPR) with the single-ended pair three clk_144 cycles
+    behind `rxd`, the window spec/decision-records/0018 ratifies, at every
+    oversampling phase, with `rxd` holding its last level through the SE0,
+    reading it as K and reading it as J. The SE0 the pair shows begins
+    20.8 ns late and the `rxd` transition that ends it falls eight cycles
+    into it: the detector must take that run for an EOP on either of its
+    two rules, and must not take the 20.8 ns both-low the displacement
+    puts at each transition of the packet for one."""
+    await start_test(dut)
+    assert min(_EOP_LAG_SKEW.rxdp_fall, _EOP_LAG_SKEW.rxdp_rise,
+                _EOP_LAG_SKEW.rxdm_rise, _EOP_LAG_SKEW.rxdm_fall) == EOP_PAIR_LAG_NS
+    width = EOP_SE0_RECEIVER_MIN_NS
+    for scenario in _eop_sweep_scenarios():
+        expected = await _control_packet_at_every_phase(dut, scenario)
+        for rxd_se0 in ("hold", 0, 1):
+            for phase in range(EOP_SWEEP_PHASES):
+                what = (f"SE0 of {width:.0f} ns with the pair {EOP_PAIR_LAG_NS:.1f} ns behind "
+                        f"rxd, rxd {rxd_se0} in SE0, {scenario.name}, phase {phase}/12")
+                mon, rst, _t, stamps = await _receive_at_phase(
+                    dut, scenario.states, phase, se0_ns=width, skew=_EOP_LAG_SKEW,
+                    rxd_se0=rxd_se0,
+                )
+                _assert_received(_packet_failure(mon, expected), rst, mon, stamps, what)
 
 
 @cocotb.test()
@@ -1221,8 +1237,8 @@ async def test_se0_of_14_ns_at_a_transition_is_not_an_eop(dut):
     assert _TFST_SKEW.both_low_jk() == TRANSITION_SE0_MAX_NS
     assert _TFST_SKEW.both_low_kj() == TRANSITION_SE0_MAX_NS
     for scenario in _eop_sweep_scenarios():
-        locked, expected = await _lock_phases(dut, scenario)
-        for phase in locked:
+        expected = await _control_packet_at_every_phase(dut, scenario)
+        for phase in range(EOP_SWEEP_PHASES):
             what = (f"both lines low {TRANSITION_SE0_MAX_NS:.0f} ns at every transition, "
                     f"{scenario.name}, phase {phase}/12")
             mon, rst, _t, stamps = await _receive_at_phase(dut, scenario.states, phase,
