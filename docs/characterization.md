@@ -302,6 +302,47 @@ post-layout regression passes 38/38 with the SDF annotated, and the full suite
 passes 38/40 with the two declared white-box tests failing. No request,
 constraint or check changed, and item 5 (digital) stays uncited.
 
+### 1.7 Real-top records re-minted for the duration-qualified EOP (#999)
+
+`rtl/usb_rx_framer.v` now ends a packet on the duration of the EOP's SE0,
+read on every `clk_144` cycle, where it looked at the line once per recovered
+bit, and `rtl/usb_rx_path.v` passes the sampler's transition pulse and the two
+thresholds down. So the synthesized netlist moved: 931 to 992 cells, 312 to
+323 flip-flops, 11947.71 to 12395.64 µm² (+3.75 %). A changed netlist is a
+new layout, never a re-pin. The eight standing records were re-minted at
+`077ac39`, which carries the RTL and the tests that found it:
+
+| Experiment | Superseded | New | Scope |
+|---|---|---|---|
+| `utmi-top` synthesis-only | `20261224-103031-0ccc780-tt_025C_1v80` | `20261224-171527-077ac39-tt_025C_1v80` | two byte-identical syntheses; RTL suite 40/40; gate-level 39/40, the standing white-box failure |
+| `utmi-top` physical (6 corners) | `20261224-105930-0ccc780-<corner>` | `20261224-174237-077ac39-<corner>` | P&R, extract, LVS and DRC on each corner's own rebuild; four STA sessions on the committed DEF at every corner; ERC at `ss_n40C_1v60` |
+| `utmi-top` post-layout | `20261224-110814-0ccc780-tt_025C_1v80` | `20261224-180411-077ac39-tt_025C_1v80` | parasitics, SDF, annotated FV (38/38 pass) |
+
+**What moved.** The committed stream is the `ss_n40C_1v60` build's: GDS
+`sha256:82a3f12f…` (was `01167c85…`) and routed DEF `sha256:dd5e22d6…` (was
+`452a4b4a…`). On that DEF all six corners pass, with less setup margin than
+the superseded records read: setup WNS +0.363 to +5.256 ns (was +1.296 to
++5.348 ns) and hold WNS +0.067 to +0.185 ns (was +0.103 to +0.191 ns), no
+TNS. The worst setup path is a register-to-register path in the framer, as
+before, and now `sync_shreg[6]` to `active_cycles[31]` at `ss_n40C_1v60`
+(was a framer path at `ss_100C_1v60`): the SYNC match that clears the
+missing-EOP watchdog counter, whose logic this issue did not change. The
+worst hold path is the removal check in the CDC the superseded records name,
+at its delay. The `ss_n40C_1v60` corner's own rebuild grew with the 61
+cells: core area 29559.6 to 30589.3 µm², die 31267.1 to 32412.6 µm²,
+utilization 44.30 to 44.44 %, wirelength 24213 to 24951 µm, and
+place-and-route's own route-stage estimate reads −0.414 ns (was +0.322 ns);
+the gating figure is `klt sta` on the committed DEF, which reads +0.363 ns
+setup and +0.103 ns hold at that corner. The clock trees stand as before
+with eleven more registers on `clk_144` (280, was 269; 43 on `clk_utmi`). On
+the new stream LVS matches with power match, DRC is clean (0 violations, the
+pinned deck) and the ERC supply read is clean (0 findings). The recorded
+generator was re-run once more for the item 2 attestation and reproduced
+the four committed files byte for byte. The post-layout regression passes
+38/38 with the SDF annotated, and the full suite passes 38/40 with the two
+declared white-box tests failing. No request, constraint or check changed,
+and item 5 (digital) stays uncited.
+
 ## 2. `spec/usb2-phy.md` §6 — per-row evidence index
 
 Rows are cited by the handle in the `Row` column of §6's table, written
