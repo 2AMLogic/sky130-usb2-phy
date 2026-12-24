@@ -64,9 +64,11 @@
 // `rxd_edge` (usb_bit_sync.v's `edge_detect`) marks it. The both-low a
 // transition causes is centred on that crossover, so with the crossover
 // inside the run neither half of the run is longer than 7 ns + the
-// displacement: three cycles as measured, four at the window. A true SE0
-// has `rxd` transitions at its ends only, which leaves the far side of
-// the run at least 82 - 20.8 = 61 ns, eight cycles. So the run ends a
+// displacement, and on the side after it not longer than that plus the
+// cycle the verdict is read in: three and four cycles as measured, four
+// and five at the window, against the threshold of six. A true SE0 has
+// `rxd` transitions at its ends only, which leaves the far side of the
+// run at least 82 - 20.8 = 61 ns, eight cycles. So the run ends a
 // packet when either half, on either side of the last `rxd_edge` inside
 // it, is at least `EOP_SE0_MIN_CYCLES` cycles. A run with no `rxd_edge`
 // in it is counted whole against `EOP_SE0_QUIET_MIN_CYCLES`: a pair
@@ -231,32 +233,59 @@ module usb_rx_framer #(
             // se0_run counts the clk_144 cycles the line has been SE0 and
             // is cleared the cycle it stops, so in the first cycle of J
             // after an SE0 it still holds that SE0's whole length. Where
-            // the SE0's last rxd transition fell in it is kept beside it:
-            // the age of the run at that transition, and whether there was
-            // one. Both last as long as the run.
-            reg [RUN_W-1:0] se0_age;
+            // the SE0's last rxd transition fell in it is kept beside it,
+            // by three small counts that last as long as the run: the
+            // cycles of SE0 before the run began are none, so se0_cycles
+            // is the run's age, se0_age that age at the transition, and
+            // se0_since the cycles after it. They stop at all ones, past
+            // the 25 cycles of the longest SE0 a transmitter sends, and a
+            // count that stopped reads long, which is the truth. They are
+            // kept narrow on purpose: the verdict is read the cycle the
+            // line returns to J and nothing may be registered first, so it
+            // is combinational logic in the clk_144 cycle.
+            localparam integer AGE_W = 5;
+
+            reg [AGE_W-1:0] se0_cycles, se0_age, se0_since;
             reg             se0_edge_seen;
 
             always @(posedge clk_144 or negedge rst_144_n) begin
                 if (!rst_144_n) begin
-                    se0_age      <= {RUN_W{1'b0}};
+                    se0_cycles   <= {AGE_W{1'b0}};
+                    se0_age      <= {AGE_W{1'b0}};
+                    se0_since    <= {AGE_W{1'b0}};
                     se0_edge_seen <= 1'b0;
                 end else if (!se0_now) begin
-                    se0_age      <= {RUN_W{1'b0}};
+                    se0_cycles   <= {AGE_W{1'b0}};
+                    se0_age      <= {AGE_W{1'b0}};
+                    se0_since    <= {AGE_W{1'b0}};
                     se0_edge_seen <= 1'b0;
-                end else if (rxd_edge) begin
-                    se0_age      <= se0_run;
-                    se0_edge_seen <= 1'b1;
+                end else begin
+                    if (!(&se0_cycles)) begin
+                        se0_cycles <= se0_cycles + 1'b1;
+                    end
+                    if (!(&se0_since)) begin
+                        se0_since <= se0_since + 1'b1;
+                    end
+                    if (rxd_edge) begin
+                        se0_age      <= se0_cycles;
+                        se0_since    <= {AGE_W{1'b0}};
+                        se0_edge_seen <= 1'b1;
+                    end
                 end
             end
 
-            wire [RUN_W-1:0] se0_after = se0_run - se0_age;
-            wire [RUN_W-1:0] se0_half  = (se0_age >= se0_after) ? se0_age : se0_after;
-            wire [RUN_W-1:0] se0_len   = se0_edge_seen ? se0_half : se0_run;
-            wire [RUN_W-1:0] se0_min   = se0_edge_seen ? EOP_SE0_MIN_CYCLES[RUN_W-1:0]
-                                                       : EOP_SE0_QUIET_MIN_CYCLES[RUN_W-1:0];
+            // The half before the transition is se0_age. The half after it
+            // runs to the cycle the verdict is read in, the first of J: in
+            // that cycle se0_since still counts, so the half is one more,
+            // written as a compare against one less, which cannot overflow
+            // at the count's ceiling (EOP_SE0_MIN_CYCLES is at least 1).
+            wire se0_half_long_enough =
+                (se0_age   >= EOP_SE0_MIN_CYCLES[AGE_W-1:0]) ||
+                (se0_since >= EOP_SE0_MIN_CYCLES[AGE_W-1:0] - 1'b1);
 
-            assign eop_detected = rx_active && j_now && (se0_len >= se0_min);
+            assign eop_detected = rx_active && j_now &&
+                                  (se0_edge_seen ? se0_half_long_enough
+                                   : (se0_run >= EOP_SE0_QUIET_MIN_CYCLES[RUN_W-1:0]));
         end
     endgenerate
 
@@ -303,6 +332,13 @@ module usb_rx_framer #(
                 active_cycles <= active_cycles + 32'd1;
             end
 
+            // The ways a packet ends other than on an error stand outside
+            // the byte assembly's chain, so the EOP's verdict is not logic
+            // between a data bit and the byte register. They cannot meet a
+            // bit in one cycle: a bit arrives about ten cycles into its
+            // cell and SE0, which no data bit is sampled in, is four cycles
+            // or more before the EOP is declared; a strobe-qualified EOP is
+            // declared on a strobe, whose bit reaches the destuffer later.
             if (sync_match) begin
                 // SOP lock: enter active reception, fresh byte assembly.
                 rx_active  <= 1'b1;
@@ -316,18 +352,19 @@ module usb_rx_framer #(
             end else if (rx_active && watchdog_timeout) begin
                 rx_active <= 1'b0;
                 rx_error  <= 1'b1;
-            end else if (eop_detected) begin
-                rx_active <= 1'b0;
-            end else if (bus_reset_detected && rx_active) begin
-                rx_active <= 1'b0;
-            end else if (bit_valid && rx_active) begin
-                byte_shreg <= byte_shreg_next;
-                if (byte_complete) begin
-                    bit_count     <= 3'd0;
-                    rx_byte_valid <= 1'b1;
-                    rx_byte       <= byte_shreg_next;
-                end else begin
-                    bit_count <= bit_count + 3'd1;
+            end else begin
+                if (bit_valid && rx_active) begin
+                    byte_shreg <= byte_shreg_next;
+                    if (byte_complete) begin
+                        bit_count     <= 3'd0;
+                        rx_byte_valid <= 1'b1;
+                        rx_byte       <= byte_shreg_next;
+                    end else begin
+                        bit_count <= bit_count + 3'd1;
+                    end
+                end
+                if (eop_detected || (bus_reset_detected && rx_active)) begin
+                    rx_active <= 1'b0;
                 end
             end
         end
