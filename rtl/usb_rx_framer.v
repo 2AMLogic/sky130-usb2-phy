@@ -32,14 +32,71 @@
 // bit-stuffed/NRZI-encoded stream at all (see
 // `verification/usbfs/packets.py`'s `EOP_STATES`, appended *after* NRZI
 // encoding) -- it is detected independently, directly from
-// `usb_bit_sync.v`'s raw `dp_sync`/`dm_sync` sampled once per recovered
-// bit period (`bit_strobe`), by matching the last three bit_strobe
-// samples against (SE0, SE0, J). The destuffed-bit pipeline (NRZI decode
-// + destuff, ~2 clk_144 cycles) is far shorter than one recovered bit
-// period (~12 cycles), so by the time EOP's own two SE0 bit-strobes and
-// terminating J bit-strobe elapse (~24-36 cycles after the last real data
-// bit), the last data byte has already been fully deserialized -- no race
-// between the two detection paths.
+// `usb_bit_sync.v`'s raw `dp_sync`/`dm_sync`.
+//
+// **EOP is qualified by the duration of its SE0, on every clk_144 cycle
+// (issue #999).** While `rx_active`, the line returning to J ends an EOP
+// when the SE0 run it ends was long enough; the run is `se0_run`, the
+// consecutive-cycle counter the bus-reset detector below already keeps.
+// How long is enough follows from two numbers of the standard, quoted from
+// usb.org's `usb_20.pdf` (sha256 `d39698a3...`):
+//
+//   * a receiver must accept an EOP whose SE0 is as short as 82 ns:
+//     "A full-speed EOP may have the SE0 interval reduced to as little as
+//     82 ns (TFEOPR)" (section 7.1.13.2.1), TFEOPR's 82 ns minimum in
+//     Table 7-9, whose Note 13 reads "Must accept as valid EOP";
+//   * at a differential transition both lines may sit below VIH for up to
+//     14 ns (TFST), and "Logic in the receiver must ensure that that this
+//     is not interpreted as an SE0" (section 7.1.4.1, Table 7-9).
+//
+// After the two-flop synchronizer a 14 ns interval is at most three cycles
+// and an 82 ns one at least eleven (both hold at +/-2500 ppm, section
+// 7.1.11). A transmitter sends 160 to 175 ns of SE0 (TFEOPT), so a packet
+// that has crossed a cable or a hub is the short case.
+//
+// Duration alone does not separate them, because the single-ended pair
+// does not switch with the differential receiver: each output may sit up
+// to three clk_144 cycles from `rxd` (spec/decision-records/0015), and
+// with the falling output early and the rising one late a K -> J
+// transition reads SE0 for six cycles and then J -- the shape of an EOP,
+// as long as the 40 ns an 82 ns SE0 shrinks to from the other side of
+// that window. What does separate them is where the differential
+// transition sits. `rxd_edge` (usb_bit_sync.v's `edge_detect`) marks it.
+// The both-low interval a transition causes is centred on it, so neither
+// half of the run is more than three cycles; a true SE0 of 82 ns has a
+// differential transition at most at its ends, which leaves one half at
+// least eight cycles. So the run ends a packet when either half, on
+// either side of the last `rxd_edge` inside it, is at least
+// `EOP_SE0_MIN_CYCLES` cycles; a run with no differential transition in
+// it is a plain interval, counted whole against
+// `EOP_SE0_QUIET_MIN_CYCLES`. Six and four: nothing the pair shows for
+// less than 27.8 ns ends a packet, nothing 41.7 ns or longer that
+// `rxd` crossed at its centre or 27.8 ns or longer that it did not fails
+// to. (The differential receiver defines no level in SE0, and this
+// reads only its transitions, never its level: a receiver whose output
+// holds, or reads K or J, through SE0 is treated the same. One whose
+// output toggled inside a true SE0 would cut the run in two -- hysteresis
+// keeps it from doing that, spec/decision-records/0016.)
+//
+// On the 4x schedule (FALLING_EDGE_CAPTURE, 48 MHz) the same two limits
+// are one cycle and three, and `usb_rx_path.v` sets 3 and 2.
+//
+// What it replaces sampled the line once per recovered bit period
+// (`bit_strobe`) and wanted SE0, SE0, J: two SE0 samples a bit period
+// apart, which an SE0 shorter than about 125 ns cannot hold. The J that
+// ended such an SE0 was decoded as data instead, and a good packet ended
+// as a bit-stuff violation. That detector is kept, under
+// `EOP_STROBE_QUALIFY`, as the negative control of this one and for no
+// other purpose; `bit_strobe` is its input.
+//
+// The destuffed-bit pipeline (NRZI decode + destuff, ~2 clk_144 cycles)
+// is far shorter than one recovered bit period (~12 cycles): the last
+// data bit's strobe falls at the centre of the last bit cell, its byte is
+// assembled about 21 ns later, and the earliest an EOP can be declared is
+// 82 ns plus three cycles after that cell ends -- no race between the two
+// paths. `rx_active` is low again, about three cycles after the SE0 -> J
+// transition, before the terminating J's own strobe reaches the
+// destuffer, so that J is not decoded as data.
 //
 // A bit-stuff violation (`usb_bit_destuffer.v`'s `stuff_err`) or a
 // missing-EOP watchdog timeout both assert `rx_error` (sticky for the
@@ -55,7 +112,9 @@
 // sustained SE0 (bus reset, USB 2.0 section 7.1.7.3) or sustained idle J
 // (suspend, section 7.1.7.6) directly on `dp_sync`/`dm_sync`, at the
 // thresholds `verification/usbfs/timing.py` names
-// (`RESET_DETECT_MIN_NS` / `SUSPEND_DETECT_MIN_NS`).
+// (`RESET_DETECT_MIN_NS` / `SUSPEND_DETECT_MIN_NS`). `se0_run` is the
+// same counter the EOP detector reads; bus reset is 2.5 us of SE0 against
+// an EOP's 82 to 175 ns, and its detection is unchanged by issue #999.
 //
 // **Design note, since the decision record's Decision 4 UTMI port table
 // allocates no dedicated port for these:** per that table, `Reset` and
@@ -77,7 +136,19 @@
 module usb_rx_framer #(
     parameter integer RESET_DETECT_CYCLES   = 360,     // 2.5 us @ 144 MHz
     parameter integer SUSPEND_DETECT_CYCLES = 432_000,  // 3 ms @ 144 MHz
-    parameter integer MAX_PACKET_CYCLES     = 200_000   // missing-EOP watchdog
+    parameter integer MAX_PACKET_CYCLES     = 200_000,  // missing-EOP watchdog
+    // EOP's SE0, in clk_144 cycles (see header): the longer half, either
+    // side of the last rxd transition inside the SE0, must reach
+    // EOP_SE0_MIN_CYCLES; an SE0 with no rxd transition inside it must
+    // reach EOP_SE0_QUIET_MIN_CYCLES. 6 and 4 at 12x, 144 MHz; 3 and 2 on
+    // the 4x schedule, 48 MHz, where 14 ns is at most one cycle and 82 ns
+    // at least three.
+    parameter integer EOP_SE0_MIN_CYCLES    = 6,
+    parameter integer EOP_SE0_QUIET_MIN_CYCLES = 4,
+    // 1: the retired strobe-qualified detector (SE0, SE0, J at bit_strobe),
+    // which misses an EOP shorter than about 125 ns. The negative control
+    // of the duration-qualified one (issue #999); never set in the PHY.
+    parameter integer EOP_STROBE_QUALIFY    = 0
 ) (
     input  wire clk_144,
     input  wire rst_144_n,
@@ -85,7 +156,11 @@ module usb_rx_framer #(
     // From usb_bit_sync.v.
     input  wire dp_sync,
     input  wire dm_sync,
+    // Read only by the EOP_STROBE_QUALIFY detector.
     input  wire bit_strobe,
+    // usb_bit_sync.v's edge_detect: the differential receiver's output
+    // changed, one clk_144 cycle.
+    input  wire rxd_edge,
 
     // From usb_nrzi_decoder.v -> usb_bit_destuffer.v.
     input  wire bit_valid,
@@ -118,22 +193,65 @@ module usb_rx_framer #(
         end
     end
 
-    // ---- EOP history (raw line state at each recovered bit centre) ----
-    reg [1:0] eop_prev1, eop_prev2;  // {dp_sync,dm_sync} 1 / 2 strobes ago
+    // ---- EOP detection ----
+    localparam integer RUN_W = 20;  // >= ceil(log2(SUSPEND_DETECT_CYCLES+1))
+    reg [RUN_W-1:0] se0_run, j_run;
+    wire se0_now = ~dp_sync & ~dm_sync;
+    wire j_now   = dp_sync & ~dm_sync;
 
-    always @(posedge clk_144 or negedge rst_144_n) begin
-        if (!rst_144_n) begin
-            eop_prev1 <= 2'b10;  // idle J
-            eop_prev2 <= 2'b10;
-        end else if (bit_strobe) begin
-            eop_prev2 <= eop_prev1;
-            eop_prev1 <= {dp_sync, dm_sync};
+    wire eop_detected;
+
+    generate
+        if (EOP_STROBE_QUALIFY != 0) begin : g_eop_strobe_qualify
+            // The detector issue #999 retired: the line at each recovered
+            // bit centre, the last three samples against (SE0, SE0, J).
+            reg [1:0] eop_prev1, eop_prev2;  // {dp_sync,dm_sync} 1 / 2 strobes ago
+
+            always @(posedge clk_144 or negedge rst_144_n) begin
+                if (!rst_144_n) begin
+                    eop_prev1 <= 2'b10;  // idle J
+                    eop_prev2 <= 2'b10;
+                end else if (bit_strobe) begin
+                    eop_prev2 <= eop_prev1;
+                    eop_prev1 <= {dp_sync, dm_sync};
+                end
+            end
+
+            assign eop_detected = bit_strobe && rx_active &&
+                                  (eop_prev1 == 2'b00) && (eop_prev2 == 2'b00) &&
+                                  ({dp_sync, dm_sync} == 2'b10);
+        end else begin : g_eop_duration_qualify
+            // se0_run counts the clk_144 cycles the line has been SE0 and
+            // is cleared the cycle it stops, so in the first cycle of J
+            // after an SE0 it still holds that SE0's whole length. Where
+            // the SE0's last rxd transition fell in it is kept beside it:
+            // the age of the run at that transition, and whether there was
+            // one. Both last as long as the run.
+            reg [RUN_W-1:0] se0_age;
+            reg             se0_edge_seen;
+
+            always @(posedge clk_144 or negedge rst_144_n) begin
+                if (!rst_144_n) begin
+                    se0_age      <= {RUN_W{1'b0}};
+                    se0_edge_seen <= 1'b0;
+                end else if (!se0_now) begin
+                    se0_age      <= {RUN_W{1'b0}};
+                    se0_edge_seen <= 1'b0;
+                end else if (rxd_edge) begin
+                    se0_age      <= se0_run;
+                    se0_edge_seen <= 1'b1;
+                end
+            end
+
+            wire [RUN_W-1:0] se0_after = se0_run - se0_age;
+            wire [RUN_W-1:0] se0_half  = (se0_age >= se0_after) ? se0_age : se0_after;
+            wire [RUN_W-1:0] se0_len   = se0_edge_seen ? se0_half : se0_run;
+            wire [RUN_W-1:0] se0_min   = se0_edge_seen ? EOP_SE0_MIN_CYCLES[RUN_W-1:0]
+                                                       : EOP_SE0_QUIET_MIN_CYCLES[RUN_W-1:0];
+
+            assign eop_detected = rx_active && j_now && (se0_len >= se0_min);
         end
-    end
-
-    wire eop_detected = bit_strobe && rx_active &&
-                         (eop_prev1 == 2'b00) && (eop_prev2 == 2'b00) &&
-                         ({dp_sync, dm_sync} == 2'b10);
+    endgenerate
 
     // ---- deserializer ----
     reg [7:0] byte_shreg;
@@ -146,11 +264,7 @@ module usb_rx_framer #(
     wire watchdog_timeout = rx_active && (active_cycles >= MAX_PACKET_CYCLES[31:0]);
 
     // ---- reset / suspend free-running counters ----
-    localparam integer RUN_W = 20;  // >= ceil(log2(SUSPEND_DETECT_CYCLES+1))
-    reg [RUN_W-1:0] se0_run, j_run;
-    wire se0_now = ~dp_sync & ~dm_sync;
-    wire j_now   = dp_sync & ~dm_sync;
-
+    // (se0_run and j_run are declared with the EOP detector above.)
     always @(posedge clk_144 or negedge rst_144_n) begin
         if (!rst_144_n) begin
             se0_run <= {RUN_W{1'b0}};

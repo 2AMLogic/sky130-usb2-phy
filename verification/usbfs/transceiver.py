@@ -88,6 +88,14 @@ class IdealTransceiver:
     async def drive_idle(self, bit_times=1):
         await self.drive_states([LineState.J] * bit_times)
 
+    async def drive_state_for(self, state, ns):
+        """Drive one `LineState` for a given time rather than a bit period
+        (the timing knobs do not apply): an EOP's SE0 at a width that is
+        not a whole number of bit cells, as a cable or a hub delivers it
+        (USB 2.0 Table 7-9 lets a receiver see 82 ns)."""
+        self._drive_state(state)
+        await _ns_to_timer(ns)
+
     async def drive_reset(self, bit_times=1):
         """Hold SE0 -- USB 2.0 section 7.1.7.3 bus reset signaling. Bare
         line-driving primitive: this model does not itself assert any
