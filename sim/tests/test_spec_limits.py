@@ -25,6 +25,8 @@ DIFF_RX = json.loads((SIM / "diff-receiver-sensitivity/testbench/tb.json").read_
 SE_RX_DP = json.loads((SIM / "se-receiver-dp-thresholds/testbench/tb.json").read_text())
 SE_RX_DM = json.loads((SIM / "se-receiver-dm-thresholds/testbench/tb.json").read_text())
 PULLUP = json.loads((SIM / "dplus-pullup-tolerance/testbench/tb.json").read_text())
+SKEW = json.loads((SIM / "receiver-edge-skew/testbench/tb.json").read_text())
+SKEW_OFFSETS = {n for n in SKEW["measure"] if n.startswith(("off_dp_", "off_dm_"))}
 
 
 def limited_request(tb=None, experiment="driver-static"):
@@ -51,10 +53,11 @@ def test_every_mapped_row_is_declared_in_the_ratified_table():
 
 
 def test_row_bounds_cover_every_cited_row_of_the_six_benches():
-    # The manifest's 5.analog citations (issue #401): rows 6-04..6-11 and 6-14.
-    # 6-08 and 6-16 are interface rows with no ratified number: cited since
-    # #458 and #864 from the record that measures them, never from a bound.
-    assert set(sl.ROW_BOUNDS) == {"6-04", "6-05", "6-06", "6-07", "6-09", "6-11", "6-14"}
+    # The manifest's 5.analog citations (issues #401 and #900): rows 6-04..6-11,
+    # 6-14, and 6-17's window (DR-0018). 6-08 and 6-16 are interface rows with
+    # no ratified number: cited since #458 and #864 from the record that
+    # measures them, never from a bound.
+    assert set(sl.ROW_BOUNDS) == {"6-04", "6-05", "6-06", "6-07", "6-09", "6-11", "6-14", "6-17"}
     assert set(sl.ROW_BOUNDS) <= ROW_IDS
 
 
@@ -261,6 +264,64 @@ def test_pullup_control_interface_row_is_a_harness_cross_check_never_a_request_l
     assert {m["name"] for m in request["measurements"] if m.get("limits")} == {"r_c00_ohm", "r_c15_ohm"}
     assert PULLUP["checks"]["voff_d1_v"] == {"max": 0.8}
     assert PULLUP["checks"]["voff_d0_v"] == {"max": 0.8}
+
+
+# ---- receiver-edge-skew: row 6-17's window (issue #900, DR-0018) ----
+
+def test_skew_offsets_all_exist_with_equivalent_checks():
+    limits = sl.measurement_limits("receiver-edge-skew", SKEW)
+    assert limits, "receiver-edge-skew must be mapped"
+    assert set(limits) == SKEW_OFFSETS and len(SKEW_OFFSETS) == 24
+    for name in limits:
+        assert name in SKEW["measure"] and name in SKEW["checks"]
+
+
+def test_skew_limit_values_are_row_6_17s_window_in_raw_seconds():
+    # the offsets scale raw seconds to ns, so klt grades +/-20.833e-9 while the
+    # record's limits column prints the ratified +/-20.833 ns
+    limits = sl.measurement_limits("receiver-edge-skew", SKEW)
+    for name, entry in limits.items():
+        assert entry["row"] == "6-17" and entry["role"] == "skew"
+        assert entry["limits"] == {"min": -20.833e-09, "max": 20.833e-09}
+        assert entry["display_limits"] == {"min": -20.833, "max": 20.833}
+        assert entry["unit"] == "ns" and entry["scale"] == 1e9
+        assert SKEW["checks"][name] == {"min": -20.833, "max": 20.833}
+
+
+def test_skew_mapping_covers_every_set_and_both_directions():
+    mapping = sl.BENCH_ROWS["receiver-edge-skew"]
+    tags = {n[len("off_dp_"):-len("_ns")] for n in mapping if n.startswith("off_dp_")}
+    assert tags == {f"{e}_{c}_{d}" for e in ("e4", "e20") for c in ("c1p3", "c1p65", "c2p0")
+                    for d in ("jk", "kj")}
+    assert {n[len("off_dm_"):-len("_ns")] for n in mapping if n.startswith("off_dm_")} == tags
+    assert set(sl.ROW_BOUNDS["6-17"]) == {"skew"}
+
+
+def test_skew_times_and_overlap_intervals_carry_no_limits():
+    # the ruling bounds only each single-ended output against RXD: the crossing
+    # times, the both-low / both-high intervals and the stimulus crossover stay
+    # harness checks or reported data, mapped to no row
+    limits = sl.measurement_limits("receiver-edge-skew", SKEW)
+    for n in ("t_pad_e4_c1p3_jk_ns", "t_rxd_e20_c2p0_kj_ns", "t_rxdp_e4_c1p3_jk_ns", "t_rxdm_e4_c1p3_jk_ns",
+              "t_rxd_first_e4_c1p3_jk_ns", "both_low_e4_c1p3_jk_ns", "both_high_e20_c2p0_kj_ns",
+              "v_pad_e20_c2p0_kj_v"):
+        assert n in SKEW["measure"] and n not in limits
+    assert "6-17" not in {row for bench, m in sl.BENCH_ROWS.items() if bench != "receiver-edge-skew"
+                          for row, _ in m.values()}
+
+
+def test_skew_request_carries_the_offset_limits_in_raw_units():
+    from harness import results as rs
+    request = rs.build_request(SKEW, mx.load(), backend="batch")
+    mapping = sl.apply(request, "receiver-edge-skew", SKEW)
+    by_name = {m["name"]: m for m in request["measurements"]}
+    assert {n for n, m in by_name.items() if m.get("limits")} == SKEW_OFFSETS
+    assert by_name["off_dp_e20_c2p0_kj_ns"]["limits"] == {"min": -20.833e-09, "max": 20.833e-09}
+    assert by_name["off_dm_e20_c2p0_jk_ns"]["spice"].endswith(
+        "PARAM='t_rxdm_e20_c2p0_jk_ns - t_rxd_e20_c2p0_jk_ns'")
+    assert "unit" not in by_name["off_dp_e20_c2p0_kj_ns"]  # raw seconds: no display unit beside raw limits
+    assert "limits" not in by_name["both_high_e20_c2p0_kj_ns"] and "limits" not in by_name["t_rxd_e20_c2p0_kj_ns"]
+    assert len(mapping) == 24
 
 
 def test_pullup_zero_qualifying_codes_fails_both_verdicts():

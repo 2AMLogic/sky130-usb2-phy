@@ -1401,12 +1401,12 @@ def test_item5_analog_binding_passes_on_the_real_tree(tree):
 
 
 def test_the_real_trees_item5_citations_are_store_pinned(tree):
-    """Six citations, each a committed copy of a stored corner report: the
+    """Seven citations, each a committed copy of a stored corner report: the
     bytes equal the store manifest's digest, and the pin is the input hash
     the report records -- which is never the report file's own sha256."""
     check, root = tree
     cites = _item5_cites(root)
-    assert len(cites) == 6
+    assert len(cites) == 7
     for cite in cites:
         assert (root / cite["artifact_manifest"]).is_file()
         assert check.sha256_file(root / cite["file"]) == _store_digest(root, cite)
@@ -1414,7 +1414,7 @@ def test_the_real_trees_item5_citations_are_store_pinned(tree):
         assert cite["content_hash"] != check.sha256_file(root / cite["file"])
         assert json.loads((root / cite["file"]).read_text())["coverage"]["measurements_with_limits"] > 0
     assert sorted(r for c in cites for r in c["rows"]) == [
-        "6-04", "6-05", "6-06", "6-07", "6-08", "6-09", "6-10", "6-11", "6-11", "6-14", "6-16",
+        "6-04", "6-05", "6-06", "6-07", "6-08", "6-09", "6-10", "6-11", "6-11", "6-14", "6-16", "6-17",
     ]
     assert check.check_item5_analog(_manifest(root), root)
 
@@ -1619,7 +1619,7 @@ def _store_backed_cites(check, root: Path) -> list[dict]:
 
 @pytest.mark.parametrize(
     ("caller", "count"),
-    [("check_item5_analog", 6), ("check_item6_analog", 10), ("refresh_item6", 16)],
+    [("check_item5_analog", 7), ("check_item6_analog", 10), ("refresh_item6", 17)],
 )
 def test_each_store_backed_report_is_read_once(tree, monkeypatch, caller, count):
     """Verification for each item and --regen open every store-backed
@@ -1631,7 +1631,7 @@ def test_each_store_backed_report_is_read_once(tree, monkeypatch, caller, count)
         check.refresh_item6(_manifest(root))
     else:
         assert getattr(check, caller)(_manifest(root), root)
-    assert len(reports) == 16
+    assert len(reports) == 17
     assert len(opened) == count == len(set(opened))
 
 
@@ -1725,14 +1725,14 @@ def _edit_item6_citation(root: Path, cite: dict, **overrides) -> None:
 @pytest.mark.parametrize(
     ("caller", "keys", "citations", "opens"),
     [
-        ("check_item5_analog", ("ITEM5_ANALOG_KEY",), 6, 6),
+        ("check_item5_analog", ("ITEM5_ANALOG_KEY",), 7, 7),
         ("check_item6_analog", ("ITEM6_ANALOG_KEY",), 10, 5),
-        ("refresh_item6", ("ITEM5_ANALOG_KEY", "ITEM6_ANALOG_KEY"), 16, 11),
+        ("refresh_item6", ("ITEM5_ANALOG_KEY", "ITEM6_ANALOG_KEY"), 17, 12),
     ],
 )
 def test_each_pass_parses_each_store_manifest_once(tree, monkeypatch, caller, keys, citations, opens):
     """Verification for each item and --regen open each store-backed
-    artifact-store manifest exactly once per pass: item 5's six citations
+    artifact-store manifest exactly once per pass: item 5's seven citations
     each name their own, item 6's ten citations share the five campaign
     manifests, and --regen runs both passes."""
     check, root = tree
@@ -1962,7 +1962,7 @@ def test_an_unreadable_rows_file_fails_the_analog_gate(tree, item, capsys):
 
 @needs_pinned_klt
 def test_grader_grades_the_committed_item5_citations_offline(tree):
-    """The committed manifest's six item-5 citations grade from the tree
+    """The committed manifest's seven item-5 citations grade from the tree
     alone, with no broker: every citation met, no row failed or uncovered,
     and no citation refused as stale -- which a file-hash pin would be."""
     check, root = tree
@@ -1981,7 +1981,7 @@ def test_grader_grades_the_committed_item5_citations_offline(tree):
     assert detail["uncovered_rows"] == []
     graded = {c["citation"]: c for c in row["citations_graded"]}
     cites = _item5_cites(root)
-    assert len(graded) == len(cites) == 6
+    assert len(graded) == len(cites) == 7
     for cite in cites:
         got = graded[cite["file"]]
         assert got["status"] == "met" and got["reason"] is None, got

@@ -10,7 +10,8 @@ This directory is the harness plus one experiment directory per block port (see
 acceptance only), `diff-receiver-sensitivity` (#111, first block) and
 `se-receiver-dp-thresholds` / `se-receiver-dm-thresholds` (#110) and
 `dplus-pullup-tolerance` (#113) and `driver-signal-quality` / `driver-static` (#112) and
-`receiver-edge-skew` (#871, the three receivers timed together) and
+`receiver-edge-skew` (#871, the three receivers timed together; #900, row 6-17's
+skew window) and
 `dplus-pullup-load-14k25` / `-15k75` / `-24k80` (#916, the pull-up at the
 host-load endpoints).
 
@@ -943,9 +944,16 @@ falls on is the measurement's outcome, not its premise, so both are reported.
 Flags: `t_*_first_*` (CROSS=1) and `t_*_last_*` (CROSS=LAST) must equal the directed
 crossing within 1 ps, so a chattering output or one whose first crossing runs the
 wrong way fails the corner and is named; a crossing the simulator cannot find is a
-missing measurement and fails the corner. No receiver-delay or skew limit is
-ratified: the timing measurements carry no bound, nothing maps to a spec row, and
-the record is a schematic measurement at the stated loading, not a graded claim.
+missing measurement and fails the corner. Since #900 the bench states row 6-17,
+the single-ended receiver output interface to the UTMI layer, as its claim and
+grades it: DR-0018 (ratified 2026-12-23, for that row alone) requires each
+single-ended output to switch within 3 `clk_144` cycles of RXD's edge, on either
+side, so each of the 24 `off_dp_*` / `off_dm_*` carries a tb.json check of
++/-20.833 ns (3 / 144 MHz = 20.8333 ns, rounded down) and maps to the row in
+`harness/spec_limits.py`, so the request carries the same limit for `klt sim` to
+grade. `t_pad_*`, the crossing times, `both_low_*` and `both_high_*` carry no
+bound and are reported, not graded: the ruling gives none for the two overlap
+intervals or for RXD's own delay.
 
 ```bash
 python3 sim/run_corners.py receiver-edge-skew
@@ -963,9 +971,22 @@ nodes, re-finds each crossing by linear interpolation between its bracketing poi
 and compares the offsets and both intervals with the same run's `.meas` values
 and, given `--report`, with the recorded values at that corner.
 
-Records: `receiver-edge-skew/records/`. A PASS means every corner produced 180
-finite measurements, every output crossed VDD/2 exactly once per window and the
-stimulus crossed at its nominal voltage; no timing value is graded. The
+Records: `receiver-edge-skew/records/`. Two PASS records stand side by side,
+neither superseding the other. `20261221-193725-dbac1c8` (#871) is the
+measurement with no timing graded; it is the record `docs/bit-sync-budget.md`
+section 7 and DR-0015 quote. `20261224-025400-9115eb0` (#900, batch job
+`klt-sim-6e822d9d8d15`) states row 6-17 as its claim: a PASS means every
+corner produced 180 finite measurements, every output crossed VDD/2 exactly
+once per window, the stimulus crossed at its nominal voltage and each of the
+24 offsets lies within +/-20.833 ns of RXD, graded by `klt sim` from the
+request's limits and re-derived by the harness with no disagreement. It
+simulates the same netlist (its snapshot is byte-identical) and reproduces
+all 180 measurement ranges of the first record exactly: latest 13.48 ns
+(`off_dm_e20_c2p0_kj_ns`, `ss_-40c_3.00v`), earliest 6.40 ns before RXD
+(`off_dm_e20_c2p0_jk_ns`, `sf_-40c_3.00v`). Two records before it,
+`20261224-022035-2865997` and `20261224-023306-e5e71a2`, are the fleet's
+capacity refusals (`batch_no_capacity`; the pile-up is tracked as
+2AMLogic/2am#10172): FAIL, no corner ran, nothing measured. The
 pre-submit bound of 900 s x 45 + 120 s exceeds the fleet's 3600 s whole-job
 ceiling on paper; the grid is submitted under the default `warn` mode, as the
 driver benches are. The measured offsets and overlap intervals, by stimulus and
@@ -992,7 +1013,11 @@ committed snapshot at `tt_27c_3.30v`, compared with the same run's `.meas`
 values and with the record's values fetched from the artifact store: 180 of
 180 quantities agree, worst 0.485 ps between the waveform and `.meas` on a
 crossing time and 7e-12 mV on the crossover voltage; the record's values equal
-the local run's to the printed precision.
+the local run's to the printed precision. Repeated on 2026-12-24 for record
+`20261224-025400-9115eb0` (#900), on its committed snapshot and against its
+own stored `report.json`: the same 180 of 180 quantities, worst 0.485 ps and
+7.11e-12 mV, and the record's values equal to the local run's at the printed
+precision.
 
 No local grid was run; the single-corner probes above are debug runs.
 

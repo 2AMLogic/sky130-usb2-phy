@@ -233,7 +233,13 @@ rates and at 1.3 / 1.65 / 2.0 V pad crossover voltages (the bounds and the
 midpoint of the ratified crossover row). It is a schematic measurement at that
 loading: no pad, package, cable, termination, level shifter, interconnect or
 layout parasitic is modelled, mismatch was not simulated, and no receiver-delay
-or skew limit is ratified, so nothing here is graded. Method and the full
+limit is ratified, so nothing here is graded against one. Since #900, row 6-17
+carries a skew window ([DR-0018](../spec/decision-records/0018-single-ended-receiver-output-skew-window.md):
+each single-ended output within three `clk_144` cycles of `rxd`'s edge either
+way, ratified 2026-12-23 after these measurements); the bench's re-run,
+[`sim/receiver-edge-skew/records/20261224-025400-9115eb0.md`](../sim/receiver-edge-skew/records/20261224-025400-9115eb0.md),
+reproduces these ranges exactly and grades the offsets against that window.
+Method and the full
 per-measurement ranges: `sim/README.md` under `receiver-edge-skew` and the
 record itself. One case was cross-checked by re-deriving the offsets and the
 low interval from the waveform's own time points (180 of 180 quantities agree

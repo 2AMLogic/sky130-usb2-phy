@@ -1,21 +1,26 @@
 # Item 5 citations: store-pinned `klt sim` corner reports
 
-Seven `*.report.json` files are here: the six **cited** limit-carrying 45-point
-`klt sim` corner reports of the analog testbenches, and one superseded copy.
-The first five citations are #401 Part A's records, committed so the signoff
-grader can read their verdicts offline (#458, #401 Part B); the pull-up
-citation is that bench's 2026-12-21 re-run (#864), whose claim states the
-enable and disable states that row `6-16` is cited for. Its 2026-11-23
-predecessor, which #458 cited for `6-14` alone, stays beside them uncited
-(recorded results are append-only; it is listed under "Superseded" below).
-They are the stored bytes, unchanged: each was fetched from the fleet
-artifact store through its committed `manifests/artifacts/*.manifest.json`
-and hashes to that manifest's recorded sha256 for the entry (`check.py`
-re-hashes every cited one on each run; a hand-edited report fails the gate
-and is not re-pinnable). **No report was re-derived, and no simulation was
-run for the five unchanged citations; the pull-up record is a new batch
-run** (job `klt-sim-7a6b3ad1c146`, after one attempt the fleet refused for
-capacity, record `20261221-190447-de63462`).
+Eight `*.report.json` files are here: the seven **cited** limit-carrying
+45-point `klt sim` corner reports of the analog testbenches, and one
+superseded copy. The first five citations are #401 Part A's records,
+committed so the signoff grader can read their verdicts offline (#458,
+#401 Part B); the pull-up citation is that bench's 2026-12-21 re-run (#864),
+whose claim states the enable and disable states that row `6-16` is cited
+for; the receiver edge-skew citation is that bench's 2026-12-24 re-run
+(#900), whose claim states row `6-17` and grades the skew window DR-0018
+ratified. The pull-up's 2026-11-23 predecessor, which #458 cited for `6-14`
+alone, stays beside them uncited (recorded results are append-only; it is
+listed under "Superseded" below). They are the stored bytes, unchanged:
+each was fetched from the fleet artifact store through its committed
+`manifests/artifacts/*.manifest.json` and hashes to that manifest's recorded
+sha256 for the entry (`check.py` re-hashes every cited one on each run; a
+hand-edited report fails the gate and is not re-pinnable). **No report was
+re-derived, and no simulation was run for the five unchanged citations; the
+pull-up record and the edge-skew record are new batch runs** (job
+`klt-sim-7a6b3ad1c146`, after one attempt the fleet refused for capacity,
+record `20261221-190447-de63462`; and job `klt-sim-6e822d9d8d15`, after two
+such refusals, records `20261224-022035-2865997` and
+`20261224-023306-e5e71a2`).
 
 - **Why this exists**: issue #458. Part A gave every section 6 row the
   manifest covers a limit-carrying stored envelope, but the `5.analog`
@@ -53,10 +58,12 @@ capacity, record `20261221-190447-de63462`).
   which writes a file only when its recomputed sha256 matches the manifest
   and the key; each committed copy was then re-hashed independently against
   the store manifest (6/6 identical). The pull-up re-run's envelope was
-  fetched and re-hashed the same way on 2026-12-21 (1/1 identical). The
+  fetched and re-hashed the same way on 2026-12-21 (1/1 identical), and the
+  edge-skew re-run's on 2026-12-24 (1/1 identical). The
   store manifests' producer versions differ per record (klt `0.9.3.dev…` for
-  the five, `0.10.10.dev…` for the pull-up re-run, whose fleet runner was
-  klt `0.10.0` and whose report is schema 4 where the five are schema 3);
+  the five, `0.10.10.dev…` for the pull-up re-run and `0.10.11.dev…` for the
+  edge-skew re-run, whose fleet runners were klt `0.10.0` and whose reports
+  are schema 4 where the five are schema 3);
   producer and grader are pinned separately, exactly as for the item 6
   reports.
 
@@ -70,13 +77,20 @@ capacity, record `20261221-190447-de63462`).
 | `se-receiver-dp-thresholds-20261123-021027-1a917d6.report.json` | `6-11` | `20261123-021027-1a917d6` ([record](../../../sim/se-receiver-dp-thresholds/records/20261123-021027-1a917d6.md), `klt-sim-1bee6dd7a9db`) | `se-receiver-dp-thresholds/20261123-021027-1a917d6/report.json` | `3b6c15c05cb33bf893d8cdcdfb649987f4848e8dba5627c4048832813946a8d2` | `sha256:3ecab9c696ba521515c5d1a957602a6fd028d45f0934cf43609b373935d25e91` |
 | `se-receiver-dm-thresholds-20261123-021301-1a917d6.report.json` | `6-11` | `20261123-021301-1a917d6` ([record](../../../sim/se-receiver-dm-thresholds/records/20261123-021301-1a917d6.md), `klt-sim-75ddf3c7d56c`) | `se-receiver-dm-thresholds/20261123-021301-1a917d6/report.json` | `25cffd79a5a4e45d97b3810a82d0bb08ea6c93a8dd142e27ee4e77aa0127b5aa` | `sha256:08098f1c4b605f57fd9edc2bb9c6d8dddc5395645255202bc4a6033e50a77943` |
 | `dplus-pullup-tolerance-20261221-192209-55ced69.report.json` | `6-14`, `6-16` | `20261221-192209-55ced69` ([record](../../../sim/dplus-pullup-tolerance/records/20261221-192209-55ced69.md), `klt-sim-7a6b3ad1c146`) | `dplus-pullup-tolerance/20261221-192209-55ced69/report.json` | `3c4c83e243a9aacbce584c32189c5b90dbb2cf012710c780c7dca93d7727d56b` | `sha256:37910a13760838517c95975d3b02dbc032c1e2b1efb05baf97ca7e500a9266c2` |
+| `receiver-edge-skew-20261224-025400-9115eb0.report.json` | `6-17` | `20261224-025400-9115eb0` ([record](../../../sim/receiver-edge-skew/records/20261224-025400-9115eb0.md), `klt-sim-6e822d9d8d15`) | `receiver-edge-skew/20261224-025400-9115eb0/report.json` | `dbe851d992926d6b9727d5096ab75cdcb33b0f1285aae097c765c07ca5dcb90c` | `sha256:132e0a717b32dff590bbe43aac78627543f109d04afd7e17b4ef3a464c3aba06` |
 
 The row each citation declares is the row the testbench measures, unchanged
 from the 2026-10-20 citations these replace, except that the pull-up citation
 declares `6-16` as well since #864: the analog side of the pull-up
 control-interface row, which is the same report's enabled ladder (the `6-14`
 measurement) and disabled state (`voff_d1_v` / `voff_d0_v` at or below 0.8 V).
-Every record is a PASS over the full 45-point matrix (5 process x 3
+The edge-skew citation declares `6-17` alone (#900): each of its 24
+`off_dp_*` / `off_dm_*` measurements, the offset of a single-ended output's
+VDD/2 crossing from `RXD`'s, against the ±20.833 ns window of DR-0018. Its
+netlist is the bench's 2026-12-21 record's (`20261221-193725-dbac1c8`, so the
+pin is that record's), and it reproduces all 180 measurement ranges of that
+record exactly; that record graded no timing value, so it is not the
+citation. Every record is a PASS over the full 45-point matrix (5 process x 3
 temperature x 3 supply), schematic level, deterministic, with the per-corner
 envelope limits generated from the ratified row table by
 `sim/harness/spec_limits.py`. The pull-up re-run simulates the same netlist
@@ -96,8 +110,8 @@ committed.
 
 ## What is committed, and what is not
 
-Only the verdict envelopes are committed, as signoff evidence: the six
-cited ones (177 kB - 1 MB each, 3 178 300 bytes in all) and the superseded
+Only the verdict envelopes are committed, as signoff evidence: the seven
+cited ones (177 kB - 3.4 MB each, 6 573 873 bytes in all) and the superseded
 pull-up envelope (511 463 bytes). Each run's `evidence.json`, per-corner
 ngspice logs, `tb.json`, `request.json`, `corners.json` and `klt-stderr.txt`
 stay in the artifact store under their manifests
@@ -169,15 +183,16 @@ measurements that carry a bound; every one passed at all 45 corners.
 | `se-receiver-dp-thresholds` | `6-11` | 1 of 8 | `vth_v` 0.8-2.0 V (inside the VIH / VIL window) | met |
 | `se-receiver-dm-thresholds` | `6-11` | 1 of 8 | `vth_v` 0.8-2.0 V | met |
 | `dplus-pullup-tolerance` | `6-14`, `6-16` | 2 of 28 | `r_c00_ohm` >= 1425 ohm, `r_c15_ohm` <= 1575 ohm (`6-14`; `6-16` carries none -- see below) | met |
+| `receiver-edge-skew` | `6-17` | 24 of 180 | `off_dp_*`, `off_dm_*` within +/-20.833 ns: each single-ended output's VDD/2 crossing against `RXD`'s, the window DR-0018 ratified (`6-17`) | met |
 
 The item as a whole: `unmet / partial_coverage`, `failed_rows` empty,
-`uncovered_rows` empty, the four remaining rows declared gaps (PLL
-`6-01`..`6-03`, and `6-17`, the single-ended receivers' output interface,
-owned by #900). The verdict moved
+`uncovered_rows` empty, the three remaining rows declared gaps (PLL
+`6-01`..`6-03`). The verdict moved
 from `no_limits_checked` (all nine cited rows in
 `failed_rows`) when #458 cited the limit-carrying reports; #864 added
-`6-16` to the asserted rows without moving the item's status, since it stays
-`unmet` on the declared gaps. No row flips the item to `met`.
+`6-16` and #900 added `6-17` to the asserted rows without moving the item's
+status, since it stays `unmet` on the declared gaps. No row flips the item
+to `met`.
 
 The declared row set changed on 2026-12-22, when the operator ratified
 DR-0003 Decisions 2 and 3 on #865, and no citation here moved with it. The
@@ -187,9 +202,12 @@ pass or fail of its own; the pull-up and driver reports above were run with
 that load at its nominal 15 kohm. `6-17` entered as a gap. The two
 `se-receiver-*-thresholds` reports above measure each receiver's static
 output levels, but their claims are scoped to `6-11`, so neither is cited
-for `6-17`.
+for `6-17`. That gap closed on 2026-12-24 (#900), after the operator
+ratified a skew window for the row alone on 2026-12-23 (DR-0018): the
+`receiver-edge-skew` bench states the row in its claim, grades its 24
+offsets against the window, and the citation above is its re-run.
 
-**Three disclosed limits on what "asserted" rests for**, none of which the
+**Four disclosed limits on what "asserted" rests for**, none of which the
 grader can see, recorded in [`signoff/README.md`](../../README.md)'s item 5 row:
 
 - **`6-14` proves spanning, not the existential.** Row `6-14` needs at least
@@ -224,3 +242,20 @@ grader can see, recorded in [`signoff/README.md`](../../README.md)'s item 5 row:
   digital row. Only reset, attach and suspend sequencing belongs to
   `pullup-control-interface` (#859). Integration owns the 1.8 V to `VPU`
   level shift ([architecture](../../../spec/architecture.md)).
+- **`6-17`'s bound is an envelope limit, written after the data it grades,
+  and it times each output against `RXD` only** (since #900). The row's text
+  names the oversampling clock rate and no number; the operator ratified the
+  +/-20.833 ns window (3 `clk_144` cycles) on 2026-12-23 for this row alone,
+  in [DR-0018](../../../spec/decision-records/0018-single-ended-receiver-output-skew-window.md),
+  with the bench's 2026-12-21 record in hand: its latest offset is 13.48 ns
+  and its earliest 6.40 ns before `RXD`, so the record's pass shows the
+  receivers meet the tolerance the receive path was designed to, not that
+  the bound was derived without knowledge of the data. The reference edge is
+  the differential receiver's output, which the record supplies;
+  [DR-0015](../../../spec/decision-records/0015-pad-side-receive-interface.md)
+  stays proposed. The record's crossing times, its both-low and both-high
+  intervals (up to 2.56 ns and 16.44 ns at a transition) and `RXD`'s own
+  delay carry no bound, and the row's static levels are `6-11`'s. The
+  citation asserts the row from record `20261224-025400-9115eb0`, whose
+  claim states it; on every one of the 24 offsets the envelope grades 45/0
+  and the harness cross-check agrees with no disagreement.
