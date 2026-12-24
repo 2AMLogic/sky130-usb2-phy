@@ -233,6 +233,39 @@ and SPEF are byte-identical to the files already committed; the SDF differs
 only in its date stamp. The extraction reports no longer list each dead-metal
 cluster. Their totals per layer are the superseded reports' totals.
 
+### 1.5 The layout of record moved to the build that closes at all six corners (#902)
+
+[Decision record 0017](../spec/decision-records/0017-utmi-top-layout-of-record.md)
+makes the `ss_n40C_1v60` build the layout of record: the one committed under
+`layout/usb_utmi_top.*`, and the DEF every corner's record times. Before it
+each record timed its own per-corner rebuild and the nominal build was the one
+committed. The seven standing records were re-minted at `135e3fd`, which adds
+this section and carries the flow change:
+
+| Experiment | Superseded | New | Scope |
+|---|---|---|---|
+| `utmi-top` physical (6 corners) | `20261223-025601-9a990f9-<corner>` | `20261224-025257-135e3fd-<corner>` | four STA sessions on the committed DEF at every corner; P&R, extract, LVS and DRC on each corner's own rebuild; ERC at `ss_n40C_1v60` |
+| `utmi-top` post-layout | `20261223-025929-82677ed-tt_025C_1v80` | `20261224-030551-135e3fd-tt_025C_1v80` | parasitics, SDF, annotated FV (38/38 pass) |
+
+**What moved.** The committed stream is now the `ss_n40C_1v60` build's, byte
+for byte the stream that corner's superseded record already described: GDS
+`sha256:58158c8a…` (was `6646daa9…`) and routed DEF `sha256:9e8b2654…` (was
+`08181836…`). Every corner's `timing` now measures that DEF, and all six pass:
+setup WNS +1.296 to +5.348 ns and hold WNS +0.103 to +0.191 ns, with no TNS.
+On the superseded records the six verdicts were about six different rebuilds,
+and the nominal build, the one committed, read setup −0.462 ns and hold
+−0.048 ns at `ss_n40C_1v60` under the gating request. The new `tt_025C_1v80`
+record reads setup +4.292 ns and hold +0.153 ns on the committed layout.
+
+**What did not move.** Each corner's rebuild is the build it was: its
+`stages.place_and_route`, `stages.extract`, `stages.lvs` and `stages.drc`
+equal the superseded record's, apart from the scratch paths of the worktree
+they ran in. On the new stream LVS matches with power match, DRC is clean,
+and the ERC supply read is clean (0 findings, one island per supply). The
+post-layout regression passes 38/38 with the SDF annotated, and the full suite
+passes 38/40 with the two declared white-box tests failing. No request,
+constraint or check changed, and item 5 (digital) stays uncited.
+
 ## 2. `spec/usb2-phy.md` §6 — per-row evidence index
 
 Rows are cited by the handle in the `Row` column of §6's table, written
@@ -636,7 +669,9 @@ describes it.
 flow records. Each one has `design.hdl_toplevel: usb_utmi_top` and
 `design.anchors_design_claim: true`, and each is one of three kinds
 (`record_kind`). The standing record of a kind is the newest record of that
-kind at the nominal corner `tt_025C_1v80`. A record id starts with its
+kind at the corner the kind is read from: `ss_n40C_1v60` for `physical` (the
+layout of record, decision record 0017) and `tt_025C_1v80` for the other
+two. A record id starts with its
 timestamp, so that is the last one in name order. The flow chains records by
 the same rule (`latest_record_of_kind` in
 [`flow/run_flow.py`](../flow/run_flow.py)). This section names no record id
@@ -651,10 +686,12 @@ account of every earlier run is in the records.
   (`stages.synthesize`), and two runs of `verification/test_usb_utmi_top.py`:
   on the RTL, and on the netlist with zero-delay cell models. It declares
   place and route, STA, extraction, LVS and DRC `not_run`.
-- `physical`: place and route, STA, extraction, LVS and DRC of the routed
-  top, one record per committed corner, each on that corner's own build. The
-  nominal corner's build is the layout committed as `layout/usb_utmi_top.*`,
-  and its record adds the ERC supply read of that layout.
+- `physical`: one record per committed corner. Each times the layout of
+  record -- the `ss_n40C_1v60` build, committed as `layout/usb_utmi_top.*`,
+  the same DEF at every corner -- and also records that corner's own
+  place-and-route rebuild with its extraction, LVS and DRC, a tool-load
+  exercise that is not a verdict of record. The `ss_n40C_1v60` record's
+  DRC, LVS and ERC supply read are the ones of record.
 - `postlayout-verification`: the same suite re-run on the as-built netlist
   `layout/usb_utmi_top.asbuilt.v`, with post-route delays back-annotated from
   the committed layout, at the nominal corner.
@@ -691,9 +728,10 @@ The gate fails if the manifest cites the artifacts of any other record
 (`check_digital_native`), so the citation follows a re-mint with no edit
 here. Item 5 (digital) is deliberately uncited: no corner's
 `timing.coverage.item_5_eligible` is true (the I/O ports carry no ratified
-timing budget, klayout-tools#1865; since #557 hold passes at all six corners,
-each on its own rebuild, which does not make a corner eligible, and the
-committed nominal build does not close at the slow corners, #902).
+timing budget, klayout-tools#1865). Since decision record 0017 the six
+standing records time the one committed layout, which passes setup and hold
+at all six corners under the gating request; that does not make a corner
+eligible while its I/O endpoints stay unconstrained.
 [`signoff/README.md`](../signoff/README.md) gives every digital item's
 citation and status. None of these citations is a §6 row result.
 

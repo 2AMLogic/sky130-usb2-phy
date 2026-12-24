@@ -129,7 +129,9 @@ record.
 Per-corner scratch lands in `flow/build/<corner>/` (gitignored). Records and
 raw `klt` envelopes land under `flow/smoke-utmi_stub/` (committed). The
 nominal corner's physical artifacts are copied into `layout/` (committed) —
-see [`layout/README.md`](../layout/README.md).
+see [`layout/README.md`](../layout/README.md). (That is the stub. The real
+top commits its **layout-of-record** corner's build instead, `ss_n40C_1v60`
+since decision record 0017; see "Timing: two clocks" below.)
 
 Exit codes: `0` every gate passed, `1` a gate failed (negative WNS without a
 waiver, DRC violations, LVS mismatch), `2` a stage or the environment failed
@@ -253,10 +255,32 @@ re-run against that corner's liberty, not just re-timed. That is more
 expensive than one build swept across corners, and it is the point: this flow
 exists to put the *tools* under load at every corner, not only OpenSTA.
 
-Each corner also gets a standalone `klt sta` run against its own routed DEF.
-For comparison, `stages.place_and_route.native_corner_sweep` records the
-timing rows that `klt place-and-route` reports when it sweeps the same build
-across the committed corners.
+**One DEF, six verdicts** ([decision record 0017](../spec/decision-records/0017-utmi-top-layout-of-record.md), #902).
+The **layout of record** is the `ss_n40C_1v60` build: its GDS, routed DEF,
+as-built netlist and extracted netlist are the files committed under
+`layout/usb_utmi_top.*`, and its record is the one that carries the ERC
+supply read. That corner runs first. Every corner's four `klt sta` sessions
+read **that one DEF** — the layout-of-record corner its own build, every
+other corner a copy staged byte for byte into its work directory and hashed
+against it (or against the committed `layout/usb_utmi_top.def` when the
+layout-of-record corner is not in the run). So a record's `timing` verdict
+is always about the layout in the tree: `timing.timed_def.sha256` is the
+DEF's digest, the gating STA envelope's own `provenance.input.content_hash`,
+and the lint fails a standing record whose gating STA read any other DEF.
+The publisher refuses a run whose corners timed different DEFs. Before 0017
+each corner timed its own rebuild and the nominal build was the one
+committed — a layout that failed setup and hold at `ss_n40C_1v60` under the
+gating request.
+
+The rebuilds stay, as the tool-load exercise they are. On a corner other
+than the layout of record, `stages.place_and_route`, `stages.extract`,
+`stages.lvs` and `stages.drc` describe **that corner's own rebuild**: its
+stream is not committed and they are not verdicts of record (each carries a
+`role` or `subject` saying so). `stages.place_and_route.native_corner_sweep`
+is the rebuild's own cross-corner timing, a readout and not the verdict.
+`tt_025C_1v80` remains the synthesis corner: the standing synthesis-only
+record a physical record pins is resolved there, and so is the post-layout
+SDF delay corner.
 
 ---
 
@@ -397,7 +421,8 @@ drift apart.
   content hash), and `provenance.artifacts` (every committed output, with its
   content hash).
 - **Tool gaps** — `tool_gaps`, the upstream filings made while producing the
-  record.
+  record. No driver fills it with a fixed list: a run that files a gap lists
+  it, and the real top's two drivers write an empty list (#959).
 
 ## The freshness rule
 
@@ -409,7 +434,11 @@ never to edit the hash.
 
 This is what makes "staleness is failure" enforceable rather than
 aspirational: editing `rtl/utmi_stub.v` or any committed request document
-turns every existing record red until the flow is re-run.
+turns every existing record red until the flow is re-run. One file is
+deliberately not an input: the minting script itself. A record names the
+revision that minted it in `git_revision`, and the lint re-derives every
+verdict from the committed envelopes, so the post-layout driver's own source
+is not hashed into `provenance.inputs` (#867).
 
 **One exemption, and only one: a record another record supersedes.** Records
 are append-only, so a re-run never edits or deletes its predecessor — it
@@ -739,11 +768,13 @@ written; the per-corner `summary.json` under `flow/build/utmi-top-physical/
   no record) if the hash still differs. Re-deriving the gap enumeration for
   the newer deck is a separate, reviewed change, not something a run may do
   implicitly.
-- **ERC runs once, on the nominal corner's committed GDS**. That corner's
+- **ERC runs once, on the layout-of-record corner's committed GDS**
+  (`ss_n40C_1v60`, decision record 0017). That corner's
   routed GDS is staged as `layout/usb_utmi_top.gds` -- the only copy, made
   before the read runs -- and the record hashes that same file alongside the
   newly copied routed DEF, as-built Verilog and extracted SPICE, so the GDS
-  digest it cites is the one the read ran against. The nominal summary must
+  digest it cites is the one the read ran against. The layout-of-record
+  summary must
   name that GDS source: without one the driver exits 2, writes nothing and
   reads no older `layout/` file in its place. The read is `klt erc
   layout/usb_utmi_top.gds layout/erc-supply-spec-usb_utmi_top.json --top
@@ -782,7 +813,7 @@ and the two LVS netlists as they appear (`run_flow.chain_par` / `chain_sta` /
 So the clocks `klt sta` is handed are the ones the gate accepted, even if a
 template is edited while place-and-route runs; and a template the gate
 refuses stops the corner before any stage, with no request written. Before staging
-the nominal layout, the publisher reads each selected corner's saved
+the layout of record, the publisher reads each selected corner's saved
 `request-sta.json`. A malformed file or a JSON value other than an object
 stops publication with exit code 2. The publisher archives the checked bytes
 and quotes their `constraints` in `stages.sta.constraints` (issue #932).
@@ -826,8 +857,11 @@ and the whole ERC block including the antenna tally. Beyond that it refuses:
   `lvs-report.json` actually pairs (the stub's VGND → TXREADY artifact,
   #66/#69, is recorded or measured absent, never asserted);
 - a waiver of any kind (the physical driver consults none), a missing request
-  or envelope artifact, or a nominal record without the `layout/` copies and
-  the ERC report.
+  or envelope artifact, a standing record whose gating STA read a DEF other
+  than the committed `layout/usb_utmi_top.def` (decision record 0017), a
+  layout-of-record record without the `layout/` copies and the ERC report,
+  or a record of any other corner (the nominal corner's before 0017 excepted)
+  citing them.
 
 A failed corner is **not** a finding: `timing.verdict: "fail"`, a dirty DRC or
 a power `mismatch` are evidence the way the run produced them (issue #117),
@@ -843,7 +877,8 @@ boundary between them as a genuine asynchronous CDC with 2-flop synchronizers
 and a Gray-coded FIFO. `klt sta` accepts `constraints.clocks` and
 `constraints.clock_groups` (klayout-tools#4241; the single-clock gap
 klayout-tools#2883 named is closed), so the driver runs four sessions per
-corner against that corner's own routed DEF:
+corner, all against the layout-of-record DEF (decision record 0017; see "One
+DEF, six verdicts" above):
 
 | Session | Template | Role |
 |---|---|---|
@@ -936,8 +971,9 @@ report files under `flow/build/utmi-top-postlayout/` are inspection copies.
 `klt functional-verification` needs cocotb in klt's own environment, so the
 default `--klt` is a throwaway `uvx` environment of the released grader wheel
 (`klayout-tools[functional-verification]==0.10.0`, `--with cocotb==2.1.0`).
-Three stages, every one against the **committed** nominal-corner layout the
-latest `physical` record wrote — the driver refuses to run if
+Three stages, every one against the **committed** layout of record (the
+`ss_n40C_1v60` build, decision record 0017) that the latest `physical`
+record of that corner wrote — the driver refuses to run if
 `layout/usb_utmi_top.{gds,def,asbuilt.v}` no longer hash to what that record
 listed, so a re-run of the physical flow must land before this one:
 

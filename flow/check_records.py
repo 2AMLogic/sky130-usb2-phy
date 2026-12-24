@@ -2903,7 +2903,16 @@ def check_analog_layout(
 # --------------------------------------------------------------------------
 # Rule 10 -- physical records of the real top (issue #117)
 # --------------------------------------------------------------------------
+# Two corners, two jobs (decision record 0017). The nominal corner is where
+# the standing synthesis-only record resolves. The layout-of-record corner is
+# the build committed under layout/ -- the one record per run that cites the
+# layout copies and the ERC report -- and the DEF every corner's gating STA
+# reads. Before 0017 the nominal corner's build was the one committed, so a
+# superseded nominal-corner record may still cite `layout/`.
 NOMINAL_CORNER = "tt_025C_1v80"
+LAYOUT_OF_RECORD_CORNER = "ss_n40C_1v60"
+LAYOUT_OF_RECORD_DECISION = "spec/decision-records/0017-utmi-top-layout-of-record.md"
+PHYSICAL_DEF = PHYSICAL_LAYOUT_COPIES[1]
 PHYSICAL_ERC_REPORT = "layout/erc-supply-report-usb_utmi_top.json"
 PHYSICAL_ERC_SPEC = "layout/erc-supply-spec-usb_utmi_top.json"
 # The reports `check_physical` compares the record against; each is read once
@@ -3078,19 +3087,26 @@ def check_physical(
     *,
     is_superseded: bool = False,
     rtl_sources: RtlSourceInventory | None = None,
+    committed_def: str | None = None,
 ) -> None:
     """Hold a `physical` record to its own committed envelopes.
 
     Failed runs stay failed evidence (issue #117), so a `fail` verdict, a
     dirty DRC or a power mismatch is not a finding here; what is, is a record
     whose verdict, count or coverage figure differs from the envelope it
-    cites, or that claims more than the envelopes carry -- a pass on a
+    cites, that claims more than the envelopes carry -- a pass on a
     sentinel, an item-5 eligibility with a negative margin, a missing clock
-    domain, or a supply-to-signal pairing the LVS report does not have.
+    domain, or a supply-to-signal pairing the LVS report does not have -- or,
+    standing, whose gating STA read a DEF other than the committed
+    `layout/usb_utmi_top.def` (decision record 0017: one layout, six
+    verdicts). Only the layout-of-record corner's record (the nominal
+    corner's, before 0017) may cite the `layout/` copies and the ERC report.
 
     `rtl_sources` is the invocation's listing of `rtl/usb_*.v`, shared with
     the synthesis-only and post-layout checks (issue #771); without one this
-    check lists the directory for itself.
+    check lists the directory for itself. `committed_def` is the
+    invocation's digest of the committed DEF, hashed once for every record;
+    without one this check hashes the file for itself.
     """
     if meta.get("record_kind") != RECORD_KIND_PHYSICAL:
         return
@@ -3146,44 +3162,41 @@ def check_physical(
     missing = sorted(set(PHYSICAL_ENVELOPES + PHYSICAL_REQUESTS) - names)
     if missing:
         findings.add(tag, f"{name}: provenance.artifacts omits {missing}")
-    nominal = meta.get("corner") == NOMINAL_CORNER
-    if nominal:
-        absent = sorted(set(PHYSICAL_LAYOUT_COPIES + (PHYSICAL_ERC_REPORT,)) - {
-            str(a.get("path")) for a in (artifacts or []) if isinstance(a, dict)
-        })
-        if absent:
-            findings.add(
-                tag,
-                f"{name}: the nominal corner's record must cite {absent} -- the committed "
-                "layout copies and the ERC report are the evidence the lint re-reads",
-            )
-    else:
-        borrowed = sorted(
-            {
-                str(a.get("path"))
-                for a in (artifacts or [])
-                if isinstance(a, dict) and str(a.get("path", "")).startswith("layout/")
-            }
+    cited = {str(a.get("path")) for a in (artifacts or []) if isinstance(a, dict)}
+    shared_outputs = (*PHYSICAL_LAYOUT_COPIES, PHYSICAL_ERC_REPORT)
+    absent = sorted(set(shared_outputs) - cited)
+    carries_layout = bool(cited.intersection(shared_outputs))
+    corner = meta.get("corner")
+    of_record = corner == LAYOUT_OF_RECORD_CORNER
+    if carries_layout and not of_record and corner != NOMINAL_CORNER:
+        findings.add(
+            tag,
+            f"{name}: a {corner!r} record cites layout/ artifact(s) "
+            f"{sorted(cited.intersection(shared_outputs))}; only the layout-of-record "
+            f"corner's ({LAYOUT_OF_RECORD_CORNER}) physical files are committed -- the "
+            "nominal corner's for records minted before decision record 0017",
         )
-        if borrowed:
-            findings.add(
-                tag,
-                f"{name}: a non-nominal record cites layout/ artifact(s) {borrowed}; only the "
-                "nominal corner's physical files are committed",
-            )
-    # A new nominal run replaces the shared layout copies. Each run's own
-    # requests and envelopes stay pinned, including those of superseded runs.
-    # The compared reports are cited once, here: the same paths decide which
-    # bytes the hash pass retains and which the comparisons parse (issue #755).
+    if (carries_layout or (of_record and not is_superseded)) and absent:
+        findings.add(
+            tag,
+            f"{name}: a record of {corner!r} must cite {absent} -- the committed layout "
+            "copies and the ERC report are the evidence the lint re-reads, and only "
+            f"the layout-of-record corner's standing record ({LAYOUT_OF_RECORD_CORNER}) "
+            "carries them",
+        )
+    # A new layout-of-record run replaces the shared layout copies. Each run's
+    # own requests and envelopes stay pinned, including those of superseded
+    # runs. The compared reports are cited once, here: the same paths decide
+    # which bytes the hash pass retains and which the comparisons parse
+    # (issue #755).
     replaced = set()
     cited_paths: dict[str, str] = {}
     kept: dict[str, bytes] = {}
     if isinstance(artifacts, list):
-        shared_outputs = (*PHYSICAL_LAYOUT_COPIES, PHYSICAL_ERC_REPORT)
         cited_paths = cited_report_paths(meta)
         replaced = check_hashed_entries(
             artifacts, name, "artifacts", tag, findings,
-            exempt=lambda rel: is_superseded and nominal and rel in shared_outputs,
+            exempt=lambda rel: is_superseded and rel in shared_outputs,
             keep=set(cited_paths.values()), kept=kept,
         )
 
@@ -3231,6 +3244,37 @@ def check_physical(
         sta_stage = stages.get("sta") if isinstance(stages.get("sta"), dict) else {}
         if sta_stage.get("timing_status") != sta.get("timing_status"):
             findings.add(tag, f"{name}: stages.sta.timing_status differs from sta-report.json")
+    # 10c'. one DEF, six verdicts (decision record 0017): the gating STA
+    # envelope hashed the committed layout/usb_utmi_top.def, and a record
+    # that names its timed DEF names that hash. A superseded record is frozen
+    # evidence of the layout it timed and is held only to its own envelope.
+    sta_input = ((sta.get("provenance") or {}).get("input") or {}).get("content_hash") if sta else None
+    timed = timing.get("timed_def") if isinstance(timing.get("timed_def"), dict) else None
+    if timed is not None:
+        if timed.get("sha256") != sta_input:
+            findings.add(
+                tag,
+                f"{name}: timing.timed_def.sha256 is {timed.get('sha256')!r} but sta-report.json "
+                f"hashed {sta_input!r} -- the record must name the DEF its gating STA read",
+            )
+        if timed.get("path") != PHYSICAL_DEF or timed.get("corner") != LAYOUT_OF_RECORD_CORNER:
+            findings.add(
+                tag,
+                f"{name}: timing.timed_def must name {PHYSICAL_DEF} of the "
+                f"{LAYOUT_OF_RECORD_CORNER} build, not {timed.get('path')!r} of {timed.get('corner')!r}",
+            )
+    if not is_superseded and sta is not None:
+        if committed_def is None:
+            committed_def = sha256_file(REPO_ROOT / PHYSICAL_DEF) if (REPO_ROOT / PHYSICAL_DEF).is_file() else None
+        if committed_def is None:
+            findings.add(tag, f"{name}: {PHYSICAL_DEF} is not committed; no layout of record to time")
+        elif sta_input != committed_def:
+            findings.add(
+                tag,
+                f"{name}: the gating STA read a DEF hashing {sta_input!r}, not the committed "
+                f"{PHYSICAL_DEF} ({committed_def[:19]}...) -- a standing record's timing verdict "
+                f"is about the layout of record only ({LAYOUT_OF_RECORD_DECISION})",
+            )
     applied_ports = set()
     for index, clock in enumerate(cov.get("clocks_applied") or []):
         if not isinstance(clock, dict):
@@ -3341,18 +3385,22 @@ def check_physical(
         if (sd.get("deck") or {}).get("content_hash") != env_hash:
             findings.add(tag, f"{name}: stages.drc.deck.content_hash differs from drc-report.json")
 
-    # 10g. the ERC supply read: once per run, on the nominal corner, quoted verbatim.
+    # 10g. the ERC supply read: once per run, on the record that carries the
+    # committed layout, quoted verbatim.
     erc = stages.get("erc") if isinstance(stages.get("erc"), dict) else {}
-    if not nominal:
+    if not carries_layout:
         if erc.get("ran") is not False or not str(erc.get("reason", "")).strip():
             findings.add(
                 tag,
-                f"{name}: a non-nominal record's stages.erc must be ran false with a reason "
-                "pointing at the nominal record's read",
+                f"{name}: a record that cites no layout/ copy must carry stages.erc ran false "
+                "with a reason pointing at the record that took the supply read",
             )
         return
     if erc.get("ran") is not True:
-        findings.add(tag, f"{name}: the nominal corner's record must carry the ERC supply read")
+        findings.add(
+            tag,
+            f"{name}: the record that cites the committed layout copies must carry the ERC supply read",
+        )
         return
     gds_hash = (artifact_entry(meta, Path(PHYSICAL_LAYOUT_COPIES[0]).name) or {}).get("content_hash")
     if erc.get("input_content_hash") != gds_hash:
@@ -4299,6 +4347,7 @@ def lint_experiment(
     rtl_sources: RtlSourceInventory | None = None,
     requests: RequestSnapshot | None = None,
     spef: PostlayoutSpefSnapshot | None = None,
+    committed_def: str | None = None,
 ) -> int | None:
     """Lint one experiment's records; returns how many records it found.
 
@@ -4398,7 +4447,12 @@ def lint_experiment(
         check_analog_layout(meta, path, findings, pins=pins)
         is_superseded = record_is_superseded(meta, superseded)
         check_physical(
-            meta, path, findings, is_superseded=is_superseded, rtl_sources=rtl_sources
+            meta,
+            path,
+            findings,
+            is_superseded=is_superseded,
+            rtl_sources=rtl_sources,
+            committed_def=committed_def,
         )
         check_postlayout(
             meta,
@@ -4502,6 +4556,9 @@ def main(argv: list[str] | None = None, findings: Findings | None = None) -> int
     pins = PdkPinSnapshot()
     rtl_sources = RtlSourceInventory()
     spef = PostlayoutSpefSnapshot()
+    committed_def = (
+        sha256_file(REPO_ROOT / PHYSICAL_DEF) if (REPO_ROOT / PHYSICAL_DEF).is_file() else None
+    )
     total_records = 0
     for experiment in experiments:
         scanned = lint_experiment(
@@ -4515,6 +4572,7 @@ def main(argv: list[str] | None = None, findings: Findings | None = None) -> int
             rtl_sources=rtl_sources,
             requests=requests,
             spef=spef,
+            committed_def=committed_def,
         )
         if scanned is None:
             print()

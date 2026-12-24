@@ -35,9 +35,13 @@ rather than stored six times over.
 
 ## The real UTMI top (issue #117)
 
-`flow/run_physical_utmi_top.py` copies the **nominal corner's** (`tt_025C_1v80`)
-artifacts here, beside the stub's and under the same `<hdl_toplevel>.<role>`
-naming, and runs the ERC supply read against the committed GDS:
+`flow/run_physical_utmi_top.py` copies the **layout-of-record corner's**
+(`ss_n40C_1v60`) artifacts here, beside the stub's and under the same
+`<hdl_toplevel>.<role>` naming, and runs the ERC supply read against the
+committed GDS. The layout of record is the build that closes at all six
+committed corners ([decision record 0017](../spec/decision-records/0017-utmi-top-layout-of-record.md),
+#902); before it the nominal corner's build was the one committed. The stub
+above still commits its nominal corner's build.
 
 | File | What it is | Produced by |
 |---|---|---|
@@ -50,14 +54,19 @@ naming, and runs the ERC supply read against the committed GDS:
 | `usb_utmi_top.spef` | Post-route parasitics for timing, extracted from the committed GDS with one series R and one ground C per net plus vertical-overlap coupling | `klt extract` (`parasitics`, `spef`; issue #209) |
 | `usb_utmi_top.sdf` | Post-route delay file for T1 item 7 (digital): `klt sta` with both clock domains declared, `read_spef` then `write_sdf` on the SPEF above and the committed DEF | `klt sta` (`sdf: true`, issue #209) |
 
-In the [UTMI top records](../flow/utmi-top/records/), use the newest record
-of each `record_kind` for the nominal corner (`tt_025C_1v80`). The `physical`
+In the [UTMI top records](../flow/utmi-top/records/), use the newest
+`physical` record of the layout-of-record corner (`ss_n40C_1v60`) and the
+newest `synthesis-only` and `postlayout-verification` records of the nominal
+corner (`tt_025C_1v80`, the synthesis and SDF delay corner). The `physical`
 record hashes the GDS, DEF, as-built and extracted netlists, and ERC report
 in `provenance.artifacts`. It hashes the ERC spec in `provenance.inputs`.
 The `postlayout-verification` record hashes the SPEF and SDF in
-`provenance.artifacts`. The other corners' DEF and GDS stay in gitignored
-scratch. Each corner's physical record gives their paths and the results
-measured on that layout.
+`provenance.artifacts`. Every corner's `physical` record times the one
+committed DEF: `timing.timed_def.sha256` is its digest on all six, and the
+lint fails a standing record whose gating STA read another DEF. The other
+corners' own rebuilds stay in gitignored scratch; their records describe them
+under `stages.place_and_route`, `extract`, `lvs` and `drc` as a tool-load
+exercise, not as verdicts of record, and give their paths.
 
 **Post-layout verification (T1 item 7, digital).** `flow/postlayout_verify_utmi_top.py`
 derives the SPEF and the SDF from the committed GDS, DEF and as-built netlist
@@ -85,7 +94,7 @@ cites `usb_utmi_top.gds`. The `klt signoff --attest 2` report binds this
 stream and the flow inputs
 (`design/netlist/usb_utmi_top.v`, `flow/request-par-usb_utmi_top.json`,
 `flow/run_physical_utmi_top.py`) by hash. The attestation records that
-re-running the nominal corner under the same toolchain reproduced the GDS,
+re-running the layout-of-record corner under the same toolchain reproduced the GDS,
 DEF, as-built netlist and extracted netlist byte for byte. That claim applies
 to the layout identified by the attestation. Editing any of those files
 requires [refreshing the attestation](../signoff/README.md#refresh-the-item-2-digital-attestation)
@@ -94,7 +103,8 @@ to pass the signoff gate.
 ### DRC — `clean`, with its coverage quoted
 
 `klt drc --deck sky130 --engine curated --top usb_utmi_top` reports
-`status: clean`, `violation_count: 0` at all six corners, against deck
+`status: clean`, `violation_count: 0` on the committed stream and on every
+corner's rebuild, against deck
 content hash `sha256:a903acb18b47d47e73460b10e9c80edd3466193ffc9da0c01c2103f7fdfcf36f`
 (klt v0.5.0). That verdict is a claim about the 47 rules the curated deck
 transcribes, nothing more. Read it with the deck's ten known gaps
@@ -225,7 +235,7 @@ That check covered only the PDK layer map.
 
 ### Timing coverage, stated plainly
 
-**Setup and hold pass at all six corners, each on its own rebuild.** The
+**Setup and hold pass at all six corners on the one committed layout.** The
 gating STA session clocks every register in both domains and measures hold
 with ideal clocks and no annotated parasitics. Each physical record gives
 the setup and hold slacks in `timing` and identifies the limiting hold path
@@ -240,14 +250,28 @@ build needed the repair. The ideal-clock gate measures the added data-path
 delay. The nominal post-layout SDF-writing session also passes hold with SPEF
 parasitics and ideal clocks. Propagated-clock hold remains unverified.
 
-**The committed nominal layout fails timing at the slow corners** (#902).
-Place-and-route times the same DEF against every Liberty corner and reports
-the result in `stages.place_and_route.native_corner_sweep`. The nominal DEF
-fails setup and hold at `ss_n40C_1v60` and setup at `ss_100C_1v60`.
-The cold slow build is the only
-one that passes setup and hold across this sweep. Every other build fails
-hold at the cold slow corner, a path the sweep first covered when #557 added
-the second clock.
+**The layout of record is the build that closes at all six corners** (#902,
+decision record 0017). Place-and-route times each rebuild against every
+Liberty corner and reports the result in
+`stages.place_and_route.native_corner_sweep`. The cold slow build
+(`ss_n40C_1v60`) is the only one that passes setup and hold across its own
+sweep; every other build fails hold at the cold slow corner, a path the sweep
+first covered when #557 added the second clock, and the nominal build also
+failed setup there. Under the gating request, the nominal DEF that was
+committed before 0017 read setup −0.462 ns and hold −0.048 ns at
+`ss_n40C_1v60`. The committed DEF is now the `ss_n40C_1v60` build's, and the
+six standing records time it (setup WNS / hold WNS, ns):
+
+| Corner | Setup WNS | Hold WNS |
+|---|---|---|
+| `ss_n40C_1v60` | +1.435 | +0.103 |
+| `ss_100C_1v60` | +1.296 | +0.191 |
+| `tt_025C_1v80` | +4.292 | +0.153 |
+| `tt_100C_1v80` | +4.172 | +0.164 |
+| `ff_n40C_1v95` | +5.348 | +0.119 |
+| `ff_100C_1v95` | +5.189 | +0.135 |
+
+No TNS at any corner.
 
 **T1 item 5 (digital) remains ineligible.** At every corner, output ports and
 input-capture flop pins remain unconstrained in the absence of a ratified I/O
@@ -277,7 +301,9 @@ flow/smoke-utmi_stub/
 
 with `<record-id>` = `<YYYYMMDD>-<HHMMSS>-<short-git-sha>-<corner-id>`. There
 is one such directory per corner per run, and DRC/LVS are run on **every**
-corner's own GDS, not only the nominal one committed here.
+corner's own rebuild, not only the layout of record committed here. Only the
+layout-of-record corner's DRC, LVS and ERC are verdicts of record; the
+signoff manifest cites that corner's record.
 
 Records are append-only: never edited, never deleted, enforced by
 `flow/check_records.py` and by CI. See
