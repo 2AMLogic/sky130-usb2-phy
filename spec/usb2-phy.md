@@ -28,7 +28,7 @@ and in §6's introduction and first-column heading only; every target value
 is as ratified on 2026-08-05. On 2026-12-22, Decisions 2 and 3 of the same
 record changed which §6 rows are full-speed commitments. §6 records that
 change, and no numeric target moved with it. On 2026-12-23,
-[DR-0017](decision-records/0017-single-ended-receiver-output-skew-window.md)
+[DR-0018](decision-records/0018-single-ended-receiver-output-skew-window.md)
 added a timing window to row 6-17 alone; §6 records it under the table.)
 
 ## 2. Signaling and speed target
@@ -122,7 +122,7 @@ table is the ratified, authoritative version of the same table drafted in
 Decision 1, operator ruling of 2026-10-08; row scope revised 2026-12-22 by
 Decisions 2 and 3 of the same record, operator ruling of 2026-12-22 on #865,
 with no numeric target below changed by either;
-[DR-0017](decision-records/0017-single-ended-receiver-output-skew-window.md)
+[DR-0018](decision-records/0018-single-ended-receiver-output-skew-window.md)
 added row 6-17's timing window on 2026-12-23, recorded under the table):
 
 | Block | Source |
@@ -175,7 +175,7 @@ and lists the cases still unmeasured. Row 6-15 has no
 independent verdict. [External load coverage](../docs/characterization.md#external-load-coverage)
 
 **Row 6-17 carries a timing window**
-([DR-0017](decision-records/0017-single-ended-receiver-output-skew-window.md),
+([DR-0018](decision-records/0018-single-ended-receiver-output-skew-window.md),
 ratified 2026-12-23 for this row alone). Each single-ended output, `RXDP`
 and `RXDM`, reaches its logic threshold within three `clk_144` cycles of the
 differential receiver's `RXD` edge, on either side: |t_RXDx − t_RXD| ≤ 3 /

@@ -4,7 +4,7 @@ No klt, ngspice or PDK: reports are synthetic. These prove the harness accepts a
 grid, that a missing, non-finite or chattering crossing, a wrong-way first crossing, a wrong
 stimulus crossover voltage, an offset outside row 6-17's window and an incomplete grid never
 pass, and that only the 24 single-ended-to-differential offsets carry a limit (the ratified
-row 6-17 window, DR-0017): the crossing times and the both-low / both-high intervals are
+row 6-17 window, DR-0018): the crossing times and the both-low / both-high intervals are
 reported, not graded. `recompute.py`'s waveform arithmetic is checked against
 piecewise-linear waveforms with known crossings. They say nothing about the circuit itself;
 that is the recorded 45-corner run.
@@ -29,7 +29,7 @@ EXP = "receiver-edge-skew"
 MATRIX = mx.load()
 TB = json.loads((SIM / EXP / "testbench/tb.json").read_text())
 CROSSOVERS = {"c1p3": 1.3, "c1p65": 1.65, "c2p0": 2.0}
-WINDOW_NS = 20.833   # 3 clk_144 cycles, row 6-17's window (DR-0017)
+WINDOW_NS = 20.833   # 3 clk_144 cycles, row 6-17's window (DR-0018)
 OFFSETS = {n for n in TB["measure"] if n.startswith(("off_dp_", "off_dm_"))}
 
 
@@ -131,7 +131,7 @@ def test_bound_edges_pass():
 
 
 def test_only_the_offsets_are_graded_against_row_6_17():
-    """Row 6-17's window (DR-0017) is the one ratified bound: the 24 `off_dp_*` / `off_dm_*`
+    """Row 6-17's window (DR-0018) is the one ratified bound: the 24 `off_dp_*` / `off_dm_*`
     measurements map to it at +/-20.833 ns, and nothing else does. The crossing flags and the
     crossover-voltage check on the stimulus stay engineering criteria; the crossing times and
     the both-low / both-high intervals are reported, not graded."""
@@ -208,7 +208,7 @@ def test_record_discloses_method_and_the_row_6_17_window():
     rec = render(m, TB)
     assert "Monte Carlo was NOT run" in rec and "harness smoke deck" not in rec
     assert "row 6-17" in rec and "spec row 6-17" in rec
-    assert "Row 6-17 window (DR-0017" in rec and "+/-20.833 ns" in rec
+    assert "Row 6-17 window (DR-0018" in rec and "+/-20.833 ns" in rec
     assert "reported, not graded" in rec and "gives no limit for the two overlap intervals" in rec
     assert "no receiver-delay or skew limit is ratified" not in rec and "none is ratified" not in rec
     assert "does not name" in rec and "20261221-193725-dbac1c8" in rec
@@ -229,7 +229,7 @@ def test_record_discloses_method_and_the_row_6_17_window():
     assert len(rows) == 24 and all("| 6-17 | >= -20.833 and <= 20.833 ns | 45/0 | 45/0 | 0 |" in l for l in rows)
     assert not any(l.startswith(("| `t_", "| `both_", "| `v_pad_")) for l in rows)
     assert "inside the engineering criteria in the Method section" in with_limits
-    assert "ratified row 6-17 window (DR-0017" in with_limits
+    assert "ratified row 6-17 window (DR-0018" in with_limits
 
 
 def test_generated_testbench_inputs_are_fresh():

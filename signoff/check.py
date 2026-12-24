@@ -181,7 +181,9 @@ ATTESTED = {
 # stream and each declared input, role-tagged -- by a set digest, and the
 # grader both re-hashes that set and grades the claim against the digest.
 # check_item2_digital re-hashes the set grader-free and binds the stream to
-# the latest physical record of the nominal corner, the run that wrote it.
+# the latest physical record of the layout-of-record corner, the run that
+# wrote it (decision record 0017: the ss_n40C_1v60 build; before it, the
+# nominal corner's).
 # --regen does not rewrite this envelope either: re-attest (signoff/README.md).
 ITEM2_DIGITAL_KEY = "2.digital"
 ITEM2_DIGITAL = (
@@ -190,7 +192,7 @@ ITEM2_DIGITAL = (
 )
 ITEM2_DIGITAL_STREAM = "layout/usb_utmi_top.gds"
 ITEM2_RECORDS = "flow/utmi-top/records"
-ITEM2_NOMINAL_CORNER = "tt_025C_1v80"
+ITEM2_LAYOUT_OF_RECORD_CORNER = "ss_n40C_1v60"
 ITEM2_RECORD_KIND = "physical"
 
 # `klt signoff --manifest` exit codes that mean "the grader ran": 0 is
@@ -1074,19 +1076,19 @@ def check_item2_digital(
     Two bindings the grader cannot make are checked here. The claim's
     `generator` must name a bound input, so the command the stream is said to
     regenerate by is the committed driver whose bytes are pinned. And the
-    stream must be the one the latest physical record of the nominal corner
+    stream must be the one the latest physical record of the layout-of-record corner
     wrote (`provenance.artifacts`): the flow record is the append-only
     evidence of the producing run, so a re-run that minted a new record and
     replaced layout/usb_utmi_top.gds fails here until the stream is
     re-attested from a fresh regeneration. `records` is a gate run's shared
-    `_latest_nominal_records` scan; a standalone call scans `root` itself.
+    `_latest_digital_records` scan; a standalone call scans `root` itself.
     `digests` is a gate run's shared memo of artifact digests; a standalone
     call observes its own. `wrote` is the same run's one projection of that
     scan's physical record (``_physical_artifacts``); a standalone call
     projects the record itself.
     """
     root = root or REPO_ROOT
-    records = records if records is not None else _latest_nominal_records(root)
+    records = records if records is not None else _latest_digital_records(root)
     digests = digests if digests is not None else {}
     wrote = wrote if wrote is not None else _physical_artifacts(records)
     inventory_rel, envelope_rel = ITEM2_DIGITAL
@@ -1197,7 +1199,7 @@ def check_item2_digital(
     if found is None:
         fail(
             f"{envelope_rel}: no {ITEM2_RECORD_KIND} record of "
-            f"{ITEM2_NOMINAL_CORNER} under {ITEM2_RECORDS} names a producing run"
+            f"{ITEM2_LAYOUT_OF_RECORD_CORNER} under {ITEM2_RECORDS} names a producing run"
         )
         bad = True
     else:
@@ -1221,8 +1223,8 @@ def check_item2_digital(
 
 # Digital physical citations (items 3, 4, 11; issue #118). Each cites the real
 # usb_utmi_top flow's own native envelope, from the latest `physical` record of
-# the nominal corner (DRC, LVS, ERC and the routed stream are corner-independent;
-# the record names the run that wrote them). The grader reads these envelopes'
+# the layout-of-record corner (DRC, LVS, ERC and the routed stream are
+# corner-independent; the record names the run that wrote them). The grader reads these envelopes'
 # recorded hashes but opens none of the artifacts behind them (`input_verified`
 # is null for drc/lvs), so check_digital_native re-hashes each committed input.
 DIGITAL_DIR = "flow/utmi-top/artifacts"
@@ -1276,8 +1278,8 @@ def check_digital_native(
     """The digital item 3, 4 and 11 citations still bind the committed tree.
 
     Each cited envelope must be the real top's own (never the stub's, never an
-    analog leaf's), must come from the latest `physical` record of the nominal
-    corner, must be byte-identical to the artifact that record lists, and the
+    analog leaf's), must come from the latest `physical` record of the
+    layout-of-record corner, must be byte-identical to the artifact that record lists, and the
     committed layout/netlist artifacts it was computed from must still hash as
     it recorded -- matching manifest and envelope hashes alone prove nothing
     about the artifact behind them. Items 4 and 11 must cite one LVS report;
@@ -1285,21 +1287,24 @@ def check_digital_native(
     envelope is read into one buffer: its digest is compared to the record's
     and the JSON every citation's pin is compared to is decoded off the same
     bytes. Item 5 (digital) may be cited only when the record's corner set is
-    eligible. `records` is a gate run's shared `_latest_nominal_records` scan;
+    eligible. `records` is a gate run's shared `_latest_digital_records` scan;
     a standalone call scans `root` itself. `digests` is a gate run's shared
     memo of artifact digests; a standalone call observes its own. `wrote` is
     the same run's one projection of that scan's physical record
     (``_physical_artifacts``); a standalone call projects the record itself.
     """
     root = root or REPO_ROOT
-    records = records if records is not None else _latest_nominal_records(root)
+    records = records if records is not None else _latest_digital_records(root)
     digests = digests if digests is not None else {}
     wrote = wrote if wrote is not None else _physical_artifacts(records)
     evidence = manifest["evidence"]
     bad = False
     found = records.get(ITEM2_RECORD_KIND)
     if found is None:
-        fail(f"digital citations: no {ITEM2_RECORD_KIND} record of {ITEM2_NOMINAL_CORNER} under {ITEM2_RECORDS}")
+        fail(
+            f"digital citations: no {ITEM2_RECORD_KIND} record of "
+            f"{ITEM2_LAYOUT_OF_RECORD_CORNER} under {ITEM2_RECORDS}"
+        )
         return False
     if isinstance(wrote, ValueError):
         fail(f"digital citations: {wrote}")
@@ -1327,7 +1332,7 @@ def check_digital_native(
             if cite is None:
                 fail(
                     f"{key}: must cite {rel} (the {kind} envelope of the latest "
-                    f"{ITEM2_NOMINAL_CORNER} physical record {latest}); cited {sorted(map(str, by_file))}"
+                    f"{ITEM2_LAYOUT_OF_RECORD_CORNER} physical record {latest}); cited {sorted(map(str, by_file))}"
                 )
                 bad = True
                 continue
@@ -1407,7 +1412,10 @@ def check_digital_native(
 # item 7 until the post-layout regression is re-run.
 ITEM7_DIGITAL_KEY = "7.digital"
 ITEM7_RECORDS = ITEM2_RECORDS
-ITEM7_NOMINAL_CORNER = ITEM2_NOMINAL_CORNER
+# The post-layout record keeps the nominal corner: it is the SDF delay corner
+# (decision record 0017, Decision 3). The `physical` record it must agree with
+# is the layout-of-record corner's.
+ITEM7_NOMINAL_CORNER = "tt_025C_1v80"
 ITEM7_RECORD_KIND = "postlayout-verification"
 ITEM7_ENVELOPE = "functional-verification-report.json"
 ITEM7_FULL_SUITE_ENVELOPE = "functional-verification-full-suite-report.json"
@@ -1418,30 +1426,41 @@ ITEM7_SDF = "layout/usb_utmi_top.sdf"
 ITEM7_SPEF = "layout/usb_utmi_top.spef"
 
 
-def _latest_nominal_records(root: Path) -> dict[str, tuple[str, dict]]:
-    """The latest nominal-corner record of each kind under flow/utmi-top/records.
+def _latest_digital_records(root: Path) -> dict[str, tuple[str, dict]]:
+    """The latest standing record of each kind under flow/utmi-top/records.
 
     One scan reads every candidate's metadata once and keys the result by
     `record_kind`, so the digital checks of one gate run share a single
-    selection (issue #624). Per kind the record with the greatest filename
-    stem wins, whatever order the glob yields. A record whose metadata cannot
-    be read or parsed is skipped, and one of another corner, of no string
-    kind, is ignored -- never selected for any consumer.
+    selection (issue #624). Two corners are scanned, for the two jobs decision
+    record 0017 separates: the `physical` record is the layout-of-record
+    corner's (the run that wrote the committed stream); the `synthesis-only`
+    and `postlayout-verification` records are the nominal corner's (the
+    synthesis and the SDF delay corner). Per kind the record with the greatest
+    filename stem wins, whatever order the glob yields. A record whose
+    metadata cannot be read or parsed is skipped, and one of another corner,
+    of no string kind, or of a kind that is not its corner's to supply, is
+    ignored -- never selected for any consumer.
     """
+    wanted = {
+        ITEM2_RECORD_KIND: ITEM2_LAYOUT_OF_RECORD_CORNER,
+        "synthesis-only": ITEM7_NOMINAL_CORNER,
+        ITEM7_RECORD_KIND: ITEM7_NOMINAL_CORNER,
+    }
     latest: dict[str, tuple[str, dict]] = {}
-    for path in (root / ITEM7_RECORDS).glob(f"*-{ITEM7_NOMINAL_CORNER}.md"):
+    for path in (root / ITEM7_RECORDS).glob("*.md"):
         try:
             meta = _record_meta(path)
         except (OSError, ValueError):
             continue
         kind = meta.get("record_kind")
-        if not isinstance(kind, str) or meta.get("corner") != ITEM7_NOMINAL_CORNER:
+        if not isinstance(kind, str) or wanted.get(kind) != meta.get("corner"):
+            continue
+        if not path.stem.endswith(f"-{meta['corner']}"):
             continue
         found = latest.get(kind)
         if found is None or path.stem > found[0]:
             latest[kind] = (path.stem, meta)
     return latest
-
 
 def _physical_artifacts(
     records: dict[str, tuple[str, dict]],
@@ -1449,7 +1468,7 @@ def _physical_artifacts(
     """The latest physical record's `provenance.artifacts` by exact path, projected once per gate run.
 
     Item 2, the native digital citations and item 7 each bind to the run the
-    latest `physical` record of the nominal corner names, and each compares
+    latest `physical` record of the layout-of-record corner names, and each compares
     a committed file against the digest that record lists for its exact path
     (issue #762). One traversal of the artifact list builds the lookup all
     three consult, so the record's rows are read by one rule: the key is the
@@ -1562,7 +1581,7 @@ def check_item7_digital(
     digest must be the committed as-built netlist's), the SDF, the SPEF, and
     the GDS and DEF the extraction and the SDF-producing session consumed;
     and the layout inputs must still be the ones the latest `physical`
-    record wrote. `records` is a gate run's shared `_latest_nominal_records`
+    record wrote. `records` is a gate run's shared `_latest_digital_records`
     scan; a standalone call scans `root` itself. `digests` is a gate run's
     shared memo of artifact digests; a standalone call observes its own.
     `wrote` is the same run's one projection of that scan's physical record
@@ -1580,7 +1599,7 @@ def check_item7_digital(
     cited = manifest["evidence"].get(ITEM7_DIGITAL_KEY)
     if not isinstance(cited, dict) or not isinstance(cited.get("file"), str):
         return True  # uncited is an honest statement, not rot
-    records = records if records is not None else _latest_nominal_records(root)
+    records = records if records is not None else _latest_digital_records(root)
     digests = digests if digests is not None else {}
     wrote = wrote if wrote is not None else _physical_artifacts(records)
     bad: list[str] = []
@@ -1692,7 +1711,10 @@ def check_item7_digital(
             bad.append("the parasitics were not extracted from the committed routed GDS")
     physical = records.get(ITEM2_RECORD_KIND)
     if physical is None:
-        bad.append(f"no {ITEM2_RECORD_KIND} record of {ITEM7_NOMINAL_CORNER} names the layout's producing run")
+        bad.append(
+            f"no {ITEM2_RECORD_KIND} record of {ITEM2_LAYOUT_OF_RECORD_CORNER} names "
+            "the layout's producing run"
+        )
     elif isinstance(wrote, ValueError):
         bad.append(str(wrote))
     else:
@@ -2605,7 +2627,7 @@ def run_rehash_checks(manifest: dict) -> bool:
     after the refresh is still reported (issue #676). The next invocation
     reads the records and files afresh.
     """
-    records = _latest_nominal_records(REPO_ROOT)
+    records = _latest_digital_records(REPO_ROOT)
     wrote = _physical_artifacts(records)
     inventories = _read_anchored_inventories(REPO_ROOT)
     statement = _read_item6_statement(REPO_ROOT)

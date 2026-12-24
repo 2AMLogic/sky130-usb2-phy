@@ -142,12 +142,12 @@ def tree(tmp_path, monkeypatch):
         stage.copy(REAL_ROOT / erc_spec)
     # Item 2 digital (issue #207): the stream attestation binds the stream and
     # the flow's inputs by hash, and check_item2_digital binds the stream to
-    # the latest physical record of the nominal corner.
+    # the latest physical record of the layout-of-record corner.
     stream_envelope = json.loads((REAL_ROOT / check.ITEM2_DIGITAL[1]).read_text())
     for member in stream_envelope["provenance"]["input"]["paths"]:
         rel = member["path"]["path"]
         stage.copy(REAL_ROOT / rel)
-    for record in stage.records(check.ITEM2_RECORDS, check.ITEM2_NOMINAL_CORNER):
+    for record in stage.records(check.ITEM2_RECORDS, check.ITEM2_LAYOUT_OF_RECORD_CORNER):
         stage.copy(record)
     # Digital items 3, 4, 11 (issue #118): the real top's native envelopes and
     # the committed artifacts check_digital_native re-hashes them against.
@@ -2551,7 +2551,7 @@ def test_the_item2_attestation_carries_the_regeneration_claim(tree):
     envelope = _item2_envelope(root, check)
     claim = envelope["provenance"]["regeneration"]
     assert claim["generator"] == (
-        "PDK=sky130A python3 flow/run_physical_utmi_top.py --corners tt_025C_1v80 --no-record"
+        "PDK=sky130A python3 flow/run_physical_utmi_top.py --corners ss_n40C_1v60 --no-record"
     )
     pin = envelope["provenance"]["input"]["content_hash"]
     assert claim["regenerated_hash"] == pin
@@ -2587,12 +2587,13 @@ def test_an_item2_attestation_that_disagrees_with_the_tree_fails(tree, capsys, e
     capsys.readouterr()
     manifest = manifest_for(check)
     envelope = _item2_envelope(root, check)
-    # Only physical records write the stream: the same directory also holds the
-    # synthesis-only and postlayout-verification records of this corner, which
-    # sort after the physical one and are not producing runs for item 2.
+    # Only physical records write the stream: the same directory also holds
+    # the synthesis-only and postlayout-verification records of the nominal
+    # corner, which sort after the physical ones and are not producing runs
+    # for item 2.
     records = sorted(
         p
-        for p in (root / check.ITEM2_RECORDS).glob(f"*-{check.ITEM2_NOMINAL_CORNER}.md")
+        for p in (root / check.ITEM2_RECORDS).glob(f"*-{check.ITEM2_LAYOUT_OF_RECORD_CORNER}.md")
         if check._record_meta(p).get("record_kind") == check.ITEM2_RECORD_KIND
     )
     if edit == "no_claim":
@@ -2614,7 +2615,7 @@ def test_an_item2_attestation_that_disagrees_with_the_tree_fails(tree, capsys, e
         for artifact in meta["provenance"]["artifacts"]:
             if artifact["path"] == check.ITEM2_DIGITAL_STREAM:
                 artifact["content_hash"] = "sha256:" + "0" * 64
-        later = records[-1].with_name(f"29990101-000000-0000000-{check.ITEM2_NOMINAL_CORNER}.md")
+        later = records[-1].with_name(f"29990101-000000-0000000-{check.ITEM2_LAYOUT_OF_RECORD_CORNER}.md")
         later.write_text(
             "<!-- record-meta\n"
             + json.dumps(meta, indent=2)
@@ -2627,7 +2628,7 @@ def test_an_item2_attestation_that_disagrees_with_the_tree_fails(tree, capsys, e
     err = capsys.readouterr().err
     assert check.ITEM2_DIGITAL[1] in err
     if edit == "newer_record":
-        assert "is not the stream 29990101-000000-0000000-tt_025C_1v80 wrote" in err
+        assert "is not the stream 29990101-000000-0000000-ss_n40C_1v60 wrote" in err
     elif edit == "claim_names_no_bound_input":
         assert "names no bound input" in err
     elif edit == "claim_hash":
@@ -2639,16 +2640,17 @@ def test_an_item2_attestation_that_disagrees_with_the_tree_fails(tree, capsys, e
 def test_item2_digital_ignores_synthesis_only_records_for_the_stream_binding(tree):
     """Only a physical record writes layout/usb_utmi_top.gds: a later
     synthesis-only record of the nominal corner is not a newer producing run,
-    so the stream stays bound to the latest physical record."""
+    so the stream stays bound to the latest physical record of the
+    layout-of-record corner."""
     check, root = tree
     records = sorted(
-        (root / check.ITEM2_RECORDS).glob(f"*-{check.ITEM2_NOMINAL_CORNER}.md")
+        (root / check.ITEM2_RECORDS).glob(f"*-{check.ITEM7_NOMINAL_CORNER}.md")
     )
     synthesis = next(
         p for p in records
         if check._record_meta(p).get("record_kind") == "synthesis-only"
     )
-    later = synthesis.with_name(f"29990101-000000-0000000-{check.ITEM2_NOMINAL_CORNER}.md")
+    later = synthesis.with_name(f"29990101-000000-0000000-{check.ITEM7_NOMINAL_CORNER}.md")
     later.write_text(synthesis.read_text())
     assert check.check_item2_digital(manifest_for(check))
 
@@ -3624,7 +3626,7 @@ def test_item7_digital_passes_on_the_real_tree(tree):
 
 def test_item7_digital_is_bound_to_the_physical_record_that_wrote_the_layout(tree):
     check, root = tree
-    records = check._latest_nominal_records(root)
+    records = check._latest_digital_records(root)
     latest, meta = records[check.ITEM7_RECORD_KIND]
     physical, wrote = records[check.ITEM2_RECORD_KIND]
     assert meta["design"]["netlist"]["physical_record"] == physical
@@ -3848,7 +3850,7 @@ def test_an_item7_envelope_that_cannot_be_read_fails_on_its_diagnostic(tree, dam
     instead of raising out of the gate."""
     check, root = tree
     rel = _item7_envelope_rel(check, root)
-    _latest, meta = check._latest_nominal_records(root)[check.ITEM7_RECORD_KIND]
+    _latest, meta = check._latest_digital_records(root)[check.ITEM7_RECORD_KIND]
     path = root / rel
     if damage == "missing":
         path.unlink()
@@ -3920,12 +3922,16 @@ def test_item7_digital_rehash_is_in_the_pins_only_loop(tree):
 
 
 def _nominal_records(check, root: Path) -> set[Path]:
-    return set((root / check.ITEM2_RECORDS).glob(f"*-{check.ITEM2_NOMINAL_CORNER}.md"))
+    """Every record a gate run's scan may read: the layout-of-record corner's
+    (physical) and the nominal corner's (synthesis-only, post-layout)."""
+    return set((root / check.ITEM2_RECORDS).glob(f"*-{check.ITEM2_LAYOUT_OF_RECORD_CORNER}.md")) | set(
+        (root / check.ITEM2_RECORDS).glob(f"*-{check.ITEM7_NOMINAL_CORNER}.md")
+    )
 
 
-def _mint_record(check, root: Path, stem: str, meta: dict) -> str:
-    """Write a record under the nominal corner with `stem` as its filename stem."""
-    name = f"{stem}-{check.ITEM2_NOMINAL_CORNER}"
+def _mint_record(check, root: Path, stem: str, meta: dict, corner: str | None = None) -> str:
+    """Write a record with `stem` as its filename stem, under the corner its kind is read from."""
+    name = f"{stem}-{corner or check.ITEM2_LAYOUT_OF_RECORD_CORNER}"
     (root / check.ITEM2_RECORDS / f"{name}.md").write_text(
         "<!-- record-meta\n" + json.dumps(meta, indent=2) + "\n-->\n"
     )
@@ -3938,7 +3944,7 @@ def test_one_gate_run_reads_each_nominal_record_once(tree, monkeypatch):
     record exactly once, not once per consumer."""
     check, root = tree
     records = _nominal_records(check, root)
-    assert {check.ITEM2_RECORD_KIND, check.ITEM7_RECORD_KIND} <= set(check._latest_nominal_records(root))
+    assert {check.ITEM2_RECORD_KIND, check.ITEM7_RECORD_KIND} <= set(check._latest_digital_records(root))
     opened = _track_opens(monkeypatch, records)
     assert check.run_rehash_checks(manifest_for(check))
     assert sorted(opened) == sorted(records)
@@ -3951,7 +3957,7 @@ def test_a_second_gate_run_sees_a_nominal_record_minted_since_the_first(tree, ca
     check, root = tree
     manifest = manifest_for(check)
     assert check.run_rehash_checks(manifest)
-    before = check._latest_nominal_records(root)
+    before = check._latest_digital_records(root)
     # A re-run of the physical flow minted a record whose stream is not the
     # attested one; a re-run of the post-layout flow minted one nothing cites.
     physical = before[check.ITEM2_RECORD_KIND][1]
@@ -3960,9 +3966,12 @@ def test_a_second_gate_run_sees_a_nominal_record_minted_since_the_first(tree, ca
             artifact["content_hash"] = "sha256:" + "0" * 64
     minted = {
         check.ITEM2_RECORD_KIND: _mint_record(check, root, "29990101-000000-0000000", physical),
-        check.ITEM7_RECORD_KIND: _mint_record(check, root, "29990102-000000-0000000", before[check.ITEM7_RECORD_KIND][1]),
+        check.ITEM7_RECORD_KIND: _mint_record(
+            check, root, "29990102-000000-0000000", before[check.ITEM7_RECORD_KIND][1],
+            corner=check.ITEM7_NOMINAL_CORNER,
+        ),
     }
-    after = check._latest_nominal_records(root)
+    after = check._latest_digital_records(root)
     assert {kind: stem for kind, (stem, _meta) in after.items()} == {
         kind: stem for kind, (stem, _meta) in before.items()
     } | minted
@@ -3986,7 +3995,7 @@ def test_the_digital_checks_judge_the_scan_they_are_handed(tree, monkeypatch, ca
     assert not check.check_item7_digital(manifest, records={})
     assert opened == []
     err = capsys.readouterr().err
-    missing = f"no {check.ITEM2_RECORD_KIND} record of {check.ITEM2_NOMINAL_CORNER} under {check.ITEM2_RECORDS}"
+    missing = f"no {check.ITEM2_RECORD_KIND} record of {check.ITEM2_LAYOUT_OF_RECORD_CORNER} under {check.ITEM2_RECORDS}"
     assert f"{missing} names a producing run" in err
     assert f"digital citations: {missing}" in err
     assert (
@@ -3997,7 +4006,7 @@ def test_the_digital_checks_judge_the_scan_they_are_handed(tree, monkeypatch, ca
 
 def test_a_standalone_digital_check_scans_the_root_it_is_given(tree, monkeypatch):
     """Called outside run_rehash_checks, each check scans the root it is
-    given and binds to that root's latest nominal records."""
+    given and binds to that root's latest standing records."""
     check, root = tree
     monkeypatch.setattr(check, "REPO_ROOT", root / "no-such-tree")
     manifest = manifest_for(check)
@@ -4021,27 +4030,66 @@ def test_the_scan_skips_a_latest_record_it_cannot_read_or_parse(tree, kind, dama
     is unreadable or not JSON is passed over, so its kind falls back to the
     next record and the other kind's selection is untouched."""
     check, root = tree
-    before = check._latest_nominal_records(root)
+    before = check._latest_digital_records(root)
     latest, _meta = before[kind]
     path = root / check.ITEM2_RECORDS / f"{latest}.md"
     if damage == "mode_0":
         path.chmod(0)
     else:
         path.write_text("<!-- record-meta\n{\n-->\n")
-    after = check._latest_nominal_records(root)
+    after = check._latest_digital_records(root)
     other = check.ITEM7_RECORD_KIND if kind == check.ITEM2_RECORD_KIND else check.ITEM2_RECORD_KIND
     assert after[other] == before[other]
     assert after[kind][0] < latest
+
+
+def test_the_scan_reads_the_physical_record_from_the_layout_of_record_corner(tree):
+    """Decision record 0017: two corners, two jobs. The physical record is the
+    ss_n40C_1v60 build's (the committed stream); the synthesis-only and
+    post-layout records stay at tt_025C_1v80, the synthesis and SDF delay corner."""
+    check, root = tree
+    records = check._latest_digital_records(root)
+    assert check.ITEM2_LAYOUT_OF_RECORD_CORNER == "ss_n40C_1v60"
+    assert check.ITEM7_NOMINAL_CORNER == "tt_025C_1v80"
+    for kind, corner in (
+        (check.ITEM2_RECORD_KIND, "ss_n40C_1v60"),
+        (check.ITEM7_RECORD_KIND, "tt_025C_1v80"),
+        ("synthesis-only", "tt_025C_1v80"),
+    ):
+        latest, meta = records[kind]
+        assert meta["corner"] == corner and latest.endswith(f"-{corner}"), kind
+    physical = records[check.ITEM2_RECORD_KIND][1]
+    assert physical["corner"] == check.ITEM2_LAYOUT_OF_RECORD_CORNER
+    assert check.ITEM2_DIGITAL_STREAM in {a["path"] for a in physical["provenance"]["artifacts"]}
+    # A later physical record of the nominal corner is not a producing run:
+    # that corner's build is not the layout of record.
+    nominal_physical = max(
+        p for p in (root / check.ITEM2_RECORDS).glob(f"*-{check.ITEM7_NOMINAL_CORNER}.md")
+        if check._record_meta(p).get("record_kind") == check.ITEM2_RECORD_KIND
+    )
+    later = nominal_physical.with_name(f"29990101-000000-0000000-{check.ITEM7_NOMINAL_CORNER}.md")
+    later.write_text(nominal_physical.read_text())
+    assert check._latest_digital_records(root)[check.ITEM2_RECORD_KIND][0] == (
+        records[check.ITEM2_RECORD_KIND][0]
+    )
+    # The post-layout record names the layout-of-record record as its producing run.
+    postlayout = records[check.ITEM7_RECORD_KIND][1]
+    assert postlayout["design"]["netlist"]["physical_record"] == records[check.ITEM2_RECORD_KIND][0]
+    assert postlayout["design"]["layout_of_record"] == {
+        "corner": "ss_n40C_1v60",
+        "decision_record": "spec/decision-records/0017-utmi-top-layout-of-record.md",
+        "delay_corner": "tt_025C_1v80",
+    }
 
 
 def test_the_scan_ignores_a_record_of_no_string_kind(tree):
     """A later record whose record_kind is not a string can match no
     consumer's kind: the scan neither raises on it nor selects it."""
     check, root = tree
-    before = check._latest_nominal_records(root)
+    before = check._latest_digital_records(root)
     meta = dict(before[check.ITEM2_RECORD_KIND][1], record_kind=[check.ITEM2_RECORD_KIND])
     _mint_record(check, root, "29990101-000000-0000000", meta)
-    assert check._latest_nominal_records(root) == before
+    assert check._latest_digital_records(root) == before
 
 
 # The latest physical record's artifact rows are projected once per gate
@@ -4064,15 +4112,15 @@ class _CountedRows(list):
 
 
 def _physical_record(check, root: Path) -> tuple[str, Path]:
-    """The latest physical record of the nominal corner: its stem and its file."""
-    latest, _meta = check._latest_nominal_records(root)[check.ITEM2_RECORD_KIND]
+    """The latest physical record of the layout-of-record corner: its stem and its file."""
+    latest, _meta = check._latest_digital_records(root)[check.ITEM2_RECORD_KIND]
     return latest, root / check.ITEM2_RECORDS / f"{latest}.md"
 
 
 def _edit_physical_record(check, root: Path, edit) -> str:
     """Rewrite the latest physical record with ``edit`` applied to its artifact
     rows; the record's stem."""
-    latest, meta = check._latest_nominal_records(root)[check.ITEM2_RECORD_KIND]
+    latest, meta = check._latest_digital_records(root)[check.ITEM2_RECORD_KIND]
     edit(meta["provenance"]["artifacts"])
     _write_record(root / check.ITEM2_RECORDS / f"{latest}.md", meta)
     return latest
@@ -4083,11 +4131,11 @@ def test_one_gate_run_projects_the_physical_artifacts_once(tree, monkeypatch):
     of the latest physical record's artifact rows: a passing run_rehash_checks
     traverses that list once, not once per consumer."""
     check, root = tree
-    records = check._latest_nominal_records(root)
+    records = check._latest_digital_records(root)
     meta = records[check.ITEM2_RECORD_KIND][1]
     rows = _CountedRows(meta["provenance"]["artifacts"])
     meta["provenance"]["artifacts"] = rows
-    monkeypatch.setattr(check, "_latest_nominal_records", lambda _root: records)
+    monkeypatch.setattr(check, "_latest_digital_records", lambda _root: records)
     assert check.run_rehash_checks(manifest_for(check))
     assert rows.traversals == 1
 
@@ -4169,7 +4217,7 @@ def test_a_physical_record_with_a_non_object_row_fails_every_digital_check_on_a_
     if through_the_gate:
         assert not check.run_rehash_checks(manifest)
     else:
-        records = check._latest_nominal_records(root)
+        records = check._latest_digital_records(root)
         assert not check.check_item2_digital(manifest, records=records)
         assert not check.check_digital_native(manifest, records=records)
         assert not check.check_item7_digital(manifest, records=records)
@@ -4200,7 +4248,7 @@ def test_a_physical_row_with_an_unusable_path_fails_every_digital_check_on_a_dia
     if through_the_gate:
         assert not check.run_rehash_checks(manifest)
     else:
-        records = check._latest_nominal_records(root)
+        records = check._latest_digital_records(root)
         assert not check.check_item2_digital(manifest, records=records)
         assert not check.check_digital_native(manifest, records=records)
         assert not check.check_item7_digital(manifest, records=records)

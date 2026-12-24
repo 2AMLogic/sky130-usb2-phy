@@ -97,7 +97,7 @@ ROW_BOUNDS: dict[str, dict[str, dict]] = {
     },
     # "single-ended receiver output interface to UTMI layer - single-bit
     # LineState status per line (D+ and D-), sampled at the oversampling clock
-    # rate": the window DR-0017 (ratified 2026-12-23) adds to this row alone --
+    # rate": the window DR-0018 (ratified 2026-12-23) adds to this row alone --
     # each single-ended output switches within 3 clk_144 cycles of RXD's edge,
     # on either side. 3 / 144 MHz = 20.8333 ns, rounded down; the tb.json checks
     # spell the same endpoints inclusively
@@ -192,7 +192,7 @@ for _bench in PULLUP_LOAD_BENCHES:
     BENCH_ROWS[_bench] = dict(BENCH_ROWS["dplus-pullup-tolerance"])
 del _bench
 
-#: Row 6-17's window (issue #900, DR-0017): the signed offset of each single-ended
+#: Row 6-17's window (issue #900, DR-0018): the signed offset of each single-ended
 #: output's VDD/2 crossing from RXD's, at every (edge rate, crossover) set of
 #: `receiver-edge-skew`'s deck and in both transition directions, must lie within
 #: +/-20.833 ns. The bench's crossing times, its both-low / both-high intervals

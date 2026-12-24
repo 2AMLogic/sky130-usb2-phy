@@ -7,7 +7,7 @@ committed so the signoff grader can read their verdicts offline (#458,
 #401 Part B); the pull-up citation is that bench's 2026-12-21 re-run (#864),
 whose claim states the enable and disable states that row `6-16` is cited
 for; the receiver edge-skew citation is that bench's 2026-12-24 re-run
-(#900), whose claim states row `6-17` and grades the skew window DR-0017
+(#900), whose claim states row `6-17` and grades the skew window DR-0018
 ratified. The pull-up's 2026-11-23 predecessor, which #458 cited for `6-14`
 alone, stays beside them uncited (recorded results are append-only; it is
 listed under "Superseded" below). They are the stored bytes, unchanged:
@@ -86,7 +86,7 @@ control-interface row, which is the same report's enabled ladder (the `6-14`
 measurement) and disabled state (`voff_d1_v` / `voff_d0_v` at or below 0.8 V).
 The edge-skew citation declares `6-17` alone (#900): each of its 24
 `off_dp_*` / `off_dm_*` measurements, the offset of a single-ended output's
-VDD/2 crossing from `RXD`'s, against the ±20.833 ns window of DR-0017. Its
+VDD/2 crossing from `RXD`'s, against the ±20.833 ns window of DR-0018. Its
 netlist is the bench's 2026-12-21 record's (`20261221-193725-dbac1c8`, so the
 pin is that record's), and it reproduces all 180 measurement ranges of that
 record exactly; that record graded no timing value, so it is not the
@@ -183,7 +183,7 @@ measurements that carry a bound; every one passed at all 45 corners.
 | `se-receiver-dp-thresholds` | `6-11` | 1 of 8 | `vth_v` 0.8-2.0 V (inside the VIH / VIL window) | met |
 | `se-receiver-dm-thresholds` | `6-11` | 1 of 8 | `vth_v` 0.8-2.0 V | met |
 | `dplus-pullup-tolerance` | `6-14`, `6-16` | 2 of 28 | `r_c00_ohm` >= 1425 ohm, `r_c15_ohm` <= 1575 ohm (`6-14`; `6-16` carries none -- see below) | met |
-| `receiver-edge-skew` | `6-17` | 24 of 180 | `off_dp_*`, `off_dm_*` within +/-20.833 ns: each single-ended output's VDD/2 crossing against `RXD`'s, the window DR-0017 ratified (`6-17`) | met |
+| `receiver-edge-skew` | `6-17` | 24 of 180 | `off_dp_*`, `off_dm_*` within +/-20.833 ns: each single-ended output's VDD/2 crossing against `RXD`'s, the window DR-0018 ratified (`6-17`) | met |
 
 The item as a whole: `unmet / partial_coverage`, `failed_rows` empty,
 `uncovered_rows` empty, the three remaining rows declared gaps (PLL
@@ -203,7 +203,7 @@ that load at its nominal 15 kohm. `6-17` entered as a gap. The two
 `se-receiver-*-thresholds` reports above measure each receiver's static
 output levels, but their claims are scoped to `6-11`, so neither is cited
 for `6-17`. That gap closed on 2026-12-24 (#900), after the operator
-ratified a skew window for the row alone on 2026-12-23 (DR-0017): the
+ratified a skew window for the row alone on 2026-12-23 (DR-0018): the
 `receiver-edge-skew` bench states the row in its claim, grades its 24
 offsets against the window, and the citation above is its re-run.
 
@@ -246,7 +246,7 @@ grader can see, recorded in [`signoff/README.md`](../../README.md)'s item 5 row:
   and it times each output against `RXD` only** (since #900). The row's text
   names the oversampling clock rate and no number; the operator ratified the
   +/-20.833 ns window (3 `clk_144` cycles) on 2026-12-23 for this row alone,
-  in [DR-0017](../../../spec/decision-records/0017-single-ended-receiver-output-skew-window.md),
+  in [DR-0018](../../../spec/decision-records/0018-single-ended-receiver-output-skew-window.md),
   with the bench's 2026-12-21 record in hand: its latest offset is 13.48 ns
   and its earliest 6.40 ns before `RXD`, so the record's pass shows the
   receivers meet the tolerance the receive path was designed to, not that

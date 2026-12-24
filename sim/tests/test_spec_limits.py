@@ -54,7 +54,7 @@ def test_every_mapped_row_is_declared_in_the_ratified_table():
 
 def test_row_bounds_cover_every_cited_row_of_the_six_benches():
     # The manifest's 5.analog citations (issues #401 and #900): rows 6-04..6-11,
-    # 6-14, and 6-17's window (DR-0017). 6-08 and 6-16 are interface rows with
+    # 6-14, and 6-17's window (DR-0018). 6-08 and 6-16 are interface rows with
     # no ratified number: cited since #458 and #864 from the record that
     # measures them, never from a bound.
     assert set(sl.ROW_BOUNDS) == {"6-04", "6-05", "6-06", "6-07", "6-09", "6-11", "6-14", "6-17"}
@@ -266,7 +266,7 @@ def test_pullup_control_interface_row_is_a_harness_cross_check_never_a_request_l
     assert PULLUP["checks"]["voff_d0_v"] == {"max": 0.8}
 
 
-# ---- receiver-edge-skew: row 6-17's window (issue #900, DR-0017) ----
+# ---- receiver-edge-skew: row 6-17's window (issue #900, DR-0018) ----
 
 def test_skew_offsets_all_exist_with_equivalent_checks():
     limits = sl.measurement_limits("receiver-edge-skew", SKEW)

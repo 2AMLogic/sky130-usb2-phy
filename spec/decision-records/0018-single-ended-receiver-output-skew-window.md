@@ -1,7 +1,12 @@
-# 0017: A skew window for the single-ended receiver outputs, row 6-17 only
+# 0018: A skew window for the single-ended receiver outputs, row 6-17 only
 
 - **Status**: ratified (operator ruling, 2026-12-23, on #900, option `skew-window`)
 - **Date**: 2026-12-24 (the window was ratified 2026-12-23)
+- **Number**: filed as 0017, renumbered 0018 before merge because
+  [`0017-utmi-top-layout-of-record.md`](0017-utmi-top-layout-of-record.md)
+  landed on `main` first. The `receiver-edge-skew` records dated 2026-12-24
+  and their stored reports say "DR-0017"; they mean this record, and are left
+  as written because recorded evidence is append-only.
 - **Decided by**: operator (rjwalters), ruling on #900 in an attended decision
   round; recorded by the Builder agent for that issue.
 - **Related**: #900, #865 (DR-0003 Decision 2, which re-homed the row), #871

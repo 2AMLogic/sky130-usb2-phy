@@ -234,7 +234,7 @@ midpoint of the ratified crossover row). It is a schematic measurement at that
 loading: no pad, package, cable, termination, level shifter, interconnect or
 layout parasitic is modelled, mismatch was not simulated, and no receiver-delay
 limit is ratified, so nothing here is graded against one. Since #900, row 6-17
-carries a skew window ([DR-0017](../spec/decision-records/0017-single-ended-receiver-output-skew-window.md):
+carries a skew window ([DR-0018](../spec/decision-records/0018-single-ended-receiver-output-skew-window.md):
 each single-ended output within three `clk_144` cycles of `rxd`'s edge either
 way, ratified 2026-12-23 after these measurements); the bench's re-run,
 [`sim/receiver-edge-skew/records/20261224-025400-9115eb0.md`](../sim/receiver-edge-skew/records/20261224-025400-9115eb0.md),

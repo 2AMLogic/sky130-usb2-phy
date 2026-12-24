@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Callable
@@ -15,6 +16,7 @@ import pytest
 
 FLOW_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(FLOW_DIR))
+import check_records  # noqa: E402
 import run_flow  # noqa: E402
 import run_physical_utmi_top as rp  # noqa: E402
 
@@ -23,6 +25,13 @@ PINNED = rp.pinned_deck_hash()
 # What `klt place-and-route` echoes once it has built a tree for each declared domain.
 BOTH_ROOTS = [{"port": "clk_144", "period_ns": 6.944, "clocked_registers": 269},
               {"port": "clk_utmi", "period_ns": 33.333, "clocked_registers": 43}]
+# The DEF every STA session reads is hashed into the summary and the record
+# (decision record 0017: one DEF, six verdicts), so the mocked PAR output
+# has to be a file that exists.
+FAKE_DIR = Path(tempfile.mkdtemp(prefix="rp-fake-"))
+FAKE_DEF_PATH = FAKE_DIR / "a.def"
+FAKE_DEF_PATH.write_text("mocked a.def\n")
+FAKE_DEF = str(FAKE_DEF_PATH)
 
 
 def fake_runner(overrides=None, fail_at=None, calls=None, klt_cmds=None):
@@ -39,11 +48,14 @@ def fake_runner(overrides=None, fail_at=None, calls=None, klt_cmds=None):
         if stage in overrides:
             return overrides[stage]
         if stage == "place-and-route":
-            return {"def_path": "/x/a.def", "gds_path": {"path": "flow/build/a.gds", "scope": "repo"},
+            return {"def_path": FAKE_DEF, "gds_path": {"path": "flow/build/a.gds", "scope": "repo"},
                     "verilog_path": "/x/a.v", "clock_roots": BOTH_ROOTS}
         if stage == "sta":
+            # As the real envelope does: it hashes the DEF its request named.
+            read = Path(json.loads((cwd / args[1]).read_text())["def"])
             return {"worst_slack_ns": 0.5, "total_negative_slack_ns": 0.0,
-                    "worst_hold_slack_ns": 0.1, "total_negative_hold_slack_ns": 0.0}
+                    "worst_hold_slack_ns": 0.1, "total_negative_hold_slack_ns": 0.0,
+                    "provenance": {"input": {"content_hash": run_flow.sha256_file(read)}}}
         if stage == "extract":
             out = Path(json.loads((cwd / args[1]).read_text())["output"])
             out.parent.mkdir(parents=True, exist_ok=True)
@@ -235,7 +247,7 @@ def test_a_gating_sta_template_edited_during_place_and_route_does_not_reach_sta(
     assert s["stage_error"] is None and s["gate_findings"] == []
     saved = json.loads((work / "request-sta.json").read_text())
     assert saved["constraints"] == {"clocks": rp.CLOCK_DOMAINS, "clock_groups": rp.CLOCK_GROUPS}
-    assert saved == {**checked, "def": "/x/a.def", "pdk": {**checked["pdk"], "corner": "tt_025C_1v80"}}
+    assert saved == {**checked, "def": FAKE_DEF, "pdk": {**checked["pdk"], "corner": "tt_025C_1v80"}}
     assert reads() == [1] * len(CHECKED_STAGES)
     # The edit is one the gate refuses; the run simply never read it.
     problems = rp.static_gate_problems("tt_025C_1v80")
@@ -318,7 +330,7 @@ def test_happy_path_chains_and_retains(tmp_path):
     for name in ("request-sta.json", "request-sta-clk_144.json",
                  "request-sta-clk_utmi.json", "request-sta-cdc.json"):
         req = json.loads((work / name).read_text())
-        assert req["def"] == "/x/a.def" and req["pdk"]["corner"] == "tt_025C_1v80"
+        assert req["def"] == FAKE_DEF and req["pdk"]["corner"] == "tt_025C_1v80"
     assert calls[5] == ["extract", "invocation-extract.json"]
     extract_req = json.loads((work / "invocation-extract.json").read_text())
     assert extract_req == {
@@ -422,7 +434,7 @@ def test_negative_hold_is_its_own_gate_finding(tmp_path):
 
 
 def par_with_roots(roots) -> dict:
-    par = {"def_path": "/x/a.def", "gds_path": "/x/a.gds", "verilog_path": "/x/a.v"}
+    par = {"def_path": FAKE_DEF, "gds_path": "/x/a.gds", "verilog_path": "/x/a.v"}
     if roots is not ...:
         par["clock_roots"] = roots
     return {"place-and-route": par}
@@ -485,7 +497,7 @@ def test_stage_failure_keeps_partial_results(tmp_path):
 
 
 def test_missing_stage_output(tmp_path):
-    r = fake_runner({"place-and-route": {"def_path": "/x/a.def", "verilog_path": "/x/a.v"}})
+    r = fake_runner({"place-and-route": {"def_path": FAKE_DEF, "verilog_path": "/x/a.v"}})
     s = rp.run_corner("tt_025C_1v80", tmp_path / "w", {}, r)
     assert s["failed_stage"] == "place_and_route"
     assert "gds_path" in s["stage_error"]
@@ -855,7 +867,10 @@ def test_records_from_build_refuses_an_incomplete_or_foreign_run(tmp_path, monke
 # --------------------------------------------------------------------------
 # Publishing names the netlist place-and-route read, on both paths
 # --------------------------------------------------------------------------
-NOMINAL = "tt_025C_1v80"
+# The one mocked corner a publication run mints: the layout-of-record corner,
+# whose build `write_records` commits and whose ERC it takes (decision record
+# 0017). The synthesis record it must pin still resolves at the nominal corner.
+RECORD_CORNER = rp.LAYOUT_OF_RECORD_CORNER
 CLEAN_ERC = {
     "status": "violations", "erc_status": "clean", "erc_finding_count": 0,
     "nets": [{"name": "VPWR", "matched_islands": 1}, {"name": "VGND", "matched_islands": 1}],
@@ -863,8 +878,8 @@ CLEAN_ERC = {
                      "skipped": [], "inapplicable": []},
     "gates": [{"gate_id": "g", "net": "n", "antenna_verdict": "pass_partial"}],
 }
-PUBLISH = ["--corners", NOMINAL, "--subset-justification", "one mocked corner"]
-SYNTHESIS_RECORD = f"20261217-000000-abcdef0-{NOMINAL}"
+PUBLISH = ["--corners", RECORD_CORNER, "--subset-justification", "one mocked corner"]
+SYNTHESIS_RECORD = f"20261217-000000-abcdef0-{rp.NOMINAL_CORNER}"
 
 
 def sandbox(monkeypatch, tmp_path, runner, erc) -> Path:
@@ -895,7 +910,7 @@ def sandbox(monkeypatch, tmp_path, runner, erc) -> Path:
 def publish(from_build: bool) -> int:
     """`rp.main`'s exit code down either publication path."""
     if from_build:
-        assert rp.run_corner(NOMINAL, rp.BUILD_ROOT / NOMINAL, {})["stage_error"] is None
+        assert rp.run_corner(RECORD_CORNER, rp.BUILD_ROOT / RECORD_CORNER, {})["stage_error"] is None
     return rp.main(PUBLISH + (["--records-from-build"] if from_build else []))
 
 
@@ -920,11 +935,11 @@ def test_publishing_refuses_a_netlist_par_did_not_read_before_writing_evidence(
     source = sandbox(monkeypatch, tmp_path, regenerating_runner([], tmp_path), refuse_erc)
     assert publish(from_build) == 2
     err = capsys.readouterr().err
-    assert NOMINAL in err and "re-run" in err
+    assert RECORD_CORNER in err and "re-run" in err
     assert ("not this tree" if from_build else "is not the netlist place-and-route read for") in err
     assert not rp.RECORDS_DIR.exists() and not rp.ARTIFACTS_DIR.exists()
     assert not (rp.LAYOUT_DIR / "usb_utmi_top.gds").exists() and not rp.ERC_REPORT.exists()
-    saved = json.loads((rp.BUILD_ROOT / NOMINAL / "summary.json").read_text())["input_netlist_sha256"]
+    saved = json.loads((rp.BUILD_ROOT / RECORD_CORNER / "summary.json").read_text())["input_netlist_sha256"]
     assert saved != run_flow.sha256_file(source)
 
 
@@ -949,7 +964,7 @@ def test_publishing_requires_a_matching_standing_synthesis_pin(
     )
     assert not rp.ARTIFACTS_DIR.exists()
     assert list(rp.LAYOUT_DIR.iterdir()) == []
-    assert not (rp.BUILD_ROOT / NOMINAL / rp.REPORT_NAMES["erc"]).exists()
+    assert not (rp.BUILD_ROOT / RECORD_CORNER / rp.REPORT_NAMES["erc"]).exists()
 
 
 @pytest.mark.parametrize("from_build", [False, True], ids=["immediate", "records-from-build"])
@@ -971,7 +986,7 @@ def test_record_netlist_fields_are_the_digest_the_summary_verified(
     if move_source:
         assert not source.exists()
         moved.rename(source)
-    summary = json.loads((rp.BUILD_ROOT / NOMINAL / "summary.json").read_text())
+    summary = json.loads((rp.BUILD_ROOT / RECORD_CORNER / "summary.json").read_text())
     (record,) = (p for p in rp.RECORDS_DIR.glob("*.md") if p.stem != SYNTHESIS_RECORD)
     meta = rp.read_record_meta(record)
     assert summary["input_netlist_sha256"] == digest
@@ -1043,7 +1058,7 @@ def test_publishing_refuses_a_nominal_summary_that_names_no_gds_source(
     assert old.read_text() == "an older layout, from a run no summary names\n"
     assert [p.name for p in rp.RECORDS_DIR.glob("*")] == [f"{SYNTHESIS_RECORD}.md"]
     assert not rp.ARTIFACTS_DIR.exists() and not rp.ERC_REPORT.exists()
-    assert not (rp.BUILD_ROOT / NOMINAL / rp.REPORT_NAMES["erc"]).exists()
+    assert not (rp.BUILD_ROOT / RECORD_CORNER / rp.REPORT_NAMES["erc"]).exists()
 
 
 # --------------------------------------------------------------------------
@@ -1088,8 +1103,8 @@ def test_record_quotes_the_archived_sta_request_not_a_template_edited_since(
 def test_invalid_saved_sta_request_in_later_corner_preserves_evidence(tmp_path, monkeypatch, capsys, contents):
     sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), lambda env: CLEAN_ERC)
     write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST)})
-    other = next(c for c in CORNERS if c != NOMINAL)
-    args = ["--corners", f"{NOMINAL},{other}", "--subset-justification", "mocked corners"]
+    other = next(c for c in CORNERS if c != RECORD_CORNER)
+    args = ["--corners", f"{RECORD_CORNER},{other}", "--subset-justification", "mocked corners"]
     assert rp.main(args + ["--no-record"]) == 0
     request = rp.BUILD_ROOT / other / rp.REQUEST_NAMES["sta"]
     request.write_bytes(contents)
@@ -1111,7 +1126,7 @@ def test_record_archives_the_sta_bytes_checked_before_erc(tmp_path, monkeypatch,
 
     def replace_during_erc(env):
         nonlocal original
-        source = rp.BUILD_ROOT / NOMINAL / name
+        source = rp.BUILD_ROOT / RECORD_CORNER / name
         original = source.read_bytes()
         source.write_bytes(b'{"constraints": {}}')
         return CLEAN_ERC
@@ -1121,7 +1136,7 @@ def test_record_archives_the_sta_bytes_checked_before_erc(tmp_path, monkeypatch,
     args = PUBLISH
     if from_build:
         assert rp.main(args + ["--no-record"]) == 0
-        source = rp.BUILD_ROOT / NOMINAL / name
+        source = rp.BUILD_ROOT / RECORD_CORNER / name
         source.write_bytes(source.read_bytes() + b"\r\n")
         args = args + ["--records-from-build"]
     assert rp.main(args) == 0
@@ -1135,7 +1150,7 @@ def test_a_record_with_no_archived_sta_request_quotes_no_constraints(tmp_path, m
     sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), lambda env: CLEAN_ERC)
     write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST).removeprefix("sha256:")})
     assert rp.main(PUBLISH + ["--no-record"]) == 0
-    (rp.BUILD_ROOT / NOMINAL / rp.REQUEST_NAMES["sta"]).unlink()
+    (rp.BUILD_ROOT / RECORD_CORNER / rp.REQUEST_NAMES["sta"]).unlink()
     assert rp.main(PUBLISH + ["--records-from-build"]) == 0
     meta, artifacts = published_record()
     assert not (artifacts / rp.REQUEST_NAMES["sta"]).exists()
@@ -1154,7 +1169,7 @@ OVERRIDE = "klayout-tools==0.5.0+local"
                          ids=["new-runner", "runnerless"])
 def test_publishing_archives_the_validated_drc_invocation(tmp_path, monkeypatch, from_build, replacement):
     name = rp.REQUEST_NAMES["drc"]
-    source = tmp_path / "build" / NOMINAL / name
+    source = tmp_path / "build" / RECORD_CORNER / name
     original = b""
 
     def erc(env):
@@ -1185,7 +1200,7 @@ def test_invalid_drc_invocation_in_later_corner_stops_publication(tmp_path, monk
     sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)),
             lambda env: pytest.fail("ERC ran with an invalid DRC invocation"))
     write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST)})
-    other = next(c for c in CORNERS if c != NOMINAL)
+    other = next(c for c in CORNERS if c != RECORD_CORNER)
     run = rp.run_corner
 
     def run_with_invalid_invocation(corner, work, env, **kwargs):
@@ -1195,7 +1210,7 @@ def test_invalid_drc_invocation_in_later_corner_stops_publication(tmp_path, monk
         return summary
 
     monkeypatch.setattr(rp, "run_corner", run_with_invalid_invocation)
-    assert rp.main(["--corners", f"{NOMINAL},{other}", "--subset-justification", "mocked corners"]) == 2
+    assert rp.main(["--corners", f"{RECORD_CORNER},{other}", "--subset-justification", "mocked corners"]) == 2
     assert not list(rp.LAYOUT_DIR.iterdir())
     assert not rp.ARTIFACTS_DIR.exists()
     assert list(rp.RECORDS_DIR.iterdir()) == [rp.RECORDS_DIR / f"{SYNTHESIS_RECORD}.md"]
@@ -1283,3 +1298,158 @@ def test_whitespace_only_runner_requires_a_rerun(tmp_path, monkeypatch):
     assert rp.summaries_from_build(["tt_025C_1v80"]) is None
     with pytest.raises(run_flow.StageError):
         rp.read_drc_invocation(work)
+
+
+# --------------------------------------------------------------------------
+# One DEF, six verdicts (decision record 0017, issue #902)
+# --------------------------------------------------------------------------
+def test_two_corners_two_jobs():
+    """The nominal corner is the synthesis corner; the layout of record is another build."""
+    assert rp.NOMINAL_CORNER == "tt_025C_1v80"
+    assert rp.LAYOUT_OF_RECORD_CORNER == "ss_n40C_1v60"
+    assert (rp.LAYOUT_DIR / "usb_utmi_top.def") == rp.COMMITTED_DEF
+
+
+def test_the_layout_of_record_corner_runs_first():
+    order = rp.run_order(["tt_025C_1v80", "ff_100C_1v95", "ss_n40C_1v60", "ss_100C_1v60"])
+    assert order == ["ss_n40C_1v60", "tt_025C_1v80", "ff_100C_1v95", "ss_100C_1v60"]
+    assert rp.run_order([rp.LAYOUT_OF_RECORD_CORNER]) == [rp.LAYOUT_OF_RECORD_CORNER]
+
+
+def test_every_sta_session_reads_the_staged_layout_of_record_def(tmp_path):
+    """A corner that is not the layout of record times a verified copy of the layout of record."""
+    source = tmp_path / "lor" / "usb_utmi_top.def"
+    source.parent.mkdir()
+    source.write_text("VERSION 5.8 ;\n")
+    calls = []
+    work = tmp_path / "w"
+    s = rp.run_corner("tt_025C_1v80", work, {}, fake_runner(calls=calls), timed_def=source)
+    assert s["stage_error"] is None and s["gate_findings"] == []
+    staged = work / rp.TIMED_DEF_DIR / "usb_utmi_top.def"
+    assert staged.read_bytes() == source.read_bytes()
+    for name in ("request-sta.json", "request-sta-clk_144.json", "request-sta-clk_utmi.json",
+                 "request-sta-cdc.json"):
+        assert json.loads((work / name).read_text())["def"] == str(staged)
+    # The rebuild's own DEF still feeds nothing the timing verdict reads.
+    assert s["paths"]["def"] == FAKE_DEF
+    assert s["timed_def"] == {
+        "path": run_flow.rel_to_repo(staged), "sha256": run_flow.sha256_file(source),
+        "source": "the ss_n40C_1v60 corner's build of this run", "layout_of_record": False,
+    }
+
+
+def test_the_layout_of_record_corner_times_its_own_build(tmp_path):
+    calls = []
+    work = tmp_path / "w"
+    s = rp.run_corner(rp.LAYOUT_OF_RECORD_CORNER, work, {}, fake_runner(calls=calls))
+    assert s["stage_error"] is None
+    assert s["timed_def"]["sha256"] == run_flow.sha256_file(Path(FAKE_DEF))
+    assert s["timed_def"]["layout_of_record"] is True
+    assert json.loads((work / "request-sta.json").read_text())["def"] == FAKE_DEF
+    assert not (work / rp.TIMED_DEF_DIR).exists()
+
+
+def test_a_missing_layout_of_record_def_fails_before_any_stage_runs(tmp_path):
+    calls = []
+    work = tmp_path / "w"
+    s = rp.run_corner("tt_025C_1v80", work, {}, fake_runner(calls=calls),
+                      timed_def=tmp_path / "nowhere.def")
+    assert s["failed_stage"] == "timed_def" and "run the ss_n40C_1v60 corner first" in s["stage_error"]
+    assert calls == [] and all(v == "not_run" for v in s["stage_status"].values())
+    assert s["timed_def"]["sha256"] is None
+
+
+def test_the_committed_def_is_the_source_when_the_layout_of_record_corner_is_not_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(rp, "COMMITTED_DEF", tmp_path / "layout" / "usb_utmi_top.def")
+    assert rp.timed_def_for(rp.LAYOUT_OF_RECORD_CORNER, [rp.LAYOUT_OF_RECORD_CORNER, "tt_025C_1v80"]) is None
+    assert rp.timed_def_for("tt_025C_1v80", ["tt_025C_1v80"]) == rp.COMMITTED_DEF
+    monkeypatch.setattr(rp, "BUILD_ROOT", tmp_path / "build")
+    with pytest.raises(run_flow.StageError, match="no routed DEF from the ss_n40C_1v60 corner"):
+        rp.timed_def_for("tt_025C_1v80", [rp.LAYOUT_OF_RECORD_CORNER, "tt_025C_1v80"])
+
+
+def summaries(tmp_path: Path, digests: dict[str, str | None]) -> list[dict]:
+    (tmp_path / "lor").mkdir(exist_ok=True)
+    (tmp_path / "lor" / "usb_utmi_top.def").write_text("def\n")
+    return [
+        {"corner": corner, "timed_def": {"sha256": digest},
+         "paths": {"def": str(tmp_path / "lor" / "usb_utmi_top.def")} if corner == rp.LAYOUT_OF_RECORD_CORNER else "/x/a.def"}
+        for corner, digest in digests.items()
+    ]
+
+
+def test_publishing_refuses_a_run_whose_corners_timed_different_defs(tmp_path):
+    summaries(tmp_path, {})
+    digest = run_flow.sha256_file(tmp_path / "lor" / "usb_utmi_top.def")
+    good = summaries(tmp_path, {"ss_n40C_1v60": digest, "tt_025C_1v80": digest, "ff_100C_1v95": digest})
+    assert rp.timed_def_agreement(good, good[0]) is None
+    bad = summaries(tmp_path, {"ss_n40C_1v60": digest, "tt_025C_1v80": digest, "ff_100C_1v95": "sha256:other"})
+    problem = rp.timed_def_agreement(bad, bad[0])
+    assert problem and problem.startswith("ff_100C_1v95 timed a DEF other than the layout of record")
+
+
+def test_publishing_without_the_layout_of_record_corner_binds_to_the_committed_def(tmp_path, monkeypatch):
+    """A run that leaves that corner out times layout/usb_utmi_top.def, and the standing record must still cite it."""
+    committed = tmp_path / "layout" / "usb_utmi_top.def"
+    committed.parent.mkdir()
+    committed.write_text("def\n")
+    monkeypatch.setattr(rp, "COMMITTED_DEF", committed)
+    monkeypatch.setattr(rp, "RECORDS_DIR", tmp_path / "records")
+    digest = run_flow.sha256_file(committed)
+    others = summaries(tmp_path, {"tt_025C_1v80": digest, "ff_100C_1v95": digest})
+    assert "cites None" in rp.timed_def_agreement(others, None)
+    rp.RECORDS_DIR.mkdir()
+    (rp.RECORDS_DIR / "20990101-000000-abcdef0-ss_n40C_1v60.md").write_text(
+        "<!-- record-meta\n" + json.dumps({"record_kind": "physical", "provenance": {"artifacts": [
+            {"path": run_flow.rel_to_repo(committed), "content_hash": digest}]}}) + "\n-->\n"
+    )
+    assert rp.timed_def_agreement(others, None) is None
+    committed.write_text("a new def\n")
+    problem = rp.timed_def_agreement(others, None)
+    assert problem and "run the ss_n40C_1v60 corner first" in problem
+    assert not committed.is_file() or rp.COMMITTED_DEF == committed
+    (tmp_path / "layout" / "usb_utmi_top.def").unlink()
+    assert "is not committed" in rp.timed_def_agreement(others, None)
+
+
+def test_a_run_mints_six_verdicts_on_one_def_and_one_record_carrying_the_stream(
+        tmp_path, monkeypatch, capsys):
+    """Decision record 0017: every corner's record times one DEF; only the layout of record's carries the stream."""
+    par_dir = tmp_path / "par"
+    par_dir.mkdir()
+    for name in ("a.gds", "a.v"):
+        (par_dir / name).write_text(f"mocked {name}\n")
+    par = {"def_path": FAKE_DEF, "gds_path": str(par_dir / "a.gds"), "verilog_path": str(par_dir / "a.v"),
+           "clock_roots": BOTH_ROOTS}
+    source = sandbox(monkeypatch, tmp_path, fake_runner({"place-and-route": par}), lambda env: dict(CLEAN_ERC))
+    write_synthesis_record({"sha256": run_flow.sha256_file(source)})
+    other = "tt_025C_1v80"
+    code = rp.main(["--corners", f"{other},{RECORD_CORNER}", "--subset-justification", "mocked corners"])
+    assert code == 0, capsys.readouterr().err
+    metas = {m["corner"]: m for m in (
+        rp.read_record_meta(p) for p in sorted(rp.RECORDS_DIR.glob("*.md")))
+        if m.get("record_kind") == rp.RECORD_KIND_PHYSICAL}
+    assert set(metas) == {RECORD_CORNER, other}
+    committed = run_flow.sha256_file(rp.LAYOUT_DIR / "usb_utmi_top.def")
+    for corner, meta in metas.items():
+        assert meta["timing"]["timed_def"]["sha256"] == committed
+        assert meta["timing"]["timed_def"]["path"] == "layout/usb_utmi_top.def"
+        assert meta["stages"]["sta"]["input_content_hash"] == committed
+        assert meta["design"]["layout_of_record"]["corner"] == RECORD_CORNER
+    of_record, other_meta = metas[RECORD_CORNER], metas[other]
+    assert of_record["stages"]["erc"]["ran"] is True
+    assert of_record["timing"]["timed_def"]["layout_of_record"] is True
+    assert other_meta["timing"]["timed_def"]["layout_of_record"] is False
+    cited = {a["path"] for a in of_record["provenance"]["artifacts"]}
+    assert set(check_records.PHYSICAL_LAYOUT_COPIES) <= cited
+    assert of_record["stages"]["erc"]["report"] in cited
+    assert (rp.LAYOUT_DIR / "usb_utmi_top.def").read_bytes() == Path(FAKE_DEF).read_bytes()
+    assert "layout of record" in of_record["stages"]["place_and_route"]["role"]
+    assert other_meta["stages"]["erc"]["ran"] is False
+    assert other_meta["stages"]["erc"]["reason"].strip()
+    assert not [a for a in other_meta["provenance"]["artifacts"] if a["path"].startswith("layout/")]
+    assert "tool-load exercise" in other_meta["stages"]["place_and_route"]["role"]
+    assert "not a verdict of record" in other_meta["stages"]["lvs"]["subject"]
+    # The synthesis record the physical records pin still resolves at the nominal corner.
+    assert of_record["design"]["netlist"]["synthesis_record"] == SYNTHESIS_RECORD
+    assert rp.NOMINAL_CORNER in SYNTHESIS_RECORD and rp.NOMINAL_CORNER != RECORD_CORNER

@@ -946,7 +946,7 @@ crossing within 1 ps, so a chattering output or one whose first crossing runs th
 wrong way fails the corner and is named; a crossing the simulator cannot find is a
 missing measurement and fails the corner. Since #900 the bench states row 6-17,
 the single-ended receiver output interface to the UTMI layer, as its claim and
-grades it: DR-0017 (ratified 2026-12-23, for that row alone) requires each
+grades it: DR-0018 (ratified 2026-12-23, for that row alone) requires each
 single-ended output to switch within 3 `clk_144` cycles of RXD's edge, on either
 side, so each of the 24 `off_dp_*` / `off_dm_*` carries a tb.json check of
 +/-20.833 ns (3 / 144 MHz = 20.8333 ns, rounded down) and maps to the row in
