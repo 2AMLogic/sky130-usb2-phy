@@ -269,6 +269,39 @@ post-layout regression passes 38/38 with the SDF annotated, and the full suite
 passes 38/40 with the two declared white-box tests failing. No request,
 constraint or check changed, and item 5 (digital) stays uncited.
 
+### 1.6 Real-top records re-minted for the sampler's start-of-packet fix (#1000)
+
+`rtl/usb_bit_sync.v` dropped the bit strobe that coincided with a
+transition's detection, so the synthesized netlist moved: 924 to 931 cells at
+the same 312 flip-flops, 11912.68 to 11947.71 µm² (+0.29 %). A changed netlist
+is a new layout, never a re-pin. The eight standing records were re-minted at
+`0ccc780`, which carries the fix and the tests that found it:
+
+| Experiment | Superseded | New | Scope |
+|---|---|---|---|
+| `utmi-top` synthesis-only | `20261222-081112-7ceb48f-tt_025C_1v80` | `20261224-103031-0ccc780-tt_025C_1v80` | two byte-identical syntheses; RTL suite 40/40; gate-level 39/40, the standing white-box failure |
+| `utmi-top` physical (6 corners) | `20261224-025257-135e3fd-<corner>` | `20261224-105930-0ccc780-<corner>` | P&R, extract, LVS and DRC on each corner's own rebuild; four STA sessions on the committed DEF at every corner; ERC at `ss_n40C_1v60` |
+| `utmi-top` post-layout | `20261224-030551-135e3fd-tt_025C_1v80` | `20261224-110814-0ccc780-tt_025C_1v80` | parasitics, SDF, annotated FV (38/38 pass) |
+
+**What moved.** The committed stream is the `ss_n40C_1v60` build's: GDS
+`sha256:01167c85…` (was `58158c8a…`) and routed DEF `sha256:452a4b4a…` (was
+`9e8b2654…`). On that DEF all six corners pass with the figures the superseded
+records read, to the fourth decimal: setup WNS +1.296 to +5.348 ns and hold
+WNS +0.103 to +0.191 ns, no TNS -- the worst setup path, a register-to-register
+path in the framer, and the worst hold path, a removal check in the CDC, are
+the paths the superseded records name (the framer's instances are renumbered
+with the netlist) at the same delays. The `ss_n40C_1v60` corner's own rebuild grew with the seven cells:
+core area 29480.8 to 29559.6 µm², die 31178.7 to 31267.1 µm², utilization
+44.50 to 44.30 %, wirelength 23906 to 24213 µm, its route-stage worst slack
+0.316 to 0.322 ns. Both clock trees stand as before (269 registers on
+`clk_144`, 43 on `clk_utmi`). On the new stream LVS matches with power match,
+DRC is clean (0 violations, the pinned deck) and the ERC supply read is clean
+(0 findings). The recorded generator was re-run once more for the item 2
+attestation and reproduced the four committed files byte for byte. The
+post-layout regression passes 38/38 with the SDF annotated, and the full suite
+passes 38/40 with the two declared white-box tests failing. No request,
+constraint or check changed, and item 5 (digital) stays uncited.
+
 ## 2. `spec/usb2-phy.md` §6 — per-row evidence index
 
 Rows are cited by the handle in the `Row` column of §6's table, written

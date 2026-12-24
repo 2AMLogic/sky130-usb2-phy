@@ -91,7 +91,7 @@
       "members": [
         {
           "path": "verification/test_usb_bit_sync.py",
-          "sha256": "sha256:666f0a6cf6854ed6b42b1bb7efe5df7c6305ad9b27ca39fca2d785dfd35da4f4",
+          "sha256": "sha256:7077e82dbdc47242e672caecad08be7376f6e898732f54e940efe5b984cf2776",
           "role": "testbench"
         },
         {
@@ -110,7 +110,7 @@
       "members": [
         {
           "path": "verification/test_usb_bit_sync.py",
-          "sha256": "sha256:666f0a6cf6854ed6b42b1bb7efe5df7c6305ad9b27ca39fca2d785dfd35da4f4",
+          "sha256": "sha256:7077e82dbdc47242e672caecad08be7376f6e898732f54e940efe5b984cf2776",
           "role": "testbench"
         },
         {
@@ -129,12 +129,31 @@
       "members": [
         {
           "path": "verification/test_usb_rx.py",
-          "sha256": "sha256:5ea9a45ea87d3bd1a274412915d3828f26fe58525758b6295b5860e5ebd3d004",
+          "sha256": "sha256:ac039a97e0ec356a31ca49475eb24ca9eade95dd4739a17eaf4c3f8c3efb9a44",
           "role": "testbench"
         },
         {
           "path": "verification/request-usb-rx.json",
           "sha256": "sha256:0c472b737fccdad0c419f78923c44c6425f46ae8092394ee314dfd0a0a8d84c7",
+          "role": "klt functional-verification request"
+        }
+      ]
+    },
+    {
+      "id": "test_usb_rx_4x",
+      "partition": "digital",
+      "engine": "cocotb + Icarus",
+      "cold_start": "klt functional-verification verification/request-usb-rx-4x.json --format json",
+      "cold_start_doc": "verification/README.md",
+      "members": [
+        {
+          "path": "verification/test_usb_rx.py",
+          "sha256": "sha256:ac039a97e0ec356a31ca49475eb24ca9eade95dd4739a17eaf4c3f8c3efb9a44",
+          "role": "testbench"
+        },
+        {
+          "path": "verification/request-usb-rx-4x.json",
+          "sha256": "sha256:f1cb5f190d4c12f9189344627ba58de15d23b35c67a4087a5522f81e257f48cd",
           "role": "klt functional-verification request"
         }
       ]
