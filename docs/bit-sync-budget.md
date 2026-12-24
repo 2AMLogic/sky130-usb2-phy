@@ -328,7 +328,13 @@ the first edge after `a`; `edge_detect` resets the phase counter two edges
 later; the sample is the level the first stage takes at phase
 `CENTER_PHASE = 6`, which is 6 or 7 edges after `a`; the strobe that
 presents it is two edges later still. One cycle of `a`'s placement is
-quantization and cannot be removed.
+quantization and cannot be removed. A strobe due in the very cycle
+`edge_detect` is high is not presented (#1000): in idle the counter
+free-runs, and that strobe would take the new level at the start of its
+cell, the cell the re-anchored counter samples again six edges later. The
+first strobe after a transition is therefore always the re-anchored one,
+and the start of a packet is received at every phase the counter can hold
+(`test_packet_start_at_every_sampler_phase`, 96 gaps across one bit time).
 
 **Three necessary conditions on every sampled cell**, with the next
 transition `a'` and the previous one `a"`. (ii) and (iii) are the bounds at

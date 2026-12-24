@@ -73,6 +73,11 @@
 // line at `CENTER_PHASE` cycles after the last transition -- nominally
 // the centre of the bit cell (CENTER_PHASE=6 of a 12-cycle bit period).
 // `bit_is_jk` is sampled in the same cycle, from the single-ended pair.
+// In idle the counter free-runs and still strobes, at whatever phase the
+// last transition left it in; a strobe due in the very cycle a transition
+// is detected is dropped, because it would take the new level at the start
+// of its cell and the re-anchored counter would sample that cell again at
+// its centre (issue #1000). The next strobe is the re-anchored one.
 //
 // Worst-case drift budget: bit stuffing (`rtl/usb_bit_destuffer.v`)
 // guarantees a transition at least every **seven** bit times (six
@@ -112,7 +117,12 @@
 //     at R_(R0 + 4j + 4).
 //   * Every transition re-anchors the schedule and drops a capture still in
 //     flight, so the new cell is never reported twice or off its own
-//     schedule. The schedule stops after seven captures (bit stuffing).
+//     schedule. A capture still in flight whose cycle is the one the
+//     transition is detected in is reported when it took the level before
+//     the transition and dropped when it already holds the new one, which
+//     happens when the transition falls in the first half of the cycle
+//     before R0 (issue #1000). The schedule stops after seven captures
+//     (bit stuffing).
 //   * bit_level / bit_is_jk keep the default path's encoding, so {dp, dm}
 //     at a strobe is {bit_level, bit_level ^ bit_is_jk}; dp_sync / dm_sync
 //     remain the rising-edge synchronizer's continuously updated output.
@@ -259,15 +269,33 @@ module usb_bit_sync #(
         end
     end
 
-    wire is_center = (phase == CENTER_PHASE[PHASE_W-1:0]);
+    // A centre sample that coincides with a transition is not a sample
+    // (issue #1000). In the cycle edge_detect is high the synchronized line
+    // already carries the new level, so this strobe would report the first
+    // cell after the transition at its start, and the counter the same
+    // transition re-anchors reports that cell again CENTER_PHASE cycles
+    // later at its centre: the first SYNC bit sampled twice, decoded as a
+    // transition and then as no transition, so SYNC never matches and the
+    // packet is lost without RxActive or RxError. Dropping the strobe loses
+    // no cell: the re-anchored counter samples the new one at its centre,
+    // and the level before the transition is the idle J, which is no
+    // packet's cell.
+    //
+    // The two coincide only after an idle. Within a packet the counter was
+    // anchored by a transition at most seven bit times ago, so when the
+    // next one arrives it reads OVERSAMPLE_RATIO - 1, 0 or 1, never
+    // CENTER_PHASE; the idle J a dropped strobe would have taken decodes
+    // as a run of '1's the framer's SYNC match ignores either way.
+    wire is_center = (phase == CENTER_PHASE[PHASE_W-1:0]) && !edge_detect;
 
     // ---- opt-in 4x mode: falling-edge capture schedule ----
     // fe_sel is high for the cycle whose falling edge loads the capture
-    // register; fe_cap_dp / fe_cap_dm are that register's outputs and
-    // fe_cap_jk the J/K qualification of the captured cell. All four are
-    // undriven in the default mode, where the constant selects below take
-    // the rising-edge centre sample and nothing reads them.
-    wire fe_sel, fe_cap_dp, fe_cap_dm, fe_cap_jk;
+    // register; fe_cap_dp / fe_cap_dm are that register's outputs, fe_cap_jk
+    // the J/K qualification of the captured cell and fe_strobe the strobe
+    // that reports it. All five are undriven in the default mode, where the
+    // constant selects below take the rising-edge centre sample and nothing
+    // reads them.
+    wire fe_sel, fe_cap_dp, fe_cap_dm, fe_cap_jk, fe_strobe;
 
     generate
         if (FALLING_EDGE_CAPTURE != 0) begin : g_falling_edge_capture
@@ -292,17 +320,23 @@ module usb_bit_sync #(
                 end
             end
 
-            reg cap_dp, cap_dm;
+            reg cap_dp, cap_dm, cap_is_new;
 
             // Loaded from the synchronizer output, which at F_(R0+4j+3) is
-            // the recovery line's level taken at F_(R0+4j+1).
+            // the recovery line's level taken at F_(R0+4j+1). cap_is_new
+            // says whether the level being loaded is the one the rising-edge
+            // synchronizer holds during this cycle, the cycle edge_detect
+            // may be high in; fe_strobe below reads it only then.
             always @(negedge clk_144 or negedge rst_144_n) begin
                 if (!rst_144_n) begin
-                    cap_dp <= 1'b1;
-                    cap_dm <= 1'b0;
+                    cap_dp     <= 1'b1;
+                    cap_dm     <= 1'b0;
+                    cap_is_new <= 1'b0;
                 end else if (fe_sel) begin
-                    cap_dp <= (RECOVER_FROM_RXD != 0) ? fe_rxd_sync : dp_f2;
-                    cap_dm <= dm_f2;
+                    cap_dp     <= (RECOVER_FROM_RXD != 0) ? fe_rxd_sync : dp_f2;
+                    cap_dm     <= dm_f2;
+                    cap_is_new <= ((RECOVER_FROM_RXD != 0) ? fe_rxd_sync : dp_f2)
+                                 == ((RECOVER_FROM_RXD != 0) ? rxd_sync  : dp_sync);
                 end
             end
 
@@ -359,6 +393,16 @@ module usb_bit_sync #(
                 end
             end
 
+            // The strobe that reports a capture. One is in flight when a
+            // transition is detected -- sel high in the cycle edge_detect
+            // is, so that cycle's falling edge loads the register -- and it
+            // took the level of two falling edges earlier, which is the new
+            // cell's whenever the transition came before that edge.
+            // Reported beside the re-anchored schedule's first capture it
+            // samples the first cell after the transition twice (issue
+            // #1000), so it is dropped when it holds the new level and
+            // reported when it holds the old cell's.
+            assign fe_strobe = sel && !(edge_detect && cap_is_new);
             assign fe_sel = sel;
         end
     endgenerate
@@ -376,7 +420,7 @@ module usb_bit_sync #(
             bit_level  <= 1'b1;
             bit_is_jk  <= 1'b1;
         end else begin
-            bit_strobe <= (FALLING_EDGE_CAPTURE != 0) ? fe_sel    : is_center;
+            bit_strobe <= (FALLING_EDGE_CAPTURE != 0) ? fe_strobe : is_center;
             bit_level  <= (FALLING_EDGE_CAPTURE != 0) ? fe_cap_dp
                           : ((RECOVER_FROM_RXD != 0)   ? rxd_sync  : dp_sync);
             bit_is_jk  <= (FALLING_EDGE_CAPTURE != 0) ? fe_cap_jk : (dp_sync ^ dm_sync);

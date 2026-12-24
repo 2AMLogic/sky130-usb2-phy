@@ -1,5 +1,5 @@
 {
-  "_comment": "The FS receive path on the 4x falling-edge capture schedule of rtl/usb_bit_sync.v (issue #841) at 48 MHz, four cycles per bit: FALLING_EDGE_CAPTURE selects the schedule and EOP_SE0_MIN_CYCLES = 3 and EOP_SE0_QUIET_MIN_CYCLES = 2 are the EOP's SE0 thresholds there (issue #999), where 14 ns is at most one cycle and 82 ns at least three. The reset and suspend detectors keep their 2.5 us and 3 ms at this clock. The 144 MHz 12x path is request-usb-rx.json.",
+  "_comment": "The 4x falling-edge capture schedule of rtl/usb_bit_sync.v (FALLING_EDGE_CAPTURE = 1, issue #841) built through the receive path, which passes the parameter through, so the packet-start phase sweep of test_usb_rx.py (issue #1000) covers that schedule as it does the default 144 MHz one: the bench runs this one test on a 48 MHz clk_144, four cycles per 12 Mb/s bit. The default 12x path runs through request-usb-rx.json.",
   "schema": "klt.functional_verification.request/1",
   "engine": "icarus",
   "sources": [
@@ -13,15 +13,11 @@
   ],
   "hdl_toplevel": "usb_rx_path",
   "testbench": {
-    "module": "test_usb_rx_4x",
-    "testcase": null
+    "module": "test_usb_rx",
+    "testcase": "test_packet_start_at_every_sampler_phase"
   },
   "parameters": {
-    "FALLING_EDGE_CAPTURE": 1,
-    "EOP_SE0_MIN_CYCLES": 3,
-    "EOP_SE0_QUIET_MIN_CYCLES": 2,
-    "RESET_DETECT_CYCLES": 120,
-    "SUSPEND_DETECT_CYCLES": 144000
+    "FALLING_EDGE_CAPTURE": 1
   },
   "options": {
     "coverage": false,

@@ -1,6 +1,6 @@
 """The FS receive path on the 4x falling-edge capture schedule (issue #841)
 at 48 MHz, `rtl/usb_rx_path.v` built with `FALLING_EDGE_CAPTURE = 1` and
-`EOP_SE0_MIN_CYCLES = 3` (`verification/request-usb-rx-4x.json`).
+`EOP_SE0_MIN_CYCLES = 3` (`verification/request-usb-rx-eop-4x.json`).
 
 Four cycles carry a bit, so of the two SE0 widths USB 2.0 fixes a 14 ns
 both-low at a transition (TFST) is at most one clk_144 cycle and the 82 ns

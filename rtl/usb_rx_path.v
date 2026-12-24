@@ -48,7 +48,9 @@ module usb_rx_path #(
     // schedule for a reference clock four cycles per bit (issue #841; 48 MHz
     // for 12 Mb/s, so clk_144 is 48 MHz and the cycle-count parameters above
     // are four times their 144 MHz durations). 0, the default and the
-    // assembled configuration: 12x at 144 MHz.
+    // assembled configuration: 12x at 144 MHz. Testbenches build the 4x
+    // path through the receive path to sweep it like the default
+    // (verification/request-usb-rx-4x.json, request-usb-rx-eop-4x.json).
     parameter integer FALLING_EDGE_CAPTURE  = 0,
     // Passed to usb_bit_sync.v. 1, the default and the assembled
     // configuration: recover from `rxd` (spec/decision-records/0015). 0:
@@ -95,8 +97,8 @@ module usb_rx_path #(
     wire rxd_edge;
 
     usb_bit_sync #(
-        .FALLING_EDGE_CAPTURE(FALLING_EDGE_CAPTURE),
-        .RECOVER_FROM_RXD (RECOVER_FROM_RXD)
+        .RECOVER_FROM_RXD     (RECOVER_FROM_RXD),
+        .FALLING_EDGE_CAPTURE (FALLING_EDGE_CAPTURE)
     ) u_bit_sync (
         .clk_144    (clk_144),
         .rst_144_n  (rst_144_n),
