@@ -1,0 +1,1441 @@
+{
+  "clock_roots": [
+    {
+      "port": "clk_144",
+      "period_ns": 6.944,
+      "clocked_registers": 280
+    },
+    {
+      "port": "clk_utmi",
+      "period_ns": 33.333,
+      "clocked_registers": 43
+    }
+  ],
+  "schema_version": 1,
+  "engine": "openroad",
+  "engine_version": "26Q3-1510-g6cb3f2b704",
+  "engine_logs": [
+    {
+      "invocation_id": "bc4417cddb82467285d6a052c05805c1",
+      "script_name": "pnr_usb_utmi_top_floorplan.tcl",
+      "script_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/pnr_usb_utmi_top_floorplan.tcl",
+        "scope": "repo"
+      },
+      "script_sha256": "54a87258f57f7df55b67c029a552b49866ae534ebd6599341c3ef914cb8b869a",
+      "metrics_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/usb_utmi_top_floorplan_metrics.json",
+        "scope": "repo"
+      },
+      "outcome": "exited",
+      "returncode": 0,
+      "container_id": null,
+      "directory": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/bc4417cddb82467285d6a052c05805c1",
+        "scope": "repo"
+      },
+      "stdout_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/bc4417cddb82467285d6a052c05805c1/stdout.log",
+        "scope": "repo"
+      },
+      "stderr_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/bc4417cddb82467285d6a052c05805c1/stderr.log",
+        "scope": "repo"
+      },
+      "metadata_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/bc4417cddb82467285d6a052c05805c1/invocation.json",
+        "scope": "repo"
+      },
+      "retention_errors": []
+    },
+    {
+      "invocation_id": "fc5dbcffbf1e4fe6a533a7e1f303a814",
+      "script_name": "pnr_usb_utmi_top_place.tcl",
+      "script_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/pnr_usb_utmi_top_place.tcl",
+        "scope": "repo"
+      },
+      "script_sha256": "d1eb3efdb000439e9a94cb8a016dac59c5eb6e9e374e15e31701d170a1e4c018",
+      "metrics_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/usb_utmi_top_place_metrics.json",
+        "scope": "repo"
+      },
+      "outcome": "exited",
+      "returncode": 0,
+      "container_id": null,
+      "directory": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/fc5dbcffbf1e4fe6a533a7e1f303a814",
+        "scope": "repo"
+      },
+      "stdout_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/fc5dbcffbf1e4fe6a533a7e1f303a814/stdout.log",
+        "scope": "repo"
+      },
+      "stderr_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/fc5dbcffbf1e4fe6a533a7e1f303a814/stderr.log",
+        "scope": "repo"
+      },
+      "metadata_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/fc5dbcffbf1e4fe6a533a7e1f303a814/invocation.json",
+        "scope": "repo"
+      },
+      "retention_errors": []
+    },
+    {
+      "invocation_id": "cbdc6a1d78d54ddaa2a47bfb0e14cfd1",
+      "script_name": "pnr_usb_utmi_top_cts.tcl",
+      "script_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/pnr_usb_utmi_top_cts.tcl",
+        "scope": "repo"
+      },
+      "script_sha256": "ed37b33bc5a224eba4019aa53dd602f15563a3221f9ca07a1edd7a289e07fb66",
+      "metrics_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/usb_utmi_top_cts_metrics.json",
+        "scope": "repo"
+      },
+      "outcome": "exited",
+      "returncode": 0,
+      "container_id": null,
+      "directory": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/cbdc6a1d78d54ddaa2a47bfb0e14cfd1",
+        "scope": "repo"
+      },
+      "stdout_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/cbdc6a1d78d54ddaa2a47bfb0e14cfd1/stdout.log",
+        "scope": "repo"
+      },
+      "stderr_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/cbdc6a1d78d54ddaa2a47bfb0e14cfd1/stderr.log",
+        "scope": "repo"
+      },
+      "metadata_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/cbdc6a1d78d54ddaa2a47bfb0e14cfd1/invocation.json",
+        "scope": "repo"
+      },
+      "retention_errors": []
+    },
+    {
+      "invocation_id": "aff194f099de4227b8a81df402baf949",
+      "script_name": "pnr_usb_utmi_top_route.tcl",
+      "script_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/pnr_usb_utmi_top_route.tcl",
+        "scope": "repo"
+      },
+      "script_sha256": "67d0c0e2a665b192333ad767fd234372cd029e856234dfe831c558eed086c546",
+      "metrics_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/usb_utmi_top_route_metrics.json",
+        "scope": "repo"
+      },
+      "outcome": "exited",
+      "returncode": 0,
+      "container_id": null,
+      "directory": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/aff194f099de4227b8a81df402baf949",
+        "scope": "repo"
+      },
+      "stdout_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/aff194f099de4227b8a81df402baf949/stdout.log",
+        "scope": "repo"
+      },
+      "stderr_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/aff194f099de4227b8a81df402baf949/stderr.log",
+        "scope": "repo"
+      },
+      "metadata_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/aff194f099de4227b8a81df402baf949/invocation.json",
+        "scope": "repo"
+      },
+      "retention_errors": []
+    },
+    {
+      "invocation_id": "0030e535b1ae4514aedeb2e641920fce",
+      "script_name": "pnr_usb_utmi_top_route_corners.tcl",
+      "script_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/pnr_usb_utmi_top_route_corners.tcl",
+        "scope": "repo"
+      },
+      "script_sha256": "6e8e66621da9e18fea80ea4b7d98cb7bc9e3ffa4a0a335c32f6d7c98506fb16f",
+      "metrics_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/usb_utmi_top_route_corners_metrics.json",
+        "scope": "repo"
+      },
+      "outcome": "exited",
+      "returncode": 0,
+      "container_id": null,
+      "directory": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/0030e535b1ae4514aedeb2e641920fce",
+        "scope": "repo"
+      },
+      "stdout_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/0030e535b1ae4514aedeb2e641920fce/stdout.log",
+        "scope": "repo"
+      },
+      "stderr_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/0030e535b1ae4514aedeb2e641920fce/stderr.log",
+        "scope": "repo"
+      },
+      "metadata_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/0030e535b1ae4514aedeb2e641920fce/invocation.json",
+        "scope": "repo"
+      },
+      "retention_errors": []
+    },
+    {
+      "invocation_id": "6c59bbcc6e6b4117990987f4a6981905",
+      "script_name": "pnr_usb_utmi_top_route_corner_ff_100C_1v95.tcl",
+      "script_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/pnr_usb_utmi_top_route_corner_ff_100C_1v95.tcl",
+        "scope": "repo"
+      },
+      "script_sha256": "ef0ddce4d32924be55aab5aa68085a4f3c369a3d779e365ad90fbd08911300fe",
+      "metrics_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/usb_utmi_top_route_corner_ff_100C_1v95_metrics.json",
+        "scope": "repo"
+      },
+      "outcome": "exited",
+      "returncode": 0,
+      "container_id": null,
+      "directory": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/6c59bbcc6e6b4117990987f4a6981905",
+        "scope": "repo"
+      },
+      "stdout_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/6c59bbcc6e6b4117990987f4a6981905/stdout.log",
+        "scope": "repo"
+      },
+      "stderr_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/6c59bbcc6e6b4117990987f4a6981905/stderr.log",
+        "scope": "repo"
+      },
+      "metadata_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/6c59bbcc6e6b4117990987f4a6981905/invocation.json",
+        "scope": "repo"
+      },
+      "retention_errors": []
+    },
+    {
+      "invocation_id": "027483a6f68b4e3481b12d209963fd9a",
+      "script_name": "pnr_usb_utmi_top_route_corner_ff_n40C_1v95.tcl",
+      "script_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/pnr_usb_utmi_top_route_corner_ff_n40C_1v95.tcl",
+        "scope": "repo"
+      },
+      "script_sha256": "7f52cca03481fd3f5b519c191423ea581730ad9aa54c68f4727c855366321aad",
+      "metrics_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/usb_utmi_top_route_corner_ff_n40C_1v95_metrics.json",
+        "scope": "repo"
+      },
+      "outcome": "exited",
+      "returncode": 0,
+      "container_id": null,
+      "directory": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/027483a6f68b4e3481b12d209963fd9a",
+        "scope": "repo"
+      },
+      "stdout_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/027483a6f68b4e3481b12d209963fd9a/stdout.log",
+        "scope": "repo"
+      },
+      "stderr_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/027483a6f68b4e3481b12d209963fd9a/stderr.log",
+        "scope": "repo"
+      },
+      "metadata_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/027483a6f68b4e3481b12d209963fd9a/invocation.json",
+        "scope": "repo"
+      },
+      "retention_errors": []
+    },
+    {
+      "invocation_id": "b9b7596208234cb1bf50558b16659424",
+      "script_name": "pnr_usb_utmi_top_route_corner_ss_100C_1v60.tcl",
+      "script_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/pnr_usb_utmi_top_route_corner_ss_100C_1v60.tcl",
+        "scope": "repo"
+      },
+      "script_sha256": "3c43f92c7ed8e70ee9a4350ba237e2a323df3506ca5a09d73b48a4441edd4d21",
+      "metrics_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/usb_utmi_top_route_corner_ss_100C_1v60_metrics.json",
+        "scope": "repo"
+      },
+      "outcome": "exited",
+      "returncode": 0,
+      "container_id": null,
+      "directory": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/b9b7596208234cb1bf50558b16659424",
+        "scope": "repo"
+      },
+      "stdout_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/b9b7596208234cb1bf50558b16659424/stdout.log",
+        "scope": "repo"
+      },
+      "stderr_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/b9b7596208234cb1bf50558b16659424/stderr.log",
+        "scope": "repo"
+      },
+      "metadata_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/b9b7596208234cb1bf50558b16659424/invocation.json",
+        "scope": "repo"
+      },
+      "retention_errors": []
+    },
+    {
+      "invocation_id": "df5ba28acae34c01b870733f93bc3819",
+      "script_name": "pnr_usb_utmi_top_route_corner_ss_n40C_1v60.tcl",
+      "script_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/pnr_usb_utmi_top_route_corner_ss_n40C_1v60.tcl",
+        "scope": "repo"
+      },
+      "script_sha256": "a99a31f7dc14ad5654537d8b34826725ce1840b144f5edfdf10c18967b24a493",
+      "metrics_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/usb_utmi_top_route_corner_ss_n40C_1v60_metrics.json",
+        "scope": "repo"
+      },
+      "outcome": "exited",
+      "returncode": 0,
+      "container_id": null,
+      "directory": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/df5ba28acae34c01b870733f93bc3819",
+        "scope": "repo"
+      },
+      "stdout_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/df5ba28acae34c01b870733f93bc3819/stdout.log",
+        "scope": "repo"
+      },
+      "stderr_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/df5ba28acae34c01b870733f93bc3819/stderr.log",
+        "scope": "repo"
+      },
+      "metadata_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/df5ba28acae34c01b870733f93bc3819/invocation.json",
+        "scope": "repo"
+      },
+      "retention_errors": []
+    },
+    {
+      "invocation_id": "6c4aab3967614d6d999da9dccdbe77f2",
+      "script_name": "pnr_usb_utmi_top_route_corner_tt_025C_1v80.tcl",
+      "script_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/pnr_usb_utmi_top_route_corner_tt_025C_1v80.tcl",
+        "scope": "repo"
+      },
+      "script_sha256": "bedc95e779c87cd284382608c1635b4111b92bc12e49c846849efe8c97334657",
+      "metrics_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/usb_utmi_top_route_corner_tt_025C_1v80_metrics.json",
+        "scope": "repo"
+      },
+      "outcome": "exited",
+      "returncode": 0,
+      "container_id": null,
+      "directory": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/6c4aab3967614d6d999da9dccdbe77f2",
+        "scope": "repo"
+      },
+      "stdout_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/6c4aab3967614d6d999da9dccdbe77f2/stdout.log",
+        "scope": "repo"
+      },
+      "stderr_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/6c4aab3967614d6d999da9dccdbe77f2/stderr.log",
+        "scope": "repo"
+      },
+      "metadata_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/6c4aab3967614d6d999da9dccdbe77f2/invocation.json",
+        "scope": "repo"
+      },
+      "retention_errors": []
+    },
+    {
+      "invocation_id": "702cec52165141e4914c49686c3c32e9",
+      "script_name": "pnr_usb_utmi_top_route_corner_tt_100C_1v80.tcl",
+      "script_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/pnr_usb_utmi_top_route_corner_tt_100C_1v80.tcl",
+        "scope": "repo"
+      },
+      "script_sha256": "b6a89113640828e696748d3175b74c7b96540f01f9fa4beee189aba9adbf3ac7",
+      "metrics_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/usb_utmi_top_route_corner_tt_100C_1v80_metrics.json",
+        "scope": "repo"
+      },
+      "outcome": "exited",
+      "returncode": 0,
+      "container_id": null,
+      "directory": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/702cec52165141e4914c49686c3c32e9",
+        "scope": "repo"
+      },
+      "stdout_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/702cec52165141e4914c49686c3c32e9/stdout.log",
+        "scope": "repo"
+      },
+      "stderr_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/702cec52165141e4914c49686c3c32e9/stderr.log",
+        "scope": "repo"
+      },
+      "metadata_path": {
+        "path": "flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/openroad-logs/702cec52165141e4914c49686c3c32e9/invocation.json",
+        "scope": "repo"
+      },
+      "retention_errors": []
+    }
+  ],
+  "hdl_toplevel": "usb_utmi_top",
+  "netlist": {
+    "path": "flow/build/utmi-top-physical/tt_025C_1v80/usb_utmi_top.v",
+    "scope": "repo"
+  },
+  "status": "ok",
+  "stage_reached": "route",
+  "environment": {
+    "threads": 1
+  },
+  "seed": 1,
+  "power_basis": {
+    "activity_source": "engine_default",
+    "activity": null,
+    "duty": null,
+    "parasitics": "estimate_only"
+  },
+  "timing_repair": {
+    "setup_margin_ns": null,
+    "hold_margin_ns": null,
+    "parasitic_basis": "placement"
+  },
+  "applied": {
+    "placement_density": 0.6,
+    "route_congestion_iterations": null,
+    "route_allow_congestion": false,
+    "signal_layers": "met1-met5"
+  },
+  "coverage": {
+    "metal_density_fill": {
+      "status": "unsupported",
+      "inserted": false,
+      "reason": "no metal density fill is inserted at any stage; standard-cell gap fillers are not metal fill"
+    },
+    "density_compliance": {
+      "status": "unsupported",
+      "evaluated": false,
+      "reason": "metal density rules are not evaluated by place-and-route; a zero route_drc_violation_count does not imply density compliance"
+    }
+  },
+  "interconnect_corner": "nom",
+  "die_area_um2": 32412.6,
+  "core_area_um2": 30589.3,
+  "utilization_pct": 43.795,
+  "wirelength_um": 24634,
+  "worst_slack_ns": 3.69378,
+  "total_negative_slack_ns": 0,
+  "fmax_mhz": 458.27,
+  "setup_violation_count": 0,
+  "hold_violation_count": 0,
+  "nominal_hold_slack_ns": 0.02651,
+  "antenna_violation_count": 0,
+  "route_drc_violation_count": 0,
+  "estimated_power_mw": 2.8676,
+  "clock_skew_ns": 0.04151,
+  "worst_setup_slack_ns": -1.35813,
+  "worst_hold_slack_ns": -0.02333,
+  "corners": [
+    {
+      "name": "ff_100C_1v95",
+      "setup_slack_ns": 4.79782,
+      "hold_slack_ns": 0.04818,
+      "total_negative_setup_slack_ns": 0,
+      "total_negative_hold_slack_ns": 0,
+      "timing_status": "constrained",
+      "max_transition_violation_count": 0,
+      "max_capacitance_violation_count": 0,
+      "max_transition_violation_count_vs_library": 0,
+      "max_capacitance_violation_count_vs_library": 0,
+      "library_limit_report_path": null
+    },
+    {
+      "name": "ff_n40C_1v95",
+      "setup_slack_ns": 4.86139,
+      "hold_slack_ns": 0.03477,
+      "total_negative_setup_slack_ns": 0,
+      "total_negative_hold_slack_ns": 0,
+      "timing_status": "constrained",
+      "max_transition_violation_count": 0,
+      "max_capacitance_violation_count": 0,
+      "max_transition_violation_count_vs_library": 0,
+      "max_capacitance_violation_count_vs_library": 0,
+      "library_limit_report_path": null
+    },
+    {
+      "name": "ss_100C_1v60",
+      "setup_slack_ns": -0.29383,
+      "hold_slack_ns": 0.04691,
+      "total_negative_setup_slack_ns": -0.68599,
+      "total_negative_hold_slack_ns": 0,
+      "timing_status": "constrained",
+      "max_transition_violation_count": 228,
+      "max_capacitance_violation_count": 10,
+      "max_transition_violation_count_vs_library": 228,
+      "max_capacitance_violation_count_vs_library": 10,
+      "library_limit_report_path": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-999/flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/usb_utmi_top_route_library_limits/corner-ss_100C_1v60.rpt"
+    },
+    {
+      "name": "ss_n40C_1v60",
+      "setup_slack_ns": -1.35813,
+      "hold_slack_ns": -0.02333,
+      "total_negative_setup_slack_ns": -14.2098,
+      "total_negative_hold_slack_ns": -0.06972,
+      "timing_status": "constrained",
+      "max_transition_violation_count": 316,
+      "max_capacitance_violation_count": 17,
+      "max_transition_violation_count_vs_library": 316,
+      "max_capacitance_violation_count_vs_library": 17,
+      "library_limit_report_path": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-999/flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/usb_utmi_top_route_library_limits/corner-ss_n40C_1v60.rpt"
+    },
+    {
+      "name": "tt_025C_1v80",
+      "setup_slack_ns": 3.51702,
+      "hold_slack_ns": 0.0443,
+      "total_negative_setup_slack_ns": 0,
+      "total_negative_hold_slack_ns": 0,
+      "timing_status": "constrained",
+      "max_transition_violation_count": 0,
+      "max_capacitance_violation_count": 0,
+      "max_transition_violation_count_vs_library": 0,
+      "max_capacitance_violation_count_vs_library": 0,
+      "library_limit_report_path": null
+    },
+    {
+      "name": "tt_100C_1v80",
+      "setup_slack_ns": 3.54204,
+      "hold_slack_ns": 0.05472,
+      "total_negative_setup_slack_ns": 0,
+      "total_negative_hold_slack_ns": 0,
+      "timing_status": "constrained",
+      "max_transition_violation_count": 0,
+      "max_capacitance_violation_count": 0,
+      "max_transition_violation_count_vs_library": 0,
+      "max_capacitance_violation_count_vs_library": 0,
+      "library_limit_report_path": null
+    }
+  ],
+  "congestion": {
+    "global_route": {
+      "total_overflow": 0,
+      "max_horizontal_overflow": 0,
+      "max_vertical_overflow": 0,
+      "usage_pct": 12.8,
+      "max_layer_usage_pct": 24.14,
+      "overflow_per_layer": {
+        "li1": {
+          "resource": 0,
+          "demand": 0,
+          "usage_pct": 0.0,
+          "max_horizontal_overflow": 0,
+          "max_vertical_overflow": 0,
+          "total_overflow": 0
+        },
+        "met1": {
+          "resource": 9537,
+          "demand": 1595,
+          "usage_pct": 16.72,
+          "max_horizontal_overflow": 0,
+          "max_vertical_overflow": 0,
+          "total_overflow": 0
+        },
+        "met2": {
+          "resource": 7175,
+          "demand": 1732,
+          "usage_pct": 24.14,
+          "max_horizontal_overflow": 0,
+          "max_vertical_overflow": 0,
+          "total_overflow": 0
+        },
+        "met3": {
+          "resource": 5975,
+          "demand": 120,
+          "usage_pct": 2.01,
+          "max_horizontal_overflow": 0,
+          "max_vertical_overflow": 0,
+          "total_overflow": 0
+        },
+        "met4": {
+          "resource": 3600,
+          "demand": 3,
+          "usage_pct": 0.08,
+          "max_horizontal_overflow": 0,
+          "max_vertical_overflow": 0,
+          "total_overflow": 0
+        },
+        "met5": {
+          "resource": 675,
+          "demand": 0,
+          "usage_pct": 0.0,
+          "max_horizontal_overflow": 0,
+          "max_vertical_overflow": 0,
+          "total_overflow": 0
+        }
+      },
+      "routed_net_count": 1030,
+      "overflow_regions": null,
+      "overflow_by_region": null,
+      "max_gcell_usage_pct": null
+    },
+    "detailed_route": {
+      "first_iteration_drc_violation_count": 550,
+      "iteration_count": 6,
+      "drc_violations_per_iteration": [
+        550,
+        226,
+        204,
+        33,
+        2,
+        0
+      ],
+      "converged": true
+    },
+    "completeness": {
+      "signal_net_count": 978,
+      "unrouted_net_count": 0,
+      "partially_routed_net_count": 0,
+      "pin_connectivity": {
+        "status": "checked",
+        "checked_net_count": 1030,
+        "open_nets": [],
+        "def_wired_signal_net_count": 978
+      }
+    },
+    "placement": {
+      "total_routing_overflow": 0.0,
+      "overflowed_tile_count": 0,
+      "final_weighted_congestion": 0.6405
+    },
+    "null_reasons": {
+      "global_route.overflow_regions": "no `global_route -congestion_report_file` report was produced or it held no congestion violations",
+      "global_route.overflow_by_region": "no `global_route -congestion_report_file` report was produced or it held no congestion violations",
+      "global_route.max_gcell_usage_pct": "OpenROAD's global router reports usage per routing layer, not per GCell"
+    }
+  },
+  "max_transition_violation_count": 316,
+  "max_capacitance_violation_count": 17,
+  "max_transition_violation_count_vs_library": 316,
+  "max_capacitance_violation_count_vs_library": 17,
+  "library_limit_report_path": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-999/flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/usb_utmi_top_route_library_limits/aggregate.rpt",
+  "timing_status": "constrained",
+  "stages": [
+    {
+      "name": "floorplan",
+      "die_area_um2": 32412.6,
+      "core_area_um2": 30589.3,
+      "utilization_pct": 42.1425,
+      "worst_slack_ns": 0.93557,
+      "total_negative_slack_ns": 0,
+      "timing_status": "constrained",
+      "threads": 1,
+      "clock_roots": [
+        {
+          "port": "clk_144",
+          "period_ns": 6.944,
+          "clocked_registers": 280
+        },
+        {
+          "port": "clk_utmi",
+          "period_ns": 33.333,
+          "clocked_registers": 43
+        }
+      ]
+    },
+    {
+      "name": "place",
+      "die_area_um2": 32412.6,
+      "core_area_um2": 30589.3,
+      "utilization_pct": 41.8439,
+      "worst_slack_ns": 3.73613,
+      "total_negative_slack_ns": 0,
+      "wirelength_um": 16240.3,
+      "fmax_mhz": 489.962,
+      "estimated_power_mw": 1.8655,
+      "setup_violation_count": 0,
+      "hold_violation_count": 0,
+      "nominal_hold_slack_ns": 0.03754,
+      "timing_status": "constrained",
+      "threads": 1,
+      "clock_roots": [
+        {
+          "port": "clk_144",
+          "period_ns": 6.944,
+          "clocked_registers": 280
+        },
+        {
+          "port": "clk_utmi",
+          "period_ns": 33.333,
+          "clocked_registers": 43
+        }
+      ]
+    },
+    {
+      "name": "cts",
+      "die_area_um2": 32412.6,
+      "core_area_um2": 30589.3,
+      "utilization_pct": 43.7868,
+      "worst_slack_ns": 3.68537,
+      "total_negative_slack_ns": 0,
+      "wirelength_um": 18739.9,
+      "fmax_mhz": 476.418,
+      "estimated_power_mw": 2.7592,
+      "clock_skew_ns": 0.02262,
+      "setup_violation_count": 0,
+      "hold_violation_count": 0,
+      "nominal_hold_slack_ns": 0.04696,
+      "timing_status": "constrained",
+      "threads": 1,
+      "clock_roots": [
+        {
+          "port": "clk_144",
+          "period_ns": 6.944,
+          "clocked_registers": 280
+        },
+        {
+          "port": "clk_utmi",
+          "period_ns": 33.333,
+          "clocked_registers": 43
+        }
+      ]
+    },
+    {
+      "name": "route",
+      "die_area_um2": 32412.6,
+      "core_area_um2": 30589.3,
+      "utilization_pct": 43.795,
+      "worst_slack_ns": 3.69378,
+      "total_negative_slack_ns": 0,
+      "wirelength_um": 24634,
+      "fmax_mhz": 458.27,
+      "estimated_power_mw": 2.8676,
+      "clock_skew_ns": 0.04151,
+      "setup_violation_count": 0,
+      "hold_violation_count": 0,
+      "nominal_hold_slack_ns": 0.02651,
+      "antenna_violation_count": 0,
+      "route_drc_violation_count": 0,
+      "worst_setup_slack_ns": -1.35813,
+      "worst_hold_slack_ns": -0.02333,
+      "corners": [
+        {
+          "name": "ff_100C_1v95",
+          "setup_slack_ns": 4.79782,
+          "hold_slack_ns": 0.04818,
+          "total_negative_setup_slack_ns": 0,
+          "total_negative_hold_slack_ns": 0,
+          "timing_status": "constrained",
+          "max_transition_violation_count": 0,
+          "max_capacitance_violation_count": 0,
+          "max_transition_violation_count_vs_library": 0,
+          "max_capacitance_violation_count_vs_library": 0,
+          "library_limit_report_path": null
+        },
+        {
+          "name": "ff_n40C_1v95",
+          "setup_slack_ns": 4.86139,
+          "hold_slack_ns": 0.03477,
+          "total_negative_setup_slack_ns": 0,
+          "total_negative_hold_slack_ns": 0,
+          "timing_status": "constrained",
+          "max_transition_violation_count": 0,
+          "max_capacitance_violation_count": 0,
+          "max_transition_violation_count_vs_library": 0,
+          "max_capacitance_violation_count_vs_library": 0,
+          "library_limit_report_path": null
+        },
+        {
+          "name": "ss_100C_1v60",
+          "setup_slack_ns": -0.29383,
+          "hold_slack_ns": 0.04691,
+          "total_negative_setup_slack_ns": -0.68599,
+          "total_negative_hold_slack_ns": 0,
+          "timing_status": "constrained",
+          "max_transition_violation_count": 228,
+          "max_capacitance_violation_count": 10,
+          "max_transition_violation_count_vs_library": 228,
+          "max_capacitance_violation_count_vs_library": 10,
+          "library_limit_report_path": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-999/flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/usb_utmi_top_route_library_limits/corner-ss_100C_1v60.rpt"
+        },
+        {
+          "name": "ss_n40C_1v60",
+          "setup_slack_ns": -1.35813,
+          "hold_slack_ns": -0.02333,
+          "total_negative_setup_slack_ns": -14.2098,
+          "total_negative_hold_slack_ns": -0.06972,
+          "timing_status": "constrained",
+          "max_transition_violation_count": 316,
+          "max_capacitance_violation_count": 17,
+          "max_transition_violation_count_vs_library": 316,
+          "max_capacitance_violation_count_vs_library": 17,
+          "library_limit_report_path": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-999/flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/usb_utmi_top_route_library_limits/corner-ss_n40C_1v60.rpt"
+        },
+        {
+          "name": "tt_025C_1v80",
+          "setup_slack_ns": 3.51702,
+          "hold_slack_ns": 0.0443,
+          "total_negative_setup_slack_ns": 0,
+          "total_negative_hold_slack_ns": 0,
+          "timing_status": "constrained",
+          "max_transition_violation_count": 0,
+          "max_capacitance_violation_count": 0,
+          "max_transition_violation_count_vs_library": 0,
+          "max_capacitance_violation_count_vs_library": 0,
+          "library_limit_report_path": null
+        },
+        {
+          "name": "tt_100C_1v80",
+          "setup_slack_ns": 3.54204,
+          "hold_slack_ns": 0.05472,
+          "total_negative_setup_slack_ns": 0,
+          "total_negative_hold_slack_ns": 0,
+          "timing_status": "constrained",
+          "max_transition_violation_count": 0,
+          "max_capacitance_violation_count": 0,
+          "max_transition_violation_count_vs_library": 0,
+          "max_capacitance_violation_count_vs_library": 0,
+          "library_limit_report_path": null
+        }
+      ],
+      "library_limit_report_path": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-999/flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/usb_utmi_top_route_library_limits/aggregate.rpt",
+      "max_transition_violation_count": 316,
+      "max_capacitance_violation_count": 17,
+      "max_transition_violation_count_vs_library": 316,
+      "max_capacitance_violation_count_vs_library": 17,
+      "congestion": {
+        "global_route": {
+          "total_overflow": 0,
+          "max_horizontal_overflow": 0,
+          "max_vertical_overflow": 0,
+          "usage_pct": 12.8,
+          "max_layer_usage_pct": 24.14,
+          "overflow_per_layer": {
+            "li1": {
+              "resource": 0,
+              "demand": 0,
+              "usage_pct": 0.0,
+              "max_horizontal_overflow": 0,
+              "max_vertical_overflow": 0,
+              "total_overflow": 0
+            },
+            "met1": {
+              "resource": 9537,
+              "demand": 1595,
+              "usage_pct": 16.72,
+              "max_horizontal_overflow": 0,
+              "max_vertical_overflow": 0,
+              "total_overflow": 0
+            },
+            "met2": {
+              "resource": 7175,
+              "demand": 1732,
+              "usage_pct": 24.14,
+              "max_horizontal_overflow": 0,
+              "max_vertical_overflow": 0,
+              "total_overflow": 0
+            },
+            "met3": {
+              "resource": 5975,
+              "demand": 120,
+              "usage_pct": 2.01,
+              "max_horizontal_overflow": 0,
+              "max_vertical_overflow": 0,
+              "total_overflow": 0
+            },
+            "met4": {
+              "resource": 3600,
+              "demand": 3,
+              "usage_pct": 0.08,
+              "max_horizontal_overflow": 0,
+              "max_vertical_overflow": 0,
+              "total_overflow": 0
+            },
+            "met5": {
+              "resource": 675,
+              "demand": 0,
+              "usage_pct": 0.0,
+              "max_horizontal_overflow": 0,
+              "max_vertical_overflow": 0,
+              "total_overflow": 0
+            }
+          },
+          "routed_net_count": 1030,
+          "overflow_regions": null,
+          "overflow_by_region": null,
+          "max_gcell_usage_pct": null
+        },
+        "detailed_route": {
+          "first_iteration_drc_violation_count": 550,
+          "iteration_count": 6,
+          "drc_violations_per_iteration": [
+            550,
+            226,
+            204,
+            33,
+            2,
+            0
+          ],
+          "converged": true
+        },
+        "completeness": {
+          "signal_net_count": 978,
+          "unrouted_net_count": 0,
+          "partially_routed_net_count": 0,
+          "pin_connectivity": {
+            "status": "checked",
+            "checked_net_count": 1030,
+            "open_nets": [],
+            "def_wired_signal_net_count": 978
+          }
+        },
+        "placement": {
+          "total_routing_overflow": 0.0,
+          "overflowed_tile_count": 0,
+          "final_weighted_congestion": 0.6405
+        },
+        "null_reasons": {
+          "global_route.overflow_regions": "no `global_route -congestion_report_file` report was produced or it held no congestion violations",
+          "global_route.overflow_by_region": "no `global_route -congestion_report_file` report was produced or it held no congestion violations",
+          "global_route.max_gcell_usage_pct": "OpenROAD's global router reports usage per routing layer, not per GCell"
+        }
+      },
+      "timing_status": "constrained",
+      "threads": 1,
+      "clock_roots": [
+        {
+          "port": "clk_144",
+          "period_ns": 6.944,
+          "clocked_registers": 280
+        },
+        {
+          "port": "clk_utmi",
+          "period_ns": 33.333,
+          "clocked_registers": 43
+        }
+      ]
+    }
+  ],
+  "macros": [],
+  "def_path": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-999/flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/usb_utmi_top.def",
+  "pins": [
+    {
+      "name": "Clock",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 113.22,
+      "layer": "met3"
+    },
+    {
+      "name": "DataIn[0]",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 115.94,
+      "layer": "met3"
+    },
+    {
+      "name": "DataIn[1]",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 76.5,
+      "layer": "met3"
+    },
+    {
+      "name": "DataIn[2]",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 91.46,
+      "layer": "met3"
+    },
+    {
+      "name": "DataIn[3]",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 88.74,
+      "layer": "met3"
+    },
+    {
+      "name": "DataIn[4]",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 92.82,
+      "layer": "met3"
+    },
+    {
+      "name": "DataIn[5]",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 94.18,
+      "layer": "met3"
+    },
+    {
+      "name": "DataIn[6]",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 75.14,
+      "layer": "met3"
+    },
+    {
+      "name": "DataIn[7]",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 87.38,
+      "layer": "met3"
+    },
+    {
+      "name": "DataOut[0]",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 68.34,
+      "layer": "met3"
+    },
+    {
+      "name": "DataOut[1]",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 98.26,
+      "layer": "met3"
+    },
+    {
+      "name": "DataOut[2]",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 65.62,
+      "layer": "met3"
+    },
+    {
+      "name": "DataOut[3]",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 73.78,
+      "layer": "met3"
+    },
+    {
+      "name": "DataOut[4]",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 99.62,
+      "layer": "met3"
+    },
+    {
+      "name": "DataOut[5]",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 102.34,
+      "layer": "met3"
+    },
+    {
+      "name": "DataOut[6]",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 96.9,
+      "layer": "met3"
+    },
+    {
+      "name": "DataOut[7]",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 84.66,
+      "layer": "met3"
+    },
+    {
+      "name": "LineState[0]",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 72.42,
+      "layer": "met3"
+    },
+    {
+      "name": "LineState[1]",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 106.42,
+      "layer": "met3"
+    },
+    {
+      "name": "OpMode[0]",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 107.78,
+      "layer": "met3"
+    },
+    {
+      "name": "OpMode[1]",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 83.3,
+      "layer": "met3"
+    },
+    {
+      "name": "Reset",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 100.98,
+      "layer": "met3"
+    },
+    {
+      "name": "RxActive",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 109.14,
+      "layer": "met3"
+    },
+    {
+      "name": "RxError",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 66.98,
+      "layer": "met3"
+    },
+    {
+      "name": "RxValid",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 81.94,
+      "layer": "met3"
+    },
+    {
+      "name": "SuspendM",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 95.54,
+      "layer": "met3"
+    },
+    {
+      "name": "TermSelect",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 71.06,
+      "layer": "met3"
+    },
+    {
+      "name": "TxReady",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 64.26,
+      "layer": "met3"
+    },
+    {
+      "name": "TxValid",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 80.58,
+      "layer": "met3"
+    },
+    {
+      "name": "VGND",
+      "edge": "north",
+      "x_um": 90.16,
+      "y_um": 169.32,
+      "layer": "met5"
+    },
+    {
+      "name": "VPWR",
+      "edge": "north",
+      "x_um": 90.16,
+      "y_um": 176.12,
+      "layer": "met5"
+    },
+    {
+      "name": "XcvrSelect[0]",
+      "edge": "south",
+      "x_um": 2.07,
+      "y_um": 0.2425,
+      "layer": "met2"
+    },
+    {
+      "name": "XcvrSelect[1]",
+      "edge": "south",
+      "x_um": 2.99,
+      "y_um": 0.2425,
+      "layer": "met2"
+    },
+    {
+      "name": "clk_144",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 111.86,
+      "layer": "met3"
+    },
+    {
+      "name": "clk_utmi",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 110.5,
+      "layer": "met3"
+    },
+    {
+      "name": "dm",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 79.22,
+      "layer": "met3"
+    },
+    {
+      "name": "dp",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 114.58,
+      "layer": "met3"
+    },
+    {
+      "name": "pullup_en",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 69.7,
+      "layer": "met3"
+    },
+    {
+      "name": "rxd",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 105.06,
+      "layer": "met3"
+    },
+    {
+      "name": "tx_dn",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 103.7,
+      "layer": "met3"
+    },
+    {
+      "name": "tx_dp",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 77.86,
+      "layer": "met3"
+    },
+    {
+      "name": "tx_drive_en",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 90.1,
+      "layer": "met3"
+    },
+    {
+      "name": "tx_oe",
+      "edge": "west",
+      "x_um": 0.4,
+      "y_um": 86.02,
+      "layer": "met3"
+    }
+  ],
+  "pin_abutment": [],
+  "instance_groups": [],
+  "unrouted_def_path": null,
+  "gds_path": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-999/flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/usb_utmi_top.gds",
+  "layer_map": {
+    "path": "/home/ubuntu/.ciel/sky130A/libs.tech/klayout/tech/sky130A.map",
+    "resolution": "exact"
+  },
+  "def_net_names": {
+    "single_pin_markers": 2,
+    "unresolved_single_pin_nets": []
+  },
+  "min_area_repair": {
+    "status": "clean",
+    "reason": null,
+    "patches": 0,
+    "repaired": 0,
+    "remaining": 0,
+    "rules": [],
+    "unrepaired": []
+  },
+  "via_pad_trim": {
+    "status": "skipped",
+    "reason": "PDK family of 'sky130A' is not ASAP7; no-op",
+    "cells_touched": 0,
+    "pads_trimmed": 0,
+    "pads_shrunk": 0,
+    "pads_left": 0,
+    "layers": [],
+    "tip_check": {
+      "status": "skipped",
+      "reason": "PDK family of 'sky130A' is not ASAP7; no-op",
+      "violations": 0,
+      "via_pad_violations": 0,
+      "router_fill_violations": 0,
+      "rules": [],
+      "router_fill_scan": null
+    }
+  },
+  "power_stack_repair": {
+    "status": "skipped",
+    "reason": "PDK family of 'sky130A' is not ASAP7; no-op",
+    "patches": 0,
+    "v4_m4_enclosure": {
+      "targets": 0,
+      "repaired": 0,
+      "left": 0
+    },
+    "v4_m5_enclosure": {
+      "targets": 0,
+      "repaired": 0,
+      "left": 0
+    },
+    "m3_stub_spacing": {
+      "targets": 0,
+      "repaired": 0,
+      "left": 0
+    }
+  },
+  "m4_grid_repair": {
+    "status": "skipped",
+    "reason": "PDK family of 'sky130A' is not ASAP7; no-op",
+    "patches": 0,
+    "targets": 0,
+    "repaired": 0,
+    "left": 0
+  },
+  "pin_conductor": {
+    "status": "staged",
+    "layers": [
+      {
+        "layer_name": "li1",
+        "layer": 67,
+        "datatype": 20
+      }
+    ]
+  },
+  "gds_dbu_um": 0.001,
+  "verilog_path": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-999/flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/usb_utmi_top.v",
+  "spef_sta": null,
+  "power": {
+    "preset": null,
+    "connects_overridden": false,
+    "pdn": true,
+    "global_connect": true,
+    "power_net": "VPWR",
+    "ground_net": "VGND",
+    "tapcell_master": "sky130_fd_sc_hd__tapvpwrvgnd_1",
+    "tapless": false,
+    "endcap_master": null,
+    "tapcell_distance_um": 14,
+    "filler_masters": [
+      "sky130_fd_sc_hd__fill_1",
+      "sky130_fd_sc_hd__fill_2",
+      "sky130_fd_sc_hd__fill_4",
+      "sky130_fd_sc_hd__fill_8"
+    ],
+    "straps": [
+      {
+        "layer": "met1",
+        "spacing_um": null
+      },
+      {
+        "layer": "met4",
+        "spacing_um": null
+      },
+      {
+        "layer": "met5",
+        "spacing_um": null
+      }
+    ],
+    "connects": [
+      {
+        "layers": [
+          "met1",
+          "met4"
+        ],
+        "max_columns": null,
+        "ongrid": null,
+        "split_cuts": null
+      },
+      {
+        "layers": [
+          "met4",
+          "met5"
+        ],
+        "max_columns": null,
+        "ongrid": null,
+        "split_cuts": null
+      }
+    ],
+    "row_rail": {
+      "emitted": false,
+      "layer": null,
+      "power_net": null,
+      "ground_net": null,
+      "filler_masters": []
+    },
+    "library_rail_labels": {
+      "VPWR": "VPWR",
+      "VGND": "VGND"
+    },
+    "placed": {
+      "evidence": "def",
+      "def_path": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-999/flow/build/utmi-top-physical/tt_025C_1v80/.klt/place-and-route/usb_utmi_top.def",
+      "unavailable_reason": null,
+      "status": "complete",
+      "missing": [],
+      "components": 4410,
+      "tapcells": 396,
+      "endcaps": 0,
+      "fillers": 2959,
+      "special_nets": [
+        {
+          "name": "VGND",
+          "use": "GROUND",
+          "followpin_segments": 33,
+          "stripe_segments": 1482,
+          "other_segments": 858,
+          "stripe_layers": [
+            "met5",
+            "met4",
+            "met3",
+            "met2",
+            "met1"
+          ],
+          "vias": 1456
+        },
+        {
+          "name": "VPWR",
+          "use": "POWER",
+          "followpin_segments": 32,
+          "stripe_segments": 1443,
+          "other_segments": 832,
+          "stripe_layers": [
+            "met5",
+            "met4",
+            "met3",
+            "met2",
+            "met1"
+          ],
+          "vias": 1417
+        }
+      ]
+    }
+  },
+  "warnings": [],
+  "provenance": {
+    "klt_version": "0.10.0",
+    "klt_git_commit": "9152898a2cde84ba0ec2d95b1053ba3274053108",
+    "klt_reinstall_spec": "klayout-tools==0.10.0",
+    "klayout_version": "0.30.14",
+    "pdk": {
+      "name": "sky130A",
+      "source": "PDK_ROOT environment variable",
+      "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+      "install": {
+        "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
+        "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+        "via": "artifact-broker",
+        "synced": "2026-11-23T06:48:26Z"
+      },
+      "store_layout": "manager_family"
+    },
+    "deck": {
+      "name": "sky130_fd_sc_hd__tt_025C_1v80",
+      "content_hash": "sha256:8e78e14442062dba34d414fca6490b2f6b96038d4510d1438ca44fee31487135",
+      "released": false,
+      "path": {
+        "path": null,
+        "scope": "external"
+      }
+    },
+    "input": {
+      "content_hash": "sha256:3ab117c8d0324934f17c363c03ff677248fdeb3497ec8e8657f8c9eb40e67952",
+      "role": "netlist"
+    }
+  }
+}

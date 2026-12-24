@@ -76,9 +76,9 @@ RxActive end-of-packet window (issue #441)
 The EOP-boundary test bounds RxActive's deassertion with references
 *independent of the monitored trace*: the lower edge is the driven EOP's
 SE0->J transition (the earliest event the receive path could possibly
-react to -- `usb_bit_sync.v` anchors the EOP-terminating J's bit strobe
-CENTER_PHASE=6 clk_144 cycles after that dp edge, and `usb_rx_framer.v`
-drops `rx_active` only on that strobe), and the upper edge is the end of
+react to -- `usb_rx_framer.v` declares the EOP in the first clk_144 cycle
+the line is J after an SE0 long enough, two synchronizer flops after that
+edge, and drops `rx_active` on the next one), and the upper edge is the end of
 the driven EOP's J bit plus `EOP_DEASSERT_LATENCY_MAX_NS`, a budget
 assembled from the documented receive-path latencies (CDR strobe
 placement, framer registration, 2-flop CDC into clk_utmi, one monitor
@@ -234,9 +234,9 @@ for _name, _builder in _ZERO_OFFSET_SCENARIOS.items():
 # ---------------------------------------------------------------------------
 
 
-async def _device_clock_periods(offset_ppm):
+async def _device_clock_periods(offset_ppm, clk144_period_ns=CLK144_PERIOD_NS_NOMINAL):
     scale = 1.0 + offset_ppm / 1_000_000.0
-    return CLK144_PERIOD_NS_NOMINAL * scale, CLK_UTMI_PERIOD_NS_NOMINAL * scale
+    return clk144_period_ns * scale, CLK_UTMI_PERIOD_NS_NOMINAL * scale
 
 
 async def _run_offset_case(dut, host_offset_ppm, device_offset_ppm, scenario=None,
@@ -601,23 +601,24 @@ async def test_sync_one_count_ignores_idle_and_earlier_packets(dut):
 # UTMI-side RxActive may take to fall, assembled from the receive path's
 # documented latencies (worst-case terms, each independently derivable from
 # the RTL this suite drives):
-#   - one FS bit period: `usb_bit_sync.v`'s CDR places the J cell's bit
-#     strobe within the J bit cell (CENTER_PHASE cycles after the SE0->J
-#     transition re-anchors the phase counter);
-#   - 3 clk_144 cycles: `usb_rx_framer.v` registers `eop_detected` off the
-#     strobe and drops `rx_active` on the following edge, plus margin for
-#     the input synchronizer's own registration;
+#   - 3 clk_144 cycles: `usb_bit_sync.v`'s two-flop input synchronizer
+#     and `usb_rx_framer.v`'s registration of `rx_active` off
+#     `eop_detected`, which the duration-qualified detector asserts in
+#     the first clk_144 cycle the line is J after an SE0 of
+#     `EOP_SE0_MIN_CYCLES` cycles or more (issue #999; until then the
+#     terminating J's own bit strobe, one bit period, was budgeted here);
 #   - 3 clk_utmi cycles: `usb_rx_cdc.v`'s 2-flop level synchronizer (the
 #     fall can land just after an edge, so two flops cost up to just under
 #     three periods);
 #   - 1 clk_utmi cycle: `RxMonitor` samples once per clk_utmi edge, so the
 #     fall is observed up to one period after it happens.
-EOP_DEASSERT_LATENCY_MAX_NS = (
-    FS_BIT_PERIOD_NS
-    + 3 * CLK144_PERIOD_NS_NOMINAL
-    + 3 * CLK_UTMI_PERIOD_NS_NOMINAL
-    + CLK_UTMI_PERIOD_NS_NOMINAL
-)
+def eop_deassert_latency_max_ns(clk144_period_ns=CLK144_PERIOD_NS_NOMINAL):
+    """`EOP_DEASSERT_LATENCY_MAX_NS` for a clk_144 period other than the
+    nominal 144 MHz one (the 4x schedule runs the framer at 48 MHz)."""
+    return 3 * clk144_period_ns + 3 * CLK_UTMI_PERIOD_NS_NOMINAL + CLK_UTMI_PERIOD_NS_NOMINAL
+
+
+EOP_DEASSERT_LATENCY_MAX_NS = eop_deassert_latency_max_ns()
 
 
 def _assert_rxactive_eop_window(active_trace, sample_times_ns,
@@ -915,3 +916,331 @@ async def test_suspend_detected_on_sustained_idle_j(dut):
     dut.dm.value = 0
     await Timer(SUSPEND_DETECT_MIN_NS * 1.02, unit="ns")
     assert dut.Suspend.value == 1, "suspend not asserted after the detection threshold"
+
+
+# ---------------------------------------------------------------------------
+# EOP is qualified by the duration of its SE0 (issue #999).
+# ---------------------------------------------------------------------------
+# Read on 2026-12-24 from usb.org's `usb_20.pdf` (sha256
+# d39698a33486c399124af92bd02e4f978fd9a836b5cf4e52e6e4633eb1d89f61, the copy
+# spec/decision-records/0015 and 0018 cite):
+#
+#   - section 7.1.13.2.1: "For full-speed transmissions, the SE0 for EOP
+#     width from the transmitter must be between 160 ns and 175 ns." and
+#     "A receiver must accept any valid EOP." ... "A full-speed EOP may
+#     have the SE0 interval reduced to as little as 82 ns (TFEOPR)";
+#   - Table 7-9: "Receiver SE0 interval of EOP  TFEOPR  Note 13; Section
+#     7.1.13.2; Figure 7-50  82 ns" (its minimum; Note 13 reads "Must
+#     accept as valid EOP") and "Width of SE0 interval during
+#     differential transition  TFST  Section 7.1.4  14 ns" (its maximum);
+#   - section 7.1.4.1: "Both D+ and D- may temporarily be less than VIH
+#     (min) during differential signal transitions.  This period can be up
+#     to 14 ns (TFST) for full-speed transitions" ... "Logic in the
+#     receiver must ensure that that this is not interpreted as an SE0."
+#
+# So an SE0 of 82 ns must end a packet and an SE0 of 14 ns at a transition
+# must not. `rtl/usb_rx_framer.v` tells them apart by duration, on every
+# clk_144 cycle: `EOP_SE0_MIN_CYCLES` (6 at 12x, 3 on the 4x schedule of
+# `test_usb_rx_4x.py`). The detector it replaces looked at the line once
+# per bit strobe and wanted SE0, SE0, J; it is built by
+# `request-usb-rx-eop-strobe.json` and shown here to miss the short EOP,
+# and a single-cycle threshold by `request-usb-rx-eop-single-sample.json`
+# and shown to end a packet at a transition.
+
+EOP_SE0_RECEIVER_MIN_NS = 82.0  # TFEOPR, Table 7-9
+EOP_SE0_TRANSMITTER_MAX_NS = 175.0  # TFEOPT, Table 7-9
+TRANSITION_SE0_MAX_NS = 14.0  # TFST, Table 7-9 and section 7.1.4.1
+
+# The sweep: from the shortest SE0 a receiver must accept to the longest a
+# transmitter sends, over the 12 oversampling phases of a bit period, at
+# nominal timing and at both ends of the +/-2500 ppm rate tolerance
+# (section 7.1.11) with host and device offset in opposite directions.
+EOP_SWEEP_WIDTHS_NS = (82.0, 95.0, 110.0, 125.0, 140.0, 155.0, 170.0, 175.0)
+EOP_SWEEP_PHASES = 12
+EOP_SWEEP_OFFSETS_PPM = (
+    (0.0, 0.0),
+    (MAX_FREQ_OFFSET_PPM, -MAX_FREQ_OFFSET_PPM),
+    (-MAX_FREQ_OFFSET_PPM, MAX_FREQ_OFFSET_PPM),
+)
+
+# A packet's first transition lands one twelfth of a clk_144 period further
+# after a rising edge for each phase index (`_align_to_phase`), never
+# closer than `_PHASE_MARGIN_PS` to an edge itself, so the twelve phases
+# cover the clock period and none puts a transition exactly on an edge.
+_PHASE_MARGIN_PS = 200
+
+
+# The single-ended pair may sit three clk_144 cycles from `rxd`
+# (spec/decision-records/0018). Every output that far behind `rxd` is the
+# displacement `_receive_at_phase` can drive, since its receivers must not
+# lead `rxd`. With it an 82 ns SE0 is seen whole and 20.8 ns late, and the
+# `rxd` transition that ends the SE0 falls inside the run the pair shows,
+# 61 ns (eight cycles) after that run began: the least margin
+# `EOP_SE0_MIN_CYCLES` has over an SE0 a receiver must still accept.
+EOP_PAIR_LAG_NS = 3 * CLK144_PERIOD_NS_NOMINAL
+_EOP_LAG_SKEW = ReceiverSkew(rxdp_fall=EOP_PAIR_LAG_NS, rxdm_rise=EOP_PAIR_LAG_NS,
+                             rxdp_rise=EOP_PAIR_LAG_NS, rxdm_fall=EOP_PAIR_LAG_NS)
+
+
+def _eop_sweep_scenarios():
+    """Two short data packets, the last bit cell before the EOP a J in one
+    and a K in the other: the line state SE0 starts from decides nothing in
+    a duration-qualified detector, but it decided what the retired one
+    decoded the J after a short SE0 as -- a '1' after a J, a '0' after a
+    K. The J one has a transition in every bit cell."""
+    ends_in_j = scenarios.all_zeros_payload()
+    ends_in_k = scenarios.all_ones_payload(n_bytes=1)
+    assert (ends_in_j.states[-4], ends_in_k.states[-4]) == (LineState.J, LineState.K)
+    return [ends_in_j, ends_in_k]
+
+
+def _packet_failure(mon, expected_bytes):
+    """None when exactly `expected_bytes` came back with no `RxError` and
+    `RxActive` is low again; else what went wrong. `RxActive` alone is not
+    looked at: it falls at a missed EOP too, on the stuff error or the
+    watchdog."""
+    if bytes(mon.bytes) != expected_bytes:
+        return f"got {mon.bytes!r}, expected {expected_bytes!r}"
+    if mon.saw_error:
+        return "RxError was asserted"
+    if not mon.saw_active:
+        return "RxActive never asserted"
+    if mon.active_trace[-1]:
+        return "RxActive never returned low"
+    return None
+
+
+class _PacketRxMonitor(RxMonitor):
+    """`RxMonitor`, with `RxError` attributed to the packet. The framer holds
+    `rx_error` from the cycle a packet raised it until the next SYNC locks
+    (`rtl/usb_rx_framer.v`), and a monitor is started before its packet:
+    where the EOP variants are packets that raise it
+    (`test_usb_rx_eop_strobe.py`), it would otherwise report the previous
+    packet's error for a clean one. `saw_error` counts `RxError` from the
+    first sample `RxActive` is high on; `error_trace` has every sample."""
+
+    def __init__(self, dut):
+        super().__init__(dut)
+        self.error_trace = []  # one bool per clk_utmi edge
+
+    async def _run(self):
+        while True:
+            await RisingEdge(self.dut.clk_utmi)
+            await ReadOnly()
+            if self.dut.RxValid.value:
+                self.bytes.append(int(self.dut.DataIn.value))
+            error = bool(self.dut.RxError.value)
+            self.error_trace.append(error)
+            self.active_trace.append(bool(self.dut.RxActive.value))
+            self.sample_times_ns.append(get_sim_time(units="ns"))
+            if error and self.saw_active:
+                self.saw_error = True
+
+
+async def _align_to_phase(dut, phase, clk_period_ps):
+    """Return at the instant to issue a write for it to land `phase` whole
+    clk_144 periods, and `phase` twelfths of one more, after the rising
+    edge this wait began on -- never closer than `_PHASE_MARGIN_PS` to an
+    edge. Both things a phase can mean to the sampler then vary over
+    `EOP_SWEEP_PHASES`: where a transition falls within a clock period,
+    and where the phase counter stands when the transition arrives. Every
+    call re-anchors on a rising edge, so a phase is reproduced exactly
+    however far the rate offsets moved the clock on between two calls."""
+    for _ in range(phase + 1):
+        await RisingEdge(dut.clk_144)
+    await Timer(_PHASE_MARGIN_PS + round(phase * clk_period_ps / EOP_SWEEP_PHASES),
+                unit="ps")
+
+
+async def _receive_at_phase(dut, states, phase, *, se0_ns=None, skew=None,
+                            rxd_se0="hold", timing=None, clk_period_ps=None,
+                            idle_bit_times=4, settle_utmi_cycles=30):
+    """Drive one packet between idle intervals with its first transition at
+    oversampling phase `phase`, and return the receive monitor, the bus
+    reset monitor, the time of that first transition and the EOP timestamps
+    `_assert_rxactive_eop_window` takes (the SE0->J transition and the end
+    of EOP's J bit).
+
+    The packet is preceded by an EOP on its own (SE0, SE0, J, as a receiver
+    that joins the bus mid-packet sees), started at phase 0. Its SE0 -> J
+    transition is the last one before the packet and re-anchors the
+    sampler's free-running phase counter, so where that counter stands when
+    the packet's first transition arrives depends on the phase alone, not
+    on how long the previous packet was: the control and the variants of
+    one phase see the same clock relationship.
+
+    `clk_period_ps` is the running clk_144 period (nominal by default).
+    `se0_ns` drives EOP's SE0 for that time in place of its two bit cells.
+    `skew` drives the single-ended pair displaced against `rxd`
+    (`SplitReceiverTransceiver`), which must not lead `rxd`: the first
+    cell's `rxd` crossover is then the write this sequence issues first.
+    `rxd_se0` is what `rxd` reads in SE0 there (`SplitReceiverTransceiver`).
+    With neither `se0_ns` nor `skew`, the packet is the scenario's own.
+    """
+    assert tuple(states[-3:]) == EOP_STATES, "does not terminate in a well-formed EOP"
+    timing = timing if timing is not None else TimingConfig()
+    if clk_period_ps is None:
+        clk_period_ps = round(CLK144_PERIOD_NS_NOMINAL * 1000)
+    if skew is None:
+        tx = IdealTransceiver(dut.dp, dut.dm, drive_rxd=dut.rxd, timing=timing)
+    else:
+        assert min(skew.rxdp_fall, skew.rxdp_rise, skew.rxdm_rise, skew.rxdm_fall) >= 0.0
+        tx = SplitReceiverTransceiver(dut.dp, dut.dm, dut.rxd, skew=skew, rxd_se0=rxd_se0,
+                                      timing=timing)
+    mon = _PacketRxMonitor(dut)
+    rst = BusResetMonitor(dut)
+    mon.start()
+    rst.start()
+    try:
+        await tx.drive_idle(idle_bit_times)
+        await _align_to_phase(dut, 0, clk_period_ps)
+        await tx.drive_states(EOP_STATES)
+        await _align_to_phase(dut, phase, clk_period_ps)
+        t_start = get_sim_time(units="ns")
+        if se0_ns is not None:
+            await tx.drive_states(states[:-3])  # SYNC + stuffed body
+            await tx.drive_state_for(LineState.SE0, se0_ns)
+            t_se0_to_j = get_sim_time(units="ns")
+            await tx.drive_states(states[-1:])  # EOP's terminating J bit
+            t_eop_end = get_sim_time(units="ns")
+        elif skew is None:
+            await tx.drive_states(states[:-1])  # through EOP's two SE0 cells
+            t_se0_to_j = get_sim_time(units="ns")
+            await tx.drive_states(states[-1:])  # EOP's terminating J bit
+            t_eop_end = get_sim_time(units="ns")
+        else:
+            await tx.drive_states(states)
+            t_se0_to_j = tx.cell_starts[-1]
+            t_eop_end = get_sim_time(units="ns")
+        await tx.drive_idle(idle_bit_times)
+        await ClockCycles(dut.clk_utmi, settle_utmi_cycles)
+    finally:
+        rst.stop()
+        mon.stop()
+    return mon, rst, t_start, (t_se0_to_j, t_eop_end)
+
+
+def _assert_received(failure, rst, mon, stamps, what,
+                     clk144_period_ns=CLK144_PERIOD_NS_NOMINAL):
+    assert failure is None, f"{what}: {failure}"
+    assert not rst.saw_reset, f"{what}: BusReset was asserted"
+    _assert_rxactive_eop_window(mon.active_trace, mon.sample_times_ns,
+                                window_lo_ns=stamps[0],
+                                window_hi_ns=stamps[1]
+                                + eop_deassert_latency_max_ns(clk144_period_ns))
+
+
+async def _control_packet_at_every_phase(dut, scenario, timing=None,
+                                      clk144_period_ns=CLK144_PERIOD_NS_NOMINAL):
+    """Drive the scenario's own packet, EOP of two bit cells, at every
+    oversampling phase, and require each to come back byte-exact with no
+    `RxError`: the control for the EOP variants driven at that phase, which
+    shows the phase locks the SYNC and carries the packet. Returns the byte
+    stream expected of it."""
+    expected = scenarios.byte_stream_for_scenario(scenario)
+    for phase in range(EOP_SWEEP_PHASES):
+        mon, _rst, _t, _stamps = await _receive_at_phase(
+            dut, scenario.states, phase, timing=timing,
+            clk_period_ps=round(clk144_period_ns * 1000),
+        )
+        what = f"control packet with a two-bit EOP, {scenario.name}, phase {phase}/12"
+        assert _packet_failure(mon, expected) is None, f"{what}: {_packet_failure(mon, expected)}"
+    return expected
+
+
+async def _sweep_eop_width(dut, clk144_period_ns):
+    """The grid of issue #999's first acceptance criterion, for the clk_144
+    period given (144 MHz here, 48 MHz on the 4x schedule): SE0 from the
+    82 ns a receiver must accept to the 175 ns a transmitter sends, at
+    every oversampling phase, at nominal timing and at both ends of the
+    rate tolerance with host and device offset in opposite directions.
+    Returns how many cases were received; each one that was not raises."""
+    assert (EOP_SWEEP_WIDTHS_NS[0], EOP_SWEEP_WIDTHS_NS[-1]) == (EOP_SE0_RECEIVER_MIN_NS,
+                                                                EOP_SE0_TRANSMITTER_MAX_NS)
+    received = 0
+    for host_ppm, device_ppm in EOP_SWEEP_OFFSETS_PPM:
+        clk144_ns, clk_utmi_ns = await _device_clock_periods(device_ppm, clk144_period_ns)
+        await start_test(dut, clk144_ns, clk_utmi_ns)
+        timing = TimingConfig(freq_offset_ppm=host_ppm)
+        for scenario in _eop_sweep_scenarios():
+            label = f"host {host_ppm:+.0f} ppm, clk_144 {device_ppm:+.0f} ppm, {scenario.name}"
+            expected = await _control_packet_at_every_phase(dut, scenario, timing, clk144_ns)
+            for phase in range(EOP_SWEEP_PHASES):
+                for width in EOP_SWEEP_WIDTHS_NS:
+                    what = f"SE0 of {width} ns, {label}, phase {phase}/12"
+                    mon, rst, _t, stamps = await _receive_at_phase(
+                        dut, scenario.states, phase, se0_ns=width, timing=timing,
+                        clk_period_ps=round(clk144_ns * 1000),
+                    )
+                    _assert_received(_packet_failure(mon, expected), rst, mon, stamps, what,
+                                     clk144_ns)
+                    received += 1
+    return received
+
+
+def _log_eop_sweep(dut, received, what):
+    cases = len(EOP_SWEEP_OFFSETS_PPM) * 2 * EOP_SWEEP_PHASES * len(EOP_SWEEP_WIDTHS_NS)
+    assert received == cases, f"{what}: {received} of {cases} cases received"
+    dut._log.info(f"{what}: {received} of {cases} cases received byte-exact with no RxError")
+
+
+@cocotb.test()
+async def test_short_eop_is_received_over_all_phases_and_rate_tolerances(dut):
+    """An EOP whose SE0 is anywhere from the 82 ns a receiver must accept
+    (TFEOPR) to the 175 ns a transmitter may send (TFEOPT) ends the packet
+    at every oversampling phase, at nominal timing and at both ends of the
+    rate tolerance with host and device offset in opposite directions:
+    exactly the packet's bytes, no `RxError`, no `BusReset`, and `RxActive`
+    falling inside the EOP window. Every phase is run: the control packet
+    locks the SYNC at each one first."""
+    received = await _sweep_eop_width(dut, CLK144_PERIOD_NS_NOMINAL)
+    _log_eop_sweep(dut, received, "short-EOP sweep at 144 MHz, 12x")
+
+
+@cocotb.test()
+async def test_short_eop_is_received_with_the_pair_displaced(dut):
+    """The 82 ns EOP (TFEOPR) with the single-ended pair three clk_144 cycles
+    behind `rxd`, the window spec/decision-records/0018 ratifies, at every
+    oversampling phase, with `rxd` holding its last level through the SE0,
+    reading it as K and reading it as J. The SE0 the pair shows begins
+    20.8 ns late and the `rxd` transition that ends it falls eight cycles
+    into it: the detector must take that run for an EOP on either of its
+    two rules, and must not take the 20.8 ns both-low the displacement
+    puts at each transition of the packet for one."""
+    await start_test(dut)
+    assert min(_EOP_LAG_SKEW.rxdp_fall, _EOP_LAG_SKEW.rxdp_rise,
+                _EOP_LAG_SKEW.rxdm_rise, _EOP_LAG_SKEW.rxdm_fall) == EOP_PAIR_LAG_NS
+    width = EOP_SE0_RECEIVER_MIN_NS
+    for scenario in _eop_sweep_scenarios():
+        expected = await _control_packet_at_every_phase(dut, scenario)
+        for rxd_se0 in ("hold", 0, 1):
+            for phase in range(EOP_SWEEP_PHASES):
+                what = (f"SE0 of {width:.0f} ns with the pair {EOP_PAIR_LAG_NS:.1f} ns behind "
+                        f"rxd, rxd {rxd_se0} in SE0, {scenario.name}, phase {phase}/12")
+                mon, rst, _t, stamps = await _receive_at_phase(
+                    dut, scenario.states, phase, se0_ns=width, skew=_EOP_LAG_SKEW,
+                    rxd_se0=rxd_se0,
+                )
+                _assert_received(_packet_failure(mon, expected), rst, mon, stamps, what)
+
+
+@cocotb.test()
+async def test_se0_of_14_ns_at_a_transition_is_not_an_eop(dut):
+    """Both lines low for the full TFST of section 7.1.4.1 at every
+    transition of a packet, at each oversampling phase: the packet is
+    received byte-exact with no `RxError` and no `BusReset`, and `RxActive`
+    forms one interval that falls inside the EOP window -- the both-low
+    interval before a K -> J transition has the SE0-then-J shape of an EOP
+    and is 14 ns long. The control packet at the same phase is the
+    zero-skew one."""
+    await start_test(dut)
+    assert _TFST_SKEW.both_low_jk() == TRANSITION_SE0_MAX_NS
+    assert _TFST_SKEW.both_low_kj() == TRANSITION_SE0_MAX_NS
+    for scenario in _eop_sweep_scenarios():
+        expected = await _control_packet_at_every_phase(dut, scenario)
+        for phase in range(EOP_SWEEP_PHASES):
+            what = (f"both lines low {TRANSITION_SE0_MAX_NS:.0f} ns at every transition, "
+                    f"{scenario.name}, phase {phase}/12")
+            mon, rst, _t, stamps = await _receive_at_phase(dut, scenario.states, phase,
+                                                           skew=_TFST_SKEW)
+            _assert_received(_packet_failure(mon, expected), rst, mon, stamps, what)

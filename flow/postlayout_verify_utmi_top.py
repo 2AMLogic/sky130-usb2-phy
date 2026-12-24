@@ -832,6 +832,8 @@ def classify_extract_warnings(warnings: list) -> dict[str, int]:
             key = "layers_outside_deck"
         elif text.startswith("--spef:"):
             key = "spef_omitted_nets_unknown_to_def"
+        elif "hierarchical names containing" in text and "renamed with" in text:
+            key = "hierarchical_net_names_renamed"
         else:
             key = "other"
         counts[key] = counts.get(key, 0) + 1
@@ -887,7 +889,10 @@ def extract_stage(envelope: dict, request: dict, spef_rel: str, spef_sha256: str
             "are label and pin layers no rule of the connectivity graph references; "
             "spef_omitted_nets_unknown_to_def are SPEF blocks for nets the DEF does "
             "not name (floating cell outputs such as the CTS dummy loads), which "
-            "OpenSTA would reject and attach to no driver."
+            "OpenSTA would reject and attach to no driver; "
+            "hierarchical_net_names_renamed are nets named inside a generate block, "
+            "whose '.' ngspice reads as its own hierarchy separator, written with "
+            "'_' so that every node keeps an addressable name."
         ),
     }
 

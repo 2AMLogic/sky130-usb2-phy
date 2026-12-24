@@ -1,0 +1,30 @@
+{
+  "_comment": "Negative control for the EOP detector of issue #999: usb_rx_path built with EOP_STROBE_QUALIFY = 1, the retired bit-strobe detector (SE0, SE0, J at each recovered bit centre), which misses an EOP shorter than about 125 ns. Not a configuration the PHY is assembled in.",
+  "schema": "klt.functional_verification.request/1",
+  "engine": "icarus",
+  "sources": [
+    "../rtl/usb_bit_sync.v",
+    "../rtl/usb_nrzi_decoder.v",
+    "../rtl/usb_bit_destuffer.v",
+    "../rtl/usb_rx_framer.v",
+    "../rtl/usb_linestate.v",
+    "../rtl/usb_rx_cdc.v",
+    "../rtl/usb_rx_path.v"
+  ],
+  "hdl_toplevel": "usb_rx_path",
+  "testbench": {
+    "module": "test_usb_rx_eop_strobe",
+    "testcase": null
+  },
+  "parameters": {
+    "EOP_STROBE_QUALIFY": 1
+  },
+  "options": {
+    "coverage": false,
+    "timescale": [
+      "1ns",
+      "1ps"
+    ],
+    "random_seed": 1
+  }
+}

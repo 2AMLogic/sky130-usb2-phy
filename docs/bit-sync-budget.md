@@ -374,16 +374,24 @@ that disagree); the constant is `SKEW_TOLERANCE_CYCLES`.
 and (iii) and by what reads the pair. The indication lasts until the later
 output switches (16.44 ns measured, 14 ns allowed by TFST for both-low),
 which (ii) requires to be before the sample; and it can never be an EOP or
-a reset, because EOP needs two SE0 samples and a J sample, samples are at
-least 6 cycles (41.7 ns) apart, and a bus reset needs 2.5 us. Driven with
+a reset. Since #999 the EOP is qualified by the duration of its SE0 on
+every clk_144 cycle (`rtl/usb_rx_framer.v`): an SE0 ends a packet when the
+pair shows it for four cycles (27.8 ns) with no `rxd` transition inside
+it, or when one side of the `rxd` transition inside it is six cycles, and
+14 ns is at most three cycles, centred on that transition. A bus reset
+needs 2.5 us. Driven with
 both lines low for the full 14 ns at every transition, the packet is
 received with one `RxActive` interval, no `RxError` and no `BusReset`
-(`test_both_lines_low_at_a_transition_is_not_an_eop`,
-`test_displaced_single_ended_edges_are_received_and_are_not_se0` in
-`test_usb_rx.py`). `rxd`'s level while the line is SE0 is not defined by
-the receiver and is not relied on: EOP is recognised with `rxd` held, and
+(`test_both_lines_low_at_a_transition_is_not_an_eop` in
+`test_usb_utmi_top.py`;
+`test_displaced_single_ended_edges_are_received_and_are_not_se0` and
+`test_se0_of_14_ns_at_a_transition_is_not_an_eop` in `test_usb_rx.py`).
+`rxd`'s level while the line is SE0 is not defined by
+the receiver and is not relied on: the detector reads `rxd`'s transitions
+and never its level, and EOP is recognised with `rxd` held, and
 with it reading K so that it re-anchors the sampler on entry and on exit
-(`test_rxd_level_in_se0_is_not_relied_on`).
+(`test_rxd_level_in_se0_is_not_relied_on` in `test_usb_utmi_top.py`;
+`test_short_eop_is_received_with_the_pair_displaced` in `test_usb_rx.py`).
 
 **Measured cases as stimulus**: the four corners §7 names and the
 per-direction extremes of the 20 ns / 2.0 V stimulus, each driving a

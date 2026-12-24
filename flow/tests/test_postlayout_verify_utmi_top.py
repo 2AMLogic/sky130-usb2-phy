@@ -221,8 +221,8 @@ def test_extract_warnings_are_classified_by_mechanism():
     )
     assert set(counts) == {
         "abstract_cell_pins_tied_on_one_net", "abstract_cell_without_substrate_tie_label",
-        "dead_metal", "def_pins_kept_internal", "layers_outside_deck",
-        "spef_omitted_nets_unknown_to_def",
+        "dead_metal", "def_pins_kept_internal", "hierarchical_net_names_renamed",
+        "layers_outside_deck", "spef_omitted_nets_unknown_to_def",
     }
     assert pv.classify_extract_warnings(["something new", "something new"]) == {"other": 2}
     assert pv.classify_extract_warnings([]) == {}
