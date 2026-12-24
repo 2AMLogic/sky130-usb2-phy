@@ -2,7 +2,7 @@
   "status": "ratified",
   "source": {
     "file": "spec/usb2-phy.md",
-    "content_hash": "sha256:45c80e06067047fbcb34c9f2b43dc7b0e41241833549cb8d0a274199dc3b99cb"
+    "content_hash": "sha256:907864175021035d794f124fc1b66f6b3375f32979b5ef0a416863e41171bd86"
   },
   "note": "Digital-partition rows of the ratified spec/usb2-phy.md (Ratified 2026-08-05), derived by hand from its sections 2-6 and re-read 2026-12-22 after DR-0003 Decisions 2 and 3 were ratified (issue #865), which changed no digital row. A repo-side gate (signoff/check.py) re-hashes the source and fails when it moves. Rows owned by the analog partition or the PLL, the high-speed stretch rows and the host-side load condition are listed under excluded and are not accounted for here.",
   "rows": [
@@ -126,7 +126,7 @@
     {
       "id": "receiver-linestate-output-interface",
       "spec_section": "6",
-      "reason": "Row 6-17 (#110) covers the single-ended receiver outputs that supply LineState. The existing digital rows cover LineState reporting (utmi-core-signal-set) and the 144 MHz sampling clock (oversampling-ratio). Receiver output settling and skew remain ungraded under row 6-17 pending a ratified bound and a record graded against it (#900)."
+      "reason": "Row 6-17 (#110) covers the single-ended receiver outputs that supply LineState. The existing digital rows cover LineState reporting (utmi-core-signal-set) and the 144 MHz sampling clock (oversampling-ratio). The outputs' skew against RXD is graded on the analog side of the row against the window DR-0017 ratified (issue #900); no digital row changed with it."
     },
     {
       "id": "pullup-resistance",

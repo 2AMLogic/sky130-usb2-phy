@@ -10,7 +10,8 @@ This directory is the harness plus one experiment directory per block port (see
 acceptance only), `diff-receiver-sensitivity` (#111, first block) and
 `se-receiver-dp-thresholds` / `se-receiver-dm-thresholds` (#110) and
 `dplus-pullup-tolerance` (#113) and `driver-signal-quality` / `driver-static` (#112) and
-`receiver-edge-skew` (#871, the three receivers timed together) and
+`receiver-edge-skew` (#871, the three receivers timed together; #900, row 6-17's
+skew window) and
 `dplus-pullup-load-14k25` / `-15k75` / `-24k80` (#916, the pull-up at the
 host-load endpoints).
 
@@ -943,9 +944,16 @@ falls on is the measurement's outcome, not its premise, so both are reported.
 Flags: `t_*_first_*` (CROSS=1) and `t_*_last_*` (CROSS=LAST) must equal the directed
 crossing within 1 ps, so a chattering output or one whose first crossing runs the
 wrong way fails the corner and is named; a crossing the simulator cannot find is a
-missing measurement and fails the corner. No receiver-delay or skew limit is
-ratified: the timing measurements carry no bound, nothing maps to a spec row, and
-the record is a schematic measurement at the stated loading, not a graded claim.
+missing measurement and fails the corner. Since #900 the bench states row 6-17,
+the single-ended receiver output interface to the UTMI layer, as its claim and
+grades it: DR-0017 (ratified 2026-12-23, for that row alone) requires each
+single-ended output to switch within 3 `clk_144` cycles of RXD's edge, on either
+side, so each of the 24 `off_dp_*` / `off_dm_*` carries a tb.json check of
++/-20.833 ns (3 / 144 MHz = 20.8333 ns, rounded down) and maps to the row in
+`harness/spec_limits.py`, so the request carries the same limit for `klt sim` to
+grade. `t_pad_*`, the crossing times, `both_low_*` and `both_high_*` carry no
+bound and are reported, not graded: the ruling gives none for the two overlap
+intervals or for RXD's own delay.
 
 ```bash
 python3 sim/run_corners.py receiver-edge-skew

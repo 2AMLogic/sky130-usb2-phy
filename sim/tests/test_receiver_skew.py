@@ -1,9 +1,11 @@
-"""Toolchain-free tests for the receiver edge-skew experiment (issue #871).
+"""Toolchain-free tests for the receiver edge-skew experiment (issue #871, #900).
 
 No klt, ngspice or PDK: reports are synthetic. These prove the harness accepts a consistent
 grid, that a missing, non-finite or chattering crossing, a wrong-way first crossing, a wrong
-stimulus crossover voltage and an incomplete grid never pass, and that no timing measurement
-carries a limit (none is ratified). `recompute.py`'s waveform arithmetic is checked against
+stimulus crossover voltage, an offset outside row 6-17's window and an incomplete grid never
+pass, and that only the 24 single-ended-to-differential offsets carry a limit (the ratified
+row 6-17 window, DR-0017): the crossing times and the both-low / both-high intervals are
+reported, not graded. `recompute.py`'s waveform arithmetic is checked against
 piecewise-linear waveforms with known crossings. They say nothing about the circuit itself;
 that is the recorded 45-corner run.
 """
@@ -27,6 +29,8 @@ EXP = "receiver-edge-skew"
 MATRIX = mx.load()
 TB = json.loads((SIM / EXP / "testbench/tb.json").read_text())
 CROSSOVERS = {"c1p3": 1.3, "c1p65": 1.65, "c2p0": 2.0}
+WINDOW_NS = 20.833   # 3 clk_144 cycles, row 6-17's window (DR-0017)
+OFFSETS = {n for n in TB["measure"] if n.startswith(("off_dp_", "off_dm_"))}
 
 
 def load_recompute():
@@ -52,7 +56,8 @@ def case_names(tag):
 
 
 def corner_values(_p=None, _t=None, _v=None):
-    """One corner's 180 values, consistent with every check (all corners alike)."""
+    """One corner's 180 values in display units (ns, V), consistent with every check (all
+    corners alike)."""
     out = {}
     for n in TB["measure"]:
         if n.startswith("t_rxd_") and "_first_" not in n and "_last_" not in n:
@@ -61,8 +66,14 @@ def corner_values(_p=None, _t=None, _v=None):
     return out
 
 
+def raw_values(p=None, t=None, v=None):
+    """The same corner as a `klt sim` report carries it: every `_ns` value in raw seconds,
+    the tb.json `scale` (1e9) below the harness's display units."""
+    return {n: (x / 1e9 if n.endswith("_ns") else x) for n, x in corner_values(p, t, v).items()}
+
+
 def report(tamper=None):
-    return synthetic_report(MATRIX, corner_values, tamper=tamper)
+    return synthetic_report(MATRIX, raw_values, tamper=tamper)
 
 
 def test_good_grid_passes():
@@ -85,6 +96,9 @@ def test_good_grid_passes():
     # the stimulus did not cross where it was told to
     (lambda r: meas(r, 8, "v_pad_e20_c2p0_kj_v").update(value=2.5), "above max 2.01"),
     (lambda r: meas(r, 8, "v_pad_e4_c1p3_jk_v").update(value=1.0), "below min 1.29"),
+    # a single-ended output outside row 6-17's window: late and early
+    (lambda r: meas(r, 9, "off_dp_e20_c2p0_kj_ns").update(value=2.1e-08), "above max 20.833"),
+    (lambda r: meas(r, 9, "off_dm_e20_c2p0_jk_ns").update(value=-2.1e-08), "below min -20.833"),
     # incomplete grid
     (lambda r: r["corners"].pop(), "missing from report"),
     (lambda r: r["corners"][2].update(status="error"), "simulation status"),
@@ -100,29 +114,49 @@ def test_failure_names_corner_and_value():
     assert any(p.startswith("tt_-40c_3.00v: v_pad_e4_c1p3_jk_v=1 ") for p in probs), probs
 
 
-def test_crossover_bound_edges_pass():
+def test_offset_outside_the_window_names_the_corner_and_the_offset():
+    probs = rs.evaluate(report(lambda r: meas(r, 0, "off_dm_e20_c2p0_kj_ns").update(value=2.09e-08)),
+                        MATRIX.points(), TB)[1]
+    assert any(p.startswith("tt_-40c_3.00v: off_dm_e20_c2p0_kj_ns=20.9 above max 20.833") for p in probs), probs
+
+
+def test_bound_edges_pass():
     def edge(_p, _t, _v):
-        v = corner_values()
+        v = raw_values()
         v["v_pad_e4_c1p3_jk_v"], v["v_pad_e20_c2p0_kj_v"] = 1.29, 2.01
+        # an offset exactly on either end of row 6-17's window is inside it
+        v["off_dp_e4_c1p3_jk_ns"], v["off_dm_e20_c2p0_kj_ns"] = WINDOW_NS / 1e9, -WINDOW_NS / 1e9
         return v
     assert rs.evaluate(synthetic_report(MATRIX, edge), MATRIX.points(), TB)[1] == []
 
 
-def test_no_timing_measurement_is_graded():
-    """No receiver-delay or skew limit is ratified: the only bounds are the crossing flags and
-    the crossover-voltage check on the stimulus, and nothing maps to a spec row."""
-    assert spec_limits.measurement_limits(EXP, TB) == {}
+def test_only_the_offsets_are_graded_against_row_6_17():
+    """Row 6-17's window (DR-0017) is the one ratified bound: the 24 `off_dp_*` / `off_dm_*`
+    measurements map to it at +/-20.833 ns, and nothing else does. The crossing flags and the
+    crossover-voltage check on the stimulus stay engineering criteria; the crossing times and
+    the both-low / both-high intervals are reported, not graded."""
+    limits = spec_limits.measurement_limits(EXP, TB)
+    assert set(limits) == OFFSETS and len(OFFSETS) == 24
+    for name, entry in limits.items():
+        assert entry["row"] == "6-17" and entry["role"] == "skew"
+        assert entry["display_limits"] == {"min": -WINDOW_NS, "max": WINDOW_NS} and entry["unit"] == "ns"
+        assert entry["limits"] == {"min": -WINDOW_NS / 1e9, "max": WINDOW_NS / 1e9} and entry["scale"] == 1e9
+        assert TB["checks"][name] == {"min": -WINDOW_NS, "max": WINDOW_NS}
+    assert {n for n, (row, _) in spec_limits.BENCH_ROWS[EXP].items() if row == "6-17"} == OFFSETS
     for name, rule in TB["checks"].items():
         if name.startswith("v_pad_"):
             assert set(rule) == {"min", "max"}
             nominal = CROSSOVERS[name.split("_")[3]]
             assert rule == {"min": nominal - 0.01, "max": nominal + 0.01}
+        elif name in OFFSETS:
+            assert set(rule) == {"min", "max"}
         else:
             assert set(rule) == {"same_as"} and rule["same_as"]["tol"] == 0.001
             directed = name.replace("_first_", "_").replace("_last_", "_")
             assert rule["same_as"]["measure"] == directed
-    assert set(TB["checks"]) == {n for n in TB["measure"] if "_first_" in n or "_last_" in n or n.startswith("v_pad_")}
-    for n in ("t_pad_e4_c1p3_jk_ns", "t_rxd_e20_c2p0_kj_ns", "off_dp_e4_c1p3_jk_ns", "off_dm_e20_c2p0_kj_ns",
+    assert set(TB["checks"]) == {n for n in TB["measure"]
+                                 if "_first_" in n or "_last_" in n or n.startswith("v_pad_")} | OFFSETS
+    for n in ("t_pad_e4_c1p3_jk_ns", "t_rxd_e20_c2p0_kj_ns", "t_rxdp_e4_c1p3_jk_ns", "t_rxdm_e4_c1p3_jk_ns",
               "both_low_e4_c1p3_jk_ns", "both_high_e20_c2p0_kj_ns"):
         assert n in TB["measure"] and n not in TB["checks"]
 
@@ -169,17 +203,33 @@ def test_deck_drives_all_three_receivers_from_one_pair_per_set():
         assert f".subckt {cell} " in net and "sky130_fd_pr__" in net and "gf180" not in net.lower()
 
 
-def test_record_discloses_method_and_no_limit():
+def test_record_discloses_method_and_the_row_6_17_window():
     m = render_manifest(EXP, MATRIX, "PASS", corner_values)
     rec = render(m, TB)
     assert "Monte Carlo was NOT run" in rec and "harness smoke deck" not in rec
-    assert "no receiver-delay or skew limit is ratified" in rec and "not graded" in rec
-    assert "Spec limits (envelope)" not in rec
+    assert "row 6-17" in rec and "spec row 6-17" in rec
+    assert "Row 6-17 window (DR-0017" in rec and "+/-20.833 ns" in rec
+    assert "reported, not graded" in rec and "gives no limit for the two overlap intervals" in rec
+    assert "no receiver-delay or skew limit is ratified" not in rec and "none is ratified" not in rec
+    assert "does not name" in rec and "20261221-193725-dbac1c8" in rec
     assert "50 fF" in rec and "VDD/2" in rec and "1.3, 1.65, 2.0" in rec
     assert "xschem exports of design/differential_receiver.sch" in rec
     assert rec.count("\n| `") >= 180  # the ranges table lists every measurement
     row = next(l for l in rec.splitlines() if l.startswith("| `off_dp_e20_c2p0_jk_ns`"))
     assert row == "| `off_dp_e20_c2p0_jk_ns` | 45 | 2.2 (`ff_-40c_3.00v`) | 2.2 (`tt_27c_3.60v`) |"
+    assert "graded for row 6-17's window alone" in rec
+    # the limits section names the row for every offset and no other measurement
+    mapping = spec_limits.measurement_limits(EXP, TB)
+    summary = {n: {"envelope": {"pass": 45, "fail": 0}, "harness": {"pass": 45, "fail": 0}, "disagree": 0}
+               for n in mapping}
+    with_limits = render(m, TB, spec_limits={"mapping": mapping, "summary": summary})
+    assert "## Spec limits (envelope) and harness cross-check" in with_limits
+    cross = with_limits.split("## Spec limits (envelope) and harness cross-check")[1].split("\nScope:")[0]
+    rows = [l for l in cross.splitlines() if l.startswith("| `")]
+    assert len(rows) == 24 and all("| 6-17 | >= -20.833 and <= 20.833 ns | 45/0 | 45/0 | 0 |" in l for l in rows)
+    assert not any(l.startswith(("| `t_", "| `both_", "| `v_pad_")) for l in rows)
+    assert "inside the engineering criteria in the Method section" in with_limits
+    assert "ratified row 6-17 window (DR-0017" in with_limits
 
 
 def test_generated_testbench_inputs_are_fresh():

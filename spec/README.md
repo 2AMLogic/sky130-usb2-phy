@@ -52,6 +52,7 @@ spec/
 | [0014](decision-records/0014-utmi-105-port-table-reconciliation.md) | The UTMI port table against the primary UTMI 1.05 text | Proposed |
 | [0015](decision-records/0015-pad-side-receive-interface.md) | The pad-side receive interface: `rxd` carries the data, the single-ended pair qualifies it | Proposed |
 | [0016](decision-records/0016-fs-pad-capacitance-and-receiver-hysteresis.md) | Full-speed pad capacitance and single-ended receiver hysteresis | Proposed |
+| [0017](decision-records/0017-single-ended-receiver-output-skew-window.md) | A skew window for the single-ended receiver outputs, row 6-17 only | Ratified (operator ruling 2026-12-23) |
 
 A record is never deleted or rewritten once ratified — a later change
 supersedes it with a new record rather than editing history in place.
