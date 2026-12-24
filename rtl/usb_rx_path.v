@@ -36,9 +36,9 @@ module usb_rx_path #(
     // be to end a packet when the line returns to J (issue #999) -- the
     // longer half either side of the last rxd transition inside it, and
     // the whole of an SE0 with none. 6 and 4, the defaults, are for the 12x
-    // schedule at 144 MHz. On the 4x schedule below a cycle is 20.8 ns and
-    // the same two limits of the standard (82 ns accepted, 14 ns rejected)
-    // are three cycles and one: set 3 and 2 with FALLING_EDGE_CAPTURE.
+    // schedule at 144 MHz. On the 4x schedule below a cycle is 20.8 ns, 82 ns
+    // is at least three cycles and 14 ns at most one: its bench sets 3 and 2
+    // with FALLING_EDGE_CAPTURE (verification/request-usb-rx-eop-4x.json).
     // EOP_STROBE_QUALIFY builds the retired bit-strobe detector, the
     // negative control of that one (verification/request-usb-rx-eop-strobe.json).
     parameter integer EOP_SE0_MIN_CYCLES    = 6,

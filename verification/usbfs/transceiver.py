@@ -216,12 +216,13 @@ class SplitReceiverTransceiver:
             return 0
         return current if self.rxd_se0 == "hold" else self.rxd_se0
 
-    async def drive_states(self, states):
+    async def drive_states(self, states, period_ns=None):
         """Drive one `LineState` per FS bit period, in order (including this
         instance's `timing` knobs). The whole write schedule is computed
         first, so a single-ended output that leads RXD is written before the
         cell boundary it belongs to; for that the sequence starts after a
-        lead equal to the largest early offset."""
+        lead equal to the largest early offset. `period_ns` holds every cell
+        for that time instead of a bit period."""
         dp, dm = to_dpdm(self._state)
         rxd = self._rxd
         first_cell = len(self.cell_starts)
@@ -242,7 +243,7 @@ class SplitReceiverTransceiver:
                                first_cell + cell))
             dp, dm, rxd = new_dp, new_dm, new_rxd
             self._state, self._rxd = state, new_rxd
-            t += self.timing.next_bit_period_ns()
+            t += self.timing.next_bit_period_ns() if period_ns is None else period_ns
 
         lead = max(0.0, -min((e[0] for e in events), default=0.0))
         base = get_sim_time(units="ns")
@@ -258,6 +259,13 @@ class SplitReceiverTransceiver:
 
     async def drive_idle(self, bit_times=1):
         await self.drive_states([LineState.J] * bit_times)
+
+    async def drive_state_for(self, state, ns):
+        """Drive one `LineState` for a given time rather than a bit period
+        (the timing knobs do not apply): an EOP's SE0 at a width that is
+        not a whole number of bit cells, as a cable or a hub delivers it
+        (USB 2.0 Table 7-9 lets a receiver see 82 ns)."""
+        await self.drive_states([state], period_ns=ns)
 
 
 __all__ = ["IdealTransceiver", "ReceiverSkew", "SplitReceiverTransceiver"]

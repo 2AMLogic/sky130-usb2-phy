@@ -54,32 +54,39 @@
 // 7.1.11). A transmitter sends 160 to 175 ns of SE0 (TFEOPT), so a packet
 // that has crossed a cable or a hub is the short case.
 //
-// Duration alone does not separate them, because the single-ended pair
-// does not switch with the differential receiver: each output may sit up
-// to three clk_144 cycles from `rxd` (spec/decision-records/0015), and
-// with the falling output early and the rising one late a K -> J
-// transition reads SE0 for six cycles and then J -- the shape of an EOP,
-// as long as the 40 ns an 82 ns SE0 shrinks to from the other side of
-// that window. What does separate them is where the differential
-// transition sits. `rxd_edge` (usb_bit_sync.v's `edge_detect`) marks it.
-// The both-low interval a transition causes is centred on it, so neither
-// half of the run is more than three cycles; a true SE0 of 82 ns has a
-// differential transition at most at its ends, which leaves one half at
-// least eight cycles. So the run ends a packet when either half, on
-// either side of the last `rxd_edge` inside it, is at least
-// `EOP_SE0_MIN_CYCLES` cycles; a run with no differential transition in
-// it is a plain interval, counted whole against
-// `EOP_SE0_QUIET_MIN_CYCLES`. Six and four: nothing the pair shows for
-// less than 27.8 ns ends a packet, nothing 41.7 ns or longer that
-// `rxd` crossed at its centre or 27.8 ns or longer that it did not fails
-// to. (The differential receiver defines no level in SE0, and this
-// reads only its transitions, never its level: a receiver whose output
-// holds, or reads K or J, through SE0 is treated the same. One whose
-// output toggled inside a true SE0 would cut the run in two -- hysteresis
-// keeps it from doing that, spec/decision-records/0016.)
+// Duration alone does not separate them once the single-ended pair is
+// displaced from the differential receiver, as each output may be by up
+// to three clk_144 cycles (20.8 ns, spec/decision-records/0018; measured
+// 13.48 ns after `rxd` and 6.40 ns before it, spec/decision-records/0015):
+// the ends of an 82 ns SE0 moved toward each other by that window leave
+// 40 ns, and the both-low of a transition moved apart by it is 56 ns.
+// What does separate them is where the differential transition sits.
+// `rxd_edge` (usb_bit_sync.v's `edge_detect`) marks it. The both-low a
+// transition causes is centred on that crossover, so with the crossover
+// inside the run neither half of the run is longer than 7 ns + the
+// displacement: three cycles as measured, four at the window. A true SE0
+// has `rxd` transitions at its ends only, which leaves the far side of
+// the run at least 82 - 20.8 = 61 ns, eight cycles. So the run ends a
+// packet when either half, on either side of the last `rxd_edge` inside
+// it, is at least `EOP_SE0_MIN_CYCLES` cycles. A run with no `rxd_edge`
+// in it is counted whole against `EOP_SE0_QUIET_MIN_CYCLES`: a pair
+// displaced together shows TFST as it is, at most three cycles, and the
+// shrunk 82 ns SE0 is five. Six and four: no run shorter than 27.8 ns
+// ends a packet, and none does whose halves about an `rxd_edge` are both
+// under six cycles. A both-low the pair shows only after its crossover
+// (the falling output more than 7 ns late) is counted whole, so it ends a
+// packet if the pair shows it for four cycles: TFST plus the rise's
+// delay beyond the fall's. (The differential receiver defines no level in
+// SE0, and this reads only its transitions, never its level: a receiver
+// whose output holds, or reads K or J, through SE0 is treated the same.
+// One whose output toggled inside a true SE0 would cut the run in two --
+// hysteresis keeps it from doing that, spec/decision-records/0016.)
 //
-// On the 4x schedule (FALLING_EDGE_CAPTURE, 48 MHz) the same two limits
-// are one cycle and three, and `usb_rx_path.v` sets 3 and 2.
+// On the 4x schedule (FALLING_EDGE_CAPTURE, 48 MHz) a cycle is 20.8 ns:
+// 14 ns is at most one cycle and 82 ns at least three, and the 4x bench
+// (verification/request-usb-rx-eop-4x.json) sets 3 and 2. Those separate
+// the two where the pair switches with `rxd`; a displaced pair is covered
+// at 144 MHz only, where a cycle is a twelfth of the SE0.
 //
 // What it replaces sampled the line once per recovered bit period
 // (`bit_strobe`) and wanted SE0, SE0, J: two SE0 samples a bit period
