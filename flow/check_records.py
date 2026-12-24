@@ -3263,7 +3263,7 @@ def check_physical(
                 f"{name}: timing.timed_def must name {PHYSICAL_DEF} of the "
                 f"{LAYOUT_OF_RECORD_CORNER} build, not {timed.get('path')!r} of {timed.get('corner')!r}",
             )
-    if not is_superseded:
+    if not is_superseded and sta is not None:
         if committed_def is None:
             committed_def = sha256_file(REPO_ROOT / PHYSICAL_DEF) if (REPO_ROOT / PHYSICAL_DEF).is_file() else None
         if committed_def is None:

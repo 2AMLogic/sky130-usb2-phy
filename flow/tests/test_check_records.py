@@ -1781,7 +1781,7 @@ def test_wrong_typed_record_kind_on_a_physical_record_exits_1_without_a_tracebac
     record. `[]` and `{}` reached the set-membership hash; a truthy value
     reached `find_chain_anomalies` first. Exit 1, the report on stdout, the
     finding in it, nothing on stderr."""
-    target = nominal_physical_record(phys_sandbox)
+    target = layout_of_record_physical_record(phys_sandbox)
     meta = read_meta(target)
     assert meta["record_kind"] == "physical"
     meta["record_kind"] = value
@@ -5274,15 +5274,17 @@ def physical_records(sandbox: Path) -> list[Path]:
     )
 
 
-def nominal_physical_record(sandbox: Path) -> Path:
+def layout_of_record_physical_record(sandbox: Path) -> Path:
+    """The newest committed physical record of the layout-of-record corner: the
+    one that cites the `layout/` copies and carries the ERC read (decision record 0017)."""
     for p in reversed(physical_records(sandbox)):
-        if read_meta(p)["corner"] == "tt_025C_1v80":
+        if read_meta(p)["corner"] == check_records.LAYOUT_OF_RECORD_CORNER:
             return p
-    raise AssertionError("no committed physical record for the nominal corner")
+    raise AssertionError("no committed physical record for the layout-of-record corner")
 
 
 def mutate_phys(sandbox: Path, mutate, record: Path | None = None) -> check_records.Findings:
-    path = nominal_physical_record(sandbox) if record is None else record
+    path = layout_of_record_physical_record(sandbox) if record is None else record
     meta = read_meta(path)
     mutate(meta)
     _, findings = edit_and_lint(sandbox, path, meta)
@@ -5306,7 +5308,9 @@ def test_committed_physical_records_pass_the_lint(phys_sandbox: Path):
 ])
 @pytest.mark.parametrize("superseded", [False, True])
 def test_only_superseded_shared_outputs_can_change(kind, shared, per_run, check, superseded):
-    records = (FLOW_DIR / "utmi-top" / "records").glob(f"*-{check_records.NOMINAL_CORNER}.md")
+    corner = (check_records.LAYOUT_OF_RECORD_CORNER if kind == "physical"
+              else check_records.NOMINAL_CORNER)
+    records = (FLOW_DIR / "utmi-top" / "records").glob(f"*-{corner}.md")
     path = max(p for p in records if read_meta(p).get("record_kind") == kind)
     meta = read_meta(path)
     for filename in (shared, per_run):
@@ -5325,7 +5329,7 @@ def test_only_superseded_shared_outputs_can_change(kind, shared, per_run, check,
 
 
 def test_physical_record_anchors_the_real_design_and_its_synthesis_record(phys_sandbox: Path):
-    meta = read_meta(nominal_physical_record(phys_sandbox))
+    meta = read_meta(layout_of_record_physical_record(phys_sandbox))
     assert meta["design"]["anchors_design_claim"] is True
     assert meta["design"]["hdl_toplevel"] == "usb_utmi_top"
     assert meta["design"]["netlist"]["path"] == "design/netlist/usb_utmi_top.v"
@@ -5336,9 +5340,10 @@ def test_physical_record_anchors_the_real_design_and_its_synthesis_record(phys_s
     assert meta["stages"]["erc"]["ran"] is True
     assert meta["timing"]["coverage"]["clocks_applied"] == [
         {"port": "clk_144", "period_ns": 6.944}, {"port": "clk_utmi", "period_ns": 33.333}]
+    assert meta["corner"] == check_records.LAYOUT_OF_RECORD_CORNER == "ss_n40C_1v60"
     for p in physical_records(phys_sandbox):
         m = read_meta(p)
-        if m["corner"] != "tt_025C_1v80":
+        if m["corner"] not in (check_records.LAYOUT_OF_RECORD_CORNER, check_records.NOMINAL_CORNER):
             assert m["stages"]["erc"]["ran"] is False and m["stages"]["erc"]["reason"]
 
 
@@ -5449,7 +5454,7 @@ def test_physical_report_is_read_once_for_provenance_and_verdict(
     lint flags the disagreement only if the comparison reuses the bytes the
     digest was taken from.
     """
-    path = nominal_physical_record(phys_sandbox)
+    path = layout_of_record_physical_record(phys_sandbox)
     meta = read_meta(path)
     target = check_records.REPO_ROOT / check_records.artifact_entry(meta, report)["path"]
     agreeing = json.loads(target.read_text(encoding="utf-8"))
@@ -5480,7 +5485,7 @@ def test_physical_same_basename_citations_use_the_first_path(
     parsed. The row behind is still hashed: a wrong hash on it is its own
     finding.
     """
-    path = nominal_physical_record(phys_sandbox)
+    path = layout_of_record_physical_record(phys_sandbox)
     meta = read_meta(path)
     committed = check_records.artifact_entry(meta, "sta-report.json")
     real = check_records.REPO_ROOT / committed["path"]
@@ -5574,10 +5579,11 @@ def test_report_reader_follows_the_selected_citation(monkeypatch: pytest.MonkeyP
 
 
 @pytest.mark.parametrize("superseded", [False, True])
-def test_superseded_nominal_record_skips_only_the_replaced_erc_report(superseded):
-    """A superseded nominal record's replaced ERC report is neither flagged nor
-    compared; its own pinned reports still are (issue #652)."""
-    records = (FLOW_DIR / "utmi-top" / "records").glob(f"*-{check_records.NOMINAL_CORNER}.md")
+def test_superseded_layout_of_record_record_skips_only_the_replaced_erc_report(superseded):
+    """A superseded layout-of-record record's replaced ERC report is neither
+    flagged nor compared; its own pinned reports still are (issue #652)."""
+    records = (FLOW_DIR / "utmi-top" / "records").glob(
+        f"*-{check_records.LAYOUT_OF_RECORD_CORNER}.md")
     path = max(p for p in records if read_meta(p).get("record_kind") == "physical")
     meta = read_meta(path)
     erc = Path(check_records.PHYSICAL_ERC_REPORT).name
@@ -6375,7 +6381,7 @@ def test_physical_record_dropping_a_clock_domain_fails(phys_sandbox: Path):
 def test_physical_corner_eligibility_names_the_clock_audits_missing_domains(phys_sandbox: Path):
     """One list for both findings: the corner verdict reuses the clock audit's
     missing domains instead of reading the rows again (issue #818)."""
-    path = nominal_physical_record(phys_sandbox)
+    path = layout_of_record_physical_record(phys_sandbox)
     timing = read_meta(path)["timing"]
     if (
         timing["verdict"] != "pass" or timing["hold_verdict"] != "pass"
@@ -6411,7 +6417,7 @@ def test_physical_item5_eligibility_cannot_be_asserted(phys_sandbox: Path):
     1, None, "tt_025C_1v80", {"tt_025C_1v80": True}, ["tt_025C_1v80", 1],
 ])
 def test_item5_malformed_run_matrix_reports_both_findings(phys_sandbox: Path, declared_run):
-    path = nominal_physical_record(phys_sandbox)
+    path = layout_of_record_physical_record(phys_sandbox)
     # The coverage finding needs a run with fewer members than committed
     # corners. The nominal record stands alone in its run only when the other
     # corners were not re-minted with it (a six-corner re-run gives it five
@@ -6440,7 +6446,7 @@ def test_item5_malformed_run_matrix_reports_both_findings(phys_sandbox: Path, de
     ["tt_025C_1v80"], {"corner": "tt_025C_1v80"}, [], {},
 ])
 def test_item5_array_or_object_record_id_fails_lint(phys_sandbox: Path, record_id):
-    path = nominal_physical_record(phys_sandbox)
+    path = layout_of_record_physical_record(phys_sandbox)
     meta = read_meta(path)
     meta["record_id"] = record_id
     meta["timing"]["coverage"]["item_5_eligible"] = True
@@ -6456,7 +6462,7 @@ def test_item5_array_or_object_record_id_fails_lint(phys_sandbox: Path, record_i
 
 def test_check_physical_leaves_the_item5_claim_to_the_run_rule(phys_sandbox: Path):
     """One owner: `check_physical` audits the corner, `check_physical_item5` judges the run claim."""
-    path = nominal_physical_record(phys_sandbox)
+    path = layout_of_record_physical_record(phys_sandbox)
     meta = read_meta(path)
     meta["timing"]["coverage"]["item_5_eligible"] = True
 
@@ -6475,14 +6481,14 @@ def test_physical_record_understating_a_complete_corner_fails(phys_sandbox: Path
         cov["corner_eligible"] = False
         cov["item_5_eligible"] = False
 
-    meta = read_meta(nominal_physical_record(phys_sandbox))
+    meta = read_meta(layout_of_record_physical_record(phys_sandbox))
     if meta["timing"]["verdict"] != "pass" or meta["timing"]["hold_verdict"] != "pass":
         pytest.skip("the committed nominal corner does not pass both verdicts")
     assert any("understates" in msg for msg in findings_msg(mutate_phys(phys_sandbox, complete), "physical"))
 
 
 def test_physical_hold_verdict_must_match_the_numbers(phys_sandbox: Path):
-    meta = read_meta(nominal_physical_record(phys_sandbox))
+    meta = read_meta(layout_of_record_physical_record(phys_sandbox))
     if meta["timing"]["hold_verdict"] != "pass":
         pytest.skip("the committed nominal record does not pass hold")
     assert any(
@@ -6516,17 +6522,22 @@ def test_physical_record_omitting_an_envelope_fails(phys_sandbox: Path):
     assert any("sta-cdc-report.json" in msg for msg in findings_msg(mutate_phys(phys_sandbox, drop), "physical"))
 
 
-def test_physical_non_nominal_record_cannot_cite_layout_artifacts(phys_sandbox: Path):
-    non_nominal = next(p for p in physical_records(phys_sandbox) if read_meta(p)["corner"] != "tt_025C_1v80")
-    meta = read_meta(non_nominal)
-    gds = next(a for a in read_meta(nominal_physical_record(phys_sandbox))["provenance"]["artifacts"]
+def test_physical_record_of_another_corner_cannot_cite_layout_artifacts(phys_sandbox: Path):
+    """Decision record 0017: only the layout-of-record corner's record (the
+    nominal corner's, before it) carries the committed stream and the ERC read."""
+    both = (check_records.LAYOUT_OF_RECORD_CORNER, check_records.NOMINAL_CORNER)
+    other = next(p for p in physical_records(phys_sandbox) if read_meta(p)["corner"] not in both)
+    meta = read_meta(other)
+    gds = next(a for a in read_meta(layout_of_record_physical_record(phys_sandbox))["provenance"]["artifacts"]
                if a["path"].endswith("/usb_utmi_top.gds"))
 
     def borrow(m: dict):
         m["provenance"]["artifacts"].append(gds)
 
-    assert any("non-nominal" in msg for msg in findings_msg(mutate_phys(phys_sandbox, borrow, non_nominal), "physical"))
-    assert any("nominal" in msg for msg in findings_msg(
+    messages = findings_msg(mutate_phys(phys_sandbox, borrow, other), "physical")
+    assert any("only the layout-of-record" in msg for msg in messages), messages
+    assert any("must cite" in msg and "layout/usb_utmi_top.def" in msg for msg in messages), messages
+    assert any("must carry the ERC supply read" in msg for msg in findings_msg(
         mutate_phys(phys_sandbox, lambda m: m["stages"]["erc"].__setitem__("ran", False)), "physical"))
 
 
@@ -6543,12 +6554,12 @@ def test_physical_erc_block_must_quote_the_report(phys_sandbox: Path):
 
 
 def test_physical_superseding_a_synthesis_record_fails(phys_sandbox: Path):
-    synthesis = read_meta(nominal_physical_record(phys_sandbox))["design"]["netlist"]["synthesis_record"]
+    synthesis = read_meta(layout_of_record_physical_record(phys_sandbox))["design"]["netlist"]["synthesis_record"]
     findings = mutate_phys(phys_sandbox, lambda m: m.__setitem__("supersedes", synthesis))
     assert any("supersession stays within one record kind" in msg for msg in findings_msg(findings, "physical"))
 
     synth_path = phys_sandbox / "utmi-top" / "records" / f"{synthesis}.md"
-    physical_id = read_meta(nominal_physical_record(phys_sandbox))["record_id"]
+    physical_id = read_meta(layout_of_record_physical_record(phys_sandbox))["record_id"]
     findings = mutate_phys(phys_sandbox, lambda m: m.__setitem__("supersedes", physical_id), synth_path)
     assert any("supersession stays within one record kind" in msg for msg in findings_msg(findings, "required-field"))
 
@@ -6744,14 +6755,14 @@ SCALAR_SITES = [
           "provenance", must_be("provenance.inputs[0].path", "a string")),
     *leaf_site("analog_sandbox", newest_analog_record, "provenance.inputs[0].path", "array",
           "provenance", must_be("provenance.inputs[0].path", "a string")),
-    *leaf_site("phys_sandbox", nominal_physical_record, "provenance.artifacts[0].path", "object",
+    *leaf_site("phys_sandbox", layout_of_record_physical_record, "provenance.artifacts[0].path", "object",
           "provenance", must_be("provenance.artifacts[0].path", "a string")),
     *leaf_site("postlayout_sandbox", newest_postlayout_record, "provenance.inputs[0].path", "array",
           "provenance", must_be("provenance.inputs[0].path", "a string")),
     # A numeric comparison: `pass_problem` asked by `physical_eligibility_problem`.
-    *leaf_site("phys_sandbox", nominal_physical_record, "timing.worst_slack_ns", "array null object string",
+    *leaf_site("phys_sandbox", layout_of_record_physical_record, "timing.worst_slack_ns", "array null object string",
           "timing-gate", SLACKS),
-    *leaf_site("phys_sandbox", nominal_physical_record, "timing.total_negative_slack_ns", "array null object string",
+    *leaf_site("phys_sandbox", layout_of_record_physical_record, "timing.total_negative_slack_ns", "array null object string",
           "timing-gate", SLACKS),
     # A set-membership test.
     *leaf_site("sandbox", standing_record, "timing.verdict", "array object", "timing-gate",
@@ -6762,19 +6773,19 @@ SCALAR_SITES = [
           "analog-layout", not_one_of("stages.lvs_curated.power_connectivity.status", check_records.VALID_ANALOG_POWER_STATUSES)),
     *leaf_site("sandbox", standing_record, "stages.lvs.power_connectivity.status", "array object",
           "power-connectivity", not_one_of("stages.lvs.power_connectivity.status", check_records.VALID_POWER_CONNECTIVITY_STATUSES)),
-    *leaf_site("phys_sandbox", nominal_physical_record, "stages.lvs.power_connectivity.status", "array",
+    *leaf_site("phys_sandbox", layout_of_record_physical_record, "stages.lvs.power_connectivity.status", "array",
           "power-connectivity", not_one_of("stages.lvs.power_connectivity.status", check_records.VALID_POWER_CONNECTIVITY_STATUSES)),
     # A list member the shared shape pass drops whole before the set test reads
     # it, naming the element by its full path.
     *leaf_site("synth_sandbox", synth_record, "design.sources[0]", "array object",
           "record-shape", not_a_string_element("design.sources", 0)),
-    *leaf_site("phys_sandbox", nominal_physical_record, "design.sources[0]", "array object",
+    *leaf_site("phys_sandbox", layout_of_record_physical_record, "design.sources[0]", "array object",
           "record-shape", not_a_string_element("design.sources", 0)),
     # A dict key.
     *leaf_site("analog_sandbox", newest_analog_record, "design.netlist", "array object", "analog-layout", unhashed("design.netlist")),
     *leaf_site("analog_sandbox", newest_analog_record, "design.gds", "array object", "analog-layout", unhashed("design.gds")),
     *leaf_site("analog_sandbox", newest_analog_record, "design.generator", "array object", "analog-layout", unhashed("design.generator")),
-    *leaf_site("phys_sandbox", nominal_physical_record, "timing.coverage.clocks_applied[0].port", "array object",
+    *leaf_site("phys_sandbox", layout_of_record_physical_record, "timing.coverage.clocks_applied[0].port", "array object",
           "physical", must_be("timing.coverage.clocks_applied[0].port", "a string")),
     *leaf_site("postlayout_sandbox", newest_postlayout_record, TESTCASE_EXCLUDED + "[0].name", "array object",
           "postlayout", must_be(TESTCASE_EXCLUDED + "[0].name", "a string")),
@@ -6889,7 +6900,7 @@ def test_supply_island_count_finding_names_the_net(analog_sandbox: Path, value):
 
 
 def test_clock_port_finding_uses_original_index(phys_sandbox: Path):
-    path = nominal_physical_record(phys_sandbox)
+    path = layout_of_record_physical_record(phys_sandbox)
     meta = read_meta(path)
     clocks = meta["timing"]["coverage"]["clocks_applied"]
     clocks.insert(0, None)
@@ -7579,3 +7590,87 @@ def test_the_exemption_is_the_kind_s_not_the_path_s(kind, dotted):
 
     assert findings.items == [("record-shape", f"r.md: {dotted} must be an object, not null")]
     assert key not in holder  # dropped like any other wrong-shaped block
+
+
+# --------------------------------------------------------------------------
+# One DEF, six verdicts (decision record 0017, issue #902)
+# --------------------------------------------------------------------------
+def standing_physical_records(phys_sandbox: Path) -> list[Path]:
+    records = physical_records(phys_sandbox)
+    superseded = check_records.superseded_record_ids([read_meta(p) for p in records])
+    return [p for p in records if p.stem not in superseded]
+
+
+def test_every_standing_physical_record_timed_the_committed_def(phys_sandbox: Path):
+    """The six verdicts are about one layout: each standing record's gating STA
+    envelope hashed layout/usb_utmi_top.def, and the record says so."""
+    committed = check_records.sha256_file(check_records.REPO_ROOT / "layout" / "usb_utmi_top.def")
+    standing = standing_physical_records(phys_sandbox)
+    assert {read_meta(p)["corner"] for p in standing} == set(
+        json.loads((FLOW_DIR / "corners.json").read_text())["committed"])
+    for path in standing:
+        meta = read_meta(path)
+        sta = check_records.load_report(
+            check_records.cited_report_paths(meta), "sta-report.json", {})
+        assert (sta["provenance"]["input"]["content_hash"]) == committed, path.name
+        assert meta["timing"]["timed_def"]["sha256"] == committed, path.name
+        assert meta["timing"]["timed_def"]["path"] == check_records.PHYSICAL_DEF
+        assert meta["stages"]["sta"]["input_content_hash"] == committed
+        assert meta["design"]["layout_of_record"]["corner"] == check_records.LAYOUT_OF_RECORD_CORNER
+    of_record = read_meta(layout_of_record_physical_record(phys_sandbox))
+    assert of_record["corner"] == check_records.LAYOUT_OF_RECORD_CORNER
+    assert of_record["stages"]["erc"]["ran"] is True
+    assert of_record["timing"]["timed_def"]["layout_of_record"] is True
+
+
+def test_a_standing_record_whose_gating_sta_read_another_def_fails(phys_sandbox: Path, monkeypatch):
+    """Negative control: the envelope is what decides. A standing record whose
+    sta-report.json hashed another DEF is a finding; a superseded record's is not."""
+    records = physical_records(phys_sandbox)
+    superseded = check_records.superseded_record_ids([read_meta(p) for p in records])
+    code, findings = run_lint(phys_sandbox)
+    assert code == 0 and not findings_msg(findings, "physical")
+    # Five superseded records timed other DEFs (each its own corner's rebuild):
+    # none is held to the committed one.
+    committed = check_records.sha256_file(check_records.REPO_ROOT / "layout" / "usb_utmi_top.def")
+    frozen = [p for p in records if p.stem in superseded]
+    timed_other = [
+        p for p in frozen
+        if check_records.load_report(check_records.cited_report_paths(read_meta(p)), "sta-report.json", {})
+        ["provenance"]["input"]["content_hash"] != committed
+    ]
+    assert len(timed_other) >= 5, [p.name for p in frozen]
+    real = check_records.load_report
+    other_def = "sha256:" + "0" * 64
+
+    def read_another_def(cited, name, kept):
+        report = real(cited, name, kept)
+        if name == "sta-report.json" and report is not None:
+            report = {**report, "provenance": {"input": {"content_hash": other_def}}}
+        return report
+
+    monkeypatch.setattr(check_records, "load_report", read_another_def)
+    code, findings = run_lint(phys_sandbox)
+    assert code == 1
+    messages = findings_msg(findings, "physical")
+    standing = [p for p in records if p.stem not in superseded]
+    for path in standing:
+        assert any(
+            m.startswith(f"{path.name}: the gating STA read a DEF hashing '{other_def}', not the committed")
+            for m in messages), path.name
+        assert any(
+            m.startswith(f"{path.name}: timing.timed_def.sha256 is") and other_def in m
+            for m in messages), path.name
+    assert not [m for m in messages if m.split(":")[0] in {p.name for p in frozen}]
+
+
+def test_a_record_naming_a_def_its_envelope_did_not_hash_fails(phys_sandbox: Path):
+    def edited(meta: dict):
+        meta["timing"]["timed_def"]["sha256"] = "sha256:" + "0" * 64
+        meta["timing"]["timed_def"]["corner"] = "tt_025C_1v80"
+
+    messages = findings_msg(mutate_phys(phys_sandbox, edited), "physical")
+    assert any("timing.timed_def.sha256 is" in m and "the record must name the DEF its gating STA read" in m
+               for m in messages), messages
+    assert any("timing.timed_def must name layout/usb_utmi_top.def of the ss_n40C_1v60 build" in m
+               for m in messages), messages
