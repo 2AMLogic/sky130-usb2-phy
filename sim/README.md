@@ -971,9 +971,22 @@ nodes, re-finds each crossing by linear interpolation between its bracketing poi
 and compares the offsets and both intervals with the same run's `.meas` values
 and, given `--report`, with the recorded values at that corner.
 
-Records: `receiver-edge-skew/records/`. A PASS means every corner produced 180
-finite measurements, every output crossed VDD/2 exactly once per window and the
-stimulus crossed at its nominal voltage; no timing value is graded. The
+Records: `receiver-edge-skew/records/`. Two PASS records stand side by side,
+neither superseding the other. `20261221-193725-dbac1c8` (#871) is the
+measurement with no timing graded; it is the record `docs/bit-sync-budget.md`
+section 7 and DR-0015 quote. `20261224-025400-9115eb0` (#900, batch job
+`klt-sim-6e822d9d8d15`) states row 6-17 as its claim: a PASS means every
+corner produced 180 finite measurements, every output crossed VDD/2 exactly
+once per window, the stimulus crossed at its nominal voltage and each of the
+24 offsets lies within +/-20.833 ns of RXD, graded by `klt sim` from the
+request's limits and re-derived by the harness with no disagreement. It
+simulates the same netlist (its snapshot is byte-identical) and reproduces
+all 180 measurement ranges of the first record exactly: latest 13.48 ns
+(`off_dm_e20_c2p0_kj_ns`, `ss_-40c_3.00v`), earliest 6.40 ns before RXD
+(`off_dm_e20_c2p0_jk_ns`, `sf_-40c_3.00v`). Two records before it,
+`20261224-022035-2865997` and `20261224-023306-e5e71a2`, are the fleet's
+capacity refusals (`batch_no_capacity`; the pile-up is tracked as
+2AMLogic/2am#10172): FAIL, no corner ran, nothing measured. The
 pre-submit bound of 900 s x 45 + 120 s exceeds the fleet's 3600 s whole-job
 ceiling on paper; the grid is submitted under the default `warn` mode, as the
 driver benches are. The measured offsets and overlap intervals, by stimulus and
@@ -1000,7 +1013,11 @@ committed snapshot at `tt_27c_3.30v`, compared with the same run's `.meas`
 values and with the record's values fetched from the artifact store: 180 of
 180 quantities agree, worst 0.485 ps between the waveform and `.meas` on a
 crossing time and 7e-12 mV on the crossover voltage; the record's values equal
-the local run's to the printed precision.
+the local run's to the printed precision. Repeated on 2026-12-24 for record
+`20261224-025400-9115eb0` (#900), on its committed snapshot and against its
+own stored `report.json`: the same 180 of 180 quantities, worst 0.485 ps and
+7.11e-12 mV, and the record's values equal to the local run's at the printed
+precision.
 
 No local grid was run; the single-corner probes above are debug runs.
 

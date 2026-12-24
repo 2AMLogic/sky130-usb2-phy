@@ -149,8 +149,8 @@
     {
       "id": "6-17",
       "item": 5,
-      "state": "gap",
-      "gap": "single-ended receivers' output interface, the LineState half of the former squelch output-interface row, re-homed by DR-0003 Decision 2 (ratified 2026-12-22, #865): no committed record states this row as its claim. The threshold records measure each output's static logic levels as engineering criteria under a claim scoped to row 6-11, and receiver-edge-skew measures the outputs' edge timing without grading any value. Closing #900 requires a ratified receiver settling or skew bound and a record that grades row 6-17 against it.",
+      "state": "unattributable",
+      "gap": null,
       "limits": null,
       "unit": null,
       "worst": null,
@@ -1623,6 +1623,16 @@
           "reason": null,
           "content_hash": "sha256:37910a13760838517c95975d3b02dbc032c1e2b1efb05baf97ca7e500a9266c2",
           "input_verified": null
+        },
+        {
+          "citation": "signoff/evidence/item5-corner-envelopes/receiver-edge-skew-20261224-025400-9115eb0.report.json",
+          "rows": [
+            "6-17"
+          ],
+          "status": "met",
+          "reason": null,
+          "content_hash": "sha256:132e0a717b32dff590bbe43aac78627543f109d04afd7e17b4ef3a464c3aba06",
+          "input_verified": null
         }
       ],
       "detail": {
@@ -1640,10 +1650,6 @@
           {
             "id": "6-03",
             "gap": "PLL row: the PLL is consumed by pinned reference to 2AMLogic/sky130-pll and is never designed here (DR-0003 Decision 1); no in-tree evidence can exist. The issue that would close it is 2AMLogic/sky130-pll#830, this block's requirement filed on that tracker (#862; re-read in docs/porting-plan.md)"
-          },
-          {
-            "id": "6-17",
-            "gap": "single-ended receivers' output interface, the LineState half of the former squelch output-interface row, re-homed by DR-0003 Decision 2 (ratified 2026-12-22, #865): no committed record states this row as its claim. The threshold records measure each output's static logic levels as engineering criteria under a claim scoped to row 6-11, and receiver-edge-skew measures the outputs' edge timing without grading any value. Closing #900 requires a ratified receiver settling or skew bound and a record that grades row 6-17 against it."
           }
         ],
         "unratified_rows": [],
@@ -1657,7 +1663,8 @@
           "6-10": "asserted",
           "6-11": "asserted",
           "6-14": "asserted",
-          "6-16": "asserted"
+          "6-16": "asserted",
+          "6-17": "asserted"
         }
       }
     },
@@ -2053,7 +2060,7 @@
       "not_applicable": {
         "spec": {
           "file": "signoff/spec/digital-rows.json",
-          "content_hash": "sha256:47d2418188b7be8338d84400efdb3fc2822c97827317972fd4b3dc756ff47f4f",
+          "content_hash": "sha256:8477af490dda01d2dc529a1208dd273fdb3a150d081dda3617943755a625d3c9",
           "status": "ratified",
           "row_count": 10
         },
@@ -2166,7 +2173,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:acbb79073b8ce5cc131085f339fd40165a10ca1a509bfdbac65510936810a64a",
+        "content_hash": "sha256:cbd79149d9ce4fb44b50b32aacf40f66c896e52b9459cfbdc967c43c765fe903",
         "input_verified": null,
         "exit_status": 0,
         "input_verified_note": "declared_hash_unbound",
@@ -2190,7 +2197,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:acbb79073b8ce5cc131085f339fd40165a10ca1a509bfdbac65510936810a64a",
+        "content_hash": "sha256:cbd79149d9ce4fb44b50b32aacf40f66c896e52b9459cfbdc967c43c765fe903",
         "input_verified": null,
         "exit_status": 0,
         "input_verified_note": "declared_hash_unbound",
@@ -2214,7 +2221,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:08570ac1e8b9f168c1636d702da6e92de9991792f76ab4dbd59397b5fcf10416",
+        "content_hash": "sha256:b6aac681d1a0cd5eb2643168febb2e8085e61b536fee1d12ac031827cb5ac9df",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -2223,7 +2230,7 @@
             "path": "signoff/inventory/item-9-testbenches.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:08570ac1e8b9f168c1636d702da6e92de9991792f76ab4dbd59397b5fcf10416",
+          "content_hash": "sha256:b6aac681d1a0cd5eb2643168febb2e8085e61b536fee1d12ac031827cb5ac9df",
           "input_verified": true,
           "summary": "T1 item 9: every cocotb suite in verification/ and every analog testbench under sim/*/testbench/ is committed, with its cold-start invocation and the pinned PDK revision. The audited artifact is signoff/inventory/item-9-testbenches.json; check.py additionally re-hashes every file it lists. This asserts the inventory is complete and current; it does not assert that any test passes or any spec row is met.",
           "source": "signoff/inventory/item-9-testbenches.json"
@@ -2245,7 +2252,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:08570ac1e8b9f168c1636d702da6e92de9991792f76ab4dbd59397b5fcf10416",
+        "content_hash": "sha256:b6aac681d1a0cd5eb2643168febb2e8085e61b536fee1d12ac031827cb5ac9df",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -2254,7 +2261,7 @@
             "path": "signoff/inventory/item-9-testbenches.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:08570ac1e8b9f168c1636d702da6e92de9991792f76ab4dbd59397b5fcf10416",
+          "content_hash": "sha256:b6aac681d1a0cd5eb2643168febb2e8085e61b536fee1d12ac031827cb5ac9df",
           "input_verified": true,
           "summary": "T1 item 9: every cocotb suite in verification/ and every analog testbench under sim/*/testbench/ is committed, with its cold-start invocation and the pinned PDK revision. The audited artifact is signoff/inventory/item-9-testbenches.json; check.py additionally re-hashes every file it lists. This asserts the inventory is complete and current; it does not assert that any test passes or any spec row is met.",
           "source": "signoff/inventory/item-9-testbenches.json"

@@ -121,6 +121,15 @@
         ],
         "artifact_manifest": "manifests/artifacts/dplus-pullup-tolerance-20261221-192209-55ced69.manifest.json",
         "artifact_member": "dplus-pullup-tolerance/20261221-192209-55ced69/report.json"
+      },
+      {
+        "file": "signoff/evidence/item5-corner-envelopes/receiver-edge-skew-20261224-025400-9115eb0.report.json",
+        "content_hash": "sha256:132e0a717b32dff590bbe43aac78627543f109d04afd7e17b4ef3a464c3aba06",
+        "rows": [
+          "6-17"
+        ],
+        "artifact_manifest": "manifests/artifacts/receiver-edge-skew-20261224-025400-9115eb0.manifest.json",
+        "artifact_member": "receiver-edge-skew/20261224-025400-9115eb0/report.json"
       }
     ],
     "11.analog": [
@@ -177,11 +186,11 @@
     ],
     "8": {
       "file": "signoff/evidence/characterization-report.json",
-      "content_hash": "sha256:acbb79073b8ce5cc131085f339fd40165a10ca1a509bfdbac65510936810a64a"
+      "content_hash": "sha256:cbd79149d9ce4fb44b50b32aacf40f66c896e52b9459cfbdc967c43c765fe903"
     },
     "9": {
       "file": "signoff/evidence/item-9-testbenches.json",
-      "content_hash": "sha256:08570ac1e8b9f168c1636d702da6e92de9991792f76ab4dbd59397b5fcf10416"
+      "content_hash": "sha256:b6aac681d1a0cd5eb2643168febb2e8085e61b536fee1d12ac031827cb5ac9df"
     },
     "10": {
       "file": "signoff/evidence/item-10-hygiene.json",
@@ -191,7 +200,7 @@
       "not_applicable": {
         "spec": {
           "file": "signoff/spec/digital-rows.json",
-          "content_hash": "sha256:47d2418188b7be8338d84400efdb3fc2822c97827317972fd4b3dc756ff47f4f"
+          "content_hash": "sha256:8477af490dda01d2dc529a1208dd273fdb3a150d081dda3617943755a625d3c9"
         },
         "statement": {
           "file": "signoff/evidence/item-6-digital-not-applicable.json",
@@ -399,8 +408,7 @@
         "id": "6-11"
       },
       {
-        "id": "6-17",
-        "gap": "single-ended receivers' output interface, the LineState half of the former squelch output-interface row, re-homed by DR-0003 Decision 2 (ratified 2026-12-22, #865): no committed record states this row as its claim. The threshold records measure each output's static logic levels as engineering criteria under a claim scoped to row 6-11, and receiver-edge-skew measures the outputs' edge timing without grading any value. Closing #900 requires a ratified receiver settling or skew bound and a record that grades row 6-17 against it."
+        "id": "6-17"
       },
       {
         "id": "6-14"

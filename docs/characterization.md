@@ -11,11 +11,11 @@ always was, not deleted.
 
 ## Headline
 
-> **Ten of the 14 full-speed requirement rows of `spec/usb2-phy.md` §6 have
-> a committed PASS record at schematic level (§6-04…§6-11, §6-14 and
-> §6-16). A separate post-layout record confirms the §6-14 pull-up trim
-> criterion at two corners. Four rows read `NO EVIDENCE` — the three PLL
-> rows (§6-01…§6-03) and §6-17, the single-ended receivers' output interface.**
+> **Eleven of the 14 full-speed requirement rows of `spec/usb2-phy.md` §6 have
+> a committed PASS record at schematic level (§6-04…§6-11, §6-14, §6-16 and
+> §6-17). A separate post-layout record confirms the §6-14 pull-up trim
+> criterion at two corners. Three rows read `NO EVIDENCE` — the three PLL
+> rows (§6-01…§6-03).**
 
 Three handles are not requirement rows since the operator ruling of
 2026-12-22 on #865, which ratified Decisions 2 and 3 of
@@ -23,12 +23,15 @@ Three handles are not requirement rows since the operator ruling of
 The two squelch rows (§6-12, §6-13) are high-speed stretch scope, and §6-15
 is the host-side load the benches apply. None of the three is graded here.
 The ruling added no evidence: §6-17 is the `LineState` half of the old
-§6-13, and it starts at `NO EVIDENCE`.
+§6-13, and it started at `NO EVIDENCE`. It left it on 2026-12-24 with #900,
+after the operator ratified a skew window for the row
+([DR-0017](../spec/decision-records/0017-single-ended-receiver-output-skew-window.md)).
 
-The ten PASS rows rest on the analog sim records of §1.1 (the `sim/*`
+The eleven PASS rows rest on the analog sim records of §1.1 (the `sim/*`
 experiments, 45-point and 225-point PVT matrices, plus `klt yield` Monte
-Carlo for §6-09 and §6-11), and §6-16 on the 2026-12-21 re-run of the
-pull-up bench named in §2. They are **schematic-level**: xschem-exported
+Carlo for §6-09 and §6-11), on §6-16 from the 2026-12-21 re-run of the
+pull-up bench, and on §6-17 from the 2026-12-24 re-run of the edge-skew
+bench, both named in §2. They are **schematic-level**: xschem-exported
 netlists, no layout, no parasitic extraction, no regulator, not a signoff or
 catalog-tier claim. The 45-point matrix is process {tt, ff, ss, fs, sf} x
 temperature {-40, 27, 100} C x supply {3.0, 3.3, 3.6} V; the 225-point matrix
@@ -264,7 +267,7 @@ verification and has no pass or fail of its own.
 | §6-09 | Differential receivers | Differential input sensitivity | \|(D+) − (D−)\| > 200 mV | `diff-receiver-sensitivity` `20261020-172719-ca4a45a` (45), `20261020-173124-ca4a45a` (225); `diff-receiver-mismatch` `20261020-202512-a78d2ac` (MC) | 45, 225, MC | PASS (schematic-level) |
 | §6-10 | Differential receivers | Common-mode input range | 0.8–2.5 V | `diff-receiver-sensitivity` `20261020-172719-ca4a45a` (45), `20261020-173124-ca4a45a` (225), at VCM 0.8 / 1.65 / 2.5 V | 45, 225 | PASS (schematic-level) |
 | §6-11 | Differential receivers | Single-ended receiver thresholds | VIH > 2.0 V, VIL < 0.8 V | `se-receiver-dp-thresholds` `20261020-204606-ea63f5c` (45), `20261020-205102-ea63f5c` (225); `se-receiver-dm-thresholds` `20261020-202908-ea63f5c` (45), `20261020-203356-ea63f5c` (225); `se-receiver-mismatch` `20261020-202608-a78d2ac` (MC) | 45, 225, MC | PASS (schematic-level) |
-| §6-17 | Differential receivers | Single-ended receiver output interface to UTMI layer | 1-bit `LineState` status per line (D+, D−), at the oversampling rate | none whose claim names the row | — | NO EVIDENCE |
+| §6-17 | Differential receivers | Single-ended receiver output interface to UTMI layer | 1-bit `LineState` status per line (D+, D−), at the oversampling rate; each output within 20.833 ns of `RXD`'s edge, either side (DR-0017) | `receiver-edge-skew` [`20261224-025400-9115eb0`](../sim/receiver-edge-skew/records/20261224-025400-9115eb0.md) (the 24 single-ended-to-differential offsets) | 45 | PASS (schematic-level, the skew window only) |
 | §6-14 | Pull-up/pull-down and termination | FS device D+ pull-up | 1.5 kΩ ±5% to regulated 3.0–3.6 V | `dplus-pullup-tolerance` [`20261020-174332-ca4a45a`](../sim/dplus-pullup-tolerance/records/20261020-174332-ca4a45a.md) (45), [`20261020-174658-ca4a45a`](../sim/dplus-pullup-tolerance/records/20261020-174658-ca4a45a.md) (225); at 14.25 kΩ `dplus-pullup-load-14k25` [`20261222-203019-d83d7fb`](../sim/dplus-pullup-load-14k25/records/20261222-203019-d83d7fb.md) (45), [`20261222-204823-b08cc8e`](../sim/dplus-pullup-load-14k25/records/20261222-204823-b08cc8e.md) (225); at 15.75 kΩ `dplus-pullup-load-15k75` [`20261222-203023-d83d7fb`](../sim/dplus-pullup-load-15k75/records/20261222-203023-d83d7fb.md) (45), [`20261222-204827-b08cc8e`](../sim/dplus-pullup-load-15k75/records/20261222-204827-b08cc8e.md) (225) | 45, 225 | PASS (schematic-level, [host load 15 kΩ ±5%](#external-load-coverage)) |
 | §6-15 | Pull-up/pull-down and termination | Host-side load condition: downstream port pull-downs | 15 kΩ ±5% on each of D+/D− | applied at nominal 15 kΩ by `dplus-pullup-tolerance` and `driver-static`, and at the endpoint loads by the records under [External load coverage](#external-load-coverage); not a measured result | — | LOAD CONDITION (not graded) |
 | §6-16 | Pull-up/pull-down and termination | Control interface from UTMI layer | 1-bit pull-up enable/disable | `dplus-pullup-tolerance` [`20261221-192209-55ced69`](../sim/dplus-pullup-tolerance/records/20261221-192209-55ced69.md) (enabled and disabled states, PU_EN at 0 or VPU); at 14.25 and 15.75 kΩ the four endpoint records of §6-14 | 45; 45, 225 at the endpoints | PASS (analog side, schematic-level, [host load 15 kΩ ±5%](#external-load-coverage)) |
@@ -281,12 +284,23 @@ fires, and none exists.
 
 **Scope notes on the PASS rows.**
 
-- The ten PASS grades in the table use schematic-derived netlists
+- The eleven PASS grades in the table use schematic-derived netlists
   (`design/netlist/*.spice`). A separate §6-14 extraction run passed all
   52 schematic-to-extracted comparisons. Its best trim codes gave 1492.80 Ω
   at tt, 3.30 V, 27 °C and 1478.02 Ω at fs_hl, 3.00 V, 100 °C. Post-layout
   coverage in that run is limited to those two corners.
   [Pull-up extraction record](../sim/dplus-pullup-pex/records/20261124-011843-274376a.md)
+- §6-17 is the **skew window only**. The operator ratified it on 2026-12-23
+  for this row alone, after the 2026-12-21 measurements it grades
+  ([DR-0017](../spec/decision-records/0017-single-ended-receiver-output-skew-window.md)).
+  The record bounds each single-ended output against `RXD`, the
+  differential receiver's output, which the row's text does not name. Over
+  the 45 corners the outputs reach VDD/2 at most 13.48 ns after `RXD`
+  (`off_dm`, 20 ns edge, 2.0 V crossover, K → J, ss, −40 °C, 3.00 V) and at
+  most 6.40 ns before it, inside the ±20.833 ns window with 7.35 ns and
+  14.43 ns to spare. The record's crossing times, its both-low and
+  both-high intervals (up to 2.56 ns and 16.44 ns) and `RXD`'s own delay
+  carry no bound. The row's static levels are §6-11's.
 - The 45-point driver records for §6-04…§6-08 use typical resistor and
   capacitor parameters. The [225-point nominal-load record](../sim/driver-static/records/20261010-070333-23e660b.md)
   also varied those parameters under the earlier open_pdks pin (`c6d73a35`).
@@ -301,23 +315,11 @@ fires, and none exists.
   (same netlist, same seed), so they count as one population, not two
   independent draws (the record discloses this).
 
-**Why four rows have no evidence**, by group — these are different reasons
-and the difference matters:
+**Why three rows have no evidence** — one reason, and it matters:
 
 - **§6-01…§6-03 — PLL.** The PLL is never designed here; it is consumed by
   pinned reference to `2AMLogic/sky130-pll` (`CLAUDE.md`). No PLL record is
   indexed by this report.
-- **§6-17 — single-ended receivers' output interface.** The row is new with
-  the ruling of 2026-12-22: it is the `LineState` half of the old squelch
-  output-interface row, re-homed to the receivers that produce it. No
-  committed record's claim names it, which this report's first refresh rule
-  requires ("Refreshing this report", below). The threshold records behind §6-11 measure
-  each output's static logic levels at 45 corners, as engineering criteria
-  under a claim scoped to the threshold row. On a 20 ns K-to-J edge
-  crossing at 2.0 V, both outputs read high for up to 16.44 ns
-  (ss, −40 °C, 3.00 V). The 144 MHz sampler has a 6.94 ns period.
-  Closing #900 requires a ratified settling or skew bound and a record
-  that grades row 6-17 against it. [Receiver edge-skew record](../sim/receiver-edge-skew/records/20261221-193725-dbac1c8.md)
 
 **The three handles that are not requirement rows:**
 
@@ -763,8 +765,10 @@ in no record's `provenance.inputs` at all — that is the "no design-anchored
 evidence" finding, stated as a hash comparison rather than a claim.
 
 **Spec source indexed**: `spec/usb2-phy.md` §6 as it stands with DR-0003
-Decisions 2 and 3 applied (2026-12-22, #865). The file's sha256 when indexed
-was `45c80e06067047fbcb34c9f2b43dc7b0e41241833549cb8d0a274199dc3b99cb`.
+Decisions 2 and 3 applied (2026-12-22, #865) and with DR-0017's timing
+window for §6-17 (2026-12-23, #900). The file's sha256 when indexed
+was `907864175021035d794f124fc1b66f6b3375f32979b5ef0a416863e41171bd86`
+(re-read 2026-12-24).
 That §6 carries 17 handles: 15 rows in the full-speed table (14 requirements
 and the host-load condition §6-15) and the two high-speed stretch rows
 (§6-12, §6-13). §2 reads each handle from the `Row` column, so a handle
