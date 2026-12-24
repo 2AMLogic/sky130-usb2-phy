@@ -1,0 +1,75 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "sha256": "0a083fe00c8a76187c10fd773f62ccfe1bf987fb9416440338aa6389b172d2db",
+      "size": 665,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.11.dev996+gb83f9a0a2bd5",
+        "loom.repo": "2AMLogic/sky130-usb2-phy",
+        "commit": "e5e71a25ddf6b021c49b3b4ea6a1b4fa8680ae39"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-usb2-phy/0a/0a083fe00c8a76187c10fd773f62ccfe1bf987fb9416440338aa6389b172d2db",
+      "name": "receiver-edge-skew/20261224-023306-e5e71a2/corners.json",
+      "media_type": "application/json"
+    },
+    {
+      "sha256": "ae637e04110321f258da04c0af8c48b0399659667163f10a06c374648785e605",
+      "size": 8018,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.11.dev996+gb83f9a0a2bd5",
+        "loom.repo": "2AMLogic/sky130-usb2-phy",
+        "commit": "e5e71a25ddf6b021c49b3b4ea6a1b4fa8680ae39"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-usb2-phy/ae/ae637e04110321f258da04c0af8c48b0399659667163f10a06c374648785e605",
+      "name": "receiver-edge-skew/20261224-023306-e5e71a2/evidence.json",
+      "media_type": "application/json"
+    },
+    {
+      "sha256": "ef280b77f8c47019c377d78ba22bd426c7b5cf3456968bcc7cab29f731fc16db",
+      "size": 1973,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.11.dev996+gb83f9a0a2bd5",
+        "loom.repo": "2AMLogic/sky130-usb2-phy",
+        "commit": "e5e71a25ddf6b021c49b3b4ea6a1b4fa8680ae39"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-usb2-phy/ef/ef280b77f8c47019c377d78ba22bd426c7b5cf3456968bcc7cab29f731fc16db",
+      "name": "receiver-edge-skew/20261224-023306-e5e71a2/klt-stderr.txt",
+      "media_type": "text/plain"
+    },
+    {
+      "sha256": "32ade1621554f39c2a62709238e880d4b28e0b98b392ef38182c5415a24c854e",
+      "size": 32027,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.11.dev996+gb83f9a0a2bd5",
+        "loom.repo": "2AMLogic/sky130-usb2-phy",
+        "commit": "e5e71a25ddf6b021c49b3b4ea6a1b4fa8680ae39"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-usb2-phy/32/32ade1621554f39c2a62709238e880d4b28e0b98b392ef38182c5415a24c854e",
+      "name": "receiver-edge-skew/20261224-023306-e5e71a2/request.json",
+      "media_type": "application/json"
+    },
+    {
+      "sha256": "dc26ca9c07b8f7d0a32880c0cb62e0eb4949cf6f8dc7f843e17aabef52676a1b",
+      "size": 52187,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.11.dev996+gb83f9a0a2bd5",
+        "loom.repo": "2AMLogic/sky130-usb2-phy",
+        "commit": "e5e71a25ddf6b021c49b3b4ea6a1b4fa8680ae39"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-usb2-phy/dc/dc26ca9c07b8f7d0a32880c0cb62e0eb4949cf6f8dc7f843e17aabef52676a1b",
+      "name": "receiver-edge-skew/20261224-023306-e5e71a2/tb.json",
+      "media_type": "application/json"
+    }
+  ]
+}
