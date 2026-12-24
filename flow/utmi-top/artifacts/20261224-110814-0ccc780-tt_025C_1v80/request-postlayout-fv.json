@@ -1,0 +1,66 @@
+{
+  "schema": "klt.functional_verification.request/1",
+  "_comment": "Template, not directly runnable: flow/postlayout_verify_utmi_top.py replaces `sources` with the host-resolved PDK model files (@PDK_VERILOG@ = <PDK_ROOT>/sky130A/libs.ref/sky130_fd_sc_hd/verilog) followed by the absolute path of the as-built netlist staged from layout/usb_utmi_top.asbuilt.v, and @SDF@ with the absolute path of the post-route SDF that run's `klt sta` session wrote. Unlike gatelevel-fv-request.template.json it carries NO `FUNCTIONAL` define -- the timing (specify-block) branch of the cell library is what `options.sdf` annotates, and klt rejects the combination. The as-run requests are committed beside each record as request-postlayout-fv-full-suite.json (testcase null: the whole suite, kept as the disclosure of what the as-built netlist cannot run) and request-postlayout-fv.json (testcase: the port-observable selection, the cited run).",
+  "engine": "icarus",
+  "sources": [
+    "/home/ubuntu/.ciel/sky130A/libs.ref/sky130_fd_sc_hd/verilog/primitives.v",
+    "/home/ubuntu/.ciel/sky130A/libs.ref/sky130_fd_sc_hd/verilog/sky130_fd_sc_hd.v",
+    "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-1000/flow/build/utmi-top-postlayout/usb_utmi_top.asbuilt.v"
+  ],
+  "hdl_toplevel": "usb_utmi_top",
+  "testbench": {
+    "module": "test_usb_utmi_top",
+    "testcase": [
+      "test_loopback_stuff_before_eop_payload",
+      "test_loopback_all_ones_payload",
+      "test_loopback_all_zeros_payload",
+      "test_loopback_max_length_bulk_payload",
+      "test_loopback_corrupted_crc_token",
+      "test_tx_only_max_length_bulk_payload",
+      "test_tx_only_max_length_isochronous_payload",
+      "test_tx_only_stuff_before_eop_payload",
+      "test_tx_only_all_ones_payload",
+      "test_tx_only_all_zeros_payload",
+      "test_tx_only_corrupted_crc_token",
+      "test_tx_only_truncated_packet",
+      "test_rx_only_max_length_bulk_payload",
+      "test_rx_only_max_length_isochronous_payload",
+      "test_rx_only_stuff_before_eop_payload",
+      "test_rx_only_all_ones_payload",
+      "test_rx_only_all_zeros_payload",
+      "test_rx_only_corrupted_crc_token",
+      "test_rx_only_truncated_packet",
+      "test_opmode_bypass_at_top_ports",
+      "test_opmode_non_driving_at_top_ports",
+      "test_suspendm_disables_the_line_drivers",
+      "test_pullup_enable_follows_term_select_after_two_cycles",
+      "test_pullup_enable_through_reset_and_attach",
+      "test_pullup_enable_is_held_through_suspend",
+      "test_txready_is_exactly_one_utmi_cycle_per_byte",
+      "test_negative_control_over_advancing_link_corrupts_packet",
+      "test_single_ended_pair_alone_recovers_nothing",
+      "test_rxd_level_in_se0_is_not_relied_on",
+      "test_displaced_edges_ss_n40c_3v00_e20_c2p0",
+      "test_displaced_edges_sf_n40c_3v00_e20_c2p0",
+      "test_displaced_edges_fs_100c_3v60_e20_c1p3",
+      "test_displaced_edges_tt_27c_3v30_e20_c2p0",
+      "test_displaced_edges_tt_27c_3v30_e4_c1p3",
+      "test_displaced_edges_e20_c2p0_latest",
+      "test_displaced_edges_e20_c2p0_earliest",
+      "test_both_lines_low_at_a_transition_is_not_an_eop",
+      "test_single_ended_displacement_within_three_cycles_is_received"
+    ]
+  },
+  "options": {
+    "coverage": false,
+    "timescale": [
+      "1ns",
+      "1ps"
+    ],
+    "random_seed": 1,
+    "sdf": {
+      "file": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-1000/flow/build/utmi-top-postlayout/.klt/sta/usb_utmi_top.tt_025C_1v80.sdf",
+      "corner": "typ"
+    }
+  }
+}

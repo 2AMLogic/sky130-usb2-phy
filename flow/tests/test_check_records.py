@@ -7625,7 +7625,9 @@ def test_every_standing_physical_record_timed_the_committed_def(phys_sandbox: Pa
 
 def test_a_standing_record_whose_gating_sta_read_another_def_fails(phys_sandbox: Path, monkeypatch):
     """Negative control: the envelope is what decides. A standing record whose
-    sta-report.json hashed another DEF is a finding; a superseded record's is not."""
+    sta-report.json hashed another DEF is a finding; a superseded record's is
+    not -- it is never held to the committed DEF -- while one that names its
+    timed DEF (decision record 0017) is held to its own envelope."""
     records = physical_records(phys_sandbox)
     superseded = check_records.superseded_record_ids([read_meta(p) for p in records])
     code, findings = run_lint(phys_sandbox)
@@ -7661,7 +7663,23 @@ def test_a_standing_record_whose_gating_sta_read_another_def_fails(phys_sandbox:
         assert any(
             m.startswith(f"{path.name}: timing.timed_def.sha256 is") and other_def in m
             for m in messages), path.name
-    assert not [m for m in messages if m.split(":")[0] in {p.name for p in frozen}]
+    # No superseded record is held to the committed DEF. Those that name a
+    # timed DEF are held to their own envelope: once a decision-record-0017
+    # run is itself superseded, they carry the block and read as forged here
+    # alongside the standing ones (#1000).
+    frozen_names = {p.name for p in frozen}
+    assert not [
+        m for m in messages
+        if m.split(":")[0] in frozen_names and ", not the committed" in m
+    ]
+    frozen_naming_a_def = {
+        p.name for p in frozen
+        if isinstance((read_meta(p).get("timing") or {}).get("timed_def"), dict)
+    }
+    assert frozen_naming_a_def == {
+        m.split(":")[0] for m in messages
+        if m.split(":")[0] in frozen_names and "timing.timed_def.sha256 is" in m
+    }
 
 
 def test_a_record_naming_a_def_its_envelope_did_not_hash_fails(phys_sandbox: Path):

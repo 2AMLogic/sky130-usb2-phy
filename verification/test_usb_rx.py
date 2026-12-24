@@ -367,6 +367,98 @@ async def test_sop_lock_all_oversample_phases(dut):
 
 
 # ---------------------------------------------------------------------------
+# A packet's start at every sampler phase (issue #1000).
+# ---------------------------------------------------------------------------
+# The test above moves the packet's start across one clk_144 period counted
+# from reset, which leaves the cycle the first SYNC transition is detected in
+# where it was: the phase counter is anchored at reset and again at the last
+# transition of whatever went before, so what decides reception is the gap
+# from that last transition to the packet's first one. This sweep measures it
+# from there.
+
+# One bit time in this many steps: a twelfth of a clk_144 cycle at 12x and a
+# 24th at 4x, in both cases finer than the one-cycle period the sweep must
+# resolve so that every phase the counter can hold is landed on.
+GAP_SWEEP_STEPS = 96
+
+# Idle either side of the packet pair, in bit times.
+SWEEP_IDLE_BIT_TIMES = 4
+
+
+def _sampler_clock_ns(dut):
+    """The period `clk_144` runs at for the sampler this build elaborates:
+    144 MHz, twelve cycles per bit, for the default path, and 48 MHz, four
+    cycles per bit, for the 4x falling-edge capture schedule (issue #841),
+    which `usb_rx_path` passes through as `FALLING_EDGE_CAPTURE`."""
+    if int(dut.FALLING_EDGE_CAPTURE.value):
+        return 1000.0 / 48.0
+    return CLK144_PERIOD_NS_NOMINAL
+
+
+def _handshake_scenario(pid_name):
+    """SYNC, one PID byte and EOP: the shortest packet the reference builds."""
+    states = packets.build(pid_name)
+    return scenarios.Scenario(pid_name, states, packets.parse(states), None,
+                              f"{pid_name} handshake packet.")
+
+
+async def _gap_ns(ns):
+    ps = round(ns * 1000)
+    if ps > 0:
+        await Timer(ps, unit="ps")
+
+
+def _rxactive_intervals(mon):
+    """How many separate `RxActive` intervals the monitor saw: one per packet
+    the framer locked and ran to its EOP."""
+    return sum(1 for was, now in zip(mon.active_trace, mon.active_trace[1:]) if now and not was)
+
+
+@cocotb.test()
+async def test_packet_start_at_every_sampler_phase(dut):
+    """Issue #1000. Two handshake packets, each started after a gap that is
+    stepped across one bit time in steps finer than one clk_144 period; the
+    second packet's gap is counted from the end of the first, so its start
+    sweeps every phase the counter can hold relative to the transition that
+    last anchored it. Each packet must be received with its byte and no
+    error, at every step. Before the fix the first SYNC bit was sampled
+    twice at one phase in twelve, SYNC then never matched, and the packet
+    was lost without `RxActive` or `RxError`."""
+    clk144_ns = _sampler_clock_ns(dut)
+    step_ns = FS_BIT_PERIOD_NS / GAP_SWEEP_STEPS
+    assert step_ns < clk144_ns, "the gap must step by less than one clk_144 period"
+    await set_clocks(dut, clk144_ns, CLK_UTMI_PERIOD_NS_NOMINAL)
+    anchor = _handshake_scenario("ACK")
+    probe = _handshake_scenario("NAK")
+    expected = [scenarios.byte_stream_for_scenario(s) for s in (anchor, probe)]
+    lost = []
+    for step in range(GAP_SWEEP_STEPS):
+        await reset_dut(dut)
+        tx = IdealTransceiver(dut.dp, dut.dm, drive_rxd=dut.rxd)
+        mon = RxMonitor(dut)
+        mon.start()
+        await tx.drive_idle(SWEEP_IDLE_BIT_TIMES)
+        await _gap_ns(step * step_ns)
+        await tx.drive_states(anchor.states)
+        # drive_states returns at the end of the EOP's J bit, one bit time
+        # after the SE0 -> J transition that anchored the counter.
+        await _gap_ns(step * step_ns)
+        await tx.drive_states(probe.states)
+        await tx.drive_idle(SWEEP_IDLE_BIT_TIMES)
+        await ClockCycles(dut.clk_utmi, 40)
+        mon.stop()
+        received = bytes(mon.bytes)
+        intervals = _rxactive_intervals(mon)
+        if received != b"".join(expected) or mon.saw_error or intervals != 2:
+            lost.append(f"step {step} ({step * step_ns:.3f} ns): {intervals} packet(s), "
+                        f"bytes {received!r}, RxError {mon.saw_error}")
+    assert not lost, (
+        f"{len(lost)} of {GAP_SWEEP_STEPS} gaps lost or corrupted a packet "
+        f"(expected {expected} at each):\n  " + "\n  ".join(lost)
+    )
+
+
+# ---------------------------------------------------------------------------
 # Bit-stuff violation -> RxError, no silent corruption.
 # ---------------------------------------------------------------------------
 

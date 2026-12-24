@@ -1,0 +1,30 @@
+{
+  "_comment": "The 4x falling-edge capture schedule of rtl/usb_bit_sync.v (FALLING_EDGE_CAPTURE = 1, issue #841) built through the receive path, which passes the parameter through, so the packet-start phase sweep of test_usb_rx.py (issue #1000) covers that schedule as it does the default 144 MHz one: the bench runs this one test on a 48 MHz clk_144, four cycles per 12 Mb/s bit. The default 12x path runs through request-usb-rx.json.",
+  "schema": "klt.functional_verification.request/1",
+  "engine": "icarus",
+  "sources": [
+    "../rtl/usb_bit_sync.v",
+    "../rtl/usb_nrzi_decoder.v",
+    "../rtl/usb_bit_destuffer.v",
+    "../rtl/usb_rx_framer.v",
+    "../rtl/usb_linestate.v",
+    "../rtl/usb_rx_cdc.v",
+    "../rtl/usb_rx_path.v"
+  ],
+  "hdl_toplevel": "usb_rx_path",
+  "testbench": {
+    "module": "test_usb_rx",
+    "testcase": "test_packet_start_at_every_sampler_phase"
+  },
+  "parameters": {
+    "FALLING_EDGE_CAPTURE": 1
+  },
+  "options": {
+    "coverage": false,
+    "timescale": [
+      "1ns",
+      "1ps"
+    ],
+    "random_seed": 1
+  }
+}

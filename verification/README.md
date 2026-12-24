@@ -209,7 +209,25 @@ What it covers (mapping to issue #13's acceptance criteria):
   required ±0.5% bound); see `docs/bit-sync-budget.md` for the full
   derivation and the measured result.
 - **SOP lock from all 12 oversampling phases**
-  (`test_sop_lock_all_oversample_phases`).
+  (`test_sop_lock_all_oversample_phases`). That test moves the packet's
+  start across one `clk_144` period counted from reset, which leaves the
+  cycle the first SYNC transition is detected in where it was: the phase
+  counter is anchored at reset and again at the last transition before the
+  packet.
+- **A packet's start at every sampler phase** (issue #1000)
+  (`test_packet_start_at_every_sampler_phase`): two handshake packets, the
+  second started after a gap stepped across one bit time in 96 steps of
+  0.868 ns (an eighth of a `clk_144` period), the gap counted from the end
+  of the first packet's EOP, one bit time after the transition that last
+  anchored the counter. Each packet must come back with its byte and no
+  `RxError` at every step. Before the fix a centre sample that fell in the
+  cycle the first SYNC transition was detected took the new level there and
+  the re-anchored counter took the same cell again: the first SYNC bit
+  decoded as a transition and then as no transition, SYNC never matched,
+  and the packet vanished without `RxActive` or `RxError` -- 14 of the 96
+  gaps in this bench (seven where the second packet was lost, three the
+  first, four both). The same test runs on the 4x schedule through
+  `request-usb-rx-4x.json` below.
 - **Bit-stuff violation -> `RxError`, no silent corruption**
   (`test_bit_stuff_violation_asserts_rxerror`, paired with a negative
   control, `test_no_bit_stuff_violation_on_clean_all_ones`).
@@ -301,6 +319,16 @@ the sampler takes the data from `rxd` and not from `dp` is shown on the
   still in flight is reported with the level it took at its falling edge
   even though `dp_sync`/`dm_sync` have already changed; a transition that
   lands before the first capture has been taken drops that pending capture.
+- **The capture in flight in the detection cycle** (issue #1000)
+  (`test_edge_cycle_capture_is_dropped_once_it_holds_the_new_level`): with
+  a transition two cycles after the anchor, the anchor's bit 0 is still in
+  flight in the cycle the transition is detected in, and it took the level
+  at `F_{R0 + 1}`. Driven before `R0 + 2`, the transition comes after that
+  falling edge, the capture holds K and is reported (the test above);
+  driven just after `R_(R0 + 1)`, it comes before it, the capture already
+  holds J, and reporting it beside the re-anchored schedule's own first
+  capture would sample the new cell twice, so it is dropped. On the unfixed
+  sampler the strobes landed two cycles apart, both J.
 - **EOP reconstruction**: SE0, SE0, J after a J and after a K (K to SE0
   toggles no dp, so the running schedule samples it), and all of J, K, SE0
   and SE1 recovered as `{bit_level, bit_level ^ bit_is_jk}`.
@@ -315,6 +343,27 @@ the sampler takes the data from `rxd` and not from `dp` is shown on the
   `rxd`'s and `rxd ^ dm` would have called two of the four cases a data
   cell; on the `dp` build the invariant is checked alone, since `dp` is
   the anchor there and two of the transitions re-anchor on it.
+
+### The 4x schedule through the receive path (issue #1000)
+
+`usb_rx_path` built with `FALLING_EDGE_CAPTURE = 1`, so the whole receive
+path runs the 4x schedule on a 48 MHz `clk_144`, and the packet-start sweep
+of `test_usb_rx.py` runs on it alone:
+
+```bash
+klt functional-verification verification/request-usb-rx-4x.json --format json
+```
+
+Result: all 96 gaps received. The issue's own 4x check had found the
+schedule clean; this bench did not. The cause was the capture in flight in
+the detection cycle (the last test above), which the first SYNC transition
+can meet while the schedule is still running from the previous packet's
+EOP: when the transition fell in the first half of the cycle before its
+`R0` and the old schedule had a capture in the detection cycle, that
+capture already held the new level and was reported two cycles before the
+re-anchored one. On the sampler as #1000 found it, 11 of the 96 gaps lost
+the second packet that way, and the 12x fix alone did not move that
+number.
 
 ## `test_usb_tx.py`: the FS transmit-path harness (issue #12)
 
