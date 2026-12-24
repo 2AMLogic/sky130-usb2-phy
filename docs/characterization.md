@@ -805,7 +805,7 @@ evidence" finding, stated as a hash comparison rather than a claim.
 **Spec source indexed**: `spec/usb2-phy.md` §6 as it stands with DR-0003
 Decisions 2 and 3 applied (2026-12-22, #865) and with DR-0018's timing
 window for §6-17 (2026-12-23, #900). The file's sha256 when indexed
-was `907864175021035d794f124fc1b66f6b3375f32979b5ef0a416863e41171bd86`
+was `88f1562e3910e9f70e3b3c2f3846848c7d9dc7d15b10dc34bc5cd9d777ca76ba`
 (re-read 2026-12-24).
 That §6 carries 17 handles: 15 rows in the full-speed table (14 requirements
 and the host-load condition §6-15) and the two high-speed stretch rows
