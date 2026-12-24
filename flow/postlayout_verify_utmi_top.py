@@ -8,9 +8,10 @@ with real post-route delays back-annotated from an SDF file, through
 `environment.sdf.annotated: true`; an unannotated gate-level run is the
 pre-layout zero-delay simulation item 7 excludes.
 
-Three stages, all against the COMMITTED nominal-corner layout
+Three stages, all against the COMMITTED layout of record
 (`layout/usb_utmi_top.gds` / `.def` / `.asbuilt.v`, the files the latest
-`physical` record of issue #117 wrote):
+`physical` record of issue #117 wrote): the `ss_n40C_1v60` build since
+decision record 0017, timed at `CORNER` below for the SDF:
 
   1. parasitics_extract  `klt extract` with `parasitics` and `spef` on the routed GDS:
                         real per-net R/C as SPEF. The same extraction
@@ -85,14 +86,20 @@ from check_records import RECORD_KIND_POSTLAYOUT  # noqa: E402  (path set above 
 REPO_ROOT = run_flow.REPO_ROOT
 EXPERIMENT = "utmi-top"
 TOP = "usb_utmi_top"
+# The record's corner and the SDF delay corner: the parasitics are extracted
+# and the SDF is written at tt_025C_1v80. The layout they come from is the
+# one the layout-of-record corner's latest `physical` record wrote
+# (`physical_record_for_layout`): the ss_n40C_1v60 build, decision record
+# 0017. Before 0017 one name did both jobs.
 CORNER = "tt_025C_1v80"
+LAYOUT_OF_RECORD_CORNER = "ss_n40C_1v60"
+LAYOUT_OF_RECORD_DECISION = "spec/decision-records/0017-utmi-top-layout-of-record.md"
 CELL_LIBRARY = "sky130_fd_sc_hd"
 RECORDS_DIR = FLOW_DIR / EXPERIMENT / "records"
 ARTIFACTS_DIR = FLOW_DIR / EXPERIMENT / "artifacts"
 BUILD_ROOT = run_flow.BUILD_DIR / "utmi-top-postlayout"
 LAYOUT_DIR = REPO_ROOT / "layout"
 VERIFICATION_DIR = REPO_ROOT / "verification"
-DRIVER_PATH = Path(__file__).resolve()
 SUMMARY_SCHEMA = "usb2phy.flow.postlayout-run-summary/1"
 DEFAULT_KLT = (
     'uvx --from "klayout-tools[functional-verification]==0.10.0" --with cocotb==2.1.0 klt'
@@ -148,14 +155,15 @@ WHITEBOX_TESTS: dict[str, dict] = {
 }
 
 SUBSET_JUSTIFICATION = (
-    "Nominal corner only (tt_025C_1v80): the post-route layout this stage "
-    "verifies exists in the tree only at that corner. flow/run_physical_utmi_top.py "
-    "copies the nominal corner's DEF, GDS and as-built netlist into layout/ and "
-    "leaves the other five corners' in gitignored scratch (layout/README.md), so "
-    "the parasitics, the SDF and the annotated regression can only be derived from "
-    "the committed nominal layout. A second corner would need that corner's own "
-    "committed layout first; this record therefore establishes a post-layout "
-    "functional claim at exactly one corner and none at the other five."
+    "One delay corner (tt_025C_1v80) on the committed layout of record: "
+    "flow/run_physical_utmi_top.py copies the ss_n40C_1v60 build's DEF, GDS and "
+    "as-built netlist into layout/ and leaves every other corner's rebuild in "
+    "gitignored scratch (decision record 0017, layout/README.md). The parasitics, "
+    "the SDF and the annotated regression are derived from that one committed "
+    "stream at tt_025C_1v80, the delay corner the ruling kept. A second delay "
+    "corner would re-run these stages on the same stream at another liberty deck; "
+    "this record therefore establishes a post-layout functional claim at exactly "
+    "one corner and none at the other five."
 )
 
 NO_TIMING_CLAIM = (
@@ -240,9 +248,9 @@ CDC_DISCLOSURE_NOTE = (
     "no skew or insertion limit on either."
 )
 
-TOOL_GAPS = [
-    "https://github.com/2AMLogic/klayout-tools/issues/1868",
-]
+# #959: a run that files an upstream gap lists it here; no fixed list of closed
+# issues is copied into every record.
+TOOL_GAPS: list[str] = []
 
 NO_CLAIMS = {
     "timing_closure": False,
@@ -724,16 +732,20 @@ def layout_hashes() -> dict[str, str]:
 
 
 def physical_record_for_layout(records_dir: Path, artifacts: dict[str, str]) -> str:
-    """The latest nominal `physical` record, checked to be the one that wrote the layout.
+    """The latest layout-of-record `physical` record, checked to be the one that wrote the layout.
 
     Binds this stage to the committed layout: each staged input's hash must be
     the hash the physical record's `provenance.artifacts` recorded, so a P&R
     re-run that replaced `layout/usb_utmi_top.*` makes this driver refuse
-    until the record names the new producing run.
+    until the record names the new producing run. That record is the
+    `ss_n40C_1v60` corner's (decision record 0017), whichever corner this
+    stage's delays are derived at.
     """
-    latest = latest_record_of_kind(records_dir, CORNER, "physical")
+    latest = latest_record_of_kind(records_dir, LAYOUT_OF_RECORD_CORNER, "physical")
     if latest is None:
-        raise StageError(f"no physical record of {CORNER} under {run_flow.rel_to_repo(records_dir)}")
+        raise StageError(
+            f"no physical record of {LAYOUT_OF_RECORD_CORNER} under {run_flow.rel_to_repo(records_dir)}"
+        )
     recorded = {
         entry.get("path"): entry.get("content_hash")
         for entry in (read_record_meta(records_dir / f"{latest}.md").get("provenance") or {}).get(
@@ -754,6 +766,13 @@ def rtl_sources() -> list[str]:
 
 
 def input_paths() -> list[Path]:
+    """The files a post-layout record hashes into `provenance.inputs`.
+
+    This driver's own source is deliberately not among them (#867, operator
+    ruling of 2026-12-22): a record names the revision that minted it in
+    `git_revision`, and the lint re-derives every verdict from the committed
+    envelopes, so hashing the minting script bought only forced re-runs.
+    """
     paths = [committed for _name, committed in STAGED_INPUTS.values()]
     paths += [
         EXTRACT_REQUEST,
@@ -761,7 +780,6 @@ def input_paths() -> list[Path]:
         FV_TEMPLATE,
         TESTBENCH,
         VERIFICATION_DIR / "monitors.py",
-        DRIVER_PATH,
         FLOW_DIR / "corners.json",
     ]
     paths += sorted((VERIFICATION_DIR / "usbfs").glob("*.py"))
@@ -1106,6 +1124,11 @@ def build_record_meta(
                 for key in ("gds", "def")
                 for _name, committed in [STAGED_INPUTS[key]]
             },
+            "layout_of_record": {
+                "corner": LAYOUT_OF_RECORD_CORNER,
+                "decision_record": LAYOUT_OF_RECORD_DECISION,
+                "delay_corner": CORNER,
+            },
         },
         "corner_matrix": {
             "committed": list(corners_cfg.get("committed", [])),
@@ -1278,10 +1301,6 @@ Instances with an SDF CELL: {cov.get('annotated_instances')} of {cov.get('instan
 - klt by stage: `{json.dumps(meta['provenance']['klt_version_by_stage'])}`
 - KLayout {meta['provenance']['klayout_version']}, OpenROAD {meta['provenance']['openroad_version']}
 - PDK: {json.dumps(meta['provenance']['pdk'])}
-
-## Tool gaps this flow relies on
-
-{chr(10).join(f'- {url}' for url in meta['tool_gaps'])}
 
 ## Claims
 

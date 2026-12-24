@@ -381,11 +381,13 @@ def test_run_stages_refuses_a_missing_sdf(tmp_path, pdk_env):
     assert "no such file" in summary["stage_error"]
 
 
-def test_layout_binding_names_the_latest_nominal_physical_record():
+def test_layout_binding_names_the_latest_layout_of_record_physical_record():
+    """Decision record 0017: the layout is the ss_n40C_1v60 build; the delays stay tt_025C_1v80."""
+    assert pv.LAYOUT_OF_RECORD_CORNER == "ss_n40C_1v60" and pv.CORNER == "tt_025C_1v80"
     records = FLOW_DIR / "utmi-top" / "records"
-    latest = pv.latest_record_of_kind(records, pv.CORNER, "physical")
+    latest = pv.latest_record_of_kind(records, pv.LAYOUT_OF_RECORD_CORNER, "physical")
     assert latest == max(
-        path.stem for path in records.glob(f"*-{pv.CORNER}.md")
+        path.stem for path in records.glob(f"*-{pv.LAYOUT_OF_RECORD_CORNER}.md")
         if pv.read_record_meta(path).get("record_kind") == "physical"
     )
     assert pv.physical_record_for_layout(records, pv.layout_hashes()) == latest
@@ -406,10 +408,15 @@ def test_inputs_cover_the_suite_the_run_consumes():
         "layout/usb_utmi_top.gds", "layout/usb_utmi_top.def", "layout/usb_utmi_top.asbuilt.v",
         "flow/request-extract-parasitics-usb_utmi_top.json", "flow/request-sta-sdf-usb_utmi_top.json",
         "flow/utmi-top/postlayout-fv-request.template.json", "verification/test_usb_utmi_top.py",
-        "verification/monitors.py", "flow/postlayout_verify_utmi_top.py", "flow/corners.json",
+        "verification/monitors.py", "flow/corners.json",
         "verification/usbfs/__init__.py", "verification/usbfs/packets.py",
     } <= inputs
     assert "verification/request-usb-utmi_top.json" not in inputs
+    # #867: the minting script is not an input. A record names the revision
+    # that minted it in `git_revision`, and the lint re-derives every verdict
+    # from the committed envelopes.
+    assert "flow/postlayout_verify_utmi_top.py" not in inputs
+    assert not hasattr(pv, "DRIVER_PATH")
 
 
 def _synthetic_sdf() -> str:
@@ -560,7 +567,7 @@ def test_mint_record_writes_a_record_the_lint_accepts(mint_tree, pdk_env, monkey
     assert meta["record_kind"] == pv.RECORD_KIND_POSTLAYOUT
     assert meta["claims"]["post_layout_functional"] is True
     assert meta["design"]["netlist"]["physical_record"] == pv.latest_record_of_kind(
-        pv.RECORDS_DIR, pv.CORNER, "physical"
+        pv.RECORDS_DIR, pv.LAYOUT_OF_RECORD_CORNER, "physical"
     )
     assert meta["stages"]["functional_verification"]["design_under_test"]["sha256"] == (
         sha256_file(pv.STAGED_INPUTS["asbuilt"][1]).removeprefix("sha256:")
