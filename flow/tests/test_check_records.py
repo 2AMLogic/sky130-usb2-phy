@@ -3520,8 +3520,6 @@ def test_citations_of_the_loaded_flow_document_use_its_first_read(
         (repo_root / name).symlink_to(REPO_ROOT / name, target_is_directory=True)
     artifacts = Path("smoke-utmi_stub/artifacts")
     (sandbox / artifacts).symlink_to(FLOW_DIR / artifacts, target_is_directory=True)
-    script = "postlayout_verify_utmi_stub.py"
-    (sandbox / script).symlink_to(FLOW_DIR / script)
 
     name = Path(rel).name
     if citation_kind == "alternate-flow-dir":
@@ -3657,8 +3655,6 @@ def sandbox_as_repo_root(sandbox: Path, monkeypatch: pytest.MonkeyPatch) -> Path
         (repo_root / name).symlink_to(REPO_ROOT / name, target_is_directory=True)
     artifacts = Path("smoke-utmi_stub/artifacts")
     (sandbox / artifacts).symlink_to(FLOW_DIR / artifacts, target_is_directory=True)
-    script = "postlayout_verify_utmi_stub.py"
-    (sandbox / script).symlink_to(FLOW_DIR / script)
     return repo_root
 
 
