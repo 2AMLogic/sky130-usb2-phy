@@ -178,6 +178,25 @@
       ]
     },
     {
+      "id": "test_usb_rx_jitter",
+      "partition": "digital",
+      "engine": "cocotb + Icarus",
+      "cold_start": "klt functional-verification verification/request-usb-rx-jitter.json --format json",
+      "cold_start_doc": "verification/README.md",
+      "members": [
+        {
+          "path": "verification/test_usb_rx_jitter.py",
+          "sha256": "sha256:3be66f357cb6dfda2904e3461f9edd903a05525a46ef744050170300736aac2a",
+          "role": "testbench"
+        },
+        {
+          "path": "verification/request-usb-rx-jitter.json",
+          "sha256": "sha256:4553813052758c59bebb8ffb2fd0f91d9a467125a1dd608377b2c08a17928e08",
+          "role": "klt functional-verification request"
+        }
+      ]
+    },
+    {
       "id": "test_usb_rx_eop_strobe",
       "partition": "digital",
       "engine": "cocotb + Icarus",
