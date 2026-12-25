@@ -133,9 +133,8 @@ see [`layout/README.md`](../layout/README.md). (That is the stub. The real
 top commits its **layout-of-record** corner's build instead, `ss_n40C_1v60`
 since decision record 0017; see "Timing: two clocks" below.)
 
-Exit codes: `0` every gate passed, `1` a gate failed (negative WNS without a
-waiver, DRC violations, LVS mismatch), `2` a stage or the environment failed
-outright.
+Exit codes: `0` every gate passed, `1` a gate failed (negative WNS, DRC
+violations, LVS mismatch), `2` a stage or the environment failed outright.
 
 ### How the PDK root is resolved
 
@@ -243,7 +242,6 @@ SDF delay corner.
 ```
 flow/
   corners.json                   # the committed corner matrix
-  waivers.json                   # timing waivers, keyed by corner
   drc-deck-coverage.json         # the DRC deck's known gaps, pinned by content hash
   request-*.json                 # one committed request per stage
   run_flow.py                    # the driver (smoke-utmi_stub, all six stages)
@@ -410,29 +408,25 @@ chain is machine-maintained rather than hand-asserted.
 ## The timing gate
 
 `klt place-and-route` reports scalar WNS/TNS and documents that it has no
-pass/fail concept of its own, so **this flow owns the gate.** Four verdicts,
+pass/fail concept of its own, so **this flow owns the gate.** Three verdicts,
 and `check_records.py` enforces the consistency of each against the numbers:
 
 | Verdict | Means | Gate |
 |---|---|---|
 | `pass` | WNS ≥ 0 and TNS ≥ 0, from a real measurement | run continues |
-| `fail` | WNS < 0 with no valid waiver, or TNS < 0 | `run_flow.py` **exits 1**; the lint rejects the record |
-| `waived` | WNS < 0, covered by an entry in `waivers.json` | allowed, and the waiver text is written into the record |
+| `fail` | WNS < 0, or TNS < 0 | `run_flow.py` **exits 1**; the lint rejects the record |
 | `unconstrained` | OpenSTA reported its no-constrained-path sentinel | **not a pass**; requires a written `timing.note` |
 
-A waiver must carry a `reason`, an `author` and a `date`. It lives in
-`flow/waivers.json` — a committed, reviewable file — never on a command line.
-A waiver covers a negative WNS only; **no waiver can turn `unconstrained`
-into a pass**, and the lint refuses a record that tries.
+There are no timing waivers: a negative margin is fixed, or this rule is
+changed by review. Records keep the `timing.waiver` key, and the lint requires
+it to be `null` on every record.
 
 One rule, two readers. `evaluate_timing` in `run_flow.py` (used by the stub
 driver and by the real-top physical driver alike) *produces* a verdict;
 `check_timing_gate` in `check_records.py` *audits* a recorded one. Both defer
-to the same two functions in `check_records.py` — `pass_problem` (WNS ≥ 0
-**and** TNS ≥ 0, from a real measurement) and `waiver_problem` (`reason`,
-`author`, `date`) — so a WNS of 0 over a TNS of −0.25 fails the corner rather
-than reading as a pass, and a `waivers.json` entry naming no `author` or
-`date` fails the corner rather than waiving it.
+to the same function in `check_records.py` — `pass_problem` (WNS ≥ 0 **and**
+TNS ≥ 0, from a real measurement) — so a WNS of 0 over a TNS of −0.25 fails
+the corner rather than reading as a pass.
 
 ### Why every corner in the committed evidence is `unconstrained`
 
@@ -798,10 +792,9 @@ and the whole ERC block including the antenna tally. Beyond that it refuses:
 - a `supply_to_signal_pairings` list that differs from what the committed
   `lvs-report.json` actually pairs (the stub's VGND → TXREADY artifact,
   #66/#69, is recorded or measured absent, never asserted);
-- a waiver of any kind (the physical driver consults none), a missing request
-  or envelope artifact, a standing record whose gating STA read a DEF other
-  than the committed `layout/usb_utmi_top.def` (decision record 0017), a
-  layout-of-record record without the `layout/` copies and the ERC report,
+- a missing request or envelope artifact, a standing record whose gating STA
+  read a DEF other than the committed `layout/usb_utmi_top.def` (decision
+  record 0017), a layout-of-record record without the `layout/` copies and the ERC report,
   or a record of any other corner (the nominal corner's before 0017 excepted)
   citing them.
 
