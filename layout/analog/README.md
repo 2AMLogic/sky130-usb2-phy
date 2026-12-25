@@ -84,7 +84,7 @@ all three leaves stays byte-identical (#336).
 | `request-lvs.json` | `klt lvs` request (`klayout-runset`, the PDK's own `sky130.lvs`). Repo-relative paths and a `$PDK_ROOT` placeholder; `run_checks.py` writes the absolute copy. |
 | `request-lvs-curated.json` | Standalone curated sky130 LVS request against the design netlist. Paths resolve from the leaf directory. |
 | `erc-supply-spec.json` | `klt erc` supply spec: supply nets, `ties[]`, the resistor `devices[]` carve-out. Every field is justified in its `_comment`. |
-| `drc-report.json`, `drc-native-report.json`, `lvs-report.json`, `lvs-curated-baseline-report.json`, `lvs-curated-report.json`, `erc-supply-report.json` | `klt`'s own JSON, verbatim, from the last `run_checks.py` run, written into the leaf directory and untracked (`.gitignore`; a fresh clone has none). The committed copy is the one `--record` freezes under `flow/analog-layout-<block>/artifacts/<record-id>/`. |
+| `drc-report.json`, `drc-native-report.json`, `lvs-report.json`, `lvs-curated-report.json`, `erc-supply-report.json` | `klt`'s own JSON, verbatim, from the last `run_checks.py` run, written into the leaf directory and untracked (`.gitignore`; a fresh clone has none). The committed copy is the one `--record` freezes under `flow/analog-layout-<block>/artifacts/<record-id>/`. |
 | `run_checks.py` | Runs `gen.py --check`, both DRC decks, runset and curated LVS, and ERC through `klt`; `--record` mints the append-only record (see `flow/README.md`, "Analog layout records"). |
 
 ```bash
@@ -184,30 +184,27 @@ means re-running that search, not hand-placing it.
 
 ## Curated LVS by leaf
 
-Both curated comparisons use the committed GDS and `design/netlist/<leaf>.spice`
-with the sky130 subcircuit-call reader. The first preserves the default comparison
-in `lvs-curated-baseline-report.json`. Its layout counts include individual MOS
-fingers. For example, the differential receiver compares one 10 µm PFET finger
-against a 20 µm reference PFET and reports the second 10 µm finger as unmatched.
-
-The cited comparison checks MOS flavour and combines only parallel
-`nfet__hvi` and `pfet__hvi` devices on each side. It compares resistor R, L
-and W, and requests C, area and perimeter for the driver's MIM capacitors.
+The curated comparison uses the committed GDS and `design/netlist/<leaf>.spice`
+with the sky130 subcircuit-call reader. It checks MOS flavour and combines only
+parallel `nfet__hvi` and `pfet__hvi` devices on each side. It compares resistor
+R, L and W, and requests C, area and perimeter for the driver's MIM capacitors.
 Without the passive geometry checks all five folded circuits match on topology.
 Each leaf uses the same cited report for items 4 and 11: the
 `lvs-curated-report.json` that `signoff/block-manifest.json` lists for the
 leaf under `4.analog`. Its `artifacts/<record-id>/` directory names the
-record, `flow/analog-layout-<leaf>/records/<record-id>.md`, which states both
-comparisons' layout / reference / matched counts, the producer and the record
-it supersedes.
+record, `flow/analog-layout-<leaf>/records/<record-id>.md`, which states the
+comparison's layout / reference / matched counts, the producer and the record
+it supersedes. Records minted before #955 also freeze
+`lvs-curated-baseline-report.json`, the same request without its `options`; it
+reads `mismatch` because every drawn MOS finger counts as its own device.
 
-| Leaf | Curated baseline | Cited curated LVS | Device class unrecognised | Open issue |
-|---|---|---|---|---|
-| `differential_driver` | `mismatch` | `match` | None | None |
-| `differential_receiver` | `mismatch` | `match` | None | None |
-| `dplus_pullup` | `mismatch` | `match` | None | None |
-| `se_receiver_dm` | `mismatch` | `match` | None | None |
-| `se_receiver_dp` | `mismatch` | `match` | None | None |
+| Leaf | Cited curated LVS | Device class unrecognised | Open issue |
+|---|---|---|---|
+| `differential_driver` | `match` | None | None |
+| `differential_receiver` | `match` | None | None |
+| `dplus_pullup` | `match` | None | None |
+| `se_receiver_dm` | `match` | None | None |
+| `se_receiver_dp` | `match` | None | None |
 
 The curated LVS envelopes report aggregate counts. For the drawn devices by
 class, run `klt extract --deck sky130 --top <leaf> --no-netlist --format json

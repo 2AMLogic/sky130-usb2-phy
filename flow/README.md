@@ -207,8 +207,10 @@ the shared rules the lint (`check_analog_layout`) fails a record unless:
   assertion (without it a zero-finding native run is `coverage_unknown`);
 - PDK runset LVS is `match` with equal, non-zero device/net/pin counts and only
   listed warnings, and the record explains `body_verification: null`. Records
-  that pin a curated LVS request also freeze the baseline and the comparison
-  with MOS fingers combined. Both retain the measured `match` or `mismatch`;
+  that pin a curated LVS request also freeze the comparison with MOS fingers
+  combined, which retains the measured `match` or `mismatch`. Older records also
+  carry `lvs-curated-baseline-report.json`, the same comparison without the
+  request's `options`; new ones do not (#955);
 - every supply net in the ERC report is exactly one island, the ties were
   actually *checked* (a skipped tie is not a pass), and `erc_finding_count` is 0.
   Records minted after `ANALOG_SUBSTRATE_ISOLATION_CUTOFF` (#591) must also

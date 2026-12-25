@@ -2878,7 +2878,7 @@ def check_analog_layout(
         names = {Path(str(a.get("path", ""))).name for a in artifacts if isinstance(a, dict)}
         required = set(ANALOG_REPORT_NAMES)
         if f"layout/analog/{meta.get('block')}/request-lvs-curated.json" in hashed:
-            required.update(("lvs-curated-baseline-report.json", "lvs-curated-report.json"))
+            required.add("lvs-curated-report.json")
         missing = sorted(required - names)
         if missing:
             findings.add(tag, f"{name}: provenance.artifacts omits report(s) {missing}")

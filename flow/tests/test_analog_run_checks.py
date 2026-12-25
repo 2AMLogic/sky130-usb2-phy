@@ -145,7 +145,6 @@ def _install_mock_subprocesses(
         "commands": [],
         "native_lvs_request": None,
         "native_lvs_ref_bytes": None,
-        "curated_baseline_request": None,
         "curated_request_path": None,
     }
 
@@ -162,13 +161,6 @@ def _install_mock_subprocesses(
                 )
             if verb == "lvs":
                 target = cmd[2]
-                if target.lstrip().startswith("{"):
-                    captured["curated_baseline_request"] = json.loads(target)
-                    rep = json.loads(frozen_reports["lvs_baseline"])
-                    rc = 0 if rep.get("status") == "match" else 3
-                    return subprocess.CompletedProcess(
-                        cmd, rc, stdout=frozen_reports["lvs_baseline"], stderr=""
-                    )
                 if Path(target).name == "request-lvs-curated.json":
                     captured["curated_request_path"] = target
                     rep = json.loads(frozen_reports["lvs_curated"])
@@ -276,8 +268,7 @@ def test_all_leaves_match_committed_record_metadata_and_native_lvs_request(
     assert captured["curated_request_path"] == str(
         cfg.here / "request-lvs-curated.json"
     )
-    assert captured["curated_baseline_request"] is not None
-    assert "options" not in captured["curated_baseline_request"]
+    assert sum(cmd[:2] == ["klt", "lvs"] for cmd in captured["commands"]) == 2
 
     records = sorted((scratch_root / "flow" / cfg.experiment / "records").glob("2*.md"))
     assert len(records) == 1
@@ -289,7 +280,10 @@ def test_all_leaves_match_committed_record_metadata_and_native_lvs_request(
         == committed_meta["stages"]["lvs"]["reference"]
     )
     assert new_meta["stages"]["lvs"]["reference"] == raw_req["reference"]["netlist"]
-    assert new_meta["stages"]["lvs_baseline"]["reference"] == cfg.netlist
+    assert "lvs_baseline" not in new_meta["stages"]
+    artifact_names = {Path(a["path"]).name for a in new_meta["provenance"]["artifacts"]}
+    assert "lvs-curated-report.json" in artifact_names
+    assert "lvs-curated-baseline-report.json" not in artifact_names
     assert new_meta["stages"]["lvs_curated"]["reference"] == cfg.netlist
     assert [i["path"] for i in new_meta["provenance"]["inputs"]] == [
         i["path"] for i in committed_meta["provenance"]["inputs"]
@@ -409,7 +403,6 @@ def test_driver_renamed_reference_updates_generation_tool_and_provenance(
     assert len(records) == 1
     meta = _extract_meta(records[0])
     assert meta["stages"]["lvs"]["reference"] == renamed_rel
-    assert meta["stages"]["lvs_baseline"]["reference"] == cfg.netlist
     assert meta["stages"]["lvs_curated"]["reference"] == cfg.netlist
 
     input_paths = [entry["path"] for entry in meta["provenance"]["inputs"]]
