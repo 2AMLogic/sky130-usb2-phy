@@ -1,0 +1,33 @@
+{
+  "_comment": "The missing-EOP watchdog of rtl/usb_rx_framer.v (issue #1004): usb_rx_path built with MAX_PACKET_CYCLES = 2000 so a packet with no EOP times out within a short run. The default limit is exercised by request-usb-rx-watchdog-long.json.",
+  "schema": "klt.functional_verification.request/1",
+  "engine": "icarus",
+  "sources": [
+    "../rtl/usb_bit_sync.v",
+    "../rtl/usb_nrzi_decoder.v",
+    "../rtl/usb_bit_destuffer.v",
+    "../rtl/usb_rx_framer.v",
+    "../rtl/usb_linestate.v",
+    "../rtl/usb_rx_cdc.v",
+    "../rtl/usb_rx_path.v"
+  ],
+  "hdl_toplevel": "usb_rx_path",
+  "testbench": {
+    "module": "test_usb_rx_watchdog",
+    "testcase": [
+      "test_missing_eop_times_out_and_the_next_packet_is_received",
+      "test_packet_ending_just_before_the_limit_has_no_rxerror"
+    ]
+  },
+  "parameters": {
+    "MAX_PACKET_CYCLES": 2000
+  },
+  "options": {
+    "coverage": false,
+    "timescale": [
+      "1ns",
+      "1ps"
+    ],
+    "random_seed": 1
+  }
+}

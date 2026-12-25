@@ -216,6 +216,44 @@
       ]
     },
     {
+      "id": "test_usb_rx_watchdog",
+      "partition": "digital",
+      "engine": "cocotb + Icarus",
+      "cold_start": "klt functional-verification verification/request-usb-rx-watchdog.json --format json",
+      "cold_start_doc": "verification/README.md",
+      "members": [
+        {
+          "path": "verification/test_usb_rx_watchdog.py",
+          "sha256": "sha256:43518314d239c30801f3edf72bb2b4d879fc5d337b3a8c08fbcc1410be8bafa7",
+          "role": "testbench"
+        },
+        {
+          "path": "verification/request-usb-rx-watchdog.json",
+          "sha256": "sha256:e5fba0e75a6911ccbc1e288383ba5f472cad9f6e36432d250c5757a0d3de64b5",
+          "role": "klt functional-verification request"
+        }
+      ]
+    },
+    {
+      "id": "test_usb_rx_watchdog_long",
+      "partition": "digital",
+      "engine": "cocotb + Icarus",
+      "cold_start": "klt functional-verification verification/request-usb-rx-watchdog-long.json --format json",
+      "cold_start_doc": "verification/README.md",
+      "members": [
+        {
+          "path": "verification/test_usb_rx_watchdog.py",
+          "sha256": "sha256:43518314d239c30801f3edf72bb2b4d879fc5d337b3a8c08fbcc1410be8bafa7",
+          "role": "testbench"
+        },
+        {
+          "path": "verification/request-usb-rx-watchdog-long.json",
+          "sha256": "sha256:17a89d404161b0848350f8317cfcf7c11110608b720154445e61eadc1d177265",
+          "role": "klt functional-verification request"
+        }
+      ]
+    },
+    {
       "id": "test_usb_tx",
       "partition": "digital",
       "engine": "cocotb + Icarus",
