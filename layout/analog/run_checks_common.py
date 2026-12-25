@@ -13,7 +13,7 @@ Six steps, every one driven through `klt` (never a raw `klayout`):
   3. `klt drc`         the PDK-native sky130A_mr.drc deck -> drc-native-report.json
   4. `klt lvs`         the PDK's sky130.lvs runset vs the leaf's reference netlist
                                                           -> lvs-report.json
-  5. `klt lvs`         curated sky130 baseline and MOS-finger/geometry comparisons
+  5. `klt lvs`         curated sky130, MOS fingers combined and geometry compared
   6. `klt erc`         supply islands + well/substrate ties -> erc-supply-report.json
 
 The reports are `klt`'s own JSON, written verbatim. The PDK tree is resolved by
@@ -23,7 +23,7 @@ revision differs from the repo's pin (sim/corners.json, #151).
 `--record` mints one append-only record under flow/analog-layout-<block>/ (see
 flow/README.md, "Analog layout records"). This module's path and digest are
 deliberately NOT in a record's `provenance.inputs` (they are the same list as before
-the extraction). Exit codes: 0 mandatory checks passed and curated comparisons completed, 1 a check failed, 2 the
+the extraction). Exit codes: 0 mandatory checks passed and curated comparison completed, 1 a check failed, 2 the
 environment failed.
 """
 
@@ -56,7 +56,6 @@ REPORTS = {
     "drc_curated": "drc-report.json",
     "drc_native": "drc-native-report.json",
     "lvs": "lvs-report.json",
-    "lvs_baseline": "lvs-curated-baseline-report.json",
     "lvs_curated": "lvs-curated-report.json",
     "erc": "erc-supply-report.json",
 }
@@ -376,19 +375,13 @@ def run_all(
 
     log("  [5/6] klt lvs, curated sky130 against the design netlist")
     curated_path = cfg.here / "request-lvs-curated.json"
-    baseline = json.loads(curated_path.read_text(encoding="utf-8"))
-    baseline.pop("options")
-    # Inline requests resolve paths from the repo root, file requests from the leaf.
-    baseline["layout"]["file"] = str((cfg.here / baseline["layout"]["file"]).resolve())
-    baseline["reference"]["netlist"] = str((cfg.here / baseline["reference"]["netlist"]).resolve())
-    for stage, source in (("lvs_baseline", json.dumps(baseline)), ("lvs_curated", str(curated_path))):
-        rc, rep = klt(["lvs", source, "--format", "json"], env, cfg.here / REPORTS[stage])
-        reports[stage] = rep
-        status = rep.get("status")
-        if rep.get("engine") != "klayout" or (rc, status) not in {(0, "match"), (3, "mismatch")}:
-            failures.append(f"{stage}: no completed curated LVS comparison (status={status!r}, rc={rc})")
-        else:
-            log(f"    {stage}: {status}, devices {rep['counts']['devices']}")
+    rc, rep = klt(["lvs", str(curated_path), "--format", "json"], env, cfg.here / REPORTS["lvs_curated"])
+    reports["lvs_curated"] = rep
+    status = rep.get("status")
+    if rep.get("engine") != "klayout" or (rc, status) not in {(0, "match"), (3, "mismatch")}:
+        failures.append(f"lvs_curated: no completed curated LVS comparison (status={status!r}, rc={rc})")
+    else:
+        log(f"    lvs_curated: {status}, devices {rep['counts']['devices']}")
 
     log("  [6/6] klt erc, supply islands, ties and substrate isolation")
     rc, rep = klt(erc_argv(cfg), env, cfg.here / REPORTS["erc"])
@@ -508,13 +501,6 @@ def build_meta(
                 },
                 "declared_not_recognized_count": len(lvs["coverage"]["declared_not_recognized"]),
             },
-            "lvs_baseline": {
-                "engine": reports["lvs_baseline"]["engine"],
-                "reference": cfg.netlist,
-                "status": reports["lvs_baseline"]["status"],
-                "counts": reports["lvs_baseline"]["counts"],
-                "category_error_counts": reports["lvs_baseline"]["category_error_counts"],
-            },
             "lvs_curated": {
                 "engine": lvs_cur["engine"],
                 "reference": cfg.netlist,
@@ -579,14 +565,7 @@ def render_record(cfg: LeafConfig, meta: dict) -> str:
     )
     cov = drc["coverage"]
     counts = lvs["counts"]
-    curated_rows = []
-    for stage in ("lvs_baseline", "lvs_curated"):
-        devices = st[stage]["counts"]["devices"]
-        curated_rows.append(
-            f"| {REPORTS[stage]} | {st[stage]['status']} | {devices['layout']} | "
-            f"{devices['reference']} | {devices['matched']} |"
-        )
-    curated_table = "\n".join(curated_rows)
+    cur_devices = lvs_cur["counts"]["devices"]
     iso = erc["isolation_layers"]
     dnw = iso["layers"]["dnwell"]
     nw = iso["layers"]["nwell"]
@@ -640,11 +619,11 @@ deck vars {json.dumps(lvs['runset']['deck_vars'])}, standalone klayout {lvs['run
 - {lvs['declared_not_recognized_count']} runset device classes are declared but not present in this block (not a gap for this block).
 
 Curated sky130 LVS reads `{cfg.netlist}` directly. Layout / reference / matched
-device counts are reported by each comparison below.
+device counts are reported by the comparison below.
 
 | Curated comparison | Status | Layout | Reference | Matched |
 |---|---|---:|---:|---:|
-{curated_table}
+| {REPORTS['lvs_curated']} | {lvs_cur['status']} | {cur_devices['layout']} | {cur_devices['reference']} | {cur_devices['matched']} |
 
 - curated LVS supply-net correspondence (used by item 11): {cur_supply_corr}
 - curated LVS `power_connectivity` (separate from ERC and supply-net correspondence): `{lvs_cur['power_connectivity']['status']}` -- {lvs_cur['power_connectivity']['reason']}

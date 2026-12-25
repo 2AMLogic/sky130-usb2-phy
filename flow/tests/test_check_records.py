@@ -2802,14 +2802,30 @@ def test_analog_vanished_artifact_fails(analog_sandbox: Path):
     assert any("no longer exists" in message for _, message in findings.items), findings.items
 
 
-@pytest.mark.parametrize("report", ["lvs-curated-baseline-report.json", "lvs-curated-report.json"])
-def test_analog_curated_artifacts_are_required_for_a_curated_run(analog_sandbox, report):
+def test_analog_curated_artifact_is_required_for_a_curated_run(analog_sandbox):
+    report = "lvs-curated-report.json"
+
     def drop(meta):
         artifacts = meta["provenance"]["artifacts"]
         artifacts.remove(next(entry for entry in artifacts if Path(entry["path"]).name == report))
 
     findings = mutate_analog(analog_sandbox, drop)
     assert any(report in message for _, message in findings.items)
+
+
+def test_analog_curated_run_does_not_require_a_baseline_report(analog_sandbox):
+    """Records minted since #955 carry only the graded comparison."""
+
+    def drop(meta):
+        meta["stages"].pop("lvs_baseline", None)
+        meta["provenance"]["artifacts"] = [
+            entry
+            for entry in meta["provenance"]["artifacts"]
+            if Path(entry["path"]).name != "lvs-curated-baseline-report.json"
+        ]
+
+    findings = mutate_analog(analog_sandbox, drop)
+    assert not any("omits report" in message for _, message in findings.items), findings.items
 
 
 def test_changed_analog_artifact_hash_fails(analog_sandbox: Path):
