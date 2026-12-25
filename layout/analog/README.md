@@ -276,6 +276,14 @@ deck (`content_hash: sha256:325e3e3961a67f0ea98be5aa5157fff686d63cad5943c2c18bcc
 - `nwell` (`64/20`, `substrate_isolation_needs_nwell_ring: true`): ring closure
   for any `dnwell` island and the drawn PMOS well body.
 
+This is the one documented `klt erc` invocation for the five leaves. Each
+supply spec's `_comment` points here instead of carrying a copy (#965,
+operator ruling 2026-12-24): the five examples omitted `--deck sky130`, and a
+copy run as printed exits 0 and reads clean while skipping
+`erc.supply_short.substrate` (the first negative control below). The leaf's
+`run_checks.py` runs the same argument list through `erc_argv()`, and
+`flow/tests/test_analog_erc_isolation.py` holds this line to it.
+
 No leaf draws `dnwell` (`64/18`), so no `ties[].isolation_boxes` assertion is
 declared or justified (`checked_by_assertion: []`,
 `substrate_continuity: {checked: true, by_assertion: false}` on all five
