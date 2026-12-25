@@ -453,18 +453,6 @@ re-run has already replaced. `run_flow.py` fills `supersedes` in
 automatically from the newest existing record for the same corner, so the
 chain is machine-maintained rather than hand-asserted.
 
-A deeper tier exists and is opt-in, because it needs a toolchain:
-
-```bash
-python3 flow/check_records.py --klt-check
-```
-
-re-verifies each committed `drc-report.json` / `lvs-report.json` through
-`klt drc --check` / `klt lvs --check`, which re-hash the reports' own layout,
-reference and deck inputs against the recorded provenance. CI does not run
-this (it would need the full toolchain for a check the hash comparison above
-already approximates); run it locally after a `klt` upgrade.
-
 ## The timing gate
 
 `klt place-and-route` reports scalar WNS/TNS and documents that it has no
