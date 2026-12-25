@@ -38,12 +38,11 @@ temperature {-40, 27, 100} C x supply {3.0, 3.3, 3.6} V; the 225-point matrix
 repeats it for the five pinned-library resistor/capacitor parameter sets
 (`spec/decision-records/0005-resistor-sheet-resistance-corner-coverage.md`).
 
-The fourteen `flow/smoke-utmi_stub/records/` evidence records are a different
-thing: the toolchain experiment (`rtl/utmi_stub.v`, nine flip-flops, all
-fourteen `design.anchors_design_claim: false`). They are evidence about the
-**toolchain**, that synthesis → P&R → STA → extract → LVS → DRC runs,
-reports, and can be linted across six corners. They are evidence about **nothing in `spec/usb2-phy.md`**, and §3
-presents their numbers as toolchain-smoke results, labelled as such.
+The `flow/smoke-utmi_stub/records/` evidence records are a different thing:
+the toolchain experiment (`rtl/utmi_stub.v`, a nine-flip-flop smoke test, with
+`design.anchors_design_claim: false`). They are evidence about the
+**toolchain** and about **nothing in `spec/usb2-phy.md`**. This report does
+not copy their results; §3 says where to read them.
 
 The real UTMI digital datapath (`rtl/usb_utmi_top.v` and the modules it
 instantiates) has separate digital physical-flow and functional-verification
@@ -51,56 +50,18 @@ records. See §4 for the scope of those records.
 
 ## 1. Evidence records this report indexes
 
-| Record id | Corner | Landed in | Issue / PR | Stages | Supersedes |
-|---|---|---|---|---|---|
-| [`20260915-113028-7d56be5-ff_100C_1v95`](../flow/smoke-utmi_stub/records/20260915-113028-7d56be5-ff_100C_1v95.md) | `ff_100C_1v95` | `9281bc4` | #11 / PR #55 | synth, P&R, STA, extract, LVS, DRC | — |
-| [`20260915-113028-7d56be5-ff_n40C_1v95`](../flow/smoke-utmi_stub/records/20260915-113028-7d56be5-ff_n40C_1v95.md) | `ff_n40C_1v95` | `9281bc4` | #11 / PR #55 | synth, P&R, STA, extract, LVS, DRC | — |
-| [`20260915-113028-7d56be5-ss_100C_1v60`](../flow/smoke-utmi_stub/records/20260915-113028-7d56be5-ss_100C_1v60.md) | `ss_100C_1v60` | `9281bc4` | #11 / PR #55 | synth, P&R, STA, extract, LVS, DRC | — |
-| [`20260915-113028-7d56be5-ss_n40C_1v60`](../flow/smoke-utmi_stub/records/20260915-113028-7d56be5-ss_n40C_1v60.md) | `ss_n40C_1v60` | `9281bc4` | #11 / PR #55 | synth, P&R, STA, extract, LVS, DRC | — |
-| [`20260915-113028-7d56be5-tt_025C_1v80`](../flow/smoke-utmi_stub/records/20260915-113028-7d56be5-tt_025C_1v80.md) | `tt_025C_1v80` | `9281bc4` | #11 / PR #55 | synth, P&R, STA, extract, LVS, DRC | — (superseded, see below) |
-| [`20260915-113028-7d56be5-tt_100C_1v80`](../flow/smoke-utmi_stub/records/20260915-113028-7d56be5-tt_100C_1v80.md) | `tt_100C_1v80` | `9281bc4` | #11 / PR #55 | synth, P&R, STA, extract, LVS, DRC | — |
-| [`20260915-132956-9281bc4-tt_025C_1v80`](../flow/smoke-utmi_stub/records/20260915-132956-9281bc4-tt_025C_1v80.md) | `tt_025C_1v80` | `6cb5cc6` | #37 / PR #57 | the six above **+ functional_verification** | `20260915-113028-7d56be5-tt_025C_1v80` |
-| [`20260918-214755-fb60e2c-ff_100C_1v95`](../flow/smoke-utmi_stub/records/20260918-214755-fb60e2c-ff_100C_1v95.md) | `ff_100C_1v95` | `e7aca0b` | #59 / PR #65 | synth, P&R (**+ PDN**), STA, extract, LVS (**+ power_connectivity**), DRC | `20260915-113028-7d56be5-ff_100C_1v95` |
-| [`20260918-214755-fb60e2c-ff_n40C_1v95`](../flow/smoke-utmi_stub/records/20260918-214755-fb60e2c-ff_n40C_1v95.md) | `ff_n40C_1v95` | `e7aca0b` | #59 / PR #65 | synth, P&R (**+ PDN**), STA, extract, LVS (**+ power_connectivity**), DRC | `20260915-113028-7d56be5-ff_n40C_1v95` |
-| [`20260918-214755-fb60e2c-ss_100C_1v60`](../flow/smoke-utmi_stub/records/20260918-214755-fb60e2c-ss_100C_1v60.md) | `ss_100C_1v60` | `e7aca0b` | #59 / PR #65 | synth, P&R (**+ PDN**), STA, extract, LVS (**+ power_connectivity**), DRC | `20260915-113028-7d56be5-ss_100C_1v60` |
-| [`20260918-214755-fb60e2c-ss_n40C_1v60`](../flow/smoke-utmi_stub/records/20260918-214755-fb60e2c-ss_n40C_1v60.md) | `ss_n40C_1v60` | `e7aca0b` | #59 / PR #65 | synth, P&R (**+ PDN**), STA, extract, LVS (**+ power_connectivity**), DRC | `20260915-113028-7d56be5-ss_n40C_1v60` |
-| [`20260918-214755-fb60e2c-tt_025C_1v80`](../flow/smoke-utmi_stub/records/20260918-214755-fb60e2c-tt_025C_1v80.md) | `tt_025C_1v80` | `e7aca0b` | #59 / PR #65 | synth, P&R (**+ PDN**), STA, extract, LVS (**+ power_connectivity**), DRC | `20260915-132956-9281bc4-tt_025C_1v80` (superseded in turn, see below) |
-| [`20260918-214755-fb60e2c-tt_100C_1v80`](../flow/smoke-utmi_stub/records/20260918-214755-fb60e2c-tt_100C_1v80.md) | `tt_100C_1v80` | `e7aca0b` | #59 / PR #65 | synth, P&R (**+ PDN**), STA, extract, LVS (**+ power_connectivity**), DRC | `20260915-113028-7d56be5-tt_100C_1v80` |
-| [`20260919-001148-0f7636d-tt_025C_1v80`](../flow/smoke-utmi_stub/records/20260919-001148-0f7636d-tt_025C_1v80.md) | `tt_025C_1v80` | `75a03b7` | #63 / PR #68 | the six above **+ functional_verification** | `20260918-214755-fb60e2c-tt_025C_1v80` |
+§2 names the analog sim records row by row, and §1.1 gives the account of
+their re-qualification. §1.2 to §1.7 date the digital flow re-mints.
 
-All fourteen: `experiment: smoke-utmi_stub`,
-`design.hdl_toplevel: utmi_stub`, `design.sources: ["rtl/utmi_stub.v"]`,
-`design.anchors_design_claim: false`.
-
-The index reads as three landings. The first sweep (`9281bc4`, #11 / PR #55)
-produced the six `…-7d56be5-…` records; #37 / PR #57 re-minted the nominal
-corner with a `functional_verification` stage on top of it. Issue #59 then
-added a power grid to `flow/request-par-utmi_stub.json` and re-ran the full
-six-corner flow (`e7aca0b`, PR #65), so the six `…-fb60e2c-…` records
-supersede everything before them; issue #63 re-ran the post-layout
-functional regression against that post-PDN netlist and minted
-`20260919-001148-0f7636d-tt_025C_1v80` (`75a03b7`, PR #68) through
-`run_flow.py`'s own record machinery.
-
-**Current record per corner**: `20260918-214755-fb60e2c-<corner>` at
-`ss_n40C_1v60`, `ss_100C_1v60`, `tt_100C_1v80`, `ff_n40C_1v95` and
-`ff_100C_1v95`, and `20260919-001148-0f7636d-tt_025C_1v80` at the nominal
-corner. Every earlier record is superseded. Superseded records are kept (the
-append-only rule in [`flow/README.md`](../flow/README.md) — records are never
-edited or deleted) and are indexed here for completeness, not as live
-evidence.
-
-The corner set is the six committed corners of
-[`spec/decision-records/0001-clocking-cdc-jitter-metric-and-pvt-envelope.md`](../spec/decision-records/0001-clocking-cdc-jitter-metric-and-pvt-envelope.md)
-Decision 5, mirrored in [`flow/corners.json`](../flow/corners.json):
-`ss_n40C_1v60`, `ss_100C_1v60`, `tt_025C_1v80`, `tt_100C_1v80`,
-`ff_n40C_1v95`, `ff_100C_1v95`. Both physical sweeps ran the full matrix —
-every one of those twelve records has all six corners in its
-`corner_matrix.run`, no subset. The two functional-verification records
-(`…-9281bc4-…`, `…-0f7636d-…`) list only `tt_025C_1v80` there, and say so in
-their own `corner_matrix.subset_justification`: they do not re-run the
-physical flow, they add a nominal-corner-only stage on top of the sweep
-whose physical results they carry forward.
+The stub's records are in
+[`flow/smoke-utmi_stub/records/`](../flow/smoke-utmi_stub/records/). The
+standing record for a corner is the one that no other record `supersedes`.
+Superseded records are kept, under the append-only rule in
+[`flow/README.md`](../flow/README.md), and are not live evidence. The
+committed corners are listed in [`flow/corners.json`](../flow/corners.json)
+(decision record
+[0001](../spec/decision-records/0001-clocking-cdc-jitter-metric-and-pvt-envelope.md),
+Decision 5).
 
 ### 1.1 Analog sim records re-qualified under open_pdks `f6eeac7` (#152)
 
@@ -168,8 +129,8 @@ ran on the `f6eeac7` tree's GDS without problems.
 record, minted before a help-text edit to the driver made its input hash stale;
 `…072504…` supersedes it. It is kept because records are append-only.
 
-**Movement table.** Every numeric and verdict field the section 3 table reports
-was compared between each superseded/new pair:
+**Movement table.** The stub records' numeric and verdict fields, and the
+`utmi-top` results, were compared between each superseded/new pair:
 
 | Field | All six corners | Movement |
 |---|---|---|
@@ -595,112 +556,25 @@ attach and suspend sequencing.
 - One trim code held across voltage, temperature and host load: every
   pull-up record selects the best code per corner.
 
-## 3. Per-corner results from the landed records (toolchain-smoke scope)
+## 3. The `utmi_stub` records (toolchain-smoke scope)
 
-**Read this table with §1's scope statement attached to every cell.** It
-characterizes `rtl/utmi_stub.v` — nine flip-flops — not the USB 2.0 PHY. It
-is reproduced here because the report would otherwise be citing records
-without saying what is in them.
+The `smoke-utmi_stub` records characterize `rtl/utmi_stub.v`, not the USB 2.0
+PHY, and **evidence no §6 spec row**. Their per-corner results are not copied
+here. Read them from the standing record of each corner (§1): each states them
+in prose and in its `record-meta` block, with its own disclosures, and
+[`flow/README.md`](../flow/README.md) describes the flow that produced them.
 
-| Corner | Current record | Fmax | Synth cells | Synth area (µm²) | Die (µm²) | Core (µm²) | Util (%) | Wirelength (µm) | STA verdict | DRC | LVS |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| `ss_n40C_1v60` | `20260918-214755-fb60e2c-ss_n40C_1v60` | not derivable | 9 | 225.216 | 768.953 | 500.48 | 51.5 | 485 | `unconstrained` | clean (0) | match |
-| `ss_100C_1v60` | `20260918-214755-fb60e2c-ss_100C_1v60` | not derivable | 9 | 225.216 | 768.953 | 500.48 | 51.5 | 485 | `unconstrained` | clean (0) | match |
-| `tt_025C_1v80` | `20260919-001148-0f7636d-tt_025C_1v80` | not derivable | 9 | 225.216 | 768.953 | 500.48 | 51.5 | 485 | `unconstrained` | clean (0) | match |
-| `tt_100C_1v80` | `20260918-214755-fb60e2c-tt_100C_1v80` | not derivable | 9 | 225.216 | 768.953 | 500.48 | 51.5 | 485 | `unconstrained` | clean (0) | match |
-| `ff_n40C_1v95` | `20260918-214755-fb60e2c-ff_n40C_1v95` | not derivable | 9 | 225.216 | 768.953 | 500.48 | 51.5 | 485 | `unconstrained` | clean (0) | match |
-| `ff_100C_1v95` | `20260918-214755-fb60e2c-ff_100C_1v95` | not derivable | 9 | 225.216 | 768.953 | 500.48 | 51.5 | 485 | `unconstrained` | clean (0) | match |
+These limits hold for every flow record, the stub's and the real top's:
 
-The nominal corner's row cites the functional-verification record, whose
-physical stages are carried forward unchanged from
-`20260918-214755-fb60e2c-tt_025C_1v80` (`physical_stages_copied_from` in the
-record), so all six rows describe the same post-PDN physical build.
-
-Also identical across all six corners: `route_drc_violation_count: 0`,
-`antenna_violation_count: 0`, `clock_skew_ns: 0`, extraction
-`26 nets / 25 pins / 0 devices`, LVS `error_count: 0` with the single
-warnings-only `topology.power_only_pruned` mismatch every record carries, and
-the synthesized cell breakdown `9× sky130_fd_sc_hd__dfrtp_1`. Tool versions
-behind these numbers: Yosys `0.69+post`, OpenROAD `26Q3-2276-g4a7cf9b22a`,
-KLayout `0.30.12`, `klt` `0.5.0`.
-
-Utilisation and wirelength are the two figures that moved when issue #59
-added the power grid (50.25% → 51.5%, 407 µm → 485 µm). The only thing that
-changed between the two sweeps is `flow/request-par-utmi_stub.json`'s new
-`power` block: the build now inserts tapcells and places fillers explicitly,
-which occupy core area the earlier build left empty, and routes met1/met4/met5
-straps, which add metal. The netlist is the same nine flip-flops either way.
-Die and core area are unchanged — the floorplan is fixed by the request, not
-inferred from the design.
-
-### Fmax — why the column says "not derivable"
-
-Every record's `timing.verdict` is `unconstrained` and every timing field is
-OpenSTA's unconstrained sentinel, literally `1e+39` ns, at every corner.
-`utmi_stub` is nine flip-flops whose D inputs are primary input ports and
-whose Q outputs are primary output ports: there is no register-to-register
-path to time, and neither `klt place-and-route` nor `klt sta` exposes
-`set_input_delay`/`set_output_delay` or a caller-supplied SDC
-([klayout-tools#1865](https://github.com/2AMLogic/klayout-tools/issues/1865)).
-`1e+39` is a positive number, so a naive `wns >= 0` gate would read it as
-enormous margin; `flow/check_records.py` refuses any record that calls it a
-pass, and so does this report. **No Fmax figure is available at any corner,
-for the stub or for anything else.**
-
-### Area — what the numbers are and are not
-
-The area columns are real measurements of the stub. They are identical across
-all six corners because the design is nine flip-flops of a single cell type:
-synthesis was run per-corner against that corner's own liberty deck
-(`sky130_fd_sc_hd__<corner>`, hashes in each record) and mapped the same nine
-`dfrtp_1` instances every time, and P&R was likewise re-run per corner from
-the same netlist with the same seed (`1`), producing an identical floorplan.
-This is expected for a design this trivial; it is not a sign that corners
-were shared or copied.
-
-### Power — a grid that is checked for connectivity, and no power number
-
-There is a real power distribution network, and there is no power
-measurement. Those are two separate facts and both are load-bearing.
-
-**The grid exists and is checked.** `flow/request-par-utmi_stub.json`
-declares a `power` block, so every current record's
-`stages.place_and_route.power` reads `pdn: true` with met1 `FOLLOWPIN` rails,
-met4 and met5 straps, met1↔met4 and met4↔met5 connects,
-`sky130_fd_sc_hd__tapvpwrvgnd_1` tapcells and the four `fill_*` filler
-masters. `klt lvs` reports its separate `power_connectivity` verdict beside
-the signal-only compare, and at every one of the six corners it is `match` —
-57 instances, zero findings, each supply pin resolved against the net named
-in the committed `request-lvs-utmi_stub.json` (see
-[`flow/README.md`](../flow/README.md) → "The power-connectivity rule"). That
-is a *connectivity* verdict: the supplies reach the cells that need them.
-
-**No committed record contains a power number, at any corner.** The flow has
-six stages (synthesis, P&R, STA, extraction, LVS, DRC), and none of them
-performs power analysis — no IR drop, no electromigration, no dynamic or leakage figure.
-The grid's geometry was chosen to be a working, checkable PDN on this PDK,
-not a budgeted one. Power is unmeasured, not "measured and fine".
-
-### Standing caveats that travel with every DRC/LVS verdict above
-
-- The DRC deck is `klt`'s curated sky130 deck (47 rules), not the PDK-native
-  signoff deck, with ten enumerated coverage gaps pinned by content hash in
-  [`flow/drc-deck-coverage.json`](../flow/drc-deck-coverage.json). Each run
-  additionally reports its own per-run coverage: for these records, 10 rules
-  never executed (their layers are absent from the stream) and 21 layers
-  present in the stream that no rule references — down from 22/18 on the
-  pre-PDN records, because the PDN puts real geometry on met4/met5/via3/via4,
-  so the rules that reference those layers now execute. A `clean` verdict
-  must be read together with both numbers.
-- LVS is a KLayout `NetlistComparer` graph-isomorphism compare against P&R's
-  own as-built netlist, not against the pre-CTS synthesis netlist.
-- Upstream tool gaps filed while producing these records:
-  [#1865](https://github.com/2AMLogic/klayout-tools/issues/1865),
-  [#1866](https://github.com/2AMLogic/klayout-tools/issues/1866),
-  [#1867](https://github.com/2AMLogic/klayout-tools/issues/1867),
-  [#1868](https://github.com/2AMLogic/klayout-tools/issues/1868),
-  [#2073](https://github.com/2AMLogic/klayout-tools/issues/2073),
-  [#2076](https://github.com/2AMLogic/klayout-tools/issues/2076).
+- An `unconstrained` timing verdict is never an Fmax and never a pass.
+- **No committed record contains a power number, at any corner.** Power is
+  unmeasured, not "measured and fine".
+- A `clean` DRC verdict is that of `klt`'s curated sky130 deck, not the
+  PDK-native signoff deck. The deck's coverage gaps are listed in
+  [`flow/drc-deck-coverage.json`](../flow/drc-deck-coverage.json), and each
+  run reports its own per-run coverage, which must be read with the verdict.
+- An LVS `match` is a compare against place and route's own as-built netlist,
+  not against the pre-CTS synthesis netlist.
 
 ## 4. The real UTMI RTL: what exists, and what it is not evidence of
 
@@ -810,58 +684,10 @@ commands in §6.
 
 **Generated against**: `main` @ `1d78689` (`1d7868992bc689ac826defb968d474bc3f7a5cb7`).
 
-**Cited evidence records**, hashes as listed in
-[`flow/smoke-utmi_stub/records/MANIFEST.sha256`](../flow/smoke-utmi_stub/records/MANIFEST.sha256):
-
-| Record | sha256 |
-|---|---|
-| `20260915-113028-7d56be5-ff_100C_1v95.md` | `0d37a87e3e89f15f9ff7f4c0b95ae0b31f80f1cd8c4253a734b3ea0e5ef22bc1` |
-| `20260915-113028-7d56be5-ff_n40C_1v95.md` | `d378ab259eb3196f048dc7fbbfe30fc1990c7b462eb92ca31173b5534d811892` |
-| `20260915-113028-7d56be5-ss_100C_1v60.md` | `626b79f1452f8ed8cf87e1110a237cd8aa9e531896ce69f1fe4d339b31d0c738` |
-| `20260915-113028-7d56be5-ss_n40C_1v60.md` | `976c49affcf28a98996da47d1dd48a16ee85ef6539ce1e45b1824b673c4c671c` |
-| `20260915-113028-7d56be5-tt_025C_1v80.md` | `a428a1b2b9b86eaf480543ae5ef8bd98540b460b215593360f569b2cfd803849` |
-| `20260915-113028-7d56be5-tt_100C_1v80.md` | `417bd4c25748e73ddc911bad037cf005b185f3a201d802530e1c128be6b4aa3c` |
-| `20260915-132956-9281bc4-tt_025C_1v80.md` | `99138f03129d4ff503fae4860254eb3e40f0b2518e88983f2dbe46499d0059b1` |
-| `20260918-214755-fb60e2c-ff_100C_1v95.md` | `451a5ac5dcfbdae8c20d52749be1deed84102fb1ee71e0885f5c77f841261077` |
-| `20260918-214755-fb60e2c-ff_n40C_1v95.md` | `7b81695aa581d8b1094b2b22c330938c8fb31cf887377625d4cf6064f769760b` |
-| `20260918-214755-fb60e2c-ss_100C_1v60.md` | `d2b63b0b880654b5fb16d9c62925c56723b4f6c437440e0b2ffe99bb849cccf8` |
-| `20260918-214755-fb60e2c-ss_n40C_1v60.md` | `f3432de97325ab85332409378b4740031d8dc13f4a578513544d34c6e32116d4` |
-| `20260918-214755-fb60e2c-tt_025C_1v80.md` | `d5df38cd0d49517030d4d729b0a02f2695283a728fe4f136a2ff9fdb2206c072` |
-| `20260918-214755-fb60e2c-tt_100C_1v80.md` | `aac6e8d4a7039dc89fa21875acbf48554ce102c5a2e97023bae0313bda2c9b6d` |
-| `20260919-001148-0f7636d-tt_025C_1v80.md` | `7da73afc47fa85c56905b74f600935a9b16a30ac546fd98ed43dacf2e26eb6c3` |
-
-**Commits behind those records**: `9281bc4` (#11 / PR #55, six-corner sweep,
-flow run at revision `7d56be5`), `6cb5cc6` (#37 / PR #57, post-layout
-functional verification, flow run at revision `9281bc4`), `e7aca0b` (#59 /
-PR #65, power-grid re-run across all six corners, flow run at revision
-`fb60e2c`), and `75a03b7` (#63 / PR #68, re-minted post-layout
-functional-verification record against the post-PDN netlist, flow run at
-revision `0f7636d`). A record's `git_revision` is the revision the flow *ran
-at* — necessarily the parent of the commit that adds it.
-
-**RTL sources on `main` @ `1d78689`**, with the record that measures each:
-
-| Source | sha256 | Measured by |
-|---|---|---|
-| `rtl/utmi_stub.v` | `b11cf0e00737eff6a01a76a37e08a0508a22827a1a438c3194d891c31750d548` | all fourteen records (`provenance.inputs`) |
-| `rtl/usb_utmi_top.v` | `da74d9a87c09317719cff4be9a2ebf315038bddab7336c25725c811bf2a290c1` | no physical-flow record |
-| `rtl/usb_tx_serializer.v` | `62f097bcb5c4feee2d1f6ce20f3744fc8d7898ac34a9424fa487a9529deceaca` | no physical-flow record |
-| `rtl/usb_tx_framer.v` | `ee88fd2b593fa631a212d41fd00034422e7a8e99caaee96184d943475080952e` | no physical-flow record |
-| `rtl/usb_bit_stuffer.v` | `8987568b5bf36d0bfa649c2cb8bfbe7c06a2a3c22df3491d5548820a917ce0c4` | no physical-flow record |
-| `rtl/usb_nrzi_encoder.v` | `9ab1f95a877aab538d13784fa02e7c260d173cac851b4c9e9fa78d25ea01bf39` | no physical-flow record |
-| `rtl/usb_rx_path.v` | `a87bf71fc3eca750ef3ec1a1f3e8997d7209a4a7ecb4467398d9d138ad696e75` | no physical-flow record |
-| `rtl/usb_rx_framer.v` | `2cec795c15feae44da651c8b55063c816bed2398cdfb9760ba6884bc9d6e286b` | no physical-flow record |
-| `rtl/usb_rx_cdc.v` | `215cf4620894de0fe36df0b6fe92d1a012528de19a340a2bf2d6565907407d66` | no physical-flow record |
-| `rtl/usb_bit_destuffer.v` | `03fc67bcec9eaece476ed46a7cb41fab4000bcd49e18cc7c7bf60f016f1ffc51` | no physical-flow record |
-| `rtl/usb_nrzi_decoder.v` | `aa7eef14d8b00c6969ff375007ce34b960a9e2bd8f337d18590d902edad426c3` | no physical-flow record |
-| `rtl/usb_bit_sync.v` | `361f9c615d3ef030584384de2f04fe29f43f4b9eb9da8ab95e3e15afdbb3a145` | no physical-flow record |
-| `rtl/usb_linestate.v` | `beb5a2f4c30e74d7cd883de9d241edccf5cd8631fcfd0df056d277b2234222a7` | no physical-flow record |
-
-`rtl/utmi_stub.v`'s hash above matches the `provenance.inputs` hash recorded
-in all fourteen records, so the freshness rule holds as of `1d78689`: the
-evidence still describes the source it names. The other twelve files appear
-in no record's `provenance.inputs` at all — that is the "no design-anchored
-evidence" finding, stated as a hash comparison rather than a claim.
+**Record and source hashes** are not copied here. Each experiment's
+`records/MANIFEST.sha256` under [`flow/`](../flow/) holds its record hashes,
+and each record pins the sources it measured in `provenance.inputs`.
+[`flow/check_records.py`](../flow/check_records.py) checks both.
 
 **Spec source indexed**: `spec/usb2-phy.md` §6 as it stands with DR-0003
 Decisions 2 and 3 applied (2026-12-22, #865) and with DR-0018's timing
@@ -888,21 +714,7 @@ whenever `spec/usb2-phy.md` §6 or `flow/*/records/` changes).
 #    touching this report -- a stale record must be re-run, never re-hashed.
 python3 flow/check_records.py
 
-# 2. Re-derive the per-corner table in section 3.
-python3 - <<'PY'
-import glob, json, re
-for path in sorted(glob.glob("flow/smoke-utmi_stub/records/*.md")):
-    meta = json.loads(re.search(r"<!-- record-meta\n(.*?)\n-->", open(path).read(), re.S).group(1))
-    st, par = meta["stages"], meta["stages"]["place_and_route"]
-    print(" | ".join(str(x) for x in (
-        meta["corner"], meta["record_id"], meta["design"]["anchors_design_claim"],
-        st["synthesize"]["instance_count"], st["synthesize"]["area_um2"],
-        par["die_area_um2"], par["core_area_um2"], par["utilization_pct"],
-        par["wirelength_um"], meta["timing"]["verdict"], meta["timing"]["worst_slack_ns"],
-        st["drc"]["status"], st["lvs"]["status"], meta["supersedes"])))
-PY
-
-# 3. Read section 2's handles from the first column of the section 6 tables.
+# 2. Read section 2's handles from the first column of the section 6 tables.
 #    The full-speed table has 14 requirements and one host-load condition.
 #    The stretch table contains the two deferred high-speed rows.
 awk '/^## 6\./,/^## 7\./ {
@@ -913,21 +725,9 @@ awk '/^## 6\./,/^## 7\./ {
   }
 }' spec/usb2-phy.md
 
-# 4. Re-derive section 5's provenance block.
+# 3. Re-derive section 5's provenance block.
 git rev-parse HEAD
-cat flow/smoke-utmi_stub/records/MANIFEST.sha256
-sha256sum rtl/*.v
 sha256sum spec/usb2-phy.md   # the spec snapshot section 2 indexes
-
-# 5. Re-derive "which sources any record actually measures".
-python3 - <<'PY'
-import glob, json, re
-measured = set()
-for path in glob.glob("flow/smoke-utmi_stub/records/*.md"):
-    meta = json.loads(re.search(r"<!-- record-meta\n(.*?)\n-->", open(path).read(), re.S).group(1))
-    measured.update(i["path"] for i in meta["provenance"]["inputs"] if i["path"].startswith("rtl/"))
-print("measured by at least one record:", sorted(measured))
-PY
 ```
 
 **Rules for a refresh**, so a later pass cannot quietly launder the scope:

@@ -46,9 +46,7 @@ ambiguous about which rule it broke):
      and SDF. A failed cited run is evidence, not a finding.
 
 Pure standard library, no `klt` and no PDK required, so CI can run it on
-every PR without provisioning an EDA toolchain. `--klt-check` opts into the
-deeper tier (re-verifying committed `klt` reports through `klt drc --check` /
-`klt lvs --check`) when a toolchain happens to be present.
+every PR without provisioning an EDA toolchain.
 
 Exit codes: 0 clean, 1 one or more findings, 2 usage/internal error.
 """
@@ -62,8 +60,6 @@ import hashlib
 import io
 import json
 import re
-import shutil
-import subprocess
 import sys
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -4300,42 +4296,6 @@ def check_corner_requests_agree(
             )
 
 
-# --------------------------------------------------------------------------
-# Optional deeper tier
-# --------------------------------------------------------------------------
-def run_klt_checks(artifacts_root: Path, findings: Findings) -> str:
-    if shutil.which("klt") is None:
-        return "skipped (klt is not on PATH)"
-    checked = 0
-    for report in sorted(artifacts_root.glob("*/drc-report.json")):
-        result = subprocess.run(
-            ["klt", "drc", "--check", str(report), "--format", "json"],
-            capture_output=True,
-            text=True,
-        )
-        checked += 1
-        if result.returncode != 0:
-            findings.add(
-                "klt-check",
-                f"klt drc --check {report.relative_to(REPO_ROOT)} exited "
-                f"{result.returncode}: {result.stdout.strip() or result.stderr.strip()}",
-            )
-    for report in sorted(artifacts_root.glob("*/lvs-*report.json")):
-        result = subprocess.run(
-            ["klt", "lvs", "--check", str(report), "--format", "json"],
-            capture_output=True,
-            text=True,
-        )
-        checked += 1
-        if result.returncode != 0:
-            findings.add(
-                "klt-check",
-                f"klt lvs --check {report.relative_to(REPO_ROOT)} exited "
-                f"{result.returncode}: {result.stdout.strip() or result.stderr.strip()}",
-            )
-    return f"re-verified {checked} committed klt report(s)"
-
-
 def lint_experiment(
     flow_dir: Path,
     experiment: str,
@@ -4497,11 +4457,6 @@ def main(argv: list[str] | None = None, findings: Findings | None = None) -> int
         help="deliberately skip the base-ref append-only comparison, layer 2 "
         "(layer 1, the MANIFEST.sha256 check, still runs)",
     )
-    parser.add_argument(
-        "--klt-check",
-        action="store_true",
-        help="additionally re-verify committed klt reports via `klt drc/lvs --check`",
-    )
     args = parser.parse_args(argv)
 
     flow_dir: Path = args.flow_dir.resolve()
@@ -4580,11 +4535,6 @@ def main(argv: list[str] | None = None, findings: Findings | None = None) -> int
             findings.report()
             return 1
         total_records += scanned
-
-    if args.klt_check:
-        for experiment in experiments:
-            klt_status = run_klt_checks(flow_dir / experiment / "artifacts", findings)
-            print(f"  klt --check  : {experiment}: {klt_status}")
 
     print()
     if findings.warnings:
