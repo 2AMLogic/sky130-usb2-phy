@@ -18,8 +18,8 @@ anything (each is reported under its own check name so a failure is never
 ambiguous about which rule it broke):
 
   4. Freshness -- a recorded input hash must still match the file it names.
-  5. The timing gate -- a negative WNS needs an explicit written waiver, and
-     OpenSTA's unconstrained sentinel is never a pass.
+  5. The timing gate -- a negative WNS is never accepted as a pass, neither is
+     OpenSTA's unconstrained sentinel, and `timing.waiver` must be null.
   6. DRC deck pinning -- a DRC record's deck content hash must equal the hash
      `flow/drc-deck-coverage.json` enumerates gaps for, and the record must
      carry that enumeration.
@@ -144,7 +144,7 @@ REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = (
     ("tool_gaps", False),
 )
 
-VALID_TIMING_VERDICTS = {"pass", "fail", "waived", "unconstrained"}
+VALID_TIMING_VERDICTS = {"pass", "fail", "unconstrained"}
 
 # --------------------------------------------------------------------------
 # Synthesis-only records (experiment `utmi-top`, issue #104)
@@ -1788,20 +1788,6 @@ def hold_slack_ok(wns, tns) -> bool:
     )
 
 
-def waiver_problem(waiver) -> str | None:
-    """Why `waiver` is not a written waiver, or None when it is.
-
-    The one waiver rule, shared by the drivers (which apply a waiver to a
-    negative WNS) and the lint (which audits a recorded one): a `reason`, an
-    `author` and a `date`.
-    """
-    if not (isinstance(waiver, dict) and str(waiver.get("reason", "")).strip()):
-        return "a waiver must be written down with a non-empty `reason`, not implied"
-    if not str(waiver.get("author", "")).strip() or not str(waiver.get("date", "")).strip():
-        return "a waiver must name an `author` and a `date`"
-    return None
-
-
 def check_timing_gate(meta: dict, path: Path, findings: Findings) -> None:
     timing = meta.get("timing")
     if not isinstance(timing, dict):
@@ -1810,8 +1796,16 @@ def check_timing_gate(meta: dict, path: Path, findings: Findings) -> None:
     verdict = timing.get("verdict")
     wns = timing.get("worst_slack_ns")
     tns = timing.get("total_negative_slack_ns")
-    waiver = timing.get("waiver")
     note = timing.get("note")
+
+    # The key stays in the record format (committed records are append-only
+    # and carry it); no record of any kind may put anything in it (#906).
+    if timing.get("waiver") is not None:
+        findings.add(
+            "timing-gate",
+            f"{path.name}: timing.waiver must be null -- the flow has no waivers, and a "
+            "negative margin is never waived into a pass",
+        )
 
     if not isinstance(verdict, str) or verdict not in VALID_TIMING_VERDICTS:
         findings.add(
@@ -1851,32 +1845,16 @@ def check_timing_gate(meta: dict, path: Path, findings: Findings) -> None:
                 f"{path.name}: an 'unconstrained' verdict must carry a non-empty timing.note "
                 "explaining what was (and was not) measured",
             )
-        if waiver is not None:
-            findings.add(
-                "timing-gate",
-                f"{path.name}: a waiver cannot apply to an 'unconstrained' verdict -- "
-                "there is no violation to waive, only a measurement that did not happen",
-            )
 
     if verdict == "fail" and meta.get("record_kind") != RECORD_KIND_PHYSICAL:
         findings.add(
             "timing-gate",
-            f"{path.name}: timing.verdict is 'fail' (WNS {wns} ns, TNS {tns} ns) with no "
-            "waiver -- the flow does not accept a negative-WNS corner unwaived",
+            f"{path.name}: timing.verdict is 'fail' (WNS {wns} ns, TNS {tns} ns) -- the "
+            "flow does not accept a negative-WNS corner",
         )
     # A physical record's 'fail' is the evidence itself (issue #117: a failed
     # run stays failed evidence); `check_physical` is what refuses such a
     # corner that reads as a success.
-
-    if verdict == "waived":
-        problem = waiver_problem(waiver)
-        if problem:
-            findings.add("timing-gate", f"{path.name}: timing.verdict is 'waived' but {problem}")
-        if not sentinel and wns >= 0:
-            findings.add(
-                "timing-gate",
-                f"{path.name}: timing.verdict is 'waived' but WNS ({wns}) is not negative",
-            )
 
     if verdict == "pass":
         problem = pass_problem(wns, tns)
@@ -3294,12 +3272,6 @@ def check_physical(
             tag,
             f"{name}: STA did not constrain clock domain(s) {undeclared} -- every register in "
             "each declared domain must be timed before the corner reads as covered",
-        )
-    if timing.get("waiver") is not None or timing.get("verdict") == "waived":
-        findings.add(
-            tag,
-            f"{name}: a physical record carries no waiver -- the physical driver consults "
-            "none, and a negative margin is recorded, never waived into a pass",
         )
     hw, ht = timing.get("worst_hold_slack_ns"), timing.get("total_negative_hold_slack_ns")
     hold_ok = hold_slack_ok(hw, ht)

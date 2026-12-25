@@ -70,7 +70,6 @@ def sandbox(tmp_path: Path) -> Path:
     for name in (
         "corners.json",
         "drc-deck-coverage.json",
-        "waivers.json",
         "request-synth-utmi_stub.json",
         "request-par-utmi_stub.json",
         "request-sta-utmi_stub.json",
@@ -1234,7 +1233,7 @@ def test_negative_wns_without_waiver_fails(sandbox: Path):
             "total_negative_slack_ns": -7.9,
             "verdict": "fail",
             "waiver": None,
-            "note": "Negative setup WNS at this corner and no waiver.",
+            "note": "Negative setup WNS at this corner.",
         }
     )
     code, findings = edit_and_lint(sandbox, target, meta)
@@ -1242,71 +1241,40 @@ def test_negative_wns_without_waiver_fails(sandbox: Path):
     assert "timing-gate" in checks_in(findings), findings.items
 
 
-def test_negative_wns_with_a_written_waiver_passes(sandbox: Path):
+@pytest.mark.parametrize("verdict", ["pass", "fail", "unconstrained", "waived"])
+def test_a_non_null_waiver_is_refused_under_any_verdict(sandbox: Path, verdict):
     target = sorted((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))[0]
     meta = read_meta(target)
     meta["timing"].update(
         {
-            "worst_slack_ns": -0.42,
-            "total_negative_slack_ns": -7.9,
-            "verdict": "waived",
-            "waiver": {
-                "reason": "Known -0.42 ns path through an unbudgeted IO port; "
-                "tracked separately and not on the FS datapath.",
-                "author": "test",
-                "date": "2026-09-15",
-            },
-            "note": "Negative setup WNS waived, see waiver.",
-        }
-    )
-    code, findings = edit_and_lint(sandbox, target, meta)
-    assert code == 0, findings.items
-
-
-def test_waiver_without_a_reason_fails(sandbox: Path):
-    target = sorted((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))[0]
-    meta = read_meta(target)
-    meta["timing"].update(
-        {
-            "worst_slack_ns": -0.42,
-            "total_negative_slack_ns": -7.9,
-            "verdict": "waived",
-            "waiver": {"reason": "   ", "author": "test", "date": "2026-09-15"},
-            "note": "waived",
+            "verdict": verdict,
+            "waiver": {"reason": "known", "author": "test", "date": "2026-09-15"},
         }
     )
     code, findings = edit_and_lint(sandbox, target, meta)
     assert code == 1
-    assert "timing-gate" in checks_in(findings), findings.items
+    messages = [m for check, m in findings.items if check == "timing-gate"]
+    assert any("timing.waiver must be null" in m for m in messages), findings.items
 
 
-@pytest.mark.parametrize(
-    "wns,tns,waiver,claimed,diagnostic",
-    [
-        (0.0, -0.25, None, "pass", "TNS is negative (-0.25)"),
-        (-1.0, -1.0, {"reason": "known"}, "waived", "`author` and a `date`"),
-    ],
-)
-def test_driver_and_lint_share_the_timing_rules(
-    sandbox: Path, wns, tns, waiver, claimed, diagnostic
-):
+def test_driver_and_lint_share_the_timing_rules(sandbox: Path):
     """One rule for both entry points: what the driver refuses, the lint rejects.
 
-    A non-negative WNS over a negative TNS is not a pass, and a `reason` alone
-    is not a written waiver -- in `run_flow.evaluate_timing` and in a record
-    that claims otherwise.
+    A non-negative WNS over a negative TNS is not a pass, in
+    `run_flow.evaluate_timing` and in a record that claims otherwise.
     """
-    verdict, note = run_flow.evaluate_timing(wns, tns, waiver)
+    diagnostic = "TNS is negative (-0.25)"
+    verdict, note = run_flow.evaluate_timing(0.0, -0.25)
     assert verdict == "fail", note
     assert diagnostic in note
     target = sorted((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))[0]
     meta = read_meta(target)
     meta["timing"].update(
         {
-            "worst_slack_ns": wns,
-            "total_negative_slack_ns": tns,
-            "verdict": claimed,
-            "waiver": waiver,
+            "worst_slack_ns": 0.0,
+            "total_negative_slack_ns": -0.25,
+            "verdict": "pass",
+            "waiver": None,
             "note": note,
         }
     )
@@ -1561,28 +1529,21 @@ def test_unvalidated_stray_request_file_fails(sandbox: Path):
 # The pure timing classifier in run_flow.py
 # --------------------------------------------------------------------------
 @pytest.mark.parametrize(
-    "wns,tns,waiver,expected",
+    "wns,tns,expected",
     [
-        (1.5, 0.0, None, "pass"),
-        (0.0, 0.0, None, "pass"),
-        (-0.001, -0.001, None, "fail"),
-        (-2.0, -40.0, None, "fail"),
-        (-2.0, -40.0, {"reason": "known", "author": "a", "date": "d"}, "waived"),
-        (1e39, 0.0, None, "unconstrained"),
-        (1e39, 0.0, {"reason": "nope", "author": "a", "date": "d"}, "unconstrained"),
-        (None, None, None, "fail"),
+        (1.5, 0.0, "pass"),
+        (0.0, 0.0, "pass"),
+        (-0.001, -0.001, "fail"),
+        (-2.0, -40.0, "fail"),
+        (1e39, 0.0, "unconstrained"),
+        (None, None, "fail"),
         # the gate needs WNS >= 0 AND TNS >= 0
-        (0.0, -0.25, None, "fail"),
-        (0.5, -3.0, None, "fail"),
-        # a waivers.json entry is a waiver only once it is written down
-        (-2.0, -40.0, {"reason": "known"}, "fail"),
-        (-2.0, -40.0, {"reason": "known", "author": "a"}, "fail"),
-        (-2.0, -40.0, {"author": "a", "date": "d"}, "fail"),
-        (-2.0, -40.0, {}, "fail"),
+        (0.0, -0.25, "fail"),
+        (0.5, -3.0, "fail"),
     ],
 )
-def test_evaluate_timing(wns, tns, waiver, expected):
-    verdict, note = run_flow.evaluate_timing(wns, tns, waiver)
+def test_evaluate_timing(wns, tns, expected):
+    verdict, note = run_flow.evaluate_timing(wns, tns)
     assert verdict == expected
     assert note.strip()
 
@@ -1594,14 +1555,6 @@ def test_sentinel_detection_boundaries():
     assert not check_records.is_sentinel(0)
     assert not check_records.is_sentinel(-3.2)
     assert not check_records.is_sentinel("1e39")
-
-
-def test_a_waiver_cannot_launder_the_unconstrained_sentinel():
-    """No waiver turns 'never measured' into 'measured and acceptable'."""
-    verdict, _ = run_flow.evaluate_timing(
-        1e39, 0.0, {"reason": "please pass", "author": "a", "date": "d"}
-    )
-    assert verdict == "unconstrained"
 
 
 # --------------------------------------------------------------------------
@@ -4086,7 +4039,7 @@ def test_each_record_resolves_its_citations_for_itself(
     """
     monkeypatch.setattr(check_records, "REPO_ROOT", sandbox.parent)
     corners = check_records.FlowDocument(sandbox / "corners.json")
-    waivers = (sandbox / "waivers.json").read_bytes()
+    coverage = (sandbox / "drc-deck-coverage.json").read_bytes()
     link = sandbox / "link.json"
     link.symlink_to("corners.json")
     citation = "flow/link.json"
@@ -4105,9 +4058,9 @@ def test_each_record_resolves_its_citations_for_itself(
     )]
 
     link.unlink()
-    link.symlink_to("waivers.json")
+    link.symlink_to("drc-deck-coverage.json")
 
-    assert freshness(sha256_bytes(waivers)) == []
+    assert freshness(sha256_bytes(coverage)) == []
 
 
 @pytest.mark.parametrize(
@@ -6510,7 +6463,8 @@ def test_physical_waiver_is_refused(phys_sandbox: Path):
         meta["timing"]["waiver"] = {"reason": "r", "author": "a", "date": "2026-12-08"}
         meta["timing"]["verdict"] = "waived"
 
-    assert any("waiver" in msg for msg in findings_msg(mutate_phys(phys_sandbox, waive), "physical"))
+    messages = findings_msg(mutate_phys(phys_sandbox, waive), "timing-gate")
+    assert any("timing.waiver must be null" in msg for msg in messages), messages
 
 
 def test_physical_record_omitting_an_envelope_fails(phys_sandbox: Path):

@@ -34,7 +34,7 @@ Usage:
     python3 flow/run_flow.py --dry-run                   # print the plan, run nothing
 
 Exit codes: 0 all corners recorded and every gate passed, 1 a gate failed
-(negative WNS with no waiver, DRC violations, LVS mismatch, ...), 2 a stage
+(negative WNS, DRC violations, LVS mismatch, ...), 2 a stage
 or the environment failed outright.
 """
 
@@ -59,7 +59,6 @@ from check_records import (  # noqa: E402  (path set above on purpose)
     is_sentinel,
     pass_problem,
     sha256_file,
-    waiver_problem,
 )
 
 sys.path.insert(0, str(REPO_ROOT / "sim" / "harness"))
@@ -452,39 +451,28 @@ def stage_drc(
 # --------------------------------------------------------------------------
 # Timing gate
 # --------------------------------------------------------------------------
-def evaluate_timing(wns, tns, waiver: dict | None) -> tuple[str, str]:
+def evaluate_timing(wns, tns, _unused: None = None) -> tuple[str, str]:
     """Classify one corner's timing result. Pure function -- unit tested.
 
-    Returns `(verdict, note)` where verdict is one of pass / fail / waived /
+    Returns `(verdict, note)` where verdict is one of pass / fail /
     unconstrained. This is the gate issue #11 requires the flow to own:
     `klt place-and-route` reports scalar WNS/TNS and has no pass/fail concept.
 
-    The rules live in check_records (`pass_problem`, `waiver_problem`) so this
-    classifier and the record lint can never disagree about what a `pass` or a
-    `waived` verdict requires.
+    The rule lives in check_records (`pass_problem`) so this classifier and the
+    record lint can never disagree about what a `pass` verdict requires.
+
+    The third argument is ignored. `run_physical_utmi_top.py` still passes
+    `None` there, and that file is bound by the item 2 attestation (#906): drop
+    both in the next change that re-attests it.
     """
     if not isinstance(wns, (int, float)) or not isinstance(tns, (int, float)):
         return "fail", "STA reported no numeric slack at this corner."
     if is_sentinel(wns):
         return "unconstrained", UNCONSTRAINED_NOTE
     if wns < 0:
-        if waiver is None:
-            return (
-                "fail",
-                f"Negative setup WNS ({wns} ns, TNS {tns} ns) at this corner and no waiver "
-                "in flow/waivers.json.",
-            )
-        problem = waiver_problem(waiver)
-        if problem:
-            return (
-                "fail",
-                f"Negative setup WNS ({wns} ns, TNS {tns} ns) at this corner and the "
-                f"flow/waivers.json entry is not a written waiver: {problem}.",
-            )
         return (
-            "waived",
-            f"Negative setup WNS ({wns} ns, TNS {tns} ns) waived: "
-            f"{waiver.get('reason', '').strip()}",
+            "fail",
+            f"Negative setup WNS ({wns} ns, TNS {tns} ns) at this corner.",
         )
     problem = pass_problem(wns, tns)
     if problem:
@@ -670,7 +658,7 @@ def build_record_meta(
     coverage: dict,
     verdict: str,
     note: str,
-    waiver: dict | None,
+    waiver: None,
     inputs: list[dict],
     artifacts: list[dict],
     or_version: str | None,
@@ -1151,7 +1139,6 @@ def main(argv: list[str] | None = None) -> int:
     corners_cfg = load_json(FLOW_DIR / "corners.json")
     coverage = load_json(FLOW_DIR / "drc-deck-coverage.json")
     drc_klt_from = args.drc_klt_from or pinned_drc_release(coverage)
-    waivers = load_json(FLOW_DIR / "waivers.json").get("waivers", {})
     committed = list(corners_cfg["committed"])
     nominal = corners_cfg["nominal"]
 
@@ -1319,7 +1306,6 @@ def main(argv: list[str] | None = None) -> int:
         verdict, note = evaluate_timing(
             sta.get("worst_slack_ns"),
             sta.get("total_negative_slack_ns"),
-            waivers.get(corner),
         )
 
         artifacts = [
@@ -1365,7 +1351,7 @@ def main(argv: list[str] | None = None) -> int:
             coverage=coverage,
             verdict=verdict,
             note=note,
-            waiver=waivers.get(corner) if verdict == "waived" else None,
+            waiver=None,
             inputs=inputs,
             artifacts=artifacts,
             or_version=or_version,
@@ -1424,7 +1410,7 @@ def main(argv: list[str] | None = None) -> int:
 
     log("")
     log("timing verdicts by corner:")
-    for verdict in ("pass", "waived", "unconstrained", "fail"):
+    for verdict in ("pass", "unconstrained", "fail"):
         corners_with = verdict_tally.get(verdict)
         if corners_with:
             log(f"  {verdict:<14} {', '.join(corners_with)}")
