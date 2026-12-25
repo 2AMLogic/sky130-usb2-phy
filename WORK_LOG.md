@@ -11,8 +11,150 @@ by the Guide triage agent. Newest entries first.
 
 ## Entries
 
+### 2026-12-25
+
+- **Issue #1005** (closed): Receive path: measure data-edge jitter tolerance in RTL against the USB 2.0 receiver limits
+- **PR #1009**: test: measure receive-path data-edge jitter tolerance against the USB 2.0 receiver limits
+- **Issue #998** (closed): Stop running extract, LVS and DRC on the five UTMI top rebuilds that are never committed: not verdicts of record, and they have matched in all ten six-corner runs
+
+### 2026-12-24
+
+- **Issue #999** (closed): Receiver misses an end-of-packet of 130 ns or less; USB 2.0 requires 82 ns
+- **PR #1003**: fix(rtl): qualify EOP by the duration of its SE0
+- **Issue #1000** (closed): Receiver drops a whole packet at some clock phases: first SYNC bit sampled twice
+- **PR #1002**: fix: sample the first SYNC bit once at every start phase
+- **PR #997**: chore(loom): resync installed Loom to v0.20.176
+- **Issue #900** (closed): T1 item 5 (analog), row 6-17: no record states the single-ended receivers' output interface as its claim
+- **PR #996**: feat: ratify row 6-17's skew window and cite the edge-skew record
+- **Issue #867** (closed): Remove the post-layout driver's own source from the inputs its records pin
+- **Issue #902** (closed): The committed usb_utmi_top layout does not close at the slow corners: the six passing records time six different builds
+- **PR #995**: feat(flow): make the closing build the usb_utmi_top layout of record and time every corner on it
+
+### 2026-12-23
+
+- **PR #895**: Bump Repo Skills 0.29.20 -> 0.29.29
+- **Issue #990** (closed): docs: stray path token in signoff/README.md item-8 row, and an unqualified VOH-fixture claim in characterization.md
+- **PR #994**: docs: scope the VOH vsup-ceiling claim to pull-down fixtures
+- **Issue #992** (closed): The item 2 attestation description names a superseded producing record, and the README now points readers at it
+- **PR #993**: docs: name no flow record id in the item 2 attestation
+- **Issue #921** (closed): Remove the per-run ids and figures copied into signoff/README.md's digital rows: 13 of 14 re-mints edited them by hand, and the item 9 row still counts 9 analog testbenches of 17
+- **PR #991**: docs: remove per-run ids and figures from signoff status-table rows
+- **Issue #987** (closed): characterization: static-driver VOH at the 24.80 kΩ host load is neither measured nor listed as unmeasured
+- **PR #989**: docs: list static driver VOH at 15.75 and 24.80 kΩ as unmeasured
+- **Issue #905** (closed): Carry the DR-0003 Decision 2 and 3 ratification into docs/porting-plan.md, docs/ROADMAP.md and the two analog inventories
+- **PR #988**: docs: update port plan and roadmap for ratified DR-0003 decisions
+- **Issue #865** (closed): T1 item 5 (analog), rows 6-12, 6-13 and 6-15: rule on DR-0003 Decisions 2 and 3, then apply the record's consequences
+- **PR #901**: docs: record DR-0003 Decisions 2 and 3 as ratified and apply them
+- **Issue #985** (closed): Replace the guard workaround in docs/environment-setup.md's scratch section: worktree sessions were never denied, and its third rule is wrong
+- **PR #986**: docs: clarify scratch paths for issue worktrees and the main checkout
+- **Issue #981** (closed): Let klt compare the analog netlists in design/check_netlist.py: the script's own comparison called all five stale after a klt update, while klt's check matched them
+- **PR #983**: refactor: use klt to check analog netlist freshness
+- **Issue #978** (closed): Lint once, not 17 times, to test that each flow request template is read once: that one test adds about 15 s to every npm run lint
+- **PR #982**: test(flow): check every request template from a single lint
+- **Issue #977** (closed): Copy each selected Monte Carlo output directory once during batch recovery
+- **PR #979**: perf: copy each selected Monte Carlo output directory once
+- **Issue #973** (closed): Remove the September cocotb recipe from docs/environment-setup.md: klt dropped the wrong Python 3.13 hint in 0.7.0, and one uvx command now does the job
+- **PR #976**: docs: replace the September cocotb recipe with one uvx command
+- **Issue #974** (closed): spec/architecture.md still sends readers to the porting plan for open device choices, which PR #971 removed
+- **PR #975**: docs: point the architecture spec to sky130 device choices
+- **Issue #968** (closed): Assemble the driver’s nominal Monte Carlo deck once so its controls use the same circuit
+- **PR #972**: fix: assemble each nominal Monte Carlo deck once per run
+- **Issue #967** (closed): Remove the finished planning steps and copied results from docs/porting-plan.md: it says no analog circuit exists, and that no resistor spread was run where two sweeps fail
+- **PR #971**: docs: drop finished steps and copied results from the porting plan
+- **Issue #969** (closed): Post-layout verify: klt sta's SDF resolves through envelope_path and would break the same way as #957 if that stage reports scope: external
+- **Issue #957** (closed): Stub flow: run_flow.py fails after synthesis on the installed klt, which reports netlist_path as external under flow/build/
+- **PR #966**: fix(flow): locate a redacted synthesis netlist from the klt run_id
+- **Issue #962** (closed): README.md still sends readers to design/README.md for 'per-block results', which #956 removed from that file
+- **PR #963**: docs: point readers to the analog bench records
+- **Issue #940** (closed): Remove the per-cluster dead-metal rows from the real top's extraction reports: no code reads them, and they are a third of the tracked tree
+- **PR #960**: chore: leave the dead-metal rows out of the real top's extraction reports
+- **Issue #959** (closed): Stop writing a fixed list of upstream issues into every flow record: all 15 are closed, and a note beside it denies TNS figures the same record prints
+- **PR #961**: fix: stop copying historical tool gaps into new flow records
+- **Issue #952** (closed): Remove the per-run results copied into design/README.md: it calls the driver's passive spread unsimulated, but two recorded 225-point sweeps vary it and both fail
+- **PR #956**: docs: drop copied run results from the analog design notes
+- **Issue #953** (closed): Stub flow: run_flow.py runs DRC on the installed klt by default, so the documented commands write records the lint refuses
+- **PR #958**: fix(flow): run the stub's DRC on the pinned klt release by default
+- **Issue #949** (closed): Stop re-linting superseded real-top records in the flow lint tests: 16 of 73 are enough, and the suite gets slower with every re-mint
+- **PR #950**: test(flow): lint only current real-top records in the lint's tests
+- **Issue #929** (closed): Remove the flow's own `klt extract` argument translators: klt reads a request document for that stage, and the three files say to replace them when it does
+- **PR #951**: refactor: hand klt extract a request document instead of flags
+- **Issue #942** (closed): Drop the "which is why `Y` appears there" clause from POWER_CONNECTIVITY_NOTE: 51 records minted since 2026-10-22 have no `Y` in `power_pins`
+- **PR #946**: fix(flow): stop power note asserting a `Y` entry in power_pins
+- **Issue #943** (closed): Remove the yowasp-yosys workaround from docs/environment-setup.md: klayout-tools#560 closed on 2026-08-05, and the committed netlist comes from a native build
+- **PR #944**: docs: align Yosys setup with the committed UTMI netlist
+- **Issue #939** (closed): Remove the supply-to-signal pairing the stub flow asserts in its record renderer, its test and flow/README.md: the eight records that state it have LVS reports without one
+- **PR #941**: fix(flow): stop stub records asserting an unmeasured LVS pairing
+
+### 2026-12-22
+
+- **Issue #936** (closed): Clarify which simulation record formats use PASS and FAIL in the README field list
+- **PR #938**: docs(sim): say where a record's Status is PASS or FAIL and where it is not
+- **Issue #932** (closed): Read the physical timing record’s constraints from its archived STA request
+- **PR #934**: fix(flow): quote a physical record's STA constraints from its archived request
+- **Issue #935** (closed): Remove the record ids and counts copied into layout/analog/README.md's curated LVS section: the #438 defect is back, and its lineage note now reads backwards
+- **PR #937**: docs: name cited curated LVS reports by rule in the analog README
+- **Issue #926** (closed): Remove the per-run results copied into sim/README.md: 25 of 37 record commits edited them by hand, and it still reports the D+ pull-up post-layout bench as failing
+- **PR #930**: docs(sim): point bench sections to the standing records
+- **Issue #928** (closed): Remove the klt pdk find fallback from flow/run_flow.py: klayout-tools#1868 closed on 2026-09-16, and no test runs the branch
+- **PR #931**: chore: remove the klt pdk find fallback from PDK root resolution
+- **Issue #925** (closed): Remove the fleet version-skew opt-out from the analog cold-start commands: the skew ended on 2026-10-16, and 11 inventory entries and 8 README commands still pass it
+- **PR #927**: docs(sim): drop the runner version-check opt-out from corner commands
+- **Issue #923** (closed): Remove the update log from section 4 of docs/characterization.md: eight re-mints edited it by hand, each moved the item 8 pin, and three passages contradict the tree
+- **PR #924**: docs: name UTMI top records by rule in the characterization report
+- **Issue #916** (closed): Measure the full-speed driver and D+ pull-up at the external load endpoints
+- **PR #922**: feat(sim): measure the FS driver and D+ pull-up at load endpoints
+- **Issue #912** (closed): Remove the hand-copied PDK revision from the item 9 testbench inventory: it names the pin retired on 2026-10-15, and no check reads it
+- **PR #915**: fix: point the item 9 inventory at the hashed PDK pin file
+- **Issue #918** (closed): Remove the per-build counts copied into the post-layout driver's tests: three of four re-mints edited them by hand, and the standing record states them
+- **PR #919**: test(flow): read post-layout test counts from the standing record
+- **Issue #914** (closed): Reuse the six physical-flow requests that pass preflight for each UTMI corner
+- **PR #920**: fix(flow): hand each UTMI stage the request the static gate checked
+- **Issue #913** (closed): Spec section 6 has no pad capacitance or single-ended receiver hysteresis row for the full-speed commitment
+- **PR #917**: docs: propose full-speed capacitance and hysteresis dispositions
+- **Issue #907** (closed): Assess full-speed driver and D+ pull-up coverage at USB load endpoints
+- **PR #909**: docs: assess full-speed driver and pull-up load endpoints
+- **Issue #903** (closed): Remove the per-run figures copied into layout/README.md: five disagree with the standing records and every re-mint edits them by hand
+- **PR #908**: docs: point UTMI layout measurements to the standing records
+- **Issue #557** (closed): Real UTMI top: close the ss_n40C_1v60 hold violation (and give clk_utmi a P&R clock tree)
+- **PR #904**: fix: declare clk_utmi to P&R and close the ss_n40C_1v60 hold verdict
+- **Issue #872** (closed): Remove the stub's ERC supply spec and report: nothing reads them and the report no longer matches the committed GDS
+- **PR #899**: chore: remove the utmi_stub ERC supply spec and report
+- **Issue #898** (closed): Correct the installed guide’s description of write holds with pacing off
+- **PR #897**: chore(loom): resync installed Loom to v0.20.165
+- **Issue #894** (closed): DR-0011's I/O timing budget is one pad-side input short: add `rxd` to Decision 5, its false_path list, the port table and the capture-pin count
+- **PR #896**: docs: add rxd to DR-0011's asynchronous pad-side input exception
+- **Issue #866** (closed): UTMI top: add an input for the differential receiver's RXD and recover data from it; reception would otherwise run through the single-ended receivers
+- **PR #893**: feat: recover FS data from the differential receiver's rxd input
+- **Issue #890** (closed): sim harness: a backend-failure record can carry an empty failure reason
+- **PR #891**: fix: name the backend failure reason in sim harness FAIL records
+- **PR #892**: chore(loom): resync installed Loom to v0.20.164
+- **Issue #864** (closed): T1 item 5 (analog), row 6-16: state the pull-up enable/disable as a bench claim, as row 6-08 is, and cite it
+- **PR #874**: feat(signoff): cite the pull-up enable/disable states for row 6-16
+- **Issue #882** (closed): spec/architecture.md PLL row still reports LVS open on closed sky130-pll#18
+- **PR #886**: docs(spec): correct the partition table's PLL LVS status as decision record 0013
+- **Issue #871** (closed): Measure edge skew between the three full-speed receiver outputs
+- **PR #875**: feat: measure edge skew between the three FS receiver outputs on the 45-point grid
+- **Issue #869** (closed): DR-0001 Decision 4: a primary UTMI 1.05 copy is retrievable, and the port table names the two data buses the other way round
+- **PR #889**: docs: propose the UTMI 1.05 port-table reconciliation as record 0014
+- **Issue #881** (closed): signoff/README.md item 8 restates the characterization pin with a stale hash, and nothing guards it
+- **PR #887**: fix: correct stale signoff README hash, guard abbreviated hashes
+- **Issue #884** (closed): Drop the UTMI synthesis driver's dependency on the post-layout driver
+- **PR #888**: refactor: take the synth driver's record selector from run_flow
+
 ### 2026-12-21
 
+- **Issue #883** (closed): Share the packet drive and receive helper across the RX and UTMI benches
+- **PR #885**: refactor: share the packet drive between RX and UTMI benches
+- **Issue #859** (closed): UTMI top: drive the D+ pull-up enable (PU_EN) from usb_utmi_top; a signoff statement claims it is already checked
+- **PR #880**: feat: drive the D+ pull-up enable from the UTMI top
+- **Issue #862** (closed): T1 item 5 (analog), PLL rows 6-01 to 6-03: deliver this block's clock requirement to sky130-pll and re-pin the reference
+- **PR #878**: docs: file the PLL requirement on sky130-pll and re-pin the reference
+- **Issue #858** (closed): Remove the simulation runner's test-only library path parser
+- **PR #876**: refactor: drop sim runner's test-only library path parser
+- **Issue #861** (closed): T1 item 5 (digital): propose the UTMI top's I/O timing budget as a decision record
+- **PR #870**: docs: propose the UTMI top's I/O timing budget as decision record 0011
+- **Issue #863** (closed): Flow lint: accept a two-clock P&R request for usb_utmi_top, the repo-side decision #557 is waiting on
+- **PR #873**: feat: accept a two-clock P&R request in the flow record lint
 - **PR #856**: refactor: drop unused superseded param from analog layout lint
 - **PR #854**: feat: driver pex resistance-network extraction and klt 0.10.9 records
 - **Issue #855** (closed): Remove the unused supersession argument from analog layout lint
