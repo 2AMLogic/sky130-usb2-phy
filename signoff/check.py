@@ -191,6 +191,13 @@ ITEM2_DIGITAL = (
     "signoff/evidence/item-2-digital-layout.json",
 )
 ITEM2_DIGITAL_STREAM = "layout/usb_utmi_top.gds"
+# The one committed regeneration command. The driver's source is not a bound
+# input (issue #964); the trailing shell comment is how the claim names the
+# bound inputs that the command reads.
+ITEM2_DIGITAL_GENERATOR = (
+    "PDK=sky130A python3 flow/run_physical_utmi_top.py --corners ss_n40C_1v60 --no-record"
+    "  # reads design/netlist/usb_utmi_top.v flow/request-par-usb_utmi_top.json"
+)
 ITEM2_RECORDS = "flow/utmi-top/records"
 ITEM2_LAYOUT_OF_RECORD_CORNER = "ss_n40C_1v60"
 ITEM2_RECORD_KIND = "physical"
@@ -1067,15 +1074,16 @@ def check_item2_digital(
 
     The cited envelope is produced by `klt signoff --attest 2 --input
     layout/usb_utmi_top.gds` with the flow's inputs declared: it binds the
-    stream and every declared input (the gate-level netlist, the P&R request
-    and the driver) by hash under one set digest, and claims a regeneration.
+    stream and every declared input (the gate-level netlist and the P&R
+    request) by hash under one set digest, and claims a regeneration. The
+    driver's source is not bound: editing it owes no re-run (issue #964).
     This re-hashes every bound member against what the envelope recorded and
     requires the set digest to be what both the envelope and the manifest pin
     -- the grader-free form of what `klt signoff` re-hashes at grading time.
 
     Two bindings the grader cannot make are checked here. The claim's
-    `generator` must name a bound input, so the command the stream is said to
-    regenerate by is the committed driver whose bytes are pinned. And the
+    `generator` must name a bound input and be the committed command
+    (`ITEM2_DIGITAL_GENERATOR`). And the
     stream must be the one the latest physical record of the layout-of-record corner
     wrote (`provenance.artifacts`): the flow record is the append-only
     evidence of the producing run, so a re-run that minted a new record and
@@ -1181,7 +1189,13 @@ def check_item2_digital(
     elif not any(rel in generator for rel in bound if rel != ITEM2_DIGITAL_STREAM):
         fail(
             f"{envelope_rel}: the regeneration claim names no bound input -- the "
-            f"generator {generator!r} is not the committed flow the stream is pinned to"
+            f"generator {generator!r} does not say what the stream is built from"
+        )
+        bad = True
+    elif generator != ITEM2_DIGITAL_GENERATOR:
+        fail(
+            f"{envelope_rel}: the regeneration claim {generator!r} is not the "
+            f"committed command {ITEM2_DIGITAL_GENERATOR!r}"
         )
         bad = True
     if claim and claim.get("regenerated_hash") != binding.get("content_hash"):
