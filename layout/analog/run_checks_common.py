@@ -21,7 +21,9 @@ The reports are `klt`'s own JSON, written verbatim. The PDK tree is resolved by
 revision differs from the repo's pin (sim/corners.json, #151).
 
 `--record` mints one append-only record under flow/analog-layout-<block>/ (see
-flow/README.md, "Analog layout records"). This module's path and digest are
+flow/README.md, "Analog layout records"). Its `supersedes` names the newest
+existing record, or the one `--supersedes RECORD_ID` names: a forked chain has
+several standing tips and one re-run retires only the record it names. This module's path and digest are
 deliberately NOT in a record's `provenance.inputs` (they are the same list as before
 the extraction). Exit codes: 0 mandatory checks passed and curated comparison completed, 1 a check failed, 2 the
 environment failed.
@@ -647,16 +649,33 @@ device counts are reported by the comparison below.
 """
 
 
+def resolve_supersedes(records_dir: Path, requested: str | None = None) -> str | None:
+    """The existing record a new record names in `supersedes`: the newest, or `requested`.
+
+    A leaf whose chain has forked (issue #438) keeps several standing tips, and the
+    lint asks freshness of each, so a re-run retires only the tip its record names.
+    A requested id must be a record of this leaf: an unknown one would stand as a
+    new tip while the stale one it was meant to replace stays standing.
+    """
+    existing = sorted(p.stem for p in records_dir.glob("*.md"))
+    if requested is None:
+        return existing[-1] if existing else None
+    if requested not in existing:
+        raise ValueError(f"--supersedes {requested!r}: no such record under {records_dir}")
+    return requested
+
+
 def mint_record(
     cfg: LeafConfig,
     reports: dict[str, dict],
     pdk_root: str,
     *,
     native_lvs: NativeLvsRequest | None = None,
+    supersedes: str | None = None,
 ) -> Path:
     records_dir = FLOW_DIR / cfg.experiment / "records"
     records_dir.mkdir(parents=True, exist_ok=True)
-    existing = sorted(p.stem for p in records_dir.glob("*.md"))
+    prior = resolve_supersedes(records_dir, supersedes)
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d-%H%M%S")
     record_id = f"{stamp}-{run_flow.git_revision()[:7]}-{cfg.block}"
     meta = build_meta(
@@ -664,7 +683,7 @@ def mint_record(
         reports,
         pdk_root,
         record_id,
-        existing[-1] if existing else None,
+        prior,
         native_lvs=native_lvs,
     )
     art_dir = FLOW_DIR / cfg.experiment / "artifacts" / record_id
@@ -683,7 +702,14 @@ def mint_record(
 def main(cfg: LeafConfig) -> int:
     ap = argparse.ArgumentParser(description=(cfg.doc or __doc__).splitlines()[0])
     ap.add_argument("--record", action="store_true", help="also mint the append-only record")
+    ap.add_argument(
+        "--supersedes",
+        metavar="RECORD_ID",
+        help="with --record: name this existing record in `supersedes` instead of the newest",
+    )
     args = ap.parse_args()
+    if args.supersedes is not None and not args.record:
+        ap.error("--supersedes requires --record")
 
     env = dict(os.environ, PDK="sky130A")
     try:
@@ -697,6 +723,8 @@ def main(cfg: LeafConfig) -> int:
 
     try:
         native_lvs = load_native_lvs_request(cfg)
+        if args.record:
+            resolve_supersedes(FLOW_DIR / cfg.experiment / "records", args.supersedes)
     except ValueError as exc:
         print(f"configuration: {exc}", file=sys.stderr)
         return 2
@@ -707,6 +735,8 @@ def main(cfg: LeafConfig) -> int:
         return 1
     log("\nmandatory checks passed. Curated LVS " + reports["lvs_curated"]["status"])
     if args.record:
-        record = mint_record(cfg, reports, pdk_root, native_lvs=native_lvs)
+        record = mint_record(
+            cfg, reports, pdk_root, native_lvs=native_lvs, supersedes=args.supersedes
+        )
         log(f"record: {record.relative_to(REPO_ROOT)}")
     return 0

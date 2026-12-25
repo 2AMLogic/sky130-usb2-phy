@@ -658,3 +658,91 @@ def test_leaf_cli_help_preserved(leaf: str):
     )
     assert proc.returncode == 0
     assert "--record" in proc.stdout
+    assert "--supersedes RECORD_ID" in proc.stdout
+
+
+def test_resolve_supersedes_defaults_to_the_newest_record(tmp_path: Path):
+    records = tmp_path / "records"
+    records.mkdir()
+    for stem in ("20261101-000000-0000000-dplus_pullup", "20261102-000000-0000000-dplus_pullup"):
+        (records / f"{stem}.md").write_text("record\n", encoding="utf-8")
+    assert (
+        run_checks_common.resolve_supersedes(records)
+        == "20261102-000000-0000000-dplus_pullup"
+    )
+    assert run_checks_common.resolve_supersedes(tmp_path / "none") is None
+
+
+def test_resolve_supersedes_names_an_existing_tip_and_refuses_any_other_id(tmp_path: Path):
+    """A forked chain keeps several standing tips and a re-run retires only the
+    one its record names (issue #965). The id must be a record of this leaf: an
+    unknown one, or another leaf's, would stand as a new tip while the stale one
+    it was meant to replace stays standing."""
+    records = tmp_path / "records"
+    records.mkdir()
+    tips = ("20261101-000000-0000000-dplus_pullup", "20261102-000000-0000000-dplus_pullup")
+    for stem in tips:
+        (records / f"{stem}.md").write_text("record\n", encoding="utf-8")
+    assert run_checks_common.resolve_supersedes(records, tips[0]) == tips[0]
+    for unknown in ("20261103-000000-0000000-dplus_pullup", "20261101-000000-0000000-se_receiver_dm"):
+        with pytest.raises(ValueError, match="--supersedes"):
+            run_checks_common.resolve_supersedes(records, unknown)
+
+
+def test_record_supersedes_the_named_standing_tip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    scratch_root, _, leaf_mod, cfg, frozen_reports = _prepare_scratch_leaf(
+        tmp_path, "dplus_pullup", monkeypatch
+    )
+    _install_mock_subprocesses(monkeypatch, frozen_reports)
+    records_dir = scratch_root / "flow" / cfg.experiment / "records"
+    older, newer = "20261101-000000-0000000-dplus_pullup", "20261102-000000-0000000-dplus_pullup"
+    for stem in (older, newer):
+        records_dir.mkdir(parents=True, exist_ok=True)
+        (records_dir / f"{stem}.md").write_text("record\n", encoding="utf-8")
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [str(cfg.here / "run_checks.py"), "--record", "--supersedes", older],
+    )
+    assert leaf_mod.main(cfg) == 0
+
+    minted = [p for p in records_dir.glob("2*.md") if p.stem not in (older, newer)]
+    assert len(minted) == 1
+    assert _extract_meta(minted[0])["supersedes"] == older
+    manifest = (records_dir / "MANIFEST.sha256").read_text(encoding="utf-8")
+    assert all(f"  {p.name}\n" in manifest for p in records_dir.glob("2*.md"))
+
+
+def test_record_refuses_an_unknown_supersedes_before_running(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+):
+    scratch_root, _, leaf_mod, cfg, frozen_reports = _prepare_scratch_leaf(
+        tmp_path, "dplus_pullup", monkeypatch
+    )
+    captured = _install_mock_subprocesses(monkeypatch, frozen_reports)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            str(cfg.here / "run_checks.py"),
+            "--record",
+            "--supersedes",
+            "20261101-000000-0000000-dplus_pullup",
+        ],
+    )
+    assert leaf_mod.main(cfg) == 2
+    assert "--supersedes" in capsys.readouterr().err
+    assert captured["commands"] == []
+    assert not (scratch_root / "flow" / cfg.experiment / "records").exists()
+
+
+def test_supersedes_requires_record(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys):
+    _, _, leaf_mod, cfg, _ = _prepare_scratch_leaf(tmp_path, "dplus_pullup", monkeypatch)
+    monkeypatch.setattr(sys, "argv", [str(cfg.here / "run_checks.py"), "--supersedes", "x"])
+    with pytest.raises(SystemExit) as exc:
+        leaf_mod.main(cfg)
+    assert exc.value.code == 2
+    assert "--supersedes requires --record" in capsys.readouterr().err

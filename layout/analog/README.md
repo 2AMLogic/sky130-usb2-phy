@@ -273,6 +273,14 @@ deck (`content_hash: sha256:325e3e3961a67f0ea98be5aa5157fff686d63cad5943c2c18bcc
 - `nwell` (`64/20`, `substrate_isolation_needs_nwell_ring: true`): ring closure
   for any `dnwell` island and the drawn PMOS well body.
 
+This is the one documented `klt erc` invocation for the five leaves. Each
+supply spec's `_comment` points here instead of carrying a copy (#965,
+operator ruling 2026-12-24): the five examples omitted `--deck sky130`, and a
+copy run as printed exits 0 and reads clean while skipping
+`erc.supply_short.substrate` (the first negative control below). The leaf's
+`run_checks.py` runs the same argument list through `erc_argv()`, and
+`flow/tests/test_analog_erc_isolation.py` holds this line to it.
+
 No leaf draws `dnwell` (`64/18`), so no `ties[].isolation_boxes` assertion is
 declared or justified (`checked_by_assertion: []`,
 `substrate_continuity: {checked: true, by_assertion: false}` on all five
@@ -288,18 +296,18 @@ subcircuit power pins).
 
 | Leaf | Record (`klt 0.10.0`) | GDS SHA-256 | Supply spec SHA-256 | `dnwell` (`64/18`) | `nwell` (`64/20`) | `substrate_bodies` | ERC (`erc.supply_short.substrate`) | Curated LVS supply correspondence / `power_connectivity` |
 |---|---|---|---|---|---|---|---|---|
-| `differential_driver` | `20261213-052756-93becd5-differential_driver` | `sha256:14f907e4759507df7f92285e3aa54e95b07c338e4be354ccda39deebf46d6a16` | `sha256:81ac35e82a08df31d1f243fb28576776346ec4e4307dbabb76ee8455a5d13243` | 0 shapes (0.0 µm²) | 1 shape, 1 merged (3952.2496 µm²) | `vsubs` (`psub_vss`), well `412930,47580,691650,61760` (`nwell_vdd`) | checked, clean (0 findings, `VDD=1`, `VSS=1`) | `VDD->VDD`, `VSS->VSS` (`match` 80/80) / `unchecked` |
-| `differential_receiver` | `20261213-052832-93becd5-differential_receiver` | `sha256:d5ff844d9d1957bfb9dadab95fe505174af1122c22966d36aa407a86a53cfbc8` | `sha256:67f6d1e60c51aa8e09c1f49ffd84c88e81ffdff23fddbec5d0f68ee944337782` | 0 shapes (0.0 µm²) | 1 shape, 1 merged (255.8072 µm²) | `vsubs` (`psub_vss`), well `14120,20980,32160,35160` (`nwell_vdd`) | checked, clean (0 findings, `VDD=1`, `VSS=1`) | `VDD->VDD`, `VSS->VSS` (`match` 11/11) / `unchecked` |
-| `dplus_pullup` | `20261213-052843-93becd5-dplus_pullup` | `sha256:389fb5d9de15c0230c48b2c08c1cf29e5649d583a4df389e431c8a050af0b441` | `sha256:f511d308343e2caff35a04ddbee4a2edd865deae430aa7e42167ed2801717964` | 0 shapes (0.0 µm²) | 2 shapes, 1 merged (5939.911 µm²) | `vsubs` (`psub_vss`), well `-200,8310,400080,32060` (`nwell_vpu`) | checked, clean (0 findings, `VPU=1`, `VSS=1`) | `VPU->VPU`, `VSS->VSS` (`match` 20/20) / `unchecked` |
-| `se_receiver_dm` | `20261213-052853-93becd5-se_receiver_dm` | `sha256:67abfd416f3a19df3d671f0a3811c876df8a8a999e822931c3df92460cfc8056` | `sha256:a2a3828b99b65d053b07b4459a19090b4fc3a937c54782e2cd8932a3442cf18f` | 0 shapes (0.0 µm²) | 1 shape, 1 merged (255.8072 µm²) | `vsubs` (`psub_vss`), well `14120,20980,32160,35160` (`nwell_vdd`) | checked, clean (0 findings, `VDD=1`, `VSS=1`) | `VDD->VDD`, `VSS->VSS` (`match` 13/13) / `unchecked` |
-| `se_receiver_dp` | `20261213-052901-93becd5-se_receiver_dp` | `sha256:cd3a3f7a6b7ff8cc582a535d65c261d18fc805cfe5535b9eb785488358f98df2` | `sha256:320d01a13d73e11b632a5874f33ec2909a4d20d240dcdd567bdaf26b2ebc5b0d` | 0 shapes (0.0 µm²) | 1 shape, 1 merged (255.8072 µm²) | `vsubs` (`psub_vss`), well `14120,20980,32160,35160` (`nwell_vdd`) | checked, clean (0 findings, `VDD=1`, `VSS=1`) | `VDD->VDD`, `VSS->VSS` (`match` 13/13) / `unchecked` |
+| `differential_driver` | `20261225-211015-89ff26d-differential_driver` | `sha256:14f907e4759507df7f92285e3aa54e95b07c338e4be354ccda39deebf46d6a16` | `sha256:5e217674214bde1ead49261f28ef961a995fbd2e46fb4c6e0081b7436efad6b0` | 0 shapes (0.0 µm²) | 1 shape, 1 merged (3952.2496 µm²) | `vsubs` (`psub_vss`), well `412930,47580,691650,61760` (`nwell_vdd`) | checked, clean (0 findings, `VDD=1`, `VSS=1`) | `VDD->VDD`, `VSS->VSS` (`match` 80/80) / `unchecked` |
+| `differential_receiver` | `20261225-211046-89ff26d-differential_receiver` | `sha256:d5ff844d9d1957bfb9dadab95fe505174af1122c22966d36aa407a86a53cfbc8` | `sha256:81cbfacc24e325ef0d9270bd54d9da3199e31e229cc5677c4d1cd61ea71f2de4` | 0 shapes (0.0 µm²) | 1 shape, 1 merged (255.8072 µm²) | `vsubs` (`psub_vss`), well `14120,20980,32160,35160` (`nwell_vdd`) | checked, clean (0 findings, `VDD=1`, `VSS=1`) | `VDD->VDD`, `VSS->VSS` (`match` 11/11) / `unchecked` |
+| `dplus_pullup` | `20261225-211120-89ff26d-dplus_pullup` | `sha256:389fb5d9de15c0230c48b2c08c1cf29e5649d583a4df389e431c8a050af0b441` | `sha256:558073e27acd19b93a910837846db7eb71d3d3b0ca5287ba776bbdc18dd5926e` | 0 shapes (0.0 µm²) | 2 shapes, 1 merged (5939.911 µm²) | `vsubs` (`psub_vss`), well `-200,8310,400080,32060` (`nwell_vpu`) | checked, clean (0 findings, `VPU=1`, `VSS=1`) | `VPU->VPU`, `VSS->VSS` (`match` 20/20) / `unchecked` |
+| `se_receiver_dm` | `20261225-211154-89ff26d-se_receiver_dm` | `sha256:67abfd416f3a19df3d671f0a3811c876df8a8a999e822931c3df92460cfc8056` | `sha256:423ff5af15cc5d8084dded9e776e089f2c47c0e99cd0f0428e4682fe0ede2481` | 0 shapes (0.0 µm²) | 1 shape, 1 merged (255.8072 µm²) | `vsubs` (`psub_vss`), well `14120,20980,32160,35160` (`nwell_vdd`) | checked, clean (0 findings, `VDD=1`, `VSS=1`) | `VDD->VDD`, `VSS->VSS` (`match` 13/13) / `unchecked` |
+| `se_receiver_dp` | `20261225-211228-89ff26d-se_receiver_dp` | `sha256:cd3a3f7a6b7ff8cc582a535d65c261d18fc805cfe5535b9eb785488358f98df2` | `sha256:2a8fdc22ae23b1d98087e1ff9124fd24459447332f23209348143f9deb7d6e9c` | 0 shapes (0.0 µm²) | 1 shape, 1 merged (255.8072 µm²) | `vsubs` (`psub_vss`), well `14120,20980,32160,35160` (`nwell_vdd`) | checked, clean (0 findings, `VDD=1`, `VSS=1`) | `VDD->VDD`, `VSS->VSS` (`match` 13/13) / `unchecked` |
 
 ### Driver negative controls (missing or inconsistent isolation input)
 
 Holding `layout/analog/differential_driver/differential_driver.gds`
 (`sha256:14f907e4759507df7f92285e3aa54e95b07c338e4be354ccda39deebf46d6a16`),
 `layout/analog/differential_driver/erc-supply-spec.json`
-(`sha256:81ac35e82a08df31d1f243fb28576776346ec4e4307dbabb76ee8455a5d13243`),
+(`sha256:5e217674214bde1ead49261f28ef961a995fbd2e46fb4c6e0081b7436efad6b0`),
 and `klayout-tools==0.10.0` fixed:
 
 1. **Missing isolation input (`--deck` omitted):**
