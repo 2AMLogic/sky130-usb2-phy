@@ -690,7 +690,7 @@ describes it.
   over `rtl/usb_tx_serializer.v` / `rtl/usb_rx_path.v` and their submodules,
   with cocotb testbenches under `verification/`
   (`request-usb-utmi_top.json`, `request-usb-rx.json`, `request-usb-tx.json`,
-  `request-usbfs-model.json`, plus the stub's own) run in CI via
+  plus the stub's own) run in CI via
   `npm run check:ci` — see
   [`verification/README.md`](../verification/README.md).
 - What that is: RTL-level functional simulation against a behavioral

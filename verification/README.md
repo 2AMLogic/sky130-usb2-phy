@@ -73,7 +73,7 @@ throwaway NRZI/stuffing helper.
   states, and the bit-timing model (including the non-ideality knobs)
   live here.
 - **Layer 2 — DP/DM bus-functional model** (cocotb): `usbfs/transceiver.py`.
-  `IdealTransceiver` drives and/or monitors a DP/DM pair at USB FS (12 Mbps)
+  `IdealTransceiver` drives a DP/DM pair at USB FS (12 Mbps)
   bit timing: SOP (SYNC), EOP, inter-packet delay, idle, reset (SE0 hold),
   and suspend (J hold) sequencing. `SplitReceiverTransceiver` drives the
   three receiver outputs of the pad-side receive interface -- `rxd` and the
@@ -146,25 +146,15 @@ identically whether or not cocotb or a simulator is installed at all.
 
 ### Running it cold — Layer 2 (cocotb, through `klt`)
 
-Install Icarus and `klt` with the `functional-verification` extra as
-described in `docs/environment-setup.md` §§2–3. Run from the repo root.
-
-```bash
-klt functional-verification verification/request-usbfs-model.json --format json
-```
-
-This drives `test_usbfs_loopback.py` (a cocotb testbench, **not** collected
-by plain pytest — same convention as `test_utmi_stub.py`) against
-`usbfs_dp_dm_loopback.v`, a two-wire pass-through fixture that exists solely
-so cocotb has an HDL toplevel to attach to (`klt functional-verification`
-always drives cocotb against a live simulator process, never in-process
-against pure Python). It contains no PID/NRZI/stuffing/CRC logic — it is
-test-fixture plumbing, in the same spirit as `rtl/utmi_stub.v` (issue #3),
-kept out of `rtl/` so that directory stays reserved for actual PHY
-digital-layer RTL. The two tests it runs demonstrate `IdealTransceiver`
-driving and monitoring DP/DM in the same test (round-tripping the
-stuff-bit-before-EOP scenario through the loopback), and the timing knobs
-exercised at a non-zero setting against a live simulator.
+Layer 2 has no suite of its own: the wire-loopback suite that once tested
+the model by itself compiled no RTL and was removed (#1001). The model is
+exercised by the RTL suites that drive it — `test_usb_rx.py` (which turns
+the frequency-offset knob on as well), `test_usb_rx_watchdog.py`,
+`test_usb_utmi_top.py` and `test_usb_utmi_top_dp_recovery.py`, directly or
+through `monitors.py` — each run by `klt functional-verification` against a
+live simulator process, with its request and command in its own section
+below. Install Icarus and `klt` with the `functional-verification` extra as
+described in `docs/environment-setup.md` §§2–3, and run from the repo root.
 
 ## `test_usb_rx_cdc.py`: directed RX FIFO-full checks (issue #164)
 

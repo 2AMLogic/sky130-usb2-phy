@@ -1,15 +1,15 @@
-"""Ideal DP/DM bus-functional model (cocotb). Layer 2: converts between
-`LineState` sequences (`linestate.py`) and simulated DP/DM signals at USB
-FS bit timing.
+"""Ideal DP/DM bus-functional model (cocotb). Layer 2: drives `LineState`
+sequences (`linestate.py`) onto simulated DP/DM signals at USB FS bit
+timing.
 
 This module `import cocotb` at module scope and is only usable inside a
 running cocotb simulation -- it is deliberately **not** imported by
 `usbfs/__init__.py` or by `test_usbfs_model.py`, so the Layer 1/3 pytest
 suite runs with no simulator installed. Import it explicitly from a cocotb
-testbench (see `verification/test_usbfs_loopback.py`).
+testbench (see `verification/test_usb_rx.py`).
 
-This is a *behavioral* model per spec/usb2-phy.md section 7: it drives and
-samples logic-level 0/1 on whatever cocotb signal handles it is given, at
+This is a *behavioral* model per spec/usb2-phy.md section 7: it drives
+logic-level 0/1 onto whatever cocotb signal handles it is given, at
 FS bit timing. It does not model driver output resistance, rise/fall
 time, crossover voltage, or squelch thresholds -- see CLAUDE.md's
 scope-discipline rule. The two adjustable non-ideality knobs
@@ -25,10 +25,10 @@ either: the offsets are inputs, taken from the measured record
 `sim/receiver-edge-skew` or from the tolerance a decision record states.
 """
 
-from cocotb.triggers import ReadOnly, Timer
+from cocotb.triggers import Timer
 from cocotb.utils import get_sim_time
 
-from .linestate import LineState, from_dpdm, to_dpdm
+from .linestate import LineState, to_dpdm
 from .timing import TimingConfig
 
 
@@ -48,21 +48,13 @@ async def _advance_ns(ns):
 
 
 class IdealTransceiver:
-    """Drives and/or monitors a DP/DM pair. `drive_dp`/`drive_dm` are the
-    cocotb signal handles this instance's `drive_*` methods write to;
-    `sense_dp`/`sense_dm` (default: same as drive_*) are what
-    `monitor_states()` reads. Separate handles let one instance drive a
-    DUT's inputs while a second instance (or the same instance, for a
-    pure loopback DUT) monitors the DUT's outputs -- see
-    `test_usbfs_loopback.py` for both roles exercised in the same test.
+    """Drives a DP/DM pair. `drive_dp`/`drive_dm` are the cocotb signal
+    handles this instance's `drive_*` methods write to.
     """
 
-    def __init__(self, drive_dp, drive_dm, sense_dp=None, sense_dm=None, timing=None,
-                 drive_rxd=None):
+    def __init__(self, drive_dp, drive_dm, timing=None, drive_rxd=None):
         self.drive_dp = drive_dp
         self.drive_dm = drive_dm
-        self.sense_dp = sense_dp if sense_dp is not None else drive_dp
-        self.sense_dm = sense_dm if sense_dm is not None else drive_dm
         self.timing = timing if timing is not None else TimingConfig()
         # The differential receiver's output, for a DUT whose receive path
         # takes it beside the single-ended pair (`rxd`, issue #866). The
@@ -109,25 +101,6 @@ class IdealTransceiver:
         continuous idle for >= `timing.SUSPEND_DETECT_MIN_NS`; see that
         constant's docstring for the same caveat as `drive_reset`."""
         await self.drive_idle(bit_times)
-
-    async def sample_state(self):
-        await ReadOnly()
-        return from_dpdm(self.sense_dp.value, self.sense_dm.value)
-
-    async def monitor_states(self, count):
-        """Sample one `LineState` per *nominal* FS bit period (this
-        instance's `timing.freq_offset_ppm`/`bit_jitter_ns` are not
-        applied to the monitor's own sample clock -- they model the
-        *driving* side's imperfection, which is what a fixed-nominal-rate
-        observer, or a future RX-path RTL's recovered clock, needs to
-        tolerate). The first sample lands at the bit-time midpoint, not
-        on an edge."""
-        await _ns_to_timer(self.timing.nominal_bit_period_ns() / 2)
-        states = [await self.sample_state()]
-        for _ in range(count - 1):
-            await _ns_to_timer(self.timing.nominal_bit_period_ns())
-            states.append(await self.sample_state())
-        return states
 
 
 class ReceiverSkew:

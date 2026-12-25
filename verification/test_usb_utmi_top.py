@@ -4,9 +4,9 @@
 `spec/decision-records/0001-clocking-cdc-jitter-metric-and-pvt-envelope.md`
 ("decision record #9") Decision 3 specifies.
 
-Like `test_usb_rx.py` / `test_usb_tx.py` / `test_usbfs_loopback.py`, this
-file is *input* to `klt functional-verification` (see
-`request-usb-utmi_top.json`), not a pytest module.
+Like `test_usb_rx.py` / `test_usb_tx.py`, this file is *input* to
+`klt functional-verification` (see `request-usb-utmi_top.json`), not a
+pytest module.
 
 Every expected value in this file comes from `verification/usbfs` -- the
 independently-verified reference model (`usbfs.packets`, `usbfs.scenarios`,
