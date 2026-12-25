@@ -29,7 +29,7 @@
       "members": [
         {
           "path": ".github/workflows/ci.yml",
-          "sha256": "sha256:b5e15a4450322caa0986c32243416e91f8d4ad7d2a31bd33cacc3632759e79c4"
+          "sha256": "sha256:7689dd5fc900104bed1ded445d2c66fe11451af1da7f386c8456c8fb4d494cb8"
         }
       ]
     },
@@ -74,7 +74,7 @@
       "members": [
         {
           "path": "signoff/toolchain.json",
-          "sha256": "sha256:0872597ff80706e54ffc23d05cccf77654ecc9eab51af88ab8a9adb64dabc2c9"
+          "sha256": "sha256:2b3b060d218d47f3c8505d812557f7cdef6acd35fb7298b4fc2d408d41a63c4a"
         }
       ]
     }
