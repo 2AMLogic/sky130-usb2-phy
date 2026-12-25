@@ -2503,16 +2503,17 @@ def _item2_members(check) -> list[str]:
 
 def test_item2_digital_passes_on_the_real_tree(tree):
     """The digital partition of item 2 cites the stream attestation: the
-    routed usb_utmi_top GDS and the flow that produced it (netlist, request,
-    driver), bound by hash under one set digest the manifest pins."""
+    routed usb_utmi_top GDS and what it was built from (netlist, request),
+    bound by hash under one set digest the manifest pins. The driver's source
+    is deliberately not a member (issue #964)."""
     check, root = tree
     members = _item2_members(check)
     assert check.ITEM2_DIGITAL_STREAM in members
     assert {
         "design/netlist/usb_utmi_top.v",
         "flow/request-par-usb_utmi_top.json",
-        "flow/run_physical_utmi_top.py",
     } <= set(members)
+    assert "flow/run_physical_utmi_top.py" not in members
     assert not any("utmi_stub" in path for path in members)
     assert manifest_for(check)["evidence"]["2.digital"]["file"] == check.ITEM2_DIGITAL[1]
     assert check.check_item2_digital(manifest_for(check))
@@ -2528,7 +2529,6 @@ def test_item2_digital_passes_on_the_real_tree(tree):
         "layout/usb_utmi_top.gds",  # the stream
         "design/netlist/usb_utmi_top.v",  # what it was routed from
         "flow/request-par-usb_utmi_top.json",  # the P&R request
-        "flow/run_physical_utmi_top.py",  # the driver
     ],
 )
 def test_a_one_byte_change_to_a_bound_item2_input_fails_the_gate(tree, mutated, capsys):
@@ -2544,15 +2544,19 @@ def test_a_one_byte_change_to_a_bound_item2_input_fails_the_gate(tree, mutated, 
 
 
 def test_the_item2_attestation_carries_the_regeneration_claim(tree):
-    """The claim the grader grades: the generator command names the bound
-    driver, and its hash is the set digest both the envelope and the
+    """The claim the grader grades: the generator is the committed command,
+    naming the bound inputs it reads, and its hash is the set digest both the envelope and the
     manifest pin (the --attest 2 contract when inputs are declared)."""
     check, root = tree
     envelope = _item2_envelope(root, check)
     claim = envelope["provenance"]["regeneration"]
-    assert claim["generator"] == (
-        "PDK=sky130A python3 flow/run_physical_utmi_top.py --corners ss_n40C_1v60 --no-record"
+    assert claim["generator"] == check.ITEM2_DIGITAL_GENERATOR
+    assert claim["generator"].startswith(
+        "PDK=sky130A python3 flow/run_physical_utmi_top.py --corners ss_n40C_1v60 --no-record  # "
     )
+    for member in envelope["provenance"]["input"]["paths"]:
+        if member["role"] != "stream":
+            assert member["path"]["path"] in claim["generator"]
     pin = envelope["provenance"]["input"]["content_hash"]
     assert claim["regenerated_hash"] == pin
     assert manifest_for(check)["evidence"]["2.digital"]["content_hash"] == pin
@@ -2573,7 +2577,8 @@ def test_the_item2_attestation_carries_the_regeneration_claim(tree):
     "edit",
     [
         "no_claim",  # the envelope no longer says the stream regenerates
-        "claim_names_no_bound_input",  # a generator whose bytes are not pinned
+        "claim_names_no_bound_input",  # a generator naming nothing pinned
+        "claim_other_command",  # names a bound input, but another script
         "claim_hash",  # stale_artifact: not the bytes the envelope binds
         "manifest_pin",  # the manifest pins something else
         "inventory",  # the attested inventory moved
@@ -2601,6 +2606,11 @@ def test_an_item2_attestation_that_disagrees_with_the_tree_fails(tree, capsys, e
         _write_item2_envelope(root, check, envelope)
     elif edit == "claim_names_no_bound_input":
         envelope["provenance"]["regeneration"]["generator"] = "python3 tools/other_gen.py"
+        _write_item2_envelope(root, check, envelope)
+    elif edit == "claim_other_command":
+        envelope["provenance"]["regeneration"]["generator"] = (
+            "python3 tools/other_gen.py design/netlist/usb_utmi_top.v"
+        )
         _write_item2_envelope(root, check, envelope)
     elif edit == "claim_hash":
         envelope["provenance"]["regeneration"]["regenerated_hash"] = "sha256:" + "0" * 64
@@ -2631,6 +2641,8 @@ def test_an_item2_attestation_that_disagrees_with_the_tree_fails(tree, capsys, e
         assert "is not the stream 29990101-000000-0000000-ss_n40C_1v60 wrote" in err
     elif edit == "claim_names_no_bound_input":
         assert "names no bound input" in err
+    elif edit == "claim_other_command":
+        assert "is not the committed command" in err
     elif edit == "claim_hash":
         assert "not what the re-run produced" in err
     elif edit == "no_claim":
@@ -2666,7 +2678,7 @@ def test_grader_grades_the_item2_digital_attestation_met(tree):
     assert rows["digital"]["status"] == "met", rows["digital"]
     binding = rows["digital"]["citation"]["artifact_binding"]
     assert binding["input_verified"] is True
-    assert len(binding["members"]) == 4
+    assert len(binding["members"]) == 3
     assert all(m["status"] == "verified" for m in binding["members"])
     assert binding["regeneration"]["executed_by_klt"] is False
     assert binding["regeneration"]["regenerated_hash"] == binding["content_hash"]
