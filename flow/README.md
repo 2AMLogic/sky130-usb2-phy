@@ -145,52 +145,6 @@ open_pdks revision differs from the pin in `sim/corners.json`. Nothing else is
 searched: with the PDK in neither place the run exits `2` and asks for
 `PDK_ROOT` — see [`docs/environment-setup.md`](../docs/environment-setup.md).
 
-### Post-layout functional re-verification (issue #37)
-
-A seventh, separate stage — not one of the six above, and not driven by
-`run_flow.py` — re-runs `verification/test_utmi_stub.py` against the
-post-layout gate-level netlist instead of the pre-layout RTL:
-
-```bash
-PDK=sky130A python3 flow/postlayout_verify_utmi_stub.py --format json
-```
-
-This augments the *existing* nominal-corner record rather than opening a new
-experiment slug: it mints a new record that `supersedes` the newest
-`tt_025C_1v80` record, regenerating that record's six-stage measurements
-unchanged from its own committed `klt` envelopes and adding a
-`functional_verification` stage on top. The current result is the standing
-nominal-corner record — the `tt_025C_1v80` record under
-`flow/smoke-utmi_stub/records/` that no other record `supersedes`; its
-"Post-layout functional verification" section says exactly what the stage
-does and does not model (in short: a
-functional-only, zero-delay check against `layout/utmi_stub.asbuilt.v` — LVS
-already proved that structurally equivalent to `layout/utmi_stub.extracted.spice`,
-the netlist `klt functional-verification` cannot simulate directly — no SDF
-back-annotation, and no claim about the real UTMI digital datapath). The real
-top's post-layout verification, SDF-annotated, is
-[`flow/postlayout_verify_utmi_top.py`](#post-layout-verification-of-the-real-top-flowpostlayout_verify_utmi_topy-issue-209)
-below. Unlike
-the six committed `flow/request-*.json` documents, this stage's request
-cannot be a static committed file: its `sources` must name the PDK's
-`sky130_fd_sc_hd` behavioral Verilog models, which live outside this repo at
-a host-resolved path, so the script resolves the PDK root itself (through
-`run_flow.py`'s `resolve_pdk_root`, as above) and builds the request in memory
-instead.
-
-**The record is written by `run_flow.py`'s own machinery, not a second
-writer** (issue #63). `flow/postlayout_verify_utmi_stub.py` calls
-`build_record_meta`, `render_record`, `latest_record_for_corner` and
-`rebuild_manifest` directly, so a record carrying this seventh stage has its
-JSON block and its prose generated from the same source as every other
-record here — the property "Required fields" below depends on. Before it
-writes anything it re-hashes every input and artifact the superseded record
-names and refuses to proceed if a physical-flow input moved: a changed
-netlist means the flow was re-run, and a fresh functional-verification stage
-must not be stapled onto physical measurements that no longer describe it.
-Re-run `flow/run_flow.py` first in that case. `--no-record` runs the
-regression and writes nothing, for a dry check.
-
 ## Analog layout records (issue #167)
 
 `flow/analog-layout-<block>/` holds the append-only records for an analog leaf's
@@ -1104,24 +1058,12 @@ Stated so no reader mistakes the committed GDS for a signoff artifact:
   that is the one warnings-only mismatch every LVS record carries.)
 - **No IO ring, no metal fill, no `DONT_USE_CELLS` exclusion.** Core-only
   floorplan.
-- **No SDF-annotated post-layout simulation of the stub.** Issue #37 re-ran
-  `verification/test_utmi_stub.py` against the post-layout gate-level netlist
-  (`layout/utmi_stub.asbuilt.v`, LVS-proven structurally equivalent to
-  `layout/utmi_stub.extracted.spice`) and it passed — see
-  `flow/postlayout_verify_utmi_stub.py` and the `functional_verification`
-  stage of the standing nominal-corner record (the `tt_025C_1v80` record
-  under `flow/smoke-utmi_stub/records/` that no other record `supersedes`),
-  which re-ran the regression against the committed post-PDN as-built
-  netlist (issue #63, on the PDN of issue #59; the earlier `…-9281bc4-…`
-  record it descends from names the pre-PDN netlist and stands as history
-  only). That is a **functional-only** check (zero-delay
-  `FUNCTIONAL` cell models, no SDF back-annotation — no post-route SDF exists
-  for the stub), and only for the toolchain-smoke design. It is **not** a
-  timing-annotated re-verification — see that record's own "Post-layout
-  functional verification" section for the exact scope statement. The real
-  top's SDF-annotated re-verification is the next section; what it still is
-  **not** is a timing simulation in the STA sense (Icarus applies no SDF
-  `TIMINGCHECK`) or anything beyond the nominal corner.
+- **No post-layout simulation of the stub.** No standing stub record carries a
+  `functional_verification` stage; the older records that do remain as history.
+  The stage's driver was retired in issue #948. The real top's SDF-annotated
+  re-verification is the next section; what it still is **not** is a timing
+  simulation in the STA sense (Icarus applies no SDF `TIMINGCHECK`) or
+  anything beyond the nominal corner.
 - **No antenna/ERC signoff.** `klt place-and-route` reports zero post-repair
   antenna violations, and `klt erc` has run only as the real top's supply
   read (see "Real-top physical driver and records" above) — a

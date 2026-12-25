@@ -41,9 +41,8 @@ repeats it for the five pinned-library resistor/capacitor parameter sets
 The fourteen `flow/smoke-utmi_stub/records/` evidence records are a different
 thing: the toolchain experiment (`rtl/utmi_stub.v`, nine flip-flops, all
 fourteen `design.anchors_design_claim: false`). They are evidence about the
-**toolchain**, that synthesis → P&R → STA → extract → LVS → DRC →
-post-layout functional verification runs, reports, and can be linted across
-six corners. They are evidence about **nothing in `spec/usb2-phy.md`**, and §3
+**toolchain**, that synthesis → P&R → STA → extract → LVS → DRC runs,
+reports, and can be linted across six corners. They are evidence about **nothing in `spec/usb2-phy.md`**, and §3
 presents their numbers as toolchain-smoke results, labelled as such.
 
 The real UTMI digital datapath (`rtl/usb_utmi_top.v` and the modules it
@@ -652,47 +651,10 @@ in the committed `request-lvs-utmi_stub.json` (see
 is a *connectivity* verdict: the supplies reach the cells that need them.
 
 **No committed record contains a power number, at any corner.** The flow has
-six stages (synthesis, P&R, STA, extraction, LVS, DRC) plus the nominal
-corner's functional-verification stage, and none of them performs power
-analysis — no IR drop, no electromigration, no dynamic or leakage figure.
+six stages (synthesis, P&R, STA, extraction, LVS, DRC), and none of them
+performs power analysis — no IR drop, no electromigration, no dynamic or leakage figure.
 The grid's geometry was chosen to be a working, checkable PDN on this PDK,
-not a budgeted one. The post-layout functional run compiles the cell library
-**without** `USE_POWER_PINS`, because OpenROAD's as-built `write_verilog`
-omits supply connectivity from the netlist it simulates; that is a property
-of the netlist format, not a statement that the design is unpowered, and
-that stage makes no claim about supplies either way. Power is unmeasured,
-not "measured and fine".
-
-### Post-layout functional verification (record `20260919-001148-0f7636d-tt_025C_1v80`)
-
-This stage is standing evidence, not history: it lives on the current
-nominal-corner record and it was run against the netlist committed today.
-
-- `functional_verification.status: pass`, 2 of 2 tests, 0 failed, 0 skipped,
-  `random_seed: 1`, Icarus 12.0 + cocotb 2.1.0.
-- Design under test: `layout/utmi_stub.asbuilt.v` — the as-built gate-level
-  netlist, which that record's own LVS stage proves structurally equivalent
-  to `layout/utmi_stub.extracted.spice`.
-- Testbench: `verification/test_utmi_stub.py`, unmodified from the pre-layout
-  run — re-targeted at a different design under test only.
-- `sdf_back_annotation: false`. No post-route SDF exists for this design, so
-  this is a zero-delay functional-only re-verification, **not** a
-  timing-annotated one.
-- Nominal corner only: this stage exists at `tt_025C_1v80` and nowhere else.
-  The other five corners have no functional-verification stage.
-
-It closes nothing in §6. It is evidence that the post-layout
-re-verification *pipeline* works, on the stub.
-
-**This is a standing claim about the committed netlist** (issue #63). The
-original `…-9281bc4-…` record named the *pre-PDN*
-`layout/utmi_stub.asbuilt.v` as an input and was superseded by issue #59's
-PDN re-run, which left the nominal-corner record with no
-`functional_verification` stage at all;
-`flow/postlayout_verify_utmi_stub.py` now mints its own record through
-`run_flow.py`'s record machinery, and the run above is against the post-PDN
-netlist that is committed today. The `…-9281bc4-…` figures stand as history
-against the netlist they name, and say nothing about the current one.
+not a budgeted one. Power is unmeasured, not "measured and fine".
 
 ### Standing caveats that travel with every DRC/LVS verdict above
 
