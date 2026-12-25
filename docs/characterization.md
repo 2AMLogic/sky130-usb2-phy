@@ -342,6 +342,31 @@ the four committed files byte for byte. The post-layout regression passes
 declared white-box tests failing. No request, constraint or check changed,
 and item 5 (digital) stays uncited.
 
+### 1.8 Real-top records re-minted for the wire-loopback suite's removal (#1001)
+
+The DP/DM wire-loopback cocotb suite is gone: it compiled no RTL, and the
+RTL suites already drive the transceiver model it was built to prove. With
+it `IdealTransceiver` lost its monitor side, so two standing records hash a
+changed testbench file: the synthesis-only record names
+`verification/test_usb_utmi_top.py`, and the post-layout record names that
+file and `verification/usbfs/transceiver.py`. Both were re-minted at
+`4197422`, which carries the removal. The six physical records name neither
+file and stand.
+
+| Experiment | Superseded | New | Scope |
+|---|---|---|---|
+| `utmi-top` synthesis-only | `20261224-171527-077ac39-tt_025C_1v80` | `20261225-192150-4197422-tt_025C_1v80` | two byte-identical syntheses; RTL suite 40/40; gate-level 39/40, the standing white-box failure |
+| `utmi-top` post-layout | `20261224-180411-077ac39-tt_025C_1v80` | `20261225-192741-4197422-tt_025C_1v80` | parasitics, SDF, annotated FV (38/38 pass) |
+
+**No measured value moved.** The netlist is byte-identical to the committed
+`design/netlist/usb_utmi_top.v` (992 cells, 323 flip-flops, 12395.64 µm²)
+and the SPEF to the committed `layout/usb_utmi_top.spef`. The post-layout
+regression passes 38/38 with the SDF annotated and the full suite 38/40 with
+the same two declared white-box tests failing. The SDF-producing session
+reads the slacks the superseded record read, setup +3.870 ns and hold
++0.116 ns, and the SDF differs only in its date stamp. No request,
+constraint or check changed, and item 5 (digital) stays uncited.
+
 ## 2. `spec/usb2-phy.md` §6 — per-row evidence index
 
 Rows are cited by the handle in the `Row` column of §6's table, written

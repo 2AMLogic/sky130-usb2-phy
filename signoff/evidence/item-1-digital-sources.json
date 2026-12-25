@@ -122,7 +122,7 @@
           "--pdk",
           "sky130A",
           "--check",
-          "flow/utmi-top/artifacts/20261224-171527-077ac39-tt_025C_1v80/synthesize-report.json"
+          "flow/utmi-top/artifacts/20261225-192150-4197422-tt_025C_1v80/synthesize-report.json"
         ],
         "cwd": ".",
         "exit_status": 0,
@@ -244,10 +244,10 @@
             "path": "signoff/inventory/item-1-digital-sources.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:05be4364f00e1f65721ca4b2c5627860158f59b3d5d9c05536f2eb4fe2b5e87f"
+          "content_hash": "sha256:1cc81a24ff04a63835a8ebfab79018f81dddab2c64d90a15d19312a966d9c97d"
         }
       ],
-      "content_hash": "sha256:4f4d906bdaa8ad53953ad53e5675dea20561dcdf53f4bd5b79d393a5bdb04729"
+      "content_hash": "sha256:014bfdfe0cad0d525dd05c1f4c2db3ff68834efa60b7c94c483d012ea33dccb1"
     }
   }
 }
