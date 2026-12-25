@@ -179,6 +179,11 @@ the shared rules the lint (`check_analog_layout`) fails a record unless:
   `sim/pdk-pins.json`, and the frozen report copies match their hashes;
 - `design.anchors_design_claim` is `false`: one leaf does not anchor a block claim.
 
+`--record` names the newest existing record in `supersedes`. A leaf whose chain
+has forked (issue #438, reported as a warning) keeps several standing tips and
+the lint asks freshness of each, so a re-run that retires one of them passes
+`--supersedes <record-id>`; the id must be a record of that leaf.
+
 The conventions the layouts follow are in
 [`layout/analog/README.md`](../layout/analog/README.md).
 
