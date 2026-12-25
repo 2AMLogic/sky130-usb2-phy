@@ -74,7 +74,7 @@
       "members": [
         {
           "path": "signoff/toolchain.json",
-          "sha256": "sha256:c88035e5f336a96682815775d58e237a9c1ef2c1b41c3e8beb51ab61ad54460b"
+          "sha256": "sha256:2b3b060d218d47f3c8505d812557f7cdef6acd35fb7298b4fc2d408d41a63c4a"
         }
       ]
     }
