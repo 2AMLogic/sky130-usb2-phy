@@ -350,12 +350,13 @@ output late and the rising one early is lost from 5 cycles, the reverse
 from 6. A pair that lags as a whole was still received at 9 cycles, because
 an unsettled pair that is still complementary qualifies and the level comes
 from `rxd`; (ii) bites when the lagging output leaves the other one reading
-an equal state at the sample. (i) is read off the sampler's timing and was
-not swept: it is a property of the recovery line, not of the pair.
+an equal state at the sample. (i) is a property of the recovery line, not of the pair;
+it is read off the sampler's timing and swept by
+`verification/test_usb_rx_jitter.py` (section 9).
 
 | | Condition | Bound | With `rxd` as the recovery line |
 |---|---|---|---|
-| (i) | the line is still in this cell at the sample | `a' - a > 7` | one bit is 12 cycles: **5 cycles = 34.7 ns** to spare, before the drift of §3 and the jitter of §5 |
+| (i) | the line is still in this cell at the sample | `a' - a > 7` | one bit is 12 cycles: **5 cycles = 34.7 ns** to spare, before the drift of §3 and the jitter of §5. Swept (§9): a one-bit cell of 48.75 ns is received at every sampled edge position, 34.6 ns short of nominal |
 | (ii) | the single-ended pair has settled (J or K) by the sample | each output switches at most **6 cycles = 41.7 ns** after `a` | the latest measured switch is 13.48 ns, 1.9 cycles: 4.1 cycles inside |
 | (iii) | the pair still held the previous cell at the previous sample, 6 or 7 cycles after `a"` | with transitions every bit, each output switches no more than **5 cycles = 34.7 ns** before `a` | the earliest measured switch is 6.40 ns, 0.9 cycles: 4.1 cycles inside |
 
@@ -418,11 +419,65 @@ with `RECOVER_FROM_RXD = 0`) pins both facts: it receives the packet on
 receivers; the clock jitter and frequency offset, which are §3's and §5's
 terms and sit on top of (i) as before.
 
+## 9. Data-edge jitter, measured at the RTL (#1005)
+
+**Status: measured, 2026-12-25**, by `verification/test_usb_rx_jitter.py`
+through `klt functional-verification` on
+`verification/request-usb-rx-jitter.json` (Icarus Verilog 13.0, cocotb
+2.0.1). RTL simulation with an ideal 144 MHz clock (a 6.944 ns period, on
+the simulator's 1 ps grid): no clock jitter, no metastability, no gate
+delay.
+
+**The limits** (USB 2.0, quoted in full in the bench):
+
+| Source | Next transition | Paired transitions |
+|---|---|---|
+| Table 7-9, `TJR1` / `TJR2` (receiver jitter) | ±18.5 ns | ±9 ns |
+| Table 7-4, receiver jitter budget | 20.0 ns | 12.0 ns |
+| Section 7.1.15.1, "plus and minus a nominal quarter bit cell" | ±20.83 ns | -- |
+
+**Inside the limits: 936 cases, all byte-exact**, each with one `RxActive`
+interval, no `RxError` and no `BusReset`. The cases are 13 edge-displacement
+patterns (on grid; alternating, both polarities, at 18.5 and 20.83 ns;
+next-transition and paired limits together, 18.5 / 9 ns and 20.83 / 12 ns,
+in four rotations) x two packets (a transition in every cell; seven-bit
+stuffed runs) x 12 oversampling phases x three rate settings. The rate
+settings offset both endpoints: host and device bit/clock *periods* at
+(0, 0), (+2500, -2500) and (-2500, +2500) ppm, on top of the jitter. `dp`
+and `dm` switch with `rxd` (no receiver skew; section 8 budgets that), and
+the EOP's SE0 and J stay on the grid.
+
+**The bound on a one-bit cell** (nominal rate, one cell shortened equally at
+both ends, 52 to 40 ns in 0.25 ns steps, its opening edge at 26 positions
+within a clk_144 period including 7 ps either side of the edge):
+
+| One-bit cell | Result |
+|---|---|
+| 48.75 ns and wider | received at every position |
+| 41.75 to 48.5 ns | depends on where the edge falls within the clock period |
+| 41.5 ns and narrower | lost at every position |
+
+This is condition (i) of section 8 as measured: the sampler takes the line
+6 to 7 cycles (41.67 to 48.6 ns) after a transition. The figure to budget
+with is the first row, the narrowest cell received *everywhere*: **48.75 ns,
+34.6 ns short of the 83.33 ns bit**, against 34.7 ns derived. That leaves
+16.1 ns beyond `TJR1` and 13.8 ns beyond the quarter bit cell, for clock
+jitter and whatever else this simulation does not model.
+
+**One reading of section 7.1.15.1 that this receiver does not meet.** The
+quarter bit cell is taken here as the rounded-up 20.0 ns of Table 7-4, a
+bound on the time between two transitions, as Table 7-9 states the
+requirement. Read instead as each edge independently a quarter bit from a
+fixed grid, two edges could approach each other by 41.67 ns and leave a
+41.67 ns cell, which the sweep shows is received only at some edge
+positions. Such a cell changes the interval by 41.67 ns, more than twice
+`TJR1`.
+
 ## What this does and does not prove
 
 This proves the **digital** bit/edge synchronizer's margin against an
 *ideal*, jitter-free 144 MHz clock plus a modeled host/device frequency
 offset (`usbfs.timing.TimingConfig` and direct `clk_144`/`clk_utmi` period
-scaling in `test_usb_rx.py`) — it does not, and cannot, verify the real PLL
+scaling in `test_usb_rx.py`) and data-edge jitter (§9) — it does not, and cannot, verify the real PLL
 sibling canary's actual jitter performance, which does not exist yet. §5's
 extrapolation is explicitly flagged as unverified for exactly that reason.

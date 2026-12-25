@@ -1,0 +1,27 @@
+{
+  "_comment": "Data-edge jitter tolerance of the receive path (issue #1005): usb_rx_path at its default parameters (bit recovery from rxd, 12x oversampling), driven with rxd/dp/dm edges placed at chosen offsets from the ideal bit grid.",
+  "schema": "klt.functional_verification.request/1",
+  "engine": "icarus",
+  "sources": [
+    "../rtl/usb_bit_sync.v",
+    "../rtl/usb_nrzi_decoder.v",
+    "../rtl/usb_bit_destuffer.v",
+    "../rtl/usb_rx_framer.v",
+    "../rtl/usb_linestate.v",
+    "../rtl/usb_rx_cdc.v",
+    "../rtl/usb_rx_path.v"
+  ],
+  "hdl_toplevel": "usb_rx_path",
+  "testbench": {
+    "module": "test_usb_rx_jitter",
+    "testcase": null
+  },
+  "options": {
+    "coverage": false,
+    "timescale": [
+      "1ns",
+      "1ps"
+    ],
+    "random_seed": 1
+  }
+}

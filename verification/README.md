@@ -432,6 +432,30 @@ The three benches count `RxError` from the first sample `RxActive` is high
 on: the framer holds `rx_error` from a packet that raised it until the next
 SYNC locks, and each of these follows a packet that raised it.
 
+### Data-edge jitter (`test_usb_rx_jitter.py`, issue #1005)
+
+```bash
+klt functional-verification verification/request-usb-rx-jitter.json --format json
+```
+
+`usb_rx_path` at its default parameters, with each data transition written
+at a chosen offset from the ideal bit grid (not `TimingConfig`'s random
+`bit_jitter_ns`, which accumulates), `dp`/`dm` switching with `rxd`. The
+USB 2.0 receiver jitter limits are quoted in the module docstring. Four
+tests, each reading the `rxd` transitions back from the pin:
+
+- 936 cases inside the limits (next-transition 18.5 and 20.83 ns, paired 9
+  and 12 ns, 12 phases, both ends of +/-2500 ppm), each byte-exact with one
+  `RxActive` interval and no `RxError`;
+- the seven-bit stuffed run and the one-bit cells are driven both short and
+  long;
+- the bound sweep of one one-bit cell (result in
+  `docs/bit-sync-budget.md`, section 9);
+- the negative control: a 40 ns cell is lost at every phase.
+
+It takes about three minutes. An ideal 144 MHz clock: no clock jitter or
+gate delay.
+
 ## `test_usb_tx.py`: the FS transmit-path harness (issue #12)
 
 The first real PHY RTL testbench in this repo (everything above is either
