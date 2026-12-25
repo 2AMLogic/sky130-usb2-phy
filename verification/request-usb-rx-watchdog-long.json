@@ -1,0 +1,27 @@
+{
+  "_comment": "Negative control for the missing-EOP watchdog (issue #1004): usb_rx_path at its default MAX_PACKET_CYCLES (200000), longer than the run, leaves RxActive high on the endless stream that request-usb-rx-watchdog.json times out.",
+  "schema": "klt.functional_verification.request/1",
+  "engine": "icarus",
+  "sources": [
+    "../rtl/usb_bit_sync.v",
+    "../rtl/usb_nrzi_decoder.v",
+    "../rtl/usb_bit_destuffer.v",
+    "../rtl/usb_rx_framer.v",
+    "../rtl/usb_linestate.v",
+    "../rtl/usb_rx_cdc.v",
+    "../rtl/usb_rx_path.v"
+  ],
+  "hdl_toplevel": "usb_rx_path",
+  "testbench": {
+    "module": "test_usb_rx_watchdog",
+    "testcase": "test_endless_stream_stays_active_under_a_longer_limit"
+  },
+  "options": {
+    "coverage": false,
+    "timescale": [
+      "1ns",
+      "1ps"
+    ],
+    "random_seed": 1
+  }
+}

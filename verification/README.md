@@ -432,6 +432,34 @@ The three benches count `RxError` from the first sample `RxActive` is high
 on: the framer holds `rx_error` from a packet that raised it until the next
 SYNC locks, and each of these follows a packet that raised it.
 
+### The missing-EOP watchdog (issue #1004)
+
+A packet that never ends is abandoned `MAX_PACKET_CYCLES` clk_144 cycles
+after SYNC, with `RxActive` low and `RxError` set. `test_usb_rx_watchdog.py`
+drives it from two builds of the receive path:
+
+```bash
+klt functional-verification verification/request-usb-rx-watchdog.json --format json
+klt functional-verification verification/request-usb-rx-watchdog-long.json --format json
+```
+
+- **`request-usb-rx-watchdog.json`** sets the limit to 2000 cycles. SYNC and
+  a stream of zeros with no EOP makes `RxActive` fall, with `RxError`, one
+  limit after SYNC while the line is still toggling; the 20 bytes received by
+  then are the stream's and none follows. After idle, and with no reset, the
+  next packet is received byte-exact with `RxError` clear. As a negative
+  control, a data packet ending within ten bit times under the limit is
+  received with no `RxError`.
+- **`request-usb-rx-watchdog-long.json`** keeps the default limit, 200 000
+  cycles, longer than the run: the same stream leaves `RxActive` high, so the
+  timeout above is the watchdog's. It also asserts that the default exceeds
+  the longest legal full-speed packet, 115 511 cycles with worst-case bit
+  stuffing and rate offset (the arithmetic is in the module docstring).
+
+Only the first fall of `RxActive` is judged in the timeout test. A second,
+byte-less packet can follow when the abandoned stream stops (issue #1004);
+the test passes with or without it.
+
 ### Data-edge jitter (`test_usb_rx_jitter.py`, issue #1005)
 
 ```bash

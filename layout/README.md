@@ -92,13 +92,14 @@ versions in `provenance`. DRC uses the reviewed deck pinned in
 **Signoff.** The [T1 item 2 digital attestation](../signoff/evidence/item-2-digital-layout.json)
 cites `usb_utmi_top.gds`. The `klt signoff --attest 2` report binds this
 stream and the flow inputs
-(`design/netlist/usb_utmi_top.v`, `flow/request-par-usb_utmi_top.json`,
-`flow/run_physical_utmi_top.py`) by hash. The attestation records that
+(`design/netlist/usb_utmi_top.v` and `flow/request-par-usb_utmi_top.json`)
+by hash. The attestation records that
 re-running the layout-of-record corner under the same toolchain reproduced the GDS,
 DEF, as-built netlist and extracted netlist byte for byte. That claim applies
-to the layout identified by the attestation. Editing any of those files
-requires [refreshing the attestation](../signoff/README.md#refresh-the-item-2-digital-attestation)
-to pass the signoff gate.
+to the layout identified by the attestation. Editing the stream or either
+input requires [refreshing the attestation](../signoff/README.md#refresh-the-item-2-digital-attestation)
+to pass the signoff gate. The driver, `flow/run_physical_utmi_top.py`, is not
+bound, so a driver edit no longer forces a re-run (#964).
 
 ### DRC — `clean`, with its coverage quoted
 

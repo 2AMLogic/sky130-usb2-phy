@@ -588,13 +588,13 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:c690dd4cbdf455b7d0aa72b65f12d13c2d10b1c6e22c6f2172eb549afa0e9f97",
+        "content_hash": "sha256:3db99bcac58abd4280abadc1ba9f9e5c6506f50c08ac6d772171f363db4a964a",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
           "t1_item": 2,
           "path": null,
-          "content_hash": "sha256:c690dd4cbdf455b7d0aa72b65f12d13c2d10b1c6e22c6f2172eb549afa0e9f97",
+          "content_hash": "sha256:3db99bcac58abd4280abadc1ba9f9e5c6506f50c08ac6d772171f363db4a964a",
           "input_verified": true,
           "members": [
             {
@@ -615,14 +615,6 @@
             },
             {
               "path": {
-                "path": "flow/run_physical_utmi_top.py",
-                "scope": "repo"
-              },
-              "content_hash": "sha256:b218055bf6d1c98fbb5e21e2d0b6c3597e93ae9b9c908358a409375f44ef896e",
-              "status": "verified"
-            },
-            {
-              "path": {
                 "path": "layout/usb_utmi_top.gds",
                 "scope": "repo"
               },
@@ -630,18 +622,18 @@
               "status": "verified"
             }
           ],
-          "summary": "T1 item 2 (Layout): 6/6 attestation checks passed (klt signoff --attest)",
+          "summary": "T1 item 2 (Layout): 5/5 attestation checks passed (klt signoff --attest)",
           "source": "layout/usb_utmi_top.gds",
           "attestation": {
             "producer": "klt signoff --attest",
             "inventory_schema_version": 1,
-            "check_count": 6,
-            "passed_count": 6,
-            "description": "The latest physical record of the layout-of-record ss_n40C_1v60 corner under flow/utmi-top/records/ produced layout/usb_utmi_top.gds (sha256:82a3f12f7a02156c69796a21e250fd358352d18d0f307d7c2921f1d45bd62d7e) from the declared gate-level netlist, place-and-route request and driver; check_item2_digital binds the stream to whichever physical record of that corner is latest when it runs, so this description names no record id. The layout of record is the ss_n40C_1v60 build because it is the one that closes at all six committed corners (decision record 0017, issue #902). Before it the nominal tt_025C_1v80 build was committed, and under the gating STA request that layout read setup -0.462 ns and hold -0.048 ns at ss_n40C_1v60. Both clock domains have a synthesized clock tree (clock_roots: 280 registers on clk_144, 43 on clk_utmi). The netlist changed (sha256:3ab117c8d0324934f17c363c03ff677248fdeb3497ec8e8657f8c9eb40e67952, was 221312c334a59586c270b539facb482c26e71516a0392a0d3f821752c3858f40): issue #999's framer qualifies the EOP by the duration of its SE0 on every clock cycle instead of at each recovered bit's strobe, which synthesizes to 61 more cells and 11 more flip-flops, so this is a new layout and not a re-pin. The place-and-route request and the driver are unchanged. The six-corner run at 077ac39457bdd7632197aa49fa56091e81c721b7 on 2026-12-24 minted the records of this stream with klayout-tools==0.10.0, OpenROAD 26Q3-1510-g6cb3f2b704, open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7, seed 1 and one thread; the six corners ran in sequence in one invocation, the layout-of-record corner first, and the six records were minted in one pass, so they share one run id. That run, from per-corner scratch it created, committed the GDS, routed DEF, as-built Verilog and extracted SPICE netlist. The recorded generator then ran once more on 2026-12-24 for this attestation, in the same worktree at 077ac39457bd with the three declared inputs as that revision holds them, from the driver's cleared per-corner scratch and under the same toolchain, seed and thread count: it exited 0 with every stage run and no gate finding, and reproduced the same four files byte for byte, with LVS matching (power match), DRC clean (0 violations, the pinned deck) and setup and hold closing at the record's margins (WNS 0.36276 ns, hold WNS 0.10277 ns). The regeneration hash covers the GDS and the three declared inputs. DRC used the coverage-pinned runner klayout-tools==0.5.0 in every run."
+            "check_count": 5,
+            "passed_count": 5,
+            "description": "The latest physical record of the layout-of-record ss_n40C_1v60 corner under flow/utmi-top/records/ produced layout/usb_utmi_top.gds (sha256:82a3f12f7a02156c69796a21e250fd358352d18d0f307d7c2921f1d45bd62d7e) from the declared gate-level netlist and place-and-route request; the driver, flow/run_physical_utmi_top.py, is not a bound input (issue #964), so editing it owes no re-run of this attestation; check_item2_digital binds the stream to whichever physical record of that corner is latest when it runs, so this description names no record id. The layout of record is the ss_n40C_1v60 build because it is the one that closes at all six committed corners (decision record 0017, issue #902). Before it the nominal tt_025C_1v80 build was committed, and under the gating STA request that layout read setup -0.462 ns and hold -0.048 ns at ss_n40C_1v60. Both clock domains have a synthesized clock tree (clock_roots: 280 registers on clk_144, 43 on clk_utmi). The netlist changed (sha256:3ab117c8d0324934f17c363c03ff677248fdeb3497ec8e8657f8c9eb40e67952, was 221312c334a59586c270b539facb482c26e71516a0392a0d3f821752c3858f40): issue #999's framer qualifies the EOP by the duration of its SE0 on every clock cycle instead of at each recovered bit's strobe, which synthesizes to 61 more cells and 11 more flip-flops, so this is a new layout and not a re-pin. That change left the place-and-route request and the driver as they were. The six-corner run at 077ac39457bdd7632197aa49fa56091e81c721b7 on 2026-12-24 minted the records of this stream with klayout-tools==0.10.0, OpenROAD 26Q3-1510-g6cb3f2b704, open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7, seed 1 and one thread; the six corners ran in sequence in one invocation, the layout-of-record corner first, and the six records were minted in one pass, so they share one run id. That run, from per-corner scratch it created, committed the GDS, routed DEF, as-built Verilog and extracted SPICE netlist. The recorded generator then ran once more on 2026-12-25 for this attestation, at ff5d40703280 with the two declared inputs as that revision holds them (the same bytes the records' run read), from the driver's cleared per-corner scratch and under the same toolchain, seed and thread count: it exited 0 with every stage run and no gate finding, and reproduced the same four files byte for byte, with LVS matching (power match), DRC clean (0 violations, the pinned deck) and setup and hold closing at the record's margins (WNS 0.36276 ns, hold WNS 0.10277 ns). The regeneration hash covers the GDS and the two declared inputs. DRC used the coverage-pinned runner klayout-tools==0.5.0 in every run."
           },
           "regeneration": {
-            "generator": "PDK=sky130A python3 flow/run_physical_utmi_top.py --corners ss_n40C_1v60 --no-record",
-            "regenerated_hash": "sha256:c690dd4cbdf455b7d0aa72b65f12d13c2d10b1c6e22c6f2172eb549afa0e9f97",
+            "generator": "PDK=sky130A python3 flow/run_physical_utmi_top.py --corners ss_n40C_1v60 --no-record  # reads design/netlist/usb_utmi_top.v flow/request-par-usb_utmi_top.json",
+            "regenerated_hash": "sha256:3db99bcac58abd4280abadc1ba9f9e5c6506f50c08ac6d772171f363db4a964a",
             "executed_by_klt": false
           }
         }
@@ -2223,7 +2215,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:e33f733d4fc6d3bb11318fbf4f96437243a7efaaefbc43ad4f7d5afa79969048",
+        "content_hash": "sha256:466574fd565fd91ffb0a6d5a828b5a67e0dc1e003f62c52429219db054b712c1",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -2232,7 +2224,7 @@
             "path": "signoff/inventory/item-9-testbenches.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:e33f733d4fc6d3bb11318fbf4f96437243a7efaaefbc43ad4f7d5afa79969048",
+          "content_hash": "sha256:466574fd565fd91ffb0a6d5a828b5a67e0dc1e003f62c52429219db054b712c1",
           "input_verified": true,
           "summary": "T1 item 9: every cocotb suite in verification/ and every analog testbench under sim/*/testbench/ is committed, with its cold-start invocation and the pinned PDK revision. The audited artifact is signoff/inventory/item-9-testbenches.json; check.py additionally re-hashes every file it lists. This asserts the inventory is complete and current; it does not assert that any test passes or any spec row is met.",
           "source": "signoff/inventory/item-9-testbenches.json"
@@ -2254,7 +2246,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:e33f733d4fc6d3bb11318fbf4f96437243a7efaaefbc43ad4f7d5afa79969048",
+        "content_hash": "sha256:466574fd565fd91ffb0a6d5a828b5a67e0dc1e003f62c52429219db054b712c1",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -2263,7 +2255,7 @@
             "path": "signoff/inventory/item-9-testbenches.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:e33f733d4fc6d3bb11318fbf4f96437243a7efaaefbc43ad4f7d5afa79969048",
+          "content_hash": "sha256:466574fd565fd91ffb0a6d5a828b5a67e0dc1e003f62c52429219db054b712c1",
           "input_verified": true,
           "summary": "T1 item 9: every cocotb suite in verification/ and every analog testbench under sim/*/testbench/ is committed, with its cold-start invocation and the pinned PDK revision. The audited artifact is signoff/inventory/item-9-testbenches.json; check.py additionally re-hashes every file it lists. This asserts the inventory is complete and current; it does not assert that any test passes or any spec row is met.",
           "source": "signoff/inventory/item-9-testbenches.json"
