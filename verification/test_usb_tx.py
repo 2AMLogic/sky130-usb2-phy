@@ -8,9 +8,9 @@ against `verification/usbfs`'s reference model (`usbfs.packets`,
 `usbfs.scenarios`) -- never against a bespoke comparison helper written in
 this file, per issue #12's explicit instruction. Same "input to `klt
 functional-verification`, not a pytest module" convention as
-`test_usbfs_loopback.py` / `test_utmi_stub.py` -- pytest never collects
-this file (these coroutines take a cocotb-injected `dut` argument and only
-run inside a simulator process).
+`test_utmi_stub.py` -- pytest never collects this file (these coroutines
+take a cocotb-injected `dut` argument and only run inside a simulator
+process).
 
 Clock: 144 MHz (`1000/144` ns period, matching
 spec/decision-records/0001's oversampling-clock domain). The RTL's own
