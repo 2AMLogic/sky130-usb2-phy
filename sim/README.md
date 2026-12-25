@@ -459,12 +459,11 @@ Records: `diff-driver-pex/records/`, one history per bench (record ids end in
 so in its own Status, where it also names the upstream issue that owns the gap
 it met. Upstream owner of the gap the latest records met: klayout-tools#10135
 (earlier ones: klayout-tools#7028, kernel direction; klayout-tools#7029, graph
-terminal on a promoted pin; klayout-tools#9965). `attribution_walk.py`
-reproduces the legacy extractor's number from the GDS alone and attributes it
-per fragment. `run.py` calls the `klt` first on `PATH`, so a producer newer than
-the host tool is a throwaway install placed there (signoff/README.md "How to
-re-run the grading"); each record names its producer. Evidence in the fleet
-artifact store (`campaigns/`, no `corners/` committed).
+terminal on a promoted pin; klayout-tools#9965). `run.py` calls the `klt` first
+on `PATH`, so a producer newer than the host tool is a throwaway install placed
+there (signoff/README.md "How to re-run the grading"); each record names its
+producer. Evidence in the fleet artifact store (`campaigns/`, no `corners/`
+committed).
 
 ## se-receiver-dp-pex, se-receiver-dm-pex, dplus-pullup-pex
 
