@@ -200,13 +200,6 @@ ITEM2_RECORD_KIND = "physical"
 # malformed manifest / usage error.
 RAN_CLEAN = (0, 3)
 
-# The grading build identity, asserted two ways (see check 1 above). Keep in
-# sync with signoff/toolchain.json, the one place the `signoff` CI job reads
-# the grader version it installs from.
-GRADER_PACKAGE_VERSION = "0.10.0"
-GRADER_GIT_TAG = "v0.10.0"
-
-
 def fail(msg: str) -> None:
     print(f"FAIL {msg}", file=sys.stderr)
 
@@ -217,6 +210,30 @@ def sha256_file(path: Path) -> str:
         for chunk in iter(lambda: handle.read(1 << 20), b""):
             digest.update(chunk)
     return "sha256:" + digest.hexdigest()
+
+
+def pinned_grader() -> tuple[str, str]:
+    """The pinned grading build as (package version, release tag).
+
+    signoff/toolchain.json is the only record of it; the `signoff` CI job
+    installs from the same file. Raises OSError, ValueError, KeyError or
+    TypeError when the file does not state both.
+    """
+    klt = json.loads(TOOLCHAIN.read_text())["klt"]
+    pin = (klt["package_version"], klt["release"]["git_tag"])
+    if not all(isinstance(value, str) and value for value in pin):
+        raise ValueError(f"package_version and git_tag must be non-empty strings, got {pin!r}")
+    return pin
+
+
+def pinned_grader_version() -> str:
+    """The pinned version for the refresh hints. Where the pin is unreadable
+    the hint names the field to look at; the gate itself fails on that file
+    in ``grader_identity_problem``."""
+    try:
+        return pinned_grader()[0]
+    except (OSError, ValueError, KeyError, TypeError):
+        return "<klt.package_version in signoff/toolchain.json>"
 
 
 def grader_identity_problem() -> str | None:
@@ -232,18 +249,13 @@ def grader_identity_problem() -> str | None:
     if not TOOLCHAIN.is_file():
         return "signoff/toolchain.json is missing -- no grading-build pin recorded"
     try:
-        pinned = json.loads(TOOLCHAIN.read_text())["klt"]["package_version"]
-    except (OSError, ValueError, KeyError) as exc:
+        version, git_tag = pinned_grader()
+    except (OSError, ValueError, KeyError, TypeError) as exc:
         return f"{TOOLCHAIN.name}: unreadable grading pin ({exc})"
-    if pinned != GRADER_PACKAGE_VERSION:
-        return (
-            f"signoff/toolchain.json pins klt {pinned!r} but check.py pins "
-            f"{GRADER_PACKAGE_VERSION!r} -- these pins must move together"
-        )
     if shutil.which("klt") is None:
         return (
             "klt is not on PATH (the pinned grading build is the released "
-            f"wheel {GRADER_PACKAGE_VERSION}, git_tag {GRADER_GIT_TAG})"
+            f"wheel {version}, git_tag {git_tag})"
         )
     try:
         proc = subprocess.run(
@@ -266,7 +278,7 @@ def grader_identity_problem() -> str | None:
         identity.get("git_tag"),
         bool(identity.get("is_release")),
     )
-    want = (GRADER_PACKAGE_VERSION, GRADER_GIT_TAG, True)
+    want = (version, git_tag, True)
     if got != want:
         return (
             "the klt on PATH is not the pinned grading build.\n"
@@ -280,7 +292,7 @@ def grader_identity_problem() -> str | None:
             "is only comparable\n"
             "     when graded with the distribution it was committed from. "
             "Install the pin:\n"
-            f"       pip install klayout-tools=={GRADER_PACKAGE_VERSION}"
+            f"       pip install klayout-tools=={version}"
         )
     return None
 
@@ -291,10 +303,8 @@ def check_toolchain_pin() -> bool:
     if problem is not None:
         fail(problem)
         return False
-    print(
-        "ok   grader is the pinned released wheel "
-        f"(klt {GRADER_PACKAGE_VERSION}, {GRADER_GIT_TAG})"
-    )
+    version, git_tag = pinned_grader()
+    print(f"ok   grader is the pinned released wheel (klt {version}, {git_tag})")
     return True
 
 
@@ -622,7 +632,7 @@ def check_attested(
             ok = False
             continue
         refresh = (
-            f"     With klt {GRADER_PACKAGE_VERSION} on PATH, re-attest: klt signoff --attest 1 "
+            f"     With klt {pinned_grader_version()} on PATH, re-attest: klt signoff --attest 1 "
             f"--inventory {inventory_rel} -o {envelope_rel}"
         )
         bad = False
@@ -1093,7 +1103,7 @@ def check_item2_digital(
     wrote = wrote if wrote is not None else _physical_artifacts(records)
     inventory_rel, envelope_rel = ITEM2_DIGITAL
     refresh = (
-        f"     With klt {GRADER_PACKAGE_VERSION} on PATH, re-attest after re-running "
+        f"     With klt {pinned_grader_version()} on PATH, re-attest after re-running "
         f"the generator (signoff/README.md, \"Refresh the item 2 digital attestation\"):\n"
         f"       klt signoff --attest 2 --input {ITEM2_DIGITAL_STREAM} "
         f"--inventory {inventory_rel} --generator <command> "
@@ -1591,7 +1601,7 @@ def check_item7_digital(
     """
     root = root or REPO_ROOT
     refresh = (
-        f"     With klt {GRADER_PACKAGE_VERSION} on PATH after re-running "
+        f"     With klt {pinned_grader_version()} on PATH after re-running "
         "flow/postlayout_verify_utmi_top.py, cite the new record's "
         f"{ITEM7_ENVELOPE} under \"{ITEM7_DIGITAL_KEY}\" with content_hash set to "
         "its provenance.input.content_hash, then python3 signoff/check.py --regen"
@@ -2572,16 +2582,6 @@ def refresh_item6(manifest: dict) -> None:
     )
 
 
-def pinned_grader_version() -> str:
-    """The grader to install for a re-pin, read from the pin so the recipe
-    printed below survives every future re-pin instead of rotting on one
-    hardcoded version string."""
-    try:
-        return json.loads(TOOLCHAIN.read_text())["klt"]["package_version"]
-    except (OSError, ValueError, KeyError):
-        return GRADER_PACKAGE_VERSION
-
-
 def print_pins_refresh_recipe() -> None:
     """Print how to provision the pinned grader and re-pin.
 
@@ -2676,7 +2676,7 @@ def main(argv: list[str] | None = None) -> int:
         if shutil.which("klt") is None:
             fail(
                 "klt is not on PATH. Install the pinned grader:\n"
-                f"       pip install klayout-tools=={GRADER_PACKAGE_VERSION}\n"
+                f"       pip install klayout-tools=={pinned_grader_version()}\n"
                 "     (see signoff/toolchain.json for why this pin is what CI "
                 "also installs); or run the grader-free subset as "
                 "`python3 signoff/check.py --pins-only`"

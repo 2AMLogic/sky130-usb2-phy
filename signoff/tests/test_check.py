@@ -2866,8 +2866,8 @@ def _pinned_klt_on_path(check, monkeypatch, tmp_path_factory) -> None:
     _klt_stub(
         bindir,
         {
-            "package_version": check.GRADER_PACKAGE_VERSION,
-            "git_tag": check.GRADER_GIT_TAG,
+            "package_version": check.pinned_grader()[0],
+            "git_tag": check.pinned_grader()[1],
             "is_release": True,
         },
         bindir / "commands.log",
@@ -2901,7 +2901,7 @@ def test_a_rejected_grader_stops_the_gate_before_any_regen_or_grading(
     _klt_stub(
         bindir,
         {
-            "package_version": check.GRADER_PACKAGE_VERSION,
+            "package_version": check.pinned_grader()[0],
             "git_tag": None,
             "is_release": False,
         },
@@ -2946,14 +2946,14 @@ def _klt_identity(check, build: str) -> dict:
     comparison lets through and the gate rejects on build identity."""
     if build == "pinned-wheel":
         return {
-            "package_version": check.GRADER_PACKAGE_VERSION,
-            "git_tag": check.GRADER_GIT_TAG,
+            "package_version": check.pinned_grader()[0],
+            "git_tag": check.pinned_grader()[1],
             "is_release": True,
         }
     if build == "newer-dev-build":
         return {"package_version": "0.10.6.dev4+g9919349350d2", "git_tag": None, "is_release": False}
     assert build == "same-version-snapshot"
-    return {"package_version": check.GRADER_PACKAGE_VERSION, "git_tag": None, "is_release": False}
+    return {"package_version": check.pinned_grader()[0], "git_tag": None, "is_release": False}
 
 
 def _klt_with_identity(monkeypatch, tmp_path_factory, identity: dict) -> None:
@@ -3006,8 +3006,46 @@ def test_the_klt_marker_skips_exactly_the_builds_the_gate_rejects(
         return
     assert reason == " ".join(err.removeprefix("FAIL ").split())
     assert identity["package_version"] in reason
-    assert check.GRADER_PACKAGE_VERSION in reason
-    assert check.GRADER_GIT_TAG in reason
+    assert check.pinned_grader()[0] in reason
+    assert check.pinned_grader()[1] in reason
+
+
+def test_the_gate_holds_the_grader_to_the_tag_the_pin_file_records(
+    tree, monkeypatch, tmp_path_factory, capsys
+):
+    """The expected identity comes from signoff/toolchain.json alone: the
+    build the gate accepted is rejected once the file's release tag moves."""
+    check, root = tree
+    _klt_with_identity(monkeypatch, tmp_path_factory, _klt_identity(check, "pinned-wheel"))
+    assert check.check_toolchain_pin()
+
+    path = root / "signoff" / "toolchain.json"
+    document = json.loads(path.read_text())
+    document["klt"]["release"]["git_tag"] = "v9.9.9"
+    path.write_text(json.dumps(document))
+
+    assert not check.check_toolchain_pin()
+    assert "git_tag v9.9.9" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "klt",
+    [
+        {"package_version": "0.10.0"},
+        {"package_version": "0.10.0", "release": {"git_tag": None}},
+        {"package_version": "", "release": {"git_tag": "v0.10.0"}},
+        None,
+    ],
+    ids=["no-release", "null-tag", "empty-version", "null-klt"],
+)
+def test_an_incomplete_grading_pin_fails_the_gate(tree, capsys, klt):
+    """A pin file that does not state both the version and the tag is a
+    reported failure, never a traceback or a pin that matches anything."""
+    check, root = tree
+    (root / "signoff" / "toolchain.json").write_bytes(_pin_document(klt))
+
+    assert not check.check_toolchain_pin()
+    assert "toolchain.json: unreadable grading pin" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
@@ -3039,7 +3077,7 @@ def test_the_klt_marker_skips_rather_than_errors_on_an_unusable_klt(
     assert reason is not None and words in reason
     assert "\n" not in reason
     if answer is None:
-        assert check.GRADER_PACKAGE_VERSION in reason
+        assert check.pinned_grader()[0] in reason
     assert not check.check_toolchain_pin()
     assert reason == " ".join(capsys.readouterr().err.removeprefix("FAIL ").split())
 
@@ -5109,8 +5147,8 @@ def test_the_gate_names_each_projected_field_the_grader_moved(
     _klt_stub(
         bindir,
         {
-            "package_version": check.GRADER_PACKAGE_VERSION,
-            "git_tag": check.GRADER_GIT_TAG,
+            "package_version": check.pinned_grader()[0],
+            "git_tag": check.pinned_grader()[1],
             "is_release": True,
         },
         bindir / "commands.log",
@@ -5223,8 +5261,7 @@ def _pin_document(klt: object = {"package_version": "0.10.0"}) -> bytes:
 def test_the_signoff_job_installs_the_grader_its_pin_records(tmp_path):
     """Against the committed pin, the install step hands pip exactly one
     requirement: `klayout-tools==` plus `klt.package_version`, the
-    requirement the workflow used to spell as a literal of its own, and the
-    version signoff/check.py pins. No step of the job spells a
+    requirement the workflow used to spell as a literal of its own. No step of the job spells a
     `klayout-tools==<version>` literal, so the pin file is the job's only
     source of the grader version and a re-pin edits the workflow not at
     all."""
@@ -5236,7 +5273,6 @@ def test_the_signoff_job_installs_the_grader_its_pin_records(tmp_path):
     assert proc.returncode == 0, proc.stderr
     pin = json.loads((REAL_ROOT / PIN_FILE).read_text())["klt"]["package_version"]
     assert calls == [["-m", "pip", "install", f"klayout-tools=={pin}"]]
-    assert pin == _load_check().GRADER_PACKAGE_VERSION
     scripts = _signoff_run_scripts()
     assert scripts[INSTALL_STEP] is not None
     assert [

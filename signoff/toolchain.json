@@ -135,9 +135,7 @@
   ],
   "klt": {
     "package_version": "0.10.0",
-    "install": "pip install klayout-tools==0.10.0",
     "release": {
-      "package_version": "0.10.0",
       "git_tag": "v0.10.0",
       "is_release": true
     }
