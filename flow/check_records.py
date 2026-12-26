@@ -17,7 +17,9 @@ It additionally enforces four rules the convention needs in order to mean
 anything (each is reported under its own check name so a failure is never
 ambiguous about which rule it broke):
 
-  4. Freshness -- a recorded input hash must still match the file it names.
+  4. Freshness -- a recorded input hash must still match the file it names,
+     for every standing record of an experiment that can still be re-run
+     (`FROZEN_EXPERIMENTS`, whose drivers are retired, are exempt).
   5. The timing gate -- a negative WNS is never accepted as a pass, neither is
      OpenSTA's unconstrained sentinel, and `timing.waiver` must be null.
   6. DRC deck pinning -- a DRC record's deck content hash must equal the hash
@@ -1405,6 +1407,16 @@ def check_corner_matrix(
 # --------------------------------------------------------------------------
 # Rule 4 -- freshness
 # --------------------------------------------------------------------------
+# Experiments whose record-minting driver has been retired. `smoke-utmi_stub`
+# was minted by the stub driver that ended `flow/run_flow.py` until #1013; the
+# real UTMI top has its own drivers and records now. The records stay, unedited,
+# as evidence of what the toolchain reported, and nothing can mint a successor
+# for a corner, so rule 4 -- whose only remedy is a re-run -- is not asked of
+# them. Every other rule still is: they are held to their own shape, corner
+# matrix, timing gate, power verdict and DRC deck.
+FROZEN_EXPERIMENTS = frozenset({"smoke-utmi_stub"})
+
+
 def superseded_record_ids(metas: list[dict]) -> set[str]:
     """Every record id that some other record names in its `supersedes` field.
 
@@ -1442,7 +1454,8 @@ def check_freshness(
     so a record that cites what another rule read -- a flow document, a
     request template, the PDK pin file, an RTL source (issues #714, #761,
     #781 and #829) -- is compared with the bytes that rule judged. A
-    superseded record is not hashed at all.
+    superseded record is not hashed at all; neither is a record of an
+    experiment in `FROZEN_EXPERIMENTS`, which `lint_experiment` never sends here.
     """
     if record_is_superseded(meta, superseded):
         return
@@ -3893,6 +3906,9 @@ def lint_experiment(
     comparison already read (issue #726), the records, the PDK pin file, the
     request templates, the RTL sources and each record's own inputs and
     artifacts -- is read through `reads`.
+
+    Rule 4 is skipped whole for an experiment in `FROZEN_EXPERIMENTS`; every
+    other rule still runs on each of its records.
     """
     records_dir = flow_dir / experiment / "records"
     if not records_dir.is_dir():
@@ -3939,7 +3955,8 @@ def lint_experiment(
         check_required_fields(meta, path, findings)
         check_provenance_paths(meta, path, findings)
         check_corner_matrix(meta, path, committed, findings)
-        check_freshness(meta, path, findings, superseded, reads=reads)
+        if experiment not in FROZEN_EXPERIMENTS:
+            check_freshness(meta, path, findings, superseded, reads=reads)
         check_timing_gate(meta, path, findings)
         check_power_connectivity(meta, path, findings, superseded)
         check_drc_deck(meta, path, coverage, findings)

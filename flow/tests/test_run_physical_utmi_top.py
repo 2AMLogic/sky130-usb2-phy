@@ -627,6 +627,34 @@ def test_supply_to_signal_pairings_are_read_from_the_envelope():
     assert rp.supply_to_signal_pairings({"net_correspondence": []}) == []
 
 
+def test_the_rendered_power_section_discloses_the_correspondence_artifact():
+    """`render_record()` must disclose the artifact in the power section.
+
+    The power verdict is only trustworthy to a reader who knows not to read
+    `net_correspondence` as a power statement, so every record that carries a
+    `power_connectivity` verdict must say so in the same breath. Pinned on the
+    live renderer over the standing physical records. The stub's renderer went
+    with its driver (#1013); its standing records are checked as committed
+    text in `test_check_records.py`.
+    """
+    metas = {p: rp.read_record_meta(p) for p in sorted(rp.RECORDS_DIR.glob("*.md"))}
+    physical = {p: m for p, m in metas.items() if m.get("record_kind") == rp.RECORD_KIND_PHYSICAL}
+    superseded = check_records.superseded_record_ids(list(physical.values()))
+    disclosed = 0
+    for path, meta in physical.items():
+        if path.stem in superseded:
+            continue
+        assert "power_connectivity" in meta["stages"]["lvs"], path.name
+        after_power = rp.render_record(meta).partition("### Power/ground connectivity")[2]
+        power, section_end, _ = after_power.partition("\n## ")
+        assert section_end, path.name
+        pairing = power.partition("### Supply-to-signal correspondence artifact (#66, #69)")
+        assert pairing[1], path.name
+        assert "reference" in pairing[2], path.name
+        disclosed += 1
+    assert disclosed, "no standing physical record carries a power_connectivity verdict"
+
+
 def test_erc_gates(tmp_path):
     ok = {"status": "violations", "erc_status": "clean", "erc_finding_count": 0,
           "nets": [{"name": "VPWR", "matched_islands": 1}, {"name": "VGND", "matched_islands": 1}],

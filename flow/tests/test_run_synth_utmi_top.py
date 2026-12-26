@@ -198,6 +198,23 @@ def test_synth_once_refuses_an_external_netlist_without_a_toplevel(tmp_path, mon
     assert "`synthesize.hdl_toplevel`" in str(raised.value)
 
 
+def test_an_external_object_that_still_carries_a_path_is_not_rebuilt(tmp_path, monkeypatch):
+    """Only the pathless, redacted shape is located from `run_id`; klt documents no other.
+
+    An `external` object that names a path is neither chained nor rebuilt from
+    the run directory -- the netlist is there, in the run the `run_id` names,
+    and is still not taken. Moved here from the stub driver's tests when that
+    driver was retired (#1013): the redacted-path handling is this driver's.
+    """
+    response = external_envelope()
+    response["netlist_path"] = {"path": "/elsewhere/x_synth.v", "scope": "external"}
+    record_run_klt_writing(monkeypatch, response, {f"{RUN_DIR}/{rs.TOP}_synth.v": "module x; endmodule\n"})
+    with pytest.raises(run_flow.StageError) as raised:
+        rs.synth_once("run-a", {})
+    assert "cannot resolve" in str(raised.value)
+    assert located(tmp_path).is_file()
+
+
 def test_record_sources_and_request_sources_name_the_same_files():
     request = run_flow.resolve_synth(rs.SYNTH_REQUEST)
     repo_sources = [

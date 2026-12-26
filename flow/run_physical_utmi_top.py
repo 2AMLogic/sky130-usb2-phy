@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Drive stages 2-6 (PAR, STA, extract, LVS, DRC) for the real UTMI top, per corner.
 
-Sibling of `flow/run_synth_utmi_top.py` (stage 1) and `run_flow.py` (the
-`smoke-utmi_stub` driver, left untouched). This script substitutes the corner
+Sibling of `flow/run_synth_utmi_top.py` (stage 1); shared helpers come from
+the `flow/run_flow.py` library. This script substitutes the corner
 into committed requests, chains one stage's resolved output path into the next
 stage's input, keeps every resolved request and raw `klt` envelope, applies
 gates, and -- unless `--no-record` is passed -- mints one append-only
