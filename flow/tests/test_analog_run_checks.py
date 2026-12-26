@@ -41,6 +41,25 @@ LEAVES = (
 
 _META_RE = re.compile(r"<!-- record-meta\n(.*?)\n-->", re.DOTALL)
 
+ERC_STAGE_KEYS = [
+    "status",
+    "erc_status",
+    "erc_finding_count",
+    "spec_sha256",
+    "deck",
+    "supply_islands",
+    "ties_checked",
+    "ties_skipped",
+    "ties_checked_by_well_assertion",
+    "supply_short_checked",
+    "supply_short_inapplicable",
+    "checked_by_assertion",
+    "layers_in_stream_without_declaration",
+    "substrate_bodies",
+    "isolation_layers",
+    "status_note",
+]
+
 
 def _load_leaf_module(leaf: str):
     path = ANALOG_DIR / leaf / "run_checks.py"
@@ -352,6 +371,8 @@ def test_all_leaves_match_committed_record_metadata_and_native_lvs_request(
         new_meta["stages"]["erc"]["isolation_layers"]
         == committed_meta["stages"]["erc"]["isolation_layers"]
     )
+    assert new_meta["stages"]["erc"] == committed_meta["stages"]["erc"]
+    assert list(new_meta["stages"]["erc"]) == list(committed_meta["stages"]["erc"]) == ERC_STAGE_KEYS
 
     findings = check_records.Findings()
     check_records.check_analog_layout(new_meta, records[0], findings, reads=check_records.FileReads())
@@ -455,6 +476,113 @@ def test_writer_records_the_shared_projection_with_the_leaf_s_own_supplies(
     assert cfg.supply_nets == ("VPU", "VSS")
     assert calls == [(reports["lvs_curated"], ("VPU", "VSS"))]
     assert meta["stages"]["lvs_curated"]["supply_net_correspondence"] == projected
+
+
+def test_writer_records_the_shared_erc_projection_of_its_in_memory_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """`build_meta` takes the eleven ERC fields from the report object its
+    checks read, through the one projection the lint re-applies to the frozen
+    copy (issue #1053), and the stage keeps its keys where they were."""
+    _scratch_root, fake_pdk, _, cfg, frozen_reports = _prepare_scratch_leaf(
+        tmp_path, "dplus_pullup", monkeypatch
+    )
+    reports = {stage: json.loads(text) for stage, text in frozen_reports.items()}
+    projected = record_projections.analog_erc_fields(reports["erc"])
+    calls: list[dict] = []
+
+    def spy(report: dict):
+        calls.append(report)
+        return dict(projected)
+
+    monkeypatch.setattr(run_checks_common, "analog_erc_fields", spy)
+    meta = run_checks_common.build_meta(
+        cfg,
+        reports,
+        str(fake_pdk),
+        "20261213-000000-338f1e9-dplus_pullup",
+        None,
+        native_lvs=run_checks_common.load_native_lvs_request(cfg),
+    )
+
+    assert len(calls) == 1 and calls[0] is reports["erc"]
+    erc = meta["stages"]["erc"]
+    assert {key: erc[key] for key in projected} == projected
+    assert list(erc) == ERC_STAGE_KEYS
+    assert erc["status"] == reports["erc"]["status"]
+    assert (
+        erc["ties_checked_by_well_assertion"]
+        == reports["erc"]["erc_coverage"]["checked_by_well_assertion"]
+    )
+    assert (
+        erc["layers_in_stream_without_declaration"]
+        == reports["erc"]["erc_coverage"]["layers_in_stream_without_declaration"]
+    )
+
+
+SKIPPED_TIE = {"id": "erc.missing_tie:[\"psub_vss\"]", "reason": "degenerate_tap_declaration", "count": 1}
+SKIPPED_OTHER = {"id": "erc.floating_gate:[\"gate7\"]", "reason": "missing_tie_in_related_check", "count": 1}
+
+
+def _run_leaf_with_skipped_erc_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, leaf: str, skipped: list[dict]
+) -> tuple[Path, int, list[Path]]:
+    """Run one leaf's `--record` against its frozen reports, with `skipped` as
+    the ERC coverage's `skipped` rows: the scratch root, exit code and records."""
+    scratch_root, _, leaf_mod, cfg, frozen_reports = _prepare_scratch_leaf(
+        tmp_path, leaf, monkeypatch
+    )
+    erc = json.loads(frozen_reports["erc"])
+    erc["erc_coverage"]["skipped"] = skipped
+    _install_mock_subprocesses(monkeypatch, frozen_reports, {"erc": json.dumps(erc)})
+    monkeypatch.setattr(sys, "argv", [str(cfg.here / "run_checks.py"), "--record"])
+
+    rc = leaf_mod.main(cfg)
+
+    records = sorted((scratch_root / "flow" / cfg.experiment / "records").glob("2*.md"))
+    return scratch_root, rc, records
+
+
+@pytest.mark.parametrize("leaf", LEAVES)
+def test_unrelated_skipped_row_is_no_skipped_tie_for_the_run_the_record_or_the_lint(
+    leaf: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A skipped row is a skipped tie by its rule id alone (issue #1053). A row
+    of another rule whose reason mentions a tie passes the runner's gate, is
+    recorded as no skipped tie, and lints clean against the frozen copy that
+    carries it -- where the lint's search for the word counted it as a tie."""
+    scratch_root, rc, records = _run_leaf_with_skipped_erc_rows(
+        tmp_path, monkeypatch, leaf, [SKIPPED_OTHER]
+    )
+
+    assert rc == 0
+    (record_md,) = records
+    meta = _extract_meta(record_md)
+    assert meta["stages"]["erc"]["ties_skipped"] == []
+    frozen = (
+        scratch_root / "flow" / f"analog-layout-{leaf}" / "artifacts" / record_md.stem
+        / run_checks_common.REPORTS["erc"]
+    )
+    assert json.loads(frozen.read_text(encoding="utf-8"))["erc_coverage"]["skipped"] == [SKIPPED_OTHER]
+
+    findings = check_records.Findings()
+    check_records.check_analog_layout(meta, record_md, findings, reads=check_records.FileReads())
+    assert not findings.items, findings.items
+
+
+@pytest.mark.parametrize("leaf", LEAVES)
+def test_skipped_tie_refuses_the_run_and_mints_no_record(
+    leaf: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+):
+    """A real skipped tie among unrelated skipped rows still fails the run
+    before any record is minted, naming the tie alone."""
+    _scratch_root, rc, records = _run_leaf_with_skipped_erc_rows(
+        tmp_path, monkeypatch, leaf, [SKIPPED_OTHER, SKIPPED_TIE]
+    )
+
+    assert rc == 1
+    assert records == []
+    assert f"ERC skipped tie check(s): {[SKIPPED_TIE]}" in capsys.readouterr().out
 
 
 def test_live_isolation_layer_measurements_match_committed_records():

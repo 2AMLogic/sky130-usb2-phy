@@ -51,7 +51,7 @@ FLOW_DIR = REPO_ROOT / "flow"
 sys.path.insert(0, str(FLOW_DIR))
 
 import run_flow  # noqa: E402  (resolve_pdk_root, git_revision, rebuild_manifest)
-from record_projections import supply_net_correspondence  # noqa: E402
+from record_projections import analog_erc_fields, supply_net_correspondence  # noqa: E402
 
 RECORD_SCHEMA = "usb2phy.flow.record/1"
 RECORD_KIND = "analog-layout"
@@ -425,8 +425,7 @@ def build_meta(
     lvs_runset = lvs["provenance"]["runset"]
     native_deck = Path(pdk_root) / "sky130A" / NATIVE_DECK
     erc_cov = erc["erc_coverage"]
-    erc_prov = erc["provenance"]
-    erc_deck = erc_prov.get("deck")
+    erc_fields = analog_erc_fields(erc)
     lvs_cur = reports["lvs_curated"]
     pin_path = "sim/pdk-pins.json"
     pin_bytes = (REPO_ROOT / pin_path).read_bytes()
@@ -531,25 +530,19 @@ def build_meta(
             },
             "erc": {
                 "status": erc["status"],
-                "erc_status": erc["erc_status"],
-                "erc_finding_count": erc["erc_finding_count"],
-                "spec_sha256": erc_prov["spec"]["content_hash"],
-                "deck": (
-                    {"name": erc_deck["name"], "content_hash": erc_deck["content_hash"]}
-                    if isinstance(erc_deck, dict)
-                    else None
-                ),
-                "supply_islands": {n["name"]: n["matched_islands"] for n in erc["nets"]},
-                "ties_checked": [c for c in erc_cov["checked"] if c.startswith("erc.missing_tie")],
-                "ties_skipped": [s for s in erc_cov["skipped"] if s["id"].startswith("erc.missing_tie")],
+                "erc_status": erc_fields["erc_status"],
+                "erc_finding_count": erc_fields["erc_finding_count"],
+                "spec_sha256": erc_fields["spec_sha256"],
+                "deck": erc_fields["deck"],
+                "supply_islands": erc_fields["supply_islands"],
+                "ties_checked": erc_fields["ties_checked"],
+                "ties_skipped": erc_fields["ties_skipped"],
                 "ties_checked_by_well_assertion": erc_cov["checked_by_well_assertion"],
-                "supply_short_checked": [c for c in erc_cov["checked"] if c.startswith("erc.supply_short")],
-                "supply_short_inapplicable": [
-                    i for i in erc_cov["inapplicable"] if str(i.get("id", "")).startswith("erc.supply_short")
-                ],
-                "checked_by_assertion": erc_cov.get("checked_by_assertion", []),
+                "supply_short_checked": erc_fields["supply_short_checked"],
+                "supply_short_inapplicable": erc_fields["supply_short_inapplicable"],
+                "checked_by_assertion": erc_fields["checked_by_assertion"],
                 "layers_in_stream_without_declaration": erc_cov.get("layers_in_stream_without_declaration", []),
-                "substrate_bodies": erc_prov.get("substrate_bodies", []),
+                "substrate_bodies": erc_fields["substrate_bodies"],
                 "isolation_layers": measure_isolation_layers(
                     REPO_ROOT / cfg.gds, cfg.block, REPO_ROOT / cfg.erc_spec
                 ),

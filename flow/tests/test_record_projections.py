@@ -1,11 +1,15 @@
 """Tests for `flow/record_projections.py`.
 
 The analog record writer (`layout/analog/run_checks_common.py`) and the lint
-(`flow/check_records.py`) take a record's curated LVS supply-net
-correspondence from the one projection in that module (issue #748): the writer
-from the run's report and the leaf's configured supply pair, the lint from the
-frozen report and the record's own ERC supply names. A fixed report pins what
-the projection keeps, how it coerces `pin` and how it orders the rows.
+(`flow/check_records.py`) take two parts of a record from the projections in
+that module, each from its own input: the writer from the run's report, the
+lint from the frozen report it digest-checked. The curated LVS supply-net
+correspondence is `supply_net_correspondence` (issue #748), read with the
+leaf's configured supply pair or the record's own ERC supply names. The eleven
+`stages.erc` fields of an analog layout record are `analog_erc_fields`
+(issue #1053), where a skipped row is a skipped tie by its rule id alone.
+Fixed reports pin what each projection keeps, how it coerces a value and how
+it orders the rows.
 
 Pure standard library plus pytest. No `klt`, no PDK, no network.
 """
@@ -53,6 +57,70 @@ PROJECTED = [
     {"layout": "VSS", "reference": "VSS", "pin": True},
 ]
 
+SKIPPED_TIE = {"id": "erc.missing_tie:[\"psub_vss\"]", "reason": "degenerate_tap_declaration", "count": 1}
+SKIPPED_OTHER = {"id": "erc.floating_gate:[\"gate7\"]", "reason": "missing_tie_in_related_check", "count": 1}
+PINNED_DECK = {
+    "name": "sky130",
+    "content_hash": "sha256:325e3e3961a67f0ea98be5aa5157fff686d63cad5943c2c18bcc8ac5d0f2f1fc",
+}
+
+FROZEN_ERC_REPORT = {
+    "status": "clean_partial",
+    "erc_status": "clean",
+    "erc_finding_count": 0,
+    "nets": [
+        {"name": "VDD", "matched_islands": 1, "expected_islands": 1},
+        {"name": "VSS", "matched_islands": 1, "expected_islands": 1},
+    ],
+    "erc_coverage": {
+        "checked": [
+            "erc.floating_gate:[\"gate0\"]",
+            "erc.missing_tie:[\"nwell_vdd\"]",
+            "erc.net_connectivity:[\"VDD\"]",
+            "erc.supply_short",
+            "erc.supply_short.substrate",
+        ],
+        "skipped": [SKIPPED_OTHER, SKIPPED_TIE],
+        "inapplicable": [{"id": "erc.net_connectivity:[\"VBIAS\"]", "reason": "no_such_net"}],
+        "checked_by_assertion": ["erc.supply_short.substrate"],
+        "checked_by_well_assertion": [],
+        "layers_in_stream_without_declaration": ["67/44"],
+    },
+    "provenance": {
+        "deck": {**PINNED_DECK, "released": True},
+        "spec": {"path": "erc-supply-spec.json", "content_hash": "sha256:" + "5e" * 32},
+        "substrate_bodies": [{"kind": "substrate", "id": "vsubs", "ties": ["psub_vss"]}],
+    },
+}
+
+ERC_FIELDS = [
+    "erc_status",
+    "erc_finding_count",
+    "spec_sha256",
+    "deck",
+    "supply_islands",
+    "ties_checked",
+    "ties_skipped",
+    "supply_short_checked",
+    "supply_short_inapplicable",
+    "checked_by_assertion",
+    "substrate_bodies",
+]
+
+ERC_PROJECTED = {
+    "erc_status": "clean",
+    "erc_finding_count": 0,
+    "spec_sha256": "sha256:" + "5e" * 32,
+    "deck": PINNED_DECK,
+    "supply_islands": {"VDD": 1, "VSS": 1},
+    "ties_checked": ["erc.missing_tie:[\"nwell_vdd\"]"],
+    "ties_skipped": [SKIPPED_TIE],
+    "supply_short_checked": ["erc.supply_short", "erc.supply_short.substrate"],
+    "supply_short_inapplicable": [],
+    "checked_by_assertion": ["erc.supply_short.substrate"],
+    "substrate_bodies": [{"kind": "substrate", "id": "vsubs", "ties": ["psub_vss"]}],
+}
+
 
 def test_supply_rows_are_projected_from_a_fixed_report():
     """A row is kept when either side names a supply exactly, as `layout`,
@@ -95,6 +163,104 @@ def test_a_supply_absent_from_the_report_projects_the_rows_there_are():
     assert rows == [{"layout": "VSS", "reference": "VSS", "pin": True}]
 
 
+def test_erc_fields_are_projected_from_a_fixed_report():
+    """The eleven fields, keyed in the order the lint compares them.
+
+    A rule's work is selected by the prefix of its id, and a `skipped` row is
+    a skipped tie when its `id` says so, whatever its `reason` says:
+    `SKIPPED_OTHER`'s reason names a tie, and it is not one (issue #1053). The
+    deck keeps its two identity fields only, each island its count, the
+    `inapplicable` row of another rule is nobody's, and the report is left as
+    it was.
+    """
+    report = copy.deepcopy(FROZEN_ERC_REPORT)
+
+    fields = record_projections.analog_erc_fields(report)
+
+    assert fields == ERC_PROJECTED
+    assert list(fields) == ERC_FIELDS
+    assert report == FROZEN_ERC_REPORT
+
+
+@pytest.mark.parametrize(
+    "deck",
+    [None, "sky130", {"name": "sky130"}],
+    ids=["none", "not-a-dict", "no-hash"],
+)
+def test_erc_fields_record_a_deck_by_its_identity_or_none(deck):
+    report = copy.deepcopy(FROZEN_ERC_REPORT)
+    report["provenance"]["deck"] = deck
+
+    assert record_projections.analog_erc_fields(report)["deck"] == (
+        {"name": "sky130", "content_hash": None} if deck == {"name": "sky130"} else None
+    )
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        {},
+        {"erc_status": None, "erc_finding_count": None, "nets": None, "erc_coverage": None, "provenance": None},
+    ],
+    ids=["empty", "null-sections"],
+)
+def test_a_report_without_coverage_or_provenance_projects_empty_fields(report):
+    """A missing or null section reads as empty, as the lint has always read
+    a malformed frozen report: the gap is reported against the record, not
+    raised."""
+    fields = record_projections.analog_erc_fields(report)
+
+    assert list(fields) == ERC_FIELDS
+    assert fields == {
+        "erc_status": None,
+        "erc_finding_count": None,
+        "spec_sha256": None,
+        "deck": None,
+        "supply_islands": {},
+        "ties_checked": [],
+        "ties_skipped": [],
+        "supply_short_checked": [],
+        "supply_short_inapplicable": [],
+        "checked_by_assertion": [],
+        "substrate_bodies": [],
+    }
+
+
+def test_runner_rejects_the_skipped_tie_and_passes_an_unrelated_skipped_row():
+    """The runner's gate and the record's `ties_skipped` read a skipped row the
+    same way. With both rows the run is refused, naming the tie alone; with
+    only the unrelated row it passes and records no skipped tie."""
+    findings = run_checks_common.erc_findings(FROZEN_ERC_REPORT, ("VDD", "VSS"))
+    assert findings == [f"ERC skipped tie check(s): {[SKIPPED_TIE]}"]
+
+    report = copy.deepcopy(FROZEN_ERC_REPORT)
+    report["erc_coverage"]["skipped"] = [SKIPPED_OTHER]
+    assert run_checks_common.erc_findings(report, ("VDD", "VSS")) == []
+    assert record_projections.analog_erc_fields(report)["ties_skipped"] == []
+
+
+def test_erc_fields_keep_a_supply_short_row_inapplicable_by_its_id():
+    """An `erc.supply_short` row made inapplicable is the record's to carry.
+    The runner refuses such a report, so the fixed report above has none."""
+    report = copy.deepcopy(FROZEN_ERC_REPORT)
+    row = {
+        "id": "erc.supply_short.vdd",
+        "reason": "substrate_isolation_undecidable",
+        "missing": ["--deck naming the PDK family"],
+    }
+    report["erc_coverage"]["inapplicable"].append(row)
+    report["erc_coverage"]["skipped"] = []
+
+    fields = record_projections.analog_erc_fields(report)
+
+    assert fields["supply_short_inapplicable"] == [row]
+    assert run_checks_common.erc_findings(report, ("VDD", "VSS")) == [
+        f"ERC supply_short inapplicable: {[row]}"
+    ]
+
+
 def test_writer_and_linter_bind_the_one_projection():
     assert run_checks_common.supply_net_correspondence is record_projections.supply_net_correspondence
     assert check_records.supply_net_correspondence is record_projections.supply_net_correspondence
+    assert run_checks_common.analog_erc_fields is record_projections.analog_erc_fields
+    assert check_records.analog_erc_fields is record_projections.analog_erc_fields

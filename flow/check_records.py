@@ -75,7 +75,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 FLOW_DIR = REPO_ROOT / "flow"
 
 sys.path.insert(0, str(FLOW_DIR))
-from record_projections import supply_net_correspondence  # noqa: E402  (path set above on purpose)
+from record_projections import analog_erc_fields, supply_net_correspondence  # noqa: E402  (path set above on purpose)
 
 # The append-only base-ref rule has one implementation for every evidence tree
 # in this repo (issue #276); `sim/harness/` is where this repo keeps the shared
@@ -2287,19 +2287,9 @@ def _check_analog_erc_substrate_isolation(
     if report is None:
         findings.add(tag, f"{name}: erc-supply-report.json is not a readable cited artifact")
         return
-    cov = report.get("erc_coverage") or {}
-    prov = report.get("provenance") or {}
-    rep_deck = prov.get("deck")
-    rep_deck_summary = (
-        {"name": rep_deck.get("name"), "content_hash": rep_deck.get("content_hash")}
-        if isinstance(rep_deck, dict)
-        else None
-    )
-    ties_checked, ties_skipped, rep_short_checked = _erc_lists(report)
-    rep_short_inapp = [
-        i for i in (cov.get("inapplicable") or [])
-        if isinstance(i, dict) and str(i.get("id", "")).startswith("erc.supply_short")
-    ]
+    expected = analog_erc_fields(report)
+    rep_short_checked = expected["supply_short_checked"]
+    rep_short_inapp = expected["supply_short_inapplicable"]
     if "erc.supply_short.substrate" not in rep_short_checked or rep_short_inapp:
         findings.add(
             tag,
@@ -2312,19 +2302,6 @@ def _check_analog_erc_substrate_isolation(
             f"{name}: frozen erc-supply-report.json is not clean "
             f"(erc_status={report.get('erc_status')!r}, findings={report.get('erc_finding_count')!r})",
         )
-    expected = {
-        "erc_status": report.get("erc_status"),
-        "erc_finding_count": report.get("erc_finding_count"),
-        "spec_sha256": (prov.get("spec") or {}).get("content_hash"),
-        "deck": rep_deck_summary,
-        "supply_islands": {n.get("name"): n.get("matched_islands") for n in (report.get("nets") or [])},
-        "ties_checked": ties_checked,
-        "ties_skipped": ties_skipped,
-        "supply_short_checked": rep_short_checked,
-        "supply_short_inapplicable": rep_short_inapp,
-        "checked_by_assertion": cov.get("checked_by_assertion") or [],
-        "substrate_bodies": prov.get("substrate_bodies") or [],
-    }
     for key, value in expected.items():
         if erc.get(key) != value:
             findings.add(
