@@ -10,8 +10,9 @@ yield-samples`, grades the pair with `klt yield`, and mints an append-only recor
 the manifest under `manifests/artifacts/` and the record are committed. Records minted before the
 store existed keep their `campaigns/<record-id>/` directories and are linted as before.
 
-`grade` and the file/hash conventions are shared with `mismatch_lint`, so the runner and the
-toolchain-free lint apply one rule.
+`grade`, the control-deck transformation (`apply_control_replacements`) and the file/hash
+conventions are shared with `mismatch_lint`, so the runner and the toolchain-free lint apply one
+rule.
 """
 
 from __future__ import annotations
@@ -34,6 +35,18 @@ LIB = "libs.tech/ngspice/sky130.lib.spice"
 
 class MismatchError(RuntimeError):
     pass
+
+
+class ControlReplacementError(MismatchError):
+    """A control replacement that does not match the deck exactly once when its turn comes.
+
+    `find` is that replacement's text and `count` how many times it matched.
+    """
+
+    def __init__(self, rcv_id: str, find: str, count: int):
+        super().__init__(f"{rcv_id}: control replacement {find!r} matches {count} times, expected exactly once")
+        self.find = find
+        self.count = count
 
 
 def load_spec_with_bytes(exp_dir: Path) -> tuple[dict, bytes]:
@@ -93,12 +106,22 @@ def build_body(exp_dir: Path, rcv: dict, control: bool,
         nominals[source] = text
     text = nominals[source]
     if control:
-        for rep in rcv["control"]["replace"]:
-            if text.count(rep["find"]) != 1:
-                raise MismatchError(f"{rcv['id']}: control replacement {rep['find']!r} matches "
-                                    f"{text.count(rep['find'])} times, expected exactly once")
-            text = text.replace(rep["find"], rep["with"])
+        text = apply_control_replacements(rcv, text)
     return text.encode()
+
+
+def apply_control_replacements(rcv: dict, text: str) -> str:
+    """The negative-control deck: `text` with the receiver's control replacements applied in order.
+
+    Each replacement must match the deck as the ones before it left it exactly once; zero or
+    several matches raise `ControlReplacementError`, naming the receiver and the replacement.
+    """
+    for rep in rcv["control"]["replace"]:
+        count = text.count(rep["find"])
+        if count != 1:
+            raise ControlReplacementError(rcv["id"], rep["find"], count)
+        text = text.replace(rep["find"], rep["with"])
+    return text
 
 
 def campaign_stem(rcv_id: str, corner_id: str, kind: str) -> str:
