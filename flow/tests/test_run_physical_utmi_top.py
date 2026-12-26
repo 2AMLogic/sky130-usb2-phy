@@ -690,6 +690,13 @@ def test_erc_argv_omits_the_antenna_tables():
     ]
 
 
+def test_run_erc_defaults_to_the_standing_release():
+    commands = []
+    report = {"status": "clean_partial"}
+    assert rp.run_erc({}, fake_runner({"erc": report}, klt_cmds=commands)) == report
+    assert commands == [["uvx", "--from", "klayout-tools==0.10.12", "klt"]]
+
+
 # --------------------------------------------------------------------------
 # ERC needs the committed spec and GDS
 # --------------------------------------------------------------------------
@@ -1043,6 +1050,31 @@ def test_record_cites_the_gds_the_erc_read_however_the_build_gds_moves_after(tmp
         "usb_utmi_top.gds"]
 
 
+@pytest.mark.parametrize("existing_layout", [False, True], ids=["first-run", "existing-layout"])
+def test_failed_erc_preserves_published_layout(tmp_path, monkeypatch, capsys, existing_layout):
+    def fail_erc(env, klt_cmd):
+        assert gds.read_text() == "mocked a.gds\n"
+        raise run_flow.StageError("ERC runner failed")
+
+    sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), fail_erc)
+    write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST)})
+    gds = rp.LAYOUT_DIR / "usb_utmi_top.gds"
+    if existing_layout:
+        gds.write_text("previous layout\n")
+        rp.ERC_REPORT.write_text("previous ERC report\n")
+
+    assert rp.main(PUBLISH) == 2
+    assert "ERC runner failed" in capsys.readouterr().err
+    assert list(rp.RECORDS_DIR.iterdir()) == [rp.RECORDS_DIR / f"{SYNTHESIS_RECORD}.md"]
+    assert not rp.ARTIFACTS_DIR.exists()
+    if existing_layout:
+        assert set(rp.LAYOUT_DIR.iterdir()) == {gds, rp.ERC_REPORT}
+        assert gds.read_text() == "previous layout\n"
+        assert rp.ERC_REPORT.read_text() == "previous ERC report\n"
+    else:
+        assert not list(rp.LAYOUT_DIR.iterdir())
+
+
 def refuse_stale_erc(env):
     pytest.fail("ERC read a layout file no summary named")
 
@@ -1225,13 +1257,15 @@ def test_invalid_drc_invocation_in_later_corner_stops_publication(tmp_path, monk
 # --------------------------------------------------------------------------
 # The ERC read's klt is --erc-klt-from's, and the read's alone (issue #954)
 # --------------------------------------------------------------------------
-@pytest.mark.parametrize("requirement", [None, "klayout-tools==0.10.12"], ids=["path", "pinned"])
-def test_erc_klt_from_reaches_the_erc_read_alone(tmp_path, monkeypatch, requirement):
-    """`--erc-klt-from REQ` runs the ERC read through `uvx --from REQ klt`.
-
-    Every other stage keeps its command: DRC its pinned release, the rest the
-    `klt` on PATH. Without the option the read uses that `klt` too.
-    """
+@pytest.mark.parametrize(
+    "options,requirement",
+    [
+        pytest.param([], "klayout-tools==0.10.12", id="default"),
+        pytest.param(["--erc-klt-from", "klayout-tools==0.10.11"], "klayout-tools==0.10.11", id="override"),
+    ],
+)
+def test_erc_klt_from_reaches_the_erc_read_alone(tmp_path, monkeypatch, capsys, options, requirement):
+    """ERC and DRC use independent releases while the layout stages use PATH."""
     erc_cmds: list = []
 
     def erc(env, klt_cmd=None):
@@ -1241,11 +1275,13 @@ def test_erc_klt_from_reaches_the_erc_read_alone(tmp_path, monkeypatch, requirem
     stage_cmds: list = []
     sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path), klt_cmds=stage_cmds), erc)
     write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST)})
-    args = PUBLISH + (["--erc-klt-from", requirement] if requirement else [])
-    assert rp.main(args) == 0
-    assert erc_cmds == [["uvx", "--from", requirement, "klt"] if requirement else None]
+    assert rp.main(PUBLISH + options) == 0
+    assert erc_cmds == [["uvx", "--from", requirement, "klt"]]
     assert stage_cmds.count(None) == len(stage_cmds) - 1  # every stage but DRC
     assert stage_cmds[-1] == ["uvx", "--from", "klayout-tools==0.5.0", "klt"]
+
+    assert rp.main(PUBLISH + options + ["--dry-run"]) == 0
+    assert f"uvx --from {requirement} klt {' '.join(rp.ERC_ARGV)}" in capsys.readouterr().out
 
 
 def _reload_meta(tmp_path, corner="tt_025C_1v80"):

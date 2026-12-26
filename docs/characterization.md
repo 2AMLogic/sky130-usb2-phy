@@ -384,10 +384,10 @@ re-minted after it:
 
 | Experiment | Superseded | New | Scope |
 |---|---|---|---|
-| `utmi-top` physical (`ss_n40C_1v60` alone) | `20261226-044522-4d9a248-ss_n40C_1v60` | `20261226-174539-3aefd84-ss_n40C_1v60` | P&R, STA, extract, LVS and DRC under the pinned klt 0.10.0; ERC under klt 0.10.12 |
+| `utmi-top` physical (`ss_n40C_1v60` alone) | `20261226-044522-4d9a248-ss_n40C_1v60` | `20261226-174539-3aefd84-ss_n40C_1v60` | P&R, STA, extract and LVS used klt 0.10.0. DRC used the coverage-pinned klt 0.5.0. ERC used klt 0.10.12. |
 | `utmi-top` post-layout | `20261226-045412-4d9a248-tt_025C_1v80` | `20261226-175458-3aefd84-tt_025C_1v80` | parasitics, SDF, annotated FV under the pinned klt 0.10.0 (38/38 pass; full suite 38/40, the two declared white-box tests) |
 
-**No measured value moved.** The layout stages ran under klt 0.10.0 and wrote
+**No measured value moved.** P&R and extraction under klt 0.10.0 wrote
 the committed GDS, routed DEF, as-built netlist and extracted netlist byte
 for byte, and the record's timing (+0.997 ns setup, +0.111 ns hold), P&R,
 LVS and DRC figures equal the superseded record's. The SPEF is byte-identical

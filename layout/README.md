@@ -140,11 +140,11 @@ an unrelated signal net.
 
 ### ERC supply read — one island each, no short, ties checked
 
-`klt erc layout/usb_utmi_top.gds layout/erc-supply-spec-usb_utmi_top.json
---top usb_utmi_top --deck sky130 --pdk sky130 --omit-antenna-tables
---format json` on the committed GDS, under klt 0.10.12 (the first releases
-that accept `--omit-antenna-tables` with `--pdk` are 0.10.11 and later). The
-connectivity half is the item-11 read and it is **clean**:
+`uvx --from klayout-tools==0.10.12 klt erc layout/usb_utmi_top.gds
+layout/erc-supply-spec-usb_utmi_top.json --top usb_utmi_top --deck sky130
+--pdk sky130 --omit-antenna-tables --format json` reads the committed GDS.
+Combining `--omit-antenna-tables` and `--pdk` requires klt 0.10.11 or later.
+The connectivity half is the item-11 read and it is **clean**:
 
 - `VPWR` and `VGND` each resolve to **exactly one island**
   as the supply spec requires.
@@ -319,8 +319,12 @@ claim.
 
 ## Regenerating
 
+Use klt 0.10.0 on PATH for the standing layout and post-layout flow. The
+physical driver uses the coverage-pinned klt 0.5.0 for DRC and defaults to
+klt 0.10.12 for the compact ERC report.
+
 ```bash
-PDK=sky130A python3 flow/run_physical_utmi_top.py          # usb_utmi_top.* + its ERC pair
+PDK=sky130A python3 flow/run_physical_utmi_top.py --erc-klt-from klayout-tools==0.10.12
 PDK=sky130A python3 flow/postlayout_verify_utmi_top.py     # usb_utmi_top.{spef,sdf} + the item-7 record
 ```
 

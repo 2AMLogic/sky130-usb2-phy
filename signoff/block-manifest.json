@@ -186,7 +186,7 @@
     ],
     "8": {
       "file": "signoff/evidence/characterization-report.json",
-      "content_hash": "sha256:7609c45669a48214f8fa518869350d5a30921cd6d19bf04215cf65452db7d23c"
+      "content_hash": "sha256:0825350a1da6d0f207bf2ded5995344d32dbb501c0da349f2d35ac0e1e545bed"
     },
     "9": {
       "file": "signoff/evidence/item-9-testbenches.json",

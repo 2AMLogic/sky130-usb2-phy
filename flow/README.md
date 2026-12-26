@@ -737,9 +737,12 @@ It consumes the committed `design/netlist/usb_utmi_top.v` and the templates
 The PDN `power` block, floorplan, IO layers and the LVS `power_connectivity`
 gate are identical to the stub's (the driver checks this on every run).
 
+Use klt 0.10.0 on PATH to reproduce the standing P&R, STA, extraction and LVS
+results. DRC uses the coverage-pinned klt 0.5.0 and ERC uses klt 0.10.12.
+
 ```bash
 python3 flow/run_physical_utmi_top.py --dry-run                       # all six corners
-PDK=sky130A python3 flow/run_physical_utmi_top.py                     # six corners -> records
+PDK=sky130A python3 flow/run_physical_utmi_top.py --erc-klt-from klayout-tools==0.10.12
 PDK=sky130A python3 flow/run_physical_utmi_top.py --corners tt_025C_1v80 --no-record   # inspection run
 ```
 
@@ -765,13 +768,12 @@ written; the per-corner `summary.json` under `flow/build/utmi-top-physical/
   implicitly.
 - **ERC runs once, on the layout-of-record corner's committed GDS**
   (`ss_n40C_1v60`, decision record 0017). That corner's
-  routed GDS is staged as `layout/usb_utmi_top.gds` -- the only copy, made
-  before the read runs -- and the record hashes that same file alongside the
+  routed GDS is staged as `layout/usb_utmi_top.gds` before the read runs,
+  and the record hashes that same file alongside the
   newly copied routed DEF, as-built Verilog and extracted SPICE, so the GDS
-  digest it cites is the one the read ran against. The layout-of-record
-  summary must
-  name that GDS source: without one the driver exits 2, writes nothing and
-  reads no older `layout/` file in its place. The read is `klt erc
+  digest it cites is the one the read ran against. A failed read restores
+  the previous GDS. The driver exits 2 before staging if the layout-of-record
+  summary has no GDS source. The read is `uvx --from klayout-tools==0.10.12 klt erc
   layout/usb_utmi_top.gds layout/erc-supply-spec-usb_utmi_top.json --top
   usb_utmi_top --deck sky130 --pdk sky130 --omit-antenna-tables`. `--deck`
   is what lets klt measure substrate isolation and actually check
@@ -782,12 +784,10 @@ written; the per-corner `summary.json` under `flow/build/utmi-top-physical/
   the passing gates' rows stay out of `gates[]`, which is 9.5 MB without it,
   and `antenna_summary.gates` carries klt's count per verdict, which is
   what the record's `stages.erc.antenna.verdicts` quotes. The flag needs
-  klt 0.10.11 or later with `--pdk`; a `klt` on PATH older than that is
-  replaced for the read alone with `--erc-klt-from REQUIREMENT`, the ERC
-  counterpart of `--drc-klt-from`, and every other stage keeps the `klt` on
-  PATH. `klt erc` exits 3 on `status: violations`, the antenna scope's
-  verdict, and that is accepted as a verdict envelope, not a crash; on the
-  standing read the status is `clean_partial` and the exit 0. See
+  klt 0.10.11 or later with `--pdk`. The driver pins klt 0.10.12 for ERC,
+  and `--erc-klt-from REQUIREMENT` overrides that pin. The driver accepts
+  exit 3 with an antenna `status: violations` as a verdict envelope. The
+  standing read reports `clean_partial` and exits 0. See
   [`layout/README.md`](../layout/README.md).
 - **Records are written whatever the gates said.** A corner with a negative
   WNS, a hold violation or an ERC finding is still a measurement of the real
