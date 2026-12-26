@@ -2009,11 +2009,31 @@ def current_records(metas: dict[str, dict], generations: int = 1) -> set[str]:
     for _ in range(generations + 1):
         keep |= front
         front = {metas[rid].get("supersedes") for rid in front} & set(metas)
-    netlists = [(metas[rid].get("design") or {}).get("netlist") for rid in keep]
+    # In this order, and re-read per pass: a physical record kept only by a
+    # post-layout citation still needs its own synthesis record.
     for citation in ("physical_record", "synthesis_record"):
+        netlists = [(metas[rid].get("design") or {}).get("netlist") for rid in keep]
         cited = {netlist.get(citation) for netlist in netlists if isinstance(netlist, dict)}
         keep |= cited & set(metas)
     return keep
+
+
+def test_current_records_follows_a_citation_of_a_citation():
+    """A post-layout tip cites an old physical record, which cites an old synthesis record."""
+    def record(supersedes=None, **netlist):
+        return {"supersedes": supersedes, "design": {"netlist": netlist}}
+
+    metas = {
+        "synth-old": record(),
+        "synth-mid": record("synth-old"),
+        "synth-tip": record("synth-mid"),
+        "phys-old": record(synthesis_record="synth-old"),
+        "phys-mid": record("phys-old", synthesis_record="synth-mid"),
+        "phys-tip": record("phys-mid", synthesis_record="synth-tip"),
+        "post-tip": record(physical_record="phys-old"),
+    }
+
+    assert current_records(metas) == set(metas)
 
 
 def copy_current_records(sandbox: Path, experiment: str, kinds: set[str]) -> None:
