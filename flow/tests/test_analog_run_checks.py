@@ -10,6 +10,7 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import importlib.util
+import inspect
 import json
 import re
 import shutil
@@ -224,6 +225,25 @@ def test_leaf_config_has_no_redundant_lvs_reference_fields():
     assert "inputs_after_netlist" not in field_names
 
 
+@pytest.mark.parametrize(
+    ("helper", "positional"),
+    [
+        ("run_all", (None, {}, "")),
+        ("mint_record", (None, {}, "")),
+        ("build_meta", (None, {}, "", "", None)),
+    ],
+)
+def test_helpers_require_the_validated_native_lvs_request(helper: str, positional: tuple):
+    """`native_lvs` is a required keyword on every helper: none re-reads
+    `request-lvs.json`, so a run and its record are bound to one validated
+    request by construction (issue #1029)."""
+    parameter = inspect.signature(getattr(run_checks_common, helper)).parameters["native_lvs"]
+    assert parameter.kind is inspect.Parameter.KEYWORD_ONLY
+    assert parameter.default is inspect.Parameter.empty
+    with pytest.raises(TypeError, match="native_lvs"):
+        getattr(run_checks_common, helper)(*positional)
+
+
 def test_driver_generated_reference_matches_committed_bytes():
     driver_mod = _load_leaf_module("differential_driver")
     generated = driver_mod.derive_lvs_reference().encode("utf-8")
@@ -350,7 +370,12 @@ def test_writer_records_the_shared_projection_with_the_leaf_s_own_supplies(
 
     monkeypatch.setattr(run_checks_common, "supply_net_correspondence", spy)
     meta = run_checks_common.build_meta(
-        cfg, reports, str(fake_pdk), "20261213-000000-338f1e9-dplus_pullup", None
+        cfg,
+        reports,
+        str(fake_pdk),
+        "20261213-000000-338f1e9-dplus_pullup",
+        None,
+        native_lvs=run_checks_common.load_native_lvs_request(cfg),
     )
 
     assert cfg.supply_nets == ("VPU", "VSS")
@@ -470,7 +495,7 @@ def test_native_request_is_read_once_per_run(
 def test_driver_rejects_unsafe_generated_reference_destinations(
     bad_reference: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
 ):
-    scratch_root, fake_pdk, driver_mod, cfg, frozen_reports = _prepare_scratch_leaf(
+    scratch_root, _, driver_mod, cfg, frozen_reports = _prepare_scratch_leaf(
         tmp_path, "differential_driver", monkeypatch
     )
     captured = _install_mock_subprocesses(monkeypatch, frozen_reports)
@@ -485,7 +510,7 @@ def test_driver_rejects_unsafe_generated_reference_destinations(
     req_path.write_text(json.dumps(req_doc, indent=2) + "\n", encoding="utf-8")
 
     with pytest.raises(ValueError):
-        run_checks_common.run_all(cfg, {"PDK": "sky130A"}, str(fake_pdk))
+        run_checks_common.load_native_lvs_request(cfg)
 
     monkeypatch.setattr(sys, "argv", [str(cfg.here / "run_checks.py"), "--record"])
     rc = driver_mod.main(cfg)
@@ -499,7 +524,7 @@ def test_driver_rejects_unsafe_generated_reference_destinations(
 def test_driver_rejects_symlink_generated_reference_destination(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    scratch_root, fake_pdk, _, cfg, frozen_reports = _prepare_scratch_leaf(
+    scratch_root, _, _, cfg, frozen_reports = _prepare_scratch_leaf(
         tmp_path, "differential_driver", monkeypatch
     )
     captured = _install_mock_subprocesses(monkeypatch, frozen_reports)
@@ -523,7 +548,7 @@ def test_driver_rejects_symlink_generated_reference_destination(
         req_path.write_text(json.dumps(req_doc, indent=2) + "\n", encoding="utf-8")
 
         with pytest.raises(ValueError):
-            run_checks_common.run_all(cfg, {"PDK": "sky130A"}, str(fake_pdk))
+            run_checks_common.load_native_lvs_request(cfg)
 
     assert captured["commands"] == []
     assert outside.read_text(encoding="utf-8") == "* sentinel\n"
@@ -562,7 +587,9 @@ def test_driver_publishes_generated_reference_as_a_fresh_file(
     previous = b"* previous reference\n"
     dest.write_bytes(previous)
     with dest.open("rb") as old_file:
-        _, failures = run_checks_common.run_all(cfg, {}, str(fake_pdk))
+        _, failures = run_checks_common.run_all(
+            cfg, {}, str(fake_pdk), native_lvs=run_checks_common.load_native_lvs_request(cfg)
+        )
         assert not failures
         assert old_file.read() == previous
     expected = (ANALOG_DIR / cfg.block / dest.name).read_bytes()
@@ -609,7 +636,7 @@ def test_non_driver_distinct_reference_appears_in_provenance_after_netlist(
 def test_driver_rejects_directory_named_like_spice_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    scratch_root, fake_pdk, _, cfg, frozen_reports = _prepare_scratch_leaf(
+    scratch_root, _, _, cfg, frozen_reports = _prepare_scratch_leaf(
         tmp_path, "differential_driver", monkeypatch
     )
     captured = _install_mock_subprocesses(monkeypatch, frozen_reports)
@@ -621,13 +648,15 @@ def test_driver_rejects_directory_named_like_spice_file(
     req_path.write_text(json.dumps(req_doc, indent=2) + "\n", encoding="utf-8")
 
     with pytest.raises(ValueError, match="directory"):
-        run_checks_common.run_all(cfg, {"PDK": "sky130A"}, str(fake_pdk))
+        run_checks_common.load_native_lvs_request(cfg)
     assert captured["commands"] == []
 
 
-def test_build_meta_direct_call_derives_reference_from_request(
+def test_build_meta_direct_call_records_the_reference_of_the_request_it_is_given(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
+    """`build_meta` does not re-read `request-lvs.json`: the reference and
+    the request digest it records are the validated request's (issue #1029)."""
     scratch_root, fake_pdk, _, cfg, frozen_reports = _prepare_scratch_leaf(
         tmp_path, "differential_driver", monkeypatch
     )
@@ -637,14 +666,24 @@ def test_build_meta_direct_call_derives_reference_from_request(
     req_doc = json.loads(req_path.read_text(encoding="utf-8"))
     req_doc["reference"]["netlist"] = renamed_rel
     req_path.write_text(json.dumps(req_doc, indent=2) + "\n", encoding="utf-8")
+    native_lvs = run_checks_common.load_native_lvs_request(cfg)
 
     reports = {stage: json.loads(text) for stage, text in frozen_reports.items()}
     meta = run_checks_common.build_meta(
-        cfg, reports, str(fake_pdk), "20261213-000000-338f1e9-differential_driver", None
+        cfg,
+        reports,
+        str(fake_pdk),
+        "20261213-000000-338f1e9-differential_driver",
+        None,
+        native_lvs=native_lvs,
     )
+    assert native_lvs.reference == renamed_rel
     assert meta["stages"]["lvs"]["reference"] == renamed_rel
     input_paths = [entry["path"] for entry in meta["provenance"]["inputs"]]
     assert input_paths[input_paths.index(cfg.netlist) + 1] == renamed_rel
+    by_path = {entry["path"]: entry["content_hash"] for entry in meta["provenance"]["inputs"]}
+    assert by_path[cfg.lvs_request] == native_lvs.content_hash
+    assert by_path[renamed_rel] == run_checks_common.sha256_file(scratch_root / renamed_rel)
 
 
 @pytest.mark.parametrize("leaf", LEAVES)

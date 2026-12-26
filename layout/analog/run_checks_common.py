@@ -320,11 +320,14 @@ def run_all(
     env: dict[str, str],
     pdk_root: str,
     *,
-    native_lvs: NativeLvsRequest | None = None,
+    native_lvs: NativeLvsRequest,
 ) -> tuple[dict[str, dict], list[str]]:
-    """Run steps 1-6. Returns ({stage: report}, [failure messages])."""
-    if native_lvs is None:
-        native_lvs = load_native_lvs_request(cfg)
+    """Run steps 1-6 against the validated `native_lvs` request.
+
+    Returns ({stage: report}, [failure messages]). The request is the one
+    `load_native_lvs_request` validated, not a re-read of the file: the LVS
+    run and the record then cannot disagree about the reference.
+    """
     failures: list[str] = []
     reports: dict[str, dict] = {}
 
@@ -402,10 +405,8 @@ def build_meta(
     record_id: str,
     supersedes: str | None,
     *,
-    native_lvs: NativeLvsRequest | None = None,
+    native_lvs: NativeLvsRequest,
 ) -> dict:
-    if native_lvs is None:
-        native_lvs = load_native_lvs_request(cfg)
     drc, nat, lvs, erc = (reports[k] for k in ("drc_curated", "drc_native", "lvs", "erc"))
     cov = drc["coverage"]
     lvs_runset = lvs["provenance"]["runset"]
@@ -670,7 +671,7 @@ def mint_record(
     reports: dict[str, dict],
     pdk_root: str,
     *,
-    native_lvs: NativeLvsRequest | None = None,
+    native_lvs: NativeLvsRequest,
     supersedes: str | None = None,
 ) -> Path:
     records_dir = FLOW_DIR / cfg.experiment / "records"
