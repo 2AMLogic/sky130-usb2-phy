@@ -1042,60 +1042,110 @@ def test_corner_matrix_disagreeing_with_corners_json_fails(sandbox: Path):
 
 # --------------------------------------------------------------------------
 # Freshness
+#
+# Rule 4 is asked of every standing record of an experiment that can still be
+# re-run. `smoke-utmi_stub` cannot be: its driver was retired in #1013, the
+# experiment is in `check_records.FROZEN_EXPERIMENTS`, and its records stand as
+# minted. The `utmi-top` records in `synth_sandbox` are the live contrast.
 # --------------------------------------------------------------------------
-def test_stale_input_hash_fails(sandbox: Path):
+def test_the_freeze_names_the_retired_drivers_experiment_and_nothing_else():
+    """An exemption from rule 4 is widened only by editing this, in review."""
+    assert check_records.FROZEN_EXPERIMENTS == frozenset({"smoke-utmi_stub"})
+    assert (FLOW_DIR / "smoke-utmi_stub" / "records").is_dir()
+
+
+def test_a_standing_stub_record_with_a_stale_input_hash_is_not_asked_freshness(sandbox: Path):
     target = standing_record(sandbox)
     meta = read_meta(target)
+    assert meta["experiment"] == "smoke-utmi_stub"
     assert meta["provenance"]["inputs"], "record carries no provenance inputs"
     meta["provenance"]["inputs"][0]["content_hash"] = "sha256:" + "0" * 64
     code, findings = edit_and_lint(sandbox, target, meta)
-    assert code == 1
-    assert "freshness" in checks_in(findings), findings.items
-    assert any("is stale" in message for _, message in findings.items), findings.items
+    assert code == 0, findings.items
 
 
-def test_vanished_input_fails(sandbox: Path):
+def test_a_standing_stub_record_citing_a_vanished_file_is_not_asked_freshness(sandbox: Path):
     target = standing_record(sandbox)
     meta = read_meta(target)
     meta["provenance"]["inputs"].append(
         {"path": "rtl/does_not_exist.v", "content_hash": "sha256:" + "1" * 64}
     )
     code, findings = edit_and_lint(sandbox, target, meta)
-    assert code == 1
-    assert "freshness" in checks_in(findings), findings.items
+    assert code == 0, findings.items
 
 
-def test_malformed_input_entry_fails(sandbox: Path):
+def test_a_standing_stub_record_with_a_malformed_input_entry_is_not_asked_freshness(sandbox: Path):
     target = standing_record(sandbox)
     meta = read_meta(target)
     meta["provenance"]["inputs"].append({"path": "rtl/usb_rx_cdc.v"})
     code, findings = edit_and_lint(sandbox, target, meta)
-    assert code == 1
-    assert "freshness" in checks_in(findings), findings.items
+    assert code == 0, findings.items
+
+
+def test_a_frozen_records_citations_are_never_read(sandbox: Path, monkeypatch: pytest.MonkeyPatch):
+    """The freeze acts before any read: nothing is opened on a frozen record's account."""
+    cited = [
+        FLOW_DIR / e["path"].removeprefix("flow/")
+        for e in read_meta(standing_record(sandbox))["provenance"]["inputs"]
+        if e["path"].startswith("flow/")
+    ]
+    assert cited, "the stub record cites no flow document"
+    opens = count_opens(monkeypatch, *cited)
+
+    assert run_lint(sandbox)[0] == 0
+
+    assert opens == []
+
+
+def test_a_standing_record_of_a_live_experiment_goes_stale_on_a_changed_input(synth_sandbox: Path):
+    def stale(meta):
+        meta["provenance"]["inputs"][0]["content_hash"] = "sha256:" + "0" * 64
+
+    findings = mutate_synth(synth_sandbox, stale)
+    assert any("is stale" in message for message in findings_msg(findings, "freshness")), findings.items
+
+
+def test_a_standing_record_of_a_live_experiment_citing_a_vanished_file_fails(synth_sandbox: Path):
+    def vanished(meta):
+        meta["provenance"]["inputs"].append(
+            {"path": "rtl/does_not_exist.v", "content_hash": "sha256:" + "1" * 64}
+        )
+
+    findings = mutate_synth(synth_sandbox, vanished)
     assert any(
-        "must carry `path` and `content_hash`" in message for _, message in findings.items
+        "rtl/does_not_exist.v no longer exists" in message
+        for message in findings_msg(findings, "freshness")
     ), findings.items
 
 
-def test_superseded_record_is_exempt_from_freshness(sandbox: Path):
-    """A frozen record is not retro-failed when a committed input changes.
+def test_a_standing_record_of_a_live_experiment_with_a_malformed_input_entry_fails(
+    synth_sandbox: Path,
+):
+    def malformed(meta):
+        meta["provenance"]["inputs"].append({"path": "rtl/usb_rx_cdc.v"})
 
-    Adding the `power` block to `request-par-utmi_stub.json` (issue #59)
-    changed a file every prior record cites. Those records are append-only
-    evidence of what the flow reported *before* that change, so freshness must
-    skip them once a newer record for the same corner supersedes them.
+    findings = mutate_synth(synth_sandbox, malformed)
+    assert any(
+        "must carry `path` and `content_hash`" in message
+        for message in findings_msg(findings, "freshness")
+    ), findings.items
+
+
+def test_superseded_record_is_exempt_from_freshness(synth_sandbox: Path):
+    """A superseded record of a live experiment is not retro-failed when an input changes.
+
+    A re-run after a deliberate request change mints a new record naming the
+    old one in `supersedes`. The superseded record is append-only evidence of
+    what the flow reported *before* that change, so freshness must skip it.
+    The freeze is no stand-in for this: the record's experiment is live.
     """
-    records = sorted((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))
-    metas = [read_meta(p) for p in records]
-    superseded = check_records.superseded_record_ids(metas)
-    assert superseded, "fixture has no superseded record to exercise the exemption"
-
-    target = next(p for p in records if p.stem in superseded)
+    target = superseded_synth_record(synth_sandbox)
+    assert read_meta(target)["experiment"] not in check_records.FROZEN_EXPERIMENTS
     meta = read_meta(target)
     assert meta["provenance"]["inputs"], "record carries no provenance inputs"
     meta["provenance"]["inputs"][0]["content_hash"] = "sha256:" + "0" * 64
-    code, findings = edit_and_lint(sandbox, target, meta)
-    assert code == 0, findings.items
+    _, findings = edit_and_lint(synth_sandbox, target, meta)
+    assert findings.items == []
 
 
 # --------------------------------------------------------------------------
@@ -1884,25 +1934,35 @@ def test_corner_matrix_committed_with_non_string_elements_exits_1_without_a_trac
 # --------------------------------------------------------------------------
 # Issue #66: the supply-to-signal correspondence artifact must stay disclosed
 # --------------------------------------------------------------------------
-def test_rendered_power_section_discloses_the_correspondence_artifact():
-    """`render_record()` must disclose the artifact in the power section.
+def test_every_standing_stub_record_discloses_the_correspondence_artifact():
+    """A record carrying a `power_connectivity` verdict says, beside it, that
+    `net_correspondence` is not a power statement.
 
-    The power verdict is only trustworthy to a reader who knows not to read
-    `net_correspondence` as a power statement, so every record that carries a
-    `power_connectivity` verdict must say so in the same breath.
+    The power verdict is only trustworthy to a reader who knows that, so every
+    record that carries one must say so in the same breath. The stub's
+    renderer went with its driver (#1013) and its records are frozen, so what
+    a reader gets is the committed text: each standing record must carry the
+    disclosure in it. The records minted before #66 do not, and stay as they
+    were. The real top's live renderer is held to the same rule in
+    `test_run_physical_utmi_top.py`.
     """
-    rendered = 0
-    for record in real_record_paths():
+    records = real_record_paths()
+    superseded = check_records.superseded_record_ids([read_meta(p) for p in records])
+    disclosed = 0
+    for record in records:
+        if record.stem in superseded:
+            continue
         meta = read_meta(record)
         if "power_connectivity" not in (meta.get("stages", {}).get("lvs") or {}):
             continue  # predates the verdict entirely; nothing to disclose beside
-        body = run_flow.render_record(meta)
-        _, _, power_section = body.partition("### Power/ground connectivity")
+        _, _, power_section = record.read_text(encoding="utf-8").partition(
+            "### Power/ground connectivity"
+        )
         assert power_section, record.name
         assert "net_correspondence" in power_section, record.name
         assert "2136" in power_section, record.name
-        rendered += 1
-    assert rendered, "no committed record exercised the power-section rendering"
+        disclosed += 1
+    assert disclosed, "no standing record carries a power_connectivity verdict"
 
 
 # --------------------------------------------------------------------------
@@ -3356,12 +3416,29 @@ def test_equivalent_pin_citations_in_a_digital_record_share_one_read(
     ]
 
 
+@pytest.fixture
+def unfrozen_stub(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Have the lint ask rule 4 of the `smoke-utmi_stub` records for one test.
+
+    In production that experiment is frozen (`check_records.FROZEN_EXPERIMENTS`,
+    #1013: its driver is retired) and the lint never sends its records to
+    rule 4. It is still the compact fixture for the rule-4 read-sharing tests
+    below: every one of its records cites the six stub templates,
+    `corners.json` and the coverage document, so a test can serve a document
+    and watch every citation be judged by that one read. Those tests lift the
+    freeze and corrupt the sandbox; the mechanics they pin are the same for
+    any record the lint does ask. What the lint does with the freeze in place
+    is pinned in the Freshness section.
+    """
+    monkeypatch.setattr(check_records, "FROZEN_EXPERIMENTS", frozenset())
+
+
 # --------------------------------------------------------------------------
 # Condition 3, rules 4 and 6 -- the corner matrix and the DRC deck coverage
 # document are read once per lint (issue #761)
 #
-# The UTMI records cite `flow/corners.json` in `provenance.inputs`; the
-# full-flow and physical ones also cite `flow/drc-deck-coverage.json`. Rule 4
+# The records cite `flow/corners.json` in `provenance.inputs`; the full-flow
+# and physical ones also cite `flow/drc-deck-coverage.json`. Rule 4
 # hashes each citation; the corner matrix rule and rule 6 judge by the
 # documents `main` parsed at startup. All three take the lint's one read of
 # each, so a document replaced mid-lint cannot be applied as one version and
@@ -3376,13 +3453,18 @@ def document_id(rel: str) -> str:
 
 
 def records_citing(flow_dir: Path, rel: str) -> list[str]:
-    """File names of the standing records under `flow_dir` that cite `rel` as an input.
+    """File names of the records under `flow_dir` that rule 4 asks about `rel`.
 
-    Named once per citation: rule 4 reports one finding per citation, so a
-    caller comparing against them needs no second count.
+    The standing records of every experiment that is not frozen: rule 4 skips
+    a superseded record, and `lint_experiment` keeps a `FROZEN_EXPERIMENTS`
+    experiment from it entirely. Only records whose `provenance.inputs` cite
+    `rel` are named, once per citation: rule 4 reports one finding per
+    citation, so a caller comparing against them needs no second count.
     """
     names: list[str] = []
     for records_dir in sorted(flow_dir.glob("*/records")):
+        if records_dir.parent.name in check_records.FROZEN_EXPERIMENTS:
+            continue
         paths = sorted(records_dir.glob("*.md"))
         metas = [read_meta(p) for p in paths]
         superseded = check_records.superseded_record_ids(metas)
@@ -3482,7 +3564,7 @@ def test_each_lint_reads_the_flow_document_for_itself(monkeypatch: pytest.Monkey
 @pytest.mark.parametrize("rel", FLOW_DOCUMENTS, ids=document_id)
 @pytest.mark.parametrize("citation_kind", ["alternate-flow-dir", "parent-component"])
 def test_citations_of_the_loaded_flow_document_use_its_first_read(
-    sandbox: Path, monkeypatch: pytest.MonkeyPatch, rel: str, citation_kind: str
+    sandbox: Path, monkeypatch: pytest.MonkeyPatch, rel: str, citation_kind: str, unfrozen_stub: None
 ):
     repo_root = sandbox.parent
     monkeypatch.setattr(check_records, "REPO_ROOT", repo_root)
@@ -3560,7 +3642,7 @@ def test_flow_document_citation_through_a_non_directory_is_missing(
 
 @pytest.mark.parametrize("rel", FLOW_DOCUMENTS, ids=document_id)
 def test_an_alternate_flow_dir_never_vouches_for_a_citation_of_the_repo_document(
-    sandbox: Path, monkeypatch: pytest.MonkeyPatch, rel: str
+    sandbox: Path, monkeypatch: pytest.MonkeyPatch, rel: str, unfrozen_stub: None
 ):
     """Under an alternate `--flow-dir` a citation names the repo's file, and only that file.
 
@@ -3609,8 +3691,16 @@ def test_an_alternate_flow_dir_never_vouches_for_a_citation_of_the_repo_document
 # template, as the corner matrix and DRC coverage rules do of theirs.
 # --------------------------------------------------------------------------
 REQUEST_TEMPLATES = tuple(sorted(p.name for p in FLOW_DIR.glob("request-*.json")))
-# One template the corner pass also judges, and one it does not.
-REQUEST_LIFETIME_TEMPLATES = ("request-sta-usb_utmi_top.json", "request-extract-utmi_stub.json")
+# One template the corner pass also judges, and one it does not. Both are the
+# real top's: a standing record must cite the template for it to go stale, and
+# the stub's are cited by frozen records only.
+REQUEST_LIFETIME_TEMPLATES = ("request-sta-usb_utmi_top.json", "request-extract-usb_utmi_top.json")
+# The retired stub driver's templates: committed, rule-7 validated, and cited
+# by frozen records only.
+STUB_REQUEST_TEMPLATES = frozenset(
+    name for name in REQUEST_TEMPLATES if name.endswith("-utmi_stub.json")
+)
+assert STUB_REQUEST_TEMPLATES, "the stub request templates are gone from flow/"
 
 
 def sandbox_as_repo_root(sandbox: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
@@ -3639,6 +3729,10 @@ def test_request_templates_are_read_once_per_lint(monkeypatch: pytest.MonkeyPatc
     record goes stale only because the lint compares its citation against the
     bytes it decoded. Each template has its own digest, so one lint judges all
     of them.
+
+    Rule 7 still loads every committed template, the stub's among them; only
+    a record the lint asks freshness of can go stale on one, and the stub's
+    templates are cited by its frozen records alone.
     """
     documents = [FLOW_DIR / name for name in REQUEST_TEMPLATES]
     committed = {document: document.read_bytes() for document in documents}
@@ -3654,6 +3748,9 @@ def test_request_templates_are_read_once_per_lint(monkeypatch: pytest.MonkeyPatc
     for document, data in committed.items():
         rel = f"flow/{document.name}"
         citations = records_citing(FLOW_DIR, rel)
+        if document.name in STUB_REQUEST_TEMPLATES:
+            assert citations == [], f"a frozen record is asked freshness of {rel}"
+            continue
         assert citations, f"fixture: a standing record must cite {rel}"
         expected += len(citations)
         of_template = [
@@ -3663,6 +3760,7 @@ def test_request_templates_are_read_once_per_lint(monkeypatch: pytest.MonkeyPatc
             and f", now {sha256_bytes(data + b'\n')}){STALE_TAIL}" in m
         ]
         assert sorted(m.split(":")[0] for m in of_template) == sorted(citations), (rel, stale)
+    assert expected, "fixture: no live record cites a template"
     assert len(findings.items) == len(stale) == expected, findings.items
 
 
@@ -3689,7 +3787,7 @@ def test_each_lint_reads_the_request_template_for_itself(
 
 
 def test_an_alternate_flow_dir_never_vouches_for_a_citation_of_the_repo_request(
-    sandbox: Path, monkeypatch: pytest.MonkeyPatch
+    sandbox: Path, monkeypatch: pytest.MonkeyPatch, unfrozen_stub: None
 ):
     """Under an alternate `--flow-dir` a citation names the repo's template, and only that file.
 
@@ -3730,7 +3828,7 @@ def test_an_alternate_flow_dir_never_vouches_for_a_citation_of_the_repo_request(
 
 @pytest.mark.parametrize("symlink_at", ["load-path", "citation"])
 def test_request_citations_use_the_first_read_through_symlinks(
-    sandbox: Path, monkeypatch: pytest.MonkeyPatch, symlink_at: str
+    sandbox: Path, monkeypatch: pytest.MonkeyPatch, symlink_at: str, unfrozen_stub: None
 ):
     """Every citation gets the bytes read for schema validation through either spelling."""
     repo_root = sandbox_as_repo_root(sandbox, monkeypatch)
@@ -3852,7 +3950,7 @@ def test_a_loaded_request_answers_every_citation_that_names_its_file(
 
 
 def test_a_missing_active_request_is_reported_by_both_rules(
-    sandbox: Path, monkeypatch: pytest.MonkeyPatch
+    sandbox: Path, monkeypatch: pytest.MonkeyPatch, unfrozen_stub: None
 ):
     """A template the lint cannot load still fails every standing record citing it.
 
@@ -3881,7 +3979,7 @@ def test_a_missing_active_request_is_reported_by_both_rules(
 
 
 def test_a_malformed_active_request_stales_its_citations_by_the_bytes_rejected(
-    sandbox: Path, monkeypatch: pytest.MonkeyPatch
+    sandbox: Path, monkeypatch: pytest.MonkeyPatch, unfrozen_stub: None
 ):
     """Rule 7 rejects some bytes; rule 4 hashes those same bytes.
 

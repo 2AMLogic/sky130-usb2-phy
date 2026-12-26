@@ -109,7 +109,9 @@ corner's functional-verification record was re-minted by
 `flow/postlayout_verify_utmi_stub.py` on top of the new nominal record. Old
 records, `flow/drc-deck-coverage.json` and the old artifacts are untouched.
 The `layout/utmi_stub.*` copies were overwritten by the nominal run, as every
-run of `run_flow.py` does; they are the nominal corner's committed outputs.
+run of `run_flow.py` then did, and were the nominal corner's committed
+outputs. The stub's driver was retired in #1013 and the copies removed in
+#1022; the records keep their hashes and the files remain in git history.
 
 **DRC deck held constant.** The installed `klt` (`0.7.1.dev2430`) ships a
 different curated deck than the one `flow/drc-deck-coverage.json` describes
@@ -145,7 +147,8 @@ record, minted before a help-text edit to the driver made its input hash stale;
 | `utmi-top` gate-level FV | 25/26 pass | none, the same single failure as the predecessor |
 
 The wirelength change comes with a different clock-leaf assignment in
-`layout/utmi_stub.asbuilt.v`. It cannot be attributed to the PDK pin alone:
+`layout/utmi_stub.asbuilt.v` (since removed, #1022). It cannot be attributed
+to the PDK pin alone:
 the non-DRC stages also ran on a newer `klt` (`0.7.1.dev2430`) than the
 predecessors (`0.5.0`), and the PDK pin and the `klt` version were not varied
 separately. No spec row constrains wirelength and no verdict changed, so no
@@ -174,8 +177,8 @@ the SDF differs only in its date stamp.
 
 For the stub the non-DRC stages also moved from klt `0.7.1.dev2430` to the
 pinned `0.10.0`. Its GDS, DEF and as-built netlist are byte-identical, and
-`layout/utmi_stub.extracted.spice` gained seven comment lines that klt `0.10.0`
-writes with either form of input (`abstract-cell n-well body pin bound to the
+`layout/utmi_stub.extracted.spice` (since removed, #1022) gained seven comment
+lines that klt `0.10.0` writes with either form of input (`abstract-cell n-well body pin bound to the
 restored well conductor`). DRC stayed on klt `0.5.0` in both flows.
 
 ### 1.4 Real-top records re-minted without the dead-metal rows (#940)

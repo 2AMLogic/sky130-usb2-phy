@@ -2165,7 +2165,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:e0170c2d600db041641ac0bc6a6d092268d6e44d3f6420acc0ac47beae707ed0",
+        "content_hash": "sha256:800ea023fa78e0f295e9fa4e580c5a8c2741dbd4cd09442a188d094e87741b83",
         "input_verified": null,
         "exit_status": 0,
         "input_verified_note": "declared_hash_unbound",
@@ -2189,7 +2189,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:e0170c2d600db041641ac0bc6a6d092268d6e44d3f6420acc0ac47beae707ed0",
+        "content_hash": "sha256:800ea023fa78e0f295e9fa4e580c5a8c2741dbd4cd09442a188d094e87741b83",
         "input_verified": null,
         "exit_status": 0,
         "input_verified_note": "declared_hash_unbound",
@@ -2275,7 +2275,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:590a8f2e3b2f35c7064985462d295dde370e77560959185babc1b2752c5ab101",
+        "content_hash": "sha256:7fe86c33838101907bfa535a3033e2d9e65fd5b1abd6ba95237f0716b0dd9de0",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -2284,7 +2284,7 @@
             "path": "signoff/inventory/item-10-hygiene.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:590a8f2e3b2f35c7064985462d295dde370e77560959185babc1b2752c5ab101",
+          "content_hash": "sha256:7fe86c33838101907bfa535a3033e2d9e65fd5b1abd6ba95237f0716b0dd9de0",
           "input_verified": true,
           "summary": "T1 item 10: README.md, LICENSE and the CI workflow are committed, and the CI commands that keep the harness and evidence formats valid are named. The audited artifact is signoff/inventory/item-10-hygiene.json; check.py additionally re-hashes every file it lists. This asserts the inventory is complete and current; it does not assert that any test passes or any spec row is met.",
           "source": "signoff/inventory/item-10-hygiene.json"
@@ -2306,7 +2306,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:590a8f2e3b2f35c7064985462d295dde370e77560959185babc1b2752c5ab101",
+        "content_hash": "sha256:7fe86c33838101907bfa535a3033e2d9e65fd5b1abd6ba95237f0716b0dd9de0",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -2315,7 +2315,7 @@
             "path": "signoff/inventory/item-10-hygiene.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:590a8f2e3b2f35c7064985462d295dde370e77560959185babc1b2752c5ab101",
+          "content_hash": "sha256:7fe86c33838101907bfa535a3033e2d9e65fd5b1abd6ba95237f0716b0dd9de0",
           "input_verified": true,
           "summary": "T1 item 10: README.md, LICENSE and the CI workflow are committed, and the CI commands that keep the harness and evidence formats valid are named. The audited artifact is signoff/inventory/item-10-hygiene.json; check.py additionally re-hashes every file it lists. This asserts the inventory is complete and current; it does not assert that any test passes or any spec row is met.",
           "source": "signoff/inventory/item-10-hygiene.json"

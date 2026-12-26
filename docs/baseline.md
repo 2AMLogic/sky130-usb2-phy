@@ -61,16 +61,16 @@ target to influence. And `sources` is `../rtl/utmi_stub.v`, resolved against
 the request file's own directory, so there is no copy step: `klt synthesize`
 reads the RTL in place.
 
-Running the whole physical flow — this synthesis plus place-and-route,
-extraction, LVS, DRC and per-corner timing, across all six committed PVT
-corners, writing append-only evidence records — is one command:
-
-```bash
-PDK=sky130A python3 flow/run_flow.py
-```
+The stub once ran the whole physical flow — this synthesis plus
+place-and-route, extraction, LVS, DRC and per-corner timing, across all six
+committed PVT corners — through `flow/run_flow.py`, writing the append-only
+records under `flow/smoke-utmi_stub/records/`. That driver was retired in
+#1013: the records stand as evidence of what the toolchain reported, and
+nothing re-mints them. The real top's flow is driven by
+`flow/run_synth_utmi_top.py` and `flow/run_physical_utmi_top.py`.
 
 See [`flow/README.md`](../flow/README.md) for the evidence-record convention
-that run produces, and for what its verdicts do and do not claim.
+those runs produce, and for what their verdicts do and do not claim.
 
 ## What this does and does not prove
 
