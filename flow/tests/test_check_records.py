@@ -1930,7 +1930,7 @@ def synth_sandbox(sandbox: Path) -> Path:
         *POSTLAYOUT_REQUESTS,
     ):
         shutil.copy2(FLOW_DIR / name, sandbox / name)
-    copy_utmi_top_records(sandbox, kinds={"synthesis-only"})
+    copy_current_records(sandbox, "utmi-top", kinds={"synthesis-only"})
     return sandbox
 
 
@@ -1941,45 +1941,42 @@ def current_records(metas: dict[str, dict], generations: int = 1) -> set[str]:
     generation, so the count this returns does not grow with the history
     behind it. A cited record stays however old it is: the lint fails a
     post-layout record without its physical record, and a physical record
-    without its synthesis record.
+    without its synthesis record. An analog record's `design.netlist` is the
+    path of its netlist, so it cites nothing.
     """
     keep: set[str] = set()
     front = set(metas) - check_records.superseded_record_ids(list(metas.values()))
     for _ in range(generations + 1):
         keep |= front
         front = {metas[rid].get("supersedes") for rid in front} & set(metas)
+    netlists = [(metas[rid].get("design") or {}).get("netlist") for rid in keep]
     for citation in ("physical_record", "synthesis_record"):
-        cited = {((metas[rid].get("design") or {}).get("netlist") or {}).get(citation) for rid in keep}
+        cited = {netlist.get(citation) for netlist in netlists if isinstance(netlist, dict)}
         keep |= cited & set(metas)
     return keep
 
 
-def copy_utmi_top_records(sandbox: Path, kinds: set[str]) -> None:
-    """Copy the `current_records` of the given `utmi-top` kinds with their manifest lines.
+def copy_current_records(sandbox: Path, experiment: str, kinds: set[str]) -> None:
+    """Copy `experiment`'s `current_records` of the given `kinds` with their manifest lines.
 
     Older generations stay behind: every lint of a sandbox would read them,
     and `test_committed_records_pass_the_lint` already covers all of them.
     """
-    records_src = FLOW_DIR / "utmi-top" / "records"
-    records = sandbox / "utmi-top" / "records"
+    records_src = FLOW_DIR / experiment / "records"
+    records = sandbox / experiment / "records"
     records.mkdir(parents=True)
     metas = {path.stem: read_meta(path) for path in records_src.glob("*.md")}
     current = current_records(
         {rid: meta for rid, meta in metas.items() if meta.get("record_kind") in kinds}
     )
+    names = sorted(f"{rid}.md" for rid in current)
+    retained = tuple(f"  {name}" for name in names)
+    for name in names:
+        shutil.copy2(records_src / name, records / name)
     manifest = [
-        line
-        for line in (records_src / "MANIFEST.sha256").read_text(encoding="utf-8").splitlines()
-        if line.startswith("#") or not line.strip()
+        line for line in (records_src / "MANIFEST.sha256").read_text(encoding="utf-8").splitlines()
+        if line.startswith("#") or not line.strip() or line.endswith(retained)
     ]
-    for path in sorted(records_src.glob("*.md")):
-        if path.stem in current:
-            shutil.copy2(path, records / path.name)
-            manifest += [
-                line
-                for line in (records_src / "MANIFEST.sha256").read_text(encoding="utf-8").splitlines()
-                if line.endswith(f"  {path.name}")
-            ]
     (records / "MANIFEST.sha256").write_text("\n".join(manifest) + "\n", encoding="utf-8")
 
 
@@ -2718,10 +2715,8 @@ ANALOG_EXPERIMENT = "analog-layout-differential_receiver"
 
 @pytest.fixture
 def analog_sandbox(sandbox: Path) -> Path:
-    """The `sandbox` plus a copy of the committed analog layout experiment."""
-    shutil.copytree(
-        FLOW_DIR / ANALOG_EXPERIMENT / "records", sandbox / ANALOG_EXPERIMENT / "records"
-    )
+    """The `sandbox` plus the current analog layout records of the receiver experiment."""
+    copy_current_records(sandbox, ANALOG_EXPERIMENT, kinds={check_records.RECORD_KIND_ANALOG_LAYOUT})
     return sandbox
 
 
@@ -3086,9 +3081,9 @@ STALE_TAIL = " -- the record is stale; re-run the flow and mint a new record"
 
 @pytest.fixture
 def multi_analog_sandbox(sandbox: Path) -> Path:
-    """The `sandbox` plus two committed analog layout experiments."""
+    """The `sandbox` plus the current analog layout records of two experiments."""
     for experiment in ANALOG_EXPERIMENTS:
-        shutil.copytree(FLOW_DIR / experiment / "records", sandbox / experiment / "records")
+        copy_current_records(sandbox, experiment, kinds={check_records.RECORD_KIND_ANALOG_LAYOUT})
     return sandbox
 
 
@@ -3169,14 +3164,13 @@ def test_pdk_pin_file_is_read_once_per_lint(
 
     assert code == 1
     assert opens == ["rb"], f"the lint opened the pin file {len(opens)} time(s)"
+    standing = analog_record_names(multi_analog_sandbox, standing=True)
+    superseded = analog_record_names(multi_analog_sandbox, standing=False)
+    assert standing and superseded, "the fixture must hold standing and superseded records"
     revisions = [m for tag, m in findings.items if "is not a pin" in m]
     stale = findings_msg(findings, "freshness")
-    assert {m.split(":")[0] for m in revisions} == analog_record_names(
-        multi_analog_sandbox, standing=False
-    ) | analog_record_names(multi_analog_sandbox, standing=True)
-    assert {m.split(":")[0] for m in stale} == analog_record_names(
-        multi_analog_sandbox, standing=True
-    )
+    assert {m.split(":")[0] for m in revisions} == superseded | standing
+    assert {m.split(":")[0] for m in stale} == standing
     first_read = sha256_bytes(first_bytes)
     assert all(
         f"provenance input {PIN_REL} has changed since this record was written (recorded " in m
@@ -5140,7 +5134,7 @@ def utmi_top_sandbox(sandbox: Path, kinds: set[str]) -> Path:
     """The `sandbox` plus the `utmi-top` requests and the `current_records` of `kinds`."""
     for name in UTMI_TOP_REQUESTS:
         shutil.copy2(FLOW_DIR / name, sandbox / name)
-    copy_utmi_top_records(sandbox, kinds=kinds)
+    copy_current_records(sandbox, "utmi-top", kinds=kinds)
     return sandbox
 
 
@@ -7054,7 +7048,7 @@ def current_utmi_top(tmp_path_factory: pytest.TempPathFactory) -> Path:
     One copy serves the whole session, so a test must not write to it.
     """
     flow_dir = tmp_path_factory.mktemp("current-utmi-top")
-    copy_utmi_top_records(flow_dir, kinds={SYNTH, PHYSICAL, POSTLAYOUT})
+    copy_current_records(flow_dir, "utmi-top", kinds={SYNTH, PHYSICAL, POSTLAYOUT})
     return flow_dir
 
 
