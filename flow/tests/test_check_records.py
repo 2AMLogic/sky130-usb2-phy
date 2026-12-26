@@ -3017,6 +3017,143 @@ def test_analog_lint_takes_its_expected_correspondence_from_the_shared_projectio
     ]
 
 
+SKIPPED_TIE = {"id": "erc.missing_tie:[\"psub_vss\"]", "reason": "degenerate_tap_declaration", "count": 1}
+SKIPPED_OTHER = {"id": "erc.floating_gate:[\"gate7\"]", "reason": "missing_tie_in_related_check", "count": 1}
+
+
+@pytest.mark.parametrize(
+    ("key", "recorded"),
+    [
+        ("erc_status", "clean_partial"),
+        ("erc_finding_count", 1),
+        ("spec_sha256", "sha256:" + "0" * 64),
+        ("deck", None),
+        ("supply_islands", {"VDD": 1}),
+        ("ties_checked", ["erc.missing_tie:[\"nwell_vdd\"]"]),
+        ("ties_skipped", [SKIPPED_TIE]),
+        ("supply_short_checked", ["erc.supply_short"]),
+        ("supply_short_inapplicable", [{"id": "erc.supply_short", "reason": "substrate_isolation_undecidable"}]),
+        ("checked_by_assertion", ["erc.supply_short.substrate"]),
+        ("substrate_bodies", []),
+    ],
+)
+def test_analog_erc_fields_must_match_the_frozen_envelope(analog_sandbox: Path, key, recorded):
+    """Every one of the eleven ERC fields the record shares with the writer is
+    judged against the frozen report (issue #1053), each as the one diagnostic
+    naming the recorded value and what the envelope says."""
+    path = sorted((analog_sandbox / ANALOG_EXPERIMENT / "records").glob("*.md"))[-1]
+    expected = copy.deepcopy(read_meta(path)["stages"]["erc"][key])
+    assert expected != recorded
+
+    findings = mutate_analog(analog_sandbox, lambda m: m["stages"]["erc"].update({key: recorded}))
+
+    assert findings_msg(findings, "analog-layout").count(
+        f"{path.name}: stages.erc.{key} is {recorded!r} but erc-supply-report.json says {expected!r}"
+    ) == 1, findings.items
+
+
+def test_analog_lint_takes_its_expected_erc_fields_from_the_shared_projection(
+    analog_sandbox: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """The lint projects the frozen ERC report it read itself through the one
+    projection the writer records with (issue #1053)."""
+    path = sorted((analog_sandbox / ANALOG_EXPERIMENT / "records").glob("*.md"))[-1]
+    meta = read_meta(path)
+    frozen_path = check_records.REPO_ROOT / check_records.artifact_entry(
+        meta, "erc-supply-report.json"
+    )["path"]
+    frozen = json.loads(frozen_path.read_text(encoding="utf-8"))
+    projected = dict(check_records.analog_erc_fields(frozen), erc_status="clean_partial")
+    calls: list[dict] = []
+
+    def spy(report: dict):
+        calls.append(report)
+        return dict(projected)
+
+    monkeypatch.setattr(check_records, "analog_erc_fields", spy)
+    findings = check_records.Findings()
+    check_records.check_analog_layout(meta, path, findings, reads=check_records.FileReads())
+
+    assert calls == [frozen]
+    assert findings_msg(findings, "analog-layout") == [
+        f"{path.name}: stages.erc.erc_status is 'clean' but erc-supply-report.json says 'clean_partial'"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("skipped", "said"),
+    [([SKIPPED_OTHER], None), ([SKIPPED_OTHER, SKIPPED_TIE], [SKIPPED_TIE])],
+    ids=["unrelated-row", "skipped-tie"],
+)
+def test_analog_lint_reads_a_skipped_tie_by_its_rule_id(
+    analog_sandbox: Path, monkeypatch: pytest.MonkeyPatch, skipped, said
+):
+    """A frozen report carrying an unrelated skipped row whose reason mentions
+    a tie lints clean, where the lint's search for the word counted it as a
+    skipped tie; a real one is the record's mismatch (issue #1053)."""
+    path = sorted((analog_sandbox / ANALOG_EXPERIMENT / "records").glob("*.md"))[-1]
+    meta = read_meta(path)
+    erc_entry = next(
+        e for e in meta["provenance"]["artifacts"] if e["path"].endswith("/erc-supply-report.json")
+    )
+    erc_copy = json.loads((check_records.REPO_ROOT / erc_entry["path"]).read_text(encoding="utf-8"))
+    erc_copy["erc_coverage"]["skipped"] = skipped
+    orig_load = check_records.load_report
+
+    def fake_load(cited_paths, artifact_name, reads):
+        if artifact_name == "erc-supply-report.json":
+            return erc_copy
+        return orig_load(cited_paths, artifact_name, reads)
+
+    monkeypatch.setattr(check_records, "load_report", fake_load)
+    findings = check_records.Findings()
+    check_records.check_analog_layout(meta, path, findings, reads=check_records.FileReads())
+
+    assert findings_msg(findings, "analog-layout") == (
+        []
+        if said is None
+        else [f"{path.name}: stages.erc.ties_skipped is [] but erc-supply-report.json says {said!r}"]
+    )
+
+
+@pytest.mark.parametrize(
+    "erc_copy",
+    [{}, {"erc_status": None, "erc_finding_count": None, "nets": None, "erc_coverage": None, "provenance": None}],
+    ids=["empty", "null-sections"],
+)
+def test_analog_malformed_frozen_erc_report_is_a_finding_not_a_crash(
+    analog_sandbox: Path, monkeypatch: pytest.MonkeyPatch, erc_copy
+):
+    """A frozen report that is not an ERC envelope is reported against the
+    record -- its missing substrate-isolation verdict first -- never raised
+    (issue #1053)."""
+    path = sorted((analog_sandbox / ANALOG_EXPERIMENT / "records").glob("*.md"))[-1]
+    meta = read_meta(path)
+    orig_load = check_records.load_report
+
+    def fake_load(cited_paths, artifact_name, reads):
+        if artifact_name == "erc-supply-report.json":
+            return dict(erc_copy)
+        return orig_load(cited_paths, artifact_name, reads)
+
+    monkeypatch.setattr(check_records, "load_report", fake_load)
+    findings = check_records.Findings()
+    check_records.check_analog_layout(meta, path, findings, reads=check_records.FileReads())
+
+    messages = findings_msg(findings, "analog-layout")
+    assert (
+        f"{path.name}: frozen erc-supply-report.json did not decide substrate isolation "
+        "(checked=[], inapplicable=[])"
+    ) in messages
+    assert (
+        f"{path.name}: frozen erc-supply-report.json is not clean "
+        "(erc_status=None, findings=None)"
+    ) in messages
+    assert (
+        f"{path.name}: stages.erc.erc_status is 'clean' but erc-supply-report.json says None"
+    ) in messages
+
+
 @pytest.mark.parametrize(
     "mutate,expected",
     [

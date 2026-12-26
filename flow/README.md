@@ -174,7 +174,10 @@ the shared rules the lint (`check_analog_layout`) fails a record unless:
   `erc-supply-spec.json`, evaluate `erc.supply_short.substrate` with empty
   `supply_short_inapplicable` (verified against the frozen
   `erc-supply-report.json`), record the measured `dnwell` (`64/18`) and `nwell`
-  (`64/20`) isolation-layer geometry, and match the frozen curated LVS report's
+  (`64/20`) isolation-layer geometry, carry exactly the eleven ERC fields
+  `record_projections.analog_erc_fields` reads from that frozen report -- the
+  one projection the record writer takes from its own in-memory report
+  (#1053) -- and match the frozen curated LVS report's
   supply-net correspondence -- `record_projections.supply_net_correspondence`
   of that report, the one projection the record writer also records with, so
   the writer cannot mint rows the lint rejects (#748) -- and its separate

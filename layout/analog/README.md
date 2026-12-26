@@ -53,7 +53,11 @@ runner's own arithmetic: it is `supply_net_correspondence` in
 `flow/record_projections.py`, applied to the curated LVS report and the leaf's
 supply-net pair -- the one projection `flow/check_records.py` re-applies to the
 frozen report when it lints, so the writer cannot mint rows the lint rejects
-(#748).
+(#748). So are the eleven `stages.erc` fields the record and the lint both
+read from the ERC envelope: `analog_erc_fields` there, which the writer
+applies to its in-memory report and the lint to the frozen one (#1053). A
+skipped row is a skipped tie by its rule id, as the runner's own gate reads
+it, so an unrelated skipped rule whose reason mentions a tie is not one.
 
 The poly-resistor family was reconciled into the shared helpers per ruling
 #238 ("reconciles the mos/resistor variants explicitly"): the

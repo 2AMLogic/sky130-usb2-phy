@@ -136,6 +136,19 @@ def test_erc_findings_accepts_decided_clean_substrate_isolation():
     assert rcc.erc_findings(_clean_erc_report(("VPU", "VSS")), ("VPU", "VSS")) == []
 
 
+def test_erc_findings_accepts_a_skipped_row_that_is_no_tie():
+    """A skipped row is a skipped tie by its rule id alone (issue #1053): a
+    skipped rule of another kind whose reason mentions a tie does not refuse
+    the run, and the record then carries no skipped tie."""
+    rep = _clean_erc_report()
+    rep["erc_coverage"]["skipped"] = [
+        {"id": "erc.floating_gate:[\"gate0\"]", "reason": "missing_tie_in_related_check"}
+    ]
+
+    assert rcc.erc_findings(rep, ("VDD", "VSS")) == []
+    assert rcc.analog_erc_fields(rep)["ties_skipped"] == []
+
+
 def test_erc_findings_rejects_missing_isolation_input_even_with_one_island_each():
     rep = _clean_erc_report()
     rep["provenance"]["deck"] = None
