@@ -1,49 +1,38 @@
 #!/usr/bin/env python3
-"""Drive this repo's digital physical flow and write one evidence record per corner.
+"""Shared helpers for this repo's digital-flow drivers. Nothing here is a driver.
 
-Stages, in order, all through `klt` -- never a raw `openroad`/`klayout`
-subprocess (CLAUDE.md):
+`flow/run_synth_utmi_top.py`, `flow/run_physical_utmi_top.py` and
+`flow/postlayout_verify_utmi_top.py` import this module for what they have in
+common: running `klt` (`run_klt`), resolving and chaining the committed
+request documents (`resolve_*` / `chain_*`), the pinned-PDK root, the record
+selector (`latest_record_of_kind`), the timing and power verdicts
+(`evaluate_timing`, `power_connectivity_meta`) and the small I/O helpers. The
+analog layout records (`layout/analog/run_checks_common.py`) import it for the
+PDK root, the git revision and `rebuild_manifest`.
 
-    klt synthesize  ->  klt place-and-route  ->  klt sta
-                                             ->  klt extract  ->  klt lvs
-                                             ->  klt drc
+This file used to end in `main`, which ran `rtl/utmi_stub.v` through all six
+stages and minted the `smoke-utmi_stub` records. That path was retired in
+#1013 once the real UTMI top had its own drivers, and the stub records stand
+frozen: `flow/check_records.py` no longer asks freshness of them. To run a
+trivial design through the flow again, `git show` this file at `366e3231`
+(the last revision that still had the driver), or hand-run the `klt` chain
+the `flow/request-*-utmi_stub.json` documents describe.
 
-Each stage is driven by a committed request document under `flow/`. This
-script does exactly three things to those documents: it substitutes the
-corner, it rewrites relative paths to absolute (so a per-corner build
-directory cannot change what a request means), and it chains one stage's
-output path into the next stage's input. It never invents a parameter that
-is not in a committed file.
+Every stage goes through `klt` -- never a raw `openroad`/`klayout` subprocess
+(CLAUDE.md) -- and no parameter is ever invented: a resolver loads a fresh
+copy of a committed template and substitutes the corner and the chained paths
+into it, nothing else.
 
-One of the six stages, `klt drc`, has no request-document surface in the
-klt release that runs it (0.5.0, the one `flow/drc-deck-coverage.json` pins
-the curated deck to), so its committed document carries a repo-local
-`usb2phy.flow.drc-invocation/1` schema that this script translates into argv
-(`drc_argv`, which `run_physical_utmi_top.py` reuses for the real-top
-template). It is deliberately NOT labelled as a `klt` schema.
-
-DRC runs through that pinned release (`--drc-klt-from` overrides); the other
-stages use the installed klt. `flow/check_records.py` refuses a record whose
-deck hash is not the pinned one, so a run on any other deck stops before it
-writes one.
-
-Usage:
-
-    PDK=sky130A python3 flow/run_flow.py                 # every committed corner
-    PDK=sky130A python3 flow/run_flow.py --corners tt_025C_1v80
-    python3 flow/run_flow.py --dry-run                   # print the plan, run nothing
-
-Exit codes: 0 all corners recorded and every gate passed, 1 a gate failed
-(negative WNS, DRC violations, LVS mismatch, ...), 2 a stage
-or the environment failed outright.
+One stage, `klt drc`, has no request-document surface in the klt release
+that runs it (0.5.0, the one `flow/drc-deck-coverage.json` pins the curated
+deck to), so its committed documents carry a repo-local
+`usb2phy.flow.drc-invocation/1` schema that `drc_argv` translates into argv.
+It is deliberately NOT labelled as a `klt` schema.
 """
 
 from __future__ import annotations
 
-import argparse
-import datetime as dt
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -52,7 +41,6 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 FLOW_DIR = REPO_ROOT / "flow"
 BUILD_DIR = FLOW_DIR / "build"  # gitignored scratch
-LAYOUT_DIR = REPO_ROOT / "layout"
 
 sys.path.insert(0, str(FLOW_DIR))
 from check_records import (  # noqa: E402  (path set above on purpose)
@@ -65,7 +53,6 @@ sys.path.insert(0, str(REPO_ROOT / "sim" / "harness"))
 import pdk_pin  # noqa: E402  (path set above on purpose; the shared pinned-PDK search, #304)
 
 RECORD_SCHEMA = "usb2phy.flow.record/1"
-EXPERIMENT = "smoke-utmi_stub"
 
 UNCONSTRAINED_NOTE = (
     "`utmi_stub` has nine flip-flops connected directly to the input and output "
@@ -204,7 +191,7 @@ def envelope_path(value, field: str) -> str:
       both shapes. Filed upstream as klayout-tools#2073.
 
     The object form is repo-relative to the *invoking* repo, which is this
-    repo -- `run_flow.py` always runs `klt` with a cwd inside `flow/build/`.
+    repo -- the drivers always run `klt` with a cwd inside `flow/build/`.
 
     Only a reported path resolves here. A `klt synthesize` response that
     redacts its netlist as `scope: "external"` goes through
@@ -232,7 +219,7 @@ def synthesize_netlist_path(response: dict, request_dir: Path) -> str:
     `{"path": null, "scope": "external"}` -- no path to chain -- when it cannot
     express the netlist's location relative to the invoking repo, as the
     installed klt does for a request under a git-ignored directory such as
-    `flow/build/<corner>/`, where both drivers write theirs. The netlist was
+    `flow/build/<tag>/`, where `run_synth_utmi_top.py` writes its request. The netlist was
     still written: into the run directory the response's `run_id` names, next
     to the request file -- `<request dir>/.klt/synthesize/<run_id>/
     <hdl_toplevel>_synth.v` (klt `docs/cli/synthesize.md`, "Artifacts written
@@ -274,10 +261,10 @@ def drc_argv(doc: dict, gds_path: str) -> list[str]:
     """Translate a drc-invocation document into `klt drc` argv.
 
     Pure: `doc` is the already-loaded `usb2phy.flow.drc-invocation/1` document
-    (each driver passes its own template), `gds_path` is the resolved path the
-    stage chains. An optional flag is emitted only when its key is present and
-    truthy. An absent `engine` selects klt's `curated` deck, the engine both
-    committed templates pin.
+    (`run_physical_utmi_top.py` passes the real top's), `gds_path` is the
+    resolved path the stage chains. An optional flag is emitted only when its
+    key is present and truthy. An absent `engine` selects klt's `curated` deck,
+    the engine both committed templates pin.
     """
     args = ["drc", gds_path, "--deck", doc["deck"], "--engine", doc.get("engine", "curated")]
     if doc.get("top"):
@@ -295,10 +282,10 @@ def drc_argv(doc: dict, gds_path: str) -> list[str]:
 def resolve_synth(template: Path, corner: str | None = None) -> dict:
     """Resolve a `klt.synthesize.request/1` template into a runnable request.
 
-    Pure: loads a fresh copy of `template` (each driver passes its own) and
-    changes exactly two things -- `pdk.corner`, only when `corner` is given
-    (the stub driver's per-corner sweep overrides it; the real-top driver
-    keeps the committed nominal corner), and `sources`, each rewritten from
+    Pure: loads a fresh copy of `template` and changes exactly two things --
+    `pdk.corner`, only when `corner` is given (`run_synth_utmi_top.py` passes
+    none and keeps the committed nominal corner; the stub driver's per-corner
+    sweep used to override it), and `sources`, each rewritten from
     its committed `flow/`-relative path into an absolute one so a per-corner
     build directory cannot change which RTL a request means. Every other
     field passes through exactly as committed.
@@ -382,70 +369,6 @@ def chain_lvs(request: dict, layout_netlist: str, reference_netlist: str) -> dic
     return request
 
 
-# --------------------------------------------------------------------------
-# Stages
-# --------------------------------------------------------------------------
-def stage_synthesize(corner: str, work: Path, env: dict[str, str]) -> dict:
-    request = resolve_synth(FLOW_DIR / "request-synth-utmi_stub.json", corner)
-    path = work / "request-synth.json"
-    write_json(path, request)
-    return run_klt(["synthesize", path.name], work, env)
-
-
-def stage_place_and_route(
-    corner: str, work: Path, netlist_path: str, env: dict[str, str]
-) -> dict:
-    request = resolve_par(FLOW_DIR / "request-par-utmi_stub.json", corner, netlist_path)
-    path = work / "request-par.json"
-    write_json(path, request)
-    return run_klt(["place-and-route", path.name], work, env)
-
-
-def stage_sta(corner: str, work: Path, def_path: str, env: dict[str, str]) -> dict:
-    request = resolve_sta(FLOW_DIR / "request-sta-utmi_stub.json", corner, def_path)
-    path = work / "request-sta.json"
-    write_json(path, request)
-    return run_klt(["sta", path.name], work, env)
-
-
-def stage_extract(work: Path, gds_path: str, env: dict[str, str]) -> tuple[dict, str]:
-    request = load_json(FLOW_DIR / "request-extract-utmi_stub.json")
-    output = str((work / ".klt" / "extract" / Path(request["output"]).name).resolve())
-    Path(output).parent.mkdir(parents=True, exist_ok=True)
-    path = work / "request-extract.json"
-    write_json(path, chain_extract(request, gds_path, output))
-    return run_klt(["extract", path.name], work, env), output
-
-
-def stage_lvs(
-    work: Path, layout_netlist: str, reference_netlist: str, env: dict[str, str]
-) -> dict:
-    request = resolve_lvs(
-        FLOW_DIR / "request-lvs-utmi_stub.json", layout_netlist, reference_netlist
-    )
-    path = work / "request-lvs.json"
-    write_json(path, request)
-    return run_klt(["lvs", path.name], work, env)
-
-
-def pinned_drc_release(coverage: dict) -> str:
-    """The klt release `flow/drc-deck-coverage.json` enumerates the deck's gaps for."""
-    return f"klayout-tools=={coverage['klt_release']['package_version']}"
-
-
-def stage_drc(
-    work: Path, gds_path: str, env: dict[str, str], coverage: dict, klt_from: str
-) -> dict:
-    """Run DRC through `uvx --from klt_from klt`; raise unless it ran the deck `coverage` pins."""
-    doc = load_json(FLOW_DIR / "request-drc-utmi_stub.json")
-    drc = run_klt(drc_argv(doc, gds_path), work, env, ["uvx", "--from", klt_from, "klt"])
-    deck_hash = ((drc.get("provenance") or {}).get("deck") or {}).get("content_hash")
-    if deck_hash != coverage["content_hash"]:
-        raise StageError(
-            f"DRC through {klt_from} ran deck {deck_hash} but flow/drc-deck-coverage.json pins "
-            f"{coverage['content_hash']} -- flow/check_records.py would refuse the record"
-        )
-    return drc
 
 
 # --------------------------------------------------------------------------
@@ -489,7 +412,7 @@ def evaluate_timing(wns, tns, _unused: None = None) -> tuple[str, str]:
 
 
 # --------------------------------------------------------------------------
-# Record writing
+# Record helpers the drivers share
 # --------------------------------------------------------------------------
 def gap_digest(coverage: dict) -> list[dict]:
     return [
@@ -509,30 +432,6 @@ def warnings_only_mismatches(lvs: dict) -> list[dict]:
         for m in lvs.get("mismatches", [])
         if m.get("severity") != "error"
     ]
-
-
-def latest_record_for_corner(records_dir: Path, corner: str) -> str | None:
-    """The newest already-committed record id for this corner, or `None`.
-
-    Records are append-only: a re-run never edits or deletes what came before,
-    it mints a new record that names its predecessor in `supersedes`. Filling
-    that field in is what lets `flow/check_records.py` tell a *frozen* record
-    (evidence of what the flow reported against an earlier revision of its own
-    committed request documents) from a *stale* one (a standing claim whose
-    inputs have since changed underneath it). Leaving it `None` -- as this
-    script did before issue #59 -- meant any deliberate request change, such
-    as adding the `power` block, retro-failed the freshness check on every
-    record ever written.
-
-    Record ids are `<YYYYMMDD>-<HHMMSS>-<sha>-<corner>`, so a lexical max over
-    the same corner's ids is a chronological max.
-    """
-    if not records_dir.is_dir():
-        return None
-    ids = sorted(
-        p.stem for p in records_dir.glob(f"*-{corner}.md") if p.stem.endswith(f"-{corner}")
-    )
-    return ids[-1] if ids else None
 
 
 def read_record_meta(path: Path) -> dict:
@@ -641,384 +540,6 @@ def power_connectivity_meta(lvs: dict) -> dict:
     }
 
 
-def build_record_meta(
-    *,
-    record_id: str,
-    corner: str,
-    corners_run: list[str],
-    corners_cfg: dict,
-    subset_justification: str | None,
-    synth: dict,
-    par: dict,
-    par_paths: dict[str, str],
-    sta: dict,
-    extract: dict,
-    lvs: dict,
-    drc: dict,
-    coverage: dict,
-    verdict: str,
-    note: str,
-    waiver: None,
-    inputs: list[dict],
-    artifacts: list[dict],
-    or_version: str | None,
-    committed_copies: dict | None,
-    supersedes: str | None,
-) -> dict:
-    return {
-        "schema": RECORD_SCHEMA,
-        "record_id": record_id,
-        "experiment": EXPERIMENT,
-        "corner": corner,
-        "created_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "git_revision": git_revision(),
-        "supersedes": supersedes,
-        "design": {
-            "hdl_toplevel": synth.get("hdl_toplevel", "utmi_stub"),
-            "sources": ["rtl/utmi_stub.v"],
-            "anchors_design_claim": False,
-            "what_this_is": (
-                "Toolchain plumbing only. rtl/utmi_stub.v is nine flip-flops with no "
-                "combinational logic and no USB protocol behaviour whatsoever. This "
-                "record anchors no design claim about the USB 2.0 PHY."
-            ),
-        },
-        "corner_matrix": {
-            "committed": list(corners_cfg.get("committed", [])),
-            "run": list(corners_run),
-            "subset_justification": subset_justification,
-            "source": corners_cfg.get("source"),
-        },
-        "timing": {
-            "corner": corner,
-            "worst_slack_ns": sta.get("worst_slack_ns"),
-            "total_negative_slack_ns": sta.get("total_negative_slack_ns"),
-            "worst_hold_slack_ns": sta.get("worst_hold_slack_ns"),
-            "total_negative_hold_slack_ns": sta.get("total_negative_hold_slack_ns"),
-            "setup_violation_count": sta.get("setup_violation_count"),
-            "hold_violation_count": sta.get("hold_violation_count"),
-            "verdict": verdict,
-            "waiver": waiver,
-            "note": note,
-            "measured_by": "klt sta against this corner's own routed DEF",
-        },
-        "stages": {
-            "synthesize": {
-                "status": "ok",
-                "engine": synth.get("engine"),
-                "engine_version": synth.get("engine_version"),
-                "instance_count": synth.get("instance_count"),
-                "area_um2": synth.get("area_um2"),
-                "sequential_area_um2": synth.get("sequential_area_um2"),
-                "instance_counts_by_type": synth.get("instance_counts_by_type"),
-                "liberty_deck": synth.get("provenance", {}).get("deck"),
-            },
-            "place_and_route": {
-                "status": par.get("status"),
-                "stage_reached": par.get("stage_reached"),
-                "engine": par.get("engine"),
-                "engine_version": par.get("engine_version"),
-                "seed": par.get("seed"),
-                "die_area_um2": par.get("die_area_um2"),
-                "core_area_um2": par.get("core_area_um2"),
-                "utilization_pct": par.get("utilization_pct"),
-                "wirelength_um": par.get("wirelength_um"),
-                "route_drc_violation_count": par.get("route_drc_violation_count"),
-                "antenna_violation_count": par.get("antenna_violation_count"),
-                "clock_skew_ns": par.get("clock_skew_ns"),
-                "def_path": rel_to_repo(par_paths.get("def") or ""),
-                "gds_path": rel_to_repo(par_paths.get("gds") or ""),
-                "as_built_netlist_path": rel_to_repo(par_paths.get("verilog") or ""),
-                "layer_map": par.get("layer_map"),
-                "power": par.get("power"),
-                "power_note": (
-                    "`klt place-and-route`'s own echo of what request.power actually "
-                    "applied: the PDN straps/global-connect rules/tapcell and filler "
-                    "masters this build was configured with. `pdn: false` means no "
-                    "power grid was generated at all -- only the request.power-"
-                    "independent row-rail followpin fallback (`row_rail.emitted`), "
-                    "which alone leaves every row's rail on its own island."
-                ),
-                "committed_copies": committed_copies,
-                "committed_copies_note": (
-                    "Only the nominal corner's physical artifacts are copied into the "
-                    "repo under layout/. Every other corner's DEF/GDS live in gitignored "
-                    "scratch (flow/build/<corner>/), so the paths above are provenance, "
-                    "not retrievable files -- regenerate them with flow/run_flow.py."
-                ),
-                "native_corner_sweep": par.get("corners"),
-                "native_corner_sweep_note": (
-                    "klt place-and-route re-times this physical build across pdk.sweep_corners. "
-                    "The rows provide a cross-check against the separate per-corner klt sta runs."
-                ),
-            },
-            "sta": {
-                "status": sta.get("status"),
-                "engine": sta.get("engine"),
-                "engine_version": sta.get("engine_version"),
-                "geometry_source": sta.get("geometry_source"),
-                "liberty_deck": sta.get("provenance", {}).get("deck"),
-            },
-            "extract": {
-                "status": extract.get("status"),
-                "deck": extract.get("provenance", {}).get("deck"),
-                "net_count": extract.get("net_count"),
-                "pin_count": extract.get("pin_count"),
-                "device_count": extract.get("device_count"),
-                "abstracted_cells": extract.get("abstracted_cells"),
-                "netlist_sha256": extract.get("netlist_sha256"),
-            },
-            "lvs": {
-                "status": lvs.get("status"),
-                "engine": lvs.get("engine"),
-                "engine_version": lvs.get("environment", {}).get("engine_version"),
-                "error_count": lvs.get("error_count"),
-                "mismatch_count": lvs.get("mismatch_count"),
-                "category_counts": lvs.get("category_counts"),
-                "counts": lvs.get("counts"),
-                "warnings_only_mismatches": warnings_only_mismatches(lvs),
-                "power_connectivity": power_connectivity_meta(lvs),
-                "reference": (
-                    "klt place-and-route's own as-built write_verilog netlist for this "
-                    "corner (post-CTS, post-resize, post-antenna-repair), converted by "
-                    "klt lvs's gate-level-verilog reference form -- NOT the pre-CTS "
-                    "synthesis netlist"
-                ),
-            },
-            "drc": {
-                "status": drc.get("status"),
-                "violation_count": drc.get("violation_count"),
-                "rule_counts": drc.get("rule_counts"),
-                "deck": {
-                    "name": drc.get("deck"),
-                    "engine": "curated",
-                    "content_hash": drc.get("provenance", {}).get("deck", {}).get(
-                        "content_hash"
-                    ),
-                    "klt_release": coverage.get("klt_release"),
-                    "known_coverage_gaps": gap_digest(coverage),
-                    "full_enumeration": "flow/drc-deck-coverage.json",
-                },
-                "coverage": drc.get("coverage", {}),
-            },
-        },
-        "provenance": {
-            "klt_version": drc.get("provenance", {}).get("klt_version"),
-            "klt_version_by_stage": {
-                name: (envelope.get("provenance") or {}).get("klt_version")
-                for name, envelope in (
-                    ("synthesize", synth),
-                    ("place_and_route", par),
-                    ("sta", sta),
-                    ("extract", extract),
-                    ("lvs", lvs),
-                    ("drc", drc),
-                )
-            },
-            "klayout_version": drc.get("provenance", {}).get("klayout_version"),
-            "openroad_version": or_version,
-            "yosys_version": synth.get("engine_version"),
-            "pdk": par.get("provenance", {}).get("pdk"),
-            "inputs": inputs,
-            "artifacts": artifacts,
-        },
-        "tool_gaps": [],
-    }
-
-
-def render_lvs_counts(counts) -> str:
-    if not isinstance(counts, dict):
-        return f"- Counts: {counts}"
-    rows = ["| | layout | reference | matched |", "| --- | --- | --- | --- |"]
-    for kind in ("nets", "devices", "pins"):
-        entry = counts.get(kind) or {}
-        rows.append(
-            f"| {kind} | {entry.get('layout')} | {entry.get('reference')} | "
-            f"{entry.get('matched')} |"
-        )
-    return "\n".join(rows)
-
-
-def committed_copies_line(par_stage: dict) -> str:
-    copies = par_stage.get("committed_copies")
-    if not copies:
-        return (
-            "none — this is not the nominal corner, so its DEF/GDS stay in gitignored "
-            "scratch; the hashes above are provenance for a file you regenerate, not a "
-            "file you retrieve"
-        )
-    return ", ".join(f"`{path}`" for path in sorted(copies))
-
-
-def render_record(meta: dict) -> str:
-    timing = meta["timing"]
-    stages = meta["stages"]
-    drc = stages["drc"]
-    lvs = stages["lvs"]
-    gap_lines = "\n".join(
-        f"  - `{gap['id']}` ({gap['kind']}) — {gap['summary']}"
-        for gap in drc["deck"]["known_coverage_gaps"]
-    )
-    warn_lines = (
-        "\n".join(
-            f"  - `{m['category']}` ({m['severity']}) — {m['description']}"
-            for m in lvs["warnings_only_mismatches"]
-        )
-        or "  - none"
-    )
-    skipped = drc["coverage"].get("rules_skipped") or []
-    unruled = drc["coverage"].get("layers_in_stream_without_rules") or []
-
-    power = lvs["power_connectivity"]
-    power_finding_lines = (
-        "\n".join(
-            f"  - `{f['category']}` ({f['severity']}) — {f['description']}"
-            for f in power["findings"]
-        )
-        or "  - none"
-    )
-    power_pins = power.get("power_pins")
-    power_pin_text = ", ".join(f"`{p}`" for p in power_pins) if power_pins else "—"
-
-    return f"""<!-- record-meta
-{json.dumps(meta, indent=2)}
--->
-
-# Record {meta['record_id']}
-
-- **Record ID**: `{meta['record_id']}`
-- **Corner**: `{meta['corner']}` (one of {len(meta['corner_matrix']['committed'])} committed corners)
-- **Created**: {meta['created_utc']} at git revision `{meta['git_revision'][:12]}`
-- **Supersedes**: {meta['supersedes'] or '—'}
-
-## What this record is, and is not
-
-**`rtl/utmi_stub.v` is toolchain plumbing. This record anchors no design
-claim.** The design under test is nine flip-flops with no combinational
-logic — a registered pass-through using UTMI signal *names* and none of UTMI's
-behaviour. The point of running it through the full physical flow is to make
-every tool failure unambiguously a *tool* failure. Nothing here says anything
-about the USB 2.0 PHY's eventual area, timing, or correctness.
-## Design provenance
-
-- Source: `rtl/utmi_stub.v`
-- Top: `{meta['design']['hdl_toplevel']}`
-- Synthesized cells: **{stages['synthesize']['instance_count']}** \
-({stages['synthesize']['area_um2']} µm²)
-- Liberty corner: `{(stages['synthesize']['liberty_deck'] or {}).get('name')}`
-
-## Physical implementation
-
-- `klt place-and-route` status `{stages['place_and_route']['status']}`, \
-`stage_reached: {stages['place_and_route']['stage_reached']}`, seed \
-`{stages['place_and_route']['seed']}`
-- Die {stages['place_and_route']['die_area_um2']} µm², core \
-{stages['place_and_route']['core_area_um2']} µm², utilization \
-{stages['place_and_route']['utilization_pct']}%, wirelength \
-{stages['place_and_route']['wirelength_um']} µm
-- Routing DRC violations (TritonRoute): \
-{stages['place_and_route']['route_drc_violation_count']}; post-repair antenna \
-violations: {stages['place_and_route']['antenna_violation_count']}
-- DEF: `{stages['place_and_route']['def_path']}`
-- GDS: `{stages['place_and_route']['gds_path']}`
-- As-built netlist: `{stages['place_and_route']['as_built_netlist_path']}`
-- Committed copies in this repo: {committed_copies_line(stages['place_and_route'])}
-
-## Timing — verdict: **{timing['verdict'].upper()}**
-
-| Field | Value |
-| --- | --- |
-| `worst_slack_ns` (setup WNS) | `{timing['worst_slack_ns']}` |
-| `total_negative_slack_ns` (setup TNS) | `{timing['total_negative_slack_ns']}` |
-| `worst_hold_slack_ns` | `{timing['worst_hold_slack_ns']}` |
-| `total_negative_hold_slack_ns` | `{timing['total_negative_hold_slack_ns']}` |
-| setup / hold violation count | {timing['setup_violation_count']} / {timing['hold_violation_count']} |
-
-{timing['note']}
-
-Measured by: {timing['measured_by']}.
-
-## DRC — verdict: **{str(drc['status']).upper()}** ({drc['violation_count']} violations)
-
-- Deck: `{drc['deck']['name']}` (`{drc['deck']['engine']}` engine), content hash
-  `{drc['deck']['content_hash']}`, shipped by klt
-  `{(drc['deck']['klt_release'] or {}).get('package_version')}`
-  (`{(drc['deck']['klt_release'] or {}).get('git_tag')}`).
-- **Known coverage gaps of this deck revision** (full text, with sources, in
-  `flow/drc-deck-coverage.json`):
-
-{gap_lines}
-
-- Per-run coverage, from this run's own envelope: {len(skipped)} rule(s) never
-  executed because their layers are absent from this stream; {len(unruled)}
-  layer(s) present in the stream that no rule in the deck references. Read the
-  clean verdict together with both numbers, never alone.
-
-## LVS — verdict: **{str(lvs['status']).upper()}**
-
-- Engine: **`{lvs['engine']}`** (KLayout `{lvs['engine_version']}`,
-  `NetlistComparer` graph-isomorphism compare, in-process).
-- Errors: {lvs['error_count']}; total mismatch entries: {lvs['mismatch_count']}.
-- Reference: {lvs['reference']}.
-
-{render_lvs_counts(lvs['counts'])}
-
-- Warnings-only mismatches (non-`error` severity), listed in full:
-
-{warn_lines}
-
-### Power/ground connectivity — verdict: **{str(power['status']).upper()}**
-
-Read together with the LVS verdict above, never instead of it. The verdict
-above is the **signal** compare only: its reference is a `gate-level-verilog`
-netlist, which carries no supply pins, so that compare drops the layout's
-supply nets rather than failing on them. A `MATCH` there is not evidence the
-design is powered. This section (`power_connectivity`), not the LVS `status`
-above, is this flow's power verdict. Read `net_correspondence`
-as saying nothing whatsoever about power. Filed upstream as
-klayout-tools#2136; see `flow/README.md`'s "The power-connectivity rule".
-
-- Power/ground pins checked: {power_pin_text}
-- Instances covered: {power['instance_count'] if power['instance_count'] is not None else '—'}
-- Findings: {power['finding_count'] if power['finding_count'] is not None else '—'}
-- Reason (only set when the check did not run): {power['reason'] or '—'}
-- Reported by `klt` `{power['klt_version'] or 'unknown'}`.
-
-{power_finding_lines}
-
-- {power['note']}
-
-## Extraction
-
-- `klt extract` status `{stages['extract']['status']}`, deck
-  `{(stages['extract']['deck'] or {}).get('name')}`
-  (`{(stages['extract']['deck'] or {}).get('content_hash')}`)
-- {stages['extract']['net_count']} nets, {stages['extract']['pin_count']} pins,
-  {stages['extract']['device_count']} devices (zero by construction — every
-  standard cell is a pin-only black box at this granularity).
-
-## Corner matrix
-
-- Committed: {', '.join(f'`{c}`' for c in meta['corner_matrix']['committed'])}
-- Run: {', '.join(f'`{c}`' for c in meta['corner_matrix']['run'])}
-- Subset justification: {meta['corner_matrix']['subset_justification'] or '— (full matrix run)'}
-- Source: {meta['corner_matrix']['source']}
-
-## Toolchain provenance
-
-- `klt` {meta['provenance']['klt_version']}, KLayout
-  {meta['provenance']['klayout_version']}, OpenROAD
-  {meta['provenance']['openroad_version']}, Yosys
-  {meta['provenance']['yosys_version']}
-- PDK: {meta['provenance']['pdk']}
-
-## Raw evidence
-
-Every `klt` JSON envelope behind the numbers above is committed verbatim under
-`flow/{EXPERIMENT}/artifacts/{meta['record_id']}/`.
-"""
-
-
 def rebuild_manifest(records_dir: Path) -> None:
     lines = [
         "# Append-only record manifest. One line per record: <sha256>  <filename>.",
@@ -1028,345 +549,3 @@ def rebuild_manifest(records_dir: Path) -> None:
     for record in sorted(records_dir.glob("*.md")):
         lines.append(f"{sha256_file(record)}  {record.name}")
     (records_dir / "MANIFEST.sha256").write_text("\n".join(lines) + "\n", encoding="utf-8")
-
-
-# --------------------------------------------------------------------------
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument(
-        "--corners",
-        help="comma-separated corner subset to run (default: the full committed matrix)",
-    )
-    parser.add_argument(
-        "--subset-justification",
-        default=None,
-        help="required when --corners names fewer than the full committed matrix",
-    )
-    parser.add_argument("--dry-run", action="store_true", help="print the plan and exit")
-    parser.add_argument(
-        "--keep-build",
-        action="store_true",
-        help="keep flow/build/<corner>/ from a previous run instead of clearing it",
-    )
-    parser.add_argument(
-        "--drc-klt-from",
-        metavar="REQUIREMENT",
-        default=None,
-        help=(
-            "run the DRC stage through `uvx --from REQUIREMENT klt` (default: the release "
-            "flow/drc-deck-coverage.json pins); the other stages use the installed klt"
-        ),
-    )
-    args = parser.parse_args(argv)
-
-    corners_cfg = load_json(FLOW_DIR / "corners.json")
-    coverage = load_json(FLOW_DIR / "drc-deck-coverage.json")
-    drc_klt_from = args.drc_klt_from or pinned_drc_release(coverage)
-    committed = list(corners_cfg["committed"])
-    nominal = corners_cfg["nominal"]
-
-    corners_run = [c.strip() for c in args.corners.split(",")] if args.corners else committed
-    unknown = [c for c in corners_run if c not in committed]
-    if unknown:
-        print(f"run_flow: corner(s) not in the committed matrix: {unknown}", file=sys.stderr)
-        return 2
-
-    subset_justification = args.subset_justification
-    if len(corners_run) < len(committed) and not subset_justification:
-        print(
-            "run_flow: --corners names a subset of the committed matrix; "
-            "--subset-justification is required (flow/check_records.py enforces it too)",
-            file=sys.stderr,
-        )
-        return 2
-
-    log("flow/run_flow.py")
-    log(f"  experiment : {EXPERIMENT}")
-    log(f"  corners    : {', '.join(corners_run)}")
-    log(f"  nominal    : {nominal} (its DEF/GDS/as-built netlist are committed to layout/)")
-    log(f"  drc klt    : {drc_klt_from} (deck {coverage['content_hash'][:22]}...)")
-    if args.dry_run:
-        log("  dry run -- nothing executed")
-        return 0
-
-    for tool in ("klt", "uvx"):
-        if shutil.which(tool) is None:
-            print(
-                f"run_flow: `{tool}` is not on PATH -- see docs/environment-setup.md",
-                file=sys.stderr,
-            )
-            return 2
-
-    env = dict(os.environ)
-    env.setdefault("PDK", "sky130A")
-    try:
-        pdk_root = resolve_pdk_root(env)
-    except StageError as exc:
-        print(f"run_flow: {exc}", file=sys.stderr)
-        return 2
-    if pdk_root is None:
-        print(
-            "run_flow: could not resolve a PDK root (PDK_ROOT is unset and ~/.ciel does not hold "
-            "the PDK). Set PDK_ROOT explicitly -- see docs/environment-setup.md",
-            file=sys.stderr,
-        )
-        return 2
-    or_version = openroad_version()
-
-    stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S")
-    short_sha = git_revision()[:7]
-
-    experiment_dir = FLOW_DIR / EXPERIMENT
-    records_dir = experiment_dir / "records"
-    artifacts_root = experiment_dir / "artifacts"
-    records_dir.mkdir(parents=True, exist_ok=True)
-    artifacts_root.mkdir(parents=True, exist_ok=True)
-
-    # Input hashes are identical for every corner in one sweep -- the corner is
-    # a parameter substituted into these files, not a different set of files.
-    input_paths = [
-        REPO_ROOT / "rtl" / "utmi_stub.v",
-        FLOW_DIR / "request-synth-utmi_stub.json",
-        FLOW_DIR / "request-par-utmi_stub.json",
-        FLOW_DIR / "request-sta-utmi_stub.json",
-        FLOW_DIR / "request-extract-utmi_stub.json",
-        FLOW_DIR / "request-lvs-utmi_stub.json",
-        FLOW_DIR / "request-drc-utmi_stub.json",
-        FLOW_DIR / "corners.json",
-        FLOW_DIR / "drc-deck-coverage.json",
-    ]
-
-    gate_failures: list[str] = []
-    power_unverified: list[str] = []
-    written: list[Path] = []
-    verdict_tally: dict[str, list[str]] = {}
-
-    for corner in corners_run:
-        log("")
-        log(f"== corner {corner} ==")
-        work = BUILD_DIR / corner
-        if work.exists() and not args.keep_build:
-            shutil.rmtree(work)
-        work.mkdir(parents=True, exist_ok=True)
-
-        try:
-            log("  [1/6] klt synthesize")
-            synth = stage_synthesize(corner, work, env)
-
-            log("  [2/6] klt place-and-route")
-            par = stage_place_and_route(
-                corner,
-                work,
-                synthesize_netlist_path(synth, work),
-                env,
-            )
-            if not par.get("gds_path"):
-                raise StageError(
-                    f"place-and-route reached {par.get('stage_reached')!r} but emitted no "
-                    "gds_path -- nothing downstream can run"
-                )
-            par_paths = {
-                "def": envelope_path(par.get("def_path"), "place-and-route.def_path"),
-                "gds": envelope_path(par.get("gds_path"), "place-and-route.gds_path"),
-                "verilog": envelope_path(
-                    par.get("verilog_path"), "place-and-route.verilog_path"
-                ),
-            }
-
-            log("  [3/6] klt sta")
-            sta = stage_sta(corner, work, par_paths["def"], env)
-
-            log("  [4/6] klt extract")
-            extract, extracted_netlist = stage_extract(work, par_paths["gds"], env)
-
-            log("  [5/6] klt lvs")
-            lvs = stage_lvs(work, extracted_netlist, par_paths["verilog"], env)
-
-            log("  [6/6] klt drc")
-            drc = stage_drc(work, par_paths["gds"], env, coverage, drc_klt_from)
-        except StageError as exc:
-            print(f"\nrun_flow: stage failed at corner {corner}:\n  {exc}", file=sys.stderr)
-            return 2
-
-        record_id = f"{stamp}-{short_sha}-{corner}"
-        supersedes = latest_record_for_corner(records_dir, corner)
-        artifacts_dir = artifacts_root / record_id
-        artifacts_dir.mkdir(parents=True, exist_ok=True)
-        for name, envelope in (
-            ("synthesize-report.json", synth),
-            ("place-and-route-report.json", par),
-            ("sta-report.json", sta),
-            ("extract-report.json", extract),
-            ("lvs-report.json", lvs),
-            ("drc-report.json", drc),
-        ):
-            write_json(artifacts_dir / name, envelope)
-        for name in (
-            "request-synth.json",
-            "request-par.json",
-            "request-sta.json",
-            "request-extract.json",
-            "request-lvs.json",
-        ):
-            if (work / name).exists():
-                shutil.copy2(work / name, artifacts_dir / name)
-
-        committed_copies: dict | None = None
-        if corner == nominal:
-            LAYOUT_DIR.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(par_paths["gds"], LAYOUT_DIR / "utmi_stub.gds")
-            shutil.copy2(par_paths["def"], LAYOUT_DIR / "utmi_stub.def")
-            shutil.copy2(par_paths["verilog"], LAYOUT_DIR / "utmi_stub.asbuilt.v")
-            shutil.copy2(extracted_netlist, LAYOUT_DIR / "utmi_stub.extracted.spice")
-            committed_copies = {
-                "layout/utmi_stub.gds": "routed GDS (DEF merged with the standard-cell GDS views)",
-                "layout/utmi_stub.def": "routed DEF",
-                "layout/utmi_stub.asbuilt.v": "as-built gate-level netlist (the LVS reference)",
-                "layout/utmi_stub.extracted.spice": "layout-derived netlist (the LVS layout side)",
-            }
-            log(f"  committed nominal-corner artifacts to {rel_to_repo(LAYOUT_DIR)}/")
-
-        verdict, note = evaluate_timing(
-            sta.get("worst_slack_ns"),
-            sta.get("total_negative_slack_ns"),
-        )
-
-        artifacts = [
-            {
-                "path": f"flow/{EXPERIMENT}/artifacts/{record_id}/{p.name}",
-                "content_hash": sha256_file(p),
-            }
-            for p in sorted(artifacts_dir.iterdir())
-            if p.is_file()
-        ]
-        inputs = [
-            {"path": rel_to_repo(p), "content_hash": sha256_file(p)}
-            for p in input_paths
-            if p.exists()
-        ]
-        if corner == nominal:
-            for name in (
-                "utmi_stub.gds",
-                "utmi_stub.def",
-                "utmi_stub.asbuilt.v",
-                "utmi_stub.extracted.spice",
-            ):
-                artifacts.append(
-                    {
-                        "path": f"layout/{name}",
-                        "content_hash": sha256_file(LAYOUT_DIR / name),
-                    }
-                )
-
-        meta = build_record_meta(
-            record_id=record_id,
-            corner=corner,
-            corners_run=corners_run,
-            corners_cfg=corners_cfg,
-            subset_justification=subset_justification,
-            synth=synth,
-            par=par,
-            par_paths=par_paths,
-            sta=sta,
-            extract=extract,
-            lvs=lvs,
-            drc=drc,
-            coverage=coverage,
-            verdict=verdict,
-            note=note,
-            waiver=None,
-            inputs=inputs,
-            artifacts=artifacts,
-            or_version=or_version,
-            committed_copies=committed_copies,
-            supersedes=supersedes,
-        )
-        record_path = records_dir / f"{record_id}.md"
-        record_path.write_text(render_record(meta), encoding="utf-8")
-        written.append(record_path)
-        log(f"  record -> {rel_to_repo(record_path)}")
-
-        power_meta = meta["stages"]["lvs"]["power_connectivity"]
-        power_status = power_meta["status"]
-        log(
-            f"  verdicts: timing={verdict}  drc={drc.get('status')}"
-            f"({drc.get('violation_count')})  lvs={lvs.get('status')}"
-            f"(errors={lvs.get('error_count')})  power_connectivity={power_status}"
-        )
-        verdict_tally.setdefault(verdict, []).append(corner)
-        if verdict == "fail":
-            gate_failures.append(f"{corner}: timing gate failed -- {note}")
-        if drc.get("status") != "clean":
-            gate_failures.append(
-                f"{corner}: DRC is {drc.get('status')!r} with "
-                f"{drc.get('violation_count')} violation(s)"
-            )
-        if lvs.get("status") != "match" or lvs.get("error_count"):
-            gate_failures.append(
-                f"{corner}: LVS is {lvs.get('status')!r} with "
-                f"{lvs.get('error_count')} error(s)"
-            )
-        # The power/ground half of LVS is a verdict in its own right -- a
-        # signal-only `match` is NOT evidence the design is powered (issue #59).
-        if power_status == "mismatch":
-            gate_failures.append(
-                f"{corner}: LVS power connectivity is 'mismatch' with "
-                f"{power_meta.get('finding_count')} finding(s)"
-            )
-        elif power_status != "match":
-            power_unverified.append(f"{corner} ({power_status})")
-        # A declared `expected_nets` pin the check never resolved produces no
-        # finding at all -- indistinguishable from "checked and correct"
-        # without this field (klayout-tools#1978). Gate on it, or declaring a
-        # pin name with a typo in it would quietly buy a weaker verdict.
-        unchecked_pins = power_meta.get("unchecked_expected_pins")
-        if unchecked_pins:
-            gate_failures.append(
-                f"{corner}: LVS power connectivity never resolved declared "
-                f"pin(s) {', '.join(unchecked_pins)} -- that half of "
-                "request-lvs-utmi_stub.json's expected_nets went unchecked"
-            )
-
-    rebuild_manifest(records_dir)
-    log("")
-    log(f"wrote {len(written)} record(s); refreshed {rel_to_repo(records_dir)}/MANIFEST.sha256")
-
-    log("")
-    log("timing verdicts by corner:")
-    for verdict in ("pass", "unconstrained", "fail"):
-        corners_with = verdict_tally.get(verdict)
-        if corners_with:
-            log(f"  {verdict:<14} {', '.join(corners_with)}")
-
-    if gate_failures:
-        print("\nrun_flow: GATE FAILURES", file=sys.stderr)
-        for failure in gate_failures:
-            print(f"  - {failure}", file=sys.stderr)
-        return 1
-
-    unconstrained = verdict_tally.get("unconstrained", [])
-    if unconstrained:
-        log("")
-        log(
-            f"no gate failed, but {len(unconstrained)} corner(s) are UNCONSTRAINED: "
-            "STA had no constrained timing path to measure, so this run closed no "
-            "timing at those corners. That is not a pass -- see each record's "
-            "timing.note."
-        )
-    if power_unverified:
-        log("")
-        log(
-            f"no gate failed, but LVS power connectivity is UNVERIFIED at "
-            f"{len(power_unverified)} corner(s): {', '.join(power_unverified)}. "
-            "The LVS `match` above is the signal compare only; its "
-            "gate-level-verilog reference carries no supply pins, so it cannot "
-            "see whether the design is powered. That is not a pass -- see each "
-            "record's stages.lvs.power_connectivity and klayout-tools#1964."
-        )
-    if not unconstrained and not power_unverified:
-        log("all gates passed")
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

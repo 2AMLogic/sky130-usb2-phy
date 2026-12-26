@@ -1,15 +1,19 @@
 # `flow/` — the digital physical flow and its evidence-record convention
 
-**`rtl/utmi_stub.v` is toolchain plumbing only, and the records in this
-directory anchor no design claim.** It is nine flip-flops with no
-combinational logic — a registered pass-through that borrows UTMI signal
+**`rtl/utmi_stub.v` is toolchain plumbing only, and the records under
+`flow/smoke-utmi_stub/` anchor no design claim.** It is nine flip-flops with
+no combinational logic — a registered pass-through that borrows UTMI signal
 *names* from `spec/usb2-phy.md` §3 and implements none of UTMI's behaviour.
-It is here because a design that trivial makes every failure in the physical
-flow unambiguously a *tool* failure: there is no circuit complex enough to
-blame. Nothing recorded under `flow/smoke-utmi_stub/` says anything about the
-USB 2.0 PHY's eventual area, timing, or correctness, and no record here may
+It ran through the physical flow because a design that trivial makes every
+failure in the flow unambiguously a *tool* failure: there is no circuit
+complex enough to blame. Its driver was retired in #1013, so those records
+are **frozen** (["The frozen stub records"](#the-frozen-stub-records-1013)):
+they stay, unedited, as evidence of what the toolchain reported, and nothing
+re-mints them. Nothing under `flow/smoke-utmi_stub/` says anything about the
+USB 2.0 PHY's eventual area, timing, or correctness, and no record there may
 be cited as evidence for a `spec/` claim. The real UTMI digital layer has its
-own records in this same format, under `flow/utmi-top/records/`.
+own drivers and its own records in this same format, under
+`flow/utmi-top/records/`.
 
 **This file is the authoritative convention.** `flow/check_records.py` is its
 enforcement. Where the two disagree, this file wins and the script is the
@@ -25,9 +29,11 @@ authoritative characterization summary, which indexes every row of
 ## What the flow does
 
 Six stages, all driven through `klt` — never a raw `openroad` or `klayout`
-subprocess (`CLAUDE.md`):
+subprocess (`CLAUDE.md`). The stub's six committed requests name them; the
+real top has a `request-*-usb_utmi_top.json` of its own for each, and its
+drivers are what run the flow today:
 
-| # | Stage | Command | Committed request |
+| # | Stage | Command | The stub's committed request |
 |---|---|---|---|
 | 1 | Synthesis | `klt synthesize` (Yosys) | `request-synth-utmi_stub.json` |
 | 2 | Place & route | `klt place-and-route` (OpenROAD) | `request-par-utmi_stub.json` |
@@ -42,16 +48,18 @@ diodes included). Stage 5 compares the layout-derived netlist against *that*
 as-built netlist — not against stage 1's pre-CTS synthesis netlist, which
 describes a different design.
 
-Every stage is committed **data**, not prose. `flow/run_flow.py` does exactly
-three things to those documents: substitutes the corner, rewrites relative
-paths to absolute, and chains one stage's output into the next stage's input.
-It never invents a parameter that is not in a committed file.
+Every stage is committed **data**, not prose. A driver does exactly three
+things to those documents (`run_flow.resolve_*` and `chain_*`): substitutes
+the corner, rewrites relative paths to absolute, and chains one stage's output
+into the next stage's input. It never invents a parameter that is not in a
+committed file.
 
 ### One of the six requests is not a `klt` schema
 
 `request-drc-utmi_stub.json` carries a repo-local
-`usb2phy.flow.drc-invocation/1` schema that `run_flow.py` translates into argv
-(`drc_argv`: the one translation both drivers share, issue #549). The reason is
+`usb2phy.flow.drc-invocation/1` schema that `run_flow.drc_argv` translates into
+argv (the one translation; `run_physical_utmi_top.py` applies it to the real
+top's template, issue #549). The reason is
 the deck pin: DRC runs through the klt release
 [`drc-deck-coverage.json`](drc-deck-coverage.json) pins the curated deck to
 (`klayout-tools==0.5.0`), and `klt drc` takes no request document in that
@@ -108,38 +116,33 @@ The two real-top templates also set:
 
 ## Running it
 
-```bash
-# every committed corner (see "Corner matrix" below)
-PDK=sky130A python3 flow/run_flow.py
+The real top is run by its two drivers, documented under ["Synthesis-only
+records and the `utmi-top` experiment"](#synthesis-only-records-and-the-utmi-top-experiment)
+and ["Real-top physical driver and records"](#real-top-physical-driver-and-recordsflowrun_physical_utmi_topy-issues-116117)
+below. The stub has no driver any more (["The frozen stub records"](#the-frozen-stub-records-1013)).
+What every run needs:
 
-# one corner
-PDK=sky130A python3 flow/run_flow.py --corners tt_025C_1v80 \
-    --subset-justification "why this run is not the full matrix"
-
-# what would run, without running it
-python3 flow/run_flow.py --dry-run
-```
-
-Prerequisites: `klt`, `uvx`, a `sky130A` PDK install, and an `openroad` binary
-on `$PATH` — see [`docs/environment-setup.md`](../docs/environment-setup.md).
-DRC runs through `uvx --from` at the release `drc-deck-coverage.json` pins
+`klt`, `uvx`, a `sky130A` PDK install, and an `openroad` binary on `$PATH` —
+see [`docs/environment-setup.md`](../docs/environment-setup.md). DRC runs
+through `uvx --from` at the release `drc-deck-coverage.json` pins
 (`--drc-klt-from` overrides); the other five stages use the installed `klt`. If
 DRC still ran a different deck, the run exits `2` before writing that corner's
 record.
-Per-corner scratch lands in `flow/build/<corner>/` (gitignored). Records and
-raw `klt` envelopes land under `flow/smoke-utmi_stub/` (committed). The
-nominal corner's physical artifacts are copied into `layout/` (committed) —
-see [`layout/README.md`](../layout/README.md). (That is the stub. The real
-top commits its **layout-of-record** corner's build instead, `ss_n40C_1v60`
-since decision record 0017; see "Timing: two clocks" below.)
+Scratch lands under `flow/build/` (gitignored). Records and raw `klt`
+envelopes land under `flow/<experiment>/` (committed). The real top commits
+its **layout-of-record** corner's build under `layout/` — `ss_n40C_1v60`
+since decision record 0017, the nominal corner's before it; see
+[`layout/README.md`](../layout/README.md) and "Timing: two clocks" below. The
+stub's nominal-corner copies under `layout/` were removed in #1022.
 
 Exit codes: `0` every gate passed, `1` a gate failed (negative WNS, DRC
 violations, LVS mismatch), `2` a stage or the environment failed outright.
 
 ### How the PDK root is resolved
 
-`run_flow.py` uses `$PDK_ROOT` when it is set and `~/.ciel` otherwise, exports
-the result as `PDK_ROOT` before invoking any stage, and refuses a tree whose
+The drivers resolve the PDK root through `run_flow.resolve_pdk_root` (the
+analog layout checks too). It uses `$PDK_ROOT` when it is set and `~/.ciel`
+otherwise, exports the result as `PDK_ROOT` before invoking any stage, and refuses a tree whose
 open_pdks revision differs from the pin in `sim/corners.json`. Nothing else is
 searched: with the PDK in neither place the run exits `2` and asks for
 `PDK_ROOT` — see [`docs/environment-setup.md`](../docs/environment-setup.md).
@@ -251,15 +254,15 @@ flow/
   corners.json                   # the committed corner matrix
   drc-deck-coverage.json         # the DRC deck's known gaps, pinned by content hash
   request-*.json                 # one committed request per stage
-  run_flow.py                    # the driver (smoke-utmi_stub, all six stages)
+  run_flow.py                    # the helpers the drivers share; no driver of its own (#1013)
   run_synth_utmi_top.py          # sibling driver: utmi-top, synthesis only
   run_physical_utmi_top.py       # sibling driver: utmi-top, stages 2-6
   postlayout_verify_utmi_top.py  # sibling driver: utmi-top, SDF-annotated item 7 (issue #209)
   check_records.py               # the lint
   record_projections.py          # envelope-to-record projections the writers and the lint share (#748)
   tests/                         # the lint's own self-tests
-  build/<corner>/                # per-corner scratch (gitignored)
-  smoke-utmi_stub/               # <experiment-slug>
+  build/<driver-scratch>/        # per-driver, per-corner scratch (gitignored)
+  smoke-utmi_stub/               # <experiment-slug>; frozen, its driver retired (#1013)
     records/
       <record-id>.md             # one append-only record per corner
       MANIFEST.sha256            # one line per record: <sha256>  <filename>
@@ -275,8 +278,8 @@ flow/
 ```
 
 - **`<experiment-slug>`** — one directory per distinct claim under test, not
-  per run. `smoke-utmi_stub` is the toolchain-plumbing smoke experiment. Real
-  RTL gets its own slug.
+  per run. `smoke-utmi_stub` is the toolchain-plumbing smoke experiment, frozen
+  since #1013. Real RTL gets its own slug: the real top's is `utmi-top`.
 - **`<record-id>`** — `<YYYYMMDD>-<HHMMSS>-<short-git-sha>-<corner-id>`, e.g.
   `20260915-113028-7d56be5-tt_025C_1v80`. Every corner of one sweep shares the
   timestamp and sha, so the six records of a run sort together and are
@@ -392,25 +395,75 @@ longer exists. The fix is always to re-run the flow and mint new records —
 never to edit the hash.
 
 This is what makes "staleness is failure" enforceable rather than
-aspirational: editing `rtl/utmi_stub.v` or any committed request document
-turns every existing record red until the flow is re-run. One file is
-deliberately not an input: the minting script itself. A record names the
-revision that minted it in `git_revision`, and the lint re-derives every
-verdict from the committed envelopes, so the post-layout driver's own source
-is not hashed into `provenance.inputs` (#867).
+aspirational: editing an `rtl/usb_*.v` source or any committed request
+document turns every standing record of a live experiment red until the flow
+is re-run. One file is deliberately not an input: the minting script itself.
+A record names the revision that minted it in `git_revision`, and the lint
+re-derives every verdict from the committed envelopes, so a driver's own
+source is not hashed into `provenance.inputs` (#867, #964).
 
-**One exemption, and only one: a record another record supersedes.** Records
-are append-only, so a re-run never edits or deletes its predecessor — it
-mints a new record naming the old one in `supersedes`. The superseded record
-is then frozen evidence of what the flow reported against an *earlier*
-revision of its own committed inputs, and that is exactly what it is kept
-for; freshness, which is a claim about the current tree, is not asked of it.
-Freshness still applies in full to every **standing** record, so a request
-change with no re-run still turns the evidence red — the only thing the
-exemption removes is retro-failing history that a deliberate, recorded
-re-run has already replaced. `run_flow.py` fills `supersedes` in
-automatically from the newest existing record for the same corner, so the
-chain is machine-maintained rather than hand-asserted.
+**Two exemptions, and only two, both frozen evidence.**
+
+1. **A record another record supersedes.** Records are append-only, so a
+   re-run never edits or deletes its predecessor — it mints a new record
+   naming the old one in `supersedes`. The superseded record is then frozen
+   evidence of what the flow reported against an *earlier* revision of its
+   own committed inputs, and that is exactly what it is kept for; freshness,
+   which is a claim about the current tree, is not asked of it. Freshness
+   still applies in full to every **standing** record, so a request change
+   with no re-run still turns the evidence red — the only thing the
+   exemption removes is retro-failing history that a deliberate, recorded
+   re-run has already replaced. Each driver fills `supersedes` in
+   automatically, from the newest standing record of its own kind at that
+   corner (`run_flow.latest_record_of_kind`), so the chain is
+   machine-maintained rather than hand-asserted.
+2. **A record of an experiment whose driver is retired** — `FROZEN_EXPERIMENTS`
+   in `check_records.py`, today `smoke-utmi_stub` alone. Rule 4's only remedy
+   is a re-run, and there is none to have, so the rule is not asked. See
+   ["The frozen stub records"](#the-frozen-stub-records-1013).
+
+### The frozen stub records (#1013)
+
+`flow/run_flow.py` used to end in a second half: a driver that ran
+`rtl/utmi_stub.v` through all six stages and minted the `smoke-utmi_stub`
+records. It was retired once the real UTMI top had its own drivers and
+records, and what the drivers share stayed in `run_flow.py` — `run_klt`, the
+`resolve_*` / `chain_*` request resolvers, `drc_argv`, `resolve_pdk_root`,
+`latest_record_of_kind`, `evaluate_timing`, `power_connectivity_meta` and the
+small I/O helpers.
+
+What is frozen, exactly:
+
+- **The records.** Everything under `flow/smoke-utmi_stub/` stays as
+  committed: append-only as before, never edited, never re-minted. Six stand,
+  one per corner; the rest are superseded history.
+- **Only rule 4 is lifted.** The lint still holds every stub record to its
+  shape and required fields, the corner matrix, the timing gate, the
+  power-connectivity verdict and the pinned DRC deck. So an edit to
+  `rtl/utmi_stub.v` or to a `request-*-utmi_stub.json` — cited by stub
+  records alone — no longer turns the lint red through them, while the real
+  top's standing records still go stale on their own inputs as before. A
+  change to `corners.json`'s committed list or to the pinned deck hash still
+  fails the stub records, under rules 3 and 6 rather than 4: the freeze
+  lifts the one rule whose only remedy is a re-run, and nothing else.
+- **The committed requests stay.** The six `request-*-utmi_stub.json`
+  documents are still validated by rule 7, and the real top's static gate
+  holds its P&R and LVS requests against `request-par-utmi_stub.json` and
+  `request-lvs-utmi_stub.json` (the PDN `power` block and the LVS
+  `power_connectivity` gate). `rtl/utmi_stub.v` and its cocotb suite stay
+  too (an item 9 inventory member).
+
+What is given up, stated plainly:
+
+- **No new stub evidence after a toolchain or PDK pin change, and no
+  ready-made tool-versus-design check.** To separate a tool fault from a
+  design fault on a trivial design again, `git show` the driver at
+  `366e3231` (the last revision that had it), or hand-run the six `klt`
+  stages the `request-*-utmi_stub.json` documents describe against
+  `rtl/utmi_stub.v`.
+- **The four `layout/utmi_stub.*` copies** (#1022). Nothing read them. They
+  are in git history at the same revision, and the stub records keep citing
+  their paths and hashes.
 
 ## The timing gate
 
@@ -421,24 +474,24 @@ and `check_records.py` enforces the consistency of each against the numbers:
 | Verdict | Means | Gate |
 |---|---|---|
 | `pass` | WNS ≥ 0 and TNS ≥ 0, from a real measurement | run continues |
-| `fail` | WNS < 0, or TNS < 0 | `run_flow.py` **exits 1**; the lint rejects the record |
+| `fail` | WNS < 0, or TNS < 0 | the driver **exits 1**; the lint rejects the record |
 | `unconstrained` | OpenSTA reported its no-constrained-path sentinel | **not a pass**; requires a written `timing.note` |
 
 There are no timing waivers: a negative margin is fixed, or this rule is
 changed by review. Records keep the `timing.waiver` key, and the lint requires
 it to be `null` on every record.
 
-One rule, two readers. `evaluate_timing` in `run_flow.py` (used by the stub
-driver and by the real-top physical driver alike) *produces* a verdict;
+One rule, two readers. `evaluate_timing` in `run_flow.py` (the real-top
+physical driver's gate; the stub's, before its driver was retired) *produces* a verdict;
 `check_timing_gate` in `check_records.py` *audits* a recorded one. Both defer
 to the same function in `check_records.py` — `pass_problem` (WNS ≥ 0 **and**
 TNS ≥ 0, from a real measurement) — so a WNS of 0 over a TNS of −0.25 fails
 the corner rather than reading as a pass.
 
-### Why every corner in the committed evidence is `unconstrained`
+### Why every corner of the stub's evidence is `unconstrained`
 
-This is the single most important thing to understand about the smoke
-evidence, and it is stated here rather than buried in a record.
+This is the single most important thing to understand about the stub's
+frozen evidence, and it is stated here rather than buried in a record.
 
 `utmi_stub` is nine flip-flops whose `D` inputs are primary input ports and
 whose `Q` outputs are primary output ports. **There is no
@@ -455,11 +508,12 @@ The original report covered both the missing I/O delay support and the risk
 of interpreting the sentinel as measured slack.
 [klayout-tools#1865](https://github.com/2AMLogic/klayout-tools/issues/1865)
 
-**Consequence, stated plainly: this flow has closed no timing, at any corner.**
-The six committed records are evidence that the multi-corner plumbing runs,
-reports, and is gated — not evidence that anything met a timing target. The
-first design with a real register-to-register path will produce real numbers
-through the identical, unchanged flow.
+**Consequence, stated plainly: the stub closed no timing, at any corner.**
+Its six standing records are evidence that the multi-corner plumbing ran,
+reported, and was gated — not evidence that anything met a timing target.
+The first design with a real register-to-register path, the real top, does
+produce real numbers through the same gate ("Physical records" and "Timing:
+two clocks" below).
 
 ## The DRC coverage rule
 
@@ -525,11 +579,11 @@ Four things close it, and all four are enforced, not documented:
   nothing to read.
 - **Every record carries `stages.lvs.power_connectivity`**, `klt lvs`'s
   separate power/ground verdict (klayout-tools#1964), reported *beside*
-  `status` and never folded into it. `run_flow.py` records a klt build that
-  emits no such block as its own `unreported` status with a written note —
-  never as a pass.
-- **`run_flow.py` and `check_records.py` both gate on it.** A `mismatch` is a
-  gate failure (`run_flow.py` exits 1; the lint rejects the record); an
+  `status` and never folded into it. The drivers record a klt build that
+  emits no such block as its own `unreported` status with a written note
+  (`run_flow.power_connectivity_meta`) — never as a pass.
+- **The drivers and `check_records.py` both gate on it.** A `mismatch` is a
+  gate failure (the driver exits 1; the lint rejects the record); an
   `unchecked`/`unreported`/absent verdict on a record that claims a generated
   PDN is UNVERIFIED and must be written down as such. Records minted before
   the `power` block existed predate the verdict entirely and are not
@@ -569,7 +623,7 @@ the reason: with no `VGND` of its own to match against, the compare has
 nothing to reject the correspondence *with*, so it pairs the rail off against
 an unrelated signal net and reports `match` regardless. The 2026-10-22
 regeneration carries no such row, and nothing in a stub record says which
-case a report is in — the stub driver does not record the list — so read a
+case a report is in — the stub's driver never recorded the list — so read a
 report's own `net_correspondence` for it.
 
 **This is exactly why `power_connectivity` — not the LVS `status` above it —
@@ -590,9 +644,7 @@ signal side.
 
 `utmi-top` is the experiment for the real digital datapath (`usb_utmi_top`
 and the other `rtl/usb_*.v` sources; `rtl/utmi_stub.v` is excluded). It is
-driven by a sibling script, `flow/run_synth_utmi_top.py`, rather than a mode
-of `run_flow.py`, so the stub experiment's driver, requests and committed
-records stay byte-identical. Its stage-1 request is
+driven by `flow/run_synth_utmi_top.py`. Its stage-1 request is
 `flow/request-synth-usb_utmi_top.json`.
 
 ```bash
@@ -612,16 +664,16 @@ cocotb, which the shared worker's `klt` does not have, so the default is a
 throwaway `uvx --from klayout-tools==0.8.0 --with cocotb==2.0.1 klt`
 (`--fv-klt` overrides).
 
-The synthesis request is resolved the same way by both drivers (issue #558):
+The synthesis request is resolved by the shared resolver (issue #558):
 `run_flow.resolve_synth(template, corner=None)` loads a fresh copy of the
 template it is handed and rewrites each committed `flow/`-relative source to
 an absolute path, so a per-corner build directory cannot change which RTL a
-request means. `run_flow.py`'s `stage_synthesize` passes the stub template
-with the sweep corner as an explicit override; this driver's `synth_once`
-passes `request-synth-usb_utmi_top.json` with no corner and keeps its
-committed nominal corner. The request filename (`request-synth.json`), the
-`klt synthesize` invocation, the scratch directories, the returned paths and
-the artifact copies are unchanged.
+request means. `synth_once` passes `request-synth-usb_utmi_top.json` with no
+corner and keeps its committed nominal corner. (The stub driver, before it
+was retired, passed its own template with the sweep corner as an explicit
+override.) The request filename (`request-synth.json`), the `klt synthesize`
+invocation, the scratch directories, the returned paths and the artifact
+copies are unchanged.
 
 **How a synthesis-only record differs from a full-flow record.** It declares
 `"record_kind": "synthesis-only"` (full-flow records omit the key) and is
@@ -679,7 +731,7 @@ directory that has a `records/` directory; `--experiment` (repeatable) narrows i
 ## Real-top physical driver and records (`flow/run_physical_utmi_top.py`, issues #116/#117)
 
 Stages 2-6 (PAR, STA, extract, LVS, DRC) of the real `usb_utmi_top`, a sibling
-of `run_synth_utmi_top.py`; `run_flow.py` and the stub requests are unchanged.
+of `run_synth_utmi_top.py`; both take their shared helpers from `run_flow.py`.
 It consumes the committed `design/netlist/usb_utmi_top.v` and the templates
 `flow/request-{par,sta,sta-clk_144,sta-clk_utmi,sta-cdc,extract,lvs,drc}-usb_utmi_top.json`.
 The PDN `power` block, floorplan, IO layers and the LVS `power_connectivity`
@@ -735,10 +787,10 @@ written; the per-corner `summary.json` under `flow/build/utmi-top-physical/
   environment failure writes nothing.
 
 The `klt drc` argument list — the printed plan, the `invocation-drc.json`
-saved beside the envelope, and the argv actually run — comes from the same
-translation the stub driver uses, `run_flow.drc_argv`, fed this driver's own
-template (issue #549). The PAR, STA, extraction and LVS requests are shared
-with the stub driver too (issues #553, #929): `run_flow.resolve_par` /
+saved beside the envelope, and the argv actually run — comes from the shared
+translation `run_flow.drc_argv`, fed this driver's own template (issue #549).
+The PAR, STA, extraction and LVS requests go through the shared resolvers
+too (issues #553, #929): `run_flow.resolve_par` /
 `resolve_sta` / `resolve_extract` / `resolve_lvs` each load a fresh copy of a
 template and substitute only the corner and the chained path(s), so the
 committed `pdk.sweep_corners` list, the two-clock constraints, the extraction
@@ -829,8 +881,8 @@ DEF, six verdicts" above):
 | `sta_clk_utmi` | `request-sta-clk_utmi-usb_utmi_top.json` | readout: the 30 MHz domain alone. |
 | `sta_cdc` | `request-sta-cdc-usb_utmi_top.json` | **CDC probe.** Both clocks and *no* groups, so OpenSTA times the crossing as if the clocks were synchronous — pessimistic by construction for an asynchronous crossing. Recorded so the crossing is never described as "not looked at"; never gated. |
 
-Only `sta` gates, through the same `run_flow.evaluate_timing` the stub driver
-uses plus a hold gate (`hold_verdict`): a negative WNS, a negative TNS, a
+Only `sta` gates, through the shared `run_flow.evaluate_timing` plus a hold
+gate (`hold_verdict`): a negative WNS, a negative TNS, a
 negative hold WNS/TNS or the `1e+39` sentinel each fail the corner. The
 verdict's coverage is recorded beside it, verbatim from the envelope:
 `timing_status`, the clocks applied, the clock groups, and
