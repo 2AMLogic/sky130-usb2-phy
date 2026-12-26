@@ -182,8 +182,14 @@ LAYOUT_OF_RECORD_DECISION = "spec/decision-records/0017-utmi-top-layout-of-recor
 COMMITTED_DEF = LAYOUT_DIR / f"{TOP}.def"
 ERC_SPEC = LAYOUT_DIR / f"erc-supply-spec-{TOP}.json"
 ERC_REPORT = LAYOUT_DIR / f"erc-supply-report-{TOP}.json"
+# `--omit-antenna-tables` (klt >= 0.10.11 with --pdk, klayout-tools#10216)
+# keeps the passing gates' rows out of the committed report: `gates[]` keeps
+# only the rows that did not pass, and `antenna_summary.gates` carries klt's
+# own count per verdict. The full table is 9 MB and every layout change
+# rewrote it (issue #954); the verdicts, findings, coverage and exit code are
+# the same run's.
 ERC_ARGV = ["erc", f"layout/{TOP}.gds", run_flow.rel_to_repo(ERC_SPEC),
-            "--top", TOP, "--deck", "sky130", "--pdk", "sky130"]
+            "--top", TOP, "--deck", "sky130", "--pdk", "sky130", "--omit-antenna-tables"]
 LAYOUT_COPIES = {
     "gds": (f"{TOP}.gds", "routed GDS (DEF merged with the standard-cell GDS views)"),
     "def": (f"{TOP}.def", "routed DEF"),
@@ -719,9 +725,6 @@ def erc_meta(erc: dict) -> dict:
     checked = cov.get("checked") or []
     gates = erc.get("gates") or []
     violating = [g for g in gates if g.get("antenna_verdict") == "violate"]
-    tally: dict[str, int] = {}
-    for g in gates:
-        tally[g.get("antenna_verdict")] = tally.get(g.get("antenna_verdict"), 0) + 1
     return {
         "status": erc.get("status"),
         "erc_status": erc.get("erc_status"),
@@ -734,7 +737,7 @@ def erc_meta(erc: dict) -> dict:
         "connectivity_inapplicable": cov.get("inapplicable") or [],
         "antenna": {
             "status": erc.get("status"),
-            "verdicts": tally,
+            "verdicts": (erc.get("antenna_summary") or {}).get("gates"),
             "violating_gates": [
                 {"gate_id": g.get("gate_id"), "net": g.get("net"), "gate_area_um2": g.get("gate_area_um2"),
                  "levels": g.get("levels")}
@@ -744,7 +747,12 @@ def erc_meta(erc: dict) -> dict:
                 "The envelope's overall `status` is the antenna scope's verdict, a different "
                 "item's subject from the supply read. It is quoted verbatim here and is not "
                 "graded by this record. `pass_partial` is the sky130 antenna table's missing "
-                "poly/met3/met4/met5 limits (antenna:[\"levels\"], missing_antenna_limit)."
+                "poly/met3/met4/met5 limits (antenna:[\"levels\"], missing_antenna_limit). "
+                "`verdicts` is the report's own `antenna_summary.gates`, klt's count per verdict "
+                "over every gate: the report is written with `--omit-antenna-tables`, so its "
+                "`gates[]` keeps only the rows that did not pass and cannot be tallied here. "
+                "`exempt` counts the gates klt excused from the ratio check (a tie cell's gate "
+                "on a supply net); their rows stay in `gates[]`."
             ),
         },
         "spec": run_flow.rel_to_repo(ERC_SPEC),
@@ -923,17 +931,24 @@ def run_corner(
 # ---------------------------------------------------------------------------
 # ERC (layout-of-record corner only, once its GDS is committed under layout/)
 # ---------------------------------------------------------------------------
-def run_erc(env: dict, runner: Runner = run_flow.run_klt) -> dict:
+def run_erc(
+    env: dict, runner: Runner = run_flow.run_klt, klt_cmd: list[str] | None = None
+) -> dict:
     """Run the committed ERC supply spec against the committed layout-of-record GDS.
 
-    `klt erc` exits 3 on `status: violations`, which for this design is the
-    antenna scope's verdict; `run_klt` accepts exit 3 as a verdict envelope.
+    `ERC_ARGV` asks for `--omit-antenna-tables`, so the report klt writes is
+    the one committed verbatim: small enough for the tree, with every gate
+    still counted under `antenna_summary.gates` and every non-passing row
+    still in `gates[]`. klt refuses the flag with `--pdk` before 0.10.11
+    (klayout-tools#10216), so a `klt` older than that on PATH is `klt_cmd`'s
+    to replace (`--erc-klt-from`). `klt erc` exits 3 on `status: violations`,
+    the antenna scope's verdict; `run_klt` accepts exit 3 as a verdict envelope.
     """
     if not ERC_SPEC.is_file():
         raise run_flow.StageError(f"ERC supply spec missing: {run_flow.rel_to_repo(ERC_SPEC)}")
     if not (LAYOUT_DIR / f"{TOP}.gds").is_file():
         raise run_flow.StageError(f"layout/{TOP}.gds is not committed yet")
-    return runner(ERC_ARGV, REPO_ROOT, env)
+    return runner(ERC_ARGV, REPO_ROOT, env, klt_cmd)
 
 
 # ---------------------------------------------------------------------------
@@ -1605,6 +1620,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--drc-klt-from", metavar="REQUIREMENT", default=None,
                     help="run DRC through `uvx --from REQUIREMENT klt` (default: the release "
                          "flow/drc-deck-coverage.json pins)")
+    ap.add_argument("--erc-klt-from", metavar="REQUIREMENT", default=None,
+                    help="run the ERC read through `uvx --from REQUIREMENT klt` (default: the "
+                         "`klt` on PATH). The read needs klt >= 0.10.11, the first release that "
+                         "accepts --omit-antenna-tables with --pdk")
     args = ap.parse_args(argv)
 
     corners_cfg = run_flow.load_json(FLOW_DIR / "corners.json")
@@ -1621,12 +1640,15 @@ def main(argv: list[str] | None = None) -> int:
               file=sys.stderr)
         return 2
     klt_from = args.drc_klt_from or pinned_drc_release(coverage)
+    erc_klt_cmd = ["uvx", "--from", args.erc_klt_from, "klt"] if args.erc_klt_from else None
 
     print("flow/run_physical_utmi_top.py")
     print(f"  top      : {TOP}")
     print(f"  netlist  : {run_flow.rel_to_repo(NETLIST)}")
     print(f"  corners  : {', '.join(corners)}")
     print(f"  drc klt  : {klt_from} (deck {pinned_deck_hash(coverage)[:22]}...)")
+    print(f"  erc klt  : {args.erc_klt_from or 'the `klt` on PATH'} (needs >= 0.10.11: "
+          "--omit-antenna-tables with --pdk)")
     print(f"  layout   : of record = the {LAYOUT_OF_RECORD_CORNER} build ({LAYOUT_OF_RECORD_DECISION});"
           " every corner's STA sessions read its DEF")
     print(f"  timing   : {TIMING_COVERAGE_NOTE}")
@@ -1691,7 +1713,8 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         return 1 if any(s["gate_findings"] for s in summaries) else 0
 
-    return write_records(summaries, corners, corners_cfg, subset_justification, env, coverage, or_version)
+    return write_records(summaries, corners, corners_cfg, subset_justification, env, coverage, or_version,
+                         erc_klt_cmd=erc_klt_cmd)
 
 
 def names_live_netlist(summary: dict, live_digest: str) -> bool:
@@ -1763,6 +1786,7 @@ def write_records(
     env: dict,
     coverage: dict,
     or_version: str | None,
+    erc_klt_cmd: list[str] | None = None,
 ) -> int:
     """Mint one physical record per summary; ERC runs here, on the layout-of-record corner.
 
@@ -1774,6 +1798,8 @@ def write_records(
     it does not, nothing is staged, read or written, and an older `layout/`
     file is never read in its place. A run that leaves that corner out stages
     nothing and reads no ERC: its corners timed the committed DEF.
+    `erc_klt_cmd` is the command the read runs through (`--erc-klt-from`);
+    `None` is the `klt` on PATH, the command every other stage but DRC uses.
     Before any of that, every summary must name the netlist now in the tree,
     and that netlist the one the standing synthesis record pinned, so nothing
     is copied or read from a netlist place-and-route did not read; and every
@@ -1845,7 +1871,7 @@ def write_records(
         if corner == LAYOUT_OF_RECORD_CORNER:
             shutil.copy2(staged_gds, LAYOUT_DIR / LAYOUT_COPIES["gds"][0])
             try:
-                erc = run_erc(env)
+                erc = run_erc(env, klt_cmd=erc_klt_cmd)
             except run_flow.StageError as exc:
                 print(f"\nrun_physical_utmi_top: ERC failed on the layout-of-record corner:\n  {exc}", file=sys.stderr)
                 return 2

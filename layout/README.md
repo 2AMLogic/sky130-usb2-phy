@@ -50,7 +50,7 @@ above still commits its nominal corner's build.
 | `usb_utmi_top.asbuilt.v` | As-built gate-level netlist — the LVS reference | `klt place-and-route` (`verilog_path`) |
 | `usb_utmi_top.extracted.spice` | Layout-derived netlist at cell granularity — the LVS layout side | `klt extract` (`abstract_cells`) |
 | `erc-supply-spec-usb_utmi_top.json` | The T1 item 11 supply spec for the real top, with sky130 well/substrate `ties[]` | committed data |
-| `erc-supply-report-usb_utmi_top.json` | Verbatim supply-connectivity and per-gate antenna report for that spec and the committed GDS | `klt erc --format json` |
+| `erc-supply-report-usb_utmi_top.json` | Verbatim supply-connectivity and antenna report for that spec and the committed GDS, in the compact graded form: `gates[]` keeps only the rows that did not pass and `antenna_summary` counts every gate per verdict (issue #954) | `klt erc --format json --omit-antenna-tables` (klt ≥ 0.10.11) |
 | `usb_utmi_top.spef` | Post-route parasitics for timing, extracted from the committed GDS with one series R and one ground C per net plus vertical-overlap coupling | `klt extract` (`parasitics`, `spef`; issue #209) |
 | `usb_utmi_top.sdf` | Post-route delay file for T1 item 7 (digital): `klt sta` with both clock domains declared, `read_spef` then `write_sdf` on the SPEF above and the committed DEF | `klt sta` (`sdf: true`, issue #209) |
 
@@ -157,8 +157,10 @@ an unrelated signal net.
 ### ERC supply read — one island each, no short, ties checked
 
 `klt erc layout/usb_utmi_top.gds layout/erc-supply-spec-usb_utmi_top.json
---top usb_utmi_top --deck sky130 --pdk sky130 --format json` on the committed
-GDS. The connectivity half is the item-11 read and it is **clean**:
+--top usb_utmi_top --deck sky130 --pdk sky130 --omit-antenna-tables
+--format json` on the committed GDS, under klt 0.10.12 (the first releases
+that accept `--omit-antenna-tables` with `--pdk` are 0.10.11 and later). The
+connectivity half is the item-11 read and it is **clean**:
 
 - `VPWR` and `VGND` each resolve to **exactly one island**
   as the supply spec requires.
@@ -175,28 +177,48 @@ GDS. The connectivity half is the item-11 read and it is **clean**:
   (the `dnwell` layer) instead of reporting `substrate_isolation_undecidable`.
   `inapplicable` and `skipped` are empty.
 
-The envelope's **overall `status` is `violations` (exit 3), and that is the
-antenna scope's verdict, a different item's subject** — quoted in the record's
-`stages.erc.antenna`, not graded here. The gate nets are `pass_partial`
-where the sky130 antenna table lacks poly/met3/met4/met5 limits
-(`antenna:["levels"]`, `missing_antenna_limit`). The single `violate` is
-gate net `D,HI,VPWR`, which exceeds the li1 limit. That net is the VPWR
-supply reached through `sky130_fd_sc_hd__conb_1`, the
-constant-bind cell that ties its `HI` output to VPWR on li1 inside the cell;
-the reset synchronizers' `D` inputs are driven by it, so the ERC connectivity
-model sees their gates on the VPWR net and attributes the whole supply grid's
-li1 conductor area to one gate. The model has no diffusion-diode accounting
-on sky130 and no supply-net exemption, so a supply-tied constant fails by
-construction. The device-aware antenna check in `klt place-and-route` passed
-after repair. Filed upstream
-as [klayout-tools#9453](https://github.com/2AMLogic/klayout-tools/issues/9453).
-It is recorded, not waived: the report is committed verbatim, and the record's
-antenna block must equal it.
+The envelope's **overall `status` is `clean_partial` (exit 0), and that is
+the antenna scope's verdict, a different item's subject** — quoted in the
+record's `stages.erc.antenna`, not graded here. No gate violates the ratio
+check. The gate nets are `pass_partial` where the sky130 antenna table lacks
+poly/met3/met4/met5 limits (`antenna:["levels"]`, `missing_antenna_limit`).
+The one row `gates[]` keeps is gate net `D,HI,VPWR`, the VPWR supply reached
+through `sky130_fd_sc_hd__conb_1`, the constant-bind cell that ties its `HI`
+output to VPWR on li1 inside the cell; the reset synchronizers' `D` inputs
+are driven by it, so the ERC connectivity model sees their gates on the VPWR
+net and attributes the whole supply grid's li1 conductor area to one gate.
+klt exempts a gate on a supply net from the ratio check
+(`antenna_exemption`, `reason: "supply_net"`): the row is kept with
+`unchecked` verdicts and null ratios and counted under `exempt`, and its
+levels are `inapplicable` in `coverage`. Before that exemption
+([klayout-tools#9453](https://github.com/2AMLogic/klayout-tools/issues/9453),
+closed 2026-12-08) the same net was a `violate` and the status
+`violations`: the model has no diffusion-diode accounting on sky130, so a
+supply-tied constant failed by construction. The device-aware antenna check
+in `klt place-and-route` passed after repair. It is recorded, not waived: the
+report is committed verbatim, and the record's antenna block must equal it.
+
+**The committed form is the compact one (issue #954).** With
+`--omit-antenna-tables`, `gates[]` keeps only the rows whose verdict is not
+`pass` or `pass_partial` — here the one exempt row — and `antenna_summary`
+carries what the dropped rows said: `gates`, one count per verdict (`pass`,
+`pass_partial`, `violate`, `unchecked` and `exempt`; the five add up to
+`gate_count`, 3407), and `levels[]`, one entry per stackup level with its
+pass, violate and unchecked counts, how many gates have conductor on it, and
+the worst graded ratio with its gate. Verdicts, findings, coverage and the
+exit code are those of the same run without the flag, and `klt erc --check
+<report> --rerun` replays the flag from `antenna_tables_omitted: true`. The
+full table — 9.5 MB and 280,000 lines, against 0.5 MB and 14,000 here, and
+rewritten by every layout change — is regenerated in seconds by leaving the
+flag out.
 
 The lint checks the ERC report's `provenance.input.content_hash` against the
 physical record's hash of `usb_utmi_top.gds` and its
 `provenance.spec.content_hash` against the spec's `provenance.inputs` entry
-in that record.
+in that record. It holds the record's `stages.erc.antenna.verdicts` to the
+report's `antenna_summary.gates` — it never re-counts `gates[]`, which keeps
+only the non-passing rows — and a report without `antenna_summary` is a
+finding of its own.
 
 **The stub's read this spec is described against is no longer committed.**
 The spec's `_comment` describes it as "the stub's

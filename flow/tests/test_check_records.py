@@ -5496,6 +5496,56 @@ def test_superseded_layout_of_record_record_skips_only_the_replaced_erc_report(s
     assert any("stages.drc.violation_count differs from drc-report.json" in msg for msg in messages)
 
 
+def test_physical_antenna_verdicts_are_the_report_s_own_count(
+    phys_sandbox: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """`stages.erc.antenna.verdicts` is the report's `antenna_summary.gates`, never a
+    re-count of `gates[]` (issue #954).
+
+    The committed report is written with `--omit-antenna-tables`: `gates[]`
+    keeps only the rows that did not pass, so the per-verdict tally cannot be
+    re-derived from it. The record must quote klt's own count, and a report
+    that carries none is a finding in its own right: two missing values must
+    never compare equal.
+    """
+    erc = Path(check_records.PHYSICAL_ERC_REPORT).name
+    path = layout_of_record_physical_record(phys_sandbox)
+    meta = read_meta(path)
+    report = check_records.REPO_ROOT / check_records.artifact_entry(meta, erc)["path"]
+    committed = json.loads(report.read_text(encoding="utf-8"))
+    counts = committed["antenna_summary"]["gates"]
+    assert committed["antenna_tables_omitted"] is True
+    assert sum(counts.values()) == committed["gate_count"] > len(committed["gates"])
+    assert meta["stages"]["erc"]["antenna"]["verdicts"] == counts
+
+    edited = copy.deepcopy(meta)
+    verdicts = edited["stages"]["erc"]["antenna"]["verdicts"]
+    verdicts["pass_partial"] += 1
+    findings = check_records.Findings()
+    check_records.check_physical(edited, path, findings, reads=check_records.FileReads())
+    assert any(
+        "stages.erc.antenna.verdicts is" in msg and erc in msg and "antenna_summary.gates" in msg
+        for msg in findings_msg(findings, "physical")
+    ), findings_msg(findings, "physical")
+
+    # A report without the summary -- the full-table form, or one klt wrote
+    # without the flag -- is rehashed as this record's own, so the hash pass
+    # is silent and the missing count is the finding.
+    full = {k: v for k, v in committed.items() if k != "antenna_summary"}
+    data = json.dumps(full).encode("utf-8")
+    meta["provenance"]["artifacts"] = [
+        {**e, "content_hash": sha256_bytes(data)} if e["path"].endswith("/" + erc) else e
+        for e in meta["provenance"]["artifacts"]
+    ]
+    serve_file(monkeypatch, report, data)
+    findings = check_records.Findings()
+    check_records.check_physical(meta, path, findings, reads=check_records.FileReads())
+    messages = findings_msg(findings, "physical")
+    assert not any("has changed since this record" in msg for msg in messages), messages
+    assert any("carries no antenna_summary.gates" in msg for msg in messages), messages
+    assert not any("stages.erc.antenna.verdicts is" in msg for msg in messages), messages
+
+
 @pytest.mark.parametrize(("report", "dotted"), [
     ("extract-parasitics-report.json", ("stages", "parasitics_extract", "status")),
     ("sta-sdf-report.json", ("stages", "sta_sdf", "status")),

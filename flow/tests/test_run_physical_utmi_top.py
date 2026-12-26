@@ -628,12 +628,16 @@ def test_supply_to_signal_pairings_are_read_from_the_envelope():
 
 
 def test_erc_gates(tmp_path):
+    # The committed form (issue #954): `--omit-antenna-tables` keeps only the
+    # non-passing rows in `gates[]` and counts every gate in `antenna_summary`.
     ok = {"status": "violations", "erc_status": "clean", "erc_finding_count": 0,
           "nets": [{"name": "VPWR", "matched_islands": 1}, {"name": "VGND", "matched_islands": 1}],
           "erc_coverage": {"checked": ["erc.missing_tie:[\"a\"]", "erc.supply_short",
                                        "erc.supply_short.substrate"],
                            "skipped": [], "inapplicable": []},
-          "gates": [{"gate_id": "g", "net": "n", "antenna_verdict": "pass_partial"}]}
+          "antenna_tables_omitted": True,
+          "gates": [{"gate_id": "g", "net": "n", "antenna_verdict": "violate"}],
+          "antenna_summary": {"gates": {"pass": 0, "pass_partial": 2, "violate": 1, "unchecked": 0, "exempt": 0}}}
     assert rp.erc_findings("tt_025C_1v80", ok) == []
     split = dict(ok, nets=[{"name": "VPWR", "matched_islands": 2}])
     assert any("one island" in f for f in rp.erc_findings("tt_025C_1v80", split))
@@ -642,8 +646,20 @@ def test_erc_gates(tmp_path):
     findings = rp.erc_findings("tt_025C_1v80", skipped)
     assert any("supply_short" in f for f in findings) and any("skipped tie" in f for f in findings)
     meta = rp.erc_meta(ok)
-    assert meta["antenna"]["verdicts"] == {"pass_partial": 1}
+    assert meta["antenna"]["verdicts"] == {"pass": 0, "pass_partial": 2, "violate": 1, "unchecked": 0, "exempt": 0}
+    assert [g["gate_id"] for g in meta["antenna"]["violating_gates"]] == ["g"]
     assert meta["supply_islands"] == {"VPWR": 1, "VGND": 1} and meta["ties_skipped"] == []
+    # A report klt wrote without the flag has no count to quote: the record
+    # says so (None) rather than re-counting a `gates[]` that may be truncated.
+    full = {k: v for k, v in ok.items() if k != "antenna_summary"}
+    assert rp.erc_meta(full)["antenna"]["verdicts"] is None
+
+
+def test_erc_argv_omits_the_antenna_tables():
+    assert rp.ERC_ARGV == [
+        "erc", "layout/usb_utmi_top.gds", "layout/erc-supply-spec-usb_utmi_top.json",
+        "--top", "usb_utmi_top", "--deck", "sky130", "--pdk", "sky130", "--omit-antenna-tables",
+    ]
 
 
 # --------------------------------------------------------------------------
@@ -853,7 +869,9 @@ CLEAN_ERC = {
     "nets": [{"name": "VPWR", "matched_islands": 1}, {"name": "VGND", "matched_islands": 1}],
     "erc_coverage": {"checked": ["erc.missing_tie:[\"a\"]", "erc.supply_short"],
                      "skipped": [], "inapplicable": []},
-    "gates": [{"gate_id": "g", "net": "n", "antenna_verdict": "pass_partial"}],
+    "antenna_tables_omitted": True,
+    "gates": [{"gate_id": "g", "net": "n", "antenna_verdict": "violate"}],
+    "antenna_summary": {"gates": {"pass": 0, "pass_partial": 2, "violate": 1, "unchecked": 0, "exempt": 0}},
 }
 PUBLISH = ["--corners", RECORD_CORNER, "--subset-justification", "one mocked corner"]
 SYNTHESIS_RECORD = f"20261217-000000-abcdef0-{rp.NOMINAL_CORNER}"
@@ -940,7 +958,7 @@ def test_record_netlist_fields_are_the_digest_the_summary_verified(
         tmp_path, monkeypatch, move_source):
     moved = tmp_path / "moved-netlist.v"
 
-    def erc(env):
+    def erc(env, klt_cmd=None):
         if move_source:
             source.rename(moved)
         return CLEAN_ERC
@@ -970,7 +988,7 @@ def test_record_netlist_fields_are_the_digest_the_summary_verified(
 # --------------------------------------------------------------------------
 def erc_on_the_staged_gds(rebuild: Path | None = None):
     """An ERC read of the staged layout GDS that reports the digest it read, as `klt erc` does."""
-    def erc(env):
+    def erc(env, klt_cmd=None):
         if rebuild is not None:
             rebuild.write_text("rebuilt after the ERC read\n")
         return {**CLEAN_ERC, "provenance": {
@@ -1048,7 +1066,7 @@ def test_record_quotes_the_archived_sta_request_not_a_template_edited_since(tmp_
             handed.append(json.loads((Path(cwd) / name).read_text()))
         return inner(args, cwd, env, klt_cmd)
 
-    sandbox(monkeypatch, tmp_path, run, lambda env: CLEAN_ERC)
+    sandbox(monkeypatch, tmp_path, run, lambda env, klt_cmd=None: CLEAN_ERC)
     write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST).removeprefix("sha256:")})
     assert rp.main(PUBLISH) == 0
     meta, artifacts = published_record()
@@ -1063,7 +1081,7 @@ def test_record_quotes_the_archived_sta_request_not_a_template_edited_since(tmp_
 
 @pytest.mark.parametrize("contents", [b"{", b'["invalid"]'], ids=["malformed", "non-object"])
 def test_invalid_saved_sta_request_in_later_corner_preserves_evidence(tmp_path, monkeypatch, capsys, contents):
-    sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), lambda env: CLEAN_ERC)
+    sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), lambda env, klt_cmd=None: CLEAN_ERC)
     write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST)})
     other = next(c for c in CORNERS if c != RECORD_CORNER)
     args = ["--corners", f"{RECORD_CORNER},{other}", "--subset-justification", "mocked corners"]
@@ -1091,7 +1109,7 @@ def test_record_archives_the_sta_bytes_checked_before_erc(tmp_path, monkeypatch)
     name = rp.REQUEST_NAMES["sta"]
     original = b""
 
-    def replace_during_erc(env):
+    def replace_during_erc(env, klt_cmd=None):
         nonlocal original
         source = rp.BUILD_ROOT / RECORD_CORNER / name
         original = source.read_bytes()
@@ -1108,7 +1126,7 @@ def test_record_archives_the_sta_bytes_checked_before_erc(tmp_path, monkeypatch)
 
 def test_a_record_with_no_archived_sta_request_quotes_no_constraints(tmp_path, monkeypatch):
     """The template never stands in for a request that was not archived."""
-    sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), lambda env: CLEAN_ERC)
+    sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), lambda env, klt_cmd=None: CLEAN_ERC)
     write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST).removeprefix("sha256:")})
     run = rp.run_corner
 
@@ -1138,7 +1156,7 @@ def test_publishing_archives_the_validated_drc_invocation(tmp_path, monkeypatch,
     source = tmp_path / "build" / RECORD_CORNER / name
     original = b""
 
-    def erc(env):
+    def erc(env, klt_cmd=None):
         nonlocal original
         original = source.read_bytes()
         source.write_bytes(replacement)
@@ -1158,7 +1176,7 @@ def test_publishing_archives_the_validated_drc_invocation(tmp_path, monkeypatch,
 
 def test_invalid_drc_invocation_in_later_corner_stops_publication(tmp_path, monkeypatch):
     sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)),
-            lambda env: pytest.fail("ERC ran with an invalid DRC invocation"))
+            lambda env, klt_cmd=None: pytest.fail("ERC ran with an invalid DRC invocation"))
     write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST)})
     other = next(c for c in CORNERS if c != RECORD_CORNER)
     run = rp.run_corner
@@ -1174,6 +1192,32 @@ def test_invalid_drc_invocation_in_later_corner_stops_publication(tmp_path, monk
     assert not list(rp.LAYOUT_DIR.iterdir())
     assert not rp.ARTIFACTS_DIR.exists()
     assert list(rp.RECORDS_DIR.iterdir()) == [rp.RECORDS_DIR / f"{SYNTHESIS_RECORD}.md"]
+
+
+# --------------------------------------------------------------------------
+# The ERC read's klt is --erc-klt-from's, and the read's alone (issue #954)
+# --------------------------------------------------------------------------
+@pytest.mark.parametrize("requirement", [None, "klayout-tools==0.10.12"], ids=["path", "pinned"])
+def test_erc_klt_from_reaches_the_erc_read_alone(tmp_path, monkeypatch, requirement):
+    """`--erc-klt-from REQ` runs the ERC read through `uvx --from REQ klt`.
+
+    Every other stage keeps its command: DRC its pinned release, the rest the
+    `klt` on PATH. Without the option the read uses that `klt` too.
+    """
+    erc_cmds: list = []
+
+    def erc(env, klt_cmd=None):
+        erc_cmds.append(klt_cmd)
+        return CLEAN_ERC
+
+    stage_cmds: list = []
+    sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path), klt_cmds=stage_cmds), erc)
+    write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST)})
+    args = PUBLISH + (["--erc-klt-from", requirement] if requirement else [])
+    assert rp.main(args) == 0
+    assert erc_cmds == [["uvx", "--from", requirement, "klt"] if requirement else None]
+    assert stage_cmds.count(None) == len(stage_cmds) - 1  # every stage but DRC
+    assert stage_cmds[-1] == ["uvx", "--from", "klayout-tools==0.5.0", "klt"]
 
 
 def _reload_meta(tmp_path, corner="tt_025C_1v80"):
@@ -1377,7 +1421,7 @@ def test_a_run_mints_six_verdicts_on_one_def_and_one_record_carrying_the_stream(
         (par_dir / name).write_text(f"mocked {name}\n")
     par = {"def_path": FAKE_DEF, "gds_path": str(par_dir / "a.gds"), "verilog_path": str(par_dir / "a.v"),
            "clock_roots": BOTH_ROOTS}
-    source = sandbox(monkeypatch, tmp_path, fake_runner({"place-and-route": par}), lambda env: dict(CLEAN_ERC))
+    source = sandbox(monkeypatch, tmp_path, fake_runner({"place-and-route": par}), lambda env, klt_cmd=None: dict(CLEAN_ERC))
     write_synthesis_record({"sha256": run_flow.sha256_file(source)})
     other = "tt_025C_1v80"
     code = rp.main(["--corners", f"{other},{RECORD_CORNER}", "--subset-justification", "mocked corners"])
