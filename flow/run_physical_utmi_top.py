@@ -665,7 +665,7 @@ def gate_findings(corner: str, results: dict) -> tuple[list[str], dict]:
     sta = results.get("sta")
     if sta is not None:
         verdict, note = run_flow.evaluate_timing(
-            sta.get("worst_slack_ns"), sta.get("total_negative_slack_ns"), None
+            sta.get("worst_slack_ns"), sta.get("total_negative_slack_ns")
         )
         hold = hold_verdict(sta.get("worst_hold_slack_ns"), sta.get("total_negative_hold_slack_ns"))
         timing = {

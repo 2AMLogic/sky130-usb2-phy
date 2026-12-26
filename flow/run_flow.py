@@ -55,11 +55,7 @@ import pdk_pin  # noqa: E402  (path set above on purpose; the shared pinned-PDK 
 RECORD_SCHEMA = "usb2phy.flow.record/1"
 
 UNCONSTRAINED_NOTE = (
-    "`utmi_stub` has nine flip-flops connected directly to the input and output "
-    "ports, with no register-to-register paths. The committed requests constrain "
-    "only the clock and supply no input or output delays. OpenSTA therefore has "
-    "no constrained data path to time and reports its worst-slack sentinel "
-    "(`1e+39`). The flow records this corner as unconstrained."
+    "OpenSTA returned its unconstrained sentinel: no constrained path was timed."
 )
 
 
@@ -380,7 +376,7 @@ def chain_lvs(request: dict, layout_netlist: str, reference_netlist: str) -> dic
 # --------------------------------------------------------------------------
 # Timing gate
 # --------------------------------------------------------------------------
-def evaluate_timing(wns, tns, _unused: None = None) -> tuple[str, str]:
+def evaluate_timing(wns, tns) -> tuple[str, str]:
     """Classify one corner's timing result. Pure function -- unit tested.
 
     Returns `(verdict, note)` where verdict is one of pass / fail /
@@ -389,10 +385,6 @@ def evaluate_timing(wns, tns, _unused: None = None) -> tuple[str, str]:
 
     The rule lives in check_records (`pass_problem`) so this classifier and the
     record lint can never disagree about what a `pass` verdict requires.
-
-    The third argument is ignored. `run_physical_utmi_top.py` still passes
-    `None` there, and that file is bound by the item 2 attestation (#906): drop
-    both in the next change that re-attests it.
     """
     if not isinstance(wns, (int, float)) or not isinstance(tns, (int, float)):
         return "fail", "STA reported no numeric slack at this corner."
