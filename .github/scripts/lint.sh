@@ -14,8 +14,8 @@
 #
 # It is NOT a substitute for `npm run check:ci` (the real functional
 # verification suite, scripts/check-ci.sh), and it does not re-run the physical
-# flow. Re-running the flow is `flow/run_flow.py`, which needs the full
-# toolchain; see flow/README.md.
+# flow. Re-running the flow is the `flow/run_*_utmi_top.py` drivers, which need
+# the full toolchain; see flow/README.md.
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

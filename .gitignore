@@ -9,10 +9,10 @@ __pycache__/
 # artifact store, not in git, so corners/ logs are no longer re-admitted here. The historical
 # corners/<record-id>/ logs are already tracked and stay (tracking overrides ignore rules).
 sim/build/
-# synthesis / P&R scratch: flow/run_flow.py's per-corner working directories
-# (flow/build/<corner>/, each with its own .klt/ output tree), plus any .klt/
-# tree left behind by running a klt command by hand from flow/. The committed
-# evidence is flow/smoke-utmi_stub/ and layout/, never these.
+# synthesis / P&R scratch: the flow drivers' working directories under
+# flow/build/ (with their .klt/ output trees), plus any .klt/ tree left behind
+# by running a klt command by hand from flow/. The committed evidence is the
+# flow/<experiment>/ records and layout/, never these.
 flow/build/
 flow/.klt/
 # layout/analog/<block>/run_checks.py's per-leaf working reports, overwritten in

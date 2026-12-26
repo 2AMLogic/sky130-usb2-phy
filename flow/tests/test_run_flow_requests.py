@@ -1,14 +1,20 @@
 """The shared `klt` request resolvers (#553, #558, #929).
 
 `klt synthesize`, `klt place-and-route`, `klt sta`, `klt extract` and
-`klt lvs` each take a request document, and both UTMI drivers build that
-document the same way from their own committed template: substitute the corner
-(synthesis: only the stub sweep; extraction and LVS name none) and the chained
-path(s), change nothing else. That substitution lives once --
+`klt lvs` each take a request document, and the real top's drivers build that
+document the same way from a committed template: substitute the corner where
+the stage has one (extraction and LVS name none) and the chained path(s),
+change nothing else. That substitution lives once --
 `run_flow.resolve_synth` / `resolve_par` / `resolve_sta` / `resolve_extract` /
-`resolve_lvs` -- and each driver calls it with its own template: the stub's
-`stage_*` functions here, `run_physical_utmi_top.py` in its own tests and
-`run_synth_utmi_top.py` in `test_run_synth_utmi_top.py`.
+`resolve_lvs` -- and each driver calls it with its own template:
+`run_physical_utmi_top.py` in its own tests and `run_synth_utmi_top.py` in
+`test_run_synth_utmi_top.py`.
+
+Both committed template sets are resolved here. The stub's
+(`request-*-utmi_stub.json`) has had no driver since #1013 retired it, but the
+documents stay committed: the lint validates them, and the real top's static
+gate holds its P&R and LVS requests against them. A resolver is pinned on them
+as on any committed template.
 
 Every resolver pins the WHOLE resolved document against
 `{**template, <substituted fields>}`, so a resolver that touched or dropped
@@ -17,7 +23,7 @@ options -- fails here rather than silently changing a request. Key order is
 pinned too: `run_flow.write_json` keeps insertion order, so the bytes a stage
 hands to `klt` depend on it.
 
-Mocked runners only. No `klt`, no PDK, no network.
+Pure functions only. No `klt`, no PDK, no network.
 """
 
 from __future__ import annotations
@@ -205,75 +211,3 @@ def test_every_call_resolves_a_fresh_document(resolve, template_name, chained, m
     assert dirty != clean
     assert resolve(path, *chained) == clean
     assert run_flow.load_json(path) == pristine
-
-
-# --------------------------------------------------------------------------
-# The stub stages: committed template in, request file + `klt` argv out
-# --------------------------------------------------------------------------
-def record_run_klt(monkeypatch) -> list[dict]:
-    calls: list[dict] = []
-
-    def fake(args, cwd, env, klt_cmd=None):
-        calls.append({"args": list(args), "cwd": cwd})
-        return {"status": "ok"}
-
-    monkeypatch.setattr(run_flow, "run_klt", fake)
-    return calls
-
-
-@pytest.mark.parametrize("corner", CORNERS)
-def test_stub_stages_write_the_resolved_request_and_run_klt_on_it(tmp_path, monkeypatch, corner):
-    calls = record_run_klt(monkeypatch)
-    run_flow.stage_synthesize(corner, tmp_path, {})
-    run_flow.stage_place_and_route(corner, tmp_path, NETLIST, {})
-    run_flow.stage_sta(corner, tmp_path, DEF, {})
-    envelope, output = run_flow.stage_extract(tmp_path, GDS, {})
-    run_flow.stage_lvs(tmp_path, LAYOUT, REFERENCE, {})
-    assert envelope == {"status": "ok"}
-    assert output == str((tmp_path / ".klt" / "extract" / "utmi_stub.gate.spice").resolve())
-    assert Path(output).parent.is_dir()
-    assert calls == [
-        {"args": ["synthesize", "request-synth.json"], "cwd": tmp_path},
-        {"args": ["place-and-route", "request-par.json"], "cwd": tmp_path},
-        {"args": ["sta", "request-sta.json"], "cwd": tmp_path},
-        {"args": ["extract", "request-extract.json"], "cwd": tmp_path},
-        {"args": ["lvs", "request-lvs.json"], "cwd": tmp_path},
-    ]
-
-    synth = run_flow.load_json(template("synth", "utmi_stub"))
-    par = run_flow.load_json(template("par", "utmi_stub"))
-    sta = run_flow.load_json(template("sta", "utmi_stub"))
-    extract = run_flow.load_json(template("extract", "utmi_stub"))
-    lvs = run_flow.load_json(template("lvs", "utmi_stub"))
-    assert json.loads((tmp_path / "request-synth.json").read_text()) == {
-        **synth,
-        "sources": [str((FLOW_DIR / s).resolve()) for s in synth["sources"]],
-        "pdk": {**synth["pdk"], "corner": corner},
-    }
-    assert json.loads((tmp_path / "request-par.json").read_text()) == {
-        **par,
-        "netlist": NETLIST,
-        "pdk": {**par["pdk"], "corner": corner},
-    }
-    assert json.loads((tmp_path / "request-sta.json").read_text()) == {
-        **sta,
-        "def": DEF,
-        "pdk": {**sta["pdk"], "corner": corner},
-    }
-    assert json.loads((tmp_path / "request-extract.json").read_text()) == {
-        **extract,
-        "file": GDS,
-        "output": output,
-    }
-    assert json.loads((tmp_path / "request-lvs.json").read_text()) == {
-        **lvs,
-        "layout": {**lvs["layout"], "netlist": LAYOUT},
-        "reference": {**lvs["reference"], "netlist": REFERENCE},
-    }
-    assert sorted(p.name for p in tmp_path.iterdir() if p.is_file()) == [
-        "request-extract.json",
-        "request-lvs.json",
-        "request-par.json",
-        "request-sta.json",
-        "request-synth.json",
-    ]

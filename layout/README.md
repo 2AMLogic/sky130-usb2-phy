@@ -1,47 +1,20 @@
 # `layout/` — committed physical artifacts
 
-**The `utmi_stub` files are toolchain plumbing and anchor no design claim.**
-`utmi_stub` is nine flip-flops with no combinational logic. See
-[`flow/README.md`](../flow/README.md)'s opening paragraph; nothing named
-`utmi_stub` here may be cited as evidence for a `spec/` claim.
-
 **The `usb_utmi_top` files are the real UTMI digital top**, and they anchor
 claims about that top's physical implementation — whatever its verdicts say.
 They landed with the six-corner physical records of issue #117 and are
 described under ["The real UTMI top"](#the-real-utmi-top-issue-117) below.
-
-## What lands here
-
-`flow/run_flow.py` copies the **nominal corner**'s (`tt_025C_1v80`) physical
-artifacts into this directory, and only that corner's:
-
-| File | What it is | Produced by |
-|---|---|---|
-| `utmi_stub.gds` | Routed GDS — the DEF merged with the standard-cell GDS views via KLayout's `pya`, in-process | `klt place-and-route` (`gds_path`) |
-| `utmi_stub.def` | Routed DEF | `klt place-and-route` (`def_path`) |
-| `utmi_stub.asbuilt.v` | As-built gate-level netlist: CTS buffers, `repair_design`/`repair_timing` resizes and antenna diodes included. **This is the LVS reference**, not the pre-CTS synthesis netlist | `klt place-and-route` (`verilog_path`) |
-| `utmi_stub.extracted.spice` | Layout-derived netlist at cell-instance granularity (every standard cell a pin-only black box). **This is the LVS layout side** | `klt extract` (`abstract_cells`) |
-
-Naming is `<hdl_toplevel>.<role>.<ext>`, with the routed DEF/GDS taking the
-bare `<hdl_toplevel>.<ext>` form. One top-level design per name — there is no
-per-corner or per-run suffix here, because only one corner's artifacts are
-ever committed.
-
-The other five committed corners each get a full, independent rebuild, but
-their DEF/GDS stay in gitignored scratch under `flow/build/<corner>/`. Their
-content hashes are recorded in their evidence records, so a run is
-reproducible and auditable; the files themselves are regenerated on demand
-rather than stored six times over.
+Nothing named `utmi_stub` is committed here any more: [the stub's
+copies](#the-stubs-copies-1013-1022) were removed in #1022. Nothing named
+`utmi_stub` may be cited as evidence for a `spec/` claim.
 
 ## The real UTMI top (issue #117)
 
 `flow/run_physical_utmi_top.py` copies the **layout-of-record corner's**
-(`ss_n40C_1v60`) artifacts here, beside the stub's and under the same
-`<hdl_toplevel>.<role>` naming, and runs the ERC supply read against the
-committed GDS. The layout of record is the build that closes at all six
-committed corners ([decision record 0017](../spec/decision-records/0017-utmi-top-layout-of-record.md),
-#902); before it the nominal corner's build was the one committed. The stub
-above still commits its nominal corner's build.
+(`ss_n40C_1v60`) artifacts here, under the `<hdl_toplevel>.<role>` naming, and
+runs the ERC supply read against the committed GDS. The layout of record is
+the build that closes at all six committed corners ([decision record 0017](../spec/decision-records/0017-utmi-top-layout-of-record.md),
+#902); before it the nominal corner's build was the one committed.
 
 | File | What it is | Produced by |
 |---|---|---|
@@ -53,6 +26,17 @@ above still commits its nominal corner's build.
 | `erc-supply-report-usb_utmi_top.json` | Verbatim supply-connectivity and per-gate antenna report for that spec and the committed GDS | `klt erc --format json` |
 | `usb_utmi_top.spef` | Post-route parasitics for timing, extracted from the committed GDS with one series R and one ground C per net plus vertical-overlap coupling | `klt extract` (`parasitics`, `spef`; issue #209) |
 | `usb_utmi_top.sdf` | Post-route delay file for T1 item 7 (digital): `klt sta` with both clock domains declared, `read_spef` then `write_sdf` on the SPEF above and the committed DEF | `klt sta` (`sdf: true`, issue #209) |
+
+Naming is `<hdl_toplevel>.<role>.<ext>`, with the routed DEF/GDS taking the
+bare `<hdl_toplevel>.<ext>` form. One top-level design per name — there is no
+per-corner or per-run suffix here, because only one corner's artifacts are
+ever committed.
+
+The other five committed corners each get a full, independent rebuild, but
+their DEF/GDS stay in gitignored scratch under `flow/build/`. Their content
+hashes are recorded in their evidence records, so a run is reproducible and
+auditable; the files themselves are regenerated on demand rather than stored
+six times over.
 
 In the [UTMI top records](../flow/utmi-top/records/), use the newest
 `physical` record of the layout-of-record corner (`ss_n40C_1v60`) and the
@@ -290,14 +274,13 @@ session definitions and how the flow computes eligibility, see
 evidence-record convention:
 
 ```
-flow/smoke-utmi_stub/
+flow/utmi-top/
   records/<record-id>.md                 # the human-readable verdict + provenance
   artifacts/<record-id>/drc-report.json  # `klt drc` envelope, verbatim
   artifacts/<record-id>/lvs-report.json  # `klt lvs` envelope, verbatim
   artifacts/<record-id>/extract-report.json
   artifacts/<record-id>/place-and-route-report.json
-  artifacts/<record-id>/sta-report.json
-  artifacts/<record-id>/synthesize-report.json
+  artifacts/<record-id>/sta-report.json  # the gating session; the readouts sit beside it
 ```
 
 with `<record-id>` = `<YYYYMMDD>-<HHMMSS>-<short-git-sha>-<corner-id>`. There
@@ -315,7 +298,6 @@ claim.
 ## Regenerating
 
 ```bash
-PDK=sky130A python3 flow/run_flow.py                      # the stub's four files
 PDK=sky130A python3 flow/run_physical_utmi_top.py          # usb_utmi_top.* + its ERC pair
 PDK=sky130A python3 flow/postlayout_verify_utmi_top.py     # usb_utmi_top.{spef,sdf} + the item-7 record
 ```
@@ -324,10 +306,28 @@ Everything in this directory is a build product. Editing a file here by hand
 invalidates every record whose `provenance.artifacts` cites its content hash,
 and the lint will say so.
 
+## The stub's copies (#1013, #1022)
+
+Until #1022 the stub's flow driver copied its **nominal corner's**
+(`tt_025C_1v80`) four physical artifacts here: `utmi_stub.gds`,
+`utmi_stub.def`, `utmi_stub.asbuilt.v` and `utmi_stub.extracted.spice`.
+`utmi_stub` is nine flip-flops with no combinational logic; the copies were
+toolchain plumbing that anchored no design claim and that no code read. The
+driver was retired in #1013 and the copies removed with it.
+
+The records under `flow/smoke-utmi_stub/records/` are frozen and keep citing
+the four paths and their hashes as evidence of what that run produced; the
+files remain in git history (`git show 366e3231:layout/utmi_stub.gds`). What
+is given up is a browsable routed stream of the trivial design in the working
+tree. A new one means running the six `klt` stages the
+`flow/request-*-utmi_stub.json` documents describe, by hand: the stub records
+are no longer re-minted, so the lint does not ask freshness of them
+([`flow/README.md`](../flow/README.md), "The freshness rule").
+
 ## Analog leaves
 
 The analog partition's layouts live under
 [`analog/`](analog/README.md), one directory per leaf, with their own generator,
-reports and conventions. They are separate from the `utmi_stub` smoke artifacts above and
-are real leaf layouts rather than toolchain plumbing,
-but anchor no sign-off claim until every analog leaf has one.
+reports and conventions. They are separate from the `usb_utmi_top` artifacts
+above and are real analog leaf layouts, but anchor no sign-off claim until
+every analog leaf has one.
