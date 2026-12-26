@@ -257,26 +257,6 @@ NO_CLAIMS = {
 # ---------------------------------------------------------------------------
 # Request resolution (pure; unit tested)
 # ---------------------------------------------------------------------------
-def resolve_par(corner: str, netlist: str) -> dict:
-    """PAR request from the real-top template (shared resolver: `run_flow.resolve_par`)."""
-    return run_flow.resolve_par(REQUESTS["place_and_route"], corner, netlist)
-
-
-def resolve_sta(corner: str, def_path: str, stage: str = "sta") -> dict:
-    """STA request from one of the real-top STA templates (shared `run_flow.resolve_sta`)."""
-    return run_flow.resolve_sta(REQUESTS[stage], corner, def_path)
-
-
-def resolve_extract(gds_path: str, output: str) -> dict:
-    """Extraction request from the real-top template (shared `run_flow.resolve_extract`)."""
-    return run_flow.resolve_extract(REQUESTS["extract"], gds_path, output)
-
-
-def resolve_lvs(layout_netlist: str, reference_netlist: str) -> dict:
-    """LVS request from the real-top template (shared resolver: `run_flow.resolve_lvs`)."""
-    return run_flow.resolve_lvs(REQUESTS["lvs"], layout_netlist, reference_netlist)
-
-
 def extract_output(work: Path) -> Path:
     """Where `klt extract` writes this corner's layout netlist (the request's `output`)."""
     return work / ".klt" / "extract" / f"{TOP}.gate.spice"
@@ -299,11 +279,13 @@ def resolve_requests(corner: str, work: Path, timed_def: str | None = None) -> d
     written it -- the placeholder until then.
     """
     sta_def = timed_def if timed_def is not None else PLAN_DEF
+    extracted = str(extract_output(work))
     return {
-        "place_and_route": resolve_par(corner, str(work / NETLIST.name)),
-        **{stage: resolve_sta(corner, sta_def, stage) for stage in STA_STAGES},
-        "extract": resolve_extract(PLAN_GDS, str(extract_output(work))),
-        "lvs": resolve_lvs(str(extract_output(work)), PLAN_VERILOG),
+        "place_and_route": run_flow.resolve_par(
+            REQUESTS["place_and_route"], corner, str(work / NETLIST.name)),
+        **{stage: run_flow.resolve_sta(REQUESTS[stage], corner, sta_def) for stage in STA_STAGES},
+        "extract": run_flow.resolve_extract(REQUESTS["extract"], PLAN_GDS, extracted),
+        "lvs": run_flow.resolve_lvs(REQUESTS["lvs"], extracted, PLAN_VERILOG),
     }
 
 
