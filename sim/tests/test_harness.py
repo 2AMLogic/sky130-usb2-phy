@@ -11,7 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import full_environment, full_provenance, synthetic_report, track_opens
+import run_corners
+from conftest import full_environment, full_provenance, synthetic_report, track_calls, track_opens
 from harness import evidence_lint as lint, matrix as mx, results as rs, runner
 
 SIM = Path(__file__).resolve().parents[1]
@@ -196,6 +197,61 @@ def test_inputs_replaced_after_loading_are_frozen_as_loaded(sandbox, monkeypatch
         assert evidence["files"][name] == runner.sha256_bytes(original)
     rec = (sandbox / "smoke-inverter/records" / f"{rid}.md").read_text()
     assert f"- **Claim**: {TB['claim']}" in rec and "45/45 corners simulated" in rec
+
+
+def listing(matrix: mx.Matrix) -> str:
+    """What `--list` prints for a matrix."""
+    lines = [f"{i:>2} {mx.corner_id(*p)}" for i, p in enumerate(matrix.points(), 1)]
+    return "\n".join([*lines, f"{len(matrix.points())} points; pdk {matrix.pdk['name']} {matrix.pdk['lib']}"]) + "\n"
+
+
+def test_cli_experiment_opens_its_matrix_once_and_resolves_its_testbench_once(sandbox, monkeypatch, tmp_path):
+    """`run_corners.py <experiment>` opens the 45-point matrix once -- the runner's read, whose
+    bytes the record freezes -- and resolves the testbench once. `--matrix` serves `--list` and
+    `--check-env` only: the CLI used to load and discard it on the way to an experiment, and the
+    runner to resolve the variant a second time for its matrix id (#1041)."""
+    calls = stub_klt(monkeypatch, tmp_path)
+    paths = {sandbox / "corners.json", sandbox / "corners-resistor-sets.json"}
+    opened = track_opens(monkeypatch, paths)
+    resolved = track_calls(monkeypatch, rs, "resolve_tb")
+    assert run_corners.main(["smoke-inverter"]) == 0
+    assert calls == ["batch"]
+    assert opened == [sandbox / "corners.json"]
+    assert [c[1] for c in resolved] == [None]
+    assert lint.lint_all(sandbox) == []
+
+
+@pytest.mark.parametrize("matrix_id", [mx.LEGACY_ID, mx.RESISTOR_SETS_ID])
+def test_list_prints_the_matrix_the_flag_selects(capsys, matrix_id):
+    assert run_corners.main(["--list", "--matrix", matrix_id]) == 0
+    assert capsys.readouterr().out == listing(mx.load_by_id(matrix_id))
+
+
+def test_check_env_opens_only_the_matrix_the_flag_selects(sandbox, monkeypatch, capsys):
+    """`--check-env --matrix pvt225-mos-rc` checks the 225-point matrix and opens no other; an
+    experiment named beside an inspection flag is not run."""
+    shutil.copy(SIM / "corners-resistor-sets.json", sandbox / "corners-resistor-sets.json")
+    matrix = mx.load_by_id(mx.RESISTOR_SETS_ID)
+    check_env = runner.check_env
+    checked = track_calls(monkeypatch, runner, "check_env")
+    monkeypatch.setattr(runner, "run", lambda *a, **k: pytest.fail("an inspection flag reached the runner"))
+    opened = track_opens(monkeypatch, {sandbox / "corners.json", sandbox / "corners-resistor-sets.json"})
+    assert run_corners.main(["--check-env", "--matrix", mx.RESISTOR_SETS_ID, "smoke-inverter"]) == 0
+    assert opened == [sandbox / "corners-resistor-sets.json"]
+    assert len(checked) == 1 and checked[0][0] == matrix
+    assert capsys.readouterr().out == "".join(f"{k}: {v}\n" for k, v in check_env(matrix).items())
+
+
+def test_list_takes_precedence_over_check_env_and_the_experiment(sandbox, monkeypatch, capsys):
+    shutil.copy(SIM / "corners-resistor-sets.json", sandbox / "corners-resistor-sets.json")
+    matrix = mx.load_by_id(mx.RESISTOR_SETS_ID)
+    for name in ("check_env", "run"):
+        monkeypatch.setattr(runner, name, lambda *a, _name=name, **k: pytest.fail(f"{_name} ran under --list"))
+    opened = track_opens(monkeypatch, {sandbox / "corners.json", sandbox / "corners-resistor-sets.json"})
+    argv = ["--list", "--check-env", "--matrix", mx.RESISTOR_SETS_ID, "smoke-inverter"]
+    assert run_corners.main(argv) == 0
+    assert opened == [sandbox / "corners-resistor-sets.json"]
+    assert capsys.readouterr().out == listing(matrix)
 
 
 def test_backend_error_fails_without_any_local_run(sandbox, monkeypatch, tmp_path):

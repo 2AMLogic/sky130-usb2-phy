@@ -93,6 +93,19 @@ def track_opens(monkeypatch, paths, replacement: bytes | None = None, reads_only
     return opened
 
 
+def track_calls(monkeypatch, owner, name: str) -> list:
+    """Record the positional arguments of every call to `owner.name`, which keeps its real
+    behaviour. The entry is appended before the call runs, so one that raises is counted too."""
+    real, calls = getattr(owner, name), []
+
+    def counted(*args, **kwargs):
+        calls.append(args)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(owner, name, counted)
+    return calls
+
+
 # ---- synthetic `klt sim` report builders shared by the analog self-tests ----
 # One pinned envelope shape: when the report `klt sim` emits gains or renames a
 # field, this is the single place to update.

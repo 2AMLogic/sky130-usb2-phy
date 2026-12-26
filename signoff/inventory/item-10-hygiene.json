@@ -55,7 +55,7 @@
       "members": [
         {
           "path": ".github/scripts/lint.sh",
-          "sha256": "sha256:4ae1c0c50b69cd774b4e2f3880c64f59d62a430bb0b806e771b330c509d28fca"
+          "sha256": "sha256:ce3f8f43b7a34f7cacc369cd04d6ac52d861c5a29397f93075f7464929676d73"
         },
         {
           "path": "sim/check_records.py",

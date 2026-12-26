@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Synthesize the real UTMI datapath (`usb_utmi_top`) and write one synthesis-only record.
 
-This is the sibling of `flow/run_flow.py`, not a mode of it: `run_flow.py` is
-the six-stage driver for the `smoke-utmi_stub` toolchain experiment and is
-left untouched (its records must stay byte-identical). This driver runs only
+Shared helpers come from `flow/run_flow.py`, which is a library and no longer
+a driver (the `smoke-utmi_stub` driver that lived there was retired in #1013;
+that experiment's records are frozen). This driver runs only
 stage 1 -- `klt synthesize` -- for the experiment `utmi-top`, plus a
 gate-level re-run of `verification/test_usb_utmi_top.py` against the
 resulting netlist. It does no place-and-route, STA, extraction, LVS or DRC;

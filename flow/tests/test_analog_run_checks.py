@@ -140,16 +140,23 @@ def _prepare_scratch_leaf(
 
 
 def _install_mock_subprocesses(
-    monkeypatch: pytest.MonkeyPatch, frozen_reports: dict[str, str]
+    monkeypatch: pytest.MonkeyPatch,
+    frozen_reports: dict[str, str],
+    stdout: dict[str, str] | None = None,
 ) -> dict[str, object]:
+    """Mock `gen.py --check` and every `klt` call; `stdout` replaces a stage's report text."""
     captured: dict[str, object] = {
         "commands": [],
         "native_lvs_request": None,
         "native_lvs_ref_bytes": None,
         "curated_request_path": None,
     }
+    overrides = stdout or {}
 
-    def fake_run(cmd, *, cwd=None, env=None, capture_output=False, text=False):
+    def report_text(stage: str) -> str:
+        return overrides.get(stage, frozen_reports[stage])
+
+    def fake_run(cmd, *, cwd=None, env=None, capture_output=False, text=False, encoding=None):
         captured["commands"].append(list(cmd))
         if cmd[0] == sys.executable and cmd[1].endswith("gen.py") and "--check" in cmd:
             return subprocess.CompletedProcess(cmd, 0, stdout="ok\n", stderr="")
@@ -157,30 +164,24 @@ def _install_mock_subprocesses(
             verb = cmd[1]
             if verb == "drc":
                 stage = "drc_curated" if "--deck" in cmd else "drc_native"
-                return subprocess.CompletedProcess(
-                    cmd, 0, stdout=frozen_reports[stage], stderr=""
-                )
+                return subprocess.CompletedProcess(cmd, 0, stdout=report_text(stage), stderr="")
             if verb == "lvs":
                 target = cmd[2]
                 if Path(target).name == "request-lvs-curated.json":
                     captured["curated_request_path"] = target
-                    rep = json.loads(frozen_reports["lvs_curated"])
+                    rep = json.loads(report_text("lvs_curated"))
                     rc = 0 if rep.get("status") == "match" else 3
                     return subprocess.CompletedProcess(
-                        cmd, rc, stdout=frozen_reports["lvs_curated"], stderr=""
+                        cmd, rc, stdout=report_text("lvs_curated"), stderr=""
                     )
                 req = json.loads(Path(target).read_text(encoding="utf-8"))
                 captured["native_lvs_request"] = req
                 ref_path = Path(req["reference"]["netlist"])
                 if ref_path.is_file():
                     captured["native_lvs_ref_bytes"] = ref_path.read_bytes()
-                return subprocess.CompletedProcess(
-                    cmd, 0, stdout=frozen_reports["lvs"], stderr=""
-                )
+                return subprocess.CompletedProcess(cmd, 0, stdout=report_text("lvs"), stderr="")
             if verb == "erc":
-                return subprocess.CompletedProcess(
-                    cmd, 0, stdout=frozen_reports["erc"], stderr=""
-                )
+                return subprocess.CompletedProcess(cmd, 0, stdout=report_text("erc"), stderr="")
         raise AssertionError(f"unexpected subprocess command: {cmd!r}")
 
     monkeypatch.setattr(run_checks_common.subprocess, "run", fake_run)
@@ -253,6 +254,24 @@ def test_driver_generated_reference_matches_committed_bytes():
     assert generated == committed
 
 
+def _overwrite_working_erc_before_mint(
+    monkeypatch: pytest.MonkeyPatch, cfg: run_checks_common.LeafConfig, overlap: bytes
+) -> None:
+    """An overlapping run rewrites the shared working ERC report after the checks
+    validated it and before `--record` mints (issue #1043)."""
+    real_mint_record = run_checks_common.mint_record
+
+    def mint_after_an_overlapping_run(*args, **kwargs):
+        (cfg.here / run_checks_common.REPORTS["erc"]).write_bytes(overlap)
+        return real_mint_record(*args, **kwargs)
+
+    monkeypatch.setattr(run_checks_common, "mint_record", mint_after_an_overlapping_run)
+
+
+def _artifact_digests(meta: dict) -> dict[str, str]:
+    return {Path(a["path"]).name: a["content_hash"] for a in meta["provenance"]["artifacts"]}
+
+
 @pytest.mark.parametrize("leaf", LEAVES)
 def test_all_leaves_match_committed_record_metadata_and_native_lvs_request(
     leaf: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -264,11 +283,14 @@ def test_all_leaves_match_committed_record_metadata_and_native_lvs_request(
     gds_path, pin_path = scratch_root / cfg.gds, scratch_root / "sim" / "pdk-pins.json"
     gds_bytes, pin_bytes = gds_path.read_bytes(), pin_path.read_bytes()
     reads = _install_volatile_inputs(monkeypatch, {gds_path: gds_bytes, pin_path: pin_bytes})
+    overlap = b'{"status": "clean", "erc_status": "clean", "overlap": "another run"}\n'
+    _overwrite_working_erc_before_mint(monkeypatch, cfg, overlap)
     monkeypatch.setattr(sys, "argv", [str(cfg.here / "run_checks.py"), "--record"])
 
     rc = leaf_mod.main(cfg)
     assert rc == 0
     assert reads == {gds_path: 1, pin_path: 1}
+    assert (cfg.here / run_checks_common.REPORTS["erc"]).read_bytes() == overlap
 
     raw_req = json.loads((scratch_root / cfg.lvs_request).read_text(encoding="utf-8"))
     expected_native_req = {k: v for k, v in raw_req.items() if k != "_comment"}
@@ -294,6 +316,15 @@ def test_all_leaves_match_committed_record_metadata_and_native_lvs_request(
     assert len(records) == 1
     new_meta = _extract_meta(records[0])
     _, committed_meta, _ = _latest_committed_record(leaf)
+
+    digests = _artifact_digests(new_meta)
+    for stage, filename in run_checks_common.REPORTS.items():
+        stdout = frozen_reports[stage].encode("utf-8")
+        frozen = scratch_root / "flow" / cfg.experiment / "artifacts" / records[0].stem / filename
+        assert frozen.read_bytes() == stdout
+        assert digests[filename] == "sha256:" + hashlib.sha256(stdout).hexdigest()
+        if stage != "erc":
+            assert (cfg.here / filename).read_bytes() == stdout
 
     assert (
         new_meta["stages"]["lvs"]["reference"]
@@ -332,6 +363,49 @@ def test_all_leaves_match_committed_record_metadata_and_native_lvs_request(
         ).read_bytes()
         assert captured["native_lvs_ref_bytes"] == committed_ref
         assert (cfg.here / "lvs-reference.spice").read_bytes() == committed_ref
+
+
+@pytest.mark.parametrize("leaf", LEAVES)
+@pytest.mark.parametrize("record", (False, True))
+def test_reports_are_the_byte_exact_stdout_with_a_final_newline(
+    leaf: str, record: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Each working report, and with `--record` each frozen copy, is the
+    invocation's own UTF-8 stdout, with one final newline added when the tool
+    omitted it (issue #1043)."""
+    scratch_root, _, leaf_mod, cfg, frozen_reports = _prepare_scratch_leaf(
+        tmp_path, leaf, monkeypatch
+    )
+    stdout = {
+        stage: json.dumps(
+            {**json.loads(text), "_note": "non-ASCII \u00b5m \u2713 \u2014 \u00e9 \u6f22"},
+            ensure_ascii=False,
+        )
+        for stage, text in frozen_reports.items()
+    }
+    assert all(not text.endswith("\n") for text in stdout.values())
+    _install_mock_subprocesses(monkeypatch, frozen_reports, stdout)
+    monkeypatch.setattr(
+        sys, "argv", [str(cfg.here / "run_checks.py")] + (["--record"] if record else [])
+    )
+
+    assert leaf_mod.main(cfg) == 0
+
+    expected = {
+        run_checks_common.REPORTS[stage]: text.encode("utf-8") + b"\n"
+        for stage, text in stdout.items()
+    }
+    for filename, data in expected.items():
+        assert (cfg.here / filename).read_bytes() == data
+    records_dir = scratch_root / "flow" / cfg.experiment / "records"
+    assert records_dir.exists() is record
+    if record:
+        (record_md,) = records_dir.glob("2*.md")
+        digests = _artifact_digests(_extract_meta(record_md))
+        for filename, data in expected.items():
+            frozen = records_dir.parent / "artifacts" / record_md.stem / filename
+            assert frozen.read_bytes() == data
+            assert digests[filename] == "sha256:" + hashlib.sha256(data).hexdigest()
 
 
 @pytest.mark.parametrize("leaf", LEAVES)
