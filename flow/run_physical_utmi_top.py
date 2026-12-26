@@ -29,6 +29,14 @@ runs cannot reach a later stage unchecked (issue #914).
 A record quotes its gating STA constraints from the request archived with it,
 so the same edit cannot reach the record either (issue #932).
 
+Reports. Each stage's envelope is serialized once, when the stage returns: the
+work directory's scratch `*-report.json` is those bytes, and a record-producing
+run keeps the envelope and the bytes (`StageReport`) until it publishes that
+corner, so the record's stage blocks come from the envelopes the gates read and
+the archived reports are the same bytes as the scratch copies. Nothing is read
+back from a scratch report for a record (issue #1045). An inspection run
+(`--no-record`) keeps only the scratch copies.
+
 Timing. Four `klt sta` sessions run per corner, and all four read ONE DEF:
 the layout of record's (decision record 0017): the routed DEF of the
 `ss_n40C_1v60` build, the build whose stream is committed under `layout/`.
@@ -461,6 +469,21 @@ def _save(work: Path, name: str, data) -> str:
     return name
 
 
+class StageReport(NamedTuple):
+    """One stage's envelope and the exact bytes of its report file."""
+    envelope: dict
+    contents: bytes
+
+
+def report_bytes(envelope: dict) -> bytes:
+    """A stage report as `run_flow.write_json` writes it, serialized once.
+
+    The same bytes are the work directory's scratch report and, for a
+    record-producing run, the archived copy, so the two cannot differ.
+    """
+    return (json.dumps(envelope, indent=2) + "\n").encode("utf-8")
+
+
 def stage_netlist(work: Path) -> tuple[Path, str]:
     """Copy the committed netlist into the per-corner work directory, byte for byte.
 
@@ -762,6 +785,7 @@ def run_corner(
     klt_cmd: list[str] | None = None,
     coverage: dict | None = None,
     timed_def: Path | None = None,
+    reports: dict[str, StageReport] | None = None,
 ) -> dict:
     """Run stages 2-6 for one corner; always writes summary.json, even on failure.
 
@@ -770,6 +794,12 @@ def run_corner(
     the work directory before any stage runs, so a missing one costs no
     place-and-route time. `None` for the layout-of-record corner, which times
     its own build (decision record 0017).
+
+    `reports` receives each stage's envelope beside the bytes of the scratch
+    report it was written to (`StageReport`, by stage) for the publisher,
+    which builds the record from the envelopes the gates read and archives
+    those same bytes rather than reading the scratch files back. `None` for
+    an inspection run, which retains no copy (issue #1045).
     """
     coverage = coverage if coverage is not None else run_flow.load_json(FLOW_DIR / "drc-deck-coverage.json")
     if work.exists():
@@ -792,9 +822,13 @@ def run_corner(
 
     def record(stage, envelope, request_name=None):
         results[stage] = envelope
-        files[stage] = {"envelope": _save(work, REPORT_NAMES[stage], envelope)}
+        contents = report_bytes(envelope)
+        (work / REPORT_NAMES[stage]).write_bytes(contents)
+        files[stage] = {"envelope": REPORT_NAMES[stage]}
         if request_name:
             files[stage]["request"] = request_name
+        if reports is not None:
+            reports[stage] = StageReport(envelope, contents)
         stage_status[stage] = "ran"
 
     try:
@@ -1495,6 +1529,7 @@ def commit_corner(
     synthesis_sha: str | None,
     drc_invocation: DrcInvocation,
     sta_request: SavedStaRequest | None,
+    reports: dict[str, StageReport],
 ) -> Path:
     """Copy this corner's requests and envelopes into the experiment, write its record.
 
@@ -1506,24 +1541,27 @@ def commit_corner(
     here, the one `klt sta` was handed; the template is not read again, so an
     edit to it since cannot reach the record (issue #932). A corner with no
     such request to archive records none.
+    `reports` are the envelopes the gates read, beside the bytes of the
+    scratch reports they were written to: the record's stage blocks are
+    built from the former and the archived reports are the latter, so a
+    scratch file changed since the corner ran reaches neither (issue #1045).
     """
-    results = {}
-    for stage in STAGE_ORDER:
-        p = work / REPORT_NAMES[stage]
-        if p.is_file():
-            results[stage] = run_flow.load_json(p)
+    results = {stage: report.envelope for stage, report in reports.items()}
     artifacts_dir = ARTIFACTS_DIR / record_id
     artifacts_dir.mkdir(parents=True, exist_ok=True)
     for stage in STAGE_ORDER:
-        for name in filter(None, (REPORT_NAMES[stage], REQUEST_NAMES.get(stage))):
-            src = work / name
-            if name == REQUEST_NAMES["drc"]:
-                (artifacts_dir / name).write_bytes(drc_invocation.contents)
-            elif name == REQUEST_NAMES["sta"]:
-                if sta_request is not None:
-                    (artifacts_dir / name).write_bytes(sta_request.contents)
-            elif src.is_file():
-                shutil.copy2(src, artifacts_dir / name)
+        if stage in reports:
+            (artifacts_dir / REPORT_NAMES[stage]).write_bytes(reports[stage].contents)
+        request_name = REQUEST_NAMES.get(stage)
+        if request_name is None:
+            continue
+        if request_name == REQUEST_NAMES["drc"]:
+            (artifacts_dir / request_name).write_bytes(drc_invocation.contents)
+        elif request_name == REQUEST_NAMES["sta"]:
+            if sta_request is not None:
+                (artifacts_dir / request_name).write_bytes(sta_request.contents)
+        elif (work / request_name).is_file():
+            shutil.copy2(work / request_name, artifacts_dir / request_name)
     artifacts = [
         {"path": run_flow.rel_to_repo(p), "content_hash": run_flow.sha256_file(p)}
         for p in sorted(artifacts_dir.iterdir())
@@ -1668,6 +1706,7 @@ def main(argv: list[str] | None = None) -> int:
     klt_cmd = ["uvx", "--from", klt_from, "klt"]
 
     summaries: list[dict] = []
+    reports: dict[str, dict[str, StageReport]] = {}
     order = run_order(corners)
     for corner in order:
         print(f"\n== corner {corner} ==")
@@ -1678,8 +1717,11 @@ def main(argv: list[str] | None = None) -> int:
         except run_flow.StageError as exc:
             print(f"run_physical_utmi_top: {exc}", file=sys.stderr)
             return 2
+        # Kept for the publisher only when records will be written; an
+        # inspection run leaves only the work directory's scratch copies.
+        kept = None if args.no_record else reports.setdefault(corner, {})
         summary = run_corner(corner, BUILD_ROOT / corner, env, klt_cmd=klt_cmd, coverage=coverage,
-                             timed_def=timed_def)
+                             timed_def=timed_def, reports=kept)
         summaries.append(summary)
         print(f"  timing={summary['timing'].get('verdict')}/{summary['timing'].get('hold_verdict')}"
               f"  stages={summary['stage_status']}")
@@ -1691,7 +1733,8 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         return 1 if any(s["gate_findings"] for s in summaries) else 0
 
-    return write_records(summaries, corners, corners_cfg, subset_justification, env, coverage, or_version)
+    return write_records(summaries, corners, corners_cfg, subset_justification, env, coverage, or_version,
+                         reports=reports)
 
 
 def names_live_netlist(summary: dict, live_digest: str) -> bool:
@@ -1763,6 +1806,8 @@ def write_records(
     env: dict,
     coverage: dict,
     or_version: str | None,
+    *,
+    reports: dict[str, dict[str, StageReport]],
 ) -> int:
     """Mint one physical record per summary; ERC runs here, on the layout-of-record corner.
 
@@ -1779,6 +1824,8 @@ def write_records(
     is copied or read from a netlist place-and-route did not read; and every
     summary must have timed the DEF that stands as `layout/usb_utmi_top.def`
     (`timed_def_agreement`), so six records are six verdicts on one layout.
+    `reports` are the stage reports each corner's run kept, by corner then
+    stage; a corner's are released once its record is written.
     Returns the exit code: 1 when any gate failed, else 0 (the records stand
     either way); a stage error or an ERC failure returns 2 after writing
     nothing more.
@@ -1856,13 +1903,17 @@ def write_records(
             for f in findings:
                 print(f"  - {f}", file=sys.stderr)
         record_id = f"{stamp}-{short_sha}-{corner}"
+        # Released once its record stands; cleared as well as dropped, so
+        # nothing that was handed this dict keeps the corner's reports.
+        corner_reports = reports.pop(corner)
         record = commit_corner(
             summary, work, record_id=record_id, corners_run=corners, corners_cfg=corners_cfg,
             subset_justification=subset_justification, item_5_eligible=eligible, erc=erc,
             coverage=coverage, or_version=or_version, synthesis_record=synthesis_record,
             synthesis_sha=synthesis_sha, drc_invocation=drc_invocations[corner],
-            sta_request=sta_requests[corner],
+            sta_request=sta_requests[corner], reports=corner_reports,
         )
+        corner_reports.clear()
         written.append(record)
         print(f"  record -> {run_flow.rel_to_repo(record)}  (item_5_eligible={eligible})")
 
