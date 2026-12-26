@@ -828,6 +828,22 @@ stops publication with exit code 2. The publisher archives the checked bytes
 and quotes their `constraints` in `stages.sta.constraints` (issue #932).
 A missing request leaves that field `null`.
 
+**The record is built from the envelopes the gates read, not from the scratch
+files (issue #1045).** Each stage's envelope is serialized once, when the
+stage returns: the work directory's `*-report.json` is those bytes, and a
+record-producing run keeps the envelope beside them until it publishes that
+corner, in the same process that ran the stages. The record's stage blocks
+come from those envelopes and the archived reports are those bytes, so a
+scratch report changed after the corner ran — while a later corner runs, or
+during the ERC read — reaches neither the record nor its archive, and the
+published verdict cannot disagree with the one that set the exit code.
+Nothing is read back from a scratch report for a record. An inspection run
+(`--no-record`) keeps no copy: only the scratch files are written. A corner's
+kept reports are released once its record stands. On the current six-corner
+artifacts the whole set is about 4.0 MB serialized (48 reports, 0.65–0.68 MB
+per corner, the LVS report the largest at about 0.3 MB), about 13 MB of
+process memory with the envelopes parsed.
+
 ### Physical records (`record_kind: "physical"`)
 
 One record per corner under `flow/utmi-top/records/`, beside the

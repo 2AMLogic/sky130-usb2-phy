@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import hashlib
 import json
 import os
 import shutil
@@ -1201,6 +1202,148 @@ def test_a_record_with_no_archived_sta_request_quotes_no_constraints(tmp_path, m
     assert not (artifacts / rp.REQUEST_NAMES["sta"]).exists()
     assert meta["stages"]["sta"]["constraints"] is None
     assert run_flow.load_json(rp.REQUESTS["sta"])["constraints"] is not None
+
+
+# --------------------------------------------------------------------------
+# A record is built from the envelopes the gates read, not from the scratch files
+# --------------------------------------------------------------------------
+# What the mocked DRC replacement leaves in the work directory: seven
+# violations where the gate read a clean run.
+SEVEN_VIOLATIONS = {"status": "violations", "violation_count": 7,
+                    "provenance": {"deck": {"content_hash": PINNED}}}
+
+
+def drc_report_at_erc(original: list[bytes], replacement: dict | None = None):
+    """An ERC read that notes the work directory's DRC report and may replace it.
+
+    The publisher runs after the corners, in the process that ran them; the
+    ERC read is the step between a corner's stages and its record.
+    """
+    def erc(env, klt_cmd=None):
+        source = rp.BUILD_ROOT / RECORD_CORNER / rp.REPORT_NAMES["drc"]
+        original.append(source.read_bytes())
+        if replacement is not None:
+            source.write_text(json.dumps(replacement, indent=2) + "\n")
+        return CLEAN_ERC
+
+    return erc
+
+
+@pytest.mark.parametrize("replacement", [None, SEVEN_VIOLATIONS], ids=["unchanged", "replaced-during-erc"])
+def test_the_record_freezes_the_drc_report_the_gate_read(tmp_path, monkeypatch, replacement):
+    """The verdict, the archived bytes and the digest are the run's, whatever the scratch file says."""
+    original: list[bytes] = []
+    sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), drc_report_at_erc(original, replacement))
+    write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST).removeprefix("sha256:")})
+    assert rp.main(PUBLISH) == 0
+    meta, artifacts = published_record()
+    (frozen,) = original
+    clean = {"status": "clean", "violation_count": 0, "provenance": {"deck": {"content_hash": PINNED}}}
+    assert json.loads(frozen) == clean
+    name = rp.REPORT_NAMES["drc"]
+    assert (artifacts / name).read_bytes() == frozen
+    assert {"path": run_flow.rel_to_repo(artifacts / name),
+            "content_hash": f"sha256:{hashlib.sha256(frozen).hexdigest()}"} in meta["provenance"]["artifacts"]
+    assert meta["stages"]["drc"]["status"] == "clean"
+    assert meta["stages"]["drc"]["violation_count"] == 0
+    assert meta["gate_findings"] == []
+    record = rp.RECORDS_DIR / f"{meta['record_id']}.md"
+    assert "## DRC — verdict: **CLEAN** (0 violations)" in record.read_text()
+    scratch = rp.BUILD_ROOT / RECORD_CORNER / name
+    assert json.loads(scratch.read_text()) == (clean if replacement is None else SEVEN_VIOLATIONS)
+
+
+def test_every_archived_report_is_the_scratch_report_byte_for_byte(tmp_path, monkeypatch):
+    sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), lambda env, klt_cmd=None: CLEAN_ERC)
+    write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST).removeprefix("sha256:")})
+    assert rp.main(PUBLISH) == 0
+    meta, artifacts = published_record()
+    work = rp.BUILD_ROOT / RECORD_CORNER
+    assert sorted(p.name for p in artifacts.iterdir()) == sorted(
+        name for stage in rp.STAGE_ORDER for name in (rp.REPORT_NAMES[stage], rp.REQUEST_NAMES[stage]))
+    for stage in rp.STAGE_ORDER:
+        name = rp.REPORT_NAMES[stage]
+        scratch = (work / name).read_bytes()
+        assert (artifacts / name).read_bytes() == scratch, stage
+        assert {"path": run_flow.rel_to_repo(artifacts / name),
+                "content_hash": run_flow.sha256_file(work / name)} in meta["provenance"]["artifacts"], stage
+        envelope = json.loads(scratch)
+        assert scratch == (json.dumps(envelope, indent=2) + "\n").encode("utf-8"), stage
+        if "status" in envelope:
+            assert meta["stages"][stage]["status"] == envelope["status"], stage
+
+
+def test_a_stage_report_is_serialized_once_into_the_scratch_file_and_the_kept_copy(tmp_path):
+    envelope = {"status": "clean", "violation_count": 0, "rule_counts": {"x.1": [1, 2]}, "note": "µm – é"}
+    reference = tmp_path / "reference.json"
+    run_flow.write_json(reference, envelope)
+    assert rp.report_bytes(envelope) == reference.read_bytes()
+    kept: dict[str, rp.StageReport] = {}
+    work = tmp_path / "w"
+    s = rp.run_corner("tt_025C_1v80", work, {}, fake_runner(), reports=kept)
+    assert s["stage_error"] is None and list(kept) == rp.STAGE_ORDER
+
+    def scratch_reports(work: Path) -> list[bytes]:
+        return [(work / rp.REPORT_NAMES[stage]).read_bytes() for stage in rp.STAGE_ORDER]
+
+    assert [report.contents for report in kept.values()] == scratch_reports(work)
+    assert [json.loads(report.contents) for report in kept.values()] == [
+        report.envelope for report in kept.values()]
+    # A run that keeps nothing writes the same scratch reports.
+    work_only = tmp_path / "w2"
+    rp.run_corner("tt_025C_1v80", work_only, {}, fake_runner())
+    assert scratch_reports(work_only) == scratch_reports(work)
+
+
+def test_an_inspection_run_keeps_only_the_scratch_reports(tmp_path, monkeypatch):
+    sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), refuse_erc)
+    kept = {}
+    run = rp.run_corner
+
+    def run_showing_what_is_kept(corner, work, env, **kwargs):
+        kept[corner] = kwargs.get("reports")
+        return run(corner, work, env, **kwargs)
+
+    monkeypatch.setattr(rp, "run_corner", run_showing_what_is_kept)
+    assert rp.main(["--corners", RECORD_CORNER, "--no-record"]) == 0
+    assert kept == {RECORD_CORNER: None}
+    for stage in rp.STAGE_ORDER:
+        assert (rp.BUILD_ROOT / RECORD_CORNER / rp.REPORT_NAMES[stage]).is_file()
+
+
+def test_each_corner_s_reports_are_released_once_its_record_is_written(tmp_path, monkeypatch, capsys):
+    """Two corners publish from the process that ran them; neither set of reports outlives its record."""
+    par_dir = tmp_path / "par"
+    par_dir.mkdir()
+    for name in ("a.gds", "a.v"):
+        (par_dir / name).write_text(f"mocked {name}\n")
+    par = {"def_path": FAKE_DEF, "gds_path": str(par_dir / "a.gds"), "verilog_path": str(par_dir / "a.v"),
+           "clock_roots": BOTH_ROOTS}
+    source = sandbox(monkeypatch, tmp_path, fake_runner({"place-and-route": par}), lambda env, klt_cmd=None: dict(CLEAN_ERC))
+    write_synthesis_record({"sha256": run_flow.sha256_file(source)})
+    other = "tt_025C_1v80"
+    kept, stages = {}, {}
+    run = rp.run_corner
+
+    def run_showing_what_is_kept(corner, work, env, **kwargs):
+        summary = run(corner, work, env, **kwargs)
+        kept[corner] = kwargs.get("reports")
+        stages[corner] = list(kept[corner]) if kept[corner] is not None else None
+        return summary
+
+    monkeypatch.setattr(rp, "run_corner", run_showing_what_is_kept)
+    code = rp.main(["--corners", f"{other},{RECORD_CORNER}", "--subset-justification", "mocked corners"])
+    assert code == 0, capsys.readouterr().err
+    assert stages == {RECORD_CORNER: rp.STAGE_ORDER, other: rp.STAGE_ORDER}
+    assert kept == {RECORD_CORNER: {}, other: {}}
+    records = {m["corner"]: p for p in rp.RECORDS_DIR.glob("*.md")
+               for m in [rp.read_record_meta(p)] if m.get("record_kind") == rp.RECORD_KIND_PHYSICAL}
+    assert set(records) == {RECORD_CORNER, other}
+    for corner, record in records.items():
+        for stage in rp.STAGE_ORDER:
+            name = rp.REPORT_NAMES[stage]
+            assert (rp.ARTIFACTS_DIR / record.stem / name).read_bytes() == (
+                rp.BUILD_ROOT / corner / name).read_bytes(), (corner, stage)
 
 
 # --------------------------------------------------------------------------
