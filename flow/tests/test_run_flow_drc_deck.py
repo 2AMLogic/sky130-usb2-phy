@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import copy
 import json
-import shutil
 import sys
 from pathlib import Path
 
@@ -24,6 +23,7 @@ FLOW_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(FLOW_DIR))
 import check_records  # noqa: E402
 import run_flow  # noqa: E402
+from flow_workspace import flow_workspace  # noqa: F401  (fixture)
 
 COVERAGE = json.loads((FLOW_DIR / "drc-deck-coverage.json").read_text())
 PINNED_KLT = f"klayout-tools=={COVERAGE['klt_release']['package_version']}"
@@ -58,18 +58,8 @@ class Flow:
 
 
 @pytest.fixture
-def flow(tmp_path, monkeypatch) -> Flow:
-    (tmp_path / "flow").mkdir()
-    for path in FLOW_DIR.glob("*.json"):
-        shutil.copy2(path, tmp_path / "flow" / path.name)
-    monkeypatch.setattr(run_flow, "REPO_ROOT", tmp_path)
-    monkeypatch.setattr(run_flow, "FLOW_DIR", tmp_path / "flow")
-    monkeypatch.setattr(run_flow, "BUILD_DIR", tmp_path / "flow" / "build")
-    monkeypatch.setattr(run_flow, "LAYOUT_DIR", tmp_path / "layout")
-    monkeypatch.setattr(run_flow, "resolve_pdk_root", lambda env: "/pdk")
-    monkeypatch.setattr(run_flow, "openroad_version", lambda: "test")
-    monkeypatch.setattr(run_flow.shutil, "which", lambda tool: f"/bin/{tool}")
-    stub = Flow(tmp_path)
+def flow(flow_workspace, monkeypatch) -> Flow:
+    stub = Flow(flow_workspace)
     monkeypatch.setattr(run_flow, "run_klt", stub.run_klt)
     return stub
 
