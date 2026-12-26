@@ -72,6 +72,13 @@ DRC runs through the klt release `flow/drc-deck-coverage.json` pins
 (`--drc-klt-from` overrides), because `flow/check_records.py` refuses a record
 whose deck hash is not the one that file enumerates gaps for.
 
+The ERC supply read asks for `--omit-antenna-tables`, which klt accepts with
+`--pdk` from 0.10.11 (klayout-tools#10216): the committed report keeps only
+the gates that did not pass and counts every gate under `antenna_summary`. It
+runs through the `klt` on PATH like the other stages, or through
+`uvx --from REQUIREMENT klt` with `--erc-klt-from`, so a layout that must be
+rebuilt by an older klt can still take the compact report (issue #954).
+
 Usage:
 
     PDK=sky130A python3 flow/run_physical_utmi_top.py --corners ss_n40C_1v60 --no-record
