@@ -15,8 +15,10 @@ from pathlib import Path
 
 import pytest
 
-from conftest import RL, copy_committed_record, full_environment, full_provenance, synthetic_report, v_of
-from harness import evidence_lint as lint, matrix as mx, pdk_pin, results as rs, runner
+import run_corners
+from conftest import (RL, copy_committed_record, full_environment, full_provenance, synthetic_report, track_calls,
+                      track_opens, v_of)
+from harness import evidence_lint as lint, evidence_store as es, matrix as mx, pdk_pin, results as rs, runner
 
 SIM = Path(__file__).resolve().parents[1]
 EXP = SIM / "dplus-pullup-tolerance"
@@ -363,6 +365,41 @@ def test_full_225_grid_cannot_run_locally_or_be_a_recorded_subset(sandbox):
         runner.run("dplus-pullup-tolerance", "batch", True, {"process": ["hh"]}, variant="resistor-sets")
     with pytest.raises(runner.RunError):
         runner.run("dplus-pullup-tolerance", "batch", True, {}, variant="nope")
+
+
+def test_variant_run_opens_only_the_225_point_matrix_and_reaches_preflight(sandbox, monkeypatch):
+    """`--variant resistor-sets` through the CLI while sim/corners.json is broken: the 225-point
+    matrix is opened once, the testbench resolved once and the PDK check reached with that
+    matrix. The CLI used to load the 45-point matrix first and discard it, which stopped this
+    valid run (#1041). The record freezes the bytes of the one read and passes the lint."""
+    (sandbox / "corners.json").write_text('{"schema": "not-a-corners-file"}\n')
+    opened = track_opens(monkeypatch, {sandbox / "corners.json", sandbox / "corners-resistor-sets.json"})
+    resolved = track_calls(monkeypatch, rs, "resolve_tb")
+    checked = track_calls(monkeypatch, runner, "check_env")
+    assert run_corners.main(["dplus-pullup-tolerance", "--variant", "resistor-sets"]) == 0
+    assert opened == [sandbox / "corners-resistor-sets.json"]
+    assert [c[1] for c in resolved] == ["resistor-sets"]
+    assert len(checked) == 1 and checked[0][0].matrix_id == mx.RESISTOR_SETS_ID
+    rid = next((sandbox / EXP.name / "records").glob("*.md")).stem
+    cdir = sandbox.parent / "work/.stage" / EXP.name / rid
+    frozen = (SIM / "corners-resistor-sets.json").read_bytes()
+    assert (cdir / "corners.json").read_bytes() == frozen
+    man = json.loads((cdir / "evidence.json").read_text())
+    assert man["status"] == "PASS" and man["matrix_id"] == mx.RESISTOR_SETS_ID and len(man["results"]) == 225
+    problems = lint.lint_all(sandbox)
+    assert len(problems) == 1 and problems[0].startswith("corners.json: "), problems
+
+
+def test_base_run_still_rejects_its_own_malformed_matrix(sandbox, monkeypatch, capsys):
+    """The base experiment names the 45-point matrix, so the same broken sim/corners.json stops
+    it before the store preflight, the PDK check or any simulation, and records nothing."""
+    (sandbox / "corners.json").write_text('{"schema": "not-a-corners-file"}\n')
+    monkeypatch.setattr(es, "preflight", lambda: pytest.fail("the store preflight ran"))
+    monkeypatch.setattr(runner, "check_env", lambda m: pytest.fail("the PDK check ran"))
+    monkeypatch.setattr(runner, "invoke_klt", lambda *a, **k: pytest.fail("klt sim was invoked"))
+    assert run_corners.main(["dplus-pullup-tolerance"]) == 3
+    assert "corners.json schema must be" in capsys.readouterr().err
+    assert not (sandbox / EXP.name / "records").exists()
 
 
 def test_committed_225_point_record_rederives_independently():
