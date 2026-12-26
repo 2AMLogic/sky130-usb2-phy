@@ -16,7 +16,10 @@ Six steps, every one driven through `klt` (never a raw `klayout`):
   5. `klt lvs`         curated sky130, MOS fingers combined and geometry compared
   6. `klt erc`         supply islands + well/substrate ties -> erc-supply-report.json
 
-The reports are `klt`'s own JSON, written verbatim. The PDK tree is resolved by
+The reports are `klt`'s own JSON, written verbatim: each working report beside the leaf
+GDS, and with `--record` a frozen copy under flow/analog-layout-<block>/artifacts/<id>/
+written from the same invocation's stdout bytes, never from the working file, which an
+overlapping run can overwrite (#1043). The PDK tree is resolved by
 `flow/run_flow.py`'s `resolve_pdk_root`, which refuses a tree whose open_pdks
 revision differs from the repo's pin (sim/corners.json, #151).
 
@@ -36,7 +39,6 @@ import datetime
 import hashlib
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -235,14 +237,25 @@ def measure_isolation_layers(gds_path: Path, top: str, erc_spec_path: Path) -> d
     }
 
 
-def klt(args: list[str], env: dict[str, str], out: Path) -> tuple[int, dict]:
+@dataclass(frozen=True)
+class KltReport:
+    """One `klt` stage's stdout: the JSON its checks read and the bytes written for it."""
+
+    report: dict
+    raw: bytes
+
+
+def klt(args: list[str], env: dict[str, str], out: Path) -> tuple[int, KltReport]:
     """Run one `klt` verb from the repo root; write its stdout verbatim to `out`."""
     log(f"    $ klt {' '.join(args)}")
-    proc = subprocess.run(["klt", *args], cwd=REPO_ROOT, env=env, capture_output=True, text=True)
+    proc = subprocess.run(["klt", *args], cwd=REPO_ROOT, env=env, capture_output=True, encoding="utf-8")
     if not proc.stdout.strip():
         raise SystemExit(f"klt {args[0]} wrote no JSON (rc={proc.returncode}): {proc.stderr[-800:]}")
-    out.write_text(proc.stdout if proc.stdout.endswith("\n") else proc.stdout + "\n", encoding="utf-8")
-    return proc.returncode, json.loads(proc.stdout)
+    raw = proc.stdout.encode("utf-8")
+    if not raw.endswith(b"\n"):
+        raw += b"\n"
+    out.write_bytes(raw)
+    return proc.returncode, KltReport(json.loads(proc.stdout), raw)
 
 
 @dataclass(frozen=True)
@@ -321,7 +334,7 @@ def run_all(
     pdk_root: str,
     *,
     native_lvs: NativeLvsRequest,
-) -> tuple[dict[str, dict], list[str]]:
+) -> tuple[dict[str, KltReport], list[str]]:
     """Run steps 1-6 against the validated `native_lvs` request.
 
     Returns ({stage: report}, [failure messages]). The request is the one
@@ -329,7 +342,7 @@ def run_all(
     run and the record then cannot disagree about the reference.
     """
     failures: list[str] = []
-    reports: dict[str, dict] = {}
+    reports: dict[str, KltReport] = {}
 
     log("  [1/6] generator reproduces the committed GDS")
     gen = subprocess.run([sys.executable, str(cfg.here / "gen.py"), "--check"], capture_output=True, text=True)
@@ -339,8 +352,8 @@ def run_all(
     log("  [2/6] klt drc, curated sky130 deck")
     rc, rep = klt(["drc", "--deck", "sky130", cfg.gds, "--top", cfg.block, "--format", "json"], env, cfg.here / REPORTS["drc_curated"])
     reports["drc_curated"] = rep
-    if rep.get("status") != "clean":
-        failures.append(f"curated DRC status {rep.get('status')!r} (rc={rc})")
+    if rep.report.get("status") != "clean":
+        failures.append(f"curated DRC status {rep.report.get('status')!r} (rc={rc})")
 
     log("  [3/6] klt drc, PDK-native sky130A_mr.drc")
     native_args = ["drc", cfg.gds, "--top", cfg.block, "--engine", "klayout", "--pdk", "sky130A",
@@ -350,8 +363,8 @@ def run_all(
         native_args += ["--deck-var", f"{name}={value}"]
     rc, rep = klt(native_args, env, cfg.here / REPORTS["drc_native"])
     reports["drc_native"] = rep
-    if rep.get("status") != "clean":
-        failures.append(f"native DRC status {rep.get('status')!r} (rc={rc})")
+    if rep.report.get("status") != "clean":
+        failures.append(f"native DRC status {rep.report.get('status')!r} (rc={rc})")
 
     log("  [4/6] klt lvs, PDK runset sky130.lvs")
     if cfg.derive_lvs_reference is not None:
@@ -375,23 +388,23 @@ def run_all(
     # The runset writes its extracted netlist next to the input layout, not into klt's
     # scratch directory (klayout-tools#3752 notes the same side effect). It is a by-product.
     (cfg.here / f"{cfg.block}_extracted.cir").unlink(missing_ok=True)
-    if rep.get("status") != "match":
-        failures.append(f"LVS status {rep.get('status')!r} (rc={rc})")
+    if rep.report.get("status") != "match":
+        failures.append(f"LVS status {rep.report.get('status')!r} (rc={rc})")
 
     log("  [5/6] klt lvs, curated sky130 against the design netlist")
     curated_path = cfg.here / "request-lvs-curated.json"
     rc, rep = klt(["lvs", str(curated_path), "--format", "json"], env, cfg.here / REPORTS["lvs_curated"])
     reports["lvs_curated"] = rep
-    status = rep.get("status")
-    if rep.get("engine") != "klayout" or (rc, status) not in {(0, "match"), (3, "mismatch")}:
+    status = rep.report.get("status")
+    if rep.report.get("engine") != "klayout" or (rc, status) not in {(0, "match"), (3, "mismatch")}:
         failures.append(f"lvs_curated: no completed curated LVS comparison (status={status!r}, rc={rc})")
     else:
-        log(f"    lvs_curated: {status}, devices {rep['counts']['devices']}")
+        log(f"    lvs_curated: {status}, devices {rep.report['counts']['devices']}")
 
     log("  [6/6] klt erc, supply islands, ties and substrate isolation")
     rc, rep = klt(erc_argv(cfg), env, cfg.here / REPORTS["erc"])
     reports["erc"] = rep
-    failures.extend(erc_findings(rep, cfg.supply_nets))
+    failures.extend(erc_findings(rep.report, cfg.supply_nets))
     return reports, failures
 
 
@@ -668,12 +681,18 @@ def resolve_supersedes(records_dir: Path, requested: str | None = None) -> str |
 
 def mint_record(
     cfg: LeafConfig,
-    reports: dict[str, dict],
+    reports: dict[str, KltReport],
     pdk_root: str,
     *,
     native_lvs: NativeLvsRequest,
     supersedes: str | None = None,
 ) -> Path:
+    """Mint the record, freezing each report from the stdout its checks read.
+
+    The working reports are never read back here: by minting time an overlapping
+    run may have rewritten them, and a frozen artifact must be the bytes of the
+    invocation that passed (#1043).
+    """
     records_dir = FLOW_DIR / cfg.experiment / "records"
     records_dir.mkdir(parents=True, exist_ok=True)
     prior = resolve_supersedes(records_dir, supersedes)
@@ -681,7 +700,7 @@ def mint_record(
     record_id = f"{stamp}-{run_flow.git_revision()[:7]}-{cfg.block}"
     meta = build_meta(
         cfg,
-        reports,
+        {stage: rep.report for stage, rep in reports.items()},
         pdk_root,
         record_id,
         prior,
@@ -689,10 +708,13 @@ def mint_record(
     )
     art_dir = FLOW_DIR / cfg.experiment / "artifacts" / record_id
     art_dir.mkdir(parents=True, exist_ok=True)
-    for name in REPORTS.values():
-        shutil.copy2(cfg.here / name, art_dir / name)
+    for stage, name in REPORTS.items():
+        (art_dir / name).write_bytes(reports[stage].raw)
         meta["provenance"]["artifacts"].append(
-            {"path": (art_dir / name).relative_to(REPO_ROOT).as_posix(), "content_hash": sha256_file(art_dir / name)}
+            {
+                "path": (art_dir / name).relative_to(REPO_ROOT).as_posix(),
+                "content_hash": "sha256:" + hashlib.sha256(reports[stage].raw).hexdigest(),
+            }
         )
     record = records_dir / f"{record_id}.md"
     record.write_text(render_record(cfg, meta), encoding="utf-8")
@@ -734,7 +756,7 @@ def main(cfg: LeafConfig) -> int:
     if failures:
         print("\nFAILED:\n  " + "\n  ".join(failures))
         return 1
-    log("\nmandatory checks passed. Curated LVS " + reports["lvs_curated"]["status"])
+    log("\nmandatory checks passed. Curated LVS " + reports["lvs_curated"].report["status"])
     if args.record:
         record = mint_record(
             cfg, reports, pdk_root, native_lvs=native_lvs, supersedes=args.supersedes
