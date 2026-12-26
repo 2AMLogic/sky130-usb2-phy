@@ -419,6 +419,74 @@ def test_control_deck_must_be_nominal_plus_declared_skew(tmp_path):
     assert any("control deck is not the nominal deck plus the declared skew" in p for p in lint(build_tree(tmp_path, tw)))
 
 
+# ---- one control-deck transformation for the runner and the lint (#1050) ------------------------
+
+NOMINAL = "* deck\nXR2 a b L=14 mult=1\n"
+
+
+def receiver(*replace):
+    return {"id": "r", "control": {"replace": list(replace)}}
+
+
+def test_control_replacements_are_applied_in_order_to_the_deck_as_it_stands():
+    """Each replacement is matched on the deck the ones before it left, so a later one may find
+    text the nominal deck lacks; in the other order there is nothing for it to match."""
+    order = ({"find": "L=14 mult", "with": "L=60 mult"}, {"find": "L=60 mult=1", "with": "L=14 mult=2"})
+    assert mm.apply_control_replacements(receiver(*order), NOMINAL) == "* deck\nXR2 a b L=14 mult=2\n"
+    with pytest.raises(mm.ControlReplacementError) as err:
+        mm.apply_control_replacements(receiver(*reversed(order)), NOMINAL)
+    assert (err.value.find, err.value.count) == ("L=60 mult=1", 0)
+
+
+@pytest.mark.parametrize("deck, count", [
+    ("* deck\nXR2 a b L=15 mult=1\n", 0),
+    ("* deck\nXR2 a b L=14 mult=1\n* L=14 again\n", 2),
+])
+def test_a_control_replacement_not_matched_exactly_once_names_itself_and_its_count(deck, count):
+    """Zero or several matches raise the runner's error (`run_mismatch.py` reports a MismatchError)
+    carrying the offending replacement, which the lint's own finding names."""
+    with pytest.raises(mm.MismatchError, match="matches .* times, expected exactly once") as err:
+        mm.apply_control_replacements(receiver({"find": "L=14 ", "with": "L=60 "}), deck)
+    assert (err.value.find, err.value.count) == ("L=14 ", count)
+
+
+def frozen_replacements(*replace):
+    """A tweak making the frozen mc.json declare these control replacements; the decks stay as built."""
+    def tw(spec, files, samples, yld):
+        spec["receivers"][0]["control"]["replace"] = list(replace)
+        files["mc.json"] = json.dumps(spec).encode()
+    return tw
+
+
+@pytest.mark.parametrize("replace, finding", [
+    ([{"find": "L=99 ", "with": "L=60 "}], "nominal deck does not contain control replacement 'L=99 ' once"),
+    ([{"find": " ", "with": "-"}], "nominal deck does not contain control replacement ' ' once"),
+    ([{"find": "L=14 ", "with": "L=61 "}], "control deck is not the nominal deck plus the declared skew"),
+    ([{"find": "L=14 mult", "with": "L=60 mult"}, {"find": "L=60 mult=1", "with": "L=14 mult=2"}],
+     "control deck is not the nominal deck plus the declared skew"),
+])
+def test_the_lint_reports_a_rejected_replacement_and_a_different_control_deck_as_their_own_findings(
+        tmp_path, replace, finding):
+    """A frozen replacement the archived nominal deck does not contain once, and a valid
+    transformation that does not give the archived control deck, are each the one finding of the
+    record; the second is reached only through the replacements in their declared order."""
+    assert lint(build_tree(tmp_path, frozen_replacements(*replace))) == [f"{RID}: r-tt: {finding}"]
+
+
+def test_the_lint_compares_the_control_deck_through_the_runners_transformation(tmp_path, monkeypatch):
+    """The lint has no transformation of its own: the shared helper is handed the frozen receiver
+    configuration and the archived nominal text, once per (receiver, corner) with both decks."""
+    exp = build_tree(tmp_path)
+    calls, real = [], mm.apply_control_replacements
+
+    def spy(rcv, text):
+        calls.append((rcv, text))
+        return real(rcv, text)
+    monkeypatch.setattr(mm, "apply_control_replacements", spy)
+    assert lint(exp) == []
+    assert calls == [(synth_spec()["receivers"][0], NOMINAL)]
+
+
 def test_sample_set_must_pin_the_committed_reports(tmp_path):
     def tw(spec, files, samples, yld):
         samples["derivation"]["nominal"]["content_hash"] = "sha256:" + "0" * 64
