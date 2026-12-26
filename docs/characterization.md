@@ -328,6 +328,45 @@ reads the slacks the superseded record read, setup +3.870 ns and hold
 +0.116 ns, and the SDF differs only in its date stamp. No request,
 constraint or check changed, and item 5 (digital) stays uncited.
 
+### 1.9 Real-top records re-minted for the SYNC search held after an abort (#1020)
+
+`rtl/usb_rx_framer.v` no longer searches the remainder of an abandoned packet
+for SYNC: from a bit-stuff violation or the watchdog until an EOP or sixteen
+bit times of idle J, the match is masked. That adds one flip-flop, and
+`rtl/usb_rx_path.v` passes the new parameter down. So the synthesized netlist
+moved: 992 to 980 cells, 323 to 324 flip-flops, 12395.64 to 12495.73 µm²
+(+0.81 %). A changed netlist is a new layout, never a re-pin. The eight
+standing records were re-minted at `4d9a248`, which carries the RTL and the
+tests that found it, under the pinned klt 0.10.0:
+
+| Experiment | Superseded | New | Scope |
+|---|---|---|---|
+| `utmi-top` synthesis-only | `20261225-192150-4197422-tt_025C_1v80` | `20261226-040151-4d9a248-tt_025C_1v80` | two byte-identical syntheses; RTL suite 40/40; gate-level 39/40, the standing white-box failure; the netlist-delta disclosure of DR-0009 |
+| `utmi-top` physical (6 corners) | `20261224-174237-077ac39-<corner>` | `20261226-044522-4d9a248-<corner>` | P&R, extract, LVS and DRC on each corner's own rebuild; four STA sessions on the committed DEF at every corner; ERC at `ss_n40C_1v60` |
+| `utmi-top` post-layout | `20261225-192741-4197422-tt_025C_1v80` | `20261226-045412-4d9a248-tt_025C_1v80` | parasitics, SDF, annotated FV (38/38 pass) |
+
+**What moved.** The committed stream is the `ss_n40C_1v60` build's: GDS
+`sha256:29cb997b…` (was `82a3f12f…`) and routed DEF `sha256:fc6cae2d…` (was
+`dd5e22d6…`). On that DEF all six corners pass, with more setup margin than
+the superseded records read: setup WNS +0.997 to +5.202 ns (was +0.363 to
++5.256 ns) and hold WNS +0.072 to +0.197 ns (was +0.067 to +0.185 ns), no
+TNS. The worst setup path is a register-to-register path in the framer, as
+before, `_876_` to `_803_` at `ss_n40C_1v60`, and the worst hold path the
+removal check in the CDC the superseded records name; the lowest hold margin
+is now at `ff_n40C_1v95`. The `ss_n40C_1v60` corner's own rebuild: core area
+30669.4 µm² (was 30589.3), die 32668.8 µm² (was 32412.6), utilization 44.64 %
+(was 44.44 %), wirelength 25404 µm (was 24951), and place-and-route's own
+route-stage estimate reads +0.155 ns setup (was −0.414 ns); the gating figure
+is `klt sta` on the committed DEF, which reads +0.997 ns setup and +0.111 ns
+hold at that corner. The clock trees stand as before with one more register
+on `clk_144` (281, was 280; 43 on `clk_utmi`). On the new stream LVS matches
+with power match, DRC is clean (0 violations, the pinned deck) and the ERC
+supply read is clean (0 findings). The recorded generator was re-run once
+more for the item 2 attestation and reproduced the four committed files byte
+for byte. The post-layout regression passes 38/38 with the SDF annotated, and
+the full suite passes 38/40 with the two declared white-box tests failing. No
+request, constraint or check changed, and item 5 (digital) stays uncited.
+
 ## 2. `spec/usb2-phy.md` §6 — per-row evidence index
 
 Rows are cited by the handle in the `Row` column of §6's table, written
