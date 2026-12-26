@@ -55,11 +55,7 @@ import pdk_pin  # noqa: E402  (path set above on purpose; the shared pinned-PDK 
 RECORD_SCHEMA = "usb2phy.flow.record/1"
 
 UNCONSTRAINED_NOTE = (
-    "`utmi_stub` has nine flip-flops connected directly to the input and output "
-    "ports, with no register-to-register paths. The committed requests constrain "
-    "only the clock and supply no input or output delays. OpenSTA therefore has "
-    "no constrained data path to time and reports its worst-slack sentinel "
-    "(`1e+39`). The flow records this corner as unconstrained."
+    "OpenSTA returned its unconstrained sentinel: no constrained path was timed."
 )
 
 
@@ -155,11 +151,15 @@ def load_json(path: Path) -> dict:
         return json.load(handle)
 
 
+def json_bytes(data) -> bytes:
+    """The bytes `write_json` writes, so one document can be serialized once
+    and the same bytes handed to every consumer."""
+    return (json.dumps(data, indent=2, sort_keys=False) + "\n").encode("utf-8")
+
+
 def write_json(path: Path, data) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8") as handle:
-        json.dump(data, handle, indent=2, sort_keys=False)
-        handle.write("\n")
+    path.write_bytes(json_bytes(data))
 
 
 def abs_from_flow(value: str) -> str:
@@ -279,18 +279,20 @@ def drc_argv(doc: dict, gds_path: str) -> list[str]:
 # --------------------------------------------------------------------------
 # Request resolvers for the request-document stages (issues #553, #558, #929)
 # --------------------------------------------------------------------------
-def resolve_synth(template: Path, corner: str | None = None) -> dict:
+def resolve_synth(template_text: str, corner: str | None = None) -> dict:
     """Resolve a `klt.synthesize.request/1` template into a runnable request.
 
-    Pure: loads a fresh copy of `template` and changes exactly two things --
-    `pdk.corner`, only when `corner` is given (`run_synth_utmi_top.py` passes
-    none and keeps the committed nominal corner; the stub driver's per-corner
-    sweep used to override it), and `sources`, each rewritten from
-    its committed `flow/`-relative path into an absolute one so a per-corner
-    build directory cannot change which RTL a request means. Every other
-    field passes through exactly as committed.
+    Pure: parses `template_text`, the committed template's UTF-8 text as its
+    driver read it from disk once (issue #1049), and changes exactly two
+    things -- `pdk.corner`, only when `corner` is given
+    (`run_synth_utmi_top.py` passes none and keeps the committed nominal
+    corner; the stub driver's per-corner sweep used to override it), and
+    `sources`, each rewritten from its committed `flow/`-relative path into
+    an absolute one so a per-corner build directory cannot change which RTL a
+    request means. Every other field passes through exactly as committed, in
+    the committed key order. Every call returns a fresh document.
     """
-    request = load_json(template)
+    request = json.loads(template_text)
     if corner is not None:
         request["pdk"]["corner"] = corner
     request["sources"] = [abs_from_flow(src) for src in request["sources"]]
@@ -374,7 +376,7 @@ def chain_lvs(request: dict, layout_netlist: str, reference_netlist: str) -> dic
 # --------------------------------------------------------------------------
 # Timing gate
 # --------------------------------------------------------------------------
-def evaluate_timing(wns, tns, _unused: None = None) -> tuple[str, str]:
+def evaluate_timing(wns, tns) -> tuple[str, str]:
     """Classify one corner's timing result. Pure function -- unit tested.
 
     Returns `(verdict, note)` where verdict is one of pass / fail /
@@ -383,10 +385,6 @@ def evaluate_timing(wns, tns, _unused: None = None) -> tuple[str, str]:
 
     The rule lives in check_records (`pass_problem`) so this classifier and the
     record lint can never disagree about what a `pass` verdict requires.
-
-    The third argument is ignored. `run_physical_utmi_top.py` still passes
-    `None` there, and that file is bound by the item 2 attestation (#906): drop
-    both in the next change that re-attests it.
     """
     if not isinstance(wns, (int, float)) or not isinstance(tns, (int, float)):
         return "fail", "STA reported no numeric slack at this corner."

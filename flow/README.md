@@ -665,15 +665,20 @@ throwaway `uvx --from klayout-tools==0.8.0 --with cocotb==2.0.1 klt`
 (`--fv-klt` overrides).
 
 The synthesis request is resolved by the shared resolver (issue #558):
-`run_flow.resolve_synth(template, corner=None)` loads a fresh copy of the
-template it is handed and rewrites each committed `flow/`-relative source to
-an absolute path, so a per-corner build directory cannot change which RTL a
-request means. `synth_once` passes `request-synth-usb_utmi_top.json` with no
-corner and keeps its committed nominal corner. (The stub driver, before it
-was retired, passed its own template with the sweep corner as an explicit
-override.) The request filename (`request-synth.json`), the `klt synthesize`
-invocation, the scratch directories, the returned paths and the artifact
-copies are unchanged.
+`run_flow.resolve_synth(template_text, corner=None)` parses the template as
+its driver read it from disk and rewrites each committed `flow/`-relative
+source to an absolute path, so a per-corner build directory cannot change
+which RTL a request means. `main` reads `request-synth-usb_utmi_top.json`
+once, resolves it with no corner (the committed nominal corner is kept) and
+serializes it once (issue #1049): the same request bytes go to both synthesis
+runs and into the record's `request-synth.json` artifact, and the record's
+source list and template digest are derived from those bytes. A template
+edited mid-run therefore reaches neither run B nor the record; the
+standing-record freshness rule reports the changed file against that digest.
+(The stub driver, before it was retired, passed its own template with the
+sweep corner as an explicit override.) The request filename
+(`request-synth.json`), the `klt synthesize` invocation, the scratch
+directories, the returned netlist path and the artifact names are unchanged.
 
 **How a synthesis-only record differs from a full-flow record.** It declares
 `"record_kind": "synthesis-only"` (full-flow records omit the key) and is
@@ -737,9 +742,12 @@ It consumes the committed `design/netlist/usb_utmi_top.v` and the templates
 The PDN `power` block, floorplan, IO layers and the LVS `power_connectivity`
 gate are identical to the stub's (the driver checks this on every run).
 
+Use klt 0.10.0 on PATH to reproduce the standing P&R, STA, extraction and LVS
+results. DRC uses the coverage-pinned klt 0.5.0 and ERC uses klt 0.10.12.
+
 ```bash
 python3 flow/run_physical_utmi_top.py --dry-run                       # all six corners
-PDK=sky130A python3 flow/run_physical_utmi_top.py                     # six corners -> records
+PDK=sky130A python3 flow/run_physical_utmi_top.py --erc-klt-from klayout-tools==0.10.12
 PDK=sky130A python3 flow/run_physical_utmi_top.py --corners tt_025C_1v80 --no-record   # inspection run
 ```
 
@@ -765,21 +773,27 @@ written; the per-corner `summary.json` under `flow/build/utmi-top-physical/
   implicitly.
 - **ERC runs once, on the layout-of-record corner's committed GDS**
   (`ss_n40C_1v60`, decision record 0017). That corner's
-  routed GDS is staged as `layout/usb_utmi_top.gds` -- the only copy, made
-  before the read runs -- and the record hashes that same file alongside the
+  routed GDS is staged as `layout/usb_utmi_top.gds` before the read runs,
+  and the record hashes that same file alongside the
   newly copied routed DEF, as-built Verilog and extracted SPICE, so the GDS
-  digest it cites is the one the read ran against. The layout-of-record
-  summary must
-  name that GDS source: without one the driver exits 2, writes nothing and
-  reads no older `layout/` file in its place. The read is `klt erc
+  digest it cites is the one the read ran against. A failed read restores
+  the previous GDS. The driver exits 2 before staging if the layout-of-record
+  summary has no GDS source. The read is `uvx --from klayout-tools==0.10.12 klt erc
   layout/usb_utmi_top.gds layout/erc-supply-spec-usb_utmi_top.json --top
-  usb_utmi_top --deck sky130 --pdk sky130`. `--deck` is what lets klt measure
-  substrate isolation and actually check `erc.supply_short`; the spec's
-  `ties[]` is what turns `erc.missing_tie` from the stub's not-computed
-  `no_ties_declared` into two checked ties (the stub's read was removed and
-  can be found at `75be39a5`). `klt erc` exits 3 on `status:
-  violations`, which here is the antenna scope's verdict and is accepted as a
-  verdict envelope, not a crash. See [`layout/README.md`](../layout/README.md).
+  usb_utmi_top --deck sky130 --pdk sky130 --omit-antenna-tables`. `--deck`
+  is what lets klt measure substrate isolation and actually check
+  `erc.supply_short`; the spec's `ties[]` is what turns `erc.missing_tie`
+  from the stub's not-computed `no_ties_declared` into two checked ties
+  (the stub's read was removed and can be found at `75be39a5`).
+  `--omit-antenna-tables` (issue #954) is what keeps the report committable:
+  the passing gates' rows stay out of `gates[]`, which is 9.5 MB without it,
+  and `antenna_summary.gates` carries klt's count per verdict, which is
+  what the record's `stages.erc.antenna.verdicts` quotes. The flag needs
+  klt 0.10.11 or later with `--pdk`. The driver pins klt 0.10.12 for ERC,
+  and `--erc-klt-from REQUIREMENT` overrides that pin. The driver accepts
+  exit 3 with an antenna `status: violations` as a verdict envelope. The
+  standing read reports `clean_partial` and exits 0. See
+  [`layout/README.md`](../layout/README.md).
 - **Records are written whatever the gates said.** A corner with a negative
   WNS, a hold violation or an ERC finding is still a measurement of the real
   design, and the record stands as that measurement with its `gate_findings`
@@ -849,7 +863,9 @@ verdict, count and coverage figure in the record must equal the committed
 envelope it cites — timing WNS/TNS/hold numbers, `timing_status`, the clocks
 applied, the constraint-completeness counts, the P&R `power` echo and
 `clock_roots`, the LVS status and warning count, the DRC status and deck hash,
-and the whole ERC block including the antenna tally. Beyond that it refuses:
+and the whole ERC block, its `antenna.verdicts` being the report's own
+`antenna_summary.gates` count (never a re-count of `gates[]`, issue #954).
+Beyond that it refuses:
 
 - a record that declines the design claim (`anchors_design_claim` must be
   `true`: this is the real top) or names a different top, a different RTL set,
@@ -1085,7 +1101,7 @@ flow. All are closed upstream.
 | [#2073](https://github.com/2AMLogic/klayout-tools/issues/2073) | Stage responses use two shapes for the same output-artifact path field — `synthesize` emits `{"path": …, "scope": "repo"}`, `place-and-route` a plain absolute string — with `schema_version` unchanged, so a flow chaining the stages cannot detect which it will get. `run_flow.py`'s `envelope_path()` accepts both. |
 | [#2076](https://github.com/2AMLogic/klayout-tools/issues/2076) | `lvs`'s `power_connectivity` admits a dangling signal output (CTS's clock-load `inv_1.Y`) into its power-pin universe when the design has no other carrier of that pin name — harmless at one instance, a spurious `mismatch` at two. See "The power-connectivity rule". |
 | [#2136](https://github.com/2AMLogic/klayout-tools/issues/2136) | `lvs`'s signal compare corresponds a supply net in the layout to an unrelated signal net in the reference and still reports `status: "match"` on that pairing, with no distinguishing flag, when the reference (`gate-level-verilog`) carries no supply pins to match against. See "The power-connectivity rule". |
-| [#9453](https://github.com/2AMLogic/klayout-tools/issues/9453) | `erc --pdk sky130` reports an antenna `violate` on every gate whose net is a supply rail reached through a tie cell: no diode credit on sky130 and no contacted-diffusion disclosure (the #6975/#7243 field is GF180-only). Found on the real top's ERC read (issue #117); see `layout/README.md`. |
+| [#9453](https://github.com/2AMLogic/klayout-tools/issues/9453) | `erc --pdk sky130` reports an antenna `violate` on every gate whose net is a supply rail reached through a tie cell: no diode credit on sky130 and no contacted-diffusion disclosure (the #6975/#7243 field is GF180-only). Found on the real top's ERC read (issue #117). Closed 2026-12-08: klt now exempts such a gate (`antenna_exemption`, `reason: supply_net`) and the standing read is `clean_partial`; see `layout/README.md`. |
 
 The [synthesis baseline](../docs/baseline.md) exposed a crash in
 `klt synthesize` 0.2.0 when Yosys omitted `sequential_area` from its
