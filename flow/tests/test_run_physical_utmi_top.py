@@ -841,31 +841,8 @@ def test_supersedes_only_physical_records(tmp_path):
         "20261207-062115-bc42d86-tt_025C_1v80")
 
 
-def test_records_from_build_refuses_an_incomplete_or_foreign_run(tmp_path, monkeypatch):
-    monkeypatch.setattr(rp, "BUILD_ROOT", tmp_path)
-    assert rp.summaries_from_build(["tt_025C_1v80"]) is None  # nothing ran
-    (tmp_path / "tt_025C_1v80").mkdir()
-    summary = tmp_path / "tt_025C_1v80" / "summary.json"
-    summary.write_text(json.dumps({"git_revision": run_flow.git_revision(),
-                                   "input_netlist_sha256": "sha256:not-the-netlist", "stage_error": None}))
-    assert rp.summaries_from_build(["tt_025C_1v80"]) is None  # another netlist
-    summary.write_text(json.dumps({"git_revision": run_flow.git_revision(),
-                                   "input_netlist_sha256": None, "stage_error": None}))
-    assert rp.summaries_from_build(["tt_025C_1v80"]) is None  # netlist never verified at staging
-    summary.write_text(json.dumps({"git_revision": "other", "stage_error": None}))
-    assert rp.summaries_from_build(["tt_025C_1v80"]) is None  # another HEAD
-    summary.write_text(json.dumps({"git_revision": run_flow.git_revision(),
-                                   "input_netlist_sha256": run_flow.sha256_file(rp.NETLIST),
-                                   "stage_error": "drc blew up"}))
-    assert rp.summaries_from_build(["tt_025C_1v80"]) is None  # failed run
-    summary.write_text(json.dumps({"git_revision": run_flow.git_revision(),
-                                   "input_netlist_sha256": run_flow.sha256_file(rp.NETLIST),
-                                   "stage_error": None}))
-    assert rp.summaries_from_build(["tt_025C_1v80"]) is None  # envelopes missing
-
-
 # --------------------------------------------------------------------------
-# Publishing names the netlist place-and-route read, on both paths
+# Publishing names the netlist place-and-route read
 # --------------------------------------------------------------------------
 # The one mocked corner a publication run mints: the layout-of-record corner,
 # whose build `write_records` commits and whose ERC it takes (decision record
@@ -907,13 +884,6 @@ def sandbox(monkeypatch, tmp_path, runner, erc) -> Path:
     return source
 
 
-def publish(from_build: bool) -> int:
-    """`rp.main`'s exit code down either publication path."""
-    if from_build:
-        assert rp.run_corner(RECORD_CORNER, rp.BUILD_ROOT / RECORD_CORNER, {})["stage_error"] is None
-    return rp.main(PUBLISH + (["--records-from-build"] if from_build else []))
-
-
 def refuse_erc(env):
     pytest.fail("ERC ran before the netlist was checked")
 
@@ -929,21 +899,19 @@ def write_synthesis_record(netlist: dict) -> None:
     )
 
 
-@pytest.mark.parametrize("from_build", [False, True], ids=["immediate", "records-from-build"])
 def test_publishing_refuses_a_netlist_par_did_not_read_before_writing_evidence(
-        tmp_path, monkeypatch, capsys, from_build):
+        tmp_path, monkeypatch, capsys):
     source = sandbox(monkeypatch, tmp_path, regenerating_runner([], tmp_path), refuse_erc)
-    assert publish(from_build) == 2
+    assert rp.main(PUBLISH) == 2
     err = capsys.readouterr().err
     assert RECORD_CORNER in err and "re-run" in err
-    assert ("not this tree" if from_build else "is not the netlist place-and-route read for") in err
+    assert "is not the netlist place-and-route read for" in err
     assert not rp.RECORDS_DIR.exists() and not rp.ARTIFACTS_DIR.exists()
     assert not (rp.LAYOUT_DIR / "usb_utmi_top.gds").exists() and not rp.ERC_REPORT.exists()
     saved = json.loads((rp.BUILD_ROOT / RECORD_CORNER / "summary.json").read_text())["input_netlist_sha256"]
     assert saved != run_flow.sha256_file(source)
 
 
-@pytest.mark.parametrize("from_build", [False, True], ids=["immediate", "records-from-build"])
 @pytest.mark.parametrize(
     ("netlist", "error"),
     [
@@ -953,11 +921,11 @@ def test_publishing_refuses_a_netlist_par_did_not_read_before_writing_evidence(
     ],
 )
 def test_publishing_requires_a_matching_standing_synthesis_pin(
-        tmp_path, monkeypatch, capsys, from_build, netlist, error):
+        tmp_path, monkeypatch, capsys, netlist, error):
     sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), refuse_erc)
     if netlist is not None:
         write_synthesis_record(netlist)
-    assert publish(from_build) == 2
+    assert rp.main(PUBLISH) == 2
     assert error in capsys.readouterr().err
     assert [p.name for p in rp.RECORDS_DIR.glob("*")] == (
         [f"{SYNTHESIS_RECORD}.md"] if netlist is not None else []
@@ -967,10 +935,9 @@ def test_publishing_requires_a_matching_standing_synthesis_pin(
     assert not (rp.BUILD_ROOT / RECORD_CORNER / rp.REPORT_NAMES["erc"]).exists()
 
 
-@pytest.mark.parametrize("from_build", [False, True], ids=["immediate", "records-from-build"])
 @pytest.mark.parametrize("move_source", [False, True], ids=["source-present", "source-moved-in-erc"])
 def test_record_netlist_fields_are_the_digest_the_summary_verified(
-        tmp_path, monkeypatch, from_build, move_source):
+        tmp_path, monkeypatch, move_source):
     moved = tmp_path / "moved-netlist.v"
 
     def erc(env):
@@ -982,7 +949,7 @@ def test_record_netlist_fields_are_the_digest_the_summary_verified(
     digest = run_flow.sha256_file(source)
     synth_pin = digest.removeprefix("sha256:")
     write_synthesis_record({"sha256": synth_pin})
-    assert publish(from_build) == 0
+    assert rp.main(PUBLISH) == 0
     if move_source:
         assert not source.exists()
         moved.rename(source)
@@ -999,7 +966,7 @@ def test_record_netlist_fields_are_the_digest_the_summary_verified(
 
 
 # --------------------------------------------------------------------------
-# The record cites the GDS the ERC read, on both paths
+# The record cites the GDS the ERC read
 # --------------------------------------------------------------------------
 def erc_on_the_staged_gds(rebuild: Path | None = None):
     """An ERC read of the staged layout GDS that reports the digest it read, as `klt erc` does."""
@@ -1012,13 +979,11 @@ def erc_on_the_staged_gds(rebuild: Path | None = None):
     return erc
 
 
-@pytest.mark.parametrize("from_build", [False, True], ids=["immediate", "records-from-build"])
-def test_record_cites_the_gds_the_erc_read_however_the_build_gds_moves_after(
-        tmp_path, monkeypatch, from_build):
+def test_record_cites_the_gds_the_erc_read_however_the_build_gds_moves_after(tmp_path, monkeypatch):
     build_gds = tmp_path / "par" / "a.gds"
     sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), erc_on_the_staged_gds(build_gds))
     write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST).removeprefix("sha256:")})
-    assert publish(from_build) == 0
+    assert rp.main(PUBLISH) == 0
     staged = rp.LAYOUT_DIR / "usb_utmi_top.gds"
     (record,) = (p for p in rp.RECORDS_DIR.glob("*.md") if p.stem != SYNTHESIS_RECORD)
     meta = rp.read_record_meta(record)
@@ -1036,9 +1001,8 @@ def refuse_stale_erc(env):
     pytest.fail("ERC read a layout file no summary named")
 
 
-@pytest.mark.parametrize("from_build", [False, True], ids=["immediate", "records-from-build"])
 def test_publishing_refuses_a_nominal_summary_that_names_no_gds_source(
-        tmp_path, monkeypatch, capsys, from_build):
+        tmp_path, monkeypatch, capsys):
     sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), refuse_stale_erc)
     old = rp.LAYOUT_DIR / "usb_utmi_top.gds"
     old.write_text("an older layout, from a run no summary names\n")
@@ -1052,7 +1016,7 @@ def test_publishing_refuses_a_nominal_summary_that_names_no_gds_source(
 
     monkeypatch.setattr(rp, "run_corner", sourceless)
     write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST).removeprefix("sha256:")})
-    assert publish(from_build) == 2
+    assert rp.main(PUBLISH) == 2
     assert "names no routed GDS" in capsys.readouterr().err
     assert list(rp.LAYOUT_DIR.iterdir()) == [old]
     assert old.read_text() == "an older layout, from a run no summary names\n"
@@ -1070,9 +1034,7 @@ def published_record() -> tuple[dict, Path]:
     return rp.read_record_meta(record), rp.ARTIFACTS_DIR / record.stem
 
 
-@pytest.mark.parametrize("from_build", [False, True], ids=["immediate", "records-from-build"])
-def test_record_quotes_the_archived_sta_request_not_a_template_edited_since(
-        tmp_path, monkeypatch, from_build):
+def test_record_quotes_the_archived_sta_request_not_a_template_edited_since(tmp_path, monkeypatch):
     """A gating template edited during place-and-route reaches no stage, archive or record."""
     copy = template_copy(monkeypatch, tmp_path, "sta")
     name = rp.REQUEST_NAMES["sta"]
@@ -1088,7 +1050,7 @@ def test_record_quotes_the_archived_sta_request_not_a_template_edited_since(
 
     sandbox(monkeypatch, tmp_path, run, lambda env: CLEAN_ERC)
     write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST).removeprefix("sha256:")})
-    assert publish(from_build) == 0
+    assert rp.main(PUBLISH) == 0
     meta, artifacts = published_record()
     (request,) = handed
     archived = json.loads((artifacts / name).read_text())
@@ -1105,13 +1067,19 @@ def test_invalid_saved_sta_request_in_later_corner_preserves_evidence(tmp_path, 
     write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST)})
     other = next(c for c in CORNERS if c != RECORD_CORNER)
     args = ["--corners", f"{RECORD_CORNER},{other}", "--subset-justification", "mocked corners"]
-    assert rp.main(args + ["--no-record"]) == 0
     request = rp.BUILD_ROOT / other / rp.REQUEST_NAMES["sta"]
-    request.write_bytes(contents)
     standing_gds = rp.LAYOUT_DIR / "usb_utmi_top.gds"
     standing_gds.write_bytes(b"standing layout")
+    run = rp.run_corner
 
-    assert rp.main(args + ["--records-from-build"]) == 2
+    def run_with_invalid_saved_request(corner, work, env, **kwargs):
+        summary = run(corner, work, env, **kwargs)
+        if corner == other:
+            request.write_bytes(contents)
+        return summary
+
+    monkeypatch.setattr(rp, "run_corner", run_with_invalid_saved_request)
+    assert rp.main(args) == 2
     assert str(request) in capsys.readouterr().err
     assert standing_gds.read_bytes() == b"standing layout"
     assert list(rp.LAYOUT_DIR.iterdir()) == [standing_gds]
@@ -1119,8 +1087,7 @@ def test_invalid_saved_sta_request_in_later_corner_preserves_evidence(tmp_path, 
     assert list(rp.RECORDS_DIR.iterdir()) == [rp.RECORDS_DIR / f"{SYNTHESIS_RECORD}.md"]
 
 
-@pytest.mark.parametrize("from_build", [False, True], ids=["immediate", "records-from-build"])
-def test_record_archives_the_sta_bytes_checked_before_erc(tmp_path, monkeypatch, from_build):
+def test_record_archives_the_sta_bytes_checked_before_erc(tmp_path, monkeypatch):
     name = rp.REQUEST_NAMES["sta"]
     original = b""
 
@@ -1133,13 +1100,7 @@ def test_record_archives_the_sta_bytes_checked_before_erc(tmp_path, monkeypatch,
 
     sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), replace_during_erc)
     write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST)})
-    args = PUBLISH
-    if from_build:
-        assert rp.main(args + ["--no-record"]) == 0
-        source = rp.BUILD_ROOT / RECORD_CORNER / name
-        source.write_bytes(source.read_bytes() + b"\r\n")
-        args = args + ["--records-from-build"]
-    assert rp.main(args) == 0
+    assert rp.main(PUBLISH) == 0
     meta, artifacts = published_record()
     assert (artifacts / name).read_bytes() == original
     assert meta["stages"]["sta"]["constraints"] == json.loads(original)["constraints"]
@@ -1149,9 +1110,15 @@ def test_a_record_with_no_archived_sta_request_quotes_no_constraints(tmp_path, m
     """The template never stands in for a request that was not archived."""
     sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), lambda env: CLEAN_ERC)
     write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST).removeprefix("sha256:")})
-    assert rp.main(PUBLISH + ["--no-record"]) == 0
-    (rp.BUILD_ROOT / RECORD_CORNER / rp.REQUEST_NAMES["sta"]).unlink()
-    assert rp.main(PUBLISH + ["--records-from-build"]) == 0
+    run = rp.run_corner
+
+    def run_without_a_saved_request(corner, work, env, **kwargs):
+        summary = run(corner, work, env, **kwargs)
+        (work / rp.REQUEST_NAMES["sta"]).unlink()
+        return summary
+
+    monkeypatch.setattr(rp, "run_corner", run_without_a_saved_request)
+    assert rp.main(PUBLISH) == 0
     meta, artifacts = published_record()
     assert not (artifacts / rp.REQUEST_NAMES["sta"]).exists()
     assert meta["stages"]["sta"]["constraints"] is None
@@ -1164,10 +1131,9 @@ def test_a_record_with_no_archived_sta_request_quotes_no_constraints(tmp_path, m
 OVERRIDE = "klayout-tools==0.5.0+local"
 
 
-@pytest.mark.parametrize("from_build", [False, True], ids=["immediate", "records-from-build"])
 @pytest.mark.parametrize("replacement", [b'{"klt_from":"replacement"}', b'{}'],
                          ids=["new-runner", "runnerless"])
-def test_publishing_archives_the_validated_drc_invocation(tmp_path, monkeypatch, from_build, replacement):
+def test_publishing_archives_the_validated_drc_invocation(tmp_path, monkeypatch, replacement):
     name = rp.REQUEST_NAMES["drc"]
     source = tmp_path / "build" / RECORD_CORNER / name
     original = b""
@@ -1180,13 +1146,7 @@ def test_publishing_archives_the_validated_drc_invocation(tmp_path, monkeypatch,
 
     sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), erc)
     write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST)})
-    args = PUBLISH + ["--drc-klt-from", OVERRIDE]
-    if from_build:
-        assert rp.main(args + ["--no-record"]) == 0
-        # A saved invocation need not have the writer's original JSON formatting.
-        source.write_bytes(source.read_bytes() + b"\r\n")
-        args = PUBLISH + ["--records-from-build"]
-    assert rp.main(args) == 0
+    assert rp.main(PUBLISH + ["--drc-klt-from", OVERRIDE]) == 0
     (record,) = (p for p in rp.RECORDS_DIR.glob("*.md") if p.stem != SYNTHESIS_RECORD)
     meta = rp.read_record_meta(record)
     archived = rp.ARTIFACTS_DIR / record.stem / name
@@ -1216,10 +1176,9 @@ def test_invalid_drc_invocation_in_later_corner_stops_publication(tmp_path, monk
     assert list(rp.RECORDS_DIR.iterdir()) == [rp.RECORDS_DIR / f"{SYNTHESIS_RECORD}.md"]
 
 
-def _reload_meta(monkeypatch, tmp_path, corner="tt_025C_1v80"):
-    monkeypatch.setattr(rp, "BUILD_ROOT", tmp_path)
-    (summary,) = rp.summaries_from_build([corner])
+def _reload_meta(tmp_path, corner="tt_025C_1v80"):
     work = tmp_path / corner
+    summary = run_flow.load_json(work / "summary.json")
     results = {}
     for stage in rp.STAGE_ORDER:
         p = work / rp.REPORT_NAMES[stage]
@@ -1235,7 +1194,7 @@ def _reload_meta(monkeypatch, tmp_path, corner="tt_025C_1v80"):
     )
 
 
-def test_drc_override_is_one_value_in_command_invocation_and_record(tmp_path, monkeypatch):
+def test_drc_override_is_one_value_in_command_invocation_and_record(tmp_path):
     klt_cmds = []
     cmd = ["uvx", "--from", OVERRIDE, "klt"]
     work = tmp_path / "tt_025C_1v80"
@@ -1243,30 +1202,29 @@ def test_drc_override_is_one_value_in_command_invocation_and_record(tmp_path, mo
     assert s["stage_error"] is None
     assert klt_cmds[-1] == cmd
     assert json.loads((work / "invocation-drc.json").read_text())["klt_from"] == OVERRIDE
-    meta = _reload_meta(monkeypatch, tmp_path)
+    meta = _reload_meta(tmp_path)
     assert meta["stages"]["drc"]["deck"]["runner"] == OVERRIDE
 
 
-def test_default_runner_still_reaches_the_record(tmp_path, monkeypatch):
+def test_default_runner_still_reaches_the_record(tmp_path):
     rp.run_corner("tt_025C_1v80", tmp_path / "tt_025C_1v80", {}, fake_runner())
-    meta = _reload_meta(monkeypatch, tmp_path)
+    meta = _reload_meta(tmp_path)
     assert meta["stages"]["drc"]["deck"]["runner"] == rp.pinned_drc_release()
 
 
-def test_missing_or_runnerless_invocation_requires_a_rerun(tmp_path, monkeypatch):
+def test_missing_or_runnerless_invocation_requires_a_rerun(tmp_path):
     work = tmp_path / "tt_025C_1v80"
     rp.run_corner("tt_025C_1v80", work, {}, fake_runner())
-    monkeypatch.setattr(rp, "BUILD_ROOT", tmp_path)
     inv = work / "invocation-drc.json"
     inv.write_text(json.dumps({"argv": ["klt"]}))
-    assert rp.summaries_from_build(["tt_025C_1v80"]) is None
+    with pytest.raises(run_flow.StageError):
+        rp.read_drc_invocation(work)
     inv.unlink()
-    assert rp.summaries_from_build(["tt_025C_1v80"]) is None
     with pytest.raises(run_flow.StageError):
         rp.read_drc_invocation(work)
 
 
-def test_equals_spelling_of_from_is_the_recorded_runner(tmp_path, monkeypatch):
+def test_equals_spelling_of_from_is_the_recorded_runner(tmp_path):
     klt_cmds = []
     cmd = ["uvx", f"--from={OVERRIDE}", "klt"]
     work = tmp_path / "tt_025C_1v80"
@@ -1274,7 +1232,7 @@ def test_equals_spelling_of_from_is_the_recorded_runner(tmp_path, monkeypatch):
     assert s["stage_error"] is None
     assert klt_cmds[-1] == cmd
     assert json.loads((work / "invocation-drc.json").read_text())["klt_from"] == OVERRIDE
-    meta = _reload_meta(monkeypatch, tmp_path)
+    meta = _reload_meta(tmp_path)
     assert meta["stages"]["drc"]["deck"]["runner"] == OVERRIDE
 
 
@@ -1289,13 +1247,11 @@ def test_prefix_without_a_runner_is_refused_not_defaulted(tmp_path, cmd):
     assert not (work / "invocation-drc.json").exists()
 
 
-def test_whitespace_only_runner_requires_a_rerun(tmp_path, monkeypatch):
+def test_whitespace_only_runner_requires_a_rerun(tmp_path):
     work = tmp_path / "tt_025C_1v80"
     rp.run_corner("tt_025C_1v80", work, {}, fake_runner())
-    monkeypatch.setattr(rp, "BUILD_ROOT", tmp_path)
     inv = work / "invocation-drc.json"
     inv.write_text(json.dumps({"argv": ["klt"], "klt_from": "  "}))
-    assert rp.summaries_from_build(["tt_025C_1v80"]) is None
     with pytest.raises(run_flow.StageError):
         rp.read_drc_invocation(work)
 

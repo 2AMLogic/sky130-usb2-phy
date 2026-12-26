@@ -76,7 +76,6 @@ Usage:
 
     PDK=sky130A python3 flow/run_physical_utmi_top.py --corners ss_n40C_1v60 --no-record
     PDK=sky130A python3 flow/run_physical_utmi_top.py             # all six corners, records
-    PDK=sky130A python3 flow/run_physical_utmi_top.py --records-from-build   # re-mint from flow/build
     python3 flow/run_physical_utmi_top.py --dry-run               # the plan, nothing executed
 
 Exit codes: 0 every stage ran and every gate passed, 1 a gate failed (records
@@ -1606,10 +1605,6 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--drc-klt-from", metavar="REQUIREMENT", default=None,
                     help="run DRC through `uvx --from REQUIREMENT klt` (default: the release "
                          "flow/drc-deck-coverage.json pins)")
-    ap.add_argument("--records-from-build", action="store_true",
-                    help="mint records from the per-corner work directories a previous run left "
-                         "under flow/build/ instead of running the stages (refuses a summary from "
-                         "another HEAD, netlist or failed run)")
     args = ap.parse_args(argv)
 
     corners_cfg = run_flow.load_json(FLOW_DIR / "corners.json")
@@ -1671,12 +1666,6 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     or_version = run_flow.openroad_version()
     klt_cmd = ["uvx", "--from", klt_from, "klt"]
-
-    if args.records_from_build:
-        summaries = summaries_from_build(corners)
-        if summaries is None:
-            return 2
-        return write_records(summaries, corners, corners_cfg, subset_justification, env, coverage, or_version)
 
     summaries: list[dict] = []
     order = run_order(corners)
@@ -1885,46 +1874,6 @@ def write_records(
                 print(f"  - {f}", file=sys.stderr)
         return 1
     return 0
-
-
-def summaries_from_build(corners: list[str]) -> list[dict] | None:
-    """Reload per-corner `summary.json` files a previous run left under flow/build.
-
-    Refuses anything that would mint a record the envelopes cannot back: a
-    corner without a summary, a summary with a stage error, one written at a
-    different HEAD, or one whose verified digest is not the committed netlist's.
-    """
-    head = run_flow.git_revision()
-    netlist_hash = run_flow.sha256_file(NETLIST)
-    summaries = []
-    for corner in corners:
-        path = BUILD_ROOT / corner / "summary.json"
-        if not path.is_file():
-            print(f"run_physical_utmi_top: no summary.json for {corner} under {run_flow.rel_to_repo(BUILD_ROOT)}",
-                  file=sys.stderr)
-            return None
-        summary = run_flow.load_json(path)
-        if summary.get("stage_error"):
-            print(f"run_physical_utmi_top: {corner}'s last run ended in a stage error; re-run the corner",
-                  file=sys.stderr)
-            return None
-        if summary.get("git_revision") != head or not names_live_netlist(summary, netlist_hash):
-            print(f"run_physical_utmi_top: {corner}'s last run was at {str(summary.get('git_revision'))[:12]} "
-                  f"with netlist {str(summary.get('input_netlist_sha256'))[:19]}, not this tree "
-                  f"({head[:12]}, {netlist_hash[:19]}); re-run the corner", file=sys.stderr)
-            return None
-        for name in REPORT_NAMES.values():
-            if name != "erc-report.json" and not (BUILD_ROOT / corner / name).is_file():
-                print(f"run_physical_utmi_top: {corner}'s work directory lacks {name}; re-run the corner",
-                      file=sys.stderr)
-                return None
-        try:
-            read_drc_invocation(BUILD_ROOT / corner)
-        except run_flow.StageError as exc:
-            print(f"run_physical_utmi_top: {corner}: {exc}", file=sys.stderr)
-            return None
-        summaries.append(summary)
-    return summaries
 
 
 if __name__ == "__main__":
