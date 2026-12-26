@@ -32,6 +32,11 @@ module usb_rx_path #(
     parameter integer RESET_DETECT_CYCLES   = 360,
     parameter integer SUSPEND_DETECT_CYCLES = 432_000,
     parameter integer MAX_PACKET_CYCLES     = 200_000,
+    // Passed to usb_rx_framer.v: how long, in clk_144 cycles, the line
+    // must idle in J to release the SYNC search after an aborted packet
+    // that never sends an EOP (issue #1020). Sixteen bit times at 12x,
+    // 144 MHz.
+    parameter integer SYNC_HOLD_IDLE_CYCLES = 192,
     // Passed to usb_rx_framer.v: how long, in clk_144 cycles, an SE0 must
     // be to end a packet when the line returns to J (issue #999) -- the
     // longer half either side of the last rxd transition inside it, and
@@ -157,6 +162,7 @@ module usb_rx_path #(
         .RESET_DETECT_CYCLES  (RESET_DETECT_CYCLES),
         .SUSPEND_DETECT_CYCLES(SUSPEND_DETECT_CYCLES),
         .MAX_PACKET_CYCLES    (MAX_PACKET_CYCLES),
+        .SYNC_HOLD_IDLE_CYCLES(SYNC_HOLD_IDLE_CYCLES),
         .EOP_SE0_MIN_CYCLES   (EOP_SE0_MIN_CYCLES),
         .EOP_SE0_QUIET_MIN_CYCLES(EOP_SE0_QUIET_MIN_CYCLES),
         .EOP_STROBE_QUALIFY   (EOP_STROBE_QUALIFY)

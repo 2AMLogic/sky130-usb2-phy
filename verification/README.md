@@ -221,6 +221,26 @@ What it covers (mapping to issue #13's acceptance criteria):
 - **Bit-stuff violation -> `RxError`, no silent corruption**
   (`test_bit_stuff_violation_asserts_rxerror`, paired with a negative
   control, `test_no_bit_stuff_violation_on_clean_all_ones`).
+- **After an abort the SYNC search waits** (issue #1020). A bit-stuff
+  violation drops `RxActive` while the transmitter is still sending the
+  packet, and the framer searched the remainder for SYNC as it searches
+  idle: seven zeros closed by a one in it raised a second `RxActive` no
+  transmitter started, and where an EOP followed, the tail reached the
+  link as a second, error-free packet. `rtl/usb_rx_framer.v` now holds the
+  search from an abort until an EOP on the line or sixteen bit times of
+  idle J. Three tests, each driving the abandoned packet, its EOP, the
+  two-bit-time minimum inter-packet gap and a legal packet, and requiring
+  one `RxActive` interval, no byte after the abort and the next packet
+  byte-exact with `RxError` clear
+  (`test_abandoned_packet_is_not_searched_for_sync_before_its_eop`,
+  `test_abandoned_packet_with_a_long_tail_is_not_searched_for_sync`,
+  `test_packet_corrupted_in_one_bit_is_not_searched_for_sync`). Before the
+  fix `RxActive` rose twice, five times and twice before the next packet.
+  The first is the issue's own stimulus, `C3 FF 00 00 5A A5` sent
+  unstuffed; the second repeats it four times, a tail with four SYNC-like
+  sequences; the third is a conforming packet with one stuffed 0 flipped to
+  a 1, whose fourteen bit times of J are the longest one corrupted bit
+  makes and less than the sixteen that release the hold.
 - **The destuffing count opens on SYNC's final `1`**
   (`spec/decision-records/0010`): the golden `wire_first_byte_ff_after_sync`
   cells (five K then four J after SYNC) and a longer stream come back as
@@ -446,9 +466,13 @@ klt functional-verification verification/request-usb-rx-watchdog-long.json --for
   the longest legal full-speed packet, 115 511 cycles with worst-case bit
   stuffing and rate offset (the arithmetic is in the module docstring).
 
-Only the first fall of `RxActive` is judged in the timeout test. A second,
-byte-less packet can follow when the abandoned stream stops (issue #1004);
-the test passes with or without it.
+Across the rest of the stream and the whole idle after it, `RxActive` rises
+once and falls once, and no byte follows the fall (issue #1020). No EOP
+ever comes here, so the SYNC search is held from the watchdog until sixteen
+bit times of idle J; the test drives twenty before the next packet. Before
+the hold the search locked on the stream's zeros closed by the first '1' of
+the idle and raised a second, byte-less packet at 26 500 ns that ended in
+`RxError`.
 
 ### Data-edge jitter (`test_usb_rx_jitter.py`, issue #1005)
 

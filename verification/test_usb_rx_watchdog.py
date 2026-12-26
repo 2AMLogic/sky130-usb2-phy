@@ -4,6 +4,10 @@ never ends is abandoned `MAX_PACKET_CYCLES` clk_144 cycles after SYNC, with
 the port table). A line that keeps toggling has no other way out: one stuck
 at a level ends on a bit-stuff violation instead.
 
+The abort is also one of the two that hold the SYNC search (issue #1020):
+no EOP ever comes here, so only the idle after the stream releases it. The
+bit-stuff abort, which does see an EOP, is `test_usb_rx.py`'s.
+
 Two builds of `rtl/usb_rx_path.v`, each request naming the tests it runs:
 
 * `verification/request-usb-rx-watchdog.json` sets `MAX_PACKET_CYCLES` to
@@ -24,15 +28,16 @@ come from `test_usb_rx`, imported for them alone.
 """
 
 import cocotb
-from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
+from cocotb.triggers import ClockCycles
 from cocotb.utils import get_sim_time
 
-from monitors import Monitor, drive_and_receive
+from monitors import drive_and_receive
 from test_usb_rx import (
     CLK144_PERIOD_NS_NOMINAL,
     _packet_failure,
     _PacketRxMonitor,
     _rxactive_intervals,
+    _SampleMonitor,
     eop_deassert_latency_max_ns,
     start_test,
 )
@@ -50,7 +55,9 @@ _SYNC_BITS = 8
 # bit times are 3600 cycles, well past the short limit.
 _ENDLESS_ZERO_BITS = 300
 
-# Idle J between the abandoned stream and the next packet, in bit times.
+# Idle J between the abandoned stream and the next packet, in bit times:
+# the stream ends with no EOP, so the SYNC search is released by idle alone,
+# and this is four bit times more than the sixteen that release it.
 _RECOVERY_IDLE_BIT_TIMES = 20
 
 # The longest FS packet as line bit times after SYNC (module docstring):
@@ -61,23 +68,6 @@ _LONGEST_PACKET_CYCLES = (
     * _CYCLES_PER_BIT
     * (1 + 2 * MAX_FREQ_OFFSET_PPM / 1_000_000)
 )
-
-
-class _SampleMonitor(Monitor):
-    """Every clk_utmi sample of the RX port, so that each byte and `RxError`
-    can be placed before or after `RxActive` falls."""
-
-    def __init__(self, dut):
-        super().__init__(dut)
-        self.samples = []  # (time_ns, active, error, byte or None)
-
-    async def _run(self):
-        while True:
-            await RisingEdge(self.dut.clk_utmi)
-            await ReadOnly()
-            byte = int(self.dut.DataIn.value) if self.dut.RxValid.value else None
-            self.samples.append((get_sim_time(units="ns"), bool(self.dut.RxActive.value),
-                                 bool(self.dut.RxError.value), byte))
 
 
 async def _drive_endless_stream(dut, tx):
@@ -104,10 +94,12 @@ async def test_missing_eop_times_out_and_the_next_packet_is_received(dut):
     follows; the next packet, with no reset in between, is received
     byte-exact with `RxError` clear.
 
-    Only the first fall of `RxActive` is judged. After it the SYNC search
-    can match the stream's zeros against the first '1' of idle and raise a
-    second, byte-less packet (reported on issue #1004); this test passes
-    with or without it."""
+    Across the stream and the idle after it `RxActive` rises once and falls
+    once (issue #1020). The stream is abandoned with no EOP ever coming, so
+    the SYNC search is held from the watchdog to sixteen bit times of the
+    idle that follows the stream; it must not lock on the stream's zeros
+    closed by the first '1' of that idle, as it did before the hold and
+    raised a second, byte-less packet that ended in `RxError`."""
     await start_test(dut)
     limit = int(dut.MAX_PACKET_CYCLES.value)
     tx = IdealTransceiver(dut.dp, dut.dm, drive_rxd=dut.rxd)
@@ -124,6 +116,13 @@ async def test_missing_eop_times_out_and_the_next_packet_is_received(dut):
     assert False in active[rise:], "RxActive never fell: the watchdog did not fire"
     fall = active.index(False, rise)
     t_fall = mon.samples[fall][0]
+    # The only rise is SYNC's and the only fall the watchdog's: across the
+    # rest of the stream and the whole idle after it, to the end of the
+    # recording, RxActive stays low.
+    assert not any(active[fall:]), (
+        f"RxActive rose again at {mon.samples[fall + active[fall:].index(True)][0]:.1f} ns, "
+        f"after the watchdog abandoned the stream"
+    )
 
     # The framer locks SYNC no earlier than the start of its last bit and no
     # later than that bit's end plus the path's latency, counts `limit`
@@ -144,6 +143,7 @@ async def test_missing_eop_times_out_and_the_next_packet_is_received(dut):
     before = bytes(s[3] for s in mon.samples[:fall] if s[3] is not None)
     expected = bytes(limit // _CYCLES_PER_BIT // 8)  # the whole bytes of zeros
     assert before == expected, f"got {before!r} before the timeout, expected {expected!r}"
+    # Through the rest of the stream and the idle after it.
     after = [s[3] for s in mon.samples[fall:] if s[3] is not None]
     assert not after, f"bytes {after} delivered after RxActive fell"
 

@@ -99,7 +99,7 @@ from cocotb.utils import get_sim_time
 
 from monitors import Monitor, RxMonitor, drive_and_receive
 from usbfs import packets, scenarios, stuffing
-from usbfs.bits import bytes_to_bits
+from usbfs.bits import bits_to_bytes, bytes_to_bits
 from usbfs.linestate import LineState, to_dpdm
 from usbfs.packets import EOP_STATES
 from usbfs.timing import FS_BIT_PERIOD_NS, MAX_FREQ_OFFSET_PPM, TimingConfig
@@ -486,6 +486,222 @@ async def test_no_bit_stuff_violation_on_clean_all_ones(dut):
     mon = await drive_and_receive(dut, scenario.states)
     assert not mon.saw_error
     assert bytes(mon.bytes) == scenarios.byte_stream_for_scenario(scenario)
+
+
+# ---------------------------------------------------------------------------
+# After an aborted packet the SYNC search waits (issue #1020).
+# ---------------------------------------------------------------------------
+# A bit-stuff violation drops `RxActive` while the transmitter is still
+# sending the rest of the packet, and the framer searched that remainder for
+# SYNC as it searches idle. Seven decoded zeros closed by a one in it -- which
+# a sender that left its stuffing out makes readily -- locked a second packet
+# no transmitter started, and its bytes reached the link with `RxError`
+# clear. `rtl/usb_rx_framer.v` now holds the search from the abort until the
+# abandoned packet's EOP, or until sixteen bit times of idle J when none
+# comes. The bit-stuff abort is exercised here; the watchdog's, which never
+# sees an EOP, in `test_usb_rx_watchdog.py`.
+
+# The issue's own stimulus: a field of these six bytes sent unstuffed. The
+# destuffer meets its seventh one at the fifth bit of 0xFF, with 0xC3
+# delivered and five bits of the next byte assembled; seventeen zeros follow
+# before the next one.
+_UNSTUFFED = bytes([0xC3, 0xFF, 0x00, 0x00, 0x5A, 0xA5])
+
+
+def _violation_index(bits):
+    """Where the destuffer raises on a post-SYNC field, as
+    `packets.destuff_field` counts it: the bit that is a seventh
+    consecutive one, None if there is none."""
+    run = packets.SYNC_RUN
+    for i, bit in enumerate(bits):
+        if run == 6:
+            if bit:
+                return i
+            run = 0
+        else:
+            run = run + 1 if bit else 0
+    return None
+
+
+def _sync_locks_after(bits, first):
+    """The indices of `bits` at which a SYNC search shifting in
+    `bits[first:]` over seven zeros left by its last match would lock: a
+    one closing a window of eight bits that all lie at or after `first`,
+    the first seven of them zeros."""
+    return [j for j in range(first + 7, len(bits))
+            if bits[j] and not any(bits[j - 7:j])]
+
+
+def _longest_j_run(states):
+    """(first bit, length) of the longest run of J in a packet's field,
+    `states`, SYNC and EOP excluded; the first bit after SYNC is 0. Ties
+    go to the earliest."""
+    runs = []
+    start = None
+    for i, state in enumerate(states[8:-3]):
+        if state is LineState.J:
+            start = i if start is None else start
+        elif start is not None:
+            runs.append((start, i - start))
+            start = None
+    if start is not None:
+        runs.append((start, len(states) - 5 - start))
+    return max(runs, key=lambda run: run[1])
+
+
+async def _abandon_then_receive(dut, states, gap_bit_times=2):
+    """Drive one packet, `states` (SYNC to EOP), that the framer abandons,
+    then `gap_bit_times` of idle J, then a legal packet, recording every
+    clk_utmi sample of the RX port from before the first to after the
+    second. Returns the samples, the time the next packet's SYNC began and
+    the bytes it must deliver."""
+    assert tuple(states[-3:]) == EOP_STATES, "does not terminate in a well-formed EOP"
+    following = scenarios.all_zeros_payload()
+    tx = IdealTransceiver(dut.dp, dut.dm, drive_rxd=dut.rxd)
+    mon = _SampleMonitor(dut)
+    mon.start()
+    try:
+        await tx.drive_idle(4)
+        await tx.drive_states(states)
+        # The spec's minimum inter-packet idle, USB 2.0 section 7.1.18.1.
+        await tx.drive_idle(gap_bit_times)
+        t_next = get_sim_time(units="ns")
+        await tx.drive_states(following.states)
+        await tx.drive_idle(4)
+        await ClockCycles(dut.clk_utmi, 30)
+    finally:
+        mon.stop()
+    return mon.samples, t_next, scenarios.byte_stream_for_scenario(following)
+
+
+def _assert_abandoned_once(samples, t_next, expected_before, expected_next, what):
+    """Before the next packet begins, at `t_next`: `RxActive` rose once and
+    fell once; the bytes delivered up to its fall are `expected_before`;
+    none follows; and it stays low to the next packet. That packet is then
+    received as `expected_next` with `RxError` clear from its own `RxActive`
+    on."""
+    times = [s[0] for s in samples]
+    active = [s[1] for s in samples]
+    nxt = next(i for i, t in enumerate(times) if t >= t_next)
+    rises = [i for i in range(1, nxt) if active[i] and not active[i - 1]]
+    falls = [i for i in range(1, nxt) if not active[i] and active[i - 1]]
+    assert rises, f"{what}: RxActive never asserted: SYNC was not locked"
+    assert len(rises) == 1, f"{what}: RxActive rose {len(rises)} times before the next packet"
+    assert falls, f"{what}: RxActive never fell: the packet was not abandoned"
+    back = next((i for i in range(falls[0], nxt) if active[i]), None)
+    assert back is None, (
+        f"{what}: RxActive came back at {times[back]:.1f} ns, before the abandoned "
+        f"packet's EOP and the idle after it"
+    )
+    before = bytes(s[3] for s in samples[:falls[0]] if s[3] is not None)
+    assert before == expected_before, (
+        f"{what}: before the abort got {before!r}, expected {expected_before!r}"
+    )
+    after = [s[3] for s in samples[falls[0]:nxt] if s[3] is not None]
+    assert not after, f"{what}: bytes {after} delivered after the packet was abandoned"
+    following = samples[nxt:]
+    received = bytes(s[3] for s in following if s[3] is not None)
+    assert received == expected_next, (
+        f"{what}: the next packet came back as {received!r}, expected {expected_next!r}"
+    )
+    assert any(s[1] for s in following), f"{what}: the next packet never raised RxActive"
+    assert not any(s[2] for s in following if s[1]), f"{what}: RxError in the next packet"
+
+
+def _unstuffed_states(repeats=1):
+    """`_UNSTUFFED` repeated, SYNC..EOP, and what the framer sees up to the
+    violation: the field's bits (nothing in it is stuffed, and the destuffer
+    removes nothing before it raises), where it raises, and the whole bytes
+    assembled by then."""
+    bits = bytes_to_bits(_UNSTUFFED * repeats)
+    assert packets.stuff_field(bits) != bits, "the field must need stuffing"
+    violation = _violation_index(bits)
+    assert violation is not None
+    assert packets.destuff_field(bits[:violation]) == bits[:violation]
+    return packets.wrap_stuffed(bits), bits, violation
+
+
+@cocotb.test()
+async def test_abandoned_packet_is_not_searched_for_sync_before_its_eop(dut):
+    """Issue #1020, case B. SYNC, `_UNSTUFFED` sent unstuffed, a proper EOP
+    and two bit times of idle. `RxActive` rises once, at SYNC; 0xC3 is
+    delivered and no byte follows it; `RxActive` does not come back before
+    the EOP and the idle after it; and the next packet is received
+    byte-exact with `RxError` clear. Before the fix the search re-locked
+    on the tail at 0x5A's second bit, seventeen zeros on, delivered 0x56
+    as a second packet and ended that on the EOP with `RxError` clear."""
+    await start_test(dut)
+    states, bits, violation = _unstuffed_states()
+    assert violation == 12 and bits_to_bytes(bits[:8]) == b"\xc3"
+    assert _sync_locks_after(bits, violation + 1) == [33]
+    assert _longest_j_run(states)[1] == 2, "the tail must not idle in J"
+
+    samples, t_next, expected = await _abandon_then_receive(dut, states)
+    _assert_abandoned_once(samples, t_next, bytes([0xC3]), expected,
+                           "a packet sent unstuffed, then its EOP")
+
+
+@cocotb.test()
+async def test_abandoned_packet_with_a_long_tail_is_not_searched_for_sync(dut):
+    """The same stimulus with four copies of the unstuffed bytes after SYNC:
+    a tail long enough to hold four SYNC-like sequences, the first of them
+    where the single copy's was. Judged as the single copy is: no second
+    packet out of the tail, and the next packet received after its EOP and
+    the minimum gap."""
+    await start_test(dut)
+    states, bits, violation = _unstuffed_states(repeats=4)
+    assert violation == 12
+    assert len(_sync_locks_after(bits, violation + 1)) == 4
+    assert _longest_j_run(states)[1] == 2, "the tail must not idle in J"
+
+    samples, t_next, expected = await _abandon_then_receive(dut, states)
+    _assert_abandoned_once(samples, t_next, bytes([0xC3]), expected,
+                           "a long unstuffed tail, then its EOP")
+
+
+# A conforming packet corrupted in one bit: its field stuffed as the sender
+# should, then the stuffed 0 after the second byte's sixth one read as a 1.
+# That joins two runs of six ones, so from the zero cell the run opens on
+# the line stays J for fourteen bit times -- the longest a single corrupted
+# bit makes it -- and sixteen zeros and a one follow before the EOP. A hold
+# that released on less idle than `SYNC_HOLD_IDLE_CYCLES`, seven bit times
+# say, would take that run for idle and lock on the one.
+_ONE_FLIPPED_STUFF_BIT = bytes([0xC3, 0xFE, 0xFF, 0x00, 0x80])
+_FLIPPED_BIT = 15
+
+
+def _one_bit_corrupted_states():
+    """The conforming packet's wire states, and the field as sent with the
+    stuffed 0 at `_FLIPPED_BIT` a 1."""
+    stuffed = packets.stuff_field(bytes_to_bits(_ONE_FLIPPED_STUFF_BIT))
+    assert stuffed[_FLIPPED_BIT] == 0 and stuffed[_FLIPPED_BIT - 6:_FLIPPED_BIT] == [1] * 6
+    assert len(stuffed) == len(bytes_to_bits(_ONE_FLIPPED_STUFF_BIT)) + 2
+    sent = stuffed[:_FLIPPED_BIT] + [1] + stuffed[_FLIPPED_BIT + 1:]
+    return packets.wrap_stuffed(sent), sent
+
+
+@cocotb.test()
+async def test_packet_corrupted_in_one_bit_is_not_searched_for_sync(dut):
+    """A conforming packet with one stuffed 0 flipped to a 1: a bit-stuff
+    violation seven bit times into a run of J that lasts fourteen -- six
+    ones, the flipped bit and six more -- then sixteen zeros and a one
+    before the EOP. The run is shorter than the sixteen bit times of idle
+    J that release the SYNC search, so the hold stands to the EOP: one
+    `RxActive` interval, 0xC3 and no byte after it, and the next packet
+    received byte-exact with `RxError` clear. Before the fix the sixteen
+    zeros and the one locked a second packet."""
+    await start_test(dut)
+    states, sent = _one_bit_corrupted_states()
+    assert _violation_index(sent) == _FLIPPED_BIT
+    assert _sync_locks_after(sent, _FLIPPED_BIT + 1) == [41]
+    first, length = _longest_j_run(states)
+    assert (first, length) == (8, 14) and first <= _FLIPPED_BIT < first + length, (
+        "the violation must sit in the longest run of J, fourteen bit times"
+    )
+
+    samples, t_next, expected = await _abandon_then_receive(dut, states)
+    _assert_abandoned_once(samples, t_next, bytes([0xC3]), expected,
+                           "one stuffed 0 read as a 1, then the EOP")
 
 
 # ---------------------------------------------------------------------------
@@ -1035,6 +1251,23 @@ class _PacketRxMonitor(RxMonitor):
             self.sample_times_ns.append(get_sim_time(units="ns"))
             if error and self.saw_active:
                 self.saw_error = True
+
+
+class _SampleMonitor(Monitor):
+    """Every clk_utmi sample of the RX port, so that each byte and `RxError`
+    can be placed before or after `RxActive` rises or falls."""
+
+    def __init__(self, dut):
+        super().__init__(dut)
+        self.samples = []  # (time_ns, active, error, byte or None)
+
+    async def _run(self):
+        while True:
+            await RisingEdge(self.dut.clk_utmi)
+            await ReadOnly()
+            byte = int(self.dut.DataIn.value) if self.dut.RxValid.value else None
+            self.samples.append((get_sim_time(units="ns"), bool(self.dut.RxActive.value),
+                                 bool(self.dut.RxError.value), byte))
 
 
 async def _align_to_phase(dut, phase, clk_period_ps):
