@@ -309,7 +309,7 @@ def test_all_leaves_match_committed_record_metadata_and_native_lvs_request(
     )
 
     findings = check_records.Findings()
-    check_records.check_analog_layout(new_meta, records[0], findings)
+    check_records.check_analog_layout(new_meta, records[0], findings, reads=check_records.FileReads())
     assert not findings.items, findings.items
 
     if leaf == "differential_driver":

@@ -495,7 +495,7 @@ def scanned_by_filename(records: Path, scan) -> dict[str, dict]:
 
     by_filename = {}
     for path in sorted(records.glob("*.md")):
-        meta = check_records.extract_record_meta(check_records.read_record(path)[0], path, scan)
+        meta = check_records.extract_record_meta(check_records.FileReads().text(path), path, scan)
         if meta is not None:
             by_filename[path.name] = meta
     return by_filename
@@ -580,7 +580,11 @@ def test_mint_record_writes_a_record_the_lint_accepts(mint_tree, pdk_env, monkey
     )
     findings = check_records.Findings()
     check_records.check_postlayout(
-        meta, record, findings, by_filename=scanned_by_filename(pv.RECORDS_DIR, check_records.Findings())
+        meta,
+        record,
+        findings,
+        by_filename=scanned_by_filename(pv.RECORDS_DIR, check_records.Findings()),
+        reads=check_records.FileReads(),
     )
     assert findings.items == []
     check_records.check_required_fields(meta, record, findings)
@@ -626,7 +630,7 @@ def test_lint_reports_a_cited_physical_record_it_cannot_parse_as_a_failed_citati
     assert scan.items == [("record-meta", f"{cited.name}: record-meta is not valid JSON: {rejected.value}")]
 
     findings = check_records.Findings()
-    check_records.check_postlayout(meta, record, findings, by_filename=by_filename)
+    check_records.check_postlayout(meta, record, findings, by_filename=by_filename, reads=check_records.FileReads())
     assert any(
         tag == "postlayout"
         and msg == f"{record.name}: design.netlist.physical_record {physical_id!r} is not a committed "
