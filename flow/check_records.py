@@ -48,6 +48,10 @@ ambiguous about which rule it broke):
 Pure standard library, no `klt` and no PDK required, so CI can run it on
 every PR without provisioning an EDA toolchain.
 
+One lint invocation reads every file at most once (`FileReads`): whichever
+rule asks first reads it, and every later rule judges those bytes, so no file
+can be validated as one version and attested to as another.
+
 Exit codes: 0 clean, 1 one or more findings, 2 usage/internal error.
 """
 
@@ -55,15 +59,15 @@ from __future__ import annotations
 
 import argparse
 import errno
-import fnmatch
 import hashlib
 import io
 import json
 import re
 import sys
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
+from typing import NamedTuple
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 FLOW_DIR = REPO_ROOT / "flow"
@@ -668,6 +672,8 @@ class Findings:
 
 
 def sha256_file(path: Path) -> str:
+    """`sha256:<hex>` of a file, streamed: the drivers' hasher. The lint itself
+    digests through `FileReads`, so a file is read once per invocation."""
     digest = hashlib.sha256()
     with path.open("rb") as handle:
         for chunk in iter(lambda: handle.read(65536), b""):
@@ -723,11 +729,8 @@ def check_hashed_entries(
     tag: str,
     findings: Findings,
     *,
+    reads: FileReads,
     exempt=None,
-    keep=None,
-    kept=None,
-    observed=None,
-    use_observed_existence=False,
 ) -> set[str]:
     """Verify each `{path, content_hash}` provenance entry against the tree.
 
@@ -738,21 +741,13 @@ def check_hashed_entries(
     netlist); the file must exist either way. Return the exempt paths whose
     bytes have been replaced, so callers do not read them as historical data.
 
-    A path in `keep` is read once, whole, when `kept` is given: its digest is
-    taken from those bytes and they are handed back as `kept[path]`, so a
-    caller that also parses the file compares the very bytes it just verified
-    (issues #652 and #686). Each citation of that path is checked against the
-    same digest. `observed` maps a cited path to its previously read digest
-    (issue #705). With `use_observed_existence`, an observed digest also
-    establishes that the file existed, and an observed `None` means it was
-    missing (issue #714). Other files use a live existence check and stream
-    through `sha256_file` when a digest is needed. An entry whose `path` is
-    not a string is `check_provenance_paths`' finding and is not hashed.
+    Each cited file is asked of `reads`, the invocation's one read of it, so a
+    check that parses the file afterwards sees the very bytes this loop
+    digested. An entry whose `path` is not a string is
+    `check_provenance_paths`' finding and is not hashed.
     """
     noun = {"inputs": "input", "artifacts": "artifact"}[field]
     replaced = set()
-    observed = observed or {}
-    retained_digests: dict[str, str | None] = dict(observed)
     for entry in entries:
         if not isinstance(entry, dict) or "path" not in entry or "content_hash" not in entry:
             findings.add(
@@ -764,18 +759,7 @@ def check_hashed_entries(
         rel = entry["path"]
         if not isinstance(rel, str):
             continue  # named by check_provenance_paths
-        target = REPO_ROOT / rel
-        has_observed_existence = use_observed_existence and rel in observed
-        if not has_observed_existence and not target.exists():
-            actual = None
-        elif rel in retained_digests:
-            actual = retained_digests[rel]
-        elif kept is not None and str(rel) in (keep or ()):
-            kept[str(rel)] = data = target.read_bytes()
-            actual = "sha256:" + hashlib.sha256(data).hexdigest()
-            retained_digests[rel] = actual
-        else:
-            actual = sha256_file(target)
+        actual = reads.digest(REPO_ROOT / rel)
         if actual is None:
             findings.add(
                 tag,
@@ -806,310 +790,125 @@ def dotted_get(data, path: str):
     return node
 
 
-def load_json(path: Path):
-    with path.open(encoding="utf-8") as handle:
-        return json.load(handle)
-
-
-def load_json_bytes(data: bytes):
-    """`load_json` over bytes already read: the same UTF-8 text handle, so the
-    parse -- and every decode or JSON error -- is what opening the file gives."""
-    with io.TextIOWrapper(io.BytesIO(data), encoding="utf-8") as handle:
-        return json.load(handle)
-
-
-def cited_paths(entries: list) -> set[str]:
-    """The original path strings of entries eligible for the hash loop."""
-    return {
-        entry["path"]
-        for entry in entries
-        if isinstance(entry, dict)
-        and "content_hash" in entry
-        and isinstance(entry.get("path"), str)
-    }
-
-
-def observed_citation_digests(
-    snapshots: Sequence[FlowDocument | RequestSnapshot],
-    citations: Iterable[str],
-) -> dict[str, str]:
-    """Map citations of already-read files to the digests of those reads.
-
-    Every snapshot keeps the same two lookups, `targets_by_path` (each path it
-    loaded, resolved) and `digests_by_target`. A citation can use a load
-    path, the resolved target, or another path that resolves to that target;
-    citations of other files are left to the hash loop.
-
-    `snapshots` is in rising precedence: where more than one read the file a
-    citation names, the last one's digest is the citation's, whether it is
-    named by its load path, its target or an alias.
-
-    One pass serves every snapshot (issue #790): a citation is resolved, and
-    its original spelling checked for existence, at most once for all of
-    them. The check is needed because resolution may collapse ".." after a
-    non-directory component. The pass lives one record: the next record
-    resolves again, so a path changed in between is observed.
-    """
-    observed = {}
-    for rel in citations:
-        cited = REPO_ROOT / rel
-        target: Path | None = None
-        # Cleared once the citation is known to name no target by resolving:
-        # it does not resolve, or its original spelling does not exist.
-        by_resolution = True
-        for snapshot in reversed(snapshots):
-            digest = snapshot.digests_by_target.get(snapshot.targets_by_path.get(cited, cited))
-            if digest is None:
-                if not by_resolution:
-                    continue
-                if target is None:
-                    try:
-                        target = cited.resolve(strict=True)
-                    except (OSError, RuntimeError, ValueError):
-                        by_resolution = False
-                        continue  # The hash loop handles paths that cannot be resolved.
-                digest = snapshot.digests_by_target.get(target)
-                if digest is None:
-                    continue
-                # Resolution may collapse ".." after a non-directory component.
-                by_resolution = cited.exists()
-                if not by_resolution:
-                    continue
-            observed[rel] = digest
-            break
-    return observed
-
-
 # The PDK pin document every analog layout record cites (rule 4 hashes it)
 # and is judged by (rule 9f parses it): the one input two rules read, so it
-# gets one reader.
+# goes through the lint's one read of every file.
 ANALOG_PDK_PINS_REL = "sim/pdk-pins.json"
 ANALOG_PDK_PINS = REPO_ROOT / ANALOG_PDK_PINS_REL
 
-
-class PdkPinSnapshot:
-    """`sim/pdk-pins.json` as one lint invocation read it: once, on demand.
-
-    `main` creates one per invocation and hands it to the rules that need the
-    file. Rule 4 compares every citation of the file against `digest`, and
-    rule 9f judges a recorded open_pdks commit against `document`; both derive
-    from the same bytes, so a pin file replaced mid-lint cannot satisfy one
-    check and betray the other (issue #714). Nothing is read until a rule
-    asks: a lint that cites the file nowhere -- a digital-only run -- never
-    opens it.
-    """
-
-    def __init__(self, path: Path | None = None) -> None:
-        self.path = ANALOG_PDK_PINS if path is None else path
-        self._digest: str | None = None
-        self._document: object = None
-        self._read = False
-
-    def _load(self) -> None:
-        """Read, digest and parse the file the first time a rule asks for it."""
-        if self._read:
-            return
-        self._read = True
-        try:
-            data = self.path.read_bytes()
-        except FileNotFoundError:
-            return
-        self._digest = "sha256:" + hashlib.sha256(data).hexdigest()
-        try:
-            self._document = load_json_bytes(data)
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            self._document = None
-
-    @property
-    def exists(self) -> bool:
-        """The file was there when read."""
-        return self.digest is not None
-
-    @property
-    def digest(self) -> str | None:
-        """`sha256:<hex>` of the bytes read, or `None` when the file was gone."""
-        self._load()
-        return self._digest
-
-    @property
-    def document(self) -> object:
-        """The parsed pin document, whatever JSON type it is; `None` when the
-        file was gone or its bytes do not decode."""
-        self._load()
-        return self._document
-
-    def observed(self, citations: Iterable[str]) -> dict[str, str | None]:
-        """Map each spelling of a pin citation to the first read's result."""
-        pin = Path(ANALOG_PDK_PINS_REL)
-        citations = {rel for rel in citations if Path(rel) == pin}
-        return dict.fromkeys(citations, self.digest) if citations else {}
-
-
-# The committed SPEF every post-layout record of the real top cites as an
-# artifact and no check parses: the artifact hash loop only digests it.
-POSTLAYOUT_SPEF_REL = POSTLAYOUT_LAYOUT_OUTPUTS[0]
-
-
-class PostlayoutSpefSnapshot:
-    """`layout/usb_utmi_top.spef` as one lint invocation read it: once, on demand.
-
-    `main` creates one per invocation and hands it to the post-layout check.
-    Every post-layout record of the real top cites the same committed SPEF as
-    an artifact, and the artifact hash loop only digests it, so the first
-    record to cite it supplies its digest -- or that the file is missing --
-    to the hash loop for every record. Each record still compares that digest
-    with its own pin, a missing file is still reported for every citing
-    record, and a superseded record's mismatch keeps its exemption; a SPEF
-    rebuilt mid-lint can no longer be judged one way for one record and
-    another way for the next (issue #828). The SDF and the envelopes are not
-    shared this way: each record's hash pass retains their bytes for the
-    checks that parse them (issues #686 and #703). Nothing is read until a
-    record cites the file, and the observation lives one `main` call -- a
-    later invocation reads the file again. The path is resolved when the
-    snapshot is made, against the repo root the lint runs with, as the hash
-    loop resolves each citation, and the file is looked for as the loop looks
-    for any artifact: one that is not there is a missing artifact, not an
-    error.
-    """
-
-    def __init__(self, path: Path | None = None) -> None:
-        self.path = REPO_ROOT / POSTLAYOUT_SPEF_REL if path is None else path
-        self._digest: str | None = None
-        self._read = False
-
-    def _load(self) -> None:
-        """Look for the file and digest it the first time a record cites it."""
-        if self._read:
-            return
-        self._read = True
-        if self.path.exists():
-            self._digest = sha256_file(self.path)
-
-    @property
-    def digest(self) -> str | None:
-        """`sha256:<hex>` of the bytes read, or `None` when the file was gone."""
-        self._load()
-        return self._digest
-
-    def observed(self, entries: list) -> dict[str, str | None]:
-        """Map the SPEF's artifact citation to the first read's result.
-
-        `entries` is a record's `provenance.artifacts`. A list that cites the
-        SPEF eligible for the hash loop gets `{spef: digest}`, or `{spef:
-        None}` when the file was gone: the hash loop then reports the missing
-        file for that record as it did before the digest was shared. Any
-        other list gets `{}` and reads nothing -- a record that cites no SPEF
-        is `check_postlayout`'s own finding.
-        """
-        if POSTLAYOUT_SPEF_REL not in cited_paths(entries):
-            return {}
-        return {POSTLAYOUT_SPEF_REL: self.digest}
-
-
-# The two documents `main` reads before any record is judged: the corner
-# matrix every record's `corner_matrix` block answers to, and the deck
-# coverage rule 6 pins a DRC record's deck by. Records cite both as inputs.
-class FlowDocument:
-    """A flow document as one lint invocation read it: once, at startup.
-
-    `main` reads `flow/corners.json` and `flow/drc-deck-coverage.json` before
-    the first record is judged and hands each to the rules that need it: the
-    corner matrix rule and rule 6 judge `document`, and rule 4 compares every
-    citation of the file against `digest`. Both derive from the same bytes,
-    so a document replaced mid-lint cannot be applied as one version and
-    attested to as another (issue #761).
-
-    The document comes from `--flow-dir`. Citations resolving to that file
-    use its first digest. Citations of other files are hashed live.
-
-    `targets_by_path` and `digests_by_target` are what rule 4 looks a
-    citation up in, the same two maps `RequestSnapshot` keeps.
-    """
-
-    def __init__(self, path: Path) -> None:
-        self.path = path
-        self.target = path.resolve(strict=True)
-        data = self.target.read_bytes()
-        self.digest = "sha256:" + hashlib.sha256(data).hexdigest()
-        self.document = load_json_bytes(data)
-        self.targets_by_path = {path: self.target}
-        self.digests_by_target = {self.target: self.digest}
-
-
 # The RTL sources three digital record checks judge a record's `design.sources`
-# against (rule 8d, rule 10a and the post-layout identity check) and that rule
-# 4 hashes under every standing record citing one: one reader for the
-# directory listing and one for each cited source's bytes.
+# against (rule 8d, rule 10a and the post-layout identity check): one listing
+# of the directory per lint, the way there is one read of every file.
 RTL_SOURCE_DIR = Path("rtl")
 RTL_SOURCE_GLOB = "usb_*.v"
 
-
-def is_rtl_source(rel: str) -> bool:
-    """Whether a cited path is an RTL source rule 4 reads once: `rtl/usb_*.v`, by shape.
-
-    Judged on the cited path itself, so equivalent spellings of one source are
-    one source, and a file that merely shares the name under another
-    directory -- the netlist `design/netlist/usb_utmi_top.v` among them -- is
-    not one. It is the same rule `RtlSourceInventory` lists the directory by.
-    """
-    cited = Path(rel)
-    return cited.parent == RTL_SOURCE_DIR and fnmatch.fnmatchcase(cited.name, RTL_SOURCE_GLOB)
+# With `FileNotFoundError`, the errors that mean a path names no file, as
+# `Path.exists()` reads them; any other is one the lint cannot reason about
+# and raises.
+NO_FILE_ERRNOS = (errno.ENOTDIR, errno.EBADF, errno.ELOOP)
 
 
-class RtlSourceInventory:
-    """The repo's `rtl/usb_*.v` sources as one lint invocation saw them: each read once, on demand.
+class _Read(NamedTuple):
+    """One file's bytes and the digest of exactly those bytes."""
 
-    `main` creates one per invocation and hands it to the checks that read the
-    sources. Three digital record checks judge a record's `design.sources`
-    against `sources`, the directory listing: rule 8d requires every listed
-    source to be named and every named source hashed, and rule 10a and the
-    post-layout identity check require `design.sources` to be exactly the
-    listed sources, in order. Every digital record is judged against the same
-    tree, so a source added or removed while the lint runs cannot be required
-    of one record and waived for the next (issue #771).
+    data: bytes
+    digest: str
 
-    Rule 4 asks `observed` for each citation of a source and is handed the
-    digest of the invocation's first read of it, or `None` when it was gone
-    then, so the standing records citing one source are all judged against
-    the same bytes and a source edited while the lint runs cannot pass one of
-    them and fail the next (issue #829). Nothing is listed and no source is
-    read until a check asks: a lint that judges no digital record never scans
-    the directory. The inventory lives one `main` call -- a later invocation
-    lists the tree and reads each cited source again.
+
+def _names_no_file(error: Exception) -> bool:
+    """Whether `error`, from looking at or opening a path, says it names no file."""
+    if not isinstance(error, OSError):
+        return True  # a path that cannot even be asked about, such as one holding a NUL byte
+    return isinstance(error, FileNotFoundError) or error.errno in NO_FILE_ERRNOS
+
+
+class FileReads:
+    """The files one lint invocation read, each at most once.
+
+    `main` creates one per invocation and hands it to every check. The first
+    ask for a path settles it for the whole run -- its bytes, its digest, the
+    JSON it decodes to, or that it named no file -- so two checks that look at
+    one file always judge the same version of it. That is the rule the shared
+    files each had a class of their own for (issues #652, #714, #726, #761,
+    #781, #828 and #829), held by one object for every file; what it gives up
+    is #790's per-record re-check, so a file edited or repointed while the
+    lint runs is seen as the first read saw it (issue #947). The RTL directory
+    listing is kept here for the same reason: one run, one tree.
+
+    A path is looked for by its own spelling first, as the OS would open it.
+    A spelling that names no file stays missing even where it resolves to one
+    that does (`corners.json/../corners.json` collapses to `corners.json` but
+    cannot be opened), and the error is kept so a caller that reports *why* a
+    path is unusable says what the OS said. The bytes are then shared by
+    resolved path: every spelling of one file -- a symlink, a redundant `..`,
+    a second name -- reads it once.
+
+    Nothing is read until a check asks, and nothing outlives the invocation: a
+    later `main` call makes its own.
     """
 
     def __init__(self) -> None:
-        self._sources: list[str] | None = None
-        self._digests: dict[Path, str | None] = {}
+        self._by_path: dict[Path, _Read | Exception] = {}
+        self._by_target: dict[Path, _Read] = {}
+        self._rtl_sources: list[str] | None = None
 
-    def _load(self) -> None:
-        """List the directory the first time a check asks for it."""
-        if self._sources is None:
-            self._sources = sorted(
-                p.relative_to(REPO_ROOT).as_posix()
-                for p in (REPO_ROOT / RTL_SOURCE_DIR).glob(RTL_SOURCE_GLOB)
+    def _read(self, path: Path) -> _Read | Exception:
+        """Read `path` once, or take the error that says it names no file."""
+        try:
+            path.stat()
+            target = path.resolve()
+            if target not in self._by_target:
+                data = path.read_bytes()
+                self._by_target[target] = _Read(
+                    data, "sha256:" + hashlib.sha256(data).hexdigest()
+                )
+        except (OSError, ValueError) as exc:
+            if not _names_no_file(exc):
+                raise
+            return exc.with_traceback(None)  # gone before the look, or between it and the read
+        return self._by_target[target]
+
+    def _find(self, path: Path) -> _Read | Exception:
+        """What the first ask for `path` found: its one read, or why there is none."""
+        if path not in self._by_path:
+            self._by_path[path] = self._read(path)
+        return self._by_path[path]
+
+    def digest(self, path: Path) -> str | None:
+        """`sha256:<hex>` of the file's one read, or `None` when it is not there."""
+        found = self._find(path)
+        return None if isinstance(found, Exception) else found.digest
+
+    def text(self, path: Path) -> str | None:
+        """The file's UTF-8 text with universal newlines, as `Path.read_text`
+        gives it, or `None` when the file is not there."""
+        found = self._find(path)
+        if isinstance(found, Exception):
+            return None
+        with io.TextIOWrapper(io.BytesIO(found.data), encoding="utf-8") as handle:
+            return handle.read()
+
+    def json(self, path: Path):
+        """The file's JSON, whatever type it decodes to.
+
+        Raises what opening the file and `json.load` raise: the OS's own
+        error when the path names no file -- so an unusable symlink is not
+        reported as missing -- then the decode or parse error of bytes that
+        are not JSON.
+        """
+        text = self.text(path)
+        if text is None:
+            raise self._find(path)
+        return json.loads(text)
+
+    def rtl_sources(self) -> list[str]:
+        """The repo's `rtl/usb_*.v` paths, repo-relative and sorted, listed once."""
+        if self._rtl_sources is None:
+            self._rtl_sources = sorted(
+                path.relative_to(REPO_ROOT).as_posix()
+                for path in (REPO_ROOT / RTL_SOURCE_DIR).glob(RTL_SOURCE_GLOB)
             )
-
-    def _digest(self, rel: str) -> str | None:
-        """Hash the cited source the first time a citation of it is judged."""
-        cited = Path(rel)
-        if cited not in self._digests:
-            target = REPO_ROOT / rel
-            try:
-                self._digests[cited] = sha256_file(target) if target.exists() else None
-            except FileNotFoundError:
-                self._digests[cited] = None
-        return self._digests[cited]
-
-    @property
-    def sources(self) -> list[str]:
-        """The `rtl/usb_*.v` paths, repo-relative and sorted."""
-        self._load()
-        return self._sources
-
-    def observed(self, citations: Iterable[str]) -> dict[str, str | None]:
-        """Map each spelling of an RTL source citation to the first read's result."""
-        return {rel: self._digest(rel) for rel in citations if is_rtl_source(rel)}
+        return self._rtl_sources
 
 
 def extract_record_meta(text: str, path: Path, findings: Findings):
@@ -1142,20 +941,6 @@ def extract_record_meta(text: str, path: Path, findings: Findings):
         )
         return None
     return meta
-
-
-def read_record(path: Path) -> tuple[str, str]:
-    """Read a record once: `(text, sha256 digest)` from the very same bytes.
-
-    The digest is the form `MANIFEST.sha256` carries and the text is what
-    `Path.read_text` would have returned (UTF-8, universal newlines), so the
-    parser sees exactly what it always saw -- while a record that changes on
-    disk mid-lint can no longer be hashed one way and parsed another.
-    """
-    data = path.read_bytes()
-    with io.TextIOWrapper(io.BytesIO(data), encoding="utf-8") as handle:
-        text = handle.read()
-    return text, "sha256:" + hashlib.sha256(data).hexdigest()
 
 
 # --------------------------------------------------------------------------
@@ -1414,48 +1199,23 @@ def check_required_fields(meta: dict, path: Path, findings: Findings) -> None:
 # --------------------------------------------------------------------------
 # Condition 2 -- append-only
 # --------------------------------------------------------------------------
-class ManifestSnapshot:
-    """One experiment's `MANIFEST.sha256` as one lint invocation read it: once, on demand.
+def manifest_parse(records_dir: Path, reads: FileReads) -> ao.ManifestParse | None:
+    """An experiment's live `MANIFEST.sha256`, parsed from the lint's one read of it.
 
-    `main` creates one per experiment and hands it to both layers of the
-    append-only rule. Layer 2 compares the merge base's entries against
-    `parsed.entries`; layer 1 reports `parsed.malformed` by line number and
-    verifies `parsed.entries` against the record digests. Both derive from the
-    same parse, so a manifest rewritten on disk mid-lint cannot satisfy one
-    layer and betray the other (issue #726). `parsed` is `None` when the file
-    was not there.
+    `None` when the file is not there. Both layers of the append-only rule
+    take the parse from here (issue #726), so a manifest is read once and
+    neither layer can judge a version of it the other did not see.
     """
-
-    def __init__(self, path: Path) -> None:
-        self.path = path
-        self._parsed: ao.ManifestParse | None = None
-        self._read = False
-
-    def _load(self) -> None:
-        """Read and parse the file the first time a layer asks for it."""
-        if self._read:
-            return
-        self._read = True
-        try:
-            text = self.path.read_text(encoding="utf-8")
-        except OSError as exc:
-            if exc.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP):
-                return
-            raise
-        self._parsed = ao.parse_manifest_text(text)
-
-    @property
-    def parsed(self) -> ao.ManifestParse | None:
-        """The one parse of the file, or `None` when it was not there."""
-        self._load()
-        return self._parsed
+    text = reads.text(records_dir / "MANIFEST.sha256")
+    return None if text is None else ao.parse_manifest_text(text)
 
 
 def check_append_only_manifest(
     records_dir: Path,
     digests: dict[str, str],
     findings: Findings,
-    manifest: ManifestSnapshot | None = None,
+    *,
+    reads: FileReads,
 ) -> None:
     """Layer 1: every manifest line matches a file on disk, and vice versa.
 
@@ -1463,16 +1223,14 @@ def check_append_only_manifest(
     in `lint_experiment`. A manifest line naming anything the Markdown scan
     does not cover is hashed here, as before.
 
-    `manifest` is the invocation's read of the manifest file, shared with
-    layer 2 (issue #726); without one this check takes its own. The grammar is
-    the one layer 2 parses with as well (issue #689), so the two layers cannot
-    disagree about which digests a manifest declares; the policy stays this
-    layer's own: each malformed row is a finding at its line number, and the
-    readable entries are still verified. A missing manifest is a finding, not
-    an empty manifest.
+    The grammar is the one layer 2 parses with as well (issue #689), so the
+    two layers cannot disagree about which digests a manifest declares; the
+    policy stays this layer's own: each malformed row is a finding at its
+    line number, and the readable entries are still verified. A missing
+    manifest is a finding, not an empty manifest.
     """
     manifest_path = records_dir / "MANIFEST.sha256"
-    parsed = (ManifestSnapshot(manifest_path) if manifest is None else manifest).parsed
+    parsed = manifest_parse(records_dir, reads)
     if parsed is None:
         findings.add("append-only", f"{manifest_path.name} is missing -- records cannot be verified")
         return
@@ -1483,15 +1241,14 @@ def check_append_only_manifest(
         if name in digests:
             actual = digests[name]
         else:
-            record = records_dir / name
-            if not record.exists():
+            actual = reads.digest(records_dir / name)
+            if actual is None:
                 findings.add(
                     "append-only",
                     f"{name} is listed in MANIFEST.sha256 but is not on disk -- "
                     "records are append-only and are never deleted",
                 )
                 continue
-            actual = sha256_file(record)
         if actual != expected:
             findings.add(
                 "append-only",
@@ -1512,8 +1269,9 @@ def check_append_only_base_ref(
     experiments: list[str],
     base_ref: str,
     findings: Findings,
+    *,
+    reads: FileReads,
     repo_root: Path = REPO_ROOT,
-    manifests: dict[str, ManifestSnapshot] | None = None,
 ) -> str:
     """Layer 2: the real append-only enforcement, compared against a base ref.
 
@@ -1530,11 +1288,9 @@ def check_append_only_base_ref(
     * An unresolvable base ref is a finding, not a skip. `--no-git` is the only
       way to opt out, and it says so in the report.
 
-    `manifests` holds the invocation's read of each experiment's live
-    `MANIFEST.sha256`, the same one layer 1 verifies against the record
-    digests, so both layers judge one version of the file (issue #726); without
-    one this layer takes its own. No manifest is read before the merge base
-    resolves.
+    Each experiment's live `MANIFEST.sha256` is read through `reads`, the same
+    read layer 1 verifies against the record digests (issue #726). No manifest
+    is read before the merge base resolves.
 
     Returns a one-line status for the report; findings go to `findings`.
     """
@@ -1561,18 +1317,13 @@ def check_append_only_base_ref(
     problems = ao.check_paths_append_only(
         repo_root, merge_base, pathspec, record_re.match, base_ref
     )
-    if manifests is None:
-        manifests = {
-            experiment: ManifestSnapshot(flow_dir / experiment / "records" / "MANIFEST.sha256")
-            for experiment in experiments
-        }
     for experiment in experiments:
         problems += ao.check_manifest_append_only(
             repo_root,
             merge_base,
             f"{flow_rel}/{experiment}/records/MANIFEST.sha256",
             base_ref,
-            live=manifests[experiment].parsed,
+            live=manifest_parse(flow_dir / experiment / "records", reads),
         )
 
     for problem in problems:
@@ -1683,60 +1434,22 @@ def check_freshness(
     findings: Findings,
     superseded: set[str] | None = None,
     *,
-    keep=None,
-    kept=None,
-    pins: PdkPinSnapshot | None = None,
-    documents: Iterable[FlowDocument] = (),
-    requests: RequestSnapshot | None = None,
-    rtl_sources: RtlSourceInventory | None = None,
+    reads: FileReads,
 ) -> None:
     """Rule 4: every provenance input of a standing record still hashes to its pin.
 
-    A path in `keep` is read whole, its digest taken from those bytes, and they
-    are handed back as `kept[path]` (`check_hashed_entries`), so a later rule
-    that parses that input sees the very bytes the freshness digest came from,
-    never a second read (issue #709). A superseded record is not hashed at
-    all, so nothing is retained for it.
-
-    `pins` supplies the invocation's digest or missing-file observation for
-    each citation of the PDK pin file (issue #714), each of `documents` its
-    digest for each citation of the flow file it read (issue #761), and
-    `requests` the digest of the loaded template for each citation naming one
-    (issue #781). The citations are collected once and, for `documents` and
-    `requests`, resolved once each: where more than one of them read the file
-    a citation names, the request's digest is the citation's, then a later
-    document's (issue #790). `rtl_sources` supplies the digest, or
-    missing-file observation, of the invocation's first read of each cited
-    `rtl/usb_*.v` source (issue #829); without one, each call gets its own.
-    RTL citations requested for byte retention use the hash loop's whole-file read.
+    Each citation is judged by the invocation's one read of the file it names,
+    so a record that cites what another rule read -- a flow document, a
+    request template, the PDK pin file, an RTL source (issues #714, #761,
+    #781 and #829) -- is compared with the bytes that rule judged. A
+    superseded record is not hashed at all.
     """
     if record_is_superseded(meta, superseded):
         return
     inputs = meta.get("provenance", {}).get("inputs")
     if not isinstance(inputs, list):
         return
-    citations = cited_paths(inputs)
-    observed: dict[str, str | None] = {}
-    observed.update((pins if pins is not None else PdkPinSnapshot()).observed(citations))
-    rtl_citations = citations
-    if kept is not None and keep:
-        rtl_citations = {rel for rel in citations if rel not in keep}
-    observed.update(
-        (rtl_sources if rtl_sources is not None else RtlSourceInventory()).observed(rtl_citations)
-    )
-    snapshots = (*documents, requests) if requests is not None else (*documents,)
-    observed.update(observed_citation_digests(snapshots, citations))
-    check_hashed_entries(
-        inputs,
-        path.name,
-        "inputs",
-        "freshness",
-        findings,
-        keep=keep,
-        kept=kept,
-        observed=observed,
-        use_observed_existence=True,
-    )
+    check_hashed_entries(inputs, path.name, "inputs", "freshness", findings, reads=reads)
 
 
 # --------------------------------------------------------------------------
@@ -2002,18 +1715,16 @@ def check_synthesis_only(
     findings: Findings,
     superseded: set[str] | None = None,
     *,
-    rtl_sources: RtlSourceInventory | None = None,
+    reads: FileReads,
 ) -> None:
     """Hold a `synthesis-only` record to what it claims and to nothing more.
 
     The netlist is committed at one fixed path (`design/netlist/`), so only the
     newest record can be re-hashed against it; a superseded record is frozen
     evidence of the netlist it reported and its recorded hash is not compared
-    to the current file (same reasoning as `superseded_record_ids`).
-
-    `rtl_sources` is the invocation's listing of `rtl/usb_*.v`, shared with
-    the physical and post-layout checks (issue #771); without one this check
-    lists the directory for itself.
+    to the current file (same reasoning as `superseded_record_ids`). The
+    `rtl/usb_*.v` listing is the invocation's own, shared with the physical
+    and post-layout checks (issue #771).
     """
     if meta.get("record_kind") != RECORD_KIND_SYNTH_ONLY:
         return
@@ -2066,7 +1777,6 @@ def check_synthesis_only(
 
     # 8b. the synthesis result is internally consistent.
     synth = stages.get("synthesize")
-    netlist_digests: dict[str, str] = {}
     if isinstance(synth, dict):
         if synth.get("status") != "ok":
             findings.add("synthesis-only", f"{name}: stages.synthesize.status is not 'ok'")
@@ -2118,18 +1828,17 @@ def check_synthesis_only(
         netlist = synth.get("netlist")
         if isinstance(netlist, dict) and isinstance(netlist.get("path"), str):
             target = REPO_ROOT / netlist["path"]
-            if not target.exists():
+            actual = reads.digest(target)
+            if actual is None:
                 findings.add(
                     "synthesis-only",
                     f"{name}: netlist {netlist['path']} does not exist",
                 )
-            elif not is_superseded:
-                netlist_digests[netlist["path"]] = actual = sha256_file(target)
-                if "sha256:" + str(netlist.get("sha256")) != actual:
-                    findings.add(
-                        "synthesis-only",
-                        f"{name}: netlist {netlist['path']} no longer matches the recorded sha256",
-                    )
+            elif not is_superseded and "sha256:" + str(netlist.get("sha256")) != actual:
+                findings.add(
+                    "synthesis-only",
+                    f"{name}: netlist {netlist['path']} no longer matches the recorded sha256",
+                )
 
     # 8c. the gate-level result cannot be a false pass.
     gl = stages.get("gate_level_functional_verification")
@@ -2183,7 +1892,7 @@ def check_synthesis_only(
             findings.add(
                 "synthesis-only", f"{name}: rtl/utmi_stub.v is the stub, not the real top"
             )
-        on_disk = (RtlSourceInventory() if rtl_sources is None else rtl_sources).sources
+        on_disk = reads.rtl_sources()
         missing = [p for p in on_disk if p not in sources]
         if missing:
             findings.add(
@@ -2212,8 +1921,8 @@ def check_synthesis_only(
             "artifacts",
             "synthesis-only",
             findings,
+            reads=reads,
             exempt=lambda rel: is_superseded and rel == netlist_path,
-            observed=netlist_digests,
         )
 
 
@@ -2457,8 +2166,8 @@ ANALOG_REPORT_NAMES = (
     "lvs-report.json",
     "erc-supply-report.json",
 )
-# The reports the post-cutoff comparisons read; each is read once per record
-# so its provenance digest and its compared JSON share one open (issue #699).
+# The reports the post-cutoff comparisons read, each parsed from the bytes
+# its provenance digest came from (issue #699).
 ANALOG_REPORTS = ("erc-supply-report.json", "lvs-curated-report.json")
 VALID_ANALOG_POWER_STATUSES = {"match", "mismatch", "unchecked"}
 
@@ -2473,7 +2182,7 @@ def _check_analog_erc_substrate_isolation(
     hashed: dict[str, str],
     findings: Findings,
     cited_paths: dict[str, str],
-    kept: dict[str, bytes],
+    reads: FileReads,
 ) -> None:
     name = path.name
     tag = "analog-layout"
@@ -2555,7 +2264,7 @@ def _check_analog_erc_substrate_isolation(
                     f"a nonnegative number (got {area!r})",
                 )
 
-    report = load_report(cited_paths, "erc-supply-report.json", kept)
+    report = load_report(cited_paths, "erc-supply-report.json", reads)
     if report is None:
         findings.add(tag, f"{name}: erc-supply-report.json is not a readable cited artifact")
         return
@@ -2606,7 +2315,7 @@ def _check_analog_erc_substrate_isolation(
 
 
 def _check_analog_curated_lvs_supply(
-    meta: dict, path: Path, findings: Findings, cited_paths: dict[str, str], kept: dict[str, bytes]
+    meta: dict, path: Path, findings: Findings, cited_paths: dict[str, str], reads: FileReads
 ) -> None:
     name = path.name
     tag = "analog-layout"
@@ -2627,7 +2336,7 @@ def _check_analog_curated_lvs_supply(
         )
     elif status == "unchecked" and not str(power.get("reason", "")).strip():
         findings.add(tag, f"{name}: stages.lvs_curated.power_connectivity is 'unchecked' with no reason")
-    report = load_report(cited_paths, "lvs-curated-report.json", kept)
+    report = load_report(cited_paths, "lvs-curated-report.json", reads)
     if report is None:
         findings.add(tag, f"{name}: lvs-curated-report.json is not a readable cited artifact")
         return
@@ -2652,13 +2361,15 @@ def check_analog_layout(
     meta: dict,
     path: Path,
     findings: Findings,
-    pins: PdkPinSnapshot | None = None,
+    *,
+    reads: FileReads,
 ) -> None:
     """Hold an `analog-layout` record to what DRC, LVS and ERC each said.
 
     Freshness against the current tree (the superseded exemption) is
     `check_freshness`'s job; this checks the record's internal consistency.
-    `pins` is the invocation's read of the PDK pin file (rule 9f).
+    The PDK pin file is `reads`' one read of it: rule 9f judges the document
+    rule 4 digested.
     """
     if meta.get("record_kind") != RECORD_KIND_ANALOG_LAYOUT:
         return
@@ -2667,7 +2378,6 @@ def check_analog_layout(
     stages = meta.get("stages")
     if not isinstance(stages, dict):
         return  # reported by check_required_fields
-    pins = pins if pins is not None else PdkPinSnapshot()
 
     design = meta.get("design") if isinstance(meta.get("design"), dict) else {}
     if design.get("anchors_design_claim") is not False:
@@ -2813,13 +2523,16 @@ def check_analog_layout(
             )
 
     # 9f. the decks and device models came from the pinned PDK revision (#151).
-    # The pin document is the invocation's one read of the file -- the bytes
-    # every freshness check digested (issue #714). A superseded record keeps
-    # this date-sensitive check; only its freshness is exempt.
+    # The pin document is the lint's one read of the file -- the bytes every
+    # freshness check digested (issue #714). A superseded record keeps this
+    # date-sensitive check; only its freshness is exempt.
     pdk = meta.get("provenance", {}).get("pdk")
     commit = pdk.get("open_pdks_commit") if isinstance(pdk, dict) else None
-    if isinstance(commit, str) and pins.exists:
-        document = pins.document
+    if isinstance(commit, str) and reads.digest(ANALOG_PDK_PINS) is not None:
+        try:
+            document = reads.json(ANALOG_PDK_PINS)
+        except ValueError:  # the decode or parse error: there is no document to judge by
+            document = None
         if not isinstance(document, dict):
             findings.add(
                 tag,
@@ -2841,13 +2554,11 @@ def check_analog_layout(
                 )
 
     # 9g. every report from this run has a frozen, hash-anchored copy. The two
-    # a post-cutoff record compares are cited once, here, and read once,
-    # whole, so that one open serves both the digest and the comparison
-    # (issues #699 and #755); every other artifact keeps streaming.
+    # a post-cutoff record compares are cited once, here (issue #755), and
+    # parsed from the bytes 9g digested (issues #699).
     post_cutoff = str(meta.get("record_id") or "") > ANALOG_SUBSTRATE_ISOLATION_CUTOFF
     artifacts = meta.get("provenance", {}).get("artifacts")
     cited_paths: dict[str, str] = {}
-    kept: dict[str, bytes] = {}
     if isinstance(artifacts, list):
         names = {Path(str(a.get("path", ""))).name for a in artifacts if isinstance(a, dict)}
         required = set(ANALOG_REPORT_NAMES)
@@ -2858,16 +2569,13 @@ def check_analog_layout(
             findings.add(tag, f"{name}: provenance.artifacts omits report(s) {missing}")
         if post_cutoff:
             cited_paths = cited_report_paths(meta, ANALOG_REPORTS)
-        check_hashed_entries(
-            artifacts, name, "artifacts", tag, findings,
-            keep=set(cited_paths.values()), kept=kept,
-        )
+        check_hashed_entries(artifacts, name, "artifacts", tag, findings, reads=reads)
 
     # 9h. past the cutoff, the substrate-isolation and curated-LVS reads are
     # the frozen reports' own, compared from the bytes 9g digested.
     if post_cutoff and isinstance(erc, dict):
-        _check_analog_erc_substrate_isolation(meta, path, hashed, findings, cited_paths, kept)
-        _check_analog_curated_lvs_supply(meta, path, findings, cited_paths, kept)
+        _check_analog_erc_substrate_isolation(meta, path, hashed, findings, cited_paths, reads)
+        _check_analog_curated_lvs_supply(meta, path, findings, cited_paths, reads)
 
     gaps = meta.get("tool_gaps")
     if not isinstance(gaps, list) or not all(isinstance(g, str) and g.startswith("https://") for g in gaps):
@@ -2889,8 +2597,8 @@ LAYOUT_OF_RECORD_DECISION = "spec/decision-records/0017-utmi-top-layout-of-recor
 PHYSICAL_DEF = PHYSICAL_LAYOUT_COPIES[1]
 PHYSICAL_ERC_REPORT = "layout/erc-supply-report-usb_utmi_top.json"
 PHYSICAL_ERC_SPEC = "layout/erc-supply-spec-usb_utmi_top.json"
-# The reports `check_physical` compares the record against; each is read once
-# per record so its provenance digest and its compared JSON share one open.
+# The reports `check_physical` compares the record against, each parsed from
+# the bytes its provenance digest came from.
 PHYSICAL_REPORTS = (
     "place-and-route-report.json",
     "sta-report.json",
@@ -2934,9 +2642,8 @@ def cited_report_paths(meta: dict, reports: tuple[str, ...] = PHYSICAL_REPORTS) 
     """`{report name: cited path}` over the compared `reports`, first match each.
 
     Resolved once per record, and the one decision of which citation a
-    compared report names: the hash pass retains the bytes of these paths
-    and `load_report` reads them, so retention and comparison cannot pick
-    different rows (issue #755).
+    compared report names: these are the paths `load_report` parses, so the
+    hash pass and the comparison cannot pick different rows (issue #755).
     """
     paths: dict[str, str] = {}
     for report in reports:
@@ -2946,64 +2653,22 @@ def cited_report_paths(meta: dict, reports: tuple[str, ...] = PHYSICAL_REPORTS) 
     return paths
 
 
-def load_report(cited: dict[str, str], name: str, kept: dict[str, bytes]):
+def load_report(cited: dict[str, str], name: str, reads: FileReads):
     """A compared report's JSON, parsed from the bytes its provenance check digested.
 
-    `cited` is `cited_report_paths`' selection for this record -- the paths
-    the hash pass was asked to retain -- and `kept` maps each to the bytes
-    `check_hashed_entries` read for it, so the verdict comparison sees
-    exactly the bytes the digest came from, never a re-read. Only when the
-    hash loop opened none (a malformed entry, or a file that is gone) is that
-    same selected path read here; a report that is missing or not JSON is
-    `None`.
+    `cited` is `cited_report_paths`' selection for this record, and `reads`
+    holds the one read of the file each digest came from, so the verdict
+    comparison sees exactly those bytes, never a re-read (issues #686 and
+    #703). A report that is gone, unusable or not JSON is `None`; the hash
+    pass has already said the first two.
     """
     rel = cited.get(name)
     if rel is None:
         return None
-    path = REPO_ROOT / rel
-    if rel in kept:
-        try:
-            return load_json_bytes(kept[rel])
-        except json.JSONDecodeError:
-            return None
-    if not path.is_file():
-        return None
     try:
-        return load_json(path)
-    except json.JSONDecodeError:
+        return reads.json(REPO_ROOT / rel)
+    except (OSError, json.JSONDecodeError):
         return None
-
-
-def retained_text(rel: str, path: Path, kept: dict[str, bytes]) -> str:
-    """`path.read_text(encoding="utf-8")` over the bytes retained for `rel`.
-
-    When `check_hashed_entries` or `retain_pinned_bytes` read `rel` whole
-    into `kept`, the text is decoded from those very bytes -- the ones the
-    provenance digest was taken from, universal newlines and all -- so a
-    caller that parses the file never sees a second read. Only when no hash
-    check opened that path (the record does not cite it, or the file is gone)
-    does this read the file.
-    """
-    if rel not in kept:
-        return path.read_text(encoding="utf-8")
-    with io.TextIOWrapper(io.BytesIO(kept[rel]), encoding="utf-8") as handle:
-        return handle.read()
-
-
-def retain_pinned_bytes(rel: str, path: Path, pinned: str, kept: dict[str, bytes]) -> bool:
-    """Read `path` once and retain its bytes as `kept[rel]` while they hash to `pinned`.
-
-    The historical netlist guard of a superseded post-layout record, whose
-    freshness pass retained nothing: the digest is taken from the bytes read
-    and, when it is the record's pin, those same bytes are handed back for
-    `retained_text`, so the coverage is never decoded from a second read
-    (issue #716). A replaced file is neither retained nor a finding.
-    """
-    data = path.read_bytes()
-    if "sha256:" + hashlib.sha256(data).hexdigest() != pinned:
-        return False
-    kept[rel] = data
-    return True
 
 
 def _erc_lists(report: dict) -> tuple[list, list, list]:
@@ -3060,8 +2725,7 @@ def check_physical(
     findings: Findings,
     *,
     is_superseded: bool = False,
-    rtl_sources: RtlSourceInventory | None = None,
-    committed_def: str | None = None,
+    reads: FileReads,
 ) -> None:
     """Hold a `physical` record to its own committed envelopes.
 
@@ -3076,11 +2740,9 @@ def check_physical(
     verdicts). Only the layout-of-record corner's record (the nominal
     corner's, before 0017) may cite the `layout/` copies and the ERC report.
 
-    `rtl_sources` is the invocation's listing of `rtl/usb_*.v`, shared with
-    the synthesis-only and post-layout checks (issue #771); without one this
-    check lists the directory for itself. `committed_def` is the
-    invocation's digest of the committed DEF, hashed once for every record;
-    without one this check hashes the file for itself.
+    The `rtl/usb_*.v` listing is the invocation's own, shared with the
+    synthesis-only and post-layout checks (issue #771), and so is the digest
+    of the committed DEF.
     """
     if meta.get("record_kind") != RECORD_KIND_PHYSICAL:
         return
@@ -3102,7 +2764,7 @@ def check_physical(
         )
     inputs = meta.get("provenance", {}).get("inputs")
     hashed = hashes_by_path(inputs)
-    on_disk = (RtlSourceInventory() if rtl_sources is None else rtl_sources).sources
+    on_disk = reads.rtl_sources()
     sources = design.get("sources")
     if sources != on_disk:
         findings.add(
@@ -3160,24 +2822,22 @@ def check_physical(
         )
     # A new layout-of-record run replaces the shared layout copies. Each run's
     # own requests and envelopes stay pinned, including those of superseded
-    # runs. The compared reports are cited once, here: the same paths decide
-    # which bytes the hash pass retains and which the comparisons parse
-    # (issue #755).
+    # runs. The compared reports are cited once, here: the comparisons parse
+    # the paths the hash pass digested (issue #755).
     replaced = set()
     cited_paths: dict[str, str] = {}
-    kept: dict[str, bytes] = {}
     if isinstance(artifacts, list):
         cited_paths = cited_report_paths(meta)
         replaced = check_hashed_entries(
             artifacts, name, "artifacts", tag, findings,
+            reads=reads,
             exempt=lambda rel: is_superseded and rel in shared_outputs,
-            keep=set(cited_paths.values()), kept=kept,
         )
 
     # 10c. timing: every figure equals the gating STA envelope.
     timing = meta.get("timing") or {}
     cov = timing.get("coverage") or {}
-    sta = load_report(cited_paths, "sta-report.json", kept)
+    sta = load_report(cited_paths, "sta-report.json", reads)
     if sta is not None:
         for key in (
             "worst_slack_ns",
@@ -3238,8 +2898,7 @@ def check_physical(
                 f"{LAYOUT_OF_RECORD_CORNER} build, not {timed.get('path')!r} of {timed.get('corner')!r}",
             )
     if not is_superseded and sta is not None:
-        if committed_def is None:
-            committed_def = sha256_file(REPO_ROOT / PHYSICAL_DEF) if (REPO_ROOT / PHYSICAL_DEF).is_file() else None
+        committed_def = reads.digest(REPO_ROOT / PHYSICAL_DEF)
         if committed_def is None:
             findings.add(tag, f"{name}: {PHYSICAL_DEF} is not committed; no layout of record to time")
         elif sta_input != committed_def:
@@ -3294,7 +2953,7 @@ def check_physical(
         )
 
     # 10d. place and route: the PDN echo and the clock roots are the envelope's.
-    par = load_report(cited_paths, "place-and-route-report.json", kept)
+    par = load_report(cited_paths, "place-and-route-report.json", reads)
     sp = stages.get("place_and_route") if isinstance(stages.get("place_and_route"), dict) else {}
     if par is not None:
         for key in ("status", "stage_reached", "power", "clock_roots"):
@@ -3311,7 +2970,7 @@ def check_physical(
         )
 
     # 10e. LVS: verdict, warnings and the supply-to-signal pairing are the envelope's.
-    lvs = load_report(cited_paths, "lvs-report.json", kept)
+    lvs = load_report(cited_paths, "lvs-report.json", reads)
     sl = stages.get("lvs") if isinstance(stages.get("lvs"), dict) else {}
     if lvs is not None:
         for key in ("status", "error_count"):
@@ -3343,7 +3002,7 @@ def check_physical(
 
     # 10f. DRC: verdict, count and deck hash are the envelope's (the pinned deck
     # and gap enumeration are `check_drc_deck`'s).
-    drc = load_report(cited_paths, "drc-report.json", kept)
+    drc = load_report(cited_paths, "drc-report.json", reads)
     sd = stages.get("drc") if isinstance(stages.get("drc"), dict) else {}
     if drc is not None:
         for key in ("status", "violation_count", "coverage"):
@@ -3386,7 +3045,7 @@ def check_physical(
         )
     if PHYSICAL_ERC_REPORT in replaced:
         return  # The shared ERC report now describes the successor.
-    report = load_report(cited_paths, Path(PHYSICAL_ERC_REPORT).name, kept)
+    report = load_report(cited_paths, Path(PHYSICAL_ERC_REPORT).name, reads)
     if report is None:
         findings.add(tag, f"{name}: {PHYSICAL_ERC_REPORT} is not a readable cited artifact")
         return
@@ -3431,10 +3090,8 @@ def check_postlayout(
     findings: Findings,
     *,
     by_filename: dict[str, dict],
+    reads: FileReads,
     is_superseded: bool = False,
-    retained: dict[str, bytes] | None = None,
-    rtl_sources: RtlSourceInventory | None = None,
-    spef: PostlayoutSpefSnapshot | None = None,
 ) -> None:
     """Hold a `postlayout-verification` record to its own committed envelopes.
 
@@ -3442,21 +3099,12 @@ def check_postlayout(
     record must equal the committed envelope it cites: the extraction's
     status, net count and RC counts; the SDF-producing session's clocks,
     slack numbers and SPEF/SDF hashes; both functional-verification runs'
-    counts, failing tests and SDF annotation. Each of these four envelopes is
-    opened once per record: the bytes the provenance digest was taken from are
-    the ones parsed for the comparison (issue #686). The committed SDF is the
-    same: the coverage below is re-derived from the bytes its artifact digest
-    came from, never from a second read (issue #703). So is the as-built
-    netlist: the coverage is decoded from the bytes the freshness pass
-    digested for this record, which `retained` hands over (issue #709) -- or,
-    for a superseded record, which freshness skips, from the one read the
-    coverage guard below takes its digest from (issue #716). Only a netlist
-    no hash check read -- a standing record that does not cite it -- is read
-    from disk, and only an input the coverage still has to read is looked
-    for there: one whose bytes were retained is not asked of the filesystem
-    again (issue #813). The committed SPEF is hashed once per lint, not per
-    record: no check parses it, so every record's artifact citation is judged
-    by the one digest `spef` took, or by its absence (issue #828). Beyond
+    counts, failing tests and SDF annotation. Every file is `reads`' one read
+    of it: each envelope is parsed from the bytes its provenance digest was
+    taken from (issue #686), the coverage is re-derived from the committed
+    netlist and SDF as the artifact digest and the freshness pass saw them
+    (issues #703, #709 and #716), and the committed SPEF, which no check
+    parses, is hashed once for every record that cites it (issue #828). Beyond
     that it refuses:
 
     - a record that declines the design claim, names another top, or hashes a
@@ -3487,11 +3135,8 @@ def check_postlayout(
     citation it is; the format error itself stays with the cited record,
     where the main scan reports it.
 
-    `rtl_sources` is the invocation's listing of `rtl/usb_*.v`, shared with
-    the synthesis-only and physical checks (issue #771); without one this
-    check lists the directory for itself. `spef` is the invocation's read of
-    the committed SPEF (issue #828); without one this check reads it for
-    itself.
+    The `rtl/usb_*.v` listing is the invocation's own, shared with the
+    synthesis-only and physical checks (issue #771).
     """
     if meta.get("record_kind") != RECORD_KIND_POSTLAYOUT:
         return
@@ -3525,7 +3170,7 @@ def check_postlayout(
         )
     inputs = meta.get("provenance", {}).get("inputs")
     hashed = hashes_by_path(inputs)
-    on_disk = (RtlSourceInventory() if rtl_sources is None else rtl_sources).sources
+    on_disk = reads.rtl_sources()
     if design.get("sources") != on_disk:
         findings.add(
             tag,
@@ -3587,24 +3232,20 @@ def check_postlayout(
             "lint re-hashes against the envelopes",
         )
     replaced = set()
-    kept: dict[str, bytes] = dict(retained or {})
     spef_rel, sdf_rel = POSTLAYOUT_LAYOUT_OUTPUTS
     cited_paths: dict[str, str] = {}
     if isinstance(artifacts, list):
-        spef = spef if spef is not None else PostlayoutSpefSnapshot()
-        # The envelopes are cited once, here: the same paths decide which
-        # bytes the hash pass retains and which the comparisons parse.
+        # The envelopes are cited once, here: the same paths the hash pass
+        # digests are the ones the comparisons parse.
         cited_paths = cited_report_paths(meta, POSTLAYOUT_ENVELOPES)
         replaced = check_hashed_entries(
             artifacts, name, "artifacts", tag, findings,
+            reads=reads,
             exempt=lambda rel: is_superseded and rel in POSTLAYOUT_LAYOUT_OUTPUTS,
-            keep=set(cited_paths.values()) | {sdf_rel}, kept=kept,
-            observed=spef.observed(artifacts),
-            use_observed_existence=True,
         )
 
     extract = stages.get("parasitics_extract") or {}
-    extract_env = load_report(cited_paths, POSTLAYOUT_ENVELOPES[0], kept)
+    extract_env = load_report(cited_paths, POSTLAYOUT_ENVELOPES[0], reads)
     if extract_env is None:
         findings.add(tag, f"{name}: {POSTLAYOUT_ENVELOPES[0]} is missing or unreadable")
     else:
@@ -3627,7 +3268,7 @@ def check_postlayout(
             findings.add(tag, f"{name}: stages.parasitics_extract.spef must name {spef_rel} at its provenance.artifacts hash")
 
     sta = stages.get("sta_sdf") or {}
-    sta_env = load_report(cited_paths, POSTLAYOUT_ENVELOPES[1], kept)
+    sta_env = load_report(cited_paths, POSTLAYOUT_ENVELOPES[1], reads)
     if sta_env is None:
         findings.add(tag, f"{name}: {POSTLAYOUT_ENVELOPES[1]} is missing or unreadable")
     else:
@@ -3678,7 +3319,7 @@ def check_postlayout(
         ("functional_verification_full_suite", POSTLAYOUT_ENVELOPES[2]),
     ):
         block = stages.get(key) or {}
-        blocks[key] = (block, load_report(cited_paths, envelope_name, kept))
+        blocks[key] = (block, load_report(cited_paths, envelope_name, reads))
     for key, (block, envelope) in blocks.items():
         label = f"stages.{key}"
         if envelope is None:
@@ -3744,12 +3385,12 @@ def check_postlayout(
             findings.add(tag, f"{name}: the excluded tests {sorted(excluded)} are not the driver's declared white-box set {sorted(WHITEBOX_TESTS)}")
         for ex_name, entry in excluded.items():
             test = full_tests.get(ex_name) or {}
-            reads = entry.get("reads") or []
+            nets_read = entry.get("reads") or []
             message = str(test.get("error_message") or "")
             if (
                 test.get("status") == "passed"
                 or test.get("error_type") != "AttributeError"
-                or not any(f"child object named {net}" in message for net in reads)
+                or not any(f"child object named {net}" in message for net in nets_read)
             ):
                 findings.add(
                     tag,
@@ -3779,26 +3420,18 @@ def check_postlayout(
     netlist_rel = PHYSICAL_LAYOUT_COPIES[2]
     netlist_path = REPO_ROOT / netlist_rel
     sdf_path = REPO_ROOT / sdf_rel
-    # Only an input the coverage still has to read is looked for on disk --
-    # always a superseded record's netlist, whose pinned read is its own
-    # (issue #716); one whose bytes a hash check retained is not (issue #813).
-    from_disk = [
-        path
-        for rel, path in ((netlist_rel, netlist_path), (sdf_rel, sdf_path))
-        if rel not in kept or (is_superseded and rel == netlist_rel)
-    ]
-    if not all(path.is_file() for path in from_disk):
+    netlist_text, sdf_text = reads.text(netlist_path), reads.text(sdf_path)
+    if netlist_text is None or sdf_text is None:
         findings.add(tag, f"{name}: cannot re-derive clock_domain_coverage -- {netlist_rel} or {sdf_rel} is missing")
     elif sdf_rel not in replaced and (
+        # A superseded record's coverage is re-derived only while the netlist
+        # on disk is still the one it pinned (issue #716).
         not is_superseded
-        or retain_pinned_bytes(netlist_rel, netlist_path, hashed.get(netlist_rel), kept)
+        or reads.digest(netlist_path) == hashed.get(netlist_rel)
     ):
         # Re-derive coverage only from the bytes this run actually used.
         try:
-            derived = clock_domain_coverage(
-                retained_text(netlist_rel, netlist_path, kept),
-                retained_text(sdf_rel, sdf_path, kept),
-            )
+            derived = clock_domain_coverage(netlist_text, sdf_text)
         except Exception as exc:  # the driver's StageError: an unattributable clock net
             derived = None
             findings.add(tag, f"{name}: clock_domain_coverage could not be re-derived from the committed netlist and SDF: {exc}")
@@ -3860,7 +3493,7 @@ def check_physical_synthesis_tie(
             continue
         pinned = (((target.get("stages") or {}).get("synthesize") or {}).get("netlist") or {}).get("sha256")
         # The synthesis record writes a bare hex digest; the physical record
-        # the `sha256:`-prefixed form `sha256_file` returns.
+        # the `sha256:`-prefixed form the lint's digests take.
         bare = lambda v: str(v or "").removeprefix("sha256:")  # noqa: E731
         if bare(pinned) != bare(netlist.get("sha256")):
             findings.add(
@@ -4011,72 +3644,40 @@ def required_requests(experiments: list[str] | None = None) -> dict[str, tuple[s
 
 @dataclass(frozen=True)
 class RequestDocument:
-    """One committed request as a single lint invocation read it.
+    """One committed request as the lint's one read of it saw it.
 
     `doc` is the parsed JSON value -- any JSON type, since the shape is the
     checker's question, not the loader's -- or `error` says why there is none.
-    `target` is the resolved path opened for `path`. `digest` is of the bytes
-    read from that target: the ones decoded into `doc` or rejected with
-    `error`. Both are `None` when the file could not be read.
+    `digest` is of the bytes read: the ones decoded into `doc` or rejected
+    with a parse `error`; it is `None` when the file could not be read.
     """
 
     path: Path
-    target: Path | None = None
     doc: object = None
     error: Exception | None = None
     digest: str | None = None
 
 
-class RequestSnapshot:
-    """Index the request digests for one lint invocation by load path and target.
+def load_requests(
+    flow_dir: Path, names: Iterable[str], reads: FileReads
+) -> dict[str, RequestDocument]:
+    """Decode each request template from the lint's one read of it.
 
-    `targets_by_path` and `digests_by_target` are what rule 4 looks a
-    citation up in, the same two maps a `FlowDocument` keeps.
-    """
-
-    def __init__(self, documents: Mapping[str, RequestDocument]) -> None:
-        self.targets_by_path: dict[Path, Path] = {}
-        self.digests_by_target: dict[Path, str] = {}
-        for document in documents.values():
-            if document.target is not None and document.digest is not None:
-                self.targets_by_path[document.path] = document.target
-                self.digests_by_target[document.target] = document.digest
-
-
-def load_requests(flow_dir: Path, names: Iterable[str]) -> dict[str, RequestDocument]:
-    """Open and decode each resolved request template once.
-
-    `main` hands the one mapping to the schema pass, the corner pass and, as
-    a `RequestSnapshot`, rule 4, so a request all of them read costs one file
-    open and one JSON decode, the corner pass judges the very object the
-    schema pass judged, and a record citing the request is judged fresh or
-    stale by the very bytes they judged (issue #781). Multiple templates
-    resolving to the same target share that observation.
+    `main` hands the one mapping to the schema pass and the corner pass, so
+    the corner pass judges the very object the schema pass judged, and a
+    record citing a request is judged fresh or stale by those same bytes
+    through `reads` (issue #781). An unusable template keeps the OS's own
+    error, which rule 7 reports as missing or unreadable as it was given.
     """
     documents: dict[str, RequestDocument] = {}
-    by_target: dict[Path, RequestDocument] = {}
     for name in sorted(names):
         path = flow_dir / name
         try:
-            # Let the OS check the original spelling: resolve() can simplify
-            # an invalid symlink target such as "sta.json/" to a regular file.
-            path.stat()
-            target = path.resolve(strict=True)
-            if target in by_target:
-                documents[name] = replace(by_target[target], path=path)
-                continue
-            data = target.read_bytes()
+            documents[name] = RequestDocument(path=path, doc=reads.json(path), digest=reads.digest(path))
+        except json.JSONDecodeError as exc:
+            documents[name] = RequestDocument(path=path, error=exc, digest=reads.digest(path))
         except OSError as exc:
             documents[name] = RequestDocument(path=path, error=exc)
-            continue
-        digest = "sha256:" + hashlib.sha256(data).hexdigest()
-        try:
-            document = RequestDocument(
-                path=path, target=target, doc=load_json_bytes(data), digest=digest
-            )
-        except json.JSONDecodeError as exc:
-            document = RequestDocument(path=path, target=target, error=exc, digest=digest)
-        documents[name] = by_target[target] = document
     return documents
 
 
@@ -4271,15 +3872,11 @@ def check_corner_requests_agree(
 def lint_experiment(
     flow_dir: Path,
     experiment: str,
-    corners: FlowDocument,
-    coverage: FlowDocument,
+    committed: list[str],
+    coverage: dict,
     findings: Findings,
-    pins: PdkPinSnapshot | None = None,
-    manifest: ManifestSnapshot | None = None,
-    rtl_sources: RtlSourceInventory | None = None,
-    requests: RequestSnapshot | None = None,
-    spef: PostlayoutSpefSnapshot | None = None,
-    committed_def: str | None = None,
+    *,
+    reads: FileReads,
 ) -> int | None:
     """Lint one experiment's records; returns how many records it found.
 
@@ -4288,25 +3885,14 @@ def lint_experiment(
     rather than look at the filesystem again (issue #812). An existing, empty
     directory is scanned and counted as 0.
 
-    `corners` and `coverage` are the invocation's reads of `flow/corners.json`
-    and `flow/drc-deck-coverage.json`, shared with every other experiment: the
-    corner matrix rule and rule 6 judge their documents, and rule 4 compares
-    each record's citation of either against their digests (issue #761).
-    `pins` is the invocation's read of the PDK pin file, shared with every
-    other experiment; without one this experiment gets its own. `manifest` is
-    the invocation's read of this experiment's `MANIFEST.sha256`, shared with
-    the base-ref comparison that ran before this (issue #726); without one this
-    experiment gets its own. `rtl_sources` is the invocation's view of the
-    `rtl/usb_*.v` sources, shared with every other experiment: its listing is
-    judged by rule 8d, rule 10a and the post-layout identity check (issue
-    #771), and rule 4 compares each record's citation of a source against the
-    digest it first read (issue #829); without one this experiment gets its
-    own. `requests` is the invocation's load of the request templates, the
-    bytes the schema and PDK checks judged; rule 4 compares each record's
-    citation of one against its digest (issue #781), and without it each
-    citation is hashed live. `spef` is the invocation's read of the committed
-    SPEF the post-layout records cite as an artifact (issue #828); without one
-    this experiment gets its own.
+    `committed` is the corner matrix and `coverage` the DRC deck coverage
+    document, both read once per invocation by `main` and shared with every
+    other experiment: the corner matrix rule and rule 6 judge them, and rule 4
+    compares each record's citation of either against the same read (issue
+    #761). Every other file -- this experiment's manifest, which the base-ref
+    comparison already read (issue #726), the records, the PDK pin file, the
+    request templates, the RTL sources and each record's own inputs and
+    artifacts -- is read through `reads`.
     """
     records_dir = flow_dir / experiment / "records"
     if not records_dir.is_dir():
@@ -4314,21 +3900,15 @@ def lint_experiment(
             "records", f"{records_dir} does not exist -- there is no evidence to lint"
         )
         return None
-    pins = pins if pins is not None else PdkPinSnapshot()
-    rtl_sources = rtl_sources if rtl_sources is not None else RtlSourceInventory()
-    spef = spef if spef is not None else PostlayoutSpefSnapshot()
-    committed = corners.document.get("committed", [])
 
     record_paths = sorted(p for p in records_dir.glob("*.md"))
     if not record_paths:
         findings.add("records", f"{records_dir} contains no records")
 
-    texts: dict[str, str] = {}
-    digests: dict[str, str] = {}
-    for path in record_paths:
-        texts[path.name], digests[path.name] = read_record(path)
+    texts = {path.name: reads.text(path) for path in record_paths}
+    digests = {path.name: reads.digest(path) for path in record_paths}
 
-    check_append_only_manifest(records_dir, digests, findings, manifest=manifest)
+    check_append_only_manifest(records_dir, digests, findings, reads=reads)
     print(f"  append-only  : {experiment}: {len(record_paths)} record(s) checked against MANIFEST.sha256")
 
     parsed: list[tuple[Path, dict]] = []
@@ -4359,42 +3939,21 @@ def lint_experiment(
         check_required_fields(meta, path, findings)
         check_provenance_paths(meta, path, findings)
         check_corner_matrix(meta, path, committed, findings)
-        retained: dict[str, bytes] = {}
-        check_freshness(
-            meta,
-            path,
-            findings,
-            superseded,
-            keep=(PHYSICAL_LAYOUT_COPIES[2],),
-            kept=retained,
-            pins=pins,
-            documents=(corners, coverage),
-            requests=requests,
-            rtl_sources=rtl_sources,
-        )
+        check_freshness(meta, path, findings, superseded, reads=reads)
         check_timing_gate(meta, path, findings)
         check_power_connectivity(meta, path, findings, superseded)
-        check_drc_deck(meta, path, coverage.document, findings)
-        check_synthesis_only(meta, path, findings, superseded, rtl_sources=rtl_sources)
-        check_analog_layout(meta, path, findings, pins=pins)
+        check_drc_deck(meta, path, coverage, findings)
+        check_synthesis_only(meta, path, findings, superseded, reads=reads)
+        check_analog_layout(meta, path, findings, reads=reads)
         is_superseded = record_is_superseded(meta, superseded)
-        check_physical(
-            meta,
-            path,
-            findings,
-            is_superseded=is_superseded,
-            rtl_sources=rtl_sources,
-            committed_def=committed_def,
-        )
+        check_physical(meta, path, findings, is_superseded=is_superseded, reads=reads)
         check_postlayout(
             meta,
             path,
             findings,
             by_filename=by_filename,
+            reads=reads,
             is_superseded=is_superseded,
-            retained=retained,
-            rtl_sources=rtl_sources,
-            spef=spef,
         )
     return len(record_paths)
 
@@ -4435,15 +3994,18 @@ def main(argv: list[str] | None = None, findings: Findings | None = None) -> int
     if findings is None:
         findings = Findings()
 
+    # One read of every file for the whole invocation: every check below
+    # takes its bytes, digests and documents from this one object.
+    reads = FileReads()
     corners_path = flow_dir / "corners.json"
     coverage_path = flow_dir / "drc-deck-coverage.json"
     for path in (corners_path, coverage_path):
         if not path.exists():
             print(f"check_records: missing {path}", file=sys.stderr)
             return 2
-    corners = FlowDocument(corners_path)
-    coverage = FlowDocument(coverage_path)
-    committed = corners.document.get("committed", [])
+    corners = reads.json(corners_path)
+    coverage = reads.json(coverage_path)
+    committed = corners.get("committed", [])
 
     print("flow/check_records.py")
     print(f"  flow dir     : {flow_dir.relative_to(REPO_ROOT) if flow_dir.is_relative_to(REPO_ROOT) else flow_dir}")
@@ -4457,49 +4019,24 @@ def main(argv: list[str] | None = None, findings: Findings | None = None) -> int
         ) or ["smoke-utmi_stub"]
     print(f"  experiment   : {', '.join(experiments)}")
 
-    # One read of each live manifest serves both layers of the append-only
-    # rule (issue #726): layer 2 below, then layer 1 in `lint_experiment`.
-    manifests = {
-        experiment: ManifestSnapshot(flow_dir / experiment / "records" / "MANIFEST.sha256")
-        for experiment in experiments
-    }
     if args.no_git:
         base_ref_status = "skipped (--no-git); layer 1 (MANIFEST.sha256) still runs"
     else:
         base_ref_status = check_append_only_base_ref(
-            flow_dir, experiments, args.base_ref, findings, manifests=manifests
+            flow_dir, experiments, args.base_ref, findings, reads=reads
         )
     print(f"  base ref     : {base_ref_status}")
 
     requirements = required_requests(experiments)
-    documents = load_requests(flow_dir, requirements.keys() | set(corner_request_names()))
+    documents = load_requests(flow_dir, requirements.keys() | set(corner_request_names()), reads)
     n_requests = check_requests(flow_dir, documents, requirements, findings)
-    check_corner_requests_agree(documents, corners.document, findings)
+    check_corner_requests_agree(documents, corners, findings)
     print(f"  requests     : {n_requests} committed request document(s) validated")
-    # The one load serves rule 4 as well: a record citing a template is
-    # judged by the bytes the schema and PDK checks just judged (issue #781).
-    requests = RequestSnapshot(documents)
 
-    pins = PdkPinSnapshot()
-    rtl_sources = RtlSourceInventory()
-    spef = PostlayoutSpefSnapshot()
-    committed_def = (
-        sha256_file(REPO_ROOT / PHYSICAL_DEF) if (REPO_ROOT / PHYSICAL_DEF).is_file() else None
-    )
     total_records = 0
     for experiment in experiments:
         scanned = lint_experiment(
-            flow_dir,
-            experiment,
-            corners,
-            coverage,
-            findings,
-            pins=pins,
-            manifest=manifests[experiment],
-            rtl_sources=rtl_sources,
-            requests=requests,
-            spef=spef,
-            committed_def=committed_def,
+            flow_dir, experiment, committed, coverage, findings, reads=reads
         )
         if scanned is None:
             print()

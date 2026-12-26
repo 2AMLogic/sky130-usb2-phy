@@ -19,6 +19,7 @@ Pure standard library plus pytest. No `klt`, no PDK, no network.
 from __future__ import annotations
 
 import copy
+import errno
 import functools
 import hashlib
 import io
@@ -27,6 +28,7 @@ import os
 import shutil
 import subprocess
 import sys
+from collections import Counter
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -184,6 +186,43 @@ def edit_and_lint(
     write_meta(path, meta)
     rebuild_manifest(path.parent)
     return run_lint(sandbox)
+
+
+def count_opens(monkeypatch: pytest.MonkeyPatch, *targets: Path) -> list[Path]:
+    """Log every read open of each path in `targets`, in order; all else is left alone."""
+    real_open = Path.open
+    opens: list[Path] = []
+
+    def counting_open(self: Path, *args, **kwargs):
+        mode = args[0] if args else kwargs.get("mode", "r")
+        if self in targets and not any(flag in mode for flag in "wax+"):
+            opens.append(self)
+        return real_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", counting_open)
+    return opens
+
+
+def serve_file(monkeypatch: pytest.MonkeyPatch, target: Path, data: bytes | None) -> list[str]:
+    """Make every open of `target` read `data`; return the modes it was opened in.
+
+    `None` is a file that is gone: opening it raises `FileNotFoundError`, as
+    it would if the path were not there.
+    """
+    real_open = Path.open
+    opens: list[str] = []
+
+    def serving_open(self: Path, *args, **kwargs):
+        if self != target:
+            return real_open(self, *args, **kwargs)
+        mode = args[0] if args else kwargs.get("mode", "r")
+        opens.append(mode)
+        if data is None:
+            raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), str(self))
+        return io.BytesIO(data) if "b" in mode else io.TextIOWrapper(io.BytesIO(data), encoding="utf-8")
+
+    monkeypatch.setattr(Path, "open", serving_open)
+    return opens
 
 
 # --------------------------------------------------------------------------
@@ -362,13 +401,14 @@ def test_record_is_read_once_for_manifest_and_metadata(
     assert code == 0, findings.items
 
 
-def test_read_record_hands_the_parser_what_read_text_would(tmp_path: Path):
+def test_a_record_is_parsed_as_what_read_text_gives_and_hashed_as_its_bytes(tmp_path: Path):
     """One read yields universal-newline text for the parser and a raw-byte digest."""
     data = b'<!-- record-meta\r\n{"record_id": "x"}\r\n-->\rlone cr\rcrlf\n'
     path = tmp_path / "crlf.md"
     path.write_bytes(data)
+    reads = check_records.FileReads()
 
-    text, digest = check_records.read_record(path)
+    text = reads.text(path)
 
     assert text == path.read_text(encoding="utf-8") == (
         '<!-- record-meta\n{"record_id": "x"}\n-->\nlone cr\ncrlf\n'
@@ -376,7 +416,7 @@ def test_read_record_hands_the_parser_what_read_text_would(tmp_path: Path):
     assert check_records.extract_record_meta(text, path, check_records.Findings()) == {
         "record_id": "x"
     }
-    assert digest == sha256_bytes(data)
+    assert reads.digest(path) == sha256_bytes(data)
 
 
 # --------------------------------------------------------------------------
@@ -438,7 +478,7 @@ def git_repo_with_two_evidence_commits(tmp_path: Path) -> tuple[Path, Path]:
 def base_ref_findings(repo: Path, base_ref: str) -> check_records.Findings:
     findings = check_records.Findings()
     check_records.check_append_only_base_ref(
-        repo / "flow", ["smoke-utmi_stub"], base_ref, findings, repo_root=repo
+        repo / "flow", ["smoke-utmi_stub"], base_ref, findings, reads=check_records.FileReads(), repo_root=repo
     )
     return findings
 
@@ -569,6 +609,7 @@ def test_unresolvable_base_ref_is_reported_once_not_per_assertion(tmp_path: Path
         ["smoke-utmi_stub", "another-experiment", "a-third"],
         "origin/nope",
         findings,
+        reads=check_records.FileReads(),
         repo_root=repo,
     )
     assert len(findings.items) == 1, findings.items
@@ -582,7 +623,7 @@ def test_a_flow_dir_outside_the_repo_is_a_finding_not_a_silent_pass(tmp_path: Pa
 
     findings = check_records.Findings()
     status = check_records.check_append_only_base_ref(
-        outside, ["smoke-utmi_stub"], "main", findings, repo_root=repo
+        outside, ["smoke-utmi_stub"], "main", findings, reads=check_records.FileReads(), repo_root=repo
     )
     assert "not run" in status
     assert any("--no-git" in message for _, message in findings.items), findings.items
@@ -593,9 +634,9 @@ def test_a_flow_dir_outside_the_repo_is_a_finding_not_a_silent_pass(tmp_path: Pa
 #
 # Both layers of the append-only rule read the working tree's `MANIFEST.sha256`:
 # layer 2 compares the merge base's entries against it, layer 1 reports its
-# malformed rows and verifies its entries against the record digests. `main`
-# reads it once per experiment and hands the one parse to both, so a manifest
-# rewritten on disk mid-lint cannot satisfy one layer and betray the other.
+# malformed rows and verifies its entries against the record digests. Both
+# take the parse from the lint's one read of the file, so a manifest rewritten
+# on disk mid-lint cannot satisfy one layer and betray the other.
 # --------------------------------------------------------------------------
 MANIFEST_REL = "flow/smoke-utmi_stub/records/MANIFEST.sha256"
 REMOVED = (
@@ -635,8 +676,8 @@ def run_git_lint(
     """`main` over a sandbox committed to a git repo, layer 2 against that repo.
 
     `main` leaves `repo_root` at its default -- this repo -- so the forwarder
-    names the sandbox's own. Everything else `main` hands down, the shared
-    manifests included, passes through untouched.
+    names the sandbox's own. Everything else `main` hands down passes through
+    untouched.
     """
     monkeypatch.setattr(
         check_records,
@@ -1402,7 +1443,9 @@ def test_corner_matrix_check_picks_up_new_schema_entry_without_second_registrati
     )
     findings = check_records.Findings()
     corners = json.loads((sandbox / "corners.json").read_text())
-    documents = check_records.load_requests(sandbox, check_records.corner_request_names())
+    documents = check_records.load_requests(
+        sandbox, check_records.corner_request_names(), check_records.FileReads()
+    )
     check_records.check_corner_requests_agree(documents, corners, findings)
     assert any(name in msg for _, msg in findings.items), findings.items
 
@@ -1420,8 +1463,8 @@ def test_corner_matrix_check_covers_real_top_request_in_smoke_only_run(sandbox: 
 def count_request_opens(monkeypatch, flow_dir: Path) -> list[str]:
     """Wrap `Path.open` so a test sees every successful open of a template under `flow_dir`.
 
-    A sandbox's records cite the repository's own templates, which stay the
-    hash loop's to open, so opens of any other directory are not counted.
+    A sandbox's records cite the repository's own templates, which are read
+    where they live, so opens of any other directory are not counted.
     Install it after `serve_flow_documents`, so it wraps that server and the
     opens it answers from memory are counted too.
     """
@@ -2173,13 +2216,16 @@ def test_netlist_hash_drift_fails(synth_sandbox: Path):
     assert "synthesis-only" in checks_in(mutate_synth(synth_sandbox, drift))
 
 
-def standing_synth_findings(synth_sandbox: Path, mutate=None) -> check_records.Findings:
+def standing_synth_findings(
+    synth_sandbox: Path, mutate=None, reads: check_records.FileReads | None = None
+) -> check_records.Findings:
     """Rule 8 run alone on the standing synthesis-only record.
 
     A whole-experiment lint also re-hashes the netlist for every superseded
     record's exempt artifact pin (rule 8e still reads the file it exempts), so
-    a count of hashes within the standing check must invoke rule 8 on that one
-    record. `mutate` edits the record's metadata in memory before the check.
+    a count of reads within the standing check must invoke rule 8 on that one
+    record. `mutate` edits the record's metadata in memory before the check;
+    `reads` is the lint's file reads, a fresh one unless a test supplies it.
     """
     records = sorted((synth_sandbox / "utmi-top" / "records").glob("*.md"))
     superseded = check_records.superseded_record_ids([read_meta(p) for p in records])
@@ -2189,103 +2235,66 @@ def standing_synth_findings(synth_sandbox: Path, mutate=None) -> check_records.F
     if mutate is not None:
         mutate(meta)
     findings = check_records.Findings()
-    check_records.check_synthesis_only(meta, path, findings, superseded)
+    check_records.check_synthesis_only(
+        meta, path, findings, superseded, reads=reads or check_records.FileReads()
+    )
     return findings
-
-
-def hash_netlist_as(
-    monkeypatch: pytest.MonkeyPatch, target: Path, first: str | None = None
-) -> list[Path]:
-    """Wrap the file hasher so a test sees every hash of `target`.
-
-    The first hash of `target` observes `first` when given -- the shape of a
-    netlist replaced between two reads of one lint -- and every other hash is
-    real. Returns the hashes of `target` seen so far.
-    """
-    real = check_records.sha256_file
-    reads: list[Path] = []
-
-    def hash_then_replace(path: Path):
-        if path != target:
-            return real(path)
-        reads.append(path)
-        return first if first is not None and len(reads) == 1 else real(path)
-
-    monkeypatch.setattr(check_records, "sha256_file", hash_then_replace)
-    return reads
 
 
 def standing_netlist(synth_sandbox: Path) -> dict:
     return read_meta(synth_record(synth_sandbox))["stages"]["synthesize"]["netlist"]
 
 
-def test_standing_synthesis_check_hashes_the_netlist_once(
+def test_standing_synthesis_check_reads_the_netlist_once(
     synth_sandbox: Path, monkeypatch: pytest.MonkeyPatch
 ):
     """Rules 8b and 8e each compare their pin against one read of the netlist.
 
     The runner writes `design/netlist/usb_utmi_top.v` into both
-    `stages.synthesize.netlist` and `provenance.artifacts`; hashed twice, a
+    `stages.synthesize.netlist` and `provenance.artifacts`; read twice, a
     file replaced mid-lint could satisfy one pin and fail the other.
     """
-    reads = hash_netlist_as(
-        monkeypatch, check_records.REPO_ROOT / standing_netlist(synth_sandbox)["path"]
-    )
+    target = check_records.REPO_ROOT / standing_netlist(synth_sandbox)["path"]
+    opens = count_opens(monkeypatch, target)
 
     findings = standing_synth_findings(synth_sandbox)
 
     assert findings.items == []
-    assert len(reads) == 1, "the standing synthesis check hashed the netlist more than once"
+    assert opens == [target], "the standing synthesis check read the netlist more than once"
 
 
-def test_netlist_replaced_after_its_first_read_fails_both_pins(
+def test_one_read_of_the_netlist_judges_both_pins(
     synth_sandbox: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    """One observation serves both pins: a replaced netlist fails 8b and 8e alike."""
+    """A shared read is one verdict: the bytes the lint read fail 8b and 8e alike."""
     path = standing_netlist(synth_sandbox)["path"]
-    reads = hash_netlist_as(monkeypatch, check_records.REPO_ROOT / path, "sha256:" + "0" * 64)
+    replaced = b"module other(); endmodule\n"
+    serve_file(monkeypatch, check_records.REPO_ROOT / path, replaced)
 
     messages = findings_msg(standing_synth_findings(synth_sandbox), "synthesis-only")
 
-    assert len(reads) == 1
-    for finding in (
-        f"netlist {path} no longer matches the recorded sha256",
-        f"provenance artifact {path} has changed since this record was written",
-    ):
-        assert any(finding in m for m in messages), (finding, messages)
+    assert len(messages) == 2, messages
+    assert f"netlist {path} no longer matches the recorded sha256" in messages[0]
+    assert f"provenance artifact {path} has changed since this record was written (recorded " in messages[1]
+    assert f", now {sha256_bytes(replaced)}){STALE_TAIL}" in messages[1]
 
 
-def test_netlist_removed_after_its_first_read_is_still_reported_missing(
+def test_a_netlist_that_is_gone_is_reported_by_both_rules(
     synth_sandbox: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ):
-    """Sharing 8b's digest must not hide a netlist that vanished before rule 8e.
-
-    The file is unlinked right after rule 8b hashes it. Rule 8e's pin on the
-    same path must still report the missing artifact, and the content is
-    still hashed only once.
-    """
+    """Sharing one read must not hide a netlist that is not there: rule 8b says
+    it does not exist, and rule 8e's pin on the same path says the artifact is gone."""
     path = standing_netlist(synth_sandbox)["path"]
     # Work on a copy under a throwaway root: the committed netlist must survive.
     root = tmp_path / "root"
     (root / path).parent.mkdir(parents=True)
-    shutil.copy2(check_records.REPO_ROOT / path, root / path)
     monkeypatch.setattr(check_records, "REPO_ROOT", root)
-    target = root / path
-    real = check_records.sha256_file
-    reads: list[Path] = []
-
-    def hash_then_remove(p: Path):
-        digest = real(p)
-        if p == target:
-            reads.append(p)
-            p.unlink()
-        return digest
-
-    monkeypatch.setattr(check_records, "sha256_file", hash_then_remove)
+    opens = count_opens(monkeypatch, root / path)
 
     messages = findings_msg(standing_synth_findings(synth_sandbox), "synthesis-only")
 
-    assert len(reads) == 1
+    assert opens == []
+    assert any(f"netlist {path} does not exist" in m for m in messages), messages
     assert any(f"provenance artifact {path} no longer exists" in m for m in messages), messages
 
 
@@ -2697,7 +2706,7 @@ def test_stub_experiment_manifest_is_untouched_by_the_new_experiment():
     records = FLOW_DIR / "smoke-utmi_stub" / "records"
     digests = {p.name: check_records.sha256_file(p) for p in sorted(records.glob("*.md"))}
     findings = check_records.Findings()
-    check_records.check_append_only_manifest(records, digests, findings)
+    check_records.check_append_only_manifest(records, digests, findings, reads=check_records.FileReads())
     assert not findings.items
 
 
@@ -2924,7 +2933,7 @@ def test_analog_lint_takes_its_expected_correspondence_from_the_shared_projectio
 
     monkeypatch.setattr(check_records, "supply_net_correspondence", spy)
     findings = check_records.Findings()
-    check_records.check_analog_layout(meta, path, findings)
+    check_records.check_analog_layout(meta, path, findings, reads=check_records.FileReads())
 
     assert calls == [(frozen, set(meta["stages"]["erc"]["supply_islands"]))]
     assert findings_msg(findings, "analog-layout") == [
@@ -3003,14 +3012,14 @@ def test_analog_undecidable_frozen_erc_envelope_fails_lint(analog_sandbox: Path,
     ]
     orig_load = check_records.load_report
 
-    def fake_load(cited_paths, artifact_name, kept):
+    def fake_load(cited_paths, artifact_name, reads):
         if artifact_name == "erc-supply-report.json":
             return erc_copy
-        return orig_load(cited_paths, artifact_name, kept)
+        return orig_load(cited_paths, artifact_name, reads)
 
     monkeypatch.setattr(check_records, "load_report", fake_load)
     findings = check_records.Findings()
-    check_records.check_analog_layout(meta, path, findings)
+    check_records.check_analog_layout(meta, path, findings, reads=check_records.FileReads())
     assert "analog-layout" in checks_in(findings)
     assert any("did not decide substrate isolation" in msg for _, msg in findings.items), findings.items
 
@@ -3055,7 +3064,7 @@ def test_analog_report_is_read_once_for_provenance_and_verdict(
 
     monkeypatch.setattr(Path, "open", open_then_agree)
     findings = check_records.Findings()
-    check_records.check_analog_layout(meta, path, findings)
+    check_records.check_analog_layout(meta, path, findings, reads=check_records.FileReads())
     messages = findings_msg(findings, "analog-layout")
     assert len(opens) == 1, f"the lint opened {report} {len(opens)} time(s)"
     assert not any("has changed since this record" in msg for msg in messages), messages
@@ -3066,8 +3075,8 @@ def test_analog_report_is_read_once_for_provenance_and_verdict(
 # Rules 4 and 9f -- the PDK pin file is read once per lint (issue #714)
 #
 # Every analog layout record cites `sim/pdk-pins.json`, which rule 4 hashes
-# and rule 9f parses. `main` reads it once, on demand, and hands the snapshot
-# to both rules, so a pin file replaced mid-lint cannot satisfy one check and
+# and rule 9f parses. The lint reads it once, on demand, and both rules take
+# that read, so a pin file replaced mid-lint cannot satisfy one check and
 # betray the other -- and a lint that cites it nowhere never opens it.
 # --------------------------------------------------------------------------
 PIN_REL = "sim/pdk-pins.json"  # the path every analog record cites
@@ -3107,11 +3116,12 @@ def serve_one_file(
 
     Each open's mode is appended, so a test can assert how many there were.
     `None` in `served["now"]` is a file that is gone: opening it raises
-    `FileNotFoundError` and the path does not exist. If provided,
-    `served["after_first_open"]` becomes the file's state after its first open.
-    Changing `served["now"]` between two lints gives each lint its own file.
+    `FileNotFoundError`, as it would if the path were not there. If provided,
+    `served["after_first_open"]` becomes the file's state after its first open
+    -- bytes a one-read lint never asks for. Changing `served["now"]` between
+    two lints gives each lint its own file.
     """
-    real_open, real_exists = Path.open, Path.exists
+    real_open = Path.open
     opens: list[str] = []
 
     def serving_open(self: Path, *args, **kwargs):
@@ -3128,13 +3138,7 @@ def serve_one_file(
             return io.BytesIO(data)
         return io.TextIOWrapper(io.BytesIO(data), encoding="utf-8")
 
-    def serving_exists(self: Path, *args, **kwargs):
-        if self == target:
-            return served["now"] is not None
-        return real_exists(self, *args, **kwargs)
-
     monkeypatch.setattr(Path, "open", serving_open)
-    monkeypatch.setattr(Path, "exists", serving_exists)
     return opens
 
 
@@ -3151,8 +3155,8 @@ def test_pdk_pin_file_is_read_once_per_lint(
 ):
     """One open of `sim/pdk-pins.json` serves rules 4 and 9f for every record.
 
-    The one open serves a pin file whose current commit is nobody's. On a
-    second open the file is gone or serves the committed bytes. A record
+    The one open serves a pin file whose current commit is nobody's, where
+    a later open would find the file gone or the committed bytes. A record
     is flagged only if the freshness digest and the revision verdict both come
     from the first read -- and the superseded records, exempt from freshness,
     still get the date-sensitive revision check.
@@ -3185,7 +3189,7 @@ def test_pdk_pin_file_is_read_once_per_lint(
 def test_each_lint_reads_the_pdk_pin_file_for_itself(
     multi_analog_sandbox: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    """The snapshot lives one lint: the next lint in the same process reads again.
+    """The read lives one lint: the next lint in the same process reads again.
 
     Nothing may survive on the module between `main` calls, or one lint's pin
     document would judge every later one.
@@ -3215,17 +3219,18 @@ def test_digital_only_lint_never_opens_the_pdk_pin_file(sandbox: Path, monkeypat
     assert opens == []
 
 
-@pytest.mark.parametrize("file_appears", [False, True], ids=["absent", "appears"])
 def test_missing_pdk_pin_file_fails_standing_records_only(
-    analog_sandbox: Path, monkeypatch: pytest.MonkeyPatch, file_appears: bool
+    analog_sandbox: Path, monkeypatch: pytest.MonkeyPatch
 ):
     """A gone pin file is still reported -- by rule 4, for standing records.
 
-    Rule 9f has nothing to judge by and stays quiet, as it did before the
-    snapshot; a superseded record keeps its freshness exemption.
+    Rule 9f has nothing to judge by and stays quiet; a superseded record keeps
+    its freshness exemption. A record behind the first must not find the
+    committed file in place of the one the lint saw gone.
     """
-    replacement = check_records.ANALOG_PDK_PINS.read_bytes() if file_appears else None
-    opens = serve_pdk_pins(monkeypatch, {"now": None, "after_first_open": replacement})
+    opens = serve_pdk_pins(
+        monkeypatch, {"now": None, "after_first_open": check_records.ANALOG_PDK_PINS.read_bytes()}
+    )
 
     code, findings = run_lint(analog_sandbox)
 
@@ -3239,7 +3244,7 @@ def test_missing_pdk_pin_file_fails_standing_records_only(
 
 
 def test_changed_pdk_pin_digest_fails_freshness_and_not_the_revision_verdict(
-    analog_sandbox: Path, tmp_path: Path
+    analog_sandbox: Path, monkeypatch: pytest.MonkeyPatch
 ):
     """A shared read is not a shared verdict: rule 4 judges the bytes, 9f the document.
 
@@ -3250,28 +3255,29 @@ def test_changed_pdk_pin_digest_fails_freshness_and_not_the_revision_verdict(
     path = sorted((analog_sandbox / ANALOG_EXPERIMENT / "records").glob("*.md"))[-1]
     meta = read_meta(path)
     real = check_records.ANALOG_PDK_PINS.read_bytes()
-    pin_copy = tmp_path / "pdk-pins.json"
-    pin_copy.write_bytes(json.dumps(json.loads(real), indent=4).encode("utf-8"))
-    pins = check_records.PdkPinSnapshot(pin_copy)
+    reindented = json.dumps(json.loads(real), indent=4).encode("utf-8")
+    serve_file(monkeypatch, check_records.ANALOG_PDK_PINS, reindented)
+    reads = check_records.FileReads()
     recorded = next(e["content_hash"] for e in meta["provenance"]["inputs"] if e["path"] == PIN_REL)
-    assert pins.digest != recorded and pins.document == json.loads(real)
+    assert reads.digest(check_records.ANALOG_PDK_PINS) != recorded
+    assert reads.json(check_records.ANALOG_PDK_PINS) == json.loads(real)
 
     def verdicts(superseded: set[str]) -> list[tuple[str, str]]:
         findings = check_records.Findings()
-        check_records.check_freshness(meta, path, findings, superseded, pins=pins)
-        check_records.check_analog_layout(meta, path, findings, pins=pins)
+        check_records.check_freshness(meta, path, findings, superseded, reads=reads)
+        check_records.check_analog_layout(meta, path, findings, reads=reads)
         return findings.items
 
     assert verdicts(set()) == [(
         "freshness",
         f"{path.name}: provenance input {PIN_REL} has changed since this record was written "
-        f"(recorded {recorded}, now {pins.digest}){STALE_TAIL}",
+        f"(recorded {recorded}, now {sha256_bytes(reindented)}){STALE_TAIL}",
     )]
     assert verdicts({meta["record_id"]}) == []
 
 
 def test_retired_pdk_pin_is_accepted_only_through_its_records_through(
-    analog_sandbox: Path, tmp_path: Path
+    analog_sandbox: Path, monkeypatch: pytest.MonkeyPatch
 ):
     """Rule 9f keeps the pin dates: a retired commit passes through its last day only."""
     path = sorted((analog_sandbox / ANALOG_EXPERIMENT / "records").glob("*.md"))[-1]
@@ -3279,18 +3285,18 @@ def test_retired_pdk_pin_is_accepted_only_through_its_records_through(
     day = date.fromisoformat(meta["record_id"][:8])
     through, after = ((day + timedelta(days=n)).strftime("%Y%m%d") for n in (0, 1))
     retired = "c" * 40
-    pin_copy = tmp_path / "pdk-pins.json"
-    pin_copy.write_bytes(
-        pin_document("0" * 40, [{"open_pdks_commit": retired, "records_through": through}])
+    serve_file(
+        monkeypatch,
+        check_records.ANALOG_PDK_PINS,
+        pin_document("0" * 40, [{"open_pdks_commit": retired, "records_through": through}]),
     )
-    pins = check_records.PdkPinSnapshot(pin_copy)
 
     def revision_findings(commit: str, day_: str) -> list[str]:
         edited = copy.deepcopy(meta)
         edited["record_id"] = day_ + meta["record_id"][8:]
         edited["provenance"]["pdk"]["open_pdks_commit"] = commit
         findings = check_records.Findings()
-        check_records.check_analog_layout(edited, path, findings, pins=pins)
+        check_records.check_analog_layout(edited, path, findings, reads=check_records.FileReads())
         return [m for m in findings_msg(findings, "analog-layout") if "is not a pin" in m]
 
     refused = [
@@ -3304,7 +3310,7 @@ def test_retired_pdk_pin_is_accepted_only_through_its_records_through(
 
 @pytest.mark.parametrize("data", [b"{not json", b"[]", b"null", b'"current"', b"\xff"])
 def test_pdk_pin_file_that_is_not_a_json_object_is_a_finding_not_a_crash(
-    analog_sandbox: Path, tmp_path: Path, data: bytes
+    analog_sandbox: Path, monkeypatch: pytest.MonkeyPatch, data: bytes
 ):
     """The revision check cannot judge by a document that is not an object.
 
@@ -3313,13 +3319,10 @@ def test_pdk_pin_file_that_is_not_a_json_object_is_a_finding_not_a_crash(
     """
     path = sorted((analog_sandbox / ANALOG_EXPERIMENT / "records").glob("*.md"))[-1]
     meta = read_meta(path)
-    pin_copy = tmp_path / "pdk-pins.json"
-    pin_copy.write_bytes(data)
+    serve_file(monkeypatch, check_records.ANALOG_PDK_PINS, data)
 
     findings = check_records.Findings()
-    check_records.check_analog_layout(
-        meta, path, findings, pins=check_records.PdkPinSnapshot(pin_copy)
-    )
+    check_records.check_analog_layout(meta, path, findings, reads=check_records.FileReads())
 
     commit = meta["provenance"]["pdk"]["open_pdks_commit"]
     assert findings_msg(findings, "analog-layout") == [
@@ -3329,24 +3332,22 @@ def test_pdk_pin_file_that_is_not_a_json_object_is_a_finding_not_a_crash(
 
 
 @pytest.mark.parametrize("data", [pin_document("0" * 40), b"\xff"], ids=["json", "invalid-utf8"])
-def test_equivalent_pin_citations_in_digital_records_share_the_snapshot(
+def test_equivalent_pin_citations_in_a_digital_record_share_one_read(
     sandbox: Path, monkeypatch: pytest.MonkeyPatch, data: bytes
 ):
     """Freshness uses the digest for equivalent paths even if decoding fails."""
     path = standing_record(sandbox)
     meta = read_meta(path)
     recorded = sha256_bytes(check_records.ANALOG_PDK_PINS.read_bytes())
-    replacement = check_records.ANALOG_PDK_PINS.read_bytes()
-    opens = serve_pdk_pins(monkeypatch, {"now": data, "after_first_open": replacement})
-    pins = check_records.PdkPinSnapshot()
+    serve_file(monkeypatch, check_records.ANALOG_PDK_PINS, data)
     inputs = meta["provenance"]["inputs"]
     citations = (PIN_REL, "./sim/pdk-pins.json", "sim//pdk-pins.json")
     inputs.extend({"path": rel, "content_hash": recorded} for rel in citations)
     findings = check_records.Findings()
 
-    check_records.check_freshness(meta, path, findings, superseded=set(), pins=pins)
+    check_records.check_freshness(meta, path, findings, superseded=set(), reads=check_records.FileReads())
 
-    assert opens == ["rb"]
+    assert sha256_bytes(data) != recorded
     digest = sha256_bytes(data)
     assert findings_msg(findings, "freshness") == [
         f"{path.name}: provenance input {rel} has changed since this record was written "
@@ -3362,10 +3363,10 @@ def test_equivalent_pin_citations_in_digital_records_share_the_snapshot(
 # The UTMI records cite `flow/corners.json` in `provenance.inputs`; the
 # full-flow and physical ones also cite `flow/drc-deck-coverage.json`. Rule 4
 # hashes each citation; the corner matrix rule and rule 6 judge by the
-# documents `main` parsed at startup. `main` reads each once and hands the
-# read to all three, so a document replaced mid-lint cannot be applied as one
-# version and attested to as another. A citation of the loaded document
-# uses its digest, and a citation of a separate file is hashed live.
+# documents `main` parsed at startup. All three take the lint's one read of
+# each, so a document replaced mid-lint cannot be applied as one version and
+# attested to as another. A citation of the loaded document uses its digest,
+# and a citation of a separate file is read for what it is.
 # --------------------------------------------------------------------------
 FLOW_DOCUMENTS = ("flow/corners.json", "flow/drc-deck-coverage.json")
 
@@ -3538,15 +3539,18 @@ def test_citations_of_the_loaded_flow_document_use_its_first_read(
 def test_flow_document_citation_through_a_non_directory_is_missing(
     sandbox: Path, monkeypatch: pytest.MonkeyPatch, rel: str
 ):
+    """`corners.json/../corners.json` resolves to the loaded document but names no file."""
     monkeypatch.setattr(check_records, "REPO_ROOT", sandbox.parent)
     name = Path(rel).name
-    document = check_records.FlowDocument(sandbox / name)
+    reads = check_records.FileReads()
+    document = reads.digest(sandbox / name)
+    assert document is not None, "fixture: the lint must have the document loaded"
     citation = f"flow/{name}/../{name}"
-    meta = {"provenance": {"inputs": [{"path": citation, "content_hash": document.digest}]}}
+    meta = {"provenance": {"inputs": [{"path": citation, "content_hash": document}]}}
     record = standing_record(sandbox)
     findings = check_records.Findings()
 
-    check_records.check_freshness(meta, record, findings, documents=(document,))
+    check_records.check_freshness(meta, record, findings, reads=reads)
 
     assert findings.items == [
         ("freshness", f"{record.name}: provenance input {citation} no longer exists -- "
@@ -3601,9 +3605,8 @@ def test_an_alternate_flow_dir_never_vouches_for_a_citation_of_the_repo_document
 # `provenance.inputs`. Rule 7 and the corner pass decode every template at
 # startup, and rule 4 used to open and hash it again for each standing record
 # citing it, so a template replaced in between was validated as one file and
-# attested as another. `load_requests` now digests the bytes it decodes, and
-# rule 4 compares a citation of that file against them, by the file-identity
-# rule the corner matrix and DRC coverage already use.
+# attested as another. Rule 7 and rule 4 now take the lint's one read of each
+# template, as the corner matrix and DRC coverage rules do of theirs.
 # --------------------------------------------------------------------------
 REQUEST_TEMPLATES = tuple(sorted(p.name for p in FLOW_DIR.glob("request-*.json")))
 # One template the corner pass also judges, and one it does not.
@@ -3631,11 +3634,11 @@ def test_request_templates_are_read_once_per_lint(monkeypatch: pytest.MonkeyPatc
     """One open of each request serves rules 4 and 7 and the corner pass for every record.
 
     The one open serves the committed JSON with a newline appended: the same
-    document, so the schema and PDK checks stay quiet. From the second open
-    on the committed bytes are back, so a rule 4 that hashed for itself
-    would find every pin intact: a standing record goes stale only because
-    the lint compares its citation against the bytes it decoded. Each
-    template has its own digest, so one lint judges all of them.
+    document, so the schema and PDK checks stay quiet, and from a second open
+    on the committed bytes would be back, with every pin intact. A standing
+    record goes stale only because the lint compares its citation against the
+    bytes it decoded. Each template has its own digest, so one lint judges all
+    of them.
     """
     documents = [FLOW_DIR / name for name in REQUEST_TEMPLATES]
     committed = {document: document.read_bytes() for document in documents}
@@ -3788,31 +3791,64 @@ def test_request_citations_use_the_first_read_through_symlinks(
     assert sorted(findings.items) == sorted(expected)
 
 
-def test_a_loaded_request_vouches_for_every_spelling_that_names_its_file(
+def test_a_loaded_request_answers_every_citation_that_names_its_file(
     sandbox: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    """A citation gets the loaded request's digest only when it resolves to that file.
+    """Rule 4 answers a citation from the loaded request's bytes only when it names that file.
 
     The plain path, a redundant `..` and a leading `.` all name the sandbox's
-    template. Another flow document, a same-named file somewhere else, a path
-    that does not resolve and a non-string are the hash loop's to judge.
+    template, which the lint loaded with a newline appended: each goes stale
+    against those bytes, once read. Another flow document, a same-named file
+    somewhere else and a path that does not resolve are read or looked for on
+    their own, and a non-string is nobody's to hash.
     """
     monkeypatch.setattr(check_records, "REPO_ROOT", sandbox.parent)
     name = "request-sta-utmi_stub.json"
     (sandbox / "tests").mkdir()
-    documents = check_records.load_requests(sandbox.resolve(), [name])
-    snapshot = check_records.RequestSnapshot(documents)
+    document = sandbox / name
+    committed = document.read_bytes()
+    document.write_bytes(committed + b"\n")
+    elsewhere = sandbox.parent / "layout" / name
+    elsewhere.parent.mkdir()
+    another_file = b"{}\n"
+    elsewhere.write_bytes(another_file)
+    opens = count_opens(monkeypatch, document, elsewhere)
+    reads = check_records.FileReads()
+    documents = check_records.load_requests(sandbox.resolve(), [name], reads)
     vouched = [f"flow/{name}", f"flow/tests/../{name}", f"./flow/{name}"]
-    left_alone = ["flow/corners.json", f"layout/{name}", f"flow/missing/{name}", 7]
-    entries = [
-        {"path": rel, "content_hash": "sha256:" + "0" * 64} for rel in [*vouched, *left_alone]
+    entries = [{"path": rel, "content_hash": sha256_bytes(committed)} for rel in vouched] + [
+        {"path": "flow/corners.json", "content_hash": sha256_bytes((sandbox / "corners.json").read_bytes())},
+        {"path": f"layout/{name}", "content_hash": "sha256:" + "0" * 64},
+        {"path": f"flow/missing/{name}", "content_hash": "sha256:" + "0" * 64},
+        {"path": 7, "content_hash": "sha256:" + "0" * 64},
     ]
+    meta = {"provenance": {"inputs": entries}}
+    record = sandbox / "record.md"
+    findings = check_records.Findings()
 
-    observed = check_records.observed_citation_digests(
-        (snapshot,), check_records.cited_paths(entries)
-    )
+    check_records.check_freshness(meta, record, findings, reads=reads)
 
-    assert observed == dict.fromkeys(vouched, documents[name].digest)
+    assert findings.items == [
+        *[
+            (
+                "freshness",
+                f"{record.name}: provenance input {rel} has changed since this record was written "
+                f"(recorded {sha256_bytes(committed)}, now {documents[name].digest}){STALE_TAIL}",
+            )
+            for rel in vouched
+        ],
+        (
+            "freshness",
+            f"{record.name}: provenance input layout/{name} has changed since this record was written "
+            f"(recorded {'sha256:' + '0' * 64}, now {sha256_bytes(another_file)}){STALE_TAIL}",
+        ),
+        (
+            "freshness",
+            f"{record.name}: provenance input flow/missing/{name} no longer exists -- "
+            "the record cites a file that is gone",
+        ),
+    ], findings.items
+    assert sorted(opens) == [document, elsewhere]
 
 
 def test_a_missing_active_request_is_reported_by_both_rules(
@@ -3850,9 +3886,9 @@ def test_a_malformed_active_request_stales_its_citations_by_the_bytes_rejected(
     """Rule 7 rejects some bytes; rule 4 hashes those same bytes.
 
     The template's first open serves bytes that are not JSON and later opens
-    the committed ones. Rule 7 reports the parse error, and every standing
-    citation goes stale against the digest of the rejected bytes -- where a
-    second read would have found them clean against the committed file.
+    would serve the committed ones. Rule 7 reports the parse error, and every
+    standing citation goes stale against the digest of the rejected bytes --
+    where a second read would have found them clean against the committed file.
     """
     name = "request-sta-utmi_stub.json"
     rel = f"flow/{name}"
@@ -3928,18 +3964,198 @@ def test_unusable_request_symlink_fails_the_cli(sandbox: Path, link_target: str)
 
 
 # --------------------------------------------------------------------------
-# Rule 4 -- a provenance citation is resolved once per record (issue #790)
+# The one-read rule -- `FileReads` (issue #947)
 #
-# The corner matrix, the DRC deck coverage and the request templates are each
-# read once per lint (issues #761 and #781), and rule 4 answers a record's
-# citation from those reads. Each snapshot used to collect the record's
-# citations and resolve, for itself, every one that was not its own file: an
-# input none of them read cost one lookup per snapshot and was still vouched
-# for by none. `check_freshness` now collects the citations once and
-# `observed_citation_digests` makes one pass: of the snapshots whose file the
-# citation names, the one applied last gives its digest, and a path is
-# resolved at most once for all of them. The pass lives one record.
+# Every file the lint reads goes through one `FileReads` per invocation. The
+# first ask for a path settles it for the whole run -- its bytes, its digest,
+# its JSON, or that it named no file -- and every spelling of the file shares
+# that read. It gives up #790's per-record re-check: a path repointed or a
+# file changed while the lint runs is judged as the first read saw it, and
+# the next lint is what sees the change. These tests state the rule on one
+# file; `test_no_file_is_read_twice_in_one_lint` shows the lint keeps it
+# across the committed tree.
 # --------------------------------------------------------------------------
+def spellings_of_one_file(tmp_path: Path) -> dict[str, Path]:
+    """`<tmp_path>/document.json` under three spellings: its own, through a real `..`, through a symlink."""
+    (tmp_path / "tests").mkdir()
+    document = tmp_path / "document.json"
+    document.write_bytes(b'{"read": "on disk"}\n')
+    (tmp_path / "alias.json").symlink_to(document.name)
+    return {
+        "load-path": document,
+        "parent-component": tmp_path / "tests" / ".." / "document.json",
+        "symlink": tmp_path / "alias.json",
+    }
+
+
+SPELLINGS = ("load-path", "parent-component", "symlink")
+
+
+@pytest.mark.parametrize("first", SPELLINGS)
+@pytest.mark.parametrize("then", ["load-path", "parent-component", "symlink"])
+def test_every_spelling_of_a_file_shares_its_first_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, first: str, then: str
+):
+    """Whichever spelling asks first reads the file once; every other gets that read."""
+    paths = spellings_of_one_file(tmp_path)
+    document = paths["load-path"]
+    opens = count_opens(monkeypatch, *paths.values())
+    reads = check_records.FileReads()
+
+    digest = reads.digest(paths[first])
+    document.write_bytes(b'{"read": "edited"}\n')
+
+    assert digest == sha256_bytes(b'{"read": "on disk"}\n')
+    assert reads.digest(paths[then]) == digest
+    assert reads.json(paths[then]) == {"read": "on disk"}
+    assert len(opens) == 1, f"the lint opened the file {len(opens)} time(s)"
+
+
+def test_a_spelling_that_names_no_file_is_missing_even_when_it_resolves_to_a_read_file(
+    tmp_path: Path,
+):
+    """`document.json/../document.json` collapses to the document, but cannot be opened."""
+    document = spellings_of_one_file(tmp_path)["load-path"]
+    through = tmp_path / "document.json" / ".." / "document.json"
+    assert through.resolve() == document.resolve()
+    reads = check_records.FileReads()
+    assert reads.digest(document) is not None
+
+    assert reads.digest(through) is None
+    assert reads.text(through) is None
+    with pytest.raises(NotADirectoryError):
+        reads.json(through)
+    assert reads.digest(document) == sha256_bytes(document.read_bytes())
+
+
+def test_a_file_changed_after_its_first_read_is_judged_by_that_read(tmp_path: Path):
+    """The first read decides for the whole run: an edit in between is not seen."""
+    document = spellings_of_one_file(tmp_path)["load-path"]
+    reads = check_records.FileReads()
+    before = reads.digest(document)
+
+    document.write_bytes(b'{"read": "edited"}\n')
+
+    assert before == sha256_bytes(b'{"read": "on disk"}\n')
+    assert reads.digest(document) == before
+    assert reads.json(document) == {"read": "on disk"}
+    assert check_records.FileReads().digest(document) == sha256_bytes(
+        b'{"read": "edited"}\n'
+    ), "the next lint reads the file again"
+
+
+def test_a_gone_file_is_looked_for_once_and_stays_gone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A missing file is one observation per run: no check asks again, and the next run asks."""
+    document = spellings_of_one_file(tmp_path)["load-path"]
+    opens = serve_file(monkeypatch, document, None)  # there to `stat`, gone to every open
+    never_there = tmp_path / "never-there.json"
+    reads = check_records.FileReads()
+
+    for target in (never_there, document):
+        assert reads.digest(target) is None
+        assert reads.text(target) is None
+        with pytest.raises(FileNotFoundError):
+            reads.json(target)
+        with pytest.raises(FileNotFoundError):
+            reads.json(target)
+    assert opens == ["rb"], f"the lint attempted the file {len(opens)} time(s)"
+
+    check_records.FileReads().digest(never_there)
+    assert opens == ["rb"], "a path that names nothing is not opened"
+    check_records.FileReads().digest(document)
+    assert opens == ["rb", "rb"], "a new run looks for the file again"
+
+
+@pytest.mark.parametrize("unusable", ["non-directory-component", "symlink-loop"])
+def test_an_unusable_path_keeps_its_own_error(tmp_path: Path, unusable: str):
+    """Rule 7 tells a missing request from one it cannot read by the error the OS gave."""
+    path = tmp_path / "request.json"
+    if unusable == "non-directory-component":
+        (tmp_path / "sta.json").write_text("{}\n", encoding="utf-8")
+        path.symlink_to("sta.json/")
+        expected = NotADirectoryError
+    else:
+        path.symlink_to(path.name)
+        expected = OSError
+    reads = check_records.FileReads()
+
+    assert reads.digest(path) is None
+    with pytest.raises(expected) as refused:
+        reads.json(path)
+
+    assert not isinstance(refused.value, FileNotFoundError)
+    if unusable == "symlink-loop":
+        assert refused.value.errno == errno.ELOOP
+    with pytest.raises(FileNotFoundError):
+        check_records.FileReads().json(tmp_path / "missing.json")
+
+
+def test_a_citation_repointed_mid_lint_is_judged_by_the_first_read(
+    sandbox: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A read lives one lint (issue #947, giving up #790): the next lint sees the new file.
+
+    The first record cites a link to the corner matrix and answers to that
+    read's digest. The link is then pointed at the deck coverage, whose intact
+    hash the second record cites: within the lint the citation is still held
+    to the matrix; a new lint hashes the file it now names and passes.
+    """
+    monkeypatch.setattr(check_records, "REPO_ROOT", sandbox.parent)
+    (sandbox / "link.json").symlink_to("corners.json")
+    citation = "flow/link.json"
+    reads = check_records.FileReads()
+    corners = reads.digest(sandbox / "corners.json")
+    coverage = sha256_bytes((sandbox / "drc-deck-coverage.json").read_bytes())
+    assert corners != coverage
+
+    def freshness(content_hash: str, reads: check_records.FileReads) -> list[tuple[str, str]]:
+        meta = {"provenance": {"inputs": [{"path": citation, "content_hash": content_hash}]}}
+        findings = check_records.Findings()
+        check_records.check_freshness(meta, sandbox / "record.md", findings, reads=reads)
+        return findings.items
+
+    recorded = "sha256:" + "0" * 64
+    assert freshness(recorded, reads) == [(
+        "freshness",
+        f"record.md: provenance input {citation} has changed since this record was written "
+        f"(recorded {recorded}, now {corners}){STALE_TAIL}",
+    )]
+
+    (sandbox / "link.json").unlink()
+    (sandbox / "link.json").symlink_to("drc-deck-coverage.json")
+
+    assert freshness(coverage, reads) == [(
+        "freshness",
+        f"record.md: provenance input {citation} has changed since this record was written "
+        f"(recorded {coverage}, now {corners}){STALE_TAIL}",
+    )]
+    assert freshness(coverage, check_records.FileReads()) == []
+
+
+def test_a_file_unlinked_after_its_first_read_is_still_judged_by_that_read(
+    sandbox: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A loaded document answers its citations by the read, even once it is gone from disk."""
+    monkeypatch.setattr(check_records, "REPO_ROOT", sandbox.parent)
+    citation = "flow/corners.json"
+    reads = check_records.FileReads()
+    corners = reads.digest(sandbox / "corners.json")
+    (sandbox / "corners.json").unlink()
+    recorded = "sha256:" + "0" * 64
+    meta = {"provenance": {"inputs": [{"path": citation, "content_hash": recorded}]}}
+    findings = check_records.Findings()
+
+    check_records.check_freshness(meta, sandbox / "record.md", findings, reads=reads)
+
+    assert findings.items == [(
+        "freshness",
+        f"record.md: provenance input {citation} has changed since this record was written "
+        f"(recorded {recorded}, now {corners}){STALE_TAIL}",
+    )]
+
+
 def count_resolutions(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
     """Every `Path.resolve` call from here on, in order."""
     real_resolve = Path.resolve
@@ -3953,287 +4169,71 @@ def count_resolutions(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
     return resolved
 
 
-def snapshots_of_one_file(
-    sandbox: Path, monkeypatch: pytest.MonkeyPatch
-) -> tuple[check_records.FlowDocument, check_records.FlowDocument, check_records.RequestSnapshot]:
-    """The matrix, the coverage and one request, each read from one file to its own bytes.
-
-    Each of the three is a link to `flow/real.json`, and every open of that
-    file serves different bytes, so the snapshots share a target and no two
-    of their digests agree.
-    """
-    flow = sandbox.resolve()
-    real = flow / "real.json"
-    real.write_text("{}\n", encoding="utf-8")
-    served = {real: b'{"read": 1}\n'}
-    serve_flow_documents(monkeypatch, served)
-    snapshots = []
-    for name in ("corners.json", "drc-deck-coverage.json", "request-sta-utmi_stub.json"):
-        (sandbox / name).unlink()
-        (sandbox / name).symlink_to(real.name)
-        if name.startswith("request-"):
-            documents = check_records.load_requests(flow, [name])
-            snapshots.append(check_records.RequestSnapshot(documents))
-        else:
-            snapshots.append(check_records.FlowDocument(flow / name))
-        served[real] = b'{"read": %d}\n' % (len(snapshots) + 1)
-    return tuple(snapshots)
-
-
-def test_a_citation_is_resolved_once_for_every_snapshot(
-    sandbox: Path, monkeypatch: pytest.MonkeyPatch
-):
-    """One lookup per cited path decides for the matrix, the coverage and the requests alike.
-
-    The record cites each snapshot's own file by its load path, a file none of
-    them read, and a path that does not resolve. The request is asked first,
-    so its own load path is never resolved; each document's own, the file and
-    the unresolvable path are resolved exactly once, where the three snapshots
-    together took two lookups for each document's own path and three for each
-    of the others. The unmatched file is hashed live and the unresolvable one
-    reported gone, as before.
-    """
-    repo_root = sandbox.resolve().parent
-    monkeypatch.setattr(check_records, "REPO_ROOT", repo_root)
-    corners = check_records.FlowDocument(sandbox / "corners.json")
-    coverage = check_records.FlowDocument(sandbox / "drc-deck-coverage.json")
-    name = "request-sta-utmi_stub.json"
-    documents = check_records.load_requests(sandbox.resolve(), [name])
-    requests = check_records.RequestSnapshot(documents)
-    plain = repo_root / "plain.txt"
-    plain.write_text("an input no snapshot read\n", encoding="utf-8")
-    meta = {
-        "provenance": {
-            "inputs": [
-                {"path": "flow/corners.json", "content_hash": corners.digest},
-                {"path": "flow/drc-deck-coverage.json", "content_hash": coverage.digest},
-                {"path": f"flow/{name}", "content_hash": documents[name].digest},
-                {"path": "plain.txt", "content_hash": sha256_bytes(plain.read_bytes())},
-                {"path": "flow/missing/deep.json", "content_hash": "sha256:" + "0" * 64},
-            ]
-        }
-    }
-    record = sandbox / "record.md"
+def test_the_lint_resolves_no_path_twice_in_one_run(monkeypatch: pytest.MonkeyPatch):
+    """Across the committed tree, the lint asks the filesystem to resolve a path at most once."""
     resolved = count_resolutions(monkeypatch)
-
-    findings = check_records.Findings()
-    check_records.check_freshness(
-        meta, record, findings, documents=(corners, coverage), requests=requests
-    )
-
-    assert sorted(resolved) == sorted(
-        repo_root / rel
-        for rel in (
-            "flow/corners.json",
-            "flow/drc-deck-coverage.json",
-            "plain.txt",
-            "flow/missing/deep.json",
-        )
-    )
-    assert findings.items == [
-        (
-            "freshness",
-            f"{record.name}: provenance input flow/missing/deep.json no longer exists -- "
-            "the record cites a file that is gone",
-        )
-    ]
-
-
-def test_each_record_resolves_its_citations_for_itself(
-    sandbox: Path, monkeypatch: pytest.MonkeyPatch
-):
-    """A resolution lives one record: the next one sees a path repointed since.
-
-    The first record cites a link to the corner matrix and answers to that
-    read's digest. The link is then pointed at another file, whose intact
-    hash the second record cites: it is hashed live and passes, where a
-    resolution kept from the first record would hold it to the matrix.
-    """
-    monkeypatch.setattr(check_records, "REPO_ROOT", sandbox.parent)
-    corners = check_records.FlowDocument(sandbox / "corners.json")
-    coverage = (sandbox / "drc-deck-coverage.json").read_bytes()
-    link = sandbox / "link.json"
-    link.symlink_to("corners.json")
-    citation = "flow/link.json"
-
-    def freshness(content_hash: str) -> list[tuple[str, str]]:
-        meta = {"provenance": {"inputs": [{"path": citation, "content_hash": content_hash}]}}
-        findings = check_records.Findings()
-        check_records.check_freshness(meta, sandbox / "record.md", findings, documents=(corners,))
-        return findings.items
-
-    recorded = "sha256:" + "0" * 64
-    assert freshness(recorded) == [(
-        "freshness",
-        f"record.md: provenance input {citation} has changed since this record was written "
-        f"(recorded {recorded}, now {corners.digest}){STALE_TAIL}",
-    )]
-
-    link.unlink()
-    link.symlink_to("drc-deck-coverage.json")
-
-    assert freshness(sha256_bytes(coverage)) == []
-
-
-@pytest.mark.parametrize(
-    ("citation", "lookups"),
-    [("flow/corners.json", 4), ("flow/tests/../corners.json", 6), ("flow/real.json", 0)],
-    ids=["load-path", "alias", "target"],
-)
-def test_the_last_read_of_a_file_answers_every_citation_of_it(
-    sandbox: Path, monkeypatch: pytest.MonkeyPatch, citation: str, lookups: int
-):
-    """Where snapshots share a file, the last one applied answers, however it is named.
-
-    The matrix is loaded through a link, so its own load path names the
-    request's file as well: a request outranks both documents, and a later
-    document an earlier one, by the order of `documents` alone, whether the
-    citation is that load path, another alias or the target itself. Each of
-    the six records looks the path up once, except where the first snapshot
-    asked claims it outright -- the matrix's own load path with nothing
-    before it -- and the target is never looked up at all.
-    """
-    repo_root = sandbox.resolve().parent
-    monkeypatch.setattr(check_records, "REPO_ROOT", repo_root)
-    (sandbox / "tests").mkdir()
-    corners, coverage, requests = snapshots_of_one_file(sandbox, monkeypatch)
-    latest = requests.digests_by_target[corners.target]
-    assert coverage.target == corners.target
-    assert len({corners.digest, coverage.digest, latest}) == 3
-    record = sandbox / "record.md"
-    resolved = count_resolutions(monkeypatch)
-    order = (
-        ((corners,), None, corners.digest),
-        ((corners, coverage), None, coverage.digest),
-        ((coverage, corners), None, corners.digest),
-        ((corners,), requests, latest),
-        ((corners, coverage), requests, latest),
-        ((coverage, corners), requests, latest),
-    )
-
-    for documents, snapshot, winner in order:
-        loser = next(d for d in (corners.digest, coverage.digest, latest) if d != winner)
-        meta = {"provenance": {"inputs": [{"path": citation, "content_hash": loser}]}}
-        findings = check_records.Findings()
-
-        check_records.check_freshness(
-            meta, record, findings, documents=documents, requests=snapshot
-        )
-
-        assert findings.items == [(
-            "freshness",
-            f"{record.name}: provenance input {citation} has changed since this record was "
-            f"written (recorded {loser}, now {winner}){STALE_TAIL}",
-        )], (documents, snapshot)
-
-    assert resolved == [repo_root / citation] * lookups
-
-
-def test_an_unusable_spelling_vouches_for_no_snapshot(
-    sandbox: Path, monkeypatch: pytest.MonkeyPatch
-):
-    """A spelling through a non-directory is no snapshot's citation, resolved once for all.
-
-    `flow/corners.json/../corners.json` resolves to the file every snapshot
-    read, but only by collapsing `..` over a file, and the spelling itself
-    does not exist. No snapshot's digest stands behind it, and the hash loop
-    reports the input gone.
-    """
-    repo_root = sandbox.resolve().parent
-    monkeypatch.setattr(check_records, "REPO_ROOT", repo_root)
-    snapshots = snapshots_of_one_file(sandbox, monkeypatch)
-    citation = "flow/corners.json/../corners.json"
-    record = sandbox / "record.md"
-    resolved = count_resolutions(monkeypatch)
-
-    observed = check_records.observed_citation_digests(snapshots, [citation])
-    assert observed == {}
-    assert resolved == [repo_root / citation]
-    meta = {"provenance": {"inputs": [{"path": citation, "content_hash": snapshots[0].digest}]}}
-    findings = check_records.Findings()
-    check_records.check_freshness(
-        meta, record, findings, documents=snapshots[:2], requests=snapshots[2]
-    )
-
-    assert resolved == [repo_root / citation] * 2
-    assert findings.items == [
-        (
-            "freshness",
-            f"{record.name}: provenance input {citation} no longer exists -- "
-            "the record cites a file that is gone",
-        )
-    ]
-
-
-def test_a_failed_resolution_leaves_a_later_snapshot_its_own_citation(
-    sandbox: Path, monkeypatch: pytest.MonkeyPatch
-):
-    """A snapshot's own load path needs no resolution, so one that no longer resolves still answers.
-
-    The matrix is unlinked after the lint read it. Its citation cannot be
-    resolved, so no snapshot matches through that, and the document `main`
-    read is still the snapshot that answers: by that read's digest, not by a
-    missing-file finding, as when each snapshot looked on its own.
-    """
-    repo_root = sandbox.resolve().parent
-    monkeypatch.setattr(check_records, "REPO_ROOT", repo_root)
-    corners = check_records.FlowDocument(sandbox / "corners.json")
-    coverage = check_records.FlowDocument(sandbox / "drc-deck-coverage.json")
-    name = "request-sta-utmi_stub.json"
-    requests = check_records.RequestSnapshot(check_records.load_requests(sandbox.resolve(), [name]))
-    (sandbox / "corners.json").unlink()
-    citation = "flow/corners.json"
-    recorded = "sha256:" + "0" * 64
-    meta = {"provenance": {"inputs": [{"path": citation, "content_hash": recorded}]}}
-    record = sandbox / "record.md"
-    resolved = count_resolutions(monkeypatch)
-
-    findings = check_records.Findings()
-    check_records.check_freshness(
-        meta, record, findings, documents=(corners, coverage), requests=requests
-    )
-
-    assert resolved == [repo_root / citation]
-    assert findings.items == [(
-        "freshness",
-        f"{record.name}: provenance input {citation} has changed since this record was written "
-        f"(recorded {recorded}, now {corners.digest}){STALE_TAIL}",
-    )]
-
-
-def test_rule_4_resolves_no_cited_path_twice_in_a_record(monkeypatch: pytest.MonkeyPatch):
-    """Across the committed tree, a record asks the filesystem about a path at most once."""
-    resolved = count_resolutions(monkeypatch)
-    per_record: dict[Path, list[Path]] = {}
-    real_freshness = check_records.check_freshness
-
-    def counting_freshness(meta: dict, path: Path, *args, **kwargs):
-        before = len(resolved)
-        try:
-            return real_freshness(meta, path, *args, **kwargs)
-        finally:
-            per_record.setdefault(path, []).extend(resolved[before:])
-
-    monkeypatch.setattr(check_records, "check_freshness", counting_freshness)
 
     assert run_lint(FLOW_DIR)[0] == 0
 
-    repeated = {path: paths for path, paths in per_record.items() if len(set(paths)) != len(paths)}
-    assert sum(map(len, per_record.values())) > 0
-    assert repeated == {}
+    assert len(resolved) > 1000
+    assert len(set(resolved)) == len(resolved)
+
+
+@pytest.fixture
+def opens_under_repo(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Every file the process reads under the repository root from here on."""
+    opened: list[str] = []
+    real_open = Path.open
+
+    def recording_open(self: Path, *args, **kwargs):
+        mode = args[0] if args else kwargs.get("mode", "r")
+        if self.is_relative_to(REPO_ROOT) and not any(flag in mode for flag in "wax+"):
+            opened.append(str(self))
+        return real_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", recording_open)
+    return opened
+
+
+def test_no_file_is_read_twice_in_one_lint(opens_under_repo: list[str]):
+    """One lint opens every file under the repo at most once (issue #947).
+
+    Records, manifests, flow documents, request templates, the PDK pin file,
+    every RTL source, netlist, layout file, report and deck: whichever rule
+    asks first reads it, and every later rule -- and every later record --
+    judges those bytes. This is the one-read rule the shared files each had a
+    class of their own for, held for every file.
+    """
+    assert run_lint(FLOW_DIR)[0] == 0
+
+    reads = opens_under_repo
+    assert len(reads) > 1000
+    repeated = {path: n for path, n in Counter(reads).items() if n > 1}
+    assert repeated == {}, f"files opened more than once: {repeated}"
+
+
+def test_each_lint_reads_the_tree_again(opens_under_repo: list[str]):
+    """The reads live one lint: the next lint in the same process opens the files again."""
+    assert run_lint(FLOW_DIR)[0] == 0
+    first = len(opens_under_repo)
+
+    assert run_lint(FLOW_DIR)[0] == 0
+
+    assert first > 1000
+    assert len(opens_under_repo) == 2 * first
 
 
 # --------------------------------------------------------------------------
-# The RTL source inventory is listed once per lint (issue #771)
+# The RTL source listing is taken once per lint (issue #771)
 #
 # Three digital record checks judge a record's `design.sources` against the
 # `rtl/usb_*.v` files in the tree: rule 8d requires every one of them to be
 # named and hashed, and rule 10a and the post-layout identity check require
-# exactly those, in order. `main` lists the directory once, on demand, and
-# hands the one inventory to all three, so every digital record is judged by
-# the same tree -- a source that appears or vanishes while the lint runs
-# cannot be required of one record and waived for the next -- and a lint that
-# judges no digital record never scans the directory.
+# exactly those, in order. The lint's `FileReads` lists the directory once, on
+# demand, and all three checks take that listing, so every digital record is
+# judged by the same tree -- a source that appears or vanishes while the lint
+# runs cannot be required of one record and waived for the next -- and a lint
+# that judges no digital record never scans the directory.
 # --------------------------------------------------------------------------
 RTL_DIR = check_records.REPO_ROOT / "rtl"
 RTL_GLOB = "usb_*.v"
@@ -4274,7 +4274,8 @@ def serve_rtl_sources(
     Each glob is appended to the returned list in order, so a test can assert
     how many there were. `served["now"]` is looked up on every glob, so a test
     may change it between two lints and give each its own tree. If provided,
-    `served["after_first_glob"]` becomes the listing from its second glob on.
+    `served["after_first_glob"]` becomes the listing from its second glob on
+    -- a listing a one-pass lint never asks for.
     """
     real_glob = Path.glob
     globs: list[str] = []
@@ -4325,12 +4326,12 @@ def test_rtl_sources_are_listed_once_per_lint(
 def test_each_lint_lists_the_rtl_sources_for_itself(
     postlayout_sandbox: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    """The inventory lives one lint: the next lint in the same process lists again.
+    """The listing lives one lint: the next lint in the same process lists again.
 
     A source appears in the tree between two lints. The first saw the committed
     tree and was clean; the second must judge every digital record by the tree
     as it lists it now, whichever check asks first. Nothing may survive on the
-    module between `main` calls, or one lint's inventory would go on judging
+    module between `main` calls, or one lint's listing would go on judging
     every later one.
     """
     committed, grown = committed_rtl_sources(), tree_with_an_added_source()
@@ -4365,24 +4366,26 @@ def test_lint_without_a_digital_record_never_lists_the_rtl_sources(
 def call_digital_check(kind: str, record: Path, findings: check_records.Findings) -> None:
     """Run the check that owns `kind` on `record`, as the suite calls it directly."""
     meta = read_meta(record)
+    reads = check_records.FileReads()
     if kind == "synthesis-only":
-        check_records.check_synthesis_only(meta, record, findings, superseded=set())
+        check_records.check_synthesis_only(meta, record, findings, superseded=set(), reads=reads)
     elif kind == "physical":
-        check_records.check_physical(meta, record, findings)
+        check_records.check_physical(meta, record, findings, reads=reads)
     else:
         by_filename = {p.name: read_meta(p) for p in record.parent.glob("*.md")}
-        check_records.check_postlayout(meta, record, findings, by_filename=by_filename)
+        check_records.check_postlayout(
+            meta, record, findings, by_filename=by_filename, reads=reads
+        )
 
 
 @pytest.mark.parametrize("kind", [kind for kind, _ in DIGITAL_RECORDS])
 def test_a_digital_check_called_on_its_own_lists_the_rtl_sources_for_itself(
     postlayout_sandbox: Path, monkeypatch: pytest.MonkeyPatch, kind: str
 ):
-    """A check called directly, without an inventory, still judges by the tree.
+    """A check called directly, with file reads of its own, still judges by the tree.
 
-    The inventory is optional to each check, as the pin snapshot is to rules 4
-    and 9f: the suite's direct calls keep listing the directory for
-    themselves, once per call.
+    The suite's direct calls give each check a fresh `FileReads`, which lists
+    the directory for itself, once per call.
     """
     records = sorted((postlayout_sandbox / "utmi-top" / "records").glob("*.md"))
     record = [p for p in records if read_meta(p).get("record_kind") == kind][-1]
@@ -4399,76 +4402,17 @@ def test_a_digital_check_called_on_its_own_lists_the_rtl_sources_for_itself(
 
 
 # --------------------------------------------------------------------------
-# Rule 4 -- each RTL source is hashed once per lint (issue #829)
+# Rule 4 -- each cited file is read once per lint, whatever it is (issues #829, #947)
 #
 # The digital records cite every `rtl/usb_*.v` source in `provenance.inputs`.
 # Rule 4 used to open and hash each cited source again for every standing
 # record, so a source edited while the lint ran was judged against one
-# content by the first record citing it and another by the next. The
-# invocation's inventory now reads each cited source once and rule 4 compares
-# every citation against that read, as it does the PDK pin file's, the flow
-# documents' and the request templates' reads.
+# content by the first record citing it and another by the next. A file now
+# has one read per lint, and rule 4 compares every citation against it.
 # --------------------------------------------------------------------------
 HASHED_SOURCE = "rtl/usb_utmi_top.v"
-EDITED_DIGEST = "sha256:" + "0" * 64
-
-
-def count_file_hashes(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
-    """Wrap the file hasher so a test sees every path the lint hashes."""
-    real = check_records.sha256_file
-    hashes: list[Path] = []
-
-    def counting(path: Path):
-        hashes.append(path)
-        return real(path)
-
-    monkeypatch.setattr(check_records, "sha256_file", counting)
-    return hashes
-
-
-def serve_rtl_source_bytes(
-    monkeypatch: pytest.MonkeyPatch, rel: str, served: dict[str, str | None]
-) -> list[str | None]:
-    """Make every read of `rel` see `served["now"]`; return what each read saw.
-
-    A read is the lint asking whether the file is there and finding it gone,
-    or asking and then hashing it; what each read saw is appended to the
-    returned list, so a test can assert how many there were. `None` in
-    `served["now"]` is a file that is gone: the path does not exist, and
-    hashing it fails as the real one would. If provided,
-    `served["after_first"]` is what the file holds from its second read on.
-    Changing `served["now"]` between two lints gives each lint its own file.
-    """
-    target = check_records.REPO_ROOT / rel
-    real_hash, real_exists = check_records.sha256_file, Path.exists
-    observations: list[str | None] = []
-
-    def read() -> str | None:
-        now = served["now"]
-        observations.append(now)
-        if len(observations) == 1 and "after_first" in served:
-            served["now"] = served["after_first"]
-        return now
-
-    def serving_hash(path: Path):
-        if path != target:
-            return real_hash(path)
-        digest = read()
-        if digest is None:
-            raise FileNotFoundError(f"{target} is gone")
-        return digest
-
-    def serving_exists(self: Path, *args, **kwargs):
-        if self != target:
-            return real_exists(self, *args, **kwargs)
-        if served["now"] is None:
-            read()
-            return False
-        return True
-
-    monkeypatch.setattr(check_records, "sha256_file", serving_hash)
-    monkeypatch.setattr(Path, "exists", serving_exists)
-    return observations
+EDITED_SOURCE = b"module usb_edited(); endmodule\n"  # a source as edited on disk
+EDITED_DIGEST = sha256_bytes(EDITED_SOURCE)
 
 
 def records_citing_in(records_dir: Path, rel: str, standing: bool) -> list[Path]:
@@ -4490,65 +4434,53 @@ def committed_source_digest() -> str:
     return sha256_bytes((check_records.REPO_ROOT / HASHED_SOURCE).read_bytes())
 
 
-def test_each_rtl_source_is_hashed_once_per_lint(monkeypatch: pytest.MonkeyPatch):
-    """Rule 4 hashes each `rtl/usb_*.v` source once, however many records cite it.
+def test_each_rtl_source_is_read_once_per_lint(monkeypatch: pytest.MonkeyPatch):
+    """Rule 4 reads each `rtl/usb_*.v` source once, however many records cite it.
 
-    Every standing digital record cites every source, so hashed per citation
-    a source cost one read per such record: on the committed evidence of the
+    Every standing digital record cites every source, so read per citation a
+    source cost one open per such record: on the committed evidence of the
     issue, seven reads of each of the twelve sources, 84 per lint.
     """
-    sources = check_records.RtlSourceInventory().sources
-    citations = [name for source in sources for name in records_citing(FLOW_DIR, source)]
+    sources = [RTL_DIR / Path(rel).name for rel in check_records.FileReads().rtl_sources()]
+    citations = [
+        name
+        for source in sources
+        for name in records_citing(FLOW_DIR, source.relative_to(check_records.REPO_ROOT).as_posix())
+    ]
     assert len(citations) > len(sources), (
         "fixture: the standing records must cite the sources more than once"
     )
-    hashes = count_file_hashes(monkeypatch)
+    opens = count_opens(monkeypatch, *sources)
 
     code, findings = run_lint(FLOW_DIR)
 
     assert code == 0, findings.items
-    wanted = [check_records.REPO_ROOT / source for source in sources]
-    assert sorted(path for path in hashes if path in wanted) == sorted(wanted), hashes
+    assert sorted(opens) == sorted(sources), f"the lint read {len(opens)} time(s)"
 
 
-@pytest.mark.parametrize("state", ["changed", "gone", "removed-after-its-read"])
-def test_one_read_of_an_rtl_source_judges_every_citation(
-    monkeypatch: pytest.MonkeyPatch, state: str
-):
+def test_one_read_of_an_edited_rtl_source_judges_every_citation(monkeypatch: pytest.MonkeyPatch):
     """One read of `rtl/usb_utmi_top.v` serves rule 4 for every record citing it.
 
-    The one read sees the source changed or gone; what any later read would
-    find -- the committed source, or no file at all -- is what the file holds
-    from its second read on. A rule 4 that hashed for itself would find every
-    pin intact, or report a different loss, from the second record on: each
-    is flagged only because its own citation is compared against the first
-    read, and each by its own finding. A superseded record keeps its
-    freshness exemption.
+    The source is edited on disk: each standing record is flagged because its
+    own citation is compared against that one read, and each by its own
+    finding. A superseded record keeps its freshness exemption.
     """
-    served = {
-        "now": None if state == "gone" else EDITED_DIGEST,
-        "after_first": None if state == "removed-after-its-read" else committed_source_digest(),
-    }
     citations = records_citing(FLOW_DIR, HASHED_SOURCE)
     assert len(citations) > 1, "fixture: several standing records must cite the source"
-    first = served["now"]
-    observations = serve_rtl_source_bytes(monkeypatch, HASHED_SOURCE, served)
+    opens = serve_file(monkeypatch, check_records.REPO_ROOT / HASHED_SOURCE, EDITED_SOURCE)
 
     code, findings = run_lint(FLOW_DIR)
 
     assert code == 1
-    assert observations == [first], f"the lint read the source {len(observations)} time(s)"
+    assert opens == ["rb"], f"the lint read the source {len(opens)} time(s)"
     stale = findings_msg(findings, "freshness")
     assert sorted(m.split(":")[0] for m in stale) == sorted(citations), stale
-    for message in stale:
-        if first is None:
-            assert f"provenance input {HASHED_SOURCE} no longer exists -- " in message
-            continue
-        assert (
-            f"provenance input {HASHED_SOURCE} has changed since this record was written (recorded "
-            in message
-        )
-        assert f", now {first}){STALE_TAIL}" in message
+    assert all(
+        f"provenance input {HASHED_SOURCE} has changed since this record was written (recorded "
+        in message
+        and f", now {EDITED_DIGEST}){STALE_TAIL}" in message
+        for message in stale
+    ), stale
     assert len(findings.items) == len(stale), findings.items
 
 
@@ -4585,20 +4517,20 @@ def test_rtl_source_missing_on_first_open_stays_missing_for_all_citations(
 
 
 def test_each_lint_reads_the_rtl_sources_for_itself(monkeypatch: pytest.MonkeyPatch):
-    """The digests live one lint: the next lint in the same process reads again.
+    """The reads live one lint: the next lint in the same process reads again.
 
     A source is edited between two lints. The first read the committed bytes
     and was clean; the second must judge every citation by the source as it
     reads it now. Nothing may survive on the module between `main` calls, or
-    one lint's digests would go on vouching for every later one.
+    one lint's reads would go on vouching for every later one.
     """
     citations = records_citing(FLOW_DIR, HASHED_SOURCE)
-    committed = committed_source_digest()
-    served = {"now": committed}
-    observations = serve_rtl_source_bytes(monkeypatch, HASHED_SOURCE, served)
+    source = check_records.REPO_ROOT / HASHED_SOURCE
+    served = {"now": source.read_bytes()}
+    opens = serve_one_file(monkeypatch, source, served)
 
     assert run_lint(FLOW_DIR)[0] == 0
-    served["now"] = EDITED_DIGEST
+    served["now"] = EDITED_SOURCE
     code, findings = run_lint(FLOW_DIR)
 
     assert code == 1
@@ -4606,7 +4538,7 @@ def test_each_lint_reads_the_rtl_sources_for_itself(monkeypatch: pytest.MonkeyPa
     assert sorted(m.split(":")[0] for m in stale) == sorted(citations)
     assert all(f", now {EDITED_DIGEST}){STALE_TAIL}" in m for m in stale), stale
     assert len(findings.items) == len(stale), findings.items
-    assert observations == [committed, EDITED_DIGEST]
+    assert opens == ["rb", "rb"]
 
 
 def test_a_shared_source_digest_is_not_a_shared_verdict(postlayout_sandbox: Path):
@@ -4647,8 +4579,8 @@ def test_a_superseded_records_citations_neither_read_nor_stock_a_source(
 ):
     """A superseded record returns before any read; the first standing citation reads.
 
-    The same inventory is handed a superseded record's citations and then a
-    standing record's. The first leaves it empty -- a superseded record is
+    The same file reads are handed a superseded record's citations and then a
+    standing record's. The first reads nothing -- a superseded record is
     exempt from freshness, so nothing may be read on its account -- and the
     standing record's citations are each served by one read.
     """
@@ -4657,33 +4589,32 @@ def test_a_superseded_records_citations_neither_read_nor_stock_a_source(
     standing = records_citing_in(records, HASHED_SOURCE, standing=True)
     assert retired and len(standing) > 1, "fixture: both kinds of record must cite the source"
     superseded = check_records.superseded_record_ids([read_meta(p) for p in records.glob("*.md")])
-    inventory = check_records.RtlSourceInventory()
-    hashes = count_file_hashes(monkeypatch)
+    reads = check_records.FileReads()
+    sources = [check_records.REPO_ROOT / rel for rel in reads.rtl_sources()]
+    opens = count_opens(monkeypatch, *sources)
     findings = check_records.Findings()
 
     check_records.check_freshness(
-        read_meta(retired[0]), retired[0], findings, superseded, rtl_sources=inventory
+        read_meta(retired[0]), retired[0], findings, superseded, reads=reads
     )
 
-    assert findings.items == [] and hashes == [], (findings.items, hashes)
+    assert findings.items == [] and opens == [], (findings.items, opens)
 
     check_records.check_freshness(
-        read_meta(standing[0]), standing[0], findings, superseded, rtl_sources=inventory
+        read_meta(standing[0]), standing[0], findings, superseded, reads=reads
     )
 
     assert findings.items == [], findings.items
-    wanted = [check_records.REPO_ROOT / source for source in inventory.sources]
-    assert sorted(path for path in hashes if path in wanted) == sorted(wanted), hashes
+    assert sorted(opens) == sorted(sources), opens
 
 
-def test_rule_4_called_on_its_own_reads_each_cited_source_once_per_call(
+def test_rule_4_called_on_its_own_reads_each_cited_source_once_per_run(
     postlayout_sandbox: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    """The inventory is optional to rule 4, as the pin snapshot is: each call reads for itself.
+    """A record citing one source twice, under two spellings, is served by a single read.
 
-    A record citing one source twice, under two spellings, is served by a
-    single read; a second call, with no inventory handed to it, reads the
-    source again rather than trust the first call's.
+    The same file reads serve a second call without reading again; a new one
+    reads the source again rather than trust the first call's.
     """
     records = postlayout_sandbox / "utmi-top" / "records"
     record = records_citing_in(records, HASHED_SOURCE, standing=True)[0]
@@ -4692,66 +4623,60 @@ def test_rule_4_called_on_its_own_reads_each_cited_source_once_per_call(
     meta["provenance"]["inputs"].append(
         {"path": f"rtl//{Path(HASHED_SOURCE).name}", "content_hash": pin["content_hash"]}
     )
-    hashes = count_file_hashes(monkeypatch)
-    findings = check_records.Findings()
     source = check_records.REPO_ROOT / HASHED_SOURCE
+    opens = count_opens(monkeypatch, source)
+    findings = check_records.Findings()
+    reads = check_records.FileReads()
 
-    check_records.check_freshness(meta, record, findings, superseded=set())
-    first_call = sorted(hashes)
-    check_records.check_freshness(meta, record, findings, superseded=set())
+    check_records.check_freshness(meta, record, findings, superseded=set(), reads=reads)
+    assert opens == [source], opens
+    check_records.check_freshness(meta, record, findings, superseded=set(), reads=reads)
+    assert opens == [source], opens
+    check_records.check_freshness(
+        meta, record, findings, superseded=set(), reads=check_records.FileReads()
+    )
 
     assert findings.items == [], findings.items
-    assert first_call.count(source) == 1, first_call
-    assert sorted(hashes).count(source) == 2, hashes
+    assert opens == [source, source], opens
 
 
-def test_freshness_retains_requested_rtl_source_bytes(monkeypatch: pytest.MonkeyPatch):
+def test_rule_4_reads_each_cited_file_once_whatever_its_shape(monkeypatch: pytest.MonkeyPatch):
+    """Every spelling of a cited file shares one read, and a path naming none is found missing.
+
+    The listing is never asked for any of it: what a citation names is decided
+    by the file it opens onto, not by the `rtl/usb_*.v` shape.
+    """
+    reads = check_records.FileReads()
+    globs = serve_rtl_sources(monkeypatch, {"now": committed_rtl_sources()})
     source = check_records.REPO_ROOT / HASHED_SOURCE
-    data = source.read_bytes()
-    pin = {"path": HASHED_SOURCE, "content_hash": sha256_bytes(data)}
-    meta = {"provenance": {"inputs": [pin, pin]}}
-    hashes = count_file_hashes(monkeypatch)
-    retained: dict[str, bytes] = {}
+    netlist = check_records.REPO_ROOT / "design" / "netlist" / Path(HASHED_SOURCE).name
+    stub = check_records.REPO_ROOT / "rtl" / "utmi_stub.v"
+    spellings = (
+        HASHED_SOURCE,
+        f"rtl//{Path(HASHED_SOURCE).name}",
+        f"./{HASHED_SOURCE}",
+        str(source),
+    )
+    elsewhere = (netlist.relative_to(check_records.REPO_ROOT).as_posix(), "rtl/utmi_stub.v")
+    absent = "rtl/usb_not_in_the_tree.v"
+    entries = [
+        {"path": rel, "content_hash": sha256_bytes((check_records.REPO_ROOT / rel).read_bytes())}
+        for rel in (*spellings, *elsewhere)
+    ] + [{"path": absent, "content_hash": "sha256:" + "0" * 64}]
+    opens = count_opens(monkeypatch, source, netlist, stub)
+    record = Path("record.md")
     findings = check_records.Findings()
 
     check_records.check_freshness(
-        meta, Path("record.md"), findings, keep={HASHED_SOURCE}, kept=retained
+        {"provenance": {"inputs": entries}}, record, findings, reads=reads
     )
 
-    assert findings.items == []
-    assert retained == {HASHED_SOURCE: data}
-    assert hashes == []
-
-
-def test_freshness_matches_rtl_citations_by_path_shape(monkeypatch: pytest.MonkeyPatch):
-    """The observation follows the `rtl/usb_*.v` shape, not the directory listing.
-
-    Every spelling of a source is answered from its one read, and a source
-    no listing could carry -- one that is not in the tree -- is observed
-    missing rather than left to a live hash. A file that merely shares the
-    name under another path is not an RTL source by this rule and is not
-    answered. The listing is never asked for any of it.
-    """
-    inventory = check_records.RtlSourceInventory()
-    globs = serve_rtl_sources(monkeypatch, {"now": committed_rtl_sources()})
-    hashes = count_file_hashes(monkeypatch)
-    source = check_records.REPO_ROOT / HASHED_SOURCE
-    spellings = (HASHED_SOURCE, f"rtl//{Path(HASHED_SOURCE).name}", f"./{HASHED_SOURCE}")
-    absent = "rtl/usb_not_in_the_tree.v"
-    elsewhere = (
-        "design/netlist/" + Path(HASHED_SOURCE).name,
-        "rtl/utmi_stub.v",
-        str(source),
-    )
-    citations = {*spellings, absent, *elsewhere}
-
-    observed = inventory.observed(citations)
-    asked_again = inventory.observed(citations)
-
+    assert findings.items == [(
+        "freshness",
+        f"{record.name}: provenance input {absent} no longer exists -- the record cites a file that is gone",
+    )]
+    assert sorted(opens) == sorted([source, netlist, stub]), opens
     assert globs == []
-    assert hashes == [source]
-    assert observed == {rel: committed_source_digest() for rel in spellings} | {absent: None}
-    assert asked_again == observed
 
 
 # --------------------------------------------------------------------------
@@ -4997,7 +4922,7 @@ def test_pure_helper_reports_directly(tmp_path: Path):
 # (issue #672)
 #
 # `lint_experiment` parses an experiment's records once and indexes them by
-# `record_id` from that same snapshot; the netlist-delta, supersession-kind
+# `record_id` from that same pass; the netlist-delta, supersession-kind
 # and physical-to-synthesis checks all receive that lookup rather than each
 # rebuilding it from the list they were handed.
 # --------------------------------------------------------------------------
@@ -5287,7 +5212,7 @@ def test_only_superseded_shared_outputs_can_change(kind, shared, per_run, check,
         if check is check_records.check_postlayout
         else {}
     )
-    check(meta, path, findings, is_superseded=superseded, **lookup)
+    check(meta, path, findings, is_superseded=superseded, reads=check_records.FileReads(), **lookup)
     mismatches = [msg for _, msg in findings.items if "has changed since this record" in msg]
     assert any(per_run in msg for msg in mismatches)
     assert any(shared in msg for msg in mismatches) == (not superseded)
@@ -5430,7 +5355,7 @@ def test_physical_report_is_read_once_for_provenance_and_verdict(
     node[dotted[-1]] = edited
     opens = second_open_serves(monkeypatch, target, agreeing)
     findings = check_records.Findings()
-    check_records.check_physical(meta, path, findings)
+    check_records.check_physical(meta, path, findings, reads=check_records.FileReads())
     messages = findings_msg(findings, "physical")
     assert len(opens) == 1, f"the lint opened {report} {len(opens)} time(s)"
     assert not any("has changed since this record" in msg for msg in messages), messages
@@ -5468,7 +5393,7 @@ def test_physical_same_basename_citations_use_the_first_path(
     at = artifacts.index(committed)
     artifacts[at : at + 1] = rows
     opens: dict[Path, int] = {real: 0, other: 0}
-    real_open, real_exists = Path.open, Path.exists
+    real_open = Path.open
 
     def serve(self: Path, *args, **kwargs):
         if self == other:
@@ -5479,9 +5404,13 @@ def test_physical_same_basename_citations_use_the_first_path(
         return real_open(self, *args, **kwargs)
 
     monkeypatch.setattr(Path, "open", serve)
-    monkeypatch.setattr(Path, "exists", lambda self: True if self == other else real_exists(self))
+    # `other` is not on disk: to the lint it is there, holding the agreeing bytes.
+    real_stat = Path.stat
+    monkeypatch.setattr(
+        Path, "stat", lambda self, *args, **kwargs: real_stat(real if self == other else self, *args, **kwargs)
+    )
     findings = check_records.Findings()
-    check_records.check_physical(meta, path, findings)
+    check_records.check_physical(meta, path, findings, reads=check_records.FileReads())
     messages = findings_msg(findings, "physical")
     assert opens == {real: 1, other: 1}, f"the lint opened {opens}"
     assert not any("has changed since this record" in msg for msg in messages), messages
@@ -5491,7 +5420,7 @@ def test_physical_same_basename_citations_use_the_first_path(
     original = trailing["content_hash"]
     trailing["content_hash"] = "sha256:" + "0" * 64
     findings = check_records.Findings()
-    check_records.check_physical(meta, path, findings)
+    check_records.check_physical(meta, path, findings, reads=check_records.FileReads())
     assert [msg for msg in findings_msg(findings, "physical") if "has changed since this record" in msg] == [
         f"{path.name}: provenance artifact {trailing['path']} has changed since this record was "
         f"written (recorded {trailing['content_hash']}, now {original}) -- "
@@ -5502,9 +5431,8 @@ def test_physical_same_basename_citations_use_the_first_path(
 def test_report_reader_follows_the_selected_citation(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     """`cited_report_paths` picks each report's first citation and `load_report` follows it (issue #755).
 
-    With no bytes retained for that path the reader reads the same selected
-    path, never the record's other citation of the name, and a report that is
-    not cited, gone or not JSON is no report.
+    The reader reads that selected path, never the record's other citation of
+    the name, and a report that is not cited, gone or not JSON is no report.
     """
     for rel in ("second/sta-report.json", "first/sta-report.json", "first/drc-report.json"):
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -5525,6 +5453,7 @@ def test_report_reader_follows_the_selected_citation(monkeypatch: pytest.MonkeyP
         }
     }
     monkeypatch.setattr(check_records, "REPO_ROOT", tmp_path)
+    fresh = check_records.FileReads
 
     cited = check_records.cited_report_paths(meta)
 
@@ -5533,14 +5462,16 @@ def test_report_reader_follows_the_selected_citation(monkeypatch: pytest.MonkeyP
         "lvs-report.json": "first/lvs-report.json",
         "drc-report.json": "first/drc-report.json",
     }
-    assert check_records.load_report(cited, "sta-report.json", {}) == {"row": "second"}
-    assert check_records.load_report(cited, "drc-report.json", {}) is None
-    assert check_records.load_report(cited, "lvs-report.json", {}) is None
-    assert check_records.load_report(cited, "place-and-route-report.json", {}) is None
-    assert check_records.load_report(cited, "sta-report.json", {"second/sta-report.json": b"not json"}) is None
-    assert check_records.load_report(cited, "sta-report.json", {"first/sta-report.json": b'{"row": "first"}'}) == {
-        "row": "second"
-    }
+    assert check_records.load_report(cited, "sta-report.json", fresh()) == {"row": "second"}
+    assert check_records.load_report(cited, "drc-report.json", fresh()) is None
+    assert check_records.load_report(cited, "lvs-report.json", fresh()) is None
+    assert check_records.load_report(cited, "place-and-route-report.json", fresh()) is None
+
+    serve_file(monkeypatch, tmp_path / "second/sta-report.json", b"not json")
+    assert check_records.load_report(cited, "sta-report.json", fresh()) is None
+
+    vanish(monkeypatch, tmp_path / "second/sta-report.json")
+    assert check_records.load_report(cited, "sta-report.json", fresh()) is None
 
 
 @pytest.mark.parametrize("superseded", [False, True])
@@ -5557,7 +5488,7 @@ def test_superseded_layout_of_record_record_skips_only_the_replaced_erc_report(s
     meta["stages"]["drc"]["violation_count"] = "edited"
 
     findings = check_records.Findings()
-    check_records.check_physical(meta, path, findings, is_superseded=superseded)
+    check_records.check_physical(meta, path, findings, is_superseded=superseded, reads=check_records.FileReads())
     messages = findings_msg(findings, "physical")
     assert any("has changed since this record" in msg and erc in msg for msg in messages) == (
         not superseded)
@@ -5596,7 +5527,7 @@ def test_postlayout_envelope_is_read_once_for_provenance_and_verdict(
     opens = second_open_serves(monkeypatch, target, agreeing)
     findings = check_records.Findings()
     by_filename = {p.name: read_meta(p) for p in path.parent.glob("*.md")}
-    check_records.check_postlayout(meta, path, findings, by_filename=by_filename)
+    check_records.check_postlayout(meta, path, findings, by_filename=by_filename, reads=check_records.FileReads())
     messages = findings_msg(findings, "postlayout")
     assert len(opens) == 1, f"the lint opened {report} {len(opens)} time(s)"
     mismatches = [msg for msg in messages if "has changed since this record" in msg]
@@ -5635,7 +5566,7 @@ def test_postlayout_unreadable_envelope_is_still_a_finding(
     monkeypatch.setattr(Path, "open", serve_unreadable)
     findings = check_records.Findings()
     by_filename = {p.name: read_meta(p) for p in path.parent.glob("*.md")}
-    check_records.check_postlayout(meta, path, findings, by_filename=by_filename)
+    check_records.check_postlayout(meta, path, findings, by_filename=by_filename, reads=check_records.FileReads())
     messages = findings_msg(findings, "postlayout")
     assert f"{path.name}: {unreadable}" in messages, messages
     assert not any("has changed since this record" in msg for msg in messages), messages
@@ -5673,7 +5604,7 @@ def test_postlayout_sdf_is_read_once_for_provenance_and_coverage(monkeypatch: py
     opens = second_open_serves(monkeypatch, target, agreeing)
     findings = check_records.Findings()
     by_filename = {p.name: read_meta(p) for p in path.parent.glob("*.md")}
-    check_records.check_postlayout(meta, path, findings, by_filename=by_filename)
+    check_records.check_postlayout(meta, path, findings, by_filename=by_filename, reads=check_records.FileReads())
     messages = findings_msg(findings, "postlayout")
     assert len(opens) == 1, f"the lint opened {entry['path']} {len(opens)} time(s)"
     assert [msg for msg in messages if "has changed since this record" in msg] == [
@@ -5696,20 +5627,12 @@ def test_postlayout_missing_sdf_keeps_both_diagnostics(monkeypatch: pytest.Monke
     """A gone SDF is still a vanished artifact and a coverage that cannot be re-derived."""
     path, meta = current_postlayout_record()
     target = check_records.REPO_ROOT / "layout/usb_utmi_top.sdf"
-    real_exists, real_is_file, real_open = Path.exists, Path.is_file, Path.open
-
-    def refuse(self: Path, *args, **kwargs):
-        if self == target:
-            raise AssertionError(f"the lint opened {self}")
-        return real_open(self, *args, **kwargs)
-
-    monkeypatch.setattr(Path, "exists", lambda self: False if self == target else real_exists(self))
-    monkeypatch.setattr(Path, "is_file", lambda self: False if self == target else real_is_file(self))
-    monkeypatch.setattr(Path, "open", refuse)
+    looks = vanish(monkeypatch, target)
     findings = check_records.Findings()
     by_filename = {p.name: read_meta(p) for p in path.parent.glob("*.md")}
-    check_records.check_postlayout(meta, path, findings, by_filename=by_filename)
+    check_records.check_postlayout(meta, path, findings, by_filename=by_filename, reads=check_records.FileReads())
     messages = findings_msg(findings, "postlayout")
+    assert looks == [target], f"the lint looked for the SDF {len(looks)} time(s)"
     assert (
         f"{path.name}: provenance artifact layout/usb_utmi_top.sdf no longer exists -- "
         "the record cites a file that is gone"
@@ -5742,7 +5665,7 @@ def test_postlayout_stale_sdf_fails_a_standing_record_on_hash_and_coverage(monke
     monkeypatch.setattr(Path, "open", serve_stale)
     findings = check_records.Findings()
     by_filename = {p.name: read_meta(p) for p in path.parent.glob("*.md")}
-    check_records.check_postlayout(meta, path, findings, by_filename=by_filename)
+    check_records.check_postlayout(meta, path, findings, by_filename=by_filename, reads=check_records.FileReads())
     messages = findings_msg(findings, "postlayout")
     coverage = meta["stages"]["functional_verification"]["clock_domain_coverage"]
     netlist = (check_records.REPO_ROOT / "layout/usb_utmi_top.asbuilt.v").read_text(encoding="utf-8")
@@ -5801,49 +5724,29 @@ def coverage_disagreements(path: Path, coverage: dict, derived: dict) -> list[tu
     ]
 
 
-def opens_for_record(
-    monkeypatch: pytest.MonkeyPatch, record: Path, target: Path, later: str | None = None
-) -> dict[str, int]:
-    """Count the opens of `target` each rule makes while `record` is linted.
+def vanish(monkeypatch: pytest.MonkeyPatch, *targets: Path) -> list[Path]:
+    """Make each path in `targets` look gone, and fail the test if the lint opens one.
 
-    Every open of `target` made for `record` after its first serves `later` in
-    place of the file -- the shape of a netlist replaced between the freshness
-    digest and the coverage pass (issue #709). `target` opened for any other
-    record, and any other path, opens normally.
+    Every `stat` of a target raises `FileNotFoundError`, as it would for a path
+    that names no file; each is appended to the returned list, so a test can
+    assert how many times the lint looked.
     """
-    real_open = Path.open
-    real_freshness = check_records.check_freshness
-    real_postlayout = check_records.check_postlayout
-    opens: dict[str, int] = {"freshness": 0, "postlayout": 0}
-    linting: list[str] = []
+    real_stat, real_open = Path.stat, Path.open
+    looks: list[Path] = []
 
-    def open_counted(self: Path, *args, **kwargs):
-        if self != target or not linting:
-            return real_open(self, *args, **kwargs)
-        opens[linting[-1]] += 1
-        if later is not None and sum(opens.values()) > 1:
-            data = io.BytesIO(later.encode("utf-8"))
-            if "b" in (args[0] if args else kwargs.get("mode", "r")):
-                return data
-            return io.TextIOWrapper(data, encoding="utf-8")
+    def stat_gone(self: Path, *args, **kwargs):
+        if self in targets:
+            looks.append(self)
+            raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), str(self))
+        return real_stat(self, *args, **kwargs)
+
+    def open_refused(self: Path, *args, **kwargs):
+        assert self not in targets, f"the lint opened {self}"
         return real_open(self, *args, **kwargs)
 
-    def scoped(rule: str, check):
-        def check_while_linting(meta: dict, path: Path, findings, *args, **kwargs):
-            if path.name != record.name:
-                return check(meta, path, findings, *args, **kwargs)
-            linting.append(rule)
-            try:
-                return check(meta, path, findings, *args, **kwargs)
-            finally:
-                linting.pop()
-
-        return check_while_linting
-
-    monkeypatch.setattr(Path, "open", open_counted)
-    monkeypatch.setattr(check_records, "check_freshness", scoped("freshness", real_freshness))
-    monkeypatch.setattr(check_records, "check_postlayout", scoped("postlayout", real_postlayout))
-    return opens
+    monkeypatch.setattr(Path, "stat", stat_gone)
+    monkeypatch.setattr(Path, "open", open_refused)
+    return looks
 
 
 def test_postlayout_netlist_is_read_once_for_freshness_and_coverage(
@@ -5867,10 +5770,10 @@ def test_postlayout_netlist_is_read_once_for_freshness_and_coverage(
     for key in ("clock_domains", "annotated_instances", "instances"):
         coverage[key] = agreeing[key]
 
-    opens = opens_for_record(monkeypatch, path, target, later=REPLACEMENT_NETLIST)
+    opens = count_opens(monkeypatch, target)
     _, findings = edit_and_lint(postlayout_sandbox, path, meta)
 
-    assert opens == {"freshness": 1, "postlayout": 0}, f"the lint opened the netlist {opens}"
+    assert opens == [target], f"the lint opened the netlist {len(opens)} time(s)"
     reported = findings_about(findings, path)
     assert not any("has changed since this record" in msg for _, msg in reported), reported
     assert [f for f in reported if "clock_domain_coverage" in f[1]] == coverage_disagreements(
@@ -5884,20 +5787,12 @@ def test_postlayout_missing_netlist_keeps_both_diagnostics(
     """A gone netlist is still a vanished input and a coverage that cannot be re-derived."""
     current, _ = current_postlayout_record()
     target = check_records.REPO_ROOT / ASBUILT_NETLIST
-    real_exists, real_is_file, real_open = Path.exists, Path.is_file, Path.open
-
-    def refuse(self: Path, *args, **kwargs):
-        if self == target:
-            raise AssertionError(f"the lint opened {self}")
-        return real_open(self, *args, **kwargs)
-
-    monkeypatch.setattr(Path, "exists", lambda self: False if self == target else real_exists(self))
-    monkeypatch.setattr(Path, "is_file", lambda self: False if self == target else real_is_file(self))
-    monkeypatch.setattr(Path, "open", refuse)
+    looks = vanish(monkeypatch, target)
 
     code, findings = run_lint(postlayout_sandbox, "--experiment", "utmi-top")
 
     assert code == 1
+    assert looks == [target], f"the lint looked for the netlist {len(looks)} time(s)"
     reported = findings_about(findings, current)
     assert (
         "freshness",
@@ -5965,65 +5860,53 @@ def test_postlayout_stale_netlist_fails_a_standing_record_on_freshness_and_cover
 def test_superseded_postlayout_record_with_replaced_layout_inputs_skips_coverage(
     monkeypatch: pytest.MonkeyPatch, replaced
 ):
-    """The supersession guard stands, and freshness retains nothing for a superseded record.
+    """The supersession guard stands (issue #716).
 
     Treated as superseded, the current record's replaced SDF or netlist is
-    neither flagged nor re-derived. With its layout inputs intact, the
-    coverage is re-derived from the netlist's one read -- the historical
-    guard's -- since freshness retained nothing for it: a second open would
-    serve a netlist agreeing with the edited record (issue #716).
+    neither flagged nor re-derived: its freshness reads nothing at all, and
+    its coverage is re-derived only while the netlist on disk still hashes to
+    the record's pin. With its layout inputs intact, it is -- from the
+    netlist's one read.
     """
     path, meta = current_postlayout_record()
     coverage = meta["stages"]["functional_verification"]["clock_domain_coverage"]
     expected = coverage_disagreements(path, ZERO_COVERAGE, dict(coverage))
     coverage.update(ZERO_COVERAGE)
     netlist_path = check_records.REPO_ROOT / ASBUILT_NETLIST
-    real_open = Path.open
-    opens: list[str] = []
     served = {
         "sdf": {check_records.REPO_ROOT / "layout/usb_utmi_top.sdf": "(DELAYFILE)\n"},
         "netlist": {netlist_path: REPLACEMENT_NETLIST},
         None: {},
     }[replaced]
-
-    def open_served(self: Path, *args, **kwargs):
-        mode = args[0] if args else kwargs.get("mode", "r")
-        if self == netlist_path:
-            opens.append(mode)
-        # Intact inputs: a second read of the netlist sees a replaced file.
-        text = REPLACEMENT_NETLIST if self == netlist_path and len(opens) > 1 else served.get(self)
-        if text is None:
-            return real_open(self, *args, **kwargs)
-        data = io.BytesIO(text.encode("utf-8"))
-        return data if "b" in mode else io.TextIOWrapper(data, encoding="utf-8")
-
-    monkeypatch.setattr(Path, "open", open_served)
+    for served_path, text in served.items():
+        serve_file(monkeypatch, served_path, text.encode("utf-8"))
+    opens = count_opens(monkeypatch, netlist_path)
+    reads = check_records.FileReads()
     findings = check_records.Findings()
-    retained: dict[str, bytes] = {}
-    check_records.check_freshness(
-        meta, path, findings, {meta["record_id"]}, keep=(ASBUILT_NETLIST,), kept=retained
-    )
+
+    check_records.check_freshness(meta, path, findings, {meta["record_id"]}, reads=reads)
+
+    assert findings.items == [] and opens == [], "a superseded record's freshness reads nothing"
+
     by_filename = {p.name: read_meta(p) for p in path.parent.glob("*.md")}
     check_records.check_postlayout(
-        meta, path, findings, by_filename=by_filename, is_superseded=True, retained=retained
+        meta, path, findings, by_filename=by_filename, reads=reads, is_superseded=True
     )
 
     reported = findings_about(findings, path)
-    assert retained == {}
     assert not any("has changed since this record" in msg for _, msg in reported), reported
+    assert opens == [netlist_path], opens
     if replaced is None:
-        assert opens == ["rb"], opens
         assert [f for f in reported if "clock_domain_coverage" in f[1]] == expected, reported
     else:
-        assert opens == (["rb"] if replaced == "netlist" else []), opens
         assert not [f for f in reported if "clock_domain_coverage" in f[1]], reported
 
 
-def test_postlayout_coverage_falls_back_to_the_netlist_when_freshness_retained_none(
+def test_postlayout_coverage_falls_back_to_the_netlist_when_the_record_does_not_cite_it(
     postlayout_sandbox: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    """A record that cites no netlist input has nothing retained for its
-    coverage; the coverage is still re-derived from the netlist on disk."""
+    """A record that cites no netlist input still has its coverage re-derived
+    from the netlist on disk."""
     current, meta = current_postlayout_record()
     path = postlayout_sandbox / "utmi-top" / "records" / current.name
     meta["provenance"]["inputs"] = [
@@ -6032,36 +5915,30 @@ def test_postlayout_coverage_falls_back_to_the_netlist_when_freshness_retained_n
     coverage = meta["stages"]["functional_verification"]["clock_domain_coverage"]
     expected = coverage_disagreements(path, ZERO_COVERAGE, dict(coverage))
     coverage.update(ZERO_COVERAGE)
+    target = check_records.REPO_ROOT / ASBUILT_NETLIST
+    opens = count_opens(monkeypatch, target)
 
-    opens = opens_for_record(monkeypatch, path, check_records.REPO_ROOT / ASBUILT_NETLIST)
     _, findings = edit_and_lint(postlayout_sandbox, path, meta)
 
-    assert opens == {"freshness": 0, "postlayout": 1}, f"the lint opened the netlist {opens}"
+    assert opens == [target], f"the lint opened the netlist {opens}"
     reported = findings_about(findings, path)
     assert [f for f in reported if "clock_domain_coverage" in f[1]] == expected, reported
 
 
 @pytest.mark.parametrize(
-    ("rel", "reads"),
-    [
-        (ASBUILT_NETLIST, {"freshness": 1, "postlayout": 0}),
-        (check_records.POSTLAYOUT_LAYOUT_OUTPUTS[1], {"freshness": 0, "postlayout": 1}),
-    ],
-    ids=["netlist", "sdf"],
+    "rel", [ASBUILT_NETLIST, check_records.POSTLAYOUT_LAYOUT_OUTPUTS[1]], ids=["netlist", "sdf"]
 )
 def test_postlayout_coverage_needs_neither_input_on_disk_once_it_has_their_bytes(
-    postlayout_sandbox: Path, monkeypatch: pytest.MonkeyPatch, rel: str, reads: dict[str, int]
+    postlayout_sandbox: Path, monkeypatch: pytest.MonkeyPatch, rel: str
 ):
     """An input deleted between its digest and the coverage pass is not missing.
 
     The bytes the freshness or the artifact digest was taken from are the
     ones the coverage decodes, so the coverage asks the filesystem for
     neither input again (issue #813). The input is gone from the filesystem's
-    point of view from the lint's first open of it for this record on -- the
-    open handle still reads the bytes, as with a file unlinked after its
-    open. The record claims a coverage the committed files do not give, and
-    the lint reports that against the retained bytes rather than a coverage
-    it cannot re-derive.
+    point of view from the lint's first open of it on. The record claims a
+    coverage the committed files do not give, and the lint reports that
+    against the bytes it read rather than a coverage it cannot re-derive.
     """
     current, meta = current_postlayout_record()
     path = postlayout_sandbox / "utmi-top" / "records" / current.name
@@ -6069,18 +5946,19 @@ def test_postlayout_coverage_needs_neither_input_on_disk_once_it_has_their_bytes
     coverage = meta["stages"]["functional_verification"]["clock_domain_coverage"]
     expected = coverage_disagreements(path, ZERO_COVERAGE, dict(coverage))
     coverage.update(ZERO_COVERAGE)
-    opens = opens_for_record(monkeypatch, path, target)
-    real_exists, real_is_file = Path.exists, Path.is_file
+    opens = count_opens(monkeypatch, target)
+    real_stat = Path.stat
 
-    def gone(self: Path) -> bool:
-        return self == target and sum(opens.values()) > 0
+    def gone_after_its_first_open(self: Path, *args, **kwargs):
+        if self == target and opens:
+            raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), str(self))
+        return real_stat(self, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "exists", lambda self: False if gone(self) else real_exists(self))
-    monkeypatch.setattr(Path, "is_file", lambda self: False if gone(self) else real_is_file(self))
+    monkeypatch.setattr(Path, "stat", gone_after_its_first_open)
 
     _, findings = edit_and_lint(postlayout_sandbox, path, meta)
 
-    assert opens == reads, f"the lint opened {rel} {opens}"
+    assert opens == [target], f"the lint opened {rel} {opens}"
     reported = findings_about(findings, path)
     assert [f for f in reported if "clock_domain_coverage" in f[1]] == expected, reported
 
@@ -6090,12 +5968,11 @@ def test_postlayout_coverage_needs_neither_input_on_disk_once_it_has_their_bytes
 #
 # Every post-layout record of the real top cites the same committed
 # `layout/usb_utmi_top.spef` as an artifact, and the artifact hash loop only
-# digests it: no check parses it, unlike the SDF and the envelopes above,
-# whose bytes each record's own hash pass retains. `main` observes the file
-# once, on a record's first valid citation of it, and hands that digest --
-# or that the file is missing -- to every record's artifact hash loop. Each
-# record still compares it with its own pin, a missing file is still reported
-# by every record that cites it, and a superseded record's mismatch is still
+# digests it: no check parses it, unlike the SDF and the envelopes above.
+# The lint reads the file once, on a record's first valid citation of it,
+# and every record's artifact hash loop compares that digest -- or that the
+# file is missing -- with its own pin. A missing file is still reported by
+# every record that cites it, and a superseded record's mismatch is still
 # exempt.
 # --------------------------------------------------------------------------
 SPEF_REL = check_records.POSTLAYOUT_LAYOUT_OUTPUTS[0]
@@ -6203,33 +6080,19 @@ def test_each_lint_hashes_the_spef_for_itself(
     )
 
 
-@pytest.mark.parametrize("file_appears", [False, True], ids=["absent", "appears"])
 def test_missing_spef_is_reported_by_every_record_that_cites_it(
-    postlayout_sandbox: Path, monkeypatch: pytest.MonkeyPatch, file_appears: bool
+    postlayout_sandbox: Path, monkeypatch: pytest.MonkeyPatch
 ):
     """A gone SPEF is still reported -- by every record citing it, standing or superseded.
 
     The file is missing at the lint's one look for it; from a second look on
     it would be back, so a record behind the first must not ask again. Each
-    gets the diagnostic the hash loop gave it before the digest was shared.
+    gets the diagnostic the hash loop gave before the digest was shared.
     """
     standing, superseded = postlayout_chain(postlayout_sandbox)
     assert standing and superseded, "fixture: the chain must hold both kinds of record"
-    real_exists, real_open = Path.exists, Path.open
-    looks: list[Path] = []
-
-    def found_after_the_first_look(self: Path, *args, **kwargs):
-        if self != SPEF_PATH:
-            return real_exists(self, *args, **kwargs)
-        looks.append(self)
-        return file_appears and len(looks) > 1
-
-    def refuse(self: Path, *args, **kwargs):
-        assert self != SPEF_PATH, f"the lint opened {self}"
-        return real_open(self, *args, **kwargs)
-
-    monkeypatch.setattr(Path, "exists", found_after_the_first_look)
-    monkeypatch.setattr(Path, "open", refuse)
+    # The file is there on disk; to the lint it is gone from its first look on.
+    looks = vanish(monkeypatch, SPEF_PATH)
 
     code, findings = run_lint(postlayout_sandbox)
 
@@ -6280,7 +6143,7 @@ def test_a_postlayout_record_that_cites_no_spef_does_not_open_it(
     opens = serve_one_file(monkeypatch, SPEF_PATH, {"now": REBUILT_SPEF})
     findings = check_records.Findings()
 
-    check_records.check_postlayout(meta, path, findings, by_filename=postlayout_lookup(path))
+    check_records.check_postlayout(meta, path, findings, by_filename=postlayout_lookup(path), reads=check_records.FileReads())
 
     assert expected in findings_msg(findings, "postlayout"), findings.items
     assert opens == []
@@ -6289,41 +6152,48 @@ def test_a_postlayout_record_that_cites_no_spef_does_not_open_it(
 def test_a_postlayout_check_called_on_its_own_hashes_the_spef_for_itself(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A check called directly, without a snapshot, still judges the file on disk.
+    """A check called directly, with file reads of its own, still judges the file on disk.
 
-    The snapshot is optional to the check, as the pin snapshot is to rules 4
-    and 9f: the suite's direct calls keep hashing the file for themselves,
-    once per call.
+    The suite's direct calls give the check a fresh `FileReads`, which reads
+    the file for itself, once per call.
     """
     path, meta = current_postlayout_record()
     opens = serve_one_file(monkeypatch, SPEF_PATH, {"now": REBUILT_SPEF})
     findings = [check_records.Findings() for _ in range(2)]
 
     for found in findings:
-        check_records.check_postlayout(meta, path, found, by_filename=postlayout_lookup(path))
+        check_records.check_postlayout(meta, path, found, by_filename=postlayout_lookup(path), reads=check_records.FileReads())
 
     assert opens == ["rb", "rb"], f"the check opened the SPEF {len(opens)} time(s)"
     expected = [stale_spef(path.name, spef_pin(meta), REBUILT_SPEF)]
     assert [found.items for found in findings] == [expected, expected], findings
 
 
-def test_spef_snapshot_reads_the_spef_under_the_repo_root_the_lint_runs_with(
+def test_a_lint_of_another_tree_judges_that_trees_spef(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ):
-    """The default path follows `REPO_ROOT`, as the hash loop resolves a citation.
+    """Every cited path is read under the `REPO_ROOT` the lint runs with.
 
     A lint of another tree -- the mint tests repoint `REPO_ROOT` at one --
     must judge that tree's SPEF, never the one under the checkout the module
     was imported from.
     """
+    path, meta = current_postlayout_record()
+    checkout_spef = SPEF_PATH
     monkeypatch.setattr(check_records, "REPO_ROOT", tmp_path)
     (tmp_path / SPEF_REL).parent.mkdir(parents=True)
     (tmp_path / SPEF_REL).write_bytes(REBUILT_SPEF)
+    checkout_opens = count_opens(monkeypatch, checkout_spef)
+    tree_opens = count_opens(monkeypatch, tmp_path / SPEF_REL)
+    findings = check_records.Findings()
 
-    snapshot = check_records.PostlayoutSpefSnapshot()
+    check_records.check_postlayout(
+        meta, path, findings, by_filename=postlayout_lookup(path), reads=check_records.FileReads()
+    )
 
-    assert snapshot.path == tmp_path / SPEF_REL
-    assert snapshot.digest == sha256_bytes(REBUILT_SPEF)
+    assert stale_spef(path.name, spef_pin(meta), REBUILT_SPEF) in findings.items, findings.items
+    assert tree_opens == [tmp_path / SPEF_REL]
+    assert checkout_opens == []
 
 
 def test_physical_falsely_passing_unconstrained_timing_fails(phys_sandbox: Path):
@@ -6432,7 +6302,7 @@ def test_check_physical_leaves_the_item5_claim_to_the_run_rule(phys_sandbox: Pat
     meta["timing"]["coverage"]["item_5_eligible"] = True
 
     findings = check_records.Findings()
-    check_records.check_physical(meta, path, findings)
+    check_records.check_physical(meta, path, findings, reads=check_records.FileReads())
     assert not any("item_5_eligible" in msg for msg in findings_msg(findings, "physical"))
 
 
@@ -7033,7 +6903,7 @@ def test_a_cited_physical_record_the_scan_cannot_parse_fails_every_record_that_c
     """The citation is resolved from the records the scan linted, never from the checkout.
 
     The sandbox is an alternate `--flow-dir`; the checkout's copy of the cited
-    record stays valid, which is what a second read would have found. The scan
+    record stays valid, which is what a read of that copy would have found. The scan
     reports the cited record's own format error and, on each post-layout record
     naming it, the failed citation.
     """
@@ -7198,20 +7068,17 @@ def lint_with_record(
     this record's text is swapped, in memory, so nothing is written and the
     append-only layer (which sees the edited bytes) is not what is under test.
     """
-    text = record_text(record, meta)
-    digest = sha256_bytes(text.encode("utf-8"))
-    read_record = check_records.read_record
-    monkeypatch.setattr(
-        check_records,
-        "read_record",
-        lambda p: (text, digest) if p.name == record.name else read_record(p),
-    )
-    corners = check_records.FlowDocument(FLOW_DIR / "corners.json")
-    coverage = check_records.FlowDocument(FLOW_DIR / "drc-deck-coverage.json")
-    findings = check_records.Findings()
     experiment = record.parent.parent.name
     flow_dir = current_utmi_top if experiment == "utmi-top" else FLOW_DIR
-    check_records.lint_experiment(flow_dir, experiment, corners, coverage, findings)
+    linted = flow_dir / experiment / "records" / record.name
+    serve_file(monkeypatch, linted, record_text(record, meta).encode("utf-8"))
+    reads = check_records.FileReads()
+    committed = reads.json(FLOW_DIR / "corners.json").get("committed", [])
+    coverage = reads.json(FLOW_DIR / "drc-deck-coverage.json")
+    findings = check_records.Findings()
+    check_records.lint_experiment(
+        flow_dir, experiment, committed, coverage, findings, reads=reads
+    )
     return findings
 
 
@@ -7577,7 +7444,8 @@ def test_every_standing_physical_record_timed_the_committed_def(phys_sandbox: Pa
     for path in standing:
         meta = read_meta(path)
         sta = check_records.load_report(
-            check_records.cited_report_paths(meta), "sta-report.json", {})
+            check_records.cited_report_paths(meta), "sta-report.json", check_records.FileReads()
+        )
         assert (sta["provenance"]["input"]["content_hash"]) == committed, path.name
         assert meta["timing"]["timed_def"]["sha256"] == committed, path.name
         assert meta["timing"]["timed_def"]["path"] == check_records.PHYSICAL_DEF
@@ -7604,15 +7472,16 @@ def test_a_standing_record_whose_gating_sta_read_another_def_fails(phys_sandbox:
     frozen = [p for p in records if p.stem in superseded]
     timed_other = [
         p for p in frozen
-        if check_records.load_report(check_records.cited_report_paths(read_meta(p)), "sta-report.json", {})
-        ["provenance"]["input"]["content_hash"] != committed
+        if check_records.load_report(
+            check_records.cited_report_paths(read_meta(p)), "sta-report.json", check_records.FileReads()
+        )["provenance"]["input"]["content_hash"] != committed
     ]
     assert len(timed_other) >= 5, [p.name for p in frozen]
     real = check_records.load_report
     other_def = "sha256:" + "0" * 64
 
-    def read_another_def(cited, name, kept):
-        report = real(cited, name, kept)
+    def read_another_def(cited, name, reads):
+        report = real(cited, name, reads)
         if name == "sta-report.json" and report is not None:
             report = {**report, "provenance": {"input": {"content_hash": other_def}}}
         return report
