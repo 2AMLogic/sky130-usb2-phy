@@ -665,15 +665,20 @@ throwaway `uvx --from klayout-tools==0.8.0 --with cocotb==2.0.1 klt`
 (`--fv-klt` overrides).
 
 The synthesis request is resolved by the shared resolver (issue #558):
-`run_flow.resolve_synth(template, corner=None)` loads a fresh copy of the
-template it is handed and rewrites each committed `flow/`-relative source to
-an absolute path, so a per-corner build directory cannot change which RTL a
-request means. `synth_once` passes `request-synth-usb_utmi_top.json` with no
-corner and keeps its committed nominal corner. (The stub driver, before it
-was retired, passed its own template with the sweep corner as an explicit
-override.) The request filename (`request-synth.json`), the `klt synthesize`
-invocation, the scratch directories, the returned paths and the artifact
-copies are unchanged.
+`run_flow.resolve_synth(template_text, corner=None)` parses the template as
+its driver read it from disk and rewrites each committed `flow/`-relative
+source to an absolute path, so a per-corner build directory cannot change
+which RTL a request means. `main` reads `request-synth-usb_utmi_top.json`
+once, resolves it with no corner (the committed nominal corner is kept) and
+serializes it once (issue #1049): the same request bytes go to both synthesis
+runs and into the record's `request-synth.json` artifact, and the record's
+source list and template digest are derived from those bytes. A template
+edited mid-run therefore reaches neither run B nor the record; the
+standing-record freshness rule reports the changed file against that digest.
+(The stub driver, before it was retired, passed its own template with the
+sweep corner as an explicit override.) The request filename
+(`request-synth.json`), the `klt synthesize` invocation, the scratch
+directories, the returned netlist path and the artifact names are unchanged.
 
 **How a synthesis-only record differs from a full-flow record.** It declares
 `"record_kind": "synthesis-only"` (full-flow records omit the key) and is

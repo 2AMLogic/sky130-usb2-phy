@@ -16,7 +16,9 @@ Steps:
   1. `klt synthesize` the committed request `flow/request-synth-usb_utmi_top.json`
      twice, from two clean scratch directories under `flow/build/utmi-top/`,
      and require the two netlists to be byte-identical (no normalisation is
-     applied -- the Yosys output carries no host paths or timestamps).
+     applied -- the Yosys output carries no host paths or timestamps). The
+     template is read once: one resolved, serialized request goes to both runs
+     and into the record, which cites the template bytes it used.
   2. Copy the netlist to `design/netlist/usb_utmi_top.v`.
   3. Run the existing RTL suite and the same suite against the netlist
      (`klt functional-verification`, sky130_fd_sc_hd behavioural models
@@ -54,7 +56,12 @@ from pathlib import Path
 FLOW_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(FLOW_DIR))
 import run_flow  # noqa: E402  (path set above on purpose)
-from check_records import RECORD_KIND_SYNTH_ONLY, RECORD_SCHEMA, sha256_file  # noqa: E402
+from check_records import (  # noqa: E402
+    RECORD_KIND_SYNTH_ONLY,
+    RECORD_SCHEMA,
+    sha256_bytes,
+    sha256_file,
+)
 
 REPO_ROOT = run_flow.REPO_ROOT
 EXPERIMENT = "utmi-top"
@@ -145,17 +152,22 @@ def liberty_cell_areas(pdk_root: str, variant: str, deck_name: str) -> dict[str,
     return areas
 
 
-def synth_once(tag: str, env: dict[str, str]) -> tuple[dict, Path, Path]:
+def synth_once(tag: str, request_bytes: bytes, env: dict[str, str]) -> tuple[dict, Path]:
+    """One `klt synthesize` from `request_bytes` in a fresh scratch directory.
+
+    Both runs are handed the same serialized request (issue #1049), so the
+    reproducibility experiment compares the committed request with itself, not
+    with whatever the template became between the runs.
+    """
     work = SCRATCH / tag
     if work.exists():
         shutil.rmtree(work)
     work.mkdir(parents=True)
-    request = run_flow.resolve_synth(SYNTH_REQUEST)
     req_path = work / "request-synth.json"
-    run_flow.write_json(req_path, request)
+    req_path.write_bytes(request_bytes)
     envelope = run_flow.run_klt(["synthesize", req_path.name], work, env)
     netlist = Path(run_flow.synthesize_netlist_path(envelope, work))
-    return envelope, netlist, req_path
+    return envelope, netlist
 
 
 def fv_run(fv_klt: list[str], request: dict, env: dict[str, str], name: str) -> tuple[dict, int]:
@@ -199,9 +211,9 @@ def fv_summary(report: dict, rc: int) -> dict:
     }
 
 
-def sources_in_request() -> list[str]:
-    doc = run_flow.load_json(SYNTH_REQUEST)
-    return [str((FLOW_DIR / s).resolve().relative_to(REPO_ROOT)) for s in doc["sources"]]
+def repo_sources(request: dict) -> list[str]:
+    """The resolved request's absolute sources as the record cites them."""
+    return [str(Path(s).relative_to(REPO_ROOT)) for s in request["sources"]]
 
 
 def read_klt_version(klt_cmd: list[str], env: dict[str, str]) -> str | None:
@@ -281,12 +293,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--fv-klt", default=DEFAULT_FV_KLT, help="command prefix for klt functional-verification")
     args = ap.parse_args(argv)
 
+    template = SYNTH_REQUEST.read_bytes()
+    request = run_flow.resolve_synth(template.decode("utf-8"))
+    request_bytes = run_flow.json_bytes(request)
+    sources = repo_sources(request)
     corners_cfg = run_flow.load_json(FLOW_DIR / "corners.json")
-    corner = run_flow.load_json(SYNTH_REQUEST)["pdk"]["corner"]
+    corner = request["pdk"]["corner"]
     say("flow/run_synth_utmi_top.py")
     say(f"  experiment : {EXPERIMENT}")
     say(f"  request    : {run_flow.rel_to_repo(SYNTH_REQUEST)}  (corner {corner})")
-    say(f"  sources    : {len(sources_in_request())} rtl/usb_*.v")
+    say(f"  sources    : {len(sources)} rtl/usb_*.v")
     if args.dry_run:
         say("  dry run -- nothing executed")
         return 0
@@ -305,9 +321,9 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         say("  [1/3] klt synthesize (run A)")
-        env_a, net_a, _ = synth_once("run-a", env)
+        env_a, net_a = synth_once("run-a", request_bytes, env)
         say("        klt synthesize (run B, fresh scratch dir)")
-        env_b, net_b, req_path = synth_once("run-b", env)
+        env_b, net_b = synth_once("run-b", request_bytes, env)
         identical = net_a.read_bytes() == net_b.read_bytes()
         if not identical:
             print(
@@ -361,7 +377,7 @@ def main(argv: list[str] | None = None) -> int:
     artifacts_dir.mkdir(parents=True, exist_ok=True)
 
     run_flow.write_json(artifacts_dir / "synthesize-report.json", env_a)
-    shutil.copyfile(req_path, artifacts_dir / "request-synth.json")
+    (artifacts_dir / "request-synth.json").write_bytes(request_bytes)
     run_flow.write_json(artifacts_dir / "functional-verification-rtl-report.json", rtl_rep)
     run_flow.write_json(artifacts_dir / "functional-verification-gatelevel-report.json", gl_rep)
     run_flow.write_json(artifacts_dir / "request-gatelevel-fv.json", gl_req)
@@ -389,11 +405,12 @@ def main(argv: list[str] | None = None) -> int:
             "loop reported by the superseded record."
         )
     inputs = [
-        {"path": p, "content_hash": sha256_file(REPO_ROOT / p)} for p in sources_in_request()
+        {"path": p, "content_hash": sha256_file(REPO_ROOT / p)} for p in sources
+    ] + [
+        {"path": run_flow.rel_to_repo(SYNTH_REQUEST), "content_hash": sha256_bytes(template)},
     ] + [
         {"path": run_flow.rel_to_repo(p), "content_hash": sha256_file(p)}
         for p in (
-            SYNTH_REQUEST,
             FV_TEMPLATE,
             RTL_FV_REQUEST,
             REPO_ROOT / "verification" / "test_usb_utmi_top.py",
@@ -423,7 +440,7 @@ def main(argv: list[str] | None = None) -> int:
         "supersedes": run_flow.latest_record_of_kind(records_dir, corner, RECORD_KIND_SYNTH_ONLY),
         "design": {
             "hdl_toplevel": TOP,
-            "sources": sources_in_request(),
+            "sources": sources,
             "anchors_design_claim": True,
             "what_this_is": (
                 "The real UTMI digital datapath (usb_utmi_top and its submodules) mapped to "
