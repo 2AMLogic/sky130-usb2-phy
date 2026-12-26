@@ -370,6 +370,38 @@ for byte. The post-layout regression passes 38/38 with the SDF annotated, and
 the full suite passes 38/40 with the two declared white-box tests failing. No
 request, constraint or check changed, and item 5 (digital) stays uncited.
 
+### 1.10 The layout-of-record record re-minted with the compact ERC report (#954)
+
+The real top's ERC report, `layout/erc-supply-report-usb_utmi_top.json`, was
+the largest tracked file (9.5 MB, 280,000 lines) and every layout change
+rewrote it. The driver's read now passes `--omit-antenna-tables`, which
+keeps the passing gates' rows out of `gates[]` and counts every gate under
+`antenna_summary.gates` (`layout/README.md`). Only the layout-of-record
+corner's record carries the read, so only that record was re-minted, at
+`3aefd84`, the commit that carries the driver change. The post-layout record
+names the layout-of-record physical record as its producing run, so it was
+re-minted after it:
+
+| Experiment | Superseded | New | Scope |
+|---|---|---|---|
+| `utmi-top` physical (`ss_n40C_1v60` alone) | `20261226-044522-4d9a248-ss_n40C_1v60` | `20261226-174539-3aefd84-ss_n40C_1v60` | P&R, STA, extract and LVS used klt 0.10.0. DRC used the coverage-pinned klt 0.5.0. ERC used klt 0.10.12. |
+| `utmi-top` post-layout | `20261226-045412-4d9a248-tt_025C_1v80` | `20261226-175458-3aefd84-tt_025C_1v80` | parasitics, SDF, annotated FV under the pinned klt 0.10.0 (38/38 pass; full suite 38/40, the two declared white-box tests) |
+
+**No measured value moved.** P&R and extraction under klt 0.10.0 wrote
+the committed GDS, routed DEF, as-built netlist and extracted netlist byte
+for byte, and the record's timing (+0.997 ns setup, +0.111 ns hold), P&R,
+LVS and DRC figures equal the superseded record's. The SPEF is byte-identical
+and the SDF differs only in its date stamp. The five other corners' standing
+records (`20261226-044522-4d9a248-<corner>`) time that same DEF and stand.
+The ERC report is 0.5 MB and 14,000 lines, with
+`antenna_tables_omitted: true`, one exempt row in `gates[]` and
+`antenna_summary.gates` summing to `gate_count` (3,406 `pass_partial`, 1
+`exempt`). Under klt 0.10.12 its status is `clean_partial`, not
+`violations`: the VPWR tie-cell gate is exempt as a gate on a supply net
+(`klayout-tools#9453`) instead of reading `violate`. Items 3, 4 and 11
+(digital) cite the new physical record's envelopes and item 7 (digital) the
+new post-layout record's, and the verdict is unchanged at 17 of 22.
+
 ## 2. `spec/usb2-phy.md` §6 — per-row evidence index
 
 Rows are cited by the handle in the `Row` column of §6's table, written

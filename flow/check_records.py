@@ -3085,16 +3085,32 @@ def check_physical(
                 f"{name}: stages.erc.{key} is {erc.get(key)!r} but {Path(PHYSICAL_ERC_REPORT).name} "
                 f"says {value!r}",
             )
-    tally: dict[str, int] = {}
-    for gate in report.get("gates") or []:
-        v = gate.get("antenna_verdict")
-        tally[v] = tally.get(v, 0) + 1
     antenna = erc.get("antenna") if isinstance(erc.get("antenna"), dict) else {}
-    if antenna.get("status") != report.get("status") or antenna.get("verdicts") != tally:
+    report_name = Path(PHYSICAL_ERC_REPORT).name
+    if antenna.get("status") != report.get("status"):
         findings.add(
             tag,
-            f"{name}: stages.erc.antenna must quote the report's status ({report.get('status')!r}) "
-            f"and verdict tally ({tally!r})",
+            f"{name}: stages.erc.antenna.status is {antenna.get('status')!r} but {report_name} "
+            f"says {report.get('status')!r}",
+        )
+    # The committed report is written with `--omit-antenna-tables` (issue
+    # #954): its `gates[]` keeps only the rows that did not pass, so the
+    # per-verdict tally cannot be re-counted here -- it is klt's own
+    # `antenna_summary.gates`. A report without it is a finding of its own,
+    # never a tally both sides read as missing.
+    summary = report.get("antenna_summary")
+    if not isinstance(summary, dict) or not isinstance(summary.get("gates"), dict):
+        findings.add(
+            tag,
+            f"{name}: {report_name} carries no antenna_summary.gates -- it was not written by "
+            "`klt erc --pdk --omit-antenna-tables` (klt >= 0.10.11), the form the driver commits; "
+            "re-run flow/run_physical_utmi_top.py on the layout-of-record corner",
+        )
+    elif antenna.get("verdicts") != summary["gates"]:
+        findings.add(
+            tag,
+            f"{name}: stages.erc.antenna.verdicts is {antenna.get('verdicts')!r} but "
+            f"{report_name}'s antenna_summary.gates says {summary['gates']!r}",
         )
 
 
