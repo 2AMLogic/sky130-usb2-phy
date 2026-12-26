@@ -683,6 +683,12 @@ def sha256_file(path: Path) -> str:
     return "sha256:" + digest.hexdigest()
 
 
+def sha256_bytes(data: bytes) -> str:
+    """`sha256:<hex>` of bytes already in hand -- a template a driver read once
+    and cites as it used it, in `sha256_file`'s form."""
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
 def check_provenance_paths(meta: dict, path: Path, findings: Findings) -> None:
     """Every provenance entry that carries a `path` carries a string (issue #710).
 

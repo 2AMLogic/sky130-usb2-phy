@@ -21,7 +21,8 @@ Every resolver pins the WHOLE resolved document against
 anything else -- the PAR `pdk.sweep_corners` list, the LVS `power_connectivity`
 options -- fails here rather than silently changing a request. Key order is
 pinned too: `run_flow.write_json` keeps insertion order, so the bytes a stage
-hands to `klt` depend on it.
+hands to `klt` depend on it. `resolve_synth` takes its template as the UTF-8
+text its driver read from disk once (issue #1049); the others take a `Path`.
 
 Pure functions only. No `klt`, no PDK, no network.
 """
@@ -50,6 +51,11 @@ REFERENCE = "/w/.klt/place-and-route/x.v"
 
 def template(stage: str, top: str) -> Path:
     return FLOW_DIR / f"request-{stage}-{top}.json"
+
+
+def _text(path: Path) -> str:
+    """How a driver hands the synth template over: its UTF-8 text, read once (#1049)."""
+    return path.read_text(encoding="utf-8")
 
 
 # --------------------------------------------------------------------------
@@ -122,7 +128,7 @@ def test_resolve_lvs_substitutes_the_two_netlists_only(top):
 @pytest.mark.parametrize("top", TOPS)
 def test_resolve_synth_substitutes_the_corner_and_sources_only(top, corner):
     doc = run_flow.load_json(template("synth", top))
-    resolved = run_flow.resolve_synth(template("synth", top), corner)
+    resolved = run_flow.resolve_synth(_text(template("synth", top)), corner)
     assert resolved == {
         **doc,
         "sources": [str((FLOW_DIR / s).resolve()) for s in doc["sources"]],
@@ -137,9 +143,19 @@ def test_resolve_synth_substitutes_the_corner_and_sources_only(top, corner):
 def test_resolve_synth_without_a_corner_keeps_the_committed_one(top):
     doc = run_flow.load_json(template("synth", top))
     nominal = json.loads((FLOW_DIR / "corners.json").read_text())["nominal"]
-    resolved = run_flow.resolve_synth(template("synth", top))
+    resolved = run_flow.resolve_synth(_text(template("synth", top)))
     assert resolved["pdk"] == doc["pdk"] and doc["pdk"]["corner"] == nominal
-    assert resolved == run_flow.resolve_synth(template("synth", top), nominal)
+    assert resolved == run_flow.resolve_synth(_text(template("synth", top)), nominal)
+
+
+def test_json_bytes_is_what_write_json_writes(tmp_path):
+    """One serialization serves every consumer of a request document."""
+    document = {"schema": "klt.synthesize.request/1", "sources": ["b.v", "a.v"], "pdk": {"c": 1}}
+    path = tmp_path / "request.json"
+    run_flow.write_json(path, document)
+    assert path.read_bytes() == run_flow.json_bytes(document) == (
+        json.dumps(document, indent=2) + "\n"
+    ).encode("utf-8")
 
 
 # --------------------------------------------------------------------------
@@ -187,27 +203,33 @@ def _reroute_source(request: dict) -> None:
     request["sources"][0] = "/bogus.v"
 
 
+def _file(path: Path) -> Path:
+    """How the other drivers hand their templates over: the file itself."""
+    return path
+
+
 @pytest.mark.parametrize(
-    "resolve,template_name,chained,mutate",
+    "resolve,template_name,hand_over,chained,mutate",
     [
-        pytest.param(run_flow.resolve_synth, "request-synth-utmi_stub.json", ("c",),
+        pytest.param(run_flow.resolve_synth, "request-synth-utmi_stub.json", _text, ("c",),
                      _reroute_source, id="synth"),
-        pytest.param(run_flow.resolve_par, "request-par-utmi_stub.json", ("c", NETLIST),
+        pytest.param(run_flow.resolve_par, "request-par-utmi_stub.json", _file, ("c", NETLIST),
                      _append_sweep, id="par"),
-        pytest.param(run_flow.resolve_sta, "request-sta-utmi_stub.json", ("c", DEF),
+        pytest.param(run_flow.resolve_sta, "request-sta-utmi_stub.json", _file, ("c", DEF),
                      _rename_library, id="sta"),
-        pytest.param(run_flow.resolve_extract, "request-extract-utmi_stub.json", (GDS, LAYOUT),
-                     _drop_abstraction, id="extract"),
-        pytest.param(run_flow.resolve_lvs, "request-lvs-utmi_stub.json", (LAYOUT, REFERENCE),
+        pytest.param(run_flow.resolve_extract, "request-extract-utmi_stub.json", _file,
+                     (GDS, LAYOUT), _drop_abstraction, id="extract"),
+        pytest.param(run_flow.resolve_lvs, "request-lvs-utmi_stub.json", _file, (LAYOUT, REFERENCE),
                      _rewire_power, id="lvs"),
     ],
 )
-def test_every_call_resolves_a_fresh_document(resolve, template_name, chained, mutate):
+def test_every_call_resolves_a_fresh_document(resolve, template_name, hand_over, chained, mutate):
+    """Each resolver is fed its template the way its driver hands it over."""
     path = FLOW_DIR / template_name
     pristine = run_flow.load_json(path)
-    clean = resolve(path, *chained)
-    dirty = resolve(path, *chained)
+    clean = resolve(hand_over(path), *chained)
+    dirty = resolve(hand_over(path), *chained)
     mutate(dirty)
     assert dirty != clean
-    assert resolve(path, *chained) == clean
+    assert resolve(hand_over(path), *chained) == clean
     assert run_flow.load_json(path) == pristine

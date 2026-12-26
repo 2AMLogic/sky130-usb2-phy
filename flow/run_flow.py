@@ -155,11 +155,15 @@ def load_json(path: Path) -> dict:
         return json.load(handle)
 
 
+def json_bytes(data) -> bytes:
+    """The bytes `write_json` writes, so one document can be serialized once
+    and the same bytes handed to every consumer."""
+    return (json.dumps(data, indent=2, sort_keys=False) + "\n").encode("utf-8")
+
+
 def write_json(path: Path, data) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8") as handle:
-        json.dump(data, handle, indent=2, sort_keys=False)
-        handle.write("\n")
+    path.write_bytes(json_bytes(data))
 
 
 def abs_from_flow(value: str) -> str:
@@ -279,18 +283,20 @@ def drc_argv(doc: dict, gds_path: str) -> list[str]:
 # --------------------------------------------------------------------------
 # Request resolvers for the request-document stages (issues #553, #558, #929)
 # --------------------------------------------------------------------------
-def resolve_synth(template: Path, corner: str | None = None) -> dict:
+def resolve_synth(template_text: str, corner: str | None = None) -> dict:
     """Resolve a `klt.synthesize.request/1` template into a runnable request.
 
-    Pure: loads a fresh copy of `template` and changes exactly two things --
-    `pdk.corner`, only when `corner` is given (`run_synth_utmi_top.py` passes
-    none and keeps the committed nominal corner; the stub driver's per-corner
-    sweep used to override it), and `sources`, each rewritten from
-    its committed `flow/`-relative path into an absolute one so a per-corner
-    build directory cannot change which RTL a request means. Every other
-    field passes through exactly as committed.
+    Pure: parses `template_text`, the committed template's UTF-8 text as its
+    driver read it from disk once (issue #1049), and changes exactly two
+    things -- `pdk.corner`, only when `corner` is given
+    (`run_synth_utmi_top.py` passes none and keeps the committed nominal
+    corner; the stub driver's per-corner sweep used to override it), and
+    `sources`, each rewritten from its committed `flow/`-relative path into
+    an absolute one so a per-corner build directory cannot change which RTL a
+    request means. Every other field passes through exactly as committed, in
+    the committed key order. Every call returns a fresh document.
     """
-    request = load_json(template)
+    request = json.loads(template_text)
     if corner is not None:
         request["pdk"]["corner"] = corner
     request["sources"] = [abs_from_flow(src) for src in request["sources"]]
