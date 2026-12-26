@@ -73,14 +73,14 @@
         "role": "source",
         "path": "rtl/usb_rx_framer.v",
         "passed": true,
-        "content_hash": "sha256:2cb966c0260ce0a97114fb21e8b14c77a524a6cec11b70c1ab2d6f3adf7c1264"
+        "content_hash": "sha256:11a462f11aac8a2893bff01e79334d16ef0057fee98480e9ce7d1c5c895617ef"
       },
       {
         "check": "present",
         "role": "source",
         "path": "rtl/usb_rx_path.v",
         "passed": true,
-        "content_hash": "sha256:5035b0320e84c6392d27e0a7c841882996f53d78d3884cdf258841216785c81c"
+        "content_hash": "sha256:c0aff30ed25a61aabce440817915fbf0d9ef02f1773143ae139b6e609f6ee4b0"
       },
       {
         "check": "present",
@@ -108,7 +108,7 @@
         "role": "derived",
         "path": "design/netlist/usb_utmi_top.v",
         "passed": true,
-        "content_hash": "sha256:3ab117c8d0324934f17c363c03ff677248fdeb3497ec8e8657f8c9eb40e67952"
+        "content_hash": "sha256:b0e80d5d08d397bf30378d24da483858897cbb456465b04225b59bd9b461b183"
       },
       {
         "check": "command",
@@ -122,7 +122,7 @@
           "--pdk",
           "sky130A",
           "--check",
-          "flow/utmi-top/artifacts/20261225-192150-4197422-tt_025C_1v80/synthesize-report.json"
+          "flow/utmi-top/artifacts/20261226-040151-4d9a248-tt_025C_1v80/synthesize-report.json"
         ],
         "cwd": ".",
         "exit_status": 0,
@@ -146,7 +146,7 @@
             "path": "design/netlist/usb_utmi_top.v",
             "scope": "repo"
           },
-          "content_hash": "sha256:3ab117c8d0324934f17c363c03ff677248fdeb3497ec8e8657f8c9eb40e67952"
+          "content_hash": "sha256:b0e80d5d08d397bf30378d24da483858897cbb456465b04225b59bd9b461b183"
         },
         {
           "path": {
@@ -209,14 +209,14 @@
             "path": "rtl/usb_rx_framer.v",
             "scope": "repo"
           },
-          "content_hash": "sha256:2cb966c0260ce0a97114fb21e8b14c77a524a6cec11b70c1ab2d6f3adf7c1264"
+          "content_hash": "sha256:11a462f11aac8a2893bff01e79334d16ef0057fee98480e9ce7d1c5c895617ef"
         },
         {
           "path": {
             "path": "rtl/usb_rx_path.v",
             "scope": "repo"
           },
-          "content_hash": "sha256:5035b0320e84c6392d27e0a7c841882996f53d78d3884cdf258841216785c81c"
+          "content_hash": "sha256:c0aff30ed25a61aabce440817915fbf0d9ef02f1773143ae139b6e609f6ee4b0"
         },
         {
           "path": {
@@ -244,10 +244,10 @@
             "path": "signoff/inventory/item-1-digital-sources.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:1cc81a24ff04a63835a8ebfab79018f81dddab2c64d90a15d19312a966d9c97d"
+          "content_hash": "sha256:7fff95169a77c4f04ec6c6578cc613f46db178344d4ce8815a6ba9670aac5d31"
         }
       ],
-      "content_hash": "sha256:014bfdfe0cad0d525dd05c1f4c2db3ff68834efa60b7c94c483d012ea33dccb1"
+      "content_hash": "sha256:250c80b29736c51eb80a59020792de9b81fa9f979c122e1ada376a960f64cf51"
     }
   }
 }

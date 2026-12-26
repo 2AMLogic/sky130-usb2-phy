@@ -7,20 +7,54 @@
 // SOP lock (block 4)
 // ---------------------------------------------------------------------
 // An 8-bit shift register tracks the last 8 destuffed data bits
-// (`usb_bit_destuffer.v`'s `bit_valid`/`out_bit`) and continuously
-// compares them to the SYNC pattern. USB transmits LSB-first
-// (`verification/usbfs/bits.py`); SYNC's byte value is 0x80, whose
-// LSB-first bit order is seven 0s then a 1
+// (`usb_bit_destuffer.v`'s `bit_valid`/`out_bit`) and compares them to
+// the SYNC pattern whenever the search is on: no packet is being received
+// and none has just been abandoned (next paragraph). USB transmits
+// LSB-first (`verification/usbfs/bits.py`); SYNC's byte value is 0x80,
+// whose LSB-first bit order is seven 0s then a 1
 // (`verification/usbfs/pid.py`'s `SYNC_BYTE`). With the shift register
 // convention below (new bit enters the LSB, oldest bit falls off the
 // MSB), the *oldest* bit in an 8-deep window sits at bit 7 and the
 // *newest* at bit 0 -- so a matched SYNC window reads `8'h01` (bit7=0
 // .. bit0=1). Bit-exact match against a live 8'h01 target, checked every
-// valid bit, needs no separate "aligned to a byte boundary" bookkeeping:
-// idle (continuous decoded '1's, since no line transitions occur) can
-// never spell out this pattern, and a match can only land where the true
-// SYNC field's last bit really was, which is exactly the boundary the
-// PID byte needs to start deserializing from.
+// valid bit, needs no separate "aligned to a byte boundary" bookkeeping,
+// and a match can only land where the true SYNC field's last bit really
+// was, which is exactly the boundary the PID byte needs to start
+// deserializing from. Idle on its own (continuous decoded '1's, since no
+// line transitions occur) cannot spell out this pattern; the ones of an
+// idle that follows zeros can, which is the next paragraph.
+//
+// **After an abort the search waits (issue #1020).** A bit-stuff
+// violation or a missing-EOP watchdog timeout drops `rx_active` while the
+// transmitter may still be sending what is left of the packet, and that
+// remainder is not idle: seven decoded zeros closed by a one, which
+// unstuffed data makes readily, read as SYNC. Searched at once, the
+// remainder raised a second `RxActive` no transmitter started -- ending
+// in `RxError` where no EOP followed, or delivered as a second,
+// error-free packet where one did. So the abort sets `sync_hold`: the
+// match is masked and the shift register is held clear until the line
+// shows that no packet is in progress any more. Either of two things
+// releases it:
+//
+//   * an EOP -- an SE0 that qualifies by the duration rules below, then
+//     J -- judged exactly as it is for the packet in progress, but
+//     whether or not one is, since the packet it would have ended was
+//     abandoned earlier. A transmitter that finishes its corrupted packet
+//     releases the hold at its EOP, and the next packet, after the
+//     inter-packet gap, is received. A bus reset's long SE0 ends in J and
+//     releases the same way;
+//   * or `SYNC_HOLD_IDLE_CYCLES` of unbroken idle J: for a transmitter
+//     that never sends an EOP. The default is sixteen bit times at 12x,
+//     144 MHz, which is more than twice the seven bit times bit stuffing
+//     lets a packet go without a transition (USB 2.0 section 7.1.9), so
+//     no conforming packet holds J that long. Nor does one corrupted in a
+//     single bit: the longest run of ones that makes is two six-one runs
+//     joined by a stuffed 0 read as a 1, thirteen bit times, fourteen
+//     with the zero cell the run opens on. A remainder corrupted worse
+//     than that can hold J for sixteen bit times and more, and this rule
+//     does not tell it from idle: carrying a SYNC-like sequence after
+//     such a run and before its EOP, it can still be locked on. Its EOP
+//     is the release that case has to rely on.
 //
 // ---------------------------------------------------------------------
 // Deserializer (block 5) and EOP detection (block 4)
@@ -38,6 +72,9 @@
 // (issue #999).** While `rx_active`, the line returning to J ends an EOP
 // when the SE0 run it ends was long enough; the run is `se0_run`, the
 // consecutive-cycle counter the bus-reset detector below already keeps.
+// The verdict is `line_eop`, formed without `rx_active` so that the SYNC
+// hold (SOP lock, above) can read it after a packet is abandoned, and
+// `eop_detected` is `rx_active && line_eop`.
 // How long is enough follows from two numbers of the standard, quoted from
 // usb.org's `usb_20.pdf` (sha256 `d39698a3...`):
 //
@@ -112,7 +149,8 @@
 // rest of the packet) and immediately abort deserialization
 // (`rx_active` deasserts) rather than delivering a corrupted trailing
 // byte -- the acceptance criterion "does not silently corrupt the byte
-// stream."
+// stream." From that cycle the SYNC search waits for the remainder to be
+// over (SOP lock, above).
 //
 // ---------------------------------------------------------------------
 // Bus reset / suspend detection (block 8)
@@ -146,6 +184,10 @@ module usb_rx_framer #(
     parameter integer RESET_DETECT_CYCLES   = 360,     // 2.5 us @ 144 MHz
     parameter integer SUSPEND_DETECT_CYCLES = 432_000,  // 3 ms @ 144 MHz
     parameter integer MAX_PACKET_CYCLES     = 200_000,  // missing-EOP watchdog
+    // Idle J, in clk_144 cycles, that releases the SYNC search after an
+    // abort when no EOP comes (see header): sixteen bit times at 12x,
+    // 144 MHz, read off the suspend detector's `j_run`.
+    parameter integer SYNC_HOLD_IDLE_CYCLES = 192,
     // EOP's SE0, in clk_144 cycles (see header): the longer half, either
     // side of the last rxd transition inside the SE0, must reach
     // EOP_SE0_MIN_CYCLES; an SE0 with no rxd transition inside it must
@@ -190,13 +232,20 @@ module usb_rx_framer #(
     // ---- SYNC pattern search ----
     localparam [7:0] SYNC_MATCH = 8'h01;
 
+    // Set by an abort, cleared by an EOP or by sustained idle (below).
+    reg  sync_hold;
+    wire sync_search = !rx_active && !sync_hold;
+
     reg [7:0] sync_shreg;
     wire [7:0] sync_shreg_next = {sync_shreg[6:0], out_bit};
-    wire sync_match = bit_valid && !rx_active && (sync_shreg_next == SYNC_MATCH);
+    wire sync_match = bit_valid && sync_search && (sync_shreg_next == SYNC_MATCH);
 
     always @(posedge clk_144 or negedge rst_144_n) begin
         if (!rst_144_n) begin
             sync_shreg <= 8'hFF;  // never matches SYNC_MATCH by itself
+        end else if (sync_hold) begin
+            // Nothing of the abandoned packet's remainder is kept.
+            sync_shreg <= 8'hFF;
         end else if (bit_valid && !rx_active) begin
             sync_shreg <= sync_shreg_next;
         end
@@ -208,7 +257,11 @@ module usb_rx_framer #(
     wire se0_now = ~dp_sync & ~dm_sync;
     wire j_now   = dp_sync & ~dm_sync;
 
+    // line_eop: an EOP on the line, by whichever detector is built, read
+    // also while no packet is in progress (the SYNC hold's release).
+    // eop_detected: the same, for the packet in progress.
     wire eop_detected;
+    wire line_eop;
 
     generate
         if (EOP_STROBE_QUALIFY != 0) begin : g_eop_strobe_qualify
@@ -226,9 +279,8 @@ module usb_rx_framer #(
                 end
             end
 
-            assign eop_detected = bit_strobe && rx_active &&
-                                  (eop_prev1 == 2'b00) && (eop_prev2 == 2'b00) &&
-                                  ({dp_sync, dm_sync} == 2'b10);
+            assign line_eop = bit_strobe && (eop_prev1 == 2'b00) && (eop_prev2 == 2'b00) &&
+                              ({dp_sync, dm_sync} == 2'b10);
         end else begin : g_eop_duration_qualify
             // se0_run counts the clk_144 cycles the line has been SE0 and
             // is cleared the cycle it stops, so in the first cycle of J
@@ -283,11 +335,13 @@ module usb_rx_framer #(
                 (se0_age   >= EOP_SE0_MIN_CYCLES[AGE_W-1:0]) ||
                 (se0_since >= EOP_SE0_MIN_CYCLES[AGE_W-1:0] - 1'b1);
 
-            assign eop_detected = rx_active && j_now &&
-                                  (se0_edge_seen ? se0_half_long_enough
-                                   : (se0_run >= EOP_SE0_QUIET_MIN_CYCLES[RUN_W-1:0]));
+            assign line_eop = j_now &&
+                              (se0_edge_seen ? se0_half_long_enough
+                               : (se0_run >= EOP_SE0_QUIET_MIN_CYCLES[RUN_W-1:0]));
         end
     endgenerate
+
+    assign eop_detected = rx_active && line_eop;
 
     // ---- deserializer ----
     reg [7:0] byte_shreg;
@@ -298,6 +352,23 @@ module usb_rx_framer #(
     // ---- missing-EOP watchdog ----
     reg [31:0] active_cycles;
     wire watchdog_timeout = rx_active && (active_cycles >= MAX_PACKET_CYCLES[31:0]);
+
+    // The two ways a packet is abandoned, and with them the SYNC search
+    // put on hold: a bit-stuff violation or the watchdog, each while
+    // `rx_active` (see header, SOP lock). `line_eop` and `j_run` are the
+    // free-running readings the release is taken from.
+    wire packet_abandoned = rx_active && (stuff_err || watchdog_timeout);
+    wire sync_hold_release = line_eop || (j_run >= SYNC_HOLD_IDLE_CYCLES[RUN_W-1:0]);
+
+    always @(posedge clk_144 or negedge rst_144_n) begin
+        if (!rst_144_n) begin
+            sync_hold <= 1'b0;
+        end else if (sync_hold_release) begin
+            sync_hold <= 1'b0;
+        end else if (packet_abandoned) begin
+            sync_hold <= 1'b1;
+        end
+    end
 
     // ---- reset / suspend free-running counters ----
     // (se0_run and j_run are declared with the EOP detector above.)
@@ -346,10 +417,9 @@ module usb_rx_framer #(
                 byte_shreg <= 8'h00;
                 bit_count  <= 3'd0;
                 active_cycles <= 32'd0;
-            end else if (rx_active && stuff_err) begin
-                rx_active <= 1'b0;
-                rx_error  <= 1'b1;
-            end else if (rx_active && watchdog_timeout) begin
+            end else if (packet_abandoned) begin
+                // Bit-stuff violation or watchdog: abandon with rx_error,
+                // and hold the SYNC search (above).
                 rx_active <= 1'b0;
                 rx_error  <= 1'b1;
             end else begin
