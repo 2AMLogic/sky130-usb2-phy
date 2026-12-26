@@ -170,18 +170,21 @@ def synth_once(tag: str, request_bytes: bytes, env: dict[str, str]) -> tuple[dic
     return envelope, netlist
 
 
-def fv_run(fv_klt: list[str], request: dict, env: dict[str, str], name: str) -> tuple[dict, int]:
-    """Run `klt functional-verification`; the testbench module resolves from verification/."""
-    req_path = REPO_ROOT / "verification" / f"_{name}.tmp.json"
-    run_flow.write_json(req_path, request)
-    try:
-        cmd = [*fv_klt, "functional-verification", req_path.name, "--format", "json"]
-        say(f"    $ (cd verification && {' '.join(cmd)})")
-        result = subprocess.run(
-            cmd, cwd=str(REPO_ROOT / "verification"), env=env, capture_output=True, text=True
-        )
-    finally:
-        req_path.unlink(missing_ok=True)
+def fv_run(fv_klt: list[str], request: dict, env: dict[str, str]) -> tuple[dict, int]:
+    """Run `klt functional-verification` with an inline request from verification/.
+
+    Inline JSON, as `flow/postlayout_verify_utmi_top.py` does: `request_dir`
+    for it is `os.getcwd()`, so the testbench module and `monitors` resolve
+    next to the committed suite without a request file being written into the
+    tree. Returns the parsed report and klt's actual exit status -- 3 is a
+    failing regression, a verdict the caller records rather than an error.
+    """
+    cmd = [*fv_klt, "functional-verification", json.dumps(request), "--format", "json"]
+    shown = [*fv_klt, "functional-verification", "<inline request>", "--format", "json"]
+    say(f"    $ (cd verification && {' '.join(shown)})")
+    result = subprocess.run(
+        cmd, cwd=str(REPO_ROOT / "verification"), env=env, capture_output=True, text=True
+    )
     try:
         return json.loads(result.stdout), result.returncode
     except json.JSONDecodeError:
@@ -352,7 +355,7 @@ def main(argv: list[str] | None = None) -> int:
         say("  [2/3] RTL functional verification")
         rtl_req = run_flow.load_json(RTL_FV_REQUEST)
         rtl_req["sources"] = [str((RTL_FV_REQUEST.parent / s).resolve()) for s in rtl_req["sources"]]
-        rtl_rep, rtl_rc = fv_run(fv_klt, rtl_req, env, "rtl")
+        rtl_rep, rtl_rc = fv_run(fv_klt, rtl_req, env)
 
         say("  [3/3] gate-level functional verification")
         verilog_dir = Path(pdk_root) / variant / "libs.ref" / CELL_LIBRARY / "verilog"
@@ -362,7 +365,7 @@ def main(argv: list[str] | None = None) -> int:
             str(verilog_dir / f"{CELL_LIBRARY}.v"),
             str(netlist_dest),
         ]
-        gl_rep, gl_rc = fv_run(fv_klt, gl_req, env, "gl")
+        gl_rep, gl_rc = fv_run(fv_klt, gl_req, env)
         fv_klt_version = read_klt_version(fv_klt, env)
     except run_flow.StageError as exc:
         print(f"\nrun_synth_utmi_top: stage failed:\n  {exc}", file=sys.stderr)

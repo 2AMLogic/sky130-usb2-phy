@@ -358,7 +358,7 @@ def publication(tmp_path, monkeypatch) -> SimpleNamespace:
     monkeypatch.setattr(run_flow, "FLOW_DIR", flow)  # what the resolver roots the sources at
     monkeypatch.setattr(run_flow, "resolve_pdk_root", lambda env: str(tmp_path))
     monkeypatch.setattr(rs, "liberty_cell_areas", lambda *args: {})
-    monkeypatch.setattr(rs, "fv_run", lambda *args: ({}, 0))
+    monkeypatch.setattr(rs, "fv_run", lambda fv_klt, request, env: ({}, 0))
     monkeypatch.setattr(rs, "read_klt_version", lambda *args: "mock")
     return SimpleNamespace(records=records, parsed=parsed, latest_synth=latest_synth, template=template)
 
@@ -420,3 +420,147 @@ def test_a_template_edited_during_run_a_reaches_neither_run_b_nor_the_record(pub
     (template_input,) = [i for i in meta["provenance"]["inputs"] if i["path"].endswith(TEMPLATE.name)]
     assert template_input["content_hash"] == check_records.sha256_bytes(original)
     assert template_input["content_hash"] != run_flow.sha256_file(publication.template)
+
+
+# --------------------------------------------------------------------------
+# `fv_run`: the request reaches klt inline, from verification/ (#1057)
+# --------------------------------------------------------------------------
+FV_KLT = ["uvx", "--from", "klayout-tools==0.8.0", "--with", "cocotb==2.0.1", "klt"]
+FV_REQUEST = {
+    "schema": "klt.functional_verification.request/1",
+    "engine": "icarus",
+    "sources": ["/abs/pdk/sky130_fd_sc_hd/verilog/primitives.v", "/abs/design/netlist/usb_utmi_top.v"],
+    "hdl_toplevel": "usb_utmi_top",
+    "testbench": {"module": "test_usb_utmi_top", "testcase": None},
+}
+PASSING_VERDICT = {
+    "status": "passed",
+    "test_count": 1,
+    "passed_count": 1,
+    "failed_count": 0,
+    "tests": [{"name": "passes", "status": "passed"}],
+}
+FAILING_VERDICT = {
+    "status": "failed",
+    "test_count": 2,
+    "passed_count": 1,
+    "failed_count": 1,
+    "tests": [
+        {"name": "passes", "status": "passed"},
+        {"name": "fails", "status": "failed", "error_type": "AttributeError", "error_message": "nope"},
+    ],
+}
+
+
+@pytest.fixture
+def verification_dir(tmp_path, monkeypatch) -> Path:
+    """A tmp_path standing in for the repository, with a file already at the
+    name the driver used to write its RTL request to."""
+    verif = tmp_path / "verification"
+    verif.mkdir()
+    (verif / "_rtl.tmp.json").write_text("a file that was there before the run")
+    monkeypatch.setattr(rs, "REPO_ROOT", tmp_path)
+    return verif
+
+
+def fake_klt(monkeypatch, stdout: str, returncode: int, stderr: str = "") -> list[dict]:
+    """Stand in for the klt process `fv_run` spawns: each call records its argv,
+    working directory and env, and which files sat in that directory as it ran."""
+    calls: list[dict] = []
+
+    def run(cmd, cwd, env, capture_output, text):
+        calls.append(
+            {
+                "cmd": list(cmd),
+                "cwd": cwd,
+                "env": env,
+                "present": sorted(p.name for p in Path(cwd).iterdir()),
+            }
+        )
+        return subprocess.CompletedProcess(cmd, returncode, stdout=stdout, stderr=stderr)
+
+    monkeypatch.setattr(rs.subprocess, "run", run)
+    return calls
+
+
+@pytest.mark.parametrize(
+    ("returncode", "verdict"), [(0, PASSING_VERDICT), (3, FAILING_VERDICT)], ids=["passing", "failing-regression"]
+)
+def test_fv_run_submits_the_request_inline_from_the_verification_dir(
+    verification_dir, monkeypatch, capsys, returncode, verdict
+):
+    """No request file: the request is the argument, klt runs in verification/,
+    and the parsed report comes back with klt's own exit status (3 on a failing
+    regression is a verdict, not an error)."""
+    env = {"PDK": "sky130A"}
+    calls = fake_klt(monkeypatch, json.dumps(verdict), returncode)
+    sentinel = verification_dir / "_rtl.tmp.json"
+    before = sentinel.read_bytes()
+
+    report, rc = rs.fv_run(FV_KLT, FV_REQUEST, env)
+
+    assert (report, rc) == (verdict, returncode)
+    (call,) = calls
+    assert call["cmd"] == [*FV_KLT, "functional-verification", json.dumps(FV_REQUEST), "--format", "json"]
+    assert json.loads(call["cmd"][-3]) == FV_REQUEST  # the argument is the request object itself
+    assert call["cwd"] == str(verification_dir) and call["env"] is env
+    assert call["present"] == ["_rtl.tmp.json"]  # klt found no request file beside the suite
+    assert sorted(p.name for p in verification_dir.iterdir()) == ["_rtl.tmp.json"]
+    assert sentinel.read_bytes() == before
+    echoed = capsys.readouterr().out
+    assert f"    $ (cd verification && {' '.join(FV_KLT)} functional-verification <inline request> --format json)\n" in echoed
+    assert json.dumps(FV_REQUEST) not in echoed
+
+
+@pytest.mark.parametrize(
+    ("stdout", "returncode", "stderr"),
+    [("", 1, "klt: no such command"), ("not json", 2, "")],
+    ids=["empty", "malformed"],
+)
+def test_fv_run_refuses_output_that_is_not_a_json_report(verification_dir, monkeypatch, stdout, returncode, stderr):
+    fake_klt(monkeypatch, stdout, returncode, stderr)
+
+    with pytest.raises(run_flow.StageError) as raised:
+        rs.fv_run(["klt"], FV_REQUEST, {})
+
+    message = str(raised.value)
+    assert "functional-verification emitted no JSON" in message and f"(exit {returncode})" in message
+    assert stderr in message
+
+
+def test_fv_run_error_names_a_long_stderr_only_by_its_head(verification_dir, monkeypatch):
+    fake_klt(monkeypatch, "", 1, "e" * 500)
+    with pytest.raises(run_flow.StageError) as raised:
+        rs.fv_run(["klt"], FV_REQUEST, {})
+    assert "e" * 400 in str(raised.value) and "e" * 401 not in str(raised.value)
+
+
+def test_main_hands_fv_run_the_command_prefix_and_the_resolved_requests(publication, monkeypatch):
+    """Both functional-verification runs go through `fv_run` with the `--fv-klt`
+    prefix, the shared env, and the request object each stage built -- sources
+    absolute, no request filename."""
+    install_fake_synthesize(monkeypatch, [])
+    calls: list[tuple] = []
+
+    def fv_run(fv_klt, request, env):
+        calls.append((fv_klt, request, env))
+        return {}, 0
+
+    monkeypatch.setattr(rs, "fv_run", fv_run)
+
+    assert rs.main(["--fv-klt", "fake-klt --flag"]) == 0
+
+    root = Path(rs.REPO_ROOT)
+    rtl = run_flow.load_json(rs.RTL_FV_REQUEST)
+    rtl["sources"] = [str((rs.RTL_FV_REQUEST.parent / s).resolve()) for s in rtl["sources"]]
+    verilog = root / "sky130A" / "libs.ref" / rs.CELL_LIBRARY / "verilog"
+    gatelevel = run_flow.load_json(rs.FV_TEMPLATE)
+    gatelevel["sources"] = [
+        str(verilog / "primitives.v"),
+        str(verilog / f"{rs.CELL_LIBRARY}.v"),
+        str(root / rs.NETLIST_REL),
+    ]
+    assert [(c[0], c[1]) for c in calls] == [(["fake-klt", "--flag"], rtl), (["fake-klt", "--flag"], gatelevel)]
+    assert calls[0][2] is calls[1][2] and calls[0][2]["PDK"] == "sky130A"
+    (archived,) = publication.records.parent.glob("artifacts/*/request-gatelevel-fv.json")
+    assert run_flow.load_json(archived) == gatelevel
