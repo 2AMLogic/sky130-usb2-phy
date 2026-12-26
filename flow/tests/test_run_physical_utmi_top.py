@@ -97,20 +97,22 @@ def regenerating_runner(read: list, dir_: Path):
 
 
 @pytest.mark.parametrize("corner", CORNERS)
-def test_templates_and_corner_substitution(corner):
+def test_templates_and_corner_substitution(corner, tmp_path):
     assert rp.static_gate_problems(corner) == []
-    par = rp.resolve_par(corner, "/n.v")
+    requests = rp.resolve_requests(corner, tmp_path, "/a.def")
+    par = requests["place_and_route"]
     assert par["pdk"]["corner"] == corner
     assert par["hdl_toplevel"] == "usb_utmi_top"
     assert par["constraints"] == {"clocks": rp.CLOCK_DOMAINS, "clock_groups": rp.CLOCK_GROUPS}
     assert par["pdk"]["sweep_corners"] == CORNERS
-    assert rp.resolve_sta(corner, "d")["pdk"]["corner"] == corner
+    assert requests["sta"]["pdk"]["corner"] == corner
 
 
-def test_par_template_declares_the_clocks_the_gating_sta_template_does():
+def test_par_template_declares_the_clocks_the_gating_sta_template_does(tmp_path):
     """Place-and-route builds a tree for every domain the gate then times (issue #557)."""
-    par = rp.resolve_par("tt_025C_1v80", "/n.v")["constraints"]
-    assert par == rp.resolve_sta("tt_025C_1v80", "d")["constraints"]
+    requests = rp.resolve_requests("tt_025C_1v80", tmp_path, "/a.def")
+    par = requests["place_and_route"]["constraints"]
+    assert par == requests["sta"]["constraints"]
     assert [c["port"] for c in par["clocks"]] == ["clk_144", "clk_utmi"]
     assert {c["port"]: c["period_ns"] for c in par["clocks"]} == {"clk_144": 6.944, "clk_utmi": 33.333}
 
@@ -147,20 +149,22 @@ def test_a_par_template_that_does_not_declare_both_domains_is_a_static_gate_prob
     assert s["stage_error"] and "PAR constraints" in s["stage_error"] and calls == []
 
 
-def test_sta_templates_declare_both_clock_domains():
-    gate = rp.resolve_sta("tt_025C_1v80", "d")["constraints"]
+def test_sta_templates_declare_both_clock_domains(tmp_path):
+    requests = rp.resolve_requests("tt_025C_1v80", tmp_path, "/a.def")
+    gate = requests["sta"]["constraints"]
     assert gate == {"clocks": rp.CLOCK_DOMAINS, "clock_groups": rp.CLOCK_GROUPS}
-    assert rp.resolve_sta("tt_025C_1v80", "d", "sta_cdc")["constraints"] == {"clocks": rp.CLOCK_DOMAINS}
-    assert rp.resolve_sta("tt_025C_1v80", "d", "sta_clk_144")["constraints"] == {
+    assert requests["sta_cdc"]["constraints"] == {"clocks": rp.CLOCK_DOMAINS}
+    assert requests["sta_clk_144"]["constraints"] == {
         "clock_port": "clk_144", "clock_period_ns": 6.944}
-    assert rp.resolve_sta("tt_025C_1v80", "d", "sta_clk_utmi")["constraints"] == {
+    assert requests["sta_clk_utmi"]["constraints"] == {
         "clock_port": "clk_utmi", "clock_period_ns": 33.333}
 
 
-def test_pdn_and_lvs_gate_match_stub():
+def test_pdn_and_lvs_gate_match_stub(tmp_path):
     stub = run_flow.load_json(rp.STUB_PAR)
-    assert rp.resolve_par("tt_025C_1v80", "n")["power"] == stub["power"]
-    lvs = rp.resolve_lvs("a", "b")
+    requests = rp.resolve_requests("tt_025C_1v80", tmp_path, "/a.def")
+    assert requests["place_and_route"]["power"] == stub["power"]
+    lvs = requests["lvs"]
     assert lvs["options"]["power_connectivity"]["expected_nets"] == {"VPWR": "VPWR", "VGND": "VGND"}
 
 
@@ -725,25 +729,42 @@ def test_committed_drc_template_pinned_argv():
 # PAR / STA / extraction / LVS requests come from the shared resolvers in run_flow (#553, #929)
 # --------------------------------------------------------------------------
 @pytest.mark.parametrize("corner", CORNERS)
-def test_committed_templates_pinned_requests(corner):
-    par_doc = run_flow.load_json(rp.REQUESTS["place_and_route"])
-    sta_doc = run_flow.load_json(rp.REQUESTS["sta"])
-    extract_doc = run_flow.load_json(rp.REQUESTS["extract"])
-    lvs_doc = run_flow.load_json(rp.REQUESTS["lvs"])
-    assert rp.resolve_par(corner, "/n.v") == run_flow.resolve_par(
-        rp.REQUESTS["place_and_route"], corner, "/n.v"
-    ) == {**par_doc, "netlist": "/n.v", "pdk": {**par_doc["pdk"], "corner": corner}}
-    assert rp.resolve_sta(corner, "/a.def") == run_flow.resolve_sta(
-        rp.REQUESTS["sta"], corner, "/a.def"
-    ) == {**sta_doc, "def": "/a.def", "pdk": {**sta_doc["pdk"], "corner": corner}}
-    assert rp.resolve_extract("/a.gds", "/a.spice") == run_flow.resolve_extract(
-        rp.REQUESTS["extract"], "/a.gds", "/a.spice"
-    ) == {**extract_doc, "file": "/a.gds", "output": "/a.spice"}
-    assert rp.resolve_lvs("/a.spice", "/a.v") == run_flow.resolve_lvs(
-        rp.REQUESTS["lvs"], "/a.spice", "/a.v"
-    ) == {**lvs_doc,
-          "layout": {**lvs_doc["layout"], "netlist": "/a.spice"},
-          "reference": {**lvs_doc["reference"], "netlist": "/a.v"}}
+def test_committed_templates_pinned_requests(corner, tmp_path):
+    """The bundle is what the gate checks and every stage is handed (issue #914), so it is
+    pinned stage by stage against its committed document: an entry resolved from another
+    stage's template fails here (issue #1060)."""
+    par_doc = run_flow.load_json(FLOW_DIR / "request-par-usb_utmi_top.json")
+    sta_doc = run_flow.load_json(FLOW_DIR / "request-sta-usb_utmi_top.json")
+    clk_144_doc = run_flow.load_json(FLOW_DIR / "request-sta-clk_144-usb_utmi_top.json")
+    clk_utmi_doc = run_flow.load_json(FLOW_DIR / "request-sta-clk_utmi-usb_utmi_top.json")
+    cdc_doc = run_flow.load_json(FLOW_DIR / "request-sta-cdc-usb_utmi_top.json")
+    extract_doc = run_flow.load_json(FLOW_DIR / "request-extract-usb_utmi_top.json")
+    lvs_doc = run_flow.load_json(FLOW_DIR / "request-lvs-usb_utmi_top.json")
+    extracted = str(rp.extract_output(tmp_path))
+
+    def session(doc):
+        return {**doc, "def": "/a.def", "pdk": {**doc["pdk"], "corner": corner}}
+
+    assert rp.resolve_requests(corner, tmp_path, "/a.def") == {
+        "place_and_route": {**par_doc, "netlist": str(tmp_path / "usb_utmi_top.v"),
+                            "pdk": {**par_doc["pdk"], "corner": corner}},
+        "sta": session(sta_doc),
+        "sta_clk_144": session(clk_144_doc),
+        "sta_clk_utmi": session(clk_utmi_doc),
+        "sta_cdc": session(cdc_doc),
+        "extract": {**extract_doc, "file": "<PAR gds_path>", "output": extracted},
+        "lvs": {**lvs_doc,
+                "layout": {**lvs_doc["layout"], "netlist": extracted},
+                "reference": {**lvs_doc["reference"], "netlist": "<PAR verilog_path>"}},
+    }
+
+
+def test_without_a_staged_def_every_sta_session_plans_the_placeholder(tmp_path):
+    """The layout-of-record corner, and every corner's dry run, have no DEF to time until
+    place-and-route has written one."""
+    requests = rp.resolve_requests("ss_n40C_1v60", tmp_path)
+    assert {requests[stage]["def"] for stage in rp.STA_STAGES} == {
+        "<PAR def_path under .klt/place-and-route>"}
 
 
 def test_dry_run_prints_the_extraction_request_and_the_committed_drc_argv(capsys):
