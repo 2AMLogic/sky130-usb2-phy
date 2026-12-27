@@ -132,7 +132,7 @@ def sandbox(tmp_path, monkeypatch):
 def stub_klt(monkeypatch, tmp_path, report=None, error=None):
     calls = []
 
-    def fake(request_path, outdir, backend, workdir, pdk_root=None):
+    def fake(workdir, backend, pdk_root=None):
         calls.append(backend)
         if error:
             raise runner.RunError(error)

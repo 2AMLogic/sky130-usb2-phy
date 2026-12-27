@@ -131,8 +131,8 @@ def allocate_record_id(records_dir: Path, now: _dt.datetime) -> str:
     return rid
 
 
-def invoke_klt(request_path: Path, outdir: Path, backend: str, workdir: Path,
-               pdk_root: str | None = None) -> tuple[dict, str, int]:
+def invoke_klt(workdir: Path, backend: str, pdk_root: str | None = None) -> tuple[dict, str, int]:
+    request_path, outdir = workdir / "request.json", workdir / "klt-out"
     cmd = [KLT, "sim", str(request_path), "--format", "json", "-o", str(outdir), "--backend", backend]
     if backend == "batch":
         # wait out a fleet capacity refusal instead of failing the recorded run (2am#6872)
@@ -429,7 +429,7 @@ def run(experiment: str, backend: str, record: bool, subset: dict, supersedes: s
              "spec_limits": {"mapping": spec_map}}
 
     try:
-        report, stderr, code = invoke_klt(work / "request.json", work / "klt-out", backend, work,
+        report, stderr, code = invoke_klt(work, backend,
                                          str(Path(env["path"]).parent) if env.get("path") else None)
     except RunError as exc:
         # Backend failure: never fall back to a local grid. Preserve the attempt.
