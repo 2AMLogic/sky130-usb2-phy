@@ -11,8 +11,74 @@ by the Guide triage agent. Newest entries first.
 
 ## Entries
 
+### 2026-12-26
+
+- **Issue #1053** (closed): Share the analog ERC record projection between the leaf runner and flow lint
+- **PR #1058**: refactor(flow): share the analog ERC record projection between the leaf runner and flow lint
+- **Issue #1060** (closed): Check the UTMI physical request bundle directly and drop four template wrappers
+- **PR #1061**: refactor(flow): resolve the UTMI physical requests straight from the shared resolvers
+- **Issue #1045** (closed): Publish UTMI physical reports from the envelopes checked in the same run
+- **PR #1054**: fix(flow): publish UTMI physical reports from the envelopes checked in the same run
+- **Issue #1057** (closed): Drop the temporary JSON request files from UTMI synthesis verification
+- **PR #1059**: refactor(flow): submit the UTMI synthesis verification requests inline
+- **Issue #1055** (closed): Drop the ignored evaluate_timing argument and the stub-specific unconstrained note: the real top is now the only caller
+- **PR #1056**: refactor(flow): drop evaluate_timing's ignored argument and the stub-specific unconstrained note
+- **Issue #954** (closed): Stop committing the passing gates' antenna rows in the real top's ERC report: it is the largest tracked file, and every layout change rewrites it
+- **PR #1046**: perf(flow): leave the passing gates' antenna rows out of the real top's ERC report
+- **Issue #1049** (closed): Resolve the UTMI synthesis request once for both reproducibility runs and their record
+- **PR #1052**: refactor(flow): resolve the UTMI synthesis request once for both runs and their record
+- **Issue #1050** (closed): Share the negative-control deck transformation between the Monte Carlo runner and evidence lint
+- **PR #1051**: refactor(sim): share the control-deck transformation between the Monte Carlo runner and its lint
+- **Issue #1043** (closed): Freeze analog layout reports directly from the stdout that passed checks
+- **PR #1047**: fix(analog): freeze leaf reports from the stdout that passed checks
+- **Issue #1039** (closed): Trim the analog lint fixtures to standing records and their predecessors
+- **PR #1040**: test(flow): trim the analog lint fixtures to standing records and their predecessors
+- **Issue #1041** (closed): Load only the selected matrix for corner simulations
+- **PR #1044**: refactor(sim): load only the selected matrix for corner simulations
+- **Issue #1013** (closed): Retire the stub's record-minting path from flow/run_flow.py: 853 of its 1463 lines only produce utmi_stub smoke records, which anchor no design claim
+- **Issue #1022** (closed): Remove the committed layout/utmi_stub.* copies: nothing reads them, and the record lint passes without them
+- **PR #1038**: refactor(flow): retire the stub's record-minting path and freeze its records (#1013, #1022)
+- **Issue #1024** (closed): Remove --records-from-build from the UTMI physical driver: a second publication path that only tests call in-tree
+- **PR #1036**: refactor(flow): remove --records-from-build from the UTMI physical driver
+- **Issue #1029** (closed): Require the validated native LVS request in analog leaf helpers
+- **PR #1035**: Require the validated native LVS request in the analog leaf helpers
+- **PR #1034**: chore(loom): resync installed Loom to v0.20.187
+- **Issue #1010** (closed): Remove the retired strobe-qualified EOP detector from the receive RTL: only its own negative control builds it
+- **Issue #1020** (closed): Receive path: after an aborted packet the SYNC search re-locks on its remaining bits, raising a spurious second RxActive
+- **PR #1033**: Hold the SYNC search after an aborted packet until its EOP or a long idle
+- **PR #1032**: chore(loom): resync installed Loom to v0.20.186
+- **Issue #1028** (closed): Share the temporary flow workspace fixture between DRC and synthesis netlist tests
+- **PR #1030**: Share one flow workspace fixture between the DRC deck and synth netlist tests
+- **Issue #947** (closed): Replace the flow lint's six snapshot classes with one per-run file cache: about 540 fewer lines, and 34 files are still opened more than once per run
+- **PR #1027**: Replace the flow lint's six snapshot classes with one per-run file read
+
 ### 2026-12-25
 
+- **Issue #1001** (closed): Remove the DP/DM wire-loopback suite: it compiles no RTL, and the real RTL suites already drive the transceiver model it was built to prove
+- **PR #1023**: refactor(verification): remove the DP/DM wire-loopback suite and the BFM's monitor side
+- **Issue #965** (closed): Retire the ERC command examples that skip substrate isolation when the five analog leaf records are refreshed
+- **PR #1025**: Retire the analog leaf ERC command examples and re-mint the five leaf records
+- **Issue #970** (closed): Remove attribution_walk.py from diff-driver-pex: it reproduces a klt resistance figure that klt stopped reporting in November, and nothing runs it
+- **PR #1026**: chore(sim): remove attribution_walk.py from diff-driver-pex
+- **Issue #955** (closed): Remove the ungraded baseline LVS run from the analog leaf checks: it has read `mismatch` in all 51 records and is the largest report each one freezes
+- **PR #1014**: refactor: stop running the ungraded baseline LVS in analog leaf checks
+- **Issue #906** (closed): Remove the timing waiver path from flow/: its table has never held an entry, and the real top refuses one
+- **PR #1019**: Remove the unused timing waiver path from flow/
+- **Issue #933** (closed): Remove the re-pin history from signoff/toolchain.json's note: four of nine edits changed no pin field, and it still reads item 11 analog as unmet
+- **PR #1021**: docs(signoff): drop the re-pin history from signoff/toolchain.json's note
+- **PR #1017**: chore(loom): resync installed Loom to v0.20.184
+- **Issue #910** (closed): Remove the flow lint's opt-in --klt-check tier: it fails on all 386 committed reports and nothing runs it
+- **PR #1007**: refactor(flow): remove the lint's opt-in --klt-check tier
+- **Issue #945** (closed): Remove the stub's copied results from docs/characterization.md: all six records it calls current were superseded on 2026-10-22, and section 5 says no record measures the real RTL
+- **PR #1018**: docs(characterization): remove the stub's copied results and point to the records
+- **Issue #911** (closed): Remove the second copy of the grader pin from signoff/check.py: read signoff/toolchain.json, as the CI job already does
+- **PR #1012**: refactor(signoff): read the grader pin from signoff/toolchain.json alone
+- **Issue #1004** (closed): Receive path: test the missing-EOP watchdog, which no testbench drives
+- **PR #1006**: test: drive the receive path's missing-EOP watchdog
+- **Issue #948** (closed): Remove the stub's post-layout driver from flow/: the real top has its own, no check reads the stub's result, and its next record would deny the real top's layout exists
+- **PR #1016**: refactor(flow): retire the stub's post-layout driver
+- **Issue #964** (closed): Stop binding the physical driver's source in the item 2 layout attestation: 11 of 18 re-attestations moved nothing else, and the layout never changed in those
+- **PR #1008**: fix(signoff): stop binding the physical driver's source in the item 2 layout attestation
 - **Issue #1005** (closed): Receive path: measure data-edge jitter tolerance in RTL against the USB 2.0 receiver limits
 - **PR #1009**: test: measure receive-path data-edge jitter tolerance against the USB 2.0 receiver limits
 - **Issue #998** (closed): Stop running extract, LVS and DRC on the five UTMI top rebuilds that are never committed: not verdicts of record, and they have matched in all ten six-corner runs
@@ -767,39 +833,4 @@ by the Guide triage agent. Newest entries first.
 - **PR #225**: docs: rewrite characterization per-row table from committed sim records and re-pin item 8
 - **Issue #218** (closed): T1 item 8 (characterization report): docs/characterization.md is stale — it reports zero evidenced §6 rows while 45/225-point analog records pass; refresh and re-pin
 - **PR #226**: feat: add differential_driver analog layout generator and DRC/ERC-clean GDS
-
-### 2026-10-27
-
-- **PR #214**: chore: bump pinned klayout-tools to 0.8.0 in flow defaults and docs
-- **Issue #213** (closed): Bump klayout-tools pin 0.7.0 → 0.8.0
-- **PR #211**: feat(signoff): bind not_applicable statement for T1 item 6 digital, re-pin klt 0.8.0
-- **Issue #208** (closed): T1 item 6 (Monte Carlo, digital partition): bound not_applicable statement for the UTMI digital rows
-- **PR #210**: feat(signoff): cite T1 item 1 digital via klt attest envelope
-- **Issue #206** (closed): T1 item 1 (design sources, digital partition): attest and cite the ready UTMI source inventory as 1.digital
-
-### 2026-10-24
-
-- **PR #203**: refactor: share cocotb Monitor base and RxMonitor across verification suites
-- **Issue #200** (closed): Consolidate duplicated cocotb monitor classes in verification tests
-- **PR #202**: refactor: share record-header, hash and JSON helpers across sim harness
-- **Issue #201** (closed): Consolidate duplicated record-header lint and hash helpers in sim/harness
-- **PR #198**: feat: store Monte Carlo mismatch evidence in the artifact store
-
-### 2026-10-23
-
-- **PR #197**: feat: store mismatch campaign evidence in the artifact store
-- **Issue #195** (closed): Rewire sim/run_mismatch.py Monte Carlo campaigns to the artifact store
-- **PR #194**: feat: store new sim evidence in the artifact store with manifest-based records
-
-### 2026-10-22
-
-- **PR #189**: docs: remove stale harness sharing analysis
-- **Issue #174** (closed): Remove sim/harness/SHARING.md: closed #119 analysis with drifted line counts and citations
-- **PR #176**: sim: mismatch Monte Carlo evidence for the receiver sensitivity and threshold rows
-- **Issue #166** (closed): T1 item 6 (analog): Monte Carlo mismatch evidence for the receiver sensitivity and threshold rows, and correct the "no statistical row" statement
-- **PR #184**: flow: re-qualify digital flow records under open_pdks f6eeac7
-- **PR #172**: feat(layout): sky130 differential_receiver layout with DRC/LVS/ERC evidence and analog record lint
-- **PR #177**: test(sim): re-qualify cited analog sim records under open_pdks f6eeac7
-- **Issue #152** (closed): Re-qualify cited sim and flow records under open_pdks f6eeac7 (child of #151)
-- **Issue #167** (closed): T1 items 2-4 (analog): lay out the differential receiver as the first DRC/LVS-verified analog leaf
 
