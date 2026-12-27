@@ -2,6 +2,41 @@
 
 Sections moved byte-for-byte from [WORK_LOG.md](../WORK_LOG.md) by `loom-daemon work-docs archive`.
 
+### 2026-10-27
+
+- **PR #214**: chore: bump pinned klayout-tools to 0.8.0 in flow defaults and docs
+- **Issue #213** (closed): Bump klayout-tools pin 0.7.0 → 0.8.0
+- **PR #211**: feat(signoff): bind not_applicable statement for T1 item 6 digital, re-pin klt 0.8.0
+- **Issue #208** (closed): T1 item 6 (Monte Carlo, digital partition): bound not_applicable statement for the UTMI digital rows
+- **PR #210**: feat(signoff): cite T1 item 1 digital via klt attest envelope
+- **Issue #206** (closed): T1 item 1 (design sources, digital partition): attest and cite the ready UTMI source inventory as 1.digital
+
+### 2026-10-24
+
+- **PR #203**: refactor: share cocotb Monitor base and RxMonitor across verification suites
+- **Issue #200** (closed): Consolidate duplicated cocotb monitor classes in verification tests
+- **PR #202**: refactor: share record-header, hash and JSON helpers across sim harness
+- **Issue #201** (closed): Consolidate duplicated record-header lint and hash helpers in sim/harness
+- **PR #198**: feat: store Monte Carlo mismatch evidence in the artifact store
+
+### 2026-10-23
+
+- **PR #197**: feat: store mismatch campaign evidence in the artifact store
+- **Issue #195** (closed): Rewire sim/run_mismatch.py Monte Carlo campaigns to the artifact store
+- **PR #194**: feat: store new sim evidence in the artifact store with manifest-based records
+
+### 2026-10-22
+
+- **PR #189**: docs: remove stale harness sharing analysis
+- **Issue #174** (closed): Remove sim/harness/SHARING.md: closed #119 analysis with drifted line counts and citations
+- **PR #176**: sim: mismatch Monte Carlo evidence for the receiver sensitivity and threshold rows
+- **Issue #166** (closed): T1 item 6 (analog): Monte Carlo mismatch evidence for the receiver sensitivity and threshold rows, and correct the "no statistical row" statement
+- **PR #184**: flow: re-qualify digital flow records under open_pdks f6eeac7
+- **PR #172**: feat(layout): sky130 differential_receiver layout with DRC/LVS/ERC evidence and analog record lint
+- **PR #177**: test(sim): re-qualify cited analog sim records under open_pdks f6eeac7
+- **Issue #152** (closed): Re-qualify cited sim and flow records under open_pdks f6eeac7 (child of #151)
+- **Issue #167** (closed): T1 items 2-4 (analog): lay out the differential receiver as the first DRC/LVS-verified analog leaf
+
 ### 2026-10-21
 
 - **PR #181**: fix(signoff): refresh item-10 ci.yml pin after comment-only change
