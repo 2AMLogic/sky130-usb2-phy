@@ -242,8 +242,8 @@ def sandbox(tmp_path, monkeypatch):
     monkeypatch.setattr(runner, "_git", lambda *a: "abcdef0" if "--short=7" in a
                         else ("abcdef0" * 5 + "abcde" if "rev-parse" in a else ""))
 
-    def fake(request_path, outdir, backend, workdir, pdk_root=None):
-        req = json.loads(Path(request_path).read_text())
+    def fake(workdir, backend, pdk_root=None):
+        req = json.loads((workdir / "request.json").read_text())
         mat = RES if len(req["corners"]["process"]) == 25 else LEGACY
         rep = fake_report(mat)
         for c in rep["corners"]:

@@ -298,7 +298,7 @@ def _sandbox(monkeypatch, root):
 
 
 def _stub_klt(monkeypatch, root, rep):
-    def fake(request_path, outdir, backend, workdir, pdk_root=None):
+    def fake(workdir, backend, pdk_root=None):
         assert backend == "batch"
         for c in rep["corners"]:
             log = root / f"{c['process']}{c['temperature_c']}{c['supply_v']['vsup']}.log"
