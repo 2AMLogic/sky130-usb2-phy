@@ -583,7 +583,7 @@ pad-side receive interface tests below.
 klt functional-verification verification/request-usb-utmi_top.json --format json
 ```
 
-What it covers (40 tests; issue #52's acceptance criteria, then the
+What it covers (41 tests; issue #52's acceptance criteria, then the
 pad-side receive interface):
 
 - **DP/DM loopback** (`test_loopback_*`): a packet is handed to the UTMI TX
@@ -609,6 +609,11 @@ pad-side receive interface):
   `test_txvalid_lags_dataout_by_the_skew_guard_flop`) and the one-byte-per-
   acknowledge property of the 144→30 MHz `TxReady` crossing
   (`test_txready_is_exactly_one_utmi_cycle_per_byte`).
+- **`TxValid` rising as a packet ends** (issue #1069,
+  `test_txvalid_rising_as_a_packet_ends_loses_no_byte`): the idle gap
+  between two packets is swept across the end of the first one, at all 12
+  alignments of the two clocks, for four first packets. Each run must send
+  one merged packet or both packets whole, with one `TxReady` per byte.
 - **A negative control**
   (`test_negative_control_over_advancing_link_corrupts_packet`): a link
   controller that advances more than one byte per acknowledge — exactly what

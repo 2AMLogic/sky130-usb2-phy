@@ -402,6 +402,35 @@ The ERC report is 0.5 MB and 14,000 lines, with
 (digital) cite the new physical record's envelopes and item 7 (digital) the
 new post-layout record's, and the verdict is unchanged at 17 of 22.
 
+### 1.11 Real-top records re-minted for the `TxReady` qualification (#1069)
+
+`rtl/usb_utmi_top.v` now acknowledges a byte only if `TxValid` was high on
+the edge on which the framer sampled it. Before, a next packet raising
+`TxValid` as one ended got a `TxReady` for a byte never taken, and went out
+without its first byte. The fix adds one flip-flop, `txvalid_144_q`. So the
+synthesized netlist moved: 980 to 995 cells, 324 to 325 flip-flops, 12495.73
+to 12496.99 µm². The eight records below were re-minted at `27cc274`, which
+carries the RTL and the test that shows the defect, under klt 0.10.0:
+
+| Experiment | Superseded | New | Scope |
+|---|---|---|---|
+| `utmi-top` synthesis-only | `20261226-040151-4d9a248-tt_025C_1v80` | `20261228-191115-27cc274-tt_025C_1v80` | two byte-identical syntheses; RTL suite 41/41; gate-level 40/41, the standing white-box failure; the netlist-delta disclosure of DR-0009 |
+| `utmi-top` physical (`ss_n40C_1v60`) | `20261226-174539-3aefd84-ss_n40C_1v60` | `20261228-194430-27cc274-ss_n40C_1v60` | P&R, STA, extract, LVS, DRC and ERC |
+| `utmi-top` physical (other 5 corners) | `20261226-044522-4d9a248-<corner>` | `20261228-194430-27cc274-<corner>` | P&R, STA, extract, LVS and DRC |
+| `utmi-top` post-layout | `20261226-175458-3aefd84-tt_025C_1v80` | `20261228-195420-27cc274-tt_025C_1v80` | parasitics, SDF, annotated FV (39/39 pass; full suite 39/41, the two declared white-box tests) |
+
+**What moved.** The committed stream is the `ss_n40C_1v60` build's: GDS
+`sha256:c6fe02ec…` (was `29cb997b…`) and routed DEF `sha256:834edf4c…` (was
+`fc6cae2d…`). On that DEF all six corners pass: setup WNS +1.237 to
++5.367 ns (was +0.997 to +5.202 ns) and hold WNS +0.103 to +0.191 ns (was
++0.072 to +0.197 ns), no TNS. The clock trees have one more register on
+`clk_144` (282, was 281; 43 on `clk_utmi`). On the new stream LVS matches,
+DRC is clean against the pinned deck and the ERC report reads `clean_partial`
+with no violating gate. The recorded generator was re-run once more for the
+item 2 attestation and reproduced the four committed layout files byte for
+byte. No request, constraint or check changed, item 5 (digital) stays
+uncited, and the verdict is unchanged at 17 of 22.
+
 ## 2. `spec/usb2-phy.md` §6 — per-row evidence index
 
 Rows are cited by the handle in the `Row` column of §6's table, written
