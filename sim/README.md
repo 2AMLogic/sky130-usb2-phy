@@ -505,12 +505,15 @@ relative paths under the run's `repo-inputs/` directory. The driver also names
 the static and signal-quality variants for its requests and run IDs.
 `sim/tests/test_pex_runner.py` exercises all five entry points. The single-ended
 receivers share extracted-leg grading in `sim/harness/se_receiver_pex.py`.
-The pull-up's trim evaluator lives in its own `run.py`. Both read each requested
-corner's id, supply and raw extracted measurements through
-`pex_equivalence.extracted_corners`, the one traversal in `sim/harness/pex_equivalence.py`;
-it is a view of the delta rows for grading, and the equivalence gate there stays
-the authority on which rows are valid and on the exit code. The differential
-receiver and driver write `equivalence.json` only.
+The pull-up's trim evaluator lives in its own `run.py`. Both pass their per-corner
+checks to `pex_runner.grade_corners`, the one report assembly in
+`sim/harness/pex_runner.py`: it reads each requested corner's id, supply and raw
+extracted measurements through `pex_equivalence.extracted_corners`, the one
+traversal in `sim/harness/pex_equivalence.py`, and writes the corners in request
+order with the verdict reduced over every visited check. The traversal is a view
+of the delta rows for grading, and the equivalence gate there stays the authority
+on which rows are valid and on the exit code. The differential receiver and driver
+write `equivalence.json` only.
 
 Cold start (one leaf shown; the other two differ only in directory):
 
