@@ -54,6 +54,7 @@ spec/
 | [0016](decision-records/0016-fs-pad-capacitance-and-receiver-hysteresis.md) | Full-speed pad capacitance and single-ended receiver hysteresis | Proposed |
 | [0017](decision-records/0017-utmi-top-layout-of-record.md) | The `usb_utmi_top` layout of record is the build that closes at all six corners | Proposed |
 | [0018](decision-records/0018-single-ended-receiver-output-skew-window.md) | A skew window for the single-ended receiver outputs, row 6-17 only | Ratified (operator ruling 2026-12-23) |
+| [0019](decision-records/0019-driver-matching-crossover-yield-feasibility.md) | Driver matching and crossover yield: schematic-level levers studied, none closes the gap | Proposed |
 
 A record is never deleted or rewritten once ratified — a later change
 supersedes it with a new record rather than editing history in place.
