@@ -6,7 +6,7 @@ machine-generated and is overwritten wholesale on each update; nothing
 outside the markers is touched by automation.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-27T07:42:49Z (snapshot; compare against live labels)_
+_Generated: 2026-12-28T12:25:03Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -24,7 +24,6 @@ _None._
 `loom:important`; taken before unlabelled work.
 
 - **#436**: diff-driver-pex: drop check_nonzero_envelope on the citable re-run, so exit 0 asserts a clean extraction *(held)*
-- **#860**: T1 item 6 (analog): driver matching and crossover miss the yield target; study schematic-level levers and record feasibility in a decision record
 
 ## Ready
 
@@ -42,7 +41,7 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-- **#860**: T1 item 6 (analog): driver matching and crossover miss the yield target; study schematic-level levers and record feasibility in a decision record
+_None._
 
 ## PRs Awaiting Review
 
@@ -52,7 +51,7 @@ _None._
 
 ## Approved (Awaiting Merge)
 
-PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides).
+PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides), and PRs marked `*(draft: not queued)*` are drafts the Champion queue skips.
 
 _None._
 
@@ -60,9 +59,8 @@ _None._
 
 Issues carrying `loom:curated`.
 
-- **#394**: Merge queue: add the merge_group trigger and adapt the PR-metadata gates *(curated)*
+- **#394**: Merge queue: add the merge_group trigger and adapt the PR-metadata gates *(curated)* *(held)*
 - **#404**: T1 item 7 (analog): klt pex report for the differential_driver leaf, then cite all five leaf reports as 7.analog *(curated)*
-- **#860**: T1 item 6 (analog): driver matching and crossover miss the yield target; study schematic-level levers and record feasibility in a decision record *(curated)*
 
 ## Proposed (Architect / Hermit)
 
@@ -83,13 +81,13 @@ Issues carrying `loom:curated`.
 |------|-------|
 | Operator merge-risk holds | 0 |
 | Very important | 1 |
-| Important | 2 |
+| Important | 1 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 1 |
+| In Progress (`loom:building`) | 0 |
 | Held, no other bucket | 2 |
 | PRs awaiting review | 0 |
 | Approved PRs awaiting merge | 0 |
-| Curated | 3 |
+| Curated | 2 |
 | Architect / Hermit proposals | 6 |
 | Active epics | 1 |
 <!-- guide:plan-body:end -->

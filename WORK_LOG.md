@@ -11,6 +11,17 @@ by the Guide triage agent. Newest entries first.
 
 ## Entries
 
+### 2026-12-28
+
+- **PR #879**: docs: record driver yield feasibility study as decision record 0019
+- **Issue #860** (closed): T1 item 6 (analog): driver matching and crossover miss the yield target; study schematic-level levers and record feasibility in a decision record
+
+### 2026-12-27
+
+- **PR #1065**: refactor(sim): pass one run directory to invoke_klt so the request and netlist cannot diverge
+- **Issue #1064** (closed): Pass one run directory to invoke_klt in the analog corner harness
+- **PR #1063**: chore(loom): resync installed Loom to v0.20.192
+
 ### 2026-12-26
 
 - **Issue #1053** (closed): Share the analog ERC record projection between the leaf runner and flow lint
@@ -815,22 +826,4 @@ by the Guide triage agent. Newest entries first.
 - **Issue #240** (closed): Consolidate se_receiver_dm/dp gen.py: 302-line near-duplicate generators
 - **PR #239**: refactor: share analog leaf generator helpers in gen_common.py
 - **Issue #238** (closed): Consolidate copy-pasted helpers across five analog layout gen.py files
-
-### 2026-10-28
-
-- **PR #237**: docs: scope netlist byte-identity claims to one host
-- **Issue #236** (closed): Committed design/netlist/*.spice do not regenerate byte-identically on all hosts (xschem line wrapping)
-- **PR #235**: refactor: export netlists via klt netlist --block instead of raw xschem call
-- **Issue #232** (closed): Replace raw xschem call in design/export_netlist.sh with klt netlist --block
-- **PR #230**: feat: attest analog design sources as 1.analog with klt-based netlist freshness check
-- **Issue #219** (closed): T1 item 1 (design sources, analog partition): attest the five analog leaf schematics + netlists and cite them as 1.analog
-- **PR #227**: feat(layout): add sky130 dplus_pullup layout with DRC/LVS/ERC evidence
-- **Issue #222** (closed): T1 items 2-4, 11 (analog layout): lay out the dplus_pullup leaf with DRC, LVS and ERC supply evidence
-- **PR #228**: feat: add sky130 se_receiver_dp and se_receiver_dm analog layouts with check records
-- **Issue #221** (closed): T1 items 2-4, 11 (analog layout): lay out the se_receiver_dp and se_receiver_dm leaves with DRC, LVS and ERC supply evidence
-- **PR #229**: feat: declare analog statistical rows and cite receiver yield reports under item 6
-- **Issue #224** (closed): T1 item 6 (Monte Carlo, analog): declare the analog statistical row set and cite the committed klt yield reports as 6.analog
-- **PR #225**: docs: rewrite characterization per-row table from committed sim records and re-pin item 8
-- **Issue #218** (closed): T1 item 8 (characterization report): docs/characterization.md is stale — it reports zero evidenced §6 rows while 45/225-point analog records pass; refresh and re-pin
-- **PR #226**: feat: add differential_driver analog layout generator and DRC/ERC-clean GDS
 
