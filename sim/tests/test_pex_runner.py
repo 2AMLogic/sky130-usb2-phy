@@ -8,9 +8,11 @@ its count-only inline equivalence gate for the shared exact-pair gate, and
 sim/dplus-pullup-pex/run.py. Each entry point supplies thin `Bench` configs (plus,
 for the pull-up, its own extracted-leg trim evaluator). Issue #664 took the
 envelope-to-grading translation both graded benches each carried -- delta rows to
-per-corner raw measurements -- into `pex_equivalence.extracted_corners`. What must
-not regress: each entry point still selects its OWN layout, testbench and
-reference record,
+per-corner raw measurements -- into `pex_equivalence.extracted_corners`; issue
+#1067 took the report assembly after it -- corners in request order, the verdict
+over every visited check -- into `pex_runner.grade_corners`, to which both
+callbacks pass their per-corner checks. What must not regress: each entry point
+still selects its OWN layout, testbench and reference record,
 stages and freezes its snapshot beneath its OWN bench directory, composes the
 snapshot as deck + inlined includes, keeps the committed per-bench snapshot
 byte-for-byte where the committed run already follows that composition, and
@@ -1086,9 +1088,50 @@ def test_grading_callbacks_take_their_corner_inputs_from_the_shared_traversal(mo
 @pytest.mark.parametrize("grader", list(GRADERS))
 def test_no_grader_keeps_a_private_copy_of_the_envelope_translation(grader):
     """The envelope-to-grading contract -- the delta row's field names, and the
-    missing-value convention -- is spelled by the one shared traversal alone, so
-    a change to it is one edit, not one per grader."""
+    missing-value convention -- is spelled by the one shared traversal alone, and
+    that traversal is consumed by the one shared report helper alone (issue #664
+    took the translation into `extracted_corners`; #1067 took the report assembly
+    after it into `pex_runner.grade_corners`), so a change to either is one edit,
+    not one per grader: a grader hands its per-corner checks to the helper and
+    spells neither the traversal nor the delta row's fields itself."""
     source = GRADERS[grader].read_text()
-    assert "extracted_corners(" in source
+    assert "grade_corners(" in source
+    for token in ("extracted_corners(", "extracted_value", "spec_row", 'unit["supply_v"]'):
+        assert token not in source, token
+
+
+def test_the_shared_report_helper_is_the_one_consumer_of_the_shared_traversal():
+    """`pex_runner.grade_corners` walks `pex_equivalence.extracted_corners` and
+    nothing else: the runner spells no delta row field either, so the traversal's
+    contract reaches grading.json through one call site."""
+    source = Path(pex_runner.__file__).read_text()
+    assert "pex_equivalence.extracted_corners(" in source
     for token in ("extracted_value", "spec_row", 'unit["supply_v"]'):
         assert token not in source, token
+
+
+@pytest.mark.parametrize("bench", list(CHECKS))
+def test_shared_report_helper_keeps_an_earlier_failure_under_a_repeated_corner_id(monkeypatch, bench):
+    """Issue #1067: the report helper reduces the verdict over every visited
+    corner, not over the displayed entries. When the traversal yields a corner id
+    twice, the later visit's entry is the one displayed, but a failing earlier
+    visit still fails the grading."""
+    cfg = cfg_of(bench)
+    env, tb = envelope_from_reference(cfg), json.loads(cfg.tb().read_text())
+    binding = FACTS[bench]["binding"][0]
+    real = pex_equivalence.extracted_corners
+    visits = []
+
+    def probe(envelope, request):
+        corners = list(real(envelope, request))
+        visits.extend(cid for cid, _, _ in corners)
+        cid, supply, raw = corners[0]
+        yield cid, supply, dict.fromkeys(raw)  # first visit of the corner: every check FAILs
+        yield from corners
+
+    monkeypatch.setattr(pex_equivalence, "extracted_corners", probe)
+    grading = cfg.grade_extracted(cfg, env, tb)
+    assert visits == [TT, binding]
+    assert list(grading["corners"]) == [TT, binding]
+    assert all(r["verdict"] == "pass" for r in grading["corners"][TT]["checks"])  # the later entry
+    assert not grading["all_pass"]

@@ -26,7 +26,9 @@ ratified 'FS device D+ pull-up' row), the disabled-state D+ voltage keeps its
 0.8 V bound, and the leakage/supply currents are recorded as engineering data (no
 ratified limit). klt pex grades only the request's declared supply-absolute limits
 (the two voff rows); the trim criterion is existential over codes within each
-corner, which no per-row limit can express.
+corner, which no per-row limit can express. The per-corner entries go through the
+shared `pex_runner.grade_corners`, which walks the requested corners
+(`pex_equivalence.extracted_corners`) and assembles the document.
 
 Evidence is staged for `python3 sim/run_store_evidence.py dplus-pullup-pex
 <stage-dir>`.
@@ -40,50 +42,51 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "sim"))
 
-from harness import pex_equivalence, results, trim  # noqa: E402
-from harness.pex_runner import Bench, main  # noqa: E402
+from harness import results, trim  # noqa: E402
+from harness.pex_runner import Bench, grade_corners, main  # noqa: E402
+
+
+def _grade_corner(cid: str, vpu: float, raw: dict, bench_tb: dict, trim_cfg: dict) -> dict:
+    """One corner's grading entry under the committed bench's own evaluator: the two
+    disabled-state bounds, the trim check and the trim details."""
+    meas = results.scaled_measurements(raw.items(), bench_tb["measure"])
+    codes = int(trim_cfg["codes"])
+    prefix = trim_cfg["measure_prefix"]
+    rows = []
+    for name in ("voff_d1_v", "voff_d0_v"):
+        rule = bench_tb["checks"][name]
+        limit = rule["max"]
+        value = raw.get(name)
+        passed = name in meas and not results.rule_problems(name, rule, meas, vpu)
+        if isinstance(value, float) and not math.isfinite(value):
+            value = None  # JSON has no representation for infinity or NaN.
+        rows.append({"corner_id": cid, "check": f"{name} <= {limit:g} V", "value": value,
+                     "verdict": "pass" if passed else "FAIL",
+                     "bound": f"<= {limit:g} V"})
+    v_dp = [meas.get(f"{prefix}{k:02d}_v") for k in range(codes)]
+    derived, problems = trim.analyse(v_dp, vpu, trim_cfg)
+    in_window = int(derived.get("n_in_window", 0))
+    best = None
+    if "best_code" in derived:
+        best = {"code": int(derived["best_code"]), "r_ohm": derived["best_r_ohm"],
+                "err_ohm": derived["best_err_ohm"]}
+    rows.append({"corner_id": cid,
+                 "check": "every code finite-positive and >= 1 code inside "
+                          f"[{trim_cfg['lo_ohm']:g}, {trim_cfg['hi_ohm']:g}] ohm",
+                 "value": {"n_in_window": in_window, "best": best},
+                 "verdict": "pass" if not problems else "FAIL",
+                 "bound": "trim.analyse over the 16 code voltages at the 15 kohm load"})
+    return {"checks": rows, "trim_problems": problems,
+            "r_eff_ohm": {f"c{k:02d}": derived.get(f"r_c{k:02d}_ohm") for k in range(codes)}}
 
 
 def grade_extracted(cfg: Bench, envelope: dict, tb: dict) -> dict:
-    """The committed bench's own evaluator on the extracted leg, per corner."""
+    """The committed bench's own evaluator on the extracted leg, per corner; the
+    report around the entries is the shared `pex_runner.grade_corners`."""
     # The reference belongs to <tolerance bench>/corners/<run>/report.json.
     bench_tb = json.loads((cfg.reference_report.parents[2] / "testbench/tb.json").read_text())
-    trim_cfg = bench_tb["trim"]
-    codes = int(trim_cfg["codes"])
-    prefix = trim_cfg["measure_prefix"]
-    corners = {}
-    all_pass = True
-    for cid, vpu, raw in pex_equivalence.extracted_corners(envelope, tb):
-        meas = results.scaled_measurements(raw.items(), bench_tb["measure"])
-        rows = []
-        for name in ("voff_d1_v", "voff_d0_v"):
-            rule = bench_tb["checks"][name]
-            limit = rule["max"]
-            value = raw.get(name)
-            passed = name in meas and not results.rule_problems(name, rule, meas, vpu)
-            if isinstance(value, float) and not math.isfinite(value):
-                value = None  # JSON has no representation for infinity or NaN.
-            rows.append({"corner_id": cid, "check": f"{name} <= {limit:g} V", "value": value,
-                         "verdict": "pass" if passed else "FAIL",
-                         "bound": f"<= {limit:g} V"})
-        v_dp = [meas.get(f"{prefix}{k:02d}_v") for k in range(codes)]
-        derived, problems = trim.analyse(v_dp, vpu, trim_cfg)
-        in_window = int(derived.get("n_in_window", 0))
-        best = None
-        if "best_code" in derived:
-            best = {"code": int(derived["best_code"]), "r_ohm": derived["best_r_ohm"],
-                    "err_ohm": derived["best_err_ohm"]}
-        rows.append({"corner_id": cid,
-                     "check": "every code finite-positive and >= 1 code inside "
-                              f"[{trim_cfg['lo_ohm']:g}, {trim_cfg['hi_ohm']:g}] ohm",
-                     "value": {"n_in_window": in_window, "best": best},
-                     "verdict": "pass" if not problems else "FAIL",
-                     "bound": "trim.analyse over the 16 code voltages at the 15 kohm load"})
-        corners[cid] = {"supply_v": vpu, "checks": rows, "trim_problems": problems,
-                        "r_eff_ohm": {f"c{k:02d}": derived.get(f"r_c{k:02d}_ohm")
-                                      for k in range(codes)}}
-        all_pass = all_pass and all(r["verdict"] == "pass" for r in rows)
-    return {"leaf": cfg.leaf, "leg": "extracted", "all_pass": all_pass, "corners": corners}
+    return grade_corners(cfg, envelope, tb,
+                         lambda cid, vpu, raw: _grade_corner(cid, vpu, raw, bench_tb, bench_tb["trim"]))
 
 
 def summarize(grading: dict) -> list[str]:
