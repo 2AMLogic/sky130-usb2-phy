@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Synthesize the real UTMI datapath (`usb_utmi_top`) and write one synthesis-only record.
 
-This is the sibling of `flow/run_flow.py`, not a mode of it: `run_flow.py` is
-the six-stage driver for the `smoke-utmi_stub` toolchain experiment and is
-left untouched (its records must stay byte-identical). This driver runs only
+Shared helpers come from `flow/run_flow.py`, which is a library and no longer
+a driver (the `smoke-utmi_stub` driver that lived there was retired in #1013;
+that experiment's records are frozen). This driver runs only
 stage 1 -- `klt synthesize` -- for the experiment `utmi-top`, plus a
 gate-level re-run of `verification/test_usb_utmi_top.py` against the
 resulting netlist. It does no place-and-route, STA, extraction, LVS or DRC;
@@ -16,7 +16,9 @@ Steps:
   1. `klt synthesize` the committed request `flow/request-synth-usb_utmi_top.json`
      twice, from two clean scratch directories under `flow/build/utmi-top/`,
      and require the two netlists to be byte-identical (no normalisation is
-     applied -- the Yosys output carries no host paths or timestamps).
+     applied -- the Yosys output carries no host paths or timestamps). The
+     template is read once: one resolved, serialized request goes to both runs
+     and into the record, which cites the template bytes it used.
   2. Copy the netlist to `design/netlist/usb_utmi_top.v`.
   3. Run the existing RTL suite and the same suite against the netlist
      (`klt functional-verification`, sky130_fd_sc_hd behavioural models
@@ -54,7 +56,12 @@ from pathlib import Path
 FLOW_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(FLOW_DIR))
 import run_flow  # noqa: E402  (path set above on purpose)
-from check_records import RECORD_KIND_SYNTH_ONLY, RECORD_SCHEMA, sha256_file  # noqa: E402
+from check_records import (  # noqa: E402
+    RECORD_KIND_SYNTH_ONLY,
+    RECORD_SCHEMA,
+    sha256_bytes,
+    sha256_file,
+)
 
 REPO_ROOT = run_flow.REPO_ROOT
 EXPERIMENT = "utmi-top"
@@ -93,13 +100,6 @@ CLOCK_NOTE = (
     "describe the 144 MHz domain, and no per-clock constraint was applied. Nothing "
     "in this record is a timing claim for either domain."
 )
-
-TOOL_GAPS = [
-    # `klt synthesize` has one clock_period_ns for a two-clock design.
-    "https://github.com/2AMLogic/klayout-tools/issues/2883",
-    # `options.defines` with a null value fails in released klt 0.7.0.
-    "https://github.com/2AMLogic/klayout-tools/issues/2884",
-]
 
 STAGES_NOT_RUN_REASON = (
     "Out of scope for this record: issue #104 is synthesis only. Place and route, "
@@ -152,31 +152,39 @@ def liberty_cell_areas(pdk_root: str, variant: str, deck_name: str) -> dict[str,
     return areas
 
 
-def synth_once(tag: str, env: dict[str, str]) -> tuple[dict, Path, Path]:
+def synth_once(tag: str, request_bytes: bytes, env: dict[str, str]) -> tuple[dict, Path]:
+    """One `klt synthesize` from `request_bytes` in a fresh scratch directory.
+
+    Both runs are handed the same serialized request (issue #1049), so the
+    reproducibility experiment compares the committed request with itself, not
+    with whatever the template became between the runs.
+    """
     work = SCRATCH / tag
     if work.exists():
         shutil.rmtree(work)
     work.mkdir(parents=True)
-    request = run_flow.resolve_synth(SYNTH_REQUEST)
     req_path = work / "request-synth.json"
-    run_flow.write_json(req_path, request)
+    req_path.write_bytes(request_bytes)
     envelope = run_flow.run_klt(["synthesize", req_path.name], work, env)
-    netlist = Path(run_flow.envelope_path(envelope.get("netlist_path"), "synthesize.netlist_path"))
-    return envelope, netlist, req_path
+    netlist = Path(run_flow.synthesize_netlist_path(envelope, work))
+    return envelope, netlist
 
 
-def fv_run(fv_klt: list[str], request: dict, env: dict[str, str], name: str) -> tuple[dict, int]:
-    """Run `klt functional-verification`; the testbench module resolves from verification/."""
-    req_path = REPO_ROOT / "verification" / f"_{name}.tmp.json"
-    run_flow.write_json(req_path, request)
-    try:
-        cmd = [*fv_klt, "functional-verification", req_path.name, "--format", "json"]
-        say(f"    $ (cd verification && {' '.join(cmd)})")
-        result = subprocess.run(
-            cmd, cwd=str(REPO_ROOT / "verification"), env=env, capture_output=True, text=True
-        )
-    finally:
-        req_path.unlink(missing_ok=True)
+def fv_run(fv_klt: list[str], request: dict, env: dict[str, str]) -> tuple[dict, int]:
+    """Run `klt functional-verification` with an inline request from verification/.
+
+    Inline JSON, as `flow/postlayout_verify_utmi_top.py` does: `request_dir`
+    for it is `os.getcwd()`, so the testbench module and `monitors` resolve
+    next to the committed suite without a request file being written into the
+    tree. Returns the parsed report and klt's actual exit status -- 3 is a
+    failing regression, a verdict the caller records rather than an error.
+    """
+    cmd = [*fv_klt, "functional-verification", json.dumps(request), "--format", "json"]
+    shown = [*fv_klt, "functional-verification", "<inline request>", "--format", "json"]
+    say(f"    $ (cd verification && {' '.join(shown)})")
+    result = subprocess.run(
+        cmd, cwd=str(REPO_ROOT / "verification"), env=env, capture_output=True, text=True
+    )
     try:
         return json.loads(result.stdout), result.returncode
     except json.JSONDecodeError:
@@ -206,9 +214,9 @@ def fv_summary(report: dict, rc: int) -> dict:
     }
 
 
-def sources_in_request() -> list[str]:
-    doc = run_flow.load_json(SYNTH_REQUEST)
-    return [str((FLOW_DIR / s).resolve().relative_to(REPO_ROOT)) for s in doc["sources"]]
+def repo_sources(request: dict) -> list[str]:
+    """The resolved request's absolute sources as the record cites them."""
+    return [str(Path(s).relative_to(REPO_ROOT)) for s in request["sources"]]
 
 
 def read_klt_version(klt_cmd: list[str], env: dict[str, str]) -> str | None:
@@ -288,12 +296,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--fv-klt", default=DEFAULT_FV_KLT, help="command prefix for klt functional-verification")
     args = ap.parse_args(argv)
 
+    template = SYNTH_REQUEST.read_bytes()
+    request = run_flow.resolve_synth(template.decode("utf-8"))
+    request_bytes = run_flow.json_bytes(request)
+    sources = repo_sources(request)
     corners_cfg = run_flow.load_json(FLOW_DIR / "corners.json")
-    corner = run_flow.load_json(SYNTH_REQUEST)["pdk"]["corner"]
+    corner = request["pdk"]["corner"]
     say("flow/run_synth_utmi_top.py")
     say(f"  experiment : {EXPERIMENT}")
     say(f"  request    : {run_flow.rel_to_repo(SYNTH_REQUEST)}  (corner {corner})")
-    say(f"  sources    : {len(sources_in_request())} rtl/usb_*.v")
+    say(f"  sources    : {len(sources)} rtl/usb_*.v")
     if args.dry_run:
         say("  dry run -- nothing executed")
         return 0
@@ -312,9 +324,9 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         say("  [1/3] klt synthesize (run A)")
-        env_a, net_a, _ = synth_once("run-a", env)
+        env_a, net_a = synth_once("run-a", request_bytes, env)
         say("        klt synthesize (run B, fresh scratch dir)")
-        env_b, net_b, req_path = synth_once("run-b", env)
+        env_b, net_b = synth_once("run-b", request_bytes, env)
         identical = net_a.read_bytes() == net_b.read_bytes()
         if not identical:
             print(
@@ -343,7 +355,7 @@ def main(argv: list[str] | None = None) -> int:
         say("  [2/3] RTL functional verification")
         rtl_req = run_flow.load_json(RTL_FV_REQUEST)
         rtl_req["sources"] = [str((RTL_FV_REQUEST.parent / s).resolve()) for s in rtl_req["sources"]]
-        rtl_rep, rtl_rc = fv_run(fv_klt, rtl_req, env, "rtl")
+        rtl_rep, rtl_rc = fv_run(fv_klt, rtl_req, env)
 
         say("  [3/3] gate-level functional verification")
         verilog_dir = Path(pdk_root) / variant / "libs.ref" / CELL_LIBRARY / "verilog"
@@ -353,7 +365,7 @@ def main(argv: list[str] | None = None) -> int:
             str(verilog_dir / f"{CELL_LIBRARY}.v"),
             str(netlist_dest),
         ]
-        gl_rep, gl_rc = fv_run(fv_klt, gl_req, env, "gl")
+        gl_rep, gl_rc = fv_run(fv_klt, gl_req, env)
         fv_klt_version = read_klt_version(fv_klt, env)
     except run_flow.StageError as exc:
         print(f"\nrun_synth_utmi_top: stage failed:\n  {exc}", file=sys.stderr)
@@ -368,7 +380,7 @@ def main(argv: list[str] | None = None) -> int:
     artifacts_dir.mkdir(parents=True, exist_ok=True)
 
     run_flow.write_json(artifacts_dir / "synthesize-report.json", env_a)
-    shutil.copyfile(req_path, artifacts_dir / "request-synth.json")
+    (artifacts_dir / "request-synth.json").write_bytes(request_bytes)
     run_flow.write_json(artifacts_dir / "functional-verification-rtl-report.json", rtl_rep)
     run_flow.write_json(artifacts_dir / "functional-verification-gatelevel-report.json", gl_rep)
     run_flow.write_json(artifacts_dir / "request-gatelevel-fv.json", gl_req)
@@ -396,11 +408,12 @@ def main(argv: list[str] | None = None) -> int:
             "loop reported by the superseded record."
         )
     inputs = [
-        {"path": p, "content_hash": sha256_file(REPO_ROOT / p)} for p in sources_in_request()
+        {"path": p, "content_hash": sha256_file(REPO_ROOT / p)} for p in sources
+    ] + [
+        {"path": run_flow.rel_to_repo(SYNTH_REQUEST), "content_hash": sha256_bytes(template)},
     ] + [
         {"path": run_flow.rel_to_repo(p), "content_hash": sha256_file(p)}
         for p in (
-            SYNTH_REQUEST,
             FV_TEMPLATE,
             RTL_FV_REQUEST,
             REPO_ROOT / "verification" / "test_usb_utmi_top.py",
@@ -430,7 +443,7 @@ def main(argv: list[str] | None = None) -> int:
         "supersedes": run_flow.latest_record_of_kind(records_dir, corner, RECORD_KIND_SYNTH_ONLY),
         "design": {
             "hdl_toplevel": TOP,
-            "sources": sources_in_request(),
+            "sources": sources,
             "anchors_design_claim": True,
             "what_this_is": (
                 "The real UTMI digital datapath (usb_utmi_top and its submodules) mapped to "
@@ -520,7 +533,7 @@ def main(argv: list[str] | None = None) -> int:
             "inputs": inputs,
             "artifacts": artifacts,
         },
-        "tool_gaps": TOOL_GAPS,
+        "tool_gaps": [],
     }
 
     record_path = records_dir / f"{record_id}.md"

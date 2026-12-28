@@ -53,7 +53,11 @@ runner's own arithmetic: it is `supply_net_correspondence` in
 `flow/record_projections.py`, applied to the curated LVS report and the leaf's
 supply-net pair -- the one projection `flow/check_records.py` re-applies to the
 frozen report when it lints, so the writer cannot mint rows the lint rejects
-(#748).
+(#748). So are the eleven `stages.erc` fields the record and the lint both
+read from the ERC envelope: `analog_erc_fields` there, which the writer
+applies to its in-memory report and the lint to the frozen one (#1053). A
+skipped row is a skipped tie by its rule id, as the runner's own gate reads
+it, so an unrelated skipped rule whose reason mentions a tie is not one.
 
 The poly-resistor family was reconciled into the shared helpers per ruling
 #238 ("reconciles the mos/resistor variants explicitly"): the
@@ -84,7 +88,7 @@ all three leaves stays byte-identical (#336).
 | `request-lvs.json` | `klt lvs` request (`klayout-runset`, the PDK's own `sky130.lvs`). Repo-relative paths and a `$PDK_ROOT` placeholder; `run_checks.py` writes the absolute copy. |
 | `request-lvs-curated.json` | Standalone curated sky130 LVS request against the design netlist. Paths resolve from the leaf directory. |
 | `erc-supply-spec.json` | `klt erc` supply spec: supply nets, `ties[]`, the resistor `devices[]` carve-out. Every field is justified in its `_comment`. |
-| `drc-report.json`, `drc-native-report.json`, `lvs-report.json`, `lvs-curated-baseline-report.json`, `lvs-curated-report.json`, `erc-supply-report.json` | `klt`'s own JSON, verbatim, from the last `run_checks.py` run, written into the leaf directory and untracked (`.gitignore`; a fresh clone has none). The committed copy is the one `--record` freezes under `flow/analog-layout-<block>/artifacts/<record-id>/`. |
+| `drc-report.json`, `drc-native-report.json`, `lvs-report.json`, `lvs-curated-report.json`, `erc-supply-report.json` | `klt`'s own JSON, verbatim, from the last `run_checks.py` run, written into the leaf directory and untracked (`.gitignore`; a fresh clone has none). The committed copy is the one `--record` freezes under `flow/analog-layout-<block>/artifacts/<record-id>/`, written from that run's own `klt` stdout rather than copied from these files, which an overlapping run can overwrite (#1043). |
 | `run_checks.py` | Runs `gen.py --check`, both DRC decks, runset and curated LVS, and ERC through `klt`; `--record` mints the append-only record (see `flow/README.md`, "Analog layout records"). |
 
 ```bash
@@ -184,69 +188,36 @@ means re-running that search, not hand-placing it.
 
 ## Curated LVS by leaf
 
-The records use the producer from the initial probe, klt
-`0.9.2.dev111+g978f7464fae1`. Its curated DRC lists 54 unmodelled rules.
-The preceding records from `0.9.3.dev310+ga638216e7fea` list 347. The
-records minted for the #406 bias-resistor repair (and the D+ pull-up control
-re-run that the shared-generator change made stale) use klt
-`0.9.3.dev2626+g0e5dd121c7d2`, whose curated DRC also lists 347 unmodelled
-rules. In the cited records the KLayout module is 0.30.14
-(`lvs-curated-report.json`, `drc-report.json`, `erc-supply-report.json`);
-0.30.12 is only the `/usr/bin/klayout` deck binary that
-`drc-native-report.json` records (with `klayout_module_version: 0.30.14`).
-The curated DRC rules checked and skipped, native
-DRC rule categories and ERC checks are identical for each leaf across these
-sets of records.
-
-Both curated comparisons use the committed GDS and `design/netlist/<leaf>.spice`
-with the sky130 subcircuit-call reader. The first preserves the default comparison
-in `lvs-curated-baseline-report.json`. Its layout counts include individual MOS
-fingers. For example, the differential receiver compares one 10 µm PFET finger
-against a 20 µm reference PFET and reports the second 10 µm finger as unmatched.
-
-The cited comparison checks MOS flavour and combines only parallel
-`nfet__hvi` and `pfet__hvi` devices on each side. It compares resistor R, L
-and W, and requests C, area and perimeter for the driver's MIM capacitors.
+The curated comparison uses the committed GDS and `design/netlist/<leaf>.spice`
+with the sky130 subcircuit-call reader. It checks MOS flavour and combines only
+parallel `nfet__hvi` and `pfet__hvi` devices on each side. It compares resistor
+R, L and W, and requests C, area and perimeter for the driver's MIM capacitors.
 Without the passive geometry checks all five folded circuits match on topology.
-Each leaf uses the same cited report for items 4 and 11. Both columns of counts
-give layout / reference / matched devices.
+Each leaf uses the same cited report for items 4 and 11: the
+`lvs-curated-report.json` that `signoff/block-manifest.json` lists for the
+leaf under `4.analog`. Its `artifacts/<record-id>/` directory names the
+record, `flow/analog-layout-<leaf>/records/<record-id>.md`, which states the
+comparison's layout / reference / matched counts, the producer and the record
+it supersedes. Records minted before #955 also freeze
+`lvs-curated-baseline-report.json`, the same request without its `options`; it
+reads `mismatch` because every drawn MOS finger counts as its own device.
 
-| Leaf | Curated baseline (all mismatch) | Cited curated LVS | Device class unrecognised | Open issue |
-|---|---:|---|---|---|
-| `differential_driver` | 356/244/82 | [match (80/80/80)](../../flow/analog-layout-differential_driver/artifacts/20261123-000447-6beff8e-differential_driver/lvs-curated-report.json) | None | None |
-| `differential_receiver` | 21/20/19 | [match (11/11/11)](../../flow/analog-layout-differential_receiver/artifacts/20261123-000453-6beff8e-differential_receiver/lvs-curated-report.json) | None | None |
-| `dplus_pullup` | 265/40/10 | [match (20/20/20)](../../flow/analog-layout-dplus_pullup/artifacts/20261123-000436-6beff8e-dplus_pullup/lvs-curated-report.json) | None | None |
-| `se_receiver_dm` | 23/22/21 | [match (13/13/13)](../../flow/analog-layout-se_receiver_dm/artifacts/20261123-000459-6beff8e-se_receiver_dm/lvs-curated-report.json) | None | None |
-| `se_receiver_dp` | 23/22/21 | [match (13/13/13)](../../flow/analog-layout-se_receiver_dp/artifacts/20261123-000505-6beff8e-se_receiver_dp/lvs-curated-report.json) | None | None |
+| Leaf | Cited curated LVS | Device class unrecognised | Open issue |
+|---|---|---|---|
+| `differential_driver` | `match` | None | None |
+| `differential_receiver` | `match` | None | None |
+| `dplus_pullup` | `match` | None | None |
+| `se_receiver_dm` | `match` | None | None |
+| `se_receiver_dp` | `match` | None | None |
 
-Per leaf the `6beff8e` re-mint exists twice: the `supersedes` fields of the
-records show two complete, clean tips at the same git sha, minted ~90
-seconds apart during PR #421's conflict repair (apparently a double
-`run_checks.py --record` pass over the five leaves, once superseding the
-branch's `eb818d5` records and once superseding main's `1c6e2b3` re-mints).
-Both chains ran the same committed GDS — the reports'
-`provenance.input.content_hash` values are equal — with identical verdicts
-and device counts. The manifest cites the `eb818d5`-descended chain (driver
-`20261123-000447`), the one this section's producer history describes; the
-`1c6e2b3`-descended chain (driver `20261123-000313`) is an unreferenced
-duplicate tip, kept because records are append-only.
-
-The curated LVS envelopes report aggregate counts. For the per-class census
-below, each pair gives SPICE X-card instances before multiplier expansion /
-drawn devices from `klt extract --deck sky130 --top <leaf> --no-netlist --format
-json layout/analog/<leaf>/<leaf>.gds` (`device_counts`). The five source models
-carry the `sky130_fd_pr__` prefix. The extractor labels their families `nfet`,
-`pfet`, `res_generic_po`, `res_xhigh_po` and `sky130_fd_pr__model__cap_mim`.
-The curated requests distinguish the high-voltage MOS flavours during LVS.
-The frozen runset `device_census` independently gives counts after combining.
-
-| Leaf | nfet_g5v0d10v5 | pfet_g5v0d10v5 | res_generic_po | res_xhigh_po_1p41 | cap_mim_m3_1 |
-|---|---:|---:|---:|---:|---:|
-| `differential_driver` | 37/139 | 36/210 | 2/2 | 1/1 | 4/4 |
-| `differential_receiver` | 6/9 | 4/11 | 0/0 | 1/1 | 0/0 |
-| `dplus_pullup` | 5/5 | 10/255 | 5/5 | 0/0 | 0/0 |
-| `se_receiver_dm` | 6/9 | 4/11 | 0/0 | 3/3 | 0/0 |
-| `se_receiver_dp` | 6/9 | 4/11 | 0/0 | 3/3 | 0/0 |
+The curated LVS envelopes report aggregate counts. For the drawn devices by
+class, run `klt extract --deck sky130 --top <leaf> --no-netlist --format json
+layout/analog/<leaf>/<leaf>.gds` and read `device_counts`. The five source
+models carry the `sky130_fd_pr__` prefix. The extractor labels their families
+`nfet`, `pfet`, `res_generic_po`, `res_xhigh_po` and
+`sky130_fd_pr__model__cap_mim`. The curated requests distinguish the
+high-voltage MOS flavours during LVS. The frozen runset `device_census`
+(`lvs-report.json`) gives the counts by class after combining.
 
 - **Bias resistor.** The generator now draws the exact netlist lengths: XRB
   measures 30.00 µm and each XRBIAS 140.00 µm at the 1.41 µm width (#406's
@@ -306,6 +277,14 @@ deck (`content_hash: sha256:325e3e3961a67f0ea98be5aa5157fff686d63cad5943c2c18bcc
 - `nwell` (`64/20`, `substrate_isolation_needs_nwell_ring: true`): ring closure
   for any `dnwell` island and the drawn PMOS well body.
 
+This is the one documented `klt erc` invocation for the five leaves. Each
+supply spec's `_comment` points here instead of carrying a copy (#965,
+operator ruling 2026-12-24): the five examples omitted `--deck sky130`, and a
+copy run as printed exits 0 and reads clean while skipping
+`erc.supply_short.substrate` (the first negative control below). The leaf's
+`run_checks.py` runs the same argument list through `erc_argv()`, and
+`flow/tests/test_analog_erc_isolation.py` holds this line to it.
+
 No leaf draws `dnwell` (`64/18`), so no `ties[].isolation_boxes` assertion is
 declared or justified (`checked_by_assertion: []`,
 `substrate_continuity: {checked: true, by_assertion: false}` on all five
@@ -321,18 +300,18 @@ subcircuit power pins).
 
 | Leaf | Record (`klt 0.10.0`) | GDS SHA-256 | Supply spec SHA-256 | `dnwell` (`64/18`) | `nwell` (`64/20`) | `substrate_bodies` | ERC (`erc.supply_short.substrate`) | Curated LVS supply correspondence / `power_connectivity` |
 |---|---|---|---|---|---|---|---|---|
-| `differential_driver` | `20261213-052756-93becd5-differential_driver` | `sha256:14f907e4759507df7f92285e3aa54e95b07c338e4be354ccda39deebf46d6a16` | `sha256:81ac35e82a08df31d1f243fb28576776346ec4e4307dbabb76ee8455a5d13243` | 0 shapes (0.0 µm²) | 1 shape, 1 merged (3952.2496 µm²) | `vsubs` (`psub_vss`), well `412930,47580,691650,61760` (`nwell_vdd`) | checked, clean (0 findings, `VDD=1`, `VSS=1`) | `VDD->VDD`, `VSS->VSS` (`match` 80/80) / `unchecked` |
-| `differential_receiver` | `20261213-052832-93becd5-differential_receiver` | `sha256:d5ff844d9d1957bfb9dadab95fe505174af1122c22966d36aa407a86a53cfbc8` | `sha256:67f6d1e60c51aa8e09c1f49ffd84c88e81ffdff23fddbec5d0f68ee944337782` | 0 shapes (0.0 µm²) | 1 shape, 1 merged (255.8072 µm²) | `vsubs` (`psub_vss`), well `14120,20980,32160,35160` (`nwell_vdd`) | checked, clean (0 findings, `VDD=1`, `VSS=1`) | `VDD->VDD`, `VSS->VSS` (`match` 11/11) / `unchecked` |
-| `dplus_pullup` | `20261213-052843-93becd5-dplus_pullup` | `sha256:389fb5d9de15c0230c48b2c08c1cf29e5649d583a4df389e431c8a050af0b441` | `sha256:f511d308343e2caff35a04ddbee4a2edd865deae430aa7e42167ed2801717964` | 0 shapes (0.0 µm²) | 2 shapes, 1 merged (5939.911 µm²) | `vsubs` (`psub_vss`), well `-200,8310,400080,32060` (`nwell_vpu`) | checked, clean (0 findings, `VPU=1`, `VSS=1`) | `VPU->VPU`, `VSS->VSS` (`match` 20/20) / `unchecked` |
-| `se_receiver_dm` | `20261213-052853-93becd5-se_receiver_dm` | `sha256:67abfd416f3a19df3d671f0a3811c876df8a8a999e822931c3df92460cfc8056` | `sha256:a2a3828b99b65d053b07b4459a19090b4fc3a937c54782e2cd8932a3442cf18f` | 0 shapes (0.0 µm²) | 1 shape, 1 merged (255.8072 µm²) | `vsubs` (`psub_vss`), well `14120,20980,32160,35160` (`nwell_vdd`) | checked, clean (0 findings, `VDD=1`, `VSS=1`) | `VDD->VDD`, `VSS->VSS` (`match` 13/13) / `unchecked` |
-| `se_receiver_dp` | `20261213-052901-93becd5-se_receiver_dp` | `sha256:cd3a3f7a6b7ff8cc582a535d65c261d18fc805cfe5535b9eb785488358f98df2` | `sha256:320d01a13d73e11b632a5874f33ec2909a4d20d240dcdd567bdaf26b2ebc5b0d` | 0 shapes (0.0 µm²) | 1 shape, 1 merged (255.8072 µm²) | `vsubs` (`psub_vss`), well `14120,20980,32160,35160` (`nwell_vdd`) | checked, clean (0 findings, `VDD=1`, `VSS=1`) | `VDD->VDD`, `VSS->VSS` (`match` 13/13) / `unchecked` |
+| `differential_driver` | `20261225-211015-89ff26d-differential_driver` | `sha256:14f907e4759507df7f92285e3aa54e95b07c338e4be354ccda39deebf46d6a16` | `sha256:5e217674214bde1ead49261f28ef961a995fbd2e46fb4c6e0081b7436efad6b0` | 0 shapes (0.0 µm²) | 1 shape, 1 merged (3952.2496 µm²) | `vsubs` (`psub_vss`), well `412930,47580,691650,61760` (`nwell_vdd`) | checked, clean (0 findings, `VDD=1`, `VSS=1`) | `VDD->VDD`, `VSS->VSS` (`match` 80/80) / `unchecked` |
+| `differential_receiver` | `20261225-211046-89ff26d-differential_receiver` | `sha256:d5ff844d9d1957bfb9dadab95fe505174af1122c22966d36aa407a86a53cfbc8` | `sha256:81cbfacc24e325ef0d9270bd54d9da3199e31e229cc5677c4d1cd61ea71f2de4` | 0 shapes (0.0 µm²) | 1 shape, 1 merged (255.8072 µm²) | `vsubs` (`psub_vss`), well `14120,20980,32160,35160` (`nwell_vdd`) | checked, clean (0 findings, `VDD=1`, `VSS=1`) | `VDD->VDD`, `VSS->VSS` (`match` 11/11) / `unchecked` |
+| `dplus_pullup` | `20261225-211120-89ff26d-dplus_pullup` | `sha256:389fb5d9de15c0230c48b2c08c1cf29e5649d583a4df389e431c8a050af0b441` | `sha256:558073e27acd19b93a910837846db7eb71d3d3b0ca5287ba776bbdc18dd5926e` | 0 shapes (0.0 µm²) | 2 shapes, 1 merged (5939.911 µm²) | `vsubs` (`psub_vss`), well `-200,8310,400080,32060` (`nwell_vpu`) | checked, clean (0 findings, `VPU=1`, `VSS=1`) | `VPU->VPU`, `VSS->VSS` (`match` 20/20) / `unchecked` |
+| `se_receiver_dm` | `20261225-211154-89ff26d-se_receiver_dm` | `sha256:67abfd416f3a19df3d671f0a3811c876df8a8a999e822931c3df92460cfc8056` | `sha256:423ff5af15cc5d8084dded9e776e089f2c47c0e99cd0f0428e4682fe0ede2481` | 0 shapes (0.0 µm²) | 1 shape, 1 merged (255.8072 µm²) | `vsubs` (`psub_vss`), well `14120,20980,32160,35160` (`nwell_vdd`) | checked, clean (0 findings, `VDD=1`, `VSS=1`) | `VDD->VDD`, `VSS->VSS` (`match` 13/13) / `unchecked` |
+| `se_receiver_dp` | `20261225-211228-89ff26d-se_receiver_dp` | `sha256:cd3a3f7a6b7ff8cc582a535d65c261d18fc805cfe5535b9eb785488358f98df2` | `sha256:2a8fdc22ae23b1d98087e1ff9124fd24459447332f23209348143f9deb7d6e9c` | 0 shapes (0.0 µm²) | 1 shape, 1 merged (255.8072 µm²) | `vsubs` (`psub_vss`), well `14120,20980,32160,35160` (`nwell_vdd`) | checked, clean (0 findings, `VDD=1`, `VSS=1`) | `VDD->VDD`, `VSS->VSS` (`match` 13/13) / `unchecked` |
 
 ### Driver negative controls (missing or inconsistent isolation input)
 
 Holding `layout/analog/differential_driver/differential_driver.gds`
 (`sha256:14f907e4759507df7f92285e3aa54e95b07c338e4be354ccda39deebf46d6a16`),
 `layout/analog/differential_driver/erc-supply-spec.json`
-(`sha256:81ac35e82a08df31d1f243fb28576776346ec4e4307dbabb76ee8455a5d13243`),
+(`sha256:5e217674214bde1ead49261f28ef961a995fbd2e46fb4c6e0081b7436efad6b0`),
 and `klayout-tools==0.10.0` fixed:
 
 1. **Missing isolation input (`--deck` omitted):**

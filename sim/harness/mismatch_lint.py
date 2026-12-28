@@ -5,10 +5,11 @@ Needs only python3: no klt, no ngspice, no PDK, never submits a job. Per
 record format, the evidence directory `campaigns/<record-id>/` (every file present and matching
 its SHA-256, via evidence_lint.check_evidence_dir) and re-derives the verdict from the raw
 files: the requests (batch, one `*_mm` corner, mismatch only, staged pinned models), the deck
-hashes against the klt reports, the negative-control deck against the nominal deck plus the
-declared replacement, the executed-PDK identity, the pairing hashes in each sample set, and
-the grading of every `klt yield` report (`mismatch.grade`). A PASS record cannot survive any
-of these; a FAIL record must state its problems.
+hashes against the klt reports, the negative-control deck against the nominal deck put through
+the runner's own transformation (`mismatch.apply_control_replacements`), the executed-PDK
+identity, the pairing hashes in each sample set, and the grading of every `klt yield` report
+(`mismatch.grade`). A PASS record cannot survive any of these; a FAIL record must state its
+problems.
 
 Each committed campaign member the verdict is derived from is read once, and every check judges
 the bytes the file map verified: the file-map digest, the klt report's netlist hash and the
@@ -390,15 +391,13 @@ def derive(cdir: Path, rid: str, m: dict, members: dict[str, bytes]) -> tuple[li
         nominal = bodies.get((r, cn, "nominal"))
         if nominal is None:
             continue
-        derived = nominal
-        for rep in rcvs[r]["control"]["replace"]:
-            if derived.count(rep["find"]) != 1:
-                bad.append(f"{rid}: {r}-{cn}: nominal deck does not contain control replacement {rep['find']!r} once")
-                break
-            derived = derived.replace(rep["find"], rep["with"])
-        else:
-            if derived != body:
-                bad.append(f"{rid}: {r}-{cn}: control deck is not the nominal deck plus the declared skew")
+        try:
+            derived = mm.apply_control_replacements(rcvs[r], nominal)
+        except mm.ControlReplacementError as exc:
+            bad.append(f"{rid}: {r}-{cn}: nominal deck does not contain control replacement {exc.find!r} once")
+            continue
+        if derived != body:
+            bad.append(f"{rid}: {r}-{cn}: control deck is not the nominal deck plus the declared skew")
     ys = {(y["receiver"], y["corner"]): y for y in m.get("yields", [])}
     if set(ys) != {(r, c) for r in rcvs for c in covered}:
         failing.append(f"yield reports present for {sorted(ys)}, expected every (receiver, corner) "

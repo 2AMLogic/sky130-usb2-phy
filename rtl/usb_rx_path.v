@@ -9,11 +9,16 @@
 //
 // Per CLAUDE.md's scope-discipline rule, this module (and everything it
 // instantiates) consumes the oversampling clock (`clk_144`), the UTMI
-// clock (`clk_utmi`), and the pad-level `dp`/`dm` samples as *given*
+// clock (`clk_utmi`), and the three pad-level receiver outputs as *given*
 // inputs -- it does not generate either clock or model the analog
-// receiver that produces `dp`/`dm`. Both clocks and the line-level inputs
-// are the sibling PLL / differential-receiver canaries' job
-// (`spec/architecture.md`'s partition table).
+// receivers that produce them. Both clocks are the sibling PLL's job and
+// the receiver outputs are the ported receivers' (`spec/architecture.md`'s
+// partition table): `rxd` from the differential receiver, `dp`/`dm` from
+// the single-ended pair. Which of them carries the data is
+// `spec/decision-records/0015-pad-side-receive-interface.md` (issue #866):
+// bit timing and the bit level come from `rxd` (USB 2.0 section 7.1.4.1),
+// and the pair is read for SE0 and EOP, bus reset, suspend, the J/K
+// qualification of each sampled cell and `LineState`.
 `default_nettype none
 
 module usb_rx_path #(
@@ -26,15 +31,48 @@ module usb_rx_path #(
     // criterion.
     parameter integer RESET_DETECT_CYCLES   = 360,
     parameter integer SUSPEND_DETECT_CYCLES = 432_000,
-    parameter integer MAX_PACKET_CYCLES     = 200_000
+    parameter integer MAX_PACKET_CYCLES     = 200_000,
+    // Passed to usb_rx_framer.v: how long, in clk_144 cycles, the line
+    // must idle in J to release the SYNC search after an aborted packet
+    // that never sends an EOP (issue #1020). Sixteen bit times at 12x,
+    // 144 MHz.
+    parameter integer SYNC_HOLD_IDLE_CYCLES = 192,
+    // Passed to usb_rx_framer.v: how long, in clk_144 cycles, an SE0 must
+    // be to end a packet when the line returns to J (issue #999) -- the
+    // longer half either side of the last rxd transition inside it, and
+    // the whole of an SE0 with none. 6 and 4, the defaults, are for the 12x
+    // schedule at 144 MHz. On the 4x schedule below a cycle is 20.8 ns, 82 ns
+    // is at least three cycles and 14 ns at most one: its bench sets 3 and 2
+    // with FALLING_EDGE_CAPTURE (verification/request-usb-rx-eop-4x.json).
+    // EOP_STROBE_QUALIFY builds the retired bit-strobe detector, the
+    // negative control of that one (verification/request-usb-rx-eop-strobe.json).
+    parameter integer EOP_SE0_MIN_CYCLES    = 6,
+    parameter integer EOP_SE0_QUIET_MIN_CYCLES = 4,
+    parameter integer EOP_STROBE_QUALIFY    = 0,
+    // Passed to usb_bit_sync.v: 1 selects the 4x falling-edge capture
+    // schedule for a reference clock four cycles per bit (issue #841; 48 MHz
+    // for 12 Mb/s, so clk_144 is 48 MHz and the cycle-count parameters above
+    // are four times their 144 MHz durations). 0, the default and the
+    // assembled configuration: 12x at 144 MHz. Testbenches build the 4x
+    // path through the receive path to sweep it like the default
+    // (verification/request-usb-rx-4x.json, request-usb-rx-eop-4x.json).
+    parameter integer FALLING_EDGE_CAPTURE  = 0,
+    // Passed to usb_bit_sync.v. 1, the default and the assembled
+    // configuration: recover from `rxd` (spec/decision-records/0015). 0:
+    // recover from `dp`, the configuration that record retires, which a
+    // testbench builds as its negative control
+    // (verification/request-usb-utmi_top-dp-recovery.json).
+    parameter integer RECOVER_FROM_RXD     = 1
 ) (
     // Asynchronous reset (Link -> PHY `Reset`), active-high -- Decision 3
     // of spec/decision-records/0001-...md.
     input  wire Reset,
 
     // 144 MHz oversampling clock (PLL sibling canary) and the raw
-    // pad-level D+/D- samples (differential-receiver sibling canary).
+    // pad-level receiver outputs: the differential receiver's `rxd` (1 for
+    // J) and the single-ended receivers' digitized D+/D-.
     input  wire clk_144,
+    input  wire rxd,
     input  wire dp,
     input  wire dm,
 
@@ -61,10 +99,15 @@ module usb_rx_path #(
     // ---- 144 MHz recovery-domain chain ----
     wire dp_sync, dm_sync;
     wire bit_strobe, bit_level, bit_is_jk;
+    wire rxd_edge;
 
-    usb_bit_sync u_bit_sync (
+    usb_bit_sync #(
+        .RECOVER_FROM_RXD     (RECOVER_FROM_RXD),
+        .FALLING_EDGE_CAPTURE (FALLING_EDGE_CAPTURE)
+    ) u_bit_sync (
         .clk_144    (clk_144),
         .rst_144_n  (rst_144_n),
+        .rxd        (rxd),
         .dp         (dp),
         .dm         (dm),
         .dp_sync    (dp_sync),
@@ -72,7 +115,7 @@ module usb_rx_path #(
         .bit_strobe (bit_strobe),
         .bit_level  (bit_level),
         .bit_is_jk  (bit_is_jk),
-        .edge_detect()
+        .edge_detect(rxd_edge)
     );
 
     wire data_strobe, data_bit;
@@ -118,13 +161,18 @@ module usb_rx_path #(
     usb_rx_framer #(
         .RESET_DETECT_CYCLES  (RESET_DETECT_CYCLES),
         .SUSPEND_DETECT_CYCLES(SUSPEND_DETECT_CYCLES),
-        .MAX_PACKET_CYCLES    (MAX_PACKET_CYCLES)
+        .MAX_PACKET_CYCLES    (MAX_PACKET_CYCLES),
+        .SYNC_HOLD_IDLE_CYCLES(SYNC_HOLD_IDLE_CYCLES),
+        .EOP_SE0_MIN_CYCLES   (EOP_SE0_MIN_CYCLES),
+        .EOP_SE0_QUIET_MIN_CYCLES(EOP_SE0_QUIET_MIN_CYCLES),
+        .EOP_STROBE_QUALIFY   (EOP_STROBE_QUALIFY)
     ) u_rx_framer (
         .clk_144            (clk_144),
         .rst_144_n          (rst_144_n),
         .dp_sync            (dp_sync),
         .dm_sync            (dm_sync),
         .bit_strobe         (bit_strobe),
+        .rxd_edge           (rxd_edge),
         .bit_valid          (bit_valid),
         .out_bit            (out_bit),
         .stuff_err          (stuff_err),

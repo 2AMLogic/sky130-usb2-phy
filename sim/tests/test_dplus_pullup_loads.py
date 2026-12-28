@@ -1,0 +1,273 @@
+"""Toolchain-free tests for the D+ pull-up host-load endpoint benches (#916).
+
+No klt, ngspice or PDK: reports are synthetic. The effective resistance is
+R_eff = R_load x (VPU - V(DP)) / V(DP), so a bench is only meaningful when the
+resistor the deck applies and the resistance the grader multiplies by are the
+same number. These tests pin that for each of the three loads, from the
+committed files themselves (deck resistors, `trim.load_ohm`, the two `expr`
+constants, the bench slug) and against the one renderer
+(sim/make_dplus_pullup_load_tb.py). They also pin that the ratified window is
+the nominal bench's, that the three load grades are told apart, and that the
+nominal 15 kohm bench is not one of the rendered files. They say nothing about
+the circuit; that is the recorded runs.
+"""
+
+import json
+import re
+import shutil
+from pathlib import Path
+
+import pytest
+
+import make_dplus_pullup_load_tb as gen
+from conftest import synthetic_report
+from harness import matrix as mx, results as rs, spec_limits as sl
+
+SIM = Path(__file__).resolve().parents[1]
+MATRIX = mx.load()
+NOMINAL = json.loads((SIM / "dplus-pullup-tolerance/testbench/tb.json").read_text())
+LOADS = sorted(gen.LOADS)
+SLUG_RE = re.compile(r"^dplus-pullup-load-(\d+)k(\d\d)$")
+
+
+def tb_of(ohm):
+    return json.loads((SIM / gen.bench(ohm) / "testbench/tb.json").read_text())
+
+
+def deck_of(ohm):
+    tb = tb_of(ohm)
+    return (SIM / gen.bench(ohm) / "testbench" / tb["netlist"]).read_text()
+
+
+def ladder(base=1950.0, step=52.0):
+    return [base - k * step for k in range(16)]  # code 0 = maximum resistance
+
+
+def v_at(r, vpu, load):
+    """V(DP) for an effective pull-up resistance r into `load` ohm to ground."""
+    return vpu * load / (load + r)
+
+
+def report(ohm, per_corner=None):
+    """A synthetic 45-point report for the bench at `ohm`: pad voltages of a ladder whose
+    resistance moves with temperature, as that load would produce them."""
+    tb = tb_of(ohm)
+
+    def values_for(p, t, v):
+        rs_ = [r * (1.0 + (t - 27.0) * 0.0009) for r in ladder()]
+        vals = {f"vdp_c{k:02d}_v": v_at(r, v, ohm) for k, r in enumerate(rs_)}
+        vals.update({"r_c00_ohm": rs_[0], "r_c15_ohm": rs_[-1], "voff_d1_v": 3e-6, "voff_d0_v": 3e-6,
+                     "ioff_d1_na": 0.13, "ioff_d0_na": 0.13})
+        vals.update((per_corner(p, t, v) if per_corner else None) or {})
+        return {n: x / float(tb["measure"][n].get("scale", 1.0)) for n, x in vals.items()}
+    return synthetic_report(MATRIX, values_for)
+
+
+# ---- one source: the committed files are the renderer's, and agree with each other
+
+def test_the_three_loads_are_the_assessments():
+    assert LOADS == [14250, 15750, 24800]
+    assert [gen.bench(o) for o in LOADS] == ["dplus-pullup-load-14k25", "dplus-pullup-load-15k75",
+                                              "dplus-pullup-load-24k80"]
+
+
+def test_committed_testbench_inputs_are_fresh():
+    assert gen.main(["--check"]) == 0
+
+
+@pytest.mark.parametrize("ohm", LOADS)
+def test_deck_resistor_trim_load_and_expr_constant_are_one_number(ohm):
+    # read from the committed files, not from the renderer: a hand edit of one of the three
+    # places fails here whether or not the renderer is re-run
+    tb, deck = tb_of(ohm), deck_of(ohm)
+    enabled = re.findall(r"^rld(\d\d) dp(\d\d) 0 (\S+)$", deck, re.M)
+    disabled = re.findall(r"^rldd([01]) dpd([01]) dmd([01]) (\S+)$", deck, re.M)
+    assert [(a, b) for a, b, _ in enabled] == [(f"{k:02d}", f"{k:02d}") for k in range(16)]
+    assert [(a, b, c) for a, b, c, _ in disabled] == [("1", "1", "1"), ("0", "0", "0")]
+    applied = {r for *_, r in enabled} | {r for *_, r in disabled}
+    assert applied == {str(ohm)}, f"deck applies {sorted(applied)}, bench is {ohm} ohm"
+    # no other resistor loads D+: the only remaining resistor is the dummy-sweep one
+    assert len(re.findall(r"^r\S+ .*$", deck, re.M)) == 18 + 1
+    assert tb["trim"]["load_ohm"] == ohm
+    for code in (0, 15):
+        expr = tb["measure"][f"r_c{code:02d}_ohm"]["expr"]
+        m = re.fullmatch(rf"vecmin\((\d+)\*\(v\(vdd\)-v\(dp{code:02d}\)\)/v\(dp{code:02d}\)\)", expr)
+        assert m and int(m.group(1)) == ohm, expr
+    # the bench slug names the same load
+    m = SLUG_RE.match(tb["name"])
+    assert m and int(m.group(1)) * 1000 + int(m.group(2)) * 10 == ohm
+    assert tb["name"] == gen.bench(ohm) and tb["netlist"].startswith(f"dplus_pullup_load_{gen.slug(ohm)}")
+
+
+def _render_into(tmp_path):
+    sim = tmp_path / "sim"
+    assert gen.main([], sim=sim) == 0 and gen.main(["--check"], sim=sim) == 0
+    return sim
+
+
+@pytest.mark.parametrize("ohm", LOADS)
+@pytest.mark.parametrize("edit", ["deck", "trim", "expr"])
+def test_changing_one_place_without_the_others_is_caught(tmp_path, ohm, edit):
+    # the negative control for the freshness check: each of the three places the load appears,
+    # edited alone to the nominal 15 kohm, makes --check fail
+    sim = _render_into(tmp_path)
+    tb_path = sim / gen.bench(ohm) / "testbench/tb.json"
+    tb = json.loads(tb_path.read_text())
+    if edit == "deck":
+        deck_path = tb_path.parent / tb["netlist"]
+        deck_path.write_text(deck_path.read_text().replace(f"rld07 dp07 0 {ohm}", "rld07 dp07 0 15000"))
+    elif edit == "trim":
+        tb["trim"]["load_ohm"] = 15000
+        tb_path.write_text(json.dumps(tb, indent=2) + "\n")
+    else:
+        tb["measure"]["r_c15_ohm"]["expr"] = tb["measure"]["r_c15_ohm"]["expr"].replace(str(ohm), "15000")
+        tb_path.write_text(json.dumps(tb, indent=2) + "\n")
+    assert gen.main(["--check"], sim=sim) == 1
+
+
+def test_a_missing_rendered_file_is_stale_not_a_crash(tmp_path):
+    sim = _render_into(tmp_path)
+    shutil.rmtree(sim / gen.bench(LOADS[0]))
+    assert gen.main(["--check"], sim=sim) == 1
+
+
+def test_slug_refuses_a_load_it_cannot_name():
+    assert gen.slug(14250) == "14k25" and gen.slug(24800) == "24k80"
+    for bad in (0, -15000, 14255):
+        with pytest.raises(ValueError):
+            gen.slug(bad)
+
+
+# ---- the grader uses the applied load
+
+@pytest.mark.parametrize("ohm", LOADS)
+def test_resistance_is_computed_from_the_applied_load(ohm):
+    results, problems = rs.evaluate(report(ohm), MATRIX.points(), tb_of(ohm))
+    assert problems == []
+    for r, (p, t, v) in zip(results, MATRIX.points()):
+        want = [x * (1.0 + (t - 27.0) * 0.0009) for x in ladder()]
+        got = [r["measurements"][f"r_c{k:02d}_ohm"] for k in range(16)]
+        assert got == pytest.approx(want, rel=1e-9)
+        assert r["measurements"]["n_in_window"] >= 1
+
+
+@pytest.mark.parametrize("ohm", [o for o in LOADS if o != 15000])
+def test_grading_with_the_nominal_15k_would_misstate_the_resistance(ohm):
+    # why the load must be one number: the same pad voltages graded with the nominal bench's
+    # 15000 ohm come out scaled by 15000/ohm, which is not the pull-up's resistance
+    tb = tb_of(ohm)
+    wrong = dict(tb, trim=dict(tb["trim"], load_ohm=NOMINAL["trim"]["load_ohm"]))
+    right, _ = rs.evaluate(report(ohm), MATRIX.points(), tb)
+    skewed, _ = rs.evaluate(report(ohm), MATRIX.points(), wrong)
+    for a, b in zip(right, skewed):
+        assert b["measurements"]["r_c00_ohm"] == pytest.approx(
+            a["measurements"]["r_c00_ohm"] * 15000 / ohm, rel=1e-9)
+    assert abs(15000 / ohm - 1.0) >= 0.047  # at least the fixture's 5 % (15000/15750 = 0.952)
+
+
+# ---- the ratified window and the release bound are the nominal bench's; nothing is relaxed
+
+@pytest.mark.parametrize("ohm", LOADS)
+def test_window_and_checks_are_the_nominal_benchs(ohm):
+    tb = tb_of(ohm)
+    for k in ("codes", "measure_prefix", "target_ohm", "lo_ohm", "hi_ohm"):
+        assert tb["trim"][k] == NOMINAL["trim"][k]
+    assert (tb["trim"]["lo_ohm"], tb["trim"]["hi_ohm"], tb["trim"]["target_ohm"]) == (1425, 1575, 1500)
+    assert tb["checks"] == {k: NOMINAL["checks"][k] for k in tb["checks"]}
+    assert tb["checks"]["voff_d1_v"] == tb["checks"]["voff_d0_v"] == {"max": 0.8}
+    assert all(f"vdp_c{k:02d}_v" in tb["measure"] for k in range(16))
+    for n, m in tb["measure"].items():
+        assert ("spice" in m) != ("expr" in m), f"{n} must declare exactly one form"
+    deck = deck_of(ohm)
+    for k in range(16):
+        bits = [("vdd" if (k >> i) & 1 else "0") for i in range(4)]
+        assert f"xpu{k:02d} dp{k:02d} vdd 0 vdd {' '.join(bits)} dplus_pullup" in deck
+    # disabled: PU_EN = 0 at both trim extremes
+    assert "xpud1 dpd1 vdd 0 0 vdd vdd vdd vdd dplus_pullup" in deck
+    assert "xpud0 dpd0 vdd 0 0 0 0 0 0 dplus_pullup" in deck
+
+
+@pytest.mark.parametrize("ohm", LOADS)
+def test_request_limits_are_row_6_14_and_the_release_bound_is_harness_only(ohm):
+    tb = tb_of(ohm)
+    limits = sl.measurement_limits(gen.bench(ohm), tb)
+    assert set(limits) == {"r_c00_ohm", "r_c15_ohm"}
+    assert limits["r_c00_ohm"]["row"] == limits["r_c15_ohm"]["row"] == "6-14"
+    assert limits["r_c00_ohm"]["limits"] == {"min": 1425.0}
+    assert limits["r_c15_ohm"]["limits"] == {"max": 1575.0}
+    for variant in (None, "resistor-sets"):
+        matrix = mx.load_by_id(rs.tb_matrix_id(tb, variant))
+        request = rs.build_request(rs.resolve_tb(tb, variant), matrix, backend="batch")
+        sl.apply(request, gen.bench(ohm), tb)
+        assert mx.check_request(request, matrix) == []
+        assert len(request["measurements"]) == len(tb["measure"]) == 22
+        limited = {m["name"] for m in request["measurements"] if "limits" in m}
+        assert limited == {"r_c00_ohm", "r_c15_ohm"}  # 0.8 V carries no envelope limit
+
+
+def test_spec_limit_mapping_lists_exactly_the_rendered_benches():
+    assert set(sl.PULLUP_LOAD_BENCHES) == {gen.bench(o) for o in LOADS}
+    for b in sl.PULLUP_LOAD_BENCHES:
+        assert sl.BENCH_ROWS[b] == sl.BENCH_ROWS["dplus-pullup-tolerance"]
+
+
+def test_the_nominal_bench_is_not_rendered_and_keeps_its_load():
+    assert all(rel.startswith("dplus-pullup-load-") for rel, _ in gen.targets())
+    assert NOMINAL["trim"]["load_ohm"] == 15000
+    assert 15000 not in gen.LOADS
+
+
+# ---- failing cases fail (a FAIL is reported, not absorbed)
+
+@pytest.mark.parametrize("ohm", LOADS)
+def test_no_code_in_the_window_fails_the_corner(ohm):
+    high = [1600.0 + 20.0 * (15 - k) for k in range(16)]  # every code above the ceiling
+
+    def off(p, t, v):
+        if (p, t, v) != ("ss", 100, 3.0):
+            return None
+        return {f"vdp_c{k:02d}_v": v_at(r, v, ohm) for k, r in enumerate(high)} | {
+            "r_c00_ohm": high[0], "r_c15_ohm": high[-1]}
+    results, problems = rs.evaluate(report(ohm, off), MATRIX.points(), tb_of(ohm))
+    assert any("ss_100c_3.00v: no trim code inside" in p for p in problems), problems
+    assert any("ss_100c_3.00v: r_c15_ohm" in p and "above max 1575" in p for p in problems), problems
+    assert [r["corner_id"] for r in results if r["status"] != "ok"] == ["ss_100c_3.00v"]
+
+
+@pytest.mark.parametrize("ohm", LOADS)
+@pytest.mark.parametrize("name", ["voff_d1_v", "voff_d0_v"])
+def test_a_disabled_pull_up_above_the_release_bound_fails_the_corner(ohm, name):
+    def stuck(p, t, v):
+        return {name: 0.81} if (p, t, v) == ("ff", -40, 3.6) else None
+    results, problems = rs.evaluate(report(ohm, stuck), MATRIX.points(), tb_of(ohm))
+    assert problems == [f"ff_-40c_3.60v: {name}=0.81 above max 0.8"]
+    assert [r["corner_id"] for r in results if r["status"] != "ok"] == ["ff_-40c_3.60v"]
+
+
+# ---- the three grades are told apart in every record's own words
+
+@pytest.mark.parametrize("ohm", LOADS)
+def test_each_record_states_its_load_and_grade(ohm):
+    tb, deck = tb_of(ohm), deck_of(ohm)
+    grade = gen.LOADS[ohm][0]
+    texts = [tb["claim"], tb["record"]["method"][0], tb["record"]["footer"],
+             tb["variants"]["resistor-sets"]["claim"], tb["variants"]["resistor-sets"]["record"]["footer"]]
+    for text in texts:
+        assert f"{ohm / 1000:.2f} kohm ({ohm} ohm)" in text
+    project = "of the project host-load fixture (15 kohm"
+    interop = "an interoperability case, NOT a project target"
+    for text in (tb["claim"], tb["record"]["method"][0], tb["variants"]["resistor-sets"]["claim"],
+                 " ".join(ln.lstrip("* ") for ln in deck.splitlines() if ln.startswith("*"))):
+        if grade == gen.PROJECT_ENDPOINT:
+            assert project in text and interop not in text
+        else:
+            assert interop in text and project not in text
+    # 0.8 V is labelled an engineering check from the row 6-11 VIL, never a ratified interface limit
+    for text in (tb["claim"], tb["variants"]["resistor-sets"]["claim"]):
+        assert "0.8 V bound is an engineering check taken from the ratified single-ended receiver VIL (row 6-11)" in text
+        assert "not a ratified limit of the interface row" in text
+
+
+def test_only_24k80_is_the_interoperability_case():
+    assert {o: gen.LOADS[o][0] for o in LOADS} == {
+        14250: gen.PROJECT_ENDPOINT, 15750: gen.PROJECT_ENDPOINT, 24800: gen.ECN_INTEROP}

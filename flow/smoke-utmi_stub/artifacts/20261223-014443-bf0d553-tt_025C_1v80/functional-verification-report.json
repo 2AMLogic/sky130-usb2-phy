@@ -1,0 +1,104 @@
+{
+  "schema_version": 4,
+  "engine": "icarus",
+  "hdl_toplevel": "utmi_stub",
+  "testbench": "test_utmi_stub",
+  "status": "pass",
+  "test_count": 2,
+  "passed_count": 2,
+  "failed_count": 0,
+  "skipped_count": 0,
+  "tests": [
+    {
+      "name": "test_reset_clears_outputs",
+      "status": "passed",
+      "sim_time_ns": 20.0,
+      "real_time_s": 0.001
+    },
+    {
+      "name": "test_registered_pass_through",
+      "status": "passed",
+      "sim_time_ns": 430.0,
+      "real_time_s": 0.002
+    }
+  ],
+  "coverage": null,
+  "trace": null,
+  "environment": {
+    "engine": "icarus",
+    "engine_version": "13.0",
+    "tools": [],
+    "cocotb_version": "2.1.0",
+    "results_xml": {
+      "path": "verification/.klt/functional-verification/results_icarus.xml",
+      "scope": "repo",
+      "sha256": "sha256:d25fd70cb67a6d229920d1c52597fea16eee8c117ad97a2636982d8059719dce"
+    },
+    "test_log": {
+      "path": "verification/.klt/functional-verification/test_icarus.log",
+      "scope": "repo",
+      "sha256": "sha256:6fa8a043473d7fdc741801834f1e83cc99521395b6758d1117bbe87916662548"
+    },
+    "build_log": {
+      "path": "verification/.klt/functional-verification/build_icarus.log",
+      "scope": "repo",
+      "sha256": "sha256:96ce4438c8ed49a552018649f32e30662d9cbbe96549f2d41a13c66f263f58bb"
+    },
+    "random_seed": 1,
+    "source_defines": [],
+    "env": {},
+    "parameters": {},
+    "plusargs": [],
+    "initial_state": null,
+    "sdf": null,
+    "sources": [
+      {
+        "path": null,
+        "scope": "external",
+        "sha256": "7d4b1441d06b0f2b9662befa675a0484d77149e04eb42a5f1fa2d4cfded7b2ce"
+      },
+      {
+        "path": null,
+        "scope": "external",
+        "sha256": "4a183a476baef9abb68d82808d24d8f2907ed7b6cdebff8d03002f45b12e7833"
+      },
+      {
+        "path": "layout/utmi_stub.asbuilt.v",
+        "scope": "repo",
+        "sha256": "54421a42cfa50da1ba9ed5ba4dfb2f72c61fa699346d1f786d10cb01d69b267a"
+      }
+    ]
+  },
+  "provenance": {
+    "klt_version": "0.10.0",
+    "klt_git_commit": "9152898a2cde84ba0ec2d95b1053ba3274053108",
+    "klt_reinstall_spec": "klayout-tools==0.10.0",
+    "klayout_version": "0.30.14",
+    "pdk": null,
+    "deck": null,
+    "input": {
+      "role": "source",
+      "content_hash": "sha256:5a576963757597b4f0b678690e33d818894d2a90c7e93d92caaeb945d4353aee"
+    },
+    "request_sha256": "6e3af49d307a1bbdb58bcfacb80086b69555ef9ca2244a403175fc89281c666d"
+  },
+  "provenance_extra": {
+    "netlist_under_test": {
+      "path": "layout/utmi_stub.asbuilt.v",
+      "content_hash": "sha256:54421a42cfa50da1ba9ed5ba4dfb2f72c61fa699346d1f786d10cb01d69b267a",
+      "role": "as-built gate-level netlist (the LVS reference); LVS-proven structurally equivalent to layout/utmi_stub.extracted.spice"
+    },
+    "cell_library": {
+      "name": "sky130_fd_sc_hd",
+      "pdk": "sky130A",
+      "pdk_root": "/home/ubuntu/.ciel",
+      "sources": {
+        "primitives.v": "sha256:7d4b1441d06b0f2b9662befa675a0484d77149e04eb42a5f1fa2d4cfded7b2ce",
+        "sky130_fd_sc_hd.v": "sha256:4a183a476baef9abb68d82808d24d8f2907ed7b6cdebff8d03002f45b12e7833"
+      },
+      "model": "FUNCTIONAL (zero-delay UDP-based simulation model)"
+    },
+    "sdf_back_annotation": false,
+    "sdf_note": "No SDF file exists for this design: issue #11/PR #55's P&R request never set post_route_sdf. This is a zero/unit-delay functional-only check, not a timing-annotated re-verification."
+  }
+}

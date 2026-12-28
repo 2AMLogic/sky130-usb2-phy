@@ -10,6 +10,7 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import importlib.util
+import inspect
 import json
 import re
 import shutil
@@ -39,6 +40,25 @@ LEAVES = (
 )
 
 _META_RE = re.compile(r"<!-- record-meta\n(.*?)\n-->", re.DOTALL)
+
+ERC_STAGE_KEYS = [
+    "status",
+    "erc_status",
+    "erc_finding_count",
+    "spec_sha256",
+    "deck",
+    "supply_islands",
+    "ties_checked",
+    "ties_skipped",
+    "ties_checked_by_well_assertion",
+    "supply_short_checked",
+    "supply_short_inapplicable",
+    "checked_by_assertion",
+    "layers_in_stream_without_declaration",
+    "substrate_bodies",
+    "isolation_layers",
+    "status_note",
+]
 
 
 def _load_leaf_module(leaf: str):
@@ -139,17 +159,23 @@ def _prepare_scratch_leaf(
 
 
 def _install_mock_subprocesses(
-    monkeypatch: pytest.MonkeyPatch, frozen_reports: dict[str, str]
+    monkeypatch: pytest.MonkeyPatch,
+    frozen_reports: dict[str, str],
+    stdout: dict[str, str] | None = None,
 ) -> dict[str, object]:
+    """Mock `gen.py --check` and every `klt` call; `stdout` replaces a stage's report text."""
     captured: dict[str, object] = {
         "commands": [],
         "native_lvs_request": None,
         "native_lvs_ref_bytes": None,
-        "curated_baseline_request": None,
         "curated_request_path": None,
     }
+    overrides = stdout or {}
 
-    def fake_run(cmd, *, cwd=None, env=None, capture_output=False, text=False):
+    def report_text(stage: str) -> str:
+        return overrides.get(stage, frozen_reports[stage])
+
+    def fake_run(cmd, *, cwd=None, env=None, capture_output=False, text=False, encoding=None):
         captured["commands"].append(list(cmd))
         if cmd[0] == sys.executable and cmd[1].endswith("gen.py") and "--check" in cmd:
             return subprocess.CompletedProcess(cmd, 0, stdout="ok\n", stderr="")
@@ -157,37 +183,24 @@ def _install_mock_subprocesses(
             verb = cmd[1]
             if verb == "drc":
                 stage = "drc_curated" if "--deck" in cmd else "drc_native"
-                return subprocess.CompletedProcess(
-                    cmd, 0, stdout=frozen_reports[stage], stderr=""
-                )
+                return subprocess.CompletedProcess(cmd, 0, stdout=report_text(stage), stderr="")
             if verb == "lvs":
                 target = cmd[2]
-                if target.lstrip().startswith("{"):
-                    captured["curated_baseline_request"] = json.loads(target)
-                    rep = json.loads(frozen_reports["lvs_baseline"])
-                    rc = 0 if rep.get("status") == "match" else 3
-                    return subprocess.CompletedProcess(
-                        cmd, rc, stdout=frozen_reports["lvs_baseline"], stderr=""
-                    )
                 if Path(target).name == "request-lvs-curated.json":
                     captured["curated_request_path"] = target
-                    rep = json.loads(frozen_reports["lvs_curated"])
+                    rep = json.loads(report_text("lvs_curated"))
                     rc = 0 if rep.get("status") == "match" else 3
                     return subprocess.CompletedProcess(
-                        cmd, rc, stdout=frozen_reports["lvs_curated"], stderr=""
+                        cmd, rc, stdout=report_text("lvs_curated"), stderr=""
                     )
                 req = json.loads(Path(target).read_text(encoding="utf-8"))
                 captured["native_lvs_request"] = req
                 ref_path = Path(req["reference"]["netlist"])
                 if ref_path.is_file():
                     captured["native_lvs_ref_bytes"] = ref_path.read_bytes()
-                return subprocess.CompletedProcess(
-                    cmd, 0, stdout=frozen_reports["lvs"], stderr=""
-                )
+                return subprocess.CompletedProcess(cmd, 0, stdout=report_text("lvs"), stderr="")
             if verb == "erc":
-                return subprocess.CompletedProcess(
-                    cmd, 0, stdout=frozen_reports["erc"], stderr=""
-                )
+                return subprocess.CompletedProcess(cmd, 0, stdout=report_text("erc"), stderr="")
         raise AssertionError(f"unexpected subprocess command: {cmd!r}")
 
     monkeypatch.setattr(run_checks_common.subprocess, "run", fake_run)
@@ -232,6 +245,25 @@ def test_leaf_config_has_no_redundant_lvs_reference_fields():
     assert "inputs_after_netlist" not in field_names
 
 
+@pytest.mark.parametrize(
+    ("helper", "positional"),
+    [
+        ("run_all", (None, {}, "")),
+        ("mint_record", (None, {}, "")),
+        ("build_meta", (None, {}, "", "", None)),
+    ],
+)
+def test_helpers_require_the_validated_native_lvs_request(helper: str, positional: tuple):
+    """`native_lvs` is a required keyword on every helper: none re-reads
+    `request-lvs.json`, so a run and its record are bound to one validated
+    request by construction (issue #1029)."""
+    parameter = inspect.signature(getattr(run_checks_common, helper)).parameters["native_lvs"]
+    assert parameter.kind is inspect.Parameter.KEYWORD_ONLY
+    assert parameter.default is inspect.Parameter.empty
+    with pytest.raises(TypeError, match="native_lvs"):
+        getattr(run_checks_common, helper)(*positional)
+
+
 def test_driver_generated_reference_matches_committed_bytes():
     driver_mod = _load_leaf_module("differential_driver")
     generated = driver_mod.derive_lvs_reference().encode("utf-8")
@@ -239,6 +271,24 @@ def test_driver_generated_reference_matches_committed_bytes():
         ANALOG_DIR / "differential_driver" / "lvs-reference.spice"
     ).read_bytes()
     assert generated == committed
+
+
+def _overwrite_working_erc_before_mint(
+    monkeypatch: pytest.MonkeyPatch, cfg: run_checks_common.LeafConfig, overlap: bytes
+) -> None:
+    """An overlapping run rewrites the shared working ERC report after the checks
+    validated it and before `--record` mints (issue #1043)."""
+    real_mint_record = run_checks_common.mint_record
+
+    def mint_after_an_overlapping_run(*args, **kwargs):
+        (cfg.here / run_checks_common.REPORTS["erc"]).write_bytes(overlap)
+        return real_mint_record(*args, **kwargs)
+
+    monkeypatch.setattr(run_checks_common, "mint_record", mint_after_an_overlapping_run)
+
+
+def _artifact_digests(meta: dict) -> dict[str, str]:
+    return {Path(a["path"]).name: a["content_hash"] for a in meta["provenance"]["artifacts"]}
 
 
 @pytest.mark.parametrize("leaf", LEAVES)
@@ -252,11 +302,14 @@ def test_all_leaves_match_committed_record_metadata_and_native_lvs_request(
     gds_path, pin_path = scratch_root / cfg.gds, scratch_root / "sim" / "pdk-pins.json"
     gds_bytes, pin_bytes = gds_path.read_bytes(), pin_path.read_bytes()
     reads = _install_volatile_inputs(monkeypatch, {gds_path: gds_bytes, pin_path: pin_bytes})
+    overlap = b'{"status": "clean", "erc_status": "clean", "overlap": "another run"}\n'
+    _overwrite_working_erc_before_mint(monkeypatch, cfg, overlap)
     monkeypatch.setattr(sys, "argv", [str(cfg.here / "run_checks.py"), "--record"])
 
     rc = leaf_mod.main(cfg)
     assert rc == 0
     assert reads == {gds_path: 1, pin_path: 1}
+    assert (cfg.here / run_checks_common.REPORTS["erc"]).read_bytes() == overlap
 
     raw_req = json.loads((scratch_root / cfg.lvs_request).read_text(encoding="utf-8"))
     expected_native_req = {k: v for k, v in raw_req.items() if k != "_comment"}
@@ -276,20 +329,31 @@ def test_all_leaves_match_committed_record_metadata_and_native_lvs_request(
     assert captured["curated_request_path"] == str(
         cfg.here / "request-lvs-curated.json"
     )
-    assert captured["curated_baseline_request"] is not None
-    assert "options" not in captured["curated_baseline_request"]
+    assert sum(cmd[:2] == ["klt", "lvs"] for cmd in captured["commands"]) == 2
 
     records = sorted((scratch_root / "flow" / cfg.experiment / "records").glob("2*.md"))
     assert len(records) == 1
     new_meta = _extract_meta(records[0])
     _, committed_meta, _ = _latest_committed_record(leaf)
 
+    digests = _artifact_digests(new_meta)
+    for stage, filename in run_checks_common.REPORTS.items():
+        stdout = frozen_reports[stage].encode("utf-8")
+        frozen = scratch_root / "flow" / cfg.experiment / "artifacts" / records[0].stem / filename
+        assert frozen.read_bytes() == stdout
+        assert digests[filename] == "sha256:" + hashlib.sha256(stdout).hexdigest()
+        if stage != "erc":
+            assert (cfg.here / filename).read_bytes() == stdout
+
     assert (
         new_meta["stages"]["lvs"]["reference"]
         == committed_meta["stages"]["lvs"]["reference"]
     )
     assert new_meta["stages"]["lvs"]["reference"] == raw_req["reference"]["netlist"]
-    assert new_meta["stages"]["lvs_baseline"]["reference"] == cfg.netlist
+    assert "lvs_baseline" not in new_meta["stages"]
+    artifact_names = {Path(a["path"]).name for a in new_meta["provenance"]["artifacts"]}
+    assert "lvs-curated-report.json" in artifact_names
+    assert "lvs-curated-baseline-report.json" not in artifact_names
     assert new_meta["stages"]["lvs_curated"]["reference"] == cfg.netlist
     assert [i["path"] for i in new_meta["provenance"]["inputs"]] == [
         i["path"] for i in committed_meta["provenance"]["inputs"]
@@ -307,9 +371,11 @@ def test_all_leaves_match_committed_record_metadata_and_native_lvs_request(
         new_meta["stages"]["erc"]["isolation_layers"]
         == committed_meta["stages"]["erc"]["isolation_layers"]
     )
+    assert new_meta["stages"]["erc"] == committed_meta["stages"]["erc"]
+    assert list(new_meta["stages"]["erc"]) == list(committed_meta["stages"]["erc"]) == ERC_STAGE_KEYS
 
     findings = check_records.Findings()
-    check_records.check_analog_layout(new_meta, records[0], findings)
+    check_records.check_analog_layout(new_meta, records[0], findings, reads=check_records.FileReads())
     assert not findings.items, findings.items
 
     if leaf == "differential_driver":
@@ -318,6 +384,49 @@ def test_all_leaves_match_committed_record_metadata_and_native_lvs_request(
         ).read_bytes()
         assert captured["native_lvs_ref_bytes"] == committed_ref
         assert (cfg.here / "lvs-reference.spice").read_bytes() == committed_ref
+
+
+@pytest.mark.parametrize("leaf", LEAVES)
+@pytest.mark.parametrize("record", (False, True))
+def test_reports_are_the_byte_exact_stdout_with_a_final_newline(
+    leaf: str, record: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Each working report, and with `--record` each frozen copy, is the
+    invocation's own UTF-8 stdout, with one final newline added when the tool
+    omitted it (issue #1043)."""
+    scratch_root, _, leaf_mod, cfg, frozen_reports = _prepare_scratch_leaf(
+        tmp_path, leaf, monkeypatch
+    )
+    stdout = {
+        stage: json.dumps(
+            {**json.loads(text), "_note": "non-ASCII \u00b5m \u2713 \u2014 \u00e9 \u6f22"},
+            ensure_ascii=False,
+        )
+        for stage, text in frozen_reports.items()
+    }
+    assert all(not text.endswith("\n") for text in stdout.values())
+    _install_mock_subprocesses(monkeypatch, frozen_reports, stdout)
+    monkeypatch.setattr(
+        sys, "argv", [str(cfg.here / "run_checks.py")] + (["--record"] if record else [])
+    )
+
+    assert leaf_mod.main(cfg) == 0
+
+    expected = {
+        run_checks_common.REPORTS[stage]: text.encode("utf-8") + b"\n"
+        for stage, text in stdout.items()
+    }
+    for filename, data in expected.items():
+        assert (cfg.here / filename).read_bytes() == data
+    records_dir = scratch_root / "flow" / cfg.experiment / "records"
+    assert records_dir.exists() is record
+    if record:
+        (record_md,) = records_dir.glob("2*.md")
+        digests = _artifact_digests(_extract_meta(record_md))
+        for filename, data in expected.items():
+            frozen = records_dir.parent / "artifacts" / record_md.stem / filename
+            assert frozen.read_bytes() == data
+            assert digests[filename] == "sha256:" + hashlib.sha256(data).hexdigest()
 
 
 @pytest.mark.parametrize("leaf", LEAVES)
@@ -356,12 +465,124 @@ def test_writer_records_the_shared_projection_with_the_leaf_s_own_supplies(
 
     monkeypatch.setattr(run_checks_common, "supply_net_correspondence", spy)
     meta = run_checks_common.build_meta(
-        cfg, reports, str(fake_pdk), "20261213-000000-338f1e9-dplus_pullup", None
+        cfg,
+        reports,
+        str(fake_pdk),
+        "20261213-000000-338f1e9-dplus_pullup",
+        None,
+        native_lvs=run_checks_common.load_native_lvs_request(cfg),
     )
 
     assert cfg.supply_nets == ("VPU", "VSS")
     assert calls == [(reports["lvs_curated"], ("VPU", "VSS"))]
     assert meta["stages"]["lvs_curated"]["supply_net_correspondence"] == projected
+
+
+def test_writer_records_the_shared_erc_projection_of_its_in_memory_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """`build_meta` takes the eleven ERC fields from the report object its
+    checks read, through the one projection the lint re-applies to the frozen
+    copy (issue #1053), and the stage keeps its keys where they were."""
+    _scratch_root, fake_pdk, _, cfg, frozen_reports = _prepare_scratch_leaf(
+        tmp_path, "dplus_pullup", monkeypatch
+    )
+    reports = {stage: json.loads(text) for stage, text in frozen_reports.items()}
+    projected = record_projections.analog_erc_fields(reports["erc"])
+    calls: list[dict] = []
+
+    def spy(report: dict):
+        calls.append(report)
+        return dict(projected)
+
+    monkeypatch.setattr(run_checks_common, "analog_erc_fields", spy)
+    meta = run_checks_common.build_meta(
+        cfg,
+        reports,
+        str(fake_pdk),
+        "20261213-000000-338f1e9-dplus_pullup",
+        None,
+        native_lvs=run_checks_common.load_native_lvs_request(cfg),
+    )
+
+    assert len(calls) == 1 and calls[0] is reports["erc"]
+    erc = meta["stages"]["erc"]
+    assert {key: erc[key] for key in projected} == projected
+    assert list(erc) == ERC_STAGE_KEYS
+    assert erc["status"] == reports["erc"]["status"]
+    assert (
+        erc["ties_checked_by_well_assertion"]
+        == reports["erc"]["erc_coverage"]["checked_by_well_assertion"]
+    )
+    assert (
+        erc["layers_in_stream_without_declaration"]
+        == reports["erc"]["erc_coverage"]["layers_in_stream_without_declaration"]
+    )
+
+
+SKIPPED_TIE = {"id": "erc.missing_tie:[\"psub_vss\"]", "reason": "degenerate_tap_declaration", "count": 1}
+SKIPPED_OTHER = {"id": "erc.floating_gate:[\"gate7\"]", "reason": "missing_tie_in_related_check", "count": 1}
+
+
+def _run_leaf_with_skipped_erc_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, leaf: str, skipped: list[dict]
+) -> tuple[Path, int, list[Path]]:
+    """Run one leaf's `--record` against its frozen reports, with `skipped` as
+    the ERC coverage's `skipped` rows: the scratch root, exit code and records."""
+    scratch_root, _, leaf_mod, cfg, frozen_reports = _prepare_scratch_leaf(
+        tmp_path, leaf, monkeypatch
+    )
+    erc = json.loads(frozen_reports["erc"])
+    erc["erc_coverage"]["skipped"] = skipped
+    _install_mock_subprocesses(monkeypatch, frozen_reports, {"erc": json.dumps(erc)})
+    monkeypatch.setattr(sys, "argv", [str(cfg.here / "run_checks.py"), "--record"])
+
+    rc = leaf_mod.main(cfg)
+
+    records = sorted((scratch_root / "flow" / cfg.experiment / "records").glob("2*.md"))
+    return scratch_root, rc, records
+
+
+@pytest.mark.parametrize("leaf", LEAVES)
+def test_unrelated_skipped_row_is_no_skipped_tie_for_the_run_the_record_or_the_lint(
+    leaf: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A skipped row is a skipped tie by its rule id alone (issue #1053). A row
+    of another rule whose reason mentions a tie passes the runner's gate, is
+    recorded as no skipped tie, and lints clean against the frozen copy that
+    carries it -- where the lint's search for the word counted it as a tie."""
+    scratch_root, rc, records = _run_leaf_with_skipped_erc_rows(
+        tmp_path, monkeypatch, leaf, [SKIPPED_OTHER]
+    )
+
+    assert rc == 0
+    (record_md,) = records
+    meta = _extract_meta(record_md)
+    assert meta["stages"]["erc"]["ties_skipped"] == []
+    frozen = (
+        scratch_root / "flow" / f"analog-layout-{leaf}" / "artifacts" / record_md.stem
+        / run_checks_common.REPORTS["erc"]
+    )
+    assert json.loads(frozen.read_text(encoding="utf-8"))["erc_coverage"]["skipped"] == [SKIPPED_OTHER]
+
+    findings = check_records.Findings()
+    check_records.check_analog_layout(meta, record_md, findings, reads=check_records.FileReads())
+    assert not findings.items, findings.items
+
+
+@pytest.mark.parametrize("leaf", LEAVES)
+def test_skipped_tie_refuses_the_run_and_mints_no_record(
+    leaf: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+):
+    """A real skipped tie among unrelated skipped rows still fails the run
+    before any record is minted, naming the tie alone."""
+    _scratch_root, rc, records = _run_leaf_with_skipped_erc_rows(
+        tmp_path, monkeypatch, leaf, [SKIPPED_OTHER, SKIPPED_TIE]
+    )
+
+    assert rc == 1
+    assert records == []
+    assert f"ERC skipped tie check(s): {[SKIPPED_TIE]}" in capsys.readouterr().out
 
 
 def test_live_isolation_layer_measurements_match_committed_records():
@@ -409,7 +630,6 @@ def test_driver_renamed_reference_updates_generation_tool_and_provenance(
     assert len(records) == 1
     meta = _extract_meta(records[0])
     assert meta["stages"]["lvs"]["reference"] == renamed_rel
-    assert meta["stages"]["lvs_baseline"]["reference"] == cfg.netlist
     assert meta["stages"]["lvs_curated"]["reference"] == cfg.netlist
 
     input_paths = [entry["path"] for entry in meta["provenance"]["inputs"]]
@@ -477,7 +697,7 @@ def test_native_request_is_read_once_per_run(
 def test_driver_rejects_unsafe_generated_reference_destinations(
     bad_reference: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
 ):
-    scratch_root, fake_pdk, driver_mod, cfg, frozen_reports = _prepare_scratch_leaf(
+    scratch_root, _, driver_mod, cfg, frozen_reports = _prepare_scratch_leaf(
         tmp_path, "differential_driver", monkeypatch
     )
     captured = _install_mock_subprocesses(monkeypatch, frozen_reports)
@@ -492,7 +712,7 @@ def test_driver_rejects_unsafe_generated_reference_destinations(
     req_path.write_text(json.dumps(req_doc, indent=2) + "\n", encoding="utf-8")
 
     with pytest.raises(ValueError):
-        run_checks_common.run_all(cfg, {"PDK": "sky130A"}, str(fake_pdk))
+        run_checks_common.load_native_lvs_request(cfg)
 
     monkeypatch.setattr(sys, "argv", [str(cfg.here / "run_checks.py"), "--record"])
     rc = driver_mod.main(cfg)
@@ -506,7 +726,7 @@ def test_driver_rejects_unsafe_generated_reference_destinations(
 def test_driver_rejects_symlink_generated_reference_destination(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    scratch_root, fake_pdk, _, cfg, frozen_reports = _prepare_scratch_leaf(
+    scratch_root, _, _, cfg, frozen_reports = _prepare_scratch_leaf(
         tmp_path, "differential_driver", monkeypatch
     )
     captured = _install_mock_subprocesses(monkeypatch, frozen_reports)
@@ -530,7 +750,7 @@ def test_driver_rejects_symlink_generated_reference_destination(
         req_path.write_text(json.dumps(req_doc, indent=2) + "\n", encoding="utf-8")
 
         with pytest.raises(ValueError):
-            run_checks_common.run_all(cfg, {"PDK": "sky130A"}, str(fake_pdk))
+            run_checks_common.load_native_lvs_request(cfg)
 
     assert captured["commands"] == []
     assert outside.read_text(encoding="utf-8") == "* sentinel\n"
@@ -569,7 +789,9 @@ def test_driver_publishes_generated_reference_as_a_fresh_file(
     previous = b"* previous reference\n"
     dest.write_bytes(previous)
     with dest.open("rb") as old_file:
-        _, failures = run_checks_common.run_all(cfg, {}, str(fake_pdk))
+        _, failures = run_checks_common.run_all(
+            cfg, {}, str(fake_pdk), native_lvs=run_checks_common.load_native_lvs_request(cfg)
+        )
         assert not failures
         assert old_file.read() == previous
     expected = (ANALOG_DIR / cfg.block / dest.name).read_bytes()
@@ -616,7 +838,7 @@ def test_non_driver_distinct_reference_appears_in_provenance_after_netlist(
 def test_driver_rejects_directory_named_like_spice_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    scratch_root, fake_pdk, _, cfg, frozen_reports = _prepare_scratch_leaf(
+    scratch_root, _, _, cfg, frozen_reports = _prepare_scratch_leaf(
         tmp_path, "differential_driver", monkeypatch
     )
     captured = _install_mock_subprocesses(monkeypatch, frozen_reports)
@@ -628,13 +850,15 @@ def test_driver_rejects_directory_named_like_spice_file(
     req_path.write_text(json.dumps(req_doc, indent=2) + "\n", encoding="utf-8")
 
     with pytest.raises(ValueError, match="directory"):
-        run_checks_common.run_all(cfg, {"PDK": "sky130A"}, str(fake_pdk))
+        run_checks_common.load_native_lvs_request(cfg)
     assert captured["commands"] == []
 
 
-def test_build_meta_direct_call_derives_reference_from_request(
+def test_build_meta_direct_call_records_the_reference_of_the_request_it_is_given(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
+    """`build_meta` does not re-read `request-lvs.json`: the reference and
+    the request digest it records are the validated request's (issue #1029)."""
     scratch_root, fake_pdk, _, cfg, frozen_reports = _prepare_scratch_leaf(
         tmp_path, "differential_driver", monkeypatch
     )
@@ -644,14 +868,24 @@ def test_build_meta_direct_call_derives_reference_from_request(
     req_doc = json.loads(req_path.read_text(encoding="utf-8"))
     req_doc["reference"]["netlist"] = renamed_rel
     req_path.write_text(json.dumps(req_doc, indent=2) + "\n", encoding="utf-8")
+    native_lvs = run_checks_common.load_native_lvs_request(cfg)
 
     reports = {stage: json.loads(text) for stage, text in frozen_reports.items()}
     meta = run_checks_common.build_meta(
-        cfg, reports, str(fake_pdk), "20261213-000000-338f1e9-differential_driver", None
+        cfg,
+        reports,
+        str(fake_pdk),
+        "20261213-000000-338f1e9-differential_driver",
+        None,
+        native_lvs=native_lvs,
     )
+    assert native_lvs.reference == renamed_rel
     assert meta["stages"]["lvs"]["reference"] == renamed_rel
     input_paths = [entry["path"] for entry in meta["provenance"]["inputs"]]
     assert input_paths[input_paths.index(cfg.netlist) + 1] == renamed_rel
+    by_path = {entry["path"]: entry["content_hash"] for entry in meta["provenance"]["inputs"]}
+    assert by_path[cfg.lvs_request] == native_lvs.content_hash
+    assert by_path[renamed_rel] == run_checks_common.sha256_file(scratch_root / renamed_rel)
 
 
 @pytest.mark.parametrize("leaf", LEAVES)
@@ -665,3 +899,91 @@ def test_leaf_cli_help_preserved(leaf: str):
     )
     assert proc.returncode == 0
     assert "--record" in proc.stdout
+    assert "--supersedes RECORD_ID" in proc.stdout
+
+
+def test_resolve_supersedes_defaults_to_the_newest_record(tmp_path: Path):
+    records = tmp_path / "records"
+    records.mkdir()
+    for stem in ("20261101-000000-0000000-dplus_pullup", "20261102-000000-0000000-dplus_pullup"):
+        (records / f"{stem}.md").write_text("record\n", encoding="utf-8")
+    assert (
+        run_checks_common.resolve_supersedes(records)
+        == "20261102-000000-0000000-dplus_pullup"
+    )
+    assert run_checks_common.resolve_supersedes(tmp_path / "none") is None
+
+
+def test_resolve_supersedes_names_an_existing_tip_and_refuses_any_other_id(tmp_path: Path):
+    """A forked chain keeps several standing tips and a re-run retires only the
+    one its record names (issue #965). The id must be a record of this leaf: an
+    unknown one, or another leaf's, would stand as a new tip while the stale one
+    it was meant to replace stays standing."""
+    records = tmp_path / "records"
+    records.mkdir()
+    tips = ("20261101-000000-0000000-dplus_pullup", "20261102-000000-0000000-dplus_pullup")
+    for stem in tips:
+        (records / f"{stem}.md").write_text("record\n", encoding="utf-8")
+    assert run_checks_common.resolve_supersedes(records, tips[0]) == tips[0]
+    for unknown in ("20261103-000000-0000000-dplus_pullup", "20261101-000000-0000000-se_receiver_dm"):
+        with pytest.raises(ValueError, match="--supersedes"):
+            run_checks_common.resolve_supersedes(records, unknown)
+
+
+def test_record_supersedes_the_named_standing_tip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    scratch_root, _, leaf_mod, cfg, frozen_reports = _prepare_scratch_leaf(
+        tmp_path, "dplus_pullup", monkeypatch
+    )
+    _install_mock_subprocesses(monkeypatch, frozen_reports)
+    records_dir = scratch_root / "flow" / cfg.experiment / "records"
+    older, newer = "20261101-000000-0000000-dplus_pullup", "20261102-000000-0000000-dplus_pullup"
+    for stem in (older, newer):
+        records_dir.mkdir(parents=True, exist_ok=True)
+        (records_dir / f"{stem}.md").write_text("record\n", encoding="utf-8")
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [str(cfg.here / "run_checks.py"), "--record", "--supersedes", older],
+    )
+    assert leaf_mod.main(cfg) == 0
+
+    minted = [p for p in records_dir.glob("2*.md") if p.stem not in (older, newer)]
+    assert len(minted) == 1
+    assert _extract_meta(minted[0])["supersedes"] == older
+    manifest = (records_dir / "MANIFEST.sha256").read_text(encoding="utf-8")
+    assert all(f"  {p.name}\n" in manifest for p in records_dir.glob("2*.md"))
+
+
+def test_record_refuses_an_unknown_supersedes_before_running(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+):
+    scratch_root, _, leaf_mod, cfg, frozen_reports = _prepare_scratch_leaf(
+        tmp_path, "dplus_pullup", monkeypatch
+    )
+    captured = _install_mock_subprocesses(monkeypatch, frozen_reports)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            str(cfg.here / "run_checks.py"),
+            "--record",
+            "--supersedes",
+            "20261101-000000-0000000-dplus_pullup",
+        ],
+    )
+    assert leaf_mod.main(cfg) == 2
+    assert "--supersedes" in capsys.readouterr().err
+    assert captured["commands"] == []
+    assert not (scratch_root / "flow" / cfg.experiment / "records").exists()
+
+
+def test_supersedes_requires_record(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys):
+    _, _, leaf_mod, cfg, _ = _prepare_scratch_leaf(tmp_path, "dplus_pullup", monkeypatch)
+    monkeypatch.setattr(sys, "argv", [str(cfg.here / "run_checks.py"), "--supersedes", "x"])
+    with pytest.raises(SystemExit) as exc:
+        leaf_mod.main(cfg)
+    assert exc.value.code == 2
+    assert "--supersedes requires --record" in capsys.readouterr().err

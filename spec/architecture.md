@@ -14,6 +14,12 @@ and the ownership changes it makes are recorded in
 the per-block port plan is [`docs/porting-plan.md`](../docs/porting-plan.md).
 No interface value changed.
 
+**Squelch and pull-down rows revised 2026-12-22 (issue #865)** to the
+operator ruling of that date, which ratified Decisions 2 and 3 of the same
+record: the squelch / envelope detector is high-speed stretch scope, not a
+full-speed block, and row 6-15 specifies the host-side load for
+verification. No interface value changed.
+
 ## Why this document exists
 
 A USB 2.0 PHY is an assembly. This document draws the line between what
@@ -79,7 +85,7 @@ this is the document that makes it enforceable.
    │ clock from 12 MHz ref     │   synchronization logic above
    │ (2AMLogic/sky130-pll,     │
    │  pinned reference; never  │   No squelch/envelope detector block:
-   │  designed here)           │   disposition proposed in DR-0003.
+   │  designed here)           │   high-speed stretch scope (DR-0003).
    └───────────────────────────┘
 ```
 
@@ -101,16 +107,24 @@ reference recorded in `reuse.lock.json`.
 | Serializer / deserializer (bit stuffing/destuffing, NRZI encode/decode, parallel↔serial) | yes | designed here | RTL implemented and cocotb-verified |
 | Oversampling clock source | no | pinned reference: `2AMLogic/sky130-pll` (the PLL row below) | see PLL row |
 | Bit / edge synchronization logic (digital half of clock/data recovery) | yes | designed here | RTL implemented and cocotb-verified |
-| PLL | no | pinned reference: `2AMLogic/sky130-pll` at a full commit in `reuse.lock.json`; never designed here | exists; output band and reference input still DRAFT there, jitter metric differs from DR-0001, LVS open (sky130-pll#18) — see `docs/porting-plan.md` |
+| PLL | no | pinned reference: `2AMLogic/sky130-pll` at a full commit in `reuse.lock.json`; never designed here | exists; output band and reference input still DRAFT there, jitter metric differs from DR-0001; LVS: [sky130-pll#18](https://github.com/2AMLogic/sky130-pll/issues/18) closed 2026-12-12, and at the pinned commit record [`20261211-235758-ff0aeb16`](https://github.com/2AMLogic/sky130-pll/blob/79242560f91bfadb78f48e2696e58458fa27d8fd/layout/pll/reports/20261211-235758-ff0aeb16/record.md) reports whole-PLL `klt lvs` `status: match` on the routed `route-spot-check/pll_top.gds` (310/310 nets, 579/579 devices, 0 errors, 6 warnings-only entries); the shipped root `pll_top.gds` is unrouted and not compared, and upstream signoff still reads [`reports/LATEST`](https://github.com/2AMLogic/sky130-pll/blob/79242560f91bfadb78f48e2696e58458fa27d8fd/layout/pll/reports/LATEST), which names the earlier record `20261020-164647-ba142d6` ("Not LVS-clean") — see [DR-0013](decision-records/0013-pll-lvs-status.md) and `docs/porting-plan.md` |
 | FS line driver ("current-mode drivers" in §6) | yes | ported from `gf180-usb2-phy` `design/differential_driver.sch` at `0aab249`; port issue #112 | source has schematic and 45-corner gf180 sweep; **4 driver rows fail in the source**; no OE in the source |
 | Differential receiver | yes | ported from `gf180-usb2-phy` `design/differential_receiver.sch`; port issue #111 | source passes its sensitivity row 45/45 (gf180, not sky130) |
 | Single-ended receivers (D+, D−) | yes | ported from `gf180-usb2-phy` `design/se_receiver_{dp,dm}.sch`; port issue #110 | source passes both threshold rows 45/45 (gf180, not sky130) |
-| Squelch / envelope detector | no block planned | none: no source block exists; HS-only function | proposed for removal from FS scope in DR-0003, pending ratification; §6 rows unchanged |
-| Pull-up and termination | yes (D+ pull-up) | ported from `gf180-usb2-phy` `design/dplus_pullup.sch`; port issue #113 | source passes 45/45 with trim; pull-up supply and trim-code source undecided; 15 kΩ pull-downs are host-side (DR-0003, proposed) |
+| Squelch / envelope detector | no: not a full-speed block | none: no source block exists; HS-only function | out of full-speed scope (DR-0003 Decision 2, ratified 2026-12-22); its two §6 rows are recorded there as high-speed stretch scope, not a commitment, until §8.1's trigger fires |
+| Pull-up and termination | yes (D+ pull-up) | ported from `gf180-usb2-phy` `design/dplus_pullup.sch`; port issue #113 | source passes 45/45 with trim; pull-up supply and trim-code source undecided; the 15 kΩ pull-downs are the host's, a load condition this block does not instantiate (DR-0003 Decision 3, ratified 2026-12-22) |
 
-No ported block has sky130 evidence yet. A gf180 result in the last column
-is source evidence about the design being ported, not a claim about this
-repo; every row is re-measured on sky130 by its port issue.
+The results in the last column are gf180 source measurements. A gf180
+result is source evidence about the design being ported, not a claim about
+this repo; every row is re-measured on sky130 by its port issue. The sky130
+measurements are indexed row by row in §2 of the
+[characterization report](../docs/characterization.md), which gives each
+§6 row's record, corner coverage and verdict, and says which results are
+schematic-level and which are post-layout. The D+ pull-up results there
+(the schematic corner sweeps and the two-corner run on the extracted layout)
+were measured with the nominal 15 kΩ host load of row 6-15 on D+. The
+report's [external load coverage](../docs/characterization.md#external-load-coverage)
+names the endpoint-load records and lists the cases still unmeasured.
 
 ### Resolving the two open rows from the original issue
 
@@ -138,9 +152,10 @@ block (#113), separate from the receivers, matching the source's partition
 pull-up is under UTMI-layer *control* even though it is analog silicon: the
 digital side must be able to enable/disable it (used for speed signaling
 during reset/attach and for suspend). That control signal is recorded as an
-interface requirement in `spec/usb2-phy.md` §6. The 15 kΩ pull-downs in §6
-are host-side; whether that row applies to this device is proposed in
-DR-0003.
+interface requirement in `spec/usb2-phy.md` §6. The host supplies the
+pull-downs. The pull-up benches use the nominal 15 kΩ fixture in row 6-15.
+It is also one of the two VOH loads measured by `driver-static` (§6, rows
+6-04 and 6-15).
 
 ## Interface requirements (analog/digital boundary and PLL)
 
@@ -153,9 +168,11 @@ to this repo from `sky130-pll`.
 
 `spec/usb2-phy.md` §6 is the single authoritative source for these
 requirements — the full table of target values (PLL reference and jitter,
-driver output characteristics, receiver thresholds, squelch levels,
-pull-up/pull-down values) lives there, not here, to avoid maintaining two
-hand-synced copies. The block diagram above shows *where* each requirement
+driver output characteristics, receiver thresholds and output interface,
+the pull-up value and the host-side pull-down load) lives there, not here,
+to avoid maintaining two hand-synced copies. The squelch levels are recorded
+there too, as high-speed stretch scope and not as a requirement on any
+block in the diagram. The block diagram above shows *where* each requirement
 applies (the dashed analog/digital boundary labeled "interface reqs", and
 the PLL's clock into the bit/edge synchronization logic);
 `spec/usb2-phy.md` §6 is where the *values* are recorded.
@@ -184,8 +201,9 @@ ported block, each verified standalone at schematic level over sky130 PVT
 corners before any assembly: the analog sim harness (#109) first, then the
 single-ended receivers (#110), differential receiver (#111), FS line driver
 (#112) and D+ pull-up (#113), in any order once #109 lands. See
-[`docs/porting-plan.md`](../docs/porting-plan.md) for the per-block source,
-device choices still open, and inherited risks.
+[`docs/porting-plan.md`](../docs/porting-plan.md) for each block's source and
+inherited risks, and [`design/README.md`](../design/README.md) for its sky130
+device choices and the reasons behind them.
 
 Once those blocks and the `sky130-pll` reference reach a usable state, the
 digital slice becomes the digital half of the full assembly integration —

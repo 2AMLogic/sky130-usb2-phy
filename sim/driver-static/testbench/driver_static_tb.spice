@@ -18,6 +18,10 @@
 *   voh15_*   VOH: driven high into 1.5 kohm to 3.6 V (the ratified row's parenthetical read
 *             literally for VOH; reported separately, see the record Method and DR-0004).
 *   vol_*     VOL: driven low into 1.5 kohm to 3.6 V (USB 2.0 section 7.1.1.1 VOL load).
+*   voh14k25_* VOH endpoint: driven high into 14.25 kohm to ground (project host-load fixture,
+*             15 kohm -5 %; tb.json `voh_14k25_*_v`). The 15 kohm voh_* fixture above is unchanged.
+*   vol1k425_* VOL endpoint: driven low into 1.425 kohm to 3.6 V (1.5 kohm -5 %; tb.json
+*             `vol_1k425_*_v`). The 1.5 kohm vol_* fixture above is unchanged.
 *   rh_*/rl_* total enabled output resistance: pad forced 0.3 V away from the rail the driver
 *             pulls to; R = 0.3 V / |pad current|; includes FET on-resistance and RSER.
 *   lka/lkb   disabled-driver pad leakage: pad forced by the swept source vf (0 to 3.6 V).
@@ -92,6 +96,12 @@ rvoh15m voh15_dm pu 1.5k
 xvol vdd 0 0 0 vdd vdd vol_dp vol_dm differential_driver
 rvolp vol_dp pu 1.5k
 rvolm vol_dm pu 1.5k
+xvoh14k25 vdd 0 vdd vdd vdd vdd voh14k25_dp voh14k25_dm differential_driver
+rvoh14k25p voh14k25_dp 0 14.25k
+rvoh14k25m voh14k25_dm 0 14.25k
+xvol1k425 vdd 0 0 0 vdd vdd vol1k425_dp vol1k425_dm differential_driver
+rvol1k425p vol1k425_dp pu 1.425k
+rvol1k425m vol1k425_dm pu 1.425k
 
 xrh vdd 0 vdd vdd vdd vdd rh_dp rh_dm differential_driver
 ehf hf 0 vol='v(vdd)-0.3'

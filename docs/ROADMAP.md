@@ -30,9 +30,9 @@ Standing practices:
 
 - **Re-pin the grader to each klt release and regrade.** A release can change
   how a row grades, so once [`signoff/toolchain.json`](../signoff/toolchain.json)
-  and `signoff/check.py` name one version, the report is regenerated with it
-  and read again. The `signoff` CI job installs whatever version the pin
-  records, so a re-pin does not edit the workflow.
+  names the new version and tag, the report is regenerated with it and read
+  again. The gate and the `signoff` CI job both read the pin from that file,
+  so a re-pin edits neither.
 - **Cite the newest passing record.** Corner evidence is the limit-carrying
   `klt sim` envelope committed store-pinned under
   `signoff/evidence/item5-corner-envelopes/`; a row with no source block is
@@ -59,9 +59,6 @@ own record before the next one starts.
 
 ## Later
 
-- **Squelch detector and the 15 kΩ pull-down rows.** First question: are
-  DR-0003 Decisions 2 and 3 ratified as proposed? Rows 6-12, 6-13 and 6-15
-  stand as ratified with no source block, which keeps item 5 analog open.
 - **PLL rows 6-01 to 6-03.** First question: what evidence from the pinned
   `sky130-pll` reference ([`reuse.lock.json`](../reuse.lock.json)) can this
   block cite, and against which pin?
@@ -70,7 +67,10 @@ own record before the next one starts.
 - **Driver output resistance** fails the 28 to 44 ohm bound at 27 of 225
   supplemental points. First question: is DR-0005's corner coverage ratified?
 - **High-speed (480 Mbps).** Stretch goal; first question: is full-speed
-  assembled and evidenced?
+  assembled and evidenced? The squelch rows 6-12 and 6-13 belong to that
+  stretch scope (DR-0003 Decision 2, ratified 2026-12-22). Row 6-12's
+  historical target does not match the USB 2.0 text, so a high-speed squelch
+  target is a separate ratification owed before any high-speed commitment.
 
 ## Not planned
 

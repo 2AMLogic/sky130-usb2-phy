@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -17,6 +18,9 @@ import postlayout_verify_utmi_top as pv  # noqa: E402
 
 REAL_ENVELOPES = FLOW_DIR / "utmi-top" / "artifacts"
 COMMITTED = sorted(REAL_ENVELOPES.glob("*/functional-verification-full-suite-report.json"))
+STANDING = run_flow.read_record_meta(
+    FLOW_DIR / "utmi-top" / "records" / f"{COMMITTED[-1].parent.name}.md"
+)["stages"]
 
 
 def committed_full_suite() -> dict:
@@ -32,32 +36,31 @@ def synthetic_pdk(tmp_path: Path) -> Path:
     return tmp_path / "pdk"
 
 
-def test_extract_argv_emits_each_flag_only_when_declared():
-    doc = {
-        "file": "layout/usb_utmi_top.gds", "deck": "sky130", "top": "usb_utmi_top",
-        "abstract_cells": "sky130_fd_sc_hd__*", "def_net_names": True,
-        "def_net_connections": "layout/usb_utmi_top.def", "def_pins": "layout/usb_utmi_top.def",
-        "parasitics": True, "spef": ".klt/extract/usb_utmi_top.spef", "no_netlist": True,
+def test_extract_request_substitutes_only_the_staged_layout():
+    template = json.loads(pv.EXTRACT_REQUEST.read_text())
+    request = pv.resolve_extract_parasitics(pv.EXTRACT_REQUEST, "/w/g.gds", "/w/d.def")
+    assert request == {
+        **template, "file": "/w/g.gds", "def_net_connections": "/w/d.def", "def_pins": "/w/d.def"}
+    assert list(request) == list(template)
+
+
+def test_committed_extract_template_states_the_whole_run():
+    """The template a record pins names every setting of the run, the slim report included."""
+    assert json.loads(pv.EXTRACT_REQUEST.read_text()) == {
+        "schema": "klt.extract.request/1",
+        "file": "layout/usb_utmi_top.gds",
+        "deck": "sky130",
+        "top": "usb_utmi_top",
+        "abstract_cells": "sky130_fd_sc_hd__*",
+        "def_net_names": True,
+        "def_net_connections": "layout/usb_utmi_top.def",
+        "def_pins": "layout/usb_utmi_top.def",
+        "parasitics": True,
+        "spef": ".klt/extract/usb_utmi_top.spef",
+        "report_parasitics": "slim",
+        "no_netlist": True,
+        "omit_dead_metal": True,
     }
-    argv = pv.extract_parasitics_argv(doc, "/w/usb_utmi_top.gds", "/w/usb_utmi_top.def")
-    assert argv[:6] == ["extract", "/w/usb_utmi_top.gds", "--deck", "sky130", "--top", "usb_utmi_top"]
-    assert "--parasitics" in argv and "--def-net-names" in argv and "--no-netlist" in argv
-    assert argv[argv.index("--spef") + 1] == ".klt/extract/usb_utmi_top.spef"
-    assert argv[argv.index("--def-net-connections") + 1] == "/w/usb_utmi_top.def"
-    assert argv[argv.index("--def-pins") + 1] == "/w/usb_utmi_top.def"
-    assert "-o" not in argv
-    bare = pv.extract_parasitics_argv({"deck": "sky130", "top": "t"}, "g", "d")
-    assert bare == ["extract", "g", "--deck", "sky130", "--top", "t"]
-
-
-def test_committed_extract_document_carries_the_correlation_flags():
-    doc = json.loads(pv.EXTRACT_REQUEST.read_text())
-    argv = pv.extract_parasitics_argv(dict(doc, report_parasitics="slim"), "g", "d")
-    for flag in ("--parasitics", "--def-net-names", "--def-pins", "--def-net-connections",
-                 "--abstract-cells", "--spef", "--no-netlist", "--report-parasitics"):
-        assert flag in argv, flag
-    assert doc["file"] == "layout/usb_utmi_top.gds"
-    assert doc["def_net_connections"] == doc["def_pins"] == "layout/usb_utmi_top.def"
 
 
 def test_sta_sdf_request_substitutes_only_the_chained_values():
@@ -169,11 +172,9 @@ def test_clock_domain_coverage_counts_both_domains_from_the_committed_netlist():
         f'(CELL (CELLTYPE "x") (INSTANCE {name})))' for name, _c, _p in pv.parse_netlist_instances(NETLIST)
     )
     coverage = pv.clock_domain_coverage(NETLIST, sdf)
-    assert coverage["registers"] == 310
-    assert coverage["clock_domains"] == {
-        "clk_144": {"registers": 267, "annotated_registers": 267},
-        "clk_utmi": {"registers": 43, "annotated_registers": 43},
-    }
+    stated = STANDING["functional_verification"]["clock_domain_coverage"]
+    assert coverage["registers"] == stated["registers"]
+    assert coverage["clock_domains"] == stated["clock_domains"]
     assert coverage["annotated_instances"] == coverage["instances"]
     assert coverage["unannotated_instances"] == []
     assert coverage["sdf_cells"] == coverage["instances"]
@@ -197,7 +198,10 @@ def test_clock_domain_coverage_lists_what_the_sdf_does_not_name():
 
 
 def test_clock_domain_coverage_refuses_to_guess_an_undriven_clock():
-    broken = NETLIST.replace(".CLK(clk_utmi)", ".CLK(nowhere_net)")
+    # Both domains reach their registers through a clock tree, so no CLK pin names a clock
+    # port; any one register on a net nothing drives is the case to refuse.
+    broken, edits = re.subn(r"\.CLK\([^)]+\)", ".CLK(nowhere_net)", NETLIST, count=1)
+    assert edits == 1
     with pytest.raises(pv.StageError, match="clock net"):
         pv.clock_domain_coverage(broken, "")
 
@@ -210,13 +214,15 @@ def test_sdf_instance_names_are_read_in_netlist_spelling():
 def test_extract_warnings_are_classified_by_mechanism():
     envelope = json.loads((COMMITTED[-1].parent / "extract-parasitics-report.json").read_text())
     counts = pv.classify_extract_warnings(envelope["warnings"])
-    assert sum(counts.values()) == len(envelope["warnings"]) == 71
+    assert sum(counts.values()) == len(envelope["warnings"])
     assert "other" not in counts
-    assert counts["abstract_cell_without_substrate_tie_label"] == 66
+    assert {"count": len(envelope["warnings"]), "categories": counts} == (
+        STANDING["parasitics_extract"]["warnings"]
+    )
     assert set(counts) == {
         "abstract_cell_pins_tied_on_one_net", "abstract_cell_without_substrate_tie_label",
-        "dead_metal", "def_pins_kept_internal", "layers_outside_deck",
-        "spef_omitted_nets_unknown_to_def",
+        "dead_metal", "def_pins_kept_internal", "hierarchical_net_names_renamed",
+        "layers_outside_deck", "spef_omitted_nets_unknown_to_def",
     }
     assert pv.classify_extract_warnings(["something new", "something new"]) == {"other": 2}
     assert pv.classify_extract_warnings([]) == {}
@@ -316,16 +322,20 @@ def test_run_stages_runs_extract_sta_then_both_suites(tmp_path, pdk_env):
     assert summary["stage_status"] == {s: "ran" for s in pv.STAGE_ORDER}
     assert summary["gate_findings"] == []
     assert [c[0] for c in calls] == ["extract", "sta", "functional-verification", "functional-verification"]
-    assert calls[0][calls[0].index("--def-net-names") + 1].startswith("--")
-    assert calls[0][1] == str(work / "usb_utmi_top.gds")
-    assert calls[0][calls[0].index("--def-net-connections") + 1] == str(work / "usb_utmi_top.def")
+    assert calls[0] == ["extract", "invocation-extract-parasitics.json"]
+    extract_request = json.loads((work / "invocation-extract-parasitics.json").read_text())
+    assert extract_request == summary["requests"]["parasitics_extract"] == pv.resolve_extract_parasitics(
+        pv.EXTRACT_REQUEST, str(work / "usb_utmi_top.gds"), str(work / "usb_utmi_top.def"))
+    # klt resolves the relative `spef` beside the saved request, where the driver looks for it.
+    assert summary["paths"]["spef"] == str((work / extract_request["spef"]).resolve())
     full_request = json.loads(calls[2][1])
     cited_request = json.loads(calls[3][1])
     assert full_request["testbench"]["testcase"] is None
     assert sorted(cited_request["testbench"]["testcase"]) == sorted(summary["classification"]["selected"])
     assert cited_request["options"]["sdf"]["file"] == str(work_sdf)
     assert cited_request["sources"][2] == str(work / "usb_utmi_top.asbuilt.v")
-    assert summary["clock_domain_coverage"]["registers"] == 310
+    stated = STANDING["functional_verification"]["clock_domain_coverage"]
+    assert summary["clock_domain_coverage"]["registers"] == stated["registers"]
     assert summary["paths"]["sdf"] == str(work_sdf)
     assert json.loads((work / "summary.json").read_text())["classification"]["selected"] == (
         summary["classification"]["selected"]
@@ -371,11 +381,13 @@ def test_run_stages_refuses_a_missing_sdf(tmp_path, pdk_env):
     assert "no such file" in summary["stage_error"]
 
 
-def test_layout_binding_names_the_latest_nominal_physical_record():
+def test_layout_binding_names_the_latest_layout_of_record_physical_record():
+    """Decision record 0017: the layout is the ss_n40C_1v60 build; the delays stay tt_025C_1v80."""
+    assert pv.LAYOUT_OF_RECORD_CORNER == "ss_n40C_1v60" and pv.CORNER == "tt_025C_1v80"
     records = FLOW_DIR / "utmi-top" / "records"
-    latest = pv.latest_record_of_kind(records, pv.CORNER, "physical")
+    latest = pv.latest_record_of_kind(records, pv.LAYOUT_OF_RECORD_CORNER, "physical")
     assert latest == max(
-        path.stem for path in records.glob(f"*-{pv.CORNER}.md")
+        path.stem for path in records.glob(f"*-{pv.LAYOUT_OF_RECORD_CORNER}.md")
         if pv.read_record_meta(path).get("record_kind") == "physical"
     )
     assert pv.physical_record_for_layout(records, pv.layout_hashes()) == latest
@@ -396,10 +408,15 @@ def test_inputs_cover_the_suite_the_run_consumes():
         "layout/usb_utmi_top.gds", "layout/usb_utmi_top.def", "layout/usb_utmi_top.asbuilt.v",
         "flow/request-extract-parasitics-usb_utmi_top.json", "flow/request-sta-sdf-usb_utmi_top.json",
         "flow/utmi-top/postlayout-fv-request.template.json", "verification/test_usb_utmi_top.py",
-        "verification/monitors.py", "flow/postlayout_verify_utmi_top.py", "flow/corners.json",
+        "verification/monitors.py", "flow/corners.json",
         "verification/usbfs/__init__.py", "verification/usbfs/packets.py",
     } <= inputs
     assert "verification/request-usb-utmi_top.json" not in inputs
+    # #867: the minting script is not an input. A record names the revision
+    # that minted it in `git_revision`, and the lint re-derives every verdict
+    # from the committed envelopes.
+    assert "flow/postlayout_verify_utmi_top.py" not in inputs
+    assert not hasattr(pv, "DRIVER_PATH")
 
 
 def _synthetic_sdf() -> str:
@@ -478,7 +495,7 @@ def scanned_by_filename(records: Path, scan) -> dict[str, dict]:
 
     by_filename = {}
     for path in sorted(records.glob("*.md")):
-        meta = check_records.extract_record_meta(check_records.read_record(path)[0], path, scan)
+        meta = check_records.extract_record_meta(check_records.FileReads().text(path), path, scan)
         if meta is not None:
             by_filename[path.name] = meta
     return by_filename
@@ -550,7 +567,7 @@ def test_mint_record_writes_a_record_the_lint_accepts(mint_tree, pdk_env, monkey
     assert meta["record_kind"] == pv.RECORD_KIND_POSTLAYOUT
     assert meta["claims"]["post_layout_functional"] is True
     assert meta["design"]["netlist"]["physical_record"] == pv.latest_record_of_kind(
-        pv.RECORDS_DIR, pv.CORNER, "physical"
+        pv.RECORDS_DIR, pv.LAYOUT_OF_RECORD_CORNER, "physical"
     )
     assert meta["stages"]["functional_verification"]["design_under_test"]["sha256"] == (
         sha256_file(pv.STAGED_INPUTS["asbuilt"][1]).removeprefix("sha256:")
@@ -563,7 +580,11 @@ def test_mint_record_writes_a_record_the_lint_accepts(mint_tree, pdk_env, monkey
     )
     findings = check_records.Findings()
     check_records.check_postlayout(
-        meta, record, findings, by_filename=scanned_by_filename(pv.RECORDS_DIR, check_records.Findings())
+        meta,
+        record,
+        findings,
+        by_filename=scanned_by_filename(pv.RECORDS_DIR, check_records.Findings()),
+        reads=check_records.FileReads(),
     )
     assert findings.items == []
     check_records.check_required_fields(meta, record, findings)
@@ -609,7 +630,7 @@ def test_lint_reports_a_cited_physical_record_it_cannot_parse_as_a_failed_citati
     assert scan.items == [("record-meta", f"{cited.name}: record-meta is not valid JSON: {rejected.value}")]
 
     findings = check_records.Findings()
-    check_records.check_postlayout(meta, record, findings, by_filename=by_filename)
+    check_records.check_postlayout(meta, record, findings, by_filename=by_filename, reads=check_records.FileReads())
     assert any(
         tag == "postlayout"
         and msg == f"{record.name}: design.netlist.physical_record {physical_id!r} is not a committed "

@@ -6,7 +6,7 @@ machine-generated and is overwritten wholesale on each update; nothing
 outside the markers is touched by automation.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-21T17:18:20Z (snapshot; compare against live labels)_
+_Generated: 2026-12-27T07:42:49Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -17,29 +17,20 @@ _None._
 
 `loom:very-important` (one counts per workspace); every stage takes these first.
 
-- **#557**: Real UTMI top: close the ss_n40C_1v60 hold violation (and give clk_utmi a P&R clock tree) *(held)*
-- **#863**: Flow lint: accept a two-clock P&R request for usb_utmi_top, the repo-side decision #557 is waiting on
+- **#404**: T1 item 7 (analog): klt pex report for the differential_driver leaf, then cite all five leaf reports as 7.analog
 
 ## Important
 
 `loom:important`; taken before unlabelled work.
 
-- **#404**: T1 item 7 (analog): klt pex report for the differential_driver leaf, then cite all five leaf reports as 7.analog *(held)*
 - **#436**: diff-driver-pex: drop check_nonzero_envelope on the citable re-run, so exit 0 asserts a clean extraction *(held)*
-- **#859**: UTMI top: drive the D+ pull-up enable (PU_EN) from usb_utmi_top; a signoff statement claims it is already checked
 - **#860**: T1 item 6 (analog): driver matching and crossover miss the yield target; study schematic-level levers and record feasibility in a decision record
-- **#861**: T1 item 5 (digital): propose the UTMI top's I/O timing budget as a decision record
 
 ## Ready
 
 Human-approved issues (`loom:issue`) ready for implementation — excluding held (`loom:blocked`/`loom:operator`/`loom:frozen`), `loom:building`, and issues with an open linked PR (native admission `OPEN_PR`; listed under Issues with Open PRs).
 
-- **#858**: Remove the simulation runner's test-only library path parser
-- **#859**: UTMI top: drive the D+ pull-up enable (PU_EN) from usb_utmi_top; a signoff statement claims it is already checked
-- **#862**: T1 item 5 (analog), PLL rows 6-01 to 6-03: deliver this block's clock requirement to sky130-pll and re-pin the reference
-- **#863**: Flow lint: accept a two-clock P&R request for usb_utmi_top, the repo-side decision #557 is waiting on
-- **#864**: T1 item 5 (analog), row 6-16: state the pull-up enable/disable as a bench claim, as row 6-08 is, and cite it
-- **#866**: UTMI top: add an input for the differential receiver's RXD and recover data from it; reception would otherwise run through the single-ended receivers
+_None._
 
 ## Issues with Open PRs (Not Dispatchable)
 
@@ -51,7 +42,7 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-- **#861**: T1 item 5 (digital): propose the UTMI top's I/O timing budget as a decision record
+- **#860**: T1 item 6 (analog): driver matching and crossover miss the yield target; study schematic-level levers and record feasibility in a decision record
 
 ## PRs Awaiting Review
 
@@ -69,16 +60,18 @@ _None._
 
 Issues carrying `loom:curated`.
 
-- **#394**: Merge queue: add the merge_group trigger and adapt the PR-metadata gates *(curated)* *(held)*
-- **#404**: T1 item 7 (analog): klt pex report for the differential_driver leaf, then cite all five leaf reports as 7.analog *(curated)* *(held)*
-- **#557**: Real UTMI top: close the ss_n40C_1v60 hold violation (and give clk_utmi a P&R clock tree) *(curated)* *(held)*
+- **#394**: Merge queue: add the merge_group trigger and adapt the PR-metadata gates *(curated)*
+- **#404**: T1 item 7 (analog): klt pex report for the differential_driver leaf, then cite all five leaf reports as 7.analog *(curated)*
 - **#860**: T1 item 6 (analog): driver matching and crossover miss the yield target; study schematic-level levers and record feasibility in a decision record *(curated)*
 
 ## Proposed (Architect / Hermit)
 
-- **#860**: T1 item 6 (analog): driver matching and crossover miss the yield target; study schematic-level levers and record feasibility in a decision record *(architect)*
-- **#865**: T1 item 5 (analog), rows 6-12, 6-13 and 6-15: rule on DR-0003 Decisions 2 and 3, then apply the record's consequences *(architect)* *(held)*
-- **#867**: Remove the post-layout driver's own source from the inputs its records pin *(hermit)*
+- **#980**: Move the two register-reading tests out of the UTMI top suite: at least one fails in all 32 netlist reports, and each post-layout run simulates the suite twice to excuse them *(hermit)* *(held)*
+- **#1011**: Remove the suspend detector and the unconnected BusReset/Suspend outputs: 25 of the UTMI top's 259 flip-flops drive no port *(hermit)* *(held)*
+- **#1031**: Remove the 4x falling-edge capture mode from usb_bit_sync: the assembled PHY cannot select it, and the sibling that asked for it still vendors its own sampler *(hermit)* *(held)*
+- **#1037**: Use one reset synchronizer per domain in usb_utmi_top: it duplicates the pair already inside usb_rx_path (8 flip-flops for 4) *(hermit)* *(held)*
+- **#1042**: Remove the synthesis corner override left by the retired UTMI stub driver *(hermit)* *(held)*
+- **#1048**: Remove the utmi_stub cocotb smoke test: the real RTL suites exercise the same simulation harness *(hermit)* *(held)*
 
 ## Epics
 
@@ -89,14 +82,14 @@ Issues carrying `loom:curated`.
 | Bucket | Count |
 |------|-------|
 | Operator merge-risk holds | 0 |
-| Very important | 2 |
-| Important | 5 |
-| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 6 |
+| Very important | 1 |
+| Important | 2 |
+| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
 | In Progress (`loom:building`) | 1 |
-| Held, no other bucket | 1 |
+| Held, no other bucket | 2 |
 | PRs awaiting review | 0 |
 | Approved PRs awaiting merge | 0 |
-| Curated | 4 |
-| Architect / Hermit proposals | 3 |
+| Curated | 3 |
+| Architect / Hermit proposals | 6 |
 | Active epics | 1 |
 <!-- guide:plan-body:end -->

@@ -1,0 +1,34 @@
+{
+  "_comment": "The FS receive path on the 4x falling-edge capture schedule of rtl/usb_bit_sync.v (issue #841) at 48 MHz, four cycles per bit: FALLING_EDGE_CAPTURE selects the schedule and EOP_SE0_MIN_CYCLES = 3 and EOP_SE0_QUIET_MIN_CYCLES = 2 are the EOP's SE0 thresholds there (issue #999), where 14 ns is at most one cycle and 82 ns at least three. The reset and suspend detectors keep their 2.5 us and 3 ms at this clock. The 144 MHz 12x path is request-usb-rx.json.",
+  "schema": "klt.functional_verification.request/1",
+  "engine": "icarus",
+  "sources": [
+    "../rtl/usb_bit_sync.v",
+    "../rtl/usb_nrzi_decoder.v",
+    "../rtl/usb_bit_destuffer.v",
+    "../rtl/usb_rx_framer.v",
+    "../rtl/usb_linestate.v",
+    "../rtl/usb_rx_cdc.v",
+    "../rtl/usb_rx_path.v"
+  ],
+  "hdl_toplevel": "usb_rx_path",
+  "testbench": {
+    "module": "test_usb_rx_4x",
+    "testcase": null
+  },
+  "parameters": {
+    "FALLING_EDGE_CAPTURE": 1,
+    "EOP_SE0_MIN_CYCLES": 3,
+    "EOP_SE0_QUIET_MIN_CYCLES": 2,
+    "RESET_DETECT_CYCLES": 120,
+    "SUSPEND_DETECT_CYCLES": 144000
+  },
+  "options": {
+    "coverage": false,
+    "timescale": [
+      "1ns",
+      "1ps"
+    ],
+    "random_seed": 1
+  }
+}

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import copy
+import json
+import re
 import sys
 from pathlib import Path
 
@@ -11,6 +13,16 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(REPO_ROOT / "layout" / "analog"))
 import run_checks_common as rcc
+
+ANALOG_LEAVES = (
+    "differential_driver",
+    "differential_receiver",
+    "dplus_pullup",
+    "se_receiver_dm",
+    "se_receiver_dp",
+)
+ANALOG_README = REPO_ROOT / "layout" / "analog" / "README.md"
+ERC_COMMAND_LINE = re.compile(r"^\s*klt\s+erc\s+\S+\.gds\b")
 
 
 def _driver_cfg() -> rcc.LeafConfig:
@@ -87,9 +99,54 @@ def test_erc_argv_passes_sky130_deck_and_pdk():
     ]
 
 
+@pytest.mark.parametrize("leaf", ANALOG_LEAVES)
+def test_supply_spec_comment_carries_no_standalone_erc_command(leaf):
+    """A spec's `_comment` names where the command is documented; it carries
+    no copy of its own. Until #965 each spec printed a `klt erc` line without
+    `--deck sky130`, which exits 0, reads clean and skips the substrate short
+    check, and the five copies went stale when `erc_argv()` gained the deck.
+    `ERC_COMMAND_LINE` matches a command's first line (`klt erc <gds> ...`),
+    not the prose header `klt erc supply spec for ...`."""
+    spec = json.loads(
+        (REPO_ROOT / "layout" / "analog" / leaf / "erc-supply-spec.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    comment = spec["_comment"]
+    assert not any(ERC_COMMAND_LINE.match(line) for line in comment), comment
+    joined = " ".join(comment)
+    assert '"Substrate isolation by leaf (item 11)"' in joined, joined
+    assert "layout/analog/README.md" in joined, joined
+
+
+def test_readme_documents_the_runners_erc_invocation():
+    """The README's one documented `klt erc` command is `erc_argv()`'s
+    argument list, so the specs' pointer leads to what the runner runs."""
+    cfg = _driver_cfg()
+    documented = "klt " + " ".join(rcc.erc_argv(cfg)).replace(cfg.gds, "<gds>").replace(
+        cfg.erc_spec, "<spec>"
+    ).replace(cfg.block, "<leaf>")
+    readme = ANALOG_README.read_text(encoding="utf-8")
+    section = readme.split("## Substrate isolation by leaf (item 11)", 1)[1]
+    assert f"`{documented}`" in section, documented
+
+
 def test_erc_findings_accepts_decided_clean_substrate_isolation():
     assert rcc.erc_findings(_clean_erc_report(), ("VDD", "VSS")) == []
     assert rcc.erc_findings(_clean_erc_report(("VPU", "VSS")), ("VPU", "VSS")) == []
+
+
+def test_erc_findings_accepts_a_skipped_row_that_is_no_tie():
+    """A skipped row is a skipped tie by its rule id alone (issue #1053): a
+    skipped rule of another kind whose reason mentions a tie does not refuse
+    the run, and the record then carries no skipped tie."""
+    rep = _clean_erc_report()
+    rep["erc_coverage"]["skipped"] = [
+        {"id": "erc.floating_gate:[\"gate0\"]", "reason": "missing_tie_in_related_check"}
+    ]
+
+    assert rcc.erc_findings(rep, ("VDD", "VSS")) == []
+    assert rcc.analog_erc_fields(rep)["ties_skipped"] == []
 
 
 def test_erc_findings_rejects_missing_isolation_input_even_with_one_island_each():

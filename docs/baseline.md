@@ -17,8 +17,7 @@ toolchain-plumbing record, which stays as-is.
 
 `klt functional-verification` (Icarus Verilog 12.0, cocotb 2.0.1) and `klt
 synthesize` (Yosys 0.67, via [`yowasp-yosys`](https://pypi.org/project/yowasp-yosys/) —
-see [`docs/environment-setup.md`](environment-setup.md) §4 for why the
-distro-packaged Yosys does not work) against `sky130_fd_sc_hd` /
+see [Known friction filed](#known-friction-filed) for the reason) against `sky130_fd_sc_hd` /
 `tt_025C_1v80`, with `sky130A` fetched via `volare`
 (open_pdks commit `c6d73a35f524070e85faff4a6a9eef49553ebc2b`).
 
@@ -62,16 +61,16 @@ target to influence. And `sources` is `../rtl/utmi_stub.v`, resolved against
 the request file's own directory, so there is no copy step: `klt synthesize`
 reads the RTL in place.
 
-Running the whole physical flow — this synthesis plus place-and-route,
-extraction, LVS, DRC and per-corner timing, across all six committed PVT
-corners, writing append-only evidence records — is one command:
-
-```bash
-PDK=sky130A python3 flow/run_flow.py
-```
+The stub once ran the whole physical flow — this synthesis plus
+place-and-route, extraction, LVS, DRC and per-corner timing, across all six
+committed PVT corners — through `flow/run_flow.py`, writing the append-only
+records under `flow/smoke-utmi_stub/records/`. That driver was retired in
+#1013: the records stand as evidence of what the toolchain reported, and
+nothing re-mints them. The real top's flow is driven by
+`flow/run_synth_utmi_top.py` and `flow/run_physical_utmi_top.py`.
 
 See [`flow/README.md`](../flow/README.md) for the evidence-record convention
-that run produces, and for what its verdicts do and do not claim.
+those runs produce, and for what their verdicts do and do not claim.
 
 ## What this does and does not prove
 
@@ -91,7 +90,7 @@ eventual area, timing, or correctness: that layer is `rtl/usb_utmi_top.v`
 `apt install yosys`, at 0.33) — worked around here with `yowasp-yosys`
 (0.67). Filed generically against the tool:
 [2AMLogic/klayout-tools#560](https://github.com/2AMLogic/klayout-tools/issues/560).
-See `docs/environment-setup.md` §4 for the full writeup.
+The current synthesis setup is in [environment setup §4](environment-setup.md#4-select-the-native-yosys-build).
 
 ---
 
@@ -156,8 +155,7 @@ every one of the four modules.
 # functional verification (10/10 pass)
 klt functional-verification verification/request-usb-tx.json --format json
 
-# synthesis -- run from a directory outside /tmp, see
-# docs/environment-setup.md §4's yowasp-yosys filesystem note
+# The August run used a scratch directory outside /tmp for the WebAssembly build.
 mkdir -p ~/scratch/usb_tx_synth && cd ~/scratch/usb_tx_synth
 cp /path/to/sky130-usb2-phy/rtl/usb_tx_serializer.v .
 cp /path/to/sky130-usb2-phy/rtl/usb_tx_framer.v .

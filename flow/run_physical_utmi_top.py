@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Drive stages 2-6 (PAR, STA, extract, LVS, DRC) for the real UTMI top, per corner.
 
-Sibling of `flow/run_synth_utmi_top.py` (stage 1) and `run_flow.py` (the
-`smoke-utmi_stub` driver, left untouched). This script substitutes the corner
+Sibling of `flow/run_synth_utmi_top.py` (stage 1); shared helpers come from
+the `flow/run_flow.py` library. This script substitutes the corner
 into committed requests, chains one stage's resolved output path into the next
 stage's input, keeps every resolved request and raw `klt` envelope, applies
 gates, and -- unless `--no-record` is passed -- mints one append-only
@@ -20,8 +20,32 @@ wrapper that bind-mounts only `$PWD` (see `stage_netlist`). The digest verified
 at staging is the one every summary and record names: a source regenerated
 while the stages run is refused before anything is published (exit 2).
 
-Timing. Four `klt sta` sessions run per corner, all against this corner's own
-routed DEF:
+Requests: the seven request templates (place-and-route, the four STA sessions,
+extraction, LVS) are read once per corner, before any stage. The static gate
+checks those documents (it has no rule for the extraction one) and the stages
+are handed the same ones, with the staged netlist, the routed DEF and GDS and
+the LVS netlists chained in as they appear, so a template edited while a stage
+runs cannot reach a later stage unchecked (issue #914).
+A record quotes its gating STA constraints from the request archived with it,
+so the same edit cannot reach the record either (issue #932).
+
+Reports. Each stage's envelope is serialized once, when the stage returns: the
+work directory's scratch `*-report.json` is those bytes, and a record-producing
+run keeps the envelope and the bytes (`StageReport`) until it publishes that
+corner, so the record's stage blocks come from the envelopes the gates read and
+the archived reports are the same bytes as the scratch copies. Nothing is read
+back from a scratch report for a record (issue #1045). An inspection run
+(`--no-record`) keeps only the scratch copies.
+
+Timing. Four `klt sta` sessions run per corner, and all four read ONE DEF:
+the layout of record's (decision record 0017): the routed DEF of the
+`ss_n40C_1v60` build, the build whose stream is committed under `layout/`.
+It is staged byte for byte into this corner's work directory and hashed, so
+every corner's record carries the same `timing.timed_def.sha256` and
+`layout/usb_utmi_top.def` hashes to it. The layout-of-record corner times
+its own build; every other corner times a copy of that build's DEF when the
+layout-of-record corner is in the run, and of the committed
+`layout/usb_utmi_top.def` when it is not.
 
   sta          request-sta-usb_utmi_top.json           BOTH clocks declared
                (the gate)                              (clk_144 @ 6.944 ns,
@@ -38,18 +62,35 @@ pessimistic measurement of the crossing under an assumption decision record
 0001 (Decision 3) says is false, recorded so the crossing is never described
 as "not looked at". An OpenSTA sentinel (`wns >= 1e+30`, "unconstrained") is
 NOT closure, a negative WNS or TNS fails the corner, and so does a negative
-hold WNS/TNS. `klt place-and-route` itself declared only `clk_144`, so the
-30 MHz domain has no synthesized clock tree; the record discloses that.
+hold WNS/TNS.
+
+Each corner still rebuilds place-and-route at its own liberty corner, as the
+tool-load exercise it is documented to be. That rebuild's sweep, extraction,
+LVS and DRC are recorded under `stages.place_and_route` / `extract` / `lvs`
+/ `drc` and are NOT a verdict on the layout of record: only the
+`ss_n40C_1v60` record's are, which is why items 2, 3, 4 and 11 (digital)
+cite that corner.
+
+`klt place-and-route` is given the same two clocks and asynchronous groups as
+the gate (issue #557), so each domain gets a synthesized clock tree. Its
+envelope's `clock_roots` is read back: a declared domain it lists no root for,
+or a root that clocks no register, is a gate finding of the corner.
 
 DRC runs through the klt release `flow/drc-deck-coverage.json` pins
 (`--drc-klt-from` overrides), because `flow/check_records.py` refuses a record
 whose deck hash is not the one that file enumerates gaps for.
 
+The ERC supply read defaults to `uvx --from klayout-tools==0.10.12 klt`
+(`--erc-klt-from` overrides). It asks for `--omit-antenna-tables` with `--pdk`,
+which requires klt 0.10.11 or later (klayout-tools#10216). The compact report
+keeps the non-passing gate rows and counts every gate under `antenna_summary`
+(issue #954). P&R, STA, extraction and LVS use the `klt` on PATH (0.10.0 for
+the standing record).
+
 Usage:
 
-    PDK=sky130A python3 flow/run_physical_utmi_top.py --corners tt_025C_1v80 --no-record
-    PDK=sky130A python3 flow/run_physical_utmi_top.py             # all six corners, records
-    PDK=sky130A python3 flow/run_physical_utmi_top.py --records-from-build   # re-mint from flow/build
+    PDK=sky130A python3 flow/run_physical_utmi_top.py --corners ss_n40C_1v60 --no-record
+    PDK=sky130A python3 flow/run_physical_utmi_top.py --erc-klt-from klayout-tools==0.10.12
     python3 flow/run_physical_utmi_top.py --dry-run               # the plan, nothing executed
 
 Exit codes: 0 every stage ran and every gate passed, 1 a gate failed (records
@@ -63,8 +104,10 @@ import argparse
 import datetime as dt
 import json
 import os
+import shlex
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 from typing import Callable, NamedTuple
 
@@ -74,6 +117,7 @@ import run_flow  # noqa: E402  (path set above on purpose)
 from run_flow import latest_record_of_kind, read_record_meta  # noqa: E402  (path set above on purpose)
 from check_records import (  # noqa: E402  (path set above on purpose)
     RECORD_KIND_PHYSICAL,
+    RECORD_KIND_SYNTH_ONLY,
     is_sentinel,
     supply_to_signal_pairings,
 )
@@ -103,6 +147,14 @@ REQUESTS = {
 }
 STA_STAGES = ("sta", "sta_clk_144", "sta_clk_utmi", "sta_cdc")
 STAGE_ORDER = ["place_and_route", *STA_STAGES, "extract", "lvs", "drc"]
+# What a request names for a chained path until the stage producing it has run.
+PLAN_DEF = "<PAR def_path under .klt/place-and-route>"
+PLAN_GDS = "<PAR gds_path>"
+PLAN_VERILOG = "<PAR verilog_path>"
+# Where a corner that is not the layout-of-record corner stages its copy of
+# the layout-of-record DEF (the STA sessions read it from inside the work
+# directory, as the netlist is staged for the openroad wrapper).
+TIMED_DEF_DIR = "layout-of-record"
 # Work-directory / artifact file names, per stage.
 REPORT_NAMES = {
     "place_and_route": "place-and-route-report.json",
@@ -136,11 +188,26 @@ CLOCK_DOMAINS = [
 ]
 CLOCK_GROUPS = [[CLOCK_PORT], [UTMI_CLOCK_PORT]]
 
+# Two corners, two jobs (decision record 0017). The nominal corner is the
+# synthesis corner: the standing synthesis-only record, which this driver
+# pins, is resolved there. The layout-of-record corner is the build whose
+# stream is committed under layout/ and whose DEF every corner times; it
+# also takes the one ERC supply read. Before 0017 one name did both jobs.
 NOMINAL_CORNER = "tt_025C_1v80"
+LAYOUT_OF_RECORD_CORNER = "ss_n40C_1v60"
+LAYOUT_OF_RECORD_DECISION = "spec/decision-records/0017-utmi-top-layout-of-record.md"
+COMMITTED_DEF = LAYOUT_DIR / f"{TOP}.def"
 ERC_SPEC = LAYOUT_DIR / f"erc-supply-spec-{TOP}.json"
 ERC_REPORT = LAYOUT_DIR / f"erc-supply-report-{TOP}.json"
+DEFAULT_ERC_KLT_FROM = "klayout-tools==0.10.12"
+# `--omit-antenna-tables` (klt >= 0.10.11 with --pdk, klayout-tools#10216)
+# keeps the passing gates' rows out of the committed report: `gates[]` keeps
+# only the rows that did not pass, and `antenna_summary.gates` carries klt's
+# own count per verdict. The full table is 9 MB and every layout change
+# rewrote it (issue #954); the verdicts, findings, coverage and exit code are
+# the same run's.
 ERC_ARGV = ["erc", f"layout/{TOP}.gds", run_flow.rel_to_repo(ERC_SPEC),
-            "--top", TOP, "--deck", "sky130", "--pdk", "sky130"]
+            "--top", TOP, "--deck", "sky130", "--pdk", "sky130", "--omit-antenna-tables"]
 LAYOUT_COPIES = {
     "gds": (f"{TOP}.gds", "routed GDS (DEF merged with the standard-cell GDS views)"),
     "def": (f"{TOP}.def", "routed DEF"),
@@ -157,10 +224,24 @@ TIMING_COVERAGE_NOTE = (
     "times the crossing as if the clocks were synchronous, which is pessimistic "
     "and is recorded, never gated. No I/O delays are applied: the ratified spec "
     "levies no I/O timing budget, so input-first-stage and output-port endpoints "
-    "stay unconstrained and constraint_completeness is 'incomplete'. klt "
-    "place-and-route declared only clk_144, so the 30 MHz domain has no "
-    "synthesized clock tree (its PAR envelope's clock_roots lists clk_144 alone). "
+    "stay unconstrained and constraint_completeness is 'incomplete'. Every figure "
+    "under `timing` is klt sta on the layout-of-record DEF (decision record 0017), "
+    "the same DEF at all six corners; this corner's own place-and-route rebuild is "
+    "recorded under stages.place_and_route and is not what is timed here. klt "
+    "place-and-route is given the same two clocks and groups "
+    "(request-par-usb_utmi_top.json), so each domain has a synthesized clock tree; "
+    "its PAR envelope's clock_roots lists the roots it built and the registers each "
+    "clocks, and a declared domain missing from that list is a gate finding. "
     "Nothing here is a closure claim for either domain."
+)
+
+LAYOUT_OF_RECORD_SUBJECT = (
+    "the layout-of-record stream, the committed layout/usb_utmi_top.gds; a verdict of record"
+)
+REBUILD_SUBJECT = (
+    "this corner's own rebuild, a tool-load exercise whose stream is not committed; "
+    f"not a verdict of record -- read the {LAYOUT_OF_RECORD_CORNER} record for the "
+    "layout of record's"
 )
 
 NO_CLAIMS = {
@@ -176,28 +257,36 @@ NO_CLAIMS = {
 # ---------------------------------------------------------------------------
 # Request resolution (pure; unit tested)
 # ---------------------------------------------------------------------------
-def committed_corners() -> list[str]:
-    return list(run_flow.load_json(FLOW_DIR / "corners.json")["committed"])
+def extract_output(work: Path) -> Path:
+    """Where `klt extract` writes this corner's layout netlist (the request's `output`)."""
+    return work / ".klt" / "extract" / f"{TOP}.gate.spice"
 
 
-def resolve_par(corner: str, netlist: str) -> dict:
-    """PAR request from the real-top template (shared resolver: `run_flow.resolve_par`)."""
-    return run_flow.resolve_par(REQUESTS["place_and_route"], corner, netlist)
+def resolve_requests(corner: str, work: Path, timed_def: str | None = None) -> dict[str, dict]:
+    """This corner's seven request documents, each template read exactly once.
 
+    The static gate checks these documents, and the preview prints and the
+    runner saves the same ones, so a template edited after the gate cannot
+    reach a stage (issue #914). The chained paths are the preview's here: the
+    planned staged netlist and extract output, and placeholders for what
+    place-and-route has yet to write. `run_corner` chains the real paths in
+    (`run_flow.chain_*`) as the stages producing them return.
 
-def resolve_sta(corner: str, def_path: str, stage: str = "sta") -> dict:
-    """STA request from one of the real-top STA templates (shared `run_flow.resolve_sta`)."""
-    return run_flow.resolve_sta(REQUESTS[stage], corner, def_path)
-
-
-def resolve_lvs(layout_netlist: str, reference_netlist: str) -> dict:
-    """LVS request from the real-top template (shared resolver: `run_flow.resolve_lvs`)."""
-    return run_flow.resolve_lvs(REQUESTS["lvs"], layout_netlist, reference_netlist)
-
-
-def extract_argv(gds_path: str, output: str) -> list[str]:
-    """`klt extract` argv from the real-top template (shared builder: `run_flow.extract_argv`)."""
-    return run_flow.extract_argv(run_flow.load_json(REQUESTS["extract"]), gds_path, output)
+    `timed_def` is the DEF all four STA sessions read, for a corner that is
+    not the layout-of-record corner: its staged copy of the layout-of-record
+    DEF (decision record 0017). `None` for the layout-of-record corner
+    itself, whose sessions read its own build's DEF once place-and-route has
+    written it -- the placeholder until then.
+    """
+    sta_def = timed_def if timed_def is not None else PLAN_DEF
+    extracted = str(extract_output(work))
+    return {
+        "place_and_route": run_flow.resolve_par(
+            REQUESTS["place_and_route"], corner, str(work / NETLIST.name)),
+        **{stage: run_flow.resolve_sta(REQUESTS[stage], corner, sta_def) for stage in STA_STAGES},
+        "extract": run_flow.resolve_extract(REQUESTS["extract"], PLAN_GDS, extracted),
+        "lvs": run_flow.resolve_lvs(REQUESTS["lvs"], extracted, PLAN_VERILOG),
+    }
 
 
 def drc_argv(gds_path: str) -> list[str]:
@@ -226,6 +315,29 @@ def klt_from_of(klt_cmd: list[str] | None) -> str | None:
             continue
         return req.strip() or None
     return None
+
+
+class SavedStaRequest(NamedTuple):
+    contents: bytes
+    document: dict
+
+
+def read_saved_sta_request(work: Path) -> SavedStaRequest | None:
+    """Keep the bytes for the archive and their decoded object for the record."""
+    path = work / REQUEST_NAMES["sta"]
+    try:
+        contents = path.read_bytes()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise run_flow.StageError(f"cannot read {path}: {exc}; re-run the corner") from exc
+    try:
+        document = json.loads(contents.decode("utf-8"))
+    except (ValueError, RecursionError) as exc:
+        raise run_flow.StageError(f"invalid JSON in {path}: {exc}; re-run the corner") from exc
+    if not isinstance(document, dict):
+        raise run_flow.StageError(f"{path} must contain a JSON object; re-run the corner")
+    return SavedStaRequest(contents, document)
 
 
 class DrcInvocation(NamedTuple):
@@ -261,10 +373,16 @@ def pinned_deck_hash(coverage: dict | None = None) -> str:
     return coverage["content_hash"]
 
 
-def static_gate_problems(corner: str) -> list[str]:
-    """Check the committed templates still honour the issue's invariants."""
+def static_gate_problems(corner: str, requests: dict[str, dict] | None = None) -> list[str]:
+    """Check this corner's requests still honour the issue's invariants.
+
+    `requests` is the `resolve_requests` set the caller goes on to preview or
+    run. Without one, a set is resolved from the templates only to be checked.
+    """
+    if requests is None:
+        requests = resolve_requests(corner, BUILD_ROOT / corner)
     problems: list[str] = []
-    par = resolve_par(corner, str(NETLIST))
+    par = requests["place_and_route"]
     stub_par = run_flow.load_json(STUB_PAR)
     if par.get("hdl_toplevel") != TOP:
         problems.append(f"PAR hdl_toplevel is {par.get('hdl_toplevel')!r}, expected {TOP!r}")
@@ -273,26 +391,29 @@ def static_gate_problems(corner: str) -> list[str]:
     for key in ("floorplan", "io"):
         if par.get(key) != stub_par.get(key):
             problems.append(f"PAR `{key}` block differs from request-par-utmi_stub.json")
-    cons = par.get("constraints") or {}
-    if cons.get("clock_port") != CLOCK_PORT or cons.get("clock_period_ns") != CLOCK_PERIOD_NS:
-        problems.append(f"PAR constraints are not {CLOCK_PORT} @ {CLOCK_PERIOD_NS} ns")
-    sta_cons = (resolve_sta(corner, "x.def").get("constraints")) or {}
+    if par.get("constraints") != {"clocks": CLOCK_DOMAINS, "clock_groups": CLOCK_GROUPS}:
+        problems.append(
+            "PAR constraints do not declare both committed clock domains in asynchronous "
+            "groups, and nothing else (a domain place-and-route is not told about gets no "
+            "clock tree)"
+        )
+    sta_cons = requests["sta"].get("constraints") or {}
     if sta_cons.get("clocks") != CLOCK_DOMAINS:
         problems.append("STA constraints do not declare both committed clock domains")
     if sta_cons.get("clock_groups") != CLOCK_GROUPS:
         problems.append("STA constraints do not place the two clocks in asynchronous groups")
-    cdc_cons = (resolve_sta(corner, "x.def", "sta_cdc").get("constraints")) or {}
+    cdc_cons = requests["sta_cdc"].get("constraints") or {}
     if cdc_cons != {"clocks": CLOCK_DOMAINS}:
         problems.append("the CDC probe must declare both clocks and no clock groups")
     for stage, port, period in (
         ("sta_clk_144", CLOCK_PORT, CLOCK_PERIOD_NS),
         ("sta_clk_utmi", UTMI_CLOCK_PORT, UTMI_CLOCK_PERIOD_NS),
     ):
-        if (resolve_sta(corner, "x.def", stage).get("constraints")) != {
+        if requests[stage].get("constraints") != {
             "clock_port": port, "clock_period_ns": period
         }:
             problems.append(f"{stage} constraints are not {port} @ {period} ns")
-    lvs = resolve_lvs("a", "b")
+    lvs = requests["lvs"]
     if (lvs.get("options") or {}).get("power_connectivity") != (
         run_flow.load_json(STUB_LVS).get("options") or {}
     ).get("power_connectivity"):
@@ -302,31 +423,35 @@ def static_gate_problems(corner: str) -> list[str]:
     return problems
 
 
-def sta_steps(corner: str, def_path: str) -> list[dict]:
+def sta_steps(requests: dict[str, dict]) -> list[dict]:
     """The STA sessions in run order, as plan steps: `klt sta` on each session's own request file.
 
-    `def_path` is the routed DEF every session times: a placeholder under the
-    preview, the PAR envelope's path under the runner.
+    Every session times the DEF its request names: a placeholder under the
+    preview, the layout-of-record DEF once the runner has chained it in
+    (this corner's own build for the layout-of-record corner, its staged
+    copy for every other corner).
     """
     return [
-        {"stage": stage, "cmd": ["sta", REQUEST_NAMES[stage]],
-         "request": resolve_sta(corner, def_path, stage)}
+        {"stage": stage, "cmd": ["sta", REQUEST_NAMES[stage]], "request": requests[stage]}
         for stage in STA_STAGES
     ]
 
 
-def plan(corner: str, work: Path) -> list[dict]:
-    """The stage plan with placeholder chained paths (what --dry-run prints)."""
-    par_dir = ".klt/place-and-route"
-    out = work / ".klt" / "extract" / f"{TOP}.gate.spice"
+def plan(corner: str, work: Path, requests: dict[str, dict] | None = None) -> list[dict]:
+    """The stage plan with placeholder chained paths (what --dry-run prints).
+
+    Built from `requests` when the caller has already resolved (and checked)
+    this corner's set, so the plan shows the documents the gate read.
+    """
+    if requests is None:
+        requests = resolve_requests(corner, work)
     return [
         {"stage": "place_and_route", "cmd": ["place-and-route", REQUEST_NAMES["place_and_route"]],
-         "request": resolve_par(corner, str(work / NETLIST.name))},
-        *sta_steps(corner, f"<PAR def_path under {par_dir}>"),
-        {"stage": "extract", "cmd": extract_argv("<PAR gds_path>", str(out)), "request": None},
-        {"stage": "lvs", "cmd": ["lvs", REQUEST_NAMES["lvs"]],
-         "request": resolve_lvs(str(out), "<PAR verilog_path>")},
-        {"stage": "drc", "cmd": drc_argv("<PAR gds_path>"), "request": None},
+         "request": requests["place_and_route"]},
+        *sta_steps(requests),
+        {"stage": "extract", "cmd": ["extract", REQUEST_NAMES["extract"]], "request": requests["extract"]},
+        {"stage": "lvs", "cmd": ["lvs", REQUEST_NAMES["lvs"]], "request": requests["lvs"]},
+        {"stage": "drc", "cmd": drc_argv(PLAN_GDS), "request": None},
     ]
 
 
@@ -340,6 +465,21 @@ def _save(work: Path, name: str, data) -> str:
     path = work / name
     run_flow.write_json(path, data)
     return name
+
+
+class StageReport(NamedTuple):
+    """One stage's envelope and the exact bytes of its report file."""
+    envelope: dict
+    contents: bytes
+
+
+def report_bytes(envelope: dict) -> bytes:
+    """A stage report as `run_flow.write_json` writes it, serialized once.
+
+    The same bytes are the work directory's scratch report and, for a
+    record-producing run, the archived copy, so the two cannot differ.
+    """
+    return (json.dumps(envelope, indent=2) + "\n").encode("utf-8")
 
 
 def stage_netlist(work: Path) -> tuple[Path, str]:
@@ -364,6 +504,59 @@ def stage_netlist(work: Path) -> tuple[Path, str]:
     if staged_hash != committed_hash:
         raise run_flow.StageError(f"staged netlist {staged} differs from {run_flow.rel_to_repo(NETLIST)}")
     return staged, staged_hash
+
+
+def stage_timed_def(work: Path, source: Path) -> tuple[Path, str]:
+    """Copy the layout-of-record DEF into this corner's work directory, byte for byte.
+
+    For a corner that is not the layout-of-record corner. As for the netlist,
+    `klt sta` must read the DEF from inside the work directory (the openroad
+    wrapper mounts only `$PWD`), so the DEF every corner times -- the
+    `ss_n40C_1v60` build's, decision record 0017 -- is staged here. The copy is
+    hashed against its source and that digest, the layout-of-record DEF's, is
+    the one the summary, the record and the lint name.
+    """
+    if not source.is_file():
+        raise run_flow.StageError(
+            f"the layout-of-record DEF {source} does not exist; run the "
+            f"{LAYOUT_OF_RECORD_CORNER} corner first"
+        )
+    target = work / TIMED_DEF_DIR / source.name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source, target)
+    source_hash = run_flow.sha256_file(source)
+    if run_flow.sha256_file(target) != source_hash:
+        raise run_flow.StageError(f"staged {target} differs from {source}")
+    return target, source_hash
+
+
+def layout_of_record_def() -> Path:
+    """The routed DEF of the layout-of-record corner's latest run under flow/build.
+
+    Read from that corner's `summary.json`: the path `klt place-and-route`
+    reported, which `write_records` commits as `layout/usb_utmi_top.def`. The
+    corner runs first in a multi-corner run, so its summary is there when the
+    next corner needs the DEF; a missing or unreadable one means it has not
+    run.
+    """
+    summary_path = BUILD_ROOT / LAYOUT_OF_RECORD_CORNER / "summary.json"
+    try:
+        return Path(run_flow.load_json(summary_path)["paths"]["def"])
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise run_flow.StageError(
+            f"no routed DEF from the {LAYOUT_OF_RECORD_CORNER} corner under "
+            f"{run_flow.rel_to_repo(BUILD_ROOT)} ({summary_path.name}: {exc}); it runs "
+            "first -- re-run the corners"
+        ) from exc
+
+
+def run_order(corners: list[str]) -> list[str]:
+    """The corners in run order: the layout-of-record corner first, the rest as given.
+
+    Every other corner's STA sessions read the layout-of-record DEF, so that
+    corner's build has to exist before they run.
+    """
+    return sorted(corners, key=lambda c: c != LAYOUT_OF_RECORD_CORNER)
 
 
 def hold_verdict(wns, tns) -> str:
@@ -437,14 +630,47 @@ def corner_eligible(timing: dict) -> bool:
     )
 
 
+def clock_root_findings(corner: str, par: dict) -> list[str]:
+    """Place-and-route built one clock tree per declared domain, read from its own envelope.
+
+    The request declaring both clocks is not evidence that both were built:
+    `klt place-and-route` has reached CTS having dropped a second declared
+    clock (klayout-tools#7945). So `clock_roots` must name exactly the
+    declared domains, each at its declared period and each clocking at least
+    one register. Order is not compared.
+    """
+    roots = par.get("clock_roots")
+    declared = [[d["port"], d["period_ns"]] for d in CLOCK_DOMAINS]
+    built = None
+    if isinstance(roots, list) and all(
+        isinstance(r, dict)
+        and type(r.get("clocked_registers")) is int
+        and r["clocked_registers"] > 0
+        for r in roots
+    ):
+        built = [[r.get("port"), r.get("period_ns")] for r in roots]
+    # Compared as multisets, keyed by JSON text so a null or malformed period
+    # is a mismatch and never an ordering error.
+    if built is not None and sorted(map(json.dumps, built)) == sorted(map(json.dumps, declared)):
+        return []
+    return [
+        f"{corner}: place-and-route clock roots {json.dumps(roots)} are not one root per "
+        f"declared domain ({', '.join(f'{port} @ {period} ns' for port, period in declared)}), "
+        "each clocking at least one register -- a domain without a root has no clock tree"
+    ]
+
+
 def gate_findings(corner: str, results: dict) -> tuple[list[str], dict]:
     """Apply gates to whatever envelopes exist. Returns (findings, timing)."""
     findings: list[str] = []
     timing: dict = {"verdict": "not_run"}
+    par = results.get("place_and_route")
+    if par is not None:
+        findings += clock_root_findings(corner, par)
     sta = results.get("sta")
     if sta is not None:
         verdict, note = run_flow.evaluate_timing(
-            sta.get("worst_slack_ns"), sta.get("total_negative_slack_ns"), None
+            sta.get("worst_slack_ns"), sta.get("total_negative_slack_ns")
         )
         hold = hold_verdict(sta.get("worst_hold_slack_ns"), sta.get("total_negative_hold_slack_ns"))
         timing = {
@@ -514,9 +740,6 @@ def erc_meta(erc: dict) -> dict:
     checked = cov.get("checked") or []
     gates = erc.get("gates") or []
     violating = [g for g in gates if g.get("antenna_verdict") == "violate"]
-    tally: dict[str, int] = {}
-    for g in gates:
-        tally[g.get("antenna_verdict")] = tally.get(g.get("antenna_verdict"), 0) + 1
     return {
         "status": erc.get("status"),
         "erc_status": erc.get("erc_status"),
@@ -529,7 +752,7 @@ def erc_meta(erc: dict) -> dict:
         "connectivity_inapplicable": cov.get("inapplicable") or [],
         "antenna": {
             "status": erc.get("status"),
-            "verdicts": tally,
+            "verdicts": (erc.get("antenna_summary") or {}).get("gates"),
             "violating_gates": [
                 {"gate_id": g.get("gate_id"), "net": g.get("net"), "gate_area_um2": g.get("gate_area_um2"),
                  "levels": g.get("levels")}
@@ -539,7 +762,12 @@ def erc_meta(erc: dict) -> dict:
                 "The envelope's overall `status` is the antenna scope's verdict, a different "
                 "item's subject from the supply read. It is quoted verbatim here and is not "
                 "graded by this record. `pass_partial` is the sky130 antenna table's missing "
-                "poly/met3/met4/met5 limits (antenna:[\"levels\"], missing_antenna_limit)."
+                "poly/met3/met4/met5 limits (antenna:[\"levels\"], missing_antenna_limit). "
+                "`verdicts` is the report's own `antenna_summary.gates`, klt's count per verdict "
+                "over every gate: the report is written with `--omit-antenna-tables`, so its "
+                "`gates[]` keeps only the rows that did not pass and cannot be tallied here. "
+                "`exempt` counts the gates klt excused from the ratio check (a tie cell's gate "
+                "on a supply net); their rows stay in `gates[]`."
             ),
         },
         "spec": run_flow.rel_to_repo(ERC_SPEC),
@@ -556,8 +784,23 @@ def run_corner(
     runner: Runner = run_flow.run_klt,
     klt_cmd: list[str] | None = None,
     coverage: dict | None = None,
+    timed_def: Path | None = None,
+    reports: dict[str, StageReport] | None = None,
 ) -> dict:
-    """Run stages 2-6 for one corner; always writes summary.json, even on failure."""
+    """Run stages 2-6 for one corner; always writes summary.json, even on failure.
+
+    `timed_def` is the layout-of-record DEF this corner's four STA sessions
+    read, for a corner that is not the layout-of-record corner: staged into
+    the work directory before any stage runs, so a missing one costs no
+    place-and-route time. `None` for the layout-of-record corner, which times
+    its own build (decision record 0017).
+
+    `reports` receives each stage's envelope beside the bytes of the scratch
+    report it was written to (`StageReport`, by stage) for the publisher,
+    which builds the record from the envelopes the gates read and archives
+    those same bytes rather than reading the scratch files back. `None` for
+    an inspection run, which retains no copy (issue #1045).
+    """
     coverage = coverage if coverage is not None else run_flow.load_json(FLOW_DIR / "drc-deck-coverage.json")
     if work.exists():
         shutil.rmtree(work)
@@ -570,19 +813,34 @@ def run_corner(
     current = None
     paths: dict[str, str] = {}
     input_digest: str | None = None
+    timed: Path | None = None
+    timed_hash: str | None = None
+    timed_source: str | None = None
 
     def need(envelope: dict, key: str, stage: str) -> str:
         return run_flow.envelope_path(envelope.get(key), f"{stage}.{key}")
 
     def record(stage, envelope, request_name=None):
         results[stage] = envelope
-        files[stage] = {"envelope": _save(work, REPORT_NAMES[stage], envelope)}
+        contents = report_bytes(envelope)
+        (work / REPORT_NAMES[stage]).write_bytes(contents)
+        files[stage] = {"envelope": REPORT_NAMES[stage]}
         if request_name:
             files[stage]["request"] = request_name
+        if reports is not None:
+            reports[stage] = StageReport(envelope, contents)
         stage_status[stage] = "ran"
 
     try:
-        problems = static_gate_problems(corner)
+        if timed_def is not None:
+            current = "timed_def"
+            timed, timed_hash = stage_timed_def(work, timed_def)
+            if timed_def == COMMITTED_DEF:
+                timed_source = f"{run_flow.rel_to_repo(COMMITTED_DEF)} as committed"
+            else:
+                timed_source = f"the {LAYOUT_OF_RECORD_CORNER} corner's build of this run"
+        requests = resolve_requests(corner, work, str(timed) if timed is not None else None)
+        problems = static_gate_problems(corner, requests)
         if problems:
             raise run_flow.StageError("template invariants violated: " + "; ".join(problems))
         if not NETLIST.is_file():
@@ -591,7 +849,7 @@ def run_corner(
         current = "place_and_route"
         request_name = REQUEST_NAMES[current]
         staged_netlist, input_digest = stage_netlist(work)
-        _save(work, request_name, resolve_par(corner, str(staged_netlist)))
+        _save(work, request_name, run_flow.chain_par(requests[current], str(staged_netlist)))
         par = runner(["place-and-route", request_name], work, env)
         record(current, par, request_name)
         paths = {
@@ -599,20 +857,23 @@ def run_corner(
             "gds": need(par, "gds_path", current),
             "verilog": need(par, "verilog_path", current),
         }
+        if timed is None:
+            timed = Path(paths["def"])
+            timed_hash = run_flow.sha256_file(timed)
+            timed_source = "this corner's own build, which is the layout of record"
 
-        for step in sta_steps(corner, paths["def"]):
+        for step in sta_steps(requests):
             current = step["stage"]
             request_name = REQUEST_NAMES[current]
-            _save(work, request_name, step["request"])
+            _save(work, request_name, run_flow.chain_sta(step["request"], str(timed)))
             record(current, runner(step["cmd"], work, env), request_name)
 
         current = "extract"
-        out = (work / ".klt" / "extract" / f"{TOP}.gate.spice").resolve()
+        out = extract_output(work).resolve()
         out.parent.mkdir(parents=True, exist_ok=True)
-        argv = extract_argv(paths["gds"], str(out))
         request_name = REQUEST_NAMES[current]
-        _save(work, request_name, {"argv": ["klt", *argv]})
-        record(current, runner(argv, work, env), request_name)
+        _save(work, request_name, run_flow.chain_extract(requests[current], paths["gds"], str(out)))
+        record(current, runner(["extract", request_name], work, env), request_name)
         if not out.is_file():
             # Fall back to the envelope's own path; a missing field raises here
             # rather than handing LVS a netlist that does not exist.
@@ -625,7 +886,8 @@ def run_corner(
 
         current = "lvs"
         request_name = REQUEST_NAMES[current]
-        _save(work, request_name, resolve_lvs(paths["extracted"], paths["verilog"]))
+        _save(work, request_name,
+              run_flow.chain_lvs(requests[current], paths["extracted"], paths["verilog"]))
         record(current, runner(["lvs", request_name], work, env), request_name)
 
         current = "drc"
@@ -650,6 +912,10 @@ def run_corner(
                 f"DRC ran deck {deck_hash} but flow/drc-deck-coverage.json pins "
                 f"{pinned_deck_hash(coverage)} -- the record could not be linted"
             )
+        if timed_hash is not None and run_flow.sha256_file(timed) != timed_hash:
+            raise run_flow.StageError(
+                f"the DEF the STA sessions read ({timed}) changed while the stages ran"
+            )
         current = None
     except run_flow.StageError as exc:
         error = str(exc)
@@ -672,6 +938,12 @@ def run_corner(
         "stage_status": stage_status,
         "files": files,
         "paths": paths,
+        "timed_def": {
+            "path": run_flow.rel_to_repo(timed) if timed is not None else None,
+            "sha256": timed_hash,
+            "source": timed_source,
+            "layout_of_record": corner == LAYOUT_OF_RECORD_CORNER,
+        },
         "timing": timing,
         "gate_findings": findings,
         "stage_error": error,
@@ -683,19 +955,46 @@ def run_corner(
 
 
 # ---------------------------------------------------------------------------
-# ERC (nominal corner only, once its GDS is committed under layout/)
+# ERC (layout-of-record corner only, once its GDS is committed under layout/)
 # ---------------------------------------------------------------------------
-def run_erc(env: dict, runner: Runner = run_flow.run_klt) -> dict:
-    """Run the committed ERC supply spec against the committed nominal GDS.
+def run_erc(
+    env: dict, runner: Runner = run_flow.run_klt, klt_cmd: list[str] | None = None
+) -> dict:
+    """Run the committed ERC supply spec against the committed layout-of-record GDS.
 
-    `klt erc` exits 3 on `status: violations`, which for this design is the
-    antenna scope's verdict; `run_klt` accepts exit 3 as a verdict envelope.
+    `ERC_ARGV` asks for `--omit-antenna-tables`, so the report klt writes is
+    the one committed verbatim: small enough for the tree, with every gate
+    still counted under `antenna_summary.gates` and every non-passing row
+    still in `gates[]`. klt accepts the flag with `--pdk` from 0.10.11
+    (klayout-tools#10216). `klt erc` exits 3 on `status: violations`,
+    the antenna scope's verdict; `run_klt` accepts exit 3 as a verdict envelope.
     """
     if not ERC_SPEC.is_file():
         raise run_flow.StageError(f"ERC supply spec missing: {run_flow.rel_to_repo(ERC_SPEC)}")
     if not (LAYOUT_DIR / f"{TOP}.gds").is_file():
         raise run_flow.StageError(f"layout/{TOP}.gds is not committed yet")
-    return runner(ERC_ARGV, REPO_ROOT, env)
+    command = klt_cmd or ["uvx", "--from", DEFAULT_ERC_KLT_FROM, "klt"]
+    return runner(ERC_ARGV, REPO_ROOT, env, command)
+
+
+def stage_and_run_erc(source: str, env: dict, klt_cmd: list[str]) -> dict:
+    """Read the new GDS at its replayable layout path and restore the previous one on failure."""
+    gds = LAYOUT_DIR / LAYOUT_COPIES["gds"][0]
+    with tempfile.TemporaryDirectory(dir=LAYOUT_DIR) as staging:
+        previous = Path(staging) / "previous.gds"
+        if gds.exists():
+            shutil.copy2(gds, previous)
+        candidate = Path(staging) / gds.name
+        shutil.copy2(source, candidate)
+        candidate.replace(gds)
+        try:
+            return run_erc(env, klt_cmd=klt_cmd)
+        except BaseException:
+            if previous.exists():
+                previous.replace(gds)
+            else:
+                gds.unlink(missing_ok=True)
+            raise
 
 
 # ---------------------------------------------------------------------------
@@ -705,21 +1004,6 @@ def rtl_sources() -> list[str]:
     return sorted(
         run_flow.rel_to_repo(p) for p in (REPO_ROOT / "rtl").glob("usb_*.v")
     )
-
-
-def standing_synthesis_record(records_dir: Path = RECORDS_DIR) -> str | None:
-    """The newest `synthesis-only` record of the nominal corner, or `None`."""
-    if not records_dir.is_dir():
-        return None
-    ids = []
-    for p in records_dir.glob(f"*-{NOMINAL_CORNER}.md"):
-        try:
-            meta = read_record_meta(p)
-        except (ValueError, json.JSONDecodeError):
-            continue
-        if meta.get("record_kind") == "synthesis-only":
-            ids.append(p.stem)
-    return sorted(ids)[-1] if ids else None
 
 
 def input_paths() -> list[Path]:
@@ -738,6 +1022,7 @@ def build_record_meta(
     subset_justification: str | None,
     summary: dict,
     results: dict,
+    sta_request: dict | None,
     item_5_eligible: bool,
     supersedes: str | None,
     erc: dict | None,
@@ -758,10 +1043,28 @@ def build_record_meta(
     timing["waiver"] = None
     timing["setup_violation_count"] = sta.get("setup_violation_count")
     timing["hold_violation_count"] = sta.get("hold_violation_count")
+    timed = summary.get("timed_def") or {}
     timing["measured_by"] = (
-        "klt sta against this corner's own routed DEF, both clocks declared in "
+        f"klt sta against the layout-of-record DEF (the {LAYOUT_OF_RECORD_CORNER} build, "
+        "decision record 0017) at this corner's liberty deck, both clocks declared in "
         "asynchronous clock groups (request-sta-usb_utmi_top.json)"
     )
+    timing["timed_def"] = {
+        "path": f"layout/{TOP}.def",
+        "sha256": timed.get("sha256"),
+        "read_from": timed.get("path"),
+        "source": timed.get("source"),
+        "layout_of_record": timed.get("layout_of_record"),
+        "corner": LAYOUT_OF_RECORD_CORNER,
+        "decision_record": LAYOUT_OF_RECORD_DECISION,
+        "note": (
+            "The ONE DEF every committed corner's record times, staged byte for byte "
+            "into this corner's work directory and hashed there. `sha256` is that "
+            "digest, the gating STA envelope's own provenance.input.content_hash, and "
+            "it equals the sha256 of the committed layout/usb_utmi_top.def: the flow "
+            "lint refuses a standing record whose gating STA read any other DEF."
+        ),
+    }
     timing["coverage"] = dict(timing.get("coverage") or {})
     timing["coverage"]["corner_eligible"] = eligible
     timing["coverage"]["item_5_eligible"] = bool(item_5_eligible and eligible)
@@ -793,7 +1096,6 @@ def build_record_meta(
             "worst_paths_by_group": env.get("worst_paths_by_group"),
         }
 
-    stage_status = summary["stage_status"]
     erc_block: dict
     if erc is not None:
         erc_block = {"ran": True, **erc_meta(erc)}
@@ -802,11 +1104,11 @@ def build_record_meta(
             "ran": False,
             "status": "not_run",
             "reason": (
-                "The ERC supply read is taken once, on the nominal corner's committed "
-                "GDS (layout/erc-supply-spec-usb_utmi_top.json -> "
+                "The ERC supply read is taken once, on the layout-of-record corner's "
+                f"committed GDS (layout/erc-supply-spec-usb_utmi_top.json -> "
                 "layout/erc-supply-report-usb_utmi_top.json); the PDN straps are the "
                 "same request block at every corner. See the "
-                f"{NOMINAL_CORNER} record of this run."
+                f"{LAYOUT_OF_RECORD_CORNER} record of this run."
             ),
         }
 
@@ -840,10 +1142,25 @@ def build_record_meta(
             "sources": rtl_sources(),
             "anchors_design_claim": True,
             "what_this_is": (
-                "The real UTMI digital top (usb_utmi_top), place-and-routed, timed, "
-                "extracted, compared and checked at this corner. This record anchors "
-                "claims about that physical implementation -- whatever its verdicts say."
+                "The layout of record of the real UTMI digital top (usb_utmi_top), "
+                f"timed at this corner. This record anchors claims about that "
+                "implementation -- whatever its verdicts say."
             ),
+            "layout_of_record": {
+                "corner": LAYOUT_OF_RECORD_CORNER,
+                "decision_record": LAYOUT_OF_RECORD_DECISION,
+                "stream": [f"layout/{name}" for name, _ in LAYOUT_COPIES.values()],
+                "timing": (
+                    "Every committed corner's `timing` is klt sta on that one DEF at "
+                    "that corner's liberty deck; `timing.timed_def.sha256` names it."
+                ),
+                "physical_checks": (
+                    "DRC, LVS and ERC of record are the layout-of-record corner's "
+                    "stages. On any other corner, stages.place_and_route, extract, lvs "
+                    "and drc describe that corner's own rebuild: a tool-load exercise "
+                    "whose stream is not committed and which is not a verdict of record."
+                ),
+            },
             "netlist": {
                 "path": netlist_path,
                 "sha256": netlist_hash,
@@ -866,6 +1183,18 @@ def build_record_meta(
         "timing": timing,
         "stages": {
             "place_and_route": {
+                "role": (
+                    "The layout of record: this build's GDS, DEF, as-built netlist and "
+                    "extracted netlist are the committed layout/usb_utmi_top.* files, and "
+                    "the STA sessions below time this build's DEF (decision record 0017)."
+                    if summary["corner"] == LAYOUT_OF_RECORD_CORNER
+                    else (
+                        "A per-corner rebuild, kept as a tool-load exercise (decision "
+                        "record 0017). Its stream is not committed and its timing is not "
+                        "a verdict: the verdict is `timing`, measured on the "
+                        f"{LAYOUT_OF_RECORD_CORNER} build's DEF at this corner."
+                    )
+                ),
                 "status": par.get("status"),
                 "stage_reached": par.get("stage_reached"),
                 "engine": par.get("engine"),
@@ -882,19 +1211,21 @@ def build_record_meta(
                 "clock_skew_ns": par.get("clock_skew_ns"),
                 "clock_roots": par.get("clock_roots"),
                 "clock_roots_note": (
-                    "The clock roots klt place-and-route built a tree for. Only clk_144 "
-                    "is declared in request-par-usb_utmi_top.json, so the clk_utmi "
-                    "domain is routed as an ordinary net with no synthesized tree; the "
-                    "two-clock STA in this record times it as it lies."
+                    "The clock roots klt place-and-route built a tree for, with the "
+                    "registers each clocks. request-par-usb_utmi_top.json declares "
+                    "clk_144 and clk_utmi in asynchronous groups, as the gating STA "
+                    "request does, so one root per domain is expected here; a declared "
+                    "domain without one is listed under gate_findings."
                 ),
                 "worst_slack_ns": par.get("worst_slack_ns"),
                 "native_corner_sweep": par.get("corners"),
                 "native_corner_sweep_note": (
-                    "klt place-and-route's own pdk.sweep_corners breakdown: THIS corner's "
-                    "routed DEF re-timed against every committed liberty corner, worst "
-                    "setup/hold slack per corner, no per-corner TNS "
-                    "(klayout-tools#1866). A cross-check for the per-corner klt sta "
-                    "runs, which time each corner's own rebuild."
+                    "klt place-and-route's own pdk.sweep_corners breakdown: THIS "
+                    "corner's rebuild re-timed against every committed liberty corner, "
+                    "worst setup/hold slack and TNS per corner. A readout of the rebuild, "
+                    "not the verdict: "
+                    "the verdict is `timing`, klt sta on the layout-of-record DEF at "
+                    "this corner's liberty deck (decision record 0017)."
                 ),
                 "def_path": run_flow.rel_to_repo((summary.get("paths") or {}).get("def") or ""),
                 "gds_path": run_flow.rel_to_repo((summary.get("paths") or {}).get("gds") or ""),
@@ -908,7 +1239,8 @@ def build_record_meta(
                 "engine_version": sta.get("engine_version"),
                 "geometry_source": sta.get("geometry_source"),
                 "liberty_deck": (sta.get("provenance") or {}).get("deck"),
-                "constraints": (run_flow.load_json(REQUESTS["sta"]) or {}).get("constraints"),
+                "constraints": (sta_request or {}).get("constraints"),
+                "input_content_hash": ((sta.get("provenance") or {}).get("input") or {}).get("content_hash"),
                 **readout("sta"),
             },
             "sta_clk_144": {
@@ -929,6 +1261,7 @@ def build_record_meta(
                 **readout("sta_cdc"),
             },
             "extract": {
+                "subject": (LAYOUT_OF_RECORD_SUBJECT if summary["corner"] == LAYOUT_OF_RECORD_CORNER else REBUILD_SUBJECT),
                 "status": extract.get("status"),
                 "deck": (extract.get("provenance") or {}).get("deck"),
                 "net_count": extract.get("net_count"),
@@ -937,6 +1270,7 @@ def build_record_meta(
                 "netlist_sha256": extract.get("netlist_sha256"),
             },
             "lvs": {
+                "subject": (LAYOUT_OF_RECORD_SUBJECT if summary["corner"] == LAYOUT_OF_RECORD_CORNER else REBUILD_SUBJECT),
                 "status": lvs.get("status"),
                 "engine": lvs.get("engine"),
                 "engine_version": (lvs.get("environment") or {}).get("engine_version"),
@@ -962,6 +1296,7 @@ def build_record_meta(
                 ),
             },
             "drc": {
+                "subject": (LAYOUT_OF_RECORD_SUBJECT if summary["corner"] == LAYOUT_OF_RECORD_CORNER else REBUILD_SUBJECT),
                 "status": drc.get("status"),
                 "violation_count": drc.get("violation_count"),
                 "rule_counts": drc.get("rule_counts"),
@@ -998,15 +1333,9 @@ def build_record_meta(
     }
 
 
-TOOL_GAPS = [
-    "https://github.com/2AMLogic/klayout-tools/issues/1865",
-    "https://github.com/2AMLogic/klayout-tools/issues/1866",
-    "https://github.com/2AMLogic/klayout-tools/issues/1867",
-    "https://github.com/2AMLogic/klayout-tools/issues/1868",
-    "https://github.com/2AMLogic/klayout-tools/issues/2073",
-    "https://github.com/2AMLogic/klayout-tools/issues/2136",
-    "https://github.com/2AMLogic/klayout-tools/issues/9453",
-]
+# #959: a run that files an upstream gap lists it here; no fixed list of closed
+# issues is copied into every record.
+TOOL_GAPS: list[str] = []
 
 
 def render_record(meta: dict) -> str:
@@ -1077,14 +1406,22 @@ def render_record(meta: dict) -> str:
 - **Corner**: `{meta['corner']}` (one of {len(meta['corner_matrix']['committed'])} committed corners)
 - **Created**: {meta['created_utc']} at git revision `{meta['git_revision'][:12]}`
 - **Supersedes**: {meta['supersedes'] or '—'}
+- **Layout of record**: the `{meta['design']['layout_of_record']['corner']}` build
+  (`{meta['design']['layout_of_record']['decision_record']}`). This record times its
+  DEF, committed as `{t['timed_def']['path']}` (`{t['timed_def']['sha256']}`), read
+  from `{t['timed_def']['read_from']}`.
 
 ## What this record is
 
-The real UTMI digital top `{meta['design']['hdl_toplevel']}`, implemented physically at
-this corner: place and route, four STA sessions, extraction, LVS and DRC, from the
-committed synthesis netlist `{meta['design']['netlist']['path']}`
-(`{meta['design']['netlist']['sha256']}`). It anchors design claims about that
-implementation — meaning its verdicts are evidence, not that they passed.
+The real UTMI digital top `{meta['design']['hdl_toplevel']}`: the **layout of record**
+timed at this corner with four STA sessions on its one DEF, and — on this corner's
+own place-and-route rebuild — extraction, LVS and DRC. The rebuild is the layout of
+record on `{meta['design']['layout_of_record']['corner']}` and a tool-load exercise on
+every other corner, where its stream is not committed and its DRC and LVS are not
+verdicts of record (`stages.*.subject`). All of it comes from the committed synthesis
+netlist `{meta['design']['netlist']['path']}` (`{meta['design']['netlist']['sha256']}`).
+It anchors design claims about that implementation — meaning its verdicts are evidence,
+not that they passed.
 
 ## Gate findings
 
@@ -1098,6 +1435,7 @@ implementation — meaning its verdicts are evidence, not that they passed.
 | `total_negative_slack_ns` (setup TNS) | `{t['total_negative_slack_ns']}` |
 | `worst_hold_slack_ns` | `{t['worst_hold_slack_ns']}` |
 | `total_negative_hold_slack_ns` | `{t['total_negative_hold_slack_ns']}` |
+| DEF timed (the layout of record) | `{t['timed_def']['path']}` `{t['timed_def']['sha256']}` |
 | setup / hold violation count | {t['setup_violation_count']} / {t['hold_violation_count']} |
 | timing_status | `{cov['timing_status']}` |
 | clocks applied | {cov['clocks_applied']} |
@@ -1135,12 +1473,15 @@ Measured by: {t['measured_by']}.
 - GDS: `{par['gds_path']}`
 - As-built netlist: `{par['as_built_netlist_path']}`
 
-### This corner's routed DEF re-timed across the committed matrix (P&R's own sweep)
+### This corner's rebuild re-timed across the committed matrix (P&R's own sweep — a readout, not the verdict)
+
+{par['role']}
 
 {sweep}
 
 ## DRC — verdict: **{str(drc['status']).upper()}** ({drc['violation_count']} violations)
 
+- Subject: {drc['subject']}
 - Deck: `{drc['deck']['name']}` (`{drc['deck']['engine']}` engine), content hash
   `{drc['deck']['content_hash']}`, run through `{drc['deck']['runner']}`
   (klt `{(drc['deck']['klt_release'] or {}).get('package_version')}`).
@@ -1156,6 +1497,7 @@ Measured by: {t['measured_by']}.
 
 ## LVS — verdict: **{str(lvs['status']).upper()}**
 
+- Subject: {lvs['subject']}
 - Engine: **`{lvs['engine']}`** (KLayout `{lvs['engine_version']}`); errors: {lvs['error_count']}; mismatch entries: {lvs['mismatch_count']}.
 - Reference: {lvs['reference']}
 - Counts: `{json.dumps(lvs['counts'])}`
@@ -1175,6 +1517,7 @@ Pins `{power['power_pins']}`, {power['instance_count']} instances, {power['findi
 
 ## Extraction
 
+- Subject: {s['extract']['subject']}
 - `klt extract` status `{s['extract']['status']}`: {s['extract']['net_count']} nets, {s['extract']['pin_count']} pins,
   {s['extract']['device_count']} devices (zero by construction — abstract cells), netlist sha `{s['extract']['netlist_sha256']}`.
 {erc_text}
@@ -1189,10 +1532,6 @@ Pins `{power['power_pins']}`, {power['instance_count']} instances, {power['findi
 - klt by stage: `{json.dumps(meta['provenance']['klt_version_by_stage'])}`
 - KLayout {meta['provenance']['klayout_version']}, OpenROAD {meta['provenance']['openroad_version']}
 - PDK: {json.dumps(meta['provenance']['pdk'])}
-
-## Tool gaps filed upstream while producing this record
-
-{chr(10).join(f'- {url}' for url in meta['tool_gaps'])}
 
 ## Raw evidence
 
@@ -1216,40 +1555,53 @@ def commit_corner(
     synthesis_record: str | None,
     synthesis_sha: str | None,
     drc_invocation: DrcInvocation,
+    sta_request: SavedStaRequest | None,
+    reports: dict[str, StageReport],
 ) -> Path:
     """Copy this corner's requests and envelopes into the experiment, write its record.
 
-    On the nominal corner, `layout/<TOP>.gds` is not copied: `write_records`
-    staged it there before the ERC read, and the record hashes that file where
-    it lies, so the GDS digest it cites is the one the read ran against.
+    On the layout-of-record corner, `layout/<TOP>.gds` is not copied:
+    `write_records` staged it there before the ERC read, and the record hashes
+    that file where it lies, so the GDS digest it cites is the one the read
+    ran against.
+    The record's gating STA constraints are those of the request archived
+    here, the one `klt sta` was handed; the template is not read again, so an
+    edit to it since cannot reach the record (issue #932). A corner with no
+    such request to archive records none.
+    `reports` are the envelopes the gates read, beside the bytes of the
+    scratch reports they were written to: the record's stage blocks are
+    built from the former and the archived reports are the latter, so a
+    scratch file changed since the corner ran reaches neither (issue #1045).
     """
-    results = {}
-    for stage in STAGE_ORDER:
-        p = work / REPORT_NAMES[stage]
-        if p.is_file():
-            results[stage] = run_flow.load_json(p)
+    results = {stage: report.envelope for stage, report in reports.items()}
     artifacts_dir = ARTIFACTS_DIR / record_id
     artifacts_dir.mkdir(parents=True, exist_ok=True)
     for stage in STAGE_ORDER:
-        for name in filter(None, (REPORT_NAMES[stage], REQUEST_NAMES.get(stage))):
-            src = work / name
-            if name == REQUEST_NAMES["drc"]:
-                (artifacts_dir / name).write_bytes(drc_invocation.contents)
-            elif src.is_file():
-                shutil.copy2(src, artifacts_dir / name)
+        if stage in reports:
+            (artifacts_dir / REPORT_NAMES[stage]).write_bytes(reports[stage].contents)
+        request_name = REQUEST_NAMES.get(stage)
+        if request_name is None:
+            continue
+        if request_name == REQUEST_NAMES["drc"]:
+            (artifacts_dir / request_name).write_bytes(drc_invocation.contents)
+        elif request_name == REQUEST_NAMES["sta"]:
+            if sta_request is not None:
+                (artifacts_dir / request_name).write_bytes(sta_request.contents)
+        elif (work / request_name).is_file():
+            shutil.copy2(work / request_name, artifacts_dir / request_name)
     artifacts = [
         {"path": run_flow.rel_to_repo(p), "content_hash": run_flow.sha256_file(p)}
         for p in sorted(artifacts_dir.iterdir())
         if p.is_file()
     ]
-    # Only the nominal corner carries the ERC read; the other corners' records
-    # say so under stages.erc rather than borrowing the nominal report.
-    erc_report = erc if summary["corner"] == NOMINAL_CORNER else None
+    # Only the layout-of-record corner carries the ERC read; the other corners'
+    # records say so under stages.erc rather than borrowing its report.
+    erc_report = erc if summary["corner"] == LAYOUT_OF_RECORD_CORNER else None
     if erc_report is not None:
         shutil.copy2(work / REPORT_NAMES["erc"], ERC_REPORT)
         artifacts.append({"path": run_flow.rel_to_repo(ERC_REPORT), "content_hash": run_flow.sha256_file(ERC_REPORT)})
     paths = summary.get("paths") or {}
-    if summary["corner"] == NOMINAL_CORNER:
+    if summary["corner"] == LAYOUT_OF_RECORD_CORNER:
         name, _ = LAYOUT_COPIES["gds"]
         artifacts.append({"path": f"layout/{name}", "content_hash": run_flow.sha256_file(LAYOUT_DIR / name)})
         for key in ("def", "verilog", "extracted"):
@@ -1264,6 +1616,7 @@ def commit_corner(
         subset_justification=subset_justification,
         summary=summary,
         results=results,
+        sta_request=sta_request.document if sta_request is not None else None,
         item_5_eligible=item_5_eligible,
         supersedes=latest_record_of_kind(RECORDS_DIR, summary["corner"], RECORD_KIND_PHYSICAL),
         erc=erc_report,
@@ -1281,6 +1634,31 @@ def commit_corner(
     return record_path
 
 
+def timed_def_for(corner: str, corners: list[str]) -> Path | None:
+    """The DEF `run_corner` stages for `corner`: the layout-of-record DEF, or None.
+
+    `None` for the layout-of-record corner, which times its own build. For any
+    other corner, the layout-of-record corner's DEF from this run when that
+    corner is in it (it runs first), else the committed `layout/usb_utmi_top.def`.
+    """
+    if corner == LAYOUT_OF_RECORD_CORNER:
+        return None
+    if LAYOUT_OF_RECORD_CORNER in corners:
+        return layout_of_record_def()
+    return COMMITTED_DEF
+
+
+def timed_def_plan(corner: str, corners: list[str]) -> str:
+    """The dry-run's one line on which DEF this corner's STA sessions read."""
+    if corner == LAYOUT_OF_RECORD_CORNER:
+        return (f"this corner's own build ({PLAN_DEF}), the layout of record; it is committed as "
+                f"{run_flow.rel_to_repo(COMMITTED_DEF)}")
+    try:
+        return f"the layout-of-record DEF {timed_def_for(corner, corners)}, staged into this corner's work dir"
+    except run_flow.StageError as exc:
+        return f"the layout-of-record DEF, staged into this corner's work dir -- NOT AVAILABLE: {exc}"
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--corners", help="comma-separated subset (default: all committed corners)")
@@ -1292,10 +1670,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--drc-klt-from", metavar="REQUIREMENT", default=None,
                     help="run DRC through `uvx --from REQUIREMENT klt` (default: the release "
                          "flow/drc-deck-coverage.json pins)")
-    ap.add_argument("--records-from-build", action="store_true",
-                    help="mint records from the per-corner work directories a previous run left "
-                         "under flow/build/ instead of running the stages (refuses a summary from "
-                         "another HEAD, netlist or failed run)")
+    ap.add_argument("--erc-klt-from", metavar="REQUIREMENT", default=DEFAULT_ERC_KLT_FROM,
+                    help="run the ERC read through `uvx --from REQUIREMENT klt` (default: %(default)s). "
+                         "The read needs klt >= 0.10.11 to use --omit-antenna-tables with --pdk")
     args = ap.parse_args(argv)
 
     corners_cfg = run_flow.load_json(FLOW_DIR / "corners.json")
@@ -1312,28 +1689,36 @@ def main(argv: list[str] | None = None) -> int:
               file=sys.stderr)
         return 2
     klt_from = args.drc_klt_from or pinned_drc_release(coverage)
+    erc_klt_cmd = ["uvx", "--from", args.erc_klt_from, "klt"]
 
     print("flow/run_physical_utmi_top.py")
     print(f"  top      : {TOP}")
     print(f"  netlist  : {run_flow.rel_to_repo(NETLIST)}")
     print(f"  corners  : {', '.join(corners)}")
     print(f"  drc klt  : {klt_from} (deck {pinned_deck_hash(coverage)[:22]}...)")
+    print(f"  erc klt  : {args.erc_klt_from} (needs >= 0.10.11: --omit-antenna-tables with --pdk)")
+    print(f"  layout   : of record = the {LAYOUT_OF_RECORD_CORNER} build ({LAYOUT_OF_RECORD_DECISION});"
+          " every corner's STA sessions read its DEF")
     print(f"  timing   : {TIMING_COVERAGE_NOTE}")
     if args.dry_run:
-        for corner in corners:
-            bad = static_gate_problems(corner)
+        for corner in run_order(corners):
+            work = BUILD_ROOT / corner
+            requests = resolve_requests(corner, work)
+            bad = static_gate_problems(corner, requests)
             print(f"\n== corner {corner} ==" + (f"  TEMPLATE PROBLEMS: {bad}" if bad else ""))
-            steps = {s["stage"]: s for s in plan(corner, BUILD_ROOT / corner)}
+            steps = {s["stage"]: s for s in plan(corner, work, requests)}
             for step in steps.values():
                 print(f"  {step['stage']:<16} klt {' '.join(step['cmd'])}")
             par, sta, lvs = (steps[k]["request"] for k in ("place_and_route", "sta", "lvs"))
             print(f"    par.pdk.corner={par['pdk']['corner']}  sta.pdk.corner={sta['pdk']['corner']}"
                   f"  par.netlist={run_flow.rel_to_repo(par['netlist'])}")
-            print(f"    chain: sta.def <- {sta['def']}; extract/drc gds <- <PAR gds_path>;"
-                  f" lvs.layout <- extract -o; lvs.reference <- {lvs['reference']['netlist']}")
+            print(f"    chain: sta.def <- {sta['def']}; extract.file and drc gds <- {PLAN_GDS};"
+                  f" lvs.layout <- extract.output; lvs.reference <- {lvs['reference']['netlist']}")
+            print(f"    timed def: {timed_def_plan(corner, corners)}")
             gates = "MISMATCH (see TEMPLATE PROBLEMS)" if bad else "identical to utmi_stub"
             print(f"    gates: PDN `power` block and LVS `power_connectivity` {gates}")
-        print(f"\n  erc      : (nominal {NOMINAL_CORNER} only, after its GDS is committed) klt {' '.join(ERC_ARGV)}")
+        print(f"\n  erc      : (when publishing {LAYOUT_OF_RECORD_CORNER})"
+              f" {shlex.join([*erc_klt_cmd, *ERC_ARGV])}")
         print("\n  dry run -- nothing executed")
         return 0
 
@@ -1352,16 +1737,23 @@ def main(argv: list[str] | None = None) -> int:
     or_version = run_flow.openroad_version()
     klt_cmd = ["uvx", "--from", klt_from, "klt"]
 
-    if args.records_from_build:
-        summaries = summaries_from_build(corners)
-        if summaries is None:
-            return 2
-        return write_records(summaries, corners, corners_cfg, subset_justification, env, coverage, or_version)
-
     summaries: list[dict] = []
-    for corner in corners:
+    reports: dict[str, dict[str, StageReport]] = {}
+    order = run_order(corners)
+    for corner in order:
         print(f"\n== corner {corner} ==")
-        summary = run_corner(corner, BUILD_ROOT / corner, env, klt_cmd=klt_cmd, coverage=coverage)
+        try:
+            # Resolved here, not ahead of the loop: a later corner reads the
+            # layout-of-record DEF the first corner has just written.
+            timed_def = timed_def_for(corner, order)
+        except run_flow.StageError as exc:
+            print(f"run_physical_utmi_top: {exc}", file=sys.stderr)
+            return 2
+        # Kept for the publisher only when records will be written; an
+        # inspection run leaves only the work directory's scratch copies.
+        kept = None if args.no_record else reports.setdefault(corner, {})
+        summary = run_corner(corner, BUILD_ROOT / corner, env, klt_cmd=klt_cmd, coverage=coverage,
+                             timed_def=timed_def, reports=kept)
         summaries.append(summary)
         print(f"  timing={summary['timing'].get('verdict')}/{summary['timing'].get('hold_verdict')}"
               f"  stages={summary['stage_status']}")
@@ -1373,7 +1765,8 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         return 1 if any(s["gate_findings"] for s in summaries) else 0
 
-    return write_records(summaries, corners, corners_cfg, subset_justification, env, coverage, or_version)
+    return write_records(summaries, corners, corners_cfg, subset_justification, env, coverage, or_version,
+                         reports=reports, erc_klt_cmd=erc_klt_cmd)
 
 
 def names_live_netlist(summary: dict, live_digest: str) -> bool:
@@ -1386,6 +1779,57 @@ def names_live_netlist(summary: dict, live_digest: str) -> bool:
     return summary.get("input_netlist_sha256") == live_digest
 
 
+def cited_def_hash(record_id: str | None) -> str | None:
+    """The hash the physical record `record_id` recorded for `layout/usb_utmi_top.def`."""
+    if record_id is None:
+        return None
+    meta = read_record_meta(RECORDS_DIR / f"{record_id}.md")
+    for entry in (meta.get("provenance") or {}).get("artifacts") or []:
+        if isinstance(entry, dict) and entry.get("path") == run_flow.rel_to_repo(COMMITTED_DEF):
+            return entry.get("content_hash")
+    return None
+
+
+def timed_def_agreement(summaries: list[dict], record_build: dict | None) -> str | None:
+    """Why these summaries cannot be minted together, or `None` when they can.
+
+    Decision record 0017: every record times the DEF that stands as
+    `layout/usb_utmi_top.def`. When the layout-of-record corner is in the run
+    (`record_build` is its summary) that is the DEF its own build just wrote,
+    which `commit_corner` commits; when it is not, that is the committed file,
+    and the standing layout-of-record record must still cite it -- otherwise
+    the new records would time a layout the standing record does not describe.
+    Every summary's STA sessions must have read that DEF (`timed_def.sha256`).
+    """
+    if record_build is not None:
+        expected = (record_build.get("timed_def") or {}).get("sha256")
+        if not expected:
+            return (f"the {LAYOUT_OF_RECORD_CORNER} summary names no DEF its STA sessions read "
+                    "-- re-run the corner")
+        if (record_build.get("paths") or {}).get("def") and run_flow.sha256_file(
+            Path(record_build["paths"]["def"])
+        ) != expected:
+            return (f"the {LAYOUT_OF_RECORD_CORNER} build's DEF changed under the run -- re-run "
+                    "the corner")
+    else:
+        if not COMMITTED_DEF.is_file():
+            return (f"{run_flow.rel_to_repo(COMMITTED_DEF)} is not committed; run the "
+                    f"{LAYOUT_OF_RECORD_CORNER} corner first")
+        expected = run_flow.sha256_file(COMMITTED_DEF)
+        standing = latest_record_of_kind(RECORDS_DIR, LAYOUT_OF_RECORD_CORNER, RECORD_KIND_PHYSICAL)
+        if cited_def_hash(standing) != expected:
+            return (f"the standing {LAYOUT_OF_RECORD_CORNER} physical record {standing} cites "
+                    f"{cited_def_hash(standing)} for {run_flow.rel_to_repo(COMMITTED_DEF)}, not its "
+                    f"current hash {expected}; run the {LAYOUT_OF_RECORD_CORNER} corner first")
+    stragglers = [
+        s["corner"] for s in summaries if (s.get("timed_def") or {}).get("sha256") != expected
+    ]
+    if stragglers:
+        return (f"{', '.join(stragglers)} timed a DEF other than the layout of record "
+                f"({expected[:19]}); one DEF, six verdicts -- re-run the corner(s)")
+    return None
+
+
 def write_records(
     summaries: list[dict],
     corners: list[str],
@@ -1394,21 +1838,31 @@ def write_records(
     env: dict,
     coverage: dict,
     or_version: str | None,
+    *,
+    reports: dict[str, dict[str, StageReport]],
+    erc_klt_cmd: list[str],
 ) -> int:
-    """Mint one physical record per summary; ERC runs here, on the nominal corner.
+    """Mint one physical record per summary; ERC runs here, on the layout-of-record corner.
 
-    The nominal corner goes first: its routed GDS is staged under `layout/`
+    The layout-of-record corner (`ss_n40C_1v60`, decision record 0017) goes
+    first when it is in the run: its routed GDS is staged under `layout/`
     once, the ERC read runs against that staged copy, and `commit_corner`
     hashes the same file for the record, so the GDS digest the record cites is
-    the one the read ran against. The nominal summary must name that GDS
-    source; when it does not, nothing is staged, read or written, and an older
-    `layout/` file is never read in its place.
+    the one the read ran against. Its summary must name that GDS source; when
+    it does not, nothing is staged, read or written, and an older `layout/`
+    file is never read in its place. A failed read restores the previous layout
+    GDS. A run that leaves that corner out stages nothing and reads no ERC:
+    its corners timed the committed DEF. `erc_klt_cmd` selects the release from
+    `--erc-klt-from` for this read alone.
     Before any of that, every summary must name the netlist now in the tree,
     and that netlist the one the standing synthesis record pinned, so nothing
-    is copied or read from a netlist place-and-route did not read.
+    is copied or read from a netlist place-and-route did not read; and every
+    summary must have timed the DEF that stands as `layout/usb_utmi_top.def`
+    (`timed_def_agreement`), so six records are six verdicts on one layout.
+    `reports` are the stage reports each corner's run kept, by corner then
+    stage; a corner's are released once its record is written.
     Returns the exit code: 1 when any gate failed, else 0 (the records stand
-    either way); a stage error or an ERC failure returns 2 after writing
-    nothing more.
+    either way); a stage error or an ERC failure returns 2 with no new record.
     """
     committed = list(corners_cfg.get("committed", []))
     if any(s["stage_error"] for s in summaries):
@@ -1426,10 +1880,13 @@ def write_records(
         drc_invocations = {
             s["corner"]: read_drc_invocation(BUILD_ROOT / s["corner"]) for s in summaries
         }
+        sta_requests = {
+            s["corner"]: read_saved_sta_request(BUILD_ROOT / s["corner"]) for s in summaries
+        }
     except run_flow.StageError as exc:
         print(f"run_physical_utmi_top: {exc}", file=sys.stderr)
         return 2
-    synthesis_record = standing_synthesis_record()
+    synthesis_record = latest_record_of_kind(RECORDS_DIR, NOMINAL_CORNER, RECORD_KIND_SYNTH_ONLY)
     if synthesis_record is None:
         print("run_physical_utmi_top: no standing synthesis record -- run "
               "flow/run_synth_utmi_top.py first. No record written", file=sys.stderr)
@@ -1447,11 +1904,15 @@ def write_records(
               f"synthesis record {synthesis_record} pinned ({synthesis_sha}) -- re-run "
               "flow/run_synth_utmi_top.py first", file=sys.stderr)
         return 2
-    nominal = next((s for s in summaries if s["corner"] == NOMINAL_CORNER), None)
-    staged_gds = (nominal.get("paths") or {}).get("gds") if nominal is not None else None
-    if nominal is not None and not staged_gds:
-        print(f"\nrun_physical_utmi_top: the {NOMINAL_CORNER} summary names no routed GDS to stage as "
+    record_build = next((s for s in summaries if s["corner"] == LAYOUT_OF_RECORD_CORNER), None)
+    staged_gds = (record_build.get("paths") or {}).get("gds") if record_build is not None else None
+    if record_build is not None and not staged_gds:
+        print(f"\nrun_physical_utmi_top: the {LAYOUT_OF_RECORD_CORNER} summary names no routed GDS to stage as "
               f"layout/{LAYOUT_COPIES['gds'][0]} -- re-run the corner. No record written", file=sys.stderr)
+        return 2
+    disagreement = timed_def_agreement(summaries, record_build)
+    if disagreement:
+        print(f"\nrun_physical_utmi_top: {disagreement}. No record written", file=sys.stderr)
         return 2
 
     eligible = all(corner_eligible(s["timing"]) for s in summaries) and set(corners) == set(committed)
@@ -1459,15 +1920,14 @@ def write_records(
     short_sha = run_flow.git_revision()[:7]
     erc: dict | None = None
     written: list[Path] = []
-    for summary in sorted(summaries, key=lambda s: s["corner"] != NOMINAL_CORNER):
+    for summary in sorted(summaries, key=lambda s: s["corner"] != LAYOUT_OF_RECORD_CORNER):
         corner = summary["corner"]
         work = BUILD_ROOT / corner
-        if corner == NOMINAL_CORNER:
-            shutil.copy2(staged_gds, LAYOUT_DIR / LAYOUT_COPIES["gds"][0])
+        if corner == LAYOUT_OF_RECORD_CORNER:
             try:
-                erc = run_erc(env)
-            except run_flow.StageError as exc:
-                print(f"\nrun_physical_utmi_top: ERC failed on the nominal corner:\n  {exc}", file=sys.stderr)
+                erc = stage_and_run_erc(staged_gds, env, erc_klt_cmd)
+            except (run_flow.StageError, OSError) as exc:
+                print(f"\nrun_physical_utmi_top: ERC failed on the layout-of-record corner:\n  {exc}", file=sys.stderr)
                 return 2
             run_flow.write_json(work / REPORT_NAMES["erc"], erc)
             findings = erc_findings(corner, erc)
@@ -1476,12 +1936,17 @@ def write_records(
             for f in findings:
                 print(f"  - {f}", file=sys.stderr)
         record_id = f"{stamp}-{short_sha}-{corner}"
+        # Released once its record stands; cleared as well as dropped, so
+        # nothing that was handed this dict keeps the corner's reports.
+        corner_reports = reports.pop(corner)
         record = commit_corner(
             summary, work, record_id=record_id, corners_run=corners, corners_cfg=corners_cfg,
             subset_justification=subset_justification, item_5_eligible=eligible, erc=erc,
             coverage=coverage, or_version=or_version, synthesis_record=synthesis_record,
             synthesis_sha=synthesis_sha, drc_invocation=drc_invocations[corner],
+            sta_request=sta_requests[corner], reports=corner_reports,
         )
+        corner_reports.clear()
         written.append(record)
         print(f"  record -> {run_flow.rel_to_repo(record)}  (item_5_eligible={eligible})")
 
@@ -1493,46 +1958,6 @@ def write_records(
                 print(f"  - {f}", file=sys.stderr)
         return 1
     return 0
-
-
-def summaries_from_build(corners: list[str]) -> list[dict] | None:
-    """Reload per-corner `summary.json` files a previous run left under flow/build.
-
-    Refuses anything that would mint a record the envelopes cannot back: a
-    corner without a summary, a summary with a stage error, one written at a
-    different HEAD, or one whose verified digest is not the committed netlist's.
-    """
-    head = run_flow.git_revision()
-    netlist_hash = run_flow.sha256_file(NETLIST)
-    summaries = []
-    for corner in corners:
-        path = BUILD_ROOT / corner / "summary.json"
-        if not path.is_file():
-            print(f"run_physical_utmi_top: no summary.json for {corner} under {run_flow.rel_to_repo(BUILD_ROOT)}",
-                  file=sys.stderr)
-            return None
-        summary = run_flow.load_json(path)
-        if summary.get("stage_error"):
-            print(f"run_physical_utmi_top: {corner}'s last run ended in a stage error; re-run the corner",
-                  file=sys.stderr)
-            return None
-        if summary.get("git_revision") != head or not names_live_netlist(summary, netlist_hash):
-            print(f"run_physical_utmi_top: {corner}'s last run was at {str(summary.get('git_revision'))[:12]} "
-                  f"with netlist {str(summary.get('input_netlist_sha256'))[:19]}, not this tree "
-                  f"({head[:12]}, {netlist_hash[:19]}); re-run the corner", file=sys.stderr)
-            return None
-        for name in REPORT_NAMES.values():
-            if name != "erc-report.json" and not (BUILD_ROOT / corner / name).is_file():
-                print(f"run_physical_utmi_top: {corner}'s work directory lacks {name}; re-run the corner",
-                      file=sys.stderr)
-                return None
-        try:
-            read_drc_invocation(BUILD_ROOT / corner)
-        except run_flow.StageError as exc:
-            print(f"run_physical_utmi_top: {corner}: {exc}", file=sys.stderr)
-            return None
-        summaries.append(summary)
-    return summaries
 
 
 if __name__ == "__main__":

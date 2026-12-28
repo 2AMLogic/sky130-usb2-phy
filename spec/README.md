@@ -38,7 +38,7 @@ spec/
 |---|---|---|
 | [0001](decision-records/0001-clocking-cdc-jitter-metric-and-pvt-envelope.md) | Clocking, CDC discipline, jitter metric, and PVT envelope | Proposed |
 | [0002](decision-records/0002-shared-protocol-rtl-master-and-interfaces.md) | Shared USB protocol RTL — master, classification, and canonical interfaces | Proposed |
-| [0003](decision-records/0003-analog-port-scope-and-squelch-disposition.md) | Analog partition ported in-tree; squelch and 15 kΩ row disposition | Decision 1 ratified (operator ruling 2026-10-08); Decisions 2–3 proposed |
+| [0003](decision-records/0003-analog-port-scope-and-squelch-disposition.md) | Analog partition ported in-tree; squelch and 15 kΩ row disposition | Ratified: Decision 1 (operator ruling 2026-10-08), Decisions 2–3 (operator ruling 2026-12-22) |
 | [0004](decision-records/0004-fs-driver-voh-vol-load-conditions.md) | FS driver VOH/VOL load conditions | Proposed |
 | [0005](decision-records/0005-resistor-sheet-resistance-corner-coverage.md) | Resistor sheet-resistance corner coverage for recorded analog evidence | Proposed |
 | [0006](decision-records/0006-disabled-pad-leakage-envelope.md) | Disabled-pad voltage envelope and leakage budget for the FS line driver | Proposed |
@@ -48,8 +48,13 @@ spec/
 | [0010](decision-records/0010-bit-stuffing-count-opens-on-the-final-sync-one.md) | The bit-stuffing count opens on SYNC's final 1 | Proposed |
 | [0011](decision-records/0011-utmi-top-io-timing-budget.md) | I/O timing budget for the UTMI top (`usb_utmi_top`) | Proposed |
 | [0012](decision-records/0012-pullup-enable-sequencing.md) | The D+ pull-up enable: what drives it, and what it survives | Proposed |
+| [0013](decision-records/0013-pll-lvs-status.md) | LVS status of the pinned `sky130-pll` reference | Proposed |
 | [0014](decision-records/0014-utmi-105-port-table-reconciliation.md) | The UTMI port table against the primary UTMI 1.05 text | Proposed |
-| [0015](decision-records/0015-driver-matching-crossover-yield-feasibility.md) | Driver matching and crossover yield: schematic-level levers studied, none closes the gap | Proposed |
+| [0015](decision-records/0015-pad-side-receive-interface.md) | The pad-side receive interface: `rxd` carries the data, the single-ended pair qualifies it | Proposed |
+| [0016](decision-records/0016-fs-pad-capacitance-and-receiver-hysteresis.md) | Full-speed pad capacitance and single-ended receiver hysteresis | Proposed |
+| [0017](decision-records/0017-utmi-top-layout-of-record.md) | The `usb_utmi_top` layout of record is the build that closes at all six corners | Proposed |
+| [0018](decision-records/0018-single-ended-receiver-output-skew-window.md) | A skew window for the single-ended receiver outputs, row 6-17 only | Ratified (operator ruling 2026-12-23) |
+| [0019](decision-records/0019-driver-matching-crossover-yield-feasibility.md) | Driver matching and crossover yield: schematic-level levers studied, none closes the gap | Proposed |
 
 A record is never deleted or rewritten once ratified — a later change
 supersedes it with a new record rather than editing history in place.

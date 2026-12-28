@@ -3,8 +3,11 @@
   "t1_item": 9,
   "pdk": {
     "name": "sky130A",
-    "open_pdks_commit": "c6d73a35f524070e85faff4a6a9eef49553ebc2b",
-    "source": "docs/baseline.md"
+    "pin": {
+      "path": "sim/pdk-pins.json",
+      "sha256": "sha256:42fda161b11df5fc8611f074fad1913bfca193cd3986f7603c2ff629fe201a28",
+      "role": "pdk-pin"
+    }
   },
   "note": "Every cocotb suite in verification/ and every analog testbench under sim/*/testbench/, each with the cold-start invocation documented in verification/README.md or sim/README.md. Plain versioned file: the bound artifact of signoff/evidence/item-9-testbenches.json. Re-hashed member-by-member by signoff/check.py.",
   "testbenches": [
@@ -17,7 +20,7 @@
       "members": [
         {
           "path": "verification/test_usbfs_model.py",
-          "sha256": "sha256:d4c15a17c0ba8b697a1d3a26e4b3ee3d919fd4bec588ae2f85975f4da09c2799",
+          "sha256": "sha256:5b543148c7df019fd53c959ea02e3fe56922701e942575e3c3f08648250d6def",
           "role": "testbench"
         }
       ]
@@ -37,25 +40,6 @@
         {
           "path": "verification/request-utmi_stub.json",
           "sha256": "sha256:02ddd124bcc4d01d100a664146efa1ccbfb5602bbef05ecc57c50b5216af1939",
-          "role": "klt functional-verification request"
-        }
-      ]
-    },
-    {
-      "id": "test_usbfs_loopback",
-      "partition": "digital",
-      "engine": "cocotb + Icarus",
-      "cold_start": "klt functional-verification verification/request-usbfs-model.json --format json",
-      "cold_start_doc": "verification/README.md",
-      "members": [
-        {
-          "path": "verification/test_usbfs_loopback.py",
-          "sha256": "sha256:44626893660febddd11fcac16a6e899b403949756a87e9f9ff398c9e7308bbb9",
-          "role": "testbench"
-        },
-        {
-          "path": "verification/request-usbfs-model.json",
-          "sha256": "sha256:594bd9389b3eaf013b1c1ff4f31cec24cbe7928216cab19403469b9a73218bfd",
           "role": "klt functional-verification request"
         }
       ]
@@ -88,12 +72,31 @@
       "members": [
         {
           "path": "verification/test_usb_bit_sync.py",
-          "sha256": "sha256:d24df815ec95ee7f993fd267f2084a9c6d1e610cac55a293bc478fcc813527e0",
+          "sha256": "sha256:7077e82dbdc47242e672caecad08be7376f6e898732f54e940efe5b984cf2776",
           "role": "testbench"
         },
         {
           "path": "verification/request-usb-bit-sync.json",
           "sha256": "sha256:d2866b3eaac55649261baffb034f888aba7094a4604ad57b1d7d97742cfb2e13",
+          "role": "klt functional-verification request"
+        }
+      ]
+    },
+    {
+      "id": "test_usb_bit_sync_rxd",
+      "partition": "digital",
+      "engine": "cocotb + Icarus",
+      "cold_start": "klt functional-verification verification/request-usb-bit-sync-rxd.json --format json",
+      "cold_start_doc": "verification/README.md",
+      "members": [
+        {
+          "path": "verification/test_usb_bit_sync.py",
+          "sha256": "sha256:7077e82dbdc47242e672caecad08be7376f6e898732f54e940efe5b984cf2776",
+          "role": "testbench"
+        },
+        {
+          "path": "verification/request-usb-bit-sync-rxd.json",
+          "sha256": "sha256:d534b4fa68628ecedf6cee5b931e5b93b787ad5df29b45ffb67fbd99aae66e84",
           "role": "klt functional-verification request"
         }
       ]
@@ -107,12 +110,145 @@
       "members": [
         {
           "path": "verification/test_usb_rx.py",
-          "sha256": "sha256:8cd659c66537a9f73af40fc29da2d03cd18d2ec9192f775b5247f5342a2f4809",
+          "sha256": "sha256:895e39e1005d28afff98031b72bdb1fe12c04f28201fde3fa093cfd67e707d4a",
           "role": "testbench"
         },
         {
           "path": "verification/request-usb-rx.json",
           "sha256": "sha256:0c472b737fccdad0c419f78923c44c6425f46ae8092394ee314dfd0a0a8d84c7",
+          "role": "klt functional-verification request"
+        }
+      ]
+    },
+    {
+      "id": "test_usb_rx_4x",
+      "partition": "digital",
+      "engine": "cocotb + Icarus",
+      "cold_start": "klt functional-verification verification/request-usb-rx-4x.json --format json",
+      "cold_start_doc": "verification/README.md",
+      "members": [
+        {
+          "path": "verification/test_usb_rx.py",
+          "sha256": "sha256:895e39e1005d28afff98031b72bdb1fe12c04f28201fde3fa093cfd67e707d4a",
+          "role": "testbench"
+        },
+        {
+          "path": "verification/request-usb-rx-4x.json",
+          "sha256": "sha256:f1cb5f190d4c12f9189344627ba58de15d23b35c67a4087a5522f81e257f48cd",
+          "role": "klt functional-verification request"
+        }
+      ]
+    },
+    {
+      "id": "test_usb_rx_eop_4x",
+      "partition": "digital",
+      "engine": "cocotb + Icarus",
+      "cold_start": "klt functional-verification verification/request-usb-rx-eop-4x.json --format json",
+      "cold_start_doc": "verification/README.md",
+      "members": [
+        {
+          "path": "verification/test_usb_rx_4x.py",
+          "sha256": "sha256:36cc759d6166e020e0b97ff2acad6ffc17f63c17ed6fcff848769898006a3185",
+          "role": "testbench"
+        },
+        {
+          "path": "verification/request-usb-rx-eop-4x.json",
+          "sha256": "sha256:15fb8555bc161d9838b1c78389467b1f3b9184ccd35934519ab9994932afeae2",
+          "role": "klt functional-verification request"
+        }
+      ]
+    },
+    {
+      "id": "test_usb_rx_jitter",
+      "partition": "digital",
+      "engine": "cocotb + Icarus",
+      "cold_start": "klt functional-verification verification/request-usb-rx-jitter.json --format json",
+      "cold_start_doc": "verification/README.md",
+      "members": [
+        {
+          "path": "verification/test_usb_rx_jitter.py",
+          "sha256": "sha256:3be66f357cb6dfda2904e3461f9edd903a05525a46ef744050170300736aac2a",
+          "role": "testbench"
+        },
+        {
+          "path": "verification/request-usb-rx-jitter.json",
+          "sha256": "sha256:4553813052758c59bebb8ffb2fd0f91d9a467125a1dd608377b2c08a17928e08",
+          "role": "klt functional-verification request"
+        }
+      ]
+    },
+    {
+      "id": "test_usb_rx_eop_strobe",
+      "partition": "digital",
+      "engine": "cocotb + Icarus",
+      "cold_start": "klt functional-verification verification/request-usb-rx-eop-strobe.json --format json",
+      "cold_start_doc": "verification/README.md",
+      "members": [
+        {
+          "path": "verification/test_usb_rx_eop_strobe.py",
+          "sha256": "sha256:f3739bf053663f0d61aebaf1db9088d3339ca25622da1e58295f3ff9f9a44ba8",
+          "role": "testbench"
+        },
+        {
+          "path": "verification/request-usb-rx-eop-strobe.json",
+          "sha256": "sha256:3c28e6e80e890d371d9366712500903ff43e6cc39eb173080e087d36d07af104",
+          "role": "klt functional-verification request"
+        }
+      ]
+    },
+    {
+      "id": "test_usb_rx_eop_single_sample",
+      "partition": "digital",
+      "engine": "cocotb + Icarus",
+      "cold_start": "klt functional-verification verification/request-usb-rx-eop-single-sample.json --format json",
+      "cold_start_doc": "verification/README.md",
+      "members": [
+        {
+          "path": "verification/test_usb_rx_eop_single_sample.py",
+          "sha256": "sha256:9d2b006e7656de022cef0f510421e4224040f64fd1f704e9a5c0502e77b20425",
+          "role": "testbench"
+        },
+        {
+          "path": "verification/request-usb-rx-eop-single-sample.json",
+          "sha256": "sha256:f4bd957484c7b0c68b6e4ecb7f8bcd05dedb5566b489a879a6271c8fe0dbb2c5",
+          "role": "klt functional-verification request"
+        }
+      ]
+    },
+    {
+      "id": "test_usb_rx_watchdog",
+      "partition": "digital",
+      "engine": "cocotb + Icarus",
+      "cold_start": "klt functional-verification verification/request-usb-rx-watchdog.json --format json",
+      "cold_start_doc": "verification/README.md",
+      "members": [
+        {
+          "path": "verification/test_usb_rx_watchdog.py",
+          "sha256": "sha256:b1b87bbaaca83ffcc6b7f530ea905057e99ee2f55caf813a4ec4ddf258708fc1",
+          "role": "testbench"
+        },
+        {
+          "path": "verification/request-usb-rx-watchdog.json",
+          "sha256": "sha256:e5fba0e75a6911ccbc1e288383ba5f472cad9f6e36432d250c5757a0d3de64b5",
+          "role": "klt functional-verification request"
+        }
+      ]
+    },
+    {
+      "id": "test_usb_rx_watchdog_long",
+      "partition": "digital",
+      "engine": "cocotb + Icarus",
+      "cold_start": "klt functional-verification verification/request-usb-rx-watchdog-long.json --format json",
+      "cold_start_doc": "verification/README.md",
+      "members": [
+        {
+          "path": "verification/test_usb_rx_watchdog.py",
+          "sha256": "sha256:b1b87bbaaca83ffcc6b7f530ea905057e99ee2f55caf813a4ec4ddf258708fc1",
+          "role": "testbench"
+        },
+        {
+          "path": "verification/request-usb-rx-watchdog-long.json",
+          "sha256": "sha256:17a89d404161b0848350f8317cfcf7c11110608b720154445e61eadc1d177265",
           "role": "klt functional-verification request"
         }
       ]
@@ -126,7 +262,7 @@
       "members": [
         {
           "path": "verification/test_usb_tx.py",
-          "sha256": "sha256:58bfe33b9e7553d1f0a2b8215a2a7e9c359494ee90ae2ce1fdaeda928878d3dc",
+          "sha256": "sha256:9b788b7cf69aa8503362255c9f52f3077ba4b038045ba52c58be0b6d8476dc8e",
           "role": "testbench"
         },
         {
@@ -145,12 +281,31 @@
       "members": [
         {
           "path": "verification/test_usb_utmi_top.py",
-          "sha256": "sha256:a7d1851f6fe49ba69eaf5530b038eb11b097e3a9085ab8641b131d1baf36b28a",
+          "sha256": "sha256:d3e734f791f84882993cfde3399c2d8c35964fe55588cebee0e9e2a71036d339",
           "role": "testbench"
         },
         {
           "path": "verification/request-usb-utmi_top.json",
           "sha256": "sha256:de66a14271289dac44cc2bf39ba67106d19b7e2f2c0e5ae69dc07856ec59b784",
+          "role": "klt functional-verification request"
+        }
+      ]
+    },
+    {
+      "id": "test_usb_utmi_top_dp_recovery",
+      "partition": "digital",
+      "engine": "cocotb + Icarus",
+      "cold_start": "klt functional-verification verification/request-usb-utmi_top-dp-recovery.json --format json",
+      "cold_start_doc": "verification/README.md",
+      "members": [
+        {
+          "path": "verification/test_usb_utmi_top_dp_recovery.py",
+          "sha256": "sha256:ac9db75d08862ca220f3f3802a717acdd8e0918c125dbb5a32a7c23e00aafa6c",
+          "role": "testbench"
+        },
+        {
+          "path": "verification/request-usb-utmi_top-dp-recovery.json",
+          "sha256": "sha256:1a1d5ec42abdebb92166f8bbc3daadd966d8acd13d7efd2948f2c85220395623",
           "role": "klt functional-verification request"
         }
       ]
@@ -308,7 +463,7 @@
       "id": "diff-receiver-sensitivity",
       "partition": "analog",
       "engine": "ngspice via klt sim (45-point PVT grid, batch fleet)",
-      "cold_start": "python3 sim/run_corners.py diff-receiver-sensitivity --klt-runner-version-check warn",
+      "cold_start": "python3 sim/run_corners.py diff-receiver-sensitivity",
       "cold_start_doc": "sim/README.md",
       "members": [
         {
@@ -327,12 +482,12 @@
       "id": "dplus-pullup-tolerance",
       "partition": "analog",
       "engine": "ngspice via klt sim (45-point PVT grid, batch fleet)",
-      "cold_start": "python3 sim/run_corners.py dplus-pullup-tolerance --klt-runner-version-check warn",
+      "cold_start": "python3 sim/run_corners.py dplus-pullup-tolerance",
       "cold_start_doc": "sim/README.md",
       "members": [
         {
           "path": "sim/dplus-pullup-tolerance/testbench/tb.json",
-          "sha256": "sha256:36497a0eef707cd44f613dc34ed9547cc54da9100481cadaf2753d5c39f9febb",
+          "sha256": "sha256:100a0f46698ed5494e8229b0a07e270b7c0f876946f8b19cbfa5c9dc23652358",
           "role": "testbench definition"
         },
         {
@@ -343,10 +498,67 @@
       ]
     },
     {
+      "id": "dplus-pullup-load-14k25",
+      "partition": "analog",
+      "engine": "ngspice via klt sim (45-point PVT grid, batch fleet)",
+      "cold_start": "python3 sim/run_corners.py dplus-pullup-load-14k25",
+      "cold_start_doc": "sim/README.md",
+      "members": [
+        {
+          "path": "sim/dplus-pullup-load-14k25/testbench/tb.json",
+          "sha256": "sha256:59585fc510d834b57113c13c0e733cb44fe6dbae946a5c076aabd1ef590ff4c9",
+          "role": "testbench definition"
+        },
+        {
+          "path": "sim/dplus-pullup-load-14k25/testbench/dplus_pullup_load_14k25_tb.spice",
+          "sha256": "sha256:396fd3349620bc57d42b4b47995f7a0c85da3c1eb5abb8dc8f003984968a65c2",
+          "role": "testbench netlist"
+        }
+      ]
+    },
+    {
+      "id": "dplus-pullup-load-15k75",
+      "partition": "analog",
+      "engine": "ngspice via klt sim (45-point PVT grid, batch fleet)",
+      "cold_start": "python3 sim/run_corners.py dplus-pullup-load-15k75",
+      "cold_start_doc": "sim/README.md",
+      "members": [
+        {
+          "path": "sim/dplus-pullup-load-15k75/testbench/tb.json",
+          "sha256": "sha256:96997ecee2e7811ad1f9aba9d205ddc9133d0d5f7b0455506cc9f91e38581b41",
+          "role": "testbench definition"
+        },
+        {
+          "path": "sim/dplus-pullup-load-15k75/testbench/dplus_pullup_load_15k75_tb.spice",
+          "sha256": "sha256:f98dcc5f9fea3ab89b3405ce26b21a31444744dcb86aa130a59a34aff8e6a89d",
+          "role": "testbench netlist"
+        }
+      ]
+    },
+    {
+      "id": "dplus-pullup-load-24k80",
+      "partition": "analog",
+      "engine": "ngspice via klt sim (45-point PVT grid, batch fleet)",
+      "cold_start": "python3 sim/run_corners.py dplus-pullup-load-24k80",
+      "cold_start_doc": "sim/README.md",
+      "members": [
+        {
+          "path": "sim/dplus-pullup-load-24k80/testbench/tb.json",
+          "sha256": "sha256:f7c1d78de934b58ca2ef3e96b3e90511efe08d0d1e1d13c86319f681976df4b4",
+          "role": "testbench definition"
+        },
+        {
+          "path": "sim/dplus-pullup-load-24k80/testbench/dplus_pullup_load_24k80_tb.spice",
+          "sha256": "sha256:2c1233aef0bb50bad482eec980ea5df049052fdb761092b598e1efbf81c312e7",
+          "role": "testbench netlist"
+        }
+      ]
+    },
+    {
       "id": "driver-signal-quality",
       "partition": "analog",
       "engine": "ngspice via klt sim (45-point PVT grid, batch fleet)",
-      "cold_start": "python3 sim/run_corners.py driver-signal-quality --klt-runner-version-check warn",
+      "cold_start": "python3 sim/run_corners.py driver-signal-quality",
       "cold_start_doc": "sim/README.md",
       "members": [
         {
@@ -365,17 +577,17 @@
       "id": "driver-static",
       "partition": "analog",
       "engine": "ngspice via klt sim (45-point PVT grid, batch fleet)",
-      "cold_start": "python3 sim/run_corners.py driver-static --klt-runner-version-check warn",
+      "cold_start": "python3 sim/run_corners.py driver-static",
       "cold_start_doc": "sim/README.md",
       "members": [
         {
           "path": "sim/driver-static/testbench/tb.json",
-          "sha256": "sha256:3755bcc2b213fdf722a2e6fd8e733adfe6468f73d68cbcf157f5ebe6787004ec",
+          "sha256": "sha256:0a04f3ece36bf7c18dfbdef4ebbd346eaf6efde1842c3718f90ac2254631d9fa",
           "role": "testbench definition"
         },
         {
           "path": "sim/driver-static/testbench/driver_static_tb.spice",
-          "sha256": "sha256:7e64e92227886d66b283de633b2384c4535fb199ed5f466488f10cb0b410abef",
+          "sha256": "sha256:0075372538ef9b7757a81ff8cb861cde2efd796e3af7d27d9686dab80399dec8",
           "role": "testbench netlist"
         }
       ]
@@ -384,7 +596,7 @@
       "id": "se-receiver-dm-thresholds",
       "partition": "analog",
       "engine": "ngspice via klt sim (45-point PVT grid, batch fleet)",
-      "cold_start": "python3 sim/run_corners.py se-receiver-dm-thresholds --klt-runner-version-check warn",
+      "cold_start": "python3 sim/run_corners.py se-receiver-dm-thresholds",
       "cold_start_doc": "sim/README.md",
       "members": [
         {
@@ -403,7 +615,7 @@
       "id": "se-receiver-dp-thresholds",
       "partition": "analog",
       "engine": "ngspice via klt sim (45-point PVT grid, batch fleet)",
-      "cold_start": "python3 sim/run_corners.py se-receiver-dp-thresholds --klt-runner-version-check warn",
+      "cold_start": "python3 sim/run_corners.py se-receiver-dp-thresholds",
       "cold_start_doc": "sim/README.md",
       "members": [
         {
@@ -494,12 +706,12 @@
       "id": "receiver-edge-skew",
       "partition": "analog",
       "engine": "ngspice via klt sim (45-point PVT grid, batch fleet)",
-      "cold_start": "python3 sim/run_corners.py receiver-edge-skew --klt-runner-version-check warn",
+      "cold_start": "python3 sim/run_corners.py receiver-edge-skew",
       "cold_start_doc": "sim/README.md",
       "members": [
         {
           "path": "sim/receiver-edge-skew/testbench/tb.json",
-          "sha256": "sha256:bcee2a3601b8f4e1e9849d783efd0dc99f455cfab53e96701925bde4c261b3df",
+          "sha256": "sha256:09a53a23b644b605720f52dbc7a8da2fbf7b837567c40de8683905088707f0cc",
           "role": "testbench definition"
         },
         {
@@ -513,7 +725,7 @@
       "id": "smoke-inverter",
       "partition": "analog",
       "engine": "ngspice via klt sim (45-point PVT grid, batch fleet)",
-      "cold_start": "python3 sim/run_corners.py smoke-inverter --klt-runner-version-check warn",
+      "cold_start": "python3 sim/run_corners.py smoke-inverter",
       "cold_start_doc": "sim/README.md",
       "members": [
         {

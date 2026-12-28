@@ -1,0 +1,9 @@
+{
+  "schema": "klt.extract.request/1",
+  "file": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-929/flow/build/ff_100C_1v95/.klt/place-and-route/utmi_stub.gds",
+  "deck": "sky130",
+  "top": "utmi_stub",
+  "output": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-929/flow/build/ff_100C_1v95/.klt/extract/utmi_stub.gate.spice",
+  "abstract_cells": "sky130_fd_sc_hd__*",
+  "def_net_names": true
+}

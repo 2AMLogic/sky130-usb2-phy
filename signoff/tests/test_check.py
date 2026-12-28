@@ -142,12 +142,12 @@ def tree(tmp_path, monkeypatch):
         stage.copy(REAL_ROOT / erc_spec)
     # Item 2 digital (issue #207): the stream attestation binds the stream and
     # the flow's inputs by hash, and check_item2_digital binds the stream to
-    # the latest physical record of the nominal corner.
+    # the latest physical record of the layout-of-record corner.
     stream_envelope = json.loads((REAL_ROOT / check.ITEM2_DIGITAL[1]).read_text())
     for member in stream_envelope["provenance"]["input"]["paths"]:
         rel = member["path"]["path"]
         stage.copy(REAL_ROOT / rel)
-    for record in stage.records(check.ITEM2_RECORDS, check.ITEM2_NOMINAL_CORNER):
+    for record in stage.records(check.ITEM2_RECORDS, check.ITEM2_LAYOUT_OF_RECORD_CORNER):
         stage.copy(record)
     # Digital items 3, 4, 11 (issue #118): the real top's native envelopes and
     # the committed artifacts check_digital_native re-hashes them against.
@@ -1401,12 +1401,12 @@ def test_item5_analog_binding_passes_on_the_real_tree(tree):
 
 
 def test_the_real_trees_item5_citations_are_store_pinned(tree):
-    """Six citations, each a committed copy of a stored corner report: the
+    """Seven citations, each a committed copy of a stored corner report: the
     bytes equal the store manifest's digest, and the pin is the input hash
     the report records -- which is never the report file's own sha256."""
     check, root = tree
     cites = _item5_cites(root)
-    assert len(cites) == 6
+    assert len(cites) == 7
     for cite in cites:
         assert (root / cite["artifact_manifest"]).is_file()
         assert check.sha256_file(root / cite["file"]) == _store_digest(root, cite)
@@ -1414,7 +1414,7 @@ def test_the_real_trees_item5_citations_are_store_pinned(tree):
         assert cite["content_hash"] != check.sha256_file(root / cite["file"])
         assert json.loads((root / cite["file"]).read_text())["coverage"]["measurements_with_limits"] > 0
     assert sorted(r for c in cites for r in c["rows"]) == [
-        "6-04", "6-05", "6-06", "6-07", "6-08", "6-09", "6-10", "6-11", "6-11", "6-14",
+        "6-04", "6-05", "6-06", "6-07", "6-08", "6-09", "6-10", "6-11", "6-11", "6-14", "6-16", "6-17",
     ]
     assert check.check_item5_analog(_manifest(root), root)
 
@@ -1619,7 +1619,7 @@ def _store_backed_cites(check, root: Path) -> list[dict]:
 
 @pytest.mark.parametrize(
     ("caller", "count"),
-    [("check_item5_analog", 6), ("check_item6_analog", 10), ("refresh_item6", 16)],
+    [("check_item5_analog", 7), ("check_item6_analog", 10), ("refresh_item6", 17)],
 )
 def test_each_store_backed_report_is_read_once(tree, monkeypatch, caller, count):
     """Verification for each item and --regen open every store-backed
@@ -1631,7 +1631,7 @@ def test_each_store_backed_report_is_read_once(tree, monkeypatch, caller, count)
         check.refresh_item6(_manifest(root))
     else:
         assert getattr(check, caller)(_manifest(root), root)
-    assert len(reports) == 16
+    assert len(reports) == 17
     assert len(opened) == count == len(set(opened))
 
 
@@ -1725,14 +1725,14 @@ def _edit_item6_citation(root: Path, cite: dict, **overrides) -> None:
 @pytest.mark.parametrize(
     ("caller", "keys", "citations", "opens"),
     [
-        ("check_item5_analog", ("ITEM5_ANALOG_KEY",), 6, 6),
+        ("check_item5_analog", ("ITEM5_ANALOG_KEY",), 7, 7),
         ("check_item6_analog", ("ITEM6_ANALOG_KEY",), 10, 5),
-        ("refresh_item6", ("ITEM5_ANALOG_KEY", "ITEM6_ANALOG_KEY"), 16, 11),
+        ("refresh_item6", ("ITEM5_ANALOG_KEY", "ITEM6_ANALOG_KEY"), 17, 12),
     ],
 )
 def test_each_pass_parses_each_store_manifest_once(tree, monkeypatch, caller, keys, citations, opens):
     """Verification for each item and --regen open each store-backed
-    artifact-store manifest exactly once per pass: item 5's six citations
+    artifact-store manifest exactly once per pass: item 5's seven citations
     each name their own, item 6's ten citations share the five campaign
     manifests, and --regen runs both passes."""
     check, root = tree
@@ -1962,7 +1962,7 @@ def test_an_unreadable_rows_file_fails_the_analog_gate(tree, item, capsys):
 
 @needs_pinned_klt
 def test_grader_grades_the_committed_item5_citations_offline(tree):
-    """The committed manifest's six item-5 citations grade from the tree
+    """The committed manifest's seven item-5 citations grade from the tree
     alone, with no broker: every citation met, no row failed or uncovered,
     and no citation refused as stale -- which a file-hash pin would be."""
     check, root = tree
@@ -1981,7 +1981,7 @@ def test_grader_grades_the_committed_item5_citations_offline(tree):
     assert detail["uncovered_rows"] == []
     graded = {c["citation"]: c for c in row["citations_graded"]}
     cites = _item5_cites(root)
-    assert len(graded) == len(cites) == 6
+    assert len(graded) == len(cites) == 7
     for cite in cites:
         got = graded[cite["file"]]
         assert got["status"] == "met" and got["reason"] is None, got
@@ -2503,16 +2503,17 @@ def _item2_members(check) -> list[str]:
 
 def test_item2_digital_passes_on_the_real_tree(tree):
     """The digital partition of item 2 cites the stream attestation: the
-    routed usb_utmi_top GDS and the flow that produced it (netlist, request,
-    driver), bound by hash under one set digest the manifest pins."""
+    routed usb_utmi_top GDS and what it was built from (netlist, request),
+    bound by hash under one set digest the manifest pins. The driver's source
+    is deliberately not a member (issue #964)."""
     check, root = tree
     members = _item2_members(check)
     assert check.ITEM2_DIGITAL_STREAM in members
     assert {
         "design/netlist/usb_utmi_top.v",
         "flow/request-par-usb_utmi_top.json",
-        "flow/run_physical_utmi_top.py",
     } <= set(members)
+    assert "flow/run_physical_utmi_top.py" not in members
     assert not any("utmi_stub" in path for path in members)
     assert manifest_for(check)["evidence"]["2.digital"]["file"] == check.ITEM2_DIGITAL[1]
     assert check.check_item2_digital(manifest_for(check))
@@ -2528,7 +2529,6 @@ def test_item2_digital_passes_on_the_real_tree(tree):
         "layout/usb_utmi_top.gds",  # the stream
         "design/netlist/usb_utmi_top.v",  # what it was routed from
         "flow/request-par-usb_utmi_top.json",  # the P&R request
-        "flow/run_physical_utmi_top.py",  # the driver
     ],
 )
 def test_a_one_byte_change_to_a_bound_item2_input_fails_the_gate(tree, mutated, capsys):
@@ -2544,15 +2544,19 @@ def test_a_one_byte_change_to_a_bound_item2_input_fails_the_gate(tree, mutated, 
 
 
 def test_the_item2_attestation_carries_the_regeneration_claim(tree):
-    """The claim the grader grades: the generator command names the bound
-    driver, and its hash is the set digest both the envelope and the
+    """The claim the grader grades: the generator is the committed command,
+    naming the bound inputs it reads, and its hash is the set digest both the envelope and the
     manifest pin (the --attest 2 contract when inputs are declared)."""
     check, root = tree
     envelope = _item2_envelope(root, check)
     claim = envelope["provenance"]["regeneration"]
-    assert claim["generator"] == (
-        "PDK=sky130A python3 flow/run_physical_utmi_top.py --corners tt_025C_1v80 --no-record"
+    assert claim["generator"] == check.ITEM2_DIGITAL_GENERATOR
+    assert claim["generator"].startswith(
+        "PDK=sky130A python3 flow/run_physical_utmi_top.py --corners ss_n40C_1v60 --no-record  # "
     )
+    for member in envelope["provenance"]["input"]["paths"]:
+        if member["role"] != "stream":
+            assert member["path"]["path"] in claim["generator"]
     pin = envelope["provenance"]["input"]["content_hash"]
     assert claim["regenerated_hash"] == pin
     assert manifest_for(check)["evidence"]["2.digital"]["content_hash"] == pin
@@ -2573,7 +2577,8 @@ def test_the_item2_attestation_carries_the_regeneration_claim(tree):
     "edit",
     [
         "no_claim",  # the envelope no longer says the stream regenerates
-        "claim_names_no_bound_input",  # a generator whose bytes are not pinned
+        "claim_names_no_bound_input",  # a generator naming nothing pinned
+        "claim_other_command",  # names a bound input, but another script
         "claim_hash",  # stale_artifact: not the bytes the envelope binds
         "manifest_pin",  # the manifest pins something else
         "inventory",  # the attested inventory moved
@@ -2587,12 +2592,13 @@ def test_an_item2_attestation_that_disagrees_with_the_tree_fails(tree, capsys, e
     capsys.readouterr()
     manifest = manifest_for(check)
     envelope = _item2_envelope(root, check)
-    # Only physical records write the stream: the same directory also holds the
-    # synthesis-only and postlayout-verification records of this corner, which
-    # sort after the physical one and are not producing runs for item 2.
+    # Only physical records write the stream: the same directory also holds
+    # the synthesis-only and postlayout-verification records of the nominal
+    # corner, which sort after the physical ones and are not producing runs
+    # for item 2.
     records = sorted(
         p
-        for p in (root / check.ITEM2_RECORDS).glob(f"*-{check.ITEM2_NOMINAL_CORNER}.md")
+        for p in (root / check.ITEM2_RECORDS).glob(f"*-{check.ITEM2_LAYOUT_OF_RECORD_CORNER}.md")
         if check._record_meta(p).get("record_kind") == check.ITEM2_RECORD_KIND
     )
     if edit == "no_claim":
@@ -2600,6 +2606,11 @@ def test_an_item2_attestation_that_disagrees_with_the_tree_fails(tree, capsys, e
         _write_item2_envelope(root, check, envelope)
     elif edit == "claim_names_no_bound_input":
         envelope["provenance"]["regeneration"]["generator"] = "python3 tools/other_gen.py"
+        _write_item2_envelope(root, check, envelope)
+    elif edit == "claim_other_command":
+        envelope["provenance"]["regeneration"]["generator"] = (
+            "python3 tools/other_gen.py design/netlist/usb_utmi_top.v"
+        )
         _write_item2_envelope(root, check, envelope)
     elif edit == "claim_hash":
         envelope["provenance"]["regeneration"]["regenerated_hash"] = "sha256:" + "0" * 64
@@ -2614,7 +2625,7 @@ def test_an_item2_attestation_that_disagrees_with_the_tree_fails(tree, capsys, e
         for artifact in meta["provenance"]["artifacts"]:
             if artifact["path"] == check.ITEM2_DIGITAL_STREAM:
                 artifact["content_hash"] = "sha256:" + "0" * 64
-        later = records[-1].with_name(f"29990101-000000-0000000-{check.ITEM2_NOMINAL_CORNER}.md")
+        later = records[-1].with_name(f"29990101-000000-0000000-{check.ITEM2_LAYOUT_OF_RECORD_CORNER}.md")
         later.write_text(
             "<!-- record-meta\n"
             + json.dumps(meta, indent=2)
@@ -2627,9 +2638,11 @@ def test_an_item2_attestation_that_disagrees_with_the_tree_fails(tree, capsys, e
     err = capsys.readouterr().err
     assert check.ITEM2_DIGITAL[1] in err
     if edit == "newer_record":
-        assert "is not the stream 29990101-000000-0000000-tt_025C_1v80 wrote" in err
+        assert "is not the stream 29990101-000000-0000000-ss_n40C_1v60 wrote" in err
     elif edit == "claim_names_no_bound_input":
         assert "names no bound input" in err
+    elif edit == "claim_other_command":
+        assert "is not the committed command" in err
     elif edit == "claim_hash":
         assert "not what the re-run produced" in err
     elif edit == "no_claim":
@@ -2639,16 +2652,17 @@ def test_an_item2_attestation_that_disagrees_with_the_tree_fails(tree, capsys, e
 def test_item2_digital_ignores_synthesis_only_records_for_the_stream_binding(tree):
     """Only a physical record writes layout/usb_utmi_top.gds: a later
     synthesis-only record of the nominal corner is not a newer producing run,
-    so the stream stays bound to the latest physical record."""
+    so the stream stays bound to the latest physical record of the
+    layout-of-record corner."""
     check, root = tree
     records = sorted(
-        (root / check.ITEM2_RECORDS).glob(f"*-{check.ITEM2_NOMINAL_CORNER}.md")
+        (root / check.ITEM2_RECORDS).glob(f"*-{check.ITEM7_NOMINAL_CORNER}.md")
     )
     synthesis = next(
         p for p in records
         if check._record_meta(p).get("record_kind") == "synthesis-only"
     )
-    later = synthesis.with_name(f"29990101-000000-0000000-{check.ITEM2_NOMINAL_CORNER}.md")
+    later = synthesis.with_name(f"29990101-000000-0000000-{check.ITEM7_NOMINAL_CORNER}.md")
     later.write_text(synthesis.read_text())
     assert check.check_item2_digital(manifest_for(check))
 
@@ -2664,7 +2678,7 @@ def test_grader_grades_the_item2_digital_attestation_met(tree):
     assert rows["digital"]["status"] == "met", rows["digital"]
     binding = rows["digital"]["citation"]["artifact_binding"]
     assert binding["input_verified"] is True
-    assert len(binding["members"]) == 4
+    assert len(binding["members"]) == 3
     assert all(m["status"] == "verified" for m in binding["members"])
     assert binding["regeneration"]["executed_by_klt"] is False
     assert binding["regeneration"]["regenerated_hash"] == binding["content_hash"]
@@ -2864,8 +2878,8 @@ def _pinned_klt_on_path(check, monkeypatch, tmp_path_factory) -> None:
     _klt_stub(
         bindir,
         {
-            "package_version": check.GRADER_PACKAGE_VERSION,
-            "git_tag": check.GRADER_GIT_TAG,
+            "package_version": check.pinned_grader()[0],
+            "git_tag": check.pinned_grader()[1],
             "is_release": True,
         },
         bindir / "commands.log",
@@ -2899,7 +2913,7 @@ def test_a_rejected_grader_stops_the_gate_before_any_regen_or_grading(
     _klt_stub(
         bindir,
         {
-            "package_version": check.GRADER_PACKAGE_VERSION,
+            "package_version": check.pinned_grader()[0],
             "git_tag": None,
             "is_release": False,
         },
@@ -2944,14 +2958,14 @@ def _klt_identity(check, build: str) -> dict:
     comparison lets through and the gate rejects on build identity."""
     if build == "pinned-wheel":
         return {
-            "package_version": check.GRADER_PACKAGE_VERSION,
-            "git_tag": check.GRADER_GIT_TAG,
+            "package_version": check.pinned_grader()[0],
+            "git_tag": check.pinned_grader()[1],
             "is_release": True,
         }
     if build == "newer-dev-build":
         return {"package_version": "0.10.6.dev4+g9919349350d2", "git_tag": None, "is_release": False}
     assert build == "same-version-snapshot"
-    return {"package_version": check.GRADER_PACKAGE_VERSION, "git_tag": None, "is_release": False}
+    return {"package_version": check.pinned_grader()[0], "git_tag": None, "is_release": False}
 
 
 def _klt_with_identity(monkeypatch, tmp_path_factory, identity: dict) -> None:
@@ -3004,8 +3018,46 @@ def test_the_klt_marker_skips_exactly_the_builds_the_gate_rejects(
         return
     assert reason == " ".join(err.removeprefix("FAIL ").split())
     assert identity["package_version"] in reason
-    assert check.GRADER_PACKAGE_VERSION in reason
-    assert check.GRADER_GIT_TAG in reason
+    assert check.pinned_grader()[0] in reason
+    assert check.pinned_grader()[1] in reason
+
+
+def test_the_gate_holds_the_grader_to_the_tag_the_pin_file_records(
+    tree, monkeypatch, tmp_path_factory, capsys
+):
+    """The expected identity comes from signoff/toolchain.json alone: the
+    build the gate accepted is rejected once the file's release tag moves."""
+    check, root = tree
+    _klt_with_identity(monkeypatch, tmp_path_factory, _klt_identity(check, "pinned-wheel"))
+    assert check.check_toolchain_pin()
+
+    path = root / "signoff" / "toolchain.json"
+    document = json.loads(path.read_text())
+    document["klt"]["release"]["git_tag"] = "v9.9.9"
+    path.write_text(json.dumps(document))
+
+    assert not check.check_toolchain_pin()
+    assert "git_tag v9.9.9" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "klt",
+    [
+        {"package_version": "0.10.0"},
+        {"package_version": "0.10.0", "release": {"git_tag": None}},
+        {"package_version": "", "release": {"git_tag": "v0.10.0"}},
+        None,
+    ],
+    ids=["no-release", "null-tag", "empty-version", "null-klt"],
+)
+def test_an_incomplete_grading_pin_fails_the_gate(tree, capsys, klt):
+    """A pin file that does not state both the version and the tag is a
+    reported failure, never a traceback or a pin that matches anything."""
+    check, root = tree
+    (root / "signoff" / "toolchain.json").write_bytes(_pin_document(klt))
+
+    assert not check.check_toolchain_pin()
+    assert "toolchain.json: unreadable grading pin" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
@@ -3037,7 +3089,7 @@ def test_the_klt_marker_skips_rather_than_errors_on_an_unusable_klt(
     assert reason is not None and words in reason
     assert "\n" not in reason
     if answer is None:
-        assert check.GRADER_PACKAGE_VERSION in reason
+        assert check.pinned_grader()[0] in reason
     assert not check.check_toolchain_pin()
     assert reason == " ".join(capsys.readouterr().err.removeprefix("FAIL ").split())
 
@@ -3624,7 +3676,7 @@ def test_item7_digital_passes_on_the_real_tree(tree):
 
 def test_item7_digital_is_bound_to_the_physical_record_that_wrote_the_layout(tree):
     check, root = tree
-    records = check._latest_nominal_records(root)
+    records = check._latest_digital_records(root)
     latest, meta = records[check.ITEM7_RECORD_KIND]
     physical, wrote = records[check.ITEM2_RECORD_KIND]
     assert meta["design"]["netlist"]["physical_record"] == physical
@@ -3848,7 +3900,7 @@ def test_an_item7_envelope_that_cannot_be_read_fails_on_its_diagnostic(tree, dam
     instead of raising out of the gate."""
     check, root = tree
     rel = _item7_envelope_rel(check, root)
-    _latest, meta = check._latest_nominal_records(root)[check.ITEM7_RECORD_KIND]
+    _latest, meta = check._latest_digital_records(root)[check.ITEM7_RECORD_KIND]
     path = root / rel
     if damage == "missing":
         path.unlink()
@@ -3920,12 +3972,16 @@ def test_item7_digital_rehash_is_in_the_pins_only_loop(tree):
 
 
 def _nominal_records(check, root: Path) -> set[Path]:
-    return set((root / check.ITEM2_RECORDS).glob(f"*-{check.ITEM2_NOMINAL_CORNER}.md"))
+    """Every record a gate run's scan may read: the layout-of-record corner's
+    (physical) and the nominal corner's (synthesis-only, post-layout)."""
+    return set((root / check.ITEM2_RECORDS).glob(f"*-{check.ITEM2_LAYOUT_OF_RECORD_CORNER}.md")) | set(
+        (root / check.ITEM2_RECORDS).glob(f"*-{check.ITEM7_NOMINAL_CORNER}.md")
+    )
 
 
-def _mint_record(check, root: Path, stem: str, meta: dict) -> str:
-    """Write a record under the nominal corner with `stem` as its filename stem."""
-    name = f"{stem}-{check.ITEM2_NOMINAL_CORNER}"
+def _mint_record(check, root: Path, stem: str, meta: dict, corner: str | None = None) -> str:
+    """Write a record with `stem` as its filename stem, under the corner its kind is read from."""
+    name = f"{stem}-{corner or check.ITEM2_LAYOUT_OF_RECORD_CORNER}"
     (root / check.ITEM2_RECORDS / f"{name}.md").write_text(
         "<!-- record-meta\n" + json.dumps(meta, indent=2) + "\n-->\n"
     )
@@ -3938,7 +3994,7 @@ def test_one_gate_run_reads_each_nominal_record_once(tree, monkeypatch):
     record exactly once, not once per consumer."""
     check, root = tree
     records = _nominal_records(check, root)
-    assert {check.ITEM2_RECORD_KIND, check.ITEM7_RECORD_KIND} <= set(check._latest_nominal_records(root))
+    assert {check.ITEM2_RECORD_KIND, check.ITEM7_RECORD_KIND} <= set(check._latest_digital_records(root))
     opened = _track_opens(monkeypatch, records)
     assert check.run_rehash_checks(manifest_for(check))
     assert sorted(opened) == sorted(records)
@@ -3951,7 +4007,7 @@ def test_a_second_gate_run_sees_a_nominal_record_minted_since_the_first(tree, ca
     check, root = tree
     manifest = manifest_for(check)
     assert check.run_rehash_checks(manifest)
-    before = check._latest_nominal_records(root)
+    before = check._latest_digital_records(root)
     # A re-run of the physical flow minted a record whose stream is not the
     # attested one; a re-run of the post-layout flow minted one nothing cites.
     physical = before[check.ITEM2_RECORD_KIND][1]
@@ -3960,9 +4016,12 @@ def test_a_second_gate_run_sees_a_nominal_record_minted_since_the_first(tree, ca
             artifact["content_hash"] = "sha256:" + "0" * 64
     minted = {
         check.ITEM2_RECORD_KIND: _mint_record(check, root, "29990101-000000-0000000", physical),
-        check.ITEM7_RECORD_KIND: _mint_record(check, root, "29990102-000000-0000000", before[check.ITEM7_RECORD_KIND][1]),
+        check.ITEM7_RECORD_KIND: _mint_record(
+            check, root, "29990102-000000-0000000", before[check.ITEM7_RECORD_KIND][1],
+            corner=check.ITEM7_NOMINAL_CORNER,
+        ),
     }
-    after = check._latest_nominal_records(root)
+    after = check._latest_digital_records(root)
     assert {kind: stem for kind, (stem, _meta) in after.items()} == {
         kind: stem for kind, (stem, _meta) in before.items()
     } | minted
@@ -3986,7 +4045,7 @@ def test_the_digital_checks_judge_the_scan_they_are_handed(tree, monkeypatch, ca
     assert not check.check_item7_digital(manifest, records={})
     assert opened == []
     err = capsys.readouterr().err
-    missing = f"no {check.ITEM2_RECORD_KIND} record of {check.ITEM2_NOMINAL_CORNER} under {check.ITEM2_RECORDS}"
+    missing = f"no {check.ITEM2_RECORD_KIND} record of {check.ITEM2_LAYOUT_OF_RECORD_CORNER} under {check.ITEM2_RECORDS}"
     assert f"{missing} names a producing run" in err
     assert f"digital citations: {missing}" in err
     assert (
@@ -3997,7 +4056,7 @@ def test_the_digital_checks_judge_the_scan_they_are_handed(tree, monkeypatch, ca
 
 def test_a_standalone_digital_check_scans_the_root_it_is_given(tree, monkeypatch):
     """Called outside run_rehash_checks, each check scans the root it is
-    given and binds to that root's latest nominal records."""
+    given and binds to that root's latest standing records."""
     check, root = tree
     monkeypatch.setattr(check, "REPO_ROOT", root / "no-such-tree")
     manifest = manifest_for(check)
@@ -4021,27 +4080,66 @@ def test_the_scan_skips_a_latest_record_it_cannot_read_or_parse(tree, kind, dama
     is unreadable or not JSON is passed over, so its kind falls back to the
     next record and the other kind's selection is untouched."""
     check, root = tree
-    before = check._latest_nominal_records(root)
+    before = check._latest_digital_records(root)
     latest, _meta = before[kind]
     path = root / check.ITEM2_RECORDS / f"{latest}.md"
     if damage == "mode_0":
         path.chmod(0)
     else:
         path.write_text("<!-- record-meta\n{\n-->\n")
-    after = check._latest_nominal_records(root)
+    after = check._latest_digital_records(root)
     other = check.ITEM7_RECORD_KIND if kind == check.ITEM2_RECORD_KIND else check.ITEM2_RECORD_KIND
     assert after[other] == before[other]
     assert after[kind][0] < latest
+
+
+def test_the_scan_reads_the_physical_record_from_the_layout_of_record_corner(tree):
+    """Decision record 0017: two corners, two jobs. The physical record is the
+    ss_n40C_1v60 build's (the committed stream); the synthesis-only and
+    post-layout records stay at tt_025C_1v80, the synthesis and SDF delay corner."""
+    check, root = tree
+    records = check._latest_digital_records(root)
+    assert check.ITEM2_LAYOUT_OF_RECORD_CORNER == "ss_n40C_1v60"
+    assert check.ITEM7_NOMINAL_CORNER == "tt_025C_1v80"
+    for kind, corner in (
+        (check.ITEM2_RECORD_KIND, "ss_n40C_1v60"),
+        (check.ITEM7_RECORD_KIND, "tt_025C_1v80"),
+        ("synthesis-only", "tt_025C_1v80"),
+    ):
+        latest, meta = records[kind]
+        assert meta["corner"] == corner and latest.endswith(f"-{corner}"), kind
+    physical = records[check.ITEM2_RECORD_KIND][1]
+    assert physical["corner"] == check.ITEM2_LAYOUT_OF_RECORD_CORNER
+    assert check.ITEM2_DIGITAL_STREAM in {a["path"] for a in physical["provenance"]["artifacts"]}
+    # A later physical record of the nominal corner is not a producing run:
+    # that corner's build is not the layout of record.
+    nominal_physical = max(
+        p for p in (root / check.ITEM2_RECORDS).glob(f"*-{check.ITEM7_NOMINAL_CORNER}.md")
+        if check._record_meta(p).get("record_kind") == check.ITEM2_RECORD_KIND
+    )
+    later = nominal_physical.with_name(f"29990101-000000-0000000-{check.ITEM7_NOMINAL_CORNER}.md")
+    later.write_text(nominal_physical.read_text())
+    assert check._latest_digital_records(root)[check.ITEM2_RECORD_KIND][0] == (
+        records[check.ITEM2_RECORD_KIND][0]
+    )
+    # The post-layout record names the layout-of-record record as its producing run.
+    postlayout = records[check.ITEM7_RECORD_KIND][1]
+    assert postlayout["design"]["netlist"]["physical_record"] == records[check.ITEM2_RECORD_KIND][0]
+    assert postlayout["design"]["layout_of_record"] == {
+        "corner": "ss_n40C_1v60",
+        "decision_record": "spec/decision-records/0017-utmi-top-layout-of-record.md",
+        "delay_corner": "tt_025C_1v80",
+    }
 
 
 def test_the_scan_ignores_a_record_of_no_string_kind(tree):
     """A later record whose record_kind is not a string can match no
     consumer's kind: the scan neither raises on it nor selects it."""
     check, root = tree
-    before = check._latest_nominal_records(root)
+    before = check._latest_digital_records(root)
     meta = dict(before[check.ITEM2_RECORD_KIND][1], record_kind=[check.ITEM2_RECORD_KIND])
     _mint_record(check, root, "29990101-000000-0000000", meta)
-    assert check._latest_nominal_records(root) == before
+    assert check._latest_digital_records(root) == before
 
 
 # The latest physical record's artifact rows are projected once per gate
@@ -4064,15 +4162,15 @@ class _CountedRows(list):
 
 
 def _physical_record(check, root: Path) -> tuple[str, Path]:
-    """The latest physical record of the nominal corner: its stem and its file."""
-    latest, _meta = check._latest_nominal_records(root)[check.ITEM2_RECORD_KIND]
+    """The latest physical record of the layout-of-record corner: its stem and its file."""
+    latest, _meta = check._latest_digital_records(root)[check.ITEM2_RECORD_KIND]
     return latest, root / check.ITEM2_RECORDS / f"{latest}.md"
 
 
 def _edit_physical_record(check, root: Path, edit) -> str:
     """Rewrite the latest physical record with ``edit`` applied to its artifact
     rows; the record's stem."""
-    latest, meta = check._latest_nominal_records(root)[check.ITEM2_RECORD_KIND]
+    latest, meta = check._latest_digital_records(root)[check.ITEM2_RECORD_KIND]
     edit(meta["provenance"]["artifacts"])
     _write_record(root / check.ITEM2_RECORDS / f"{latest}.md", meta)
     return latest
@@ -4083,11 +4181,11 @@ def test_one_gate_run_projects_the_physical_artifacts_once(tree, monkeypatch):
     of the latest physical record's artifact rows: a passing run_rehash_checks
     traverses that list once, not once per consumer."""
     check, root = tree
-    records = check._latest_nominal_records(root)
+    records = check._latest_digital_records(root)
     meta = records[check.ITEM2_RECORD_KIND][1]
     rows = _CountedRows(meta["provenance"]["artifacts"])
     meta["provenance"]["artifacts"] = rows
-    monkeypatch.setattr(check, "_latest_nominal_records", lambda _root: records)
+    monkeypatch.setattr(check, "_latest_digital_records", lambda _root: records)
     assert check.run_rehash_checks(manifest_for(check))
     assert rows.traversals == 1
 
@@ -4169,7 +4267,7 @@ def test_a_physical_record_with_a_non_object_row_fails_every_digital_check_on_a_
     if through_the_gate:
         assert not check.run_rehash_checks(manifest)
     else:
-        records = check._latest_nominal_records(root)
+        records = check._latest_digital_records(root)
         assert not check.check_item2_digital(manifest, records=records)
         assert not check.check_digital_native(manifest, records=records)
         assert not check.check_item7_digital(manifest, records=records)
@@ -4200,7 +4298,7 @@ def test_a_physical_row_with_an_unusable_path_fails_every_digital_check_on_a_dia
     if through_the_gate:
         assert not check.run_rehash_checks(manifest)
     else:
-        records = check._latest_nominal_records(root)
+        records = check._latest_digital_records(root)
         assert not check.check_item2_digital(manifest, records=records)
         assert not check.check_digital_native(manifest, records=records)
         assert not check.check_item7_digital(manifest, records=records)
@@ -5061,8 +5159,8 @@ def test_the_gate_names_each_projected_field_the_grader_moved(
     _klt_stub(
         bindir,
         {
-            "package_version": check.GRADER_PACKAGE_VERSION,
-            "git_tag": check.GRADER_GIT_TAG,
+            "package_version": check.pinned_grader()[0],
+            "git_tag": check.pinned_grader()[1],
             "is_release": True,
         },
         bindir / "commands.log",
@@ -5175,8 +5273,7 @@ def _pin_document(klt: object = {"package_version": "0.10.0"}) -> bytes:
 def test_the_signoff_job_installs_the_grader_its_pin_records(tmp_path):
     """Against the committed pin, the install step hands pip exactly one
     requirement: `klayout-tools==` plus `klt.package_version`, the
-    requirement the workflow used to spell as a literal of its own, and the
-    version signoff/check.py pins. No step of the job spells a
+    requirement the workflow used to spell as a literal of its own. No step of the job spells a
     `klayout-tools==<version>` literal, so the pin file is the job's only
     source of the grader version and a re-pin edits the workflow not at
     all."""
@@ -5188,7 +5285,6 @@ def test_the_signoff_job_installs_the_grader_its_pin_records(tmp_path):
     assert proc.returncode == 0, proc.stderr
     pin = json.loads((REAL_ROOT / PIN_FILE).read_text())["klt"]["package_version"]
     assert calls == [["-m", "pip", "install", f"klayout-tools=={pin}"]]
-    assert pin == _load_check().GRADER_PACKAGE_VERSION
     scripts = _signoff_run_scripts()
     assert scripts[INSTALL_STEP] is not None
     assert [

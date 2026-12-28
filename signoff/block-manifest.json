@@ -4,7 +4,7 @@
   "evidence": {
     "1.digital": {
       "file": "signoff/evidence/item-1-digital-sources.json",
-      "content_hash": "sha256:d0951d0aa974e86d6cbdbc7bf2faae769e3df2b9d814d4f277514499ad909af4"
+      "content_hash": "sha256:250c80b29736c51eb80a59020792de9b81fa9f979c122e1ada376a960f64cf51"
     },
     "1.analog": {
       "file": "signoff/evidence/item-1-analog-sources.json",
@@ -16,49 +16,49 @@
     },
     "2.digital": {
       "file": "signoff/evidence/item-2-digital-layout.json",
-      "content_hash": "sha256:d9d05113cee2007023d11774fef1d51a459334943ee5f494cf1d68dbac19e4a0"
+      "content_hash": "sha256:f7e68506f60192ddf0f1cb14e4637da2054558b5e50ae5df2555d0623f6bbf88"
     },
     "3.analog": [
       {
-        "file": "flow/analog-layout-differential_driver/artifacts/20261213-052756-93becd5-differential_driver/drc-report.json",
+        "file": "flow/analog-layout-differential_driver/artifacts/20261225-211015-89ff26d-differential_driver/drc-report.json",
         "content_hash": "sha256:14f907e4759507df7f92285e3aa54e95b07c338e4be354ccda39deebf46d6a16"
       },
       {
-        "file": "flow/analog-layout-differential_receiver/artifacts/20261213-052832-93becd5-differential_receiver/drc-report.json",
+        "file": "flow/analog-layout-differential_receiver/artifacts/20261225-211046-89ff26d-differential_receiver/drc-report.json",
         "content_hash": "sha256:d5ff844d9d1957bfb9dadab95fe505174af1122c22966d36aa407a86a53cfbc8"
       },
       {
-        "file": "flow/analog-layout-dplus_pullup/artifacts/20261213-052843-93becd5-dplus_pullup/drc-report.json",
+        "file": "flow/analog-layout-dplus_pullup/artifacts/20261225-211120-89ff26d-dplus_pullup/drc-report.json",
         "content_hash": "sha256:389fb5d9de15c0230c48b2c08c1cf29e5649d583a4df389e431c8a050af0b441"
       },
       {
-        "file": "flow/analog-layout-se_receiver_dm/artifacts/20261213-052853-93becd5-se_receiver_dm/drc-report.json",
+        "file": "flow/analog-layout-se_receiver_dm/artifacts/20261225-211154-89ff26d-se_receiver_dm/drc-report.json",
         "content_hash": "sha256:67abfd416f3a19df3d671f0a3811c876df8a8a999e822931c3df92460cfc8056"
       },
       {
-        "file": "flow/analog-layout-se_receiver_dp/artifacts/20261213-052901-93becd5-se_receiver_dp/drc-report.json",
+        "file": "flow/analog-layout-se_receiver_dp/artifacts/20261225-211228-89ff26d-se_receiver_dp/drc-report.json",
         "content_hash": "sha256:cd3a3f7a6b7ff8cc582a535d65c261d18fc805cfe5535b9eb785488358f98df2"
       }
     ],
     "4.analog": [
       {
-        "file": "flow/analog-layout-differential_driver/artifacts/20261213-052756-93becd5-differential_driver/lvs-curated-report.json",
+        "file": "flow/analog-layout-differential_driver/artifacts/20261225-211015-89ff26d-differential_driver/lvs-curated-report.json",
         "content_hash": "sha256:14f907e4759507df7f92285e3aa54e95b07c338e4be354ccda39deebf46d6a16"
       },
       {
-        "file": "flow/analog-layout-differential_receiver/artifacts/20261213-052832-93becd5-differential_receiver/lvs-curated-report.json",
+        "file": "flow/analog-layout-differential_receiver/artifacts/20261225-211046-89ff26d-differential_receiver/lvs-curated-report.json",
         "content_hash": "sha256:d5ff844d9d1957bfb9dadab95fe505174af1122c22966d36aa407a86a53cfbc8"
       },
       {
-        "file": "flow/analog-layout-dplus_pullup/artifacts/20261213-052843-93becd5-dplus_pullup/lvs-curated-report.json",
+        "file": "flow/analog-layout-dplus_pullup/artifacts/20261225-211120-89ff26d-dplus_pullup/lvs-curated-report.json",
         "content_hash": "sha256:389fb5d9de15c0230c48b2c08c1cf29e5649d583a4df389e431c8a050af0b441"
       },
       {
-        "file": "flow/analog-layout-se_receiver_dm/artifacts/20261213-052853-93becd5-se_receiver_dm/lvs-curated-report.json",
+        "file": "flow/analog-layout-se_receiver_dm/artifacts/20261225-211154-89ff26d-se_receiver_dm/lvs-curated-report.json",
         "content_hash": "sha256:67abfd416f3a19df3d671f0a3811c876df8a8a999e822931c3df92460cfc8056"
       },
       {
-        "file": "flow/analog-layout-se_receiver_dp/artifacts/20261213-052901-93becd5-se_receiver_dp/lvs-curated-report.json",
+        "file": "flow/analog-layout-se_receiver_dp/artifacts/20261225-211228-89ff26d-se_receiver_dp/lvs-curated-report.json",
         "content_hash": "sha256:cd3a3f7a6b7ff8cc582a535d65c261d18fc805cfe5535b9eb785488358f98df2"
       }
     ],
@@ -113,84 +113,94 @@
         "artifact_member": "se-receiver-dm-thresholds/20261123-021301-1a917d6/report.json"
       },
       {
-        "file": "signoff/evidence/item5-corner-envelopes/dplus-pullup-tolerance-20261123-021530-1a917d6.report.json",
+        "file": "signoff/evidence/item5-corner-envelopes/dplus-pullup-tolerance-20261221-192209-55ced69.report.json",
         "content_hash": "sha256:37910a13760838517c95975d3b02dbc032c1e2b1efb05baf97ca7e500a9266c2",
         "rows": [
-          "6-14"
+          "6-14",
+          "6-16"
         ],
-        "artifact_manifest": "manifests/artifacts/dplus-pullup-tolerance-20261123-021530-1a917d6.manifest.json",
-        "artifact_member": "dplus-pullup-tolerance/20261123-021530-1a917d6/report.json"
+        "artifact_manifest": "manifests/artifacts/dplus-pullup-tolerance-20261221-192209-55ced69.manifest.json",
+        "artifact_member": "dplus-pullup-tolerance/20261221-192209-55ced69/report.json"
+      },
+      {
+        "file": "signoff/evidence/item5-corner-envelopes/receiver-edge-skew-20261224-025400-9115eb0.report.json",
+        "content_hash": "sha256:132e0a717b32dff590bbe43aac78627543f109d04afd7e17b4ef3a464c3aba06",
+        "rows": [
+          "6-17"
+        ],
+        "artifact_manifest": "manifests/artifacts/receiver-edge-skew-20261224-025400-9115eb0.manifest.json",
+        "artifact_member": "receiver-edge-skew/20261224-025400-9115eb0/report.json"
       }
     ],
     "11.analog": [
       [
         {
-          "file": "flow/analog-layout-differential_driver/artifacts/20261213-052756-93becd5-differential_driver/erc-supply-report.json",
+          "file": "flow/analog-layout-differential_driver/artifacts/20261225-211015-89ff26d-differential_driver/erc-supply-report.json",
           "content_hash": "sha256:14f907e4759507df7f92285e3aa54e95b07c338e4be354ccda39deebf46d6a16"
         },
         {
-          "file": "flow/analog-layout-differential_driver/artifacts/20261213-052756-93becd5-differential_driver/lvs-curated-report.json",
+          "file": "flow/analog-layout-differential_driver/artifacts/20261225-211015-89ff26d-differential_driver/lvs-curated-report.json",
           "content_hash": "sha256:14f907e4759507df7f92285e3aa54e95b07c338e4be354ccda39deebf46d6a16"
         }
       ],
       [
         {
-          "file": "flow/analog-layout-differential_receiver/artifacts/20261213-052832-93becd5-differential_receiver/erc-supply-report.json",
+          "file": "flow/analog-layout-differential_receiver/artifacts/20261225-211046-89ff26d-differential_receiver/erc-supply-report.json",
           "content_hash": "sha256:d5ff844d9d1957bfb9dadab95fe505174af1122c22966d36aa407a86a53cfbc8"
         },
         {
-          "file": "flow/analog-layout-differential_receiver/artifacts/20261213-052832-93becd5-differential_receiver/lvs-curated-report.json",
+          "file": "flow/analog-layout-differential_receiver/artifacts/20261225-211046-89ff26d-differential_receiver/lvs-curated-report.json",
           "content_hash": "sha256:d5ff844d9d1957bfb9dadab95fe505174af1122c22966d36aa407a86a53cfbc8"
         }
       ],
       [
         {
-          "file": "flow/analog-layout-dplus_pullup/artifacts/20261213-052843-93becd5-dplus_pullup/erc-supply-report.json",
+          "file": "flow/analog-layout-dplus_pullup/artifacts/20261225-211120-89ff26d-dplus_pullup/erc-supply-report.json",
           "content_hash": "sha256:389fb5d9de15c0230c48b2c08c1cf29e5649d583a4df389e431c8a050af0b441"
         },
         {
-          "file": "flow/analog-layout-dplus_pullup/artifacts/20261213-052843-93becd5-dplus_pullup/lvs-curated-report.json",
+          "file": "flow/analog-layout-dplus_pullup/artifacts/20261225-211120-89ff26d-dplus_pullup/lvs-curated-report.json",
           "content_hash": "sha256:389fb5d9de15c0230c48b2c08c1cf29e5649d583a4df389e431c8a050af0b441"
         }
       ],
       [
         {
-          "file": "flow/analog-layout-se_receiver_dm/artifacts/20261213-052853-93becd5-se_receiver_dm/erc-supply-report.json",
+          "file": "flow/analog-layout-se_receiver_dm/artifacts/20261225-211154-89ff26d-se_receiver_dm/erc-supply-report.json",
           "content_hash": "sha256:67abfd416f3a19df3d671f0a3811c876df8a8a999e822931c3df92460cfc8056"
         },
         {
-          "file": "flow/analog-layout-se_receiver_dm/artifacts/20261213-052853-93becd5-se_receiver_dm/lvs-curated-report.json",
+          "file": "flow/analog-layout-se_receiver_dm/artifacts/20261225-211154-89ff26d-se_receiver_dm/lvs-curated-report.json",
           "content_hash": "sha256:67abfd416f3a19df3d671f0a3811c876df8a8a999e822931c3df92460cfc8056"
         }
       ],
       [
         {
-          "file": "flow/analog-layout-se_receiver_dp/artifacts/20261213-052901-93becd5-se_receiver_dp/erc-supply-report.json",
+          "file": "flow/analog-layout-se_receiver_dp/artifacts/20261225-211228-89ff26d-se_receiver_dp/erc-supply-report.json",
           "content_hash": "sha256:cd3a3f7a6b7ff8cc582a535d65c261d18fc805cfe5535b9eb785488358f98df2"
         },
         {
-          "file": "flow/analog-layout-se_receiver_dp/artifacts/20261213-052901-93becd5-se_receiver_dp/lvs-curated-report.json",
+          "file": "flow/analog-layout-se_receiver_dp/artifacts/20261225-211228-89ff26d-se_receiver_dp/lvs-curated-report.json",
           "content_hash": "sha256:cd3a3f7a6b7ff8cc582a535d65c261d18fc805cfe5535b9eb785488358f98df2"
         }
       ]
     ],
     "8": {
       "file": "signoff/evidence/characterization-report.json",
-      "content_hash": "sha256:e848572c5578ef6ba7150d186a4c70032903b8156e49e92ab4f6942a5b4512bb"
+      "content_hash": "sha256:0825350a1da6d0f207bf2ded5995344d32dbb501c0da349f2d35ac0e1e545bed"
     },
     "9": {
       "file": "signoff/evidence/item-9-testbenches.json",
-      "content_hash": "sha256:a036c0dbd1ce3c645470cd5cd9cd1b3df061dc6476d3ec551bce7f256ca9d8a2"
+      "content_hash": "sha256:96970116f326b6083c2b8aa00fbc00719a231764fed0dd45cd05458cb2b0ec63"
     },
     "10": {
       "file": "signoff/evidence/item-10-hygiene.json",
-      "content_hash": "sha256:6a1d1829b196e9d147dd56e70a1949c2feb49ba6c7ef31ab70608cda1a839444"
+      "content_hash": "sha256:7fe86c33838101907bfa535a3033e2d9e65fd5b1abd6ba95237f0716b0dd9de0"
     },
     "6.digital": {
       "not_applicable": {
         "spec": {
           "file": "signoff/spec/digital-rows.json",
-          "content_hash": "sha256:29eae90a1eb795d625fa49db0a3f8e83a4639da7a1a2c39dcbaef59f1603c55a"
+          "content_hash": "sha256:a53fbe7d7b411f980a118b87ddc34722be332a7ac41e93a692d59970277f27a4"
         },
         "statement": {
           "file": "signoff/evidence/item-6-digital-not-applicable.json",
@@ -199,8 +209,8 @@
       }
     },
     "7.digital": {
-      "file": "flow/utmi-top/artifacts/20261221-234506-18a2c93-tt_025C_1v80/functional-verification-report.json",
-      "content_hash": "sha256:e223b70fa76380dfa7908b2aaffbf8598b70b6f04b6ddce91abf6e3f42408bf8"
+      "file": "flow/utmi-top/artifacts/20261226-175458-3aefd84-tt_025C_1v80/functional-verification-report.json",
+      "content_hash": "sha256:0ed0549f3a5a13179b5a1cbf7406ba037d534b2a2192368612085f5ab143bc0a"
     },
     "6.analog": [
       {
@@ -337,25 +347,25 @@
       }
     ],
     "3.digital": {
-      "file": "flow/utmi-top/artifacts/20261221-222119-399ab14-tt_025C_1v80/drc-report.json",
-      "content_hash": "sha256:1bc5e727bfe9456548a66c109008cfcebb991f8915ea077b69d6016a58021f69"
+      "file": "flow/utmi-top/artifacts/20261226-174539-3aefd84-ss_n40C_1v60/drc-report.json",
+      "content_hash": "sha256:29cb997b704e65a820d6f56c8fe724d33733f312a19878664ecc9b2a0cb4735d"
     },
     "4.digital": {
-      "file": "flow/utmi-top/artifacts/20261221-222119-399ab14-tt_025C_1v80/lvs-report.json",
-      "content_hash": "sha256:14f3cca7e76794ddefdf79f18056311840935ab1815ee5a242747c04cea93d0f"
+      "file": "flow/utmi-top/artifacts/20261226-174539-3aefd84-ss_n40C_1v60/lvs-report.json",
+      "content_hash": "sha256:02c8fbe55f00e3b9e9922971c28d5850c75a8aa15023530bbf93d50043ebb441"
     },
     "11.digital": [
       {
         "file": "layout/erc-supply-report-usb_utmi_top.json",
-        "content_hash": "sha256:1bc5e727bfe9456548a66c109008cfcebb991f8915ea077b69d6016a58021f69"
+        "content_hash": "sha256:29cb997b704e65a820d6f56c8fe724d33733f312a19878664ecc9b2a0cb4735d"
       },
       {
-        "file": "flow/utmi-top/artifacts/20261221-222119-399ab14-tt_025C_1v80/lvs-report.json",
-        "content_hash": "sha256:14f3cca7e76794ddefdf79f18056311840935ab1815ee5a242747c04cea93d0f"
+        "file": "flow/utmi-top/artifacts/20261226-174539-3aefd84-ss_n40C_1v60/lvs-report.json",
+        "content_hash": "sha256:02c8fbe55f00e3b9e9922971c28d5850c75a8aa15023530bbf93d50043ebb441"
       },
       {
-        "file": "flow/utmi-top/artifacts/20261221-222119-399ab14-tt_025C_1v80/place-and-route-report.json",
-        "content_hash": "sha256:845ad9d4a0708b284058160cbf3f410aafc7137a8604ee9922eb59ead486e7ac"
+        "file": "flow/utmi-top/artifacts/20261226-174539-3aefd84-ss_n40C_1v60/place-and-route-report.json",
+        "content_hash": "sha256:b0e80d5d08d397bf30378d24da483858897cbb456465b04225b59bd9b461b183"
       }
     ]
   },
@@ -398,23 +408,13 @@
         "id": "6-11"
       },
       {
-        "id": "6-12",
-        "gap": "no source block exists (DR-0003 Decision 2 proposes moving the squelch rows to HS stretch scope, pending ratification)"
-      },
-      {
-        "id": "6-13",
-        "gap": "no source block exists (DR-0003 Decision 2 proposes moving the squelch rows to HS stretch scope, pending ratification)"
+        "id": "6-17"
       },
       {
         "id": "6-14"
       },
       {
-        "id": "6-15",
-        "gap": "host-side load: DR-0003 Decision 3 proposes reading the 15 kOhm row as a host-side verification load, pending ratification"
-      },
-      {
-        "id": "6-16",
-        "gap": "digital-side element: the committed pull-up control evidence is UTMI-owned; no analog-side measurement exists in this partition"
+        "id": "6-16"
       }
     ],
     "6.analog": [

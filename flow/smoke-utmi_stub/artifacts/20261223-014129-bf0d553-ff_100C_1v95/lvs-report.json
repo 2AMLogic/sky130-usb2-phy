@@ -1,0 +1,612 @@
+{
+  "schema_version": 3,
+  "engine": "klayout",
+  "layout": {
+    "path": "flow/build/ff_100C_1v95/.klt/extract/utmi_stub.gate.spice",
+    "scope": "repo"
+  },
+  "reference": {
+    "path": "flow/build/ff_100C_1v95/.klt/place-and-route/utmi_stub.v",
+    "scope": "repo"
+  },
+  "top": "UTMI_STUB",
+  "reference_top": "UTMI_STUB",
+  "reference_conversion": {
+    "form": "gate-level-verilog",
+    "library": "sky130_fd_sc_hd",
+    "pdk": "sky130A",
+    "pdk_root": null,
+    "pin_order_files": null
+  },
+  "parameter_tolerance": null,
+  "options": {
+    "combine_devices": false,
+    "combine_devices_per_circuit": null,
+    "combine_devices_max_attempts": 5,
+    "flatten_layout": false,
+    "flatten_reference": false,
+    "netgen_setup": null,
+    "parameter_tolerance": null,
+    "compare_parameters": null,
+    "power_connectivity": {
+      "expected_nets": {
+        "VPWR": "VPWR",
+        "VGND": "VGND"
+      }
+    },
+    "anchor_top_level_pins": null,
+    "strict_top_level_pin_count": false,
+    "compare_mos_flavour": false,
+    "ignore_mos_bulk": false,
+    "supply_nets": [
+      "GND",
+      "VCC",
+      "VDD",
+      "VGND",
+      "VPWR",
+      "VSS"
+    ],
+    "finfet_bulk": null,
+    "normalize_stacks": false
+  },
+  "hints_applied": null,
+  "constant_nets_applied": null,
+  "status": "match",
+  "power_connectivity": {
+    "status": "match",
+    "reason": null,
+    "power_pins": [
+      "VGND",
+      "VPB",
+      "VPWR"
+    ],
+    "power_pins_derivation": {
+      "rule": "declared-by-every-instantiated-master",
+      "masters": [
+        "SKY130_FD_SC_HD__BUF_4",
+        "SKY130_FD_SC_HD__DFRTP_1",
+        "SKY130_FD_SC_HD__INV_1"
+      ],
+      "master_count": 3,
+      "corroborated": true,
+      "reason": null
+    },
+    "instance_count": 60,
+    "expected_nets": {
+      "VGND": "VGND",
+      "VPWR": "VPWR"
+    },
+    "unchecked_expected_pins": [],
+    "excluded_pins": [],
+    "well_pin_method": null,
+    "findings": [],
+    "finding_count": 0,
+    "substrate_pin_method": null
+  },
+  "body_verification": {
+    "status": "unchecked",
+    "reason": "no request.layout.deck was given (the pre-extracted request.layout.netlist form), so nothing establishes this layout's substrate/well-tap convention and no synthesized body net can be told apart from a real one -- this run verified nothing about the device bodies either way",
+    "device_classes": [],
+    "device_count": 0,
+    "inspected_count": 0,
+    "findings": [],
+    "finding_count": 0
+  },
+  "top_level_pin_anchoring": {
+    "enabled": true,
+    "anchored_pin_count": 20
+  },
+  "device_parameter_coverage": [],
+  "mismatches_omitted": false,
+  "mismatch_count": 3,
+  "error_count": 0,
+  "category_counts": {
+    "topology.power_only_pruned": 1,
+    "topology.reference_port_alias_joined": 1,
+    "topology.top_level_pins_anchored": 1
+  },
+  "category_error_counts": {},
+  "counts": {
+    "nets": {
+      "layout": 26,
+      "reference": 23,
+      "matched": 42
+    },
+    "devices": {
+      "layout": 0,
+      "reference": 0,
+      "matched": 0
+    },
+    "pins": {
+      "layout": 25,
+      "reference": 21,
+      "matched": 43
+    }
+  },
+  "pin_set_difference": {
+    "deck_synthesized_layout_pins": [],
+    "layout_only_pins": [
+      "CLKNET_0_CLK",
+      "CLKNET_1_0__LEAF_CLK",
+      "CLKNET_1_1__LEAF_CLK",
+      "VGND",
+      "VPWR"
+    ],
+    "layout_only_pins_count": 5,
+    "layout_only_pins_truncated": false,
+    "reference_only_pins": [],
+    "reference_only_pins_count": 0,
+    "reference_only_pins_truncated": false
+  },
+  "ignored_layers": [],
+  "warnings": [],
+  "device_classes": null,
+  "environment": {
+    "engine": "klayout",
+    "engine_version": "0.30.14",
+    "netgen_binary": null,
+    "layout_sha256": "37f44a0603142de9e9592cd6af44e33b00cd534e3e50041976e2be6be202a8af",
+    "layout_netlist_closure": [
+      {
+        "path": "flow/build/ff_100C_1v95/.klt/extract/utmi_stub.gate.spice",
+        "scope": "repo",
+        "sha256": "37f44a0603142de9e9592cd6af44e33b00cd534e3e50041976e2be6be202a8af"
+      }
+    ],
+    "reference_sha256": "54421a42cfa50da1ba9ed5ba4dfb2f72c61fa699346d1f786d10cb01d69b267a",
+    "extracted_netlist": null
+  },
+  "provenance": {
+    "klt_version": "0.10.0",
+    "klt_git_commit": "9152898a2cde84ba0ec2d95b1053ba3274053108",
+    "klt_reinstall_spec": "klayout-tools==0.10.0",
+    "klayout_version": "0.30.14",
+    "pdk": {
+      "name": "sky130A",
+      "source": "PDK_ROOT environment variable",
+      "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+      "install": {
+        "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
+        "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+        "via": "artifact-broker",
+        "synced": "2026-11-23T06:50:51Z"
+      },
+      "store_layout": "manager_family"
+    },
+    "deck": null,
+    "input": {
+      "content_hash": "sha256:37f44a0603142de9e9592cd6af44e33b00cd534e3e50041976e2be6be202a8af",
+      "role": "netlist"
+    },
+    "klayout_version_mismatch": true,
+    "pin_order_sources": [
+      {
+        "library": "sky130_fd_sc_hd",
+        "path": "$PDK_ROOT/ciel/sky130/versions/f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7/sky130A/libs.ref/sky130_fd_sc_hd/spice/sky130_fd_sc_hd.spice",
+        "cells": 437,
+        "sha256": "6dec6626decd1ee15afacafab9925b1a336ab344b7b5e1bec9d7483f2a6badc3"
+      }
+    ]
+  },
+  "mismatches": [
+    {
+      "category": "topology.power_only_pruned",
+      "severity": "warning",
+      "description": "removed layout-side circuit(s) whose every declared pin is a power/ground pin of the reference library (a pin the library declares but the gate-level-Verilog reference never carries), and every instance of them, before comparing -- 5 circuit(s): SKY130_FD_SC_HD__FILL_1, SKY130_FD_SC_HD__FILL_2, SKY130_FD_SC_HD__FILL_4, SKY130_FD_SC_HD__FILL_8, SKY130_FD_SC_HD__TAPVPWRVGND_1 (see docs/cli/lvs.md, \"topology.power_only_pruned\")",
+      "side": "layout",
+      "net": null,
+      "device": null,
+      "property": null,
+      "details": null,
+      "circuit": null,
+      "instance": null,
+      "subcircuit": null
+    },
+    {
+      "category": "topology.reference_port_alias_joined",
+      "severity": "warning",
+      "description": "reference circuit 'utmi_stub' declared port(s) TxReady via a plain 'assign <port> = ...;' alias (request.reference.form: \"gate-level-verilog\") -- joined onto the same net as 'RxValid' before comparing, matching a layout with a single physical net for these names, instead of reporting them as unmatched (see docs/cli/lvs.md, \"topology.reference_port_alias_joined\")",
+      "side": "reference",
+      "net": null,
+      "device": null,
+      "property": null,
+      "details": {
+        "canonical_net": "RxValid",
+        "aliased_ports": [
+          "TxReady"
+        ]
+      },
+      "circuit": {
+        "layout": null,
+        "reference": "utmi_stub"
+      },
+      "instance": null,
+      "subcircuit": null
+    },
+    {
+      "category": "topology.top_level_pins_anchored",
+      "severity": "warning",
+      "description": "20 top-level pin name(s) declared on both sides were anchored by name before comparing (options.anchor_top_level_pins): each one's layout net is asserted to match the reference net of the same-named pin, which the comparer's own topology-only net pairing does not otherwise require. Without it, two boundary nets with identical topology (e.g. two bits of a black-box macro's bus) are interchangeable and a swap between them compares clean -- see docs/cli/lvs.md, \"Top-level pin anchoring\"",
+      "side": "both",
+      "net": null,
+      "device": null,
+      "property": null,
+      "details": {
+        "pins": [
+          "CLK",
+          "DATAIN[0]",
+          "DATAIN[1]",
+          "DATAIN[2]",
+          "DATAIN[3]",
+          "DATAIN[4]",
+          "DATAIN[5]",
+          "DATAIN[6]",
+          "DATAIN[7]",
+          "DATAOUT[0]",
+          "DATAOUT[1]",
+          "DATAOUT[2]",
+          "DATAOUT[3]",
+          "DATAOUT[4]",
+          "DATAOUT[5]",
+          "DATAOUT[6]",
+          "DATAOUT[7]",
+          "RST_N",
+          "RXVALID",
+          "TXVALID"
+        ],
+        "pin_count": 20,
+        "pins_truncated": false,
+        "layout_only_pins": [
+          "CLKNET_0_CLK",
+          "CLKNET_1_0__LEAF_CLK",
+          "CLKNET_1_1__LEAF_CLK",
+          "VGND",
+          "VPWR"
+        ],
+        "layout_only_pin_count": 5,
+        "layout_only_pins_truncated": false
+      },
+      "circuit": null,
+      "instance": null,
+      "subcircuit": null
+    }
+  ],
+  "net_correspondence": [
+    {
+      "layout": "VGND",
+      "layout_id": 1,
+      "reference": null,
+      "reference_id": null,
+      "pin": true,
+      "heuristic": true
+    },
+    {
+      "layout": "VGND",
+      "layout_id": 9,
+      "reference": null,
+      "reference_id": null,
+      "pin": true,
+      "heuristic": true
+    },
+    {
+      "layout": "VGND",
+      "layout_id": 13,
+      "reference": null,
+      "reference_id": null,
+      "pin": true,
+      "heuristic": true
+    },
+    {
+      "layout": "VGND",
+      "layout_id": 35,
+      "reference": null,
+      "reference_id": null,
+      "pin": true,
+      "heuristic": true
+    },
+    {
+      "layout": "VPB",
+      "layout_id": 2,
+      "reference": null,
+      "reference_id": null,
+      "pin": true,
+      "heuristic": true
+    },
+    {
+      "layout": "VPB",
+      "layout_id": 10,
+      "reference": null,
+      "reference_id": null,
+      "pin": true,
+      "heuristic": true
+    },
+    {
+      "layout": "VPB",
+      "layout_id": 14,
+      "reference": null,
+      "reference_id": null,
+      "pin": true,
+      "heuristic": true
+    },
+    {
+      "layout": "VPWR",
+      "layout_id": 3,
+      "reference": null,
+      "reference_id": null,
+      "pin": true,
+      "heuristic": true
+    },
+    {
+      "layout": "VPWR",
+      "layout_id": 11,
+      "reference": null,
+      "reference_id": null,
+      "pin": true,
+      "heuristic": true
+    },
+    {
+      "layout": "VPWR",
+      "layout_id": 15,
+      "reference": null,
+      "reference_id": null,
+      "pin": true,
+      "heuristic": true
+    },
+    {
+      "layout": "VPWR",
+      "layout_id": 36,
+      "reference": null,
+      "reference_id": null,
+      "pin": true,
+      "heuristic": true
+    },
+    {
+      "layout": "Y",
+      "layout_id": 16,
+      "reference": null,
+      "reference_id": null,
+      "pin": true,
+      "heuristic": false
+    },
+    {
+      "layout": "A",
+      "layout_id": 0,
+      "reference": "A",
+      "reference_id": 0,
+      "pin": true,
+      "heuristic": false
+    },
+    {
+      "layout": "A",
+      "layout_id": 12,
+      "reference": "A",
+      "reference_id": 6,
+      "pin": true,
+      "heuristic": false
+    },
+    {
+      "layout": "CLK",
+      "layout_id": 5,
+      "reference": "CLK",
+      "reference_id": 2,
+      "pin": true,
+      "heuristic": false
+    },
+    {
+      "layout": "CLK",
+      "layout_id": 37,
+      "reference": "CLK",
+      "reference_id": 9,
+      "pin": true,
+      "heuristic": false
+    },
+    {
+      "layout": "CLKNET_0_CLK",
+      "layout_id": 38,
+      "reference": "CLKNET_0_CLK",
+      "reference_id": 29,
+      "pin": true,
+      "heuristic": false
+    },
+    {
+      "layout": "CLKNET_1_0__LEAF_CLK",
+      "layout_id": 39,
+      "reference": "CLKNET_1_0__LEAF_CLK",
+      "reference_id": 28,
+      "pin": true,
+      "heuristic": false
+    },
+    {
+      "layout": "CLKNET_1_1__LEAF_CLK",
+      "layout_id": 40,
+      "reference": "CLKNET_1_1__LEAF_CLK",
+      "reference_id": 27,
+      "pin": true,
+      "heuristic": false
+    },
+    {
+      "layout": "D",
+      "layout_id": 6,
+      "reference": "D",
+      "reference_id": 3,
+      "pin": true,
+      "heuristic": false
+    },
+    {
+      "layout": "DATAIN[0]",
+      "layout_id": 17,
+      "reference": "DATAIN[0]",
+      "reference_id": 18,
+      "pin": true,
+      "heuristic": false
+    },
+    {
+      "layout": "DATAIN[1]",
+      "layout_id": 18,
+      "reference": "DATAIN[1]",
+      "reference_id": 17,
+      "pin": true,
+      "heuristic": false
+    },
+    {
+      "layout": "DATAIN[2]",
+      "layout_id": 19,
+      "reference": "DATAIN[2]",
+      "reference_id": 16,
+      "pin": true,
+      "heuristic": false
+    },
+    {
+      "layout": "DATAIN[3]",
+      "layout_id": 20,
+      "reference": "DATAIN[3]",
+      "reference_id": 15,
+      "pin": true,
+      "heuristic": false
+    },
+    {
+      "layout": "DATAIN[4]",
+      "layout_id": 21,
+      "reference": "DATAIN[4]",
+      "reference_id": 14,
+      "pin": true,
+      "heuristic": false
+    },
+    {
+      "layout": "DATAIN[5]",
+      "layout_id": 22,
+      "reference": "DATAIN[5]",
+      "reference_id": 13,
+      "pin": true,
+      "heuristic": false
+    },
+    {
+      "layout": "DATAIN[6]",
+      "layout_id": 23,
+      "reference": "DATAIN[6]",
+      "reference_id": 12,
+      "pin": true,
+      "heuristic": false
+    },
+    {
+      "layout": "DATAIN[7]",
+      "layout_id": 24,
+      "reference": "DATAIN[7]",
+      "reference_id": 11,
+      "pin": true,
+      "heuristic": false
+    },
+    {
+      "layout": "DATAOUT[0]",
+      "layout_id": 25,
+      "reference": "DATAOUT[0]",
+      "reference_id": 26,
+      "pin": true,
+      "heuristic": false
+    },
+    {
+      "layout": "DATAOUT[1]",
+      "layout_id": 26,
+      "reference": "DATAOUT[1]",
+      "reference_id": 25,
+      "pin": true,
+      "heuristic": false
+    },
+    {
+      "layout": "DATAOUT[2]",
+      "layout_id": 27,
+      "reference": "DATAOUT[2]",
+      "reference_id": 24,
+      "pin": true,
+      "heuristic": false
+    },
+    {
+      "layout": "DATAOUT[3]",
+      "layout_id": 28,
+      "reference": "DATAOUT[3]",
+      "reference_id": 23,
+      "pin": true,
+      "heuristic": false
+    },
+    {
+      "layout": "DATAOUT[4]",
+      "layout_id": 29,
+      "reference": "DATAOUT[4]",
+      "reference_id": 22,
+      "pin": true,
+      "heuristic": false
+    },
+    {
+      "layout": "DATAOUT[5]",
+      "layout_id": 30,
+      "reference": "DATAOUT[5]",
+      "reference_id": 21,
+      "pin": true,
+      "heuristic": false
+    },
+    {
+      "layout": "DATAOUT[6]",
+      "layout_id": 31,
+      "reference": "DATAOUT[6]",
+      "reference_id": 20,
+      "pin": true,
+      "heuristic": false
+    },
+    {
+      "layout": "DATAOUT[7]",
+      "layout_id": 32,
+      "reference": "DATAOUT[7]",
+      "reference_id": 19,
+      "pin": true,
+      "heuristic": false
+    },
+    {
+      "layout": "Q",
+      "layout_id": 7,
+      "reference": "Q",
+      "reference_id": 5,
+      "pin": true,
+      "heuristic": false
+    },
+    {
+      "layout": "RESET_B",
+      "layout_id": 8,
+      "reference": "RESET_B",
+      "reference_id": 4,
+      "pin": true,
+      "heuristic": false
+    },
+    {
+      "layout": "RST_N",
+      "layout_id": 41,
+      "reference": "RST_N",
+      "reference_id": 10,
+      "pin": true,
+      "heuristic": false
+    },
+    {
+      "layout": "RXVALID",
+      "layout_id": 33,
+      "reference": "RXVALID",
+      "reference_id": 7,
+      "pin": true,
+      "heuristic": false
+    },
+    {
+      "layout": "TXVALID",
+      "layout_id": 34,
+      "reference": "TXVALID",
+      "reference_id": 8,
+      "pin": true,
+      "heuristic": false
+    },
+    {
+      "layout": "X",
+      "layout_id": 4,
+      "reference": "X",
+      "reference_id": 1,
+      "pin": true,
+      "heuristic": false
+    }
+  ]
+}

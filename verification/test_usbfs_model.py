@@ -7,9 +7,9 @@ with plain `pytest` from a cold shell:
 
 (Or `pytest verification/test_usbfs_model.py -v` from the repo root.) This
 file deliberately does not import `usbfs.transceiver` (Layer 2, cocotb-only)
--- that layer is exercised by `test_usbfs_loopback.py` through
-`klt functional-verification verification/request-usbfs-model.json`, which
-requires a simulator. See `verification/README.md`.
+-- that layer is exercised against real RTL by the cocotb suites that drive
+it (`test_usb_rx.py`, `test_usb_utmi_top.py`), which require a simulator.
+See `verification/README.md`.
 
 Known-answer vectors live in `golden/vectors.json`, each with its own
 provenance field. `RANDOM_SEED` (imported from `usbfs.scenarios`) is the

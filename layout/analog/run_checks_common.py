@@ -13,17 +13,22 @@ Six steps, every one driven through `klt` (never a raw `klayout`):
   3. `klt drc`         the PDK-native sky130A_mr.drc deck -> drc-native-report.json
   4. `klt lvs`         the PDK's sky130.lvs runset vs the leaf's reference netlist
                                                           -> lvs-report.json
-  5. `klt lvs`         curated sky130 baseline and MOS-finger/geometry comparisons
+  5. `klt lvs`         curated sky130, MOS fingers combined and geometry compared
   6. `klt erc`         supply islands + well/substrate ties -> erc-supply-report.json
 
-The reports are `klt`'s own JSON, written verbatim. The PDK tree is resolved by
+The reports are `klt`'s own JSON, written verbatim: each working report beside the leaf
+GDS, and with `--record` a frozen copy under flow/analog-layout-<block>/artifacts/<id>/
+written from the same invocation's stdout bytes, never from the working file, which an
+overlapping run can overwrite (#1043). The PDK tree is resolved by
 `flow/run_flow.py`'s `resolve_pdk_root`, which refuses a tree whose open_pdks
 revision differs from the repo's pin (sim/corners.json, #151).
 
 `--record` mints one append-only record under flow/analog-layout-<block>/ (see
-flow/README.md, "Analog layout records"). This module's path and digest are
+flow/README.md, "Analog layout records"). Its `supersedes` names the newest
+existing record, or the one `--supersedes RECORD_ID` names: a forked chain has
+several standing tips and one re-run retires only the record it names. This module's path and digest are
 deliberately NOT in a record's `provenance.inputs` (they are the same list as before
-the extraction). Exit codes: 0 mandatory checks passed and curated comparisons completed, 1 a check failed, 2 the
+the extraction). Exit codes: 0 mandatory checks passed and curated comparison completed, 1 a check failed, 2 the
 environment failed.
 """
 
@@ -34,7 +39,6 @@ import datetime
 import hashlib
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -47,7 +51,7 @@ FLOW_DIR = REPO_ROOT / "flow"
 sys.path.insert(0, str(FLOW_DIR))
 
 import run_flow  # noqa: E402  (resolve_pdk_root, git_revision, rebuild_manifest)
-from record_projections import supply_net_correspondence  # noqa: E402
+from record_projections import analog_erc_fields, supply_net_correspondence  # noqa: E402
 
 RECORD_SCHEMA = "usb2phy.flow.record/1"
 RECORD_KIND = "analog-layout"
@@ -56,7 +60,6 @@ REPORTS = {
     "drc_curated": "drc-report.json",
     "drc_native": "drc-native-report.json",
     "lvs": "lvs-report.json",
-    "lvs_baseline": "lvs-curated-baseline-report.json",
     "lvs_curated": "lvs-curated-report.json",
     "erc": "erc-supply-report.json",
 }
@@ -84,13 +87,6 @@ SKY130_ISOLATION_LAYERS = {
     "nwell": {"layer": "64/20", "role": "nwell_ring_and_well_body"},
 }
 
-BASE_TOOL_GAPS = [
-    "https://github.com/2AMLogic/klayout-tools/issues/3987",
-    "https://github.com/2AMLogic/klayout-tools/issues/3988",
-    "https://github.com/2AMLogic/klayout-tools/issues/3989",
-    "https://github.com/2AMLogic/klayout-tools/issues/2934",
-]
-
 
 @dataclass
 class LeafConfig:
@@ -104,7 +100,6 @@ class LeafConfig:
     bulk_note_tail: str             # sentence tail after "still extracted and compared"
     doc: str = ""                   # the wrapper's __doc__ (first line used for --help)
     inputs_after_common: list[str] = field(default_factory=list)  # after gen_common.py
-    extra_tool_gaps: list[str] = field(default_factory=list)  # appended to BASE_TOOL_GAPS
     derive_lvs_reference: Callable[[], str] | None = None
 
     @property
@@ -242,14 +237,25 @@ def measure_isolation_layers(gds_path: Path, top: str, erc_spec_path: Path) -> d
     }
 
 
-def klt(args: list[str], env: dict[str, str], out: Path) -> tuple[int, dict]:
+@dataclass(frozen=True)
+class KltReport:
+    """One `klt` stage's stdout: the JSON its checks read and the bytes written for it."""
+
+    report: dict
+    raw: bytes
+
+
+def klt(args: list[str], env: dict[str, str], out: Path) -> tuple[int, KltReport]:
     """Run one `klt` verb from the repo root; write its stdout verbatim to `out`."""
     log(f"    $ klt {' '.join(args)}")
-    proc = subprocess.run(["klt", *args], cwd=REPO_ROOT, env=env, capture_output=True, text=True)
+    proc = subprocess.run(["klt", *args], cwd=REPO_ROOT, env=env, capture_output=True, encoding="utf-8")
     if not proc.stdout.strip():
         raise SystemExit(f"klt {args[0]} wrote no JSON (rc={proc.returncode}): {proc.stderr[-800:]}")
-    out.write_text(proc.stdout if proc.stdout.endswith("\n") else proc.stdout + "\n", encoding="utf-8")
-    return proc.returncode, json.loads(proc.stdout)
+    raw = proc.stdout.encode("utf-8")
+    if not raw.endswith(b"\n"):
+        raw += b"\n"
+    out.write_bytes(raw)
+    return proc.returncode, KltReport(json.loads(proc.stdout), raw)
 
 
 @dataclass(frozen=True)
@@ -327,13 +333,16 @@ def run_all(
     env: dict[str, str],
     pdk_root: str,
     *,
-    native_lvs: NativeLvsRequest | None = None,
-) -> tuple[dict[str, dict], list[str]]:
-    """Run steps 1-6. Returns ({stage: report}, [failure messages])."""
-    if native_lvs is None:
-        native_lvs = load_native_lvs_request(cfg)
+    native_lvs: NativeLvsRequest,
+) -> tuple[dict[str, KltReport], list[str]]:
+    """Run steps 1-6 against the validated `native_lvs` request.
+
+    Returns ({stage: report}, [failure messages]). The request is the one
+    `load_native_lvs_request` validated, not a re-read of the file: the LVS
+    run and the record then cannot disagree about the reference.
+    """
     failures: list[str] = []
-    reports: dict[str, dict] = {}
+    reports: dict[str, KltReport] = {}
 
     log("  [1/6] generator reproduces the committed GDS")
     gen = subprocess.run([sys.executable, str(cfg.here / "gen.py"), "--check"], capture_output=True, text=True)
@@ -343,8 +352,8 @@ def run_all(
     log("  [2/6] klt drc, curated sky130 deck")
     rc, rep = klt(["drc", "--deck", "sky130", cfg.gds, "--top", cfg.block, "--format", "json"], env, cfg.here / REPORTS["drc_curated"])
     reports["drc_curated"] = rep
-    if rep.get("status") != "clean":
-        failures.append(f"curated DRC status {rep.get('status')!r} (rc={rc})")
+    if rep.report.get("status") != "clean":
+        failures.append(f"curated DRC status {rep.report.get('status')!r} (rc={rc})")
 
     log("  [3/6] klt drc, PDK-native sky130A_mr.drc")
     native_args = ["drc", cfg.gds, "--top", cfg.block, "--engine", "klayout", "--pdk", "sky130A",
@@ -354,8 +363,8 @@ def run_all(
         native_args += ["--deck-var", f"{name}={value}"]
     rc, rep = klt(native_args, env, cfg.here / REPORTS["drc_native"])
     reports["drc_native"] = rep
-    if rep.get("status") != "clean":
-        failures.append(f"native DRC status {rep.get('status')!r} (rc={rc})")
+    if rep.report.get("status") != "clean":
+        failures.append(f"native DRC status {rep.report.get('status')!r} (rc={rc})")
 
     log("  [4/6] klt lvs, PDK runset sky130.lvs")
     if cfg.derive_lvs_reference is not None:
@@ -379,29 +388,23 @@ def run_all(
     # The runset writes its extracted netlist next to the input layout, not into klt's
     # scratch directory (klayout-tools#3752 notes the same side effect). It is a by-product.
     (cfg.here / f"{cfg.block}_extracted.cir").unlink(missing_ok=True)
-    if rep.get("status") != "match":
-        failures.append(f"LVS status {rep.get('status')!r} (rc={rc})")
+    if rep.report.get("status") != "match":
+        failures.append(f"LVS status {rep.report.get('status')!r} (rc={rc})")
 
     log("  [5/6] klt lvs, curated sky130 against the design netlist")
     curated_path = cfg.here / "request-lvs-curated.json"
-    baseline = json.loads(curated_path.read_text(encoding="utf-8"))
-    baseline.pop("options")
-    # Inline requests resolve paths from the repo root, file requests from the leaf.
-    baseline["layout"]["file"] = str((cfg.here / baseline["layout"]["file"]).resolve())
-    baseline["reference"]["netlist"] = str((cfg.here / baseline["reference"]["netlist"]).resolve())
-    for stage, source in (("lvs_baseline", json.dumps(baseline)), ("lvs_curated", str(curated_path))):
-        rc, rep = klt(["lvs", source, "--format", "json"], env, cfg.here / REPORTS[stage])
-        reports[stage] = rep
-        status = rep.get("status")
-        if rep.get("engine") != "klayout" or (rc, status) not in {(0, "match"), (3, "mismatch")}:
-            failures.append(f"{stage}: no completed curated LVS comparison (status={status!r}, rc={rc})")
-        else:
-            log(f"    {stage}: {status}, devices {rep['counts']['devices']}")
+    rc, rep = klt(["lvs", str(curated_path), "--format", "json"], env, cfg.here / REPORTS["lvs_curated"])
+    reports["lvs_curated"] = rep
+    status = rep.report.get("status")
+    if rep.report.get("engine") != "klayout" or (rc, status) not in {(0, "match"), (3, "mismatch")}:
+        failures.append(f"lvs_curated: no completed curated LVS comparison (status={status!r}, rc={rc})")
+    else:
+        log(f"    lvs_curated: {status}, devices {rep.report['counts']['devices']}")
 
     log("  [6/6] klt erc, supply islands, ties and substrate isolation")
     rc, rep = klt(erc_argv(cfg), env, cfg.here / REPORTS["erc"])
     reports["erc"] = rep
-    failures.extend(erc_findings(rep, cfg.supply_nets))
+    failures.extend(erc_findings(rep.report, cfg.supply_nets))
     return reports, failures
 
 
@@ -415,17 +418,14 @@ def build_meta(
     record_id: str,
     supersedes: str | None,
     *,
-    native_lvs: NativeLvsRequest | None = None,
+    native_lvs: NativeLvsRequest,
 ) -> dict:
-    if native_lvs is None:
-        native_lvs = load_native_lvs_request(cfg)
     drc, nat, lvs, erc = (reports[k] for k in ("drc_curated", "drc_native", "lvs", "erc"))
     cov = drc["coverage"]
     lvs_runset = lvs["provenance"]["runset"]
     native_deck = Path(pdk_root) / "sky130A" / NATIVE_DECK
     erc_cov = erc["erc_coverage"]
-    erc_prov = erc["provenance"]
-    erc_deck = erc_prov.get("deck")
+    erc_fields = analog_erc_fields(erc)
     lvs_cur = reports["lvs_curated"]
     pin_path = "sim/pdk-pins.json"
     pin_bytes = (REPO_ROOT / pin_path).read_bytes()
@@ -516,13 +516,6 @@ def build_meta(
                 },
                 "declared_not_recognized_count": len(lvs["coverage"]["declared_not_recognized"]),
             },
-            "lvs_baseline": {
-                "engine": reports["lvs_baseline"]["engine"],
-                "reference": cfg.netlist,
-                "status": reports["lvs_baseline"]["status"],
-                "counts": reports["lvs_baseline"]["counts"],
-                "category_error_counts": reports["lvs_baseline"]["category_error_counts"],
-            },
             "lvs_curated": {
                 "engine": lvs_cur["engine"],
                 "reference": cfg.netlist,
@@ -537,25 +530,19 @@ def build_meta(
             },
             "erc": {
                 "status": erc["status"],
-                "erc_status": erc["erc_status"],
-                "erc_finding_count": erc["erc_finding_count"],
-                "spec_sha256": erc_prov["spec"]["content_hash"],
-                "deck": (
-                    {"name": erc_deck["name"], "content_hash": erc_deck["content_hash"]}
-                    if isinstance(erc_deck, dict)
-                    else None
-                ),
-                "supply_islands": {n["name"]: n["matched_islands"] for n in erc["nets"]},
-                "ties_checked": [c for c in erc_cov["checked"] if c.startswith("erc.missing_tie")],
-                "ties_skipped": [s for s in erc_cov["skipped"] if s["id"].startswith("erc.missing_tie")],
+                "erc_status": erc_fields["erc_status"],
+                "erc_finding_count": erc_fields["erc_finding_count"],
+                "spec_sha256": erc_fields["spec_sha256"],
+                "deck": erc_fields["deck"],
+                "supply_islands": erc_fields["supply_islands"],
+                "ties_checked": erc_fields["ties_checked"],
+                "ties_skipped": erc_fields["ties_skipped"],
                 "ties_checked_by_well_assertion": erc_cov["checked_by_well_assertion"],
-                "supply_short_checked": [c for c in erc_cov["checked"] if c.startswith("erc.supply_short")],
-                "supply_short_inapplicable": [
-                    i for i in erc_cov["inapplicable"] if str(i.get("id", "")).startswith("erc.supply_short")
-                ],
-                "checked_by_assertion": erc_cov.get("checked_by_assertion", []),
+                "supply_short_checked": erc_fields["supply_short_checked"],
+                "supply_short_inapplicable": erc_fields["supply_short_inapplicable"],
+                "checked_by_assertion": erc_fields["checked_by_assertion"],
                 "layers_in_stream_without_declaration": erc_cov.get("layers_in_stream_without_declaration", []),
-                "substrate_bodies": erc_prov.get("substrate_bodies", []),
+                "substrate_bodies": erc_fields["substrate_bodies"],
                 "isolation_layers": measure_isolation_layers(
                     REPO_ROOT / cfg.gds, cfg.block, REPO_ROOT / cfg.erc_spec
                 ),
@@ -576,7 +563,7 @@ def build_meta(
             ],
             "artifacts": [],
         },
-        "tool_gaps": BASE_TOOL_GAPS + cfg.extra_tool_gaps,
+        "tool_gaps": [],
     }
 
 
@@ -587,14 +574,7 @@ def render_record(cfg: LeafConfig, meta: dict) -> str:
     )
     cov = drc["coverage"]
     counts = lvs["counts"]
-    curated_rows = []
-    for stage in ("lvs_baseline", "lvs_curated"):
-        devices = st[stage]["counts"]["devices"]
-        curated_rows.append(
-            f"| {REPORTS[stage]} | {st[stage]['status']} | {devices['layout']} | "
-            f"{devices['reference']} | {devices['matched']} |"
-        )
-    curated_table = "\n".join(curated_rows)
+    cur_devices = lvs_cur["counts"]["devices"]
     iso = erc["isolation_layers"]
     dnw = iso["layers"]["dnwell"]
     nw = iso["layers"]["nwell"]
@@ -602,7 +582,7 @@ def render_record(cfg: LeafConfig, meta: dict) -> str:
         f"`{r['layout']}` -> `{r['reference']}` (pin={r['pin']})"
         for r in lvs_cur["supply_net_correspondence"]
     )
-    body = f"""<!-- record-meta
+    return f"""<!-- record-meta
 {json.dumps(meta, indent=2)}
 -->
 
@@ -648,11 +628,11 @@ deck vars {json.dumps(lvs['runset']['deck_vars'])}, standalone klayout {lvs['run
 - {lvs['declared_not_recognized_count']} runset device classes are declared but not present in this block (not a gap for this block).
 
 Curated sky130 LVS reads `{cfg.netlist}` directly. Layout / reference / matched
-device counts are reported by each comparison below.
+device counts are reported by the comparison below.
 
 | Curated comparison | Status | Layout | Reference | Matched |
 |---|---|---:|---:|---:|
-{curated_table}
+| {REPORTS['lvs_curated']} | {lvs_cur['status']} | {cur_devices['layout']} | {cur_devices['reference']} | {cur_devices['matched']} |
 
 - curated LVS supply-net correspondence (used by item 11): {cur_supply_corr}
 - curated LVS `power_connectivity` (separate from ERC and supply-net correspondence): `{lvs_cur['power_connectivity']['status']}` -- {lvs_cur['power_connectivity']['reason']}
@@ -673,39 +653,61 @@ device counts are reported by each comparison below.
 - `layers_in_stream_without_declaration`: {json.dumps(erc['layers_in_stream_without_declaration'])}
 - the substrate tie is graded by the region assertion `well_complement_of: [nwell]`
   (`checked_by_well_assertion`: {json.dumps(erc['ties_checked_by_well_assertion'])}), not by a drawn well layer.
+"""
 
-## Tool gaps filed while producing this record
 
-""" + "\n".join(f"- {url}" for url in meta["tool_gaps"]) + "\n"
-    return body
+def resolve_supersedes(records_dir: Path, requested: str | None = None) -> str | None:
+    """The existing record a new record names in `supersedes`: the newest, or `requested`.
+
+    A leaf whose chain has forked (issue #438) keeps several standing tips, and the
+    lint asks freshness of each, so a re-run retires only the tip its record names.
+    A requested id must be a record of this leaf: an unknown one would stand as a
+    new tip while the stale one it was meant to replace stays standing.
+    """
+    existing = sorted(p.stem for p in records_dir.glob("*.md"))
+    if requested is None:
+        return existing[-1] if existing else None
+    if requested not in existing:
+        raise ValueError(f"--supersedes {requested!r}: no such record under {records_dir}")
+    return requested
 
 
 def mint_record(
     cfg: LeafConfig,
-    reports: dict[str, dict],
+    reports: dict[str, KltReport],
     pdk_root: str,
     *,
-    native_lvs: NativeLvsRequest | None = None,
+    native_lvs: NativeLvsRequest,
+    supersedes: str | None = None,
 ) -> Path:
+    """Mint the record, freezing each report from the stdout its checks read.
+
+    The working reports are never read back here: by minting time an overlapping
+    run may have rewritten them, and a frozen artifact must be the bytes of the
+    invocation that passed (#1043).
+    """
     records_dir = FLOW_DIR / cfg.experiment / "records"
     records_dir.mkdir(parents=True, exist_ok=True)
-    existing = sorted(p.stem for p in records_dir.glob("*.md"))
+    prior = resolve_supersedes(records_dir, supersedes)
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d-%H%M%S")
     record_id = f"{stamp}-{run_flow.git_revision()[:7]}-{cfg.block}"
     meta = build_meta(
         cfg,
-        reports,
+        {stage: rep.report for stage, rep in reports.items()},
         pdk_root,
         record_id,
-        existing[-1] if existing else None,
+        prior,
         native_lvs=native_lvs,
     )
     art_dir = FLOW_DIR / cfg.experiment / "artifacts" / record_id
     art_dir.mkdir(parents=True, exist_ok=True)
-    for name in REPORTS.values():
-        shutil.copy2(cfg.here / name, art_dir / name)
+    for stage, name in REPORTS.items():
+        (art_dir / name).write_bytes(reports[stage].raw)
         meta["provenance"]["artifacts"].append(
-            {"path": (art_dir / name).relative_to(REPO_ROOT).as_posix(), "content_hash": sha256_file(art_dir / name)}
+            {
+                "path": (art_dir / name).relative_to(REPO_ROOT).as_posix(),
+                "content_hash": "sha256:" + hashlib.sha256(reports[stage].raw).hexdigest(),
+            }
         )
     record = records_dir / f"{record_id}.md"
     record.write_text(render_record(cfg, meta), encoding="utf-8")
@@ -716,7 +718,14 @@ def mint_record(
 def main(cfg: LeafConfig) -> int:
     ap = argparse.ArgumentParser(description=(cfg.doc or __doc__).splitlines()[0])
     ap.add_argument("--record", action="store_true", help="also mint the append-only record")
+    ap.add_argument(
+        "--supersedes",
+        metavar="RECORD_ID",
+        help="with --record: name this existing record in `supersedes` instead of the newest",
+    )
     args = ap.parse_args()
+    if args.supersedes is not None and not args.record:
+        ap.error("--supersedes requires --record")
 
     env = dict(os.environ, PDK="sky130A")
     try:
@@ -730,6 +739,8 @@ def main(cfg: LeafConfig) -> int:
 
     try:
         native_lvs = load_native_lvs_request(cfg)
+        if args.record:
+            resolve_supersedes(FLOW_DIR / cfg.experiment / "records", args.supersedes)
     except ValueError as exc:
         print(f"configuration: {exc}", file=sys.stderr)
         return 2
@@ -738,8 +749,10 @@ def main(cfg: LeafConfig) -> int:
     if failures:
         print("\nFAILED:\n  " + "\n  ".join(failures))
         return 1
-    log("\nmandatory checks passed. Curated LVS " + reports["lvs_curated"]["status"])
+    log("\nmandatory checks passed. Curated LVS " + reports["lvs_curated"].report["status"])
     if args.record:
-        record = mint_record(cfg, reports, pdk_root, native_lvs=native_lvs)
+        record = mint_record(
+            cfg, reports, pdk_root, native_lvs=native_lvs, supersedes=args.supersedes
+        )
         log(f"record: {record.relative_to(REPO_ROOT)}")
     return 0

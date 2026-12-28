@@ -1,28 +1,31 @@
 # `layout/` — committed physical artifacts
 
-**The `utmi_stub` files are toolchain plumbing and anchor no design claim.**
-`utmi_stub` is nine flip-flops with no combinational logic. See
-[`flow/README.md`](../flow/README.md)'s opening paragraph; nothing named
-`utmi_stub` here may be cited as evidence for a `spec/` claim.
-
 **The `usb_utmi_top` files are the real UTMI digital top**, and they anchor
 claims about that top's physical implementation — whatever its verdicts say.
 They landed with the six-corner physical records of issue #117 and are
 described under ["The real UTMI top"](#the-real-utmi-top-issue-117) below.
+Nothing named `utmi_stub` is committed here any more: [the stub's
+copies](#the-stubs-copies-1013-1022) were removed in #1022. Nothing named
+`utmi_stub` may be cited as evidence for a `spec/` claim.
 
-## What lands here
+## The real UTMI top (issue #117)
 
-`flow/run_flow.py` copies the **nominal corner**'s (`tt_025C_1v80`) physical
-artifacts into this directory, and only that corner's:
+`flow/run_physical_utmi_top.py` copies the **layout-of-record corner's**
+(`ss_n40C_1v60`) artifacts here, under the `<hdl_toplevel>.<role>` naming, and
+runs the ERC supply read against the committed GDS. The layout of record is
+the build that closes at all six committed corners ([decision record 0017](../spec/decision-records/0017-utmi-top-layout-of-record.md),
+#902); before it the nominal corner's build was the one committed.
 
 | File | What it is | Produced by |
 |---|---|---|
-| `utmi_stub.gds` | Routed GDS — the DEF merged with the standard-cell GDS views via KLayout's `pya`, in-process | `klt place-and-route` (`gds_path`) |
-| `utmi_stub.def` | Routed DEF | `klt place-and-route` (`def_path`) |
-| `utmi_stub.asbuilt.v` | As-built gate-level netlist: CTS buffers, `repair_design`/`repair_timing` resizes and antenna diodes included. **This is the LVS reference**, not the pre-CTS synthesis netlist | `klt place-and-route` (`verilog_path`) |
-| `utmi_stub.extracted.spice` | Layout-derived netlist at cell-instance granularity (every standard cell a pin-only black box). **This is the LVS layout side** | `klt extract --abstract-cells` |
-| `erc-supply-spec.json` | The **T1 item 11** (power delivery, structural) `klt erc` supply spec — every field justified inline (issue #72) | committed data (not a flow stage) |
-| `erc-supply-report.json` | Verbatim `klt erc --format json` run of that spec against the committed `utmi_stub.gds` — the item-11 supply read | `klt erc` (see "The ERC supply read" below) |
+| `usb_utmi_top.gds` | Routed GDS of the real top | `klt place-and-route` (`gds_path`) |
+| `usb_utmi_top.def` | Routed DEF | `klt place-and-route` (`def_path`) |
+| `usb_utmi_top.asbuilt.v` | As-built gate-level netlist — the LVS reference | `klt place-and-route` (`verilog_path`) |
+| `usb_utmi_top.extracted.spice` | Layout-derived netlist at cell granularity — the LVS layout side | `klt extract` (`abstract_cells`) |
+| `erc-supply-spec-usb_utmi_top.json` | The T1 item 11 supply spec for the real top, with sky130 well/substrate `ties[]` | committed data |
+| `erc-supply-report-usb_utmi_top.json` | Verbatim supply-connectivity and antenna report for that spec and the committed GDS, in the compact graded form: `gates[]` keeps only the rows that did not pass and `antenna_summary` counts every gate per verdict (issue #954) | `klt erc --format json --omit-antenna-tables` (klt ≥ 0.10.11) |
+| `usb_utmi_top.spef` | Post-route parasitics for timing, extracted from the committed GDS with one series R and one ground C per net plus vertical-overlap coupling | `klt extract` (`parasitics`, `spef`; issue #209) |
+| `usb_utmi_top.sdf` | Post-route delay file for T1 item 7 (digital): `klt sta` with both clock domains declared, `read_spef` then `write_sdf` on the SPEF above and the committed DEF | `klt sta` (`sdf: true`, issue #209) |
 
 Naming is `<hdl_toplevel>.<role>.<ext>`, with the routed DEF/GDS taking the
 bare `<hdl_toplevel>.<ext>` form. One top-level design per name — there is no
@@ -30,119 +33,63 @@ per-corner or per-run suffix here, because only one corner's artifacts are
 ever committed.
 
 The other five committed corners each get a full, independent rebuild, but
-their DEF/GDS stay in gitignored scratch under `flow/build/<corner>/`. Their
-content hashes are recorded in their evidence records, so a run is
-reproducible and auditable; the files themselves are regenerated on demand
-rather than stored six times over.
+their DEF/GDS stay in gitignored scratch under `flow/build/`. Their content
+hashes are recorded in their evidence records, so a run is reproducible and
+auditable; the files themselves are regenerated on demand rather than stored
+six times over.
 
-## The ERC supply read (T1 item 11, issue #72)
-
-The two `erc-*` files are one artifact pair, the structural power-delivery
-read the T1 checklist grew on 2026-09-17 (upstream
-[klayout-tools#2025](https://github.com/2AMLogic/klayout-tools/issues/2025)):
-the spec declares every supply (`VPWR`, `VGND` — the names the cited P&R
-response's own `power.power_net`/`.ground_net` report) as a `nets[]` entry
-with `"kind": "supply"`, and the report shows each resolving to **exactly one
-electrical island** — `erc_finding_count: 0`, with
-`erc.net_connectivity:["VPWR"]` and `["VGND"]` in its `erc_coverage.checked`
-(the tool stating the checks actually ran) and zero `erc.unconnected_net` /
-`erc.supply_short`. Per item 11, that supply-findings state is the graded
-quantity — **not** the envelope's overall `status: "clean_partial"`, whose
-`_partial` is the sky130 antenna table's met3-met5 coverage gap, a
-different item's subject.
-
-**The `erc.missing_tie` half is not computed, and the report says so
-mechanically**: `erc_coverage.inapplicable` carries
-`{"id": "erc.missing_tie:[]", "reason": "no_ties_declared"}`. Declaring
-`ties[]` on the klt release line this repo's records cite pins collapses a
-routed design into one island and reports a false `erc.supply_short`
-(upstream [klayout-tools#2169](https://github.com/2AMLogic/klayout-tools/issues/2169),
-reproduced four ways in `gf180-drone-fc`'s FRICTION F-034), so the spec
-deliberately omits it — see the spec's own `_comment` block. What stands in
-for the well-tie evidence, per the same records, is the real PDN the routed
-artifact was produced with (`stages.place_and_route.power`:
-`power.pdn: true`, `power.tapcell_master:
-"sky130_fd_sc_hd__tapvpwrvgnd_1"`, straps on met1/met4/met5 — all covered by
-the spec's stackup) and the same run's device-aware
-`stages.lvs.power_connectivity.status: "match"` on power pins VGND, VPB and
-VPWR. That is an absence-of-evidence disclosure, not a zero.
-
-**Pinned tool state.** The committed report's provenance pins itself:
-`provenance.input.content_hash` is `sha256:f234c14426e7…` — the committed
-`utmi_stub.gds`, byte for byte — and `provenance.spec.content_hash` is the
-committed spec. It was produced by klayout-tools at commit
-`e8ca621a6961879cec1af60cc932c3b3d58ddcaa` (upstream main, unreleased
-post-v0.5.0): the released `klt` v0.5.0 that this repo's flow records cite
-predates `stackup[0].active_layer` and silently ignores it (its spec
-validation accepts unknown keys), which would compute raw-poly antenna
-denominators while the spec looks like it requires `poly ∩ diff`. Re-verify
-either hash with `sha256sum`, and regenerate the report with the exact
-invocation recorded in the spec's `_comment`.
-
-## The real UTMI top (issue #117)
-
-`flow/run_physical_utmi_top.py` copies the **nominal corner's** (`tt_025C_1v80`)
-artifacts here, beside the stub's and under the same `<hdl_toplevel>.<role>`
-naming, and runs the ERC supply read against the committed GDS:
-
-| File | What it is | Produced by |
-|---|---|---|
-| `usb_utmi_top.gds` | Routed GDS of the real top (die 31 124 µm², utilization 43.3 %) | `klt place-and-route` (`gds_path`) |
-| `usb_utmi_top.def` | Routed DEF | `klt place-and-route` (`def_path`) |
-| `usb_utmi_top.asbuilt.v` | As-built gate-level netlist — the LVS reference | `klt place-and-route` (`verilog_path`) |
-| `usb_utmi_top.extracted.spice` | Layout-derived netlist at cell granularity — the LVS layout side | `klt extract --abstract-cells` |
-| `erc-supply-spec-usb_utmi_top.json` | The T1 item 11 supply spec for the real top, with sky130 well/substrate `ties[]` | committed data |
-| `erc-supply-report-usb_utmi_top.json` | Verbatim `klt erc --format json` run of that spec against the committed GDS (8.9 MB: 3 174 per-gate antenna tables) | `klt erc` |
-| `usb_utmi_top.spef` | Post-route parasitics of the committed GDS: one series R and one ground C per net plus vertical-overlap coupling, 1 005 nets. **The LVS-extraction's cell-level sibling, written for timing** | `klt extract --parasitics --spef` (issue #209) |
-| `usb_utmi_top.sdf` | Post-route delay file for T1 item 7 (digital): `klt sta` with both clock domains declared, `read_spef` then `write_sdf` on the SPEF above and the committed DEF | `klt sta` (`sdf: true`, issue #209) |
-
-The six physical-check files are hashed in the nominal record's
-`provenance.artifacts`
-(`flow/utmi-top/records/20261221-222119-399ab14-tt_025C_1v80.md`); the SPEF
-and SDF in the post-layout verification record's
-(`flow/utmi-top/records/20261221-234506-18a2c93-tt_025C_1v80.md`, issue #209);
-the other five corners' DEF/GDS stay in gitignored scratch and are provenance
-only, as for the stub.
+In the [UTMI top records](../flow/utmi-top/records/), use the newest
+`physical` record of the layout-of-record corner (`ss_n40C_1v60`) and the
+newest `synthesis-only` and `postlayout-verification` records of the nominal
+corner (`tt_025C_1v80`, the synthesis and SDF delay corner). The `physical`
+record hashes the GDS, DEF, as-built and extracted netlists, and ERC report
+in `provenance.artifacts`. It hashes the ERC spec in `provenance.inputs`.
+The `postlayout-verification` record hashes the SPEF and SDF in
+`provenance.artifacts`. Every corner's `physical` record times the one
+committed DEF: `timing.timed_def.sha256` is its digest on all six, and the
+lint fails a standing record whose gating STA read another DEF. The other
+corners' own rebuilds stay in gitignored scratch; their records describe them
+under `stages.place_and_route`, `extract`, `lvs` and `drc` as a tool-load
+exercise, not as verdicts of record, and give their paths.
 
 **Post-layout verification (T1 item 7, digital).** `flow/postlayout_verify_utmi_top.py`
 derives the SPEF and the SDF from the committed GDS, DEF and as-built netlist
 above — never from a re-run of the physical flow — and re-runs
 `verification/test_usb_utmi_top.py` on `usb_utmi_top.asbuilt.v` with the SDF
-back-annotated through `klt functional-verification`. 27 of the suite's 29
-tests pass under annotated delays; the two white-box synchronizer-depth tests
-read RTL-internal net names that synthesis renamed and raise `AttributeError`
-on any gate-level netlist, which the record measures on a full-suite run and
-discloses. The SPEF is byte-reproducible (`*DATE` is a fixed placeholder);
-the SDF carries OpenSTA's `(DATE …)` stamp and is not, so a re-run replaces
+back-annotated through `klt functional-verification`. The cited regression
+passes under annotated delays. The full-suite run also exercises the
+white-box synchronizer tests, which raise `AttributeError` because synthesis
+renamed the RTL nets they inspect. The record lists those exclusions in
+`stages.functional_verification.testcase_selection`.
+The SPEF is byte-reproducible (`*DATE` is a fixed placeholder).
+The SDF carries OpenSTA's `(DATE …)` stamp, so a re-run replaces
 it and must re-mint the record. `signoff/check.py` re-hashes the whole chain
 (GDS → SPEF → SDF → regression) and binds the three layout inputs to the
 latest physical record; editing any of them fails the signoff gate until both
 flows are re-run ([`signoff/README.md`](../signoff/README.md), item 7 digital).
 
-**Provenance.** The nominal corner ran at `399ab14` with released klt
-`0.10.0` (OpenROAD `26Q3-1510-g6cb3f2b704`, KLayout
-`0.30.14`) on open_pdks `f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7`, except
-DRC, which ran through the pinned release `klayout-tools==0.5.0` so its deck
-hash is the one `flow/drc-deck-coverage.json` enumerates.
+**Provenance.** The physical record gives the source revision in
+`git_revision` and the klt version by stage, OpenROAD, KLayout and PDK
+versions in `provenance`. DRC uses the reviewed deck pinned in
+[`flow/drc-deck-coverage.json`](../flow/drc-deck-coverage.json).
 
-**Signoff.** `usb_utmi_top.gds` is cited for T1 item 2 (digital) through
-`signoff/evidence/item-2-digital-layout.json`, a `klt signoff --attest 2`
-stream attestation that binds this stream and the flow inputs
-(`design/netlist/usb_utmi_top.v`, `flow/request-par-usb_utmi_top.json`,
-`flow/run_physical_utmi_top.py`) by hash and carries the regeneration claim:
-the driver's nominal-corner command, re-run on 2026-12-20 after the
-six-corner run that minted the record, under the same toolchain, reproduced the GDS, the DEF, the as-built netlist and the
-extracted netlist byte for byte. This layout is new with issue #859 (the
-netlist changed); the byte-identity statements of the attestation it
-supersedes described the previous layout only. Editing any of those four files fails the
-signoff gate until the stream is re-attested
-([`signoff/README.md`](../signoff/README.md), "Refresh the item 2 digital
-attestation").
+**Signoff.** The [T1 item 2 digital attestation](../signoff/evidence/item-2-digital-layout.json)
+cites `usb_utmi_top.gds`. The `klt signoff --attest 2` report binds this
+stream and the flow inputs
+(`design/netlist/usb_utmi_top.v` and `flow/request-par-usb_utmi_top.json`)
+by hash. The attestation records that
+re-running the layout-of-record corner under the same toolchain reproduced the GDS,
+DEF, as-built netlist and extracted netlist byte for byte. That claim applies
+to the layout identified by the attestation. Editing the stream or either
+input requires [refreshing the attestation](../signoff/README.md#refresh-the-item-2-digital-attestation)
+to pass the signoff gate. The driver, `flow/run_physical_utmi_top.py`, is not
+bound, so a driver edit no longer forces a re-run (#964).
 
 ### DRC — `clean`, with its coverage quoted
 
 `klt drc --deck sky130 --engine curated --top usb_utmi_top` reports
-`status: clean`, `violation_count: 0` at all six corners, against deck
+`status: clean`, `violation_count: 0` on the committed stream and on every
+corner's rebuild, against deck
 content hash `sha256:a903acb18b47d47e73460b10e9c80edd3466193ffc9da0c01c2103f7fdfcf36f`
 (klt v0.5.0). That verdict is a claim about the 47 rules the curated deck
 transcribes, nothing more. Read it with the deck's ten known gaps
@@ -171,18 +118,14 @@ disclosure.
 ### LVS — `match`, power `match`, no supply-to-signal pairing
 
 `klt lvs` (layout = the extracted cell-level netlist, reference = the as-built
-netlist in `gate-level-verilog` form) reports `status: match`, 0 errors, at
-all six corners, with five warnings-only mismatches: the power-only cells
-pruned before comparing (`topology.power_only_pruned`), three
-`reference_port_alias_joined` warnings (`Clock`, `tx_dp`, `tx_dn` are plain
-`assign` aliases in the netlist — `assign Clock = clk_utmi` is a clock
-feed-through to an output port), and `top_level_pins_anchored`. Counts:
-1 005 layout nets, 995 reference nets, 1 483 matched; 964 / 40 / 1 451 pins.
+netlist in `gate-level-verilog` form) reports `status: match` at all six
+corners. The warnings cover pruning power-only cells, joining plain
+`assign` port aliases and anchoring top-level pins by name. Each physical
+record lists the warnings and comparison counts in `stages.lvs`.
 
-`power_connectivity.status: match` over 4 202 instances on pins `VGND`,
-`VPB`, `VPWR`, 0 findings, `unchecked_expected_pins: []`. (`VPB` is admitted
-by the installed klt's "declared by every instantiated master" rule; the
-stub's spurious `Y` is gone on this build.)
+The separate power check reports `power_connectivity.status: match` on
+`VGND`, `VPB` and `VPWR`, with every expected pin checked. klt includes
+`VPB` because every instantiated master declares it.
 
 **The stub's VGND → TXREADY correspondence artifact (#66, #69) is ABSENT on
 the real top, at all six corners.** This is a measured absence, not a
@@ -197,80 +140,155 @@ an unrelated signal net.
 
 ### ERC supply read — one island each, no short, ties checked
 
-`klt erc layout/usb_utmi_top.gds layout/erc-supply-spec-usb_utmi_top.json
---top usb_utmi_top --deck sky130 --pdk sky130 --format json` on the committed
-GDS. The connectivity half is the item-11 read and it is **clean**:
+`uvx --from klayout-tools==0.10.12 klt erc layout/usb_utmi_top.gds
+layout/erc-supply-spec-usb_utmi_top.json --top usb_utmi_top --deck sky130
+--pdk sky130 --omit-antenna-tables --format json` reads the committed GDS.
+Combining `--omit-antenna-tables` and `--pdk` requires klt 0.10.11 or later.
+The connectivity half is the item-11 read and it is **clean**:
 
-- `erc_status: clean`, `erc_finding_count: 0`.
 - `VPWR` and `VGND` each resolve to **exactly one island**
-  (`matched_islands: 1`, `expected_islands: 1`).
+  as the supply spec requires.
 - **Both ties checked, none skipped**: `erc.missing_tie:["nwell_vpwr"]` (every
   merged n-well carries an n+ tap reaching VPWR on li1) and
   `erc.missing_tie:["psub_vgnd"]` (the substrate outside the n-wells carries a
-  p+ tap reaching VGND). This is the half the stub's spec could only declare
-  not-computed (`no_ties_declared`, klayout-tools#2169); the installed klt
-  evaluates each tie in its own extraction.
+  p+ tap reaching VGND). This is the half the stub's spec (removed, see
+  below) could only declare not-computed (`no_ties_declared`,
+  klayout-tools#2169); the installed klt evaluates each tie in its own
+  extraction.
 - **No supply short, including through the substrate**:
   `erc.supply_short` and `erc.supply_short.substrate` are both under
   `checked` — `--deck sky130` is what lets klt measure substrate isolation
   (the `dnwell` layer) instead of reporting `substrate_isolation_undecidable`.
   `inapplicable` and `skipped` are empty.
 
-The envelope's **overall `status` is `violations` (exit 3), and that is the
-antenna scope's verdict, a different item's subject** — quoted in the record's
-`stages.erc.antenna`, not graded here. Of 3 174 gate nets, 3 173 are
-`pass_partial` (the sky130 antenna table has no poly/met3/met4/met5 limit:
-`antenna:["levels"]`, `missing_antenna_limit`) and exactly **one `violate`**:
-gate net `D,HI,VPWR`, antenna ratio 3 496 at li1 against a limit of 75. That
-net is the VPWR supply reached through `sky130_fd_sc_hd__conb_1`, the
-constant-bind cell that ties its `HI` output to VPWR on li1 inside the cell;
-the reset synchronizers' `D` inputs are driven by it, so the ERC connectivity
-model sees their gates on the VPWR net and attributes the whole supply grid's
-conductor area (1 762 µm² of li1) to one 0.5 µm² gate. The model has no
-diffusion-diode accounting on sky130 and no supply-net exemption, so a
-supply-tied constant fails by construction; `klt place-and-route`'s own
-device-aware antenna check reported 0 violations after repair. Filed upstream
-as [klayout-tools#9453](https://github.com/2AMLogic/klayout-tools/issues/9453).
-It is recorded, not waived: the report is committed verbatim, and the record's
-antenna block must equal it.
+The envelope's **overall `status` is `clean_partial` (exit 0), and that is
+the antenna scope's verdict, a different item's subject** — quoted in the
+record's `stages.erc.antenna`, not graded here. No gate violates the ratio
+check. The gate nets are `pass_partial` where the sky130 antenna table lacks
+poly/met3/met4/met5 limits (`antenna:["levels"]`, `missing_antenna_limit`).
+The one row `gates[]` keeps is gate net `D,HI,VPWR`, the VPWR supply reached
+through `sky130_fd_sc_hd__conb_1`, the constant-bind cell that ties its `HI`
+output to VPWR on li1 inside the cell; the reset synchronizers' `D` inputs
+are driven by it, so the ERC connectivity model sees their gates on the VPWR
+net and attributes the whole supply grid's li1 conductor area to one gate.
+klt exempts a gate on a supply net from the ratio check
+(`antenna_exemption`, `reason: "supply_net"`): the row is kept with
+`unchecked` verdicts and null ratios and counted under `exempt`, and its
+levels are `inapplicable` in `coverage`. Before that exemption
+([klayout-tools#9453](https://github.com/2AMLogic/klayout-tools/issues/9453),
+closed 2026-12-08) the same net was a `violate` and the status
+`violations`: the model has no diffusion-diode accounting on sky130, so a
+supply-tied constant failed by construction. The device-aware antenna check
+in `klt place-and-route` passed after repair. It is recorded, not waived: the
+report is committed verbatim, and the record's antenna block must equal it.
 
-`provenance.input.content_hash` of the report is `sha256:1bc5e727…` — the
-committed `usb_utmi_top.gds` — and `provenance.spec.content_hash` is
-`sha256:14ee4af0…`, the committed spec; the lint checks the first against the
-record's own GDS artifact hash and the second against the spec's
-`provenance.inputs` hash.
+**The committed form is the compact one (issue #954).** With
+`--omit-antenna-tables`, `gates[]` keeps only the rows whose verdict is not
+`pass` or `pass_partial` — here the one exempt row — and `antenna_summary`
+carries what the dropped rows said: `gates`, one count per verdict (`pass`,
+`pass_partial`, `violate`, `unchecked` and `exempt`; the five add up to
+`gate_count`, 3407), and `levels[]`, one entry per stackup level with its
+pass, violate and unchecked counts, how many gates have conductor on it, and
+the worst graded ratio with its gate. Verdicts, findings, coverage and the
+exit code are those of the same run without the flag, and `klt erc --check
+<report> --rerun` replays the flag from `antenna_tables_omitted: true`. The
+full table — 9.5 MB and 280,000 lines, against 0.5 MB and 14,000 here, and
+rewritten by every layout change — is regenerated in seconds by leaving the
+flag out.
+
+The lint checks the ERC report's `provenance.input.content_hash` against the
+physical record's hash of `usb_utmi_top.gds` and its
+`provenance.spec.content_hash` against the spec's `provenance.inputs` entry
+in that record. It holds the record's `stages.erc.antenna.verdicts` to the
+report's `antenna_summary.gates` — it never re-counts `gates[]`, which keeps
+only the non-passing rows — and a report without `antenna_summary` is a
+finding of its own.
+
+**The stub's read this spec is described against is no longer committed.**
+The spec's `_comment` describes it as "the stub's
+layout/erc-supply-spec.json with two changes" and its stackup and vias as
+"identical to the stub's spec". That spec and its report,
+`layout/erc-supply-report.json`, were a `klt erc` read of `utmi_stub`
+committed for issue #72. Issue #872 removed them after `utmi_stub.gds` was
+regenerated and the unused report described a superseded layout. Both files can be
+found at `75be39a5` (`git show 75be39a5:layout/erc-supply-spec.json`). The
+`_comment` still names the removed file because the spec is a hashed input of
+the physical record. The #557 records used the spec from before the removal.
+Correcting the comment therefore requires re-running the physical flow with
+the edited spec.
+
+**Where the stackup's layer numbers come from.** The removed spec recorded
+the derivation, and its `stackup`, `vias` and `nets` blocks are the ones the
+real top's spec carries unchanged. The GDS layer numbers are sky130's own
+drawn-layer numbers, resolved from the PDK's
+`libs.tech/klayout/tech/sky130A.lyp` (volare open_pdks
+`c6d73a35f524070e85faff4a6a9eef49553ebc2b`) and cross-checked against
+klayout-tools' curated sky130 deck layer table
+(`src/klayout_tools/decks/sky130.py`), agreeing in every entry:
+
+| Layer | GDS | Layer | GDS |
+|---|---|---|---|
+| `diff.drawing` | 65/20 | `met2.drawing` | 69/20 |
+| `poly.drawing` | 66/20 | `via2.drawing` | 69/44 |
+| `licon1.drawing` | 66/44 | `met3.drawing` | 70/20 |
+| `li1.drawing` | 67/20 | `via3.drawing` | 70/44 |
+| `mcon.drawing` | 67/44 | `met4.drawing` | 71/20 |
+| `met1.drawing` | 68/20 | `via4.drawing` | 71/44 |
+| `via.drawing` | 68/44 | `met5.drawing` | 72/20 |
+
+The derivation used the stub's PDK revision. When the stub spec was removed
+(#872), a check against the real top's `sky130A.lyp` confirmed each entry.
+That check covered only the PDK layer map.
 
 ### Timing coverage, stated plainly
 
-Six-corner `klt sta` evidence is committed; none of it is a closure claim.
-Setup closes at every corner on that corner's own rebuild (WNS 1.43 ns at
-`ss_n40C_1v60`, the thinnest, to 5.0 ns at the fast corners) — but **item 5
-is not eligible**, for two measured reasons and one structural one:
+**Setup and hold pass at all six corners on the one committed layout.** The
+gating STA session clocks every register in both domains and measures hold
+with ideal clocks and no annotated parasitics. Each physical record gives
+the setup and hold slacks in `timing` and identifies the limiting hold path
+in `timing.coverage.worst_hold_path`, a reset-removal check at every corner.
 
-1. **Hold fails at `ss_n40C_1v60`**: hold WNS −0.048 ns, TNS −0.144 ns, on the
-   reset-removal path `_50_/Q → _20_/RESET_B` (`rst_utmi_n` deasserting into a
-   `clk_utmi` flop) — the same path that is thinnest at every corner (0.015 ns
-   at `ss_100C_1v60`). A failed corner is committed as failed evidence
-   (`timing.verdict: pass`, `hold_verdict: fail`, in that record's
-   `gate_findings`).
-2. **33 endpoints are unconstrained at every corner**: the 19 output ports and
-   the 14 input-first-stage flop `D` pins have no arrival or required time,
-   because the ratified spec levies no I/O timing budget and none was invented.
-   `constraint_completeness` is therefore `incomplete` everywhere.
-3. The 144 MHz / 30 MHz crossing is **not timed** — the two clocks are in
-   asynchronous groups, as decision record 0001 (Decision 3) defines them. The
-   `sta_cdc` probe times it as if the clocks were synchronous and reports what
-   that assumption is worth: WNS −1.14 to −2.80 ns and TNS −55 to −248 ns
-   across the six corners.
+Place-and-route builds separate clock trees for `clk_144` and `clk_utmi` (#557).
+The driver checks for a root per domain in `stages.place_and_route.clock_roots`.
+The output `Clock` remains a direct feed-through from `clk_utmi`. Including
+`clk_utmi` in hold repair allowed the cold slow build (`ss_n40C_1v60`) to
+repair the reset-removal path on `rst_utmi_n` with a delay cell. Only that
+build needed the repair. The ideal-clock gate measures the added data-path
+delay. The nominal post-layout SDF-writing session also passes hold with SPEF
+parasitics and ideal clocks. Propagated-clock hold remains unverified.
 
-Both clock domains *are* constrained (`unclocked_registers: 0` in the gating
-session; the 30 MHz domain alone has ≥ 30 ns of setup slack at every corner).
-Two implementation facts the records disclose rather than fix: `klt
-place-and-route` declared only `clk_144`, so the 30 MHz domain has no
-synthesized clock tree (267 registers on `clk_144`, 43 on `clk_utmi` routed as
-an ordinary net), which is the likely origin of the reset-removal margin; and
-each P&R envelope reports `max_transition` / `max_capacitance` counts (6–393
-/ 1–19) that the standalone STA session does not reproduce.
+**The layout of record is the build that closes at all six corners** (#902,
+decision record 0017). Place-and-route times each rebuild against every
+Liberty corner and reports the result in
+`stages.place_and_route.native_corner_sweep`. The cold slow build
+(`ss_n40C_1v60`) is the only one that passes setup and hold across its own
+sweep; every other build fails hold at the cold slow corner, a path the sweep
+first covered when #557 added the second clock, and the nominal build also
+failed setup there. Under the gating request, the nominal DEF that was
+committed before 0017 read setup −0.462 ns and hold −0.048 ns at
+`ss_n40C_1v60`. The committed DEF is now the `ss_n40C_1v60` build's, and the
+six standing records time it (setup WNS / hold WNS, ns):
+
+| Corner | Setup WNS | Hold WNS |
+|---|---|---|
+| `ss_n40C_1v60` | +1.435 | +0.103 |
+| `ss_100C_1v60` | +1.296 | +0.191 |
+| `tt_025C_1v80` | +4.292 | +0.153 |
+| `tt_100C_1v80` | +4.172 | +0.164 |
+| `ff_n40C_1v95` | +5.348 | +0.119 |
+| `ff_100C_1v95` | +5.189 | +0.135 |
+
+No TNS at any corner.
+
+**T1 item 5 (digital) remains ineligible.** At every corner, output ports and
+input-capture flop pins remain unconstrained in the absence of a ratified I/O
+timing budget (proposed in DR-0011). The gate reports incomplete constraints
+and excludes the asynchronous crossing defined by DR-0001. The UTMI-only
+session passes setup at every corner. The CDC probe reports negative slack
+when it treats the clocks as synchronous. Place-and-route reports transition
+and capacitance violations that standalone STA does not reproduce. For the
+session definitions and how the flow computes eligibility, see
+[Timing: two clocks, four STA sessions](../flow/README.md#timing-two-clocks-four-sta-sessions).
 
 ## Where the DRC and LVS reports land
 
@@ -278,19 +296,20 @@ each P&R envelope reports `max_transition` / `max_capacitance` counts (6–393
 evidence-record convention:
 
 ```
-flow/smoke-utmi_stub/
+flow/utmi-top/
   records/<record-id>.md                 # the human-readable verdict + provenance
   artifacts/<record-id>/drc-report.json  # `klt drc` envelope, verbatim
   artifacts/<record-id>/lvs-report.json  # `klt lvs` envelope, verbatim
   artifacts/<record-id>/extract-report.json
   artifacts/<record-id>/place-and-route-report.json
-  artifacts/<record-id>/sta-report.json
-  artifacts/<record-id>/synthesize-report.json
+  artifacts/<record-id>/sta-report.json  # the gating session; the readouts sit beside it
 ```
 
 with `<record-id>` = `<YYYYMMDD>-<HHMMSS>-<short-git-sha>-<corner-id>`. There
 is one such directory per corner per run, and DRC/LVS are run on **every**
-corner's own GDS, not only the nominal one committed here.
+corner's own rebuild, not only the layout of record committed here. Only the
+layout-of-record corner's DRC, LVS and ERC are verdicts of record; the
+signoff manifest cites that corner's record.
 
 Records are append-only: never edited, never deleted, enforced by
 `flow/check_records.py` and by CI. See
@@ -300,9 +319,12 @@ claim.
 
 ## Regenerating
 
+Use klt 0.10.0 on PATH for the standing layout and post-layout flow. The
+physical driver uses the coverage-pinned klt 0.5.0 for DRC and defaults to
+klt 0.10.12 for the compact ERC report.
+
 ```bash
-PDK=sky130A python3 flow/run_flow.py                      # the stub's four files + ERC pair
-PDK=sky130A python3 flow/run_physical_utmi_top.py          # usb_utmi_top.* + its ERC pair
+PDK=sky130A python3 flow/run_physical_utmi_top.py --erc-klt-from klayout-tools==0.10.12
 PDK=sky130A python3 flow/postlayout_verify_utmi_top.py     # usb_utmi_top.{spef,sdf} + the item-7 record
 ```
 
@@ -310,10 +332,28 @@ Everything in this directory is a build product. Editing a file here by hand
 invalidates every record whose `provenance.artifacts` cites its content hash,
 and the lint will say so.
 
+## The stub's copies (#1013, #1022)
+
+Until #1022 the stub's flow driver copied its **nominal corner's**
+(`tt_025C_1v80`) four physical artifacts here: `utmi_stub.gds`,
+`utmi_stub.def`, `utmi_stub.asbuilt.v` and `utmi_stub.extracted.spice`.
+`utmi_stub` is nine flip-flops with no combinational logic; the copies were
+toolchain plumbing that anchored no design claim and that no code read. The
+driver was retired in #1013 and the copies removed with it.
+
+The records under `flow/smoke-utmi_stub/records/` are frozen and keep citing
+the four paths and their hashes as evidence of what that run produced; the
+files remain in git history (`git show 366e3231:layout/utmi_stub.gds`). What
+is given up is a browsable routed stream of the trivial design in the working
+tree. A new one means running the six `klt` stages the
+`flow/request-*-utmi_stub.json` documents describe, by hand: the stub records
+are no longer re-minted, so the lint does not ask freshness of them
+([`flow/README.md`](../flow/README.md), "The freshness rule").
+
 ## Analog leaves
 
 The analog partition's layouts live under
 [`analog/`](analog/README.md), one directory per leaf, with their own generator,
-reports and conventions. They are separate from the `utmi_stub` smoke artifacts above and
-are real leaf layouts rather than toolchain plumbing,
-but anchor no sign-off claim until every analog leaf has one.
+reports and conventions. They are separate from the `usb_utmi_top` artifacts
+above and are real analog leaf layouts, but anchor no sign-off claim until
+every analog leaf has one.

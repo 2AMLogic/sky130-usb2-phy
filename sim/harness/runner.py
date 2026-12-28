@@ -131,8 +131,8 @@ def allocate_record_id(records_dir: Path, now: _dt.datetime) -> str:
     return rid
 
 
-def invoke_klt(request_path: Path, outdir: Path, backend: str, workdir: Path,
-               pdk_root: str | None = None) -> tuple[dict, str, int]:
+def invoke_klt(workdir: Path, backend: str, pdk_root: str | None = None) -> tuple[dict, str, int]:
+    request_path, outdir = workdir / "request.json", workdir / "klt-out"
     cmd = [KLT, "sim", str(request_path), "--format", "json", "-o", str(outdir), "--backend", backend]
     if backend == "batch":
         # wait out a fleet capacity refusal instead of failing the recorded run (2am#6872)
@@ -150,11 +150,55 @@ def invoke_klt(request_path: Path, outdir: Path, backend: str, workdir: Path,
         if not isinstance(report, dict):
             raise ValueError("not an object")
     except ValueError as exc:
+        output = proc.stderr if proc.stderr.strip() else proc.stdout
         raise RunError(
-            f"klt sim ({backend}) produced no JSON report (exit {proc.returncode}); stderr tail:\n"
-            f"{(proc.stderr or proc.stdout)[-1500:]}"
+            f"klt sim ({backend}) produced no JSON report (exit {proc.returncode}); "
+            f"{backend_failure_reason(output)}\n"
+            f"stderr tail:\n{output[-1500:]}"
         ) from exc
     return report, proc.stderr or "", proc.returncode
+
+
+#: Longest backend-failure reason a record states: the record is committed to a public repo and
+#: the renderer keeps each problem on one line.
+REASON_MAX_CHARS = 400
+
+
+def _json_error(text: str) -> dict | None:
+    """The `error` object of the first JSON object in `text` that carries one, else None.
+
+    `klt: warning:` lines may precede the object, so every `{` is tried as its start."""
+    decode = json.JSONDecoder().raw_decode
+    for i, c in enumerate(text):
+        if c == "{":
+            try:
+                obj, _ = decode(text, i)
+            except ValueError:
+                continue
+            if isinstance(obj, dict) and isinstance(obj.get("error"), dict):
+                return obj["error"]
+    return None
+
+
+def backend_failure_reason(output: str) -> str:
+    """One line naming why `klt sim` printed no report, for the record's failure bullet.
+
+    A refused request comes back as a JSON object with an `error` member -- its `message`, led by
+    its `code` where the backend names one -- after any `klt: warning:` lines. Any other output
+    (a traceback) is its non-empty lines joined on one line, keeping the end where the exception
+    is; no output says so. The stored `klt-stderr.txt` keeps the error text: this reason and the
+    last 1500 characters of the output."""
+    text = output.strip()
+    if not text:
+        return "no output on stderr or stdout"
+    err = _json_error(text)
+    if err is not None:
+        code = " ".join(str(err.get("code") or "").split())
+        message = " ".join(str(err.get("message") or "").split())
+        reason = f"{code}: {message}" if code and message else code or message
+        if reason:
+            return reason if len(reason) <= REASON_MAX_CHARS else reason[:REASON_MAX_CHARS - 3] + "..."
+    return " | ".join(" ".join(ln.split()) for ln in text.splitlines() if ln.strip())[-REASON_MAX_CHARS:]
 
 
 def compose_snapshot(deck: bytes, includes: Iterable[tuple[str, bytes]]) -> bytes:
@@ -320,7 +364,7 @@ def run(experiment: str, backend: str, record: bool, subset: dict, supersedes: s
     tb_raw = json.loads(read_text_bytes(tb_bytes))
     try:
         tb = rs.resolve_tb(tb_raw, variant)
-        matrix, matrix_bytes = mx.load_by_id_with_bytes(rs.tb_matrix_id(tb_raw, variant))
+        matrix, matrix_bytes = mx.load_by_id_with_bytes(tb.get("matrix_id", mx.LEGACY_ID))
     except (rs.VariantError, mx.MatrixError) as exc:
         raise RunError(str(exc)) from exc
     body = snapshot_body(exp_dir / "testbench", tb["netlist"], tb.get("include", []))
@@ -385,7 +429,7 @@ def run(experiment: str, backend: str, record: bool, subset: dict, supersedes: s
              "spec_limits": {"mapping": spec_map}}
 
     try:
-        report, stderr, code = invoke_klt(work / "request.json", work / "klt-out", backend, work,
+        report, stderr, code = invoke_klt(work, backend,
                                          str(Path(env["path"]).parent) if env.get("path") else None)
     except RunError as exc:
         # Backend failure: never fall back to a local grid. Preserve the attempt.

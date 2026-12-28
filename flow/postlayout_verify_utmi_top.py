@@ -8,11 +8,12 @@ with real post-route delays back-annotated from an SDF file, through
 `environment.sdf.annotated: true`; an unannotated gate-level run is the
 pre-layout zero-delay simulation item 7 excludes.
 
-Three stages, all against the COMMITTED nominal-corner layout
+Three stages, all against the COMMITTED layout of record
 (`layout/usb_utmi_top.gds` / `.def` / `.asbuilt.v`, the files the latest
-`physical` record of issue #117 wrote):
+`physical` record of issue #117 wrote): the `ss_n40C_1v60` build since
+decision record 0017, timed at `CORNER` below for the SDF:
 
-  1. parasitics_extract  `klt extract --parasitics --spef` on the routed GDS:
+  1. parasitics_extract  `klt extract` with `parasitics` and `spef` on the routed GDS:
                         real per-net R/C as SPEF. The same extraction
                         `klt place-and-route`'s `post_route_spef` runs inside
                         its own flow, re-run standalone so no physical record
@@ -85,14 +86,20 @@ from check_records import RECORD_KIND_POSTLAYOUT  # noqa: E402  (path set above 
 REPO_ROOT = run_flow.REPO_ROOT
 EXPERIMENT = "utmi-top"
 TOP = "usb_utmi_top"
+# The record's corner and the SDF delay corner: the parasitics are extracted
+# and the SDF is written at tt_025C_1v80. The layout they come from is the
+# one the layout-of-record corner's latest `physical` record wrote
+# (`physical_record_for_layout`): the ss_n40C_1v60 build, decision record
+# 0017. Before 0017 one name did both jobs.
 CORNER = "tt_025C_1v80"
+LAYOUT_OF_RECORD_CORNER = "ss_n40C_1v60"
+LAYOUT_OF_RECORD_DECISION = "spec/decision-records/0017-utmi-top-layout-of-record.md"
 CELL_LIBRARY = "sky130_fd_sc_hd"
 RECORDS_DIR = FLOW_DIR / EXPERIMENT / "records"
 ARTIFACTS_DIR = FLOW_DIR / EXPERIMENT / "artifacts"
 BUILD_ROOT = run_flow.BUILD_DIR / "utmi-top-postlayout"
 LAYOUT_DIR = REPO_ROOT / "layout"
 VERIFICATION_DIR = REPO_ROOT / "verification"
-DRIVER_PATH = Path(__file__).resolve()
 SUMMARY_SCHEMA = "usb2phy.flow.postlayout-run-summary/1"
 DEFAULT_KLT = (
     'uvx --from "klayout-tools[functional-verification]==0.10.0" --with cocotb==2.1.0 klt'
@@ -148,14 +155,15 @@ WHITEBOX_TESTS: dict[str, dict] = {
 }
 
 SUBSET_JUSTIFICATION = (
-    "Nominal corner only (tt_025C_1v80): the post-route layout this stage "
-    "verifies exists in the tree only at that corner. flow/run_physical_utmi_top.py "
-    "copies the nominal corner's DEF, GDS and as-built netlist into layout/ and "
-    "leaves the other five corners' in gitignored scratch (layout/README.md), so "
-    "the parasitics, the SDF and the annotated regression can only be derived from "
-    "the committed nominal layout. A second corner would need that corner's own "
-    "committed layout first; this record therefore establishes a post-layout "
-    "functional claim at exactly one corner and none at the other five."
+    "One delay corner (tt_025C_1v80) on the committed layout of record: "
+    "flow/run_physical_utmi_top.py copies the ss_n40C_1v60 build's DEF, GDS and "
+    "as-built netlist into layout/ and leaves every other corner's rebuild in "
+    "gitignored scratch (decision record 0017, layout/README.md). The parasitics, "
+    "the SDF and the annotated regression are derived from that one committed "
+    "stream at tt_025C_1v80, the delay corner the ruling kept. A second delay "
+    "corner would re-run these stages on the same stream at another liberty deck; "
+    "this record therefore establishes a post-layout functional claim at exactly "
+    "one corner and none at the other five."
 )
 
 NO_TIMING_CLAIM = (
@@ -233,16 +241,16 @@ CDC_DISCLOSURE_NOTE = (
     "crossing's functional behaviour IS exercised: every loopback, TX-only "
     "and RX-only test drives bytes through both domains and the Gray-coded "
     "FIFO under annotated delays. (4) One corner only: the annotated delays "
-    "are tt_025C_1v80, so no PVT extremum is simulated. (5) The 30 MHz domain "
-    "has no synthesized clock tree (`klt place-and-route` declared clk_144 "
-    "only, see the physical record); its clock net is routed as an ordinary "
-    "net and annotated as it lies."
+    "are tt_025C_1v80, so no PVT extremum is simulated. (5) Both domains "
+    "have a synthesized clock tree (`klt place-and-route` is given clk_144 "
+    "and clk_utmi, see the physical record's clock_roots); the delays "
+    "annotated on each tree are this one corner's, and the simulation checks "
+    "no skew or insertion limit on either."
 )
 
-TOOL_GAPS = [
-    "https://github.com/2AMLogic/klayout-tools/issues/1867",
-    "https://github.com/2AMLogic/klayout-tools/issues/1868",
-]
+# #959: a run that files an upstream gap lists it here; no fixed list of closed
+# issues is copied into every record.
+TOOL_GAPS: list[str] = []
 
 NO_CLAIMS = {
     "timing_closure": False,
@@ -268,33 +276,21 @@ class SuiteDrift(StageError):
 # ---------------------------------------------------------------------------
 # Pure request resolution and envelope reading (unit tested)
 # ---------------------------------------------------------------------------
-def extract_parasitics_argv(doc: dict, gds_path: str, def_path: str) -> list[str]:
-    """Translate the extract-parasitics document into `klt extract` argv.
+def resolve_extract_parasitics(template: Path, gds_path: str, def_path: str) -> dict:
+    """The parasitics extraction request: the template with the staged GDS and DEF.
 
-    Pure: the committed document names the committed GDS/DEF for provenance;
-    the driver substitutes the staged copies it hashes against them, so klt
-    runs with every input inside the work directory the openroad container
-    wrapper bind-mounts. An optional flag is emitted only when its key is
-    present and truthy, as `run_flow.extract_argv` does for the LVS extraction.
+    Pure, like `run_flow.resolve_extract`: the committed template names the
+    committed GDS/DEF for provenance; the driver substitutes the staged copies
+    it hashes against them, so klt runs with every input inside the work
+    directory the openroad container wrapper bind-mounts. `spef` stays
+    relative, as committed: klt resolves it against the directory of the
+    request document, which the driver saves in the work directory.
     """
-    args = ["extract", gds_path, "--deck", doc["deck"], "--top", doc["top"]]
-    if doc.get("abstract_cells"):
-        args += ["--abstract-cells", doc["abstract_cells"]]
-    if doc.get("def_net_names"):
-        args += ["--def-net-names"]
-    if doc.get("def_net_connections"):
-        args += ["--def-net-connections", def_path]
-    if doc.get("def_pins"):
-        args += ["--def-pins", def_path]
-    if doc.get("parasitics"):
-        args += ["--parasitics"]
-    if doc.get("spef"):
-        args += ["--spef", doc["spef"]]
-    if doc.get("report_parasitics"):
-        args += ["--report-parasitics", doc["report_parasitics"]]
-    if doc.get("no_netlist"):
-        args += ["--no-netlist"]
-    return args
+    request = run_flow.load_json(template)
+    request["file"] = gds_path
+    request["def_net_connections"] = def_path
+    request["def_pins"] = def_path
+    return request
 
 
 def resolve_sta_sdf(template: Path, corner: str, def_path: str, spef_path: str) -> dict:
@@ -641,17 +637,13 @@ def run_stages(
 
         current = "parasitics_extract"
         launched.add(current)
-        extract_doc = dict(
-            run_flow.load_json(EXTRACT_REQUEST),
-            file=run_flow.rel_to_repo(STAGED_INPUTS["gds"][1]),
-            def_net_connections=run_flow.rel_to_repo(STAGED_INPUTS["def"][1]),
-            def_pins=run_flow.rel_to_repo(STAGED_INPUTS["def"][1]),
-            report_parasitics="slim",
+        extract_request = resolve_extract_parasitics(
+            EXTRACT_REQUEST, str(staged[f"{TOP}.gds"]), str(staged[f"{TOP}.def"])
         )
-        argv = extract_parasitics_argv(extract_doc, str(staged[f"{TOP}.gds"]), str(staged[f"{TOP}.def"]))
-        requests[current] = {"argv": ["klt", *argv, "--format", "json"], "document": extract_doc}
-        results[current] = runner(argv, work, env, klt_cmd)
-        spef = (work / extract_doc["spef"]).resolve()
+        run_flow.write_json(work / REQUEST_NAMES[current], extract_request)
+        requests[current] = extract_request
+        results[current] = runner(["extract", REQUEST_NAMES[current]], work, env, klt_cmd)
+        spef = (work / extract_request["spef"]).resolve()
         if not spef.is_file():
             raise StageError(f"extraction reported success but wrote no SPEF at {spef}")
         produced["spef"] = str(spef)
@@ -740,16 +732,20 @@ def layout_hashes() -> dict[str, str]:
 
 
 def physical_record_for_layout(records_dir: Path, artifacts: dict[str, str]) -> str:
-    """The latest nominal `physical` record, checked to be the one that wrote the layout.
+    """The latest layout-of-record `physical` record, checked to be the one that wrote the layout.
 
     Binds this stage to the committed layout: each staged input's hash must be
     the hash the physical record's `provenance.artifacts` recorded, so a P&R
     re-run that replaced `layout/usb_utmi_top.*` makes this driver refuse
-    until the record names the new producing run.
+    until the record names the new producing run. That record is the
+    `ss_n40C_1v60` corner's (decision record 0017), whichever corner this
+    stage's delays are derived at.
     """
-    latest = latest_record_of_kind(records_dir, CORNER, "physical")
+    latest = latest_record_of_kind(records_dir, LAYOUT_OF_RECORD_CORNER, "physical")
     if latest is None:
-        raise StageError(f"no physical record of {CORNER} under {run_flow.rel_to_repo(records_dir)}")
+        raise StageError(
+            f"no physical record of {LAYOUT_OF_RECORD_CORNER} under {run_flow.rel_to_repo(records_dir)}"
+        )
     recorded = {
         entry.get("path"): entry.get("content_hash")
         for entry in (read_record_meta(records_dir / f"{latest}.md").get("provenance") or {}).get(
@@ -770,6 +766,13 @@ def rtl_sources() -> list[str]:
 
 
 def input_paths() -> list[Path]:
+    """The files a post-layout record hashes into `provenance.inputs`.
+
+    This driver's own source is deliberately not among them (#867, operator
+    ruling of 2026-12-22): a record names the revision that minted it in
+    `git_revision`, and the lint re-derives every verdict from the committed
+    envelopes, so hashing the minting script bought only forced re-runs.
+    """
     paths = [committed for _name, committed in STAGED_INPUTS.values()]
     paths += [
         EXTRACT_REQUEST,
@@ -777,7 +780,6 @@ def input_paths() -> list[Path]:
         FV_TEMPLATE,
         TESTBENCH,
         VERIFICATION_DIR / "monitors.py",
-        DRIVER_PATH,
         FLOW_DIR / "corners.json",
     ]
     paths += sorted((VERIFICATION_DIR / "usbfs").glob("*.py"))
@@ -830,13 +832,15 @@ def classify_extract_warnings(warnings: list) -> dict[str, int]:
             key = "layers_outside_deck"
         elif text.startswith("--spef:"):
             key = "spef_omitted_nets_unknown_to_def"
+        elif "hierarchical names containing" in text and "renamed with" in text:
+            key = "hierarchical_net_names_renamed"
         else:
             key = "other"
         counts[key] = counts.get(key, 0) + 1
     return dict(sorted(counts.items()))
 
 
-def extract_stage(envelope: dict, invocation: dict, spef_rel: str, spef_sha256: str) -> dict:
+def extract_stage(envelope: dict, request: dict, spef_rel: str, spef_sha256: str) -> dict:
     parasitics = envelope.get("parasitics") or {}
     provenance = envelope.get("provenance") or {}
     deck = provenance.get("deck") or {}
@@ -868,7 +872,7 @@ def extract_stage(envelope: dict, invocation: dict, spef_rel: str, spef_sha256: 
         "klt_version": provenance.get("klt_version"),
         "klayout_version": provenance.get("klayout_version"),
         "klayout_version_mismatch": provenance.get("klayout_version_mismatch"),
-        "invocation": {"argv": invocation.get("argv")},
+        "request": request,
         "warnings": {"count": len(warnings), "categories": categories},
         "note": (
             "Real per-net lumped RC (one series R and one ground C per net, plus "
@@ -885,7 +889,10 @@ def extract_stage(envelope: dict, invocation: dict, spef_rel: str, spef_sha256: 
             "are label and pin layers no rule of the connectivity graph references; "
             "spef_omitted_nets_unknown_to_def are SPEF blocks for nets the DEF does "
             "not name (floating cell outputs such as the CTS dummy loads), which "
-            "OpenSTA would reject and attach to no driver."
+            "OpenSTA would reject and attach to no driver; "
+            "hierarchical_net_names_renamed are nets named inside a generate block, "
+            "whose '.' ngspice reads as its own hierarchy separator, written with "
+            "'_' so that every node keeps an addressable name."
         ),
     }
 
@@ -1122,6 +1129,11 @@ def build_record_meta(
                 for key in ("gds", "def")
                 for _name, committed in [STAGED_INPUTS[key]]
             },
+            "layout_of_record": {
+                "corner": LAYOUT_OF_RECORD_CORNER,
+                "decision_record": LAYOUT_OF_RECORD_DECISION,
+                "delay_corner": CORNER,
+            },
         },
         "corner_matrix": {
             "committed": list(corners_cfg.get("committed", [])),
@@ -1263,7 +1275,7 @@ Instances with an SDF CELL: {cov.get('annotated_instances')} of {cov.get('instan
 
 ## Parasitics extraction
 
-- `klt extract --parasitics` status `{ext['status']}`, deck `{(ext['deck'] or {}).get('name')}` (`{(ext['deck'] or {}).get('content_hash')}`, parasitic corner `{(ext['deck'] or {}).get('parasitic_corner')}`), klt {ext['klt_version']}, KLayout {ext['klayout_version']} (tested-version mismatch: {ext['klayout_version_mismatch']})
+- `klt extract` with `parasitics` set: status `{ext['status']}`, deck `{(ext['deck'] or {}).get('name')}` (`{(ext['deck'] or {}).get('content_hash')}`, parasitic corner `{(ext['deck'] or {}).get('parasitic_corner')}`), klt {ext['klt_version']}, KLayout {ext['klayout_version']} (tested-version mismatch: {ext['klayout_version_mismatch']})
 - Input `{ext['input_content_hash']}`; {ext['net_count']} nets, {ext['pin_count']} pins; {ext['r_count']} resistors, {ext['c_count']} capacitors, {ext['cc_count']} coupling capacitors; integrity `{json.dumps(ext['integrity'])}`
 - Warnings: {ext['warnings']['count']} (`{json.dumps(ext['warnings']['categories'])}`)
 
@@ -1294,10 +1306,6 @@ Instances with an SDF CELL: {cov.get('annotated_instances')} of {cov.get('instan
 - klt by stage: `{json.dumps(meta['provenance']['klt_version_by_stage'])}`
 - KLayout {meta['provenance']['klayout_version']}, OpenROAD {meta['provenance']['openroad_version']}
 - PDK: {json.dumps(meta['provenance']['pdk'])}
-
-## Tool gaps this flow relies on
-
-{chr(10).join(f'- {url}' for url in meta['tool_gaps'])}
 
 ## Claims
 
@@ -1423,9 +1431,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  inputs   : {', '.join(run_flow.rel_to_repo(c) for _n, c in STAGED_INPUTS.values())}")
     print(f"  klt      : {args.klt}")
     if args.dry_run:
-        doc = run_flow.load_json(EXTRACT_REQUEST)
-        doc["report_parasitics"] = "slim"
-        print("  parasitics: klt " + " ".join(extract_parasitics_argv(doc, "<staged gds>", "<staged def>")))
+        print(f"  parasitics: klt extract <{REQUEST_NAMES['parasitics_extract']}>  (staged gds + def -> spef)")
         print("  sta_sdf  : klt sta <request-sta-sdf.json>  (both clocks; spef -> sdf)")
         print("  fv       : klt functional-verification <inline request> x2 (full suite, then selected)")
         print("  dry run -- nothing executed")

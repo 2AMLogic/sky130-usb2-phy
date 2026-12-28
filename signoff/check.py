@@ -181,7 +181,9 @@ ATTESTED = {
 # stream and each declared input, role-tagged -- by a set digest, and the
 # grader both re-hashes that set and grades the claim against the digest.
 # check_item2_digital re-hashes the set grader-free and binds the stream to
-# the latest physical record of the nominal corner, the run that wrote it.
+# the latest physical record of the layout-of-record corner, the run that
+# wrote it (decision record 0017: the ss_n40C_1v60 build; before it, the
+# nominal corner's).
 # --regen does not rewrite this envelope either: re-attest (signoff/README.md).
 ITEM2_DIGITAL_KEY = "2.digital"
 ITEM2_DIGITAL = (
@@ -189,21 +191,21 @@ ITEM2_DIGITAL = (
     "signoff/evidence/item-2-digital-layout.json",
 )
 ITEM2_DIGITAL_STREAM = "layout/usb_utmi_top.gds"
+# The one committed regeneration command. The driver's source is not a bound
+# input (issue #964); the trailing shell comment is how the claim names the
+# bound inputs that the command reads.
+ITEM2_DIGITAL_GENERATOR = (
+    "PDK=sky130A python3 flow/run_physical_utmi_top.py --corners ss_n40C_1v60 --no-record"
+    "  # reads design/netlist/usb_utmi_top.v flow/request-par-usb_utmi_top.json"
+)
 ITEM2_RECORDS = "flow/utmi-top/records"
-ITEM2_NOMINAL_CORNER = "tt_025C_1v80"
+ITEM2_LAYOUT_OF_RECORD_CORNER = "ss_n40C_1v60"
 ITEM2_RECORD_KIND = "physical"
 
 # `klt signoff --manifest` exit codes that mean "the grader ran": 0 is
 # tier T1, 3 is "ran fine, at least one item unmet". Anything else is a
 # malformed manifest / usage error.
 RAN_CLEAN = (0, 3)
-
-# The grading build identity, asserted two ways (see check 1 above). Keep in
-# sync with signoff/toolchain.json, the one place the `signoff` CI job reads
-# the grader version it installs from.
-GRADER_PACKAGE_VERSION = "0.10.0"
-GRADER_GIT_TAG = "v0.10.0"
-
 
 def fail(msg: str) -> None:
     print(f"FAIL {msg}", file=sys.stderr)
@@ -215,6 +217,30 @@ def sha256_file(path: Path) -> str:
         for chunk in iter(lambda: handle.read(1 << 20), b""):
             digest.update(chunk)
     return "sha256:" + digest.hexdigest()
+
+
+def pinned_grader() -> tuple[str, str]:
+    """The pinned grading build as (package version, release tag).
+
+    signoff/toolchain.json is the only record of it; the `signoff` CI job
+    installs from the same file. Raises OSError, ValueError, KeyError or
+    TypeError when the file does not state both.
+    """
+    klt = json.loads(TOOLCHAIN.read_text())["klt"]
+    pin = (klt["package_version"], klt["release"]["git_tag"])
+    if not all(isinstance(value, str) and value for value in pin):
+        raise ValueError(f"package_version and git_tag must be non-empty strings, got {pin!r}")
+    return pin
+
+
+def pinned_grader_version() -> str:
+    """The pinned version for the refresh hints. Where the pin is unreadable
+    the hint names the field to look at; the gate itself fails on that file
+    in ``grader_identity_problem``."""
+    try:
+        return pinned_grader()[0]
+    except (OSError, ValueError, KeyError, TypeError):
+        return "<klt.package_version in signoff/toolchain.json>"
 
 
 def grader_identity_problem() -> str | None:
@@ -230,18 +256,13 @@ def grader_identity_problem() -> str | None:
     if not TOOLCHAIN.is_file():
         return "signoff/toolchain.json is missing -- no grading-build pin recorded"
     try:
-        pinned = json.loads(TOOLCHAIN.read_text())["klt"]["package_version"]
-    except (OSError, ValueError, KeyError) as exc:
+        version, git_tag = pinned_grader()
+    except (OSError, ValueError, KeyError, TypeError) as exc:
         return f"{TOOLCHAIN.name}: unreadable grading pin ({exc})"
-    if pinned != GRADER_PACKAGE_VERSION:
-        return (
-            f"signoff/toolchain.json pins klt {pinned!r} but check.py pins "
-            f"{GRADER_PACKAGE_VERSION!r} -- these pins must move together"
-        )
     if shutil.which("klt") is None:
         return (
             "klt is not on PATH (the pinned grading build is the released "
-            f"wheel {GRADER_PACKAGE_VERSION}, git_tag {GRADER_GIT_TAG})"
+            f"wheel {version}, git_tag {git_tag})"
         )
     try:
         proc = subprocess.run(
@@ -264,7 +285,7 @@ def grader_identity_problem() -> str | None:
         identity.get("git_tag"),
         bool(identity.get("is_release")),
     )
-    want = (GRADER_PACKAGE_VERSION, GRADER_GIT_TAG, True)
+    want = (version, git_tag, True)
     if got != want:
         return (
             "the klt on PATH is not the pinned grading build.\n"
@@ -278,7 +299,7 @@ def grader_identity_problem() -> str | None:
             "is only comparable\n"
             "     when graded with the distribution it was committed from. "
             "Install the pin:\n"
-            f"       pip install klayout-tools=={GRADER_PACKAGE_VERSION}"
+            f"       pip install klayout-tools=={version}"
         )
     return None
 
@@ -289,10 +310,8 @@ def check_toolchain_pin() -> bool:
     if problem is not None:
         fail(problem)
         return False
-    print(
-        "ok   grader is the pinned released wheel "
-        f"(klt {GRADER_PACKAGE_VERSION}, {GRADER_GIT_TAG})"
-    )
+    version, git_tag = pinned_grader()
+    print(f"ok   grader is the pinned released wheel (klt {version}, {git_tag})")
     return True
 
 
@@ -620,7 +639,7 @@ def check_attested(
             ok = False
             continue
         refresh = (
-            f"     With klt {GRADER_PACKAGE_VERSION} on PATH, re-attest: klt signoff --attest 1 "
+            f"     With klt {pinned_grader_version()} on PATH, re-attest: klt signoff --attest 1 "
             f"--inventory {inventory_rel} -o {envelope_rel}"
         )
         bad = False
@@ -1065,33 +1084,34 @@ def check_item2_digital(
 
     The cited envelope is produced by `klt signoff --attest 2 --input
     layout/usb_utmi_top.gds` with the flow's inputs declared: it binds the
-    stream and every declared input (the gate-level netlist, the P&R request
-    and the driver) by hash under one set digest, and claims a regeneration.
+    stream and every declared input (the gate-level netlist and the P&R
+    request) by hash under one set digest, and claims a regeneration. The
+    driver's source is not bound: editing it owes no re-run (issue #964).
     This re-hashes every bound member against what the envelope recorded and
     requires the set digest to be what both the envelope and the manifest pin
     -- the grader-free form of what `klt signoff` re-hashes at grading time.
 
     Two bindings the grader cannot make are checked here. The claim's
-    `generator` must name a bound input, so the command the stream is said to
-    regenerate by is the committed driver whose bytes are pinned. And the
-    stream must be the one the latest physical record of the nominal corner
+    `generator` must name a bound input and be the committed command
+    (`ITEM2_DIGITAL_GENERATOR`). And the
+    stream must be the one the latest physical record of the layout-of-record corner
     wrote (`provenance.artifacts`): the flow record is the append-only
     evidence of the producing run, so a re-run that minted a new record and
     replaced layout/usb_utmi_top.gds fails here until the stream is
     re-attested from a fresh regeneration. `records` is a gate run's shared
-    `_latest_nominal_records` scan; a standalone call scans `root` itself.
+    `_latest_digital_records` scan; a standalone call scans `root` itself.
     `digests` is a gate run's shared memo of artifact digests; a standalone
     call observes its own. `wrote` is the same run's one projection of that
     scan's physical record (``_physical_artifacts``); a standalone call
     projects the record itself.
     """
     root = root or REPO_ROOT
-    records = records if records is not None else _latest_nominal_records(root)
+    records = records if records is not None else _latest_digital_records(root)
     digests = digests if digests is not None else {}
     wrote = wrote if wrote is not None else _physical_artifacts(records)
     inventory_rel, envelope_rel = ITEM2_DIGITAL
     refresh = (
-        f"     With klt {GRADER_PACKAGE_VERSION} on PATH, re-attest after re-running "
+        f"     With klt {pinned_grader_version()} on PATH, re-attest after re-running "
         f"the generator (signoff/README.md, \"Refresh the item 2 digital attestation\"):\n"
         f"       klt signoff --attest 2 --input {ITEM2_DIGITAL_STREAM} "
         f"--inventory {inventory_rel} --generator <command> "
@@ -1179,7 +1199,13 @@ def check_item2_digital(
     elif not any(rel in generator for rel in bound if rel != ITEM2_DIGITAL_STREAM):
         fail(
             f"{envelope_rel}: the regeneration claim names no bound input -- the "
-            f"generator {generator!r} is not the committed flow the stream is pinned to"
+            f"generator {generator!r} does not say what the stream is built from"
+        )
+        bad = True
+    elif generator != ITEM2_DIGITAL_GENERATOR:
+        fail(
+            f"{envelope_rel}: the regeneration claim {generator!r} is not the "
+            f"committed command {ITEM2_DIGITAL_GENERATOR!r}"
         )
         bad = True
     if claim and claim.get("regenerated_hash") != binding.get("content_hash"):
@@ -1197,7 +1223,7 @@ def check_item2_digital(
     if found is None:
         fail(
             f"{envelope_rel}: no {ITEM2_RECORD_KIND} record of "
-            f"{ITEM2_NOMINAL_CORNER} under {ITEM2_RECORDS} names a producing run"
+            f"{ITEM2_LAYOUT_OF_RECORD_CORNER} under {ITEM2_RECORDS} names a producing run"
         )
         bad = True
     else:
@@ -1221,8 +1247,8 @@ def check_item2_digital(
 
 # Digital physical citations (items 3, 4, 11; issue #118). Each cites the real
 # usb_utmi_top flow's own native envelope, from the latest `physical` record of
-# the nominal corner (DRC, LVS, ERC and the routed stream are corner-independent;
-# the record names the run that wrote them). The grader reads these envelopes'
+# the layout-of-record corner (DRC, LVS, ERC and the routed stream are
+# corner-independent; the record names the run that wrote them). The grader reads these envelopes'
 # recorded hashes but opens none of the artifacts behind them (`input_verified`
 # is null for drc/lvs), so check_digital_native re-hashes each committed input.
 DIGITAL_DIR = "flow/utmi-top/artifacts"
@@ -1276,8 +1302,8 @@ def check_digital_native(
     """The digital item 3, 4 and 11 citations still bind the committed tree.
 
     Each cited envelope must be the real top's own (never the stub's, never an
-    analog leaf's), must come from the latest `physical` record of the nominal
-    corner, must be byte-identical to the artifact that record lists, and the
+    analog leaf's), must come from the latest `physical` record of the
+    layout-of-record corner, must be byte-identical to the artifact that record lists, and the
     committed layout/netlist artifacts it was computed from must still hash as
     it recorded -- matching manifest and envelope hashes alone prove nothing
     about the artifact behind them. Items 4 and 11 must cite one LVS report;
@@ -1285,21 +1311,24 @@ def check_digital_native(
     envelope is read into one buffer: its digest is compared to the record's
     and the JSON every citation's pin is compared to is decoded off the same
     bytes. Item 5 (digital) may be cited only when the record's corner set is
-    eligible. `records` is a gate run's shared `_latest_nominal_records` scan;
+    eligible. `records` is a gate run's shared `_latest_digital_records` scan;
     a standalone call scans `root` itself. `digests` is a gate run's shared
     memo of artifact digests; a standalone call observes its own. `wrote` is
     the same run's one projection of that scan's physical record
     (``_physical_artifacts``); a standalone call projects the record itself.
     """
     root = root or REPO_ROOT
-    records = records if records is not None else _latest_nominal_records(root)
+    records = records if records is not None else _latest_digital_records(root)
     digests = digests if digests is not None else {}
     wrote = wrote if wrote is not None else _physical_artifacts(records)
     evidence = manifest["evidence"]
     bad = False
     found = records.get(ITEM2_RECORD_KIND)
     if found is None:
-        fail(f"digital citations: no {ITEM2_RECORD_KIND} record of {ITEM2_NOMINAL_CORNER} under {ITEM2_RECORDS}")
+        fail(
+            f"digital citations: no {ITEM2_RECORD_KIND} record of "
+            f"{ITEM2_LAYOUT_OF_RECORD_CORNER} under {ITEM2_RECORDS}"
+        )
         return False
     if isinstance(wrote, ValueError):
         fail(f"digital citations: {wrote}")
@@ -1327,7 +1356,7 @@ def check_digital_native(
             if cite is None:
                 fail(
                     f"{key}: must cite {rel} (the {kind} envelope of the latest "
-                    f"{ITEM2_NOMINAL_CORNER} physical record {latest}); cited {sorted(map(str, by_file))}"
+                    f"{ITEM2_LAYOUT_OF_RECORD_CORNER} physical record {latest}); cited {sorted(map(str, by_file))}"
                 )
                 bad = True
                 continue
@@ -1407,7 +1436,10 @@ def check_digital_native(
 # item 7 until the post-layout regression is re-run.
 ITEM7_DIGITAL_KEY = "7.digital"
 ITEM7_RECORDS = ITEM2_RECORDS
-ITEM7_NOMINAL_CORNER = ITEM2_NOMINAL_CORNER
+# The post-layout record keeps the nominal corner: it is the SDF delay corner
+# (decision record 0017, Decision 3). The `physical` record it must agree with
+# is the layout-of-record corner's.
+ITEM7_NOMINAL_CORNER = "tt_025C_1v80"
 ITEM7_RECORD_KIND = "postlayout-verification"
 ITEM7_ENVELOPE = "functional-verification-report.json"
 ITEM7_FULL_SUITE_ENVELOPE = "functional-verification-full-suite-report.json"
@@ -1418,30 +1450,41 @@ ITEM7_SDF = "layout/usb_utmi_top.sdf"
 ITEM7_SPEF = "layout/usb_utmi_top.spef"
 
 
-def _latest_nominal_records(root: Path) -> dict[str, tuple[str, dict]]:
-    """The latest nominal-corner record of each kind under flow/utmi-top/records.
+def _latest_digital_records(root: Path) -> dict[str, tuple[str, dict]]:
+    """The latest standing record of each kind under flow/utmi-top/records.
 
     One scan reads every candidate's metadata once and keys the result by
     `record_kind`, so the digital checks of one gate run share a single
-    selection (issue #624). Per kind the record with the greatest filename
-    stem wins, whatever order the glob yields. A record whose metadata cannot
-    be read or parsed is skipped, and one of another corner, of no string
-    kind, is ignored -- never selected for any consumer.
+    selection (issue #624). Two corners are scanned, for the two jobs decision
+    record 0017 separates: the `physical` record is the layout-of-record
+    corner's (the run that wrote the committed stream); the `synthesis-only`
+    and `postlayout-verification` records are the nominal corner's (the
+    synthesis and the SDF delay corner). Per kind the record with the greatest
+    filename stem wins, whatever order the glob yields. A record whose
+    metadata cannot be read or parsed is skipped, and one of another corner,
+    of no string kind, or of a kind that is not its corner's to supply, is
+    ignored -- never selected for any consumer.
     """
+    wanted = {
+        ITEM2_RECORD_KIND: ITEM2_LAYOUT_OF_RECORD_CORNER,
+        "synthesis-only": ITEM7_NOMINAL_CORNER,
+        ITEM7_RECORD_KIND: ITEM7_NOMINAL_CORNER,
+    }
     latest: dict[str, tuple[str, dict]] = {}
-    for path in (root / ITEM7_RECORDS).glob(f"*-{ITEM7_NOMINAL_CORNER}.md"):
+    for path in (root / ITEM7_RECORDS).glob("*.md"):
         try:
             meta = _record_meta(path)
         except (OSError, ValueError):
             continue
         kind = meta.get("record_kind")
-        if not isinstance(kind, str) or meta.get("corner") != ITEM7_NOMINAL_CORNER:
+        if not isinstance(kind, str) or wanted.get(kind) != meta.get("corner"):
+            continue
+        if not path.stem.endswith(f"-{meta['corner']}"):
             continue
         found = latest.get(kind)
         if found is None or path.stem > found[0]:
             latest[kind] = (path.stem, meta)
     return latest
-
 
 def _physical_artifacts(
     records: dict[str, tuple[str, dict]],
@@ -1449,7 +1492,7 @@ def _physical_artifacts(
     """The latest physical record's `provenance.artifacts` by exact path, projected once per gate run.
 
     Item 2, the native digital citations and item 7 each bind to the run the
-    latest `physical` record of the nominal corner names, and each compares
+    latest `physical` record of the layout-of-record corner names, and each compares
     a committed file against the digest that record lists for its exact path
     (issue #762). One traversal of the artifact list builds the lookup all
     three consult, so the record's rows are read by one rule: the key is the
@@ -1562,7 +1605,7 @@ def check_item7_digital(
     digest must be the committed as-built netlist's), the SDF, the SPEF, and
     the GDS and DEF the extraction and the SDF-producing session consumed;
     and the layout inputs must still be the ones the latest `physical`
-    record wrote. `records` is a gate run's shared `_latest_nominal_records`
+    record wrote. `records` is a gate run's shared `_latest_digital_records`
     scan; a standalone call scans `root` itself. `digests` is a gate run's
     shared memo of artifact digests; a standalone call observes its own.
     `wrote` is the same run's one projection of that scan's physical record
@@ -1572,7 +1615,7 @@ def check_item7_digital(
     """
     root = root or REPO_ROOT
     refresh = (
-        f"     With klt {GRADER_PACKAGE_VERSION} on PATH after re-running "
+        f"     With klt {pinned_grader_version()} on PATH after re-running "
         "flow/postlayout_verify_utmi_top.py, cite the new record's "
         f"{ITEM7_ENVELOPE} under \"{ITEM7_DIGITAL_KEY}\" with content_hash set to "
         "its provenance.input.content_hash, then python3 signoff/check.py --regen"
@@ -1580,7 +1623,7 @@ def check_item7_digital(
     cited = manifest["evidence"].get(ITEM7_DIGITAL_KEY)
     if not isinstance(cited, dict) or not isinstance(cited.get("file"), str):
         return True  # uncited is an honest statement, not rot
-    records = records if records is not None else _latest_nominal_records(root)
+    records = records if records is not None else _latest_digital_records(root)
     digests = digests if digests is not None else {}
     wrote = wrote if wrote is not None else _physical_artifacts(records)
     bad: list[str] = []
@@ -1692,7 +1735,10 @@ def check_item7_digital(
             bad.append("the parasitics were not extracted from the committed routed GDS")
     physical = records.get(ITEM2_RECORD_KIND)
     if physical is None:
-        bad.append(f"no {ITEM2_RECORD_KIND} record of {ITEM7_NOMINAL_CORNER} names the layout's producing run")
+        bad.append(
+            f"no {ITEM2_RECORD_KIND} record of {ITEM2_LAYOUT_OF_RECORD_CORNER} names "
+            "the layout's producing run"
+        )
     elif isinstance(wrote, ValueError):
         bad.append(str(wrote))
     else:
@@ -2550,16 +2596,6 @@ def refresh_item6(manifest: dict) -> None:
     )
 
 
-def pinned_grader_version() -> str:
-    """The grader to install for a re-pin, read from the pin so the recipe
-    printed below survives every future re-pin instead of rotting on one
-    hardcoded version string."""
-    try:
-        return json.loads(TOOLCHAIN.read_text())["klt"]["package_version"]
-    except (OSError, ValueError, KeyError):
-        return GRADER_PACKAGE_VERSION
-
-
 def print_pins_refresh_recipe() -> None:
     """Print how to provision the pinned grader and re-pin.
 
@@ -2605,7 +2641,7 @@ def run_rehash_checks(manifest: dict) -> bool:
     after the refresh is still reported (issue #676). The next invocation
     reads the records and files afresh.
     """
-    records = _latest_nominal_records(REPO_ROOT)
+    records = _latest_digital_records(REPO_ROOT)
     wrote = _physical_artifacts(records)
     inventories = _read_anchored_inventories(REPO_ROOT)
     statement = _read_item6_statement(REPO_ROOT)
@@ -2654,7 +2690,7 @@ def main(argv: list[str] | None = None) -> int:
         if shutil.which("klt") is None:
             fail(
                 "klt is not on PATH. Install the pinned grader:\n"
-                f"       pip install klayout-tools=={GRADER_PACKAGE_VERSION}\n"
+                f"       pip install klayout-tools=={pinned_grader_version()}\n"
                 "     (see signoff/toolchain.json for why this pin is what CI "
                 "also installs); or run the grader-free subset as "
                 "`python3 signoff/check.py --pins-only`"

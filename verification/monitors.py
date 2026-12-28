@@ -67,10 +67,19 @@ class RxMonitor(Monitor):
 
 
 async def drive_and_receive(
-    dut, states, timing=None, idle_bit_times=4, settle_utmi_cycles=40, extra_monitors=()
+    dut, states, timing=None, idle_bit_times=4, settle_utmi_cycles=40, extra_monitors=(),
+    transceiver=None,
 ):
-    """Drive one packet between idle intervals and return the stopped RX monitor."""
-    tx = IdealTransceiver(dut.dp, dut.dm, timing=timing)
+    """Drive one packet between idle intervals and return the stopped RX monitor.
+
+    `transceiver` replaces the default `IdealTransceiver` on `dut.dp`/`dut.dm`
+    (which also drives `dut.rxd` as an ideal copy of `dp` when the DUT has
+    that port): pass a `SplitReceiverTransceiver` to displace the
+    single-ended pair against the differential receiver's output."""
+    if transceiver is None:
+        transceiver = IdealTransceiver(dut.dp, dut.dm, drive_rxd=getattr(dut, "rxd", None),
+                                       timing=timing)
+    tx = transceiver
     rx = RxMonitor(dut)
     with ExitStack() as cleanup:
         for monitor in (rx, *extra_monitors):

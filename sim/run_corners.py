@@ -40,13 +40,13 @@ def main(argv=None) -> int:
     ap.add_argument("--supersedes", default="", help="record id this run supersedes")
     args = ap.parse_args(argv)
     try:
-        matrix = mx.load_by_id(args.matrix)
-        if args.list:
-            for i, p in enumerate(matrix.points(), 1):
-                print(f"{i:>2} {mx.corner_id(*p)}")
-            print(f"{len(matrix.points())} points; pdk {matrix.pdk['name']} {matrix.pdk['lib']}")
-            return 0
-        if args.check_env:
+        if args.list or args.check_env:
+            matrix = mx.load_by_id(args.matrix)
+            if args.list:
+                for i, p in enumerate(matrix.points(), 1):
+                    print(f"{i:>2} {mx.corner_id(*p)}")
+                print(f"{len(matrix.points())} points; pdk {matrix.pdk['name']} {matrix.pdk['lib']}")
+                return 0
             for k, v in runner.check_env(matrix).items():
                 print(f"{k}: {v}")
             return 0

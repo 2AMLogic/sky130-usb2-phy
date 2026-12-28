@@ -1,11 +1,15 @@
 """Mocked tests for the real top's synthesis request (`flow/run_synth_utmi_top.py`, #558).
 
-`synth_once` resolves its request through the shared `run_flow.resolve_synth`
-(issue #558): the committed `request-synth-usb_utmi_top.json` with its sources
-rewritten to absolute paths and its corner left exactly as committed. The
+`main` reads the committed `request-synth-usb_utmi_top.json` ONCE, resolves it
+through the shared `run_flow.resolve_synth` (issue #558) -- each source
+rewritten to an absolute path, the corner left exactly as committed -- and
+serializes it once (issue #1049). `synth_once` writes those same bytes into
+each fresh scratch directory and the archive keeps them too, so both runs of
+the reproducibility experiment and their record describe one request. The
 resolver itself is pinned in `test_run_flow_requests.py`; these pin what this
 driver adds around it -- the fresh scratch directory, the `klt` argv, the
-request filename and the returned netlist / request paths.
+request filename, the returned netlist path, and a record that cites the
+bytes it used.
 
 No klt, no PDK, no network.
 """
@@ -18,6 +22,7 @@ import subprocess
 import sys
 import textwrap
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -29,11 +34,17 @@ import run_synth_utmi_top as rs  # noqa: E402
 
 NOMINAL = json.loads((FLOW_DIR / "corners.json").read_text())["nominal"]
 DEFAULT_SCRATCH = rs.SCRATCH  # captured before the fixture below redirects it
+TEMPLATE = rs.SYNTH_REQUEST  # the committed template, before a test redirects the driver
 
 
 def expected_request() -> dict:
     doc = run_flow.load_json(rs.SYNTH_REQUEST)
     return {**doc, "sources": [str((FLOW_DIR / s).resolve()) for s in doc["sources"]]}
+
+
+def committed_request_bytes() -> bytes:
+    """What `main` hands both runs: the committed template, resolved and serialized."""
+    return run_flow.json_bytes(run_flow.resolve_synth(rs.SYNTH_REQUEST.read_text(encoding="utf-8")))
 
 
 def record_run_klt(monkeypatch, netlist_path) -> list[dict]:
@@ -60,33 +71,39 @@ def test_committed_request_and_default_scratch():
     assert DEFAULT_SCRATCH == run_flow.BUILD_DIR / "utmi-top"
 
 
+def test_request_bytes_are_the_ordinary_serialization_of_the_resolved_request():
+    """The request contract: the committed template, sources made absolute, `indent=2`, a newline."""
+    assert committed_request_bytes() == (json.dumps(expected_request(), indent=2) + "\n").encode("utf-8")
+    assert json.loads(committed_request_bytes()) == expected_request()
+
+
+def test_request_bytes_keep_the_committed_corner_and_key_order():
+    written = json.loads(committed_request_bytes())
+    template = run_flow.load_json(rs.SYNTH_REQUEST)
+    assert written["pdk"] == template["pdk"]  # no override: the template corner
+    assert written["pdk"]["corner"] == NOMINAL
+    assert list(written) == list(template) and list(written["pdk"]) == list(template["pdk"])
+
+
 @pytest.mark.parametrize("tag", ["run-a", "run-b"])
-def test_synth_once_writes_the_resolved_request_and_returns_the_paths(tmp_path, monkeypatch, tag):
+def test_synth_once_writes_the_request_bytes_and_returns_the_paths(tmp_path, monkeypatch, tag):
     netlist_path = {
         "path": f"flow/build/utmi-top/{tag}/.klt/synthesize/usb_utmi_top.v",
         "scope": "repo",
     }
     calls = record_run_klt(monkeypatch, netlist_path)
-    envelope, netlist, req_path = rs.synth_once(tag, {})
+    envelope, netlist = rs.synth_once(tag, committed_request_bytes(), {})
     work = tmp_path / "utmi-top" / tag
     assert calls == [{"args": ["synthesize", "request-synth.json"], "cwd": work}]
-    assert req_path == work / "request-synth.json"
     assert netlist == (run_flow.REPO_ROOT / netlist_path["path"]).resolve()
     assert envelope == {"status": "ok", "netlist_path": netlist_path}
-    written = json.loads(req_path.read_text())
-    assert written == expected_request() == run_flow.resolve_synth(rs.SYNTH_REQUEST)
-    assert req_path.read_text() == json.dumps(expected_request(), indent=2) + "\n"
+    assert (work / "request-synth.json").read_bytes() == committed_request_bytes()
     assert sorted(p.name for p in work.iterdir()) == ["request-synth.json"]
 
 
-def test_synth_once_keeps_the_committed_corner(monkeypatch):
+def test_synth_once_accepts_a_plain_netlist_path(monkeypatch):
     record_run_klt(monkeypatch, "/plain/a.v")
-    _, netlist, req_path = rs.synth_once("run-a", {})
-    written = json.loads(req_path.read_text())
-    template = run_flow.load_json(rs.SYNTH_REQUEST)
-    assert written["pdk"] == template["pdk"]  # no override: the template corner
-    assert written["pdk"]["corner"] == NOMINAL
-    assert list(written) == list(template) and list(written["pdk"]) == list(template["pdk"])
+    _, netlist = rs.synth_once("run-a", committed_request_bytes(), {})
     assert netlist == Path("/plain/a.v")  # the plain-string path shape
 
 
@@ -96,27 +113,132 @@ def test_synth_once_starts_from_a_fresh_scratch_dir(tmp_path, monkeypatch):
     stale.parent.mkdir(parents=True)
     stale.write_text("stale")
     record_run_klt(monkeypatch, "/plain/a.v")
-    rs.synth_once("run-a", {})
+    rs.synth_once("run-a", committed_request_bytes(), {})
     assert not stale.exists()
     assert sorted(p.name for p in work.iterdir()) == ["request-synth.json"]
 
 
-def test_two_runs_write_byte_identical_requests_in_separate_scratch_dirs(tmp_path, monkeypatch):
+def test_two_runs_write_the_same_request_bytes_in_separate_scratch_dirs(tmp_path, monkeypatch):
     record_run_klt(monkeypatch, "/plain/a.v")
-    _, _, a = rs.synth_once("run-a", {})
-    _, _, b = rs.synth_once("run-b", {})
-    assert a.read_bytes() == b.read_bytes()
-    assert a.parent == tmp_path / "utmi-top" / "run-a"
-    assert b.parent == tmp_path / "utmi-top" / "run-b"
+    rs.synth_once("run-a", committed_request_bytes(), {})
+    rs.synth_once("run-b", committed_request_bytes(), {})
+    a = tmp_path / "utmi-top" / "run-a" / "request-synth.json"
+    b = tmp_path / "utmi-top" / "run-b" / "request-synth.json"
+    assert a.read_bytes() == b.read_bytes() == committed_request_bytes()
 
 
-def test_record_sources_and_request_sources_name_the_same_files():
-    request = run_flow.resolve_synth(rs.SYNTH_REQUEST)
-    repo_sources = [
-        str(Path(s).resolve().relative_to(run_flow.REPO_ROOT)) for s in request["sources"]
-    ]
-    assert repo_sources == rs.sources_in_request()
-    assert len(repo_sources) == 12 and all(s.startswith("rtl/usb_") for s in repo_sources)
+EXTERNAL_RUN = "run-0f1e2d3c"
+RUN_DIR = f".klt/synthesize/{EXTERNAL_RUN}"
+ABSENT = object()
+
+
+def external_envelope() -> dict:
+    """What the installed klt answers for a request under git-ignored `flow/build/` (#957).
+
+    No path to chain (`netlist_path` is `{"path": None, "scope": "external"}`),
+    but the netlist is in the run directory the response's `run_id` names, next
+    to the request file.
+    """
+    return {
+        "status": "ok",
+        "netlist_path": {"path": None, "scope": "external"},
+        "run_id": EXTERNAL_RUN,
+        "hdl_toplevel": rs.TOP,
+    }
+
+
+def record_run_klt_writing(monkeypatch, envelope: dict, files: dict[str, str]) -> list[dict]:
+    """Like `record_run_klt`, but the fake also leaves `files` (relative to its cwd) on disk."""
+    calls: list[dict] = []
+
+    def fake(args, cwd, env, klt_cmd=None):
+        calls.append({"args": list(args), "cwd": cwd})
+        for rel, text in files.items():
+            (Path(cwd) / rel).parent.mkdir(parents=True, exist_ok=True)
+            (Path(cwd) / rel).write_text(text)
+        return dict(envelope)
+
+    monkeypatch.setattr(run_flow, "run_klt", fake)
+    return calls
+
+
+def located(tmp_path) -> Path:
+    """`<request dir>/.klt/synthesize/<run_id>/<hdl_toplevel>_synth.v` for run-a, absolute."""
+    return (tmp_path / "utmi-top" / "run-a" / RUN_DIR / f"{rs.TOP}_synth.v").resolve()
+
+
+def test_synth_once_locates_an_external_netlist_from_the_run_id(tmp_path, monkeypatch):
+    text = f"module {rs.TOP}; endmodule\n"
+    calls = record_run_klt_writing(monkeypatch, external_envelope(), {f"{RUN_DIR}/{rs.TOP}_synth.v": text})
+    envelope, netlist = rs.synth_once("run-a", committed_request_bytes(), {})
+    assert calls == [{"args": ["synthesize", "request-synth.json"], "cwd": tmp_path / "utmi-top" / "run-a"}]
+    assert netlist == located(tmp_path)
+    assert netlist.read_text() == text
+    assert envelope == external_envelope()
+
+
+def test_synth_once_refuses_an_external_netlist_that_is_not_there(tmp_path, monkeypatch):
+    record_run_klt_writing(monkeypatch, external_envelope(), {})
+    with pytest.raises(run_flow.StageError) as raised:
+        rs.synth_once("run-a", committed_request_bytes(), {})
+    assert str(located(tmp_path)) in str(raised.value)
+
+
+def test_a_newer_run_directory_does_not_stand_in_for_the_netlist(tmp_path, monkeypatch):
+    other = f".klt/synthesize/run-ffffff/{rs.TOP}_synth.v"
+    record_run_klt_writing(monkeypatch, external_envelope(), {other: "another run's netlist"})
+    with pytest.raises(run_flow.StageError) as raised:
+        rs.synth_once("run-a", committed_request_bytes(), {})
+    message = str(raised.value)
+    assert str(located(tmp_path)) in message and "run-ffffff" not in message
+
+
+@pytest.mark.parametrize("run_id", [ABSENT, None, ""], ids=["absent", "null", "empty"])
+def test_synth_once_refuses_an_external_netlist_without_a_run_id(tmp_path, monkeypatch, run_id):
+    response = external_envelope()
+    if run_id is ABSENT:
+        del response["run_id"]
+    else:
+        response["run_id"] = run_id
+    record_run_klt_writing(monkeypatch, response, {})
+    with pytest.raises(run_flow.StageError) as raised:
+        rs.synth_once("run-a", committed_request_bytes(), {})
+    assert "`synthesize.run_id`" in str(raised.value)
+
+
+def test_synth_once_refuses_an_external_netlist_without_a_toplevel(tmp_path, monkeypatch):
+    response = external_envelope()
+    del response["hdl_toplevel"]
+    record_run_klt_writing(monkeypatch, response, {})
+    with pytest.raises(run_flow.StageError) as raised:
+        rs.synth_once("run-a", committed_request_bytes(), {})
+    assert "`synthesize.hdl_toplevel`" in str(raised.value)
+
+
+def test_an_external_object_that_still_carries_a_path_is_not_rebuilt(tmp_path, monkeypatch):
+    """Only the pathless, redacted shape is located from `run_id`; klt documents no other.
+
+    An `external` object that names a path is neither chained nor rebuilt from
+    the run directory -- the netlist is there, in the run the `run_id` names,
+    and is still not taken. Moved here from the stub driver's tests when that
+    driver was retired (#1013): the redacted-path handling is this driver's.
+    """
+    response = external_envelope()
+    response["netlist_path"] = {"path": "/elsewhere/x_synth.v", "scope": "external"}
+    record_run_klt_writing(monkeypatch, response, {f"{RUN_DIR}/{rs.TOP}_synth.v": "module x; endmodule\n"})
+    with pytest.raises(run_flow.StageError) as raised:
+        rs.synth_once("run-a", committed_request_bytes(), {})
+    assert "cannot resolve" in str(raised.value)
+    assert located(tmp_path).is_file()
+
+
+def test_record_sources_are_the_request_sources_in_committed_order():
+    """What `main` cites: the resolved request's sources, repository-relative, as committed."""
+    request = run_flow.resolve_synth(rs.SYNTH_REQUEST.read_text(encoding="utf-8"))
+    sources = rs.repo_sources(request)
+    committed = run_flow.load_json(rs.SYNTH_REQUEST)["sources"]
+    assert sources == [str((FLOW_DIR / s).resolve().relative_to(run_flow.REPO_ROOT)) for s in committed]
+    assert len(sources) == 12 and all(s.startswith("rtl/usb_") for s in sources)
 
 
 def test_dry_run_needs_no_pdk(capsys):
@@ -142,7 +264,67 @@ def test_dry_run_startup_does_not_load_the_postlayout_driver():
     assert json.loads(proc.stdout.splitlines()[-1]) == {"rc": 0, "postlayout_loaded": False}
 
 
-def test_written_record_supersedes_latest_synthesis_in_its_corner(tmp_path, monkeypatch):
+# --------------------------------------------------------------------------
+# The record `main` writes: both runs, the archive and the citations agree
+# --------------------------------------------------------------------------
+NETLIST_TEXT = f"module {rs.TOP}(); endmodule\n"
+
+
+def install_fake_synthesize(monkeypatch, submitted: list[bytes], after_request=None) -> None:
+    """Stand in for `klt synthesize`: each run gets the redacted-path envelope klt
+    gives a request under git-ignored `flow/build/` (#957), with the netlist and
+    stats `main` chains left beside the request. The bytes each run was handed
+    land in `submitted`; `after_request(nth run)` runs once the request is read
+    -- where a real tool run sits relative to the driver."""
+
+    def synthesize(args, cwd, env, klt_cmd=None):
+        submitted.append((Path(cwd) / "request-synth.json").read_bytes())
+        run_dir = Path(cwd) / RUN_DIR
+        run_dir.mkdir(parents=True)
+        (run_dir / f"{rs.TOP}_synth.v").write_text(NETLIST_TEXT)
+        (run_dir / f"{rs.TOP}_stats.json").write_text(json.dumps({"modules": {}}))
+        if after_request is not None:
+            after_request(len(submitted))
+        return {
+            **external_envelope(),
+            "instance_counts_by_type": {},
+            "instance_count": 0,
+            "area_um2": 0,
+            "sequential_area_um2": 0,
+            "netlist_sha256": check_records.sha256_bytes(NETLIST_TEXT.encode()).removeprefix("sha256:"),
+            "provenance": {"deck": {"name": "mock"}, "klt_version": "mock"},
+        }
+
+    monkeypatch.setattr(run_flow, "run_klt", synthesize)
+
+
+def record_template_reads(monkeypatch, template: Path) -> list[str]:
+    """Every read of `template`, in order. `read_bytes`, `load_json` and
+    `sha256_file` all open it through `Path.open`; writes are not recorded."""
+    reads: list[str] = []
+    real_open = Path.open
+
+    def spy(self, *args, **kwargs):
+        mode = kwargs.get("mode", args[0] if args else "r")
+        if self == template and mode in ("r", "rb"):
+            reads.append(mode)
+        return real_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", spy)
+    return reads
+
+
+@pytest.fixture
+def publication(tmp_path, monkeypatch) -> SimpleNamespace:
+    """A repository-shaped tmp_path running the real `main`, `synth_once` and record writer.
+
+    The committed template, the sources it names, `corners.json` and the
+    verification inputs are copied under tmp_path, and every module-global the
+    driver and the resolver resolve through is redirected there, so the request
+    means tmp_path's RTL and a fake `klt` may edit the template mid-run without
+    touching the committed one. `parsed` maps the four records already standing
+    in the corner; `records` is where the new one lands.
+    """
     flow = tmp_path / "flow"
     records = flow / rs.EXPERIMENT / "records"
     records.mkdir(parents=True)
@@ -159,9 +341,11 @@ def test_written_record_supersedes_latest_synthesis_in_its_corner(tmp_path, monk
         path.write_text(f"<!-- record-meta\n{json.dumps(meta)}\n-->\n")
         parsed[path] = meta
 
-    # Keep the real request, record writer and manifest, with all outputs in tmp_path.
+    template = flow / TEMPLATE.name
+    sources = rs.repo_sources(run_flow.resolve_synth(TEMPLATE.read_text(encoding="utf-8")))
     for rel in [
-        *rs.sources_in_request(),
+        *sources,
+        f"flow/{TEMPLATE.name}",
         "flow/corners.json",
         "verification/monitors.py",
         "verification/test_usb_utmi_top.py",
@@ -170,30 +354,213 @@ def test_written_record_supersedes_latest_synthesis_in_its_corner(tmp_path, monk
         shutil.copyfile(rs.REPO_ROOT / rel, tmp_path / rel)
     monkeypatch.setattr(rs, "FLOW_DIR", flow)
     monkeypatch.setattr(rs, "REPO_ROOT", tmp_path)
-    netlist = tmp_path / "mock.v"
-    netlist.write_text("module usb_utmi_top(); endmodule\n")
-    run_flow.write_json(tmp_path / f"{rs.TOP}_stats.json", {"modules": {}})
-    envelope = {
-        "instance_counts_by_type": {},
-        "instance_count": 0,
-        "area_um2": 0,
-        "sequential_area_um2": 0,
-        "netlist_sha256": run_flow.sha256_file(netlist).removeprefix("sha256:"),
-        "provenance": {"deck": {"name": "mock"}, "klt_version": "mock"},
-    }
+    monkeypatch.setattr(rs, "SYNTH_REQUEST", template)
+    monkeypatch.setattr(run_flow, "FLOW_DIR", flow)  # what the resolver roots the sources at
     monkeypatch.setattr(run_flow, "resolve_pdk_root", lambda env: str(tmp_path))
-    monkeypatch.setattr(rs, "synth_once", lambda tag, env: (envelope, netlist, rs.SYNTH_REQUEST))
     monkeypatch.setattr(rs, "liberty_cell_areas", lambda *args: {})
-    monkeypatch.setattr(rs, "fv_run", lambda *args: ({}, 0))
+    monkeypatch.setattr(rs, "fv_run", lambda fv_klt, request, env: ({}, 0))
     monkeypatch.setattr(rs, "read_klt_version", lambda *args: "mock")
+    return SimpleNamespace(records=records, parsed=parsed, latest_synth=latest_synth, template=template)
 
-    assert rs.main([]) == 0
-    (written,) = set(records.glob("*.md")) - parsed.keys()
+
+def written_record(pub: SimpleNamespace) -> tuple[dict, check_records.Findings]:
+    """The one record `main` added under `pub.records`, parsed."""
+    (written,) = set(pub.records.glob("*.md")) - pub.parsed.keys()
     findings = check_records.Findings()
-    parsed[written] = check_records.extract_record_meta(written.read_text(), written, findings)
-    assert parsed[written]["record_kind"] == "synthesis-only"
-    assert parsed[written]["supersedes"] == latest_synth
-    pairs = list(parsed.items())
+    meta = check_records.extract_record_meta(written.read_text(), written, findings)
+    pub.parsed[written] = meta
+    return meta, findings
+
+
+def test_written_record_supersedes_latest_synthesis_in_its_corner(publication, monkeypatch):
+    install_fake_synthesize(monkeypatch, [])
+    assert rs.main([]) == 0
+    meta, findings = written_record(publication)
+    assert meta["record_kind"] == "synthesis-only"
+    assert meta["supersedes"] == publication.latest_synth
+    pairs = list(publication.parsed.items())
     by_id = check_records.record_metadata_by_id(pairs)
     check_records.check_supersession_kinds(pairs, by_id, findings)
     assert findings.items == []
+
+
+def test_a_template_edited_during_run_a_reaches_neither_run_b_nor_the_record(publication, monkeypatch):
+    """The reproducibility experiment is two runs of ONE request (`flow/README.md`).
+
+    The template is read once, before either run. A template edited while run A
+    synthesizes therefore lands in neither run B's request nor the archived one,
+    and the record's sources and template digest describe the bytes both runs
+    used. The edited file on disk is the standing-record freshness rule's to
+    report (`flow/check_records.py`), against that digest.
+    """
+    original = TEMPLATE.read_bytes()
+    request = run_flow.resolve_synth(original.decode("utf-8"))
+    expected = run_flow.json_bytes(request)
+    submitted: list[bytes] = []
+
+    def reverse_sources_after_run_a(runs: int):
+        if runs == 1:
+            edited = json.loads(original)
+            edited["sources"].reverse()
+            publication.template.write_text(json.dumps(edited, indent=2) + "\n", encoding="utf-8")
+
+    reads = record_template_reads(monkeypatch, publication.template)
+    install_fake_synthesize(monkeypatch, submitted, after_request=reverse_sources_after_run_a)
+    assert rs.main([]) == 0
+
+    assert reads == ["rb"]  # the one read, before run A
+    assert submitted == [expected, expected]
+    (archived,) = publication.records.parent.glob(f"artifacts/*/request-synth.json")
+    assert archived.read_bytes() == expected
+    assert publication.template.read_bytes() != original  # the edit happened, and reached nothing
+    meta, findings = written_record(publication)
+    assert findings.items == []
+    assert meta["design"]["sources"] == rs.repo_sources(request)  # the committed order
+    assert meta["design"]["sources"] == [s.removeprefix("../") for s in json.loads(original)["sources"]]
+    (template_input,) = [i for i in meta["provenance"]["inputs"] if i["path"].endswith(TEMPLATE.name)]
+    assert template_input["content_hash"] == check_records.sha256_bytes(original)
+    assert template_input["content_hash"] != run_flow.sha256_file(publication.template)
+
+
+# --------------------------------------------------------------------------
+# `fv_run`: the request reaches klt inline, from verification/ (#1057)
+# --------------------------------------------------------------------------
+FV_KLT = ["uvx", "--from", "klayout-tools==0.8.0", "--with", "cocotb==2.0.1", "klt"]
+FV_REQUEST = {
+    "schema": "klt.functional_verification.request/1",
+    "engine": "icarus",
+    "sources": ["/abs/pdk/sky130_fd_sc_hd/verilog/primitives.v", "/abs/design/netlist/usb_utmi_top.v"],
+    "hdl_toplevel": "usb_utmi_top",
+    "testbench": {"module": "test_usb_utmi_top", "testcase": None},
+}
+PASSING_VERDICT = {
+    "status": "passed",
+    "test_count": 1,
+    "passed_count": 1,
+    "failed_count": 0,
+    "tests": [{"name": "passes", "status": "passed"}],
+}
+FAILING_VERDICT = {
+    "status": "failed",
+    "test_count": 2,
+    "passed_count": 1,
+    "failed_count": 1,
+    "tests": [
+        {"name": "passes", "status": "passed"},
+        {"name": "fails", "status": "failed", "error_type": "AttributeError", "error_message": "nope"},
+    ],
+}
+
+
+@pytest.fixture
+def verification_dir(tmp_path, monkeypatch) -> Path:
+    """A tmp_path standing in for the repository, with a file already at the
+    name the driver used to write its RTL request to."""
+    verif = tmp_path / "verification"
+    verif.mkdir()
+    (verif / "_rtl.tmp.json").write_text("a file that was there before the run")
+    monkeypatch.setattr(rs, "REPO_ROOT", tmp_path)
+    return verif
+
+
+def fake_klt(monkeypatch, stdout: str, returncode: int, stderr: str = "") -> list[dict]:
+    """Stand in for the klt process `fv_run` spawns: each call records its argv,
+    working directory and env, and which files sat in that directory as it ran."""
+    calls: list[dict] = []
+
+    def run(cmd, cwd, env, capture_output, text):
+        calls.append(
+            {
+                "cmd": list(cmd),
+                "cwd": cwd,
+                "env": env,
+                "present": sorted(p.name for p in Path(cwd).iterdir()),
+            }
+        )
+        return subprocess.CompletedProcess(cmd, returncode, stdout=stdout, stderr=stderr)
+
+    monkeypatch.setattr(rs.subprocess, "run", run)
+    return calls
+
+
+@pytest.mark.parametrize(
+    ("returncode", "verdict"), [(0, PASSING_VERDICT), (3, FAILING_VERDICT)], ids=["passing", "failing-regression"]
+)
+def test_fv_run_submits_the_request_inline_from_the_verification_dir(
+    verification_dir, monkeypatch, capsys, returncode, verdict
+):
+    """No request file: the request is the argument, klt runs in verification/,
+    and the parsed report comes back with klt's own exit status (3 on a failing
+    regression is a verdict, not an error)."""
+    env = {"PDK": "sky130A"}
+    calls = fake_klt(monkeypatch, json.dumps(verdict), returncode)
+    sentinel = verification_dir / "_rtl.tmp.json"
+    before = sentinel.read_bytes()
+
+    report, rc = rs.fv_run(FV_KLT, FV_REQUEST, env)
+
+    assert (report, rc) == (verdict, returncode)
+    (call,) = calls
+    assert call["cmd"] == [*FV_KLT, "functional-verification", json.dumps(FV_REQUEST), "--format", "json"]
+    assert json.loads(call["cmd"][-3]) == FV_REQUEST  # the argument is the request object itself
+    assert call["cwd"] == str(verification_dir) and call["env"] is env
+    assert call["present"] == ["_rtl.tmp.json"]  # klt found no request file beside the suite
+    assert sorted(p.name for p in verification_dir.iterdir()) == ["_rtl.tmp.json"]
+    assert sentinel.read_bytes() == before
+    echoed = capsys.readouterr().out
+    assert f"    $ (cd verification && {' '.join(FV_KLT)} functional-verification <inline request> --format json)\n" in echoed
+    assert json.dumps(FV_REQUEST) not in echoed
+
+
+@pytest.mark.parametrize(
+    ("stdout", "returncode", "stderr"),
+    [("", 1, "klt: no such command"), ("not json", 2, "")],
+    ids=["empty", "malformed"],
+)
+def test_fv_run_refuses_output_that_is_not_a_json_report(verification_dir, monkeypatch, stdout, returncode, stderr):
+    fake_klt(monkeypatch, stdout, returncode, stderr)
+
+    with pytest.raises(run_flow.StageError) as raised:
+        rs.fv_run(["klt"], FV_REQUEST, {})
+
+    message = str(raised.value)
+    assert "functional-verification emitted no JSON" in message and f"(exit {returncode})" in message
+    assert stderr in message
+
+
+def test_fv_run_error_names_a_long_stderr_only_by_its_head(verification_dir, monkeypatch):
+    fake_klt(monkeypatch, "", 1, "e" * 500)
+    with pytest.raises(run_flow.StageError) as raised:
+        rs.fv_run(["klt"], FV_REQUEST, {})
+    assert "e" * 400 in str(raised.value) and "e" * 401 not in str(raised.value)
+
+
+def test_main_hands_fv_run_the_command_prefix_and_the_resolved_requests(publication, monkeypatch):
+    """Both functional-verification runs go through `fv_run` with the `--fv-klt`
+    prefix, the shared env, and the request object each stage built -- sources
+    absolute, no request filename."""
+    install_fake_synthesize(monkeypatch, [])
+    calls: list[tuple] = []
+
+    def fv_run(fv_klt, request, env):
+        calls.append((fv_klt, request, env))
+        return {}, 0
+
+    monkeypatch.setattr(rs, "fv_run", fv_run)
+
+    assert rs.main(["--fv-klt", "fake-klt --flag"]) == 0
+
+    root = Path(rs.REPO_ROOT)
+    rtl = run_flow.load_json(rs.RTL_FV_REQUEST)
+    rtl["sources"] = [str((rs.RTL_FV_REQUEST.parent / s).resolve()) for s in rtl["sources"]]
+    verilog = root / "sky130A" / "libs.ref" / rs.CELL_LIBRARY / "verilog"
+    gatelevel = run_flow.load_json(rs.FV_TEMPLATE)
+    gatelevel["sources"] = [
+        str(verilog / "primitives.v"),
+        str(verilog / f"{rs.CELL_LIBRARY}.v"),
+        str(root / rs.NETLIST_REL),
+    ]
+    assert [(c[0], c[1]) for c in calls] == [(["fake-klt", "--flag"], rtl), (["fake-klt", "--flag"], gatelevel)]
+    assert calls[0][2] is calls[1][2] and calls[0][2]["PDK"] == "sky130A"
+    (archived,) = publication.records.parent.glob("artifacts/*/request-gatelevel-fv.json")
+    assert run_flow.load_json(archived) == gatelevel

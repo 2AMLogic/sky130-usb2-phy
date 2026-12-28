@@ -181,8 +181,7 @@ jobs:
 
       # The grader version is read, not spelled: the requirement pip installs
       # is built from klt.package_version in signoff/toolchain.json, so a
-      # re-pin edits the pin file and signoff/check.py's GRADER_* constants,
-      # not this workflow. A missing or malformed pin fails the step before
+      # re-pin edits the pin file, not this workflow. A missing or malformed pin fails the step before
       # pip runs. What it installs is still held to the released registry
       # wheel the committed report was graded with (same-version git
       # snapshots grade differently -- klayout-tools#2216) by the version log

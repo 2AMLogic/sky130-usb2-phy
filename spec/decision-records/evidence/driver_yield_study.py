@@ -1,4 +1,4 @@
-"""Summarize the original klt worker report(s) for one row of DR-0015."""
+"""Summarize the original klt worker report(s) for one row of DR-0019."""
 
 import argparse
 import json
