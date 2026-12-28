@@ -937,6 +937,139 @@ async def test_negative_control_over_advancing_link_corrupts_packet(dut):
 
 
 # ---------------------------------------------------------------------------
+# 6b. `TxValid` rising as a packet ends (issue #1069).
+# ---------------------------------------------------------------------------
+#
+# The serializer samples `TxValid` once per byte, on a bit-time edge. If it
+# samples 0 (end of packet) and the next packet's `TxValid` arrives just
+# after, no byte was taken, so no `TxReady` may answer it. These ports-only
+# checks put the next packet's `TxValid` on every `clk_utmi` cycle around
+# the end of the first packet, at every clock alignment.
+
+# The alignment sweep needs the two clocks in an exact 4.8 ratio, which the
+# whole-picosecond periods above are not: 6945 ps x 24 == 33336 ps x 5.
+_SWEEP_CLK144_PS = 6945
+_SWEEP_CLK_UTMI_PS = 33336
+_SWEEP_ALIGNMENTS = 12  # `clk_utmi` starts 0..11 `clk_144` periods late
+
+_SWEEP_FIRST_PACKETS = (
+    bytes([0xD2]),
+    bytes([0xFF]),
+    bytes([0xC3, 0x00, 0x00, 0x00]),
+    bytes([0xC3, 0xF8, 0xFF]),
+)
+_SWEEP_SECOND_PACKET = bytes([0x4B, 0x5A])
+
+_SWEEP_MAX_GAP = 64  # clk_utmi cycles; ample for the packets to separate
+# Gaps swept around the merged/separate boundary found at alignment 0.
+_SWEEP_BELOW = 5
+_SWEEP_ABOVE = 4
+
+
+async def _run_back_to_back(dut, clocks, alignment, first, second, gap):
+    """Send `first`, hold `TxValid` low for `gap` `clk_utmi` cycles, send
+    `second`. Returns the new clock tasks, the line states of every packet
+    seen on the pads, and the number of `clk_utmi` cycles with `TxReady`."""
+    for task in clocks:
+        task.cancel()
+    dut.Reset.value = 1
+    dut.clk_144.value = 0
+    dut.clk_utmi.value = 0
+    await Timer(100, unit="ns")
+    clock_144 = cocotb.start_soon(
+        Clock(dut.clk_144, _SWEEP_CLK144_PS, unit="ps",
+              period_high=_SWEEP_CLK144_PS // 2).start()
+    )
+    if alignment:
+        await Timer(alignment * _SWEEP_CLK144_PS, unit="ps")
+    clock_utmi = cocotb.start_soon(
+        Clock(dut.clk_utmi, _SWEEP_CLK_UTMI_PS, unit="ps",
+              period_high=_SWEEP_CLK_UTMI_PS // 2).start()
+    )
+    # `Reset` must be released a fixed time after `clk_144` starts, not after
+    # `clk_utmi` does: otherwise the serializer's bit strobe moves with
+    # `clk_utmi` and all 12 alignments are the same run.
+    await Timer((_SWEEP_ALIGNMENTS - alignment) * _SWEEP_CLK144_PS, unit="ps")
+    await _reset_dut(dut)
+
+    sent = []
+    ready = []
+
+    async def _collect_packets():
+        while True:
+            sent.append(await collect_tx_line_states(dut, dut.clk_144))
+
+    async def _count_ready():
+        while True:
+            await RisingEdge(dut.clk_utmi)
+            await ReadOnly()
+            if dut.TxReady.value:
+                ready.append(1)
+
+    watchers = [cocotb.start_soon(_collect_packets()), cocotb.start_soon(_count_ready())]
+    try:
+        await _utmi_send_bytes(dut, first)
+        await ClockCycles(dut.clk_utmi, gap)
+        await _utmi_send_bytes(dut, second)
+        # Longer than the second packet's tail (last byte, stuffing, EOP).
+        await ClockCycles(dut.clk_utmi, 60)
+        assert not int(dut.tx_oe.value), "transmitter still driving after the tail"
+    finally:
+        for task in watchers:
+            task.cancel()
+    return (clock_144, clock_utmi), sent, len(ready)
+
+
+@cocotb.test()
+async def test_txvalid_rising_as_a_packet_ends_loses_no_byte(dut):
+    """Sweep the idle gap across the end of a first packet, at all 12
+    `clk_144` / `clk_utmi` alignments. Each run must put on the pads either
+    one packet holding both byte strings (the gap was too short to end the
+    first) or the two packets, each starting with its own first byte, and
+    must pulse `TxReady` exactly once per transmitted byte.
+
+    The gaps swept are found, not written down: per first packet, bisect at
+    alignment 0 for the shortest gap that gives two packets, then sweep
+    around it. Every alignment must show both outcomes, so a window that
+    stopped straddling the end of the packet fails the test."""
+    clocks = await _start_clocks(dut)
+    second = _SWEEP_SECOND_PACKET
+    failures = []
+    for first in _SWEEP_FIRST_PACKETS:
+        merged, separate = 1, _SWEEP_MAX_GAP
+        while separate - merged > 1:
+            gap = (merged + separate) // 2
+            clocks, sent, _ = await _run_back_to_back(dut, clocks, 0, first, second, gap)
+            if len(sent) == 1:
+                merged = gap
+            else:
+                separate = gap
+
+        one = [packets.build_byte_stream(first + second)]
+        two = [packets.build_byte_stream(first), packets.build_byte_stream(second)]
+        for alignment in range(_SWEEP_ALIGNMENTS):
+            counts = set()
+            for gap in range(separate - _SWEEP_BELOW, separate + _SWEEP_ABOVE + 1):
+                clocks, sent, acks = await _run_back_to_back(
+                    dut, clocks, alignment, first, second, gap
+                )
+                counts.add(len(sent))
+                if sent not in (one, two) or acks != len(first) + len(second):
+                    failures.append(
+                        f"first={first.hex()} alignment={alignment} gap={gap}: "
+                        f"{len(sent)} packet(s), {[len(p) for p in sent]} line "
+                        f"states, {acks} TxReady"
+                    )
+            assert counts == {1, 2}, (
+                f"first={first.hex()} alignment={alignment}: the gaps swept "
+                f"do not straddle the end of the packet ({counts!r})"
+            )
+    assert not failures, (
+        f"{len(failures)} runs lost or invented a byte:\n" + "\n".join(failures)
+    )
+
+
+# ---------------------------------------------------------------------------
 # 7. The pad-side receive interface: bit timing and the bit level come from
 #    `rxd` (issue #866, spec/decision-records/0015).
 # ---------------------------------------------------------------------------

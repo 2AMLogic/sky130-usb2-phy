@@ -152,8 +152,8 @@
 //       Chosen scheme (stated here, and tested -- see
 //       `verification/test_usb_utmi_top.py`): a **toggle (pulse)
 //       synchronizer**. The 144 MHz domain detects the serializer's own
-//       byte-capture event (the falling edge of its `TxReady` level while
-//       `txvalid_144` is high -- the same edge `verification/test_usb_tx.py`
+//       byte-capture event (the falling edge of its `TxReady` level with
+//       `TxValid` high on the edge that made it fall -- the same edge `verification/test_usb_tx.py`
 //       already uses as "the clock edge that just captured the current
 //       byte"), toggles a level on it, crosses that level with **Decision
 //       3's 2-flop synchronizer**, and edge-detects it in the UTMI domain
@@ -170,10 +170,12 @@
 //       within a bit time and can only fall on a bit-time edge. Leaving
 //       `ST_IDLE` requires `TxValid` and captures a byte; leaving
 //       `bit_idx == 7 && stuff_consume` either captures the next byte
-//       (when `TxValid` is high) or ends the packet (when it is not) --
-//       which is why the detector below is gated with `txvalid_144`, so an
-//       end-of-packet fall never fabricates an acknowledge for a byte the
-//       link never handed over.
+//       (when `TxValid` is high) or ends the packet (when it is not).
+//       The fall is seen one `clk_144` cycle after that edge, so the
+//       detector below is gated with `txvalid_144_q`, the value the framer
+//       sampled. The live `txvalid_144` may already belong to the next
+//       packet (issue #1069). So an end-of-packet fall never fabricates an
+//       acknowledge for a byte the framer did not take.
 //
 //       Toggle-synchronizer liveness requirement (successive events must
 //       be at least 2 destination cycles apart) is met by a wide margin:
@@ -423,15 +425,22 @@ module usb_utmi_top #(
 
     // ---- 144 -> 30 MHz `TxReady` acknowledge (toggle synchronizer) -----
     // Falling edge of the serializer's `TxReady` level, qualified by the
-    // synchronized `TxValid` the serializer itself sees == "a byte was
-    // captured on that bit-time edge" (derivation in the header).
+    // synchronized `TxValid` as the serializer sampled it on that bit-time
+    // edge (one cycle ago) == "a byte was captured" (derivation in the
+    // header).
     reg txready_144_q;
+    reg txvalid_144_q;
     always @(posedge clk_144 or negedge rst_144_n) begin
-        if (!rst_144_n) txready_144_q <= 1'b0;
-        else            txready_144_q <= ser_txready;
+        if (!rst_144_n) begin
+            txready_144_q <= 1'b0;
+            txvalid_144_q <= 1'b0;
+        end else begin
+            txready_144_q <= ser_txready;
+            txvalid_144_q <= txvalid_144;
+        end
     end
 
-    wire byte_accepted_144 = txready_144_q & ~ser_txready & txvalid_144;
+    wire byte_accepted_144 = txready_144_q & ~ser_txready & txvalid_144_q;
 
     reg accept_toggle_144;
     always @(posedge clk_144 or negedge rst_144_n) begin
