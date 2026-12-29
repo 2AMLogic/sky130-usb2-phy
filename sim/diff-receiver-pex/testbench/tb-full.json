@@ -446,10 +446,7 @@
     }
   ],
   "options": {
-    "timeout_s": 120,
+    "timeout_s": 60,
     "keep_artifacts": true
-  },
-  "remote": {
-    "hosts": 2
   }
 }

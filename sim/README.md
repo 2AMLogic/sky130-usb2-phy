@@ -520,6 +520,13 @@ of the delta rows for grading, and the equivalence gate there stays the authorit
 on which rows are valid and on the exit code. The differential receiver and driver
 write `equivalence.json` only.
 
+The three receiver benches also carry `testbench/tb-full.json`: the same
+request at every corner of the leaf's committed schematic reference (45 points
+for the differential receiver, 225 resistor-set points for each single-ended
+receiver), with a short per-unit timeout so each leg fits one batch job. `run.py --full` submits it in
+place of `tb.json`; the equivalence gate and grading then cover every requested
+corner.
+
 Cold start (one leaf shown; the other two differ only in directory):
 
 ```bash
