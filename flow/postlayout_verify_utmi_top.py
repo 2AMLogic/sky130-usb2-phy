@@ -555,13 +555,16 @@ def gate_findings(results: dict, classification: dict | None) -> list[str]:
 # ---------------------------------------------------------------------------
 # Execution
 # ---------------------------------------------------------------------------
-def stage_inputs(work: Path) -> dict[str, Path]:
+def stage_inputs(work: Path, layout_digests: dict[str, str]) -> dict[str, Path]:
     """Copy the committed layout artifacts into the work directory, hash-checked.
 
     The openroad container wrapper bind-mounts only `$PWD`, and `klt sta`
     runs it with the request's directory as `$PWD`, so the DEF must live in
     the work directory; the GDS and netlist are staged beside it so every
-    stage reads bytes the driver has verified against the committed files.
+    stage reads bytes the driver has verified against `layout_digests`, the
+    digests preflight checked against the latest physical record. The source
+    files are not read again for that comparison, so a layout substituted
+    since preflight is refused.
     """
     staged: dict[str, Path] = {}
     work.mkdir(parents=True, exist_ok=True)
@@ -572,8 +575,9 @@ def stage_inputs(work: Path) -> dict[str, Path]:
             )
         target = work / name
         shutil.copy2(committed, target)
-        if run_flow.sha256_file(target) != run_flow.sha256_file(committed):
-            raise StageError(f"staged {name} differs from {run_flow.rel_to_repo(committed)}")
+        rel = run_flow.rel_to_repo(committed)
+        if run_flow.sha256_file(target) != layout_digests.get(rel):
+            raise StageError(f"staged {name} differs from the {rel} checked at preflight")
         staged[name] = target
     return staged
 
@@ -605,10 +609,13 @@ def fv_run(request: dict, env: dict, runner: Runner, klt_cmd: list[str] | None) 
 def run_stages(
     env: dict,
     work: Path,
+    layout_digests: dict[str, str],
     runner: Runner = run_flow.run_klt,
     klt_cmd: list[str] | None = None,
 ) -> tuple[dict, dict[str, dict]]:
     """Run the stages; always writes summary.json, even on failure.
+
+    `layout_digests` are the preflight layout digests the staged copies must match.
 
     Returns the summary and the envelopes its gate findings were computed
     from. The reports written under `work` are inspection copies.
@@ -632,7 +639,7 @@ def run_stages(
         pdk_root = run_flow.resolve_pdk_root(env)
         if not pdk_root:
             raise StageError("could not resolve a PDK root (klt pdk find failed)")
-        staged = stage_inputs(work)
+        staged = stage_inputs(work, layout_digests)
         cell_sources = cell_library_sources(pdk_root, pdk)
 
         current = "parasitics_extract"
@@ -1320,7 +1327,7 @@ verbatim under `flow/{meta['experiment']}/artifacts/{meta['record_id']}/`.
 """
 
 
-def mint_record(summary: dict, results: dict) -> Path:
+def mint_record(summary: dict, results: dict, staged_digests: dict[str, str]) -> Path:
     """Commit the requests, envelopes, SPEF and SDF, then write the record.
 
     `results` are the envelopes `run_stages` computed the summary's gate
@@ -1329,8 +1336,9 @@ def mint_record(summary: dict, results: dict) -> Path:
     never read back.
 
     Before copying evidence, require the four envelopes, check the layout
-    against the latest physical record, check the produced SPEF and SDF
-    against their envelopes, and collect the input digests. Required layout
+    against the latest physical record and against `staged_digests` (what
+    the stages ran on), check the produced SPEF and SDF against their
+    envelopes, and collect the input digests. Required layout
     files must still exist when collected. Check copies against the verified
     output digests before writing the record and manifest.
     """
@@ -1343,6 +1351,10 @@ def mint_record(summary: dict, results: dict) -> Path:
             raise StageError(f"produced {key} file {path} is gone; nothing to record")
     layout_digests = layout_hashes()
     physical_record = physical_record_for_layout(RECORDS_DIR, layout_digests)
+    # A newer physical record can vouch for bytes the tools never read.
+    changed = [rel for rel, digest in layout_digests.items() if staged_digests.get(rel) != digest]
+    if changed:
+        raise StageError(f"{', '.join(changed)} changed since the stages ran; nothing to record")
     supersedes = latest_record_of_kind(RECORDS_DIR, CORNER, RECORD_KIND_POSTLAYOUT)
     sdf_hash = run_flow.sha256_file(produced["sdf"])
     recorded = ((results["sta_sdf"].get("sdf") or {}).get("content_hash"),) + tuple(
@@ -1445,12 +1457,13 @@ def main(argv: list[str] | None = None) -> int:
             raise StageError(
                 "missing " + ", ".join(missing) + " -- run flow/run_physical_utmi_top.py first"
             )
-        physical_record_for_layout(RECORDS_DIR, layout_hashes())
+        layout_digests = layout_hashes()
+        physical_record_for_layout(RECORDS_DIR, layout_digests)
     except run_flow.StageError as exc:
         print(f"postlayout_verify_utmi_top: {exc}", file=sys.stderr)
         return 2
 
-    summary, results = run_stages(env, BUILD_ROOT, klt_cmd=klt_cmd)
+    summary, results = run_stages(env, BUILD_ROOT, layout_digests, klt_cmd=klt_cmd)
     print(f"  stages   : {summary['stage_status']}")
     for finding in summary["gate_findings"]:
         print(f"  - {finding}", file=sys.stderr)
@@ -1463,7 +1476,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.no_record:
         return 1 if summary["gate_findings"] else 0
     try:
-        record = mint_record(summary, results)
+        record = mint_record(summary, results, layout_digests)
     except run_flow.StageError as exc:
         print(f"postlayout_verify_utmi_top: {exc}", file=sys.stderr)
         return 2
