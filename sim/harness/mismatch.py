@@ -280,10 +280,6 @@ def _complete(report_path: Path) -> bool:
         return False
 
 
-def _git(*args: str) -> str:
-    return runner._git(*args)
-
-
 def _run(cmd: list[str], cwd: Path, env: dict | None = None) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, env=env)
 
@@ -461,7 +457,7 @@ def _grade_and_record(spec, spec_bytes: bytes, exp_dir, work, rid, now, klt, env
     if not record:
         return 0 if status == "PASS" else 1
 
-    git = {"head": _git("rev-parse", "HEAD"), "dirty": bool(_git("status", "--porcelain"))}
+    git = runner.git_metadata()
     pdk_ident = {"name": "sky130A", "open_pdks_commit": env_info["open_pdks_commit"],
                  "lib_sha256": env_info["lib_sha256"], "lib": LIB}
     cdir = exp_dir / "campaigns" / rid
