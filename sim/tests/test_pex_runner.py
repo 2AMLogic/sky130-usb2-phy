@@ -95,11 +95,12 @@ FACTS = {
 # the bare deck, so for it only the composition a new run writes is pinned.
 COMPOSED = ("se-receiver-dp-pex", "se-receiver-dm-pex", "dplus-pullup-pex",
             "diff-driver-pex-static", "diff-driver-pex-sq")
-# grading checks per run (per corner: 8 receiver checks, 2 voff bounds + 1 trim)
-CHECKS = {"se-receiver-dp-pex": 16, "se-receiver-dm-pex": 16, "dplus-pullup-pex": 6}
+# grading checks per run (per corner: 18 differential or 8 single-ended checks, 2 voff bounds + 1 trim)
+CHECKS = {"diff-receiver-pex": 36, "se-receiver-dp-pex": 16, "se-receiver-dm-pex": 16, "dplus-pullup-pex": 6}
 # each graded bench's own end-of-run lines over a passing grading (Bench.summarize);
 # the pull-up's best codes are the committed schematic leg through sim/harness/trim.py
 SUMMARY = {
+    "diff-receiver-pex": ["extracted-leg grading: PASS (36 checks)"],
     "se-receiver-dp-pex": ["extracted-leg grading: PASS (16 checks)"],
     "se-receiver-dm-pex": ["extracted-leg grading: PASS (16 checks)"],
     "dplus-pullup-pex": ["extracted trim at tt/3.300V/27C: PASS (best code 8: 1480.33 ohm)",
@@ -248,9 +249,8 @@ def test_bench_configs_cover_five_distinct_leaves():
     decks = {requested_deck(p) for p in benches}
     assert len({deck.parent / inc for deck in decks for inc in pex_runner.deck_includes(deck.read_text())}) == 5
     assert len(decks) == len({p.reference_report for p in benches}) == 6
-    # the differential receiver and driver grade nothing (equivalence.json alone); the
-    # receivers share one evaluator, the pull-up brings its own
-    assert {p.bench for p in benches if p.grade_extracted is None} == {"diff-receiver-pex", "diff-driver-pex"}
+    # Only the driver writes equivalence.json alone. Both single-ended receivers share an evaluator.
+    assert {p.bench for p in benches if p.grade_extracted is None} == {"diff-driver-pex"}
     assert cfg_of("se-receiver-dp-pex").grade_extracted is cfg_of("se-receiver-dm-pex").grade_extracted
     assert cfg_of("dplus-pullup-pex").grade_extracted is not cfg_of("se-receiver-dp-pex").grade_extracted
     assert all((p.grade_extracted is None) == (p.summarize is None) for p in benches)
@@ -999,6 +999,60 @@ def test_second_write_of_the_same_run_id_is_refused(tmp_path, monkeypatch, bench
     assert snap.read_bytes() == composed
 
 
+@pytest.mark.parametrize("bench", ["diff-receiver-pex", "se-receiver-dp-pex", "se-receiver-dm-pex"])
+def test_full_receiver_request_covers_the_reference(tmp_path, monkeypatch, bench):
+    cfg = cfg_of(bench)
+    request = cfg.tb(full=True)
+    tb = json.loads(request.read_text())
+    reference_ids = [c["corner_id"] for c in reference_of(cfg)["corners"]]
+    pairs = pex_equivalence.expected_pairs(tb)
+    assert set(pairs) == {(cid, name) for cid in reference_ids for name in measurements_of(cfg)}
+    assert len(tb["corners"]["units"]) == len(reference_ids)
+    calls = fake_klt(monkeypatch, envelope_from_reference(cfg, corners=reference_ids))
+    freeze_clock(monkeypatch)
+    scratch = scratch_repo(tmp_path, cfg)
+    assert invoke(cfg, ["--full", "--stage-dir", str(tmp_path / "work")], repo=scratch) == 0
+    assert calls[-1][3] == str(cfg.tb(scratch, full=True))
+    stage = tmp_path / "work" / RID
+    assert (stage / "tb-full.json").read_bytes() == request.read_bytes()
+    grading = json.loads((stage / "grading.json").read_text())
+    assert grading["all_pass"] and set(grading["corners"]) == set(reference_ids)
+
+
+@pytest.mark.parametrize("bench", ["dplus-pullup-pex", "diff-driver-pex-static", "diff-driver-pex-sq"])
+def test_full_unavailable_without_request(tmp_path, capsys, bench):
+    cfg = cfg_of(bench)
+    with pytest.raises(SystemExit) as help_exit:
+        invoke(cfg, ["--help"], repo=scratch_repo(tmp_path, cfg))
+    assert help_exit.value.code == 0
+    assert "--full" not in capsys.readouterr().out
+    with pytest.raises(SystemExit) as invalid:
+        invoke(cfg, ["--full"], repo=tmp_path / "repo")
+    assert invalid.value.code == 2
+    assert "unrecognized arguments: --full" in capsys.readouterr().err
+
+
+def test_full_differential_output_failure_despite_equivalence(tmp_path, monkeypatch):
+    cfg = cfg_of("diff-receiver-pex")
+    corners = [c["corner_id"] for c in reference_of(cfg)["corners"]]
+    name = "rxd_pos_min_cm0p80_v"
+    env = envelope_from_reference(cfg, corners=corners, extracted_tweak=((TT, name), lambda _: 0.0))
+    fake_klt(monkeypatch, env)
+    freeze_clock(monkeypatch)
+    scratch = scratch_repo(tmp_path, cfg)
+    assert invoke(cfg, ["--full", "--stage-dir", str(tmp_path / "work")], repo=scratch) == 0
+    stage = tmp_path / "work" / RID
+    equiv = json.loads((stage / "equivalence.json").read_text())
+    assert equiv["equivalent"] and len(equiv["rows"]) == 810
+    grading = json.loads((stage / "grading.json").read_text())
+    assert not grading["all_pass"]
+    checks = [r for c in grading["corners"].values() for r in c["checks"]]
+    assert len(checks) == 810
+    failed, = [r for r in checks if r["verdict"] == "FAIL"]
+    assert (failed["corner_id"], failed["check"], failed["value"]) == (TT, name, 0.0)
+    assert failed["bound"]["min"] == pytest.approx(2.97)
+
+
 @pytest.mark.parametrize("bench", list(FACTS))
 def test_dry_run_is_a_pre_flight_without_extraction(tmp_path, monkeypatch, capsys, bench):
     cfg = cfg_of(bench)
@@ -1048,15 +1102,15 @@ def test_single_driver_bench_selection_runs_only_that_bench(monkeypatch, variant
     assert calls == [variant]
 
 
-# the two grading callbacks: the receivers' shared one and the pull-up's own
-GRADERS = {"se-receiver-dp-pex": SIM / "harness/se_receiver_pex.py",
+# One source per grading callback
+GRADERS = {"diff-receiver-pex": SIM / "diff-receiver-pex/run.py",
+           "se-receiver-dp-pex": SIM / "harness/se_receiver_pex.py",
            "dplus-pullup-pex": SIM / "dplus-pullup-pex/run.py"}
 
 
 @pytest.mark.parametrize("bench", list(CHECKS))
 def test_grading_callbacks_take_their_corner_inputs_from_the_shared_traversal(monkeypatch, bench):
-    """Issue #664: both callbacks -- the receivers' shared one and the pull-up's
-    own -- used to translate the delta rows into per-corner inputs themselves.
+    """Issue #664: each evaluator uses the shared per-corner inputs.
     Each now takes them from `pex_equivalence.extracted_corners` and nothing
     else: what that one traversal yields is what gets graded -- which corners,
     in its order, with its supply and its raw measurements."""

@@ -25,9 +25,9 @@ receiver and driver, 225 for the three smaller leaves). Rows from unrequested
 corners fail the gate.
 
 grading.json is written only for a bench whose `Bench` carries `grade_extracted`:
-the receivers' window/output-level checks (sim/harness/se_receiver_pex.py) and
-the pull-up's trim evaluation (its run.py). The differential receiver and driver
-write only equivalence.json. klt pex grades only the request's declared supply-absolute
+the single-ended receivers' checks (sim/harness/se_receiver_pex.py), differential
+receiver sensitivity and pull-up trim (their respective run.py files). The
+driver writes only equivalence.json. klt pex grades only the request's declared supply-absolute
 limits, so a bench's supply-relative or cross-row criteria are evaluated there,
 per corner, on the requested corners' raw extracted measurements as
 `pex_equivalence.extracted_corners` reads them from the delta rows (the one
@@ -143,8 +143,9 @@ class Bench:
     def bench_dir(self, repo: Path = REPO) -> Path:
         return repo / "sim" / self.bench
 
-    def tb(self, repo: Path = REPO) -> Path:
-        return self.bench_dir(repo) / "testbench" / f"tb{self.suffix}.json"
+    def tb(self, repo: Path = REPO, *, full: bool = False) -> Path:
+        stem = "tb-full" if full else "tb"
+        return self.bench_dir(repo) / "testbench" / f"{stem}{self.suffix}.json"
 
 
 def grade_corners(cfg: Bench, envelope: dict, tb: dict,
@@ -282,8 +283,11 @@ def main(cfg: Bench | tuple[Bench, ...], argv=None, repo: Path = REPO) -> int:
     ap.add_argument("--dry-run", action="store_true", help="klt pex pre-flight, nothing extracted")
     ap.add_argument("--backend", choices=("batch", "local"), default="batch")
     ap.add_argument("--wait-for-capacity", type=int, default=600)
-    ap.add_argument("--full", action="store_true",
-                    help="submit testbench/tb-full.json (the committed reference's full corner set)")
+    if all(b.tb(repo, full=True).is_file() for b in benches):
+        ap.add_argument("--full", action="store_true",
+                        help="submit testbench/tb-full.json (the committed reference's full corner set)")
+    else:
+        ap.set_defaults(full=False)
     ap.add_argument("--stage-dir", type=Path, default=repo / "sim/.work" / benches[0].bench)
     if len(benches) > 1:
         ap.add_argument("--bench", choices=[b.variant for b in benches] + ["both"], default="both")
@@ -294,7 +298,7 @@ def main(cfg: Bench | tuple[Bench, ...], argv=None, repo: Path = REPO) -> int:
     first_error = 0
     for bench in benches:
         if bench.variant:
-            print(f"[{bench.variant}] {bench.tb(repo).name}")
+            print(f"[{bench.variant}] {bench.tb(repo, full=args.full).name}")
         result = run_bench(bench, args, repo)
         if result and not first_error:
             first_error = result
@@ -303,9 +307,7 @@ def main(cfg: Bench | tuple[Bench, ...], argv=None, repo: Path = REPO) -> int:
 
 def run_bench(cfg: Bench, args: argparse.Namespace, repo: Path) -> int:
     started = time.monotonic()
-    request = cfg.tb(repo)
-    if args.full:
-        request = request.with_name(f"tb-full{cfg.suffix}.json")
+    request = cfg.tb(repo, full=args.full)
     if args.dry_run:
         stage = args.stage_dir / f"dry-run{cfg.suffix}"
         stage.mkdir(parents=True, exist_ok=True)
