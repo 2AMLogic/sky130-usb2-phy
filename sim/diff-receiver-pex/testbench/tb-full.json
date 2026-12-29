@@ -448,5 +448,8 @@
   "options": {
     "timeout_s": 60,
     "keep_artifacts": true
+  },
+  "batch": {
+    "launch_timeout_s": 2400
   }
 }
