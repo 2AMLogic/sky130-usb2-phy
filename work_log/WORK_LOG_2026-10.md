@@ -2,6 +2,13 @@
 
 Sections moved byte-for-byte from [WORK_LOG.md](../WORK_LOG.md) by `loom-daemon work-docs archive`.
 
+### 2026-10-29
+
+- **PR #241**: refactor: share se_receiver dm/dp layout generator
+- **Issue #240** (closed): Consolidate se_receiver_dm/dp gen.py: 302-line near-duplicate generators
+- **PR #239**: refactor: share analog leaf generator helpers in gen_common.py
+- **Issue #238** (closed): Consolidate copy-pasted helpers across five analog layout gen.py files
+
 ### 2026-10-28
 
 - **PR #237**: docs: scope netlist byte-identity claims to one host

@@ -820,10 +820,3 @@ by the Guide triage agent. Newest entries first.
 
 - **PR #243**: sim: record D+ pull-up mismatch Monte Carlo; declare driver matching/crossover campaign
 
-### 2026-10-29
-
-- **PR #241**: refactor: share se_receiver dm/dp layout generator
-- **Issue #240** (closed): Consolidate se_receiver_dm/dp gen.py: 302-line near-duplicate generators
-- **PR #239**: refactor: share analog leaf generator helpers in gen_common.py
-- **Issue #238** (closed): Consolidate copy-pasted helpers across five analog layout gen.py files
-
