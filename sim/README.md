@@ -454,6 +454,11 @@ python3 sim/diff-driver-pex/run.py              # batch runs, equivalence gates,
 python3 sim/diff-driver-pex/run.py --bench static    # one bench only
 ```
 
+On klt 0.10.12 the extraction still writes the legacy star on 13 nets
+(record `20261229-095024-49c22f8-static`, netlist only; klayout-tools#11991).
+Allow hours for it: each bench took close to two hours to extract on a loaded
+8-vCPU host.
+
 Records: `diff-driver-pex/records/`, one history per bench (record ids end in
 `-static` or `-sq`). **No record there is item-7 citable evidence**: each says
 so in its own Status, where it also names the upstream issue that owns the gap
