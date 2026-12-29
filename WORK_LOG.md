@@ -11,8 +11,18 @@ by the Guide triage agent. Newest entries first.
 
 ## Entries
 
+### 2026-12-29
+
+- **PR #1074**: chore(loom): resync installed Loom to v0.20.200
+
 ### 2026-12-28
 
+- **PR #1073**: chore(loom): resync installed Loom to v0.20.199
+- **Issue #1069** (closed): usb_utmi_top: false TxReady when TxValid rises as a packet ends, so the next packet loses its first byte
+- **PR #1072**: fix(rtl): no TxReady for a byte the framer did not take when TxValid rises as a packet ends
+- **PR #1070**: chore(loom): resync installed Loom to v0.20.196
+- **Issue #1067** (closed): Build PEX grading reports once for the single-ended receivers and D+ pull-up
+- **PR #1068**: refactor(sim): share the PEX graders' report assembly
 - **PR #879**: docs: record driver yield feasibility study as decision record 0019
 - **Issue #860** (closed): T1 item 6 (analog): driver matching and crossover miss the yield target; study schematic-level levers and record feasibility in a decision record
 
@@ -819,11 +829,4 @@ by the Guide triage agent. Newest entries first.
 ### 2026-10-30
 
 - **PR #243**: sim: record D+ pull-up mismatch Monte Carlo; declare driver matching/crossover campaign
-
-### 2026-10-29
-
-- **PR #241**: refactor: share se_receiver dm/dp layout generator
-- **Issue #240** (closed): Consolidate se_receiver_dm/dp gen.py: 302-line near-duplicate generators
-- **PR #239**: refactor: share analog leaf generator helpers in gen_common.py
-- **Issue #238** (closed): Consolidate copy-pasted helpers across five analog layout gen.py files
 
