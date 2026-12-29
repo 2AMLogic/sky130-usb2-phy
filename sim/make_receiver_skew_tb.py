@@ -16,6 +16,8 @@ import json
 import sys
 from pathlib import Path
 
+from tb_targets import check_or_write
+
 SIM = Path(__file__).resolve().parent
 DERIVED_BY = "* Derived by sim/make_receiver_skew_tb.py; do not edit by hand."
 EXP = "receiver-edge-skew"
@@ -202,23 +204,7 @@ def targets():
 
 
 def main(argv):
-    check = "--check" in argv
-    stale = []
-    for rel, text in targets():
-        dst = SIM / rel
-        if check:
-            if dst.is_file() and dst.read_text() == text:
-                continue
-            stale.append(rel)
-        else:
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            dst.write_text(text)
-    if stale:
-        print("stale testbench inputs (rerun without --check to rewrite):", file=sys.stderr)
-        for rel in stale:
-            print(f"  sim/{rel}", file=sys.stderr)
-        return 1
-    return 0
+    return check_or_write(SIM, targets(), "--check" in argv, create_missing=True)
 
 
 if __name__ == "__main__":
