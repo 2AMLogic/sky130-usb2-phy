@@ -26,7 +26,10 @@ import json
 import sys
 from pathlib import Path
 
-from tb_targets import check_or_write
+if __spec__ and __spec__.parent:
+    from .tb_targets import check_or_write
+else:
+    from tb_targets import check_or_write
 
 SIM = Path(__file__).resolve().parent
 DERIVED_BY = "* Derived by sim/make_dplus_pullup_load_tb.py; do not edit by hand."
