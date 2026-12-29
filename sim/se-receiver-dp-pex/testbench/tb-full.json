@@ -1,0 +1,1648 @@
+{
+  "netlist": "se_rx_dp_pex_tb.spice",
+  "engine": "ngspice",
+  "backend": "batch",
+  "models": {
+    "pdk": "sky130A",
+    "lib": "libs.tech/ngspice/sky130.lib.spice"
+  },
+  "corners": {
+    "units": [
+      {
+        "process": "tt",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "tt",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "tt",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "tt",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "tt",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "tt",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "tt",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "tt",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "tt",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "sf",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "sf",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "sf",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "sf",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "sf",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "sf",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "sf",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "sf",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "sf",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "ff",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "ff",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "ff",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "ff",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "ff",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "ff",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "ff",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "ff",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "ff",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "ss",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "ss",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "ss",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "ss",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "ss",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "ss",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "ss",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "ss",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "ss",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "fs",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "fs",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "fs",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "fs",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "fs",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "fs",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "fs",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "fs",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "fs",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "ll",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "ll",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "ll",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "ll",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "ll",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "ll",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "ll",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "ll",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "ll",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "sf_ll",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "sf_ll",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "sf_ll",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "sf_ll",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "sf_ll",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "sf_ll",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "sf_ll",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "sf_ll",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "sf_ll",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "ff_ll",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "ff_ll",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "ff_ll",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "ff_ll",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "ff_ll",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "ff_ll",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "ff_ll",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "ff_ll",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "ff_ll",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "ss_ll",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "ss_ll",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "ss_ll",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "ss_ll",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "ss_ll",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "ss_ll",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "ss_ll",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "ss_ll",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "ss_ll",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "fs_ll",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "fs_ll",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "fs_ll",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "fs_ll",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "fs_ll",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "fs_ll",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "fs_ll",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "fs_ll",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "fs_ll",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "hh",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "hh",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "hh",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "hh",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "hh",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "hh",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "hh",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "hh",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "hh",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "sf_hh",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "sf_hh",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "sf_hh",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "sf_hh",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "sf_hh",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "sf_hh",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "sf_hh",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "sf_hh",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "sf_hh",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "ff_hh",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "ff_hh",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "ff_hh",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "ff_hh",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "ff_hh",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "ff_hh",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "ff_hh",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "ff_hh",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "ff_hh",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "ss_hh",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "ss_hh",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "ss_hh",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "ss_hh",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "ss_hh",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "ss_hh",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "ss_hh",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "ss_hh",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "ss_hh",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "fs_hh",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "fs_hh",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "fs_hh",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "fs_hh",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "fs_hh",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "fs_hh",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "fs_hh",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "fs_hh",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "fs_hh",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "hl",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "hl",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "hl",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "hl",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "hl",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "hl",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "hl",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "hl",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "hl",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "sf_hl",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "sf_hl",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "sf_hl",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "sf_hl",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "sf_hl",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "sf_hl",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "sf_hl",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "sf_hl",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "sf_hl",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "ff_hl",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "ff_hl",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "ff_hl",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "ff_hl",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "ff_hl",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "ff_hl",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "ff_hl",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "ff_hl",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "ff_hl",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "ss_hl",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "ss_hl",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "ss_hl",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "ss_hl",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "ss_hl",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "ss_hl",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "ss_hl",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "ss_hl",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "ss_hl",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "fs_hl",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "fs_hl",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "fs_hl",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "fs_hl",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "fs_hl",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "fs_hl",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "fs_hl",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "fs_hl",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "fs_hl",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "lh",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "lh",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "lh",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "lh",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "lh",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "lh",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "lh",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "lh",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "lh",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "sf_lh",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "sf_lh",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "sf_lh",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "sf_lh",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "sf_lh",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "sf_lh",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "sf_lh",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "sf_lh",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "sf_lh",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "ff_lh",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "ff_lh",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "ff_lh",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "ff_lh",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "ff_lh",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "ff_lh",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "ff_lh",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "ff_lh",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "ff_lh",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "ss_lh",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "ss_lh",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "ss_lh",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "ss_lh",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "ss_lh",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "ss_lh",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "ss_lh",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "ss_lh",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "ss_lh",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "fs_lh",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "fs_lh",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "fs_lh",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.0
+        }
+      },
+      {
+        "process": "fs_lh",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "fs_lh",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "fs_lh",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.3
+        }
+      },
+      {
+        "process": "fs_lh",
+        "temperature_c": -40,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "fs_lh",
+        "temperature_c": 27,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      },
+      {
+        "process": "fs_lh",
+        "temperature_c": 100,
+        "supply_v": {
+          "vsup": 3.6
+        }
+      }
+    ]
+  },
+  "analysis": {
+    "kind": "dc",
+    "args": "vin 0 3.0 0.001"
+  },
+  "measurements": [
+    {
+      "name": "vth_v",
+      "spice": ".meas dc vth_v WHEN v(rxdp)=v(half) RISE=1",
+      "unit": "V",
+      "limits": {
+        "min": 0.8,
+        "max": 2.0
+      }
+    },
+    {
+      "name": "vth_last_v",
+      "spice": ".meas dc vth_last_v WHEN v(rxdp)=v(half) CROSS=LAST",
+      "unit": "V",
+      "limits": {
+        "min": 0.8,
+        "max": 2.0
+      }
+    },
+    {
+      "name": "rxd_low_max_v",
+      "spice": ".meas dc rxd_low_max_v MAX v(rxdp) FROM=0 TO=0.8",
+      "unit": "V"
+    },
+    {
+      "name": "rxd_high_min_v",
+      "spice": ".meas dc rxd_high_min_v MIN v(rxdp) FROM=2.0 TO=3.0",
+      "unit": "V"
+    },
+    {
+      "name": "rxd_at_vil_v",
+      "spice": ".meas dc rxd_at_vil_v FIND v(rxdp) AT=0.8",
+      "unit": "V"
+    },
+    {
+      "name": "rxd_at_vih_v",
+      "spice": ".meas dc rxd_at_vih_v FIND v(rxdp) AT=2.0",
+      "unit": "V"
+    },
+    {
+      "name": "isup_ua",
+      "spice": ".meas dc isup_ua FIND i(vi) AT=1.4",
+      "unit": "A",
+      "limits": {
+        "min": 1e-06,
+        "max": 0.0005
+      }
+    }
+  ],
+  "options": {
+    "timeout_s": 120,
+    "keep_artifacts": true
+  },
+  "remote": {
+    "hosts": 8
+  }
+}

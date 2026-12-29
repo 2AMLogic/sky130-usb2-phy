@@ -282,6 +282,8 @@ def main(cfg: Bench | tuple[Bench, ...], argv=None, repo: Path = REPO) -> int:
     ap.add_argument("--dry-run", action="store_true", help="klt pex pre-flight, nothing extracted")
     ap.add_argument("--backend", choices=("batch", "local"), default="batch")
     ap.add_argument("--wait-for-capacity", type=int, default=600)
+    ap.add_argument("--full", action="store_true",
+                    help="submit testbench/tb-full.json (the committed reference's full corner set)")
     ap.add_argument("--stage-dir", type=Path, default=repo / "sim/.work" / benches[0].bench)
     if len(benches) > 1:
         ap.add_argument("--bench", choices=[b.variant for b in benches] + ["both"], default="both")
@@ -302,6 +304,8 @@ def main(cfg: Bench | tuple[Bench, ...], argv=None, repo: Path = REPO) -> int:
 def run_bench(cfg: Bench, args: argparse.Namespace, repo: Path) -> int:
     started = time.monotonic()
     request = cfg.tb(repo)
+    if args.full:
+        request = request.with_name(f"tb-full{cfg.suffix}.json")
     if args.dry_run:
         stage = args.stage_dir / f"dry-run{cfg.suffix}"
         stage.mkdir(parents=True, exist_ok=True)
