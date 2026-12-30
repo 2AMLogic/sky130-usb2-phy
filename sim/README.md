@@ -514,6 +514,8 @@ the static and signal-quality variants for its requests and run IDs.
 `sim/tests/test_pex_runner.py` exercises all five entry points. The single-ended
 receivers share extracted-leg grading in `sim/harness/se_receiver_pex.py`.
 The differential receiver and pull-up supply their own evaluators in `run.py`.
+The receivers and the pull-up's disabled-state checks, which report raw values
+and grade scaled ones, build each such row with `pex_runner.check_row`.
 All three evaluators pass their per-corner
 checks to `pex_runner.grade_corners`, the one report assembly in
 `sim/harness/pex_runner.py`: it reads each requested corner's id, supply and raw
