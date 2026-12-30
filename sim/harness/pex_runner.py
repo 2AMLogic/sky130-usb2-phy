@@ -186,20 +186,23 @@ def grade_corners(cfg: Bench, envelope: dict, tb: dict,
     return {"leaf": cfg.leaf, "leg": "extracted", "all_pass": all_pass, "corners": corners}
 
 
+def check_verdict(name: str, rule: dict, meas: dict, supply: float) -> str:
+    """Grade a scaled measurement at the corner supply. A missing measurement fails."""
+    passed = name in meas and not results.rule_problems(name, rule, meas, supply)
+    return "pass" if passed else "FAIL"
+
+
 def check_row(cid: str, supply: float, meas: dict, name: str, rule: dict,
               label: str, value: object, bound: str) -> dict:
     """One `checks` row of a `grade_corners` entry, graded by a schematic bench rule.
 
-    The verdict reads only `meas`, the corner's scaled measurements: it passes when
-    `name` is present there and `results.rule_problems` finds nothing at this supply.
-    `value` is only displayed, in whatever units the evaluator reports; a non-finite
-    float is written as null.
+    The verdict uses the scaled measurements in `meas`. The row displays `value`
+    in the evaluator's units, with a non-finite float written as null.
     """
-    passed = name in meas and not results.rule_problems(name, rule, meas, supply)
     if isinstance(value, float) and not math.isfinite(value):
         value = None  # JSON has no representation for infinity or NaN.
     return {"corner_id": cid, "check": label, "value": value,
-            "verdict": "pass" if passed else "FAIL", "bound": bound}
+            "verdict": check_verdict(name, rule, meas, supply), "bound": bound}
 
 
 def head_sha(repo: Path = REPO) -> str:

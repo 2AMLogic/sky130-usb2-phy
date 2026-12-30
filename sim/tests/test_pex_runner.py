@@ -800,6 +800,7 @@ def test_receiver_extracted_leg_failure_is_graded_not_exit_changing(
               if c["verdict"] == "FAIL"]
     assert [(c["corner_id"], c["check"]) for c in failed] == \
         [(TT, "rxd_low_max_v <= 0.1*VDD")]
+    assert list(failed[0]) == ["corner_id", "check", "value", "verdict", "bound"]
     assert failed[0]["bound"] == "<= 0.33 V"
 
 
@@ -1073,6 +1074,7 @@ def test_full_differential_output_failure_despite_equivalence(tmp_path, monkeypa
     checks = [r for c in grading["corners"].values() for r in c["checks"]]
     assert len(checks) == 810
     failed, = [r for r in checks if r["verdict"] == "FAIL"]
+    assert list(failed) == ["corner_id", "check", "value", "bound", "verdict"]
     assert (failed["corner_id"], failed["check"], failed["value"]) == (TT, name, 0.0)
     assert failed["bound"]["min"] == pytest.approx(2.97)
 
