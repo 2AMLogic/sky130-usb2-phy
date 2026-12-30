@@ -90,6 +90,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     SKY130_ERC_DECK,
     STA_SLACK_FIELDS,
     STA_TIMING_FIELDS,
+    SYNTH_REPORT_FILENAME,
     RecordMetaMarkerError,
     analog_erc_fields,
     clock_domain_coverage,
@@ -100,7 +101,9 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     parse_record_meta,
     sdf_dropped_counts,
     supply_net_correspondence,
+    supply_to_signal_pairings,
     utmi_erc_fields,
+    warnings_only_mismatches,
 )
 from utmi_port_suite import UTMI_PORT_TESTS, port_suite_passed  # noqa: E402
 
@@ -1878,12 +1881,12 @@ def check_synthesis_only(
         netlist_block = synth_block.get("netlist") if isinstance(synth_block, dict) else None
         netlist_path = netlist_block.get("path") if isinstance(netlist_block, dict) else None
         if not any(
-            isinstance(a, dict) and str(a.get("path", "")).endswith("/synthesize-report.json")
+            isinstance(a, dict) and str(a.get("path", "")).endswith(f"/{SYNTH_REPORT_FILENAME}")
             for a in artifacts
         ):
             findings.add(
                 "synthesis-only",
-                f"{name}: provenance.artifacts does not include the synthesize-report.json "
+                f"{name}: provenance.artifacts does not include the {SYNTH_REPORT_FILENAME} "
                 "envelope",
             )
         check_hashed_entries(
@@ -2016,40 +2019,21 @@ def check_netlist_delta_disclosure(
         # records do not carry is a misstatement, not a disclosure. A missing
         # or non-string provenance.klt_version is required-fields' finding,
         # not this rule's.
-        recorded_prior = prior.get("provenance")
-        recorded_new = meta.get("provenance")
-        prior_klt_recorded = (
-            recorded_prior.get("klt_version")
-            if isinstance(recorded_prior, dict)
-            else None
-        )
-        new_klt_recorded = (
-            recorded_new.get("klt_version") if isinstance(recorded_new, dict) else None
-        )
-        if (
-            prior_klt
-            and isinstance(prior_klt_recorded, str)
-            and prior_klt_recorded.strip()
-            and prior_klt != prior_klt_recorded.strip()
+        for field, disclosed, record, label in (
+            ("prior_klt_version", prior_klt, prior, "the superseded record's"),
+            ("new_klt_version", new_klt, meta, "this record's"),
         ):
-            findings.add(
-                "synthesis-only",
-                f"{name}: netlist_delta.prior_klt_version {prior_klt!r} disagrees with "
-                f"the superseded record's own provenance.klt_version "
-                f"{prior_klt_recorded.strip()!r} (rule 8f)",
+            provenance = record.get("provenance")
+            recorded = (
+                provenance.get("klt_version") if isinstance(provenance, dict) else None
             )
-        if (
-            new_klt
-            and isinstance(new_klt_recorded, str)
-            and new_klt_recorded.strip()
-            and new_klt != new_klt_recorded.strip()
-        ):
-            findings.add(
-                "synthesis-only",
-                f"{name}: netlist_delta.new_klt_version {new_klt!r} disagrees with this "
-                f"record's own provenance.klt_version {new_klt_recorded.strip()!r} "
-                "(rule 8f)",
-            )
+            recorded = recorded.strip() if isinstance(recorded, str) else ""
+            if disclosed and recorded and disclosed != recorded:
+                findings.add(
+                    "synthesis-only",
+                    f"{name}: netlist_delta.{field} {disclosed!r} disagrees with "
+                    f"{label} own provenance.klt_version {recorded!r} (rule 8f)",
+                )
 
 
 def find_chain_anomalies(
@@ -2544,28 +2528,6 @@ PHYSICAL_REPORTS = (
 )
 
 
-def supply_to_signal_pairings(lvs: dict) -> list[dict]:
-    """`net_correspondence` rows pairing a layout supply net with a reference signal net.
-
-    The stub's LVS reports carry `{"layout": "VGND", "reference": "TXREADY"}`
-    under an overall `match` (issues #59/#66/#69, klayout-tools#2136): its
-    gate-level-Verilog reference has no supply pins, so nothing rejects the
-    pairing. One implementation for the driver (which records the list) and
-    the lint (which re-derives it from the committed envelope).
-    """
-    supplies = set((lvs.get("power_connectivity") or {}).get("power_pins") or []) | {
-        "VPWR",
-        "VGND",
-        "VPB",
-        "VNB",
-    }
-    return [
-        {"layout": r.get("layout"), "reference": r.get("reference"), "pin": r.get("pin")}
-        for r in (lvs.get("net_correspondence") or [])
-        if isinstance(r, dict) and r.get("layout") in supplies and r.get("reference") is not None
-    ]
-
-
 def cited_artifacts(meta: dict, names: tuple[str, ...] = PHYSICAL_REPORTS) -> dict[str, dict]:
     """`{file name: artifact row}` over the requested `names`, first match each.
 
@@ -2893,18 +2855,19 @@ def check_physical(
         for key in ("status", "error_count"):
             if sl.get(key) != lvs.get(key):
                 findings.add(tag, f"{name}: stages.lvs.{key} differs from {lvs_name}")
-        envelope_warnings = [m for m in (lvs.get("mismatches") or []) if m.get("severity") != "error"]
+        envelope_warnings = warnings_only_mismatches(lvs.get("mismatches") or [])
         if len(sl.get("warnings_only_mismatches") or []) != len(envelope_warnings):
             findings.add(
                 tag,
                 f"{name}: stages.lvs.warnings_only_mismatches lists {len(sl.get('warnings_only_mismatches') or [])} "
                 f"entr(ies) but {lvs_name} carries {len(envelope_warnings)} warning(s)",
             )
-        if sl.get("supply_to_signal_pairings") != supply_to_signal_pairings(lvs):
+        envelope_pairings = supply_to_signal_pairings(lvs)
+        if sl.get("supply_to_signal_pairings") != envelope_pairings:
             findings.add(
                 tag,
                 f"{name}: stages.lvs.supply_to_signal_pairings is {sl.get('supply_to_signal_pairings')!r} "
-                f"but {lvs_name} carries {supply_to_signal_pairings(lvs)!r} -- the "
+                f"but {lvs_name} carries {envelope_pairings!r} -- the "
                 "VGND-to-signal artifact (#66, #69) is recorded or absent, never asserted",
             )
         env_power = lvs.get("power_connectivity") or {}

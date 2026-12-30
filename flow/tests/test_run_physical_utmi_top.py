@@ -309,9 +309,35 @@ def test_dry_run_plans_from_the_requests_it_checked(monkeypatch, capsys):
     assert reads() == [len(CORNERS)] * len(CHECKED_STAGES)
 
 
-def test_dry_run_all_corners(capsys):
+def timed_def_lines(out: str) -> dict[str, str]:
+    """Each previewed corner's `timed def:` line."""
+    lines = {}
+    for block in out.split("== corner ")[1:]:
+        (line,) = [ln for ln in block.splitlines() if ln.startswith("    timed def: ")]
+        lines[block.split()[0]] = line
+    return lines
+
+
+def reject_summary_reads(monkeypatch) -> None:
+    load_json = run_flow.load_json
+
+    def load(path):
+        assert Path(path).name != "summary.json", f"the dry run read {path}"
+        return load_json(path)
+
+    monkeypatch.setattr(run_flow, "load_json", load)
+
+
+def test_dry_run_all_corners(monkeypatch, capsys):
+    reject_summary_reads(monkeypatch)
     assert rp.main(["--dry-run"]) == 0
     out = capsys.readouterr().out
+    lines = timed_def_lines(out)
+    assert list(lines) == rp.run_order(CORNERS)
+    assert "this corner's own build" in lines.pop(rp.LAYOUT_OF_RECORD_CORNER)
+    for line in lines.values():
+        assert f"the DEF the {rp.LAYOUT_OF_RECORD_CORNER} corner produces in this run" in line
+        assert "staged into this corner's work dir" in line
     for c in CORNERS:
         assert f"== corner {c} ==" in out
     assert "design/netlist/usb_utmi_top.v" in out
@@ -321,6 +347,14 @@ def test_dry_run_all_corners(capsys):
     for c in CORNERS:
         assert f"par.pdk.corner={c}  sta.pdk.corner={c}" in out
     assert out.count("identical to utmi_stub") == len(CORNERS)
+
+
+def test_dry_run_single_corner_names_the_committed_def(monkeypatch, capsys):
+    reject_summary_reads(monkeypatch)
+    assert rp.main(["--dry-run", "--corners", "tt_025C_1v80"]) == 0
+    line = timed_def_lines(capsys.readouterr().out)["tt_025C_1v80"]
+    assert f"the committed {run_flow.rel_to_repo(rp.COMMITTED_DEF)}" in line
+    assert "staged into this corner's work dir" in line
 
 
 def test_unknown_corner_rejected():
@@ -1410,20 +1444,39 @@ def test_the_record_freezes_the_drc_report_the_gate_read(tmp_path, monkeypatch, 
     assert json.loads(scratch.read_text()) == (clean if replacement is None else SEVEN_VIOLATIONS)
 
 
-def test_every_archived_report_is_the_scratch_report_byte_for_byte(tmp_path, monkeypatch):
+def test_archive_pins_match_files_in_order_and_only_copied_requests_are_reread(tmp_path, monkeypatch):
     sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), lambda env, klt_cmd=None: CLEAN_ERC)
     write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST).removeprefix("sha256:")})
-    assert rp.main(PUBLISH) == 0
+    archive_reads = []
+    real_open = Path.open
+
+    def track_reads(path, mode="r", *args, **kwargs):
+        if mode.startswith("r") and path.is_relative_to(rp.ARTIFACTS_DIR):
+            archive_reads.append(path.name)
+        return real_open(path, mode, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", track_reads)
+        assert rp.main(PUBLISH) == 0
+
+    assert sorted(archive_reads) == sorted(
+        rp.REQUEST_NAMES[stage] for stage in rp.STAGE_ORDER if stage not in ("sta", "drc"))
     meta, artifacts = published_record()
     work = rp.BUILD_ROOT / RECORD_CORNER
-    assert sorted(p.name for p in artifacts.iterdir()) == sorted(
+    archived = sorted(artifacts.iterdir())
+    assert [p.name for p in archived] == sorted(
         name for stage in rp.STAGE_ORDER for name in (rp.REPORT_NAMES[stage], rp.REQUEST_NAMES[stage]))
+    assert meta["provenance"]["artifacts"] == [
+        {"path": run_flow.rel_to_repo(p), "content_hash": run_flow.sha256_file(p)} for p in [*archived, rp.ERC_REPORT]
+    ] + [
+        {"path": rel, "content_hash": run_flow.sha256_file(rp.LAYOUT_DIR / Path(rel).name)}
+        for rel in rp.LAYOUT_OF_RECORD_PATHS.values()
+    ]
+    for path in archived:
+        assert path.read_bytes() == (work / path.name).read_bytes(), path.name
     for stage in rp.STAGE_ORDER:
         name = rp.REPORT_NAMES[stage]
         scratch = (work / name).read_bytes()
-        assert (artifacts / name).read_bytes() == scratch, stage
-        assert {"path": run_flow.rel_to_repo(artifacts / name),
-                "content_hash": run_flow.sha256_file(work / name)} in meta["provenance"]["artifacts"], stage
         envelope = json.loads(scratch)
         assert scratch == (json.dumps(envelope, indent=2) + "\n").encode("utf-8"), stage
         if "status" in envelope:

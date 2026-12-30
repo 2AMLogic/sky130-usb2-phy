@@ -122,7 +122,6 @@ from check_records import (  # noqa: E402  (path set above on purpose)
     hold_slack_ok,
     is_sentinel,
     sha256_bytes,
-    supply_to_signal_pairings,
 )
 from record_projections import (  # noqa: E402  (path set above on purpose)
     LAYOUT_OF_RECORD_CORNER,
@@ -131,7 +130,9 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     PHYSICAL_REPORT_FILENAMES,
     PHYSICAL_REQUEST_FILENAMES,
     STA_TIMING_FIELDS,
+    supply_to_signal_pairings,
     utmi_erc_fields,
+    warnings_only_mismatches,
 )
 
 REPO_ROOT = run_flow.REPO_ROOT
@@ -1146,7 +1147,7 @@ def build_record_meta(
                 "mismatch_count": lvs.get("mismatch_count"),
                 "category_counts": lvs.get("category_counts"),
                 "counts": lvs.get("counts"),
-                "warnings_only_mismatches": run_flow.warnings_only_mismatches(lvs),
+                "warnings_only_mismatches": warnings_only_mismatches(lvs.get("mismatches", [])),
                 "power_connectivity": power,
                 "supply_to_signal_pairings": supply_to_signal_pairings(lvs),
                 "supply_to_signal_note": (
@@ -1436,23 +1437,31 @@ def commit_corner(
     scratch reports they were written to: the record's stage blocks are
     built from the former and the archived reports are the latter, so a
     scratch file changed since the corner ran reaches neither (issue #1045).
+    Each archived report and retained input is pinned from the bytes written here.
     """
     results = {stage: report.envelope for stage, report in reports.items()}
     inputs = {stage: report.stage_input for stage, report in reports.items() if report.stage_input is not None}
     artifacts_dir = ARTIFACTS_DIR / record_id
     artifacts_dir.mkdir(parents=True, exist_ok=True)
+    retained_hashes: dict[Path, str] = {}
+
+    def write_retained(name: str, contents: bytes) -> None:
+        path = artifacts_dir / name
+        path.write_bytes(contents)
+        retained_hashes[path] = sha256_bytes(contents)
+
     for stage in STAGE_ORDER:
         if stage in reports:
-            (artifacts_dir / REPORT_NAMES[stage]).write_bytes(reports[stage].contents)
+            write_retained(REPORT_NAMES[stage], reports[stage].contents)
         request_name = REQUEST_NAMES.get(stage)
         if request_name is None:
             continue
         if stage in RECORD_INPUT_STAGES:
-            (artifacts_dir / request_name).write_bytes(inputs[stage].contents)
+            write_retained(request_name, inputs[stage].contents)
         elif (work / request_name).is_file():
             shutil.copy2(work / request_name, artifacts_dir / request_name)
     artifacts = [
-        {"path": run_flow.rel_to_repo(p), "content_hash": run_flow.sha256_file(p)}
+        {"path": run_flow.rel_to_repo(p), "content_hash": retained_hashes.get(p) or run_flow.sha256_file(p)}
         for p in sorted(artifacts_dir.iterdir())
         if p.is_file()
     ]
@@ -1511,10 +1520,11 @@ def timed_def_plan(corner: str, corners: list[str]) -> str:
     if corner == LAYOUT_OF_RECORD_CORNER:
         return (f"this corner's own build ({PLAN_DEF}), the layout of record; it is committed as "
                 f"{run_flow.rel_to_repo(COMMITTED_DEF)}")
-    try:
-        return f"the layout-of-record DEF {timed_def_for(corner, corners)}, staged into this corner's work dir"
-    except run_flow.StageError as exc:
-        return f"the layout-of-record DEF, staged into this corner's work dir -- NOT AVAILABLE: {exc}"
+    if LAYOUT_OF_RECORD_CORNER in corners:
+        source = f"the DEF the {LAYOUT_OF_RECORD_CORNER} corner produces in this run"
+    else:
+        source = f"the committed {run_flow.rel_to_repo(COMMITTED_DEF)}"
+    return f"the layout-of-record DEF, {source}, staged into this corner's work dir"
 
 
 def main(argv: list[str] | None = None) -> int:

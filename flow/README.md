@@ -453,8 +453,7 @@ What is frozen, exactly:
   documents are still validated by rule 7, and the real top's static gate
   holds its P&R and LVS requests against `request-par-utmi_stub.json` and
   `request-lvs-utmi_stub.json` (the PDN `power` block and the LVS
-  `power_connectivity` gate). `rtl/utmi_stub.v` and its cocotb suite stay
-  too (an item 9 inventory member).
+  `power_connectivity` gate). `rtl/utmi_stub.v` stays too.
 
 What is given up, stated plainly:
 

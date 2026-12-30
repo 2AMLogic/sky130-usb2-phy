@@ -7,10 +7,15 @@ For analog layout records, `supply_net_correspondence` (#748) selects a curated
 LVS report's supply rows. `analog_erc_fields` (#1053) derives the eleven
 `stages.erc` fields from the ERC envelope. UTMI post-layout records project
 test results and SDF dropped-class counts from functional-verification
-envelopes, and clock-domain coverage from the as-built netlist and SDF. `utmi_erc_fields`
+envelopes, and clock-domain coverage from the as-built netlist and SDF.
+`warnings_only_mismatches` and `supply_to_signal_pairings` derive two
+`stages.lvs` fields of a UTMI physical record from its LVS envelope. `utmi_erc_fields`
 (#1236) derives the seven `stages.erc` supply-read fields of a UTMI physical record.
 `STA_SLACK_FIELDS` and `STA_TIMING_FIELDS` (#1277) name the STA envelope's
 timing results that the UTMI physical and post-layout records quote.
+
+`SYNTH_REPORT_FILENAME` (#1566) names the UTMI synthesis envelope, shared by the
+synthesis driver and the flow lint.
 
 `POSTLAYOUT_REPORT_FILENAMES` and `POSTLAYOUT_REQUEST_FILENAMES` (#1499) name
 the UTMI post-layout reports and as-run requests by stage, shared by the
@@ -60,6 +65,9 @@ ANALOG_REPORT_FILENAMES = {
     "lvs_curated": "lvs-curated-report.json",
     "erc": "erc-supply-report.json",
 }
+
+# UTMI synthesis envelope basename.
+SYNTH_REPORT_FILENAME = "synthesize-report.json"
 
 # UTMI post-layout basenames by stage, in stage order: each stage's report and
 # its as-run request.
@@ -189,6 +197,46 @@ def rows_of_rule(rows: Iterable | None, rule: str) -> list[dict]:
     return [
         row for row in (rows or [])
         if isinstance(row, dict) and str(row.get("id", "")).startswith(rule)
+    ]
+
+
+def warnings_only_mismatches(mismatches: Iterable[dict]) -> list[dict]:
+    """The LVS mismatch rows whose severity is not `error`, as a UTMI physical record stores them.
+
+    Each kept row becomes `category`, `severity` and `description`, in the
+    envelope's order. A row without a severity is kept. The caller takes the
+    rows from the envelope and decides how an absent or null list reads.
+    """
+    return [
+        {
+            "category": m.get("category"),
+            "severity": m.get("severity"),
+            "description": m.get("description"),
+        }
+        for m in mismatches
+        if m.get("severity") != "error"
+    ]
+
+
+def supply_to_signal_pairings(lvs: dict) -> list[dict]:
+    """`net_correspondence` rows pairing a layout supply net with a reference signal net.
+
+    The stub's LVS reports carry `{"layout": "VGND", "reference": "TXREADY"}`
+    under an overall `match` (issues #59/#66/#69, klayout-tools#2136): its
+    gate-level-Verilog reference has no supply pins, so nothing rejects the
+    pairing. One implementation for the driver (which records the list) and
+    the lint (which re-derives it from the committed envelope).
+    """
+    supplies = set((lvs.get("power_connectivity") or {}).get("power_pins") or []) | {
+        "VPWR",
+        "VGND",
+        "VPB",
+        "VNB",
+    }
+    return [
+        {"layout": r.get("layout"), "reference": r.get("reference"), "pin": r.get("pin")}
+        for r in (lvs.get("net_correspondence") or [])
+        if isinstance(r, dict) and r.get("layout") in supplies and r.get("reference") is not None
     ]
 
 
