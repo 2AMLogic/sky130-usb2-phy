@@ -709,6 +709,16 @@ def test_the_campaign_reports_are_read_once(tmp_path, monkeypatch):
     assert Counter(opened) == Counter(reports)
 
 
+def test_the_pin_comparisons_reuse_the_file_map_digests(tmp_path, monkeypatch):
+    """The deck and report pins are compared with the digests the file map check verified: a
+    committed record's re-derivation hashes no member again."""
+    def rehash(data):
+        raise AssertionError("a verified member was hashed again")
+    monkeypatch.setattr(ml, "sha256_bytes", rehash)
+    exp = build_tree(tmp_path)
+    assert lint(exp) == []
+
+
 def test_derive_is_handed_the_decks_the_reports_and_the_campaign_json_and_nothing_else(tmp_path, monkeypatch):
     """Retention covers the JSON the re-derivation decodes alongside the decks and the simulator
     reports: the frozen `mc.json`, each request, and each sample set, limits file and yield report
@@ -1281,11 +1291,13 @@ def test_recorded_run_fails_closed_before_submitting(monkeypatch):
     assert run_mismatch.main(["diff-receiver-mismatch"]) == 4
 
 
-def test_load_json_reports_a_filename_it_cannot_open_instead_of_raising():
-    """A manifest-supplied filename with an embedded NUL makes `read_bytes()` raise `ValueError`,
-    not `OSError`; it is the `unreadable JSON` finding, as before the single-read change."""
-    from harness import integrity
-    bad = Path("yield\0.json")
-    problems = []
-    assert integrity.load_json(bad, problems, "rec") is None
-    assert len(problems) == 1 and problems[0].startswith("rec: unreadable JSON yield")
+def test_a_yield_name_with_an_embedded_nul_is_an_unreadable_json_finding(tmp_path):
+    """A manifest-supplied name no file can have is a finding, not a crash of the lint."""
+    exp = build_tree(tmp_path)
+    cdir = exp / "campaigns" / RID
+    m = json.loads((cdir / "evidence.json").read_text())
+    name = "yield\0.json"
+    m["yields"][0]["yield"] = name
+    write_tree(exp, cdir, {n: (cdir / n).read_bytes() for n in m["files"]}, m)
+    findings = lint(exp)
+    assert len(findings) == 1 and findings[0].startswith(f"{RID}: unreadable JSON {name} (")

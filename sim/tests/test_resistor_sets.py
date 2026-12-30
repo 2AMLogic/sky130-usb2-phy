@@ -19,6 +19,7 @@ import run_corners
 from conftest import (RL, copy_committed_record, full_environment, full_provenance, synthetic_report, track_calls,
                       track_opens, v_of)
 from harness import evidence_lint as lint, evidence_store as es, matrix as mx, pdk_pin, results as rs, runner
+from harness.integrity import sha256_file
 
 SIM = Path(__file__).resolve().parents[1]
 EXP = SIM / "dplus-pullup-tolerance"
@@ -145,7 +146,7 @@ def test_pinned_library_mapping_if_installed():
         pytest.skip("sky130A not installed here")
     _, pdk = hit
     lib = pdk / RES.pdk["lib"]
-    if runner.sha256_file(lib) != RES.pdk["lib_sha256"]:
+    if sha256_file(lib) != RES.pdk["lib_sha256"]:
         pytest.skip("installed library is not the pinned one")
     ev, bad = runner.section_evidence(runner.lib_section_includes_bytes(lib.read_bytes()), RES.process)
     assert bad == []

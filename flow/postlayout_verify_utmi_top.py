@@ -85,6 +85,7 @@ from record_projections import (  # noqa: E402
     ClockCoverageError,
     clock_domain_coverage,
     fv_counts,
+    sdf_dropped_counts,
 )
 from check_records import RECORD_KIND_POSTLAYOUT  # noqa: E402  (path set above on purpose)
 
@@ -290,13 +291,11 @@ def resolve_extract_parasitics(template: Path, gds_path: str, def_path: str) -> 
 def resolve_sta_sdf(template: Path, corner: str, def_path: str, spef_path: str) -> dict:
     """The SDF-producing STA request: the template with three chained values.
 
-    Pure, like `run_flow.resolve_sta`: a fresh copy of the committed template
-    with `pdk.corner` and the two stage inputs substituted. The two-clock
-    constraints and `sdf: true` pass through exactly as committed.
+    Pure: `run_flow.resolve_sta` (a fresh copy of the committed template with
+    `pdk.corner` and `def` substituted) plus `spef`. The two-clock constraints
+    and `sdf: true` pass through exactly as committed.
     """
-    request = run_flow.load_json(template)
-    request["pdk"]["corner"] = corner
-    request["def"] = def_path
+    request = run_flow.resolve_sta(template, corner, def_path)
     request["spef"] = spef_path
     return request
 
@@ -304,7 +303,7 @@ def resolve_sta_sdf(template: Path, corner: str, def_path: str, spef_path: str) 
 def resolve_fv_request(
     template: Path,
     *,
-    pdk_verilog: Path,
+    cell_sources: list[Path],
     netlist: Path,
     sdf: Path,
     testcase: list[str] | None,
@@ -319,8 +318,7 @@ def resolve_fv_request(
     if "FUNCTIONAL" in ((request.get("options") or {}).get("defines") or {}):
         raise StageError("the post-layout FV template must not define FUNCTIONAL alongside options.sdf")
     request["sources"] = [
-        str(pdk_verilog / "primitives.v"),
-        str(pdk_verilog / f"{CELL_LIBRARY}.v"),
+        *(str(source) for source in cell_sources),
         str(netlist),
     ]
     request["testbench"]["testcase"] = testcase
@@ -389,11 +387,6 @@ def classify_full_suite(report: dict) -> dict:
 
 def sdf_is_annotated(report: dict) -> bool:
     return ((report.get("environment") or {}).get("sdf") or {}).get("annotated") is True
-
-
-def dropped_counts(report: dict) -> dict:
-    dropped = ((report.get("environment") or {}).get("sdf") or {}).get("dropped") or {}
-    return {name: int(block.get("count") or 0) for name, block in sorted(dropped.items())}
 
 
 def test_names(report: dict) -> list[str]:
@@ -570,7 +563,7 @@ def run_stages(
         current = "functional_verification_full_suite"
         launched.add(current)
         full_request = resolve_fv_request(
-            FV_TEMPLATE, pdk_verilog=cell_sources[0].parent, netlist=staged[f"{TOP}.asbuilt.v"],
+            FV_TEMPLATE, cell_sources=cell_sources, netlist=staged[f"{TOP}.asbuilt.v"],
             sdf=Path(sdf), testcase=None,
         )
         requests[current] = full_request
@@ -581,7 +574,7 @@ def run_stages(
         classification = classify_full_suite(results["functional_verification_full_suite"])
         launched.add(current)
         fv_request = resolve_fv_request(
-            FV_TEMPLATE, pdk_verilog=cell_sources[0].parent, netlist=staged[f"{TOP}.asbuilt.v"],
+            FV_TEMPLATE, cell_sources=cell_sources, netlist=staged[f"{TOP}.asbuilt.v"],
             sdf=Path(sdf), testcase=classification["selected"],
         )
         requests[current] = fv_request
@@ -909,7 +902,7 @@ def fv_stage(
             "corner": sdf.get("corner"),
             "entries": sdf.get("entries"),
             "partial": sdf.get("partial"),
-            "dropped": dropped_counts(envelope),
+            "dropped": sdf_dropped_counts(envelope),
             "timescale": sdf.get("timescale"),
             "time_unit": sdf.get("time_unit"),
         },

@@ -9,7 +9,6 @@ deck are consistent. They say nothing about the circuit; that is the recorded 45
 """
 
 import json
-import math
 import re
 import shutil
 from pathlib import Path
@@ -439,6 +438,19 @@ def test_record_zero_measurement_run_keeps_detail_headings_with_note_and_no_tabl
     assert "## Measurement ranges over the grid" in rec and "## Per-corner selection" in rec
     assert rec.count("No corner produced a measurement") == 2
     assert "|---|" not in rec and rec.count("| `") == 0
+
+
+def test_record_ranges_over_sparse_values_with_tied_extrema():
+    m = render_manifest("dplus-pullup-tolerance", MATRIX, "FAIL", {})
+    # corner ids deliberately out of lexicographic order: ties break on the id, not result order
+    m["results"] = [{"corner_id": c, "status": "ok", "measurements": v} for c, v in (
+        ("c", {"zz": 2.0, "aa": 1.0}), ("a", {"zz": 2.0}), ("d", {}), ("b", {"zz": 2.0, "aa": 1.0}))]
+    rec = render(m, TB)
+    section = rec.split("## Measurement ranges over the grid\n\n")[1].split("\n\n")[0]
+    assert section.splitlines()[2:] == [
+        "| `aa` | 2 | 1 (`b`) | 1 (`c`) |",
+        "| `zz` | 3 | 2 (`a`) | 2 (`c`) |"]
+    assert "No corner produced a measurement" not in rec
 
 
 # ---- committed evidence and the record lint

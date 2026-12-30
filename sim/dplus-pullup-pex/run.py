@@ -34,7 +34,6 @@ Evidence is staged for `python3 sim/run_store_evidence.py dplus-pullup-pex
 <stage-dir>`.
 """
 
-import json
 import math
 import sys
 from pathlib import Path
@@ -83,8 +82,7 @@ def _grade_corner(cid: str, vpu: float, raw: dict, bench_tb: dict, trim_cfg: dic
 def grade_extracted(cfg: Bench, envelope: dict, tb: dict) -> dict:
     """The committed bench's own evaluator on the extracted leg, per corner; the
     report around the entries is the shared `pex_runner.grade_corners`."""
-    # The reference belongs to <tolerance bench>/corners/<run>/report.json.
-    bench_tb = json.loads((cfg.reference_report.parents[2] / "testbench/tb.json").read_text())
+    bench_tb = cfg.load_reference_tb()
     return grade_corners(cfg, envelope, tb,
                          lambda cid, vpu, raw: _grade_corner(cid, vpu, raw, bench_tb, bench_tb["trim"]))
 
@@ -94,11 +92,10 @@ def summarize(grading: dict) -> list[str]:
     best code's R_eff, or the trim problems where no code yielded an R_eff."""
     lines = []
     for cid, c in grading["corners"].items():
-        best = next((r["value"]["best"] for r in c["checks"]
-                     if r["value"] and isinstance(r["value"], dict)
-                     and r["value"].get("best") is not None), None)
+        row = c["checks"][-1]  # the trim row: its verdict and its best code
+        best = row["value"]["best"]
         if best:
-            verdict = "PASS" if c["checks"][-1]["verdict"] == "pass" else "FAIL"
+            verdict = "PASS" if row["verdict"] == "pass" else "FAIL"
             lines.append(f"extracted trim at {cid}: {verdict}"
                          f" (best code {best['code']}: {best['r_ohm']:.2f} ohm)")
         else:

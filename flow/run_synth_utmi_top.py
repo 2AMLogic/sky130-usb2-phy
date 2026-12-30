@@ -301,7 +301,10 @@ def main(argv: list[str] | None = None) -> int:
     request = run_flow.resolve_synth(template.decode("utf-8"))
     request_bytes = run_flow.json_bytes(request)
     sources = repo_sources(request)
-    corners_cfg = run_flow.load_json(FLOW_DIR / "corners.json")
+    # Each JSON input is read once, where it is used; the record pins those bytes.
+    corners_path = FLOW_DIR / "corners.json"
+    corners_bytes = corners_path.read_bytes()
+    corners_cfg = json.loads(corners_bytes.decode("utf-8"))
     corner = request["pdk"]["corner"]
     say("flow/run_synth_utmi_top.py")
     say(f"  experiment : {EXPERIMENT}")
@@ -357,13 +360,15 @@ def main(argv: list[str] | None = None) -> int:
 
         fv_klt = shlex.split(args.fv_klt)
         say("  [2/3] RTL functional verification")
-        rtl_req = run_flow.load_json(RTL_FV_REQUEST)
+        rtl_template = RTL_FV_REQUEST.read_bytes()
+        rtl_req = json.loads(rtl_template.decode("utf-8"))
         rtl_req["sources"] = [str((RTL_FV_REQUEST.parent / s).resolve()) for s in rtl_req["sources"]]
         rtl_rep, rtl_rc = fv_run(fv_klt, rtl_req, env)
 
         say("  [3/3] gate-level functional verification")
         verilog_dir = Path(pdk_root) / variant / "libs.ref" / CELL_LIBRARY / "verilog"
-        gl_req = run_flow.load_json(FV_TEMPLATE)
+        gl_template = FV_TEMPLATE.read_bytes()
+        gl_req = json.loads(gl_template.decode("utf-8"))
         gl_req["sources"] = [
             str(verilog_dir / "primitives.v"),
             str(verilog_dir / f"{CELL_LIBRARY}.v"),
@@ -392,40 +397,33 @@ def main(argv: list[str] | None = None) -> int:
     run_flow.write_json(artifacts_dir / "functional-verification-gatelevel-report.json", gl_rep)
     run_flow.write_json(artifacts_dir / "request-gatelevel-fv.json", gl_req)
 
-    loop_warn = [
-        w for w in (env_a.get("warnings") or {}).get("representatives", []) if w.get("category") == "logic_loop"
-    ]
-    comb_loops = (env_a.get("structural") or {}).get("comb_loops")
-    if (env_a.get("structural") or {}).get("has_critical") or comb_loops:
-        comb_loop_finding = (
-            f"`klt synthesize` exited 3 (structural verdict: {comb_loops} combinational loop(s), "
-            f"critical). Yosys reports `found logic loop in module usb_rx_cdc` "
-            f"({sum(w['count'] for w in loop_warn)} warning(s)): in rtl/usb_rx_cdc.v, "
-            "`wr_en = rx_byte_valid & ~full`, `full` is computed from `wptr_gray_next`, which is "
-            "computed from `wptr_bin_next = wptr_bin + wr_en`. The write enable therefore depends "
-            "combinationally on itself. This is an RTL property, not a synthesis artefact. The "
-            "netlist was still emitted and is committed as-is so the defect is visible; it is "
-            "not a clean netlist and must not be read as one."
-        )
+    structural = env_a.get("structural") or {}
+    if not structural:
+        verdict = "No structural verdict: the `klt synthesize` envelope supplies none."
     else:
-        comb_loop_finding = (
-            f"No structural finding: `klt synthesize` exited 0 with {comb_loops} combinational "
-            "loop(s) and no critical finding. The write-side full flag in rtl/usb_rx_cdc.v is "
-            "registered (`full_q`), which removed the `wr_en -> wptr_*_next -> full -> wr_en` "
-            "loop reported by the superseded record."
+        critical = structural.get("has_critical") or structural.get("comb_loops")
+        verdict = (
+            f"{'Critical structural finding' if critical else 'No critical structural finding'}: "
+            f"`klt synthesize` structural verdict `{json.dumps(structural)}`."
         )
+    comb_loop_finding = f"{verdict} Tool diagnostics are in the archived `synthesize-report.json`."
     inputs = [
         {"path": p, "content_hash": sha256_file(REPO_ROOT / p)} for p in sources
     ] + [
         {"path": run_flow.rel_to_repo(SYNTH_REQUEST), "content_hash": sha256_bytes(template)},
     ] + [
-        {"path": run_flow.rel_to_repo(p), "content_hash": sha256_file(p)}
-        for p in (
-            FV_TEMPLATE,
-            RTL_FV_REQUEST,
-            REPO_ROOT / "verification" / "test_usb_utmi_top.py",
-            REPO_ROOT / "verification" / "monitors.py",
-            FLOW_DIR / "corners.json",
+        {"path": run_flow.rel_to_repo(p), "content_hash": digest}
+        for p, digest in (
+            (FV_TEMPLATE, sha256_bytes(gl_template)),
+            (RTL_FV_REQUEST, sha256_bytes(rtl_template)),
+            *(
+                (p, sha256_file(p))
+                for p in (
+                    REPO_ROOT / "verification" / "test_usb_utmi_top.py",
+                    REPO_ROOT / "verification" / "monitors.py",
+                )
+            ),
+            (corners_path, sha256_bytes(corners_bytes)),
         )
     ]
     artifacts = [

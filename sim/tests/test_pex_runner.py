@@ -244,7 +244,9 @@ def test_bench_configs_cover_five_distinct_leaves():
     assert {p.bench for p in benches if p.grade_extracted is None} == {"diff-driver-pex"}
     assert cfg_of("se-receiver-dp-pex").grade_extracted is cfg_of("se-receiver-dm-pex").grade_extracted
     assert cfg_of("dplus-pullup-pex").grade_extracted is not cfg_of("se-receiver-dp-pex").grade_extracted
-    assert all((p.grade_extracted is None) == (p.summarize is None) for p in benches)
+    # only the pull-up supplies its own report lines; every other bench takes the default
+    assert {p.bench for p in benches
+            if p.summarize is not pex_runner.grading_summary} == {"dplus-pullup-pex"}
     # only the driver's two benches extract with the resistance graph: its pad leads are
     # the wide, short contacted heads the legacy per-fragment series sum over-charges
     assert {p.bench + p.suffix for p in benches if p.resistance_graph} == {
@@ -771,6 +773,15 @@ def test_non_driver_benches_still_require_a_passing_envelope_status(cfg):
     assert not ok and rows[0]["verdict"] == "envelope status 'fail' != 'pass'"
 
 
+def test_explicit_none_summarize_prints_no_grading_lines(tmp_path, monkeypatch, capsys):
+    """`summarize=None` suppresses the report lines, not the grading document."""
+    cfg = dataclasses.replace(cfg_of("se-receiver-dp-pex"), summarize=None)
+    _, _, stage, rc = run_main(cfg, monkeypatch, tmp_path, envelope_from_reference(cfg))
+    assert rc == 0
+    assert "extracted-leg grading" not in capsys.readouterr().out
+    assert json.loads((stage / "grading.json").read_text())["all_pass"]
+
+
 @pytest.mark.parametrize("bench", ["se-receiver-dp-pex", "se-receiver-dm-pex"])
 def test_receiver_extracted_leg_failure_is_graded_not_exit_changing(
         tmp_path, monkeypatch, capsys, bench):
@@ -934,6 +945,22 @@ def test_pullup_trim_grading_pass_or_fail_never_changes_the_exit_code(
         assert trim_check(grading, cid)["value"]["n_in_window"] == n_in
         assert trim_check(grading, cid)["value"]["best"]["code"] == code
         assert f"extracted trim at {cid}: PASS (best code {code}: {r_ohm:.2f} ohm)" in out
+
+    # A voltage row's raw value shaped like a trim value fails its own bound only:
+    # the summary reads the best code from the trim row
+    for i, raw in enumerate(({"best": {"code": 99, "r_ohm": 1.0}}, {"best": "invalid"})):
+        env = copy.deepcopy(base)
+        next(r for r in env["delta"]
+             if (r["corner_id"], r["spec_row"]) == (TT, "voff_d1_v"))["extracted_value"] = raw
+        _, _, stage, rc = run_main(cfg, monkeypatch, tmp_path / f"object-voff-{i}", env)
+        out = capsys.readouterr().out
+        assert rc == 0
+        grading = json.loads((stage / "grading.json").read_text())
+        checks = grading["corners"][TT]["checks"]
+        assert [c["verdict"] for c in checks] == ["FAIL", "pass", "pass"]
+        assert checks[0]["value"] == raw
+        assert trim_check(grading, TT)["value"]["best"]["code"] == 8
+        assert f"extracted trim at {TT}: PASS (best code 8: 1480.33 ohm)" in out
 
     # FAIL, nothing in the window: R_eff about doubles, every code still valid
     env = with_tt_codes(base, lambda v: v / 2)

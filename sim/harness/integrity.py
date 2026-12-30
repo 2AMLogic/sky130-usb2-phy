@@ -39,22 +39,13 @@ def finite(value) -> bool:
 
 
 def load_json_bytes(raw: bytes, name: str, problems: list[str], what: str):
-    """`load_json` without the file read: `raw` is decoded and diagnosed exactly as `load_json`
-    decodes and diagnoses the file it names (locale encoding, universal newlines)."""
+    """The JSON in `raw`, decoded as `read_text_bytes` decodes it, or None with an `unreadable JSON`
+    finding for `name` on `problems`."""
     try:
         return json.loads(read_text_bytes(raw))
     except (OSError, ValueError) as exc:
         problems.append(f"{what}: unreadable JSON {name} ({exc})")
         return None
-
-
-def load_json(path: Path, problems: list[str], what: str):
-    try:
-        raw = path.read_bytes()
-    except (OSError, ValueError) as exc:  # ValueError: a filename with an embedded NUL
-        problems.append(f"{what}: unreadable JSON {path.name} ({exc})")
-        return None
-    return load_json_bytes(raw, path.name, problems, what)
 
 
 def parse_fields(text: str) -> dict[str, str]:

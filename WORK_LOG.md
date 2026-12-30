@@ -13,6 +13,70 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-30
 
+- **Issue #1160** (closed): Remove the test-only open_pdks pin wrapper from run_flow
+- **PR #1184**: refactor: remove the redundant flow PDK pin reader
+- **Issue #1142** (closed): Reuse sha256_bytes in the flow lint file cache
+- **PR #1179**: Reuse sha256_bytes in the flow lint file cache
+- **Issue #1153** (closed): Default the receiver grading summary in the shared PEX runner
+- **PR #1169**: refactor(sim): default the receiver grading summary in the shared PEX runner
+- **Issue #1156** (closed): Render min/max tables from grouped measurements
+- **PR #1172**: Render min/max tables from grouped measurements
+- **Issue #1161** (closed): Pin the UTMI verification templates and matrix from their first read
+- **PR #1176**: Pin the UTMI verification templates and matrix from their first read
+- **Issue #1155** (closed): Share the schematic testbench lookup across PEX graders
+- **PR #1170**: refactor: load schematic grading testbenches through Bench
+- **Issue #1136** (closed): Remove the redundant PID slice in the USB FS packet decoder
+- **PR #1145**: perf: avoid a redundant PID slice in the USB FS parser
+- **Issue #1157** (closed): Reuse the harness text decoder for artifact manifests
+- **PR #1171**: Reuse the harness text decoder for artifact manifests
+- **Issue #1162** (closed): Use the shared JSON serializer for UTMI physical stage reports
+- **PR #1166**: Use the shared JSON serializer for UTMI physical reports
+- **Issue #1148** (closed): Remove unused imports in the simulation evidence lint and two sim tests
+- **PR #1165**: Remove unused imports in the evidence lint and two sim tests
+- **Issue #1144** (closed): Define the three section metadata fields once in matrix.py
+- **PR #1163**: Define the three section metadata fields once in matrix.py
+- **Issue #1130** (closed): Remove the retired RX FIFO diagnosis from new synthesis records
+- **PR #1159**: Remove the retired RX FIFO diagnosis from new synthesis records
+- **Issue #1138** (closed): Require resolved requests in the UTMI physical gate and preview
+- **PR #1151**: Require resolved requests in the UTMI physical gate and preview
+- **Issue #1132** (closed): Share the SDF dropped-class count projection between the UTMI writer and lint
+- **PR #1150**: refactor(flow): share the SDF dropped-class count projection between the UTMI writer and lint
+- **PR #1134**: docs: Guide document maintenance update
+- **Issue #1135** (closed): Remove redundant request path and digest fields after the flow lint FileReads consolidation
+- **PR #1149**: refactor(flow): drop RequestDocument's unused path and digest
+- **Issue #1139** (closed): Remove the repeated open_pdks revision comparisons after simulation preflight
+- **PR #1147**: refactor(sim): rely on preflight for the open_pdks revision check
+- **Issue #1140** (closed): Reuse verified deck and report digests in the Monte Carlo evidence lint
+- **PR #1146**: refactor(sim): reuse verified deck and report digests in the Monte Carlo lint
+- **Issue #1098** (closed): Reuse the parsed predecessor in UTMI evidence writers
+- **PR #1107**: refactor(flow): reuse the parsed predecessor in UTMI evidence writers
+- **Issue #1114** (closed): Reuse signoff's digest memo for repeated inventory members
+- **PR #1128**: perf: hash each signoff inventory member path once per run
+- **Issue #1122** (closed): Remove the testbench matrix-ID wrapper and resolve each variant once
+- **PR #1137**: refactor: reuse the resolved testbench matrix ID
+- **Issue #1129** (closed): Inline the sole abs_from_flow call in resolve_synth
+- **PR #1133**: Inline the sole abs_from_flow call in resolve_synth
+- **Issue #1108** (closed): Use the PEX test envelope to select mismatch rows and remove 14 bench request rereads
+- **PR #1127**: Select PEX mismatch rows from the test envelope and remove bench request rereads
+- **Issue #1109** (closed): Share the UTMI hold-slack rule between the physical runner and record lint
+- **PR #1125**: refactor(flow): share the UTMI hold-slack rule between runner and lint
+- **Issue #1113** (closed): Format each PEX corner ID once before pairing it with measurements
+- **PR #1126**: Format each PEX corner ID once before pairing it with measurements
+- **PR #1123**: docs: Guide document maintenance update
+- **Issue #1115** (closed): Use one Git HEAD lookup when minting an analog layout record
+- **PR #1120**: Use one Git HEAD lookup when minting an analog layout record
+- **Issue #1102** (closed): List UTMI RTL once per physical record and share the source selector with post-layout
+- **PR #1110**: flow: list UTMI RTL once per physical record and share the source selector
+- **Issue #1119** (closed): Reuse the captured Git revision for UTMI synthesis and physical record IDs
+- **PR #1124**: Reuse the captured Git revision for UTMI synthesis and physical record IDs
+- **Issue #1103** (closed): Read each Monte Carlo recovery envelope once for selection and provenance
+- **PR #1118**: Read each Monte Carlo recovery envelope once
+- **Issue #1100** (closed): Share the first-byte FF golden wire decoder across RX and TX tests
+- **PR #1116**: test: share the first-byte FF golden wire decoder across RX and TX benches
+- **Issue #1105** (closed): Remove the flow lint's circular dependency on the post-layout driver
+- **PR #1117**: refactor(flow): decouple record lint from the post-layout driver
+- **Issue #1096** (closed): Skip 56 ineligible UTMI record reads in digital signoff
+- **PR #1101**: Skip ineligible UTMI record reads in digital signoff
 - **PR #1112**: Publish the netlist bytes compared by UTMI synthesis
 - **PR #1104**: Use the flow SHA-256 helpers in the analog leaf record writer
 - **PR #1099**: Remove unused PEX bench paths from equivalence tests

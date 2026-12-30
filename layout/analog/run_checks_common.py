@@ -51,7 +51,13 @@ sys.path.insert(0, str(FLOW_DIR))
 
 import run_flow  # noqa: E402  (resolve_pdk_root, git_revision, rebuild_manifest)
 from check_records import sha256_bytes, sha256_file  # noqa: E402
-from record_projections import analog_erc_fields, supply_net_correspondence  # noqa: E402
+from record_projections import (  # noqa: E402
+    SUPPLY_SHORT_RULE,
+    TIE_RULE,
+    analog_erc_fields,
+    rows_of_rule,
+    supply_net_correspondence,
+)
 
 RECORD_SCHEMA = "usb2phy.flow.record/1"
 RECORD_KIND = "analog-layout"
@@ -161,22 +167,16 @@ def erc_findings(rep: dict, supply_nets: tuple[str, str]) -> list[str]:
     checked = cov.get("checked") or []
     skipped = cov.get("skipped") or []
     inapplicable = cov.get("inapplicable") or []
-    if not any(str(c).startswith("erc.missing_tie") for c in checked):
+    if not any(str(c).startswith(TIE_RULE) for c in checked):
         failures.append(f"ERC checked no erc.missing_tie ({skipped})")
-    ties_skipped = [
-        s for s in skipped
-        if isinstance(s, dict) and str(s.get("id", "")).startswith("erc.missing_tie")
-    ]
+    ties_skipped = rows_of_rule(skipped, TIE_RULE)
     if ties_skipped:
         failures.append(f"ERC skipped tie check(s): {ties_skipped}")
     if ERC_SUBSTRATE_WORK_ID not in checked:
         failures.append(
             f"ERC did not check {ERC_SUBSTRATE_WORK_ID} (inapplicable: {inapplicable})"
         )
-    short_inapp = [
-        i for i in inapplicable
-        if isinstance(i, dict) and str(i.get("id", "")).startswith("erc.supply_short")
-    ]
+    short_inapp = rows_of_rule(inapplicable, SUPPLY_SHORT_RULE)
     if short_inapp:
         failures.append(f"ERC supply_short inapplicable: {short_inapp}")
     deck = (rep.get("provenance") or {}).get("deck")
@@ -738,7 +738,7 @@ def main(cfg: LeafConfig) -> int:
 
     try:
         native_lvs = load_native_lvs_request(cfg)
-        if args.record:
+        if args.supersedes is not None:
             resolve_supersedes(FLOW_DIR / cfg.experiment / "records", args.supersedes)
     except ValueError as exc:
         print(f"configuration: {exc}", file=sys.stderr)

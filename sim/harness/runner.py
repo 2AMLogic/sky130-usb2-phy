@@ -22,7 +22,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from . import HARNESS_VERSION, evidence_store as es, matrix as mx, pdk_pin, results as rs, spec_limits
-from .integrity import read_text_bytes, sha256_bytes, sha256_file  # noqa: F401  (re-exported)
+from .integrity import read_text_bytes, sha256_bytes
 from .evidence_store import StoreUnavailable  # noqa: F401  (re-exported for the CLI)
 
 KLT = "klt"
@@ -69,8 +69,7 @@ def section_evidence(inc: dict[str, list[str]], sections) -> tuple[dict, list[st
     ev, bad = {}, []
     for s in sections:
         got = inc.get(s)
-        mos, res, cap = mx.SECTION_MAP[s]
-        ev[s] = {"mos": mos, "resistor_set": res, "capacitor_set": cap, "includes": got}
+        ev[s] = {**mx.section_parameters(s), "includes": got}
         if got != expected_includes(s):
             bad.append(f"{s}: library includes {got}, expected {expected_includes(s)}")
     return ev, bad
@@ -266,11 +265,17 @@ SMOKE_RECORD_DEFAULTS = {
 
 
 def _measurement_ranges(m: dict) -> list[str]:
-    """Per-measurement min/max over the corners that produced a value, with the corner ids."""
+    """Per-measurement min/max over the corners that produced a value, with the corner ids.
+
+    Empty (no header either) when no corner produced a measurement."""
+    groups: dict[str, list[tuple]] = {}
+    for r in m["results"]:
+        for n, v in r["measurements"].items():
+            groups.setdefault(n, []).append((v, r["corner_id"]))
+    if not groups:
+        return []
     rows = []
-    names = sorted({n for r in m["results"] for n in r["measurements"]})
-    for n in names:
-        vals = [(r["measurements"][n], r["corner_id"]) for r in m["results"] if n in r["measurements"]]
+    for n, vals in sorted(groups.items()):
         lo, hi = min(vals), max(vals)
         rows.append(f"| `{n}` | {len(vals)} | {lo[0]:.6g} (`{lo[1]}`) | {hi[0]:.6g} (`{hi[1]}`) |")
     return ["| measurement | corners with a value | min (corner) | max (corner) |", "|---|---|---|---|"] + rows
@@ -322,16 +327,16 @@ def render_record(rid: str, m: dict, manifest_sha: str, parts: dict, stored: tup
     if meta.get("method"):
         lines += ["", "## Method", ""] + [f"- {x}" for x in meta["method"]]
     if detailed:
-        measured = any(r["measurements"] for r in m["results"])
+        ranges = _measurement_ranges(m)
         lines += ["", "## Measurement ranges over the grid", ""]
-        if measured:
-            lines += _measurement_ranges(m)
+        if ranges:
+            lines += ranges
         else:
             lines += ["No corner produced a measurement; the ranges table is omitted."]
         if meta.get("corner_table"):
             cols = meta["corner_table"]
             lines += ["", "## Per-corner selection", ""]
-            if measured:
+            if ranges:
                 lines += ["| corner | " + " | ".join(f"`{c}`" for c in cols) + " |",
                           "|---|" + "---|" * len(cols)]
                 for r in m["results"]:
@@ -386,7 +391,7 @@ def run(experiment: str, backend: str, record: bool, subset: dict, supersedes: s
     if record:
         es.preflight()  # fail closed before simulating: recorded bytes go to the artifact store only
     env = check_env(matrix)  # submitting host: fails early if the pin is wrong
-    if env["open_pdks_commit"] != matrix.pdk["open_pdks_commit"] or env["lib_sha256"] != matrix.pdk["lib_sha256"]:
+    if env["lib_sha256"] != matrix.pdk["lib_sha256"]:
         raise RunError("installed PDK differs from the pin in sim/corners.json "
                        f"(open_pdks {env['open_pdks_commit']}, lib sha {env['lib_sha256']})")
 

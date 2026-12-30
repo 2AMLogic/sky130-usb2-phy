@@ -80,6 +80,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     analog_erc_fields,
     clock_domain_coverage,
     fv_counts,
+    sdf_dropped_counts,
     supply_net_correspondence,
 )
 
@@ -455,6 +456,16 @@ POSTLAYOUT_REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = (
     ("claims.post_layout_functional", False),
 )
 
+# The fields every STA request template declares, ahead of its own clock and
+# output fields.
+STA_COMMON_FIELDS: tuple[str, ...] = (
+    "schema",
+    "def",
+    "hdl_toplevel",
+    "pdk.cell_library",
+    "pdk.corner",
+)
+
 # Committed request documents, and the fields each one must actually carry for
 # the stage it drives to be reproducible from the file alone.
 REQUEST_REQUIREMENTS: dict[str, tuple[str, ...]] = {
@@ -491,11 +502,7 @@ REQUEST_REQUIREMENTS: dict[str, tuple[str, ...]] = {
         "target_stage",
     ),
     "request-sta-utmi_stub.json": (
-        "schema",
-        "def",
-        "hdl_toplevel",
-        "pdk.cell_library",
-        "pdk.corner",
+        *STA_COMMON_FIELDS,
         "constraints.clock_port",
         "constraints.clock_period_ns",
     ),
@@ -576,22 +583,14 @@ EXPERIMENT_REQUEST_REQUIREMENTS: dict[str, dict[str, tuple[str, ...]]] = {
         # the CDC probe declares both with no groups; the two readouts are
         # single-clock requests in the stub's shape.
         "request-sta-usb_utmi_top.json": (
-            "schema",
-            "def",
-            "hdl_toplevel",
-            "pdk.cell_library",
-            "pdk.corner",
+            *STA_COMMON_FIELDS,
             "constraints.clocks",
             "constraints.clock_groups",
         ),
         "request-sta-clk_144-usb_utmi_top.json": REQUEST_REQUIREMENTS["request-sta-utmi_stub.json"],
         "request-sta-clk_utmi-usb_utmi_top.json": REQUEST_REQUIREMENTS["request-sta-utmi_stub.json"],
         "request-sta-cdc-usb_utmi_top.json": (
-            "schema",
-            "def",
-            "hdl_toplevel",
-            "pdk.cell_library",
-            "pdk.corner",
+            *STA_COMMON_FIELDS,
             "constraints.clocks",
         ),
         # Post-layout verification (issue #209): the parasitics extraction that
@@ -615,11 +614,7 @@ EXPERIMENT_REQUEST_REQUIREMENTS: dict[str, dict[str, tuple[str, ...]]] = {
             "spef",
         ),
         "request-sta-sdf-usb_utmi_top.json": (
-            "schema",
-            "def",
-            "hdl_toplevel",
-            "pdk.cell_library",
-            "pdk.corner",
+            *STA_COMMON_FIELDS,
             "spef",
             "sdf",
             "constraints.clocks",
@@ -873,9 +868,7 @@ class FileReads:
             target = path.resolve()
             if target not in self._by_target:
                 data = path.read_bytes()
-                self._by_target[target] = _Read(
-                    data, "sha256:" + hashlib.sha256(data).hexdigest()
-                )
+                self._by_target[target] = _Read(data, sha256_bytes(data))
         except (OSError, ValueError) as exc:
             if not _names_no_file(exc):
                 raise
@@ -3098,11 +3091,6 @@ def check_physical(
         )
 
 
-def _postlayout_dropped(envelope: dict) -> dict:
-    dropped = ((envelope.get("environment") or {}).get("sdf") or {}).get("dropped") or {}
-    return {key: int((block or {}).get("count") or 0) for key, block in sorted(dropped.items())}
-
-
 def check_postlayout(
     meta: dict,
     path: Path,
@@ -3373,7 +3361,7 @@ def check_postlayout(
             findings.add(tag, f"{name}: {label}.design_under_test.sha256 must equal the netlist's hash in the envelope's environment.sources and in design.netlist")
         if block.get("source_pin") != (provenance.get("input") or {}).get("content_hash"):
             findings.add(tag, f"{name}: {label}.source_pin does not quote the envelope's provenance.input.content_hash")
-        if key == "functional_verification" and (block.get("sdf") or {}).get("dropped") != _postlayout_dropped(envelope):
+        if key == "functional_verification" and (block.get("sdf") or {}).get("dropped") != sdf_dropped_counts(envelope):
             findings.add(tag, f"{name}: {label}.sdf.dropped does not quote the envelope's dropped classes and counts")
 
     cited, cited_env = blocks["functional_verification"]
@@ -3662,14 +3650,10 @@ class RequestDocument:
 
     `doc` is the parsed JSON value -- any JSON type, since the shape is the
     checker's question, not the loader's -- or `error` says why there is none.
-    `digest` is of the bytes read: the ones decoded into `doc` or rejected
-    with a parse `error`; it is `None` when the file could not be read.
     """
 
-    path: Path
     doc: object = None
     error: Exception | None = None
-    digest: str | None = None
 
 
 def load_requests(
@@ -3687,11 +3671,9 @@ def load_requests(
     for name in sorted(names):
         path = flow_dir / name
         try:
-            documents[name] = RequestDocument(path=path, doc=reads.json(path), digest=reads.digest(path))
-        except json.JSONDecodeError as exc:
-            documents[name] = RequestDocument(path=path, error=exc, digest=reads.digest(path))
-        except OSError as exc:
-            documents[name] = RequestDocument(path=path, error=exc)
+            documents[name] = RequestDocument(doc=reads.json(path))
+        except (json.JSONDecodeError, OSError) as exc:
+            documents[name] = RequestDocument(error=exc)
     return documents
 
 

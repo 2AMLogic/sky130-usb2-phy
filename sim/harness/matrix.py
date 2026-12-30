@@ -58,6 +58,14 @@ def _build_section_map() -> dict[str, tuple[str, str, str]]:
 #: library (verified against the library text by runner.check_env).
 SECTION_MAP = _build_section_map()
 
+
+def section_parameters(section: str) -> dict[str, str]:
+    """The named parameter sets of an approved section, as `evidence.json` records them.
+
+    Returns a fresh dict on every call, so a caller may add its own observations to it."""
+    mos, res, cap = SECTION_MAP[section]
+    return {"mos": mos, "resistor_set": res, "capacitor_set": cap}
+
 #: The ONLY approved matrix configurations. A corners file (including the copy frozen inside a
 #: historical evidence record) is accepted only if it equals one of these exactly, so a
 #: self-declared matrix cannot narrow or redefine the coverage a record claims.

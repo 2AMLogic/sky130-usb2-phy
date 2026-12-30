@@ -15,13 +15,12 @@ duplicate; the same bytes under that run's own evidence path are.
 
 from __future__ import annotations
 
-import io
 import json
 import re
 import subprocess
 from pathlib import Path
 
-from .integrity import sha256_file
+from .integrity import read_text_bytes, sha256_file
 
 SCHEMA_VERSION = 1
 KINDS = ("evidence", "transcript", "log", "pdk")
@@ -71,8 +70,7 @@ def load_manifest_bytes(raw: bytes, label: str) -> tuple[dict | None, list[str]]
     manifest is None when the bytes cannot be used at all. The bytes are decoded as
     `Path.read_text()` decodes the file (locale encoding, universal newlines)."""
     try:
-        with io.TextIOWrapper(io.BytesIO(raw)) as fh:
-            text = fh.read()
+        text = read_text_bytes(raw)
         data = json.loads(text)
     except (OSError, ValueError) as exc:
         return None, [f"{label}: unreadable manifest JSON ({exc})"]
@@ -107,12 +105,6 @@ def read_manifest(path: Path) -> tuple[bytes | None, dict | None, list[str]]:
         return None, None, [f"{path.name}: unreadable manifest JSON ({exc})"]
     data, problems = load_manifest_bytes(raw, path.name)
     return raw, data, problems
-
-
-def load_manifest(path: Path) -> tuple[dict | None, list[str]]:
-    """`(manifest, problems)`; manifest is None when the file cannot be used at all."""
-    _, data, problems = read_manifest(path)
-    return data, problems
 
 
 def tracked_files(repo: Path) -> tuple[list[str] | None, str]:
@@ -179,7 +171,7 @@ def check_repo(repo: Path) -> list[str]:
     paths = sorted(mdir.glob("*.manifest.json")) if mdir.is_dir() else []
     loaded = []
     for p in paths:
-        data, errs = load_manifest(p)
+        _, data, errs = read_manifest(p)
         problems += errs
         if data is not None and not errs:
             loaded.append((p, data))

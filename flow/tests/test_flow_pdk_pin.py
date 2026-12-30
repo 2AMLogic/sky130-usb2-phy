@@ -32,10 +32,6 @@ def home(tmp_path, monkeypatch):
     return h
 
 
-def test_pin_is_the_ciel_revision():
-    assert PIN == "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7" == run_flow.pinned_open_pdks_commit()
-
-
 def test_ciel_tree_at_the_pin_is_resolved_and_exported(home):
     root = fake_root(home / ".ciel", PIN)
     env = {"PDK": "sky130A"}

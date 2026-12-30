@@ -301,23 +301,6 @@ def pinned_drc_release(coverage: dict | None = None) -> str:
     return f"klayout-tools=={coverage['klt_release']['package_version']}"
 
 
-def klt_from_of(klt_cmd: list[str] | None) -> str | None:
-    """The `--from` requirement of a `uvx --from REQ klt` command prefix, if it names one.
-
-    Both uvx spellings are read (`--from REQ` and `--from=REQ`). A blank
-    requirement counts as none.
-    """
-    for i, tok in enumerate(klt_cmd or []):
-        if tok == "--from" and i + 1 < len(klt_cmd):
-            req = klt_cmd[i + 1]
-        elif tok.startswith("--from="):
-            req = tok[len("--from="):]
-        else:
-            continue
-        return req.strip() or None
-    return None
-
-
 class SavedStaRequest(NamedTuple):
     contents: bytes
     document: dict
@@ -374,14 +357,8 @@ def pinned_deck_hash(coverage: dict | None = None) -> str:
     return coverage["content_hash"]
 
 
-def static_gate_problems(corner: str, requests: dict[str, dict] | None = None) -> list[str]:
-    """Check this corner's requests still honour the issue's invariants.
-
-    `requests` is the `resolve_requests` set the caller goes on to preview or
-    run. Without one, a set is resolved from the templates only to be checked.
-    """
-    if requests is None:
-        requests = resolve_requests(corner, BUILD_ROOT / corner)
+def static_gate_problems(requests: dict[str, dict]) -> list[str]:
+    """Check the resolved requests the caller will preview or run."""
     problems: list[str] = []
     par = requests["place_and_route"]
     stub_par = run_flow.load_json(STUB_PAR)
@@ -438,14 +415,8 @@ def sta_steps(requests: dict[str, dict]) -> list[dict]:
     ]
 
 
-def plan(corner: str, work: Path, requests: dict[str, dict] | None = None) -> list[dict]:
-    """The stage plan with placeholder chained paths (what --dry-run prints).
-
-    Built from `requests` when the caller has already resolved (and checked)
-    this corner's set, so the plan shows the documents the gate read.
-    """
-    if requests is None:
-        requests = resolve_requests(corner, work)
+def plan(requests: dict[str, dict]) -> list[dict]:
+    """Build the dry-run stage plan from this corner's resolved requests."""
     return [
         {"stage": "place_and_route", "cmd": ["place-and-route", REQUEST_NAMES["place_and_route"]],
          "request": requests["place_and_route"]},
@@ -472,15 +443,6 @@ class StageReport(NamedTuple):
     """One stage's envelope and the exact bytes of its report file."""
     envelope: dict
     contents: bytes
-
-
-def report_bytes(envelope: dict) -> bytes:
-    """A stage report as `run_flow.write_json` writes it, serialized once.
-
-    The same bytes are the work directory's scratch report and, for a
-    record-producing run, the archived copy, so the two cannot differ.
-    """
-    return (json.dumps(envelope, indent=2) + "\n").encode("utf-8")
 
 
 def stage_netlist(work: Path) -> tuple[Path, str]:
@@ -780,7 +742,7 @@ def run_corner(
     work: Path,
     env: dict,
     runner: Runner = run_flow.run_klt,
-    klt_cmd: list[str] | None = None,
+    drc_klt_from: str | None = None,
     coverage: dict | None = None,
     timed_def: Path | None = None,
     reports: dict[str, StageReport] | None = None,
@@ -824,7 +786,7 @@ def run_corner(
 
     def record(stage, envelope, request_name=None):
         results[stage] = envelope
-        contents = report_bytes(envelope)
+        contents = run_flow.json_bytes(envelope)
         (work / REPORT_NAMES[stage]).write_bytes(contents)
         files[stage] = {"envelope": REPORT_NAMES[stage]}
         if request_name:
@@ -842,7 +804,7 @@ def run_corner(
             else:
                 timed_source = f"the {LAYOUT_OF_RECORD_CORNER} corner's build of this run"
         requests = resolve_requests(corner, work, str(timed) if timed is not None else None)
-        problems = static_gate_problems(corner, requests)
+        problems = static_gate_problems(requests)
         if problems:
             raise run_flow.StageError("template invariants violated: " + "; ".join(problems))
         if not NETLIST.is_file():
@@ -893,21 +855,14 @@ def run_corner(
         record(current, runner(["lvs", request_name], work, env), request_name)
 
         current = "drc"
-        # One effective requirement drives both the command and the saved invocation.
-        if klt_cmd:
-            klt_from = klt_from_of(klt_cmd)
-            if klt_from is None:
-                raise run_flow.StageError(
-                    f"DRC command prefix {klt_cmd!r} names no `--from` requirement; "
-                    "refusing to record the coverage default as the runner"
-                )
-        else:
-            klt_from = pinned_drc_release(coverage)
+        klt_from = drc_klt_from or pinned_drc_release(coverage)
+        runner_label = klt_from.strip()
+        if not runner_label:
+            raise run_flow.StageError("--drc-klt-from must name a DRC runner")
         argv = drc_argv(paths["gds"])
         request_name = REQUEST_NAMES[current]
-        _save(work, request_name, {"argv": ["klt", *argv], "klt_from": klt_from})
-        record(current, runner(argv, work, env, klt_cmd or ["uvx", "--from", klt_from, "klt"]),
-               request_name)
+        _save(work, request_name, {"argv": ["klt", *argv], "klt_from": runner_label})
+        record(current, runner(argv, work, env, ["uvx", "--from", klt_from, "klt"]), request_name)
         deck_hash = (results[current].get("provenance") or {}).get("deck", {}).get("content_hash")
         if deck_hash != pinned_deck_hash(coverage):
             raise run_flow.StageError(
@@ -1702,9 +1657,9 @@ def main(argv: list[str] | None = None) -> int:
         for corner in run_order(corners):
             work = BUILD_ROOT / corner
             requests = resolve_requests(corner, work)
-            bad = static_gate_problems(corner, requests)
+            bad = static_gate_problems(requests)
             print(f"\n== corner {corner} ==" + (f"  TEMPLATE PROBLEMS: {bad}" if bad else ""))
-            steps = {s["stage"]: s for s in plan(corner, work, requests)}
+            steps = {s["stage"]: s for s in plan(requests)}
             for step in steps.values():
                 print(f"  {step['stage']:<16} klt {' '.join(step['cmd'])}")
             par, sta, lvs = (steps[k]["request"] for k in ("place_and_route", "sta", "lvs"))
@@ -1733,7 +1688,6 @@ def main(argv: list[str] | None = None) -> int:
         print(f"run_physical_utmi_top: {exc}", file=sys.stderr)
         return 2
     or_version = run_flow.openroad_version()
-    klt_cmd = ["uvx", "--from", klt_from, "klt"]
 
     summaries: list[dict] = []
     reports: dict[str, dict[str, StageReport]] = {}
@@ -1751,7 +1705,7 @@ def main(argv: list[str] | None = None) -> int:
         # Kept for the publisher only when records will be written; an
         # inspection run leaves only the work directory's scratch copies.
         kept = None if args.no_record else reports.setdefault(corner, {})
-        summary = run_corner(corner, BUILD_ROOT / corner, env, klt_cmd=klt_cmd, coverage=coverage,
+        summary = run_corner(corner, BUILD_ROOT / corner, env, drc_klt_from=klt_from, coverage=coverage,
                              timed_def=timed_def, reports=kept, revision=revision)
         summaries.append(summary)
         print(f"  timing={summary['timing'].get('verdict')}/{summary['timing'].get('hold_verdict')}"

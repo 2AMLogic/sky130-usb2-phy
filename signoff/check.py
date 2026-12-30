@@ -236,34 +236,36 @@ def pinned_grader() -> tuple[str, str]:
 def pinned_grader_version() -> str:
     """The pinned version for the refresh hints. Where the pin is unreadable
     the hint names the field to look at; the gate itself fails on that file
-    in ``grader_identity_problem``."""
+    in ``probe_grader``."""
     try:
         return pinned_grader()[0]
     except (OSError, ValueError, KeyError, TypeError):
         return "<klt.package_version in signoff/toolchain.json>"
 
 
-def grader_identity_problem() -> str | None:
-    """Why the ``klt`` on PATH is not the pinned released registry wheel, or
-    None when it is.
+def probe_grader() -> tuple[str | None, tuple[str, str] | None]:
+    """Judge the ``klt`` on PATH against the pinned released registry wheel:
+    ``(None, (version, git_tag))`` with the identity just verified, or
+    ``(reason, None)`` when it is not that build.
 
     The one definition of "the pinned grading build". ``check_toolchain_pin``
     (the gate) fails on the reason and the signoff tests' shared skip marker
-    skips on it, so those tests run under exactly the builds the gate grades
-    with and neither can drift from the other. Which builds are a problem is
-    decided here alone; what a problem means is each caller's decision.
+    skips on it (through ``grader_identity_problem``), so those tests run
+    under exactly the builds the gate grades with and neither can drift from
+    the other. Which builds are a problem is decided here alone; what a
+    problem means is each caller's decision.
     """
     if not TOOLCHAIN.is_file():
-        return "signoff/toolchain.json is missing -- no grading-build pin recorded"
+        return "signoff/toolchain.json is missing -- no grading-build pin recorded", None
     try:
         version, git_tag = pinned_grader()
     except (OSError, ValueError, KeyError, TypeError) as exc:
-        return f"{TOOLCHAIN.name}: unreadable grading pin ({exc})"
+        return f"{TOOLCHAIN.name}: unreadable grading pin ({exc})", None
     if shutil.which("klt") is None:
         return (
             "klt is not on PATH (the pinned grading build is the released "
             f"wheel {version}, git_tag {git_tag})"
-        )
+        ), None
     try:
         proc = subprocess.run(
             ["klt", "version", "--format", "json"],
@@ -271,15 +273,16 @@ def grader_identity_problem() -> str | None:
             text=True,
         )
     except OSError as exc:
-        return f"klt version could not run: {exc}"
+        return f"klt version could not run: {exc}", None
     if proc.returncode != 0:
-        return f"klt version exited {proc.returncode}:\n{proc.stderr.strip()}"
+        return f"klt version exited {proc.returncode}:\n{proc.stderr.strip()}", None
     try:
         identity = json.loads(proc.stdout)
     except ValueError as exc:
-        return f"klt version produced output that is not valid JSON: {exc}"
+        return f"klt version produced output that is not valid JSON: {exc}", None
     if not isinstance(identity, dict):
-        return f"klt version produced output that is not a JSON object: {proc.stdout.strip()}"
+        found = proc.stdout.strip()
+        return f"klt version produced output that is not a JSON object: {found}", None
     got = (
         identity.get("package_version"),
         identity.get("git_tag"),
@@ -300,17 +303,23 @@ def grader_identity_problem() -> str | None:
             "     when graded with the distribution it was committed from. "
             "Install the pin:\n"
             f"       pip install klayout-tools=={version}"
-        )
-    return None
+        ), None
+    return None, (version, git_tag)
+
+
+def grader_identity_problem() -> str | None:
+    """Why the ``klt`` on PATH is not the pinned grading build, or None when
+    it is (``probe_grader``'s reason)."""
+    return probe_grader()[0]
 
 
 def check_toolchain_pin() -> bool:
     """The grading klt must be the pinned released registry wheel."""
-    problem = grader_identity_problem()
+    problem, verified = probe_grader()
     if problem is not None:
         fail(problem)
         return False
-    version, git_tag = pinned_grader()
+    version, git_tag = verified
     print(f"ok   grader is the pinned released wheel (klt {version}, {git_tag})")
     return True
 

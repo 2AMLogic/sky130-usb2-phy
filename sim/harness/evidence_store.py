@@ -7,7 +7,6 @@ usable the run fails closed, before anything is simulated, and nothing is commit
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import shutil
@@ -97,7 +96,7 @@ def store_files(bench: str, rid: str, files: dict[str, Path], tmp_manifest: Path
     for name in sorted(files):
         p = files[name]
         if p.stat().st_size == 0:
-            rows.append({"name": name, "size": 0, "sha256": hashlib.sha256(b"").hexdigest()})
+            rows.append({"name": name, "size": 0, "sha256": sha256_bytes(b"")})
             continue
         put_file(p, name, tmp_manifest)
     msha = None

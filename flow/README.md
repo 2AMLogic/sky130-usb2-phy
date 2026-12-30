@@ -678,6 +678,9 @@ runs and into the record's `request-synth.json` artifact, and the record's
 source list and template digest are derived from those bytes. A template
 edited mid-run therefore reaches neither run B nor the record; the
 standing-record freshness rule reports the changed file against that digest.
+The corner matrix and the two functional-verification request templates (RTL
+and gate level) are likewise read once each, when `main` first uses them, and
+their record digests are of those bytes (issue #1161).
 (The stub driver, before it was retired, passed its own template with the
 sweep corner as an explicit override.) The request filename
 (`request-synth.json`), the `klt synthesize` invocation, the scratch

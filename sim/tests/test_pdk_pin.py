@@ -44,6 +44,7 @@ def home(tmp_path, monkeypatch):
 
 def test_both_pin_files_name_the_ciel_revision():
     pins = json.loads((SIM / "pdk-pins.json").read_text())
+    assert pdk_pin.pinned_open_pdks_commit() == NEW
     assert pins["current"]["open_pdks_commit"] == NEW
     assert LEGACY.pdk["open_pdks_commit"] == NEW == mx.load_by_id(mx.RESISTOR_SETS_ID).pdk["open_pdks_commit"]
     assert LEGACY.pdk["lib_sha256"] == pins["current"]["lib_sha256"]
