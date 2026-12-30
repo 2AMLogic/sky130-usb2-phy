@@ -392,28 +392,16 @@ def main(argv: list[str] | None = None) -> int:
     run_flow.write_json(artifacts_dir / "functional-verification-gatelevel-report.json", gl_rep)
     run_flow.write_json(artifacts_dir / "request-gatelevel-fv.json", gl_req)
 
-    loop_warn = [
-        w for w in (env_a.get("warnings") or {}).get("representatives", []) if w.get("category") == "logic_loop"
-    ]
-    comb_loops = (env_a.get("structural") or {}).get("comb_loops")
-    if (env_a.get("structural") or {}).get("has_critical") or comb_loops:
-        comb_loop_finding = (
-            f"`klt synthesize` exited 3 (structural verdict: {comb_loops} combinational loop(s), "
-            f"critical). Yosys reports `found logic loop in module usb_rx_cdc` "
-            f"({sum(w['count'] for w in loop_warn)} warning(s)): in rtl/usb_rx_cdc.v, "
-            "`wr_en = rx_byte_valid & ~full`, `full` is computed from `wptr_gray_next`, which is "
-            "computed from `wptr_bin_next = wptr_bin + wr_en`. The write enable therefore depends "
-            "combinationally on itself. This is an RTL property, not a synthesis artefact. The "
-            "netlist was still emitted and is committed as-is so the defect is visible; it is "
-            "not a clean netlist and must not be read as one."
-        )
+    structural = env_a.get("structural") or {}
+    if not structural:
+        verdict = "No structural verdict: the `klt synthesize` envelope supplies none."
     else:
-        comb_loop_finding = (
-            f"No structural finding: `klt synthesize` exited 0 with {comb_loops} combinational "
-            "loop(s) and no critical finding. The write-side full flag in rtl/usb_rx_cdc.v is "
-            "registered (`full_q`), which removed the `wr_en -> wptr_*_next -> full -> wr_en` "
-            "loop reported by the superseded record."
+        critical = structural.get("has_critical") or structural.get("comb_loops")
+        verdict = (
+            f"{'Critical structural finding' if critical else 'No critical structural finding'}: "
+            f"`klt synthesize` structural verdict `{json.dumps(structural)}`."
         )
+    comb_loop_finding = f"{verdict} Tool diagnostics are in the archived `synthesize-report.json`."
     inputs = [
         {"path": p, "content_hash": sha256_file(REPO_ROOT / p)} for p in sources
     ] + [
