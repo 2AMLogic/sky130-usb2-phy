@@ -82,6 +82,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     fv_counts,
     sdf_dropped_counts,
     supply_net_correspondence,
+    utmi_erc_fields,
 )
 
 # The append-only base-ref rule has one implementation for every evidence tree
@@ -2667,16 +2668,6 @@ def load_report(cited: dict[str, str], name: str, reads: FileReads):
         return None
 
 
-def _erc_lists(report: dict) -> tuple[list, list, list]:
-    cov = report.get("erc_coverage") or {}
-    checked = cov.get("checked") or []
-    return (
-        [x for x in checked if str(x).startswith("erc.missing_tie")],
-        [x for x in (cov.get("skipped") or []) if "missing_tie" in json.dumps(x)],
-        [x for x in checked if str(x).startswith("erc.supply_short")],
-    )
-
-
 def physical_eligibility_problem(meta: dict, missing_domains: list[str]) -> str | None:
     """Why this record cannot claim item-5 corner eligibility, or `None`.
 
@@ -3045,17 +3036,7 @@ def check_physical(
     if report is None:
         findings.add(tag, f"{name}: {PHYSICAL_ERC_REPORT} is not a readable cited artifact")
         return
-    ties_checked, ties_skipped, short_checked = _erc_lists(report)
-    expected = {
-        "erc_status": report.get("erc_status"),
-        "erc_finding_count": report.get("erc_finding_count"),
-        "supply_islands": {n.get("name"): n.get("matched_islands") for n in (report.get("nets") or [])},
-        "ties_checked": ties_checked,
-        "ties_skipped": ties_skipped,
-        "supply_short_checked": short_checked,
-        "connectivity_inapplicable": (report.get("erc_coverage") or {}).get("inapplicable") or [],
-    }
-    for key, value in expected.items():
+    for key, value in utmi_erc_fields(report, strict_ids=False).items():
         if erc.get(key) != value:
             findings.add(
                 tag,

@@ -122,6 +122,7 @@ from check_records import (  # noqa: E402  (path set above on purpose)
     is_sentinel,
     supply_to_signal_pairings,
 )
+from record_projections import utmi_erc_fields  # noqa: E402  (path set above on purpose)
 
 REPO_ROOT = run_flow.REPO_ROOT
 EXPERIMENT = "utmi-top"
@@ -696,20 +697,15 @@ def erc_findings(corner: str, erc: dict) -> list[str]:
 
 
 def erc_meta(erc: dict) -> dict:
-    cov = erc.get("erc_coverage") or {}
-    checked = cov.get("checked") or []
     gates = erc.get("gates") or []
     violating = [g for g in gates if g.get("antenna_verdict") == "violate"]
+    supply = utmi_erc_fields(erc, strict_ids=True)
     return {
         "status": erc.get("status"),
-        "erc_status": erc.get("erc_status"),
-        "erc_finding_count": erc.get("erc_finding_count"),
+        "erc_status": supply.pop("erc_status"),
+        "erc_finding_count": supply.pop("erc_finding_count"),
         "erc_findings": erc.get("erc_findings") or [],
-        "supply_islands": {n.get("name"): n.get("matched_islands") for n in (erc.get("nets") or [])},
-        "ties_checked": [x for x in checked if x.startswith("erc.missing_tie")],
-        "ties_skipped": [x for x in (cov.get("skipped") or []) if "missing_tie" in json.dumps(x)],
-        "supply_short_checked": [x for x in checked if x.startswith("erc.supply_short")],
-        "connectivity_inapplicable": cov.get("inapplicable") or [],
+        **supply,
         "antenna": {
             "status": erc.get("status"),
             "verdicts": (erc.get("antenna_summary") or {}).get("gates"),
