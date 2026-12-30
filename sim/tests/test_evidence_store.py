@@ -143,13 +143,13 @@ def test_zero_byte_file_is_listed_not_stored(sandbox, tmp_path):
     (stage / "nested").mkdir(parents=True)
     (stage / "a.txt").write_bytes(b"abc")
     (stage / "nested" / "empty.txt").write_bytes(b"")
-    rows, msha = es.store_files("smoke-inverter", RID,
-                                {"b/r/a.txt": stage / "a.txt", "b/r/nested/empty.txt": stage / "nested" / "empty.txt"},
-                                tmp_path / "m.json")
-    assert rows == [{"name": "b/r/a.txt", "size": 3, "sha256": hashlib.sha256(b"abc").hexdigest()},
-                    {"name": "b/r/nested/empty.txt", "size": 0, "sha256": hashlib.sha256(b"").hexdigest()}]
+    rows, msha = es.store_files("smoke-inverter", RID, stage,
+                                {"a.txt": stage / "a.txt", "nested/empty.txt": stage / "nested" / "empty.txt"})
+    prefix = f"smoke-inverter/{RID}"
+    assert rows == [{"name": f"{prefix}/a.txt", "size": 3, "sha256": hashlib.sha256(b"abc").hexdigest()},
+                    {"name": f"{prefix}/nested/empty.txt", "size": 0, "sha256": hashlib.sha256(b"").hexdigest()}]
     published = es.manifest_path("smoke-inverter", RID)
-    assert [e["name"] for e in json.loads(published.read_bytes())["entries"]] == ["b/r/a.txt"]
+    assert [e["name"] for e in json.loads(published.read_bytes())["entries"]] == [f"{prefix}/a.txt"]
     assert msha == hashlib.sha256(published.read_bytes()).hexdigest()
 
 
@@ -191,7 +191,7 @@ def test_rerun_of_a_stored_manifest_is_refused(sandbox, monkeypatch, tmp_path):
     runner.run("smoke-inverter", "batch", True, {})
     rid = new_record(sandbox).stem
     with pytest.raises(es.StoreUnavailable, match="append-only"):
-        es.store_files("smoke-inverter", rid, {}, tmp_path / "other.json")
+        es.store_files("smoke-inverter", rid, tmp_path / "other", {})
 
 
 # ---- the published manifest is the bytes that were validated (#799) -----------------------------
@@ -282,6 +282,23 @@ def test_manual_campaign_publishes_the_manifest_bytes_it_validated(sandbox, monk
     assert opens == [published]
 
 
+def test_store_cli_names_and_scratch_manifest_follow_an_explicit_run_id(sandbox, monkeypatch):
+    """`--run-id` differing from the staged directory's basename names both the objects and the
+    scratch manifest beside that directory."""
+    monkeypatch.setattr(es, "put_file", fake_put_file)
+    staged = (sandbox.parent / "work" / "camp" / "staging").resolve()
+    (staged / "sub").mkdir(parents=True)
+    (staged / "sub" / "a.log").write_bytes(b"abc")
+    sys.path.insert(0, str(REPO / "sim"))
+    import run_store_evidence
+
+    assert run_store_evidence.main(["smoke-inverter", str(staged), "--run-id", RID]) == 0
+    man = json.loads(es.manifest_path("smoke-inverter", RID).read_text())
+    assert [e["name"] for e in man["entries"]] == [f"smoke-inverter/{RID}/sub/a.log"]
+    assert (staged.parent / f"{RID}.manifest.json").is_file()
+    assert not (staged.parent / "staging.manifest.json").exists()
+
+
 def test_all_empty_inputs_are_listed_without_a_manifest_or_a_digest(sandbox, tmp_path):
     """klt writes no manifest when every input is empty: the rows are the size-0 ones, nothing is
     published and there is no digest to cite."""
@@ -289,11 +306,11 @@ def test_all_empty_inputs_are_listed_without_a_manifest_or_a_digest(sandbox, tmp
     (stage / "nested").mkdir(parents=True)
     (stage / "a.txt").write_bytes(b"")
     (stage / "nested" / "b.txt").write_bytes(b"")
-    scratch = tmp_path / "m.json"
-    rows, msha = es.store_files("smoke-inverter", RID,
-                                {"b/r/a.txt": stage / "a.txt", "b/r/nested/b.txt": stage / "nested" / "b.txt"}, scratch)
-    assert rows == [{"name": "b/r/a.txt", "size": 0, "sha256": hashlib.sha256(b"").hexdigest()},
-                    {"name": "b/r/nested/b.txt", "size": 0, "sha256": hashlib.sha256(b"").hexdigest()}]
+    scratch = tmp_path / f"{RID}.manifest.json"
+    rows, msha = es.store_files("smoke-inverter", RID, stage,
+                                {"a.txt": stage / "a.txt", "nested/b.txt": stage / "nested" / "b.txt"})
+    assert rows == [{"name": f"smoke-inverter/{RID}/a.txt", "size": 0, "sha256": hashlib.sha256(b"").hexdigest()},
+                    {"name": f"smoke-inverter/{RID}/nested/b.txt", "size": 0, "sha256": hashlib.sha256(b"").hexdigest()}]
     assert msha is None and not scratch.exists()
     assert not es.manifest_path("smoke-inverter", RID).exists()
 
@@ -324,16 +341,16 @@ def test_store_run_without_a_published_manifest_fails_closed(sandbox, monkeypatc
 
 
 @pytest.mark.parametrize("raw,needle", [
-    (b'{"schema_version": 2, "entries": []}', "m.json: not {schema_version: 1, entries: [...]}"),
+    (b'{"schema_version": 2, "entries": []}', ".manifest.json: not {schema_version: 1, entries: [...]}"),
     (b'{"schema_version": 1, "entries": [{"name": "b/r/a.txt"}]}',
-     "m.json: entry 0: missing sha256, size, kind, producer, uri"),
+     ".manifest.json: entry 0: missing sha256, size, kind, producer, uri"),
 ], ids=["wrong-schema", "bad-entry"])
 def test_an_invalid_scratch_manifest_keeps_its_diagnostic_and_publishes_nothing(
         sandbox, monkeypatch, tmp_path, raw, needle):
     (tmp_path / "a.txt").write_bytes(b"abc")
     monkeypatch.setattr(es, "put_file", lambda path, name, manifest: manifest.write_bytes(raw))
     with pytest.raises(es.StoreUnavailable, match="klt wrote an unusable manifest") as ei:
-        es.store_files("smoke-inverter", RID, {"b/r/a.txt": tmp_path / "a.txt"}, tmp_path / "m.json")
+        es.store_files("smoke-inverter", RID, tmp_path / "st", {"a.txt": tmp_path / "a.txt"})
     assert needle in str(ei.value)
     assert not es.manifest_path("smoke-inverter", RID).exists()
 
@@ -341,7 +358,7 @@ def test_an_invalid_scratch_manifest_keeps_its_diagnostic_and_publishes_nothing(
 def test_an_unreadable_scratch_manifest_keeps_the_path_loaders_diagnostic(sandbox, monkeypatch, tmp_path):
     """A scratch manifest that cannot be read is reported as the path-based loader reports it."""
     (tmp_path / "a.txt").write_bytes(b"abc")
-    scratch = tmp_path / "m.json"
+    scratch = tmp_path / f"{RID}.manifest.json"
 
     def put(path, name, manifest):
         manifest.write_bytes(b"{}")
@@ -356,7 +373,7 @@ def test_an_unreadable_scratch_manifest_keeps_the_path_loaders_diagnostic(sandbo
 
     monkeypatch.setattr(es, "put_file", put)
     with pytest.raises(es.StoreUnavailable, match="klt wrote an unusable manifest") as ei:
-        es.store_files("smoke-inverter", RID, {"b/r/a.txt": tmp_path / "a.txt"}, scratch)
+        es.store_files("smoke-inverter", RID, tmp_path / "st", {"a.txt": tmp_path / "a.txt"})
     assert str(ei.value) == "klt wrote an unusable manifest: " + "; ".join(am.read_manifest(scratch)[2])
     assert not es.manifest_path("smoke-inverter", RID).exists()
 

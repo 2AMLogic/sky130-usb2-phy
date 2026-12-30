@@ -52,7 +52,7 @@ import cocotb
 from cocotb.triggers import ReadOnly, RisingEdge, Timer
 from cocotb.utils import get_sim_time
 
-from monitors import RxMonitor
+from monitors import Monitor, RxMonitor
 from test_usb_rx import (
     CLK144_PERIOD_NS_NOMINAL,
     EOP_SWEEP_OFFSETS_PPM,
@@ -126,24 +126,17 @@ def _pattern_displacements(states, pattern):
     return {k: pattern[i % len(pattern)] for i, k in enumerate(_data_transitions(states))}
 
 
-class _EdgeRecorder:
+class _EdgeRecorder(Monitor):
     """Simulation time (ps) of every change of `rxd`, read from the pin."""
 
-    def __init__(self, signal):
-        self.signal = signal
+    def __init__(self, dut):
+        super().__init__(dut)
         self.times = []
-        self._task = None
-
-    def start(self):
-        self._task = cocotb.start_soon(self._run())
 
     async def _run(self):
         while True:
-            await self.signal.value_change
+            await self.dut.rxd.value_change
             self.times.append(round(get_sim_time(units="ps")))
-
-    def stop(self):
-        self._task.cancel()
 
 
 async def _wait_until_ps(t_ps):
@@ -175,7 +168,7 @@ async def _receive_jittered(dut, states, disp_ns, phase, *, bit_ps, clk_ps, frac
     offsets = [k * bit_ps + round(disp_ns.get(k, 0.0) * 1000) for k in range(len(states))]
 
     mon, rst = RxMonitor(dut, packet_errors_only=True), BusResetMonitor(dut)
-    rec = _EdgeRecorder(dut.rxd)
+    rec = _EdgeRecorder(dut)
     mon.start()
     rst.start()
     try:
@@ -210,6 +203,7 @@ async def _receive_jittered(dut, states, disp_ns, phase, *, bit_ps, clk_ps, frac
         for _ in range(30):
             await RisingEdge(dut.clk_utmi)
     finally:
+        rec.stop()
         rst.stop()
         mon.stop()
 

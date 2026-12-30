@@ -82,10 +82,12 @@ sys.path.insert(0, str(FLOW_DIR))
 import run_flow  # noqa: E402  (path set above on purpose)
 from run_flow import latest_record_of_kind, latest_record_with_meta  # noqa: E402  (path set above on purpose)
 from record_projections import (  # noqa: E402
+    STA_TIMING_FIELDS,
     WHITEBOX_TESTS,
     ClockCoverageError,
     clock_domain_coverage,
     fv_counts,
+    fv_netlist_source,
     sdf_dropped_counts,
 )
 from check_records import RECORD_KIND_POSTLAYOUT, sha256_bytes  # noqa: E402  (path set above on purpose)
@@ -852,12 +854,7 @@ def sta_stage(envelope: dict, request: dict, sdf_rel: str, spef_rel: str) -> dic
                 "delay_changed",
             )
         },
-        "worst_slack_ns": envelope.get("worst_slack_ns"),
-        "total_negative_slack_ns": envelope.get("total_negative_slack_ns"),
-        "worst_hold_slack_ns": envelope.get("worst_hold_slack_ns"),
-        "total_negative_hold_slack_ns": envelope.get("total_negative_hold_slack_ns"),
-        "setup_violation_count": envelope.get("setup_violation_count"),
-        "hold_violation_count": envelope.get("hold_violation_count"),
+        **{key: envelope.get(key) for key in STA_TIMING_FIELDS},
         "constraint_completeness": {
             "status": completeness.get("status"),
             "unconstrained_endpoints": (completeness.get("unconstrained_endpoints") or {}).get("count"),
@@ -886,15 +883,7 @@ def fv_stage(
     environment = envelope.get("environment") or {}
     sdf = environment.get("sdf") or {}
     sources = [entry for entry in (environment.get("sources") or []) if isinstance(entry, dict)]
-    netlist_name = Path(netlist_rel).name
-    dut_entry = next(
-        (
-            entry
-            for entry in sources
-            if isinstance(entry.get("path"), str) and Path(entry["path"]).name == netlist_name
-        ),
-        {},
-    )
+    dut_entry = fv_netlist_source(sources, netlist_rel) or {}
     external = [entry.get("sha256") for entry in sources if entry.get("path") is None]
     provenance = envelope.get("provenance") or {}
     testbench = request.get("testbench") or {}

@@ -181,6 +181,15 @@ def check_stored_summary(text: str, ident: str, repo: Path,
     return check_cited_evidence(cite, text, ident, repo, read_manifest)[1]
 
 
+def cited_evidence_sha256(links: str, rid: str, problems: list[str]) -> str | None:
+    """Return the first evidence.json digest in Links, recording a finding if absent."""
+    match = re.search(r"evidence\.json sha256 `([0-9a-f]{64})`", links)
+    if match:
+        return match.group(1)
+    problems.append(f"{rid}: Links must cite the evidence.json sha256")
+    return None
+
+
 def check_evidence_dir(cdir: Path, rid: str, record_sha_of_manifest: str | None,
                        keep: Callable[[str], bool] | None = None) -> tuple[list[str], dict | None, dict[str, bytes]]:
     """`(problems, manifest, kept)` for the evidence directory `cdir` and its `evidence.json`; the
@@ -330,10 +339,8 @@ def lint_experiment(exp_dir: Path, read_pins: Callable[[], dict] | None = None,
         if not cdir.is_dir():
             problems.append(f"{rid}: corners/{rid}/ missing")
             continue
-        cited = re.search(r"evidence\.json sha256 `([0-9a-f]{64})`", fields.get("Links", ""))
-        if not cited:
-            problems.append(f"{rid}: Links must cite the evidence.json sha256")
-        errs, m, inputs = check_evidence_dir(cdir, rid, cited.group(1) if cited else None,
+        cited = cited_evidence_sha256(fields.get("Links", ""), rid, problems)
+        errs, m, inputs = check_evidence_dir(cdir, rid, cited,
                                              keep=lambda name: name in CORNER_INPUTS)
         problems += errs
         if m is None:

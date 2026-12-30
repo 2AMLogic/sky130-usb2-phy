@@ -68,8 +68,8 @@ import re
 import sys
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
-from typing import NamedTuple
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 FLOW_DIR = REPO_ROOT / "flow"
@@ -79,10 +79,13 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     RECORD_META_CLOSE,
     RECORD_META_OPEN,
     SKY130_ERC_DECK,
+    STA_SLACK_FIELDS,
+    STA_TIMING_FIELDS,
     WHITEBOX_TESTS,
     analog_erc_fields,
     clock_domain_coverage,
     fv_counts,
+    fv_netlist_source,
     is_pinned_erc_deck,
     sdf_dropped_counts,
     supply_net_correspondence,
@@ -822,11 +825,20 @@ RTL_SOURCE_GLOB = "usb_*.v"
 NO_FILE_ERRNOS = (errno.ENOTDIR, errno.EBADF, errno.ELOOP)
 
 
-class _Read(NamedTuple):
+@dataclass(frozen=True)
+class _Read:
     """One file's bytes and the digest of exactly those bytes."""
 
     data: bytes
     digest: str
+
+    def text(self) -> str:
+        with io.TextIOWrapper(io.BytesIO(self.data), encoding="utf-8") as handle:
+            return handle.read()
+
+    @cached_property
+    def manifest(self) -> ao.ManifestParse:
+        return ao.parse_manifest_text(self.text())
 
 
 def _names_no_file(error: Exception) -> bool:
@@ -895,10 +907,12 @@ class FileReads:
         """The file's UTF-8 text with universal newlines, as `Path.read_text`
         gives it, or `None` when the file is not there."""
         found = self._find(path)
-        if isinstance(found, Exception):
-            return None
-        with io.TextIOWrapper(io.BytesIO(found.data), encoding="utf-8") as handle:
-            return handle.read()
+        return None if isinstance(found, Exception) else found.text()
+
+    def manifest(self, path: Path) -> ao.ManifestParse | None:
+        """Parse a live manifest once per lint, or return `None` if it is missing."""
+        found = self._find(path)
+        return None if isinstance(found, Exception) else found.manifest
 
     def json(self, path: Path):
         """The file's JSON, whatever type it decodes to.
@@ -912,6 +926,15 @@ class FileReads:
         if text is None:
             raise self._find(path)
         return json.loads(text)
+
+    @cached_property
+    def analog_pdk_pins(self) -> dict | None:
+        """Parse the pins once. An existing file without a JSON object yields None."""
+        try:
+            document = self.json(ANALOG_PDK_PINS)
+        except ValueError:  # Invalid UTF-8 or JSON.
+            return None
+        return document if isinstance(document, dict) else None
 
     def rtl_sources(self) -> list[str]:
         """The repo's `rtl/usb_*.v` paths, repo-relative and sorted, listed once."""
@@ -1211,17 +1234,6 @@ def check_required_fields(meta: dict, path: Path, findings: Findings) -> None:
 # --------------------------------------------------------------------------
 # Condition 2 -- append-only
 # --------------------------------------------------------------------------
-def manifest_parse(records_dir: Path, reads: FileReads) -> ao.ManifestParse | None:
-    """An experiment's live `MANIFEST.sha256`, parsed from the lint's one read of it.
-
-    `None` when the file is not there. Both layers of the append-only rule
-    take the parse from here (issue #726), so a manifest is read once and
-    neither layer can judge a version of it the other did not see.
-    """
-    text = reads.text(records_dir / "MANIFEST.sha256")
-    return None if text is None else ao.parse_manifest_text(text)
-
-
 def check_append_only_manifest(
     records_dir: Path,
     digests: dict[str, str],
@@ -1242,7 +1254,7 @@ def check_append_only_manifest(
     manifest is a finding, not an empty manifest.
     """
     manifest_path = records_dir / "MANIFEST.sha256"
-    parsed = manifest_parse(records_dir, reads)
+    parsed = reads.manifest(manifest_path)
     if parsed is None:
         findings.add("append-only", f"{manifest_path.name} is missing -- records cannot be verified")
         return
@@ -1335,7 +1347,7 @@ def check_append_only_base_ref(
             merge_base,
             f"{flow_rel}/{experiment}/records/MANIFEST.sha256",
             base_ref,
-            live=manifest_parse(flow_dir / experiment / "records", reads),
+            live=reads.manifest(flow_dir / experiment / "records" / "MANIFEST.sha256"),
         )
 
     for problem in problems:
@@ -2311,6 +2323,25 @@ def _check_analog_erc_substrate_isolation(
             )
 
 
+def _check_analog_lvs_power_connectivity(
+    stage: dict, stage_name: str, name: str, findings: Findings
+) -> dict:
+    power = stage.get("power_connectivity")
+    if not isinstance(power, dict):
+        power = {}
+    field = f"stages.{stage_name}.power_connectivity"
+    status = power.get("status")
+    if not isinstance(status, str) or status not in VALID_ANALOG_POWER_STATUSES:
+        findings.add(
+            "analog-layout",
+            f"{name}: {field}.status {status!r} is not one of {sorted(VALID_ANALOG_POWER_STATUSES)}",
+        )
+    elif status == "unchecked" and not str(power.get("reason", "")).strip():
+        reason_field = "power_connectivity" if stage_name == "lvs" else field
+        findings.add("analog-layout", f"{name}: {reason_field} is 'unchecked' with no reason")
+    return power
+
+
 def _check_analog_curated_lvs_supply(
     meta: dict, path: Path, findings: Findings, cited_paths: dict[str, str], reads: FileReads
 ) -> None:
@@ -2323,16 +2354,7 @@ def _check_analog_curated_lvs_supply(
         return
     erc = stages.get("erc") if isinstance(stages.get("erc"), dict) else {}
     supply_nets = set((erc.get("supply_islands") or {}).keys())
-    power = lvs_cur.get("power_connectivity") if isinstance(lvs_cur.get("power_connectivity"), dict) else {}
-    status = power.get("status")
-    if not isinstance(status, str) or status not in VALID_ANALOG_POWER_STATUSES:
-        findings.add(
-            tag,
-            f"{name}: stages.lvs_curated.power_connectivity.status {status!r} "
-            f"is not one of {sorted(VALID_ANALOG_POWER_STATUSES)}",
-        )
-    elif status == "unchecked" and not str(power.get("reason", "")).strip():
-        findings.add(tag, f"{name}: stages.lvs_curated.power_connectivity is 'unchecked' with no reason")
+    power = _check_analog_lvs_power_connectivity(lvs_cur, "lvs_curated", name, findings)
     report = load_report(cited_paths, "lvs-curated-report.json", reads)
     if report is None:
         findings.add(tag, f"{name}: lvs-curated-report.json is not a readable cited artifact")
@@ -2475,16 +2497,7 @@ def check_analog_layout(
                 f"{name}: stages.lvs.body_verification is null with no body_verification_note -- "
                 "an unreported field must say why",
             )
-        power = lvs.get("power_connectivity") if isinstance(lvs.get("power_connectivity"), dict) else {}
-        status = power.get("status")
-        if not isinstance(status, str) or status not in VALID_ANALOG_POWER_STATUSES:
-            findings.add(
-                tag,
-                f"{name}: stages.lvs.power_connectivity.status {status!r} is not one "
-                f"of {sorted(VALID_ANALOG_POWER_STATUSES)}",
-            )
-        elif status == "unchecked" and not str(power.get("reason", "")).strip():
-            findings.add(tag, f"{name}: power_connectivity is 'unchecked' with no reason")
+        _check_analog_lvs_power_connectivity(lvs, "lvs", name, findings)
 
     # 9e. ERC: every supply net one island, ties actually checked, never skipped.
     erc = stages.get("erc")
@@ -2526,11 +2539,8 @@ def check_analog_layout(
     pdk = meta.get("provenance", {}).get("pdk")
     commit = pdk.get("open_pdks_commit") if isinstance(pdk, dict) else None
     if isinstance(commit, str) and reads.digest(ANALOG_PDK_PINS) is not None:
-        try:
-            document = reads.json(ANALOG_PDK_PINS)
-        except ValueError:  # the decode or parse error: there is no document to judge by
-            document = None
-        if not isinstance(document, dict):
+        document = reads.analog_pdk_pins
+        if document is None:
             findings.add(
                 tag,
                 f"{name}: {ANALOG_PDK_PINS_REL} is not a JSON object, so provenance.pdk."
@@ -2642,12 +2652,16 @@ def cited_report_paths(meta: dict, reports: tuple[str, ...] = PHYSICAL_REPORTS) 
     compared report names: these are the paths `load_report` parses, so the
     hash pass and the comparison cannot pick different rows (issue #755).
     """
-    paths: dict[str, str] = {}
-    for report in reports:
-        entry = artifact_entry(meta, report)
-        if entry is not None:
-            paths[report] = str(entry["path"])
-    return paths
+    wanted = set(reports)
+    first: dict[str, str] = {}
+    for entry in meta.get("provenance", {}).get("artifacts") or []:
+        if not isinstance(entry, dict):
+            continue
+        rel = str(entry.get("path", ""))
+        _, slash, basename = rel.rpartition("/")
+        if slash and basename in wanted:  # a bare filename is no citation
+            first.setdefault(basename, rel)
+    return {report: first[report] for report in reports if report in first}
 
 
 def load_report(cited: dict[str, str], name: str, reads: FileReads):
@@ -2826,12 +2840,7 @@ def check_physical(
     cov = timing.get("coverage") or {}
     sta = load_report(cited_paths, "sta-report.json", reads)
     if sta is not None:
-        for key in (
-            "worst_slack_ns",
-            "total_negative_slack_ns",
-            "worst_hold_slack_ns",
-            "total_negative_hold_slack_ns",
-        ):
+        for key in STA_SLACK_FIELDS:
             if timing.get(key) != sta.get(key):
                 findings.add(
                     tag,
@@ -3262,12 +3271,7 @@ def check_postlayout(
             "geometry_source",
             "clock_targets",
             "timing_status",
-            "worst_slack_ns",
-            "total_negative_slack_ns",
-            "worst_hold_slack_ns",
-            "total_negative_hold_slack_ns",
-            "setup_violation_count",
-            "hold_violation_count",
+            *STA_TIMING_FIELDS,
         ):
             if sta.get(key) != sta_env.get(key):
                 findings.add(tag, f"{name}: stages.sta_sdf.{key} is {sta.get(key)!r} but the envelope says {sta_env.get(key)!r}")
@@ -3326,16 +3330,9 @@ def check_postlayout(
         sdf_pin = "sha256:" + str(provenance.get("sdf_sha256", "")).removeprefix("sha256:")
         if ((block.get("sdf") or {}).get("file") or {}).get("sha256") != sdf_pin or sdf_pin != artifact_hashes.get(sdf_rel):
             findings.add(tag, f"{name}: {label}.sdf.file.sha256, the envelope's provenance.sdf_sha256 and the {sdf_rel} artifact hash must agree")
-        sources = [e for e in (environment.get("sources") or []) if isinstance(e, dict)]
         dut = block.get("design_under_test") or {}
-        netlist_pin = next(
-            (
-                e.get("sha256")
-                for e in sources
-                if isinstance(e.get("path"), str) and Path(e["path"]).name == Path(PHYSICAL_LAYOUT_COPIES[2]).name
-            ),
-            None,
-        )
+        dut_entry = fv_netlist_source(environment.get("sources"), PHYSICAL_LAYOUT_COPIES[2]) or {}
+        netlist_pin = dut_entry.get("sha256")
         if dut.get("path") != PHYSICAL_LAYOUT_COPIES[2]:
             findings.add(tag, f"{name}: {label}.design_under_test.path is {dut.get('path')!r}, not the as-built netlist")
         elif dut.get("sha256") != netlist_pin or dut.get("sha256") != design_pin:
