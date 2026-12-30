@@ -96,6 +96,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     ANALOG_REPORT_FILENAMES,
     LAYOUT_OF_RECORD_CORNER,
     LAYOUT_OF_RECORD_PATHS,
+    PHYSICAL_REPORT_FILENAMES,
     POSTLAYOUT_REPORT_FILENAMES,
     RECORD_KIND_PHYSICAL,
     RECORD_KIND_POSTLAYOUT,
@@ -1258,11 +1259,6 @@ DIGITAL_EXTRACTED = LAYOUT_OF_RECORD_PATHS["extracted"]
 DIGITAL_ASBUILT = LAYOUT_OF_RECORD_PATHS["verilog"]
 DIGITAL_NETLIST = "design/netlist/usb_utmi_top.v"
 DIGITAL_ERC = "layout/erc-supply-report-usb_utmi_top.json"
-DIGITAL_KINDS = {
-    "drc": "drc-report.json",
-    "lvs": "lvs-report.json",
-    "par": "place-and-route-report.json",
-}
 DIGITAL_CITATIONS = {
     "3.digital": ("drc",),
     "4.digital": ("lvs",),
@@ -1335,8 +1331,13 @@ def check_digital_native(
         fail(f"digital citations: {wrote}")
         return False
     latest, meta = found
-    expected = {kind: f"{DIGITAL_DIR}/{latest}/{name}" for kind, name in DIGITAL_KINDS.items()}
-    expected["erc"] = DIGITAL_ERC
+    run_dir = f"{DIGITAL_DIR}/{latest}"
+    expected = {
+        "drc": f"{run_dir}/{PHYSICAL_REPORT_FILENAMES['drc']}",
+        "lvs": f"{run_dir}/{PHYSICAL_REPORT_FILENAMES['lvs']}",
+        "par": f"{run_dir}/{PHYSICAL_REPORT_FILENAMES['place_and_route']}",
+        "erc": DIGITAL_ERC,
+    }
     citations: dict[str, list[tuple[str, dict]]] = {}
     for key, kinds in DIGITAL_CITATIONS.items():
         cited = evidence.get(key)
