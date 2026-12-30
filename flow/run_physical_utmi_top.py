@@ -1374,11 +1374,7 @@ Pins `{power['power_pins']}`, {power['instance_count']} instances, {power['findi
 - Run: {', '.join(f'`{c}`' for c in meta['corner_matrix']['run'])}
 - Subset justification: {meta['corner_matrix']['subset_justification'] or '— (full matrix run)'}
 
-## Toolchain provenance
-
-- klt by stage: `{json.dumps(meta['provenance']['klt_version_by_stage'])}`
-- KLayout {meta['provenance']['klayout_version']}, OpenROAD {meta['provenance']['openroad_version']}
-- PDK: {json.dumps(meta['provenance']['pdk'])}
+{run_flow.render_toolchain_provenance(meta['provenance'])}
 
 ## Raw evidence
 

@@ -1185,11 +1185,7 @@ Instances with an SDF CELL: {cov.get('annotated_instances')} of {cov.get('instan
 
 {meta['sdf_reproducibility']}
 
-## Toolchain provenance
-
-- klt by stage: `{json.dumps(meta['provenance']['klt_version_by_stage'])}`
-- KLayout {meta['provenance']['klayout_version']}, OpenROAD {meta['provenance']['openroad_version']}
-- PDK: {json.dumps(meta['provenance']['pdk'])}
+{run_flow.render_toolchain_provenance(meta['provenance'])}
 
 ## Claims
 
