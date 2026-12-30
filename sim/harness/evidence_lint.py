@@ -251,8 +251,7 @@ def check_pass_record(exp_dir: Path, cdir: Path, rid: str, m: dict, matrix: mx.M
                         f"{tb['matrix_id']!r}/{manifest_id!r} != corners.json {matrix.matrix_id!r}")
     if matrix.matrix_id != mx.LEGACY_ID:
         sections = m.get("sections")
-        want = {s: {"mos": mx.SECTION_MAP[s][0], "resistor_set": mx.SECTION_MAP[s][1],
-                    "capacitor_set": mx.SECTION_MAP[s][2]} for s in matrix.process}
+        want = {s: mx.section_parameters(s) for s in matrix.process}
         got = {s: {k: v for k, v in (d or {}).items() if k != "includes"} for s, d in (sections or {}).items()} \
             if isinstance(sections, dict) else None
         if got != want:

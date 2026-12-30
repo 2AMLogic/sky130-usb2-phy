@@ -69,8 +69,7 @@ def section_evidence(inc: dict[str, list[str]], sections) -> tuple[dict, list[st
     ev, bad = {}, []
     for s in sections:
         got = inc.get(s)
-        mos, res, cap = mx.SECTION_MAP[s]
-        ev[s] = {"mos": mos, "resistor_set": res, "capacitor_set": cap, "includes": got}
+        ev[s] = {**mx.section_parameters(s), "includes": got}
         if got != expected_includes(s):
             bad.append(f"{s}: library includes {got}, expected {expected_includes(s)}")
     return ev, bad
