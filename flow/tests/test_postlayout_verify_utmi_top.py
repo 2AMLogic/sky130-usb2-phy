@@ -884,6 +884,69 @@ def test_cli_refuses_to_mint_over_a_layout_changed_after_staging(
     assert not pv.ARTIFACTS_DIR.exists()
 
 
+def _alias(source: Path, other: Path) -> None:
+    source.unlink()
+    source.symlink_to(other)
+
+
+ALIASES = [("gds", "def"), ("def", "asbuilt"), ("asbuilt", "gds")]
+
+
+@pytest.mark.parametrize("key, other", ALIASES)
+def test_cli_refuses_a_layout_aliased_to_another_between_preflight_and_staging(
+    mint_tree, pdk_env, monkeypatch, key, other
+):
+    """The alias must be checked against its own digest, not its target's."""
+    _name, source = pv.STAGED_INPUTS[key]
+    _other_name, target = pv.STAGED_INPUTS[other]
+    stage_inputs = pv.stage_inputs
+
+    def aliased(work, layout_digests):
+        _alias(source, target)
+        return stage_inputs(work, layout_digests)
+
+    monkeypatch.setattr(pv, "stage_inputs", aliased)
+    records = set(pv.RECORDS_DIR.glob("*.md"))
+    calls: list = []
+    runner = minting_runner(calls, committed_full_suite(), _fv())
+    status, (summary, envelopes) = run_cli(mint_tree, monkeypatch, runner)
+    assert status == 2
+    assert calls == [] and envelopes == {}
+    assert "checked at preflight" in summary["stage_error"]
+    assert set(pv.RECORDS_DIR.glob("*.md")) == records
+    assert not pv.ARTIFACTS_DIR.exists()
+
+
+@pytest.mark.parametrize("new_record", [False, True], ids=["old record", "new matching record"])
+@pytest.mark.parametrize("key, other", ALIASES)
+def test_cli_refuses_to_mint_over_a_layout_aliased_to_another_after_staging(
+    mint_tree, pdk_env, monkeypatch, capsys, key, other, new_record
+):
+    full = committed_full_suite()
+    cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
+    _name, source = pv.STAGED_INPUTS[key]
+    _other_name, target = pv.STAGED_INPUTS[other]
+
+    def alias_the_layout(_work, _run):
+        _alias(source, target)
+        if new_record:
+            meta = {"provenance": {"artifacts": [
+                {"path": rel, "content_hash": digest} for rel, digest in pv.layout_hashes().items()
+            ]}}
+            monkeypatch.setattr(pv, "latest_record_of_kind", lambda *_args: "newer")
+            monkeypatch.setattr(pv, "read_record_meta", lambda _path: meta)
+
+    records = set(pv.RECORDS_DIR.glob("*.md"))
+    status, _run = run_cli(
+        mint_tree, monkeypatch, minting_runner([], full, cited), after_gating=alias_the_layout
+    )
+    assert status == 2
+    expected = "changed since the stages ran" if new_record else "latest physical record"
+    assert expected in capsys.readouterr().err
+    assert set(pv.RECORDS_DIR.glob("*.md")) == records
+    assert not pv.ARTIFACTS_DIR.exists()
+
+
 def test_cli_hashes_each_layout_source_at_preflight_and_minting_only(mint_tree, pdk_env, monkeypatch):
     full = committed_full_suite()
     cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())

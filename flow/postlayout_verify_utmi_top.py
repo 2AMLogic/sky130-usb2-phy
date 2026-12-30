@@ -555,6 +555,16 @@ def gate_findings(results: dict, classification: dict | None) -> list[str]:
 # ---------------------------------------------------------------------------
 # Execution
 # ---------------------------------------------------------------------------
+def layout_key(committed: Path) -> str:
+    """The declared repository-relative path of a layout input, its digest key.
+
+    Symlinks are deliberately not followed (`run_flow.rel_to_repo` does): an
+    input replaced by an alias of another must still be checked against its own
+    digest.
+    """
+    return committed.relative_to(REPO_ROOT).as_posix()
+
+
 def stage_inputs(work: Path, layout_digests: dict[str, str]) -> dict[str, Path]:
     """Copy the committed layout artifacts into the work directory, hash-checked.
 
@@ -575,7 +585,7 @@ def stage_inputs(work: Path, layout_digests: dict[str, str]) -> dict[str, Path]:
             )
         target = work / name
         shutil.copy2(committed, target)
-        rel = run_flow.rel_to_repo(committed)
+        rel = layout_key(committed)
         if run_flow.sha256_file(target) != layout_digests.get(rel):
             raise StageError(f"staged {name} differs from the {rel} checked at preflight")
         staged[name] = target
@@ -732,7 +742,7 @@ def run_stages(
 # ---------------------------------------------------------------------------
 def layout_hashes() -> dict[str, str]:
     return {
-        run_flow.rel_to_repo(committed): run_flow.sha256_file(committed)
+        layout_key(committed): run_flow.sha256_file(committed)
         for _name, committed in STAGED_INPUTS.values()
         if committed.is_file()
     }
@@ -798,8 +808,9 @@ def record_input_hashes(layout_digests: dict[str, str]) -> dict[str, str]:
     required_inputs = {committed for _name, committed in STAGED_INPUTS.values()}
     inputs = {}
     for path in input_paths():
-        rel = run_flow.rel_to_repo(path)
-        if path in required_inputs:
+        required = path in required_inputs
+        rel = layout_key(path) if required else run_flow.rel_to_repo(path)
+        if required:
             if not path.is_file():
                 raise StageError(f"missing required layout input {rel}")
             if rel not in layout_digests:
@@ -1068,7 +1079,7 @@ def build_record_meta(
     """Assemble metadata from the verified envelopes and collected input digests."""
     requests = summary["requests"]
     classification = summary.get("classification") or {"selected": [], "excluded": [], "test_count": 0}
-    netlist_rel = run_flow.rel_to_repo(STAGED_INPUTS["asbuilt"][1])
+    netlist_rel = layout_key(STAGED_INPUTS["asbuilt"][1])
     artifact_dir = f"flow/{EXPERIMENT}/artifacts/{summary['record_id']}"
     fv = results["functional_verification"]
     fv_block = fv_stage(
@@ -1130,8 +1141,8 @@ def build_record_meta(
             },
             "layout": {
                 key: {
-                    "path": run_flow.rel_to_repo(committed),
-                    "sha256": input_hashes[run_flow.rel_to_repo(committed)],
+                    "path": layout_key(committed),
+                    "sha256": input_hashes[layout_key(committed)],
                 }
                 for key in ("gds", "def")
                 for _name, committed in [STAGED_INPUTS[key]]
@@ -1352,7 +1363,11 @@ def mint_record(summary: dict, results: dict, staged_digests: dict[str, str]) ->
     layout_digests = layout_hashes()
     physical_record = physical_record_for_layout(RECORDS_DIR, layout_digests)
     # A newer physical record can vouch for bytes the tools never read.
-    changed = [rel for rel, digest in layout_digests.items() if staged_digests.get(rel) != digest]
+    changed = [
+        rel
+        for rel in sorted(layout_digests.keys() | staged_digests.keys())
+        if layout_digests.get(rel) != staged_digests.get(rel)
+    ]
     if changed:
         raise StageError(f"{', '.join(changed)} changed since the stages ran; nothing to record")
     supersedes = latest_record_of_kind(RECORDS_DIR, CORNER, RECORD_KIND_POSTLAYOUT)
