@@ -232,7 +232,6 @@ def sandbox(tmp_path, monkeypatch):
     for f in ("corners.json", "corners-resistor-sets.json"):
         shutil.copy(SIM / f, sim / f)
     monkeypatch.setattr(mx, "SIM_DIR", sim)
-    monkeypatch.setattr(mx, "CORNERS_JSON", sim / "corners.json")
     monkeypatch.setattr(runner, "WORK_DIR", tmp_path / "work")
 
     def env(m):
