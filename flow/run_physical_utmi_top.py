@@ -786,6 +786,7 @@ def run_corner(
     coverage: dict | None = None,
     timed_def: Path | None = None,
     reports: dict[str, StageReport] | None = None,
+    revision: str | None = None,
 ) -> dict:
     """Run stages 2-6 for one corner; always writes summary.json, even on failure.
 
@@ -800,6 +801,9 @@ def run_corner(
     which builds the record from the envelopes the gates read and archives
     those same bytes rather than reading the scratch files back. `None` for
     an inspection run, which retains no copy (issue #1045).
+
+    `revision` is the git revision the summary names. A sweep passes the one
+    it observed, so its corners agree; `None` resolves HEAD here.
     """
     coverage = coverage if coverage is not None else run_flow.load_json(FLOW_DIR / "drc-deck-coverage.json")
     if work.exists():
@@ -932,7 +936,7 @@ def run_corner(
         "top": TOP,
         "corner": corner,
         "created_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "git_revision": run_flow.git_revision(),
+        "git_revision": revision if revision is not None else run_flow.git_revision(),
         "input_netlist": run_flow.rel_to_repo(NETLIST),
         "input_netlist_sha256": input_digest,
         "stage_status": stage_status,
@@ -1740,6 +1744,7 @@ def main(argv: list[str] | None = None) -> int:
     summaries: list[dict] = []
     reports: dict[str, dict[str, StageReport]] = {}
     order = run_order(corners)
+    revision = run_flow.git_revision()  # one observation for the whole sweep
     for corner in order:
         print(f"\n== corner {corner} ==")
         try:
@@ -1753,7 +1758,7 @@ def main(argv: list[str] | None = None) -> int:
         # inspection run leaves only the work directory's scratch copies.
         kept = None if args.no_record else reports.setdefault(corner, {})
         summary = run_corner(corner, BUILD_ROOT / corner, env, klt_cmd=klt_cmd, coverage=coverage,
-                             timed_def=timed_def, reports=kept)
+                             timed_def=timed_def, reports=kept, revision=revision)
         summaries.append(summary)
         print(f"  timing={summary['timing'].get('verdict')}/{summary['timing'].get('hold_verdict')}"
               f"  stages={summary['stage_status']}")
@@ -1917,7 +1922,7 @@ def write_records(
 
     eligible = all(corner_eligible(s["timing"]) for s in summaries) and set(corners) == set(committed)
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S")
-    short_sha = run_flow.git_revision()[:7]
+    short_sha = summaries[0]["git_revision"][:7]
     erc: dict | None = None
     written: list[Path] = []
     for summary in sorted(summaries, key=lambda s: s["corner"] != LAYOUT_OF_RECORD_CORNER):
