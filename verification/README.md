@@ -172,6 +172,24 @@ It covers the registered `full_q` flag that replaced the combinational
 bytes survive, later offers are dropped), reset mid-fill clears `full_q`, and
 the write side accepts bytes again after a full FIFO is drained.
 
+It also sweeps the last received byte against `RxActive` (issue #1086): 96
+clock phases by 15 gaps between the last write and the source level's fall,
+with ordinary write-pointer capture and with the first synchronizer stage one
+edge late (a digital model), plus two multi-byte packets in succession. A
+link gated by `RxActive` must receive every byte, one interval per packet,
+and each fall is bounded from above.
+
+## `test_usb_rx_eop_boundary.py`: the last byte through the receive path (issue #1086)
+
+One ACK through `rtl/usb_rx_path.v` with an 82 ns or a two-bit-time EOP SE0,
+over 129 phase schedules, with ordinary and late capture. The PID must arrive
+inside `RxActive`. The log reports how long after the SE0->J transition
+`RxActive` falls (figures in DR-0001 Decision 3).
+
+```bash
+klt functional-verification verification/request-usb-rx-eop-boundary.json --format json
+```
+
 ## `test_usb_rx.py`: the FS receive-path RTL suite (issue #13)
 
 `rtl/usb_bit_sync.v` .. `rtl/usb_rx_cdc.v` (see `rtl/README.md`'s module

@@ -17,6 +17,9 @@
 //   non-empty.
 // - `RxActive`/`RxError`/`LineState[1:0]`: plain 2-flop synchronizers
 //   (Decision 3's synchronizer-depth choice for level/status signals).
+//   `RxActive`'s *source* level is first held in the 144 MHz domain until
+//   the FIFO is seen drained (issue #1086), so that it cannot fall before
+//   the packet's last byte has been popped.
 // - `Reset` -> `rst_144_n`/`rst_utmi_n`: asynchronous assert, synchronous
 //   deassert, one local synchronizer per domain, both fed from the same
 //   async `Reset` input (Decision 3's "Reset scheme"). The FIFO's
@@ -164,6 +167,39 @@ module usb_rx_cdc #(
     end
     assign rptr_gray_wsync = rptr_gray_ws2;
 
+    // ---- RxActive hold until the FIFO has drained (issue #1086) ----
+    // The byte and the active level cross by different paths, so a fall
+    // shortly after the last write could overtake the byte: `RxValid` with
+    // `RxActive` already low and no `RxError`. A fixed number of extra
+    // stages only moves that boundary. Instead the level stays high until
+    // the write side sees the read pointer reach the write pointer. The read
+    // pointer moves on the UTMI edge that raises `RxValid` for that byte and
+    // then takes two clk_144 flops to get back here, so the fall reaches
+    // `RxActive` after that edge whatever the two clocks' phase and however
+    // late either pointer synchronizer captures. `wr_en` covers a write in
+    // the same cycle as the fall, which `wptr_gray` does not show yet. With
+    // the FIFO already drained, the fall is one clk_144 cycle late.
+    // Registered, because a synchronizer must be fed by a flop, not by the
+    // comparator.
+    //
+    // The framer raises `rx_error` on the edge it drops `rx_active`, so the
+    // error takes the same register and waits for the same hold: `RxError`
+    // still reaches the link with the `RxActive` fall, not ahead of it.
+    wire fifo_undrained = wr_en | (wptr_gray != rptr_gray_wsync);
+    wire rxactive_hold_next;
+    reg  rxactive_hold_144, rxerror_held_144;
+    assign rxactive_hold_next = rx_active_144 |
+                                (rxactive_hold_144 & fifo_undrained);
+    always @(posedge clk_144 or negedge rst_144_n) begin
+        if (!rst_144_n) begin
+            rxactive_hold_144 <= 1'b0;
+            rxerror_held_144  <= 1'b0;
+        end else begin
+            rxactive_hold_144 <= rxactive_hold_next;
+            rxerror_held_144  <= rx_error_144 & ~rxactive_hold_next;
+        end
+    end
+
     // ---- level synchronizers (144 -> UTMI), 2-flop each ----
     reg rxactive_s1, rxactive_s2;
     reg rxerror_s1, rxerror_s2;
@@ -179,9 +215,9 @@ module usb_rx_cdc #(
             busreset_s1  <= 1'b0; busreset_s2  <= 1'b0;
             suspend_s1   <= 1'b0; suspend_s2   <= 1'b0;
         end else begin
-            rxactive_s1  <= rx_active_144;
+            rxactive_s1  <= rxactive_hold_144;
             rxactive_s2  <= rxactive_s1;
-            rxerror_s1   <= rx_error_144;
+            rxerror_s1   <= rxerror_held_144;
             rxerror_s2   <= rxerror_s1;
             linestate_s1 <= line_state_144;
             linestate_s2 <= linestate_s1;
