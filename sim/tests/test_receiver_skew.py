@@ -243,10 +243,10 @@ def test_crossings_interpolate_and_filter():
     rc = load_recompute()
     t = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]
     y = [1.0, 1.0, -1.0, -1.0, 1.0, 1.0]
-    assert rc.crossings(t, y, 0.0, 5.0) == [1.5, 3.5]
-    assert rc.crossings(t, y, 0.0, 5.0, "fall") == [1.5] and rc.crossings(t, y, 0.0, 5.0, "rise") == [3.5]
-    assert rc.crossings(t, y, 2.0, 3.0) == [] and rc.crossings(t, y, 1.6, 5.0) == [3.5]
-    assert rc.crossings([0.0, 1.0, 2.0], [0.0, 0.0, 1.0], 0.0, 2.0) == [1.0]   # flat zero, then up: leaves zero at t = 1
+    assert rc.crossings(t, y, 0.0, 5.0) == [(1.5, "fall"), (3.5, "rise")]
+    assert rc.crossings(t, y, 1.5, 3.5) == [(1.5, "fall"), (3.5, "rise")]     # the window is inclusive
+    assert rc.crossings(t, y, 2.0, 3.0) == [] and rc.crossings(t, y, 1.6, 5.0) == [(3.5, "rise")]
+    assert rc.crossings([0.0, 1.0, 2.0], [0.0, 0.0, 1.0], 0.0, 2.0) == [(1.0, "rise")]   # flat zero, then up: leaves zero at t = 1
     assert math.isclose(rc.interp(t, y, 1.75), -0.5) and math.isnan(rc.interp(t, y, 9.0))
 
 
@@ -326,6 +326,12 @@ def test_derive_flags_a_missing_or_a_repeated_crossing():
     t, v = columns(rxd=[(0, 0), (103.9, 0), (107.9, VDD), (300, VDD)])  # wrong initial state: rises, never falls
     w = rc.derive(t, v, "e4_c1p3", "jk", (90e-9, 180e-9))
     assert w["t_rxd_e4_c1p3_jk_ns"] is None and w["t_rxd_first_e4_c1p3_jk_ns"] is not None
+    t, v = columns(rxd=[(0, 0), (103.5, 0), (105.3, VDD), (105.7, VDD), (106.9, 0), (300, 0)])  # rises, then falls
+    w = rc.derive(t, v, "e4_c1p3", "jk", (90e-9, 180e-9))
+    assert w["n_rxd_e4_c1p3_jk"] == 2
+    assert math.isclose(w["t_rxd_first_e4_c1p3_jk_ns"], 104.4, abs_tol=1e-9)   # first overall: the rise
+    assert math.isclose(w["t_rxd_e4_c1p3_jk_ns"], 106.3, abs_tol=1e-9)         # first fall
+    assert w["t_rxd_last_e4_c1p3_jk_ns"] == w["t_rxd_e4_c1p3_jk_ns"]
 
 
 def test_parse_wrdata_and_meas():

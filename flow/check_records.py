@@ -78,12 +78,15 @@ sys.path.insert(0, str(FLOW_DIR))
 from record_projections import (  # noqa: E402  (path set above on purpose)
     RECORD_META_CLOSE,
     RECORD_META_OPEN,
+    SKY130_ERC_DECK,
     WHITEBOX_TESTS,
     analog_erc_fields,
     clock_domain_coverage,
     fv_counts,
+    is_pinned_erc_deck,
     sdf_dropped_counts,
     supply_net_correspondence,
+    utmi_erc_fields,
 )
 
 # The append-only base-ref rule has one implementation for every evidence tree
@@ -2176,10 +2179,6 @@ def find_chain_anomalies(
 # Rule 9 -- analog layout records
 # --------------------------------------------------------------------------
 ANALOG_SUBSTRATE_ISOLATION_CUTOFF = "20261124-015258-bc17801-se_receiver_dp"
-ANALOG_ERC_DECK = {
-    "name": "sky130",
-    "content_hash": "sha256:325e3e3961a67f0ea98be5aa5157fff686d63cad5943c2c18bcc8ac5d0f2f1fc",
-}
 ANALOG_ISOLATION_LAYER_IDS = {"dnwell": "64/18", "nwell": "64/20"}
 ANALOG_REPORT_NAMES = (
     "drc-report.json",
@@ -2223,10 +2222,10 @@ def _check_analog_erc_substrate_isolation(
             tag,
             f"{name}: stages.erc.deck must record a verifiable deck name and content_hash",
         )
-    elif {k: deck.get(k) for k in ANALOG_ERC_DECK} != ANALOG_ERC_DECK:
+    elif not is_pinned_erc_deck(deck):
         findings.add(
             tag,
-            f"{name}: stages.erc.deck is {deck!r}, not the pinned SKY130 deck {ANALOG_ERC_DECK!r}",
+            f"{name}: stages.erc.deck is {deck!r}, not the pinned SKY130 deck {SKY130_ERC_DECK!r}",
         )
     if erc.get("spec_sha256") != hashed.get(spec_path):
         findings.add(
@@ -2669,16 +2668,6 @@ def load_report(cited: dict[str, str], name: str, reads: FileReads):
         return None
 
 
-def _erc_lists(report: dict) -> tuple[list, list, list]:
-    cov = report.get("erc_coverage") or {}
-    checked = cov.get("checked") or []
-    return (
-        [x for x in checked if str(x).startswith("erc.missing_tie")],
-        [x for x in (cov.get("skipped") or []) if "missing_tie" in json.dumps(x)],
-        [x for x in checked if str(x).startswith("erc.supply_short")],
-    )
-
-
 def physical_eligibility_problem(meta: dict, missing_domains: list[str]) -> str | None:
     """Why this record cannot claim item-5 corner eligibility, or `None`.
 
@@ -3047,17 +3036,7 @@ def check_physical(
     if report is None:
         findings.add(tag, f"{name}: {PHYSICAL_ERC_REPORT} is not a readable cited artifact")
         return
-    ties_checked, ties_skipped, short_checked = _erc_lists(report)
-    expected = {
-        "erc_status": report.get("erc_status"),
-        "erc_finding_count": report.get("erc_finding_count"),
-        "supply_islands": {n.get("name"): n.get("matched_islands") for n in (report.get("nets") or [])},
-        "ties_checked": ties_checked,
-        "ties_skipped": ties_skipped,
-        "supply_short_checked": short_checked,
-        "connectivity_inapplicable": (report.get("erc_coverage") or {}).get("inapplicable") or [],
-    }
-    for key, value in expected.items():
+    for key, value in utmi_erc_fields(report, strict_ids=False).items():
         if erc.get(key) != value:
             findings.add(
                 tag,

@@ -309,3 +309,29 @@ def test_parse_record_meta_ignores_a_closing_marker_before_the_block():
 def test_parse_record_meta_raises_value_error(text):
     with pytest.raises(ValueError):
         record_projections.parse_record_meta(text)
+
+
+def test_utmi_erc_fields_keeps_record_order_and_the_serialized_tie_search():
+    """#1236: `ties_skipped` searches the whole row, not the rule id."""
+    by_reason = {"id": "erc.other", "reason": "needs missing_tie inputs"}
+    report = {"erc_coverage": {"skipped": [by_reason, {"id": "erc.floating"}]}}
+    fields = record_projections.utmi_erc_fields(report, strict_ids=True)
+    assert list(fields) == [
+        "erc_status",
+        "erc_finding_count",
+        "supply_islands",
+        "ties_checked",
+        "ties_skipped",
+        "supply_short_checked",
+        "connectivity_inapplicable",
+    ]
+    assert fields["ties_skipped"] == [by_reason]
+
+
+def test_utmi_erc_fields_rejects_a_non_string_checked_id_only_when_strict():
+    report = {"erc_coverage": {"checked": [7, "erc.missing_tie.nwell", "erc.supply_short"]}}
+    with pytest.raises(AttributeError):
+        record_projections.utmi_erc_fields(report, strict_ids=True)
+    fields = record_projections.utmi_erc_fields(report, strict_ids=False)
+    assert fields["ties_checked"] == ["erc.missing_tie.nwell"]
+    assert fields["supply_short_checked"] == ["erc.supply_short"]

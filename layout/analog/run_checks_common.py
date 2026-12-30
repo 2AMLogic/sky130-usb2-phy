@@ -52,9 +52,11 @@ sys.path.insert(0, str(FLOW_DIR))
 import run_flow  # noqa: E402  (resolve_pdk_root, git_revision, rebuild_manifest)
 from check_records import sha256_bytes, sha256_file  # noqa: E402
 from record_projections import (  # noqa: E402
+    SKY130_ERC_DECK,
     SUPPLY_SHORT_RULE,
     TIE_RULE,
     analog_erc_fields,
+    is_pinned_erc_deck,
     rows_of_rule,
     supply_net_correspondence,
 )
@@ -84,8 +86,7 @@ NATIVE_DECK_VARS = {
     "thr": "2",
 }
 NATIVE_RULE_CATEGORIES = 244
-ERC_DECK = "sky130"
-ERC_DECK_HASH = "sha256:325e3e3961a67f0ea98be5aa5157fff686d63cad5943c2c18bcc8ac5d0f2f1fc"
+ERC_DECK = SKY130_ERC_DECK["name"]
 ERC_PDK = "sky130"
 ERC_SUBSTRATE_WORK_ID = "erc.supply_short.substrate"
 SKY130_ISOLATION_LAYERS = {
@@ -182,10 +183,10 @@ def erc_findings(rep: dict, supply_nets: tuple[str, str]) -> list[str]:
     deck = (rep.get("provenance") or {}).get("deck")
     if not isinstance(deck, dict) or not str(deck.get("name") or "").strip() or not str(deck.get("content_hash") or "").strip():
         failures.append(f"ERC missing verifiable provenance.deck identity ({deck!r})")
-    elif deck.get("name") != ERC_DECK or deck.get("content_hash") != ERC_DECK_HASH:
+    elif not is_pinned_erc_deck(deck):
         failures.append(
             f"ERC provenance.deck {deck.get('name')!r} {deck.get('content_hash')!r} is not the "
-            f"pinned {ERC_DECK!r} deck {ERC_DECK_HASH!r}; its isolation verdict earns no credit"
+            f"pinned {ERC_DECK!r} deck {SKY130_ERC_DECK['content_hash']!r}; its isolation verdict earns no credit"
         )
     return failures
 
