@@ -66,7 +66,7 @@ ENTRY = {bench: load_entry(bench) for bench in (
 DRIVER = ENTRY["diff-driver-pex"]
 CONFIGS = {name: mod.BENCH for name, mod in ENTRY.items() if mod is not DRIVER}
 CONFIGS.update({f"{cfg.bench}-{cfg.variant}": cfg for cfg in DRIVER.BENCHES})
-RID = "20261201-120000-deadbee"  # frozen clock + patched head_sha; never a committed run id
+RID = "20261201-120000-deadbee"  # frozen clock + faked git sha; never a committed run id
 EXTRACTED = b"* klt extraction output\n"
 TT = "tt/3.300V/27C"
 
@@ -134,16 +134,21 @@ def mismatch_first_tt_row(env):
     return row["spec_row"]
 
 
-def fake_klt(monkeypatch, envelope, returncode=0, on_submit=None):
+def fake_klt(monkeypatch, envelope, returncode=0, on_submit=None, refusal=None):
     """Replace every subprocess the shared runner launches: `klt pex` writes the
     fixture envelope to the request's --envelope-out (or answers a dry-run); git
-    answers a fixed short sha. Returns the recorded klt command lines."""
+    answers a fixed short sha. With `refusal`, only the submission is refused: a
+    dry-run is accepted with exit 0, while a non-dry-run call exits `returncode`
+    with that stderr, no stdout and no output files. Returns the recorded klt
+    command lines."""
     calls = []
 
     def run(cmd, *a, **k):
         if cmd[0] == "git":
             return types.SimpleNamespace(returncode=0, stdout="deadbeef99\n", stderr="")
         calls.append(cmd)
+        if refusal is not None and "--dry-run" not in cmd:
+            return types.SimpleNamespace(returncode=returncode, stdout="", stderr=refusal)
         stdout = json.dumps({"status": "accepted", "testbenches": [
             {"sim": {"units": [{"corner_id": "tt/3.300V/27C"}, {"corner_id": "ff_lh/3.000V/100C"}]}}]})
         if "--dry-run" not in cmd:
@@ -153,14 +158,15 @@ def fake_klt(monkeypatch, envelope, returncode=0, on_submit=None):
             out = Path(cmd[cmd.index("--envelope-out") + 1])
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_text(json.dumps(envelope))
-        return types.SimpleNamespace(returncode=returncode, stdout=stdout, stderr="")
+        return types.SimpleNamespace(returncode=0 if refusal is not None else returncode,
+                                     stdout=stdout, stderr="")
 
     monkeypatch.setattr(pex_runner.subprocess, "run", run)
     return calls
 
 
 def freeze_clock(monkeypatch):
-    """Pin the run id: a frozen UTC clock and the patched git sha make every run
+    """Pin the run id: a frozen UTC clock and `fake_klt`'s git sha make every run
     mint RID, so a re-run of the same second is provably the same run id."""
     class Frozen(datetime.datetime):
         @classmethod
@@ -169,7 +175,6 @@ def freeze_clock(monkeypatch):
 
     monkeypatch.setattr(pex_runner, "datetime",
                         types.SimpleNamespace(datetime=Frozen, timezone=datetime.timezone))
-    monkeypatch.setattr(pex_runner, "head_sha", lambda repo=pex_runner.REPO: "deadbee")
 
 
 def scratch_repo(tmp_path, cfg):
@@ -1148,15 +1153,10 @@ def test_klt_pex_failure_keeps_its_evidence_and_exits_2(tmp_path, monkeypatch, b
     """A refused klt pex call (non-zero exit, no envelope) keeps stdout/stderr under
     the stage dir as committed evidence and exits 2."""
     cfg = cfg_of(bench)
+    fake_klt(monkeypatch, None, returncode=1, refusal="boom")
     freeze_clock(monkeypatch)
-
-    def run(cmd, *a, **k):
-        if cmd[0] == "git":
-            return types.SimpleNamespace(returncode=0, stdout="deadbeef99\n", stderr="")
-        return types.SimpleNamespace(returncode=1, stdout="", stderr="boom")
-
-    monkeypatch.setattr(pex_runner.subprocess, "run", run)
     scratch = scratch_repo(tmp_path, cfg)
+    assert invoke(cfg, ["--dry-run", "--stage-dir", str(tmp_path / "work")], repo=scratch) == 0
     rc = invoke(cfg, ["--stage-dir", str(tmp_path / "work")], repo=scratch)
     stage = tmp_path / "work" / (RID + cfg.suffix)
     assert rc == 2
