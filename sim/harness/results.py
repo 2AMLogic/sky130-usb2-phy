@@ -200,31 +200,26 @@ def evaluate(report: dict | CornerIndex, expected_points, tb: dict) -> tuple[lis
             (m.get("name"), m.get("value")) for m in c.get("measurements") or [] if isinstance(m, dict)
         )
         meas = scaled_measurements(samples, tb["measure"])
-        status = "ok"
+        diagnostics: list[str] = []
         if c.get("status") not in ("pass",):
-            status = "failed"
-            problems.append(f"{cid}: simulation status {c.get('status')!r}")
+            diagnostics.append(f"simulation status {c.get('status')!r}")
         absent = [n for n in tb["measure"] if n not in meas]
         if absent:
-            status = "failed"
-            problems.append(f"{cid}: missing or non-finite measurement(s) {absent}")
+            diagnostics.append(f"missing or non-finite measurement(s) {absent}")
         # Optional existential best-trim evaluation (see harness/trim.py): derived per-code
         # resistances, best code, steps; the corner fails unless some code is inside the window.
-        if trim_cfg_missing:
-            status = "failed"  # reported once above; best_code is not derived
-        elif tb.get("trim"):
+        # An invalid trim block was reported once above; best_code is not derived.
+        if tb.get("trim") and not trim_cfg_missing:
             raw = [meas.get(n) for n in trim_names]
             # Missing/non-finite code measurements were already reported above; do not repeat.
             derived, tprob = trimmod.analyse(raw, k[2], tb["trim"]) if None not in raw else ({}, [])
             meas.update(derived)
-            for tp in tprob:
-                status = "failed"
-                problems.append(f"{cid}: {tp}")
+            diagnostics.extend(tprob)
         for name, rule in (tb.get("checks") or {}).items():
             if meas.get(name) is not None:
-                for problem in rule_problems(name, rule, meas, k[2]):
-                    status = "failed"
-                    problems.append(f"{cid}: {problem}")
+                diagnostics.extend(rule_problems(name, rule, meas, k[2]))
+        problems.extend(f"{cid}: {d}" for d in diagnostics)
+        status = "failed" if diagnostics or trim_cfg_missing else "ok"
         results.append({"corner_id": cid, "status": status, "measurements": meas})
 
     for name, rule in (tb.get("checks") or {}).items():
