@@ -761,6 +761,33 @@ def test_a_missing_cited_manifest_is_reported_without_a_read(tmp_path, monkeypat
     assert opened == []
 
 
+def test_unreadable_manifest_is_reported_for_each_citation_and_retried_next_run(stored, monkeypatch):
+    sim, record, manifest = stored
+    campaigns = sim / "smoke-inverter/campaigns"
+    campaigns.mkdir()
+    (campaigns / "summary.md").write_text(record.read_text())
+    read_bytes = Path.read_bytes
+    attempts = 0
+
+    def fail_first_read(path):
+        nonlocal attempts
+        if path == manifest:
+            attempts += 1
+            if attempts == 1:
+                raise PermissionError("permission denied")
+        return read_bytes(path)
+
+    monkeypatch.setattr(Path, "read_bytes", fail_first_read)
+    finding = f"{manifest.name}: unreadable manifest JSON (permission denied)"
+    assert lint.lint_all(sim) == [
+        f"smoke-inverter: {record.stem}: {finding}",
+        f"smoke-inverter: campaigns/summary.md: {finding}",
+    ]
+    assert attempts == 1
+    assert lint.lint_all(sim) == []
+    assert attempts == 2
+
+
 @pytest.mark.parametrize("raw", [
     b"{",
     b"[]",

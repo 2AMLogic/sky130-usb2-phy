@@ -94,8 +94,8 @@ def manifest_cite(text: str) -> tuple[str, str] | None:
     return (m.group(1), m.group(2)) if m else None
 
 
-#: `read(path) -> (sha256, manifest, errors)` of one manifest file, or None when there is no file.
-ManifestReader = Callable[[Path], "tuple[str, dict | None, list[str]] | None"]
+#: None for a missing file, otherwise (digest, manifest, errors). A failed read has no digest.
+ManifestReader = Callable[[Path], "tuple[str | None, dict | None, list[str]] | None"]
 
 
 def manifest_reader() -> ManifestReader:
@@ -104,14 +104,15 @@ def manifest_reader() -> ManifestReader:
     Each path is read, hashed and parsed the first time it is asked for and never again, so the
     digest and the entries come from the same bytes and every citation of the path is judged
     against them: a manifest replaced while the lint runs cannot be accepted under two digests.
-    The reader lives one invocation: a later one makes its own and reads the files anew.
+    Failed reads are cached too. A later invocation reads the files anew.
     """
     @functools.cache
-    def read(path: Path) -> tuple[str, dict | None, list[str]] | None:
+    def read(path: Path) -> tuple[str | None, dict | None, list[str]] | None:
         if not path.is_file():
             return None
-        raw = path.read_bytes()
-        return (sha256_bytes(raw), *am.load_manifest_bytes(raw, path.name))
+        raw, data, errors = am.read_manifest(path)
+        digest = sha256_bytes(raw) if raw is not None else None
+        return digest, data, errors
 
     return read
 
@@ -124,10 +125,9 @@ def load_cited_manifest(cite: tuple[str, str], ident: str, repo: Path,
     invocation's reader (`manifest_reader`); without one the file is read for this citation
     alone. Either way it is read once: the digest and the parsed entries come from the same
     bytes, so a manifest replaced between a hash read and a parse read cannot be accepted as one
-    version and checked as another. A bad
-    hash or an invalid entry is reported but the entries are still returned, so the caller can
-    check the rest of the record against the one manifest it cites; the manifest is None only
-    when nothing can be read.
+    version and checked as another. A failed read produces a finding without a digest comparison.
+    A bad hash or an invalid entry still leaves the parsed manifest available for the caller's
+    checks.
     """
     read_manifest = read_manifest if read_manifest is not None else manifest_reader()
     loaded = read_manifest(repo / cite[0])
@@ -135,7 +135,7 @@ def load_cited_manifest(cite: tuple[str, str], ident: str, repo: Path,
         return None, [f"{ident}: cited manifest {cite[0]} is missing"]
     digest, data, errs = loaded
     problems = []
-    if digest != cite[1]:
+    if digest is not None and digest != cite[1]:
         problems.append(f"{ident}: manifest sha256 does not match the one cited")
     problems += [f"{ident}: {e}" for e in errs]
     return data, problems
