@@ -322,8 +322,7 @@ def render_record(rid: str, m: dict, stored: tuple[str, list[dict]], parts: dict
         f"model library sha256 `{m['pdk'].get('lib_sha256')}`",
         f"- harness {HARNESS_VERSION}; repo HEAD `{m['git']['head']}` dirty={m['git']['dirty']}",
     ]
-    lines += [""] + es.stored_table(rows) + ["", f"Fetch with `klt artifact get`; check with "
-              f"`klt artifact verify {es.manifest_rel(m['experiment'], rid)}`."]
+    lines += es.stored_record_section(m['experiment'], rid, rows)
     if meta.get("method"):
         lines += ["", "## Method", ""] + [f"- {x}" for x in meta["method"]]
     if detailed:

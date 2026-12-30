@@ -598,8 +598,7 @@ def render_record(spec: dict, rid: str, m: dict, stored: tuple[str, list[dict]],
                      "`klt-batch-set-<n>.json`, in that order): the requests and decks were byte-compared with what mc.json "
                      "generates and nothing was resubmitted by the collection; a campaign takes its report from the last "
                      "directory with a complete one, and the batch job ids above are those of the reports used")
-    lines += [""] + es.stored_table(rows) + ["", "Fetch with `klt artifact get`; check with "
-              f"`klt artifact verify {es.manifest_rel(m['experiment'], rid)}`."]
+    lines += es.stored_record_section(m['experiment'], rid, rows)
     lines += ["", "## Method", ""] + [f"- {x}" for x in meta["method"]]
     for c in m["corners"]:
         lines.append(f"- Corner `{c['id']}`: {c['basis']}.")
