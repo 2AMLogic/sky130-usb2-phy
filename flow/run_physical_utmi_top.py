@@ -301,23 +301,6 @@ def pinned_drc_release(coverage: dict | None = None) -> str:
     return f"klayout-tools=={coverage['klt_release']['package_version']}"
 
 
-def klt_from_of(klt_cmd: list[str] | None) -> str | None:
-    """The `--from` requirement of a `uvx --from REQ klt` command prefix, if it names one.
-
-    Both uvx spellings are read (`--from REQ` and `--from=REQ`). A blank
-    requirement counts as none.
-    """
-    for i, tok in enumerate(klt_cmd or []):
-        if tok == "--from" and i + 1 < len(klt_cmd):
-            req = klt_cmd[i + 1]
-        elif tok.startswith("--from="):
-            req = tok[len("--from="):]
-        else:
-            continue
-        return req.strip() or None
-    return None
-
-
 class SavedStaRequest(NamedTuple):
     contents: bytes
     document: dict
@@ -759,7 +742,7 @@ def run_corner(
     work: Path,
     env: dict,
     runner: Runner = run_flow.run_klt,
-    klt_cmd: list[str] | None = None,
+    drc_klt_from: str | None = None,
     coverage: dict | None = None,
     timed_def: Path | None = None,
     reports: dict[str, StageReport] | None = None,
@@ -872,21 +855,14 @@ def run_corner(
         record(current, runner(["lvs", request_name], work, env), request_name)
 
         current = "drc"
-        # One effective requirement drives both the command and the saved invocation.
-        if klt_cmd:
-            klt_from = klt_from_of(klt_cmd)
-            if klt_from is None:
-                raise run_flow.StageError(
-                    f"DRC command prefix {klt_cmd!r} names no `--from` requirement; "
-                    "refusing to record the coverage default as the runner"
-                )
-        else:
-            klt_from = pinned_drc_release(coverage)
+        klt_from = drc_klt_from or pinned_drc_release(coverage)
+        runner_label = klt_from.strip()
+        if not runner_label:
+            raise run_flow.StageError("--drc-klt-from must name a DRC runner")
         argv = drc_argv(paths["gds"])
         request_name = REQUEST_NAMES[current]
-        _save(work, request_name, {"argv": ["klt", *argv], "klt_from": klt_from})
-        record(current, runner(argv, work, env, klt_cmd or ["uvx", "--from", klt_from, "klt"]),
-               request_name)
+        _save(work, request_name, {"argv": ["klt", *argv], "klt_from": runner_label})
+        record(current, runner(argv, work, env, ["uvx", "--from", klt_from, "klt"]), request_name)
         deck_hash = (results[current].get("provenance") or {}).get("deck", {}).get("content_hash")
         if deck_hash != pinned_deck_hash(coverage):
             raise run_flow.StageError(
@@ -1712,7 +1688,6 @@ def main(argv: list[str] | None = None) -> int:
         print(f"run_physical_utmi_top: {exc}", file=sys.stderr)
         return 2
     or_version = run_flow.openroad_version()
-    klt_cmd = ["uvx", "--from", klt_from, "klt"]
 
     summaries: list[dict] = []
     reports: dict[str, dict[str, StageReport]] = {}
@@ -1730,7 +1705,7 @@ def main(argv: list[str] | None = None) -> int:
         # Kept for the publisher only when records will be written; an
         # inspection run leaves only the work directory's scratch copies.
         kept = None if args.no_record else reports.setdefault(corner, {})
-        summary = run_corner(corner, BUILD_ROOT / corner, env, klt_cmd=klt_cmd, coverage=coverage,
+        summary = run_corner(corner, BUILD_ROOT / corner, env, drc_klt_from=klt_from, coverage=coverage,
                              timed_def=timed_def, reports=kept, revision=revision)
         summaries.append(summary)
         print(f"  timing={summary['timing'].get('verdict')}/{summary['timing'].get('hold_verdict')}"
