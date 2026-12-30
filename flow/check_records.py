@@ -2679,7 +2679,9 @@ def load_report(cited: dict[str, dict], name: str, reads: FileReads):
         return None
 
 
-def physical_eligibility_problem(meta: dict, missing_domains: list[str]) -> str | None:
+def physical_eligibility_problem(
+    timing: dict, missing_domains: list[str], *, hold_ok: bool
+) -> str | None:
     """Why this record cannot claim item-5 corner eligibility, or `None`.
 
     The one eligibility rule, shared by the lint and its tests: a constrained
@@ -2688,18 +2690,14 @@ def physical_eligibility_problem(meta: dict, missing_domains: list[str]) -> str 
     the numbers taken from the record and required to equal the committed
     STA envelope by `check_physical`.
 
-    `missing_domains` is the clock audit's own result: the sorted declared
-    domains that `timing.coverage.clocks_applied` does not name, which
-    `check_physical` also reports as its finding. The verdict is read off
-    that list and never derives a second one (issue #818).
+    `check_physical` supplies the sorted clock domains missing from coverage
+    and the `hold_ok` result from its hold-verdict audit. Eligibility requires
+    both a passing hold measurement and a recorded hold pass.
     """
-    timing = meta.get("timing") or {}
     cov = timing.get("coverage") or {}
     cc = cov.get("constraint_completeness") or {}
     wns, tns = timing.get("worst_slack_ns"), timing.get("total_negative_slack_ns")
-    hw, ht = timing.get("worst_hold_slack_ns"), timing.get("total_negative_hold_slack_ns")
-    hold_ok = hold_slack_ok(hw, ht)
-    if timing.get("verdict") != "pass" or is_sentinel(wns) or pass_problem(wns, tns):
+    if timing.get("verdict") != "pass" or pass_problem(wns, tns):
         return "the setup verdict is not a constrained pass"
     if timing.get("hold_verdict") != "pass" or not hold_ok:
         return "the hold verdict is not a non-negative measurement"
@@ -2933,7 +2931,7 @@ def check_physical(
             f"{name}: timing.hold_verdict is 'fail' but hold WNS {hw} ns and TNS {ht} ns are "
             "non-negative -- state the real verdict",
         )
-    problem = physical_eligibility_problem(meta, undeclared)
+    problem = physical_eligibility_problem(timing, undeclared, hold_ok=hold_ok)
     if cov.get("corner_eligible") is True and problem:
         findings.add(
             tag,
