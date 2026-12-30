@@ -405,15 +405,43 @@ def test_all_leaves_match_committed_record_metadata_and_native_lvs_request(
         assert (cfg.here / "lvs-reference.spice").read_bytes() == committed_ref
 
 
+def _assert_stage_commands(
+    launched: list[list[str]], cfg: run_checks_common.LeafConfig, fake_pdk: Path
+) -> None:
+    """The five `klt` launches: each stage's own arguments, then one format pair."""
+    native_lvs_request = launched[2][2]
+    assert Path(native_lvs_request).name == "request-lvs.json"
+    expected = [
+        ["drc", "--deck", "sky130", cfg.gds, "--top", cfg.block],
+        [
+            "drc", cfg.gds, "--top", cfg.block, "--engine", "klayout", "--pdk", "sky130A",
+            "--deck-file", f"{fake_pdk}/sky130A/{run_checks_common.NATIVE_DECK}",
+            "--expect-rule-categories", str(run_checks_common.NATIVE_RULE_CATEGORIES),
+            *(
+                arg
+                for name, value in run_checks_common.NATIVE_DECK_VARS.items()
+                for arg in ("--deck-var", f"{name}={value}")
+            ),
+        ],
+        ["lvs", native_lvs_request],
+        ["lvs", str(cfg.here / "request-lvs-curated.json")],
+        [
+            "erc", cfg.gds, cfg.erc_spec, "--top", cfg.block,
+            "--deck", "sky130", "--pdk", "sky130",
+        ],
+    ]
+    assert launched == [["klt", *args, "--format", "json"] for args in expected]
+
+
 @pytest.mark.parametrize("leaf", LEAVES)
 @pytest.mark.parametrize("record", (False, True))
 def test_reports_are_the_byte_exact_stdout_with_a_final_newline(
-    leaf: str, record: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    leaf: str, record: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
 ):
     """Each working report, and with `--record` each frozen copy, is the
     invocation's own UTF-8 stdout, with one final newline added when the tool
     omitted it (issue #1043)."""
-    scratch_root, _, leaf_mod, cfg, frozen_reports, _ = _prepare_scratch_leaf(
+    scratch_root, fake_pdk, leaf_mod, cfg, frozen_reports, _ = _prepare_scratch_leaf(
         tmp_path, leaf, monkeypatch
     )
     stdout = {
@@ -424,12 +452,21 @@ def test_reports_are_the_byte_exact_stdout_with_a_final_newline(
         for stage, text in frozen_reports.items()
     }
     assert all(not text.endswith("\n") for text in stdout.values())
-    _install_mock_subprocesses(monkeypatch, frozen_reports, stdout)
+    captured = _install_mock_subprocesses(monkeypatch, frozen_reports, stdout)
     monkeypatch.setattr(
         sys, "argv", [str(cfg.here / "run_checks.py")] + (["--record"] if record else [])
     )
 
     assert leaf_mod.main(cfg) == 0
+
+    launched = [cmd for cmd in captured["commands"] if cmd[0] == "klt"]
+    _assert_stage_commands(launched, cfg, fake_pdk)
+    logged = [
+        line.strip()
+        for line in capsys.readouterr().out.splitlines()
+        if line.strip().startswith("$ ")
+    ]
+    assert logged == [f"$ {' '.join(cmd)}" for cmd in launched]
 
     expected = {
         run_checks_common.REPORTS[stage]: text.encode("utf-8") + b"\n"
