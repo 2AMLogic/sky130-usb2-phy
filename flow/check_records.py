@@ -2311,6 +2311,25 @@ def _check_analog_erc_substrate_isolation(
             )
 
 
+def _check_analog_lvs_power_connectivity(
+    stage: dict, stage_name: str, name: str, findings: Findings
+) -> dict:
+    power = stage.get("power_connectivity")
+    if not isinstance(power, dict):
+        power = {}
+    field = f"stages.{stage_name}.power_connectivity"
+    status = power.get("status")
+    if not isinstance(status, str) or status not in VALID_ANALOG_POWER_STATUSES:
+        findings.add(
+            "analog-layout",
+            f"{name}: {field}.status {status!r} is not one of {sorted(VALID_ANALOG_POWER_STATUSES)}",
+        )
+    elif status == "unchecked" and not str(power.get("reason", "")).strip():
+        reason_field = "power_connectivity" if stage_name == "lvs" else field
+        findings.add("analog-layout", f"{name}: {reason_field} is 'unchecked' with no reason")
+    return power
+
+
 def _check_analog_curated_lvs_supply(
     meta: dict, path: Path, findings: Findings, cited_paths: dict[str, str], reads: FileReads
 ) -> None:
@@ -2323,16 +2342,7 @@ def _check_analog_curated_lvs_supply(
         return
     erc = stages.get("erc") if isinstance(stages.get("erc"), dict) else {}
     supply_nets = set((erc.get("supply_islands") or {}).keys())
-    power = lvs_cur.get("power_connectivity") if isinstance(lvs_cur.get("power_connectivity"), dict) else {}
-    status = power.get("status")
-    if not isinstance(status, str) or status not in VALID_ANALOG_POWER_STATUSES:
-        findings.add(
-            tag,
-            f"{name}: stages.lvs_curated.power_connectivity.status {status!r} "
-            f"is not one of {sorted(VALID_ANALOG_POWER_STATUSES)}",
-        )
-    elif status == "unchecked" and not str(power.get("reason", "")).strip():
-        findings.add(tag, f"{name}: stages.lvs_curated.power_connectivity is 'unchecked' with no reason")
+    power = _check_analog_lvs_power_connectivity(lvs_cur, "lvs_curated", name, findings)
     report = load_report(cited_paths, "lvs-curated-report.json", reads)
     if report is None:
         findings.add(tag, f"{name}: lvs-curated-report.json is not a readable cited artifact")
@@ -2475,16 +2485,7 @@ def check_analog_layout(
                 f"{name}: stages.lvs.body_verification is null with no body_verification_note -- "
                 "an unreported field must say why",
             )
-        power = lvs.get("power_connectivity") if isinstance(lvs.get("power_connectivity"), dict) else {}
-        status = power.get("status")
-        if not isinstance(status, str) or status not in VALID_ANALOG_POWER_STATUSES:
-            findings.add(
-                tag,
-                f"{name}: stages.lvs.power_connectivity.status {status!r} is not one "
-                f"of {sorted(VALID_ANALOG_POWER_STATUSES)}",
-            )
-        elif status == "unchecked" and not str(power.get("reason", "")).strip():
-            findings.add(tag, f"{name}: power_connectivity is 'unchecked' with no reason")
+        _check_analog_lvs_power_connectivity(lvs, "lvs", name, findings)
 
     # 9e. ERC: every supply net one island, ties actually checked, never skipped.
     erc = stages.get("erc")
