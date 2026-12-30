@@ -575,7 +575,7 @@ DEF, as-built Verilog and extracted SPICE byte for byte.
 At the nominal delay corner, all 39 port-observable tests passed with
 SDF annotation. The full suite passed 39 of 41 tests. The two CDC structure
 tests require internal RTL names absent from the routed netlist.
-[Post-layout record](../flow/utmi-top/records/20261230-182314-6278432-tt_025C_1v80.md)
+[Post-layout record](../flow/utmi-top/records/20261230-193738-62fb816-tt_025C_1v80.md)
 
 ## 2. `spec/usb2-phy.md` §6 — per-row evidence index
 

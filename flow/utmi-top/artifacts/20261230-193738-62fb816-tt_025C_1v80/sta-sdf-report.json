@@ -268,7 +268,7 @@
   "sdf": {
     "path": "flow/build/utmi-top-postlayout/.klt/sta/usb_utmi_top.tt_025C_1v80.sdf",
     "scope": "repo",
-    "content_hash": "sha256:1e3935b6ec4ccf4b97ff44d74c2e4128ae405dfb820a0bedab0b45e9ab0934d9"
+    "content_hash": "sha256:7e6b2282ece0494a92711d2cd1169cfc7d50b30ca44a9a0b62bf8f72058d042e"
   },
   "electrical_checks": {
     "parasitics_source": "spef",
@@ -308,13 +308,13 @@
     }
   },
   "engine_log": {
-    "invocation_id": "b606dc1cd3b74f0dbcacf639c25f39f9",
+    "invocation_id": "6aae8df477374998b0766724546fb7c3",
     "script_name": "sta_usb_utmi_top.tcl",
     "script_path": {
       "path": "flow/build/utmi-top-postlayout/.klt/sta/sta_usb_utmi_top.tcl",
       "scope": "repo"
     },
-    "script_sha256": "e635ed19bd70da6967144c871a392653ea46a2033013cc9db2640f18883f0f13",
+    "script_sha256": "03e74efa4bb4a59b448cb061b481386ecf2d586cc5c3df15cc30e4ecfed8dabd",
     "metrics_path": {
       "path": "flow/build/utmi-top-postlayout/.klt/sta/usb_utmi_top_metrics.json",
       "scope": "repo"
@@ -323,19 +323,19 @@
     "returncode": 0,
     "container_id": null,
     "directory": {
-      "path": "flow/build/utmi-top-postlayout/.klt/sta/openroad-logs/b606dc1cd3b74f0dbcacf639c25f39f9",
+      "path": "flow/build/utmi-top-postlayout/.klt/sta/openroad-logs/6aae8df477374998b0766724546fb7c3",
       "scope": "repo"
     },
     "stdout_path": {
-      "path": "flow/build/utmi-top-postlayout/.klt/sta/openroad-logs/b606dc1cd3b74f0dbcacf639c25f39f9/stdout.log",
+      "path": "flow/build/utmi-top-postlayout/.klt/sta/openroad-logs/6aae8df477374998b0766724546fb7c3/stdout.log",
       "scope": "repo"
     },
     "stderr_path": {
-      "path": "flow/build/utmi-top-postlayout/.klt/sta/openroad-logs/b606dc1cd3b74f0dbcacf639c25f39f9/stderr.log",
+      "path": "flow/build/utmi-top-postlayout/.klt/sta/openroad-logs/6aae8df477374998b0766724546fb7c3/stderr.log",
       "scope": "repo"
     },
     "metadata_path": {
-      "path": "flow/build/utmi-top-postlayout/.klt/sta/openroad-logs/b606dc1cd3b74f0dbcacf639c25f39f9/invocation.json",
+      "path": "flow/build/utmi-top-postlayout/.klt/sta/openroad-logs/6aae8df477374998b0766724546fb7c3/invocation.json",
       "scope": "repo"
     },
     "retention_errors": []
