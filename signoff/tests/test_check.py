@@ -3050,6 +3050,33 @@ def test_the_klt_marker_skips_exactly_the_builds_the_gate_rejects(
     assert check.pinned_grader()[1] in reason
 
 
+def test_the_gate_prints_the_identity_it_verified_from_one_pin_read(
+    tree, monkeypatch, tmp_path_factory, capsys
+):
+    """The success line names the version and tag the probe compared: the pin
+    file is read once, so a change to it after the comparison cannot change
+    what the gate says it accepted."""
+    check, _ = tree
+    identity = _klt_identity(check, "pinned-wheel")
+    _klt_with_identity(monkeypatch, tmp_path_factory, identity)
+    read_pin = check.pinned_grader
+    reads = []
+
+    def counted_read():
+        reads.append(None)
+        return read_pin()
+
+    monkeypatch.setattr(check, "pinned_grader", counted_read)
+
+    assert check.check_toolchain_pin()
+
+    assert len(reads) == 1
+    assert capsys.readouterr().out == (
+        "ok   grader is the pinned released wheel "
+        f"(klt {identity['package_version']}, {identity['git_tag']})\n"
+    )
+
+
 def test_the_gate_holds_the_grader_to_the_tag_the_pin_file_records(
     tree, monkeypatch, tmp_path_factory, capsys
 ):
