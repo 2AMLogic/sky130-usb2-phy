@@ -319,6 +319,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     variant = env["PDK"]
 
+    artifacts_dir = None
     try:
         say("  [1/3] klt synthesize (run A)")
         env_a, net_a = synth_once("run-a", request_bytes, env)
@@ -338,6 +339,16 @@ def main(argv: list[str] | None = None) -> int:
         sha = netlist_digest.removeprefix("sha256:")
         if sha != env_a["netlist_sha256"]:
             raise run_flow.StageError("captured netlist hash != envelope netlist_sha256")
+        # Reserve the record ID before replacing the shared netlist: a colliding
+        # run must not change the bytes a standing record cites.
+        stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S")
+        revision = run_flow.git_revision()
+        record_id = f"{stamp}-{revision[:7]}-{corner}"
+        experiment_dir = FLOW_DIR / EXPERIMENT
+        records_dir = experiment_dir / "records"
+        artifacts_dir = experiment_dir / "artifacts" / record_id
+        records_dir.mkdir(parents=True, exist_ok=True)
+        artifacts_dir.mkdir(parents=True, exist_ok=False)
         netlist_dest = REPO_ROOT / NETLIST_REL
         netlist_dest.parent.mkdir(parents=True, exist_ok=True)
         netlist_dest.write_bytes(bytes_a)
@@ -372,17 +383,10 @@ def main(argv: list[str] | None = None) -> int:
         if sha256_file(netlist_dest) != netlist_digest:
             raise run_flow.StageError(f"{NETLIST_REL} no longer matches the compared netlist")
     except run_flow.StageError as exc:
+        if artifacts_dir is not None:
+            artifacts_dir.rmdir()  # release the still-empty reservation
         print(f"\nrun_synth_utmi_top: stage failed:\n  {exc}", file=sys.stderr)
         return 2
-
-    stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S")
-    revision = run_flow.git_revision()
-    record_id = f"{stamp}-{revision[:7]}-{corner}"
-    experiment_dir = FLOW_DIR / EXPERIMENT
-    records_dir = experiment_dir / "records"
-    artifacts_dir = experiment_dir / "artifacts" / record_id
-    records_dir.mkdir(parents=True, exist_ok=True)
-    artifacts_dir.mkdir(parents=True, exist_ok=False)
 
     payloads = {
         "request-synth.json": request_bytes,

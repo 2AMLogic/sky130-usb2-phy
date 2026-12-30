@@ -263,7 +263,9 @@ def test_dry_run_startup_does_not_load_the_postlayout_driver():
 NETLIST_TEXT = f"module {rs.TOP}(); endmodule\n"
 
 
-def install_fake_synthesize(monkeypatch, submitted: list[bytes], after_request=None) -> None:
+def install_fake_synthesize(
+    monkeypatch, submitted: list[bytes], after_request=None, netlist_text: str = NETLIST_TEXT
+) -> None:
     """Stand in for `klt synthesize`: each run gets the redacted-path envelope klt
     gives a request under git-ignored `flow/build/` (#957), with the netlist and
     stats `main` chains left beside the request. The bytes each run was handed
@@ -274,7 +276,7 @@ def install_fake_synthesize(monkeypatch, submitted: list[bytes], after_request=N
         submitted.append((Path(cwd) / "request-synth.json").read_bytes())
         run_dir = Path(cwd) / RUN_DIR
         run_dir.mkdir(parents=True)
-        (run_dir / f"{rs.TOP}_synth.v").write_text(NETLIST_TEXT)
+        (run_dir / f"{rs.TOP}_synth.v").write_text(netlist_text)
         (run_dir / f"{rs.TOP}_stats.json").write_text(json.dumps({"modules": {}}))
         if after_request is not None:
             after_request(len(submitted))
@@ -284,7 +286,7 @@ def install_fake_synthesize(monkeypatch, submitted: list[bytes], after_request=N
             "instance_count": 0,
             "area_um2": 0,
             "sequential_area_um2": 0,
-            "netlist_sha256": check_records.sha256_bytes(NETLIST_TEXT.encode()).removeprefix("sha256:"),
+            "netlist_sha256": check_records.sha256_bytes(netlist_text.encode()).removeprefix("sha256:"),
             "provenance": {"deck": {"name": "mock"}, "klt_version": "mock"},
         }
 
@@ -428,18 +430,27 @@ def test_substituted_synthesis_report_is_flagged_by_lint(publication, artifact_d
     assert tag == "synthesis-only" and f"artifact {rel} has changed" in message
 
 
-def test_publication_requires_a_fresh_artifact_directory(publication, artifact_dir, monkeypatch):
-    artifact_dir.mkdir(parents=True)
-    report = artifact_dir / "synthesize-report.json"
-    report.write_bytes(b"earlier report")
+def test_publication_requires_a_fresh_artifact_directory(publication, artifact_dir, tmp_path, monkeypatch):
+    monkeypatch.setattr(check_records, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(rs, "fv_run", lambda *args: ({"status": "pass"}, 0))
     install_fake_synthesize(monkeypatch, [])
+    assert rs.main([]) == 0
+    meta, findings = written_record(publication)
+    record = publication.records / f"{meta['record_id']}.md"
+
+    def published() -> dict[Path, bytes]:
+        paths = [*artifact_dir.iterdir(), *publication.records.iterdir(), tmp_path / rs.NETLIST_REL]
+        return {path: path.read_bytes() for path in paths}
+
+    before = published()
+    install_fake_synthesize(monkeypatch, [], netlist_text=NETLIST_TEXT + "// a different run\n")
 
     with pytest.raises(FileExistsError):
         rs.main([])
 
-    assert list(artifact_dir.iterdir()) == [report]
-    assert report.read_bytes() == b"earlier report"
-    assert set(publication.records.iterdir()) == publication.parsed.keys()
+    assert published() == before
+    check_records.check_synthesis_only(meta, record, findings, reads=check_records.FileReads())
+    assert findings.items == []
 
 
 def test_written_record_supersedes_latest_synthesis_in_its_corner(publication, monkeypatch):
@@ -635,7 +646,7 @@ def test_destination_changed_during_gate_level_verification_prevents_publication
     assert rs.main([]) == 2
     assert dest.read_bytes() == b"edited during gate-level verification"
     assert set(publication.records.iterdir()) == publication.parsed.keys()
-    assert not (publication.records.parent / "artifacts").exists()
+    assert list((publication.records.parent / "artifacts").glob("*")) == []
 
 
 # --------------------------------------------------------------------------
