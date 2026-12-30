@@ -129,6 +129,12 @@ SKY130_ERC_DECK = {
     "name": "sky130",
     "content_hash": "sha256:325e3e3961a67f0ea98be5aa5157fff686d63cad5943c2c18bcc8ac5d0f2f1fc",
 }
+ERC_SUBSTRATE_WORK_ID = "erc.supply_short.substrate"
+# In the order the analog runner measures and records the layers.
+SKY130_ISOLATION_LAYERS = {
+    "dnwell": {"layer": "64/18", "role": "substrate_isolation"},
+    "nwell": {"layer": "64/20", "role": "nwell_ring_and_well_body"},
+}
 
 
 def is_pinned_erc_deck(deck: dict) -> bool:

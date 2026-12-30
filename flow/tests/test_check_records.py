@@ -3193,7 +3193,7 @@ def test_analog_malformed_frozen_erc_report_is_a_finding_not_a_crash(lint_edited
     messages = findings_msg(findings, "analog-layout")
     assert (
         f"{path.name}: frozen erc-supply-report.json did not decide substrate isolation "
-        "(checked=[], inapplicable=[])"
+        "(required='erc.supply_short.substrate', checked=[], inapplicable=[])"
     ) in messages
     assert (
         f"{path.name}: frozen erc-supply-report.json is not clean "
@@ -3216,16 +3216,20 @@ def test_analog_malformed_frozen_erc_report_is_a_finding_not_a_crash(lint_edited
             "not the pinned SKY130 deck",
         ),
         (
+            lambda m: m["stages"]["erc"]["supply_short_checked"].remove("erc.supply_short.substrate"),
+            "stages.erc.supply_short_checked must include 'erc.supply_short.substrate'",
+        ),
+        (
             lambda m: m["stages"]["erc"]["isolation_layers"]["layers"].pop("dnwell"),
             "stages.erc.isolation_layers must record measured dnwell and nwell geometry",
         ),
         (
             lambda m: m["stages"]["erc"]["isolation_layers"].update(layers={"dnwell": None, "nwell": None}),
-            "layers.dnwell must record layer",
+            "layers.dnwell must record layer '64/18'",
         ),
         (
             lambda m: m["stages"]["erc"]["isolation_layers"]["layers"]["nwell"].update(layer="0/0"),
-            "layers.nwell must record layer",
+            "layers.nwell must record layer '64/20'",
         ),
         (
             lambda m: m["stages"]["erc"]["isolation_layers"]["layers"]["nwell"].update(shape_count=-5),
