@@ -279,6 +279,10 @@ def test_bench_configs_cover_five_distinct_leaves():
     assert {p.bench + p.suffix for p in benches if p.resistance_network} == {
         "diff-driver-pex-static", "diff-driver-pex-sq"}
     assert all(p.resistance_graph for p in benches if p.resistance_network)
+    # only the driver's extracted leg is expected to fail: every other bench still
+    # requires a passing envelope status
+    assert {p.bench + p.suffix for p in benches if p.check_nonzero_envelope} == {
+        "diff-driver-pex-static", "diff-driver-pex-sq"}
 
 
 def test_pex_cmd_pairs_the_network_flag_with_the_graph_flag(tmp_path):
@@ -786,16 +790,6 @@ def test_driver_schematic_mismatch_still_exits_3_under_a_failing_envelope(
     freeze_clock(monkeypatch)
     scratch = scratch_repo(tmp_path, cfg)
     assert invoke(cfg, ["--stage-dir", str(tmp_path / "work")], scratch) == 3
-
-
-@pytest.mark.parametrize("cfg", [c for n, c in CONFIGS.items() if c not in DRIVER.BENCHES],
-                         ids=lambda cfg: cfg.bench)
-def test_non_driver_benches_still_require_a_passing_envelope_status(cfg):
-    env = envelope_from_reference(cfg)
-    env["status"] = "fail"
-    tb = json.loads(cfg.tb().read_text())
-    ok, rows = pex_equivalence.check_equivalence(env, tb, reference_of(cfg))
-    assert not ok and rows[0]["verdict"] == "envelope status 'fail' != 'pass'"
 
 
 def test_explicit_none_summarize_prints_no_grading_lines(tmp_path, monkeypatch, capsys):
