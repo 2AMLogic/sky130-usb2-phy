@@ -124,6 +124,7 @@ from check_records import (  # noqa: E402  (path set above on purpose)
     sha256_bytes,
 )
 from record_projections import (  # noqa: E402  (path set above on purpose)
+    CLOCK_PORTS,
     LAYOUT_OF_RECORD_CORNER,
     LAYOUT_OF_RECORD_DECISION,
     LAYOUT_OF_RECORD_PATHS,
@@ -174,9 +175,8 @@ TIMED_DEF_DIR = "layout-of-record"
 REPORT_NAMES = PHYSICAL_REPORT_FILENAMES
 REQUEST_NAMES = PHYSICAL_REQUEST_FILENAMES
 
-CLOCK_PORT = "clk_144"
+CLOCK_PORT, UTMI_CLOCK_PORT = CLOCK_PORTS
 CLOCK_PERIOD_NS = 6.944
-UTMI_CLOCK_PORT = "clk_utmi"
 UTMI_CLOCK_PERIOD_NS = 33.333
 CLOCK_DOMAINS = [
     {"port": CLOCK_PORT, "period_ns": CLOCK_PERIOD_NS},
@@ -504,7 +504,7 @@ def corner_eligible(timing: dict) -> bool:
         timing.get("verdict") == "pass"
         and timing.get("hold_verdict") == "pass"
         and cov.get("timing_status") == "constrained"
-        and applied == {d["port"] for d in CLOCK_DOMAINS}
+        and applied == set(CLOCK_PORTS)
         and cc.get("status") == "complete"
         and cc.get("unclocked_registers") == 0
         and cc.get("unconstrained_endpoints") == 0

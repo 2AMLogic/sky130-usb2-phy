@@ -76,6 +76,7 @@ FLOW_DIR = REPO_ROOT / "flow"
 sys.path.insert(0, str(FLOW_DIR))
 from record_projections import (  # noqa: E402  (path set above on purpose)
     ANALOG_REPORT_FILENAMES,
+    CLOCK_PORTS,
     LAYOUT_OF_RECORD_CORNER,
     LAYOUT_OF_RECORD_DECISION,
     LAYOUT_OF_RECORD_PATHS,
@@ -320,7 +321,6 @@ TIMING_RESULT_KEYS = {"verdict", "worst_slack_ns", "total_negative_slack_ns", "w
 # refuses any verdict, count or coverage figure the envelopes do not carry.
 # --------------------------------------------------------------------------
 PHYSICAL_TOP = "usb_utmi_top"
-PHYSICAL_CLOCK_DOMAINS = ("clk_144", "clk_utmi")
 PHYSICAL_LAYOUT_COPIES = tuple(LAYOUT_OF_RECORD_PATHS.values())
 # The lint reads ERC through `PHYSICAL_ERC_REPORT`, not the driver's `erc` entry.
 PHYSICAL_ENVELOPES = tuple(
@@ -2815,7 +2815,7 @@ def check_physical(
                 f"{name}: timing.coverage.clocks_applied[{index}].port must be a string, "
                 f"got {port!r}",
             )
-    undeclared = sorted(set(PHYSICAL_CLOCK_DOMAINS) - applied_ports)
+    undeclared = sorted(set(CLOCK_PORTS) - applied_ports)
     if undeclared:
         findings.add(
             tag,
@@ -3183,8 +3183,8 @@ def check_postlayout(
             if sta.get(key) != sta_env.get(key):
                 findings.add(tag, f"{name}: stages.sta_sdf.{key} is {sta.get(key)!r} but the envelope says {sta_env.get(key)!r}")
         clocks = {c.get("port") for c in ((sta_env.get("clock_targets") or {}).get("clocks") or [])}
-        if clocks != set(PHYSICAL_CLOCK_DOMAINS):
-            findings.add(tag, f"{name}: the SDF-producing session constrained {sorted(clocks)}, not both {PHYSICAL_CLOCK_DOMAINS}")
+        if clocks != set(CLOCK_PORTS):
+            findings.add(tag, f"{name}: the SDF-producing session constrained {sorted(clocks)}, not both {CLOCK_PORTS}")
         spef_hash = "sha256:" + str(sta_env.get("spef_content_hash", "")).removeprefix("sha256:")
         sdf_hash = (sta_env.get("sdf") or {}).get("content_hash")
         if (sta.get("spef") or {}).get("sha256") != spef_hash or spef_hash != artifact_hashes.get(spef_rel):
@@ -3289,8 +3289,8 @@ def check_postlayout(
     for port, counts in domains.items():
         if counts.get("registers") != counts.get("annotated_registers"):
             findings.add(tag, f"{name}: SDF annotation covers {counts.get('annotated_registers')} of {counts.get('registers')} register(s) of {port}")
-    if set(domains) != set(PHYSICAL_CLOCK_DOMAINS):
-        findings.add(tag, f"{name}: clock_domain_coverage must cover both {PHYSICAL_CLOCK_DOMAINS}")
+    if set(domains) != set(CLOCK_PORTS):
+        findings.add(tag, f"{name}: clock_domain_coverage must cover both {CLOCK_PORTS}")
     netlist_rel = LAYOUT_OF_RECORD_PATHS["verilog"]
     netlist_path = REPO_ROOT / netlist_rel
     netlist_text, sdf_text = reads.clock_coverage_inputs
