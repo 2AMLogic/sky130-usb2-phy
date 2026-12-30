@@ -316,10 +316,11 @@ def derive(cdir: Path, rid: str, m: dict, members: dict[str, bytes]) -> tuple[li
     `members` is the campaign members `evidence_lint.check_evidence_dir` read to verify the file
     map -- the decks, the simulator reports and the JSON documents the verdict is derived from --
     so each check judges the file the file map verified rather than whatever a later open of it
-    would hand back: the klt report's netlist hash is taken over the deck bytes and the
-    nominal/control skew comparison decodes them as `read_text()` would; a report is decoded from
-    its bytes for its run checks, and each sample set's derivation pins are compared with the
-    sha256 of those bytes; the frozen `mc.json`, each request and each yield report, sample set and
+    would hand back. Precondition: `check_evidence_dir` found no problem with `m`'s directory, so
+    `m["files"][name]` is the sha256 of `members[name]`; the klt report's netlist hash and each
+    sample set's derivation pins are compared with those verified digests rather than hashing the
+    bytes again. The nominal/control skew comparison decodes the deck bytes as `read_text()`
+    would; a report is decoded from its bytes for its run checks; the frozen `mc.json`, each request and each yield report, sample set and
     limits file are decoded from their bytes. A required JSON member the file map verified no bytes
     of is reported here (the member checks say nothing about a file that is neither listed nor on
     disk)."""
@@ -375,7 +376,7 @@ def derive(cdir: Path, rid: str, m: dict, members: dict[str, bytes]) -> tuple[li
         if not isinstance(report, dict):
             continue
         env = report.get("environment") or {}
-        if env.get("netlist_sha256") != sha256_bytes(raw):
+        if env.get("netlist_sha256") != m["files"][f"{stem}.spice"]:
             bad.append(f"{rid}: {stem}: deck sha256 differs from the netlist hash in the klt report")
         mcs = [x for x in report.get("corners", []) if isinstance(x, dict) and x.get("monte_carlo")]
         if len(mcs) != request["monte_carlo"]["n"]:
@@ -420,8 +421,7 @@ def derive(cdir: Path, rid: str, m: dict, members: dict[str, bytes]) -> tuple[li
         for key, kind in (("nominal", "nominal"), ("negative_control", "control")):
             src = (der.get(key) or {}).get("content_hash")
             name = f"{mm.campaign_stem(r, cn, kind)}.report.json"
-            report_raw = members.get(name)
-            if report_raw is not None and src != f"sha256:{sha256_bytes(report_raw)}":
+            if name in members and src != f"sha256:{m['files'][name]}":
                 bad.append(f"{rid}: {y['samples']}: {key} hash does not pin {name}")
         if yld.get("status") != y.get("yield_status"):
             bad.append(f"{rid}: {y['yield']}: status {yld.get('status')!r} != evidence.json {y.get('yield_status')!r}")

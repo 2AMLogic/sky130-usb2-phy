@@ -709,6 +709,16 @@ def test_the_campaign_reports_are_read_once(tmp_path, monkeypatch):
     assert Counter(opened) == Counter(reports)
 
 
+def test_the_pin_comparisons_reuse_the_file_map_digests(tmp_path, monkeypatch):
+    """The deck and report pins are compared with the digests the file map check verified: a
+    committed record's re-derivation hashes no member again."""
+    def rehash(data):
+        raise AssertionError("a verified member was hashed again")
+    monkeypatch.setattr(ml, "sha256_bytes", rehash)
+    exp = build_tree(tmp_path)
+    assert lint(exp) == []
+
+
 def test_derive_is_handed_the_decks_the_reports_and_the_campaign_json_and_nothing_else(tmp_path, monkeypatch):
     """Retention covers the JSON the re-derivation decodes alongside the decks and the simulator
     reports: the frozen `mc.json`, each request, and each sample set, limits file and yield report
