@@ -84,6 +84,8 @@ from run_flow import latest_record_of_kind, latest_record_with_meta  # noqa: E40
 from record_projections import (  # noqa: E402
     LAYOUT_OF_RECORD_CORNER,
     LAYOUT_OF_RECORD_DECISION,
+    POSTLAYOUT_REPORT_FILENAMES,
+    POSTLAYOUT_REQUEST_FILENAMES,
     STA_TIMING_FIELDS,
     WHITEBOX_TESTS,
     ClockCoverageError,
@@ -134,18 +136,8 @@ STAGE_ORDER = [
     "functional_verification_full_suite",
     "functional_verification",
 ]
-REPORT_NAMES = {
-    "parasitics_extract": "extract-parasitics-report.json",
-    "sta_sdf": "sta-sdf-report.json",
-    "functional_verification_full_suite": "functional-verification-full-suite-report.json",
-    "functional_verification": "functional-verification-report.json",
-}
-REQUEST_NAMES = {
-    "parasitics_extract": "invocation-extract-parasitics.json",
-    "sta_sdf": "request-sta-sdf.json",
-    "functional_verification_full_suite": "request-postlayout-fv-full-suite.json",
-    "functional_verification": "request-postlayout-fv.json",
-}
+REPORT_NAMES = POSTLAYOUT_REPORT_FILENAMES
+REQUEST_NAMES = POSTLAYOUT_REQUEST_FILENAMES
 CITED_ARTIFACT = REPORT_NAMES["functional_verification"]
 
 CLOCK_DOMAINS = [
@@ -1340,7 +1332,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  klt      : {args.klt}")
     if args.dry_run:
         print(f"  parasitics: klt extract <{REQUEST_NAMES['parasitics_extract']}>  (staged gds + def -> spef)")
-        print("  sta_sdf  : klt sta <request-sta-sdf.json>  (both clocks; spef -> sdf)")
+        print(f"  sta_sdf  : klt sta <{REQUEST_NAMES['sta_sdf']}>  (both clocks; spef -> sdf)")
         print("  fv       : klt functional-verification <inline request> x2 (full suite, then selected)")
         print("  dry run -- nothing executed")
         return 0

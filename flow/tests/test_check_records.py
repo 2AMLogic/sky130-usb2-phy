@@ -7848,7 +7848,7 @@ def test_postlayout_cited_suite_comparison_findings(postlayout_sandbox: Path, mo
 
     def with_a_repeated_cited_test(cited, name, reads):
         envelope = load_report(cited, name, reads)
-        if name == check_records.POSTLAYOUT_ENVELOPES[3]:
+        if name == check_records.POSTLAYOUT_REPORT_FILENAMES["functional_verification"]:
             envelope = {**envelope, "tests": [*envelope["tests"], envelope["tests"][0]]}
         return envelope
 
