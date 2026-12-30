@@ -874,9 +874,7 @@ class FileReads:
             target = path.resolve()
             if target not in self._by_target:
                 data = path.read_bytes()
-                self._by_target[target] = _Read(
-                    data, "sha256:" + hashlib.sha256(data).hexdigest()
-                )
+                self._by_target[target] = _Read(data, sha256_bytes(data))
         except (OSError, ValueError) as exc:
             if not _names_no_file(exc):
                 raise
