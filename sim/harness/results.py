@@ -52,7 +52,6 @@ def build_request(
     process=None,
     temperature_c=None,
     supply_v=None,
-    netlist: str = "body.spice",
     runner_version_check: str | None = None,
     hosts: int | None = None,
 ) -> dict:
@@ -66,7 +65,7 @@ def build_request(
         return {"expr": m["expr"]} if "expr" in m else {"spice": m["spice"]}
 
     request = {
-        "netlist": netlist,
+        "netlist": "body.spice",
         "engine": "ngspice",
         "backend": backend,
         "models": {"pdk": matrix.pdk["name"], "lib": matrix.pdk["lib"]},
