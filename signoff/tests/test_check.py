@@ -2728,6 +2728,43 @@ def grade(root: Path) -> dict:
 # --- --pins-only: the grader-free half of the gate
 
 
+@pytest.mark.parametrize(
+    ("caller", "expected_modes"),
+    [
+        ("run_rehash_checks", ["r", "rb"]),  # item 10 also hashes the pin file
+        ("check_attested", ["r"]),
+        ("check_item2_digital", ["r"]),
+        ("check_item7_digital", ["r"]),
+    ],
+)
+def test_repair_hints_read_the_grader_version_once(tree, monkeypatch, caller, expected_modes):
+    check, _ = tree
+    modes = []
+    _track_opens(monkeypatch, {check.TOOLCHAIN}, modes=modes)
+    assert getattr(check, caller)(manifest_for(check))
+    assert sorted(modes) == expected_modes
+
+
+def test_rehash_repair_hint_uses_the_current_grader_pin(tree, capsys):
+    check, _ = tree
+    manifest = manifest_for(check)
+    manifest["evidence"][check.ITEM7_DIGITAL_KEY]["file"] = "stale-report.json"
+    pin = json.loads(check.TOOLCHAIN.read_text())
+    pin["klt"]["package_version"] = "9.9.9"
+    for contents, expected in [
+        ("{", "<klt.package_version in signoff/toolchain.json>"),
+        (json.dumps(pin), "9.9.9"),
+    ]:
+        check.TOOLCHAIN.write_text(contents)
+        assert not check.run_rehash_checks(manifest)
+        assert (
+            f"     With klt {expected} on PATH after re-running "
+            "flow/postlayout_verify_utmi_top.py, cite the new record's "
+            'functional-verification-report.json under "7.digital" with content_hash set to '
+            "its provenance.input.content_hash, then python3 signoff/check.py --regen"
+        ) in capsys.readouterr().err.splitlines()
+
+
 def test_pins_only_passes_without_klt_on_path(tree, monkeypatch, capsys):
     """--pins-only is genuinely toolchain-free: with nothing findable on
     PATH it must still run the re-hash checks and pass a fresh tree, i.e.
