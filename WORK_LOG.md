@@ -12,6 +12,8 @@ by the Guide triage agent. Newest entries first.
 ## Entries
 
 ### 2026-12-29
+- **PR #1079**: chore(loom): resync installed Loom to v0.20.203
+- **PR #1076**: evidence(diff-driver-pex): klt 0.10.12 keeps 13 legacy-star nets; mark superseded receiver pex reports
 
 - **PR #1074**: chore(loom): resync installed Loom to v0.20.200
 
