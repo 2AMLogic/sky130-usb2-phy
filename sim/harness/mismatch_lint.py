@@ -125,10 +125,9 @@ def check_record(exp_dir: Path, rec: Path, read_pins: Callable[[], dict] | None 
         # the one both the Stored evidence table and the record's declared corner coverage are
         # checked against (stored_coverage): another record's manifest cited elsewhere in the text
         # must not steer either check.
-        data, errs = el.load_cited_manifest(cite, rid, exp_dir.parent.parent, read_manifest)
+        data, errs = el.check_cited_evidence(cite, text, rid, exp_dir.parent.parent, read_manifest)
         problems += errs
         if data is not None:  # None: missing or unreadable, reported above
-            problems += el.check_stored_table(text, rid, data)
             problems += stored_coverage(fields, rid, exp_dir, data, read_spec)
         if cdir.exists():
             problems.append(f"{rid}: campaigns/{rid}/ is committed but the record cites stored evidence")
