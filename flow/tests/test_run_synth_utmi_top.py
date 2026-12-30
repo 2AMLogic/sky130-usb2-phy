@@ -372,9 +372,19 @@ def written_record(pub: SimpleNamespace) -> tuple[dict, check_records.Findings]:
 
 
 def test_written_record_supersedes_latest_synthesis_in_its_corner(publication, monkeypatch):
+    lookups: list[str] = []
+
+    def moving_head() -> str:  # HEAD that moves between lookups
+        lookups.append(f"{len(lookups) + 1:x}" * 40)
+        return lookups[-1]
+
+    monkeypatch.setattr(run_flow, "git_revision", moving_head)
     install_fake_synthesize(monkeypatch, [])
     assert rs.main([]) == 0
     meta, findings = written_record(publication)
+    assert len(lookups) == 1
+    assert meta["git_revision"] == lookups[0]
+    assert meta["record_id"].split("-")[2] == lookups[0][:7]
     assert meta["record_kind"] == "synthesis-only"
     assert meta["supersedes"] == publication.latest_synth
     pairs = list(publication.parsed.items())

@@ -378,7 +378,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S")
-    record_id = f"{stamp}-{run_flow.git_revision()[:7]}-{corner}"
+    revision = run_flow.git_revision()
+    record_id = f"{stamp}-{revision[:7]}-{corner}"
     experiment_dir = FLOW_DIR / EXPERIMENT
     records_dir = experiment_dir / "records"
     artifacts_dir = experiment_dir / "artifacts" / record_id
@@ -444,7 +445,7 @@ def main(argv: list[str] | None = None) -> int:
         "experiment": EXPERIMENT,
         "corner": corner,
         "created_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "git_revision": run_flow.git_revision(),
+        "git_revision": revision,
         "supersedes": run_flow.latest_record_of_kind(records_dir, corner, RECORD_KIND_SYNTH_ONLY),
         "design": {
             "hdl_toplevel": TOP,
