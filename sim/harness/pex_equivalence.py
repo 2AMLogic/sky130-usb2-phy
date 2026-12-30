@@ -27,16 +27,21 @@ from itertools import product
 REL_TOL = 1e-6
 
 
+def _unit_corner_id_and_voltage(unit: dict) -> tuple[str, float]:
+    """Return the report's corner ID and the unit's unrounded supply voltage."""
+    supply = unit.get("supply_v") or {}
+    if len(supply) != 1:
+        raise ValueError(f"expected exactly one supply in unit {unit!r}, got {sorted(supply)}")
+    volt = float(next(iter(supply.values())))
+    return f"{unit['process']}/{volt:.3f}V/{float(unit['temperature_c']):g}C", volt
+
+
 def unit_corner_id(unit: dict) -> str:
     """The klt corner id of one request unit, e.g. ``ff_lh/3.000V/100C``.
 
     Same spelling the committed sim reports use: ``<process>/<supply:.3f>V/<temp:g>C``.
     """
-    supply = unit.get("supply_v") or {}
-    if len(supply) != 1:
-        raise ValueError(f"expected exactly one supply in unit {unit!r}, got {sorted(supply)}")
-    volt = float(next(iter(supply.values())))
-    return f"{unit['process']}/{volt:.3f}V/{float(unit['temperature_c']):g}C"
+    return _unit_corner_id_and_voltage(unit)[0]
 
 
 def expected_pairs(tb: dict) -> list[tuple[str, str]]:
@@ -66,8 +71,7 @@ def extracted_corners(envelope: dict, tb: dict) -> Iterator[tuple[str, float, di
                  for r in envelope.get("delta") or []}
     names = [m["name"] for m in tb["measurements"]]
     for unit in tb["corners"]["units"]:
-        cid = unit_corner_id(unit)
-        supply = float(next(iter(unit["supply_v"].values())))
+        cid, supply = _unit_corner_id_and_voltage(unit)
         yield cid, supply, {name: extracted.get((cid, name)) for name in names}
 
 
