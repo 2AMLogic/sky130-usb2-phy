@@ -36,10 +36,18 @@ class Monitor:
 
 class RxMonitor(Monitor):
     """Samples RxValid/DataIn/RxActive/RxError once per clk_utmi edge (the
-    rate at which the UTMI-domain outputs can change)."""
+    rate at which the UTMI-domain outputs can change).
 
-    def __init__(self, dut):
+    `packet_errors_only` attributes `RxError` to the packet: `saw_error`
+    counts it from the first sample `RxActive` is high on. The framer holds
+    `rx_error` from the cycle a packet raised it until the next SYNC locks
+    (`rtl/usb_rx_framer.v`), and a monitor is started before its packet, so
+    after a packet that raised it the default would report that error for a
+    clean one."""
+
+    def __init__(self, dut, *, packet_errors_only=False):
         super().__init__(dut)
+        self.packet_errors_only = packet_errors_only
         self.bytes = []
         self.saw_error = False
         self.active_trace = []  # one bool per clk_utmi edge
@@ -60,10 +68,11 @@ class RxMonitor(Monitor):
             await ReadOnly()
             if self.dut.RxValid.value:
                 self.bytes.append(int(self.dut.DataIn.value))
-            if self.dut.RxError.value:
-                self.saw_error = True
+            error = bool(self.dut.RxError.value)
             self.active_trace.append(bool(self.dut.RxActive.value))
             self.sample_times_ns.append(get_sim_time(units="ns"))
+            if error and (not self.packet_errors_only or self.saw_active):
+                self.saw_error = True
 
 
 async def drive_and_receive(

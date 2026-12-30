@@ -461,6 +461,22 @@ The committed layout did not move. `layout/usb_utmi_top.sdf` changed in its
 `(DATE …)` stamp. Item 7 (digital) cites the new record, and the verdict is
 unchanged at 17 of 22.
 
+### 1.14 Records re-minted for the shared RX monitor (#1238)
+
+`verification/monitors.py` now holds the one RX sampling loop, with the
+packet-only `RxError` attribution behind a flag that `test_usb_utmi_top.py`
+does not set. The file is a hashed input of both of the real top's records that
+run that suite, so the two were re-minted, at `ac8d48c`:
+
+| Experiment | Superseded | New | Scope |
+|---|---|---|---|
+| `utmi-top` synthesis-only | `20261228-191115-27cc274-tt_025C_1v80` | `20261230-081440-ac8d48c-tt_025C_1v80` | two byte-identical syntheses, same netlist `sha256:eb5707b4…`; RTL suite 41/41; gate-level 40/41, the standing white-box failure |
+| `utmi-top` post-layout | `20261230-072827-d696428-tt_025C_1v80` | `20261230-082231-ac8d48c-tt_025C_1v80` | parasitics, SDF, annotated FV (39/39 pass; full suite 39/41, the two declared white-box tests) |
+
+The netlist and the committed layout did not move. `layout/usb_utmi_top.sdf`
+changed in its `(DATE …)` stamp. Item 7 (digital) cites the new post-layout
+record, and the verdict is unchanged at 17 of 22.
+
 ## 2. `spec/usb2-phy.md` §6 — per-row evidence index
 
 Rows are cited by the handle in the `Row` column of §6's table, written

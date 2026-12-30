@@ -5,7 +5,7 @@
   "sources": [
     "/home/ubuntu/.ciel/sky130A/libs.ref/sky130_fd_sc_hd/verilog/primitives.v",
     "/home/ubuntu/.ciel/sky130A/libs.ref/sky130_fd_sc_hd/verilog/sky130_fd_sc_hd.v",
-    "/dev/shm/doctor-1204/wt/design/netlist/usb_utmi_top.v"
+    "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-1238/design/netlist/usb_utmi_top.v"
   ],
   "hdl_toplevel": "usb_utmi_top",
   "testbench": {

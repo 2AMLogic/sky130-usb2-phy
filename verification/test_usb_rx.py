@@ -1229,33 +1229,6 @@ def _packet_failure(mon, expected_bytes):
     return None
 
 
-class _PacketRxMonitor(RxMonitor):
-    """`RxMonitor`, with `RxError` attributed to the packet. The framer holds
-    `rx_error` from the cycle a packet raised it until the next SYNC locks
-    (`rtl/usb_rx_framer.v`), and a monitor is started before its packet:
-    where the EOP variants are packets that raise it
-    (`test_usb_rx_eop_strobe.py`), it would otherwise report the previous
-    packet's error for a clean one. `saw_error` counts `RxError` from the
-    first sample `RxActive` is high on; `error_trace` has every sample."""
-
-    def __init__(self, dut):
-        super().__init__(dut)
-        self.error_trace = []  # one bool per clk_utmi edge
-
-    async def _run(self):
-        while True:
-            await RisingEdge(self.dut.clk_utmi)
-            await ReadOnly()
-            if self.dut.RxValid.value:
-                self.bytes.append(int(self.dut.DataIn.value))
-            error = bool(self.dut.RxError.value)
-            self.error_trace.append(error)
-            self.active_trace.append(bool(self.dut.RxActive.value))
-            self.sample_times_ns.append(get_sim_time(units="ns"))
-            if error and self.saw_active:
-                self.saw_error = True
-
-
 class _SampleMonitor(Monitor):
     """Every clk_utmi sample of the RX port, so that each byte and `RxError`
     can be placed before or after `RxActive` rises or falls."""
@@ -1323,7 +1296,7 @@ async def _receive_at_phase(dut, states, phase, *, se0_ns=None, skew=None,
         assert min(skew.rxdp_fall, skew.rxdp_rise, skew.rxdm_rise, skew.rxdm_fall) >= 0.0
         tx = SplitReceiverTransceiver(dut.dp, dut.dm, dut.rxd, skew=skew, rxd_se0=rxd_se0,
                                       timing=timing)
-    mon = _PacketRxMonitor(dut)
+    mon = RxMonitor(dut, packet_errors_only=True)
     rst = BusResetMonitor(dut)
     mon.start()
     rst.start()

@@ -5,7 +5,7 @@
   "hdl_toplevel": "usb_utmi_top",
   "parameters": {},
   "defines": {},
-  "run_id": "run-a65b48dc886d40b4af7954f2dca694a9",
+  "run_id": "run-1608decc7306403fa0cd8b0de44420d7",
   "status": "ok",
   "instance_count": 995,
   "area_um2": 12496.9856,
@@ -231,7 +231,7 @@
       {
         "category": "other",
         "count": 1,
-        "text": "Replacing memory \\mem with list of registers. See /dev/shm/doctor-1204/wt/rtl/usb_rx_cdc.v:110"
+        "text": "Replacing memory \\mem with list of registers. See /home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-1238/rtl/usb_rx_cdc.v:110"
       }
     ]
   },
@@ -240,23 +240,23 @@
     "reason": null,
     "modules": [],
     "script_path": {
-      "path": "flow/build/utmi-top/run-a/.klt/synthesize/run-a65b48dc886d40b4af7954f2dca694a9/usb_utmi_top_memory_evidence.ys",
+      "path": "flow/build/utmi-top/run-a/.klt/synthesize/run-1608decc7306403fa0cd8b0de44420d7/usb_utmi_top_memory_evidence.ys",
       "scope": "repo"
     }
   },
   "blackbox_modules": [],
   "netlist_path": {
-    "path": "flow/build/utmi-top/run-a/.klt/synthesize/run-a65b48dc886d40b4af7954f2dca694a9/usb_utmi_top_synth.v",
+    "path": "flow/build/utmi-top/run-a/.klt/synthesize/run-1608decc7306403fa0cd8b0de44420d7/usb_utmi_top_synth.v",
     "scope": "repo"
   },
   "netlist_sha256": "eb5707b47f9213437317be0e7e3a56cc1966b20dea91cc5a5edb4100f5e2ced7",
   "netlist_sha256_banner_normalised": "a2ed83a9b4cbdb580f61ed4e3988c276d718056f11971dd7bdf45d275ed658ba",
   "script_path": {
-    "path": "flow/build/utmi-top/run-a/.klt/synthesize/run-a65b48dc886d40b4af7954f2dca694a9/synth_usb_utmi_top.ys",
+    "path": "flow/build/utmi-top/run-a/.klt/synthesize/run-1608decc7306403fa0cd8b0de44420d7/synth_usb_utmi_top.ys",
     "scope": "repo"
   },
   "run_script_path": {
-    "path": "flow/build/utmi-top/run-a/.klt/synthesize/run-a65b48dc886d40b4af7954f2dca694a9/synth_usb_utmi_top.run.ys",
+    "path": "flow/build/utmi-top/run-a/.klt/synthesize/run-1608decc7306403fa0cd8b0de44420d7/synth_usb_utmi_top.run.ys",
     "scope": "repo"
   },
   "provenance": {
@@ -272,7 +272,7 @@
         "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
         "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
         "via": "artifact-broker",
-        "synced": "2026-12-26T06:19:48Z"
+        "synced": "2026-11-23T06:48:26Z"
       },
       "store_layout": "manager_family"
     },
