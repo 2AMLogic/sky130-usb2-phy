@@ -22,7 +22,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from . import HARNESS_VERSION, evidence_store as es, matrix as mx, pdk_pin, results as rs, spec_limits
-from .integrity import read_text_bytes, sha256_bytes, sha256_file  # noqa: F401  (re-exported)
+from .integrity import read_text_bytes, sha256_bytes
 from .evidence_store import StoreUnavailable  # noqa: F401  (re-exported for the CLI)
 
 KLT = "klt"

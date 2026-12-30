@@ -15,6 +15,7 @@ import pytest
 
 from conftest import fake_put_file, track_opens
 from harness import artifact_manifest as am, evidence_lint as lint, evidence_store as es, matrix as mx, runner
+from harness.integrity import sha256_file
 from test_harness import sandbox, stub_klt  # noqa: F401  (fixtures)
 
 REPO = Path(__file__).resolve().parents[2]
@@ -181,7 +182,7 @@ def test_store_run_seals_stages_uploads_and_cites_the_published_manifest(sandbox
     assert {r["name"]: (r["size"], r["sha256"]) for r in rows}[f"x-bench/{rid}/a.txt"] == (3, runner.sha256_bytes(b"abc"))
     assert esha == runner.sha256_bytes(sealed.encode())
     published = es.manifest_path("x-bench", rid)
-    assert msha == runner.sha256_file(published)
+    assert msha == sha256_file(published)
     assert published.read_bytes() == (stage.parent / f"{rid}.manifest.json").read_bytes()
 
 
@@ -398,7 +399,7 @@ def test_stored_table_uses_the_links_manifest_with_an_earlier_citation(stored, m
     other_path = links_path.with_name("other.manifest.json")
     other_path.write_text(json.dumps(other))
     other_rel = other_path.relative_to(sim.parent).as_posix()
-    citation = f"{other_rel} (manifest sha256 `{runner.sha256_file(other_path)}`)"
+    citation = f"{other_rel} (manifest sha256 `{sha256_file(other_path)}`)"
     text = rec.read_text().replace("- **Claim**: ", f"- **Claim**: {citation}; ", 1)
     assert text.index(citation) < text.index("- **Links**:")
     rec.write_text(text)
