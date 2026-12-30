@@ -1262,13 +1262,11 @@ async def _align_to_phase(dut, phase, clk_period_ps):
 
 
 async def _receive_at_phase(dut, states, phase, *, se0_ns=None, skew=None,
-                            rxd_se0="hold", timing=None, clk_period_ps=None,
-                            idle_bit_times=4, settle_utmi_cycles=30):
+                            rxd_se0="hold", timing=None, clk_period_ps=None):
     """Drive one packet between idle intervals with its first transition at
-    oversampling phase `phase`, and return the receive monitor, the bus
-    reset monitor, the time of that first transition and the EOP timestamps
-    `_assert_rxactive_eop_window` takes (the SE0->J transition and the end
-    of EOP's J bit).
+    oversampling phase `phase`. Return the receive monitor, the bus reset
+    monitor and the EOP window (the SE0->J transition and the end of the
+    terminating J bit).
 
     The packet is preceded by an EOP on its own (SE0, SE0, J, as a receiver
     that joins the bus mid-packet sees), started at phase 0. Its SE0 -> J
@@ -1301,11 +1299,10 @@ async def _receive_at_phase(dut, states, phase, *, se0_ns=None, skew=None,
     mon.start()
     rst.start()
     try:
-        await tx.drive_idle(idle_bit_times)
+        await tx.drive_idle(4)
         await _align_to_phase(dut, 0, clk_period_ps)
         await tx.drive_states(EOP_STATES)
         await _align_to_phase(dut, phase, clk_period_ps)
-        t_start = get_sim_time(units="ns")
         if se0_ns is not None:
             await tx.drive_states(states[:-3])  # SYNC + stuffed body
             await tx.drive_state_for(LineState.SE0, se0_ns)
@@ -1321,12 +1318,12 @@ async def _receive_at_phase(dut, states, phase, *, se0_ns=None, skew=None,
             await tx.drive_states(states)
             t_se0_to_j = tx.cell_starts[-1]
             t_eop_end = get_sim_time(units="ns")
-        await tx.drive_idle(idle_bit_times)
-        await ClockCycles(dut.clk_utmi, settle_utmi_cycles)
+        await tx.drive_idle(4)
+        await ClockCycles(dut.clk_utmi, 30)
     finally:
         rst.stop()
         mon.stop()
-    return mon, rst, t_start, (t_se0_to_j, t_eop_end)
+    return mon, rst, (t_se0_to_j, t_eop_end)
 
 
 def _assert_received(failure, rst, mon, stamps, what,
@@ -1348,7 +1345,7 @@ async def _control_packet_at_every_phase(dut, scenario, timing=None,
     stream expected of it."""
     expected = scenarios.byte_stream_for_scenario(scenario)
     for phase in range(EOP_SWEEP_PHASES):
-        mon, _rst, _t, _stamps = await _receive_at_phase(
+        mon, _rst, _stamps = await _receive_at_phase(
             dut, scenario.states, phase, timing=timing,
             clk_period_ps=round(clk144_period_ns * 1000),
         )
@@ -1377,7 +1374,7 @@ async def _sweep_eop_width(dut, clk144_period_ns):
             for phase in range(EOP_SWEEP_PHASES):
                 for width in EOP_SWEEP_WIDTHS_NS:
                     what = f"SE0 of {width} ns, {label}, phase {phase}/12"
-                    mon, rst, _t, stamps = await _receive_at_phase(
+                    mon, rst, stamps = await _receive_at_phase(
                         dut, scenario.states, phase, se0_ns=width, timing=timing,
                         clk_period_ps=round(clk144_ns * 1000),
                     )
@@ -1426,7 +1423,7 @@ async def test_short_eop_is_received_with_the_pair_displaced(dut):
             for phase in range(EOP_SWEEP_PHASES):
                 what = (f"SE0 of {width:.0f} ns with the pair {EOP_PAIR_LAG_NS:.1f} ns behind "
                         f"rxd, rxd {rxd_se0} in SE0, {scenario.name}, phase {phase}/12")
-                mon, rst, _t, stamps = await _receive_at_phase(
+                mon, rst, stamps = await _receive_at_phase(
                     dut, scenario.states, phase, se0_ns=width, skew=_EOP_LAG_SKEW,
                     rxd_se0=rxd_se0,
                 )
@@ -1450,6 +1447,6 @@ async def test_se0_of_14_ns_at_a_transition_is_not_an_eop(dut):
         for phase in range(EOP_SWEEP_PHASES):
             what = (f"both lines low {TRANSITION_SE0_MAX_NS:.0f} ns at every transition, "
                     f"{scenario.name}, phase {phase}/12")
-            mon, rst, _t, stamps = await _receive_at_phase(dut, scenario.states, phase,
-                                                           skew=_TFST_SKEW)
+            mon, rst, stamps = await _receive_at_phase(dut, scenario.states, phase,
+                                                       skew=_TFST_SKEW)
             _assert_received(_packet_failure(mon, expected), rst, mon, stamps, what)

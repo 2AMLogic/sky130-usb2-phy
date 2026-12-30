@@ -63,7 +63,7 @@ async def test_se0_of_14_ns_at_a_transition_is_not_an_eop(dut):
         for phase in range(EOP_SWEEP_PHASES):
             what = (f"both lines low {TRANSITION_SE0_MAX_NS:.0f} ns at every transition, "
                     f"{scenario.name}, phase {phase}/12")
-            mon, rst, _t, stamps = await _receive_at_phase(
+            mon, rst, stamps = await _receive_at_phase(
                 dut, scenario.states, phase, skew=_TFST_SKEW,
                 clk_period_ps=round(CLK48_PERIOD_NS_NOMINAL * 1000),
             )

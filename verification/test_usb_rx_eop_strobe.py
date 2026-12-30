@@ -54,7 +54,7 @@ async def test_strobe_qualified_eop_misses_a_short_eop(dut):
         for phase in range(EOP_SWEEP_PHASES):
             for width in _UNDETECTED_WIDTHS_NS:
                 what = f"SE0 of {width} ns, {scenario.name}, phase {phase}/12"
-                mon, _rst, _t, _stamps = await _receive_at_phase(
+                mon, _rst, _stamps = await _receive_at_phase(
                     dut, scenario.states, phase, se0_ns=width
                 )
                 assert mon.saw_active, f"{what}: lost at SYNC, which the EOP's width cannot cause"
