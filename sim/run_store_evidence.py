@@ -59,7 +59,7 @@ def main(argv=None) -> int:
     summary.parent.mkdir(parents=True, exist_ok=True)
     summary.write_text("\n".join([
         f"# {args.bench} -- {rid} (stored evidence)", "", args.note or "Campaign outputs stored in the fleet artifact store.", "",
-        f"- **Manifest**: {es.manifest_rel(args.bench, rid)} (manifest sha256 `{msha}`)", ""]
+        f"- **Manifest**: {es.manifest_citation(args.bench, rid, msha)}", ""]
         + es.stored_table(rows) + [""]))
     print(f"stored {len(rows)} object(s); summary {summary}")
     return 0

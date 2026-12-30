@@ -311,7 +311,7 @@ def render_record(rid: str, m: dict, manifest_sha: str, parts: dict, stored: tup
         (f"- **Links**: {rel}/testbench/, {rel}/netlist-snapshots/{rid}.spice, {rel}/corners/{rid}/ "
          f"(evidence.json sha256 `{manifest_sha}`)") if stored is None else
         (f"- **Links**: {rel}/testbench/, {rel}/netlist-snapshots/{rid}.spice, "
-         f"{es.manifest_rel(m['experiment'], rid)} (manifest sha256 `{stored[0]}`)"),
+         f"{es.manifest_citation(m['experiment'], rid, stored[0])}"),
         f"- **Timestamp / author**: {m['started_utc']} / {m['author']}",
         f"- **Supersedes**: {parts.get('supersedes') or '(none)'}",
         "", "## Provenance", "",

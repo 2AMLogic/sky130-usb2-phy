@@ -582,7 +582,7 @@ def render_record(spec: dict, rid: str, m: dict, manifest_sha: str, supersedes: 
                                             if m["status"] == "PASS" else f"{len(m['problems'])} problem(s), listed under Failures; the failure is evidence, not a waived result") + scoped,
         (f"- **Links**: {rel}/testbench/, {rel}/campaigns/{rid}/ (evidence.json sha256 `{manifest_sha}`)")
         if stored is None else
-        (f"- **Links**: {rel}/testbench/, {es.manifest_rel(m['experiment'], rid)} (manifest sha256 `{stored[0]}`)"),
+        f"- **Links**: {rel}/testbench/, {es.manifest_citation(m['experiment'], rid, stored[0])}",
         f"- **Timestamp / author**: {m['started_utc']} / {m['author']}",
         f"- **Supersedes**: {supersedes or '(none)'}",
         "", "## Provenance", "",
