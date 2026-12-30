@@ -43,6 +43,10 @@ leg is expected to fail) a nonzero `klt pex` exit and a fail/error envelope stat
 retained and staged, and the equivalence verdict covers the schematic leg alone, so
 exit 0 keeps its meaning.
 
+A graded bench also stages its reports when KLT returns `not_checked` with extracted
+measurements, such as when the device model sets differ. The equivalence gate still
+requires `pass`, the extracted grades are marked diagnostic, and the runner exits 2.
+
 For a bench with `resistance_graph` (the differential driver) the `klt pex` call adds
 `--resistance-graph`, and the extracted leg simulates the graph-solved lumped R of
 every two-terminal net the graph solves in place of the legacy per-fragment series sum.
@@ -346,11 +350,35 @@ def run_bench(cfg: Bench, args: argparse.Namespace, repo: Path) -> int:
     (stage / "pex-stdout.json").write_text(r.stdout)
     (stage / "pex-stderr.txt").write_text(r.stderr)
     envelope_path = stage / "pex-envelope.json"
-    if not envelope_path.is_file() or (r.returncode and not cfg.check_nonzero_envelope):
+    try:
+        envelope = json.loads(envelope_path.read_text())
+        if not isinstance(envelope, dict):
+            raise ValueError("envelope must be a JSON object")
+    except (OSError, ValueError) as exc:
+        print(f"klt pex failed (exit {r.returncode}, {elapsed:.0f}s). Cannot read "
+              f"pex-envelope.json ({exc}). Stdout and stderr kept under {stage}.",
+              file=sys.stderr)
+        return 2
+
+    # KLT retains the passing delta-row count when model comparability qualifies
+    # a measured envelope as not_checked. An unmeasured envelope has no passing rows.
+    diagnostic_only = (
+        r.returncode != 0
+        and not cfg.check_nonzero_envelope
+        and cfg.grade_extracted is not None
+        and envelope.get("status") == "not_checked"
+        and envelope.get("passed", 0) > 0
+    )
+    if r.returncode and not (cfg.check_nonzero_envelope or diagnostic_only):
         print(f"klt pex failed (exit {r.returncode}, {elapsed:.0f}s); envelope and stderr "
               f"kept under {stage} (a failed attempt is committed evidence per AC 6)", file=sys.stderr)
         return 2
-    if r.returncode:
+    if diagnostic_only:
+        print(f"klt pex exited {r.returncode} with status not_checked. "
+              "Staging diagnostic grades and returning exit 2.", file=sys.stderr)
+        for warning in envelope.get("warnings") or []:
+            print(warning, file=sys.stderr)
+    elif r.returncode:
         print(f"klt pex exited {r.returncode}; checking and staging the returned envelope",
               file=sys.stderr)
     staged_bytes = {}
@@ -366,7 +394,6 @@ def run_bench(cfg: Bench, args: argparse.Namespace, repo: Path) -> int:
     except (OSError, ValueError) as exc:
         print(f"cannot use PEX result: {exc}", file=sys.stderr)
         return 2
-    envelope = json.loads(envelope_path.read_text())
 
     ok, rows = pex_equivalence.check_equivalence(envelope, tb,
                                                  json.loads(cfg.reference_report.read_text()),
@@ -376,6 +403,8 @@ def run_bench(cfg: Bench, args: argparse.Namespace, repo: Path) -> int:
          "equivalent": ok, "rows": rows}, indent=1) + "\n")
     grading = None if cfg.grade_extracted is None else cfg.grade_extracted(cfg, envelope, tb)
     if grading is not None:
+        if diagnostic_only:
+            grading["diagnostic_only"] = True
         (stage / "grading.json").write_text(json.dumps(grading, indent=1) + "\n")
     included_bytes = [
         (os.path.relpath(path, deck.parent), staged_bytes[path]) for path in includes
@@ -404,4 +433,6 @@ def run_bench(cfg: Bench, args: argparse.Namespace, repo: Path) -> int:
               f"schematic={r_['schematic']}", file=sys.stderr)
     print(f"evidence staged under {stage}; netlist frozen to netlist-snapshots/{rid}.spice; "
           f"store with: python3 sim/run_store_evidence.py {cfg.bench} {stage}")
+    if diagnostic_only:
+        return 2
     return 0 if ok else 3

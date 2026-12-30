@@ -523,10 +523,20 @@ of the delta rows for grading, and the equivalence gate there stays the authorit
 on which rows are valid and on the exit code. The driver benches
 write `equivalence.json` only.
 
+When KLT returns `not_checked` with extracted measurements, the graded benches
+stage `equivalence.json` and `grading.json` and show KLT's warnings. The status
+check in `equivalence.json` fails, the extracted grades carry `diagnostic_only`,
+and the runner exits 2. This covers model-set differences even when every
+schematic value matches the reference.
+
 The three receiver benches also carry `testbench/tb-full.json`: the same
 request at every corner of the leaf's committed schematic reference (45 points
 for the differential receiver, 225 resistor-set points for each single-ended
-receiver), with a short per-unit timeout to target one batch job per leg.
+receiver). `options.timeout_s` allows 900 seconds per simulation, matching the
+default requests. `batch.job_timeout_s` sets a 3,600-second wall-clock limit per
+job. With a fleet ceiling of 3,600 seconds, KLT 0.10.12 plans one job per leg.
+That release caps each launch attempt at 900 seconds. `--wait-for-capacity`
+controls the retry budget for capacity refusals.
 Use `--full` to select this request for equivalence and extracted grading.
 Add `--dry-run` to pre-flight the request before submission.
 

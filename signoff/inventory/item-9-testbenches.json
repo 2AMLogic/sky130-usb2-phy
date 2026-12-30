@@ -343,7 +343,7 @@
       "members": [
         {
           "path": "sim/diff-receiver-pex/testbench/tb-full.json",
-          "sha256": "sha256:fd5d5044a621b6d3e9c01bb8e573157a0f7c537d7960ec54acee5004cd9939e2",
+          "sha256": "sha256:a414e85c07579ce14e2aa3e29434c0ef37b90fda41838220179f0d4ef0ad100c",
           "role": "klt sim request (45 corners) driving both klt pex legs with the same deck and DUT shim as diff-receiver-pex"
         }
       ]
@@ -415,7 +415,7 @@
       "members": [
         {
           "path": "sim/se-receiver-dp-pex/testbench/tb-full.json",
-          "sha256": "sha256:ae70a3e3fc58b8e1c533efaa9d687d5701c0abb964fc872a272a331c4a7e461e",
+          "sha256": "sha256:b4a2522c980fbd2bdc2f7c2eb48126283ac11345a015b62156bb7c81390c88ee",
           "role": "klt sim request (225 corners) driving both klt pex legs with the same deck and DUT shim as se-receiver-dp-pex"
         }
       ]
@@ -453,7 +453,7 @@
       "members": [
         {
           "path": "sim/se-receiver-dm-pex/testbench/tb-full.json",
-          "sha256": "sha256:8b227078be1bb16597023938944609063216c07563adf64477142d2aba586f5f",
+          "sha256": "sha256:937dcdb91f695a6f35a66062f8be5229673ce7cdda656b047a09e39bc02c27f5",
           "role": "klt sim request (225 corners) driving both klt pex legs with the same deck and DUT shim as se-receiver-dm-pex"
         }
       ]

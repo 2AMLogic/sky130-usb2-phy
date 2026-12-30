@@ -446,10 +446,10 @@
     }
   ],
   "options": {
-    "timeout_s": 60,
+    "timeout_s": 900,
     "keep_artifacts": true
   },
   "batch": {
-    "launch_timeout_s": 2400
+    "job_timeout_s": 3600
   }
 }

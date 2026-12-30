@@ -1008,6 +1008,8 @@ def test_full_receiver_request_covers_the_reference(tmp_path, monkeypatch, bench
     pairs = pex_equivalence.expected_pairs(tb)
     assert set(pairs) == {(cid, name) for cid in reference_ids for name in measurements_of(cfg)}
     assert len(tb["corners"]["units"]) == len(reference_ids)
+    assert tb["options"]["timeout_s"] == 900
+    assert tb["batch"] == {"job_timeout_s": 3600}
     calls = fake_klt(monkeypatch, envelope_from_reference(cfg, corners=reference_ids))
     freeze_clock(monkeypatch)
     scratch = scratch_repo(tmp_path, cfg)
@@ -1051,6 +1053,54 @@ def test_full_differential_output_failure_despite_equivalence(tmp_path, monkeypa
     failed, = [r for r in checks if r["verdict"] == "FAIL"]
     assert (failed["corner_id"], failed["check"], failed["value"]) == (TT, name, 0.0)
     assert failed["bound"]["min"] == pytest.approx(2.97)
+
+
+def test_model_mismatch_retains_nominal_measurements_for_diagnostic_grading(
+        tmp_path, monkeypatch, capsys):
+    cfg = cfg_of("diff-receiver-pex")
+    scratch = scratch_repo(tmp_path, cfg)
+    request = cfg.tb(scratch, full=True)
+    tb = json.loads(request.read_text())
+    tb["corners"]["units"] = [unit for unit in tb["corners"]["units"]
+                              if pex_equivalence.unit_corner_id(unit) == TT]
+    request.write_text(json.dumps(tb))
+
+    warning = "model comparability is not established: `model_mismatch` (kind: model_set)"
+    env = envelope_from_reference(cfg, corners=[TT])
+    env.update(status="not_checked", warnings=[warning], model_mismatch={
+        "kind": "model_set",
+        "reference_only": ["sky130_fd_pr__res_xhigh_po_1p41"],
+        "extracted_only": ["sky130_fd_pr__res_xhigh_po"],
+    })
+    fake_klt(monkeypatch, env, returncode=4)
+    freeze_clock(monkeypatch)
+    stage = tmp_path / "work" / RID
+    assert invoke(cfg, ["--full", "--stage-dir", str(stage.parent)], repo=scratch) == 2
+    assert warning in capsys.readouterr().err
+    assert json.loads((stage / "pex-envelope.json").read_text()) == env
+    equiv = json.loads((stage / "equivalence.json").read_text())
+    assert not equiv["equivalent"]
+    assert equiv["rows"][0]["verdict"] == "envelope status 'not_checked' != 'pass'"
+    assert len(equiv["rows"]) == 19
+    assert all(row["verdict"] == "ok" for row in equiv["rows"][1:])
+    grading = json.loads((stage / "grading.json").read_text())
+    assert grading["diagnostic_only"] and grading["all_pass"]
+    assert list(grading["corners"]) == [TT]
+    assert len(grading["corners"][TT]["checks"]) == 18
+    assert (cfg.bench_dir(scratch) / "netlist-snapshots" / f"{RID}.spice").is_file()
+
+
+def test_unmeasured_envelope_exits_without_grades(tmp_path, monkeypatch):
+    cfg = cfg_of("diff-receiver-pex")
+    env = {"status": "not_checked", "passed": 0, "delta": []}
+    fake_klt(monkeypatch, env, returncode=4)
+    freeze_clock(monkeypatch)
+    scratch = scratch_repo(tmp_path, cfg)
+    stage = tmp_path / "work" / RID
+    assert invoke(cfg, ["--stage-dir", str(stage.parent)], repo=scratch) == 2
+    assert json.loads((stage / "pex-envelope.json").read_text()) == env
+    assert not (stage / "grading.json").exists()
+    assert not (cfg.bench_dir(scratch) / "netlist-snapshots").exists()
 
 
 @pytest.mark.parametrize("bench", list(FACTS))
