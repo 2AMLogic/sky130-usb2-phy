@@ -3883,6 +3883,28 @@ def test_an_item7_report_that_disagrees_with_its_own_record_fails(tree, capsys, 
     assert expected in capsys.readouterr().err
 
 
+def test_item7_cited_suite_comparison_failures(tree, capsys):
+    check, root = tree
+    rel = _item7_envelope_rel(check, root)
+    envelope = json.loads((root / rel).read_text())
+    envelope["tests"].append(envelope["tests"][0])
+    _write_item7_envelope(root, rel, envelope, check)
+    capsys.readouterr()
+    assert not check.check_item7_digital(manifest_for(check))
+    assert "the cited run is not exactly the full suite minus" in capsys.readouterr().err
+
+    record = root / check.ITEM7_RECORDS / f"{Path(rel).parent.name}.md"
+    meta = check._record_meta(record)
+    excluded = meta["stages"]["functional_verification"]["testcase_selection"]["excluded"]
+    invalid, dropped = excluded[0], excluded.pop(1)
+    invalid["reads"] = ["no_such_register_144"]
+    _write_record(record, meta)
+    assert not check.check_item7_digital(manifest_for(check))
+    err = capsys.readouterr().err
+    assert f"excluded test {invalid['name']} is not a measured white-box name failure" in err
+    assert f"tests ['{dropped['name']}'] fail on the full suite but are not excluded" in err
+
+
 def test_an_edited_item7_envelope_the_record_does_not_list_fails(tree, capsys):
     check, root = tree
     rel = _item7_envelope_rel(check, root)

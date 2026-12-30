@@ -7897,3 +7897,31 @@ def test_a_record_naming_a_def_its_envelope_did_not_hash_fails(phys_sandbox: Pat
                for m in messages), messages
     assert any("timing.timed_def must name layout/usb_utmi_top.def of the ss_n40C_1v60 build" in m
                for m in messages), messages
+
+
+def test_postlayout_cited_suite_comparison_findings(postlayout_sandbox: Path, monkeypatch: pytest.MonkeyPatch):
+    """An invalid exclusion, a failure left in the suite and a repeated cited test are each found."""
+    records = postlayout_sandbox / "utmi-top" / "records"
+    path = records / max(postlayout_citations(records))
+    meta = read_meta(path)
+    excluded = meta["stages"]["functional_verification"]["testcase_selection"]["excluded"]
+    invalid, dropped = excluded[0], excluded.pop(1)
+    invalid["reads"] = ["no_such_register_144"]
+    load_report = check_records.load_report
+
+    def with_a_repeated_cited_test(cited, name, reads):
+        envelope = load_report(cited, name, reads)
+        if name == check_records.POSTLAYOUT_ENVELOPES[3]:
+            envelope = {**envelope, "tests": [*envelope["tests"], envelope["tests"][0]]}
+        return envelope
+
+    monkeypatch.setattr(check_records, "load_report", with_a_repeated_cited_test)
+    code, findings = edit_and_lint(postlayout_sandbox, path, meta)
+    assert code == 1
+    messages = "\n".join(findings_msg(findings, "postlayout"))
+    assert (
+        f"excluded test {invalid['name']} did not fail on the full-suite run with "
+        "AttributeError on one of ['no_such_register_144'] "
+    ) in messages
+    assert f"test(s) ['{dropped['name']}'] failed on the full-suite run but are not excluded" in messages
+    assert "the cited run's tests are not exactly the full suite minus the excluded tests" in messages
