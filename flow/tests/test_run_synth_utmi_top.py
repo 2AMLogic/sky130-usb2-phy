@@ -665,3 +665,55 @@ def test_main_hands_fv_run_the_command_prefix_and_the_resolved_requests(publicat
     assert calls[0][2] is calls[1][2] and calls[0][2]["PDK"] == "sky130A"
     (archived,) = publication.records.parent.glob("artifacts/*/request-gatelevel-fv.json")
     assert run_flow.load_json(archived) == gatelevel
+
+
+def structural_verdict(comb_loops: int, multi_driven: int, has_critical: bool) -> dict:
+    return {"comb_loops": comb_loops, "multi_driven": multi_driven, "has_critical": has_critical}
+
+
+@pytest.mark.parametrize(
+    "structural, category, text, lead",
+    [
+        (structural_verdict(0, 0, False), None, None, "No critical structural finding"),
+        (
+            structural_verdict(1, 0, True),
+            "logic_loop",
+            "found logic loop in module usb_tx_framer:",
+            "Critical structural finding",
+        ),
+        (
+            structural_verdict(0, 1, True),
+            "multi_driven",
+            "multiple conflicting drivers for usb_utmi_top.line_state",
+            "Critical structural finding",
+        ),
+        (None, None, None, "No structural verdict"),
+    ],
+    ids=["clean", "tx-framer-loop", "critical-without-loops", "no-structural-data"],
+)
+def test_the_finding_describes_the_current_envelope(publication, monkeypatch, structural, category, text, lead):
+    """The disclosure comes from this run's verdict; warnings stay in the archived report."""
+    install_fake_synthesize(monkeypatch, [])
+    synthesize = run_flow.run_klt
+    warnings = {"representatives": [{"category": category, "count": 1, "text": text}] if text else []}
+
+    def with_verdict(*args, **kwargs):
+        envelope = {**synthesize(*args, **kwargs), "warnings": warnings}
+        return envelope if structural is None else {**envelope, "structural": structural}
+
+    monkeypatch.setattr(run_flow, "run_klt", with_verdict)
+    assert rs.main([]) == 0
+
+    meta, findings = written_record(publication)
+    assert findings.items == []
+    synth = meta["stages"]["synthesize"]
+    finding = synth["comb_loop_finding"]
+    assert finding.startswith(lead)
+    assert "synthesize-report.json" in finding
+    assert "usb_rx_cdc" not in finding
+    if structural is not None:
+        assert json.dumps(structural) in finding
+    assert synth["structural"] == structural
+    assert synth["warnings"] == warnings
+    (archived,) = publication.records.parent.glob("artifacts/*/synthesize-report.json")
+    assert json.loads(archived.read_text())["warnings"] == warnings
