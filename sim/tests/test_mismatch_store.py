@@ -546,6 +546,66 @@ def test_stored_byte_exact_mode_still_rejects_a_clause_stale_against_the_live_sp
                for p in problems), problems
 
 
+def two_stored_records(tmp_path):
+    """An experiment with two stored records citing one manifest each, frozen against the live spec.
+
+    Each declares a corner definition the spec does not, so the byte-exact comparison shows in the
+    findings and a record compared in degraded mode shows none.
+    """
+    exp = make_exp(tmp_path)
+    frozen = (exp / "testbench/mc.json").read_bytes()
+    rids = [RID, "20261114-130000-abc1234"]
+    (exp / "records").mkdir()
+    for rid in rids:
+        name = f"x-mismatch-{rid}.manifest.json"
+        msha, data = write_manifest(tmp_path, name, [entry(f"x-mismatch/{rid}/mc.json", frozen),
+                                                     *campaign_entries(rid, ["tt"])])
+        fields = dict.fromkeys(ml.REQUIRED_FIELDS, "x")
+        fields.update(sfields(rid, "tt: ff_mm / 27 C / 3.3 V", sha=msha, manifest=name))
+        fields.update({"Record ID": rid, "Status": "PASS", "Supersedes": "none"})
+        (exp / "records" / f"{rid}.md").write_text(
+            "\n".join([f"- **{k}**: {v}" for k, v in fields.items()]
+                      + ["", "## Stored evidence", *es.stored_table(data["entries"]), ""]))
+    return exp, rids, frozen
+
+
+def test_records_of_one_experiment_share_one_capture_of_the_live_spec(tmp_path, monkeypatch):
+    exp, rids, frozen = two_stored_records(tmp_path)
+    spec_path = exp / "testbench/mc.json"
+    differs = [f"{r}: covered corner 'tt' differs from the corner the live mc.json declares" for r in rids]
+    opened = track_opens(monkeypatch, {spec_path}, replacement=frozen + b"\n")
+    assert ml.lint_experiment(exp) == differs
+    assert opened == [spec_path]
+    # a new lint captures anew: it sees the replacement, which selects degraded mode
+    assert ml.lint_experiment(exp) == []
+    assert opened == [spec_path, spec_path]
+
+
+@pytest.mark.parametrize("contents", [None, b"{"], ids=["missing", "invalid-json"])
+def test_an_unreadable_live_spec_is_reported_under_each_record(tmp_path, monkeypatch, contents):
+    exp, rids, _ = two_stored_records(tmp_path)
+    spec_path = exp / "testbench/mc.json"
+    if contents is None:
+        spec_path.unlink()
+    else:
+        spec_path.write_bytes(contents)
+    opened = track_opens(monkeypatch, {spec_path})
+    problems = ml.lint_experiment(exp)
+    for rid in rids:
+        assert any(p.startswith(f"{rid}: unreadable JSON mc.json (") for p in problems), problems
+        assert any(p.startswith(f"{rid}: live testbench/mc.json is missing") for p in problems), problems
+    assert opened == [spec_path]
+
+
+def test_an_unresolved_manifest_never_opens_the_live_spec(tmp_path, monkeypatch):
+    exp, rids, _ = two_stored_records(tmp_path)
+    for rid in rids:
+        (tmp_path / f"manifests/artifacts/x-mismatch-{rid}.manifest.json").unlink()
+    opened = track_opens(monkeypatch, {exp / "testbench/mc.json"})
+    assert len(ml.lint_experiment(exp)) == len(rids)
+    assert opened == []
+
+
 @pytest.fixture
 def tree4(tmp_path, monkeypatch):
     sim = tmp_path / "sim"

@@ -157,6 +157,20 @@ def check_stored_table(text: str, ident: str, data: dict) -> list[str]:
     return problems
 
 
+def check_cited_evidence(cite: tuple[str, str], text: str, ident: str, repo: Path,
+                         read_manifest: ManifestReader | None = None) -> tuple[dict | None, list[str]]:
+    """`(manifest, problems)` for stored evidence: the cited manifest (`load_cited_manifest`), then
+    the "Stored evidence" table in `text` against it.
+
+    The caller selects `cite` (a record reads its Links alone). The table is compared whenever
+    there is a manifest, including one with a wrong digest or invalid entries. The manifest is
+    returned so a further check judges the same entries as the table."""
+    data, problems = load_cited_manifest(cite, ident, repo, read_manifest)
+    if data is not None:
+        problems += check_stored_table(text, ident, data)
+    return data, problems
+
+
 def check_stored_summary(text: str, ident: str, repo: Path,
                          read_manifest: ManifestReader | None = None) -> list[str]:
     """A record/summary whose bytes live in the artifact store: it must cite a manifest in the repo
@@ -164,10 +178,7 @@ def check_stored_summary(text: str, ident: str, repo: Path,
     cite = manifest_cite(text)
     if cite is None:
         return [f"{ident}: no manifest citation (manifests/artifacts/<name>.manifest.json (manifest sha256 `...`))"]
-    data, problems = load_cited_manifest(cite, ident, repo, read_manifest)
-    if data is None:
-        return problems
-    return problems + check_stored_table(text, ident, data)
+    return check_cited_evidence(cite, text, ident, repo, read_manifest)[1]
 
 
 def check_evidence_dir(cdir: Path, rid: str, record_sha_of_manifest: str | None,
@@ -312,10 +323,7 @@ def lint_experiment(exp_dir: Path, read_pins: Callable[[], dict] | None = None,
         cite = manifest_cite(fields.get("Links", ""))
         if cite is not None:
             # Other fields can cite related runs. Links identifies this record's stored evidence.
-            data, errs = load_cited_manifest(cite, rid, exp_dir.parent.parent, read_manifest)
-            problems += errs
-            if data is not None:
-                problems += check_stored_table(text, rid, data)
+            problems += check_cited_evidence(cite, text, rid, exp_dir.parent.parent, read_manifest)[1]
             if cdir.exists():
                 problems.append(f"{rid}: corners/{rid}/ is committed but the record cites stored evidence")
             continue

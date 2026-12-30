@@ -3972,7 +3972,7 @@ def test_an_item7_envelope_that_cannot_be_read_fails_on_its_diagnostic(tree, dam
 
 
 @pytest.mark.parametrize("edit", ["newer_record", "no_record", "other_file", "older_sibling_edited"])
-def test_item7_digital_must_cite_the_latest_records_own_cited_run(tree, capsys, edit):
+def test_item7_digital_must_cite_the_latest_records_own_cited_run(tree, capsys, monkeypatch, edit):
     check, root = tree
     manifest = manifest_for(check)
     rel = _item7_envelope_rel(check, root)
@@ -3989,8 +3989,11 @@ def test_item7_digital_must_cite_the_latest_records_own_cited_run(tree, capsys, 
     elif edit == "no_record":
         for record in records:
             record.unlink()
+        remaining = set((root / check.ITEM7_RECORDS).glob(f"*-{check.ITEM7_NOMINAL_CORNER}.md"))
+        opened = _track_opens(monkeypatch, remaining)
         assert not check.check_item7_digital(manifest)
         assert f"no {check.ITEM7_RECORD_KIND} record" in capsys.readouterr().err
+        assert sorted(opened) == sorted(remaining)
     elif edit == "other_file":
         manifest["evidence"][check.ITEM7_DIGITAL_KEY]["file"] = rel.replace(
             check.ITEM7_ENVELOPE, check.ITEM7_FULL_SUITE_ENVELOPE
@@ -4043,23 +4046,23 @@ def _mint_record(check, root: Path, stem: str, meta: dict, corner: str | None = 
     return name
 
 
-def test_one_gate_run_reads_each_nominal_record_once(tree, monkeypatch):
-    """Item 2, the native digital citations and item 7 bind to producing runs
-    out of one scan: a passing run_rehash_checks opens every nominal-corner
-    record exactly once, not once per consumer, and never opens a record of
-    another corner (issue #1096)."""
+def test_one_gate_run_stops_reading_records_after_finding_all_three_kinds(tree, monkeypatch):
+    """Item 2, the native digital citations and item 7 share a single scan."""
     check, root = tree
-    records = _nominal_records(check, root)
+    directory = root / check.ITEM2_RECORDS
     selected = check._latest_digital_records(root)
-    assert {check.ITEM2_RECORD_KIND, check.ITEM7_RECORD_KIND} <= set(selected)
-    third = "ff_n40C_1v95"
-    name = _mint_record(
-        check, root, "29990101-000000-0000000", selected[check.ITEM2_RECORD_KIND][1], corner=third
+    assert set(selected) == {check.ITEM2_RECORD_KIND, "synthesis-only", check.ITEM7_RECORD_KIND}
+    physical = selected[check.ITEM2_RECORD_KIND][1]
+    older = _mint_record(check, root, "19000101-000000-0000000", physical)
+    third_corner = _mint_record(
+        check, root, "29990101-000000-0000000", physical, corner="ff_n40C_1v95"
     )
-    ineligible = root / check.ITEM2_RECORDS / f"{name}.md"
-    opened = _track_opens(monkeypatch, records | {ineligible})
+    opened = _track_opens(monkeypatch, set(directory.glob("*.md")))
     assert check.run_rehash_checks(manifest_for(check))
-    assert sorted(opened) == sorted(records)
+    assert (directory / f"{older}.md") not in opened
+    assert (directory / f"{third_corner}.md") not in opened
+    assert len(opened) == len(set(opened))
+    assert {stem for stem, _ in selected.values()} <= {path.stem for path in opened}
     assert check._latest_digital_records(root) == selected
 
 
@@ -4182,6 +4185,9 @@ def test_the_scan_reads_the_physical_record_from_the_layout_of_record_corner(tre
     )
     later = nominal_physical.with_name(f"29990101-000000-0000000-{check.ITEM7_NOMINAL_CORNER}.md")
     later.write_text(nominal_physical.read_text())
+    # The required corner must agree in both the filename and the metadata.
+    _mint_record(check, root, "29990102-000000-0000000", physical, corner=check.ITEM7_NOMINAL_CORNER)
+    _mint_record(check, root, "29990103-000000-0000000", check._record_meta(nominal_physical))
     assert check._latest_digital_records(root)[check.ITEM2_RECORD_KIND][0] == (
         records[check.ITEM2_RECORD_KIND][0]
     )

@@ -311,9 +311,7 @@ def test_skew_times_and_overlap_intervals_carry_no_limits():
 
 
 def test_skew_request_carries_the_offset_limits_in_raw_units():
-    from harness import results as rs
-    request = rs.build_request(SKEW, mx.load(), backend="batch")
-    mapping = sl.apply(request, "receiver-edge-skew", SKEW)
+    request, mapping = limited_request(SKEW, "receiver-edge-skew")
     by_name = {m["name"]: m for m in request["measurements"]}
     assert {n for n, m in by_name.items() if m.get("limits")} == SKEW_OFFSETS
     assert by_name["off_dp_e20_c2p0_kj_ns"]["limits"] == {"min": -20.833e-09, "max": 20.833e-09}
@@ -362,9 +360,7 @@ def test_pullup_roles_carry_one_sided_bounds_only():
 
 
 def test_pullup_request_carries_the_expr_measurements_with_limits():
-    from harness import results as rs
-    request = rs.build_request(PULLUP, mx.load(), backend="batch")
-    mapping = sl.apply(request, "dplus-pullup-tolerance", PULLUP)
+    request, _ = limited_request(PULLUP, "dplus-pullup-tolerance")
     by_name = {m["name"]: m for m in request["measurements"]}
     assert by_name["r_c00_ohm"]["expr"].startswith("vecmin(")
     assert by_name["r_c00_ohm"]["limits"] == {"min": 1425.0}
@@ -375,10 +371,8 @@ def test_pullup_request_carries_the_expr_measurements_with_limits():
 
 
 def test_se_rx_request_carries_the_threshold_limits():
-    from harness import results as rs
     for bench, tb in (("se-receiver-dp-thresholds", SE_RX_DP), ("se-receiver-dm-thresholds", SE_RX_DM)):
-        request = rs.build_request(tb, mx.load(), backend="batch")
-        mapping = sl.apply(request, bench, tb)
+        request, _ = limited_request(tb, bench)
         by_name = {m["name"]: m for m in request["measurements"]}
         assert by_name["vth_v"]["limits"] == {"min": 0.8, "max": 2.0}
         assert by_name["vth_v"]["unit"] == "V"

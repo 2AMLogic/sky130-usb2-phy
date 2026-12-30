@@ -232,8 +232,12 @@ def test_cli_debug_subset_grades_approved_points_in_matrix_order(sandbox, monkey
         return {"corners": []}, "", 0
 
     monkeypatch.setattr(runner, "invoke_klt", empty_report)
+    git_calls = track_calls(monkeypatch, runner, "_git")
+    version_calls = track_calls(monkeypatch, runner, "tool_version")
     assert run_corners.main(["smoke-inverter", "--backend", "local", "--no-write",
                              "--corner", "ss", "off-matrix", "tt", "ss", "--supply", "3.3"]) == 1
+    assert git_calls == [("rev-parse", "--short=7", "HEAD")]
+    assert version_calls == []
     missing = [line.strip() for line in capsys.readouterr().out.splitlines() if "missing from report" in line]
     assert missing == [f"- {mx.corner_id(process, temp, 3.3)}: missing from report"
                        for process in ("tt", "ss") for temp in MATRIX.temperature_c]

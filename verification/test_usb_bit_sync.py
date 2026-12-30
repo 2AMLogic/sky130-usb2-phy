@@ -31,6 +31,8 @@ import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import ClockCycles, FallingEdge, ReadOnly, RisingEdge, Timer
 
+from monitors import Monitor
+
 CLK_PERIOD_PS = 20833  # 48 MHz reference; integer, so every edge lands on an exact time
 CLK_HALF_PS = CLK_PERIOD_PS // 2
 DELTA_PS = 1000  # a transition sits this far from the reference edge it straddles
@@ -72,29 +74,20 @@ class Strobe:
         return f"Strobe(cycle={self.cycle}, dp/dm={self.dp_dm}, live=({self.live_dp},{self.live_dm}))"
 
 
-class Sampler:
+class Sampler(Monitor):
     """Records the outputs once per rising edge and the driven line once per
     falling edge. After rising edge R_k, `cycle` is k + 1, `live[k]` is
     dp_sync/dm_sync during R_k..R_{k+1} and `line_at_falling[k]` is the driven
     level at F_k."""
 
     def __init__(self, dut):
-        self.dut = dut
+        super().__init__(dut)
         self.cycle = 0
         self.strobes = []
         self.live = {}
         self.edge = {}
         self.line_at_falling = {}
         self.rxd_at_falling = {}
-        self._task = None
-
-    def start(self):
-        self._task = cocotb.start_soon(self._run())
-
-    def stop(self):
-        if self._task is not None:
-            self._task.cancel()
-            self._task = None
 
     async def _run(self):
         dut = self.dut
