@@ -18,6 +18,8 @@ SIM_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = SIM_DIR.parent
 CORNERS_JSON = SIM_DIR / "corners.json"
 PDK_PINS_JSON = SIM_DIR / "pdk-pins.json"
+PDK_NAME = "sky130A"
+NGSPICE_LIB = "libs.tech/ngspice/sky130.lib.spice"
 SCHEMA = "sky130-usb2-phy.sim.corners/1"
 SCHEMA_V2 = "sky130-usb2-phy.sim.corners/2"
 
@@ -146,8 +148,8 @@ def from_dict(data: dict) -> Matrix:
         raise MatrixError("corners.json axes contain duplicate values")
     if len(pts) != matrix.expected_points:
         raise MatrixError(f"corners.json expands to {len(pts)} points, expected {matrix.expected_points}")
-    if matrix.pdk.get("name") != "sky130A" or matrix.pdk.get("lib") != "libs.tech/ngspice/sky130.lib.spice":
-        raise MatrixError("corners.json must name the sky130A libs.tech/ngspice/sky130.lib.spice model library")
+    if matrix.pdk.get("name") != PDK_NAME or matrix.pdk.get("lib") != NGSPICE_LIB:
+        raise MatrixError(f"corners.json must name the {PDK_NAME} {NGSPICE_LIB} model library")
     # Exact coverage: the declared axes must be the approved ones (no omitted section, no extra).
     if (set(matrix.process) != approved["process"]
             or sorted(matrix.temperature_c) != list(approved["temperature_c"])

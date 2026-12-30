@@ -22,7 +22,7 @@ from test_mismatch import PINS, synth_spec, ymeas
 
 REPO = Path(__file__).resolve().parents[2]
 REAL_PREFLIGHT = es.preflight
-ENV = {"open_pdks_commit": PINS["open_pdks_commit"], "lib_sha256": PINS["lib_sha256"], "lib": mm.LIB,
+ENV = {"open_pdks_commit": PINS["open_pdks_commit"], "lib_sha256": PINS["lib_sha256"], "lib": mx.NGSPICE_LIB,
        "path": "/pdk/sky130A"}
 
 
