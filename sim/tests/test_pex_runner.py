@@ -137,9 +137,10 @@ def mismatch_first_tt_row(env):
 def fake_klt(monkeypatch, envelope, returncode=0, on_submit=None, refusal=None):
     """Replace every subprocess the shared runner launches: `klt pex` writes the
     fixture envelope to the request's --envelope-out (or answers a dry-run); git
-    answers a fixed short sha. With `refusal`, a non-dry-run call instead exits
-    `returncode` with that stderr, no stdout and no output files. Returns the
-    recorded klt command lines."""
+    answers a fixed short sha. With `refusal`, only the submission is refused: a
+    dry-run is accepted with exit 0, while a non-dry-run call exits `returncode`
+    with that stderr, no stdout and no output files. Returns the recorded klt
+    command lines."""
     calls = []
 
     def run(cmd, *a, **k):
@@ -157,7 +158,8 @@ def fake_klt(monkeypatch, envelope, returncode=0, on_submit=None, refusal=None):
             out = Path(cmd[cmd.index("--envelope-out") + 1])
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_text(json.dumps(envelope))
-        return types.SimpleNamespace(returncode=returncode, stdout=stdout, stderr="")
+        return types.SimpleNamespace(returncode=0 if refusal is not None else returncode,
+                                     stdout=stdout, stderr="")
 
     monkeypatch.setattr(pex_runner.subprocess, "run", run)
     return calls
@@ -1154,6 +1156,7 @@ def test_klt_pex_failure_keeps_its_evidence_and_exits_2(tmp_path, monkeypatch, b
     fake_klt(monkeypatch, None, returncode=1, refusal="boom")
     freeze_clock(monkeypatch)
     scratch = scratch_repo(tmp_path, cfg)
+    assert invoke(cfg, ["--dry-run", "--stage-dir", str(tmp_path / "work")], repo=scratch) == 0
     rc = invoke(cfg, ["--stage-dir", str(tmp_path / "work")], repo=scratch)
     stage = tmp_path / "work" / (RID + cfg.suffix)
     assert rc == 2
