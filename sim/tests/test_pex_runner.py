@@ -915,6 +915,25 @@ def test_pullup_extracted_and_schematic_checks_agree(name, replace, passes):
     json.dumps(grading, allow_nan=False)  # grading.json is strictly JSON
 
 
+def test_pullup_trim_bound_and_resistances_follow_reference_settings(monkeypatch):
+    cfg = cfg_of("dplus-pullup-pex")
+    bench_tb = cfg.load_reference_tb()
+    bench_tb["trim"].update(codes=8, load_ohm=14250)
+    monkeypatch.setattr(pex_runner.Bench, "load_reference_tb", lambda self: bench_tb)
+
+    env = envelope_from_reference(cfg)
+    tb = json.loads(cfg.tb().read_text())
+    grading = cfg.grade_extracted(cfg, env, tb)
+    for cid, vpu, raw in pex_equivalence.extracted_corners(env, tb):
+        corner = grading["corners"][cid]
+        assert corner["checks"][-1]["bound"] == "trim.analyse over the 8 code voltages at the 14.25 kohm load"
+        expected = {}
+        for code in range(8):
+            vdp = raw[f"vdp_c{code:02d}_v"]
+            expected[f"c{code:02d}"] = 14250 * (vpu - vdp) / vdp
+        assert corner["r_eff_ohm"] == pytest.approx(expected)
+
+
 def test_pullup_trim_grading_pass_or_fail_never_changes_the_exit_code(
         tmp_path, monkeypatch, capsys):
     """The pull-up's own evaluator on the extracted leg, three ways, none of which
@@ -949,6 +968,7 @@ def test_pullup_trim_grading_pass_or_fail_never_changes_the_exit_code(
     for cid, n_in, code, r_ohm in ((TT, 3, 8, 1480.33), (binding, 2, 14, 1467.41)):
         corner = grading["corners"][cid]
         assert corner["trim_problems"] == [] and len(corner["r_eff_ohm"]) == 16
+        assert trim_check(grading, cid)["bound"] == "trim.analyse over the 16 code voltages at the 15 kohm load"
         assert trim_check(grading, cid)["verdict"] == "pass"
         assert trim_check(grading, cid)["value"]["n_in_window"] == n_in
         assert trim_check(grading, cid)["value"]["best"]["code"] == code
