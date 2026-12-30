@@ -48,12 +48,10 @@ from check_records import (  # noqa: E402  (path set above on purpose)
     pass_problem,
     sha256_file,
 )
-from record_projections import parse_record_meta  # noqa: E402
+from record_projections import RECORD_SCHEMA as RECORD_SCHEMA, parse_record_meta  # noqa: E402
 
 sys.path.insert(0, str(REPO_ROOT / "sim" / "harness"))
 import pdk_pin  # noqa: E402  (path set above on purpose; the shared pinned-PDK search, #304)
-
-RECORD_SCHEMA = "usb2phy.flow.record/1"
 
 UNCONSTRAINED_NOTE = (
     "OpenSTA returned its unconstrained sentinel: no constrained path was timed."
