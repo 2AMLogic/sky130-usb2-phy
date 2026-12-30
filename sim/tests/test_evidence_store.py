@@ -494,9 +494,13 @@ def make_repo(tmp_path, entries, files=None, manifests=None):
     return r
 
 
+def _check_repo(repo: Path) -> list[str]:
+    return am.check_manifests(repo, am.manifest_paths(repo))
+
+
 def test_check_accepts_a_clean_manifest(tmp_path):
     r = make_repo(tmp_path, [entry("b/run/x.log", b"stored bytes")], {"sim/b/testbench/tb.json": b"{}"})
-    assert am.check_repo(r) == []
+    assert _check_repo(r) == []
 
 
 @pytest.mark.parametrize("mutate,needle", [
@@ -511,21 +515,21 @@ def test_check_rejects_bad_entries(tmp_path, mutate, needle):
     e = entry("b/run/x.log", b"stored bytes")
     mutate(e)
     r = make_repo(tmp_path, [e])
-    assert any(needle in p for p in am.check_repo(r))
+    assert any(needle in p for p in _check_repo(r))
 
 
 def test_check_rejects_committed_bytes_by_sha_and_by_name(tmp_path):
     data = b"ngspice log contents"
     by_sha = make_repo(tmp_path / "a", [entry("b/run/x.log", data)], {"sim/b/corners/run/other.log": data})
-    assert any("has its bytes committed" in p for p in am.check_repo(by_sha))
+    assert any("has its bytes committed" in p for p in _check_repo(by_sha))
     by_name = make_repo(tmp_path / "b", [entry("b/run/x.log", data)], {"sim/b/corners/run/x.log": b"different"})
-    assert any("also committed" in p for p in am.check_repo(by_name))
+    assert any("also committed" in p for p in _check_repo(by_name))
 
 
 def test_frozen_copy_of_a_committed_source_is_not_a_duplicate(tmp_path):
     tb = b'{"tb": 1}'
     r = make_repo(tmp_path, [entry("b/run/tb.json", tb)], {"sim/b/testbench/tb.json": tb})
-    assert am.check_repo(r) == []
+    assert _check_repo(r) == []
 
 
 def test_out_of_scope_identical_bytes_are_never_hashed(tmp_path, monkeypatch):
@@ -534,7 +538,7 @@ def test_out_of_scope_identical_bytes_are_never_hashed(tmp_path, monkeypatch):
     tb = b'{"tb": 1}'
     r = make_repo(tmp_path, [entry("b/run/tb.json", tb)], {"sim/b/testbench/tb.json": tb})
     monkeypatch.setattr(am, "sha256_file", lambda *a, **k: pytest.fail("hashed an out-of-scope file"))
-    assert am.check_repo(r) == []
+    assert _check_repo(r) == []
 
 
 @pytest.mark.parametrize("name", [None, "tb.json"], ids=["unnamed", "short-name"])
@@ -548,7 +552,7 @@ def test_unscoped_entry_flags_duplicate_bytes_anywhere(tmp_path, name):
     else:
         e["name"] = name
     r = make_repo(tmp_path, [e], {"docs/notes/tb.json": data})
-    assert any("has its bytes committed" in p for p in am.check_repo(r))
+    assert any("has its bytes committed" in p for p in _check_repo(r))
 
 
 def test_cli_exit_codes(tmp_path):
@@ -589,9 +593,8 @@ def test_cli_counts_a_manifest_removed_after_discovery(tmp_path, monkeypatch, ca
 # ---- one split of the tracked paths per repository check (#743) --------------------------------
 
 def test_tracked_paths_are_split_once_across_manifests(tmp_path, monkeypatch):
-    """Two manifests, each with a committed duplicate of its own: `check_repo` splits the tracked
-    paths once for every manifest's scan, not once per manifest, keeping Git's order and the
-    `manifests/` exclusion, and each still reports exactly the duplicate it reports on its own."""
+    """`check_manifests` splits tracked paths once across both manifests, preserving Git's order
+    and excluding `manifests/`. Each manifest reports its own committed duplicate."""
     r = make_repo(tmp_path, [entry("bench-a/rid-a/x.log", b"stored bytes")],
                   {"sim/bench-a/corners/rid-a/x.log": b"different",
                    "sim/bench-b/corners/rid-b/other.log": b"loose bytes"},
@@ -604,7 +607,7 @@ def test_tracked_paths_are_split_once_across_manifests(tmp_path, monkeypatch):
         return prepared[-1]
 
     monkeypatch.setattr(am, "tracked_parts", recording)
-    problems = am.check_repo(r)
+    problems = _check_repo(r)
     assert len(prepared) == 1
     assert [rel for rel, _, _, _ in prepared[0]] == [p for p in am.tracked_files(r)[0]
                                                      if not p.startswith("manifests/")]
@@ -633,7 +636,7 @@ def test_run_id_lookup_keeps_the_scope_rules_and_git_order(tmp_path):
     def sha(data):
         return hashlib.sha256(data).hexdigest()[:12]
 
-    assert am.check_repo(r) == [
+    assert _check_repo(r) == [
         f"b-run.manifest.json: stored object bench-a/rid-a/y.log (sha256 {sha(b'stored y')}...) "
         "has its bytes committed at sim/records/rid-a.md",
         "b-run.manifest.json: stored object bench-a/rid-z/x.log is also committed at sim/rid-a/rid-z/x.log",
