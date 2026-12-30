@@ -15,8 +15,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (RL, copy_committed_record, full_environment, full_provenance, meas, render,
-                      render_manifest, synthetic_report, v_of)
+from conftest import (RL, copy_committed_record, full_environment, full_provenance, meas, pullup_ladder,
+                      render, render_manifest, synthetic_report, v_of)
 from harness import evidence_lint as lint, matrix as mx, results as rs, runner, trim
 
 SIM = Path(__file__).resolve().parents[1]
@@ -27,10 +27,6 @@ TB = json.loads((EXP / "testbench/tb.json").read_text())
 CFG = TB["trim"]
 
 
-def codes_to_r(base=1900.0, step=52.0):
-    return [base - k * step for k in range(16)]  # code 0 = max resistance
-
-
 def disabled_values():
     return {"voff_d1_v": 2e-6, "voff_d0_v": 2e-6, "ioff_d1_na": 0.13, "ioff_d0_na": 0.13,
             "ioff_dz_na": 0.13, "ioff_dh_na": -0.001, "isup_d1_na": 0.16, "isup_d0_na": 0.18,
@@ -38,7 +34,7 @@ def disabled_values():
 
 
 def good_values(vpu, rs_=None, tc=1.0):
-    rs_ = rs_ or codes_to_r()
+    rs_ = rs_ or pullup_ladder(1900.0)
     vals = {f"vdp_c{k:02d}_v": v_of(r, vpu) for k, r in enumerate(rs_)}
     vals.update(disabled_values())
     # the request's two derived `expr` measurements (the row 6-14 bounds the
@@ -53,7 +49,7 @@ def report(tamper=None, per_corner=None, environment=None, provenance=None):
     def values_for(p, t, v):
         # shift the ladder with temperature so the harness-integrity spread check is met
         scale = 1.0 + (t - 27.0) * 0.0009
-        vals = good_values(v, [r * scale for r in codes_to_r(1950.0)])
+        vals = good_values(v, [r * scale for r in pullup_ladder(1950.0)])
         if per_corner:
             vals.update(per_corner(p, t, v) or {})
         return {n: x / float(TB["measure"][n].get("scale", 1.0)) for n, x in vals.items()}
@@ -134,19 +130,19 @@ def test_ties_go_to_the_lowest_code():
 
 
 def test_steps_range_and_monotonic_count():
-    d, probs = analyse(codes_to_r(1900.0, 52.0))
+    d, probs = analyse(pullup_ladder(1900.0, 52.0))
     assert probs == []
     assert d["step_min_ohm"] == pytest.approx(52.0) and d["step_max_ohm"] == pytest.approx(52.0)
     assert d["step_c01_ohm"] == pytest.approx(52.0) and d["step_c15_ohm"] == pytest.approx(52.0)
     assert d["range_ohm"] == pytest.approx(15 * 52.0) and d["n_nonmonotonic"] == 0
-    rs_ = codes_to_r(1900.0, 52.0)
+    rs_ = pullup_ladder(1900.0, 52.0)
     rs_[8] = rs_[7] + 5  # a code that does not lower the resistance
     d, _ = analyse(rs_)
     assert d["n_nonmonotonic"] == 1
 
 
 def test_invalid_code_fails_without_hiding_other_codes():
-    vs = [v_of(r, 3.3) for r in codes_to_r()]
+    vs = [v_of(r, 3.3) for r in pullup_ladder(1900.0)]
     vs[4] = 0.0  # zero current
     d, probs = trim.analyse(vs, 3.3, CFG)
     assert any("code 4" in p for p in probs)
