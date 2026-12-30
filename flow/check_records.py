@@ -76,10 +76,12 @@ FLOW_DIR = REPO_ROOT / "flow"
 
 sys.path.insert(0, str(FLOW_DIR))
 from record_projections import (  # noqa: E402  (path set above on purpose)
+    SKY130_ERC_DECK,
     WHITEBOX_TESTS,
     analog_erc_fields,
     clock_domain_coverage,
     fv_counts,
+    is_pinned_erc_deck,
     sdf_dropped_counts,
     supply_net_correspondence,
     utmi_erc_fields,
@@ -2175,10 +2177,6 @@ def find_chain_anomalies(
 # Rule 9 -- analog layout records
 # --------------------------------------------------------------------------
 ANALOG_SUBSTRATE_ISOLATION_CUTOFF = "20261124-015258-bc17801-se_receiver_dp"
-ANALOG_ERC_DECK = {
-    "name": "sky130",
-    "content_hash": "sha256:325e3e3961a67f0ea98be5aa5157fff686d63cad5943c2c18bcc8ac5d0f2f1fc",
-}
 ANALOG_ISOLATION_LAYER_IDS = {"dnwell": "64/18", "nwell": "64/20"}
 ANALOG_REPORT_NAMES = (
     "drc-report.json",
@@ -2222,10 +2220,10 @@ def _check_analog_erc_substrate_isolation(
             tag,
             f"{name}: stages.erc.deck must record a verifiable deck name and content_hash",
         )
-    elif {k: deck.get(k) for k in ANALOG_ERC_DECK} != ANALOG_ERC_DECK:
+    elif not is_pinned_erc_deck(deck):
         findings.add(
             tag,
-            f"{name}: stages.erc.deck is {deck!r}, not the pinned SKY130 deck {ANALOG_ERC_DECK!r}",
+            f"{name}: stages.erc.deck is {deck!r}, not the pinned SKY130 deck {SKY130_ERC_DECK!r}",
         )
     if erc.get("spec_sha256") != hashed.get(spec_path):
         findings.add(

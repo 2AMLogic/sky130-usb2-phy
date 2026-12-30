@@ -12,6 +12,9 @@ envelopes, and clock-domain coverage from the as-built netlist and SDF. `utmi_er
 The driver and lint also share the declared white-box tests excluded from the cited
 suite.
 
+`SKY130_ERC_DECK` and `is_pinned_erc_deck` are the one pin of the SKY130 analog
+ERC deck, shared by the analog runner, the flow lint and `signoff/check.py`.
+
 This module uses only the standard library. Callers supply all input data.
 """
 
@@ -20,6 +23,20 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterable
+
+SKY130_ERC_DECK = {
+    "name": "sky130",
+    "content_hash": "sha256:325e3e3961a67f0ea98be5aa5157fff686d63cad5943c2c18bcc8ac5d0f2f1fc",
+}
+
+
+def is_pinned_erc_deck(deck: dict) -> bool:
+    """Whether a deck identity's `name` and `content_hash` are the pinned ones.
+
+    Other keys, such as `released`, are not compared. A missing or unverifiable
+    identity is for each caller to diagnose before or instead of this.
+    """
+    return {key: deck.get(key) for key in SKY130_ERC_DECK} == SKY130_ERC_DECK
 
 
 def supply_net_correspondence(lvs_report: dict, supply_nets: Iterable[str]) -> list[dict]:

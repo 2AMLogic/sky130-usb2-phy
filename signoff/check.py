@@ -92,6 +92,12 @@ REPORT = SIGNOFF_DIR / "signoff-report.json"
 TOOLCHAIN = SIGNOFF_DIR / "toolchain.json"
 EVIDENCE_DIR = SIGNOFF_DIR / "evidence"
 
+sys.path.insert(0, str(REPO_ROOT / "flow"))
+from record_projections import (  # noqa: E402  (path set above on purpose)
+    SKY130_ERC_DECK,
+    is_pinned_erc_deck,
+)
+
 # The single artifact the item-8 generic envelope wraps today. Keep in one
 # place: --regen re-derives both pins (the envelope's and the manifest's)
 # from this file's current hash, exactly like gf180-sram's regenerate.sh.
@@ -734,11 +740,6 @@ NATIVE_LEAVES = (
     "se_receiver_dp",
 )
 LVS_ENGINES = {"lvs-report.json": "klayout-runset", "lvs-curated-report.json": "klayout"}
-ERC_DECK = {
-    "name": "sky130",
-    "content_hash": "sha256:325e3e3961a67f0ea98be5aa5157fff686d63cad5943c2c18bcc8ac5d0f2f1fc",
-}
-
 NATIVE_ROLES = {
     "drc-report.json": "drc",
     "erc-supply-report.json": "erc",
@@ -851,10 +852,10 @@ def _verify_native_report(
         clean = False
     if name == "erc-supply-report.json":
         deck = (envelope.get("provenance") or {}).get("deck")
-        if not isinstance(deck, dict) or {k: deck.get(k) for k in ERC_DECK} != ERC_DECK:
+        if not isinstance(deck, dict) or not is_pinned_erc_deck(deck):
             fail(
                 f"{rel}: provenance.deck is {deck!r}, not the pinned SKY130 "
-                f"deck {ERC_DECK!r}; its isolation verdict earns no credit"
+                f"deck {SKY130_ERC_DECK!r}; its isolation verdict earns no credit"
             )
             clean = False
     for src, recorded, role in _native_inputs(envelope, name):
