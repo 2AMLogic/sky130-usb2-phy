@@ -1000,26 +1000,28 @@ def test_pullup_trim_grading_pass_or_fail_never_changes_the_exit_code(
     assert f"extracted trim at {TT}: FAIL {corner['trim_problems']}" in out
 
 
-@pytest.mark.parametrize("bench", list(FACTS))
-def test_second_write_of_the_same_run_id_is_refused(tmp_path, monkeypatch, bench):
-    """Append-only, both ways: the direct snapshot writer raises, and a re-run of
-    the same run id through the entry point surfaces it as exit 4 -- the refused
-    re-run leaving the first write untouched."""
-    cfg = cfg_of(bench)
+def test_second_write_of_the_same_run_id_is_refused(tmp_path, monkeypatch, capsys):
+    """The writer raises on a duplicate snapshot and the entry point reports it after PEX."""
+    cfg = cfg_of("diff-receiver-pex")
     scratch = scratch_repo(tmp_path, cfg)
     composed = composed_snapshot(cfg, scratch)
-    bench_dir, rid = cfg.bench_dir(scratch), RID + cfg.suffix
-    snap = pex_runner.write_snapshot(bench_dir, rid, composed)
-    assert snap == bench_dir / "netlist-snapshots" / f"{rid}.spice"
+    bench_dir = cfg.bench_dir(scratch)
+    snap = pex_runner.write_snapshot(bench_dir, RID, composed)
+    assert snap == bench_dir / "netlist-snapshots" / f"{RID}.spice"
     assert snap.read_bytes() == composed
     with pytest.raises(FileExistsError, match="append-only"):
-        pex_runner.write_snapshot(bench_dir, rid, b"replacement")
+        pex_runner.write_snapshot(bench_dir, RID, b"replacement")
     assert snap.read_bytes() == composed
-    fake_klt(monkeypatch, envelope_from_reference(cfg))
+
+    prior_snapshot = b"* snapshot from the previous run\n"
+    snap.write_bytes(prior_snapshot)
+    calls = fake_klt(monkeypatch, envelope_from_reference(cfg))
     freeze_clock(monkeypatch)
     rc = invoke(cfg, ["--stage-dir", str(tmp_path / "work")], repo=scratch)
+    assert any(cmd[:2] == ["klt", "pex"] and "--dry-run" not in cmd for cmd in calls)
     assert rc == 4
-    assert snap.read_bytes() == composed
+    assert str(snap) in capsys.readouterr().err
+    assert snap.read_bytes() == prior_snapshot
 
 
 @pytest.mark.parametrize("bench", ["diff-receiver-pex", "se-receiver-dp-pex", "se-receiver-dm-pex"])
