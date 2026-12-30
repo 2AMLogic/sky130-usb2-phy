@@ -328,6 +328,32 @@ def test_variant_run_indexes_each_report_row_once(sandbox, monkeypatch, tmp_path
     assert parsed == [(row,) for row in rows if isinstance(row, dict)]
 
 
+def test_unrecorded_run_still_retrieves_every_log(sandbox, monkeypatch, tmp_path, capsys):
+    report = fake_report(RES)
+    log = tmp_path / "corner.log"
+    log.write_bytes(b"ngspice log\n")
+    for row in report["corners"]:
+        row["artifacts"] = {"log": str(log)}
+    report["corners"][0]["artifacts"] = {}
+    monkeypatch.setattr(runner, "invoke_klt", lambda *args: (report, "", 0))
+    reads = track_calls(monkeypatch, runner.Path, "read_bytes")
+
+    assert runner.run(EXP.name, "batch", False, {}, variant="resistor-sets") == 1
+    assert reads.count((log,)) == 224
+    assert "raw ngspice log not retrievable (None)" in capsys.readouterr().out
+
+    real_read = runner.Path.read_bytes
+
+    def broken(path):
+        if path == log:
+            raise OSError("log read failed")
+        return real_read(path)
+
+    monkeypatch.setattr(runner.Path, "read_bytes", broken)
+    with pytest.raises(OSError, match="log read failed"):
+        runner.run(EXP.name, "batch", False, {}, variant="resistor-sets")
+
+
 def _reseal(sim, rid, edit):
     """Apply `edit(cdir)` then re-seal every hash so only the semantic check can catch it."""
     cdir = sim / EXP.name / "corners" / rid

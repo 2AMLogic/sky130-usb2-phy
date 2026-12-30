@@ -420,7 +420,6 @@ def run(experiment: str, backend: str, record: bool, subset: dict, supersedes: s
               and supply in corners["supply_v"][matrix.supply_source]]
     print(f"experiment {experiment}: {len(points)} point(s), backend {backend}, record {rid if record else '(none)'}")
 
-    logs = {}
     if record:
         base = {
             "schema": "sky130-usb2-phy.sim.evidence/1", "record_id": rid, "experiment": experiment,
@@ -436,7 +435,7 @@ def run(experiment: str, backend: str, record: bool, subset: dict, supersedes: s
         parts = {"body": body, "request_bytes": request_bytes, "tb_bytes": tb_bytes,
                  "matrix_bytes": matrix_bytes, "claim": tb["claim"], "supersedes": supersedes,
                  "record_meta": tb.get("record") or {},
-                 "logs": logs, "stderr": "", "report": None,
+                 "logs": {}, "stderr": "", "report": None,
                  "spec_limits": {"mapping": spec_map}}
 
     try:
@@ -477,7 +476,9 @@ def run(experiment: str, backend: str, record: bool, subset: dict, supersedes: s
         c = index.last.get(mx.key(*p))
         art = ((c or {}).get("artifacts") or {}).get("log")
         if c is not None and art and Path(art).is_file():
-            logs[f"{r['corner_id']}.log"] = Path(art).read_bytes()
+            data = Path(art).read_bytes()  # read in both modes: a read error must surface
+            if record:
+                parts["logs"][f"{r['corner_id']}.log"] = data
         elif c is not None:
             problems.append(f"{r['corner_id']}: raw ngspice log not retrievable ({art!r})")
     status = "PASS" if not problems else "FAIL"
