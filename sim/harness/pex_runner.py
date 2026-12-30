@@ -151,6 +151,10 @@ class Bench:
         stem = "tb-full" if full else "tb"
         return self.bench_dir(repo) / "testbench" / f"{stem}{self.suffix}.json"
 
+    def load_reference_tb(self) -> dict:
+        """Load the live testbench for <schematic bench>/corners/<run>/report.json."""
+        return json.loads((self.reference_report.parents[2] / "testbench/tb.json").read_text())
+
 
 def grade_corners(cfg: Bench, envelope: dict, tb: dict,
                   corner: Callable[[str, float, dict], dict]) -> dict:
