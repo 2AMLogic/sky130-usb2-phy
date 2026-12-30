@@ -513,8 +513,8 @@ def _grade_and_record(spec, spec_bytes: bytes, exp_dir, work, rid, now, klt, env
     return 0 if status == "PASS" else 1
 
 
-def _fmt(x, nd=6):
-    return "-" if x is None else (f"{x:.{nd}g}" if isinstance(x, float) else str(x))
+def _fmt(x):
+    return "-" if x is None else (f"{x:.6g}" if isinstance(x, float) else str(x))
 
 
 def render_record(spec: dict, rid: str, m: dict, manifest_sha: str, supersedes: str = "",
