@@ -1277,10 +1277,17 @@ def mint_record(summary: dict, results: dict, staged_digests: dict[str, str]) ->
     summary["record_id"] = record_id
     artifacts_dir = ARTIFACTS_DIR / record_id
     artifacts_dir.mkdir(parents=True, exist_ok=False)
+    artifacts = []
     for stage in STAGE_ORDER:
-        run_flow.write_json(artifacts_dir / REPORT_NAMES[stage], results[stage])
-        run_flow.write_json(artifacts_dir / REQUEST_NAMES[stage], summary["requests"][stage])
-    committed = {}
+        for name, document in (
+            (REPORT_NAMES[stage], results[stage]),
+            (REQUEST_NAMES[stage], summary["requests"][stage]),
+        ):
+            path = artifacts_dir / name
+            data = run_flow.json_bytes(document)
+            path.write_bytes(data)
+            artifacts.append({"path": run_flow.rel_to_repo(path), "content_hash": sha256_bytes(data)})
+    artifacts.sort(key=lambda row: row["path"])
     for key, name in COMMITTED_OUTPUTS.items():
         shutil.copy2(produced[key], LAYOUT_DIR / name)
         copied = run_flow.sha256_file(LAYOUT_DIR / name)
@@ -1289,12 +1296,7 @@ def mint_record(summary: dict, results: dict, staged_digests: dict[str, str]) ->
                 f"committed copy {name} differs from the produced file the envelopes hashed: "
                 f"{copied} != {verified[key]}"
             )
-        committed[f"layout/{name}"] = verified[key]
-    artifacts = [
-        {"path": run_flow.rel_to_repo(p), "content_hash": run_flow.sha256_file(p)}
-        for p in sorted(artifacts_dir.iterdir())
-        if p.is_file()
-    ] + [{"path": rel, "content_hash": digest} for rel, digest in committed.items()]
+        artifacts.append({"path": f"layout/{name}", "content_hash": verified[key]})
     pdk = summary["environment"]["pdk"]
     meta = build_record_meta(
         summary=summary,
