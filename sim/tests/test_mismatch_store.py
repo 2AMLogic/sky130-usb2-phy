@@ -733,7 +733,7 @@ INCOMPLETE = (f"{STEM['control']}: not every sample simulated (a lost, interrupt
               "the report is kept as the evidence of that")
 
 
-def campaign_report(kind, job_id, *, lib_sha256=PINS["lib_sha256"], last=None):
+def campaign_report(job_id, *, lib_sha256=PINS["lib_sha256"], last=None):
     """A synthetic `klt sim` report of one campaign over the pinned PDK, written with CRLF line
     endings: every sample `pass` except the last, which takes `last` (a lost, interrupted or
     errored sample)."""
@@ -749,7 +749,7 @@ def campaign_report(kind, job_id, *, lib_sha256=PINS["lib_sha256"], last=None):
 
 def unpinned(kind):
     """The same campaign's report under another model library digest."""
-    return campaign_report(kind, f"klt-sim-swapped-{kind}", lib_sha256="0" * 64)
+    return campaign_report(f"klt-sim-swapped-{kind}", lib_sha256="0" * 64)
 
 
 def work_dir(name):
@@ -893,7 +893,7 @@ def test_grading_and_upload_use_the_supplied_report_names(tree, monkeypatch):
     for campaign in campaigns:
         kind = campaign["kind"]
         name = f"{kind}.json"
-        staged[name] = campaign_report(kind, f"job-{kind}")
+        staged[name] = campaign_report(f"job-{kind}")
         (work / name).write_bytes(staged[name])
         campaign["report"] = name
     consumed = {}
@@ -908,7 +908,7 @@ def test_grading_and_upload_use_the_supplied_report_names(tree, monkeypatch):
 
 
 def test_a_missing_control_skips_grading_and_omits_the_report(tree, monkeypatch):
-    reports = {k: campaign_report(k, f"job-{k}") for k in KINDS}
+    reports = {k: campaign_report(f"job-{k}") for k in KINDS}
     work, envelope = batch_set_dir(RUN_ID, tree, reports)
     selected(work)["control"].unlink()
     consumed = {}
@@ -931,7 +931,7 @@ def test_a_submitted_report_is_read_once_and_its_checked_bytes_are_graded_and_st
     report swapped after the first open was staged, graded and provenance-checked as the swapped
     one while its completeness was judged on the first; opened again, it is what these asserts
     see in place of the report that was checked."""
-    reports = {k: campaign_report(k, f"klt-sim-{k}") for k in KINDS}
+    reports = {k: campaign_report(f"klt-sim-{k}") for k in KINDS}
     work, envelope = batch_set_dir(RUN_ID, tree, reports)
     consumed = {}
     klt_stubbed(monkeypatch, envelope, consumed)
@@ -954,9 +954,9 @@ def test_a_collected_report_is_read_once_and_the_last_complete_candidate_is_the_
     the files it wrote are opened only to write them and, afterwards, by the evidence writer
     (#1306). The winning source report is replaced just before it is staged: the bytes that ranked it
     are still the ones graded and stored (#1331)."""
-    earlier = {k: campaign_report(k, f"klt-sim-earlier-{k}") for k in KINDS}
-    later = {"nominal": campaign_report("nominal", "klt-sim-later-nominal"),
-             "control": campaign_report("control", "klt-sim-later-control", last="error")}
+    earlier = {k: campaign_report(f"klt-sim-earlier-{k}") for k in KINDS}
+    later = {"nominal": campaign_report("klt-sim-later-nominal"),
+             "control": campaign_report("klt-sim-later-control", last="error")}
     first, _ = batch_set_dir("earlier", tree, earlier)
     second, _ = batch_set_dir("later", tree, later)
     consumed = {}
@@ -999,7 +999,7 @@ def test_a_collected_report_is_read_once_and_the_last_complete_candidate_is_the_
 def test_recovery_stores_the_envelope_used_for_job_ids(tree, monkeypatch):
     import run_mismatch
 
-    reports = {k: campaign_report(k, f"original-{k}") for k in KINDS}
+    reports = {k: campaign_report(f"original-{k}") for k in KINDS}
     finished, envelope = batch_set_dir("finished", tree, reports)
     source = finished / "klt-batch-set.json"
     original = envelope.encode() + b"\r\n"
@@ -1017,7 +1017,7 @@ def test_recovery_stores_the_envelope_used_for_job_ids(tree, monkeypatch):
 
 
 def test_recovery_rejects_a_malformed_envelope_before_staging_it(tree, monkeypatch):
-    reports = {k: campaign_report(k, f"job-{k}") for k in KINDS}
+    reports = {k: campaign_report(f"job-{k}") for k in KINDS}
     finished, _ = batch_set_dir("finished", tree, reports)
     (finished / "klt-batch-set.json").write_bytes(b'{"requests": [')
     klt_stubbed(monkeypatch, None, {})
@@ -1031,7 +1031,7 @@ def test_recovery_rejects_a_malformed_envelope_before_staging_it(tree, monkeypat
 def test_recovery_refuses_to_publish_a_replaced_work_input(tree, monkeypatch, capsys, suffix):
     import run_mismatch
 
-    finished, _ = batch_set_dir("finished", tree, {k: campaign_report(k, f"job-{k}") for k in KINDS})
+    finished, _ = batch_set_dir("finished", tree, {k: campaign_report(f"job-{k}") for k in KINDS})
     klt_stubbed(monkeypatch, None, {})
     name = f"{STEM['nominal']}{suffix}"
     work = work_dir(RUN_ID)
@@ -1055,7 +1055,7 @@ def test_recovery_refuses_to_publish_a_replaced_work_input(tree, monkeypatch, ca
 def test_recovery_compares_legacy_text_mode_request_bytes(tree, monkeypatch, capsys, saved_newline):
     import run_mismatch
 
-    reports = {k: campaign_report(k, f"job-{k}") for k in KINDS}
+    reports = {k: campaign_report(f"job-{k}") for k in KINDS}
     finished, _ = batch_set_dir("finished", tree, reports, request_newline=saved_newline)
     klt_stubbed(monkeypatch, None, {})
     monkeypatch.setattr(mm.os, "linesep", "\r\n")  # emulate the host that used CRLF for write_text
@@ -1077,9 +1077,9 @@ def test_a_candidate_that_would_not_be_selected_is_still_compared_with_the_spec(
     """A later attempt whose control is incomplete loses to the earlier complete one, and its
     request and deck are byte-compared all the same: a difference stops the collection, before
     any output directory is copied (#977)."""
-    first, _ = batch_set_dir("earlier", tree, {k: campaign_report(k, f"klt-sim-earlier-{k}") for k in KINDS})
+    first, _ = batch_set_dir("earlier", tree, {k: campaign_report(f"klt-sim-earlier-{k}") for k in KINDS})
     second, _ = batch_set_dir("later", tree, {
-        k: campaign_report(k, f"klt-sim-later-{k}", last="error" if k == "control" else None) for k in KINDS})
+        k: campaign_report(f"klt-sim-later-{k}", last="error" if k == "control" else None) for k in KINDS})
     edited = second / f"{STEM['control']}{suffix}"
     edited.write_bytes(edited.read_bytes() + b"\n")
     klt_stubbed(monkeypatch, None, {})
@@ -1094,7 +1094,7 @@ def test_an_incomplete_selected_report_keeps_its_finding(tree, monkeypatch, coll
     """A selected report that did not simulate every sample keeps its finding, on a submission
     and on a collection whose only candidate is incomplete: the run FAILs, states that finding
     alone, and keeps the report as the evidence."""
-    reports = {k: campaign_report(k, f"klt-sim-{k}", last="error" if k == "control" else None) for k in KINDS}
+    reports = {k: campaign_report(f"klt-sim-{k}", last="error" if k == "control" else None) for k in KINDS}
     finished, envelope = batch_set_dir("unfinished" if collected else RUN_ID, tree, reports)
     consumed = {}
     klt_stubbed(monkeypatch, None if collected else envelope, consumed)
@@ -1107,7 +1107,7 @@ def test_an_incomplete_selected_report_keeps_its_finding(tree, monkeypatch, coll
 
 @pytest.mark.parametrize("collected", [False, True], ids=["submitted", "collected"])
 def test_a_malformed_selected_report_is_staged_before_parsing(tree, monkeypatch, collected):
-    reports = {kind: campaign_report(kind, f"klt-sim-{kind}") for kind in KINDS}
+    reports = {kind: campaign_report(f"klt-sim-{kind}") for kind in KINDS}
     finished, envelope = batch_set_dir("truncated" if collected else RUN_ID, tree, reports)
     malformed = b'{\r\n  "corners": ['
     selected(finished)["control"].write_bytes(malformed)
@@ -1130,9 +1130,9 @@ def test_a_collected_report_that_cannot_be_read_is_incomplete_and_surfaces_if_se
     """A later control report whose read fails loses to an earlier complete one. With no complete
     candidate it is the one selected, and the read error is raised rather than read again (#1331)."""
     first, _ = batch_set_dir("earlier", tree, {
-        k: campaign_report(k, f"earlier-{k}", last=None if earlier_complete or k == "nominal" else "error")
+        k: campaign_report(f"earlier-{k}", last=None if earlier_complete or k == "nominal" else "error")
         for k in KINDS})
-    second, _ = batch_set_dir("later", tree, {k: campaign_report(k, f"later-{k}") for k in KINDS})
+    second, _ = batch_set_dir("later", tree, {k: campaign_report(f"later-{k}") for k in KINDS})
     unreadable = selected(second)["control"]
     real_read_bytes = Path.read_bytes
     failed = []
