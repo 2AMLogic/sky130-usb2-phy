@@ -7,7 +7,6 @@ usable the run fails closed, before anything is simulated, and nothing is commit
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import shutil
@@ -28,16 +27,16 @@ class StoreUnavailable(RuntimeError):
     """The artifact store cannot be used; nothing was committed."""
 
 
-def manifest_dir() -> Path:
-    return mx.SIM_DIR.parent / MANIFEST_SUBDIR
+def _manifest_filename(bench: str, rid: str) -> str:
+    return f"{bench}-{rid}.manifest.json"
 
 
 def manifest_path(bench: str, rid: str) -> Path:
-    return manifest_dir() / f"{bench}-{rid}.manifest.json"
+    return mx.SIM_DIR.parent / MANIFEST_SUBDIR / _manifest_filename(bench, rid)
 
 
 def manifest_rel(bench: str, rid: str) -> str:
-    return f"{MANIFEST_SUBDIR.as_posix()}/{bench}-{rid}.manifest.json"
+    return f"{MANIFEST_SUBDIR.as_posix()}/{_manifest_filename(bench, rid)}"
 
 
 def preflight() -> None:
@@ -97,7 +96,7 @@ def store_files(bench: str, rid: str, files: dict[str, Path], tmp_manifest: Path
     for name in sorted(files):
         p = files[name]
         if p.stat().st_size == 0:
-            rows.append({"name": name, "size": 0, "sha256": hashlib.sha256(b"").hexdigest()})
+            rows.append({"name": name, "size": 0, "sha256": sha256_bytes(b"")})
             continue
         put_file(p, name, tmp_manifest)
     msha = None

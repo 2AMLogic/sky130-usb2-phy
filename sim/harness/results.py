@@ -8,6 +8,7 @@ measurement finite and inside the testbench's harness-only bounds.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 
 from . import matrix as mx
 from .integrity import finite as _finite
@@ -85,13 +86,44 @@ def build_request(
     return request
 
 
-def corner_key(c: dict):
+CornerKey = tuple[str, float, float]
+
+
+def corner_key(c: dict) -> CornerKey | None:
     supply = c.get("supply_v")
     vdd = next(iter(supply.values()), None) if isinstance(supply, dict) else None
     try:
         return mx.key(c.get("process"), c.get("temperature_c"), vdd)
     except (TypeError, ValueError):
         return None
+
+
+@dataclass
+class CornerIndex:
+    first: dict[CornerKey, dict]
+    last: dict[CornerKey, dict]
+    problems: list[str]
+
+
+def index_corners(report: dict | CornerIndex) -> CornerIndex:
+    """Index raw report rows by normalized tuple, or reuse an already indexed report."""
+    if isinstance(report, CornerIndex):
+        return report
+    index = CornerIndex({}, {}, [])
+    for row in report.get("corners") or []:
+        key = corner_key(row) if isinstance(row, dict) else None
+        if key is None:
+            index.problems.append("malformed corner entry in report")
+            continue
+        if key in index.first:
+            index.problems.append(f"duplicate corner in report: {mx.corner_id(*key)}")
+            # Reinsert so the last sightings stay in report order even when distinct
+            # tuples round to the same corner_id for the envelope cross-check.
+            del index.last[key]
+        else:
+            index.first[key] = row
+        index.last[key] = row
+    return index
 
 
 def scaled_measurements(samples, definitions: dict) -> dict[str, float]:
@@ -127,36 +159,29 @@ def rule_problems(name: str, rule: dict, meas: dict, supply_v: float) -> list[st
     return problems
 
 
-def evaluate(report: dict, expected_points, tb: dict) -> tuple[list[dict], list[str]]:
+def evaluate(report: dict | CornerIndex, expected_points, tb: dict) -> tuple[list[dict], list[str]]:
     """Per-point results (in `expected_points` order) and a list of problems.
 
     problems is empty only for a complete, successful grid: no missing,
     duplicated, unexpected or failed corners; every declared measurement
     present and finite; every `checks` bound satisfied.
     """
-    problems: list[str] = []
-    seen: dict = {}
-    for c in report.get("corners") or []:
-        k = corner_key(c) if isinstance(c, dict) else None
-        if k is None:
-            problems.append("malformed corner entry in report")
-        elif k in seen:
-            problems.append(f"duplicate corner in report: {mx.corner_id(*k)}")
-        else:
-            seen[k] = c
+    index = index_corners(report)
+    problems = index.problems.copy()
     want = [mx.key(*p) for p in expected_points]
-    for k in sorted(set(seen) - set(want)):
+    for k in sorted(set(index.first) - set(want)):
         problems.append(f"unexpected corner in report: {mx.corner_id(*k)}")
 
     # Fail closed: every configured trim input must be a declared measurement, else the
     # existential check could be silently skipped. One problem, not one per input/corner.
     trim_cfg_missing: list[str] = []
+    trim_names: list[str] = []  # per-code voltage measurements, in code order
     if tb.get("trim"):
         tc = tb["trim"]
         try:
-            trim_cfg_missing = [n for n in (f"{tc['measure_prefix']}{i:02d}_v" for i in range(int(tc["codes"])))
-                                if n not in tb["measure"]]
-            if int(tc["codes"]) < 1:
+            trim_names = [f"{tc['measure_prefix']}{i:02d}_v" for i in range(int(tc["codes"]))]
+            trim_cfg_missing = [n for n in trim_names if n not in tb["measure"]]
+            if not trim_names:
                 trim_cfg_missing = ["<no trim codes configured>"]
         except (KeyError, TypeError, ValueError):
             trim_cfg_missing = ["<malformed trim block: needs measure_prefix and codes>"]
@@ -167,7 +192,7 @@ def evaluate(report: dict, expected_points, tb: dict) -> tuple[list[dict], list[
     results: list[dict] = []
     for k in want:
         cid = mx.corner_id(*k)
-        c = seen.get(k)
+        c = index.first.get(k)
         if c is None:
             problems.append(f"{cid}: missing from report")
             results.append({"corner_id": cid, "status": "missing", "measurements": {}})
@@ -189,10 +214,9 @@ def evaluate(report: dict, expected_points, tb: dict) -> tuple[list[dict], list[
         if trim_cfg_missing:
             status = "failed"  # reported once above; best_code is not derived
         elif tb.get("trim"):
-            tcfg = tb["trim"]
-            raw = [meas.get(f"{tcfg['measure_prefix']}{i:02d}_v") for i in range(int(tcfg["codes"]))]
+            raw = [meas.get(n) for n in trim_names]
             # Missing/non-finite code measurements were already reported above; do not repeat.
-            derived, tprob = trimmod.analyse(raw, k[2], tcfg) if None not in raw else ({}, [])
+            derived, tprob = trimmod.analyse(raw, k[2], tb["trim"]) if None not in raw else ({}, [])
             meas.update(derived)
             for tp in tprob:
                 status = "failed"

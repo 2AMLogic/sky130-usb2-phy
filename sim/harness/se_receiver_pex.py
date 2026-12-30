@@ -31,10 +31,8 @@ in request order -- and the report around the checks come from the shared
 
 from __future__ import annotations
 
-import math
-
 from . import results
-from .pex_runner import Bench, grade_corners
+from .pex_runner import Bench, check_row, grade_corners
 
 
 def _corner_checks(cid: str, vdd: float, raw: dict, thresholds: dict) -> list[dict]:
@@ -44,18 +42,7 @@ def _corner_checks(cid: str, vdd: float, raw: dict, thresholds: dict) -> list[di
     rows = []
 
     def check(name, rule, label, value, bound):
-        passed = name in meas and not results.rule_problems(name, rule, meas, vdd)
-        if isinstance(value, float) and not math.isfinite(value):
-            value = None  # JSON has no representation for infinity or NaN.
-        rows.append(
-            {
-                "corner_id": cid,
-                "check": label,
-                "value": value,
-                "verdict": "pass" if passed else "FAIL",
-                "bound": bound,
-            }
-        )
+        rows.append(check_row(cid, vdd, meas, name, rule, label, value, bound))
 
     for name in ("vth_v", "vth_last_v"):
         rule = rules[name].copy()

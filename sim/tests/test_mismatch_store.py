@@ -96,9 +96,10 @@ def graded(tree, monkeypatch, spec, corners, rid):
             stem = mm.campaign_stem("r", c, kind)
             (work / f"{stem}.spice").write_text(f"* {kind}\n")
             (work / f"{stem}.request.json").write_text("{}")
-            (work / f"{stem}.report.json").write_text("{}")
+            report = f"{stem}.report.json"
+            (work / report).write_text("{}")
             campaigns.append({"receiver": "r", "corner": c, "kind": kind, "stem": stem, "job_ids": ["j"],
-                              "report": work / f"{stem}.report.json", "exec_pdk": {}})
+                              "report": report, "exec_pdk": {}})
     yld = {"status": "pass", "measurements": [ymeas("vth"), ymeas("lvl", negative_control=None)]}
 
     def fake_run(cmd, cwd, env=None):
@@ -118,7 +119,7 @@ def frozen(exp):
 def record(tree, monkeypatch):
     spec, rid, work, campaigns = graded(tree, monkeypatch, synth_spec(), ["tt"], "20261023-120000-abc1234")
     status = mm._grade_and_record(spec, frozen(tree), tree, work, rid, __import__("datetime").datetime.now(), "klt",
-                                  ENV, campaigns, [], True, "")
+                                  ENV, campaigns, [], True, "", covered=spec["corners"])
     return status, rid
 
 
@@ -545,6 +546,66 @@ def test_stored_byte_exact_mode_still_rejects_a_clause_stale_against_the_live_sp
                for p in problems), problems
 
 
+def two_stored_records(tmp_path):
+    """An experiment with two stored records citing one manifest each, frozen against the live spec.
+
+    Each declares a corner definition the spec does not, so the byte-exact comparison shows in the
+    findings and a record compared in degraded mode shows none.
+    """
+    exp = make_exp(tmp_path)
+    frozen = (exp / "testbench/mc.json").read_bytes()
+    rids = [RID, "20261114-130000-abc1234"]
+    (exp / "records").mkdir()
+    for rid in rids:
+        name = f"x-mismatch-{rid}.manifest.json"
+        msha, data = write_manifest(tmp_path, name, [entry(f"x-mismatch/{rid}/mc.json", frozen),
+                                                     *campaign_entries(rid, ["tt"])])
+        fields = dict.fromkeys(ml.REQUIRED_FIELDS, "x")
+        fields.update(sfields(rid, "tt: ff_mm / 27 C / 3.3 V", sha=msha, manifest=name))
+        fields.update({"Record ID": rid, "Status": "PASS", "Supersedes": "none"})
+        (exp / "records" / f"{rid}.md").write_text(
+            "\n".join([f"- **{k}**: {v}" for k, v in fields.items()]
+                      + ["", "## Stored evidence", *es.stored_table(data["entries"]), ""]))
+    return exp, rids, frozen
+
+
+def test_records_of_one_experiment_share_one_capture_of_the_live_spec(tmp_path, monkeypatch):
+    exp, rids, frozen = two_stored_records(tmp_path)
+    spec_path = exp / "testbench/mc.json"
+    differs = [f"{r}: covered corner 'tt' differs from the corner the live mc.json declares" for r in rids]
+    opened = track_opens(monkeypatch, {spec_path}, replacement=frozen + b"\n")
+    assert ml.lint_experiment(exp) == differs
+    assert opened == [spec_path]
+    # a new lint captures anew: it sees the replacement, which selects degraded mode
+    assert ml.lint_experiment(exp) == []
+    assert opened == [spec_path, spec_path]
+
+
+@pytest.mark.parametrize("contents", [None, b"{"], ids=["missing", "invalid-json"])
+def test_an_unreadable_live_spec_is_reported_under_each_record(tmp_path, monkeypatch, contents):
+    exp, rids, _ = two_stored_records(tmp_path)
+    spec_path = exp / "testbench/mc.json"
+    if contents is None:
+        spec_path.unlink()
+    else:
+        spec_path.write_bytes(contents)
+    opened = track_opens(monkeypatch, {spec_path})
+    problems = ml.lint_experiment(exp)
+    for rid in rids:
+        assert any(p.startswith(f"{rid}: unreadable JSON mc.json (") for p in problems), problems
+        assert any(p.startswith(f"{rid}: live testbench/mc.json is missing") for p in problems), problems
+    assert opened == [spec_path]
+
+
+def test_an_unresolved_manifest_never_opens_the_live_spec(tmp_path, monkeypatch):
+    exp, rids, _ = two_stored_records(tmp_path)
+    for rid in rids:
+        (tmp_path / f"manifests/artifacts/x-mismatch-{rid}.manifest.json").unlink()
+    opened = track_opens(monkeypatch, {exp / "testbench/mc.json"})
+    assert len(ml.lint_experiment(exp)) == len(rids)
+    assert opened == []
+
+
 @pytest.fixture
 def tree4(tmp_path, monkeypatch):
     sim = tmp_path / "sim"
@@ -561,7 +622,7 @@ def tree4(tmp_path, monkeypatch):
 def test_corner_scoped_stored_record_lints_clean_end_to_end(tree4, monkeypatch):
     spec, rid, work, campaigns = graded(tree4, monkeypatch, spec4(), ["tt"], "20261114-130000-abc1234")
     status = mm._grade_and_record(spec, frozen(tree4), tree4, work, rid, datetime.datetime.now(), "klt", ENV,
-                                  campaigns, [], True, "", None, [spec["corners"][0]])
+                                  campaigns, [], True, "", covered=[spec["corners"][0]])
     assert status == 0
     assert ml.lint_experiment(tree4) == []
 
@@ -570,7 +631,7 @@ def test_full_stored_record_edited_to_under_declare_is_rejected(tree4, monkeypat
     spec, rid, work, campaigns = graded(tree4, monkeypatch, spec4(),
                                         ["tt", "binding", "fs100v36", "sf40v36"], "20261114-130000-abc1234")
     status = mm._grade_and_record(spec, frozen(tree4), tree4, work, rid, datetime.datetime.now(), "klt", ENV,
-                                  campaigns, [], True, "")
+                                  campaigns, [], True, "", covered=spec["corners"])
     assert status == 0
     assert ml.lint_experiment(tree4) == []  # as minted: full coverage, byte-exact frozen spec
     rec = tree4 / "records" / f"{rid}.md"
@@ -590,7 +651,7 @@ def test_full_stored_record_edited_to_under_declare_is_rejected(tree4, monkeypat
 def test_stored_table_matching_only_a_citation_outside_links_is_rejected(tree4, monkeypatch):
     spec, rid, work, campaigns = graded(tree4, monkeypatch, spec4(), ["tt"], "20261114-130000-abc1234")
     status = mm._grade_and_record(spec, frozen(tree4), tree4, work, rid, datetime.datetime.now(), "klt", ENV,
-                                  campaigns, [], True, "", None, [spec["corners"][0]])
+                                  campaigns, [], True, "", covered=[spec["corners"][0]])
     assert status == 0
     mp = es.manifest_path("x-mismatch", rid)
     opened = track_opens(monkeypatch, {mp})
@@ -620,7 +681,7 @@ def corner_scoped(tree4, monkeypatch):
     """A corner-scoped stored record minted into `tree4` as `(experiment, record path)`; it lints clean."""
     spec, rid, work, campaigns = graded(tree4, monkeypatch, spec4(), ["tt"], "20261114-130000-abc1234")
     status = mm._grade_and_record(spec, frozen(tree4), tree4, work, rid, datetime.datetime.now(), "klt", ENV,
-                                  campaigns, [], True, "", None, [spec["corners"][0]])
+                                  campaigns, [], True, "", covered=[spec["corners"][0]])
     assert status == 0
     return tree4, tree4 / "records" / f"{rid}.md"
 
@@ -790,6 +851,42 @@ def assert_graded_and_stored(consumed, chosen):
     assert consumed == staged
     assert {name: stored()[name] for name in staged} == {name: sha(raw) for name, raw in staged.items()}
     assert [c["exec_pdk"]["models_lib_sha256"] for c in evidence()["campaigns"]] == [PINS["lib_sha256"]] * 2
+
+
+def test_grading_and_upload_use_the_supplied_report_names(tree, monkeypatch):
+    spec, rid, work, campaigns = graded(tree, monkeypatch, synth_spec(), ["tt"], RUN_ID)
+    staged = {}
+    for campaign in campaigns:
+        kind = campaign["kind"]
+        name = f"{kind}.json"
+        staged[name] = campaign_report(kind, f"job-{kind}")
+        (work / name).write_bytes(staged[name])
+        campaign["report"] = name
+    consumed = {}
+    klt_stubbed(monkeypatch, None, consumed)
+
+    assert mm._grade_and_record(spec, frozen(tree), tree, work, rid, datetime.datetime.now(), "klt",
+                                ENV, campaigns, [], True, "", covered=spec["corners"]) == 0
+    assert consumed == staged
+    members = stored()
+    for name, raw in staged.items():
+        assert members[name] == sha(raw)
+
+
+def test_a_missing_control_skips_grading_and_omits_the_report(tree, monkeypatch):
+    reports = {k: campaign_report(k, f"job-{k}") for k in KINDS}
+    work, envelope = batch_set_dir(RUN_ID, tree, reports)
+    selected(work)["control"].unlink()
+    consumed = {}
+    klt_stubbed(monkeypatch, envelope, consumed)
+
+    assert mm.run("x-mismatch", "klt", None, None, 4, True) == 1
+    assert consumed == {}
+    flags = {c["kind"]: c["report"] for c in evidence()["campaigns"]}
+    assert flags["nominal"] is True and flags["control"] is False
+    members = stored()
+    assert members[f"{STEM['nominal']}.report.json"] == sha(reports["nominal"])
+    assert f"{STEM['control']}.report.json" not in members
 
 
 @pytest.mark.parametrize("kind", KINDS)

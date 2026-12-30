@@ -946,6 +946,22 @@ def test_pullup_trim_grading_pass_or_fail_never_changes_the_exit_code(
         assert trim_check(grading, cid)["value"]["best"]["code"] == code
         assert f"extracted trim at {cid}: PASS (best code {code}: {r_ohm:.2f} ohm)" in out
 
+    # A voltage row's raw value shaped like a trim value fails its own bound only:
+    # the summary reads the best code from the trim row
+    for i, raw in enumerate(({"best": {"code": 99, "r_ohm": 1.0}}, {"best": "invalid"})):
+        env = copy.deepcopy(base)
+        next(r for r in env["delta"]
+             if (r["corner_id"], r["spec_row"]) == (TT, "voff_d1_v"))["extracted_value"] = raw
+        _, _, stage, rc = run_main(cfg, monkeypatch, tmp_path / f"object-voff-{i}", env)
+        out = capsys.readouterr().out
+        assert rc == 0
+        grading = json.loads((stage / "grading.json").read_text())
+        checks = grading["corners"][TT]["checks"]
+        assert [c["verdict"] for c in checks] == ["FAIL", "pass", "pass"]
+        assert checks[0]["value"] == raw
+        assert trim_check(grading, TT)["value"]["best"]["code"] == 8
+        assert f"extracted trim at {TT}: PASS (best code 8: 1480.33 ohm)" in out
+
     # FAIL, nothing in the window: R_eff about doubles, every code still valid
     env = with_tt_codes(base, lambda v: v / 2)
     _, _, stage, rc = run_main(cfg, monkeypatch, tmp_path / "fail-window", env)

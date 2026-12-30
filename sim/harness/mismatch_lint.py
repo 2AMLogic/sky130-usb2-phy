@@ -32,6 +32,8 @@ PASS/FAIL verdict is still not re-derivable here: those bytes live in the artifa
 
 from __future__ import annotations
 
+import functools
+import json
 import re
 from collections.abc import Callable
 from pathlib import Path
@@ -73,13 +75,42 @@ def member_json(cdir: Path, rid: str, members: dict[str, bytes], name: str, bad:
     return None if raw is None else load_json_bytes(raw, name, bad, rid)
 
 
+SpecReader = Callable[[], tuple[object, str | None, str | None]]
+
+
+def live_spec_reader(exp_dir: Path) -> SpecReader:
+    """A lazy reader of one experiment's live `testbench/mc.json`: `(document, sha256, error)`.
+
+    The file is read the first time the reader is called and never again. The digest and the
+    document come from the same bytes, so every record sharing the reader is compared with one
+    definition of the experiment, even if the file is edited mid-lint. A read or parse failure is
+    captured too, as `error` (with no document or digest), for the caller to report under its own
+    record id. Nothing is read until a record needs the spec.
+    """
+    path = exp_dir / "testbench" / "mc.json"
+
+    @functools.cache
+    def read() -> tuple[object, str | None, str | None]:
+        try:
+            raw = path.read_bytes()
+            document = json.loads(read_text_bytes(raw))
+        except (OSError, ValueError) as exc:
+            return None, None, f"unreadable JSON {path.name} ({exc})"
+        return document, sha256_bytes(raw), None
+
+    return read
+
+
 def check_record(exp_dir: Path, rec: Path, read_pins: Callable[[], dict] | None = None,
-                 read_manifest: el.ManifestReader | None = None) -> list[str]:
+                 read_manifest: el.ManifestReader | None = None,
+                 read_spec: SpecReader | None = None) -> list[str]:
     """Problems with one Monte Carlo record.
 
     `read_pins` is the invocation's reader of sim/pdk-pins.json (`mx.pin_reader`), the same one
     the corner records are judged through; without one the pin file is read for this record alone.
     `read_manifest` is likewise the invocation's reader of cited manifests (`el.manifest_reader`).
+    `read_spec` is the experiment's reader of its live mc.json (`live_spec_reader`), which only a
+    stored record needs; without one the spec is read for this record alone.
     """
     rid = rec.stem
     fields, text, problems = check_record_header(rec, exp_dir / "records", REQUIRED_FIELDS)
@@ -94,11 +125,10 @@ def check_record(exp_dir: Path, rec: Path, read_pins: Callable[[], dict] | None 
         # the one both the Stored evidence table and the record's declared corner coverage are
         # checked against (stored_coverage): another record's manifest cited elsewhere in the text
         # must not steer either check.
-        data, errs = el.load_cited_manifest(cite, rid, exp_dir.parent.parent, read_manifest)
+        data, errs = el.check_cited_evidence(cite, text, rid, exp_dir.parent.parent, read_manifest)
         problems += errs
         if data is not None:  # None: missing or unreadable, reported above
-            problems += el.check_stored_table(text, rid, data)
-            problems += stored_coverage(fields, rid, exp_dir, data)
+            problems += stored_coverage(fields, rid, exp_dir, data, read_spec)
         if cdir.exists():
             problems.append(f"{rid}: campaigns/{rid}/ is committed but the record cites stored evidence")
         return problems
@@ -144,7 +174,8 @@ def _num_eq(text: str, value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and float(text) == float(value)
 
 
-def stored_coverage(fields: dict, rid: str, exp_dir: Path, data: dict) -> list[str]:
+def stored_coverage(fields: dict, rid: str, exp_dir: Path, data: dict,
+                    read_spec: SpecReader | None = None) -> list[str]:
     """Corner coverage of a stored-citation record, re-derived from committed bytes only.
 
     A stored record's PASS/FAIL cannot be re-derived here (the bytes live in the artifact store),
@@ -163,16 +194,15 @@ def stored_coverage(fields: dict, rid: str, exp_dir: Path, data: dict) -> list[s
     consistency only: a degraded record's corner count `M` is taken on the record's word, because
     nothing committed records the frozen corner set (see sim/README.md) — never silently
     claiming full confidence.
+
+    `read_spec` supplies the live spec and its digest (`live_spec_reader`): `lint_experiment`
+    passes one reader, so its records share a single capture. Without one the file is read here,
+    on every call.
     """
     bad: list[str] = []
-    spec_path = exp_dir / "testbench" / "mc.json"
-    try:
-        spec_bytes = spec_path.read_bytes()
-    except (OSError, ValueError) as exc:
-        bad.append(f"{rid}: unreadable JSON {spec_path.name} ({exc})")
-        spec = None
-    else:
-        spec = load_json_bytes(spec_bytes, spec_path.name, bad, rid)
+    spec, spec_sha, spec_error = (read_spec or live_spec_reader(exp_dir))()
+    if spec_error:
+        bad.append(f"{rid}: {spec_error}")
     if not isinstance(spec, dict) or spec.get("schema") != mm.SCHEMA:
         return bad + [f"{rid}: live testbench/mc.json is missing or not a {mm.SCHEMA} document; "
                       f"corner coverage cannot be checked"]
@@ -180,12 +210,12 @@ def stored_coverage(fields: dict, rid: str, exp_dir: Path, data: dict) -> list[s
     corners = {c["id"]: c for c in spec.get("corners", []) if isinstance(c, dict) and isinstance(c.get("id"), str)}
     if not rcv_ids or not corners:
         return bad + [f"{rid}: live mc.json declares no receivers/corners; corner coverage cannot be checked"]
-    stems = [f"{r}-{c}" for r in rcv_ids for c in corners]
-    if len(stems) != len(set(stems)):
+    nominal = {f"{mm.campaign_stem(r, c, 'nominal')}.request.json": c for r in rcv_ids for c in corners}
+    if len(nominal) != len(rcv_ids) * len(corners):
         return bad + [f"{rid}: mc.json receivers x corners yields ambiguous campaign object names; "
                       f"coverage cannot be derived from the manifest"]
     basenames = {(e.get("name") or "").rsplit("/", 1)[-1] for e in data["entries"] if isinstance(e, dict)}
-    ran = {c for r in rcv_ids for c in corners if f"{r}-{c}-nominal.request.json" in basenames}
+    ran = {nominal[name] for name in nominal.keys() & basenames}
     if not ran:
         return bad + [f"{rid}: the cited manifest has no mismatch campaign object "
                       f"(<receiver>-<corner>-nominal.request.json); no corner coverage could be established"]
@@ -215,7 +245,7 @@ def stored_coverage(fields: dict, rid: str, exp_dir: Path, data: dict) -> list[s
     mc_entries = [e for e in data["entries"] if isinstance(e, dict)
                   and (e.get("name") or "").rsplit("/", 1)[-1] == "mc.json"]
     shas = sorted({e["sha256"] for e in mc_entries if isinstance(e.get("sha256"), str)})
-    byte_exact = len(shas) == 1 and shas[0] == sha256_bytes(spec_bytes)
+    byte_exact = len(shas) == 1 and shas[0] == spec_sha
     if len(shas) != 1:
         bad.append(f"{rid}: the cited manifest has no single mc.json object; which spec the campaign "
                    f"froze cannot be established")
@@ -445,6 +475,8 @@ def lint_experiment(exp_dir: Path, read_pins: Callable[[], dict] | None = None,
     `read_pins` is the invocation's reader of sim/pdk-pins.json (`mx.pin_reader`), shared with
     every other experiment of both record families; without one this experiment gets its own.
     `read_manifest` (`el.manifest_reader`) is shared, and defaulted, the same way.
+    The live `testbench/mc.json` is captured at most once per call (`live_spec_reader`), so all
+    of the experiment's stored records are compared with the same spec.
     A stored campaign summary (`campaigns/*.md`) is not judged here: `evidence_lint.lint_all`
     checks every experiment's, once (`check_campaign_summaries`). What is left under
     `campaigns/` is a legacy evidence directory `campaigns/<id>/`, which a record must cite.
@@ -452,11 +484,12 @@ def lint_experiment(exp_dir: Path, read_pins: Callable[[], dict] | None = None,
     problems: list[str] = []
     read_pins = read_pins if read_pins is not None else mx.pin_reader()
     read_manifest = read_manifest if read_manifest is not None else el.manifest_reader()
+    read_spec = live_spec_reader(exp_dir)
     rec_dir = exp_dir / "records"
     rids = set()
     for rec in sorted(rec_dir.glob("*.md")) if rec_dir.is_dir() else []:
         rids.add(rec.stem)
-        problems += check_record(exp_dir, rec, read_pins, read_manifest)
+        problems += check_record(exp_dir, rec, read_pins, read_manifest, read_spec)
     d = exp_dir / "campaigns"
     for p in sorted(d.iterdir()) if d.is_dir() else []:
         if not (p.is_file() and p.suffix == ".md") and p.stem not in rids:

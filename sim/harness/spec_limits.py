@@ -302,9 +302,10 @@ def measurement_limits(experiment: str, tb: dict, rows: dict | None = None) -> d
         # klt grades the raw (pre-scale) value: convert the row bounds to raw
         # units, keeping the row's own numbers (the display-unit bounds the
         # `unit` string names) for the record's limits column.
-        limits = {k: float(v) / scale for k, v in bounds.items() if k in ("min", "max")}
+        display = {k: float(v) for k, v in bounds.items() if k in ("min", "max")}
+        limits = {k: v / scale for k, v in display.items()}
         entry = {"row": row, "role": role, "limits": limits, "scale": scale,
-                 "display_limits": {k: float(v) for k, v in bounds.items() if k in ("min", "max")}}
+                 "display_limits": display}
         if bounds.get("unit"):
             entry["unit"] = bounds["unit"]
         out[name] = entry
@@ -337,7 +338,7 @@ def apply(request: dict, experiment: str, tb: dict, rows: dict | None = None) ->
     return mapping
 
 
-def cross_check(report: dict, results: list[dict], tb: dict, mapping: dict[str, dict]) \
+def cross_check(report: dict | rs.CornerIndex, results: list[dict], tb: dict, mapping: dict[str, dict]) \
         -> tuple[list[str], dict]:
     """Envelope-vs-harness verdict agreement for every limited measurement.
 
@@ -351,15 +352,7 @@ def cross_check(report: dict, results: list[dict], tb: dict, mapping: dict[str, 
     closed on a status it did not enumerate.
     """
     envelope: dict[str, dict[str, str]] = {}
-    for c in report.get("corners") or []:
-        if not isinstance(c, dict):
-            continue
-        # key by the matrix tuple, not the report's own corner_id spelling: the
-        # results side carries mx.corner_id(...) ids (tt_27c_3.30v) while a klt
-        # report spells them differently (tt/3.300V/27C)
-        k = rs.corner_key(c)
-        if k is None:
-            continue
+    for k, c in rs.index_corners(report).last.items():
         envelope[mx.corner_id(*k)] = {m.get("name"): m.get("status")
                                       for m in c.get("measurements") or [] if isinstance(m, dict)}
     checks = tb.get("checks") or {}
@@ -405,7 +398,7 @@ def render_cross(summary: dict[str, dict], mapping: dict[str, dict]) -> list[str
              "|---|---|---|---|---|---|"]
     for name in sorted(summary):
         entry = mapping[name]
-        b = entry.get("display_limits") or entry["limits"]
+        b = entry["display_limits"]
         parts = []
         if "min" in b:
             parts.append(f">= {b['min']:g}")

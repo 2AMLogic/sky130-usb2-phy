@@ -122,6 +122,7 @@ from check_records import (  # noqa: E402  (path set above on purpose)
     is_sentinel,
     supply_to_signal_pairings,
 )
+from record_projections import utmi_erc_fields  # noqa: E402  (path set above on purpose)
 
 REPO_ROOT = run_flow.REPO_ROOT
 EXPERIMENT = "utmi-top"
@@ -301,23 +302,6 @@ def pinned_drc_release(coverage: dict | None = None) -> str:
     return f"klayout-tools=={coverage['klt_release']['package_version']}"
 
 
-def klt_from_of(klt_cmd: list[str] | None) -> str | None:
-    """The `--from` requirement of a `uvx --from REQ klt` command prefix, if it names one.
-
-    Both uvx spellings are read (`--from REQ` and `--from=REQ`). A blank
-    requirement counts as none.
-    """
-    for i, tok in enumerate(klt_cmd or []):
-        if tok == "--from" and i + 1 < len(klt_cmd):
-            req = klt_cmd[i + 1]
-        elif tok.startswith("--from="):
-            req = tok[len("--from="):]
-        else:
-            continue
-        return req.strip() or None
-    return None
-
-
 class SavedStaRequest(NamedTuple):
     contents: bytes
     document: dict
@@ -367,11 +351,6 @@ def read_drc_invocation(work: Path) -> DrcInvocation:
     if not isinstance(runner, str) or not runner.strip():
         raise run_flow.StageError(f"{path.name} in {work} names no DRC runner; re-run the corner")
     return DrcInvocation(contents, runner)
-
-
-def pinned_deck_hash(coverage: dict | None = None) -> str:
-    coverage = coverage if coverage is not None else run_flow.load_json(FLOW_DIR / "drc-deck-coverage.json")
-    return coverage["content_hash"]
 
 
 def static_gate_problems(requests: dict[str, dict]) -> list[str]:
@@ -448,12 +427,6 @@ def plan(requests: dict[str, dict]) -> list[dict]:
 # Execution
 # ---------------------------------------------------------------------------
 Runner = Callable[[list, Path, dict], dict]
-
-
-def _save(work: Path, name: str, data) -> str:
-    path = work / name
-    run_flow.write_json(path, data)
-    return name
 
 
 class StageReport(NamedTuple):
@@ -713,20 +686,15 @@ def erc_findings(corner: str, erc: dict) -> list[str]:
 
 
 def erc_meta(erc: dict) -> dict:
-    cov = erc.get("erc_coverage") or {}
-    checked = cov.get("checked") or []
     gates = erc.get("gates") or []
     violating = [g for g in gates if g.get("antenna_verdict") == "violate"]
+    supply = utmi_erc_fields(erc, strict_ids=True)
     return {
         "status": erc.get("status"),
-        "erc_status": erc.get("erc_status"),
-        "erc_finding_count": erc.get("erc_finding_count"),
+        "erc_status": supply.pop("erc_status"),
+        "erc_finding_count": supply.pop("erc_finding_count"),
         "erc_findings": erc.get("erc_findings") or [],
-        "supply_islands": {n.get("name"): n.get("matched_islands") for n in (erc.get("nets") or [])},
-        "ties_checked": [x for x in checked if x.startswith("erc.missing_tie")],
-        "ties_skipped": [x for x in (cov.get("skipped") or []) if "missing_tie" in json.dumps(x)],
-        "supply_short_checked": [x for x in checked if x.startswith("erc.supply_short")],
-        "connectivity_inapplicable": cov.get("inapplicable") or [],
+        **supply,
         "antenna": {
             "status": erc.get("status"),
             "verdicts": (erc.get("antenna_summary") or {}).get("gates"),
@@ -759,7 +727,7 @@ def run_corner(
     work: Path,
     env: dict,
     runner: Runner = run_flow.run_klt,
-    klt_cmd: list[str] | None = None,
+    drc_klt_from: str | None = None,
     coverage: dict | None = None,
     timed_def: Path | None = None,
     reports: dict[str, StageReport] | None = None,
@@ -830,7 +798,7 @@ def run_corner(
         current = "place_and_route"
         request_name = REQUEST_NAMES[current]
         staged_netlist, input_digest = stage_netlist(work)
-        _save(work, request_name, run_flow.chain_par(requests[current], str(staged_netlist)))
+        run_flow.write_json(work / request_name, run_flow.chain_par(requests[current], str(staged_netlist)))
         par = runner(["place-and-route", request_name], work, env)
         record(current, par, request_name)
         paths = {
@@ -846,14 +814,14 @@ def run_corner(
         for step in sta_steps(requests):
             current = step["stage"]
             request_name = REQUEST_NAMES[current]
-            _save(work, request_name, run_flow.chain_sta(step["request"], str(timed)))
+            run_flow.write_json(work / request_name, run_flow.chain_sta(step["request"], str(timed)))
             record(current, runner(step["cmd"], work, env), request_name)
 
         current = "extract"
         out = extract_output(work).resolve()
         out.parent.mkdir(parents=True, exist_ok=True)
         request_name = REQUEST_NAMES[current]
-        _save(work, request_name, run_flow.chain_extract(requests[current], paths["gds"], str(out)))
+        run_flow.write_json(work / request_name, run_flow.chain_extract(requests[current], paths["gds"], str(out)))
         record(current, runner(["extract", request_name], work, env), request_name)
         if not out.is_file():
             # Fall back to the envelope's own path; a missing field raises here
@@ -867,31 +835,25 @@ def run_corner(
 
         current = "lvs"
         request_name = REQUEST_NAMES[current]
-        _save(work, request_name,
-              run_flow.chain_lvs(requests[current], paths["extracted"], paths["verilog"]))
+        run_flow.write_json(work / request_name,
+                            run_flow.chain_lvs(requests[current], paths["extracted"], paths["verilog"]))
         record(current, runner(["lvs", request_name], work, env), request_name)
 
         current = "drc"
-        # One effective requirement drives both the command and the saved invocation.
-        if klt_cmd:
-            klt_from = klt_from_of(klt_cmd)
-            if klt_from is None:
-                raise run_flow.StageError(
-                    f"DRC command prefix {klt_cmd!r} names no `--from` requirement; "
-                    "refusing to record the coverage default as the runner"
-                )
-        else:
-            klt_from = pinned_drc_release(coverage)
+        klt_from = drc_klt_from or pinned_drc_release(coverage)
+        runner_label = klt_from.strip()
+        if not runner_label:
+            raise run_flow.StageError("--drc-klt-from must name a DRC runner")
         argv = drc_argv(paths["gds"])
         request_name = REQUEST_NAMES[current]
-        _save(work, request_name, {"argv": ["klt", *argv], "klt_from": klt_from})
-        record(current, runner(argv, work, env, klt_cmd or ["uvx", "--from", klt_from, "klt"]),
-               request_name)
+        run_flow.write_json(work / request_name, {"argv": ["klt", *argv], "klt_from": runner_label})
+        record(current, runner(argv, work, env, ["uvx", "--from", klt_from, "klt"]), request_name)
         deck_hash = (results[current].get("provenance") or {}).get("deck", {}).get("content_hash")
-        if deck_hash != pinned_deck_hash(coverage):
+        expected_hash = coverage["content_hash"]
+        if deck_hash != expected_hash:
             raise run_flow.StageError(
                 f"DRC ran deck {deck_hash} but flow/drc-deck-coverage.json pins "
-                f"{pinned_deck_hash(coverage)} -- the record could not be linted"
+                f"{expected_hash} -- the record could not be linted"
             )
         if timed_hash is not None and run_flow.sha256_file(timed) != timed_hash:
             raise run_flow.StageError(
@@ -1672,7 +1634,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  top      : {TOP}")
     print(f"  netlist  : {run_flow.rel_to_repo(NETLIST)}")
     print(f"  corners  : {', '.join(corners)}")
-    print(f"  drc klt  : {klt_from} (deck {pinned_deck_hash(coverage)[:22]}...)")
+    print(f"  drc klt  : {klt_from} (deck {coverage['content_hash'][:22]}...)")
     print(f"  erc klt  : {args.erc_klt_from} (needs >= 0.10.11: --omit-antenna-tables with --pdk)")
     print(f"  layout   : of record = the {LAYOUT_OF_RECORD_CORNER} build ({LAYOUT_OF_RECORD_DECISION});"
           " every corner's STA sessions read its DEF")
@@ -1712,7 +1674,6 @@ def main(argv: list[str] | None = None) -> int:
         print(f"run_physical_utmi_top: {exc}", file=sys.stderr)
         return 2
     or_version = run_flow.openroad_version()
-    klt_cmd = ["uvx", "--from", klt_from, "klt"]
 
     summaries: list[dict] = []
     reports: dict[str, dict[str, StageReport]] = {}
@@ -1730,7 +1691,7 @@ def main(argv: list[str] | None = None) -> int:
         # Kept for the publisher only when records will be written; an
         # inspection run leaves only the work directory's scratch copies.
         kept = None if args.no_record else reports.setdefault(corner, {})
-        summary = run_corner(corner, BUILD_ROOT / corner, env, klt_cmd=klt_cmd, coverage=coverage,
+        summary = run_corner(corner, BUILD_ROOT / corner, env, drc_klt_from=klt_from, coverage=coverage,
                              timed_def=timed_def, reports=kept, revision=revision)
         summaries.append(summary)
         print(f"  timing={summary['timing'].get('verdict')}/{summary['timing'].get('hold_verdict')}"

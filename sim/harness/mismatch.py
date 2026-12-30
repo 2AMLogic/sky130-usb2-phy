@@ -100,10 +100,10 @@ def build_body(exp_dir: Path, rcv: dict, control: bool,
     source = (rcv["netlist"], *rcv.get("include", []))
     if source not in nominals:
         tb_dir = exp_dir / "testbench"
-        text = (tb_dir / rcv["netlist"]).read_text()
-        for inc in rcv.get("include", []):
-            text += f"\n* ---- included: {inc} ----\n" + (tb_dir / inc).read_text()
-        nominals[source] = text
+        # Read as text to normalize newlines before matching control replacements.
+        deck = (tb_dir / rcv["netlist"]).read_text().encode()
+        includes = ((name, (tb_dir / name).read_text().encode()) for name in source[1:])
+        nominals[source] = runner.compose_snapshot(deck, includes).decode()
     text = nominals[source]
     if control:
         text = apply_control_replacements(rcv, text)
@@ -337,14 +337,14 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
         # that has a complete one (every sample simulated), else from the last that has any.
         # Only the selected output directories are copied, once every candidate has been compared.
         chosen: dict[str, tuple[dict, Path | None]] = {}  # by request: envelope entry, its output directory
+        selected = {c["stem"] for c in campaigns}
         for k, d in enumerate(from_work):
             envelope_bytes = (d / "klt-batch-set.json").read_bytes()
             src = json.loads(read_text_bytes(envelope_bytes))
             (work / f"klt-batch-set-{k}.json").write_bytes(envelope_bytes)
             for r in src.get("requests", []):
                 stem = Path(r["request"]).name.removesuffix(".request.json")
-                c = next((c for c in campaigns if c["stem"] == stem), None)
-                if c is None:
+                if stem not in selected:
                     continue
                 for suffix in (".request.json", ".spice"):
                     if (d / f"{stem}{suffix}").read_bytes() != (work / f"{stem}{suffix}").read_bytes():
@@ -394,12 +394,12 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
             c["report"] = None
         else:
             raw = path.read_bytes()
-            (work / f"{c['stem']}.report.json").write_bytes(raw)
+            c["report"] = f"{c['stem']}.report.json"
+            (work / c["report"]).write_bytes(raw)
             doc = json.loads(read_text_bytes(raw))
             if not _every_sample_simulated(doc):
                 problems.append(f"{c['stem']}: not every sample simulated (a lost, interrupted or errored "
                                 "sample); the report is kept as the evidence of that")
-            c["report"] = path
             c["exec_pdk"] = exec_pdk(doc)
             problems += pdk_problems(c["stem"], c["exec_pdk"], {"open_pdks_commit": env_info["open_pdks_commit"],
                                                                  "lib_sha256": env_info["lib_sha256"]})
@@ -408,12 +408,12 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
         if not record:
             return 2
     return _grade_and_record(spec, spec_bytes, exp_dir, work, rid, now, klt, env_info, campaigns, problems, record,
-                             supersedes, [d.name for d in from_work] if from_work else None, covered)
+                             supersedes, covered=covered,
+                             collected_from=[d.name for d in from_work] if from_work else None)
 
 
 def _grade_and_record(spec, spec_bytes: bytes, exp_dir, work, rid, now, klt, env_info, campaigns, problems, record,
-                      supersedes, collected_from=None, covered=None) -> int:
-    covered = list(spec["corners"]) if covered is None else covered
+                      supersedes, *, covered: list[dict], collected_from: list[str] | None = None) -> int:
     yields = []
     cpath = {(c["receiver"], c["corner"], c["kind"]): c for c in campaigns}
     for rcv in spec["receivers"]:
@@ -424,8 +424,7 @@ def _grade_and_record(spec, spec_bytes: bytes, exp_dir, work, rid, now, klt, env
             stem = f"{rcv['id']}-{corner['id']}"
             (work / f"{stem}.limits.json").write_text(
                 json.dumps(resolve_limits(spec, rcv, corner), indent=2) + "\n")
-            nrep, crep = f"{nom['stem']}.report.json", f"{ctl['stem']}.report.json"
-            ys = _run([klt, "yield-samples", nrep, "--negative-control", crep, "--description",
+            ys = _run([klt, "yield-samples", nom["report"], "--negative-control", ctl["report"], "--description",
                        rcv["control"]["description"], "--format", "json"], work)
             if ys.returncode != 0:
                 problems.append(f"{stem}: klt yield-samples exit {ys.returncode}: {(ys.stderr or ys.stdout)[-400:]}")
@@ -476,7 +475,7 @@ def _grade_and_record(spec, spec_bytes: bytes, exp_dir, work, rid, now, klt, env
         for suffix in (".spice", ".request.json"):
             files[f"{c['stem']}{suffix}"] = (work / f"{c['stem']}{suffix}").read_bytes()
         if c["report"]:
-            files[f"{c['stem']}.report.json"] = (work / f"{c['stem']}.report.json").read_bytes()
+            files[c["report"]] = (work / c["report"]).read_bytes()
         camp_rows.append({"receiver": c["receiver"], "corner": c["corner"], "kind": c["kind"],
                           "stem": c["stem"], "job_ids": c["job_ids"], "report": bool(c["report"]),
                           "exec_pdk": c.get("exec_pdk")})

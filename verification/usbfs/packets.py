@@ -5,7 +5,7 @@ named stimulus scenarios and negative-control mutations on top of it.
 """
 
 from . import crc, nrzi, pid, stuffing
-from .bits import bits_of_byte, bits_to_bytes, bytes_to_bits, value_of_bits
+from .bits import bits_of_byte, bits_of_int, bits_to_bytes, bytes_to_bits, value_of_bits
 from .linestate import LineState, level_to_state, state_to_level
 
 # USB 2.0 Spec Rev 2.0 section 7.1.9: EOP is two bit times of SE0 followed
@@ -54,15 +54,13 @@ def raw_field_bits(pid_name, *, addr=None, endp=None, frame_number=None, payload
         if pid_name == "SOF":
             if frame_number is None or not (0 <= frame_number < 2**11):
                 raise PacketError("SOF requires an 11-bit frame_number")
-            field_bits = [(frame_number >> i) & 1 for i in range(11)]
+            field_bits = bits_of_int(frame_number, 11)
         else:
             if addr is None or not (0 <= addr < 2**7):
                 raise PacketError(f"{pid_name} requires a 7-bit addr")
             if endp is None or not (0 <= endp < 2**4):
                 raise PacketError(f"{pid_name} requires a 4-bit endp")
-            field_bits = [(addr >> i) & 1 for i in range(7)] + [
-                (endp >> i) & 1 for i in range(4)
-            ]
+            field_bits = bits_of_int(addr, 7) + bits_of_int(endp, 4)
         return pid_bits + field_bits + crc.crc5_bits(field_bits)
     if pid_name in pid.DATA_PIDS:
         if payload is None:

@@ -67,6 +67,7 @@ kept for inspection only.
 from __future__ import annotations
 
 import argparse
+import copy
 import datetime as dt
 import json
 import os
@@ -87,7 +88,7 @@ from record_projections import (  # noqa: E402
     fv_counts,
     sdf_dropped_counts,
 )
-from check_records import RECORD_KIND_POSTLAYOUT  # noqa: E402  (path set above on purpose)
+from check_records import RECORD_KIND_POSTLAYOUT, sha256_bytes  # noqa: E402  (path set above on purpose)
 
 REPO_ROOT = run_flow.REPO_ROOT
 EXPERIMENT = "utmi-top"
@@ -114,13 +115,14 @@ DEFAULT_KLT = (
 EXTRACT_REQUEST = FLOW_DIR / "request-extract-parasitics-usb_utmi_top.json"
 STA_REQUEST = FLOW_DIR / "request-sta-sdf-usb_utmi_top.json"
 FV_TEMPLATE = FLOW_DIR / EXPERIMENT / "postlayout-fv-request.template.json"
+CORNERS_PATH = FLOW_DIR / "corners.json"
 TESTBENCH = VERIFICATION_DIR / "test_usb_utmi_top.py"
 TESTBENCH_MODULE = "test_usb_utmi_top"
 
 STAGED_INPUTS = {
-    "gds": (f"{TOP}.gds", LAYOUT_DIR / f"{TOP}.gds"),
-    "def": (f"{TOP}.def", LAYOUT_DIR / f"{TOP}.def"),
-    "asbuilt": (f"{TOP}.asbuilt.v", LAYOUT_DIR / f"{TOP}.asbuilt.v"),
+    "gds": LAYOUT_DIR / f"{TOP}.gds",
+    "def": LAYOUT_DIR / f"{TOP}.def",
+    "asbuilt": LAYOUT_DIR / f"{TOP}.asbuilt.v",
 }
 COMMITTED_OUTPUTS = {"spef": f"{TOP}.spef", "sdf": f"{TOP}.sdf"}
 
@@ -206,7 +208,7 @@ TESTBENCH_NOTE = (
 WHY_NOT_SPICE = (
     "klt functional-verification runs Verilog sources through Icarus; it has "
     "no SPICE-simulator path, so it cannot execute layout/usb_utmi_top."
-    "extracted.spice. layout/usb_utmi_top.asbuilt.v is the practical, "
+    "extracted.spice. {netlist_rel} is the practical, "
     "tool-available stand-in: the physical record's LVS stage proved it "
     "structurally equivalent to the extracted netlist (status: match), so "
     "exercising it with back-annotated post-route delays is a post-layout "
@@ -291,13 +293,11 @@ def resolve_extract_parasitics(template: Path, gds_path: str, def_path: str) -> 
 def resolve_sta_sdf(template: Path, corner: str, def_path: str, spef_path: str) -> dict:
     """The SDF-producing STA request: the template with three chained values.
 
-    Pure, like `run_flow.resolve_sta`: a fresh copy of the committed template
-    with `pdk.corner` and the two stage inputs substituted. The two-clock
-    constraints and `sdf: true` pass through exactly as committed.
+    Pure: `run_flow.resolve_sta` (a fresh copy of the committed template with
+    `pdk.corner` and `def` substituted) plus `spef`. The two-clock constraints
+    and `sdf: true` pass through exactly as committed.
     """
-    request = run_flow.load_json(template)
-    request["pdk"]["corner"] = corner
-    request["def"] = def_path
+    request = run_flow.resolve_sta(template, corner, def_path)
     request["spef"] = spef_path
     return request
 
@@ -305,7 +305,7 @@ def resolve_sta_sdf(template: Path, corner: str, def_path: str, spef_path: str) 
 def resolve_fv_request(
     template: Path,
     *,
-    pdk_verilog: Path,
+    cell_sources: list[Path],
     netlist: Path,
     sdf: Path,
     testcase: list[str] | None,
@@ -320,8 +320,7 @@ def resolve_fv_request(
     if "FUNCTIONAL" in ((request.get("options") or {}).get("defines") or {}):
         raise StageError("the post-layout FV template must not define FUNCTIONAL alongside options.sdf")
     request["sources"] = [
-        str(pdk_verilog / "primitives.v"),
-        str(pdk_verilog / f"{CELL_LIBRARY}.v"),
+        *(str(source) for source in cell_sources),
         str(netlist),
     ]
     request["testbench"]["testcase"] = testcase
@@ -448,7 +447,7 @@ def layout_key(committed: Path) -> str:
 
 
 def stage_inputs(work: Path, layout_digests: dict[str, str]) -> dict[str, Path]:
-    """Copy the committed layout artifacts into the work directory, hash-checked.
+    """Copy the committed layout artifacts into the work directory, hash-checked, keyed by role.
 
     The openroad container wrapper bind-mounts only `$PWD`, and `klt sta`
     runs it with the request's directory as `$PWD`, so the DEF must live in
@@ -460,17 +459,17 @@ def stage_inputs(work: Path, layout_digests: dict[str, str]) -> dict[str, Path]:
     """
     staged: dict[str, Path] = {}
     work.mkdir(parents=True, exist_ok=True)
-    for _key, (name, committed) in STAGED_INPUTS.items():
+    for role, committed in STAGED_INPUTS.items():
         if not committed.is_file():
             raise StageError(
                 f"missing {run_flow.rel_to_repo(committed)} -- run flow/run_physical_utmi_top.py first"
             )
-        target = work / name
+        target = work / committed.name
         shutil.copy2(committed, target)
         rel = layout_key(committed)
         if run_flow.sha256_file(target) != layout_digests.get(rel):
-            raise StageError(f"staged {name} differs from the {rel} checked at preflight")
-        staged[name] = target
+            raise StageError(f"staged {committed.name} differs from the {rel} checked at preflight")
+        staged[role] = target
     return staged
 
 
@@ -537,7 +536,7 @@ def run_stages(
         current = "parasitics_extract"
         launched.add(current)
         extract_request = resolve_extract_parasitics(
-            EXTRACT_REQUEST, str(staged[f"{TOP}.gds"]), str(staged[f"{TOP}.def"])
+            EXTRACT_REQUEST, str(staged["gds"]), str(staged["def"])
         )
         run_flow.write_json(work / REQUEST_NAMES[current], extract_request)
         requests[current] = extract_request
@@ -550,7 +549,7 @@ def run_stages(
 
         current = "sta_sdf"
         launched.add(current)
-        sta_request = resolve_sta_sdf(STA_REQUEST, CORNER, str(staged[f"{TOP}.def"]), str(spef))
+        sta_request = resolve_sta_sdf(STA_REQUEST, CORNER, str(staged["def"]), str(spef))
         run_flow.write_json(work / REQUEST_NAMES[current], sta_request)
         requests[current] = sta_request
         results[current] = runner(["sta", REQUEST_NAMES[current]], work, env, klt_cmd)
@@ -566,7 +565,7 @@ def run_stages(
         current = "functional_verification_full_suite"
         launched.add(current)
         full_request = resolve_fv_request(
-            FV_TEMPLATE, pdk_verilog=cell_sources[0].parent, netlist=staged[f"{TOP}.asbuilt.v"],
+            FV_TEMPLATE, cell_sources=cell_sources, netlist=staged["asbuilt"],
             sdf=Path(sdf), testcase=None,
         )
         requests[current] = full_request
@@ -576,15 +575,13 @@ def run_stages(
         current = "functional_verification"
         classification = classify_full_suite(results["functional_verification_full_suite"])
         launched.add(current)
-        fv_request = resolve_fv_request(
-            FV_TEMPLATE, pdk_verilog=cell_sources[0].parent, netlist=staged[f"{TOP}.asbuilt.v"],
-            sdf=Path(sdf), testcase=classification["selected"],
-        )
+        fv_request = copy.deepcopy(full_request)
+        fv_request["testbench"]["testcase"] = classification["selected"]
         requests[current] = fv_request
         results[current] = fv_run(fv_request, env, runner, klt_cmd)
         stage_status[current] = "ran"
         coverage = clock_domain_coverage(
-            staged[f"{TOP}.asbuilt.v"].read_text(encoding="utf-8"), Path(sdf).read_text(encoding="utf-8")
+            staged["asbuilt"].read_text(encoding="utf-8"), Path(sdf).read_text(encoding="utf-8")
         )
         current = None
     except (run_flow.StageError, ClockCoverageError) as exc:
@@ -625,7 +622,7 @@ def run_stages(
 def layout_hashes() -> dict[str, str]:
     return {
         layout_key(committed): run_flow.sha256_file(committed)
-        for _name, committed in STAGED_INPUTS.values()
+        for committed in STAGED_INPUTS.values()
         if committed.is_file()
     }
 
@@ -667,22 +664,39 @@ def input_paths() -> list[Path]:
     `git_revision`, and the lint re-derives every verdict from the committed
     envelopes, so hashing the minting script bought only forced re-runs.
     """
-    paths = [committed for _name, committed in STAGED_INPUTS.values()]
+    paths = list(STAGED_INPUTS.values())
     paths += [
         EXTRACT_REQUEST,
         STA_REQUEST,
         FV_TEMPLATE,
         TESTBENCH,
         VERIFICATION_DIR / "monitors.py",
-        FLOW_DIR / "corners.json",
+        CORNERS_PATH,
     ]
     paths += sorted((VERIFICATION_DIR / "usbfs").glob("*.py"))
     return paths
 
 
-def record_input_hashes(layout_digests: dict[str, str]) -> dict[str, str]:
+def read_corner_matrix() -> tuple[dict, str]:
+    """The corner matrix and the digest of the bytes it was decoded from.
+
+    One read, so the record's `corner_matrix` disclosure and its input pin
+    describe the same bytes.
+    """
+    rel = run_flow.rel_to_repo(CORNERS_PATH)
+    try:
+        data = CORNERS_PATH.read_bytes()
+        matrix = json.loads(data.decode("utf-8"))
+    except (OSError, ValueError) as exc:
+        raise StageError(f"cannot read the corner matrix {rel}: {exc}; nothing to record") from exc
+    if not isinstance(matrix, dict):
+        raise StageError(f"the corner matrix {rel} is not a JSON object; nothing to record")
+    return matrix, sha256_bytes(data)
+
+
+def record_input_hashes(layout_digests: dict[str, str], corners_digest: str) -> dict[str, str]:
     """Collect provenance inputs before writing any of the record's outputs."""
-    required_inputs = {committed for _name, committed in STAGED_INPUTS.values()}
+    required_inputs = set(STAGED_INPUTS.values())
     inputs = {}
     for path in input_paths():
         required = path in required_inputs
@@ -693,6 +707,8 @@ def record_input_hashes(layout_digests: dict[str, str]) -> dict[str, str]:
             if rel not in layout_digests:
                 raise StageError(f"required layout input {rel} was not verified")
             inputs[rel] = layout_digests[rel]
+        elif path == CORNERS_PATH:
+            inputs[rel] = corners_digest
         elif path.exists():
             inputs[rel] = run_flow.sha256_file(path)
     return inputs
@@ -870,11 +886,12 @@ def fv_stage(
     environment = envelope.get("environment") or {}
     sdf = environment.get("sdf") or {}
     sources = [entry for entry in (environment.get("sources") or []) if isinstance(entry, dict)]
+    netlist_name = Path(netlist_rel).name
     dut_entry = next(
         (
             entry
             for entry in sources
-            if isinstance(entry.get("path"), str) and Path(entry["path"]).name == f"{TOP}.asbuilt.v"
+            if isinstance(entry.get("path"), str) and Path(entry["path"]).name == netlist_name
         ),
         {},
     )
@@ -918,7 +935,7 @@ def fv_stage(
                 "physical record). The envelope's environment.sources names the staged copy "
                 "in flow/build/, hash-checked byte for byte against the committed file"
             ),
-            "why_not_the_extracted_spice_netlist": WHY_NOT_SPICE,
+            "why_not_the_extracted_spice_netlist": WHY_NOT_SPICE.format(netlist_rel=netlist_rel),
         },
         "cell_library": {
             "name": CELL_LIBRARY,
@@ -956,7 +973,7 @@ def build_record_meta(
     """Assemble metadata from the verified envelopes and collected input digests."""
     requests = summary["requests"]
     classification = summary.get("classification") or {"selected": [], "excluded": [], "test_count": 0}
-    netlist_rel = layout_key(STAGED_INPUTS["asbuilt"][1])
+    netlist_rel = layout_key(STAGED_INPUTS["asbuilt"])
     artifact_dir = f"flow/{EXPERIMENT}/artifacts/{summary['record_id']}"
     fv = results["functional_verification"]
     fv_block = fv_stage(
@@ -1018,11 +1035,10 @@ def build_record_meta(
             },
             "layout": {
                 key: {
-                    "path": layout_key(committed),
-                    "sha256": input_hashes[layout_key(committed)],
+                    "path": layout_key(STAGED_INPUTS[key]),
+                    "sha256": input_hashes[layout_key(STAGED_INPUTS[key])],
                 }
                 for key in ("gds", "def")
-                for _name, committed in [STAGED_INPUTS[key]]
             },
             "layout_of_record": {
                 "corner": LAYOUT_OF_RECORD_CORNER,
@@ -1226,8 +1242,8 @@ def mint_record(summary: dict, results: dict, staged_digests: dict[str, str]) ->
     Before copying evidence, require the four envelopes, check the layout
     against the latest physical record and against `staged_digests` (what
     the stages ran on), check the produced SPEF and SDF against their
-    envelopes, and collect the input digests. Required layout
-    files must still exist when collected. Check copies against the verified
+    envelopes, read the corner matrix, and collect the input digests. Required
+    layout files must still exist when collected. Check copies against the verified
     output digests before writing the record and manifest.
     """
     missing = [REPORT_NAMES[s] for s in STAGE_ORDER if s not in results]
@@ -1263,7 +1279,8 @@ def mint_record(summary: dict, results: dict, staged_digests: dict[str, str]) ->
     if results["sta_sdf"].get("spef_content_hash") not in (spef_hash, spef_hash.removeprefix("sha256:")):
         raise StageError(f"the produced SPEF hashes to {spef_hash}, not what `klt sta` read")
     verified = {"spef": spef_hash, "sdf": sdf_hash}
-    input_hashes = record_input_hashes(layout_digests)
+    corners_cfg, corners_digest = read_corner_matrix()
+    input_hashes = record_input_hashes(layout_digests, corners_digest)
 
     record_id = "{stamp}-{sha}-{corner}".format(
         stamp=dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S"),
@@ -1297,7 +1314,7 @@ def mint_record(summary: dict, results: dict, staged_digests: dict[str, str]) ->
         results=results,
         cell_sources=cell_library_sources(summary["environment"]["pdk_root"], pdk),
         artifacts=artifacts,
-        corners_cfg=run_flow.load_json(FLOW_DIR / "corners.json"),
+        corners_cfg=corners_cfg,
         pdk=pdk,
         supersedes=supersedes,
         physical_record=physical_record,
@@ -1332,7 +1349,7 @@ def main(argv: list[str] | None = None) -> int:
     klt_cmd = shlex.split(args.klt)
     print("flow/postlayout_verify_utmi_top.py")
     print(f"  top      : {TOP} at {CORNER}")
-    print(f"  inputs   : {', '.join(run_flow.rel_to_repo(c) for _n, c in STAGED_INPUTS.values())}")
+    print(f"  inputs   : {', '.join(run_flow.rel_to_repo(c) for c in STAGED_INPUTS.values())}")
     print(f"  klt      : {args.klt}")
     if args.dry_run:
         print(f"  parasitics: klt extract <{REQUEST_NAMES['parasitics_extract']}>  (staged gds + def -> spef)")
@@ -1344,7 +1361,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"postlayout_verify_utmi_top: `{klt_cmd[0]}` is not on PATH", file=sys.stderr)
         return 2
     try:
-        missing = [run_flow.rel_to_repo(c) for _n, c in STAGED_INPUTS.values() if not c.is_file()]
+        missing = [run_flow.rel_to_repo(c) for c in STAGED_INPUTS.values() if not c.is_file()]
         if missing:
             raise StageError(
                 "missing " + ", ".join(missing) + " -- run flow/run_physical_utmi_top.py first"
