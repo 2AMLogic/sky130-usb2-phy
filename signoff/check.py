@@ -95,6 +95,7 @@ sys.path.insert(0, str(REPO_ROOT / "flow"))
 from record_projections import (  # noqa: E402  (path set above on purpose)
     ANALOG_REPORT_FILENAMES,
     LAYOUT_OF_RECORD_CORNER,
+    LAYOUT_OF_RECORD_PATHS,
     POSTLAYOUT_REPORT_FILENAMES,
     POSTLAYOUT_REQUEST_FILENAMES,
     RECORD_KIND_PHYSICAL,
@@ -209,7 +210,7 @@ ITEM2_DIGITAL = (
     "signoff/inventory/item-2-digital-layout.json",
     "signoff/evidence/item-2-digital-layout.json",
 )
-ITEM2_DIGITAL_STREAM = "layout/usb_utmi_top.gds"
+ITEM2_DIGITAL_STREAM = LAYOUT_OF_RECORD_PATHS["gds"]
 # The one committed regeneration command. The driver's source is not a bound
 # input (issue #964); the trailing shell comment is how the claim names the
 # bound inputs that the command reads.
@@ -1254,8 +1255,8 @@ def check_item2_digital(
 # is null for drc/lvs), so check_digital_native re-hashes each committed input.
 DIGITAL_DIR = "flow/utmi-top/artifacts"
 DIGITAL_STREAM = ITEM2_DIGITAL_STREAM
-DIGITAL_EXTRACTED = "layout/usb_utmi_top.extracted.spice"
-DIGITAL_ASBUILT = "layout/usb_utmi_top.asbuilt.v"
+DIGITAL_EXTRACTED = LAYOUT_OF_RECORD_PATHS["extracted"]
+DIGITAL_ASBUILT = LAYOUT_OF_RECORD_PATHS["verilog"]
 DIGITAL_NETLIST = "design/netlist/usb_utmi_top.v"
 DIGITAL_ERC = "layout/erc-supply-report-usb_utmi_top.json"
 DIGITAL_KINDS = {
@@ -1446,7 +1447,7 @@ ITEM7_ENVELOPE = POSTLAYOUT_REPORT_FILENAMES["functional_verification"]
 ITEM7_FV_REQUEST = POSTLAYOUT_REQUEST_FILENAMES["functional_verification"]
 ITEM7_STA_ENVELOPE = POSTLAYOUT_REPORT_FILENAMES["sta_sdf"]
 ITEM7_EXTRACT_ENVELOPE = POSTLAYOUT_REPORT_FILENAMES["parasitics_extract"]
-ITEM7_DEF = "layout/usb_utmi_top.def"
+ITEM7_DEF = LAYOUT_OF_RECORD_PATHS["def"]
 ITEM7_SDF = "layout/usb_utmi_top.sdf"
 ITEM7_SPEF = "layout/usb_utmi_top.spef"
 

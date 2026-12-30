@@ -24,7 +24,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from conftest import pex_envelope
+from conftest import load_entry, pex_envelope, reference_of
 
 SIM = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SIM))
@@ -32,12 +32,10 @@ sys.path.insert(0, str(SIM))
 from harness import pex_equivalence  # noqa: E402
 
 DP_PEX = SIM / "se-receiver-dp-pex"
-DP_REFERENCE = json.loads((SIM / "se-receiver-dp-thresholds/corners/"
-                           "20261020-205102-ea63f5c/report.json").read_text())
-PU_REFERENCE = json.loads((SIM / "dplus-pullup-tolerance/corners/"
-                           "20261020-174658-ca4a45a/report.json").read_text())
-DIFF_REFERENCE = json.loads((SIM / "diff-receiver-sensitivity/corners/"
-                             "20261020-172719-ca4a45a/report.json").read_text())
+# each the report its leaf bench's run.py selects
+DP_REFERENCE, PU_REFERENCE, DIFF_REFERENCE = (
+    reference_of(load_entry(bench).BENCH)
+    for bench in ("se-receiver-dp-pex", "dplus-pullup-pex", "diff-receiver-pex"))
 
 # per bench: its committed reference, the binding corner it requests beside
 # tt/3.300V/27C, its measurement count, and a corner of that reference it does

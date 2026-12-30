@@ -1378,6 +1378,27 @@ async def _sweep_eop_width(dut, clk144_period_ns):
     return received
 
 
+async def _sweep_transition_se0(dut, clk144_period_ns):
+    """Both lines low for TFST at every transition, for the clk_144 period
+    given (144 MHz here, 48 MHz on the 4x schedule): both sweep scenarios at
+    every oversampling phase, each after its zero-skew controls."""
+    await start_test(dut, clk144_period_ns, CLK_UTMI_PERIOD_NS_NOMINAL)
+    assert _TFST_SKEW.both_low_jk() == TRANSITION_SE0_MAX_NS
+    assert _TFST_SKEW.both_low_kj() == TRANSITION_SE0_MAX_NS
+    for scenario in _eop_sweep_scenarios():
+        expected = await _control_packet_at_every_phase(
+            dut, scenario, clk144_period_ns=clk144_period_ns)
+        for phase in range(EOP_SWEEP_PHASES):
+            what = (f"both lines low {TRANSITION_SE0_MAX_NS:.0f} ns at every transition, "
+                    f"{scenario.name}, phase {phase}/12")
+            mon, rst, stamps = await _receive_at_phase(
+                dut, scenario.states, phase, skew=_TFST_SKEW,
+                clk_period_ps=round(clk144_period_ns * 1000),
+            )
+            _assert_received(_packet_failure(mon, expected), rst, mon, stamps, what,
+                             clk144_period_ns)
+
+
 def _log_eop_sweep(dut, received, what):
     cases = len(EOP_SWEEP_OFFSETS_PPM) * 2 * EOP_SWEEP_PHASES * len(EOP_SWEEP_WIDTHS_NS)
     assert received == cases, f"{what}: {received} of {cases} cases received"
@@ -1433,14 +1454,4 @@ async def test_se0_of_14_ns_at_a_transition_is_not_an_eop(dut):
     interval before a K -> J transition has the SE0-then-J shape of an EOP
     and is 14 ns long. The control packet at the same phase is the
     zero-skew one."""
-    await start_test(dut)
-    assert _TFST_SKEW.both_low_jk() == TRANSITION_SE0_MAX_NS
-    assert _TFST_SKEW.both_low_kj() == TRANSITION_SE0_MAX_NS
-    for scenario in _eop_sweep_scenarios():
-        expected = await _control_packet_at_every_phase(dut, scenario)
-        for phase in range(EOP_SWEEP_PHASES):
-            what = (f"both lines low {TRANSITION_SE0_MAX_NS:.0f} ns at every transition, "
-                    f"{scenario.name}, phase {phase}/12")
-            mon, rst, stamps = await _receive_at_phase(dut, scenario.states, phase,
-                                                       skew=_TFST_SKEW)
-            _assert_received(_packet_failure(mon, expected), rst, mon, stamps, what)
+    await _sweep_transition_se0(dut, CLK144_PERIOD_NS_NOMINAL)

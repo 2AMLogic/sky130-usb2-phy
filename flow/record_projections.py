@@ -29,6 +29,8 @@ header for the flow drivers, the signoff gate and the flow lint, and raises
 `LAYOUT_OF_RECORD_CORNER` and `LAYOUT_OF_RECORD_DECISION` (#1271) name the UTMI
 build committed under `layout/` (decision record 0017), shared by the physical
 and post-layout drivers, the flow lint and the signoff gate.
+`LAYOUT_OF_RECORD_PATHS` names that build's four routed outputs by role, for
+the same readers.
 
 This module uses only the standard library. Callers supply all input data.
 """
@@ -42,6 +44,13 @@ from pathlib import Path
 
 LAYOUT_OF_RECORD_CORNER = "ss_n40C_1v60"
 LAYOUT_OF_RECORD_DECISION = "spec/decision-records/0017-utmi-top-layout-of-record.md"
+# Repo-relative paths of the layout-of-record outputs, by role.
+LAYOUT_OF_RECORD_PATHS = {
+    "gds": "layout/usb_utmi_top.gds",
+    "def": "layout/usb_utmi_top.def",
+    "verilog": "layout/usb_utmi_top.asbuilt.v",
+    "extracted": "layout/usb_utmi_top.extracted.spice",
+}
 
 # Analog layout report basenames in the order the writer freezes them.
 ANALOG_REPORT_FILENAMES = {
