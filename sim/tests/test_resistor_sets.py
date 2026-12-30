@@ -289,6 +289,50 @@ def test_variant_run_writes_a_225_point_record_the_lint_accepts(sandbox):
     assert len([n for n in man["files"] if n.endswith(".log")]) == 225
 
 
+def test_variant_run_indexes_each_report_row_once(sandbox, monkeypatch, tmp_path):
+    report = fake_report(RES)
+    expected, problems = rs.evaluate(report, RES.points(), VTB)
+    assert problems == []
+    rows = report["corners"]
+    common_log = tmp_path / "original.log"
+    common_log.write_bytes(b"original log\n")
+    for row in rows:
+        row["artifacts"]["log"] = str(common_log)
+    rows[1]["artifacts"]["log"] = None
+
+    # Give the duplicate a different value, limit verdict and raw log.
+    name = "r_c00_ohm"
+    duplicate = copy.deepcopy(rows[0])
+    duplicate["status"] = "error"
+    next(m for m in duplicate["measurements"] if m["name"] == name).update(value=0, status="fail")
+    last_log = tmp_path / "last.log"
+    last_log.write_bytes(b"last log\r\n\xff")
+    duplicate["artifacts"]["log"] = str(last_log)
+    rows.reverse()
+    rows.extend([None, duplicate, {}])
+    monkeypatch.setattr(runner, "invoke_klt", lambda *args: (report, "", 0))
+    parsed = track_calls(monkeypatch, rs, "corner_key")
+
+    assert runner.run(EXP.name, "batch", True, {}, variant="resistor-sets") == 1
+    record, = (sandbox / EXP.name / "records").glob("*.md")
+    stage = runner.WORK_DIR / ".stage" / EXP.name / record.stem
+    evidence = json.loads((stage / "evidence.json").read_bytes())
+    assert evidence["results"] == expected
+    cid, missing_log_id = (r["corner_id"] for r in expected[:2])
+    original_value = expected[0]["measurements"][name]
+    assert evidence["problems"] == [
+        "malformed corner entry in report", f"duplicate corner in report: {cid}",
+        "malformed corner entry in report",
+        f"{cid}: {name}={original_value:g} envelope limit verdict 'fail' disagrees "
+        "with the harness cross-check (inside tb.json bounds)",
+        f"{missing_log_id}: raw ngspice log not retrievable (None)",
+    ]
+    assert "| 224/1 | 225/0 | 1 |" in record.read_text()
+    assert (stage / f"{cid}.log").read_bytes() == last_log.read_bytes()
+    assert not (stage / f"{missing_log_id}.log").exists()
+    assert parsed == [(row,) for row in rows if isinstance(row, dict)]
+
+
 def _reseal(sim, rid, edit):
     """Apply `edit(cdir)` then re-seal every hash so only the semantic check can catch it."""
     cdir = sim / EXP.name / "corners" / rid

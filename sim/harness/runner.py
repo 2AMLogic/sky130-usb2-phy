@@ -453,9 +453,10 @@ def run(experiment: str, backend: str, record: bool, subset: dict, supersedes: s
             print(f"failed attempt recorded: {write_evidence(exp_dir, rid, parts)}")
         return 2
 
-    results, problems = rs.evaluate(report, points, tb)
+    index = rs.index_corners(report)
+    results, problems = rs.evaluate(index, points, tb)
     if spec_map:
-        disagreements, cross_summary = spec_limits.cross_check(report, results, tb, spec_map)
+        disagreements, cross_summary = spec_limits.cross_check(index, results, tb, spec_map)
         problems += disagreements
         parts["spec_limits"]["summary"] = cross_summary
     jid = rs.job_id(report)
@@ -470,9 +471,8 @@ def run(experiment: str, backend: str, record: bool, subset: dict, supersedes: s
         if matrix.pdk["open_pdks_commit"] not in str(pv.get("version", "")):
             problems.append(f"execution host PDK version {pv.get('version')!r} != pinned open_pdks commit")
 
-    by_key = {rs.corner_key(c): c for c in report.get("corners") or [] if isinstance(c, dict)}
     for p, r in zip(points, results):
-        c = by_key.get(mx.key(*p))
+        c = index.last.get(mx.key(*p))
         art = ((c or {}).get("artifacts") or {}).get("log")
         if c is not None and art and Path(art).is_file():
             parts["logs"][f"{r['corner_id']}.log"] = Path(art).read_bytes()

@@ -338,7 +338,7 @@ def apply(request: dict, experiment: str, tb: dict, rows: dict | None = None) ->
     return mapping
 
 
-def cross_check(report: dict, results: list[dict], tb: dict, mapping: dict[str, dict]) \
+def cross_check(report: dict | rs.CornerIndex, results: list[dict], tb: dict, mapping: dict[str, dict]) \
         -> tuple[list[str], dict]:
     """Envelope-vs-harness verdict agreement for every limited measurement.
 
@@ -352,15 +352,7 @@ def cross_check(report: dict, results: list[dict], tb: dict, mapping: dict[str, 
     closed on a status it did not enumerate.
     """
     envelope: dict[str, dict[str, str]] = {}
-    for c in report.get("corners") or []:
-        if not isinstance(c, dict):
-            continue
-        # key by the matrix tuple, not the report's own corner_id spelling: the
-        # results side carries mx.corner_id(...) ids (tt_27c_3.30v) while a klt
-        # report spells them differently (tt/3.300V/27C)
-        k = rs.corner_key(c)
-        if k is None:
-            continue
+    for k, c in rs.index_corners(report).last.items():
         envelope[mx.corner_id(*k)] = {m.get("name"): m.get("status")
                                       for m in c.get("measurements") or [] if isinstance(m, dict)}
     checks = tb.get("checks") or {}
