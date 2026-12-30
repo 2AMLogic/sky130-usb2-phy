@@ -2333,26 +2333,22 @@ def item5_corner_pin(root: Path, cite: dict) -> tuple[str | None, str]:
     return pin, ""
 
 
-def _check_analog_rows(
+def _check_analog_inputs(
     manifest: dict,
     key: str,
     rows_file: str,
+    report_kind: str,
     root: Path,
     digests: dict[Path, str] | None = None,
-) -> tuple[dict, list, bool] | None:
-    """The analog row set declared under ``spec_rows.<key>`` is bound to its
-    rows file -- the one implementation both analog items share.
+) -> tuple[dict, list[str], list[dict], bool] | None:
+    """Check the spec hash and declared row IDs, then prepare the citation list.
 
-    The rows file records the spec markdown's hash, which is re-hashed here
-    (:func:`_check_spec_hash`), and the manifest's declared ids must equal the
-    file's. That comparison is of sorted lists, not sets: a duplicated id on
-    either side is a mismatch, where a set comparison would let it through.
-
-    Returns ``(spec, ids, ok)``: the parsed rows file, its row ids and whether
-    the row set is bound. A caller gets the ids even after a mismatch so it
-    can still judge its citations against them. ``None`` means the rows file
-    is unreadable and there is nothing to judge against. ``digests`` is a gate
-    run's shared memo of observed digests; a standalone call observes its own.
+    Return ``(spec, ids, citations, ok)``, or ``None`` if the rows file is
+    unreadable or the evidence entry is missing, empty or not a list.
+    Compare the sorted row ID lists so duplicate counts matter. A hash or
+    row mismatch sets ``ok`` to false and still lets the caller check every
+    citation against the file's IDs. Each non-dict citation becomes an empty
+    dict so the caller reports its missing rows and report file in order.
     """
     try:
         spec = json.loads((root / rows_file).read_text())
@@ -2369,7 +2365,12 @@ def _check_analog_rows(
             f"extra {sorted(set(declared) - set(ids))}"
         )
         ok = False
-    return spec, ids, ok
+    entries = manifest["evidence"].get(key)
+    if not isinstance(entries, list) or not entries:
+        fail(f"signoff/block-manifest.json: {key} must cite the committed klt {report_kind} reports")
+        return None
+    citations = [entry if isinstance(entry, dict) else {} for entry in entries]
+    return spec, ids, citations, ok
 
 
 def _check_analog_citation_rows(
@@ -2430,19 +2431,14 @@ def check_item6_analog(
     and the next invocation each start afresh and read the current file.
     """
     root = root or REPO_ROOT
-    rows = _check_analog_rows(
-        manifest, ITEM6_ANALOG_KEY, ITEM6_ANALOG_SPEC, root, digests
+    inputs = _check_analog_inputs(
+        manifest, ITEM6_ANALOG_KEY, ITEM6_ANALOG_SPEC, "yield", root, digests
     )
-    if rows is None:
+    if inputs is None:
         return False
-    spec, spec_ids, ok = rows
-    citations = (manifest["evidence"].get(ITEM6_ANALOG_KEY)) or []
-    if not isinstance(citations, list) or not citations:
-        fail(f"signoff/block-manifest.json: {ITEM6_ANALOG_KEY} must cite the committed klt yield reports")
-        return False
+    spec, spec_ids, citations, ok = inputs
     manifests: dict[Path, dict[str, str | None]] = {}
     for cite in citations:
-        cite = cite if isinstance(cite, dict) else {}
         rel = cite.get("file")
         manifest_rel = cite.get("artifact_manifest")
         if not _check_analog_citation_rows(cite, spec_ids, rel):
@@ -2495,18 +2491,13 @@ def check_item5_analog(
     call observes its own.
     """
     root = root or REPO_ROOT
-    rows = _check_analog_rows(
-        manifest, ITEM5_ANALOG_KEY, ITEM5_ANALOG_SPEC, root, digests
+    inputs = _check_analog_inputs(
+        manifest, ITEM5_ANALOG_KEY, ITEM5_ANALOG_SPEC, "sim corner", root, digests
     )
-    if rows is None:
+    if inputs is None:
         return False
-    spec, spec_ids, ok = rows
-    citations = (manifest["evidence"].get(ITEM5_ANALOG_KEY)) or []
-    if not isinstance(citations, list) or not citations:
-        fail(f"signoff/block-manifest.json: {ITEM5_ANALOG_KEY} must cite the committed klt sim corner reports")
-        return False
+    spec, spec_ids, citations, ok = inputs
     for cite in citations:
-        cite = cite if isinstance(cite, dict) else {}
         rel = cite.get("file", "")
         if not _check_analog_citation_rows(cite, spec_ids, rel):
             ok = False

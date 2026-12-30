@@ -1068,6 +1068,22 @@ def test_a_declared_row_mismatch_fails_the_analog_gate(analog_row_gate, edit, ca
     assert f"spec_rows.{key} must equal the rows" in capsys.readouterr().err
 
 
+def test_malformed_citation_does_not_hide_a_later_stale_pin(analog_row_gate, capsys):
+    key, manifest, gate = analog_row_gate
+    cite = manifest["evidence"][key][0]
+    cite["content_hash"] = "stale"
+    manifest["evidence"][key] = [None, cite]
+
+    assert not gate(manifest)
+    errors = capsys.readouterr().err.splitlines()
+    rel, report = ("", "sim corner") if key == "5.analog" else (None, "yield")
+    assert errors[:2] == [
+        f"FAIL {rel}: must cite declared rows only; undeclared none cited",
+        f"FAIL a {key} citation must name its committed klt {report} report ('file')",
+    ]
+    assert "pinned to stale" in errors[2]
+
+
 @pytest.mark.parametrize(
     ("rows", "diagnostic"),
     [
@@ -2003,8 +2019,7 @@ def test_a_store_manifest_whose_entries_are_not_a_list_fails_rather_than_raising
     assert "unreadable or inconsistent" in capsys.readouterr().err
 
 
-# Both analog items bind their declared row set to its rows file through one
-# shared validation (_check_analog_rows); these pin it for both callers.
+# Both analog gates check their declared row IDs against the rows file.
 
 @pytest.mark.parametrize("item", ["5", "6"])
 def test_a_duplicated_declared_row_fails_the_analog_gate(tree, item, capsys):
