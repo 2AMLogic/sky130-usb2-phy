@@ -84,6 +84,7 @@ from run_flow import latest_record_of_kind, latest_record_with_meta  # noqa: E40
 from record_projections import (  # noqa: E402
     LAYOUT_OF_RECORD_CORNER,
     LAYOUT_OF_RECORD_DECISION,
+    LAYOUT_OF_RECORD_PATHS,
     POSTLAYOUT_REPORT_FILENAMES,
     POSTLAYOUT_REQUEST_FILENAMES,
     STA_TIMING_FIELDS,
@@ -124,9 +125,9 @@ CORNERS_PATH = FLOW_DIR / "corners.json"
 TESTBENCH = VERIFICATION_DIR / "test_usb_utmi_top.py"
 
 STAGED_INPUTS = {
-    "gds": LAYOUT_DIR / f"{TOP}.gds",
-    "def": LAYOUT_DIR / f"{TOP}.def",
-    "asbuilt": LAYOUT_DIR / f"{TOP}.asbuilt.v",
+    "gds": REPO_ROOT / LAYOUT_OF_RECORD_PATHS["gds"],
+    "def": REPO_ROOT / LAYOUT_OF_RECORD_PATHS["def"],
+    "asbuilt": REPO_ROOT / LAYOUT_OF_RECORD_PATHS["verilog"],
 }
 COMMITTED_OUTPUTS = {"spef": f"{TOP}.spef", "sdf": f"{TOP}.sdf"}
 

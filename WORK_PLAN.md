@@ -28,7 +28,7 @@ _None._
 ## In Progress
 
 - **#980**: Move the two register-reading tests out of the UTMI top suite: at least one fails in all 32 netlist reports, and each post-layout run simulates the suite twice to excuse them
-- **#1077**: Remove the unused XcvrSelect input from usb_utmi_top (DR-0014 Decision 4, awaiting ratification)
+- **#1077**: Remove the unused XcvrSelect input from usb_utmi_top (DR-0014 Decision 4, ratified 2026-12-30)
 - **#1078**: Re-run post-layout reports for the three receiver cells on the current layouts
 - **#1080**: usb_rx_framer misses an 82 ns EOP sampled as 10 cycles when rxd changes at the sixth SE0 sample
 - **#1086**: usb_rx_cdc: RxActive can fall before the last received byte is taken

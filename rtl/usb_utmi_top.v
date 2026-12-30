@@ -94,9 +94,9 @@
 // 30 -> 144 MHz, all 2-flop synchronizers per Decision 3's depth choice:
 //
 //   `OpMode[1:0]`, `TermSelect`, `SuspendM`
-//       Quasi-static control. Straight 2-flop synchronizer per bit,
-//       as specified in the CDC table. The link controller changes
-//       `OpMode` between packets, so its bits can settle independently.
+//       DR-0001 Decision 3 classifies these controls as quasi-static.
+//       Its CDC table specifies two flops per bit, including both
+//       `OpMode` bits, which settle between packets.
 //
 //   `TxValid` (+ one extra destination-domain flop -- see below)
 //       Level, held until acknowledged (Decision 3's `TxValid` row:

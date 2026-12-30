@@ -78,6 +78,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     ANALOG_REPORT_FILENAMES,
     LAYOUT_OF_RECORD_CORNER,
     LAYOUT_OF_RECORD_DECISION,
+    LAYOUT_OF_RECORD_PATHS,
     PHYSICAL_REPORT_FILENAMES,
     PHYSICAL_REQUEST_FILENAMES,
     POSTLAYOUT_REPORT_FILENAMES,
@@ -90,6 +91,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     SKY130_ERC_DECK,
     STA_SLACK_FIELDS,
     STA_TIMING_FIELDS,
+    SYNTH_REPORT_FILENAME,
     WHITEBOX_TESTS,
     RecordMetaMarkerError,
     analog_erc_fields,
@@ -101,7 +103,9 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     parse_record_meta,
     sdf_dropped_counts,
     supply_net_correspondence,
+    supply_to_signal_pairings,
     utmi_erc_fields,
+    warnings_only_mismatches,
 )
 
 # The append-only base-ref rule has one implementation for every evidence tree
@@ -317,12 +321,7 @@ TIMING_RESULT_KEYS = {"verdict", "worst_slack_ns", "total_negative_slack_ns", "w
 # --------------------------------------------------------------------------
 PHYSICAL_TOP = "usb_utmi_top"
 PHYSICAL_CLOCK_DOMAINS = ("clk_144", "clk_utmi")
-PHYSICAL_LAYOUT_COPIES = (
-    "layout/usb_utmi_top.gds",
-    "layout/usb_utmi_top.def",
-    "layout/usb_utmi_top.asbuilt.v",
-    "layout/usb_utmi_top.extracted.spice",
-)
+PHYSICAL_LAYOUT_COPIES = tuple(LAYOUT_OF_RECORD_PATHS.values())
 # The lint reads ERC through `PHYSICAL_ERC_REPORT`, not the driver's `erc` entry.
 PHYSICAL_ENVELOPES = tuple(
     report for stage, report in PHYSICAL_REPORT_FILENAMES.items() if stage != "erc"
@@ -899,7 +898,7 @@ class FileReads:
         """The as-built netlist's and the SDF's text, decoded once per lint for
         every post-layout record's clock coverage; `None` for a missing file."""
         return (
-            self.text(REPO_ROOT / PHYSICAL_LAYOUT_COPIES[2]),
+            self.text(REPO_ROOT / LAYOUT_OF_RECORD_PATHS["verilog"]),
             self.text(REPO_ROOT / POSTLAYOUT_LAYOUT_OUTPUTS[1]),
         )
 
@@ -1873,14 +1872,9 @@ def check_synthesis_only(
     sources = design.get("sources") if isinstance(design, dict) else None
     inputs = meta.get("provenance", {}).get("inputs")
     if isinstance(sources, list) and isinstance(inputs, list):
-        hashed = set(hashes_by_path(inputs))
-        for index, src in enumerate(sources):
-            if not isinstance(src, str):
-                findings.add(
-                    "synthesis-only",
-                    f"{name}: design.sources[{index}] must be a string, got {src!r}",
-                )
-            elif src not in hashed:
+        hashed = hashes_by_path(inputs)
+        for src in sources:
+            if src not in hashed:
                 findings.add(
                     "synthesis-only",
                     f"{name}: source {src} is not in provenance.inputs (unhashed source)",
@@ -1904,12 +1898,12 @@ def check_synthesis_only(
         netlist_block = synth_block.get("netlist") if isinstance(synth_block, dict) else None
         netlist_path = netlist_block.get("path") if isinstance(netlist_block, dict) else None
         if not any(
-            isinstance(a, dict) and str(a.get("path", "")).endswith("/synthesize-report.json")
+            isinstance(a, dict) and str(a.get("path", "")).endswith(f"/{SYNTH_REPORT_FILENAME}")
             for a in artifacts
         ):
             findings.add(
                 "synthesis-only",
-                f"{name}: provenance.artifacts does not include the synthesize-report.json "
+                f"{name}: provenance.artifacts does not include the {SYNTH_REPORT_FILENAME} "
                 "envelope",
             )
         check_hashed_entries(
@@ -2042,40 +2036,21 @@ def check_netlist_delta_disclosure(
         # records do not carry is a misstatement, not a disclosure. A missing
         # or non-string provenance.klt_version is required-fields' finding,
         # not this rule's.
-        recorded_prior = prior.get("provenance")
-        recorded_new = meta.get("provenance")
-        prior_klt_recorded = (
-            recorded_prior.get("klt_version")
-            if isinstance(recorded_prior, dict)
-            else None
-        )
-        new_klt_recorded = (
-            recorded_new.get("klt_version") if isinstance(recorded_new, dict) else None
-        )
-        if (
-            prior_klt
-            and isinstance(prior_klt_recorded, str)
-            and prior_klt_recorded.strip()
-            and prior_klt != prior_klt_recorded.strip()
+        for field, disclosed, record, label in (
+            ("prior_klt_version", prior_klt, prior, "the superseded record's"),
+            ("new_klt_version", new_klt, meta, "this record's"),
         ):
-            findings.add(
-                "synthesis-only",
-                f"{name}: netlist_delta.prior_klt_version {prior_klt!r} disagrees with "
-                f"the superseded record's own provenance.klt_version "
-                f"{prior_klt_recorded.strip()!r} (rule 8f)",
+            provenance = record.get("provenance")
+            recorded = (
+                provenance.get("klt_version") if isinstance(provenance, dict) else None
             )
-        if (
-            new_klt
-            and isinstance(new_klt_recorded, str)
-            and new_klt_recorded.strip()
-            and new_klt != new_klt_recorded.strip()
-        ):
-            findings.add(
-                "synthesis-only",
-                f"{name}: netlist_delta.new_klt_version {new_klt!r} disagrees with this "
-                f"record's own provenance.klt_version {new_klt_recorded.strip()!r} "
-                "(rule 8f)",
-            )
+            recorded = recorded.strip() if isinstance(recorded, str) else ""
+            if disclosed and recorded and disclosed != recorded:
+                findings.add(
+                    "synthesis-only",
+                    f"{name}: netlist_delta.{field} {disclosed!r} disagrees with "
+                    f"{label} own provenance.klt_version {recorded!r} (rule 8f)",
+                )
 
 
 def find_chain_anomalies(
@@ -2559,7 +2534,7 @@ def check_analog_layout(
 # reads. Before 0017 the nominal corner's build was the one committed, so a
 # superseded nominal-corner record may still cite `layout/`.
 NOMINAL_CORNER = "tt_025C_1v80"
-PHYSICAL_DEF = PHYSICAL_LAYOUT_COPIES[1]
+PHYSICAL_DEF = LAYOUT_OF_RECORD_PATHS["def"]
 PHYSICAL_ERC_REPORT = "layout/erc-supply-report-usb_utmi_top.json"
 PHYSICAL_ERC_SPEC = "layout/erc-supply-spec-usb_utmi_top.json"
 # The reports `check_physical` compares the record against, each parsed from
@@ -2568,28 +2543,6 @@ PHYSICAL_REPORTS = (
     *(PHYSICAL_REPORT_FILENAMES[stage] for stage in ("place_and_route", "sta", "lvs", "drc")),
     Path(PHYSICAL_ERC_REPORT).name,
 )
-
-
-def supply_to_signal_pairings(lvs: dict) -> list[dict]:
-    """`net_correspondence` rows pairing a layout supply net with a reference signal net.
-
-    The stub's LVS reports carry `{"layout": "VGND", "reference": "TXREADY"}`
-    under an overall `match` (issues #59/#66/#69, klayout-tools#2136): its
-    gate-level-Verilog reference has no supply pins, so nothing rejects the
-    pairing. One implementation for the driver (which records the list) and
-    the lint (which re-derives it from the committed envelope).
-    """
-    supplies = set((lvs.get("power_connectivity") or {}).get("power_pins") or []) | {
-        "VPWR",
-        "VGND",
-        "VPB",
-        "VNB",
-    }
-    return [
-        {"layout": r.get("layout"), "reference": r.get("reference"), "pin": r.get("pin")}
-        for r in (lvs.get("net_correspondence") or [])
-        if isinstance(r, dict) and r.get("layout") in supplies and r.get("reference") is not None
-    ]
 
 
 def cited_artifacts(meta: dict, names: tuple[str, ...] = PHYSICAL_REPORTS) -> dict[str, dict]:
@@ -2717,10 +2670,8 @@ def check_physical(
             f"{name}: design.sources does not name exactly the rtl/usb_*.v in the tree "
             f"(record: {sources}, tree: {on_disk}) -- a mismatched design identity",
         )
-    for index, src in enumerate(sources or []):
-        if not isinstance(src, str):
-            findings.add(tag, f"{name}: design.sources[{index}] must be a string, got {src!r}")
-        elif src not in hashed:
+    for src in sources or []:
+        if src not in hashed:
             findings.add(tag, f"{name}: source {src} is not in provenance.inputs (unhashed source)")
     netlist = design.get("netlist") if isinstance(design.get("netlist"), dict) else {}
     if netlist.get("path") != "design/netlist/usb_utmi_top.v":
@@ -2772,7 +2723,7 @@ def check_physical(
     # comes from the same selection, for the ERC read below.
     replaced = set()
     cited_rows: dict[str, dict] = {}
-    gds_name = Path(PHYSICAL_LAYOUT_COPIES[0]).name
+    gds_name = Path(LAYOUT_OF_RECORD_PATHS["gds"]).name
     if isinstance(artifacts, list):
         cited_rows = cited_artifacts(meta, (*PHYSICAL_REPORTS, gds_name))
         replaced = check_hashed_entries(
@@ -2921,18 +2872,19 @@ def check_physical(
         for key in ("status", "error_count"):
             if sl.get(key) != lvs.get(key):
                 findings.add(tag, f"{name}: stages.lvs.{key} differs from {lvs_name}")
-        envelope_warnings = [m for m in (lvs.get("mismatches") or []) if m.get("severity") != "error"]
+        envelope_warnings = warnings_only_mismatches(lvs.get("mismatches") or [])
         if len(sl.get("warnings_only_mismatches") or []) != len(envelope_warnings):
             findings.add(
                 tag,
                 f"{name}: stages.lvs.warnings_only_mismatches lists {len(sl.get('warnings_only_mismatches') or [])} "
                 f"entr(ies) but {lvs_name} carries {len(envelope_warnings)} warning(s)",
             )
-        if sl.get("supply_to_signal_pairings") != supply_to_signal_pairings(lvs):
+        envelope_pairings = supply_to_signal_pairings(lvs)
+        if sl.get("supply_to_signal_pairings") != envelope_pairings:
             findings.add(
                 tag,
                 f"{name}: stages.lvs.supply_to_signal_pairings is {sl.get('supply_to_signal_pairings')!r} "
-                f"but {lvs_name} carries {supply_to_signal_pairings(lvs)!r} -- the "
+                f"but {lvs_name} carries {envelope_pairings!r} -- the "
                 "VGND-to-signal artifact (#66, #69) is recorded or absent, never asserted",
             )
         env_power = lvs.get("power_connectivity") or {}
@@ -3122,9 +3074,9 @@ def check_postlayout(
     layout = design.get("layout") if isinstance(design.get("layout"), dict) else {}
     netlist = design.get("netlist") if isinstance(design.get("netlist"), dict) else {}
     committed_inputs = {
-        "gds": (PHYSICAL_LAYOUT_COPIES[0], layout.get("gds")),
-        "def": (PHYSICAL_LAYOUT_COPIES[1], layout.get("def")),
-        "asbuilt": (PHYSICAL_LAYOUT_COPIES[2], netlist),
+        "gds": (LAYOUT_OF_RECORD_PATHS["gds"], layout.get("gds")),
+        "def": (LAYOUT_OF_RECORD_PATHS["def"], layout.get("def")),
+        "asbuilt": (LAYOUT_OF_RECORD_PATHS["verilog"], netlist),
     }
     for role, (rel, block) in committed_inputs.items():
         block = block if isinstance(block, dict) else {}
@@ -3206,7 +3158,7 @@ def check_postlayout(
         if extract.get("input_content_hash") != (extract_prov.get("input") or {}).get("content_hash"):
             findings.add(tag, f"{name}: stages.parasitics_extract.input_content_hash does not quote the envelope's provenance.input.content_hash")
         elif extract.get("input_content_hash") != (layout.get("gds") or {}).get("sha256"):
-            findings.add(tag, f"{name}: the extraction ran on {extract.get('input_content_hash')}, not the committed {PHYSICAL_LAYOUT_COPIES[0]} this record hashes")
+            findings.add(tag, f"{name}: the extraction ran on {extract.get('input_content_hash')}, not the committed {LAYOUT_OF_RECORD_PATHS['gds']} this record hashes")
         if ((extract.get("deck") or {}).get("content_hash")) != ((extract_prov.get("deck") or {}).get("content_hash")):
             findings.add(tag, f"{name}: stages.parasitics_extract.deck.content_hash does not quote the envelope's deck")
         spef_block = extract.get("spef") if isinstance(extract.get("spef"), dict) else {}
@@ -3283,9 +3235,9 @@ def check_postlayout(
         if ((block.get("sdf") or {}).get("file") or {}).get("sha256") != sdf_pin or sdf_pin != artifact_hashes.get(sdf_rel):
             findings.add(tag, f"{name}: {label}.sdf.file.sha256, the envelope's provenance.sdf_sha256 and the {sdf_rel} artifact hash must agree")
         dut = block.get("design_under_test") or {}
-        dut_entry = fv_netlist_source(environment.get("sources"), PHYSICAL_LAYOUT_COPIES[2]) or {}
+        dut_entry = fv_netlist_source(environment.get("sources"), LAYOUT_OF_RECORD_PATHS["verilog"]) or {}
         netlist_pin = dut_entry.get("sha256")
-        if dut.get("path") != PHYSICAL_LAYOUT_COPIES[2]:
+        if dut.get("path") != LAYOUT_OF_RECORD_PATHS["verilog"]:
             findings.add(tag, f"{name}: {label}.design_under_test.path is {dut.get('path')!r}, not the as-built netlist")
         elif dut.get("sha256") != netlist_pin or dut.get("sha256") != design_pin:
             findings.add(tag, f"{name}: {label}.design_under_test.sha256 must equal the netlist's hash in the envelope's environment.sources and in design.netlist")
@@ -3339,7 +3291,7 @@ def check_postlayout(
             findings.add(tag, f"{name}: SDF annotation covers {counts.get('annotated_registers')} of {counts.get('registers')} register(s) of {port}")
     if set(domains) != set(PHYSICAL_CLOCK_DOMAINS):
         findings.add(tag, f"{name}: clock_domain_coverage must cover both {PHYSICAL_CLOCK_DOMAINS}")
-    netlist_rel = PHYSICAL_LAYOUT_COPIES[2]
+    netlist_rel = LAYOUT_OF_RECORD_PATHS["verilog"]
     netlist_path = REPO_ROOT / netlist_rel
     netlist_text, sdf_text = reads.clock_coverage_inputs
     if netlist_text is None or sdf_text is None:

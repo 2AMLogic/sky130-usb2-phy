@@ -87,11 +87,14 @@ def test_run_mismatch_exits_4_when_store_unavailable(monkeypatch, capsys):
 
 # ---- grading + recording with every klt verb stubbed -----------------------------------------
 
+ENVELOPES = {"klt-batch-set.json": b"{}"}  # what a run hands the recorder beside `graded`'s campaigns
+
+
 def graded(tree, monkeypatch, spec, corners, rid):
     work = runner.WORK_DIR / "x-mismatch" / rid
     work.mkdir(parents=True, exist_ok=True)
     (work / "klt-stderr.txt").write_text("")
-    (work / "klt-batch-set.json").write_text("{}")
+    (work / "klt-batch-set.json").write_bytes(ENVELOPES["klt-batch-set.json"])
     campaigns = []
     for c in corners:
         for kind in ("nominal", "control"):
@@ -122,7 +125,7 @@ def frozen(exp):
 def record(tree, monkeypatch):
     spec, rid, work, campaigns = graded(tree, monkeypatch, synth_spec(), ["tt"], "20261023-120000-abc1234")
     status = mm._grade_and_record(spec, frozen(tree), tree, work, rid, __import__("datetime").datetime.now(), "klt",
-                                  ENV, campaigns, [], True, "", covered=spec["corners"])
+                                  ENV, campaigns, [], True, "", covered=spec["corners"], envelopes=ENVELOPES)
     return status, rid
 
 
@@ -634,7 +637,7 @@ def tree4(tmp_path, monkeypatch):
 def test_corner_scoped_stored_record_lints_clean_end_to_end(tree4, monkeypatch):
     spec, rid, work, campaigns = graded(tree4, monkeypatch, spec4(), ["tt"], "20261114-130000-abc1234")
     status = mm._grade_and_record(spec, frozen(tree4), tree4, work, rid, datetime.datetime.now(), "klt", ENV,
-                                  campaigns, [], True, "", covered=[spec["corners"][0]])
+                                  campaigns, [], True, "", covered=[spec["corners"][0]], envelopes=ENVELOPES)
     assert status == 0
     assert ml.lint_experiment(tree4) == []
 
@@ -643,7 +646,7 @@ def test_full_stored_record_edited_to_under_declare_is_rejected(tree4, monkeypat
     spec, rid, work, campaigns = graded(tree4, monkeypatch, spec4(),
                                         ["tt", "binding", "fs100v36", "sf40v36"], "20261114-130000-abc1234")
     status = mm._grade_and_record(spec, frozen(tree4), tree4, work, rid, datetime.datetime.now(), "klt", ENV,
-                                  campaigns, [], True, "", covered=spec["corners"])
+                                  campaigns, [], True, "", covered=spec["corners"], envelopes=ENVELOPES)
     assert status == 0
     assert ml.lint_experiment(tree4) == []  # as minted: full coverage, byte-exact frozen spec
     rec = tree4 / "records" / f"{rid}.md"
@@ -663,7 +666,7 @@ def test_full_stored_record_edited_to_under_declare_is_rejected(tree4, monkeypat
 def test_stored_table_matching_only_a_citation_outside_links_is_rejected(tree4, monkeypatch):
     spec, rid, work, campaigns = graded(tree4, monkeypatch, spec4(), ["tt"], "20261114-130000-abc1234")
     status = mm._grade_and_record(spec, frozen(tree4), tree4, work, rid, datetime.datetime.now(), "klt", ENV,
-                                  campaigns, [], True, "", covered=[spec["corners"][0]])
+                                  campaigns, [], True, "", covered=[spec["corners"][0]], envelopes=ENVELOPES)
     assert status == 0
     mp = es.manifest_path("x-mismatch", rid)
     opened = track_opens(monkeypatch, {mp})
@@ -693,7 +696,7 @@ def corner_scoped(tree4, monkeypatch):
     """A corner-scoped stored record minted into `tree4` as `(experiment, record path)`; it lints clean."""
     spec, rid, work, campaigns = graded(tree4, monkeypatch, spec4(), ["tt"], "20261114-130000-abc1234")
     status = mm._grade_and_record(spec, frozen(tree4), tree4, work, rid, datetime.datetime.now(), "klt", ENV,
-                                  campaigns, [], True, "", covered=[spec["corners"][0]])
+                                  campaigns, [], True, "", covered=[spec["corners"][0]], envelopes=ENVELOPES)
     assert status == 0
     return tree4, tree4 / "records" / f"{rid}.md"
 
@@ -954,7 +957,7 @@ def test_grading_and_upload_use_the_supplied_report_names(tree, monkeypatch):
     klt_stubbed(monkeypatch, None, consumed)
 
     assert mm._grade_and_record(spec, frozen(tree), tree, work, rid, datetime.datetime.now(), "klt",
-                                ENV, campaigns, [], True, "", covered=spec["corners"]) == 0
+                                ENV, campaigns, [], True, "", covered=spec["corners"], envelopes=ENVELOPES) == 0
     assert consumed == staged
     members = stored()
     for name, raw in staged.items():
@@ -1074,6 +1077,61 @@ def test_recovery_stores_the_envelope_used_for_job_ids(tree, monkeypatch):
     assert (work_dir(RUN_ID) / name).read_bytes() == original
     assert stored()[name] == sha(original)
     assert opened == [source]
+
+
+@pytest.mark.parametrize("record", [True, False], ids=["recorded", "no-write"])
+@pytest.mark.parametrize("collected", [False, True], ids=["fresh-submission", "from-work"])
+def test_stored_envelopes_are_the_ones_this_run_staged(tree, monkeypatch, collected, record):
+    """The work copies of the envelopes are replaced, and an unrelated numbered one appears,
+    after the job ids are selected: the digests and member list still come from the staged bytes."""
+    import run_mismatch
+
+    reports = {k: campaign_report(f"original-{k}") for k in KINDS}
+    args = ["x-mismatch"] + ([] if record else ["--no-write"])
+    if collected:
+        sources = []
+        for name, newline in (("first", b"\r\n"), ("second", b"\n")):
+            finished, envelope = batch_set_dir(name, tree, reports)
+            (finished / "klt-batch-set.json").write_bytes(envelope.encode() + newline)
+            sources.append(finished)
+        originals = {f"klt-batch-set-{k}.json": (d / "klt-batch-set.json").read_bytes()
+                     for k, d in enumerate(sources)}
+        args += ["--from-work", *map(str, sources)]
+        envelope = None
+    else:
+        _, envelope = batch_set_dir(RUN_ID, tree, reports)
+        originals = {}
+    klt_stubbed(monkeypatch, envelope, {})
+    work = work_dir(RUN_ID)
+    staged = {}
+    grade_and_record = mm._grade_and_record
+
+    def replace_then_grade(*a, **kwargs):
+        for name in ("klt-batch-set.json", *originals):
+            staged[name] = (work / name).read_bytes()
+            (work / name).write_bytes(b'{"requests": []}')
+        (work / "klt-batch-set-9.json").write_bytes(b'{"requests": []}')
+        return grade_and_record(*a, **kwargs)
+
+    monkeypatch.setattr(mm, "_grade_and_record", replace_then_grade)
+    before = written(tree)
+
+    assert run_mismatch.main(args) == 0
+
+    combined = staged["klt-batch-set.json"]
+    assert staged == {"klt-batch-set.json": combined, **originals}
+    if collected:
+        assert combined == (json.dumps(json.loads(combined), indent=2) + "\n").encode()
+    else:
+        assert combined == envelope.encode()
+    if not record:
+        assert written(tree) == before
+        assert not (runner.WORK_DIR / ".stage").exists()
+        return
+    assert {c["kind"]: c["job_ids"] for c in evidence()["campaigns"]} == {k: [f"original-{k}"] for k in KINDS}
+    for members in (evidence()["files"], stored()):
+        assert {n: d for n, d in members.items() if n.startswith("klt-batch-set")} == {
+            n: sha(raw) for n, raw in staged.items()}
 
 
 def test_recovery_rejects_a_malformed_envelope_before_staging_it(tree, monkeypatch):

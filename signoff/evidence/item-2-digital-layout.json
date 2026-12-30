@@ -15,7 +15,7 @@
         "check": "stream_readable",
         "role": "layout",
         "passed": true,
-        "content_hash": "sha256:6b529801a2bb33eae039ba527ce8c9c311b8c3a2af0734c9f32d3facdf093b0d"
+        "content_hash": "sha256:8fb7330d5e78b5676f5f3dd8be7a0bb9c4c16ad371fd19ec22f0ba3094381b90"
       },
       {
         "check": "top_cell_non_empty",
@@ -36,7 +36,7 @@
         "role": "input",
         "path": "design/netlist/usb_utmi_top.v",
         "passed": true,
-        "content_hash": "sha256:ee77f98aeeac864e953865d6dfa1d5d6a734a408403dc258cda7edcc13907eaf"
+        "content_hash": "sha256:046b0d1df29f28be8dc89345eab687fa1f6f4375dcf3e975eedd8ac505d0f493"
       },
       {
         "check": "present",
@@ -46,13 +46,13 @@
         "content_hash": "sha256:81a60982faa6a7f824207bd49a7764fcd8eff58b570c0437c1f02b3bf024fce5"
       }
     ],
-    "description": "The ss_n40C_1v60 layout of record for the FS-only UTMI interface (#1077, DR-0014 Decision 4) was produced from the declared mapped netlist and place-and-route request. The six-corner run used klt 0.10.0, OpenROAD 26Q3-1510-g6cb3f2b704, seed 1 and one thread. A second run of the recorded generator at 6278432057c4 reproduced the GDS (sha256:6b529801a2bb33eae039ba527ce8c9c311b8c3a2af0734c9f32d3facdf093b0d), routed DEF, as-built Verilog and extracted SPICE byte for byte. LVS matched including power connectivity, DRC reported zero violations, and layout-of-record setup and hold WNS were 1.23689 ns and 0.16181 ns.",
+    "description": "The latest physical record of the layout-of-record ss_n40C_1v60 corner under flow/utmi-top/records/ produced layout/usb_utmi_top.gds (sha256:8fb7330d5e78b5676f5f3dd8be7a0bb9c4c16ad371fd19ec22f0ba3094381b90) from the declared gate-level netlist and place-and-route request; the driver, flow/run_physical_utmi_top.py, is not a bound input (issue #964), so editing it owes no re-run of this attestation; check_item2_digital binds the stream to whichever physical record of that corner is latest when it runs, so this description names no record id. The layout of record is the ss_n40C_1v60 build because it is the one that closes at all six committed corners (decision record 0017, issue #902). Before it the nominal tt_025C_1v80 build was committed, and under the gating STA request that layout read setup -0.462 ns and hold -0.048 ns at ss_n40C_1v60. Both clock domains have a synthesized clock tree (clock_roots: 268 registers on clk_144, 43 on clk_utmi). The netlist changed (sha256:046b0d1df29f28be8dc89345eab687fa1f6f4375dcf3e975eedd8ac505d0f493, was 8fb49036b9ed7f93be51f251f8b352f6c81f76575bee27565d6fa820c5ae98eb): issue #1502 sizes the RX framer watchdog counter from its cycle limit; the netlist is sequentially equivalent to its predecessor on reachable states, with 311 flip-flops from 325 and 923 cells from 999, so this is a new layout. The place-and-route request and the driver did not change. The six-corner run at 082884e on 2026-12-30 minted the records of this stream with klayout-tools==0.10.0, OpenROAD 26Q3-1510-g6cb3f2b704, open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7, seed 1 and one thread; the six corners ran in sequence in one invocation, the layout-of-record corner first, and share one run id. That run committed the GDS, routed DEF, as-built Verilog and extracted SPICE netlist. The recorded generator then ran once more on 2026-12-30 for this attestation, on the tree as 894a3b0dad9fbca3e345800d0382907f00f794a7 holds it, with the two declared inputs the records' run read (the same bytes), and under the same toolchain, seed and thread count: it exited 0 with every stage run and reproduced the same four files byte for byte, with LVS matching (power match), DRC clean (0 violations, the pinned deck) and setup and hold closing at the record's margins (WNS 1.63395 ns, hold WNS 0.10277 ns). The regeneration hash covers the GDS and the two declared inputs. DRC used the coverage-pinned runner klayout-tools==0.5.0 in every run.",
     "inventory": {
       "path": {
         "path": "signoff/inventory/item-2-digital-layout.json",
         "scope": "repo"
       },
-      "content_hash": "sha256:90c2f9e7ed2e08e69b4507701eab804c0f36e9492c2741e8b85f1ee760f66b7e",
+      "content_hash": "sha256:0e6466fc2b70d643871d7d68739997d3880c547d38602fdc83f01d87af934915",
       "schema_version": 1
     }
   },
@@ -70,7 +70,7 @@
             "path": "design/netlist/usb_utmi_top.v",
             "scope": "repo"
           },
-          "content_hash": "sha256:ee77f98aeeac864e953865d6dfa1d5d6a734a408403dc258cda7edcc13907eaf",
+          "content_hash": "sha256:046b0d1df29f28be8dc89345eab687fa1f6f4375dcf3e975eedd8ac505d0f493",
           "role": "input"
         },
         {
@@ -86,15 +86,15 @@
             "path": "layout/usb_utmi_top.gds",
             "scope": "repo"
           },
-          "content_hash": "sha256:6b529801a2bb33eae039ba527ce8c9c311b8c3a2af0734c9f32d3facdf093b0d",
+          "content_hash": "sha256:8fb7330d5e78b5676f5f3dd8be7a0bb9c4c16ad371fd19ec22f0ba3094381b90",
           "role": "stream"
         }
       ],
-      "content_hash": "sha256:4013f02bf2314a7dea96f0f7ae4cbac64593c76964a2fc8784fdcfc35881a201"
+      "content_hash": "sha256:6c9a0cd4cf7b06ae595b7900c0b0d54d26ad5c7a9874546058d400b24ad69ffb"
     },
     "regeneration": {
       "generator": "PDK=sky130A python3 flow/run_physical_utmi_top.py --corners ss_n40C_1v60 --no-record  # reads design/netlist/usb_utmi_top.v flow/request-par-usb_utmi_top.json",
-      "regenerated_hash": "sha256:4013f02bf2314a7dea96f0f7ae4cbac64593c76964a2fc8784fdcfc35881a201"
+      "regenerated_hash": "sha256:6c9a0cd4cf7b06ae595b7900c0b0d54d26ad5c7a9874546058d400b24ad69ffb"
     }
   }
 }

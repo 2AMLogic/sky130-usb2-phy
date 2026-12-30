@@ -99,7 +99,7 @@ def regenerating_runner(read: list, dir_: Path):
 
 @pytest.mark.parametrize("corner", CORNERS)
 def test_templates_and_corner_substitution(corner, tmp_path):
-    requests = rp.resolve_requests(corner, tmp_path, "/a.def")
+    requests = rp.resolve_requests(corner, tmp_path)
     assert rp.static_gate_problems(requests) == []
     par = requests["place_and_route"]
     assert par["pdk"]["corner"] == corner
@@ -111,7 +111,7 @@ def test_templates_and_corner_substitution(corner, tmp_path):
 
 def test_par_template_declares_the_clocks_the_gating_sta_template_does(tmp_path):
     """Place-and-route builds a tree for every domain the gate then times (issue #557)."""
-    requests = rp.resolve_requests("tt_025C_1v80", tmp_path, "/a.def")
+    requests = rp.resolve_requests("tt_025C_1v80", tmp_path)
     par = requests["place_and_route"]["constraints"]
     assert par == requests["sta"]["constraints"]
     assert [c["port"] for c in par["clocks"]] == ["clk_144", "clk_utmi"]
@@ -152,7 +152,7 @@ def test_a_par_template_that_does_not_declare_both_domains_is_a_static_gate_prob
 
 
 def test_sta_templates_declare_both_clock_domains(tmp_path):
-    requests = rp.resolve_requests("tt_025C_1v80", tmp_path, "/a.def")
+    requests = rp.resolve_requests("tt_025C_1v80", tmp_path)
     gate = requests["sta"]["constraints"]
     assert gate == {"clocks": rp.CLOCK_DOMAINS, "clock_groups": rp.CLOCK_GROUPS}
     assert requests["sta_cdc"]["constraints"] == {"clocks": rp.CLOCK_DOMAINS}
@@ -164,7 +164,7 @@ def test_sta_templates_declare_both_clock_domains(tmp_path):
 
 def test_pdn_and_lvs_gate_match_stub(tmp_path):
     stub = run_flow.load_json(rp.STUB_PAR)
-    requests = rp.resolve_requests("tt_025C_1v80", tmp_path, "/a.def")
+    requests = rp.resolve_requests("tt_025C_1v80", tmp_path)
     assert requests["place_and_route"]["power"] == stub["power"]
     lvs = requests["lvs"]
     assert lvs["options"]["power_connectivity"]["expected_nets"] == {"VPWR": "VPWR", "VGND": "VGND"}
@@ -309,9 +309,35 @@ def test_dry_run_plans_from_the_requests_it_checked(monkeypatch, capsys):
     assert reads() == [len(CORNERS)] * len(CHECKED_STAGES)
 
 
-def test_dry_run_all_corners(capsys):
+def timed_def_lines(out: str) -> dict[str, str]:
+    """Each previewed corner's `timed def:` line."""
+    lines = {}
+    for block in out.split("== corner ")[1:]:
+        (line,) = [ln for ln in block.splitlines() if ln.startswith("    timed def: ")]
+        lines[block.split()[0]] = line
+    return lines
+
+
+def reject_summary_reads(monkeypatch) -> None:
+    load_json = run_flow.load_json
+
+    def load(path):
+        assert Path(path).name != "summary.json", f"the dry run read {path}"
+        return load_json(path)
+
+    monkeypatch.setattr(run_flow, "load_json", load)
+
+
+def test_dry_run_all_corners(monkeypatch, capsys):
+    reject_summary_reads(monkeypatch)
     assert rp.main(["--dry-run"]) == 0
     out = capsys.readouterr().out
+    lines = timed_def_lines(out)
+    assert list(lines) == rp.run_order(CORNERS)
+    assert "this corner's own build" in lines.pop(rp.LAYOUT_OF_RECORD_CORNER)
+    for line in lines.values():
+        assert f"the DEF the {rp.LAYOUT_OF_RECORD_CORNER} corner produces in this run" in line
+        assert "staged into this corner's work dir" in line
     for c in CORNERS:
         assert f"== corner {c} ==" in out
     assert "design/netlist/usb_utmi_top.v" in out
@@ -321,6 +347,14 @@ def test_dry_run_all_corners(capsys):
     for c in CORNERS:
         assert f"par.pdk.corner={c}  sta.pdk.corner={c}" in out
     assert out.count("identical to utmi_stub") == len(CORNERS)
+
+
+def test_dry_run_single_corner_names_the_committed_def(monkeypatch, capsys):
+    reject_summary_reads(monkeypatch)
+    assert rp.main(["--dry-run", "--corners", "tt_025C_1v80"]) == 0
+    line = timed_def_lines(capsys.readouterr().out)["tt_025C_1v80"]
+    assert f"the committed {run_flow.rel_to_repo(rp.COMMITTED_DEF)}" in line
+    assert "staged into this corner's work dir" in line
 
 
 def test_unknown_corner_rejected():
@@ -751,9 +785,9 @@ def test_committed_templates_pinned_requests(corner, tmp_path):
     extracted = str(rp.extract_output(tmp_path))
 
     def session(doc):
-        return {**doc, "def": "/a.def", "pdk": {**doc["pdk"], "corner": corner}}
+        return {**doc, "def": "<PAR def_path under .klt/place-and-route>", "pdk": {**doc["pdk"], "corner": corner}}
 
-    assert rp.resolve_requests(corner, tmp_path, "/a.def") == {
+    assert rp.resolve_requests(corner, tmp_path) == {
         "place_and_route": {**par_doc, "netlist": str(tmp_path / "usb_utmi_top.v"),
                             "pdk": {**par_doc["pdk"], "corner": corner}},
         "sta": session(sta_doc),
@@ -767,9 +801,8 @@ def test_committed_templates_pinned_requests(corner, tmp_path):
     }
 
 
-def test_without_a_staged_def_every_sta_session_plans_the_placeholder(tmp_path):
-    """The layout-of-record corner, and every corner's dry run, have no DEF to time until
-    place-and-route has written one."""
+def test_every_resolved_sta_session_plans_the_def_placeholder(tmp_path):
+    """The DEF to time is chained in as each session launches, not when the request is resolved."""
     requests = rp.resolve_requests("ss_n40C_1v60", tmp_path)
     assert {requests[stage]["def"] for stage in rp.STA_STAGES} == {
         "<PAR def_path under .klt/place-and-route>"}
@@ -890,7 +923,7 @@ def test_preview_and_runner_agree_on_order_and_request_files(tmp_path):
 def test_a_renamed_request_file_reaches_the_preview_the_runner_and_the_summary(
     tmp_path, monkeypatch, capsys, stage
 ):
-    renamed = f"renamed-{stage}.json"
+    renamed = f"requests/renamed-{stage}.json"
     monkeypatch.setitem(rp.REQUEST_NAMES, stage, renamed)
     work = tmp_path / "w"
     steps = rp.plan(rp.resolve_requests("tt_025C_1v80", work))
@@ -1411,20 +1444,39 @@ def test_the_record_freezes_the_drc_report_the_gate_read(tmp_path, monkeypatch, 
     assert json.loads(scratch.read_text()) == (clean if replacement is None else SEVEN_VIOLATIONS)
 
 
-def test_every_archived_report_is_the_scratch_report_byte_for_byte(tmp_path, monkeypatch):
+def test_archive_pins_match_files_in_order_and_only_copied_requests_are_reread(tmp_path, monkeypatch):
     sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), lambda env, klt_cmd=None: CLEAN_ERC)
     write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST).removeprefix("sha256:")})
-    assert rp.main(PUBLISH) == 0
+    archive_reads = []
+    real_open = Path.open
+
+    def track_reads(path, mode="r", *args, **kwargs):
+        if mode.startswith("r") and path.is_relative_to(rp.ARTIFACTS_DIR):
+            archive_reads.append(path.name)
+        return real_open(path, mode, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", track_reads)
+        assert rp.main(PUBLISH) == 0
+
+    assert sorted(archive_reads) == sorted(
+        rp.REQUEST_NAMES[stage] for stage in rp.STAGE_ORDER if stage not in ("sta", "drc"))
     meta, artifacts = published_record()
     work = rp.BUILD_ROOT / RECORD_CORNER
-    assert sorted(p.name for p in artifacts.iterdir()) == sorted(
+    archived = sorted(artifacts.iterdir())
+    assert [p.name for p in archived] == sorted(
         name for stage in rp.STAGE_ORDER for name in (rp.REPORT_NAMES[stage], rp.REQUEST_NAMES[stage]))
+    assert meta["provenance"]["artifacts"] == [
+        {"path": run_flow.rel_to_repo(p), "content_hash": run_flow.sha256_file(p)} for p in [*archived, rp.ERC_REPORT]
+    ] + [
+        {"path": rel, "content_hash": run_flow.sha256_file(rp.LAYOUT_DIR / Path(rel).name)}
+        for rel in rp.LAYOUT_OF_RECORD_PATHS.values()
+    ]
+    for path in archived:
+        assert path.read_bytes() == (work / path.name).read_bytes(), path.name
     for stage in rp.STAGE_ORDER:
         name = rp.REPORT_NAMES[stage]
         scratch = (work / name).read_bytes()
-        assert (artifacts / name).read_bytes() == scratch, stage
-        assert {"path": run_flow.rel_to_repo(artifacts / name),
-                "content_hash": run_flow.sha256_file(work / name)} in meta["provenance"]["artifacts"], stage
         envelope = json.loads(scratch)
         assert scratch == (json.dumps(envelope, indent=2) + "\n").encode("utf-8"), stage
         if "status" in envelope:
