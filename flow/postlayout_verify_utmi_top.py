@@ -25,25 +25,10 @@ decision record 0017, timed at `CORNER` below for the SDF:
                         `request-sta-usb_utmi_top.json` declares them, so the
                         SDF is written by a session that has the whole design
                         under constraint. `write_sdf` follows `read_spef`.
-  3. functional_verification (twice)
-                        full suite: every test in the module, kept as the
-                        measured disclosure of what the as-built netlist
-                        cannot run. Selected suite: the port-observable tests,
-                        the cited run.
-
-Why the suite runs twice. Two tests are white-box RTL-structure assertions:
-they measure synchronizer depth by watching an RTL-internal register follow
-its port (`dut.term_select_144`, `dut.txvalid_144`, ...). Synthesis and P&R
-rename those nets, so on any gate-level netlist the tests raise
-AttributeError before asserting anything -- the synthesis-only record of
-issue #104 already shows the same failure on the pre-CTS netlist. The suite
-is NOT modified (out of scope: "changing the pre-layout suite"), and the
-excluded tests are not hand-waved away: the full-suite run is recorded, each
-excluded test must appear in it failing with AttributeError on exactly the
-internal name it is declared to read, every other test must pass there, and
-the cited run must then pass on exactly the remaining tests. A new white-box
-test, or an excluded test that starts passing or failing differently, stops
-the driver rather than shrinking the cited suite silently.
+  3. functional_verification
+                        Run the complete port-level suite once on the as-built
+                        netlist with the generated SDF. The separate RTL-only
+                        suite checks CDC depth using internal register names.
 
 Usage:
 
@@ -67,7 +52,6 @@ kept for inspection only.
 from __future__ import annotations
 
 import argparse
-import copy
 import datetime as dt
 import json
 import os
@@ -90,15 +74,14 @@ from record_projections import (  # noqa: E402
     POSTLAYOUT_REPORT_FILENAMES,
     POSTLAYOUT_REQUEST_FILENAMES,
     STA_TIMING_FIELDS,
-    WHITEBOX_TESTS,
     ClockCoverageError,
     clock_domain_coverage,
     format_record_meta,
     fv_counts,
     fv_netlist_source,
-    is_whitebox_name_failure,
     sdf_dropped_counts,
 )
+from utmi_port_suite import UTMI_PORT_TESTS, port_suite_passed, without_test_selectors  # noqa: E402
 from check_records import RECORD_KIND_PHYSICAL, RECORD_KIND_POSTLAYOUT, sha256_bytes  # noqa: E402
 
 REPO_ROOT = run_flow.REPO_ROOT
@@ -135,7 +118,6 @@ STAGED_INPUTS = {
 STAGE_ORDER = [
     "parasitics_extract",
     "sta_sdf",
-    "functional_verification_full_suite",
     "functional_verification",
 ]
 REPORT_NAMES = POSTLAYOUT_REPORT_FILENAMES
@@ -206,11 +188,6 @@ WHY_NOT_SPICE = (
     "re-verification chained through LVS's own equivalence proof."
 )
 
-SELECTION_RULE = (
-    "Every test in the module except the declared white-box tests, derived from "
-    "the full-suite envelope (classify_full_suite), never hand-listed."
-)
-
 CDC_DISCLOSURE_NOTE = (
     "What the annotated run cannot exercise, each item measured from the "
     "cited envelope unless stated: (1) Icarus implements SDF delay annotation "
@@ -221,11 +198,8 @@ CDC_DISCLOSURE_NOTE = (
     "are removed before annotation and counted by class "
     "(zero_delay_alias_port_interconnect, zero_delay_bus_port_source_"
     "interconnect, zero_delay_internal_bus_net_interconnect); each modelled "
-    "no delay at any corner, so no delay was lost. (3) The two white-box "
-    "synchronizer-depth tests (testcase_selection.excluded) read RTL-internal "
-    "nets that synthesis renamed; they raise AttributeError on the as-built "
-    "netlist and are not part of the cited run -- the CDC structure they pin "
-    "is an RTL property, verified pre-layout, not re-verified here. The "
+    "no delay at any corner, so no delay was lost. (3) Synchronizer depth is "
+    "checked separately on RTL in verification/test_usb_utmi_top_cdc_depth.py. The "
     "crossing's functional behaviour IS exercised: every loopback, TX-only "
     "and RX-only test drives bytes through both domains and the Gray-coded "
     "FIFO under annotated delays. (4) One corner only: the annotated delays "
@@ -246,7 +220,7 @@ NO_CLAIMS = {
     "note": (
         "Evidence only. Read the record's per-stage verdicts; "
         "`claims.post_layout_functional` is true exactly when the cited "
-        "functional-verification envelope passed with SDF annotated."
+        "functional-verification envelope reported the complete port suite passing with SDF annotated."
     ),
 }
 
@@ -255,10 +229,6 @@ Runner = Callable[[list, Path, dict], dict]
 
 class StageError(run_flow.StageError):
     """A stage failure of this driver; distinct so tests can target it."""
-
-
-class SuiteDrift(StageError):
-    """The testbench no longer matches the declared white-box exclusion list."""
 
 
 # ---------------------------------------------------------------------------
@@ -299,14 +269,8 @@ def resolve_fv_request(
     cell_sources: list[Path],
     netlist: Path,
     sdf: Path,
-    testcase: list[str] | None,
 ) -> dict:
-    """The functional-verification request from the committed template.
-
-    `testcase` is `None` for the full suite and the selected list for the
-    cited run. The template's `testcase` is always overwritten, never merged,
-    so a stale template can never widen or narrow a run by accident.
-    """
+    """Resolve the post-layout sources and SDF for the entire port-level suite."""
     request = run_flow.load_json(template)
     if "FUNCTIONAL" in ((request.get("options") or {}).get("defines") or {}):
         raise StageError("the post-layout FV template must not define FUNCTIONAL alongside options.sdf")
@@ -314,77 +278,16 @@ def resolve_fv_request(
         *(str(source) for source in cell_sources),
         str(netlist),
     ]
-    request["testbench"]["testcase"] = testcase
+    request["testbench"]["testcase"] = None
     request["options"]["sdf"]["file"] = str(sdf)
     return request
-
-
-def classify_full_suite(report: dict) -> dict:
-    """Which tests the cited run selects, derived from the full-suite envelope.
-
-    Returns `{"selected": [...], "excluded": [...], "test_count": n}`. Raises
-    `SuiteDrift` when the envelope does not have the shape the exclusion list
-    declares: a declared white-box test absent from the suite, one that
-    passed, or one that failed with anything but AttributeError naming an
-    internal net it is declared to read -- or any other test failing. The
-    cited suite is computed here and never hand-listed, so a test added to
-    the module is cited by default and only an explicitly declared, measured
-    white-box failure leaves it out.
-    """
-    tests = [t for t in (report.get("tests") or []) if isinstance(t, dict)]
-    by_name = {t.get("name"): t for t in tests}
-    problems: list[str] = []
-    excluded: list[dict] = []
-    selected: list[str] = []
-    missing = sorted(set(WHITEBOX_TESTS) - set(by_name))
-    if missing:
-        problems.append(f"declared white-box test(s) not in the suite: {missing}")
-    for name, declared in WHITEBOX_TESTS.items():
-        test = by_name.get(name)
-        if test is None:
-            continue
-        message = str(test.get("error_message") or "")
-        if test.get("status") == "passed":
-            problems.append(f"{name} is declared white-box but passed on the as-built netlist")
-        elif not is_whitebox_name_failure(test, declared["reads"]):
-            problems.append(
-                f"{name} is declared white-box but failed as {test.get('error_type')}: "
-                f"{message[:160]!r}, not AttributeError on {declared['reads']}"
-            )
-        else:
-            excluded.append(
-                {
-                    "name": name,
-                    "reads": list(declared["reads"]),
-                    "assert": declared["assert"],
-                    "error_type": test.get("error_type"),
-                    "error_message": message,
-                }
-            )
-    for name, test in by_name.items():
-        if name in WHITEBOX_TESTS:
-            continue
-        if test.get("status") != "passed":
-            problems.append(f"{name} failed on the as-built netlist ({test.get('error_type')})")
-        else:
-            selected.append(name)
-    if problems:
-        raise SuiteDrift(
-            "the full-suite run does not match the declared white-box exclusion list: "
-            + "; ".join(problems)
-        )
-    return {"selected": selected, "excluded": excluded, "test_count": len(tests)}
 
 
 def sdf_is_annotated(report: dict) -> bool:
     return ((report.get("environment") or {}).get("sdf") or {}).get("annotated") is True
 
 
-def test_names(report: dict) -> list[str]:
-    return [t.get("name") for t in (report.get("tests") or []) if isinstance(t, dict)]
-
-
-def gate_findings(results: dict, classification: dict | None) -> list[str]:
+def gate_findings(results: dict) -> list[str]:
     """Apply the stage gates to whatever envelopes exist."""
     findings: list[str] = []
     extract = results.get("parasitics_extract")
@@ -405,20 +308,15 @@ def gate_findings(results: dict, classification: dict | None) -> list[str]:
             findings.append(
                 f"the SDF-producing session did not constrain both clock domains: {sorted(clocks)}"
             )
-    full = results.get("functional_verification_full_suite")
-    if full is not None and not sdf_is_annotated(full):
-        findings.append("the full-suite run was not SDF-annotated")
     fv = results.get("functional_verification")
     if fv is not None:
         if not sdf_is_annotated(fv):
             findings.append("the cited run was not SDF-annotated (environment.sdf.annotated is not true)")
-        if fv.get("status") != "pass" or fv.get("failed_count") != 0 or not fv.get("passed_count"):
+        if not port_suite_passed(fv):
             findings.append(
-                f"the cited regression did not pass ({fv.get('status')}, "
-                f"{fv.get('passed_count')}/{fv.get('test_count')})"
+                f"the cited regression did not pass the complete {len(UTMI_PORT_TESTS)}-test port suite "
+                f"({fv.get('status')}, {fv.get('passed_count')}/{fv.get('test_count')})"
             )
-        if classification is not None and sorted(test_names(fv)) != sorted(classification["selected"]):
-            findings.append("the cited run's tests are not exactly the selected suite")
     return findings
 
 
@@ -482,7 +380,10 @@ def fv_run(request: dict, env: dict, runner: Runner, klt_cmd: list[str] | None) 
     accepts that as a verdict envelope.
     """
     return runner(
-        ["functional-verification", json.dumps(request)], VERIFICATION_DIR, env, klt_cmd
+        ["functional-verification", json.dumps(request)],
+        VERIFICATION_DIR,
+        without_test_selectors(env),
+        klt_cmd,
     )
 
 
@@ -506,13 +407,11 @@ def run_stages(
     results: dict[str, dict] = {}
     requests: dict[str, object] = {}
     stage_status = {s: "not_run" for s in STAGE_ORDER}
-    classification: dict | None = None
     coverage: dict | None = None
     error: str | None = None
     failed_stage: str | None = None
     produced: dict[str, str] = {}
     current: str | None = None
-    launched: set[str] = set()
     pdk = env.get("PDK", "sky130A")
     pdk_root: str | None = None
     try:
@@ -523,7 +422,6 @@ def run_stages(
         cell_sources = cell_library_sources(pdk_root, pdk)
 
         current = "parasitics_extract"
-        launched.add(current)
         extract_request = resolve_extract_parasitics(
             EXTRACT_REQUEST, str(staged["gds"]), str(staged["def"])
         )
@@ -537,7 +435,6 @@ def run_stages(
         stage_status[current] = "ran"
 
         current = "sta_sdf"
-        launched.add(current)
         sta_request = resolve_sta_sdf(STA_REQUEST, CORNER, str(staged["def"]), str(spef))
         run_flow.write_json(work / REQUEST_NAMES[current], sta_request)
         requests[current] = sta_request
@@ -551,21 +448,10 @@ def run_stages(
         produced["sdf"] = sdf
         stage_status[current] = "ran"
 
-        current = "functional_verification_full_suite"
-        launched.add(current)
-        full_request = resolve_fv_request(
-            FV_TEMPLATE, cell_sources=cell_sources, netlist=staged["asbuilt"],
-            sdf=Path(sdf), testcase=None,
-        )
-        requests[current] = full_request
-        results[current] = fv_run(full_request, env, runner, klt_cmd)
-        stage_status[current] = "ran"
-
         current = "functional_verification"
-        classification = classify_full_suite(results["functional_verification_full_suite"])
-        launched.add(current)
-        fv_request = copy.deepcopy(full_request)
-        fv_request["testbench"]["testcase"] = classification["selected"]
+        fv_request = resolve_fv_request(
+            FV_TEMPLATE, cell_sources=cell_sources, netlist=staged["asbuilt"], sdf=Path(sdf)
+        )
         requests[current] = fv_request
         results[current] = fv_run(fv_request, env, runner, klt_cmd)
         stage_status[current] = "ran"
@@ -576,9 +462,9 @@ def run_stages(
     except (run_flow.StageError, ClockCoverageError) as exc:
         error = str(exc)
         failed_stage = current
-        if current is not None and current in launched and stage_status[current] == "not_run":
+        if current is not None and stage_status[current] == "not_run":
             stage_status[current] = "failed"
-    findings = gate_findings(results, classification)
+    findings = gate_findings(results)
     if error:
         findings.append(f"stage failure at {failed_stage or 'setup'}: {error}")
     summary = {
@@ -592,7 +478,6 @@ def run_stages(
         "requests": requests,
         "paths": produced,
         "environment": {"pdk": pdk, "pdk_root": pdk_root},
-        "classification": classification,
         "clock_domain_coverage": coverage,
         "gate_findings": findings,
         "stage_error": error,
@@ -864,7 +749,6 @@ def fv_stage(
     netlist_rel: str,
     sdf_rel: str,
     artifact_rel: str,
-    role: str,
     pdk: str,
 ) -> dict:
     environment = envelope.get("environment") or {}
@@ -874,9 +758,9 @@ def fv_stage(
     external = [entry.get("sha256") for entry in sources if entry.get("path") is None]
     provenance = envelope.get("provenance") or {}
     testbench = request.get("testbench") or {}
-    testcase = testbench.get("testcase")
     return {
         **fv_counts(envelope),
+        "expected_tests": list(UTMI_PORT_TESTS),
         "engine": envelope.get("engine"),
         "engine_version": environment.get("engine_version"),
         "cocotb_version": environment.get("cocotb_version"),
@@ -884,7 +768,6 @@ def fv_stage(
         "testbench": {
             "module": testbench.get("module"),
             "source": run_flow.rel_to_repo(TESTBENCH),
-            "testcase_count": None if testcase is None else len(testcase),
             "note": TESTBENCH_NOTE,
         },
         "random_seed": (request.get("options") or {}).get("random_seed"),
@@ -927,7 +810,7 @@ def fv_stage(
         "source_pin": (provenance.get("input") or {}).get("content_hash"),
         "request_sha256": provenance.get("request_sha256"),
         "cell_library_note": CELL_LIBRARY_NOTE,
-        "role": role,
+        "role": "The complete port-level suite under back-annotated post-route delays.",
         "raw_envelope_artifact": artifact_rel,
     }
 
@@ -948,7 +831,6 @@ def build_record_meta(
 ) -> dict:
     """Assemble metadata from the verified envelopes and collected input digests."""
     requests = summary["requests"]
-    classification = summary.get("classification") or {"selected": [], "excluded": [], "test_count": 0}
     netlist_rel = layout_key(STAGED_INPUTS["asbuilt"])
     layout = {}
     for key in ("gds", "def"):
@@ -964,30 +846,11 @@ def build_record_meta(
         sdf_rel=sdf_rel,
         artifact_rel=f"{artifact_dir}/{CITED_ARTIFACT}",
         pdk=pdk,
-        role="The cited run: the port-observable tests under back-annotated post-route delays.",
     )
-    fv_block["testcase_selection"] = {
-        "rule": SELECTION_RULE,
-        "selected_count": len(classification["selected"]),
-        "excluded": classification["excluded"],
-    }
     fv_block["clock_domain_coverage"] = summary.get("clock_domain_coverage")
     fv_block["cdc_disclosure"] = CDC_DISCLOSURE_NOTE
-    full_block = fv_stage(
-        results["functional_verification_full_suite"],
-        requests["functional_verification_full_suite"],
-        cell_sources=cell_sources,
-        netlist_rel=netlist_rel,
-        sdf_rel=sdf_rel,
-        artifact_rel=f"{artifact_dir}/{REPORT_NAMES['functional_verification_full_suite']}",
-        pdk=pdk,
-        role=(
-            "Disclosure, not the cited run: the whole module on the as-built netlist under the "
-            "same SDF, recording exactly which tests a gate-level DUT cannot run and how they fail."
-        ),
-    )
     klt_by_stage = {name: (env.get("provenance") or {}).get("klt_version") for name, env in results.items()}
-    passed = fv.get("status") == "pass" and sdf_is_annotated(fv)
+    passed = port_suite_passed(fv) and sdf_is_annotated(fv)
     return {
         "schema": run_flow.RECORD_SCHEMA,
         "record_kind": RECORD_KIND_POSTLAYOUT,
@@ -1036,7 +899,6 @@ def build_record_meta(
                 ),
             ),
             "sta_sdf": sta_stage(results["sta_sdf"], requests["sta_sdf"], sdf_rel, spef_rel),
-            "functional_verification_full_suite": full_block,
             "functional_verification": fv_block,
         },
         "provenance": {
@@ -1061,32 +923,15 @@ def build_record_meta(
 
 def render_record(meta: dict) -> str:
     s = meta["stages"]
-    fv, full, sta, ext = (
-        s["functional_verification"],
-        s["functional_verification_full_suite"],
-        s["sta_sdf"],
-        s["parasitics_extract"],
-    )
+    fv = s["functional_verification"]
+    sta = s["sta_sdf"]
+    ext = s["parasitics_extract"]
     cov = fv.get("clock_domain_coverage") or {}
     domains = cov.get("clock_domains") or {}
-    excluded = (
-        "\n".join(
-            f"  - `{e['name']}` reads {', '.join(e['reads'])} ({e['assert']}); on the as-built "
-            f"netlist: {e['error_type']}: {e['error_message']}"
-            for e in fv["testcase_selection"]["excluded"]
-        )
-        or "  - none"
-    )
     dropped = "\n".join(f"  - `{k}`: {v}" for k, v in fv["sdf"]["dropped"].items()) or "  - none"
     unannotated = (
         ", ".join(f"{u['instance']} ({u['cell']})" for u in (cov.get("unannotated_instances") or []))
         or "none"
-    )
-    failing = (
-        "\n".join(
-            f"  - `{t['name']}`: {t['error_type']}: {t['error_message']}" for t in full["failing_tests"]
-        )
-        or "  - none"
     )
     domain_rows = "\n".join(
         f"| `{port}` | {d['registers']} | {d['annotated_registers']} |" for port, d in domains.items()
@@ -1130,21 +975,11 @@ Instances with an SDF CELL: {cov.get('annotated_instances')} of {cov.get('instan
 
 {cov.get('note')}
 
-### Tests excluded from the cited run (white-box, measured on the full suite)
-
-{excluded}
-
 ### SDF entries not applied by Icarus
 
 {dropped}
 
 {fv['cdc_disclosure']}
-
-## Functional verification — full suite (disclosure): **{str(full['status']).upper()}**, SDF annotated **{full['sdf']['annotated']}**
-
-{full['passed_count']} passed, {full['failed_count']} failed, {full['skipped_count']} skipped of {full['test_count']}.
-
-{failing}
 
 ## The SDF-producing STA session (quoted, not gated)
 
@@ -1207,7 +1042,7 @@ def mint_record(summary: dict, results: dict, staged_digests: dict[str, str]) ->
     the reports saved under the build directory are inspection copies and are
     never read back.
 
-    Before copying evidence, require the four envelopes, check the layout
+    Before copying evidence, require the three envelopes, check the layout
     against the latest physical record and against `staged_digests` (what
     the stages ran on), check the produced SPEF and SDF against their
     envelopes, read the corner matrix, and collect the input digests. Required
@@ -1233,10 +1068,9 @@ def mint_record(summary: dict, results: dict, staged_digests: dict[str, str]) ->
         raise StageError(f"{', '.join(changed)} changed since the stages ran; nothing to record")
     supersedes = latest_record_of_kind(RECORDS_DIR, CORNER, RECORD_KIND_POSTLAYOUT)
     sdf_hash = run_flow.sha256_file(produced["sdf"])
-    recorded = ((results["sta_sdf"].get("sdf") or {}).get("content_hash"),) + tuple(
-        (env.get("provenance") or {}).get("sdf_sha256") for env in (
-            results["functional_verification"], results["functional_verification_full_suite"],
-        )
+    recorded = (
+        (results["sta_sdf"].get("sdf") or {}).get("content_hash"),
+        (results["functional_verification"].get("provenance") or {}).get("sdf_sha256"),
     )
     if any(h != sdf_hash and h != sdf_hash.removeprefix("sha256:") for h in recorded):
         raise StageError(
@@ -1325,7 +1159,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.dry_run:
         print(f"  parasitics: klt extract <{REQUEST_NAMES['parasitics_extract']}>  (staged gds + def -> spef)")
         print(f"  sta_sdf  : klt sta <{REQUEST_NAMES['sta_sdf']}>  (both clocks; spef -> sdf)")
-        print("  fv       : klt functional-verification <inline request> x2 (full suite, then selected)")
+        print("  fv       : klt functional-verification <inline request> (entire port-level suite)")
         print("  dry run -- nothing executed")
         return 0
     if shutil.which(klt_cmd[0]) is None:

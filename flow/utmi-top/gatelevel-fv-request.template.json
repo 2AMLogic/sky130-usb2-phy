@@ -1,6 +1,6 @@
 {
   "schema": "klt.functional_verification.request/1",
-  "_comment": "Template, not directly runnable: flow/run_synth_utmi_top.py replaces `sources` with the host-resolved PDK model files (@PDK_VERILOG@ = <PDK_ROOT>/sky130A/libs.ref/sky130_fd_sc_hd/verilog) followed by the absolute path of design/netlist/usb_utmi_top.v. The as-run request is committed beside each record as request-gatelevel-fv.json.",
+  "_comment": "Template, not directly runnable: flow/run_synth_utmi_top.py replaces `sources` with the host-resolved PDK model files (@PDK_VERILOG@ = <PDK_ROOT>/sky130A/libs.ref/sky130_fd_sc_hd/verilog) followed by the absolute path of design/netlist/usb_utmi_top.v. The as-run request is committed beside each record as request-gatelevel-fv.json. A null testcase runs the entire port-level suite.",
   "engine": "icarus",
   "sources": [
     "@PDK_VERILOG@/primitives.v",

@@ -42,8 +42,7 @@ ambiguous about which rule it broke):
      "postlayout-verification"`, issue #209) -- every verdict, count and
      hash must equal the committed envelope the record cites; the layout
      inputs must be the ones the named `physical` record wrote; the cited
-     functional-verification run must be SDF-annotated and must be exactly
-     the full suite minus the measured white-box failures; and the
+     functional-verification run must be SDF-annotated; and the
      per-clock-domain SDF coverage is re-derived from the committed netlist
      and SDF. A failed cited run is evidence, not a finding.
 
@@ -97,12 +96,11 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     STA_SLACK_FIELDS,
     STA_TIMING_FIELDS,
     SYNTH_REPORT_FILENAME,
-    WHITEBOX_TESTS,
     RecordMetaMarkerError,
     analog_erc_fields,
     clock_domain_coverage,
-    compare_cited_suite,
     fv_counts,
+    fv_all_passed,
     fv_netlist_source,
     is_pinned_erc_deck,
     is_sentinel,
@@ -114,6 +112,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     utmi_erc_fields,
     warnings_only_mismatches,
 )
+from utmi_port_suite import UTMI_PORT_TESTS, port_suite_passed  # noqa: E402
 
 # The append-only base-ref rule has one implementation for every evidence tree
 # in this repo (issue #276); `sim/harness/` is where this repo keeps the shared
@@ -418,16 +417,8 @@ POSTLAYOUT_REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = (
     ("stages.functional_verification.sdf.dropped", False),
     ("stages.functional_verification.design_under_test.path", False),
     ("stages.functional_verification.design_under_test.sha256", False),
-    ("stages.functional_verification.testcase_selection.excluded", False),
     ("stages.functional_verification.clock_domain_coverage.clock_domains", False),
     ("stages.functional_verification.cdc_disclosure", False),
-    ("stages.functional_verification_full_suite.status", False),
-    ("stages.functional_verification_full_suite.test_count", False),
-    ("stages.functional_verification_full_suite.passed_count", False),
-    ("stages.functional_verification_full_suite.failed_count", False),
-    ("stages.functional_verification_full_suite.skipped_count", False),
-    ("stages.functional_verification_full_suite.failing_tests", False),
-    ("stages.functional_verification_full_suite.sdf.annotated", False),
     ("provenance.klt_version", False),
     ("provenance.klt_version_by_stage", False),
     ("provenance.klayout_version", False),
@@ -987,18 +978,10 @@ META_SHAPES: dict[str, str] = {
     "stages.functional_verification.sdf": OBJECT,
     "stages.functional_verification.sdf.file": OBJECT,
     "stages.functional_verification.design_under_test": OBJECT,
-    "stages.functional_verification.testcase_selection": OBJECT,
-    "stages.functional_verification.testcase_selection.excluded": ARRAY,
-    # `excluded[]` is every object element of `excluded`.
-    "stages.functional_verification.testcase_selection.excluded[].reads": ARRAY,
     "stages.functional_verification.clock_domain_coverage": OBJECT,
     "stages.functional_verification.clock_domain_coverage.clock_domains": OBJECT,
     # `clock_domains{}` is every value of `clock_domains`, one per clock.
     "stages.functional_verification.clock_domain_coverage.clock_domains{}": OBJECT,
-    "stages.functional_verification_full_suite": OBJECT,
-    "stages.functional_verification_full_suite.sdf": OBJECT,
-    "stages.functional_verification_full_suite.sdf.file": OBJECT,
-    "stages.functional_verification_full_suite.design_under_test": OBJECT,
 }
 # Where a record kind gives a table path another meaning, and the path is not
 # the table's to report for that kind: an analog-layout record names its
@@ -2964,7 +2947,7 @@ def check_postlayout(
     Issue #209, T1 item 7 (digital). Every verdict, count and hash in the
     record must equal the committed envelope it cites: the extraction's
     status, net count and RC counts; the SDF-producing session's clocks,
-    slack numbers and SPEF/SDF hashes; both functional-verification runs'
+    slack numbers and SPEF/SDF hashes; the functional-verification run's
     counts, failing tests and SDF annotation. Every file is `reads`' one read
     of it: each envelope is parsed from the bytes its provenance digest was
     taken from (issue #686), the coverage is re-derived from the committed
@@ -2978,10 +2961,7 @@ def check_postlayout(
       names in `design.netlist.physical_record` wrote -- the post-layout
       verification must be of the committed layout;
     - a cited run that is not SDF-annotated (`environment.sdf.annotated` is
-      the grader's post-layout test for item 7, and the record must quote it),
-      or whose test set is not exactly the full suite minus the excluded
-      white-box tests, or an excluded test that did not fail on the full run
-      with AttributeError on an internal net it declares;
+      the grader's post-layout test for item 7, and the record must quote it);
     - a `clock_domain_coverage` block that differs from what the committed
       as-built netlist and SDF actually give (re-derived here, stdlib only), or
       a domain whose registers are not all named by the SDF;
@@ -3172,82 +3152,59 @@ def check_postlayout(
         findings.add(tag, f"{name}: design.netlist.sha256 must be a string, got {design_sha!r}")
         design_pin = None
 
-    blocks = {}
-    for key in ("functional_verification", "functional_verification_full_suite"):
-        block = stages.get(key) or {}
-        blocks[key] = (block, load_report(cited_rows, POSTLAYOUT_REPORT_FILENAMES[key], reads))
-    for key, (block, envelope) in blocks.items():
-        label = f"stages.{key}"
-        if envelope is None:
-            findings.add(tag, f"{name}: the {label} envelope is missing or unreadable")
-            continue
+    label = "stages.functional_verification"
+    cited = stages.get("functional_verification") or {}
+    envelope = load_report(cited_rows, POSTLAYOUT_REPORT_FILENAMES["functional_verification"], reads)
+    if envelope is None:
+        findings.add(tag, f"{name}: the {label} envelope is missing or unreadable")
+    else:
         summary = fv_counts(envelope)
         failing_tests = summary.pop("failing_tests")
         for field, expected in summary.items():
-            if block.get(field) != expected:
-                findings.add(tag, f"{name}: {label}.{field} is {block.get(field)!r} but the envelope says {expected!r}")
-        if block.get("failing_tests") != failing_tests:
+            if cited.get(field) != expected:
+                findings.add(tag, f"{name}: {label}.{field} is {cited.get(field)!r} but the envelope says {expected!r}")
+        if cited.get("failing_tests") != failing_tests:
             findings.add(tag, f"{name}: {label}.failing_tests does not list exactly the envelope's non-passing tests")
         environment = envelope.get("environment") or {}
         sdf_env = environment.get("sdf") or {}
-        annotated = (block.get("sdf") or {}).get("annotated")
+        annotated = (cited.get("sdf") or {}).get("annotated")
         if annotated is not sdf_env.get("annotated"):
             findings.add(tag, f"{name}: {label}.sdf.annotated is {annotated!r} but the envelope says {sdf_env.get('annotated')!r}")
         if annotated is not True:
             findings.add(tag, f"{name}: {label} was not SDF-annotated -- a postlayout-verification record whose regression ran without back-annotated delays is the pre-layout run item 7 excludes")
         provenance = envelope.get("provenance") or {}
         sdf_pin = "sha256:" + str(provenance.get("sdf_sha256", "")).removeprefix("sha256:")
-        if ((block.get("sdf") or {}).get("file") or {}).get("sha256") != sdf_pin or sdf_pin != artifact_hashes.get(sdf_rel):
+        if ((cited.get("sdf") or {}).get("file") or {}).get("sha256") != sdf_pin or sdf_pin != artifact_hashes.get(sdf_rel):
             findings.add(tag, f"{name}: {label}.sdf.file.sha256, the envelope's provenance.sdf_sha256 and the {sdf_rel} artifact hash must agree")
-        dut = block.get("design_under_test") or {}
+        dut = cited.get("design_under_test") or {}
         dut_entry = fv_netlist_source(environment.get("sources"), LAYOUT_OF_RECORD_PATHS["verilog"]) or {}
         netlist_pin = dut_entry.get("sha256")
         if dut.get("path") != LAYOUT_OF_RECORD_PATHS["verilog"]:
             findings.add(tag, f"{name}: {label}.design_under_test.path is {dut.get('path')!r}, not the as-built netlist")
         elif dut.get("sha256") != netlist_pin or dut.get("sha256") != design_pin:
             findings.add(tag, f"{name}: {label}.design_under_test.sha256 must equal the netlist's hash in the envelope's environment.sources and in design.netlist")
-        if block.get("source_pin") != (provenance.get("input") or {}).get("content_hash"):
+        if cited.get("source_pin") != (provenance.get("input") or {}).get("content_hash"):
             findings.add(tag, f"{name}: {label}.source_pin does not quote the envelope's provenance.input.content_hash")
-        if key == "functional_verification" and (block.get("sdf") or {}).get("dropped") != sdf_dropped_counts(envelope):
+        if (cited.get("sdf") or {}).get("dropped") != sdf_dropped_counts(envelope):
             findings.add(tag, f"{name}: {label}.sdf.dropped does not quote the envelope's dropped classes and counts")
 
-    cited, cited_env = blocks["functional_verification"]
-    full, full_env = blocks["functional_verification_full_suite"]
-    if cited_env is not None and full_env is not None:
-        selection = cited.get("testcase_selection") or {}
-        excluded = {}
-        for index, entry in enumerate(selection.get("excluded") or []):
-            if not isinstance(entry, dict):
-                continue
-            ex_name = entry.get("name")
-            if not isinstance(ex_name, str):
-                findings.add(
-                    tag,
-                    f"{name}: stages.functional_verification.testcase_selection.excluded[{index}].name "
-                    f"must be a string, got {ex_name!r}",
-                )
-            else:
-                excluded[ex_name] = entry
-        if sorted(excluded) != sorted(WHITEBOX_TESTS):
-            findings.add(tag, f"{name}: the excluded tests {sorted(excluded)} are not the driver's declared white-box set {sorted(WHITEBOX_TESTS)}")
-        suite = compare_cited_suite(full_env, cited_env, excluded)
-        for ex_name, entry, test in suite.invalid_exclusions:
-            findings.add(
-                tag,
-                f"{name}: excluded test {ex_name} did not fail on the full-suite run with "
-                f"AttributeError on one of {entry.get('reads') or []} (status {test.get('status')!r}, "
-                f"{test.get('error_type')!r}) -- only a measured white-box name failure "
-                "may leave the cited suite",
-            )
-        if suite.unexpected_failures:
-            findings.add(tag, f"{name}: test(s) {suite.unexpected_failures} failed on the full-suite run but are not excluded -- the cited suite would fail")
-        if not suite.names_match:
-            findings.add(tag, f"{name}: the cited run's tests are not exactly the full suite minus the excluded tests")
-        if (selection.get("selected_count")) != suite.cited_count:
-            findings.add(tag, f"{name}: testcase_selection.selected_count is {selection.get('selected_count')!r}, the cited run has {suite.cited_count}")
-        passed = cited.get("status") == "pass" and (cited.get("sdf") or {}).get("annotated") is True
+        # The active record must cover today's suite. New records also retain
+        # their expected names so they can be checked after the suite changes.
+        expected = cited.get("expected_tests")
+        if not is_superseded:
+            if expected is not None and expected != list(UTMI_PORT_TESTS):
+                findings.add(tag, f"{name}: {label}.expected_tests disagrees with the current port suite")
+            expected = UTMI_PORT_TESTS
+        if expected is None:  # historical records predate the suite inventory
+            passed = fv_all_passed(envelope)
+        elif isinstance(expected, (list, tuple)) and all(isinstance(n, str) for n in expected):
+            passed = port_suite_passed(envelope, expected)
+        else:
+            findings.add(tag, f"{name}: {label}.expected_tests must list the port test names")
+            passed = False
+        passed = passed and sdf_env.get("annotated") is True
         if (meta.get("claims") or {}).get("post_layout_functional") is not passed:
-            findings.add(tag, f"{name}: claims.post_layout_functional must be true exactly when the cited run passed with SDF annotated")
+            findings.add(tag, f"{name}: claims.post_layout_functional must agree with the passing tests and SDF annotation of the cited run")
 
     coverage = cited.get("clock_domain_coverage") or {}
     domains = coverage.get("clock_domains") or {}

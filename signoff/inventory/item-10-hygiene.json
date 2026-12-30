@@ -40,7 +40,7 @@
       "members": [
         {
           "path": "scripts/check-ci.sh",
-          "sha256": "sha256:a44029821e7bd650b25f0eeb43db103ad3d17373584993685498e16c52242551"
+          "sha256": "sha256:1ca844edf53e4e2c82e9ffbf39c731a7464b426a70ff6f21873c5799df04bc2d"
         },
         {
           "path": "package.json",

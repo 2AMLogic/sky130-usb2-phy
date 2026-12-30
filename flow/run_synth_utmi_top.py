@@ -70,6 +70,7 @@ from check_records import (  # noqa: E402
     sha256_file,
 )
 from record_projections import SYNTH_REPORT_FILENAME, format_record_meta, fv_counts  # noqa: E402
+from utmi_port_suite import UTMI_PORT_TESTS, port_suite_passed, without_test_selectors  # noqa: E402
 
 REPO_ROOT = run_flow.REPO_ROOT
 EXPERIMENT = "utmi-top"
@@ -131,10 +132,9 @@ GATE_LEVEL_NOTES = [
     "sky130_fd_sc_hd.v compiled with -DFUNCTIONAL and without USE_POWER_PINS "
     "(the synthesised netlist instantiates cells without VPWR/VGND). No SDF, no "
     "timing, no power-aware simulation.",
-    "The suite is the unmodified verification/test_usb_utmi_top.py. Its CDC "
-    "structure tests read RTL-internal nets by name (`dut.term_select_144` etc.). "
-    "A name that synthesis optimised away is an AttributeError, reported as a "
-    "failure -- the test was not weakened to hide it.",
+    "The entire port-level suite (verification/test_usb_utmi_top.py) runs on RTL and "
+    "the synthesized netlist. verification/test_usb_utmi_top_cdc_depth.py checks "
+    "the internal CDC registers separately on RTL.",
 ]
 
 
@@ -188,12 +188,17 @@ def fv_run(fv_klt: list[str], request: dict, env: dict[str, str]) -> tuple[dict,
     next to the committed suite without a request file being written into the
     tree. Returns the parsed report and klt's actual exit status -- 3 is a
     failing regression, a verdict the caller records rather than an error.
+    Inherited cocotb selectors are dropped so the whole module runs.
     """
     cmd = [*fv_klt, "functional-verification", json.dumps(request), "--format", "json"]
     shown = [*fv_klt, "functional-verification", "<inline request>", "--format", "json"]
     say(f"    $ (cd verification && {' '.join(shown)})")
     result = subprocess.run(
-        cmd, cwd=str(REPO_ROOT / "verification"), env=env, capture_output=True, text=True
+        cmd,
+        cwd=str(REPO_ROOT / "verification"),
+        env=without_test_selectors(env),
+        capture_output=True,
+        text=True,
     )
     try:
         return json.loads(result.stdout), result.returncode
@@ -201,6 +206,19 @@ def fv_run(fv_klt: list[str], request: dict, env: dict[str, str]) -> tuple[dict,
         raise run_flow.StageError(
             f"functional-verification emitted no JSON (exit {result.returncode}): "
             f"{result.stderr.strip()[:400]}"
+        )
+
+
+def require_whole_suite(report: dict, label: str) -> None:
+    """Refuse a pass that does not cover the port suite; the record says it all ran.
+
+    A failing report is left alone: it is a verdict the record carries.
+    """
+    if report.get("status") == "pass" and not port_suite_passed(report):
+        raise run_flow.StageError(
+            f"{label} functional verification reports a pass without covering the "
+            f"{len(UTMI_PORT_TESTS)}-test port suite "
+            f"({report.get('passed_count')}/{report.get('test_count')})"
         )
 
 
@@ -388,6 +406,7 @@ def run(args: argparse.Namespace) -> int:
         rtl_req = json.loads(rtl_template.decode("utf-8"))
         rtl_req["sources"] = [str((RTL_FV_REQUEST.parent / s).resolve()) for s in rtl_req["sources"]]
         rtl_rep, rtl_rc = fv_run(fv_klt, rtl_req, env)
+        require_whole_suite(rtl_rep, "RTL")
 
         say("  [3/3] gate-level functional verification")
         verilog_dir = Path(pdk_root) / variant / "libs.ref" / CELL_LIBRARY / "verilog"
@@ -399,6 +418,7 @@ def run(args: argparse.Namespace) -> int:
             str(netlist_dest),
         ]
         gl_rep, gl_rc = fv_run(fv_klt, gl_req, env)
+        require_whole_suite(gl_rep, "gate-level")
         fv_klt_version = read_klt_version(fv_klt, env)
         if sha256_file(netlist_dest) != netlist_digest:
             raise run_flow.StageError(f"{NETLIST_REL} no longer matches the compared netlist")

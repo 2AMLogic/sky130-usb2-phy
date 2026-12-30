@@ -383,54 +383,6 @@ def test_sta_timing_fields_keep_record_and_diagnostic_order():
     )
 
 
-@pytest.mark.parametrize(
-    ("row", "expected"),
-    [
-        ({"status": "failed"}, True),
-        ({"status": "error"}, True),
-        ({"status": "passed"}, False),
-        ({"error_type": "AssertionError"}, False),
-        ({"error_message": "dut contains no child object named other_144"}, False),
-        ({"error_message": "txvalid_144 is wrong"}, False),
-        ({"error_message": None}, False),
-    ],
-)
-def test_is_whitebox_name_failure(row, expected):
-    test = {
-        "status": "failed",
-        "error_type": "AttributeError",
-        "error_message": "dut contains no child object named txvalid_144",
-        **row,
-    }
-    assert record_projections.is_whitebox_name_failure(test, ["dataout_144", "txvalid_144"]) is expected
-
-
-def test_is_whitebox_name_failure_needs_a_declared_net():
-    test = {
-        "status": "failed",
-        "error_type": "AttributeError",
-        "error_message": "dut contains no child object named txvalid_144",
-    }
-    assert record_projections.is_whitebox_name_failure(test, []) is False
-
-
-def test_compare_cited_suite_ignores_non_object_rows_judges_the_last_row_and_counts_repeats():
-    whitebox = {
-        "name": "whitebox",
-        "status": "failed",
-        "error_type": "AttributeError",
-        "error_message": "dut contains no child object named net_144",
-    }
-    full = {"tests": [None, {"name": "a", "status": "failed"}, {"name": "a", "status": "passed"}, whitebox]}
-    excluded = {"whitebox": {"reads": ["net_144"]}}
-    comparison = record_projections.compare_cited_suite(full, {"tests": ["row", {"name": "a"}]}, excluded)
-    assert comparison == ([], [], True, 1)
-
-    excluded["absent"] = {}
-    comparison = record_projections.compare_cited_suite(full, {"tests": [{"name": "a"}, {"name": "a"}]}, excluded)
-    assert comparison == ([("absent", {}, {})], [], False, 2)
-
-
 def test_warnings_only_mismatches_keeps_order_and_three_fields_of_non_error_rows():
     rows = [
         {"category": "a", "severity": "warning", "description": "first", "extra": 1},

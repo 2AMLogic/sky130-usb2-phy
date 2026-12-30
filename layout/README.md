@@ -57,10 +57,8 @@ derives the SPEF and the SDF from the committed GDS, DEF and as-built netlist
 above — never from a re-run of the physical flow — and re-runs
 `verification/test_usb_utmi_top.py` on `usb_utmi_top.asbuilt.v` with the SDF
 back-annotated through `klt functional-verification`. The cited regression
-passes under annotated delays. The full-suite run also exercises the
-white-box synchronizer tests, which raise `AttributeError` because synthesis
-renamed the RTL nets they inspect. The record lists those exclusions in
-`stages.functional_verification.testcase_selection`.
+runs the entire port-level module under annotated delays. The two tests
+of internal CDC registers run in a separate RTL suite.
 The SPEF is byte-reproducible (`*DATE` is a fixed placeholder).
 The SDF carries OpenSTA's `(DATE …)` stamp, so a re-run replaces
 it and must re-mint the record. `signoff/check.py` re-hashes the whole chain
