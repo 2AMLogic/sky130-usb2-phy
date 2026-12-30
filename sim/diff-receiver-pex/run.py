@@ -31,7 +31,6 @@ sys.path.insert(0, str(REPO / "sim"))
 
 from harness import results  # noqa: E402
 from harness.pex_runner import Bench, grade_corners, main  # noqa: E402
-from harness.se_receiver_pex import summarize  # noqa: E402
 
 
 def grade_extracted(cfg: Bench, envelope: dict, tb: dict) -> dict:
@@ -61,7 +60,6 @@ BENCH = Bench(
     leaf="differential_receiver",
     bench="diff-receiver-pex",
     grade_extracted=grade_extracted,
-    summarize=summarize,
     reference_report=REPO / "sim/diff-receiver-sensitivity/corners/20261020-172719-ca4a45a/report.json",
 )
 

@@ -244,7 +244,9 @@ def test_bench_configs_cover_five_distinct_leaves():
     assert {p.bench for p in benches if p.grade_extracted is None} == {"diff-driver-pex"}
     assert cfg_of("se-receiver-dp-pex").grade_extracted is cfg_of("se-receiver-dm-pex").grade_extracted
     assert cfg_of("dplus-pullup-pex").grade_extracted is not cfg_of("se-receiver-dp-pex").grade_extracted
-    assert all((p.grade_extracted is None) == (p.summarize is None) for p in benches)
+    # only the pull-up supplies its own report lines; every other bench takes the default
+    assert {p.bench for p in benches
+            if p.summarize is not pex_runner.grading_summary} == {"dplus-pullup-pex"}
     # only the driver's two benches extract with the resistance graph: its pad leads are
     # the wide, short contacted heads the legacy per-fragment series sum over-charges
     assert {p.bench + p.suffix for p in benches if p.resistance_graph} == {
@@ -769,6 +771,15 @@ def test_non_driver_benches_still_require_a_passing_envelope_status(cfg):
     tb = json.loads(cfg.tb().read_text())
     ok, rows = pex_equivalence.check_equivalence(env, tb, reference_of(cfg))
     assert not ok and rows[0]["verdict"] == "envelope status 'fail' != 'pass'"
+
+
+def test_explicit_none_summarize_prints_no_grading_lines(tmp_path, monkeypatch, capsys):
+    """`summarize=None` suppresses the report lines, not the grading document."""
+    cfg = dataclasses.replace(cfg_of("se-receiver-dp-pex"), summarize=None)
+    _, _, stage, rc = run_main(cfg, monkeypatch, tmp_path, envelope_from_reference(cfg))
+    assert rc == 0
+    assert "extracted-leg grading" not in capsys.readouterr().out
+    assert json.loads((stage / "grading.json").read_text())["all_pass"]
 
 
 @pytest.mark.parametrize("bench", ["se-receiver-dp-pex", "se-receiver-dm-pex"])
