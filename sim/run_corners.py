@@ -45,7 +45,7 @@ def main(argv=None) -> int:
             if args.list:
                 for i, p in enumerate(matrix.points(), 1):
                     print(f"{i:>2} {mx.corner_id(*p)}")
-                print(f"{len(matrix.points())} points; pdk {matrix.pdk['name']} {matrix.pdk['lib']}")
+                print(f"{matrix.expected_points} points; pdk {matrix.pdk['name']} {matrix.pdk['lib']}")
                 return 0
             for k, v in runner.check_env(matrix).items():
                 print(f"{k}: {v}")
