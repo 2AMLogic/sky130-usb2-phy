@@ -164,14 +164,6 @@ def run_cli(flow_dir: Path) -> subprocess.CompletedProcess[str]:
     )
 
 
-def rebuild_manifest(records_dir: Path) -> None:
-    """Re-stamp the manifest so a test isolates the condition it is testing."""
-    lines = ["# test manifest"]
-    for record in sorted(records_dir.glob("*.md")):
-        lines.append(f"{sha256_bytes(record.read_bytes())}  {record.name}")
-    (records_dir / "MANIFEST.sha256").write_text("\n".join(lines) + "\n", encoding="utf-8")
-
-
 def edit_and_lint(
     sandbox: Path, path: Path, meta: dict
 ) -> tuple[int, check_records.Findings]:
@@ -186,7 +178,7 @@ def edit_and_lint(
     that edits several records before one rebuild calls the raw helpers instead.
     """
     write_meta(path, meta)
-    rebuild_manifest(path.parent)
+    run_flow.rebuild_manifest(path.parent)
     return run_lint(sandbox)
 
 
@@ -478,7 +470,7 @@ def git_repo_with_two_evidence_commits(tmp_path: Path) -> tuple[Path, Path]:
 
     first, second = real_record_paths()[:2]
     shutil.copy2(first, records_dir / first.name)
-    rebuild_manifest(records_dir)
+    run_flow.rebuild_manifest(records_dir)
     git("init", "-q", "-b", "main")
     git("config", "user.email", "t@example.invalid")
     git("config", "user.name", "test")
@@ -486,7 +478,7 @@ def git_repo_with_two_evidence_commits(tmp_path: Path) -> tuple[Path, Path]:
     git("commit", "-qm", "seed: one record")
 
     shutil.copy2(second, records_dir / second.name)
-    rebuild_manifest(records_dir)
+    run_flow.rebuild_manifest(records_dir)
     git("add", "-A")
     git("commit", "-qm", "evidence: a second record lands on main")
 
@@ -528,7 +520,7 @@ def test_edited_record_on_a_branch_behind_the_base_ref_still_fails(tmp_path: Pat
     victim.write_text(
         victim.read_text(encoding="utf-8") + "\n<!-- rewritten history -->\n", encoding="utf-8"
     )
-    rebuild_manifest(records_dir)
+    run_flow.rebuild_manifest(records_dir)
 
     findings = base_ref_findings(repo, "main")
     assert findings, "an edited committed record was not caught on a branch behind the base ref"
@@ -542,7 +534,7 @@ def test_deleted_record_on_a_branch_behind_the_base_ref_still_fails(tmp_path: Pa
     repo, records_dir = git_repo_with_two_evidence_commits(tmp_path)
     victim = sorted(records_dir.glob("*.md"))[0]
     victim.unlink()
-    rebuild_manifest(records_dir)
+    run_flow.rebuild_manifest(records_dir)
 
     findings = base_ref_findings(repo, "main")
     messages = [message for _, message in findings.items]
@@ -1049,7 +1041,7 @@ def test_corner_subset_without_justification_fails(sandbox: Path):
         meta["corner_matrix"]["run"] = subset
         meta["corner_matrix"]["subset_justification"] = None
         write_meta(record, meta)
-    rebuild_manifest(records_dir)
+    run_flow.rebuild_manifest(records_dir)
 
     code, findings = run_lint(sandbox)
     assert code == 1
@@ -1075,7 +1067,7 @@ def test_corner_subset_with_justification_passes(sandbox: Path):
             "were rebuilt. Not signoff evidence."
         )
         write_meta(record, meta)
-    rebuild_manifest(records_dir)
+    run_flow.rebuild_manifest(records_dir)
 
     code, findings = run_lint(sandbox)
     assert code == 0, findings.items
@@ -1756,7 +1748,7 @@ def test_record_meta_root_that_is_not_an_object_is_a_finding(
     stray finding from another check -- or a crash inside one -- shows."""
     target = first_record(sandbox)
     write_meta_payload(target, payload)
-    rebuild_manifest(target.parent)
+    run_flow.rebuild_manifest(target.parent)
 
     code, findings = run_lint(sandbox)
 
@@ -1773,7 +1765,7 @@ def test_record_meta_root_that_is_not_an_object_exits_1_without_a_traceback(
     """The CLI: exit 1 for the finding, the report on stdout, nothing on stderr."""
     target = first_record(sandbox)
     write_meta_payload(target, payload)
-    rebuild_manifest(target.parent)
+    run_flow.rebuild_manifest(target.parent)
 
     result = run_cli(sandbox)
 
@@ -1883,7 +1875,7 @@ def test_wrong_typed_record_kind_on_a_physical_record_exits_1_without_a_tracebac
     meta["record_kind"] = value
 
     write_meta(target, meta)
-    rebuild_manifest(target.parent)
+    run_flow.rebuild_manifest(target.parent)
     result = run_cli(phys_sandbox)
 
     assert result.returncode == 1, result.stderr
@@ -1971,7 +1963,7 @@ def test_corner_matrix_committed_with_non_string_elements_exits_1_without_a_trac
     meta["corner_matrix"]["committed"] = value
 
     write_meta(target, meta)
-    rebuild_manifest(target.parent)
+    run_flow.rebuild_manifest(target.parent)
     result = run_cli(sandbox)
 
     assert result.returncode == 1, result.stderr
@@ -3801,7 +3793,7 @@ def test_citations_of_the_loaded_flow_document_use_its_first_read(
     assert entry["content_hash"] == recorded
     entry["path"] = citation
     write_meta(record, meta)
-    rebuild_manifest(record.parent)
+    run_flow.rebuild_manifest(record.parent)
 
     served = {document: first_read}
     if repo_root / citation != document:
@@ -4061,7 +4053,7 @@ def test_request_citations_use_the_first_read_through_symlinks(
                 if entry["path"] == citation:
                     entry["path"] = f"flow/{alias.name}"
             write_meta(record, meta)
-        rebuild_manifest(records_dir)
+        run_flow.rebuild_manifest(records_dir)
         citation = f"flow/{alias.name}"
 
     citations = records_citing(flow_dir, citation)
@@ -5048,7 +5040,7 @@ def synth_netlist_record(
     clone = records_dir / f"{record_id}.md"
     shutil.copy2(source, clone)
     write_meta(clone, meta)
-    rebuild_manifest(records_dir)
+    run_flow.rebuild_manifest(records_dir)
     return record_id
 
 
@@ -5289,7 +5281,7 @@ def chain_record(
     clone = records_dir / f"{record_id}.md"
     shutil.copy2(source, clone)
     write_meta(clone, meta)
-    rebuild_manifest(records_dir)
+    run_flow.rebuild_manifest(records_dir)
     return record_id
 
 
@@ -7037,7 +7029,7 @@ def test_wrong_typed_scalar_leaf_exits_1_with_the_report_and_no_traceback(
     set_leaf(meta, dotted, value)
 
     write_meta(record, meta)
-    rebuild_manifest(record.parent)
+    run_flow.rebuild_manifest(record.parent)
     result = run_cli(flow_dir)
 
     assert result.returncode == 1, result.stderr
@@ -7058,7 +7050,7 @@ def test_findings_from_the_rest_of_the_run_still_print_after_a_wrong_typed_leaf(
     meta["timing"]["verdict"] = []
     write_meta(target, meta)
     write_meta(other, {k: v for k, v in read_meta(other).items() if k != "tool_gaps"})
-    rebuild_manifest(target.parent)
+    run_flow.rebuild_manifest(target.parent)
 
     result = run_cli(sandbox)
 
@@ -7083,7 +7075,7 @@ def test_supply_island_count_finding_names_the_net(analog_sandbox: Path, value):
     net = min(islands)
     islands[net] = value
     write_meta(path, meta)
-    rebuild_manifest(path.parent)
+    run_flow.rebuild_manifest(path.parent)
 
     result = run_cli(analog_sandbox)
 
@@ -7101,7 +7093,7 @@ def test_clock_port_finding_uses_original_index(phys_sandbox: Path):
     clocks.insert(0, None)
     clocks[1]["port"] = []
     write_meta(path, meta)
-    rebuild_manifest(path.parent)
+    run_flow.rebuild_manifest(path.parent)
 
     result = run_cli(phys_sandbox)
 
@@ -7127,7 +7119,7 @@ def test_cited_physical_record_with_a_wrong_typed_artifact_path_fails_its_citati
     index = meta["provenance"]["artifacts"].index(gds_entry)
     gds_entry["path"] = []
     write_meta(cited, meta)
-    rebuild_manifest(records)
+    run_flow.rebuild_manifest(records)
 
     code, findings = run_lint(postlayout_sandbox, "--experiment", "utmi-top")
 
@@ -7314,7 +7306,7 @@ def test_a_cited_physical_record_that_wrote_another_layout_fails_its_citations(
     meta = read_meta(cited)
     check_records.artifact_entry(meta, "usb_utmi_top.gds")["content_hash"] = bogus
     write_meta(cited, meta)
-    rebuild_manifest(records)
+    run_flow.rebuild_manifest(records)
     checkout_copy = read_meta(FLOW_DIR / "utmi-top" / "records" / cited.name)
     assert check_records.artifact_entry(checkout_copy, "usb_utmi_top.gds")["content_hash"] in recorded.values()
 
