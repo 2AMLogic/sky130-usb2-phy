@@ -746,6 +746,20 @@ def stub_manifest(sandbox: Path) -> Path:
     return sandbox / "smoke-utmi_stub" / "records" / "MANIFEST.sha256"
 
 
+@pytest.fixture
+def manifest_parses(monkeypatch: pytest.MonkeyPatch) -> Counter[str]:
+    """Count calls to the shared parser by the manifest text it receives."""
+    counts: Counter[str] = Counter()
+    parse = check_records.ao.parse_manifest_text
+
+    def counted_parse(text: str):
+        counts[text] += 1
+        return parse(text)
+
+    monkeypatch.setattr(check_records.ao, "parse_manifest_text", counted_parse)
+    return counts
+
+
 def test_git_sandbox_is_clean_against_its_own_base(git_sandbox: Path, monkeypatch):
     """The fixture is a consistent committed tree: layer 2 is silent before any edit."""
     code, findings = run_git_lint(monkeypatch, git_sandbox, "--base-ref", "main")
@@ -754,9 +768,9 @@ def test_git_sandbox_is_clean_against_its_own_base(git_sandbox: Path, monkeypatc
 
 @pytest.mark.parametrize("history", ["removed", "rewritten"])
 def test_live_manifest_is_read_once_per_lint(
-    git_sandbox: Path, monkeypatch: pytest.MonkeyPatch, history: str
+    git_sandbox: Path, monkeypatch: pytest.MonkeyPatch, history: str, manifest_parses: Counter[str]
 ):
-    """One read of the manifest serves both layers, and each reports from that read.
+    """Both layers report from one read and one parse of each live manifest.
 
     The working tree's manifest has lost or rewritten an entry the merge base
     has, and gained a malformed row. Right after the lint's first read the
@@ -779,14 +793,19 @@ def test_live_manifest_is_read_once_per_lint(
         lines[at] = f"{restamped}  {victim.name}"
     manifest.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    manifests = [manifest, git_sandbox / "utmi-top" / "records" / "MANIFEST.sha256"]
-    opens = track_manifest_opens(
-        monkeypatch, {manifest: committed, manifests[1]: manifests[1].read_bytes()}
-    )
+    top = git_sandbox / "utmi-top" / "records" / "MANIFEST.sha256"
+    top_committed = top.read_bytes()
+    # Distinguish the second live manifest from its historical blob in the parser counts.
+    top.write_bytes(b"# working tree\n" + top_committed)
+    manifests = [manifest, top]
+    live_texts = [path.read_text(encoding="utf-8") for path in manifests]
+    base_texts = [blob.decode("utf-8") for blob in (committed, top_committed)]
+    opens = track_manifest_opens(monkeypatch, {manifest: committed, top: top_committed})
 
     code, findings = run_git_lint(monkeypatch, git_sandbox, "--base-ref", "main")
 
     assert opens == manifests, f"the lint read a manifest {opens.count(manifest)} time(s)"
+    assert manifest_parses == Counter(live_texts + base_texts)
     assert code == 1
     layer2, layer1 = {
         "removed": (
@@ -809,23 +828,30 @@ def test_live_manifest_is_read_once_per_lint(
 
 
 def test_each_live_manifest_is_read_once_in_the_disk_only_lint(
-    phys_sandbox: Path, monkeypatch: pytest.MonkeyPatch
+    phys_sandbox: Path, monkeypatch: pytest.MonkeyPatch, manifest_parses: Counter[str]
 ):
-    """`--no-git` leaves layer 1 the only reader, and it reads each manifest once."""
+    """With `--no-git`, layer 1 reads and parses each live manifest once."""
     manifests = sorted(phys_sandbox.glob("*/records/MANIFEST.sha256"))
     assert len(manifests) == 2, "the sandbox must carry two experiments for this to mean anything"
+    live_texts = [path.read_text(encoding="utf-8") for path in manifests]
     opens = track_manifest_opens(monkeypatch, dict.fromkeys(manifests, b""))
 
     code, findings = run_lint(phys_sandbox)
 
     assert code == 0, findings.items
     assert opens == manifests, f"a manifest was read {len(opens) - len(manifests)} extra time(s)"
+    assert manifest_parses == Counter(live_texts)
 
 
-def test_each_lint_reads_the_live_manifest_for_itself(git_sandbox: Path, monkeypatch):
+def test_each_lint_reads_the_live_manifest_for_itself(
+    git_sandbox: Path, monkeypatch: pytest.MonkeyPatch, manifest_parses: Counter[str]
+):
     """The shared parse lives one lint: the next lint in the same process reads again."""
     manifest = stub_manifest(git_sandbox)
     committed = manifest.read_bytes()
+    committed_texts = [
+        path.read_text(encoding="utf-8") for path in git_sandbox.glob("*/records/MANIFEST.sha256")
+    ]
     row = len(committed.decode("utf-8").splitlines()) + 1
     manifest.write_bytes(committed + JUNK_ROW.encode("utf-8") + b"\n")
     opens = track_manifest_opens(monkeypatch, {manifest: None})
@@ -838,10 +864,13 @@ def test_each_lint_reads_the_live_manifest_for_itself(git_sandbox: Path, monkeyp
     assert opens == [manifest]
 
     manifest.write_bytes(committed)
+    manifest_parses.clear()
     code, findings = run_git_lint(monkeypatch, git_sandbox, "--base-ref", "main")
 
     assert code == 0, findings.items
     assert opens == [manifest, manifest]
+    # The restored working tree matches the base, so each text is parsed twice.
+    assert manifest_parses == Counter(committed_texts * 2)
 
 
 @pytest.mark.parametrize("manifest_state", ["absent", "symlink-loop"])
@@ -3380,10 +3409,10 @@ def serve_pdk_pins(
 
 
 @pytest.mark.parametrize("file_removed", [False, True], ids=["replaced", "removed"])
-def test_pdk_pin_file_is_read_once_per_lint(
+def test_pdk_pin_file_is_read_and_parsed_once_per_lint(
     multi_analog_sandbox: Path, monkeypatch: pytest.MonkeyPatch, file_removed: bool
 ):
-    """One open of `sim/pdk-pins.json` serves rules 4 and 9f for every record.
+    """One open and one parse of `sim/pdk-pins.json` serve every record.
 
     The one open serves a pin file whose current commit is nobody's, where
     a later open would find the file gone or the committed bytes. A record
@@ -3394,11 +3423,23 @@ def test_pdk_pin_file_is_read_once_per_lint(
     first_bytes = pin_document("0" * 40)
     replacement = None if file_removed else check_records.ANALOG_PDK_PINS.read_bytes()
     opens = serve_pdk_pins(monkeypatch, {"now": first_bytes, "after_first_open": replacement})
+    pin_text = first_bytes.decode("utf-8")
+    loads = json.loads
+    parses = 0
+
+    def count_pin_parses(text, *args, **kwargs):
+        nonlocal parses
+        if text == pin_text:
+            parses += 1
+        return loads(text, *args, **kwargs)
+
+    monkeypatch.setattr(json, "loads", count_pin_parses)
 
     code, findings = run_lint(multi_analog_sandbox)
 
     assert code == 1
     assert opens == ["rb"], f"the lint opened the pin file {len(opens)} time(s)"
+    assert parses == 1
     standing = analog_record_names(multi_analog_sandbox, standing=True)
     superseded = analog_record_names(multi_analog_sandbox, standing=False)
     assert standing and superseded, "the fixture must hold standing and superseded records"
@@ -3519,13 +3560,14 @@ def test_retired_pdk_pin_is_accepted_only_through_its_records_through(
         check_records.ANALOG_PDK_PINS,
         pin_document("0" * 40, [{"open_pdks_commit": retired, "records_through": through}]),
     )
+    reads = check_records.FileReads()
 
     def revision_findings(commit: str, day_: str) -> list[str]:
         edited = copy.deepcopy(meta)
         edited["record_id"] = day_ + meta["record_id"][8:]
         edited["provenance"]["pdk"]["open_pdks_commit"] = commit
         findings = check_records.Findings()
-        check_records.check_analog_layout(edited, path, findings, reads=check_records.FileReads())
+        check_records.check_analog_layout(edited, path, findings, reads=reads)
         return [m for m in findings_msg(findings, "analog-layout") if "is not a pin" in m]
 
     refused = [

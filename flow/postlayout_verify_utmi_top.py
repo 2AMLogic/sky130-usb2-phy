@@ -87,6 +87,7 @@ from record_projections import (  # noqa: E402
     ClockCoverageError,
     clock_domain_coverage,
     fv_counts,
+    fv_netlist_source,
     is_whitebox_name_failure,
     sdf_dropped_counts,
 )
@@ -881,15 +882,7 @@ def fv_stage(
     environment = envelope.get("environment") or {}
     sdf = environment.get("sdf") or {}
     sources = [entry for entry in (environment.get("sources") or []) if isinstance(entry, dict)]
-    netlist_name = Path(netlist_rel).name
-    dut_entry = next(
-        (
-            entry
-            for entry in sources
-            if isinstance(entry.get("path"), str) and Path(entry["path"]).name == netlist_name
-        ),
-        {},
-    )
+    dut_entry = fv_netlist_source(sources, netlist_rel) or {}
     external = [entry.get("sha256") for entry in sources if entry.get("path") is None]
     provenance = envelope.get("provenance") or {}
     testbench = request.get("testbench") or {}

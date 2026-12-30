@@ -606,6 +606,8 @@ def test_mint_record_traces_a_renamed_asbuilt_netlist_in_both_runs(mint_tree, pd
     )
     assert summary["stage_error"] is None
     meta = run_flow.read_record_meta(pv.mint_record(summary, envelopes, digests))
+    selection = meta["stages"]["functional_verification"]["testcase_selection"]
+    assert {row["name"] for row in selection["excluded"]} == set(pv.WHITEBOX_TESTS)
     for stage in ("functional_verification_full_suite", "functional_verification"):
         dut = meta["stages"][stage]["design_under_test"]
         assert dut["path"] == "layout/impl.v"
