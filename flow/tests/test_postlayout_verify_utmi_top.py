@@ -171,8 +171,9 @@ def test_extract_warnings_are_classified_by_mechanism():
     assert pv.classify_extract_warnings([]) == {}
 
 
-def _fv(status="pass", annotated=True, names=("test_a", "test_b")):
+def _fv(status="pass", annotated=True, names=pv.UTMI_PORT_TESTS):
     return {
+        "testbench": "test_usb_utmi_top",
         "status": status,
         "test_count": len(names), "passed_count": len(names) if status == "pass" else 0,
         "failed_count": 0 if status == "pass" else len(names), "skipped_count": 0,
@@ -281,6 +282,21 @@ def test_run_stages_runs_extract_sta_then_the_port_suite_once(tmp_path, pdk_env)
     assert [json.loads((work / pv.REPORT_NAMES[s]).read_text()) for s in pv.STAGE_ORDER] == [
         envelopes[s] for s in pv.STAGE_ORDER
     ]
+
+
+def test_fv_run_ignores_inherited_cocotb_selectors():
+    selectors = {"COCOTB_TEST_FILTER": "test_a$", "COCOTB_TESTCASE": "test_b", "TESTCASE": "test_c"}
+    env = {"PDK": "sky130A", **selectors}
+    request = {"testbench": {"module": "test_usb_utmi_top", "testcase": None}}
+    report = committed_fv()
+
+    def runner(args, cwd, child_env, klt_cmd):
+        assert child_env == {"PDK": "sky130A"}
+        assert json.loads(args[1]) == request
+        return report
+
+    assert pv.fv_run(request, env, runner, ["klt"]) is report
+    assert env == {"PDK": "sky130A", **selectors}
 
 
 def test_run_stages_records_a_failing_cited_run_as_evidence(tmp_path, pdk_env):
@@ -838,6 +854,34 @@ def test_cli_records_a_failed_gate_and_exits_1(mint_tree, pdk_env, monkeypatch):
     assert meta["gate_findings"] == summary["gate_findings"] != []
     assert meta["claims"]["post_layout_functional"] is False
     assert meta["stages"]["functional_verification"]["status"] == "fail"
+
+
+def test_a_filtered_passing_run_is_recorded_without_a_functional_claim(mint_tree, pdk_env, monkeypatch):
+    import check_records
+
+    cited = committed_fv()
+    name = "test_txready_is_exactly_one_utmi_cycle_per_byte"
+    selected = next(row for row in cited["tests"] if row["name"] == name)
+    cited.update(tests=[selected], passed_count=1, test_count=1)
+    status, (summary, _) = run_cli(mint_tree, monkeypatch, minting_runner([], cited))
+    assert status == 1
+    assert any("complete" in finding for finding in summary["gate_findings"])
+    record = pv.RECORDS_DIR / f"{summary['record_id']}.md"
+    meta = run_flow.read_record_meta(record)
+    assert meta["claims"]["post_layout_functional"] is False
+    assert meta["stages"]["functional_verification"]["test_count"] == 1
+
+    # A record cannot authorize a one-test suite by narrowing its own inventory.
+    meta["stages"]["functional_verification"]["expected_tests"] = [name]
+    meta["claims"]["post_layout_functional"] = True
+    findings = check_records.Findings()
+    check_records.check_postlayout(
+        meta, record, findings,
+        by_filename=scanned_by_filename(pv.RECORDS_DIR, check_records.Findings()),
+        reads=check_records.FileReads(),
+    )
+    assert any("expected_tests disagrees" in msg for _, msg in findings.items)
+    assert any("claims.post_layout_functional" in msg for _, msg in findings.items)
 
 
 def test_cli_exits_2_without_a_record_when_a_stage_fails(mint_tree, pdk_env, monkeypatch):

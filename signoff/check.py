@@ -98,11 +98,11 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     POSTLAYOUT_REPORT_FILENAMES,
     POSTLAYOUT_REQUEST_FILENAMES,
     SKY130_ERC_DECK,
-    fv_all_passed,
     fv_netlist_source,
     is_pinned_erc_deck,
     parse_record_meta,
 )
+from utmi_port_suite import UTMI_PORT_TESTS, port_suite_passed  # noqa: E402
 
 sys.path.append(str(REPO_ROOT / "sim"))
 from harness.integrity import prefixed_sha256_bytes as sha256_bytes  # noqa: E402
@@ -1597,7 +1597,8 @@ def check_item7_digital(
     record of the nominal corner and pin its recorded design-sources digest --
     the pin the grader compares, never the report file's own sha256. The
     report must be a passing, SDF-annotated regression of the entire port-level
-    module. The as-run request selects the module with testcase null. Its inputs are
+    module. Each expected test must have one passing row, and the as-run request
+    must select the module with testcase null. Its inputs are
     re-hashed: the simulated netlist (the report names a staged copy; its
     digest must be the committed as-built netlist's), the SDF, the SPEF, and
     the GDS and DEF the extraction and the SDF-producing session consumed;
@@ -1656,13 +1657,12 @@ def check_item7_digital(
         bad.append("pin")
     environment = envelope.get("environment") or {}
     sdf = environment.get("sdf") or {}
-    if not fv_all_passed(envelope) or sdf.get("annotated") is not True:
-        fail(
-            f"{rel}: not a passing SDF-annotated regression (status {envelope.get('status')!r}, "
-            f"{envelope.get('passed_count')}/{envelope.get('test_count')}, annotated {sdf.get('annotated')!r}) -- "
-            "item 7 needs the post-layout run, not the pre-layout zero-delay one"
+    if not port_suite_passed(envelope) or sdf.get("annotated") is not True:
+        bad.append(
+            f"{rel}: not a passing SDF-annotated regression of the complete {len(UTMI_PORT_TESTS)}-test port suite "
+            f"(status {envelope.get('status')!r}, {envelope.get('passed_count')}/{envelope.get('test_count')}, "
+            f"annotated {sdf.get('annotated')!r})"
         )
-        bad.append("verdict")
     sdf_pin = "sha256:" + str(provenance.get("sdf_sha256", "")).removeprefix("sha256:")
     file_pin = ((sdf.get("file") or {}).get("sha256")) or ""
     if not file_pin.removeprefix("sha256:") or file_pin.removeprefix("sha256:") != sdf_pin.removeprefix("sha256:"):

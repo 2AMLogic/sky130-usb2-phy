@@ -74,10 +74,10 @@ from record_projections import (  # noqa: E402
     ClockCoverageError,
     clock_domain_coverage,
     fv_counts,
-    fv_all_passed,
     fv_netlist_source,
     sdf_dropped_counts,
 )
+from utmi_port_suite import UTMI_PORT_TESTS, port_suite_passed  # noqa: E402
 from check_records import RECORD_KIND_POSTLAYOUT, sha256_bytes  # noqa: E402  (path set above on purpose)
 
 REPO_ROOT = run_flow.REPO_ROOT
@@ -223,7 +223,7 @@ NO_CLAIMS = {
     "note": (
         "Evidence only. Read the record's per-stage verdicts; "
         "`claims.post_layout_functional` is true exactly when the cited "
-        "functional-verification envelope passed with SDF annotated."
+        "functional-verification envelope reported the complete port suite passing with SDF annotated."
     ),
 }
 
@@ -315,10 +315,10 @@ def gate_findings(results: dict) -> list[str]:
     if fv is not None:
         if not sdf_is_annotated(fv):
             findings.append("the cited run was not SDF-annotated (environment.sdf.annotated is not true)")
-        if not fv_all_passed(fv):
+        if not port_suite_passed(fv):
             findings.append(
-                f"the cited regression did not pass ({fv.get('status')}, "
-                f"{fv.get('passed_count')}/{fv.get('test_count')})"
+                f"the cited regression did not pass the complete {len(UTMI_PORT_TESTS)}-test port suite "
+                f"({fv.get('status')}, {fv.get('passed_count')}/{fv.get('test_count')})"
             )
     return findings
 
@@ -382,8 +382,11 @@ def fv_run(request: dict, env: dict, runner: Runner, klt_cmd: list[str] | None) 
     `verification/.klt/`. klt exits 3 on a failing regression; `run_klt`
     accepts that as a verdict envelope.
     """
+    # A null testcase leaves cocotb free to honor a filter from the caller.
+    selectors = {"COCOTB_TEST_FILTER", "COCOTB_TESTCASE", "TESTCASE"}
+    fv_env = {name: value for name, value in env.items() if name not in selectors}
     return runner(
-        ["functional-verification", json.dumps(request)], VERIFICATION_DIR, env, klt_cmd
+        ["functional-verification", json.dumps(request)], VERIFICATION_DIR, fv_env, klt_cmd
     )
 
 
@@ -760,6 +763,7 @@ def fv_stage(
     testbench = request.get("testbench") or {}
     return {
         **fv_counts(envelope),
+        "expected_tests": list(UTMI_PORT_TESTS),
         "engine": envelope.get("engine"),
         "engine_version": environment.get("engine_version"),
         "cocotb_version": environment.get("cocotb_version"),
@@ -849,7 +853,7 @@ def build_record_meta(
     fv_block["clock_domain_coverage"] = summary.get("clock_domain_coverage")
     fv_block["cdc_disclosure"] = CDC_DISCLOSURE_NOTE
     klt_by_stage = {name: (env.get("provenance") or {}).get("klt_version") for name, env in results.items()}
-    passed = fv_all_passed(fv) and sdf_is_annotated(fv)
+    passed = port_suite_passed(fv) and sdf_is_annotated(fv)
     return {
         "schema": run_flow.RECORD_SCHEMA,
         "record_kind": RECORD_KIND_POSTLAYOUT,

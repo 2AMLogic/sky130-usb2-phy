@@ -3914,6 +3914,38 @@ def test_an_item7_report_that_disagrees_with_its_own_record_fails(tree, capsys, 
     assert expected in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("damage", [
+    "filtered", "duplicate", "wrong-name", "wrong-module", "skipped-row", "counts", "no-rows",
+])
+def test_item7_checks_the_archived_rows_of_the_unfiltered_request(tree, capsys, damage):
+    check, root = tree
+    rel = _item7_envelope_rel(check)
+    report = json.loads((root / rel).read_text())
+    rows = report["tests"]
+    if damage == "filtered":
+        name = "test_txready_is_exactly_one_utmi_cycle_per_byte"
+        selected = next(row for row in rows if row["name"] == name)
+        report.update(tests=[selected], passed_count=1, test_count=1)
+    elif damage == "duplicate":
+        rows[0] = rows[1]
+    elif damage == "wrong-name":
+        rows[0]["name"] = "test_unrelated"
+    elif damage == "wrong-module":
+        report["testbench"] = "test_usb_utmi_top_cdc_depth"
+    elif damage == "skipped-row":
+        rows[0]["status"] = "skipped"
+    elif damage == "counts":
+        report.update(passed_count=1, test_count=1)
+    else:
+        del report["tests"]
+
+    # Rehash the edited report. The original whole-module request still matches
+    # provenance.request_sha256, and all the other citation pins remain valid.
+    _write_item7_envelope(root, rel, report, check)
+    assert not check.check_item7_digital(manifest_for(check))
+    assert "complete" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("testbench", [
     {"module": "test_usb_utmi_top", "testcase": ["test_one"]},
     {"module": "test_usb_utmi_top"},

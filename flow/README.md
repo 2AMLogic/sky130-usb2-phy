@@ -1025,7 +1025,11 @@ recording run re-checks the committed files against them and the latest
 
 The port-level suite runs on RTL, the synthesized netlist and the as-built
 netlist. Its request sets `testbench.testcase` to `null`, so new tests in
-the module run automatically. CI also runs `test_usb_utmi_top_cdc_depth.py`
+the module run automatically. The driver clears inherited cocotb test selectors.
+The driver and digital item 7 require one passing report row for each name in
+`flow/utmi_port_suite.py`. CI checks that inventory against the full RTL run,
+including dynamically generated tests. Update the inventory when cases change.
+CI also runs `test_usb_utmi_top_cdc_depth.py`
 on RTL to measure synchronizer depth and the TXValid skew guard by their
 internal register names.
 

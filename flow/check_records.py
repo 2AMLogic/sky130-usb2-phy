@@ -94,6 +94,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     supply_net_correspondence,
     utmi_erc_fields,
 )
+from utmi_port_suite import UTMI_PORT_TESTS, port_suite_passed  # noqa: E402
 
 # The append-only base-ref rule has one implementation for every evidence tree
 # in this repo (issue #276); `sim/harness/` is where this repo keeps the shared
@@ -3289,9 +3290,23 @@ def check_postlayout(
         if (cited.get("sdf") or {}).get("dropped") != sdf_dropped_counts(envelope):
             findings.add(tag, f"{name}: {label}.sdf.dropped does not quote the envelope's dropped classes and counts")
 
-        passed = fv_all_passed(envelope) and sdf_env.get("annotated") is True
+        # The active record must cover today's suite. New records also retain
+        # their expected names so they can be checked after the suite changes.
+        expected = cited.get("expected_tests")
+        if not is_superseded:
+            if expected is not None and expected != list(UTMI_PORT_TESTS):
+                findings.add(tag, f"{name}: {label}.expected_tests disagrees with the current port suite")
+            expected = UTMI_PORT_TESTS
+        if expected is None:  # historical records predate the suite inventory
+            passed = fv_all_passed(envelope)
+        elif isinstance(expected, (list, tuple)) and all(isinstance(n, str) for n in expected):
+            passed = port_suite_passed(envelope, expected)
+        else:
+            findings.add(tag, f"{name}: {label}.expected_tests must list the port test names")
+            passed = False
+        passed = passed and sdf_env.get("annotated") is True
         if (meta.get("claims") or {}).get("post_layout_functional") is not passed:
-            findings.add(tag, f"{name}: claims.post_layout_functional must be true exactly when the cited run passed with SDF annotated")
+            findings.add(tag, f"{name}: claims.post_layout_functional must agree with the passing tests and SDF annotation of the cited run")
 
     coverage = cited.get("clock_domain_coverage") or {}
     domains = coverage.get("clock_domains") or {}
