@@ -17,6 +17,11 @@ cited against each spec row.
 [`flow/README.md`](../flow/README.md) describes the place-and-route stages that
 consume it.
 
+After exporting an analog leaf with `design/export_netlist.sh <cell>`, run
+`python3 sim/make_pex_dut_shims.py` from the repository root to refresh the
+schematic-leg PEX testbenches from the committed SPICE exports. Use
+`python3 sim/make_pex_dut_shims.py --check` to check for stale shims.
+
 ## `differential_receiver.sch` (issue #111)
 
 Sky130 port of the `gf180-usb2-phy` differential receiver (source pinned at

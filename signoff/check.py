@@ -96,9 +96,9 @@ sys.path.insert(0, str(REPO_ROOT / "flow"))
 from record_projections import (  # noqa: E402  (path set above on purpose)
     LAYOUT_OF_RECORD_CORNER,
     SKY130_ERC_DECK,
+    compare_cited_suite,
     fv_netlist_source,
     is_pinned_erc_deck,
-    is_whitebox_name_failure,
     parse_record_meta,
 )
 
@@ -1702,16 +1702,12 @@ def check_item7_digital(
     loaded = _item7_envelope(root, meta, ITEM7_FULL_SUITE_ENVELOPE, bad)
     if loaded is not None:
         full, _ = loaded
-        full_tests = {t.get("name"): t for t in (full.get("tests") or []) if isinstance(t, dict)}
-        cited_tests = sorted(t.get("name") for t in (envelope.get("tests") or []) if isinstance(t, dict))
-        for ex_name, entry in excluded.items():
-            test = full_tests.get(ex_name) or {}
-            if not is_whitebox_name_failure(test, entry.get("reads") or []):
-                bad.append(f"excluded test {ex_name} is not a measured white-box name failure on the full suite")
-        stray = sorted(n for n, t in full_tests.items() if n not in excluded and t.get("status") != "passed")
-        if stray:
-            bad.append(f"tests {stray} fail on the full suite but are not excluded")
-        if cited_tests != sorted(n for n in full_tests if n not in excluded):
+        suite = compare_cited_suite(full, envelope, excluded)
+        for ex_name, _, _ in suite.invalid_exclusions:
+            bad.append(f"excluded test {ex_name} is not a measured white-box name failure on the full suite")
+        if suite.unexpected_failures:
+            bad.append(f"tests {suite.unexpected_failures} fail on the full suite but are not excluded")
+        if not suite.names_match:
             bad.append("the cited run is not exactly the full suite minus the excluded tests")
     loaded = _item7_envelope(root, meta, ITEM7_STA_ENVELOPE, bad)
     if loaded is not None:

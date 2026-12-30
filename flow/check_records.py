@@ -61,7 +61,6 @@ from __future__ import annotations
 
 import argparse
 import errno
-import hashlib
 import io
 import json
 import re
@@ -86,10 +85,10 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     WHITEBOX_TESTS,
     analog_erc_fields,
     clock_domain_coverage,
+    compare_cited_suite,
     fv_counts,
     fv_netlist_source,
     is_pinned_erc_deck,
-    is_whitebox_name_failure,
     sdf_dropped_counts,
     supply_net_correspondence,
     utmi_erc_fields,
@@ -104,6 +103,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
 sys.path.append(str(REPO_ROOT / "sim"))
 
 from harness import append_only as ao  # noqa: E402
+from harness import integrity  # noqa: E402
 
 RECORD_SCHEMA = "usb2phy.flow.record/1"
 
@@ -688,17 +688,13 @@ class Findings:
 def sha256_file(path: Path) -> str:
     """`sha256:<hex>` of a file, streamed: the drivers' hasher. The lint itself
     digests through `FileReads`, so a file is read once per invocation."""
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(65536), b""):
-            digest.update(chunk)
-    return "sha256:" + digest.hexdigest()
+    return "sha256:" + integrity.sha256_file(path)
 
 
 def sha256_bytes(data: bytes) -> str:
     """`sha256:<hex>` of bytes already in hand -- a template a driver read once
     and cites as it used it, in `sha256_file`'s form."""
-    return "sha256:" + hashlib.sha256(data).hexdigest()
+    return "sha256:" + integrity.sha256_bytes(data)
 
 
 def check_provenance_paths(meta: dict, path: Path, findings: Findings) -> None:
@@ -938,6 +934,15 @@ class FileReads:
         except ValueError:  # Invalid UTF-8 or JSON.
             return None
         return document if isinstance(document, dict) else None
+
+    @cached_property
+    def clock_coverage_inputs(self) -> tuple[str | None, str | None]:
+        """The as-built netlist's and the SDF's text, decoded once per lint for
+        every post-layout record's clock coverage; `None` for a missing file."""
+        return (
+            self.text(REPO_ROOT / PHYSICAL_LAYOUT_COPIES[2]),
+            self.text(REPO_ROOT / POSTLAYOUT_LAYOUT_OUTPUTS[1]),
+        )
 
     def rtl_sources(self) -> list[str]:
         """The repo's `rtl/usb_*.v` paths, repo-relative and sorted, listed once."""
@@ -3346,8 +3351,6 @@ def check_postlayout(
     cited, cited_env = blocks["functional_verification"]
     full, full_env = blocks["functional_verification_full_suite"]
     if cited_env is not None and full_env is not None:
-        full_tests = {t.get("name"): t for t in (full_env.get("tests") or []) if isinstance(t, dict)}
-        cited_names = sorted(t.get("name") for t in (cited_env.get("tests") or []) if isinstance(t, dict))
         selection = cited.get("testcase_selection") or {}
         excluded = {}
         for index, entry in enumerate(selection.get("excluded") or []):
@@ -3364,24 +3367,21 @@ def check_postlayout(
                 excluded[ex_name] = entry
         if sorted(excluded) != sorted(WHITEBOX_TESTS):
             findings.add(tag, f"{name}: the excluded tests {sorted(excluded)} are not the driver's declared white-box set {sorted(WHITEBOX_TESTS)}")
-        for ex_name, entry in excluded.items():
-            test = full_tests.get(ex_name) or {}
-            nets_read = entry.get("reads") or []
-            if not is_whitebox_name_failure(test, nets_read):
-                findings.add(
-                    tag,
-                    f"{name}: excluded test {ex_name} did not fail on the full-suite run with "
-                    f"AttributeError on one of {reads} (status {test.get('status')!r}, "
-                    f"{test.get('error_type')!r}) -- only a measured white-box name failure "
-                    "may leave the cited suite",
-                )
-        stray = sorted(n for n, t in full_tests.items() if n not in excluded and t.get("status") != "passed")
-        if stray:
-            findings.add(tag, f"{name}: test(s) {stray} failed on the full-suite run but are not excluded -- the cited suite would fail")
-        if cited_names != sorted(n for n in full_tests if n not in excluded):
+        suite = compare_cited_suite(full_env, cited_env, excluded)
+        for ex_name, entry, test in suite.invalid_exclusions:
+            findings.add(
+                tag,
+                f"{name}: excluded test {ex_name} did not fail on the full-suite run with "
+                f"AttributeError on one of {entry.get('reads') or []} (status {test.get('status')!r}, "
+                f"{test.get('error_type')!r}) -- only a measured white-box name failure "
+                "may leave the cited suite",
+            )
+        if suite.unexpected_failures:
+            findings.add(tag, f"{name}: test(s) {suite.unexpected_failures} failed on the full-suite run but are not excluded -- the cited suite would fail")
+        if not suite.names_match:
             findings.add(tag, f"{name}: the cited run's tests are not exactly the full suite minus the excluded tests")
-        if (selection.get("selected_count")) != len(cited_names):
-            findings.add(tag, f"{name}: testcase_selection.selected_count is {selection.get('selected_count')!r}, the cited run has {len(cited_names)}")
+        if (selection.get("selected_count")) != suite.cited_count:
+            findings.add(tag, f"{name}: testcase_selection.selected_count is {selection.get('selected_count')!r}, the cited run has {suite.cited_count}")
         passed = cited.get("status") == "pass" and (cited.get("sdf") or {}).get("annotated") is True
         if (meta.get("claims") or {}).get("post_layout_functional") is not passed:
             findings.add(tag, f"{name}: claims.post_layout_functional must be true exactly when the cited run passed with SDF annotated")
@@ -3395,8 +3395,7 @@ def check_postlayout(
         findings.add(tag, f"{name}: clock_domain_coverage must cover both {PHYSICAL_CLOCK_DOMAINS}")
     netlist_rel = PHYSICAL_LAYOUT_COPIES[2]
     netlist_path = REPO_ROOT / netlist_rel
-    sdf_path = REPO_ROOT / sdf_rel
-    netlist_text, sdf_text = reads.text(netlist_path), reads.text(sdf_path)
+    netlist_text, sdf_text = reads.clock_coverage_inputs
     if netlist_text is None or sdf_text is None:
         findings.add(tag, f"{name}: cannot re-derive clock_domain_coverage -- {netlist_rel} or {sdf_rel} is missing")
     elif sdf_rel not in replaced and (

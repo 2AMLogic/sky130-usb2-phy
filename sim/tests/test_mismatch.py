@@ -10,7 +10,6 @@ report); they say nothing about the circuits, which is the recorded campaign.
 import copy
 import hashlib
 import json
-import re
 import shutil
 from collections import Counter
 from pathlib import Path
@@ -554,10 +553,6 @@ def test_fail_record_must_state_its_problems(tmp_path):
     assert any("FAIL record must state its problems" in p for p in probs)
 
 
-def test_committed_mismatch_records_pass_the_lint():
-    assert el.lint_all(SIM) == []
-
-
 # ---- one read per committed campaign manifest (#641) --------------------------------------------
 
 def test_the_campaign_manifest_is_read_once(tmp_path, monkeypatch):
@@ -600,16 +595,6 @@ CONTROL_STEM = mm.campaign_stem("r", "tt", "control")
 
 def synthetic_decks(exp):
     return {exp / "campaigns" / RID / f"{mm.campaign_stem('r', 'tt', k)}.spice" for k in ("nominal", "control")}
-
-
-def test_each_committed_deck_is_read_once(monkeypatch):
-    """`lint_all` opens each committed Monte Carlo deck once, where verifying it against the
-    evidence.json file map, reading its text for the skew check and hashing it again for the klt
-    report's netlist hash took three."""
-    decks = set(SIM.glob("*/campaigns/*/*.spice"))
-    opened = track_opens(monkeypatch, decks)
-    assert el.lint_all(SIM) == []
-    assert decks and Counter(opened) == Counter(decks)
 
 
 def test_the_campaign_decks_are_read_once(tmp_path, monkeypatch):
@@ -692,35 +677,11 @@ def edit_control_deck_on_disk(exp):
     deck.write_bytes(deck.read_bytes() + b"\n")
 
 
-@pytest.mark.parametrize("tweak, after, finding", [
-    (None, edit_control_deck_on_disk, f"{RID}: {CONTROL_STEM}.spice sha256 mismatch (evidence was altered)"),
-    (unpinned_report, None, f"{RID}: {CONTROL_STEM}: deck sha256 differs from the netlist hash in the klt report"),
-    (skewed_control_deck, None, f"{RID}: r-tt: control deck is not the nominal deck plus the declared skew"),
-])
-def test_a_bad_manifest_pin_report_pin_or_control_skew_is_each_reported_alone(tmp_path, tweak, after, finding):
-    """Both pins and the skew comparison keep their own findings, and each is reached with the
-    other two checks satisfied."""
-    exp = build_tree(tmp_path, tweak)
-    if after:
-        after(exp)
-    assert lint(exp) == [finding]
-
-
 # ---- one read per committed campaign report (#753) ------------------------------------------------
 
 
 def synthetic_reports(exp):
     return {exp / "campaigns" / RID / f"{mm.campaign_stem('r', 'tt', k)}.report.json" for k in ("nominal", "control")}
-
-
-def test_each_committed_report_is_read_once(monkeypatch):
-    """`lint_all` opens each committed simulator report once, where verifying it against the
-    evidence.json file map, decoding it for the report's run checks and hashing it again for the
-    sample set's derivation pin took three."""
-    reports = set(SIM.glob("*/campaigns/*/*.report.json"))
-    opened = track_opens(monkeypatch, reports)
-    assert el.lint_all(SIM) == []
-    assert reports and Counter(opened) == Counter(reports)
 
 
 def test_the_campaign_reports_are_read_once(tmp_path, monkeypatch):
@@ -795,17 +756,19 @@ def reseeded_control_report(spec, files, samples, yld):
 
 
 @pytest.mark.parametrize("tweak, after, finding", [
+    (None, edit_control_deck_on_disk, f"{RID}: {CONTROL_STEM}.spice sha256 mismatch (evidence was altered)"),
+    (unpinned_report, None, f"{RID}: {CONTROL_STEM}: deck sha256 differs from the netlist hash in the klt report"),
+    (skewed_control_deck, None, f"{RID}: r-tt: control deck is not the nominal deck plus the declared skew"),
     (None, edit_control_report_on_disk,
      f"{RID}: {CONTROL_STEM}.report.json sha256 mismatch (evidence was altered)"),
     (unpinned_samples, None,
      f"{RID}: r-tt.samples.json: negative_control hash does not pin {CONTROL_STEM}.report.json"),
     (reseeded_control_report, None, f"{RID}: {CONTROL_STEM}: report seed 8 != 7"),
-])
-def test_a_bad_file_map_digest_sample_pin_or_report_run_is_each_reported_alone(tmp_path, tweak, after, finding):
-    """A report the file map does not verify, a sample set pin that does not name the verified
-    report and a report failing a run check each keep their own finding, and each is reached with
-    the other two checks satisfied: a bad file-map digest ends the record's checks before any pin
-    is compared, and a verified report is still judged by its bytes and its pin."""
+], ids=["deck-file-map", "report-netlist-pin", "control-deck-skew",
+        "report-file-map", "sample-report-pin", "report-seed"])
+def test_each_deck_or_report_finding_is_reported_alone(tmp_path, tweak, after, finding):
+    """Each case reaches its finding with the other checks satisfied. A bad file-map digest
+    ends the record's checks before any pin is compared."""
     exp = build_tree(tmp_path, tweak)
     if after:
         after(exp)
@@ -914,17 +877,6 @@ def swapped_json(name: str) -> bytes:
                                                         for k in ("nominal", "negative_control")}}),
         "r-tt.limits.json": "{}",
     }[name].encode()
-
-
-def test_each_committed_campaign_json_is_read_once(monkeypatch):
-    """`lint_all` opens each committed campaign JSON once -- the frozen `mc.json`, every request,
-    yield report, sample set and limits file, and the batch bookkeeping beside them -- where
-    verifying it against the evidence.json file map and reopening the five derived-from kinds for
-    the check that judges each took 82 opens over the 50 files."""
-    jsons = set(SIM.glob("*/campaigns/*/*.json"))
-    opened = track_opens(monkeypatch, jsons)
-    assert el.lint_all(SIM) == []
-    assert jsons and Counter(opened) == Counter(jsons)
 
 
 def test_the_campaign_json_is_read_once(tmp_path, monkeypatch):

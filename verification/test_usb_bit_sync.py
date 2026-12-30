@@ -202,15 +202,14 @@ async def run_to(sampler, cycle):
     """Let the sampler run through rising edge `cycle`, then stop it."""
     await await_rising(sampler, cycle)
     sampler.stop()
-    return sampler
 
 
-def schedule(r0, sampler, count=MAX_CAPTURES):
+def schedule(r0, sampler):
     """The capture schedule anchored at R0, read off the driven line:
-    (R0 + 4j + 4, level at F_{R0 + 4j + 1}) for j < count."""
+    (R0 + 4j + 4, level at F_{R0 + 4j + 1}) for 0 <= j < MAX_CAPTURES."""
     return [
         (r0 + RATIO * j + REPORT_DELAY, sampler.line_at_falling[r0 + RATIO * j + 1])
-        for j in range(count)
+        for j in range(MAX_CAPTURES)
     ]
 
 
@@ -239,7 +238,7 @@ async def test_strobes_wait_for_a_transition_after_reset(dut):
     sampler = await setup(dut, J)
     await await_rising(sampler, 20)
     check_idle(sampler, 20, "idle J after reset")
-    sampler = await run_to(sampler, 60)
+    await run_to(sampler, 60)
     check_idle(sampler, 60, "idle J after reset")
     assert sampler.live[0] == J and sampler.live[60] == J, "dp_sync/dm_sync must idle at J"
     assert not any(sampler.edge.values()), "no edge_detect on an idle line"
@@ -250,7 +249,7 @@ async def test_line_active_at_reset_release_is_an_observed_transition(dut):
     """The synchronizers reset to J, so a line already at K when reset releases
     is seen as a J -> K transition and anchors the schedule at cycle 0."""
     sampler = await setup(dut, K)
-    sampler = await run_to(sampler, RATIO * MAX_CAPTURES + SETTLE)
+    await run_to(sampler, RATIO * MAX_CAPTURES + SETTLE)
     check_strobes(sampler, schedule(0, sampler), "reset into K")
     check_encoding(sampler.strobes, [K] * MAX_CAPTURES, "reset into K")
     assert sampler.live[0] == J, "dp_sync/dm_sync leave reset at J"
@@ -264,7 +263,7 @@ async def test_seven_captures_transition_before_rising_edge(dut):
     check_idle(sampler, ANCHOR_CYCLE - 8, "idle before the transition")
     r0 = await transition_before_edge(dut, sampler, K, ANCHOR_CYCLE)
     assert r0 == ANCHOR_CYCLE
-    sampler = await run_to(sampler, r0 + RATIO * MAX_CAPTURES + SETTLE)
+    await run_to(sampler, r0 + RATIO * MAX_CAPTURES + SETTLE)
     check_strobes(sampler, [(r0 + RATIO * j + REPORT_DELAY, K) for j in range(MAX_CAPTURES)], "stable K")
     check_encoding(sampler.strobes, [K] * MAX_CAPTURES, "stable K")
     assert len(sampler.strobes) == MAX_CAPTURES, "a stable line must stop after seven captures"
@@ -284,7 +283,7 @@ async def test_seven_captures_transition_after_rising_edge(dut):
     check_idle(sampler, ANCHOR_CYCLE - 8, "idle before the transition")
     r0 = await transition_after_edge(dut, sampler, K, ANCHOR_CYCLE)
     assert r0 == ANCHOR_CYCLE + 1
-    sampler = await run_to(sampler, r0 + RATIO * MAX_CAPTURES + SETTLE)
+    await run_to(sampler, r0 + RATIO * MAX_CAPTURES + SETTLE)
     check_strobes(sampler, [(r0 + RATIO * j + REPORT_DELAY, K) for j in range(MAX_CAPTURES)], "stable K")
     assert len(sampler.strobes) == MAX_CAPTURES, "a stable line must stop after seven captures"
     assert [k for k, v in sampler.edge.items() if v] == [r0 + 1]
@@ -308,7 +307,7 @@ async def test_reanchor_reports_the_captured_level_not_the_live_one(dut):
         first = (r0 + REPORT_DELAY, sampler.line_at_falling[r0 + 1])
         assert first[1] == K, f"{side}: the bench must keep K on the pads through F_{{R0 + 1}}"
         assert rp == r0 + (2 if side == "before" else 3)
-        sampler = await run_to(sampler, rp + RATIO * MAX_CAPTURES + SETTLE)
+        await run_to(sampler, rp + RATIO * MAX_CAPTURES + SETTLE)
         check_strobes(sampler, [first] + schedule(rp, sampler), f"re-anchor ({side})")
         check_encoding(sampler.strobes, [K] + [J] * MAX_CAPTURES, f"re-anchor ({side})")
         assert len(sampler.strobes) == MAX_CAPTURES + 1
@@ -344,7 +343,7 @@ async def test_edge_cycle_capture_is_dropped_once_it_holds_the_new_level(dut):
         assert sampler.line_at_falling[r0 + 1] == (J if new_level_first else K), (
             f"{label}: the bench must place the transition on the named side of F_{{R0 + 1}}"
         )
-        sampler = await run_to(sampler, rp + RATIO * MAX_CAPTURES + SETTLE)
+        await run_to(sampler, rp + RATIO * MAX_CAPTURES + SETTLE)
         check_strobes(sampler, head + schedule(rp, sampler), label)
         check_encoding(sampler.strobes, ([K] if head else []) + [J] * MAX_CAPTURES, label)
         assert len(sampler.strobes) == len(head) + MAX_CAPTURES
@@ -365,7 +364,7 @@ async def test_reanchor_drops_a_pending_capture(dut):
         # after R0, whose capture lands at R0 + 1.
         rp = await place(dut, sampler, J, r0 + 1 if side == "before" else r0)
         assert rp == r0 + 1
-        sampler = await run_to(sampler, rp + RATIO * MAX_CAPTURES + SETTLE)
+        await run_to(sampler, rp + RATIO * MAX_CAPTURES + SETTLE)
         check_strobes(sampler, schedule(rp, sampler), f"pending capture dropped ({side})")
         assert len(sampler.strobes) == MAX_CAPTURES
         assert sampler.strobes[0].cycle == rp + REPORT_DELAY == r0 + 1 + REPORT_DELAY
@@ -384,7 +383,7 @@ async def test_se0_se0_j_after_j_is_reconstructed(dut):
     r0 = await transition_before_edge(dut, sampler, SE0, ANCHOR_CYCLE)
     rp = await transition_before_edge(dut, sampler, J, r0 + 2 * RATIO)
     assert rp == r0 + 2 * RATIO
-    sampler = await run_to(sampler, rp + RATIO * MAX_CAPTURES + SETTLE)
+    await run_to(sampler, rp + RATIO * MAX_CAPTURES + SETTLE)
     eop = [(r0 + REPORT_DELAY, SE0), (r0 + RATIO + REPORT_DELAY, SE0)]
     check_strobes(sampler, eop + schedule(rp, sampler), "SE0 SE0 J after J")
     check_encoding(sampler.strobes, [SE0, SE0] + [J] * MAX_CAPTURES, "SE0 SE0 J after J")
@@ -404,7 +403,7 @@ async def test_se0_se0_j_after_k_is_reconstructed(dut):
     assert [k for k, v in sampler.edge.items() if v] == [r0 + 1], "K -> SE0 toggles no dp: no re-anchor"
     rp = await transition_before_edge(dut, sampler, J, r0 + 3 * RATIO)
     assert rp == r0 + 3 * RATIO
-    sampler = await run_to(sampler, rp + RATIO * MAX_CAPTURES + SETTLE)
+    await run_to(sampler, rp + RATIO * MAX_CAPTURES + SETTLE)
     head = [
         (r0 + REPORT_DELAY, K),
         (r0 + RATIO + REPORT_DELAY, SE0),
@@ -428,7 +427,7 @@ async def test_all_four_line_states_are_reconstructed(dut):
     r2 = await transition_before_edge(dut, sampler, SE0, r1 + RATIO)
     r3 = await transition_before_edge(dut, sampler, J, r2 + RATIO)
     assert (r1, r2, r3) == (r0 + RATIO, r0 + 2 * RATIO, r0 + 3 * RATIO)
-    sampler = await run_to(sampler, r3 + RATIO * MAX_CAPTURES + SETTLE)
+    await run_to(sampler, r3 + RATIO * MAX_CAPTURES + SETTLE)
     head = [(r0 + REPORT_DELAY, K), (r1 + REPORT_DELAY, SE1), (r2 + REPORT_DELAY, SE0)]
     check_strobes(sampler, head + schedule(r3, sampler), "four line states")
     states = [K, SE1, SE0] + [J] * MAX_CAPTURES
@@ -465,7 +464,7 @@ async def test_jk_qualification_is_the_single_ended_pair_not_rxd(dut):
         re = await transition_rxd_held(dut, sampler, equal, r0 + RATIO)
         assert re == r0 + RATIO
         pulses = [k for k, v in sampler.edge.items() if v]
-        sampler = await run_to(sampler, r0 + RATIO * MAX_CAPTURES + SETTLE)
+        await run_to(sampler, r0 + RATIO * MAX_CAPTURES + SETTLE)
         first = 0
         if recover_from_rxd:
             # rxd did not move, so nothing re-anchored: the schedule

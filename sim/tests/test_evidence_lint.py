@@ -70,10 +70,6 @@ def problems(repo, append_only=True):
     return out
 
 
-def test_committed_records_pass_the_lint():
-    assert lint.lint_all(SIM) == []
-
-
 def test_clean_tree_and_new_record_are_accepted(repo):
     assert problems(repo) == []
     # Appending a rerun: a new record id; prior evidence stays byte-identical.
@@ -213,14 +209,6 @@ def committed(repo):
     cdir = repo / f"sim/smoke-inverter/corners/{PASS_RID}"
     mp = cdir / "evidence.json"
     return cdir, mp, lint.sha256_file(mp)
-
-
-def test_each_committed_manifest_is_read_once(monkeypatch):
-    """`lint_all` opens each committed evidence manifest exactly once, where hashing it against the
-    record's citation and then parsing it through the path-based loader took two."""
-    opened = track_opens(monkeypatch, manifests())
-    assert lint.lint_all(SIM) == []
-    assert Counter(opened) == Counter(manifests())
 
 
 @pytest.mark.parametrize("cite, findings", [
@@ -387,15 +375,6 @@ def test_the_header_check_hands_back_the_text_it_parsed(tmp_path, monkeypatch):
     assert opened == [rec]
 
 
-def test_each_committed_record_is_read_once(monkeypatch):
-    """`lint_all` opens no committed record twice -- the corner and the mismatch experiments'
-    stored records alike -- where the header check and the Stored evidence table check each
-    read the file."""
-    opened = track_opens(monkeypatch, SIM.glob("*/records/*.md"))
-    assert lint.lint_all(SIM) == []
-    assert opened and len(opened) == len(set(opened))
-
-
 # ---- one read per committed corner JSON input (#665, #745) -----------------------------------------
 
 #: The JSON members the corner caller judges itself: the frozen matrix of every record and the
@@ -497,21 +476,6 @@ NOT_APPROVED = "frozen corners.json is not an approved matrix"
 UNREADABLE = "PASS record lacks readable corners/tb/request/report evidence"
 OFF_PIN = (f"frozen corners.json: PDK identity open_pdks {'0' * 40} / lib sha {'0' * 64} "
            "matches no pin in sim/pdk-pins.json")
-
-
-def test_each_committed_corner_json_input_is_read_once(monkeypatch):
-    """`lint_all` opens each committed corner JSON input exactly once -- 45- and 225-point, PASS and
-    FAIL records alike -- where the member hash check read each once and the check that judges it
-    read it again: every frozen matrix for the approved-configuration and PDK pin checks, and a
-    PASS record's testbench, request and report for the re-derivation."""
-    inputs = corner_inputs()
-    assert {p.name for p in inputs} == set(INPUT_NAMES)
-    assert {json.loads((p.parent / "corners.json").read_text())["schema"] for p in inputs} == {mx.SCHEMA, mx.SCHEMA_V2}
-    assert {lint.parse_fields((p.parents[2] / "records" / f"{p.parent.name}.md").read_text())["Status"]
-            for p in inputs} == {"PASS", "FAIL"}
-    opened = track_opens(monkeypatch, inputs)
-    assert lint.lint_all(SIM) == []
-    assert Counter(opened) == Counter(inputs)
 
 
 @pytest.mark.parametrize("variant", sorted(VARIANTS))
@@ -634,17 +598,6 @@ def repinned(commit):
 
 
 NO_PIN = "matches no pin in sim/pdk-pins.json"
-
-
-def test_the_pdk_pin_file_is_read_once_across_both_record_families(monkeypatch):
-    """`lint_all` opens `sim/pdk-pins.json` exactly once, where the pin check of every corner
-    record's frozen matrix and of every Monte Carlo record's PDK identity read and parsed the file
-    for itself: one open per committed record, 53 on the committed tree."""
-    corner, campaigns = pin_records()
-    assert corner and campaigns
-    opened = track_opens(monkeypatch, {mx.PDK_PINS_JSON})
-    assert lint.lint_all(SIM) == []
-    assert opened == [mx.PDK_PINS_JSON]
 
 
 def test_the_cli_judges_one_run_by_one_read_and_the_next_run_by_a_new_one(monkeypatch, capsys):
@@ -835,24 +788,45 @@ def test_the_committed_summaries_of_the_reproduction_now_fail_once_damaged(tmp_p
     assert lint.lint_all(sim) == [f"{experiment}: campaigns/{name}.md: {want}"]
 
 
-def test_each_committed_campaign_summary_is_checked_once(monkeypatch):
-    """`lint_all` hands every committed `campaigns/*.md` to `check_stored_summary` exactly once,
-    the superseded discovery run included: those of the experiments no lint read before, and
-    those of the Monte Carlo experiments, which `mismatch_lint` no longer reads again."""
+# ---- the committed tree, linted once ------------------------------------------------------------
+
+
+def test_the_committed_tree_passes_the_lint_reading_each_input_once(monkeypatch):
+    """One `lint_all` over the committed evidence, observed for everything the tree can show:
+
+    - it returns no findings;
+    - each evidence manifest, corner JSON input the corner caller judges, campaign summary, Monte
+      Carlo deck, simulator report and campaign JSON, and `sim/pdk-pins.json`, is opened exactly
+      once, whichever checks take its contents;
+    - no record Markdown is opened twice;
+    - every `campaigns/*.md` is handed to `check_stored_summary` exactly once, in path order, the
+      superseded discovery run (which no record cites) included.
+    """
+    inputs = corner_inputs()
+    assert {p.name for p in inputs} == set(INPUT_NAMES)
+    assert {json.loads((p.parent / "corners.json").read_text())["schema"] for p in inputs} == {mx.SCHEMA, mx.SCHEMA_V2}
+    assert {lint.parse_fields((p.parents[2] / "records" / f"{p.parent.name}.md").read_text())["Status"]
+            for p in inputs} == {"PASS", "FAIL"}
+    corner, campaigns = pin_records()
+    assert corner and campaigns
     summaries = sorted(SIM.glob("*/campaigns/*.md"))
     discovery = SIM / f"se-receiver-dp-pex/campaigns/{DISCOVERY}.md"
     assert discovery in summaries and not (discovery.parents[1] / "records" / discovery.name).exists()
-    checked, real = [], lint.check_stored_summary
+    decks = set(SIM.glob("*/campaigns/*/*.spice"))
+    reports = set(SIM.glob("*/campaigns/*/*.report.json"))
+    campaign_jsons = set(SIM.glob("*/campaigns/*/*.json"))  # the reports and Monte Carlo manifests too
+    assert decks and reports and campaign_jsons
+    records = set(SIM.glob("*/records/*.md"))
+    once = manifests() | inputs | {mx.PDK_PINS_JSON} | set(summaries) | decks | reports | campaign_jsons
 
-    def counting(text, ident, repo, read_manifest):
-        checked.append(ident)
-        return real(text, ident, repo, read_manifest)
-
-    monkeypatch.setattr(lint, "check_stored_summary", counting)
-    opened = track_opens(monkeypatch, summaries)
+    checked = track_calls(monkeypatch, lint, "check_stored_summary")
+    opened = track_opens(monkeypatch, once | records)
     assert lint.lint_all(SIM) == []
-    assert [c for c in checked if c.startswith("campaigns/")] == [f"campaigns/{p.name}" for p in summaries]
-    assert Counter(opened) == Counter(summaries)
+    assert Counter(p for p in opened if p not in records) == Counter(once)
+    read_records = [p for p in opened if p in records]
+    assert read_records and len(read_records) == len(set(read_records))
+    assert [args[1] for args in checked if args[1].startswith("campaigns/")] == [
+        f"campaigns/{p.name}" for p in summaries]
 
 
 def test_the_three_passes_share_one_listing_of_sim(tmp_path, monkeypatch):

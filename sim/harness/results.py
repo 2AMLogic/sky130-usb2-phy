@@ -52,7 +52,6 @@ def build_request(
     process=None,
     temperature_c=None,
     supply_v=None,
-    netlist: str = "body.spice",
     runner_version_check: str | None = None,
     hosts: int | None = None,
 ) -> dict:
@@ -66,7 +65,7 @@ def build_request(
         return {"expr": m["expr"]} if "expr" in m else {"spice": m["spice"]}
 
     request = {
-        "netlist": netlist,
+        "netlist": "body.spice",
         "engine": "ngspice",
         "backend": backend,
         "models": {"pdk": matrix.pdk["name"], "lib": matrix.pdk["lib"]},
@@ -231,8 +230,9 @@ def evaluate(report: dict | CornerIndex, expected_points, tb: dict) -> tuple[lis
     for name, rule in (tb.get("checks") or {}).items():
         if "min_spread_pct" not in rule:
             continue
-        vals = [r["measurements"][name] / (mx_supply(r["corner_id"]) if rule.get("per_supply") else 1.0)
-                for r in results if name in r["measurements"]]
+        # `results` holds one row per `want` tuple, in order (placeholders for missing corners).
+        vals = [r["measurements"][name] / (k[2] if rule.get("per_supply") else 1.0)
+                for k, r in zip(want, results) if name in r["measurements"]]
         if len(vals) > 1 and max(vals) > 0:
             spread = (max(vals) - min(vals)) / (sum(vals) / len(vals)) * 100.0
             if spread < rule["min_spread_pct"]:
@@ -241,11 +241,6 @@ def evaluate(report: dict | CornerIndex, expected_points, tb: dict) -> tuple[lis
                     "corner sections / temperature did not take effect"
                 )
     return results, problems
-
-
-def mx_supply(corner_id: str) -> float:
-    """Supply (V) parsed back out of a `<process>_<temp>c_<supply>v` id."""
-    return float(corner_id.rsplit("_", 1)[1][:-1])
 
 
 def job_id(report: dict):

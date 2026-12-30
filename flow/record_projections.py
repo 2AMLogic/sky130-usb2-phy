@@ -15,6 +15,8 @@ timing results that the UTMI physical and post-layout records quote.
 The driver and lint also share the declared white-box tests excluded from the cited
 suite, and `is_whitebox_name_failure`, the measured failure that the driver, the
 lint and `signoff/check.py` require of each excluded test.
+`compare_cited_suite` is the comparison of the cited suite with the full suite minus
+those tests, shared by the lint and `signoff/check.py`.
 
 `SKY130_ERC_DECK` and `is_pinned_erc_deck` are the one pin of the SKY130 analog
 ERC deck, shared by the analog runner, the flow lint and `signoff/check.py`.
@@ -35,6 +37,7 @@ import json
 import re
 from collections.abc import Iterable
 from pathlib import Path
+from typing import NamedTuple
 
 LAYOUT_OF_RECORD_CORNER = "ss_n40C_1v60"
 LAYOUT_OF_RECORD_DECISION = "spec/decision-records/0017-utmi-top-layout-of-record.md"
@@ -215,6 +218,46 @@ def is_whitebox_name_failure(test: dict, reads: Iterable[str]) -> bool:
         test.get("status") != "passed"
         and test.get("error_type") == "AttributeError"
         and any(f"child object named {net}" in message for net in reads)
+    )
+
+
+class CitedSuiteComparison(NamedTuple):
+    """How a cited run's tests compare with the full suite minus the exclusions."""
+
+    invalid_exclusions: list[tuple[str, dict, dict]]
+    """`(name, exclusion entry, full-suite row)` of each exclusion that is not a
+    measured white-box name failure; the row is empty when the suite has none."""
+    unexpected_failures: list[str]
+    """Sorted names of the non-passing full-suite tests that are not excluded."""
+    names_match: bool
+    """Whether the cited names are the full suite minus the exclusions."""
+    cited_count: int
+
+
+def compare_cited_suite(
+    full_envelope: dict, cited_envelope: dict, excluded: dict[str, dict]
+) -> CitedSuiteComparison:
+    """Compare a cited run with the full-suite run it was selected from.
+
+    `excluded` maps each excluded test name to its record entry, whose `reads`
+    lists the internal nets the test names. A test row that is not an object is
+    ignored, the last full-suite row of a repeated name is the one judged, and
+    the cited names are compared with multiplicity.
+    """
+    full = {t.get("name"): t for t in (full_envelope.get("tests") or []) if isinstance(t, dict)}
+    cited = sorted(t.get("name") for t in (cited_envelope.get("tests") or []) if isinstance(t, dict))
+    invalid = []
+    for name, entry in excluded.items():
+        row = full.get(name) or {}
+        if not is_whitebox_name_failure(row, entry.get("reads") or []):
+            invalid.append((name, entry, row))
+    return CitedSuiteComparison(
+        invalid_exclusions=invalid,
+        unexpected_failures=sorted(
+            n for n, t in full.items() if n not in excluded and t.get("status") != "passed"
+        ),
+        names_match=cited == sorted(n for n in full if n not in excluded),
+        cited_count=len(cited),
     )
 
 
