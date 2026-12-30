@@ -2142,7 +2142,7 @@
       "reason": null,
       "graded_by_build": true,
       "citation": {
-        "file": "flow/utmi-top/artifacts/20261230-185153-a08390e-tt_025C_1v80/functional-verification-report.json",
+        "file": "flow/utmi-top/artifacts/20261230-192517-df09660-tt_025C_1v80/functional-verification-report.json",
         "command": null,
         "kind": "functional-verification",
         "check_status": "pass",
@@ -2166,7 +2166,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:f5c665e52814be2f202a9306c3de6efaa84bb979372019d9772eb7b840d795c2",
+        "content_hash": "sha256:c568251408f86352081b7a5230590634782aa2a7ad870b7de8d5d7043ff9b73b",
         "input_verified": null,
         "exit_status": 0,
         "input_verified_note": "declared_hash_unbound",
@@ -2190,7 +2190,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:f5c665e52814be2f202a9306c3de6efaa84bb979372019d9772eb7b840d795c2",
+        "content_hash": "sha256:c568251408f86352081b7a5230590634782aa2a7ad870b7de8d5d7043ff9b73b",
         "input_verified": null,
         "exit_status": 0,
         "input_verified_note": "declared_hash_unbound",
@@ -2214,7 +2214,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:d19dad30cb63c8a369222480ee1d17688115889e4f81754b0e1a64cd5dc20b87",
+        "content_hash": "sha256:900d3176a1557a5e8535774483e311a6b9e4e47d55677b4563e18491ef7a6009",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -2223,7 +2223,7 @@
             "path": "signoff/inventory/item-9-testbenches.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:d19dad30cb63c8a369222480ee1d17688115889e4f81754b0e1a64cd5dc20b87",
+          "content_hash": "sha256:900d3176a1557a5e8535774483e311a6b9e4e47d55677b4563e18491ef7a6009",
           "input_verified": true,
           "summary": "T1 item 9: every cocotb suite in verification/ and every analog testbench under sim/*/testbench/ is committed, with its cold-start invocation and the pinned PDK revision. The audited artifact is signoff/inventory/item-9-testbenches.json; check.py additionally re-hashes every file it lists. This asserts the inventory is complete and current; it does not assert that any test passes or any spec row is met.",
           "source": "signoff/inventory/item-9-testbenches.json"
@@ -2245,7 +2245,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:d19dad30cb63c8a369222480ee1d17688115889e4f81754b0e1a64cd5dc20b87",
+        "content_hash": "sha256:900d3176a1557a5e8535774483e311a6b9e4e47d55677b4563e18491ef7a6009",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -2254,7 +2254,7 @@
             "path": "signoff/inventory/item-9-testbenches.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:d19dad30cb63c8a369222480ee1d17688115889e4f81754b0e1a64cd5dc20b87",
+          "content_hash": "sha256:900d3176a1557a5e8535774483e311a6b9e4e47d55677b4563e18491ef7a6009",
           "input_verified": true,
           "summary": "T1 item 9: every cocotb suite in verification/ and every analog testbench under sim/*/testbench/ is committed, with its cold-start invocation and the pinned PDK revision. The audited artifact is signoff/inventory/item-9-testbenches.json; check.py additionally re-hashes every file it lists. This asserts the inventory is complete and current; it does not assert that any test passes or any spec row is met.",
           "source": "signoff/inventory/item-9-testbenches.json"
