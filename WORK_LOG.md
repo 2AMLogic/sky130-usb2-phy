@@ -13,6 +13,37 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-30
 
+- **Issue #1502** (closed): Size the RX framer watchdog counter from its cycle limit
+- **PR #1568**: Size the RX framer watchdog counter from its cycle limit
+- **Issue #1528** (closed): Set the UTMI timing DEF once at stage launch
+- **PR #1537**: Set the UTMI timing DEF once at stage launch
+- **Issue #1520** (closed): Share the 14 ns RX transition sweep across sampler modes
+- **PR #1544**: refactor: share the 14 ns RX transition sweep across sampler modes
+- **Issue #1535** (closed): Remove unused descriptions from the routed layout copy table
+- **PR #1549**: refactor: name the layout-of-record outputs once, by role
+- **Issue #1533** (closed): Generate single-ended receiver PEX probes from the schematic bench
+- **PR #1545**: refactor: derive receiver PEX probes from the schematic bench
+- **Issue #1534** (closed): Read the three PEX equivalence test reports from the leaf bench configurations
+- **PR #1559**: test(sim): read PEX equivalence references from the leaf bench configs
+- **Issue #1519** (closed): Scan the flow record fixtures once per multi-input freshness test
+- **PR #1553**: Scan flow record citations once per freshness test
+- **Issue #1526** (closed): Remove duplicate design.sources type checks from flow lint
+- **PR #1554**: Remove duplicate design.sources type checks from flow lint
+- **Issue #1538** (closed): Derive recognized templates and PDK coverage from required_requests()
+- **PR #1551**: refactor(flow): use the request catalog for stray files and PDK checks
+- **Issue #1521** (closed): Build scratch summary file links from completed envelopes
+- **PR #1548**: refactor: derive UTMI summary file links from recorded stages
+- **PR #1557**: docs: Guide document maintenance update
+- **Issue #1522** (closed): Share one signoff test body for malformed physical artifact rows
+- **PR #1556**: Share one signoff test body for malformed physical artifact rows
+- **Issue #1531** (closed): Share the uncited evidence scan across corner and Monte Carlo lints
+- **PR #1546**: Share the uncited evidence scan across corner and Monte Carlo lints
+- **Issue #1518** (closed): Share UTMI physical report and request filenames between the driver and flow lint
+- **PR #1552**: refactor: share UTMI physical report and request filenames between the driver and flow lint
+- **Issue #1512** (closed): Define flow record schema and kind names once
+- **PR #1542**: Share flow record schema and kind identifiers
+- **Issue #1514** (closed): Reuse the signoff grader version across CLI repair hints
+- **PR #1547**: signoff: reuse one grader version across CLI repair hints
 - **Issue #1513** (closed): Derive D+ pull-up load bench names for row 6-14 from the renderer
 - **PR #1540**: Derive D+ pull-up limit mappings from the rendered host loads
 - **Issue #1530** (closed): Share the committed evidence resealing helper across simulation lint tests
