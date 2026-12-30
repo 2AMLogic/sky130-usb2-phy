@@ -78,6 +78,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     ANALOG_REPORT_FILENAMES,
     LAYOUT_OF_RECORD_CORNER,
     LAYOUT_OF_RECORD_DECISION,
+    LAYOUT_OF_RECORD_PATHS,
     PHYSICAL_REPORT_FILENAMES,
     PHYSICAL_REQUEST_FILENAMES,
     POSTLAYOUT_REPORT_FILENAMES,
@@ -317,12 +318,7 @@ TIMING_RESULT_KEYS = {"verdict", "worst_slack_ns", "total_negative_slack_ns", "w
 # --------------------------------------------------------------------------
 PHYSICAL_TOP = "usb_utmi_top"
 PHYSICAL_CLOCK_DOMAINS = ("clk_144", "clk_utmi")
-PHYSICAL_LAYOUT_COPIES = (
-    "layout/usb_utmi_top.gds",
-    "layout/usb_utmi_top.def",
-    "layout/usb_utmi_top.asbuilt.v",
-    "layout/usb_utmi_top.extracted.spice",
-)
+PHYSICAL_LAYOUT_COPIES = tuple(LAYOUT_OF_RECORD_PATHS.values())
 # The lint reads ERC through `PHYSICAL_ERC_REPORT`, not the driver's `erc` entry.
 PHYSICAL_ENVELOPES = tuple(
     report for stage, report in PHYSICAL_REPORT_FILENAMES.items() if stage != "erc"
@@ -899,7 +895,7 @@ class FileReads:
         """The as-built netlist's and the SDF's text, decoded once per lint for
         every post-layout record's clock coverage; `None` for a missing file."""
         return (
-            self.text(REPO_ROOT / PHYSICAL_LAYOUT_COPIES[2]),
+            self.text(REPO_ROOT / LAYOUT_OF_RECORD_PATHS["verilog"]),
             self.text(REPO_ROOT / POSTLAYOUT_LAYOUT_OUTPUTS[1]),
         )
 
@@ -2554,7 +2550,7 @@ def check_analog_layout(
 # reads. Before 0017 the nominal corner's build was the one committed, so a
 # superseded nominal-corner record may still cite `layout/`.
 NOMINAL_CORNER = "tt_025C_1v80"
-PHYSICAL_DEF = PHYSICAL_LAYOUT_COPIES[1]
+PHYSICAL_DEF = LAYOUT_OF_RECORD_PATHS["def"]
 PHYSICAL_ERC_REPORT = "layout/erc-supply-report-usb_utmi_top.json"
 PHYSICAL_ERC_SPEC = "layout/erc-supply-spec-usb_utmi_top.json"
 # The reports `check_physical` compares the record against, each parsed from
@@ -2765,7 +2761,7 @@ def check_physical(
     # comes from the same selection, for the ERC read below.
     replaced = set()
     cited_rows: dict[str, dict] = {}
-    gds_name = Path(PHYSICAL_LAYOUT_COPIES[0]).name
+    gds_name = Path(LAYOUT_OF_RECORD_PATHS["gds"]).name
     if isinstance(artifacts, list):
         cited_rows = cited_artifacts(meta, (*PHYSICAL_REPORTS, gds_name))
         replaced = check_hashed_entries(
@@ -3115,9 +3111,9 @@ def check_postlayout(
     layout = design.get("layout") if isinstance(design.get("layout"), dict) else {}
     netlist = design.get("netlist") if isinstance(design.get("netlist"), dict) else {}
     committed_inputs = {
-        "gds": (PHYSICAL_LAYOUT_COPIES[0], layout.get("gds")),
-        "def": (PHYSICAL_LAYOUT_COPIES[1], layout.get("def")),
-        "asbuilt": (PHYSICAL_LAYOUT_COPIES[2], netlist),
+        "gds": (LAYOUT_OF_RECORD_PATHS["gds"], layout.get("gds")),
+        "def": (LAYOUT_OF_RECORD_PATHS["def"], layout.get("def")),
+        "asbuilt": (LAYOUT_OF_RECORD_PATHS["verilog"], netlist),
     }
     for role, (rel, block) in committed_inputs.items():
         block = block if isinstance(block, dict) else {}
@@ -3199,7 +3195,7 @@ def check_postlayout(
         if extract.get("input_content_hash") != (extract_prov.get("input") or {}).get("content_hash"):
             findings.add(tag, f"{name}: stages.parasitics_extract.input_content_hash does not quote the envelope's provenance.input.content_hash")
         elif extract.get("input_content_hash") != (layout.get("gds") or {}).get("sha256"):
-            findings.add(tag, f"{name}: the extraction ran on {extract.get('input_content_hash')}, not the committed {PHYSICAL_LAYOUT_COPIES[0]} this record hashes")
+            findings.add(tag, f"{name}: the extraction ran on {extract.get('input_content_hash')}, not the committed {LAYOUT_OF_RECORD_PATHS['gds']} this record hashes")
         if ((extract.get("deck") or {}).get("content_hash")) != ((extract_prov.get("deck") or {}).get("content_hash")):
             findings.add(tag, f"{name}: stages.parasitics_extract.deck.content_hash does not quote the envelope's deck")
         spef_block = extract.get("spef") if isinstance(extract.get("spef"), dict) else {}
@@ -3276,9 +3272,9 @@ def check_postlayout(
         if ((block.get("sdf") or {}).get("file") or {}).get("sha256") != sdf_pin or sdf_pin != artifact_hashes.get(sdf_rel):
             findings.add(tag, f"{name}: {label}.sdf.file.sha256, the envelope's provenance.sdf_sha256 and the {sdf_rel} artifact hash must agree")
         dut = block.get("design_under_test") or {}
-        dut_entry = fv_netlist_source(environment.get("sources"), PHYSICAL_LAYOUT_COPIES[2]) or {}
+        dut_entry = fv_netlist_source(environment.get("sources"), LAYOUT_OF_RECORD_PATHS["verilog"]) or {}
         netlist_pin = dut_entry.get("sha256")
-        if dut.get("path") != PHYSICAL_LAYOUT_COPIES[2]:
+        if dut.get("path") != LAYOUT_OF_RECORD_PATHS["verilog"]:
             findings.add(tag, f"{name}: {label}.design_under_test.path is {dut.get('path')!r}, not the as-built netlist")
         elif dut.get("sha256") != netlist_pin or dut.get("sha256") != design_pin:
             findings.add(tag, f"{name}: {label}.design_under_test.sha256 must equal the netlist's hash in the envelope's environment.sources and in design.netlist")
@@ -3332,7 +3328,7 @@ def check_postlayout(
             findings.add(tag, f"{name}: SDF annotation covers {counts.get('annotated_registers')} of {counts.get('registers')} register(s) of {port}")
     if set(domains) != set(PHYSICAL_CLOCK_DOMAINS):
         findings.add(tag, f"{name}: clock_domain_coverage must cover both {PHYSICAL_CLOCK_DOMAINS}")
-    netlist_rel = PHYSICAL_LAYOUT_COPIES[2]
+    netlist_rel = LAYOUT_OF_RECORD_PATHS["verilog"]
     netlist_path = REPO_ROOT / netlist_rel
     netlist_text, sdf_text = reads.clock_coverage_inputs
     if netlist_text is None or sdf_text is None:
