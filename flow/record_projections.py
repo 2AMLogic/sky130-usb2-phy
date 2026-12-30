@@ -74,6 +74,7 @@ ANALOG_REPORT_FILENAMES = {
     "lvs_curated": "lvs-curated-report.json",
     "erc": "erc-supply-report.json",
 }
+ANALOG_CURATED_LVS_REQUEST_FILENAME = "request-lvs-curated.json"
 
 # UTMI synthesis envelope basename.
 SYNTH_REPORT_FILENAME = "synthesize-report.json"

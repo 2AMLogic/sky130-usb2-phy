@@ -52,6 +52,7 @@ sys.path.insert(0, str(FLOW_DIR))
 
 import run_flow  # noqa: E402  (resolve_pdk_root, git_revision, rebuild_manifest)
 from record_projections import (  # noqa: E402
+    ANALOG_CURATED_LVS_REQUEST_FILENAME,
     ANALOG_REPORT_FILENAMES as REPORTS,
     RECORD_KIND_ANALOG_LAYOUT as RECORD_KIND,
     RECORD_SCHEMA,
@@ -411,7 +412,7 @@ def run_all(
         failures.append(f"LVS status {rep.report.get('status')!r} (rc={rc})")
 
     log("  [5/6] klt lvs, curated sky130 against the design netlist")
-    curated_path = cfg.here / "request-lvs-curated.json"
+    curated_path = cfg.here / ANALOG_CURATED_LVS_REQUEST_FILENAME
     rc, rep = klt(["lvs", str(curated_path)], env, cfg.here / REPORTS["lvs_curated"])
     reports["lvs_curated"] = rep
     status = rep.report.get("status")
@@ -454,7 +455,7 @@ def build_meta(
     inputs = [
         cfg.gds, cfg.generator, "layout/analog/gen_common.py", *cfg.inputs_after_common,
         cfg.netlist, *extra_lvs_inputs, cfg.erc_spec, cfg.lvs_request,
-        f"{cfg.rel}/request-lvs-curated.json", pin_path,
+        f"{cfg.rel}/{ANALOG_CURATED_LVS_REQUEST_FILENAME}", pin_path,
     ]
     gds_sha256 = sha256_bytes((REPO_ROOT / cfg.gds).read_bytes())
     input_hashes = {
