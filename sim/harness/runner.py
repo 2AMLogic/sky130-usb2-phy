@@ -115,6 +115,11 @@ def _git(*args: str) -> str:
     return r.stdout.strip() if r.returncode == 0 else ""
 
 
+def git_metadata() -> dict:
+    """The `git` field of an evidence record: the full HEAD and whether the tree is dirty."""
+    return {"head": _git("rev-parse", "HEAD"), "dirty": bool(_git("status", "--porcelain"))}
+
+
 def tool_version(cmd: list[str]) -> str:
     try:
         r = subprocess.run(cmd, capture_output=True, text=True)
@@ -403,7 +408,7 @@ def run(experiment: str, backend: str, record: bool, subset: dict, supersedes: s
     (work / "body.spice").write_bytes(body)
     request_bytes = (json.dumps(request, indent=2) + "\n").encode()
     (work / "request.json").write_bytes(request_bytes)
-    git = {"head": _git("rev-parse", "HEAD"), "dirty": bool(_git("status", "--porcelain"))}
+    git = git_metadata()
 
     points = [p for p in matrix.points()
               if (not subset.get("process") or p[0] in subset["process"])
