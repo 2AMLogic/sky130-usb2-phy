@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 
 import make_dplus_pullup_load_tb as gen
-from conftest import synthetic_report
+from conftest import pullup_ladder, synthetic_report, v_of
 from harness import matrix as mx, results as rs, spec_limits as sl
 
 SIM = Path(__file__).resolve().parents[1]
@@ -39,23 +39,14 @@ def deck_of(ohm):
     return (SIM / gen.bench(ohm) / "testbench" / tb["netlist"]).read_text()
 
 
-def ladder(base=1950.0, step=52.0):
-    return [base - k * step for k in range(16)]  # code 0 = maximum resistance
-
-
-def v_at(r, vpu, load):
-    """V(DP) for an effective pull-up resistance r into `load` ohm to ground."""
-    return vpu * load / (load + r)
-
-
 def report(ohm, per_corner=None):
     """A synthetic 45-point report for the bench at `ohm`: pad voltages of a ladder whose
     resistance moves with temperature, as that load would produce them."""
     tb = tb_of(ohm)
 
     def values_for(p, t, v):
-        rs_ = [r * (1.0 + (t - 27.0) * 0.0009) for r in ladder()]
-        vals = {f"vdp_c{k:02d}_v": v_at(r, v, ohm) for k, r in enumerate(rs_)}
+        rs_ = [r * (1.0 + (t - 27.0) * 0.0009) for r in pullup_ladder(1950.0)]
+        vals = {f"vdp_c{k:02d}_v": v_of(r, v, ohm) for k, r in enumerate(rs_)}
         vals.update({"r_c00_ohm": rs_[0], "r_c15_ohm": rs_[-1], "voff_d1_v": 3e-6, "voff_d0_v": 3e-6,
                      "ioff_d1_na": 0.13, "ioff_d0_na": 0.13})
         vals.update((per_corner(p, t, v) if per_corner else None) or {})
@@ -145,7 +136,7 @@ def test_resistance_is_computed_from_the_applied_load(ohm):
     results, problems = rs.evaluate(report(ohm), MATRIX.points(), tb_of(ohm))
     assert problems == []
     for r, (p, t, v) in zip(results, MATRIX.points()):
-        want = [x * (1.0 + (t - 27.0) * 0.0009) for x in ladder()]
+        want = [x * (1.0 + (t - 27.0) * 0.0009) for x in pullup_ladder(1950.0)]
         got = [r["measurements"][f"r_c{k:02d}_ohm"] for k in range(16)]
         assert got == pytest.approx(want, rel=1e-9)
         assert r["measurements"]["n_in_window"] >= 1
@@ -227,7 +218,7 @@ def test_no_code_in_the_window_fails_the_corner(ohm):
     def off(p, t, v):
         if (p, t, v) != ("ss", 100, 3.0):
             return None
-        return {f"vdp_c{k:02d}_v": v_at(r, v, ohm) for k, r in enumerate(high)} | {
+        return {f"vdp_c{k:02d}_v": v_of(r, v, ohm) for k, r in enumerate(high)} | {
             "r_c00_ohm": high[0], "r_c15_ohm": high[-1]}
     results, problems = rs.evaluate(report(ohm, off), MATRIX.points(), tb_of(ohm))
     assert any("ss_100c_3.00v: no trim code inside" in p for p in problems), problems

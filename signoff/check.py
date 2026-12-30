@@ -92,6 +92,12 @@ REPORT = SIGNOFF_DIR / "signoff-report.json"
 TOOLCHAIN = SIGNOFF_DIR / "toolchain.json"
 EVIDENCE_DIR = SIGNOFF_DIR / "evidence"
 
+sys.path.insert(0, str(REPO_ROOT / "flow"))
+from record_projections import (  # noqa: E402  (path set above on purpose)
+    SKY130_ERC_DECK,
+    is_pinned_erc_deck,
+)
+
 # The single artifact the item-8 generic envelope wraps today. Keep in one
 # place: --regen re-derives both pins (the envelope's and the manifest's)
 # from this file's current hash, exactly like gf180-sram's regenerate.sh.
@@ -211,6 +217,10 @@ def fail(msg: str) -> None:
     print(f"FAIL {msg}", file=sys.stderr)
 
 
+def sha256_bytes(data: bytes) -> str:
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
 def sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
@@ -236,34 +246,36 @@ def pinned_grader() -> tuple[str, str]:
 def pinned_grader_version() -> str:
     """The pinned version for the refresh hints. Where the pin is unreadable
     the hint names the field to look at; the gate itself fails on that file
-    in ``grader_identity_problem``."""
+    in ``probe_grader``."""
     try:
         return pinned_grader()[0]
     except (OSError, ValueError, KeyError, TypeError):
         return "<klt.package_version in signoff/toolchain.json>"
 
 
-def grader_identity_problem() -> str | None:
-    """Why the ``klt`` on PATH is not the pinned released registry wheel, or
-    None when it is.
+def probe_grader() -> tuple[str | None, tuple[str, str] | None]:
+    """Judge the ``klt`` on PATH against the pinned released registry wheel:
+    ``(None, (version, git_tag))`` with the identity just verified, or
+    ``(reason, None)`` when it is not that build.
 
     The one definition of "the pinned grading build". ``check_toolchain_pin``
     (the gate) fails on the reason and the signoff tests' shared skip marker
-    skips on it, so those tests run under exactly the builds the gate grades
-    with and neither can drift from the other. Which builds are a problem is
-    decided here alone; what a problem means is each caller's decision.
+    skips on it (through ``grader_identity_problem``), so those tests run
+    under exactly the builds the gate grades with and neither can drift from
+    the other. Which builds are a problem is decided here alone; what a
+    problem means is each caller's decision.
     """
     if not TOOLCHAIN.is_file():
-        return "signoff/toolchain.json is missing -- no grading-build pin recorded"
+        return "signoff/toolchain.json is missing -- no grading-build pin recorded", None
     try:
         version, git_tag = pinned_grader()
     except (OSError, ValueError, KeyError, TypeError) as exc:
-        return f"{TOOLCHAIN.name}: unreadable grading pin ({exc})"
+        return f"{TOOLCHAIN.name}: unreadable grading pin ({exc})", None
     if shutil.which("klt") is None:
         return (
             "klt is not on PATH (the pinned grading build is the released "
             f"wheel {version}, git_tag {git_tag})"
-        )
+        ), None
     try:
         proc = subprocess.run(
             ["klt", "version", "--format", "json"],
@@ -271,15 +283,16 @@ def grader_identity_problem() -> str | None:
             text=True,
         )
     except OSError as exc:
-        return f"klt version could not run: {exc}"
+        return f"klt version could not run: {exc}", None
     if proc.returncode != 0:
-        return f"klt version exited {proc.returncode}:\n{proc.stderr.strip()}"
+        return f"klt version exited {proc.returncode}:\n{proc.stderr.strip()}", None
     try:
         identity = json.loads(proc.stdout)
     except ValueError as exc:
-        return f"klt version produced output that is not valid JSON: {exc}"
+        return f"klt version produced output that is not valid JSON: {exc}", None
     if not isinstance(identity, dict):
-        return f"klt version produced output that is not a JSON object: {proc.stdout.strip()}"
+        found = proc.stdout.strip()
+        return f"klt version produced output that is not a JSON object: {found}", None
     got = (
         identity.get("package_version"),
         identity.get("git_tag"),
@@ -300,17 +313,23 @@ def grader_identity_problem() -> str | None:
             "     when graded with the distribution it was committed from. "
             "Install the pin:\n"
             f"       pip install klayout-tools=={version}"
-        )
-    return None
+        ), None
+    return None, (version, git_tag)
+
+
+def grader_identity_problem() -> str | None:
+    """Why the ``klt`` on PATH is not the pinned grading build, or None when
+    it is (``probe_grader``'s reason)."""
+    return probe_grader()[0]
 
 
 def check_toolchain_pin() -> bool:
     """The grading klt must be the pinned released registry wheel."""
-    problem = grader_identity_problem()
+    problem, verified = probe_grader()
     if problem is not None:
         fail(problem)
         return False
-    version, git_tag = pinned_grader()
+    version, git_tag = verified
     print(f"ok   grader is the pinned released wheel (klt {version}, {git_tag})")
     return True
 
@@ -408,7 +427,7 @@ def _check_generic_envelope(
         if isinstance(observed, OSError):
             fail(f"{rel}: source {source!r} is unreadable ({observed})")
             return False
-        actual = "sha256:" + hashlib.sha256(observed).hexdigest()
+        actual = sha256_bytes(observed)
     elif not (REPO_ROOT / source).is_file():
         fail(f"{rel}: source {source!r} does not exist")
         return False
@@ -659,9 +678,7 @@ def check_attested(
                 f"{envelope_rel}: present checks differ from the files in {inventory_rel}.\n{refresh}"
             )
             bad = True
-        member_hashes = {
-            inventory_rel: "sha256:" + hashlib.sha256(inventory_bytes).hexdigest()
-        }
+        member_hashes = {inventory_rel: sha256_bytes(inventory_bytes)}
         recorded = {c.get("path"): c.get("content_hash") for c in present}
         for rel in roles:
             path = REPO_ROOT / rel
@@ -725,11 +742,6 @@ NATIVE_LEAVES = (
     "se_receiver_dp",
 )
 LVS_ENGINES = {"lvs-report.json": "klayout-runset", "lvs-curated-report.json": "klayout"}
-ERC_DECK = {
-    "name": "sky130",
-    "content_hash": "sha256:325e3e3961a67f0ea98be5aa5157fff686d63cad5943c2c18bcc8ac5d0f2f1fc",
-}
-
 NATIVE_ROLES = {
     "drc-report.json": "drc",
     "erc-supply-report.json": "erc",
@@ -842,10 +854,10 @@ def _verify_native_report(
         clean = False
     if name == "erc-supply-report.json":
         deck = (envelope.get("provenance") or {}).get("deck")
-        if not isinstance(deck, dict) or {k: deck.get(k) for k in ERC_DECK} != ERC_DECK:
+        if not isinstance(deck, dict) or not is_pinned_erc_deck(deck):
             fail(
                 f"{rel}: provenance.deck is {deck!r}, not the pinned SKY130 "
-                f"deck {ERC_DECK!r}; its isolation verdict earns no credit"
+                f"deck {SKY130_ERC_DECK!r}; its isolation verdict earns no credit"
             )
             clean = False
     for src, recorded, role in _native_inputs(envelope, name):
@@ -1032,7 +1044,7 @@ def _set_digest(members: dict[str, str]) -> str:
         f"{digest.removeprefix('sha256:')}  {rel}\n"
         for rel, digest in sorted(members.items())
     )
-    return "sha256:" + hashlib.sha256(lines.encode()).hexdigest()
+    return sha256_bytes(lines.encode())
 
 
 def _digest(path: Path, digests: dict[Path, str]) -> str:
@@ -1356,7 +1368,7 @@ def check_digital_native(
             fail(f"{rel}: unreadable ({exc})")
             bad = True
             continue
-        if wrote.get(rel) != "sha256:" + hashlib.sha256(data).hexdigest():
+        if wrote.get(rel) != sha256_bytes(data):
             fail(
                 f"{rel} is not the envelope {latest} wrote (record lists "
                 f"{wrote.get(rel)}); cite the latest record's own output"
@@ -1440,41 +1452,36 @@ ITEM7_SPEF = "layout/usb_utmi_top.spef"
 def _latest_digital_records(root: Path) -> dict[str, tuple[str, dict]]:
     """The latest standing record of each kind under flow/utmi-top/records.
 
-    A candidate is a file whose stem ends in one of the two scanned corners;
-    no other file is opened. One scan reads every candidate's metadata once and keys the result by
-    `record_kind`, so the digital checks of one gate run share a single
-    selection (issue #624). Two corners are scanned, for the two jobs decision
-    record 0017 separates: the `physical` record is the layout-of-record
-    corner's (the run that wrote the committed stream); the `synthesis-only`
-    and `postlayout-verification` records are the nominal corner's (the
-    synthesis and the SDF delay corner). Per kind the record with the greatest
-    filename stem wins, whatever order the glob yields. A record whose
-    metadata cannot be read or parsed is skipped, and one of another corner,
-    of no string kind, or of a kind that is not its corner's to supply, is
-    ignored -- never selected for any consumer.
+    The digital checks share one selection per gate run (issue #624).
+    Decision record 0017 assigns the physical record to the layout-of-record
+    corner and the synthesis-only and post-layout records to the nominal corner.
+    Visit eligible filename stems in descending order, skipping unreadable or
+    unparseable headers. The first record with its kind's required corner in
+    both the filename and the metadata wins. Stop once every kind has a winner.
     """
-    wanted = {
+    remaining = {
         ITEM2_RECORD_KIND: ITEM2_LAYOUT_OF_RECORD_CORNER,
         "synthesis-only": ITEM7_NOMINAL_CORNER,
         ITEM7_RECORD_KIND: ITEM7_NOMINAL_CORNER,
     }
-    suffixes = tuple({f"-{corner}" for corner in wanted.values()})
+    suffixes = tuple({f"-{corner}" for corner in remaining.values()})
     latest: dict[str, tuple[str, dict]] = {}
-    for path in (root / ITEM7_RECORDS).glob("*.md"):
-        if not path.stem.endswith(suffixes):
-            continue
+    candidates = (path for path in (root / ITEM7_RECORDS).glob("*.md") if path.stem.endswith(suffixes))
+    for path in sorted(candidates, key=lambda path: path.stem, reverse=True):
         try:
             meta = _record_meta(path)
         except (OSError, ValueError):
             continue
         kind = meta.get("record_kind")
-        if not isinstance(kind, str) or wanted.get(kind) != meta.get("corner"):
+        if not isinstance(kind, str) or kind not in remaining:
             continue
-        if not path.stem.endswith(f"-{meta['corner']}"):
+        corner = remaining[kind]
+        if meta.get("corner") != corner or not path.stem.endswith(f"-{corner}"):
             continue
-        found = latest.get(kind)
-        if found is None or path.stem > found[0]:
-            latest[kind] = (path.stem, meta)
+        latest[kind] = (path.stem, meta)
+        del remaining[kind]
+        if not remaining:
+            break
     return latest
 
 def _physical_artifacts(
@@ -1566,7 +1573,7 @@ def _item7_envelope(
     except OSError as exc:
         bad.append(f"{rel}: unreadable ({exc})")
         return None
-    digest = "sha256:" + hashlib.sha256(data).hexdigest()
+    digest = sha256_bytes(data)
     if recorded != digest:
         bad.append(f"{rel} is not the envelope the record lists ({recorded}); recorded results are append-only")
         return None
@@ -1952,7 +1959,7 @@ def refresh_anchored(manifest: dict) -> None:
             )
             observed = (json.dumps(inventory, indent=2) + "\n").encode("utf-8")
             path.write_bytes(observed)
-        pins[name] = "sha256:" + hashlib.sha256(observed).hexdigest()
+        pins[name] = sha256_bytes(observed)
     for item_id, (inventory, envelope_rel, claim) in ANCHORED.items():
         pin = pins[inventory]
         envelope = {
@@ -2158,7 +2165,7 @@ def _read_report(path: Path) -> tuple[str, bytes] | None:
         data = path.read_bytes()
     except OSError:
         return None
-    return "sha256:" + hashlib.sha256(data).hexdigest(), data
+    return sha256_bytes(data), data
 
 
 def _report_samples_ref(data: bytes) -> str | None:

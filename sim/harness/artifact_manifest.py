@@ -107,12 +107,6 @@ def read_manifest(path: Path) -> tuple[bytes | None, dict | None, list[str]]:
     return raw, data, problems
 
 
-def load_manifest(path: Path) -> tuple[dict | None, list[str]]:
-    """`(manifest, problems)`; manifest is None when the file cannot be used at all."""
-    _, data, problems = read_manifest(path)
-    return data, problems
-
-
 def tracked_files(repo: Path) -> tuple[list[str] | None, str]:
     r = subprocess.run(["git", "-C", str(repo), "ls-files", "-z"], capture_output=True, text=True)
     if r.returncode != 0:
@@ -128,10 +122,21 @@ def tracked_parts(tracked: list[str]) -> list[tuple[str, list[str], str, str]]:
             for rel in tracked if not rel.startswith("manifests/")]
 
 
+def run_index(split: list[tuple[str, list[str], str, str]]) -> dict[str, list[int]]:
+    """Positions in `split` by each directory component and filename stem, the two ways a path can
+    fall in a run's scope; built once per repository check, like the split itself."""
+    index: dict[str, list[int]] = {}
+    for pos, (_, dirs, _, stem) in enumerate(split):
+        for key in {*dirs, stem}:
+            index.setdefault(key, []).append(pos)
+    return index
+
+
 def duplicate_problems(repo: Path, manifest: dict, label: str,
-                       split: list[tuple[str, list[str], str, str]]) -> list[str]:
+                       split: list[tuple[str, list[str], str, str]],
+                       index: dict[str, list[int]]) -> list[str]:
     """Stored objects whose bytes are also committed (see the module docstring for the match rule),
-    among the tracked paths `tracked_parts` split."""
+    among the tracked paths `tracked_parts` split and `run_index` indexed."""
     entries = []
     for e in manifest["entries"]:
         if not (isinstance(e, dict) and isinstance(e.get("sha256"), str)):
@@ -141,9 +146,11 @@ def duplicate_problems(repo: Path, manifest: dict, label: str,
     run_dirs = {rd for _, rd, _ in entries if rd is not None}
     has_unscoped = any(rd is None for _, rd, _ in entries)
     problems = []
-    for rel, dirs, base, stem in split:
-        if not has_unscoped and not (run_dirs.intersection(dirs) or stem in run_dirs):
-            continue
+    # An unscoped entry matches anywhere; otherwise only paths under some entry's run ID can match,
+    # each visited once and in Git's order.
+    candidates = split if has_unscoped else [
+        split[pos] for pos in sorted({pos for rd in run_dirs for pos in index.get(rd, ())})]
+    for rel, dirs, base, stem in candidates:
         scoped = [(e, rd, eb) for e, rd, eb in entries if rd is None or rd in dirs or stem == rd]
         for e, rd, eb in scoped:
             if rd and rd in dirs and base == eb:
@@ -167,7 +174,8 @@ def duplicate_problems(repo: Path, manifest: dict, label: str,
 
 def committed_duplicates(repo: Path, manifest: dict, label: str, tracked: list[str]) -> list[str]:
     """`duplicate_problems` over raw tracked paths: one manifest checked on its own."""
-    return duplicate_problems(repo, manifest, label, tracked_parts(tracked))
+    split = tracked_parts(tracked)
+    return duplicate_problems(repo, manifest, label, split, run_index(split))
 
 
 def check_repo(repo: Path) -> list[str]:
@@ -177,7 +185,7 @@ def check_repo(repo: Path) -> list[str]:
     paths = sorted(mdir.glob("*.manifest.json")) if mdir.is_dir() else []
     loaded = []
     for p in paths:
-        data, errs = load_manifest(p)
+        _, data, errs = read_manifest(p)
         problems += errs
         if data is not None and not errs:
             loaded.append((p, data))
@@ -186,6 +194,7 @@ def check_repo(repo: Path) -> list[str]:
         if tracked is None:
             return problems + [f"cannot list tracked files to check for committed duplicates ({err})"]
         split = tracked_parts(tracked)
+        index = run_index(split)
         for p, data in loaded:
-            problems += duplicate_problems(repo, data, p.name, split)
+            problems += duplicate_problems(repo, data, p.name, split, index)
     return problems

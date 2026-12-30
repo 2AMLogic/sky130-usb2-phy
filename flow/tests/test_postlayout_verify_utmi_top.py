@@ -86,17 +86,18 @@ def test_sta_sdf_request_substitutes_only_the_chained_values():
 
 
 def test_fv_request_substitutes_sources_sdf_and_testcase(tmp_path):
+    cells = [tmp_path / "b.v", tmp_path / "a.v"]
     request = pv.resolve_fv_request(
-        pv.FV_TEMPLATE, pdk_verilog=tmp_path, netlist=Path("/w/n.v"), sdf=Path("/w/n.sdf"),
+        pv.FV_TEMPLATE, cell_sources=cells, netlist=Path("/w/n.v"), sdf=Path("/w/n.sdf"),
         testcase=["test_a"],
     )
-    assert request["sources"] == [str(tmp_path / "primitives.v"), str(tmp_path / f"{pv.CELL_LIBRARY}.v"), "/w/n.v"]
+    assert request["sources"] == [*map(str, cells), "/w/n.v"]
     assert request["testbench"] == {"module": pv.TESTBENCH_MODULE, "testcase": ["test_a"]}
     assert request["options"]["sdf"] == {"file": "/w/n.sdf", "corner": "typ"}
     assert "FUNCTIONAL" not in (request["options"].get("defines") or {})
     assert request["engine"] == "icarus"
     full = pv.resolve_fv_request(
-        pv.FV_TEMPLATE, pdk_verilog=tmp_path, netlist=Path("/w/n.v"), sdf=Path("/w/n.sdf"), testcase=None
+        pv.FV_TEMPLATE, cell_sources=cells, netlist=Path("/w/n.v"), sdf=Path("/w/n.sdf"), testcase=None
     )
     assert full["testbench"]["testcase"] is None
 
@@ -108,7 +109,7 @@ def test_fv_template_cannot_combine_functional_with_sdf(tmp_path, monkeypatch):
     template.write_text(json.dumps(doc))
     with pytest.raises(pv.StageError, match="FUNCTIONAL"):
         pv.resolve_fv_request(
-            template, pdk_verilog=tmp_path, netlist=Path("/w/n.v"), sdf=Path("/w/n.sdf"), testcase=None
+            template, cell_sources=[tmp_path / "cells.v"], netlist=Path("/w/n.v"), sdf=Path("/w/n.sdf"), testcase=None
         )
 
 
@@ -315,14 +316,27 @@ def pdk_env(tmp_path, monkeypatch):
     return {"PDK": "sky130A", "PDK_ROOT": str(root)}
 
 
-def test_run_stages_runs_extract_sta_then_both_suites(tmp_path, pdk_env):
+def test_run_stages_runs_extract_sta_then_both_suites(tmp_path, pdk_env, monkeypatch):
     full = committed_full_suite()
     cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
     calls: list = []
     work_sdf = tmp_path / "work" / ".klt" / "sta" / "usb_utmi_top.tt_025C_1v80.sdf"
     work = tmp_path / "work"
+    template = tmp_path / pv.FV_TEMPLATE.name
+    shutil.copyfile(pv.FV_TEMPLATE, template)
+    monkeypatch.setattr(pv, "FV_TEMPLATE", template)
+    run = fake_runner(full, cited, work_sdf, calls)
+
+    def runner(args, cwd, env, klt_cmd):
+        report = run(args, cwd, env, klt_cmd)
+        if args[0] == "functional-verification" and json.loads(args[1])["testbench"]["testcase"] is None:
+            edited = json.loads(template.read_text())
+            edited["options"]["random_seed"] += 1
+            template.write_text(json.dumps(edited))
+        return report
+
     summary, envelopes = pv.run_stages(
-        pdk_env, work, pv.layout_hashes(), runner=fake_runner(full, cited, work_sdf, calls), klt_cmd=["klt"]
+        pdk_env, work, pv.layout_hashes(), runner=runner, klt_cmd=["klt"]
     )
     assert summary["stage_error"] is None
     assert summary["stage_status"] == {s: "ran" for s in pv.STAGE_ORDER}
@@ -336,10 +350,19 @@ def test_run_stages_runs_extract_sta_then_both_suites(tmp_path, pdk_env):
     assert summary["paths"]["spef"] == str((work / extract_request["spef"]).resolve())
     full_request = json.loads(calls[2][1])
     cited_request = json.loads(calls[3][1])
+    assert summary["requests"]["functional_verification_full_suite"] == full_request
+    assert summary["requests"]["functional_verification"] == cited_request
     assert full_request["testbench"]["testcase"] is None
-    assert sorted(cited_request["testbench"]["testcase"]) == sorted(summary["classification"]["selected"])
+    expected = copy.deepcopy(full_request)
+    expected["testbench"]["testcase"] = summary["classification"]["selected"]
+    assert cited_request == expected
     assert cited_request["options"]["sdf"]["file"] == str(work_sdf)
-    assert cited_request["sources"][2] == str(work / "usb_utmi_top.asbuilt.v")
+    expected_sources = [
+        *map(str, pv.cell_library_sources(pdk_env["PDK_ROOT"], pdk_env["PDK"])),
+        str(work / "usb_utmi_top.asbuilt.v"),
+    ]
+    assert full_request["sources"] == cited_request["sources"] == expected_sources
+    assert [Path(p).name for p in expected_sources[:2]] == ["primitives.v", f"{pv.CELL_LIBRARY}.v"]
     stated = STANDING["functional_verification"]["clock_domain_coverage"]
     assert summary["clock_domain_coverage"]["registers"] == stated["registers"]
     assert summary["paths"]["sdf"] == str(work_sdf)
@@ -361,6 +384,7 @@ def test_run_stages_stops_when_the_full_suite_drifts(tmp_path, pdk_env):
         pdk_env, tmp_path / "work", pv.layout_hashes(), runner=fake_runner(full, _fv(), tmp_path / "s.sdf", calls), klt_cmd=["klt"]
     )
     assert summary["stage_status"]["functional_verification"] == "not_run"
+    assert "functional_verification" not in summary["requests"]
     assert summary["stage_status"]["functional_verification_full_suite"] == "ran"
     assert "exclusion list" in summary["stage_error"]
     assert [c[0] for c in calls] == ["extract", "sta", "functional-verification"]
@@ -549,18 +573,45 @@ def mint_tree(tmp_path, monkeypatch):
     shutil.copytree(FLOW_DIR.parent / "rtl", tmp_path / "rtl")
     layout = tmp_path / "layout"
     layout.mkdir()
-    for _name, committed in pv.STAGED_INPUTS.values():
+    for committed in pv.STAGED_INPUTS.values():
         shutil.copy2(committed, layout / committed.name)
+    corners = tmp_path / "flow" / "corners.json"
+    shutil.copy2(pv.CORNERS_PATH, corners)
+    monkeypatch.setattr(pv, "CORNERS_PATH", corners)
     monkeypatch.setattr(pv, "RECORDS_DIR", records)
     monkeypatch.setattr(pv, "ARTIFACTS_DIR", tmp_path / "flow" / "utmi-top" / "artifacts")
     monkeypatch.setattr(pv, "LAYOUT_DIR", layout)
     monkeypatch.setattr(pv, "STAGED_INPUTS", {
-        key: (name, layout / name) for key, (name, _committed) in pv.STAGED_INPUTS.items()
+        key: layout / committed.name for key, committed in pv.STAGED_INPUTS.items()
     })
     monkeypatch.setattr(pv, "REPO_ROOT", tmp_path)
     monkeypatch.setattr(run_flow, "REPO_ROOT", tmp_path)
     monkeypatch.setattr(check_records, "REPO_ROOT", tmp_path)
     return tmp_path
+
+
+def test_mint_record_traces_a_renamed_asbuilt_netlist_in_both_runs(mint_tree, pdk_env, monkeypatch):
+    original = pv.STAGED_INPUTS["asbuilt"]
+    netlist = original.rename(original.with_name("impl.v"))
+    monkeypatch.setitem(pv.STAGED_INPUTS, "asbuilt", netlist)
+    physical_id = pv.latest_record_of_kind(pv.RECORDS_DIR, pv.LAYOUT_OF_RECORD_CORNER, "physical")
+    physical = pv.RECORDS_DIR / f"{physical_id}.md"
+    physical.write_text(physical.read_text().replace(pv.layout_key(original), pv.layout_key(netlist)))
+
+    work = mint_tree / "work"
+    digests = pv.layout_hashes()
+    cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
+    summary, envelopes = pv.run_stages(
+        pdk_env, work, digests, runner=minting_runner([], committed_full_suite(), cited), klt_cmd=["klt"]
+    )
+    assert summary["stage_error"] is None
+    meta = run_flow.read_record_meta(pv.mint_record(summary, envelopes, digests))
+    for stage in ("functional_verification_full_suite", "functional_verification"):
+        dut = meta["stages"][stage]["design_under_test"]
+        assert dut["path"] == "layout/impl.v"
+        assert dut["simulated_path"] == str(work / "impl.v")
+        assert dut["sha256"] == digests["layout/impl.v"].removeprefix("sha256:")
+        assert "layout/impl.v" in dut["why_not_the_extracted_spice_netlist"]
 
 
 def test_mint_record_writes_a_record_the_lint_accepts(mint_tree, pdk_env, monkeypatch):
@@ -582,10 +633,43 @@ def test_mint_record_writes_a_record_the_lint_accepts(mint_tree, pdk_env, monkey
         return sha256_file(path)
 
     monkeypatch.setattr(run_flow, "sha256_file", counting_sha256_file)
+    original = pv.CORNERS_PATH.read_bytes()
+    matrix = json.loads(original)
+    opened: list[Path] = []
+    path_open, write_json = Path.open, run_flow.write_json
+
+    def counting_open(self, *args, **kwargs):
+        opened.append(self)
+        return path_open(self, *args, **kwargs)
+
+    def edit_matrix_then_write(path, data):
+        with path_open(pv.CORNERS_PATH, "w", encoding="utf-8") as handle:
+            json.dump({**matrix, "committed": ["edited"], "source": "edited"}, handle)
+        write_json(path, data)
+
+    monkeypatch.setattr(Path, "open", counting_open)
+    monkeypatch.setattr(run_flow, "write_json", edit_matrix_then_write)
     record = pv.mint_record(summary, envelopes, staged_digests)
+    assert opened.count(pv.CORNERS_PATH) == 1
+    published = run_flow.read_record_meta(record)
+    assert published["corner_matrix"] == {
+        "committed": matrix["committed"],
+        "run": [pv.CORNER],
+        "subset_justification": pv.SUBSET_JUSTIFICATION,
+        "source": matrix["source"],
+    }
+    pins = {i["path"]: i["content_hash"] for i in published["provenance"]["inputs"]}
+    assert pins["flow/corners.json"] == pv.sha256_bytes(original)
+    assert [i["path"] for i in published["provenance"]["inputs"]] == [
+        pv.layout_key(p) if p in pv.STAGED_INPUTS.values() else run_flow.rel_to_repo(p)
+        for p in pv.input_paths()
+    ]
+    # The edit left the checkout stale against the pin, for the lint to flag.
+    assert sha256_file(pv.CORNERS_PATH) != pins["flow/corners.json"]
+    pv.CORNERS_PATH.write_bytes(original)
     layout = mint_tree / "layout"
     verified = [
-        *(committed for _name, committed in pv.STAGED_INPUTS.values()),
+        *pv.STAGED_INPUTS.values(),
         *(Path(path) for path in summary["paths"].values()),
         *(layout / name for name in pv.COMMITTED_OUTPUTS.values()),
     ]
@@ -604,7 +688,7 @@ def test_mint_record_writes_a_record_the_lint_accepts(mint_tree, pdk_env, monkey
         pv.RECORDS_DIR, pv.LAYOUT_OF_RECORD_CORNER, "physical"
     )
     assert meta["stages"]["functional_verification"]["design_under_test"]["sha256"] == (
-        sha256_file(pv.STAGED_INPUTS["asbuilt"][1]).removeprefix("sha256:")
+        sha256_file(pv.STAGED_INPUTS["asbuilt"]).removeprefix("sha256:")
     )
     artifacts = {a["path"]: a["content_hash"] for a in meta["provenance"]["artifacts"]}
     for key, name in pv.COMMITTED_OUTPUTS.items():
@@ -743,7 +827,7 @@ def test_mint_record_refuses_a_layout_input_removed_after_verification(
     before = manifest.read_bytes()
     records = set(pv.RECORDS_DIR.glob("*.md"))
     physical_record_for_layout = pv.physical_record_for_layout
-    _name, missing = pv.STAGED_INPUTS[key]
+    missing = pv.STAGED_INPUTS[key]
 
     def remove_after_verification(records_dir, artifacts):
         result = physical_record_for_layout(records_dir, artifacts)
@@ -756,6 +840,35 @@ def test_mint_record_refuses_a_layout_input_removed_after_verification(
     assert run_flow.rel_to_repo(missing) in str(exc.value)
     assert set(pv.RECORDS_DIR.glob("*.md")) == records
     assert manifest.read_bytes() == before
+    assert not pv.ARTIFACTS_DIR.exists()
+    assert all(not (pv.LAYOUT_DIR / name).exists() for name in pv.COMMITTED_OUTPUTS.values())
+
+
+@pytest.mark.parametrize(
+    "content",
+    [None, b"{not json}", b"\xff\xfe", b"[]", "directory"],
+    ids=["missing", "invalid-json", "not-utf8", "non-object", "unreadable"],
+)
+def test_cli_refuses_an_unusable_corner_matrix_before_writing(
+    mint_tree, pdk_env, monkeypatch, capsys, content
+):
+    full = committed_full_suite()
+    cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
+    records = set(pv.RECORDS_DIR.glob("*.md"))
+    manifest = pv.RECORDS_DIR / "MANIFEST.sha256"
+    before = manifest.read_bytes() if manifest.exists() else None
+    pv.CORNERS_PATH.unlink()
+    if content == "directory":
+        pv.CORNERS_PATH.mkdir()
+    elif content is not None:
+        pv.CORNERS_PATH.write_bytes(content)
+
+    status, _run = run_cli(mint_tree, monkeypatch, minting_runner([], full, cited))
+
+    assert status == 2
+    assert "corner matrix" in capsys.readouterr().err
+    assert set(pv.RECORDS_DIR.glob("*.md")) == records
+    assert (manifest.read_bytes() if manifest.exists() else None) == before
     assert not pv.ARTIFACTS_DIR.exists()
     assert all(not (pv.LAYOUT_DIR / name).exists() for name in pv.COMMITTED_OUTPUTS.values())
 
@@ -866,7 +979,7 @@ def test_cli_refuses_a_layout_substituted_between_preflight_and_staging(
     mint_tree, pdk_env, monkeypatch, key, argv
 ):
     """The source is restored before any tool could return, so only the preflight digest can catch it."""
-    _name, source = pv.STAGED_INPUTS[key]
+    source = pv.STAGED_INPUTS[key]
     original = source.read_bytes()
     stage_inputs = pv.stage_inputs
 
@@ -895,7 +1008,7 @@ def test_cli_refuses_to_mint_over_a_layout_changed_after_staging(
 ):
     full = committed_full_suite()
     cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
-    _name, source = pv.STAGED_INPUTS["asbuilt"]
+    source = pv.STAGED_INPUTS["asbuilt"]
 
     def change_the_layout(_work, _run):
         _rewrite_layout(source)
@@ -929,8 +1042,8 @@ def test_cli_refuses_a_layout_aliased_to_another_between_preflight_and_staging(
     mint_tree, pdk_env, monkeypatch, key, other
 ):
     """The alias must be checked against its own digest, not its target's."""
-    _name, source = pv.STAGED_INPUTS[key]
-    _other_name, target = pv.STAGED_INPUTS[other]
+    source = pv.STAGED_INPUTS[key]
+    target = pv.STAGED_INPUTS[other]
     stage_inputs = pv.stage_inputs
 
     def aliased(work, layout_digests):
@@ -956,8 +1069,8 @@ def test_cli_refuses_to_mint_over_a_layout_aliased_to_another_after_staging(
 ):
     full = committed_full_suite()
     cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
-    _name, source = pv.STAGED_INPUTS[key]
-    _other_name, target = pv.STAGED_INPUTS[other]
+    source = pv.STAGED_INPUTS[key]
+    target = pv.STAGED_INPUTS[other]
 
     def alias_the_layout(_work, _run):
         _alias(source, target)
@@ -991,6 +1104,6 @@ def test_cli_hashes_each_layout_source_at_preflight_and_minting_only(mint_tree, 
     monkeypatch.setattr(run_flow, "sha256_file", counting_sha256_file)
     status, _run = run_cli(mint_tree, monkeypatch, minting_runner([], full, cited))
     assert status == 0
-    for name, source in pv.STAGED_INPUTS.values():
+    for source in pv.STAGED_INPUTS.values():
         assert hashed.count(source) == 2
-        assert hashed.count(mint_tree / "build" / name) >= 1
+        assert hashed.count(mint_tree / "build" / source.name) >= 1

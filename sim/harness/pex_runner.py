@@ -80,6 +80,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import math
 import os
 import subprocess
 import sys
@@ -88,7 +89,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import pex_equivalence
+from . import pex_equivalence, results
 from .runner import compose_snapshot
 
 REPO = Path(__file__).resolve().parents[2]
@@ -183,6 +184,22 @@ def grade_corners(cfg: Bench, envelope: dict, tb: dict,
         corners[cid] = {"supply_v": supply, **entry}
         all_pass = all_pass and all(r["verdict"] == "pass" for r in entry["checks"])
     return {"leaf": cfg.leaf, "leg": "extracted", "all_pass": all_pass, "corners": corners}
+
+
+def check_row(cid: str, supply: float, meas: dict, name: str, rule: dict,
+              label: str, value: object, bound: str) -> dict:
+    """One `checks` row of a `grade_corners` entry, graded by a schematic bench rule.
+
+    The verdict reads only `meas`, the corner's scaled measurements: it passes when
+    `name` is present there and `results.rule_problems` finds nothing at this supply.
+    `value` is only displayed, in whatever units the evaluator reports; a non-finite
+    float is written as null.
+    """
+    passed = name in meas and not results.rule_problems(name, rule, meas, supply)
+    if isinstance(value, float) and not math.isfinite(value):
+        value = None  # JSON has no representation for infinity or NaN.
+    return {"corner_id": cid, "check": label, "value": value,
+            "verdict": "pass" if passed else "FAIL", "bound": bound}
 
 
 def head_sha(repo: Path = REPO) -> str:

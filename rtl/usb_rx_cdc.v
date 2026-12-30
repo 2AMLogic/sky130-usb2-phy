@@ -19,7 +19,8 @@
 //   (Decision 3's synchronizer-depth choice for level/status signals).
 //   `RxActive`'s *source* level is first held in the 144 MHz domain until
 //   the FIFO is seen drained (issue #1086), so that it cannot fall before
-//   the packet's last byte has been popped.
+//   the packet's last byte has been popped. A change of the `RxError` level
+//   crosses ahead of the `RxActive` change that goes with it.
 // - `Reset` -> `rst_144_n`/`rst_utmi_n`: asynchronous assert, synchronous
 //   deassert, one local synchronizer per domain, both fed from the same
 //   async `Reset` input (Decision 3's "Reset scheme"). The FIFO's
@@ -182,21 +183,40 @@ module usb_rx_cdc #(
     // Registered, because a synchronizer must be fed by a flop, not by the
     // comparator.
     //
-    // The framer raises `rx_error` on the edge it drops `rx_active`, so the
-    // error takes the same register and waits for the same hold: `RxError`
-    // still reaches the link with the `RxActive` fall, not ahead of it.
+    //
+    // `RxActive` and `RxError` cross through independent synchronizers, and
+    // the framer changes both on one edge (abort: error rises as active
+    // drops; next SOP: error clears as active rises). Changed together at
+    // this boundary they could reach the link one `clk_utmi` edge apart: a
+    // clean packet would open with the previous packet's error still up, or
+    // an aborted one would close before its error arrived. So the error
+    // crosses first and the active level is frozen for ERROR_LEAD further
+    // clk_144 cycles: the two source flops are then ERROR_LEAD + 1 = 10
+    // cycles (69.4 ns) apart, more than two 30 MHz periods, so even with the
+    // error synchronizer capturing one edge late the link sees the error an
+    // edge or more before the active change. `RxError` is therefore up while
+    // `RxActive` is still high (DR-0001 Decision 4). Packets that raise no
+    // error, and do not follow one, are not delayed. A SYNC or a packet is
+    // far longer than the freeze, so no active pulse is lost in it.
+    localparam [3:0] ERROR_LEAD = 4'd9;
     wire fifo_undrained = wr_en | (wptr_gray != rptr_gray_wsync);
-    wire rxactive_hold_next;
     reg  rxactive_hold_144, rxerror_held_144;
-    assign rxactive_hold_next = rx_active_144 |
-                                (rxactive_hold_144 & fifo_undrained);
+    reg  [3:0] error_lead_cnt;
+    wire error_changing = rx_error_144 != rxerror_held_144;
+    wire active_frozen = error_changing | (error_lead_cnt != 4'd0);
+    wire rxactive_hold_next =
+        active_frozen ? rxactive_hold_144
+                      : rx_active_144 | (rxactive_hold_144 & fifo_undrained);
     always @(posedge clk_144 or negedge rst_144_n) begin
         if (!rst_144_n) begin
             rxactive_hold_144 <= 1'b0;
             rxerror_held_144  <= 1'b0;
+            error_lead_cnt    <= 4'd0;
         end else begin
             rxactive_hold_144 <= rxactive_hold_next;
-            rxerror_held_144  <= rx_error_144 & ~rxactive_hold_next;
+            rxerror_held_144  <= rx_error_144;
+            if (error_changing)              error_lead_cnt <= ERROR_LEAD;
+            else if (error_lead_cnt != 4'd0) error_lead_cnt <= error_lead_cnt - 4'd1;
         end
     end
 

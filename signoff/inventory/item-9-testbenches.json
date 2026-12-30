@@ -91,7 +91,7 @@
       "members": [
         {
           "path": "verification/test_usb_bit_sync.py",
-          "sha256": "sha256:7077e82dbdc47242e672caecad08be7376f6e898732f54e940efe5b984cf2776",
+          "sha256": "sha256:6db6d85a364b32561fc7f96910b661a1481db8c7df4a9136a7231d703c20bf2a",
           "role": "testbench"
         },
         {
@@ -110,7 +110,7 @@
       "members": [
         {
           "path": "verification/test_usb_bit_sync.py",
-          "sha256": "sha256:7077e82dbdc47242e672caecad08be7376f6e898732f54e940efe5b984cf2776",
+          "sha256": "sha256:6db6d85a364b32561fc7f96910b661a1481db8c7df4a9136a7231d703c20bf2a",
           "role": "testbench"
         },
         {

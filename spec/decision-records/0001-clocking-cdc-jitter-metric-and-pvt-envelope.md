@@ -412,20 +412,28 @@ and 48.8 to 86.3 ns (two bit times), and 15 of 129 lose the byte from inside
 `RxActive` at 82 ns with late capture.
 
 A link that replies a fixed time after the fall has that much less of the
-response window: over continuous phase the drained case is one 144 MHz cycle
-(6.9 ns) later at worst, and the undrained case is bounded at 139.7 ns after
+response window: over continuous phase the drained case's latest fall is one
+144 MHz cycle (6.9 ns) later, but at a given clock phase that cycle can miss
+a `clk_utmi` sampling edge and move the fall by a whole UTMI clock
+(33.3 ns; 26 of the 129 two-bit-time EOP schedules, the other 103 unmoved),
+and the undrained case is bounded at 139.7 ns after
 SE0->J against 87.5 ns before. DR-0014 Decision 1 records that UTMI's
 CLK-counted bounds, `RXActive` negated within 2 CLKs of FS idle among them,
 are not checked at 30 MHz. They are not checked here either: the figures
 above exceed two 30 MHz clocks (66.7 ns) both with and without the hold.
 
 On an abandoned packet the fall may likewise wait for the drain, and a byte
-already in the FIFO is presented inside that interval. `RxError`, which the
-framer raises on the edge it drops the active level, takes the same register
-and waits for the same hold, so it still reaches the link with the `RxActive`
-fall rather than ahead of it. Decision 4's "asserted while `RxActive` is
-high" is not met by that alignment, with or without the hold; this change
-leaves it as it was.
+already in the FIFO is presented inside that interval. `RxError` and
+`RxActive` cross through independent synchronizers while the framer changes
+both on one edge, so the 144 MHz domain sends the error first and freezes the
+active level for nine further `clk_144` cycles (the two source flops are ten
+cycles, 69.4 ns, apart: more than two 30 MHz periods). An aborted packet
+therefore shows `RxError` while `RxActive` is still high, as Decision 4's
+"asserted while `RxActive` is high" asks, and the next packet's `RxActive`
+rises only after the error has cleared, including when one synchronizer
+captures one edge late (`verification/test_usb_rx_cdc.py`, a digital model).
+Only an aborted packet's fall and the following packet's rise move; a packet
+that raises no error and follows none is unaffected.
 
 ### RX byte handoff: elastic FIFO, not a handshake — derivation
 

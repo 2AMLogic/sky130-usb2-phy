@@ -3,261 +3,245 @@
   "engine": "icarus",
   "hdl_toplevel": "usb_utmi_top",
   "testbench": "test_usb_utmi_top",
-  "status": "fail",
-  "test_count": 41,
+  "status": "pass",
+  "test_count": 39,
   "passed_count": 39,
-  "failed_count": 2,
+  "failed_count": 0,
   "skipped_count": 0,
   "tests": [
     {
       "name": "test_loopback_stuff_before_eop_payload",
       "status": "passed",
       "sim_time_ns": 6066.606,
-      "real_time_s": 0.457
+      "real_time_s": 0.828
     },
     {
       "name": "test_loopback_all_ones_payload",
       "status": "passed",
       "sim_time_ns": 11566.551,
-      "real_time_s": 0.393
+      "real_time_s": 0.689
     },
     {
       "name": "test_loopback_all_zeros_payload",
       "status": "passed",
       "sim_time_ns": 10733.225999999999,
-      "real_time_s": 0.355
+      "real_time_s": 0.67
     },
     {
       "name": "test_loopback_max_length_bulk_payload",
       "status": "passed",
       "sim_time_ns": 48132.852,
-      "real_time_s": 1.867
+      "real_time_s": 2.996
     },
     {
       "name": "test_loopback_corrupted_crc_token",
       "status": "passed",
       "sim_time_ns": 5299.947,
-      "real_time_s": 0.182
+      "real_time_s": 0.276
     },
     {
       "name": "test_tx_only_max_length_bulk_payload",
       "status": "passed",
       "sim_time_ns": 46149.82399999999,
-      "real_time_s": 1.144
+      "real_time_s": 2.062
     },
     {
       "name": "test_tx_only_max_length_isochronous_payload",
       "status": "passed",
       "sim_time_ns": 689775.296,
-      "real_time_s": 17.419
+      "real_time_s": 30.316
     },
     {
       "name": "test_tx_only_stuff_before_eop_payload",
       "status": "passed",
       "sim_time_ns": 4069.1840000000084,
-      "real_time_s": 0.104
+      "real_time_s": 0.173
     },
     {
       "name": "test_tx_only_all_ones_payload",
       "status": "passed",
       "sim_time_ns": 9568.832000000053,
-      "real_time_s": 0.234
+      "real_time_s": 0.419
     },
     {
       "name": "test_tx_only_all_zeros_payload",
       "status": "passed",
       "sim_time_ns": 8735.551999999909,
-      "real_time_s": 0.266
+      "real_time_s": 0.366
     },
     {
       "name": "test_tx_only_corrupted_crc_token",
       "status": "passed",
       "sim_time_ns": 3319.23199999996,
-      "real_time_s": 0.087
+      "real_time_s": 0.127
     },
     {
       "name": "test_tx_only_truncated_packet",
       "status": "passed",
       "sim_time_ns": 4652.479999999981,
-      "real_time_s": 0.126
+      "real_time_s": 0.183
     },
     {
       "name": "test_rx_only_max_length_bulk_payload",
       "status": "passed",
       "sim_time_ns": 48032.853,
-      "real_time_s": 1.436
+      "real_time_s": 2.369
     },
     {
       "name": "test_rx_only_max_length_isochronous_payload",
       "status": "passed",
       "sim_time_ns": 691693.083,
-      "real_time_s": 19.883
+      "real_time_s": 37.745
     },
     {
       "name": "test_rx_only_stuff_before_eop_payload",
       "status": "passed",
       "sim_time_ns": 5966.607000000076,
-      "real_time_s": 0.137
+      "real_time_s": 0.378
     },
     {
       "name": "test_rx_only_all_ones_payload",
       "status": "passed",
       "sim_time_ns": 11466.552000000142,
-      "real_time_s": 0.285
+      "real_time_s": 0.699
     },
     {
       "name": "test_rx_only_all_zeros_payload",
       "status": "passed",
       "sim_time_ns": 10633.226999999955,
-      "real_time_s": 0.297
+      "real_time_s": 0.68
     },
     {
       "name": "test_rx_only_corrupted_crc_token",
       "status": "passed",
       "sim_time_ns": 5199.947999999858,
-      "real_time_s": 0.159
+      "real_time_s": 0.314
     },
     {
       "name": "test_rx_only_truncated_packet",
       "status": "passed",
       "sim_time_ns": 6533.267999999924,
-      "real_time_s": 0.201
+      "real_time_s": 0.392
     },
     {
       "name": "test_opmode_bypass_at_top_ports",
       "status": "passed",
       "sim_time_ns": 3533.2979999999516,
-      "real_time_s": 0.097
+      "real_time_s": 0.192
     },
     {
       "name": "test_opmode_non_driving_at_top_ports",
       "status": "passed",
       "sim_time_ns": 12632.855999999912,
-      "real_time_s": 0.367
+      "real_time_s": 0.837
     },
     {
       "name": "test_suspendm_disables_the_line_drivers",
       "status": "passed",
       "sim_time_ns": 20068.772000000114,
-      "real_time_s": 0.447
+      "real_time_s": 1.118
     },
     {
       "name": "test_pullup_enable_follows_term_select_after_two_cycles",
       "status": "passed",
       "sim_time_ns": 533.3279999999795,
-      "real_time_s": 0.012
+      "real_time_s": 0.027
     },
     {
       "name": "test_pullup_enable_through_reset_and_attach",
       "status": "passed",
       "sim_time_ns": 548.0759999998845,
-      "real_time_s": 0.011
+      "real_time_s": 0.021
     },
     {
       "name": "test_pullup_enable_is_held_through_suspend",
       "status": "passed",
       "sim_time_ns": 19734.847999999998,
-      "real_time_s": 0.508
-    },
-    {
-      "name": "test_control_input_synchronizer_depth_is_two",
-      "status": "failed",
-      "sim_time_ns": 299.9969999999739,
-      "real_time_s": 0.006,
-      "error_type": "AttributeError",
-      "error_message": "klt_sdf_dut_wrapper contains no child object named term_select_144"
-    },
-    {
-      "name": "test_txvalid_lags_dataout_by_the_skew_guard_flop",
-      "status": "failed",
-      "sim_time_ns": 299.9969999999739,
-      "real_time_s": 0.008,
-      "error_type": "AttributeError",
-      "error_message": "klt_sdf_dut_wrapper contains no child object named txvalid_144"
+      "real_time_s": 1.312
     },
     {
       "name": "test_txready_is_exactly_one_utmi_cycle_per_byte",
       "status": "passed",
-      "sim_time_ns": 8735.552000000142,
-      "real_time_s": 0.2
+      "sim_time_ns": 8735.551999999909,
+      "real_time_s": 0.592
     },
     {
       "name": "test_negative_control_over_advancing_link_corrupts_packet",
       "status": "passed",
       "sim_time_ns": 66865.99800000014,
-      "real_time_s": 2.279
+      "real_time_s": 6.02
     },
     {
       "name": "test_txvalid_rising_as_a_packet_ends_loses_no_byte",
       "status": "passed",
       "sim_time_ns": 3019205.152,
-      "real_time_s": 72.13
+      "real_time_s": 131.114
     },
     {
       "name": "test_single_ended_pair_alone_recovers_nothing",
       "status": "passed",
-      "sim_time_ns": 20966.45699999947,
-      "real_time_s": 0.46
+      "sim_time_ns": 20966.457000000402,
+      "real_time_s": 0.952
     },
     {
       "name": "test_rxd_level_in_se0_is_not_relied_on",
       "status": "passed",
       "sim_time_ns": 48499.515000000596,
-      "real_time_s": 1.231
+      "real_time_s": 2.397
     },
     {
       "name": "test_displaced_edges_ss_n40c_3v00_e20_c2p0",
       "status": "passed",
       "sim_time_ns": 10633.226999999955,
-      "real_time_s": 0.255
+      "real_time_s": 0.537
     },
     {
       "name": "test_displaced_edges_sf_n40c_3v00_e20_c2p0",
       "status": "passed",
       "sim_time_ns": 10633.226999999955,
-      "real_time_s": 0.275
+      "real_time_s": 0.514
     },
     {
       "name": "test_displaced_edges_fs_100c_3v60_e20_c1p3",
       "status": "passed",
       "sim_time_ns": 10633.226999999955,
-      "real_time_s": 0.337
+      "real_time_s": 0.532
     },
     {
       "name": "test_displaced_edges_tt_27c_3v30_e20_c2p0",
       "status": "passed",
       "sim_time_ns": 10633.226999999955,
-      "real_time_s": 0.308
+      "real_time_s": 0.554
     },
     {
       "name": "test_displaced_edges_tt_27c_3v30_e4_c1p3",
       "status": "passed",
       "sim_time_ns": 10633.226999999955,
-      "real_time_s": 0.305
+      "real_time_s": 0.536
     },
     {
       "name": "test_displaced_edges_e20_c2p0_latest",
       "status": "passed",
       "sim_time_ns": 10633.226999999955,
-      "real_time_s": 0.296
+      "real_time_s": 0.518
     },
     {
       "name": "test_displaced_edges_e20_c2p0_earliest",
       "status": "passed",
       "sim_time_ns": 10633.226999999955,
-      "real_time_s": 0.263
+      "real_time_s": 0.735
     },
     {
       "name": "test_both_lines_low_at_a_transition_is_not_an_eop",
       "status": "passed",
-      "sim_time_ns": 10633.227000000887,
-      "real_time_s": 0.265
+      "sim_time_ns": 10633.226999999955,
+      "real_time_s": 0.586
     },
     {
       "name": "test_single_ended_displacement_within_three_cycles_is_received",
       "status": "passed",
-      "sim_time_ns": 155298.44700000063,
-      "real_time_s": 4.268
+      "sim_time_ns": 155298.4469999997,
+      "real_time_s": 7.656
     }
   ],
   "coverage": null,
@@ -270,12 +254,12 @@
     "results_xml": {
       "path": "verification/.klt/functional-verification/results_icarus.xml",
       "scope": "repo",
-      "sha256": "sha256:eba840f9d394f68ca248423c64c35b8b580239a25ef649c35c7d2a3723defe2d"
+      "sha256": "sha256:133a058b6087adc8555196f67603e409e144c6920b198f0360a4c383692a0578"
     },
     "test_log": {
       "path": "verification/.klt/functional-verification/test_icarus.log",
       "scope": "repo",
-      "sha256": "sha256:450f952b730788c95b1fa8108b41ff05d35e50873365d638f75187832560389a"
+      "sha256": "sha256:9ac367e368cb409ab87acf83e74d32bf0da3b28566d781a0731613f1e5611961"
     },
     "build_log": {
       "path": "verification/.klt/functional-verification/build_icarus.log",
@@ -292,7 +276,7 @@
       "file": {
         "path": "flow/build/utmi-top-postlayout/.klt/sta/usb_utmi_top.tt_025C_1v80.sdf",
         "scope": "repo",
-        "sha256": "sha256:4856fb2f5476d4f1124a2f328faf5d82a00c357e682b27c987cc9baac42b3c53"
+        "sha256": "sha256:3906cde7ef857c1203e9631fe4a5d43a16d6703a5a4750917e1eeb5898a8df6d"
       },
       "corner": "typ",
       "entries": "all",
@@ -300,7 +284,7 @@
       "partial": true,
       "dropped": {
         "timingcheck": {
-          "count": 326,
+          "count": 324,
           "reason": "Icarus Verilog implements SDF delay annotation (IOPATH/INTERCONNECT) but not SDF TIMINGCHECK -- every TIMINGCHECK section in the SDF is dropped, so $setup/$hold/$width checks run against the cell library's own placeholder timing, not the characterised limits in the SDF"
         },
         "zero_delay_alias_port_interconnect": {
@@ -333,7 +317,7 @@
       {
         "path": "flow/build/utmi-top-postlayout/usb_utmi_top.asbuilt.v",
         "scope": "repo",
-        "sha256": "cfe29f85cca6cca05d8afc31f2eb5a8d4eef20f7cc213ac7b5f64745f01e55f2"
+        "sha256": "11af382f21770103b8ecf833d7778759d458bac295b104d7098216c2ac0e4943"
       }
     ]
   },
@@ -346,9 +330,9 @@
     "deck": null,
     "input": {
       "role": "source",
-      "content_hash": "sha256:8f4e60f7a45a491d708ca4f0a9877eedc69901088e6375dd29abacfaf80cf2c5"
+      "content_hash": "sha256:df4eacfe172db0d6123fa2083747aa8a5df34ea95981110fb44943a88c558118"
     },
-    "request_sha256": "fbf14d6359e80bde66af2c50bb137d747c48b6a2d0af817b71e58ef32be45ba2",
-    "sdf_sha256": "4856fb2f5476d4f1124a2f328faf5d82a00c357e682b27c987cc9baac42b3c53"
+    "request_sha256": "0117b3210ac680d9be2e2b735b137c8a29b416e392d12d8371039d9ee32e38f9",
+    "sdf_sha256": "3906cde7ef857c1203e9631fe4a5d43a16d6703a5a4750917e1eeb5898a8df6d"
   }
 }

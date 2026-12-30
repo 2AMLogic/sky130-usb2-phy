@@ -135,7 +135,13 @@ async def test_missing_eop_times_out_and_the_next_packet_is_received(dut):
         f"RxActive fell at {t_fall:.1f} ns, outside [{window_lo:.1f}, {window_hi:.1f}] ns"
     )
 
-    assert not any(s[2] for s in mon.samples[rise:fall]), "RxError before the timeout"
+    # RxError leads the fall: up while RxActive is still high (DR-0001
+    # Decision 4), for no more than the crossing's lead, and not before.
+    errors = [s[2] for s in mon.samples[rise:fall]]
+    lead = len(errors) - errors.index(True) if True in errors else 0
+    assert 1 <= lead <= 3 and all(errors[len(errors) - lead:]), (
+        f"RxError led the timeout's fall by {lead} samples, expected 1 to 3"
+    )
     toggling = [s for s in mon.samples[fall:] if s[0] <= t_stream_end]
     assert toggling and all(s[2] for s in toggling), "RxError not held after the timeout"
     assert not any(s[1] for s in toggling), "RxActive rose again while the stream toggled"

@@ -113,9 +113,14 @@ def track_calls(monkeypatch, owner, name: str) -> list:
 RL = 15000.0  # the full-speed host load a D+ pull-up drives (ohm)
 
 
-def v_of(r, vpu):
-    """V(DP) for an effective pull-up resistance r into the 15 kohm host load."""
-    return vpu * RL / (RL + r)
+def pullup_ladder(base, step=52.0):
+    """A synthetic 16-code pull-up resistance ladder (ohm); code 0 = maximum resistance."""
+    return [base - k * step for k in range(16)]
+
+
+def v_of(r, vpu, load=RL):
+    """V(DP) for an effective pull-up resistance r into `load` ohm to ground."""
+    return vpu * load / (load + r)
 
 
 def meas(rep, idx, name):

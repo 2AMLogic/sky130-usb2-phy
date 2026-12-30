@@ -22,7 +22,7 @@ import run_flow  # noqa: E402
 import run_physical_utmi_top as rp  # noqa: E402
 
 CORNERS = json.loads((FLOW_DIR / "corners.json").read_text())["committed"]
-PINNED = rp.pinned_deck_hash()
+PINNED = run_flow.load_json(FLOW_DIR / "drc-deck-coverage.json")["content_hash"]
 # What `klt place-and-route` echoes once it has built a tree for each declared domain.
 BOTH_ROOTS = [{"port": "clk_144", "period_ns": 6.944, "clocked_registers": 269},
               {"port": "clk_utmi", "period_ns": 33.333, "clocked_registers": 43}]
@@ -1553,40 +1553,22 @@ def test_erc_klt_from_reaches_the_erc_read_alone(tmp_path, monkeypatch, capsys, 
     assert f"uvx --from {requirement} klt {' '.join(rp.ERC_ARGV)}" in capsys.readouterr().out
 
 
-def _reload_meta(tmp_path, corner="tt_025C_1v80"):
-    work = tmp_path / corner
-    summary = run_flow.load_json(work / "summary.json")
-    results = {}
-    for stage in rp.STAGE_ORDER:
-        p = work / rp.REPORT_NAMES[stage]
-        if p.is_file():
-            results[stage] = run_flow.load_json(p)
-    return rp.build_record_meta(
-        record_id="r", corner=corner, corners_run=[corner], corners_cfg={}, subset_justification=None,
-        summary=summary, results=results, sta_request=None, item_5_eligible=False, supersedes=None,
-        erc=None,
-        synthesis_record=None, synthesis_netlist_sha256=None, artifacts=[], or_version=None,
-        coverage=run_flow.load_json(FLOW_DIR / "drc-deck-coverage.json"),
-        drc_runner=rp.read_drc_invocation(work).runner,
-    )
-
-
-def test_drc_override_is_one_value_in_command_invocation_and_record(tmp_path):
+@pytest.mark.parametrize("override", [None, "", OVERRIDE, f"  {OVERRIDE}  "],
+                         ids=["default", "empty", "override", "padded"])
+def test_drc_requirement_in_command_invocation_and_record(tmp_path, monkeypatch, override):
     klt_cmds = []
-    cmd = ["uvx", "--from", OVERRIDE, "klt"]
-    work = tmp_path / "tt_025C_1v80"
-    s = rp.run_corner("tt_025C_1v80", work, {}, fake_runner(klt_cmds=klt_cmds), klt_cmd=cmd)
-    assert s["stage_error"] is None
-    assert klt_cmds[-1] == cmd
-    assert json.loads((work / "invocation-drc.json").read_text())["klt_from"] == OVERRIDE
-    meta = _reload_meta(tmp_path)
-    assert meta["stages"]["drc"]["deck"]["runner"] == OVERRIDE
+    sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path), klt_cmds=klt_cmds),
+            lambda env, klt_cmd=None: CLEAN_ERC)
+    write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST)})
+    options = ["--drc-klt-from", override] if override is not None else []
+    assert rp.main(PUBLISH + options) == 0
 
-
-def test_default_runner_still_reaches_the_record(tmp_path):
-    rp.run_corner("tt_025C_1v80", tmp_path / "tt_025C_1v80", {}, fake_runner())
-    meta = _reload_meta(tmp_path)
-    assert meta["stages"]["drc"]["deck"]["runner"] == rp.pinned_drc_release()
+    requirement = override or rp.pinned_drc_release()
+    assert klt_cmds[-1] == ["uvx", "--from", requirement, "klt"]
+    invocation = rp.BUILD_ROOT / RECORD_CORNER / rp.REQUEST_NAMES["drc"]
+    assert run_flow.load_json(invocation)["klt_from"] == requirement.strip()
+    (record,) = (p for p in rp.RECORDS_DIR.glob("*.md") if p.stem != SYNTHESIS_RECORD)
+    assert run_flow.read_record_meta(record)["stages"]["drc"]["deck"]["runner"] == requirement.strip()
 
 
 def test_missing_or_runnerless_invocation_requires_a_rerun(tmp_path):
@@ -1601,27 +1583,17 @@ def test_missing_or_runnerless_invocation_requires_a_rerun(tmp_path):
         rp.read_drc_invocation(work)
 
 
-def test_equals_spelling_of_from_is_the_recorded_runner(tmp_path):
-    klt_cmds = []
-    cmd = ["uvx", f"--from={OVERRIDE}", "klt"]
-    work = tmp_path / "tt_025C_1v80"
-    s = rp.run_corner("tt_025C_1v80", work, {}, fake_runner(klt_cmds=klt_cmds), klt_cmd=cmd)
-    assert s["stage_error"] is None
-    assert klt_cmds[-1] == cmd
-    assert json.loads((work / "invocation-drc.json").read_text())["klt_from"] == OVERRIDE
-    meta = _reload_meta(tmp_path)
-    assert meta["stages"]["drc"]["deck"]["runner"] == OVERRIDE
-
-
-@pytest.mark.parametrize("cmd", [["klt"], ["uvx", "klt"], ["uvx", "--from"], ["uvx", "--from=", "klt"],
-                                 ["uvx", "--from", "  ", "klt"]])
-def test_prefix_without_a_runner_is_refused_not_defaulted(tmp_path, cmd):
-    klt_cmds = []
-    work = tmp_path / "tt_025C_1v80"
-    s = rp.run_corner("tt_025C_1v80", work, {}, fake_runner(klt_cmds=klt_cmds), klt_cmd=cmd)
-    assert s["stage_error"]
-    assert not [c for c in klt_cmds if c is not None]  # DRC never launched
-    assert not (work / "invocation-drc.json").exists()
+def test_whitespace_only_override_stops_before_drc_or_publication(tmp_path, monkeypatch):
+    calls = []
+    sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path), calls=calls),
+            lambda env, klt_cmd=None: CLEAN_ERC)
+    write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST)})
+    assert rp.main(PUBLISH + ["--drc-klt-from", "  "]) == 2
+    work = rp.BUILD_ROOT / RECORD_CORNER
+    assert run_flow.load_json(work / "summary.json")["failed_stage"] == "drc"
+    assert all(call[0] != "drc" for call in calls)
+    assert not (work / rp.REQUEST_NAMES["drc"]).exists()
+    assert list(rp.RECORDS_DIR.iterdir()) == [rp.RECORDS_DIR / f"{SYNTHESIS_RECORD}.md"]
 
 
 def test_whitespace_only_runner_requires_a_rerun(tmp_path):

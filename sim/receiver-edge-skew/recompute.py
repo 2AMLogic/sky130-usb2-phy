@@ -47,18 +47,18 @@ SUPPLY_RE = re.compile(r"^vsup vdd 0 dc \S+", re.M)
 UNIT = {"n": 1e-9, "u": 1e-6, "m": 1e-3}
 
 
-def crossings(t: list[float], y: list[float], lo: float, hi: float, direction: str = "any") -> list[float]:
-    """Times in [lo, hi] at which `y` crosses zero, each linearly interpolated between its
-    bracketing points; `direction` is 'rise', 'fall' or 'any'."""
+def crossings(t: list[float], y: list[float], lo: float, hi: float) -> list[tuple[float, str]]:
+    """The zero crossings of `y` in [lo, hi] in sample order, as (time, 'rise' or 'fall'), each
+    time linearly interpolated between its bracketing points."""
     out = []
     for i in range(len(t) - 1):
         a, b = y[i], y[i + 1]
         rising, falling = a <= 0 < b, a >= 0 > b
-        if not ({"rise": rising, "fall": falling, "any": rising or falling}[direction]):
+        if not (rising or falling):
             continue
         tc = t[i] if b == a else t[i] + (t[i + 1] - t[i]) * -a / (b - a)
         if lo <= tc <= hi:
-            out.append(tc)
+            out.append((tc, "rise" if rising else "fall"))
     return out
 
 
@@ -78,15 +78,16 @@ def derive(t: list[float], v: dict[str, list[float]], s: str, d: str, window: tu
     out: dict = {}
     pad = crossings(t, [a - b for a, b in zip(v[f"dp_{s}"], v[f"dm_{s}"])], lo, hi)
     tag = f"{s}_{d}"
-    out[f"t_pad_{tag}_ns"] = pad[0] * 1e9 if pad else None
-    out[f"v_pad_{tag}_v"] = interp(t, v[f"dp_{s}"], pad[0]) if pad else None
+    out[f"t_pad_{tag}_ns"] = pad[0][0] * 1e9 if pad else None
+    out[f"v_pad_{tag}_v"] = interp(t, v[f"dp_{s}"], pad[0][0]) if pad else None
     for o in ("rxd", "rxdp", "rxdm"):
         y = [a - h for a, h in zip(v[f"{o}_{s}"], v["half"])]
-        anyc, directed = crossings(t, y, lo, hi), crossings(t, y, lo, hi, DIRECTIONS[d][o])
-        out[f"n_{o}_{tag}"] = len(anyc)
-        out[f"t_{o}_{tag}_ns"] = directed[0] * 1e9 if directed else None
-        out[f"t_{o}_first_{tag}_ns"] = anyc[0] * 1e9 if anyc else None
-        out[f"t_{o}_last_{tag}_ns"] = anyc[-1] * 1e9 if anyc else None
+        events = crossings(t, y, lo, hi)
+        directed = next((tc for tc, way in events if way == DIRECTIONS[d][o]), None)
+        out[f"n_{o}_{tag}"] = len(events)
+        out[f"t_{o}_{tag}_ns"] = None if directed is None else directed * 1e9
+        out[f"t_{o}_first_{tag}_ns"] = events[0][0] * 1e9 if events else None
+        out[f"t_{o}_last_{tag}_ns"] = events[-1][0] * 1e9 if events else None
     rxd, dp, dm = (out[f"t_{o}_{tag}_ns"] for o in ("rxd", "rxdp", "rxdm"))
     if None not in (rxd, dp, dm):
         out[f"off_dp_{tag}_ns"], out[f"off_dm_{tag}_ns"] = dp - rxd, dm - rxd

@@ -26,7 +26,7 @@ or the time to drain the FIFO if that is longer, then the two level flops.
 import cocotb
 from cocotb.clock import Clock
 from cocotb.handle import Force, Release
-from cocotb.triggers import ClockCycles, FallingEdge, RisingEdge, Timer
+from cocotb.triggers import ClockCycles, FallingEdge, ReadOnly, RisingEdge, Timer
 from cocotb.utils import get_sim_time
 
 from monitors import LinkScoreboard
@@ -284,3 +284,87 @@ async def test_two_multi_byte_packets_keep_two_intervals(dut):
     packets = [[0x11, 0x22, 0x33], [0x44, 0x55]]
     for delayed in (False, True):
         await _sweep(dut, packets, (0, 9, 14, 40), delayed)
+
+
+async def _late_capture(dut, source, first_stage):
+    """Make `first_stage` hold `source`'s old value through the first clk_utmi
+    edge after each change: one of the two status synchronizers, one edge
+    later than the other."""
+    old = 0
+    while True:
+        await source.value_change
+        await Timer(1, unit="ps")
+        first_stage.value = Force(old)
+        old = int(source.value)
+        await RisingEdge(dut.clk_utmi)
+        await Timer(1, unit="ps")
+        first_stage.value = Release()
+
+
+@cocotb.test()
+async def test_packet_status_is_coherent_under_synchronizer_skew(dut):
+    """An aborted packet, then a clean one, with the source levels changing
+    together as the framer drives them. Whichever status synchronizer is one
+    edge late, the link sees `RxError` while `RxActive` is still high for the
+    aborted packet, and never during the clean one."""
+    for late in (None, "error", "active"):
+        for phase_ps in SWEEP_PHASES_PS:
+            stop_clock("144")
+            stop_clock("utmi")
+            dut.clk_144.value = 0
+            dut.clk_utmi.value = 0
+            for sig in (dut.rx_byte_valid, dut.rx_byte, dut.rx_active_144,
+                        dut.rx_error_144, dut.line_state_144, dut.bus_reset_144,
+                        dut.suspend_144):
+                sig.value = 0
+            dut.reset_async.value = 1
+            await Timer(10, unit="ns")
+            dut.reset_async.value = 0
+            start_clock("144", dut.clk_144, SWEEP_CLK144_PS)
+            _clk["utmi"] = cocotb.start_soon(
+                _start_after("utmi", dut.clk_utmi, SWEEP_CLK_UTMI_PS, phase_ps))
+            skew = None
+            if late == "error":
+                skew = cocotb.start_soon(_late_capture(
+                    dut, dut.rxerror_held_144, dut.rxerror_s1))
+            elif late == "active":
+                skew = cocotb.start_soon(_late_capture(
+                    dut, dut.rxactive_hold_144, dut.rxactive_s1))
+
+            samples = []  # (RxActive, RxError) at each clk_utmi edge
+
+            async def watch():
+                while True:
+                    await RisingEdge(dut.clk_utmi)
+                    await ReadOnly()
+                    samples.append((int(dut.RxActive.value), int(dut.RxError.value)))
+
+            watcher = cocotb.start_soon(watch())
+
+            async def source(active, error, hold_cycles):
+                await RisingEdge(dut.clk_144)
+                await Timer(1, unit="ps")
+                dut.rx_active_144.value = active
+                dut.rx_error_144.value = error
+                await ClockCycles(dut.clk_144, hold_cycles)
+
+            await ClockCycles(dut.clk_144, 40)
+            await source(1, 0, 60)
+            await source(0, 1, INTER_PACKET_CYCLES)  # abort
+            aborted = len(samples)
+            await source(1, 0, 60)  # next SOP clears the sticky error
+            await source(0, 0, 40)
+            watcher.cancel()
+            if skew is not None:
+                skew.cancel()
+                dut.rxerror_s1.value = Release()
+                dut.rxactive_s1.value = Release()
+
+            what = f"late {late}, phase {phase_ps} ps: {samples}"
+            first = samples[:aborted]
+            fall = next(i for i in range(1, len(first))
+                        if first[i - 1][0] and not first[i][0])
+            assert first[fall - 1][1], f"RxActive fell ahead of RxError; {what}"
+            clean = [s for s in samples[aborted:] if s[0]]
+            assert clean, f"the clean packet never raised RxActive; {what}"
+            assert not any(s[1] for s in clean), f"stale RxError; {what}"

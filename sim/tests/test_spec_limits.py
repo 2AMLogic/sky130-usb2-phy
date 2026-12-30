@@ -311,9 +311,7 @@ def test_skew_times_and_overlap_intervals_carry_no_limits():
 
 
 def test_skew_request_carries_the_offset_limits_in_raw_units():
-    from harness import results as rs
-    request = rs.build_request(SKEW, mx.load(), backend="batch")
-    mapping = sl.apply(request, "receiver-edge-skew", SKEW)
+    request, mapping = limited_request(SKEW, "receiver-edge-skew")
     by_name = {m["name"]: m for m in request["measurements"]}
     assert {n for n, m in by_name.items() if m.get("limits")} == SKEW_OFFSETS
     assert by_name["off_dp_e20_c2p0_kj_ns"]["limits"] == {"min": -20.833e-09, "max": 20.833e-09}
@@ -362,9 +360,7 @@ def test_pullup_roles_carry_one_sided_bounds_only():
 
 
 def test_pullup_request_carries_the_expr_measurements_with_limits():
-    from harness import results as rs
-    request = rs.build_request(PULLUP, mx.load(), backend="batch")
-    mapping = sl.apply(request, "dplus-pullup-tolerance", PULLUP)
+    request, _ = limited_request(PULLUP, "dplus-pullup-tolerance")
     by_name = {m["name"]: m for m in request["measurements"]}
     assert by_name["r_c00_ohm"]["expr"].startswith("vecmin(")
     assert by_name["r_c00_ohm"]["limits"] == {"min": 1425.0}
@@ -375,10 +371,8 @@ def test_pullup_request_carries_the_expr_measurements_with_limits():
 
 
 def test_se_rx_request_carries_the_threshold_limits():
-    from harness import results as rs
     for bench, tb in (("se-receiver-dp-thresholds", SE_RX_DP), ("se-receiver-dm-thresholds", SE_RX_DM)):
-        request = rs.build_request(tb, mx.load(), backend="batch")
-        mapping = sl.apply(request, bench, tb)
+        request, _ = limited_request(tb, bench)
         by_name = {m["name"]: m for m in request["measurements"]}
         assert by_name["vth_v"]["limits"] == {"min": 0.8, "max": 2.0}
         assert by_name["vth_v"]["unit"] == "V"
@@ -522,6 +516,23 @@ def test_cross_check_agrees_when_both_sides_pass():
     assert problems == []
     assert summary["voh_dp_v"] == {"envelope": {"pass": 1, "fail": 0},
                                    "harness": {"pass": 1, "fail": 0}, "disagree": 0}
+
+
+@pytest.mark.parametrize("repeat_grid_row,envelope", [
+    (False, {"pass": 0, "fail": 1}), (True, {"pass": 1, "fail": 0}),
+])
+def test_cross_check_uses_last_report_row_for_colliding_corner_ids(repeat_grid_row, envelope):
+    point = ("tt", 27, 3.3)
+    grid = corner_envelope(point, {"voh_dp_v": 3.2})
+    off_grid = corner_envelope(("tt", 27, 3.301), {"voh_dp_v": 2.5})
+    off_grid["measurements"][0]["status"] = "fail"
+    corners = [grid, off_grid]
+    if repeat_grid_row:
+        corners.append(grid)
+    results = [{"corner_id": mx.corner_id(*point), "status": "ok", "measurements": {"voh_dp_v": 3.2}}]
+    problems, summary = _cross(corners, results)
+    assert summary["voh_dp_v"]["envelope"] == envelope
+    assert len(problems) == summary["voh_dp_v"]["disagree"] == envelope["fail"]
 
 
 def test_cross_check_agrees_when_both_sides_fail():

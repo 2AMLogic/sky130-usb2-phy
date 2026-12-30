@@ -974,8 +974,9 @@ def test_record_supersedes_the_named_standing_tip(
     assert all(f"  {p.name}\n" in manifest for p in records_dir.glob("2*.md"))
 
 
+@pytest.mark.parametrize("unknown", ["20261101-000000-0000000-dplus_pullup", ""])
 def test_record_refuses_an_unknown_supersedes_before_running(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys, unknown: str
 ):
     scratch_root, _, leaf_mod, cfg, frozen_reports = _prepare_scratch_leaf(
         tmp_path, "dplus_pullup", monkeypatch
@@ -984,12 +985,7 @@ def test_record_refuses_an_unknown_supersedes_before_running(
     monkeypatch.setattr(
         sys,
         "argv",
-        [
-            str(cfg.here / "run_checks.py"),
-            "--record",
-            "--supersedes",
-            "20261101-000000-0000000-dplus_pullup",
-        ],
+        [str(cfg.here / "run_checks.py"), "--record", "--supersedes", unknown],
     )
     assert leaf_mod.main(cfg) == 2
     assert "--supersedes" in capsys.readouterr().err

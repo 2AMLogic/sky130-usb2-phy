@@ -46,13 +46,13 @@ PHASES = tuple(
 #     flops, one register) and the CDC's hold takes one more, unless the
 #     FIFO is still undrained;
 #   - an undrained FIFO holds it instead: the last byte was written before the
-#     SE0, at least 82 ns before the J, and is popped within 3 clk_utmi
+#     SE0, at least the SE0's duration before the J, and is popped within 3 clk_utmi
 #     periods (4 with late capture), then 3 clk_144 cycles bring the read
 #     pointer back and drop the hold;
 #   - the level synchronizer then takes up to 2 clk_utmi periods.
-def _fall_bound_ps(delayed):
+def _fall_bound_ps(se0_ps, delayed):
     framer = 4 * CLK144_PS
-    drain = (4 if delayed else 3) * CLK_UTMI_PS + 3 * CLK144_PS - SHORT_SE0_PS
+    drain = (4 if delayed else 3) * CLK_UTMI_PS + 3 * CLK144_PS - se0_ps
     return max(framer, drain) + 2 * CLK_UTMI_PS
 
 
@@ -145,8 +145,8 @@ async def _sweep(dut, se0_ps, delayed):
     dut._log.info(f"SE0 {se0_ps / 1000} ns, delayed capture {delayed}: "
                   f"RxActive falls {lo:.3f} to {hi:.3f} ns after SE0->J")
     assert min(latencies) > 0, f"RxActive fell before the SE0->J transition: {lo} ns"
-    assert max(latencies) <= _fall_bound_ps(delayed), (
-        f"RxActive fell {hi} ns after SE0->J, over {_fall_bound_ps(delayed) / 1000} ns"
+    assert max(latencies) <= _fall_bound_ps(se0_ps, delayed), (
+        f"RxActive fell {hi} ns after SE0->J, over {_fall_bound_ps(se0_ps, delayed) / 1000} ns"
     )
 
 
