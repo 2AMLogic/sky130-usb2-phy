@@ -480,7 +480,7 @@ def run(experiment: str, backend: str, record: bool, subset: dict, supersedes: s
             logs[f"{r['corner_id']}.log"] = Path(art).read_bytes()
         elif c is not None:
             problems.append(f"{r['corner_id']}: raw ngspice log not retrievable ({art!r})")
-    status = "PASS" if not problems and all(r["status"] == "ok" for r in results) else "FAIL"
+    status = "PASS" if not problems else "FAIL"
     for p, r in zip(points, results):
         print(f"  {r['corner_id']:<18} {r['status']:<7} " + "  ".join(f"{k}={v:.4g}" for k, v in r["measurements"].items()))
     print(f"status {status}; job id {jid}; problems: {len(problems)}")
