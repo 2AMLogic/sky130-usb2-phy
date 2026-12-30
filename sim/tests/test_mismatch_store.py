@@ -22,6 +22,7 @@ from test_mismatch import PINS, synth_spec, ymeas
 
 REPO = Path(__file__).resolve().parents[2]
 REAL_PREFLIGHT = es.preflight
+SIM = Path(__file__).resolve().parents[1]
 ENV = {"open_pdks_commit": PINS["open_pdks_commit"], "lib_sha256": PINS["lib_sha256"], "lib": mx.NGSPICE_LIB,
        "path": "/pdk/sky130A"}
 
@@ -33,6 +34,7 @@ def tree(tmp_path, monkeypatch):
     (exp / "testbench").mkdir(parents=True)
     (exp / "testbench/mc.json").write_text(json.dumps(synth_spec()))
     (exp / "testbench/t.spice").write_text("* deck\nXR2 a b L=14 mult=1\n")
+    shutil.copy(SIM / "corners.json", sim / "corners.json")
     monkeypatch.setattr(mx, "SIM_DIR", sim)
     monkeypatch.setattr(runner, "WORK_DIR", sim / ".work")
     monkeypatch.setattr(runner, "check_env_with_sections", lambda m: (dict(ENV), ["tt_mm"]))
@@ -156,6 +158,7 @@ def test_recorded_campaign_commits_manifest_and_record_but_no_raw_bytes(tree, mo
     text = (tree / "records" / f"{rid}.md").read_text()
     assert "## Stored evidence" in text and "manifest sha256" in text and "/campaigns/" not in text
     assert sorted(written(tree)) == [f"manifests/artifacts/x-mismatch-{rid}.manifest.json",
+                                     "sim/corners.json",
                                      f"sim/x-mismatch/records/{rid}.md",
                                      "sim/x-mismatch/testbench/mc.json", "sim/x-mismatch/testbench/t.spice"]
     assert ml.lint_experiment(tree) == []
@@ -644,6 +647,7 @@ def tree4(tmp_path, monkeypatch):
     exp = sim / "x-mismatch"
     (exp / "testbench").mkdir(parents=True)
     (exp / "testbench/mc.json").write_text(json.dumps(spec4()))
+    shutil.copy(SIM / "corners.json", sim / "corners.json")
     monkeypatch.setattr(mx, "SIM_DIR", sim)
     monkeypatch.setattr(runner, "WORK_DIR", sim / ".work")
     monkeypatch.setattr(runner, "check_env_with_sections", lambda m: (dict(ENV), ["tt_mm"]))

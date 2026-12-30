@@ -183,6 +183,7 @@ def test_a_nominal_only_selection_never_builds_the_control(tmp_path, monkeypatch
     tb_dir.mkdir(parents=True)
     (tb_dir / "mc.json").write_text(json.dumps(synth_spec()))
     (tb_dir / "t.spice").write_text("* deck without the control's card\n")
+    shutil.copy(SIM / "corners.json", tmp_path / "sim" / "corners.json")
     decks, _ = stage(monkeypatch, tmp_path / "sim", tmp_path / "work", "x-mismatch", ["r-tt-nominal"])
     assert decks == {"r-tt-nominal": b"* deck without the control's card\n"}
     with pytest.raises(mm.MismatchError, match="matches 0 times, expected exactly once"):
@@ -200,6 +201,7 @@ def test_receivers_share_a_nominal_deck_only_with_the_same_ordered_includes(tmp_
     (tb_dir / "mc.json").write_text(json.dumps(spec))
     for name, text in (("t.spice", "* deck\nXR2 a b L=14 mult=1\n"), ("a.inc", "* a\n"), ("b.inc", "* b\n")):
         (tb_dir / name).write_text(text)
+    shutil.copy(SIM / "corners.json", tmp_path / "sim" / "corners.json")
     decks, _ = stage(monkeypatch, tmp_path / "sim", tmp_path / "work", "x-mismatch")
     a, b = "\n* ---- included: a.inc ----\n* a\n", "\n* ---- included: b.inc ----\n* b\n"
     for rid, tail in (("r", a + b), ("q", b + a)):
@@ -1123,6 +1125,7 @@ def installed_pdk(tmp_path, monkeypatch):
     (exp / "testbench").mkdir(parents=True)
     (exp / "testbench/mc.json").write_text(json.dumps(synth_spec()))
     (exp / "testbench/t.spice").write_text("* deck\nXR2 a b L=14 mult=1\n")
+    shutil.copy(SIM / "corners.json", sim / "corners.json")
     monkeypatch.setattr(mx, "SIM_DIR", sim)
     monkeypatch.setattr(mm.runner, "WORK_DIR", sim / ".work")
     monkeypatch.setattr(mm, "_run", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("submitted")))
