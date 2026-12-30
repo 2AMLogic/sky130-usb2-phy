@@ -284,7 +284,8 @@ def _measurement_ranges(m: dict) -> list[str]:
 def render_record(rid: str, m: dict, stored: tuple[str, list[dict]], parts: dict) -> str:
     """The record text. `stored` is the published store manifest's sha256 and rows (`es.store_run`)."""
     manifest_sha, rows = stored
-    matrix_file = mx.APPROVED_MATRICES[m.get("matrix_id", mx.LEGACY_ID)]["file"]
+    matrix_id = m.get("matrix_id", mx.LEGACY_ID)
+    matrix_file = mx.APPROVED_MATRICES[matrix_id]["file"]
     rel = f"sim/{m['experiment']}"
     ok = sum(1 for r in m["results"] if r["status"] == "ok")
     meta = {**SMOKE_RECORD_DEFAULTS, **(parts.get("record_meta") or {})}
@@ -306,7 +307,7 @@ def render_record(rid: str, m: dict, stored: tuple[str, list[dict]], parts: dict
         f"- **Corner matrix run**: {len(m['results'])} points = process {{{', '.join(m['axes']['process'])}}} x "
         f"temperature {{{', '.join(f'{t:g}' for t in m['axes']['temperature_c'])}}} C x supply "
         f"{{{', '.join(f'{v:g}' for v in m['axes']['supply_v'])}}} V (sim/{matrix_file}"
-        f"{', matrix ' + m['matrix_id'] if m.get('matrix_id', mx.LEGACY_ID) != mx.LEGACY_ID else ''}); full matrix, no subset",
+        f"{', matrix ' + matrix_id if matrix_id != mx.LEGACY_ID else ''}); full matrix, no subset",
         f"- **Statistical convention**: {meta['statistical_convention']}",
         f"- **Result**: {m['status']} -- {ok}/{len(m['results'])} corners simulated with finite measurements inside "
         f"{meta['bounds']}{problem_note}",
