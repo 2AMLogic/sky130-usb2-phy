@@ -1206,7 +1206,7 @@ def _assert_displaced(tx, skew, name):
         for signal in ("dp", "dm"):
             t_ns, value = writes[signal]
             offset = t_ns - writes["rxd"][0]
-            expected = skew.offset(signal, None, value)
+            expected = skew.offset(signal, value)
             assert abs(offset - expected) < 0.002, (
                 f"{name}: cell {k}, {signal} written {offset:.4f} ns from rxd, "
                 f"expected {expected:.4f} ns"
