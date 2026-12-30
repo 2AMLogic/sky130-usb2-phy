@@ -25,9 +25,9 @@ receiver and driver, 225 for the three smaller leaves). Rows from unrequested
 corners fail the gate.
 
 grading.json is written only for a bench whose `Bench` carries `grade_extracted`:
-the receivers' window/output-level checks (sim/harness/se_receiver_pex.py) and
-the pull-up's trim evaluation (its run.py). The differential receiver and driver
-write only equivalence.json. klt pex grades only the request's declared supply-absolute
+the single-ended receivers' checks (sim/harness/se_receiver_pex.py), differential
+receiver sensitivity and pull-up trim (their respective run.py files). The
+driver writes only equivalence.json. klt pex grades only the request's declared supply-absolute
 limits, so a bench's supply-relative or cross-row criteria are evaluated there,
 per corner, on the requested corners' raw extracted measurements as
 `pex_equivalence.extracted_corners` reads them from the delta rows (the one
@@ -42,6 +42,10 @@ For a bench with `check_nonzero_envelope` (the differential driver, whose extrac
 leg is expected to fail) a nonzero `klt pex` exit and a fail/error envelope status are
 retained and staged, and the equivalence verdict covers the schematic leg alone, so
 exit 0 keeps its meaning.
+
+A graded bench also stages its reports when KLT returns `not_checked` with extracted
+measurements, such as when the device model sets differ. The equivalence gate still
+requires `pass`, the extracted grades are marked diagnostic, and the runner exits 2.
 
 For a bench with `resistance_graph` (the differential driver) the `klt pex` call adds
 `--resistance-graph`, and the extracted leg simulates the graph-solved lumped R of
@@ -143,8 +147,9 @@ class Bench:
     def bench_dir(self, repo: Path = REPO) -> Path:
         return repo / "sim" / self.bench
 
-    def tb(self, repo: Path = REPO) -> Path:
-        return self.bench_dir(repo) / "testbench" / f"tb{self.suffix}.json"
+    def tb(self, repo: Path = REPO, *, full: bool = False) -> Path:
+        stem = "tb-full" if full else "tb"
+        return self.bench_dir(repo) / "testbench" / f"{stem}{self.suffix}.json"
 
 
 def grade_corners(cfg: Bench, envelope: dict, tb: dict,
@@ -282,6 +287,11 @@ def main(cfg: Bench | tuple[Bench, ...], argv=None, repo: Path = REPO) -> int:
     ap.add_argument("--dry-run", action="store_true", help="klt pex pre-flight, nothing extracted")
     ap.add_argument("--backend", choices=("batch", "local"), default="batch")
     ap.add_argument("--wait-for-capacity", type=int, default=600)
+    if all(b.tb(repo, full=True).is_file() for b in benches):
+        ap.add_argument("--full", action="store_true",
+                        help="submit testbench/tb-full.json (the committed reference's full corner set)")
+    else:
+        ap.set_defaults(full=False)
     ap.add_argument("--stage-dir", type=Path, default=repo / "sim/.work" / benches[0].bench)
     if len(benches) > 1:
         ap.add_argument("--bench", choices=[b.variant for b in benches] + ["both"], default="both")
@@ -292,7 +302,7 @@ def main(cfg: Bench | tuple[Bench, ...], argv=None, repo: Path = REPO) -> int:
     first_error = 0
     for bench in benches:
         if bench.variant:
-            print(f"[{bench.variant}] {bench.tb(repo).name}")
+            print(f"[{bench.variant}] {bench.tb(repo, full=args.full).name}")
         result = run_bench(bench, args, repo)
         if result and not first_error:
             first_error = result
@@ -301,7 +311,7 @@ def main(cfg: Bench | tuple[Bench, ...], argv=None, repo: Path = REPO) -> int:
 
 def run_bench(cfg: Bench, args: argparse.Namespace, repo: Path) -> int:
     started = time.monotonic()
-    request = cfg.tb(repo)
+    request = cfg.tb(repo, full=args.full)
     if args.dry_run:
         stage = args.stage_dir / f"dry-run{cfg.suffix}"
         stage.mkdir(parents=True, exist_ok=True)
@@ -340,11 +350,35 @@ def run_bench(cfg: Bench, args: argparse.Namespace, repo: Path) -> int:
     (stage / "pex-stdout.json").write_text(r.stdout)
     (stage / "pex-stderr.txt").write_text(r.stderr)
     envelope_path = stage / "pex-envelope.json"
-    if not envelope_path.is_file() or (r.returncode and not cfg.check_nonzero_envelope):
+    try:
+        envelope = json.loads(envelope_path.read_text())
+        if not isinstance(envelope, dict):
+            raise ValueError("envelope must be a JSON object")
+    except (OSError, ValueError) as exc:
+        print(f"klt pex failed (exit {r.returncode}, {elapsed:.0f}s). Cannot read "
+              f"pex-envelope.json ({exc}). Stdout and stderr kept under {stage}.",
+              file=sys.stderr)
+        return 2
+
+    # KLT retains the passing delta-row count when model comparability qualifies
+    # a measured envelope as not_checked. An unmeasured envelope has no passing rows.
+    diagnostic_only = (
+        r.returncode != 0
+        and not cfg.check_nonzero_envelope
+        and cfg.grade_extracted is not None
+        and envelope.get("status") == "not_checked"
+        and envelope.get("passed", 0) > 0
+    )
+    if r.returncode and not (cfg.check_nonzero_envelope or diagnostic_only):
         print(f"klt pex failed (exit {r.returncode}, {elapsed:.0f}s); envelope and stderr "
               f"kept under {stage} (a failed attempt is committed evidence per AC 6)", file=sys.stderr)
         return 2
-    if r.returncode:
+    if diagnostic_only:
+        print(f"klt pex exited {r.returncode} with status not_checked. "
+              "Staging diagnostic grades and returning exit 2.", file=sys.stderr)
+        for warning in envelope.get("warnings") or []:
+            print(warning, file=sys.stderr)
+    elif r.returncode:
         print(f"klt pex exited {r.returncode}; checking and staging the returned envelope",
               file=sys.stderr)
     staged_bytes = {}
@@ -360,7 +394,6 @@ def run_bench(cfg: Bench, args: argparse.Namespace, repo: Path) -> int:
     except (OSError, ValueError) as exc:
         print(f"cannot use PEX result: {exc}", file=sys.stderr)
         return 2
-    envelope = json.loads(envelope_path.read_text())
 
     ok, rows = pex_equivalence.check_equivalence(envelope, tb,
                                                  json.loads(cfg.reference_report.read_text()),
@@ -370,6 +403,8 @@ def run_bench(cfg: Bench, args: argparse.Namespace, repo: Path) -> int:
          "equivalent": ok, "rows": rows}, indent=1) + "\n")
     grading = None if cfg.grade_extracted is None else cfg.grade_extracted(cfg, envelope, tb)
     if grading is not None:
+        if diagnostic_only:
+            grading["diagnostic_only"] = True
         (stage / "grading.json").write_text(json.dumps(grading, indent=1) + "\n")
     included_bytes = [
         (os.path.relpath(path, deck.parent), staged_bytes[path]) for path in includes
@@ -398,4 +433,6 @@ def run_bench(cfg: Bench, args: argparse.Namespace, repo: Path) -> int:
               f"schematic={r_['schematic']}", file=sys.stderr)
     print(f"evidence staged under {stage}; netlist frozen to netlist-snapshots/{rid}.spice; "
           f"store with: python3 sim/run_store_evidence.py {cfg.bench} {stage}")
+    if diagnostic_only:
+        return 2
     return 0 if ok else 3
