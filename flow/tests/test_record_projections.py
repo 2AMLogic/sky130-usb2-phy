@@ -264,3 +264,32 @@ def test_writer_and_linter_bind_the_one_projection():
     assert check_records.supply_net_correspondence is record_projections.supply_net_correspondence
     assert run_checks_common.analog_erc_fields is record_projections.analog_erc_fields
     assert check_records.analog_erc_fields is record_projections.analog_erc_fields
+
+
+def _dropped_envelope(dropped) -> dict:
+    return {"environment": {"sdf": {"dropped": dropped}}}
+
+
+def test_sdf_dropped_counts_sorts_classes_and_reads_a_missing_count_as_zero():
+    counts = record_projections.sdf_dropped_counts(_dropped_envelope({
+        "timingcheck": {"count": "7"},
+        "interconnect_zero": {"count": 3},
+        "no_count": {},
+        "null_block": None,
+    }))
+
+    assert list(counts.items()) == [
+        ("interconnect_zero", 3), ("no_count", 0), ("null_block", 0), ("timingcheck", 7),
+    ]
+
+
+@pytest.mark.parametrize("envelope", [
+    {}, {"environment": None}, {"environment": {"sdf": None}}, _dropped_envelope(None), _dropped_envelope({}),
+])
+def test_sdf_dropped_counts_is_empty_without_dropped_classes(envelope):
+    assert record_projections.sdf_dropped_counts(envelope) == {}
+
+
+def test_sdf_dropped_counts_refuses_a_count_that_is_not_a_number():
+    with pytest.raises(ValueError):
+        record_projections.sdf_dropped_counts(_dropped_envelope({"timingcheck": {"count": "many"}}))

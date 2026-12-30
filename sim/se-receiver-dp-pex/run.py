@@ -22,7 +22,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "sim"))
 
 from harness.pex_runner import Bench, main  # noqa: E402
-from harness.se_receiver_pex import grade_extracted, summarize  # noqa: E402
+from harness.se_receiver_pex import grade_extracted  # noqa: E402
 
 BENCH = Bench(
     leaf="se_receiver_dp",
@@ -30,7 +30,6 @@ BENCH = Bench(
     reference_report=REPO / ("sim/se-receiver-dp-thresholds/corners/"
                              "20261020-205102-ea63f5c/report.json"),
     grade_extracted=grade_extracted,
-    summarize=summarize,
 )
 
 if __name__ == "__main__":

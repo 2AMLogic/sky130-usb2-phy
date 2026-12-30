@@ -431,6 +431,50 @@ def test_a_template_edited_during_run_a_reaches_neither_run_b_nor_the_record(pub
     assert template_input["content_hash"] != run_flow.sha256_file(publication.template)
 
 
+def test_matrix_and_fv_templates_are_read_once_and_pinned_as_used(publication, tmp_path, monkeypatch):
+    """The record cites the bytes `main` parsed, so a mid-run edit goes stale (#1161)."""
+    corners = publication.records.parent.parent / "corners.json"
+    rtl = tmp_path / "verification" / rs.RTL_FV_REQUEST.name
+    gatelevel = publication.records.parent / rs.FV_TEMPLATE.name
+    shutil.copyfile(rs.RTL_FV_REQUEST, rtl)
+    shutil.copyfile(rs.FV_TEMPLATE, gatelevel)
+    monkeypatch.setattr(rs, "RTL_FV_REQUEST", rtl)
+    monkeypatch.setattr(rs, "FV_TEMPLATE", gatelevel)
+    # Cite repository-relative paths, and resolve them in the same tree.
+    monkeypatch.setattr(run_flow, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(check_records, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(run_flow, "git_revision", lambda: "a" * 40)
+    originals = {path: path.read_bytes() for path in (gatelevel, rtl, corners)}
+    edited = json.dumps({"edited": True}).encode()
+    submitted: list[dict] = []
+
+    def fv_run(fv_klt, request, env):
+        submitted.append(request)
+        # Each file is edited only after the driver has consumed it.
+        for path in (gatelevel,) if len(submitted) == 2 else (corners, rtl):
+            path.write_bytes(edited)
+        return {}, 0
+
+    monkeypatch.setattr(rs, "fv_run", fv_run)
+    install_fake_synthesize(monkeypatch, [])
+    reads = record_file_reads(monkeypatch, *originals)
+
+    assert rs.main([]) == 0
+
+    assert reads == {path: ["rb"] for path in originals}
+    assert [r["hdl_toplevel"] for r in submitted] == [rs.TOP, rs.TOP]
+    meta, findings = written_record(publication)
+    assert meta["corner_matrix"]["committed"] == json.loads(originals[corners])["committed"]
+    cited = [str(path.relative_to(tmp_path)) for path in originals]
+    pins = {i["path"]: i["content_hash"] for i in meta["provenance"]["inputs"]}
+    assert [p for p in pins if p in cited] == cited  # input order unchanged
+    assert [pins[p] for p in cited] == [check_records.sha256_bytes(b) for b in originals.values()]
+    check_records.check_freshness(meta, publication.records, findings, reads=check_records.FileReads())
+    assert len(findings.items) == len(cited)
+    for name in cited:
+        assert any(f"input {name} " in str(item) for item in findings.items), name
+
+
 def edit_after_capture(monkeypatch, path: Path, replacement: bytes):
     """Simulate a scratch file changing just after the driver captures its bytes."""
     read_bytes = Path.read_bytes
@@ -665,3 +709,55 @@ def test_main_hands_fv_run_the_command_prefix_and_the_resolved_requests(publicat
     assert calls[0][2] is calls[1][2] and calls[0][2]["PDK"] == "sky130A"
     (archived,) = publication.records.parent.glob("artifacts/*/request-gatelevel-fv.json")
     assert run_flow.load_json(archived) == gatelevel
+
+
+def structural_verdict(comb_loops: int, multi_driven: int, has_critical: bool) -> dict:
+    return {"comb_loops": comb_loops, "multi_driven": multi_driven, "has_critical": has_critical}
+
+
+@pytest.mark.parametrize(
+    "structural, category, text, lead",
+    [
+        (structural_verdict(0, 0, False), None, None, "No critical structural finding"),
+        (
+            structural_verdict(1, 0, True),
+            "logic_loop",
+            "found logic loop in module usb_tx_framer:",
+            "Critical structural finding",
+        ),
+        (
+            structural_verdict(0, 1, True),
+            "multi_driven",
+            "multiple conflicting drivers for usb_utmi_top.line_state",
+            "Critical structural finding",
+        ),
+        (None, None, None, "No structural verdict"),
+    ],
+    ids=["clean", "tx-framer-loop", "critical-without-loops", "no-structural-data"],
+)
+def test_the_finding_describes_the_current_envelope(publication, monkeypatch, structural, category, text, lead):
+    """The disclosure comes from this run's verdict; warnings stay in the archived report."""
+    install_fake_synthesize(monkeypatch, [])
+    synthesize = run_flow.run_klt
+    warnings = {"representatives": [{"category": category, "count": 1, "text": text}] if text else []}
+
+    def with_verdict(*args, **kwargs):
+        envelope = {**synthesize(*args, **kwargs), "warnings": warnings}
+        return envelope if structural is None else {**envelope, "structural": structural}
+
+    monkeypatch.setattr(run_flow, "run_klt", with_verdict)
+    assert rs.main([]) == 0
+
+    meta, findings = written_record(publication)
+    assert findings.items == []
+    synth = meta["stages"]["synthesize"]
+    finding = synth["comb_loop_finding"]
+    assert finding.startswith(lead)
+    assert "synthesize-report.json" in finding
+    assert "usb_rx_cdc" not in finding
+    if structural is not None:
+        assert json.dumps(structural) in finding
+    assert synth["structural"] == structural
+    assert synth["warnings"] == warnings
+    (archived,) = publication.records.parent.glob("artifacts/*/synthesize-report.json")
+    assert json.loads(archived.read_text())["warnings"] == warnings

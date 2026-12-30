@@ -48,14 +48,12 @@ import functools
 import json
 import os
 import re
-import sys
 from collections.abc import Callable
 from pathlib import Path
 
 from . import append_only as ao, artifact_manifest as am, matrix as mx, results as rs
 from .integrity import (  # noqa: F401  (re-exported for callers and tests)
-    NO_SUPERSESSION_RE, RECORD_ID_RE, check_record_header, load_json, load_json_bytes, parse_fields,
-    read_text_bytes, sha256_bytes, sha256_file)
+    check_record_header, load_json_bytes, parse_fields, read_text_bytes, sha256_bytes, sha256_file)
 
 REQUIRED_FIELDS = ("Record ID", "Status", "Claim", "Netlist provenance", "Corner matrix run",
                    "Statistical convention", "Result", "Links", "Timestamp / author", "Supersedes")
@@ -251,8 +249,7 @@ def check_pass_record(exp_dir: Path, cdir: Path, rid: str, m: dict, matrix: mx.M
                         f"{tb['matrix_id']!r}/{manifest_id!r} != corners.json {matrix.matrix_id!r}")
     if matrix.matrix_id != mx.LEGACY_ID:
         sections = m.get("sections")
-        want = {s: {"mos": mx.SECTION_MAP[s][0], "resistor_set": mx.SECTION_MAP[s][1],
-                    "capacitor_set": mx.SECTION_MAP[s][2]} for s in matrix.process}
+        want = {s: mx.section_parameters(s) for s in matrix.process}
         got = {s: {k: v for k, v in (d or {}).items() if k != "includes"} for s, d in (sections or {}).items()} \
             if isinstance(sections, dict) else None
         if got != want:

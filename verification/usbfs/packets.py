@@ -153,7 +153,7 @@ def parse(states):
 
     if len(raw) < 8:
         raise PacketError("packet too short to contain a PID")
-    pid_name = pid.decode_bits(raw[:8])
+    pid_name = pid.decode_bits(raw)
     rest = raw[8:]
 
     result = {"pid": pid_name}

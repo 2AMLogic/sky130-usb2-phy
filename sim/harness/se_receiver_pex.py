@@ -6,8 +6,8 @@ post-layout (klt pex) runner behind every leaf pex bench (klt pex submission, th
 schematic-leg equivalence gate against the leaf's committed record, netlist-snapshot
 freeze, evidence staging; see that module and sim/README.md). What the two receiver
 benches take from here is the one part of their pex flow that is specific to them:
-`grade_extracted`, the extracted-leg grading both leaves share, and `summarize`,
-its end-of-run report line. Regression tests in sim/tests/test_pex_runner.py.
+`grade_extracted`, the extracted-leg grading both leaves share. Regression tests in
+sim/tests/test_pex_runner.py.
 
 The receivers' requests differ from the other leaves' in one respect. The committed
 bench's 8th measurement `vref_v` (`.meas dc ... FIND v(xrx.vref)`) is NOT in either
@@ -31,7 +31,6 @@ in request order -- and the report around the checks come from the shared
 
 from __future__ import annotations
 
-import json
 import math
 
 from . import results
@@ -102,13 +101,6 @@ def _corner_checks(cid: str, vdd: float, raw: dict, thresholds: dict) -> list[di
 def grade_extracted(cfg: Bench, envelope: dict, tb: dict) -> dict:
     """The bench's own checks, evaluated on the extracted leg per corner (the
     supply-relative criteria klt pex cannot declare in one request)."""
-    # The reference belongs to <threshold bench>/corners/<run>/report.json.
-    thresholds = json.loads((cfg.reference_report.parents[2] / "testbench/tb.json").read_text())
+    thresholds = cfg.load_reference_tb()
     return grade_corners(cfg, envelope, tb,
                          lambda cid, vdd, raw: {"checks": _corner_checks(cid, vdd, raw, thresholds)})
-
-
-def summarize(grading: dict) -> list[str]:
-    """The receivers' end-of-run grading line (`Bench.summarize`)."""
-    return [f"extracted-leg grading: {'PASS' if grading['all_pass'] else 'FAIL'} "
-            f"({sum(len(c['checks']) for c in grading['corners'].values())} checks)"]

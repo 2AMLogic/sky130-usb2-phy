@@ -99,8 +99,8 @@ def regenerating_runner(read: list, dir_: Path):
 
 @pytest.mark.parametrize("corner", CORNERS)
 def test_templates_and_corner_substitution(corner, tmp_path):
-    assert rp.static_gate_problems(corner) == []
     requests = rp.resolve_requests(corner, tmp_path, "/a.def")
+    assert rp.static_gate_problems(requests) == []
     par = requests["place_and_route"]
     assert par["pdk"]["corner"] == corner
     assert par["hdl_toplevel"] == "usb_utmi_top"
@@ -143,7 +143,8 @@ def test_a_par_template_that_does_not_declare_both_domains_is_a_static_gate_prob
     doc["constraints"] = constraints
     bad.write_text(json.dumps(doc))
     monkeypatch.setitem(rp.REQUESTS, "place_and_route", bad)
-    problems = rp.static_gate_problems("tt_025C_1v80")
+    requests = rp.resolve_requests("tt_025C_1v80", tmp_path)
+    problems = rp.static_gate_problems(requests)
     assert [p for p in problems if p.startswith("PAR constraints")], problems
     calls = []
     s = rp.run_corner("tt_025C_1v80", tmp_path / "w", {}, fake_runner(calls=calls))
@@ -180,7 +181,8 @@ def test_template_drift_is_a_static_gate_problem(monkeypatch, tmp_path):
     doc["constraints"] = {"clock_port": "clk_144", "clock_period_ns": 6.944}
     bad.write_text(json.dumps(doc))
     monkeypatch.setitem(rp.REQUESTS, "sta", bad)
-    problems = rp.static_gate_problems("tt_025C_1v80")
+    requests = rp.resolve_requests("tt_025C_1v80", tmp_path)
+    problems = rp.static_gate_problems(requests)
     assert any("both committed clock domains" in p for p in problems)
     assert any("asynchronous groups" in p for p in problems)
     calls = []
@@ -255,7 +257,8 @@ def test_a_gating_sta_template_edited_during_place_and_route_does_not_reach_sta(
     assert saved == {**checked, "def": FAKE_DEF, "pdk": {**checked["pdk"], "corner": "tt_025C_1v80"}}
     assert reads() == [1] * len(CHECKED_STAGES)
     # The edit is one the gate refuses; the run simply never read it.
-    problems = rp.static_gate_problems("tt_025C_1v80")
+    requests = rp.resolve_requests("tt_025C_1v80", work)
+    problems = rp.static_gate_problems(requests)
     assert any("both committed clock domains" in p for p in problems)
     assert any("asynchronous groups" in p for p in problems)
 
@@ -279,7 +282,8 @@ def test_every_stage_receives_the_request_the_gate_checked(tmp_path, monkeypatch
     assert s["stage_error"] is None and s["gate_findings"] == []
     assert json.loads((work / rp.REQUEST_NAMES[stage]).read_text())[key] == checked
     assert json.loads(copy.read_text())[key] != checked
-    assert rp.static_gate_problems("tt_025C_1v80")
+    requests = rp.resolve_requests("tt_025C_1v80", work)
+    assert rp.static_gate_problems(requests)
 
 
 def test_an_extraction_template_edited_during_place_and_route_does_not_reach_klt(tmp_path, monkeypatch):
@@ -816,7 +820,8 @@ def test_optional_settings_reach_the_plan_the_runner_and_the_saved_invocations(
     monkeypatch.setitem(rp.REQUESTS, "drc", dp)
     work = tmp_path / "w"
     planned_out = work / ".klt" / "extract" / "usb_utmi_top.gate.spice"
-    steps = {s["stage"]: s for s in rp.plan("tt_025C_1v80", work)}
+    requests = rp.resolve_requests("tt_025C_1v80", work)
+    steps = {s["stage"]: s for s in rp.plan(requests)}
     assert steps["extract"]["cmd"] == ["extract", "invocation-extract.json"]
     assert steps["extract"]["request"] == {
         **extract_doc, "file": "<PAR gds_path>", "output": str(planned_out)}
@@ -870,7 +875,7 @@ def check_plan_matches_run(work, steps, calls, summary):
 
 def test_preview_and_runner_agree_on_order_and_request_files(tmp_path):
     work = tmp_path / "w"
-    steps = rp.plan("tt_025C_1v80", work)
+    steps = rp.plan(rp.resolve_requests("tt_025C_1v80", work))
     assert [s["stage"] for s in steps if s["cmd"][0] == "sta"] == list(rp.STA_STAGES)
     calls = []
     s = rp.run_corner("tt_025C_1v80", work, {}, fake_runner(calls=calls))
@@ -885,7 +890,7 @@ def test_a_renamed_request_file_reaches_the_preview_the_runner_and_the_summary(
     renamed = f"renamed-{stage}.json"
     monkeypatch.setitem(rp.REQUEST_NAMES, stage, renamed)
     work = tmp_path / "w"
-    steps = rp.plan("tt_025C_1v80", work)
+    steps = rp.plan(rp.resolve_requests("tt_025C_1v80", work))
     calls = []
     s = rp.run_corner("tt_025C_1v80", work, {}, fake_runner(calls=calls))
     assert s["stage_error"] is None
@@ -1393,14 +1398,16 @@ def test_every_archived_report_is_the_scratch_report_byte_for_byte(tmp_path, mon
 
 
 def test_a_stage_report_is_serialized_once_into_the_scratch_file_and_the_kept_copy(tmp_path):
-    envelope = {"status": "clean", "violation_count": 0, "rule_counts": {"x.1": [1, 2]}, "note": "µm – é"}
+    envelope = {"status": "clean", "violation_count": 0, "rule_counts": {"x.1": [1, 2]}, "note": "µm – é",
+                "provenance": {"deck": {"content_hash": PINNED}}}
+    runner = fake_runner({"drc": envelope})
     reference = tmp_path / "reference.json"
     run_flow.write_json(reference, envelope)
-    assert rp.report_bytes(envelope) == reference.read_bytes()
     kept: dict[str, rp.StageReport] = {}
     work = tmp_path / "w"
-    s = rp.run_corner("tt_025C_1v80", work, {}, fake_runner(), reports=kept)
+    s = rp.run_corner("tt_025C_1v80", work, {}, runner, reports=kept)
     assert s["stage_error"] is None and list(kept) == rp.STAGE_ORDER
+    assert kept["drc"].contents == reference.read_bytes()
 
     def scratch_reports(work: Path) -> list[bytes]:
         return [(work / rp.REPORT_NAMES[stage]).read_bytes() for stage in rp.STAGE_ORDER]
@@ -1410,7 +1417,7 @@ def test_a_stage_report_is_serialized_once_into_the_scratch_file_and_the_kept_co
         report.envelope for report in kept.values()]
     # A run that keeps nothing writes the same scratch reports.
     work_only = tmp_path / "w2"
-    rp.run_corner("tt_025C_1v80", work_only, {}, fake_runner())
+    rp.run_corner("tt_025C_1v80", work_only, {}, runner)
     assert scratch_reports(work_only) == scratch_reports(work)
 
 
