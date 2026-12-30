@@ -923,7 +923,7 @@ def test_preview_and_runner_agree_on_order_and_request_files(tmp_path):
 def test_a_renamed_request_file_reaches_the_preview_the_runner_and_the_summary(
     tmp_path, monkeypatch, capsys, stage
 ):
-    renamed = f"renamed-{stage}.json"
+    renamed = f"requests/renamed-{stage}.json"
     monkeypatch.setitem(rp.REQUEST_NAMES, stage, renamed)
     work = tmp_path / "w"
     steps = rp.plan(rp.resolve_requests("tt_025C_1v80", work))
