@@ -63,6 +63,7 @@ from check_records import (  # noqa: E402
     sha256_bytes,
     sha256_file,
 )
+from record_projections import fv_counts  # noqa: E402
 
 REPO_ROOT = run_flow.REPO_ROOT
 EXPERIMENT = "utmi-top"
@@ -196,19 +197,11 @@ def fv_run(fv_klt: list[str], request: dict, env: dict[str, str]) -> tuple[dict,
 
 
 def fv_summary(report: dict, rc: int) -> dict:
-    failed = [
-        {"name": t["name"], "error_type": t.get("error_type"), "error_message": t.get("error_message")}
-        for t in report.get("tests", [])
-        if t.get("status") != "passed"
-    ]
+    counts = fv_counts(report, strict_tests=True)
     return {
-        "status": report.get("status"),
+        "status": counts.pop("status"),
         "exit_code": rc,
-        "test_count": report.get("test_count"),
-        "passed_count": report.get("passed_count"),
-        "failed_count": report.get("failed_count"),
-        "skipped_count": report.get("skipped_count"),
-        "failing_tests": failed,
+        **counts,
         "engine": report.get("engine"),
         "engine_version": (report.get("environment") or {}).get("engine_version"),
         "cocotb_version": (report.get("environment") or {}).get("cocotb_version"),

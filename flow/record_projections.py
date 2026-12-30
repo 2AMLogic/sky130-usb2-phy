@@ -281,8 +281,16 @@ def sdf_dropped_counts(report: dict) -> dict:
     return {name: int((block or {}).get("count") or 0) for name, block in sorted(dropped.items())}
 
 
-def fv_counts(report: dict) -> dict:
-    tests = [t for t in (report.get("tests") or []) if isinstance(t, dict)]
+def fv_counts(report: dict, *, strict_tests: bool = False) -> dict:
+    """Project the reported counts and keep non-passing tests in report order.
+
+    Synthesis uses strict_tests to surface null test lists, malformed rows
+    and missing names on non-passing tests. Post-layout callers treat null
+    as empty, skip non-object rows and keep missing names as None.
+    """
+    tests = report.get("tests", [])
+    if not strict_tests:
+        tests = [t for t in (tests or []) if isinstance(t, dict)]
     return {
         "status": report.get("status"),
         "test_count": report.get("test_count"),
@@ -291,7 +299,7 @@ def fv_counts(report: dict) -> dict:
         "skipped_count": report.get("skipped_count"),
         "failing_tests": [
             {
-                "name": t.get("name"),
+                "name": t["name"] if strict_tests else t.get("name"),
                 "error_type": t.get("error_type"),
                 "error_message": t.get("error_message"),
             }
