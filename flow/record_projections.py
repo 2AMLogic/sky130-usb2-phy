@@ -9,6 +9,9 @@ LVS report's supply rows. `analog_erc_fields` (#1053) derives the eleven
 test results and SDF dropped-class counts from functional-verification
 envelopes, and clock-domain coverage from the as-built netlist and SDF. `utmi_erc_fields`
 (#1236) derives the seven `stages.erc` supply-read fields of a UTMI physical record.
+`STA_SLACK_FIELDS` and `STA_TIMING_FIELDS` (#1277) name the STA envelope's
+timing results that the UTMI physical and post-layout records quote.
+
 The driver and lint also share the declared white-box tests excluded from the cited
 suite.
 
@@ -41,6 +44,19 @@ def is_pinned_erc_deck(deck: dict) -> bool:
     """
     return {key: deck.get(key) for key in SKY130_ERC_DECK} == SKY130_ERC_DECK
 
+
+# STA envelope keys, in record and diagnostic order.
+STA_SLACK_FIELDS: tuple[str, ...] = (
+    "worst_slack_ns",
+    "total_negative_slack_ns",
+    "worst_hold_slack_ns",
+    "total_negative_hold_slack_ns",
+)
+STA_TIMING_FIELDS: tuple[str, ...] = (
+    *STA_SLACK_FIELDS,
+    "setup_violation_count",
+    "hold_violation_count",
+)
 
 RECORD_META_OPEN = "<!-- record-meta"
 RECORD_META_CLOSE = "-->"
