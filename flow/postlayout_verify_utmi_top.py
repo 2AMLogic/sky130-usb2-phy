@@ -67,6 +67,7 @@ kept for inspection only.
 from __future__ import annotations
 
 import argparse
+import copy
 import datetime as dt
 import json
 import os
@@ -573,10 +574,8 @@ def run_stages(
         current = "functional_verification"
         classification = classify_full_suite(results["functional_verification_full_suite"])
         launched.add(current)
-        fv_request = resolve_fv_request(
-            FV_TEMPLATE, cell_sources=cell_sources, netlist=staged["asbuilt"],
-            sdf=Path(sdf), testcase=classification["selected"],
-        )
+        fv_request = copy.deepcopy(full_request)
+        fv_request["testbench"]["testcase"] = classification["selected"]
         requests[current] = fv_request
         results[current] = fv_run(fv_request, env, runner, klt_cmd)
         stage_status[current] = "ran"

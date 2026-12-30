@@ -316,14 +316,27 @@ def pdk_env(tmp_path, monkeypatch):
     return {"PDK": "sky130A", "PDK_ROOT": str(root)}
 
 
-def test_run_stages_runs_extract_sta_then_both_suites(tmp_path, pdk_env):
+def test_run_stages_runs_extract_sta_then_both_suites(tmp_path, pdk_env, monkeypatch):
     full = committed_full_suite()
     cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
     calls: list = []
     work_sdf = tmp_path / "work" / ".klt" / "sta" / "usb_utmi_top.tt_025C_1v80.sdf"
     work = tmp_path / "work"
+    template = tmp_path / pv.FV_TEMPLATE.name
+    shutil.copyfile(pv.FV_TEMPLATE, template)
+    monkeypatch.setattr(pv, "FV_TEMPLATE", template)
+    run = fake_runner(full, cited, work_sdf, calls)
+
+    def runner(args, cwd, env, klt_cmd):
+        report = run(args, cwd, env, klt_cmd)
+        if args[0] == "functional-verification" and json.loads(args[1])["testbench"]["testcase"] is None:
+            edited = json.loads(template.read_text())
+            edited["options"]["random_seed"] += 1
+            template.write_text(json.dumps(edited))
+        return report
+
     summary, envelopes = pv.run_stages(
-        pdk_env, work, pv.layout_hashes(), runner=fake_runner(full, cited, work_sdf, calls), klt_cmd=["klt"]
+        pdk_env, work, pv.layout_hashes(), runner=runner, klt_cmd=["klt"]
     )
     assert summary["stage_error"] is None
     assert summary["stage_status"] == {s: "ran" for s in pv.STAGE_ORDER}
@@ -337,8 +350,12 @@ def test_run_stages_runs_extract_sta_then_both_suites(tmp_path, pdk_env):
     assert summary["paths"]["spef"] == str((work / extract_request["spef"]).resolve())
     full_request = json.loads(calls[2][1])
     cited_request = json.loads(calls[3][1])
+    assert summary["requests"]["functional_verification_full_suite"] == full_request
+    assert summary["requests"]["functional_verification"] == cited_request
     assert full_request["testbench"]["testcase"] is None
-    assert sorted(cited_request["testbench"]["testcase"]) == sorted(summary["classification"]["selected"])
+    expected = copy.deepcopy(full_request)
+    expected["testbench"]["testcase"] = summary["classification"]["selected"]
+    assert cited_request == expected
     assert cited_request["options"]["sdf"]["file"] == str(work_sdf)
     expected_sources = [
         *map(str, pv.cell_library_sources(pdk_env["PDK_ROOT"], pdk_env["PDK"])),
@@ -367,6 +384,7 @@ def test_run_stages_stops_when_the_full_suite_drifts(tmp_path, pdk_env):
         pdk_env, tmp_path / "work", pv.layout_hashes(), runner=fake_runner(full, _fv(), tmp_path / "s.sdf", calls), klt_cmd=["klt"]
     )
     assert summary["stage_status"]["functional_verification"] == "not_run"
+    assert "functional_verification" not in summary["requests"]
     assert summary["stage_status"]["functional_verification_full_suite"] == "ran"
     assert "exclusion list" in summary["stage_error"]
     assert [c[0] for c in calls] == ["extract", "sta", "functional-verification"]
