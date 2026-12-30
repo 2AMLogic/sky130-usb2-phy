@@ -6,8 +6,8 @@ post-layout (klt pex) runner behind every leaf pex bench (klt pex submission, th
 schematic-leg equivalence gate against the leaf's committed record, netlist-snapshot
 freeze, evidence staging; see that module and sim/README.md). What the two receiver
 benches take from here is the one part of their pex flow that is specific to them:
-`grade_extracted`, the extracted-leg grading both leaves share, and `summarize`,
-its end-of-run report line. Regression tests in sim/tests/test_pex_runner.py.
+`grade_extracted`, the extracted-leg grading both leaves share. Regression tests in
+sim/tests/test_pex_runner.py.
 
 The receivers' requests differ from the other leaves' in one respect. The committed
 bench's 8th measurement `vref_v` (`.meas dc ... FIND v(xrx.vref)`) is NOT in either
@@ -106,9 +106,3 @@ def grade_extracted(cfg: Bench, envelope: dict, tb: dict) -> dict:
     thresholds = json.loads((cfg.reference_report.parents[2] / "testbench/tb.json").read_text())
     return grade_corners(cfg, envelope, tb,
                          lambda cid, vdd, raw: {"checks": _corner_checks(cid, vdd, raw, thresholds)})
-
-
-def summarize(grading: dict) -> list[str]:
-    """The receivers' end-of-run grading line (`Bench.summarize`)."""
-    return [f"extracted-leg grading: {'PASS' if grading['all_pass'] else 'FAIL'} "
-            f"({sum(len(c['checks']) for c in grading['corners'].values())} checks)"]

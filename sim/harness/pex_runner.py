@@ -35,8 +35,9 @@ traversal behind every graded bench). Around those checks, `grade_corners` is th
 one report assembly behind every graded bench: it consumes that traversal once,
 writes each corner's supply and the bench's per-corner details in request order,
 and reduces the verdict over every visited check. A grading FAIL never changes
-the exit code -- only equivalence does -- and `Bench.summarize`, when given,
-adds the bench's own lines over the grading to the end-of-run report.
+the exit code -- only equivalence does -- and `Bench.summarize` adds its lines over
+the grading to the end-of-run report: `grading_summary` by default, a bench's own
+formatter when it supplies one, nothing for an explicit None.
 
 For a bench with `check_nonzero_envelope` (the differential driver, whose extracted
 leg is expected to fail) a nonzero `klt pex` exit and a fail/error envelope status are
@@ -99,6 +100,12 @@ RUN_OUTPUTS = {
 }
 
 
+def grading_summary(grading: dict) -> list[str]:
+    """The default end-of-run grading line (`Bench.summarize`): verdict and check count."""
+    return [f"extracted-leg grading: {'PASS' if grading['all_pass'] else 'FAIL'} "
+            f"({sum(len(c['checks']) for c in grading['corners'].values())} checks)"]
+
+
 @dataclass(frozen=True)
 class Bench:
     """One leaf's per-bench facts; everything else in the pex flow is shared.
@@ -111,15 +118,16 @@ class Bench:
     and returns the grading.json document (None: the bench writes only
     equivalence.json): a bench passes its per-corner checks to `grade_corners`,
     which takes the corners from `pex_equivalence.extracted_corners(envelope, tb)`
-    and assembles the document. `summarize(grading)`, when given, returns the
-    bench's own lines over that document for the end-of-run report.
+    and assembles the document. `summarize(grading)` returns the lines over that
+    document for the end-of-run report: `grading_summary` unless the bench supplies
+    its own, or nothing for an explicit None.
     """
 
     leaf: str               # klt pex --top and the layout/analog/<leaf>/ GDS dir
     bench: str              # sim/<bench> directory; also the run_store_evidence name
     reference_report: Path  # this leaf's committed schematic record (raw report)
     grade_extracted: Callable[[Bench, dict, dict], dict] | None = None
-    summarize: Callable[[dict], Iterable[str]] | None = None
+    summarize: Callable[[dict], Iterable[str]] | None = grading_summary
     variant: str = ""       # distinguishes tb-<variant>.json and its staged run and snapshot
     # Drivers: klt pex exits nonzero with envelope status fail/error for the failing
     # extracted leg. Retain that envelope, and judge only the schematic leg (the
