@@ -37,6 +37,10 @@ stage).
 
 ## Reproducing it
 
+The 2026-08-05 run used `klt functional-verification verification/request-utmi_stub.json --format json`.
+That request has since been retired. For the current toolchain smoke test, see
+[environment setup §7](environment-setup.md#7-verify-the-usb-transmit-path).
+
 The synthesis request is a **committed file**,
 [`flow/request-synth-utmi_stub.json`](../flow/request-synth-utmi_stub.json),
 not a recipe to retype. (It was a hand-typed heredoc in this document until
@@ -44,9 +48,6 @@ issue #11 built `flow/`; a request you have to transcribe by hand is not
 reproducible, and its content hash cannot be cited by an evidence record.)
 
 ```bash
-# functional verification (2/2 pass)
-klt functional-verification verification/request-utmi_stub.json --format json
-
 # synthesis (9 cells), from the committed request
 PDK=sky130A klt synthesize flow/request-synth-utmi_stub.json --format json \
   | python3 -c 'import sys,json;print(json.load(sys.stdin)["instance_count"])'

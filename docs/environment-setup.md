@@ -60,15 +60,15 @@ uv tool install 'klayout-tools[functional-verification]'
 export PATH="$(uv tool dir --bin):$PATH"
 ```
 
-The UTMI stub smoke test in §7 exercises the install under Icarus and
+The USB transmit suite in §7 exercises the install under Icarus and
 reports the resolved `cocotb_version`.
 
-On a shared fleet host, do not change the shared `klt`; run the stub smoke test
-from the repository root in a throwaway environment instead:
+On a shared fleet host, run the suite from the repository root in an
+isolated environment.
 
 ```bash
 uvx --isolated --from 'klayout-tools[functional-verification]' \
-  klt functional-verification verification/request-utmi_stub.json --format json
+  klt functional-verification verification/request-usb-tx.json --format json
 ```
 
 ### 3.1 Related: `signoff` grading needs its own pinned `klt` venv
@@ -137,18 +137,19 @@ export PDK="sky130A"
 klt pdk find --format json         # confirm "variant": "sky130A"
 ```
 
-## 7. Smoke test: `klt functional-verification` against `rtl/utmi_stub.v`
+## 7. Verify the USB transmit path
 
-[`rtl/utmi_stub.v`](../rtl/utmi_stub.v) is a trivial registered pass-through
-(**not** real UTMI protocol logic — see issue #3) sized only to exercise the
-toolchain end-to-end.
+From the repository root, run the cocotb suite for
+[`usb_tx_serializer`](../rtl/usb_tx_serializer.v). It drives the UTMI
+transmit interface and checks the emitted USB line states against the
+full-speed reference model.
 
 ```bash
-klt functional-verification verification/request-utmi_stub.json --format json
+klt functional-verification verification/request-usb-tx.json --format json
 ```
 
-Expected (abbreviated): `"status": "pass"`, `"passed_count": 2`,
-`"failed_count": 0`.
+The report should show `"status": "pass"`, a positive `test_count` equal
+to `passed_count`, and `"failed_count": 0`.
 
 ## 8. Smoke test: `klt synthesize` against `sky130_fd_sc_hd`
 
@@ -171,9 +172,8 @@ logic). See [`docs/baseline.md`](baseline.md) for the full recorded result.
       including its full git SHA.
 - [ ] Confirm `klt pdk find --format json` reports `"variant": "sky130A"`
       and the pinned hash from §1/§5, not silently a different install.
-- [ ] Run `klt functional-verification verification/request-utmi_stub.json
-      --format json` from the repo root and confirm `"status": "pass"`.
-      Record the reported `cocotb_version`.
+- [ ] Run the §7 transmit suite from the repository root, confirm that all
+      tests pass, and record the reported `cocotb_version`.
 - [ ] Run the §8 synthesis smoke test from the repository root and
       confirm `"status": "ok"` with `"instance_count": 9`.
 

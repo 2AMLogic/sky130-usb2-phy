@@ -20,27 +20,8 @@
       "members": [
         {
           "path": "verification/test_usbfs_model.py",
-          "sha256": "sha256:4461e0764823f4d42ef401c532504faa75b1dd66aaa54f02b5f2439cb1aa95cb",
+          "sha256": "sha256:bb748f39babe3b0727e463c3f4205672fe0f98ec0b0fe52979d38d04c88d45bd",
           "role": "testbench"
-        }
-      ]
-    },
-    {
-      "id": "test_utmi_stub",
-      "partition": "digital",
-      "engine": "cocotb + Icarus",
-      "cold_start": "klt functional-verification verification/request-utmi_stub.json --format json",
-      "cold_start_doc": "verification/README.md",
-      "members": [
-        {
-          "path": "verification/test_utmi_stub.py",
-          "sha256": "sha256:6f72a9e698b44396e30954477297047261ebed0324f86e35356204b55a1460eb",
-          "role": "testbench"
-        },
-        {
-          "path": "verification/request-utmi_stub.json",
-          "sha256": "sha256:02ddd124bcc4d01d100a664146efa1ccbfb5602bbef05ecc57c50b5216af1939",
-          "role": "klt functional-verification request"
         }
       ]
     },
@@ -110,7 +91,7 @@
       "members": [
         {
           "path": "verification/test_usb_rx.py",
-          "sha256": "sha256:ffe9f0421653dbd442a17cb90817e52b2422f2b6071e1cf73dd59a8d7c92710b",
+          "sha256": "sha256:09250f8c5d240bcfa58d929b4e98074d9484ce5496336674ae5fdf0361094d26",
           "role": "testbench"
         },
         {
@@ -134,7 +115,7 @@
       "members": [
         {
           "path": "verification/test_usb_rx.py",
-          "sha256": "sha256:ffe9f0421653dbd442a17cb90817e52b2422f2b6071e1cf73dd59a8d7c92710b",
+          "sha256": "sha256:09250f8c5d240bcfa58d929b4e98074d9484ce5496336674ae5fdf0361094d26",
           "role": "testbench"
         },
         {
@@ -272,7 +253,7 @@
       "members": [
         {
           "path": "verification/test_usb_tx.py",
-          "sha256": "sha256:ec65d368b4429875470e57981d8e9ba4c07cbb9071a1e97a4a2a28925baa3af9",
+          "sha256": "sha256:7f6cd76c8550e5ce89f8b5f4b624f3e2964327560e0fe7cd328a8d030642a549",
           "role": "testbench"
         },
         {

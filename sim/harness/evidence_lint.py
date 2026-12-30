@@ -375,11 +375,20 @@ def lint_experiment(exp_dir: Path, read_pins: Callable[[], dict] | None = None,
         if status == "FAIL" and m.get("status") == "FAIL" and not m.get("problems"):
             problems.append(f"{rid}: FAIL record must state its problems")
     for sub in ("netlist-snapshots", "corners"):
-        d = exp_dir / sub
-        for p in sorted(d.iterdir()) if d.is_dir() else []:
-            if p.stem not in rids:
-                problems.append(f"{sub}/{p.name}: no summary record cites it")
+        problems += uncited_entries(exp_dir / sub, rids)
     return problems
+
+
+def uncited_entries(directory: Path, rids: set[str]) -> list[str]:
+    """One problem per entry of the evidence `directory` whose stem is not in `rids`, sorted.
+
+    A missing directory has none. A regular `.md` file under `campaigns/` is a standalone
+    summary, judged by `check_campaign_summaries`, and is skipped here.
+    """
+    campaigns = directory.name == "campaigns"
+    return [f"{directory.name}/{p.name}: no summary record cites it"
+            for p in (sorted(directory.iterdir()) if directory.is_dir() else [])
+            if p.stem not in rids and not (campaigns and p.suffix == ".md" and p.is_file())]
 
 
 def check_campaign_summaries(experiments: list[Path], read_manifest: ManifestReader) -> list[str]:
