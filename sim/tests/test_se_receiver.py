@@ -188,6 +188,74 @@ def test_threshold_decks_cross_reference_the_sibling(lbl):
     assert f"sim/se-receiver-{lbl}-thresholds/" not in deck
 
 
+PEX_BENCHES = ("se-receiver-dp-pex", "se-receiver-dm-pex", "diff-receiver-pex")
+
+
+def copy_generator_tree(dst):
+    """Copy every testbench directory the generator reads or writes."""
+    for pattern in ("se-receiver-*/testbench", "diff-receiver-*/testbench"):
+        for bench in SIM.glob(pattern):
+            shutil.copytree(bench, dst / bench.relative_to(SIM))
+
+
+def test_clean_rewrite_preserves_every_pex_request(tmp_path, monkeypatch):
+    copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", tmp_path)
+    requests = [tmp_path / bench / "testbench" / name
+                for bench in PEX_BENCHES for name in ("tb.json", "tb-full.json")]
+    before = [p.read_bytes() for p in requests]
+    assert gen.main([]) == 0
+    assert [p.read_bytes() for p in requests] == before
+
+
+@pytest.mark.parametrize("filename", ["tb.json", "tb-full.json"])
+@pytest.mark.parametrize("before,after", [
+    ("AT=0.2", "AT=0.19"),
+    ("vd -0.4 0.4 0.001", "vd -0.4 0.4 0.01"),
+    ("0.0005", "0.005"),
+])
+def test_diff_pex_drift_is_reported_and_repaired(tmp_path, monkeypatch, capsys, filename, before, after):
+    copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", tmp_path)
+    rel = f"diff-receiver-pex/testbench/{filename}"
+    request = tmp_path / rel
+    original = request.read_text()
+    stale = original.replace(before, after, 1)
+    assert stale != original
+    request.write_text(stale)
+
+    assert gen.main(["--check"]) == 1
+    assert rel in capsys.readouterr().err
+    assert request.read_text() == stale
+    assert gen.main([]) == 0
+    assert json.loads(request.read_text()) == json.loads(original)
+
+
+def test_diff_pex_requests_follow_the_sensitivity_bench(tmp_path, monkeypatch):
+    copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", tmp_path)
+    source = tmp_path / "diff-receiver-sensitivity/testbench/tb.json"
+    tb = json.loads(source.read_text())
+    tb["analysis"]["args"] = "vd -0.4 0.4 0.002"
+    tb["measure"]["rxd_p200_cm0p80_v"]["spice"] = ".meas dc rxd_p200_cm0p80_v FIND v(rxd08) AT=0.19"
+    tb["checks"]["isup_ua_cm2p50"]["max"] = 400.0
+    source.write_text(json.dumps(tb))
+    requests = [tmp_path / f"diff-receiver-pex/testbench/{name}" for name in ("tb.json", "tb-full.json")]
+    old = [json.loads(p.read_text()) for p in requests]
+
+    assert gen.main([]) == 0
+    for path, was in zip(requests, old):
+        now = json.loads(path.read_text())
+        cards = {card["name"]: card for card in now["measurements"]}
+        assert now["analysis"] == tb["analysis"]
+        assert list(cards) == list(tb["measure"])
+        assert cards["rxd_p200_cm0p80_v"]["spice"].endswith("AT=0.19")
+        assert cards["isup_ua_cm2p50"]["limits"] == {"min": 1e-06, "max": 0.0004}
+        for key in ("analysis", "measurements"):
+            del now[key], was[key]
+        assert now == was
+
+
 def test_se_receiver_testbench_inputs_are_fresh():
     import subprocess
     import sys
@@ -202,8 +270,7 @@ def test_se_receiver_testbench_inputs_are_fresh():
     (b"vin 0 3.0 0.001", b"vin 0 3.0 0.01"),
 ])
 def test_pex_drift_is_reported_and_repaired(tmp_path, monkeypatch, capsys, lbl, filename, before, after):
-    for bench in SIM.glob("se-receiver-*/testbench"):
-        shutil.copytree(bench, tmp_path / bench.relative_to(SIM))
+    copy_generator_tree(tmp_path)
     monkeypatch.setattr(gen, "SIM", tmp_path)
     rel = f"se-receiver-{lbl}-pex/testbench/{filename}"
     request = tmp_path / rel

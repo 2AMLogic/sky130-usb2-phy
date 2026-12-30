@@ -83,7 +83,7 @@ sim/
   corners-resistor-sets.json   the supplemental 225-point resistor-set matrix (id pvt225-mos-rc)
   run_corners.py               runner (stdlib only): --list, --check-env, <experiment>
   check_records.py             toolchain-free record lint (also run by `npm run lint`)
-  make_se_receiver_tb.py       shared source rendering the se-receiver dp/dm testbench inputs (--check)
+  make_se_receiver_tb.py       shared source rendering the se-receiver dp/dm testbench inputs and the receiver PEX requests (--check)
   make_receiver_skew_tb.py     shared source rendering the receiver-edge-skew deck and tb.json (--check)
   make_dplus_pullup_load_tb.py shared source rendering the three dplus-pullup-load-* decks and tb.json (--check)
   make_pex_dut_shims.py        refresh the five schematic-leg PEX DUTs from design/netlist (--check)
@@ -612,6 +612,11 @@ The generator also refreshes the sweep and seven probes in each short and full
 single-ended PEX request from the threshold definitions. After editing those
 definitions, run `python3 sim/make_se_receiver_tb.py` from the repository root.
 `--check` (run by `sim/tests`) reports stale generated inputs.
+
+The same command refreshes the sweep and all 18 measurements in both differential
+receiver PEX requests from `diff-receiver-sensitivity/testbench/tb.json`. After
+editing that bench, rerun it; a changed request also needs its item 9 pin
+refreshed (`signoff/README.md`).
 
 ## diff-receiver-mismatch, se-receiver-mismatch (Monte Carlo, T1 item 6)
 
