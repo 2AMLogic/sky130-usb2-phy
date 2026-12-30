@@ -412,18 +412,18 @@ def check_campaign_summaries(experiments: list[Path], read_manifest: ManifestRea
     return problems
 
 
-def lint_all(sim_dir: Path = mx.SIM_DIR, read_pins: Callable[[], dict] | None = None) -> list[str]:
+def lint_all(sim_dir: Path = mx.SIM_DIR) -> list[str]:
     """Problems with every experiment under `sim_dir`: the corner records, then the stored
     campaign summaries (every experiment's, once), then the Monte Carlo records.
 
-    One `read_pins` (`mx.pin_reader`) serves the whole invocation -- both record families -- and
-    is read lazily, so a tree with no committed record never opens sim/pdk-pins.json. Without one
-    this invocation makes its own; the next invocation reads the file anew. One `manifest_reader`
+    One pin reader (`mx.pin_reader`) serves the whole invocation -- both record families -- and
+    is read lazily, so a tree with no committed record never opens sim/pdk-pins.json; the next
+    invocation reads the file anew. One `manifest_reader`
     likewise serves every citation of all three passes. `sim_dir` is listed once, and all three
     passes select their experiments from that one sorted listing.
     """
     problems: list[str] = []
-    read_pins = read_pins if read_pins is not None else mx.pin_reader()
+    read_pins = mx.pin_reader()
     read_manifest = manifest_reader()
     for matrix_id, cfg in mx.APPROVED_MATRICES.items():
         path = sim_dir / cfg["file"]

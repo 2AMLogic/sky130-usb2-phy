@@ -259,7 +259,7 @@ def pin_reader(path: Path = PDK_PINS_JSON) -> Callable[[], dict]:
     return read
 
 
-def pin_problem(pdk: dict, record_id: str, read_pins: Callable[[], dict] | None = None) -> str | None:
+def pin_problem(pdk: dict, record_id: str, read_pins: Callable[[], dict]) -> str | None:
     """Why a record's PDK identity is not acceptable, or None.
 
     Records are append-only evidence, so each is judged against the pin it ran under: it must
@@ -267,10 +267,9 @@ def pin_problem(pdk: dict, record_id: str, read_pins: Callable[[], dict] | None 
     for records whose id date is within its `records_through`, so a new record cannot carry it.
 
     `read_pins` supplies the parsed pin document (`pin_reader`): a lint judging many records
-    passes one reader, so they all share a single read of the file. Without one the file is read
-    here, on every call.
+    passes one reader, so they all share a single read of the file.
     """
-    pins = read_pins() if read_pins is not None else json.loads(PDK_PINS_JSON.read_text())
+    pins = read_pins()
     ident = (pdk.get("open_pdks_commit"), pdk.get("lib_sha256"))
     if ident == (pins["current"]["open_pdks_commit"], pins["current"]["lib_sha256"]):
         return None
