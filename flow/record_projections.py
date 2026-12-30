@@ -43,6 +43,15 @@ from typing import NamedTuple
 LAYOUT_OF_RECORD_CORNER = "ss_n40C_1v60"
 LAYOUT_OF_RECORD_DECISION = "spec/decision-records/0017-utmi-top-layout-of-record.md"
 
+# Analog layout report basenames in the order the writer freezes them.
+ANALOG_REPORT_FILENAMES = {
+    "drc_curated": "drc-report.json",
+    "drc_native": "drc-native-report.json",
+    "lvs": "lvs-report.json",
+    "lvs_curated": "lvs-curated-report.json",
+    "erc": "erc-supply-report.json",
+}
+
 SKY130_ERC_DECK = {
     "name": "sky130",
     "content_hash": "sha256:325e3e3961a67f0ea98be5aa5157fff686d63cad5943c2c18bcc8ac5d0f2f1fc",
