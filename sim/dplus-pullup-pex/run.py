@@ -51,14 +51,14 @@ def _grade_corner(cid: str, vpu: float, raw: dict, bench_tb: dict) -> dict:
     trim_cfg = bench_tb["trim"]
     codes = int(trim_cfg["codes"])
     load_kohm = float(trim_cfg["load_ohm"]) / 1000
-    prefix = trim_cfg["measure_prefix"]
+    names = trim.voltage_names(trim_cfg["measure_prefix"], codes)
     rows = []
     for name in ("voff_d1_v", "voff_d0_v"):
         rule = bench_tb["checks"][name]
         limit = rule["max"]
         rows.append(check_row(cid, vpu, meas, name, rule, f"{name} <= {limit:g} V",
                               raw.get(name), f"<= {limit:g} V"))
-    v_dp = [meas.get(f"{prefix}{k:02d}_v") for k in range(codes)]
+    v_dp = [meas.get(name) for name in names]
     derived, problems = trim.analyse(v_dp, vpu, trim_cfg)
     in_window = int(derived.get("n_in_window", 0))
     best = None

@@ -41,10 +41,12 @@ its own `TOP` and `build()`, except the two se_receiver leaves (below).
 
 The DRC / LVS / ERC runner and the record writer live once in
 `run_checks_common.py` (same #238 ruling: shared *code*, per-leaf *outputs*). Each
-`<block>/run_checks.py` passes its resolved directory to `LeafConfig`, which
-uses the directory basename as the block name. The entry point also supplies
-the issue, supply-net pair, record prose, extra provenance inputs and, for
-`differential_driver`, the `derive_lvs_reference` hook. The command
+`<block>/run_checks.py` supplies its resolved directory and CLI description.
+`LeafConfig` uses the directory basename as the block name. For the D+ and D−
+single-ended receivers, `se_receiver_config` in the shared runner supplies the
+issue, supply-net pair, record prose and extra provenance inputs. The other
+leaves specify their own settings, including the `derive_lvs_reference` hook
+for `differential_driver`. The command
 `python3 layout/analog/<block>/run_checks.py [--record]` is unchanged, and the
 runner's path is deliberately not in a record's `provenance.inputs`. A change to the
 runner must leave every leaf's reports byte-identical for unchanged inputs.
@@ -303,7 +305,7 @@ subcircuit power pins).
 |---|---|---|---|---|---|---|---|---|
 | `differential_driver` | `20261225-211015-89ff26d-differential_driver` | `sha256:14f907e4759507df7f92285e3aa54e95b07c338e4be354ccda39deebf46d6a16` | `sha256:5e217674214bde1ead49261f28ef961a995fbd2e46fb4c6e0081b7436efad6b0` | 0 shapes (0.0 µm²) | 1 shape, 1 merged (3952.2496 µm²) | `vsubs` (`psub_vss`), well `412930,47580,691650,61760` (`nwell_vdd`) | checked, clean (0 findings, `VDD=1`, `VSS=1`) | `VDD->VDD`, `VSS->VSS` (`match` 80/80) / `unchecked` |
 | `differential_receiver` | `20261225-211046-89ff26d-differential_receiver` | `sha256:d5ff844d9d1957bfb9dadab95fe505174af1122c22966d36aa407a86a53cfbc8` | `sha256:81cbfacc24e325ef0d9270bd54d9da3199e31e229cc5677c4d1cd61ea71f2de4` | 0 shapes (0.0 µm²) | 1 shape, 1 merged (255.8072 µm²) | `vsubs` (`psub_vss`), well `14120,20980,32160,35160` (`nwell_vdd`) | checked, clean (0 findings, `VDD=1`, `VSS=1`) | `VDD->VDD`, `VSS->VSS` (`match` 11/11) / `unchecked` |
-| `dplus_pullup` | `20261225-211120-89ff26d-dplus_pullup` | `sha256:389fb5d9de15c0230c48b2c08c1cf29e5649d583a4df389e431c8a050af0b441` | `sha256:558073e27acd19b93a910837846db7eb71d3d3b0ca5287ba776bbdc18dd5926e` | 0 shapes (0.0 µm²) | 2 shapes, 1 merged (5939.911 µm²) | `vsubs` (`psub_vss`), well `-200,8310,400080,32060` (`nwell_vpu`) | checked, clean (0 findings, `VPU=1`, `VSS=1`) | `VPU->VPU`, `VSS->VSS` (`match` 20/20) / `unchecked` |
+| `dplus_pullup` | `20261230-161205-59844dd-dplus_pullup` | `sha256:389fb5d9de15c0230c48b2c08c1cf29e5649d583a4df389e431c8a050af0b441` | `sha256:558073e27acd19b93a910837846db7eb71d3d3b0ca5287ba776bbdc18dd5926e` | 0 shapes (0.0 µm²) | 2 shapes, 1 merged (5939.911 µm²) | `vsubs` (`psub_vss`), well `-200,8310,400080,32060` (`nwell_vpu`) | checked, clean (0 findings, `VPU=1`, `VSS=1`) | `VPU->VPU`, `VSS->VSS` (`match` 20/20) / `unchecked` |
 | `se_receiver_dm` | `20261225-211154-89ff26d-se_receiver_dm` | `sha256:67abfd416f3a19df3d671f0a3811c876df8a8a999e822931c3df92460cfc8056` | `sha256:423ff5af15cc5d8084dded9e776e089f2c47c0e99cd0f0428e4682fe0ede2481` | 0 shapes (0.0 µm²) | 1 shape, 1 merged (255.8072 µm²) | `vsubs` (`psub_vss`), well `14120,20980,32160,35160` (`nwell_vdd`) | checked, clean (0 findings, `VDD=1`, `VSS=1`) | `VDD->VDD`, `VSS->VSS` (`match` 13/13) / `unchecked` |
 | `se_receiver_dp` | `20261225-211228-89ff26d-se_receiver_dp` | `sha256:cd3a3f7a6b7ff8cc582a535d65c261d18fc805cfe5535b9eb785488358f98df2` | `sha256:2a8fdc22ae23b1d98087e1ff9124fd24459447332f23209348143f9deb7d6e9c` | 0 shapes (0.0 µm²) | 1 shape, 1 merged (255.8072 µm²) | `vsubs` (`psub_vss`), well `14120,20980,32160,35160` (`nwell_vdd`) | checked, clean (0 findings, `VDD=1`, `VSS=1`) | `VDD->VDD`, `VSS->VSS` (`match` 13/13) / `unchecked` |
 

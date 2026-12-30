@@ -102,7 +102,7 @@ def graded(tree, monkeypatch, spec, corners, rid):
             report = f"{stem}.report.json"
             (work / report).write_text("{}")
             campaigns.append({"receiver": "r", "corner": c, "kind": kind, "stem": stem, "job_ids": ["j"],
-                              "report": report, "exec_pdk": {}, "inputs": inputs})
+                              "report": report, "report_bytes": b"{}", "exec_pdk": {}, "inputs": inputs})
     yld = {"status": "pass", "measurements": [ymeas("vth"), ymeas("lvl", negative_control=None)]}
 
     def fake_run(cmd, cwd, env=None):
@@ -783,10 +783,11 @@ def batch_set_dir(name, exp, reports, *, request_newline=None):
     rcv, corner = spec["receivers"][0], spec["corners"][0]
     d.mkdir(parents=True)
     requests = []
+    nominals: dict[tuple[str, ...], str] = {}
     for kind in KINDS:
         stem = STEM[kind]
         request = mm.build_request(spec, rcv, corner, kind == "control", f"{stem}.spice")
-        (d / f"{stem}.spice").write_bytes(mm.build_body(exp, rcv, kind == "control"))
+        (d / f"{stem}.spice").write_bytes(mm.build_body(exp, rcv, kind == "control", nominals))
         (d / f"{stem}.request.json").write_text(json.dumps(request, indent=2) + "\n", newline=request_newline)
         out = d / "out" / f"{stem}.request"
         out.mkdir(parents=True)
@@ -822,10 +823,11 @@ def track_output_copies(monkeypatch, work):
     return copied, deleted
 
 
-def klt_stubbed(monkeypatch, envelope, consumed):
+def klt_stubbed(monkeypatch, envelope, consumed, replaced=None):
     """Every klt verb stands in and the record id is fixed: `sim --batch-set` prints `envelope`
     for the reports already on disk (None: a collection resubmits nothing), `yield-samples` hands
-    back the staged report bytes it was given in `consumed` by staged name, `yield` passes."""
+    back the staged report bytes it was given in `consumed` by staged name, `yield` passes.
+    `replaced` names a staged report another writer overwrites right after `yield-samples` read it."""
     monkeypatch.setattr(runner, "allocate_record_id", lambda records_dir, now: RUN_ID)
     monkeypatch.setattr(runner, "tool_version", lambda cmd: "klt test")
     yld = {"status": "pass", "measurements": [ymeas("vth"), ymeas("lvl", negative_control=None)]}
@@ -837,6 +839,8 @@ def klt_stubbed(monkeypatch, envelope, consumed):
         elif cmd[1] == "yield-samples":
             consumed[cmd[2]] = (cwd / cmd[2]).read_bytes()
             consumed[cmd[4]] = (cwd / cmd[4]).read_bytes()
+            if replaced:
+                (cwd / replaced).write_bytes(unpinned(replaced))
             out = "{}"
         else:
             out = json.dumps(yld)
@@ -945,7 +949,7 @@ def test_grading_and_upload_use_the_supplied_report_names(tree, monkeypatch):
         name = f"{kind}.json"
         staged[name] = campaign_report(f"job-{kind}")
         (work / name).write_bytes(staged[name])
-        campaign["report"] = name
+        campaign["report"], campaign["report_bytes"] = name, staged[name]
     consumed = {}
     klt_stubbed(monkeypatch, None, consumed)
 
@@ -980,14 +984,17 @@ def test_a_submitted_report_is_read_once_and_its_checked_bytes_are_graded_and_st
     bytes -- for `klt yield-samples` and handed to the evidence writer. Read three times, a
     report swapped after the first open was staged, graded and provenance-checked as the swapped
     one while its completeness was judged on the first; opened again, it is what these asserts
-    see in place of the report that was checked."""
+    see in place of the report that was checked. The staged work file is replaced after grading:
+    the archived report and its digest are still the graded bytes (#1440)."""
     reports = {k: campaign_report(f"klt-sim-{k}") for k in KINDS}
     work, envelope = batch_set_dir(RUN_ID, tree, reports)
     consumed = {}
-    klt_stubbed(monkeypatch, envelope, consumed)
+    name = f"{STEM[kind]}.report.json"
+    klt_stubbed(monkeypatch, envelope, consumed, replaced=name)
     opened = track_opens(monkeypatch, {selected(work)[kind]}, unpinned(kind))
     status = mm.run("x-mismatch", "klt", None, None, 4, True)
     assert opened == [selected(work)[kind]]
+    assert (work / name).read_bytes() == unpinned(name)
     assert_graded_and_stored(consumed, reports)
     assert status == 0
 
@@ -1003,14 +1010,16 @@ def test_a_collected_report_is_read_once_and_the_last_complete_candidate_is_the_
     attempt's saved request and deck is read once, and compared with the bytes this run generated:
     the files it wrote are opened only to write them and, afterwards, by the evidence writer
     (#1306). The winning source report is replaced just before it is staged: the bytes that ranked it
-    are still the ones graded and stored (#1331)."""
+    are still the ones graded and stored (#1331), also when the staged work file is replaced after
+    grading (#1440)."""
     earlier = {k: campaign_report(f"klt-sim-earlier-{k}") for k in KINDS}
     later = {"nominal": campaign_report("klt-sim-later-nominal"),
              "control": campaign_report("klt-sim-later-control", last="error")}
     first, _ = batch_set_dir("earlier", tree, earlier)
     second, _ = batch_set_dir("later", tree, later)
     consumed = {}
-    klt_stubbed(monkeypatch, None, consumed)
+    name = f"{STEM[kind]}.report.json"
+    klt_stubbed(monkeypatch, None, consumed, replaced=name)
     work = work_dir(RUN_ID)
     opened = track_opens(monkeypatch, {selected(work)[kind]}, unpinned(kind), reads_only=True)
     copied, deleted = track_output_copies(monkeypatch, work)
@@ -1040,6 +1049,7 @@ def test_a_collected_report_is_read_once_and_the_last_complete_candidate_is_the_
         "nominal": "later nominal\n", "control": "earlier control\n"}
     assert opened == [selected(work)[kind]]
     assert_graded_and_stored(consumed, {"nominal": later["nominal"], "control": earlier["control"]})
+    assert (work / name).read_bytes() == unpinned(name)
     assert status == 0
     collected = json.loads((work / "klt-batch-set.json").read_text())["requests"]
     assert {Path(r["request"]).name: r["from"] for r in collected} == {

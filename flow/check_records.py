@@ -75,8 +75,11 @@ FLOW_DIR = REPO_ROOT / "flow"
 
 sys.path.insert(0, str(FLOW_DIR))
 from record_projections import (  # noqa: E402  (path set above on purpose)
+    ANALOG_REPORT_FILENAMES,
     LAYOUT_OF_RECORD_CORNER,
     LAYOUT_OF_RECORD_DECISION,
+    POSTLAYOUT_REPORT_FILENAMES,
+    POSTLAYOUT_REQUEST_FILENAMES,
     SKY130_ERC_DECK,
     STA_SLACK_FIELDS,
     STA_TIMING_FIELDS,
@@ -103,7 +106,12 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
 sys.path.append(str(REPO_ROOT / "sim"))
 
 from harness import append_only as ao  # noqa: E402
-from harness import integrity  # noqa: E402
+
+# `sha256:<hex>`, under the names the drivers import: `sha256_file` streams a
+# file, `sha256_bytes` cites bytes a driver already read, as it used them. The
+# lint itself digests through `FileReads`, so a file is read once per invocation.
+from harness.integrity import prefixed_sha256_bytes as sha256_bytes  # noqa: E402
+from harness.integrity import prefixed_sha256_file as sha256_file  # noqa: E402
 
 RECORD_SCHEMA = "usb2phy.flow.record/1"
 
@@ -388,18 +396,6 @@ PHYSICAL_REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = tuple(
 # annotation, its test selection and its per-domain coverage are re-derived
 # from the envelopes, never trusted from the record.
 # --------------------------------------------------------------------------
-POSTLAYOUT_ENVELOPES = (
-    "extract-parasitics-report.json",
-    "sta-sdf-report.json",
-    "functional-verification-full-suite-report.json",
-    "functional-verification-report.json",
-)
-POSTLAYOUT_REQUESTS = (
-    "invocation-extract-parasitics.json",
-    "request-sta-sdf.json",
-    "request-postlayout-fv-full-suite.json",
-    "request-postlayout-fv.json",
-)
 POSTLAYOUT_LAYOUT_OUTPUTS = (
     "layout/usb_utmi_top.spef",
     "layout/usb_utmi_top.sdf",
@@ -670,31 +666,14 @@ class Findings:
     def __bool__(self) -> bool:
         return bool(self.items)
 
-    def report(self, stream=sys.stdout) -> None:
-        if not self.items:
+    @staticmethod
+    def report(entries: list[tuple[str, str]]) -> None:
+        """Print `items` or `warnings` as aligned `[check]  message` lines."""
+        if not entries:
             return
-        width = max(len(check) for check, _ in self.items)
-        for check, message in self.items:
-            print(f"  [{check.ljust(width)}]  {message}", file=stream)
-
-    def report_warnings(self, stream=sys.stdout) -> None:
-        if not self.warnings:
-            return
-        width = max(len(check) for check, _ in self.warnings)
-        for check, message in self.warnings:
-            print(f"  [{check.ljust(width)}]  {message}", file=stream)
-
-
-def sha256_file(path: Path) -> str:
-    """`sha256:<hex>` of a file, streamed: the drivers' hasher. The lint itself
-    digests through `FileReads`, so a file is read once per invocation."""
-    return "sha256:" + integrity.sha256_file(path)
-
-
-def sha256_bytes(data: bytes) -> str:
-    """`sha256:<hex>` of bytes already in hand -- a template a driver read once
-    and cites as it used it, in `sha256_file`'s form."""
-    return "sha256:" + integrity.sha256_bytes(data)
+        width = max(len(check) for check, _ in entries)
+        for check, message in entries:
+            print(f"  [{check.ljust(width)}]  {message}")
 
 
 def check_provenance_paths(meta: dict, path: Path, findings: Findings) -> None:
@@ -2194,15 +2173,12 @@ def find_chain_anomalies(
 # --------------------------------------------------------------------------
 ANALOG_SUBSTRATE_ISOLATION_CUTOFF = "20261124-015258-bc17801-se_receiver_dp"
 ANALOG_ISOLATION_LAYER_IDS = {"dnwell": "64/18", "nwell": "64/20"}
-ANALOG_REPORT_NAMES = (
-    "drc-report.json",
-    "drc-native-report.json",
-    "lvs-report.json",
-    "erc-supply-report.json",
+ANALOG_REPORT_NAMES = tuple(
+    ANALOG_REPORT_FILENAMES[stage] for stage in ("drc_curated", "drc_native", "lvs", "erc")
 )
 # The reports the post-cutoff comparisons read, each parsed from the bytes
 # its provenance digest came from (issue #699).
-ANALOG_REPORTS = ("erc-supply-report.json", "lvs-curated-report.json")
+ANALOG_REPORTS = (ANALOG_REPORT_FILENAMES["erc"], ANALOG_REPORT_FILENAMES["lvs_curated"])
 VALID_ANALOG_POWER_STATUSES = {"match", "mismatch", "unchecked"}
 
 
@@ -2298,9 +2274,10 @@ def _check_analog_erc_substrate_isolation(
                     f"a nonnegative number (got {area!r})",
                 )
 
-    report = load_report(cited_rows, "erc-supply-report.json", reads)
+    report_name = ANALOG_REPORT_FILENAMES["erc"]
+    report = load_report(cited_rows, report_name, reads)
     if report is None:
-        findings.add(tag, f"{name}: erc-supply-report.json is not a readable cited artifact")
+        findings.add(tag, f"{name}: {report_name} is not a readable cited artifact")
         return
     expected = analog_erc_fields(report)
     rep_short_checked = expected["supply_short_checked"]
@@ -2308,20 +2285,20 @@ def _check_analog_erc_substrate_isolation(
     if "erc.supply_short.substrate" not in rep_short_checked or rep_short_inapp:
         findings.add(
             tag,
-            f"{name}: frozen erc-supply-report.json did not decide substrate isolation "
+            f"{name}: frozen {report_name} did not decide substrate isolation "
             f"(checked={rep_short_checked!r}, inapplicable={rep_short_inapp!r})",
         )
     if report.get("erc_status") != "clean" or report.get("erc_finding_count") != 0 or report.get("erc_findings"):
         findings.add(
             tag,
-            f"{name}: frozen erc-supply-report.json is not clean "
+            f"{name}: frozen {report_name} is not clean "
             f"(erc_status={report.get('erc_status')!r}, findings={report.get('erc_finding_count')!r})",
         )
     for key, value in expected.items():
         if erc.get(key) != value:
             findings.add(
                 tag,
-                f"{name}: stages.erc.{key} is {erc.get(key)!r} but erc-supply-report.json says {value!r}",
+                f"{name}: stages.erc.{key} is {erc.get(key)!r} but {report_name} says {value!r}",
             )
 
 
@@ -2357,9 +2334,10 @@ def _check_analog_curated_lvs_supply(
     erc = stages.get("erc") if isinstance(stages.get("erc"), dict) else {}
     supply_nets = set((erc.get("supply_islands") or {}).keys())
     power = _check_analog_lvs_power_connectivity(lvs_cur, "lvs_curated", name, findings)
-    report = load_report(cited_rows, "lvs-curated-report.json", reads)
+    report_name = ANALOG_REPORT_FILENAMES["lvs_curated"]
+    report = load_report(cited_rows, report_name, reads)
     if report is None:
-        findings.add(tag, f"{name}: lvs-curated-report.json is not a readable cited artifact")
+        findings.add(tag, f"{name}: {report_name} is not a readable cited artifact")
         return
     rep_power = report.get("power_connectivity") or {}
     expected_power = {"status": rep_power.get("status"), "reason": rep_power.get("reason")}
@@ -2367,7 +2345,7 @@ def _check_analog_curated_lvs_supply(
         findings.add(
             tag,
             f"{name}: stages.lvs_curated.power_connectivity is {power!r} but "
-            f"lvs-curated-report.json says {expected_power!r}",
+            f"{report_name} says {expected_power!r}",
         )
     expected_corr = supply_net_correspondence(report, supply_nets)
     if lvs_cur.get("supply_net_correspondence") != expected_corr or len(expected_corr) < len(supply_nets):
@@ -2572,7 +2550,7 @@ def check_analog_layout(
         names = {Path(str(a.get("path", ""))).name for a in artifacts if isinstance(a, dict)}
         required = set(ANALOG_REPORT_NAMES)
         if f"layout/analog/{meta.get('block')}/request-lvs-curated.json" in hashed:
-            required.add("lvs-curated-report.json")
+            required.add(ANALOG_REPORT_FILENAMES["lvs_curated"])
         missing = sorted(required - names)
         if missing:
             findings.add(tag, f"{name}: provenance.artifacts omits report(s) {missing}")
@@ -3204,7 +3182,10 @@ def check_postlayout(
         else {}
     )
     artifact_names = {Path(rel).name for rel in artifact_hashes}
-    missing = sorted(set(POSTLAYOUT_ENVELOPES + POSTLAYOUT_REQUESTS) - artifact_names)
+    missing = sorted(
+        {*POSTLAYOUT_REPORT_FILENAMES.values(), *POSTLAYOUT_REQUEST_FILENAMES.values()}
+        - artifact_names
+    )
     if missing:
         findings.add(tag, f"{name}: provenance.artifacts omits {missing}")
     absent = sorted(set(POSTLAYOUT_LAYOUT_OUTPUTS) - set(artifact_hashes))
@@ -3220,7 +3201,7 @@ def check_postlayout(
     if isinstance(artifacts, list):
         # The envelopes are cited once, here: the same paths the hash pass
         # digests are the ones the comparisons parse.
-        cited_rows = cited_artifacts(meta, POSTLAYOUT_ENVELOPES)
+        cited_rows = cited_artifacts(meta, tuple(POSTLAYOUT_REPORT_FILENAMES.values()))
         replaced = check_hashed_entries(
             artifacts, name, "artifacts", tag, findings,
             reads=reads,
@@ -3228,9 +3209,10 @@ def check_postlayout(
         )
 
     extract = stages.get("parasitics_extract") or {}
-    extract_env = load_report(cited_rows, POSTLAYOUT_ENVELOPES[0], reads)
+    extract_report = POSTLAYOUT_REPORT_FILENAMES["parasitics_extract"]
+    extract_env = load_report(cited_rows, extract_report, reads)
     if extract_env is None:
-        findings.add(tag, f"{name}: {POSTLAYOUT_ENVELOPES[0]} is missing or unreadable")
+        findings.add(tag, f"{name}: {extract_report} is missing or unreadable")
     else:
         parasitics = extract_env.get("parasitics") or {}
         for key in ("status", "net_count", "pin_count"):
@@ -3251,9 +3233,10 @@ def check_postlayout(
             findings.add(tag, f"{name}: stages.parasitics_extract.spef must name {spef_rel} at its provenance.artifacts hash")
 
     sta = stages.get("sta_sdf") or {}
-    sta_env = load_report(cited_rows, POSTLAYOUT_ENVELOPES[1], reads)
+    sta_report = POSTLAYOUT_REPORT_FILENAMES["sta_sdf"]
+    sta_env = load_report(cited_rows, sta_report, reads)
     if sta_env is None:
-        findings.add(tag, f"{name}: {POSTLAYOUT_ENVELOPES[1]} is missing or unreadable")
+        findings.add(tag, f"{name}: {sta_report} is missing or unreadable")
     else:
         for key in (
             "status",
@@ -3292,12 +3275,9 @@ def check_postlayout(
         design_pin = None
 
     blocks = {}
-    for key, envelope_name in (
-        ("functional_verification", POSTLAYOUT_ENVELOPES[3]),
-        ("functional_verification_full_suite", POSTLAYOUT_ENVELOPES[2]),
-    ):
+    for key in ("functional_verification", "functional_verification_full_suite"):
         block = stages.get(key) or {}
-        blocks[key] = (block, load_report(cited_rows, envelope_name, reads))
+        blocks[key] = (block, load_report(cited_rows, POSTLAYOUT_REPORT_FILENAMES[key], reads))
     for key, (block, envelope) in blocks.items():
         label = f"stages.{key}"
         if envelope is None:
@@ -3862,7 +3842,6 @@ def lint_experiment(
     if not record_paths:
         findings.add("records", f"{records_dir} contains no records")
 
-    texts = {path.name: reads.text(path) for path in record_paths}
     digests = {path.name: reads.digest(path) for path in record_paths}
 
     check_append_only_manifest(records_dir, digests, findings, reads=reads)
@@ -3870,7 +3849,7 @@ def lint_experiment(
 
     parsed: list[tuple[Path, dict]] = []
     for path in record_paths:
-        meta = extract_record_meta(texts[path.name], path, findings)
+        meta = extract_record_meta(reads.text(path), path, findings)
         if meta is None:
             continue
         check_meta_shapes(meta, path, findings)
@@ -3999,18 +3978,18 @@ def main(argv: list[str] | None = None, findings: Findings | None = None) -> int
         if scanned is None:
             print()
             print("FAIL")
-            findings.report()
+            findings.report(findings.items)
             return 1
         total_records += scanned
 
     print()
     if findings.warnings:
         print(f"WARN -- {len(findings.warnings)} warning(s) (advisory, not failures):")
-        findings.report_warnings()
+        findings.report(findings.warnings)
         print()
     if findings:
         print(f"FAIL -- {len(findings.items)} finding(s):")
-        findings.report()
+        findings.report(findings.items)
         return 1
     print(f"OK -- {total_records} record(s) clean across {len(experiments)} experiment(s)")
     return 0

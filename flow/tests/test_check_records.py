@@ -4642,10 +4642,6 @@ def records_citing_in(records_dir: Path, rel: str, standing: bool) -> list[Path]
     ]
 
 
-def committed_source_digest() -> str:
-    return sha256_bytes((check_records.REPO_ROOT / HASHED_SOURCE).read_bytes())
-
-
 def test_each_rtl_source_is_read_once_per_lint(monkeypatch: pytest.MonkeyPatch):
     """Rule 4 reads each `rtl/usb_*.v` source once, however many records cite it.
 
@@ -4764,7 +4760,7 @@ def test_a_shared_source_digest_is_not_a_shared_verdict(postlayout_sandbox: Path
     records = postlayout_sandbox / "utmi-top" / "records"
     citing = records_citing_in(records, HASHED_SOURCE, standing=True)
     assert len(citing) > 1, "fixture: several standing records must cite the source"
-    now = committed_source_digest()
+    now = sha256_bytes((check_records.REPO_ROOT / HASHED_SOURCE).read_bytes())
     flagged: set[str] = set()
 
     for record in citing:
@@ -7852,7 +7848,7 @@ def test_postlayout_cited_suite_comparison_findings(postlayout_sandbox: Path, mo
 
     def with_a_repeated_cited_test(cited, name, reads):
         envelope = load_report(cited, name, reads)
-        if name == check_records.POSTLAYOUT_ENVELOPES[3]:
+        if name == check_records.POSTLAYOUT_REPORT_FILENAMES["functional_verification"]:
             envelope = {**envelope, "tests": [*envelope["tests"], envelope["tests"][0]]}
         return envelope
 

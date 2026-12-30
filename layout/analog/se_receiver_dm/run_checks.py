@@ -17,20 +17,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-from run_checks_common import LeafConfig, main  # noqa: E402
+from run_checks_common import main, se_receiver_config  # noqa: E402
 
-CONFIG = LeafConfig(
-    here=HERE,
-    issue=221,
-    supply_nets=("VDD", "VSS"),
-    claim_subject="this leaf's",
-    bulk_note_tail=(
-        " -- the runset's MOS4 and resistor-with-bulk "
-        "device classes carry B / W -- so the matched devices include their bulk nets."
-    ),
-    doc=__doc__,
-    inputs_after_common=["layout/analog/gen_se_receiver.py"],
-)
+CONFIG = se_receiver_config(HERE, __doc__)
 
 
 if __name__ == "__main__":

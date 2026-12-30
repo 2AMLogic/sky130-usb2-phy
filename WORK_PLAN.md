@@ -6,7 +6,7 @@ machine-generated and is overwritten wholesale on each update; nothing
 outside the markers is touched by automation.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-30T14:42:00Z (snapshot; compare against live labels)_
+_Generated: 2026-12-30T16:45:18Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -32,7 +32,9 @@ Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human 
 
 Human-approved issues (`loom:issue`) ready for implementation — excluding held (`loom:blocked`/`loom:operator`/`loom:frozen`), `loom:building`, and issues with an open linked PR (native admission `OPEN_PR`; listed under Issues with Open PRs).
 
-_None._
+- **#1491**: Use the written bytes to cite UTMI synthesis artifacts
+- **#1493**: Share the D+ and D− physical-check settings
+- **#1496**: Use the validated PVT point count in the matrix loader and listing
 
 ## Issues with Open PRs (Not Dispatchable)
 
@@ -48,33 +50,37 @@ Issues currently being built (`loom:building`).
 - **#1080**: usb_rx_framer misses an 82 ns EOP sampled as 10 cycles when rxd changes at the sixth SE0 sample
 - **#1086**: usb_rx_cdc: RxActive can fall before the last received byte is taken
 - **#1197**: Remove six unused imports from the differential_driver layout generator
-- **#1317**: Use the D+ pull-up trim settings in the PEX report
 - **#1379**: Reuse bits_of_int for CRC5 and CRC16 wire encoding
 - **#1381**: Derive the USB packet parser’s EOP length from EOP_STATES
-- **#1383**: Exercise repeated-corner verdict reduction directly in grade_corners
-- **#1390**: Archive the inputs already written for Monte Carlo yield grading
-- **#1392**: Build receiver edge-skew test measurements once per report
-- **#1394**: Keep one map of valid R_eff values in the trim evaluator
-- **#1404**: Share one build-and-parse helper across the seven USB stimulus scenarios
-- **#1411**: Verify shared PEX grading through the existing runtime probe
+- **#1450**: Pass the received bits directly to USB packet CRC residue checks
+- **#1458**: Derive the PEX equivalence result from its diagnostic rows
+- **#1460**: Derive the analog native report citation pin once
+- **#1462**: Remove the unused root argument from _item7_envelope_rel in signoff tests
+- **#1464**: Derive receiver edge-skew limit names from the testbench generator
+- **#1465**: Share prefixed SHA-256 helpers between flow records and signoff
+- **#1466**: Print flow lint findings and warnings through one formatter
+- **#1482**: Keep the PVT ngspice log collection inside the recording path
+- **#1492**: Skip synthetic PEX envelopes in tests that reject before submission
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-- **#1351**: Report the configured D+ pull-up trim count and load in PEX grading
-- **#1396**: test: exercise repeated-corner verdict reduction directly in grade_corners
 - **#1400**: Reuse bits_of_int for CRC5 and CRC16 wire encoding
-- **#1416**: Verify all four PEX graders return the shared report
-- **#1425**: Share one build-and-parse helper across the seven USB stimulus scenarios
+- **#1495**: refactor: reuse received bits for USB packet CRC checks
 
 ## Approved (Awaiting Merge)
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides), and PRs marked `*(draft: not queued)*` are drafts the Champion queue skips.
 
 - **#1164**: sim(pex): full-corner post-layout records for the three receiver cells — closes #1078 *(held: champion merge-risk hold)*
-- **#1405**: sim: keep one map of valid R_eff values in the trim evaluator
-- **#1414**: fix: archive mismatch yield inputs as written for grading
+- **#1452**: refactor(verification): derive the USB parser's EOP length from EOP_STATES — closes #1381
+- **#1472**: test(signoff): drop unused root argument from item 7 envelope helper — closes #1462
+- **#1475**: refactor: share receiver skew offset names with spec limits — closes #1464
+- **#1477**: Derive PEX equivalence from diagnostic row verdicts — closes #1458
+- **#1479**: Reuse the citation pin for native analog report checks — closes #1460
+- **#1485**: Print flow lint findings and warnings through one formatter — closes #1466
+- **#1490**: Share prefixed SHA-256 helpers between flow records and signoff — closes #1465
 
 ## Proposed
 
@@ -85,6 +91,8 @@ Issues carrying `loom:curated`.
 - **#1078**: Re-run post-layout reports for the three receiver cells on the current layouts *(curated)*
 - **#1080**: usb_rx_framer misses an 82 ns EOP sampled as 10 cycles when rxd changes at the sixth SE0 sample *(curated)*
 - **#1086**: usb_rx_cdc: RxActive can fall before the last received byte is taken *(curated)*
+- **#1426**: Use one PEX resistance setting for the driver’s two extraction flags *(curated)* *(held)*
+- **#1450**: Pass the received bits directly to USB packet CRC residue checks *(curated)*
 
 ## Proposed (Architect / Hermit)
 
@@ -106,17 +114,15 @@ Issues carrying `loom:curated`.
 - **#1359**: Use one fixed tolerance for PEX schematic equivalence *(hermit)* *(held)*
 - **#1360**: Remove the unused PEX grading summary opt-out *(hermit)* *(held)*
 - **#1395**: Use the submitted FV requests to name the post-layout library sources *(hermit)* *(held)*
-- **#1413**: Use the layout directory basename for LeafConfig.block *(hermit)*
-- **#1415**: Use Python’s standard text wrapper for D+ pull-up deck comments *(hermit)*
-- **#1418**: Reuse the split receiver’s picosecond wait in the RX packet-start sweep *(hermit)*
-- **#1420**: Feed synthetic library bytes directly into resistor-set tests *(hermit)*
-- **#1421**: Use the shared artifact manifest loader for analog evidence citations *(hermit)*
-- **#1422**: Derive receiver overlap formulas from the crossing directions *(hermit)*
-- **#1423**: Require the ERC klt command in run_erc and drop its test-only release fallback *(hermit)*
-- **#1424**: Check hold slack once when linting item 5 eligibility *(hermit)*
-- **#1426**: Use one PEX resistance setting for the driver’s two extraction flags *(hermit)*
-- **#1427**: Reuse each UTMI post-layout path for its digest lookup *(hermit)*
-- **#1428**: Share the single-ended receiver circuit body across threshold and Monte Carlo decks *(hermit)*
+- **#1426**: Use one PEX resistance setting for the driver’s two extraction flags *(hermit)* *(held)*
+- **#1447**: Stop requiring Yosys hierarchy statistics to record UTMI synthesis *(hermit)* *(held)*
+- **#1450**: Pass the received bits directly to USB packet CRC residue checks *(hermit)*
+- **#1457**: Stop selecting unused synthesis records in the signoff scan *(hermit)* *(held)*
+- **#1486**: Use one Monte Carlo spec loader for --list, runs and tests *(hermit)* *(held)*
+- **#1489**: Share the maximum stuffed field length between TX capture and the RX watchdog test *(hermit)*
+- **#1497**: Read receiver skew probe cases and windows from the pad-crossover cards *(hermit)*
+- **#1498**: Reuse drive_and_receive for the UTMI split-receiver test helper *(hermit)*
+- **#1499**: Use stage keys for UTMI post-layout evidence filenames *(hermit)*
 
 ## Epics
 
@@ -129,12 +135,12 @@ Issues carrying `loom:curated`.
 | Operator merge-risk holds | 1 |
 | Very important | 1 |
 | Important | 4 |
-| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 13 |
+| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 3 |
+| In Progress (`loom:building`) | 15 |
 | Held, no other bucket | 2 |
-| PRs awaiting review | 5 |
-| Approved PRs awaiting merge | 3 |
-| Curated | 5 |
-| Architect / Hermit proposals | 29 |
+| PRs awaiting review | 2 |
+| Approved PRs awaiting merge | 8 |
+| Curated | 7 |
+| Architect / Hermit proposals | 27 |
 | Active epics | 1 |
 <!-- guide:plan-body:end -->

@@ -177,6 +177,7 @@ def fake_klt(monkeypatch, envelope, returncode=0, on_submit=None, refusal=None):
         stdout = json.dumps({"status": "accepted", "testbenches": [
             {"sim": {"units": [{"corner_id": "tt/3.300V/27C"}, {"corner_id": "ff_lh/3.000V/100C"}]}}]})
         if "--dry-run" not in cmd:
+            assert envelope is not None, "unexpected KLT extraction without a fixture envelope"
             if on_submit:
                 on_submit(Path(cmd[3]))
             Path(cmd[cmd.index("-o") + 1]).write_bytes(EXTRACTED)
@@ -680,7 +681,7 @@ def test_output_name_collision_refused_before_submission(tmp_path, monkeypatch, 
         shim, = pex_runner.deck_includes(deck.read_text())
         target.write_bytes((deck.parent / shim).read_bytes())
         deck.write_text(deck.read_text().replace(shim, declared))
-    calls = fake_klt(monkeypatch, envelope_from_reference(cfg))
+    calls = fake_klt(monkeypatch, None)
     freeze_clock(monkeypatch)
     stage = tmp_path / "work" / RID
     assert invoke(cfg, ["--stage-dir", str(stage.parent)], scratch) == 2
@@ -697,7 +698,7 @@ def test_existing_run_directory_preserves_its_extracted_output(tmp_path, monkeyp
     stage.mkdir(parents=True)
     extracted = stage / "extracted-netlist.spice"
     extracted.write_bytes(b"* extraction from the run in progress\n")
-    calls = fake_klt(monkeypatch, envelope_from_reference(cfg))
+    calls = fake_klt(monkeypatch, None)
     freeze_clock(monkeypatch)
     assert invoke(cfg, ["--stage-dir", str(stage.parent)], scratch) == 4
     assert not calls

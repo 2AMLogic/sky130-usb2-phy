@@ -52,6 +52,7 @@ sys.path.insert(0, str(FLOW_DIR))
 import run_flow  # noqa: E402  (resolve_pdk_root, git_revision, rebuild_manifest)
 from check_records import sha256_bytes, sha256_file  # noqa: E402
 from record_projections import (  # noqa: E402
+    ANALOG_REPORT_FILENAMES as REPORTS,
     SKY130_ERC_DECK,
     SUPPLY_SHORT_RULE,
     TIE_RULE,
@@ -63,14 +64,6 @@ from record_projections import (  # noqa: E402
 
 RECORD_SCHEMA = "usb2phy.flow.record/1"
 RECORD_KIND = "analog-layout"
-
-REPORTS = {
-    "drc_curated": "drc-report.json",
-    "drc_native": "drc-native-report.json",
-    "lvs": "lvs-report.json",
-    "lvs_curated": "lvs-curated-report.json",
-    "erc": "erc-supply-report.json",
-}
 
 # The PDK-native deck is run with every rule group on except the seal ring (this is a
 # block, not a die) and floating-metal (a die-level fill check). The category count is
@@ -139,6 +132,22 @@ class LeafConfig:
     @property
     def lvs_request(self) -> str:
         return f"{self.rel}/request-lvs.json"
+
+
+def se_receiver_config(here: Path, doc: str) -> LeafConfig:
+    """Build the physical-check configuration for either single-ended receiver."""
+    return LeafConfig(
+        here=here,
+        issue=221,
+        supply_nets=("VDD", "VSS"),
+        claim_subject="this leaf's",
+        bulk_note_tail=(
+            " -- the runset's MOS4 and resistor-with-bulk "
+            "device classes carry B / W -- so the matched devices include their bulk nets."
+        ),
+        doc=doc,
+        inputs_after_common=["layout/analog/gen_se_receiver.py"],
+    )
 
 
 def log(msg: str) -> None:

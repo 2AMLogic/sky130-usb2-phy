@@ -51,7 +51,7 @@ records. See §4 for the scope of those records.
 ## 1. Evidence records this report indexes
 
 §2 names the analog sim records row by row, and §1.1 gives the account of
-their re-qualification. §1.2 to §1.18 date the digital flow re-mints.
+their re-qualification. §1.2 to §1.15 date the digital flow re-mints.
 
 The stub's records are in
 [`flow/smoke-utmi_stub/records/`](../flow/smoke-utmi_stub/records/). The
@@ -543,15 +543,17 @@ At `tt_025C_1v80`, the SDF changed only in its date stamp. All 39
 port-observable tests passed with SDF annotation. The full suite passed 39/41,
 with the two documented internal-name failures.
 
-### 1.18 Post-layout verification after the parser EOP change (#1381)
+### 1.18 Post-layout verification after the parser CRC change (#1450)
 
-The USB parser now reads the EOP length from the sequence the packet builders
-append. The nominal-corner run covers that change and the shared scenario
-helper from #1404. It supersedes `20261230-145957-3a8251b-tt_025C_1v80`.
-Extraction reproduced the committed SPEF byte for byte. The SDF differed only
-in its date. All 39 port-observable tests passed with SDF annotation. The full
-suite passed 39 of 41 tests. The two failures read internal RTL names that the
-gate-level testbench cannot access. [Post-layout record](../flow/utmi-top/records/20261230-161857-2d85963-tt_025C_1v80.md)
+The USB packet parser now checks the CRC directly on the received bits after
+the PID. The new run pins `verification/usbfs/packets.py` from `399a8990`
+and supersedes `20261230-145957-3a8251b-tt_025C_1v80`.
+[Post-layout record](../flow/utmi-top/records/20261230-163047-399a899-tt_025C_1v80.md)
+
+At `tt_025C_1v80`, extraction reproduced the previous SPEF byte for byte.
+The SDF changed only in its date stamp. All 39 port-observable tests passed
+with SDF annotation. The full suite passed 39 of 41 tests, with the two
+documented CDC tests raising `AttributeError` on RTL-internal names.
 
 ## 2. `spec/usb2-phy.md` §6 — per-row evidence index
 

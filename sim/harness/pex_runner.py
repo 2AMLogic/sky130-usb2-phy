@@ -94,11 +94,20 @@ from .runner import compose_snapshot
 
 REPO = Path(__file__).resolve().parents[2]
 REL_TOL = pex_equivalence.REL_TOL
-# Top-level paths owned by the batch runner and its klt pex invocation.
+# Top-level paths owned by the batch runner and its klt pex invocation, by role.
+# Declare each name here only: the KLT arguments and the writes look it up.
 RUN_OUTPUTS = {
-    "command.txt", "extracted-netlist.spice", "pex-envelope.json", "klt-pex",
-    "pex-stdout.json", "pex-stderr.txt", "equivalence.json", "grading.json",
+    "command": "command.txt",
+    "netlist": "extracted-netlist.spice",
+    "envelope": "pex-envelope.json",
+    "outdir": "klt-pex",
+    "stdout": "pex-stdout.json",
+    "stderr": "pex-stderr.txt",
+    "equivalence": "equivalence.json",
+    "grading": "grading.json",
 }
+# Staged inputs may not take these top-level names, in any letter case.
+RESERVED_NAMES = frozenset(name.casefold() for name in RUN_OUTPUTS.values())
 
 
 def grading_summary(grading: dict) -> list[str]:
@@ -265,7 +274,7 @@ def stage_inputs(request: Path, stage: Path, repo: Path):
     for source, (location, stamp, data) in captured.items():
         dest = stage_base / location.relative_to(base)
         top = dest.relative_to(stage).parts[0]
-        if top.casefold() in RUN_OUTPUTS:
+        if top.casefold() in RESERVED_NAMES:
             raise ValueError(f"testbench input {source} conflicts with run output {top}")
         dest.parent.mkdir(parents=True, exist_ok=True)
         if dest.is_file():
@@ -306,9 +315,9 @@ def pex_cmd(cfg: Bench, request: Path, stage: Path, backend: str, wait: int, dry
     if dry_run:
         cmd += ["--dry-run"]
     else:
-        cmd += ["-o", str(stage / "extracted-netlist.spice"),
-                "--envelope-out", str(stage / "pex-envelope.json"),
-                "--outdir", str(stage / "klt-pex")]
+        cmd += ["-o", str(stage / RUN_OUTPUTS["netlist"]),
+                "--envelope-out", str(stage / RUN_OUTPUTS["envelope"]),
+                "--outdir", str(stage / RUN_OUTPUTS["outdir"])]
     return cmd + ["--format", "json"]
 
 
@@ -375,20 +384,20 @@ def run_bench(cfg: Bench, args: argparse.Namespace, repo: Path) -> int:
 
     # KLT resolves model libraries and nested includes relative to their source files.
     cmd = pex_cmd(cfg, request, stage, args.backend, args.wait_for_capacity, False, repo)
-    (stage / "command.txt").write_text(" ".join(cmd) + "\n")
+    (stage / RUN_OUTPUTS["command"]).write_text(" ".join(cmd) + "\n")
     print(f"submitting klt pex (backend {args.backend}); stage {stage}")
     r = subprocess.run(cmd, cwd=repo, capture_output=True, text=True)
     elapsed = time.monotonic() - started
-    (stage / "pex-stdout.json").write_text(r.stdout)
-    (stage / "pex-stderr.txt").write_text(r.stderr)
-    envelope_path = stage / "pex-envelope.json"
+    (stage / RUN_OUTPUTS["stdout"]).write_text(r.stdout)
+    (stage / RUN_OUTPUTS["stderr"]).write_text(r.stderr)
+    envelope_path = stage / RUN_OUTPUTS["envelope"]
     try:
         envelope = json.loads(envelope_path.read_text())
         if not isinstance(envelope, dict):
             raise ValueError("envelope must be a JSON object")
     except (OSError, ValueError) as exc:
         print(f"klt pex failed (exit {r.returncode}, {elapsed:.0f}s). Cannot read "
-              f"pex-envelope.json ({exc}). Stdout and stderr kept under {stage}.",
+              f"{envelope_path.name} ({exc}). Stdout and stderr kept under {stage}.",
               file=sys.stderr)
         return 2
 
@@ -430,14 +439,14 @@ def run_bench(cfg: Bench, args: argparse.Namespace, repo: Path) -> int:
     ok, rows = pex_equivalence.check_equivalence(envelope, tb,
                                                  json.loads(cfg.reference_report.read_text()),
                                                  require_pass_status=not cfg.check_nonzero_envelope)
-    (stage / "equivalence.json").write_text(json.dumps(
+    (stage / RUN_OUTPUTS["equivalence"]).write_text(json.dumps(
         {"reference_record": str(cfg.reference_report.relative_to(REPO)), "rel_tol": REL_TOL,
          "equivalent": ok, "rows": rows}, indent=1) + "\n")
     grading = None if cfg.grade_extracted is None else cfg.grade_extracted(cfg, envelope, tb)
     if grading is not None:
         if diagnostic_only:
             grading["diagnostic_only"] = True
-        (stage / "grading.json").write_text(json.dumps(grading, indent=1) + "\n")
+        (stage / RUN_OUTPUTS["grading"]).write_text(json.dumps(grading, indent=1) + "\n")
     included_bytes = [
         (os.path.relpath(path, deck.parent), staged_bytes[path]) for path in includes
     ]

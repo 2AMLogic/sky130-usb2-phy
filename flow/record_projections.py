@@ -18,6 +18,10 @@ lint and `signoff/check.py` require of each excluded test.
 `compare_cited_suite` is the comparison of the cited suite with the full suite minus
 those tests, shared by the lint and `signoff/check.py`.
 
+`POSTLAYOUT_REPORT_FILENAMES` and `POSTLAYOUT_REQUEST_FILENAMES` (#1499) name
+the UTMI post-layout reports and as-run requests by stage, shared by the
+post-layout driver, the flow lint and `signoff/check.py`.
+
 `SKY130_ERC_DECK` and `is_pinned_erc_deck` are the one pin of the SKY130 analog
 ERC deck, shared by the analog runner, the flow lint and `signoff/check.py`.
 
@@ -42,6 +46,30 @@ from typing import NamedTuple
 
 LAYOUT_OF_RECORD_CORNER = "ss_n40C_1v60"
 LAYOUT_OF_RECORD_DECISION = "spec/decision-records/0017-utmi-top-layout-of-record.md"
+
+# Analog layout report basenames in the order the writer freezes them.
+ANALOG_REPORT_FILENAMES = {
+    "drc_curated": "drc-report.json",
+    "drc_native": "drc-native-report.json",
+    "lvs": "lvs-report.json",
+    "lvs_curated": "lvs-curated-report.json",
+    "erc": "erc-supply-report.json",
+}
+
+# UTMI post-layout basenames by stage, in stage order: each stage's report and
+# its as-run request.
+POSTLAYOUT_REPORT_FILENAMES = {
+    "parasitics_extract": "extract-parasitics-report.json",
+    "sta_sdf": "sta-sdf-report.json",
+    "functional_verification_full_suite": "functional-verification-full-suite-report.json",
+    "functional_verification": "functional-verification-report.json",
+}
+POSTLAYOUT_REQUEST_FILENAMES = {
+    "parasitics_extract": "invocation-extract-parasitics.json",
+    "sta_sdf": "request-sta-sdf.json",
+    "functional_verification_full_suite": "request-postlayout-fv-full-suite.json",
+    "functional_verification": "request-postlayout-fv.json",
+}
 
 SKY130_ERC_DECK = {
     "name": "sky130",

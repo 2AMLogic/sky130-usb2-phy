@@ -1068,6 +1068,22 @@ def test_a_declared_row_mismatch_fails_the_analog_gate(analog_row_gate, edit, ca
     assert f"spec_rows.{key} must equal the rows" in capsys.readouterr().err
 
 
+def test_malformed_citation_does_not_hide_a_later_stale_pin(analog_row_gate, capsys):
+    key, manifest, gate = analog_row_gate
+    cite = manifest["evidence"][key][0]
+    cite["content_hash"] = "stale"
+    manifest["evidence"][key] = [None, cite]
+
+    assert not gate(manifest)
+    errors = capsys.readouterr().err.splitlines()
+    rel, report = ("", "sim corner") if key == "5.analog" else (None, "yield")
+    assert errors[:2] == [
+        f"FAIL {rel}: must cite declared rows only; undeclared none cited",
+        f"FAIL a {key} citation must name its committed klt {report} report ('file')",
+    ]
+    assert "pinned to stale" in errors[2]
+
+
 @pytest.mark.parametrize(
     ("rows", "diagnostic"),
     [
@@ -2003,8 +2019,7 @@ def test_a_store_manifest_whose_entries_are_not_a_list_fails_rather_than_raising
     assert "unreadable or inconsistent" in capsys.readouterr().err
 
 
-# Both analog items bind their declared row set to its rows file through one
-# shared validation (_check_analog_rows); these pin it for both callers.
+# Both analog gates check their declared row IDs against the rows file.
 
 @pytest.mark.parametrize("item", ["5", "6"])
 def test_a_duplicated_declared_row_fails_the_analog_gate(tree, item, capsys):
@@ -2346,6 +2361,43 @@ def test_each_native_report_and_lvs_reference_is_opened_once(tree, monkeypatch):
     opened = _track_opens(monkeypatch, reports | references | streams)
     assert check.check_native_citations(manifest)
     assert sorted(opened) == sorted(reports | references | streams)
+
+
+def test_each_native_report_input_pin_is_read_once(tree, monkeypatch):
+    check, root = tree
+    manifest = manifest_for(check)
+    reports = {
+        cite["file"]
+        for row in check.NATIVE_CITATIONS
+        for cite in native_citations(manifest, row)
+    }
+    snapshots = {(root / rel).read_text(): rel for rel in reports}
+    loads = json.loads
+    lookups = []
+
+    class CountedInput(dict):
+        def __init__(self, fields, report):
+            super().__init__(fields)
+            self.report = report
+
+        def __getitem__(self, key):
+            if key == "content_hash":
+                lookups.append(self.report)
+            return super().__getitem__(key)
+
+        def get(self, key, default=None):
+            return self[key] if key in self else default
+
+    def count_pin_lookups(data):
+        envelope = loads(data)
+        if data in snapshots:
+            provenance = envelope["provenance"]
+            provenance["input"] = CountedInput(provenance["input"], snapshots[data])
+        return envelope
+
+    monkeypatch.setattr(check.json, "loads", count_pin_lookups)
+    assert check.check_native_citations(manifest)
+    assert sorted(lookups) == sorted(reports)
 
 
 @pytest.mark.parametrize("row", ["4.analog", "11.analog"])
@@ -3745,7 +3797,7 @@ def test_item11_analog_driver_control_missing_or_non_isolating_deck_earns_no_cre
 # layout the latest physical record wrote.
 
 
-def _item7_envelope_rel(check, root: Path) -> str:
+def _item7_envelope_rel(check) -> str:
     return manifest_for(check)["evidence"][check.ITEM7_DIGITAL_KEY]["file"]
 
 
@@ -3779,7 +3831,7 @@ def test_item7_digital_passes_on_the_real_tree(tree):
     every input re-hashes against the committed layout artifacts."""
     check, root = tree
     manifest = manifest_for(check)
-    rel = _item7_envelope_rel(check, root)
+    rel = _item7_envelope_rel(check)
     assert manifest["evidence"][check.ITEM7_DIGITAL_KEY]["file"].startswith(f"{check.DIGITAL_DIR}/")
     assert rel.endswith("/" + check.ITEM7_ENVELOPE)
     envelope = json.loads((root / rel).read_text())
@@ -3810,7 +3862,7 @@ def test_item7_digital_is_bound_to_the_physical_record_that_wrote_the_layout(tre
         "test_control_input_synchronizer_depth_is_two",
         "test_txvalid_lags_dataout_by_the_skew_guard_flop",
     }
-    full_dir = (root / _item7_envelope_rel(check, root)).parent
+    full_dir = (root / _item7_envelope_rel(check)).parent
     full = json.loads((full_dir / check.ITEM7_FULL_SUITE_ENVELOPE).read_text())
     assert sorted(t["name"] for t in full["tests"] if t["status"] != "passed") == sorted(excluded)
     assert all(t["error_type"] == "AttributeError" for t in full["tests"] if t["status"] != "passed")
@@ -3849,7 +3901,7 @@ def test_item7_digital_goes_stale_when_a_file_behind_the_report_moves(tree, muta
 )
 def test_an_item7_report_that_disagrees_with_its_own_record_fails(tree, capsys, edit, expected):
     check, root = tree
-    rel = _item7_envelope_rel(check, root)
+    rel = _item7_envelope_rel(check)
     envelope = json.loads((root / rel).read_text())
     if edit == "unannotated":
         envelope["environment"]["sdf"]["annotated"] = False
@@ -3873,7 +3925,7 @@ def test_an_item7_report_that_disagrees_with_its_own_record_fails(tree, capsys, 
 
 def test_item7_cited_suite_comparison_failures(tree, capsys):
     check, root = tree
-    rel = _item7_envelope_rel(check, root)
+    rel = _item7_envelope_rel(check)
     envelope = json.loads((root / rel).read_text())
     envelope["tests"].append(envelope["tests"][0])
     _write_item7_envelope(root, rel, envelope, check)
@@ -3895,7 +3947,7 @@ def test_item7_cited_suite_comparison_failures(tree, capsys):
 
 def test_an_edited_item7_envelope_the_record_does_not_list_fails(tree, capsys):
     check, root = tree
-    rel = _item7_envelope_rel(check, root)
+    rel = _item7_envelope_rel(check)
     with (root / rel).open("a") as handle:
         handle.write("\n")
     assert not check.check_item7_digital(manifest_for(check))
@@ -3909,7 +3961,7 @@ def test_an_item7_record_with_a_non_object_row_before_its_report_fails_on_a_diag
     report fails the record with a diagnostic instead of a second lookup
     raising out of the gate."""
     check, root = tree
-    rel = _item7_envelope_rel(check, root)
+    rel = _item7_envelope_rel(check)
     record = root / check.ITEM7_RECORDS / f"{Path(rel).parent.name}.md"
     meta = check._record_meta(record)
     meta["provenance"]["artifacts"].insert(0, row)
@@ -3925,7 +3977,7 @@ def test_an_item7_report_row_listed_first_binds_the_digest_a_later_row_would_pas
     duplicate ahead of the genuine row with a wrong or missing digest is
     rejected, and the diagnostic names that first row's digest."""
     check, root = tree
-    rel = _item7_envelope_rel(check, root)
+    rel = _item7_envelope_rel(check)
     record = root / check.ITEM7_RECORDS / f"{Path(rel).parent.name}.md"
     meta = check._record_meta(record)
     duplicate = {"path": rel} if digest is None else {"path": rel, "content_hash": digest}
@@ -3947,7 +3999,7 @@ def test_an_item7_envelope_is_judged_on_the_bytes_it_hashed(tree, monkeypatch, c
     the status and counts are read off the same bytes that matched the record's
     digest, never off whatever a second open returns."""
     check, root = tree
-    rel = _item7_envelope_rel(check, root)
+    rel = _item7_envelope_rel(check)
     committed = json.loads((root / rel).read_text())
     replaced = dict(committed, status="fail", failed_count=1, passed_count=999)
     real_open = Path.open
@@ -3981,7 +4033,7 @@ def test_an_item7_bad_pin_is_diagnosed_without_reopening_the_report(tree, monkey
     becomes unreadable after validation still gets the gate's explanation
     instead of an exception out of the gate."""
     check, root = tree
-    rel = _item7_envelope_rel(check, root)
+    rel = _item7_envelope_rel(check)
     manifest = manifest_for(check)
     manifest["evidence"][check.ITEM7_DIGITAL_KEY]["content_hash"] = (
         check.sha256_file(root / rel) if edit == "file_hash_pin" else "sha256:" + "0" * 64
@@ -4042,7 +4094,7 @@ def test_an_item7_envelope_that_cannot_be_read_fails_on_its_diagnostic(tree, dam
     is missing, unreadable or malformed fails on its existing diagnostic
     instead of raising out of the gate."""
     check, root = tree
-    rel = _item7_envelope_rel(check, root)
+    rel = _item7_envelope_rel(check)
     _latest, meta = check._latest_digital_records(root)[check.ITEM7_RECORD_KIND]
     path = root / rel
     if damage == "missing":
@@ -4063,7 +4115,7 @@ def test_an_item7_envelope_that_cannot_be_read_fails_on_its_diagnostic(tree, dam
 def test_item7_digital_must_cite_the_latest_records_own_cited_run(tree, capsys, monkeypatch, edit):
     check, root = tree
     manifest = manifest_for(check)
-    rel = _item7_envelope_rel(check, root)
+    rel = _item7_envelope_rel(check)
     records = sorted(
         p for p in (root / check.ITEM7_RECORDS).glob(f"*-{check.ITEM7_NOMINAL_CORNER}.md")
         if check._record_meta(p).get("record_kind") == check.ITEM7_RECORD_KIND
@@ -5015,7 +5067,7 @@ def test_grader_grades_item7_digital_met_and_refuses_an_unannotated_run(tree):
     citation = row["citation"]
     assert citation["kind"] == "functional-verification" and citation["check_status"] == "pass"
     assert citation["content_hash"] == manifest_for(check)["evidence"][check.ITEM7_DIGITAL_KEY]["content_hash"]
-    rel = _item7_envelope_rel(check, root)
+    rel = _item7_envelope_rel(check)
     envelope = json.loads((root / rel).read_text())
     unannotated = dict(envelope)
     unannotated["environment"] = dict(envelope["environment"], sdf=None)
