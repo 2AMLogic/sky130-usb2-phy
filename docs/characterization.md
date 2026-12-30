@@ -555,7 +555,33 @@ The SDF changed only in its date stamp. All 39 port-observable tests passed
 with SDF annotation. The full suite passed 39 of 41 tests, with the two
 documented CDC tests raising `AttributeError` on RTL-internal names.
 
-### 1.19 UTMI port-level and RTL structure suites (#980)
+### 1.19 Real-top records re-minted for the sized watchdog counter (#1502)
+
+`rtl/usb_rx_framer.v` now sizes the missing-EOP watchdog counter from
+`MAX_PACKET_CYCLES`: 18 bits at the default, was 32. The abort cycle is
+unchanged. The synthesized netlist is sequentially equivalent to its
+predecessor on reachable states (the proof is stated in the synthesis record)
+and moves from 325 to 311 flip-flops, 999 to 923 cells.
+
+| Experiment | Superseded record | New record |
+|---|---|---|
+| `utmi-top` synthesis-only | `20261230-130840-e6ebd68-tt_025C_1v80` | `20261230-183252-1cc6c11-tt_025C_1v80` |
+| `utmi-top` physical (6 corners) | `20261230-134043-6470923-<corner>` | `20261230-190832-082884e-<corner>` |
+| `utmi-top` post-layout | `20261230-185153-a08390e-tt_025C_1v80` | `20261230-193442-a532c6a-tt_025C_1v80` |
+
+The committed stream is GDS `sha256:8fb7330d…` (was `b5abafde…`) and routed
+DEF `sha256:b430af01…` (was `456f0d33…`). All six corners pass on it: setup
+WNS +1.623 to +5.479 ns (was +1.237 to +5.367 ns) and hold WNS +0.103 to
++0.191 ns, no TNS. The `ss_n40C_1v60` rebuild's die area moved from 32621.8 to
+31065.8 um2 and its wirelength from 25776 to 23641 um. LVS matches with power
+match, DRC is clean and the ERC supply read is `clean_partial`, as before. The
+recorded generator was re-run for the item 2 attestation and reproduced the
+four committed layout files byte for byte. The annotated regression passes
+39/39 and the full suite 39/41, with the two documented internal-name
+failures. The RTL suite passes 41/41 and the pre-layout gate suite 40/41. No
+request, constraint or check changed.
+
+### 1.20 UTMI port-level and RTL structure suites (#980)
 
 All 39 port-level tests passed on RTL, on the synthesized netlist and in
 one SDF-annotated run on the routed netlist. The synthesis netlist and SPEF

@@ -368,69 +368,7 @@ module \$paramod$104b423760b5dd1d67382fe82851d3b5586d347f\usb_rx_framer (clk_144
   wire _334_;
   wire _335_;
   wire _336_;
-  wire _337_;
-  wire _338_;
-  wire _339_;
-  wire _340_;
-  wire _341_;
-  wire _342_;
-  wire _343_;
-  wire _344_;
-  wire _345_;
-  wire _346_;
-  wire _347_;
-  wire _348_;
-  wire _349_;
-  wire _350_;
-  wire _351_;
-  wire _352_;
-  wire _353_;
-  wire _354_;
-  wire _355_;
-  wire _356_;
-  wire _357_;
-  wire _358_;
-  wire _359_;
-  wire _360_;
-  wire _361_;
-  wire _362_;
-  wire _363_;
-  wire _364_;
-  wire _365_;
-  wire _366_;
-  wire _367_;
-  wire _368_;
-  wire _369_;
-  wire _370_;
-  wire _371_;
-  wire _372_;
-  wire _373_;
-  wire _374_;
-  wire _375_;
-  wire _376_;
-  wire _377_;
-  wire _378_;
-  wire _379_;
-  wire _380_;
-  wire _381_;
-  wire _382_;
-  wire _383_;
-  wire _384_;
-  wire _385_;
-  wire _386_;
-  wire _387_;
-  wire _388_;
-  wire _389_;
-  wire _390_;
-  wire _391_;
-  wire _392_;
-  wire _393_;
-  wire _394_;
-  wire _395_;
-  wire _396_;
-  wire _397_;
-  wire _398_;
-  wire [31:0] active_cycles;
+  wire [17:0] active_cycles;
   wire [2:0] bit_count;
   wire [7:1] byte_shreg;
   wire [7:0] byte_window;
@@ -443,2969 +381,2544 @@ module \$paramod$104b423760b5dd1d67382fe82851d3b5586d347f\usb_rx_framer (clk_144
   wire sync_hold;
   wire [6:0] sync_shreg;
   wire [7:0] sync_window;
-  sky130_fd_sc_hd__inv_1 _399_ (
+  sky130_fd_sc_hd__inv_1 _337_ (
     .A(active_cycles[9]),
-    .Y(_118_)
+    .Y(_104_)
   );
-  sky130_fd_sc_hd__o21ai_0 _400_ (
+  sky130_fd_sc_hd__o21ai_0 _338_ (
     .A1(active_cycles[6]),
     .A2(active_cycles[7]),
     .B1(active_cycles[8]),
-    .Y(_119_)
+    .Y(_105_)
   );
-  sky130_fd_sc_hd__nand2_1 _401_ (
-    .A(active_cycles[10]),
-    .B(active_cycles[11]),
-    .Y(_120_)
+  sky130_fd_sc_hd__nand2_1 _339_ (
+    .A(active_cycles[11]),
+    .B(active_cycles[10]),
+    .Y(_106_)
   );
-  sky130_fd_sc_hd__a21oi_1 _402_ (
-    .A1(_118_),
-    .A2(_119_),
-    .B1(_120_),
-    .Y(_121_)
+  sky130_fd_sc_hd__a21oi_1 _340_ (
+    .A1(_104_),
+    .A2(_105_),
+    .B1(_106_),
+    .Y(_107_)
   );
-  sky130_fd_sc_hd__or4_1 _403_ (
+  sky130_fd_sc_hd__or3_1 _341_ (
     .A(active_cycles[12]),
     .B(active_cycles[13]),
-    .C(active_cycles[14]),
-    .D(active_cycles[15]),
-    .X(_122_)
+    .C(active_cycles[15]),
+    .X(_108_)
   );
-  sky130_fd_sc_hd__o211ai_1 _404_ (
-    .A1(_121_),
-    .A2(_122_),
+  sky130_fd_sc_hd__o311a_1 _342_ (
+    .A1(active_cycles[14]),
+    .A2(_107_),
+    .A3(_108_),
     .B1(active_cycles[16]),
     .C1(active_cycles[17]),
-    .Y(_123_)
+    .X(_109_)
   );
-  sky130_fd_sc_hd__nor4_1 _405_ (
-    .A(active_cycles[22]),
-    .B(active_cycles[23]),
-    .C(active_cycles[24]),
-    .D(active_cycles[25]),
-    .Y(_124_)
+  sky130_fd_sc_hd__clkbuf_1 _343_ (
+    .A(rx_active),
+    .X(_110_)
   );
-  sky130_fd_sc_hd__nor4_1 _406_ (
-    .A(active_cycles[18]),
-    .B(active_cycles[19]),
-    .C(active_cycles[20]),
-    .D(active_cycles[21]),
-    .Y(_125_)
-  );
-  sky130_fd_sc_hd__or4_1 _407_ (
-    .A(active_cycles[26]),
-    .B(active_cycles[27]),
-    .C(active_cycles[28]),
-    .D(active_cycles[29]),
-    .X(_126_)
-  );
-  sky130_fd_sc_hd__nor4_1 _408_ (
-    .A(active_cycles[30]),
-    .B(active_cycles[31]),
-    .C(stuff_err),
-    .D(_126_),
-    .Y(_127_)
-  );
-  sky130_fd_sc_hd__nand4_1 _409_ (
-    .A(_123_),
-    .B(_124_),
-    .C(_125_),
-    .D(_127_),
-    .Y(_128_)
-  );
-  sky130_fd_sc_hd__nand2_1 _410_ (
+  sky130_fd_sc_hd__nand2_1 _344_ (
     .A(bit_valid),
-    .B(rx_active),
-    .Y(_129_)
+    .B(_110_),
+    .Y(_111_)
   );
-  sky130_fd_sc_hd__inv_1 _411_ (
-    .A(_129_),
-    .Y(_130_)
-  );
-  sky130_fd_sc_hd__nand4_1 _412_ (
-    .A(bit_count[1]),
-    .B(bit_count[0]),
+  sky130_fd_sc_hd__nand3_1 _345_ (
+    .A(bit_count[0]),
+    .B(bit_count[1]),
     .C(bit_count[2]),
-    .D(_130_),
-    .Y(_131_)
+    .Y(_112_)
   );
-  sky130_fd_sc_hd__or2_2 _413_ (
-    .A(_128_),
-    .B(_131_),
-    .X(_132_)
+  sky130_fd_sc_hd__or2_2 _346_ (
+    .A(_111_),
+    .B(_112_),
+    .X(_113_)
   );
-  sky130_fd_sc_hd__clkbuf_1 _414_ (
-    .A(_132_),
-    .X(_133_)
-  );
-  sky130_fd_sc_hd__clkinv_1 _415_ (
-    .A(_133_),
+  sky130_fd_sc_hd__nor3_1 _347_ (
+    .A(stuff_err),
+    .B(_109_),
+    .C(_113_),
     .Y(_001_)
   );
-  sky130_fd_sc_hd__inv_1 _416_ (
-    .A(j_run[19]),
-    .Y(_134_)
+  sky130_fd_sc_hd__and2_1 _348_ (
+    .A(j_run[17]),
+    .B(j_run[18]),
+    .X(_114_)
   );
-  sky130_fd_sc_hd__o211ai_1 _417_ (
-    .A1(j_run[15]),
-    .A2(j_run[16]),
-    .B1(j_run[17]),
-    .C1(j_run[18]),
-    .Y(_135_)
+  sky130_fd_sc_hd__and3_1 _349_ (
+    .A(j_run[7]),
+    .B(j_run[8]),
+    .C(j_run[9]),
+    .X(_115_)
   );
-  sky130_fd_sc_hd__a41o_1 _418_ (
-    .A1(j_run[7]),
-    .A2(j_run[8]),
-    .A3(j_run[9]),
-    .A4(j_run[10]),
+  sky130_fd_sc_hd__a21o_1 _350_ (
+    .A1(j_run[10]),
+    .A2(_115_),
     .B1(j_run[11]),
-    .X(_136_)
+    .X(_116_)
   );
-  sky130_fd_sc_hd__or4_1 _419_ (
-    .A(j_run[13]),
-    .B(j_run[14]),
-    .C(j_run[16]),
-    .D(j_run[19]),
-    .X(_137_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _420_ (
+  sky130_fd_sc_hd__a211o_1 _351_ (
     .A1(j_run[12]),
-    .A2(_136_),
-    .B1(_137_),
-    .Y(_138_)
+    .A2(_116_),
+    .B1(j_run[14]),
+    .C1(j_run[13]),
+    .X(_117_)
   );
-  sky130_fd_sc_hd__a21oi_1 _421_ (
-    .A1(_134_),
-    .A2(_135_),
-    .B1(_138_),
-    .Y(_002_)
+  sky130_fd_sc_hd__a21o_1 _352_ (
+    .A1(j_run[15]),
+    .A2(_117_),
+    .B1(j_run[16]),
+    .X(_118_)
   );
-  sky130_fd_sc_hd__nor4_1 _422_ (
+  sky130_fd_sc_hd__a21o_1 _353_ (
+    .A1(_114_),
+    .A2(_118_),
+    .B1(j_run[19]),
+    .X(_002_)
+  );
+  sky130_fd_sc_hd__nor3_1 _354_ (
+    .A(se0_run[17]),
+    .B(se0_run[18]),
+    .C(se0_run[19]),
+    .Y(_119_)
+  );
+  sky130_fd_sc_hd__nor4_1 _355_ (
     .A(se0_run[13]),
     .B(se0_run[14]),
     .C(se0_run[15]),
     .D(se0_run[16]),
-    .Y(_139_)
+    .Y(_120_)
   );
-  sky130_fd_sc_hd__nor4_1 _423_ (
+  sky130_fd_sc_hd__nor4_1 _356_ (
     .A(se0_run[9]),
     .B(se0_run[10]),
     .C(se0_run[11]),
     .D(se0_run[12]),
-    .Y(_140_)
+    .Y(_121_)
   );
-  sky130_fd_sc_hd__nand2_1 _424_ (
-    .A(_139_),
-    .B(_140_),
-    .Y(_141_)
+  sky130_fd_sc_hd__nand3_1 _357_ (
+    .A(_119_),
+    .B(_120_),
+    .C(_121_),
+    .Y(_122_)
   );
-  sky130_fd_sc_hd__nor4_1 _425_ (
-    .A(se0_run[17]),
-    .B(se0_run[18]),
-    .C(se0_run[19]),
-    .D(_141_),
-    .Y(_142_)
-  );
-  sky130_fd_sc_hd__nor2_1 _426_ (
+  sky130_fd_sc_hd__nor2_1 _358_ (
     .A(se0_run[3]),
     .B(se0_run[4]),
-    .Y(_143_)
+    .Y(_123_)
   );
-  sky130_fd_sc_hd__nand2_1 _427_ (
+  sky130_fd_sc_hd__nand2_1 _359_ (
     .A(se0_run[5]),
     .B(se0_run[6]),
-    .Y(_144_)
+    .Y(_124_)
   );
-  sky130_fd_sc_hd__nor2_1 _428_ (
-    .A(_143_),
-    .B(_144_),
-    .Y(_145_)
+  sky130_fd_sc_hd__nor2_1 _360_ (
+    .A(_123_),
+    .B(_124_),
+    .Y(_125_)
   );
-  sky130_fd_sc_hd__o21ai_0 _429_ (
+  sky130_fd_sc_hd__o21ai_0 _361_ (
     .A1(se0_run[7]),
-    .A2(_145_),
+    .A2(_125_),
     .B1(se0_run[8]),
-    .Y(_146_)
+    .Y(_126_)
   );
-  sky130_fd_sc_hd__nand2_1 _430_ (
-    .A(_142_),
-    .B(_146_),
+  sky130_fd_sc_hd__nand2b_1 _362_ (
+    .A_N(_122_),
+    .B(_126_),
     .Y(_000_)
   );
-  sky130_fd_sc_hd__or2_2 _431_ (
-    .A(dp_sync),
-    .B(dm_sync),
-    .X(_147_)
+  sky130_fd_sc_hd__nand2b_1 _363_ (
+    .A_N(dm_sync),
+    .B(dp_sync),
+    .Y(_127_)
   );
-  sky130_fd_sc_hd__clkbuf_1 _432_ (
-    .A(_147_),
-    .X(_148_)
+  sky130_fd_sc_hd__clkbuf_1 _364_ (
+    .A(_127_),
+    .X(_128_)
   );
-  sky130_fd_sc_hd__inv_1 _433_ (
-    .A(se0_run[11]),
+  sky130_fd_sc_hd__clkbuf_1 _365_ (
+    .A(_128_),
+    .X(_129_)
+  );
+  sky130_fd_sc_hd__and4_1 _366_ (
+    .A(j_run[0]),
+    .B(j_run[1]),
+    .C(j_run[2]),
+    .D(j_run[3]),
+    .X(_130_)
+  );
+  sky130_fd_sc_hd__and4_1 _367_ (
+    .A(j_run[4]),
+    .B(j_run[5]),
+    .C(j_run[6]),
+    .D(_130_),
+    .X(_131_)
+  );
+  sky130_fd_sc_hd__clkbuf_1 _368_ (
+    .A(_131_),
+    .X(_132_)
+  );
+  sky130_fd_sc_hd__and4_1 _369_ (
+    .A(j_run[10]),
+    .B(j_run[11]),
+    .C(_115_),
+    .D(_132_),
+    .X(_133_)
+  );
+  sky130_fd_sc_hd__and4_1 _370_ (
+    .A(j_run[12]),
+    .B(j_run[13]),
+    .C(j_run[14]),
+    .D(_133_),
+    .X(_134_)
+  );
+  sky130_fd_sc_hd__and4_1 _371_ (
+    .A(j_run[15]),
+    .B(j_run[16]),
+    .C(_114_),
+    .D(_134_),
+    .X(_135_)
+  );
+  sky130_fd_sc_hd__nand2_1 _372_ (
+    .A(j_run[7]),
+    .B(_132_),
+    .Y(_136_)
+  );
+  sky130_fd_sc_hd__xnor2_1 _373_ (
+    .A(j_run[8]),
+    .B(_136_),
+    .Y(_137_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _374_ (
+    .A1(j_run[19]),
+    .A2(_135_),
+    .B1(_137_),
+    .Y(_138_)
+  );
+  sky130_fd_sc_hd__nor2_1 _375_ (
+    .A(_129_),
+    .B(_138_),
+    .Y(_003_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _376_ (
+    .A1(j_run[7]),
+    .A2(_132_),
+    .B1(_128_),
+    .Y(_139_)
+  );
+  sky130_fd_sc_hd__o21ai_0 _377_ (
+    .A1(j_run[7]),
+    .A2(_132_),
+    .B1(_139_),
+    .Y(_140_)
+  );
+  sky130_fd_sc_hd__nor2b_1 _378_ (
+    .A(dm_sync),
+    .B_N(dp_sync),
+    .Y(_141_)
+  );
+  sky130_fd_sc_hd__nand3_1 _379_ (
+    .A(j_run[19]),
+    .B(_141_),
+    .C(_135_),
+    .Y(_142_)
+  );
+  sky130_fd_sc_hd__clkbuf_1 _380_ (
+    .A(_142_),
+    .X(_143_)
+  );
+  sky130_fd_sc_hd__nand2_1 _381_ (
+    .A(_140_),
+    .B(_143_),
+    .Y(_004_)
+  );
+  sky130_fd_sc_hd__a31oi_1 _382_ (
+    .A1(j_run[4]),
+    .A2(j_run[5]),
+    .A3(_130_),
+    .B1(j_run[6]),
+    .Y(_144_)
+  );
+  sky130_fd_sc_hd__o31ai_1 _383_ (
+    .A1(_132_),
+    .A2(_129_),
+    .A3(_144_),
+    .B1(_143_),
+    .Y(_005_)
+  );
+  sky130_fd_sc_hd__nand2_1 _384_ (
+    .A(j_run[4]),
+    .B(_130_),
+    .Y(_145_)
+  );
+  sky130_fd_sc_hd__xor2_1 _385_ (
+    .A(j_run[5]),
+    .B(_145_),
+    .X(_146_)
+  );
+  sky130_fd_sc_hd__o21ai_0 _386_ (
+    .A1(_129_),
+    .A2(_146_),
+    .B1(_142_),
+    .Y(_006_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _387_ (
+    .A1(j_run[4]),
+    .A2(_130_),
+    .B1(_128_),
+    .Y(_147_)
+  );
+  sky130_fd_sc_hd__o21ai_0 _388_ (
+    .A1(j_run[4]),
+    .A2(_130_),
+    .B1(_147_),
+    .Y(_148_)
+  );
+  sky130_fd_sc_hd__nand2_1 _389_ (
+    .A(_143_),
+    .B(_148_),
+    .Y(_007_)
+  );
+  sky130_fd_sc_hd__a31oi_1 _390_ (
+    .A1(j_run[0]),
+    .A2(j_run[1]),
+    .A3(j_run[2]),
+    .B1(j_run[3]),
     .Y(_149_)
   );
-  sky130_fd_sc_hd__inv_1 _434_ (
-    .A(se0_run[4]),
-    .Y(_150_)
+  sky130_fd_sc_hd__or3_1 _391_ (
+    .A(_130_),
+    .B(_128_),
+    .C(_149_),
+    .X(_150_)
   );
-  sky130_fd_sc_hd__inv_1 _435_ (
-    .A(se0_run[7]),
+  sky130_fd_sc_hd__nand2_1 _392_ (
+    .A(_143_),
+    .B(_150_),
+    .Y(_008_)
+  );
+  sky130_fd_sc_hd__nand2_1 _393_ (
+    .A(j_run[0]),
+    .B(j_run[1]),
     .Y(_151_)
   );
-  sky130_fd_sc_hd__nand4_1 _436_ (
-    .A(se0_run[1]),
-    .B(se0_run[0]),
-    .C(se0_run[2]),
-    .D(se0_run[3]),
-    .Y(_152_)
-  );
-  sky130_fd_sc_hd__nor4_1 _437_ (
-    .A(_150_),
+  sky130_fd_sc_hd__xor2_1 _394_ (
+    .A(j_run[2]),
     .B(_151_),
-    .C(_144_),
-    .D(_152_),
+    .X(_152_)
+  );
+  sky130_fd_sc_hd__o21ai_0 _395_ (
+    .A1(_129_),
+    .A2(_152_),
+    .B1(_142_),
+    .Y(_009_)
+  );
+  sky130_fd_sc_hd__nor2_1 _396_ (
+    .A(j_run[0]),
+    .B(j_run[1]),
     .Y(_153_)
   );
-  sky130_fd_sc_hd__nand4_1 _438_ (
-    .A(se0_run[8]),
-    .B(se0_run[9]),
-    .C(se0_run[10]),
-    .D(_153_),
+  sky130_fd_sc_hd__nand2_1 _397_ (
+    .A(_151_),
+    .B(_141_),
     .Y(_154_)
   );
-  sky130_fd_sc_hd__nor2_1 _439_ (
-    .A(_149_),
-    .B(_154_),
-    .Y(_155_)
+  sky130_fd_sc_hd__o21ai_0 _398_ (
+    .A1(_153_),
+    .A2(_154_),
+    .B1(_142_),
+    .Y(_010_)
   );
-  sky130_fd_sc_hd__and4_1 _440_ (
-    .A(se0_run[12]),
-    .B(se0_run[13]),
-    .C(se0_run[14]),
-    .D(_155_),
+  sky130_fd_sc_hd__or2_2 _399_ (
+    .A(dp_sync),
+    .B(dm_sync),
+    .X(_155_)
+  );
+  sky130_fd_sc_hd__clkbuf_1 _400_ (
+    .A(_155_),
     .X(_156_)
   );
-  sky130_fd_sc_hd__xnor2_1 _441_ (
-    .A(se0_run[15]),
+  sky130_fd_sc_hd__nor2_1 _401_ (
+    .A(rxd_edge),
     .B(_156_),
     .Y(_157_)
   );
-  sky130_fd_sc_hd__nor2_1 _442_ (
+  sky130_fd_sc_hd__nor2_1 _402_ (
     .A(dp_sync),
     .B(dm_sync),
     .Y(_158_)
   );
-  sky130_fd_sc_hd__inv_1 _443_ (
-    .A(se0_run[17]),
-    .Y(_159_)
+  sky130_fd_sc_hd__and2_1 _403_ (
+    .A(rxd_edge),
+    .B(_158_),
+    .X(_159_)
   );
-  sky130_fd_sc_hd__nand3_1 _444_ (
-    .A(se0_run[15]),
-    .B(se0_run[16]),
-    .C(_156_),
+  sky130_fd_sc_hd__a22o_1 _404_ (
+    .A1(\g_eop_duration_qualify.se0_age [4]),
+    .A2(_157_),
+    .B1(_159_),
+    .B2(\g_eop_duration_qualify.se0_cycles [4]),
+    .X(_011_)
+  );
+  sky130_fd_sc_hd__o21ai_0 _405_ (
+    .A1(stuff_err),
+    .A2(_109_),
+    .B1(_110_),
     .Y(_160_)
   );
-  sky130_fd_sc_hd__nor2_1 _445_ (
-    .A(_159_),
-    .B(_160_),
+  sky130_fd_sc_hd__nand2b_1 _406_ (
+    .A_N(_110_),
+    .B(bit_valid),
     .Y(_161_)
   );
-  sky130_fd_sc_hd__nand4_1 _446_ (
-    .A(se0_run[18]),
-    .B(se0_run[19]),
-    .C(_158_),
-    .D(_161_),
+  sky130_fd_sc_hd__nor2_1 _407_ (
+    .A(sync_shreg[0]),
+    .B(_161_),
     .Y(_162_)
   );
-  sky130_fd_sc_hd__clkbuf_1 _447_ (
-    .A(_162_),
-    .X(_163_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _448_ (
-    .A1(_148_),
-    .A2(_157_),
-    .B1(_163_),
-    .Y(_003_)
-  );
-  sky130_fd_sc_hd__nand3_1 _449_ (
-    .A(se0_run[12]),
-    .B(se0_run[13]),
-    .C(_155_),
-    .Y(_164_)
-  );
-  sky130_fd_sc_hd__xor2_1 _450_ (
-    .A(se0_run[14]),
-    .B(_164_),
-    .X(_165_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _451_ (
-    .A1(_148_),
-    .A2(_165_),
-    .B1(_163_),
-    .Y(_004_)
-  );
-  sky130_fd_sc_hd__nand2_1 _452_ (
-    .A(se0_run[12]),
-    .B(_155_),
-    .Y(_166_)
-  );
-  sky130_fd_sc_hd__xor2_1 _453_ (
-    .A(se0_run[13]),
-    .B(_166_),
-    .X(_167_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _454_ (
-    .A1(_148_),
-    .A2(_167_),
-    .B1(_163_),
-    .Y(_005_)
-  );
-  sky130_fd_sc_hd__xnor2_1 _455_ (
-    .A(se0_run[12]),
-    .B(_155_),
-    .Y(_168_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _456_ (
-    .A1(_148_),
-    .A2(_168_),
-    .B1(_163_),
-    .Y(_006_)
-  );
-  sky130_fd_sc_hd__clkbuf_1 _457_ (
-    .A(_147_),
-    .X(_169_)
-  );
-  sky130_fd_sc_hd__xnor2_1 _458_ (
-    .A(_149_),
-    .B(_154_),
-    .Y(_170_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _459_ (
-    .A1(_169_),
-    .A2(_170_),
-    .B1(_163_),
-    .Y(_007_)
-  );
-  sky130_fd_sc_hd__and2_1 _460_ (
-    .A(se0_run[8]),
-    .B(_153_),
-    .X(_171_)
-  );
-  sky130_fd_sc_hd__nand2_1 _461_ (
-    .A(se0_run[9]),
-    .B(_171_),
-    .Y(_172_)
-  );
-  sky130_fd_sc_hd__xor2_1 _462_ (
-    .A(se0_run[10]),
-    .B(_172_),
-    .X(_173_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _463_ (
-    .A1(_169_),
-    .A2(_173_),
-    .B1(_163_),
-    .Y(_008_)
-  );
-  sky130_fd_sc_hd__xnor2_1 _464_ (
-    .A(se0_run[9]),
-    .B(_171_),
-    .Y(_174_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _465_ (
-    .A1(_169_),
-    .A2(_174_),
-    .B1(_163_),
-    .Y(_009_)
-  );
-  sky130_fd_sc_hd__xnor2_1 _466_ (
-    .A(se0_run[8]),
-    .B(_153_),
-    .Y(_175_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _467_ (
-    .A1(_169_),
-    .A2(_175_),
-    .B1(_163_),
-    .Y(_010_)
-  );
-  sky130_fd_sc_hd__nor2_1 _468_ (
-    .A(_150_),
-    .B(_152_),
-    .Y(_176_)
-  );
-  sky130_fd_sc_hd__a31oi_1 _469_ (
-    .A1(se0_run[5]),
-    .A2(se0_run[6]),
-    .A3(_176_),
-    .B1(se0_run[7]),
-    .Y(_177_)
-  );
-  sky130_fd_sc_hd__o31ai_1 _470_ (
-    .A1(_169_),
-    .A2(_153_),
-    .A3(_177_),
-    .B1(_163_),
-    .Y(_011_)
-  );
-  sky130_fd_sc_hd__nand2_1 _471_ (
-    .A(se0_run[5]),
-    .B(_176_),
-    .Y(_178_)
-  );
-  sky130_fd_sc_hd__xor2_1 _472_ (
-    .A(se0_run[6]),
-    .B(_178_),
-    .X(_179_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _473_ (
-    .A1(_169_),
-    .A2(_179_),
-    .B1(_162_),
-    .Y(_012_)
-  );
-  sky130_fd_sc_hd__nor2_1 _474_ (
-    .A(se0_run[5]),
-    .B(_176_),
-    .Y(_180_)
-  );
-  sky130_fd_sc_hd__nand2_1 _475_ (
-    .A(_158_),
-    .B(_178_),
-    .Y(_181_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _476_ (
-    .A1(_180_),
-    .A2(_181_),
-    .B1(_162_),
-    .Y(_013_)
-  );
-  sky130_fd_sc_hd__xnor2_1 _477_ (
-    .A(_150_),
-    .B(_152_),
-    .Y(_182_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _478_ (
-    .A1(_169_),
-    .A2(_182_),
-    .B1(_162_),
-    .Y(_014_)
-  );
-  sky130_fd_sc_hd__a31oi_1 _479_ (
-    .A1(se0_run[1]),
-    .A2(se0_run[0]),
-    .A3(se0_run[2]),
-    .B1(se0_run[3]),
-    .Y(_183_)
-  );
-  sky130_fd_sc_hd__nand2_1 _480_ (
-    .A(_158_),
-    .B(_152_),
-    .Y(_184_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _481_ (
-    .A1(_183_),
-    .A2(_184_),
-    .B1(_162_),
-    .Y(_015_)
-  );
-  sky130_fd_sc_hd__nand2_1 _482_ (
-    .A(se0_run[1]),
-    .B(se0_run[0]),
-    .Y(_185_)
-  );
-  sky130_fd_sc_hd__xor2_1 _483_ (
-    .A(se0_run[2]),
-    .B(_185_),
-    .X(_186_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _484_ (
-    .A1(_169_),
-    .A2(_186_),
-    .B1(_162_),
-    .Y(_016_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _485_ (
-    .A1(se0_run[1]),
-    .A2(se0_run[0]),
-    .B1(_147_),
-    .Y(_187_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _486_ (
-    .A1(se0_run[1]),
-    .A2(se0_run[0]),
-    .B1(_187_),
-    .Y(_188_)
-  );
-  sky130_fd_sc_hd__nand2_1 _487_ (
-    .A(_163_),
-    .B(_188_),
-    .Y(_017_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _488_ (
-    .A1(se0_run[0]),
-    .A2(_148_),
-    .B1(_162_),
-    .Y(_018_)
-  );
-  sky130_fd_sc_hd__nand2b_1 _489_ (
-    .A_N(rx_active),
-    .B(bit_valid),
-    .Y(_189_)
-  );
-  sky130_fd_sc_hd__nor2_1 _490_ (
-    .A(sync_shreg[0]),
-    .B(_189_),
-    .Y(_190_)
-  );
-  sky130_fd_sc_hd__nor4_1 _491_ (
+  sky130_fd_sc_hd__nor4_1 _408_ (
     .A(sync_shreg[5]),
     .B(sync_shreg[6]),
     .C(sync_shreg[4]),
     .D(sync_shreg[3]),
-    .Y(_191_)
+    .Y(_163_)
   );
-  sky130_fd_sc_hd__clkbuf_1 _492_ (
+  sky130_fd_sc_hd__clkbuf_1 _409_ (
     .A(sync_hold),
-    .X(_192_)
+    .X(_164_)
   );
-  sky130_fd_sc_hd__nor4b_1 _493_ (
-    .A(_192_),
+  sky130_fd_sc_hd__nor4b_1 _410_ (
+    .A(_164_),
     .B(sync_shreg[2]),
     .C(sync_shreg[1]),
     .D_N(out_bit),
-    .Y(_193_)
+    .Y(_165_)
   );
-  sky130_fd_sc_hd__and3_1 _494_ (
-    .A(_190_),
-    .B(_191_),
-    .C(_193_),
-    .X(_194_)
+  sky130_fd_sc_hd__nand3_1 _411_ (
+    .A(_162_),
+    .B(_163_),
+    .C(_165_),
+    .Y(_166_)
   );
-  sky130_fd_sc_hd__clkbuf_1 _495_ (
-    .A(_194_),
-    .X(_195_)
+  sky130_fd_sc_hd__clkbuf_1 _412_ (
+    .A(_166_),
+    .X(_167_)
   );
-  sky130_fd_sc_hd__nand3_1 _496_ (
-    .A(_190_),
-    .B(_191_),
-    .C(_193_),
-    .Y(_196_)
-  );
-  sky130_fd_sc_hd__and2_1 _497_ (
-    .A(rx_active),
-    .B(_128_),
-    .X(_197_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _498_ (
-    .A1(_129_),
-    .A2(_196_),
-    .B1(_197_),
-    .Y(_198_)
-  );
-  sky130_fd_sc_hd__nand2_1 _499_ (
-    .A(bit_count[0]),
-    .B(_198_),
-    .Y(_199_)
-  );
-  sky130_fd_sc_hd__xor2_1 _500_ (
-    .A(bit_count[1]),
-    .B(_199_),
-    .X(_200_)
-  );
-  sky130_fd_sc_hd__nor2_1 _501_ (
-    .A(_195_),
-    .B(_200_),
-    .Y(_019_)
-  );
-  sky130_fd_sc_hd__nor2_1 _502_ (
-    .A(_128_),
-    .B(_129_),
-    .Y(_201_)
-  );
-  sky130_fd_sc_hd__o21a_1 _503_ (
-    .A1(bit_count[0]),
-    .A2(_201_),
-    .B1(_199_),
-    .X(_020_)
-  );
-  sky130_fd_sc_hd__and4_1 _504_ (
-    .A(j_run[1]),
-    .B(j_run[0]),
-    .C(j_run[2]),
-    .D(j_run[3]),
-    .X(_202_)
-  );
-  sky130_fd_sc_hd__and4_1 _505_ (
-    .A(j_run[4]),
-    .B(j_run[5]),
-    .C(j_run[6]),
-    .D(_202_),
-    .X(_203_)
-  );
-  sky130_fd_sc_hd__and4_1 _506_ (
-    .A(j_run[7]),
-    .B(j_run[8]),
-    .C(j_run[9]),
-    .D(_203_),
-    .X(_204_)
-  );
-  sky130_fd_sc_hd__and4_1 _507_ (
-    .A(j_run[10]),
-    .B(j_run[11]),
-    .C(j_run[12]),
-    .D(_204_),
-    .X(_205_)
-  );
-  sky130_fd_sc_hd__and4_1 _508_ (
-    .A(j_run[13]),
-    .B(j_run[14]),
-    .C(j_run[15]),
-    .D(_205_),
-    .X(_206_)
-  );
-  sky130_fd_sc_hd__and2_0 _509_ (
-    .A(j_run[16]),
-    .B(_206_),
-    .X(_207_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _510_ (
-    .A1(j_run[17]),
-    .A2(_207_),
-    .B1(j_run[18]),
-    .Y(_208_)
-  );
-  sky130_fd_sc_hd__nand2b_1 _511_ (
-    .A_N(dm_sync),
-    .B(dp_sync),
-    .Y(_209_)
-  );
-  sky130_fd_sc_hd__clkbuf_1 _512_ (
-    .A(_209_),
-    .X(_210_)
-  );
-  sky130_fd_sc_hd__nand3_1 _513_ (
-    .A(j_run[17]),
-    .B(j_run[18]),
-    .C(_207_),
-    .Y(_211_)
-  );
-  sky130_fd_sc_hd__nor2_1 _514_ (
-    .A(j_run[19]),
-    .B(_211_),
-    .Y(_212_)
-  );
-  sky130_fd_sc_hd__nor3_1 _515_ (
-    .A(_208_),
-    .B(_210_),
-    .C(_212_),
-    .Y(_021_)
-  );
-  sky130_fd_sc_hd__xnor2_1 _516_ (
-    .A(j_run[17]),
-    .B(_207_),
-    .Y(_213_)
-  );
-  sky130_fd_sc_hd__nand4_1 _517_ (
-    .A(j_run[17]),
-    .B(j_run[18]),
-    .C(j_run[19]),
-    .D(_207_),
-    .Y(_214_)
-  );
-  sky130_fd_sc_hd__clkbuf_1 _518_ (
-    .A(_210_),
-    .X(_215_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _519_ (
-    .A1(_213_),
-    .A2(_214_),
-    .B1(_215_),
-    .Y(_022_)
-  );
-  sky130_fd_sc_hd__xnor2_1 _520_ (
-    .A(j_run[16]),
-    .B(_206_),
-    .Y(_216_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _521_ (
-    .A1(_214_),
-    .A2(_216_),
-    .B1(_215_),
-    .Y(_023_)
-  );
-  sky130_fd_sc_hd__nand3_1 _522_ (
-    .A(j_run[13]),
-    .B(j_run[14]),
-    .C(_205_),
-    .Y(_217_)
-  );
-  sky130_fd_sc_hd__xor2_1 _523_ (
-    .A(j_run[15]),
-    .B(_217_),
-    .X(_218_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _524_ (
-    .A1(_214_),
-    .A2(_218_),
-    .B1(_215_),
-    .Y(_024_)
-  );
-  sky130_fd_sc_hd__clkbuf_1 _525_ (
-    .A(rxd_edge),
-    .X(_219_)
-  );
-  sky130_fd_sc_hd__nor2_1 _526_ (
-    .A(_219_),
-    .B(_147_),
-    .Y(_220_)
-  );
-  sky130_fd_sc_hd__nand2_1 _527_ (
-    .A(\g_eop_duration_qualify.se0_age [4]),
-    .B(_220_),
-    .Y(_221_)
-  );
-  sky130_fd_sc_hd__nand3_1 _528_ (
-    .A(_219_),
-    .B(\g_eop_duration_qualify.se0_cycles [4]),
-    .C(_158_),
-    .Y(_222_)
-  );
-  sky130_fd_sc_hd__nand2_1 _529_ (
-    .A(_221_),
-    .B(_222_),
-    .Y(_025_)
-  );
-  sky130_fd_sc_hd__nor2_1 _530_ (
+  sky130_fd_sc_hd__nand2_1 _413_ (
     .A(rx_error),
-    .B(_197_),
-    .Y(_223_)
+    .B(_167_),
+    .Y(_168_)
   );
-  sky130_fd_sc_hd__nor2_1 _531_ (
-    .A(_195_),
-    .B(_223_),
-    .Y(_026_)
+  sky130_fd_sc_hd__nand2_1 _414_ (
+    .A(_160_),
+    .B(_168_),
+    .Y(_012_)
   );
-  sky130_fd_sc_hd__nand3_1 _532_ (
+  sky130_fd_sc_hd__clkbuf_1 _415_ (
+    .A(_156_),
+    .X(_169_)
+  );
+  sky130_fd_sc_hd__and3_1 _416_ (
     .A(\g_eop_duration_qualify.se0_cycles [1]),
     .B(\g_eop_duration_qualify.se0_cycles [0]),
     .C(\g_eop_duration_qualify.se0_cycles [2]),
-    .Y(_224_)
+    .X(_170_)
   );
-  sky130_fd_sc_hd__nand2_1 _533_ (
-    .A(\g_eop_duration_qualify.se0_cycles [3]),
-    .B(_158_),
-    .Y(_225_)
+  sky130_fd_sc_hd__a21oi_1 _417_ (
+    .A1(\g_eop_duration_qualify.se0_cycles [3]),
+    .A2(_170_),
+    .B1(\g_eop_duration_qualify.se0_cycles [4]),
+    .Y(_171_)
   );
-  sky130_fd_sc_hd__nor2_1 _534_ (
-    .A(_224_),
-    .B(_225_),
-    .Y(_226_)
+  sky130_fd_sc_hd__nor2_1 _418_ (
+    .A(_169_),
+    .B(_171_),
+    .Y(_013_)
   );
-  sky130_fd_sc_hd__a21o_1 _535_ (
-    .A1(\g_eop_duration_qualify.se0_cycles [4]),
-    .A2(_158_),
-    .B1(_226_),
-    .X(_027_)
-  );
-  sky130_fd_sc_hd__inv_1 _536_ (
-    .A(active_cycles[18]),
-    .Y(_227_)
-  );
-  sky130_fd_sc_hd__nand4_1 _537_ (
-    .A(active_cycles[6]),
-    .B(active_cycles[7]),
-    .C(active_cycles[8]),
-    .D(active_cycles[9]),
-    .Y(_228_)
-  );
-  sky130_fd_sc_hd__nand2_1 _538_ (
-    .A(active_cycles[3]),
-    .B(active_cycles[4]),
-    .Y(_229_)
-  );
-  sky130_fd_sc_hd__nand4_1 _539_ (
-    .A(active_cycles[1]),
-    .B(active_cycles[0]),
-    .C(active_cycles[2]),
-    .D(active_cycles[5]),
-    .Y(_230_)
-  );
-  sky130_fd_sc_hd__nor4_1 _540_ (
-    .A(_120_),
-    .B(_228_),
-    .C(_229_),
-    .D(_230_),
-    .Y(_231_)
-  );
-  sky130_fd_sc_hd__nand2_1 _541_ (
-    .A(active_cycles[14]),
-    .B(active_cycles[15]),
-    .Y(_232_)
-  );
-  sky130_fd_sc_hd__nand3_1 _542_ (
+  sky130_fd_sc_hd__inv_1 _419_ (
     .A(active_cycles[12]),
-    .B(active_cycles[13]),
-    .C(active_cycles[16]),
-    .Y(_233_)
+    .Y(_172_)
   );
-  sky130_fd_sc_hd__nor2_1 _543_ (
-    .A(_232_),
-    .B(_233_),
-    .Y(_234_)
-  );
-  sky130_fd_sc_hd__nand4_1 _544_ (
-    .A(rx_active),
-    .B(active_cycles[17]),
-    .C(_231_),
-    .D(_234_),
-    .Y(_235_)
-  );
-  sky130_fd_sc_hd__nor2_1 _545_ (
-    .A(_227_),
-    .B(_235_),
-    .Y(_236_)
-  );
-  sky130_fd_sc_hd__and4_1 _546_ (
-    .A(active_cycles[19]),
-    .B(active_cycles[20]),
-    .C(active_cycles[21]),
-    .D(_236_),
-    .X(_237_)
-  );
-  sky130_fd_sc_hd__and4_1 _547_ (
-    .A(active_cycles[22]),
-    .B(active_cycles[23]),
-    .C(active_cycles[24]),
-    .D(_237_),
-    .X(_238_)
-  );
-  sky130_fd_sc_hd__and4_1 _548_ (
-    .A(active_cycles[25]),
-    .B(active_cycles[26]),
-    .C(active_cycles[27]),
-    .D(_238_),
-    .X(_239_)
-  );
-  sky130_fd_sc_hd__clkbuf_1 _549_ (
-    .A(_239_),
-    .X(_240_)
-  );
-  sky130_fd_sc_hd__and4_1 _550_ (
-    .A(active_cycles[28]),
-    .B(active_cycles[29]),
-    .C(active_cycles[30]),
-    .D(_240_),
-    .X(_241_)
-  );
-  sky130_fd_sc_hd__a41oi_1 _551_ (
-    .A1(active_cycles[28]),
-    .A2(active_cycles[29]),
-    .A3(active_cycles[30]),
-    .A4(_240_),
-    .B1(active_cycles[31]),
-    .Y(_242_)
-  );
-  sky130_fd_sc_hd__a211oi_1 _552_ (
-    .A1(active_cycles[31]),
-    .A2(_241_),
-    .B1(_242_),
-    .C1(_195_),
-    .Y(_028_)
-  );
-  sky130_fd_sc_hd__nand2_1 _553_ (
-    .A(out_bit),
-    .B(_001_),
-    .Y(_243_)
-  );
-  sky130_fd_sc_hd__nand2_1 _554_ (
-    .A(rx_byte[7]),
-    .B(_133_),
-    .Y(_244_)
-  );
-  sky130_fd_sc_hd__nand2_1 _555_ (
-    .A(_243_),
-    .B(_244_),
-    .Y(_029_)
-  );
-  sky130_fd_sc_hd__a21o_1 _556_ (
-    .A1(j_run[13]),
-    .A2(_205_),
-    .B1(j_run[14]),
-    .X(_245_)
-  );
-  sky130_fd_sc_hd__nand2_1 _557_ (
-    .A(_217_),
-    .B(_245_),
-    .Y(_246_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _558_ (
-    .A1(_214_),
-    .A2(_246_),
-    .B1(_215_),
-    .Y(_030_)
-  );
-  sky130_fd_sc_hd__xnor2_1 _559_ (
-    .A(j_run[13]),
-    .B(_205_),
-    .Y(_247_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _560_ (
-    .A1(_214_),
-    .A2(_247_),
-    .B1(_215_),
-    .Y(_031_)
-  );
-  sky130_fd_sc_hd__a31oi_1 _561_ (
-    .A1(j_run[10]),
-    .A2(j_run[11]),
-    .A3(_204_),
-    .B1(j_run[12]),
-    .Y(_248_)
-  );
-  sky130_fd_sc_hd__or3_1 _562_ (
-    .A(_205_),
-    .B(_209_),
-    .C(_248_),
-    .X(_249_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _563_ (
-    .A1(_210_),
-    .A2(_214_),
-    .B1(_249_),
-    .Y(_032_)
-  );
-  sky130_fd_sc_hd__nand2_1 _564_ (
-    .A(j_run[10]),
-    .B(_204_),
-    .Y(_250_)
-  );
-  sky130_fd_sc_hd__xor2_1 _565_ (
-    .A(j_run[11]),
-    .B(_250_),
-    .X(_251_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _566_ (
-    .A1(_214_),
-    .A2(_251_),
-    .B1(_215_),
-    .Y(_033_)
-  );
-  sky130_fd_sc_hd__xnor2_1 _567_ (
-    .A(j_run[10]),
-    .B(_204_),
-    .Y(_252_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _568_ (
-    .A1(_214_),
-    .A2(_252_),
-    .B1(_215_),
-    .Y(_034_)
-  );
-  sky130_fd_sc_hd__a31oi_1 _569_ (
-    .A1(j_run[7]),
-    .A2(j_run[8]),
-    .A3(_203_),
-    .B1(j_run[9]),
-    .Y(_253_)
-  );
-  sky130_fd_sc_hd__or3_1 _570_ (
-    .A(_134_),
-    .B(_209_),
-    .C(_211_),
-    .X(_254_)
-  );
-  sky130_fd_sc_hd__clkbuf_1 _571_ (
-    .A(_254_),
-    .X(_255_)
-  );
-  sky130_fd_sc_hd__o31ai_1 _572_ (
-    .A1(_204_),
-    .A2(_210_),
-    .A3(_253_),
-    .B1(_255_),
-    .Y(_035_)
-  );
-  sky130_fd_sc_hd__nand2_1 _573_ (
-    .A(j_run[7]),
-    .B(_203_),
-    .Y(_256_)
-  );
-  sky130_fd_sc_hd__xor2_1 _574_ (
-    .A(j_run[8]),
-    .B(_256_),
-    .X(_257_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _575_ (
-    .A1(_214_),
-    .A2(_257_),
-    .B1(_215_),
-    .Y(_036_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _576_ (
-    .A1(j_run[7]),
-    .A2(_203_),
-    .B1(_210_),
-    .Y(_258_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _577_ (
-    .A1(j_run[7]),
-    .A2(_203_),
-    .B1(_258_),
-    .Y(_259_)
-  );
-  sky130_fd_sc_hd__nand2_1 _578_ (
-    .A(_255_),
-    .B(_259_),
-    .Y(_037_)
-  );
-  sky130_fd_sc_hd__and2_1 _579_ (
-    .A(j_run[4]),
-    .B(_202_),
-    .X(_260_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _580_ (
-    .A1(j_run[5]),
-    .A2(_260_),
-    .B1(j_run[6]),
-    .Y(_261_)
-  );
-  sky130_fd_sc_hd__or3_1 _581_ (
-    .A(_203_),
-    .B(_209_),
-    .C(_261_),
-    .X(_262_)
-  );
-  sky130_fd_sc_hd__nand2_1 _582_ (
-    .A(_255_),
-    .B(_262_),
-    .Y(_038_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _583_ (
-    .A1(j_run[5]),
-    .A2(_260_),
-    .B1(_210_),
-    .Y(_263_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _584_ (
-    .A1(j_run[5]),
-    .A2(_260_),
-    .B1(_263_),
-    .Y(_264_)
-  );
-  sky130_fd_sc_hd__nand2_1 _585_ (
-    .A(_255_),
-    .B(_264_),
-    .Y(_039_)
-  );
-  sky130_fd_sc_hd__nor2_1 _586_ (
-    .A(_260_),
-    .B(_210_),
-    .Y(_265_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _587_ (
-    .A1(j_run[4]),
-    .A2(_202_),
-    .B1(_265_),
-    .Y(_266_)
-  );
-  sky130_fd_sc_hd__nand2_1 _588_ (
-    .A(_255_),
-    .B(_266_),
-    .Y(_040_)
-  );
-  sky130_fd_sc_hd__and3_1 _589_ (
-    .A(j_run[1]),
-    .B(j_run[0]),
-    .C(j_run[2]),
-    .X(_267_)
-  );
-  sky130_fd_sc_hd__nor2_1 _590_ (
-    .A(_202_),
-    .B(_210_),
-    .Y(_268_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _591_ (
-    .A1(j_run[3]),
-    .A2(_267_),
-    .B1(_268_),
-    .Y(_269_)
-  );
-  sky130_fd_sc_hd__nand2_1 _592_ (
-    .A(_255_),
-    .B(_269_),
-    .Y(_041_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _593_ (
-    .A1(j_run[1]),
-    .A2(j_run[0]),
-    .B1(j_run[2]),
-    .Y(_270_)
-  );
-  sky130_fd_sc_hd__or3_1 _594_ (
-    .A(_267_),
-    .B(_209_),
-    .C(_270_),
-    .X(_271_)
-  );
-  sky130_fd_sc_hd__nand2_1 _595_ (
-    .A(_255_),
-    .B(_271_),
-    .Y(_042_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _596_ (
-    .A1(j_run[1]),
-    .A2(j_run[0]),
-    .B1(_210_),
-    .Y(_272_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _597_ (
-    .A1(j_run[1]),
-    .A2(j_run[0]),
-    .B1(_272_),
-    .Y(_273_)
-  );
-  sky130_fd_sc_hd__nand2_1 _598_ (
-    .A(_255_),
-    .B(_273_),
-    .Y(_043_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _599_ (
-    .A1(j_run[0]),
-    .A2(_214_),
-    .B1(_215_),
-    .Y(_044_)
-  );
-  sky130_fd_sc_hd__and3_1 _600_ (
-    .A(_190_),
-    .B(_191_),
-    .C(_193_),
-    .X(_274_)
-  );
-  sky130_fd_sc_hd__clkbuf_1 _601_ (
-    .A(_274_),
-    .X(_275_)
-  );
-  sky130_fd_sc_hd__nor2_1 _602_ (
-    .A(_275_),
-    .B(_201_),
-    .Y(_276_)
-  );
-  sky130_fd_sc_hd__a22o_1 _603_ (
-    .A1(byte_shreg[7]),
-    .A2(_201_),
-    .B1(_276_),
-    .B2(byte_shreg[6]),
-    .X(_045_)
-  );
-  sky130_fd_sc_hd__a22o_1 _604_ (
-    .A1(byte_shreg[6]),
-    .A2(_201_),
-    .B1(_276_),
-    .B2(byte_shreg[5]),
-    .X(_046_)
-  );
-  sky130_fd_sc_hd__inv_1 _605_ (
-    .A(\g_eop_duration_qualify.se0_since [4]),
-    .Y(_277_)
-  );
-  sky130_fd_sc_hd__and3_1 _606_ (
-    .A(\g_eop_duration_qualify.se0_since [1]),
-    .B(\g_eop_duration_qualify.se0_since [0]),
-    .C(\g_eop_duration_qualify.se0_since [2]),
-    .X(_278_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _607_ (
-    .A1(\g_eop_duration_qualify.se0_since [3]),
-    .A2(_278_),
-    .B1(_220_),
-    .Y(_279_)
-  );
-  sky130_fd_sc_hd__a31oi_1 _608_ (
-    .A1(\g_eop_duration_qualify.se0_since [3]),
-    .A2(_277_),
-    .A3(_278_),
-    .B1(_279_),
-    .Y(_047_)
-  );
-  sky130_fd_sc_hd__nand3_1 _609_ (
-    .A(\g_eop_duration_qualify.se0_since [3]),
-    .B(\g_eop_duration_qualify.se0_since [4]),
-    .C(_278_),
-    .Y(_280_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _610_ (
-    .A1(\g_eop_duration_qualify.se0_since [1]),
-    .A2(\g_eop_duration_qualify.se0_since [0]),
-    .B1(\g_eop_duration_qualify.se0_since [2]),
-    .Y(_281_)
-  );
-  sky130_fd_sc_hd__or2_2 _611_ (
-    .A(_278_),
-    .B(_281_),
-    .X(_282_)
-  );
-  sky130_fd_sc_hd__or3_1 _612_ (
-    .A(dp_sync),
-    .B(dm_sync),
-    .C(_219_),
-    .X(_283_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _613_ (
-    .A1(_280_),
-    .A2(_282_),
-    .B1(_283_),
-    .Y(_048_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _614_ (
-    .A1(sync_shreg[5]),
-    .A2(_189_),
-    .B1(_192_),
-    .Y(_284_)
-  );
-  sky130_fd_sc_hd__clkbuf_1 _615_ (
-    .A(rx_active),
-    .X(_285_)
-  );
-  sky130_fd_sc_hd__nor2b_1 _616_ (
-    .A(_285_),
-    .B_N(bit_valid),
-    .Y(_286_)
-  );
-  sky130_fd_sc_hd__nand2_1 _617_ (
-    .A(sync_shreg[4]),
-    .B(_286_),
-    .Y(_287_)
-  );
-  sky130_fd_sc_hd__nand2_1 _618_ (
-    .A(_284_),
-    .B(_287_),
-    .Y(_049_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _619_ (
-    .A1(sync_shreg[4]),
-    .A2(_189_),
-    .B1(_192_),
-    .Y(_288_)
-  );
-  sky130_fd_sc_hd__nand2_1 _620_ (
-    .A(sync_shreg[3]),
-    .B(_286_),
-    .Y(_289_)
-  );
-  sky130_fd_sc_hd__nand2_1 _621_ (
-    .A(_288_),
-    .B(_289_),
-    .Y(_050_)
-  );
-  sky130_fd_sc_hd__nor3_1 _622_ (
-    .A(_192_),
-    .B(sync_shreg[2]),
-    .C(_189_),
-    .Y(_290_)
-  );
-  sky130_fd_sc_hd__nor3_1 _623_ (
-    .A(_192_),
-    .B(sync_shreg[3]),
-    .C(_286_),
-    .Y(_291_)
-  );
-  sky130_fd_sc_hd__nor2_1 _624_ (
-    .A(_290_),
-    .B(_291_),
-    .Y(_051_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _625_ (
-    .A1(sync_shreg[2]),
-    .A2(_189_),
-    .B1(_192_),
-    .Y(_292_)
-  );
-  sky130_fd_sc_hd__nand2_1 _626_ (
-    .A(sync_shreg[1]),
-    .B(_286_),
-    .Y(_293_)
-  );
-  sky130_fd_sc_hd__nand2_1 _627_ (
-    .A(_292_),
-    .B(_293_),
-    .Y(_052_)
-  );
-  sky130_fd_sc_hd__nor2_1 _628_ (
-    .A(sync_shreg[1]),
-    .B(_286_),
-    .Y(_294_)
-  );
-  sky130_fd_sc_hd__o21bai_1 _629_ (
-    .A1(_190_),
-    .A2(_294_),
-    .B1_N(_192_),
-    .Y(_053_)
-  );
-  sky130_fd_sc_hd__nand2_1 _630_ (
-    .A(out_bit),
-    .B(_286_),
-    .Y(_295_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _631_ (
-    .A1(sync_shreg[0]),
-    .A2(_189_),
-    .B1(_192_),
-    .Y(_296_)
-  );
-  sky130_fd_sc_hd__nand2_1 _632_ (
-    .A(_295_),
-    .B(_296_),
-    .Y(_054_)
-  );
-  sky130_fd_sc_hd__xnor2_1 _633_ (
-    .A(\g_eop_duration_qualify.se0_since [1]),
-    .B(\g_eop_duration_qualify.se0_since [0]),
-    .Y(_297_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _634_ (
-    .A1(_280_),
-    .A2(_297_),
-    .B1(_283_),
-    .Y(_055_)
-  );
-  sky130_fd_sc_hd__nand2_1 _635_ (
-    .A(byte_shreg[7]),
-    .B(_001_),
-    .Y(_298_)
-  );
-  sky130_fd_sc_hd__nand2_1 _636_ (
-    .A(rx_byte[6]),
-    .B(_133_),
-    .Y(_299_)
-  );
-  sky130_fd_sc_hd__nand2_1 _637_ (
-    .A(_298_),
-    .B(_299_),
-    .Y(_056_)
-  );
-  sky130_fd_sc_hd__nand2_1 _638_ (
-    .A(byte_shreg[6]),
-    .B(_001_),
-    .Y(_300_)
-  );
-  sky130_fd_sc_hd__nand2_1 _639_ (
-    .A(rx_byte[5]),
-    .B(_133_),
-    .Y(_301_)
-  );
-  sky130_fd_sc_hd__nand2_1 _640_ (
-    .A(_300_),
-    .B(_301_),
-    .Y(_057_)
-  );
-  sky130_fd_sc_hd__nand2_1 _641_ (
-    .A(byte_shreg[5]),
-    .B(_001_),
-    .Y(_302_)
-  );
-  sky130_fd_sc_hd__nand2_1 _642_ (
-    .A(rx_byte[4]),
-    .B(_133_),
-    .Y(_303_)
-  );
-  sky130_fd_sc_hd__nand2_1 _643_ (
-    .A(_302_),
-    .B(_303_),
-    .Y(_058_)
-  );
-  sky130_fd_sc_hd__nand2_1 _644_ (
-    .A(byte_shreg[4]),
-    .B(_001_),
-    .Y(_304_)
-  );
-  sky130_fd_sc_hd__nand2_1 _645_ (
-    .A(rx_byte[3]),
-    .B(_133_),
-    .Y(_305_)
-  );
-  sky130_fd_sc_hd__nand2_1 _646_ (
-    .A(_304_),
-    .B(_305_),
-    .Y(_059_)
-  );
-  sky130_fd_sc_hd__nand2_1 _647_ (
-    .A(byte_shreg[3]),
-    .B(_001_),
-    .Y(_306_)
-  );
-  sky130_fd_sc_hd__nand2_1 _648_ (
-    .A(rx_byte[2]),
-    .B(_133_),
-    .Y(_307_)
-  );
-  sky130_fd_sc_hd__nand2_1 _649_ (
-    .A(_306_),
-    .B(_307_),
-    .Y(_060_)
-  );
-  sky130_fd_sc_hd__nand2_1 _650_ (
-    .A(byte_shreg[2]),
-    .B(_001_),
-    .Y(_308_)
-  );
-  sky130_fd_sc_hd__nand2_1 _651_ (
-    .A(rx_byte[1]),
-    .B(_133_),
-    .Y(_309_)
-  );
-  sky130_fd_sc_hd__nand2_1 _652_ (
-    .A(_308_),
-    .B(_309_),
-    .Y(_061_)
-  );
-  sky130_fd_sc_hd__nand2_1 _653_ (
-    .A(byte_shreg[1]),
-    .B(_001_),
-    .Y(_310_)
-  );
-  sky130_fd_sc_hd__nand2_1 _654_ (
-    .A(rx_byte[0]),
-    .B(_133_),
-    .Y(_311_)
-  );
-  sky130_fd_sc_hd__nand2_1 _655_ (
-    .A(_310_),
-    .B(_311_),
-    .Y(_062_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _656_ (
-    .A1(\g_eop_duration_qualify.se0_since [0]),
-    .A2(_280_),
-    .B1(_283_),
-    .Y(_063_)
-  );
-  sky130_fd_sc_hd__a22o_1 _657_ (
-    .A1(byte_shreg[5]),
-    .A2(_201_),
-    .B1(_276_),
-    .B2(byte_shreg[4]),
-    .X(_064_)
-  );
-  sky130_fd_sc_hd__a31oi_1 _658_ (
-    .A1(active_cycles[28]),
-    .A2(active_cycles[29]),
-    .A3(_240_),
-    .B1(active_cycles[30]),
-    .Y(_312_)
-  );
-  sky130_fd_sc_hd__nor3_1 _659_ (
-    .A(_195_),
-    .B(_241_),
-    .C(_312_),
-    .Y(_065_)
-  );
-  sky130_fd_sc_hd__and3_1 _660_ (
-    .A(active_cycles[28]),
-    .B(active_cycles[29]),
-    .C(_240_),
-    .X(_313_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _661_ (
-    .A1(active_cycles[28]),
-    .A2(_240_),
-    .B1(active_cycles[29]),
-    .Y(_314_)
-  );
-  sky130_fd_sc_hd__nor3_1 _662_ (
-    .A(_195_),
-    .B(_313_),
-    .C(_314_),
-    .Y(_066_)
-  );
-  sky130_fd_sc_hd__clkbuf_1 _663_ (
-    .A(_196_),
-    .X(_315_)
-  );
-  sky130_fd_sc_hd__clkbuf_1 _664_ (
-    .A(_315_),
-    .X(_316_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _665_ (
-    .A1(active_cycles[28]),
-    .A2(_240_),
-    .B1(_316_),
-    .Y(_317_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _666_ (
-    .A1(active_cycles[28]),
-    .A2(_240_),
-    .B1(_317_),
-    .Y(_067_)
-  );
-  sky130_fd_sc_hd__and3_1 _667_ (
-    .A(active_cycles[25]),
-    .B(active_cycles[26]),
-    .C(_238_),
-    .X(_318_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _668_ (
-    .A1(active_cycles[27]),
-    .A2(_318_),
-    .B1(_316_),
-    .Y(_319_)
-  );
-  sky130_fd_sc_hd__nor2_1 _669_ (
-    .A(_240_),
-    .B(_319_),
-    .Y(_068_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _670_ (
-    .A1(active_cycles[25]),
-    .A2(_238_),
-    .B1(active_cycles[26]),
-    .Y(_320_)
-  );
-  sky130_fd_sc_hd__nor3_1 _671_ (
-    .A(_195_),
-    .B(_318_),
-    .C(_320_),
-    .Y(_069_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _672_ (
-    .A1(active_cycles[25]),
-    .A2(_238_),
-    .B1(_315_),
-    .Y(_321_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _673_ (
-    .A1(active_cycles[25]),
-    .A2(_238_),
-    .B1(_321_),
-    .Y(_070_)
-  );
-  sky130_fd_sc_hd__and3_1 _674_ (
-    .A(active_cycles[22]),
-    .B(active_cycles[23]),
-    .C(_237_),
-    .X(_322_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _675_ (
-    .A1(active_cycles[24]),
-    .A2(_322_),
-    .B1(_316_),
-    .Y(_323_)
-  );
-  sky130_fd_sc_hd__nor2_1 _676_ (
-    .A(_238_),
-    .B(_323_),
-    .Y(_071_)
-  );
-  sky130_fd_sc_hd__nor4_1 _677_ (
-    .A(se0_run[6]),
-    .B(se0_run[7]),
-    .C(se0_run[8]),
-    .D(\g_eop_duration_qualify.se0_edge_seen ),
-    .Y(_324_)
-  );
-  sky130_fd_sc_hd__nor2_1 _678_ (
-    .A(se0_run[2]),
-    .B(se0_run[5]),
-    .Y(_325_)
-  );
-  sky130_fd_sc_hd__nand4_1 _679_ (
-    .A(_142_),
-    .B(_143_),
-    .C(_324_),
-    .D(_325_),
-    .Y(_326_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _680_ (
-    .A1(\g_eop_duration_qualify.se0_since [1]),
-    .A2(\g_eop_duration_qualify.se0_since [0]),
-    .B1(\g_eop_duration_qualify.se0_since [2]),
-    .Y(_327_)
-  );
-  sky130_fd_sc_hd__nor3b_1 _681_ (
-    .A(\g_eop_duration_qualify.se0_age [4]),
-    .B(\g_eop_duration_qualify.se0_age [3]),
-    .C_N(\g_eop_duration_qualify.se0_edge_seen ),
-    .Y(_328_)
-  );
-  sky130_fd_sc_hd__a211oi_1 _682_ (
-    .A1(\g_eop_duration_qualify.se0_age [2]),
-    .A2(\g_eop_duration_qualify.se0_age [1]),
-    .B1(\g_eop_duration_qualify.se0_since [3]),
-    .C1(\g_eop_duration_qualify.se0_since [4]),
-    .Y(_329_)
-  );
-  sky130_fd_sc_hd__a31oi_1 _683_ (
-    .A1(_327_),
-    .A2(_328_),
-    .A3(_329_),
-    .B1(_210_),
-    .Y(_330_)
-  );
-  sky130_fd_sc_hd__nand2_1 _684_ (
-    .A(_326_),
-    .B(_330_),
-    .Y(_331_)
-  );
-  sky130_fd_sc_hd__nand3b_1 _685_ (
-    .A_N(bus_reset_detected),
-    .B(_331_),
-    .C(_285_),
-    .Y(_332_)
-  );
-  sky130_fd_sc_hd__o21bai_1 _686_ (
-    .A1(_128_),
-    .A2(_332_),
-    .B1_N(_275_),
-    .Y(_072_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _687_ (
-    .A1(active_cycles[22]),
-    .A2(_237_),
-    .B1(active_cycles[23]),
-    .Y(_333_)
-  );
-  sky130_fd_sc_hd__nor3_1 _688_ (
-    .A(_195_),
-    .B(_322_),
-    .C(_333_),
-    .Y(_073_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _689_ (
-    .A1(active_cycles[22]),
-    .A2(_237_),
-    .B1(_315_),
-    .Y(_334_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _690_ (
-    .A1(active_cycles[22]),
-    .A2(_237_),
-    .B1(_334_),
-    .Y(_074_)
-  );
-  sky130_fd_sc_hd__nand2_1 _691_ (
-    .A(sync_shreg[5]),
-    .B(_286_),
-    .Y(_335_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _692_ (
-    .A1(sync_shreg[6]),
-    .A2(_189_),
-    .B1(_192_),
-    .Y(_336_)
-  );
-  sky130_fd_sc_hd__nand2_1 _693_ (
-    .A(_335_),
-    .B(_336_),
-    .Y(_075_)
-  );
-  sky130_fd_sc_hd__and3_1 _694_ (
-    .A(rx_active),
-    .B(active_cycles[12]),
-    .C(_231_),
-    .X(_337_)
-  );
-  sky130_fd_sc_hd__and3_1 _695_ (
-    .A(active_cycles[13]),
-    .B(active_cycles[14]),
-    .C(_337_),
-    .X(_338_)
-  );
-  sky130_fd_sc_hd__and2_1 _696_ (
-    .A(active_cycles[15]),
-    .B(_338_),
-    .X(_339_)
-  );
-  sky130_fd_sc_hd__and3_1 _697_ (
-    .A(active_cycles[16]),
-    .B(active_cycles[17]),
-    .C(_339_),
-    .X(_340_)
-  );
-  sky130_fd_sc_hd__and4_1 _698_ (
-    .A(active_cycles[18]),
-    .B(active_cycles[19]),
-    .C(active_cycles[20]),
-    .D(_340_),
-    .X(_341_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _699_ (
-    .A1(active_cycles[21]),
-    .A2(_341_),
-    .B1(_316_),
-    .Y(_342_)
-  );
-  sky130_fd_sc_hd__nor2_1 _700_ (
-    .A(_237_),
-    .B(_342_),
-    .Y(_076_)
-  );
-  sky130_fd_sc_hd__nor2_1 _701_ (
-    .A(_219_),
-    .B(\g_eop_duration_qualify.se0_edge_seen ),
-    .Y(_343_)
-  );
-  sky130_fd_sc_hd__nor2_1 _702_ (
-    .A(_148_),
-    .B(_343_),
-    .Y(_077_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _703_ (
-    .A1(_134_),
-    .A2(_211_),
-    .B1(_215_),
-    .Y(_078_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _704_ (
-    .A1(active_cycles[19]),
-    .A2(_236_),
-    .B1(active_cycles[20]),
-    .Y(_344_)
-  );
-  sky130_fd_sc_hd__nor3_1 _705_ (
-    .A(_195_),
-    .B(_341_),
-    .C(_344_),
-    .Y(_079_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _706_ (
-    .A1(active_cycles[19]),
-    .A2(_236_),
-    .B1(_315_),
-    .Y(_345_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _707_ (
-    .A1(active_cycles[19]),
-    .A2(_236_),
-    .B1(_345_),
-    .Y(_080_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _708_ (
-    .A1(active_cycles[18]),
-    .A2(_340_),
-    .B1(_316_),
-    .Y(_346_)
-  );
-  sky130_fd_sc_hd__nor2_1 _709_ (
-    .A(_236_),
-    .B(_346_),
-    .Y(_081_)
-  );
-  sky130_fd_sc_hd__a31oi_1 _710_ (
-    .A1(_285_),
-    .A2(_231_),
-    .A3(_234_),
-    .B1(active_cycles[17]),
-    .Y(_347_)
-  );
-  sky130_fd_sc_hd__nand2_1 _711_ (
-    .A(_316_),
-    .B(_235_),
-    .Y(_348_)
-  );
-  sky130_fd_sc_hd__nor2_1 _712_ (
-    .A(_347_),
-    .B(_348_),
-    .Y(_082_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _713_ (
-    .A1(active_cycles[16]),
-    .A2(_339_),
-    .B1(_315_),
-    .Y(_349_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _714_ (
-    .A1(active_cycles[16]),
-    .A2(_339_),
-    .B1(_349_),
-    .Y(_083_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _715_ (
-    .A1(active_cycles[15]),
-    .A2(_338_),
-    .B1(_316_),
-    .Y(_350_)
-  );
-  sky130_fd_sc_hd__nor2_1 _716_ (
-    .A(_339_),
-    .B(_350_),
-    .Y(_084_)
-  );
-  sky130_fd_sc_hd__and2_1 _717_ (
-    .A(_285_),
-    .B(_231_),
-    .X(_351_)
-  );
-  sky130_fd_sc_hd__and3_1 _718_ (
-    .A(active_cycles[12]),
-    .B(active_cycles[13]),
-    .C(_351_),
-    .X(_352_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _719_ (
-    .A1(active_cycles[14]),
-    .A2(_352_),
-    .B1(_316_),
-    .Y(_353_)
-  );
-  sky130_fd_sc_hd__nor2_1 _720_ (
-    .A(_338_),
-    .B(_353_),
-    .Y(_085_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _721_ (
-    .A1(active_cycles[13]),
-    .A2(_337_),
-    .B1(_316_),
-    .Y(_354_)
-  );
-  sky130_fd_sc_hd__nor2_1 _722_ (
-    .A(_352_),
-    .B(_354_),
-    .Y(_086_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _723_ (
-    .A1(active_cycles[12]),
-    .A2(_351_),
-    .B1(_316_),
-    .Y(_355_)
-  );
-  sky130_fd_sc_hd__nor2_1 _724_ (
-    .A(_337_),
-    .B(_355_),
-    .Y(_087_)
-  );
-  sky130_fd_sc_hd__nor3_1 _725_ (
-    .A(_228_),
-    .B(_229_),
-    .C(_230_),
-    .Y(_356_)
-  );
-  sky130_fd_sc_hd__a31oi_1 _726_ (
-    .A1(_285_),
-    .A2(active_cycles[10]),
-    .A3(_356_),
-    .B1(active_cycles[11]),
-    .Y(_357_)
-  );
-  sky130_fd_sc_hd__nor3_1 _727_ (
-    .A(_275_),
-    .B(_351_),
-    .C(_357_),
-    .Y(_088_)
-  );
-  sky130_fd_sc_hd__and4_1 _728_ (
+  sky130_fd_sc_hd__and4_1 _420_ (
     .A(rx_active),
     .B(active_cycles[1]),
     .C(active_cycles[0]),
     .D(active_cycles[2]),
-    .X(_358_)
+    .X(_173_)
   );
-  sky130_fd_sc_hd__nor2b_1 _729_ (
-    .A(_229_),
-    .B_N(_358_),
-    .Y(_359_)
+  sky130_fd_sc_hd__and4_1 _421_ (
+    .A(active_cycles[3]),
+    .B(active_cycles[4]),
+    .C(active_cycles[5]),
+    .D(_173_),
+    .X(_174_)
   );
-  sky130_fd_sc_hd__and2_1 _730_ (
-    .A(active_cycles[5]),
-    .B(_359_),
-    .X(_360_)
-  );
-  sky130_fd_sc_hd__nor2b_1 _731_ (
-    .A(_228_),
-    .B_N(_360_),
-    .Y(_361_)
-  );
-  sky130_fd_sc_hd__xnor2_1 _732_ (
-    .A(active_cycles[10]),
-    .B(_361_),
-    .Y(_362_)
-  );
-  sky130_fd_sc_hd__nor2_1 _733_ (
-    .A(_275_),
-    .B(_362_),
-    .Y(_089_)
-  );
-  sky130_fd_sc_hd__and3_1 _734_ (
+  sky130_fd_sc_hd__nand4_1 _422_ (
     .A(active_cycles[6]),
     .B(active_cycles[7]),
-    .C(_360_),
-    .X(_363_)
+    .C(active_cycles[8]),
+    .D(_174_),
+    .Y(_175_)
   );
-  sky130_fd_sc_hd__a21oi_1 _735_ (
-    .A1(active_cycles[8]),
-    .A2(_363_),
-    .B1(active_cycles[9]),
-    .Y(_364_)
+  sky130_fd_sc_hd__nor4_1 _423_ (
+    .A(_104_),
+    .B(_172_),
+    .C(_106_),
+    .D(_175_),
+    .Y(_176_)
   );
-  sky130_fd_sc_hd__nor3_1 _736_ (
-    .A(_275_),
-    .B(_361_),
-    .C(_364_),
-    .Y(_090_)
+  sky130_fd_sc_hd__and4_1 _424_ (
+    .A(active_cycles[13]),
+    .B(active_cycles[14]),
+    .C(active_cycles[15]),
+    .D(_176_),
+    .X(_177_)
   );
-  sky130_fd_sc_hd__o21ai_0 _737_ (
-    .A1(active_cycles[8]),
-    .A2(_363_),
-    .B1(_315_),
-    .Y(_365_)
+  sky130_fd_sc_hd__a21oi_1 _425_ (
+    .A1(active_cycles[16]),
+    .A2(_177_),
+    .B1(active_cycles[17]),
+    .Y(_178_)
   );
-  sky130_fd_sc_hd__a21oi_1 _738_ (
-    .A1(active_cycles[8]),
-    .A2(_363_),
-    .B1(_365_),
-    .Y(_091_)
+  sky130_fd_sc_hd__and3_1 _426_ (
+    .A(_162_),
+    .B(_163_),
+    .C(_165_),
+    .X(_179_)
   );
-  sky130_fd_sc_hd__a21oi_1 _739_ (
-    .A1(active_cycles[6]),
-    .A2(_360_),
-    .B1(active_cycles[7]),
-    .Y(_366_)
+  sky130_fd_sc_hd__clkbuf_1 _427_ (
+    .A(_179_),
+    .X(_180_)
   );
-  sky130_fd_sc_hd__nor3_1 _740_ (
-    .A(_275_),
-    .B(_363_),
-    .C(_366_),
-    .Y(_092_)
+  sky130_fd_sc_hd__a311oi_1 _428_ (
+    .A1(active_cycles[16]),
+    .A2(active_cycles[17]),
+    .A3(_177_),
+    .B1(_178_),
+    .C1(_180_),
+    .Y(_014_)
   );
-  sky130_fd_sc_hd__o21ai_0 _741_ (
-    .A1(active_cycles[6]),
-    .A2(_360_),
-    .B1(_315_),
-    .Y(_367_)
+  sky130_fd_sc_hd__mux2_2 _429_ (
+    .A0(rx_byte[7]),
+    .A1(out_bit),
+    .S(_001_),
+    .X(_015_)
   );
-  sky130_fd_sc_hd__a21oi_1 _742_ (
-    .A1(active_cycles[6]),
-    .A2(_360_),
-    .B1(_367_),
-    .Y(_093_)
+  sky130_fd_sc_hd__o21ai_0 _430_ (
+    .A1(j_run[0]),
+    .A2(_129_),
+    .B1(_142_),
+    .Y(_016_)
   );
-  sky130_fd_sc_hd__a21oi_1 _743_ (
-    .A1(se0_run[18]),
+  sky130_fd_sc_hd__nand2_1 _431_ (
+    .A(_111_),
+    .B(_166_),
+    .Y(_181_)
+  );
+  sky130_fd_sc_hd__nand2_1 _432_ (
+    .A(_160_),
+    .B(_181_),
+    .Y(_182_)
+  );
+  sky130_fd_sc_hd__clkbuf_1 _433_ (
+    .A(_182_),
+    .X(_183_)
+  );
+  sky130_fd_sc_hd__clkbuf_1 _434_ (
+    .A(_166_),
+    .X(_184_)
+  );
+  sky130_fd_sc_hd__nand2_1 _435_ (
+    .A(byte_shreg[7]),
+    .B(_184_),
+    .Y(_185_)
+  );
+  sky130_fd_sc_hd__nand2_1 _436_ (
+    .A(byte_shreg[6]),
+    .B(_183_),
+    .Y(_186_)
+  );
+  sky130_fd_sc_hd__o21ai_0 _437_ (
+    .A1(_183_),
+    .A2(_185_),
+    .B1(_186_),
+    .Y(_017_)
+  );
+  sky130_fd_sc_hd__nand2_1 _438_ (
+    .A(byte_shreg[6]),
+    .B(_184_),
+    .Y(_187_)
+  );
+  sky130_fd_sc_hd__nand2_1 _439_ (
+    .A(byte_shreg[5]),
+    .B(_183_),
+    .Y(_188_)
+  );
+  sky130_fd_sc_hd__o21ai_0 _440_ (
+    .A1(_183_),
+    .A2(_187_),
+    .B1(_188_),
+    .Y(_018_)
+  );
+  sky130_fd_sc_hd__inv_1 _441_ (
+    .A(\g_eop_duration_qualify.se0_since [4]),
+    .Y(_189_)
+  );
+  sky130_fd_sc_hd__and3_1 _442_ (
+    .A(\g_eop_duration_qualify.se0_since [0]),
+    .B(\g_eop_duration_qualify.se0_since [1]),
+    .C(\g_eop_duration_qualify.se0_since [2]),
+    .X(_190_)
+  );
+  sky130_fd_sc_hd__o21ai_0 _443_ (
+    .A1(\g_eop_duration_qualify.se0_since [3]),
+    .A2(_190_),
+    .B1(_157_),
+    .Y(_191_)
+  );
+  sky130_fd_sc_hd__a31oi_1 _444_ (
+    .A1(\g_eop_duration_qualify.se0_since [3]),
+    .A2(_189_),
+    .A3(_190_),
+    .B1(_191_),
+    .Y(_019_)
+  );
+  sky130_fd_sc_hd__or3_1 _445_ (
+    .A(dp_sync),
+    .B(dm_sync),
+    .C(rxd_edge),
+    .X(_192_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _446_ (
+    .A1(\g_eop_duration_qualify.se0_since [0]),
+    .A2(\g_eop_duration_qualify.se0_since [1]),
+    .B1(\g_eop_duration_qualify.se0_since [2]),
+    .Y(_193_)
+  );
+  sky130_fd_sc_hd__nand3_1 _447_ (
+    .A(\g_eop_duration_qualify.se0_since [3]),
+    .B(\g_eop_duration_qualify.se0_since [4]),
+    .C(_190_),
+    .Y(_194_)
+  );
+  sky130_fd_sc_hd__o21a_1 _448_ (
+    .A1(_190_),
+    .A2(_193_),
+    .B1(_194_),
+    .X(_195_)
+  );
+  sky130_fd_sc_hd__nor2_1 _449_ (
+    .A(_192_),
+    .B(_195_),
+    .Y(_020_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _450_ (
+    .A1(sync_shreg[5]),
     .A2(_161_),
-    .B1(se0_run[19]),
-    .Y(_368_)
+    .B1(_164_),
+    .Y(_196_)
   );
-  sky130_fd_sc_hd__nor2_1 _744_ (
-    .A(_148_),
-    .B(_368_),
-    .Y(_094_)
+  sky130_fd_sc_hd__nor2b_1 _451_ (
+    .A(_110_),
+    .B_N(bit_valid),
+    .Y(_197_)
   );
-  sky130_fd_sc_hd__nor2_1 _745_ (
+  sky130_fd_sc_hd__nand2_1 _452_ (
+    .A(sync_shreg[4]),
+    .B(_197_),
+    .Y(_198_)
+  );
+  sky130_fd_sc_hd__nand2_1 _453_ (
+    .A(_196_),
+    .B(_198_),
+    .Y(_021_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _454_ (
+    .A1(sync_shreg[4]),
+    .A2(_161_),
+    .B1(_164_),
+    .Y(_199_)
+  );
+  sky130_fd_sc_hd__nand2_1 _455_ (
+    .A(sync_shreg[3]),
+    .B(_197_),
+    .Y(_200_)
+  );
+  sky130_fd_sc_hd__nand2_1 _456_ (
+    .A(_199_),
+    .B(_200_),
+    .Y(_022_)
+  );
+  sky130_fd_sc_hd__nor3_1 _457_ (
+    .A(_164_),
+    .B(sync_shreg[2]),
+    .C(_161_),
+    .Y(_201_)
+  );
+  sky130_fd_sc_hd__nor3_1 _458_ (
+    .A(_164_),
+    .B(sync_shreg[3]),
+    .C(_197_),
+    .Y(_202_)
+  );
+  sky130_fd_sc_hd__nor2_1 _459_ (
+    .A(_201_),
+    .B(_202_),
+    .Y(_023_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _460_ (
+    .A1(sync_shreg[2]),
+    .A2(_161_),
+    .B1(_164_),
+    .Y(_203_)
+  );
+  sky130_fd_sc_hd__nand2_1 _461_ (
+    .A(sync_shreg[1]),
+    .B(_197_),
+    .Y(_204_)
+  );
+  sky130_fd_sc_hd__nand2_1 _462_ (
+    .A(_203_),
+    .B(_204_),
+    .Y(_024_)
+  );
+  sky130_fd_sc_hd__nor2_1 _463_ (
+    .A(sync_shreg[1]),
+    .B(_197_),
+    .Y(_205_)
+  );
+  sky130_fd_sc_hd__inv_1 _464_ (
+    .A(_164_),
+    .Y(_206_)
+  );
+  sky130_fd_sc_hd__o21ai_0 _465_ (
+    .A1(_162_),
+    .A2(_205_),
+    .B1(_206_),
+    .Y(_025_)
+  );
+  sky130_fd_sc_hd__nand2_1 _466_ (
+    .A(out_bit),
+    .B(_197_),
+    .Y(_207_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _467_ (
+    .A1(sync_shreg[0]),
+    .A2(_161_),
+    .B1(_164_),
+    .Y(_208_)
+  );
+  sky130_fd_sc_hd__nand2_1 _468_ (
+    .A(_207_),
+    .B(_208_),
+    .Y(_026_)
+  );
+  sky130_fd_sc_hd__xnor2_1 _469_ (
+    .A(\g_eop_duration_qualify.se0_since [0]),
+    .B(\g_eop_duration_qualify.se0_since [1]),
+    .Y(_209_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _470_ (
+    .A1(_194_),
+    .A2(_209_),
+    .B1(_192_),
+    .Y(_027_)
+  );
+  sky130_fd_sc_hd__mux2_2 _471_ (
+    .A0(rx_byte[6]),
+    .A1(byte_shreg[7]),
+    .S(_001_),
+    .X(_028_)
+  );
+  sky130_fd_sc_hd__mux2_2 _472_ (
+    .A0(rx_byte[5]),
+    .A1(byte_shreg[6]),
+    .S(_001_),
+    .X(_029_)
+  );
+  sky130_fd_sc_hd__mux2_2 _473_ (
+    .A0(rx_byte[4]),
+    .A1(byte_shreg[5]),
+    .S(_001_),
+    .X(_030_)
+  );
+  sky130_fd_sc_hd__mux2_2 _474_ (
+    .A0(rx_byte[3]),
+    .A1(byte_shreg[4]),
+    .S(_001_),
+    .X(_031_)
+  );
+  sky130_fd_sc_hd__mux2_2 _475_ (
+    .A0(rx_byte[2]),
+    .A1(byte_shreg[3]),
+    .S(_001_),
+    .X(_032_)
+  );
+  sky130_fd_sc_hd__mux2_2 _476_ (
+    .A0(rx_byte[1]),
+    .A1(byte_shreg[2]),
+    .S(_001_),
+    .X(_033_)
+  );
+  sky130_fd_sc_hd__mux2_2 _477_ (
+    .A0(rx_byte[0]),
+    .A1(byte_shreg[1]),
+    .S(_001_),
+    .X(_034_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _478_ (
+    .A1(\g_eop_duration_qualify.se0_since [0]),
+    .A2(_194_),
+    .B1(_192_),
+    .Y(_035_)
+  );
+  sky130_fd_sc_hd__nand2_1 _479_ (
+    .A(byte_shreg[5]),
+    .B(_184_),
+    .Y(_210_)
+  );
+  sky130_fd_sc_hd__nand2_1 _480_ (
+    .A(byte_shreg[4]),
+    .B(_183_),
+    .Y(_211_)
+  );
+  sky130_fd_sc_hd__o21ai_0 _481_ (
+    .A1(_183_),
+    .A2(_210_),
+    .B1(_211_),
+    .Y(_036_)
+  );
+  sky130_fd_sc_hd__o21ai_0 _482_ (
+    .A1(active_cycles[16]),
+    .A2(_177_),
+    .B1(_167_),
+    .Y(_212_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _483_ (
+    .A1(active_cycles[16]),
+    .A2(_177_),
+    .B1(_212_),
+    .Y(_037_)
+  );
+  sky130_fd_sc_hd__and2_1 _484_ (
+    .A(active_cycles[13]),
+    .B(_176_),
+    .X(_213_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _485_ (
+    .A1(active_cycles[14]),
+    .A2(_213_),
+    .B1(active_cycles[15]),
+    .Y(_214_)
+  );
+  sky130_fd_sc_hd__nor3_1 _486_ (
+    .A(_180_),
+    .B(_177_),
+    .C(_214_),
+    .Y(_038_)
+  );
+  sky130_fd_sc_hd__o21ai_0 _487_ (
+    .A1(active_cycles[14]),
+    .A2(_213_),
+    .B1(_167_),
+    .Y(_215_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _488_ (
+    .A1(active_cycles[14]),
+    .A2(_213_),
+    .B1(_215_),
+    .Y(_039_)
+  );
+  sky130_fd_sc_hd__o21ai_0 _489_ (
+    .A1(active_cycles[13]),
+    .A2(_176_),
+    .B1(_167_),
+    .Y(_216_)
+  );
+  sky130_fd_sc_hd__nor2_1 _490_ (
+    .A(_213_),
+    .B(_216_),
+    .Y(_040_)
+  );
+  sky130_fd_sc_hd__nor3_1 _491_ (
+    .A(_104_),
+    .B(_106_),
+    .C(_175_),
+    .Y(_217_)
+  );
+  sky130_fd_sc_hd__o21ai_0 _492_ (
+    .A1(active_cycles[12]),
+    .A2(_217_),
+    .B1(_167_),
+    .Y(_218_)
+  );
+  sky130_fd_sc_hd__nor2_1 _493_ (
+    .A(_176_),
+    .B(_218_),
+    .Y(_041_)
+  );
+  sky130_fd_sc_hd__nor2_1 _494_ (
+    .A(_104_),
+    .B(_175_),
+    .Y(_219_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _495_ (
+    .A1(active_cycles[10]),
+    .A2(_219_),
+    .B1(active_cycles[11]),
+    .Y(_220_)
+  );
+  sky130_fd_sc_hd__nor3_1 _496_ (
+    .A(_180_),
+    .B(_217_),
+    .C(_220_),
+    .Y(_042_)
+  );
+  sky130_fd_sc_hd__o21ai_0 _497_ (
+    .A1(active_cycles[10]),
+    .A2(_219_),
+    .B1(_167_),
+    .Y(_221_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _498_ (
+    .A1(active_cycles[10]),
+    .A2(_219_),
+    .B1(_221_),
+    .Y(_043_)
+  );
+  sky130_fd_sc_hd__and3_1 _499_ (
+    .A(active_cycles[6]),
+    .B(active_cycles[7]),
+    .C(_174_),
+    .X(_222_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _500_ (
+    .A1(active_cycles[8]),
+    .A2(_222_),
+    .B1(active_cycles[9]),
+    .Y(_223_)
+  );
+  sky130_fd_sc_hd__nor3_1 _501_ (
+    .A(_180_),
+    .B(_219_),
+    .C(_223_),
+    .Y(_044_)
+  );
+  sky130_fd_sc_hd__o21ai_0 _502_ (
+    .A1(active_cycles[8]),
+    .A2(_222_),
+    .B1(_167_),
+    .Y(_224_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _503_ (
+    .A1(active_cycles[8]),
+    .A2(_222_),
+    .B1(_224_),
+    .Y(_045_)
+  );
+  sky130_fd_sc_hd__and2_1 _504_ (
+    .A(active_cycles[6]),
+    .B(_174_),
+    .X(_225_)
+  );
+  sky130_fd_sc_hd__o21ai_0 _505_ (
+    .A1(active_cycles[7]),
+    .A2(_225_),
+    .B1(_167_),
+    .Y(_226_)
+  );
+  sky130_fd_sc_hd__nor2_1 _506_ (
+    .A(_222_),
+    .B(_226_),
+    .Y(_046_)
+  );
+  sky130_fd_sc_hd__nor2_1 _507_ (
+    .A(active_cycles[6]),
+    .B(_174_),
+    .Y(_227_)
+  );
+  sky130_fd_sc_hd__nor3_1 _508_ (
+    .A(_180_),
+    .B(_225_),
+    .C(_227_),
+    .Y(_047_)
+  );
+  sky130_fd_sc_hd__and3_1 _509_ (
+    .A(active_cycles[3]),
+    .B(active_cycles[4]),
+    .C(_173_),
+    .X(_228_)
+  );
+  sky130_fd_sc_hd__nor2_1 _510_ (
     .A(active_cycles[5]),
-    .B(_359_),
-    .Y(_369_)
+    .B(_228_),
+    .Y(_229_)
   );
-  sky130_fd_sc_hd__nor3_1 _746_ (
-    .A(_275_),
-    .B(_360_),
-    .C(_369_),
-    .Y(_095_)
+  sky130_fd_sc_hd__nor3_1 _511_ (
+    .A(_180_),
+    .B(_174_),
+    .C(_229_),
+    .Y(_048_)
   );
-  sky130_fd_sc_hd__a21oi_1 _747_ (
+  sky130_fd_sc_hd__a21oi_1 _512_ (
     .A1(active_cycles[3]),
-    .A2(_358_),
+    .A2(_173_),
     .B1(active_cycles[4]),
-    .Y(_370_)
+    .Y(_230_)
   );
-  sky130_fd_sc_hd__nor3_1 _748_ (
-    .A(_275_),
-    .B(_359_),
-    .C(_370_),
-    .Y(_096_)
+  sky130_fd_sc_hd__nor3_1 _513_ (
+    .A(_180_),
+    .B(_228_),
+    .C(_230_),
+    .Y(_049_)
   );
-  sky130_fd_sc_hd__o21ai_0 _749_ (
+  sky130_fd_sc_hd__o21ai_0 _514_ (
     .A1(active_cycles[3]),
-    .A2(_358_),
-    .B1(_315_),
-    .Y(_371_)
+    .A2(_173_),
+    .B1(_167_),
+    .Y(_231_)
   );
-  sky130_fd_sc_hd__a21oi_1 _750_ (
+  sky130_fd_sc_hd__a21oi_1 _515_ (
     .A1(active_cycles[3]),
-    .A2(_358_),
-    .B1(_371_),
-    .Y(_097_)
+    .A2(_173_),
+    .B1(_231_),
+    .Y(_050_)
   );
-  sky130_fd_sc_hd__a31oi_1 _751_ (
-    .A1(_285_),
+  sky130_fd_sc_hd__a31oi_1 _516_ (
+    .A1(_110_),
     .A2(active_cycles[1]),
     .A3(active_cycles[0]),
     .B1(active_cycles[2]),
-    .Y(_372_)
+    .Y(_232_)
   );
-  sky130_fd_sc_hd__nor3_1 _752_ (
-    .A(_275_),
-    .B(_358_),
-    .C(_372_),
-    .Y(_098_)
+  sky130_fd_sc_hd__nor3_1 _517_ (
+    .A(_180_),
+    .B(_173_),
+    .C(_232_),
+    .Y(_051_)
   );
-  sky130_fd_sc_hd__a21oi_1 _753_ (
-    .A1(_285_),
+  sky130_fd_sc_hd__nand2_1 _518_ (
+    .A(_110_),
+    .B(active_cycles[0]),
+    .Y(_233_)
+  );
+  sky130_fd_sc_hd__xor2_1 _519_ (
+    .A(active_cycles[1]),
+    .B(_233_),
+    .X(_234_)
+  );
+  sky130_fd_sc_hd__nor2_1 _520_ (
+    .A(_180_),
+    .B(_234_),
+    .Y(_052_)
+  );
+  sky130_fd_sc_hd__o21ai_0 _521_ (
+    .A1(_110_),
     .A2(active_cycles[0]),
-    .B1(active_cycles[1]),
-    .Y(_373_)
+    .B1(_184_),
+    .Y(_235_)
   );
-  sky130_fd_sc_hd__a311oi_1 _754_ (
-    .A1(_285_),
-    .A2(active_cycles[1]),
-    .A3(active_cycles[0]),
-    .B1(_195_),
-    .C1(_373_),
-    .Y(_099_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _755_ (
-    .A1(_285_),
+  sky130_fd_sc_hd__a21oi_1 _522_ (
+    .A1(_110_),
     .A2(active_cycles[0]),
-    .B1(_315_),
-    .Y(_374_)
+    .B1(_235_),
+    .Y(_053_)
   );
-  sky130_fd_sc_hd__a21oi_1 _756_ (
-    .A1(_285_),
-    .A2(active_cycles[0]),
-    .B1(_374_),
-    .Y(_100_)
+  sky130_fd_sc_hd__inv_1 _523_ (
+    .A(\g_eop_duration_qualify.se0_cycles [4]),
+    .Y(_236_)
   );
-  sky130_fd_sc_hd__nand2b_1 _757_ (
-    .A_N(\g_eop_duration_qualify.se0_cycles [4]),
-    .B(\g_eop_duration_qualify.se0_cycles [3]),
-    .Y(_375_)
+  sky130_fd_sc_hd__o21ai_0 _524_ (
+    .A1(\g_eop_duration_qualify.se0_cycles [3]),
+    .A2(_170_),
+    .B1(_158_),
+    .Y(_237_)
   );
-  sky130_fd_sc_hd__a21oi_1 _758_ (
-    .A1(_158_),
-    .A2(_375_),
-    .B1(_224_),
-    .Y(_376_)
+  sky130_fd_sc_hd__a31oi_1 _525_ (
+    .A1(\g_eop_duration_qualify.se0_cycles [3]),
+    .A2(_236_),
+    .A3(_170_),
+    .B1(_237_),
+    .Y(_054_)
   );
-  sky130_fd_sc_hd__a21oi_1 _759_ (
-    .A1(_224_),
-    .A2(_225_),
-    .B1(_376_),
-    .Y(_101_)
-  );
-  sky130_fd_sc_hd__nand2_1 _760_ (
-    .A(_158_),
-    .B(_224_),
-    .Y(_377_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _761_ (
+  sky130_fd_sc_hd__a21oi_1 _526_ (
     .A1(\g_eop_duration_qualify.se0_cycles [1]),
     .A2(\g_eop_duration_qualify.se0_cycles [0]),
     .B1(\g_eop_duration_qualify.se0_cycles [2]),
-    .Y(_378_)
+    .Y(_238_)
   );
-  sky130_fd_sc_hd__nand2_1 _762_ (
-    .A(\g_eop_duration_qualify.se0_cycles [4]),
-    .B(_226_),
-    .Y(_379_)
+  sky130_fd_sc_hd__nand4_1 _527_ (
+    .A(\g_eop_duration_qualify.se0_cycles [3]),
+    .B(\g_eop_duration_qualify.se0_cycles [4]),
+    .C(_158_),
+    .D(_170_),
+    .Y(_239_)
   );
-  sky130_fd_sc_hd__o21ai_0 _763_ (
-    .A1(_377_),
-    .A2(_378_),
-    .B1(_379_),
+  sky130_fd_sc_hd__o31ai_1 _528_ (
+    .A1(_156_),
+    .A2(_170_),
+    .A3(_238_),
+    .B1(_239_),
+    .Y(_055_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _529_ (
+    .A1(\g_eop_duration_qualify.se0_cycles [1]),
+    .A2(\g_eop_duration_qualify.se0_cycles [0]),
+    .B1(_156_),
+    .Y(_240_)
+  );
+  sky130_fd_sc_hd__o21ai_0 _530_ (
+    .A1(\g_eop_duration_qualify.se0_cycles [1]),
+    .A2(\g_eop_duration_qualify.se0_cycles [0]),
+    .B1(_240_),
+    .Y(_241_)
+  );
+  sky130_fd_sc_hd__nand2_1 _531_ (
+    .A(_239_),
+    .B(_241_),
+    .Y(_056_)
+  );
+  sky130_fd_sc_hd__o21ai_0 _532_ (
+    .A1(\g_eop_duration_qualify.se0_cycles [0]),
+    .A2(_156_),
+    .B1(_239_),
+    .Y(_057_)
+  );
+  sky130_fd_sc_hd__nor2_1 _533_ (
+    .A(stuff_err),
+    .B(_109_),
+    .Y(_242_)
+  );
+  sky130_fd_sc_hd__nor2_1 _534_ (
+    .A(se0_run[6]),
+    .B(se0_run[7]),
+    .Y(_243_)
+  );
+  sky130_fd_sc_hd__nor4_1 _535_ (
+    .A(se0_run[2]),
+    .B(se0_run[5]),
+    .C(se0_run[8]),
+    .D(\g_eop_duration_qualify.se0_edge_seen ),
+    .Y(_244_)
+  );
+  sky130_fd_sc_hd__nand3_1 _536_ (
+    .A(_123_),
+    .B(_243_),
+    .C(_244_),
+    .Y(_245_)
+  );
+  sky130_fd_sc_hd__o21ai_0 _537_ (
+    .A1(\g_eop_duration_qualify.se0_since [0]),
+    .A2(\g_eop_duration_qualify.se0_since [1]),
+    .B1(\g_eop_duration_qualify.se0_since [2]),
+    .Y(_246_)
+  );
+  sky130_fd_sc_hd__nor3b_1 _538_ (
+    .A(\g_eop_duration_qualify.se0_age [4]),
+    .B(\g_eop_duration_qualify.se0_age [3]),
+    .C_N(\g_eop_duration_qualify.se0_edge_seen ),
+    .Y(_247_)
+  );
+  sky130_fd_sc_hd__a211oi_1 _539_ (
+    .A1(\g_eop_duration_qualify.se0_age [2]),
+    .A2(\g_eop_duration_qualify.se0_age [1]),
+    .B1(\g_eop_duration_qualify.se0_since [3]),
+    .C1(\g_eop_duration_qualify.se0_since [4]),
+    .Y(_248_)
+  );
+  sky130_fd_sc_hd__a31oi_1 _540_ (
+    .A1(_246_),
+    .A2(_247_),
+    .A3(_248_),
+    .B1(_127_),
+    .Y(_249_)
+  );
+  sky130_fd_sc_hd__o21ai_0 _541_ (
+    .A1(_122_),
+    .A2(_245_),
+    .B1(_249_),
+    .Y(_250_)
+  );
+  sky130_fd_sc_hd__nand4b_1 _542_ (
+    .A_N(bus_reset_detected),
+    .B(_242_),
+    .C(_250_),
+    .D(_110_),
+    .Y(_251_)
+  );
+  sky130_fd_sc_hd__nand2_1 _543_ (
+    .A(_167_),
+    .B(_251_),
+    .Y(_058_)
+  );
+  sky130_fd_sc_hd__nand2_1 _544_ (
+    .A(byte_shreg[4]),
+    .B(_184_),
+    .Y(_252_)
+  );
+  sky130_fd_sc_hd__nand2_1 _545_ (
+    .A(byte_shreg[3]),
+    .B(_183_),
+    .Y(_253_)
+  );
+  sky130_fd_sc_hd__o21ai_0 _546_ (
+    .A1(_182_),
+    .A2(_252_),
+    .B1(_253_),
+    .Y(_059_)
+  );
+  sky130_fd_sc_hd__nand2_1 _547_ (
+    .A(byte_shreg[3]),
+    .B(_184_),
+    .Y(_254_)
+  );
+  sky130_fd_sc_hd__nand2_1 _548_ (
+    .A(byte_shreg[2]),
+    .B(_183_),
+    .Y(_255_)
+  );
+  sky130_fd_sc_hd__o21ai_0 _549_ (
+    .A1(_182_),
+    .A2(_254_),
+    .B1(_255_),
+    .Y(_060_)
+  );
+  sky130_fd_sc_hd__nand2_1 _550_ (
+    .A(sync_shreg[5]),
+    .B(_197_),
+    .Y(_256_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _551_ (
+    .A1(sync_shreg[6]),
+    .A2(_161_),
+    .B1(_164_),
+    .Y(_257_)
+  );
+  sky130_fd_sc_hd__nand2_1 _552_ (
+    .A(_256_),
+    .B(_257_),
+    .Y(_061_)
+  );
+  sky130_fd_sc_hd__a22o_1 _553_ (
+    .A1(\g_eop_duration_qualify.se0_age [3]),
+    .A2(_157_),
+    .B1(_159_),
+    .B2(\g_eop_duration_qualify.se0_cycles [3]),
+    .X(_062_)
+  );
+  sky130_fd_sc_hd__nor2_1 _554_ (
+    .A(rxd_edge),
+    .B(\g_eop_duration_qualify.se0_edge_seen ),
+    .Y(_258_)
+  );
+  sky130_fd_sc_hd__nor2_1 _555_ (
+    .A(_169_),
+    .B(_258_),
+    .Y(_063_)
+  );
+  sky130_fd_sc_hd__nor2_1 _556_ (
+    .A(j_run[19]),
+    .B(_135_),
+    .Y(_259_)
+  );
+  sky130_fd_sc_hd__nor2_1 _557_ (
+    .A(_129_),
+    .B(_259_),
+    .Y(_064_)
+  );
+  sky130_fd_sc_hd__a22o_1 _558_ (
+    .A1(\g_eop_duration_qualify.se0_age [2]),
+    .A2(_157_),
+    .B1(_159_),
+    .B2(\g_eop_duration_qualify.se0_cycles [2]),
+    .X(_065_)
+  );
+  sky130_fd_sc_hd__a22o_1 _559_ (
+    .A1(\g_eop_duration_qualify.se0_age [1]),
+    .A2(_157_),
+    .B1(_159_),
+    .B2(\g_eop_duration_qualify.se0_cycles [1]),
+    .X(_066_)
+  );
+  sky130_fd_sc_hd__nand2_1 _560_ (
+    .A(byte_shreg[2]),
+    .B(_184_),
+    .Y(_260_)
+  );
+  sky130_fd_sc_hd__nand2_1 _561_ (
+    .A(byte_shreg[1]),
+    .B(_183_),
+    .Y(_261_)
+  );
+  sky130_fd_sc_hd__o21ai_0 _562_ (
+    .A1(_182_),
+    .A2(_260_),
+    .B1(_261_),
+    .Y(_067_)
+  );
+  sky130_fd_sc_hd__inv_1 _563_ (
+    .A(se0_run[11]),
+    .Y(_262_)
+  );
+  sky130_fd_sc_hd__inv_1 _564_ (
+    .A(se0_run[12]),
+    .Y(_263_)
+  );
+  sky130_fd_sc_hd__inv_1 _565_ (
+    .A(se0_run[13]),
+    .Y(_264_)
+  );
+  sky130_fd_sc_hd__and2_1 _566_ (
+    .A(se0_run[5]),
+    .B(se0_run[6]),
+    .X(_265_)
+  );
+  sky130_fd_sc_hd__and4_1 _567_ (
+    .A(se0_run[1]),
+    .B(se0_run[0]),
+    .C(se0_run[2]),
+    .D(se0_run[3]),
+    .X(_266_)
+  );
+  sky130_fd_sc_hd__and4_1 _568_ (
+    .A(se0_run[4]),
+    .B(se0_run[7]),
+    .C(_265_),
+    .D(_266_),
+    .X(_267_)
+  );
+  sky130_fd_sc_hd__nand4_1 _569_ (
+    .A(se0_run[8]),
+    .B(se0_run[9]),
+    .C(se0_run[10]),
+    .D(_267_),
+    .Y(_268_)
+  );
+  sky130_fd_sc_hd__nor4_1 _570_ (
+    .A(_262_),
+    .B(_263_),
+    .C(_264_),
+    .D(_268_),
+    .Y(_269_)
+  );
+  sky130_fd_sc_hd__and4_1 _571_ (
+    .A(se0_run[14]),
+    .B(se0_run[15]),
+    .C(se0_run[16]),
+    .D(_269_),
+    .X(_270_)
+  );
+  sky130_fd_sc_hd__clkbuf_1 _572_ (
+    .A(_270_),
+    .X(_271_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _573_ (
+    .A1(se0_run[17]),
+    .A2(_271_),
+    .B1(se0_run[18]),
+    .Y(_272_)
+  );
+  sky130_fd_sc_hd__nand4b_1 _574_ (
+    .A_N(se0_run[19]),
+    .B(_271_),
+    .C(se0_run[17]),
+    .D(se0_run[18]),
+    .Y(_273_)
+  );
+  sky130_fd_sc_hd__nor3b_1 _575_ (
+    .A(_272_),
+    .B(_156_),
+    .C_N(_273_),
+    .Y(_068_)
+  );
+  sky130_fd_sc_hd__nand4_1 _576_ (
+    .A(se0_run[17]),
+    .B(se0_run[18]),
+    .C(se0_run[19]),
+    .D(_271_),
+    .Y(_274_)
+  );
+  sky130_fd_sc_hd__clkbuf_1 _577_ (
+    .A(_274_),
+    .X(_275_)
+  );
+  sky130_fd_sc_hd__xnor2_1 _578_ (
+    .A(se0_run[17]),
+    .B(_271_),
+    .Y(_276_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _579_ (
+    .A1(_275_),
+    .A2(_276_),
+    .B1(_169_),
+    .Y(_069_)
+  );
+  sky130_fd_sc_hd__nand3_1 _580_ (
+    .A(se0_run[14]),
+    .B(se0_run[15]),
+    .C(_269_),
+    .Y(_277_)
+  );
+  sky130_fd_sc_hd__xor2_1 _581_ (
+    .A(se0_run[16]),
+    .B(_277_),
+    .X(_278_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _582_ (
+    .A1(_275_),
+    .A2(_278_),
+    .B1(_169_),
+    .Y(_070_)
+  );
+  sky130_fd_sc_hd__a21o_1 _583_ (
+    .A1(se0_run[14]),
+    .A2(_269_),
+    .B1(se0_run[15]),
+    .X(_279_)
+  );
+  sky130_fd_sc_hd__nand2_1 _584_ (
+    .A(_277_),
+    .B(_279_),
+    .Y(_280_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _585_ (
+    .A1(_275_),
+    .A2(_280_),
+    .B1(_169_),
+    .Y(_071_)
+  );
+  sky130_fd_sc_hd__xnor2_1 _586_ (
+    .A(se0_run[14]),
+    .B(_269_),
+    .Y(_281_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _587_ (
+    .A1(_275_),
+    .A2(_281_),
+    .B1(_169_),
+    .Y(_072_)
+  );
+  sky130_fd_sc_hd__or3_1 _588_ (
+    .A(_262_),
+    .B(_263_),
+    .C(_268_),
+    .X(_282_)
+  );
+  sky130_fd_sc_hd__xnor2_1 _589_ (
+    .A(_264_),
+    .B(_282_),
+    .Y(_283_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _590_ (
+    .A1(_275_),
+    .A2(_283_),
+    .B1(_169_),
+    .Y(_073_)
+  );
+  sky130_fd_sc_hd__o21ai_0 _591_ (
+    .A1(_262_),
+    .A2(_268_),
+    .B1(_263_),
+    .Y(_284_)
+  );
+  sky130_fd_sc_hd__nand2_1 _592_ (
+    .A(_282_),
+    .B(_284_),
+    .Y(_285_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _593_ (
+    .A1(_275_),
+    .A2(_285_),
+    .B1(_169_),
+    .Y(_074_)
+  );
+  sky130_fd_sc_hd__xnor2_1 _594_ (
+    .A(_262_),
+    .B(_268_),
+    .Y(_286_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _595_ (
+    .A1(_275_),
+    .A2(_286_),
+    .B1(_169_),
+    .Y(_075_)
+  );
+  sky130_fd_sc_hd__nand3_1 _596_ (
+    .A(se0_run[8]),
+    .B(se0_run[9]),
+    .C(_267_),
+    .Y(_287_)
+  );
+  sky130_fd_sc_hd__xor2_1 _597_ (
+    .A(se0_run[10]),
+    .B(_287_),
+    .X(_288_)
+  );
+  sky130_fd_sc_hd__clkbuf_1 _598_ (
+    .A(_156_),
+    .X(_289_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _599_ (
+    .A1(_275_),
+    .A2(_288_),
+    .B1(_289_),
+    .Y(_076_)
+  );
+  sky130_fd_sc_hd__a21o_1 _600_ (
+    .A1(se0_run[8]),
+    .A2(_267_),
+    .B1(se0_run[9]),
+    .X(_290_)
+  );
+  sky130_fd_sc_hd__nand2_1 _601_ (
+    .A(_287_),
+    .B(_290_),
+    .Y(_291_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _602_ (
+    .A1(_275_),
+    .A2(_291_),
+    .B1(_289_),
+    .Y(_077_)
+  );
+  sky130_fd_sc_hd__xnor2_1 _603_ (
+    .A(se0_run[8]),
+    .B(_267_),
+    .Y(_292_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _604_ (
+    .A1(_275_),
+    .A2(_292_),
+    .B1(_289_),
+    .Y(_078_)
+  );
+  sky130_fd_sc_hd__a31oi_1 _605_ (
+    .A1(se0_run[17]),
+    .A2(se0_run[18]),
+    .A3(_271_),
+    .B1(se0_run[19]),
+    .Y(_293_)
+  );
+  sky130_fd_sc_hd__nor2_1 _606_ (
+    .A(_169_),
+    .B(_293_),
+    .Y(_079_)
+  );
+  sky130_fd_sc_hd__nand2_1 _607_ (
+    .A(se0_run[4]),
+    .B(_266_),
+    .Y(_294_)
+  );
+  sky130_fd_sc_hd__nor2_1 _608_ (
+    .A(_124_),
+    .B(_294_),
+    .Y(_295_)
+  );
+  sky130_fd_sc_hd__xnor2_1 _609_ (
+    .A(se0_run[7]),
+    .B(_295_),
+    .Y(_296_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _610_ (
+    .A1(_274_),
+    .A2(_296_),
+    .B1(_289_),
+    .Y(_080_)
+  );
+  sky130_fd_sc_hd__and3_1 _611_ (
+    .A(se0_run[4]),
+    .B(se0_run[5]),
+    .C(_266_),
+    .X(_297_)
+  );
+  sky130_fd_sc_hd__o22ai_1 _612_ (
+    .A1(_124_),
+    .A2(_294_),
+    .B1(_297_),
+    .B2(se0_run[6]),
+    .Y(_298_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _613_ (
+    .A1(_274_),
+    .A2(_298_),
+    .B1(_289_),
+    .Y(_081_)
+  );
+  sky130_fd_sc_hd__xor2_1 _614_ (
+    .A(se0_run[5]),
+    .B(_294_),
+    .X(_299_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _615_ (
+    .A1(_274_),
+    .A2(_299_),
+    .B1(_289_),
+    .Y(_082_)
+  );
+  sky130_fd_sc_hd__xnor2_1 _616_ (
+    .A(se0_run[4]),
+    .B(_266_),
+    .Y(_300_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _617_ (
+    .A1(_274_),
+    .A2(_300_),
+    .B1(_289_),
+    .Y(_083_)
+  );
+  sky130_fd_sc_hd__nand3_1 _618_ (
+    .A(se0_run[1]),
+    .B(se0_run[0]),
+    .C(se0_run[2]),
+    .Y(_301_)
+  );
+  sky130_fd_sc_hd__xor2_1 _619_ (
+    .A(se0_run[3]),
+    .B(_301_),
+    .X(_302_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _620_ (
+    .A1(_274_),
+    .A2(_302_),
+    .B1(_289_),
+    .Y(_084_)
+  );
+  sky130_fd_sc_hd__a21o_1 _621_ (
+    .A1(se0_run[1]),
+    .A2(se0_run[0]),
+    .B1(se0_run[2]),
+    .X(_303_)
+  );
+  sky130_fd_sc_hd__nand2_1 _622_ (
+    .A(_301_),
+    .B(_303_),
+    .Y(_304_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _623_ (
+    .A1(_274_),
+    .A2(_304_),
+    .B1(_289_),
+    .Y(_085_)
+  );
+  sky130_fd_sc_hd__xnor2_1 _624_ (
+    .A(se0_run[1]),
+    .B(se0_run[0]),
+    .Y(_305_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _625_ (
+    .A1(_274_),
+    .A2(_305_),
+    .B1(_289_),
+    .Y(_086_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _626_ (
+    .A1(se0_run[0]),
+    .A2(_274_),
+    .B1(_156_),
+    .Y(_087_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _627_ (
+    .A1(\g_eop_duration_qualify.se0_since [3]),
+    .A2(_190_),
+    .B1(\g_eop_duration_qualify.se0_since [4]),
+    .Y(_306_)
+  );
+  sky130_fd_sc_hd__nor2_1 _628_ (
+    .A(_192_),
+    .B(_306_),
+    .Y(_088_)
+  );
+  sky130_fd_sc_hd__o21ai_0 _629_ (
+    .A1(bit_count[0]),
+    .A2(bit_count[1]),
+    .B1(_184_),
+    .Y(_307_)
+  );
+  sky130_fd_sc_hd__a211oi_1 _630_ (
+    .A1(bit_count[0]),
+    .A2(bit_count[1]),
+    .B1(_182_),
+    .C1(_307_),
+    .Y(_308_)
+  );
+  sky130_fd_sc_hd__a21o_1 _631_ (
+    .A1(bit_count[1]),
+    .A2(_182_),
+    .B1(_308_),
+    .X(_089_)
+  );
+  sky130_fd_sc_hd__and2_1 _632_ (
+    .A(_160_),
+    .B(_181_),
+    .X(_309_)
+  );
+  sky130_fd_sc_hd__a31oi_1 _633_ (
+    .A1(bit_valid),
+    .A2(_110_),
+    .A3(_160_),
+    .B1(bit_count[0]),
+    .Y(_310_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _634_ (
+    .A1(bit_count[0]),
+    .A2(_309_),
+    .B1(_310_),
+    .Y(_090_)
+  );
+  sky130_fd_sc_hd__and3_1 _635_ (
+    .A(j_run[15]),
+    .B(j_run[16]),
+    .C(_134_),
+    .X(_311_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _636_ (
+    .A1(j_run[17]),
+    .A2(_311_),
+    .B1(j_run[18]),
+    .Y(_312_)
+  );
+  sky130_fd_sc_hd__o31ai_1 _637_ (
+    .A1(_129_),
+    .A2(_135_),
+    .A3(_312_),
+    .B1(_143_),
+    .Y(_091_)
+  );
+  sky130_fd_sc_hd__xnor2_1 _638_ (
+    .A(j_run[17]),
+    .B(_311_),
+    .Y(_313_)
+  );
+  sky130_fd_sc_hd__o21ai_0 _639_ (
+    .A1(_129_),
+    .A2(_313_),
+    .B1(_142_),
+    .Y(_092_)
+  );
+  sky130_fd_sc_hd__nand2_1 _640_ (
+    .A(_113_),
+    .B(_184_),
+    .Y(_314_)
+  );
+  sky130_fd_sc_hd__a31oi_1 _641_ (
+    .A1(bit_count[0]),
+    .A2(bit_count[1]),
+    .A3(_309_),
+    .B1(bit_count[2]),
+    .Y(_315_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _642_ (
+    .A1(_160_),
+    .A2(_314_),
+    .B1(_315_),
+    .Y(_093_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _643_ (
+    .A1(j_run[15]),
+    .A2(_134_),
+    .B1(j_run[16]),
+    .Y(_316_)
+  );
+  sky130_fd_sc_hd__o31ai_1 _644_ (
+    .A1(_129_),
+    .A2(_311_),
+    .A3(_316_),
+    .B1(_143_),
+    .Y(_094_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _645_ (
+    .A1(j_run[15]),
+    .A2(_134_),
+    .B1(_128_),
+    .Y(_317_)
+  );
+  sky130_fd_sc_hd__o21ai_0 _646_ (
+    .A1(j_run[15]),
+    .A2(_134_),
+    .B1(_317_),
+    .Y(_318_)
+  );
+  sky130_fd_sc_hd__nand2_1 _647_ (
+    .A(_143_),
+    .B(_318_),
+    .Y(_095_)
+  );
+  sky130_fd_sc_hd__and2_1 _648_ (
+    .A(j_run[12]),
+    .B(_133_),
+    .X(_319_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _649_ (
+    .A1(j_run[13]),
+    .A2(_319_),
+    .B1(j_run[14]),
+    .Y(_320_)
+  );
+  sky130_fd_sc_hd__o31ai_1 _650_ (
+    .A1(_128_),
+    .A2(_134_),
+    .A3(_320_),
+    .B1(_142_),
+    .Y(_096_)
+  );
+  sky130_fd_sc_hd__nand2_1 _651_ (
+    .A(out_bit),
+    .B(_184_),
+    .Y(_321_)
+  );
+  sky130_fd_sc_hd__nand2_1 _652_ (
+    .A(byte_shreg[7]),
+    .B(_183_),
+    .Y(_322_)
+  );
+  sky130_fd_sc_hd__o21ai_0 _653_ (
+    .A1(_182_),
+    .A2(_321_),
+    .B1(_322_),
+    .Y(_097_)
+  );
+  sky130_fd_sc_hd__xnor2_1 _654_ (
+    .A(j_run[13]),
+    .B(_319_),
+    .Y(_323_)
+  );
+  sky130_fd_sc_hd__o21ai_0 _655_ (
+    .A1(_129_),
+    .A2(_323_),
+    .B1(_142_),
+    .Y(_098_)
+  );
+  sky130_fd_sc_hd__nor2_1 _656_ (
+    .A(j_run[12]),
+    .B(_133_),
+    .Y(_324_)
+  );
+  sky130_fd_sc_hd__o31ai_1 _657_ (
+    .A1(_128_),
+    .A2(_319_),
+    .A3(_324_),
+    .B1(_142_),
+    .Y(_099_)
+  );
+  sky130_fd_sc_hd__and2_1 _658_ (
+    .A(_115_),
+    .B(_132_),
+    .X(_325_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _659_ (
+    .A1(j_run[10]),
+    .A2(_325_),
+    .B1(j_run[11]),
+    .Y(_326_)
+  );
+  sky130_fd_sc_hd__or3_1 _660_ (
+    .A(_128_),
+    .B(_133_),
+    .C(_326_),
+    .X(_327_)
+  );
+  sky130_fd_sc_hd__nand2_1 _661_ (
+    .A(_143_),
+    .B(_327_),
+    .Y(_100_)
+  );
+  sky130_fd_sc_hd__a21oi_1 _662_ (
+    .A1(j_run[10]),
+    .A2(_325_),
+    .B1(_128_),
+    .Y(_328_)
+  );
+  sky130_fd_sc_hd__o21ai_0 _663_ (
+    .A1(j_run[10]),
+    .A2(_325_),
+    .B1(_328_),
+    .Y(_329_)
+  );
+  sky130_fd_sc_hd__nand2_1 _664_ (
+    .A(_143_),
+    .B(_329_),
+    .Y(_101_)
+  );
+  sky130_fd_sc_hd__a31oi_1 _665_ (
+    .A1(j_run[7]),
+    .A2(j_run[8]),
+    .A3(_132_),
+    .B1(j_run[9]),
+    .Y(_330_)
+  );
+  sky130_fd_sc_hd__or3_1 _666_ (
+    .A(_128_),
+    .B(_325_),
+    .C(_330_),
+    .X(_331_)
+  );
+  sky130_fd_sc_hd__nand2_1 _667_ (
+    .A(_143_),
+    .B(_331_),
     .Y(_102_)
   );
-  sky130_fd_sc_hd__a21oi_1 _764_ (
-    .A1(\g_eop_duration_qualify.se0_since [3]),
-    .A2(_278_),
-    .B1(\g_eop_duration_qualify.se0_since [4]),
-    .Y(_380_)
+  sky130_fd_sc_hd__nor4_1 _668_ (
+    .A(j_run[16]),
+    .B(j_run[17]),
+    .C(j_run[18]),
+    .D(j_run[19]),
+    .Y(_332_)
   );
-  sky130_fd_sc_hd__nor2_1 _765_ (
-    .A(_283_),
-    .B(_380_),
-    .Y(_103_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _766_ (
-    .A1(\g_eop_duration_qualify.se0_cycles [1]),
-    .A2(\g_eop_duration_qualify.se0_cycles [0]),
-    .B1(_147_),
-    .Y(_381_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _767_ (
-    .A1(\g_eop_duration_qualify.se0_cycles [1]),
-    .A2(\g_eop_duration_qualify.se0_cycles [0]),
-    .B1(_381_),
-    .Y(_382_)
-  );
-  sky130_fd_sc_hd__nand2_1 _768_ (
-    .A(_379_),
-    .B(_382_),
-    .Y(_104_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _769_ (
-    .A1(\g_eop_duration_qualify.se0_cycles [0]),
-    .A2(_148_),
-    .B1(_379_),
-    .Y(_105_)
-  );
-  sky130_fd_sc_hd__a22o_1 _770_ (
-    .A1(byte_shreg[4]),
-    .A2(_201_),
-    .B1(_276_),
-    .B2(byte_shreg[3]),
-    .X(_106_)
-  );
-  sky130_fd_sc_hd__a22o_1 _771_ (
-    .A1(byte_shreg[3]),
-    .A2(_201_),
-    .B1(_276_),
-    .B2(byte_shreg[2]),
-    .X(_107_)
-  );
-  sky130_fd_sc_hd__a31oi_1 _772_ (
-    .A1(bit_count[1]),
-    .A2(bit_count[0]),
-    .A3(_198_),
-    .B1(bit_count[2]),
-    .Y(_383_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _773_ (
-    .A1(_131_),
-    .A2(_315_),
-    .B1(_197_),
-    .Y(_384_)
-  );
-  sky130_fd_sc_hd__nor2_1 _774_ (
-    .A(_383_),
-    .B(_384_),
-    .Y(_108_)
-  );
-  sky130_fd_sc_hd__nand2_1 _775_ (
-    .A(\g_eop_duration_qualify.se0_age [3]),
-    .B(_220_),
-    .Y(_385_)
-  );
-  sky130_fd_sc_hd__nand3_1 _776_ (
-    .A(\g_eop_duration_qualify.se0_cycles [3]),
-    .B(_219_),
-    .C(_158_),
-    .Y(_386_)
-  );
-  sky130_fd_sc_hd__nand2_1 _777_ (
-    .A(_385_),
-    .B(_386_),
-    .Y(_109_)
-  );
-  sky130_fd_sc_hd__mux2i_1 _778_ (
-    .A0(\g_eop_duration_qualify.se0_age [2]),
-    .A1(\g_eop_duration_qualify.se0_cycles [2]),
-    .S(_219_),
-    .Y(_387_)
-  );
-  sky130_fd_sc_hd__nor2_1 _779_ (
-    .A(_148_),
-    .B(_387_),
-    .Y(_110_)
-  );
-  sky130_fd_sc_hd__mux2i_1 _780_ (
-    .A0(\g_eop_duration_qualify.se0_age [1]),
-    .A1(\g_eop_duration_qualify.se0_cycles [1]),
-    .S(_219_),
-    .Y(_388_)
-  );
-  sky130_fd_sc_hd__nor2_1 _781_ (
-    .A(_148_),
-    .B(_388_),
-    .Y(_111_)
-  );
-  sky130_fd_sc_hd__a22o_1 _782_ (
-    .A1(out_bit),
-    .A2(_201_),
-    .B1(_276_),
-    .B2(byte_shreg[7]),
-    .X(_112_)
-  );
-  sky130_fd_sc_hd__a22o_1 _783_ (
-    .A1(byte_shreg[2]),
-    .A2(_201_),
-    .B1(_276_),
-    .B2(byte_shreg[1]),
-    .X(_113_)
-  );
-  sky130_fd_sc_hd__inv_1 _784_ (
-    .A(se0_run[19]),
-    .Y(_389_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _785_ (
-    .A1(se0_run[18]),
-    .A2(_161_),
-    .B1(_158_),
-    .Y(_390_)
-  );
-  sky130_fd_sc_hd__a31oi_1 _786_ (
-    .A1(se0_run[18]),
-    .A2(_389_),
-    .A3(_161_),
-    .B1(_390_),
-    .Y(_114_)
-  );
-  sky130_fd_sc_hd__xor2_1 _787_ (
-    .A(se0_run[17]),
-    .B(_160_),
-    .X(_391_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _788_ (
-    .A1(_169_),
-    .A2(_391_),
-    .B1(_162_),
-    .Y(_115_)
-  );
-  sky130_fd_sc_hd__nand2_1 _789_ (
-    .A(se0_run[15]),
-    .B(_156_),
-    .Y(_392_)
-  );
-  sky130_fd_sc_hd__xor2_1 _790_ (
-    .A(se0_run[16]),
-    .B(_392_),
-    .X(_393_)
-  );
-  sky130_fd_sc_hd__o21ai_0 _791_ (
-    .A1(_169_),
-    .A2(_393_),
-    .B1(_162_),
-    .Y(_116_)
-  );
-  sky130_fd_sc_hd__nor2_1 _792_ (
-    .A(_192_),
-    .B(_197_),
-    .Y(_394_)
-  );
-  sky130_fd_sc_hd__nor3_1 _793_ (
-    .A(j_run[9]),
-    .B(j_run[10]),
-    .C(j_run[11]),
-    .Y(_395_)
-  );
-  sky130_fd_sc_hd__a21oi_1 _794_ (
+  sky130_fd_sc_hd__a21oi_1 _669_ (
     .A1(j_run[7]),
     .A2(j_run[6]),
     .B1(j_run[8]),
-    .Y(_396_)
+    .Y(_333_)
   );
-  sky130_fd_sc_hd__nor4_1 _795_ (
-    .A(j_run[12]),
-    .B(j_run[15]),
-    .C(j_run[17]),
-    .D(j_run[18]),
-    .Y(_397_)
+  sky130_fd_sc_hd__nor4_1 _670_ (
+    .A(j_run[10]),
+    .B(j_run[11]),
+    .C(j_run[12]),
+    .D(j_run[15]),
+    .Y(_334_)
   );
-  sky130_fd_sc_hd__nand4_1 _796_ (
-    .A(_331_),
-    .B(_395_),
-    .C(_396_),
-    .D(_397_),
-    .Y(_398_)
+  sky130_fd_sc_hd__nand4_1 _671_ (
+    .A(_250_),
+    .B(_332_),
+    .C(_333_),
+    .D(_334_),
+    .Y(_335_)
   );
-  sky130_fd_sc_hd__nor3_1 _797_ (
-    .A(_137_),
-    .B(_394_),
-    .C(_398_),
-    .Y(_117_)
+  sky130_fd_sc_hd__or4_1 _672_ (
+    .A(j_run[9]),
+    .B(j_run[13]),
+    .C(j_run[14]),
+    .D(_335_),
+    .X(_336_)
   );
-  sky130_fd_sc_hd__dfrtp_1 _798_ (
+  sky130_fd_sc_hd__a21oi_1 _673_ (
+    .A1(_206_),
+    .A2(_160_),
+    .B1(_336_),
+    .Y(_103_)
+  );
+  sky130_fd_sc_hd__dfrtp_1 _674_ (
     .CLK(clk_144),
-    .D(_111_),
+    .D(_066_),
     .Q(\g_eop_duration_qualify.se0_age [1]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _799_ (
+  sky130_fd_sc_hd__dfrtp_1 _675_ (
     .CLK(clk_144),
-    .D(_110_),
+    .D(_065_),
     .Q(\g_eop_duration_qualify.se0_age [2]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _800_ (
+  sky130_fd_sc_hd__dfrtp_1 _676_ (
     .CLK(clk_144),
-    .D(_109_),
+    .D(_062_),
     .Q(\g_eop_duration_qualify.se0_age [3]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _801_ (
+  sky130_fd_sc_hd__dfrtp_1 _677_ (
     .CLK(clk_144),
-    .D(_025_),
+    .D(_011_),
     .Q(\g_eop_duration_qualify.se0_age [4]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _802_ (
+  sky130_fd_sc_hd__dfrtp_1 _678_ (
     .CLK(clk_144),
-    .D(_026_),
+    .D(_012_),
     .Q(rx_error),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _803_ (
+  sky130_fd_sc_hd__dfrtp_1 _679_ (
     .CLK(clk_144),
-    .D(_105_),
+    .D(_057_),
     .Q(\g_eop_duration_qualify.se0_cycles [0]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _804_ (
+  sky130_fd_sc_hd__dfrtp_1 _680_ (
     .CLK(clk_144),
-    .D(_104_),
+    .D(_056_),
     .Q(\g_eop_duration_qualify.se0_cycles [1]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _805_ (
+  sky130_fd_sc_hd__dfrtp_1 _681_ (
     .CLK(clk_144),
-    .D(_102_),
+    .D(_055_),
     .Q(\g_eop_duration_qualify.se0_cycles [2]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _806_ (
+  sky130_fd_sc_hd__dfrtp_1 _682_ (
     .CLK(clk_144),
-    .D(_101_),
+    .D(_054_),
     .Q(\g_eop_duration_qualify.se0_cycles [3]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _807_ (
+  sky130_fd_sc_hd__dfrtp_1 _683_ (
     .CLK(clk_144),
-    .D(_027_),
+    .D(_013_),
     .Q(\g_eop_duration_qualify.se0_cycles [4]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _808_ (
+  sky130_fd_sc_hd__dfrtp_1 _684_ (
     .CLK(clk_144),
-    .D(_100_),
+    .D(_053_),
     .Q(active_cycles[0]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _809_ (
+  sky130_fd_sc_hd__dfrtp_1 _685_ (
     .CLK(clk_144),
-    .D(_099_),
+    .D(_052_),
     .Q(active_cycles[1]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _810_ (
+  sky130_fd_sc_hd__dfrtp_1 _686_ (
     .CLK(clk_144),
-    .D(_098_),
+    .D(_051_),
     .Q(active_cycles[2]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _811_ (
+  sky130_fd_sc_hd__dfrtp_1 _687_ (
     .CLK(clk_144),
-    .D(_097_),
+    .D(_050_),
     .Q(active_cycles[3]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _812_ (
+  sky130_fd_sc_hd__dfrtp_1 _688_ (
     .CLK(clk_144),
-    .D(_096_),
+    .D(_049_),
     .Q(active_cycles[4]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _813_ (
+  sky130_fd_sc_hd__dfrtp_1 _689_ (
     .CLK(clk_144),
-    .D(_095_),
+    .D(_048_),
     .Q(active_cycles[5]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _814_ (
+  sky130_fd_sc_hd__dfrtp_1 _690_ (
     .CLK(clk_144),
-    .D(_093_),
+    .D(_047_),
     .Q(active_cycles[6]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _815_ (
+  sky130_fd_sc_hd__dfrtp_1 _691_ (
     .CLK(clk_144),
-    .D(_092_),
+    .D(_046_),
     .Q(active_cycles[7]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _816_ (
+  sky130_fd_sc_hd__dfrtp_1 _692_ (
     .CLK(clk_144),
-    .D(_091_),
+    .D(_045_),
     .Q(active_cycles[8]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _817_ (
+  sky130_fd_sc_hd__dfrtp_1 _693_ (
     .CLK(clk_144),
-    .D(_090_),
+    .D(_044_),
     .Q(active_cycles[9]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _818_ (
+  sky130_fd_sc_hd__dfrtp_1 _694_ (
     .CLK(clk_144),
-    .D(_089_),
+    .D(_043_),
     .Q(active_cycles[10]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _819_ (
+  sky130_fd_sc_hd__dfrtp_1 _695_ (
     .CLK(clk_144),
-    .D(_088_),
+    .D(_042_),
     .Q(active_cycles[11]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _820_ (
+  sky130_fd_sc_hd__dfrtp_1 _696_ (
     .CLK(clk_144),
-    .D(_087_),
+    .D(_041_),
     .Q(active_cycles[12]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _821_ (
+  sky130_fd_sc_hd__dfrtp_1 _697_ (
     .CLK(clk_144),
-    .D(_086_),
+    .D(_040_),
     .Q(active_cycles[13]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _822_ (
+  sky130_fd_sc_hd__dfrtp_1 _698_ (
     .CLK(clk_144),
-    .D(_085_),
+    .D(_039_),
     .Q(active_cycles[14]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _823_ (
+  sky130_fd_sc_hd__dfrtp_1 _699_ (
     .CLK(clk_144),
-    .D(_084_),
+    .D(_038_),
     .Q(active_cycles[15]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _824_ (
+  sky130_fd_sc_hd__dfrtp_1 _700_ (
     .CLK(clk_144),
-    .D(_083_),
+    .D(_037_),
     .Q(active_cycles[16]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _825_ (
+  sky130_fd_sc_hd__dfrtp_1 _701_ (
     .CLK(clk_144),
-    .D(_082_),
+    .D(_014_),
     .Q(active_cycles[17]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _826_ (
+  sky130_fd_sc_hd__dfrtp_1 _702_ (
     .CLK(clk_144),
-    .D(_081_),
-    .Q(active_cycles[18]),
-    .RESET_B(rst_144_n)
-  );
-  sky130_fd_sc_hd__dfrtp_1 _827_ (
-    .CLK(clk_144),
-    .D(_080_),
-    .Q(active_cycles[19]),
-    .RESET_B(rst_144_n)
-  );
-  sky130_fd_sc_hd__dfrtp_1 _828_ (
-    .CLK(clk_144),
-    .D(_079_),
-    .Q(active_cycles[20]),
-    .RESET_B(rst_144_n)
-  );
-  sky130_fd_sc_hd__dfrtp_1 _829_ (
-    .CLK(clk_144),
-    .D(_076_),
-    .Q(active_cycles[21]),
-    .RESET_B(rst_144_n)
-  );
-  sky130_fd_sc_hd__dfrtp_1 _830_ (
-    .CLK(clk_144),
-    .D(_074_),
-    .Q(active_cycles[22]),
-    .RESET_B(rst_144_n)
-  );
-  sky130_fd_sc_hd__dfrtp_1 _831_ (
-    .CLK(clk_144),
-    .D(_073_),
-    .Q(active_cycles[23]),
-    .RESET_B(rst_144_n)
-  );
-  sky130_fd_sc_hd__dfrtp_1 _832_ (
-    .CLK(clk_144),
-    .D(_071_),
-    .Q(active_cycles[24]),
-    .RESET_B(rst_144_n)
-  );
-  sky130_fd_sc_hd__dfrtp_1 _833_ (
-    .CLK(clk_144),
-    .D(_070_),
-    .Q(active_cycles[25]),
-    .RESET_B(rst_144_n)
-  );
-  sky130_fd_sc_hd__dfrtp_1 _834_ (
-    .CLK(clk_144),
-    .D(_069_),
-    .Q(active_cycles[26]),
-    .RESET_B(rst_144_n)
-  );
-  sky130_fd_sc_hd__dfrtp_1 _835_ (
-    .CLK(clk_144),
-    .D(_068_),
-    .Q(active_cycles[27]),
-    .RESET_B(rst_144_n)
-  );
-  sky130_fd_sc_hd__dfrtp_1 _836_ (
-    .CLK(clk_144),
-    .D(_067_),
-    .Q(active_cycles[28]),
-    .RESET_B(rst_144_n)
-  );
-  sky130_fd_sc_hd__dfrtp_1 _837_ (
-    .CLK(clk_144),
-    .D(_066_),
-    .Q(active_cycles[29]),
-    .RESET_B(rst_144_n)
-  );
-  sky130_fd_sc_hd__dfrtp_1 _838_ (
-    .CLK(clk_144),
-    .D(_065_),
-    .Q(active_cycles[30]),
-    .RESET_B(rst_144_n)
-  );
-  sky130_fd_sc_hd__dfrtp_1 _839_ (
-    .CLK(clk_144),
-    .D(_028_),
-    .Q(active_cycles[31]),
-    .RESET_B(rst_144_n)
-  );
-  sky130_fd_sc_hd__dfrtp_1 _840_ (
-    .CLK(clk_144),
-    .D(_062_),
+    .D(_034_),
     .Q(rx_byte[0]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _841_ (
+  sky130_fd_sc_hd__dfrtp_1 _703_ (
     .CLK(clk_144),
-    .D(_061_),
+    .D(_033_),
     .Q(rx_byte[1]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _842_ (
+  sky130_fd_sc_hd__dfrtp_1 _704_ (
     .CLK(clk_144),
-    .D(_060_),
+    .D(_032_),
     .Q(rx_byte[2]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _843_ (
+  sky130_fd_sc_hd__dfrtp_1 _705_ (
     .CLK(clk_144),
-    .D(_059_),
+    .D(_031_),
     .Q(rx_byte[3]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _844_ (
+  sky130_fd_sc_hd__dfrtp_1 _706_ (
     .CLK(clk_144),
-    .D(_058_),
+    .D(_030_),
     .Q(rx_byte[4]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _845_ (
+  sky130_fd_sc_hd__dfrtp_1 _707_ (
     .CLK(clk_144),
-    .D(_057_),
+    .D(_029_),
     .Q(rx_byte[5]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _846_ (
+  sky130_fd_sc_hd__dfrtp_1 _708_ (
     .CLK(clk_144),
-    .D(_056_),
+    .D(_028_),
     .Q(rx_byte[6]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _847_ (
+  sky130_fd_sc_hd__dfrtp_1 _709_ (
     .CLK(clk_144),
-    .D(_029_),
+    .D(_015_),
     .Q(rx_byte[7]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _848_ (
+  sky130_fd_sc_hd__dfrtp_1 _710_ (
     .CLK(clk_144),
-    .D(_072_),
+    .D(_058_),
     .Q(rx_active),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfstp_2 _849_ (
+  sky130_fd_sc_hd__dfstp_2 _711_ (
     .CLK(clk_144),
-    .D(_054_),
+    .D(_026_),
     .Q(sync_shreg[0]),
     .SET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfstp_2 _850_ (
+  sky130_fd_sc_hd__dfstp_2 _712_ (
     .CLK(clk_144),
-    .D(_053_),
+    .D(_025_),
     .Q(sync_shreg[1]),
     .SET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfstp_2 _851_ (
+  sky130_fd_sc_hd__dfstp_2 _713_ (
     .CLK(clk_144),
-    .D(_052_),
+    .D(_024_),
     .Q(sync_shreg[2]),
     .SET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfstp_2 _852_ (
+  sky130_fd_sc_hd__dfstp_2 _714_ (
     .CLK(clk_144),
-    .D(_051_),
+    .D(_023_),
     .Q(sync_shreg[3]),
     .SET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfstp_2 _853_ (
+  sky130_fd_sc_hd__dfstp_2 _715_ (
     .CLK(clk_144),
-    .D(_050_),
+    .D(_022_),
     .Q(sync_shreg[4]),
     .SET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfstp_2 _854_ (
+  sky130_fd_sc_hd__dfstp_2 _716_ (
     .CLK(clk_144),
-    .D(_049_),
+    .D(_021_),
     .Q(sync_shreg[5]),
     .SET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfstp_2 _855_ (
+  sky130_fd_sc_hd__dfstp_2 _717_ (
     .CLK(clk_144),
-    .D(_075_),
+    .D(_061_),
     .Q(sync_shreg[6]),
     .SET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _856_ (
+  sky130_fd_sc_hd__dfrtp_1 _718_ (
     .CLK(clk_144),
-    .D(_077_),
+    .D(_063_),
     .Q(\g_eop_duration_qualify.se0_edge_seen ),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _857_ (
+  sky130_fd_sc_hd__dfrtp_1 _719_ (
     .CLK(clk_144),
-    .D(_044_),
+    .D(_016_),
     .Q(j_run[0]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _858_ (
+  sky130_fd_sc_hd__dfrtp_1 _720_ (
     .CLK(clk_144),
-    .D(_043_),
+    .D(_010_),
     .Q(j_run[1]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _859_ (
+  sky130_fd_sc_hd__dfrtp_1 _721_ (
     .CLK(clk_144),
-    .D(_042_),
+    .D(_009_),
     .Q(j_run[2]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _860_ (
+  sky130_fd_sc_hd__dfrtp_1 _722_ (
     .CLK(clk_144),
-    .D(_041_),
+    .D(_008_),
     .Q(j_run[3]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _861_ (
+  sky130_fd_sc_hd__dfrtp_1 _723_ (
     .CLK(clk_144),
-    .D(_040_),
+    .D(_007_),
     .Q(j_run[4]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _862_ (
+  sky130_fd_sc_hd__dfrtp_1 _724_ (
     .CLK(clk_144),
-    .D(_039_),
+    .D(_006_),
     .Q(j_run[5]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _863_ (
+  sky130_fd_sc_hd__dfrtp_1 _725_ (
     .CLK(clk_144),
-    .D(_038_),
+    .D(_005_),
     .Q(j_run[6]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _864_ (
+  sky130_fd_sc_hd__dfrtp_1 _726_ (
     .CLK(clk_144),
-    .D(_037_),
+    .D(_004_),
     .Q(j_run[7]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _865_ (
+  sky130_fd_sc_hd__dfrtp_1 _727_ (
     .CLK(clk_144),
-    .D(_036_),
+    .D(_003_),
     .Q(j_run[8]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _866_ (
+  sky130_fd_sc_hd__dfrtp_1 _728_ (
     .CLK(clk_144),
-    .D(_035_),
+    .D(_102_),
     .Q(j_run[9]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _867_ (
+  sky130_fd_sc_hd__dfrtp_1 _729_ (
     .CLK(clk_144),
-    .D(_034_),
+    .D(_101_),
     .Q(j_run[10]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _868_ (
+  sky130_fd_sc_hd__dfrtp_1 _730_ (
     .CLK(clk_144),
-    .D(_033_),
+    .D(_100_),
     .Q(j_run[11]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _869_ (
+  sky130_fd_sc_hd__dfrtp_1 _731_ (
     .CLK(clk_144),
-    .D(_032_),
+    .D(_099_),
     .Q(j_run[12]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _870_ (
+  sky130_fd_sc_hd__dfrtp_1 _732_ (
     .CLK(clk_144),
-    .D(_031_),
+    .D(_098_),
     .Q(j_run[13]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _871_ (
+  sky130_fd_sc_hd__dfrtp_1 _733_ (
     .CLK(clk_144),
-    .D(_030_),
+    .D(_096_),
     .Q(j_run[14]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _872_ (
+  sky130_fd_sc_hd__dfrtp_1 _734_ (
     .CLK(clk_144),
-    .D(_024_),
+    .D(_095_),
     .Q(j_run[15]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _873_ (
+  sky130_fd_sc_hd__dfrtp_1 _735_ (
     .CLK(clk_144),
-    .D(_023_),
+    .D(_094_),
     .Q(j_run[16]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _874_ (
+  sky130_fd_sc_hd__dfrtp_1 _736_ (
     .CLK(clk_144),
-    .D(_022_),
+    .D(_092_),
     .Q(j_run[17]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _875_ (
+  sky130_fd_sc_hd__dfrtp_1 _737_ (
     .CLK(clk_144),
-    .D(_021_),
+    .D(_091_),
     .Q(j_run[18]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _876_ (
+  sky130_fd_sc_hd__dfrtp_1 _738_ (
     .CLK(clk_144),
-    .D(_078_),
+    .D(_064_),
     .Q(j_run[19]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _877_ (
+  sky130_fd_sc_hd__dfrtp_1 _739_ (
     .CLK(clk_144),
-    .D(_018_),
+    .D(_087_),
     .Q(se0_run[0]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _878_ (
+  sky130_fd_sc_hd__dfrtp_1 _740_ (
     .CLK(clk_144),
-    .D(_017_),
+    .D(_086_),
     .Q(se0_run[1]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _879_ (
+  sky130_fd_sc_hd__dfrtp_1 _741_ (
     .CLK(clk_144),
-    .D(_016_),
+    .D(_085_),
     .Q(se0_run[2]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _880_ (
+  sky130_fd_sc_hd__dfrtp_1 _742_ (
     .CLK(clk_144),
-    .D(_015_),
+    .D(_084_),
     .Q(se0_run[3]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _881_ (
+  sky130_fd_sc_hd__dfrtp_1 _743_ (
     .CLK(clk_144),
-    .D(_014_),
+    .D(_083_),
     .Q(se0_run[4]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _882_ (
+  sky130_fd_sc_hd__dfrtp_1 _744_ (
     .CLK(clk_144),
-    .D(_013_),
+    .D(_082_),
     .Q(se0_run[5]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _883_ (
+  sky130_fd_sc_hd__dfrtp_1 _745_ (
     .CLK(clk_144),
-    .D(_012_),
+    .D(_081_),
     .Q(se0_run[6]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _884_ (
+  sky130_fd_sc_hd__dfrtp_1 _746_ (
     .CLK(clk_144),
-    .D(_011_),
+    .D(_080_),
     .Q(se0_run[7]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _885_ (
+  sky130_fd_sc_hd__dfrtp_1 _747_ (
     .CLK(clk_144),
-    .D(_010_),
+    .D(_078_),
     .Q(se0_run[8]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _886_ (
+  sky130_fd_sc_hd__dfrtp_1 _748_ (
     .CLK(clk_144),
-    .D(_009_),
+    .D(_077_),
     .Q(se0_run[9]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _887_ (
+  sky130_fd_sc_hd__dfrtp_1 _749_ (
     .CLK(clk_144),
-    .D(_008_),
+    .D(_076_),
     .Q(se0_run[10]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _888_ (
+  sky130_fd_sc_hd__dfrtp_1 _750_ (
     .CLK(clk_144),
-    .D(_007_),
+    .D(_075_),
     .Q(se0_run[11]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _889_ (
+  sky130_fd_sc_hd__dfrtp_1 _751_ (
     .CLK(clk_144),
-    .D(_006_),
+    .D(_074_),
     .Q(se0_run[12]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _890_ (
+  sky130_fd_sc_hd__dfrtp_1 _752_ (
     .CLK(clk_144),
-    .D(_005_),
+    .D(_073_),
     .Q(se0_run[13]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _891_ (
+  sky130_fd_sc_hd__dfrtp_1 _753_ (
     .CLK(clk_144),
-    .D(_004_),
+    .D(_072_),
     .Q(se0_run[14]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _892_ (
+  sky130_fd_sc_hd__dfrtp_1 _754_ (
     .CLK(clk_144),
-    .D(_003_),
+    .D(_071_),
     .Q(se0_run[15]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _893_ (
+  sky130_fd_sc_hd__dfrtp_1 _755_ (
     .CLK(clk_144),
-    .D(_116_),
+    .D(_070_),
     .Q(se0_run[16]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _894_ (
+  sky130_fd_sc_hd__dfrtp_1 _756_ (
     .CLK(clk_144),
-    .D(_115_),
+    .D(_069_),
     .Q(se0_run[17]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _895_ (
+  sky130_fd_sc_hd__dfrtp_1 _757_ (
     .CLK(clk_144),
-    .D(_114_),
+    .D(_068_),
     .Q(se0_run[18]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _896_ (
+  sky130_fd_sc_hd__dfrtp_1 _758_ (
     .CLK(clk_144),
-    .D(_094_),
+    .D(_079_),
     .Q(se0_run[19]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _897_ (
+  sky130_fd_sc_hd__dfrtp_1 _759_ (
     .CLK(clk_144),
-    .D(_063_),
+    .D(_035_),
     .Q(\g_eop_duration_qualify.se0_since [0]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _898_ (
+  sky130_fd_sc_hd__dfrtp_1 _760_ (
     .CLK(clk_144),
-    .D(_055_),
+    .D(_027_),
     .Q(\g_eop_duration_qualify.se0_since [1]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _899_ (
+  sky130_fd_sc_hd__dfrtp_1 _761_ (
     .CLK(clk_144),
-    .D(_048_),
+    .D(_020_),
     .Q(\g_eop_duration_qualify.se0_since [2]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _900_ (
+  sky130_fd_sc_hd__dfrtp_1 _762_ (
     .CLK(clk_144),
-    .D(_047_),
+    .D(_019_),
     .Q(\g_eop_duration_qualify.se0_since [3]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _901_ (
+  sky130_fd_sc_hd__dfrtp_1 _763_ (
     .CLK(clk_144),
-    .D(_103_),
+    .D(_088_),
     .Q(\g_eop_duration_qualify.se0_since [4]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _902_ (
+  sky130_fd_sc_hd__dfrtp_1 _764_ (
     .CLK(clk_144),
-    .D(_020_),
+    .D(_090_),
     .Q(bit_count[0]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _903_ (
+  sky130_fd_sc_hd__dfrtp_1 _765_ (
     .CLK(clk_144),
-    .D(_019_),
+    .D(_089_),
     .Q(bit_count[1]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _904_ (
+  sky130_fd_sc_hd__dfrtp_1 _766_ (
     .CLK(clk_144),
-    .D(_108_),
+    .D(_093_),
     .Q(bit_count[2]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _905_ (
+  sky130_fd_sc_hd__dfrtp_1 _767_ (
     .CLK(clk_144),
-    .D(_113_),
+    .D(_067_),
     .Q(byte_shreg[1]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _906_ (
+  sky130_fd_sc_hd__dfrtp_1 _768_ (
     .CLK(clk_144),
-    .D(_107_),
+    .D(_060_),
     .Q(byte_shreg[2]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _907_ (
+  sky130_fd_sc_hd__dfrtp_1 _769_ (
     .CLK(clk_144),
-    .D(_106_),
+    .D(_059_),
     .Q(byte_shreg[3]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _908_ (
+  sky130_fd_sc_hd__dfrtp_1 _770_ (
     .CLK(clk_144),
-    .D(_064_),
+    .D(_036_),
     .Q(byte_shreg[4]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _909_ (
+  sky130_fd_sc_hd__dfrtp_1 _771_ (
     .CLK(clk_144),
-    .D(_046_),
+    .D(_018_),
     .Q(byte_shreg[5]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _910_ (
+  sky130_fd_sc_hd__dfrtp_1 _772_ (
     .CLK(clk_144),
-    .D(_045_),
+    .D(_017_),
     .Q(byte_shreg[6]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _911_ (
+  sky130_fd_sc_hd__dfrtp_1 _773_ (
     .CLK(clk_144),
-    .D(_112_),
+    .D(_097_),
     .Q(byte_shreg[7]),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _912_ (
+  sky130_fd_sc_hd__dfrtp_1 _774_ (
     .CLK(clk_144),
-    .D(_117_),
+    .D(_103_),
     .Q(sync_hold),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _913_ (
+  sky130_fd_sc_hd__dfrtp_1 _775_ (
     .CLK(clk_144),
     .D(_001_),
     .Q(rx_byte_valid),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _914_ (
+  sky130_fd_sc_hd__dfrtp_1 _776_ (
     .CLK(clk_144),
     .D(_000_),
     .Q(bus_reset_detected),
     .RESET_B(rst_144_n)
   );
-  sky130_fd_sc_hd__dfrtp_1 _915_ (
+  sky130_fd_sc_hd__dfrtp_1 _777_ (
     .CLK(clk_144),
     .D(_002_),
     .Q(suspend_detected),
