@@ -162,9 +162,9 @@ def record_run_klt_writing(monkeypatch, envelope: dict, files: dict[str, str]) -
     return calls
 
 
-def located(tmp_path) -> Path:
-    """`<request dir>/.klt/synthesize/<run_id>/<hdl_toplevel>_synth.v` for run-a, absolute."""
-    return (tmp_path / "utmi-top" / "run-a" / RUN_DIR / f"{rs.TOP}_synth.v").resolve()
+def located(tmp_path, tag="run-a") -> Path:
+    """The absolute netlist path in the mock synthesis run directory."""
+    return (tmp_path / "utmi-top" / tag / RUN_DIR / f"{rs.TOP}_synth.v").resolve()
 
 
 def test_synth_once_locates_an_external_netlist_from_the_run_id(tmp_path, monkeypatch):
@@ -298,16 +298,15 @@ def install_fake_synthesize(monkeypatch, submitted: list[bytes], after_request=N
     monkeypatch.setattr(run_flow, "run_klt", synthesize)
 
 
-def record_template_reads(monkeypatch, template: Path) -> list[str]:
-    """Every read of `template`, in order. `read_bytes`, `load_json` and
-    `sha256_file` all open it through `Path.open`; writes are not recorded."""
-    reads: list[str] = []
+def record_file_reads(monkeypatch, *paths: Path) -> dict[Path, list[str]]:
+    """Track reads through `Path.open`, used by `read_bytes`, `load_json` and `sha256_file`."""
+    reads = {path: [] for path in paths}
     real_open = Path.open
 
     def spy(self, *args, **kwargs):
         mode = kwargs.get("mode", args[0] if args else "r")
-        if self == template and mode in ("r", "rb"):
-            reads.append(mode)
+        if self in reads and mode in ("r", "rb"):
+            reads[self].append(mode)
         return real_open(self, *args, **kwargs)
 
     monkeypatch.setattr(Path, "open", spy)
@@ -404,11 +403,11 @@ def test_a_template_edited_during_run_a_reaches_neither_run_b_nor_the_record(pub
             edited["sources"].reverse()
             publication.template.write_text(json.dumps(edited, indent=2) + "\n", encoding="utf-8")
 
-    reads = record_template_reads(monkeypatch, publication.template)
+    reads = record_file_reads(monkeypatch, publication.template)
     install_fake_synthesize(monkeypatch, submitted, after_request=reverse_sources_after_run_a)
     assert rs.main([]) == 0
 
-    assert reads == ["rb"]  # the one read, before run A
+    assert reads[publication.template] == ["rb"]  # the one read, before run A
     assert submitted == [expected, expected]
     (archived,) = publication.records.parent.glob(f"artifacts/*/request-synth.json")
     assert archived.read_bytes() == expected
@@ -420,6 +419,98 @@ def test_a_template_edited_during_run_a_reaches_neither_run_b_nor_the_record(pub
     (template_input,) = [i for i in meta["provenance"]["inputs"] if i["path"].endswith(TEMPLATE.name)]
     assert template_input["content_hash"] == check_records.sha256_bytes(original)
     assert template_input["content_hash"] != run_flow.sha256_file(publication.template)
+
+
+def edit_after_capture(monkeypatch, path: Path, replacement: bytes):
+    """Simulate a scratch file changing just after the driver captures its bytes."""
+    read_bytes = Path.read_bytes
+
+    def read(self):
+        data = read_bytes(self)
+        if self == path:
+            self.write_bytes(replacement)
+        return data
+
+    monkeypatch.setattr(Path, "read_bytes", read)
+
+
+def test_publishes_the_compared_bytes_after_run_a_changes(publication, tmp_path, monkeypatch):
+    run_a, run_b = located(tmp_path), located(tmp_path, "run-b")
+    dest = tmp_path / rs.NETLIST_REL
+    install_fake_synthesize(monkeypatch, [])
+    reads = record_file_reads(monkeypatch, run_a, run_b, dest)
+    edit_after_capture(monkeypatch, run_a, b"later scratch output")
+
+    assert rs.main([]) == 0
+
+    assert reads == {run_a: ["rb"], run_b: ["rb"], dest: ["rb"]}
+    assert run_a.read_text() == "later scratch output"
+    assert dest.read_bytes() == NETLIST_TEXT.encode()
+    meta, _ = written_record(publication)
+    digest = check_records.sha256_bytes(NETLIST_TEXT.encode())
+    assert meta["stages"]["synthesize"]["netlist"]["sha256"] == digest.removeprefix("sha256:")
+    assert {"path": rs.NETLIST_REL, "content_hash": digest} in meta["provenance"]["artifacts"]
+
+
+def test_unequal_runs_report_both_captured_digests(publication, tmp_path, monkeypatch, capsys):
+    run_a, run_b = located(tmp_path), located(tmp_path, "run-b")
+    different = b"a different synthesis result"
+
+    def change_run_b(n):
+        if n == 2:
+            run_b.write_bytes(different)
+
+    install_fake_synthesize(monkeypatch, [], after_request=change_run_b)
+    reads = record_file_reads(monkeypatch, run_a, run_b)
+    edit_after_capture(monkeypatch, run_a, b"later scratch output")
+
+    assert rs.main([]) == 1
+
+    assert reads == {run_a: ["rb"], run_b: ["rb"]}
+    digest_a = check_records.sha256_bytes(NETLIST_TEXT.encode())
+    digest_b = check_records.sha256_bytes(different)
+    assert f"DIFFERENT netlists ({digest_a} vs {digest_b})" in capsys.readouterr().err
+    assert not (tmp_path / rs.NETLIST_REL).exists()
+
+
+def test_envelope_mismatch_preserves_the_standing_netlist(publication, tmp_path, monkeypatch, capsys):
+    run_a, run_b = located(tmp_path), located(tmp_path, "run-b")
+    dest = tmp_path / rs.NETLIST_REL
+    dest.parent.mkdir(parents=True)
+    dest.write_bytes(b"standing netlist")
+
+    def change_both_runs(n):
+        if n == 2:
+            for path in (run_a, run_b):
+                path.write_bytes(b"identical bytes outside the envelope")
+
+    install_fake_synthesize(monkeypatch, [], after_request=change_both_runs)
+    # Restoring run A on disk must not make the captured bytes pass the envelope check.
+    edit_after_capture(monkeypatch, run_a, NETLIST_TEXT.encode())
+    monkeypatch.setattr(rs, "fv_run", lambda *args: pytest.fail("verification ran after envelope mismatch"))
+
+    assert rs.main([]) == 2
+
+    assert "envelope netlist_sha256" in capsys.readouterr().err
+    assert dest.read_bytes() == b"standing netlist"
+    assert set(publication.records.iterdir()) == publication.parsed.keys()
+
+
+def test_destination_changed_during_gate_level_verification_prevents_publication(publication, tmp_path, monkeypatch):
+    dest = tmp_path / rs.NETLIST_REL
+    install_fake_synthesize(monkeypatch, [])
+
+    def fv_run(fv_klt, request, env):
+        if str(dest) in request["sources"]:
+            assert dest.read_bytes() == NETLIST_TEXT.encode()
+            dest.write_bytes(b"edited during gate-level verification")
+        return {}, 0
+
+    monkeypatch.setattr(rs, "fv_run", fv_run)
+    assert rs.main([]) == 2
+    assert dest.read_bytes() == b"edited during gate-level verification"
+    assert set(publication.records.iterdir()) == publication.parsed.keys()
+    assert not (publication.records.parent / "artifacts").exists()
 
 
 # --------------------------------------------------------------------------

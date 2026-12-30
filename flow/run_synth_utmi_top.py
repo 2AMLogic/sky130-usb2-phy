@@ -19,12 +19,13 @@ Steps:
      applied -- the Yosys output carries no host paths or timestamps). The
      template is read once: one resolved, serialized request goes to both runs
      and into the record, which cites the template bytes it used.
-  2. Copy the netlist to `design/netlist/usb_utmi_top.v`.
+  2. Check the compared bytes against run A's envelope, then write them to
+     `design/netlist/usb_utmi_top.v`.
   3. Run the existing RTL suite and the same suite against the netlist
      (`klt functional-verification`, sky130_fd_sc_hd behavioural models
      supplied as extra sources) and keep the exact outcomes.
-  4. Write the envelope(s), the gate-level request, the record, and refresh
-     `flow/utmi-top/records/MANIFEST.sha256`.
+  4. Recheck the published netlist. Write the envelopes, gate-level request
+     and record, then refresh `flow/utmi-top/records/MANIFEST.sha256`.
 
 Usage:
 
@@ -326,21 +327,24 @@ def main(argv: list[str] | None = None) -> int:
         say("  [1/3] klt synthesize (run A)")
         env_a, net_a = synth_once("run-a", request_bytes, env)
         say("        klt synthesize (run B, fresh scratch dir)")
-        env_b, net_b = synth_once("run-b", request_bytes, env)
-        identical = net_a.read_bytes() == net_b.read_bytes()
-        if not identical:
+        _, net_b = synth_once("run-b", request_bytes, env)
+        bytes_a = net_a.read_bytes()
+        bytes_b = net_b.read_bytes()
+        netlist_digest = sha256_bytes(bytes_a)
+        if bytes_a != bytes_b:
             print(
                 "run_synth_utmi_top: the two synthesis runs produced DIFFERENT netlists "
-                f"({sha256_file(net_a)} vs {sha256_file(net_b)}); refusing to commit. "
+                f"({netlist_digest} vs {sha256_bytes(bytes_b)}); refusing to commit. "
                 "A normalisation rule must be documented and committed first.",
                 file=sys.stderr,
             )
             return 1
+        sha = netlist_digest.removeprefix("sha256:")
+        if sha != env_a["netlist_sha256"]:
+            raise run_flow.StageError("captured netlist hash != envelope netlist_sha256")
         netlist_dest = REPO_ROOT / NETLIST_REL
         netlist_dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(net_a, netlist_dest)
-        if sha256_file(netlist_dest).split(":")[1] != env_a["netlist_sha256"]:
-            raise run_flow.StageError("committed netlist hash != envelope netlist_sha256")
+        netlist_dest.write_bytes(bytes_a)
 
         stats_path = next(net_a.parent.glob(f"{TOP}_stats.json"))
         stats = run_flow.load_json(stats_path)
@@ -367,6 +371,8 @@ def main(argv: list[str] | None = None) -> int:
         ]
         gl_rep, gl_rc = fv_run(fv_klt, gl_req, env)
         fv_klt_version = read_klt_version(fv_klt, env)
+        if sha256_file(netlist_dest) != netlist_digest:
+            raise run_flow.StageError(f"{NETLIST_REL} no longer matches the compared netlist")
     except run_flow.StageError as exc:
         print(f"\nrun_synth_utmi_top: stage failed:\n  {exc}", file=sys.stderr)
         return 2
@@ -428,10 +434,9 @@ def main(argv: list[str] | None = None) -> int:
         }
         for p in sorted(artifacts_dir.iterdir())
         if p.is_file()
-    ] + [{"path": NETLIST_REL, "content_hash": sha256_file(netlist_dest)}]
+    ] + [{"path": NETLIST_REL, "content_hash": netlist_digest}]
 
     not_run = {"status": "not_run", "reason": STAGES_NOT_RUN_REASON}
-    sha = env_a["netlist_sha256"]
     meta = {
         "schema": RECORD_SCHEMA,
         "record_kind": RECORD_KIND_SYNTH_ONLY,
