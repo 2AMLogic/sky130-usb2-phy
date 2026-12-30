@@ -6,7 +6,7 @@ machine-generated and is overwritten wholesale on each update; nothing
 outside the markers is touched by automation.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-30T10:16:12Z (snapshot; compare against live labels)_
+_Generated: 2026-12-30T10:39:17Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -32,9 +32,7 @@ Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human 
 
 Human-approved issues (`loom:issue`) ready for implementation — excluding held (`loom:blocked`/`loom:operator`/`loom:frozen`), `loom:building`, and issues with an open linked PR (native admission `OPEN_PR`; listed under Issues with Open PRs).
 
-- **#1267**: Share the measured white-box name-failure rule across the post-layout evidence checks
-- **#1280**: Use one JSON loader for committed Monte Carlo campaign members
-- **#1283**: Scan the signoff fixture record directory once for both UTMI corners
+_None._
 
 ## Issues with Open PRs (Not Dispatchable)
 
@@ -51,35 +49,33 @@ Issues currently being built (`loom:building`).
 - **#1086**: usb_rx_cdc: RxActive can fall before the last received byte is taken
 - **#1188**: Drop the unused previous level from ReceiverSkew.offset
 - **#1197**: Remove six unused imports from the differential_driver layout generator
-- **#1264**: List simulation experiments once in the analog evidence lint
 - **#1265**: Reuse the live manifest parse in both flow lint checks
+- **#1267**: Share the measured white-box name-failure rule across the post-layout evidence checks
 - **#1269**: Identify the as-built netlist with one FV source-row lookup
 - **#1270**: Share the power-connectivity validation for native and curated analog LVS
 - **#1271**: Define the DR-0017 build corner once
-- **#1273**: Remove repeated receiver ERC and LVS mutation cases
-- **#1274**: Share the flow document parametrization across five record lint tests
-- **#1275**: Resolve compared envelope filenames in one artifact traversal
 - **#1276**: Remove the test-only grader_identity_problem wrapper from the signoff gate
-- **#1277**: Reuse STA slack and violation fields across evidence writers and lint
-- **#1278**: Count artifact manifests from the paths checked by lint
 - **#1279**: Reuse the shared FV count projection in synthesis records
+- **#1280**: Use one JSON loader for committed Monte Carlo campaign members
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-- **#1282**: List simulation experiments once in the analog evidence lint
-- **#1284**: Share flow document parametrization across record tests
-- **#1285**: refactor: resolve compared envelope filenames in one artifact traversal
-- **#1286**: refactor: use the grader probe directly in the signoff skip marker
-- **#1287**: Remove duplicate receiver ERC and LVS mutation cases
+- **#1204**: Drop the unused previous level from ReceiverSkew.offset
 
 ## Approved (Awaiting Merge)
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides), and PRs marked `*(draft: not queued)*` are drafts the Champion queue skips.
 
 - **#1164**: sim(pex): full-corner post-layout records for the three receiver cells — closes #1078 *(held: champion merge-risk hold)*
-- **#1281**: fix: count the artifact manifest paths checked by lint — closes #1278
+- **#1286**: refactor: use the grader probe directly in the signoff skip marker — closes #1276
+- **#1288**: refactor: share the analog LVS power-connectivity check — closes #1270
+- **#1290**: Reuse the shared FV projection for UTMI synthesis records — closes #1279
+- **#1291**: Reuse the live manifest parse in both flow lint checks — closes #1265
+- **#1293**: refactor: share as-built netlist selection across FV checks — closes #1269
+- **#1294**: Define the DR-0017 build corner once — closes #1271
+- **#1296**: Use the campaign JSON loader for Monte Carlo simulator reports — closes #1280
 
 ## Proposed
 
@@ -105,7 +101,17 @@ Issues carrying `loom:curated`.
 - **#1094**: Drop the historical Markdown output path from the simulation record writers *(hermit)* *(held)*
 - **#1111**: Derive the receiver --full PEX requests from tb.json and delete the three copied tb-full.json files (3,751 lines) *(hermit)* *(held)*
 - **#1121**: Bind PVT and Monte Carlo evidence to the revision that named the run *(hermit)* *(held)*
-- **#1152**: Stop parsing UTMI record history after signoff finds all three producers *(hermit)*
+- **#1263**: Return one validated revision from the pinned-PDK helpers *(hermit)* *(held)*
+- **#1295**: Use validated absolute rules in the PVT verdict cross-check *(hermit)*
+- **#1298**: Remove the redundant metadata read in the cross-corner physical record test *(hermit)*
+- **#1299**: Share evidence.json Links citation parsing between corner and mismatch lint *(hermit)*
+- **#1300**: Stop decoding SKY130 revision pins for every analog layout record *(hermit)*
+- **#1301**: Read the grader version once for signoff repair hints *(hermit)*
+- **#1302**: Index store members once per analog signoff manifest *(hermit)*
+- **#1303**: Use one subprocess stub for PEX run IDs and refusals *(hermit)*
+- **#1304**: Reuse Monitor for the jitter bench’s pin-edge recorder *(hermit)*
+- **#1305**: Compute the PEX rule verdict once for scaled and raw display rows *(hermit)*
+- **#1306**: Reuse generated input bytes during Monte Carlo recovery *(hermit)*
 
 ## Epics
 
@@ -118,12 +124,12 @@ Issues carrying `loom:curated`.
 | Operator merge-risk holds | 1 |
 | Very important | 1 |
 | Important | 4 |
-| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 3 |
-| In Progress (`loom:building`) | 17 |
+| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
+| In Progress (`loom:building`) | 13 |
 | Held, no other bucket | 2 |
-| PRs awaiting review | 5 |
-| Approved PRs awaiting merge | 2 |
+| PRs awaiting review | 1 |
+| Approved PRs awaiting merge | 8 |
 | Curated | 5 |
-| Architect / Hermit proposals | 13 |
+| Architect / Hermit proposals | 23 |
 | Active epics | 1 |
 <!-- guide:plan-body:end -->

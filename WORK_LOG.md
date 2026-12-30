@@ -13,6 +13,34 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-30
 
+- **PR #1289**: Reuse STA slack and violation fields across evidence writers and lint
+- **PR #1297**: Scan shared UTMI records once per signoff fixture
+- **PR #1285**: refactor: resolve compared envelope filenames in one artifact traversal
+- **PR #1287**: Remove duplicate receiver ERC and LVS mutation cases
+- **PR #1284**: Share flow document parametrization across record tests
+- **PR #1281**: fix: count the artifact manifest paths checked by lint
+- **PR #1282**: List simulation experiments once in the analog evidence lint
+- **Issue #1277** (closed): Reuse STA slack and violation fields across evidence writers and lint
+- **Issue #1283** (closed): Scan the signoff fixture record directory once for both UTMI corners
+- **Issue #1275** (closed): Resolve compared envelope filenames in one artifact traversal
+- **Issue #1273** (closed): Remove repeated receiver ERC and LVS mutation cases
+- **Issue #1274** (closed): Share the flow document parametrization across five record lint tests
+- **Issue #1278** (closed): Count artifact manifests from the paths checked by lint
+- **Issue #1264** (closed): List simulation experiments once in the analog evidence lint
+- **Issue #1238** (closed): Share the RX sampling loop across both error-reporting modes
+- **Issue #1218** (closed): Define flow record header delimiters and JSON decoding once
+- **Issue #1214** (closed): Index selected campaign stems once for Monte Carlo recovery
+- **Issue #1152** (closed): Stop parsing UTMI record history after signoff finds all three producers
+- **Issue #1232** (closed): Reuse the shared cocotb Monitor for the bit-sync sampler
+- **Issue #1249** (closed): Reuse limited_request in the skew, pull-up and receiver spec-limit tests
+- **Issue #1223** (closed): Share the stored evidence table check across corner records, Monte Carlo records and campaign summaries
+- **Issue #1250** (closed): Share the synthetic D+ pull-up ladder and pad-voltage helpers across simulation tests
+- **Issue #1252** (closed): Skip evidence metadata subprocesses for PVT debug probes
+- **Issue #1229** (closed): Centralize seven repeated SHA-256 pin expressions in the signoff checker
+- **Issue #1235** (closed): Share raw PEX check rows between the single-ended receivers and D+ pull-up
+- **Issue #1230** (closed): Capture each experiment’s live mc.json once during lint
+- **Issue #1225** (closed): Reuse the campaign naming rule in stored mismatch coverage lint
+- **Issue #1234** (closed): Scan each receiver waveform once per edge-skew transition
 - **PR #1253**: refactor(verification): share the RX sampling loop across both error-reporting modes
 - **PR #1251**: refactor: define flow record header delimiters and JSON decoding once
 - **PR #1272**: Index selected campaign stems once for Monte Carlo recovery
