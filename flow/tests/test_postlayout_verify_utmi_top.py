@@ -86,17 +86,18 @@ def test_sta_sdf_request_substitutes_only_the_chained_values():
 
 
 def test_fv_request_substitutes_sources_sdf_and_testcase(tmp_path):
+    cells = [tmp_path / "b.v", tmp_path / "a.v"]
     request = pv.resolve_fv_request(
-        pv.FV_TEMPLATE, pdk_verilog=tmp_path, netlist=Path("/w/n.v"), sdf=Path("/w/n.sdf"),
+        pv.FV_TEMPLATE, cell_sources=cells, netlist=Path("/w/n.v"), sdf=Path("/w/n.sdf"),
         testcase=["test_a"],
     )
-    assert request["sources"] == [str(tmp_path / "primitives.v"), str(tmp_path / f"{pv.CELL_LIBRARY}.v"), "/w/n.v"]
+    assert request["sources"] == [*map(str, cells), "/w/n.v"]
     assert request["testbench"] == {"module": pv.TESTBENCH_MODULE, "testcase": ["test_a"]}
     assert request["options"]["sdf"] == {"file": "/w/n.sdf", "corner": "typ"}
     assert "FUNCTIONAL" not in (request["options"].get("defines") or {})
     assert request["engine"] == "icarus"
     full = pv.resolve_fv_request(
-        pv.FV_TEMPLATE, pdk_verilog=tmp_path, netlist=Path("/w/n.v"), sdf=Path("/w/n.sdf"), testcase=None
+        pv.FV_TEMPLATE, cell_sources=cells, netlist=Path("/w/n.v"), sdf=Path("/w/n.sdf"), testcase=None
     )
     assert full["testbench"]["testcase"] is None
 
@@ -108,7 +109,7 @@ def test_fv_template_cannot_combine_functional_with_sdf(tmp_path, monkeypatch):
     template.write_text(json.dumps(doc))
     with pytest.raises(pv.StageError, match="FUNCTIONAL"):
         pv.resolve_fv_request(
-            template, pdk_verilog=tmp_path, netlist=Path("/w/n.v"), sdf=Path("/w/n.sdf"), testcase=None
+            template, cell_sources=[tmp_path / "cells.v"], netlist=Path("/w/n.v"), sdf=Path("/w/n.sdf"), testcase=None
         )
 
 
@@ -339,7 +340,12 @@ def test_run_stages_runs_extract_sta_then_both_suites(tmp_path, pdk_env):
     assert full_request["testbench"]["testcase"] is None
     assert sorted(cited_request["testbench"]["testcase"]) == sorted(summary["classification"]["selected"])
     assert cited_request["options"]["sdf"]["file"] == str(work_sdf)
-    assert cited_request["sources"][2] == str(work / "usb_utmi_top.asbuilt.v")
+    expected_sources = [
+        *map(str, pv.cell_library_sources(pdk_env["PDK_ROOT"], pdk_env["PDK"])),
+        str(work / "usb_utmi_top.asbuilt.v"),
+    ]
+    assert full_request["sources"] == cited_request["sources"] == expected_sources
+    assert [Path(p).name for p in expected_sources[:2]] == ["primitives.v", f"{pv.CELL_LIBRARY}.v"]
     stated = STANDING["functional_verification"]["clock_domain_coverage"]
     assert summary["clock_domain_coverage"]["registers"] == stated["registers"]
     assert summary["paths"]["sdf"] == str(work_sdf)

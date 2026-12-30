@@ -305,7 +305,7 @@ def resolve_sta_sdf(template: Path, corner: str, def_path: str, spef_path: str) 
 def resolve_fv_request(
     template: Path,
     *,
-    pdk_verilog: Path,
+    cell_sources: list[Path],
     netlist: Path,
     sdf: Path,
     testcase: list[str] | None,
@@ -320,8 +320,7 @@ def resolve_fv_request(
     if "FUNCTIONAL" in ((request.get("options") or {}).get("defines") or {}):
         raise StageError("the post-layout FV template must not define FUNCTIONAL alongside options.sdf")
     request["sources"] = [
-        str(pdk_verilog / "primitives.v"),
-        str(pdk_verilog / f"{CELL_LIBRARY}.v"),
+        *(str(source) for source in cell_sources),
         str(netlist),
     ]
     request["testbench"]["testcase"] = testcase
@@ -566,7 +565,7 @@ def run_stages(
         current = "functional_verification_full_suite"
         launched.add(current)
         full_request = resolve_fv_request(
-            FV_TEMPLATE, pdk_verilog=cell_sources[0].parent, netlist=staged[f"{TOP}.asbuilt.v"],
+            FV_TEMPLATE, cell_sources=cell_sources, netlist=staged[f"{TOP}.asbuilt.v"],
             sdf=Path(sdf), testcase=None,
         )
         requests[current] = full_request
@@ -577,7 +576,7 @@ def run_stages(
         classification = classify_full_suite(results["functional_verification_full_suite"])
         launched.add(current)
         fv_request = resolve_fv_request(
-            FV_TEMPLATE, pdk_verilog=cell_sources[0].parent, netlist=staged[f"{TOP}.asbuilt.v"],
+            FV_TEMPLATE, cell_sources=cell_sources, netlist=staged[f"{TOP}.asbuilt.v"],
             sdf=Path(sdf), testcase=classification["selected"],
         )
         requests[current] = fv_request
