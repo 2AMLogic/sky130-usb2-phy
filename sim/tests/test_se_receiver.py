@@ -208,6 +208,21 @@ def test_clean_rewrite_preserves_every_pex_request(tmp_path, monkeypatch):
     assert [p.read_bytes() for p in requests] == before
 
 
+def test_diff_pex_explicit_default_voltage_scale_preserves_requests(tmp_path, monkeypatch):
+    copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", tmp_path)
+    source = tmp_path / "diff-receiver-sensitivity/testbench/tb.json"
+    tb = json.loads(source.read_text())
+    tb["measure"]["vth_cm0p80_v"]["scale"] = 1.0
+    source.write_text(json.dumps(tb))
+    requests = [tmp_path / f"diff-receiver-pex/testbench/{name}" for name in ("tb.json", "tb-full.json")]
+    before = [p.read_bytes() for p in requests]
+
+    assert gen.main(["--check"]) == 0
+    assert gen.main([]) == 0
+    assert [p.read_bytes() for p in requests] == before
+
+
 @pytest.mark.parametrize("filename", ["tb.json", "tb-full.json"])
 @pytest.mark.parametrize("before,after", [
     ("AT=0.2", "AT=0.19"),
@@ -238,18 +253,24 @@ def test_diff_pex_requests_follow_the_sensitivity_bench(tmp_path, monkeypatch):
     tb = json.loads(source.read_text())
     tb["analysis"]["args"] = "vd -0.4 0.4 0.002"
     tb["measure"]["rxd_p200_cm0p80_v"]["spice"] = ".meas dc rxd_p200_cm0p80_v FIND v(rxd08) AT=0.19"
+    del tb["checks"]["isup_ua_cm0p80"]["min"]
+    del tb["checks"]["isup_ua_cm1p65"]["max"]
     tb["checks"]["isup_ua_cm2p50"]["max"] = 400.0
     source.write_text(json.dumps(tb))
     requests = [tmp_path / f"diff-receiver-pex/testbench/{name}" for name in ("tb.json", "tb-full.json")]
     old = [json.loads(p.read_text()) for p in requests]
 
+    assert gen.main(["--check"]) == 1
     assert gen.main([]) == 0
+    assert gen.main(["--check"]) == 0
     for path, was in zip(requests, old):
         now = json.loads(path.read_text())
         cards = {card["name"]: card for card in now["measurements"]}
         assert now["analysis"] == tb["analysis"]
         assert list(cards) == list(tb["measure"])
         assert cards["rxd_p200_cm0p80_v"]["spice"].endswith("AT=0.19")
+        assert cards["isup_ua_cm0p80"]["limits"] == {"max": 0.0005}
+        assert cards["isup_ua_cm1p65"]["limits"] == {"min": 1e-06}
         assert cards["isup_ua_cm2p50"]["limits"] == {"min": 1e-06, "max": 0.0004}
         for key in ("analysis", "measurements"):
             del now[key], was[key]

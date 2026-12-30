@@ -195,14 +195,17 @@ def pex_measurements(tb):
 def diff_pex_measurements(tb):
     """Project every sensitivity measurement, with its absolute limits, in bench order."""
     for name, measure in tb["measure"].items():
+        # The sensitivity bench names its supply-current probes isup_ua_*.
+        unit = "A" if name.startswith("isup_ua_") else "V"
+        card = {"name": name, "spice": measure["spice"], "unit": unit}
         rule = tb["checks"][name]
-        # The only scaled measurements are supply currents (amperes to microamperes).
-        scale = measure.get("scale")
-        card = {"name": name, "spice": measure["spice"], "unit": "A" if scale else "V"}
         # KLT limits are absolute and in raw units. Supply-relative bounds are left to
         # extracted grading, which knows each corner's supply.
         if not rule.get("per_supply"):
-            card["limits"] = {side: rule[side] / (scale or 1) for side in ("min", "max")}
+            scale = float(measure.get("scale", 1.0))
+            limits = {side: rule[side] / scale for side in ("min", "max") if side in rule}
+            if limits:
+                card["limits"] = limits
         yield card
 
 
