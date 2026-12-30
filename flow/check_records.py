@@ -102,7 +102,9 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     parse_record_meta,
     sdf_dropped_counts,
     supply_net_correspondence,
+    supply_to_signal_pairings,
     utmi_erc_fields,
+    warnings_only_mismatches,
 )
 
 # The append-only base-ref rule has one implementation for every evidence tree
@@ -2561,28 +2563,6 @@ PHYSICAL_REPORTS = (
 )
 
 
-def supply_to_signal_pairings(lvs: dict) -> list[dict]:
-    """`net_correspondence` rows pairing a layout supply net with a reference signal net.
-
-    The stub's LVS reports carry `{"layout": "VGND", "reference": "TXREADY"}`
-    under an overall `match` (issues #59/#66/#69, klayout-tools#2136): its
-    gate-level-Verilog reference has no supply pins, so nothing rejects the
-    pairing. One implementation for the driver (which records the list) and
-    the lint (which re-derives it from the committed envelope).
-    """
-    supplies = set((lvs.get("power_connectivity") or {}).get("power_pins") or []) | {
-        "VPWR",
-        "VGND",
-        "VPB",
-        "VNB",
-    }
-    return [
-        {"layout": r.get("layout"), "reference": r.get("reference"), "pin": r.get("pin")}
-        for r in (lvs.get("net_correspondence") or [])
-        if isinstance(r, dict) and r.get("layout") in supplies and r.get("reference") is not None
-    ]
-
-
 def cited_artifacts(meta: dict, names: tuple[str, ...] = PHYSICAL_REPORTS) -> dict[str, dict]:
     """`{file name: artifact row}` over the requested `names`, first match each.
 
@@ -2910,18 +2890,19 @@ def check_physical(
         for key in ("status", "error_count"):
             if sl.get(key) != lvs.get(key):
                 findings.add(tag, f"{name}: stages.lvs.{key} differs from {lvs_name}")
-        envelope_warnings = [m for m in (lvs.get("mismatches") or []) if m.get("severity") != "error"]
+        envelope_warnings = warnings_only_mismatches(lvs.get("mismatches") or [])
         if len(sl.get("warnings_only_mismatches") or []) != len(envelope_warnings):
             findings.add(
                 tag,
                 f"{name}: stages.lvs.warnings_only_mismatches lists {len(sl.get('warnings_only_mismatches') or [])} "
                 f"entr(ies) but {lvs_name} carries {len(envelope_warnings)} warning(s)",
             )
-        if sl.get("supply_to_signal_pairings") != supply_to_signal_pairings(lvs):
+        envelope_pairings = supply_to_signal_pairings(lvs)
+        if sl.get("supply_to_signal_pairings") != envelope_pairings:
             findings.add(
                 tag,
                 f"{name}: stages.lvs.supply_to_signal_pairings is {sl.get('supply_to_signal_pairings')!r} "
-                f"but {lvs_name} carries {supply_to_signal_pairings(lvs)!r} -- the "
+                f"but {lvs_name} carries {envelope_pairings!r} -- the "
                 "VGND-to-signal artifact (#66, #69) is recorded or absent, never asserted",
             )
         env_power = lvs.get("power_connectivity") or {}

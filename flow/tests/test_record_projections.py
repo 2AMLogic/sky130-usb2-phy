@@ -423,3 +423,16 @@ def test_compare_cited_suite_ignores_non_object_rows_judges_the_last_row_and_cou
     excluded["absent"] = {}
     comparison = record_projections.compare_cited_suite(full, {"tests": [{"name": "a"}, {"name": "a"}]}, excluded)
     assert comparison == ([("absent", {}, {})], [], False, 2)
+
+
+def test_warnings_only_mismatches_keeps_order_and_three_fields_of_non_error_rows():
+    rows = [
+        {"category": "a", "severity": "warning", "description": "first", "extra": 1},
+        {"category": "b", "severity": "error", "description": "dropped"},
+        {"category": "c"},
+    ]
+    assert record_projections.warnings_only_mismatches(rows) == [
+        {"category": "a", "severity": "warning", "description": "first"},
+        {"category": "c", "severity": None, "description": None},
+    ]
+    assert record_projections.warnings_only_mismatches([]) == []

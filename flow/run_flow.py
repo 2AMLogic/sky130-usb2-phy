@@ -410,18 +410,6 @@ def gap_digest(coverage: dict) -> list[dict]:
     ]
 
 
-def warnings_only_mismatches(lvs: dict) -> list[dict]:
-    return [
-        {
-            "category": m.get("category"),
-            "severity": m.get("severity"),
-            "description": m.get("description"),
-        }
-        for m in lvs.get("mismatches", [])
-        if m.get("severity") != "error"
-    ]
-
-
 def read_record_meta(path: Path) -> dict:
     return parse_record_meta(path.read_text(encoding="utf-8"))
 
