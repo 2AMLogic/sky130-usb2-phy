@@ -415,6 +415,15 @@ def gap_digest(coverage: dict) -> list[dict]:
     ]
 
 
+def render_toolchain_provenance(provenance: dict) -> str:
+    """The toolchain section of a physical or post-layout record, without a final newline."""
+    return f"""## Toolchain provenance
+
+- klt by stage: `{json.dumps(provenance['klt_version_by_stage'])}`
+- KLayout {provenance['klayout_version']}, OpenROAD {provenance['openroad_version']}
+- PDK: {json.dumps(provenance['pdk'])}"""
+
+
 def read_record_meta(path: Path) -> dict:
     return parse_record_meta(path.read_text(encoding="utf-8"))
 
