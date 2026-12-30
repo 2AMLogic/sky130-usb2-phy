@@ -901,9 +901,7 @@ def run_corner(
 # ---------------------------------------------------------------------------
 # ERC (layout-of-record corner only, once its GDS is committed under layout/)
 # ---------------------------------------------------------------------------
-def run_erc(
-    env: dict, runner: Runner = run_flow.run_klt, klt_cmd: list[str] | None = None
-) -> dict:
+def run_erc(env: dict, runner: Runner = run_flow.run_klt, *, klt_cmd: list[str]) -> dict:
     """Run the committed ERC supply spec against the committed layout-of-record GDS.
 
     `ERC_ARGV` asks for `--omit-antenna-tables`, so the report klt writes is
@@ -917,8 +915,7 @@ def run_erc(
         raise run_flow.StageError(f"ERC supply spec missing: {run_flow.rel_to_repo(ERC_SPEC)}")
     if not (LAYOUT_DIR / f"{TOP}.gds").is_file():
         raise run_flow.StageError(f"layout/{TOP}.gds is not committed yet")
-    command = klt_cmd or ["uvx", "--from", DEFAULT_ERC_KLT_FROM, "klt"]
-    return runner(ERC_ARGV, REPO_ROOT, env, command)
+    return runner(ERC_ARGV, REPO_ROOT, env, klt_cmd)
 
 
 def stage_and_run_erc(source: str, env: dict, klt_cmd: list[str]) -> dict:
