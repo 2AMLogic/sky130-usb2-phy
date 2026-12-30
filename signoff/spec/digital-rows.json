@@ -2,9 +2,9 @@
   "status": "ratified",
   "source": {
     "file": "spec/usb2-phy.md",
-    "content_hash": "sha256:88f1562e3910e9f70e3b3c2f3846848c7d9dc7d15b10dc34bc5cd9d777ca76ba"
+    "content_hash": "sha256:6dbd946747338d4b6ecb284b4350735911ae5469c4ae65ac06c3c3d2ac91141f"
   },
-  "note": "Digital-partition rows of the ratified spec/usb2-phy.md (Ratified 2026-08-05), derived by hand from its sections 2-6 and re-read 2026-12-22 after DR-0003 Decisions 2 and 3 were ratified (issue #865), which changed no digital row. A repo-side gate (signoff/check.py) re-hashes the source and fails when it moves. Rows owned by the analog partition or the PLL, the high-speed stretch rows and the host-side load condition are listed under excluded and are not accounted for here.",
+  "note": "Digital-partition rows of the ratified spec/usb2-phy.md (Ratified 2026-08-05), derived by hand from its sections 2-6 and updated 2026-12-30 for the removal of the unused two-bit transceiver select from section 3 (DR-0014 Decision 4, issue #1077). A repo-side gate (signoff/check.py) re-hashes the source and fails when it moves. Rows owned by the analog partition or the PLL, the high-speed stretch rows and the host-side load condition are listed under excluded and are not accounted for here.",
   "rows": [
     {
       "id": "fs-signaling-rate",

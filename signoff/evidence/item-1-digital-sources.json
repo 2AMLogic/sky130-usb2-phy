@@ -101,14 +101,14 @@
         "role": "source",
         "path": "rtl/usb_utmi_top.v",
         "passed": true,
-        "content_hash": "sha256:5456967ec3c1c6787b6aa383be3da724ac762393a1d133879a14afc78f876ba1"
+        "content_hash": "sha256:bbd36a2860142677ce68de34575da4dd66b71de5f4869aa972fd0f1aa437ffb1"
       },
       {
         "check": "present",
         "role": "derived",
         "path": "design/netlist/usb_utmi_top.v",
         "passed": true,
-        "content_hash": "sha256:8fb49036b9ed7f93be51f251f8b352f6c81f76575bee27565d6fa820c5ae98eb"
+        "content_hash": "sha256:ee77f98aeeac864e953865d6dfa1d5d6a734a408403dc258cda7edcc13907eaf"
       },
       {
         "check": "command",
@@ -122,7 +122,7 @@
           "--pdk",
           "sky130A",
           "--check",
-          "flow/utmi-top/artifacts/20261230-130840-e6ebd68-tt_025C_1v80/synthesize-report.json"
+          "flow/utmi-top/artifacts/20261230-174149-a85228f-tt_025C_1v80/synthesize-report.json"
         ],
         "cwd": ".",
         "exit_status": 0,
@@ -146,7 +146,7 @@
             "path": "design/netlist/usb_utmi_top.v",
             "scope": "repo"
           },
-          "content_hash": "sha256:8fb49036b9ed7f93be51f251f8b352f6c81f76575bee27565d6fa820c5ae98eb"
+          "content_hash": "sha256:ee77f98aeeac864e953865d6dfa1d5d6a734a408403dc258cda7edcc13907eaf"
         },
         {
           "path": {
@@ -237,17 +237,17 @@
             "path": "rtl/usb_utmi_top.v",
             "scope": "repo"
           },
-          "content_hash": "sha256:5456967ec3c1c6787b6aa383be3da724ac762393a1d133879a14afc78f876ba1"
+          "content_hash": "sha256:bbd36a2860142677ce68de34575da4dd66b71de5f4869aa972fd0f1aa437ffb1"
         },
         {
           "path": {
             "path": "signoff/inventory/item-1-digital-sources.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:b49f1c2e89bf6a3bec156d10ca9764817f059232157c7ce63db9167e3979f840"
+          "content_hash": "sha256:fe024d44e718c4d7ef1b9a4723a9dadaf3d4ecf4bdfe10c9760ade4c7325a1d6"
         }
       ],
-      "content_hash": "sha256:512d85606eeeba43f005229c3cac3b8cc1afb9dfba2f1272b044379a5d74fc71"
+      "content_hash": "sha256:e098f212261771163f7ef90f94639391595000a9ea92c09c4b5a04970efcc64d"
     }
   }
 }

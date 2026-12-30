@@ -30,7 +30,7 @@
           "--pdk",
           "sky130A",
           "--check",
-          "flow/utmi-top/artifacts/20261230-130840-e6ebd68-tt_025C_1v80/synthesize-report.json"
+          "flow/utmi-top/artifacts/20261230-174149-a85228f-tt_025C_1v80/synthesize-report.json"
         ],
         "local_only": true
       }

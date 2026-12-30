@@ -69,7 +69,7 @@ for each. `spec/usb2-phy.md` §8.1 resolves this device FS-only, so it is an
   forms an FS Only UTM may take (§4.1.1.1). The 16-bit options (§5.19,
   page 35) and `DataBus16_8` (Table 7, page 20) exist for HS/FS only.
 
-## Decision (proposed)
+## Decisions
 
 Every disposition below is read against the FS Only UTM. None brings an HS
 capability into the design, and §8.1's trigger is untouched.
@@ -77,8 +77,8 @@ capability into the design, and §8.1's trigger is untouched.
 ### The complete table
 
 Every row of DR-0001 Decision 4's "Full UTMI port table" against the
-specification. The repo side is the declaration at `rtl/usb_utmi_top.v:266`
-to `:283`.
+specification. The repo column records the interface at `378c2617`, before
+the operator approved Decision 4.
 
 | DR-0001 Decision 4 row | UTMI 1.05 (where) | Direction | Width | Polarity or encoding | Verdict |
 |---|---|---|---|---|---|
@@ -94,7 +94,7 @@ to `:283`.
 | `LineState[1:0]`, PHY -> Link | `LineState(0-1)`, output (Table 1) | same | same | same: `[0]` is DP, `[1]` is DM; 00 SE0, 01 J, 10 K, 11 SE1 | agrees |
 | `OpMode[1:0]`, Link -> PHY | `OpMode(0-1)`, input (Table 1, p. 13) | same | same | same: 00 normal, 01 non-driving, 10 disable bit stuffing and NRZI, 11 reserved | agrees |
 | `TermSelect`, Link -> PHY | `TermSelect`, input (Table 1) | same | same | same: 1 enables the FS termination | deviates, Decision 3 |
-| `XcvrSelect`, Link -> PHY | `XcvrSelect`, input (Table 1) | same | **1 bit, not 2** | 0 HS, 1 FS; there is no third value | deviates, Decision 4 |
+| `XcvrSelect`, Link -> PHY | `XcvrSelect`, input (Table 1) | same | **1 bit, not 2** | 0 HS, 1 FS; there is no third value | removed by Decision 4 (#1077) |
 | `SuspendM`, Link -> PHY | `SuspendM`, input, active low (Table 1) | same | same | same: 0 draws suspend current, 1 normal | agrees |
 
 What the table shows:
@@ -315,16 +315,14 @@ and 1 for the FS transceiver (Table 1), and it is "not provided" in FS Only
 and LS Only implementations (Table 1; §2.1; §5.17; the note under Figure 40).
 There are two encodings. LS is another kind of UTM, not a third value.
 
-**At the time of the proposal**, this repo declared two bits (`rtl/usb_utmi_top.v:282`). DR-0001 Decision
-4 calls that the canonical UTMI width, which it is not, and keeps it so that
-a future HS effort need not widen the port. Nothing consumed it. The RTL reserved its
-synchronized copy for a future consumer (`:367`), synthesis pruned it, and
-DR-0011's Context records that it had no
-pin connection in the as-built netlist.
+**At the time of the proposal**, the top declared two bits. DR-0001
+Decision 4 reserved them for a possible HS implementation. Synthesis
+pruned the unused synchronizer, and DR-0011 records that neither bit
+had a pin connection in the as-built netlist.
 
-**Ratified (#1077): adopt the FS Only list.** The port is removed. This supersedes
-the `XcvrSelect` rows of DR-0001 Decisions 3 and 4 and the name in §3's
-"Core signals" row.
+**Ratified in #1077.** Adopt the FS Only list and remove the port. This
+supersedes the `XcvrSelect` rows of DR-0001 Decisions 3 and 4 and its
+entry in §3's "Core signals" row.
 
 **Why remove it.**
 
@@ -424,9 +422,9 @@ periods.
   8-bit interface (Figure 40) with three differences.** `TermSelect` is
   present, `CLK` runs at 30 MHz, and the five `TX` and `RX` names differ in
   letter case.
-- **Ratifying Decision 2 or Decision 4 re-mints the digital evidence**, once
-  if both are ratified. Synthesis, the six-corner place-and-route and STA,
-  the parasitic extraction and the post-layout simulation are re-run, and
+- **Each port-list change requires fresh digital evidence.** Synthesis,
+  six-corner place-and-route and STA, parasitic extraction and post-layout
+  simulation are re-run, and
   `signoff/` is regenerated under the pinned grader. DR-0011's numbers
   survive the rename unchanged.
 - **Conformance to the specification's behaviour is not claimed.** This
