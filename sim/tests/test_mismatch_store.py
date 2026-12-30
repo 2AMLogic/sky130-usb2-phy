@@ -94,12 +94,13 @@ def graded(tree, monkeypatch, spec, corners, rid):
     for c in corners:
         for kind in ("nominal", "control"):
             stem = mm.campaign_stem("r", c, kind)
-            (work / f"{stem}.spice").write_text(f"* {kind}\n")
-            (work / f"{stem}.request.json").write_text("{}")
+            inputs = {f"{stem}.request.json": b"{}", f"{stem}.spice": f"* {kind}\n".encode()}
+            for name, data in inputs.items():
+                (work / name).write_bytes(data)
             report = f"{stem}.report.json"
             (work / report).write_text("{}")
             campaigns.append({"receiver": "r", "corner": c, "kind": kind, "stem": stem, "job_ids": ["j"],
-                              "report": report, "exec_pdk": {}})
+                              "report": report, "exec_pdk": {}, "inputs": inputs})
     yld = {"status": "pass", "measurements": [ymeas("vth"), ymeas("lvl", negative_control=None)]}
 
     def fake_run(cmd, cwd, env=None):
@@ -760,7 +761,7 @@ def selected(work):
     return {kind: work / "out" / f"{STEM[kind]}.request" / "report.json" for kind in KINDS}
 
 
-def batch_set_dir(name, exp, reports):
+def batch_set_dir(name, exp, reports, *, request_newline=None):
     """A work directory as a finished `klt sim --batch-set` leaves it: each campaign's deck and
     request as mc.json generates them, and `reports` ({kind: report bytes}) where the envelope
     names them, each beside a `klt.log` naming its directory and campaign. Returns `(directory,
@@ -775,7 +776,7 @@ def batch_set_dir(name, exp, reports):
         stem = STEM[kind]
         request = mm.build_request(spec, rcv, corner, kind == "control", f"{stem}.spice")
         (d / f"{stem}.spice").write_bytes(mm.build_body(exp, rcv, kind == "control"))
-        (d / f"{stem}.request.json").write_text(json.dumps(request, indent=2) + "\n")
+        (d / f"{stem}.request.json").write_text(json.dumps(request, indent=2) + "\n", newline=request_newline)
         out = d / "out" / f"{stem}.request"
         out.mkdir(parents=True)
         (out / "report.json").write_bytes(reports[kind])
@@ -915,7 +916,10 @@ def test_a_collected_report_is_read_once_and_the_last_complete_candidate_is_the_
     and returning an incomplete control: the control is taken from the earlier one. The copy the
     campaign block reads is read once, whatever directory it was collected from, and the bytes
     `yield-samples` graded and the evidence writer stored are that copy's. Each selected output
-    directory is copied once, auxiliary files included, and no copy is deleted (#977)."""
+    directory is copied once, auxiliary files included, and no copy is deleted (#977). Every
+    attempt's saved request and deck is read once, and compared with the bytes this run generated:
+    the files it wrote are opened only to write them and, afterwards, by the evidence writer
+    (#1306)."""
     earlier = {k: campaign_report(k, f"klt-sim-earlier-{k}") for k in KINDS}
     later = {"nominal": campaign_report("nominal", "klt-sim-later-nominal"),
              "control": campaign_report("control", "klt-sim-later-control", last="error")}
@@ -926,7 +930,22 @@ def test_a_collected_report_is_read_once_and_the_last_complete_candidate_is_the_
     work = work_dir(RUN_ID)
     opened = track_opens(monkeypatch, {selected(work)[kind]}, unpinned(kind), reads_only=True)
     copied, deleted = track_output_copies(monkeypatch, work)
+    names = [f"{STEM[k]}{suffix}" for k in KINDS for suffix in (".request.json", ".spice")]
+    saved = [d / name for d in (first, second) for name in names]
+    saved_reads = track_opens(monkeypatch, saved, reads_only=True)
+    generated_reads = track_opens(monkeypatch, {work / name for name in names}, reads_only=True)
+    reads_at_first_copy = []
+    tracked_copytree = shutil.copytree
+
+    def copytree(src, dst, *args, **kwargs):
+        reads_at_first_copy.append(len(generated_reads))
+        return tracked_copytree(src, dst, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "copytree", copytree)
     status = mm.run("x-mismatch", "klt", None, None, 4, True, from_work=[first, second])
+    assert sorted(saved_reads) == sorted(saved)
+    assert reads_at_first_copy[0] == 0  # every comparison precedes the copies
+    assert sorted(generated_reads) == sorted(work / name for name in names)  # the evidence writer's
     sources = {"nominal": second, "control": first}
     assert sorted(copied) == sorted((selected(d)[k].parent, selected(work)[k].parent) for k, d in sources.items())
     assert deleted == []
@@ -969,6 +988,51 @@ def test_recovery_rejects_a_malformed_envelope_before_staging_it(tree, monkeypat
     with pytest.raises(json.JSONDecodeError):
         mm.run("x-mismatch", "klt", None, None, 4, True, from_work=[finished])
     assert not (work_dir(RUN_ID) / "klt-batch-set-0.json").exists()
+
+
+@pytest.mark.parametrize("suffix", [".request.json", ".spice"])
+def test_recovery_refuses_to_publish_a_replaced_work_input(tree, monkeypatch, capsys, suffix):
+    import run_mismatch
+
+    finished, _ = batch_set_dir("finished", tree, {k: campaign_report(k, f"job-{k}") for k in KINDS})
+    klt_stubbed(monkeypatch, None, {})
+    name = f"{STEM['nominal']}{suffix}"
+    work = work_dir(RUN_ID)
+    replacement = (finished / name).read_bytes() + b"\n"
+    grade_and_record = mm._grade_and_record
+
+    def replace_then_grade(*args, **kwargs):
+        # Another writer replaces the work file after recovery compared the saved inputs.
+        (work / name).write_bytes(replacement)
+        return grade_and_record(*args, **kwargs)
+
+    monkeypatch.setattr(mm, "_grade_and_record", replace_then_grade)
+    before = written(tree)
+    assert run_mismatch.main(["x-mismatch", "--from-work", str(finished)]) == 3
+    assert f"{work}: {name} differs from what mc.json generates now" in capsys.readouterr().err
+    assert written(tree) == before
+    assert not (runner.WORK_DIR / ".stage").exists()
+
+
+@pytest.mark.parametrize("saved_newline", ["\r\n", "\n"], ids=["matching-CRLF", "mismatched-LF"])
+def test_recovery_compares_legacy_text_mode_request_bytes(tree, monkeypatch, capsys, saved_newline):
+    import run_mismatch
+
+    reports = {k: campaign_report(k, f"job-{k}") for k in KINDS}
+    finished, _ = batch_set_dir("finished", tree, reports, request_newline=saved_newline)
+    klt_stubbed(monkeypatch, None, {})
+    monkeypatch.setattr(mm.os, "linesep", "\r\n")  # emulate the host that used CRLF for write_text
+
+    status = run_mismatch.main(["x-mismatch", "--from-work", str(finished)])
+    name = f"{STEM['nominal']}.request.json"
+    if saved_newline == "\r\n":
+        assert status == 0
+        saved = (finished / name).read_bytes()
+        assert (work_dir(RUN_ID) / name).read_bytes() == saved
+        assert stored()[name] == sha(saved)
+    else:
+        assert status == 3
+        assert f"{finished}: {name} differs from what mc.json generates now" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("suffix", [".request.json", ".spice"])
