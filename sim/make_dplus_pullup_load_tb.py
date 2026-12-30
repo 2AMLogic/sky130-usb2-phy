@@ -28,8 +28,10 @@ import textwrap
 from pathlib import Path
 
 if __spec__ and __spec__.parent:
+    from .harness.trim import voltage_names
     from .tb_targets import check_or_write
 else:
+    from harness.trim import voltage_names
     from tb_targets import check_or_write
 
 SIM = Path(__file__).resolve().parent
@@ -155,8 +157,11 @@ def tb_spec(ohm):
         "Compatibility: this record is a supplement to, not a replacement for, the 45-point record "
         "at the same load (res_typical only).",
     ]
-    measure = {f"vdp_c{k:02d}_v": {"spice": f".meas dc vdp_c{k:02d}_v FIND v(dp{k:02d}) AT=0"}
-               for k in range(CODES)}
+    trim = {"codes": CODES, "measure_prefix": "vdp_c", "load_ohm": ohm,
+            "target_ohm": TARGET_OHM, "lo_ohm": LO_OHM, "hi_ohm": HI_OHM}
+    names = voltage_names(trim["measure_prefix"], trim["codes"])
+    measure = {name: {"spice": f".meas dc {name} FIND v(dp{code:02d}) AT=0"}
+               for code, name in enumerate(names)}
     measure.update({
         "r_c00_ohm": {"expr": r_expr(ohm, 0)},
         f"r_c{CODES - 1:02d}_ohm": {"expr": r_expr(ohm, CODES - 1)},
@@ -185,8 +190,7 @@ def tb_spec(ohm):
         "analysis": {"kind": "dc", "args": "vdum 0 1 1"},
         "timeout_s": 900,
         "measure": measure,
-        "trim": {"codes": CODES, "measure_prefix": "vdp_c", "load_ohm": ohm,
-                 "target_ohm": TARGET_OHM, "lo_ohm": LO_OHM, "hi_ohm": HI_OHM},
+        "trim": trim,
         "checks": {
             "voff_d1_v": {"max": RELEASE_MAX_V},
             "voff_d0_v": {"max": RELEASE_MAX_V},

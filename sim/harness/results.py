@@ -178,9 +178,11 @@ def evaluate(report: dict | CornerIndex, expected_points, tb: dict) -> tuple[lis
     if tb.get("trim"):
         tc = tb["trim"]
         try:
-            trim_names = [f"{tc['measure_prefix']}{i:02d}_v" for i in range(int(tc["codes"]))]
-            trim_cfg_missing = [n for n in trim_names if n not in tb["measure"]]
-            if not trim_names:
+            codes = int(tc["codes"])
+            if codes > 0:
+                trim_names = trimmod.voltage_names(tc["measure_prefix"], codes)
+                trim_cfg_missing = [n for n in trim_names if n not in tb["measure"]]
+            else:
                 trim_cfg_missing = ["<no trim codes configured>"]
         except (KeyError, TypeError, ValueError):
             trim_cfg_missing = ["<malformed trim block: needs measure_prefix and codes>"]
