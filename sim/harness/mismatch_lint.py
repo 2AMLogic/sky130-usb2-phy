@@ -495,19 +495,3 @@ def lint_experiment(exp_dir: Path, read_pins: Callable[[], dict] | None = None,
         if not (p.is_file() and p.suffix == ".md") and p.stem not in rids:
             problems.append(f"campaigns/{p.name}: no summary record cites it")
     return problems
-
-
-def lint_all(sim_dir: Path = mx.SIM_DIR, read_pins: Callable[[], dict] | None = None,
-             read_manifest: el.ManifestReader | None = None) -> list[str]:
-    """Problems with every Monte Carlo experiment under `sim_dir`.
-
-    `read_pins` is the invocation's reader of sim/pdk-pins.json (`mx.pin_reader`), the one
-    `evidence_lint.lint_all` hands both record families; without one this call makes its own. `read_manifest`
-    (`el.manifest_reader`) is shared, and defaulted, the same way.
-    """
-    problems: list[str] = []
-    read_pins = read_pins if read_pins is not None else mx.pin_reader()
-    read_manifest = read_manifest if read_manifest is not None else el.manifest_reader()
-    for exp in sorted(p for p in sim_dir.iterdir() if (p / "testbench" / "mc.json").is_file()):
-        problems += [f"{exp.name}: {p}" for p in lint_experiment(exp, read_pins, read_manifest)]
-    return problems

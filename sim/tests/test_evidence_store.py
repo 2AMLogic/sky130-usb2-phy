@@ -658,7 +658,7 @@ def test_citations_of_one_path_share_the_first_read(tmp_path, monkeypatch):
     extra = "Stored evidence table lists object(s) not in the manifest ['b/run/y.log']"
     assert lint.check_stored_summary(record, RID, repo, read) == [f"{RID}: {lacks}", f"{RID}: {extra}"]
     ident = f"campaigns/{RID}.md"
-    assert lint.check_campaign_summaries(repo / "sim", read) == [
+    assert lint.check_campaign_summaries(sorted((repo / "sim").iterdir()), read) == [
         f"x-pex: {ident}: manifest sha256 does not match the one cited",
         f"x-pex: {ident}: {lacks}", f"x-pex: {ident}: {extra}"]
     assert opened == [path]

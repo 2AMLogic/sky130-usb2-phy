@@ -14,6 +14,7 @@ from harness import append_only as ao
 from harness import evidence_lint as lint
 from harness import evidence_store as es
 from harness import matrix as mx
+from harness import mismatch_lint
 
 SIM = Path(__file__).resolve().parents[1]
 EXP = SIM / "smoke-inverter"
@@ -842,3 +843,35 @@ def test_each_committed_campaign_summary_is_checked_once(monkeypatch):
     assert lint.lint_all(SIM) == []
     assert [c for c in checked if c.startswith("campaigns/")] == [f"campaigns/{p.name}" for p in summaries]
     assert Counter(opened) == Counter(summaries)
+
+
+def test_the_three_passes_share_one_listing_of_sim(tmp_path, monkeypatch):
+    """`lint_all` lists `sim/` once. Each pass keeps its own predicate and name order: an
+    experiment with both testbench formats is visited by both, a campaigns-only one by the
+    summary check alone."""
+    sim = tmp_path / "sim"
+    sim.mkdir()
+    shutil.copy(SIM / "corners.json", sim / "corners.json")
+    for slug in ("b-dual", "a-dual"):
+        for name in ("tb.json", "mc.json"):
+            (sim / slug / "testbench").mkdir(parents=True, exist_ok=True)
+            (sim / slug / "testbench" / name).write_text("{}")
+    for slug in ("c-campaigns", "b-dual", "a-dual"):
+        (sim / slug / "campaigns").mkdir(parents=True, exist_ok=True)
+        (sim / slug / "campaigns" / "s.md").write_text("")
+    monkeypatch.setattr(lint, "lint_experiment", lambda exp, *readers: ["corner"])
+    monkeypatch.setattr(mismatch_lint, "lint_experiment", lambda exp, *readers: ["mc"])
+    monkeypatch.setattr(lint, "check_stored_summary", lambda *args: ["summary"])
+    listed = []
+    iterdir = Path.iterdir
+
+    def counting(path):
+        listed.append(path)
+        return iterdir(path)
+
+    monkeypatch.setattr(Path, "iterdir", counting)
+    assert lint.lint_all(sim) == [
+        "a-dual: corner", "b-dual: corner",
+        "a-dual: summary", "b-dual: summary", "c-campaigns: summary",
+        "a-dual: mc", "b-dual: mc"]
+    assert listed.count(sim) == 1
