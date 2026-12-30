@@ -535,11 +535,38 @@ def test_unscoped_entry_flags_duplicate_bytes_anywhere(tmp_path, name):
 
 
 def test_cli_exit_codes(tmp_path):
-    ok = make_repo(tmp_path / "a", [entry("b/run/x.log", b"abc")])
-    bad = make_repo(tmp_path / "b", [entry("b/run/x.log", b"abc", uri="s3://b/k")])
-    script = str(REPO / "scripts/check_artifact_manifests.py")
-    assert subprocess.run([sys.executable, script, str(ok)], capture_output=True).returncode == 0
-    assert subprocess.run([sys.executable, script, str(bad)], capture_output=True).returncode == 1
+    repo = make_repo(tmp_path, [entry("b/run/x.log", b"abc")])
+    cmd = [sys.executable, REPO / "scripts/check_artifact_manifests.py"]
+    clean = subprocess.run([*cmd, repo], capture_output=True, text=True, check=True)
+    assert clean.stdout.splitlines() == ["artifact manifests (1): OK"]
+
+    (repo / "manifests/artifacts/bad.manifest.json").write_text("{")
+    mixed = subprocess.run([*cmd, repo], capture_output=True, text=True, check=False)
+    assert mixed.returncode == 1
+    diagnostic, summary = mixed.stdout.splitlines()
+    assert diagnostic.startswith("FAIL bad.manifest.json: unreadable manifest JSON")
+    assert summary == "artifact manifests (2): FAILED"
+
+    bad_uri = make_repo(tmp_path / "bad-uri", [entry("b/run/x.log", b"abc", uri="s3://b/k")])
+    assert subprocess.run([*cmd, bad_uri], capture_output=True, check=False).returncode == 1
+
+
+def test_cli_counts_a_manifest_removed_after_discovery(tmp_path, monkeypatch, capsys):
+    monkeypatch.syspath_prepend(str(REPO / "scripts"))
+    import check_artifact_manifests
+
+    repo = make_repo(tmp_path, [entry("b/run/x.log", b"abc")])
+    read_manifest = am.read_manifest
+
+    def remove_before_read(path):
+        path.unlink()
+        return read_manifest(path)
+
+    monkeypatch.setattr(am, "read_manifest", remove_before_read)
+    assert check_artifact_manifests.main([str(repo)]) == 1
+    diagnostic, summary = capsys.readouterr().out.splitlines()
+    assert diagnostic.startswith("FAIL b-run.manifest.json: unreadable manifest JSON")
+    assert summary == "artifact manifests (1): FAILED"
 
 
 # ---- one split of the tracked paths per repository check (#743) --------------------------------
@@ -658,7 +685,7 @@ def test_citations_of_one_path_share_the_first_read(tmp_path, monkeypatch):
     extra = "Stored evidence table lists object(s) not in the manifest ['b/run/y.log']"
     assert lint.check_stored_summary(record, RID, repo, read) == [f"{RID}: {lacks}", f"{RID}: {extra}"]
     ident = f"campaigns/{RID}.md"
-    assert lint.check_campaign_summaries(repo / "sim", read) == [
+    assert lint.check_campaign_summaries(sorted((repo / "sim").iterdir()), read) == [
         f"x-pex: {ident}: manifest sha256 does not match the one cited",
         f"x-pex: {ident}: {lacks}", f"x-pex: {ident}: {extra}"]
     assert opened == [path]

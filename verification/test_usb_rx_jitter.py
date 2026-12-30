@@ -52,12 +52,12 @@ import cocotb
 from cocotb.triggers import ReadOnly, RisingEdge, Timer
 from cocotb.utils import get_sim_time
 
+from monitors import RxMonitor
 from test_usb_rx import (
     CLK144_PERIOD_NS_NOMINAL,
     EOP_SWEEP_OFFSETS_PPM,
     EOP_SWEEP_PHASES,
     BusResetMonitor,
-    _PacketRxMonitor,
     _align_to_phase,
     _assert_received,
     _device_clock_periods,
@@ -174,7 +174,7 @@ async def _receive_jittered(dut, states, disp_ns, phase, *, bit_ps, clk_ps, frac
     transitions = _data_transitions(states)
     offsets = [k * bit_ps + round(disp_ns.get(k, 0.0) * 1000) for k in range(len(states))]
 
-    mon, rst = _PacketRxMonitor(dut), BusResetMonitor(dut)
+    mon, rst = RxMonitor(dut, packet_errors_only=True), BusResetMonitor(dut)
     rec = _EdgeRecorder(dut.rxd)
     mon.start()
     rst.start()

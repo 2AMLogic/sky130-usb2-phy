@@ -31,11 +31,10 @@ import cocotb
 from cocotb.triggers import ClockCycles
 from cocotb.utils import get_sim_time
 
-from monitors import drive_and_receive
+from monitors import RxMonitor, drive_and_receive
 from test_usb_rx import (
     CLK144_PERIOD_NS_NOMINAL,
     _packet_failure,
-    _PacketRxMonitor,
     _rxactive_intervals,
     _SampleMonitor,
     eop_deassert_latency_max_ns,
@@ -158,7 +157,7 @@ async def drive_and_receive_packet(dut, scenario):
     """One packet between idles, `RxError` counted from its own `RxActive`
     on: the framer holds the previous packet's until SYNC locks."""
     tx = IdealTransceiver(dut.dp, dut.dm, drive_rxd=dut.rxd)
-    mon = _PacketRxMonitor(dut)
+    mon = RxMonitor(dut, packet_errors_only=True)
     mon.start()
     await tx.drive_idle(4)
     await tx.drive_states(scenario.states)

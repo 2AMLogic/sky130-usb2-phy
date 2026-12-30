@@ -9,6 +9,9 @@ LVS report's supply rows. `analog_erc_fields` (#1053) derives the eleven
 test results and SDF dropped-class counts from functional-verification
 envelopes, and clock-domain coverage from the as-built netlist and SDF. `utmi_erc_fields`
 (#1236) derives the seven `stages.erc` supply-read fields of a UTMI physical record.
+`STA_SLACK_FIELDS` and `STA_TIMING_FIELDS` (#1277) name the STA envelope's
+timing results that the UTMI physical and post-layout records quote.
+
 The driver and lint also share the declared white-box tests excluded from the cited
 suite.
 
@@ -30,6 +33,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterable
+from pathlib import Path
 
 LAYOUT_OF_RECORD_CORNER = "ss_n40C_1v60"
 LAYOUT_OF_RECORD_DECISION = "spec/decision-records/0017-utmi-top-layout-of-record.md"
@@ -48,6 +52,19 @@ def is_pinned_erc_deck(deck: dict) -> bool:
     """
     return {key: deck.get(key) for key in SKY130_ERC_DECK} == SKY130_ERC_DECK
 
+
+# STA envelope keys, in record and diagnostic order.
+STA_SLACK_FIELDS: tuple[str, ...] = (
+    "worst_slack_ns",
+    "total_negative_slack_ns",
+    "worst_hold_slack_ns",
+    "total_negative_hold_slack_ns",
+)
+STA_TIMING_FIELDS: tuple[str, ...] = (
+    *STA_SLACK_FIELDS,
+    "setup_violation_count",
+    "hold_violation_count",
+)
 
 RECORD_META_OPEN = "<!-- record-meta"
 RECORD_META_CLOSE = "-->"
@@ -286,6 +303,18 @@ def sdf_dropped_counts(report: dict) -> dict:
     """
     dropped = ((report.get("environment") or {}).get("sdf") or {}).get("dropped") or {}
     return {name: int((block or {}).get("count") or 0) for name, block in sorted(dropped.items())}
+
+
+def fv_netlist_source(sources: Iterable[object] | None, netlist_path: str) -> dict | None:
+    """Return the first source row whose staged basename matches, even if it lacks a digest."""
+    netlist_name = Path(netlist_path).name
+    for row in sources or []:
+        if not isinstance(row, dict):
+            continue
+        path = row.get("path")
+        if isinstance(path, str) and Path(path).name == netlist_name:
+            return row
+    return None
 
 
 def fv_counts(report: dict) -> dict:
