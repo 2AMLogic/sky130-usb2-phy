@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -93,8 +94,6 @@ def test_erc_argv_passes_sky130_deck_and_pdk():
         "sky130",
         "--pdk",
         "sky130",
-        "--format",
-        "json",
     ]
 
 
@@ -118,13 +117,23 @@ def test_supply_spec_comment_carries_no_standalone_erc_command(leaf):
     assert "layout/analog/README.md" in joined, joined
 
 
-def test_readme_documents_the_runners_erc_invocation():
-    """The README's one documented `klt erc` command is `erc_argv()`'s
-    argument list, so the specs' pointer leads to what the runner runs."""
+def test_readme_documents_the_runners_erc_invocation(tmp_path, monkeypatch):
+    """The README's one documented `klt erc` command is the argument list the
+    runner launches, so the specs' pointer leads to what the runner runs."""
     cfg = _driver_cfg()
-    documented = "klt " + " ".join(rcc.erc_argv(cfg)).replace(cfg.gds, "<gds>").replace(
-        cfg.erc_spec, "<spec>"
-    ).replace(cfg.block, "<leaf>")
+    launched: list[list[str]] = []
+
+    def fake_run(cmd, **_kwargs):
+        launched.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, stdout="{}\n", stderr="")
+
+    monkeypatch.setattr(rcc.subprocess, "run", fake_run)
+    rcc.klt(rcc.erc_argv(cfg), {}, tmp_path / "erc-supply-report.json")
+    placeholders = {cfg.gds: "<gds>", cfg.erc_spec: "<spec>", cfg.block: "<leaf>"}
+    documented = " ".join(placeholders.get(arg, arg) for arg in launched[0])
+    assert documented == (
+        "klt erc <gds> <spec> --top <leaf> --deck sky130 --pdk sky130 --format json"
+    )
     readme = ANALOG_README.read_text(encoding="utf-8")
     section = readme.split("## Substrate isolation by leaf (item 11)", 1)[1]
     assert f"`{documented}`" in section, documented
