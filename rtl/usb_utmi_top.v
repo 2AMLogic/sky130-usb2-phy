@@ -64,7 +64,7 @@
 // |                   |     |   | §7.1.4.1; `spec/decision-records/0015`).   |
 // | `dp` / `dm`       | in  | 1 | `spec/usb2-phy.md` §6, single-ended        |
 // |                   |     |   | receiver row: the digitized D+/D- levels,  |
-// |                   |     |   | for SE0/EOP, reset, suspend and            |
+// |                   |     |   | for SE0/EOP, reset and                    |
 // |                   |     |   | `LineState` (`spec/decision-records/0015`). |
 // | `tx_drive_en`     | out | 1 | §6, current-mode driver row: "Control     |
 // | `tx_oe`           | out | 1 | interface from UTMI layer -- differential |
@@ -75,12 +75,7 @@
 // |                   |     |   | pull-up enable/disable." Driven from      |
 // |                   |     |   | `term_select_144` (see below).            |
 //
-// Deliberately **not** brought out: `usb_rx_path.v`'s `BusReset`/`Suspend`
-// status outputs. They are not rows of Decision 4's table (that module's
-// own header says they exist "beyond the literal UTMI port table"), and
-// this top's acceptance criterion is a port list that matches the table.
-// A link controller derives bus reset / suspend from `LineState`, which is
-// exposed. The RX path keeps them for its own testbench.
+// The link controller derives bus reset and suspend from LineState.
 //
 // =====================================================================
 // Clocking (Decision 2)
@@ -269,7 +264,7 @@
 //           Bit timing and the bit level: every `rxd` transition re-anchors
 //           the sampler and each cell is sampled at `rxd`'s level.
 //   `dp`,   the single-ended receivers' outputs. The J/K qualification of
-//   `dm`    each sampled cell, SE0 and EOP, bus reset, suspend and
+//   `dm`    each sampled cell, SE0 and EOP, bus reset and
 //           `LineState` -- none of them the data.
 //
 // The skew the receive path tolerates between the three is in that record
@@ -281,12 +276,8 @@
 `default_nettype none
 
 module usb_utmi_top #(
-    // Passed straight through to usb_rx_path.v / usb_rx_framer.v. Defaults
-    // are the spec-correct values (2.5 us reset / 3 ms suspend detection at
-    // 144 MHz); a testbench MAY override them to keep a detection test's
-    // simulated cycle count tractable -- see usb_rx_path.v's header.
+    // Passed to the RX framer (bus reset in 2.5 us at 144 MHz).
     parameter integer RESET_DETECT_CYCLES   = 360,
-    parameter integer SUSPEND_DETECT_CYCLES = 432_000,
     parameter integer MAX_PACKET_CYCLES     = 200_000,
     // Passed to usb_rx_path.v: 1 recovers from `rxd` (the configuration
     // above); 0 recovers from `dp`, built only as the negative control
@@ -486,7 +477,6 @@ module usb_utmi_top #(
     // per-domain reset synchronizers, both fed from the same async `Reset`.
     usb_rx_path #(
         .RESET_DETECT_CYCLES   (RESET_DETECT_CYCLES),
-        .SUSPEND_DETECT_CYCLES (SUSPEND_DETECT_CYCLES),
         .MAX_PACKET_CYCLES     (MAX_PACKET_CYCLES),
         .RECOVER_FROM_RXD      (RECOVER_FROM_RXD)
     ) u_rx_path (
@@ -503,11 +493,7 @@ module usb_utmi_top #(
         .DataIn    (DataIn),
         .RxActive  (RxActive),
         .RxError   (RxError),
-        .LineState (LineState),
-
-        // Not rows of Decision 4's port table -- see the header.
-        .BusReset  (),
-        .Suspend   ()
+        .LineState (LineState)
     );
 
 endmodule

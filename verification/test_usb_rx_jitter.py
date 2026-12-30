@@ -246,7 +246,7 @@ async def test_jitter_inside_the_limits_is_received(dut):
     """Every displacement pattern, at every oversampling phase, at nominal
     rate and both ends of the +/-2500 ppm tolerance (host and device offset
     in opposite directions), over both packets: byte-exact, one `RxActive`
-    interval, no `RxError`, no `BusReset`."""
+    interval, no `RxError`, no bus reset."""
     patterns = _patterns()
     received = 0
     for host_ppm, device_ppm in EOP_SWEEP_OFFSETS_PPM:

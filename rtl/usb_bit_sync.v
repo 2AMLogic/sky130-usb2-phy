@@ -38,7 +38,7 @@
 //                          pair keeps what section 6 assigns it, read from
 //                          `dp_sync`/`dm_sync` by the blocks after this
 //                          one: the J/K qualification of each sampled cell
-//                          (`bit_is_jk`), SE0 and EOP, bus reset, suspend
+//                          (`bit_is_jk`), SE0 and EOP, bus reset
 //                          and `LineState`. This is the Sky130 receive path.
 //
 //   RECOVER_FROM_RXD = 0   (the default) Both come from `dp`, as they did
@@ -150,7 +150,7 @@ module usb_bit_sync #(
 
     // Synchronized, continuously-updated 144 MHz-domain single-ended line
     // levels. Consumed by usb_linestate.v (LineState[1:0]) and
-    // usb_rx_framer.v (EOP / bus-reset / suspend detection, which need the
+    // usb_rx_framer.v (EOP / bus-reset detection, which need the
     // raw line state at every bit_strobe or every cycle, not just the
     // decoded bit stream).
     output wire dp_sync,

@@ -709,8 +709,8 @@ async def test_packet_corrupted_in_one_bit_is_not_searched_for_sync(dut):
 # spec/decision-records/0010).
 # ---------------------------------------------------------------------------
 
-# Idle ahead of SOP in the "long idle" case below: ~83 us of J, far
-# below the suspend threshold, and many times the run counter's depth.
+# Idle ahead of SOP in the "long idle" case below: ~83 us of J,
+# many times the run counter's depth.
 LONG_IDLE_BIT_TIMES = 1000
 
 
@@ -984,14 +984,14 @@ async def test_eop_window_check_rejects_dropped_rxactive(dut):
 # ---------------------------------------------------------------------------
 #
 # Recovery takes bit timing and the bit level from `rxd`; `dp`/`dm` are
-# read for the J/K qualification of each sampled cell, SE0 and EOP, bus
-# reset and suspend. The two single-ended outputs do not switch together
+# read for the J/K qualification of each sampled cell, SE0, EOP and bus
+# reset. The two single-ended outputs do not switch together
 # with RXD, or with each other (`sim/receiver-edge-skew`), and USB 2.0
 # section 7.1.4.1 lets both read low for up to 14 ns (TFST) at a transition
 # without that being an SE0. Here the pair is displaced at every transition
 # by the measured worst case and by the full TFST interval, and the packet
 # is still received exactly: no EOP at a transition (one RxActive interval,
-# falling inside the EOP window), no `RxError`, and no `BusReset`.
+# falling inside the EOP window), no `RxError`, and no bus reset.
 
 # Measured at `ss_-40c_3.00v`, 20 ns edges, 2.0 V crossover
 # (`docs/bit-sync-budget.md` section 7): the largest late offsets of the
@@ -1004,7 +1004,7 @@ _TFST_SKEW = ReceiverSkew(rxdp_fall=0.0, rxdm_rise=14.0, rxdp_rise=14.0, rxdm_fa
 
 
 class BusResetMonitor(Monitor):
-    """Records whether `BusReset` was ever asserted, once per clk_144 edge."""
+    """Records whether the framer detected bus reset, once per clk_144 edge."""
 
     def __init__(self, dut):
         super().__init__(dut)
@@ -1014,7 +1014,7 @@ class BusResetMonitor(Monitor):
         while True:
             await RisingEdge(self.dut.clk_144)
             await ReadOnly()
-            if self.dut.BusReset.value:
+            if self.dut.u_rx_framer.bus_reset_detected.value:
                 self.saw_reset = True
 
 
@@ -1025,7 +1025,7 @@ async def test_displaced_single_ended_edges_are_received_and_are_not_se0(dut):
     packet comes back byte-exact, RxActive forms one interval that falls
     inside the EOP window (the same check as
     `test_eop_deasserts_rxactive_at_correct_boundary`, measured here from
-    the driven cells of the split stimulus), and `BusReset` never asserts."""
+    the driven cells of the split stimulus), and the reset detector never asserts."""
     await start_test(dut)
     scenario = scenarios.all_zeros_payload()  # a transition in every cell
     data_bytes = scenarios.byte_stream_for_scenario(scenario)
@@ -1090,7 +1090,7 @@ async def test_linestate_matches_driven_sequence(dut):
 
 
 # ---------------------------------------------------------------------------
-# Bus reset (sustained SE0) / suspend (sustained idle J) detection.
+# Bus reset (sustained SE0) detection.
 # ---------------------------------------------------------------------------
 
 
@@ -1099,39 +1099,21 @@ async def test_bus_reset_detected_on_sustained_se0(dut):
     from usbfs.timing import RESET_DETECT_MIN_NS
 
     await start_test(dut)
-    assert dut.BusReset.value == 0
+    detected = dut.u_rx_framer.bus_reset_detected
+    assert detected.value == 0
 
     dut.dp.value = 0
     dut.dm.value = 0
     await Timer(RESET_DETECT_MIN_NS * 0.5, unit="ns")
-    assert dut.BusReset.value == 0, "reset asserted before the detection threshold"
+    assert detected.value == 0, "reset asserted before the detection threshold"
 
     await Timer(RESET_DETECT_MIN_NS * 0.75, unit="ns")
-    assert dut.BusReset.value == 1, "reset not asserted after the detection threshold"
+    assert detected.value == 1, "reset not asserted after the detection threshold"
 
     dut.dp.value = 1
     dut.dm.value = 0
-    # `BusReset` is the UTMI-domain (clk_utmi, 30 MHz) port, crossed from
-    # the 144 MHz-domain detector by a 2-flop synchronizer
-    # (rtl/usb_rx_cdc.v) -- waiting in clk_144 cycles here would be far
-    # too short to see that crossing complete (30 MHz is ~4.8x slower).
-    # Wait clk_utmi cycles instead, well beyond the input-sync + detector
-    # + CDC latency chain.
-    await ClockCycles(dut.clk_utmi, 6)
-    assert dut.BusReset.value == 0, "reset did not clear once SE0 ended"
-
-
-@cocotb.test()
-async def test_suspend_detected_on_sustained_idle_j(dut):
-    from usbfs.timing import SUSPEND_DETECT_MIN_NS
-
-    await start_test(dut)
-    assert dut.Suspend.value == 0
-
-    dut.dp.value = 1
-    dut.dm.value = 0
-    await Timer(SUSPEND_DETECT_MIN_NS * 1.02, unit="ns")
-    assert dut.Suspend.value == 1, "suspend not asserted after the detection threshold"
+    await ClockCycles(dut.clk_144, 6)
+    assert detected.value == 0, "reset did not clear once SE0 ended"
 
 
 # ---------------------------------------------------------------------------
@@ -1355,7 +1337,7 @@ async def _receive_at_phase(dut, states, phase, *, se0_ns=None, skew=None,
 def _assert_received(failure, rst, mon, stamps, what,
                      clk144_period_ns=CLK144_PERIOD_NS_NOMINAL):
     assert failure is None, f"{what}: {failure}"
-    assert not rst.saw_reset, f"{what}: BusReset was asserted"
+    assert not rst.saw_reset, f"{what}: bus reset was detected"
     _assert_rxactive_eop_window(mon.active_trace, mon.sample_times_ns,
                                 window_lo_ns=stamps[0],
                                 window_hi_ns=stamps[1]
@@ -1422,7 +1404,7 @@ async def test_short_eop_is_received_over_all_phases_and_rate_tolerances(dut):
     (TFEOPR) to the 175 ns a transmitter may send (TFEOPT) ends the packet
     at every oversampling phase, at nominal timing and at both ends of the
     rate tolerance with host and device offset in opposite directions:
-    exactly the packet's bytes, no `RxError`, no `BusReset`, and `RxActive`
+    exactly the packet's bytes, no `RxError`, no bus reset, and `RxActive`
     falling inside the EOP window. Every phase is run: the control packet
     locks the SYNC at each one first."""
     received = await _sweep_eop_width(dut, CLK144_PERIOD_NS_NOMINAL)
@@ -1517,7 +1499,7 @@ async def test_short_eop_is_received_with_the_pair_displaced(dut):
 async def test_se0_of_14_ns_at_a_transition_is_not_an_eop(dut):
     """Both lines low for the full TFST of section 7.1.4.1 at every
     transition of a packet, at each oversampling phase: the packet is
-    received byte-exact with no `RxError` and no `BusReset`, and `RxActive`
+    received byte-exact with no `RxError` and no bus reset, and `RxActive`
     forms one interval that falls inside the EOP window -- the both-low
     interval before a K -> J transition has the SE0-then-J shape of an EOP
     and is 14 ns long. The control packet at the same phase is the

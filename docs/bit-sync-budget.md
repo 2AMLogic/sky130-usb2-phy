@@ -317,7 +317,7 @@ corner are in the post-layout record the re-mint of #866 cites.
 **The decision** (`spec/decision-records/0015`, proposed): bit timing and
 the bit level come from `rxd`, the differential receiver's output, as USB
 2.0 section 7.1.4.1 requires; the single-ended pair is read for the J/K
-qualification of each sampled cell, SE0 and EOP, bus reset, suspend and
+qualification of each sampled cell, SE0 and EOP, bus reset and
 `LineState`. The sampler itself is unchanged (§1): the same 12x
 oversampling, the same hard resync on every transition, the same
 `CENTER_PHASE = 6`.
@@ -384,7 +384,7 @@ centred both-low has at most four samples on either side. Ten SE0
 samples with one transition always leave at least five on one side. A bus reset
 needs 2.5 us. Driven with
 both lines low for the full 14 ns at every transition, the packet is
-received with one `RxActive` interval, no `RxError` and no `BusReset`
+received with one `RxActive` interval, no `RxError` and no bus reset
 (`test_both_lines_low_at_a_transition_is_not_an_eop` in
 `test_usb_utmi_top.py`;
 `test_displaced_single_ended_edges_are_received_and_are_not_se0` and
@@ -439,7 +439,7 @@ delay.
 | Section 7.1.15.1, "plus and minus a nominal quarter bit cell" | ±20.83 ns | -- |
 
 **Inside the limits: 936 cases, all byte-exact**, each with one `RxActive`
-interval, no `RxError` and no `BusReset`. The cases are 13 edge-displacement
+interval, no `RxError` and no bus reset. The cases are 13 edge-displacement
 patterns (on grid; alternating, both polarities, at 18.5 and 20.83 ns;
 next-transition and paired limits together, 18.5 / 9 ns and 20.83 / 12 ns,
 in four rotations) x two packets (a transition in every cell; seven-bit

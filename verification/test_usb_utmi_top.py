@@ -1079,7 +1079,7 @@ async def test_txvalid_rising_as_a_packet_ends_loses_no_byte(dut):
 # `rxd` is the differential receiver's output (1 for J, `design/README.md`);
 # `dp`/`dm` are the single-ended pair, which the receive path still reads
 # for the J/K qualification of each sampled cell, SE0 and EOP, bus reset,
-# suspend and `LineState`. Three things are checked at the ports:
+# and `LineState`. Three things are checked at the ports:
 #
 #   (a) the pair on its own recovers nothing -- the data path listens to
 #       `rxd` (`test_single_ended_pair_alone_recovers_nothing`);

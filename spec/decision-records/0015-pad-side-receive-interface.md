@@ -188,3 +188,10 @@ oversampling, the same hard resync on every transition, the same
   and SDF-annotated netlists at the nominal corner; nothing is measured in
   silicon, and the level shifters and interconnect between the receivers
   and these inputs are not in any of it.
+
+### Follow-up to clause 3 (issue #1011)
+
+The RX framer uses the single-ended pair for bus reset and the idle-J
+interval that releases SYNC hold after an abort. Under the 2026-12-26
+operator ruling the link times suspend from `LineState`. The PHY's
+`SuspendM` input continues to control the line drivers.

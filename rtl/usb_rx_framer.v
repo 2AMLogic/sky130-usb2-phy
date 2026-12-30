@@ -1,5 +1,5 @@
 // usb_rx_framer.v -- SOP/SYNC lock, EOP detection, deserialization, and
-// bus reset / suspend detection (issue #13, blocks 4, 5, and 8).
+// bus reset detection (issue #13, blocks 4, 5, and 8).
 //
 // Domain: 144 MHz recovery clock.
 //
@@ -152,40 +152,19 @@
 // over (SOP lock, above).
 //
 // ---------------------------------------------------------------------
-// Bus reset / suspend detection (block 8)
+// Bus reset detection (block 8)
 // ---------------------------------------------------------------------
-// Free-running counters, independent of SOP/EOP framing state, watch for
-// sustained SE0 (bus reset, USB 2.0 section 7.1.7.3) or sustained idle J
-// (suspend, section 7.1.7.6) directly on `dp_sync`/`dm_sync`, at the
-// thresholds `verification/usbfs/timing.py` names
-// (`RESET_DETECT_MIN_NS` / `SUSPEND_DETECT_MIN_NS`). `se0_run` is the
-// same counter the EOP detector reads; bus reset is 2.5 us of SE0 against
-// an EOP's 82 to 175 ns, and its detection is unchanged by issue #999.
-//
-// **Design note, since the decision record's Decision 4 UTMI port table
-// allocates no dedicated port for these:** per that table, `Reset` and
-// `SuspendM` are both Link->PHY *inputs* (the link controller commands
-// reset/suspend; it does not receive a PHY-sourced pin telling it the
-// bus is in one). A real link controller derives "bus reset in progress"
-// / "bus suspended" by watching `LineState` itself over time, exactly
-// what this block does internally. Because issue #13 (block 8) names
-// this detection as this repo's own job and an explicit acceptance
-// criterion ("detected and reported"), this module exposes the detected
-// conditions directly (`bus_reset_detected` / `suspend_detected`,
-// carried to the UTMI domain by `usb_rx_cdc.v` alongside
-// `RxActive`/`RxError`/`LineState`) as a documented extension beyond the
-// literal port table, not a silently invented UTMI signal -- a future
-// link-controller integration can either consume these directly or
-// re-derive them from `LineState` with its own timer.
+// A sustained SE0 (2.5 us at full speed) ends reception even if the line
+// never returns to J. The link observes bus reset and suspend through
+// LineState. The idle J counter here only releases the SYNC hold.
 `default_nettype none
 
 module usb_rx_framer #(
     parameter integer RESET_DETECT_CYCLES   = 360,     // 2.5 us @ 144 MHz
-    parameter integer SUSPEND_DETECT_CYCLES = 432_000,  // 3 ms @ 144 MHz
     parameter integer MAX_PACKET_CYCLES     = 200_000,  // missing-EOP watchdog
     // Idle J, in clk_144 cycles, that releases the SYNC search after an
     // abort when no EOP comes (see header): sixteen bit times at 12x,
-    // 144 MHz, read off the suspend detector's `j_run`.
+    // 144 MHz.
     parameter integer SYNC_HOLD_IDLE_CYCLES = 192,
     // Minimum SE0 samples on either side including the edge sample, and
     // minimum whole run when quiet. 12x uses 6 and 4, 4x uses 3 and 2.
@@ -217,11 +196,7 @@ module usb_rx_framer #(
     output reg        rx_byte_valid,
     output reg  [7:0] rx_byte,
     output reg        rx_active,
-    output reg        rx_error,
-
-    // Block 8 -- see header.
-    output reg         bus_reset_detected,
-    output reg         suspend_detected
+    output reg        rx_error
 );
 
     // ---- SYNC pattern search ----
@@ -247,8 +222,13 @@ module usb_rx_framer #(
     end
 
     // ---- EOP detection ----
-    localparam integer RUN_W = 20;  // >= ceil(log2(SUSPEND_DETECT_CYCLES+1))
-    reg [RUN_W-1:0] se0_run, j_run;
+    localparam integer SE0_MAX = RESET_DETECT_CYCLES > EOP_SE0_QUIET_MIN_CYCLES
+                               ? RESET_DETECT_CYCLES : EOP_SE0_QUIET_MIN_CYCLES;
+    localparam integer SE0_W = SE0_MAX > 0 ? $clog2(SE0_MAX + 1) : 1;
+    localparam integer J_W = SYNC_HOLD_IDLE_CYCLES > 0 ? $clog2(SYNC_HOLD_IDLE_CYCLES + 1) : 1;
+    reg [SE0_W-1:0] se0_run;
+    reg [J_W-1:0] j_run;
+    reg bus_reset_detected;
     wire se0_now = ~dp_sync & ~dm_sync;
     wire j_now   = dp_sync & ~dm_sync;
 
@@ -328,7 +308,7 @@ module usb_rx_framer #(
 
             assign line_eop = j_now &&
                               (se0_edge_seen ? se0_half_long_enough
-                               : (se0_run >= EOP_SE0_QUIET_MIN_CYCLES[RUN_W-1:0]));
+                               : (se0_run >= EOP_SE0_QUIET_MIN_CYCLES[SE0_W-1:0]));
         end
     endgenerate
 
@@ -349,7 +329,7 @@ module usb_rx_framer #(
     // `rx_active` (see header, SOP lock). `line_eop` and `j_run` are the
     // free-running readings the release is taken from.
     wire packet_abandoned = rx_active && (stuff_err || watchdog_timeout);
-    wire sync_hold_release = line_eop || (j_run >= SYNC_HOLD_IDLE_CYCLES[RUN_W-1:0]);
+    wire sync_hold_release = line_eop || (j_run >= SYNC_HOLD_IDLE_CYCLES[J_W-1:0]);
 
     always @(posedge clk_144 or negedge rst_144_n) begin
         if (!rst_144_n) begin
@@ -361,19 +341,17 @@ module usb_rx_framer #(
         end
     end
 
-    // ---- reset / suspend free-running counters ----
+    // ---- bus reset and SYNC-hold idle counters ----
     // (se0_run and j_run are declared with the EOP detector above.)
     always @(posedge clk_144 or negedge rst_144_n) begin
         if (!rst_144_n) begin
-            se0_run <= {RUN_W{1'b0}};
-            j_run   <= {RUN_W{1'b0}};
+            se0_run <= {SE0_W{1'b0}};
+            j_run   <= {J_W{1'b0}};
             bus_reset_detected <= 1'b0;
-            suspend_detected   <= 1'b0;
         end else begin
-            se0_run <= se0_now ? (&se0_run ? se0_run : se0_run + 1'b1) : {RUN_W{1'b0}};
-            j_run   <= j_now   ? (&j_run   ? j_run   : j_run   + 1'b1) : {RUN_W{1'b0}};
-            bus_reset_detected <= (se0_run >= RESET_DETECT_CYCLES[RUN_W-1:0]);
-            suspend_detected   <= (j_run   >= SUSPEND_DETECT_CYCLES[RUN_W-1:0]);
+            se0_run <= se0_now ? (&se0_run ? se0_run : se0_run + 1'b1) : {SE0_W{1'b0}};
+            j_run   <= j_now   ? (&j_run   ? j_run   : j_run   + 1'b1) : {J_W{1'b0}};
+            bus_reset_detected <= (se0_run >= RESET_DETECT_CYCLES[SE0_W-1:0]);
         end
     end
 

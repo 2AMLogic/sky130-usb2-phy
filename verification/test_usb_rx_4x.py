@@ -40,7 +40,7 @@ async def test_short_eop_is_received_over_all_phases_and_rate_tolerances(dut):
     (TFEOPR) to the 175 ns a transmitter may send (TFEOPT) ends the packet
     at every oversampling phase, at nominal timing and at both ends of the
     rate tolerance with host and device offset in opposite directions:
-    exactly the packet's bytes, no `RxError`, no `BusReset`, and `RxActive`
+    exactly the packet's bytes, no `RxError`, no bus reset, and `RxActive`
     falling inside the EOP window. Every phase is run: the control packet
     locks the SYNC at each one first."""
     received = await _sweep_eop_width(dut, CLK48_PERIOD_NS_NOMINAL)
@@ -51,7 +51,7 @@ async def test_short_eop_is_received_over_all_phases_and_rate_tolerances(dut):
 async def test_se0_of_14_ns_at_a_transition_is_not_an_eop(dut):
     """Both lines low for the full TFST of section 7.1.4.1 at every
     transition of a packet, at each oversampling phase: the packet is
-    received byte-exact with no `RxError` and no `BusReset`, and `RxActive`
+    received byte-exact with no `RxError` and no bus reset, and `RxActive`
     forms one interval that falls inside the EOP window. The control packet
     at the same phase is the zero-skew one."""
     await start_test(dut, CLK48_PERIOD_NS_NOMINAL, CLK_UTMI_PERIOD_NS_NOMINAL)

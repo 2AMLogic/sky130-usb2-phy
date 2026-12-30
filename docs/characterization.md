@@ -545,7 +545,7 @@ fires, and none exists.
 recovers the data from, `rxd`, the differential receiver's output of
 §6-09 / §6-10 (`spec/decision-records/0015`, proposed): the two rows'
 leaf now has its consumer, and the single-ended pair qualifies each cell
-and reports SE0, EOP, reset and suspend
+and detects SE0, EOP and bus reset
 (`verification/test_usb_utmi_top.py`, section 7). Since #859 it also
 drives `pullup_en` from synchronized `TermSelect`.
 [`verification/request-usb-utmi_top.json`](../verification/request-usb-utmi_top.json)

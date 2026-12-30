@@ -45,8 +45,6 @@ async def reset_dut(dut):
     dut.rx_active_144.value = 0
     dut.rx_error_144.value = 0
     dut.line_state_144.value = 0
-    dut.bus_reset_144.value = 0
-    dut.suspend_144.value = 0
     dut.reset_async.value = 1
     await ClockCycles(dut.clk_144, 8)
     dut.reset_async.value = 0
