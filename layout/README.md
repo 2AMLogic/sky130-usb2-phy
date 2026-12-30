@@ -187,14 +187,12 @@ report is committed verbatim, and the record's antenna block must equal it.
 `pass` or `pass_partial` — here the one exempt row — and `antenna_summary`
 carries what the dropped rows said: `gates`, one count per verdict (`pass`,
 `pass_partial`, `violate`, `unchecked` and `exempt`; the five add up to
-`gate_count`, 3407), and `levels[]`, one entry per stackup level with its
+`gate_count`), and `levels[]`, one entry per stackup level with its
 pass, violate and unchecked counts, how many gates have conductor on it, and
 the worst graded ratio with its gate. Verdicts, findings, coverage and the
 exit code are those of the same run without the flag, and `klt erc --check
-<report> --rerun` replays the flag from `antenna_tables_omitted: true`. The
-full table — 9.5 MB and 280,000 lines, against 0.5 MB and 14,000 here, and
-rewritten by every layout change — is regenerated in seconds by leaving the
-flag out.
+<report> --rerun` replays the flag from `antenna_tables_omitted: true`.
+Leaving the flag out regenerates the full gate table.
 
 The lint checks the ERC report's `provenance.input.content_hash` against the
 physical record's hash of `usb_utmi_top.gds` and its
@@ -271,12 +269,12 @@ six standing records time it (setup WNS / hold WNS, ns):
 
 | Corner | Setup WNS | Hold WNS |
 |---|---|---|
-| `ss_n40C_1v60` | +1.435 | +0.103 |
-| `ss_100C_1v60` | +1.296 | +0.191 |
-| `tt_025C_1v80` | +4.292 | +0.153 |
-| `tt_100C_1v80` | +4.172 | +0.164 |
-| `ff_n40C_1v95` | +5.348 | +0.119 |
-| `ff_100C_1v95` | +5.189 | +0.135 |
+| `ss_n40C_1v60` | +1.634 | +0.040 |
+| `ss_100C_1v60` | +2.008 | +0.119 |
+| `tt_025C_1v80` | +4.565 | +0.100 |
+| `tt_100C_1v80` | +4.530 | +0.112 |
+| `ff_n40C_1v95` | +5.488 | +0.078 |
+| `ff_100C_1v95` | +5.415 | +0.094 |
 
 No TNS at any corner.
 

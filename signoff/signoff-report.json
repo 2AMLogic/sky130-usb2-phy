@@ -400,13 +400,13 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:6210d9269d6596c79a879e187257a0d95d6a03695b79c520f9e9bd69ca88947b",
+        "content_hash": "sha256:8e7f62111990f2147963e7c622a75448b6ec282d495fc1c5b0cc0778f19ce04c",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
           "t1_item": 1,
           "path": null,
-          "content_hash": "sha256:6210d9269d6596c79a879e187257a0d95d6a03695b79c520f9e9bd69ca88947b",
+          "content_hash": "sha256:8e7f62111990f2147963e7c622a75448b6ec282d495fc1c5b0cc0778f19ce04c",
           "input_verified": true,
           "members": [
             {
@@ -414,7 +414,7 @@
                 "path": "design/netlist/usb_utmi_top.v",
                 "scope": "repo"
               },
-              "content_hash": "sha256:eb5707b47f9213437317be0e7e3a56cc1966b20dea91cc5a5edb4100f5e2ced7",
+              "content_hash": "sha256:0b7780dfba342385b2d2a9d931e5ddecbe9db8cdac49a366a7f4169211668bb5",
               "status": "verified"
             },
             {
@@ -446,7 +446,7 @@
                 "path": "rtl/usb_bit_sync.v",
                 "scope": "repo"
               },
-              "content_hash": "sha256:977378e5675d3e124e17cf6a8c2e711df107ec527964cb3038d4ef61217f1f83",
+              "content_hash": "sha256:f38e811cec9b843ccb4b64df1b7f959d9aef405a8de69cb9cdaadacabdd20f94",
               "status": "verified"
             },
             {
@@ -478,7 +478,7 @@
                 "path": "rtl/usb_rx_cdc.v",
                 "scope": "repo"
               },
-              "content_hash": "sha256:51f44bff8c98a706bdeab1107d29c96a85946adc11b4004d4d3f0aef534bdaa3",
+              "content_hash": "sha256:24d7809495d8b9f028cd4af1ead8a3d1192610364bc744af810c15ff2b4ac40b",
               "status": "verified"
             },
             {
@@ -486,7 +486,7 @@
                 "path": "rtl/usb_rx_framer.v",
                 "scope": "repo"
               },
-              "content_hash": "sha256:11a462f11aac8a2893bff01e79334d16ef0057fee98480e9ce7d1c5c895617ef",
+              "content_hash": "sha256:82a4a7b53f5e136e460bda517e4be7634a0dc5de65b0222cde8b0e63eabb2c07",
               "status": "verified"
             },
             {
@@ -494,7 +494,7 @@
                 "path": "rtl/usb_rx_path.v",
                 "scope": "repo"
               },
-              "content_hash": "sha256:c0aff30ed25a61aabce440817915fbf0d9ef02f1773143ae139b6e609f6ee4b0",
+              "content_hash": "sha256:6a44049cba592e8bce2d3b4e0d53e31621983ee048d59bce06667b3e0c1e5861",
               "status": "verified"
             },
             {
@@ -518,7 +518,7 @@
                 "path": "rtl/usb_utmi_top.v",
                 "scope": "repo"
               },
-              "content_hash": "sha256:5456967ec3c1c6787b6aa383be3da724ac762393a1d133879a14afc78f876ba1",
+              "content_hash": "sha256:6e5758f06e64443a80d5fc66dbec0d8641371fc1d831cdf47bc9cb4876e3d07e",
               "status": "verified"
             },
             {
@@ -526,7 +526,7 @@
                 "path": "signoff/inventory/item-1-digital-sources.json",
                 "scope": "repo"
               },
-              "content_hash": "sha256:f7a66c954d741b115a1b9b152cb2a7dc572e3cdb6b6815abd583fc959ab78550",
+              "content_hash": "sha256:e443024927d58ea2682c64c90bc9fadd4c7e517e09ab9dcd7d75b0212ec71545",
               "status": "verified"
             }
           ],
@@ -588,13 +588,13 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:2ac3cde71737cd7d29bcb5c0a387ce46b0c262462ea9fe4ec4e188297e977959",
+        "content_hash": "sha256:d3c6bfd6d8619d68aef1408b0c3dabb54743dd224de1db9c380b5fdb646c7259",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
           "t1_item": 2,
           "path": null,
-          "content_hash": "sha256:2ac3cde71737cd7d29bcb5c0a387ce46b0c262462ea9fe4ec4e188297e977959",
+          "content_hash": "sha256:d3c6bfd6d8619d68aef1408b0c3dabb54743dd224de1db9c380b5fdb646c7259",
           "input_verified": true,
           "members": [
             {
@@ -602,7 +602,7 @@
                 "path": "design/netlist/usb_utmi_top.v",
                 "scope": "repo"
               },
-              "content_hash": "sha256:eb5707b47f9213437317be0e7e3a56cc1966b20dea91cc5a5edb4100f5e2ced7",
+              "content_hash": "sha256:0b7780dfba342385b2d2a9d931e5ddecbe9db8cdac49a366a7f4169211668bb5",
               "status": "verified"
             },
             {
@@ -618,7 +618,7 @@
                 "path": "layout/usb_utmi_top.gds",
                 "scope": "repo"
               },
-              "content_hash": "sha256:c6fe02ec5aa7ef9eaf2f11a4d82dd95823af56e27ea369ae1ca61b734b8c05c4",
+              "content_hash": "sha256:35ee4c1cd6f523201e32b6083084aa0bccfa0e3ae234d0d09cf958347c925d95",
               "status": "verified"
             }
           ],
@@ -629,11 +629,11 @@
             "inventory_schema_version": 1,
             "check_count": 5,
             "passed_count": 5,
-            "description": "The latest physical record of the layout-of-record ss_n40C_1v60 corner under flow/utmi-top/records/ produced layout/usb_utmi_top.gds (sha256:c6fe02ec5aa7ef9eaf2f11a4d82dd95823af56e27ea369ae1ca61b734b8c05c4) from the declared gate-level netlist and place-and-route request; the driver, flow/run_physical_utmi_top.py, is not a bound input (issue #964), so editing it owes no re-run of this attestation; check_item2_digital binds the stream to whichever physical record of that corner is latest when it runs, so this description names no record id. The layout of record is the ss_n40C_1v60 build because it is the one that closes at all six committed corners (decision record 0017, issue #902). Before it the nominal tt_025C_1v80 build was committed, and under the gating STA request that layout read setup -0.462 ns and hold -0.048 ns at ss_n40C_1v60. Both clock domains have a synthesized clock tree (clock_roots: 282 registers on clk_144, 43 on clk_utmi). The netlist changed (sha256:eb5707b47f9213437317be0e7e3a56cc1966b20dea91cc5a5edb4100f5e2ced7, was b0e80d5d08d397bf30378d24da483858897cbb456465b04225b59bd9b461b183): issue #1069 qualifies the TxReady acknowledge with TxValid as the framer sampled it, which adds one flip-flop and re-maps combinational logic (995 cells from 980), so this is a new layout and not a re-pin. That change left the place-and-route request and the driver as they were. The six-corner run at 27cc2745 on 2026-12-28 minted the records of this stream with klayout-tools==0.10.0, OpenROAD 26Q3-1510-g6cb3f2b704, open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7, seed 1 and one thread; the six corners ran in sequence in one invocation, the layout-of-record corner first, and the six records were minted in one pass, so they share one run id. That run, from per-corner scratch it created, committed the GDS, routed DEF, as-built Verilog and extracted SPICE netlist. The recorded generator then ran once more on 2026-12-28 for this attestation, on the tree as 081002418994ea81ff849db5f4f95bdc1b16453c holds it, with the two declared inputs the records' run read (the same bytes), from cleared per-corner scratch and under the same toolchain, seed and thread count: it exited 0 with every stage run and no gate finding, and reproduced the same four files byte for byte, with LVS matching (power match), DRC clean (0 violations, the pinned deck) and setup and hold closing at the record's margins (WNS 1.23689 ns, hold WNS 0.10277 ns). The regeneration hash covers the GDS and the two declared inputs. DRC used the coverage-pinned runner klayout-tools==0.5.0 in every run."
+            "description": "The six-corner run of flow/run_physical_utmi_top.py at 3492601f on 2026-12-30 produced the layout of record at ss_n40C_1v60 (decision record 0017), GDS sha256:35ee4c1cd6f523201e32b6083084aa0bccfa0e3ae234d0d09cf958347c925d95. The synthesized input incorporates ten-sample EOP qualification (#1080) and removal of the unused suspend detector and status crossings (#1011). The layout clocks 259 registers on clk_144 and 39 on clk_utmi. The recorded generator rebuilt this corner from fresh scratch using the same netlist and place-and-route request, klt 0.10.0, OpenROAD 26Q3-1510-g6cb3f2b704, open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7, seed 1 and one thread. The GDS, DEF, as-built Verilog and extracted SPICE reproduced byte for byte. LVS matched including power, and the coverage-pinned klt 0.5.0 DRC deck found zero violations. Setup WNS was 1.63395 ns and hold WNS was 0.04014 ns. The regeneration digest binds the GDS and both declared inputs."
           },
           "regeneration": {
             "generator": "PDK=sky130A python3 flow/run_physical_utmi_top.py --corners ss_n40C_1v60 --no-record  # reads design/netlist/usb_utmi_top.v flow/request-par-usb_utmi_top.json",
-            "regenerated_hash": "sha256:2ac3cde71737cd7d29bcb5c0a387ce46b0c262462ea9fe4ec4e188297e977959",
+            "regenerated_hash": "sha256:d3c6bfd6d8619d68aef1408b0c3dabb54743dd224de1db9c380b5fdb646c7259",
             "executed_by_klt": false
           }
         }
@@ -1345,11 +1345,11 @@
       "reason": null,
       "graded_by_build": true,
       "citation": {
-        "file": "flow/utmi-top/artifacts/20261228-194430-27cc274-ss_n40C_1v60/drc-report.json",
+        "file": "flow/utmi-top/artifacts/20261230-003007-3492601-ss_n40C_1v60/drc-report.json",
         "command": null,
         "kind": "drc",
         "check_status": "clean",
-        "content_hash": "sha256:c6fe02ec5aa7ef9eaf2f11a4d82dd95823af56e27ea369ae1ca61b734b8c05c4",
+        "content_hash": "sha256:35ee4c1cd6f523201e32b6083084aa0bccfa0e3ae234d0d09cf958347c925d95",
         "input_verified": null,
         "exit_status": 0,
         "coverage": {
@@ -1365,10 +1365,13 @@
             "68/16",
             "69/5",
             "69/16",
+            "70/5",
+            "70/16",
             "72/5",
             "72/16",
             "78/44",
             "81/4",
+            "81/23",
             "83/44",
             "93/44",
             "94/20",
@@ -1528,11 +1531,11 @@
       "reason": null,
       "graded_by_build": true,
       "citation": {
-        "file": "flow/utmi-top/artifacts/20261228-194430-27cc274-ss_n40C_1v60/lvs-report.json",
+        "file": "flow/utmi-top/artifacts/20261230-003007-3492601-ss_n40C_1v60/lvs-report.json",
         "command": null,
         "kind": "lvs",
         "check_status": "match",
-        "content_hash": "sha256:c9427ee21eec4d132fe8828e50cd615ac3f0b782f729fb2ef35521cd3c0f31c7",
+        "content_hash": "sha256:353b921a2f060e4fa84543bc19109d45f5fed17f0bcf3069fc6bf71381f9cac8",
         "input_verified": null,
         "exit_status": 0
       }
@@ -2141,11 +2144,11 @@
       "reason": null,
       "graded_by_build": true,
       "citation": {
-        "file": "flow/utmi-top/artifacts/20261228-195420-27cc274-tt_025C_1v80/functional-verification-report.json",
+        "file": "flow/utmi-top/artifacts/20261230-003346-3492601-tt_025C_1v80/functional-verification-report.json",
         "command": null,
         "kind": "functional-verification",
         "check_status": "pass",
-        "content_hash": "sha256:df4eacfe172db0d6123fa2083747aa8a5df34ea95981110fb44943a88c558118",
+        "content_hash": "sha256:170a133b1bde66627cd8372d79c5f62502d1ab29bdf636ac91187d91f28f990f",
         "input_verified": null,
         "exit_status": 0
       }
@@ -2165,7 +2168,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:ba46d23237b9fad2745af199f271903fb7a28e12d666871a616a2f31a4caa7e2",
+        "content_hash": "sha256:9627391413a699544d7cca9ea33a465f3c33ddf7c0dcc0b1d7011f9ddf2c3b16",
         "input_verified": null,
         "exit_status": 0,
         "input_verified_note": "declared_hash_unbound",
@@ -2189,7 +2192,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:ba46d23237b9fad2745af199f271903fb7a28e12d666871a616a2f31a4caa7e2",
+        "content_hash": "sha256:9627391413a699544d7cca9ea33a465f3c33ddf7c0dcc0b1d7011f9ddf2c3b16",
         "input_verified": null,
         "exit_status": 0,
         "input_verified_note": "declared_hash_unbound",
@@ -2213,7 +2216,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:038827e24d3e2a22304d37e6af7a9472c8b6cd39052e27a6aba2a107a7db49f7",
+        "content_hash": "sha256:780a4a7363362ab02efc4e36b1e0a2108e5b547ed747068a786d2316d8ec2201",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -2222,7 +2225,7 @@
             "path": "signoff/inventory/item-9-testbenches.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:038827e24d3e2a22304d37e6af7a9472c8b6cd39052e27a6aba2a107a7db49f7",
+          "content_hash": "sha256:780a4a7363362ab02efc4e36b1e0a2108e5b547ed747068a786d2316d8ec2201",
           "input_verified": true,
           "summary": "T1 item 9: every cocotb suite in verification/ and every analog testbench under sim/*/testbench/ is committed, with its cold-start invocation and the pinned PDK revision. The audited artifact is signoff/inventory/item-9-testbenches.json; check.py additionally re-hashes every file it lists. This asserts the inventory is complete and current; it does not assert that any test passes or any spec row is met.",
           "source": "signoff/inventory/item-9-testbenches.json"
@@ -2244,7 +2247,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:038827e24d3e2a22304d37e6af7a9472c8b6cd39052e27a6aba2a107a7db49f7",
+        "content_hash": "sha256:780a4a7363362ab02efc4e36b1e0a2108e5b547ed747068a786d2316d8ec2201",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -2253,7 +2256,7 @@
             "path": "signoff/inventory/item-9-testbenches.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:038827e24d3e2a22304d37e6af7a9472c8b6cd39052e27a6aba2a107a7db49f7",
+          "content_hash": "sha256:780a4a7363362ab02efc4e36b1e0a2108e5b547ed747068a786d2316d8ec2201",
           "input_verified": true,
           "summary": "T1 item 9: every cocotb suite in verification/ and every analog testbench under sim/*/testbench/ is committed, with its cold-start invocation and the pinned PDK revision. The audited artifact is signoff/inventory/item-9-testbenches.json; check.py additionally re-hashes every file it lists. This asserts the inventory is complete and current; it does not assert that any test passes or any spec row is met.",
           "source": "signoff/inventory/item-9-testbenches.json"
@@ -2857,7 +2860,7 @@
         "command": null,
         "kind": "erc",
         "check_status": "clean_partial",
-        "content_hash": "sha256:c6fe02ec5aa7ef9eaf2f11a4d82dd95823af56e27ea369ae1ca61b734b8c05c4",
+        "content_hash": "sha256:35ee4c1cd6f523201e32b6083084aa0bccfa0e3ae234d0d09cf958347c925d95",
         "input_verified": true,
         "exit_status": 0,
         "coverage_qualification": {
@@ -2866,12 +2869,12 @@
             {
               "id": "antenna:[\"levels\"]",
               "reason": "missing_antenna_limit",
-              "count": 10182
+              "count": 9243
             }
           ],
-          "skipped_total": 10182,
+          "skipped_total": 9243,
           "skipped_by_reason": {
-            "missing_antenna_limit": 10182
+            "missing_antenna_limit": 9243
           }
         },
         "parts": [
@@ -2880,7 +2883,7 @@
             "command": null,
             "kind": "erc",
             "check_status": "clean_partial",
-            "content_hash": "sha256:c6fe02ec5aa7ef9eaf2f11a4d82dd95823af56e27ea369ae1ca61b734b8c05c4",
+            "content_hash": "sha256:35ee4c1cd6f523201e32b6083084aa0bccfa0e3ae234d0d09cf958347c925d95",
             "input_verified": true,
             "exit_status": 0,
             "coverage_qualification": {
@@ -2889,30 +2892,30 @@
                 {
                   "id": "antenna:[\"levels\"]",
                   "reason": "missing_antenna_limit",
-                  "count": 10182
+                  "count": 9243
                 }
               ],
-              "skipped_total": 10182,
+              "skipped_total": 9243,
               "skipped_by_reason": {
-                "missing_antenna_limit": 10182
+                "missing_antenna_limit": 9243
               }
             }
           },
           {
-            "file": "flow/utmi-top/artifacts/20261228-194430-27cc274-ss_n40C_1v60/lvs-report.json",
+            "file": "flow/utmi-top/artifacts/20261230-003007-3492601-ss_n40C_1v60/lvs-report.json",
             "command": null,
             "kind": "lvs",
             "check_status": "match",
-            "content_hash": "sha256:c9427ee21eec4d132fe8828e50cd615ac3f0b782f729fb2ef35521cd3c0f31c7",
+            "content_hash": "sha256:353b921a2f060e4fa84543bc19109d45f5fed17f0bcf3069fc6bf71381f9cac8",
             "input_verified": null,
             "exit_status": 0
           },
           {
-            "file": "flow/utmi-top/artifacts/20261228-194430-27cc274-ss_n40C_1v60/place-and-route-report.json",
+            "file": "flow/utmi-top/artifacts/20261230-003007-3492601-ss_n40C_1v60/place-and-route-report.json",
             "command": null,
             "kind": "place-and-route",
             "check_status": "ok",
-            "content_hash": "sha256:eb5707b47f9213437317be0e7e3a56cc1966b20dea91cc5a5edb4100f5e2ced7",
+            "content_hash": "sha256:0b7780dfba342385b2d2a9d931e5ddecbe9db8cdac49a366a7f4169211668bb5",
             "input_verified": null,
             "exit_status": 0
           }

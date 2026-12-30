@@ -166,7 +166,7 @@ model.
 Integration note: `rtl/usb_utmi_top.v` takes `rxd`, `dp` and `dm` as 1.8 V
 digital inputs (#866, `spec/decision-records/0015` proposed). It recovers
 the data from `rxd`, the differential receiver's output, as USB 2.0 section
-7.1.4.1 requires, and derives `LineState`, SE0/EOP, reset and suspend from
+7.1.4.1 requires, and derives `LineState`, SE0/EOP and bus reset from
 the single-ended pair; the receive path tolerates each single-ended output
 switching up to three `clk_144` cycles from `rxd`
 (`docs/bit-sync-budget.md` section 8, against the measured skew of
