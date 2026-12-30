@@ -114,7 +114,7 @@ from typing import Callable, NamedTuple
 FLOW_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(FLOW_DIR))
 import run_flow  # noqa: E402  (path set above on purpose)
-from run_flow import latest_record_of_kind, read_record_meta  # noqa: E402  (path set above on purpose)
+from run_flow import latest_record_of_kind, latest_record_with_meta  # noqa: E402  (path set above on purpose)
 from check_records import (  # noqa: E402  (path set above on purpose)
     RECORD_KIND_PHYSICAL,
     RECORD_KIND_SYNTH_ONLY,
@@ -1779,11 +1779,8 @@ def names_live_netlist(summary: dict, live_digest: str) -> bool:
     return summary.get("input_netlist_sha256") == live_digest
 
 
-def cited_def_hash(record_id: str | None) -> str | None:
-    """The hash the physical record `record_id` recorded for `layout/usb_utmi_top.def`."""
-    if record_id is None:
-        return None
-    meta = read_record_meta(RECORDS_DIR / f"{record_id}.md")
+def cited_def_hash(meta: dict) -> str | None:
+    """The hash a physical record's `meta` recorded for `layout/usb_utmi_top.def`."""
     for entry in (meta.get("provenance") or {}).get("artifacts") or []:
         if isinstance(entry, dict) and entry.get("path") == run_flow.rel_to_repo(COMMITTED_DEF):
             return entry.get("content_hash")
@@ -1816,10 +1813,12 @@ def timed_def_agreement(summaries: list[dict], record_build: dict | None) -> str
             return (f"{run_flow.rel_to_repo(COMMITTED_DEF)} is not committed; run the "
                     f"{LAYOUT_OF_RECORD_CORNER} corner first")
         expected = run_flow.sha256_file(COMMITTED_DEF)
-        standing = latest_record_of_kind(RECORDS_DIR, LAYOUT_OF_RECORD_CORNER, RECORD_KIND_PHYSICAL)
-        if cited_def_hash(standing) != expected:
+        found = latest_record_with_meta(RECORDS_DIR, LAYOUT_OF_RECORD_CORNER, RECORD_KIND_PHYSICAL)
+        standing, meta = found or (None, {})
+        cited = cited_def_hash(meta)
+        if cited != expected:
             return (f"the standing {LAYOUT_OF_RECORD_CORNER} physical record {standing} cites "
-                    f"{cited_def_hash(standing)} for {run_flow.rel_to_repo(COMMITTED_DEF)}, not its "
+                    f"{cited} for {run_flow.rel_to_repo(COMMITTED_DEF)}, not its "
                     f"current hash {expected}; run the {LAYOUT_OF_RECORD_CORNER} corner first")
     stragglers = [
         s["corner"] for s in summaries if (s.get("timed_def") or {}).get("sha256") != expected
@@ -1886,12 +1885,12 @@ def write_records(
     except run_flow.StageError as exc:
         print(f"run_physical_utmi_top: {exc}", file=sys.stderr)
         return 2
-    synthesis_record = latest_record_of_kind(RECORDS_DIR, NOMINAL_CORNER, RECORD_KIND_SYNTH_ONLY)
-    if synthesis_record is None:
+    synthesis = latest_record_with_meta(RECORDS_DIR, NOMINAL_CORNER, RECORD_KIND_SYNTH_ONLY)
+    if synthesis is None:
         print("run_physical_utmi_top: no standing synthesis record -- run "
               "flow/run_synth_utmi_top.py first. No record written", file=sys.stderr)
         return 2
-    synth_meta = read_record_meta(RECORDS_DIR / f"{synthesis_record}.md")
+    synthesis_record, synth_meta = synthesis
     synth_stage = (synth_meta.get("stages") or {}).get("synthesize") or {}
     synthesis_sha = (synth_stage.get("netlist") or {}).get("sha256")
     if not isinstance(synthesis_sha, str) or not synthesis_sha:
