@@ -14,7 +14,8 @@ cards do, written a second time, so a mis-specified card shows as a disagreement
         --report sim/.work/receiver-edge-skew/report.json
 
 Exit 0 when every quantity agrees within TOL_S (crossing times) and TOL_V (crossover voltage)
-and every output crosses VDD/2 exactly once per window; 1 otherwise. `crossings`, `derive`,
+and every output crosses VDD/2 exactly once per window. Disagreements return 1.
+An incomplete pair of pad-crossover timing cards returns 2 before simulation. `crossings`, `derive`,
 `parse_wrdata`, `parse_meas`, `windows` and `build_deck` are pure and tested in sim/tests.
 """
 
@@ -122,10 +123,23 @@ def parse_meas(text: str) -> dict[str, float | None]:
 
 
 def sets_of(tb: dict) -> list[str]:
-    """Stimulus sets in deck order, one J -> K pad-crossover card per set."""
-    prefix, suffix = "t_pad_", "_jk_ns"
-    return [name.removeprefix(prefix).removesuffix(suffix) for name in tb["measure"]
-            if name.startswith(prefix) and name.endswith(suffix)]
+    """Require paired pad-crossover cards and return sets in J -> K card order."""
+    measures = tb["measure"]
+    sets = []
+    for name in measures:
+        card = re.fullmatch(r"t_pad_(.+)_(jk|kj)_ns", name)
+        if card is None:
+            continue
+        stimulus, direction = card.groups()
+        other = "kj" if direction == "jk" else "jk"
+        partner = f"t_pad_{stimulus}_{other}_ns"
+        if partner not in measures:
+            raise ValueError(f"missing pad-crossover card {partner}")
+        if direction == "jk":
+            sets.append(stimulus)
+    if not sets:
+        raise ValueError("no pad-crossover timing cards in testbench")
+    return sets
 
 
 def windows(tb: dict, first_set: str) -> dict[str, tuple[float, float]]:
@@ -184,6 +198,12 @@ def main(argv=None) -> int:
 
     exp_dir = SIM / EXP
     tb = json.loads((exp_dir / "testbench" / "tb.json").read_text())
+    try:
+        sets = sets_of(tb)
+        win = windows(tb, sets[0])
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     body = args.snapshot.read_text() if args.snapshot else runner.snapshot_body(
         exp_dir / "testbench", tb["netlist"], tb.get("include", [])).decode()
     matrix = mx.load()
@@ -197,8 +217,6 @@ def main(argv=None) -> int:
     tag = mx.corner_id(args.corner, args.temp, args.supply)
     work = args.work / tag
     work.mkdir(parents=True, exist_ok=True)
-    sets = sets_of(tb)
-    win = windows(tb, sets[0])
     names = ["half"] + [f"{n}_{s}" for s in sets for n in ("dp", "dm", "rxd", "rxdp", "rxdm")]
     wr = work / "wave.dat"
     deck = build_deck(body, env["lib"], args.corner, args.temp, args.supply,

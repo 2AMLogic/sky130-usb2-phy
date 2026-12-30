@@ -379,6 +379,32 @@ def test_probe_discovers_sets_and_windows_from_remaining_pad_cards():
     assert windows["kj"] == pytest.approx((190e-9, 290e-9))
 
 
+def test_probe_uses_jk_card_order_when_kj_cards_are_reordered():
+    measure = dict.fromkeys(("t_pad_b_kj_ns", "t_pad_a_jk_ns", "t_pad_b_jk_ns", "t_pad_a_kj_ns"))
+    assert load_recompute().sets_of({"measure": measure}) == ["a", "b"]
+
+
+@pytest.mark.parametrize("direction", ["jk", "kj"])
+def test_probe_rejects_incomplete_pad_pair(direction, tmp_path, monkeypatch, capsys):
+    rc = load_recompute()
+    missing = f"t_pad_e4_c1p65_{direction}_ns"
+    measure = TB["measure"].copy()
+    del measure[missing]
+    bench = tmp_path / EXP / "testbench"
+    bench.mkdir(parents=True)
+    (bench / "tb.json").write_text(json.dumps({**TB, "measure": measure}))
+    monkeypatch.setattr(rc, "SIM", tmp_path)
+
+    assert rc.main(["--corner", "tt", "--temp", "27", "--supply", str(VDD)]) == 2
+    assert missing in capsys.readouterr().err
+
+
+def test_probe_requires_at_least_one_pad_pair():
+    rc = load_recompute()
+    with pytest.raises(ValueError, match="no pad-crossover"):
+        rc.sets_of({"measure": {}})
+
+
 @pytest.mark.parametrize("meas_disagrees, report_mode, disagreements", [
     (False, None, 0),
     (True, None, 1),
