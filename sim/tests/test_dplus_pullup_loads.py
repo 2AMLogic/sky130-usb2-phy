@@ -25,7 +25,9 @@ from harness import matrix as mx, results as rs, spec_limits as sl
 
 SIM = Path(__file__).resolve().parents[1]
 MATRIX = mx.load()
-NOMINAL = json.loads((SIM / "dplus-pullup-tolerance/testbench/tb.json").read_text())
+NOMINAL_TB = "dplus-pullup-tolerance/testbench/tb.json"
+PEX_REQUEST = "dplus-pullup-pex/testbench/tb.json"
+NOMINAL = json.loads((SIM / NOMINAL_TB).read_text())
 LOADS = sorted(gen.LOADS)
 SLUG_RE = re.compile(r"^dplus-pullup-load-(\d+)k(\d\d)$")
 
@@ -92,6 +94,9 @@ def test_deck_resistor_trim_load_and_expr_constant_are_one_number(ohm):
 
 def _render_into(tmp_path):
     sim = tmp_path / "sim"
+    for rel in (NOMINAL_TB, PEX_REQUEST):
+        (sim / rel).parent.mkdir(parents=True)
+        shutil.copyfile(SIM / rel, sim / rel)
     assert gen.main([], sim=sim) == 0 and gen.main(["--check"], sim=sim) == 0
     return sim
 
@@ -114,6 +119,43 @@ def test_changing_one_place_without_the_others_is_caught(tmp_path, ohm, edit):
         tb["measure"]["r_c15_ohm"]["expr"] = tb["measure"]["r_c15_ohm"]["expr"].replace(str(ohm), "15000")
         tb_path.write_text(json.dumps(tb, indent=2) + "\n")
     assert gen.main(["--check"], sim=sim) == 1
+
+
+def test_wrong_node_in_pex_request_is_reported_and_restored(tmp_path, capsys):
+    sim = _render_into(tmp_path)
+    request = sim / PEX_REQUEST
+    committed = (SIM / PEX_REQUEST).read_bytes()
+    assert request.read_bytes() == committed
+    stale = committed.replace(b"vdp_c07_v FIND v(dp07)", b"vdp_c07_v FIND v(dp06)")
+    assert stale != committed
+    request.write_bytes(stale)
+
+    assert gen.main(["--check"], sim=sim) == 1
+    assert PEX_REQUEST in capsys.readouterr().err
+    assert request.read_bytes() == stale
+    assert gen.main([], sim=sim) == 0
+    assert request.read_bytes() == committed
+
+
+def test_pex_request_follows_nominal_sweep_probes_and_release_limits(tmp_path):
+    sim = _render_into(tmp_path)
+    nominal = sim / NOMINAL_TB
+    tb = json.loads(nominal.read_text())
+    tb["analysis"]["args"] = "vdum 0 2 1"
+    tb["measure"]["vdp_c07_v"]["spice"] = ".meas dc vdp_c07_v FIND v(dp07) AT=1"
+    tb["checks"]["voff_d1_v"]["max"] = 0.75
+    tb["checks"]["voff_d0_v"]["max"] = 0.70
+    nominal.write_text(json.dumps(tb))
+
+    assert gen.main(["--check"], sim=sim) == 1
+    assert gen.main([], sim=sim) == 0
+    assert gen.main(["--check"], sim=sim) == 0
+    request = json.loads((sim / PEX_REQUEST).read_text())
+    assert request["analysis"] == tb["analysis"]
+    cards = {m["name"]: m for m in request["measurements"]}
+    assert cards["vdp_c07_v"]["spice"] == tb["measure"]["vdp_c07_v"]["spice"]
+    assert cards["voff_d1_v"]["limits"] == {"max": 0.75}
+    assert cards["voff_d0_v"]["limits"] == {"max": 0.70}
 
 
 def test_a_missing_rendered_file_is_stale_not_a_crash(tmp_path):
@@ -204,8 +246,12 @@ def test_spec_limit_mapping_lists_exactly_the_rendered_benches():
         assert sl.BENCH_ROWS[name] == sl.BENCH_ROWS["dplus-pullup-tolerance"]
 
 
-def test_the_nominal_bench_is_not_rendered_and_keeps_its_load():
-    assert all(rel.startswith("dplus-pullup-load-") for rel, _ in gen.targets())
+def test_only_the_load_endpoints_and_pex_request_are_rendered():
+    expected = {PEX_REQUEST}
+    for ohm in LOADS:
+        base = f"{gen.bench(ohm)}/testbench"
+        expected.update((f"{base}/tb.json", f"{base}/{tb_of(ohm)['netlist']}"))
+    assert {rel for rel, _ in gen.targets()} == expected
     assert NOMINAL["trim"]["load_ohm"] == 15000
     assert 15000 not in gen.LOADS
 

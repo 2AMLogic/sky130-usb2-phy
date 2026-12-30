@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render the D+ pull-up host-load endpoint testbenches from one source (stdlib only).
+"""Render the D+ pull-up host-load endpoint benches and nominal PEX probes (stdlib only).
 
 `sim/dplus-pullup-tolerance` measures the trimmed pull-up into the nominal 15 kohm host
 pull-down and is left as it is. These benches repeat the enabled trim sweep and the disabled
@@ -18,7 +18,10 @@ deck's resistors, `trim.load_ohm` (sim/harness/trim.py) and the constant in the 
 measurements. The bench slug is derived from the same number. sim/tests/test_dplus_pullup_loads.py
 checks the committed files against this renderer and against each other.
 
-    python3 make_dplus_pullup_load_tb.py           # rewrite the six files
+The nominal tolerance bench also supplies the sweep, raw probes and disabled-voltage bounds
+for the two-corner dplus-pullup-pex request.
+
+    python3 make_dplus_pullup_load_tb.py           # refresh the endpoints and PEX request
     python3 make_dplus_pullup_load_tb.py --check   # exit 1 if a committed file is stale
 """
 
@@ -295,7 +298,27 @@ def deck(ohm):
     return "\n".join(lines) + "\n"
 
 
-def targets():
+def pex_measurements(nominal):
+    # The nominal bench names currents in display units (nA). PEX returns the raw amperes.
+    raw_units = {"v": "V", "na": "A"}
+    for name, measure in nominal["measure"].items():
+        if "expr" in measure:
+            continue  # The extracted grader derives resistance from the pad voltages.
+        unit = raw_units[name.rsplit("_", 1)[-1]]
+        card = {"name": name, "spice": measure["spice"], "unit": unit}
+        if name in ("voff_d1_v", "voff_d0_v"):
+            card["limits"] = {"max": nominal["checks"][name]["max"]}
+        yield card
+
+
+def targets(sim=SIM):
+    nominal = json.loads((sim / "dplus-pullup-tolerance/testbench/tb.json").read_text())
+    rel = "dplus-pullup-pex/testbench/tb.json"
+    request = json.loads((sim / rel).read_text())
+    request["analysis"] = nominal["analysis"]
+    request["measurements"] = list(pex_measurements(nominal))
+    yield rel, json.dumps(request, indent=2) + "\n"
+
     for ohm in LOADS:
         tb = tb_spec(ohm)
         yield f"{bench(ohm)}/testbench/tb.json", json.dumps(tb, indent=2) + "\n"
@@ -303,7 +326,7 @@ def targets():
 
 
 def main(argv, sim=SIM):
-    return check_or_write(sim, targets(), "--check" in argv, create_missing=True)
+    return check_or_write(sim, targets(sim), "--check" in argv, create_missing=True)
 
 
 if __name__ == "__main__":
