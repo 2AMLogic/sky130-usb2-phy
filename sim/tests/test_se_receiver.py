@@ -198,6 +198,77 @@ def copy_generator_tree(dst):
             shutil.copytree(bench, dst / bench.relative_to(SIM))
 
 
+DIFF_DECK = "diff-receiver-sensitivity/testbench/diff_receiver_tb.spice"
+DIFF_PEX_DECK = "diff-receiver-pex/testbench/diff_receiver_pex_tb.spice"
+
+
+def test_clean_rewrite_preserves_the_diff_pex_deck(tmp_path, monkeypatch):
+    copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", tmp_path)
+    deck = tmp_path / DIFF_PEX_DECK
+    before = deck.read_bytes()
+    assert [rel for rel, _ in gen.targets()].count(DIFF_PEX_DECK) == 1
+    assert gen.main([]) == 0
+    assert deck.read_bytes() == before
+
+
+@pytest.mark.parametrize("before,after", [
+    ("v(vdd)/2", "v(vdd)/3"),
+    ("vcm165 cm165 0 dc 1.65", "vcm165 cm165 0 dc 1.6"),
+    ("x08 dm08 dp08", "x08 dp08 dm08"),
+    ('.include "differential_receiver_pex_dut.spice"', '.include "other.spice"'),
+])
+def test_diff_pex_deck_drift_is_reported_and_repaired(tmp_path, monkeypatch, capsys, before, after):
+    copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", tmp_path)
+    deck = tmp_path / DIFF_PEX_DECK
+    original = deck.read_bytes()
+    stale = original.replace(before.encode(), after.encode())
+    assert stale != original
+    deck.write_bytes(stale)
+
+    assert gen.main(["--check"]) == 1
+    assert DIFF_PEX_DECK in capsys.readouterr().err
+    assert deck.read_bytes() == stale
+    assert gen.main([]) == 0
+    assert deck.read_bytes() == original
+
+
+def test_diff_pex_deck_follows_the_sensitivity_deck(tmp_path, monkeypatch, capsys):
+    copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", tmp_path)
+    source = tmp_path / DIFF_DECK
+    deck = tmp_path / DIFF_PEX_DECK
+    original = deck.read_text()
+    text = source.read_text()
+    assert "dc 1.65\n" in text
+    source.write_text(text.replace("dc 1.65\n", "dc 1.5\n"))
+
+    assert gen.main(["--check"]) == 1
+    assert DIFF_PEX_DECK in capsys.readouterr().err
+    assert gen.main([]) == 0
+    assert deck.read_text() == original.replace("dc 1.65\n", "dc 1.5\n")
+
+
+@pytest.mark.parametrize("card", [
+    "x9 vdd 0 dp dm rxd differential_receiver m=2",
+    "x9 vdd 0 dp dm\n+ rxd differential_receiver",
+    "x9 vdd 0 dp dm rxd other_cell",
+])
+def test_diff_pex_deck_rejects_a_card_it_cannot_reorder(card):
+    with pytest.raises(ValueError, match="cannot reorder"):
+        gen.diff_pex_deck(card + "\n")
+
+
+@pytest.mark.parametrize("path,pins", [
+    (SIM.parent / "design/netlist/differential_receiver.spice", gen.DIFF_SCHEMATIC_PINS),
+    (SIM / "diff-receiver-pex/testbench/differential_receiver_pex_dut.spice", gen.DIFF_PEX_PINS),
+])
+def test_diff_receiver_pin_orders_match_the_netlists(path, pins):
+    header = f".subckt {gen.DIFF_CELL} {' '.join(pins)}"
+    assert header in path.read_text().splitlines()
+
+
 def test_clean_rewrite_preserves_every_pex_request(tmp_path, monkeypatch):
     copy_generator_tree(tmp_path)
     monkeypatch.setattr(gen, "SIM", tmp_path)

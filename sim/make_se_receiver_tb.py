@@ -18,6 +18,10 @@ The short and full differential receiver PEX requests likewise take their
 analysis and all 18 measurements from `sim/diff-receiver-sensitivity`. A
 differential request whose derived fields already match keeps its own layout.
 
+The deck those requests select is rendered too: a fixed post-layout preamble (with
+the single DUT `.include`) followed by the circuit cards of the sensitivity deck,
+its receiver instances reordered to the pin order of the PEX DUT shim.
+
     python3 make_se_receiver_tb.py           # refresh the testbench inputs
     python3 make_se_receiver_tb.py --check   # exit 1 if a committed file is stale
 """
@@ -46,6 +50,30 @@ LEAVES = {
     "dp": ("DP", "RXDP", "D+", "dm"),
     "dm": ("DM", "RXDM", "D-", "dp"),
 }
+
+
+# Differential receiver pin order: the schematic export's `.subckt` line, and the PEX DUT
+# shim's (the extracted header's order).
+DIFF_CELL = "differential_receiver"
+DIFF_SCHEMATIC_PINS = ("VDD", "VSS", "DP", "DM", "RXD")
+DIFF_PEX_PINS = ("DM", "DP", "RXD", "VDD", "VSS")
+DIFF_PEX_PREAMBLE = """* diff-receiver-pex -- sky130 differential receiver sensitivity, post-layout (klt pex)
+*
+* Post-layout counterpart of sim/diff-receiver-sensitivity: identical circuit body,
+* measurements and checks. The single .include below names the schematic-leg DUT shim
+* (differential_receiver_pex_dut.spice: design/netlist/differential_receiver.spice with
+* its .subckt declaration line reordered to the extracted header's pin order) -- the
+* swap point klt pex re-points at the extracted netlist for the extracted-side leg.
+* The request supplies the .lib corner section, .temp and the supply sweep (vsup).
+*
+* One receiver instance per common-mode point (0.8 / 1.65 / 2.5 V), all driven by the
+* same differential sweep. Definition:   DP = VCM + VDIFF/2      DM = VCM - VDIFF/2
+* VDIFF is swept -400 mV ... +400 mV in 1 mV steps (both polarities, 801 points).
+* Common-mode sources are ideal (zero source impedance); the supply is the swept I/O rail.
+
+.include "differential_receiver_pex_dut.spice"
+
+"""
 
 
 def params(leaf):
@@ -209,6 +237,27 @@ def diff_pex_measurements(tb):
         yield card
 
 
+def diff_pex_deck(schematic_deck):
+    """Render the PEX deck from the text of the schematic sensitivity deck.
+
+    The sensitivity deck's leading comment header is replaced by the PEX preamble. Every
+    instance card must be a one-line receiver instance, so none is left in schematic order.
+    """
+    lines = schematic_deck.splitlines(keepends=True)
+    while lines and (not lines[0].strip() or lines[0].startswith("*")):
+        del lines[0]
+    for i, line in enumerate(lines):
+        card = line.split()
+        if not card or not card[0].lower().startswith("x"):
+            continue
+        name, *nodes, cell = card
+        if cell != DIFF_CELL or len(nodes) != len(DIFF_SCHEMATIC_PINS):
+            raise ValueError(f"cannot reorder instance card for the PEX DUT shim: {line.strip()!r}")
+        node = dict(zip(DIFF_SCHEMATIC_PINS, nodes))
+        lines[i] = " ".join([name, *(node[pin] for pin in DIFF_PEX_PINS), cell]) + "\n"
+    return DIFF_PEX_PREAMBLE + "".join(lines)
+
+
 def pex_requests(bench, analysis, measurements):
     """Yield (path, current text, refreshed request) for a bench's short and full requests."""
     for filename in ("tb.json", "tb-full.json"):
@@ -232,11 +281,16 @@ def targets():
         for rel, _, request in pex_requests(f"se-receiver-{leaf}-pex", tb["analysis"], measurements):
             yield rel, json.dumps(request, indent=2) + "\n"
 
-    tb = json.loads((SIM / "diff-receiver-sensitivity/testbench/tb.json").read_text())
+    source = SIM / "diff-receiver-sensitivity/testbench"
+    tb = json.loads((source / "tb.json").read_text())
+    deck = diff_pex_deck((source / tb["netlist"]).read_text())
+    decks = {}  # the short and full requests usually select the same deck
     measurements = list(diff_pex_measurements(tb))
     for rel, text, request in pex_requests("diff-receiver-pex", tb["analysis"], measurements):
         # These files are hand-laid-out and hash-pinned: rewrite only on a change of value.
         yield rel, text if json.loads(text) == request else json.dumps(request, indent=2) + "\n"
+        decks[f"diff-receiver-pex/testbench/{request['netlist']}"] = deck
+    yield from decks.items()
 
 
 def main(argv):
