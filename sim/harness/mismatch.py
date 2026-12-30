@@ -272,12 +272,12 @@ def _every_sample_simulated(report: dict) -> bool:
     return bool(corners) and all(c.get("status") in ("pass", "fail") for c in corners)
 
 
-def _complete(report_path: Path) -> bool:
-    """`_every_sample_simulated` of the report file at `report_path`; one that cannot be read or
-    parsed is not complete."""
+def _complete(raw: bytes) -> bool:
+    """`_every_sample_simulated` of the report bytes `raw`; ones that cannot be parsed are not
+    complete."""
     try:
-        return _every_sample_simulated(json.loads(report_path.read_text()))
-    except (OSError, ValueError):
+        return _every_sample_simulated(json.loads(read_text_bytes(raw)))
+    except ValueError:
         return False
 
 
@@ -349,7 +349,9 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
         # is resubmitted and nothing is edited. A campaign takes its report from the LAST directory
         # that has a complete one (every sample simulated), else from the last that has any.
         # Only the selected output directories are copied, once every candidate has been compared.
-        chosen: dict[str, tuple[dict, Path | None]] = {}  # by request: envelope entry, its output directory
+        # Each report is read once: the bytes that ranked the attempt are the ones staged.
+        # by request: envelope entry, its report's path, that report's bytes (or why it was unreadable)
+        chosen: dict[str, tuple[dict, Path | None, bytes | OSError | None]] = {}
         inputs = {c["stem"]: c["inputs"] for c in campaigns}
         for k, d in enumerate(from_work):
             envelope_bytes = (d / "klt-batch-set.json").read_bytes()
@@ -362,17 +364,30 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
                 _check_inputs(d, inputs[stem])
                 rep = d / r["report"] if r.get("report") else None
                 have = rep is not None and rep.is_file()
-                complete = have and _complete(rep)
+                raw: bytes | OSError | None = None
+                if have:
+                    try:
+                        raw = rep.read_bytes()
+                    except OSError as exc:
+                        raw = exc  # incomplete for ranking; raised below if this attempt is selected
+                complete = isinstance(raw, bytes) and _complete(raw)
                 if r["request"] in chosen:
                     if chosen[r["request"]][0]["complete"] and not complete:
                         continue
                     del chosen[r["request"]]  # so that the replacement goes last in the envelope
                 chosen[r["request"]] = ({**r, "report": f"out/{stem}.request/report.json" if have else None,
-                                         "complete": complete, "from": d.name}, rep.parent if have else None)
-        for entry, out in chosen.values():
-            if out is not None:
-                shutil.copytree(out, (work / entry["report"]).parent)
-        envelope = {"requests": [entry for entry, _ in chosen.values()]}
+                                         "complete": complete, "from": d.name}, rep if have else None, raw)
+        for entry, rep, raw in chosen.values():
+            if rep is None:
+                continue
+            if isinstance(raw, OSError):
+                raise raw
+            staged = work / entry["report"]
+            # everything in the output directory but the report, which is written from `raw`
+            shutil.copytree(rep.parent, staged.parent,
+                            ignore=lambda src, _: {rep.name} if Path(src) == rep.parent else set())
+            staged.write_bytes(raw)
+        envelope = {"requests": [entry for entry, _, _ in chosen.values()]}
         (work / "klt-batch-set.json").write_text(json.dumps(envelope, indent=2) + "\n")
         (work / "klt-stderr.txt").write_text("".join(
             f"--- {d.name} ---\n" + (d / "klt-stderr.txt").read_text() for d in from_work))
