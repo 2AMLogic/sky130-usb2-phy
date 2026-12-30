@@ -3704,7 +3704,6 @@ def check_requests(
     experiments' requests are required and counted. Returns how many decoded.
     """
     checked = 0
-    known = set(REQUEST_REQUIREMENTS).union(*EXPERIMENT_REQUEST_REQUIREMENTS.values())
     for name, required in sorted(requirements.items()):
         document = documents[name]
         if isinstance(document.error, FileNotFoundError):
@@ -3727,6 +3726,7 @@ def check_requests(
 
     # Stray request files that nothing knows how to validate are a trap: they
     # look authoritative and are not checked by anything.
+    known = required_requests()
     for path in sorted(flow_dir.glob("request-*.json")):
         if path.name not in known:
             findings.add(
@@ -3744,8 +3744,7 @@ def corner_request_names() -> list[str]:
     is covered by the corner/cell-library check without a second registration.
     Independent of which experiments are in scope.
     """
-    tables = [REQUEST_REQUIREMENTS, *EXPERIMENT_REQUEST_REQUIREMENTS.values()]
-    return [name for table in tables for name, fields in table.items() if "pdk.corner" in fields]
+    return [name for name, fields in required_requests().items() if "pdk.corner" in fields]
 
 
 def check_corner_requests_agree(
