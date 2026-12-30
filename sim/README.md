@@ -606,8 +606,12 @@ The D+ / D- pair is not hand-synchronised: `sim/make_se_receiver_tb.py` renders
 both `tb.json` files and all four `se_rx_*_tb.spice` decks (these two and the
 two `se-receiver-mismatch` Monte Carlo decks) from one per-leaf parameterisation.
 The threshold decks cross-reference their *sibling* experiment, so the pair is
-not a token substitution of one file. `--check` (run by `sim/tests`) fails if a
-committed copy is edited by hand.
+not a token substitution of one file.
+
+The generator also refreshes the sweep and seven probes in each short and full
+single-ended PEX request from the threshold definitions. After editing those
+definitions, run `python3 sim/make_se_receiver_tb.py` from the repository root.
+`--check` (run by `sim/tests`) reports stale generated inputs.
 
 ## diff-receiver-mismatch, se-receiver-mismatch (Monte Carlo, T1 item 6)
 
