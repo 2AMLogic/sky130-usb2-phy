@@ -961,6 +961,10 @@ def build_record_meta(
     requests = summary["requests"]
     classification = summary.get("classification") or {"selected": [], "excluded": [], "test_count": 0}
     netlist_rel = layout_key(STAGED_INPUTS["asbuilt"])
+    layout = {}
+    for key in ("gds", "def"):
+        path = layout_key(STAGED_INPUTS[key])
+        layout[key] = {"path": path, "sha256": input_hashes[path]}
     artifact_dir = f"flow/{EXPERIMENT}/artifacts/{summary['record_id']}"
     fv = results["functional_verification"]
     fv_block = fv_stage(
@@ -1020,13 +1024,7 @@ def build_record_meta(
                 "role": "the DUT: as-built post-route gate-level netlist (the LVS reference)",
                 "physical_record": physical_record,
             },
-            "layout": {
-                key: {
-                    "path": layout_key(STAGED_INPUTS[key]),
-                    "sha256": input_hashes[layout_key(STAGED_INPUTS[key])],
-                }
-                for key in ("gds", "def")
-            },
+            "layout": layout,
             "layout_of_record": {
                 "corner": LAYOUT_OF_RECORD_CORNER,
                 "decision_record": LAYOUT_OF_RECORD_DECISION,
