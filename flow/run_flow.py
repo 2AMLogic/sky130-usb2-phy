@@ -100,11 +100,6 @@ def run_klt(
     return envelope
 
 
-def pinned_open_pdks_commit() -> str:
-    """The open_pdks revision this repo pins (single source: sim/corners.json; shared read: `pdk_pin`)."""
-    return pdk_pin.pinned_open_pdks_commit()
-
-
 def resolve_pdk_root(env: dict[str, str]) -> str | None:
     """Resolve the PDK root, pin it into the env, and check its revision.
 
