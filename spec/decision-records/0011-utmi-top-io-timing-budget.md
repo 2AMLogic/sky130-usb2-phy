@@ -69,11 +69,11 @@ The probe resolved the rest on the routed DEF that record
   `SuspendM` (`_47_`), `dp` (`u_rx_path/u_bit_sync/_26_`) and `dm`
   (`u_rx_path/u_bit_sync/_28_`).
 
-Three inputs contribute nothing to the count. `TermSelect` and
-`XcvrSelect[1:0]` have no pin connection in `layout/usb_utmi_top.asbuilt.v`:
-synthesis pruned their synchronizers, as `rtl/usb_utmi_top.v:201` says it
-would. `Reset` reaches only the `RESET_B` pins of the eight reset-synchronizer
-flops, and the engine lists none of them.
+Three inputs contributed no endpoints in that run. Synthesis pruned the
+`TermSelect` and `XcvrSelect[1:0]` synchronizers in the as-built netlist
+(`sha256:98abc68f24f454bdf75879112b94816c63cd3c04fecfca102ba138975cbeda9e`).
+`Reset` reached only the `RESET_B` pins of the eight reset-synchronizer
+flops, and the engine listed none of them.
 
 ### The interface since: `pullup_en` and `rxd` (2026-12-22)
 

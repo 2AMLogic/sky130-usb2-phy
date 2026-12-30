@@ -5,7 +5,7 @@
   "hdl_toplevel": "usb_utmi_top",
   "parameters": {},
   "defines": {},
-  "run_id": "run-52a9d9dd8019497da7e33ab2f7eb8a27",
+  "run_id": "run-1f633e62b78e4fc8ac3bf87f7dd704c0",
   "status": "ok",
   "instance_count": 920,
   "area_um2": 11887.6512,
@@ -225,7 +225,7 @@
       {
         "category": "other",
         "count": 1,
-        "text": "Replacing memory \\mem with list of registers. See rtl/usb_rx_cdc.v:110"
+        "text": "Replacing memory \\mem with list of registers. See /workspace/work/2amlogic-sky130-usb2-phy-bd997fcb/.loom/worktrees/2amlogic-sky130-usb2-phy-bd997fcb/pr-1539/rtl/usb_rx_cdc.v:110"
       }
     ]
   },
@@ -234,33 +234,41 @@
     "reason": null,
     "modules": [],
     "script_path": {
-      "path": "flow/build/utmi-top/run-a/.klt/synthesize/run-52a9d9dd8019497da7e33ab2f7eb8a27/usb_utmi_top_memory_evidence.ys",
+      "path": "flow/build/utmi-top/run-a/.klt/synthesize/run-1f633e62b78e4fc8ac3bf87f7dd704c0/usb_utmi_top_memory_evidence.ys",
       "scope": "repo"
     }
   },
   "blackbox_modules": [],
   "netlist_path": {
-    "path": "flow/build/utmi-top/run-a/.klt/synthesize/run-52a9d9dd8019497da7e33ab2f7eb8a27/usb_utmi_top_synth.v",
+    "path": "flow/build/utmi-top/run-a/.klt/synthesize/run-1f633e62b78e4fc8ac3bf87f7dd704c0/usb_utmi_top_synth.v",
     "scope": "repo"
   },
   "netlist_sha256": "2a8c6c2c15f5bec9b69d67d3d1b5dca354f4fc558b14de0df520567626953994",
+  "netlist_sha256_banner_normalised": "d9105cc420b17d057d940b2b9f24c2c317f858343414297d07b41b21e6eaa73c",
   "script_path": {
-    "path": "flow/build/utmi-top/run-a/.klt/synthesize/run-52a9d9dd8019497da7e33ab2f7eb8a27/synth_usb_utmi_top.ys",
+    "path": "flow/build/utmi-top/run-a/.klt/synthesize/run-1f633e62b78e4fc8ac3bf87f7dd704c0/synth_usb_utmi_top.ys",
     "scope": "repo"
   },
   "run_script_path": {
-    "path": "flow/build/utmi-top/run-a/.klt/synthesize/run-52a9d9dd8019497da7e33ab2f7eb8a27/synth_usb_utmi_top.run.ys",
+    "path": "flow/build/utmi-top/run-a/.klt/synthesize/run-1f633e62b78e4fc8ac3bf87f7dd704c0/synth_usb_utmi_top.run.ys",
     "scope": "repo"
   },
   "provenance": {
-    "klt_version": "0.9.2.dev111+g978f7464fae1",
-    "klt_git_commit": "978f7464fae1eb23946929da55afd088736602ae",
-    "klt_reinstall_spec": "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools@978f7464fae1eb23946929da55afd088736602ae",
+    "klt_version": "0.10.0",
+    "klt_git_commit": "9152898a2cde84ba0ec2d95b1053ba3274053108",
+    "klt_reinstall_spec": "klayout-tools==0.10.0",
     "klayout_version": "0.30.14",
     "pdk": {
       "name": "sky130A",
       "source": "PDK_ROOT environment variable",
-      "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+      "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+      "install": {
+        "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
+        "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+        "via": "artifact-broker",
+        "synced": "2026-12-26T06:19:48Z"
+      },
+      "store_layout": "manager_family"
     },
     "deck": {
       "name": "sky130_fd_sc_hd__tt_025C_1v80",
