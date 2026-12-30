@@ -12,7 +12,7 @@
     },
     "2.analog": {
       "file": "signoff/evidence/item-2-analog-layout.json",
-      "content_hash": "sha256:dd2d4dc9df824af07f4710b10793c113df9a36d659d1f365f059a37a4a89aebe"
+      "content_hash": "sha256:8c3820bc1a6186286e0fbc9362e151db89b7c509a629ef0e5a7ed7c579eb1d0e"
     },
     "2.digital": {
       "file": "signoff/evidence/item-2-digital-layout.json",

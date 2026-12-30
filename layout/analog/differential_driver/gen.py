@@ -27,20 +27,14 @@ share a y-range within spacing -- there is no placement search):
 from __future__ import annotations
 
 import math
-import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from gen_common import (  # noqa: E402
-    GC_Y,
     L,
-    LIC,
     PAD,
-    POLY_ENDCAP,
-    POLY_TOP,
     Ports,
-    SD_W,
     STRIP_W,
     Canvas,
     contacts_y,
