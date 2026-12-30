@@ -30,7 +30,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "sim"))
 
 from harness import results  # noqa: E402
-from harness.pex_runner import Bench, grade_corners, main  # noqa: E402
+from harness.pex_runner import Bench, check_verdict, grade_corners, main  # noqa: E402
 
 
 def grade_extracted(cfg: Bench, envelope: dict, tb: dict) -> dict:
@@ -41,7 +41,6 @@ def grade_extracted(cfg: Bench, envelope: dict, tb: dict) -> dict:
         measured = results.scaled_measurements(raw.items(), sensitivity["measure"])
         checks = []
         for name, rule in sensitivity["checks"].items():
-            passed = name in measured and not results.rule_problems(name, rule, measured, supply)
             # Report limits in the same units as the scaled value, resolving VDD per corner.
             factor = supply if rule.get("per_supply") else 1.0
             checks.append({
@@ -49,7 +48,7 @@ def grade_extracted(cfg: Bench, envelope: dict, tb: dict) -> dict:
                 "check": name,
                 "value": measured.get(name),
                 "bound": {key: rule[key] * factor for key in ("min", "max") if key in rule},
-                "verdict": "pass" if passed else "FAIL",
+                "verdict": check_verdict(name, rule, measured, supply),
             })
         return {"checks": checks}
 
