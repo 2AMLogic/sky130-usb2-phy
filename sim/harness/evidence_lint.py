@@ -289,7 +289,8 @@ def check_pass_record(exp_dir: Path, cdir: Path, rid: str, m: dict, matrix: mx.M
                         f"expected {matrix.expected_points}")
     results, errs = rs.evaluate(report, matrix.points(), tb)
     problems += [f"{rid}: {e}" for e in errs]
-    if not rs.job_id(report) or rs.job_id(report) != m.get("job_id"):
+    report_job_id = rs.job_id(report)
+    if not report_job_id or report_job_id != m.get("job_id"):
         problems.append(f"{rid}: batch job id missing or inconsistent with evidence.json")
     snap = exp_dir / "netlist-snapshots" / f"{rid}.spice"
     if snap.is_file() and (report.get("environment") or {}).get("netlist_sha256") != sha256_file(snap):
