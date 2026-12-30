@@ -116,6 +116,11 @@ def reference_of(cfg):
     return json.loads(cfg.reference_report.read_text())
 
 
+def requested_corner_ids(tb):
+    """Read corners in request order, independently of the gate's expected pairs."""
+    return list(dict.fromkeys(map(pex_equivalence.unit_corner_id, tb["corners"]["units"])))
+
+
 def envelope_from_reference(cfg, *, corners=None, tb=None, reference=None):
     """A synthetic klt pex envelope over `corners` (default: exactly this bench's
     requested corners) x its measurements, schematic values lifted verbatim from
@@ -124,7 +129,7 @@ def envelope_from_reference(cfg, *, corners=None, tb=None, reference=None):
     tb = json.loads(cfg.tb().read_text()) if tb is None else tb
     names = [m["name"] for m in tb["measurements"]]
     if corners is None:
-        corners = list(dict.fromkeys(cid for cid, _ in pex_equivalence.expected_pairs(tb)))
+        corners = requested_corner_ids(tb)
     return pex_envelope(reference_of(cfg) if reference is None else reference, corners, names)
 
 
@@ -254,8 +259,7 @@ def test_each_entry_point_owns_its_leaf_facts(bench):
     assert cfg.reference_report.is_file()
     assert cfg.reference_report.relative_to(SIM).parts[0].startswith(reference)
     assert cfg.bench_dir(Path("scratch")) == Path("scratch/sim") / cfg.bench
-    requested = list(dict.fromkeys(cid for cid, _ in pex_equivalence.expected_pairs(
-        json.loads(cfg.tb().read_text()))))
+    requested = requested_corner_ids(json.loads(cfg.tb().read_text()))
     assert requested == [TT, *facts["binding"]] and facts["unrequested"] not in requested
 
 
