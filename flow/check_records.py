@@ -75,7 +75,13 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 FLOW_DIR = REPO_ROOT / "flow"
 
 sys.path.insert(0, str(FLOW_DIR))
-from record_projections import analog_erc_fields, supply_net_correspondence  # noqa: E402  (path set above on purpose)
+from record_projections import (  # noqa: E402  (path set above on purpose)
+    WHITEBOX_TESTS,
+    analog_erc_fields,
+    clock_domain_coverage,
+    fv_counts,
+    supply_net_correspondence,
+)
 
 # The append-only base-ref rule has one implementation for every evidence tree
 # in this repo (issue #276); `sim/harness/` is where this repo keeps the shared
@@ -3152,11 +3158,6 @@ def check_postlayout(
     """
     if meta.get("record_kind") != RECORD_KIND_POSTLAYOUT:
         return
-    from postlayout_verify_utmi_top import (  # noqa: E402  (local: the driver imports this module)
-        WHITEBOX_TESTS,
-        clock_domain_coverage,
-        fv_counts,
-    )
 
     name = path.name
     tag = "postlayout"
@@ -3444,7 +3445,7 @@ def check_postlayout(
         # Re-derive coverage only from the bytes this run actually used.
         try:
             derived = clock_domain_coverage(netlist_text, sdf_text)
-        except Exception as exc:  # the driver's StageError: an unattributable clock net
+        except Exception as exc:
             derived = None
             findings.add(tag, f"{name}: clock_domain_coverage could not be re-derived from the committed netlist and SDF: {exc}")
         if derived is not None:
