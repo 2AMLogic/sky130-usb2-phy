@@ -1398,14 +1398,16 @@ def test_every_archived_report_is_the_scratch_report_byte_for_byte(tmp_path, mon
 
 
 def test_a_stage_report_is_serialized_once_into_the_scratch_file_and_the_kept_copy(tmp_path):
-    envelope = {"status": "clean", "violation_count": 0, "rule_counts": {"x.1": [1, 2]}, "note": "µm – é"}
+    envelope = {"status": "clean", "violation_count": 0, "rule_counts": {"x.1": [1, 2]}, "note": "µm – é",
+                "provenance": {"deck": {"content_hash": PINNED}}}
+    runner = fake_runner({"drc": envelope})
     reference = tmp_path / "reference.json"
     run_flow.write_json(reference, envelope)
-    assert rp.report_bytes(envelope) == reference.read_bytes()
     kept: dict[str, rp.StageReport] = {}
     work = tmp_path / "w"
-    s = rp.run_corner("tt_025C_1v80", work, {}, fake_runner(), reports=kept)
+    s = rp.run_corner("tt_025C_1v80", work, {}, runner, reports=kept)
     assert s["stage_error"] is None and list(kept) == rp.STAGE_ORDER
+    assert kept["drc"].contents == reference.read_bytes()
 
     def scratch_reports(work: Path) -> list[bytes]:
         return [(work / rp.REPORT_NAMES[stage]).read_bytes() for stage in rp.STAGE_ORDER]
@@ -1415,7 +1417,7 @@ def test_a_stage_report_is_serialized_once_into_the_scratch_file_and_the_kept_co
         report.envelope for report in kept.values()]
     # A run that keeps nothing writes the same scratch reports.
     work_only = tmp_path / "w2"
-    rp.run_corner("tt_025C_1v80", work_only, {}, fake_runner())
+    rp.run_corner("tt_025C_1v80", work_only, {}, runner)
     assert scratch_reports(work_only) == scratch_reports(work)
 
 
