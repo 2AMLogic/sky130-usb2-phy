@@ -6,37 +6,26 @@ so the snapshot reproduces the simulated circuit and is never byte-identical to 
 staged into the artifact store -- the manifest check flags a bare-deck snapshot on every
 re-run, and the frozen netlist omits the included device cards (issue #315). The writer is the one
 shared leaf runner (`harness.pex_runner.write_snapshot`, driven by every leaf pex entry
-point's `Bench`; issue #425). The manifest cases stage real bench files in a temporary Git
-repository and run the same check as CI.
+point's `Bench`; issue #425). The manifest cases stage the source deck and a snapshot in a
+temporary Git repository and run the same check as CI.
 """
 
 import hashlib
-import importlib.util
 import json
 import subprocess
 import sys
 from pathlib import Path
 
+from conftest import load_entry
 from harness import pex_runner, runner
 
 SIM = Path(__file__).resolve().parents[1]
 BENCH = "diff-receiver-pex"
-TESTBENCH = SIM / BENCH / "testbench"
-DECK = TESTBENCH / "diff_receiver_pex_tb.spice"
-SHIM = TESTBENCH / "differential_receiver_pex_dut.spice"
+CFG = load_entry(BENCH).BENCH
+DECK = CFG.tb().parent / json.loads(CFG.tb().read_text())["netlist"]
+[INCLUDE] = pex_runner.deck_includes(DECK.read_text())
+SHIM = DECK.parent / INCLUDE
 RID = "20261201-120000-abcdef1"  # synthetic: never collides with a committed run id
-
-
-def load_bench():
-    """The diff-receiver entry point's `Bench` (its run.py shares the name `run` with
-    three sibling benches, so it is loaded by path)."""
-    spec = importlib.util.spec_from_file_location("diff_receiver_pex_run", SIM / BENCH / "run.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod.BENCH
-
-
-CFG = load_bench()
 
 
 def x_cards(data: bytes) -> int:
@@ -49,7 +38,7 @@ def manifest_entry(data: bytes) -> dict:
     return {"sha256": sha, "size": len(data), "kind": "evidence",
             "producer": {"tool": "klt", "version": "test", "loom.repo": "o/r", "commit": None},
             "uri": f"artifact:evidence/o__r/{sha}",
-            "name": f"{BENCH}/{RID}/diff_receiver_pex_tb.spice"}
+            "name": f"{BENCH}/{RID}/{DECK.name}"}
 
 
 def check_snapshot(tmp_path: Path, snapshot: bytes) -> subprocess.CompletedProcess[str]:
@@ -57,8 +46,7 @@ def check_snapshot(tmp_path: Path, snapshot: bytes) -> subprocess.CompletedProce
     exp = tmp_path / "sim" / BENCH
     (exp / "testbench").mkdir(parents=True)
     (exp / "netlist-snapshots").mkdir(parents=True)
-    for f in (DECK, SHIM, TESTBENCH / "tb.json"):
-        (exp / "testbench" / f.name).write_bytes(f.read_bytes())
+    (exp / "testbench" / DECK.name).write_bytes(DECK.read_bytes())
     (exp / "netlist-snapshots" / f"{RID}.spice").write_bytes(snapshot)
     mdir = tmp_path / "manifests" / "artifacts"
     mdir.mkdir(parents=True)
@@ -71,10 +59,10 @@ def check_snapshot(tmp_path: Path, snapshot: bytes) -> subprocess.CompletedProce
                           capture_output=True, text=True)
 
 
-def composed(repo: Path = pex_runner.REPO) -> bytes:
-    """What the shared runner freezes for this bench in the repo rooted at `repo`: the
-    deck at its bench path, then each in-deck include inlined behind its banner."""
-    return runner.snapshot_body(CFG.tb(repo).parent, DECK.name, [SHIM.name])
+def composed() -> bytes:
+    """What the shared runner freezes for this bench: the deck at its bench path, then
+    each in-deck include inlined behind its banner."""
+    return runner.snapshot_body(DECK.parent, DECK.name, [INCLUDE])
 
 
 def test_snapshot_body_reproduces_the_sibling_snapshot_byte_for_byte():
@@ -89,20 +77,17 @@ def test_snapshot_body_reproduces_the_sibling_snapshot_byte_for_byte():
 
 
 def test_pex_snapshot_freezes_the_circuit_not_the_bare_deck():
-    assert json.loads(CFG.tb().read_text())["netlist"] == DECK.name
-    assert pex_runner.deck_includes(DECK.read_text()) == [SHIM.name]
     body = composed()
     deck, shim = DECK.read_bytes(), SHIM.read_bytes()
     assert b".subckt differential_receiver" in body
     assert x_cards(deck) == 3 and x_cards(shim) == 11
     assert x_cards(body) == x_cards(deck) + x_cards(shim) == 14
     assert body != deck and hashlib.sha256(body).hexdigest() != hashlib.sha256(deck).hexdigest()
-    assert b"\n* ---- included: differential_receiver_pex_dut.spice ----\n" in body
+    assert f"\n* ---- included: {INCLUDE} ----\n".encode() in body
 
 
 def test_manifest_check_accepts_a_helper_written_snapshot(tmp_path):
-    body = runner.snapshot_body(DECK.parent, DECK.name, pex_runner.deck_includes(DECK.read_text()))
-    result = check_snapshot(tmp_path, body)
+    result = check_snapshot(tmp_path, composed())
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.splitlines() == ["artifact manifests (1): OK"]
 
