@@ -1411,15 +1411,60 @@ async def test_short_eop_is_received_over_all_phases_and_rate_tolerances(dut):
     _log_eop_sweep(dut, received, "short-EOP sweep at 144 MHz, 12x")
 
 
-async def _sample_eop_inputs(dut):
-    """Sample the framer inputs across the modeled SE0 and synchronizer latency."""
+async def _sample_eop_inputs(dut, cycles=15):
+    """Record the RXD edge flag for each synchronized SE0 sample in the window."""
     framer = dut.u_rx_framer
     edges = []
-    for _ in range(15):
+    for _ in range(cycles):
         await FallingEdge(dut.clk_144)
         if not framer.dp_sync.value and not framer.dm_sync.value:
             edges.append(int(framer.rxd_edge.value))
     return edges
+
+
+@cocotb.test()
+async def test_data_transition_at_pin_skew_limit(dut):
+    """A K-to-J within byte traffic at DR-0018's two opposing pin limits."""
+    await start_test(dut)
+    period_ps = round(CLK144_PERIOD_NS_NOMINAL * 1000)
+    bit_ns = 12 * period_ps / 1000
+    skew_ns = 3 * period_ps / 1000
+    data = bytes([0, 0])
+    states = packets.build_byte_stream(data)
+    # SYNC and byte one take 16 cells. K -> J starts byte two.
+    assert states[15:17] == [LineState.K, LineState.J]
+    tx = SplitReceiverTransceiver(dut.dp, dut.dm, dut.rxd)
+    mon = RxMonitor(dut)
+    mon.start()
+    try:
+        await tx.drive_idle(4)
+        await RisingEdge(dut.clk_144)
+        clock_edge_ps = get_sim_time(unit="ps")
+        # Twelve recovery clocks per cell keep the crossover 28 ps after
+        # a rising edge, the adverse sampling phase reported in review.
+        await Timer(28, unit="ps")
+        await tx.drive_states(states[:15], period_ns=bit_ns)
+        samples = cocotb.start_soon(_sample_eop_inputs(dut, cycles=24))
+        tx.skew = ReceiverSkew(rxdm_fall=-skew_ns, rxdp_rise=skew_ns)
+        crossover_cell = len(tx.cell_starts) + 1
+        await tx.drive_states(states[15:17], period_ns=bit_ns)
+        pin_times = {pin: round(t * 1000) for t, pin, _, cell in tx.events
+                     if cell == crossover_cell}
+        assert (pin_times["rxd"] - clock_edge_ps) % period_ps == 28
+        assert pin_times["rxd"] - pin_times["dm"] == 3 * period_ps
+        assert pin_times["dp"] - pin_times["rxd"] == 3 * period_ps
+        tx.skew = ReceiverSkew()
+        await tx.drive_states(states[17:], period_ns=bit_ns)
+        j_start = tx.cell_starts[-1]
+        await tx.drive_idle(8)
+    finally:
+        mon.stop()
+    # Three samples precede the crossover sample and two follow it.
+    assert await samples == [0, 0, 0, 1, 0, 0]
+    failure = _packet_failure(mon, data)
+    assert failure is None, failure
+    _assert_rxactive_eop_window(mon.active_trace, mon.sample_times_ns, j_start,
+                                j_start + bit_ns + EOP_DEASSERT_LATENCY_MAX_NS)
 
 
 @cocotb.test()

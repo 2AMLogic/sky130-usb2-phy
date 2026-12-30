@@ -371,18 +371,29 @@ at one, two and three cycles in five arrangements of the pair (late, early,
 each output falling late and rising early, the reverse, and two receivers
 that disagree); the constant is `SKEW_TOLERANCE_CYCLES`.
 
-**Both lines low or both high across a transition** is covered by (ii)
-and (iii) and by what reads the pair. The indication lasts until the later
-output switches (16.44 ns measured, 14 ns allowed by TFST for both-low),
-which (ii) requires to be before the sample; and it can never be an EOP or
-a reset. Since #999 the EOP is qualified by the duration of its SE0 on
-every clk_144 cycle (`rtl/usb_rx_framer.v`): an SE0 ends a packet when the
-pair shows at least four consecutive samples with no `rxd` transition
-inside it, or at least five samples strictly before or strictly after
-the last transition sample. At the three-cycle displacement limit a
-centred both-low has at most four samples on either side. Ten SE0
-samples with one transition always leave at least five on one side. A bus reset
-needs 2.5 us. Driven with
+**Both lines low or both high across a transition.** DR-0018 §1 measures
+each receiver output crossing from the `rxd` crossing, with an absolute
+limit of three recovery periods (3T). TFST describes the both-low time on
+the bus. Its 14 ns is already covered by the pin window. At any phase of
+an ideal clock, two crossings at most 3T apart are captured at most three
+clock edges apart. When the synchronized SE0 straddles the sampled
+crossover, at most three samples lie on either side, excluding that sample.
+The framer requires five on one side to declare EOP on return to J. That
+leaves two counts of margin against the three-sample bound. Five sampling
+instants span 4T, which exceeds the allowed pin offset by 1T (6.94 ns).
+If the SE0 misses the crossover sample entirely, it lasts at most three
+samples, below the quiet threshold of four. A true ten-sample SE0 with
+one crossover leaves nine other samples, at least five on one side.
+
+`test_data_transition_at_pin_skew_limit` puts the K-to-J crossover at
+the start of the second byte 28 ps after a rising edge, with DM falling
+3T earlier and DP rising 3T later. The framer sees three SE0 samples
+before the crossover sample and two after. Both bytes arrive with
+`RxActive` held through the data and `RxError` clear. Widening each
+offset to 3T + 7 ns at that same phase exceeds DR-0018 and yields five
+samples before the crossover, enough to end the packet early.
+
+A bus reset needs 2.5 µs of SE0. Driven with
 both lines low for the full 14 ns at every transition, the packet is
 received with one `RxActive` interval, no `RxError` and no bus reset
 (`test_both_lines_low_at_a_transition_is_not_an_eop` in
