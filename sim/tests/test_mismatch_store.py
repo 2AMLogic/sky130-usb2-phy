@@ -915,7 +915,10 @@ def test_a_collected_report_is_read_once_and_the_last_complete_candidate_is_the_
     and returning an incomplete control: the control is taken from the earlier one. The copy the
     campaign block reads is read once, whatever directory it was collected from, and the bytes
     `yield-samples` graded and the evidence writer stored are that copy's. Each selected output
-    directory is copied once, auxiliary files included, and no copy is deleted (#977)."""
+    directory is copied once, auxiliary files included, and no copy is deleted (#977). Every
+    attempt's saved request and deck is read once, and compared with the bytes this run generated:
+    the files it wrote are opened only to write them and, afterwards, by the evidence writer
+    (#1306)."""
     earlier = {k: campaign_report(k, f"klt-sim-earlier-{k}") for k in KINDS}
     later = {"nominal": campaign_report("nominal", "klt-sim-later-nominal"),
              "control": campaign_report("control", "klt-sim-later-control", last="error")}
@@ -926,7 +929,22 @@ def test_a_collected_report_is_read_once_and_the_last_complete_candidate_is_the_
     work = work_dir(RUN_ID)
     opened = track_opens(monkeypatch, {selected(work)[kind]}, unpinned(kind), reads_only=True)
     copied, deleted = track_output_copies(monkeypatch, work)
+    names = [f"{STEM[k]}{suffix}" for k in KINDS for suffix in (".request.json", ".spice")]
+    saved = [d / name for d in (first, second) for name in names]
+    saved_reads = track_opens(monkeypatch, saved, reads_only=True)
+    generated_reads = track_opens(monkeypatch, {work / name for name in names}, reads_only=True)
+    reads_at_first_copy = []
+    tracked_copytree = shutil.copytree
+
+    def copytree(src, dst, *args, **kwargs):
+        reads_at_first_copy.append(len(generated_reads))
+        return tracked_copytree(src, dst, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "copytree", copytree)
     status = mm.run("x-mismatch", "klt", None, None, 4, True, from_work=[first, second])
+    assert sorted(saved_reads) == sorted(saved)
+    assert reads_at_first_copy[0] == 0  # every comparison precedes the copies
+    assert sorted(generated_reads) == sorted(work / name for name in names)  # the evidence writer's
     sources = {"nominal": second, "control": first}
     assert sorted(copied) == sorted((selected(d)[k].parent, selected(work)[k].parent) for k, d in sources.items())
     assert deleted == []
