@@ -413,7 +413,6 @@ def run(experiment: str, backend: str, record: bool, subset: dict, supersedes: s
     (work / "body.spice").write_bytes(body)
     request_bytes = (json.dumps(request, indent=2) + "\n").encode()
     (work / "request.json").write_bytes(request_bytes)
-    git = git_metadata()
 
     corners = request["corners"]
     points = [(process, temp, supply) for process, temp, supply in matrix.points()
@@ -421,22 +420,24 @@ def run(experiment: str, backend: str, record: bool, subset: dict, supersedes: s
               and supply in corners["supply_v"][matrix.supply_source]]
     print(f"experiment {experiment}: {len(points)} point(s), backend {backend}, record {rid if record else '(none)'}")
 
-    base = {
-        "schema": "sky130-usb2-phy.sim.evidence/1", "record_id": rid, "experiment": experiment,
-        "matrix_id": matrix.matrix_id, "variant": variant, "sections": env.get("sections"),
-        "harness_version": HARNESS_VERSION, "backend": backend, "axes": {
-            "process": list(matrix.process), "temperature_c": list(matrix.temperature_c),
-            "supply_v": list(matrix.supply_v)},
-        "started_utc": now.isoformat(timespec="seconds"), "author": f"{getpass.getuser()} (agent)",
-        "git": git, "klt_version": tool_version([KLT, "--version"]),
-        "pdk": {"name": matrix.pdk["name"], "open_pdks_commit": env["open_pdks_commit"],
-                "lib_sha256": env["lib_sha256"], "lib": matrix.pdk["lib"]},
-    }
-    parts = {"body": body, "request_bytes": request_bytes, "tb_bytes": tb_bytes,
-             "matrix_bytes": matrix_bytes, "claim": tb["claim"], "supersedes": supersedes,
-             "record_meta": tb.get("record") or {},
-             "logs": {}, "stderr": "", "report": None,
-             "spec_limits": {"mapping": spec_map}}
+    logs = {}
+    if record:
+        base = {
+            "schema": "sky130-usb2-phy.sim.evidence/1", "record_id": rid, "experiment": experiment,
+            "matrix_id": matrix.matrix_id, "variant": variant, "sections": env.get("sections"),
+            "harness_version": HARNESS_VERSION, "backend": backend, "axes": {
+                "process": list(matrix.process), "temperature_c": list(matrix.temperature_c),
+                "supply_v": list(matrix.supply_v)},
+            "started_utc": now.isoformat(timespec="seconds"), "author": f"{getpass.getuser()} (agent)",
+            "git": git_metadata(), "klt_version": tool_version([KLT, "--version"]),
+            "pdk": {"name": matrix.pdk["name"], "open_pdks_commit": env["open_pdks_commit"],
+                    "lib_sha256": env["lib_sha256"], "lib": matrix.pdk["lib"]},
+        }
+        parts = {"body": body, "request_bytes": request_bytes, "tb_bytes": tb_bytes,
+                 "matrix_bytes": matrix_bytes, "claim": tb["claim"], "supersedes": supersedes,
+                 "record_meta": tb.get("record") or {},
+                 "logs": logs, "stderr": "", "report": None,
+                 "spec_limits": {"mapping": spec_map}}
 
     try:
         report, stderr, code = invoke_klt(work, backend,
@@ -458,7 +459,8 @@ def run(experiment: str, backend: str, record: bool, subset: dict, supersedes: s
     if spec_map:
         disagreements, cross_summary = spec_limits.cross_check(index, results, tb, spec_map)
         problems += disagreements
-        parts["spec_limits"]["summary"] = cross_summary
+        if record:
+            parts["spec_limits"]["summary"] = cross_summary
     jid = rs.job_id(report)
     if backend == "batch" and not jid:
         problems.append("batch run but the report carries no remote job id")
@@ -475,7 +477,7 @@ def run(experiment: str, backend: str, record: bool, subset: dict, supersedes: s
         c = index.last.get(mx.key(*p))
         art = ((c or {}).get("artifacts") or {}).get("log")
         if c is not None and art and Path(art).is_file():
-            parts["logs"][f"{r['corner_id']}.log"] = Path(art).read_bytes()
+            logs[f"{r['corner_id']}.log"] = Path(art).read_bytes()
         elif c is not None:
             problems.append(f"{r['corner_id']}: raw ngspice log not retrievable ({art!r})")
     status = "PASS" if not problems and all(r["status"] == "ok" for r in results) else "FAIL"
@@ -485,10 +487,11 @@ def run(experiment: str, backend: str, record: bool, subset: dict, supersedes: s
     for pr in problems[:10]:
         print("  -", pr)
 
-    parts.update(report=report, stderr=stderr)
-    parts["manifest"] = dict(base, status=status, job_id=jid, engine_version=(report.get("environment") or {}).get("engine_version"),
-                             problems=problems, results=results, klt_exit_code=code)
     if record:
+        parts.update(report=report, stderr=stderr)
+        parts["manifest"] = dict(base, status=status, job_id=jid,
+                                 engine_version=(report.get("environment") or {}).get("engine_version"),
+                                 problems=problems, results=results, klt_exit_code=code)
         print(f"record: {write_evidence(exp_dir, rid, parts)}")
-    shutil.rmtree(work / "klt-out", ignore_errors=True) if record else None
+        shutil.rmtree(work / "klt-out", ignore_errors=True)
     return 0 if status == "PASS" else 1
