@@ -122,7 +122,6 @@ from check_records import (  # noqa: E402  (path set above on purpose)
     hold_slack_ok,
     is_sentinel,
     sha256_bytes,
-    supply_to_signal_pairings,
 )
 from record_projections import (  # noqa: E402  (path set above on purpose)
     LAYOUT_OF_RECORD_CORNER,
@@ -131,7 +130,9 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     PHYSICAL_REPORT_FILENAMES,
     PHYSICAL_REQUEST_FILENAMES,
     STA_TIMING_FIELDS,
+    supply_to_signal_pairings,
     utmi_erc_fields,
+    warnings_only_mismatches,
 )
 
 REPO_ROOT = run_flow.REPO_ROOT
@@ -1146,7 +1147,7 @@ def build_record_meta(
                 "mismatch_count": lvs.get("mismatch_count"),
                 "category_counts": lvs.get("category_counts"),
                 "counts": lvs.get("counts"),
-                "warnings_only_mismatches": run_flow.warnings_only_mismatches(lvs),
+                "warnings_only_mismatches": warnings_only_mismatches(lvs.get("mismatches", [])),
                 "power_connectivity": power,
                 "supply_to_signal_pairings": supply_to_signal_pairings(lvs),
                 "supply_to_signal_note": (
