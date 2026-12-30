@@ -92,6 +92,12 @@ REPORT = SIGNOFF_DIR / "signoff-report.json"
 TOOLCHAIN = SIGNOFF_DIR / "toolchain.json"
 EVIDENCE_DIR = SIGNOFF_DIR / "evidence"
 
+sys.path.insert(0, str(REPO_ROOT / "flow"))
+from record_projections import (  # noqa: E402  (path set above on purpose)
+    SKY130_ERC_DECK,
+    is_pinned_erc_deck,
+)
+
 # The single artifact the item-8 generic envelope wraps today. Keep in one
 # place: --regen re-derives both pins (the envelope's and the manifest's)
 # from this file's current hash, exactly like gf180-sram's regenerate.sh.
@@ -209,6 +215,10 @@ RAN_CLEAN = (0, 3)
 
 def fail(msg: str) -> None:
     print(f"FAIL {msg}", file=sys.stderr)
+
+
+def sha256_bytes(data: bytes) -> str:
+    return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
 def sha256_file(path: Path) -> str:
@@ -417,7 +427,7 @@ def _check_generic_envelope(
         if isinstance(observed, OSError):
             fail(f"{rel}: source {source!r} is unreadable ({observed})")
             return False
-        actual = "sha256:" + hashlib.sha256(observed).hexdigest()
+        actual = sha256_bytes(observed)
     elif not (REPO_ROOT / source).is_file():
         fail(f"{rel}: source {source!r} does not exist")
         return False
@@ -668,9 +678,7 @@ def check_attested(
                 f"{envelope_rel}: present checks differ from the files in {inventory_rel}.\n{refresh}"
             )
             bad = True
-        member_hashes = {
-            inventory_rel: "sha256:" + hashlib.sha256(inventory_bytes).hexdigest()
-        }
+        member_hashes = {inventory_rel: sha256_bytes(inventory_bytes)}
         recorded = {c.get("path"): c.get("content_hash") for c in present}
         for rel in roles:
             path = REPO_ROOT / rel
@@ -734,11 +742,6 @@ NATIVE_LEAVES = (
     "se_receiver_dp",
 )
 LVS_ENGINES = {"lvs-report.json": "klayout-runset", "lvs-curated-report.json": "klayout"}
-ERC_DECK = {
-    "name": "sky130",
-    "content_hash": "sha256:325e3e3961a67f0ea98be5aa5157fff686d63cad5943c2c18bcc8ac5d0f2f1fc",
-}
-
 NATIVE_ROLES = {
     "drc-report.json": "drc",
     "erc-supply-report.json": "erc",
@@ -851,10 +854,10 @@ def _verify_native_report(
         clean = False
     if name == "erc-supply-report.json":
         deck = (envelope.get("provenance") or {}).get("deck")
-        if not isinstance(deck, dict) or {k: deck.get(k) for k in ERC_DECK} != ERC_DECK:
+        if not isinstance(deck, dict) or not is_pinned_erc_deck(deck):
             fail(
                 f"{rel}: provenance.deck is {deck!r}, not the pinned SKY130 "
-                f"deck {ERC_DECK!r}; its isolation verdict earns no credit"
+                f"deck {SKY130_ERC_DECK!r}; its isolation verdict earns no credit"
             )
             clean = False
     for src, recorded, role in _native_inputs(envelope, name):
@@ -1041,7 +1044,7 @@ def _set_digest(members: dict[str, str]) -> str:
         f"{digest.removeprefix('sha256:')}  {rel}\n"
         for rel, digest in sorted(members.items())
     )
-    return "sha256:" + hashlib.sha256(lines.encode()).hexdigest()
+    return sha256_bytes(lines.encode())
 
 
 def _digest(path: Path, digests: dict[Path, str]) -> str:
@@ -1365,7 +1368,7 @@ def check_digital_native(
             fail(f"{rel}: unreadable ({exc})")
             bad = True
             continue
-        if wrote.get(rel) != "sha256:" + hashlib.sha256(data).hexdigest():
+        if wrote.get(rel) != sha256_bytes(data):
             fail(
                 f"{rel} is not the envelope {latest} wrote (record lists "
                 f"{wrote.get(rel)}); cite the latest record's own output"
@@ -1575,7 +1578,7 @@ def _item7_envelope(
     except OSError as exc:
         bad.append(f"{rel}: unreadable ({exc})")
         return None
-    digest = "sha256:" + hashlib.sha256(data).hexdigest()
+    digest = sha256_bytes(data)
     if recorded != digest:
         bad.append(f"{rel} is not the envelope the record lists ({recorded}); recorded results are append-only")
         return None
@@ -1961,7 +1964,7 @@ def refresh_anchored(manifest: dict) -> None:
             )
             observed = (json.dumps(inventory, indent=2) + "\n").encode("utf-8")
             path.write_bytes(observed)
-        pins[name] = "sha256:" + hashlib.sha256(observed).hexdigest()
+        pins[name] = sha256_bytes(observed)
     for item_id, (inventory, envelope_rel, claim) in ANCHORED.items():
         pin = pins[inventory]
         envelope = {
@@ -2167,7 +2170,7 @@ def _read_report(path: Path) -> tuple[str, bytes] | None:
         data = path.read_bytes()
     except OSError:
         return None
-    return "sha256:" + hashlib.sha256(data).hexdigest(), data
+    return sha256_bytes(data), data
 
 
 def _report_samples_ref(data: bytes) -> str | None:

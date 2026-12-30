@@ -122,6 +122,7 @@ from check_records import (  # noqa: E402  (path set above on purpose)
     is_sentinel,
     supply_to_signal_pairings,
 )
+from record_projections import utmi_erc_fields  # noqa: E402  (path set above on purpose)
 
 REPO_ROOT = run_flow.REPO_ROOT
 EXPERIMENT = "utmi-top"
@@ -352,11 +353,6 @@ def read_drc_invocation(work: Path) -> DrcInvocation:
     return DrcInvocation(contents, runner)
 
 
-def pinned_deck_hash(coverage: dict | None = None) -> str:
-    coverage = coverage if coverage is not None else run_flow.load_json(FLOW_DIR / "drc-deck-coverage.json")
-    return coverage["content_hash"]
-
-
 def static_gate_problems(requests: dict[str, dict]) -> list[str]:
     """Check the resolved requests the caller will preview or run."""
     problems: list[str] = []
@@ -431,12 +427,6 @@ def plan(requests: dict[str, dict]) -> list[dict]:
 # Execution
 # ---------------------------------------------------------------------------
 Runner = Callable[[list, Path, dict], dict]
-
-
-def _save(work: Path, name: str, data) -> str:
-    path = work / name
-    run_flow.write_json(path, data)
-    return name
 
 
 class StageReport(NamedTuple):
@@ -696,20 +686,15 @@ def erc_findings(corner: str, erc: dict) -> list[str]:
 
 
 def erc_meta(erc: dict) -> dict:
-    cov = erc.get("erc_coverage") or {}
-    checked = cov.get("checked") or []
     gates = erc.get("gates") or []
     violating = [g for g in gates if g.get("antenna_verdict") == "violate"]
+    supply = utmi_erc_fields(erc, strict_ids=True)
     return {
         "status": erc.get("status"),
-        "erc_status": erc.get("erc_status"),
-        "erc_finding_count": erc.get("erc_finding_count"),
+        "erc_status": supply.pop("erc_status"),
+        "erc_finding_count": supply.pop("erc_finding_count"),
         "erc_findings": erc.get("erc_findings") or [],
-        "supply_islands": {n.get("name"): n.get("matched_islands") for n in (erc.get("nets") or [])},
-        "ties_checked": [x for x in checked if x.startswith("erc.missing_tie")],
-        "ties_skipped": [x for x in (cov.get("skipped") or []) if "missing_tie" in json.dumps(x)],
-        "supply_short_checked": [x for x in checked if x.startswith("erc.supply_short")],
-        "connectivity_inapplicable": cov.get("inapplicable") or [],
+        **supply,
         "antenna": {
             "status": erc.get("status"),
             "verdicts": (erc.get("antenna_summary") or {}).get("gates"),
@@ -813,7 +798,7 @@ def run_corner(
         current = "place_and_route"
         request_name = REQUEST_NAMES[current]
         staged_netlist, input_digest = stage_netlist(work)
-        _save(work, request_name, run_flow.chain_par(requests[current], str(staged_netlist)))
+        run_flow.write_json(work / request_name, run_flow.chain_par(requests[current], str(staged_netlist)))
         par = runner(["place-and-route", request_name], work, env)
         record(current, par, request_name)
         paths = {
@@ -829,14 +814,14 @@ def run_corner(
         for step in sta_steps(requests):
             current = step["stage"]
             request_name = REQUEST_NAMES[current]
-            _save(work, request_name, run_flow.chain_sta(step["request"], str(timed)))
+            run_flow.write_json(work / request_name, run_flow.chain_sta(step["request"], str(timed)))
             record(current, runner(step["cmd"], work, env), request_name)
 
         current = "extract"
         out = extract_output(work).resolve()
         out.parent.mkdir(parents=True, exist_ok=True)
         request_name = REQUEST_NAMES[current]
-        _save(work, request_name, run_flow.chain_extract(requests[current], paths["gds"], str(out)))
+        run_flow.write_json(work / request_name, run_flow.chain_extract(requests[current], paths["gds"], str(out)))
         record(current, runner(["extract", request_name], work, env), request_name)
         if not out.is_file():
             # Fall back to the envelope's own path; a missing field raises here
@@ -850,8 +835,8 @@ def run_corner(
 
         current = "lvs"
         request_name = REQUEST_NAMES[current]
-        _save(work, request_name,
-              run_flow.chain_lvs(requests[current], paths["extracted"], paths["verilog"]))
+        run_flow.write_json(work / request_name,
+                            run_flow.chain_lvs(requests[current], paths["extracted"], paths["verilog"]))
         record(current, runner(["lvs", request_name], work, env), request_name)
 
         current = "drc"
@@ -861,13 +846,14 @@ def run_corner(
             raise run_flow.StageError("--drc-klt-from must name a DRC runner")
         argv = drc_argv(paths["gds"])
         request_name = REQUEST_NAMES[current]
-        _save(work, request_name, {"argv": ["klt", *argv], "klt_from": runner_label})
+        run_flow.write_json(work / request_name, {"argv": ["klt", *argv], "klt_from": runner_label})
         record(current, runner(argv, work, env, ["uvx", "--from", klt_from, "klt"]), request_name)
         deck_hash = (results[current].get("provenance") or {}).get("deck", {}).get("content_hash")
-        if deck_hash != pinned_deck_hash(coverage):
+        expected_hash = coverage["content_hash"]
+        if deck_hash != expected_hash:
             raise run_flow.StageError(
                 f"DRC ran deck {deck_hash} but flow/drc-deck-coverage.json pins "
-                f"{pinned_deck_hash(coverage)} -- the record could not be linted"
+                f"{expected_hash} -- the record could not be linted"
             )
         if timed_hash is not None and run_flow.sha256_file(timed) != timed_hash:
             raise run_flow.StageError(
@@ -1648,7 +1634,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  top      : {TOP}")
     print(f"  netlist  : {run_flow.rel_to_repo(NETLIST)}")
     print(f"  corners  : {', '.join(corners)}")
-    print(f"  drc klt  : {klt_from} (deck {pinned_deck_hash(coverage)[:22]}...)")
+    print(f"  drc klt  : {klt_from} (deck {coverage['content_hash'][:22]}...)")
     print(f"  erc klt  : {args.erc_klt_from} (needs >= 0.10.11: --omit-antenna-tables with --pdk)")
     print(f"  layout   : of record = the {LAYOUT_OF_RECORD_CORNER} build ({LAYOUT_OF_RECORD_DECISION});"
           " every corner's STA sessions read its DEF")
