@@ -180,12 +180,12 @@ def stored_coverage(fields: dict, rid: str, exp_dir: Path, data: dict) -> list[s
     corners = {c["id"]: c for c in spec.get("corners", []) if isinstance(c, dict) and isinstance(c.get("id"), str)}
     if not rcv_ids or not corners:
         return bad + [f"{rid}: live mc.json declares no receivers/corners; corner coverage cannot be checked"]
-    stems = [f"{r}-{c}" for r in rcv_ids for c in corners]
-    if len(stems) != len(set(stems)):
+    nominal = {f"{mm.campaign_stem(r, c, 'nominal')}.request.json": c for r in rcv_ids for c in corners}
+    if len(nominal) != len(rcv_ids) * len(corners):
         return bad + [f"{rid}: mc.json receivers x corners yields ambiguous campaign object names; "
                       f"coverage cannot be derived from the manifest"]
     basenames = {(e.get("name") or "").rsplit("/", 1)[-1] for e in data["entries"] if isinstance(e, dict)}
-    ran = {c for r in rcv_ids for c in corners if f"{r}-{c}-nominal.request.json" in basenames}
+    ran = {nominal[name] for name in nominal.keys() & basenames}
     if not ran:
         return bad + [f"{rid}: the cited manifest has no mismatch campaign object "
                       f"(<receiver>-<corner>-nominal.request.json); no corner coverage could be established"]
