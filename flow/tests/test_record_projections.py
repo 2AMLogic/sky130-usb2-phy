@@ -327,6 +327,16 @@ def test_parse_record_meta_raises_value_error(text):
         record_projections.parse_record_meta(text)
 
 
+@pytest.mark.parametrize("text, message", [
+    ("no header\n", "no `<!-- record-meta ... -->` block"),
+    ("<!-- record-meta\n{}\n", "unterminated `<!-- record-meta` block"),
+])
+def test_parse_record_meta_names_the_missing_marker(text, message):
+    with pytest.raises(record_projections.RecordMetaMarkerError) as raised:
+        record_projections.parse_record_meta(text)
+    assert str(raised.value) == message
+
+
 def test_utmi_erc_fields_keeps_record_order_and_the_serialized_tie_search():
     """#1236: `ties_skipped` searches the whole row, not the rule id."""
     by_reason = {"id": "erc.other", "reason": "needs missing_tie inputs"}

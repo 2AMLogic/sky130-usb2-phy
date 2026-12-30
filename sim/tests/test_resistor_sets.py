@@ -108,35 +108,30 @@ def test_request_must_equal_the_selected_matrix():
 
 # ---- section mapping against the (synthetic) library text
 
-def _lib(tmp_path, broken=None):
+def _lib(broken=None):
     lines = []
     for sec, (mos, res, cap) in mx.SECTION_MAP.items():
         inc = runner.expected_includes(sec)
         if sec == broken:
             inc = [i.replace("res_high", "res_typical") for i in inc]
         lines += [f".lib {sec}", ".param mc_mm_switch=0"] + [f'.include "{i}"' for i in inc] + [f".endl {sec}", ""]
-    p = tmp_path / "sky130.lib.spice"
-    p.write_text("\n".join(lines))
-    return p
+    return "\n".join(lines).encode()
 
 
-def _inc(tmp_path, broken=None):
-    return runner.lib_section_includes_bytes(_lib(tmp_path, broken=broken).read_bytes())
+def _inc(broken=None):
+    return runner.lib_section_includes_bytes(_lib(broken=broken))
 
 
-def test_section_mapping_is_checked_against_the_library(tmp_path):
-    ev, bad = runner.section_evidence(_inc(tmp_path), RES.process)
+def test_section_mapping_is_checked_against_the_library():
+    ev, bad = runner.section_evidence(_inc(), RES.process)
     assert bad == [] and ev["ss_hl"]["includes"][1] == "r+c/res_high__cap_low.spice"
-    ev, bad = runner.section_evidence(_inc(tmp_path, broken="hh"), RES.process)
+    ev, bad = runner.section_evidence(_inc(broken="hh"), RES.process)
     assert len(bad) == 1 and bad[0].startswith("hh:")
-    ev, bad = runner.section_evidence(_inc(tmp_path), ["tt", "zz"] if False else RES.process[:2])
-    assert bad == []
 
 
-def test_a_section_missing_from_the_library_is_a_mismatch(tmp_path):
-    lib = _lib(tmp_path)
-    lib.write_text(lib.read_text().replace(".lib lh\n", ".lib lh_renamed\n").replace(".endl lh\n", ".endl lh_renamed\n"))
-    _, bad = runner.section_evidence(runner.lib_section_includes_bytes(lib.read_bytes()), RES.process)
+def test_a_section_missing_from_the_library_is_a_mismatch():
+    lib = _lib().replace(b".lib lh\n", b".lib lh_renamed\n").replace(b".endl lh\n", b".endl lh_renamed\n")
+    _, bad = runner.section_evidence(runner.lib_section_includes_bytes(lib), RES.process)
     assert any(b.startswith("lh:") for b in bad)
 
 
@@ -241,7 +236,7 @@ def sandbox(tmp_path, monkeypatch):
     monkeypatch.setattr(runner, "WORK_DIR", tmp_path / "work")
 
     def env(m):
-        ev, bad = runner.section_evidence(_inc(tmp_path), m.process)
+        ev, bad = runner.section_evidence(_inc(), m.process)
         assert bad == []
         return {"open_pdks_commit": m.pdk["open_pdks_commit"], "lib_sha256": m.pdk["lib_sha256"], "sections": ev}
 
@@ -331,6 +326,32 @@ def test_variant_run_indexes_each_report_row_once(sandbox, monkeypatch, tmp_path
     assert (stage / f"{cid}.log").read_bytes() == last_log.read_bytes()
     assert not (stage / f"{missing_log_id}.log").exists()
     assert parsed == [(row,) for row in rows if isinstance(row, dict)]
+
+
+def test_unrecorded_run_still_retrieves_every_log(sandbox, monkeypatch, tmp_path, capsys):
+    report = fake_report(RES)
+    log = tmp_path / "corner.log"
+    log.write_bytes(b"ngspice log\n")
+    for row in report["corners"]:
+        row["artifacts"] = {"log": str(log)}
+    report["corners"][0]["artifacts"] = {}
+    monkeypatch.setattr(runner, "invoke_klt", lambda *args: (report, "", 0))
+    reads = track_calls(monkeypatch, runner.Path, "read_bytes")
+
+    assert runner.run(EXP.name, "batch", False, {}, variant="resistor-sets") == 1
+    assert reads.count((log,)) == 224
+    assert "raw ngspice log not retrievable (None)" in capsys.readouterr().out
+
+    real_read = runner.Path.read_bytes
+
+    def broken(path):
+        if path == log:
+            raise OSError("log read failed")
+        return real_read(path)
+
+    monkeypatch.setattr(runner.Path, "read_bytes", broken)
+    with pytest.raises(OSError, match="log read failed"):
+        runner.run(EXP.name, "batch", False, {}, variant="resistor-sets")
 
 
 def _reseal(sim, rid, edit):

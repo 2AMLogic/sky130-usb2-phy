@@ -19,6 +19,11 @@ from __future__ import annotations
 from .integrity import finite as _finite
 
 
+def voltage_names(prefix: str, codes: int) -> list[str]:
+    """V(DP) measurement names in code order for the declared prefix and code count."""
+    return [f"{prefix}{code:02d}_v" for code in range(codes)]
+
+
 def r_eff(v_dp, vpu, r_load):
     """Effective pull-up resistance in ohm, or None if it cannot be formed (no/zero current,
     non-finite input, V(DP) not strictly between 0 and VPU)."""
@@ -42,27 +47,22 @@ def analyse(v_dp: list, vpu: float, cfg: dict) -> tuple[dict, list[str]]:
     n = int(cfg["codes"])
     lo, hi, target = float(cfg["lo_ohm"]), float(cfg["hi_ohm"]), float(cfg["target_ohm"])
     problems: list[str] = []
-    rs: list = [None] * n
+    rs: dict[int, float] = {}  # valid codes only, inserted in ascending code order
     for k in range(n):
         v = v_dp[k] if k < len(v_dp) else None
-        rs[k] = r_eff(v, vpu, float(cfg["load_ohm"]))
-        if rs[k] is None:
+        r = r_eff(v, vpu, float(cfg["load_ohm"]))
+        if r is None:
             problems.append(f"code {k}: no finite positive R_eff (V(DP)={v!r}, VPU={vpu:g})")
-    derived: dict = {}
-    for k, r in enumerate(rs):
-        if r is not None:
-            derived[f"r_c{k:02d}_ohm"] = r
-    good = [k for k in range(n) if rs[k] is not None]
-    if good:
-        best = good[0]
-        for k in good[1:]:
-            if abs(rs[k] - target) < abs(rs[best] - target):  # strict: ties keep the lowest code
-                best = k
+        else:
+            rs[k] = r
+    derived: dict = {f"r_c{k:02d}_ohm": r for k, r in rs.items()}
+    if rs:
+        best = min(rs, key=lambda k: abs(rs[k] - target))  # min keeps the first: ties go to the lowest code
         derived["best_code"] = float(best)
         derived["best_r_ohm"] = rs[best]
         derived["best_err_ohm"] = abs(rs[best] - target)
-        derived["n_in_window"] = float(sum(1 for k in good if lo <= rs[k] <= hi))
-    if len(good) == n:
+        derived["n_in_window"] = float(sum(1 for r in rs.values() if lo <= r <= hi))
+    if len(rs) == n:
         steps = [rs[k - 1] - rs[k] for k in range(1, n)]  # code k-1 -> k, positive = resistance falls
         for k, s in enumerate(steps, start=1):
             derived[f"step_c{k:02d}_ohm"] = s

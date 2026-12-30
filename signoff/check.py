@@ -75,7 +75,6 @@ Pure stdlib; no PDK, no simulator, no Icarus. Only `klt` on PATH -- and
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import re
 import shutil
@@ -94,13 +93,19 @@ EVIDENCE_DIR = SIGNOFF_DIR / "evidence"
 
 sys.path.insert(0, str(REPO_ROOT / "flow"))
 from record_projections import (  # noqa: E402  (path set above on purpose)
+    ANALOG_REPORT_FILENAMES,
     LAYOUT_OF_RECORD_CORNER,
+    POSTLAYOUT_REPORT_FILENAMES,
     SKY130_ERC_DECK,
     compare_cited_suite,
     fv_netlist_source,
     is_pinned_erc_deck,
     parse_record_meta,
 )
+
+sys.path.append(str(REPO_ROOT / "sim"))
+from harness.integrity import prefixed_sha256_bytes as sha256_bytes  # noqa: E402
+from harness.integrity import prefixed_sha256_file as sha256_file  # noqa: E402
 
 # The single artifact the item-8 generic envelope wraps today. Keep in one
 # place: --regen re-derives both pins (the envelope's and the manifest's)
@@ -219,18 +224,6 @@ RAN_CLEAN = (0, 3)
 
 def fail(msg: str) -> None:
     print(f"FAIL {msg}", file=sys.stderr)
-
-
-def sha256_bytes(data: bytes) -> str:
-    return "sha256:" + hashlib.sha256(data).hexdigest()
-
-
-def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(chunk)
-    return "sha256:" + digest.hexdigest()
 
 
 def pinned_grader() -> tuple[str, str]:
@@ -741,10 +734,13 @@ NATIVE_LEAVES = (
     "se_receiver_dm",
     "se_receiver_dp",
 )
-LVS_ENGINES = {"lvs-report.json": "klayout-runset", "lvs-curated-report.json": "klayout"}
+LVS_ENGINES = {
+    ANALOG_REPORT_FILENAMES["lvs"]: "klayout-runset",
+    ANALOG_REPORT_FILENAMES["lvs_curated"]: "klayout",
+}
 NATIVE_ROLES = {
-    "drc-report.json": "drc",
-    "erc-supply-report.json": "erc",
+    ANALOG_REPORT_FILENAMES["drc_curated"]: "drc",
+    ANALOG_REPORT_FILENAMES["erc"]: "erc",
     **dict.fromkeys(LVS_ENGINES, "lvs"),
 }
 NATIVE_CITATIONS = {
@@ -792,7 +788,7 @@ def _native_inputs(envelope: dict, name: str) -> list[tuple[str, str | None, str
             ),
         ]
     layout = envelope.get("file") or {}
-    if name == "erc-supply-report.json":
+    if name == ANALOG_REPORT_FILENAMES["erc"]:
         spec_hash = ((envelope.get("provenance") or {}).get("spec") or {}).get(
             "content_hash"
         )
@@ -852,7 +848,7 @@ def _verify_native_report(
     if name in LVS_ENGINES and envelope.get("engine") != LVS_ENGINES[name]:
         fail(f"{rel}: expected LVS engine {LVS_ENGINES[name]}")
         clean = False
-    if name == "erc-supply-report.json":
+    if name == ANALOG_REPORT_FILENAMES["erc"]:
         deck = (envelope.get("provenance") or {}).get("deck")
         if not isinstance(deck, dict) or not is_pinned_erc_deck(deck):
             fail(
@@ -1442,10 +1438,10 @@ ITEM7_RECORDS = ITEM2_RECORDS
 # is the layout-of-record corner's.
 ITEM7_NOMINAL_CORNER = "tt_025C_1v80"
 ITEM7_RECORD_KIND = "postlayout-verification"
-ITEM7_ENVELOPE = "functional-verification-report.json"
-ITEM7_FULL_SUITE_ENVELOPE = "functional-verification-full-suite-report.json"
-ITEM7_STA_ENVELOPE = "sta-sdf-report.json"
-ITEM7_EXTRACT_ENVELOPE = "extract-parasitics-report.json"
+ITEM7_ENVELOPE = POSTLAYOUT_REPORT_FILENAMES["functional_verification"]
+ITEM7_FULL_SUITE_ENVELOPE = POSTLAYOUT_REPORT_FILENAMES["functional_verification_full_suite"]
+ITEM7_STA_ENVELOPE = POSTLAYOUT_REPORT_FILENAMES["sta_sdf"]
+ITEM7_EXTRACT_ENVELOPE = POSTLAYOUT_REPORT_FILENAMES["parasitics_extract"]
 ITEM7_DEF = "layout/usb_utmi_top.def"
 ITEM7_SDF = "layout/usb_utmi_top.sdf"
 ITEM7_SPEF = "layout/usb_utmi_top.spef"
@@ -2331,26 +2327,22 @@ def item5_corner_pin(root: Path, cite: dict) -> tuple[str | None, str]:
     return pin, ""
 
 
-def _check_analog_rows(
+def _check_analog_inputs(
     manifest: dict,
     key: str,
     rows_file: str,
+    report_kind: str,
     root: Path,
     digests: dict[Path, str] | None = None,
-) -> tuple[dict, list, bool] | None:
-    """The analog row set declared under ``spec_rows.<key>`` is bound to its
-    rows file -- the one implementation both analog items share.
+) -> tuple[dict, list[str], list[dict], bool] | None:
+    """Check the spec hash and declared row IDs, then prepare the citation list.
 
-    The rows file records the spec markdown's hash, which is re-hashed here
-    (:func:`_check_spec_hash`), and the manifest's declared ids must equal the
-    file's. That comparison is of sorted lists, not sets: a duplicated id on
-    either side is a mismatch, where a set comparison would let it through.
-
-    Returns ``(spec, ids, ok)``: the parsed rows file, its row ids and whether
-    the row set is bound. A caller gets the ids even after a mismatch so it
-    can still judge its citations against them. ``None`` means the rows file
-    is unreadable and there is nothing to judge against. ``digests`` is a gate
-    run's shared memo of observed digests; a standalone call observes its own.
+    Return ``(spec, ids, citations, ok)``, or ``None`` if the rows file is
+    unreadable or the evidence entry is missing, empty or not a list.
+    Compare the sorted row ID lists so duplicate counts matter. A hash or
+    row mismatch sets ``ok`` to false and still lets the caller check every
+    citation against the file's IDs. Each non-dict citation becomes an empty
+    dict so the caller reports its missing rows and report file in order.
     """
     try:
         spec = json.loads((root / rows_file).read_text())
@@ -2367,7 +2359,12 @@ def _check_analog_rows(
             f"extra {sorted(set(declared) - set(ids))}"
         )
         ok = False
-    return spec, ids, ok
+    entries = manifest["evidence"].get(key)
+    if not isinstance(entries, list) or not entries:
+        fail(f"signoff/block-manifest.json: {key} must cite the committed klt {report_kind} reports")
+        return None
+    citations = [entry if isinstance(entry, dict) else {} for entry in entries]
+    return spec, ids, citations, ok
 
 
 def _check_analog_citation_rows(
@@ -2428,19 +2425,14 @@ def check_item6_analog(
     and the next invocation each start afresh and read the current file.
     """
     root = root or REPO_ROOT
-    rows = _check_analog_rows(
-        manifest, ITEM6_ANALOG_KEY, ITEM6_ANALOG_SPEC, root, digests
+    inputs = _check_analog_inputs(
+        manifest, ITEM6_ANALOG_KEY, ITEM6_ANALOG_SPEC, "yield", root, digests
     )
-    if rows is None:
+    if inputs is None:
         return False
-    spec, spec_ids, ok = rows
-    citations = (manifest["evidence"].get(ITEM6_ANALOG_KEY)) or []
-    if not isinstance(citations, list) or not citations:
-        fail(f"signoff/block-manifest.json: {ITEM6_ANALOG_KEY} must cite the committed klt yield reports")
-        return False
+    spec, spec_ids, citations, ok = inputs
     manifests: dict[Path, dict[str, str | None]] = {}
     for cite in citations:
-        cite = cite if isinstance(cite, dict) else {}
         rel = cite.get("file")
         manifest_rel = cite.get("artifact_manifest")
         if not _check_analog_citation_rows(cite, spec_ids, rel):
@@ -2493,18 +2485,13 @@ def check_item5_analog(
     call observes its own.
     """
     root = root or REPO_ROOT
-    rows = _check_analog_rows(
-        manifest, ITEM5_ANALOG_KEY, ITEM5_ANALOG_SPEC, root, digests
+    inputs = _check_analog_inputs(
+        manifest, ITEM5_ANALOG_KEY, ITEM5_ANALOG_SPEC, "sim corner", root, digests
     )
-    if rows is None:
+    if inputs is None:
         return False
-    spec, spec_ids, ok = rows
-    citations = (manifest["evidence"].get(ITEM5_ANALOG_KEY)) or []
-    if not isinstance(citations, list) or not citations:
-        fail(f"signoff/block-manifest.json: {ITEM5_ANALOG_KEY} must cite the committed klt sim corner reports")
-        return False
+    spec, spec_ids, citations, ok = inputs
     for cite in citations:
-        cite = cite if isinstance(cite, dict) else {}
         rel = cite.get("file", "")
         if not _check_analog_citation_rows(cite, spec_ids, rel):
             ok = False

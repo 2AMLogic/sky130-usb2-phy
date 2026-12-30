@@ -24,11 +24,14 @@ checks the committed files against this renderer and against each other.
 
 import json
 import sys
+import textwrap
 from pathlib import Path
 
 if __spec__ and __spec__.parent:
+    from .harness.trim import voltage_names
     from .tb_targets import check_or_write
 else:
+    from harness.trim import voltage_names
     from tb_targets import check_or_write
 
 SIM = Path(__file__).resolve().parent
@@ -154,8 +157,11 @@ def tb_spec(ohm):
         "Compatibility: this record is a supplement to, not a replacement for, the 45-point record "
         "at the same load (res_typical only).",
     ]
-    measure = {f"vdp_c{k:02d}_v": {"spice": f".meas dc vdp_c{k:02d}_v FIND v(dp{k:02d}) AT=0"}
-               for k in range(CODES)}
+    trim = {"codes": CODES, "measure_prefix": "vdp_c", "load_ohm": ohm,
+            "target_ohm": TARGET_OHM, "lo_ohm": LO_OHM, "hi_ohm": HI_OHM}
+    names = voltage_names(trim["measure_prefix"], trim["codes"])
+    measure = {name: {"spice": f".meas dc {name} FIND v(dp{code:02d}) AT=0"}
+               for code, name in enumerate(names)}
     measure.update({
         "r_c00_ohm": {"expr": r_expr(ohm, 0)},
         f"r_c{CODES - 1:02d}_ohm": {"expr": r_expr(ohm, CODES - 1)},
@@ -184,8 +190,7 @@ def tb_spec(ohm):
         "analysis": {"kind": "dc", "args": "vdum 0 1 1"},
         "timeout_s": 900,
         "measure": measure,
-        "trim": {"codes": CODES, "measure_prefix": "vdp_c", "load_ohm": ohm,
-                 "target_ohm": TARGET_OHM, "lo_ohm": LO_OHM, "hi_ohm": HI_OHM},
+        "trim": trim,
         "checks": {
             "voff_d1_v": {"max": RELEASE_MAX_V},
             "voff_d0_v": {"max": RELEASE_MAX_V},
@@ -244,7 +249,10 @@ def tb_spec(ohm):
 
 
 def deck(ohm):
-    grade, words = LOADS[ohm]
+    _, words = LOADS[ohm]
+    grade_lines = textwrap.wrap(
+        " ".join(words.split()), width=92, break_long_words=False, break_on_hyphens=False
+    )
     lines = [
         DERIVED_BY,
         f"* {bench(ohm)} -- sky130 trimmed D+ pull-up with {kohm(ohm)} from D+ to ground",
@@ -255,7 +263,7 @@ def deck(ohm):
         "*",
         f"* Host load: {ohm} ohm from D+ to ground on every instance, in place of the nominal 15 kohm of",
         "* sim/dplus-pullup-tolerance. Load grade:",
-        *(f"*   {ln}" for ln in _wrap(words, 92)),
+        *(f"*   {line}" for line in grade_lines),
         f"* tb.json computes R_eff from this same {ohm} ohm (trim.load_ohm and the two expr measurements).",
         "*",
         "* Enabled (PU_EN = VPU): one instance per trim code (TRIM3..TRIM0 = bits of the code); V(DP) is",
@@ -285,17 +293,6 @@ def deck(ohm):
         "rdum dum 0 1k",
     ]
     return "\n".join(lines) + "\n"
-
-
-def _wrap(text, width):
-    out, line = [], ""
-    for word in text.split():
-        if line and len(line) + 1 + len(word) > width:
-            out.append(line)
-            line = word
-        else:
-            line = f"{line} {word}".strip()
-    return out + [line]
 
 
 def targets():

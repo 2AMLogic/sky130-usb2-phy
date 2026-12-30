@@ -90,14 +90,13 @@ def select_corners(spec: dict, corner_ids: list[str] | None) -> list[dict]:
 
 
 def build_body(exp_dir: Path, rcv: dict, control: bool,
-               nominals: dict[tuple[str, ...], str] | None = None) -> bytes:
+               nominals: dict[tuple[str, ...], str]) -> bytes:
     """The testbench deck plus the included design netlists; the control applies its replacements.
 
     `nominals` holds the nominal text of each (testbench, *includes) already assembled. A run passes
     one dict throughout, so a control and its nominal deck come from the same read of their sources
     and differ by the declared replacements alone, whatever the live files say by then.
     """
-    nominals = {} if nominals is None else nominals
     source = (rcv["netlist"], *rcv.get("include", []))
     if source not in nominals:
         tb_dir = exp_dir / "testbench"
@@ -176,6 +175,11 @@ def resolve_limits(spec: dict, rcv: dict, corner: dict) -> dict:
             "min_samples": 2, "measurements": out}
 
 
+# the `klt yield` per-measurement counts of samples left out of the yield, in digest/finding order;
+# `grade` and the evidence lint's sample accounting both read this list
+EXCLUDED_COUNTS = ("errored", "failed_unmeasurable", "censored", "inconclusive")
+
+
 def grade(rcv: dict, yld: dict) -> tuple[dict, list[str]]:
     """Per-measurement digest of a `klt yield` report and the problems that stop it being a PASS.
 
@@ -198,9 +202,9 @@ def grade(rcv: dict, yld: dict) -> tuple[dict, list[str]]:
         nc = m.get("negative_control") or {}
         dist = m.get("distribution") or {}
         digest[name] = {
-            "status": m.get("status"), "n": m.get("n"), "errored": m.get("errored"),
-            "failed_unmeasurable": m.get("failed_unmeasurable"), "censored": m.get("censored"),
-            "inconclusive": m.get("inconclusive"), "limits": m.get("limits"),
+            "status": m.get("status"), "n": m.get("n"),
+            **{k: m.get(k) for k in EXCLUDED_COUNTS},
+            "limits": m.get("limits"),
             "empirical_yield": emp.get("estimate"), "yield_ci_low": ci.get("low"),
             "yield_ci_high": ci.get("high"), "stddev": dist.get("stddev"), "mean": dist.get("mean"),
             "min": dist.get("min"), "max": dist.get("max"),
@@ -212,7 +216,7 @@ def grade(rcv: dict, yld: dict) -> tuple[dict, list[str]]:
             problems.append(f"{name}: yield status {m.get('status')!r}, empirical yield "
                             f"{emp.get('estimate')} (95 % interval {ci.get('low')}..{ci.get('high')}), "
                             f"target {((m.get('limits') or {}).get('target_yield'))}")
-        for k in ("errored", "failed_unmeasurable", "censored", "inconclusive"):
+        for k in EXCLUDED_COUNTS:
             if m.get(k):
                 problems.append(f"{name}: {k} = {m.get(k)} sample(s); the yield is conditional on the rest")
         if (m.get("sample_size") or {}).get("verdict") in (None, "insufficient"):
@@ -281,10 +285,13 @@ def _complete(raw: bytes) -> bool:
         return False
 
 
-def _work_json_bytes(document: dict) -> bytes:
-    """Format a work file with the native newlines and encoding of Path.write_text."""
-    text = json.dumps(document, indent=2) + "\n"
+def _work_text_bytes(text: str) -> bytes:
+    """Encode work-file text with the native newlines and encoding of Path.write_text."""
     return text.replace("\n", os.linesep).encode(locale.getpreferredencoding(False))
+
+
+def _work_json_bytes(document: dict) -> bytes:
+    return _work_text_bytes(json.dumps(document, indent=2) + "\n")
 
 
 def _check_inputs(directory: Path, inputs: dict[str, bytes]) -> None:
@@ -426,6 +433,8 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
             raw = path.read_bytes()
             c["report"] = f"{c['stem']}.report.json"
             (work / c["report"]).write_bytes(raw)
+            if record:
+                c["report_bytes"] = raw  # published as graded, never re-read from the work file
             doc = json.loads(read_text_bytes(raw))
             if not _every_sample_simulated(doc):
                 problems.append(f"{c['stem']}: not every sample simulated (a lost, interrupted or errored "
@@ -453,16 +462,18 @@ def _grade_and_record(spec, spec_bytes: bytes, exp_dir, work, rid, now, klt, env
             if not nom or not ctl or not nom["report"] or not ctl["report"]:
                 continue
             stem = f"{rcv['id']}-{corner['id']}"
-            (work / f"{stem}.limits.json").write_text(
-                json.dumps(resolve_limits(spec, rcv, corner), indent=2) + "\n")
+            limits_name = f"{stem}.limits.json"
+            limits_bytes = _work_json_bytes(resolve_limits(spec, rcv, corner))
+            (work / limits_name).write_bytes(limits_bytes)
             ys = _run([klt, "yield-samples", nom["report"], "--negative-control", ctl["report"], "--description",
                        rcv["control"]["description"], "--format", "json"], work)
             if ys.returncode != 0:
                 problems.append(f"{stem}: klt yield-samples exit {ys.returncode}: {(ys.stderr or ys.stdout)[-400:]}")
                 continue
-            (work / f"{stem}.samples.json").write_text(ys.stdout)
-            yr = _run([klt, "yield", f"{stem}.samples.json", "--limits", f"{stem}.limits.json",
-                       "--format", "json"], work)
+            samples_name = f"{stem}.samples.json"
+            samples_bytes = _work_text_bytes(ys.stdout)
+            (work / samples_name).write_bytes(samples_bytes)
+            yr = _run([klt, "yield", samples_name, "--limits", limits_name, "--format", "json"], work)
             try:
                 yld = json.loads(yr.stdout)
             except ValueError:
@@ -473,11 +484,13 @@ def _grade_and_record(spec, spec_bytes: bytes, exp_dir, work, rid, now, klt, env
             yield_bytes = _work_json_bytes(yld)
             (work / yield_name).write_bytes(yield_bytes)
             if record:
+                files[limits_name] = limits_bytes
+                files[samples_name] = samples_bytes
                 files[yield_name] = yield_bytes
             digest, probs = grade(rcv, yld)
             problems += [f"{stem}: {p}" for p in probs]
             yields.append({"receiver": rcv["id"], "corner": corner["id"], "yield_status": yld.get("status"),
-                           "samples": f"{stem}.samples.json", "limits": f"{stem}.limits.json",
+                           "samples": samples_name, "limits": limits_name,
                            "yield": yield_name, "measurements": digest})
             print(f"  {stem:<16} yield status {yld.get('status')}; problems {len(probs)}")
     # the covered corners, not every declared one: a corner-scoped run is complete when every
@@ -511,13 +524,10 @@ def _grade_and_record(spec, spec_bytes: bytes, exp_dir, work, rid, now, klt, env
         _check_inputs(work, c["inputs"])
         files.update(c["inputs"])
         if c["report"]:
-            files[c["report"]] = (work / c["report"]).read_bytes()
+            files[c["report"]] = c["report_bytes"]
         camp_rows.append({"receiver": c["receiver"], "corner": c["corner"], "kind": c["kind"],
                           "stem": c["stem"], "job_ids": c["job_ids"], "report": bool(c["report"]),
                           "exec_pdk": c.get("exec_pdk")})
-    for y in yields:
-        for k in ("samples", "limits"):
-            files[y[k]] = (work / y[k]).read_bytes()
     manifest = {
         "schema": EVIDENCE_SCHEMA, "record_id": rid, "experiment": exp_dir.name, "status": status,
         "problems": problems, "backend": "batch", "harness_version": HARNESS_VERSION,
@@ -571,7 +581,7 @@ def render_record(spec: dict, rid: str, m: dict, manifest_sha: str, supersedes: 
                                             if m["status"] == "PASS" else f"{len(m['problems'])} problem(s), listed under Failures; the failure is evidence, not a waived result") + scoped,
         (f"- **Links**: {rel}/testbench/, {rel}/campaigns/{rid}/ (evidence.json sha256 `{manifest_sha}`)")
         if stored is None else
-        (f"- **Links**: {rel}/testbench/, {es.manifest_rel(m['experiment'], rid)} (manifest sha256 `{stored[0]}`)"),
+        f"- **Links**: {rel}/testbench/, {es.manifest_citation(m['experiment'], rid, stored[0])}",
         f"- **Timestamp / author**: {m['started_utc']} / {m['author']}",
         f"- **Supersedes**: {supersedes or '(none)'}",
         "", "## Provenance", "",

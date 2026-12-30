@@ -634,35 +634,35 @@ def test_mint_record_writes_a_record_the_lint_accepts(mint_tree, pdk_env, monkey
         hashed.append(Path(path))
         return sha256_file(path)
 
-    monkeypatch.setattr(run_flow, "sha256_file", counting_sha256_file)
     original = pv.CORNERS_PATH.read_bytes()
     matrix = json.loads(original)
-    opened: list[Path] = []
-    path_open, write_json = Path.open, run_flow.write_json
+    reads: list[Path] = []
+    path_open = Path.open
 
-    def counting_open(self, *args, **kwargs):
-        opened.append(self)
-        return path_open(self, *args, **kwargs)
+    def observe_open(path, mode="r", *args, **kwargs):
+        if "r" in mode or "+" in mode:
+            reads.append(path)
+        if "w" in mode and path.is_relative_to(pv.ARTIFACTS_DIR):
+            with path_open(pv.CORNERS_PATH, "w", encoding="utf-8") as handle:
+                json.dump({**matrix, "committed": ["edited"], "source": "edited"}, handle)
+        return path_open(path, mode, *args, **kwargs)
 
-    def edit_matrix_then_write(path, data):
-        with path_open(pv.CORNERS_PATH, "w", encoding="utf-8") as handle:
-            json.dump({**matrix, "committed": ["edited"], "source": "edited"}, handle)
-        write_json(path, data)
-
-    monkeypatch.setattr(Path, "open", counting_open)
-    monkeypatch.setattr(run_flow, "write_json", edit_matrix_then_write)
-    record = pv.mint_record(summary, envelopes, staged_digests)
-    assert opened.count(pv.CORNERS_PATH) == 1
-    published = run_flow.read_record_meta(record)
-    assert published["corner_matrix"] == {
+    with monkeypatch.context() as patch:
+        patch.setattr(run_flow, "sha256_file", counting_sha256_file)
+        patch.setattr(Path, "open", observe_open)
+        record = pv.mint_record(summary, envelopes, staged_digests)
+    assert reads.count(pv.CORNERS_PATH) == 1
+    assert [path for path in reads if path.is_relative_to(pv.ARTIFACTS_DIR)] == []
+    meta = run_flow.read_record_meta(record)
+    assert meta["corner_matrix"] == {
         "committed": matrix["committed"],
         "run": [pv.CORNER],
         "subset_justification": pv.SUBSET_JUSTIFICATION,
         "source": matrix["source"],
     }
-    pins = {i["path"]: i["content_hash"] for i in published["provenance"]["inputs"]}
+    pins = {i["path"]: i["content_hash"] for i in meta["provenance"]["inputs"]}
     assert pins["flow/corners.json"] == pv.sha256_bytes(original)
-    assert [i["path"] for i in published["provenance"]["inputs"]] == [
+    assert [i["path"] for i in meta["provenance"]["inputs"]] == [
         pv.layout_key(p) if p in pv.STAGED_INPUTS.values() else run_flow.rel_to_repo(p)
         for p in pv.input_paths()
     ]
@@ -680,8 +680,6 @@ def test_mint_record_writes_a_record_the_lint_accepts(mint_tree, pdk_env, monkey
     assert record.name == f"{summary['record_id']}.md"
     assert (layout / "usb_utmi_top.sdf").is_file()
     assert (layout / "usb_utmi_top.spef").is_file()
-    assert all(a["path"].startswith("flow/utmi-top/artifacts/") or a["path"].startswith("layout/") for a in run_flow.read_record_meta(record)["provenance"]["artifacts"])
-    meta = run_flow.read_record_meta(record)
     assert meta["record_kind"] == pv.RECORD_KIND_POSTLAYOUT
     assert meta["claims"]["post_layout_functional"] is True
     assert meta["stages"]["functional_verification"]["sdf"]["dropped"] == {"timingcheck": 1}
@@ -692,12 +690,23 @@ def test_mint_record_writes_a_record_the_lint_accepts(mint_tree, pdk_env, monkey
     assert meta["stages"]["functional_verification"]["design_under_test"]["sha256"] == (
         sha256_file(pv.STAGED_INPUTS["asbuilt"]).removeprefix("sha256:")
     )
-    artifacts = {a["path"]: a["content_hash"] for a in meta["provenance"]["artifacts"]}
-    for key, name in pv.COMMITTED_OUTPUTS.items():
-        assert artifacts[f"layout/{name}"] == sha256_file(Path(summary["paths"][key]))
-    assert sorted(a["path"].rsplit("/", 1)[1] for a in meta["provenance"]["artifacts"]) == sorted(
-        [*pv.REPORT_NAMES.values(), *pv.REQUEST_NAMES.values(), "usb_utmi_top.sdf", "usb_utmi_top.spef"]
-    )
+    documents = {name: envelopes[stage] for stage, name in pv.REPORT_NAMES.items()}
+    documents.update({name: summary["requests"][stage] for stage, name in pv.REQUEST_NAMES.items()})
+    expected_artifacts = []
+    for name, document in sorted(documents.items()):
+        path = pv.ARTIFACTS_DIR / record.stem / name
+        emitted = path.read_bytes()
+        assert emitted == run_flow.json_bytes(document)
+        expected_artifacts.append({
+            "path": str(path.relative_to(mint_tree)),
+            "content_hash": pv.sha256_bytes(emitted),
+        })
+    for key in ("spef", "sdf"):
+        expected_artifacts.append({
+            "path": f"layout/usb_utmi_top.{key}",
+            "content_hash": sha256_file(Path(summary["paths"][key])),
+        })
+    assert meta["provenance"]["artifacts"] == expected_artifacts
     findings = check_records.Findings()
     check_records.check_postlayout(
         meta,

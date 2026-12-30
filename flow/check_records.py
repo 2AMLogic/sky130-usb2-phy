@@ -75,20 +75,23 @@ FLOW_DIR = REPO_ROOT / "flow"
 
 sys.path.insert(0, str(FLOW_DIR))
 from record_projections import (  # noqa: E402  (path set above on purpose)
+    ANALOG_REPORT_FILENAMES,
     LAYOUT_OF_RECORD_CORNER,
     LAYOUT_OF_RECORD_DECISION,
-    RECORD_META_CLOSE,
-    RECORD_META_OPEN,
+    POSTLAYOUT_REPORT_FILENAMES,
+    POSTLAYOUT_REQUEST_FILENAMES,
     SKY130_ERC_DECK,
     STA_SLACK_FIELDS,
     STA_TIMING_FIELDS,
     WHITEBOX_TESTS,
+    RecordMetaMarkerError,
     analog_erc_fields,
     clock_domain_coverage,
     compare_cited_suite,
     fv_counts,
     fv_netlist_source,
     is_pinned_erc_deck,
+    parse_record_meta,
     sdf_dropped_counts,
     supply_net_correspondence,
     utmi_erc_fields,
@@ -103,7 +106,12 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
 sys.path.append(str(REPO_ROOT / "sim"))
 
 from harness import append_only as ao  # noqa: E402
-from harness import integrity  # noqa: E402
+
+# `sha256:<hex>`, under the names the drivers import: `sha256_file` streams a
+# file, `sha256_bytes` cites bytes a driver already read, as it used them. The
+# lint itself digests through `FileReads`, so a file is read once per invocation.
+from harness.integrity import prefixed_sha256_bytes as sha256_bytes  # noqa: E402
+from harness.integrity import prefixed_sha256_file as sha256_file  # noqa: E402
 
 RECORD_SCHEMA = "usb2phy.flow.record/1"
 
@@ -388,18 +396,6 @@ PHYSICAL_REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = tuple(
 # annotation, its test selection and its per-domain coverage are re-derived
 # from the envelopes, never trusted from the record.
 # --------------------------------------------------------------------------
-POSTLAYOUT_ENVELOPES = (
-    "extract-parasitics-report.json",
-    "sta-sdf-report.json",
-    "functional-verification-full-suite-report.json",
-    "functional-verification-report.json",
-)
-POSTLAYOUT_REQUESTS = (
-    "invocation-extract-parasitics.json",
-    "request-sta-sdf.json",
-    "request-postlayout-fv-full-suite.json",
-    "request-postlayout-fv.json",
-)
 POSTLAYOUT_LAYOUT_OUTPUTS = (
     "layout/usb_utmi_top.spef",
     "layout/usb_utmi_top.sdf",
@@ -670,31 +666,14 @@ class Findings:
     def __bool__(self) -> bool:
         return bool(self.items)
 
-    def report(self, stream=sys.stdout) -> None:
-        if not self.items:
+    @staticmethod
+    def report(entries: list[tuple[str, str]]) -> None:
+        """Print `items` or `warnings` as aligned `[check]  message` lines."""
+        if not entries:
             return
-        width = max(len(check) for check, _ in self.items)
-        for check, message in self.items:
-            print(f"  [{check.ljust(width)}]  {message}", file=stream)
-
-    def report_warnings(self, stream=sys.stdout) -> None:
-        if not self.warnings:
-            return
-        width = max(len(check) for check, _ in self.warnings)
-        for check, message in self.warnings:
-            print(f"  [{check.ljust(width)}]  {message}", file=stream)
-
-
-def sha256_file(path: Path) -> str:
-    """`sha256:<hex>` of a file, streamed: the drivers' hasher. The lint itself
-    digests through `FileReads`, so a file is read once per invocation."""
-    return "sha256:" + integrity.sha256_file(path)
-
-
-def sha256_bytes(data: bytes) -> str:
-    """`sha256:<hex>` of bytes already in hand -- a template a driver read once
-    and cites as it used it, in `sha256_file`'s form."""
-    return "sha256:" + integrity.sha256_bytes(data)
+        width = max(len(check) for check, _ in entries)
+        for check, message in entries:
+            print(f"  [{check.ljust(width)}]  {message}")
 
 
 def check_provenance_paths(meta: dict, path: Path, findings: Findings) -> None:
@@ -963,17 +942,11 @@ def extract_record_meta(text: str, path: Path, findings: Findings):
     metadata: `[]`, `null` or a scalar parses, and would otherwise reach the
     record checks and crash the lint before its report prints.
     """
-    start = text.find(RECORD_META_OPEN)
-    if start == -1:
-        findings.add("record-meta", f"{path.name}: no `<!-- record-meta ... -->` block")
-        return None
-    end = text.find(RECORD_META_CLOSE, start)
-    if end == -1:
-        findings.add("record-meta", f"{path.name}: unterminated `<!-- record-meta` block")
-        return None
-    blob = text[start + len(RECORD_META_OPEN) : end]
     try:
-        meta = json.loads(blob)
+        meta = parse_record_meta(text)
+    except RecordMetaMarkerError as exc:
+        findings.add("record-meta", f"{path.name}: {exc}")
+        return None
     except ValueError as exc:
         findings.add("record-meta", f"{path.name}: record-meta is not valid JSON: {exc}")
         return None
@@ -2200,15 +2173,12 @@ def find_chain_anomalies(
 # --------------------------------------------------------------------------
 ANALOG_SUBSTRATE_ISOLATION_CUTOFF = "20261124-015258-bc17801-se_receiver_dp"
 ANALOG_ISOLATION_LAYER_IDS = {"dnwell": "64/18", "nwell": "64/20"}
-ANALOG_REPORT_NAMES = (
-    "drc-report.json",
-    "drc-native-report.json",
-    "lvs-report.json",
-    "erc-supply-report.json",
+ANALOG_REPORT_NAMES = tuple(
+    ANALOG_REPORT_FILENAMES[stage] for stage in ("drc_curated", "drc_native", "lvs", "erc")
 )
 # The reports the post-cutoff comparisons read, each parsed from the bytes
 # its provenance digest came from (issue #699).
-ANALOG_REPORTS = ("erc-supply-report.json", "lvs-curated-report.json")
+ANALOG_REPORTS = (ANALOG_REPORT_FILENAMES["erc"], ANALOG_REPORT_FILENAMES["lvs_curated"])
 VALID_ANALOG_POWER_STATUSES = {"match", "mismatch", "unchecked"}
 
 
@@ -2221,7 +2191,7 @@ def _check_analog_erc_substrate_isolation(
     path: Path,
     hashed: dict[str, str],
     findings: Findings,
-    cited_paths: dict[str, str],
+    cited_rows: dict[str, dict],
     reads: FileReads,
 ) -> None:
     name = path.name
@@ -2304,9 +2274,10 @@ def _check_analog_erc_substrate_isolation(
                     f"a nonnegative number (got {area!r})",
                 )
 
-    report = load_report(cited_paths, "erc-supply-report.json", reads)
+    report_name = ANALOG_REPORT_FILENAMES["erc"]
+    report = load_report(cited_rows, report_name, reads)
     if report is None:
-        findings.add(tag, f"{name}: erc-supply-report.json is not a readable cited artifact")
+        findings.add(tag, f"{name}: {report_name} is not a readable cited artifact")
         return
     expected = analog_erc_fields(report)
     rep_short_checked = expected["supply_short_checked"]
@@ -2314,20 +2285,20 @@ def _check_analog_erc_substrate_isolation(
     if "erc.supply_short.substrate" not in rep_short_checked or rep_short_inapp:
         findings.add(
             tag,
-            f"{name}: frozen erc-supply-report.json did not decide substrate isolation "
+            f"{name}: frozen {report_name} did not decide substrate isolation "
             f"(checked={rep_short_checked!r}, inapplicable={rep_short_inapp!r})",
         )
     if report.get("erc_status") != "clean" or report.get("erc_finding_count") != 0 or report.get("erc_findings"):
         findings.add(
             tag,
-            f"{name}: frozen erc-supply-report.json is not clean "
+            f"{name}: frozen {report_name} is not clean "
             f"(erc_status={report.get('erc_status')!r}, findings={report.get('erc_finding_count')!r})",
         )
     for key, value in expected.items():
         if erc.get(key) != value:
             findings.add(
                 tag,
-                f"{name}: stages.erc.{key} is {erc.get(key)!r} but erc-supply-report.json says {value!r}",
+                f"{name}: stages.erc.{key} is {erc.get(key)!r} but {report_name} says {value!r}",
             )
 
 
@@ -2351,7 +2322,7 @@ def _check_analog_lvs_power_connectivity(
 
 
 def _check_analog_curated_lvs_supply(
-    meta: dict, path: Path, findings: Findings, cited_paths: dict[str, str], reads: FileReads
+    meta: dict, path: Path, findings: Findings, cited_rows: dict[str, dict], reads: FileReads
 ) -> None:
     name = path.name
     tag = "analog-layout"
@@ -2363,9 +2334,10 @@ def _check_analog_curated_lvs_supply(
     erc = stages.get("erc") if isinstance(stages.get("erc"), dict) else {}
     supply_nets = set((erc.get("supply_islands") or {}).keys())
     power = _check_analog_lvs_power_connectivity(lvs_cur, "lvs_curated", name, findings)
-    report = load_report(cited_paths, "lvs-curated-report.json", reads)
+    report_name = ANALOG_REPORT_FILENAMES["lvs_curated"]
+    report = load_report(cited_rows, report_name, reads)
     if report is None:
-        findings.add(tag, f"{name}: lvs-curated-report.json is not a readable cited artifact")
+        findings.add(tag, f"{name}: {report_name} is not a readable cited artifact")
         return
     rep_power = report.get("power_connectivity") or {}
     expected_power = {"status": rep_power.get("status"), "reason": rep_power.get("reason")}
@@ -2373,7 +2345,7 @@ def _check_analog_curated_lvs_supply(
         findings.add(
             tag,
             f"{name}: stages.lvs_curated.power_connectivity is {power!r} but "
-            f"lvs-curated-report.json says {expected_power!r}",
+            f"{report_name} says {expected_power!r}",
         )
     expected_corr = supply_net_correspondence(report, supply_nets)
     if lvs_cur.get("supply_net_correspondence") != expected_corr or len(expected_corr) < len(supply_nets):
@@ -2573,24 +2545,24 @@ def check_analog_layout(
     # parsed from the bytes 9g digested (issues #699).
     post_cutoff = str(meta.get("record_id") or "") > ANALOG_SUBSTRATE_ISOLATION_CUTOFF
     artifacts = meta.get("provenance", {}).get("artifacts")
-    cited_paths: dict[str, str] = {}
+    cited_rows: dict[str, dict] = {}
     if isinstance(artifacts, list):
         names = {Path(str(a.get("path", ""))).name for a in artifacts if isinstance(a, dict)}
         required = set(ANALOG_REPORT_NAMES)
         if f"layout/analog/{meta.get('block')}/request-lvs-curated.json" in hashed:
-            required.add("lvs-curated-report.json")
+            required.add(ANALOG_REPORT_FILENAMES["lvs_curated"])
         missing = sorted(required - names)
         if missing:
             findings.add(tag, f"{name}: provenance.artifacts omits report(s) {missing}")
         if post_cutoff:
-            cited_paths = cited_report_paths(meta, ANALOG_REPORTS)
+            cited_rows = cited_artifacts(meta, ANALOG_REPORTS)
         check_hashed_entries(artifacts, name, "artifacts", tag, findings, reads=reads)
 
     # 9h. past the cutoff, the substrate-isolation and curated-LVS reads are
     # the frozen reports' own, compared from the bytes 9g digested.
     if post_cutoff and isinstance(erc, dict):
-        _check_analog_erc_substrate_isolation(meta, path, hashed, findings, cited_paths, reads)
-        _check_analog_curated_lvs_supply(meta, path, findings, cited_paths, reads)
+        _check_analog_erc_substrate_isolation(meta, path, hashed, findings, cited_rows, reads)
+        _check_analog_curated_lvs_supply(meta, path, findings, cited_rows, reads)
 
     gaps = meta.get("tool_gaps")
     if not isinstance(gaps, list) or not all(isinstance(g, str) and g.startswith("https://") for g in gaps):
@@ -2643,52 +2615,45 @@ def supply_to_signal_pairings(lvs: dict) -> list[dict]:
     ]
 
 
-def artifact_entry(meta: dict, name: str) -> dict | None:
-    """The `provenance.artifacts` entry for the file called `name`, or `None`."""
-    for entry in meta.get("provenance", {}).get("artifacts") or []:
-        if isinstance(entry, dict) and str(entry.get("path", "")).endswith("/" + name):
-            return entry
-    return None
-
-
-def cited_report_paths(meta: dict, reports: tuple[str, ...] = PHYSICAL_REPORTS) -> dict[str, str]:
-    """`{report name: cited path}` over the compared `reports`, first match each.
+def cited_artifacts(meta: dict, names: tuple[str, ...] = PHYSICAL_REPORTS) -> dict[str, dict]:
+    """`{file name: artifact row}` over the requested `names`, first match each.
 
     Resolved once per record, and the one decision of which citation a
-    compared report names: these are the paths `load_report` parses, so the
+    compared file names: `load_report` parses the selected row's path, so the
     hash pass and the comparison cannot pick different rows (issue #755).
     """
-    wanted = set(reports)
-    first: dict[str, str] = {}
+    wanted = set(names)
+    first: dict[str, dict] = {}
     for entry in meta.get("provenance", {}).get("artifacts") or []:
         if not isinstance(entry, dict):
             continue
-        rel = str(entry.get("path", ""))
-        _, slash, basename = rel.rpartition("/")
+        _, slash, basename = str(entry.get("path", "")).rpartition("/")
         if slash and basename in wanted:  # a bare filename is no citation
-            first.setdefault(basename, rel)
-    return {report: first[report] for report in reports if report in first}
+            first.setdefault(basename, entry)
+    return {name: first[name] for name in names if name in first}
 
 
-def load_report(cited: dict[str, str], name: str, reads: FileReads):
+def load_report(cited: dict[str, dict], name: str, reads: FileReads):
     """A compared report's JSON, parsed from the bytes its provenance check digested.
 
-    `cited` is `cited_report_paths`' selection for this record, and `reads`
+    `cited` is `cited_artifacts`' selection for this record, and `reads`
     holds the one read of the file each digest came from, so the verdict
     comparison sees exactly those bytes, never a re-read (issues #686 and
     #703). A report that is gone, unusable or not JSON is `None`; the hash
     pass has already said the first two.
     """
-    rel = cited.get(name)
-    if rel is None:
+    row = cited.get(name)
+    if row is None:
         return None
     try:
-        return reads.json(REPO_ROOT / rel)
+        return reads.json(REPO_ROOT / str(row["path"]))
     except (OSError, json.JSONDecodeError):
         return None
 
 
-def physical_eligibility_problem(meta: dict, missing_domains: list[str]) -> str | None:
+def physical_eligibility_problem(
+    timing: dict, missing_domains: list[str], *, hold_ok: bool
+) -> str | None:
     """Why this record cannot claim item-5 corner eligibility, or `None`.
 
     The one eligibility rule, shared by the lint and its tests: a constrained
@@ -2697,18 +2662,14 @@ def physical_eligibility_problem(meta: dict, missing_domains: list[str]) -> str 
     the numbers taken from the record and required to equal the committed
     STA envelope by `check_physical`.
 
-    `missing_domains` is the clock audit's own result: the sorted declared
-    domains that `timing.coverage.clocks_applied` does not name, which
-    `check_physical` also reports as its finding. The verdict is read off
-    that list and never derives a second one (issue #818).
+    `check_physical` supplies the sorted clock domains missing from coverage
+    and the `hold_ok` result from its hold-verdict audit. Eligibility requires
+    both a passing hold measurement and a recorded hold pass.
     """
-    timing = meta.get("timing") or {}
     cov = timing.get("coverage") or {}
     cc = cov.get("constraint_completeness") or {}
     wns, tns = timing.get("worst_slack_ns"), timing.get("total_negative_slack_ns")
-    hw, ht = timing.get("worst_hold_slack_ns"), timing.get("total_negative_hold_slack_ns")
-    hold_ok = hold_slack_ok(hw, ht)
-    if timing.get("verdict") != "pass" or is_sentinel(wns) or pass_problem(wns, tns):
+    if timing.get("verdict") != "pass" or pass_problem(wns, tns):
         return "the setup verdict is not a constrained pass"
     if timing.get("hold_verdict") != "pass" or not hold_ok:
         return "the hold verdict is not a non-negative measurement"
@@ -2830,11 +2791,13 @@ def check_physical(
     # A new layout-of-record run replaces the shared layout copies. Each run's
     # own requests and envelopes stay pinned, including those of superseded
     # runs. The compared reports are cited once, here: the comparisons parse
-    # the paths the hash pass digested (issue #755).
+    # the paths the hash pass digested (issue #755). The committed GDS row
+    # comes from the same selection, for the ERC read below.
     replaced = set()
-    cited_paths: dict[str, str] = {}
+    cited_rows: dict[str, dict] = {}
+    gds_name = Path(PHYSICAL_LAYOUT_COPIES[0]).name
     if isinstance(artifacts, list):
-        cited_paths = cited_report_paths(meta)
+        cited_rows = cited_artifacts(meta, (*PHYSICAL_REPORTS, gds_name))
         replaced = check_hashed_entries(
             artifacts, name, "artifacts", tag, findings,
             reads=reads,
@@ -2844,7 +2807,7 @@ def check_physical(
     # 10c. timing: every figure equals the gating STA envelope.
     timing = meta.get("timing") or {}
     cov = timing.get("coverage") or {}
-    sta = load_report(cited_paths, "sta-report.json", reads)
+    sta = load_report(cited_rows, "sta-report.json", reads)
     if sta is not None:
         for key in STA_SLACK_FIELDS:
             if timing.get(key) != sta.get(key):
@@ -2940,7 +2903,7 @@ def check_physical(
             f"{name}: timing.hold_verdict is 'fail' but hold WNS {hw} ns and TNS {ht} ns are "
             "non-negative -- state the real verdict",
         )
-    problem = physical_eligibility_problem(meta, undeclared)
+    problem = physical_eligibility_problem(timing, undeclared, hold_ok=hold_ok)
     if cov.get("corner_eligible") is True and problem:
         findings.add(
             tag,
@@ -2955,7 +2918,7 @@ def check_physical(
         )
 
     # 10d. place and route: the PDN echo and the clock roots are the envelope's.
-    par = load_report(cited_paths, "place-and-route-report.json", reads)
+    par = load_report(cited_rows, "place-and-route-report.json", reads)
     sp = stages.get("place_and_route") if isinstance(stages.get("place_and_route"), dict) else {}
     if par is not None:
         for key in ("status", "stage_reached", "power", "clock_roots"):
@@ -2972,7 +2935,7 @@ def check_physical(
         )
 
     # 10e. LVS: verdict, warnings and the supply-to-signal pairing are the envelope's.
-    lvs = load_report(cited_paths, "lvs-report.json", reads)
+    lvs = load_report(cited_rows, "lvs-report.json", reads)
     sl = stages.get("lvs") if isinstance(stages.get("lvs"), dict) else {}
     if lvs is not None:
         for key in ("status", "error_count"):
@@ -3004,7 +2967,7 @@ def check_physical(
 
     # 10f. DRC: verdict, count and deck hash are the envelope's (the pinned deck
     # and gap enumeration are `check_drc_deck`'s).
-    drc = load_report(cited_paths, "drc-report.json", reads)
+    drc = load_report(cited_rows, "drc-report.json", reads)
     sd = stages.get("drc") if isinstance(stages.get("drc"), dict) else {}
     if drc is not None:
         for key in ("status", "violation_count", "coverage"):
@@ -3031,7 +2994,7 @@ def check_physical(
             f"{name}: the record that cites the committed layout copies must carry the ERC supply read",
         )
         return
-    gds_hash = (artifact_entry(meta, Path(PHYSICAL_LAYOUT_COPIES[0]).name) or {}).get("content_hash")
+    gds_hash = cited_rows.get(gds_name, {}).get("content_hash")
     if erc.get("input_content_hash") != gds_hash:
         findings.add(
             tag,
@@ -3047,7 +3010,7 @@ def check_physical(
         )
     if PHYSICAL_ERC_REPORT in replaced:
         return  # The shared ERC report now describes the successor.
-    report = load_report(cited_paths, Path(PHYSICAL_ERC_REPORT).name, reads)
+    report = load_report(cited_rows, Path(PHYSICAL_ERC_REPORT).name, reads)
     if report is None:
         findings.add(tag, f"{name}: {PHYSICAL_ERC_REPORT} is not a readable cited artifact")
         return
@@ -3219,7 +3182,10 @@ def check_postlayout(
         else {}
     )
     artifact_names = {Path(rel).name for rel in artifact_hashes}
-    missing = sorted(set(POSTLAYOUT_ENVELOPES + POSTLAYOUT_REQUESTS) - artifact_names)
+    missing = sorted(
+        {*POSTLAYOUT_REPORT_FILENAMES.values(), *POSTLAYOUT_REQUEST_FILENAMES.values()}
+        - artifact_names
+    )
     if missing:
         findings.add(tag, f"{name}: provenance.artifacts omits {missing}")
     absent = sorted(set(POSTLAYOUT_LAYOUT_OUTPUTS) - set(artifact_hashes))
@@ -3231,11 +3197,11 @@ def check_postlayout(
         )
     replaced = set()
     spef_rel, sdf_rel = POSTLAYOUT_LAYOUT_OUTPUTS
-    cited_paths: dict[str, str] = {}
+    cited_rows: dict[str, dict] = {}
     if isinstance(artifacts, list):
         # The envelopes are cited once, here: the same paths the hash pass
         # digests are the ones the comparisons parse.
-        cited_paths = cited_report_paths(meta, POSTLAYOUT_ENVELOPES)
+        cited_rows = cited_artifacts(meta, tuple(POSTLAYOUT_REPORT_FILENAMES.values()))
         replaced = check_hashed_entries(
             artifacts, name, "artifacts", tag, findings,
             reads=reads,
@@ -3243,9 +3209,10 @@ def check_postlayout(
         )
 
     extract = stages.get("parasitics_extract") or {}
-    extract_env = load_report(cited_paths, POSTLAYOUT_ENVELOPES[0], reads)
+    extract_report = POSTLAYOUT_REPORT_FILENAMES["parasitics_extract"]
+    extract_env = load_report(cited_rows, extract_report, reads)
     if extract_env is None:
-        findings.add(tag, f"{name}: {POSTLAYOUT_ENVELOPES[0]} is missing or unreadable")
+        findings.add(tag, f"{name}: {extract_report} is missing or unreadable")
     else:
         parasitics = extract_env.get("parasitics") or {}
         for key in ("status", "net_count", "pin_count"):
@@ -3266,9 +3233,10 @@ def check_postlayout(
             findings.add(tag, f"{name}: stages.parasitics_extract.spef must name {spef_rel} at its provenance.artifacts hash")
 
     sta = stages.get("sta_sdf") or {}
-    sta_env = load_report(cited_paths, POSTLAYOUT_ENVELOPES[1], reads)
+    sta_report = POSTLAYOUT_REPORT_FILENAMES["sta_sdf"]
+    sta_env = load_report(cited_rows, sta_report, reads)
     if sta_env is None:
-        findings.add(tag, f"{name}: {POSTLAYOUT_ENVELOPES[1]} is missing or unreadable")
+        findings.add(tag, f"{name}: {sta_report} is missing or unreadable")
     else:
         for key in (
             "status",
@@ -3307,12 +3275,9 @@ def check_postlayout(
         design_pin = None
 
     blocks = {}
-    for key, envelope_name in (
-        ("functional_verification", POSTLAYOUT_ENVELOPES[3]),
-        ("functional_verification_full_suite", POSTLAYOUT_ENVELOPES[2]),
-    ):
+    for key in ("functional_verification", "functional_verification_full_suite"):
         block = stages.get(key) or {}
-        blocks[key] = (block, load_report(cited_paths, envelope_name, reads))
+        blocks[key] = (block, load_report(cited_rows, POSTLAYOUT_REPORT_FILENAMES[key], reads))
     for key, (block, envelope) in blocks.items():
         label = f"stages.{key}"
         if envelope is None:
@@ -3877,7 +3842,6 @@ def lint_experiment(
     if not record_paths:
         findings.add("records", f"{records_dir} contains no records")
 
-    texts = {path.name: reads.text(path) for path in record_paths}
     digests = {path.name: reads.digest(path) for path in record_paths}
 
     check_append_only_manifest(records_dir, digests, findings, reads=reads)
@@ -3885,7 +3849,7 @@ def lint_experiment(
 
     parsed: list[tuple[Path, dict]] = []
     for path in record_paths:
-        meta = extract_record_meta(texts[path.name], path, findings)
+        meta = extract_record_meta(reads.text(path), path, findings)
         if meta is None:
             continue
         check_meta_shapes(meta, path, findings)
@@ -4014,18 +3978,18 @@ def main(argv: list[str] | None = None, findings: Findings | None = None) -> int
         if scanned is None:
             print()
             print("FAIL")
-            findings.report()
+            findings.report(findings.items)
             return 1
         total_records += scanned
 
     print()
     if findings.warnings:
         print(f"WARN -- {len(findings.warnings)} warning(s) (advisory, not failures):")
-        findings.report_warnings()
+        findings.report(findings.warnings)
         print()
     if findings:
         print(f"FAIL -- {len(findings.items)} finding(s):")
-        findings.report()
+        findings.report(findings.items)
         return 1
     print(f"OK -- {total_records} record(s) clean across {len(experiments)} experiment(s)")
     return 0

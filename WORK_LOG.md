@@ -13,6 +13,24 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-30
 
+- **PR #1410**: Read requested corner IDs directly in PEX runner tests
+- **PR #1402**: Reuse the selected GDS citation in the physical ERC check
+- **PR #1419**: test: use one klt synthesis fake for the synth_once setups
+- **PR #1417**: Reuse the shared SHA-256 helpers in the signoff checker
+- **PR #1412**: Store only seven history bits in the RX framer shift registers
+- **PR #1408**: fix(flow): publish the UTMI ERC report from the evaluated envelope
+- **PR #1403**: Check flow configuration reads in two lint passes
+- **PR #1406**: Drop the unused campaign kind from the mismatch report fixture
+- **PR #1409**: Check the shared PEX snapshot collision on one receiver
+- **PR #1407**: docs: Guide document maintenance update
+- **PR #1399**: Require the pin reader in the analog evidence lint and drop its unused fallbacks
+- **PR #1398**: Move the manifest repo check helper into its tests
+- **PR #1397**: test: reuse sha256_bytes in mismatch fixture builders
+- **PR #1343**: Use the production writer to restamp record fixtures
+- **PR #1378**: refactor: simplify the phase-aligned RX EOP test helper
+- **PR #1388**: test: replace four PEX status tests with one bench configuration assertion
+- **PR #1387**: docs: Guide document maintenance update
+- **PR #1347**: Reuse the committed analog record selected during test setup
 - **PR #1364**: Share the cited post-layout suite comparison between flow lint and signoff
 - **PR #1376**: test: remove three fake loaders from the substrate-isolation tests
 - **PR #1374**: Build full-corner PEX test envelopes from the submitted request
@@ -53,6 +71,10 @@ by the Guide triage agent. Newest entries first.
 - **PR #1293**: refactor: share as-built netlist selection across FV checks
 - **PR #1286**: refactor: use the grader probe directly in the signoff skip marker
 - **PR #1296**: Use the campaign JSON loader for Monte Carlo simulator reports
+- **Issue #1314** (closed): Use the production writer to restamp record fixtures
+- **Issue #1362** (closed): Remove the unused packet-start timestamp and wait overrides from the RX EOP test helper
+- **Issue #1366** (closed): Replace four PEX status tests with one bench configuration assertion
+- **Issue #1320** (closed): Reuse the committed analog record loaded by test setup
 - **Issue #1338** (closed): Share the cited post-layout test suite comparison between flow lint and signoff
 - **Issue #1369** (closed): Remove three fake loaders from the substrate-isolation tests
 - **Issue #1370** (closed): Build full-corner PEX test envelopes from the full request
@@ -276,12 +298,6 @@ by the Guide triage agent. Newest entries first.
 - **PR #1089**: sim(pex): add full-corner receiver pex requests and a --full runner option
 - **PR #1088**: refactor(sim): share one manifest read across record and campaign citations
 - **PR #1087**: docs: Guide document maintenance update
-- **Issue #1095**: Use the flow SHA-256 helpers in the analog leaf record writer
-- **Issue #1093**: Publish the netlist bytes compared by UTMI synthesis
-- **Issue #1092**: Remove two unused bench paths from the PEX equivalence tests
-- **Issue #1090**: Verify UTMI post-layout work copies against the preflight layout digests
-- **Issue #1085**: Share one PEX manifest read across record and campaign citations
-- **Issue #1084**: Share Git metadata capture across simulation runners and remove mismatch._git
 
 ### 2026-12-29
 - **PR #1079**: chore(loom): resync installed Loom to v0.20.203

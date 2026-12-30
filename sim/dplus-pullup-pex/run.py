@@ -44,19 +44,21 @@ from harness import results, trim  # noqa: E402
 from harness.pex_runner import Bench, check_row, grade_corners, main  # noqa: E402
 
 
-def _grade_corner(cid: str, vpu: float, raw: dict, bench_tb: dict, trim_cfg: dict) -> dict:
+def _grade_corner(cid: str, vpu: float, raw: dict, bench_tb: dict) -> dict:
     """One corner's grading entry under the committed bench's own evaluator: the two
     disabled-state bounds, the trim check and the trim details."""
     meas = results.scaled_measurements(raw.items(), bench_tb["measure"])
+    trim_cfg = bench_tb["trim"]
     codes = int(trim_cfg["codes"])
-    prefix = trim_cfg["measure_prefix"]
+    load_kohm = float(trim_cfg["load_ohm"]) / 1000
+    names = trim.voltage_names(trim_cfg["measure_prefix"], codes)
     rows = []
     for name in ("voff_d1_v", "voff_d0_v"):
         rule = bench_tb["checks"][name]
         limit = rule["max"]
         rows.append(check_row(cid, vpu, meas, name, rule, f"{name} <= {limit:g} V",
                               raw.get(name), f"<= {limit:g} V"))
-    v_dp = [meas.get(f"{prefix}{k:02d}_v") for k in range(codes)]
+    v_dp = [meas.get(name) for name in names]
     derived, problems = trim.analyse(v_dp, vpu, trim_cfg)
     in_window = int(derived.get("n_in_window", 0))
     best = None
@@ -68,7 +70,7 @@ def _grade_corner(cid: str, vpu: float, raw: dict, bench_tb: dict, trim_cfg: dic
                           f"[{trim_cfg['lo_ohm']:g}, {trim_cfg['hi_ohm']:g}] ohm",
                  "value": {"n_in_window": in_window, "best": best},
                  "verdict": "pass" if not problems else "FAIL",
-                 "bound": "trim.analyse over the 16 code voltages at the 15 kohm load"})
+                 "bound": f"trim.analyse over the {codes} code voltages at the {load_kohm:g} kohm load"})
     return {"checks": rows, "trim_problems": problems,
             "r_eff_ohm": {f"c{k:02d}": derived.get(f"r_c{k:02d}_ohm") for k in range(codes)}}
 
@@ -78,7 +80,7 @@ def grade_extracted(cfg: Bench, envelope: dict, tb: dict) -> dict:
     report around the entries is the shared `pex_runner.grade_corners`."""
     bench_tb = cfg.load_reference_tb()
     return grade_corners(cfg, envelope, tb,
-                         lambda cid, vpu, raw: _grade_corner(cid, vpu, raw, bench_tb, bench_tb["trim"]))
+                         lambda cid, vpu, raw: _grade_corner(cid, vpu, raw, bench_tb))
 
 
 def summarize(grading: dict) -> list[str]:

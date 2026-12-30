@@ -117,7 +117,7 @@ def tracked_files(repo: Path) -> tuple[list[str] | None, str]:
 def tracked_parts(tracked: list[str]) -> list[tuple[str, list[str], str, str]]:
     """`(rel, dirs, base, stem)` per tracked path outside `manifests/`, in Git's order: what a
     duplicate scan needs of a path, split once per repository check rather than once per manifest
-    (`check_repo` prepares one list for all of its manifests)."""
+    (`check_manifests` prepares one list for all supplied manifests)."""
     return [(rel, rel.split("/")[:-1], rel.rsplit("/", 1)[-1], Path(rel).stem)
             for rel in tracked if not rel.startswith("manifests/")]
 
@@ -201,8 +201,3 @@ def check_manifests(repo: Path, paths: list[Path]) -> list[str]:
         for p, data in loaded:
             problems += duplicate_problems(repo, data, p.name, split, index)
     return problems
-
-
-def check_repo(repo: Path) -> list[str]:
-    """All manifests under `repo/manifests/artifacts/`: schema, artifact: URIs, no committed duplicates."""
-    return check_manifests(repo, manifest_paths(repo))

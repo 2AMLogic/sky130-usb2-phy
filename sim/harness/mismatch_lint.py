@@ -93,16 +93,15 @@ def live_spec_reader(exp_dir: Path) -> SpecReader:
     return read
 
 
-def check_record(exp_dir: Path, rec: Path, read_pins: Callable[[], dict] | None = None,
-                 read_manifest: el.ManifestReader | None = None,
-                 read_spec: SpecReader | None = None) -> list[str]:
+def check_record(exp_dir: Path, rec: Path, read_pins: Callable[[], dict],
+                 read_manifest: el.ManifestReader, read_spec: SpecReader) -> list[str]:
     """Problems with one Monte Carlo record.
 
     `read_pins` is the invocation's reader of sim/pdk-pins.json (`mx.pin_reader`), the same one
-    the corner records are judged through; without one the pin file is read for this record alone.
+    the corner records are judged through.
     `read_manifest` is likewise the invocation's reader of cited manifests (`el.manifest_reader`).
     `read_spec` is the experiment's reader of its live mc.json (`live_spec_reader`), which only a
-    stored record needs; without one the spec is read for this record alone.
+    stored record needs.
     """
     rid = rec.stem
     fields, text, problems = check_record_header(rec, exp_dir / "records", REQUIRED_FIELDS)
@@ -204,8 +203,16 @@ def stored_coverage(fields: dict, rid: str, exp_dir: Path, data: dict,
     if len(nominal) != len(rcv_ids) * len(corners):
         return bad + [f"{rid}: mc.json receivers x corners yields ambiguous campaign object names; "
                       f"coverage cannot be derived from the manifest"]
-    basenames = {(e.get("name") or "").rsplit("/", 1)[-1] for e in data["entries"] if isinstance(e, dict)}
-    ran = {nominal[name] for name in nominal.keys() & basenames}
+    ran: set[str] = set()
+    shas: set[str] = set()  # distinct digests of the frozen mc.json object(s)
+    for e in data["entries"]:
+        if not isinstance(e, dict):
+            continue
+        base = (e.get("name") or "").rsplit("/", 1)[-1]
+        if base in nominal:
+            ran.add(nominal[base])
+        elif base == "mc.json" and isinstance(e.get("sha256"), str):
+            shas.add(e["sha256"])
     if not ran:
         return bad + [f"{rid}: the cited manifest has no mismatch campaign object "
                       f"(<receiver>-<corner>-nominal.request.json); no corner coverage could be established"]
@@ -232,10 +239,7 @@ def stored_coverage(fields: dict, rid: str, exp_dir: Path, data: dict,
     if ghost:
         bad.append(f"{rid}: Corners run claims corner(s) {ghost} for which the cited manifest shows "
                    f"no campaign evidence")
-    mc_entries = [e for e in data["entries"] if isinstance(e, dict)
-                  and (e.get("name") or "").rsplit("/", 1)[-1] == "mc.json"]
-    shas = sorted({e["sha256"] for e in mc_entries if isinstance(e.get("sha256"), str)})
-    byte_exact = len(shas) == 1 and shas[0] == spec_sha
+    byte_exact = shas == {spec_sha}
     if len(shas) != 1:
         bad.append(f"{rid}: the cited manifest has no single mc.json object; which spec the campaign "
                    f"froze cannot be established")
@@ -445,11 +449,11 @@ def derive(cdir: Path, rid: str, m: dict, members: dict[str, bytes]) -> tuple[li
         if digest != y.get("measurements"):
             bad.append(f"{rid}: {y['yield']}: evidence.json measurement digest differs from the yield report")
         for name, d in digest.items():
-            if d.get("n") is not None and d["n"] + (d.get("errored") or 0) + (d.get("failed_unmeasurable") or 0) \
-                    + (d.get("censored") or 0) + (d.get("inconclusive") or 0) != mc["n"]:
-                bad.append(f"{rid}: {y['yield']}: {name} accounts for "
-                           f"{d['n'] + (d.get('errored') or 0) + (d.get('failed_unmeasurable') or 0) + (d.get('censored') or 0) + (d.get('inconclusive') or 0)}"
-                           f" samples, the campaign drew {mc['n']}")
+            if d.get("n") is None:
+                continue
+            total = d["n"] + sum(d.get(k) or 0 for k in mm.EXCLUDED_COUNTS)
+            if total != mc["n"]:
+                bad.append(f"{rid}: {y['yield']}: {name} accounts for {total} samples, the campaign drew {mc['n']}")
         failing += [f"{r}-{cn}: {p}" for p in probs]
     return failing, bad
 

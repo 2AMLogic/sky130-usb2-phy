@@ -75,12 +75,12 @@ APPROVED_MATRICES = {
     LEGACY_ID: {
         "schema": SCHEMA, "file": "corners.json",
         "process": frozenset(SKY130_SECTIONS), "temperature_c": (-40.0, 27.0, 100.0),
-        "supply_v": (3.0, 3.3, 3.6), "expected_points": 45,
+        "supply_v": (3.0, 3.3, 3.6),
     },
     RESISTOR_SETS_ID: {
         "schema": SCHEMA_V2, "file": "corners-resistor-sets.json",
         "process": frozenset(SECTION_MAP), "temperature_c": (-40.0, 27.0, 100.0),
-        "supply_v": (3.0, 3.3, 3.6), "expected_points": 225,
+        "supply_v": (3.0, 3.3, 3.6),
     },
 }
 
@@ -152,7 +152,6 @@ def from_dict(data: dict) -> Matrix:
     if (set(matrix.process) != approved["process"]
             or sorted(matrix.temperature_c) != list(approved["temperature_c"])
             or sorted(matrix.supply_v) != list(approved["supply_v"])
-            or matrix.expected_points != approved["expected_points"]
             or matrix.supply_source != "vsup"):
         raise MatrixError(f"corners.json does not equal the approved {matrix_id!r} configuration "
                           f"(process {sorted(set(matrix.process) ^ approved['process'])} differ)")
@@ -259,7 +258,7 @@ def pin_reader(path: Path = PDK_PINS_JSON) -> Callable[[], dict]:
     return read
 
 
-def pin_problem(pdk: dict, record_id: str, read_pins: Callable[[], dict] | None = None) -> str | None:
+def pin_problem(pdk: dict, record_id: str, read_pins: Callable[[], dict]) -> str | None:
     """Why a record's PDK identity is not acceptable, or None.
 
     Records are append-only evidence, so each is judged against the pin it ran under: it must
@@ -267,10 +266,9 @@ def pin_problem(pdk: dict, record_id: str, read_pins: Callable[[], dict] | None 
     for records whose id date is within its `records_through`, so a new record cannot carry it.
 
     `read_pins` supplies the parsed pin document (`pin_reader`): a lint judging many records
-    passes one reader, so they all share a single read of the file. Without one the file is read
-    here, on every call.
+    passes one reader, so they all share a single read of the file.
     """
-    pins = read_pins() if read_pins is not None else json.loads(PDK_PINS_JSON.read_text())
+    pins = read_pins()
     ident = (pdk.get("open_pdks_commit"), pdk.get("lib_sha256"))
     if ident == (pins["current"]["open_pdks_commit"], pins["current"]["lib_sha256"]):
         return None

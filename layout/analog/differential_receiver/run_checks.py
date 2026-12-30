@@ -21,7 +21,6 @@ from run_checks_common import LeafConfig, main  # noqa: E402
 
 CONFIG = LeafConfig(
     here=HERE,
-    block="differential_receiver",
     issue=167,
     supply_nets=("VDD", "VSS"),
     claim_subject="the first analog leaf's",
