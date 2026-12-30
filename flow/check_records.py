@@ -68,6 +68,7 @@ import re
 import sys
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 from typing import NamedTuple
 
@@ -915,6 +916,15 @@ class FileReads:
         if text is None:
             raise self._find(path)
         return json.loads(text)
+
+    @cached_property
+    def analog_pdk_pins(self) -> dict | None:
+        """Parse the pins once. An existing file without a JSON object yields None."""
+        try:
+            document = self.json(ANALOG_PDK_PINS)
+        except ValueError:  # Invalid UTF-8 or JSON.
+            return None
+        return document if isinstance(document, dict) else None
 
     def rtl_sources(self) -> list[str]:
         """The repo's `rtl/usb_*.v` paths, repo-relative and sorted, listed once."""
@@ -2530,11 +2540,8 @@ def check_analog_layout(
     pdk = meta.get("provenance", {}).get("pdk")
     commit = pdk.get("open_pdks_commit") if isinstance(pdk, dict) else None
     if isinstance(commit, str) and reads.digest(ANALOG_PDK_PINS) is not None:
-        try:
-            document = reads.json(ANALOG_PDK_PINS)
-        except ValueError:  # the decode or parse error: there is no document to judge by
-            document = None
-        if not isinstance(document, dict):
+        document = reads.analog_pdk_pins
+        if document is None:
             findings.add(
                 tag,
                 f"{name}: {ANALOG_PDK_PINS_REL} is not a JSON object, so provenance.pdk."
