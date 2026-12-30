@@ -198,14 +198,19 @@ def copy_generator_tree(dst):
             shutil.copytree(bench, dst / bench.relative_to(SIM))
 
 
-def test_clean_rewrite_preserves_every_pex_request(tmp_path, monkeypatch):
+def pex_deck_path(root, lbl):
+    return root / f"se-receiver-{lbl}-pex/testbench/se_rx_{lbl}_pex_tb.spice"
+
+
+def test_clean_rewrite_preserves_every_pex_request_and_deck(tmp_path, monkeypatch):
     copy_generator_tree(tmp_path)
     monkeypatch.setattr(gen, "SIM", tmp_path)
     requests = [tmp_path / bench / "testbench" / name
                 for bench in PEX_BENCHES for name in ("tb.json", "tb-full.json")]
-    before = [p.read_bytes() for p in requests]
+    files = requests + [pex_deck_path(tmp_path, lbl) for lbl in LINES]
+    before = [p.read_bytes() for p in files]
     assert gen.main([]) == 0
-    assert [p.read_bytes() for p in requests] == before
+    assert [p.read_bytes() for p in files] == before
 
 
 def test_diff_pex_explicit_default_voltage_scale_preserves_requests(tmp_path, monkeypatch):
@@ -305,6 +310,29 @@ def test_pex_drift_is_reported_and_repaired(tmp_path, monkeypatch, capsys, lbl, 
     assert request.read_bytes() == stale
     assert gen.main([]) == 0
     assert request.read_bytes() == original
+
+
+@pytest.mark.parametrize("lbl", LINES)
+@pytest.mark.parametrize("before,after", [
+    (b"vsup vdd 0 dc 3.3", b"vsup vdd 0 dc 3.0"),
+    (b"vi vdd vddr dc 0", b"vi vdd vddr dc 0.1"),
+    (b"vin in 0 dc 0", b"vin in 0 dc 1"),
+    (b"v(vdd)/2", b"v(vdd)/3"),
+])
+def test_pex_deck_stimulus_drift_is_reported_and_repaired(tmp_path, monkeypatch, capsys, lbl, before, after):
+    copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", tmp_path)
+    deck = pex_deck_path(tmp_path, lbl)
+    original = deck.read_bytes()
+    stale = original.replace(before, after)
+    assert stale != original
+    deck.write_bytes(stale)
+
+    assert gen.main(["--check"]) == 1
+    assert deck.relative_to(tmp_path).as_posix() in capsys.readouterr().err
+    assert deck.read_bytes() == stale
+    assert gen.main([]) == 0
+    assert deck.read_bytes() == original
 
 
 @pytest.mark.parametrize("lbl", LINES)

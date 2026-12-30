@@ -12,7 +12,8 @@ uniform dp->dm substitution of one file.
 
 The short and full PEX requests take their analysis and seven externally visible
 measurements from the same threshold spec. Each request supplies its own corners
-and execution settings.
+and execution settings. The deck those requests name shares its stimulus cards with
+the threshold and Monte Carlo decks; only the DUT instance line differs.
 
 The short and full differential receiver PEX requests likewise take their
 analysis and all 18 measurements from `sim/diff-receiver-sensitivity`. A
@@ -37,7 +38,7 @@ CIRCUIT_BODY = """vsup vdd 0 dc 3.3
 vi vdd vddr dc 0
 vin in 0 dc 0
 ehalf half 0 vol='v(vdd)/2'
-xrx vddr 0 in {output_node} {cell}
+xrx {dut_nets} {cell}
 """
 
 # leaf -> (line node, output node, polarity, sibling leaf). The sibling identity is
@@ -151,7 +152,7 @@ def thresholds_deck(p):
 * The {p['sib_pol']} receiver is a separate cell with its own experiment
 * (sim/{p['sib_exp']}/).
 
-""" + CIRCUIT_BODY.format(output_node=p["rxl"], cell=p["cell"])
+""" + CIRCUIT_BODY.format(dut_nets=f"vddr 0 in {p['rxl']}", cell=p["cell"])
 
 
 def mc_deck(p):
@@ -169,7 +170,30 @@ def mc_deck(p):
 * mismatch). The deterministic negative control replaces exactly the XR2 length 14 in the
 * appended design netlist with 60 (a fixed divider-ratio skew that moves VREF past 2.0 V).
 
-""" + CIRCUIT_BODY.format(output_node=p["rxdd"], cell=p["cell"])
+""" + CIRCUIT_BODY.format(dut_nets=f"vddr 0 in {p['rxdd']}", cell=p["cell"])
+
+
+def pex_deck(p):
+    """The post-layout deck: DUT nets in the extracted header's pin order."""
+    return f"""* se-receiver-{p['leaf']}-pex -- sky130 single-ended {p['pol']} receiver thresholds, post-layout (klt pex)
+*
+* Post-layout counterpart of sim/{p['exp']}: identical circuit body, measurements and
+* checks. The single .include below names the schematic-leg DUT shim ({p['cell']}_pex_dut.spice:
+* design/netlist/{p['cell']}.spice with its .subckt declaration line reordered to the
+* extracted header's pin order) -- the swap point klt pex re-points at the extracted
+* netlist for the extracted-side leg. Every DUT instance line's nets are written in
+* that same order, so one positional instance line serves both legs with the same
+* net-to-pin mapping. The request supplies the .lib corner section, .temp and the
+* supply sweep (vsup).
+*
+* Stimulus (unchanged from the committed bench): one DC sweep of the line input {p['din']}
+* from 0 V to 3.0 V in 1 mV steps (3001 points), ideal source. 3.0 V is the lowest
+* matrix supply, so the input never exceeds the receiver's own rail.
+
+
+.include "{p['cell']}_pex_dut.spice"
+
+""" + CIRCUIT_BODY.format(dut_nets=f"in {p['rxl']} vddr 0", cell=p["cell"])
 
 
 def pex_measurements(tb):
@@ -229,8 +253,13 @@ def targets():
         yield f"se-receiver-mismatch/testbench/se_rx_{leaf}_mc_tb.spice", mc_deck(p)
 
         measurements = list(pex_measurements(tb))
-        for rel, _, request in pex_requests(f"se-receiver-{leaf}-pex", tb["analysis"], measurements):
+        bench = f"se-receiver-{leaf}-pex"
+        decks = {}  # ordered, so a deck shared by both requests is rendered once
+        for rel, _, request in pex_requests(bench, tb["analysis"], measurements):
+            decks[request["netlist"]] = None
             yield rel, json.dumps(request, indent=2) + "\n"
+        for deck in decks:
+            yield f"{bench}/testbench/{deck}", pex_deck(p)
 
     tb = json.loads((SIM / "diff-receiver-sensitivity/testbench/tb.json").read_text())
     measurements = list(diff_pex_measurements(tb))
