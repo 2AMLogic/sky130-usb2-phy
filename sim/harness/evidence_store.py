@@ -156,3 +156,9 @@ def stored_table(rows: list[dict]) -> list[str]:
     lines = ["## Stored evidence", "", "| name | size | sha256 |", "|---|---|---|"]
     lines += [f"| `{r['name']}` | {r['size']} | `{r['sha256']}` |" for r in rows]
     return lines
+
+
+def stored_record_section(bench: str, rid: str, rows: list[dict]) -> list[str]:
+    """The stored-evidence block of a PVT or Monte Carlo record: blank line, table, retrieval commands."""
+    return ["", *stored_table(rows), "",
+            f"Fetch with `klt artifact get`; check with `klt artifact verify {manifest_rel(bench, rid)}`."]
