@@ -392,7 +392,7 @@ described under the other leaf benches below), requires the run's schematic leg
 to reproduce the committed 45-point sensitivity report
 (`diff-receiver-sensitivity/corners/20261020-172719-ca4a45a/report.json`) at
 relative deviation <= 1e-6, an envelope status of `pass`, and a delta carrying
-exactly the requested corners x measurements pairs (36 rows), each once -- rows
+exactly the requested corners x measurements pairs (36 rows by default, 810 with `--full`), each once -- rows
 lifted from unrequested corners of the 45-point reference fail, not pass
 vacuously.
 
@@ -495,11 +495,13 @@ five leaves additionally require the envelope's own top-level status to be
 `pass`; the two driver benches (`Bench.check_nonzero_envelope`) do not, because
 their extracted leg is expected to fail and that status reports it -- their
 equivalence verdict, and so their exit code, covers the schematic leg alone.
-The receiver benches carry 7
+The single-ended receiver benches carry 7
 of the committed bench's 8 measurements: `vref_v` probes a DUT-internal node by
 name and is not extraction-portable (2AMLogic/klayout-tools#6990). `run.py` also
-grades the extracted leg (`grading.json` in each run's manifest): the receivers
-against the bench's own window/output-level checks, the pull-up through
+grades the extracted leg (`grading.json` in each run's manifest): the differential
+receiver against the sensitivity bench's 18 checks per corner (RXD highs at
+least 90% and lows at most 10% of that corner's supply at each common mode),
+the single-ended receivers against their window/output-level checks, the pull-up through
 `sim/harness/trim.py` over the 16 extracted code voltages.
 
 Each leaf calls `sim/harness/pex_runner.py` with its leaf name, committed
@@ -511,15 +513,39 @@ relative paths under the run's `repo-inputs/` directory. The driver also names
 the static and signal-quality variants for its requests and run IDs.
 `sim/tests/test_pex_runner.py` exercises all five entry points. The single-ended
 receivers share extracted-leg grading in `sim/harness/se_receiver_pex.py`.
-The pull-up's trim evaluator lives in its own `run.py`. Both pass their per-corner
+The differential receiver and pull-up supply their own evaluators in `run.py`.
+All three evaluators pass their per-corner
 checks to `pex_runner.grade_corners`, the one report assembly in
 `sim/harness/pex_runner.py`: it reads each requested corner's id, supply and raw
 extracted measurements through `pex_equivalence.extracted_corners`, the one
 traversal in `sim/harness/pex_equivalence.py`, and writes the corners in request
 order with the verdict reduced over every visited check. The traversal is a view
 of the delta rows for grading, and the equivalence gate there stays the authority
-on which rows are valid and on the exit code. The differential receiver and driver
+on which rows are valid and on the exit code. The driver benches
 write `equivalence.json` only.
+
+When KLT returns `not_checked` with extracted measurements, the graded benches
+stage `equivalence.json` and `grading.json` and show KLT's warnings. The status
+check in `equivalence.json` fails, the extracted grades carry `diagnostic_only`,
+and the runner exits 2. This covers model-set differences even when every
+schematic value matches the reference.
+
+The three receiver benches also carry `testbench/tb-full.json`: the same
+request at every corner of the leaf's committed schematic reference (45 points
+for the differential receiver, 225 resistor-set points for each single-ended
+receiver). `options.timeout_s` allows 900 seconds per simulation, matching the
+default requests. `batch.job_timeout_s` sets a 3,600-second wall-clock limit per
+job. With a fleet ceiling of 3,600 seconds, KLT 0.10.12 plans one job per leg.
+That release caps each launch attempt at 900 seconds. `--wait-for-capacity`
+controls the retry budget for capacity refusals.
+Use `--full` to select this request for equivalence and extracted grading.
+Add `--dry-run` to pre-flight the request before submission.
+
+```bash
+python3 sim/diff-receiver-pex/run.py --full
+python3 sim/se-receiver-dp-pex/run.py --full
+python3 sim/se-receiver-dm-pex/run.py --full
+```
 
 Cold start (one leaf shown; the other two differ only in directory):
 
