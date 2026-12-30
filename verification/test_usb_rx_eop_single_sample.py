@@ -41,7 +41,7 @@ async def test_single_sample_eop_accepts_the_short_eop(dut):
         for width in (EOP_SWEEP_WIDTHS_NS[0], EOP_SWEEP_WIDTHS_NS[-1]):
             for phase in range(EOP_SWEEP_PHASES):
                 what = f"SE0 of {width} ns, {scenario.name}, phase {phase}/12"
-                mon, rst, _t, stamps = await _receive_at_phase(
+                mon, rst, stamps = await _receive_at_phase(
                     dut, scenario.states, phase, se0_ns=width
                 )
                 _assert_received(_packet_failure(mon, expected), rst, mon, stamps, what)
@@ -62,7 +62,7 @@ async def test_single_sample_eop_ends_the_packet_at_a_14_ns_transition(dut):
         for phase in range(EOP_SWEEP_PHASES):
             what = (f"both lines low {TRANSITION_SE0_MAX_NS:.0f} ns at every transition, "
                     f"{scenario.name}, phase {phase}/12")
-            mon, _rst, _t, stamps = await _receive_at_phase(
+            mon, _rst, stamps = await _receive_at_phase(
                 dut, scenario.states, phase, skew=_TFST_SKEW
             )
             assert _packet_failure(mon, expected) is not None, (
