@@ -51,7 +51,6 @@ FLOW_DIR = REPO_ROOT / "flow"
 sys.path.insert(0, str(FLOW_DIR))
 
 import run_flow  # noqa: E402  (resolve_pdk_root, git_revision, rebuild_manifest)
-from check_records import sha256_bytes, sha256_file  # noqa: E402
 from record_projections import (  # noqa: E402
     ANALOG_REPORT_FILENAMES as REPORTS,
     RECORD_KIND_ANALOG_LAYOUT as RECORD_KIND,
@@ -64,6 +63,12 @@ from record_projections import (  # noqa: E402
     rows_of_rule,
     supply_net_correspondence,
 )
+
+# Appended, never inserted at the front: `sim/check_records.py` would shadow
+# the flow lint for anything that imports it by name.
+sys.path.append(str(REPO_ROOT / "sim"))
+from harness.integrity import prefixed_sha256_bytes as sha256_bytes  # noqa: E402
+from harness.integrity import prefixed_sha256_file as sha256_file  # noqa: E402
 
 # The PDK-native deck is run with every rule group on except the seal ring (this is a
 # block, not a die) and floating-metal (a die-level fill check). The category count is

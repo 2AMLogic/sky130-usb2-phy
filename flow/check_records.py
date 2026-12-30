@@ -100,7 +100,9 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     fv_counts,
     fv_netlist_source,
     is_pinned_erc_deck,
+    is_sentinel,
     parse_record_meta,
+    pass_problem,
     sdf_dropped_counts,
     supply_net_correspondence,
     supply_to_signal_pairings,
@@ -123,11 +125,6 @@ from harness import append_only as ao  # noqa: E402
 # lint itself digests through `FileReads`, so a file is read once per invocation.
 from harness.integrity import prefixed_sha256_bytes as sha256_bytes  # noqa: E402
 from harness.integrity import prefixed_sha256_file as sha256_file  # noqa: E402
-
-# OpenSTA reports 1e+39 when a design has no constrained timing path at all.
-# It is a positive number, so a naive `wns >= 0` gate reads it as an enormous
-# margin. Anything at or beyond this magnitude is the sentinel, not a slack.
-UNCONSTRAINED_SENTINEL_FLOOR = 1e30
 
 RECORD_ID_RE = re.compile(
     r"^(?P<date>\d{8})-(?P<time>\d{6})-(?P<sha>[0-9a-f]{7,40})-(?P<corner>[A-Za-z0-9_]+)$"
@@ -1450,31 +1447,6 @@ def check_freshness(
 # --------------------------------------------------------------------------
 # Rule 5 -- the timing gate
 # --------------------------------------------------------------------------
-def is_sentinel(value) -> bool:
-    return isinstance(value, (int, float)) and abs(value) >= UNCONSTRAINED_SENTINEL_FLOOR
-
-
-def pass_problem(wns, tns) -> str | None:
-    """Why a `pass` does not hold for these numbers, or None when it does.
-
-    The one constrained-pass rule, shared by the drivers (run_flow.evaluate_timing,
-    which produces the verdict) and the lint (check_timing_gate, which audits a
-    recorded one): WNS >= 0 AND TNS >= 0, from a real measurement. A slack that
-    is not a number is no measurement either: the rule says so for every
-    caller, since one of them (`physical_eligibility_problem`) asks without
-    having checked the record's types first (issue #710).
-    """
-    if not isinstance(wns, (int, float)) or not isinstance(tns, (int, float)):
-        return "WNS and TNS must both be numbers"
-    if is_sentinel(wns):
-        return "the unconstrained sentinel is not a measurement, so a 'pass' on it is a false claim"
-    if wns < 0:
-        return f"WNS is negative ({wns})"
-    if tns < 0:
-        return f"TNS is negative ({tns})"
-    return None
-
-
 def hold_slack_ok(wns, tns) -> bool:
     """True when hold WNS/TNS are real, non-negative measurements.
 
