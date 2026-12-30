@@ -13,6 +13,19 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-30
 
+- **PR #1410**: Read requested corner IDs directly in PEX runner tests
+- **PR #1402**: Reuse the selected GDS citation in the physical ERC check
+- **PR #1419**: test: use one klt synthesis fake for the synth_once setups
+- **PR #1417**: Reuse the shared SHA-256 helpers in the signoff checker
+- **PR #1412**: Store only seven history bits in the RX framer shift registers
+- **PR #1408**: fix(flow): publish the UTMI ERC report from the evaluated envelope
+- **PR #1403**: Check flow configuration reads in two lint passes
+- **PR #1406**: Drop the unused campaign kind from the mismatch report fixture
+- **PR #1409**: Check the shared PEX snapshot collision on one receiver
+- **PR #1407**: docs: Guide document maintenance update
+- **PR #1399**: Require the pin reader in the analog evidence lint and drop its unused fallbacks
+- **PR #1398**: Move the manifest repo check helper into its tests
+- **PR #1397**: test: reuse sha256_bytes in mismatch fixture builders
 - **PR #1343**: Use the production writer to restamp record fixtures
 - **PR #1378**: refactor: simplify the phase-aligned RX EOP test helper
 - **PR #1388**: test: replace four PEX status tests with one bench configuration assertion
