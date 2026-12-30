@@ -1186,6 +1186,9 @@ def test_grading_callbacks_return_the_shared_report_from_one_corner_traversal(mo
     tb = json.loads(cfg.tb().read_text())
     binding = FACTS[bench]["binding"][0]
     real = pex_equivalence.extracted_corners
+    grader_globals = cfg.grade_extracted.__globals__
+    grade_corners = grader_globals.get("grade_corners")
+    assert grade_corners is pex_runner.grade_corners
     calls = []
     reports = []
 
@@ -1198,12 +1201,12 @@ def test_grading_callbacks_return_the_shared_report_from_one_corner_traversal(mo
                 yield cid, 2 * supply, raw
 
     def record_report(*args, **kwargs):
-        report = pex_runner.grade_corners(*args, **kwargs)
+        report = grade_corners(*args, **kwargs)
         reports.append(report)
         return report
 
     monkeypatch.setattr(pex_equivalence, "extracted_corners", probe)
-    monkeypatch.setitem(cfg.grade_extracted.__globals__, "grade_corners", record_report)
+    monkeypatch.setitem(grader_globals, "grade_corners", record_report)
     grading = cfg.grade_extracted(cfg, env, tb)
     assert len(reports) == 1
     assert grading is reports[0]
