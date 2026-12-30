@@ -87,7 +87,7 @@ from record_projections import (  # noqa: E402
     fv_counts,
     sdf_dropped_counts,
 )
-from check_records import RECORD_KIND_POSTLAYOUT  # noqa: E402  (path set above on purpose)
+from check_records import RECORD_KIND_POSTLAYOUT, sha256_bytes  # noqa: E402  (path set above on purpose)
 
 REPO_ROOT = run_flow.REPO_ROOT
 EXPERIMENT = "utmi-top"
@@ -114,6 +114,7 @@ DEFAULT_KLT = (
 EXTRACT_REQUEST = FLOW_DIR / "request-extract-parasitics-usb_utmi_top.json"
 STA_REQUEST = FLOW_DIR / "request-sta-sdf-usb_utmi_top.json"
 FV_TEMPLATE = FLOW_DIR / EXPERIMENT / "postlayout-fv-request.template.json"
+CORNERS_PATH = FLOW_DIR / "corners.json"
 TESTBENCH = VERIFICATION_DIR / "test_usb_utmi_top.py"
 TESTBENCH_MODULE = "test_usb_utmi_top"
 
@@ -671,13 +672,30 @@ def input_paths() -> list[Path]:
         FV_TEMPLATE,
         TESTBENCH,
         VERIFICATION_DIR / "monitors.py",
-        FLOW_DIR / "corners.json",
+        CORNERS_PATH,
     ]
     paths += sorted((VERIFICATION_DIR / "usbfs").glob("*.py"))
     return paths
 
 
-def record_input_hashes(layout_digests: dict[str, str]) -> dict[str, str]:
+def read_corner_matrix() -> tuple[dict, str]:
+    """The corner matrix and the digest of the bytes it was decoded from.
+
+    One read, so the record's `corner_matrix` disclosure and its input pin
+    describe the same bytes.
+    """
+    rel = run_flow.rel_to_repo(CORNERS_PATH)
+    try:
+        data = CORNERS_PATH.read_bytes()
+        matrix = json.loads(data.decode("utf-8"))
+    except (OSError, ValueError) as exc:
+        raise StageError(f"cannot read the corner matrix {rel}: {exc}; nothing to record") from exc
+    if not isinstance(matrix, dict):
+        raise StageError(f"the corner matrix {rel} is not a JSON object; nothing to record")
+    return matrix, sha256_bytes(data)
+
+
+def record_input_hashes(layout_digests: dict[str, str], corners_digest: str) -> dict[str, str]:
     """Collect provenance inputs before writing any of the record's outputs."""
     required_inputs = set(STAGED_INPUTS.values())
     inputs = {}
@@ -690,6 +708,8 @@ def record_input_hashes(layout_digests: dict[str, str]) -> dict[str, str]:
             if rel not in layout_digests:
                 raise StageError(f"required layout input {rel} was not verified")
             inputs[rel] = layout_digests[rel]
+        elif path == CORNERS_PATH:
+            inputs[rel] = corners_digest
         elif path.exists():
             inputs[rel] = run_flow.sha256_file(path)
     return inputs
@@ -1223,8 +1243,8 @@ def mint_record(summary: dict, results: dict, staged_digests: dict[str, str]) ->
     Before copying evidence, require the four envelopes, check the layout
     against the latest physical record and against `staged_digests` (what
     the stages ran on), check the produced SPEF and SDF against their
-    envelopes, and collect the input digests. Required layout
-    files must still exist when collected. Check copies against the verified
+    envelopes, read the corner matrix, and collect the input digests. Required
+    layout files must still exist when collected. Check copies against the verified
     output digests before writing the record and manifest.
     """
     missing = [REPORT_NAMES[s] for s in STAGE_ORDER if s not in results]
@@ -1260,7 +1280,8 @@ def mint_record(summary: dict, results: dict, staged_digests: dict[str, str]) ->
     if results["sta_sdf"].get("spef_content_hash") not in (spef_hash, spef_hash.removeprefix("sha256:")):
         raise StageError(f"the produced SPEF hashes to {spef_hash}, not what `klt sta` read")
     verified = {"spef": spef_hash, "sdf": sdf_hash}
-    input_hashes = record_input_hashes(layout_digests)
+    corners_cfg, corners_digest = read_corner_matrix()
+    input_hashes = record_input_hashes(layout_digests, corners_digest)
 
     record_id = "{stamp}-{sha}-{corner}".format(
         stamp=dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S"),
@@ -1294,7 +1315,7 @@ def mint_record(summary: dict, results: dict, staged_digests: dict[str, str]) ->
         results=results,
         cell_sources=cell_library_sources(summary["environment"]["pdk_root"], pdk),
         artifacts=artifacts,
-        corners_cfg=run_flow.load_json(FLOW_DIR / "corners.json"),
+        corners_cfg=corners_cfg,
         pdk=pdk,
         supersedes=supersedes,
         physical_record=physical_record,
