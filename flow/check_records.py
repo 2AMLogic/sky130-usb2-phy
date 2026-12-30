@@ -670,19 +670,14 @@ class Findings:
     def __bool__(self) -> bool:
         return bool(self.items)
 
-    def report(self, stream=sys.stdout) -> None:
-        if not self.items:
+    @staticmethod
+    def report(entries: list[tuple[str, str]]) -> None:
+        """Print `items` or `warnings` as aligned `[check]  message` lines."""
+        if not entries:
             return
-        width = max(len(check) for check, _ in self.items)
-        for check, message in self.items:
-            print(f"  [{check.ljust(width)}]  {message}", file=stream)
-
-    def report_warnings(self, stream=sys.stdout) -> None:
-        if not self.warnings:
-            return
-        width = max(len(check) for check, _ in self.warnings)
-        for check, message in self.warnings:
-            print(f"  [{check.ljust(width)}]  {message}", file=stream)
+        width = max(len(check) for check, _ in entries)
+        for check, message in entries:
+            print(f"  [{check.ljust(width)}]  {message}")
 
 
 def sha256_file(path: Path) -> str:
@@ -3999,18 +3994,18 @@ def main(argv: list[str] | None = None, findings: Findings | None = None) -> int
         if scanned is None:
             print()
             print("FAIL")
-            findings.report()
+            findings.report(findings.items)
             return 1
         total_records += scanned
 
     print()
     if findings.warnings:
         print(f"WARN -- {len(findings.warnings)} warning(s) (advisory, not failures):")
-        findings.report_warnings()
+        findings.report(findings.warnings)
         print()
     if findings:
         print(f"FAIL -- {len(findings.items)} finding(s):")
-        findings.report()
+        findings.report(findings.items)
         return 1
     print(f"OK -- {total_records} record(s) clean across {len(experiments)} experiment(s)")
     return 0
