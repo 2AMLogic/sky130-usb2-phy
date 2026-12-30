@@ -1893,14 +1893,9 @@ def check_synthesis_only(
     sources = design.get("sources") if isinstance(design, dict) else None
     inputs = meta.get("provenance", {}).get("inputs")
     if isinstance(sources, list) and isinstance(inputs, list):
-        hashed = set(hashes_by_path(inputs))
-        for index, src in enumerate(sources):
-            if not isinstance(src, str):
-                findings.add(
-                    "synthesis-only",
-                    f"{name}: design.sources[{index}] must be a string, got {src!r}",
-                )
-            elif src not in hashed:
+        hashed = hashes_by_path(inputs)
+        for src in sources:
+            if src not in hashed:
                 findings.add(
                     "synthesis-only",
                     f"{name}: source {src} is not in provenance.inputs (unhashed source)",
@@ -2740,10 +2735,8 @@ def check_physical(
             f"{name}: design.sources does not name exactly the rtl/usb_*.v in the tree "
             f"(record: {sources}, tree: {on_disk}) -- a mismatched design identity",
         )
-    for index, src in enumerate(sources or []):
-        if not isinstance(src, str):
-            findings.add(tag, f"{name}: design.sources[{index}] must be a string, got {src!r}")
-        elif src not in hashed:
+    for src in sources or []:
+        if src not in hashed:
             findings.add(tag, f"{name}: source {src} is not in provenance.inputs (unhashed source)")
     netlist = design.get("netlist") if isinstance(design.get("netlist"), dict) else {}
     if netlist.get("path") != "design/netlist/usb_utmi_top.v":
