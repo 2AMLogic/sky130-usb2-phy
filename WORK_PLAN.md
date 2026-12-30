@@ -6,7 +6,7 @@ machine-generated and is overwritten wholesale on each update; nothing
 outside the markers is touched by automation.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-30T08:44:21Z (snapshot; compare against live labels)_
+_Generated: 2026-12-30T10:16:12Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -32,10 +32,9 @@ Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human 
 
 Human-approved issues (`loom:issue`) ready for implementation — excluding held (`loom:blocked`/`loom:operator`/`loom:frozen`), `loom:building`, and issues with an open linked PR (native admission `OPEN_PR`; listed under Issues with Open PRs).
 
-- **#1214**: Index selected campaign stems once for Monte Carlo recovery
-- **#1249**: Reuse limited_request in the skew, pull-up and receiver spec-limit tests
-- **#1250**: Share the synthetic D+ pull-up ladder and pad-voltage helpers across simulation tests
-- **#1252**: Skip evidence metadata subprocesses for PVT debug probes
+- **#1267**: Share the measured white-box name-failure rule across the post-layout evidence checks
+- **#1280**: Use one JSON loader for committed Monte Carlo campaign members
+- **#1283**: Scan the signoff fixture record directory once for both UTMI corners
 
 ## Issues with Open PRs (Not Dispatchable)
 
@@ -50,37 +49,37 @@ Issues currently being built (`loom:building`).
 - **#1078**: Re-run post-layout reports for the three receiver cells on the current layouts
 - **#1080**: usb_rx_framer misses an 82 ns EOP sampled as 10 cycles when rxd changes at the sixth SE0 sample
 - **#1086**: usb_rx_cdc: RxActive can fall before the last received byte is taken
-- **#1152**: Stop parsing UTMI record history after signoff finds all three producers
 - **#1188**: Drop the unused previous level from ReceiverSkew.offset
 - **#1197**: Remove six unused imports from the differential_driver layout generator
-- **#1218**: Define flow record header delimiters and JSON decoding once
-- **#1223**: Share the stored evidence table check across corner records, Monte Carlo records and campaign summaries
-- **#1225**: Reuse the campaign naming rule in stored mismatch coverage lint
-- **#1229**: Centralize seven repeated SHA-256 pin expressions in the signoff checker
-- **#1230**: Capture each experiment’s live mc.json once during lint
-- **#1232**: Reuse the shared cocotb Monitor for the bit-sync sampler
-- **#1234**: Scan each receiver waveform once per edge-skew transition
-- **#1235**: Share raw PEX check rows between the single-ended receivers and D+ pull-up
-- **#1238**: Share the RX sampling loop across both error-reporting modes
+- **#1264**: List simulation experiments once in the analog evidence lint
+- **#1265**: Reuse the live manifest parse in both flow lint checks
+- **#1269**: Identify the as-built netlist with one FV source-row lookup
+- **#1270**: Share the power-connectivity validation for native and curated analog LVS
+- **#1271**: Define the DR-0017 build corner once
+- **#1273**: Remove repeated receiver ERC and LVS mutation cases
+- **#1274**: Share the flow document parametrization across five record lint tests
+- **#1275**: Resolve compared envelope filenames in one artifact traversal
+- **#1276**: Remove the test-only grader_identity_problem wrapper from the signoff gate
+- **#1277**: Reuse STA slack and violation fields across evidence writers and lint
+- **#1278**: Count artifact manifests from the paths checked by lint
+- **#1279**: Reuse the shared FV count projection in synthesis records
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-- **#1251**: refactor: define flow record header delimiters and JSON decoding once
-- **#1253**: refactor(verification): share the RX sampling loop across both error-reporting modes
-- **#1254**: Capture each experiment's live mc.json once during lint
-- **#1255**: Share raw PEX check rows between the SE receivers and D+ pull-up
-- **#1256**: Centralize the signoff SHA-256 pin format in sha256_bytes
-- **#1257**: Reuse the shared cocotb Monitor for the bit-sync sampler
+- **#1282**: List simulation experiments once in the analog evidence lint
+- **#1284**: Share flow document parametrization across record tests
+- **#1285**: refactor: resolve compared envelope filenames in one artifact traversal
+- **#1286**: refactor: use the grader probe directly in the signoff skip marker
+- **#1287**: Remove duplicate receiver ERC and LVS mutation cases
 
 ## Approved (Awaiting Merge)
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides), and PRs marked `*(draft: not queued)*` are drafts the Champion queue skips.
 
 - **#1164**: sim(pex): full-corner post-layout records for the three receiver cells — closes #1078 *(held: champion merge-risk hold)*
-- **#1247**: Reuse the campaign naming rule in stored mismatch coverage lint — closes #1225
-- **#1248**: Scan each receiver waveform once per edge-skew transition — closes #1234
+- **#1281**: fix: count the artifact manifest paths checked by lint — closes #1278
 
 ## Proposed
 
@@ -119,11 +118,11 @@ Issues carrying `loom:curated`.
 | Operator merge-risk holds | 1 |
 | Very important | 1 |
 | Important | 4 |
-| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 4 |
-| In Progress (`loom:building`) | 15 |
+| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 3 |
+| In Progress (`loom:building`) | 17 |
 | Held, no other bucket | 2 |
-| PRs awaiting review | 6 |
-| Approved PRs awaiting merge | 3 |
+| PRs awaiting review | 5 |
+| Approved PRs awaiting merge | 2 |
 | Curated | 5 |
 | Architect / Hermit proposals | 13 |
 | Active epics | 1 |

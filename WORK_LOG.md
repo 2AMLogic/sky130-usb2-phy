@@ -13,6 +13,20 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-30
 
+- **PR #1253**: refactor(verification): share the RX sampling loop across both error-reporting modes
+- **PR #1251**: refactor: define flow record header delimiters and JSON decoding once
+- **PR #1272**: Index selected campaign stems once for Monte Carlo recovery
+- **PR #1261**: perf: stop scanning UTMI records once all producers are found
+- **PR #1257**: Reuse the shared cocotb Monitor for the bit-sync sampler
+- **PR #1262**: test: reuse limited_request in skew, pull-up and receiver spec-limit tests
+- **PR #1260**: Share the stored evidence table check across records and campaign summaries
+- **PR #1268**: Share the synthetic D+ pull-up ladder and pad-voltage helpers across simulation tests
+- **PR #1266**: Skip evidence metadata lookups for PVT debug probes
+- **PR #1256**: Centralize the signoff SHA-256 pin format in sha256_bytes
+- **PR #1255**: Share raw PEX check rows between the SE receivers and D+ pull-up
+- **PR #1254**: Capture each experiment's live mc.json once during lint
+- **PR #1247**: Reuse the campaign naming rule in stored mismatch coverage lint
+- **PR #1248**: Scan each receiver waveform once per edge-skew transition
 - **PR #1246**: Share the SKY130 deck pin across the three analog ERC checks
 - **PR #1241**: refactor(flow): read the UTMI DRC deck hash from the loaded coverage document
 - **PR #1244**: Share UTMI physical ERC connectivity fields between minting and lint
