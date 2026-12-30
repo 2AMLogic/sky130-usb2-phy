@@ -4,7 +4,7 @@
   `spec/architecture.md` are not edited. The PR that adds it changes no STA or
   P&R request, no lint rule and no eligibility computation, and neither does
   the 2026-12-22 revision.
-- **Date**: 2026-12-21. Revised 2026-12-22 (issue #894).
+- **Date**: 2026-12-21. Revised 2026-12-22 (#894) and 2026-12-30 (#1077).
 - **Decided by**: proposed by the Builder agent, issue #861. Needs operator
   ratification, and is **not** self-ratified by the PR that adds it.
 - **Related**: #861; #894 (the 2026-12-22 revision); #557 (hold failure and the
@@ -32,6 +32,11 @@ the 39-bit interface, as measured. For the 41-bit interface, the 36
 unconstrained endpoints are measured (run `20261222-082604-7ceb48f`) and what
 would remain under this budget is labelled as expected.
 
+**Revised 2026-12-30 (#1077).** DR-0014 Decision 4 removes the two
+`XcvrSelect` input bits. The current interface has 39 port bits, including
+13 link-side input bits. Neither removed bit had a capture endpoint. The
+dated measurements below describe their respective netlists.
+
 ## Context
 
 ### What forced this
@@ -49,7 +54,7 @@ and the port table, and none gives a port an arrival or a required time.
 ### The 33 endpoints, confirmed
 
 Historical: the 2026-12-20 netlist, 39 port bits, before `pullup_en` and
-`rxd` existed. Kept as measured; today's interface is the next subsection.
+`rxd` existed. The following subsection describes the subsequent 41-bit interface.
 
 The committed envelopes list a 20-name sample of the 33 (`truncated: true`).
 The probe resolved the rest on the routed DEF that record
@@ -73,7 +78,7 @@ flops, and the engine lists none of them.
 ### The interface since: `pullup_en` and `rxd` (2026-12-22)
 
 Two ports were added after that run. Both are in `rtl/usb_utmi_top.v` (`:319`
-to `:328`), and the port list is now 41 bits.
+to `:328`), bringing the port list to 41 bits at that revision.
 
 - **`pullup_en`**, an output (#859). It is the `TermSelect` synchronizer's
   second stage, wired to its port with no cell between
@@ -131,8 +136,8 @@ primary text. DR-0001 Decision 4 asks for that in a superseding record, and
 
 ## Decision
 
-Each of the 41 port bits of `usb_utmi_top` gets one row, and the rows sum to
-41. `T_utmi` is the 33.333 ns `clk_utmi` period and `T_144` the 6.944 ns
+Each of the 39 port bits of `usb_utmi_top` gets one row, and the rows sum to
+39. `T_utmi` is the 33.333 ns `clk_utmi` period and `T_144` the 6.944 ns
 `clk_144` period, both as the STA request already declares them.
 
 | # | Ports (bits) | Class | Constraint or exception |
@@ -140,7 +145,7 @@ Each of the 41 port bits of `usb_utmi_top` gets one row, and the rows sum to
 | — | `clk_144`, `clk_utmi` (2) | clocks | unchanged: the two `create_clock` periods and the asynchronous `clock_groups` already in `flow/request-sta-usb_utmi_top.json` |
 | 1 | `DataIn[7:0]`, `RxValid`, `RxActive`, `RxError`, `TxReady`, `LineState[1:0]` (14) | link-side outputs | output delay against `clk_utmi`: `min_ns` 0.0, `max_ns` 20.0 |
 | 2 | `Clock` (1) | forwarded clock | must be the `clk_utmi` net; output delay against `clk_utmi`, `max_ns` 0.0, no `min_ns` |
-| 3 | `TxValid`, `DataOut[7:0]`, `OpMode[1:0]`, `SuspendM`, `TermSelect`, `XcvrSelect[1:0]` (15) | link-side inputs | input delay against `clk_utmi`: `min_ns` 0.0, `max_ns` 20.0, as a declaration that nothing checks; plus a 3.472 ns skew rule on `DataOut` against `TxValid` |
+| 3 | `TxValid`, `DataOut[7:0]`, `OpMode[1:0]`, `SuspendM`, `TermSelect` (13) | link-side inputs | input delay against `clk_utmi`: `min_ns` 0.0, `max_ns` 20.0, as a declaration that nothing checks; plus a 3.472 ns skew rule on `DataOut` against `TxValid` |
 | 4 | `tx_dp`, `tx_dn`, `tx_oe`, `tx_drive_en`, `pullup_en` (5) | pad-side outputs | output delay against `clk_144`: `max_ns` 3.472, no `min_ns`; plus a 0.25 ns skew bound on the `tx_dp`/`tx_dn` pair, which `pullup_en` does not get |
 | 5 | `rxd`, `dp`, `dm` (3) | pad-side inputs | exception: asynchronous. No delay against either local clock |
 | 6 | `Reset` (1) | asynchronous reset | exception: `false_path_from` |
@@ -205,7 +210,7 @@ them at the PHY boundary between 0 ns and **20.0 ns** after the edge. In Figure
 33's terms:
 
 - `Tdsu` (`DataOut[7:0]`) and `Tcsu` (`TxValid`, `OpMode[1:0]`, `SuspendM`,
-  `TermSelect`, `XcvrSelect[1:0]`): **13.333 ns minimum**.
+  `TermSelect`): **13.333 ns minimum**.
 - `Tdh` and `Tch`: **0 ns minimum**.
 
 As a request field that is `min_ns` 0.0 and `max_ns` 20.0 against `clk_utmi`.
@@ -221,12 +226,8 @@ truthfully and that is all it does. What protects these inputs is the
 synchronizer structure, the cocotb suite and the `sta_cdc` probe session, as
 before.
 
-`TermSelect` and `XcvrSelect[1:0]` take the same entry. All three ports were
-unconnected on the netlist probed, so none had a timing endpoint there
-(Context). On the current interface #859 has given `TermSelect` a consumer and
-a capture pin; only `XcvrSelect[1:0]` still has none. The tool accepts a delay
-on an unconnected port (probe), and `XcvrSelect[1:0]` is listed so that the
-port list and the budget do not drift apart.
+`TermSelect` takes the same input-delay entry. Its synchronizer has a
+capture pin on the interface with `pullup_en` (#859).
 
 **The rule that is real: `DataOut` against `TxValid`.** On the first byte of a
 packet the link raises `TxValid` in the cycle it first presents `DataOut`.
@@ -352,7 +353,7 @@ Keys are literal bit names, as `klt sta` requires.
   `LineState[0]`, `LineState[1]` and `DataIn[0]` to `DataIn[7]`.
 - The `tx_dp` entry repeats for `tx_dn`, `tx_oe`, `tx_drive_en` and `pullup_en`.
 - The `TxValid` entry repeats for `DataOut[0]` to `DataOut[7]`, `OpMode[0]`,
-  `OpMode[1]`, `SuspendM`, `TermSelect`, `XcvrSelect[0]` and `XcvrSelect[1]`.
+  `OpMode[1]`, `SuspendM` and `TermSelect`.
 
 The two skew rules have no request field. Decision 4's is computed from
 `report_ports`. The link's half of Decision 3's is the link integrator's to

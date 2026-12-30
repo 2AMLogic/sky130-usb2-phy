@@ -13,9 +13,8 @@
 //      synchronizers Decision 3's "Reset scheme" specifies, for the logic
 //      this top itself owns.
 //
-// Everything below is fixed by the ratified spec plus that decision
-// record; nothing here relaxes or reinterprets either. Where this module
-// makes an integration-level choice the record does not spell out (the
+// The FS-only interface incorporates DR-0014 Decision 4. Where this module
+// makes an integration-level choice DR-0001 does not spell out (the
 // `TxReady` acknowledge crossing, the `OpMode == 2'b01` / `SuspendM == 0`
 // driver gating, the `DataOut` skew guard), the choice and its derivation
 // are stated explicitly below rather than left implicit in the code.
@@ -23,10 +22,9 @@
 // =====================================================================
 // Port table -- cross-referenced to decision record #9, Decision 4
 // =====================================================================
-// Every row of Decision 4's "Full UTMI port table" appears here
-// name-for-name and width-for-width. The last block is the pad-side
-// interface owed to the analog front end (`spec/usb2-phy.md` §6), which
-// Decision 4's UTMI-only table does not cover.
+// The UTMI ports follow DR-0001 as amended by DR-0014 Decision 4.
+// The last block lists the pad-side interface to the analog front end
+// (`spec/usb2-phy.md` §6).
 //
 // | Port              | Dir | W | Decision 4 row / source                 |
 // |-------------------|-----|---|-----------------------------------------|
@@ -50,8 +48,6 @@
 // |                   |     |   | non-driving, `10` bit-stuff/NRZI bypass, |
 // |                   |     |   | `11` reserved.                           |
 // | `TermSelect`      | in  | 1 | `TermSelect` -- FS termination select.    |
-// | `XcvrSelect[1:0]` | in  | 2 | `XcvrSelect` -- "2 (canonical UTMI       |
-// |                   |     |   | width; only the FS encoding is wired)".  |
 // | `SuspendM`        | in  | 1 | `SuspendM` -- active-low suspend.         |
 // | `clk_144`         | in  | 1 | Decision 1/2: 144 MHz oversampling clock, |
 // |                   |     |   | PLL-supplied (not generated here).       |
@@ -97,13 +93,10 @@
 // =====================================================================
 // 30 -> 144 MHz, all 2-flop synchronizers per Decision 3's depth choice:
 //
-//   `OpMode[1:0]`, `TermSelect`, `XcvrSelect[1:0]`, `SuspendM`
+//   `OpMode[1:0]`, `TermSelect`, `SuspendM`
 //       Quasi-static control. Straight 2-flop synchronizer per bit,
-//       exactly as the table's rows say. Multi-bit fields (`OpMode`,
-//       `XcvrSelect`) are quasi-static: the link controller does not
-//       reconfigure them mid-packet, so per-bit skew during a change is
-//       not a correctness hazard (this is the table's own "quasi-static"
-//       qualifier, not an assumption added here).
+//       as specified in the CDC table. The link controller changes
+//       `OpMode` between packets, so its bits can settle independently.
 //
 //   `TxValid` (+ one extra destination-domain flop -- see below)
 //       Level, held until acknowledged (Decision 3's `TxValid` row:
@@ -210,16 +203,7 @@
 // gate touches `usb_tx_serializer.v`, whose FSM continues to run (and to
 // acknowledge bytes) exactly as it does in normal operation.
 //
-// `XcvrSelect` is synchronized here because Decision 3's table specifies
-// the crossing, but it has **no consumer inside this repo**: Decision 4
-// states this FS-only device treats every `XcvrSelect` encoding as
-// don't-care. No fake load is invented for it; its synchronized 144 MHz-
-// domain net (`xcvr_select_144`) is the attachment point for a future
-// consumer, and is verified as a synchronizer by this repo's testbench. A
-// synthesis run will prune it until a consumer exists -- expected, and
-// recorded here rather than hidden.
-//
-// `TermSelect` does have its consumer. Decision 3's table routes it to "the
+// Decision 3's table routes `TermSelect` to "the
 // 144 MHz domain logic that drives the pull-up/pull-down control interface
 // (`spec/usb2-phy.md` §6)", and §6's pull-up/pull-down row asks for a
 // "single-bit pull-up enable/disable". That row's digital end is
@@ -314,7 +298,6 @@ module usb_utmi_top #(
 
     input  wire [1:0]  OpMode,
     input  wire        TermSelect,
-    input  wire [1:0]  XcvrSelect,
     input  wire        SuspendM,
 
     // ---- pad-side interface (spec/usb2-phy.md §6, analog front end) ----
@@ -358,7 +341,6 @@ module usb_utmi_top #(
     reg        txvalid_s1, txvalid_s2, txvalid_s3;
     reg [7:0]  dataout_s1, dataout_s2;
     reg [1:0]  opmode_s1,  opmode_s2;
-    reg [1:0]  xcvrsel_s1, xcvrsel_s2;
     reg        termsel_s1, termsel_s2;
     reg        suspendm_s1, suspendm_s2;
 
@@ -371,8 +353,6 @@ module usb_utmi_top #(
             dataout_s2  <= 8'h00;
             opmode_s1   <= 2'b00;
             opmode_s2   <= 2'b00;
-            xcvrsel_s1  <= 2'b00;
-            xcvrsel_s2  <= 2'b00;
             termsel_s1  <= 1'b0;
             termsel_s2  <= 1'b0;
             suspendm_s1 <= 1'b1;
@@ -388,8 +368,6 @@ module usb_utmi_top #(
             dataout_s2  <= dataout_s1;
             opmode_s1   <= OpMode;
             opmode_s2   <= opmode_s1;
-            xcvrsel_s1  <= XcvrSelect;
-            xcvrsel_s2  <= xcvrsel_s1;
             termsel_s1  <= TermSelect;
             termsel_s2  <= termsel_s1;
             suspendm_s1 <= SuspendM;
@@ -400,7 +378,6 @@ module usb_utmi_top #(
     wire       txvalid_144     = txvalid_s3;
     wire [7:0] dataout_144     = dataout_s2;
     wire [1:0] opmode_144      = opmode_s2;
-    wire [1:0] xcvr_select_144 = xcvrsel_s2;   // no in-repo consumer (header)
     wire       term_select_144 = termsel_s2;   // drives `pullup_en` (header)
     wire       suspendm_144    = suspendm_s2;
 

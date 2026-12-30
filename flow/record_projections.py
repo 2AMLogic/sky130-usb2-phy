@@ -236,7 +236,7 @@ def utmi_erc_fields(erc_report: dict, *, strict_ids: bool) -> dict:
 
 WHITEBOX_TESTS: dict[str, dict] = {
     "test_control_input_synchronizer_depth_is_two": {
-        "reads": ["term_select_144", "xcvr_select_144", "suspendm_144", "opmode_144"],
+        "reads": ["term_select_144", "suspendm_144", "opmode_144"],
         "assert": "each 30 -> 144 MHz control crossing is a 2-flop synchronizer",
     },
     "test_txvalid_lags_dataout_by_the_skew_guard_flop": {

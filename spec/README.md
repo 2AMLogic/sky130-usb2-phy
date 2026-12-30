@@ -49,7 +49,7 @@ spec/
 | [0011](decision-records/0011-utmi-top-io-timing-budget.md) | I/O timing budget for the UTMI top (`usb_utmi_top`) | Proposed |
 | [0012](decision-records/0012-pullup-enable-sequencing.md) | The D+ pull-up enable: what drives it, and what it survives | Proposed |
 | [0013](decision-records/0013-pll-lvs-status.md) | LVS status of the pinned `sky130-pll` reference | Proposed |
-| [0014](decision-records/0014-utmi-105-port-table-reconciliation.md) | The UTMI port table against the primary UTMI 1.05 text | Proposed |
+| [0014](decision-records/0014-utmi-105-port-table-reconciliation.md) | The UTMI port table against the primary UTMI 1.05 text | Decision 4 ratified (#1077); other decisions proposed |
 | [0015](decision-records/0015-pad-side-receive-interface.md) | The pad-side receive interface: `rxd` carries the data, the single-ended pair qualifies it | Proposed |
 | [0016](decision-records/0016-fs-pad-capacitance-and-receiver-hysteresis.md) | Full-speed pad capacitance and single-ended receiver hysteresis | Proposed |
 | [0017](decision-records/0017-utmi-top-layout-of-record.md) | The `usb_utmi_top` layout of record is the build that closes at all six corners | Proposed |

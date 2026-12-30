@@ -51,7 +51,7 @@ core carrying speculative HS accommodations today. See Decision Log §8.1.
 | Interface | **UTMI** (not UTMI+) |
 | Data bus width | 8 bits, parallel |
 | Interface clock | 30 MHz (FS operation) |
-| Core signals | `TxValid`, `TxReady`, `DataOut[7:0]` (TX path); `RxValid`, `RxActive`, `RxError`, `DataIn[7:0]` (RX path); `LineState[1:0]`; `OpMode[1:0]`; `TermSelect`; `XcvrSelect`; `SuspendM`; `Reset` |
+| Core signals | `TxValid`, `TxReady`, `DataOut[7:0]` (TX path); `RxValid`, `RxActive`, `RxError`, `DataIn[7:0]` (RX path); `LineState[1:0]`; `OpMode[1:0]`; `TermSelect`; `SuspendM`; `Reset` |
 
 **Decision: UTMI, not UTMI+, at 8-bit width, 30 MHz.** UTMI+'s additions
 over UTMI (OTG session-request signaling, Serial-Mode/carkit interfaces,

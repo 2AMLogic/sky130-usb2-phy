@@ -1,14 +1,10 @@
 # 0014: The UTMI port table against the primary UTMI 1.05 text
 
-- **Status**: proposed. It changes no RTL, no testbench, no flow request and
-  no signoff evidence. Where DR-0001 Decision 4 departs from the
-  specification it recommends one disposition, adopt or deviate, and **the
-  operator chooses**. Nothing about the interface changes until the operator
-  ratifies a disposition, and an adopted change is then implemented in its
-  own approved issue.
+- **Status**: Decision 4 ratified on 2026-12-30 ([operator ruling on #1077](https://github.com/2AMLogic/sky130-usb2-phy/issues/1077#issuecomment-8229186478)).
+  Decisions 1, 2, 3 and 5 remain proposed.
 - **Date**: 2026-12-22
-- **Decided by**: proposed by the Builder agent, issue #869. Needs operator
-  ratification, and is **not** self-ratified by the PR that adds it.
+- **Decided by**: proposed by the Builder agent in #869. The operator approved
+  removing `XcvrSelect` from the FS-only interface in #1077.
 - **Related**: #869; DR-0001 Decisions 2 to 4 (the clock, the CDC discipline
   and the port table reconciled here); DR-0011 (the I/O timing budget,
   written in this repo's names); DR-0012 (attachment through `TermSelect`);
@@ -263,8 +259,8 @@ integration document, and each integration is checked by a direction lint.
   streams `signoff/README.md` cites today are `20261221-222119-399ab14` and
   `20261221-234506-18a2c93`. That is the re-mint DR-0012 caused for
   `pullup_en`.
-- **One re-mint, not two.** If Decision 4 is ratified as well, both land in
-  one change.
+- **Separate ratifications.** Decision 4 was approved separately in #1077.
+  A later bus rename would require its own evidence run.
 
 ### Decision 3 — `TermSelect`: keep it, recorded as an extension
 
@@ -319,14 +315,14 @@ and 1 for the FS transceiver (Table 1), and it is "not provided" in FS Only
 and LS Only implementations (Table 1; §2.1; §5.17; the note under Figure 40).
 There are two encodings. LS is another kind of UTM, not a third value.
 
-**This repo** declares two bits (`rtl/usb_utmi_top.v:282`). DR-0001 Decision
+**At the time of the proposal**, this repo declared two bits (`rtl/usb_utmi_top.v:282`). DR-0001 Decision
 4 calls that the canonical UTMI width, which it is not, and keeps it so that
-a future HS effort need not widen the port. Nothing consumes it: the
-synchronized copy is described as the attachment point for a future consumer
-(`:367`), synthesis prunes it, and DR-0011's Context records that it has no
+a future HS effort need not widen the port. Nothing consumed it. The RTL reserved its
+synchronized copy for a future consumer (`:367`), synthesis pruned it, and
+DR-0011's Context records that it had no
 pin connection in the as-built netlist.
 
-**Proposed: adopt the FS Only list.** The port is removed. This supersedes
+**Ratified (#1077): adopt the FS Only list.** The port is removed. This supersedes
 the `XcvrSelect` rows of DR-0001 Decisions 3 and 4 and the name in §3's
 "Core signals" row.
 
@@ -339,18 +335,11 @@ the `XcvrSelect` rows of DR-0001 Decisions 3 and 4 and the name in §3's
    repo. A future HS effort is a new transceiver, not this port widened.
 3. It changes no behaviour. No logic reads it.
 
-**What removal touches.** The port and its synchronizer in
-`rtl/usb_utmi_top.v`; `verification/test_usb_utmi_top.py` (lines 148, 794
-and 804: the drive, and the synchronizer-depth test's list);
-`flow/postlayout_verify_utmi_top.py:141`; `signoff/spec/digital-rows.json:37`;
-DR-0011's class 3 (15 bits to 13), its request-field block and its count of
-39 port bits (to 37); `rtl/README.md`; `docs/characterization.md`. The
-netlist changes, so the evidence is re-minted, together with Decision 2 if
-both are ratified.
-
-**If the operator keeps it**, narrow it to one bit, so that the width
-matches, and record it as an extension like `TermSelect`. Two bits have no
-reading in the specification.
+**Integration.** Consumers must drop the two-bit input from their
+instantiations. The top now has 39 port bits, including 13 link-side
+inputs in DR-0011 class 3. The removed bits had no capture endpoints.
+The physical and post-layout records for this interface are indexed in
+`docs/characterization.md`.
 
 ### Decision 5 — Letter case: keep this repo's spelling
 
@@ -429,9 +418,8 @@ periods.
 
 ## Consequences
 
-- **Nothing moves until the operator rules.** Until then the interface is as
-  `rtl/usb_utmi_top.v` declares it, DR-0001 Decision 4 is the port table of
-  record, and a SIE is connected by the mapping in Decision 2.
+- **Current interface.** DR-0001 as amended by Decision 4 defines the
+  FS-only port list. The bus-name mapping in Decision 2 still applies.
 - **With Decisions 2 to 5 as proposed, the link sees the specification's
   8-bit interface (Figure 40) with three differences.** `TermSelect` is
   present, `CLK` runs at 30 MHz, and the five `TX` and `RX` names differ in

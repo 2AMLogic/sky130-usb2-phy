@@ -34,7 +34,7 @@
     {
       "id": "utmi-core-signal-set",
       "spec_section": "3",
-      "requirement": "Core signal set: TxValid, TxReady, DataOut, RxValid, RxActive, RxError, DataIn, LineState, OpMode, TermSelect, XcvrSelect, SuspendM, Reset"
+      "requirement": "Core signal set: TxValid, TxReady, DataOut, RxValid, RxActive, RxError, DataIn, LineState, OpMode, TermSelect, SuspendM, Reset"
     },
     {
       "id": "oversampling-ratio",
