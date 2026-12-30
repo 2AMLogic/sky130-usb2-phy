@@ -559,13 +559,10 @@ def check_inventory_members(
     The item 9 inventory is parsed once, here: its members are re-hashed and
     check_item9_complete proves those same members cover every testbench,
     whether or not a member's hash failed, so a stale member and a missing
-    testbench are both reported. The leaf GDS streams are hashed through
-    ``digests``, a gate run's shared memo of observed digests: they are the
-    layout input of the native analog citations too, so the first check to
-    open one records what it read and the other judges that same observation
-    against its own recorded hash (issue #663). Every other member is hashed
-    here alone. A standalone call reads the inventories and hashes the
-    members afresh.
+    testbench are both reported. Each member compares its recorded pin with
+    the digest observed for its path on this run. Repeated entries and other
+    checks that cite the same file share that observation. A standalone
+    call reads the inventories and hashes the members afresh.
     """
     inventories = inventories if inventories is not None else _read_anchored_inventories()
     digests = digests if digests is not None else {}
@@ -588,11 +585,7 @@ def check_inventory_members(
             if not member_path.is_file():
                 fail(f"{name}: inventoried file {member['path']} does not exist")
                 bad = True
-            elif (
-                _digest(member_path, digests)
-                if member["path"] in ANALOG_LEAF_GDS
-                else sha256_file(member_path)
-            ) != member["sha256"]:
+            elif _digest(member_path, digests) != member["sha256"]:
                 fail(
                     f"{name}: inventoried file {member['path']} changed since "
                     "the inventory was taken (stale).\n"
@@ -747,12 +740,6 @@ NATIVE_CITATIONS = {
     "4.analog": {"lvs"},
     "11.analog": {"erc", "lvs"},
 }
-# The five committed leaf GDS streams: members of the item 2 analog inventory
-# and the layout input of every native report of their leaf. Within one gate
-# invocation both checks share one observed digest of each (issue #663).
-ANALOG_LEAF_GDS = frozenset(
-    f"layout/analog/{leaf}/{leaf}.gds" for leaf in NATIVE_LEAVES
-)
 
 
 def _repo_rel(path: str | dict) -> str | None:
@@ -1051,8 +1038,8 @@ def _set_digest(members: dict[str, str]) -> str:
 def _digest(path: Path, digests: dict[Path, str]) -> str:
     """`sha256_file(path)` as observed once per gate run.
 
-    ``digests`` is one invocation's memo of the files more than one re-hash
-    check opens. The committed artifacts the digital checks bind (issue #639)
+    ``digests`` is one invocation's memo, shared by repeated inventory
+    entries. It also covers the artifacts the digital checks bind (issue #639)
     -- the routed GDS, the as-built netlist and the synthesis netlist are
     each bound by more than one of item 2, the native digital citations and
     item 7 -- and the specification sources the rows files record (issue
