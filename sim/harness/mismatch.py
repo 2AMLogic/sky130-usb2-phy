@@ -337,14 +337,14 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
         # that has a complete one (every sample simulated), else from the last that has any.
         # Only the selected output directories are copied, once every candidate has been compared.
         chosen: dict[str, tuple[dict, Path | None]] = {}  # by request: envelope entry, its output directory
+        selected = {c["stem"] for c in campaigns}
         for k, d in enumerate(from_work):
             envelope_bytes = (d / "klt-batch-set.json").read_bytes()
             src = json.loads(read_text_bytes(envelope_bytes))
             (work / f"klt-batch-set-{k}.json").write_bytes(envelope_bytes)
             for r in src.get("requests", []):
                 stem = Path(r["request"]).name.removesuffix(".request.json")
-                c = next((c for c in campaigns if c["stem"] == stem), None)
-                if c is None:
+                if stem not in selected:
                     continue
                 for suffix in (".request.json", ".spice"):
                     if (d / f"{stem}{suffix}").read_bytes() != (work / f"{stem}{suffix}").read_bytes():
