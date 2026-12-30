@@ -632,9 +632,10 @@ changed testbench inputs (`signoff/README.md`).
 It also renders `diff-receiver-pex/testbench/diff_receiver_pex_tb.spice` from the
 deck that `diff-receiver-sensitivity/testbench/tb.json` names: the stimulus cards
 are copied, the three receiver instances are reordered to the DUT shim's pin
-order, and the generator writes the PEX header with a DUT `.include` relative to
-the deck named in each request. Make stimulus edits in the sensitivity deck and
-PEX header edits in the generator.
+order, and the generator writes the PEX header. Each deck keeps its own DUT
+`.include`; a refresh is refused unless that include resolves, from the path the
+request names, to a `differential_receiver` shim in the extracted pin order. Make
+stimulus edits in the sensitivity deck and PEX header edits in the generator.
 
 ## diff-receiver-mismatch, se-receiver-mismatch (Monte Carlo, T1 item 6)
 

@@ -200,6 +200,7 @@ def copy_generator_tree(dst):
 
 DIFF_DECK = "diff-receiver-sensitivity/testbench/diff_receiver_tb.spice"
 DIFF_PEX_DECK = "diff-receiver-pex/testbench/diff_receiver_pex_tb.spice"
+DIFF_PEX_SHIM = "differential_receiver_pex_dut.spice"
 SE_DP_PEX_DECK = "se-receiver-dp-pex/testbench/se_rx_dp_pex_tb.spice"
 
 
@@ -212,7 +213,6 @@ def pex_deck_path(root, lbl):
     ("vcm165 cm165 0 dc 1.65", "vcm165 cm165 0 dc 1.6"),
     ("x08 dm08 dp08", "x08 dp08 dm08"),
     ("sensitivity, post-layout", "thresholds, post-layout"),
-    ('.include "differential_receiver_pex_dut.spice"', '.include "other.spice"'),
 ])
 def test_diff_pex_deck_drift_is_reported_and_repaired(tmp_path, monkeypatch, capsys, before, after):
     copy_generator_tree(tmp_path)
@@ -250,16 +250,19 @@ def test_diff_pex_deck_follows_the_sensitivity_deck(tmp_path, monkeypatch, capsy
     "x9 vdd 0 dp dm rxd differential_receiver m=2",
     "x9 vdd 0 dp dm\n+ rxd differential_receiver",
     "x9 vdd 0 dp dm rxd differential_receiver\n* instance parameter\n+ m=2",
+    "x9 vdd 0 dp dm rxd differential_receiver\n$ annotation\n+ alternate",
+    "x9 vdd 0 dp dm rxd differential_receiver\n# annotation\n+ alternate",
+    "x9 vdd 0 dp dm rxd differential_receiver\n  // annotation\n\n+ alternate",
     "x9 vdd 0 dp dm rxd other_cell",
 ])
 def test_diff_pex_deck_rejects_a_card_it_cannot_reorder(card):
     with pytest.raises(ValueError, match="cannot reorder"):
-        gen.diff_pex_deck(card + "\n", gen.DIFF_PEX_SHIM)
+        gen.diff_pex_deck(card + "\n", DIFF_PEX_SHIM)
 
 
 def test_diff_pex_deck_rejects_a_second_dut_include():
     with pytest.raises(ValueError, match="sensitivity deck must supply its DUT"):
-        gen.diff_pex_deck('.inc "other.spice"\n', gen.DIFF_PEX_SHIM)
+        gen.diff_pex_deck('.inc "other.spice"\n', DIFF_PEX_SHIM)
 
 
 @pytest.mark.parametrize("path,pins", [
@@ -435,7 +438,7 @@ def test_pex_deck_is_the_file_the_runner_opens(tmp_path, monkeypatch, rel, spell
 
 @pytest.mark.parametrize("rel,shim", [
     (SE_DP_PEX_DECK, "se_receiver_dp_pex_dut.spice"),
-    (DIFF_PEX_DECK, gen.DIFF_PEX_SHIM),
+    (DIFF_PEX_DECK, DIFF_PEX_SHIM),
 ])
 @pytest.mark.parametrize("netlist", [
     "${UNSET_DECK}",
@@ -473,47 +476,24 @@ def assert_both_requests_stage_the_shim(deck, shim, tmp_path):
         assert [p.read_bytes() for p in includes] == [shim.read_bytes()]
 
 
-def test_diff_pex_refresh_targets_the_shim_from_a_nested_deck(tmp_path, monkeypatch):
-    copy_generator_tree(tmp_path)
-    monkeypatch.setattr(gen, "SIM", tmp_path)
-    deck = tmp_path / DIFF_PEX_DECK
-    nested = deck.parent / "full" / deck.name
-    nested.parent.mkdir()
-    nested.write_bytes(deck.read_bytes())
-    repoint(deck.parent / "tb-full.json", f"full/{deck.name}")
-
-    assert gen.main(["--check"]) == 1
-    assert gen.main([]) == 0
-    assert gen.main(["--check"]) == 0
-    assert nested.read_text() == deck.read_text().replace(
-        f'.include "{gen.DIFF_PEX_SHIM}"', f'.include "../{gen.DIFF_PEX_SHIM}"')
-    assert_both_requests_stage_the_shim(deck, deck.parent / gen.DIFF_PEX_SHIM, tmp_path)
+PEX_DECKS = {
+    "dp": (SE_DP_PEX_DECK, "se_receiver_dp_pex_dut.spice"),
+    "dm": ("se-receiver-dm-pex/testbench/se_rx_dm_pex_tb.spice", "se_receiver_dm_pex_dut.spice"),
+    "diff": (DIFF_PEX_DECK, DIFF_PEX_SHIM),
+}
 
 
-def test_diff_pex_aliases_with_incompatible_includes_are_refused(tmp_path, monkeypatch, capsys):
-    copy_generator_tree(tmp_path)
-    monkeypatch.setattr(gen, "SIM", tmp_path)
-    deck = tmp_path / DIFF_PEX_DECK
-    alias = deck.parent / "full" / deck.name
-    alias.parent.mkdir()
-    alias.symlink_to(deck)
-    repoint(deck.parent / "tb-full.json", f"full/{deck.name}")
-
-    before = deck.read_bytes()
-    assert gen.main([]) == 2
-    assert "require different DUT include paths" in capsys.readouterr().err
-    assert deck.read_bytes() == before
-
-
-@pytest.mark.parametrize("lbl", LINES)
+@pytest.mark.parametrize("lbl", PEX_DECKS)
 @pytest.mark.parametrize("arrangement", [
-    "full-deck-nested", "short-deck-nested", "shim-nested", "deck-symlinked"])
+    "full-deck-nested", "short-deck-nested", "shim-nested", "deck-symlinked",
+    "directory-symlinked"])
 def test_pex_refresh_keeps_a_working_dut_include(tmp_path, monkeypatch, lbl, arrangement):
     root = tmp_path / "sim"
     copy_generator_tree(root)
     monkeypatch.setattr(gen, "SIM", root)
-    deck = pex_deck_path(root, lbl)
-    shim = deck.parent / f"se_receiver_{lbl}_pex_dut.spice"
+    rel, shim_name = PEX_DECKS[lbl]
+    deck = root / rel
+    shim = deck.parent / shim_name
     declared = f'.include "{shim.name}"'
     edited = deck
     if arrangement.endswith("deck-nested"):
@@ -527,6 +507,13 @@ def test_pex_refresh_keeps_a_working_dut_include(tmp_path, monkeypatch, lbl, arr
         moved.parent.mkdir()
         shim = shim.rename(moved)
         deck.write_text(deck.read_text().replace(declared, f'.include "dut/{shim.name}"'))
+    elif arrangement == "directory-symlinked":
+        # The working include climbs from the link's target, not from the link's name.
+        edited = deck.parent / "decks/full" / deck.name
+        edited.parent.mkdir(parents=True)
+        edited.write_text(deck.read_text().replace(declared, f'.include "../../{shim.name}"'))
+        (deck.parent / "full").symlink_to(edited.parent, target_is_directory=True)
+        repoint(deck.parent / "tb-full.json", f"full/{deck.name}")
     else:
         target = deck.parent.parent / "sources" / deck.name
         target.parent.mkdir()
@@ -541,6 +528,53 @@ def test_pex_refresh_keeps_a_working_dut_include(tmp_path, monkeypatch, lbl, arr
     assert gen.main(["--check"]) == 0
     assert edited.read_bytes() == original
     assert_both_requests_stage_the_shim(deck, shim, tmp_path)
+
+
+@pytest.mark.parametrize("renamed_deck", [False, True])
+def test_diff_pex_stimulus_refresh_keeps_the_staged_dut(tmp_path, monkeypatch, renamed_deck):
+    copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", tmp_path)
+    deck = tmp_path / DIFF_PEX_DECK
+    old_shim = deck.parent / DIFF_PEX_SHIM
+    shim = old_shim.rename(deck.parent / "renamed_dut.spice")
+    old_shim.write_bytes(b"placeholder\n")
+    if renamed_deck:
+        deck = deck.rename(deck.parent / "renamed_tb.spice")
+        for name in ("tb.json", "tb-full.json"):
+            repoint(deck.parent / name, deck.name)
+    deck.write_text(deck.read_text().replace(DIFF_PEX_SHIM + '"', shim.name + '"')
+                    .replace("v(vdd)/2", "v(vdd)/3"))
+    assert_both_requests_stage_the_shim(deck, shim, tmp_path)
+
+    assert gen.main([]) == 0
+    assert gen.main(["--check"]) == 0
+    assert "v(vdd)/3" not in deck.read_text()
+    shutil.rmtree(tmp_path / "stage")
+    assert_both_requests_stage_the_shim(deck, shim, tmp_path)
+
+
+@pytest.mark.parametrize("include", [
+    "",
+    '.include "missing/differential_receiver_pex_dut.spice"',
+    '.include "diff_receiver_pex_tb.spice"',
+    '.include "../../../design/netlist/differential_receiver.spice"',
+    '.include "differential_receiver_pex_dut.spice"\n.include "differential_receiver_pex_dut.spice"',
+])
+def test_diff_pex_deck_without_a_working_dut_include_is_refused(tmp_path, monkeypatch, capsys, include):
+    root = tmp_path / "sim"
+    copy_generator_tree(root)
+    monkeypatch.setattr(gen, "SIM", root)
+    netlist = tmp_path / "design/netlist/differential_receiver.spice"
+    netlist.parent.mkdir(parents=True)
+    shutil.copy(SIM.parent / "design/netlist/differential_receiver.spice", netlist)
+    deck = root / DIFF_PEX_DECK
+    deck.write_text(deck.read_text().replace(f'.include "{DIFF_PEX_SHIM}"', include))
+    before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+
+    for argv in ([], ["--check"]):
+        assert gen.main(argv) == 2
+        assert "diff" in capsys.readouterr().err
+    assert {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == before
 
 
 @pytest.mark.parametrize("include", [
