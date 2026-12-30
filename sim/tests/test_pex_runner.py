@@ -116,15 +116,35 @@ def reference_of(cfg):
     return json.loads(cfg.reference_report.read_text())
 
 
-def envelope_from_reference(cfg, *, corners=None):
+def envelope_from_reference(cfg, *, corners=None, tb=None, reference=None):
     """A synthetic klt pex envelope over `corners` (default: exactly this bench's
     requested corners) x its measurements, schematic values lifted verbatim from
-    its own committed record (`conftest.pex_envelope`)."""
-    tb = json.loads(cfg.tb().read_text())
+    its own committed record (`conftest.pex_envelope`). A caller that already
+    decoded the request or the record passes it as `tb` / `reference`."""
+    tb = json.loads(cfg.tb().read_text()) if tb is None else tb
     names = [m["name"] for m in tb["measurements"]]
     if corners is None:
         corners = list(dict.fromkeys(cid for cid, _ in pex_equivalence.expected_pairs(tb)))
-    return pex_envelope(reference_of(cfg), corners, names)
+    return pex_envelope(reference_of(cfg) if reference is None else reference, corners, names)
+
+
+def mutated_measurement(cfg, cid, name, replace):
+    """One measurement perturbed alike in both legs, from a fresh decode of the
+    bench's request and record: the (`cid`, `name`) schematic sample and its
+    extracted delta value both become `replace(value)`, or are both removed when
+    `replace` is None. Returns (request, envelope, schematic corner, delta row)."""
+    tb = json.loads(cfg.tb().read_text())
+    reference = reference_of(cfg)
+    env = envelope_from_reference(cfg, tb=tb, reference=reference)
+    corner = next(c for c in reference["corners"] if c["corner_id"] == cid)
+    sample = next(m for m in corner["measurements"] if m["name"] == name)
+    delta = next(r for r in env["delta"] if (r["corner_id"], r["spec_row"]) == (cid, name))
+    if replace is None:
+        corner["measurements"].remove(sample)
+        del delta["extracted_value"]
+    else:
+        sample["value"] = delta["extracted_value"] = replace(sample["value"])
+    return tb, env, corner, delta
 
 
 def mismatch_first_tt_row(env):
@@ -830,19 +850,11 @@ def test_receiver_extracted_leg_failure_is_graded_not_exit_changing(
 def test_receiver_extracted_and_schematic_checks_agree(polarity, name, replace, failed_rows):
     cfg = cfg_of(f"se-receiver-{polarity}-pex")
     cid = FACTS[cfg.bench]["binding"][0]
-    env = envelope_from_reference(cfg)
-    corner = next(c for c in reference_of(cfg)["corners"] if c["corner_id"] == cid)
-    sample = next(m for m in corner["measurements"] if m["name"] == name)
-    delta = next(r for r in env["delta"] if (r["corner_id"], r["spec_row"]) == (cid, name))
-    if replace is None:
-        corner["measurements"].remove(sample)
-        del delta["extracted_value"]
-    else:
-        sample["value"] = delta["extracted_value"] = replace(sample["value"])
+    tb, env, corner, delta = mutated_measurement(cfg, cid, name, replace)
 
     thresholds = json.loads((SIM / f"se-receiver-{polarity}-thresholds/testbench/tb.json").read_text())
     points, problems = results.evaluate({"corners": [corner]}, [results.corner_key(corner)], thresholds)
-    grading = cfg.grade_extracted(cfg, env, json.loads(cfg.tb().read_text()))
+    grading = cfg.grade_extracted(cfg, env, tb)
     schematic_pass = points[0]["status"] == "ok"
     assert schematic_pass == (not failed_rows), problems
     assert grading["all_pass"] == schematic_pass
@@ -882,19 +894,11 @@ def test_pullup_extracted_and_schematic_checks_agree(name, replace, passes):
     passing it, raising, or leaking a value JSON cannot carry."""
     cfg = cfg_of("dplus-pullup-pex")
     binding = FACTS[cfg.bench]["binding"][0]
-    env = envelope_from_reference(cfg)
-    corner = next(c for c in reference_of(cfg)["corners"] if c["corner_id"] == binding)
-    sample = next(m for m in corner["measurements"] if m["name"] == name)
-    delta = next(r for r in env["delta"] if (r["corner_id"], r["spec_row"]) == (binding, name))
-    if replace is None:
-        corner["measurements"].remove(sample)
-        del delta["extracted_value"]
-    else:
-        sample["value"] = delta["extracted_value"] = replace(sample["value"])
+    tb, env, corner, delta = mutated_measurement(cfg, binding, name, replace)
 
     frozen_tb = json.loads((cfg.reference_report.parent / "tb.json").read_text())
     points, problems = results.evaluate({"corners": [corner]}, [results.corner_key(corner)], frozen_tb)
-    grading = cfg.grade_extracted(cfg, env, json.loads(cfg.tb().read_text()))
+    grading = cfg.grade_extracted(cfg, env, tb)
     schematic_pass = points[0]["status"] == "ok"
     assert schematic_pass == passes, problems
     assert grading["all_pass"] == schematic_pass
