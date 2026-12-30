@@ -480,8 +480,5 @@ def lint_experiment(exp_dir: Path, read_pins: Callable[[], dict] | None = None,
     for rec in sorted(rec_dir.glob("*.md")) if rec_dir.is_dir() else []:
         rids.add(rec.stem)
         problems += check_record(exp_dir, rec, read_pins, read_manifest, read_spec)
-    d = exp_dir / "campaigns"
-    for p in sorted(d.iterdir()) if d.is_dir() else []:
-        if not (p.is_file() and p.suffix == ".md") and p.stem not in rids:
-            problems.append(f"campaigns/{p.name}: no summary record cites it")
+    problems += el.uncited_entries(exp_dir / "campaigns", rids)
     return problems

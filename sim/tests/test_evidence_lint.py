@@ -852,3 +852,16 @@ def test_the_three_passes_share_one_listing_of_sim(tmp_path, monkeypatch):
         "a-dual: summary", "b-dual: summary", "c-campaigns: summary",
         "a-dual: mc", "b-dual: mc"]
     assert listed.count(sim) == 1
+
+
+def test_uncited_entries_skips_only_regular_markdown_in_campaigns(tmp_path):
+    for sub in ("corners", "campaigns"):
+        d = tmp_path / sub
+        (d / "dir.md").mkdir(parents=True)
+        (d / "file.md").write_text("")
+        (d / "cited.log").write_text("")
+    finding = "no summary record cites it"
+    assert lint.uncited_entries(tmp_path / "corners", {"cited"}) == [
+        f"corners/dir.md: {finding}", f"corners/file.md: {finding}"]
+    assert lint.uncited_entries(tmp_path / "campaigns", {"cited"}) == [f"campaigns/dir.md: {finding}"]
+    assert lint.uncited_entries(tmp_path / "netlist-snapshots", set()) == []
