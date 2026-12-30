@@ -431,6 +431,50 @@ def test_a_template_edited_during_run_a_reaches_neither_run_b_nor_the_record(pub
     assert template_input["content_hash"] != run_flow.sha256_file(publication.template)
 
 
+def test_matrix_and_fv_templates_are_read_once_and_pinned_as_used(publication, tmp_path, monkeypatch):
+    """The record cites the bytes `main` parsed, so a mid-run edit goes stale (#1161)."""
+    corners = publication.records.parent.parent / "corners.json"
+    rtl = tmp_path / "verification" / rs.RTL_FV_REQUEST.name
+    gatelevel = publication.records.parent / rs.FV_TEMPLATE.name
+    shutil.copyfile(rs.RTL_FV_REQUEST, rtl)
+    shutil.copyfile(rs.FV_TEMPLATE, gatelevel)
+    monkeypatch.setattr(rs, "RTL_FV_REQUEST", rtl)
+    monkeypatch.setattr(rs, "FV_TEMPLATE", gatelevel)
+    # Cite repository-relative paths, and resolve them in the same tree.
+    monkeypatch.setattr(run_flow, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(check_records, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(run_flow, "git_revision", lambda: "a" * 40)
+    originals = {path: path.read_bytes() for path in (gatelevel, rtl, corners)}
+    edited = json.dumps({"edited": True}).encode()
+    submitted: list[dict] = []
+
+    def fv_run(fv_klt, request, env):
+        submitted.append(request)
+        # Each file is edited only after the driver has consumed it.
+        for path in (gatelevel,) if len(submitted) == 2 else (corners, rtl):
+            path.write_bytes(edited)
+        return {}, 0
+
+    monkeypatch.setattr(rs, "fv_run", fv_run)
+    install_fake_synthesize(monkeypatch, [])
+    reads = record_file_reads(monkeypatch, *originals)
+
+    assert rs.main([]) == 0
+
+    assert reads == {path: ["rb"] for path in originals}
+    assert [r["hdl_toplevel"] for r in submitted] == [rs.TOP, rs.TOP]
+    meta, findings = written_record(publication)
+    assert meta["corner_matrix"]["committed"] == json.loads(originals[corners])["committed"]
+    cited = [str(path.relative_to(tmp_path)) for path in originals]
+    pins = {i["path"]: i["content_hash"] for i in meta["provenance"]["inputs"]}
+    assert [p for p in pins if p in cited] == cited  # input order unchanged
+    assert [pins[p] for p in cited] == [check_records.sha256_bytes(b) for b in originals.values()]
+    check_records.check_freshness(meta, publication.records, findings, reads=check_records.FileReads())
+    assert len(findings.items) == len(cited)
+    for name in cited:
+        assert any(f"input {name} " in str(item) for item in findings.items), name
+
+
 def edit_after_capture(monkeypatch, path: Path, replacement: bytes):
     """Simulate a scratch file changing just after the driver captures its bytes."""
     read_bytes = Path.read_bytes

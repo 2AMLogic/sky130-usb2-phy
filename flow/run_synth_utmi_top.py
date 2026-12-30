@@ -301,7 +301,10 @@ def main(argv: list[str] | None = None) -> int:
     request = run_flow.resolve_synth(template.decode("utf-8"))
     request_bytes = run_flow.json_bytes(request)
     sources = repo_sources(request)
-    corners_cfg = run_flow.load_json(FLOW_DIR / "corners.json")
+    # Each JSON input is read once, where it is used; the record pins those bytes.
+    corners_path = FLOW_DIR / "corners.json"
+    corners_bytes = corners_path.read_bytes()
+    corners_cfg = json.loads(corners_bytes.decode("utf-8"))
     corner = request["pdk"]["corner"]
     say("flow/run_synth_utmi_top.py")
     say(f"  experiment : {EXPERIMENT}")
@@ -357,13 +360,15 @@ def main(argv: list[str] | None = None) -> int:
 
         fv_klt = shlex.split(args.fv_klt)
         say("  [2/3] RTL functional verification")
-        rtl_req = run_flow.load_json(RTL_FV_REQUEST)
+        rtl_template = RTL_FV_REQUEST.read_bytes()
+        rtl_req = json.loads(rtl_template.decode("utf-8"))
         rtl_req["sources"] = [str((RTL_FV_REQUEST.parent / s).resolve()) for s in rtl_req["sources"]]
         rtl_rep, rtl_rc = fv_run(fv_klt, rtl_req, env)
 
         say("  [3/3] gate-level functional verification")
         verilog_dir = Path(pdk_root) / variant / "libs.ref" / CELL_LIBRARY / "verilog"
-        gl_req = run_flow.load_json(FV_TEMPLATE)
+        gl_template = FV_TEMPLATE.read_bytes()
+        gl_req = json.loads(gl_template.decode("utf-8"))
         gl_req["sources"] = [
             str(verilog_dir / "primitives.v"),
             str(verilog_dir / f"{CELL_LIBRARY}.v"),
@@ -419,13 +424,18 @@ def main(argv: list[str] | None = None) -> int:
     ] + [
         {"path": run_flow.rel_to_repo(SYNTH_REQUEST), "content_hash": sha256_bytes(template)},
     ] + [
-        {"path": run_flow.rel_to_repo(p), "content_hash": sha256_file(p)}
-        for p in (
-            FV_TEMPLATE,
-            RTL_FV_REQUEST,
-            REPO_ROOT / "verification" / "test_usb_utmi_top.py",
-            REPO_ROOT / "verification" / "monitors.py",
-            FLOW_DIR / "corners.json",
+        {"path": run_flow.rel_to_repo(p), "content_hash": digest}
+        for p, digest in (
+            (FV_TEMPLATE, sha256_bytes(gl_template)),
+            (RTL_FV_REQUEST, sha256_bytes(rtl_template)),
+            *(
+                (p, sha256_file(p))
+                for p in (
+                    REPO_ROOT / "verification" / "test_usb_utmi_top.py",
+                    REPO_ROOT / "verification" / "monitors.py",
+                )
+            ),
+            (corners_path, sha256_bytes(corners_bytes)),
         )
     ]
     artifacts = [
