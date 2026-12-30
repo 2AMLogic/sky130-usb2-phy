@@ -770,11 +770,10 @@ def _repo_rel(path: str | dict) -> str | None:
     return match.group(1) if match else None
 
 
-def _native_inputs(envelope: dict, name: str) -> list[tuple[str, str | None, str]]:
+def _native_inputs(
+    envelope: dict, name: str, pinned: str | None
+) -> list[tuple[str, str | None, str]]:
     """(repo path, hash the envelope recorded, role) of each input artifact."""
-    prov_hash = ((envelope.get("provenance") or {}).get("input") or {}).get(
-        "content_hash"
-    )
     if name in LVS_ENGINES:
         env = envelope.get("environment") or {}
         return [
@@ -789,16 +788,13 @@ def _native_inputs(envelope: dict, name: str) -> list[tuple[str, str | None, str
                 "reference netlist",
             ),
         ]
-    layout = envelope.get("file") or {}
+    inputs = [(_repo_rel(envelope.get("file") or {}) or "", pinned, "layout")]
     if name == "erc-supply-report.json":
         spec_hash = ((envelope.get("provenance") or {}).get("spec") or {}).get(
             "content_hash"
         )
-        return [
-            (_repo_rel(layout) or "", prov_hash, "layout"),
-            (_repo_rel(envelope.get("spec") or "") or "", spec_hash, "supply spec"),
-        ]
-    return [(_repo_rel(layout) or "", prov_hash, "layout")]
+        inputs.append((_repo_rel(envelope.get("spec") or "") or "", spec_hash, "supply spec"))
+    return inputs
 
 
 def _native_citations(key: str, cited: list) -> list[dict]:
@@ -858,7 +854,8 @@ def _verify_native_report(
                 f"deck {SKY130_ERC_DECK!r}; its isolation verdict earns no credit"
             )
             clean = False
-    for src, recorded, role in _native_inputs(envelope, name):
+    pinned = ((envelope.get("provenance") or {}).get("input") or {}).get("content_hash")
+    for src, recorded, role in _native_inputs(envelope, name, pinned):
         src_path = REPO_ROOT / src
         leaf_gds = role == "layout" and src == f"layout/analog/{leaf}/{leaf}.gds"
         shared = leaf_gds or role == "reference netlist"
@@ -879,7 +876,7 @@ def _verify_native_report(
                 "(records are append-only), then cite it."
             )
             clean = False
-    return clean, ((envelope.get("provenance") or {}).get("input") or {}).get("content_hash")
+    return clean, pinned
 
 
 def _latest_leaf_record(leaf: str, latest: dict[str, str | None]) -> str | None:
