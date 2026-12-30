@@ -398,7 +398,9 @@ lifted from unrequested corners of the 45-point reference fail, not pass
 vacuously.
 
 After a schematic export, run `python3 sim/make_pex_dut_shims.py` from the
-repository root. It preserves each shim's preamble, sorts the exported pins
+repository root. It refreshes the shim that each leaf bench's request decks
+(`testbench/tb*.json`) `.include`, resolving paths as the PEX runner does, and
+refuses a target outside those testbench directories. It preserves each shim's preamble, sorts the exported pins
 into the deck's alphabetical instance order, and copies every byte after the
 declaration from the export. A changed pin set stops the refresh before any
 file is written. To list stale shims without writing, run
