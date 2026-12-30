@@ -2948,7 +2948,7 @@ def test_analog_curated_artifact_is_required_for_a_curated_run(analog_sandbox):
         artifacts.remove(next(entry for entry in artifacts if Path(entry["path"]).name == report))
 
     findings = mutate_analog(analog_sandbox, drop)
-    assert any(report in message for _, message in findings.items)
+    assert any(f"provenance.artifacts omits report(s) ['{report}']" in message for _, message in findings.items)
 
 
 def test_analog_curated_run_does_not_require_a_baseline_report(analog_sandbox):

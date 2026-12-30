@@ -75,6 +75,7 @@ FLOW_DIR = REPO_ROOT / "flow"
 
 sys.path.insert(0, str(FLOW_DIR))
 from record_projections import (  # noqa: E402  (path set above on purpose)
+    ANALOG_CURATED_LVS_REQUEST_FILENAME,
     ANALOG_REPORT_FILENAMES,
     LAYOUT_OF_RECORD_CORNER,
     LAYOUT_OF_RECORD_DECISION,
@@ -2476,7 +2477,7 @@ def check_analog_layout(
     if isinstance(artifacts, list):
         names = {Path(str(a.get("path", ""))).name for a in artifacts if isinstance(a, dict)}
         required = set(ANALOG_REPORT_NAMES)
-        if f"layout/analog/{meta.get('block')}/request-lvs-curated.json" in hashed:
+        if f"layout/analog/{meta.get('block')}/{ANALOG_CURATED_LVS_REQUEST_FILENAME}" in hashed:
             required.add(ANALOG_REPORT_FILENAMES["lvs_curated"])
         missing = sorted(required - names)
         if missing:
