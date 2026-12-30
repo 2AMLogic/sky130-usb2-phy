@@ -549,13 +549,13 @@ def mint_tree(tmp_path, monkeypatch):
     shutil.copytree(FLOW_DIR.parent / "rtl", tmp_path / "rtl")
     layout = tmp_path / "layout"
     layout.mkdir()
-    for _name, committed in pv.STAGED_INPUTS.values():
+    for committed in pv.STAGED_INPUTS.values():
         shutil.copy2(committed, layout / committed.name)
     monkeypatch.setattr(pv, "RECORDS_DIR", records)
     monkeypatch.setattr(pv, "ARTIFACTS_DIR", tmp_path / "flow" / "utmi-top" / "artifacts")
     monkeypatch.setattr(pv, "LAYOUT_DIR", layout)
     monkeypatch.setattr(pv, "STAGED_INPUTS", {
-        key: (name, layout / name) for key, (name, _committed) in pv.STAGED_INPUTS.items()
+        key: layout / committed.name for key, committed in pv.STAGED_INPUTS.items()
     })
     monkeypatch.setattr(pv, "REPO_ROOT", tmp_path)
     monkeypatch.setattr(run_flow, "REPO_ROOT", tmp_path)
@@ -585,7 +585,7 @@ def test_mint_record_writes_a_record_the_lint_accepts(mint_tree, pdk_env, monkey
     record = pv.mint_record(summary, envelopes, staged_digests)
     layout = mint_tree / "layout"
     verified = [
-        *(committed for _name, committed in pv.STAGED_INPUTS.values()),
+        *pv.STAGED_INPUTS.values(),
         *(Path(path) for path in summary["paths"].values()),
         *(layout / name for name in pv.COMMITTED_OUTPUTS.values()),
     ]
@@ -604,7 +604,7 @@ def test_mint_record_writes_a_record_the_lint_accepts(mint_tree, pdk_env, monkey
         pv.RECORDS_DIR, pv.LAYOUT_OF_RECORD_CORNER, "physical"
     )
     assert meta["stages"]["functional_verification"]["design_under_test"]["sha256"] == (
-        sha256_file(pv.STAGED_INPUTS["asbuilt"][1]).removeprefix("sha256:")
+        sha256_file(pv.STAGED_INPUTS["asbuilt"]).removeprefix("sha256:")
     )
     artifacts = {a["path"]: a["content_hash"] for a in meta["provenance"]["artifacts"]}
     for key, name in pv.COMMITTED_OUTPUTS.items():
@@ -743,7 +743,7 @@ def test_mint_record_refuses_a_layout_input_removed_after_verification(
     before = manifest.read_bytes()
     records = set(pv.RECORDS_DIR.glob("*.md"))
     physical_record_for_layout = pv.physical_record_for_layout
-    _name, missing = pv.STAGED_INPUTS[key]
+    missing = pv.STAGED_INPUTS[key]
 
     def remove_after_verification(records_dir, artifacts):
         result = physical_record_for_layout(records_dir, artifacts)
@@ -866,7 +866,7 @@ def test_cli_refuses_a_layout_substituted_between_preflight_and_staging(
     mint_tree, pdk_env, monkeypatch, key, argv
 ):
     """The source is restored before any tool could return, so only the preflight digest can catch it."""
-    _name, source = pv.STAGED_INPUTS[key]
+    source = pv.STAGED_INPUTS[key]
     original = source.read_bytes()
     stage_inputs = pv.stage_inputs
 
@@ -895,7 +895,7 @@ def test_cli_refuses_to_mint_over_a_layout_changed_after_staging(
 ):
     full = committed_full_suite()
     cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
-    _name, source = pv.STAGED_INPUTS["asbuilt"]
+    source = pv.STAGED_INPUTS["asbuilt"]
 
     def change_the_layout(_work, _run):
         _rewrite_layout(source)
@@ -929,8 +929,8 @@ def test_cli_refuses_a_layout_aliased_to_another_between_preflight_and_staging(
     mint_tree, pdk_env, monkeypatch, key, other
 ):
     """The alias must be checked against its own digest, not its target's."""
-    _name, source = pv.STAGED_INPUTS[key]
-    _other_name, target = pv.STAGED_INPUTS[other]
+    source = pv.STAGED_INPUTS[key]
+    target = pv.STAGED_INPUTS[other]
     stage_inputs = pv.stage_inputs
 
     def aliased(work, layout_digests):
@@ -956,8 +956,8 @@ def test_cli_refuses_to_mint_over_a_layout_aliased_to_another_after_staging(
 ):
     full = committed_full_suite()
     cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
-    _name, source = pv.STAGED_INPUTS[key]
-    _other_name, target = pv.STAGED_INPUTS[other]
+    source = pv.STAGED_INPUTS[key]
+    target = pv.STAGED_INPUTS[other]
 
     def alias_the_layout(_work, _run):
         _alias(source, target)
@@ -991,6 +991,6 @@ def test_cli_hashes_each_layout_source_at_preflight_and_minting_only(mint_tree, 
     monkeypatch.setattr(run_flow, "sha256_file", counting_sha256_file)
     status, _run = run_cli(mint_tree, monkeypatch, minting_runner([], full, cited))
     assert status == 0
-    for name, source in pv.STAGED_INPUTS.values():
+    for source in pv.STAGED_INPUTS.values():
         assert hashed.count(source) == 2
-        assert hashed.count(mint_tree / "build" / name) >= 1
+        assert hashed.count(mint_tree / "build" / source.name) >= 1

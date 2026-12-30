@@ -118,9 +118,9 @@ TESTBENCH = VERIFICATION_DIR / "test_usb_utmi_top.py"
 TESTBENCH_MODULE = "test_usb_utmi_top"
 
 STAGED_INPUTS = {
-    "gds": (f"{TOP}.gds", LAYOUT_DIR / f"{TOP}.gds"),
-    "def": (f"{TOP}.def", LAYOUT_DIR / f"{TOP}.def"),
-    "asbuilt": (f"{TOP}.asbuilt.v", LAYOUT_DIR / f"{TOP}.asbuilt.v"),
+    "gds": LAYOUT_DIR / f"{TOP}.gds",
+    "def": LAYOUT_DIR / f"{TOP}.def",
+    "asbuilt": LAYOUT_DIR / f"{TOP}.asbuilt.v",
 }
 COMMITTED_OUTPUTS = {"spef": f"{TOP}.spef", "sdf": f"{TOP}.sdf"}
 
@@ -448,7 +448,7 @@ def layout_key(committed: Path) -> str:
 
 
 def stage_inputs(work: Path, layout_digests: dict[str, str]) -> dict[str, Path]:
-    """Copy the committed layout artifacts into the work directory, hash-checked.
+    """Copy the committed layout artifacts into the work directory, hash-checked, keyed by role.
 
     The openroad container wrapper bind-mounts only `$PWD`, and `klt sta`
     runs it with the request's directory as `$PWD`, so the DEF must live in
@@ -460,17 +460,17 @@ def stage_inputs(work: Path, layout_digests: dict[str, str]) -> dict[str, Path]:
     """
     staged: dict[str, Path] = {}
     work.mkdir(parents=True, exist_ok=True)
-    for _key, (name, committed) in STAGED_INPUTS.items():
+    for role, committed in STAGED_INPUTS.items():
         if not committed.is_file():
             raise StageError(
                 f"missing {run_flow.rel_to_repo(committed)} -- run flow/run_physical_utmi_top.py first"
             )
-        target = work / name
+        target = work / committed.name
         shutil.copy2(committed, target)
         rel = layout_key(committed)
         if run_flow.sha256_file(target) != layout_digests.get(rel):
-            raise StageError(f"staged {name} differs from the {rel} checked at preflight")
-        staged[name] = target
+            raise StageError(f"staged {committed.name} differs from the {rel} checked at preflight")
+        staged[role] = target
     return staged
 
 
@@ -537,7 +537,7 @@ def run_stages(
         current = "parasitics_extract"
         launched.add(current)
         extract_request = resolve_extract_parasitics(
-            EXTRACT_REQUEST, str(staged[f"{TOP}.gds"]), str(staged[f"{TOP}.def"])
+            EXTRACT_REQUEST, str(staged["gds"]), str(staged["def"])
         )
         run_flow.write_json(work / REQUEST_NAMES[current], extract_request)
         requests[current] = extract_request
@@ -550,7 +550,7 @@ def run_stages(
 
         current = "sta_sdf"
         launched.add(current)
-        sta_request = resolve_sta_sdf(STA_REQUEST, CORNER, str(staged[f"{TOP}.def"]), str(spef))
+        sta_request = resolve_sta_sdf(STA_REQUEST, CORNER, str(staged["def"]), str(spef))
         run_flow.write_json(work / REQUEST_NAMES[current], sta_request)
         requests[current] = sta_request
         results[current] = runner(["sta", REQUEST_NAMES[current]], work, env, klt_cmd)
@@ -566,7 +566,7 @@ def run_stages(
         current = "functional_verification_full_suite"
         launched.add(current)
         full_request = resolve_fv_request(
-            FV_TEMPLATE, pdk_verilog=cell_sources[0].parent, netlist=staged[f"{TOP}.asbuilt.v"],
+            FV_TEMPLATE, pdk_verilog=cell_sources[0].parent, netlist=staged["asbuilt"],
             sdf=Path(sdf), testcase=None,
         )
         requests[current] = full_request
@@ -577,14 +577,14 @@ def run_stages(
         classification = classify_full_suite(results["functional_verification_full_suite"])
         launched.add(current)
         fv_request = resolve_fv_request(
-            FV_TEMPLATE, pdk_verilog=cell_sources[0].parent, netlist=staged[f"{TOP}.asbuilt.v"],
+            FV_TEMPLATE, pdk_verilog=cell_sources[0].parent, netlist=staged["asbuilt"],
             sdf=Path(sdf), testcase=classification["selected"],
         )
         requests[current] = fv_request
         results[current] = fv_run(fv_request, env, runner, klt_cmd)
         stage_status[current] = "ran"
         coverage = clock_domain_coverage(
-            staged[f"{TOP}.asbuilt.v"].read_text(encoding="utf-8"), Path(sdf).read_text(encoding="utf-8")
+            staged["asbuilt"].read_text(encoding="utf-8"), Path(sdf).read_text(encoding="utf-8")
         )
         current = None
     except (run_flow.StageError, ClockCoverageError) as exc:
@@ -625,7 +625,7 @@ def run_stages(
 def layout_hashes() -> dict[str, str]:
     return {
         layout_key(committed): run_flow.sha256_file(committed)
-        for _name, committed in STAGED_INPUTS.values()
+        for committed in STAGED_INPUTS.values()
         if committed.is_file()
     }
 
@@ -667,7 +667,7 @@ def input_paths() -> list[Path]:
     `git_revision`, and the lint re-derives every verdict from the committed
     envelopes, so hashing the minting script bought only forced re-runs.
     """
-    paths = [committed for _name, committed in STAGED_INPUTS.values()]
+    paths = list(STAGED_INPUTS.values())
     paths += [
         EXTRACT_REQUEST,
         STA_REQUEST,
@@ -682,7 +682,7 @@ def input_paths() -> list[Path]:
 
 def record_input_hashes(layout_digests: dict[str, str]) -> dict[str, str]:
     """Collect provenance inputs before writing any of the record's outputs."""
-    required_inputs = {committed for _name, committed in STAGED_INPUTS.values()}
+    required_inputs = set(STAGED_INPUTS.values())
     inputs = {}
     for path in input_paths():
         required = path in required_inputs
@@ -956,7 +956,7 @@ def build_record_meta(
     """Assemble metadata from the verified envelopes and collected input digests."""
     requests = summary["requests"]
     classification = summary.get("classification") or {"selected": [], "excluded": [], "test_count": 0}
-    netlist_rel = layout_key(STAGED_INPUTS["asbuilt"][1])
+    netlist_rel = layout_key(STAGED_INPUTS["asbuilt"])
     artifact_dir = f"flow/{EXPERIMENT}/artifacts/{summary['record_id']}"
     fv = results["functional_verification"]
     fv_block = fv_stage(
@@ -1018,11 +1018,10 @@ def build_record_meta(
             },
             "layout": {
                 key: {
-                    "path": layout_key(committed),
-                    "sha256": input_hashes[layout_key(committed)],
+                    "path": layout_key(STAGED_INPUTS[key]),
+                    "sha256": input_hashes[layout_key(STAGED_INPUTS[key])],
                 }
                 for key in ("gds", "def")
-                for _name, committed in [STAGED_INPUTS[key]]
             },
             "layout_of_record": {
                 "corner": LAYOUT_OF_RECORD_CORNER,
@@ -1332,7 +1331,7 @@ def main(argv: list[str] | None = None) -> int:
     klt_cmd = shlex.split(args.klt)
     print("flow/postlayout_verify_utmi_top.py")
     print(f"  top      : {TOP} at {CORNER}")
-    print(f"  inputs   : {', '.join(run_flow.rel_to_repo(c) for _n, c in STAGED_INPUTS.values())}")
+    print(f"  inputs   : {', '.join(run_flow.rel_to_repo(c) for c in STAGED_INPUTS.values())}")
     print(f"  klt      : {args.klt}")
     if args.dry_run:
         print(f"  parasitics: klt extract <{REQUEST_NAMES['parasitics_extract']}>  (staged gds + def -> spef)")
@@ -1344,7 +1343,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"postlayout_verify_utmi_top: `{klt_cmd[0]}` is not on PATH", file=sys.stderr)
         return 2
     try:
-        missing = [run_flow.rel_to_repo(c) for _n, c in STAGED_INPUTS.values() if not c.is_file()]
+        missing = [run_flow.rel_to_repo(c) for c in STAGED_INPUTS.values() if not c.is_file()]
         if missing:
             raise StageError(
                 "missing " + ", ".join(missing) + " -- run flow/run_physical_utmi_top.py first"
