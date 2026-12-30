@@ -1,6 +1,7 @@
 # 0001: Clocking, CDC discipline, jitter metric, and PVT envelope
 
-- **Status**: Proposed
+- **Status**: Proposed. The `XcvrSelect` entries in Decisions 3 and 4 are
+  superseded by [DR-0014 Decision 4](0014-utmi-105-port-table-reconciliation.md#decision-4--xcvrselect-remove-it) (#1077).
 - **Date**: 2026-08-07
 - **Decided by**: Builder agent, issue #9
 - **Related**: #1 (target spec ratification), #2 (architecture/partitioning),

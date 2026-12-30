@@ -132,13 +132,13 @@ module `verification/request-usb-utmi_top.json` drives, and the
 
 | Module | Clock domain | Implements | Shared set (DR-0002) |
 |---|---|---|---|
-| `usb_utmi_top.v` | Both (integration top) | Instantiates `usb_tx_serializer.v` and `usb_rx_path.v` **unmodified**, exposes decision record #9 Decision 4's full UTMI port table (`Clock`, `Reset`, `TxValid`/`TxReady`/`DataOut[7:0]`, `RxValid`/`RxActive`/`RxError`/`DataIn[7:0]`, `LineState[1:0]`, `OpMode[1:0]`, `TermSelect`, `XcvrSelect[1:0]`, `SuspendM`) alongside the pad-side interface to the analog front end (`rxd`/`dp`/`dm` in -- the differential and single-ended receivers' outputs, `spec/decision-records/0015` -- `tx_drive_en`/`tx_oe`/`tx_dp`/`tx_dn` out, `spec/usb2-phy.md` §6), and adds the TX-side 30↔144 MHz crossings and per-domain reset synchronizers Decision 3's CDC table specifies. | not shared — integration top (Decision 2) |
+| `usb_utmi_top.v` | Both (integration top) | Instantiates `usb_tx_serializer.v` and `usb_rx_path.v` **unmodified**, exposes the FS-only UTMI ports from DR-0001 as amended by DR-0014 Decision 4 (`Clock`, `Reset`, `TxValid`/`TxReady`/`DataOut[7:0]`, `RxValid`/`RxActive`/`RxError`/`DataIn[7:0]`, `LineState[1:0]`, `OpMode[1:0]`, `TermSelect`, `SuspendM`) alongside the pad-side interface to the analog front end (`rxd`/`dp`/`dm` in -- the differential and single-ended receivers' outputs, `spec/decision-records/0015` -- `tx_drive_en`/`tx_oe`/`tx_dp`/`tx_dn` out, `spec/usb2-phy.md` §6), and adds the TX-side 30↔144 MHz crossings and per-domain reset synchronizers Decision 3's CDC table specifies. | not shared — integration top (Decision 2) |
 
 What the top adds on top of the two datapaths (all derived in its header
 comment, which cross-references every port to Decision 4's table row):
 
 - **30 → 144 MHz**: 2-flop synchronizers on `TxValid`, `DataOut[7:0]`,
-  `OpMode[1:0]`, `TermSelect`, `XcvrSelect[1:0]`, `SuspendM`, plus one
+  `OpMode[1:0]`, `TermSelect`, `SuspendM`, plus one
   destination-domain skew-guard flop on `TxValid` (not a third synchronizer
   stage) so `DataOut` is settled in the 144 MHz domain before the serializer
   is told a byte is available.

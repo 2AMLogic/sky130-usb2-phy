@@ -9,7 +9,7 @@
   "pdk": "sky130",
   "findings_only": false,
   "gate_role": "poly",
-  "gate_count": 3232,
+  "gate_count": 3231,
   "gate_population": {
     "unit": "extracted_net",
     "membership": "positive_gate_active_overlap_area",
@@ -106,7 +106,7 @@
   "antenna_summary": {
     "gates": {
       "pass": 0,
-      "pass_partial": 3231,
+      "pass_partial": 3230,
       "violate": 0,
       "unchecked": 0,
       "exempt": 1
@@ -114,58 +114,58 @@
     "levels": [
       {
         "layer": "li1",
-        "pass": 3231,
+        "pass": 3230,
         "violate": 0,
         "unchecked": 0,
-        "gates_with_conductor": 3231,
+        "gates_with_conductor": 3230,
         "worst": {
           "antenna_ratio": 23.211706,
-          "gate_id": "gate1505"
+          "gate_id": "gate1394"
         }
       },
       {
         "layer": "met1",
-        "pass": 3231,
+        "pass": 3230,
         "violate": 0,
         "unchecked": 0,
-        "gates_with_conductor": 1662,
+        "gates_with_conductor": 1661,
         "worst": {
-          "antenna_ratio": 48.99504,
-          "gate_id": "gate667"
+          "antenna_ratio": 43.757341,
+          "gate_id": "gate2843"
         }
       },
       {
         "layer": "met2",
-        "pass": 3231,
+        "pass": 3230,
         "violate": 0,
         "unchecked": 0,
-        "gates_with_conductor": 874,
+        "gates_with_conductor": 876,
         "worst": {
-          "antenna_ratio": 118.69504,
-          "gate_id": "gate1505"
+          "antenna_ratio": 122.600595,
+          "gate_id": "gate1394"
         }
       },
       {
         "layer": "met3",
         "pass": 0,
         "violate": 0,
-        "unchecked": 3231,
-        "gates_with_conductor": 33,
+        "unchecked": 3230,
+        "gates_with_conductor": 36,
         "worst": null
       },
       {
         "layer": "met4",
         "pass": 0,
         "violate": 0,
-        "unchecked": 3231,
-        "gates_with_conductor": 1,
+        "unchecked": 3230,
+        "gates_with_conductor": 6,
         "worst": null
       },
       {
         "layer": "met5",
         "pass": 0,
         "violate": 0,
-        "unchecked": 3231,
+        "unchecked": 3230,
         "gates_with_conductor": 0,
         "worst": null
       }
@@ -7645,9 +7645,6 @@
       "antenna:[\"gate3230\",\"li1\"]",
       "antenna:[\"gate3230\",\"met1\"]",
       "antenna:[\"gate3230\",\"met2\"]",
-      "antenna:[\"gate3231\",\"li1\"]",
-      "antenna:[\"gate3231\",\"met1\"]",
-      "antenna:[\"gate3231\",\"met2\"]",
       "antenna:[\"gate324\",\"li1\"]",
       "antenna:[\"gate324\",\"met1\"]",
       "antenna:[\"gate324\",\"met2\"]",
@@ -9900,7 +9897,7 @@
       {
         "id": "antenna:[\"levels\"]",
         "reason": "missing_antenna_limit",
-        "count": 9693
+        "count": 9690
       }
     ],
     "inapplicable": [
@@ -9912,7 +9909,7 @@
       {
         "id": "antenna:[\"gate_reference_levels\"]",
         "reason": "gate_reference_level",
-        "count": 3231
+        "count": 3230
       }
     ],
     "unknown": [],
@@ -12406,7 +12403,6 @@
       "erc.floating_gate:[\"gate3229\"]",
       "erc.floating_gate:[\"gate323\"]",
       "erc.floating_gate:[\"gate3230\"]",
-      "erc.floating_gate:[\"gate3231\"]",
       "erc.floating_gate:[\"gate324\"]",
       "erc.floating_gate:[\"gate325\"]",
       "erc.floating_gate:[\"gate326\"]",
@@ -13200,7 +13196,7 @@
       "released": true
     },
     "input": {
-      "content_hash": "sha256:8fb7330d5e78b5676f5f3dd8be7a0bb9c4c16ad371fd19ec22f0ba3094381b90",
+      "content_hash": "sha256:cf50a196b70cb6c51d17989fbe58fb6c9d88c95537c427f5cb3d9f7b1a1e6404",
       "role": "layout"
     },
     "spec": {
@@ -13212,12 +13208,12 @@
       {
         "name": "li1",
         "label_layer": "67/5",
-        "label_text_count": 6744
+        "label_text_count": 6681
       },
       {
         "name": "met1",
         "label_layer": "68/5",
-        "label_text_count": 8402
+        "label_text_count": 8432
       },
       {
         "name": "met5",
@@ -13235,224 +13231,224 @@
       },
       {
         "kind": "well",
-        "id": "2110,101945,174070,104775",
+        "id": "2110,101945,174530,104775",
         "ties": [
           "nwell_vpwr"
         ]
       },
       {
         "kind": "well",
-        "id": "2110,107385,174070,110215",
+        "id": "2110,107385,174530,110215",
         "ties": [
           "nwell_vpwr"
         ]
       },
       {
         "kind": "well",
-        "id": "2110,112825,174070,115655",
+        "id": "2110,112825,174530,115655",
         "ties": [
           "nwell_vpwr"
         ]
       },
       {
         "kind": "well",
-        "id": "2110,118265,174070,121095",
+        "id": "2110,118265,174530,121095",
         "ties": [
           "nwell_vpwr"
         ]
       },
       {
         "kind": "well",
-        "id": "2110,123705,174070,126535",
+        "id": "2110,123705,174530,126535",
         "ties": [
           "nwell_vpwr"
         ]
       },
       {
         "kind": "well",
-        "id": "2110,129145,174070,131975",
+        "id": "2110,129145,174530,131975",
         "ties": [
           "nwell_vpwr"
         ]
       },
       {
         "kind": "well",
-        "id": "2110,134585,174070,137415",
+        "id": "2110,134585,174530,137415",
         "ties": [
           "nwell_vpwr"
         ]
       },
       {
         "kind": "well",
-        "id": "2110,140025,174070,142855",
+        "id": "2110,140025,174530,142855",
         "ties": [
           "nwell_vpwr"
         ]
       },
       {
         "kind": "well",
-        "id": "2110,145465,174070,148295",
+        "id": "2110,145465,174530,148295",
         "ties": [
           "nwell_vpwr"
         ]
       },
       {
         "kind": "well",
-        "id": "2110,14905,174070,17735",
+        "id": "2110,14905,174530,17735",
         "ties": [
           "nwell_vpwr"
         ]
       },
       {
         "kind": "well",
-        "id": "2110,150905,174070,153735",
+        "id": "2110,150905,174530,153735",
         "ties": [
           "nwell_vpwr"
         ]
       },
       {
         "kind": "well",
-        "id": "2110,156345,174070,159175",
+        "id": "2110,156345,174530,159175",
         "ties": [
           "nwell_vpwr"
         ]
       },
       {
         "kind": "well",
-        "id": "2110,161785,174070,164615",
+        "id": "2110,161785,174530,164615",
         "ties": [
           "nwell_vpwr"
         ]
       },
       {
         "kind": "well",
-        "id": "2110,167225,174070,170055",
+        "id": "2110,167225,174530,170055",
         "ties": [
           "nwell_vpwr"
         ]
       },
       {
         "kind": "well",
-        "id": "2110,172665,174070,174270",
+        "id": "2110,172665,174530,174270",
         "ties": [
           "nwell_vpwr"
         ]
       },
       {
         "kind": "well",
-        "id": "2110,20345,174070,23175",
+        "id": "2110,20345,174530,23175",
         "ties": [
           "nwell_vpwr"
         ]
       },
       {
         "kind": "well",
-        "id": "2110,25785,174070,28615",
+        "id": "2110,25785,174530,28615",
         "ties": [
           "nwell_vpwr"
         ]
       },
       {
         "kind": "well",
-        "id": "2110,31225,174070,34055",
+        "id": "2110,31225,174530,34055",
         "ties": [
           "nwell_vpwr"
         ]
       },
       {
         "kind": "well",
-        "id": "2110,36665,174070,39495",
+        "id": "2110,36665,174530,39495",
         "ties": [
           "nwell_vpwr"
         ]
       },
       {
         "kind": "well",
-        "id": "2110,4025,174070,6855",
+        "id": "2110,4025,174530,6855",
         "ties": [
           "nwell_vpwr"
         ]
       },
       {
         "kind": "well",
-        "id": "2110,42105,174070,44935",
+        "id": "2110,42105,174530,44935",
         "ties": [
           "nwell_vpwr"
         ]
       },
       {
         "kind": "well",
-        "id": "2110,47545,174070,50375",
+        "id": "2110,47545,174530,50375",
         "ties": [
           "nwell_vpwr"
         ]
       },
       {
         "kind": "well",
-        "id": "2110,52985,174070,55815",
+        "id": "2110,52985,174530,55815",
         "ties": [
           "nwell_vpwr"
         ]
       },
       {
         "kind": "well",
-        "id": "2110,58425,174070,61255",
+        "id": "2110,58425,174530,61255",
         "ties": [
           "nwell_vpwr"
         ]
       },
       {
         "kind": "well",
-        "id": "2110,63865,174070,66695",
+        "id": "2110,63865,174530,66695",
         "ties": [
           "nwell_vpwr"
         ]
       },
       {
         "kind": "well",
-        "id": "2110,69305,174070,72135",
+        "id": "2110,69305,174530,72135",
         "ties": [
           "nwell_vpwr"
         ]
       },
       {
         "kind": "well",
-        "id": "2110,74745,174070,77575",
+        "id": "2110,74745,174530,77575",
         "ties": [
           "nwell_vpwr"
         ]
       },
       {
         "kind": "well",
-        "id": "2110,80185,174070,83015",
+        "id": "2110,80185,174530,83015",
         "ties": [
           "nwell_vpwr"
         ]
       },
       {
         "kind": "well",
-        "id": "2110,85625,174070,88455",
+        "id": "2110,85625,174530,88455",
         "ties": [
           "nwell_vpwr"
         ]
       },
       {
         "kind": "well",
-        "id": "2110,91065,174070,93895",
+        "id": "2110,91065,174530,93895",
         "ties": [
           "nwell_vpwr"
         ]
       },
       {
         "kind": "well",
-        "id": "2110,9465,174070,12295",
+        "id": "2110,9465,174530,12295",
         "ties": [
           "nwell_vpwr"
         ]
       },
       {
         "kind": "well",
-        "id": "2110,96505,174070,99335",
+        "id": "2110,96505,174530,99335",
         "ties": [
           "nwell_vpwr"
         ]

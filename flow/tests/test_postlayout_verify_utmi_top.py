@@ -154,6 +154,15 @@ def test_a_declared_whitebox_test_failing_for_another_reason_is_not_excluded():
         pv.classify_full_suite(_full_suite_with(other_failure))
 
 
+def test_missing_retired_transceiver_select_is_not_a_whitebox_exclusion():
+    full = committed_full_suite()
+    depth_test = next(t for t in full["tests"] if t["name"] == "test_control_input_synchronizer_depth_is_two")
+    depth_test["error_message"] = "klt_sdf_dut_wrapper contains no child object named xcvr_select_144"
+
+    with pytest.raises(pv.SuiteDrift, match="xcvr_select_144"):
+        pv.classify_full_suite(full)
+
+
 def test_a_port_observable_test_failing_on_the_asbuilt_netlist_is_drift():
     def failing(full):
         full["tests"][0]["status"] = "failed"
