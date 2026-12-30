@@ -583,25 +583,25 @@ request, constraint or check changed.
 
 ### 1.20 FS-only interface after removal of `XcvrSelect` (#1077)
 
-The UTMI top now has 39 port bits. Synthesis had already pruned the
-unused control synchronizer. The new netlist still maps to
-999 cells including 325 flip-flops. The cell mix changed and
-mapped area rose from 12,476.97 to 12,501.99 µm². Yosys proved the netlists
-equivalent on every retained output. All 41 UTMI tests passed at RTL and
-on the synthesized netlist. [Synthesis record](../flow/utmi-top/records/20261230-174149-a85228f-tt_025C_1v80.md)
+The 39-bit UTMI top includes the sized RX watchdog from §1.19. Removing
+`XcvrSelect` reduced the mapped cell count from 923 to 920. Both netlists
+have 311 flip-flops. Mapped area changed from 11,868.88 to 11,887.65 µm².
+Yosys proved equivalence on every retained output at RTL and after mapping.
+All 41 UTMI tests passed at RTL and on the synthesized netlist.
+[Synthesis record](../flow/utmi-top/records/20261230-210930-ff90a05-tt_025C_1v80.md)
 
-On the routed layout, the six corners measured setup WNS +1.237 to +5.367 ns, hold WNS +0.102 to +0.253 ns, no TNS.
-The current STA constraints leave 36 I/O endpoints unconstrained at each
-corner. Digital signoff item 5 therefore remains ineligible.
-DRC reported zero violations and LVS matched, including the supply nets.
-An independent run of the layout-of-record generator reproduced the GDS,
-DEF, as-built Verilog and extracted SPICE byte for byte.
-[Layout-of-record results](../flow/utmi-top/records/20261230-181621-f5f328a-ss_n40C_1v60.md)
+All six corners timed the same routed DEF. Setup WNS ranged from +1.293 to
++5.479 ns and hold WNS from +0.103 to +0.191 ns. Total negative slack
+was zero throughout. The 36 unconstrained I/O endpoints at each corner
+keep digital signoff item 5 ineligible. DRC reported zero violations and
+LVS matched, including the supply nets. A second run of the layout-of-record
+generator reproduced the GDS, DEF, as-built Verilog and extracted SPICE
+byte for byte. [Layout-of-record results](../flow/utmi-top/records/20261230-211743-ff90a05-ss_n40C_1v60.md)
 
-At the nominal delay corner, all 39 port-observable tests passed with
-SDF annotation. The full suite passed 39 of 41 tests. The two CDC structure
-tests require internal RTL names absent from the routed netlist.
-[Post-layout record](../flow/utmi-top/records/20261230-193738-62fb816-tt_025C_1v80.md)
+At the nominal delay corner, all 39 port-observable tests passed with SDF
+annotation. The full suite passed 39 of 41 tests. The two CDC structure
+tests reported the missing RTL names `term_select_144` and `txvalid_144`.
+[Post-layout record](../flow/utmi-top/records/20261230-212425-5f67e0e-tt_025C_1v80.md)
 
 ## 2. `spec/usb2-phy.md` §6 — per-row evidence index
 
