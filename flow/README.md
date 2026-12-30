@@ -1004,7 +1004,10 @@ Three stages, every one against the **committed** layout of record (the
 `ss_n40C_1v60` build, decision record 0017) that the latest `physical`
 record of that corner wrote — the driver refuses to run if
 `layout/usb_utmi_top.{gds,def,asbuilt.v}` no longer hash to what that record
-listed, so a re-run of the physical flow must land before this one:
+listed, so a re-run of the physical flow must land before this one. The work
+copies the tools read must match the digests that passed that check, and a
+recording run re-checks the committed files against them and the latest
+`physical` record before it writes anything:
 
 | Stage | What runs | What it delivers |
 |---|---|---|

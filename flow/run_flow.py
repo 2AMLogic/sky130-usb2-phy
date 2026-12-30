@@ -175,6 +175,11 @@ def rel_to_repo(path: str | Path) -> str:
         return str(p)
 
 
+def rtl_sources() -> list[str]:
+    """The sorted, repo-relative `rtl/usb_*.v` in the tree, listed afresh per call."""
+    return sorted(rel_to_repo(p) for p in (REPO_ROOT / "rtl").glob("usb_*.v"))
+
+
 def envelope_path(value, field: str) -> str:
     """Resolve one `klt` response path field to an absolute filesystem path.
 

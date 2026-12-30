@@ -843,6 +843,37 @@ def test_a_collected_report_is_read_once_and_the_last_complete_candidate_is_the_
         f"{STEM[k]}.request.json": source for k, source in (("nominal", "later"), ("control", "earlier"))}
 
 
+def test_recovery_stores_the_envelope_used_for_job_ids(tree, monkeypatch):
+    import run_mismatch
+
+    reports = {k: campaign_report(k, f"original-{k}") for k in KINDS}
+    finished, envelope = batch_set_dir("finished", tree, reports)
+    source = finished / "klt-batch-set.json"
+    original = envelope.encode() + b"\r\n"
+    source.write_bytes(original)
+    opened = track_opens(monkeypatch, {source}, original.replace(b"original-", b"replacement-"))
+    klt_stubbed(monkeypatch, None, {})
+
+    assert run_mismatch.main(["x-mismatch", "--from-work", str(finished)]) == 0
+
+    assert {c["kind"]: c["job_ids"] for c in evidence()["campaigns"]} == {k: [f"original-{k}"] for k in KINDS}
+    name = "klt-batch-set-0.json"
+    assert (work_dir(RUN_ID) / name).read_bytes() == original
+    assert stored()[name] == sha(original)
+    assert opened == [source]
+
+
+def test_recovery_rejects_a_malformed_envelope_before_staging_it(tree, monkeypatch):
+    reports = {k: campaign_report(k, f"job-{k}") for k in KINDS}
+    finished, _ = batch_set_dir("finished", tree, reports)
+    (finished / "klt-batch-set.json").write_bytes(b'{"requests": [')
+    klt_stubbed(monkeypatch, None, {})
+
+    with pytest.raises(json.JSONDecodeError):
+        mm.run("x-mismatch", "klt", None, None, 4, True, from_work=[finished])
+    assert not (work_dir(RUN_ID) / "klt-batch-set-0.json").exists()
+
+
 @pytest.mark.parametrize("suffix", [".request.json", ".spice"])
 def test_a_candidate_that_would_not_be_selected_is_still_compared_with_the_spec(tree, monkeypatch, suffix):
     """A later attempt whose control is incomplete loses to the earlier complete one, and its

@@ -32,8 +32,6 @@ sys.path.insert(0, str(SIM))
 from harness import pex_equivalence  # noqa: E402
 
 DP_PEX = SIM / "se-receiver-dp-pex"
-PU_PEX = SIM / "dplus-pullup-pex"
-DIFF_PEX = SIM / "diff-receiver-pex"
 DP_REFERENCE = json.loads((SIM / "se-receiver-dp-thresholds/corners/"
                            "20261020-205102-ea63f5c/report.json").read_text())
 PU_REFERENCE = json.loads((SIM / "dplus-pullup-tolerance/corners/"

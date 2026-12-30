@@ -15,6 +15,12 @@ FLOW_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(FLOW_DIR))
 import run_flow  # noqa: E402
 import postlayout_verify_utmi_top as pv  # noqa: E402
+from record_projections import (  # noqa: E402
+    ClockCoverageError,
+    clock_domain_coverage,
+    parse_netlist_instances,
+    sdf_instances,
+)
 
 REAL_ENVELOPES = FLOW_DIR / "utmi-top" / "artifacts"
 COMMITTED = sorted(REAL_ENVELOPES.glob("*/functional-verification-full-suite-report.json"))
@@ -169,9 +175,9 @@ NETLIST = (FLOW_DIR.parent / "layout" / "usb_utmi_top.asbuilt.v").read_text()
 
 def test_clock_domain_coverage_counts_both_domains_from_the_committed_netlist():
     sdf = "\n".join(
-        f'(CELL (CELLTYPE "x") (INSTANCE {name})))' for name, _c, _p in pv.parse_netlist_instances(NETLIST)
+        f'(CELL (CELLTYPE "x") (INSTANCE {name})))' for name, _c, _p in parse_netlist_instances(NETLIST)
     )
-    coverage = pv.clock_domain_coverage(NETLIST, sdf)
+    coverage = clock_domain_coverage(NETLIST, sdf)
     stated = STANDING["functional_verification"]["clock_domain_coverage"]
     assert coverage["registers"] == stated["registers"]
     assert coverage["clock_domains"] == stated["clock_domains"]
@@ -181,12 +187,12 @@ def test_clock_domain_coverage_counts_both_domains_from_the_committed_netlist():
 
 
 def test_clock_domain_coverage_lists_what_the_sdf_does_not_name():
-    instances = pv.parse_netlist_instances(NETLIST)
+    instances = parse_netlist_instances(NETLIST)
     flops = [name for name, _c, pins in instances if "CLK" in pins]
     conb = [name for name, cell, _p in instances if cell.endswith("conb_1")]
     named = [name for name, _c, _p in instances if name not in set(flops[:1] + conb)]
     sdf = "\n".join(f'(INSTANCE \\{n}))' for n in named)
-    coverage = pv.clock_domain_coverage(NETLIST, sdf)
+    coverage = clock_domain_coverage(NETLIST, sdf)
     assert coverage["unannotated_instances"] == [
         {"instance": n, "cell": "sky130_fd_sc_hd__conb_1"} for n in sorted(conb)
     ] or {u["instance"] for u in coverage["unannotated_instances"]} == set(conb) | {flops[0]}
@@ -202,13 +208,13 @@ def test_clock_domain_coverage_refuses_to_guess_an_undriven_clock():
     # port; any one register on a net nothing drives is the case to refuse.
     broken, edits = re.subn(r"\.CLK\([^)]+\)", ".CLK(nowhere_net)", NETLIST, count=1)
     assert edits == 1
-    with pytest.raises(pv.StageError, match="clock net"):
-        pv.clock_domain_coverage(broken, "")
+    with pytest.raises(ClockCoverageError, match="clock net"):
+        clock_domain_coverage(broken, "")
 
 
 def test_sdf_instance_names_are_read_in_netlist_spelling():
     text = r'(INSTANCE u_rx_path\/u_rx_cdc\/_163_) (INSTANCE _13_) (INSTANCE top)'
-    assert pv.sdf_instances(text) == {"u_rx_path/u_rx_cdc/_163_", "_13_", "top"}
+    assert sdf_instances(text) == {"u_rx_path/u_rx_cdc/_163_", "_13_", "top"}
 
 
 def test_extract_warnings_are_classified_by_mechanism():
@@ -316,7 +322,7 @@ def test_run_stages_runs_extract_sta_then_both_suites(tmp_path, pdk_env):
     work_sdf = tmp_path / "work" / ".klt" / "sta" / "usb_utmi_top.tt_025C_1v80.sdf"
     work = tmp_path / "work"
     summary, envelopes = pv.run_stages(
-        pdk_env, work, runner=fake_runner(full, cited, work_sdf, calls), klt_cmd=["klt"]
+        pdk_env, work, pv.layout_hashes(), runner=fake_runner(full, cited, work_sdf, calls), klt_cmd=["klt"]
     )
     assert summary["stage_error"] is None
     assert summary["stage_status"] == {s: "ran" for s in pv.STAGE_ORDER}
@@ -352,7 +358,7 @@ def test_run_stages_stops_when_the_full_suite_drifts(tmp_path, pdk_env):
     full = _full_suite_with(drift)
     calls: list = []
     summary, _envelopes = pv.run_stages(
-        pdk_env, tmp_path / "work", runner=fake_runner(full, _fv(), tmp_path / "s.sdf", calls), klt_cmd=["klt"]
+        pdk_env, tmp_path / "work", pv.layout_hashes(), runner=fake_runner(full, _fv(), tmp_path / "s.sdf", calls), klt_cmd=["klt"]
     )
     assert summary["stage_status"]["functional_verification"] == "not_run"
     assert summary["stage_status"]["functional_verification_full_suite"] == "ran"
@@ -365,7 +371,7 @@ def test_run_stages_records_a_failing_cited_run_as_evidence(tmp_path, pdk_env):
     cited = _fv(status="fail", names=[t["name"] for t in full["tests"] if t["name"] not in pv.WHITEBOX_TESTS])
     calls: list = []
     summary, _envelopes = pv.run_stages(
-        pdk_env, tmp_path / "work", runner=fake_runner(full, cited, tmp_path / "s.sdf", calls), klt_cmd=["klt"]
+        pdk_env, tmp_path / "work", pv.layout_hashes(), runner=fake_runner(full, cited, tmp_path / "s.sdf", calls), klt_cmd=["klt"]
     )
     assert summary["stage_error"] is None
     assert any("did not pass" in f for f in summary["gate_findings"])
@@ -376,9 +382,29 @@ def test_run_stages_refuses_a_missing_sdf(tmp_path, pdk_env):
         if args[0] == "sta":
             return {"status": "ok", "sdf": {"path": str(cwd / "nowhere.sdf"), "scope": "repo"}}
         return fake_runner(_fv(), _fv(), tmp_path / "s.sdf", [])(args, cwd, env, klt_cmd)
-    summary, _envelopes = pv.run_stages(pdk_env, tmp_path / "work", runner=runner, klt_cmd=["klt"])
+    summary, _envelopes = pv.run_stages(pdk_env, tmp_path / "work", pv.layout_hashes(), runner=runner, klt_cmd=["klt"])
     assert summary["failed_stage"] == "sta_sdf"
     assert "no such file" in summary["stage_error"]
+
+
+def test_run_stages_reports_an_unattributable_clock(mint_tree, pdk_env):
+    netlist = mint_tree / "layout" / "usb_utmi_top.asbuilt.v"
+    netlist.write_text("sky130_fd_sc_hd__dfxtp_1 ff (.CLK(undriven));\n")
+    cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
+    runner = fake_runner(committed_full_suite(), cited, mint_tree / "s.sdf", [])
+    work = mint_tree / "work"
+
+    pv.run_stages(pdk_env, work, pv.layout_hashes(), runner=runner)
+
+    summary = json.loads((work / "summary.json").read_text())
+    error = (
+        "clock net 'undriven' of flop 'ff' has 0 clock-tree driver(s); "
+        "cannot attribute the register to a clock domain"
+    )
+    assert summary["failed_stage"] == "functional_verification"
+    assert summary["stage_error"] == error
+    assert summary["gate_findings"] == [f"stage failure at functional_verification: {error}"]
+    assert summary["clock_domain_coverage"] is None
 
 
 def test_layout_binding_names_the_latest_layout_of_record_physical_record(monkeypatch):
@@ -427,7 +453,7 @@ def test_inputs_cover_the_suite_the_run_consumes():
 def _synthetic_sdf() -> str:
     return "(DELAYFILE\n" + "".join(
         f' (CELL (CELLTYPE "{cell}") (INSTANCE {name}))\n)'
-        for name, cell, _pins in pv.parse_netlist_instances(NETLIST)
+        for name, cell, _pins in parse_netlist_instances(NETLIST)
     ) + "\n"
 
 
@@ -544,9 +570,10 @@ def test_mint_record_writes_a_record_the_lint_accepts(mint_tree, pdk_env, monkey
     cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
     work = mint_tree / "work"
     summary, envelopes = pv.run_stages(
-        pdk_env, work, runner=minting_runner([], full, cited), klt_cmd=["klt"]
+        pdk_env, work, pv.layout_hashes(), runner=minting_runner([], full, cited), klt_cmd=["klt"]
     )
     assert summary["stage_error"] is None, summary["stage_error"]
+    staged_digests = pv.layout_hashes()
     hashed: list[Path] = []
     sha256_file = run_flow.sha256_file
 
@@ -555,7 +582,7 @@ def test_mint_record_writes_a_record_the_lint_accepts(mint_tree, pdk_env, monkey
         return sha256_file(path)
 
     monkeypatch.setattr(run_flow, "sha256_file", counting_sha256_file)
-    record = pv.mint_record(summary, envelopes)
+    record = pv.mint_record(summary, envelopes, staged_digests)
     layout = mint_tree / "layout"
     verified = [
         *(committed for _name, committed in pv.STAGED_INPUTS.values()),
@@ -571,6 +598,7 @@ def test_mint_record_writes_a_record_the_lint_accepts(mint_tree, pdk_env, monkey
     meta = run_flow.read_record_meta(record)
     assert meta["record_kind"] == pv.RECORD_KIND_POSTLAYOUT
     assert meta["claims"]["post_layout_functional"] is True
+    assert meta["design"]["sources"] == sorted(f"rtl/{p.name}" for p in (mint_tree / "rtl").glob("usb_*.v"))
     assert meta["design"]["netlist"]["physical_record"] == pv.latest_record_of_kind(
         pv.RECORDS_DIR, pv.LAYOUT_OF_RECORD_CORNER, "physical"
     )
@@ -657,9 +685,9 @@ def test_mint_record_refuses_before_writing_when_the_sdf_is_not_the_annotated_on
             Path(cwd / ".klt" / "sta" / "usb_utmi_top.tt_025C_1v80.sdf").write_text("(DELAYFILE)\n")
         return envelope
 
-    summary, envelopes = pv.run_stages(pdk_env, work, runner=tampered, klt_cmd=["klt"])
+    summary, envelopes = pv.run_stages(pdk_env, work, pv.layout_hashes(), runner=tampered, klt_cmd=["klt"])
     with pytest.raises(pv.StageError, match="did not annotate this file"):
-        pv.mint_record(summary, envelopes)
+        pv.mint_record(summary, envelopes, pv.layout_hashes())
     assert not (mint_tree / "flow" / "utmi-top" / "artifacts").exists()
     assert not (mint_tree / "layout" / "usb_utmi_top.sdf").exists()
 
@@ -677,7 +705,7 @@ def test_mint_record_refuses_a_committed_copy_that_is_not_the_verified_file(
     cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
     work = mint_tree / "work"
     summary, envelopes = pv.run_stages(
-        pdk_env, work, runner=minting_runner([], full, cited), klt_cmd=["klt"]
+        pdk_env, work, pv.layout_hashes(), runner=minting_runner([], full, cited), klt_cmd=["klt"]
     )
     name = pv.COMMITTED_OUTPUTS["sdf"]
     copy2 = shutil.copy2
@@ -694,7 +722,7 @@ def test_mint_record_refuses_a_committed_copy_that_is_not_the_verified_file(
 
     monkeypatch.setattr(shutil, "copy2", tampered_copy2)
     with pytest.raises(pv.StageError, match="committed copy usb_utmi_top.sdf"):
-        pv.mint_record(summary, envelopes)
+        pv.mint_record(summary, envelopes, pv.layout_hashes())
     assert not (pv.RECORDS_DIR / f"{summary['record_id']}.md").exists()
 
 
@@ -706,7 +734,7 @@ def test_mint_record_refuses_a_layout_input_removed_after_verification(
     cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
     work = mint_tree / "work"
     summary, envelopes = pv.run_stages(
-        pdk_env, work, runner=minting_runner([], full, cited), klt_cmd=["klt"]
+        pdk_env, work, pv.layout_hashes(), runner=minting_runner([], full, cited), klt_cmd=["klt"]
     )
     assert summary["stage_error"] is None, summary["stage_error"]
     run_flow.rebuild_manifest(pv.RECORDS_DIR)
@@ -723,7 +751,7 @@ def test_mint_record_refuses_a_layout_input_removed_after_verification(
 
     monkeypatch.setattr(pv, "physical_record_for_layout", remove_after_verification)
     with pytest.raises(pv.StageError, match="missing required layout input") as exc:
-        pv.mint_record(summary, envelopes)
+        pv.mint_record(summary, envelopes, pv.layout_hashes())
     assert run_flow.rel_to_repo(missing) in str(exc.value)
     assert set(pv.RECORDS_DIR.glob("*.md")) == records
     assert manifest.read_bytes() == before
@@ -732,10 +760,10 @@ def test_mint_record_refuses_a_layout_input_removed_after_verification(
 
 
 def test_mint_record_refuses_a_run_without_every_envelope(mint_tree, pdk_env):
-    summary, envelopes = pv.run_stages(pdk_env, mint_tree / "work", runner=no_sdf_runner(), klt_cmd=["klt"])
+    summary, envelopes = pv.run_stages(pdk_env, mint_tree / "work", pv.layout_hashes(), runner=no_sdf_runner(), klt_cmd=["klt"])
     assert set(envelopes) == set(pv.STAGE_ORDER[:2])
     with pytest.raises(pv.StageError, match="nothing to record"):
-        pv.mint_record(summary, envelopes)
+        pv.mint_record(summary, envelopes, pv.layout_hashes())
     assert not pv.ARTIFACTS_DIR.exists()
     assert not (mint_tree / "layout" / "usb_utmi_top.sdf").exists()
 
@@ -750,8 +778,8 @@ def run_cli(mint_tree, monkeypatch, runner, argv=("--klt", "klt"), after_gating=
     seen = {}
     run_stages = pv.run_stages
 
-    def stages(env, work, klt_cmd=None):
-        seen["run"] = run_stages(env, work, runner=runner, klt_cmd=klt_cmd)
+    def stages(env, work, layout_digests, klt_cmd=None):
+        seen["run"] = run_stages(env, work, layout_digests, runner=runner, klt_cmd=klt_cmd)
         if after_gating is not None:
             after_gating(work, seen["run"])
         return seen["run"]
@@ -825,3 +853,143 @@ def test_cli_no_record_leaves_the_build_directory_only(mint_tree, pdk_env, monke
     assert set(pv.RECORDS_DIR.glob("*.md")) == records
     assert not pv.ARTIFACTS_DIR.exists()
     assert (mint_tree / "build" / "summary.json").is_file()
+
+
+def _rewrite_layout(path: Path) -> None:
+    path.write_bytes(path.read_bytes() + b"\n// substituted\n")
+
+
+@pytest.mark.parametrize("argv", [("--klt", "klt"), ("--klt", "klt", "--no-record")], ids=["record", "no-record"])
+@pytest.mark.parametrize("key", ["gds", "def", "asbuilt"])
+def test_cli_refuses_a_layout_substituted_between_preflight_and_staging(
+    mint_tree, pdk_env, monkeypatch, key, argv
+):
+    """The source is restored before any tool could return, so only the preflight digest can catch it."""
+    _name, source = pv.STAGED_INPUTS[key]
+    original = source.read_bytes()
+    stage_inputs = pv.stage_inputs
+
+    def substituted(work, layout_digests):
+        _rewrite_layout(source)
+        try:
+            return stage_inputs(work, layout_digests)
+        finally:
+            source.write_bytes(original)
+
+    monkeypatch.setattr(pv, "stage_inputs", substituted)
+    records = set(pv.RECORDS_DIR.glob("*.md"))
+    calls: list = []
+    runner = minting_runner(calls, committed_full_suite(), _fv())
+    status, (summary, envelopes) = run_cli(mint_tree, monkeypatch, runner, argv=argv)
+    assert status == 2
+    assert calls == [] and envelopes == {}
+    assert "checked at preflight" in summary["stage_error"]
+    assert set(pv.RECORDS_DIR.glob("*.md")) == records
+    assert not pv.ARTIFACTS_DIR.exists()
+
+
+@pytest.mark.parametrize("new_record", [False, True], ids=["old record", "new matching record"])
+def test_cli_refuses_to_mint_over_a_layout_changed_after_staging(
+    mint_tree, pdk_env, monkeypatch, capsys, new_record
+):
+    full = committed_full_suite()
+    cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
+    _name, source = pv.STAGED_INPUTS["asbuilt"]
+
+    def change_the_layout(_work, _run):
+        _rewrite_layout(source)
+        if new_record:
+            meta = {"provenance": {"artifacts": [
+                {"path": rel, "content_hash": digest} for rel, digest in pv.layout_hashes().items()
+            ]}}
+            monkeypatch.setattr(pv, "latest_record_with_meta", lambda *_args: ("newer", meta))
+
+    records = set(pv.RECORDS_DIR.glob("*.md"))
+    status, _run = run_cli(
+        mint_tree, monkeypatch, minting_runner([], full, cited), after_gating=change_the_layout
+    )
+    assert status == 2
+    expected = "changed since the stages ran" if new_record else "latest physical record"
+    assert expected in capsys.readouterr().err
+    assert set(pv.RECORDS_DIR.glob("*.md")) == records
+    assert not pv.ARTIFACTS_DIR.exists()
+
+
+def _alias(source: Path, other: Path) -> None:
+    source.unlink()
+    source.symlink_to(other)
+
+
+ALIASES = [("gds", "def"), ("def", "asbuilt"), ("asbuilt", "gds")]
+
+
+@pytest.mark.parametrize("key, other", ALIASES)
+def test_cli_refuses_a_layout_aliased_to_another_between_preflight_and_staging(
+    mint_tree, pdk_env, monkeypatch, key, other
+):
+    """The alias must be checked against its own digest, not its target's."""
+    _name, source = pv.STAGED_INPUTS[key]
+    _other_name, target = pv.STAGED_INPUTS[other]
+    stage_inputs = pv.stage_inputs
+
+    def aliased(work, layout_digests):
+        _alias(source, target)
+        return stage_inputs(work, layout_digests)
+
+    monkeypatch.setattr(pv, "stage_inputs", aliased)
+    records = set(pv.RECORDS_DIR.glob("*.md"))
+    calls: list = []
+    runner = minting_runner(calls, committed_full_suite(), _fv())
+    status, (summary, envelopes) = run_cli(mint_tree, monkeypatch, runner)
+    assert status == 2
+    assert calls == [] and envelopes == {}
+    assert "checked at preflight" in summary["stage_error"]
+    assert set(pv.RECORDS_DIR.glob("*.md")) == records
+    assert not pv.ARTIFACTS_DIR.exists()
+
+
+@pytest.mark.parametrize("new_record", [False, True], ids=["old record", "new matching record"])
+@pytest.mark.parametrize("key, other", ALIASES)
+def test_cli_refuses_to_mint_over_a_layout_aliased_to_another_after_staging(
+    mint_tree, pdk_env, monkeypatch, capsys, key, other, new_record
+):
+    full = committed_full_suite()
+    cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
+    _name, source = pv.STAGED_INPUTS[key]
+    _other_name, target = pv.STAGED_INPUTS[other]
+
+    def alias_the_layout(_work, _run):
+        _alias(source, target)
+        if new_record:
+            meta = {"provenance": {"artifacts": [
+                {"path": rel, "content_hash": digest} for rel, digest in pv.layout_hashes().items()
+            ]}}
+            monkeypatch.setattr(pv, "latest_record_with_meta", lambda *_args: ("newer", meta))
+
+    records = set(pv.RECORDS_DIR.glob("*.md"))
+    status, _run = run_cli(
+        mint_tree, monkeypatch, minting_runner([], full, cited), after_gating=alias_the_layout
+    )
+    assert status == 2
+    expected = "changed since the stages ran" if new_record else "latest physical record"
+    assert expected in capsys.readouterr().err
+    assert set(pv.RECORDS_DIR.glob("*.md")) == records
+    assert not pv.ARTIFACTS_DIR.exists()
+
+
+def test_cli_hashes_each_layout_source_at_preflight_and_minting_only(mint_tree, pdk_env, monkeypatch):
+    full = committed_full_suite()
+    cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
+    hashed: list[Path] = []
+    sha256_file = run_flow.sha256_file
+
+    def counting_sha256_file(path):
+        hashed.append(Path(path))
+        return sha256_file(path)
+
+    monkeypatch.setattr(run_flow, "sha256_file", counting_sha256_file)
+    status, _run = run_cli(mint_tree, monkeypatch, minting_runner([], full, cited))
+    assert status == 0
+    for name, source in pv.STAGED_INPUTS.values():
+        assert hashed.count(source) == 2
+        assert hashed.count(mint_tree / "build" / name) >= 1

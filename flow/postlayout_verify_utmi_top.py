@@ -70,7 +70,6 @@ import argparse
 import datetime as dt
 import json
 import os
-import re
 import shlex
 import shutil
 import sys
@@ -81,6 +80,12 @@ FLOW_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(FLOW_DIR))
 import run_flow  # noqa: E402  (path set above on purpose)
 from run_flow import latest_record_of_kind, latest_record_with_meta  # noqa: E402  (path set above on purpose)
+from record_projections import (  # noqa: E402
+    WHITEBOX_TESTS,
+    ClockCoverageError,
+    clock_domain_coverage,
+    fv_counts,
+)
 from check_records import RECORD_KIND_POSTLAYOUT  # noqa: E402  (path set above on purpose)
 
 REPO_ROOT = run_flow.REPO_ROOT
@@ -142,17 +147,6 @@ CLOCK_DOMAINS = [
     {"port": "clk_144", "period_ns": 6.944},
     {"port": "clk_utmi", "period_ns": 33.333},
 ]
-
-WHITEBOX_TESTS: dict[str, dict] = {
-    "test_control_input_synchronizer_depth_is_two": {
-        "reads": ["term_select_144", "xcvr_select_144", "suspendm_144", "opmode_144"],
-        "assert": "each 30 -> 144 MHz control crossing is a 2-flop synchronizer",
-    },
-    "test_txvalid_lags_dataout_by_the_skew_guard_flop": {
-        "reads": ["txvalid_144", "dataout_144"],
-        "assert": "TxValid lags DataOut by the skew-guard flop (depth 3 against 2)",
-    },
-}
 
 SUBSET_JUSTIFICATION = (
     "One delay corner (tt_025C_1v80) on the committed layout of record: "
@@ -393,114 +387,6 @@ def classify_full_suite(report: dict) -> dict:
     return {"selected": selected, "excluded": excluded, "test_count": len(tests)}
 
 
-_INSTANCE_RE = re.compile(
-    r"^\s*(sky130_fd_sc_hd__\w+)\s+(\\[^\s(]+|[^\s(\\]+)\s*\((.*?)\);", re.M | re.S
-)
-_PIN_RE = re.compile(r"\.(\w+)\(([^()]*)\)")
-_SDF_INSTANCE_RE = re.compile(r"\(INSTANCE\s+\\?([^\s)]+)")
-_CLOCK_TREE_CELL_RE = re.compile(r"sky130_fd_sc_hd__(clk)?(buf|inv)_")
-CLOCK_PORTS = ("clk_144", "clk_utmi")
-
-
-def parse_netlist_instances(text: str) -> list[tuple[str, str, dict]]:
-    """`(instance, cell, {pin: net})` for every standard-cell instance."""
-    out = []
-    for match in _INSTANCE_RE.finditer(text):
-        name = match.group(2)
-        if name.startswith("\\"):
-            name = name[1:]
-        out.append((name, match.group(1), dict(_PIN_RE.findall(match.group(3)))))
-    return out
-
-
-def sdf_instances(text: str) -> set[str]:
-    """The instance names an SDF carries a CELL for, in netlist spelling."""
-    return {m.replace("\\/", "/") for m in _SDF_INSTANCE_RE.findall(text)}
-
-
-def clock_domain_coverage(netlist_text: str, sdf_text: str) -> dict:
-    """Per-clock-domain register coverage of the SDF over the as-built netlist.
-
-    Walks every flop's CLK net back through the clock tree's buffers and
-    inverters to a top-level clock port and counts how many registers of each
-    domain the SDF names; also lists every netlist instance the SDF does not
-    name, with its cell, so the coverage figure is a measurement rather than a
-    claim: a cell with no timing arc (the constant-bind `conb_1`) has no CELL
-    by construction and is listed, not hidden. Raises `StageError` for a flop
-    whose clock net has no single clock-tree driver, rather than guessing.
-    """
-    instances = parse_netlist_instances(netlist_text)
-    drivers: dict[str, list[str]] = {}
-    by_name: dict[str, tuple[str, dict]] = {}
-    for name, cell, pins in instances:
-        by_name[name] = (cell, pins)
-        for pin in ("X", "Y"):
-            if pin in pins:
-                drivers.setdefault(pins[pin], []).append(name)
-    annotated = sdf_instances(sdf_text)
-    domains = {port: {"registers": 0, "annotated_registers": 0} for port in CLOCK_PORTS}
-    flops = 0
-    for name, _cell, pins in instances:
-        if "CLK" not in pins:
-            continue
-        flops += 1
-        net = pins["CLK"]
-        hops = 0
-        while net not in CLOCK_PORTS:
-            chain = drivers.get(net) or []
-            if len(chain) != 1 or hops > 64:
-                raise StageError(
-                    f"clock net {net!r} of flop {name!r} has {len(chain)} clock-tree "
-                    "driver(s); cannot attribute the register to a clock domain"
-                )
-            driver_cell, driver_pins = by_name[chain[0]]
-            if not _CLOCK_TREE_CELL_RE.search(driver_cell):
-                raise StageError(
-                    f"clock net {net!r} is driven by {driver_cell} {chain[0]!r}, "
-                    "not a clock-tree buffer"
-                )
-            net = driver_pins["A"]
-            hops += 1
-        domains[net]["registers"] += 1
-        domains[net]["annotated_registers"] += name in annotated
-    unannotated = sorted((name, cell) for name, cell, _pins in instances if name not in annotated)
-    return {
-        "clock_domains": domains,
-        "registers": flops,
-        "instances": len(instances),
-        "annotated_instances": len(instances) - len(unannotated),
-        "unannotated_instances": [{"instance": n, "cell": c} for n, c in unannotated],
-        "sdf_cells": len(annotated),
-        "note": (
-            "Counted from the as-built netlist and the SDF text: every flop's CLK net "
-            "walked back through clock-tree buffers/inverters to its port, and every "
-            "instance checked for a CELL block in the SDF. A register is 'annotated' "
-            "when the SDF names it; `conb_1` constant-bind cells carry no timing arc "
-            "and therefore no CELL."
-        ),
-    }
-
-
-def fv_counts(report: dict) -> dict:
-    tests = [t for t in (report.get("tests") or []) if isinstance(t, dict)]
-    return {
-        "status": report.get("status"),
-        "test_count": report.get("test_count"),
-        "passed_count": report.get("passed_count"),
-        "failed_count": report.get("failed_count"),
-        "skipped_count": report.get("skipped_count"),
-        "failing_tests": [
-            {
-                "name": t.get("name"),
-                "error_type": t.get("error_type"),
-                "error_message": t.get("error_message"),
-            }
-            for t in tests
-            if t.get("status") != "passed"
-        ],
-    }
-
-
 def sdf_is_annotated(report: dict) -> bool:
     return ((report.get("environment") or {}).get("sdf") or {}).get("annotated") is True
 
@@ -555,13 +441,26 @@ def gate_findings(results: dict, classification: dict | None) -> list[str]:
 # ---------------------------------------------------------------------------
 # Execution
 # ---------------------------------------------------------------------------
-def stage_inputs(work: Path) -> dict[str, Path]:
+def layout_key(committed: Path) -> str:
+    """The declared repository-relative path of a layout input, its digest key.
+
+    Symlinks are deliberately not followed (`run_flow.rel_to_repo` does): an
+    input replaced by an alias of another must still be checked against its own
+    digest.
+    """
+    return committed.relative_to(REPO_ROOT).as_posix()
+
+
+def stage_inputs(work: Path, layout_digests: dict[str, str]) -> dict[str, Path]:
     """Copy the committed layout artifacts into the work directory, hash-checked.
 
     The openroad container wrapper bind-mounts only `$PWD`, and `klt sta`
     runs it with the request's directory as `$PWD`, so the DEF must live in
     the work directory; the GDS and netlist are staged beside it so every
-    stage reads bytes the driver has verified against the committed files.
+    stage reads bytes the driver has verified against `layout_digests`, the
+    digests preflight checked against the latest physical record. The source
+    files are not read again for that comparison, so a layout substituted
+    since preflight is refused.
     """
     staged: dict[str, Path] = {}
     work.mkdir(parents=True, exist_ok=True)
@@ -572,8 +471,9 @@ def stage_inputs(work: Path) -> dict[str, Path]:
             )
         target = work / name
         shutil.copy2(committed, target)
-        if run_flow.sha256_file(target) != run_flow.sha256_file(committed):
-            raise StageError(f"staged {name} differs from {run_flow.rel_to_repo(committed)}")
+        rel = layout_key(committed)
+        if run_flow.sha256_file(target) != layout_digests.get(rel):
+            raise StageError(f"staged {name} differs from the {rel} checked at preflight")
         staged[name] = target
     return staged
 
@@ -605,10 +505,13 @@ def fv_run(request: dict, env: dict, runner: Runner, klt_cmd: list[str] | None) 
 def run_stages(
     env: dict,
     work: Path,
+    layout_digests: dict[str, str],
     runner: Runner = run_flow.run_klt,
     klt_cmd: list[str] | None = None,
 ) -> tuple[dict, dict[str, dict]]:
     """Run the stages; always writes summary.json, even on failure.
+
+    `layout_digests` are the preflight layout digests the staged copies must match.
 
     Returns the summary and the envelopes its gate findings were computed
     from. The reports written under `work` are inspection copies.
@@ -632,7 +535,7 @@ def run_stages(
         pdk_root = run_flow.resolve_pdk_root(env)
         if not pdk_root:
             raise StageError("could not resolve a PDK root (klt pdk find failed)")
-        staged = stage_inputs(work)
+        staged = stage_inputs(work, layout_digests)
         cell_sources = cell_library_sources(pdk_root, pdk)
 
         current = "parasitics_extract"
@@ -688,7 +591,7 @@ def run_stages(
             staged[f"{TOP}.asbuilt.v"].read_text(encoding="utf-8"), Path(sdf).read_text(encoding="utf-8")
         )
         current = None
-    except run_flow.StageError as exc:
+    except (run_flow.StageError, ClockCoverageError) as exc:
         error = str(exc)
         failed_stage = current
         if current is not None and current in launched and stage_status[current] == "not_run":
@@ -725,7 +628,7 @@ def run_stages(
 # ---------------------------------------------------------------------------
 def layout_hashes() -> dict[str, str]:
     return {
-        run_flow.rel_to_repo(committed): run_flow.sha256_file(committed)
+        layout_key(committed): run_flow.sha256_file(committed)
         for _name, committed in STAGED_INPUTS.values()
         if committed.is_file()
     }
@@ -760,10 +663,6 @@ def physical_record_for_layout(records_dir: Path, artifacts: dict[str, str]) -> 
     return latest
 
 
-def rtl_sources() -> list[str]:
-    return sorted(run_flow.rel_to_repo(p) for p in (REPO_ROOT / "rtl").glob("usb_*.v"))
-
-
 def input_paths() -> list[Path]:
     """The files a post-layout record hashes into `provenance.inputs`.
 
@@ -790,8 +689,9 @@ def record_input_hashes(layout_digests: dict[str, str]) -> dict[str, str]:
     required_inputs = {committed for _name, committed in STAGED_INPUTS.values()}
     inputs = {}
     for path in input_paths():
-        rel = run_flow.rel_to_repo(path)
-        if path in required_inputs:
+        required = path in required_inputs
+        rel = layout_key(path) if required else run_flow.rel_to_repo(path)
+        if required:
             if not path.is_file():
                 raise StageError(f"missing required layout input {rel}")
             if rel not in layout_digests:
@@ -1060,7 +960,7 @@ def build_record_meta(
     """Assemble metadata from the verified envelopes and collected input digests."""
     requests = summary["requests"]
     classification = summary.get("classification") or {"selected": [], "excluded": [], "test_count": 0}
-    netlist_rel = run_flow.rel_to_repo(STAGED_INPUTS["asbuilt"][1])
+    netlist_rel = layout_key(STAGED_INPUTS["asbuilt"][1])
     artifact_dir = f"flow/{EXPERIMENT}/artifacts/{summary['record_id']}"
     fv = results["functional_verification"]
     fv_block = fv_stage(
@@ -1106,7 +1006,7 @@ def build_record_meta(
         "supersedes": supersedes,
         "design": {
             "hdl_toplevel": TOP,
-            "sources": rtl_sources(),
+            "sources": run_flow.rtl_sources(),
             "anchors_design_claim": True,
             "what_this_is": (
                 "The real UTMI digital top (usb_utmi_top), as built: its committed post-route "
@@ -1122,8 +1022,8 @@ def build_record_meta(
             },
             "layout": {
                 key: {
-                    "path": run_flow.rel_to_repo(committed),
-                    "sha256": input_hashes[run_flow.rel_to_repo(committed)],
+                    "path": layout_key(committed),
+                    "sha256": input_hashes[layout_key(committed)],
                 }
                 for key in ("gds", "def")
                 for _name, committed in [STAGED_INPUTS[key]]
@@ -1319,7 +1219,7 @@ verbatim under `flow/{meta['experiment']}/artifacts/{meta['record_id']}/`.
 """
 
 
-def mint_record(summary: dict, results: dict) -> Path:
+def mint_record(summary: dict, results: dict, staged_digests: dict[str, str]) -> Path:
     """Commit the requests, envelopes, SPEF and SDF, then write the record.
 
     `results` are the envelopes `run_stages` computed the summary's gate
@@ -1328,8 +1228,9 @@ def mint_record(summary: dict, results: dict) -> Path:
     never read back.
 
     Before copying evidence, require the four envelopes, check the layout
-    against the latest physical record, check the produced SPEF and SDF
-    against their envelopes, and collect the input digests. Required layout
+    against the latest physical record and against `staged_digests` (what
+    the stages ran on), check the produced SPEF and SDF against their
+    envelopes, and collect the input digests. Required layout
     files must still exist when collected. Check copies against the verified
     output digests before writing the record and manifest.
     """
@@ -1342,6 +1243,14 @@ def mint_record(summary: dict, results: dict) -> Path:
             raise StageError(f"produced {key} file {path} is gone; nothing to record")
     layout_digests = layout_hashes()
     physical_record = physical_record_for_layout(RECORDS_DIR, layout_digests)
+    # A newer physical record can vouch for bytes the tools never read.
+    changed = [
+        rel
+        for rel in sorted(layout_digests.keys() | staged_digests.keys())
+        if layout_digests.get(rel) != staged_digests.get(rel)
+    ]
+    if changed:
+        raise StageError(f"{', '.join(changed)} changed since the stages ran; nothing to record")
     supersedes = latest_record_of_kind(RECORDS_DIR, CORNER, RECORD_KIND_POSTLAYOUT)
     sdf_hash = run_flow.sha256_file(produced["sdf"])
     recorded = ((results["sta_sdf"].get("sdf") or {}).get("content_hash"),) + tuple(
@@ -1444,12 +1353,13 @@ def main(argv: list[str] | None = None) -> int:
             raise StageError(
                 "missing " + ", ".join(missing) + " -- run flow/run_physical_utmi_top.py first"
             )
-        physical_record_for_layout(RECORDS_DIR, layout_hashes())
+        layout_digests = layout_hashes()
+        physical_record_for_layout(RECORDS_DIR, layout_digests)
     except run_flow.StageError as exc:
         print(f"postlayout_verify_utmi_top: {exc}", file=sys.stderr)
         return 2
 
-    summary, results = run_stages(env, BUILD_ROOT, klt_cmd=klt_cmd)
+    summary, results = run_stages(env, BUILD_ROOT, layout_digests, klt_cmd=klt_cmd)
     print(f"  stages   : {summary['stage_status']}")
     for finding in summary["gate_findings"]:
         print(f"  - {finding}", file=sys.stderr)
@@ -1462,7 +1372,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.no_record:
         return 1 if summary["gate_findings"] else 0
     try:
-        record = mint_record(summary, results)
+        record = mint_record(summary, results, layout_digests)
     except run_flow.StageError as exc:
         print(f"postlayout_verify_utmi_top: {exc}", file=sys.stderr)
         return 2

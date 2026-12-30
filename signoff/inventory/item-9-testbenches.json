@@ -110,8 +110,13 @@
       "members": [
         {
           "path": "verification/test_usb_rx.py",
-          "sha256": "sha256:895e39e1005d28afff98031b72bdb1fe12c04f28201fde3fa093cfd67e707d4a",
+          "sha256": "sha256:d0eb9e4c864876fdcf03f1cfb37d0f0ec26a4b5efb8e48cc244bf85a96398b7e",
           "role": "testbench"
+        },
+        {
+          "path": "verification/usbfs/golden.py",
+          "sha256": "sha256:85d3134bc10043c80483c668af02f6cff3e4730a21f0a83c9cd45b3828950f70",
+          "role": "testbench golden-fixture helper"
         },
         {
           "path": "verification/request-usb-rx.json",
@@ -129,8 +134,13 @@
       "members": [
         {
           "path": "verification/test_usb_rx.py",
-          "sha256": "sha256:895e39e1005d28afff98031b72bdb1fe12c04f28201fde3fa093cfd67e707d4a",
+          "sha256": "sha256:d0eb9e4c864876fdcf03f1cfb37d0f0ec26a4b5efb8e48cc244bf85a96398b7e",
           "role": "testbench"
+        },
+        {
+          "path": "verification/usbfs/golden.py",
+          "sha256": "sha256:85d3134bc10043c80483c668af02f6cff3e4730a21f0a83c9cd45b3828950f70",
+          "role": "testbench golden-fixture helper"
         },
         {
           "path": "verification/request-usb-rx-4x.json",
@@ -262,8 +272,13 @@
       "members": [
         {
           "path": "verification/test_usb_tx.py",
-          "sha256": "sha256:9b788b7cf69aa8503362255c9f52f3077ba4b038045ba52c58be0b6d8476dc8e",
+          "sha256": "sha256:ec65d368b4429875470e57981d8e9ba4c07cbb9071a1e97a4a2a28925baa3af9",
           "role": "testbench"
+        },
+        {
+          "path": "verification/usbfs/golden.py",
+          "sha256": "sha256:85d3134bc10043c80483c668af02f6cff3e4730a21f0a83c9cd45b3828950f70",
+          "role": "testbench golden-fixture helper"
         },
         {
           "path": "verification/request-usb-tx.json",
@@ -335,6 +350,20 @@
       ]
     },
     {
+      "id": "diff-receiver-pex-full",
+      "partition": "analog",
+      "engine": "ngspice via klt pex (schematic + extracted legs, batch fleet); extracted netlist from klt extract --parasitics",
+      "cold_start": "python3 sim/diff-receiver-pex/run.py --full",
+      "cold_start_doc": "sim/README.md",
+      "members": [
+        {
+          "path": "sim/diff-receiver-pex/testbench/tb-full.json",
+          "sha256": "sha256:a414e85c07579ce14e2aa3e29434c0ef37b90fda41838220179f0d4ef0ad100c",
+          "role": "klt sim request (45 corners) driving both klt pex legs with the same deck and DUT shim as diff-receiver-pex"
+        }
+      ]
+    },
+    {
       "id": "diff-driver-pex",
       "partition": "analog",
       "engine": "ngspice via klt pex (schematic + extracted legs, batch fleet); extracted netlist from klt extract --parasitics",
@@ -393,6 +422,20 @@
       ]
     },
     {
+      "id": "se-receiver-dp-pex-full",
+      "partition": "analog",
+      "engine": "ngspice via klt pex (schematic + extracted legs, batch fleet); extracted netlist from klt extract --parasitics (klt pex --extract-only probe confirmed the header pin order)",
+      "cold_start": "python3 sim/se-receiver-dp-pex/run.py --full",
+      "cold_start_doc": "sim/README.md",
+      "members": [
+        {
+          "path": "sim/se-receiver-dp-pex/testbench/tb-full.json",
+          "sha256": "sha256:b4a2522c980fbd2bdc2f7c2eb48126283ac11345a015b62156bb7c81390c88ee",
+          "role": "klt sim request (225 corners) driving both klt pex legs with the same deck and DUT shim as se-receiver-dp-pex"
+        }
+      ]
+    },
+    {
       "id": "se-receiver-dm-pex",
       "partition": "analog",
       "engine": "ngspice via klt pex (schematic + extracted legs, batch fleet); extracted netlist from klt extract --parasitics (klt pex --extract-only probe confirmed the header pin order)",
@@ -413,6 +456,20 @@
           "path": "sim/se-receiver-dm-pex/testbench/se_receiver_dm_pex_dut.spice",
           "sha256": "sha256:2019e12d070897a446adb0a7076f71e00ec722bff0d3d7a92452decfd34a5641",
           "role": "schematic-leg DUT shim (design/netlist/se_receiver_dm.spice with the .subckt declaration pin order matched to the extracted header)"
+        }
+      ]
+    },
+    {
+      "id": "se-receiver-dm-pex-full",
+      "partition": "analog",
+      "engine": "ngspice via klt pex (schematic + extracted legs, batch fleet); extracted netlist from klt extract --parasitics (klt pex --extract-only probe confirmed the header pin order)",
+      "cold_start": "python3 sim/se-receiver-dm-pex/run.py --full",
+      "cold_start_doc": "sim/README.md",
+      "members": [
+        {
+          "path": "sim/se-receiver-dm-pex/testbench/tb-full.json",
+          "sha256": "sha256:937dcdb91f695a6f35a66062f8be5229673ce7cdda656b047a09e39bc02c27f5",
+          "role": "klt sim request (225 corners) driving both klt pex legs with the same deck and DUT shim as se-receiver-dm-pex"
         }
       ]
     },

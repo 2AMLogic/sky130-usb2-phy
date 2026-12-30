@@ -304,6 +304,15 @@ def test_all_leaves_match_committed_record_metadata_and_native_lvs_request(
     reads = _install_volatile_inputs(monkeypatch, {gds_path: gds_bytes, pin_path: pin_bytes})
     overlap = b'{"status": "clean", "erc_status": "clean", "overlap": "another run"}\n'
     _overwrite_working_erc_before_mint(monkeypatch, cfg, overlap)
+    # HEAD "moves" after the first lookup: a second one would disagree with it.
+    first_sha, moved_sha = "1" * 40, "2" * 40
+    revision_lookups: list[str] = []
+
+    def moving_revision() -> str:
+        revision_lookups.append(moved_sha if revision_lookups else first_sha)
+        return revision_lookups[-1]
+
+    monkeypatch.setattr(run_checks_common.run_flow, "git_revision", moving_revision)
     monkeypatch.setattr(sys, "argv", [str(cfg.here / "run_checks.py"), "--record"])
 
     rc = leaf_mod.main(cfg)
@@ -335,6 +344,11 @@ def test_all_leaves_match_committed_record_metadata_and_native_lvs_request(
     assert len(records) == 1
     new_meta = _extract_meta(records[0])
     _, committed_meta, _ = _latest_committed_record(leaf)
+
+    assert revision_lookups == [first_sha]
+    assert new_meta["git_revision"] == first_sha
+    assert new_meta["record_id"] == records[0].stem
+    assert records[0].stem.split("-")[2] == first_sha[:7]
 
     digests = _artifact_digests(new_meta)
     for stage, filename in run_checks_common.REPORTS.items():
@@ -471,6 +485,7 @@ def test_writer_records_the_shared_projection_with_the_leaf_s_own_supplies(
         "20261213-000000-338f1e9-dplus_pullup",
         None,
         native_lvs=run_checks_common.load_native_lvs_request(cfg),
+        git_revision=run_checks_common.run_flow.git_revision(),
     )
 
     assert cfg.supply_nets == ("VPU", "VSS")
@@ -503,6 +518,7 @@ def test_writer_records_the_shared_erc_projection_of_its_in_memory_report(
         "20261213-000000-338f1e9-dplus_pullup",
         None,
         native_lvs=run_checks_common.load_native_lvs_request(cfg),
+        git_revision=run_checks_common.run_flow.git_revision(),
     )
 
     assert len(calls) == 1 and calls[0] is reports["erc"]
@@ -878,6 +894,7 @@ def test_build_meta_direct_call_records_the_reference_of_the_request_it_is_given
         "20261213-000000-338f1e9-differential_driver",
         None,
         native_lvs=native_lvs,
+        git_revision=run_checks_common.run_flow.git_revision(),
     )
     assert native_lvs.reference == renamed_rel
     assert meta["stages"]["lvs"]["reference"] == renamed_rel

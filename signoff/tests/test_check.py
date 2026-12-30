@@ -3991,13 +3991,21 @@ def _mint_record(check, root: Path, stem: str, meta: dict, corner: str | None = 
 def test_one_gate_run_reads_each_nominal_record_once(tree, monkeypatch):
     """Item 2, the native digital citations and item 7 bind to producing runs
     out of one scan: a passing run_rehash_checks opens every nominal-corner
-    record exactly once, not once per consumer."""
+    record exactly once, not once per consumer, and never opens a record of
+    another corner (issue #1096)."""
     check, root = tree
     records = _nominal_records(check, root)
-    assert {check.ITEM2_RECORD_KIND, check.ITEM7_RECORD_KIND} <= set(check._latest_digital_records(root))
-    opened = _track_opens(monkeypatch, records)
+    selected = check._latest_digital_records(root)
+    assert {check.ITEM2_RECORD_KIND, check.ITEM7_RECORD_KIND} <= set(selected)
+    third = "ff_n40C_1v95"
+    name = _mint_record(
+        check, root, "29990101-000000-0000000", selected[check.ITEM2_RECORD_KIND][1], corner=third
+    )
+    ineligible = root / check.ITEM2_RECORDS / f"{name}.md"
+    opened = _track_opens(monkeypatch, records | {ineligible})
     assert check.run_rehash_checks(manifest_for(check))
     assert sorted(opened) == sorted(records)
+    assert check._latest_digital_records(root) == selected
 
 
 def test_a_second_gate_run_sees_a_nominal_record_minted_since_the_first(tree, capsys):

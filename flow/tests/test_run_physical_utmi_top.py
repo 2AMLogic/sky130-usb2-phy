@@ -1095,6 +1095,39 @@ def test_record_netlist_fields_are_the_digest_the_summary_verified(
         {"path": netlist["path"], "content_hash": digest}]
 
 
+def test_each_physical_record_lists_the_rtl_once_and_hashes_what_it_names(tmp_path, monkeypatch):
+    sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), lambda env, klt_cmd=None: CLEAN_ERC)
+    write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST).removeprefix("sha256:")})
+    committed = sorted((run_flow.REPO_ROOT / "rtl").glob("usb_*.v"))
+    # A second listing within one record would see the tree without its last file.
+    listings = [committed, committed[:-1]]
+    glob = Path.glob
+    calls = []
+
+    def changing_glob(self, pattern, *args, **kwargs):
+        if self == run_flow.REPO_ROOT / "rtl" and pattern == "usb_*.v":
+            calls.append(pattern)
+            return iter(listings[min(len(calls), len(listings)) - 1])
+        return glob(self, pattern, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "glob", changing_glob)
+
+    def publish() -> dict:
+        assert rp.main(PUBLISH) == 0
+        (record,) = (p for p in rp.RECORDS_DIR.glob("*.md") if p.stem != SYNTHESIS_RECORD)
+        meta = run_flow.read_record_meta(record)
+        record.unlink()  # two runs in the same second share a record id
+        return meta
+
+    for listed, files in enumerate(listings, start=1):
+        meta = publish()
+        assert len(calls) == listed
+        assert meta["design"]["sources"] == [run_flow.rel_to_repo(p) for p in files]
+        hashed = {e["path"]: e["content_hash"] for e in meta["provenance"]["inputs"]}
+        assert [hashed.get(s) for s in meta["design"]["sources"]] == [
+            run_flow.sha256_file(p) for p in files]
+
+
 # --------------------------------------------------------------------------
 # The record cites the GDS the ERC read
 # --------------------------------------------------------------------------
@@ -1706,13 +1739,26 @@ def test_a_run_mints_six_verdicts_on_one_def_and_one_record_carrying_the_stream(
            "clock_roots": BOTH_ROOTS}
     source = sandbox(monkeypatch, tmp_path, fake_runner({"place-and-route": par}), lambda env, klt_cmd=None: dict(CLEAN_ERC))
     write_synthesis_record({"sha256": run_flow.sha256_file(source)})
+    lookups: list[str] = []
+
+    def moving_head() -> str:  # HEAD that moves between lookups
+        lookups.append(f"{len(lookups) + 1:x}" * 40)
+        return lookups[-1]
+
+    monkeypatch.setattr(run_flow, "git_revision", moving_head)
     other = "tt_025C_1v80"
     code = rp.main(["--corners", f"{other},{RECORD_CORNER}", "--subset-justification", "mocked corners"])
     assert code == 0, capsys.readouterr().err
+    assert len(lookups) == 1
     metas = {m["corner"]: m for m in (
         run_flow.read_record_meta(p) for p in sorted(rp.RECORDS_DIR.glob("*.md")))
         if m.get("record_kind") == rp.RECORD_KIND_PHYSICAL}
     assert set(metas) == {RECORD_CORNER, other}
+    (sweep,) = {m["record_id"].removesuffix(f"-{c}") for c, m in metas.items()}
+    assert sweep.endswith(f"-{lookups[0][:7]}")
+    for corner, meta in metas.items():
+        assert meta["git_revision"] == lookups[0]
+        assert json.loads((rp.BUILD_ROOT / corner / "summary.json").read_text())["git_revision"] == lookups[0]
     committed = run_flow.sha256_file(rp.LAYOUT_DIR / "usb_utmi_top.def")
     for corner, meta in metas.items():
         assert meta["timing"]["timed_def"]["sha256"] == committed

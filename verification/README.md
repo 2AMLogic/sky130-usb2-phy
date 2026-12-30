@@ -83,6 +83,8 @@ throwaway NRZI/stuffing helper.
   fields + CRC + EOP construction/parsing for token, data, and handshake
   packets) and `usbfs/scenarios.py` (the named stimulus scenarios and
   negative-control mutations below).
+- **Golden fixtures**: `usbfs/golden.py` decodes the literal wire vectors in
+  `golden/vectors.json` that more than one bench compares against.
 
 **What it deliberately does *not* model** (§7's boundary, and CLAUDE.md's
 scope-discipline rule): driver output resistance, rise/fall time, crossover

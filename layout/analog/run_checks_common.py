@@ -36,7 +36,6 @@ from __future__ import annotations
 
 import argparse
 import datetime
-import hashlib
 import json
 import os
 import subprocess
@@ -51,6 +50,7 @@ FLOW_DIR = REPO_ROOT / "flow"
 sys.path.insert(0, str(FLOW_DIR))
 
 import run_flow  # noqa: E402  (resolve_pdk_root, git_revision, rebuild_manifest)
+from check_records import sha256_bytes, sha256_file  # noqa: E402
 from record_projections import analog_erc_fields, supply_net_correspondence  # noqa: E402
 
 RECORD_SCHEMA = "usb2phy.flow.record/1"
@@ -133,10 +133,6 @@ class LeafConfig:
 
 def log(msg: str) -> None:
     print(msg, flush=True)
-
-
-def sha256_file(path: Path) -> str:
-    return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def erc_argv(cfg: LeafConfig) -> list[str]:
@@ -269,7 +265,7 @@ class NativeLvsRequest:
 def load_native_lvs_request(cfg: LeafConfig) -> NativeLvsRequest:
     request_path = REPO_ROOT / cfg.lvs_request
     raw_bytes = request_path.read_bytes()
-    content_hash = "sha256:" + hashlib.sha256(raw_bytes).hexdigest()
+    content_hash = sha256_bytes(raw_bytes)
     raw = json.loads(raw_bytes.decode("utf-8"))
     if not isinstance(raw, dict):
         raise ValueError(f"{cfg.lvs_request}: expected a JSON object")
@@ -419,6 +415,7 @@ def build_meta(
     supersedes: str | None,
     *,
     native_lvs: NativeLvsRequest,
+    git_revision: str,
 ) -> dict:
     drc, nat, lvs, erc = (reports[k] for k in ("drc_curated", "drc_native", "lvs", "erc"))
     cov = drc["coverage"]
@@ -436,11 +433,11 @@ def build_meta(
         cfg.netlist, *extra_lvs_inputs, cfg.erc_spec, cfg.lvs_request,
         f"{cfg.rel}/request-lvs-curated.json", pin_path,
     ]
-    gds_sha256 = sha256_file(REPO_ROOT / cfg.gds)
+    gds_sha256 = sha256_bytes((REPO_ROOT / cfg.gds).read_bytes())
     input_hashes = {
         cfg.lvs_request: native_lvs.content_hash,
         cfg.gds: gds_sha256,
-        pin_path: "sha256:" + hashlib.sha256(pin_bytes).hexdigest(),
+        pin_path: sha256_bytes(pin_bytes),
     }
     return {
         "schema": RECORD_SCHEMA,
@@ -449,7 +446,7 @@ def build_meta(
         "experiment": cfg.experiment,
         "block": cfg.block,
         "created_utc": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "git_revision": run_flow.git_revision(),
+        "git_revision": git_revision,
         "supersedes": supersedes,
         "design": {
             "block": cfg.block,
@@ -690,7 +687,8 @@ def mint_record(
     records_dir.mkdir(parents=True, exist_ok=True)
     prior = resolve_supersedes(records_dir, supersedes)
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d-%H%M%S")
-    record_id = f"{stamp}-{run_flow.git_revision()[:7]}-{cfg.block}"
+    git_revision = run_flow.git_revision()
+    record_id = f"{stamp}-{git_revision[:7]}-{cfg.block}"
     meta = build_meta(
         cfg,
         {stage: rep.report for stage, rep in reports.items()},
@@ -698,6 +696,7 @@ def mint_record(
         record_id,
         prior,
         native_lvs=native_lvs,
+        git_revision=git_revision,
     )
     art_dir = FLOW_DIR / cfg.experiment / "artifacts" / record_id
     art_dir.mkdir(parents=True, exist_ok=True)
@@ -706,7 +705,7 @@ def mint_record(
         meta["provenance"]["artifacts"].append(
             {
                 "path": (art_dir / name).relative_to(REPO_ROOT).as_posix(),
-                "content_hash": "sha256:" + hashlib.sha256(reports[stage].raw).hexdigest(),
+                "content_hash": sha256_bytes(reports[stage].raw),
             }
         )
     record = records_dir / f"{record_id}.md"
