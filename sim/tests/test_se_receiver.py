@@ -9,10 +9,12 @@ itself; that is the recorded 45-corner run.
 
 import json
 import re
+import shutil
 from pathlib import Path
 
 import pytest
 
+import make_se_receiver_tb as gen
 from conftest import meas, render, render_manifest, synthetic_report
 from harness import matrix as mx, results as rs
 
@@ -191,6 +193,30 @@ def test_se_receiver_testbench_inputs_are_fresh():
     import sys
     script = SIM / "make_se_receiver_tb.py"
     assert subprocess.run([sys.executable, str(script), "--check"]).returncode == 0
+
+
+@pytest.mark.parametrize("lbl", LINES)
+@pytest.mark.parametrize("filename", ["tb.json", "tb-full.json"])
+@pytest.mark.parametrize("before,after", [
+    (b"AT=0.8", b"AT=0.7"),
+    (b"vin 0 3.0 0.001", b"vin 0 3.0 0.01"),
+])
+def test_pex_drift_is_reported_and_repaired(tmp_path, monkeypatch, capsys, lbl, filename, before, after):
+    for bench in SIM.glob("se-receiver-*/testbench"):
+        shutil.copytree(bench, tmp_path / bench.relative_to(SIM))
+    monkeypatch.setattr(gen, "SIM", tmp_path)
+    rel = f"se-receiver-{lbl}-pex/testbench/{filename}"
+    request = tmp_path / rel
+    original = request.read_bytes()
+    stale = original.replace(before, after)
+    assert stale != original
+    request.write_bytes(stale)
+
+    assert gen.main(["--check"]) == 1
+    assert rel in capsys.readouterr().err
+    assert request.read_bytes() == stale
+    assert gen.main([]) == 0
+    assert request.read_bytes() == original
 
 
 @pytest.mark.parametrize("lbl", LINES)

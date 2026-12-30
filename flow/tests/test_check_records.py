@@ -3652,16 +3652,12 @@ FLOW_DOCUMENTS = ("flow/corners.json", "flow/drc-deck-coverage.json")
 each_flow_document = pytest.mark.parametrize("rel", FLOW_DOCUMENTS, ids=lambda rel: Path(rel).name)
 
 
-def records_citing(flow_dir: Path, rel: str) -> list[str]:
-    """File names of the records under `flow_dir` that rule 4 asks about `rel`.
+def records_citing(flow_dir: Path, *rels: str) -> dict[str, list[str]]:
+    """Group standing record filenames by requested input path, once per citation.
 
-    The standing records of every experiment that is not frozen: rule 4 skips
-    a superseded record, and `lint_experiment` keeps a `FROZEN_EXPERIMENTS`
-    experiment from it entirely. Only records whose `provenance.inputs` cite
-    `rel` are named, once per citation: rule 4 reports one finding per
-    citation, so a caller comparing against them needs no second count.
+    Rule 4 skips frozen experiments and records superseded within their experiment.
     """
-    names: list[str] = []
+    names: dict[str, list[str]] = {rel: [] for rel in rels}
     for records_dir in sorted(flow_dir.glob("*/records")):
         if records_dir.parent.name in check_records.FROZEN_EXPERIMENTS:
             continue
@@ -3671,8 +3667,10 @@ def records_citing(flow_dir: Path, rel: str) -> list[str]:
         for path, meta in zip(paths, metas):
             if path.stem in superseded:
                 continue
-            inputs = meta["provenance"]["inputs"]
-            names += [path.name for e in inputs if isinstance(e, dict) and e.get("path") == rel]
+            for entry in meta["provenance"]["inputs"]:
+                rel = entry.get("path") if isinstance(entry, dict) else None
+                if isinstance(rel, str) and rel in names:
+                    names[rel].append(path.name)
     return names
 
 
@@ -3723,10 +3721,11 @@ def test_flow_configuration_is_read_once_per_lint(monkeypatch: pytest.MonkeyPatc
     documents = sorted(flow_documents + templates)
     committed = {path: path.read_bytes() for path in documents}
     first_read = {path: data + b"\n" for path, data in committed.items()}
+    document_rels = {path: path.relative_to(REPO_ROOT).as_posix() for path in documents}
+    citations_by_path = records_citing(FLOW_DIR, *document_rels.values())
     expected = []
-    for path in documents:
-        rel = path.relative_to(REPO_ROOT).as_posix()
-        citations = records_citing(FLOW_DIR, rel)
+    for path, rel in document_rels.items():
+        citations = citations_by_path[rel]
         if path in flow_documents:
             assert len(set(citations)) > 1, f"fixture: several standing records must cite {rel}"
         elif path in stub_templates:
@@ -3802,7 +3801,7 @@ def test_citations_of_the_loaded_flow_document_use_its_first_read(
     assert code == 1, findings.items
     expected_records = {record.name}
     if flow_dir == sandbox:
-        expected_records.update(records_citing(flow_dir, rel))
+        expected_records.update(records_citing(flow_dir, rel)[rel])
     stale = findings_msg(findings, "freshness")
     assert expected in stale
     assert {message.split(":")[0] for message in stale} == expected_records
@@ -3851,7 +3850,7 @@ def test_an_alternate_flow_dir_never_vouches_for_a_citation_of_the_repo_document
     (sandbox / document.name).write_bytes(reindented)
     served = {document: committed}
     serve_flow_documents(monkeypatch, served)
-    standing = records_citing(sandbox, rel)
+    standing = records_citing(sandbox, rel)[rel]
     assert standing, "fixture: a standing record must cite the document"
     assert sha256_bytes(reindented) != sha256_bytes(committed)
 
@@ -3918,7 +3917,7 @@ def test_an_alternate_flow_dir_never_vouches_for_a_citation_of_the_repo_request(
     (sandbox / document.name).write_bytes(reindented)
     served = {document: committed}
     serve_flow_documents(monkeypatch, served)
-    citations = records_citing(sandbox, rel)
+    citations = records_citing(sandbox, rel)[rel]
     assert citations, "fixture: a standing record must cite the template"
     assert sha256_bytes(reindented) != sha256_bytes(committed)
 
@@ -3970,7 +3969,7 @@ def test_request_citations_use_the_first_read_through_symlinks(
         run_flow.rebuild_manifest(records_dir)
         citation = f"flow/{alias.name}"
 
-    citations = records_citing(flow_dir, citation)
+    citations = records_citing(flow_dir, citation)[citation]
     assert len(citations) > 1, "fixture: several standing records must cite the template"
     committed = document.read_bytes()
     first_read = committed + b"\n"
@@ -4074,7 +4073,7 @@ def test_a_missing_active_request_is_reported_by_both_rules(
     name = "request-sta-utmi_stub.json"
     rel = f"flow/{name}"
     sandbox_as_repo_root(sandbox, monkeypatch)
-    citations = records_citing(sandbox, rel)
+    citations = records_citing(sandbox, rel)[rel]
     assert citations, "fixture: a standing record must cite the template"
     (sandbox / name).unlink()
 
@@ -4105,7 +4104,7 @@ def test_a_malformed_active_request_stales_its_citations_by_the_bytes_rejected(
     name = "request-sta-utmi_stub.json"
     rel = f"flow/{name}"
     sandbox_as_repo_root(sandbox, monkeypatch)
-    citations = records_citing(sandbox, rel)
+    citations = records_citing(sandbox, rel)[rel]
     assert citations, "fixture: a standing record must cite the template"
     document = sandbox.resolve() / name
     committed = document.read_bytes()
@@ -4649,13 +4648,10 @@ def test_each_rtl_source_is_read_once_per_lint(monkeypatch: pytest.MonkeyPatch):
     source cost one open per such record: on the committed evidence of the
     issue, seven reads of each of the twelve sources, 84 per lint.
     """
-    sources = [RTL_DIR / Path(rel).name for rel in check_records.FileReads().rtl_sources()]
-    citations = [
-        name
-        for source in sources
-        for name in records_citing(FLOW_DIR, source.relative_to(check_records.REPO_ROOT).as_posix())
-    ]
-    assert len(citations) > len(sources), (
+    rels = check_records.FileReads().rtl_sources()
+    sources = [REPO_ROOT / rel for rel in rels]
+    citations_by_path = records_citing(FLOW_DIR, *rels)
+    assert sum(map(len, citations_by_path.values())) > len(sources), (
         "fixture: the standing records must cite the sources more than once"
     )
     opens = count_opens(monkeypatch, *sources)
@@ -4673,7 +4669,7 @@ def test_one_read_of_an_edited_rtl_source_judges_every_citation(monkeypatch: pyt
     own citation is compared against that one read, and each by its own
     finding. A superseded record keeps its freshness exemption.
     """
-    citations = records_citing(FLOW_DIR, HASHED_SOURCE)
+    citations = records_citing(FLOW_DIR, HASHED_SOURCE)[HASHED_SOURCE]
     assert len(citations) > 1, "fixture: several standing records must cite the source"
     opens = serve_file(monkeypatch, check_records.REPO_ROOT / HASHED_SOURCE, EDITED_SOURCE)
 
@@ -4696,7 +4692,7 @@ def test_rtl_source_missing_on_first_open_stays_missing_for_all_citations(
     monkeypatch: pytest.MonkeyPatch,
 ):
     source = check_records.REPO_ROOT / HASHED_SOURCE
-    citations = records_citing(FLOW_DIR, HASHED_SOURCE)
+    citations = records_citing(FLOW_DIR, HASHED_SOURCE)[HASHED_SOURCE]
     assert len(citations) > 1
     real_open = Path.open
     attempts = []
@@ -4732,7 +4728,7 @@ def test_each_lint_reads_the_rtl_sources_for_itself(monkeypatch: pytest.MonkeyPa
     reads it now. Nothing may survive on the module between `main` calls, or
     one lint's reads would go on vouching for every later one.
     """
-    citations = records_citing(FLOW_DIR, HASHED_SOURCE)
+    citations = records_citing(FLOW_DIR, HASHED_SOURCE)[HASHED_SOURCE]
     source = check_records.REPO_ROOT / HASHED_SOURCE
     served = {"now": source.read_bytes()}
     opens = serve_one_file(monkeypatch, source, served)

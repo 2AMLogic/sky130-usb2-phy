@@ -4,13 +4,17 @@
 The D+ and D- threshold experiments (`sim/se-receiver-dp-thresholds`,
 `sim/se-receiver-dm-thresholds`) and the D+ / D- Monte Carlo decks of
 `sim/se-receiver-mismatch` carry specs that differ only by the leaf identity.
-This renders all six files from one per-leaf parameterisation, the testbench-side
+This renders those files from one per-leaf parameterisation, the testbench-side
 counterpart of `layout/analog/gen_se_receiver.py` on the layout side of the same
 pair. The sibling cross-reference in the threshold decks is its own parameter:
 each deck points at the *other* experiment, so the pair is not producible by any
 uniform dp->dm substitution of one file.
 
-    python3 make_se_receiver_tb.py           # rewrite the six files
+The short and full PEX requests take their analysis and seven externally visible
+measurements from the same threshold spec. Each request supplies its own corners
+and execution settings.
+
+    python3 make_se_receiver_tb.py           # refresh the testbench inputs
     python3 make_se_receiver_tb.py --check   # exit 1 if a committed file is stale
 """
 
@@ -164,12 +168,41 @@ def mc_deck(p):
 """ + CIRCUIT_BODY.format(output_node=p["rxdd"], cell=p["cell"])
 
 
+def pex_measurements(tb):
+    """Select the probes available after extraction, which renames the internal xrx.vref node."""
+    def probe(name, unit, **fields):
+        return {"name": name, "spice": tb["measure"][name]["spice"], "unit": unit, **fields}
+
+    # KLT takes absolute, inclusive limits. The extracted grader also checks
+    # the strict endpoints, crossing agreement and supply-relative levels.
+    for name in ("vth_v", "vth_last_v"):
+        window = tb["checks"][name]
+        yield probe(name, "V", limits={"min": window["gt"], "max": window["lt"]})
+
+    for name in ("rxd_low_max_v", "rxd_high_min_v", "rxd_at_vil_v", "rxd_at_vih_v"):
+        yield probe(name, "V")
+
+    # KLT grades the raw current in amperes before the bench scales it to microamperes.
+    current = tb["checks"]["isup_ua"]
+    scale = tb["measure"]["isup_ua"]["scale"]
+    yield probe("isup_ua", "A", limits={side: current[side] / scale for side in ("min", "max")})
+
+
 def targets():
     for leaf in LEAVES:
         p = params(leaf)
-        yield f"se-receiver-{leaf}-thresholds/testbench/tb.json", json.dumps(tb_spec(p), indent=2) + "\n"
+        tb = tb_spec(p)
+        yield f"se-receiver-{leaf}-thresholds/testbench/tb.json", json.dumps(tb, indent=2) + "\n"
         yield f"se-receiver-{leaf}-thresholds/testbench/se_rx_{leaf}_tb.spice", thresholds_deck(p)
         yield f"se-receiver-mismatch/testbench/se_rx_{leaf}_mc_tb.spice", mc_deck(p)
+
+        measurements = list(pex_measurements(tb))
+        for filename in ("tb.json", "tb-full.json"):
+            rel = f"se-receiver-{leaf}-pex/testbench/{filename}"
+            request = json.loads((SIM / rel).read_text())
+            request["analysis"] = tb["analysis"]
+            request["measurements"] = measurements
+            yield rel, json.dumps(request, indent=2) + "\n"
 
 
 def main(argv):
