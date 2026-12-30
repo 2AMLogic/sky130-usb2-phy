@@ -49,6 +49,16 @@ BENCHES = {
 }
 
 
+@pytest.fixture
+def dp_case():
+    """The D+ request and a matching envelope (TT, then the binding corner, in the
+    request's measurement order), rebuilt per test so a mutation stays in it."""
+    tb = json.loads((DP_PEX / "testbench/tb.json").read_text())
+    names = [m["name"] for m in tb["measurements"]]
+    reference, binding, _, _ = BENCHES["se-receiver-dp-pex"]
+    return tb, pex_envelope(reference, ["tt/3.300V/27C", binding], names)
+
+
 def test_unit_corner_id_matches_the_report_spelling():
     assert pex_equivalence.unit_corner_id(
         {"process": "tt", "temperature_c": 27, "supply_v": {"vsup": 3.3}}) == "tt/3.300V/27C"
@@ -102,16 +112,16 @@ def test_extracted_corners_follow_the_request_in_order(bench):
         binding, "tt/3.300V/27C"]
 
 
-def test_extracted_corners_grade_view_of_missing_duplicate_and_unrequested_rows():
+def test_extracted_corners_grade_view_of_missing_duplicate_and_unrequested_rows(dp_case):
     """What the grading view reads, pinned: a requested row the envelope lacks,
     or that carries no extracted value, is None; of duplicate rows the last one
     is read; rows the request never asked for -- another corner's, or a
     measurement it never named -- are never read; a value passes through as it
     came. The same envelope fails the gate: the view does not judge rows."""
-    tb = json.loads((DP_PEX / "testbench/tb.json").read_text())
+    tb, env = dp_case
     names = [m["name"] for m in tb["measurements"]]
-    tt, binding, unrequested = "tt/3.300V/27C", "ff_lh/3.000V/100C", "ff_ll/3.000V/100C"
-    env = pex_envelope(DP_REFERENCE, [tt, binding], names)
+    _, binding, _, unrequested = BENCHES["se-receiver-dp-pex"]
+    tt = "tt/3.300V/27C"
     committed = pex_equivalence.committed_values(DP_REFERENCE)
 
     def row(cid, name):
@@ -186,37 +196,30 @@ def test_a_row_set_with_the_binding_corner_missing_fails(bench):
     assert sum("not a requested" in v for v in verdicts) == n_meas
 
 
-def test_duplicate_row_fails():
-    tb = json.loads((DP_PEX / "testbench/tb.json").read_text())
-    names = [m["name"] for m in tb["measurements"]]
-    env = pex_envelope(DP_REFERENCE, ["tt/3.300V/27C", "ff_lh/3.000V/100C"], names)
+def test_duplicate_row_fails(dp_case):
+    tb, env = dp_case
     env["delta"].append(dict(env["delta"][0]))
     ok, rows = pex_equivalence.check_equivalence(env, tb, DP_REFERENCE)
     assert not ok and any(r["verdict"] == "duplicate delta row" for r in rows)
 
 
-def test_non_finite_value_fails():
-    tb = json.loads((DP_PEX / "testbench/tb.json").read_text())
-    names = [m["name"] for m in tb["measurements"]]
-    env = pex_envelope(DP_REFERENCE, ["tt/3.300V/27C", "ff_lh/3.000V/100C"], names)
+def test_non_finite_value_fails(dp_case):
+    tb, env = dp_case
     env["delta"][3]["schematic_value"] = float("inf")
     env["delta"][4]["schematic_value"] = None
     ok, rows = pex_equivalence.check_equivalence(env, tb, DP_REFERENCE)
     assert not ok and sum(1 for r in rows if "non-finite" in r["verdict"]) == 2
 
 
-def test_drifted_value_fails_within_tolerance_rules():
-    tb = json.loads((DP_PEX / "testbench/tb.json").read_text())
-    names = [m["name"] for m in tb["measurements"]]
-    env = pex_envelope(DP_REFERENCE, ["tt/3.300V/27C", "ff_lh/3.000V/100C"], names)
+def test_drifted_value_fails_within_tolerance_rules(dp_case):
+    tb, env = dp_case
     env["delta"][0]["schematic_value"] *= 1 + 5e-4  # far above the 1e-6 gate
     ok, rows = pex_equivalence.check_equivalence(env, tb, DP_REFERENCE)
     assert not ok and any(r["verdict"] == "MISMATCH" for r in rows)
 
 
-def test_envelope_status_must_be_pass():
-    tb = json.loads((DP_PEX / "testbench/tb.json").read_text())
-    names = [m["name"] for m in tb["measurements"]]
-    env = pex_envelope(DP_REFERENCE, ["tt/3.300V/27C", "ff_lh/3.000V/100C"], names, status="error")
+def test_envelope_status_must_be_pass(dp_case):
+    tb, env = dp_case
+    env["status"] = "error"
     ok, rows = pex_equivalence.check_equivalence(env, tb, DP_REFERENCE)
     assert not ok and any("envelope status" in r["verdict"] for r in rows)
