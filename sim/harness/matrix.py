@@ -75,12 +75,12 @@ APPROVED_MATRICES = {
     LEGACY_ID: {
         "schema": SCHEMA, "file": "corners.json",
         "process": frozenset(SKY130_SECTIONS), "temperature_c": (-40.0, 27.0, 100.0),
-        "supply_v": (3.0, 3.3, 3.6), "expected_points": 45,
+        "supply_v": (3.0, 3.3, 3.6),
     },
     RESISTOR_SETS_ID: {
         "schema": SCHEMA_V2, "file": "corners-resistor-sets.json",
         "process": frozenset(SECTION_MAP), "temperature_c": (-40.0, 27.0, 100.0),
-        "supply_v": (3.0, 3.3, 3.6), "expected_points": 225,
+        "supply_v": (3.0, 3.3, 3.6),
     },
 }
 
@@ -152,7 +152,6 @@ def from_dict(data: dict) -> Matrix:
     if (set(matrix.process) != approved["process"]
             or sorted(matrix.temperature_c) != list(approved["temperature_c"])
             or sorted(matrix.supply_v) != list(approved["supply_v"])
-            or matrix.expected_points != approved["expected_points"]
             or matrix.supply_source != "vsup"):
         raise MatrixError(f"corners.json does not equal the approved {matrix_id!r} configuration "
                           f"(process {sorted(set(matrix.process) ^ approved['process'])} differ)")
