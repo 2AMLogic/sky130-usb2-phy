@@ -88,6 +88,8 @@ plus trailing-sum check that was circular -- the sum after the last high
 sample is zero by construction, so it accepted any trace shape at all.
 """
 
+import itertools
+
 import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge, Timer
@@ -526,15 +528,12 @@ def _longest_j_run(states):
     `states`, SYNC and EOP excluded; the first bit after SYNC is 0. Ties
     go to the earliest."""
     runs = []
-    start = None
-    for i, state in enumerate(states[8:-3]):
+    offset = 0
+    for state, group in itertools.groupby(states[8:-len(EOP_STATES)]):
+        length = len(list(group))
         if state is LineState.J:
-            start = i if start is None else start
-        elif start is not None:
-            runs.append((start, i - start))
-            start = None
-    if start is not None:
-        runs.append((start, len(states) - 5 - start))
+            runs.append((offset, length))
+        offset += length
     return max(runs, key=lambda run: run[1])
 
 
