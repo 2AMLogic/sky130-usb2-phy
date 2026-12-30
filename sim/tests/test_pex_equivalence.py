@@ -83,6 +83,7 @@ def test_extracted_corners_follow_the_request_in_order(bench):
     pairs `expected_pairs` names) and carrying the rows' extracted leg verbatim."""
     reference, binding, n_meas, _ = BENCHES[bench]
     tb = json.loads((SIM / bench / "testbench/tb.json").read_text())
+    tb["corners"]["units"][0]["supply_v"]["vsup"] = 3.30049  # ID still rounds to 3.300V
     names = [m["name"] for m in tb["measurements"]]
     committed = pex_equivalence.committed_values(reference)
     env = pex_envelope(reference, [binding, "tt/3.300V/27C"], names)  # delta: binding first
@@ -90,7 +91,7 @@ def test_extracted_corners_follow_the_request_in_order(bench):
         r["extracted_value"] = r["schematic_value"] + 0.5
     corners = list(pex_equivalence.extracted_corners(env, tb))
     assert [cid for cid, _, _ in corners] == ["tt/3.300V/27C", binding]
-    assert [supply for _, supply, _ in corners] == [3.3, 3.0]
+    assert [supply for _, supply, _ in corners] == [3.30049, 3.0]
     assert [list(raw) for _, _, raw in corners] == [names, names]
     pairs = [(cid, name) for cid, _, raw in corners for name in raw]
     assert pairs == pex_equivalence.expected_pairs(tb) and len(pairs) == 2 * n_meas
