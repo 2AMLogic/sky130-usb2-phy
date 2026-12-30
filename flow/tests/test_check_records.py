@@ -7090,41 +7090,46 @@ def test_pass_problem_refuses_a_wrong_typed_slack_instead_of_raising():
     assert check_records.pass_problem([], 0) == "WNS and TNS must both be numbers"
     assert check_records.pass_problem(0.1, None) == "WNS and TNS must both be numbers"
     assert check_records.pass_problem(0, 0) is None
-    no_clocks = {"timing": {"verdict": "pass", "worst_slack_ns": [], "total_negative_slack_ns": 0}}
+    timing = {"verdict": "pass", "worst_slack_ns": [], "total_negative_slack_ns": 0}
     assert check_records.physical_eligibility_problem(
-        no_clocks, sorted(check_records.PHYSICAL_CLOCK_DOMAINS)
+        timing, sorted(check_records.PHYSICAL_CLOCK_DOMAINS), hold_ok=False
     ) == "the setup verdict is not a constrained pass"
 
 
-def test_eligibility_problem_keeps_its_order_and_quotes_the_audited_clock_list():
-    """The clock audit's missing-domain list is the helper's only clock input,
-    and it is reported after setup, hold and timing status, as before (issue #818)."""
-    def timing(**broken) -> dict:
-        fields = {
-            "verdict": "pass", "worst_slack_ns": 4.0, "total_negative_slack_ns": 0,
-            "hold_verdict": "pass", "worst_hold_slack_ns": 0.02, "total_negative_hold_slack_ns": 0,
-            "coverage": {
-                "timing_status": "constrained",
-                "constraint_completeness": {
-                    "status": "complete", "unconstrained_endpoints": 0, "unclocked_registers": 0},
+def test_eligibility_problem_uses_audited_hold_and_clocks_in_order():
+    timing = {
+        "verdict": "fail",
+        "worst_slack_ns": 4.0,
+        "total_negative_slack_ns": 0,
+        "hold_verdict": "fail",
+        "coverage": {
+            "timing_status": "unconstrained",
+            "constraint_completeness": {
+                "status": "complete",
+                "unconstrained_endpoints": 0,
+                "unclocked_registers": 0,
             },
-        }
-        return {"timing": {**fields, **broken}}
-
+        },
+    }
     problem = check_records.physical_eligibility_problem
-    meta = timing(verdict="fail", hold_verdict="fail")
-    meta["timing"]["coverage"]["timing_status"] = "unconstrained"
-    assert problem(meta, ["clk_utmi"]) == "the setup verdict is not a constrained pass"
-    meta["timing"]["verdict"] = "pass"
-    assert problem(meta, ["clk_utmi"]) == "the hold verdict is not a non-negative measurement"
-    meta["timing"]["hold_verdict"] = "pass"
-    assert problem(meta, ["clk_utmi"]) == "timing_status is 'unconstrained', not 'constrained'"
-    meta["timing"]["coverage"]["timing_status"] = "constrained"
-    assert problem(meta, ["clk_utmi"]) == "STA did not constrain clock domain(s) ['clk_utmi']"
-    assert problem(meta, ["clk_144", "clk_utmi"]) == "STA did not constrain clock domain(s) ['clk_144', 'clk_utmi']"
-    assert problem(meta, []) is None
-    meta["timing"]["coverage"]["clocks_applied"] = [{"port": "clk_144"}, {"port": "clk_utmi"}]
-    assert problem(meta, ["clk_utmi"]) == "STA did not constrain clock domain(s) ['clk_utmi']"
+    missing = ["clk_utmi"]
+    hold_failure = "the hold verdict is not a non-negative measurement"
+    clock_failure = "STA did not constrain clock domain(s) ['clk_utmi']"
+
+    assert problem(timing, missing, hold_ok=False) == "the setup verdict is not a constrained pass"
+    timing["verdict"] = "pass"
+    assert problem(timing, missing, hold_ok=True) == hold_failure
+    timing["hold_verdict"] = "pass"
+    assert problem(timing, missing, hold_ok=False) == hold_failure
+    assert problem(timing, missing, hold_ok=True) == "timing_status is 'unconstrained', not 'constrained'"
+    timing["coverage"]["timing_status"] = "constrained"
+    assert problem(timing, missing, hold_ok=True) == clock_failure
+    assert problem(timing, ["clk_144", "clk_utmi"], hold_ok=True) == (
+        "STA did not constrain clock domain(s) ['clk_144', 'clk_utmi']"
+    )
+    assert problem(timing, [], hold_ok=True) is None
+    timing["coverage"]["clocks_applied"] = [{"port": "clk_144"}, {"port": "clk_utmi"}]
+    assert problem(timing, missing, hold_ok=True) == clock_failure
 
 
 def test_hashes_by_path_leaves_out_every_path_that_is_not_a_string():
