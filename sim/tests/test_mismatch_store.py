@@ -919,7 +919,8 @@ def test_a_collected_report_is_read_once_and_the_last_complete_candidate_is_the_
     directory is copied once, auxiliary files included, and no copy is deleted (#977). Every
     attempt's saved request and deck is read once, and compared with the bytes this run generated:
     the files it wrote are opened only to write them and, afterwards, by the evidence writer
-    (#1306)."""
+    (#1306). The winning source report is replaced just before it is staged: the bytes that ranked it
+    are still the ones graded and stored (#1331)."""
     earlier = {k: campaign_report(k, f"klt-sim-earlier-{k}") for k in KINDS}
     later = {"nominal": campaign_report("nominal", "klt-sim-later-nominal"),
              "control": campaign_report("control", "klt-sim-later-control", last="error")}
@@ -936,9 +937,12 @@ def test_a_collected_report_is_read_once_and_the_last_complete_candidate_is_the_
     generated_reads = track_opens(monkeypatch, {work / name for name in names}, reads_only=True)
     reads_at_first_copy = []
     tracked_copytree = shutil.copytree
+    winner = selected({"nominal": second, "control": first}[kind])[kind]
 
     def copytree(src, dst, *args, **kwargs):
         reads_at_first_copy.append(len(generated_reads))
+        if Path(src) == winner.parent:
+            winner.write_bytes(unpinned(kind))  # another writer replaces the report that won
         return tracked_copytree(src, dst, *args, **kwargs)
 
     monkeypatch.setattr(shutil, "copytree", copytree)
@@ -1085,3 +1089,35 @@ def test_a_malformed_selected_report_is_staged_before_parsing(tree, monkeypatch,
 
     assert opened == [source]
     assert (work / f"{STEM['control']}.report.json").read_bytes() == malformed
+
+
+@pytest.mark.parametrize("earlier_complete", [True, False], ids=["loses", "selected"])
+def test_a_collected_report_that_cannot_be_read_is_incomplete_and_surfaces_if_selected(tree, monkeypatch,
+                                                                                       earlier_complete):
+    """A later control report whose read fails loses to an earlier complete one. With no complete
+    candidate it is the one selected, and the read error is raised rather than read again (#1331)."""
+    first, _ = batch_set_dir("earlier", tree, {
+        k: campaign_report(k, f"earlier-{k}", last=None if earlier_complete or k == "nominal" else "error")
+        for k in KINDS})
+    second, _ = batch_set_dir("later", tree, {k: campaign_report(k, f"later-{k}") for k in KINDS})
+    unreadable = selected(second)["control"]
+    real_read_bytes = Path.read_bytes
+    failed = []
+
+    def read_bytes(path):
+        if path == unreadable and not failed:
+            failed.append(path)
+            raise PermissionError(f"cannot read {path}")
+        return real_read_bytes(path)
+
+    monkeypatch.setattr(Path, "read_bytes", read_bytes)
+    consumed = {}
+    klt_stubbed(monkeypatch, None, consumed)
+    if earlier_complete:
+        assert mm.run("x-mismatch", "klt", None, None, 4, True, from_work=[first, second]) == 0
+        assert consumed[f"{STEM['control']}.report.json"] == real_read_bytes(selected(first)["control"])
+    else:
+        with pytest.raises(PermissionError, match="cannot read"):
+            mm.run("x-mismatch", "klt", None, None, 4, True, from_work=[first, second])
+        assert consumed == {}
+    assert failed == [unreadable]
