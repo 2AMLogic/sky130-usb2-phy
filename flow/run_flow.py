@@ -162,11 +162,6 @@ def write_json(path: Path, data) -> None:
     path.write_bytes(json_bytes(data))
 
 
-def abs_from_flow(value: str) -> str:
-    """Resolve a path written relative to flow/ into an absolute path."""
-    return str((FLOW_DIR / value).resolve())
-
-
 def rel_to_repo(path: str | Path) -> str:
     p = Path(path)
     try:
@@ -300,7 +295,7 @@ def resolve_synth(template_text: str, corner: str | None = None) -> dict:
     request = json.loads(template_text)
     if corner is not None:
         request["pdk"]["corner"] = corner
-    request["sources"] = [abs_from_flow(src) for src in request["sources"]]
+    request["sources"] = [str((FLOW_DIR / src).resolve()) for src in request["sources"]]
     return request
 
 
