@@ -1508,10 +1508,11 @@ def pass_problem(wns, tns) -> str | None:
 def hold_slack_ok(wns, tns) -> bool:
     """True when hold WNS/TNS are real, non-negative measurements.
 
-    The one hold-slack rule inside the physical record lint, shared by corner
-    eligibility (physical_eligibility_problem) and the hold-verdict audit
-    (check_physical): both numbers numeric, WNS not the unconstrained
-    sentinel, and both margins >= 0 (zero slack passes).
+    The one hold-slack rule, shared by the physical record lint's corner
+    eligibility (physical_eligibility_problem) and hold-verdict audit
+    (check_physical) and by the physical runner's recorded hold verdict
+    (run_physical_utmi_top.gate_findings): both numbers numeric, WNS not the
+    unconstrained sentinel, and both margins >= 0 (zero slack passes).
     """
     return (
         isinstance(wns, (int, float))

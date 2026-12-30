@@ -118,6 +118,7 @@ from run_flow import latest_record_of_kind, read_record_meta  # noqa: E402  (pat
 from check_records import (  # noqa: E402  (path set above on purpose)
     RECORD_KIND_PHYSICAL,
     RECORD_KIND_SYNTH_ONLY,
+    hold_slack_ok,
     is_sentinel,
     supply_to_signal_pairings,
 )
@@ -559,12 +560,6 @@ def run_order(corners: list[str]) -> list[str]:
     return sorted(corners, key=lambda c: c != LAYOUT_OF_RECORD_CORNER)
 
 
-def hold_verdict(wns, tns) -> str:
-    if not isinstance(wns, (int, float)) or not isinstance(tns, (int, float)) or is_sentinel(wns):
-        return "fail"
-    return "pass" if wns >= 0 and tns >= 0 else "fail"
-
-
 def timing_coverage(sta: dict) -> dict:
     """What the gating STA session did and did not constrain, read from its own envelope."""
     targets = sta.get("clock_targets") or {}
@@ -672,7 +667,10 @@ def gate_findings(corner: str, results: dict) -> tuple[list[str], dict]:
         verdict, note = run_flow.evaluate_timing(
             sta.get("worst_slack_ns"), sta.get("total_negative_slack_ns")
         )
-        hold = hold_verdict(sta.get("worst_hold_slack_ns"), sta.get("total_negative_hold_slack_ns"))
+        hold_ok = hold_slack_ok(
+            sta.get("worst_hold_slack_ns"), sta.get("total_negative_hold_slack_ns")
+        )
+        hold = "pass" if hold_ok else "fail"
         timing = {
             "verdict": verdict,
             "hold_verdict": hold,
