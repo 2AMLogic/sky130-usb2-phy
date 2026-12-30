@@ -699,13 +699,6 @@ def test_erc_argv_omits_the_antenna_tables():
     ]
 
 
-def test_run_erc_defaults_to_the_standing_release():
-    commands = []
-    report = {"status": "clean_partial"}
-    assert rp.run_erc({}, fake_runner({"erc": report}, klt_cmds=commands)) == report
-    assert commands == [["uvx", "--from", "klayout-tools==0.10.12", "klt"]]
-
-
 # --------------------------------------------------------------------------
 # ERC needs the committed spec and GDS
 # --------------------------------------------------------------------------
@@ -713,11 +706,11 @@ def test_erc_refuses_without_the_committed_spec_or_gds(tmp_path, monkeypatch):
     monkeypatch.setattr(rp, "LAYOUT_DIR", tmp_path)
     monkeypatch.setattr(rp, "ERC_SPEC", tmp_path / "missing.json")
     with pytest.raises(run_flow.StageError, match="ERC supply spec missing"):
-        rp.run_erc({}, fake_runner())
+        rp.run_erc({}, fake_runner(), klt_cmd=["klt"])
     monkeypatch.setattr(rp, "ERC_SPEC", tmp_path / "spec.json")
     (tmp_path / "spec.json").write_text("{}")
     with pytest.raises(run_flow.StageError, match="not committed yet"):
-        rp.run_erc({}, fake_runner())
+        rp.run_erc({}, fake_runner(), klt_cmd=["klt"])
 
 
 # --------------------------------------------------------------------------
