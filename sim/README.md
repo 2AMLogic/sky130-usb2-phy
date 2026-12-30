@@ -83,7 +83,7 @@ sim/
   corners-resistor-sets.json   the supplemental 225-point resistor-set matrix (id pvt225-mos-rc)
   run_corners.py               runner (stdlib only): --list, --check-env, <experiment>
   check_records.py             toolchain-free record lint (also run by `npm run lint`)
-  make_se_receiver_tb.py       shared source rendering the se-receiver dp/dm testbench inputs, the receiver PEX requests and the differential PEX deck (--check)
+  make_se_receiver_tb.py       renders the single-ended receiver inputs and the receiver PEX requests and decks (--check)
   make_receiver_skew_tb.py     shared source rendering the receiver-edge-skew deck and tb.json (--check)
   make_dplus_pullup_load_tb.py renders the three host-load endpoint benches and refreshes the D+ pull-up PEX probes (--check)
   make_pex_dut_shims.py        refresh the five schematic-leg PEX DUTs from design/netlist (--check)
@@ -398,7 +398,9 @@ lifted from unrequested corners of the 45-point reference fail, not pass
 vacuously.
 
 After a schematic export, run `python3 sim/make_pex_dut_shims.py` from the
-repository root. It preserves each shim's preamble, sorts the exported pins
+repository root. It refreshes the shim that each leaf bench's request decks
+(`testbench/tb*.json`) `.include`, resolving paths as the PEX runner does, and
+refuses a target outside those testbench directories. It preserves each shim's preamble, sorts the exported pins
 into the deck's alphabetical instance order, and copies every byte after the
 declaration from the export. A changed pin set stops the refresh before any
 file is written. To list stale shims without writing, run
@@ -618,17 +620,21 @@ single-ended PEX request from the threshold definitions. After editing those
 definitions, run `python3 sim/make_se_receiver_tb.py` from the repository root.
 `--check` (run by `sim/tests`) reports stale generated inputs.
 
+It also renders the two single-ended PEX decks, taking the supply, current probe,
+input source and half-rail reference from the same template as the threshold and
+Monte Carlo decks. Only the DUT instance line differs (extracted pin order).
+
 The same command refreshes the sweep and all 18 measurements in both differential
 receiver PEX requests from `diff-receiver-sensitivity/testbench/tb.json`. After
-editing that bench, rerun it; a changed request also needs its item 9 pin
-refreshed (`signoff/README.md`).
+editing that bench, rerun the generator and refresh the item 9 pins for any
+changed testbench inputs (`signoff/README.md`).
 
 It also renders `diff-receiver-pex/testbench/diff_receiver_pex_tb.spice` from the
 deck that `diff-receiver-sensitivity/testbench/tb.json` names: the stimulus cards
 are copied, the three receiver instances are reordered to the DUT shim's pin
-order, and the PEX header and DUT `.include` come from the generator. Edit the
-stimulus in the sensitivity deck (and the PEX header in the generator), not in the
-PEX deck.
+order, and the generator writes the PEX header with a DUT `.include` relative to
+the deck named in each request. Make stimulus edits in the sensitivity deck and
+PEX header edits in the generator.
 
 ## diff-receiver-mismatch, se-receiver-mismatch (Monte Carlo, T1 item 6)
 

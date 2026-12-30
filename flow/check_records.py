@@ -42,8 +42,7 @@ ambiguous about which rule it broke):
      "postlayout-verification"`, issue #209) -- every verdict, count and
      hash must equal the committed envelope the record cites; the layout
      inputs must be the ones the named `physical` record wrote; the cited
-     functional-verification run must be SDF-annotated and must be exactly
-     the full suite minus the measured white-box failures; and the
+     functional-verification run must be SDF-annotated; and the
      per-clock-domain SDF coverage is re-derived from the committed netlist
      and SDF. A failed cited run is evidence, not a finding.
 
@@ -78,6 +77,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     ANALOG_CURATED_LVS_REQUEST_FILENAME,
     ANALOG_REPORT_FILENAMES,
     CLOCK_PORTS,
+    ERC_SUBSTRATE_WORK_ID,
     LAYOUT_OF_RECORD_CORNER,
     LAYOUT_OF_RECORD_DECISION,
     LAYOUT_OF_RECORD_PATHS,
@@ -92,15 +92,15 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     RECORD_KIND_SYNTH_ONLY,
     RECORD_SCHEMA,
     SKY130_ERC_DECK,
+    SKY130_ISOLATION_LAYERS,
     STA_SLACK_FIELDS,
     STA_TIMING_FIELDS,
     SYNTH_REPORT_FILENAME,
-    WHITEBOX_TESTS,
     RecordMetaMarkerError,
     analog_erc_fields,
     clock_domain_coverage,
-    compare_cited_suite,
     fv_counts,
+    fv_all_passed,
     fv_netlist_source,
     is_pinned_erc_deck,
     is_sentinel,
@@ -112,6 +112,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     utmi_erc_fields,
     warnings_only_mismatches,
 )
+from utmi_port_suite import UTMI_PORT_TESTS, port_suite_passed  # noqa: E402
 
 # The append-only base-ref rule has one implementation for every evidence tree
 # in this repo (issue #276); `sim/harness/` is where this repo keeps the shared
@@ -416,16 +417,8 @@ POSTLAYOUT_REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = (
     ("stages.functional_verification.sdf.dropped", False),
     ("stages.functional_verification.design_under_test.path", False),
     ("stages.functional_verification.design_under_test.sha256", False),
-    ("stages.functional_verification.testcase_selection.excluded", False),
     ("stages.functional_verification.clock_domain_coverage.clock_domains", False),
     ("stages.functional_verification.cdc_disclosure", False),
-    ("stages.functional_verification_full_suite.status", False),
-    ("stages.functional_verification_full_suite.test_count", False),
-    ("stages.functional_verification_full_suite.passed_count", False),
-    ("stages.functional_verification_full_suite.failed_count", False),
-    ("stages.functional_verification_full_suite.skipped_count", False),
-    ("stages.functional_verification_full_suite.failing_tests", False),
-    ("stages.functional_verification_full_suite.sdf.annotated", False),
     ("provenance.klt_version", False),
     ("provenance.klt_version_by_stage", False),
     ("provenance.klayout_version", False),
@@ -985,18 +978,10 @@ META_SHAPES: dict[str, str] = {
     "stages.functional_verification.sdf": OBJECT,
     "stages.functional_verification.sdf.file": OBJECT,
     "stages.functional_verification.design_under_test": OBJECT,
-    "stages.functional_verification.testcase_selection": OBJECT,
-    "stages.functional_verification.testcase_selection.excluded": ARRAY,
-    # `excluded[]` is every object element of `excluded`.
-    "stages.functional_verification.testcase_selection.excluded[].reads": ARRAY,
     "stages.functional_verification.clock_domain_coverage": OBJECT,
     "stages.functional_verification.clock_domain_coverage.clock_domains": OBJECT,
     # `clock_domains{}` is every value of `clock_domains`, one per clock.
     "stages.functional_verification.clock_domain_coverage.clock_domains{}": OBJECT,
-    "stages.functional_verification_full_suite": OBJECT,
-    "stages.functional_verification_full_suite.sdf": OBJECT,
-    "stages.functional_verification_full_suite.sdf.file": OBJECT,
-    "stages.functional_verification_full_suite.design_under_test": OBJECT,
 }
 # Where a record kind gives a table path another meaning, and the path is not
 # the table's to report for that kind: an analog-layout record names its
@@ -2096,7 +2081,6 @@ def find_chain_anomalies(
 # Rule 9 -- analog layout records
 # --------------------------------------------------------------------------
 ANALOG_SUBSTRATE_ISOLATION_CUTOFF = "20261124-015258-bc17801-se_receiver_dp"
-ANALOG_ISOLATION_LAYER_IDS = {"dnwell": "64/18", "nwell": "64/20"}
 ANALOG_REPORT_NAMES = tuple(
     ANALOG_REPORT_FILENAMES[stage] for stage in ("drc_curated", "drc_native", "lvs", "erc")
 )
@@ -2148,10 +2132,10 @@ def _check_analog_erc_substrate_isolation(
             f"{spec_path}'s hash in provenance.inputs ({hashed.get(spec_path)!r})",
         )
     short_checked = erc.get("supply_short_checked")
-    if not isinstance(short_checked, list) or "erc.supply_short.substrate" not in short_checked:
+    if not isinstance(short_checked, list) or ERC_SUBSTRATE_WORK_ID not in short_checked:
         findings.add(
             tag,
-            f"{name}: stages.erc.supply_short_checked must include 'erc.supply_short.substrate' "
+            f"{name}: stages.erc.supply_short_checked must include {ERC_SUBSTRATE_WORK_ID!r} "
             f"(got {short_checked!r})",
         )
     short_inapp = erc.get("supply_short_inapplicable")
@@ -2166,15 +2150,16 @@ def _check_analog_erc_substrate_isolation(
         not isinstance(iso, dict)
         or not isinstance(iso.get("isolation_boxes_declared"), bool)
         or not isinstance(layers, dict)
-        or not {"dnwell", "nwell"} <= set(layers)
+        or not SKY130_ISOLATION_LAYERS.keys() <= layers.keys()
     ):
         findings.add(
             tag,
-            f"{name}: stages.erc.isolation_layers must record measured dnwell and nwell geometry "
-            "and isolation_boxes_declared",
+            f"{name}: stages.erc.isolation_layers must record measured "
+            f"{' and '.join(SKY130_ISOLATION_LAYERS)} geometry and isolation_boxes_declared",
         )
     else:
-        for layer_name, layer_id in ANALOG_ISOLATION_LAYER_IDS.items():
+        for layer_name, info in SKY130_ISOLATION_LAYERS.items():
+            layer_id = info["layer"]
             entry = layers.get(layer_name)
             if not isinstance(entry, dict) or entry.get("layer") != layer_id:
                 findings.add(
@@ -2206,11 +2191,11 @@ def _check_analog_erc_substrate_isolation(
     expected = analog_erc_fields(report)
     rep_short_checked = expected["supply_short_checked"]
     rep_short_inapp = expected["supply_short_inapplicable"]
-    if "erc.supply_short.substrate" not in rep_short_checked or rep_short_inapp:
+    if ERC_SUBSTRATE_WORK_ID not in rep_short_checked or rep_short_inapp:
         findings.add(
             tag,
             f"{name}: frozen {report_name} did not decide substrate isolation "
-            f"(checked={rep_short_checked!r}, inapplicable={rep_short_inapp!r})",
+            f"(required={ERC_SUBSTRATE_WORK_ID!r}, checked={rep_short_checked!r}, inapplicable={rep_short_inapp!r})",
         )
     if report.get("erc_status") != "clean" or report.get("erc_finding_count") != 0 or report.get("erc_findings"):
         findings.add(
@@ -2586,6 +2571,31 @@ def physical_eligibility_problem(
     return None
 
 
+def check_real_top_identity(
+    name: str, tag: str, design: dict, evidence: str, reads: FileReads, findings: Findings
+) -> None:
+    """A record of the real top names it, claims it, and lists all its RTL.
+
+    `evidence` names the kind of evidence ("physical", "post-layout") in the
+    message; `tag` is the check the findings are filed under.
+    """
+    if design.get("hdl_toplevel") != PHYSICAL_TOP:
+        findings.add(tag, f"{name}: design.hdl_toplevel is {design.get('hdl_toplevel')!r}, not {PHYSICAL_TOP!r}")
+    if design.get("anchors_design_claim") is not True:
+        findings.add(
+            tag,
+            f"{name}: design.anchors_design_claim must be true -- this is the real top's "
+            f"{evidence} evidence, and declining the claim hides it",
+        )
+    on_disk = reads.rtl_sources()
+    if design.get("sources") != on_disk:
+        findings.add(
+            tag,
+            f"{name}: design.sources does not name exactly the rtl/usb_*.v in the tree "
+            f"(record: {design.get('sources')}, tree: {on_disk}) -- a mismatched design identity",
+        )
+
+
 def check_physical(
     meta: dict,
     path: Path,
@@ -2621,25 +2631,10 @@ def check_physical(
 
     # 10a. identity: the real top, its RTL, its committed netlist, a design claim.
     design = meta.get("design") or {}
-    if design.get("hdl_toplevel") != PHYSICAL_TOP:
-        findings.add(tag, f"{name}: design.hdl_toplevel is {design.get('hdl_toplevel')!r}, not {PHYSICAL_TOP!r}")
-    if design.get("anchors_design_claim") is not True:
-        findings.add(
-            tag,
-            f"{name}: design.anchors_design_claim must be true -- this is the real top's "
-            "physical evidence, and declining the claim hides it",
-        )
+    check_real_top_identity(name, tag, design, "physical", reads, findings)
     inputs = meta.get("provenance", {}).get("inputs")
     hashed = hashes_by_path(inputs)
-    on_disk = reads.rtl_sources()
-    sources = design.get("sources")
-    if sources != on_disk:
-        findings.add(
-            tag,
-            f"{name}: design.sources does not name exactly the rtl/usb_*.v in the tree "
-            f"(record: {sources}, tree: {on_disk}) -- a mismatched design identity",
-        )
-    for src in sources or []:
+    for src in design.get("sources") or []:
         if src not in hashed:
             findings.add(tag, f"{name}: source {src} is not in provenance.inputs (unhashed source)")
     netlist = design.get("netlist") if isinstance(design.get("netlist"), dict) else {}
@@ -2962,7 +2957,7 @@ def check_postlayout(
     Issue #209, T1 item 7 (digital). Every verdict, count and hash in the
     record must equal the committed envelope it cites: the extraction's
     status, net count and RC counts; the SDF-producing session's clocks,
-    slack numbers and SPEF/SDF hashes; both functional-verification runs'
+    slack numbers and SPEF/SDF hashes; the functional-verification run's
     counts, failing tests and SDF annotation. Every file is `reads`' one read
     of it: each envelope is parsed from the bytes its provenance digest was
     taken from (issue #686), the coverage is re-derived from the committed
@@ -2976,10 +2971,7 @@ def check_postlayout(
       names in `design.netlist.physical_record` wrote -- the post-layout
       verification must be of the committed layout;
     - a cited run that is not SDF-annotated (`environment.sdf.annotated` is
-      the grader's post-layout test for item 7, and the record must quote it),
-      or whose test set is not exactly the full suite minus the excluded
-      white-box tests, or an excluded test that did not fail on the full run
-      with AttributeError on an internal net it declares;
+      the grader's post-layout test for item 7, and the record must quote it);
     - a `clock_domain_coverage` block that differs from what the committed
       as-built netlist and SDF actually give (re-derived here, stdlib only), or
       a domain whose registers are not all named by the SDF;
@@ -3019,23 +3011,9 @@ def check_postlayout(
         )
 
     design = meta.get("design") or {}
-    if design.get("hdl_toplevel") != PHYSICAL_TOP:
-        findings.add(tag, f"{name}: design.hdl_toplevel is {design.get('hdl_toplevel')!r}, not {PHYSICAL_TOP!r}")
-    if design.get("anchors_design_claim") is not True:
-        findings.add(
-            tag,
-            f"{name}: design.anchors_design_claim must be true -- this is the real top's "
-            "post-layout evidence, and declining the claim hides it",
-        )
+    check_real_top_identity(name, tag, design, "post-layout", reads, findings)
     inputs = meta.get("provenance", {}).get("inputs")
     hashed = hashes_by_path(inputs)
-    on_disk = reads.rtl_sources()
-    if design.get("sources") != on_disk:
-        findings.add(
-            tag,
-            f"{name}: design.sources does not name exactly the rtl/usb_*.v in the tree "
-            f"(record: {design.get('sources')}, tree: {on_disk})",
-        )
     layout = design.get("layout") if isinstance(design.get("layout"), dict) else {}
     netlist = design.get("netlist") if isinstance(design.get("netlist"), dict) else {}
     committed_inputs = {
@@ -3170,82 +3148,59 @@ def check_postlayout(
         findings.add(tag, f"{name}: design.netlist.sha256 must be a string, got {design_sha!r}")
         design_pin = None
 
-    blocks = {}
-    for key in ("functional_verification", "functional_verification_full_suite"):
-        block = stages.get(key) or {}
-        blocks[key] = (block, load_report(cited_rows, POSTLAYOUT_REPORT_FILENAMES[key], reads))
-    for key, (block, envelope) in blocks.items():
-        label = f"stages.{key}"
-        if envelope is None:
-            findings.add(tag, f"{name}: the {label} envelope is missing or unreadable")
-            continue
+    label = "stages.functional_verification"
+    cited = stages.get("functional_verification") or {}
+    envelope = load_report(cited_rows, POSTLAYOUT_REPORT_FILENAMES["functional_verification"], reads)
+    if envelope is None:
+        findings.add(tag, f"{name}: the {label} envelope is missing or unreadable")
+    else:
         summary = fv_counts(envelope)
         failing_tests = summary.pop("failing_tests")
         for field, expected in summary.items():
-            if block.get(field) != expected:
-                findings.add(tag, f"{name}: {label}.{field} is {block.get(field)!r} but the envelope says {expected!r}")
-        if block.get("failing_tests") != failing_tests:
+            if cited.get(field) != expected:
+                findings.add(tag, f"{name}: {label}.{field} is {cited.get(field)!r} but the envelope says {expected!r}")
+        if cited.get("failing_tests") != failing_tests:
             findings.add(tag, f"{name}: {label}.failing_tests does not list exactly the envelope's non-passing tests")
         environment = envelope.get("environment") or {}
         sdf_env = environment.get("sdf") or {}
-        annotated = (block.get("sdf") or {}).get("annotated")
+        annotated = (cited.get("sdf") or {}).get("annotated")
         if annotated is not sdf_env.get("annotated"):
             findings.add(tag, f"{name}: {label}.sdf.annotated is {annotated!r} but the envelope says {sdf_env.get('annotated')!r}")
         if annotated is not True:
             findings.add(tag, f"{name}: {label} was not SDF-annotated -- a postlayout-verification record whose regression ran without back-annotated delays is the pre-layout run item 7 excludes")
         provenance = envelope.get("provenance") or {}
         sdf_pin = "sha256:" + str(provenance.get("sdf_sha256", "")).removeprefix("sha256:")
-        if ((block.get("sdf") or {}).get("file") or {}).get("sha256") != sdf_pin or sdf_pin != artifact_hashes.get(sdf_rel):
+        if ((cited.get("sdf") or {}).get("file") or {}).get("sha256") != sdf_pin or sdf_pin != artifact_hashes.get(sdf_rel):
             findings.add(tag, f"{name}: {label}.sdf.file.sha256, the envelope's provenance.sdf_sha256 and the {sdf_rel} artifact hash must agree")
-        dut = block.get("design_under_test") or {}
+        dut = cited.get("design_under_test") or {}
         dut_entry = fv_netlist_source(environment.get("sources"), LAYOUT_OF_RECORD_PATHS["verilog"]) or {}
         netlist_pin = dut_entry.get("sha256")
         if dut.get("path") != LAYOUT_OF_RECORD_PATHS["verilog"]:
             findings.add(tag, f"{name}: {label}.design_under_test.path is {dut.get('path')!r}, not the as-built netlist")
         elif dut.get("sha256") != netlist_pin or dut.get("sha256") != design_pin:
             findings.add(tag, f"{name}: {label}.design_under_test.sha256 must equal the netlist's hash in the envelope's environment.sources and in design.netlist")
-        if block.get("source_pin") != (provenance.get("input") or {}).get("content_hash"):
+        if cited.get("source_pin") != (provenance.get("input") or {}).get("content_hash"):
             findings.add(tag, f"{name}: {label}.source_pin does not quote the envelope's provenance.input.content_hash")
-        if key == "functional_verification" and (block.get("sdf") or {}).get("dropped") != sdf_dropped_counts(envelope):
+        if (cited.get("sdf") or {}).get("dropped") != sdf_dropped_counts(envelope):
             findings.add(tag, f"{name}: {label}.sdf.dropped does not quote the envelope's dropped classes and counts")
 
-    cited, cited_env = blocks["functional_verification"]
-    full, full_env = blocks["functional_verification_full_suite"]
-    if cited_env is not None and full_env is not None:
-        selection = cited.get("testcase_selection") or {}
-        excluded = {}
-        for index, entry in enumerate(selection.get("excluded") or []):
-            if not isinstance(entry, dict):
-                continue
-            ex_name = entry.get("name")
-            if not isinstance(ex_name, str):
-                findings.add(
-                    tag,
-                    f"{name}: stages.functional_verification.testcase_selection.excluded[{index}].name "
-                    f"must be a string, got {ex_name!r}",
-                )
-            else:
-                excluded[ex_name] = entry
-        if sorted(excluded) != sorted(WHITEBOX_TESTS):
-            findings.add(tag, f"{name}: the excluded tests {sorted(excluded)} are not the driver's declared white-box set {sorted(WHITEBOX_TESTS)}")
-        suite = compare_cited_suite(full_env, cited_env, excluded)
-        for ex_name, entry, test in suite.invalid_exclusions:
-            findings.add(
-                tag,
-                f"{name}: excluded test {ex_name} did not fail on the full-suite run with "
-                f"AttributeError on one of {entry.get('reads') or []} (status {test.get('status')!r}, "
-                f"{test.get('error_type')!r}) -- only a measured white-box name failure "
-                "may leave the cited suite",
-            )
-        if suite.unexpected_failures:
-            findings.add(tag, f"{name}: test(s) {suite.unexpected_failures} failed on the full-suite run but are not excluded -- the cited suite would fail")
-        if not suite.names_match:
-            findings.add(tag, f"{name}: the cited run's tests are not exactly the full suite minus the excluded tests")
-        if (selection.get("selected_count")) != suite.cited_count:
-            findings.add(tag, f"{name}: testcase_selection.selected_count is {selection.get('selected_count')!r}, the cited run has {suite.cited_count}")
-        passed = cited.get("status") == "pass" and (cited.get("sdf") or {}).get("annotated") is True
+        # The active record must cover today's suite. New records also retain
+        # their expected names so they can be checked after the suite changes.
+        expected = cited.get("expected_tests")
+        if not is_superseded:
+            if expected is not None and expected != list(UTMI_PORT_TESTS):
+                findings.add(tag, f"{name}: {label}.expected_tests disagrees with the current port suite")
+            expected = UTMI_PORT_TESTS
+        if expected is None:  # historical records predate the suite inventory
+            passed = fv_all_passed(envelope)
+        elif isinstance(expected, (list, tuple)) and all(isinstance(n, str) for n in expected):
+            passed = port_suite_passed(envelope, expected)
+        else:
+            findings.add(tag, f"{name}: {label}.expected_tests must list the port test names")
+            passed = False
+        passed = passed and sdf_env.get("annotated") is True
         if (meta.get("claims") or {}).get("post_layout_functional") is not passed:
-            findings.add(tag, f"{name}: claims.post_layout_functional must be true exactly when the cited run passed with SDF annotated")
+            findings.add(tag, f"{name}: claims.post_layout_functional must agree with the passing tests and SDF annotation of the cited run")
 
     coverage = cited.get("clock_domain_coverage") or {}
     domains = coverage.get("clock_domains") or {}
@@ -3478,36 +3433,26 @@ def required_requests(experiments: list[str] | None = None) -> dict[str, tuple[s
     return requirements
 
 
-@dataclass(frozen=True)
-class RequestDocument:
-    """One committed request as the lint's one read of it saw it.
-
-    `doc` is the parsed JSON value -- any JSON type, since the shape is the
-    checker's question, not the loader's -- or `error` says why there is none.
-    """
-
-    doc: object = None
-    error: Exception | None = None
-
-
 def load_requests(
     flow_dir: Path, names: Iterable[str], reads: FileReads
-) -> dict[str, RequestDocument]:
+) -> dict[str, object]:
     """Decode each request template from the lint's one read of it.
 
     `main` hands the one mapping to the schema pass and the corner pass, so
     the corner pass judges the very object the schema pass judged, and a
     record citing a request is judged fresh or stale by those same bytes
-    through `reads` (issue #781). An unusable template keeps the OS's own
-    error, which rule 7 reports as missing or unreadable as it was given.
+    through `reads` (issue #781). A decoded template maps to its JSON value --
+    any type, since the shape is the checker's question, not the loader's --
+    and an unusable one to the load exception itself, which rule 7 reports as
+    missing, unreadable or invalid as it was given.
     """
-    documents: dict[str, RequestDocument] = {}
+    documents: dict[str, object] = {}
     for name in sorted(names):
         path = flow_dir / name
         try:
-            documents[name] = RequestDocument(doc=reads.json(path))
+            documents[name] = reads.json(path)
         except (json.JSONDecodeError, OSError) as exc:
-            documents[name] = RequestDocument(error=exc)
+            documents[name] = exc
     return documents
 
 
@@ -3538,7 +3483,7 @@ def _declared_fields(doc: dict, fields: Iterable[str]) -> list[str]:
 
 
 def check_request_clock_declaration(
-    name: str, doc: dict, documents: Mapping[str, RequestDocument], findings: Findings
+    name: str, doc: dict, documents: Mapping[str, object], findings: Findings
 ) -> None:
     """A `REQUEST_CLOCK_REFERENCES` request declares its clocks once, as a list (issue #863).
 
@@ -3583,8 +3528,7 @@ def check_request_clock_declaration(
         return
 
     check_request_fields(name, doc, LIST_CLOCK_FIELDS, findings)
-    reference = documents.get(reference_name)
-    reference_doc = reference.doc if reference is not None and reference.error is None else None
+    reference_doc = documents.get(reference_name)
     for dotted in listed:
         value = dotted_get(doc, dotted)
         if value is None:
@@ -3609,7 +3553,7 @@ def check_request_clock_declaration(
 
 def check_requests(
     flow_dir: Path,
-    documents: dict[str, RequestDocument],
+    documents: dict[str, object],
     requirements: dict[str, tuple[str, ...]],
     findings: Findings,
 ) -> int:
@@ -3620,18 +3564,17 @@ def check_requests(
     """
     checked = 0
     for name, required in sorted(requirements.items()):
-        document = documents[name]
-        if isinstance(document.error, FileNotFoundError):
+        doc = documents[name]
+        if isinstance(doc, FileNotFoundError):
             findings.add("request", f"{name} is missing -- every stage must be committed data")
             continue
-        if isinstance(document.error, OSError):
-            findings.add("request", f"{name}: cannot read request: {document.error}")
+        if isinstance(doc, OSError):
+            findings.add("request", f"{name}: cannot read request: {doc}")
             continue
-        if isinstance(document.error, json.JSONDecodeError):
-            findings.add("request", f"{name}: not valid JSON: {document.error}")
+        if isinstance(doc, json.JSONDecodeError):
+            findings.add("request", f"{name}: not valid JSON: {doc}")
             continue
         checked += 1
-        doc = document.doc
         if not isinstance(doc, dict):
             findings.add("request", f"{name}: top level must be a JSON object")
             continue
@@ -3663,7 +3606,7 @@ def corner_request_names() -> list[str]:
 
 
 def check_corner_requests_agree(
-    documents: dict[str, RequestDocument], corners: dict, findings: Findings
+    documents: dict[str, object], corners: dict, findings: Findings
 ) -> None:
     """Every present request's `pdk.corner` must name a corner in the committed matrix.
 
@@ -3675,10 +3618,10 @@ def check_corner_requests_agree(
     """
     committed = set(corners.get("committed", []))
     for name in corner_request_names():
-        document = documents[name]
-        if document.error is not None or not isinstance(document.doc, dict):
+        doc = documents[name]
+        if not isinstance(doc, dict):
             continue
-        pdk = document.doc.get("pdk")
+        pdk = doc.get("pdk")
         if not isinstance(pdk, dict):
             continue
         corner = pdk.get("corner")

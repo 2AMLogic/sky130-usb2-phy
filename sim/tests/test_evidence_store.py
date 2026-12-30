@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+import run_corners
 from conftest import fake_put_file, track_opens
 from harness import artifact_manifest as am, evidence_lint as lint, evidence_store as es, matrix as mx, runner
 from harness.integrity import sha256_file
@@ -101,15 +102,35 @@ def test_put_failing_after_the_grid_commits_nothing_and_keeps_staged_bytes(sandb
 
 
 def test_run_corners_exits_4_when_store_unavailable(monkeypatch, capsys):
-    sys.path.insert(0, str(REPO / "sim"))
-    import run_corners
-
     def boom(*a, **k):
         raise es.StoreUnavailable("no broker")
 
     monkeypatch.setattr(runner, "run", boom)
     assert run_corners.main(["smoke-inverter"]) == 4
     assert "nothing was recorded" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("backend_error", [None, "batch job failed"])
+def test_run_corners_preserves_snapshot_created_during_upload(sandbox, monkeypatch, tmp_path, capsys, backend_error):
+    bench = "smoke-inverter"
+    stub_klt(monkeypatch, tmp_path, error=backend_error)
+    monkeypatch.setattr(runner, "allocate_record_id", lambda records_dir, now: RID)
+    snap = sandbox / bench / "netlist-snapshots" / f"{RID}.spice"
+    prior = b"* snapshot from a concurrent run\n"
+
+    def put_with_collision(path, name, manifest):
+        if path.name == "evidence.json":
+            snap.parent.mkdir(parents=True, exist_ok=True)
+            snap.write_bytes(prior)
+        fake_put_file(path, name, manifest)
+
+    monkeypatch.setattr(es, "put_file", put_with_collision)
+    assert run_corners.main([bench]) == 3
+    assert f"{snap} exists; evidence is append-only" in capsys.readouterr().err
+    assert snap.read_bytes() == prior
+    assert not (sandbox / bench / "records").exists()
+    assert (runner.WORK_DIR / ".stage" / bench / RID / "evidence.json").is_file()
+    assert es.manifest_path(bench, RID).is_file()
 
 
 # ---- the stored-evidence record ----------------------------------------------------------------

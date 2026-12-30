@@ -32,10 +32,26 @@ import check_records  # noqa: E402
 from record_projections import fv_counts  # noqa: E402
 import run_flow  # noqa: E402
 import run_synth_utmi_top as rs  # noqa: E402
+from utmi_port_suite import UTMI_PORT_TESTS  # noqa: E402
 
 NOMINAL = json.loads((FLOW_DIR / "corners.json").read_text())["nominal"]
 DEFAULT_SCRATCH = rs.SCRATCH  # captured before the fixture below redirects it
 TEMPLATE = rs.SYNTH_REQUEST  # the committed template, before a test redirects the driver
+
+
+def suite_report(names=UTMI_PORT_TESTS, skipped=()) -> dict:
+    """A klt report of the port suite: `names` passed, `skipped` were not run."""
+    tests = [{"name": n, "status": "passed"} for n in names]
+    tests += [{"name": n, "status": "skipped"} for n in skipped]
+    return {
+        "status": "pass",
+        "testbench": "test_usb_utmi_top",
+        "test_count": len(tests),
+        "passed_count": len(names),
+        "failed_count": 0,
+        "skipped_count": len(skipped),
+        "tests": tests,
+    }
 
 
 def expected_request() -> dict:
@@ -416,7 +432,7 @@ def test_substituted_synthesis_report_is_flagged_by_lint(publication, artifact_d
 
     monkeypatch.setattr(Path, "write_bytes", substitute_after_write)
     monkeypatch.setattr(check_records, "REPO_ROOT", tmp_path)
-    monkeypatch.setattr(rs, "fv_run", lambda *args: ({"status": "pass"}, 0))
+    monkeypatch.setattr(rs, "fv_run", lambda *args: (suite_report(), 0))
     install_fake_synthesize(monkeypatch, [])
     assert rs.main([]) == 0
 
@@ -432,7 +448,7 @@ def test_substituted_synthesis_report_is_flagged_by_lint(publication, artifact_d
 
 def test_publication_requires_a_fresh_artifact_directory(publication, artifact_dir, tmp_path, monkeypatch):
     monkeypatch.setattr(check_records, "REPO_ROOT", tmp_path)
-    monkeypatch.setattr(rs, "fv_run", lambda *args: ({"status": "pass"}, 0))
+    monkeypatch.setattr(rs, "fv_run", lambda *args: (suite_report(), 0))
     install_fake_synthesize(monkeypatch, [])
     assert rs.main([]) == 0
     meta, findings = written_record(publication)
@@ -817,7 +833,7 @@ def test_fv_run_submits_the_request_inline_from_the_verification_dir(
     (call,) = calls
     assert call["cmd"] == [*FV_KLT, "functional-verification", json.dumps(FV_REQUEST), "--format", "json"]
     assert json.loads(call["cmd"][-3]) == FV_REQUEST  # the argument is the request object itself
-    assert call["cwd"] == str(verification_dir) and call["env"] is env
+    assert call["cwd"] == str(verification_dir) and call["env"] == env
     assert call["present"] == ["_rtl.tmp.json"]  # klt found no request file beside the suite
     assert sorted(p.name for p in verification_dir.iterdir()) == ["_rtl.tmp.json"]
     assert sentinel.read_bytes() == before
@@ -930,3 +946,34 @@ def test_the_finding_describes_the_current_envelope(publication, monkeypatch, st
     assert synth["warnings"] == warnings
     (archived,) = publication.records.parent.glob("artifacts/*/synthesize-report.json")
     assert json.loads(archived.read_text())["warnings"] == warnings
+
+
+def test_fv_run_ignores_inherited_cocotb_selectors(verification_dir, monkeypatch):
+    selectors = {"COCOTB_TEST_FILTER": "test_a$", "COCOTB_TESTCASE": "test_b", "TESTCASE": "test_c"}
+    env = {"PDK": "sky130A", **selectors}
+    calls = fake_klt(monkeypatch, json.dumps(suite_report()), 0)
+    rs.fv_run(["klt"], FV_REQUEST, env)
+    assert calls[0]["env"] == {"PDK": "sky130A"}
+    assert env == {"PDK": "sky130A", **selectors}
+
+
+@pytest.mark.parametrize(
+    "partial",
+    [
+        suite_report(UTMI_PORT_TESTS[:1]),
+        suite_report(UTMI_PORT_TESTS[:1], skipped=UTMI_PORT_TESTS[1:]),
+    ],
+    ids=["one-of-one", "one-pass-rest-skipped"],
+)
+@pytest.mark.parametrize("level", ["RTL", "gate-level"])
+def test_a_partial_suite_pass_is_not_published(publication, monkeypatch, capsys, level, partial):
+    results = iter([partial] if level == "RTL" else [suite_report(), partial])
+    monkeypatch.setattr(rs, "fv_run", lambda *args: (next(results), 0))
+    install_fake_synthesize(monkeypatch, [])
+    standing = sorted(publication.records.iterdir())
+
+    assert rs.main([]) == 2
+
+    assert f"{level} functional verification reports a pass without covering" in capsys.readouterr().err
+    assert sorted(publication.records.iterdir()) == standing
+    assert not list(publication.records.parent.glob("artifacts/*"))

@@ -90,7 +90,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import pex_equivalence, results
-from .runner import compose_snapshot
+from .runner import compose_snapshot, write_snapshot
 
 REPO = Path(__file__).resolve().parents[2]
 REL_TOL = pex_equivalence.REL_TOL
@@ -287,18 +287,6 @@ def stage_inputs(request: Path, stage: Path, repo: Path):
     staged_deck = staged[deck][0]
     staged_includes = [staged[include][0] for include in includes]
     return tb, staged_deck, staged_includes, staged
-
-
-def write_snapshot(bench_dir: Path, rid: str, body: bytes) -> Path:
-    """Write the frozen circuit to an append-only snapshot."""
-    snap = bench_dir / "netlist-snapshots" / f"{rid}.spice"
-    snap.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        with snap.open("xb") as stream:
-            stream.write(body)
-    except FileExistsError as exc:
-        raise FileExistsError(f"{snap} exists; evidence is append-only") from exc
-    return snap
 
 
 def pex_cmd(cfg: Bench, request: Path, stage: Path, backend: str, wait: int, dry_run: bool,

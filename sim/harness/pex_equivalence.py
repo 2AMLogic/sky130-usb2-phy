@@ -139,10 +139,12 @@ def check_equivalence(envelope: dict, tb: dict, reference_report: dict,
             fail(key[0], key[1], f"schematic value missing or non-finite ({got!r})", want, got)
             continue
         dev = abs(got - want) / max(abs(want), 1e-300)
+        comparison = {"corner_id": key[0], "measurement": key[1], "committed": want,
+                      "schematic": got}
+        # equivalence.json preserves a different field order for each verdict.
         if dev <= rel_tol:
-            rows.append({"corner_id": key[0], "measurement": key[1], "committed": want,
-                         "schematic": got, "rel_dev": dev, "verdict": "ok"})
+            comparison.update(rel_dev=dev, verdict="ok")
         else:
-            fail(key[0], key[1], "MISMATCH", want, got)
-            rows[-1]["rel_dev"] = dev
+            comparison.update(verdict="MISMATCH", rel_dev=dev)
+        rows.append(comparison)
     return all(row["verdict"] == "ok" for row in rows), rows

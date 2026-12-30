@@ -226,6 +226,18 @@ def snapshot_body(base: Path, netlist: str, includes: list[str]) -> bytes:
     return compose_snapshot((base / netlist).read_bytes(), included_bytes)
 
 
+def write_snapshot(bench_dir: Path, rid: str, body: bytes) -> Path:
+    """Write the frozen circuit to an append-only snapshot."""
+    snap = bench_dir / "netlist-snapshots" / f"{rid}.spice"
+    snap.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with snap.open("xb") as stream:
+            stream.write(body)
+    except FileExistsError as exc:
+        raise FileExistsError(f"{snap} exists; evidence is append-only") from exc
+    return snap
+
+
 def write_evidence(exp_dir: Path, rid: str, parts: dict) -> Path:
     """Store the run's raw outputs in the artifact store; commit the snapshot + records/<rid>.md.
 
@@ -246,9 +258,11 @@ def write_evidence(exp_dir: Path, rid: str, parts: dict) -> Path:
     manifest = dict(parts["manifest"])
     manifest["snapshot_sha256"] = sha256_bytes(parts["body"])
     stored = es.store_run(bench, rid, WORK_DIR / ".stage" / bench / rid, files, manifest)
-    snap.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        write_snapshot(exp_dir, rid, parts["body"])
+    except FileExistsError as exc:
+        raise RunError(str(exc)) from exc
     rec.parent.mkdir(parents=True, exist_ok=True)
-    snap.write_bytes(parts["body"])
     rec.write_text(render_record(rid, manifest, stored, parts))
     return rec
 
@@ -284,7 +298,8 @@ def _measurement_ranges(m: dict) -> list[str]:
 def render_record(rid: str, m: dict, stored: tuple[str, list[dict]], parts: dict) -> str:
     """The record text. `stored` is the published store manifest's sha256 and rows (`es.store_run`)."""
     manifest_sha, rows = stored
-    matrix_file = mx.APPROVED_MATRICES[m.get("matrix_id", mx.LEGACY_ID)]["file"]
+    matrix_id = m.get("matrix_id", mx.LEGACY_ID)
+    matrix_file = mx.APPROVED_MATRICES[matrix_id]["file"]
     rel = f"sim/{m['experiment']}"
     ok = sum(1 for r in m["results"] if r["status"] == "ok")
     meta = {**SMOKE_RECORD_DEFAULTS, **(parts.get("record_meta") or {})}
@@ -306,7 +321,7 @@ def render_record(rid: str, m: dict, stored: tuple[str, list[dict]], parts: dict
         f"- **Corner matrix run**: {len(m['results'])} points = process {{{', '.join(m['axes']['process'])}}} x "
         f"temperature {{{', '.join(f'{t:g}' for t in m['axes']['temperature_c'])}}} C x supply "
         f"{{{', '.join(f'{v:g}' for v in m['axes']['supply_v'])}}} V (sim/{matrix_file}"
-        f"{', matrix ' + m['matrix_id'] if m.get('matrix_id', mx.LEGACY_ID) != mx.LEGACY_ID else ''}); full matrix, no subset",
+        f"{', matrix ' + matrix_id if matrix_id != mx.LEGACY_ID else ''}); full matrix, no subset",
         f"- **Statistical convention**: {meta['statistical_convention']}",
         f"- **Result**: {m['status']} -- {ok}/{len(m['results'])} corners simulated with finite measurements inside "
         f"{meta['bounds']}{problem_note}",
@@ -321,8 +336,7 @@ def render_record(rid: str, m: dict, stored: tuple[str, list[dict]], parts: dict
         f"model library sha256 `{m['pdk'].get('lib_sha256')}`",
         f"- harness {HARNESS_VERSION}; repo HEAD `{m['git']['head']}` dirty={m['git']['dirty']}",
     ]
-    lines += [""] + es.stored_table(rows) + ["", f"Fetch with `klt artifact get`; check with "
-              f"`klt artifact verify {es.manifest_rel(m['experiment'], rid)}`."]
+    lines += es.stored_record_section(m['experiment'], rid, rows)
     if meta.get("method"):
         lines += ["", "## Method", ""] + [f"- {x}" for x in meta["method"]]
     if detailed:

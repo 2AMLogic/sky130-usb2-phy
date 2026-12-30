@@ -354,7 +354,7 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
     print(f"experiment {experiment}: {len(campaigns)} campaign request(s) over {scope}, backend batch, "
           f"record {rid if record else '(none)'}")
 
-    envelopes: dict[str, bytes] = {}  # by member name: the batch envelopes as staged, for publication
+    envelopes: dict[str, bytes] = {}  # by member name: batch envelopes and klt transcript as staged, for publication
     if from_work:
         # re-collect finished batch-sets (e.g. the harness stopped after the fleet did its work, or
         # a Spot reclaim lost one request and only that request was submitted again): reuse their
@@ -405,8 +405,9 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
         envelope = {"requests": [entry for entry, _, _ in chosen.values()]}
         envelopes["klt-batch-set.json"] = _work_json_bytes(envelope)
         (work / "klt-batch-set.json").write_bytes(envelopes["klt-batch-set.json"])
-        (work / "klt-stderr.txt").write_text("".join(
+        envelopes["klt-stderr.txt"] = _work_text_bytes("".join(
             f"--- {d.name} ---\n" + (d / "klt-stderr.txt").read_text() for d in from_work))
+        (work / "klt-stderr.txt").write_bytes(envelopes["klt-stderr.txt"])
     else:
         cmd = [klt, "sim", "--batch-set", *[c["request"] for c in campaigns],
                "--max-in-flight", str(max_in_flight), "-o", "out", "--format", "json"]
@@ -420,7 +421,8 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
         except ValueError as exc:
             raise MismatchError(f"klt sim --batch-set produced no JSON envelope (exit {proc.returncode}); "
                                 f"stderr tail:\n{(proc.stderr or proc.stdout)[-1500:]}") from exc
-        (work / "klt-stderr.txt").write_text(proc.stderr or "")
+        envelopes["klt-stderr.txt"] = _work_text_bytes(proc.stderr or "")
+        (work / "klt-stderr.txt").write_bytes(envelopes["klt-stderr.txt"])
         envelopes["klt-batch-set.json"] = _work_text_bytes(proc.stdout)
         (work / "klt-batch-set.json").write_bytes(envelopes["klt-batch-set.json"])
     problems: list[str] = []
@@ -520,8 +522,9 @@ def _grade_and_record(spec, spec_bytes: bytes, exp_dir, work, rid, now, klt, env
     if cdir.exists() or rec.exists() or es.manifest_path(exp_dir.name, rid).exists():
         raise MismatchError(f"{rid}: evidence exists; records are append-only")
     # the spec as loaded, not the live file: the requests were built (or compared) from these bytes
-    # the envelopes this run staged (the job ids come from them), never re-read or searched for in work
-    files.update({"mc.json": spec_bytes, "klt-stderr.txt": (work / "klt-stderr.txt").read_bytes(), **envelopes})
+    # the envelopes (the job ids come from them) and transcript this run staged, never re-read or
+    # searched for in work
+    files.update({"mc.json": spec_bytes, **envelopes})
     camp_rows = []
     for c in campaigns:
         # Catch a replaced work file before publishing evidence for this campaign.
@@ -598,8 +601,7 @@ def render_record(spec: dict, rid: str, m: dict, stored: tuple[str, list[dict]],
                      "`klt-batch-set-<n>.json`, in that order): the requests and decks were byte-compared with what mc.json "
                      "generates and nothing was resubmitted by the collection; a campaign takes its report from the last "
                      "directory with a complete one, and the batch job ids above are those of the reports used")
-    lines += [""] + es.stored_table(rows) + ["", "Fetch with `klt artifact get`; check with "
-              f"`klt artifact verify {es.manifest_rel(m['experiment'], rid)}`."]
+    lines += es.stored_record_section(m['experiment'], rid, rows)
     lines += ["", "## Method", ""] + [f"- {x}" for x in meta["method"]]
     for c in m["corners"]:
         lines.append(f"- Corner `{c['id']}`: {c['basis']}.")

@@ -159,7 +159,7 @@ def tree(tmp_path, monkeypatch):
         record_suffixes += (f"-{check.ITEM7_NOMINAL_CORNER}",)
         for name in (
             check.ITEM7_ENVELOPE,
-            check.ITEM7_FULL_SUITE_ENVELOPE,
+            check.ITEM7_FV_REQUEST,
             check.ITEM7_STA_ENVELOPE,
             check.ITEM7_EXTRACT_ENVELOPE,
         ):
@@ -3891,15 +3891,6 @@ def test_item7_digital_is_bound_to_the_physical_record_that_wrote_the_layout(tre
     artifacts = {e["path"]: e["content_hash"] for e in wrote["provenance"]["artifacts"]}
     for rel in (check.DIGITAL_STREAM, "layout/usb_utmi_top.def", check.DIGITAL_ASBUILT):
         assert inputs[rel] == artifacts[rel] == check.sha256_file(root / rel)
-    excluded = {e["name"] for e in meta["stages"]["functional_verification"]["testcase_selection"]["excluded"]}
-    assert excluded == {
-        "test_control_input_synchronizer_depth_is_two",
-        "test_txvalid_lags_dataout_by_the_skew_guard_flop",
-    }
-    full_dir = (root / _item7_envelope_rel(check)).parent
-    full = json.loads((full_dir / check.ITEM7_FULL_SUITE_ENVELOPE).read_text())
-    assert sorted(t["name"] for t in full["tests"] if t["status"] != "passed") == sorted(excluded)
-    assert all(t["error_type"] == "AttributeError" for t in full["tests"] if t["status"] != "passed")
 
 
 @pytest.mark.parametrize(
@@ -3957,26 +3948,59 @@ def test_an_item7_report_that_disagrees_with_its_own_record_fails(tree, capsys, 
     assert expected in capsys.readouterr().err
 
 
-def test_item7_cited_suite_comparison_failures(tree, capsys):
+@pytest.mark.parametrize("damage", [
+    "filtered", "duplicate", "wrong-name", "wrong-module", "skipped-row", "counts", "no-rows",
+])
+def test_item7_checks_the_archived_rows_of_the_unfiltered_request(tree, capsys, damage):
     check, root = tree
     rel = _item7_envelope_rel(check)
-    envelope = json.loads((root / rel).read_text())
-    envelope["tests"].append(envelope["tests"][0])
-    _write_item7_envelope(root, rel, envelope, check)
-    capsys.readouterr()
-    assert not check.check_item7_digital(manifest_for(check))
-    assert "the cited run is not exactly the full suite minus" in capsys.readouterr().err
+    report = json.loads((root / rel).read_text())
+    rows = report["tests"]
+    if damage == "filtered":
+        name = "test_txready_is_exactly_one_utmi_cycle_per_byte"
+        selected = next(row for row in rows if row["name"] == name)
+        report.update(tests=[selected], passed_count=1, test_count=1)
+    elif damage == "duplicate":
+        rows[0] = rows[1]
+    elif damage == "wrong-name":
+        rows[0]["name"] = "test_unrelated"
+    elif damage == "wrong-module":
+        report["testbench"] = "test_usb_utmi_top_cdc_depth"
+    elif damage == "skipped-row":
+        rows[0]["status"] = "skipped"
+    elif damage == "counts":
+        report.update(passed_count=1, test_count=1)
+    else:
+        del report["tests"]
 
+    # Rehash the edited report. The original whole-module request still matches
+    # provenance.request_sha256, and all the other citation pins remain valid.
+    _write_item7_envelope(root, rel, report, check)
+    assert not check.check_item7_digital(manifest_for(check))
+    assert "complete" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("testbench", [
+    {"module": "test_usb_utmi_top", "testcase": ["test_one"]},
+    {"module": "test_usb_utmi_top"},
+    {"module": "test_usb_utmi_top_cdc_depth", "testcase": None},
+])
+def test_item7_requires_the_entire_port_module(tree, capsys, testbench):
+    check, root = tree
+    rel = _item7_envelope_rel(check)
+    request_rel = str(Path(rel).with_name(check.ITEM7_FV_REQUEST))
+    request = json.loads((root / request_rel).read_text())
+    request["testbench"] = testbench
+    (root / request_rel).write_text(json.dumps(request))
     record = root / check.ITEM7_RECORDS / f"{Path(rel).parent.name}.md"
     meta = check._record_meta(record)
-    excluded = meta["stages"]["functional_verification"]["testcase_selection"]["excluded"]
-    invalid, dropped = excluded[0], excluded.pop(1)
-    invalid["reads"] = ["no_such_register_144"]
+    row = next(a for a in meta["provenance"]["artifacts"] if a["path"] == request_rel)
+    row["content_hash"] = check.sha256_file(root / request_rel)
     _write_record(record, meta)
     assert not check.check_item7_digital(manifest_for(check))
     err = capsys.readouterr().err
-    assert f"excluded test {invalid['name']} is not a measured white-box name failure" in err
-    assert f"tests ['{dropped['name']}'] fail on the full suite but are not excluded" in err
+    assert "must run the whole test_usb_utmi_top module with testcase null" in err
+    assert "does not match the regression's provenance.request_sha256" in err
 
 
 def test_an_edited_item7_envelope_the_record_does_not_list_fails(tree, capsys):
@@ -4170,7 +4194,7 @@ def test_item7_digital_must_cite_the_latest_records_own_cited_run(tree, capsys, 
         assert sorted(opened) == sorted(remaining)
     elif edit == "other_file":
         manifest["evidence"][check.ITEM7_DIGITAL_KEY]["file"] = rel.replace(
-            check.ITEM7_ENVELOPE, check.ITEM7_FULL_SUITE_ENVELOPE
+            check.ITEM7_ENVELOPE, check.ITEM7_FV_REQUEST
         )
         assert not check.check_item7_digital(manifest)
         assert f"must cite {rel}" in capsys.readouterr().err

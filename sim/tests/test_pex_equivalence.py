@@ -213,7 +213,10 @@ def test_drifted_value_fails_within_tolerance_rules(dp_case):
     tb, env = dp_case
     env["delta"][0]["schematic_value"] *= 1 + 5e-4  # far above the 1e-6 gate
     ok, rows = pex_equivalence.check_equivalence(env, tb, DP_REFERENCE)
-    assert not ok and any(r["verdict"] == "MISMATCH" for r in rows)
+    assert not ok and rows[0]["verdict"] == "MISMATCH" and rows[1]["verdict"] == "ok"
+    common_fields = ["corner_id", "measurement", "committed", "schematic"]
+    assert list(rows[0]) == common_fields + ["verdict", "rel_dev"]
+    assert list(rows[1]) == common_fields + ["rel_dev", "verdict"]
 
 
 def test_envelope_status_must_be_pass(dp_case):

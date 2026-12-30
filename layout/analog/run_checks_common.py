@@ -54,12 +54,15 @@ import run_flow  # noqa: E402  (resolve_pdk_root, git_revision, rebuild_manifest
 from record_projections import (  # noqa: E402
     ANALOG_CURATED_LVS_REQUEST_FILENAME,
     ANALOG_REPORT_FILENAMES as REPORTS,
+    ERC_SUBSTRATE_WORK_ID,
     RECORD_KIND_ANALOG_LAYOUT as RECORD_KIND,
     RECORD_SCHEMA,
     SKY130_ERC_DECK,
+    SKY130_ISOLATION_LAYERS,
     SUPPLY_SHORT_RULE,
     TIE_RULE,
     analog_erc_fields,
+    format_record_meta,
     is_pinned_erc_deck,
     rows_of_rule,
     supply_net_correspondence,
@@ -87,11 +90,6 @@ NATIVE_DECK_VARS = {
 NATIVE_RULE_CATEGORIES = 244
 ERC_DECK = SKY130_ERC_DECK["name"]
 ERC_PDK = "sky130"
-ERC_SUBSTRATE_WORK_ID = "erc.supply_short.substrate"
-SKY130_ISOLATION_LAYERS = {
-    "dnwell": {"layer": "64/18", "role": "substrate_isolation"},
-    "nwell": {"layer": "64/20", "role": "nwell_ring_and_well_body"},
-}
 
 
 @dataclass
@@ -603,9 +601,7 @@ def render_record(cfg: LeafConfig, meta: dict) -> str:
         f"`{r['layout']}` -> `{r['reference']}` (pin={r['pin']})"
         for r in lvs_cur["supply_net_correspondence"]
     )
-    return f"""<!-- record-meta
-{json.dumps(meta, indent=2)}
--->
+    return f"""{format_record_meta(meta)}
 
 # {meta['record_id']}
 

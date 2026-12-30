@@ -568,7 +568,7 @@ pad-side receive interface tests below.
 klt functional-verification verification/request-usb-utmi_top.json --format json
 ```
 
-What it covers (41 tests; issue #52's acceptance criteria, then the
+What it covers (39 port-level tests; issue #52's acceptance criteria, then the
 pad-side receive interface):
 
 - **DP/DM loopback** (`test_loopback_*`): a packet is handed to the UTMI TX
@@ -589,11 +589,8 @@ pad-side receive interface):
   (`test_suspendm_disables_the_line_drivers`) — each paired with a positive
   control on the identical stimulus, so a gate stuck permanently off could
   not pass.
-- **CDC structure**: synchronizer depth of every 30→144 MHz crossing
-  (`test_control_input_synchronizer_depth_is_two`,
-  `test_txvalid_lags_dataout_by_the_skew_guard_flop`) and the one-byte-per-
-  acknowledge property of the 144→30 MHz `TxReady` crossing
-  (`test_txready_is_exactly_one_utmi_cycle_per_byte`).
+- **CDC handshake**: the one-byte-per-acknowledge property of the 144→30 MHz
+  `TxReady` crossing (`test_txready_is_exactly_one_utmi_cycle_per_byte`).
 - **`TxValid` rising as a packet ends** (issue #1069,
   `test_txvalid_rising_as_a_packet_ends_loses_no_byte`): the idle gap
   between two packets is swept across the end of the first one, at all 12
@@ -604,6 +601,14 @@ pad-side receive interface):
   controller that advances more than one byte per acknowledge — exactly what
   a mis-designed `TxReady` crossing would cause — must produce a packet that
   does *not* match the reference.
+
+The separate RTL suite `test_usb_utmi_top_cdc_depth.py` reads internal
+registers to check each 30→144 MHz control synchronizer and the extra
+destination-domain flop between `DataOut` and `TxValid`. Run both tests with
+
+```bash
+klt functional-verification verification/request-usb-utmi_top-cdc-depth.json --format json
+```
 
 Mutation-tested against the RTL (recorded here as evidence the suite can
 fail, not just pass): replacing the toggle-based `TxReady` crossing with a

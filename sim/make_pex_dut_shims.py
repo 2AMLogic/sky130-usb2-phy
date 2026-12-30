@@ -2,9 +2,15 @@
 """Refresh the schematic-leg PEX DUTs from design/netlist, or check with --check."""
 
 import argparse
+import json
 import re
 import sys
 from pathlib import Path
+
+if __spec__ and __spec__.parent:
+    from .harness.pex_runner import deck_includes, expand_input_path
+else:
+    from harness.pex_runner import deck_includes, expand_input_path
 
 ROOT = Path(__file__).resolve().parents[1]
 BENCHES = {
@@ -45,11 +51,36 @@ def declaration(data: bytes, path: Path, cell: str) -> tuple[re.Match[bytes], li
     return header, pins
 
 
+def shim_targets(root: Path) -> dict[Path, str]:
+    """Map each DUT shim included by a bench's request decks to the cell it wraps."""
+    root = root.resolve()
+    managed = [(root / "sim" / bench / "testbench").resolve() for bench in BENCHES.values()]
+    targets = {}
+    for (cell, bench), testbench in zip(BENCHES.items(), managed):
+        requests = sorted(testbench.glob("tb*.json"))
+        if not requests:
+            raise ValueError(f"sim/{bench}/testbench: no tb*.json requests")
+        for request in requests:
+            tb = json.loads(request.read_bytes())
+            if not isinstance(tb, dict) or not isinstance(tb.get("netlist"), str):
+                raise ValueError(f"{request}: expected a netlist deck path")
+            deck = request.parent / expand_input_path(tb["netlist"])
+            includes = deck_includes(deck.read_bytes().decode())
+            if len(includes) != 1:
+                raise ValueError(f"{deck}: expected one .include, found {len(includes)}")
+            target = (deck.parent / expand_input_path(includes[0])).resolve()
+            if not any(target.is_relative_to(directory) for directory in managed):
+                raise ValueError(f"{deck}: include {target} is outside the managed testbench directories")
+            shim = target.relative_to(root)
+            if targets.setdefault(shim, cell) != cell:
+                raise ValueError(f"{shim}: included as both {targets[shim]} and {cell}")
+    return targets
+
+
 def refresh(root: Path, *, check: bool) -> int:
     changes = {}
-    for cell, bench in BENCHES.items():
+    for shim, cell in shim_targets(root).items():
         export = Path("design/netlist") / f"{cell}.spice"
-        shim = Path("sim") / bench / "testbench" / f"{cell}_pex_dut.spice"
         source = (root / export).read_bytes()
         current = (root / shim).read_bytes()
         src_header, pins = declaration(source, export, cell)

@@ -12,7 +12,9 @@ uniform dp->dm substitution of one file.
 
 The short and full PEX requests take their analysis and seven externally visible
 measurements from the same threshold spec. Each request supplies its own corners
-and execution settings.
+and execution settings. The deck those requests name shares its stimulus cards with
+the threshold and Monte Carlo decks; only the DUT instance line differs. A PEX deck
+keeps its own DUT `.include` declaration, which must resolve to the leaf's shim.
 
 The short and full differential receiver PEX requests likewise take their
 analysis and all 18 measurements from `sim/diff-receiver-sensitivity`. A
@@ -27,21 +29,26 @@ its receiver instances reordered to the pin order of the PEX DUT shim.
 """
 
 import json
+import os
 import sys
+from itertools import dropwhile
 from pathlib import Path
 
 if __spec__ and __spec__.parent:
+    from .harness.pex_runner import deck_includes, expand_input_path
     from .tb_targets import check_or_write
 else:
+    from harness.pex_runner import deck_includes, expand_input_path
     from tb_targets import check_or_write
 
 SIM = Path(__file__).resolve().parent
+EVIDENCE_DIRS = ("campaigns", "netlist-snapshots", "records")  # append-only, never written
 DERIVED_BY = "* Derived by sim/make_se_receiver_tb.py; do not edit by hand."
 CIRCUIT_BODY = """vsup vdd 0 dc 3.3
 vi vdd vddr dc 0
 vin in 0 dc 0
 ehalf half 0 vol='v(vdd)/2'
-xrx vddr 0 in {output_node} {cell}
+xrx {dut_nets} {cell}
 """
 
 # leaf -> (line node, output node, polarity, sibling leaf). The sibling identity is
@@ -57,6 +64,7 @@ LEAVES = {
 DIFF_CELL = "differential_receiver"
 DIFF_SCHEMATIC_PINS = ("VDD", "VSS", "DP", "DM", "RXD")
 DIFF_PEX_PINS = ("DM", "DP", "RXD", "VDD", "VSS")
+DIFF_PEX_SHIM = f"{DIFF_CELL}_pex_dut.spice"
 DIFF_PEX_PREAMBLE = """* diff-receiver-pex -- sky130 differential receiver sensitivity, post-layout (klt pex)
 *
 * Post-layout counterpart of sim/diff-receiver-sensitivity: identical circuit body,
@@ -71,7 +79,7 @@ DIFF_PEX_PREAMBLE = """* diff-receiver-pex -- sky130 differential receiver sensi
 * VDIFF is swept -400 mV ... +400 mV in 1 mV steps (both polarities, 801 points).
 * Common-mode sources are ideal (zero source impedance); the supply is the swept I/O rail.
 
-.include "differential_receiver_pex_dut.spice"
+.include "{include}"
 
 """
 
@@ -179,7 +187,7 @@ def thresholds_deck(p):
 * The {p['sib_pol']} receiver is a separate cell with its own experiment
 * (sim/{p['sib_exp']}/).
 
-""" + CIRCUIT_BODY.format(output_node=p["rxl"], cell=p["cell"])
+""" + CIRCUIT_BODY.format(dut_nets=f"vddr 0 in {p['rxl']}", cell=p["cell"])
 
 
 def mc_deck(p):
@@ -197,7 +205,71 @@ def mc_deck(p):
 * mismatch). The deterministic negative control replaces exactly the XR2 length 14 in the
 * appended design netlist with 60 (a fixed divider-ratio skew that moves VREF past 2.0 V).
 
-""" + CIRCUIT_BODY.format(output_node=p["rxdd"], cell=p["cell"])
+""" + CIRCUIT_BODY.format(dut_nets=f"vddr 0 in {p['rxdd']}", cell=p["cell"])
+
+
+def pex_title(bench):
+    """How a PEX deck's first line starts; it marks the files a refresh may replace."""
+    return f"* {bench} -- "
+
+
+def pex_deck_path(bench, netlist):
+    """Return the request-named path and the resolved testbench deck to write.
+
+    The deck is located as the PEX runner locates it. It must be a testbench deck of
+    this bench, outside the evidence directories, so that a refresh cannot overwrite
+    a request, a DUT input or a frozen record.
+    """
+    root = (SIM / bench).resolve()
+    named = SIM / bench / "testbench" / expand_input_path(netlist)
+    deck = named.resolve()
+    if not (named.is_file() and deck.is_relative_to(root)
+            and deck.relative_to(root).parts[0] not in EVIDENCE_DIRS
+            and deck.read_text().startswith(pex_title(bench))):
+        raise ValueError(f"{bench}: netlist {netlist!r} names {named}, "
+                         "which is not an existing testbench deck of this bench")
+    return named, deck
+
+
+def pex_deck_target(p, netlist):
+    """Return the single-ended deck and its existing, validated DUT include."""
+    bench = f"se-receiver-{p['leaf']}-pex"
+    named, deck = pex_deck_path(bench, netlist)
+    shim = f"{p['cell']}_pex_dut.spice"
+    includes = deck_includes(deck.read_text())
+    if len(includes) == 1:
+        target = named.parent / expand_input_path(includes[0])
+        if target.name == shim and target.is_file():
+            return deck, includes[0]
+    raise ValueError(f"{bench}: {named} must have a single .include that resolves "
+                     f"to {shim}, found {includes}")
+
+
+def pex_deck(p, include):
+    """The post-layout deck: DUT nets in the extracted header's pin order.
+
+    `include` is the DUT shim's path as the deck declares it.
+    """
+    bench = f"se-receiver-{p['leaf']}-pex"
+    return f"""{pex_title(bench)}sky130 single-ended {p['pol']} receiver thresholds, post-layout (klt pex)
+*
+* Post-layout counterpart of sim/{p['exp']}: identical circuit body, measurements and
+* checks. The single .include below names the schematic-leg DUT shim ({p['cell']}_pex_dut.spice:
+* design/netlist/{p['cell']}.spice with its .subckt declaration line reordered to the
+* extracted header's pin order) -- the swap point klt pex re-points at the extracted
+* netlist for the extracted-side leg. Every DUT instance line's nets are written in
+* that same order, so one positional instance line serves both legs with the same
+* net-to-pin mapping. The request supplies the .lib corner section, .temp and the
+* supply sweep (vsup).
+*
+* Stimulus (unchanged from the committed bench): one DC sweep of the line input {p['din']}
+* from 0 V to 3.0 V in 1 mV steps (3001 points), ideal source. 3.0 V is the lowest
+* matrix supply, so the input never exceeds the receiver's own rail.
+
+
+.include "{include}"
+
+""" + CIRCUIT_BODY.format(dut_nets=f"in {p['rxl']} vddr 0", cell=p["cell"])
 
 
 def pex_measurements(tb):
@@ -237,25 +309,37 @@ def diff_pex_measurements(tb):
         yield card
 
 
-def diff_pex_deck(schematic_deck):
+def diff_pex_deck(schematic_deck, include):
     """Render the PEX deck from the text of the schematic sensitivity deck.
 
     The sensitivity deck's leading comment header is replaced by the PEX preamble. Every
     instance card must be a one-line receiver instance, so none is left in schematic order.
     """
-    lines = schematic_deck.splitlines(keepends=True)
-    while lines and (not lines[0].strip() or lines[0].startswith("*")):
-        del lines[0]
-    for i, line in enumerate(lines):
+    if deck_includes(schematic_deck):
+        raise ValueError("the sensitivity deck must supply its DUT through tb.json's include field")
+
+    lines = dropwhile(lambda line: not line.strip() or line.lstrip().startswith("*"),
+                      schematic_deck.splitlines(keepends=True))
+    body = []
+    instance = None
+    for line in lines:
         card = line.split()
-        if not card or not card[0].lower().startswith("x"):
+        if not card or card[0].startswith("*"):
+            body.append(line)
             continue
-        name, *nodes, cell = card
-        if cell != DIFF_CELL or len(nodes) != len(DIFF_SCHEMATIC_PINS):
-            raise ValueError(f"cannot reorder instance card for the PEX DUT shim: {line.strip()!r}")
-        node = dict(zip(DIFF_SCHEMATIC_PINS, nodes))
-        lines[i] = " ".join([name, *(node[pin] for pin in DIFF_PEX_PINS), cell]) + "\n"
-    return DIFF_PEX_PREAMBLE + "".join(lines)
+        name = card[0]
+        if name.startswith("+") and instance:
+            raise ValueError(f"cannot reorder continued instance card for the PEX DUT shim: {instance!r}")
+        instance = name if name.lower().startswith("x") else None
+        if instance:
+            cell = card[-1]
+            nodes = card[1:-1]
+            if cell.lower() != DIFF_CELL or len(nodes) != len(DIFF_SCHEMATIC_PINS):
+                raise ValueError(f"cannot reorder instance card for the PEX DUT shim: {line.strip()!r}")
+            node = dict(zip(DIFF_SCHEMATIC_PINS, nodes))
+            line = " ".join([name, *(node[pin] for pin in DIFF_PEX_PINS), cell]) + "\n"
+        body.append(line)
+    return DIFF_PEX_PREAMBLE.format(include=include) + "".join(body)
 
 
 def pex_requests(bench, analysis, measurements):
@@ -278,23 +362,42 @@ def targets():
         yield f"se-receiver-mismatch/testbench/se_rx_{leaf}_mc_tb.spice", mc_deck(p)
 
         measurements = list(pex_measurements(tb))
-        for rel, _, request in pex_requests(f"se-receiver-{leaf}-pex", tb["analysis"], measurements):
+        bench = f"se-receiver-{leaf}-pex"
+        decks = {}  # ordered, so a deck shared by both requests is rendered once
+        for rel, _, request in pex_requests(bench, tb["analysis"], measurements):
+            deck, include = pex_deck_target(p, request["netlist"])
+            decks[deck] = include
             yield rel, json.dumps(request, indent=2) + "\n"
+        for deck, include in decks.items():
+            yield deck.relative_to(SIM.resolve()).as_posix(), pex_deck(p, include)
 
     source = SIM / "diff-receiver-sensitivity/testbench"
     tb = json.loads((source / "tb.json").read_text())
-    deck = diff_pex_deck((source / tb["netlist"]).read_text())
-    decks = {}  # the short and full requests usually select the same deck
+    schematic = (source / tb["netlist"]).read_text()
+    bench = "diff-receiver-pex"
+    shim = SIM / bench / "testbench" / DIFF_PEX_SHIM
+    if not shim.is_file():
+        raise ValueError(f"{bench}: missing DUT shim {shim}")
+    decks = {}  # key by the resolved deck so aliases are rendered once
     measurements = list(diff_pex_measurements(tb))
-    for rel, text, request in pex_requests("diff-receiver-pex", tb["analysis"], measurements):
+    for rel, text, request in pex_requests(bench, tb["analysis"], measurements):
+        named, deck = pex_deck_path(bench, request["netlist"])
+        include = os.path.relpath(shim, named.parent)
+        if decks.setdefault(deck, include) != include:
+            raise ValueError(f"{bench}: requests for {deck} require different DUT include paths")
         # These files are hand-laid-out and hash-pinned: rewrite only on a change of value.
         yield rel, text if json.loads(text) == request else json.dumps(request, indent=2) + "\n"
-        decks[f"diff-receiver-pex/testbench/{request['netlist']}"] = deck
-    yield from decks.items()
+    for deck, include in decks.items():
+        yield deck.relative_to(SIM.resolve()).as_posix(), diff_pex_deck(schematic, include)
 
 
 def main(argv):
-    return check_or_write(SIM, targets(), "--check" in argv, create_missing=False)
+    try:
+        rendered = list(targets())  # every destination is validated before any write
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    return check_or_write(SIM, rendered, "--check" in argv, create_missing=False)
 
 
 if __name__ == "__main__":

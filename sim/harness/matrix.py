@@ -16,7 +16,6 @@ from .integrity import read_text_bytes
 
 SIM_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = SIM_DIR.parent
-CORNERS_JSON = SIM_DIR / "corners.json"
 PDK_PINS_JSON = SIM_DIR / "pdk-pins.json"
 PDK_NAME = "sky130A"
 NGSPICE_LIB = "libs.tech/ngspice/sky130.lib.spice"
@@ -85,6 +84,8 @@ APPROVED_MATRICES = {
         "supply_v": (3.0, 3.3, 3.6),
     },
 }
+#: The original matrix's file (what `load` reads by default).
+CORNERS_JSON = SIM_DIR / APPROVED_MATRICES[LEGACY_ID]["file"]
 
 
 class MatrixError(ValueError):
@@ -172,7 +173,7 @@ def load(path: Path = CORNERS_JSON) -> Matrix:
 
 
 def load_by_id(matrix_id: str) -> Matrix:
-    """The approved matrix with this id, from its file next to sim/corners.json."""
+    """The approved matrix with this id, from its catalog file under `SIM_DIR`."""
     return load_by_id_with_bytes(matrix_id)[0]
 
 
@@ -186,8 +187,8 @@ def load_by_id_with_bytes(matrix_id: str) -> tuple[Matrix, bytes]:
     """
     if matrix_id not in APPROVED_MATRICES:
         raise MatrixError(f"matrix {matrix_id!r} is not approved {sorted(APPROVED_MATRICES)}")
-    path = CORNERS_JSON if matrix_id == LEGACY_ID else SIM_DIR / APPROVED_MATRICES[matrix_id]["file"]
-    raw = Path(path).read_bytes()
+    path = SIM_DIR / APPROVED_MATRICES[matrix_id]["file"]
+    raw = path.read_bytes()
     matrix = from_bytes(raw)
     if matrix.matrix_id != matrix_id:
         raise MatrixError(f"{path.name} declares {matrix.matrix_id!r}, expected {matrix_id!r}")

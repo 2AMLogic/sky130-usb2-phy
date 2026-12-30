@@ -282,7 +282,6 @@ def _sandbox(monkeypatch, root):
     (root / "design/netlist").mkdir(parents=True)
     shutil.copy(REPO / "design/netlist/dplus_pullup.spice", root / "design/netlist/dplus_pullup.spice")
     monkeypatch.setattr(mx, "SIM_DIR", sim)
-    monkeypatch.setattr(mx, "CORNERS_JSON", sim / "corners.json")
     monkeypatch.setattr(runner, "WORK_DIR", root / "work")
     monkeypatch.setattr(runner, "check_env", lambda m: {
         "open_pdks_commit": m.pdk["open_pdks_commit"], "lib_sha256": m.pdk["lib_sha256"]})

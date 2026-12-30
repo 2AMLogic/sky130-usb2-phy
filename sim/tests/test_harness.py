@@ -58,7 +58,7 @@ def test_duplicate_or_dropped_tuple_is_rejected():
     assert any("differ" in p for p in mx.check_request(req, MATRIX))
 
 
-def test_matrix_loader_returns_the_bytes_of_its_one_read(monkeypatch):
+def test_matrix_loader_returns_the_bytes_of_its_one_read(tmp_path, monkeypatch):
     """`load_by_id_with_bytes` hands back the approved matrix and the bytes it was validated
     from, out of one read: a file replaced after that read cannot supply the bytes a runner
     freezes. `load_by_id` keeps returning the matrix alone."""
@@ -69,7 +69,9 @@ def test_matrix_loader_returns_the_bytes_of_its_one_read(monkeypatch):
     assert opened == [path]
     with pytest.raises(mx.MatrixError, match="not approved"):
         mx.load_by_id_with_bytes("self-declared")
-    monkeypatch.setattr(mx, "CORNERS_JSON", mx.SIM_DIR / "corners-resistor-sets.json")
+    wrong = mx.APPROVED_MATRICES[mx.RESISTOR_SETS_ID]["file"]
+    shutil.copy(SIM / wrong, tmp_path / mx.APPROVED_MATRICES[mx.LEGACY_ID]["file"])
+    monkeypatch.setattr(mx, "SIM_DIR", tmp_path)
     with pytest.raises(mx.MatrixError, match="declares"):
         mx.load_by_id_with_bytes(mx.LEGACY_ID)
 
@@ -119,7 +121,6 @@ def sandbox(tmp_path, monkeypatch):
     shutil.copytree(SIM / "smoke-inverter/testbench", sim / "smoke-inverter/testbench")
     shutil.copy(SIM / "corners.json", sim / "corners.json")
     monkeypatch.setattr(mx, "SIM_DIR", sim)
-    monkeypatch.setattr(mx, "CORNERS_JSON", sim / "corners.json")
     monkeypatch.setattr(runner, "WORK_DIR", tmp_path / "work")
     monkeypatch.setattr(runner, "check_env", lambda m: {
         "open_pdks_commit": m.pdk["open_pdks_commit"], "lib_sha256": m.pdk["lib_sha256"]})

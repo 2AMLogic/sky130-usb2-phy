@@ -16,12 +16,6 @@ timing results that the UTMI physical and post-layout records quote.
 `is_sentinel` and `pass_problem` are the timing gate's predicates, shared by the
 timing writer (`run_flow.evaluate_timing`) and the lint.
 
-The driver and lint also share the declared white-box tests excluded from the cited
-suite, and `is_whitebox_name_failure`, the measured failure that the driver, the
-lint and `signoff/check.py` require of each excluded test.
-`compare_cited_suite` is the comparison of the cited suite with the full suite minus
-those tests, shared by the lint and `signoff/check.py`.
-
 `SYNTH_REPORT_FILENAME` (#1566) names the UTMI synthesis envelope, shared by the
 synthesis driver and the flow lint.
 
@@ -37,7 +31,8 @@ ERC deck, shared by the analog runner, the flow lint and `signoff/check.py`.
 
 `parse_record_meta` (#1218) decodes a flow record's `<!-- record-meta ... -->`
 header for the flow drivers, the signoff gate and the flow lint, and raises
-`RecordMetaMarkerError` when a header marker is missing.
+`RecordMetaMarkerError` when a header marker is missing. `format_record_meta`
+(#1630) writes that header for the four record renderers.
 
 `LAYOUT_OF_RECORD_CORNER` and `LAYOUT_OF_RECORD_DECISION` (#1271) name the UTMI
 build committed under `layout/` (decision record 0017), shared by the physical
@@ -55,7 +50,6 @@ import json
 import re
 from collections.abc import Iterable
 from pathlib import Path
-from typing import NamedTuple
 
 LAYOUT_OF_RECORD_CORNER = "ss_n40C_1v60"
 LAYOUT_OF_RECORD_DECISION = "spec/decision-records/0017-utmi-top-layout-of-record.md"
@@ -90,13 +84,11 @@ SYNTH_REPORT_FILENAME = "synthesize-report.json"
 POSTLAYOUT_REPORT_FILENAMES = {
     "parasitics_extract": "extract-parasitics-report.json",
     "sta_sdf": "sta-sdf-report.json",
-    "functional_verification_full_suite": "functional-verification-full-suite-report.json",
     "functional_verification": "functional-verification-report.json",
 }
 POSTLAYOUT_REQUEST_FILENAMES = {
     "parasitics_extract": "invocation-extract-parasitics.json",
     "sta_sdf": "request-sta-sdf.json",
-    "functional_verification_full_suite": "request-postlayout-fv-full-suite.json",
     "functional_verification": "request-postlayout-fv.json",
 }
 
@@ -127,6 +119,12 @@ PHYSICAL_REQUEST_FILENAMES = {
 SKY130_ERC_DECK = {
     "name": "sky130",
     "content_hash": "sha256:325e3e3961a67f0ea98be5aa5157fff686d63cad5943c2c18bcc8ac5d0f2f1fc",
+}
+ERC_SUBSTRATE_WORK_ID = "erc.supply_short.substrate"
+# In the order the analog runner measures and records the layers.
+SKY130_ISOLATION_LAYERS = {
+    "dnwell": {"layer": "64/18", "role": "substrate_isolation"},
+    "nwell": {"layer": "64/20", "role": "nwell_ring_and_well_body"},
 }
 
 
@@ -194,6 +192,15 @@ RECORD_KIND_POSTLAYOUT = "postlayout-verification"
 
 class RecordMetaMarkerError(ValueError):
     """A record's `record-meta` header lacks its opening or closing marker."""
+
+
+def format_record_meta(meta) -> str:
+    """A record's `<!-- record-meta ... -->` header block, as `parse_record_meta` reads it.
+
+    `meta` is indented JSON on its own lines between the two markers. There is
+    no newline after the closing marker; the caller places its Markdown there.
+    """
+    return f"{RECORD_META_OPEN}\n{json.dumps(meta, indent=2)}\n{RECORD_META_CLOSE}"
 
 
 def parse_record_meta(text: str):
@@ -363,72 +370,6 @@ def utmi_erc_fields(erc_report: dict, *, strict_ids: bool) -> dict:
     }
 
 
-WHITEBOX_TESTS: dict[str, dict] = {
-    "test_control_input_synchronizer_depth_is_two": {
-        "reads": ["term_select_144", "suspendm_144", "opmode_144"],
-        "assert": "each 30 -> 144 MHz control crossing is a 2-flop synchronizer",
-    },
-    "test_txvalid_lags_dataout_by_the_skew_guard_flop": {
-        "reads": ["txvalid_144", "dataout_144"],
-        "assert": "TxValid lags DataOut by the skew-guard flop (depth 3 against 2)",
-    },
-}
-
-
-def is_whitebox_name_failure(test: dict, reads: Iterable[str]) -> bool:
-    """Whether a test row is a measured white-box name failure.
-
-    True only for a non-passing row that failed with cocotb's AttributeError on
-    one of the internal nets in `reads`.
-    """
-    message = str(test.get("error_message") or "")
-    return (
-        test.get("status") != "passed"
-        and test.get("error_type") == "AttributeError"
-        and any(f"child object named {net}" in message for net in reads)
-    )
-
-
-class CitedSuiteComparison(NamedTuple):
-    """How a cited run's tests compare with the full suite minus the exclusions."""
-
-    invalid_exclusions: list[tuple[str, dict, dict]]
-    """`(name, exclusion entry, full-suite row)` of each exclusion that is not a
-    measured white-box name failure; the row is empty when the suite has none."""
-    unexpected_failures: list[str]
-    """Sorted names of the non-passing full-suite tests that are not excluded."""
-    names_match: bool
-    """Whether the cited names are the full suite minus the exclusions."""
-    cited_count: int
-
-
-def compare_cited_suite(
-    full_envelope: dict, cited_envelope: dict, excluded: dict[str, dict]
-) -> CitedSuiteComparison:
-    """Compare a cited run with the full-suite run it was selected from.
-
-    `excluded` maps each excluded test name to its record entry, whose `reads`
-    lists the internal nets the test names. A test row that is not an object is
-    ignored, the last full-suite row of a repeated name is the one judged, and
-    the cited names are compared with multiplicity.
-    """
-    full = {t.get("name"): t for t in (full_envelope.get("tests") or []) if isinstance(t, dict)}
-    cited = sorted(t.get("name") for t in (cited_envelope.get("tests") or []) if isinstance(t, dict))
-    invalid = []
-    for name, entry in excluded.items():
-        row = full.get(name) or {}
-        if not is_whitebox_name_failure(row, entry.get("reads") or []):
-            invalid.append((name, entry, row))
-    return CitedSuiteComparison(
-        invalid_exclusions=invalid,
-        unexpected_failures=sorted(
-            n for n, t in full.items() if n not in excluded and t.get("status") != "passed"
-        ),
-        names_match=cited == sorted(n for n in full if n not in excluded),
-        cited_count=len(cited),
-    )
-
-
 class ClockCoverageError(ValueError):
     """A register cannot be attributed to a clock domain in the as-built netlist."""
 
@@ -541,6 +482,17 @@ def fv_netlist_source(sources: Iterable[object] | None, netlist_path: str) -> di
         if isinstance(path, str) and Path(path).name == netlist_name:
             return row
     return None
+
+
+def fv_all_passed(report: dict) -> bool:
+    """Whether every test in a nonempty functional-verification run passed."""
+    return (
+        report.get("status") == "pass"
+        and report.get("failed_count") == 0
+        and report.get("skipped_count") == 0
+        and bool(report.get("passed_count"))
+        and report["passed_count"] == report.get("test_count")
+    )
 
 
 def fv_counts(report: dict, *, strict_tests: bool = False) -> dict:

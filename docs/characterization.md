@@ -603,6 +603,18 @@ annotation. The full suite passed 39 of 41 tests. The two CDC structure
 tests reported the missing RTL names `term_select_144` and `txvalid_144`.
 [Post-layout record](../flow/utmi-top/records/20261230-212425-5f67e0e-tt_025C_1v80.md)
 
+### 1.21 UTMI port-level and RTL structure suites (#980)
+
+All 39 port-level tests passed on RTL, on the synthesized netlist and in
+one SDF-annotated run on §1.20's routed layout. Both synthesis runs
+reproduced the committed netlist byte for byte. The routed run used §1.20's
+SPEF and SDF with their extraction and STA reports verified by hash.
+The two RTL checks of the retained control synchronizers and the TXValid
+skew guard passed in their own request.
+
+[Synthesis record](../flow/utmi-top/records/20261230-215816-3e143ea-tt_025C_1v80.md) ·
+[Post-layout record](../flow/utmi-top/records/20261230-220439-3e143ea-tt_025C_1v80.md)
+
 ## 2. `spec/usb2-phy.md` §6 — per-row evidence index
 
 Rows are cited by the handle in the `Row` column of §6's table, written

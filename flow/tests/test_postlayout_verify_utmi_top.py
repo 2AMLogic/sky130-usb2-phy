@@ -28,15 +28,14 @@ EXPECTED_CLOCKS = [
 ]
 
 REAL_ENVELOPES = FLOW_DIR / "utmi-top" / "artifacts"
-COMMITTED = sorted(REAL_ENVELOPES.glob("*/functional-verification-full-suite-report.json"))
+COMMITTED = max(REAL_ENVELOPES.glob(f"*/{pv.CITED_ARTIFACT}"))
 STANDING = run_flow.read_record_meta(
-    FLOW_DIR / "utmi-top" / "records" / f"{COMMITTED[-1].parent.name}.md"
+    FLOW_DIR / "utmi-top" / "records" / f"{COMMITTED.parent.name}.md"
 )["stages"]
 
 
-def committed_full_suite() -> dict:
-    assert COMMITTED, "no committed post-layout record to read the full-suite envelope from"
-    return json.loads(COMMITTED[-1].read_text())
+def committed_fv() -> dict:
+    return json.loads(COMMITTED.read_text())
 
 
 def synthetic_pdk(tmp_path: Path) -> Path:
@@ -90,21 +89,16 @@ def test_sta_sdf_request_substitutes_only_the_chained_values():
     }
 
 
-def test_fv_request_substitutes_sources_sdf_and_testcase(tmp_path):
+def test_fv_request_substitutes_sources_and_sdf_and_runs_the_whole_module(tmp_path):
     cells = [tmp_path / "b.v", tmp_path / "a.v"]
     request = pv.resolve_fv_request(
         pv.FV_TEMPLATE, cell_sources=cells, netlist=Path("/w/n.v"), sdf=Path("/w/n.sdf"),
-        testcase=["test_a"],
     )
     assert request["sources"] == [*map(str, cells), "/w/n.v"]
-    assert request["testbench"] == {"module": pv.TESTBENCH.stem, "testcase": ["test_a"]}
+    assert request["testbench"] == {"module": pv.TESTBENCH.stem, "testcase": None}
     assert request["options"]["sdf"] == {"file": "/w/n.sdf", "corner": "typ"}
     assert "FUNCTIONAL" not in (request["options"].get("defines") or {})
     assert request["engine"] == "icarus"
-    full = pv.resolve_fv_request(
-        pv.FV_TEMPLATE, cell_sources=cells, netlist=Path("/w/n.v"), sdf=Path("/w/n.sdf"), testcase=None
-    )
-    assert full["testbench"]["testcase"] is None
 
 
 def test_fv_template_cannot_combine_functional_with_sdf(tmp_path, monkeypatch):
@@ -114,75 +108,8 @@ def test_fv_template_cannot_combine_functional_with_sdf(tmp_path, monkeypatch):
     template.write_text(json.dumps(doc))
     with pytest.raises(pv.StageError, match="FUNCTIONAL"):
         pv.resolve_fv_request(
-            template, cell_sources=[tmp_path / "cells.v"], netlist=Path("/w/n.v"), sdf=Path("/w/n.sdf"), testcase=None
+            template, cell_sources=[tmp_path / "cells.v"], netlist=Path("/w/n.v"), sdf=Path("/w/n.sdf")
         )
-
-
-def test_classification_selects_everything_but_the_measured_whitebox_failures():
-    full = committed_full_suite()
-    result = pv.classify_full_suite(full)
-    assert result["test_count"] == len(full["tests"])
-    assert sorted(e["name"] for e in result["excluded"]) == sorted(pv.WHITEBOX_TESTS)
-    assert all(e["error_type"] == "AttributeError" for e in result["excluded"])
-    assert len(result["selected"]) == result["test_count"] - len(pv.WHITEBOX_TESTS)
-    assert not set(result["selected"]) & set(pv.WHITEBOX_TESTS)
-    cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
-    assert sorted(t["name"] for t in cited["tests"]) == sorted(result["selected"])
-
-
-def _full_suite_with(edit) -> dict:
-    full = copy.deepcopy(committed_full_suite())
-    edit(full)
-    return full
-
-
-def test_a_declared_whitebox_test_that_passes_is_drift():
-    def passing(full):
-        for t in full["tests"]:
-            if t["name"] in pv.WHITEBOX_TESTS:
-                t["status"], t["error_type"], t["error_message"] = "passed", None, None
-    with pytest.raises(pv.SuiteDrift, match="declared white-box but passed"):
-        pv.classify_full_suite(_full_suite_with(passing))
-
-
-def test_a_declared_whitebox_test_failing_for_another_reason_is_not_excluded():
-    def other_failure(full):
-        for t in full["tests"]:
-            if t["name"] in pv.WHITEBOX_TESTS:
-                t["error_type"], t["error_message"] = "AssertionError", "depth 3, expected 2"
-    with pytest.raises(pv.SuiteDrift, match="not AttributeError"):
-        pv.classify_full_suite(_full_suite_with(other_failure))
-
-
-def test_missing_retired_transceiver_select_is_not_a_whitebox_exclusion():
-    full = committed_full_suite()
-    depth_test = next(t for t in full["tests"] if t["name"] == "test_control_input_synchronizer_depth_is_two")
-    depth_test["error_message"] = "klt_sdf_dut_wrapper contains no child object named xcvr_select_144"
-
-    with pytest.raises(pv.SuiteDrift, match="xcvr_select_144"):
-        pv.classify_full_suite(full)
-
-
-def test_a_port_observable_test_failing_on_the_asbuilt_netlist_is_drift():
-    def failing(full):
-        full["tests"][0]["status"] = "failed"
-        full["tests"][0]["error_type"] = "AssertionError"
-    with pytest.raises(pv.SuiteDrift, match="failed on the as-built netlist"):
-        pv.classify_full_suite(_full_suite_with(failing))
-
-
-def test_a_declared_whitebox_test_missing_from_the_suite_is_drift():
-    def dropped(full):
-        full["tests"] = [t for t in full["tests"] if t["name"] not in pv.WHITEBOX_TESTS]
-    with pytest.raises(pv.SuiteDrift, match="not in the suite"):
-        pv.classify_full_suite(_full_suite_with(dropped))
-
-
-def test_a_new_port_observable_test_is_cited_by_default():
-    def added(full):
-        full["tests"].append({"name": "test_added_later", "status": "passed", "sim_time_ns": 1.0})
-    result = pv.classify_full_suite(_full_suite_with(added))
-    assert "test_added_later" in result["selected"]
 
 
 NETLIST = (FLOW_DIR.parent / "layout" / "usb_utmi_top.asbuilt.v").read_text()
@@ -233,7 +160,7 @@ def test_sdf_instance_names_are_read_in_netlist_spelling():
 
 
 def test_extract_warnings_are_classified_by_mechanism():
-    envelope = json.loads((COMMITTED[-1].parent / "extract-parasitics-report.json").read_text())
+    envelope = json.loads((COMMITTED.parent / "extract-parasitics-report.json").read_text())
     counts = pv.classify_extract_warnings(envelope["warnings"])
     assert sum(counts.values()) == len(envelope["warnings"])
     assert "other" not in counts
@@ -249,8 +176,9 @@ def test_extract_warnings_are_classified_by_mechanism():
     assert pv.classify_extract_warnings([]) == {}
 
 
-def _fv(status="pass", annotated=True, names=("test_a", "test_b")):
+def _fv(status="pass", annotated=True, names=pv.UTMI_PORT_TESTS):
     return {
+        "testbench": "test_usb_utmi_top",
         "status": status,
         "test_count": len(names), "passed_count": len(names) if status == "pass" else 0,
         "failed_count": 0 if status == "pass" else len(names), "skipped_count": 0,
@@ -262,43 +190,49 @@ def _fv(status="pass", annotated=True, names=("test_a", "test_b")):
 def test_gates_pass_on_a_annotated_passing_cited_run():
     results = {
         "parasitics_extract": {"status": "extracted"},
-        "sta_sdf": {"status": "ok", "spef_annotation": {"annotation_complete": True},
-                    "clock_targets": {"clocks": EXPECTED_CLOCKS}},
-        "functional_verification_full_suite": _fv(),
+        "sta_sdf": {
+            "status": "ok",
+            "spef_annotation": {"annotation_complete": True},
+            "clock_targets": {"clocks": EXPECTED_CLOCKS},
+        },
         "functional_verification": _fv(),
     }
-    assert pv.gate_findings(results, {"selected": ["test_a", "test_b"]}) == []
+    assert pv.gate_findings(results) == []
 
 
 @pytest.mark.parametrize(
     "mutate, expected",
     [
         (lambda r: r["functional_verification"].__setitem__("status", "fail"), "did not pass"),
+        (lambda r: r["functional_verification"].update(passed_count=1, skipped_count=1), "did not pass"),
         (lambda r: r["functional_verification"]["environment"]["sdf"].__setitem__("annotated", False), "not SDF-annotated"),
-        (lambda r: r["functional_verification_full_suite"]["environment"]["sdf"].__setitem__("annotated", False), "full-suite"),
         (lambda r: r["sta_sdf"]["spef_annotation"].__setitem__("annotation_complete", False), "annotate every design net"),
         (lambda r: r["sta_sdf"]["clock_targets"].__setitem__("clocks", EXPECTED_CLOCKS[:1]), "both clock domains"),
+        pytest.param(
+            lambda r: r["sta_sdf"]["clock_targets"]["clocks"].__setitem__(
+                1, {**EXPECTED_CLOCKS[1], "port": "other_clk"}
+            ),
+            "both clock domains",
+            id="wrong-clock-port",
+        ),
         (lambda r: r["parasitics_extract"].__setitem__("status", "error"), "not 'extracted'"),
     ],
 )
 def test_each_gate_fires_on_its_own_condition(mutate, expected):
     results = {
         "parasitics_extract": {"status": "extracted"},
-        "sta_sdf": {"status": "ok", "spef_annotation": {"annotation_complete": True},
-                    "clock_targets": {"clocks": list(EXPECTED_CLOCKS)}},
-        "functional_verification_full_suite": _fv(),
+        "sta_sdf": {
+            "status": "ok",
+            "spef_annotation": {"annotation_complete": True},
+            "clock_targets": {"clocks": list(EXPECTED_CLOCKS)},
+        },
         "functional_verification": _fv(),
     }
     mutate(results)
-    assert any(expected in f for f in pv.gate_findings(results, {"selected": ["test_a", "test_b"]}))
+    assert any(expected in f for f in pv.gate_findings(results))
 
 
-def test_cited_run_must_be_exactly_the_selected_suite():
-    results = {"functional_verification": _fv()}
-    assert any("selected suite" in f for f in pv.gate_findings(results, {"selected": ["test_a"]}))
-
-
-def fake_runner(full_suite: dict, cited: dict, work_sdf: Path, calls: list):
+def fake_runner(cited: dict, work_sdf: Path, calls: list):
     def run(args, cwd, env, klt_cmd=None):
         calls.append(list(args))
         stage = args[0]
@@ -314,8 +248,7 @@ def fake_runner(full_suite: dict, cited: dict, work_sdf: Path, calls: list):
                     "spef_annotation": {"annotation_complete": True},
                     "clock_targets": {"clocks": [dict(d) for d in EXPECTED_CLOCKS]},
                     "provenance": {"klt_version": "0.10.0"}}
-        request = json.loads(args[1])
-        report = copy.deepcopy(full_suite if request["testbench"]["testcase"] is None else cited)
+        report = copy.deepcopy(cited)
         report["environment"]["sdf"]["file"] = {"path": None, "scope": "external"}
         return report
 
@@ -330,24 +263,12 @@ def pdk_env(tmp_path, monkeypatch):
     return {"PDK": "sky130A", "PDK_ROOT": str(root)}
 
 
-def test_run_stages_runs_extract_sta_then_both_suites(tmp_path, pdk_env, monkeypatch):
-    full = committed_full_suite()
-    cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
+def test_run_stages_runs_extract_sta_then_the_port_suite_once(tmp_path, pdk_env):
+    cited = committed_fv()
     calls: list = []
     work_sdf = tmp_path / "work" / ".klt" / "sta" / "usb_utmi_top.tt_025C_1v80.sdf"
     work = tmp_path / "work"
-    template = tmp_path / pv.FV_TEMPLATE.name
-    shutil.copyfile(pv.FV_TEMPLATE, template)
-    monkeypatch.setattr(pv, "FV_TEMPLATE", template)
-    run = fake_runner(full, cited, work_sdf, calls)
-
-    def runner(args, cwd, env, klt_cmd):
-        report = run(args, cwd, env, klt_cmd)
-        if args[0] == "functional-verification" and json.loads(args[1])["testbench"]["testcase"] is None:
-            edited = json.loads(template.read_text())
-            edited["options"]["random_seed"] += 1
-            template.write_text(json.dumps(edited))
-        return report
+    runner = fake_runner(cited, work_sdf, calls)
 
     summary, envelopes = pv.run_stages(
         pdk_env, work, pv.layout_hashes(), runner=runner, klt_cmd=["klt"]
@@ -355,61 +276,52 @@ def test_run_stages_runs_extract_sta_then_both_suites(tmp_path, pdk_env, monkeyp
     assert summary["stage_error"] is None
     assert summary["stage_status"] == {s: "ran" for s in pv.STAGE_ORDER}
     assert summary["gate_findings"] == []
-    assert [c[0] for c in calls] == ["extract", "sta", "functional-verification", "functional-verification"]
+    assert [c[0] for c in calls] == ["extract", "sta", "functional-verification"]
     assert calls[0] == ["extract", "invocation-extract-parasitics.json"]
     extract_request = json.loads((work / "invocation-extract-parasitics.json").read_text())
     assert extract_request == summary["requests"]["parasitics_extract"] == pv.resolve_extract_parasitics(
         pv.EXTRACT_REQUEST, str(work / "usb_utmi_top.gds"), str(work / "usb_utmi_top.def"))
     # klt resolves the relative `spef` beside the saved request, where the driver looks for it.
     assert summary["paths"]["spef"] == str((work / extract_request["spef"]).resolve())
-    full_request = json.loads(calls[2][1])
-    cited_request = json.loads(calls[3][1])
-    assert summary["requests"]["functional_verification_full_suite"] == full_request
+    cited_request = json.loads(calls[2][1])
     assert summary["requests"]["functional_verification"] == cited_request
-    assert full_request["testbench"]["testcase"] is None
-    expected = copy.deepcopy(full_request)
-    expected["testbench"]["testcase"] = summary["classification"]["selected"]
-    assert cited_request == expected
+    assert cited_request["testbench"] == {"module": pv.TESTBENCH.stem, "testcase": None}
     assert cited_request["options"]["sdf"]["file"] == str(work_sdf)
     expected_sources = [
         *map(str, pv.cell_library_sources(pdk_env["PDK_ROOT"], pdk_env["PDK"])),
         str(work / "usb_utmi_top.asbuilt.v"),
     ]
-    assert full_request["sources"] == cited_request["sources"] == expected_sources
+    assert cited_request["sources"] == expected_sources
     assert [Path(p).name for p in expected_sources[:2]] == ["primitives.v", f"{pv.CELL_LIBRARY}.v"]
     stated = STANDING["functional_verification"]["clock_domain_coverage"]
     assert summary["clock_domain_coverage"]["registers"] == stated["registers"]
     assert summary["paths"]["sdf"] == str(work_sdf)
-    assert json.loads((work / "summary.json").read_text())["classification"]["selected"] == (
-        summary["classification"]["selected"]
-    )
+    assert json.loads((work / "summary.json").read_text()) == summary
     assert [json.loads((work / pv.REPORT_NAMES[s]).read_text()) for s in pv.STAGE_ORDER] == [
         envelopes[s] for s in pv.STAGE_ORDER
     ]
 
 
-def test_run_stages_stops_when_the_full_suite_drifts(tmp_path, pdk_env):
-    def drift(full):
-        full["tests"][0]["status"] = "failed"
-        full["tests"][0]["error_type"] = "AssertionError"
-    full = _full_suite_with(drift)
-    calls: list = []
-    summary, _envelopes = pv.run_stages(
-        pdk_env, tmp_path / "work", pv.layout_hashes(), runner=fake_runner(full, _fv(), tmp_path / "s.sdf", calls), klt_cmd=["klt"]
-    )
-    assert summary["stage_status"]["functional_verification"] == "not_run"
-    assert "functional_verification" not in summary["requests"]
-    assert summary["stage_status"]["functional_verification_full_suite"] == "ran"
-    assert "exclusion list" in summary["stage_error"]
-    assert [c[0] for c in calls] == ["extract", "sta", "functional-verification"]
+def test_fv_run_ignores_inherited_cocotb_selectors():
+    selectors = {"COCOTB_TEST_FILTER": "test_a$", "COCOTB_TESTCASE": "test_b", "TESTCASE": "test_c"}
+    env = {"PDK": "sky130A", **selectors}
+    request = {"testbench": {"module": "test_usb_utmi_top", "testcase": None}}
+    report = committed_fv()
+
+    def runner(args, cwd, child_env, klt_cmd):
+        assert child_env == {"PDK": "sky130A"}
+        assert json.loads(args[1]) == request
+        return report
+
+    assert pv.fv_run(request, env, runner, ["klt"]) is report
+    assert env == {"PDK": "sky130A", **selectors}
 
 
 def test_run_stages_records_a_failing_cited_run_as_evidence(tmp_path, pdk_env):
-    full = committed_full_suite()
-    cited = _fv(status="fail", names=[t["name"] for t in full["tests"] if t["name"] not in pv.WHITEBOX_TESTS])
+    cited = _fv(status="fail")
     calls: list = []
     summary, _envelopes = pv.run_stages(
-        pdk_env, tmp_path / "work", pv.layout_hashes(), runner=fake_runner(full, cited, tmp_path / "s.sdf", calls), klt_cmd=["klt"]
+        pdk_env, tmp_path / "work", pv.layout_hashes(), runner=fake_runner(cited, tmp_path / "s.sdf", calls), klt_cmd=["klt"]
     )
     assert summary["stage_error"] is None
     assert any("did not pass" in f for f in summary["gate_findings"])
@@ -419,7 +331,7 @@ def test_run_stages_refuses_a_missing_sdf(tmp_path, pdk_env):
     def runner(args, cwd, env, klt_cmd=None):
         if args[0] == "sta":
             return {"status": "ok", "sdf": {"path": str(cwd / "nowhere.sdf"), "scope": "repo"}}
-        return fake_runner(_fv(), _fv(), tmp_path / "s.sdf", [])(args, cwd, env, klt_cmd)
+        return fake_runner(_fv(), tmp_path / "s.sdf", [])(args, cwd, env, klt_cmd)
     summary, _envelopes = pv.run_stages(pdk_env, tmp_path / "work", pv.layout_hashes(), runner=runner, klt_cmd=["klt"])
     assert summary["failed_stage"] == "sta_sdf"
     assert "no such file" in summary["stage_error"]
@@ -428,8 +340,8 @@ def test_run_stages_refuses_a_missing_sdf(tmp_path, pdk_env):
 def test_run_stages_reports_an_unattributable_clock(mint_tree, pdk_env):
     netlist = mint_tree / "layout" / "usb_utmi_top.asbuilt.v"
     netlist.write_text("sky130_fd_sc_hd__dfxtp_1 ff (.CLK(undriven));\n")
-    cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
-    runner = fake_runner(committed_full_suite(), cited, mint_tree / "s.sdf", [])
+    cited = committed_fv()
+    runner = fake_runner(cited, mint_tree / "s.sdf", [])
     work = mint_tree / "work"
 
     pv.run_stages(pdk_env, work, pv.layout_hashes(), runner=runner)
@@ -495,7 +407,7 @@ def _synthetic_sdf() -> str:
     ) + "\n"
 
 
-def minting_runner(calls: list, full: dict, cited: dict):
+def minting_runner(calls: list, cited: dict):
     """A runner whose envelopes carry the hashes a minted record is linted against."""
 
     def run(args, cwd, env, klt_cmd=None):
@@ -522,7 +434,7 @@ def minting_runner(calls: list, full: dict, cited: dict):
                     "constraint_completeness": {"status": "incomplete"},
                     "provenance": {"klt_version": "0.10.0", "pdk": {"name": "sky130A"}, "deck": {"name": "tt"}}}
         request = json.loads(args[1])
-        report = copy.deepcopy(full if request["testbench"]["testcase"] is None else cited)
+        report = copy.deepcopy(cited)
         netlist = Path(request["sources"][2])
         sdf = Path(request["options"]["sdf"]["file"])
         report["environment"]["sources"] = [
@@ -548,7 +460,7 @@ def no_sdf_runner():
     def run(args, cwd, env, klt_cmd=None):
         if args[0] == "sta":
             return {"status": "ok", "sdf": {"path": str(cwd / "nowhere.sdf"), "scope": "repo"}}
-        return minting_runner([], committed_full_suite(), _fv())(args, cwd, env, klt_cmd)
+        return minting_runner([], _fv())(args, cwd, env, klt_cmd)
 
     return run
 
@@ -603,7 +515,7 @@ def mint_tree(tmp_path, monkeypatch):
     return tmp_path
 
 
-def test_mint_record_traces_a_renamed_asbuilt_netlist_in_both_runs(mint_tree, pdk_env, monkeypatch):
+def test_mint_record_traces_a_renamed_asbuilt_netlist(mint_tree, pdk_env, monkeypatch):
     original = pv.STAGED_INPUTS["asbuilt"]
     netlist = original.rename(original.with_name("impl.v"))
     monkeypatch.setitem(pv.STAGED_INPUTS, "asbuilt", netlist)
@@ -613,30 +525,26 @@ def test_mint_record_traces_a_renamed_asbuilt_netlist_in_both_runs(mint_tree, pd
 
     work = mint_tree / "work"
     digests = pv.layout_hashes()
-    cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
+    cited = committed_fv()
     summary, envelopes = pv.run_stages(
-        pdk_env, work, digests, runner=minting_runner([], committed_full_suite(), cited), klt_cmd=["klt"]
+        pdk_env, work, digests, runner=minting_runner([], cited), klt_cmd=["klt"]
     )
     assert summary["stage_error"] is None
     meta = run_flow.read_record_meta(pv.mint_record(summary, envelopes, digests))
-    selection = meta["stages"]["functional_verification"]["testcase_selection"]
-    assert {row["name"] for row in selection["excluded"]} == set(pv.WHITEBOX_TESTS)
-    for stage in ("functional_verification_full_suite", "functional_verification"):
-        dut = meta["stages"][stage]["design_under_test"]
-        assert dut["path"] == "layout/impl.v"
-        assert dut["simulated_path"] == str(work / "impl.v")
-        assert dut["sha256"] == digests["layout/impl.v"].removeprefix("sha256:")
-        assert "layout/impl.v" in dut["why_not_the_extracted_spice_netlist"]
+    dut = meta["stages"]["functional_verification"]["design_under_test"]
+    assert dut["path"] == "layout/impl.v"
+    assert dut["simulated_path"] == str(work / "impl.v")
+    assert dut["sha256"] == digests["layout/impl.v"].removeprefix("sha256:")
+    assert "layout/impl.v" in dut["why_not_the_extracted_spice_netlist"]
 
 
 def test_mint_record_writes_a_record_the_lint_accepts(mint_tree, pdk_env, monkeypatch):
     import check_records
 
-    full = committed_full_suite()
-    cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
+    cited = committed_fv()
     work = mint_tree / "work"
     summary, envelopes = pv.run_stages(
-        pdk_env, work, pv.layout_hashes(), runner=minting_runner([], full, cited), klt_cmd=["klt"]
+        pdk_env, work, pv.layout_hashes(), runner=minting_runner([], cited), klt_cmd=["klt"]
     )
     assert summary["stage_error"] is None, summary["stage_error"]
     staged_digests = pv.layout_hashes()
@@ -783,10 +691,9 @@ def test_lint_reports_a_cited_physical_record_it_cannot_parse_as_a_failed_citati
 
 
 def test_mint_record_refuses_before_writing_when_the_sdf_is_not_the_annotated_one(mint_tree, pdk_env):
-    full = committed_full_suite()
-    cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
+    cited = committed_fv()
     work = mint_tree / "work"
-    runner = minting_runner([], full, cited)
+    runner = minting_runner([], cited)
 
     def tampered(args, cwd, env, klt_cmd=None):
         envelope = runner(args, cwd, env, klt_cmd)
@@ -811,11 +718,10 @@ def test_mint_record_refuses_a_committed_copy_that_is_not_the_verified_file(
     A produced file rewritten after its envelope hashed it must fail the same
     way a corrupted destination does: neither is the bytes the record would cite.
     """
-    full = committed_full_suite()
-    cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
+    cited = committed_fv()
     work = mint_tree / "work"
     summary, envelopes = pv.run_stages(
-        pdk_env, work, pv.layout_hashes(), runner=minting_runner([], full, cited), klt_cmd=["klt"]
+        pdk_env, work, pv.layout_hashes(), runner=minting_runner([], cited), klt_cmd=["klt"]
     )
     destination = mint_tree / pv.POSTLAYOUT_OUTPUT_PATHS[role]
     copy2 = shutil.copy2
@@ -840,11 +746,10 @@ def test_mint_record_refuses_a_committed_copy_that_is_not_the_verified_file(
 def test_mint_record_refuses_a_layout_input_removed_after_verification(
     mint_tree, pdk_env, monkeypatch, key
 ):
-    full = committed_full_suite()
-    cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
+    cited = committed_fv()
     work = mint_tree / "work"
     summary, envelopes = pv.run_stages(
-        pdk_env, work, pv.layout_hashes(), runner=minting_runner([], full, cited), klt_cmd=["klt"]
+        pdk_env, work, pv.layout_hashes(), runner=minting_runner([], cited), klt_cmd=["klt"]
     )
     assert summary["stage_error"] is None, summary["stage_error"]
     run_flow.rebuild_manifest(pv.RECORDS_DIR)
@@ -877,8 +782,7 @@ def test_mint_record_refuses_a_layout_input_removed_after_verification(
 def test_cli_refuses_an_unusable_corner_matrix_before_writing(
     mint_tree, pdk_env, monkeypatch, capsys, content
 ):
-    full = committed_full_suite()
-    cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
+    cited = committed_fv()
     records = set(pv.RECORDS_DIR.glob("*.md"))
     manifest = pv.RECORDS_DIR / "MANIFEST.sha256"
     before = manifest.read_bytes() if manifest.exists() else None
@@ -888,7 +792,7 @@ def test_cli_refuses_an_unusable_corner_matrix_before_writing(
     elif content is not None:
         pv.CORNERS_PATH.write_bytes(content)
 
-    status, _run = run_cli(mint_tree, monkeypatch, minting_runner([], full, cited))
+    status, _run = run_cli(mint_tree, monkeypatch, minting_runner([], cited))
 
     assert status == 2
     assert "corner matrix" in capsys.readouterr().err
@@ -931,8 +835,7 @@ def run_cli(mint_tree, monkeypatch, runner, argv=("--klt", "klt"), after_gating=
 
 def test_cli_mints_the_record_from_the_gated_envelopes_not_the_saved_reports(mint_tree, pdk_env, monkeypatch):
     """A build-directory report replaced after gating is inspection data, never evidence."""
-    full = committed_full_suite()
-    cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
+    cited = committed_fv()
     records = set(pv.RECORDS_DIR.glob("*.md"))
     replaced = {}
 
@@ -943,7 +846,7 @@ def test_cli_mints_the_record_from_the_gated_envelopes_not_the_saved_reports(min
         replaced.update(saved)
 
     status, (summary, envelopes) = run_cli(
-        mint_tree, monkeypatch, minting_runner([], full, cited), after_gating=replace_the_saved_cited_report
+        mint_tree, monkeypatch, minting_runner([], cited), after_gating=replace_the_saved_cited_report
     )
     (record,) = set(pv.RECORDS_DIR.glob("*.md")) - records
     artifacts = pv.ARTIFACTS_DIR / record.stem
@@ -959,17 +862,44 @@ def test_cli_mints_the_record_from_the_gated_envelopes_not_the_saved_reports(min
 
 
 def test_cli_records_a_failed_gate_and_exits_1(mint_tree, pdk_env, monkeypatch):
-    full = committed_full_suite()
-    cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
+    cited = committed_fv()
     cited.update(status="fail", failed_count=1)
     records = set(pv.RECORDS_DIR.glob("*.md"))
-    status, (summary, _envelopes) = run_cli(mint_tree, monkeypatch, minting_runner([], full, cited))
+    status, (summary, _envelopes) = run_cli(mint_tree, monkeypatch, minting_runner([], cited))
     (record,) = set(pv.RECORDS_DIR.glob("*.md")) - records
     meta = run_flow.read_record_meta(record)
     assert status == 1
     assert meta["gate_findings"] == summary["gate_findings"] != []
     assert meta["claims"]["post_layout_functional"] is False
     assert meta["stages"]["functional_verification"]["status"] == "fail"
+
+
+def test_a_filtered_passing_run_is_recorded_without_a_functional_claim(mint_tree, pdk_env, monkeypatch):
+    import check_records
+
+    cited = committed_fv()
+    name = "test_txready_is_exactly_one_utmi_cycle_per_byte"
+    selected = next(row for row in cited["tests"] if row["name"] == name)
+    cited.update(tests=[selected], passed_count=1, test_count=1)
+    status, (summary, _) = run_cli(mint_tree, monkeypatch, minting_runner([], cited))
+    assert status == 1
+    assert any("complete" in finding for finding in summary["gate_findings"])
+    record = pv.RECORDS_DIR / f"{summary['record_id']}.md"
+    meta = run_flow.read_record_meta(record)
+    assert meta["claims"]["post_layout_functional"] is False
+    assert meta["stages"]["functional_verification"]["test_count"] == 1
+
+    # A record cannot authorize a one-test suite by narrowing its own inventory.
+    meta["stages"]["functional_verification"]["expected_tests"] = [name]
+    meta["claims"]["post_layout_functional"] = True
+    findings = check_records.Findings()
+    check_records.check_postlayout(
+        meta, record, findings,
+        by_filename=scanned_by_filename(pv.RECORDS_DIR, check_records.Findings()),
+        reads=check_records.FileReads(),
+    )
+    assert any("expected_tests disagrees" in msg for _, msg in findings.items)
+    assert any("claims.post_layout_functional" in msg for _, msg in findings.items)
 
 
 def test_cli_exits_2_without_a_record_when_a_stage_fails(mint_tree, pdk_env, monkeypatch):
@@ -982,11 +912,10 @@ def test_cli_exits_2_without_a_record_when_a_stage_fails(mint_tree, pdk_env, mon
 
 
 def test_cli_no_record_leaves_the_build_directory_only(mint_tree, pdk_env, monkeypatch):
-    full = committed_full_suite()
-    cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
+    cited = committed_fv()
     records = set(pv.RECORDS_DIR.glob("*.md"))
     status, _run = run_cli(
-        mint_tree, monkeypatch, minting_runner([], full, cited), argv=("--klt", "klt", "--no-record")
+        mint_tree, monkeypatch, minting_runner([], cited), argv=("--klt", "klt", "--no-record")
     )
     assert status == 0
     assert set(pv.RECORDS_DIR.glob("*.md")) == records
@@ -1018,7 +947,7 @@ def test_cli_refuses_a_layout_substituted_between_preflight_and_staging(
     monkeypatch.setattr(pv, "stage_inputs", substituted)
     records = set(pv.RECORDS_DIR.glob("*.md"))
     calls: list = []
-    runner = minting_runner(calls, committed_full_suite(), _fv())
+    runner = minting_runner(calls, _fv())
     status, (summary, envelopes) = run_cli(mint_tree, monkeypatch, runner, argv=argv)
     assert status == 2
     assert calls == [] and envelopes == {}
@@ -1031,8 +960,7 @@ def test_cli_refuses_a_layout_substituted_between_preflight_and_staging(
 def test_cli_refuses_to_mint_over_a_layout_changed_after_staging(
     mint_tree, pdk_env, monkeypatch, capsys, new_record
 ):
-    full = committed_full_suite()
-    cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
+    cited = committed_fv()
     source = pv.STAGED_INPUTS["asbuilt"]
 
     def change_the_layout(_work, _run):
@@ -1045,7 +973,7 @@ def test_cli_refuses_to_mint_over_a_layout_changed_after_staging(
 
     records = set(pv.RECORDS_DIR.glob("*.md"))
     status, _run = run_cli(
-        mint_tree, monkeypatch, minting_runner([], full, cited), after_gating=change_the_layout
+        mint_tree, monkeypatch, minting_runner([], cited), after_gating=change_the_layout
     )
     assert status == 2
     expected = "changed since the stages ran" if new_record else "latest physical record"
@@ -1078,7 +1006,7 @@ def test_cli_refuses_a_layout_aliased_to_another_between_preflight_and_staging(
     monkeypatch.setattr(pv, "stage_inputs", aliased)
     records = set(pv.RECORDS_DIR.glob("*.md"))
     calls: list = []
-    runner = minting_runner(calls, committed_full_suite(), _fv())
+    runner = minting_runner(calls, _fv())
     status, (summary, envelopes) = run_cli(mint_tree, monkeypatch, runner)
     assert status == 2
     assert calls == [] and envelopes == {}
@@ -1092,8 +1020,7 @@ def test_cli_refuses_a_layout_aliased_to_another_between_preflight_and_staging(
 def test_cli_refuses_to_mint_over_a_layout_aliased_to_another_after_staging(
     mint_tree, pdk_env, monkeypatch, capsys, key, other, new_record
 ):
-    full = committed_full_suite()
-    cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
+    cited = committed_fv()
     source = pv.STAGED_INPUTS[key]
     target = pv.STAGED_INPUTS[other]
 
@@ -1107,7 +1034,7 @@ def test_cli_refuses_to_mint_over_a_layout_aliased_to_another_after_staging(
 
     records = set(pv.RECORDS_DIR.glob("*.md"))
     status, _run = run_cli(
-        mint_tree, monkeypatch, minting_runner([], full, cited), after_gating=alias_the_layout
+        mint_tree, monkeypatch, minting_runner([], cited), after_gating=alias_the_layout
     )
     assert status == 2
     expected = "changed since the stages ran" if new_record else "latest physical record"
@@ -1117,8 +1044,7 @@ def test_cli_refuses_to_mint_over_a_layout_aliased_to_another_after_staging(
 
 
 def test_cli_hashes_each_layout_source_at_preflight_and_minting_only(mint_tree, pdk_env, monkeypatch):
-    full = committed_full_suite()
-    cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
+    cited = committed_fv()
     hashed: list[Path] = []
     sha256_file = run_flow.sha256_file
 
@@ -1127,7 +1053,7 @@ def test_cli_hashes_each_layout_source_at_preflight_and_minting_only(mint_tree, 
         return sha256_file(path)
 
     monkeypatch.setattr(run_flow, "sha256_file", counting_sha256_file)
-    status, _run = run_cli(mint_tree, monkeypatch, minting_runner([], full, cited))
+    status, _run = run_cli(mint_tree, monkeypatch, minting_runner([], cited))
     assert status == 0
     for source in pv.STAGED_INPUTS.values():
         assert hashed.count(source) == 2
