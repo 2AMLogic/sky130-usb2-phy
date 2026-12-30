@@ -616,7 +616,10 @@ def check_inventory_members(
 
 
 def check_attested(
-    manifest: dict, digests: dict[Path, str] | None = None
+    manifest: dict,
+    digests: dict[Path, str] | None = None,
+    *,
+    grader_version: str | None = None,
 ) -> bool:
     """Re-hash item 1's sources, derived files and inventory without running its PDK checks.
 
@@ -634,6 +637,8 @@ def check_attested(
     """
     ok = True
     digests = digests if digests is not None else {}
+    if grader_version is None:
+        grader_version = pinned_grader_version()
     for key, (inventory_rel, envelope_rel) in ATTESTED.items():
         try:
             inventory_bytes = (REPO_ROOT / inventory_rel).read_bytes()
@@ -644,7 +649,7 @@ def check_attested(
             ok = False
             continue
         refresh = (
-            f"     With klt {pinned_grader_version()} on PATH, re-attest: klt signoff --attest 1 "
+            f"     With klt {grader_version} on PATH, re-attest: klt signoff --attest 1 "
             f"--inventory {inventory_rel} -o {envelope_rel}"
         )
         bad = False
@@ -1069,6 +1074,8 @@ def check_item2_digital(
     records: dict[str, tuple[str, dict]] | None = None,
     digests: dict[Path, str] | None = None,
     wrote: dict[str, str | None] | ValueError | None = None,
+    *,
+    grader_version: str | None = None,
 ) -> bool:
     """The item-2 digital stream attestation still binds the tree.
 
@@ -1100,8 +1107,10 @@ def check_item2_digital(
     digests = digests if digests is not None else {}
     wrote = wrote if wrote is not None else _physical_artifacts(records)
     inventory_rel, envelope_rel = ITEM2_DIGITAL
+    if grader_version is None:
+        grader_version = pinned_grader_version()
     refresh = (
-        f"     With klt {pinned_grader_version()} on PATH, re-attest after re-running "
+        f"     With klt {grader_version} on PATH, re-attest after re-running "
         f"the generator (signoff/README.md, \"Refresh the item 2 digital attestation\"):\n"
         f"       klt signoff --attest 2 --input {ITEM2_DIGITAL_STREAM} "
         f"--inventory {inventory_rel} --generator <command> "
@@ -1581,6 +1590,8 @@ def check_item7_digital(
     records: dict[str, tuple[str, dict]] | None = None,
     digests: dict[Path, str] | None = None,
     wrote: dict[str, str | None] | ValueError | None = None,
+    *,
+    grader_version: str | None = None,
 ) -> bool:
     """The digital item 7 citation still binds the committed tree (issue #209).
 
@@ -1603,8 +1614,10 @@ def check_item7_digital(
     by suffix and first match (``_item7_artifact``).
     """
     root = root or REPO_ROOT
+    if grader_version is None:
+        grader_version = pinned_grader_version()
     refresh = (
-        f"     With klt {pinned_grader_version()} on PATH after re-running "
+        f"     With klt {grader_version} on PATH after re-running "
         "flow/postlayout_verify_utmi_top.py, cite the new record's "
         f"{ITEM7_ENVELOPE} under \"{ITEM7_DIGITAL_KEY}\" with content_hash set to "
         "its provenance.input.content_hash, then python3 signoff/check.py --regen"
@@ -2626,23 +2639,29 @@ def run_rehash_checks(manifest: dict) -> bool:
     check judges its rows, both on that one object (issue #679). A --regen
     refresh reads each inventory once itself and hands nothing here: the
     finished files are judged on this loop's own read, so a file replaced
-    after the refresh is still reported (issue #676). The next invocation
-    reads the records and files afresh.
+    after the refresh is still reported (issue #676). All repair hints in
+    this pass use the same pinned grader version. The next invocation reads
+    the records and files afresh.
     """
     records = _latest_digital_records(REPO_ROOT)
     wrote = _physical_artifacts(records)
     inventories = _read_anchored_inventories(REPO_ROOT)
     statement = _read_item6_statement(REPO_ROOT)
+    grader_version = pinned_grader_version()
     digests: dict[Path, str] = {}
     ok = check_evidence_envelopes(manifest, inventories=inventories, statement=statement)
     ok = check_inventory_members(inventories=inventories, digests=digests) and ok
     ok = check_item6_binding(manifest, digests=digests, statement=statement) and ok
     ok = check_item6_analog(manifest, digests=digests) and ok
     ok = check_item5_analog(manifest, digests=digests) and ok
-    ok = check_attested(manifest, digests=digests) and ok
-    ok = check_item2_digital(manifest, records=records, digests=digests, wrote=wrote) and ok
+    ok = check_attested(manifest, digests=digests, grader_version=grader_version) and ok
+    ok = check_item2_digital(
+        manifest, records=records, digests=digests, wrote=wrote, grader_version=grader_version
+    ) and ok
     ok = check_digital_native(manifest, records=records, digests=digests, wrote=wrote) and ok
-    ok = check_item7_digital(manifest, records=records, digests=digests, wrote=wrote) and ok
+    ok = check_item7_digital(
+        manifest, records=records, digests=digests, wrote=wrote, grader_version=grader_version
+    ) and ok
     ok = check_native_citations(manifest, digests=digests) and ok
     return ok
 
