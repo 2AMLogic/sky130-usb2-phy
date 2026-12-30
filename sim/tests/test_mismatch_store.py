@@ -10,6 +10,7 @@ import re
 import shutil
 import sys
 from pathlib import Path
+from subprocess import CompletedProcess
 
 import pytest
 
@@ -183,6 +184,7 @@ def test_historical_mismatch_records_are_unchanged_by_the_new_rules():
 # ---- the frozen spec is the bytes the run loaded (#791) -----------------------------------------
 
 FINISHED, RUN = "20261023-110000-abc1234", "20261023-120000-abc1234"
+SAMPLES = '{ "description": "offset in µV", "samples": [] }\n\n'
 YLD = {"status": "pass", "measurements": [ymeas("vth"), ymeas("lvl", negative_control=None)]}
 
 
@@ -199,13 +201,16 @@ def synth_report(n, job):
     }).encode()
 
 
-def stub_klt(monkeypatch):
+def stub_klt(monkeypatch, *, failed_verb=None):
     """Every klt verb a run calls, on synthetic output: `sim --batch-set` finishes each request's
-    report under `-o out` and names it in the envelope; `yield-samples` and `yield` grade PASS."""
+    report under `-o out` and names it in the envelope. Returns the files read by `yield`."""
     mc = synth_spec()["monte_carlo"]
+    consumed = {}
 
     def run(cmd, cwd, env=None):
         out = ""
+        if cmd[1] == failed_verb:
+            return CompletedProcess(cmd, 1, "", f"{failed_verb} failed")
         if cmd[1] == "sim":
             envelope = {"requests": []}
             for arg in cmd:
@@ -218,12 +223,17 @@ def stub_klt(monkeypatch):
                     envelope["requests"].append({"request": arg, "report": f"out/{stem}.request/report.json",
                                                  "job_ids": [f"klt-sim-{stem}"]})
             out = json.dumps(envelope)
+        elif cmd[1] == "yield-samples":
+            out = SAMPLES
         elif cmd[1] == "yield":
+            for name in (cmd[2], cmd[cmd.index("--limits") + 1]):
+                consumed[name] = (cwd / name).read_bytes()
             out = json.dumps(YLD)
-        return type("P", (), {"returncode": 0, "stdout": out, "stderr": ""})()
+        return CompletedProcess(cmd, 0, out, "")
 
     monkeypatch.setattr(mm, "_run", run)
     monkeypatch.setattr(runner, "tool_version", lambda c: "klt test")
+    return consumed
 
 
 def edit_spec_after_loading(tree, monkeypatch):
@@ -846,36 +856,76 @@ def stored(rid=RUN_ID):
     return {e["name"].removeprefix(f"x-mismatch/{rid}/"): e["sha256"] for e in entries}
 
 
-@pytest.mark.parametrize("replace_work", [False, True], ids=["original", "replaced-after-grading"])
-def test_stored_yield_matches_the_graded_report(tree, tmp_path, monkeypatch, replace_work):
+@pytest.mark.parametrize("replaced", [pytest.param(None, id="original"), "samples", "limits", "yield"])
+@pytest.mark.parametrize("collected", [False, True], ids=["fresh-submission", "from-work"])
+def test_stored_yield_matches_the_graded_files(tree, tmp_path, monkeypatch, collected, replaced):
     import run_mismatch
 
-    stub_klt(monkeypatch)
+    consumed = stub_klt(monkeypatch)
+    spec = synth_spec()
+    limits = mm.resolve_limits(spec, spec["receivers"][0], spec["corners"][0])
+    expected = {}
+    for member, text in (("samples", SAMPLES), ("limits", json.dumps(limits, indent=2) + "\n"),
+                         ("yield", json.dumps(YLD, indent=2) + "\n")):
+        reference = tmp_path / f"r-tt.{member}.json"
+        reference.write_text(text)
+        expected[reference.name] = reference.read_bytes()
+
+    args = ["x-mismatch"]
+    if collected:
+        monkeypatch.setattr(runner, "allocate_record_id", lambda records_dir, now: FINISHED)
+        assert run_mismatch.main([*args, "--no-write"]) == 0
+        assert not (runner.WORK_DIR / ".stage").exists()
+        for name, raw in expected.items():
+            assert (work_dir(FINISHED) / name).read_bytes() == raw
+        consumed.clear()
+        args += ["--from-work", str(work_dir(FINISHED))]
+
     monkeypatch.setattr(runner, "allocate_record_id", lambda records_dir, now: RUN_ID)
-    name = "r-tt.yield.json"
-    work_report = work_dir(RUN_ID) / name
-    reference = tmp_path / "expected.yield.json"
-    reference.write_text(json.dumps(YLD, indent=2) + "\n")
-    expected = reference.read_bytes()
+    work = work_dir(RUN_ID)
+    reads = track_opens(monkeypatch, [work / name for name in expected], reads_only=True)
     replacement = b'{"status":"fail","measurements":[]}\n'
-    if replace_work:
+    if replaced:
         grade = mm.grade
 
         def grade_then_replace(rcv, yld):
             result = grade(rcv, yld)
-            work_report.write_bytes(replacement)
+            (work / f"r-tt.{replaced}.json").write_bytes(replacement)
             return result
 
         monkeypatch.setattr(mm, "grade", grade_then_replace)
 
-    assert run_mismatch.main(["x-mismatch"]) == 0
-    assert work_report.read_bytes() == (replacement if replace_work else expected)
+    assert run_mismatch.main(args) == 0
+    assert sorted(path.name for path in reads) == sorted(consumed)
     recorded = evidence()
     row, = recorded["yields"]
     assert recorded["status"] == "PASS" and row["yield_status"] == "pass"
-    assert row["yield"] == name and row["measurements"]["vth"]["status"] == "pass"
-    assert (runner.WORK_DIR / ".stage" / "x-mismatch" / RUN_ID / name).read_bytes() == expected
-    assert recorded["files"][name] == stored()[name] == sha(expected)
+    assert row["measurements"]["vth"]["status"] == "pass"
+    assert consumed == {row[k]: expected[row[k]] for k in ("samples", "limits")}
+    members = stored()
+    for key in ("samples", "limits", "yield"):
+        name = row[key]
+        assert name == f"r-tt.{key}.json"
+        raw = expected[name]
+        assert (work / name).read_bytes() == (replacement if key == replaced else raw)
+        assert (runner.WORK_DIR / ".stage" / "x-mismatch" / RUN_ID / name).read_bytes() == raw
+        assert recorded["files"][name] == members[name] == sha(raw)
+
+
+@pytest.mark.parametrize("failed_verb", ["yield-samples", "yield"])
+def test_yield_inputs_without_a_yield_row_stay_in_work(tree, monkeypatch, failed_verb):
+    import run_mismatch
+
+    stub_klt(monkeypatch, failed_verb=failed_verb)
+    monkeypatch.setattr(runner, "allocate_record_id", lambda records_dir, now: RUN_ID)
+    assert run_mismatch.main(["x-mismatch"]) == 1
+    work = work_dir(RUN_ID)
+    assert (work / "r-tt.limits.json").is_file()
+    assert (work / "r-tt.samples.json").is_file() == (failed_verb == "yield")
+    recorded = evidence()
+    assert recorded["yields"] == []
+    names = {"r-tt.limits.json", "r-tt.samples.json", "r-tt.yield.json"}
+    assert names.isdisjoint(recorded["files"]) and names.isdisjoint(stored())
 
 
 def assert_graded_and_stored(consumed, chosen):
