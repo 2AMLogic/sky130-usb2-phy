@@ -46,6 +46,10 @@ def test_checks_and_refreshes_every_shim_verbatim(tmp_path, shims, capsys):
 @pytest.mark.parametrize(("edit", "error"), [
     (b" SENSE", "pins"),
     (b"\n+ SENSE", "single-line"),
+    (b"\n* port annotation\n+ SENSE", "single-line"),
+    (b"\n$ port annotation\n+ SENSE", "single-line"),
+    (b"\n# port annotation\n+ SENSE", "single-line"),
+    (b"\n  // port annotation\n\n+ SENSE", "single-line"),
     (b"\n.subckt another_cell SENSE", "one .subckt"),
 ])
 def test_bad_interface_stops_all_writes(tmp_path, shims, edit, error):

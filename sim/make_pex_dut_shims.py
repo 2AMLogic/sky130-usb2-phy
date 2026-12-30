@@ -17,10 +17,14 @@ BENCHES = {
 SUBCKT = re.compile(rb"^[ \t]*\.subckt(?=\s|$)[^\r\n]*", re.IGNORECASE | re.MULTILINE)
 
 
+# Full-line comment markers that ngspice steps over to join a "+" continuation.
+COMMENTS = (b"*", b"$", b"#", b"//")
+
+
 def first_card(data: bytes) -> bytes:
     for line in data.splitlines():
         line = line.strip()
-        if line and not line.startswith(b"*"):
+        if line and not line.startswith(COMMENTS):
             return line
     return b""
 
