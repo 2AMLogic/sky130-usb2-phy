@@ -436,6 +436,23 @@ def test_negative_control_truncate_on_truncated_packet_scenario():
     assert packets.parse(scenario.states)["crc_ok"] is True
 
 
+def test_parse_uses_the_builders_eop_length(monkeypatch):
+    # A four-state test terminator exposes any remaining three-state bounds.
+    eop = (LineState.SE0, LineState.SE0, LineState.SE0, LineState.J)
+    monkeypatch.setattr(packets, "EOP_STATES", eop)
+    ack = packets.build("ACK")
+    assert packets.parse(ack) == {"pid": "ACK", "crc_ok": True}
+
+    with pytest.raises(packets.PacketError) as short:
+        packets.parse(ack[:11])
+    assert str(short.value) == "too short to contain SYNC + EOP"
+
+    bad_eop = [LineState.SE0, LineState.SE0, LineState.SE0, LineState.K]
+    with pytest.raises(packets.PacketError) as malformed:
+        packets.parse(ack[:8] + bad_eop)
+    assert str(malformed.value) == f"missing/incorrect EOP, got {bad_eop}"
+
+
 # ---------------------------------------------------------------------------
 # Non-ideality knobs: default to zero, bounded, and exercised non-zero.
 # ---------------------------------------------------------------------------
