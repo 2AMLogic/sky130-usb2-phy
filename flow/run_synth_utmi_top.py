@@ -382,13 +382,21 @@ def main(argv: list[str] | None = None) -> int:
     records_dir = experiment_dir / "records"
     artifacts_dir = experiment_dir / "artifacts" / record_id
     records_dir.mkdir(parents=True, exist_ok=True)
-    artifacts_dir.mkdir(parents=True, exist_ok=True)
+    artifacts_dir.mkdir(parents=True, exist_ok=False)
 
-    run_flow.write_json(artifacts_dir / "synthesize-report.json", env_a)
-    (artifacts_dir / "request-synth.json").write_bytes(request_bytes)
-    run_flow.write_json(artifacts_dir / "functional-verification-rtl-report.json", rtl_rep)
-    run_flow.write_json(artifacts_dir / "functional-verification-gatelevel-report.json", gl_rep)
-    run_flow.write_json(artifacts_dir / "request-gatelevel-fv.json", gl_req)
+    payloads = {
+        "request-synth.json": request_bytes,
+        "synthesize-report.json": run_flow.json_bytes(env_a),
+        "functional-verification-rtl-report.json": run_flow.json_bytes(rtl_rep),
+        "request-gatelevel-fv.json": run_flow.json_bytes(gl_req),
+        "functional-verification-gatelevel-report.json": run_flow.json_bytes(gl_rep),
+    }
+    artifacts = []
+    for name, payload in sorted(payloads.items()):
+        path = artifacts_dir / name
+        path.write_bytes(payload)
+        artifacts.append({"path": path.relative_to(REPO_ROOT).as_posix(), "content_hash": sha256_bytes(payload)})
+    artifacts.append({"path": NETLIST_REL, "content_hash": netlist_digest})
 
     structural = env_a.get("structural") or {}
     if not structural:
@@ -419,14 +427,6 @@ def main(argv: list[str] | None = None) -> int:
             (corners_path, sha256_bytes(corners_bytes)),
         )
     ]
-    artifacts = [
-        {
-            "path": f"flow/{EXPERIMENT}/artifacts/{record_id}/{p.name}",
-            "content_hash": sha256_file(p),
-        }
-        for p in sorted(artifacts_dir.iterdir())
-        if p.is_file()
-    ] + [{"path": NETLIST_REL, "content_hash": netlist_digest}]
 
     not_run = {"status": "not_run", "reason": STAGES_NOT_RUN_REASON}
     meta = {

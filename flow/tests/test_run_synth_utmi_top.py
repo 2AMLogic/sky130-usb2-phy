@@ -364,6 +364,84 @@ def written_record(pub: SimpleNamespace) -> tuple[dict, check_records.Findings]:
     return meta, findings
 
 
+@pytest.fixture
+def artifact_dir(publication, monkeypatch) -> Path:
+    """Give the publication a known record ID so tests can watch or pre-create its archive."""
+
+    class FixedDatetime(rs.dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 2, 1, tzinfo=tz)
+
+    monkeypatch.setattr(rs.dt, "datetime", FixedDatetime)
+    monkeypatch.setattr(run_flow, "git_revision", lambda: "a" * 40)
+    return publication.records.parent / "artifacts" / f"20260201-000000-aaaaaaa-{NOMINAL}"
+
+
+def test_archive_citations_match_files_in_order_without_readback(publication, artifact_dir, tmp_path, monkeypatch):
+    paths = [
+        artifact_dir / "functional-verification-gatelevel-report.json",
+        artifact_dir / "functional-verification-rtl-report.json",
+        artifact_dir / "request-gatelevel-fv.json",
+        artifact_dir / "request-synth.json",
+        artifact_dir / "synthesize-report.json",
+    ]
+    reads = record_file_reads(monkeypatch, *paths)
+    install_fake_synthesize(monkeypatch, [])
+
+    assert rs.main([]) == 0
+
+    assert reads == {path: [] for path in paths}
+    assert sorted(artifact_dir.iterdir()) == paths
+    meta, _ = written_record(publication)
+    assert meta["provenance"]["artifacts"] == [
+        {"path": path.relative_to(tmp_path).as_posix(), "content_hash": check_records.sha256_file(path)}
+        for path in [*paths, tmp_path / rs.NETLIST_REL]
+    ]
+
+
+def test_substituted_synthesis_report_is_flagged_by_lint(publication, artifact_dir, tmp_path, monkeypatch):
+    report = artifact_dir / "synthesize-report.json"
+    write_bytes = Path.write_bytes
+    original: list[bytes] = []
+
+    def substitute_after_write(path, data):
+        size = write_bytes(path, data)
+        if path == report:
+            original.append(data)
+            write_bytes(path, b'{"substituted": true}\n')
+        return size
+
+    monkeypatch.setattr(Path, "write_bytes", substitute_after_write)
+    monkeypatch.setattr(check_records, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(rs, "fv_run", lambda *args: ({"status": "pass"}, 0))
+    install_fake_synthesize(monkeypatch, [])
+    assert rs.main([]) == 0
+
+    meta, findings = written_record(publication)
+    (payload,) = original
+    rel = report.relative_to(tmp_path).as_posix()
+    assert {"path": rel, "content_hash": check_records.sha256_bytes(payload)} in meta["provenance"]["artifacts"]
+    record = publication.records / f"{meta['record_id']}.md"
+    check_records.check_synthesis_only(meta, record, findings, reads=check_records.FileReads())
+    ((tag, message),) = findings.items
+    assert tag == "synthesis-only" and f"artifact {rel} has changed" in message
+
+
+def test_publication_requires_a_fresh_artifact_directory(publication, artifact_dir, monkeypatch):
+    artifact_dir.mkdir(parents=True)
+    report = artifact_dir / "synthesize-report.json"
+    report.write_bytes(b"earlier report")
+    install_fake_synthesize(monkeypatch, [])
+
+    with pytest.raises(FileExistsError):
+        rs.main([])
+
+    assert list(artifact_dir.iterdir()) == [report]
+    assert report.read_bytes() == b"earlier report"
+    assert set(publication.records.iterdir()) == publication.parsed.keys()
+
+
 def test_written_record_supersedes_latest_synthesis_in_its_corner(publication, monkeypatch):
     lookups: list[str] = []
 
