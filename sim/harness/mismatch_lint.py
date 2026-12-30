@@ -58,21 +58,13 @@ def judged(name: str) -> bool:
     return name == FROZEN_SPEC or name.endswith(CAMPAIGN_INPUTS)
 
 
-def member_bytes(cdir: Path, rid: str, members: dict[str, bytes], name: str, bad: list[str]) -> bytes | None:
-    """The member `name`'s bytes as `check_evidence_dir` read them to verify the file map, or None
-    with a finding on `bad` when the file map verified no bytes of it (the member checks say
-    nothing about a file that is neither listed nor on disk)."""
+def member_json(cdir: Path, rid: str, members: dict[str, bytes], name: str, bad: list[str]):
+    """Decode a member's verified bytes, recording a finding for missing bytes or invalid JSON."""
     raw = members.get(name)
     if raw is None:
         bad.append(f"{rid}: unreadable JSON {name} ({el.missing_file(cdir / name)})")
-    return raw
-
-
-def member_json(cdir: Path, rid: str, members: dict[str, bytes], name: str, bad: list[str]):
-    """`member_bytes` decoded with `load_json_bytes`: None with a finding on `bad` when the file
-    map verified no bytes of the member or it is not JSON."""
-    raw = member_bytes(cdir, rid, members, name, bad)
-    return None if raw is None else load_json_bytes(raw, name, bad, rid)
+        return None
+    return load_json_bytes(raw, name, bad, rid)
 
 
 SpecReader = Callable[[], tuple[object, str | None, str | None]]
@@ -398,11 +390,7 @@ def derive(cdir: Path, rid: str, m: dict, members: dict[str, bytes]) -> tuple[li
         if not c.get("report"):
             failing.append(f"{stem}: campaign did not complete (no report)")
             continue
-        name = f"{stem}.report.json"
-        report_raw = member_bytes(cdir, rid, members, name, bad)
-        if report_raw is None:
-            continue
-        report = load_json_bytes(report_raw, name, bad, rid)
+        report = member_json(cdir, rid, members, f"{stem}.report.json", bad)
         if not isinstance(report, dict):
             continue
         env = report.get("environment") or {}
