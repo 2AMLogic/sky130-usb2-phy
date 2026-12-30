@@ -555,7 +555,7 @@ def test_fail_record_must_state_its_problems(tmp_path):
 
 
 def test_committed_mismatch_records_pass_the_lint():
-    assert ml.lint_all(SIM) == []
+    assert el.lint_all(SIM) == []
 
 
 # ---- one read per committed campaign manifest (#641) --------------------------------------------
@@ -596,7 +596,7 @@ def test_each_committed_deck_is_read_once(monkeypatch):
     report's netlist hash took three."""
     decks = set(SIM.glob("*/campaigns/*/*.spice"))
     opened = track_opens(monkeypatch, decks)
-    assert ml.lint_all(SIM) == []
+    assert el.lint_all(SIM) == []
     assert decks and Counter(opened) == Counter(decks)
 
 
@@ -707,7 +707,7 @@ def test_each_committed_report_is_read_once(monkeypatch):
     sample set's derivation pin took three."""
     reports = set(SIM.glob("*/campaigns/*/*.report.json"))
     opened = track_opens(monkeypatch, reports)
-    assert ml.lint_all(SIM) == []
+    assert el.lint_all(SIM) == []
     assert reports and Counter(opened) == Counter(reports)
 
 
@@ -911,7 +911,7 @@ def test_each_committed_campaign_json_is_read_once(monkeypatch):
     the check that judges each took 82 opens over the 50 files."""
     jsons = set(SIM.glob("*/campaigns/*/*.json"))
     opened = track_opens(monkeypatch, jsons)
-    assert ml.lint_all(SIM) == []
+    assert el.lint_all(SIM) == []
     assert jsons and Counter(opened) == Counter(jsons)
 
 
@@ -1280,7 +1280,7 @@ def test_a_campaign_summary_is_reported_once_and_the_legacy_orphan_check_stays(t
     missing = "cited manifest manifests/artifacts/x-mismatch-probe.manifest.json is missing"
     assert el.lint_all(exp.parent) == [f"x-mismatch: campaigns/{summary.name}: {missing}",
                                        f"x-mismatch: campaigns/{uncited.name}: no summary record cites it"]
-    assert ml.lint_all(exp.parent) == [f"x-mismatch: campaigns/{uncited.name}: no summary record cites it"]
+    assert ml.lint_experiment(exp) == [f"campaigns/{uncited.name}: no summary record cites it"]
     summary.unlink()
     uncited.rmdir()
     assert el.lint_all(exp.parent) == []
