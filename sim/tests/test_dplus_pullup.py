@@ -299,7 +299,9 @@ def _stub_klt(monkeypatch, root, rep):
             log = root / f"{c['process']}{c['temperature_c']}{c['supply_v']['vsup']}.log"
             log.write_text("ngspice log\n")
             c["artifacts"] = {"log": str(log)}
-        rep["environment"]["netlist_sha256"] = runner.sha256_bytes((workdir / "body.spice").read_bytes())
+        request = json.loads((workdir / "request.json").read_bytes())
+        body = (workdir / request["netlist"]).read_bytes()
+        rep["environment"]["netlist_sha256"] = runner.sha256_bytes(body)
         return rep, "", 0
     monkeypatch.setattr(runner, "invoke_klt", fake)
 
