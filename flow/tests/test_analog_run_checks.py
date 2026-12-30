@@ -13,6 +13,7 @@ import importlib.util
 import inspect
 import json
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -442,7 +443,7 @@ def test_reports_are_the_byte_exact_stdout_with_a_final_newline(
     invocation's own UTF-8 stdout, with one final newline added when the tool
     omitted it (issue #1043)."""
     scratch_root, fake_pdk, leaf_mod, cfg, frozen_reports, _ = _prepare_scratch_leaf(
-        tmp_path, leaf, monkeypatch
+        tmp_path / "chip's lab", leaf, monkeypatch
     )
     stdout = {
         stage: json.dumps(
@@ -462,11 +463,11 @@ def test_reports_are_the_byte_exact_stdout_with_a_final_newline(
     launched = [cmd for cmd in captured["commands"] if cmd[0] == "klt"]
     _assert_stage_commands(launched, cfg, fake_pdk)
     logged = [
-        line.strip()
+        shlex.split(line)[1:]
         for line in capsys.readouterr().out.splitlines()
-        if line.strip().startswith("$ ")
+        if line.lstrip().startswith("$ ")
     ]
-    assert logged == [f"$ {' '.join(cmd)}" for cmd in launched]
+    assert logged == launched
 
     expected = {
         run_checks_common.REPORTS[stage]: text.encode("utf-8") + b"\n"

@@ -38,6 +38,7 @@ import argparse
 import datetime
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -260,7 +261,7 @@ def klt(args: list[str], env: dict[str, str], out: Path) -> tuple[int, KltReport
     the stdout is always parsed as JSON.
     """
     argv = ["klt", *args, "--format", "json"]
-    log(f"    $ {' '.join(argv)}")
+    log(f"    $ {shlex.join(argv)}")
     proc = subprocess.run(argv, cwd=REPO_ROOT, env=env, capture_output=True, encoding="utf-8")
     if not proc.stdout.strip():
         raise SystemExit(f"klt {args[0]} wrote no JSON (rc={proc.returncode}): {proc.stderr[-800:]}")
