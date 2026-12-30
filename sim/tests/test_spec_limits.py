@@ -524,6 +524,23 @@ def test_cross_check_agrees_when_both_sides_pass():
                                    "harness": {"pass": 1, "fail": 0}, "disagree": 0}
 
 
+@pytest.mark.parametrize("repeat_grid_row,envelope", [
+    (False, {"pass": 0, "fail": 1}), (True, {"pass": 1, "fail": 0}),
+])
+def test_cross_check_uses_last_report_row_for_colliding_corner_ids(repeat_grid_row, envelope):
+    point = ("tt", 27, 3.3)
+    grid = corner_envelope(point, {"voh_dp_v": 3.2})
+    off_grid = corner_envelope(("tt", 27, 3.301), {"voh_dp_v": 2.5})
+    off_grid["measurements"][0]["status"] = "fail"
+    corners = [grid, off_grid]
+    if repeat_grid_row:
+        corners.append(grid)
+    results = [{"corner_id": mx.corner_id(*point), "status": "ok", "measurements": {"voh_dp_v": 3.2}}]
+    problems, summary = _cross(corners, results)
+    assert summary["voh_dp_v"]["envelope"] == envelope
+    assert len(problems) == summary["voh_dp_v"]["disagree"] == envelope["fail"]
+
+
 def test_cross_check_agrees_when_both_sides_fail():
     corners = [corner_envelope(("tt", 27, 3.3), {"voh_dp_v": 2.5})]
     corners[0]["measurements"][0]["status"] = "fail"
