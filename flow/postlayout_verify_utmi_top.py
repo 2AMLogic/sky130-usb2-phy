@@ -291,13 +291,11 @@ def resolve_extract_parasitics(template: Path, gds_path: str, def_path: str) -> 
 def resolve_sta_sdf(template: Path, corner: str, def_path: str, spef_path: str) -> dict:
     """The SDF-producing STA request: the template with three chained values.
 
-    Pure, like `run_flow.resolve_sta`: a fresh copy of the committed template
-    with `pdk.corner` and the two stage inputs substituted. The two-clock
-    constraints and `sdf: true` pass through exactly as committed.
+    Pure: `run_flow.resolve_sta` (a fresh copy of the committed template with
+    `pdk.corner` and `def` substituted) plus `spef`. The two-clock constraints
+    and `sdf: true` pass through exactly as committed.
     """
-    request = run_flow.load_json(template)
-    request["pdk"]["corner"] = corner
-    request["def"] = def_path
+    request = run_flow.resolve_sta(template, corner, def_path)
     request["spef"] = spef_path
     return request
 
