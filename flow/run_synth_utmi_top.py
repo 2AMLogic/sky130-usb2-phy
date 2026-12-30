@@ -69,12 +69,14 @@ from check_records import (  # noqa: E402
     sha256_bytes,
     sha256_file,
 )
-from record_projections import fv_counts  # noqa: E402
+from record_projections import SYNTH_REPORT_FILENAME, fv_counts  # noqa: E402
 
 REPO_ROOT = run_flow.REPO_ROOT
 EXPERIMENT = "utmi-top"
 TOP = "usb_utmi_top"
 SYNTH_REQUEST = FLOW_DIR / "request-synth-usb_utmi_top.json"
+# Basename of the resolved request, in each scratch run and in the archive.
+RESOLVED_SYNTH_REQUEST_FILENAME = "request-synth.json"
 FV_TEMPLATE = FLOW_DIR / EXPERIMENT / "gatelevel-fv-request.template.json"
 RTL_FV_REQUEST = REPO_ROOT / "verification" / "request-usb-utmi_top.json"
 NETLIST_REL = "design/netlist/usb_utmi_top.v"
@@ -171,7 +173,7 @@ def synth_once(tag: str, request_bytes: bytes, env: dict[str, str]) -> tuple[dic
     if work.exists():
         shutil.rmtree(work)
     work.mkdir(parents=True)
-    req_path = work / "request-synth.json"
+    req_path = work / RESOLVED_SYNTH_REQUEST_FILENAME
     req_path.write_bytes(request_bytes)
     envelope = run_flow.run_klt(["synthesize", req_path.name], work, env)
     netlist = Path(run_flow.synthesize_netlist_path(envelope, work))
@@ -408,16 +410,16 @@ def run(args: argparse.Namespace) -> int:
         print(f"\nrun_synth_utmi_top: stage failed:\n  {exc}", file=sys.stderr)
         return 2
 
+    gl_request_path = artifacts_dir / "request-gatelevel-fv.json"
     payloads = {
-        "request-synth.json": request_bytes,
-        "synthesize-report.json": run_flow.json_bytes(env_a),
-        "functional-verification-rtl-report.json": run_flow.json_bytes(rtl_rep),
-        "request-gatelevel-fv.json": run_flow.json_bytes(gl_req),
-        "functional-verification-gatelevel-report.json": run_flow.json_bytes(gl_rep),
+        artifacts_dir / RESOLVED_SYNTH_REQUEST_FILENAME: request_bytes,
+        artifacts_dir / SYNTH_REPORT_FILENAME: run_flow.json_bytes(env_a),
+        artifacts_dir / "functional-verification-rtl-report.json": run_flow.json_bytes(rtl_rep),
+        gl_request_path: run_flow.json_bytes(gl_req),
+        artifacts_dir / "functional-verification-gatelevel-report.json": run_flow.json_bytes(gl_rep),
     }
     artifacts = []
-    for name, payload in sorted(payloads.items()):
-        path = artifacts_dir / name
+    for path, payload in sorted(payloads.items()):
         path.write_bytes(payload)
         artifacts.append({"path": path.relative_to(REPO_ROOT).as_posix(), "content_hash": sha256_bytes(payload)})
     artifacts.append({"path": NETLIST_REL, "content_hash": netlist_digest})
@@ -431,7 +433,7 @@ def run(args: argparse.Namespace) -> int:
             f"{'Critical structural finding' if critical else 'No critical structural finding'}: "
             f"`klt synthesize` structural verdict `{json.dumps(structural)}`."
         )
-    comb_loop_finding = f"{verdict} Tool diagnostics are in the archived `synthesize-report.json`."
+    comb_loop_finding = f"{verdict} Tool diagnostics are in the archived `{SYNTH_REPORT_FILENAME}`."
     inputs = [
         {"path": p, "content_hash": sha256_file(REPO_ROOT / p)} for p in sources
     ] + [
@@ -534,7 +536,7 @@ def run(args: argparse.Namespace) -> int:
             "rtl_functional_verification": fv_summary(rtl_rep, rtl_rc),
             "gate_level_functional_verification": {
                 **fv_summary(gl_rep, gl_rc),
-                "request": f"flow/{EXPERIMENT}/artifacts/{record_id}/request-gatelevel-fv.json",
+                "request": gl_request_path.relative_to(REPO_ROOT).as_posix(),
                 "request_template": run_flow.rel_to_repo(FV_TEMPLATE),
                 "netlist": NETLIST_REL,
                 "cell_models": [

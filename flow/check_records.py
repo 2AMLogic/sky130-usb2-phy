@@ -91,6 +91,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     SKY130_ERC_DECK,
     STA_SLACK_FIELDS,
     STA_TIMING_FIELDS,
+    SYNTH_REPORT_FILENAME,
     WHITEBOX_TESTS,
     RecordMetaMarkerError,
     analog_erc_fields,
@@ -1895,12 +1896,12 @@ def check_synthesis_only(
         netlist_block = synth_block.get("netlist") if isinstance(synth_block, dict) else None
         netlist_path = netlist_block.get("path") if isinstance(netlist_block, dict) else None
         if not any(
-            isinstance(a, dict) and str(a.get("path", "")).endswith("/synthesize-report.json")
+            isinstance(a, dict) and str(a.get("path", "")).endswith(f"/{SYNTH_REPORT_FILENAME}")
             for a in artifacts
         ):
             findings.add(
                 "synthesis-only",
-                f"{name}: provenance.artifacts does not include the synthesize-report.json "
+                f"{name}: provenance.artifacts does not include the {SYNTH_REPORT_FILENAME} "
                 "envelope",
             )
         check_hashed_entries(
