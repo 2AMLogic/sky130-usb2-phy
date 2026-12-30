@@ -1,28 +1,21 @@
-"""Pure projections of `klt` envelopes into the record fields a writer and the lint share.
+"""Pure derivations of record fields shared by evidence writers and the flow lint.
 
-A record writer derives a field from the envelope a run just produced; the
-lint re-derives the same field from the frozen envelope the record cites and
-fails the record when the two differ. Written twice, a change to what a
-projection keeps or to how it normalises a row lands in one copy only, and the
-writer mints append-only records the lint rejects. So each such projection
-lives here once, and both callers pass their own inputs: the analog record
-writer (`layout/analog/run_checks_common.py`) the run's report and the leaf's
-configured supply nets, the lint (`flow/check_records.py`) the frozen report it
-read and validated itself and the supply names the record's ERC stage carries.
+Writers pass the outputs of a run. The lint reads the evidence cited by a
+record and uses these same calculations to check the recorded values.
 
-Two projections live here. `supply_net_correspondence` (#748) is a curated LVS
-report's supply rows; `analog_erc_fields` (#1053) is the eleven `stages.erc`
-fields an analog layout record takes from its ERC envelope. Those had been
-mapped once in the writer and once in the lint, and the two copies already
-disagreed on what a skipped row is: the writer read a skipped tie by its rule
-id, the lint by the word "missing_tie" anywhere in the row.
+For analog layout records, `supply_net_correspondence` (#748) selects a curated
+LVS report's supply rows. `analog_erc_fields` (#1053) derives the eleven
+`stages.erc` fields from the ERC envelope. UTMI post-layout records project
+test results from functional-verification envelopes and clock-domain coverage
+from the as-built netlist and SDF. The driver and lint also share the declared
+white-box tests excluded from the cited suite.
 
-Every function here is pure: it opens no file and reads no path. Pure standard
-library, like the lint.
+This module uses only the standard library. Callers supply all input data.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 
 
@@ -105,4 +98,128 @@ def analog_erc_fields(erc_report: dict) -> dict:
         "supply_short_inapplicable": _rows_of_rule(cov.get("inapplicable"), SUPPLY_SHORT_RULE),
         "checked_by_assertion": cov.get("checked_by_assertion") or [],
         "substrate_bodies": prov.get("substrate_bodies") or [],
+    }
+
+
+WHITEBOX_TESTS: dict[str, dict] = {
+    "test_control_input_synchronizer_depth_is_two": {
+        "reads": ["term_select_144", "xcvr_select_144", "suspendm_144", "opmode_144"],
+        "assert": "each 30 -> 144 MHz control crossing is a 2-flop synchronizer",
+    },
+    "test_txvalid_lags_dataout_by_the_skew_guard_flop": {
+        "reads": ["txvalid_144", "dataout_144"],
+        "assert": "TxValid lags DataOut by the skew-guard flop (depth 3 against 2)",
+    },
+}
+
+
+class ClockCoverageError(ValueError):
+    """A register cannot be attributed to a clock domain in the as-built netlist."""
+
+
+_INSTANCE_RE = re.compile(
+    r"^\s*(sky130_fd_sc_hd__\w+)\s+(\\[^\s(]+|[^\s(\\]+)\s*\((.*?)\);", re.M | re.S
+)
+_PIN_RE = re.compile(r"\.(\w+)\(([^()]*)\)")
+_SDF_INSTANCE_RE = re.compile(r"\(INSTANCE\s+\\?([^\s)]+)")
+_CLOCK_TREE_CELL_RE = re.compile(r"sky130_fd_sc_hd__(clk)?(buf|inv)_")
+CLOCK_PORTS = ("clk_144", "clk_utmi")
+
+
+def parse_netlist_instances(text: str) -> list[tuple[str, str, dict]]:
+    """`(instance, cell, {pin: net})` for every standard-cell instance."""
+    out = []
+    for match in _INSTANCE_RE.finditer(text):
+        name = match.group(2)
+        if name.startswith("\\"):
+            name = name[1:]
+        out.append((name, match.group(1), dict(_PIN_RE.findall(match.group(3)))))
+    return out
+
+
+def sdf_instances(text: str) -> set[str]:
+    """The instance names an SDF carries a CELL for, in netlist spelling."""
+    return {m.replace("\\/", "/") for m in _SDF_INSTANCE_RE.findall(text)}
+
+
+def clock_domain_coverage(netlist_text: str, sdf_text: str) -> dict:
+    """Per-clock-domain register coverage of the SDF over the as-built netlist.
+
+    Walks every flop's CLK net back through the clock tree's buffers and
+    inverters to a top-level clock port and counts how many registers of each
+    domain the SDF names; also lists every netlist instance the SDF does not
+    name, with its cell, so the coverage figure is a measurement rather than a
+    claim: a cell with no timing arc (the constant-bind `conb_1`) has no CELL
+    by construction and is listed, not hidden. Raises `ClockCoverageError` for a flop
+    whose clock net has no single clock-tree driver, rather than guessing.
+    """
+    instances = parse_netlist_instances(netlist_text)
+    drivers: dict[str, list[str]] = {}
+    by_name: dict[str, tuple[str, dict]] = {}
+    for name, cell, pins in instances:
+        by_name[name] = (cell, pins)
+        for pin in ("X", "Y"):
+            if pin in pins:
+                drivers.setdefault(pins[pin], []).append(name)
+    annotated = sdf_instances(sdf_text)
+    domains = {port: {"registers": 0, "annotated_registers": 0} for port in CLOCK_PORTS}
+    flops = 0
+    for name, _cell, pins in instances:
+        if "CLK" not in pins:
+            continue
+        flops += 1
+        net = pins["CLK"]
+        hops = 0
+        while net not in CLOCK_PORTS:
+            chain = drivers.get(net) or []
+            if len(chain) != 1 or hops > 64:
+                raise ClockCoverageError(
+                    f"clock net {net!r} of flop {name!r} has {len(chain)} clock-tree "
+                    "driver(s); cannot attribute the register to a clock domain"
+                )
+            driver_cell, driver_pins = by_name[chain[0]]
+            if not _CLOCK_TREE_CELL_RE.search(driver_cell):
+                raise ClockCoverageError(
+                    f"clock net {net!r} is driven by {driver_cell} {chain[0]!r}, "
+                    "not a clock-tree buffer"
+                )
+            net = driver_pins["A"]
+            hops += 1
+        domains[net]["registers"] += 1
+        domains[net]["annotated_registers"] += name in annotated
+    unannotated = sorted((name, cell) for name, cell, _pins in instances if name not in annotated)
+    return {
+        "clock_domains": domains,
+        "registers": flops,
+        "instances": len(instances),
+        "annotated_instances": len(instances) - len(unannotated),
+        "unannotated_instances": [{"instance": n, "cell": c} for n, c in unannotated],
+        "sdf_cells": len(annotated),
+        "note": (
+            "Counted from the as-built netlist and the SDF text: every flop's CLK net "
+            "walked back through clock-tree buffers/inverters to its port, and every "
+            "instance checked for a CELL block in the SDF. A register is 'annotated' "
+            "when the SDF names it; `conb_1` constant-bind cells carry no timing arc "
+            "and therefore no CELL."
+        ),
+    }
+
+
+def fv_counts(report: dict) -> dict:
+    tests = [t for t in (report.get("tests") or []) if isinstance(t, dict)]
+    return {
+        "status": report.get("status"),
+        "test_count": report.get("test_count"),
+        "passed_count": report.get("passed_count"),
+        "failed_count": report.get("failed_count"),
+        "skipped_count": report.get("skipped_count"),
+        "failing_tests": [
+            {
+                "name": t.get("name"),
+                "error_type": t.get("error_type"),
+                "error_message": t.get("error_message"),
+            }
+            for t in tests
+            if t.get("status") != "passed"
+        ],
     }

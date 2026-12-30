@@ -400,13 +400,13 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:8e7f62111990f2147963e7c622a75448b6ec282d495fc1c5b0cc0778f19ce04c",
+        "content_hash": "sha256:5888fb428a883d4cc337fdd80e16de0269cbe6680a2af7cc5e24aa81a9d8063b",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
           "t1_item": 1,
           "path": null,
-          "content_hash": "sha256:8e7f62111990f2147963e7c622a75448b6ec282d495fc1c5b0cc0778f19ce04c",
+          "content_hash": "sha256:5888fb428a883d4cc337fdd80e16de0269cbe6680a2af7cc5e24aa81a9d8063b",
           "input_verified": true,
           "members": [
             {
@@ -486,7 +486,7 @@
                 "path": "rtl/usb_rx_framer.v",
                 "scope": "repo"
               },
-              "content_hash": "sha256:82a4a7b53f5e136e460bda517e4be7634a0dc5de65b0222cde8b0e63eabb2c07",
+              "content_hash": "sha256:cc16779b82eeaf42a67f2bd4cb0b306d0908053a21c1d0e81839e9f6efcccdf1",
               "status": "verified"
             },
             {
@@ -526,7 +526,7 @@
                 "path": "signoff/inventory/item-1-digital-sources.json",
                 "scope": "repo"
               },
-              "content_hash": "sha256:e443024927d58ea2682c64c90bc9fadd4c7e517e09ab9dcd7d75b0212ec71545",
+              "content_hash": "sha256:d54fe2befda4d7b5c9d2e86cf91a7acb7d833e14c02fe1a5f8fd98dca15c591b",
               "status": "verified"
             }
           ],
@@ -2216,7 +2216,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:27678db7f6e27e5b1ac070a969a09bdcb3501b5a7763ecd20086f0f2e08fe8dc",
+        "content_hash": "sha256:13ee2db67aec108618823fa9c7ab31d2527de10ac223b1792ebe8f4e9635a076",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -2225,7 +2225,7 @@
             "path": "signoff/inventory/item-9-testbenches.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:27678db7f6e27e5b1ac070a969a09bdcb3501b5a7763ecd20086f0f2e08fe8dc",
+          "content_hash": "sha256:13ee2db67aec108618823fa9c7ab31d2527de10ac223b1792ebe8f4e9635a076",
           "input_verified": true,
           "summary": "T1 item 9: every cocotb suite in verification/ and every analog testbench under sim/*/testbench/ is committed, with its cold-start invocation and the pinned PDK revision. The audited artifact is signoff/inventory/item-9-testbenches.json; check.py additionally re-hashes every file it lists. This asserts the inventory is complete and current; it does not assert that any test passes or any spec row is met.",
           "source": "signoff/inventory/item-9-testbenches.json"
@@ -2247,7 +2247,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:27678db7f6e27e5b1ac070a969a09bdcb3501b5a7763ecd20086f0f2e08fe8dc",
+        "content_hash": "sha256:13ee2db67aec108618823fa9c7ab31d2527de10ac223b1792ebe8f4e9635a076",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -2256,7 +2256,7 @@
             "path": "signoff/inventory/item-9-testbenches.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:27678db7f6e27e5b1ac070a969a09bdcb3501b5a7763ecd20086f0f2e08fe8dc",
+          "content_hash": "sha256:13ee2db67aec108618823fa9c7ab31d2527de10ac223b1792ebe8f4e9635a076",
           "input_verified": true,
           "summary": "T1 item 9: every cocotb suite in verification/ and every analog testbench under sim/*/testbench/ is committed, with its cold-start invocation and the pinned PDK revision. The audited artifact is signoff/inventory/item-9-testbenches.json; check.py additionally re-hashes every file it lists. This asserts the inventory is complete and current; it does not assert that any test passes or any spec row is met.",
           "source": "signoff/inventory/item-9-testbenches.json"

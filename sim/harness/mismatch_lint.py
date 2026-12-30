@@ -73,11 +73,13 @@ def member_json(cdir: Path, rid: str, members: dict[str, bytes], name: str, bad:
     return None if raw is None else load_json_bytes(raw, name, bad, rid)
 
 
-def check_record(exp_dir: Path, rec: Path, read_pins: Callable[[], dict] | None = None) -> list[str]:
+def check_record(exp_dir: Path, rec: Path, read_pins: Callable[[], dict] | None = None,
+                 read_manifest: el.ManifestReader | None = None) -> list[str]:
     """Problems with one Monte Carlo record.
 
     `read_pins` is the invocation's reader of sim/pdk-pins.json (`mx.pin_reader`), the same one
     the corner records are judged through; without one the pin file is read for this record alone.
+    `read_manifest` is likewise the invocation's reader of cited manifests (`el.manifest_reader`).
     """
     rid = rec.stem
     fields, text, problems = check_record_header(rec, exp_dir / "records", REQUIRED_FIELDS)
@@ -92,7 +94,7 @@ def check_record(exp_dir: Path, rec: Path, read_pins: Callable[[], dict] | None 
         # the one both the Stored evidence table and the record's declared corner coverage are
         # checked against (stored_coverage): another record's manifest cited elsewhere in the text
         # must not steer either check.
-        data, errs = el.load_cited_manifest(cite, rid, exp_dir.parent.parent)
+        data, errs = el.load_cited_manifest(cite, rid, exp_dir.parent.parent, read_manifest)
         problems += errs
         if data is not None:  # None: missing or unreadable, reported above
             problems += el.check_stored_table(text, rid, data)
@@ -436,22 +438,25 @@ def derive(cdir: Path, rid: str, m: dict, members: dict[str, bytes]) -> tuple[li
     return failing, bad
 
 
-def lint_experiment(exp_dir: Path, read_pins: Callable[[], dict] | None = None) -> list[str]:
+def lint_experiment(exp_dir: Path, read_pins: Callable[[], dict] | None = None,
+                    read_manifest: el.ManifestReader | None = None) -> list[str]:
     """Problems with one experiment's Monte Carlo records.
 
     `read_pins` is the invocation's reader of sim/pdk-pins.json (`mx.pin_reader`), shared with
     every other experiment of both record families; without one this experiment gets its own.
+    `read_manifest` (`el.manifest_reader`) is shared, and defaulted, the same way.
     A stored campaign summary (`campaigns/*.md`) is not judged here: `evidence_lint.lint_all`
     checks every experiment's, once (`check_campaign_summaries`). What is left under
     `campaigns/` is a legacy evidence directory `campaigns/<id>/`, which a record must cite.
     """
     problems: list[str] = []
     read_pins = read_pins if read_pins is not None else mx.pin_reader()
+    read_manifest = read_manifest if read_manifest is not None else el.manifest_reader()
     rec_dir = exp_dir / "records"
     rids = set()
     for rec in sorted(rec_dir.glob("*.md")) if rec_dir.is_dir() else []:
         rids.add(rec.stem)
-        problems += check_record(exp_dir, rec, read_pins)
+        problems += check_record(exp_dir, rec, read_pins, read_manifest)
     d = exp_dir / "campaigns"
     for p in sorted(d.iterdir()) if d.is_dir() else []:
         if not (p.is_file() and p.suffix == ".md") and p.stem not in rids:
@@ -459,14 +464,17 @@ def lint_experiment(exp_dir: Path, read_pins: Callable[[], dict] | None = None) 
     return problems
 
 
-def lint_all(sim_dir: Path = mx.SIM_DIR, read_pins: Callable[[], dict] | None = None) -> list[str]:
+def lint_all(sim_dir: Path = mx.SIM_DIR, read_pins: Callable[[], dict] | None = None,
+             read_manifest: el.ManifestReader | None = None) -> list[str]:
     """Problems with every Monte Carlo experiment under `sim_dir`.
 
     `read_pins` is the invocation's reader of sim/pdk-pins.json (`mx.pin_reader`), the one
-    `evidence_lint.lint_all` hands both record families; without one this call makes its own.
+    `evidence_lint.lint_all` hands both record families; without one this call makes its own. `read_manifest`
+    (`el.manifest_reader`) is shared, and defaulted, the same way.
     """
     problems: list[str] = []
     read_pins = read_pins if read_pins is not None else mx.pin_reader()
+    read_manifest = read_manifest if read_manifest is not None else el.manifest_reader()
     for exp in sorted(p for p in sim_dir.iterdir() if (p / "testbench" / "mc.json").is_file()):
-        problems += [f"{exp.name}: {p}" for p in lint_experiment(exp, read_pins)]
+        problems += [f"{exp.name}: {p}" for p in lint_experiment(exp, read_pins, read_manifest)]
     return problems

@@ -4,7 +4,7 @@
   "evidence": {
     "1.digital": {
       "file": "signoff/evidence/item-1-digital-sources.json",
-      "content_hash": "sha256:8e7f62111990f2147963e7c622a75448b6ec282d495fc1c5b0cc0778f19ce04c"
+      "content_hash": "sha256:5888fb428a883d4cc337fdd80e16de0269cbe6680a2af7cc5e24aa81a9d8063b"
     },
     "1.analog": {
       "file": "signoff/evidence/item-1-analog-sources.json",
@@ -190,7 +190,7 @@
     },
     "9": {
       "file": "signoff/evidence/item-9-testbenches.json",
-      "content_hash": "sha256:27678db7f6e27e5b1ac070a969a09bdcb3501b5a7763ecd20086f0f2e08fe8dc"
+      "content_hash": "sha256:13ee2db67aec108618823fa9c7ab31d2527de10ac223b1792ebe8f4e9635a076"
     },
     "10": {
       "file": "signoff/evidence/item-10-hygiene.json",
