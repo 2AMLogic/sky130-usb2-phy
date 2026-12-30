@@ -55,6 +55,15 @@ UTMI_PORT_TESTS = (
     "test_txvalid_rising_as_a_packet_ends_loses_no_byte",
 )
 
+# cocotb test selectors. A request with a null testcase leaves cocotb free to
+# honor one inherited from the caller, so a record writer must drop them.
+COCOTB_SELECTORS = frozenset({"COCOTB_TEST_FILTER", "COCOTB_TESTCASE", "TESTCASE"})
+
+
+def without_test_selectors(env: dict) -> dict:
+    """A copy of `env` under which cocotb runs the whole module."""
+    return {name: value for name, value in env.items() if name not in COCOTB_SELECTORS}
+
 
 def port_suite_passed(report: dict, expected_tests: Sequence[str] = UTMI_PORT_TESTS) -> bool:
     """Require one passing result per expected name, irrespective of execution order."""

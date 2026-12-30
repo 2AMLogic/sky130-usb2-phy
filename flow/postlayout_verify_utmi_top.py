@@ -80,7 +80,7 @@ from record_projections import (  # noqa: E402
     fv_netlist_source,
     sdf_dropped_counts,
 )
-from utmi_port_suite import UTMI_PORT_TESTS, port_suite_passed  # noqa: E402
+from utmi_port_suite import UTMI_PORT_TESTS, port_suite_passed, without_test_selectors  # noqa: E402
 from check_records import RECORD_KIND_PHYSICAL, RECORD_KIND_POSTLAYOUT, sha256_bytes  # noqa: E402
 
 REPO_ROOT = run_flow.REPO_ROOT
@@ -378,11 +378,11 @@ def fv_run(request: dict, env: dict, runner: Runner, klt_cmd: list[str] | None) 
     `verification/.klt/`. klt exits 3 on a failing regression; `run_klt`
     accepts that as a verdict envelope.
     """
-    # A null testcase leaves cocotb free to honor a filter from the caller.
-    selectors = {"COCOTB_TEST_FILTER", "COCOTB_TESTCASE", "TESTCASE"}
-    fv_env = {name: value for name, value in env.items() if name not in selectors}
     return runner(
-        ["functional-verification", json.dumps(request)], VERIFICATION_DIR, fv_env, klt_cmd
+        ["functional-verification", json.dumps(request)],
+        VERIFICATION_DIR,
+        without_test_selectors(env),
+        klt_cmd,
     )
 
 
