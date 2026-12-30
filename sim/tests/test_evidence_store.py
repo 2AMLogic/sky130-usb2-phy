@@ -571,6 +571,37 @@ def test_tracked_paths_are_split_once_across_manifests(tmp_path, monkeypatch):
                         f"has its bytes committed at sim/bench-b/corners/rid-b/other.log"]
 
 
+def test_run_id_lookup_keeps_the_scope_rules_and_git_order(tmp_path):
+    """The candidates looked up by run ID (#1174): a path matching two run components is visited
+    once, a stem alone puts a path in scope, and a manifest with an unscoped entry still reaches
+    paths no run ID names. Findings come in Git's order, not in entry or run-ID order."""
+    loose = entry("bench-d/rid-d/loose.log", b"unscoped bytes")
+    loose["name"] = "loose.log"
+    r = make_repo(tmp_path, [entry("bench-a/rid-z/x.log", b"stored x"),
+                             entry("bench-a/rid-a/y.log", b"stored y")],
+                  {"sim/rid-a/rid-z/x.log": b"different",
+                   "sim/rid-a/rid-z/y.dup": b"stored y",
+                   "sim/records/rid-a.md": b"stored y",
+                   "docs/copy.bin": b"unscoped bytes",
+                   "sim/bench-c/corners/rid-c/c.log": b"different"},
+                  manifests={"c-run.manifest.json": [loose, entry("bench-c/rid-c/c.log", b"stored c")]})
+
+    def sha(data):
+        return hashlib.sha256(data).hexdigest()[:12]
+
+    assert am.check_repo(r) == [
+        f"b-run.manifest.json: stored object bench-a/rid-a/y.log (sha256 {sha(b'stored y')}...) "
+        "has its bytes committed at sim/records/rid-a.md",
+        "b-run.manifest.json: stored object bench-a/rid-z/x.log is also committed at sim/rid-a/rid-z/x.log",
+        f"b-run.manifest.json: stored object bench-a/rid-a/y.log (sha256 {sha(b'stored y')}...) "
+        "has its bytes committed at sim/rid-a/rid-z/y.dup",
+        f"c-run.manifest.json: stored object loose.log (sha256 {sha(b'unscoped bytes')}...) "
+        "has its bytes committed at docs/copy.bin",
+        "c-run.manifest.json: stored object bench-c/rid-c/c.log is also committed at "
+        "sim/bench-c/corners/rid-c/c.log",
+    ]
+
+
 # ---- one read per cited manifest (#630) ---------------------------------------------------------
 
 def cited_manifest(tmp_path, raw=None, entries=None, name="b-run.manifest.json"):
