@@ -457,6 +457,9 @@ def latest_record_with_meta(records_dir: Path, corner: str, kind: str) -> tuple[
     if not records_dir.is_dir():
         return None
     for path in sorted(records_dir.glob(f"*-{corner}.md"), key=lambda p: p.stem, reverse=True):
+        # `glob` reads `corner` as a pattern; the corner asked for is literal.
+        if not path.stem.endswith(f"-{corner}"):
+            continue
         try:
             meta = read_record_meta(path)
         except (ValueError, json.JSONDecodeError):

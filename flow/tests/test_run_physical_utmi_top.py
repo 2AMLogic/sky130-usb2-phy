@@ -951,6 +951,16 @@ def test_record_lookup_reads_newest_first_and_stops_at_the_match(tmp_path, monke
     assert run_flow.latest_record_with_meta(tmp_path / "absent", corner, "physical") is None
 
 
+def test_record_lookup_takes_the_corner_literally(monkeypatch):
+    records = rp.RECORDS_DIR
+    assert run_flow.latest_record_of_kind(records, "tt_025C_1v80", "physical") is not None
+    reads = _trace_record_reads(monkeypatch)
+
+    assert run_flow.latest_record_with_meta(records, "tt_*", "physical") is None
+    assert run_flow.latest_record_of_kind(records, "tt_*", "physical") is None
+    assert reads == []
+
+
 def test_a_stale_standing_def_digest_reads_the_standing_record_once(tmp_path, monkeypatch):
     records = tmp_path / "records"
     records.mkdir()
