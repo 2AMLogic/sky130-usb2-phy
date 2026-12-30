@@ -89,23 +89,18 @@ plus trailing-sum check that was circular -- the sum after the last high
 sample is zero by construction, so it accepted any trace shape at all.
 """
 
-import json
-from pathlib import Path
-
 import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge, Timer
 from cocotb.utils import get_sim_time
 
 from monitors import Monitor, RxMonitor, drive_and_receive
-from usbfs import packets, scenarios, stuffing
+from usbfs import golden, packets, scenarios, stuffing
 from usbfs.bits import bits_to_bytes, bytes_to_bits
 from usbfs.linestate import LineState, to_dpdm
 from usbfs.packets import EOP_STATES
 from usbfs.timing import FS_BIT_PERIOD_NS, MAX_FREQ_OFFSET_PPM, TimingConfig
 from usbfs.transceiver import IdealTransceiver, ReceiverSkew, SplitReceiverTransceiver
-
-GOLDEN = json.loads((Path(__file__).parent / "golden" / "vectors.json").read_text())
 
 CLK144_PERIOD_NS_NOMINAL = 1000.0 / 144.0  # 6.9444... ns (144 MHz)
 CLK_UTMI_PERIOD_NS_NOMINAL = 1000.0 / 30.0  # 33.333... ns (30 MHz)
@@ -714,15 +709,6 @@ async def test_packet_corrupted_in_one_bit_is_not_searched_for_sync(dut):
 LONG_IDLE_BIT_TIMES = 1000
 
 
-def _golden_first_byte_ff_wire():
-    """(byte stream, SYNC..EOP line states) of the golden
-    `wire_first_byte_ff_after_sync` vector: a first byte of 0xFF, then 0x00."""
-    vec = GOLDEN["wire_first_byte_ff_after_sync"]
-    sync = [LineState(s) for s in GOLDEN["nrzi_sync"]["expected_levels"]]
-    body = [LineState(s) for s in vec["line_states_after_sync"]]
-    return bytes(vec["byte_stream"]), sync + body + list(EOP_STATES)
-
-
 @cocotb.test()
 async def test_first_byte_ones_is_destuffed_from_the_sync_one(dut):
     """Drives the golden `wire_first_byte_ff_after_sync` cells (five K
@@ -732,7 +718,7 @@ async def test_first_byte_ones_is_destuffed_from_the_sync_one(dut):
     SYNC's 1 is counted and never delivered as payload -- with no
     RxError."""
     await start_test(dut)
-    payload, golden_states = _golden_first_byte_ff_wire()
+    payload, golden_states = golden.first_byte_ff_wire()
     assert golden_states == packets.build_byte_stream(payload)
 
     mon = await drive_and_receive(dut, golden_states)

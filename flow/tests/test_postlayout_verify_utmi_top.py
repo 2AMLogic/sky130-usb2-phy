@@ -15,6 +15,12 @@ FLOW_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(FLOW_DIR))
 import run_flow  # noqa: E402
 import postlayout_verify_utmi_top as pv  # noqa: E402
+from record_projections import (  # noqa: E402
+    ClockCoverageError,
+    clock_domain_coverage,
+    parse_netlist_instances,
+    sdf_instances,
+)
 
 REAL_ENVELOPES = FLOW_DIR / "utmi-top" / "artifacts"
 COMMITTED = sorted(REAL_ENVELOPES.glob("*/functional-verification-full-suite-report.json"))
@@ -169,9 +175,9 @@ NETLIST = (FLOW_DIR.parent / "layout" / "usb_utmi_top.asbuilt.v").read_text()
 
 def test_clock_domain_coverage_counts_both_domains_from_the_committed_netlist():
     sdf = "\n".join(
-        f'(CELL (CELLTYPE "x") (INSTANCE {name})))' for name, _c, _p in pv.parse_netlist_instances(NETLIST)
+        f'(CELL (CELLTYPE "x") (INSTANCE {name})))' for name, _c, _p in parse_netlist_instances(NETLIST)
     )
-    coverage = pv.clock_domain_coverage(NETLIST, sdf)
+    coverage = clock_domain_coverage(NETLIST, sdf)
     stated = STANDING["functional_verification"]["clock_domain_coverage"]
     assert coverage["registers"] == stated["registers"]
     assert coverage["clock_domains"] == stated["clock_domains"]
@@ -181,12 +187,12 @@ def test_clock_domain_coverage_counts_both_domains_from_the_committed_netlist():
 
 
 def test_clock_domain_coverage_lists_what_the_sdf_does_not_name():
-    instances = pv.parse_netlist_instances(NETLIST)
+    instances = parse_netlist_instances(NETLIST)
     flops = [name for name, _c, pins in instances if "CLK" in pins]
     conb = [name for name, cell, _p in instances if cell.endswith("conb_1")]
     named = [name for name, _c, _p in instances if name not in set(flops[:1] + conb)]
     sdf = "\n".join(f'(INSTANCE \\{n}))' for n in named)
-    coverage = pv.clock_domain_coverage(NETLIST, sdf)
+    coverage = clock_domain_coverage(NETLIST, sdf)
     assert coverage["unannotated_instances"] == [
         {"instance": n, "cell": "sky130_fd_sc_hd__conb_1"} for n in sorted(conb)
     ] or {u["instance"] for u in coverage["unannotated_instances"]} == set(conb) | {flops[0]}
@@ -202,13 +208,13 @@ def test_clock_domain_coverage_refuses_to_guess_an_undriven_clock():
     # port; any one register on a net nothing drives is the case to refuse.
     broken, edits = re.subn(r"\.CLK\([^)]+\)", ".CLK(nowhere_net)", NETLIST, count=1)
     assert edits == 1
-    with pytest.raises(pv.StageError, match="clock net"):
-        pv.clock_domain_coverage(broken, "")
+    with pytest.raises(ClockCoverageError, match="clock net"):
+        clock_domain_coverage(broken, "")
 
 
 def test_sdf_instance_names_are_read_in_netlist_spelling():
     text = r'(INSTANCE u_rx_path\/u_rx_cdc\/_163_) (INSTANCE _13_) (INSTANCE top)'
-    assert pv.sdf_instances(text) == {"u_rx_path/u_rx_cdc/_163_", "_13_", "top"}
+    assert sdf_instances(text) == {"u_rx_path/u_rx_cdc/_163_", "_13_", "top"}
 
 
 def test_extract_warnings_are_classified_by_mechanism():
@@ -381,6 +387,26 @@ def test_run_stages_refuses_a_missing_sdf(tmp_path, pdk_env):
     assert "no such file" in summary["stage_error"]
 
 
+def test_run_stages_reports_an_unattributable_clock(mint_tree, pdk_env):
+    netlist = mint_tree / "layout" / "usb_utmi_top.asbuilt.v"
+    netlist.write_text("sky130_fd_sc_hd__dfxtp_1 ff (.CLK(undriven));\n")
+    cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
+    runner = fake_runner(committed_full_suite(), cited, mint_tree / "s.sdf", [])
+    work = mint_tree / "work"
+
+    pv.run_stages(pdk_env, work, pv.layout_hashes(), runner=runner)
+
+    summary = json.loads((work / "summary.json").read_text())
+    error = (
+        "clock net 'undriven' of flop 'ff' has 0 clock-tree driver(s); "
+        "cannot attribute the register to a clock domain"
+    )
+    assert summary["failed_stage"] == "functional_verification"
+    assert summary["stage_error"] == error
+    assert summary["gate_findings"] == [f"stage failure at functional_verification: {error}"]
+    assert summary["clock_domain_coverage"] is None
+
+
 def test_layout_binding_names_the_latest_layout_of_record_physical_record():
     """Decision record 0017: the layout is the ss_n40C_1v60 build; the delays stay tt_025C_1v80."""
     assert pv.LAYOUT_OF_RECORD_CORNER == "ss_n40C_1v60" and pv.CORNER == "tt_025C_1v80"
@@ -422,7 +448,7 @@ def test_inputs_cover_the_suite_the_run_consumes():
 def _synthetic_sdf() -> str:
     return "(DELAYFILE\n" + "".join(
         f' (CELL (CELLTYPE "{cell}") (INSTANCE {name}))\n)'
-        for name, cell, _pins in pv.parse_netlist_instances(NETLIST)
+        for name, cell, _pins in parse_netlist_instances(NETLIST)
     ) + "\n"
 
 

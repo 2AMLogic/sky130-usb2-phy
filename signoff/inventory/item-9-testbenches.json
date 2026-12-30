@@ -110,8 +110,13 @@
       "members": [
         {
           "path": "verification/test_usb_rx.py",
-          "sha256": "sha256:895e39e1005d28afff98031b72bdb1fe12c04f28201fde3fa093cfd67e707d4a",
+          "sha256": "sha256:d0eb9e4c864876fdcf03f1cfb37d0f0ec26a4b5efb8e48cc244bf85a96398b7e",
           "role": "testbench"
+        },
+        {
+          "path": "verification/usbfs/golden.py",
+          "sha256": "sha256:85d3134bc10043c80483c668af02f6cff3e4730a21f0a83c9cd45b3828950f70",
+          "role": "testbench golden-fixture helper"
         },
         {
           "path": "verification/request-usb-rx.json",
@@ -129,8 +134,13 @@
       "members": [
         {
           "path": "verification/test_usb_rx.py",
-          "sha256": "sha256:895e39e1005d28afff98031b72bdb1fe12c04f28201fde3fa093cfd67e707d4a",
+          "sha256": "sha256:d0eb9e4c864876fdcf03f1cfb37d0f0ec26a4b5efb8e48cc244bf85a96398b7e",
           "role": "testbench"
+        },
+        {
+          "path": "verification/usbfs/golden.py",
+          "sha256": "sha256:85d3134bc10043c80483c668af02f6cff3e4730a21f0a83c9cd45b3828950f70",
+          "role": "testbench golden-fixture helper"
         },
         {
           "path": "verification/request-usb-rx-4x.json",
@@ -262,8 +272,13 @@
       "members": [
         {
           "path": "verification/test_usb_tx.py",
-          "sha256": "sha256:9b788b7cf69aa8503362255c9f52f3077ba4b038045ba52c58be0b6d8476dc8e",
+          "sha256": "sha256:ec65d368b4429875470e57981d8e9ba4c07cbb9071a1e97a4a2a28925baa3af9",
           "role": "testbench"
+        },
+        {
+          "path": "verification/usbfs/golden.py",
+          "sha256": "sha256:85d3134bc10043c80483c668af02f6cff3e4730a21f0a83c9cd45b3828950f70",
+          "role": "testbench golden-fixture helper"
         },
         {
           "path": "verification/request-usb-tx.json",

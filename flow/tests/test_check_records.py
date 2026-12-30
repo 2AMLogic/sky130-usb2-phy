@@ -28,6 +28,7 @@ import os
 import shutil
 import subprocess
 import sys
+import textwrap
 from collections import Counter
 from datetime import date, timedelta
 from pathlib import Path
@@ -40,6 +41,7 @@ sys.path.insert(0, str(FLOW_DIR))
 
 import check_records  # noqa: E402
 import run_flow  # noqa: E402
+from record_projections import clock_domain_coverage  # noqa: E402
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -235,6 +237,25 @@ def test_committed_records_exist():
 def test_committed_records_pass_the_lint():
     code, findings = run_lint(FLOW_DIR)
     assert code == 0, f"the committed evidence does not lint clean: {findings.items}"
+
+
+def test_utmi_record_lint_runs_without_importing_flow_drivers():
+    probe = textwrap.dedent("""\
+        import runpy
+        import sys
+
+        try:
+            runpy.run_path("flow/check_records.py", run_name="__main__")
+        finally:
+            watched = {"postlayout_verify_utmi_top", "run_flow", "pdk_pin", "check_records"}
+            print(sorted(watched.intersection(sys.modules)))
+    """)
+    result = subprocess.run(
+        [sys.executable, "-c", probe, "--experiment", "utmi-top", "--no-git"],
+        cwd=REPO_ROOT, capture_output=True, text=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.splitlines()[-1] == "[]"
 
 
 def test_sandbox_baseline_is_clean(sandbox: Path):
@@ -5945,8 +5966,6 @@ def test_postlayout_missing_sdf_keeps_both_diagnostics(monkeypatch: pytest.Monke
 def test_postlayout_stale_sdf_fails_a_standing_record_on_hash_and_coverage(monkeypatch: pytest.MonkeyPatch):
     """A standing record's replaced SDF is a stale artifact, and the coverage
     re-derives from those same replaced bytes (not from what the record says)."""
-    from postlayout_verify_utmi_top import clock_domain_coverage
-
     path, meta = current_postlayout_record()
     entry = check_records.artifact_entry(meta, "usb_utmi_top.sdf")
     target = check_records.REPO_ROOT / entry["path"]
@@ -6057,8 +6076,6 @@ def test_postlayout_netlist_is_read_once_for_freshness_and_coverage(
     lint flags the disagreement only if the coverage is re-derived from the
     bytes the provenance digest was taken from.
     """
-    from postlayout_verify_utmi_top import clock_domain_coverage
-
     current, meta = current_postlayout_record()
     path = postlayout_sandbox / "utmi-top" / "records" / current.name
     target = check_records.REPO_ROOT / ASBUILT_NETLIST
@@ -6114,8 +6131,6 @@ def test_postlayout_stale_netlist_fails_a_standing_record_on_freshness_and_cover
 ):
     """A standing record's replaced netlist is a stale input, and the coverage
     re-derives from those same replaced bytes (not from what the record says)."""
-    from postlayout_verify_utmi_top import clock_domain_coverage
-
     current, meta = current_postlayout_record()
     entry = next(e for e in meta["provenance"]["inputs"] if e["path"] == ASBUILT_NETLIST)
     target = check_records.REPO_ROOT / ASBUILT_NETLIST
