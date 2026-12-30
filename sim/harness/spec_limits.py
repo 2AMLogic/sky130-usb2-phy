@@ -363,11 +363,12 @@ def cross_check(report: dict | rs.CornerIndex, results: list[dict], tb: dict, ma
         cid = r["corner_id"]
         for name in mapping:
             klt = envelope.get(cid, {}).get(name)
-            val, rule = r["measurements"].get(name), checks.get(name)
+            val = r["measurements"].get(name)
             har = None
-            if _finite(val) and isinstance(rule, dict):
-                har = not rs.rule_problems(name, rule, r["measurements"],
-                                           rs.mx_supply(cid) if rule.get("per_supply") else 1.0)
+            if _finite(val):
+                # Mapped rules are absolute (validated by `measurement_limits`),
+                # so the supply argument is unused.
+                har = not rs.rule_problems(name, checks[name], r["measurements"], 1.0)
             if klt in ("pass", "fail"):
                 summary[name]["envelope"][klt] += 1
             if har is not None:
