@@ -27,16 +27,16 @@ class StoreUnavailable(RuntimeError):
     """The artifact store cannot be used; nothing was committed."""
 
 
-def manifest_dir() -> Path:
-    return mx.SIM_DIR.parent / MANIFEST_SUBDIR
+def _manifest_filename(bench: str, rid: str) -> str:
+    return f"{bench}-{rid}.manifest.json"
 
 
 def manifest_path(bench: str, rid: str) -> Path:
-    return manifest_dir() / f"{bench}-{rid}.manifest.json"
+    return mx.SIM_DIR.parent / MANIFEST_SUBDIR / _manifest_filename(bench, rid)
 
 
 def manifest_rel(bench: str, rid: str) -> str:
-    return f"{MANIFEST_SUBDIR.as_posix()}/{bench}-{rid}.manifest.json"
+    return f"{MANIFEST_SUBDIR.as_posix()}/{_manifest_filename(bench, rid)}"
 
 
 def preflight() -> None:
