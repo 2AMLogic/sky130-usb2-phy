@@ -1426,8 +1426,8 @@ def check_freshness(
     meta: dict,
     path: Path,
     findings: Findings,
-    superseded: set[str] | None = None,
     *,
+    is_superseded: bool = False,
     reads: FileReads,
 ) -> None:
     """Rule 4: every provenance input of a standing record still hashes to its pin.
@@ -1439,7 +1439,7 @@ def check_freshness(
     superseded record is not hashed at all; neither is a record of an
     experiment in `FROZEN_EXPERIMENTS`, which `lint_experiment` never sends here.
     """
-    if record_is_superseded(meta, superseded):
+    if is_superseded:
         return
     inputs = meta.get("provenance", {}).get("inputs")
     if not isinstance(inputs, list):
@@ -1577,7 +1577,7 @@ VALID_POWER_CONNECTIVITY_STATUSES = {"match", "mismatch", "unchecked", "unreport
 
 
 def check_power_connectivity(
-    meta: dict, path: Path, findings: Findings, superseded: set[str] | None = None
+    meta: dict, path: Path, findings: Findings, *, is_superseded: bool = False
 ) -> None:
     """`klt lvs`'s signal verdict says nothing about power -- issue #59.
 
@@ -1606,7 +1606,7 @@ def check_power_connectivity(
     earlier schema and stays exempt. A standing record with no `power` key is
     a finding, not a pass-by-omission.
     """
-    if record_is_superseded(meta, superseded):
+    if is_superseded:
         return
     if meta.get("record_kind") in (
         RECORD_KIND_SYNTH_ONLY,
@@ -1709,8 +1709,8 @@ def check_synthesis_only(
     meta: dict,
     path: Path,
     findings: Findings,
-    superseded: set[str] | None = None,
     *,
+    is_superseded: bool = False,
     reads: FileReads,
 ) -> None:
     """Hold a `synthesis-only` record to what it claims and to nothing more.
@@ -1725,7 +1725,6 @@ def check_synthesis_only(
     if meta.get("record_kind") != RECORD_KIND_SYNTH_ONLY:
         return
     name = path.name
-    is_superseded = record_is_superseded(meta, superseded)
     stages = meta.get("stages")
     if not isinstance(stages, dict):
         return  # reported by check_required_fields
@@ -3798,6 +3797,7 @@ def lint_experiment(
         findings.warn("chain", message)
 
     for path, meta in parsed:
+        is_superseded = record_is_superseded(meta, superseded)
         if meta.get("experiment") != experiment:
             findings.add(
                 "required-field",
@@ -3808,13 +3808,12 @@ def lint_experiment(
         check_provenance_paths(meta, path, findings)
         check_corner_matrix(meta, path, committed, findings)
         if experiment not in FROZEN_EXPERIMENTS:
-            check_freshness(meta, path, findings, superseded, reads=reads)
+            check_freshness(meta, path, findings, is_superseded=is_superseded, reads=reads)
         check_timing_gate(meta, path, findings)
-        check_power_connectivity(meta, path, findings, superseded)
+        check_power_connectivity(meta, path, findings, is_superseded=is_superseded)
         check_drc_deck(meta, path, coverage, findings)
-        check_synthesis_only(meta, path, findings, superseded, reads=reads)
+        check_synthesis_only(meta, path, findings, is_superseded=is_superseded, reads=reads)
         check_analog_layout(meta, path, findings, reads=reads)
-        is_superseded = record_is_superseded(meta, superseded)
         check_physical(meta, path, findings, is_superseded=is_superseded, reads=reads)
         check_postlayout(
             meta,
