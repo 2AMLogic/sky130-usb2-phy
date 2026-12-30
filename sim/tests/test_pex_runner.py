@@ -1184,24 +1184,19 @@ def test_single_driver_bench_selection_runs_only_that_bench(monkeypatch, variant
     assert calls == [variant]
 
 
-# One source per grading callback
-GRADERS = {"diff-receiver-pex": SIM / "diff-receiver-pex/run.py",
-           "se-receiver-dp-pex": SIM / "harness/se_receiver_pex.py",
-           "dplus-pullup-pex": SIM / "dplus-pullup-pex/run.py"}
-
-
 @pytest.mark.parametrize("bench", list(CHECKS))
-def test_grading_callbacks_take_their_corner_inputs_from_the_shared_traversal(monkeypatch, bench):
-    """Issue #664: each evaluator uses the shared per-corner inputs.
-    Each now takes them from `pex_equivalence.extracted_corners` and nothing
-    else: what that one traversal yields is what gets graded -- which corners,
-    in its order, with its supply and its raw measurements."""
+def test_grading_callbacks_return_the_shared_report_from_one_corner_traversal(monkeypatch, bench):
+    """Each grader returns the shared helper's report over the probed corner inputs."""
     cfg = cfg_of(bench)
     env = envelope_from_reference(cfg)
     tb = json.loads(cfg.tb().read_text())
     binding = FACTS[bench]["binding"][0]
     real = pex_equivalence.extracted_corners
+    grader_globals = cfg.grade_extracted.__globals__
+    grade_corners = grader_globals.get("grade_corners")
+    assert grade_corners is pex_runner.grade_corners
     calls = []
+    reports = []
 
     def probe(envelope, request):
         calls.append((envelope, request))
@@ -1211,39 +1206,22 @@ def test_grading_callbacks_take_their_corner_inputs_from_the_shared_traversal(mo
             else:
                 yield cid, 2 * supply, raw
 
+    def record_report(*args, **kwargs):
+        report = grade_corners(*args, **kwargs)
+        reports.append(report)
+        return report
+
     monkeypatch.setattr(pex_equivalence, "extracted_corners", probe)
+    monkeypatch.setitem(grader_globals, "grade_corners", record_report)
     grading = cfg.grade_extracted(cfg, env, tb)
+    assert len(reports) == 1
+    assert grading is reports[0]
     assert calls == [(env, tb)]
     assert list(grading["corners"]) == [TT, binding]
     assert [c["supply_v"] for c in grading["corners"].values()] == [3.3, 6.0]
     tt_checks = grading["corners"][TT]["checks"]
     assert len(tt_checks) == CHECKS[bench] // 2 and all(r["verdict"] == "FAIL" for r in tt_checks)
     assert not grading["all_pass"]
-
-
-@pytest.mark.parametrize("grader", list(GRADERS))
-def test_no_grader_keeps_a_private_copy_of_the_envelope_translation(grader):
-    """The envelope-to-grading contract -- the delta row's field names, and the
-    missing-value convention -- is spelled by the one shared traversal alone, and
-    that traversal is consumed by the one shared report helper alone (issue #664
-    took the translation into `extracted_corners`; #1067 took the report assembly
-    after it into `pex_runner.grade_corners`), so a change to either is one edit,
-    not one per grader: a grader hands its per-corner checks to the helper and
-    spells neither the traversal nor the delta row's fields itself."""
-    source = GRADERS[grader].read_text()
-    assert "grade_corners(" in source
-    for token in ("extracted_corners(", "extracted_value", "spec_row", 'unit["supply_v"]'):
-        assert token not in source, token
-
-
-def test_the_shared_report_helper_is_the_one_consumer_of_the_shared_traversal():
-    """`pex_runner.grade_corners` walks `pex_equivalence.extracted_corners` and
-    nothing else: the runner spells no delta row field either, so the traversal's
-    contract reaches grading.json through one call site."""
-    source = Path(pex_runner.__file__).read_text()
-    assert "pex_equivalence.extracted_corners(" in source
-    for token in ("extracted_value", "spec_row", 'unit["supply_v"]'):
-        assert token not in source, token
 
 
 @pytest.mark.parametrize("bench", list(CHECKS))
