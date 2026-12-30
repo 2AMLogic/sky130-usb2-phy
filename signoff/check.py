@@ -311,15 +311,16 @@ def probe_grader() -> tuple[str | None, tuple[str, str] | None]:
     return None, (version, git_tag)
 
 
-def check_toolchain_pin() -> bool:
-    """The grading klt must be the pinned released registry wheel."""
+def check_toolchain_pin() -> str | None:
+    """The grading klt must be the pinned released registry wheel. Returns
+    the verified package version, or None when the build is rejected."""
     problem, verified = probe_grader()
     if problem is not None:
         fail(problem)
-        return False
+        return None
     version, git_tag = verified
     print(f"ok   grader is the pinned released wheel (klt {version}, {git_tag})")
-    return True
+    return version
 
 
 def load_manifest() -> dict | None:
@@ -2572,7 +2573,7 @@ def refresh_item6(manifest: dict) -> None:
     )
 
 
-def print_pins_refresh_recipe() -> None:
+def print_pins_refresh_recipe(grader_version: str) -> None:
     """Print how to provision the pinned grader and re-pin.
 
     A red re-hash check already names the stale member; this closes the
@@ -2581,11 +2582,10 @@ def print_pins_refresh_recipe() -> None:
     home, signoff/README.md's "How to re-run the grading", and this hint
     defers to that recipe instead of keeping a second copy that drifts.
     """
-    ver = pinned_grader_version()
     sys.stderr.write(
         "     To refresh the pins, run --regen under the pinned grader:\n"
         "       uv venv /tmp/signoff-grader\n"
-        f'       uv pip install --python /tmp/signoff-grader/bin/python "klayout-tools[functional-verification]=={ver}"\n'
+        f'       uv pip install --python /tmp/signoff-grader/bin/python "klayout-tools[functional-verification]=={grader_version}"\n'
         "       # (uv venv ships no pip; python -m pip fails in it)\n"
         '     Then follow signoff/README.md "How to re-run the grading" for the\n'
         "     PATH rules (a klt-only wrapper dir -- never the venv's bin/) and\n"
@@ -2593,7 +2593,7 @@ def print_pins_refresh_recipe() -> None:
     )
 
 
-def run_rehash_checks(manifest: dict) -> bool:
+def run_rehash_checks(manifest: dict, *, grader_version: str | None = None) -> bool:
     """The stdlib re-hash checks -- the grader-free half of the gate.
 
     Shared by the default path and --pins-only so the two can never drift
@@ -2615,14 +2615,16 @@ def run_rehash_checks(manifest: dict) -> bool:
     refresh reads each inventory once itself and hands nothing here: the
     finished files are judged on this loop's own read, so a file replaced
     after the refresh is still reported (issue #676). All repair hints in
-    this pass use the same pinned grader version. The next invocation reads
-    the records and files afresh.
+    this pass use the same pinned grader version: main() hands in the one its
+    invocation already holds, and a standalone call reads the pin itself. The
+    next invocation reads the records and files afresh.
     """
     records = _latest_digital_records(REPO_ROOT)
     wrote = _physical_artifacts(records)
     inventories = _read_anchored_inventories(REPO_ROOT)
     statement = _read_item6_statement(REPO_ROOT)
-    grader_version = pinned_grader_version()
+    if grader_version is None:
+        grader_version = pinned_grader_version()
     digests: dict[Path, str] = {}
     ok = check_evidence_envelopes(manifest, inventories=inventories, statement=statement)
     ok = check_inventory_members(inventories=inventories, digests=digests) and ok
@@ -2668,7 +2670,10 @@ def main(argv: list[str] | None = None) -> int:
             "with it. Run them separately."
         )
 
-    if not args.pins_only:
+    # One grader version names every repair hint of this invocation.
+    if args.pins_only:
+        grader_version = pinned_grader_version()
+    else:
         if shutil.which("klt") is None:
             fail(
                 "klt is not on PATH. Install the pinned grader:\n"
@@ -2678,7 +2683,8 @@ def main(argv: list[str] | None = None) -> int:
                 "`python3 signoff/check.py --pins-only`"
             )
             return 1
-        if not check_toolchain_pin():
+        grader_version = check_toolchain_pin()
+        if grader_version is None:
             fail(
                 "stopped before regenerating or grading: the pinned released "
                 "wheel is a prerequisite for both, so no pin was refreshed, "
@@ -2701,15 +2707,14 @@ def main(argv: list[str] | None = None) -> int:
     if manifest is None:
         return 1
 
+    ok = run_rehash_checks(manifest, grader_version=grader_version)
+
     if args.pins_only:
-        ok = run_rehash_checks(manifest)
         if ok:
             print("ok   pins-only: no pinned member has moved (grader-free)")
         else:
-            print_pins_refresh_recipe()
+            print_pins_refresh_recipe(grader_version)
         return 0 if ok else 1
-
-    ok = run_rehash_checks(manifest)
 
     stdout, report, ran = run_grader()
     if not ran:

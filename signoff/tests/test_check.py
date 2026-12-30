@@ -2841,6 +2841,40 @@ def test_repair_hints_read_the_grader_version_once(tree, monkeypatch, caller, ex
     assert sorted(modes) == expected_modes
 
 
+@pytest.mark.parametrize(
+    ("argv", "pin_readable"),
+    [([], True), (["--regen"], True), (["--pins-only"], True), (["--pins-only"], False)],
+    ids=["default", "regen", "pins-only", "pins-only-unreadable-pin"],
+)
+def test_one_cli_run_reads_the_grader_version_once(
+    tree, monkeypatch, tmp_path_factory, capsys, argv, pin_readable
+):
+    """Through main(), with a stale pin so repair hints are printed: the pin
+    is parsed once, every hint names what that read returned (the fallback
+    when it is unreadable), and item 10 still hashes the file itself."""
+    check, _ = tree
+    if "--pins-only" not in argv:
+        _pinned_klt_on_path(check, monkeypatch, tmp_path_factory)
+    expected = check.pinned_grader_version()
+    manifest = manifest_for(check)
+    manifest["evidence"][check.ITEM7_DIGITAL_KEY]["file"] = "stale-report.json"
+    check.MANIFEST.write_text(json.dumps(manifest))
+    if not pin_readable:
+        check.TOOLCHAIN.write_text("{")
+        expected = "<klt.package_version in signoff/toolchain.json>"
+    modes = []
+    _track_opens(monkeypatch, {check.TOOLCHAIN}, modes=modes)
+
+    assert check.main(argv) == 1
+
+    # --regen also hashes the pin file when it re-pins the item-10 inventory.
+    assert sorted(modes) == ["r", "rb"] + ["rb"] * ("--regen" in argv)
+    err = capsys.readouterr().err
+    assert f"With klt {expected} on PATH after re-running" in err
+    if "--pins-only" in argv:
+        assert f"klayout-tools[functional-verification]=={expected}" in err
+
+
 def test_rehash_repair_hint_uses_the_current_grader_pin(tree, capsys):
     check, _ = tree
     manifest = manifest_for(check)
@@ -3158,7 +3192,7 @@ def test_the_klt_marker_skips_exactly_the_builds_the_gate_rejects(
 
     reason = _pinned_klt_skip_reason(check)
 
-    gate_ok = check.check_toolchain_pin()
+    gate_ok = check.check_toolchain_pin() is not None
     err = capsys.readouterr().err
     assert gate_ok is (build == "pinned-wheel")
     assert (reason is None) is gate_ok
