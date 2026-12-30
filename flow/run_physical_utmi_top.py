@@ -27,8 +27,8 @@ are handed the same ones, with the staged netlist, the routed DEF and GDS and
 the LVS netlists chained in as they appear, so a template edited while a stage
 runs cannot reach a later stage unchecked (issue #914).
 A record-producing run keeps the gating STA request and the DRC invocation at
-launch. Their documents supply the recorded constraints and runner, and their
-serialized bytes go to both the work directory and the archive.
+launch, serialized once. Those bytes go to both the work directory and the
+archive, and the recorded constraints and runner are decoded from them.
 
 Reports. Each stage's envelope is serialized once, when the stage returns: the
 work directory's scratch `*-report.json` is those bytes, and a record-producing
@@ -358,17 +358,14 @@ def plan(requests: dict[str, dict]) -> list[dict]:
 Runner = Callable[[list, Path, dict], dict]
 
 
-class StageInput(NamedTuple):
-    """The resolved input at launch and the bytes written to the work directory."""
-    document: dict
-    contents: bytes
-
-
 class StageReport(NamedTuple):
-    """The stage's envelope and report bytes, plus any input used in record metadata."""
+    """The stage's envelope and report bytes, plus any input used in record metadata.
+
+    `stage_input` is the bytes written to the work directory at launch.
+    """
     envelope: dict
     contents: bytes
-    stage_input: StageInput | None = None
+    stage_input: bytes | None = None
 
 
 def stage_netlist(work: Path) -> tuple[Path, str]:
@@ -681,16 +678,16 @@ def run_corner(
     def need(envelope: dict, key: str, stage: str) -> str:
         return run_flow.envelope_path(envelope.get(key), f"{stage}.{key}")
 
-    def write_input(stage: str, document: dict) -> StageInput | None:
+    def write_input(stage: str, document: dict) -> bytes | None:
         path = work / REQUEST_NAMES[stage]
         path.parent.mkdir(parents=True, exist_ok=True)
         contents = run_flow.json_bytes(document)
         path.write_bytes(contents)
         if reports is not None and stage in RECORD_INPUT_STAGES:
-            return StageInput(document, contents)
+            return contents
         return None
 
-    def record(stage: str, envelope: dict, stage_input: StageInput | None = None) -> None:
+    def record(stage: str, envelope: dict, stage_input: bytes | None = None) -> None:
         contents = run_flow.json_bytes(envelope)
         (work / REPORT_NAMES[stage]).write_bytes(contents)
         results[stage] = envelope
@@ -1405,8 +1402,8 @@ def commit_corner(
     `write_records` staged it there before the ERC read, and the record hashes
     that file where it lies, so the GDS digest it cites is the one the read
     ran against.
-    The retained gating STA request and DRC invocation supply both the
-    archived inputs and the corresponding constraints and runner.
+    The retained bytes of the gating STA request and DRC invocation are both
+    the archived inputs and the source of the recorded constraints and runner.
     `reports` are the envelopes the gates read, beside the bytes of the
     scratch reports they were written to: the record's stage blocks are
     built from the former and the archived reports are the latter, so a
@@ -1431,7 +1428,7 @@ def commit_corner(
         if request_name is None:
             continue
         if stage in RECORD_INPUT_STAGES:
-            write_retained(request_name, inputs[stage].contents)
+            write_retained(request_name, inputs[stage])
         elif (work / request_name).is_file():
             shutil.copy2(work / request_name, artifacts_dir / request_name)
     artifacts = [
@@ -1457,7 +1454,7 @@ def commit_corner(
         subset_justification=subset_justification,
         summary=summary,
         results=results,
-        sta_request=inputs["sta"].document,
+        sta_request=json.loads(inputs["sta"]),
         item_5_eligible=item_5_eligible,
         supersedes=latest_record_of_kind(RECORDS_DIR, summary["corner"], RECORD_KIND_PHYSICAL),
         erc=erc_report.envelope if erc_report is not None else None,
@@ -1466,7 +1463,7 @@ def commit_corner(
         artifacts=artifacts,
         or_version=or_version,
         coverage=coverage,
-        drc_runner=inputs["drc"].document["klt_from"],
+        drc_runner=json.loads(inputs["drc"])["klt_from"],
     )
     RECORDS_DIR.mkdir(parents=True, exist_ok=True)
     record_path = RECORDS_DIR / f"{record_id}.md"
