@@ -101,6 +101,7 @@ from usbfs.linestate import LineState, to_dpdm
 from usbfs.packets import EOP_STATES
 from usbfs.timing import FS_BIT_PERIOD_NS, MAX_FREQ_OFFSET_PPM, TimingConfig
 from usbfs.transceiver import IdealTransceiver, ReceiverSkew, SplitReceiverTransceiver
+from usbfs.transceiver import _advance_ns as _gap_ns
 
 CLK144_PERIOD_NS_NOMINAL = 1000.0 / 144.0  # 6.9444... ns (144 MHz)
 CLK_UTMI_PERIOD_NS_NOMINAL = 1000.0 / 30.0  # 33.333... ns (30 MHz)
@@ -395,12 +396,6 @@ def _handshake_scenario(pid_name):
     states = packets.build(pid_name)
     return scenarios.Scenario(pid_name, states, packets.parse(states), None,
                               f"{pid_name} handshake packet.")
-
-
-async def _gap_ns(ns):
-    ps = round(ns * 1000)
-    if ps > 0:
-        await Timer(ps, unit="ps")
 
 
 def _rxactive_intervals(mon):

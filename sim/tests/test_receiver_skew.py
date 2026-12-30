@@ -55,7 +55,7 @@ def case_names(tag):
     }
 
 
-def corner_values(_p=None, _t=None, _v=None):
+def corner_values():
     """One corner's 180 values in display units (ns, V), consistent with every check (all
     corners alike)."""
     out = {}
@@ -66,14 +66,15 @@ def corner_values(_p=None, _t=None, _v=None):
     return out
 
 
-def raw_values(p=None, t=None, v=None):
+def raw_values():
     """The same corner as a `klt sim` report carries it: every `_ns` value in raw seconds,
     the tb.json `scale` (1e9) below the harness's display units."""
-    return {n: (x / 1e9 if n.endswith("_ns") else x) for n, x in corner_values(p, t, v).items()}
+    return {n: (x / 1e9 if n.endswith("_ns") else x) for n, x in corner_values().items()}
 
 
 def report(tamper=None):
-    return synthetic_report(MATRIX, raw_values, tamper=tamper)
+    values = raw_values()
+    return synthetic_report(MATRIX, lambda _p, _t, _v: values, tamper=tamper)
 
 
 def test_good_grid_passes():
@@ -121,13 +122,12 @@ def test_offset_outside_the_window_names_the_corner_and_the_offset():
 
 
 def test_bound_edges_pass():
-    def edge(_p, _t, _v):
-        v = raw_values()
-        v["v_pad_e4_c1p3_jk_v"], v["v_pad_e20_c2p0_kj_v"] = 1.29, 2.01
-        # an offset exactly on either end of row 6-17's window is inside it
-        v["off_dp_e4_c1p3_jk_ns"], v["off_dm_e20_c2p0_kj_ns"] = WINDOW_NS / 1e9, -WINDOW_NS / 1e9
-        return v
-    assert rs.evaluate(synthetic_report(MATRIX, edge), MATRIX.points(), TB)[1] == []
+    values = raw_values()
+    values["v_pad_e4_c1p3_jk_v"], values["v_pad_e20_c2p0_kj_v"] = 1.29, 2.01
+    # an offset exactly on either end of row 6-17's window is inside it
+    values["off_dp_e4_c1p3_jk_ns"], values["off_dm_e20_c2p0_kj_ns"] = WINDOW_NS / 1e9, -WINDOW_NS / 1e9
+    rep = synthetic_report(MATRIX, lambda _p, _t, _v: values)
+    assert rs.evaluate(rep, MATRIX.points(), TB)[1] == []
 
 
 def test_only_the_offsets_are_graded_against_row_6_17():
@@ -204,7 +204,7 @@ def test_deck_drives_all_three_receivers_from_one_pair_per_set():
 
 
 def test_record_discloses_method_and_the_row_6_17_window():
-    m = render_manifest(EXP, MATRIX, "PASS", corner_values)
+    m = render_manifest(EXP, MATRIX, "PASS", corner_values())
     rec = render(m, TB)
     assert "Monte Carlo was NOT run" in rec and "harness smoke deck" not in rec
     assert "row 6-17" in rec and "spec row 6-17" in rec

@@ -286,10 +286,13 @@ def _complete(raw: bytes) -> bool:
         return False
 
 
-def _work_json_bytes(document: dict) -> bytes:
-    """Format a work file with the native newlines and encoding of Path.write_text."""
-    text = json.dumps(document, indent=2) + "\n"
+def _work_text_bytes(text: str) -> bytes:
+    """Encode work-file text with the native newlines and encoding of Path.write_text."""
     return text.replace("\n", os.linesep).encode(locale.getpreferredencoding(False))
+
+
+def _work_json_bytes(document: dict) -> bytes:
+    return _work_text_bytes(json.dumps(document, indent=2) + "\n")
 
 
 def _check_inputs(directory: Path, inputs: dict[str, bytes]) -> None:
@@ -458,16 +461,18 @@ def _grade_and_record(spec, spec_bytes: bytes, exp_dir, work, rid, now, klt, env
             if not nom or not ctl or not nom["report"] or not ctl["report"]:
                 continue
             stem = f"{rcv['id']}-{corner['id']}"
-            (work / f"{stem}.limits.json").write_text(
-                json.dumps(resolve_limits(spec, rcv, corner), indent=2) + "\n")
+            limits_name = f"{stem}.limits.json"
+            limits_bytes = _work_json_bytes(resolve_limits(spec, rcv, corner))
+            (work / limits_name).write_bytes(limits_bytes)
             ys = _run([klt, "yield-samples", nom["report"], "--negative-control", ctl["report"], "--description",
                        rcv["control"]["description"], "--format", "json"], work)
             if ys.returncode != 0:
                 problems.append(f"{stem}: klt yield-samples exit {ys.returncode}: {(ys.stderr or ys.stdout)[-400:]}")
                 continue
-            (work / f"{stem}.samples.json").write_text(ys.stdout)
-            yr = _run([klt, "yield", f"{stem}.samples.json", "--limits", f"{stem}.limits.json",
-                       "--format", "json"], work)
+            samples_name = f"{stem}.samples.json"
+            samples_bytes = _work_text_bytes(ys.stdout)
+            (work / samples_name).write_bytes(samples_bytes)
+            yr = _run([klt, "yield", samples_name, "--limits", limits_name, "--format", "json"], work)
             try:
                 yld = json.loads(yr.stdout)
             except ValueError:
@@ -478,11 +483,13 @@ def _grade_and_record(spec, spec_bytes: bytes, exp_dir, work, rid, now, klt, env
             yield_bytes = _work_json_bytes(yld)
             (work / yield_name).write_bytes(yield_bytes)
             if record:
+                files[limits_name] = limits_bytes
+                files[samples_name] = samples_bytes
                 files[yield_name] = yield_bytes
             digest, probs = grade(rcv, yld)
             problems += [f"{stem}: {p}" for p in probs]
             yields.append({"receiver": rcv["id"], "corner": corner["id"], "yield_status": yld.get("status"),
-                           "samples": f"{stem}.samples.json", "limits": f"{stem}.limits.json",
+                           "samples": samples_name, "limits": limits_name,
                            "yield": yield_name, "measurements": digest})
             print(f"  {stem:<16} yield status {yld.get('status')}; problems {len(probs)}")
     # the covered corners, not every declared one: a corner-scoped run is complete when every
@@ -520,9 +527,6 @@ def _grade_and_record(spec, spec_bytes: bytes, exp_dir, work, rid, now, klt, env
         camp_rows.append({"receiver": c["receiver"], "corner": c["corner"], "kind": c["kind"],
                           "stem": c["stem"], "job_ids": c["job_ids"], "report": bool(c["report"]),
                           "exec_pdk": c.get("exec_pdk")})
-    for y in yields:
-        for k in ("samples", "limits"):
-            files[y[k]] = (work / y[k]).read_bytes()
     manifest = {
         "schema": EVIDENCE_SCHEMA, "record_id": rid, "experiment": exp_dir.name, "status": status,
         "problems": problems, "backend": "batch", "harness_version": HARNESS_VERSION,

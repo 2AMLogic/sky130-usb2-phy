@@ -21,7 +21,6 @@ from run_checks_common import LeafConfig, main  # noqa: E402
 
 CONFIG = LeafConfig(
     here=HERE,
-    block="dplus_pullup",
     issue=222,
     supply_nets=("VPU", "VSS"),
     claim_subject="the dplus_pullup leaf's",

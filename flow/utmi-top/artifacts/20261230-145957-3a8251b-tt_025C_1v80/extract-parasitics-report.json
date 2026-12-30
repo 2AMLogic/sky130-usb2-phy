@@ -55104,7 +55104,7 @@
     },
     "report_shape": "slim"
   },
-  "spef_path": "/workspace/work/2amlogic-sky130-usb2-phy-bd997fcb/.loom/worktrees/2amlogic-sky130-usb2-phy-bd997fcb/pr-1452/flow/build/utmi-top-postlayout/.klt/extract/usb_utmi_top.spef",
+  "spef_path": "/home/ubuntu/GitHub/sky130-usb2-phy/.loom/worktrees/issue-1404/flow/build/utmi-top-postlayout/.klt/extract/usb_utmi_top.spef",
   "subcircuit": null,
   "metrics": {
     "extract__device__count": 0,
@@ -55121,18 +55121,18 @@
   },
   "timing": {
     "stages": {
-      "read_layout": 0.5,
-      "l2n_extract_netlist": 1.497,
-      "parasitics_compute": 112.532,
-      "device_extraction": 4.569,
+      "read_layout": 0.062,
+      "l2n_extract_netlist": 1.42,
+      "parasitics_compute": 109.774,
+      "device_extraction": 4.227,
       "diagnostics": 0.0,
       "unsupported_devices": 0.0,
       "unmodeled_marker_diagnostic": 0.0,
-      "parasitics_inject": 0.18,
-      "netlist_write": 0.116,
+      "parasitics_inject": 0.132,
+      "netlist_write": 0.126,
       "netlist_hash": 0.001
     },
-    "total_seconds": 121.297,
-    "unattributed_seconds": 1.902
+    "total_seconds": 116.498,
+    "unattributed_seconds": 0.757
   }
 }

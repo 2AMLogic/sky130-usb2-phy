@@ -961,6 +961,10 @@ def build_record_meta(
     requests = summary["requests"]
     classification = summary.get("classification") or {"selected": [], "excluded": [], "test_count": 0}
     netlist_rel = layout_key(STAGED_INPUTS["asbuilt"])
+    layout = {}
+    for key in ("gds", "def"):
+        path = layout_key(STAGED_INPUTS[key])
+        layout[key] = {"path": path, "sha256": input_hashes[path]}
     artifact_dir = f"flow/{EXPERIMENT}/artifacts/{summary['record_id']}"
     fv = results["functional_verification"]
     fv_block = fv_stage(
@@ -1020,13 +1024,7 @@ def build_record_meta(
                 "role": "the DUT: as-built post-route gate-level netlist (the LVS reference)",
                 "physical_record": physical_record,
             },
-            "layout": {
-                key: {
-                    "path": layout_key(STAGED_INPUTS[key]),
-                    "sha256": input_hashes[layout_key(STAGED_INPUTS[key])],
-                }
-                for key in ("gds", "def")
-            },
+            "layout": layout,
             "layout_of_record": {
                 "corner": LAYOUT_OF_RECORD_CORNER,
                 "decision_record": LAYOUT_OF_RECORD_DECISION,
@@ -1277,10 +1275,17 @@ def mint_record(summary: dict, results: dict, staged_digests: dict[str, str]) ->
     summary["record_id"] = record_id
     artifacts_dir = ARTIFACTS_DIR / record_id
     artifacts_dir.mkdir(parents=True, exist_ok=False)
+    artifacts = []
     for stage in STAGE_ORDER:
-        run_flow.write_json(artifacts_dir / REPORT_NAMES[stage], results[stage])
-        run_flow.write_json(artifacts_dir / REQUEST_NAMES[stage], summary["requests"][stage])
-    committed = {}
+        for name, document in (
+            (REPORT_NAMES[stage], results[stage]),
+            (REQUEST_NAMES[stage], summary["requests"][stage]),
+        ):
+            path = artifacts_dir / name
+            data = run_flow.json_bytes(document)
+            path.write_bytes(data)
+            artifacts.append({"path": run_flow.rel_to_repo(path), "content_hash": sha256_bytes(data)})
+    artifacts.sort(key=lambda row: row["path"])
     for key, name in COMMITTED_OUTPUTS.items():
         shutil.copy2(produced[key], LAYOUT_DIR / name)
         copied = run_flow.sha256_file(LAYOUT_DIR / name)
@@ -1289,12 +1294,7 @@ def mint_record(summary: dict, results: dict, staged_digests: dict[str, str]) ->
                 f"committed copy {name} differs from the produced file the envelopes hashed: "
                 f"{copied} != {verified[key]}"
             )
-        committed[f"layout/{name}"] = verified[key]
-    artifacts = [
-        {"path": run_flow.rel_to_repo(p), "content_hash": run_flow.sha256_file(p)}
-        for p in sorted(artifacts_dir.iterdir())
-        if p.is_file()
-    ] + [{"path": rel, "content_hash": digest} for rel, digest in committed.items()]
+        artifacts.append({"path": f"layout/{name}", "content_hash": verified[key]})
     pdk = summary["environment"]["pdk"]
     meta = build_record_meta(
         summary=summary,

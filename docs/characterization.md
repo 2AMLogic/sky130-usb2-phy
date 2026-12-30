@@ -51,7 +51,7 @@ records. See §4 for the scope of those records.
 ## 1. Evidence records this report indexes
 
 §2 names the analog sim records row by row, and §1.1 gives the account of
-their re-qualification. §1.2 to §1.17 date the digital flow re-mints.
+their re-qualification. §1.2 to §1.15 date the digital flow re-mints.
 
 The stub's records are in
 [`flow/smoke-utmi_stub/records/`](../flow/smoke-utmi_stub/records/). The
@@ -527,14 +527,21 @@ and +0.193). The annotated regression passes 39/39 and the full suite 39/41,
 with the two documented internal-name failures. The RTL suite passes 41/41 and
 the pre-layout gate suite 40/41. No request, constraint or check changed.
 
-### 1.17 Post-layout verification after the parser EOP change (#1381)
+### 1.17 Post-layout record re-minted for the shared scenario helper (#1404)
 
-The USB parser now reads the EOP length from the sequence the packet builders
-append. The nominal-corner run supersedes `20261230-134855-bc84c60-tt_025C_1v80`.
-Extraction reproduced the committed SPEF byte for byte. The SDF differed only
-in its date. All 39 port-observable tests passed with those delays annotated.
-The full suite passed 39 of 41 tests. The two failures read internal RTL names
-that the gate-level testbench cannot access. [Post-layout record](../flow/utmi-top/records/20261230-152758-088dd0f-tt_025C_1v80.md)
+`verification/usbfs/scenarios.py` now builds and parses every scenario through
+one helper; the scenarios it returns are unchanged. The file is a hashed input
+of the real top's post-layout record, so that record was re-minted with klt
+0.10.0 at `3a8251b`. The synthesis and physical records do not hash the file
+and stand.
+
+| Experiment | Superseded record | New record |
+|---|---|---|
+| UTMI post-layout | `20261230-134855-bc84c60-tt_025C_1v80` | `20261230-145957-3a8251b-tt_025C_1v80` |
+
+At `tt_025C_1v80`, the SDF changed only in its date stamp. All 39
+port-observable tests passed with SDF annotation. The full suite passed 39/41,
+with the two documented internal-name failures.
 
 ## 2. `spec/usb2-phy.md` §6 — per-row evidence index
 

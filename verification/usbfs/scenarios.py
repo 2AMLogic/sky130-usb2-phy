@@ -77,20 +77,15 @@ def byte_stream_for_scenario(scenario):
     return bits_to_bytes(raw)
 
 
-def _build_token(pid_name, addr, endp):
-    states = packets.build(pid_name, addr=addr, endp=endp)
-    return states, packets.parse(states)
-
-
-def _build_data(pid_name, payload):
-    states = packets.build(pid_name, payload=payload)
+def _build_and_parse(pid_name, **fields):
+    states = packets.build(pid_name, **fields)
     return states, packets.parse(states)
 
 
 def max_length_bulk_payload(rng_seed=RANDOM_SEED):
     rng = random.Random(rng_seed)
     payload = bytes(rng.randrange(256) for _ in range(FS_MAX_PACKET_SIZE))
-    states, fields = _build_data("DATA1", payload)
+    states, fields = _build_and_parse("DATA1", payload=payload)
     return Scenario(
         "max_length_bulk_payload",
         states,
@@ -107,7 +102,7 @@ def max_length_isochronous_payload(rng_seed=RANDOM_SEED):
     see `FS_MAX_ISOCHRONOUS_PACKET_SIZE`'s module-level docstring."""
     rng = random.Random(rng_seed)
     payload = bytes(rng.randrange(256) for _ in range(FS_MAX_ISOCHRONOUS_PACKET_SIZE))
-    states, fields = _build_data("DATA1", payload)
+    states, fields = _build_and_parse("DATA1", payload=payload)
     return Scenario(
         "max_length_isochronous_payload",
         states,
@@ -137,7 +132,7 @@ def find_stuff_before_eop_payload(pid_name="DATA0"):
 
 
 def stuff_before_eop_payload():
-    states, fields = _build_data("DATA0", STUFF_BEFORE_EOP_PAYLOAD)
+    states, fields = _build_and_parse("DATA0", payload=STUFF_BEFORE_EOP_PAYLOAD)
     return Scenario(
         "stuff_before_eop_payload",
         states,
@@ -152,7 +147,7 @@ def stuff_before_eop_payload():
 
 def all_ones_payload(n_bytes=8):
     payload = bytes([0xFF] * n_bytes)
-    states, fields = _build_data("DATA1", payload)
+    states, fields = _build_and_parse("DATA1", payload=payload)
     return Scenario(
         "all_ones_payload",
         states,
@@ -165,7 +160,7 @@ def all_ones_payload(n_bytes=8):
 
 def all_zeros_payload(n_bytes=8):
     payload = bytes([0x00] * n_bytes)
-    states, fields = _build_data("DATA0", payload)
+    states, fields = _build_and_parse("DATA0", payload=payload)
     return Scenario(
         "all_zeros_payload",
         states,
@@ -178,7 +173,7 @@ def all_zeros_payload(n_bytes=8):
 
 
 def corrupted_crc_token(addr=0x3A, endp=0xA):
-    states, fields = _build_token("SETUP", addr, endp)
+    states, fields = _build_and_parse("SETUP", addr=addr, endp=endp)
     return Scenario(
         "corrupted_crc_token",
         states,
@@ -191,7 +186,7 @@ def corrupted_crc_token(addr=0x3A, endp=0xA):
 
 def truncated_packet():
     payload = b"\x42\x43"
-    states, fields = _build_data("DATA0", payload)
+    states, fields = _build_and_parse("DATA0", payload=payload)
     return Scenario(
         "truncated_packet",
         states,
