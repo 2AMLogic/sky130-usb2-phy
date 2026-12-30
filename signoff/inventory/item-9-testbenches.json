@@ -20,7 +20,7 @@
       "members": [
         {
           "path": "verification/test_usbfs_model.py",
-          "sha256": "sha256:5b543148c7df019fd53c959ea02e3fe56922701e942575e3c3f08648250d6def",
+          "sha256": "sha256:f4a8f7ef62aca3ab53fb46fef42414c6fbb2729a60b019379526a9b65c134ca3",
           "role": "testbench"
         }
       ]
