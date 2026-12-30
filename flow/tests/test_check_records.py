@@ -5934,6 +5934,33 @@ def current_postlayout_record() -> tuple[Path, dict]:
     return path, read_meta(path)
 
 
+def test_postlayout_coverage_inputs_are_decoded_once_per_lint(monkeypatch: pytest.MonkeyPatch):
+    """Every post-layout record's coverage shares one decode of each input."""
+    path, meta = current_postlayout_record()
+    by_filename = {p.name: read_meta(p) for p in path.parent.glob("*.md")}
+    reads = check_records.FileReads()
+    inputs = {
+        reads._find(check_records.REPO_ROOT / rel).data: rel
+        for rel in (ASBUILT_NETLIST, check_records.POSTLAYOUT_LAYOUT_OUTPUTS[1])
+    }
+    real_text = check_records._Read.text
+    decoded: list[str] = []
+
+    def counting_text(self):
+        if self.data in inputs:
+            decoded.append(inputs[self.data])
+        return real_text(self)
+
+    monkeypatch.setattr(check_records._Read, "text", counting_text)
+
+    for _ in range(2):
+        check_records.check_postlayout(
+            meta, path, check_records.Findings(), by_filename=by_filename, reads=reads
+        )
+
+    assert sorted(decoded) == sorted(inputs.values())
+
+
 def test_postlayout_sdf_is_read_once_for_provenance_and_coverage(monkeypatch: pytest.MonkeyPatch):
     """The SDF's provenance digest and the clock coverage come from one read (issue #703).
 
