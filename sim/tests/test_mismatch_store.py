@@ -783,10 +783,11 @@ def batch_set_dir(name, exp, reports, *, request_newline=None):
     rcv, corner = spec["receivers"][0], spec["corners"][0]
     d.mkdir(parents=True)
     requests = []
+    nominals: dict[tuple[str, ...], str] = {}
     for kind in KINDS:
         stem = STEM[kind]
         request = mm.build_request(spec, rcv, corner, kind == "control", f"{stem}.spice")
-        (d / f"{stem}.spice").write_bytes(mm.build_body(exp, rcv, kind == "control"))
+        (d / f"{stem}.spice").write_bytes(mm.build_body(exp, rcv, kind == "control", nominals))
         (d / f"{stem}.request.json").write_text(json.dumps(request, indent=2) + "\n", newline=request_newline)
         out = d / "out" / f"{stem}.request"
         out.mkdir(parents=True)

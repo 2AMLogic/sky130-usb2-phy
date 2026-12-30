@@ -90,14 +90,13 @@ def select_corners(spec: dict, corner_ids: list[str] | None) -> list[dict]:
 
 
 def build_body(exp_dir: Path, rcv: dict, control: bool,
-               nominals: dict[tuple[str, ...], str] | None = None) -> bytes:
+               nominals: dict[tuple[str, ...], str]) -> bytes:
     """The testbench deck plus the included design netlists; the control applies its replacements.
 
     `nominals` holds the nominal text of each (testbench, *includes) already assembled. A run passes
     one dict throughout, so a control and its nominal deck come from the same read of their sources
     and differ by the declared replacements alone, whatever the live files say by then.
     """
-    nominals = {} if nominals is None else nominals
     source = (rcv["netlist"], *rcv.get("include", []))
     if source not in nominals:
         tb_dir = exp_dir / "testbench"
