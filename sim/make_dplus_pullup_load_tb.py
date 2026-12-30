@@ -24,6 +24,7 @@ checks the committed files against this renderer and against each other.
 
 import json
 import sys
+import textwrap
 from pathlib import Path
 
 if __spec__ and __spec__.parent:
@@ -244,7 +245,10 @@ def tb_spec(ohm):
 
 
 def deck(ohm):
-    grade, words = LOADS[ohm]
+    _, words = LOADS[ohm]
+    grade_lines = textwrap.wrap(
+        " ".join(words.split()), width=92, break_long_words=False, break_on_hyphens=False
+    )
     lines = [
         DERIVED_BY,
         f"* {bench(ohm)} -- sky130 trimmed D+ pull-up with {kohm(ohm)} from D+ to ground",
@@ -255,7 +259,7 @@ def deck(ohm):
         "*",
         f"* Host load: {ohm} ohm from D+ to ground on every instance, in place of the nominal 15 kohm of",
         "* sim/dplus-pullup-tolerance. Load grade:",
-        *(f"*   {ln}" for ln in _wrap(words, 92)),
+        *(f"*   {line}" for line in grade_lines),
         f"* tb.json computes R_eff from this same {ohm} ohm (trim.load_ohm and the two expr measurements).",
         "*",
         "* Enabled (PU_EN = VPU): one instance per trim code (TRIM3..TRIM0 = bits of the code); V(DP) is",
@@ -285,17 +289,6 @@ def deck(ohm):
         "rdum dum 0 1k",
     ]
     return "\n".join(lines) + "\n"
-
-
-def _wrap(text, width):
-    out, line = [], ""
-    for word in text.split():
-        if line and len(line) + 1 + len(word) > width:
-            out.append(line)
-            line = word
-        else:
-            line = f"{line} {word}".strip()
-    return out + [line]
 
 
 def targets():
