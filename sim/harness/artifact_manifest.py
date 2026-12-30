@@ -107,12 +107,6 @@ def read_manifest(path: Path) -> tuple[bytes | None, dict | None, list[str]]:
     return raw, data, problems
 
 
-def load_manifest(path: Path) -> tuple[dict | None, list[str]]:
-    """`(manifest, problems)`; manifest is None when the file cannot be used at all."""
-    _, data, problems = read_manifest(path)
-    return data, problems
-
-
 def tracked_files(repo: Path) -> tuple[list[str] | None, str]:
     r = subprocess.run(["git", "-C", str(repo), "ls-files", "-z"], capture_output=True, text=True)
     if r.returncode != 0:
@@ -177,7 +171,7 @@ def check_repo(repo: Path) -> list[str]:
     paths = sorted(mdir.glob("*.manifest.json")) if mdir.is_dir() else []
     loaded = []
     for p in paths:
-        data, errs = load_manifest(p)
+        _, data, errs = read_manifest(p)
         problems += errs
         if data is not None and not errs:
             loaded.append((p, data))

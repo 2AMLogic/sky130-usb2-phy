@@ -302,9 +302,10 @@ def measurement_limits(experiment: str, tb: dict, rows: dict | None = None) -> d
         # klt grades the raw (pre-scale) value: convert the row bounds to raw
         # units, keeping the row's own numbers (the display-unit bounds the
         # `unit` string names) for the record's limits column.
-        limits = {k: float(v) / scale for k, v in bounds.items() if k in ("min", "max")}
+        display = {k: float(v) for k, v in bounds.items() if k in ("min", "max")}
+        limits = {k: v / scale for k, v in display.items()}
         entry = {"row": row, "role": role, "limits": limits, "scale": scale,
-                 "display_limits": {k: float(v) for k, v in bounds.items() if k in ("min", "max")}}
+                 "display_limits": display}
         if bounds.get("unit"):
             entry["unit"] = bounds["unit"]
         out[name] = entry
@@ -405,7 +406,7 @@ def render_cross(summary: dict[str, dict], mapping: dict[str, dict]) -> list[str
              "|---|---|---|---|---|---|"]
     for name in sorted(summary):
         entry = mapping[name]
-        b = entry.get("display_limits") or entry["limits"]
+        b = entry["display_limits"]
         parts = []
         if "min" in b:
             parts.append(f">= {b['min']:g}")

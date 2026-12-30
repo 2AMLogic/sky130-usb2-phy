@@ -92,11 +92,10 @@ def summarize(grading: dict) -> list[str]:
     best code's R_eff, or the trim problems where no code yielded an R_eff."""
     lines = []
     for cid, c in grading["corners"].items():
-        best = next((r["value"]["best"] for r in c["checks"]
-                     if r["value"] and isinstance(r["value"], dict)
-                     and r["value"].get("best") is not None), None)
+        row = c["checks"][-1]  # the trim row: its verdict and its best code
+        best = row["value"]["best"]
         if best:
-            verdict = "PASS" if c["checks"][-1]["verdict"] == "pass" else "FAIL"
+            verdict = "PASS" if row["verdict"] == "pass" else "FAIL"
             lines.append(f"extracted trim at {cid}: {verdict}"
                          f" (best code {best['code']}: {best['r_ohm']:.2f} ohm)")
         else:
