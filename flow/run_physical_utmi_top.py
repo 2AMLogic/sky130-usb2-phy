@@ -1436,23 +1436,31 @@ def commit_corner(
     scratch reports they were written to: the record's stage blocks are
     built from the former and the archived reports are the latter, so a
     scratch file changed since the corner ran reaches neither (issue #1045).
+    Each archived report and retained input is pinned from the bytes written here.
     """
     results = {stage: report.envelope for stage, report in reports.items()}
     inputs = {stage: report.stage_input for stage, report in reports.items() if report.stage_input is not None}
     artifacts_dir = ARTIFACTS_DIR / record_id
     artifacts_dir.mkdir(parents=True, exist_ok=True)
+    retained_hashes: dict[Path, str] = {}
+
+    def write_retained(name: str, contents: bytes) -> None:
+        path = artifacts_dir / name
+        path.write_bytes(contents)
+        retained_hashes[path] = sha256_bytes(contents)
+
     for stage in STAGE_ORDER:
         if stage in reports:
-            (artifacts_dir / REPORT_NAMES[stage]).write_bytes(reports[stage].contents)
+            write_retained(REPORT_NAMES[stage], reports[stage].contents)
         request_name = REQUEST_NAMES.get(stage)
         if request_name is None:
             continue
         if stage in RECORD_INPUT_STAGES:
-            (artifacts_dir / request_name).write_bytes(inputs[stage].contents)
+            write_retained(request_name, inputs[stage].contents)
         elif (work / request_name).is_file():
             shutil.copy2(work / request_name, artifacts_dir / request_name)
     artifacts = [
-        {"path": run_flow.rel_to_repo(p), "content_hash": run_flow.sha256_file(p)}
+        {"path": run_flow.rel_to_repo(p), "content_hash": retained_hashes.get(p) or run_flow.sha256_file(p)}
         for p in sorted(artifacts_dir.iterdir())
         if p.is_file()
     ]
