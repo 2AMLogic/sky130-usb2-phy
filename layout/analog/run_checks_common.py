@@ -738,7 +738,7 @@ def main(cfg: LeafConfig) -> int:
 
     try:
         native_lvs = load_native_lvs_request(cfg)
-        if args.record:
+        if args.supersedes is not None:
             resolve_supersedes(FLOW_DIR / cfg.experiment / "records", args.supersedes)
     except ValueError as exc:
         print(f"configuration: {exc}", file=sys.stderr)
