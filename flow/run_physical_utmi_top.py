@@ -701,8 +701,10 @@ def run_corner(
         return run_flow.envelope_path(envelope.get(key), f"{stage}.{key}")
 
     def write_input(stage: str, document: dict) -> StageInput | None:
+        path = work / REQUEST_NAMES[stage]
+        path.parent.mkdir(parents=True, exist_ok=True)
         contents = run_flow.json_bytes(document)
-        (work / REQUEST_NAMES[stage]).write_bytes(contents)
+        path.write_bytes(contents)
         if reports is not None and stage in RECORD_INPUT_STAGES:
             return StageInput(document, contents)
         return None
@@ -731,10 +733,9 @@ def run_corner(
             raise run_flow.StageError(f"input netlist missing: {run_flow.rel_to_repo(NETLIST)}")
 
         current = "place_and_route"
-        request_name = REQUEST_NAMES[current]
         staged_netlist, input_digest = stage_netlist(work)
-        run_flow.write_json(work / request_name, run_flow.chain_par(requests[current], str(staged_netlist)))
-        par = runner(["place-and-route", request_name], work, env)
+        write_input(current, run_flow.chain_par(requests[current], str(staged_netlist)))
+        par = runner(["place-and-route", REQUEST_NAMES[current]], work, env)
         record(current, par)
         paths = {
             "def": need(par, "def_path", current),
@@ -754,9 +755,8 @@ def run_corner(
         current = "extract"
         out = extract_output(work).resolve()
         out.parent.mkdir(parents=True, exist_ok=True)
-        request_name = REQUEST_NAMES[current]
-        run_flow.write_json(work / request_name, run_flow.chain_extract(requests[current], paths["gds"], str(out)))
-        record(current, runner(["extract", request_name], work, env))
+        write_input(current, run_flow.chain_extract(requests[current], paths["gds"], str(out)))
+        record(current, runner(["extract", REQUEST_NAMES[current]], work, env))
         if not out.is_file():
             # Fall back to the envelope's own path; a missing field raises here
             # rather than handing LVS a netlist that does not exist.
@@ -768,10 +768,8 @@ def run_corner(
         paths["extracted"] = str(out)
 
         current = "lvs"
-        request_name = REQUEST_NAMES[current]
-        run_flow.write_json(work / request_name,
-                            run_flow.chain_lvs(requests[current], paths["extracted"], paths["verilog"]))
-        record(current, runner(["lvs", request_name], work, env))
+        write_input(current, run_flow.chain_lvs(requests[current], paths["extracted"], paths["verilog"]))
+        record(current, runner(["lvs", REQUEST_NAMES[current]], work, env))
 
         current = "drc"
         klt_from = drc_klt_from or pinned_drc_release(coverage)
