@@ -4084,7 +4084,7 @@ def test_a_loaded_request_answers_every_citation_that_names_its_file(
     elsewhere.write_bytes(another_file)
     opens = count_opens(monkeypatch, document, elsewhere)
     reads = check_records.FileReads()
-    documents = check_records.load_requests(sandbox.resolve(), [name], reads)
+    check_records.load_requests(sandbox.resolve(), [name], reads)
     vouched = [f"flow/{name}", f"flow/tests/../{name}", f"./flow/{name}"]
     entries = [{"path": rel, "content_hash": sha256_bytes(committed)} for rel in vouched] + [
         {"path": "flow/corners.json", "content_hash": sha256_bytes((sandbox / "corners.json").read_bytes())},
@@ -4103,7 +4103,7 @@ def test_a_loaded_request_answers_every_citation_that_names_its_file(
             (
                 "freshness",
                 f"{record.name}: provenance input {rel} has changed since this record was written "
-                f"(recorded {sha256_bytes(committed)}, now {documents[name].digest}){STALE_TAIL}",
+                f"(recorded {sha256_bytes(committed)}, now {sha256_bytes(committed + b'\n')}){STALE_TAIL}",
             )
             for rel in vouched
         ],
