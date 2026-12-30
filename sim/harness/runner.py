@@ -266,11 +266,17 @@ SMOKE_RECORD_DEFAULTS = {
 
 
 def _measurement_ranges(m: dict) -> list[str]:
-    """Per-measurement min/max over the corners that produced a value, with the corner ids."""
+    """Per-measurement min/max over the corners that produced a value, with the corner ids.
+
+    Empty (no header either) when no corner produced a measurement."""
+    groups: dict[str, list[tuple]] = {}
+    for r in m["results"]:
+        for n, v in r["measurements"].items():
+            groups.setdefault(n, []).append((v, r["corner_id"]))
+    if not groups:
+        return []
     rows = []
-    names = sorted({n for r in m["results"] for n in r["measurements"]})
-    for n in names:
-        vals = [(r["measurements"][n], r["corner_id"]) for r in m["results"] if n in r["measurements"]]
+    for n, vals in sorted(groups.items()):
         lo, hi = min(vals), max(vals)
         rows.append(f"| `{n}` | {len(vals)} | {lo[0]:.6g} (`{lo[1]}`) | {hi[0]:.6g} (`{hi[1]}`) |")
     return ["| measurement | corners with a value | min (corner) | max (corner) |", "|---|---|---|---|"] + rows
@@ -322,16 +328,16 @@ def render_record(rid: str, m: dict, manifest_sha: str, parts: dict, stored: tup
     if meta.get("method"):
         lines += ["", "## Method", ""] + [f"- {x}" for x in meta["method"]]
     if detailed:
-        measured = any(r["measurements"] for r in m["results"])
+        ranges = _measurement_ranges(m)
         lines += ["", "## Measurement ranges over the grid", ""]
-        if measured:
-            lines += _measurement_ranges(m)
+        if ranges:
+            lines += ranges
         else:
             lines += ["No corner produced a measurement; the ranges table is omitted."]
         if meta.get("corner_table"):
             cols = meta["corner_table"]
             lines += ["", "## Per-corner selection", ""]
-            if measured:
+            if ranges:
                 lines += ["| corner | " + " | ".join(f"`{c}`" for c in cols) + " |",
                           "|---|" + "---|" * len(cols)]
                 for r in m["results"]:
