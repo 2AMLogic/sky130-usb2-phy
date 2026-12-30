@@ -1511,10 +1511,11 @@ def timed_def_plan(corner: str, corners: list[str]) -> str:
     if corner == LAYOUT_OF_RECORD_CORNER:
         return (f"this corner's own build ({PLAN_DEF}), the layout of record; it is committed as "
                 f"{run_flow.rel_to_repo(COMMITTED_DEF)}")
-    try:
-        return f"the layout-of-record DEF {timed_def_for(corner, corners)}, staged into this corner's work dir"
-    except run_flow.StageError as exc:
-        return f"the layout-of-record DEF, staged into this corner's work dir -- NOT AVAILABLE: {exc}"
+    if LAYOUT_OF_RECORD_CORNER in corners:
+        source = f"the DEF the {LAYOUT_OF_RECORD_CORNER} corner produces in this run"
+    else:
+        source = f"the committed {run_flow.rel_to_repo(COMMITTED_DEF)}"
+    return f"the layout-of-record DEF, {source}, staged into this corner's work dir"
 
 
 def main(argv: list[str] | None = None) -> int:
