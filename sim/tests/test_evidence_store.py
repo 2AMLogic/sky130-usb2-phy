@@ -585,20 +585,55 @@ def cited_manifest(tmp_path, raw=None, entries=None, name="b-run.manifest.json")
     return repo, (path.relative_to(repo).as_posix(), hashlib.sha256(raw).hexdigest()), path, raw
 
 
-def test_each_cited_manifest_is_read_once_per_citation(monkeypatch):
-    """`lint_all` resolves every manifest citation in the committed records through one open of
-    the cited file, where hashing it and then parsing it through the path-based loader took two."""
+def test_each_cited_manifest_path_is_read_once_per_invocation(monkeypatch):
+    """`lint_all` opens each distinct cited manifest once, however many records and campaign
+    summaries cite it, and still resolves every one of those citations."""
     resolved = []
     real = lint.load_cited_manifest
 
-    def counting(cite, ident, repo):
+    def counting(cite, ident, repo, read_manifest):
         resolved.append(repo / cite[0])
-        return real(cite, ident, repo)
+        return real(cite, ident, repo, read_manifest)
 
     monkeypatch.setattr(lint, "load_cited_manifest", counting)
     opened = track_opens(monkeypatch, (REPO / "manifests/artifacts").glob("*.manifest.json"))
     assert lint.lint_all(REPO / "sim") == []
-    assert resolved and Counter(opened) == Counter(resolved)
+    texts = [p.read_text() for p in (REPO / "sim").glob("*/campaigns/*.md")]
+    texts += [lint.parse_fields(p.read_text()).get("Links", "")
+              for p in (REPO / "sim").glob("*/records/*.md")
+              if any((p.parents[1] / "testbench" / n).is_file() for n in ("tb.json", "mc.json"))]
+    cited = [REPO / c[0] for c in map(lint.manifest_cite, texts) if c]
+    assert Counter(resolved) == Counter(cited)
+    assert len(set(resolved)) < len(resolved)  # the committed tree does cite a path twice
+    assert Counter(opened) == Counter(set(cited))
+
+
+def test_citations_of_one_path_share_the_first_read(tmp_path, monkeypatch):
+    """A record and a campaign summary citing one path are both judged against the bytes of the
+    first read, each on its own digest and table; the next invocation reads the replacement."""
+    repo, cite, path, raw = cited_manifest(tmp_path)
+    replaced = json.dumps({"schema_version": 1, "entries": [entry("b/run/other.log", b"replaced")]}).encode()
+    rows = [{k: e[k] for k in ("name", "size", "sha256")} for e in json.loads(raw)["entries"]]
+    table = "\n".join(es.stored_table(rows)).replace("`b/run/x.log`", "`b/run/y.log`")
+    exp = repo / "sim/x-pex"
+    for sub_dir, digest in (("records", cite[1]), ("campaigns", hashlib.sha256(replaced).hexdigest())):
+        (exp / sub_dir).mkdir(parents=True)
+        (exp / sub_dir / f"{RID}.md").write_text(f"{cite[0]} (manifest sha256 `{digest}`)\n\n{table}\n")
+    opened = track_opens(monkeypatch, {path}, replaced)
+    read = lint.manifest_reader()
+    record = (exp / "records" / f"{RID}.md").read_text()
+    lacks = "Stored evidence table lacks manifest object(s) ['b/run/x.log']"
+    extra = "Stored evidence table lists object(s) not in the manifest ['b/run/y.log']"
+    assert lint.check_stored_summary(record, RID, repo, read) == [f"{RID}: {lacks}", f"{RID}: {extra}"]
+    ident = f"campaigns/{RID}.md"
+    assert lint.check_campaign_summaries(repo / "sim", read) == [
+        f"x-pex: {ident}: manifest sha256 does not match the one cited",
+        f"x-pex: {ident}: {lacks}", f"x-pex: {ident}: {extra}"]
+    assert opened == [path]
+    later = lint.check_stored_summary(record, RID, repo, lint.manifest_reader())
+    assert later[0] == f"{RID}: manifest sha256 does not match the one cited"
+    assert any("'b/run/other.log'" in p for p in later)
+    assert opened == [path] * 2
 
 
 def test_a_valid_citation_is_read_once(tmp_path, monkeypatch):

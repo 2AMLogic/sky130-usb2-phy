@@ -823,9 +823,9 @@ def test_each_committed_campaign_summary_is_checked_once(monkeypatch):
     assert discovery in summaries and not (discovery.parents[1] / "records" / discovery.name).exists()
     checked, real = [], lint.check_stored_summary
 
-    def counting(text, ident, repo):
+    def counting(text, ident, repo, read_manifest):
         checked.append(ident)
-        return real(text, ident, repo)
+        return real(text, ident, repo, read_manifest)
 
     monkeypatch.setattr(lint, "check_stored_summary", counting)
     opened = track_opens(monkeypatch, summaries)

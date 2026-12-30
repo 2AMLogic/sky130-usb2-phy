@@ -18,6 +18,10 @@ the request and the report -- so the verdict judges the bytes the manifest authe
 record is read once: its header check and, for a record citing stored evidence, its Stored
 evidence table check share the one read.
 
+A cited artifact manifest is read, hashed and parsed once per invocation (`manifest_reader`),
+however many records and campaign summaries cite it: every citation of a path is judged against
+the digest and entries of that one read, its expected sha256 and its own tables separately.
+
 A stored campaign summary (`sim/<slug>/campaigns/<name>.md`, `run_store_evidence.py`) is a
 standalone evidence record: `check_campaign_summaries` judges every one of them by the same
 `check_stored_summary` -- a manifest cited by sha256 and a Stored evidence table listing exactly
@@ -40,6 +44,7 @@ from __future__ import annotations
 
 import argparse
 import errno
+import functools
 import json
 import os
 import re
@@ -91,27 +96,50 @@ def manifest_cite(text: str) -> tuple[str, str] | None:
     return (m.group(1), m.group(2)) if m else None
 
 
-def load_cited_manifest(cite: tuple[str, str], ident: str, repo: Path) -> tuple[dict | None, list[str]]:
+#: `read(path) -> (sha256, manifest, errors)` of one manifest file, or None when there is no file.
+ManifestReader = Callable[[Path], "tuple[str, dict | None, list[str]] | None"]
+
+
+def manifest_reader() -> ManifestReader:
+    """A lazy reader of the cited artifact manifests for one lint invocation.
+
+    Each path is read, hashed and parsed the first time it is asked for and never again, so the
+    digest and the entries come from the same bytes and every citation of the path is judged
+    against them: a manifest replaced while the lint runs cannot be accepted under two digests.
+    The reader lives one invocation: a later one makes its own and reads the files anew.
+    """
+    @functools.cache
+    def read(path: Path) -> tuple[str, dict | None, list[str]] | None:
+        if not path.is_file():
+            return None
+        raw = path.read_bytes()
+        return (sha256_bytes(raw), *am.load_manifest_bytes(raw, path.name))
+
+    return read
+
+
+def load_cited_manifest(cite: tuple[str, str], ident: str, repo: Path,
+                        read_manifest: ManifestReader | None = None) -> tuple[dict | None, list[str]]:
     """`(manifest, problems)` for a citation `manifest_cite` returned.
 
-    The cited file must exist under `repo` and hash to the cited sha256. It is read once: the
-    digest and the parsed entries come from the same bytes, so a manifest replaced between a
-    hash read and a parse read cannot be accepted as one version and checked as another. A bad
+    The cited file must exist under `repo` and hash to the cited sha256. `read_manifest` is the
+    invocation's reader (`manifest_reader`); without one the file is read for this citation
+    alone. Either way it is read once: the digest and the parsed entries come from the same
+    bytes, so a manifest replaced between a hash read and a parse read cannot be accepted as one
+    version and checked as another. A bad
     hash or an invalid entry is reported but the entries are still returned, so the caller can
     check the rest of the record against the one manifest it cites; the manifest is None only
     when nothing can be read.
     """
-    path = repo / cite[0]
-    if not path.is_file():
+    read_manifest = read_manifest if read_manifest is not None else manifest_reader()
+    loaded = read_manifest(repo / cite[0])
+    if loaded is None:
         return None, [f"{ident}: cited manifest {cite[0]} is missing"]
-    raw = path.read_bytes()
+    digest, data, errs = loaded
     problems = []
-    if sha256_bytes(raw) != cite[1]:
+    if digest != cite[1]:
         problems.append(f"{ident}: manifest sha256 does not match the one cited")
-    data, errs = am.load_manifest_bytes(raw, path.name)
     problems += [f"{ident}: {e}" for e in errs]
-    if data is None:
-        return None, problems
     return data, problems
 
 
@@ -131,13 +159,14 @@ def check_stored_table(text: str, ident: str, data: dict) -> list[str]:
     return problems
 
 
-def check_stored_summary(text: str, ident: str, repo: Path) -> list[str]:
+def check_stored_summary(text: str, ident: str, repo: Path,
+                         read_manifest: ManifestReader | None = None) -> list[str]:
     """A record/summary whose bytes live in the artifact store: it must cite a manifest in the repo
     (by sha256) and its "Stored evidence" table must list exactly the manifest's objects."""
     cite = manifest_cite(text)
     if cite is None:
         return [f"{ident}: no manifest citation (manifests/artifacts/<name>.manifest.json (manifest sha256 `...`))"]
-    data, problems = load_cited_manifest(cite, ident, repo)
+    data, problems = load_cited_manifest(cite, ident, repo, read_manifest)
     if data is None:
         return problems
     return problems + check_stored_table(text, ident, data)
@@ -258,14 +287,17 @@ def check_pass_record(exp_dir: Path, cdir: Path, rid: str, m: dict, matrix: mx.M
     return problems
 
 
-def lint_experiment(exp_dir: Path, read_pins: Callable[[], dict] | None = None) -> list[str]:
+def lint_experiment(exp_dir: Path, read_pins: Callable[[], dict] | None = None,
+                    read_manifest: ManifestReader | None = None) -> list[str]:
     """Problems with one experiment's corner records.
 
     `read_pins` is the invocation's reader of sim/pdk-pins.json (`mx.pin_reader`), shared with
     every other experiment of both record families; without one this experiment gets its own.
+    `read_manifest` (`manifest_reader`) is shared, and defaulted, the same way.
     """
     problems: list[str] = []
     read_pins = read_pins if read_pins is not None else mx.pin_reader()
+    read_manifest = read_manifest if read_manifest is not None else manifest_reader()
     records = exp_dir / "records"
     rids = set()
     for rec in sorted(records.glob("*.md")) if records.is_dir() else []:
@@ -282,7 +314,7 @@ def lint_experiment(exp_dir: Path, read_pins: Callable[[], dict] | None = None) 
         cite = manifest_cite(fields.get("Links", ""))
         if cite is not None:
             # Other fields can cite related runs. Links identifies this record's stored evidence.
-            data, errs = load_cited_manifest(cite, rid, exp_dir.parent.parent)
+            data, errs = load_cited_manifest(cite, rid, exp_dir.parent.parent, read_manifest)
             problems += errs
             if data is not None:
                 problems += check_stored_table(text, rid, data)
@@ -336,7 +368,8 @@ def lint_experiment(exp_dir: Path, read_pins: Callable[[], dict] | None = None) 
     return problems
 
 
-def check_campaign_summaries(sim_dir: Path = mx.SIM_DIR) -> list[str]:
+def check_campaign_summaries(sim_dir: Path = mx.SIM_DIR,
+                             read_manifest: ManifestReader | None = None) -> list[str]:
     """Problems with every stored campaign summary under `sim_dir`, each named by its experiment.
 
     A regular `sim/<slug>/campaigns/<name>.md` (`run_store_evidence.py`) is a standalone
@@ -344,9 +377,11 @@ def check_campaign_summaries(sim_dir: Path = mx.SIM_DIR) -> list[str]:
     table on their own, whether or not a `records/<name>.md` or any prose names it, and in an
     experiment with a corner testbench, a Monte Carlo testbench, both or neither. Prose that
     explains how a campaign was used is not parsed: a summary no record mentions, a superseded
-    run kept for its stored bytes, is checked like any other. Each summary is read once.
+    run kept for its stored bytes, is checked like any other. Each summary is read once, and
+    each manifest they cite once through `read_manifest` (`manifest_reader`).
     """
     problems: list[str] = []
+    read_manifest = read_manifest if read_manifest is not None else manifest_reader()
     for exp in sorted(p for p in sim_dir.iterdir() if (p / "campaigns").is_dir()):
         repo = exp.parent.parent
         for summary in sorted((exp / "campaigns").glob("*.md")):
@@ -358,7 +393,7 @@ def check_campaign_summaries(sim_dir: Path = mx.SIM_DIR) -> list[str]:
             except (OSError, UnicodeDecodeError) as exc:
                 problems.append(f"{exp.name}: {ident}: unreadable campaign summary ({exc})")
                 continue
-            problems += [f"{exp.name}: {p}" for p in check_stored_summary(text, ident, repo)]
+            problems += [f"{exp.name}: {p}" for p in check_stored_summary(text, ident, repo, read_manifest)]
     return problems
 
 
@@ -368,10 +403,12 @@ def lint_all(sim_dir: Path = mx.SIM_DIR, read_pins: Callable[[], dict] | None = 
 
     One `read_pins` (`mx.pin_reader`) serves the whole invocation -- both record families -- and
     is read lazily, so a tree with no committed record never opens sim/pdk-pins.json. Without one
-    this invocation makes its own; the next invocation reads the file anew.
+    this invocation makes its own; the next invocation reads the file anew. One `manifest_reader`
+    likewise serves every citation of all three passes.
     """
     problems: list[str] = []
     read_pins = read_pins if read_pins is not None else mx.pin_reader()
+    read_manifest = manifest_reader()
     for matrix_id, cfg in mx.APPROVED_MATRICES.items():
         path = sim_dir / cfg["file"]
         if matrix_id != mx.LEGACY_ID and not path.is_file():
@@ -382,11 +419,11 @@ def lint_all(sim_dir: Path = mx.SIM_DIR, read_pins: Callable[[], dict] | None = 
         except (OSError, ValueError, mx.MatrixError) as exc:
             problems.append(f"{cfg['file']}: {exc}")
     for exp in sorted(p for p in sim_dir.iterdir() if (p / "testbench" / "tb.json").is_file()):
-        problems += [f"{exp.name}: {p}" for p in lint_experiment(exp, read_pins)]
-    problems += check_campaign_summaries(sim_dir)
+        problems += [f"{exp.name}: {p}" for p in lint_experiment(exp, read_pins, read_manifest)]
+    problems += check_campaign_summaries(sim_dir, read_manifest)
     from . import mismatch_lint  # experiments with testbench/mc.json (mismatch Monte Carlo)
 
-    return problems + mismatch_lint.lint_all(sim_dir, read_pins)
+    return problems + mismatch_lint.lint_all(sim_dir, read_pins, read_manifest)
 
 
 def main(argv=None) -> int:
