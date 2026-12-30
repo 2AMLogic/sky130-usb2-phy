@@ -85,6 +85,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     analog_erc_fields,
     clock_domain_coverage,
     fv_counts,
+    fv_netlist_source,
     is_pinned_erc_deck,
     sdf_dropped_counts,
     supply_net_correspondence,
@@ -3322,16 +3323,9 @@ def check_postlayout(
         sdf_pin = "sha256:" + str(provenance.get("sdf_sha256", "")).removeprefix("sha256:")
         if ((block.get("sdf") or {}).get("file") or {}).get("sha256") != sdf_pin or sdf_pin != artifact_hashes.get(sdf_rel):
             findings.add(tag, f"{name}: {label}.sdf.file.sha256, the envelope's provenance.sdf_sha256 and the {sdf_rel} artifact hash must agree")
-        sources = [e for e in (environment.get("sources") or []) if isinstance(e, dict)]
         dut = block.get("design_under_test") or {}
-        netlist_pin = next(
-            (
-                e.get("sha256")
-                for e in sources
-                if isinstance(e.get("path"), str) and Path(e["path"]).name == Path(PHYSICAL_LAYOUT_COPIES[2]).name
-            ),
-            None,
-        )
+        dut_entry = fv_netlist_source(environment.get("sources"), PHYSICAL_LAYOUT_COPIES[2]) or {}
+        netlist_pin = dut_entry.get("sha256")
         if dut.get("path") != PHYSICAL_LAYOUT_COPIES[2]:
             findings.add(tag, f"{name}: {label}.design_under_test.path is {dut.get('path')!r}, not the as-built netlist")
         elif dut.get("sha256") != netlist_pin or dut.get("sha256") != design_pin:
