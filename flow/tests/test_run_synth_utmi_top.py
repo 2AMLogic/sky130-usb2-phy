@@ -263,7 +263,9 @@ def test_dry_run_startup_does_not_load_the_postlayout_driver():
 NETLIST_TEXT = f"module {rs.TOP}(); endmodule\n"
 
 
-def install_fake_synthesize(monkeypatch, submitted: list[bytes], after_request=None) -> None:
+def install_fake_synthesize(
+    monkeypatch, submitted: list[bytes], after_request=None, netlist_text: str = NETLIST_TEXT
+) -> None:
     """Stand in for `klt synthesize`: each run gets the redacted-path envelope klt
     gives a request under git-ignored `flow/build/` (#957), with the netlist and
     stats `main` chains left beside the request. The bytes each run was handed
@@ -274,7 +276,7 @@ def install_fake_synthesize(monkeypatch, submitted: list[bytes], after_request=N
         submitted.append((Path(cwd) / "request-synth.json").read_bytes())
         run_dir = Path(cwd) / RUN_DIR
         run_dir.mkdir(parents=True)
-        (run_dir / f"{rs.TOP}_synth.v").write_text(NETLIST_TEXT)
+        (run_dir / f"{rs.TOP}_synth.v").write_text(netlist_text)
         (run_dir / f"{rs.TOP}_stats.json").write_text(json.dumps({"modules": {}}))
         if after_request is not None:
             after_request(len(submitted))
@@ -284,7 +286,7 @@ def install_fake_synthesize(monkeypatch, submitted: list[bytes], after_request=N
             "instance_count": 0,
             "area_um2": 0,
             "sequential_area_um2": 0,
-            "netlist_sha256": check_records.sha256_bytes(NETLIST_TEXT.encode()).removeprefix("sha256:"),
+            "netlist_sha256": check_records.sha256_bytes(netlist_text.encode()).removeprefix("sha256:"),
             "provenance": {"deck": {"name": "mock"}, "klt_version": "mock"},
         }
 
@@ -362,6 +364,129 @@ def written_record(pub: SimpleNamespace) -> tuple[dict, check_records.Findings]:
     meta = check_records.extract_record_meta(written.read_text(), written, findings)
     pub.parsed[written] = meta
     return meta, findings
+
+
+@pytest.fixture
+def artifact_dir(publication, monkeypatch) -> Path:
+    """Give the publication a known record ID so tests can watch or pre-create its archive."""
+
+    class FixedDatetime(rs.dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 2, 1, tzinfo=tz)
+
+    monkeypatch.setattr(rs.dt, "datetime", FixedDatetime)
+    monkeypatch.setattr(run_flow, "git_revision", lambda: "a" * 40)
+    return publication.records.parent / "artifacts" / f"20260201-000000-aaaaaaa-{NOMINAL}"
+
+
+def test_archive_citations_match_files_in_order_without_readback(publication, artifact_dir, tmp_path, monkeypatch):
+    paths = [
+        artifact_dir / "functional-verification-gatelevel-report.json",
+        artifact_dir / "functional-verification-rtl-report.json",
+        artifact_dir / "request-gatelevel-fv.json",
+        artifact_dir / "request-synth.json",
+        artifact_dir / "synthesize-report.json",
+    ]
+    reads = record_file_reads(monkeypatch, *paths)
+    install_fake_synthesize(monkeypatch, [])
+
+    assert rs.main([]) == 0
+
+    assert reads == {path: [] for path in paths}
+    assert sorted(artifact_dir.iterdir()) == paths
+    meta, _ = written_record(publication)
+    assert meta["provenance"]["artifacts"] == [
+        {"path": path.relative_to(tmp_path).as_posix(), "content_hash": check_records.sha256_file(path)}
+        for path in [*paths, tmp_path / rs.NETLIST_REL]
+    ]
+
+
+def test_substituted_synthesis_report_is_flagged_by_lint(publication, artifact_dir, tmp_path, monkeypatch):
+    report = artifact_dir / "synthesize-report.json"
+    write_bytes = Path.write_bytes
+    original: list[bytes] = []
+
+    def substitute_after_write(path, data):
+        size = write_bytes(path, data)
+        if path == report:
+            original.append(data)
+            write_bytes(path, b'{"substituted": true}\n')
+        return size
+
+    monkeypatch.setattr(Path, "write_bytes", substitute_after_write)
+    monkeypatch.setattr(check_records, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(rs, "fv_run", lambda *args: ({"status": "pass"}, 0))
+    install_fake_synthesize(monkeypatch, [])
+    assert rs.main([]) == 0
+
+    meta, findings = written_record(publication)
+    (payload,) = original
+    rel = report.relative_to(tmp_path).as_posix()
+    assert {"path": rel, "content_hash": check_records.sha256_bytes(payload)} in meta["provenance"]["artifacts"]
+    record = publication.records / f"{meta['record_id']}.md"
+    check_records.check_synthesis_only(meta, record, findings, reads=check_records.FileReads())
+    ((tag, message),) = findings.items
+    assert tag == "synthesis-only" and f"artifact {rel} has changed" in message
+
+
+def test_publication_requires_a_fresh_artifact_directory(publication, artifact_dir, tmp_path, monkeypatch):
+    monkeypatch.setattr(check_records, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(rs, "fv_run", lambda *args: ({"status": "pass"}, 0))
+    install_fake_synthesize(monkeypatch, [])
+    assert rs.main([]) == 0
+    meta, findings = written_record(publication)
+    record = publication.records / f"{meta['record_id']}.md"
+
+    def published() -> dict[Path, bytes]:
+        paths = [*artifact_dir.iterdir(), *publication.records.iterdir(), tmp_path / rs.NETLIST_REL]
+        return {path: path.read_bytes() for path in paths}
+
+    before = published()
+    install_fake_synthesize(monkeypatch, [], netlist_text=NETLIST_TEXT + "// a different run\n")
+
+    with pytest.raises(FileExistsError):
+        rs.main([])
+
+    assert published() == before
+    check_records.check_synthesis_only(meta, record, findings, reads=check_records.FileReads())
+    assert findings.items == []
+
+
+def test_overlapping_run_is_refused_and_the_chain_stays_single(publication, monkeypatch, capsys):
+    ticks = iter(range(1000))
+
+    class TickingDatetime(rs.dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 2, 1, tzinfo=tz) + rs.dt.timedelta(seconds=next(ticks))
+
+    monkeypatch.setattr(rs.dt, "datetime", TickingDatetime)
+    overlapping: list[int] = []
+
+    def fv_run(*args):
+        if not overlapping:  # a second run starts while the first is verifying
+            overlapping.append(-1)
+            overlapping[0] = rs.main([])
+        return {}, 0
+
+    monkeypatch.setattr(rs, "fv_run", fv_run)
+    install_fake_synthesize(monkeypatch, [])
+
+    assert rs.main([]) == 0
+
+    assert overlapping == [2]
+    assert "another run holds the writer lock" in capsys.readouterr().err
+    first, _ = written_record(publication)  # exactly one record was published
+    assert first["supersedes"] == publication.latest_synth
+    lookup = (publication.records, NOMINAL, "synthesis-only")
+    assert run_flow.latest_record_of_kind(*lookup) == first["record_id"]
+
+    assert rs.main([]) == 0  # the lock was released
+
+    second, _ = written_record(publication)
+    assert second["supersedes"] == first["record_id"]
+    assert run_flow.latest_record_of_kind(*lookup) == second["record_id"]
 
 
 def test_written_record_supersedes_latest_synthesis_in_its_corner(publication, monkeypatch):
@@ -557,7 +682,7 @@ def test_destination_changed_during_gate_level_verification_prevents_publication
     assert rs.main([]) == 2
     assert dest.read_bytes() == b"edited during gate-level verification"
     assert set(publication.records.iterdir()) == publication.parsed.keys()
-    assert not (publication.records.parent / "artifacts").exists()
+    assert list((publication.records.parent / "artifacts").glob("*")) == []
 
 
 # --------------------------------------------------------------------------
