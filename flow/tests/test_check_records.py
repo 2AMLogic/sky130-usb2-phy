@@ -3686,56 +3686,49 @@ def serve_flow_documents(
     return opens
 
 
-@each_flow_document
-def test_flow_document_is_read_once_per_lint(monkeypatch: pytest.MonkeyPatch, rel: str):
-    """One open of the document serves rules 3, 4 and 6 for every record.
+def test_flow_configuration_is_read_once_per_lint(monkeypatch: pytest.MonkeyPatch):
+    """Validation and freshness share each file's first read for one lint invocation.
 
-    The one open serves the committed JSON with a newline appended: another
-    file, the same document, so the rules that judge by it stay quiet. From
-    the second open on the committed bytes are back, so a rule 4 that read for
-    itself would find every pin intact: a standing record goes stale only
-    because the lint compares against the bytes it parsed, and a superseded
-    record keeps its freshness exemption.
+    An extra newline on the first open preserves the JSON but changes the digest
+    of every cited file. Later opens see the committed bytes again.
     """
-    document = FLOW_DIR / Path(rel).name
-    committed = document.read_bytes()
-    served = {document: committed + b"\n"}
-    opens = serve_flow_documents(monkeypatch, served, {document: committed})
-    standing = records_citing(FLOW_DIR, rel)
-    assert len(standing) > 1, "fixture: several standing records must cite the document"
+    flow_documents = [REPO_ROOT / rel for rel in FLOW_DOCUMENTS]
+    templates = list(FLOW_DIR.glob("request-*.json"))
+    stub_templates = {path for path in templates if path.name.endswith("-utmi_stub.json")}
+    assert 0 < len(stub_templates) < len(templates), "fixture: need both retired and live templates"
 
+    documents = sorted(flow_documents + templates)
+    committed = {path: path.read_bytes() for path in documents}
+    first_read = {path: data + b"\n" for path, data in committed.items()}
+    expected = []
+    for path in documents:
+        rel = path.relative_to(REPO_ROOT).as_posix()
+        citations = records_citing(FLOW_DIR, rel)
+        if path in flow_documents:
+            assert len(set(citations)) > 1, f"fixture: several standing records must cite {rel}"
+        elif path in stub_templates:
+            assert not citations, f"frozen stub records should be exempt from freshness for {rel}"
+        else:
+            assert citations, f"fixture: a standing record must cite {rel}"
+
+        recorded = sha256_bytes(committed[path])
+        observed = sha256_bytes(first_read[path])
+        expected.extend(
+            ("freshness", f"{name}: provenance input {rel} has changed since this record was written "
+             f"(recorded {recorded}, now {observed}){STALE_TAIL}")
+            for name in citations
+        )
+
+    opens = serve_flow_documents(monkeypatch, first_read, committed)
     code, findings = run_lint(FLOW_DIR)
-
+    assert sorted(opens) == documents
     assert code == 1
-    assert opens == [document], f"the lint opened {rel} {len(opens)} time(s)"
-    stale = findings_msg(findings, "freshness")
-    assert {m.split(":")[0] for m in stale} == set(standing)
-    assert all(
-        f"provenance input {rel} has changed since this record was written (recorded " in m
-        and f", now {sha256_bytes(committed + b'\n')}){STALE_TAIL}" in m
-        for m in stale
-    ), stale
-    assert len(findings.items) == len(stale), findings.items
+    assert sorted(findings.items) == sorted(expected)
 
-
-@each_flow_document
-def test_each_lint_reads_the_flow_document_for_itself(monkeypatch: pytest.MonkeyPatch, rel: str):
-    """The read lives one lint: the next lint in the same process reads again.
-
-    Nothing may survive on the module between `main` calls, or one lint's
-    document would go on judging -- and hashing for -- every later one.
-    """
-    document = FLOW_DIR / Path(rel).name
-    committed = document.read_bytes()
-    served = {document: committed + b"\n"}
-    opens = serve_flow_documents(monkeypatch, served)
-
-    assert run_lint(FLOW_DIR)[0] == 1
-    served[document] = committed
     code, findings = run_lint(FLOW_DIR)
-
+    assert sorted(opens[len(documents):]) == documents
     assert code == 0, findings.items
-    assert opens == [document, document]
+    assert findings.items == []
 
 
 @each_flow_document
@@ -3867,19 +3860,6 @@ def test_an_alternate_flow_dir_never_vouches_for_a_citation_of_the_repo_document
 # attested as another. Rule 7 and rule 4 now take the lint's one read of each
 # template, as the corner matrix and DRC coverage rules do of theirs.
 # --------------------------------------------------------------------------
-REQUEST_TEMPLATES = tuple(sorted(p.name for p in FLOW_DIR.glob("request-*.json")))
-# One template the corner pass also judges, and one it does not. Both are the
-# real top's: a standing record must cite the template for it to go stale, and
-# the stub's are cited by frozen records only.
-REQUEST_LIFETIME_TEMPLATES = ("request-sta-usb_utmi_top.json", "request-extract-usb_utmi_top.json")
-# The retired stub driver's templates: committed, rule-7 validated, and cited
-# by frozen records only.
-STUB_REQUEST_TEMPLATES = frozenset(
-    name for name in REQUEST_TEMPLATES if name.endswith("-utmi_stub.json")
-)
-assert STUB_REQUEST_TEMPLATES, "the stub request templates are gone from flow/"
-
-
 def sandbox_as_repo_root(sandbox: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Make the sandbox's parent stand in for the repository root.
 
@@ -3895,72 +3875,6 @@ def sandbox_as_repo_root(sandbox: Path, monkeypatch: pytest.MonkeyPatch) -> Path
     artifacts = Path("smoke-utmi_stub/artifacts")
     (sandbox / artifacts).symlink_to(FLOW_DIR / artifacts, target_is_directory=True)
     return repo_root
-
-
-def test_request_templates_are_read_once_per_lint(monkeypatch: pytest.MonkeyPatch):
-    """One open of each request serves rules 4 and 7 and the corner pass for every record.
-
-    The one open serves the committed JSON with a newline appended: the same
-    document, so the schema and PDK checks stay quiet, and from a second open
-    on the committed bytes would be back, with every pin intact. A standing
-    record goes stale only because the lint compares its citation against the
-    bytes it decoded. Each template has its own digest, so one lint judges all
-    of them.
-
-    Rule 7 still loads every committed template, the stub's among them; only
-    a record the lint asks freshness of can go stale on one, and the stub's
-    templates are cited by its frozen records alone.
-    """
-    documents = [FLOW_DIR / name for name in REQUEST_TEMPLATES]
-    committed = {document: document.read_bytes() for document in documents}
-    served = {document: data + b"\n" for document, data in committed.items()}
-    opens = serve_flow_documents(monkeypatch, served, committed)
-
-    code, findings = run_lint(FLOW_DIR)
-
-    assert code == 1
-    assert sorted(opens) == documents, "a template was not opened exactly once"
-    stale = findings_msg(findings, "freshness")
-    expected = 0
-    for document, data in committed.items():
-        rel = f"flow/{document.name}"
-        citations = records_citing(FLOW_DIR, rel)
-        if document.name in STUB_REQUEST_TEMPLATES:
-            assert citations == [], f"a frozen record is asked freshness of {rel}"
-            continue
-        assert citations, f"fixture: a standing record must cite {rel}"
-        expected += len(citations)
-        of_template = [
-            m
-            for m in stale
-            if f"provenance input {rel} has changed since this record was written (recorded " in m
-            and f", now {sha256_bytes(data + b'\n')}){STALE_TAIL}" in m
-        ]
-        assert sorted(m.split(":")[0] for m in of_template) == sorted(citations), (rel, stale)
-    assert expected, "fixture: no live record cites a template"
-    assert len(findings.items) == len(stale) == expected, findings.items
-
-
-@pytest.mark.parametrize("name", REQUEST_LIFETIME_TEMPLATES)
-def test_each_lint_reads_the_request_template_for_itself(
-    monkeypatch: pytest.MonkeyPatch, name: str
-):
-    """The read lives one lint: the next lint in the same process reads again.
-
-    Nothing may survive on the module between `main` calls, or one lint's
-    request would go on judging -- and hashing for -- every later one.
-    """
-    document = FLOW_DIR / name
-    committed = document.read_bytes()
-    served = {document: committed + b"\n"}
-    opens = serve_flow_documents(monkeypatch, served)
-
-    assert run_lint(FLOW_DIR)[0] == 1
-    served[document] = committed
-    code, findings = run_lint(FLOW_DIR)
-
-    assert code == 0, findings.items
-    assert opens == [document, document]
 
 
 def test_an_alternate_flow_dir_never_vouches_for_a_citation_of_the_repo_request(
