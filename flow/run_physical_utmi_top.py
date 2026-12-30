@@ -127,6 +127,8 @@ from check_records import (  # noqa: E402  (path set above on purpose)
 from record_projections import (  # noqa: E402  (path set above on purpose)
     LAYOUT_OF_RECORD_CORNER,
     LAYOUT_OF_RECORD_DECISION,
+    PHYSICAL_REPORT_FILENAMES,
+    PHYSICAL_REQUEST_FILENAMES,
     STA_TIMING_FIELDS,
     utmi_erc_fields,
 )
@@ -167,27 +169,8 @@ PLAN_VERILOG = "<PAR verilog_path>"
 # directory, as the netlist is staged for the openroad wrapper).
 TIMED_DEF_DIR = "layout-of-record"
 # Work-directory / artifact file names, per stage.
-REPORT_NAMES = {
-    "place_and_route": "place-and-route-report.json",
-    "sta": "sta-report.json",
-    "sta_clk_144": "sta-clk_144-report.json",
-    "sta_clk_utmi": "sta-clk_utmi-report.json",
-    "sta_cdc": "sta-cdc-report.json",
-    "extract": "extract-report.json",
-    "lvs": "lvs-report.json",
-    "drc": "drc-report.json",
-    "erc": "erc-report.json",
-}
-REQUEST_NAMES = {
-    "place_and_route": "request-par.json",
-    "sta": "request-sta.json",
-    "sta_clk_144": "request-sta-clk_144.json",
-    "sta_clk_utmi": "request-sta-clk_utmi.json",
-    "sta_cdc": "request-sta-cdc.json",
-    "extract": "invocation-extract.json",
-    "lvs": "request-lvs.json",
-    "drc": "invocation-drc.json",
-}
+REPORT_NAMES = PHYSICAL_REPORT_FILENAMES
+REQUEST_NAMES = PHYSICAL_REQUEST_FILENAMES
 
 CLOCK_PORT = "clk_144"
 CLOCK_PERIOD_NS = 6.944
