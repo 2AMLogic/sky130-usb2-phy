@@ -1449,41 +1449,36 @@ ITEM7_SPEF = "layout/usb_utmi_top.spef"
 def _latest_digital_records(root: Path) -> dict[str, tuple[str, dict]]:
     """The latest standing record of each kind under flow/utmi-top/records.
 
-    A candidate is a file whose stem ends in one of the two scanned corners;
-    no other file is opened. One scan reads every candidate's metadata once and keys the result by
-    `record_kind`, so the digital checks of one gate run share a single
-    selection (issue #624). Two corners are scanned, for the two jobs decision
-    record 0017 separates: the `physical` record is the layout-of-record
-    corner's (the run that wrote the committed stream); the `synthesis-only`
-    and `postlayout-verification` records are the nominal corner's (the
-    synthesis and the SDF delay corner). Per kind the record with the greatest
-    filename stem wins, whatever order the glob yields. A record whose
-    metadata cannot be read or parsed is skipped, and one of another corner,
-    of no string kind, or of a kind that is not its corner's to supply, is
-    ignored -- never selected for any consumer.
+    The digital checks share one selection per gate run (issue #624).
+    Decision record 0017 assigns the physical record to the layout-of-record
+    corner and the synthesis-only and post-layout records to the nominal corner.
+    Visit eligible filename stems in descending order, skipping unreadable or
+    unparseable headers. The first record with its kind's required corner in
+    both the filename and the metadata wins. Stop once every kind has a winner.
     """
-    wanted = {
+    remaining = {
         ITEM2_RECORD_KIND: ITEM2_LAYOUT_OF_RECORD_CORNER,
         "synthesis-only": ITEM7_NOMINAL_CORNER,
         ITEM7_RECORD_KIND: ITEM7_NOMINAL_CORNER,
     }
-    suffixes = tuple({f"-{corner}" for corner in wanted.values()})
+    suffixes = tuple({f"-{corner}" for corner in remaining.values()})
     latest: dict[str, tuple[str, dict]] = {}
-    for path in (root / ITEM7_RECORDS).glob("*.md"):
-        if not path.stem.endswith(suffixes):
-            continue
+    candidates = (path for path in (root / ITEM7_RECORDS).glob("*.md") if path.stem.endswith(suffixes))
+    for path in sorted(candidates, key=lambda path: path.stem, reverse=True):
         try:
             meta = _record_meta(path)
         except (OSError, ValueError):
             continue
         kind = meta.get("record_kind")
-        if not isinstance(kind, str) or wanted.get(kind) != meta.get("corner"):
+        if not isinstance(kind, str) or kind not in remaining:
             continue
-        if not path.stem.endswith(f"-{meta['corner']}"):
+        corner = remaining[kind]
+        if meta.get("corner") != corner or not path.stem.endswith(f"-{corner}"):
             continue
-        found = latest.get(kind)
-        if found is None or path.stem > found[0]:
-            latest[kind] = (path.stem, meta)
+        latest[kind] = (path.stem, meta)
+        del remaining[kind]
+        if not remaining:
+            break
     return latest
 
 def _physical_artifacts(
