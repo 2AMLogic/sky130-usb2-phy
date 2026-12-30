@@ -75,9 +75,7 @@ def _load_leaf_module(leaf: str):
 def _latest_committed_record(leaf: str) -> tuple[Path, dict, Path]:
     records_dir = FLOW_DIR / f"analog-layout-{leaf}" / "records"
     latest = max(records_dir.glob("2*.md"))
-    match = _META_RE.search(latest.read_text(encoding="utf-8"))
-    assert match is not None, f"missing record-meta block in {latest}"
-    meta = json.loads(match.group(1))
+    meta = _extract_meta(latest)
     artifacts_dir = FLOW_DIR / f"analog-layout-{leaf}" / "artifacts" / latest.stem
     return latest, meta, artifacts_dir
 
@@ -90,7 +88,7 @@ def _extract_meta(record_path: Path) -> dict:
 
 def _prepare_scratch_leaf(
     tmp_path: Path, leaf: str, monkeypatch: pytest.MonkeyPatch
-) -> tuple[Path, Path, object, run_checks_common.LeafConfig, dict[str, str]]:
+) -> tuple[Path, Path, object, run_checks_common.LeafConfig, dict[str, str], dict]:
     scratch_root = tmp_path / "repo"
     scratch_leaf = scratch_root / "layout" / "analog" / leaf
     scratch_leaf.parent.mkdir(parents=True, exist_ok=True)
@@ -155,7 +153,7 @@ def _prepare_scratch_leaf(
         stage: (artifacts_dir / filename).read_text(encoding="utf-8")
         for stage, filename in run_checks_common.REPORTS.items()
     }
-    return scratch_root, fake_pdk, leaf_mod, cfg, frozen_reports
+    return scratch_root, fake_pdk, leaf_mod, cfg, frozen_reports, committed_meta
 
 
 def _install_mock_subprocesses(
@@ -295,7 +293,7 @@ def _artifact_digests(meta: dict) -> dict[str, str]:
 def test_all_leaves_match_committed_record_metadata_and_native_lvs_request(
     leaf: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    scratch_root, fake_pdk, leaf_mod, cfg, frozen_reports = _prepare_scratch_leaf(
+    scratch_root, fake_pdk, leaf_mod, cfg, frozen_reports, committed_meta = _prepare_scratch_leaf(
         tmp_path, leaf, monkeypatch
     )
     captured = _install_mock_subprocesses(monkeypatch, frozen_reports)
@@ -343,7 +341,6 @@ def test_all_leaves_match_committed_record_metadata_and_native_lvs_request(
     records = sorted((scratch_root / "flow" / cfg.experiment / "records").glob("2*.md"))
     assert len(records) == 1
     new_meta = _extract_meta(records[0])
-    _, committed_meta, _ = _latest_committed_record(leaf)
 
     assert revision_lookups == [first_sha]
     assert new_meta["git_revision"] == first_sha
@@ -408,7 +405,7 @@ def test_reports_are_the_byte_exact_stdout_with_a_final_newline(
     """Each working report, and with `--record` each frozen copy, is the
     invocation's own UTF-8 stdout, with one final newline added when the tool
     omitted it (issue #1043)."""
-    scratch_root, _, leaf_mod, cfg, frozen_reports = _prepare_scratch_leaf(
+    scratch_root, _, leaf_mod, cfg, frozen_reports, _ = _prepare_scratch_leaf(
         tmp_path, leaf, monkeypatch
     )
     stdout = {
@@ -466,7 +463,7 @@ def test_writer_records_the_shared_projection_with_the_leaf_s_own_supplies(
     """`build_meta` projects the run's curated LVS report, with the leaf's
     configured supply pair, through the one shared projection the lint expects
     (issue #748)."""
-    _scratch_root, fake_pdk, _, cfg, frozen_reports = _prepare_scratch_leaf(
+    _scratch_root, fake_pdk, _, cfg, frozen_reports, _ = _prepare_scratch_leaf(
         tmp_path, "dplus_pullup", monkeypatch
     )
     reports = {stage: json.loads(text) for stage, text in frozen_reports.items()}
@@ -499,7 +496,7 @@ def test_writer_records_the_shared_erc_projection_of_its_in_memory_report(
     """`build_meta` takes the eleven ERC fields from the report object its
     checks read, through the one projection the lint re-applies to the frozen
     copy (issue #1053), and the stage keeps its keys where they were."""
-    _scratch_root, fake_pdk, _, cfg, frozen_reports = _prepare_scratch_leaf(
+    _scratch_root, fake_pdk, _, cfg, frozen_reports, _ = _prepare_scratch_leaf(
         tmp_path, "dplus_pullup", monkeypatch
     )
     reports = {stage: json.loads(text) for stage, text in frozen_reports.items()}
@@ -545,7 +542,7 @@ def _run_leaf_with_skipped_erc_rows(
 ) -> tuple[Path, int, list[Path]]:
     """Run one leaf's `--record` against its frozen reports, with `skipped` as
     the ERC coverage's `skipped` rows: the scratch root, exit code and records."""
-    scratch_root, _, leaf_mod, cfg, frozen_reports = _prepare_scratch_leaf(
+    scratch_root, _, leaf_mod, cfg, frozen_reports, _ = _prepare_scratch_leaf(
         tmp_path, leaf, monkeypatch
     )
     erc = json.loads(frozen_reports["erc"])
@@ -615,7 +612,7 @@ def test_live_isolation_layer_measurements_match_committed_records():
 def test_driver_renamed_reference_updates_generation_tool_and_provenance(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    scratch_root, _, driver_mod, cfg, frozen_reports = _prepare_scratch_leaf(
+    scratch_root, _, driver_mod, cfg, frozen_reports, _ = _prepare_scratch_leaf(
         tmp_path, "differential_driver", monkeypatch
     )
     captured = _install_mock_subprocesses(monkeypatch, frozen_reports)
@@ -663,7 +660,7 @@ def test_driver_renamed_reference_updates_generation_tool_and_provenance(
 def test_native_request_is_read_once_per_run(
     leaf: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    scratch_root, _, leaf_mod, cfg, frozen_reports = _prepare_scratch_leaf(
+    scratch_root, _, leaf_mod, cfg, frozen_reports, _ = _prepare_scratch_leaf(
         tmp_path, leaf, monkeypatch
     )
     _install_mock_subprocesses(monkeypatch, frozen_reports)
@@ -713,7 +710,7 @@ def test_native_request_is_read_once_per_run(
 def test_driver_rejects_unsafe_generated_reference_destinations(
     bad_reference: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
 ):
-    scratch_root, _, driver_mod, cfg, frozen_reports = _prepare_scratch_leaf(
+    scratch_root, _, driver_mod, cfg, frozen_reports, _ = _prepare_scratch_leaf(
         tmp_path, "differential_driver", monkeypatch
     )
     captured = _install_mock_subprocesses(monkeypatch, frozen_reports)
@@ -742,7 +739,7 @@ def test_driver_rejects_unsafe_generated_reference_destinations(
 def test_driver_rejects_symlink_generated_reference_destination(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    scratch_root, _, _, cfg, frozen_reports = _prepare_scratch_leaf(
+    scratch_root, _, _, cfg, frozen_reports, _ = _prepare_scratch_leaf(
         tmp_path, "differential_driver", monkeypatch
     )
     captured = _install_mock_subprocesses(monkeypatch, frozen_reports)
@@ -776,7 +773,7 @@ def test_driver_rejects_symlink_generated_reference_destination(
 def test_driver_rejects_destination_sharing_the_source_inode(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    scratch_root, _, driver_mod, cfg, frozen_reports = _prepare_scratch_leaf(
+    scratch_root, _, driver_mod, cfg, frozen_reports, _ = _prepare_scratch_leaf(
         tmp_path, "differential_driver", monkeypatch
     )
     source = scratch_root / cfg.netlist
@@ -797,7 +794,7 @@ def test_driver_rejects_destination_sharing_the_source_inode(
 def test_driver_publishes_generated_reference_as_a_fresh_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    _, fake_pdk, _, cfg, frozen_reports = _prepare_scratch_leaf(
+    _, fake_pdk, _, cfg, frozen_reports, _ = _prepare_scratch_leaf(
         tmp_path, "differential_driver", monkeypatch
     )
     captured = _install_mock_subprocesses(monkeypatch, frozen_reports)
@@ -818,7 +815,7 @@ def test_driver_publishes_generated_reference_as_a_fresh_file(
 def test_non_driver_distinct_reference_appears_in_provenance_after_netlist(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, symlink_to_source: bool
 ):
-    scratch_root, _, leaf_mod, cfg, frozen_reports = _prepare_scratch_leaf(
+    scratch_root, _, leaf_mod, cfg, frozen_reports, _ = _prepare_scratch_leaf(
         tmp_path, "dplus_pullup", monkeypatch
     )
     captured = _install_mock_subprocesses(monkeypatch, frozen_reports)
@@ -854,7 +851,7 @@ def test_non_driver_distinct_reference_appears_in_provenance_after_netlist(
 def test_driver_rejects_directory_named_like_spice_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    scratch_root, _, _, cfg, frozen_reports = _prepare_scratch_leaf(
+    scratch_root, _, _, cfg, frozen_reports, _ = _prepare_scratch_leaf(
         tmp_path, "differential_driver", monkeypatch
     )
     captured = _install_mock_subprocesses(monkeypatch, frozen_reports)
@@ -875,7 +872,7 @@ def test_build_meta_direct_call_records_the_reference_of_the_request_it_is_given
 ):
     """`build_meta` does not re-read `request-lvs.json`: the reference and
     the request digest it records are the validated request's (issue #1029)."""
-    scratch_root, fake_pdk, _, cfg, frozen_reports = _prepare_scratch_leaf(
+    scratch_root, fake_pdk, _, cfg, frozen_reports, _ = _prepare_scratch_leaf(
         tmp_path, "differential_driver", monkeypatch
     )
     renamed_rel = "layout/analog/differential_driver/direct-meta-ref.spice"
@@ -950,7 +947,7 @@ def test_resolve_supersedes_names_an_existing_tip_and_refuses_any_other_id(tmp_p
 def test_record_supersedes_the_named_standing_tip(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    scratch_root, _, leaf_mod, cfg, frozen_reports = _prepare_scratch_leaf(
+    scratch_root, _, leaf_mod, cfg, frozen_reports, _ = _prepare_scratch_leaf(
         tmp_path, "dplus_pullup", monkeypatch
     )
     _install_mock_subprocesses(monkeypatch, frozen_reports)
@@ -978,7 +975,7 @@ def test_record_supersedes_the_named_standing_tip(
 def test_record_refuses_an_unknown_supersedes_before_running(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys, unknown: str
 ):
-    scratch_root, _, leaf_mod, cfg, frozen_reports = _prepare_scratch_leaf(
+    scratch_root, _, leaf_mod, cfg, frozen_reports, _ = _prepare_scratch_leaf(
         tmp_path, "dplus_pullup", monkeypatch
     )
     captured = _install_mock_subprocesses(monkeypatch, frozen_reports)
@@ -994,7 +991,7 @@ def test_record_refuses_an_unknown_supersedes_before_running(
 
 
 def test_supersedes_requires_record(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys):
-    _, _, leaf_mod, cfg, _ = _prepare_scratch_leaf(tmp_path, "dplus_pullup", monkeypatch)
+    _, _, leaf_mod, cfg, _, _ = _prepare_scratch_leaf(tmp_path, "dplus_pullup", monkeypatch)
     monkeypatch.setattr(sys, "argv", [str(cfg.here / "run_checks.py"), "--supersedes", "x"])
     with pytest.raises(SystemExit) as exc:
         leaf_mod.main(cfg)
