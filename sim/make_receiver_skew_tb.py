@@ -203,7 +203,7 @@ def tb_spec_full():
 def targets():
     out = tb_spec_full()
     yield f"{EXP}/testbench/tb.json", json.dumps(out, indent=2) + "\n"
-    yield f"{EXP}/testbench/receiver_skew_tb.spice", deck()
+    yield f"{EXP}/testbench/{out['netlist']}", deck()
 
 
 def main(argv):

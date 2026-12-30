@@ -376,9 +376,10 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
                     continue
                 _check_inputs(d, inputs[stem])
                 rep = d / r["report"] if r.get("report") else None
-                have = rep is not None and rep.is_file()
+                if rep is not None and not rep.is_file():
+                    rep = None
                 raw: bytes | OSError | None = None
-                if have:
+                if rep is not None:
                     try:
                         raw = rep.read_bytes()
                     except OSError as exc:
@@ -388,8 +389,8 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
                     if chosen[r["request"]][0]["complete"] and not complete:
                         continue
                     del chosen[r["request"]]  # so that the replacement goes last in the envelope
-                chosen[r["request"]] = ({**r, "report": f"out/{stem}.request/report.json" if have else None,
-                                         "complete": complete, "from": d.name}, rep if have else None, raw)
+                chosen[r["request"]] = ({**r, "report": f"out/{stem}.request/report.json" if rep is not None else None,
+                                         "complete": complete, "from": d.name}, rep, raw)
         for entry, rep, raw in chosen.values():
             if rep is None:
                 continue
