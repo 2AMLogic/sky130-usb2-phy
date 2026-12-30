@@ -13,6 +13,20 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-30
 
+- **Issue #1566** (closed): Use the actual archive path in the synthesis FV request citation
+- **PR #1584**: Use the actual archive path in the synthesis FV request citation
+- **Issue #1560** (closed): Drop the stale claim in flow/README.md that the UTMI stub cocotb suite is still kept
+- **PR #1575**: Drop the stale claim in flow/README.md that the UTMI stub cocotb suite is still kept
+- **Issue #1564** (closed): Use the optional report path as the sole availability check in mismatch --from-work collection
+- **PR #1576**: refactor(sim): use the optional report path as the sole availability check in mismatch --from-work collection
+- **Issue #1561** (closed): Keep the UTMI dry run independent of previous corner summaries
+- **PR #1577**: Keep the UTMI dry run independent of previous corner summaries
+- **Issue #1574** (closed): Pin retained UTMI physical JSON from the bytes the publisher writes
+- **PR #1587**: fix(flow): pin retained UTMI physical JSON from the written bytes
+- **Issue #1567** (closed): Share the prior and new klt version comparison in Rule 8f
+- **PR #1578**: Share the prior/new klt version comparison in Rule 8f
+- **Issue #1570** (closed): Publish the batch envelopes used by the Monte Carlo runner
+- **PR #1586**: Publish the batch envelopes used by the Monte Carlo runner
 - **Issue #1502** (closed): Size the RX framer watchdog counter from its cycle limit
 - **PR #1568**: Size the RX framer watchdog counter from its cycle limit
 - **Issue #1528** (closed): Set the UTMI timing DEF once at stage launch
@@ -33,7 +47,8 @@ by the Guide triage agent. Newest entries first.
 - **PR #1551**: refactor(flow): use the request catalog for stray files and PDK checks
 - **Issue #1521** (closed): Build scratch summary file links from completed envelopes
 - **PR #1548**: refactor: derive UTMI summary file links from recorded stages
-- **PR #1557**: docs: Guide document maintenance update
+- **Issue #1381** (closed): Derive the USB packet parser’s EOP length from EOP_STATES
+- **PR #1452**: refactor(verification): derive the USB parser's EOP length from EOP_STATES
 - **Issue #1522** (closed): Share one signoff test body for malformed physical artifact rows
 - **PR #1556**: Share one signoff test body for malformed physical artifact rows
 - **Issue #1531** (closed): Share the uncited evidence scan across corner and Monte Carlo lints
@@ -44,6 +59,11 @@ by the Guide triage agent. Newest entries first.
 - **PR #1542**: Share flow record schema and kind identifiers
 - **Issue #1514** (closed): Reuse the signoff grader version across CLI repair hints
 - **PR #1547**: signoff: reuse one grader version across CLI repair hints
+- **Issue #1048** (closed): Remove the utmi_stub cocotb smoke test: the real RTL suites exercise the same simulation harness
+- **Issue #1094** (closed): Drop the historical Markdown output path from the simulation record writers
+- **Issue #1083** (closed): Remove the scratch reload of UTMI physical STA and DRC inputs
+- **Issue #1042** (closed): Remove the synthesis corner override left by the retired UTMI stub driver
+- **Issue #1071** (closed): Run PEX snapshot regressions through the CI manifest check and remove their adapter
 - **Issue #1513** (closed): Derive D+ pull-up load bench names for row 6-14 from the renderer
 - **PR #1540**: Derive D+ pull-up limit mappings from the rendered host loads
 - **Issue #1530** (closed): Share the committed evidence resealing helper across simulation lint tests
