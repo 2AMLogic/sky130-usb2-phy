@@ -27,6 +27,16 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def prefixed_sha256_bytes(data: bytes) -> str:
+    """`sha256:<hex>` of bytes already in hand, the form the flow records and signoff write."""
+    return "sha256:" + sha256_bytes(data)
+
+
+def prefixed_sha256_file(path: Path) -> str:
+    """`sha256:<hex>` of a file, streamed, in `prefixed_sha256_bytes`'s form."""
+    return "sha256:" + sha256_file(path)
+
+
 def read_text_bytes(raw: bytes, errors: str = "strict") -> str:
     """`Path.read_text()` without the file read: `raw` is decoded as `read_text()` decodes a file
     (locale encoding, universal newlines), with `errors` as `read_text(errors=...)` passes it."""

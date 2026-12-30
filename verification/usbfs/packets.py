@@ -159,32 +159,24 @@ def parse(states):
         if pid_name == "SOF":
             if len(rest) != 16:
                 raise PacketError(f"SOF field length {len(rest)} != 16")
-            frame_bits, crc_bits = rest[:11], rest[11:]
-            result["frame_number"] = value_of_bits(frame_bits)
-            result["crc_ok"] = (
-                crc.crc5_residue(frame_bits + crc_bits) == crc.CRC5_RESIDUE
-            )
+            result["frame_number"] = value_of_bits(rest[:11])
+            result["crc_ok"] = crc.crc5_residue(rest) == crc.CRC5_RESIDUE
         else:
             if len(rest) != 16:
                 raise PacketError(f"token field length {len(rest)} != 16")
-            field_bits, crc_bits = rest[:11], rest[11:]
-            result["addr"] = value_of_bits(field_bits[:7])
-            result["endp"] = value_of_bits(field_bits[7:])
-            result["crc_ok"] = (
-                crc.crc5_residue(field_bits + crc_bits) == crc.CRC5_RESIDUE
-            )
+            result["addr"] = value_of_bits(rest[:7])
+            result["endp"] = value_of_bits(rest[7:11])
+            result["crc_ok"] = crc.crc5_residue(rest) == crc.CRC5_RESIDUE
     elif pid_name in pid.DATA_PIDS:
         if len(rest) < 16:
             raise PacketError("data packet shorter than its own CRC16")
-        payload_bits, crc_bits = rest[:-16], rest[-16:]
+        payload_bits = rest[:-16]
         if len(payload_bits) % 8 != 0:
             raise PacketError(
                 f"payload bit count {len(payload_bits)} is not a whole byte count"
             )
         result["payload"] = bits_to_bytes(payload_bits)
-        result["crc_ok"] = (
-            crc.crc16_residue(payload_bits + crc_bits) == crc.CRC16_RESIDUE
-        )
+        result["crc_ok"] = crc.crc16_residue(rest) == crc.CRC16_RESIDUE
     elif pid_name in pid.HANDSHAKE_PIDS:
         if rest:
             raise PacketError(f"handshake {pid_name} has unexpected trailing bits")

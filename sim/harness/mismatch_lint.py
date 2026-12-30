@@ -203,8 +203,16 @@ def stored_coverage(fields: dict, rid: str, exp_dir: Path, data: dict,
     if len(nominal) != len(rcv_ids) * len(corners):
         return bad + [f"{rid}: mc.json receivers x corners yields ambiguous campaign object names; "
                       f"coverage cannot be derived from the manifest"]
-    basenames = {(e.get("name") or "").rsplit("/", 1)[-1] for e in data["entries"] if isinstance(e, dict)}
-    ran = {nominal[name] for name in nominal.keys() & basenames}
+    ran: set[str] = set()
+    shas: set[str] = set()  # distinct digests of the frozen mc.json object(s)
+    for e in data["entries"]:
+        if not isinstance(e, dict):
+            continue
+        base = (e.get("name") or "").rsplit("/", 1)[-1]
+        if base in nominal:
+            ran.add(nominal[base])
+        elif base == "mc.json" and isinstance(e.get("sha256"), str):
+            shas.add(e["sha256"])
     if not ran:
         return bad + [f"{rid}: the cited manifest has no mismatch campaign object "
                       f"(<receiver>-<corner>-nominal.request.json); no corner coverage could be established"]
@@ -231,10 +239,7 @@ def stored_coverage(fields: dict, rid: str, exp_dir: Path, data: dict,
     if ghost:
         bad.append(f"{rid}: Corners run claims corner(s) {ghost} for which the cited manifest shows "
                    f"no campaign evidence")
-    mc_entries = [e for e in data["entries"] if isinstance(e, dict)
-                  and (e.get("name") or "").rsplit("/", 1)[-1] == "mc.json"]
-    shas = sorted({e["sha256"] for e in mc_entries if isinstance(e.get("sha256"), str)})
-    byte_exact = len(shas) == 1 and shas[0] == spec_sha
+    byte_exact = shas == {spec_sha}
     if len(shas) != 1:
         bad.append(f"{rid}: the cited manifest has no single mc.json object; which spec the campaign "
                    f"froze cannot be established")

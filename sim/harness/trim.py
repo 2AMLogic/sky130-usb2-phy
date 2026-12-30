@@ -19,6 +19,11 @@ from __future__ import annotations
 from .integrity import finite as _finite
 
 
+def voltage_names(prefix: str, codes: int) -> list[str]:
+    """V(DP) measurement names in code order for the declared prefix and code count."""
+    return [f"{prefix}{code:02d}_v" for code in range(codes)]
+
+
 def r_eff(v_dp, vpu, r_load):
     """Effective pull-up resistance in ohm, or None if it cannot be formed (no/zero current,
     non-finite input, V(DP) not strictly between 0 and VPU)."""

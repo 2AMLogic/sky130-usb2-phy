@@ -42,11 +42,12 @@ def test_committed_specs_are_wellformed(name):
     assert mc["n"] >= need, f"n={mc['n']} cannot support target_yield {y['target_yield']} (needs {need})"
     for c in spec["corners"]:
         assert c["process"].endswith("_mm")
+    nominals: dict[tuple[str, ...], str] = {}
     for rcv in spec["receivers"]:
         assert set(rcv["limits"]) <= set(rcv["measure"])  # helper measurements (edge times, per-code R) carry no limit
         assert set(rcv["control"]["must_detect"]) <= set(rcv["limits"])
         assert set(rcv["spread_measures"]) <= set(rcv["limits"])
-        nominal, control = mm.build_body(exp, rcv, False), mm.build_body(exp, rcv, True)
+        nominal, control = mm.build_body(exp, rcv, False, nominals), mm.build_body(exp, rcv, True, nominals)
         assert nominal != control
         # the control differs from the nominal deck by the declared replacements only
         assert len(nominal.splitlines()) == len(control.splitlines())
@@ -92,10 +93,10 @@ def test_control_replacement_must_match_exactly_once(tmp_path):
     (exp / "testbench/t.spice").write_text("* t\n.param skew_v=0\n.param skew_v=0\n")
     rcv = {"id": "r", "netlist": "t.spice", "control": {"replace": [{"find": ".param skew_v=0\n", "with": "x\n"}]}}
     with pytest.raises(mm.MismatchError):
-        mm.build_body(exp, rcv, True)
+        mm.build_body(exp, rcv, True, {})
     (exp / "testbench/t.spice").write_text("* t\n")
     with pytest.raises(mm.MismatchError):
-        mm.build_body(exp, rcv, True)
+        mm.build_body(exp, rcv, True, {})
 
 
 def test_build_body_normalizes_deck_and_include_newlines(tmp_path):
@@ -106,8 +107,9 @@ def test_build_body_normalizes_deck_and_include_newlines(tmp_path):
     rcv = {"id": "r", "netlist": "t.spice", "include": ["r.inc"],
            "control": {"replace": [{"find": "R1 a b 50\n", "with": "R1 a b 75\n"}]}}
     prefix = b"* deck\n\n* ---- included: r.inc ----\n* resistor\n"
-    assert mm.build_body(tmp_path, rcv, False) == prefix + b"R1 a b 50\n"
-    assert mm.build_body(tmp_path, rcv, True) == prefix + b"R1 a b 75\n"
+    nominals: dict[tuple[str, ...], str] = {}
+    assert mm.build_body(tmp_path, rcv, False, nominals) == prefix + b"R1 a b 50\n"
+    assert mm.build_body(tmp_path, rcv, True, nominals) == prefix + b"R1 a b 75\n"
 
 
 # ---- one assembly of each nominal deck per run (#968) ----

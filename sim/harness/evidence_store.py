@@ -39,6 +39,10 @@ def manifest_rel(bench: str, rid: str) -> str:
     return f"{MANIFEST_SUBDIR.as_posix()}/{_manifest_filename(bench, rid)}"
 
 
+def manifest_citation(bench: str, rid: str, manifest_sha: str) -> str:
+    return f"{manifest_rel(bench, rid)} (manifest sha256 `{manifest_sha}`)"
+
+
 def preflight() -> None:
     """Fail closed unless a put can plausibly succeed. Stores nothing."""
     broker = os.environ.get(BROKER_ENV, "").strip()

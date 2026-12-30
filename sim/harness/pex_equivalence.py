@@ -104,11 +104,8 @@ def check_equivalence(envelope: dict, tb: dict, reference_report: dict,
     expected = expected_pairs(tb)
     committed = committed_values(reference_report)
     rows: list[dict] = []
-    ok = True
 
     def fail(cid, name, verdict, want=None, got=None):
-        nonlocal ok
-        ok = False
         rows.append({"corner_id": cid, "measurement": name, "committed": want,
                      "schematic": got, "verdict": verdict})
 
@@ -148,4 +145,4 @@ def check_equivalence(envelope: dict, tb: dict, reference_report: dict,
         else:
             fail(key[0], key[1], "MISMATCH", want, got)
             rows[-1]["rel_dev"] = dev
-    return ok, rows
+    return all(row["verdict"] == "ok" for row in rows), rows
