@@ -581,6 +581,18 @@ def test_the_mismatch_caller_stops_at_a_digest_finding(tmp_path):
     assert lint(exp) == [f"{RID}: evidence.json sha256 does not match the one cited in the record's Links"]
 
 
+def test_missing_citation_precedes_directory_findings(tmp_path):
+    exp = build_tree(tmp_path)
+    mp = exp / f"campaigns/{RID}/evidence.json"
+    rec = exp / f"records/{RID}.md"
+    rec.write_text(rec.read_text().replace(f" (evidence.json sha256 `{sha(mp.read_bytes())}`)", ""))
+    mp.unlink()
+    assert lint(exp) == [
+        f"{RID}: Links must cite the evidence.json sha256",
+        f"{RID}: {RID}/evidence.json missing",
+    ]
+
+
 # ---- one read per committed campaign deck (#738) ------------------------------------------------
 
 CONTROL_STEM = mm.campaign_stem("r", "tt", "control")

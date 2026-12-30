@@ -344,6 +344,16 @@ def test_a_wrong_citation_fails_the_record_lint_reading_the_manifest_once(commit
     assert opened == [mp]
 
 
+def test_missing_citation_precedes_directory_findings(committed, repo):
+    _, mp, _ = committed
+    recite(repo, "")
+    mp.unlink()
+    assert problems(repo, append_only=False) == [
+        f"{EXP.name}: {PASS_RID}: Links must cite the evidence.json sha256",
+        f"{EXP.name}: {PASS_RID}: {PASS_RID}/evidence.json missing",
+    ]
+
+
 def test_the_corner_caller_checks_on_past_a_digest_finding(committed, repo):
     """A digest finding does not stop the corner caller's status check."""
     _, mp, _ = committed
