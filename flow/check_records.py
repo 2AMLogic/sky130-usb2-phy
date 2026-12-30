@@ -86,6 +86,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     clock_domain_coverage,
     fv_counts,
     is_pinned_erc_deck,
+    is_whitebox_name_failure,
     sdf_dropped_counts,
     supply_net_correspondence,
     utmi_erc_fields,
@@ -3365,12 +3366,7 @@ def check_postlayout(
         for ex_name, entry in excluded.items():
             test = full_tests.get(ex_name) or {}
             nets_read = entry.get("reads") or []
-            message = str(test.get("error_message") or "")
-            if (
-                test.get("status") == "passed"
-                or test.get("error_type") != "AttributeError"
-                or not any(f"child object named {net}" in message for net in nets_read)
-            ):
+            if not is_whitebox_name_failure(test, nets_read):
                 findings.add(
                     tag,
                     f"{name}: excluded test {ex_name} did not fail on the full-suite run with "

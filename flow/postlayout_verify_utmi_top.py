@@ -87,6 +87,7 @@ from record_projections import (  # noqa: E402
     ClockCoverageError,
     clock_domain_coverage,
     fv_counts,
+    is_whitebox_name_failure,
     sdf_dropped_counts,
 )
 from check_records import RECORD_KIND_POSTLAYOUT, sha256_bytes  # noqa: E402  (path set above on purpose)
@@ -356,9 +357,7 @@ def classify_full_suite(report: dict) -> dict:
         message = str(test.get("error_message") or "")
         if test.get("status") == "passed":
             problems.append(f"{name} is declared white-box but passed on the as-built netlist")
-        elif test.get("error_type") != "AttributeError" or not any(
-            f"child object named {net}" in message for net in declared["reads"]
-        ):
+        elif not is_whitebox_name_failure(test, declared["reads"]):
             problems.append(
                 f"{name} is declared white-box but failed as {test.get('error_type')}: "
                 f"{message[:160]!r}, not AttributeError on {declared['reads']}"

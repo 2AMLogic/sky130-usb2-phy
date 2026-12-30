@@ -349,3 +349,34 @@ def test_sta_timing_fields_keep_record_and_diagnostic_order():
         "setup_violation_count",
         "hold_violation_count",
     )
+
+
+@pytest.mark.parametrize(
+    ("row", "expected"),
+    [
+        ({"status": "failed"}, True),
+        ({"status": "error"}, True),
+        ({"status": "passed"}, False),
+        ({"error_type": "AssertionError"}, False),
+        ({"error_message": "dut contains no child object named other_144"}, False),
+        ({"error_message": "txvalid_144 is wrong"}, False),
+        ({"error_message": None}, False),
+    ],
+)
+def test_is_whitebox_name_failure(row, expected):
+    test = {
+        "status": "failed",
+        "error_type": "AttributeError",
+        "error_message": "dut contains no child object named txvalid_144",
+        **row,
+    }
+    assert record_projections.is_whitebox_name_failure(test, ["dataout_144", "txvalid_144"]) is expected
+
+
+def test_is_whitebox_name_failure_needs_a_declared_net():
+    test = {
+        "status": "failed",
+        "error_type": "AttributeError",
+        "error_message": "dut contains no child object named txvalid_144",
+    }
+    assert record_projections.is_whitebox_name_failure(test, []) is False
