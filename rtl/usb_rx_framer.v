@@ -93,31 +93,20 @@
 // A transmitter sends 160 to 175 ns of SE0 (TFEOPT), so a packet that
 // has crossed a cable or a hub is the short case.
 //
-// Duration alone does not separate them once the single-ended pair is
-// displaced from the differential receiver, as each output may be by up
-// to three clk_144 cycles (20.8 ns, spec/decision-records/0018; measured
-// 13.48 ns after `rxd` and 6.40 ns before it, spec/decision-records/0015):
-// the ends of an 82 ns SE0 moved toward each other by that window leave
-// 40 ns, and the both-low of a transition moved apart by it is 56 ns.
-// What does separate them is where the differential transition sits.
-// `rxd_edge` (usb_bit_sync.v's `edge_detect`) marks it. The both-low a
-// transition causes is centred on that crossover, so with the crossover
-// inside the run each side spans at most 7 ns plus displacement. In the
-// three-cycle window that gives at most four SE0 samples before
-// the edge, or four after it (five counting the edge sample itself).
-// Require five on either side, excluding the edge: one sample of margin.
-// Ten samples split by one edge always qualify: nine others remain, so
-// at least five are on one side. This also covers an rxd change inside
-// a real SE0 irrespective of where the differential output switches.
-// With no edge in SE0, compare the whole run to EOP_SE0_QUIET_MIN_CYCLES:
-// four samples distinguish the 14 ns transition from the shrunk 82 ns
-// SE0 (five samples even with both ends displaced toward one another).
-// A both-low the pair shows only after its crossover
-// (the falling output more than 7 ns late) is counted whole, so it ends a
-// packet if the pair shows it for four cycles: TFST plus the rise's
-// delay beyond the fall's. (The differential receiver defines no level in
-// SE0, and this reads only its transitions, never its level: a receiver
-// whose output holds, or reads K or J, through SE0 is treated the same.)
+// At 144 MHz DR-0018 bounds each single-ended output crossing directly
+// to within three clocks of the RXD crossing at a data transition. TFST
+// describes the bus waveform and adds no time to that pin-to-pin window.
+// With ideal sampling, crossings at most 3T apart are captured at most
+// three edges apart at any clock phase. If the pair reads SE0 across
+// rxd_edge, at most three samples precede that edge sample and at most
+// three follow it. Five on either side (excluding the edge) qualify an
+// EOP: two counts above this bound. Even five sampling instants alone
+// span 4T, one period longer than the allowed 3T offset.
+// A transition whose SE0 misses the edge sample lies wholly on one side
+// and lasts at most three samples; a quiet run needs four to qualify.
+// Of ten SE0 samples split by one rxd_edge, nine remain on its two
+// sides, so at least one side reaches five. With RXD held, the quiet
+// threshold applies. Neither decision depends on RXD's level in SE0.
 //
 // On the 4x schedule (FALLING_EDGE_CAPTURE, 48 MHz) a cycle is 20.8 ns:
 // 14 ns is at most one cycle and 82 ns at least three, and the 4x bench
