@@ -78,6 +78,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     ANALOG_CURATED_LVS_REQUEST_FILENAME,
     ANALOG_REPORT_FILENAMES,
     CLOCK_PORTS,
+    ERC_SUBSTRATE_WORK_ID,
     LAYOUT_OF_RECORD_CORNER,
     LAYOUT_OF_RECORD_DECISION,
     LAYOUT_OF_RECORD_PATHS,
@@ -92,6 +93,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     RECORD_KIND_SYNTH_ONLY,
     RECORD_SCHEMA,
     SKY130_ERC_DECK,
+    SKY130_ISOLATION_LAYERS,
     STA_SLACK_FIELDS,
     STA_TIMING_FIELDS,
     SYNTH_REPORT_FILENAME,
@@ -2096,7 +2098,6 @@ def find_chain_anomalies(
 # Rule 9 -- analog layout records
 # --------------------------------------------------------------------------
 ANALOG_SUBSTRATE_ISOLATION_CUTOFF = "20261124-015258-bc17801-se_receiver_dp"
-ANALOG_ISOLATION_LAYER_IDS = {"dnwell": "64/18", "nwell": "64/20"}
 ANALOG_REPORT_NAMES = tuple(
     ANALOG_REPORT_FILENAMES[stage] for stage in ("drc_curated", "drc_native", "lvs", "erc")
 )
@@ -2148,10 +2149,10 @@ def _check_analog_erc_substrate_isolation(
             f"{spec_path}'s hash in provenance.inputs ({hashed.get(spec_path)!r})",
         )
     short_checked = erc.get("supply_short_checked")
-    if not isinstance(short_checked, list) or "erc.supply_short.substrate" not in short_checked:
+    if not isinstance(short_checked, list) or ERC_SUBSTRATE_WORK_ID not in short_checked:
         findings.add(
             tag,
-            f"{name}: stages.erc.supply_short_checked must include 'erc.supply_short.substrate' "
+            f"{name}: stages.erc.supply_short_checked must include {ERC_SUBSTRATE_WORK_ID!r} "
             f"(got {short_checked!r})",
         )
     short_inapp = erc.get("supply_short_inapplicable")
@@ -2166,15 +2167,16 @@ def _check_analog_erc_substrate_isolation(
         not isinstance(iso, dict)
         or not isinstance(iso.get("isolation_boxes_declared"), bool)
         or not isinstance(layers, dict)
-        or not {"dnwell", "nwell"} <= set(layers)
+        or not SKY130_ISOLATION_LAYERS.keys() <= layers.keys()
     ):
         findings.add(
             tag,
-            f"{name}: stages.erc.isolation_layers must record measured dnwell and nwell geometry "
-            "and isolation_boxes_declared",
+            f"{name}: stages.erc.isolation_layers must record measured "
+            f"{' and '.join(SKY130_ISOLATION_LAYERS)} geometry and isolation_boxes_declared",
         )
     else:
-        for layer_name, layer_id in ANALOG_ISOLATION_LAYER_IDS.items():
+        for layer_name, info in SKY130_ISOLATION_LAYERS.items():
+            layer_id = info["layer"]
             entry = layers.get(layer_name)
             if not isinstance(entry, dict) or entry.get("layer") != layer_id:
                 findings.add(
@@ -2206,11 +2208,11 @@ def _check_analog_erc_substrate_isolation(
     expected = analog_erc_fields(report)
     rep_short_checked = expected["supply_short_checked"]
     rep_short_inapp = expected["supply_short_inapplicable"]
-    if "erc.supply_short.substrate" not in rep_short_checked or rep_short_inapp:
+    if ERC_SUBSTRATE_WORK_ID not in rep_short_checked or rep_short_inapp:
         findings.add(
             tag,
             f"{name}: frozen {report_name} did not decide substrate isolation "
-            f"(checked={rep_short_checked!r}, inapplicable={rep_short_inapp!r})",
+            f"(required={ERC_SUBSTRATE_WORK_ID!r}, checked={rep_short_checked!r}, inapplicable={rep_short_inapp!r})",
         )
     if report.get("erc_status") != "clean" or report.get("erc_finding_count") != 0 or report.get("erc_findings"):
         findings.add(
