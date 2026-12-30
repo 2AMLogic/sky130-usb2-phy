@@ -6,16 +6,17 @@
 // ---------------------------------------------------------------------
 // SOP lock (block 4)
 // ---------------------------------------------------------------------
-// An 8-bit shift register tracks the last 8 destuffed data bits
-// (`usb_bit_destuffer.v`'s `bit_valid`/`out_bit`) and compares them to
+// A 7-bit shift register holds the last 7 destuffed data bits
+// (`usb_bit_destuffer.v`'s `bit_valid`/`out_bit`); with the current
+// `out_bit` they form an 8-bit window, compared to
 // the SYNC pattern whenever the search is on: no packet is being received
 // and none has just been abandoned (next paragraph). USB transmits
 // LSB-first (`verification/usbfs/bits.py`); SYNC's byte value is 0x80,
 // whose LSB-first bit order is seven 0s then a 1
-// (`verification/usbfs/pid.py`'s `SYNC_BYTE`). With the shift register
-// convention below (new bit enters the LSB, oldest bit falls off the
-// MSB), the *oldest* bit in an 8-deep window sits at bit 7 and the
-// *newest* at bit 0 -- so a matched SYNC window reads `8'h01` (bit7=0
+// (`verification/usbfs/pid.py`'s `SYNC_BYTE`). The window is
+// `{sync_shreg, out_bit}` (the new bit enters the history's LSB, the
+// oldest bit falls off its MSB), so the *oldest* bit of the 8-deep window
+// sits at bit 7 and the *newest*, the current `out_bit`, at bit 0 -- so a matched SYNC window reads `8'h01` (bit7=0
 // .. bit0=1). Bit-exact match against a live 8'h01 target, checked every
 // valid bit, needs no separate "aligned to a byte boundary" bookkeeping,
 // and a match can only land where the true SYNC field's last bit really
@@ -60,8 +61,9 @@
 // Deserializer (block 5) and EOP detection (block 4)
 // ---------------------------------------------------------------------
 // Once SOP-locked (`rx_active`), destuffed bits are shifted LSB-first
-// into a byte assembly register; every 8th valid bit produces
-// `rx_byte_valid` + `rx_byte`. EOP (USB 2.0 section 7.1.9: two bit times
+// into a 7-bit history register; every 8th valid bit produces
+// `rx_byte_valid` + `rx_byte`, the 8-bit window `{out_bit, byte_shreg}`:
+// the arriving bit is the MSB and the oldest history bit the LSB. EOP (USB 2.0 section 7.1.9: two bit times
 // of SE0 followed by one bit time of J) is **not** part of the
 // bit-stuffed/NRZI-encoded stream at all (see
 // `verification/usbfs/packets.py`'s `EOP_STATES`, appended *after* NRZI
@@ -236,18 +238,18 @@ module usb_rx_framer #(
     reg  sync_hold;
     wire sync_search = !rx_active && !sync_hold;
 
-    reg [7:0] sync_shreg;
-    wire [7:0] sync_shreg_next = {sync_shreg[6:0], out_bit};
-    wire sync_match = bit_valid && sync_search && (sync_shreg_next == SYNC_MATCH);
+    reg [6:0] sync_shreg;                          // previous seven bits
+    wire [7:0] sync_window = {sync_shreg, out_bit};
+    wire sync_match = bit_valid && sync_search && (sync_window == SYNC_MATCH);
 
     always @(posedge clk_144 or negedge rst_144_n) begin
         if (!rst_144_n) begin
-            sync_shreg <= 8'hFF;  // never matches SYNC_MATCH by itself
+            sync_shreg <= 7'h7F;  // the next bit alone cannot match
         end else if (sync_hold) begin
             // Nothing of the abandoned packet's remainder is kept.
-            sync_shreg <= 8'hFF;
+            sync_shreg <= 7'h7F;
         end else if (bit_valid && !rx_active) begin
-            sync_shreg <= sync_shreg_next;
+            sync_shreg <= sync_window[6:0];
         end
     end
 
@@ -344,9 +346,9 @@ module usb_rx_framer #(
     assign eop_detected = rx_active && line_eop;
 
     // ---- deserializer ----
-    reg [7:0] byte_shreg;
+    reg [7:1] byte_shreg;                          // previous seven bits
     reg [2:0] bit_count;
-    wire [7:0] byte_shreg_next = {out_bit, byte_shreg[7:1]};
+    wire [7:0] byte_window = {out_bit, byte_shreg};
     wire byte_complete = bit_valid && rx_active && (bit_count == 3'd7);
 
     // ---- missing-EOP watchdog ----
@@ -393,7 +395,7 @@ module usb_rx_framer #(
             rx_error      <= 1'b0;
             rx_byte_valid <= 1'b0;
             rx_byte       <= 8'h00;
-            byte_shreg    <= 8'h00;
+            byte_shreg    <= 7'h00;
             bit_count     <= 3'd0;
             active_cycles <= 32'd0;
         end else begin
@@ -414,7 +416,7 @@ module usb_rx_framer #(
                 // SOP lock: enter active reception, fresh byte assembly.
                 rx_active  <= 1'b1;
                 rx_error   <= 1'b0;
-                byte_shreg <= 8'h00;
+                byte_shreg <= 7'h00;
                 bit_count  <= 3'd0;
                 active_cycles <= 32'd0;
             end else if (packet_abandoned) begin
@@ -424,11 +426,11 @@ module usb_rx_framer #(
                 rx_error  <= 1'b1;
             end else begin
                 if (bit_valid && rx_active) begin
-                    byte_shreg <= byte_shreg_next;
+                    byte_shreg <= byte_window[7:1];
                     if (byte_complete) begin
                         bit_count     <= 3'd0;
                         rx_byte_valid <= 1'b1;
-                        rx_byte       <= byte_shreg_next;
+                        rx_byte       <= byte_window;
                     end else begin
                         bit_count <= bit_count + 3'd1;
                     end

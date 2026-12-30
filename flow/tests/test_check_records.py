@@ -2046,7 +2046,13 @@ def current_records(metas: dict[str, dict], generations: int = 1) -> set[str]:
         netlists = [(metas[rid].get("design") or {}).get("netlist") for rid in keep]
         cited = {netlist.get(citation) for netlist in netlists if isinstance(netlist, dict)}
         keep |= cited & set(metas)
-    return keep
+    # A cited record can be older than the generations kept above. Keep what
+    # supersedes it too, or it would read as standing in the sandbox.
+    while True:
+        newer = {rid for rid, meta in metas.items() if meta.get("supersedes") in keep} - keep
+        if not newer:
+            return keep
+        keep |= newer
 
 
 def test_current_records_follows_a_citation_of_a_citation():
@@ -2062,6 +2068,23 @@ def test_current_records_follows_a_citation_of_a_citation():
         "phys-mid": record("phys-old", synthesis_record="synth-mid"),
         "phys-tip": record("phys-mid", synthesis_record="synth-tip"),
         "post-tip": record(physical_record="phys-old"),
+    }
+
+    assert current_records(metas) == set(metas)
+
+
+def test_current_records_keeps_what_supersedes_a_cited_record():
+    """Synthesis can be re-minted more often than the physical records citing it."""
+    def record(supersedes=None, **netlist):
+        return {"supersedes": supersedes, "design": {"netlist": netlist}}
+
+    metas = {
+        "synth-1": record(),
+        "synth-2": record("synth-1"),
+        "synth-3": record("synth-2"),
+        "synth-4": record("synth-3"),
+        "phys-old": record(synthesis_record="synth-1"),
+        "phys-tip": record("phys-old", synthesis_record="synth-4"),
     }
 
     assert current_records(metas) == set(metas)

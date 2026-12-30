@@ -496,6 +496,37 @@ At `tt_025C_1v80`, extraction reproduced the committed SPEF. The SDF changed
 only in its date stamp. All 39 port-observable tests passed with SDF annotation.
 The full suite passed 39/41, with the two documented internal-name failures.
 
+### 1.16 Real-top records re-minted for the narrowed framer shift registers (#1363)
+
+`rtl/usb_rx_framer.v` now stores seven history bits in each of its two receive
+shift registers; the SYNC and byte windows are each those seven bits plus the
+arriving `out_bit`. The framer is sequentially equivalent to its predecessor
+under all five parameter sets the requests use. The synthesized netlist is
+also sequentially equivalent to the previous one and keeps 325 flip-flops, but
+ABC re-mapped its logic (995 to 999 cells, 12496.99 to 12476.97 um2), so this
+is a new layout.
+
+| Experiment | Superseded record | New record |
+|---|---|---|
+| `utmi-top` synthesis-only | `20261230-102100-c476cc8-tt_025C_1v80` | `20261230-130840-e6ebd68-tt_025C_1v80` |
+| `utmi-top` physical (6 corners) | `20261228-194430-27cc274-<corner>` | `20261230-134043-6470923-<corner>` |
+| `utmi-top` post-layout | `20261230-102817-c476cc8-tt_025C_1v80` | `20261230-134855-bc84c60-tt_025C_1v80` |
+
+The committed stream is GDS `sha256:b5abafde…` (was `c6fe02ec…`) and routed
+DEF `sha256:456f0d33…` (was `834edf4c…`). All six corners pass on it: setup
+WNS +1.237 to +5.367 ns and hold WNS +0.103 to +0.191 ns, no TNS. The worst
+setup and hold slacks at `ss_n40C_1v60` are unchanged (+1.237 ns in the
+framer, +0.103 ns in the CDC). The `ss_n40C_1v60` rebuild's die area moved
+from 32672.4 to 32621.8 um2, its wirelength from 25204 to 25776 um and its
+route-stage slack estimate from +0.795 to +0.170 ns; the gating figure is
+`klt sta` on the committed DEF. LVS matches with power match, DRC is clean and
+the ERC supply read is clean. The recorded generator was re-run for the item 2
+attestation and reproduced the four committed layout files byte for byte. The
+SDF-producing session reads setup +4.023 ns and hold +0.223 ns (were +3.990
+and +0.193). The annotated regression passes 39/39 and the full suite 39/41,
+with the two documented internal-name failures. The RTL suite passes 41/41 and
+the pre-layout gate suite 40/41. No request, constraint or check changed.
+
 ## 2. `spec/usb2-phy.md` §6 — per-row evidence index
 
 Rows are cited by the handle in the `Row` column of §6's table, written
