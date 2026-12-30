@@ -433,12 +433,6 @@ def plan(requests: dict[str, dict]) -> list[dict]:
 Runner = Callable[[list, Path, dict], dict]
 
 
-def _save(work: Path, name: str, data) -> str:
-    path = work / name
-    run_flow.write_json(path, data)
-    return name
-
-
 class StageReport(NamedTuple):
     """One stage's envelope and the exact bytes of its report file."""
     envelope: dict
@@ -813,7 +807,7 @@ def run_corner(
         current = "place_and_route"
         request_name = REQUEST_NAMES[current]
         staged_netlist, input_digest = stage_netlist(work)
-        _save(work, request_name, run_flow.chain_par(requests[current], str(staged_netlist)))
+        run_flow.write_json(work / request_name, run_flow.chain_par(requests[current], str(staged_netlist)))
         par = runner(["place-and-route", request_name], work, env)
         record(current, par, request_name)
         paths = {
@@ -829,14 +823,14 @@ def run_corner(
         for step in sta_steps(requests):
             current = step["stage"]
             request_name = REQUEST_NAMES[current]
-            _save(work, request_name, run_flow.chain_sta(step["request"], str(timed)))
+            run_flow.write_json(work / request_name, run_flow.chain_sta(step["request"], str(timed)))
             record(current, runner(step["cmd"], work, env), request_name)
 
         current = "extract"
         out = extract_output(work).resolve()
         out.parent.mkdir(parents=True, exist_ok=True)
         request_name = REQUEST_NAMES[current]
-        _save(work, request_name, run_flow.chain_extract(requests[current], paths["gds"], str(out)))
+        run_flow.write_json(work / request_name, run_flow.chain_extract(requests[current], paths["gds"], str(out)))
         record(current, runner(["extract", request_name], work, env), request_name)
         if not out.is_file():
             # Fall back to the envelope's own path; a missing field raises here
@@ -850,8 +844,8 @@ def run_corner(
 
         current = "lvs"
         request_name = REQUEST_NAMES[current]
-        _save(work, request_name,
-              run_flow.chain_lvs(requests[current], paths["extracted"], paths["verilog"]))
+        run_flow.write_json(work / request_name,
+                            run_flow.chain_lvs(requests[current], paths["extracted"], paths["verilog"]))
         record(current, runner(["lvs", request_name], work, env), request_name)
 
         current = "drc"
@@ -861,7 +855,7 @@ def run_corner(
             raise run_flow.StageError("--drc-klt-from must name a DRC runner")
         argv = drc_argv(paths["gds"])
         request_name = REQUEST_NAMES[current]
-        _save(work, request_name, {"argv": ["klt", *argv], "klt_from": runner_label})
+        run_flow.write_json(work / request_name, {"argv": ["klt", *argv], "klt_from": runner_label})
         record(current, runner(argv, work, env, ["uvx", "--from", klt_from, "klt"]), request_name)
         deck_hash = (results[current].get("provenance") or {}).get("deck", {}).get("content_hash")
         if deck_hash != pinned_deck_hash(coverage):

@@ -316,14 +316,27 @@ def pdk_env(tmp_path, monkeypatch):
     return {"PDK": "sky130A", "PDK_ROOT": str(root)}
 
 
-def test_run_stages_runs_extract_sta_then_both_suites(tmp_path, pdk_env):
+def test_run_stages_runs_extract_sta_then_both_suites(tmp_path, pdk_env, monkeypatch):
     full = committed_full_suite()
     cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
     calls: list = []
     work_sdf = tmp_path / "work" / ".klt" / "sta" / "usb_utmi_top.tt_025C_1v80.sdf"
     work = tmp_path / "work"
+    template = tmp_path / pv.FV_TEMPLATE.name
+    shutil.copyfile(pv.FV_TEMPLATE, template)
+    monkeypatch.setattr(pv, "FV_TEMPLATE", template)
+    run = fake_runner(full, cited, work_sdf, calls)
+
+    def runner(args, cwd, env, klt_cmd):
+        report = run(args, cwd, env, klt_cmd)
+        if args[0] == "functional-verification" and json.loads(args[1])["testbench"]["testcase"] is None:
+            edited = json.loads(template.read_text())
+            edited["options"]["random_seed"] += 1
+            template.write_text(json.dumps(edited))
+        return report
+
     summary, envelopes = pv.run_stages(
-        pdk_env, work, pv.layout_hashes(), runner=fake_runner(full, cited, work_sdf, calls), klt_cmd=["klt"]
+        pdk_env, work, pv.layout_hashes(), runner=runner, klt_cmd=["klt"]
     )
     assert summary["stage_error"] is None
     assert summary["stage_status"] == {s: "ran" for s in pv.STAGE_ORDER}
@@ -337,8 +350,12 @@ def test_run_stages_runs_extract_sta_then_both_suites(tmp_path, pdk_env):
     assert summary["paths"]["spef"] == str((work / extract_request["spef"]).resolve())
     full_request = json.loads(calls[2][1])
     cited_request = json.loads(calls[3][1])
+    assert summary["requests"]["functional_verification_full_suite"] == full_request
+    assert summary["requests"]["functional_verification"] == cited_request
     assert full_request["testbench"]["testcase"] is None
-    assert sorted(cited_request["testbench"]["testcase"]) == sorted(summary["classification"]["selected"])
+    expected = copy.deepcopy(full_request)
+    expected["testbench"]["testcase"] = summary["classification"]["selected"]
+    assert cited_request == expected
     assert cited_request["options"]["sdf"]["file"] == str(work_sdf)
     expected_sources = [
         *map(str, pv.cell_library_sources(pdk_env["PDK_ROOT"], pdk_env["PDK"])),
@@ -367,6 +384,7 @@ def test_run_stages_stops_when_the_full_suite_drifts(tmp_path, pdk_env):
         pdk_env, tmp_path / "work", pv.layout_hashes(), runner=fake_runner(full, _fv(), tmp_path / "s.sdf", calls), klt_cmd=["klt"]
     )
     assert summary["stage_status"]["functional_verification"] == "not_run"
+    assert "functional_verification" not in summary["requests"]
     assert summary["stage_status"]["functional_verification_full_suite"] == "ran"
     assert "exclusion list" in summary["stage_error"]
     assert [c[0] for c in calls] == ["extract", "sta", "functional-verification"]
@@ -557,6 +575,9 @@ def mint_tree(tmp_path, monkeypatch):
     layout.mkdir()
     for committed in pv.STAGED_INPUTS.values():
         shutil.copy2(committed, layout / committed.name)
+    corners = tmp_path / "flow" / "corners.json"
+    shutil.copy2(pv.CORNERS_PATH, corners)
+    monkeypatch.setattr(pv, "CORNERS_PATH", corners)
     monkeypatch.setattr(pv, "RECORDS_DIR", records)
     monkeypatch.setattr(pv, "ARTIFACTS_DIR", tmp_path / "flow" / "utmi-top" / "artifacts")
     monkeypatch.setattr(pv, "LAYOUT_DIR", layout)
@@ -612,7 +633,40 @@ def test_mint_record_writes_a_record_the_lint_accepts(mint_tree, pdk_env, monkey
         return sha256_file(path)
 
     monkeypatch.setattr(run_flow, "sha256_file", counting_sha256_file)
+    original = pv.CORNERS_PATH.read_bytes()
+    matrix = json.loads(original)
+    opened: list[Path] = []
+    path_open, write_json = Path.open, run_flow.write_json
+
+    def counting_open(self, *args, **kwargs):
+        opened.append(self)
+        return path_open(self, *args, **kwargs)
+
+    def edit_matrix_then_write(path, data):
+        with path_open(pv.CORNERS_PATH, "w", encoding="utf-8") as handle:
+            json.dump({**matrix, "committed": ["edited"], "source": "edited"}, handle)
+        write_json(path, data)
+
+    monkeypatch.setattr(Path, "open", counting_open)
+    monkeypatch.setattr(run_flow, "write_json", edit_matrix_then_write)
     record = pv.mint_record(summary, envelopes, staged_digests)
+    assert opened.count(pv.CORNERS_PATH) == 1
+    published = run_flow.read_record_meta(record)
+    assert published["corner_matrix"] == {
+        "committed": matrix["committed"],
+        "run": [pv.CORNER],
+        "subset_justification": pv.SUBSET_JUSTIFICATION,
+        "source": matrix["source"],
+    }
+    pins = {i["path"]: i["content_hash"] for i in published["provenance"]["inputs"]}
+    assert pins["flow/corners.json"] == pv.sha256_bytes(original)
+    assert [i["path"] for i in published["provenance"]["inputs"]] == [
+        pv.layout_key(p) if p in pv.STAGED_INPUTS.values() else run_flow.rel_to_repo(p)
+        for p in pv.input_paths()
+    ]
+    # The edit left the checkout stale against the pin, for the lint to flag.
+    assert sha256_file(pv.CORNERS_PATH) != pins["flow/corners.json"]
+    pv.CORNERS_PATH.write_bytes(original)
     layout = mint_tree / "layout"
     verified = [
         *pv.STAGED_INPUTS.values(),
@@ -786,6 +840,35 @@ def test_mint_record_refuses_a_layout_input_removed_after_verification(
     assert run_flow.rel_to_repo(missing) in str(exc.value)
     assert set(pv.RECORDS_DIR.glob("*.md")) == records
     assert manifest.read_bytes() == before
+    assert not pv.ARTIFACTS_DIR.exists()
+    assert all(not (pv.LAYOUT_DIR / name).exists() for name in pv.COMMITTED_OUTPUTS.values())
+
+
+@pytest.mark.parametrize(
+    "content",
+    [None, b"{not json}", b"\xff\xfe", b"[]", "directory"],
+    ids=["missing", "invalid-json", "not-utf8", "non-object", "unreadable"],
+)
+def test_cli_refuses_an_unusable_corner_matrix_before_writing(
+    mint_tree, pdk_env, monkeypatch, capsys, content
+):
+    full = committed_full_suite()
+    cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
+    records = set(pv.RECORDS_DIR.glob("*.md"))
+    manifest = pv.RECORDS_DIR / "MANIFEST.sha256"
+    before = manifest.read_bytes() if manifest.exists() else None
+    pv.CORNERS_PATH.unlink()
+    if content == "directory":
+        pv.CORNERS_PATH.mkdir()
+    elif content is not None:
+        pv.CORNERS_PATH.write_bytes(content)
+
+    status, _run = run_cli(mint_tree, monkeypatch, minting_runner([], full, cited))
+
+    assert status == 2
+    assert "corner matrix" in capsys.readouterr().err
+    assert set(pv.RECORDS_DIR.glob("*.md")) == records
+    assert (manifest.read_bytes() if manifest.exists() else None) == before
     assert not pv.ARTIFACTS_DIR.exists()
     assert all(not (pv.LAYOUT_DIR / name).exists() for name in pv.COMMITTED_OUTPUTS.values())
 

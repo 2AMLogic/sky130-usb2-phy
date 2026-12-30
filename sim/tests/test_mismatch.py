@@ -102,6 +102,18 @@ def test_control_replacement_must_match_exactly_once(tmp_path):
         mm.build_body(exp, rcv, True)
 
 
+def test_build_body_normalizes_deck_and_include_newlines(tmp_path):
+    tb_dir = tmp_path / "testbench"
+    tb_dir.mkdir()
+    (tb_dir / "t.spice").write_bytes(b"* deck\r\n")
+    (tb_dir / "r.inc").write_bytes(b"* resistor\rR1 a b 50\r\n")
+    rcv = {"id": "r", "netlist": "t.spice", "include": ["r.inc"],
+           "control": {"replace": [{"find": "R1 a b 50\n", "with": "R1 a b 75\n"}]}}
+    prefix = b"* deck\n\n* ---- included: r.inc ----\n* resistor\n"
+    assert mm.build_body(tmp_path, rcv, False) == prefix + b"R1 a b 50\n"
+    assert mm.build_body(tmp_path, rcv, True) == prefix + b"R1 a b 75\n"
+
+
 # ---- one assembly of each nominal deck per run (#968) ----
 
 

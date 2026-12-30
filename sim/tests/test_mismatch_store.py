@@ -119,7 +119,7 @@ def frozen(exp):
 def record(tree, monkeypatch):
     spec, rid, work, campaigns = graded(tree, monkeypatch, synth_spec(), ["tt"], "20261023-120000-abc1234")
     status = mm._grade_and_record(spec, frozen(tree), tree, work, rid, __import__("datetime").datetime.now(), "klt",
-                                  ENV, campaigns, [], True, "")
+                                  ENV, campaigns, [], True, "", covered=spec["corners"])
     return status, rid
 
 
@@ -562,7 +562,7 @@ def tree4(tmp_path, monkeypatch):
 def test_corner_scoped_stored_record_lints_clean_end_to_end(tree4, monkeypatch):
     spec, rid, work, campaigns = graded(tree4, monkeypatch, spec4(), ["tt"], "20261114-130000-abc1234")
     status = mm._grade_and_record(spec, frozen(tree4), tree4, work, rid, datetime.datetime.now(), "klt", ENV,
-                                  campaigns, [], True, "", None, [spec["corners"][0]])
+                                  campaigns, [], True, "", covered=[spec["corners"][0]])
     assert status == 0
     assert ml.lint_experiment(tree4) == []
 
@@ -571,7 +571,7 @@ def test_full_stored_record_edited_to_under_declare_is_rejected(tree4, monkeypat
     spec, rid, work, campaigns = graded(tree4, monkeypatch, spec4(),
                                         ["tt", "binding", "fs100v36", "sf40v36"], "20261114-130000-abc1234")
     status = mm._grade_and_record(spec, frozen(tree4), tree4, work, rid, datetime.datetime.now(), "klt", ENV,
-                                  campaigns, [], True, "")
+                                  campaigns, [], True, "", covered=spec["corners"])
     assert status == 0
     assert ml.lint_experiment(tree4) == []  # as minted: full coverage, byte-exact frozen spec
     rec = tree4 / "records" / f"{rid}.md"
@@ -591,7 +591,7 @@ def test_full_stored_record_edited_to_under_declare_is_rejected(tree4, monkeypat
 def test_stored_table_matching_only_a_citation_outside_links_is_rejected(tree4, monkeypatch):
     spec, rid, work, campaigns = graded(tree4, monkeypatch, spec4(), ["tt"], "20261114-130000-abc1234")
     status = mm._grade_and_record(spec, frozen(tree4), tree4, work, rid, datetime.datetime.now(), "klt", ENV,
-                                  campaigns, [], True, "", None, [spec["corners"][0]])
+                                  campaigns, [], True, "", covered=[spec["corners"][0]])
     assert status == 0
     mp = es.manifest_path("x-mismatch", rid)
     opened = track_opens(monkeypatch, {mp})
@@ -621,7 +621,7 @@ def corner_scoped(tree4, monkeypatch):
     """A corner-scoped stored record minted into `tree4` as `(experiment, record path)`; it lints clean."""
     spec, rid, work, campaigns = graded(tree4, monkeypatch, spec4(), ["tt"], "20261114-130000-abc1234")
     status = mm._grade_and_record(spec, frozen(tree4), tree4, work, rid, datetime.datetime.now(), "klt", ENV,
-                                  campaigns, [], True, "", None, [spec["corners"][0]])
+                                  campaigns, [], True, "", covered=[spec["corners"][0]])
     assert status == 0
     return tree4, tree4 / "records" / f"{rid}.md"
 
@@ -806,7 +806,7 @@ def test_grading_and_upload_use_the_supplied_report_names(tree, monkeypatch):
     klt_stubbed(monkeypatch, None, consumed)
 
     assert mm._grade_and_record(spec, frozen(tree), tree, work, rid, datetime.datetime.now(), "klt",
-                                ENV, campaigns, [], True, "") == 0
+                                ENV, campaigns, [], True, "", covered=spec["corners"]) == 0
     assert consumed == staged
     members = stored()
     for name, raw in staged.items():

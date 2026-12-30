@@ -100,10 +100,10 @@ def build_body(exp_dir: Path, rcv: dict, control: bool,
     source = (rcv["netlist"], *rcv.get("include", []))
     if source not in nominals:
         tb_dir = exp_dir / "testbench"
-        text = (tb_dir / rcv["netlist"]).read_text()
-        for inc in rcv.get("include", []):
-            text += f"\n* ---- included: {inc} ----\n" + (tb_dir / inc).read_text()
-        nominals[source] = text
+        # Read as text to normalize newlines before matching control replacements.
+        deck = (tb_dir / rcv["netlist"]).read_text().encode()
+        includes = ((name, (tb_dir / name).read_text().encode()) for name in source[1:])
+        nominals[source] = runner.compose_snapshot(deck, includes).decode()
     text = nominals[source]
     if control:
         text = apply_control_replacements(rcv, text)
@@ -408,12 +408,12 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
         if not record:
             return 2
     return _grade_and_record(spec, spec_bytes, exp_dir, work, rid, now, klt, env_info, campaigns, problems, record,
-                             supersedes, [d.name for d in from_work] if from_work else None, covered)
+                             supersedes, covered=covered,
+                             collected_from=[d.name for d in from_work] if from_work else None)
 
 
 def _grade_and_record(spec, spec_bytes: bytes, exp_dir, work, rid, now, klt, env_info, campaigns, problems, record,
-                      supersedes, collected_from=None, covered=None) -> int:
-    covered = list(spec["corners"]) if covered is None else covered
+                      supersedes, *, covered: list[dict], collected_from: list[str] | None = None) -> int:
     yields = []
     cpath = {(c["receiver"], c["corner"], c["kind"]): c for c in campaigns}
     for rcv in spec["receivers"]:
