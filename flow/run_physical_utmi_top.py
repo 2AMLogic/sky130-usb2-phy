@@ -120,6 +120,7 @@ from check_records import (  # noqa: E402  (path set above on purpose)
     RECORD_KIND_SYNTH_ONLY,
     hold_slack_ok,
     is_sentinel,
+    sha256_bytes,
     supply_to_signal_pairings,
 )
 from record_projections import (  # noqa: E402  (path set above on purpose)
@@ -900,9 +901,7 @@ def run_corner(
 # ---------------------------------------------------------------------------
 # ERC (layout-of-record corner only, once its GDS is committed under layout/)
 # ---------------------------------------------------------------------------
-def run_erc(
-    env: dict, runner: Runner = run_flow.run_klt, klt_cmd: list[str] | None = None
-) -> dict:
+def run_erc(env: dict, runner: Runner = run_flow.run_klt, *, klt_cmd: list[str]) -> dict:
     """Run the committed ERC supply spec against the committed layout-of-record GDS.
 
     `ERC_ARGV` asks for `--omit-antenna-tables`, so the report klt writes is
@@ -916,8 +915,7 @@ def run_erc(
         raise run_flow.StageError(f"ERC supply spec missing: {run_flow.rel_to_repo(ERC_SPEC)}")
     if not (LAYOUT_DIR / f"{TOP}.gds").is_file():
         raise run_flow.StageError(f"layout/{TOP}.gds is not committed yet")
-    command = klt_cmd or ["uvx", "--from", DEFAULT_ERC_KLT_FROM, "klt"]
-    return runner(ERC_ARGV, REPO_ROOT, env, command)
+    return runner(ERC_ARGV, REPO_ROOT, env, klt_cmd)
 
 
 def stage_and_run_erc(source: str, env: dict, klt_cmd: list[str]) -> dict:
@@ -1483,7 +1481,7 @@ def commit_corner(
     corners_cfg: dict,
     subset_justification: str | None,
     item_5_eligible: bool,
-    erc: dict | None,
+    erc_report: StageReport | None,
     coverage: dict,
     or_version: str | None,
     synthesis_record: str | None,
@@ -1528,11 +1526,9 @@ def commit_corner(
         for p in sorted(artifacts_dir.iterdir())
         if p.is_file()
     ]
-    # `erc` is this corner's own read, which only the layout-of-record corner
-    # takes; the other corners' records say so under stages.erc.
-    if erc is not None:
-        shutil.copy2(work / REPORT_NAMES["erc"], ERC_REPORT)
-        artifacts.append({"path": run_flow.rel_to_repo(ERC_REPORT), "content_hash": run_flow.sha256_file(ERC_REPORT)})
+    if erc_report is not None:
+        ERC_REPORT.write_bytes(erc_report.contents)
+        artifacts.append({"path": run_flow.rel_to_repo(ERC_REPORT), "content_hash": sha256_bytes(erc_report.contents)})
     paths = summary.get("paths") or {}
     if summary["corner"] == LAYOUT_OF_RECORD_CORNER:
         name, _ = LAYOUT_COPIES["gds"]
@@ -1552,7 +1548,7 @@ def commit_corner(
         sta_request=sta_request.document if sta_request is not None else None,
         item_5_eligible=item_5_eligible,
         supersedes=latest_record_of_kind(RECORDS_DIR, summary["corner"], RECORD_KIND_PHYSICAL),
-        erc=erc,
+        erc=erc_report.envelope if erc_report is not None else None,
         synthesis_record=synthesis_record,
         synthesis_netlist_sha256=synthesis_sha,
         artifacts=artifacts,
@@ -1854,14 +1850,15 @@ def write_records(
     for summary in sorted(summaries, key=lambda s: s["corner"] != LAYOUT_OF_RECORD_CORNER):
         corner = summary["corner"]
         work = BUILD_ROOT / corner
-        erc: dict | None = None
+        erc_report: StageReport | None = None
         if corner == LAYOUT_OF_RECORD_CORNER:
             try:
                 erc = stage_and_run_erc(staged_gds, env, erc_klt_cmd)
             except (run_flow.StageError, OSError) as exc:
                 print(f"\nrun_physical_utmi_top: ERC failed on the layout-of-record corner:\n  {exc}", file=sys.stderr)
                 return 2
-            run_flow.write_json(work / REPORT_NAMES["erc"], erc)
+            erc_report = StageReport(erc, run_flow.json_bytes(erc))
+            (work / REPORT_NAMES["erc"]).write_bytes(erc_report.contents)
             findings = erc_findings(corner, erc)
             summary["gate_findings"] += findings
             summary["stage_status"]["erc"] = "ran"
@@ -1873,7 +1870,7 @@ def write_records(
         corner_reports = reports.pop(corner)
         record = commit_corner(
             summary, work, record_id=record_id, corners_run=corners, corners_cfg=corners_cfg,
-            subset_justification=subset_justification, item_5_eligible=eligible, erc=erc,
+            subset_justification=subset_justification, item_5_eligible=eligible, erc_report=erc_report,
             coverage=coverage, or_version=or_version, synthesis_record=synthesis_record,
             synthesis_sha=synthesis_sha, drc_invocation=drc_invocations[corner],
             sta_request=sta_requests[corner], reports=corner_reports,

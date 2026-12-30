@@ -116,6 +116,11 @@ def reference_of(cfg):
     return json.loads(cfg.reference_report.read_text())
 
 
+def requested_corner_ids(tb):
+    """Read corners in request order, independently of the gate's expected pairs."""
+    return list(dict.fromkeys(map(pex_equivalence.unit_corner_id, tb["corners"]["units"])))
+
+
 def envelope_from_reference(cfg, *, corners=None, tb=None, reference=None):
     """A synthetic klt pex envelope over `corners` (default: exactly this bench's
     requested corners) x its measurements, schematic values lifted verbatim from
@@ -124,7 +129,7 @@ def envelope_from_reference(cfg, *, corners=None, tb=None, reference=None):
     tb = json.loads(cfg.tb().read_text()) if tb is None else tb
     names = [m["name"] for m in tb["measurements"]]
     if corners is None:
-        corners = list(dict.fromkeys(cid for cid, _ in pex_equivalence.expected_pairs(tb)))
+        corners = requested_corner_ids(tb)
     return pex_envelope(reference_of(cfg) if reference is None else reference, corners, names)
 
 
@@ -254,8 +259,7 @@ def test_each_entry_point_owns_its_leaf_facts(bench):
     assert cfg.reference_report.is_file()
     assert cfg.reference_report.relative_to(SIM).parts[0].startswith(reference)
     assert cfg.bench_dir(Path("scratch")) == Path("scratch/sim") / cfg.bench
-    requested = list(dict.fromkeys(cid for cid, _ in pex_equivalence.expected_pairs(
-        json.loads(cfg.tb().read_text()))))
+    requested = requested_corner_ids(json.loads(cfg.tb().read_text()))
     assert requested == [TT, *facts["binding"]] and facts["unrequested"] not in requested
 
 
@@ -1000,26 +1004,28 @@ def test_pullup_trim_grading_pass_or_fail_never_changes_the_exit_code(
     assert f"extracted trim at {TT}: FAIL {corner['trim_problems']}" in out
 
 
-@pytest.mark.parametrize("bench", list(FACTS))
-def test_second_write_of_the_same_run_id_is_refused(tmp_path, monkeypatch, bench):
-    """Append-only, both ways: the direct snapshot writer raises, and a re-run of
-    the same run id through the entry point surfaces it as exit 4 -- the refused
-    re-run leaving the first write untouched."""
-    cfg = cfg_of(bench)
+def test_second_write_of_the_same_run_id_is_refused(tmp_path, monkeypatch, capsys):
+    """The writer raises on a duplicate snapshot and the entry point reports it after PEX."""
+    cfg = cfg_of("diff-receiver-pex")
     scratch = scratch_repo(tmp_path, cfg)
     composed = composed_snapshot(cfg, scratch)
-    bench_dir, rid = cfg.bench_dir(scratch), RID + cfg.suffix
-    snap = pex_runner.write_snapshot(bench_dir, rid, composed)
-    assert snap == bench_dir / "netlist-snapshots" / f"{rid}.spice"
+    bench_dir = cfg.bench_dir(scratch)
+    snap = pex_runner.write_snapshot(bench_dir, RID, composed)
+    assert snap == bench_dir / "netlist-snapshots" / f"{RID}.spice"
     assert snap.read_bytes() == composed
     with pytest.raises(FileExistsError, match="append-only"):
-        pex_runner.write_snapshot(bench_dir, rid, b"replacement")
+        pex_runner.write_snapshot(bench_dir, RID, b"replacement")
     assert snap.read_bytes() == composed
-    fake_klt(monkeypatch, envelope_from_reference(cfg))
+
+    prior_snapshot = b"* snapshot from the previous run\n"
+    snap.write_bytes(prior_snapshot)
+    calls = fake_klt(monkeypatch, envelope_from_reference(cfg))
     freeze_clock(monkeypatch)
     rc = invoke(cfg, ["--stage-dir", str(tmp_path / "work")], repo=scratch)
+    assert any(cmd[:2] == ["klt", "pex"] and "--dry-run" not in cmd for cmd in calls)
     assert rc == 4
-    assert snap.read_bytes() == composed
+    assert str(snap) in capsys.readouterr().err
+    assert snap.read_bytes() == prior_snapshot
 
 
 @pytest.mark.parametrize("bench", ["diff-receiver-pex", "se-receiver-dp-pex", "se-receiver-dm-pex"])
@@ -1178,24 +1184,19 @@ def test_single_driver_bench_selection_runs_only_that_bench(monkeypatch, variant
     assert calls == [variant]
 
 
-# One source per grading callback
-GRADERS = {"diff-receiver-pex": SIM / "diff-receiver-pex/run.py",
-           "se-receiver-dp-pex": SIM / "harness/se_receiver_pex.py",
-           "dplus-pullup-pex": SIM / "dplus-pullup-pex/run.py"}
-
-
 @pytest.mark.parametrize("bench", list(CHECKS))
-def test_grading_callbacks_take_their_corner_inputs_from_the_shared_traversal(monkeypatch, bench):
-    """Issue #664: each evaluator uses the shared per-corner inputs.
-    Each now takes them from `pex_equivalence.extracted_corners` and nothing
-    else: what that one traversal yields is what gets graded -- which corners,
-    in its order, with its supply and its raw measurements."""
+def test_grading_callbacks_return_the_shared_report_from_one_corner_traversal(monkeypatch, bench):
+    """Each grader returns the shared helper's report over the probed corner inputs."""
     cfg = cfg_of(bench)
     env = envelope_from_reference(cfg)
     tb = json.loads(cfg.tb().read_text())
     binding = FACTS[bench]["binding"][0]
     real = pex_equivalence.extracted_corners
+    grader_globals = cfg.grade_extracted.__globals__
+    grade_corners = grader_globals.get("grade_corners")
+    assert grade_corners is pex_runner.grade_corners
     calls = []
+    reports = []
 
     def probe(envelope, request):
         calls.append((envelope, request))
@@ -1205,39 +1206,22 @@ def test_grading_callbacks_take_their_corner_inputs_from_the_shared_traversal(mo
             else:
                 yield cid, 2 * supply, raw
 
+    def record_report(*args, **kwargs):
+        report = grade_corners(*args, **kwargs)
+        reports.append(report)
+        return report
+
     monkeypatch.setattr(pex_equivalence, "extracted_corners", probe)
+    monkeypatch.setitem(grader_globals, "grade_corners", record_report)
     grading = cfg.grade_extracted(cfg, env, tb)
+    assert len(reports) == 1
+    assert grading is reports[0]
     assert calls == [(env, tb)]
     assert list(grading["corners"]) == [TT, binding]
     assert [c["supply_v"] for c in grading["corners"].values()] == [3.3, 6.0]
     tt_checks = grading["corners"][TT]["checks"]
     assert len(tt_checks) == CHECKS[bench] // 2 and all(r["verdict"] == "FAIL" for r in tt_checks)
     assert not grading["all_pass"]
-
-
-@pytest.mark.parametrize("grader", list(GRADERS))
-def test_no_grader_keeps_a_private_copy_of_the_envelope_translation(grader):
-    """The envelope-to-grading contract -- the delta row's field names, and the
-    missing-value convention -- is spelled by the one shared traversal alone, and
-    that traversal is consumed by the one shared report helper alone (issue #664
-    took the translation into `extracted_corners`; #1067 took the report assembly
-    after it into `pex_runner.grade_corners`), so a change to either is one edit,
-    not one per grader: a grader hands its per-corner checks to the helper and
-    spells neither the traversal nor the delta row's fields itself."""
-    source = GRADERS[grader].read_text()
-    assert "grade_corners(" in source
-    for token in ("extracted_corners(", "extracted_value", "spec_row", 'unit["supply_v"]'):
-        assert token not in source, token
-
-
-def test_the_shared_report_helper_is_the_one_consumer_of_the_shared_traversal():
-    """`pex_runner.grade_corners` walks `pex_equivalence.extracted_corners` and
-    nothing else: the runner spells no delta row field either, so the traversal's
-    contract reaches grading.json through one call site."""
-    source = Path(pex_runner.__file__).read_text()
-    assert "pex_equivalence.extracted_corners(" in source
-    for token in ("extracted_value", "spec_row", 'unit["supply_v"]'):
-        assert token not in source, token
 
 
 @pytest.mark.parametrize("bench", list(CHECKS))

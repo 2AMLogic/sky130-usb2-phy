@@ -17,16 +17,13 @@ from pathlib import Path
 import pytest
 
 from harness import evidence_lint as el, matrix as mx, mismatch as mm, mismatch_lint as ml, runner
+from harness.integrity import sha256_bytes as sha
 from conftest import track_opens
 from test_pdk_pin import NEW, approved_library, fake_tree
 
 SIM = Path(__file__).resolve().parents[1]
 PINS = json.loads((SIM / "pdk-pins.json").read_text())["current"]
 EXPERIMENTS = ("diff-receiver-mismatch", "se-receiver-mismatch", "driver-matching-mismatch", "dplus-pullup-mismatch")
-
-
-def sha(b: bytes) -> str:
-    return hashlib.sha256(b).hexdigest()
 
 
 # ---------------------------------------------------------------- committed declarations
