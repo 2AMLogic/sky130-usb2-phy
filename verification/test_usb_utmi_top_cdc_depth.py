@@ -34,14 +34,14 @@ async def _measure_sync_depth(dut, port, internal, new_value):
 
 @cocotb.test()
 async def test_control_input_synchronizer_depth_is_two(dut):
-    """Every 30 -> 144 MHz control crossing decision record #9 Decision 3's
-    table lists is a **2-flop** synchronizer: the destination-domain value
-    must not follow after one edge, and must follow after exactly two."""
+    """Each retained quasi-static control crosses through a two-flop synchronizer.
+
+    The destination-domain value follows after exactly two 144 MHz edges.
+    """
     await _start_test(dut)
 
     for port, internal, new_value, name in (
         (dut.TermSelect, dut.term_select_144, 0, "TermSelect"),
-        (dut.XcvrSelect, dut.xcvr_select_144, 0b10, "XcvrSelect"),
         (dut.SuspendM, dut.suspendm_144, 0, "SuspendM"),
         (dut.OpMode, dut.opmode_144, 0b10, "OpMode"),
     ):
@@ -51,7 +51,6 @@ async def test_control_input_synchronizer_depth_is_two(dut):
     # Restore the idle configuration for the tests that follow.
     dut.SuspendM.value = 1
     dut.TermSelect.value = 1
-    dut.XcvrSelect.value = 0b01
     dut.OpMode.value = 0b00
     await ClockCycles(dut.clk_utmi, 4)
 

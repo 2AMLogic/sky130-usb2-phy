@@ -581,15 +581,27 @@ four committed layout files byte for byte. The annotated regression passes
 failures. The RTL suite passes 41/41 and the pre-layout gate suite 40/41. No
 request, constraint or check changed.
 
-### 1.20 UTMI port-level and RTL structure suites (#980)
+### 1.20 FS-only interface after removal of `XcvrSelect` (#1077)
 
-All 39 port-level tests passed on RTL, on the synthesized netlist and in
-one SDF-annotated run on the routed netlist of §1.19's layout. The synthesis
-netlist and SPEF reproduced byte for byte. Only the date changed in the SDF.
-The two tests that inspect internal CDC registers have their own RTL request.
+The 39-bit UTMI top includes the sized RX watchdog from §1.19. Removing
+`XcvrSelect` reduced the mapped cell count from 923 to 920. Both netlists
+have 311 flip-flops. Mapped area changed from 11,868.88 to 11,887.65 µm².
+Yosys proved equivalence on every retained output at RTL and after mapping.
+All 41 UTMI tests passed at RTL and on the synthesized netlist.
+[Synthesis record](../flow/utmi-top/records/20261230-210930-ff90a05-tt_025C_1v80.md)
 
-[Synthesis record](../flow/utmi-top/records/20261230-202246-0420c31-tt_025C_1v80.md) ·
-[Post-layout record](../flow/utmi-top/records/20261230-202847-ad0db07-tt_025C_1v80.md)
+All six corners timed the same routed DEF. Setup WNS ranged from +1.293 to
++5.479 ns and hold WNS from +0.103 to +0.191 ns. Total negative slack
+was zero throughout. The 36 unconstrained I/O endpoints at each corner
+keep digital signoff item 5 ineligible. DRC reported zero violations and
+LVS matched, including the supply nets. A second run of the layout-of-record
+generator reproduced the GDS, DEF, as-built Verilog and extracted SPICE
+byte for byte. [Layout-of-record results](../flow/utmi-top/records/20261230-211743-ff90a05-ss_n40C_1v60.md)
+
+At the nominal delay corner, all 39 port-observable tests passed with SDF
+annotation. The full suite passed 39 of 41 tests. The two CDC structure
+tests reported the missing RTL names `term_select_144` and `txvalid_144`.
+[Post-layout record](../flow/utmi-top/records/20261230-212425-5f67e0e-tt_025C_1v80.md)
 
 ## 2. `spec/usb2-phy.md` §6 — per-row evidence index
 
@@ -905,11 +917,20 @@ Two disclosures apply whichever records are standing:
   clocks to place and route and to `klt sta`, in asynchronous clock groups.
   Each domain is timed and the crossing between them is not. Every physical and
   post-layout record states that it claims no timing closure (`claims.timing_closure: false`).
-- The entire port-level suite in `verification/test_usb_utmi_top.py` runs on
-  RTL and both netlists. Item 7 cites one SDF-annotated run with
-  `testbench.testcase` set to `null`. The two tests that measure synchronizer
-  depth and the TXValid skew guard read internal registers by name and run
-  on RTL in `verification/test_usb_utmi_top_cdc_depth.py`.
+- `verification/test_usb_utmi_top.py` is run unmodified, and its white-box
+  tests read RTL-internal nets by name (`dut.term_select_144` and others).
+  Where a gate-level netlist does not keep a name, the test raises
+  `AttributeError` before it asserts anything. That is a hierarchy dependence
+  of the white-box tests, reported as a failure and not worked around. The
+  synthesis record lists the tests that fail this way on the synthesized
+  netlist (`stages.gate_level_functional_verification.failing_tests`). The
+  post-layout record runs the suite twice on the as-built netlist: the full
+  suite, recorded as the disclosure
+  (`stages.functional_verification_full_suite`), and the cited run
+  (`stages.functional_verification`), which is the full suite minus the
+  white-box tests declared in `flow/postlayout_verify_utmi_top.py`. Its
+  `testcase_selection.excluded` lists each excluded test, the nets it reads
+  and how it failed.
 
 **Signoff citations of the routed top (#118).** The T1 report cites the
 standing `physical` record of `usb_utmi_top` for the digital partition's

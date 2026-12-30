@@ -155,7 +155,6 @@ async def _reset_dut(dut):
     dut.DataOut.value = 0
     dut.OpMode.value = 0b00       # normal operation
     dut.TermSelect.value = 1      # FS termination (the only mode here)
-    dut.XcvrSelect.value = 0b01   # FS encoding; every other value is don't-care
     dut.SuspendM.value = 1        # active-low: 1 == not suspended
     dut.dp.value = 1              # idle J
     dut.dm.value = 0
