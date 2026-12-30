@@ -13,6 +13,93 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-30
 
+- **PR #1364**: Share the cited post-layout suite comparison between flow lint and signoff
+- **PR #1376**: test: remove three fake loaders from the substrate-isolation tests
+- **PR #1374**: Build full-corner PEX test envelopes from the submitted request
+- **PR #1377**: Archive the yield report used for mismatch grading
+- **PR #1375**: Simplify the bit-sync testbench helpers
+- **PR #1356**: Decode the UTMI clock-coverage inputs once per flow lint
+- **PR #1346**: Drop mx_supply from the inverter spread check
+- **PR #1355**: Read each cited analog LVS report once per signoff fixture
+- **PR #1349**: flow: keep the UTMI ERC verdict in the layout-of-record publication path
+- **PR #1357**: Refresh PEX DUT shims from exported SPICE netlists
+- **PR #1345**: Reuse normalized corner sets in PVT request validation
+- **PR #1354**: sim: remove three optional harness parameters no caller passes
+- **PR #1361**: Delegate flow SHA-256 hashing to the shared integrity helpers
+- **PR #1344**: Consolidate single-finding mismatch tests
+- **PR #1358**: test: reuse record metadata helpers in flow and signoff fixtures
+- **PR #1353**: test: lint the committed simulation evidence once in the read-count tests
+- **PR #1348**: Stage Monte Carlo recovery reports from the bytes used to rank attempts
+- **PR #1352**: test: share the measurement mutation fixture for PEX verdict comparisons
+- **PR #1350**: Extract the batch job ID once per PASS record
+- **PR #1329**: Index analog signoff store pins by exact member name
+- **PR #1290**: Reuse the shared FV projection for UTMI synthesis records
+- **PR #1204**: Drop the unused previous level from ReceiverSkew.offset
+- **PR #1307**: Share the measured white-box name-failure rule across the post-layout evidence checks
+- **PR #1294**: Define the DR-0017 build corner once
+- **PR #1319**: Check the post-layout FV module against its cited testbench
+- **PR #1323**: refactor(sim): share the PEX rule verdict across grading rows
+- **PR #1316**: sim: reuse generated input bytes during Monte Carlo recovery
+- **PR #1321**: Use one subprocess stub for PEX run IDs and refusals
+- **PR #1326**: sim: derive staged artifact names in the shared uploader
+- **PR #1322**: fix: stop the RX jitter edge recorder when stimulus fails
+- **PR #1312**: Share evidence.json citation parsing between corner and mismatch linters
+- **PR #1308**: test: drop unused metadata read in cross-corner physical record test
+- **PR #1313**: Read the grader version once per signoff rehash pass
+- **PR #1291**: Reuse the live manifest parse in both flow lint checks
+- **PR #1311**: Use validated absolute rules in the PVT verdict cross-check
+- **PR #1315**: Parse SKY130 revision pins once per flow lint invocation
+- **PR #1288**: refactor: share the analog LVS power-connectivity check
+- **PR #1293**: refactor: share as-built netlist selection across FV checks
+- **PR #1286**: refactor: use the grader probe directly in the signoff skip marker
+- **PR #1296**: Use the campaign JSON loader for Monte Carlo simulator reports
+- **Issue #1338** (closed): Share the cited post-layout test suite comparison between flow lint and signoff
+- **Issue #1369** (closed): Remove three fake loaders from the substrate-isolation tests
+- **Issue #1370** (closed): Build full-corner PEX test envelopes from the full request
+- **Issue #1365** (closed): Archive the yield report used for mismatch grading
+- **Issue #1367** (closed): Drop the identity return and unused count override in the bit-sync tests
+- **Issue #1340** (closed): Decode the UTMI clock-coverage inputs once per flow lint
+- **Issue #1333** (closed): Drop mx_supply from the inverter spread check
+- **Issue #1332** (closed): Read each cited analog LVS report once per signoff test fixture
+- **Issue #1334** (closed): Keep the UTMI ERC verdict in the layout-of-record publication path
+- **Issue #1327** (closed): Generate PEX DUT shim bodies from exported circuit netlists
+- **Issue #1328** (closed): Reuse normalized corner sets in PVT request validation
+- **Issue #1324** (closed): Remove three optional parameters no caller passes in the sim harness (build_request netlist, spec_limits.apply rows, mismatch._fmt nd)
+- **Issue #1336** (closed): Delegate flow SHA-256 hashing to the shared integrity helpers
+- **Issue #1318** (closed): Merge the two identical-bodied single-finding tests in sim/tests/test_mismatch.py and drop its unused re import
+- **Issue #1335** (closed): Reuse record metadata helpers in flow and signoff fixtures
+- **Issue #1325** (closed): Run the committed simulation evidence lint once in its read-count tests
+- **Issue #1331** (closed): Stage Monte Carlo recovery reports from the bytes used to rank attempts
+- **Issue #1337** (closed): Share the measurement mutation fixture for PEX verdict comparisons
+- **Issue #1339** (closed): Reuse the batch job ID in check_pass_record’s manifest comparison
+- **Issue #1342** (closed): Reuse line_bit_phase in the TX framer drive-enable decode
+- **Issue #1302** (closed): Index store members once per analog signoff manifest
+- **Issue #1279** (closed): Reuse the shared FV count projection in synthesis records
+- **Issue #1188** (closed): Drop the unused previous level from ReceiverSkew.offset
+- **Issue #1267** (closed): Share the measured white-box name-failure rule across the post-layout evidence checks
+- **Issue #1271** (closed): Define the DR-0017 build corner once
+- **Issue #1310** (closed): Check the post-layout FV module against its cited source file
+- **Issue #1305** (closed): Compute the PEX rule verdict once for scaled and raw display rows
+- **Issue #1306** (closed): Reuse generated input bytes during Monte Carlo recovery
+- **Issue #1303** (closed): Use one subprocess stub for PEX run IDs and refusals
+- **Issue #1309** (closed): Derive staged artifact names in the shared simulation uploader
+- **Issue #1304** (closed): Reuse Monitor for the jitter bench’s pin-edge recorder
+- **Issue #1299** (closed): Share evidence.json Links citation parsing between corner and mismatch lint
+- **Issue #1298** (closed): Remove the redundant metadata read in the cross-corner physical record test
+- **Issue #1301** (closed): Read the grader version once for signoff repair hints
+- **Issue #1265** (closed): Reuse the live manifest parse in both flow lint checks
+- **Issue #1295** (closed): Use validated absolute rules in the PVT verdict cross-check
+- **Issue #1300** (closed): Stop decoding SKY130 revision pins for every analog layout record
+- **Issue #1270** (closed): Share the power-connectivity validation for native and curated analog LVS
+- **Issue #1269** (closed): Identify the as-built netlist with one FV source-row lookup
+- **Issue #1276** (closed): Remove the test-only grader_identity_problem wrapper from the signoff gate
+- **Issue #1280** (closed): Use one JSON loader for committed Monte Carlo campaign members
+- **Issue #1085** (closed): Share one PEX manifest read across record and campaign citations
+- **Issue #1093** (closed): Publish the netlist bytes compared by UTMI synthesis
+- **Issue #1090** (closed): Verify UTMI post-layout work copies against the preflight layout digests
+- **Issue #1095** (closed): Use the flow SHA-256 helpers in the analog leaf record writer
+- **Issue #1092** (closed): Remove two unused bench paths from the PEX equivalence tests
+- **Issue #1084** (closed): Share Git metadata capture across simulation runners and remove mismatch._git
 - **PR #1289**: Reuse STA slack and violation fields across evidence writers and lint
 - **PR #1297**: Scan shared UTMI records once per signoff fixture
 - **PR #1285**: refactor: resolve compared envelope filenames in one artifact traversal

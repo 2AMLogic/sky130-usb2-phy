@@ -86,6 +86,7 @@ sim/
   make_se_receiver_tb.py       shared source rendering the se-receiver dp/dm testbench inputs (--check)
   make_receiver_skew_tb.py     shared source rendering the receiver-edge-skew deck and tb.json (--check)
   make_dplus_pullup_load_tb.py shared source rendering the three dplus-pullup-load-* decks and tb.json (--check)
+  make_pex_dut_shims.py        refresh the five schematic-leg PEX DUTs from design/netlist (--check)
   tb_targets.py                stale-file check / rewrite loop shared by the three make_*_tb.py generators
   harness/                     matrix.py results.py runner.py evidence_lint.py append_only.py
   tests/                       toolchain-free tests (pytest)
@@ -395,6 +396,13 @@ relative deviation <= 1e-6, an envelope status of `pass`, and a delta carrying
 exactly the requested corners x measurements pairs (36 rows by default, 810 with `--full`), each once -- rows
 lifted from unrequested corners of the 45-point reference fail, not pass
 vacuously.
+
+After a schematic export, run `python3 sim/make_pex_dut_shims.py` from the
+repository root. It preserves each shim's preamble, sorts the exported pins
+into the deck's alphabetical instance order, and copies every byte after the
+declaration from the export. A changed pin set stops the refresh before any
+file is written. To list stale shims without writing, run
+`python3 sim/make_pex_dut_shims.py --check`. The Python CI suite runs this check.
 
 Cold start:
 

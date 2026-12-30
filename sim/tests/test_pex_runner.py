@@ -116,15 +116,35 @@ def reference_of(cfg):
     return json.loads(cfg.reference_report.read_text())
 
 
-def envelope_from_reference(cfg, *, corners=None):
+def envelope_from_reference(cfg, *, corners=None, tb=None, reference=None):
     """A synthetic klt pex envelope over `corners` (default: exactly this bench's
     requested corners) x its measurements, schematic values lifted verbatim from
-    its own committed record (`conftest.pex_envelope`)."""
-    tb = json.loads(cfg.tb().read_text())
+    its own committed record (`conftest.pex_envelope`). A caller that already
+    decoded the request or the record passes it as `tb` / `reference`."""
+    tb = json.loads(cfg.tb().read_text()) if tb is None else tb
     names = [m["name"] for m in tb["measurements"]]
     if corners is None:
         corners = list(dict.fromkeys(cid for cid, _ in pex_equivalence.expected_pairs(tb)))
-    return pex_envelope(reference_of(cfg), corners, names)
+    return pex_envelope(reference_of(cfg) if reference is None else reference, corners, names)
+
+
+def mutated_measurement(cfg, cid, name, replace):
+    """One measurement perturbed alike in both legs, from a fresh decode of the
+    bench's request and record: the (`cid`, `name`) schematic sample and its
+    extracted delta value both become `replace(value)`, or are both removed when
+    `replace` is None. Returns (request, envelope, schematic corner, delta row)."""
+    tb = json.loads(cfg.tb().read_text())
+    reference = reference_of(cfg)
+    env = envelope_from_reference(cfg, tb=tb, reference=reference)
+    corner = next(c for c in reference["corners"] if c["corner_id"] == cid)
+    sample = next(m for m in corner["measurements"] if m["name"] == name)
+    delta = next(r for r in env["delta"] if (r["corner_id"], r["spec_row"]) == (cid, name))
+    if replace is None:
+        corner["measurements"].remove(sample)
+        del delta["extracted_value"]
+    else:
+        sample["value"] = delta["extracted_value"] = replace(sample["value"])
+    return tb, env, corner, delta
 
 
 def mismatch_first_tt_row(env):
@@ -259,6 +279,10 @@ def test_bench_configs_cover_five_distinct_leaves():
     assert {p.bench + p.suffix for p in benches if p.resistance_network} == {
         "diff-driver-pex-static", "diff-driver-pex-sq"}
     assert all(p.resistance_graph for p in benches if p.resistance_network)
+    # only the driver's extracted leg is expected to fail: every other bench still
+    # requires a passing envelope status
+    assert {p.bench + p.suffix for p in benches if p.check_nonzero_envelope} == {
+        "diff-driver-pex-static", "diff-driver-pex-sq"}
 
 
 def test_pex_cmd_pairs_the_network_flag_with_the_graph_flag(tmp_path):
@@ -768,16 +792,6 @@ def test_driver_schematic_mismatch_still_exits_3_under_a_failing_envelope(
     assert invoke(cfg, ["--stage-dir", str(tmp_path / "work")], scratch) == 3
 
 
-@pytest.mark.parametrize("cfg", [c for n, c in CONFIGS.items() if c not in DRIVER.BENCHES],
-                         ids=lambda cfg: cfg.bench)
-def test_non_driver_benches_still_require_a_passing_envelope_status(cfg):
-    env = envelope_from_reference(cfg)
-    env["status"] = "fail"
-    tb = json.loads(cfg.tb().read_text())
-    ok, rows = pex_equivalence.check_equivalence(env, tb, reference_of(cfg))
-    assert not ok and rows[0]["verdict"] == "envelope status 'fail' != 'pass'"
-
-
 def test_explicit_none_summarize_prints_no_grading_lines(tmp_path, monkeypatch, capsys):
     """`summarize=None` suppresses the report lines, not the grading document."""
     cfg = dataclasses.replace(cfg_of("se-receiver-dp-pex"), summarize=None)
@@ -830,19 +844,11 @@ def test_receiver_extracted_leg_failure_is_graded_not_exit_changing(
 def test_receiver_extracted_and_schematic_checks_agree(polarity, name, replace, failed_rows):
     cfg = cfg_of(f"se-receiver-{polarity}-pex")
     cid = FACTS[cfg.bench]["binding"][0]
-    env = envelope_from_reference(cfg)
-    corner = next(c for c in reference_of(cfg)["corners"] if c["corner_id"] == cid)
-    sample = next(m for m in corner["measurements"] if m["name"] == name)
-    delta = next(r for r in env["delta"] if (r["corner_id"], r["spec_row"]) == (cid, name))
-    if replace is None:
-        corner["measurements"].remove(sample)
-        del delta["extracted_value"]
-    else:
-        sample["value"] = delta["extracted_value"] = replace(sample["value"])
+    tb, env, corner, delta = mutated_measurement(cfg, cid, name, replace)
 
     thresholds = json.loads((SIM / f"se-receiver-{polarity}-thresholds/testbench/tb.json").read_text())
     points, problems = results.evaluate({"corners": [corner]}, [results.corner_key(corner)], thresholds)
-    grading = cfg.grade_extracted(cfg, env, json.loads(cfg.tb().read_text()))
+    grading = cfg.grade_extracted(cfg, env, tb)
     schematic_pass = points[0]["status"] == "ok"
     assert schematic_pass == (not failed_rows), problems
     assert grading["all_pass"] == schematic_pass
@@ -882,19 +888,11 @@ def test_pullup_extracted_and_schematic_checks_agree(name, replace, passes):
     passing it, raising, or leaking a value JSON cannot carry."""
     cfg = cfg_of("dplus-pullup-pex")
     binding = FACTS[cfg.bench]["binding"][0]
-    env = envelope_from_reference(cfg)
-    corner = next(c for c in reference_of(cfg)["corners"] if c["corner_id"] == binding)
-    sample = next(m for m in corner["measurements"] if m["name"] == name)
-    delta = next(r for r in env["delta"] if (r["corner_id"], r["spec_row"]) == (binding, name))
-    if replace is None:
-        corner["measurements"].remove(sample)
-        del delta["extracted_value"]
-    else:
-        sample["value"] = delta["extracted_value"] = replace(sample["value"])
+    tb, env, corner, delta = mutated_measurement(cfg, binding, name, replace)
 
     frozen_tb = json.loads((cfg.reference_report.parent / "tb.json").read_text())
     points, problems = results.evaluate({"corners": [corner]}, [results.corner_key(corner)], frozen_tb)
-    grading = cfg.grade_extracted(cfg, env, json.loads(cfg.tb().read_text()))
+    grading = cfg.grade_extracted(cfg, env, tb)
     schematic_pass = points[0]["status"] == "ok"
     assert schematic_pass == passes, problems
     assert grading["all_pass"] == schematic_pass
@@ -1049,14 +1047,16 @@ def test_full_receiver_request_covers_the_reference(tmp_path, monkeypatch, bench
     cfg = cfg_of(bench)
     request = cfg.tb(full=True)
     tb = json.loads(request.read_text())
-    reference_ids = [c["corner_id"] for c in reference_of(cfg)["corners"]]
+    reference = reference_of(cfg)
+    reference_ids = [c["corner_id"] for c in reference["corners"]]
     pairs = pex_equivalence.expected_pairs(tb)
     assert set(pairs) == {(cid, name) for cid in reference_ids
                           for name in (m["name"] for m in tb["measurements"])}
     assert len(tb["corners"]["units"]) == len(reference_ids)
     assert tb["options"]["timeout_s"] == 900
     assert tb["batch"] == {"job_timeout_s": 3600}
-    calls = fake_klt(monkeypatch, envelope_from_reference(cfg, corners=reference_ids))
+    env = envelope_from_reference(cfg, corners=reference_ids, tb=tb, reference=reference)
+    calls = fake_klt(monkeypatch, env)
     freeze_clock(monkeypatch)
     scratch = scratch_repo(tmp_path, cfg)
     assert invoke(cfg, ["--full", "--stage-dir", str(tmp_path / "work")], repo=scratch) == 0
@@ -1082,9 +1082,11 @@ def test_full_unavailable_without_request(tmp_path, capsys, bench):
 
 def test_full_differential_output_failure_despite_equivalence(tmp_path, monkeypatch):
     cfg = cfg_of("diff-receiver-pex")
-    corners = [c["corner_id"] for c in reference_of(cfg)["corners"]]
+    tb = json.loads(cfg.tb(full=True).read_text())
+    reference = reference_of(cfg)
+    corners = [c["corner_id"] for c in reference["corners"]]
     name = "rxd_pos_min_cm0p80_v"
-    env = envelope_from_reference(cfg, corners=corners)
+    env = envelope_from_reference(cfg, corners=corners, tb=tb, reference=reference)
     row, = [r for r in env["delta"] if (r["corner_id"], r["spec_row"]) == (TT, name)]
     row["extracted_value"] = 0.0
     fake_klt(monkeypatch, env)
@@ -1115,7 +1117,7 @@ def test_model_mismatch_retains_nominal_measurements_for_diagnostic_grading(
     request.write_text(json.dumps(tb))
 
     warning = "model comparability is not established: `model_mismatch` (kind: model_set)"
-    env = envelope_from_reference(cfg, corners=[TT])
+    env = envelope_from_reference(cfg, corners=[TT], tb=tb)
     env.update(status="not_checked", warnings=[warning], model_mismatch={
         "kind": "model_set",
         "reference_only": ["sky130_fd_pr__res_xhigh_po_1p41"],

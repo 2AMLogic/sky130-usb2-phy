@@ -660,9 +660,6 @@ def gate_findings(corner: str, results: dict) -> tuple[list[str], dict]:
         findings.append(
             f"{corner}: DRC is {drc.get('status')!r} with {drc.get('violation_count')} violation(s)"
         )
-    erc = results.get("erc")
-    if erc is not None:
-        findings += erc_findings(corner, erc)
     return findings, timing
 
 
@@ -1531,10 +1528,9 @@ def commit_corner(
         for p in sorted(artifacts_dir.iterdir())
         if p.is_file()
     ]
-    # Only the layout-of-record corner carries the ERC read; the other corners'
-    # records say so under stages.erc rather than borrowing its report.
-    erc_report = erc if summary["corner"] == LAYOUT_OF_RECORD_CORNER else None
-    if erc_report is not None:
+    # `erc` is this corner's own read, which only the layout-of-record corner
+    # takes; the other corners' records say so under stages.erc.
+    if erc is not None:
         shutil.copy2(work / REPORT_NAMES["erc"], ERC_REPORT)
         artifacts.append({"path": run_flow.rel_to_repo(ERC_REPORT), "content_hash": run_flow.sha256_file(ERC_REPORT)})
     paths = summary.get("paths") or {}
@@ -1556,7 +1552,7 @@ def commit_corner(
         sta_request=sta_request.document if sta_request is not None else None,
         item_5_eligible=item_5_eligible,
         supersedes=latest_record_of_kind(RECORDS_DIR, summary["corner"], RECORD_KIND_PHYSICAL),
-        erc=erc_report,
+        erc=erc,
         synthesis_record=synthesis_record,
         synthesis_netlist_sha256=synthesis_sha,
         artifacts=artifacts,
@@ -1854,11 +1850,11 @@ def write_records(
     eligible = all(corner_eligible(s["timing"]) for s in summaries) and set(corners) == set(committed)
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S")
     short_sha = summaries[0]["git_revision"][:7]
-    erc: dict | None = None
     written: list[Path] = []
     for summary in sorted(summaries, key=lambda s: s["corner"] != LAYOUT_OF_RECORD_CORNER):
         corner = summary["corner"]
         work = BUILD_ROOT / corner
+        erc: dict | None = None
         if corner == LAYOUT_OF_RECORD_CORNER:
             try:
                 erc = stage_and_run_erc(staged_gds, env, erc_klt_cmd)

@@ -41,7 +41,8 @@ sys.path.insert(0, str(FLOW_DIR))
 
 import check_records  # noqa: E402
 import run_flow  # noqa: E402
-from record_projections import clock_domain_coverage  # noqa: E402
+from record_projections import RECORD_META_CLOSE, RECORD_META_OPEN, clock_domain_coverage  # noqa: E402
+from run_flow import read_record_meta as read_meta  # noqa: E402
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -129,29 +130,17 @@ def first_record(sandbox: Path) -> Path:
     return first[0]
 
 
-def read_meta(path: Path) -> dict:
+def record_text(path: Path, meta: dict | str) -> str:
+    """Replace the metadata with an indented object or a verbatim JSON payload."""
     text = path.read_text(encoding="utf-8")
-    start = text.index("<!-- record-meta") + len("<!-- record-meta")
-    end = text.index("-->", start)
-    return json.loads(text[start:end])
+    start = text.index(RECORD_META_OPEN) + len(RECORD_META_OPEN)
+    end = text.index(RECORD_META_CLOSE, start)
+    payload = meta if isinstance(meta, str) else json.dumps(meta, indent=2)
+    return text[:start] + "\n" + payload + "\n" + text[end:]
 
 
-def write_meta(path: Path, meta: dict) -> None:
-    text = path.read_text(encoding="utf-8")
-    start = text.index("<!-- record-meta")
-    end = text.index("-->", start) + len("-->")
-    rebuilt = (
-        text[:start] + "<!-- record-meta\n" + json.dumps(meta, indent=2) + "\n-->" + text[end:]
-    )
-    path.write_text(rebuilt, encoding="utf-8")
-
-
-def write_meta_payload(path: Path, payload: str) -> None:
-    """Replace a record's `record-meta` JSON with a literal, object-shaped or not."""
-    text = path.read_text(encoding="utf-8")
-    start = text.index("<!-- record-meta") + len("<!-- record-meta")
-    end = text.index("-->", start)
-    path.write_text(text[:start] + "\n" + payload + "\n" + text[end:], encoding="utf-8")
+def write_meta(path: Path, meta: dict | str) -> None:
+    path.write_text(record_text(path, meta), encoding="utf-8")
 
 
 def run_cli(flow_dir: Path) -> subprocess.CompletedProcess[str]:
@@ -162,14 +151,6 @@ def run_cli(flow_dir: Path) -> subprocess.CompletedProcess[str]:
         text=True,
         check=False,
     )
-
-
-def rebuild_manifest(records_dir: Path) -> None:
-    """Re-stamp the manifest so a test isolates the condition it is testing."""
-    lines = ["# test manifest"]
-    for record in sorted(records_dir.glob("*.md")):
-        lines.append(f"{sha256_bytes(record.read_bytes())}  {record.name}")
-    (records_dir / "MANIFEST.sha256").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def edit_and_lint(
@@ -186,7 +167,7 @@ def edit_and_lint(
     that edits several records before one rebuild calls the raw helpers instead.
     """
     write_meta(path, meta)
-    rebuild_manifest(path.parent)
+    run_flow.rebuild_manifest(path.parent)
     return run_lint(sandbox)
 
 
@@ -478,7 +459,7 @@ def git_repo_with_two_evidence_commits(tmp_path: Path) -> tuple[Path, Path]:
 
     first, second = real_record_paths()[:2]
     shutil.copy2(first, records_dir / first.name)
-    rebuild_manifest(records_dir)
+    run_flow.rebuild_manifest(records_dir)
     git("init", "-q", "-b", "main")
     git("config", "user.email", "t@example.invalid")
     git("config", "user.name", "test")
@@ -486,7 +467,7 @@ def git_repo_with_two_evidence_commits(tmp_path: Path) -> tuple[Path, Path]:
     git("commit", "-qm", "seed: one record")
 
     shutil.copy2(second, records_dir / second.name)
-    rebuild_manifest(records_dir)
+    run_flow.rebuild_manifest(records_dir)
     git("add", "-A")
     git("commit", "-qm", "evidence: a second record lands on main")
 
@@ -528,7 +509,7 @@ def test_edited_record_on_a_branch_behind_the_base_ref_still_fails(tmp_path: Pat
     victim.write_text(
         victim.read_text(encoding="utf-8") + "\n<!-- rewritten history -->\n", encoding="utf-8"
     )
-    rebuild_manifest(records_dir)
+    run_flow.rebuild_manifest(records_dir)
 
     findings = base_ref_findings(repo, "main")
     assert findings, "an edited committed record was not caught on a branch behind the base ref"
@@ -542,7 +523,7 @@ def test_deleted_record_on_a_branch_behind_the_base_ref_still_fails(tmp_path: Pa
     repo, records_dir = git_repo_with_two_evidence_commits(tmp_path)
     victim = sorted(records_dir.glob("*.md"))[0]
     victim.unlink()
-    rebuild_manifest(records_dir)
+    run_flow.rebuild_manifest(records_dir)
 
     findings = base_ref_findings(repo, "main")
     messages = [message for _, message in findings.items]
@@ -1049,7 +1030,7 @@ def test_corner_subset_without_justification_fails(sandbox: Path):
         meta["corner_matrix"]["run"] = subset
         meta["corner_matrix"]["subset_justification"] = None
         write_meta(record, meta)
-    rebuild_manifest(records_dir)
+    run_flow.rebuild_manifest(records_dir)
 
     code, findings = run_lint(sandbox)
     assert code == 1
@@ -1075,7 +1056,7 @@ def test_corner_subset_with_justification_passes(sandbox: Path):
             "were rebuilt. Not signoff evidence."
         )
         write_meta(record, meta)
-    rebuild_manifest(records_dir)
+    run_flow.rebuild_manifest(records_dir)
 
     code, findings = run_lint(sandbox)
     assert code == 0, findings.items
@@ -1755,8 +1736,8 @@ def test_record_meta_root_that_is_not_an_object_is_a_finding(
     manifest is re-stamped so the append-only check stays quiet and a
     stray finding from another check -- or a crash inside one -- shows."""
     target = first_record(sandbox)
-    write_meta_payload(target, payload)
-    rebuild_manifest(target.parent)
+    write_meta(target, payload)
+    run_flow.rebuild_manifest(target.parent)
 
     code, findings = run_lint(sandbox)
 
@@ -1772,8 +1753,8 @@ def test_record_meta_root_that_is_not_an_object_exits_1_without_a_traceback(
 ):
     """The CLI: exit 1 for the finding, the report on stdout, nothing on stderr."""
     target = first_record(sandbox)
-    write_meta_payload(target, payload)
-    rebuild_manifest(target.parent)
+    write_meta(target, payload)
+    run_flow.rebuild_manifest(target.parent)
 
     result = run_cli(sandbox)
 
@@ -1883,7 +1864,7 @@ def test_wrong_typed_record_kind_on_a_physical_record_exits_1_without_a_tracebac
     meta["record_kind"] = value
 
     write_meta(target, meta)
-    rebuild_manifest(target.parent)
+    run_flow.rebuild_manifest(target.parent)
     result = run_cli(phys_sandbox)
 
     assert result.returncode == 1, result.stderr
@@ -1971,7 +1952,7 @@ def test_corner_matrix_committed_with_non_string_elements_exits_1_without_a_trac
     meta["corner_matrix"]["committed"] = value
 
     write_meta(target, meta)
-    rebuild_manifest(target.parent)
+    run_flow.rebuild_manifest(target.parent)
     result = run_cli(sandbox)
 
     assert result.returncode == 1, result.stderr
@@ -3123,34 +3104,47 @@ def test_analog_lint_takes_its_expected_erc_fields_from_the_shared_projection(
     ]
 
 
+@pytest.fixture
+def lint_edited_erc(analog_sandbox: Path, monkeypatch: pytest.MonkeyPatch):
+    """Lint the newest analog record against an edited frozen ERC report.
+
+    `edit` takes the committed envelope and returns its replacement, which is
+    served at the cited path with the in-memory citation re-hashed to match, so
+    provenance and verdict both read it through the lint's own reader.
+    """
+
+    def lint(edit):
+        path = newest_analog_record(analog_sandbox)
+        meta = read_meta(path)
+        entry = check_records.artifact_entry(meta, "erc-supply-report.json")
+        report = check_records.REPO_ROOT / entry["path"]
+        data = json.dumps(edit(json.loads(report.read_text(encoding="utf-8")))).encode("utf-8")
+        entry["content_hash"] = sha256_bytes(data)
+        opens = serve_file(monkeypatch, report, data)
+        findings = check_records.Findings()
+        check_records.check_analog_layout(meta, path, findings, reads=check_records.FileReads())
+        assert opens, "the lint never read the edited ERC report"
+        assert not any("has changed since this record" in msg for _, msg in findings.items), findings.items
+        return path, findings
+
+    return lint
+
+
 @pytest.mark.parametrize(
     ("skipped", "said"),
     [([SKIPPED_OTHER], None), ([SKIPPED_OTHER, SKIPPED_TIE], [SKIPPED_TIE])],
     ids=["unrelated-row", "skipped-tie"],
 )
-def test_analog_lint_reads_a_skipped_tie_by_its_rule_id(
-    analog_sandbox: Path, monkeypatch: pytest.MonkeyPatch, skipped, said
-):
+def test_analog_lint_reads_a_skipped_tie_by_its_rule_id(lint_edited_erc, skipped, said):
     """A frozen report carrying an unrelated skipped row whose reason mentions
     a tie lints clean, where the lint's search for the word counted it as a
     skipped tie; a real one is the record's mismatch (issue #1053)."""
-    path = sorted((analog_sandbox / ANALOG_EXPERIMENT / "records").glob("*.md"))[-1]
-    meta = read_meta(path)
-    erc_entry = next(
-        e for e in meta["provenance"]["artifacts"] if e["path"].endswith("/erc-supply-report.json")
-    )
-    erc_copy = json.loads((check_records.REPO_ROOT / erc_entry["path"]).read_text(encoding="utf-8"))
-    erc_copy["erc_coverage"]["skipped"] = skipped
-    orig_load = check_records.load_report
 
-    def fake_load(cited_paths, artifact_name, reads):
-        if artifact_name == "erc-supply-report.json":
-            return erc_copy
-        return orig_load(cited_paths, artifact_name, reads)
+    def skip_rows(report: dict) -> dict:
+        report["erc_coverage"]["skipped"] = skipped
+        return report
 
-    monkeypatch.setattr(check_records, "load_report", fake_load)
-    findings = check_records.Findings()
-    check_records.check_analog_layout(meta, path, findings, reads=check_records.FileReads())
+    path, findings = lint_edited_erc(skip_rows)
 
     assert findings_msg(findings, "analog-layout") == (
         []
@@ -3164,24 +3158,11 @@ def test_analog_lint_reads_a_skipped_tie_by_its_rule_id(
     [{}, {"erc_status": None, "erc_finding_count": None, "nets": None, "erc_coverage": None, "provenance": None}],
     ids=["empty", "null-sections"],
 )
-def test_analog_malformed_frozen_erc_report_is_a_finding_not_a_crash(
-    analog_sandbox: Path, monkeypatch: pytest.MonkeyPatch, erc_copy
-):
+def test_analog_malformed_frozen_erc_report_is_a_finding_not_a_crash(lint_edited_erc, erc_copy):
     """A frozen report that is not an ERC envelope is reported against the
     record -- its missing substrate-isolation verdict first -- never raised
     (issue #1053)."""
-    path = sorted((analog_sandbox / ANALOG_EXPERIMENT / "records").glob("*.md"))[-1]
-    meta = read_meta(path)
-    orig_load = check_records.load_report
-
-    def fake_load(cited_paths, artifact_name, reads):
-        if artifact_name == "erc-supply-report.json":
-            return dict(erc_copy)
-        return orig_load(cited_paths, artifact_name, reads)
-
-    monkeypatch.setattr(check_records, "load_report", fake_load)
-    findings = check_records.Findings()
-    check_records.check_analog_layout(meta, path, findings, reads=check_records.FileReads())
+    path, findings = lint_edited_erc(lambda _: erc_copy)
 
     messages = findings_msg(findings, "analog-layout")
     assert (
@@ -3254,31 +3235,19 @@ def test_analog_zero_isolation_layer_measurements_are_valid(analog_sandbox: Path
     assert not any("isolation_layers" in msg for _, msg in findings.items), findings.items
 
 
-def test_analog_undecidable_frozen_erc_envelope_fails_lint(analog_sandbox: Path, monkeypatch):
-    path = max((analog_sandbox / ANALOG_EXPERIMENT / "records").glob("*.md"))
-    meta = read_meta(path)
-    erc_entry = next(
-        e for e in meta["provenance"]["artifacts"] if e["path"].endswith("/erc-supply-report.json")
-    )
-    erc_copy = json.loads((check_records.REPO_ROOT / erc_entry["path"]).read_text())
-    erc_copy["provenance"]["deck"] = None
-    erc_copy["provenance"].pop("substrate_bodies", None)
-    erc_copy["erc_coverage"]["checked"] = [
-        c for c in erc_copy["erc_coverage"]["checked"] if not c.startswith("erc.supply_short")
-    ]
-    erc_copy["erc_coverage"]["inapplicable"] = [
-        {"id": "erc.supply_short", "reason": "substrate_isolation_undecidable", "missing": ["--deck"]}
-    ]
-    orig_load = check_records.load_report
+def test_analog_undecidable_frozen_erc_envelope_fails_lint(lint_edited_erc):
+    def undecide(report: dict) -> dict:
+        report["provenance"]["deck"] = None
+        report["provenance"].pop("substrate_bodies", None)
+        report["erc_coverage"]["checked"] = [
+            c for c in report["erc_coverage"]["checked"] if not c.startswith("erc.supply_short")
+        ]
+        report["erc_coverage"]["inapplicable"] = [
+            {"id": "erc.supply_short", "reason": "substrate_isolation_undecidable", "missing": ["--deck"]}
+        ]
+        return report
 
-    def fake_load(cited_paths, artifact_name, reads):
-        if artifact_name == "erc-supply-report.json":
-            return erc_copy
-        return orig_load(cited_paths, artifact_name, reads)
-
-    monkeypatch.setattr(check_records, "load_report", fake_load)
-    findings = check_records.Findings()
-    check_records.check_analog_layout(meta, path, findings, reads=check_records.FileReads())
+    _, findings = lint_edited_erc(undecide)
     assert "analog-layout" in checks_in(findings)
     assert any("did not decide substrate isolation" in msg for _, msg in findings.items), findings.items
 
@@ -3801,7 +3770,7 @@ def test_citations_of_the_loaded_flow_document_use_its_first_read(
     assert entry["content_hash"] == recorded
     entry["path"] = citation
     write_meta(record, meta)
-    rebuild_manifest(record.parent)
+    run_flow.rebuild_manifest(record.parent)
 
     served = {document: first_read}
     if repo_root / citation != document:
@@ -4061,7 +4030,7 @@ def test_request_citations_use_the_first_read_through_symlinks(
                 if entry["path"] == citation:
                     entry["path"] = f"flow/{alias.name}"
             write_meta(record, meta)
-        rebuild_manifest(records_dir)
+        run_flow.rebuild_manifest(records_dir)
         citation = f"flow/{alias.name}"
 
     citations = records_citing(flow_dir, citation)
@@ -5048,7 +5017,7 @@ def synth_netlist_record(
     clone = records_dir / f"{record_id}.md"
     shutil.copy2(source, clone)
     write_meta(clone, meta)
-    rebuild_manifest(records_dir)
+    run_flow.rebuild_manifest(records_dir)
     return record_id
 
 
@@ -5289,7 +5258,7 @@ def chain_record(
     clone = records_dir / f"{record_id}.md"
     shutil.copy2(source, clone)
     write_meta(clone, meta)
-    rebuild_manifest(records_dir)
+    run_flow.rebuild_manifest(records_dir)
     return record_id
 
 
@@ -5943,6 +5912,33 @@ def current_postlayout_record() -> tuple[Path, dict]:
     records = (FLOW_DIR / "utmi-top" / "records").glob(f"*-{check_records.NOMINAL_CORNER}.md")
     path = max(p for p in records if read_meta(p).get("record_kind") == "postlayout-verification")
     return path, read_meta(path)
+
+
+def test_postlayout_coverage_inputs_are_decoded_once_per_lint(monkeypatch: pytest.MonkeyPatch):
+    """Every post-layout record's coverage shares one decode of each input."""
+    path, meta = current_postlayout_record()
+    by_filename = {p.name: read_meta(p) for p in path.parent.glob("*.md")}
+    reads = check_records.FileReads()
+    inputs = {
+        reads._find(check_records.REPO_ROOT / rel).data: rel
+        for rel in (ASBUILT_NETLIST, check_records.POSTLAYOUT_LAYOUT_OUTPUTS[1])
+    }
+    real_text = check_records._Read.text
+    decoded: list[str] = []
+
+    def counting_text(self):
+        if self.data in inputs:
+            decoded.append(inputs[self.data])
+        return real_text(self)
+
+    monkeypatch.setattr(check_records._Read, "text", counting_text)
+
+    for _ in range(2):
+        check_records.check_postlayout(
+            meta, path, check_records.Findings(), by_filename=by_filename, reads=reads
+        )
+
+    assert sorted(decoded) == sorted(inputs.values())
 
 
 def test_postlayout_sdf_is_read_once_for_provenance_and_coverage(monkeypatch: pytest.MonkeyPatch):
@@ -7037,7 +7033,7 @@ def test_wrong_typed_scalar_leaf_exits_1_with_the_report_and_no_traceback(
     set_leaf(meta, dotted, value)
 
     write_meta(record, meta)
-    rebuild_manifest(record.parent)
+    run_flow.rebuild_manifest(record.parent)
     result = run_cli(flow_dir)
 
     assert result.returncode == 1, result.stderr
@@ -7058,7 +7054,7 @@ def test_findings_from_the_rest_of_the_run_still_print_after_a_wrong_typed_leaf(
     meta["timing"]["verdict"] = []
     write_meta(target, meta)
     write_meta(other, {k: v for k, v in read_meta(other).items() if k != "tool_gaps"})
-    rebuild_manifest(target.parent)
+    run_flow.rebuild_manifest(target.parent)
 
     result = run_cli(sandbox)
 
@@ -7083,7 +7079,7 @@ def test_supply_island_count_finding_names_the_net(analog_sandbox: Path, value):
     net = min(islands)
     islands[net] = value
     write_meta(path, meta)
-    rebuild_manifest(path.parent)
+    run_flow.rebuild_manifest(path.parent)
 
     result = run_cli(analog_sandbox)
 
@@ -7101,7 +7097,7 @@ def test_clock_port_finding_uses_original_index(phys_sandbox: Path):
     clocks.insert(0, None)
     clocks[1]["port"] = []
     write_meta(path, meta)
-    rebuild_manifest(path.parent)
+    run_flow.rebuild_manifest(path.parent)
 
     result = run_cli(phys_sandbox)
 
@@ -7127,7 +7123,7 @@ def test_cited_physical_record_with_a_wrong_typed_artifact_path_fails_its_citati
     index = meta["provenance"]["artifacts"].index(gds_entry)
     gds_entry["path"] = []
     write_meta(cited, meta)
-    rebuild_manifest(records)
+    run_flow.rebuild_manifest(records)
 
     code, findings = run_lint(postlayout_sandbox, "--experiment", "utmi-top")
 
@@ -7314,7 +7310,7 @@ def test_a_cited_physical_record_that_wrote_another_layout_fails_its_citations(
     meta = read_meta(cited)
     check_records.artifact_entry(meta, "usb_utmi_top.gds")["content_hash"] = bogus
     write_meta(cited, meta)
-    rebuild_manifest(records)
+    run_flow.rebuild_manifest(records)
     checkout_copy = read_meta(FLOW_DIR / "utmi-top" / "records" / cited.name)
     assert check_records.artifact_entry(checkout_copy, "usb_utmi_top.gds")["content_hash"] in recorded.values()
 
@@ -7411,14 +7407,6 @@ def block_at(container, parts: list[str], label: str) -> tuple[dict, str | int, 
     if not rest:
         return container, name, f"{label}{name}"
     return block_at(container[name], rest, f"{label}{name}.")
-
-
-def record_text(path: Path, meta: dict) -> str:
-    """A record's text with its `record-meta` JSON replaced by `meta`."""
-    text = path.read_text(encoding="utf-8")
-    start = text.index("<!-- record-meta")
-    end = text.index("-->", start) + len("-->")
-    return text[:start] + "<!-- record-meta\n" + json.dumps(meta, indent=2) + "\n-->" + text[end:]
 
 
 @pytest.fixture(scope="session")
@@ -7901,3 +7889,31 @@ def test_a_record_naming_a_def_its_envelope_did_not_hash_fails(phys_sandbox: Pat
                for m in messages), messages
     assert any("timing.timed_def must name layout/usb_utmi_top.def of the ss_n40C_1v60 build" in m
                for m in messages), messages
+
+
+def test_postlayout_cited_suite_comparison_findings(postlayout_sandbox: Path, monkeypatch: pytest.MonkeyPatch):
+    """An invalid exclusion, a failure left in the suite and a repeated cited test are each found."""
+    records = postlayout_sandbox / "utmi-top" / "records"
+    path = records / max(postlayout_citations(records))
+    meta = read_meta(path)
+    excluded = meta["stages"]["functional_verification"]["testcase_selection"]["excluded"]
+    invalid, dropped = excluded[0], excluded.pop(1)
+    invalid["reads"] = ["no_such_register_144"]
+    load_report = check_records.load_report
+
+    def with_a_repeated_cited_test(cited, name, reads):
+        envelope = load_report(cited, name, reads)
+        if name == check_records.POSTLAYOUT_ENVELOPES[3]:
+            envelope = {**envelope, "tests": [*envelope["tests"], envelope["tests"][0]]}
+        return envelope
+
+    monkeypatch.setattr(check_records, "load_report", with_a_repeated_cited_test)
+    code, findings = edit_and_lint(postlayout_sandbox, path, meta)
+    assert code == 1
+    messages = "\n".join(findings_msg(findings, "postlayout"))
+    assert (
+        f"excluded test {invalid['name']} did not fail on the full-suite run with "
+        "AttributeError on one of ['no_such_register_144'] "
+    ) in messages
+    assert f"test(s) ['{dropped['name']}'] failed on the full-suite run but are not excluded" in messages
+    assert "the cited run's tests are not exactly the full suite minus the excluded tests" in messages

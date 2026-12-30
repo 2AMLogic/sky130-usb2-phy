@@ -223,17 +223,18 @@ def check_request(request: dict, matrix: Matrix) -> list[str]:
         problems.append("corners.temperature_c must be a list")
         temps = []
     try:
-        got = [key(p, t, v) for p, t, v in itertools.product(process, temps, supply_values)]
+        requested = [key(p, t, v) for p, t, v in itertools.product(process, temps, supply_values)]
     except (TypeError, ValueError):
         problems.append("corners axes must be numeric lists")
-        got = []
-    want = [key(*p) for p in matrix.points()]
-    if len(set(got)) != len(got):
+        requested = []
+    unique_requested = set(requested)
+    expected = {key(*p) for p in matrix.points()}
+    if len(unique_requested) != len(requested):
         problems.append("request contains duplicate corner tuples")
-    if set(got) != set(want):
+    if unique_requested != expected:
         problems.append(
-            f"request tuples differ from corners.json: missing {sorted(set(want) - set(got))[:3]}"
-            f" extra {sorted(set(got) - set(want))[:3]}"
+            f"request tuples differ from corners.json: missing {sorted(expected - unique_requested)[:3]}"
+            f" extra {sorted(unique_requested - expected)[:3]}"
         )
     return problems
 

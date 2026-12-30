@@ -312,7 +312,7 @@ def measurement_limits(experiment: str, tb: dict, rows: dict | None = None) -> d
     return out
 
 
-def apply(request: dict, experiment: str, tb: dict, rows: dict | None = None) -> dict[str, dict]:
+def apply(request: dict, experiment: str, tb: dict) -> dict[str, dict]:
     """Write `limits` (and `unit`) into a built request's measurements, in place.
 
     Returns the mapping `measurement_limits` produced (empty for an unmapped
@@ -324,7 +324,7 @@ def apply(request: dict, experiment: str, tb: dict, rows: dict | None = None) ->
     tb.json or the request builder (measurements carry `spice` and `scale`
     only) -- so the measurement's own `unit`, if any, is left untouched.
     """
-    mapping = measurement_limits(experiment, tb, rows)
+    mapping = measurement_limits(experiment, tb)
     if not mapping:
         return {}
     have = {m.get("name"): m for m in request.get("measurements") or []}
