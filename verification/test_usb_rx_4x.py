@@ -17,18 +17,9 @@ the module the request names, not in what it imports.
 import cocotb
 
 from test_usb_rx import (
-    EOP_SWEEP_PHASES,
-    CLK_UTMI_PERIOD_NS_NOMINAL,
-    TRANSITION_SE0_MAX_NS,
-    _TFST_SKEW,
-    _assert_received,
-    _control_packet_at_every_phase,
-    _eop_sweep_scenarios,
     _log_eop_sweep,
-    _packet_failure,
-    _receive_at_phase,
     _sweep_eop_width,
-    start_test,
+    _sweep_transition_se0,
 )
 
 CLK48_PERIOD_NS_NOMINAL = 1000.0 / 48.0  # four cycles per 12 Mb/s bit
@@ -54,18 +45,4 @@ async def test_se0_of_14_ns_at_a_transition_is_not_an_eop(dut):
     received byte-exact with no `RxError` and no `BusReset`, and `RxActive`
     forms one interval that falls inside the EOP window. The control packet
     at the same phase is the zero-skew one."""
-    await start_test(dut, CLK48_PERIOD_NS_NOMINAL, CLK_UTMI_PERIOD_NS_NOMINAL)
-    assert _TFST_SKEW.both_low_jk() == TRANSITION_SE0_MAX_NS
-    assert _TFST_SKEW.both_low_kj() == TRANSITION_SE0_MAX_NS
-    for scenario in _eop_sweep_scenarios():
-        expected = await _control_packet_at_every_phase(
-            dut, scenario, clk144_period_ns=CLK48_PERIOD_NS_NOMINAL)
-        for phase in range(EOP_SWEEP_PHASES):
-            what = (f"both lines low {TRANSITION_SE0_MAX_NS:.0f} ns at every transition, "
-                    f"{scenario.name}, phase {phase}/12")
-            mon, rst, stamps = await _receive_at_phase(
-                dut, scenario.states, phase, skew=_TFST_SKEW,
-                clk_period_ps=round(CLK48_PERIOD_NS_NOMINAL * 1000),
-            )
-            _assert_received(_packet_failure(mon, expected), rst, mon, stamps, what,
-                             CLK48_PERIOD_NS_NOMINAL)
+    await _sweep_transition_se0(dut, CLK48_PERIOD_NS_NOMINAL)
