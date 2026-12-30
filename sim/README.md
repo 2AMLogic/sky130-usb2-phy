@@ -620,6 +620,10 @@ single-ended PEX request from the threshold definitions. After editing those
 definitions, run `python3 sim/make_se_receiver_tb.py` from the repository root.
 `--check` (run by `sim/tests`) reports stale generated inputs.
 
+It also renders the two single-ended PEX decks, taking the supply, current probe,
+input source and half-rail reference from the same template as the threshold and
+Monte Carlo decks. Only the DUT instance line differs (extracted pin order).
+
 The same command refreshes the sweep and all 18 measurements in both differential
 receiver PEX requests from `diff-receiver-sensitivity/testbench/tb.json`. After
 editing that bench, rerun it; a changed request also needs its item 9 pin
