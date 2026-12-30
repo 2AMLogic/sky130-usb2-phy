@@ -20,22 +20,17 @@ issue #12 scope item 6), which is exactly `usbfs.timing.FS_BIT_PERIOD_NS`
 either side of the comparison.
 """
 
-import json
-from pathlib import Path
-
 import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import ClockCycles, NextTimeStep, ReadOnly, RisingEdge
 from cocotb.utils import get_sim_time
 
 from monitors import collect_tx_line_states
-from usbfs import packets, scenarios, stuffing
+from usbfs import golden, packets, scenarios, stuffing
 from usbfs.bits import bits_to_bytes, bytes_to_bits
 from usbfs.linestate import LineState
 
 BIT_STB_PERIOD_CYCLES = 12  # 144 MHz / 12 = 12 MHz FS bit rate (issue scope item 6)
-
-GOLDEN = json.loads((Path(__file__).parent / "golden" / "vectors.json").read_text())
 
 # 144 MHz, expressed in whole picoseconds -- cocotb's `Clock` cannot
 # represent 1000/144 ns (6.944444... ns) exactly at the simulator's 1 ps
@@ -252,15 +247,6 @@ async def test_stuff_bit_immediately_before_eop(dut):
 # ---------------------------------------------------------------------------
 
 
-def _golden_first_byte_ff_wire():
-    """(byte stream, SYNC..EOP line states) of the golden
-    `wire_first_byte_ff_after_sync` vector: a first byte of 0xFF, then 0x00."""
-    vec = GOLDEN["wire_first_byte_ff_after_sync"]
-    sync = [LineState(s) for s in GOLDEN["nrzi_sync"]["expected_levels"]]
-    body = [LineState(s) for s in vec["line_states_after_sync"]]
-    return bytes(vec["byte_stream"]), sync + body + list(packets.EOP_STATES)
-
-
 @cocotb.test()
 async def test_first_byte_ones_continues_the_sync_one(dut):
     """The stuffer's `sof` pulse lands on the first post-SYNC bit, and
@@ -270,7 +256,7 @@ async def test_first_byte_ones_continues_the_sync_one(dut):
     four J after SYNC -- and equals what `usbfs.packets` builds for the
     same bytes. It is not the wire a count opening at zero produces (six
     K before the stuffed zero's transition, seven ones with SYNC's)."""
-    payload, golden_states = _golden_first_byte_ff_wire()
+    payload, golden_states = golden.first_byte_ff_wire()
     assert golden_states == packets.build_byte_stream(payload)
 
     observed = await _run_bytes(dut, payload)
@@ -304,7 +290,7 @@ async def test_each_packet_reopens_the_run_on_its_own_sync(dut):
     earlier packet."""
     _start_clock(dut)
     await reset(dut)
-    second, golden_states = _golden_first_byte_ff_wire()
+    second, golden_states = golden.first_byte_ff_wire()
     first = bytes([0xFF])
     first_wire = packets.build_byte_stream(first)
     assert packets.stuff_field(bytes_to_bits(first))[-4:] == [0, 1, 1, 1]
