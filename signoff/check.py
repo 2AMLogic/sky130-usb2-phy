@@ -103,7 +103,8 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
 )
 
 sys.path.append(str(REPO_ROOT / "sim"))
-from harness import integrity  # noqa: E402
+from harness.integrity import prefixed_sha256_bytes as sha256_bytes  # noqa: E402
+from harness.integrity import prefixed_sha256_file as sha256_file  # noqa: E402
 
 # The single artifact the item-8 generic envelope wraps today. Keep in one
 # place: --regen re-derives both pins (the envelope's and the manifest's)
@@ -222,14 +223,6 @@ RAN_CLEAN = (0, 3)
 
 def fail(msg: str) -> None:
     print(f"FAIL {msg}", file=sys.stderr)
-
-
-def sha256_bytes(data: bytes) -> str:
-    return "sha256:" + integrity.sha256_bytes(data)
-
-
-def sha256_file(path: Path) -> str:
-    return "sha256:" + integrity.sha256_file(path)
 
 
 def pinned_grader() -> tuple[str, str]:

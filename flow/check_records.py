@@ -104,7 +104,12 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
 sys.path.append(str(REPO_ROOT / "sim"))
 
 from harness import append_only as ao  # noqa: E402
-from harness import integrity  # noqa: E402
+
+# `sha256:<hex>`, under the names the drivers import: `sha256_file` streams a
+# file, `sha256_bytes` cites bytes a driver already read, as it used them. The
+# lint itself digests through `FileReads`, so a file is read once per invocation.
+from harness.integrity import prefixed_sha256_bytes as sha256_bytes  # noqa: E402
+from harness.integrity import prefixed_sha256_file as sha256_file  # noqa: E402
 
 RECORD_SCHEMA = "usb2phy.flow.record/1"
 
@@ -684,18 +689,6 @@ class Findings:
         width = max(len(check) for check, _ in self.warnings)
         for check, message in self.warnings:
             print(f"  [{check.ljust(width)}]  {message}", file=stream)
-
-
-def sha256_file(path: Path) -> str:
-    """`sha256:<hex>` of a file, streamed: the drivers' hasher. The lint itself
-    digests through `FileReads`, so a file is read once per invocation."""
-    return "sha256:" + integrity.sha256_file(path)
-
-
-def sha256_bytes(data: bytes) -> str:
-    """`sha256:<hex>` of bytes already in hand -- a template a driver read once
-    and cites as it used it, in `sha256_file`'s form."""
-    return "sha256:" + integrity.sha256_bytes(data)
 
 
 def check_provenance_paths(meta: dict, path: Path, findings: Findings) -> None:
