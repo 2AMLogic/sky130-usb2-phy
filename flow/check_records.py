@@ -939,6 +939,15 @@ class FileReads:
             return None
         return document if isinstance(document, dict) else None
 
+    @cached_property
+    def clock_coverage_inputs(self) -> tuple[str | None, str | None]:
+        """The as-built netlist's and the SDF's text, decoded once per lint for
+        every post-layout record's clock coverage; `None` for a missing file."""
+        return (
+            self.text(REPO_ROOT / PHYSICAL_LAYOUT_COPIES[2]),
+            self.text(REPO_ROOT / POSTLAYOUT_LAYOUT_OUTPUTS[1]),
+        )
+
     def rtl_sources(self) -> list[str]:
         """The repo's `rtl/usb_*.v` paths, repo-relative and sorted, listed once."""
         if self._rtl_sources is None:
@@ -3395,8 +3404,7 @@ def check_postlayout(
         findings.add(tag, f"{name}: clock_domain_coverage must cover both {PHYSICAL_CLOCK_DOMAINS}")
     netlist_rel = PHYSICAL_LAYOUT_COPIES[2]
     netlist_path = REPO_ROOT / netlist_rel
-    sdf_path = REPO_ROOT / sdf_rel
-    netlist_text, sdf_text = reads.text(netlist_path), reads.text(sdf_path)
+    netlist_text, sdf_text = reads.clock_coverage_inputs
     if netlist_text is None or sdf_text is None:
         findings.add(tag, f"{name}: cannot re-derive clock_domain_coverage -- {netlist_rel} or {sdf_rel} is missing")
     elif sdf_rel not in replaced and (
