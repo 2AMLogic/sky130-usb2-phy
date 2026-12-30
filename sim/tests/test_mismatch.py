@@ -10,7 +10,6 @@ report); they say nothing about the circuits, which is the recorded campaign.
 import copy
 import hashlib
 import json
-import re
 import shutil
 from collections import Counter
 from pathlib import Path
@@ -692,20 +691,6 @@ def edit_control_deck_on_disk(exp):
     deck.write_bytes(deck.read_bytes() + b"\n")
 
 
-@pytest.mark.parametrize("tweak, after, finding", [
-    (None, edit_control_deck_on_disk, f"{RID}: {CONTROL_STEM}.spice sha256 mismatch (evidence was altered)"),
-    (unpinned_report, None, f"{RID}: {CONTROL_STEM}: deck sha256 differs from the netlist hash in the klt report"),
-    (skewed_control_deck, None, f"{RID}: r-tt: control deck is not the nominal deck plus the declared skew"),
-])
-def test_a_bad_manifest_pin_report_pin_or_control_skew_is_each_reported_alone(tmp_path, tweak, after, finding):
-    """Both pins and the skew comparison keep their own findings, and each is reached with the
-    other two checks satisfied."""
-    exp = build_tree(tmp_path, tweak)
-    if after:
-        after(exp)
-    assert lint(exp) == [finding]
-
-
 # ---- one read per committed campaign report (#753) ------------------------------------------------
 
 
@@ -795,17 +780,19 @@ def reseeded_control_report(spec, files, samples, yld):
 
 
 @pytest.mark.parametrize("tweak, after, finding", [
+    (None, edit_control_deck_on_disk, f"{RID}: {CONTROL_STEM}.spice sha256 mismatch (evidence was altered)"),
+    (unpinned_report, None, f"{RID}: {CONTROL_STEM}: deck sha256 differs from the netlist hash in the klt report"),
+    (skewed_control_deck, None, f"{RID}: r-tt: control deck is not the nominal deck plus the declared skew"),
     (None, edit_control_report_on_disk,
      f"{RID}: {CONTROL_STEM}.report.json sha256 mismatch (evidence was altered)"),
     (unpinned_samples, None,
      f"{RID}: r-tt.samples.json: negative_control hash does not pin {CONTROL_STEM}.report.json"),
     (reseeded_control_report, None, f"{RID}: {CONTROL_STEM}: report seed 8 != 7"),
-])
-def test_a_bad_file_map_digest_sample_pin_or_report_run_is_each_reported_alone(tmp_path, tweak, after, finding):
-    """A report the file map does not verify, a sample set pin that does not name the verified
-    report and a report failing a run check each keep their own finding, and each is reached with
-    the other two checks satisfied: a bad file-map digest ends the record's checks before any pin
-    is compared, and a verified report is still judged by its bytes and its pin."""
+], ids=["deck-file-map", "report-netlist-pin", "control-deck-skew",
+        "report-file-map", "sample-report-pin", "report-seed"])
+def test_each_deck_or_report_finding_is_reported_alone(tmp_path, tweak, after, finding):
+    """Each case reaches its finding with the other checks satisfied. A bad file-map digest
+    ends the record's checks before any pin is compared."""
     exp = build_tree(tmp_path, tweak)
     if after:
         after(exp)
