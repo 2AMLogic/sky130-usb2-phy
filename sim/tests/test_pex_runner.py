@@ -1033,14 +1033,16 @@ def test_full_receiver_request_covers_the_reference(tmp_path, monkeypatch, bench
     cfg = cfg_of(bench)
     request = cfg.tb(full=True)
     tb = json.loads(request.read_text())
-    reference_ids = [c["corner_id"] for c in reference_of(cfg)["corners"]]
+    reference = reference_of(cfg)
+    reference_ids = [c["corner_id"] for c in reference["corners"]]
     pairs = pex_equivalence.expected_pairs(tb)
     assert set(pairs) == {(cid, name) for cid in reference_ids
                           for name in (m["name"] for m in tb["measurements"])}
     assert len(tb["corners"]["units"]) == len(reference_ids)
     assert tb["options"]["timeout_s"] == 900
     assert tb["batch"] == {"job_timeout_s": 3600}
-    calls = fake_klt(monkeypatch, envelope_from_reference(cfg, corners=reference_ids))
+    env = envelope_from_reference(cfg, corners=reference_ids, tb=tb, reference=reference)
+    calls = fake_klt(monkeypatch, env)
     freeze_clock(monkeypatch)
     scratch = scratch_repo(tmp_path, cfg)
     assert invoke(cfg, ["--full", "--stage-dir", str(tmp_path / "work")], repo=scratch) == 0
@@ -1066,9 +1068,11 @@ def test_full_unavailable_without_request(tmp_path, capsys, bench):
 
 def test_full_differential_output_failure_despite_equivalence(tmp_path, monkeypatch):
     cfg = cfg_of("diff-receiver-pex")
-    corners = [c["corner_id"] for c in reference_of(cfg)["corners"]]
+    tb = json.loads(cfg.tb(full=True).read_text())
+    reference = reference_of(cfg)
+    corners = [c["corner_id"] for c in reference["corners"]]
     name = "rxd_pos_min_cm0p80_v"
-    env = envelope_from_reference(cfg, corners=corners)
+    env = envelope_from_reference(cfg, corners=corners, tb=tb, reference=reference)
     row, = [r for r in env["delta"] if (r["corner_id"], r["spec_row"]) == (TT, name)]
     row["extracted_value"] = 0.0
     fake_klt(monkeypatch, env)
@@ -1099,7 +1103,7 @@ def test_model_mismatch_retains_nominal_measurements_for_diagnostic_grading(
     request.write_text(json.dumps(tb))
 
     warning = "model comparability is not established: `model_mismatch` (kind: model_set)"
-    env = envelope_from_reference(cfg, corners=[TT])
+    env = envelope_from_reference(cfg, corners=[TT], tb=tb)
     env.update(status="not_checked", warnings=[warning], model_mismatch={
         "kind": "model_set",
         "reference_only": ["sky130_fd_pr__res_xhigh_po_1p41"],
