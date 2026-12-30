@@ -92,7 +92,7 @@ def test_fv_request_substitutes_sources_sdf_and_testcase(tmp_path):
         testcase=["test_a"],
     )
     assert request["sources"] == [*map(str, cells), "/w/n.v"]
-    assert request["testbench"] == {"module": pv.TESTBENCH_MODULE, "testcase": ["test_a"]}
+    assert request["testbench"] == {"module": pv.TESTBENCH.stem, "testcase": ["test_a"]}
     assert request["options"]["sdf"] == {"file": "/w/n.sdf", "corner": "typ"}
     assert "FUNCTIONAL" not in (request["options"].get("defines") or {})
     assert request["engine"] == "icarus"

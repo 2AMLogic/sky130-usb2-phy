@@ -118,7 +118,6 @@ STA_REQUEST = FLOW_DIR / "request-sta-sdf-usb_utmi_top.json"
 FV_TEMPLATE = FLOW_DIR / EXPERIMENT / "postlayout-fv-request.template.json"
 CORNERS_PATH = FLOW_DIR / "corners.json"
 TESTBENCH = VERIFICATION_DIR / "test_usb_utmi_top.py"
-TESTBENCH_MODULE = "test_usb_utmi_top"
 
 STAGED_INPUTS = {
     "gds": LAYOUT_DIR / f"{TOP}.gds",
