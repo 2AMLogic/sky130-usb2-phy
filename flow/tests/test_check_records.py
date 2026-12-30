@@ -41,7 +41,12 @@ sys.path.insert(0, str(FLOW_DIR))
 
 import check_records  # noqa: E402
 import run_flow  # noqa: E402
-from record_projections import RECORD_META_CLOSE, RECORD_META_OPEN, clock_domain_coverage  # noqa: E402
+from record_projections import (  # noqa: E402
+    CLOCK_PORTS,
+    RECORD_META_CLOSE,
+    RECORD_META_OPEN,
+    clock_domain_coverage,
+)
 from run_flow import read_record_meta as read_meta  # noqa: E402
 
 
@@ -5986,7 +5991,7 @@ ASBUILT_NETLIST = "layout/usb_utmi_top.asbuilt.v"
 REPLACEMENT_NETLIST = "module usb_utmi_top ();\nendmodule\n"
 ZERO_COVERAGE = {
     "clock_domains": {
-        port: {"registers": 0, "annotated_registers": 0} for port in check_records.PHYSICAL_CLOCK_DOMAINS
+        port: {"registers": 0, "annotated_registers": 0} for port in CLOCK_PORTS
     },
     "annotated_instances": 0,
     "instances": 0,
@@ -7084,7 +7089,7 @@ def test_pass_problem_refuses_a_wrong_typed_slack_instead_of_raising():
     assert check_records.pass_problem(0, 0) is None
     timing = {"verdict": "pass", "worst_slack_ns": [], "total_negative_slack_ns": 0}
     assert check_records.physical_eligibility_problem(
-        timing, sorted(check_records.PHYSICAL_CLOCK_DOMAINS), hold_ok=False
+        timing, sorted(CLOCK_PORTS), hold_ok=False
     ) == "the setup verdict is not a constrained pass"
 
 
