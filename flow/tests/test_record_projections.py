@@ -396,3 +396,20 @@ def test_is_whitebox_name_failure_needs_a_declared_net():
         "error_message": "dut contains no child object named txvalid_144",
     }
     assert record_projections.is_whitebox_name_failure(test, []) is False
+
+
+def test_compare_cited_suite_ignores_non_object_rows_judges_the_last_row_and_counts_repeats():
+    whitebox = {
+        "name": "whitebox",
+        "status": "failed",
+        "error_type": "AttributeError",
+        "error_message": "dut contains no child object named net_144",
+    }
+    full = {"tests": [None, {"name": "a", "status": "failed"}, {"name": "a", "status": "passed"}, whitebox]}
+    excluded = {"whitebox": {"reads": ["net_144"]}}
+    comparison = record_projections.compare_cited_suite(full, {"tests": ["row", {"name": "a"}]}, excluded)
+    assert comparison == ([], [], True, 1)
+
+    excluded["absent"] = {}
+    comparison = record_projections.compare_cited_suite(full, {"tests": [{"name": "a"}, {"name": "a"}]}, excluded)
+    assert comparison == ([("absent", {}, {})], [], False, 2)
