@@ -122,7 +122,7 @@ from check_records import (  # noqa: E402  (path set above on purpose)
     is_sentinel,
     supply_to_signal_pairings,
 )
-from record_projections import utmi_erc_fields  # noqa: E402  (path set above on purpose)
+from record_projections import STA_TIMING_FIELDS, utmi_erc_fields  # noqa: E402  (path set above on purpose)
 
 REPO_ROOT = run_flow.REPO_ROOT
 EXPERIMENT = "utmi-top"
@@ -1021,12 +1021,7 @@ def build_record_meta(
             "status": env.get("status"),
             "timing_status": env.get("timing_status"),
             "clock_targets": env.get("clock_targets"),
-            "worst_slack_ns": env.get("worst_slack_ns"),
-            "total_negative_slack_ns": env.get("total_negative_slack_ns"),
-            "worst_hold_slack_ns": env.get("worst_hold_slack_ns"),
-            "total_negative_hold_slack_ns": env.get("total_negative_hold_slack_ns"),
-            "setup_violation_count": env.get("setup_violation_count"),
-            "hold_violation_count": env.get("hold_violation_count"),
+            **{key: env.get(key) for key in STA_TIMING_FIELDS},
             "unclocked_registers": ((env.get("constraint_completeness") or {}).get("unclocked_registers") or {}).get("count"),
             "unconstrained_endpoints": ((env.get("constraint_completeness") or {}).get("unconstrained_endpoints") or {}).get("count"),
             "worst_setup_path": env.get("worst_setup_path"),

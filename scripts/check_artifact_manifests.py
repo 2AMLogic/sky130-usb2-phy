@@ -20,11 +20,11 @@ from harness import artifact_manifest as am  # noqa: E402
 
 def main(argv=None) -> int:
     repo = Path(argv[0]).resolve() if argv else REPO
-    problems = am.check_repo(repo)
+    paths = am.manifest_paths(repo)
+    problems = am.check_manifests(repo, paths)
     for p in problems:
         print(f"FAIL {p}")
-    n = len(list((repo / "manifests" / "artifacts").glob("*.manifest.json")))
-    print(f"artifact manifests ({n}): " + ("FAILED" if problems else "OK"))
+    print(f"artifact manifests ({len(paths)}): " + ("FAILED" if problems else "OK"))
     return 1 if problems else 0
 
 

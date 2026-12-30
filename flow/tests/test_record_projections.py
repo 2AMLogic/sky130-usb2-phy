@@ -266,6 +266,22 @@ def test_writer_and_linter_bind_the_one_projection():
     assert check_records.analog_erc_fields is record_projections.analog_erc_fields
 
 
+def test_fv_netlist_source_returns_first_matching_row_even_without_a_hash():
+    first = {"path": "build/staged/dut.v"}
+    later = {"path": "layout/dut.v", "sha256": "later-digest"}
+    sources = [None, {"path": "build/other.v"}, first, later]
+    assert record_projections.fv_netlist_source(sources, "layout/dut.v") is first
+
+
+@pytest.mark.parametrize("sources", [
+    None,
+    [],
+    ["dut.v", {"sha256": "cell-digest"}, {"path": None}, {"path": 17}, {"path": "build/other-dut.v"}],
+])
+def test_fv_netlist_source_returns_none_without_a_matching_path(sources):
+    assert record_projections.fv_netlist_source(sources, "layout/dut.v") is None
+
+
 def _dropped_envelope(dropped) -> dict:
     return {"environment": {"sdf": {"dropped": dropped}}}
 
@@ -335,3 +351,17 @@ def test_utmi_erc_fields_rejects_a_non_string_checked_id_only_when_strict():
     fields = record_projections.utmi_erc_fields(report, strict_ids=False)
     assert fields["ties_checked"] == ["erc.missing_tie.nwell"]
     assert fields["supply_short_checked"] == ["erc.supply_short"]
+
+
+def test_sta_timing_fields_keep_record_and_diagnostic_order():
+    assert record_projections.STA_SLACK_FIELDS == (
+        "worst_slack_ns",
+        "total_negative_slack_ns",
+        "worst_hold_slack_ns",
+        "total_negative_hold_slack_ns",
+    )
+    assert record_projections.STA_TIMING_FIELDS == (
+        *record_projections.STA_SLACK_FIELDS,
+        "setup_violation_count",
+        "hold_violation_count",
+    )

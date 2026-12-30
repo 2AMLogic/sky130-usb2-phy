@@ -181,6 +181,15 @@ def check_stored_summary(text: str, ident: str, repo: Path,
     return check_cited_evidence(cite, text, ident, repo, read_manifest)[1]
 
 
+def cited_evidence_sha256(links: str, rid: str, problems: list[str]) -> str | None:
+    """Return the first evidence.json digest in Links, recording a finding if absent."""
+    match = re.search(r"evidence\.json sha256 `([0-9a-f]{64})`", links)
+    if match:
+        return match.group(1)
+    problems.append(f"{rid}: Links must cite the evidence.json sha256")
+    return None
+
+
 def check_evidence_dir(cdir: Path, rid: str, record_sha_of_manifest: str | None,
                        keep: Callable[[str], bool] | None = None) -> tuple[list[str], dict | None, dict[str, bytes]]:
     """`(problems, manifest, kept)` for the evidence directory `cdir` and its `evidence.json`; the
@@ -330,10 +339,8 @@ def lint_experiment(exp_dir: Path, read_pins: Callable[[], dict] | None = None,
         if not cdir.is_dir():
             problems.append(f"{rid}: corners/{rid}/ missing")
             continue
-        cited = re.search(r"evidence\.json sha256 `([0-9a-f]{64})`", fields.get("Links", ""))
-        if not cited:
-            problems.append(f"{rid}: Links must cite the evidence.json sha256")
-        errs, m, inputs = check_evidence_dir(cdir, rid, cited.group(1) if cited else None,
+        cited = cited_evidence_sha256(fields.get("Links", ""), rid, problems)
+        errs, m, inputs = check_evidence_dir(cdir, rid, cited,
                                              keep=lambda name: name in CORNER_INPUTS)
         problems += errs
         if m is None:
@@ -374,9 +381,11 @@ def lint_experiment(exp_dir: Path, read_pins: Callable[[], dict] | None = None,
     return problems
 
 
-def check_campaign_summaries(sim_dir: Path = mx.SIM_DIR,
-                             read_manifest: ManifestReader | None = None) -> list[str]:
-    """Problems with every stored campaign summary under `sim_dir`, each named by its experiment.
+def check_campaign_summaries(experiments: list[Path], read_manifest: ManifestReader) -> list[str]:
+    """Problems with every stored campaign summary of `experiments`, each named by its experiment.
+
+    `experiments` is the invocation's sorted listing of `sim/` (`lint_all`); an entry without a
+    `campaigns/` directory is skipped.
 
     A regular `sim/<slug>/campaigns/<name>.md` (`run_store_evidence.py`) is a standalone
     evidence record: `check_stored_summary` judges its manifest citation and Stored evidence
@@ -387,8 +396,7 @@ def check_campaign_summaries(sim_dir: Path = mx.SIM_DIR,
     each manifest they cite once through `read_manifest` (`manifest_reader`).
     """
     problems: list[str] = []
-    read_manifest = read_manifest if read_manifest is not None else manifest_reader()
-    for exp in sorted(p for p in sim_dir.iterdir() if (p / "campaigns").is_dir()):
+    for exp in (p for p in experiments if (p / "campaigns").is_dir()):
         repo = exp.parent.parent
         for summary in sorted((exp / "campaigns").glob("*.md")):
             if not summary.is_file():
@@ -410,7 +418,8 @@ def lint_all(sim_dir: Path = mx.SIM_DIR, read_pins: Callable[[], dict] | None = 
     One `read_pins` (`mx.pin_reader`) serves the whole invocation -- both record families -- and
     is read lazily, so a tree with no committed record never opens sim/pdk-pins.json. Without one
     this invocation makes its own; the next invocation reads the file anew. One `manifest_reader`
-    likewise serves every citation of all three passes.
+    likewise serves every citation of all three passes. `sim_dir` is listed once, and all three
+    passes select their experiments from that one sorted listing.
     """
     problems: list[str] = []
     read_pins = read_pins if read_pins is not None else mx.pin_reader()
@@ -424,12 +433,15 @@ def lint_all(sim_dir: Path = mx.SIM_DIR, read_pins: Callable[[], dict] | None = 
                 problems.append(f"{cfg['file']}: declares a different matrix id than {matrix_id!r}")
         except (OSError, ValueError, mx.MatrixError) as exc:
             problems.append(f"{cfg['file']}: {exc}")
-    for exp in sorted(p for p in sim_dir.iterdir() if (p / "testbench" / "tb.json").is_file()):
+    experiments = sorted(sim_dir.iterdir())
+    for exp in (p for p in experiments if (p / "testbench" / "tb.json").is_file()):
         problems += [f"{exp.name}: {p}" for p in lint_experiment(exp, read_pins, read_manifest)]
-    problems += check_campaign_summaries(sim_dir, read_manifest)
-    from . import mismatch_lint  # experiments with testbench/mc.json (mismatch Monte Carlo)
+    problems += check_campaign_summaries(experiments, read_manifest)
+    from . import mismatch_lint  # imported here: it imports this module
 
-    return problems + mismatch_lint.lint_all(sim_dir, read_pins, read_manifest)
+    for exp in (p for p in experiments if (p / "testbench" / "mc.json").is_file()):
+        problems += [f"{exp.name}: {p}" for p in mismatch_lint.lint_experiment(exp, read_pins, read_manifest)]
+    return problems
 
 
 def main(argv=None) -> int:

@@ -41,12 +41,12 @@ def main(argv=None) -> int:
         summary = exp / "campaigns" / f"{rid}.md"
         if summary.exists():
             raise ValueError(f"{summary} exists; evidence is append-only")
-        files = {f"{args.bench}/{rid}/{p.relative_to(staged).as_posix()}": p
+        files = {p.relative_to(staged).as_posix(): p
                  for p in sorted(staged.rglob("*")) if p.is_file()}
         if not files:
             raise ValueError("nothing to store")
         es.preflight()
-        rows, msha = es.store_files(args.bench, rid, files, staged.parent / f"{rid}.manifest.json")
+        rows, msha = es.store_files(args.bench, rid, staged, files)
         if msha is None:
             raise ValueError("klt wrote no manifest (it writes none when every input is empty); nothing was recorded")
     except es.StoreUnavailable as exc:

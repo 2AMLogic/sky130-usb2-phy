@@ -6,7 +6,7 @@ machine-generated and is overwritten wholesale on each update; nothing
 outside the markers is touched by automation.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-30T06:17:36Z (snapshot; compare against live labels)_
+_Generated: 2026-12-30T10:39:17Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -32,18 +32,7 @@ Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human 
 
 Human-approved issues (`loom:issue`) ready for implementation — excluding held (`loom:blocked`/`loom:operator`/`loom:frozen`), `loom:building`, and issues with an open linked PR (native admission `OPEN_PR`; listed under Issues with Open PRs).
 
-- **#1141**: Index PVT report corners once for grading and log collection
-- **#1152**: Stop parsing UTMI record history after signoff finds all three producers
-- **#1174**: Select artifact duplicate candidates by run ID from one Git path index
-- **#1177**: Read the pull-up PEX trim summary from its own check row
-- **#1178**: Reuse resolve_sta for postlayout SDF requests
-- **#1180**: Remove the redundant two-value artifact manifest loader
-- **#1181**: Define the five common STA lint fields once
-- **#1182**: Reuse the validated D+ trim voltage names
-- **#1183**: Read each PEX unit’s supply once when building extracted grading inputs
-- **#1185**: Pass the DRC requirement directly through the UTMI physical driver
-- **#1187**: Pass the checked cell-library paths to both post-layout FV requests
-- **#1188**: Drop the unused previous level from ReceiverSkew.offset
+_None._
 
 ## Issues with Open PRs (Not Dispatchable)
 
@@ -58,24 +47,35 @@ Issues currently being built (`loom:building`).
 - **#1078**: Re-run post-layout reports for the three receiver cells on the current layouts
 - **#1080**: usb_rx_framer misses an 82 ns EOP sampled as 10 cycles when rxd changes at the sixth SE0 sample
 - **#1086**: usb_rx_cdc: RxActive can fall before the last received byte is taken
-- **#1131**: Reuse bits_of_int for USB token fields in raw_field_bits
-- **#1158**: Select the default analog layout predecessor only when minting the record
-- **#1167**: Remove the test-only sim load_json path reader and exercise malformed yield names through the mismatch lint
-- **#1168**: Use the imported sha256_bytes for empty files in the sim artifact store
+- **#1188**: Drop the unused previous level from ReceiverSkew.offset
+- **#1197**: Remove six unused imports from the differential_driver layout generator
+- **#1265**: Reuse the live manifest parse in both flow lint checks
+- **#1267**: Share the measured white-box name-failure rule across the post-layout evidence checks
+- **#1269**: Identify the as-built netlist with one FV source-row lookup
+- **#1270**: Share the power-connectivity validation for native and curated analog LVS
+- **#1271**: Define the DR-0017 build corner once
+- **#1276**: Remove the test-only grader_identity_problem wrapper from the signoff gate
+- **#1279**: Reuse the shared FV count projection in synthesis records
+- **#1280**: Use one JSON loader for committed Monte Carlo campaign members
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-- **#1189**: Use the shared digest helper for empty evidence files
-- **#1190**: Remove the test-only sim load_json path reader
-- **#1196**: layout/analog: skip the discarded predecessor lookup in the --record preflight
+- **#1204**: Drop the unused previous level from ReceiverSkew.offset
 
 ## Approved (Awaiting Merge)
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides), and PRs marked `*(draft: not queued)*` are drafts the Champion queue skips.
 
 - **#1164**: sim(pex): full-corner post-layout records for the three receiver cells — closes #1078 *(held: champion merge-risk hold)*
+- **#1286**: refactor: use the grader probe directly in the signoff skip marker — closes #1276
+- **#1288**: refactor: share the analog LVS power-connectivity check — closes #1270
+- **#1290**: Reuse the shared FV projection for UTMI synthesis records — closes #1279
+- **#1291**: Reuse the live manifest parse in both flow lint checks — closes #1265
+- **#1293**: refactor: share as-built netlist selection across FV checks — closes #1269
+- **#1294**: Define the DR-0017 build corner once — closes #1271
+- **#1296**: Use the campaign JSON loader for Monte Carlo simulator reports — closes #1280
 
 ## Proposed
 
@@ -101,18 +101,17 @@ Issues carrying `loom:curated`.
 - **#1094**: Drop the historical Markdown output path from the simulation record writers *(hermit)* *(held)*
 - **#1111**: Derive the receiver --full PEX requests from tb.json and delete the three copied tb-full.json files (3,751 lines) *(hermit)* *(held)*
 - **#1121**: Bind PVT and Monte Carlo evidence to the revision that named the run *(hermit)* *(held)*
-- **#1131**: Reuse bits_of_int for USB token fields in raw_field_bits *(hermit)*
-- **#1141**: Index PVT report corners once for grading and log collection *(hermit)*
-- **#1152**: Stop parsing UTMI record history after signoff finds all three producers *(hermit)*
-- **#1158**: Select the default analog layout predecessor only when minting the record *(hermit)*
-- **#1167**: Remove the test-only sim load_json path reader and exercise malformed yield names through the mismatch lint *(hermit)*
-- **#1168**: Use the imported sha256_bytes for empty files in the sim artifact store *(hermit)*
-- **#1174**: Select artifact duplicate candidates by run ID from one Git path index *(hermit)*
-- **#1175**: Reuse analog ERC rule-row selection in the live leaf gate *(hermit)*
-- **#1193**: Use layout roles for staged UTMI inputs *(hermit)*
-- **#1194**: Build the D+ PEX mutation cases from one fresh pytest fixture *(hermit)*
-- **#1195**: Use the display bounds directly in the PVT spec-limit table *(hermit)*
-- **#1197**: Remove six unused imports from the differential_driver layout generator *(hermit)*
+- **#1263**: Return one validated revision from the pinned-PDK helpers *(hermit)* *(held)*
+- **#1295**: Use validated absolute rules in the PVT verdict cross-check *(hermit)*
+- **#1298**: Remove the redundant metadata read in the cross-corner physical record test *(hermit)*
+- **#1299**: Share evidence.json Links citation parsing between corner and mismatch lint *(hermit)*
+- **#1300**: Stop decoding SKY130 revision pins for every analog layout record *(hermit)*
+- **#1301**: Read the grader version once for signoff repair hints *(hermit)*
+- **#1302**: Index store members once per analog signoff manifest *(hermit)*
+- **#1303**: Use one subprocess stub for PEX run IDs and refusals *(hermit)*
+- **#1304**: Reuse Monitor for the jitter bench’s pin-edge recorder *(hermit)*
+- **#1305**: Compute the PEX rule verdict once for scaled and raw display rows *(hermit)*
+- **#1306**: Reuse generated input bytes during Monte Carlo recovery *(hermit)*
 
 ## Epics
 
@@ -125,12 +124,12 @@ Issues carrying `loom:curated`.
 | Operator merge-risk holds | 1 |
 | Very important | 1 |
 | Important | 4 |
-| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 12 |
-| In Progress (`loom:building`) | 7 |
+| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
+| In Progress (`loom:building`) | 13 |
 | Held, no other bucket | 2 |
-| PRs awaiting review | 3 |
-| Approved PRs awaiting merge | 1 |
+| PRs awaiting review | 1 |
+| Approved PRs awaiting merge | 8 |
 | Curated | 5 |
-| Architect / Hermit proposals | 24 |
+| Architect / Hermit proposals | 23 |
 | Active epics | 1 |
 <!-- guide:plan-body:end -->

@@ -37,7 +37,7 @@ def _load_check():
 def _pinned_klt_skip_reason(check) -> str | None:
     """Why the grader-dependent tests cannot run here: None when the klt on
     PATH is the pinned grader, else the gate's own reason, on one line."""
-    problem = check.grader_identity_problem()
+    problem = check.probe_grader()[0]
     return None if problem is None else " ".join(problem.split())
 
 
@@ -51,19 +51,15 @@ needs_pinned_klt = pytest.mark.skipif(
 class _Stage:
     """Copies the real tree's files into one test's throwaway tree, each once.
 
-    The inventories, citations and records of several items name the same
-    files -- the item 2 and item 7 records share a records directory, and a
-    leaf GDS is both an item 2 inventory member and a native-check input --
-    so a file asked for again stays as copied and a records directory asked
-    for again is not rescanned (issue #732). A test still gets its own copy
-    of every file: a mutation never reaches the real tree or another test.
+    Several items name the same inputs. For example, a leaf GDS is both an
+    item 2 inventory member and a native-check input. Each test gets its own
+    writable copy of every file (issue #732).
     """
 
     def __init__(self, real_root: Path, root: Path):
         self._real_root = real_root
         self._root = root
         self._copied: set[Path] = set()
-        self._scanned: dict[tuple[str, str], tuple[Path, ...]] = {}
 
     def adopt(self, directory: Path, ignore: tuple[str, ...] = ()) -> None:
         """Copy a real-tree directory in bulk and count its files as copied."""
@@ -79,14 +75,6 @@ class _Stage:
         if source not in self._copied:
             self._copied.add(source)
             shutil.copy(source, _mk(self._root / source.relative_to(self._real_root)))
-
-    def records(self, directory: str, corner: str) -> tuple[Path, ...]:
-        """The real tree's ``*-<corner>.md`` records under a records directory."""
-        if (directory, corner) not in self._scanned:
-            self._scanned[directory, corner] = tuple(
-                sorted((self._real_root / directory).glob(f"*-{corner}.md"))
-            )
-        return self._scanned[directory, corner]
 
 
 @pytest.fixture()
@@ -147,8 +135,6 @@ def tree(tmp_path, monkeypatch):
     for member in stream_envelope["provenance"]["input"]["paths"]:
         rel = member["path"]["path"]
         stage.copy(REAL_ROOT / rel)
-    for record in stage.records(check.ITEM2_RECORDS, check.ITEM2_LAYOUT_OF_RECORD_CORNER):
-        stage.copy(record)
     # Digital items 3, 4, 11 (issue #118): the real top's native envelopes and
     # the committed artifacts check_digital_native re-hashes them against.
     for key in check.DIGITAL_CITATIONS:
@@ -162,12 +148,12 @@ def tree(tmp_path, monkeypatch):
         "layout/erc-supply-spec-usb_utmi_top.json",  # the spec the ERC report pins
     ):
         stage.copy(REAL_ROOT / rel)
-    # Item 7 digital (issue #209): the post-layout record's envelopes, the SPEF
-    # and SDF it committed, and the routed DEF the SDF-producing session read.
+    # Items 2 and 7 share a records directory. A digital item 7 citation also
+    # needs the nominal corner's records and the post-layout envelopes.
+    record_suffixes = (f"-{check.ITEM2_LAYOUT_OF_RECORD_CORNER}",)
     item7 = manifest["evidence"].get(check.ITEM7_DIGITAL_KEY)
     if item7:
-        for record in stage.records(check.ITEM7_RECORDS, check.ITEM7_NOMINAL_CORNER):
-            stage.copy(record)
+        record_suffixes += (f"-{check.ITEM7_NOMINAL_CORNER}",)
         for name in (
             check.ITEM7_ENVELOPE,
             check.ITEM7_FULL_SUITE_ENVELOPE,
@@ -176,6 +162,9 @@ def tree(tmp_path, monkeypatch):
         ):
             rel = f"{check.DIGITAL_DIR}/{Path(item7['file']).parent.name}/{name}"
             stage.copy(REAL_ROOT / rel)
+    for record in (REAL_ROOT / check.ITEM2_RECORDS).glob("*.md"):
+        if record.stem.endswith(record_suffixes):
+            stage.copy(record)
     for rel in (check.ITEM7_SDF, check.ITEM7_SPEF, "layout/usb_utmi_top.def"):
         if (REAL_ROOT / rel).is_file():
             stage.copy(REAL_ROOT / rel)
@@ -208,11 +197,11 @@ def test_fresh_copy_passes(tree):
 
 
 def test_the_fixture_copies_each_input_once(request, monkeypatch):
-    """Several inventories, citations and records name the same file, and the
-    fixture copies it once: a second copy of a source and destination already
-    copied writes the bytes already there (issue #732)."""
+    """The fixture copies each input once and scans the shared UTMI records once."""
     copied = []
     real_copyfile = shutil.copyfile
+    records = REAL_ROOT / _load_check().ITEM2_RECORDS
+    scanned = _track_scans(monkeypatch, {records})
 
     def copyfile(source, dest, *args, **kwargs):
         # copy, copy2 and copytree all write through copyfile.
@@ -224,6 +213,7 @@ def test_the_fixture_copies_each_input_once(request, monkeypatch):
     repeated = sorted({dest for dest in copied if copied.count(dest) > 1})
     assert copied
     assert not repeated, f"copied more than once: {repeated}"
+    assert scanned == [records]
 
 
 @pytest.mark.parametrize(
@@ -2186,15 +2176,13 @@ def _leaf_records(root: Path, leaf: str) -> Path:
 
 
 def _track_scans(monkeypatch, directories: set[Path], extra: list[Path] | None = None) -> list[Path]:
-    """Record every `2*.md` glob of a directory in ``directories``; with
-    ``extra``, a directory's second and later globs also yield those names --
-    what a record appended after the first lookup of its leaf looks like to a
-    gate that lists the directory again."""
+    """Record each glob of a watched directory. On repeat visits, yield any
+    extra paths to simulate a record appended after the first listing."""
     real_glob = Path.glob
     scanned = []
 
     def glob_(self, pattern="*", *args, **kwargs):
-        if pattern != "2*.md" or self not in directories:
+        if self not in directories:
             return real_glob(self, pattern, *args, **kwargs)
         scanned.append(self)
         found = real_glob(self, pattern, *args, **kwargs)
@@ -2740,6 +2728,43 @@ def grade(root: Path) -> dict:
 # --- --pins-only: the grader-free half of the gate
 
 
+@pytest.mark.parametrize(
+    ("caller", "expected_modes"),
+    [
+        ("run_rehash_checks", ["r", "rb"]),  # item 10 also hashes the pin file
+        ("check_attested", ["r"]),
+        ("check_item2_digital", ["r"]),
+        ("check_item7_digital", ["r"]),
+    ],
+)
+def test_repair_hints_read_the_grader_version_once(tree, monkeypatch, caller, expected_modes):
+    check, _ = tree
+    modes = []
+    _track_opens(monkeypatch, {check.TOOLCHAIN}, modes=modes)
+    assert getattr(check, caller)(manifest_for(check))
+    assert sorted(modes) == expected_modes
+
+
+def test_rehash_repair_hint_uses_the_current_grader_pin(tree, capsys):
+    check, _ = tree
+    manifest = manifest_for(check)
+    manifest["evidence"][check.ITEM7_DIGITAL_KEY]["file"] = "stale-report.json"
+    pin = json.loads(check.TOOLCHAIN.read_text())
+    pin["klt"]["package_version"] = "9.9.9"
+    for contents, expected in [
+        ("{", "<klt.package_version in signoff/toolchain.json>"),
+        (json.dumps(pin), "9.9.9"),
+    ]:
+        check.TOOLCHAIN.write_text(contents)
+        assert not check.run_rehash_checks(manifest)
+        assert (
+            f"     With klt {expected} on PATH after re-running "
+            "flow/postlayout_verify_utmi_top.py, cite the new record's "
+            'functional-verification-report.json under "7.digital" with content_hash set to '
+            "its provenance.input.content_hash, then python3 signoff/check.py --regen"
+        ) in capsys.readouterr().err.splitlines()
+
+
 def test_pins_only_passes_without_klt_on_path(tree, monkeypatch, capsys):
     """--pins-only is genuinely toolchain-free: with nothing findable on
     PATH it must still run the re-hash checks and pass a fresh tree, i.e.
@@ -2971,7 +2996,7 @@ def test_a_rejected_grader_stops_the_gate_before_any_regen_or_grading(
 #
 # Every test in this file that runs the real `klt` carries
 # `needs_pinned_klt`, the module-level marker near the top. The marker asks
-# the gate's own identity probe, `grader_identity_problem`, and skips with
+# the gate's own identity probe, `probe_grader`, and skips with
 # the gate's reason, so those tests run under exactly the builds
 # `python3 signoff/check.py` grades with. The presence-only gate it replaced
 # ran them under any klt at all: a host's newer dev build graded the item-2
