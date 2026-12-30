@@ -93,16 +93,15 @@ def live_spec_reader(exp_dir: Path) -> SpecReader:
     return read
 
 
-def check_record(exp_dir: Path, rec: Path, read_pins: Callable[[], dict] | None = None,
-                 read_manifest: el.ManifestReader | None = None,
-                 read_spec: SpecReader | None = None) -> list[str]:
+def check_record(exp_dir: Path, rec: Path, read_pins: Callable[[], dict],
+                 read_manifest: el.ManifestReader, read_spec: SpecReader) -> list[str]:
     """Problems with one Monte Carlo record.
 
     `read_pins` is the invocation's reader of sim/pdk-pins.json (`mx.pin_reader`), the same one
-    the corner records are judged through; without one the pin file is read for this record alone.
+    the corner records are judged through.
     `read_manifest` is likewise the invocation's reader of cited manifests (`el.manifest_reader`).
     `read_spec` is the experiment's reader of its live mc.json (`live_spec_reader`), which only a
-    stored record needs; without one the spec is read for this record alone.
+    stored record needs.
     """
     rid = rec.stem
     fields, text, problems = check_record_header(rec, exp_dir / "records", REQUIRED_FIELDS)

@@ -212,13 +212,14 @@ def test_section_mapping_preserves_the_locale_decoded_section_name(tmp_path):
 def test_known_pins_by_record_date():
     cur = {"open_pdks_commit": NEW, "lib_sha256": LIB_SHA}
     old = {"open_pdks_commit": OLD, "lib_sha256": LIB_SHA}
-    assert mx.pin_problem(cur, "20261020-000000-abcdef0") is None
-    assert mx.pin_problem(cur, "20260915-000000-abcdef0") is None
-    assert mx.pin_problem(old, "20261010-072418-0d51889") is None
-    assert "retired" in mx.pin_problem(old, "20261020-000000-abcdef0")
+    read = mx.pin_reader()
+    assert mx.pin_problem(cur, "20261020-000000-abcdef0", read) is None
+    assert mx.pin_problem(cur, "20260915-000000-abcdef0", read) is None
+    assert mx.pin_problem(old, "20261010-072418-0d51889", read) is None
+    assert "retired" in mx.pin_problem(old, "20261020-000000-abcdef0", read)
     # a mixed identity (one field from each pin) or an unknown one is rejected
-    assert mx.pin_problem({"open_pdks_commit": NEW, "lib_sha256": "0" * 64}, "20261020-000000-abcdef0")
-    assert mx.pin_problem({"open_pdks_commit": "deadbeef", "lib_sha256": LIB_SHA}, "20261010-072418-0d51889")
+    assert mx.pin_problem({"open_pdks_commit": NEW, "lib_sha256": "0" * 64}, "20261020-000000-abcdef0", read)
+    assert mx.pin_problem({"open_pdks_commit": "deadbeef", "lib_sha256": LIB_SHA}, "20261010-072418-0d51889", read)
 
 
 # ---- the shared pinned-PDK module (`pdk_pin`) and the netlist-export shim over it
@@ -271,11 +272,10 @@ def test_netlist_shim_fails_when_no_tree_exists(home):
 # ---- one read of the pin file per lint invocation (#759) -----------------------------------------
 
 
-def test_a_shared_reader_reads_the_file_once_and_judges_like_the_standalone_helper(monkeypatch):
-    """`pin_problem` through one `pin_reader` returns the two-argument helper's verdicts for every
-    rule -- the current pin, a retired pin within and after its cutoff, a mixed identity and an
-    unknown one -- and reads `sim/pdk-pins.json` once for all of them, where the helper reads it on
-    every call."""
+def test_a_shared_reader_reads_the_file_once_for_every_rule(monkeypatch):
+    """`pin_problem` through one `pin_reader` judges every rule -- the current pin, a retired pin
+    within and after its cutoff, a mixed identity and an unknown one -- and reads
+    `sim/pdk-pins.json` once for all of them."""
     cur = {"open_pdks_commit": NEW, "lib_sha256": LIB_SHA}
     old = {"open_pdks_commit": OLD, "lib_sha256": LIB_SHA}
     cases = [(cur, "20261020-000000-abcdef0"), (old, "20261010-072418-0d51889"), (old, "20261020-000000-abcdef0"),
@@ -286,11 +286,8 @@ def test_a_shared_reader_reads_the_file_once_and_judges_like_the_standalone_help
     assert opened == []
     shared = [mx.pin_problem(pdk, rid, read) for pdk, rid in cases]
     assert opened == [mx.PDK_PINS_JSON]
-    standalone = [mx.pin_problem(pdk, rid) for pdk, rid in cases]
-    assert shared == standalone
     assert [v is None for v in shared] == [True, True, False, False, False]
     assert "was retired" in shared[2] and all("matches no pin" in v for v in shared[3:])
-    assert opened == [mx.PDK_PINS_JSON] * (1 + len(cases))
 
 
 def test_a_later_reader_reads_the_file_anew(monkeypatch):
