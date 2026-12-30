@@ -394,12 +394,12 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
             c["report"] = None
         else:
             raw = path.read_bytes()
-            (work / f"{c['stem']}.report.json").write_bytes(raw)
+            c["report"] = f"{c['stem']}.report.json"
+            (work / c["report"]).write_bytes(raw)
             doc = json.loads(read_text_bytes(raw))
             if not _every_sample_simulated(doc):
                 problems.append(f"{c['stem']}: not every sample simulated (a lost, interrupted or errored "
                                 "sample); the report is kept as the evidence of that")
-            c["report"] = path
             c["exec_pdk"] = exec_pdk(doc)
             problems += pdk_problems(c["stem"], c["exec_pdk"], {"open_pdks_commit": env_info["open_pdks_commit"],
                                                                  "lib_sha256": env_info["lib_sha256"]})
@@ -424,8 +424,7 @@ def _grade_and_record(spec, spec_bytes: bytes, exp_dir, work, rid, now, klt, env
             stem = f"{rcv['id']}-{corner['id']}"
             (work / f"{stem}.limits.json").write_text(
                 json.dumps(resolve_limits(spec, rcv, corner), indent=2) + "\n")
-            nrep, crep = f"{nom['stem']}.report.json", f"{ctl['stem']}.report.json"
-            ys = _run([klt, "yield-samples", nrep, "--negative-control", crep, "--description",
+            ys = _run([klt, "yield-samples", nom["report"], "--negative-control", ctl["report"], "--description",
                        rcv["control"]["description"], "--format", "json"], work)
             if ys.returncode != 0:
                 problems.append(f"{stem}: klt yield-samples exit {ys.returncode}: {(ys.stderr or ys.stdout)[-400:]}")
@@ -476,7 +475,7 @@ def _grade_and_record(spec, spec_bytes: bytes, exp_dir, work, rid, now, klt, env
         for suffix in (".spice", ".request.json"):
             files[f"{c['stem']}{suffix}"] = (work / f"{c['stem']}{suffix}").read_bytes()
         if c["report"]:
-            files[f"{c['stem']}.report.json"] = (work / f"{c['stem']}.report.json").read_bytes()
+            files[c["report"]] = (work / c["report"]).read_bytes()
         camp_rows.append({"receiver": c["receiver"], "corner": c["corner"], "kind": c["kind"],
                           "stem": c["stem"], "job_ids": c["job_ids"], "report": bool(c["report"]),
                           "exec_pdk": c.get("exec_pdk")})

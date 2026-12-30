@@ -96,9 +96,10 @@ def graded(tree, monkeypatch, spec, corners, rid):
             stem = mm.campaign_stem("r", c, kind)
             (work / f"{stem}.spice").write_text(f"* {kind}\n")
             (work / f"{stem}.request.json").write_text("{}")
-            (work / f"{stem}.report.json").write_text("{}")
+            report = f"{stem}.report.json"
+            (work / report).write_text("{}")
             campaigns.append({"receiver": "r", "corner": c, "kind": kind, "stem": stem, "job_ids": ["j"],
-                              "report": work / f"{stem}.report.json", "exec_pdk": {}})
+                              "report": report, "exec_pdk": {}})
     yld = {"status": "pass", "measurements": [ymeas("vth"), ymeas("lvl", negative_control=None)]}
 
     def fake_run(cmd, cwd, env=None):
@@ -790,6 +791,42 @@ def assert_graded_and_stored(consumed, chosen):
     assert consumed == staged
     assert {name: stored()[name] for name in staged} == {name: sha(raw) for name, raw in staged.items()}
     assert [c["exec_pdk"]["models_lib_sha256"] for c in evidence()["campaigns"]] == [PINS["lib_sha256"]] * 2
+
+
+def test_grading_and_upload_use_the_supplied_report_names(tree, monkeypatch):
+    spec, rid, work, campaigns = graded(tree, monkeypatch, synth_spec(), ["tt"], RUN_ID)
+    staged = {}
+    for campaign in campaigns:
+        kind = campaign["kind"]
+        name = f"{kind}.json"
+        staged[name] = campaign_report(kind, f"job-{kind}")
+        (work / name).write_bytes(staged[name])
+        campaign["report"] = name
+    consumed = {}
+    klt_stubbed(monkeypatch, None, consumed)
+
+    assert mm._grade_and_record(spec, frozen(tree), tree, work, rid, datetime.datetime.now(), "klt",
+                                ENV, campaigns, [], True, "") == 0
+    assert consumed == staged
+    members = stored()
+    for name, raw in staged.items():
+        assert members[name] == sha(raw)
+
+
+def test_a_missing_control_skips_grading_and_omits_the_report(tree, monkeypatch):
+    reports = {k: campaign_report(k, f"job-{k}") for k in KINDS}
+    work, envelope = batch_set_dir(RUN_ID, tree, reports)
+    selected(work)["control"].unlink()
+    consumed = {}
+    klt_stubbed(monkeypatch, envelope, consumed)
+
+    assert mm.run("x-mismatch", "klt", None, None, 4, True) == 1
+    assert consumed == {}
+    flags = {c["kind"]: c["report"] for c in evidence()["campaigns"]}
+    assert flags["nominal"] is True and flags["control"] is False
+    members = stored()
+    assert members[f"{STEM['nominal']}.report.json"] == sha(reports["nominal"])
+    assert f"{STEM['control']}.report.json" not in members
 
 
 @pytest.mark.parametrize("kind", KINDS)
