@@ -253,7 +253,8 @@ def sandbox(tmp_path, monkeypatch):
             log = tmp_path / f"{c['process']}{c['temperature_c']}{c['supply_v']['vsup']}.log"
             log.write_text("ngspice log\n")
             c["artifacts"] = {"log": str(log)}
-        rep["environment"]["netlist_sha256"] = runner.sha256_bytes((workdir / "body.spice").read_bytes())
+        body = (workdir / req["netlist"]).read_bytes()
+        rep["environment"]["netlist_sha256"] = runner.sha256_bytes(body)
         return rep, "", 0
 
     monkeypatch.setattr(runner, "invoke_klt", fake)
