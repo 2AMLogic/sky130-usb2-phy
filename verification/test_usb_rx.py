@@ -989,6 +989,23 @@ _MEASURED_SKEW = ReceiverSkew(rxdp_fall=11.0304, rxdm_rise=-5.1939,
 _TFST_SKEW = ReceiverSkew(rxdp_fall=0.0, rxdm_rise=14.0, rxdp_rise=14.0, rxdm_fall=0.0)
 
 
+@cocotb.test()
+async def test_split_receiver_schedules_each_edge_at_its_signed_offset(dut):
+    skew = ReceiverSkew(rxdp_fall=5, rxdp_rise=-3, rxdm_rise=-2, rxdm_fall=7)
+    tx = SplitReceiverTransceiver(dut.dp, dut.dm, dut.rxd, skew=skew)
+    await tx.drive_states([LineState.K, LineState.K, LineState.J], period_ns=80)
+
+    # Check the recorded writes at the simulator's 1 ps resolution.
+    writes = [
+        (cell, signal, value, round(time_ns - tx.cell_starts[cell], 3))
+        for time_ns, signal, value, cell in tx.events
+    ]
+    assert writes == [
+        (0, "dm", 1, -2), (0, "rxd", 0, 0), (0, "dp", 0, 5),
+        (2, "dp", 1, -3), (2, "rxd", 1, 0), (2, "dm", 0, 7),
+    ]
+
+
 class BusResetMonitor(Monitor):
     """Records whether `BusReset` was ever asserted, once per clk_144 edge."""
 

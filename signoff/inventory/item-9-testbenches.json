@@ -110,7 +110,7 @@
       "members": [
         {
           "path": "verification/test_usb_rx.py",
-          "sha256": "sha256:8d64e8d09b7b2776ce8bd9f44f2b208a9ffe8715f3c418b6dd7cf0b38c384a0a",
+          "sha256": "sha256:bfc0e968dc04f74d45086fa8d0c33e27c7c65e8ab169ea2b6c0ec301f3f10eef",
           "role": "testbench"
         },
         {
@@ -134,7 +134,7 @@
       "members": [
         {
           "path": "verification/test_usb_rx.py",
-          "sha256": "sha256:8d64e8d09b7b2776ce8bd9f44f2b208a9ffe8715f3c418b6dd7cf0b38c384a0a",
+          "sha256": "sha256:bfc0e968dc04f74d45086fa8d0c33e27c7c65e8ab169ea2b6c0ec301f3f10eef",
           "role": "testbench"
         },
         {
@@ -296,7 +296,7 @@
       "members": [
         {
           "path": "verification/test_usb_utmi_top.py",
-          "sha256": "sha256:caf0663eb5d22d7e13f5b90292e2ca9e9911d1b4d50ade167a11e7e7454cc1ab",
+          "sha256": "sha256:15e8137708fa3eefcb84f53696753cda08432999b753f3daf9eb6c370eef5bae",
           "role": "testbench"
         },
         {

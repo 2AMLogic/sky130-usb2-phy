@@ -1,0 +1,321 @@
+{
+  "schema_version": 4,
+  "engine": "icarus",
+  "hdl_toplevel": "usb_utmi_top",
+  "testbench": "test_usb_utmi_top",
+  "status": "fail",
+  "test_count": 41,
+  "passed_count": 40,
+  "failed_count": 1,
+  "skipped_count": 0,
+  "tests": [
+    {
+      "name": "test_loopback_stuff_before_eop_payload",
+      "status": "passed",
+      "sim_time_ns": 6066.606,
+      "real_time_s": 0.10040473937988281
+    },
+    {
+      "name": "test_loopback_all_ones_payload",
+      "status": "passed",
+      "sim_time_ns": 11566.551,
+      "real_time_s": 0.2146141529083252
+    },
+    {
+      "name": "test_loopback_all_zeros_payload",
+      "status": "passed",
+      "sim_time_ns": 10733.225999999999,
+      "real_time_s": 0.195115327835083
+    },
+    {
+      "name": "test_loopback_max_length_bulk_payload",
+      "status": "passed",
+      "sim_time_ns": 48132.852,
+      "real_time_s": 0.9406201839447021
+    },
+    {
+      "name": "test_loopback_corrupted_crc_token",
+      "status": "passed",
+      "sim_time_ns": 5299.947,
+      "real_time_s": 0.08818769454956055
+    },
+    {
+      "name": "test_tx_only_max_length_bulk_payload",
+      "status": "passed",
+      "sim_time_ns": 46149.82399999999,
+      "real_time_s": 0.7490921020507812
+    },
+    {
+      "name": "test_tx_only_max_length_isochronous_payload",
+      "status": "passed",
+      "sim_time_ns": 689775.296,
+      "real_time_s": 9.596877574920654
+    },
+    {
+      "name": "test_tx_only_stuff_before_eop_payload",
+      "status": "passed",
+      "sim_time_ns": 4069.1840000000084,
+      "real_time_s": 0.054032087326049805
+    },
+    {
+      "name": "test_tx_only_all_ones_payload",
+      "status": "passed",
+      "sim_time_ns": 9568.832000000053,
+      "real_time_s": 0.12646722793579102
+    },
+    {
+      "name": "test_tx_only_all_zeros_payload",
+      "status": "passed",
+      "sim_time_ns": 8735.551999999909,
+      "real_time_s": 0.12527799606323242
+    },
+    {
+      "name": "test_tx_only_corrupted_crc_token",
+      "status": "passed",
+      "sim_time_ns": 3319.23199999996,
+      "real_time_s": 0.042751312255859375
+    },
+    {
+      "name": "test_tx_only_truncated_packet",
+      "status": "passed",
+      "sim_time_ns": 4652.479999999981,
+      "real_time_s": 0.05837082862854004
+    },
+    {
+      "name": "test_rx_only_max_length_bulk_payload",
+      "status": "passed",
+      "sim_time_ns": 48032.853,
+      "real_time_s": 0.6681280136108398
+    },
+    {
+      "name": "test_rx_only_max_length_isochronous_payload",
+      "status": "passed",
+      "sim_time_ns": 691693.083,
+      "real_time_s": 10.667277812957764
+    },
+    {
+      "name": "test_rx_only_stuff_before_eop_payload",
+      "status": "passed",
+      "sim_time_ns": 5966.607000000076,
+      "real_time_s": 0.09916520118713379
+    },
+    {
+      "name": "test_rx_only_all_ones_payload",
+      "status": "passed",
+      "sim_time_ns": 11466.552000000142,
+      "real_time_s": 0.1558701992034912
+    },
+    {
+      "name": "test_rx_only_all_zeros_payload",
+      "status": "passed",
+      "sim_time_ns": 10633.226999999955,
+      "real_time_s": 0.13513422012329102
+    },
+    {
+      "name": "test_rx_only_corrupted_crc_token",
+      "status": "passed",
+      "sim_time_ns": 5199.947999999858,
+      "real_time_s": 0.06276106834411621
+    },
+    {
+      "name": "test_rx_only_truncated_packet",
+      "status": "passed",
+      "sim_time_ns": 6533.267999999924,
+      "real_time_s": 0.0794823169708252
+    },
+    {
+      "name": "test_opmode_bypass_at_top_ports",
+      "status": "passed",
+      "sim_time_ns": 3533.2979999999516,
+      "real_time_s": 0.047995567321777344
+    },
+    {
+      "name": "test_opmode_non_driving_at_top_ports",
+      "status": "passed",
+      "sim_time_ns": 12598.13599999994,
+      "real_time_s": 0.22327494621276855
+    },
+    {
+      "name": "test_suspendm_disables_the_line_drivers",
+      "status": "passed",
+      "sim_time_ns": 20035.439000000013,
+      "real_time_s": 0.2494664192199707
+    },
+    {
+      "name": "test_pullup_enable_follows_term_select_after_two_cycles",
+      "status": "passed",
+      "sim_time_ns": 533.3280000002123,
+      "real_time_s": 0.005732297897338867
+    },
+    {
+      "name": "test_pullup_enable_through_reset_and_attach",
+      "status": "passed",
+      "sim_time_ns": 548.0759999998845,
+      "real_time_s": 0.005917549133300781
+    },
+    {
+      "name": "test_pullup_enable_is_held_through_suspend",
+      "status": "passed",
+      "sim_time_ns": 19734.847999999998,
+      "real_time_s": 0.29282712936401367
+    },
+    {
+      "name": "test_control_input_synchronizer_depth_is_two",
+      "status": "failed",
+      "sim_time_ns": 299.9969999999739,
+      "real_time_s": 0.0069501399993896484,
+      "error_type": "AttributeError",
+      "error_message": "usb_utmi_top contains no child object named xcvr_select_144"
+    },
+    {
+      "name": "test_txvalid_lags_dataout_by_the_skew_guard_flop",
+      "status": "passed",
+      "sim_time_ns": 866.658000000054,
+      "real_time_s": 0.009465932846069336
+    },
+    {
+      "name": "test_txready_is_exactly_one_utmi_cycle_per_byte",
+      "status": "passed",
+      "sim_time_ns": 8735.552000000142,
+      "real_time_s": 0.11245942115783691
+    },
+    {
+      "name": "test_negative_control_over_advancing_link_corrupts_packet",
+      "status": "passed",
+      "sim_time_ns": 66865.9979999999,
+      "real_time_s": 1.2748961448669434
+    },
+    {
+      "name": "test_txvalid_rising_as_a_packet_ends_loses_no_byte",
+      "status": "passed",
+      "sim_time_ns": 2977235.1279999996,
+      "real_time_s": 45.76120567321777
+    },
+    {
+      "name": "test_single_ended_pair_alone_recovers_nothing",
+      "status": "passed",
+      "sim_time_ns": 20966.457000000402,
+      "real_time_s": 0.47388505935668945
+    },
+    {
+      "name": "test_rxd_level_in_se0_is_not_relied_on",
+      "status": "passed",
+      "sim_time_ns": 48499.515000000596,
+      "real_time_s": 0.9666664600372314
+    },
+    {
+      "name": "test_displaced_edges_ss_n40c_3v00_e20_c2p0",
+      "status": "passed",
+      "sim_time_ns": 10633.226999999955,
+      "real_time_s": 0.1934053897857666
+    },
+    {
+      "name": "test_displaced_edges_sf_n40c_3v00_e20_c2p0",
+      "status": "passed",
+      "sim_time_ns": 10633.226999999955,
+      "real_time_s": 0.15537762641906738
+    },
+    {
+      "name": "test_displaced_edges_fs_100c_3v60_e20_c1p3",
+      "status": "passed",
+      "sim_time_ns": 10633.226999999955,
+      "real_time_s": 0.20933938026428223
+    },
+    {
+      "name": "test_displaced_edges_tt_27c_3v30_e20_c2p0",
+      "status": "passed",
+      "sim_time_ns": 10633.226999999955,
+      "real_time_s": 0.24155735969543457
+    },
+    {
+      "name": "test_displaced_edges_tt_27c_3v30_e4_c1p3",
+      "status": "passed",
+      "sim_time_ns": 10633.226999999955,
+      "real_time_s": 0.2287733554840088
+    },
+    {
+      "name": "test_displaced_edges_e20_c2p0_latest",
+      "status": "passed",
+      "sim_time_ns": 10633.226999999955,
+      "real_time_s": 0.21090316772460938
+    },
+    {
+      "name": "test_displaced_edges_e20_c2p0_earliest",
+      "status": "passed",
+      "sim_time_ns": 10633.226999999955,
+      "real_time_s": 0.24938726425170898
+    },
+    {
+      "name": "test_both_lines_low_at_a_transition_is_not_an_eop",
+      "status": "passed",
+      "sim_time_ns": 10633.226999999955,
+      "real_time_s": 0.16342663764953613
+    },
+    {
+      "name": "test_single_ended_displacement_within_three_cycles_is_received",
+      "status": "passed",
+      "sim_time_ns": 155298.4469999997,
+      "real_time_s": 2.9757370948791504
+    }
+  ],
+  "coverage": null,
+  "trace": null,
+  "environment": {
+    "engine": "icarus",
+    "engine_version": "13.0",
+    "tools": [],
+    "cocotb_version": "2.0.1",
+    "results_xml": {
+      "path": "verification/.klt/functional-verification/results_icarus.xml",
+      "scope": "repo",
+      "sha256": "sha256:e5af11e10e8fd1aad481d75e22f195f1ace63f2af60f2d519e2e0b7ba2418694"
+    },
+    "test_log": {
+      "path": "verification/.klt/functional-verification/test_icarus.log",
+      "scope": "repo",
+      "sha256": "sha256:b22a96f2605b430ced838a6938a7c9817abf11ae85e6e603974e9445a4801ca8"
+    },
+    "build_log": {
+      "path": "verification/.klt/functional-verification/build_icarus.log",
+      "scope": "repo",
+      "sha256": "sha256:65420565f7aff62b9eec9a57b1f7290756a0cafa1af04533c418de12bd891228"
+    },
+    "random_seed": 1,
+    "source_defines": [],
+    "env": {},
+    "parameters": {},
+    "plusargs": [],
+    "initial_state": null,
+    "sdf": null,
+    "sources": [
+      {
+        "path": null,
+        "scope": "external",
+        "sha256": "7d4b1441d06b0f2b9662befa675a0484d77149e04eb42a5f1fa2d4cfded7b2ce"
+      },
+      {
+        "path": null,
+        "scope": "external",
+        "sha256": "4a183a476baef9abb68d82808d24d8f2907ed7b6cdebff8d03002f45b12e7833"
+      },
+      {
+        "path": "design/netlist/usb_utmi_top.v",
+        "scope": "repo",
+        "sha256": "eb5707b47f9213437317be0e7e3a56cc1966b20dea91cc5a5edb4100f5e2ced7"
+      }
+    ]
+  },
+  "provenance": {
+    "klt_version": "0.10.0",
+    "klt_git_commit": "9152898a2cde84ba0ec2d95b1053ba3274053108",
+    "klt_reinstall_spec": "klayout-tools==0.10.0",
+    "klayout_version": "0.30.14",
+    "pdk": null,
+    "deck": null,
+    "input": {
+      "role": "source",
+      "content_hash": "sha256:8935e10259a410fdbb8db086b93f301af4bf9ef9786271cf4ab392e2dbfceee4"
+    },
+    "request_sha256": "8193b309f85db8a5794cefef9676403210312f83f84c83263f7219af23ca09e6"
+  }
+}

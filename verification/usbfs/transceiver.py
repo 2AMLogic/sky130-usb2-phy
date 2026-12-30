@@ -127,7 +127,7 @@ class ReceiverSkew:
         self.rxdm_rise = rxdm_rise
         self.rxdm_fall = rxdm_fall
 
-    def offset(self, line, old, new):
+    def offset(self, line, new):
         if line == "dp":
             return self.rxdp_rise if new else self.rxdp_fall
         return self.rxdm_rise if new else self.rxdm_fall
@@ -209,10 +209,10 @@ class SplitReceiverTransceiver:
             if new_rxd != rxd:
                 events.append((t, 0, "rxd", new_rxd, first_cell + cell))
             if new_dp != dp:
-                events.append((t + self.skew.offset("dp", dp, new_dp), 1, "dp", new_dp,
+                events.append((t + self.skew.offset("dp", new_dp), 1, "dp", new_dp,
                                first_cell + cell))
             if new_dm != dm:
-                events.append((t + self.skew.offset("dm", dm, new_dm), 2, "dm", new_dm,
+                events.append((t + self.skew.offset("dm", new_dm), 2, "dm", new_dm,
                                first_cell + cell))
             dp, dm, rxd = new_dp, new_dm, new_rxd
             self._state, self._rxd = state, new_rxd
