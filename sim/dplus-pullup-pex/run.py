@@ -34,7 +34,6 @@ Evidence is staged for `python3 sim/run_store_evidence.py dplus-pullup-pex
 <stage-dir>`.
 """
 
-import json
 import math
 import sys
 from pathlib import Path
@@ -83,8 +82,7 @@ def _grade_corner(cid: str, vpu: float, raw: dict, bench_tb: dict, trim_cfg: dic
 def grade_extracted(cfg: Bench, envelope: dict, tb: dict) -> dict:
     """The committed bench's own evaluator on the extracted leg, per corner; the
     report around the entries is the shared `pex_runner.grade_corners`."""
-    # The reference belongs to <tolerance bench>/corners/<run>/report.json.
-    bench_tb = json.loads((cfg.reference_report.parents[2] / "testbench/tb.json").read_text())
+    bench_tb = cfg.load_reference_tb()
     return grade_corners(cfg, envelope, tb,
                          lambda cid, vpu, raw: _grade_corner(cid, vpu, raw, bench_tb, bench_tb["trim"]))
 

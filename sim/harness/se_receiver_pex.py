@@ -31,7 +31,6 @@ in request order -- and the report around the checks come from the shared
 
 from __future__ import annotations
 
-import json
 import math
 
 from . import results
@@ -102,8 +101,7 @@ def _corner_checks(cid: str, vdd: float, raw: dict, thresholds: dict) -> list[di
 def grade_extracted(cfg: Bench, envelope: dict, tb: dict) -> dict:
     """The bench's own checks, evaluated on the extracted leg per corner (the
     supply-relative criteria klt pex cannot declare in one request)."""
-    # The reference belongs to <threshold bench>/corners/<run>/report.json.
-    thresholds = json.loads((cfg.reference_report.parents[2] / "testbench/tb.json").read_text())
+    thresholds = cfg.load_reference_tb()
     return grade_corners(cfg, envelope, tb,
                          lambda cid, vdd, raw: {"checks": _corner_checks(cid, vdd, raw, thresholds)})
 
