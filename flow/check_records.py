@@ -78,8 +78,15 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     ANALOG_REPORT_FILENAMES,
     LAYOUT_OF_RECORD_CORNER,
     LAYOUT_OF_RECORD_DECISION,
+    PHYSICAL_REPORT_FILENAMES,
+    PHYSICAL_REQUEST_FILENAMES,
     POSTLAYOUT_REPORT_FILENAMES,
     POSTLAYOUT_REQUEST_FILENAMES,
+    RECORD_KIND_ANALOG_LAYOUT,
+    RECORD_KIND_PHYSICAL,
+    RECORD_KIND_POSTLAYOUT,
+    RECORD_KIND_SYNTH_ONLY,
+    RECORD_SCHEMA,
     SKY130_ERC_DECK,
     STA_SLACK_FIELDS,
     STA_TIMING_FIELDS,
@@ -112,8 +119,6 @@ from harness import append_only as ao  # noqa: E402
 # lint itself digests through `FileReads`, so a file is read once per invocation.
 from harness.integrity import prefixed_sha256_bytes as sha256_bytes  # noqa: E402
 from harness.integrity import prefixed_sha256_file as sha256_file  # noqa: E402
-
-RECORD_SCHEMA = "usb2phy.flow.record/1"
 
 # OpenSTA reports 1e+39 when a design has no constrained timing path at all.
 # It is a positive number, so a naive `wns >= 0` gate reads it as an enormous
@@ -174,6 +179,15 @@ REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = (
 
 VALID_TIMING_VERDICTS = {"pass", "fail", "unconstrained"}
 
+# A legacy full-flow record omits record_kind. Each explicit kind has its own
+# supersedes chain, so physical and post-layout runs leave synthesis records standing.
+VALID_RECORD_KINDS = {
+    RECORD_KIND_SYNTH_ONLY,
+    RECORD_KIND_ANALOG_LAYOUT,
+    RECORD_KIND_PHYSICAL,
+    RECORD_KIND_POSTLAYOUT,
+}
+
 # --------------------------------------------------------------------------
 # Synthesis-only records (experiment `utmi-top`, issue #104)
 #
@@ -187,25 +201,6 @@ VALID_TIMING_VERDICTS = {"pass", "fail", "unconstrained"}
 # Anything else is a finding, so a synthesis-only record cannot smuggle in, or
 # imply, a place-and-route / timing / LVS / DRC result that was never produced.
 # --------------------------------------------------------------------------
-RECORD_KIND_SYNTH_ONLY = "synthesis-only"
-RECORD_KIND_ANALOG_LAYOUT = "analog-layout"
-# Stages 2-6 of the real top, driven by flow/run_physical_utmi_top.py (issue
-# #117). The synthesis-only records in the same experiment directory stay
-# standing: a physical record never supersedes one, and its `supersedes` chain
-# runs through physical records only (`run_flow.latest_record_of_kind`).
-RECORD_KIND_PHYSICAL = "physical"
-# Post-layout verification of the real top (issue #209), driven by
-# flow/postlayout_verify_utmi_top.py. Supersedes within its own kind only, like
-# the physical records: it re-verifies the layout a physical record produced
-# and never replaces that record.
-RECORD_KIND_POSTLAYOUT = "postlayout-verification"
-VALID_RECORD_KINDS = {
-    RECORD_KIND_SYNTH_ONLY,
-    RECORD_KIND_ANALOG_LAYOUT,
-    RECORD_KIND_PHYSICAL,
-    RECORD_KIND_POSTLAYOUT,
-}
-
 SYNTH_ONLY_REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = (
     ("schema", False),
     ("record_kind", False),
@@ -328,26 +323,11 @@ PHYSICAL_LAYOUT_COPIES = (
     "layout/usb_utmi_top.asbuilt.v",
     "layout/usb_utmi_top.extracted.spice",
 )
-PHYSICAL_ENVELOPES = (
-    "place-and-route-report.json",
-    "sta-report.json",
-    "sta-clk_144-report.json",
-    "sta-clk_utmi-report.json",
-    "sta-cdc-report.json",
-    "extract-report.json",
-    "lvs-report.json",
-    "drc-report.json",
+# The lint reads ERC through `PHYSICAL_ERC_REPORT`, not the driver's `erc` entry.
+PHYSICAL_ENVELOPES = tuple(
+    report for stage, report in PHYSICAL_REPORT_FILENAMES.items() if stage != "erc"
 )
-PHYSICAL_REQUESTS = (
-    "request-par.json",
-    "request-sta.json",
-    "request-sta-clk_144.json",
-    "request-sta-clk_utmi.json",
-    "request-sta-cdc.json",
-    "invocation-extract.json",
-    "request-lvs.json",
-    "invocation-drc.json",
-)
+PHYSICAL_REQUESTS = tuple(PHYSICAL_REQUEST_FILENAMES.values())
 PHYSICAL_REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = tuple(
     (dotted, nullable)
     for dotted, nullable in REQUIRED_FIELDS
@@ -2585,10 +2565,7 @@ PHYSICAL_ERC_SPEC = "layout/erc-supply-spec-usb_utmi_top.json"
 # The reports `check_physical` compares the record against, each parsed from
 # the bytes its provenance digest came from.
 PHYSICAL_REPORTS = (
-    "place-and-route-report.json",
-    "sta-report.json",
-    "lvs-report.json",
-    "drc-report.json",
+    *(PHYSICAL_REPORT_FILENAMES[stage] for stage in ("place_and_route", "sta", "lvs", "drc")),
     Path(PHYSICAL_ERC_REPORT).name,
 )
 
@@ -2807,20 +2784,21 @@ def check_physical(
     # 10c. timing: every figure equals the gating STA envelope.
     timing = meta.get("timing") or {}
     cov = timing.get("coverage") or {}
-    sta = load_report(cited_rows, "sta-report.json", reads)
+    sta_name = PHYSICAL_REPORT_FILENAMES["sta"]
+    sta = load_report(cited_rows, sta_name, reads)
     if sta is not None:
         for key in STA_SLACK_FIELDS:
             if timing.get(key) != sta.get(key):
                 findings.add(
                     tag,
-                    f"{name}: timing.{key} is {timing.get(key)!r} but sta-report.json says "
+                    f"{name}: timing.{key} is {timing.get(key)!r} but {sta_name} says "
                     f"{sta.get(key)!r} -- the record must quote its envelope",
                 )
         if cov.get("timing_status") != sta.get("timing_status"):
             findings.add(
                 tag,
                 f"{name}: timing.coverage.timing_status is {cov.get('timing_status')!r} but "
-                f"sta-report.json says {sta.get('timing_status')!r}",
+                f"{sta_name} says {sta.get('timing_status')!r}",
             )
         targets = (sta.get("clock_targets") or {}).get("clocks") or []
         applied = [(c.get("port"), c.get("period_ns")) for c in targets if isinstance(c, dict)]
@@ -2829,7 +2807,7 @@ def check_physical(
             findings.add(
                 tag,
                 f"{name}: timing.coverage.clocks_applied is {cov.get('clocks_applied')!r} but "
-                f"sta-report.json applied {targets!r}",
+                f"{sta_name} applied {targets!r}",
             )
         cc = sta.get("constraint_completeness") or {}
         rcc = cov.get("constraint_completeness") or {}
@@ -2838,11 +2816,11 @@ def check_physical(
                 findings.add(
                     tag,
                     f"{name}: timing.coverage.constraint_completeness.{key} is {rcc.get(key)!r} "
-                    f"but sta-report.json counts {(cc.get(key) or {}).get('count')!r}",
+                    f"but {sta_name} counts {(cc.get(key) or {}).get('count')!r}",
                 )
         sta_stage = stages.get("sta") if isinstance(stages.get("sta"), dict) else {}
         if sta_stage.get("timing_status") != sta.get("timing_status"):
-            findings.add(tag, f"{name}: stages.sta.timing_status differs from sta-report.json")
+            findings.add(tag, f"{name}: stages.sta.timing_status differs from {sta_name}")
     # 10c'. one DEF, six verdicts (decision record 0017): the gating STA
     # envelope hashed the committed layout/usb_utmi_top.def, and a record
     # that names its timed DEF names that hash. A superseded record is frozen
@@ -2853,7 +2831,7 @@ def check_physical(
         if timed.get("sha256") != sta_input:
             findings.add(
                 tag,
-                f"{name}: timing.timed_def.sha256 is {timed.get('sha256')!r} but sta-report.json "
+                f"{name}: timing.timed_def.sha256 is {timed.get('sha256')!r} but {sta_name} "
                 f"hashed {sta_input!r} -- the record must name the DEF its gating STA read",
             )
         if timed.get("path") != PHYSICAL_DEF or timed.get("corner") != LAYOUT_OF_RECORD_CORNER:
@@ -2918,14 +2896,15 @@ def check_physical(
         )
 
     # 10d. place and route: the PDN echo and the clock roots are the envelope's.
-    par = load_report(cited_rows, "place-and-route-report.json", reads)
+    par_name = PHYSICAL_REPORT_FILENAMES["place_and_route"]
+    par = load_report(cited_rows, par_name, reads)
     sp = stages.get("place_and_route") if isinstance(stages.get("place_and_route"), dict) else {}
     if par is not None:
         for key in ("status", "stage_reached", "power", "clock_roots"):
             if sp.get(key) != par.get(key):
                 findings.add(
                     tag,
-                    f"{name}: stages.place_and_route.{key} differs from place-and-route-report.json",
+                    f"{name}: stages.place_and_route.{key} differs from {par_name}",
                 )
     if (sp.get("power") or {}).get("pdn") is not True:
         findings.add(
@@ -2935,24 +2914,25 @@ def check_physical(
         )
 
     # 10e. LVS: verdict, warnings and the supply-to-signal pairing are the envelope's.
-    lvs = load_report(cited_rows, "lvs-report.json", reads)
+    lvs_name = PHYSICAL_REPORT_FILENAMES["lvs"]
+    lvs = load_report(cited_rows, lvs_name, reads)
     sl = stages.get("lvs") if isinstance(stages.get("lvs"), dict) else {}
     if lvs is not None:
         for key in ("status", "error_count"):
             if sl.get(key) != lvs.get(key):
-                findings.add(tag, f"{name}: stages.lvs.{key} differs from lvs-report.json")
+                findings.add(tag, f"{name}: stages.lvs.{key} differs from {lvs_name}")
         envelope_warnings = [m for m in (lvs.get("mismatches") or []) if m.get("severity") != "error"]
         if len(sl.get("warnings_only_mismatches") or []) != len(envelope_warnings):
             findings.add(
                 tag,
                 f"{name}: stages.lvs.warnings_only_mismatches lists {len(sl.get('warnings_only_mismatches') or [])} "
-                f"entr(ies) but lvs-report.json carries {len(envelope_warnings)} warning(s)",
+                f"entr(ies) but {lvs_name} carries {len(envelope_warnings)} warning(s)",
             )
         if sl.get("supply_to_signal_pairings") != supply_to_signal_pairings(lvs):
             findings.add(
                 tag,
                 f"{name}: stages.lvs.supply_to_signal_pairings is {sl.get('supply_to_signal_pairings')!r} "
-                f"but lvs-report.json carries {supply_to_signal_pairings(lvs)!r} -- the "
+                f"but {lvs_name} carries {supply_to_signal_pairings(lvs)!r} -- the "
                 "VGND-to-signal artifact (#66, #69) is recorded or absent, never asserted",
             )
         env_power = lvs.get("power_connectivity") or {}
@@ -2962,20 +2942,21 @@ def check_physical(
         ) != env_power.get("unchecked_expected_pins"):
             findings.add(
                 tag,
-                f"{name}: stages.lvs.power_connectivity differs from lvs-report.json's block",
+                f"{name}: stages.lvs.power_connectivity differs from {lvs_name}'s block",
             )
 
     # 10f. DRC: verdict, count and deck hash are the envelope's (the pinned deck
     # and gap enumeration are `check_drc_deck`'s).
-    drc = load_report(cited_rows, "drc-report.json", reads)
+    drc_name = PHYSICAL_REPORT_FILENAMES["drc"]
+    drc = load_report(cited_rows, drc_name, reads)
     sd = stages.get("drc") if isinstance(stages.get("drc"), dict) else {}
     if drc is not None:
         for key in ("status", "violation_count", "coverage"):
             if sd.get(key) != drc.get(key):
-                findings.add(tag, f"{name}: stages.drc.{key} differs from drc-report.json")
+                findings.add(tag, f"{name}: stages.drc.{key} differs from {drc_name}")
         env_hash = (drc.get("provenance") or {}).get("deck", {}).get("content_hash")
         if (sd.get("deck") or {}).get("content_hash") != env_hash:
-            findings.add(tag, f"{name}: stages.drc.deck.content_hash differs from drc-report.json")
+            findings.add(tag, f"{name}: stages.drc.deck.content_hash differs from {drc_name}")
 
     # 10g. the ERC supply read: once per run, on the record that carries the
     # committed layout, quoted verbatim.

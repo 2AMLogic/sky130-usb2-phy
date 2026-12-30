@@ -2841,6 +2841,40 @@ def test_repair_hints_read_the_grader_version_once(tree, monkeypatch, caller, ex
     assert sorted(modes) == expected_modes
 
 
+@pytest.mark.parametrize(
+    ("argv", "pin_readable"),
+    [([], True), (["--regen"], True), (["--pins-only"], True), (["--pins-only"], False)],
+    ids=["default", "regen", "pins-only", "pins-only-unreadable-pin"],
+)
+def test_one_cli_run_reads_the_grader_version_once(
+    tree, monkeypatch, tmp_path_factory, capsys, argv, pin_readable
+):
+    """Through main(), with a stale pin so repair hints are printed: the pin
+    is parsed once, every hint names what that read returned (the fallback
+    when it is unreadable), and item 10 still hashes the file itself."""
+    check, _ = tree
+    if "--pins-only" not in argv:
+        _pinned_klt_on_path(check, monkeypatch, tmp_path_factory)
+    expected = check.pinned_grader_version()
+    manifest = manifest_for(check)
+    manifest["evidence"][check.ITEM7_DIGITAL_KEY]["file"] = "stale-report.json"
+    check.MANIFEST.write_text(json.dumps(manifest))
+    if not pin_readable:
+        check.TOOLCHAIN.write_text("{")
+        expected = "<klt.package_version in signoff/toolchain.json>"
+    modes = []
+    _track_opens(monkeypatch, {check.TOOLCHAIN}, modes=modes)
+
+    assert check.main(argv) == 1
+
+    # --regen also hashes the pin file when it re-pins the item-10 inventory.
+    assert sorted(modes) == ["r", "rb"] + ["rb"] * ("--regen" in argv)
+    err = capsys.readouterr().err
+    assert f"With klt {expected} on PATH after re-running" in err
+    if "--pins-only" in argv:
+        assert f"klayout-tools[functional-verification]=={expected}" in err
+
+
 def test_rehash_repair_hint_uses_the_current_grader_pin(tree, capsys):
     check, _ = tree
     manifest = manifest_for(check)
@@ -3158,7 +3192,7 @@ def test_the_klt_marker_skips_exactly_the_builds_the_gate_rejects(
 
     reason = _pinned_klt_skip_reason(check)
 
-    gate_ok = check.check_toolchain_pin()
+    gate_ok = check.check_toolchain_pin() is not None
     err = capsys.readouterr().err
     assert gate_ok is (build == "pinned-wheel")
     assert (reason is None) is gate_ok
@@ -4455,17 +4489,32 @@ def test_the_physical_artifact_lookup_keeps_exact_paths_and_the_last_listed_dige
     assert check._physical_artifacts({}) is None
 
 
-@pytest.mark.parametrize("row", [None, "a string", ["a", "list"], 0])
+@pytest.mark.parametrize(
+    "row, suffix",
+    [
+        pytest.param(None, " is not an object (None)", id="row-null"),
+        pytest.param("a string", " is not an object ('a string')", id="row-string"),
+        pytest.param(["a", "list"], " is not an object (['a', 'list'])", id="row-list"),
+        pytest.param(0, " is not an object (0)", id="row-number"),
+        pytest.param({"path": []}, ".path is not a string ([])", id="path-empty-list"),
+        pytest.param({"path": {}}, ".path is not a string ({})", id="path-empty-object"),
+        pytest.param({"path": ["a"]}, ".path is not a string (['a'])", id="path-list"),
+        pytest.param({"path": {"k": 1}}, ".path is not a string ({'k': 1})", id="path-object"),
+        pytest.param({"path": 7}, ".path is not a string (7)", id="path-number"),
+    ],
+)
 @pytest.mark.parametrize("through_the_gate", [True, False], ids=["gate_run", "standalone"])
-def test_a_physical_record_with_a_non_object_row_fails_every_digital_check_on_a_diagnostic(
-    tree, capsys, row, through_the_gate
+def test_a_malformed_physical_artifact_row_fails_every_digital_check_on_a_diagnostic(
+    tree, capsys, row, suffix, through_the_gate
 ):
-    """A row that is not an object carries no path to look up, so the record
-    cannot be read for any file the run wrote: item 2, the native citations
-    and item 7 each fail on that one diagnostic in their own words, through
-    the gate's shared lookup and through a standalone call's own projection
-    alike. The gate completes -- item 2 and the native citations used to
-    raise out of it -- and the checks that bind no producing run still pass."""
+    """A row that is not an object, or whose `path` is not a string (an array
+    or object is unhashable), cannot be looked up, so the record cannot be
+    read for any file the run wrote: item 2, the native citations and item 7
+    each fail on that one diagnostic in their own words, naming the record and
+    the field, through the gate's shared lookup and through a standalone
+    call's own projection alike. The gate completes -- item 2 and the native
+    citations used to raise out of it -- and the checks that bind no producing
+    run still pass."""
     check, root = tree
     manifest = manifest_for(check)
     latest, path = _physical_record(check, root)
@@ -4481,38 +4530,7 @@ def test_a_physical_record_with_a_non_object_row_fails_every_digital_check_on_a_
         assert not check.check_digital_native(manifest, records=records)
         assert not check.check_item7_digital(manifest, records=records)
     captured = capsys.readouterr()
-    diagnostic = f"physical record {latest}: provenance.artifacts[{index}] is not an object ({row!r})"
-    assert f"{check.ITEM2_DIGITAL[1]}: {diagnostic}" in captured.err
-    assert f"digital citations: {diagnostic}" in captured.err
-    assert f"{check.ITEM7_DIGITAL_KEY}: {diagnostic}" in captured.err
-    if through_the_gate:
-        assert "ok   3.analog:" in captured.out
-
-
-@pytest.mark.parametrize("bad_path", [[], {}, ["a"], {"k": 1}, 7])
-@pytest.mark.parametrize("through_the_gate", [True, False], ids=["gate_run", "standalone"])
-def test_a_physical_row_with_an_unusable_path_fails_every_digital_check_on_a_diagnostic(
-    tree, capsys, bad_path, through_the_gate
-):
-    """A row whose `path` is not a string (an array or object is unhashable)
-    fails the three digital checks on a diagnostic naming the record and the
-    field, and the gate still runs the remaining checks."""
-    check, root = tree
-    manifest = manifest_for(check)
-    latest, path = _physical_record(check, root)
-    meta = check._record_meta(path)
-    index = len(meta["provenance"]["artifacts"])
-    meta["provenance"]["artifacts"].append({"path": bad_path})
-    _write_record(path, meta)
-    if through_the_gate:
-        assert not check.run_rehash_checks(manifest)
-    else:
-        records = check._latest_digital_records(root)
-        assert not check.check_item2_digital(manifest, records=records)
-        assert not check.check_digital_native(manifest, records=records)
-        assert not check.check_item7_digital(manifest, records=records)
-    captured = capsys.readouterr()
-    diagnostic = f"physical record {latest}: provenance.artifacts[{index}].path is not a string ({bad_path!r})"
+    diagnostic = f"physical record {latest}: provenance.artifacts[{index}]{suffix}"
     assert f"{check.ITEM2_DIGITAL[1]}: {diagnostic}" in captured.err
     assert f"digital citations: {diagnostic}" in captured.err
     assert f"{check.ITEM7_DIGITAL_KEY}: {diagnostic}" in captured.err

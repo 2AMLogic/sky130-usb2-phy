@@ -496,21 +496,31 @@ def test_clock_root_gate_is_silent_until_place_and_route_has_run(tmp_path):
 
 
 def test_stage_failure_keeps_partial_results(tmp_path):
-    s = rp.run_corner("tt_025C_1v80", tmp_path / "w", {}, fake_runner(fail_at="lvs"))
+    work = tmp_path / "w"
+    s = rp.run_corner("tt_025C_1v80", work, {}, fake_runner(fail_at="lvs"))
     assert s["failed_stage"] == "lvs"
     assert s["stage_status"] == {"place_and_route": "ran", "sta": "ran", "sta_clk_144": "ran",
                                   "sta_clk_utmi": "ran", "sta_cdc": "ran", "extract": "ran",
                                   "lvs": "failed", "drc": "not_run"}
-    assert (tmp_path / "w" / "summary.json").is_file()
-    assert (tmp_path / "w" / "place-and-route-report.json").is_file()
+    assert (work / "place-and-route-report.json").is_file()
+    assert (work / "request-lvs.json").is_file()
+    files = json.loads((work / "summary.json").read_text())["files"]
+    assert list(files.items()) == [
+        (stage, {"envelope": rp.REPORT_NAMES[stage], "request": rp.REQUEST_NAMES[stage]})
+        for stage in ("place_and_route", *rp.STA_STAGES, "extract")
+    ]
 
 
 def test_missing_stage_output(tmp_path):
+    work = tmp_path / "w"
     r = fake_runner({"place-and-route": {"def_path": FAKE_DEF, "verilog_path": "/x/a.v"}})
-    s = rp.run_corner("tt_025C_1v80", tmp_path / "w", {}, r)
+    s = rp.run_corner("tt_025C_1v80", work, {}, r)
     assert s["failed_stage"] == "place_and_route"
     assert "gds_path" in s["stage_error"]
     assert s["stage_status"]["sta"] == "not_run"
+    assert json.loads((work / "summary.json").read_text())["files"] == {
+        "place_and_route": {"envelope": "place-and-route-report.json", "request": "request-par.json"}
+    }
 
 
 def test_missing_extract_netlist_fails_before_lvs(tmp_path):
