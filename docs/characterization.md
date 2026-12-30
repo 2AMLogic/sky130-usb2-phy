@@ -461,7 +461,7 @@ klt 0.10.0:
 |---|---|---|---|
 | `utmi-top` synthesis-only | `20261228-191115-27cc274-tt_025C_1v80` | `20261230-023018-96bb0bf-tt_025C_1v80` | two byte-identical syntheses; RTL suite 41/41; gate-level 40/41, the standing white-box failure; the netlist-delta disclosure of DR-0009 |
 | `utmi-top` physical (six corners) | `20261228-194430-27cc274-<corner>` | `20261230-034505-4475d7d-<corner>` | P&R, STA, extract, LVS and DRC; ERC on `ss_n40C_1v60` |
-| `utmi-top` post-layout | `20261228-195420-27cc274-tt_025C_1v80` | `20261230-035721-a28059e-tt_025C_1v80` | parasitics, SDF, annotated FV (39/39 pass; full suite 39/41, the two declared white-box tests) |
+| `utmi-top` post-layout | `20261230-042344-b1f6d72-tt_025C_1v80` | `20261230-061727-a06afeb-tt_025C_1v80` | parasitics, SDF, annotated FV (39/39 pass; full suite 39/41, the two declared white-box tests) |
 
 **What moved.** The committed stream is the `ss_n40C_1v60` build's: GDS
 `sha256:0112bc0d…` (was `c6fe02ec…`) and routed DEF `sha256:b792a51d…` (was
@@ -474,6 +474,9 @@ recorded generator was re-run once more for the item 2 attestation and
 reproduced the four committed layout files byte for byte. No request,
 constraint or check changed, item 5 (digital) stays uncited, and the verdict
 is unchanged at 17 of 22.
+
+The post-layout record was minted after the #1136 change above was merged, so
+it hashes that parser and the `RxActive` hold together.
 
 ## 2. `spec/usb2-phy.md` §6 — per-row evidence index
 

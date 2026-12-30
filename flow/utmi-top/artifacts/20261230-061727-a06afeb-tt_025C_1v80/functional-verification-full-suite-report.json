@@ -3,245 +3,261 @@
   "engine": "icarus",
   "hdl_toplevel": "usb_utmi_top",
   "testbench": "test_usb_utmi_top",
-  "status": "pass",
-  "test_count": 39,
+  "status": "fail",
+  "test_count": 41,
   "passed_count": 39,
-  "failed_count": 0,
+  "failed_count": 2,
   "skipped_count": 0,
   "tests": [
     {
       "name": "test_loopback_stuff_before_eop_payload",
       "status": "passed",
       "sim_time_ns": 6066.606,
-      "real_time_s": 0.682
+      "real_time_s": 0.457
     },
     {
       "name": "test_loopback_all_ones_payload",
       "status": "passed",
       "sim_time_ns": 11566.551,
-      "real_time_s": 0.528
+      "real_time_s": 0.393
     },
     {
       "name": "test_loopback_all_zeros_payload",
       "status": "passed",
       "sim_time_ns": 10733.225999999999,
-      "real_time_s": 0.517
+      "real_time_s": 0.355
     },
     {
       "name": "test_loopback_max_length_bulk_payload",
       "status": "passed",
       "sim_time_ns": 48132.852,
-      "real_time_s": 2.345
+      "real_time_s": 1.867
     },
     {
       "name": "test_loopback_corrupted_crc_token",
       "status": "passed",
       "sim_time_ns": 5299.947,
-      "real_time_s": 0.221
+      "real_time_s": 0.182
     },
     {
       "name": "test_tx_only_max_length_bulk_payload",
       "status": "passed",
       "sim_time_ns": 46149.82399999999,
-      "real_time_s": 1.27
+      "real_time_s": 1.144
     },
     {
       "name": "test_tx_only_max_length_isochronous_payload",
       "status": "passed",
       "sim_time_ns": 689775.296,
-      "real_time_s": 23.418
+      "real_time_s": 17.419
     },
     {
       "name": "test_tx_only_stuff_before_eop_payload",
       "status": "passed",
       "sim_time_ns": 4069.1840000000084,
-      "real_time_s": 0.096
+      "real_time_s": 0.104
     },
     {
       "name": "test_tx_only_all_ones_payload",
       "status": "passed",
       "sim_time_ns": 9568.832000000053,
-      "real_time_s": 0.248
+      "real_time_s": 0.234
     },
     {
       "name": "test_tx_only_all_zeros_payload",
       "status": "passed",
       "sim_time_ns": 8735.551999999909,
-      "real_time_s": 0.237
+      "real_time_s": 0.266
     },
     {
       "name": "test_tx_only_corrupted_crc_token",
       "status": "passed",
       "sim_time_ns": 3319.23199999996,
-      "real_time_s": 0.088
+      "real_time_s": 0.087
     },
     {
       "name": "test_tx_only_truncated_packet",
       "status": "passed",
       "sim_time_ns": 4652.479999999981,
-      "real_time_s": 0.135
+      "real_time_s": 0.126
     },
     {
       "name": "test_rx_only_max_length_bulk_payload",
       "status": "passed",
       "sim_time_ns": 48032.853,
-      "real_time_s": 1.717
+      "real_time_s": 1.436
     },
     {
       "name": "test_rx_only_max_length_isochronous_payload",
       "status": "passed",
       "sim_time_ns": 691693.083,
-      "real_time_s": 27.282
+      "real_time_s": 19.883
     },
     {
       "name": "test_rx_only_stuff_before_eop_payload",
       "status": "passed",
       "sim_time_ns": 5966.607000000076,
-      "real_time_s": 0.204
+      "real_time_s": 0.137
     },
     {
       "name": "test_rx_only_all_ones_payload",
       "status": "passed",
       "sim_time_ns": 11466.552000000142,
-      "real_time_s": 0.403
+      "real_time_s": 0.285
     },
     {
       "name": "test_rx_only_all_zeros_payload",
       "status": "passed",
       "sim_time_ns": 10633.226999999955,
-      "real_time_s": 0.339
+      "real_time_s": 0.297
     },
     {
       "name": "test_rx_only_corrupted_crc_token",
       "status": "passed",
       "sim_time_ns": 5199.947999999858,
-      "real_time_s": 0.139
+      "real_time_s": 0.159
     },
     {
       "name": "test_rx_only_truncated_packet",
       "status": "passed",
       "sim_time_ns": 6533.267999999924,
-      "real_time_s": 0.189
+      "real_time_s": 0.201
     },
     {
       "name": "test_opmode_bypass_at_top_ports",
       "status": "passed",
       "sim_time_ns": 3533.2979999999516,
-      "real_time_s": 0.123
+      "real_time_s": 0.097
     },
     {
       "name": "test_opmode_non_driving_at_top_ports",
       "status": "passed",
       "sim_time_ns": 12632.855999999912,
-      "real_time_s": 0.484
+      "real_time_s": 0.367
     },
     {
       "name": "test_suspendm_disables_the_line_drivers",
       "status": "passed",
       "sim_time_ns": 20068.772000000114,
-      "real_time_s": 0.686
+      "real_time_s": 0.447
     },
     {
       "name": "test_pullup_enable_follows_term_select_after_two_cycles",
       "status": "passed",
       "sim_time_ns": 533.3279999999795,
-      "real_time_s": 0.017
+      "real_time_s": 0.012
     },
     {
       "name": "test_pullup_enable_through_reset_and_attach",
       "status": "passed",
       "sim_time_ns": 548.0759999998845,
-      "real_time_s": 0.017
+      "real_time_s": 0.011
     },
     {
       "name": "test_pullup_enable_is_held_through_suspend",
       "status": "passed",
       "sim_time_ns": 19734.847999999998,
-      "real_time_s": 0.745
+      "real_time_s": 0.508
+    },
+    {
+      "name": "test_control_input_synchronizer_depth_is_two",
+      "status": "failed",
+      "sim_time_ns": 299.9969999999739,
+      "real_time_s": 0.006,
+      "error_type": "AttributeError",
+      "error_message": "klt_sdf_dut_wrapper contains no child object named term_select_144"
+    },
+    {
+      "name": "test_txvalid_lags_dataout_by_the_skew_guard_flop",
+      "status": "failed",
+      "sim_time_ns": 299.9969999999739,
+      "real_time_s": 0.008,
+      "error_type": "AttributeError",
+      "error_message": "klt_sdf_dut_wrapper contains no child object named txvalid_144"
     },
     {
       "name": "test_txready_is_exactly_one_utmi_cycle_per_byte",
       "status": "passed",
-      "sim_time_ns": 8735.551999999909,
-      "real_time_s": 0.3
+      "sim_time_ns": 8735.552000000142,
+      "real_time_s": 0.2
     },
     {
       "name": "test_negative_control_over_advancing_link_corrupts_packet",
       "status": "passed",
       "sim_time_ns": 66865.99800000014,
-      "real_time_s": 3.396
+      "real_time_s": 2.279
     },
     {
       "name": "test_txvalid_rising_as_a_packet_ends_loses_no_byte",
       "status": "passed",
       "sim_time_ns": 3019205.152,
-      "real_time_s": 89.36
+      "real_time_s": 72.13
     },
     {
       "name": "test_single_ended_pair_alone_recovers_nothing",
       "status": "passed",
-      "sim_time_ns": 20966.457000000402,
-      "real_time_s": 0.799
+      "sim_time_ns": 20966.45699999947,
+      "real_time_s": 0.46
     },
     {
       "name": "test_rxd_level_in_se0_is_not_relied_on",
       "status": "passed",
       "sim_time_ns": 48499.515000000596,
-      "real_time_s": 1.768
+      "real_time_s": 1.231
     },
     {
       "name": "test_displaced_edges_ss_n40c_3v00_e20_c2p0",
       "status": "passed",
       "sim_time_ns": 10633.226999999955,
-      "real_time_s": 0.422
+      "real_time_s": 0.255
     },
     {
       "name": "test_displaced_edges_sf_n40c_3v00_e20_c2p0",
       "status": "passed",
       "sim_time_ns": 10633.226999999955,
-      "real_time_s": 0.41
+      "real_time_s": 0.275
     },
     {
       "name": "test_displaced_edges_fs_100c_3v60_e20_c1p3",
       "status": "passed",
       "sim_time_ns": 10633.226999999955,
-      "real_time_s": 0.373
+      "real_time_s": 0.337
     },
     {
       "name": "test_displaced_edges_tt_27c_3v30_e20_c2p0",
       "status": "passed",
       "sim_time_ns": 10633.226999999955,
-      "real_time_s": 0.417
+      "real_time_s": 0.308
     },
     {
       "name": "test_displaced_edges_tt_27c_3v30_e4_c1p3",
       "status": "passed",
       "sim_time_ns": 10633.226999999955,
-      "real_time_s": 0.478
+      "real_time_s": 0.305
     },
     {
       "name": "test_displaced_edges_e20_c2p0_latest",
       "status": "passed",
       "sim_time_ns": 10633.226999999955,
-      "real_time_s": 0.437
+      "real_time_s": 0.296
     },
     {
       "name": "test_displaced_edges_e20_c2p0_earliest",
       "status": "passed",
       "sim_time_ns": 10633.226999999955,
-      "real_time_s": 0.408
+      "real_time_s": 0.263
     },
     {
       "name": "test_both_lines_low_at_a_transition_is_not_an_eop",
       "status": "passed",
-      "sim_time_ns": 10633.226999999955,
-      "real_time_s": 0.474
+      "sim_time_ns": 10633.227000000887,
+      "real_time_s": 0.265
     },
     {
       "name": "test_single_ended_displacement_within_three_cycles_is_received",
       "status": "passed",
-      "sim_time_ns": 155298.4469999997,
-      "real_time_s": 6.347
+      "sim_time_ns": 155298.44700000063,
+      "real_time_s": 4.268
     }
   ],
   "coverage": null,
@@ -254,12 +270,12 @@
     "results_xml": {
       "path": "verification/.klt/functional-verification/results_icarus.xml",
       "scope": "repo",
-      "sha256": "sha256:67a39d57bedf2afb822efe5d73594b4458ca9d7b669786bee479c0cce3fae19d"
+      "sha256": "sha256:eba840f9d394f68ca248423c64c35b8b580239a25ef649c35c7d2a3723defe2d"
     },
     "test_log": {
       "path": "verification/.klt/functional-verification/test_icarus.log",
       "scope": "repo",
-      "sha256": "sha256:a29454f60b36d9fb7064be0d96f0d951b66fbbbdb3c2f8555484fe6745812612"
+      "sha256": "sha256:450f952b730788c95b1fa8108b41ff05d35e50873365d638f75187832560389a"
     },
     "build_log": {
       "path": "verification/.klt/functional-verification/build_icarus.log",
@@ -276,7 +292,7 @@
       "file": {
         "path": "flow/build/utmi-top-postlayout/.klt/sta/usb_utmi_top.tt_025C_1v80.sdf",
         "scope": "repo",
-        "sha256": "sha256:4546e40bb97375050c3087e27ea2bee597b02f0e32203e8902b8f31075f89b78"
+        "sha256": "sha256:4856fb2f5476d4f1124a2f328faf5d82a00c357e682b27c987cc9baac42b3c53"
       },
       "corner": "typ",
       "entries": "all",
@@ -332,7 +348,7 @@
       "role": "source",
       "content_hash": "sha256:8f4e60f7a45a491d708ca4f0a9877eedc69901088e6375dd29abacfaf80cf2c5"
     },
-    "request_sha256": "cd720ffd224894789655986a74a814fd52a9931914647363c508ae490e242db5",
-    "sdf_sha256": "4546e40bb97375050c3087e27ea2bee597b02f0e32203e8902b8f31075f89b78"
+    "request_sha256": "fbf14d6359e80bde66af2c50bb137d747c48b6a2d0af817b71e58ef32be45ba2",
+    "sdf_sha256": "4856fb2f5476d4f1124a2f328faf5d82a00c357e682b27c987cc9baac42b3c53"
   }
 }
