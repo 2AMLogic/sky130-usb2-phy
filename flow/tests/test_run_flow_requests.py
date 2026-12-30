@@ -2,9 +2,9 @@
 
 `klt synthesize`, `klt place-and-route`, `klt sta`, `klt extract` and
 `klt lvs` each take a request document, and the real top's drivers build that
-document the same way from a committed template: substitute the corner where
-the stage has one (extraction and LVS name none) and the chained path(s),
-change nothing else. That substitution lives once --
+document the same way from a committed template: substitute the corner for
+P&R and STA (synthesis keeps the committed one; extraction and LVS name none)
+and the chained path(s), change nothing else. That substitution lives once --
 `run_flow.resolve_synth` / `resolve_par` / `resolve_sta` / `resolve_extract` /
 `resolve_lvs` -- and each driver calls it with its own template:
 `run_physical_utmi_top.py` in its own tests and `run_synth_utmi_top.py` in
@@ -124,28 +124,16 @@ def test_resolve_lvs_substitutes_the_two_netlists_only(top):
     assert list(resolved["options"]) == list(doc["options"])
 
 
-@pytest.mark.parametrize("corner", CORNERS)
 @pytest.mark.parametrize("top", TOPS)
-def test_resolve_synth_substitutes_the_corner_and_sources_only(top, corner):
-    doc = run_flow.load_json(template("synth", top))
-    resolved = run_flow.resolve_synth(_text(template("synth", top)), corner)
-    assert resolved == {
-        **doc,
-        "sources": [str((FLOW_DIR / s).resolve()) for s in doc["sources"]],
-        "pdk": {**doc["pdk"], "corner": corner},
-    }
-    assert resolved["hdl_toplevel"] == top
-    assert all(Path(s).is_absolute() and Path(s).is_file() for s in resolved["sources"])
-    assert list(resolved) == list(doc) and list(resolved["pdk"]) == list(doc["pdk"])
-
-
-@pytest.mark.parametrize("top", TOPS)
-def test_resolve_synth_without_a_corner_keeps_the_committed_one(top):
+def test_resolve_synth_substitutes_the_sources_only(top):
     doc = run_flow.load_json(template("synth", top))
     nominal = json.loads((FLOW_DIR / "corners.json").read_text())["nominal"]
     resolved = run_flow.resolve_synth(_text(template("synth", top)))
-    assert resolved["pdk"] == doc["pdk"] and doc["pdk"]["corner"] == nominal
-    assert resolved == run_flow.resolve_synth(_text(template("synth", top)), nominal)
+    assert resolved == {**doc, "sources": [str((FLOW_DIR / s).resolve()) for s in doc["sources"]]}
+    assert resolved["pdk"]["corner"] == nominal
+    assert resolved["hdl_toplevel"] == top
+    assert all(Path(s).is_absolute() and Path(s).is_file() for s in resolved["sources"])
+    assert list(resolved) == list(doc) and list(resolved["pdk"]) == list(doc["pdk"])
 
 
 def test_json_bytes_is_what_write_json_writes(tmp_path):
@@ -211,7 +199,7 @@ def _file(path: Path) -> Path:
 @pytest.mark.parametrize(
     "resolve,template_name,hand_over,chained,mutate",
     [
-        pytest.param(run_flow.resolve_synth, "request-synth-utmi_stub.json", _text, ("c",),
+        pytest.param(run_flow.resolve_synth, "request-synth-usb_utmi_top.json", _text, (),
                      _reroute_source, id="synth"),
         pytest.param(run_flow.resolve_par, "request-par-utmi_stub.json", _file, ("c", NETLIST),
                      _append_sweep, id="par"),
