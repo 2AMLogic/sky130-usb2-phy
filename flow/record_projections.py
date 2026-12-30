@@ -6,8 +6,8 @@ record and uses these same calculations to check the recorded values.
 For analog layout records, `supply_net_correspondence` (#748) selects a curated
 LVS report's supply rows. `analog_erc_fields` (#1053) derives the eleven
 `stages.erc` fields from the ERC envelope. UTMI post-layout records project
-test results from functional-verification envelopes and clock-domain coverage
-from the as-built netlist and SDF. The driver and lint also share the declared
+test results and SDF dropped-class counts from functional-verification
+envelopes, and clock-domain coverage from the as-built netlist and SDF. The driver and lint also share the declared
 white-box tests excluded from the cited suite.
 
 This module uses only the standard library. Callers supply all input data.
@@ -203,6 +203,16 @@ def clock_domain_coverage(netlist_text: str, sdf_text: str) -> dict:
             "and therefore no CELL."
         ),
     }
+
+
+def sdf_dropped_counts(report: dict) -> dict:
+    """Each SDF class a functional-verification envelope dropped, and its count.
+
+    Keyed by class name in sorted order. A null class block, or one without a
+    count, reads as zero; a count that is not a number raises `ValueError`.
+    """
+    dropped = ((report.get("environment") or {}).get("sdf") or {}).get("dropped") or {}
+    return {name: int((block or {}).get("count") or 0) for name, block in sorted(dropped.items())}
 
 
 def fv_counts(report: dict) -> dict:

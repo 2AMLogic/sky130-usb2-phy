@@ -80,6 +80,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     analog_erc_fields,
     clock_domain_coverage,
     fv_counts,
+    sdf_dropped_counts,
     supply_net_correspondence,
 )
 
@@ -3098,11 +3099,6 @@ def check_physical(
         )
 
 
-def _postlayout_dropped(envelope: dict) -> dict:
-    dropped = ((envelope.get("environment") or {}).get("sdf") or {}).get("dropped") or {}
-    return {key: int((block or {}).get("count") or 0) for key, block in sorted(dropped.items())}
-
-
 def check_postlayout(
     meta: dict,
     path: Path,
@@ -3373,7 +3369,7 @@ def check_postlayout(
             findings.add(tag, f"{name}: {label}.design_under_test.sha256 must equal the netlist's hash in the envelope's environment.sources and in design.netlist")
         if block.get("source_pin") != (provenance.get("input") or {}).get("content_hash"):
             findings.add(tag, f"{name}: {label}.source_pin does not quote the envelope's provenance.input.content_hash")
-        if key == "functional_verification" and (block.get("sdf") or {}).get("dropped") != _postlayout_dropped(envelope):
+        if key == "functional_verification" and (block.get("sdf") or {}).get("dropped") != sdf_dropped_counts(envelope):
             findings.add(tag, f"{name}: {label}.sdf.dropped does not quote the envelope's dropped classes and counts")
 
     cited, cited_env = blocks["functional_verification"]

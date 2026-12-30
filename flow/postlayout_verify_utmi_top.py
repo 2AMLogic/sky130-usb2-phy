@@ -85,6 +85,7 @@ from record_projections import (  # noqa: E402
     ClockCoverageError,
     clock_domain_coverage,
     fv_counts,
+    sdf_dropped_counts,
 )
 from check_records import RECORD_KIND_POSTLAYOUT  # noqa: E402  (path set above on purpose)
 
@@ -389,11 +390,6 @@ def classify_full_suite(report: dict) -> dict:
 
 def sdf_is_annotated(report: dict) -> bool:
     return ((report.get("environment") or {}).get("sdf") or {}).get("annotated") is True
-
-
-def dropped_counts(report: dict) -> dict:
-    dropped = ((report.get("environment") or {}).get("sdf") or {}).get("dropped") or {}
-    return {name: int(block.get("count") or 0) for name, block in sorted(dropped.items())}
 
 
 def test_names(report: dict) -> list[str]:
@@ -909,7 +905,7 @@ def fv_stage(
             "corner": sdf.get("corner"),
             "entries": sdf.get("entries"),
             "partial": sdf.get("partial"),
-            "dropped": dropped_counts(envelope),
+            "dropped": sdf_dropped_counts(envelope),
             "timescale": sdf.get("timescale"),
             "time_unit": sdf.get("time_unit"),
         },
