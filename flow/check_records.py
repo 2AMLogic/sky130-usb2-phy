@@ -2658,15 +2658,11 @@ def check_physical(
 
     # 10b. every request and envelope is committed, hashed, and this corner's own.
     artifacts = meta.get("provenance", {}).get("artifacts")
-    names = (
-        {Path(str(a.get("path", ""))).name for a in artifacts if isinstance(a, dict)}
-        if isinstance(artifacts, list)
-        else set()
-    )
+    cited = set(hashes_by_path(artifacts))
+    names = {Path(rel).name for rel in cited}
     missing = sorted(set(PHYSICAL_ENVELOPES + PHYSICAL_REQUESTS) - names)
     if missing:
         findings.add(tag, f"{name}: provenance.artifacts omits {missing}")
-    cited = {str(a.get("path")) for a in (artifacts or []) if isinstance(a, dict)}
     shared_outputs = (*PHYSICAL_LAYOUT_COPIES, PHYSICAL_ERC_REPORT)
     absent = sorted(set(shared_outputs) - cited)
     carries_layout = bool(cited.intersection(shared_outputs))
@@ -3081,11 +3077,7 @@ def check_postlayout(
                 )
 
     artifacts = meta.get("provenance", {}).get("artifacts")
-    artifact_hashes = (
-        {str(a.get("path")): a.get("content_hash") for a in artifacts if isinstance(a, dict)}
-        if isinstance(artifacts, list)
-        else {}
-    )
+    artifact_hashes = hashes_by_path(artifacts)
     artifact_names = {Path(rel).name for rel in artifact_hashes}
     missing = sorted(
         {*POSTLAYOUT_REPORT_FILENAMES.values(), *POSTLAYOUT_REQUEST_FILENAMES.values()}
