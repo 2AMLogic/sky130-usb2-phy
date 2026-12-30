@@ -6723,7 +6723,6 @@ def test_physical_record_of_another_corner_cannot_cite_layout_artifacts(phys_san
     nominal corner's, before it) carries the committed stream and the ERC read."""
     both = (check_records.LAYOUT_OF_RECORD_CORNER, check_records.NOMINAL_CORNER)
     other = next(p for p in physical_records(phys_sandbox) if read_meta(p)["corner"] not in both)
-    meta = read_meta(other)
     gds = next(a for a in read_meta(layout_of_record_physical_record(phys_sandbox))["provenance"]["artifacts"]
                if a["path"].endswith("/usb_utmi_top.gds"))
 
