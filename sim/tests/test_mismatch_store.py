@@ -845,6 +845,38 @@ def stored(rid=RUN_ID):
     return {e["name"].removeprefix(f"x-mismatch/{rid}/"): e["sha256"] for e in entries}
 
 
+@pytest.mark.parametrize("replace_work", [False, True], ids=["original", "replaced-after-grading"])
+def test_stored_yield_matches_the_graded_report(tree, tmp_path, monkeypatch, replace_work):
+    import run_mismatch
+
+    stub_klt(monkeypatch)
+    monkeypatch.setattr(runner, "allocate_record_id", lambda records_dir, now: RUN_ID)
+    name = "r-tt.yield.json"
+    work_report = work_dir(RUN_ID) / name
+    reference = tmp_path / "expected.yield.json"
+    reference.write_text(json.dumps(YLD, indent=2) + "\n")
+    expected = reference.read_bytes()
+    replacement = b'{"status":"fail","measurements":[]}\n'
+    if replace_work:
+        grade = mm.grade
+
+        def grade_then_replace(rcv, yld):
+            result = grade(rcv, yld)
+            work_report.write_bytes(replacement)
+            return result
+
+        monkeypatch.setattr(mm, "grade", grade_then_replace)
+
+    assert run_mismatch.main(["x-mismatch"]) == 0
+    assert work_report.read_bytes() == (replacement if replace_work else expected)
+    recorded = evidence()
+    row, = recorded["yields"]
+    assert recorded["status"] == "PASS" and row["yield_status"] == "pass"
+    assert row["yield"] == name and row["measurements"]["vth"]["status"] == "pass"
+    assert (runner.WORK_DIR / ".stage" / "x-mismatch" / RUN_ID / name).read_bytes() == expected
+    assert recorded["files"][name] == stored()[name] == sha(expected)
+
+
 def assert_graded_and_stored(consumed, chosen):
     """`yield-samples` graded and the evidence writer stored exactly `chosen` ({kind: report
     bytes}), and the executed PDK recorded for each campaign is the pinned one."""
