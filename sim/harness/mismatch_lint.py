@@ -126,10 +126,8 @@ def check_record(exp_dir: Path, rec: Path, read_pins: Callable[[], dict] | None 
         return problems
     if not cdir.is_dir():
         return problems + [f"{rid}: campaigns/{rid}/ missing"]
-    cited = re.search(r"evidence\.json sha256 `([0-9a-f]{64})`", fields.get("Links", ""))
-    if not cited:
-        problems.append(f"{rid}: Links must cite the evidence.json sha256")
-    errs, m, members = el.check_evidence_dir(cdir, rid, cited.group(1) if cited else None, keep=judged)
+    cited = el.cited_evidence_sha256(fields.get("Links", ""), rid, problems)
+    errs, m, members = el.check_evidence_dir(cdir, rid, cited, keep=judged)
     problems += errs
     if m is None or errs:
         return problems
