@@ -431,6 +431,21 @@ item 2 attestation and reproduced the four committed layout files byte for
 byte. No request, constraint or check changed, item 5 (digital) stays
 uncited, and the verdict is unchanged at 17 of 22.
 
+### 1.12 Post-layout record re-minted for the parser's PID decode (#1136)
+
+`verification/usbfs/packets.py` now passes the destuffed bits to the PID
+decoder without slicing them first. The file is a hashed input of the real
+top's post-layout record, so that record alone was re-minted, at `b1f6d72`,
+under klt 0.10.0:
+
+| Experiment | Superseded | New | Scope |
+|---|---|---|---|
+| `utmi-top` post-layout | `20261228-195420-27cc274-tt_025C_1v80` | `20261230-042344-b1f6d72-tt_025C_1v80` | parasitics, SDF, annotated FV (39/39 pass; full suite 39/41, the two declared white-box tests) |
+
+The committed layout did not move. `layout/usb_utmi_top.sdf` changed in its
+`(DATE …)` stamp. Item 7 (digital) cites the new record, and the verdict is
+unchanged at 17 of 22.
+
 ## 2. `spec/usb2-phy.md` §6 — per-row evidence index
 
 Rows are cited by the handle in the `Row` column of §6's table, written
