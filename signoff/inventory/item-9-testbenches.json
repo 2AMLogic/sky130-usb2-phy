@@ -296,12 +296,31 @@
       "members": [
         {
           "path": "verification/test_usb_utmi_top.py",
-          "sha256": "sha256:15e8137708fa3eefcb84f53696753cda08432999b753f3daf9eb6c370eef5bae",
+          "sha256": "sha256:eed4766309789da6e69ba55372b095a257d2dfbff4c297e858465f27a51763c1",
           "role": "testbench"
         },
         {
           "path": "verification/request-usb-utmi_top.json",
           "sha256": "sha256:de66a14271289dac44cc2bf39ba67106d19b7e2f2c0e5ae69dc07856ec59b784",
+          "role": "klt functional-verification request"
+        }
+      ]
+    },
+    {
+      "id": "test_usb_utmi_top_cdc_depth",
+      "partition": "digital",
+      "engine": "cocotb + Icarus",
+      "cold_start": "klt functional-verification verification/request-usb-utmi_top-cdc-depth.json --format json",
+      "cold_start_doc": "verification/README.md",
+      "members": [
+        {
+          "path": "verification/test_usb_utmi_top_cdc_depth.py",
+          "sha256": "sha256:d64298d96e57ecdb6625f14548cf2796b0f4d42e6505c22e9e3d7af47e5a3a44",
+          "role": "testbench"
+        },
+        {
+          "path": "verification/request-usb-utmi_top-cdc-depth.json",
+          "sha256": "sha256:4bbf1c61f2386ecc82a176f78c06f371c06b6a9cf7077ff571df5763931f7cff",
           "role": "klt functional-verification request"
         }
       ]

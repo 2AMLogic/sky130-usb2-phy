@@ -869,20 +869,11 @@ Two disclosures apply whichever records are standing:
   clocks to place and route and to `klt sta`, in asynchronous clock groups.
   Each domain is timed and the crossing between them is not. Every physical and
   post-layout record states that it claims no timing closure (`claims.timing_closure: false`).
-- `verification/test_usb_utmi_top.py` is run unmodified, and its white-box
-  tests read RTL-internal nets by name (`dut.term_select_144` and others).
-  Where a gate-level netlist does not keep a name, the test raises
-  `AttributeError` before it asserts anything. That is a hierarchy dependence
-  of the white-box tests, reported as a failure and not worked around. The
-  synthesis record lists the tests that fail this way on the synthesized
-  netlist (`stages.gate_level_functional_verification.failing_tests`). The
-  post-layout record runs the suite twice on the as-built netlist: the full
-  suite, recorded as the disclosure
-  (`stages.functional_verification_full_suite`), and the cited run
-  (`stages.functional_verification`), which is the full suite minus the
-  white-box tests declared in `flow/postlayout_verify_utmi_top.py`. Its
-  `testcase_selection.excluded` lists each excluded test, the nets it reads
-  and how it failed.
+- The entire port-level suite in `verification/test_usb_utmi_top.py` runs on
+  RTL and both netlists. Item 7 cites one SDF-annotated run with
+  `testbench.testcase` set to `null`. The two tests that measure synchronizer
+  depth and the TXValid skew guard read internal registers by name and run
+  on RTL in `verification/test_usb_utmi_top_cdc_depth.py`.
 
 **Signoff citations of the routed top (#118).** The T1 report cites the
 standing `physical` record of `usb_utmi_top` for the digital partition's

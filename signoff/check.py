@@ -96,8 +96,9 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     ANALOG_REPORT_FILENAMES,
     LAYOUT_OF_RECORD_CORNER,
     POSTLAYOUT_REPORT_FILENAMES,
+    POSTLAYOUT_REQUEST_FILENAMES,
     SKY130_ERC_DECK,
-    compare_cited_suite,
+    fv_all_passed,
     fv_netlist_source,
     is_pinned_erc_deck,
     parse_record_meta,
@@ -1438,7 +1439,7 @@ ITEM7_RECORDS = ITEM2_RECORDS
 ITEM7_NOMINAL_CORNER = "tt_025C_1v80"
 ITEM7_RECORD_KIND = "postlayout-verification"
 ITEM7_ENVELOPE = POSTLAYOUT_REPORT_FILENAMES["functional_verification"]
-ITEM7_FULL_SUITE_ENVELOPE = POSTLAYOUT_REPORT_FILENAMES["functional_verification_full_suite"]
+ITEM7_FV_REQUEST = POSTLAYOUT_REQUEST_FILENAMES["functional_verification"]
 ITEM7_STA_ENVELOPE = POSTLAYOUT_REPORT_FILENAMES["sta_sdf"]
 ITEM7_EXTRACT_ENVELOPE = POSTLAYOUT_REPORT_FILENAMES["parasitics_extract"]
 ITEM7_DEF = "layout/usb_utmi_top.def"
@@ -1595,9 +1596,8 @@ def check_item7_digital(
     The citation must name the cited run of the latest `postlayout-verification`
     record of the nominal corner and pin its recorded design-sources digest --
     the pin the grader compares, never the report file's own sha256. The
-    report must be a passing, SDF-annotated regression whose test set is the
-    full suite minus the white-box tests the full-suite envelope shows
-    failing with AttributeError on internal names. Every file behind it is
+    report must be a passing, SDF-annotated regression of the entire port-level
+    module. The as-run request selects the module with testcase null. Its inputs are
     re-hashed: the simulated netlist (the report names a staged copy; its
     digest must be the committed as-built netlist's), the SDF, the SPEF, and
     the GDS and DEF the extraction and the SDF-producing session consumed;
@@ -1656,12 +1656,7 @@ def check_item7_digital(
         bad.append("pin")
     environment = envelope.get("environment") or {}
     sdf = environment.get("sdf") or {}
-    if (
-        envelope.get("status") != "pass"
-        or envelope.get("failed_count") != 0
-        or not envelope.get("passed_count")
-        or sdf.get("annotated") is not True
-    ):
+    if not fv_all_passed(envelope) or sdf.get("annotated") is not True:
         fail(
             f"{rel}: not a passing SDF-annotated regression (status {envelope.get('status')!r}, "
             f"{envelope.get('passed_count')}/{envelope.get('test_count')}, annotated {sdf.get('annotated')!r}) -- "
@@ -1689,21 +1684,20 @@ def check_item7_digital(
     ):
         fail(f"{ITEM7_DIGITAL_KEY}: the cited run simulated a netlist that is not the committed {DIGITAL_ASBUILT}")
         bad.append("dut")
-    excluded = {
-        e.get("name"): e
-        for e in ((meta.get("stages", {}).get("functional_verification") or {}).get("testcase_selection") or {}).get("excluded") or []
-        if isinstance(e, dict)
-    }
-    loaded = _item7_envelope(root, meta, ITEM7_FULL_SUITE_ENVELOPE, bad)
+    loaded = _item7_envelope(root, meta, ITEM7_FV_REQUEST, bad)
     if loaded is not None:
-        full, _ = loaded
-        suite = compare_cited_suite(full, envelope, excluded)
-        for ex_name, _, _ in suite.invalid_exclusions:
-            bad.append(f"excluded test {ex_name} is not a measured white-box name failure on the full suite")
-        if suite.unexpected_failures:
-            bad.append(f"tests {suite.unexpected_failures} fail on the full suite but are not excluded")
-        if not suite.names_match:
-            bad.append("the cited run is not exactly the full suite minus the excluded tests")
+        request, _ = loaded
+        testbench = request.get("testbench") if isinstance(request, dict) else None
+        if (
+            not isinstance(testbench, dict)
+            or testbench.get("module") != "test_usb_utmi_top"
+            or "testcase" not in testbench
+            or testbench["testcase"] is not None
+        ):
+            bad.append("the cited request must run the whole test_usb_utmi_top module with testcase null")
+        canonical = json.dumps(request, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        if sha256_bytes(canonical).removeprefix("sha256:") != provenance.get("request_sha256"):
+            bad.append("the cited request does not match the regression's provenance.request_sha256")
     loaded = _item7_envelope(root, meta, ITEM7_STA_ENVELOPE, bad)
     if loaded is not None:
         sta, _ = loaded

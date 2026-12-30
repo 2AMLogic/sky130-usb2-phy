@@ -129,10 +129,9 @@ GATE_LEVEL_NOTES = [
     "sky130_fd_sc_hd.v compiled with -DFUNCTIONAL and without USE_POWER_PINS "
     "(the synthesised netlist instantiates cells without VPWR/VGND). No SDF, no "
     "timing, no power-aware simulation.",
-    "The suite is the unmodified verification/test_usb_utmi_top.py. Its CDC "
-    "structure tests read RTL-internal nets by name (`dut.term_select_144` etc.). "
-    "A name that synthesis optimised away is an AttributeError, reported as a "
-    "failure -- the test was not weakened to hide it.",
+    "The entire port-level suite (verification/test_usb_utmi_top.py) runs on RTL and "
+    "the synthesized netlist. verification/test_usb_utmi_top_cdc_depth.py checks "
+    "the internal CDC registers separately on RTL.",
 ]
 
 

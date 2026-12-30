@@ -1021,25 +1021,13 @@ recording run re-checks the committed files against them and the latest
 |---|---|---|
 | `parasitics_extract` | `klt extract` with `parasitics` and `spef` on the routed GDS, and `def_net_names`, `def_net_connections` and `def_pins` from the routed DEF (see "What the extraction requests set, and why") | `layout/usb_utmi_top.spef`: real per-net lumped RC, byte-reproducible (`*DATE` is a fixed placeholder) |
 | `sta_sdf` | `klt sta` with that SPEF, **both** `clk_144` and `clk_utmi` declared in asynchronous groups, and `sdf: true` (`write_sdf` right after `read_spef`) | `layout/usb_utmi_top.sdf`: the post-route delay file, written by a session that has the whole design under constraint |
-| `functional_verification` (twice) | `klt functional-verification` on `layout/usb_utmi_top.asbuilt.v` with the timing-branch cell models (no `FUNCTIONAL` define — klt rejects it with `options.sdf`) and `options.sdf` | the cited run (`annotated: true`, its counts under the record's `stages.functional_verification`) and the full suite, kept as the disclosure of what a gate-level DUT cannot run |
+| `functional_verification` | `klt functional-verification` on `layout/usb_utmi_top.asbuilt.v` with the timing-branch cell models (no `FUNCTIONAL` define — klt rejects it with `options.sdf`) and `options.sdf` | one SDF-annotated regression of every test in `verification/test_usb_utmi_top.py`; results are recorded under `stages.functional_verification` |
 
-**Why the suite runs twice.** Two tests in `test_usb_utmi_top.py` are
-white-box RTL-structure assertions: they measure synchronizer depth by
-reading RTL-internal registers by name (`dut.term_select_144`,
-`dut.txvalid_144`, …). Synthesis and P&R rename those nets, so on the
-as-built netlist they raise `AttributeError` before asserting anything — the
-synthesis-only record of issue #104 shows the same failure on the pre-CTS
-netlist. The suite is **not modified** ("changing the pre-layout suite" is out
-of scope) and the exclusion is **measured, not asserted**: the full suite is
-run first under the same SDF and committed as
-`functional-verification-full-suite-report.json` (those 2 failing with
-`AttributeError`); the cited run is then exactly the full suite minus the
-tests that (`classify_full_suite`) find failing with `AttributeError` on an
-internal name each is declared to read. A test added to the module is cited by
-default; a declared white-box test that passes, fails for another reason or
-vanishes from the suite, or any other test failing on the as-built netlist,
-stops the driver (`SuiteDrift`, exit 2, no record) rather than shrinking the
-cited suite silently.
+The port-level suite runs on RTL, the synthesized netlist and the as-built
+netlist. Its request sets `testbench.testcase` to `null`, so new tests in
+the module run automatically. CI also runs `test_usb_utmi_top_cdc_depth.py`
+on RTL to measure synchronizer depth and the TXValid skew guard by their
+internal register names.
 
 **Why the SDF is produced standalone rather than by `post_route_sdf` on the
 P&R request.** Setting `post_route_spef`/`post_route_sdf` in
@@ -1062,7 +1050,7 @@ the envelopes, the drop counts under
 `TIMINGCHECK`, so every block is dropped and setup/hold limits are never
 checked in simulation; the zero-delay `INTERCONNECT` entries Icarus cannot
 insert are dropped by class, none of which modelled a delay; the two
-white-box CDC-structure tests above; one corner only (`tt_025C_1v80`, the
+RTL-only CDC depth checks; one corner only (`tt_025C_1v80`, the
 only committed layout); and that the delays
 annotated on the two clock trees are that one corner's, with no skew or
 insertion limit checked in simulation. The crossing's *function* is
@@ -1085,13 +1073,11 @@ not because this stage gates on them — and `POSTLAYOUT_REQUIRED_FIELDS` in
 **What the lint holds a postlayout record to (`check_postlayout`).** Every
 verdict, count and hash must equal the committed envelope it cites — the
 extraction's status and RC counts, the STA session's clocks, slack numbers
-and SPEF/SDF hashes, both regressions' counts, failing tests and SDF
+and SPEF/SDF hashes, the regression's counts, failing tests and SDF
 annotation (`environment.sdf.annotated` must be `true`, and the record must
 quote it). Beyond that it refuses: a record that declines the design claim or
 names another top; a GDS, DEF or as-built netlist that is not what the named
-physical record wrote; a cited run whose tests are not exactly the full suite
-minus the excluded ones, or an excluded test that did not fail on the full
-run with `AttributeError` on an internal net it declares; a
+physical record wrote; a
 `clock_domain_coverage` block that differs from what `clock_domain_coverage`
 re-derives from the committed netlist and SDF (each flop's CLK net traces
 through the clock-tree buffers to its port, the SDF names every register on

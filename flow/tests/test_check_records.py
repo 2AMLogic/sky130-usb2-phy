@@ -5775,7 +5775,6 @@ def test_physical_antenna_verdicts_are_the_report_s_own_count(
     ("extract-parasitics-report.json", ("stages", "parasitics_extract", "status")),
     ("sta-sdf-report.json", ("stages", "sta_sdf", "status")),
     ("functional-verification-report.json", ("stages", "functional_verification", "status")),
-    ("functional-verification-full-suite-report.json", ("stages", "functional_verification_full_suite", "status")),
 ])
 def test_postlayout_envelope_is_read_once_for_provenance_and_verdict(
     monkeypatch: pytest.MonkeyPatch, report, dotted
@@ -5817,8 +5816,6 @@ def test_postlayout_envelope_is_read_once_for_provenance_and_verdict(
     ("sta-sdf-report.json", "sta-sdf-report.json is missing or unreadable"),
     ("functional-verification-report.json",
      "the stages.functional_verification envelope is missing or unreadable"),
-    ("functional-verification-full-suite-report.json",
-     "the stages.functional_verification_full_suite envelope is missing or unreadable"),
 ])
 def test_postlayout_unreadable_envelope_is_still_a_finding(
     monkeypatch: pytest.MonkeyPatch, report, unreadable
@@ -6810,7 +6807,6 @@ WRONG_JSON_TYPES = {
     "null": None,
     "string": "x",
 }
-TESTCASE_EXCLUDED = "stages.functional_verification.testcase_selection.excluded"
 SLACKS = "timing.worst_slack_ns and .total_negative_slack_ns must both be numbers"
 
 
@@ -6918,13 +6914,8 @@ SCALAR_SITES = [
     *leaf_site("analog_sandbox", newest_analog_record, "design.generator", "array object", "analog-layout", unhashed("design.generator")),
     *leaf_site("phys_sandbox", layout_of_record_physical_record, "timing.coverage.clocks_applied[0].port", "array object",
           "physical", must_be("timing.coverage.clocks_applied[0].port", "a string")),
-    *leaf_site("postlayout_sandbox", newest_postlayout_record, TESTCASE_EXCLUDED + "[0].name", "array object",
-          "postlayout", must_be(TESTCASE_EXCLUDED + "[0].name", "a string")),
     *leaf_site("sandbox", standing_record, "stages.drc.deck.known_coverage_gaps[0].id", "array object",
           "drc-deck", must_be("stages.drc.deck.known_coverage_gaps[0].id", "a string")),
-    # A sort: the name hashes, but does not order against the strings beside it.
-    *leaf_site("postlayout_sandbox", newest_postlayout_record, TESTCASE_EXCLUDED + "[0].name", "number boolean null",
-          "postlayout", must_be(TESTCASE_EXCLUDED + "[0].name", "a string")),
     # An attribute (`str.removeprefix`).
     *leaf_site("postlayout_sandbox", newest_postlayout_record, "design.netlist.sha256", "number boolean",
           "postlayout", must_be("design.netlist.sha256", "a string")),
@@ -6955,7 +6946,6 @@ CLI_SITES = [
         "sandbox-provenance.inputs[0].path=array",
         "phys_sandbox-timing.worst_slack_ns=string",
         "analog_sandbox-stages.lvs.power_connectivity.status=array",
-        f"postlayout_sandbox-{TESTCASE_EXCLUDED}[0].name=number",
         "postlayout_sandbox-design.netlist.sha256=boolean",
         "phys_sandbox-design.sources[0]=array",
     )
@@ -7518,11 +7508,6 @@ MEASURED_SITES = [
     site(POSTLAYOUT, f"{FV}.sdf", 1, "an object", "check_postlayout"),
     site(POSTLAYOUT, f"{FV}.sdf.file", True, "an object", "check_postlayout"),
     site(POSTLAYOUT, f"{FV}.design_under_test", "x", "an object", "check_postlayout"),
-    site(POSTLAYOUT, f"{FV}.testcase_selection", 1, "an object", "check_postlayout"),
-    site(POSTLAYOUT, f"{FV}.testcase_selection.excluded", 1, "an array", "check_postlayout"),
-    site(POSTLAYOUT, f"{FV}.testcase_selection.excluded[].reads", 1, "an array", "check_postlayout"),
-    site(POSTLAYOUT, f"{FV}_full_suite", 1, "an object", "check_postlayout"),
-    site(POSTLAYOUT, f"{FV}_full_suite.sdf.file", "x", "an object", "check_postlayout"),
     site(POSTLAYOUT, "claims", "x", "an object", "check_postlayout"),
     site(POSTLAYOUT, f"{FV}.clock_domain_coverage", "x", "an object", "check_postlayout"),
     site(POSTLAYOUT, f"{FV}.clock_domain_coverage.clock_domains", 1, "an object", "check_postlayout"),
@@ -7834,31 +7819,3 @@ def test_a_record_naming_a_def_its_envelope_did_not_hash_fails(phys_sandbox: Pat
                for m in messages), messages
     assert any("timing.timed_def must name layout/usb_utmi_top.def of the ss_n40C_1v60 build" in m
                for m in messages), messages
-
-
-def test_postlayout_cited_suite_comparison_findings(postlayout_sandbox: Path, monkeypatch: pytest.MonkeyPatch):
-    """An invalid exclusion, a failure left in the suite and a repeated cited test are each found."""
-    records = postlayout_sandbox / "utmi-top" / "records"
-    path = records / max(postlayout_citations(records))
-    meta = read_meta(path)
-    excluded = meta["stages"]["functional_verification"]["testcase_selection"]["excluded"]
-    invalid, dropped = excluded[0], excluded.pop(1)
-    invalid["reads"] = ["no_such_register_144"]
-    load_report = check_records.load_report
-
-    def with_a_repeated_cited_test(cited, name, reads):
-        envelope = load_report(cited, name, reads)
-        if name == check_records.POSTLAYOUT_REPORT_FILENAMES["functional_verification"]:
-            envelope = {**envelope, "tests": [*envelope["tests"], envelope["tests"][0]]}
-        return envelope
-
-    monkeypatch.setattr(check_records, "load_report", with_a_repeated_cited_test)
-    code, findings = edit_and_lint(postlayout_sandbox, path, meta)
-    assert code == 1
-    messages = "\n".join(findings_msg(findings, "postlayout"))
-    assert (
-        f"excluded test {invalid['name']} did not fail on the full-suite run with "
-        "AttributeError on one of ['no_such_register_144'] "
-    ) in messages
-    assert f"test(s) ['{dropped['name']}'] failed on the full-suite run but are not excluded" in messages
-    assert "the cited run's tests are not exactly the full suite minus the excluded tests" in messages

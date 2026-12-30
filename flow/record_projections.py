@@ -12,12 +12,6 @@ envelopes, and clock-domain coverage from the as-built netlist and SDF. `utmi_er
 `STA_SLACK_FIELDS` and `STA_TIMING_FIELDS` (#1277) name the STA envelope's
 timing results that the UTMI physical and post-layout records quote.
 
-The driver and lint also share the declared white-box tests excluded from the cited
-suite, and `is_whitebox_name_failure`, the measured failure that the driver, the
-lint and `signoff/check.py` require of each excluded test.
-`compare_cited_suite` is the comparison of the cited suite with the full suite minus
-those tests, shared by the lint and `signoff/check.py`.
-
 `POSTLAYOUT_REPORT_FILENAMES` and `POSTLAYOUT_REQUEST_FILENAMES` (#1499) name
 the UTMI post-layout reports and as-run requests by stage, shared by the
 post-layout driver, the flow lint and `signoff/check.py`.
@@ -42,7 +36,6 @@ import json
 import re
 from collections.abc import Iterable
 from pathlib import Path
-from typing import NamedTuple
 
 LAYOUT_OF_RECORD_CORNER = "ss_n40C_1v60"
 LAYOUT_OF_RECORD_DECISION = "spec/decision-records/0017-utmi-top-layout-of-record.md"
@@ -61,13 +54,11 @@ ANALOG_REPORT_FILENAMES = {
 POSTLAYOUT_REPORT_FILENAMES = {
     "parasitics_extract": "extract-parasitics-report.json",
     "sta_sdf": "sta-sdf-report.json",
-    "functional_verification_full_suite": "functional-verification-full-suite-report.json",
     "functional_verification": "functional-verification-report.json",
 }
 POSTLAYOUT_REQUEST_FILENAMES = {
     "parasitics_extract": "invocation-extract-parasitics.json",
     "sta_sdf": "request-sta-sdf.json",
-    "functional_verification_full_suite": "request-postlayout-fv-full-suite.json",
     "functional_verification": "request-postlayout-fv.json",
 }
 
@@ -234,72 +225,6 @@ def utmi_erc_fields(erc_report: dict, *, strict_ids: bool) -> dict:
     }
 
 
-WHITEBOX_TESTS: dict[str, dict] = {
-    "test_control_input_synchronizer_depth_is_two": {
-        "reads": ["term_select_144", "xcvr_select_144", "suspendm_144", "opmode_144"],
-        "assert": "each 30 -> 144 MHz control crossing is a 2-flop synchronizer",
-    },
-    "test_txvalid_lags_dataout_by_the_skew_guard_flop": {
-        "reads": ["txvalid_144", "dataout_144"],
-        "assert": "TxValid lags DataOut by the skew-guard flop (depth 3 against 2)",
-    },
-}
-
-
-def is_whitebox_name_failure(test: dict, reads: Iterable[str]) -> bool:
-    """Whether a test row is a measured white-box name failure.
-
-    True only for a non-passing row that failed with cocotb's AttributeError on
-    one of the internal nets in `reads`.
-    """
-    message = str(test.get("error_message") or "")
-    return (
-        test.get("status") != "passed"
-        and test.get("error_type") == "AttributeError"
-        and any(f"child object named {net}" in message for net in reads)
-    )
-
-
-class CitedSuiteComparison(NamedTuple):
-    """How a cited run's tests compare with the full suite minus the exclusions."""
-
-    invalid_exclusions: list[tuple[str, dict, dict]]
-    """`(name, exclusion entry, full-suite row)` of each exclusion that is not a
-    measured white-box name failure; the row is empty when the suite has none."""
-    unexpected_failures: list[str]
-    """Sorted names of the non-passing full-suite tests that are not excluded."""
-    names_match: bool
-    """Whether the cited names are the full suite minus the exclusions."""
-    cited_count: int
-
-
-def compare_cited_suite(
-    full_envelope: dict, cited_envelope: dict, excluded: dict[str, dict]
-) -> CitedSuiteComparison:
-    """Compare a cited run with the full-suite run it was selected from.
-
-    `excluded` maps each excluded test name to its record entry, whose `reads`
-    lists the internal nets the test names. A test row that is not an object is
-    ignored, the last full-suite row of a repeated name is the one judged, and
-    the cited names are compared with multiplicity.
-    """
-    full = {t.get("name"): t for t in (full_envelope.get("tests") or []) if isinstance(t, dict)}
-    cited = sorted(t.get("name") for t in (cited_envelope.get("tests") or []) if isinstance(t, dict))
-    invalid = []
-    for name, entry in excluded.items():
-        row = full.get(name) or {}
-        if not is_whitebox_name_failure(row, entry.get("reads") or []):
-            invalid.append((name, entry, row))
-    return CitedSuiteComparison(
-        invalid_exclusions=invalid,
-        unexpected_failures=sorted(
-            n for n, t in full.items() if n not in excluded and t.get("status") != "passed"
-        ),
-        names_match=cited == sorted(n for n in full if n not in excluded),
-        cited_count=len(cited),
-    )
-
-
 class ClockCoverageError(ValueError):
     """A register cannot be attributed to a clock domain in the as-built netlist."""
 
@@ -412,6 +337,17 @@ def fv_netlist_source(sources: Iterable[object] | None, netlist_path: str) -> di
         if isinstance(path, str) and Path(path).name == netlist_name:
             return row
     return None
+
+
+def fv_all_passed(report: dict) -> bool:
+    """Whether every test in a nonempty functional-verification run passed."""
+    return (
+        report.get("status") == "pass"
+        and report.get("failed_count") == 0
+        and report.get("skipped_count") == 0
+        and bool(report.get("passed_count"))
+        and report["passed_count"] == report.get("test_count")
+    )
 
 
 def fv_counts(report: dict, *, strict_tests: bool = False) -> dict:
