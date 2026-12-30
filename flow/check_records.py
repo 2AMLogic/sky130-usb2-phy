@@ -2033,40 +2033,21 @@ def check_netlist_delta_disclosure(
         # records do not carry is a misstatement, not a disclosure. A missing
         # or non-string provenance.klt_version is required-fields' finding,
         # not this rule's.
-        recorded_prior = prior.get("provenance")
-        recorded_new = meta.get("provenance")
-        prior_klt_recorded = (
-            recorded_prior.get("klt_version")
-            if isinstance(recorded_prior, dict)
-            else None
-        )
-        new_klt_recorded = (
-            recorded_new.get("klt_version") if isinstance(recorded_new, dict) else None
-        )
-        if (
-            prior_klt
-            and isinstance(prior_klt_recorded, str)
-            and prior_klt_recorded.strip()
-            and prior_klt != prior_klt_recorded.strip()
+        for field, disclosed, record, label in (
+            ("prior_klt_version", prior_klt, prior, "the superseded record's"),
+            ("new_klt_version", new_klt, meta, "this record's"),
         ):
-            findings.add(
-                "synthesis-only",
-                f"{name}: netlist_delta.prior_klt_version {prior_klt!r} disagrees with "
-                f"the superseded record's own provenance.klt_version "
-                f"{prior_klt_recorded.strip()!r} (rule 8f)",
+            provenance = record.get("provenance")
+            recorded = (
+                provenance.get("klt_version") if isinstance(provenance, dict) else None
             )
-        if (
-            new_klt
-            and isinstance(new_klt_recorded, str)
-            and new_klt_recorded.strip()
-            and new_klt != new_klt_recorded.strip()
-        ):
-            findings.add(
-                "synthesis-only",
-                f"{name}: netlist_delta.new_klt_version {new_klt!r} disagrees with this "
-                f"record's own provenance.klt_version {new_klt_recorded.strip()!r} "
-                "(rule 8f)",
-            )
+            recorded = recorded.strip() if isinstance(recorded, str) else ""
+            if disclosed and recorded and disclosed != recorded:
+                findings.add(
+                    "synthesis-only",
+                    f"{name}: netlist_delta.{field} {disclosed!r} disagrees with "
+                    f"{label} own provenance.klt_version {recorded!r} (rule 8f)",
+                )
 
 
 def find_chain_anomalies(
