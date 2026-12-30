@@ -36,6 +36,11 @@ from pathlib import Path
 from . import matrix as mx, results as rs
 from .integrity import finite as _finite
 
+if __package__ == "harness":  # sim/run_corners.py places sim/ on sys.path
+    import make_receiver_skew_tb as receiver_skew
+else:
+    from .. import make_receiver_skew_tb as receiver_skew
+
 #: The ratified analog row table (pins spec/usb2-phy.md section 6 by hash).
 ROWS_FILE = mx.REPO_ROOT / "signoff" / "spec" / "analog-rows.json"
 
@@ -197,10 +202,11 @@ del _bench
 #: `receiver-edge-skew`'s deck and in both transition directions, must lie within
 #: +/-20.833 ns. The bench's crossing times, its both-low / both-high intervals
 #: and its stimulus checks carry no row: the ruling gives no bound for them.
-SKEW_SETS = ("e4_c1p3", "e4_c1p65", "e4_c2p0", "e20_c1p3", "e20_c1p65", "e20_c2p0")
-SKEW_DIRECTIONS = ("jk", "kj")
-BENCH_ROWS["receiver-edge-skew"] = {
-    f"off_{o}_{s}_{d}_ns": ("6-17", "skew") for s in SKEW_SETS for d in SKEW_DIRECTIONS for o in ("dp", "dm")
+BENCH_ROWS[receiver_skew.EXP] = {
+    name: ("6-17", "skew")
+    for case, _, _ in receiver_skew.sets()
+    for direction in receiver_skew.WINDOWS
+    for _, name in receiver_skew.offsets(case, direction)
 }
 
 

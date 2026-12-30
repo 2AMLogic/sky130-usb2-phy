@@ -59,6 +59,12 @@ def sets():
             yield f"{e}_{c}", e, c
 
 
+def offsets(case, direction):
+    """Yield each single-ended output and its offset measurement name for this transition."""
+    for output in ("rxdp", "rxdm"):
+        yield output, f"off_{output[-2:]}_{case}_{direction}_ns"
+
+
 def skew_expr(e, c):
     """The D- ramp displacement as a ngspice expression: T x (1 - 2 Vx / VDD), in seconds."""
     return f"{ramp_ns(e):g}n*(1-2*v(vx_{e}_{c})/v(vdd))"
@@ -142,10 +148,9 @@ def tb_spec():
                 add(f"t_{o}_last_{tag}_ns", f".meas tran t_{o}_last_{tag}_ns WHEN v({o}_{s})=v(half) CROSS=LAST {w}", 1e9)
                 for k in ("first", "last"):
                     checks[f"t_{o}_{k}_{tag}_ns"] = {"same_as": {"measure": f"t_{o}_{tag}_ns", "tol": SAME_TOL_NS}}
-            for o in ("rxdp", "rxdm"):
-                add(f"off_{o[-2:]}_{tag}_ns",
-                    f".meas tran off_{o[-2:]}_{tag}_ns PARAM='t_{o}_{tag}_ns - t_rxd_{tag}_ns'", 1e9)
-                checks[f"off_{o[-2:]}_{tag}_ns"] = {"min": -SKEW_WINDOW_NS, "max": SKEW_WINDOW_NS}
+            for output, name in offsets(s, d):
+                add(name, f".meas tran {name} PARAM='t_{output}_{tag}_ns - t_rxd_{tag}_ns'", 1e9)
+                checks[name] = {"min": -SKEW_WINDOW_NS, "max": SKEW_WINDOW_NS}
             rise, fall = ("rxdp", "rxdm") if DIRECTION[d]["rxdp"] == "RISE" else ("rxdm", "rxdp")
             add(f"both_low_{tag}_ns",
                 f".meas tran both_low_{tag}_ns PARAM='max(0, t_{rise}_{tag}_ns - t_{fall}_{tag}_ns)'", 1e9)
