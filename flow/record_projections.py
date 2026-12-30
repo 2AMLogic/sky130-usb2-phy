@@ -7,14 +7,17 @@ For analog layout records, `supply_net_correspondence` (#748) selects a curated
 LVS report's supply rows. `analog_erc_fields` (#1053) derives the eleven
 `stages.erc` fields from the ERC envelope. UTMI post-layout records project
 test results and SDF dropped-class counts from functional-verification
-envelopes, and clock-domain coverage from the as-built netlist and SDF. The driver and lint also share the declared
-white-box tests excluded from the cited suite.
+envelopes, and clock-domain coverage from the as-built netlist and SDF. `utmi_erc_fields`
+(#1236) derives the seven `stages.erc` supply-read fields of a UTMI physical record.
+The driver and lint also share the declared white-box tests excluded from the cited
+suite.
 
 This module uses only the standard library. Callers supply all input data.
 """
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Iterable
 
@@ -98,6 +101,33 @@ def analog_erc_fields(erc_report: dict) -> dict:
         "supply_short_inapplicable": rows_of_rule(cov.get("inapplicable"), SUPPLY_SHORT_RULE),
         "checked_by_assertion": cov.get("checked_by_assertion") or [],
         "substrate_bodies": prov.get("substrate_bodies") or [],
+    }
+
+
+def utmi_erc_fields(erc_report: dict, *, strict_ids: bool) -> dict:
+    """The seven `stages.erc` supply-read fields a UTMI physical record takes from an ERC envelope.
+
+    Keyed in record order. Unlike `analog_erc_fields`, a `skipped` row counts
+    toward `ties_skipped` when "missing_tie" appears anywhere in its serialized
+    form, and `connectivity_inapplicable` keeps every `inapplicable` row.
+
+    With `strict_ids` (the writer) a `checked` id that is not a string raises,
+    so none is minted into a record; without it (the lint) the id is read as
+    text, so a frozen report yields fields to compare rather than an exception.
+    """
+    cov = erc_report.get("erc_coverage") or {}
+    checked = cov.get("checked") or []
+    as_id = (lambda x: x) if strict_ids else str
+    return {
+        "erc_status": erc_report.get("erc_status"),
+        "erc_finding_count": erc_report.get("erc_finding_count"),
+        "supply_islands": {
+            n.get("name"): n.get("matched_islands") for n in (erc_report.get("nets") or [])
+        },
+        "ties_checked": [x for x in checked if as_id(x).startswith(TIE_RULE)],
+        "ties_skipped": [x for x in (cov.get("skipped") or []) if "missing_tie" in json.dumps(x)],
+        "supply_short_checked": [x for x in checked if as_id(x).startswith(SUPPLY_SHORT_RULE)],
+        "connectivity_inapplicable": cov.get("inapplicable") or [],
     }
 
 
