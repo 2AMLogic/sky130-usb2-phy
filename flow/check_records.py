@@ -2586,6 +2586,31 @@ def physical_eligibility_problem(
     return None
 
 
+def check_real_top_identity(
+    name: str, tag: str, design: dict, evidence: str, reads: FileReads, findings: Findings
+) -> None:
+    """A record of the real top names it, claims it, and lists all its RTL.
+
+    `evidence` names the kind of evidence ("physical", "post-layout") in the
+    message; `tag` is the check the findings are filed under.
+    """
+    if design.get("hdl_toplevel") != PHYSICAL_TOP:
+        findings.add(tag, f"{name}: design.hdl_toplevel is {design.get('hdl_toplevel')!r}, not {PHYSICAL_TOP!r}")
+    if design.get("anchors_design_claim") is not True:
+        findings.add(
+            tag,
+            f"{name}: design.anchors_design_claim must be true -- this is the real top's "
+            f"{evidence} evidence, and declining the claim hides it",
+        )
+    on_disk = reads.rtl_sources()
+    if design.get("sources") != on_disk:
+        findings.add(
+            tag,
+            f"{name}: design.sources does not name exactly the rtl/usb_*.v in the tree "
+            f"(record: {design.get('sources')}, tree: {on_disk}) -- a mismatched design identity",
+        )
+
+
 def check_physical(
     meta: dict,
     path: Path,
@@ -2621,25 +2646,10 @@ def check_physical(
 
     # 10a. identity: the real top, its RTL, its committed netlist, a design claim.
     design = meta.get("design") or {}
-    if design.get("hdl_toplevel") != PHYSICAL_TOP:
-        findings.add(tag, f"{name}: design.hdl_toplevel is {design.get('hdl_toplevel')!r}, not {PHYSICAL_TOP!r}")
-    if design.get("anchors_design_claim") is not True:
-        findings.add(
-            tag,
-            f"{name}: design.anchors_design_claim must be true -- this is the real top's "
-            "physical evidence, and declining the claim hides it",
-        )
+    check_real_top_identity(name, tag, design, "physical", reads, findings)
     inputs = meta.get("provenance", {}).get("inputs")
     hashed = hashes_by_path(inputs)
-    on_disk = reads.rtl_sources()
-    sources = design.get("sources")
-    if sources != on_disk:
-        findings.add(
-            tag,
-            f"{name}: design.sources does not name exactly the rtl/usb_*.v in the tree "
-            f"(record: {sources}, tree: {on_disk}) -- a mismatched design identity",
-        )
-    for src in sources or []:
+    for src in design.get("sources") or []:
         if src not in hashed:
             findings.add(tag, f"{name}: source {src} is not in provenance.inputs (unhashed source)")
     netlist = design.get("netlist") if isinstance(design.get("netlist"), dict) else {}
@@ -3019,23 +3029,9 @@ def check_postlayout(
         )
 
     design = meta.get("design") or {}
-    if design.get("hdl_toplevel") != PHYSICAL_TOP:
-        findings.add(tag, f"{name}: design.hdl_toplevel is {design.get('hdl_toplevel')!r}, not {PHYSICAL_TOP!r}")
-    if design.get("anchors_design_claim") is not True:
-        findings.add(
-            tag,
-            f"{name}: design.anchors_design_claim must be true -- this is the real top's "
-            "post-layout evidence, and declining the claim hides it",
-        )
+    check_real_top_identity(name, tag, design, "post-layout", reads, findings)
     inputs = meta.get("provenance", {}).get("inputs")
     hashed = hashes_by_path(inputs)
-    on_disk = reads.rtl_sources()
-    if design.get("sources") != on_disk:
-        findings.add(
-            tag,
-            f"{name}: design.sources does not name exactly the rtl/usb_*.v in the tree "
-            f"(record: {design.get('sources')}, tree: {on_disk})",
-        )
     layout = design.get("layout") if isinstance(design.get("layout"), dict) else {}
     netlist = design.get("netlist") if isinstance(design.get("netlist"), dict) else {}
     committed_inputs = {
