@@ -309,9 +309,35 @@ def test_dry_run_plans_from_the_requests_it_checked(monkeypatch, capsys):
     assert reads() == [len(CORNERS)] * len(CHECKED_STAGES)
 
 
-def test_dry_run_all_corners(capsys):
+def timed_def_lines(out: str) -> dict[str, str]:
+    """Each previewed corner's `timed def:` line."""
+    lines = {}
+    for block in out.split("== corner ")[1:]:
+        (line,) = [ln for ln in block.splitlines() if ln.startswith("    timed def: ")]
+        lines[block.split()[0]] = line
+    return lines
+
+
+def reject_summary_reads(monkeypatch) -> None:
+    load_json = run_flow.load_json
+
+    def load(path):
+        assert Path(path).name != "summary.json", f"the dry run read {path}"
+        return load_json(path)
+
+    monkeypatch.setattr(run_flow, "load_json", load)
+
+
+def test_dry_run_all_corners(monkeypatch, capsys):
+    reject_summary_reads(monkeypatch)
     assert rp.main(["--dry-run"]) == 0
     out = capsys.readouterr().out
+    lines = timed_def_lines(out)
+    assert list(lines) == rp.run_order(CORNERS)
+    assert "this corner's own build" in lines.pop(rp.LAYOUT_OF_RECORD_CORNER)
+    for line in lines.values():
+        assert f"the DEF the {rp.LAYOUT_OF_RECORD_CORNER} corner produces in this run" in line
+        assert "staged into this corner's work dir" in line
     for c in CORNERS:
         assert f"== corner {c} ==" in out
     assert "design/netlist/usb_utmi_top.v" in out
@@ -321,6 +347,14 @@ def test_dry_run_all_corners(capsys):
     for c in CORNERS:
         assert f"par.pdk.corner={c}  sta.pdk.corner={c}" in out
     assert out.count("identical to utmi_stub") == len(CORNERS)
+
+
+def test_dry_run_single_corner_names_the_committed_def(monkeypatch, capsys):
+    reject_summary_reads(monkeypatch)
+    assert rp.main(["--dry-run", "--corners", "tt_025C_1v80"]) == 0
+    line = timed_def_lines(capsys.readouterr().out)["tt_025C_1v80"]
+    assert f"the committed {run_flow.rel_to_repo(rp.COMMITTED_DEF)}" in line
+    assert "staged into this corner's work dir" in line
 
 
 def test_unknown_corner_rejected():
