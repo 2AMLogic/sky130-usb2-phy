@@ -75,7 +75,6 @@ Pure stdlib; no PDK, no simulator, no Icarus. Only `klt` on PATH -- and
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import re
 import shutil
@@ -101,6 +100,9 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     is_pinned_erc_deck,
     parse_record_meta,
 )
+
+sys.path.append(str(REPO_ROOT / "sim"))
+from harness import integrity  # noqa: E402
 
 # The single artifact the item-8 generic envelope wraps today. Keep in one
 # place: --regen re-derives both pins (the envelope's and the manifest's)
@@ -222,15 +224,11 @@ def fail(msg: str) -> None:
 
 
 def sha256_bytes(data: bytes) -> str:
-    return "sha256:" + hashlib.sha256(data).hexdigest()
+    return "sha256:" + integrity.sha256_bytes(data)
 
 
 def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(chunk)
-    return "sha256:" + digest.hexdigest()
+    return "sha256:" + integrity.sha256_file(path)
 
 
 def pinned_grader() -> tuple[str, str]:
