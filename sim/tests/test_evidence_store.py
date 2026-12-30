@@ -357,7 +357,7 @@ def test_an_unreadable_scratch_manifest_keeps_the_path_loaders_diagnostic(sandbo
     monkeypatch.setattr(es, "put_file", put)
     with pytest.raises(es.StoreUnavailable, match="klt wrote an unusable manifest") as ei:
         es.store_files("smoke-inverter", RID, {"b/r/a.txt": tmp_path / "a.txt"}, scratch)
-    assert str(ei.value) == "klt wrote an unusable manifest: " + "; ".join(am.load_manifest(scratch)[1])
+    assert str(ei.value) == "klt wrote an unusable manifest: " + "; ".join(am.read_manifest(scratch)[2])
     assert not es.manifest_path("smoke-inverter", RID).exists()
 
 
@@ -692,19 +692,21 @@ def test_a_missing_cited_manifest_is_reported_without_a_read(tmp_path, monkeypat
 def test_an_unusable_cited_manifest_keeps_the_path_loaders_diagnostic(tmp_path, monkeypatch, raw):
     """Unusable bytes are reported exactly as the path-based loader reports them, from the one read."""
     repo, cite, path, _ = cited_manifest(tmp_path, raw=raw)
-    expected = am.load_manifest(path)
+    captured, _, expected = am.read_manifest(path)
+    assert captured == raw
     opened = track_opens(monkeypatch, {path})
     data, problems = lint.load_cited_manifest(cite, "x", repo)
-    assert data is None and problems == [f"x: {p}" for p in expected[1]]
+    assert data is None and problems == [f"x: {p}" for p in expected]
     assert opened == [path]
 
 
 def test_invalid_entries_are_reported_and_the_manifest_is_still_usable(tmp_path, monkeypatch):
-    repo, cite, path, _ = cited_manifest(tmp_path, entries=[{"sha256": "x"}])
-    expected = am.load_manifest(path)
+    repo, cite, path, raw = cited_manifest(tmp_path, entries=[{"sha256": "x"}])
+    captured, _, expected = am.read_manifest(path)
+    assert captured == raw
     opened = track_opens(monkeypatch, {path})
     data, problems = lint.load_cited_manifest(cite, "x", repo)
-    assert data["entries"] == [{"sha256": "x"}] and problems == [f"x: {p}" for p in expected[1]]
+    assert data["entries"] == [{"sha256": "x"}] and problems == [f"x: {p}" for p in expected]
     assert any("entry 0" in p for p in problems)
     assert opened == [path]
 
@@ -727,20 +729,26 @@ def test_the_cited_digest_is_over_the_bytes_on_disk_not_the_decoded_text(tmp_pat
 
 
 @pytest.mark.parametrize("raw", [
-    b'{"schema_version": 1, "entries": []}\r\n\r\n',
-    '{"schema_version": 1, "entries": [{"name": "b/run/café.log"}]}\n'.encode(),
+    b'{\r\n"schema_version": 1,\r\n"entries": [\r\n',
+    json.dumps({"schema_version": 1, "entries": [entry("b/run/café.log", b"x")]}, ensure_ascii=False).encode(),
     b'{"schema_version": 1, "entries": []}\xff',
 ], ids=["crlf", "non-ascii", "not-text"])
-def test_the_bytes_validator_decodes_as_read_text_does(tmp_path, raw):
-    """`load_manifest_bytes` is `load_manifest` without the file read: the same text decoding
-    (locale encoding, universal newlines) and the same diagnostics for the same bytes."""
+def test_the_manifest_reader_decodes_as_read_text_does(tmp_path, raw):
+    """`read_manifest` returns the file's bytes as they are on disk and parses the text
+    `Path.read_text()` gives for them (locale encoding, universal newlines). The reference is
+    `read_text()` itself; the CRLF case is truncated so that its diagnostic's character offset
+    depends on the newline translation."""
     _, _, path, _ = cited_manifest(tmp_path, raw=raw)
-    assert am.load_manifest_bytes(raw, path.name) == am.load_manifest(path)
+    try:
+        expected = json.loads(path.read_text()), []
+    except ValueError as exc:
+        expected = None, [f"{path.name}: unreadable manifest JSON ({exc})"]
+    assert am.read_manifest(path) == (raw, *expected)
 
 
-def test_load_manifest_keeps_its_diagnostic_for_an_unreadable_file(tmp_path):
-    data, problems = am.load_manifest(tmp_path / "b-run.manifest.json")
-    assert data is None and len(problems) == 1
+def test_read_manifest_keeps_its_diagnostic_for_a_missing_file(tmp_path):
+    raw, data, problems = am.read_manifest(tmp_path / "b-run.manifest.json")
+    assert raw is None and data is None and len(problems) == 1
     assert problems[0].startswith("b-run.manifest.json: unreadable manifest JSON (")
 
 
