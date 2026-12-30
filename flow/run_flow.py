@@ -48,6 +48,7 @@ from check_records import (  # noqa: E402  (path set above on purpose)
     pass_problem,
     sha256_file,
 )
+from record_projections import parse_record_meta  # noqa: E402
 
 sys.path.insert(0, str(REPO_ROOT / "sim" / "harness"))
 import pdk_pin  # noqa: E402  (path set above on purpose; the shared pinned-PDK search, #304)
@@ -428,9 +429,7 @@ def warnings_only_mismatches(lvs: dict) -> list[dict]:
 
 
 def read_record_meta(path: Path) -> dict:
-    text = path.read_text(encoding="utf-8")
-    start = text.index("<!-- record-meta") + len("<!-- record-meta")
-    return json.loads(text[start : text.index("-->", start)])
+    return parse_record_meta(path.read_text(encoding="utf-8"))
 
 
 def latest_record_with_meta(records_dir: Path, corner: str, kind: str) -> tuple[str, dict] | None:

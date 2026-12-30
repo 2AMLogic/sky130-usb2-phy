@@ -96,6 +96,7 @@ sys.path.insert(0, str(REPO_ROOT / "flow"))
 from record_projections import (  # noqa: E402  (path set above on purpose)
     SKY130_ERC_DECK,
     is_pinned_erc_deck,
+    parse_record_meta,
 )
 
 # The single artifact the item-8 generic envelope wraps today. Keep in one
@@ -1027,9 +1028,7 @@ def check_item9_complete(members: list[dict], root: Path | None = None) -> bool:
 
 def _record_meta(path: Path) -> dict:
     """The JSON block of a flow record's `<!-- record-meta ... -->` header."""
-    text = path.read_text(encoding="utf-8")
-    start = text.index("<!-- record-meta") + len("<!-- record-meta")
-    return json.loads(text[start : text.index("-->", start)])
+    return parse_record_meta(path.read_text(encoding="utf-8"))
 
 
 def _set_digest(members: dict[str, str]) -> str:

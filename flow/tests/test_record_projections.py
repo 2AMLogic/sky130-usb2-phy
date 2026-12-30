@@ -295,6 +295,22 @@ def test_sdf_dropped_counts_refuses_a_count_that_is_not_a_number():
         record_projections.sdf_dropped_counts(_dropped_envelope({"timingcheck": {"count": "many"}}))
 
 
+def test_parse_record_meta_reads_the_first_block():
+    text = '# title\n<!-- record-meta\n{"a": 1}\n-->\nbody -->\n<!-- record-meta\n{"a": 2}\n-->\n'
+    assert record_projections.parse_record_meta(text) == {"a": 1}
+
+
+def test_parse_record_meta_ignores_a_closing_marker_before_the_block():
+    text = "a --> b\n<!-- record-meta\n[1]\n-->\n"
+    assert record_projections.parse_record_meta(text) == [1]
+
+
+@pytest.mark.parametrize("text", ["no header\n", "<!-- record-meta\n{}\n", "<!-- record-meta\n{\n-->\n"])
+def test_parse_record_meta_raises_value_error(text):
+    with pytest.raises(ValueError):
+        record_projections.parse_record_meta(text)
+
+
 def test_utmi_erc_fields_keeps_record_order_and_the_serialized_tie_search():
     """#1236: `ties_skipped` searches the whole row, not the rule id."""
     by_reason = {"id": "erc.other", "reason": "needs missing_tie inputs"}
