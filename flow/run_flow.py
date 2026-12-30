@@ -275,22 +275,18 @@ def drc_argv(doc: dict, gds_path: str) -> list[str]:
 # --------------------------------------------------------------------------
 # Request resolvers for the request-document stages (issues #553, #558, #929)
 # --------------------------------------------------------------------------
-def resolve_synth(template_text: str, corner: str | None = None) -> dict:
+def resolve_synth(template_text: str) -> dict:
     """Resolve a `klt.synthesize.request/1` template into a runnable request.
 
     Pure: parses `template_text`, the committed template's UTF-8 text as its
-    driver read it from disk once (issue #1049), and changes exactly two
-    things -- `pdk.corner`, only when `corner` is given
-    (`run_synth_utmi_top.py` passes none and keeps the committed nominal
-    corner; the stub driver's per-corner sweep used to override it), and
-    `sources`, each rewritten from its committed `flow/`-relative path into
-    an absolute one so a per-corner build directory cannot change which RTL a
-    request means. Every other field passes through exactly as committed, in
-    the committed key order. Every call returns a fresh document.
+    driver read it from disk once (issue #1049), and changes exactly one
+    thing -- `sources`, each rewritten from its committed `flow/`-relative
+    path into an absolute one so the build directory cannot change which RTL a
+    request means. Every other field, `pdk.corner` included, passes through
+    exactly as committed, in the committed key order. Every call returns a
+    fresh document.
     """
     request = json.loads(template_text)
-    if corner is not None:
-        request["pdk"]["corner"] = corner
     request["sources"] = [str((FLOW_DIR / src).resolve()) for src in request["sources"]]
     return request
 

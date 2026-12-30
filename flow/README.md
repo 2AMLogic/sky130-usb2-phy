@@ -667,22 +667,25 @@ cocotb, which the shared worker's `klt` does not have, so the default is a
 throwaway `uvx --from klayout-tools==0.8.0 --with cocotb==2.0.1 klt`
 (`--fv-klt` overrides).
 
+Run one synthesis at a time per checkout. The driver holds
+`flow/build/utmi-top/writer.lock` from before it picks a record ID until the
+record and manifest are written, and a second run is refused (exit 2). This
+keeps publication in ID order, so the `supersedes` chain does not fork.
+
 The synthesis request is resolved by the shared resolver (issue #558):
-`run_flow.resolve_synth(template_text, corner=None)` parses the template as
-its driver read it from disk and rewrites each committed `flow/`-relative
-source to an absolute path, so a per-corner build directory cannot change
-which RTL a request means. `main` reads `request-synth-usb_utmi_top.json`
-once, resolves it with no corner (the committed nominal corner is kept) and
-serializes it once (issue #1049): the same request bytes go to both synthesis
+`run_flow.resolve_synth(template_text)` parses the template as its driver read
+it from disk and rewrites each committed `flow/`-relative source to an
+absolute path, so the build directory cannot change which RTL a request means.
+The committed nominal corner is kept. The driver reads
+`request-synth-usb_utmi_top.json` once, resolves it and serializes it once (issue #1049): the same request bytes go to both synthesis
 runs and into the record's `request-synth.json` artifact, and the record's
 source list and template digest are derived from those bytes. A template
 edited mid-run therefore reaches neither run B nor the record; the
 standing-record freshness rule reports the changed file against that digest.
 The corner matrix and the two functional-verification request templates (RTL
-and gate level) are likewise read once each, when `main` first uses them, and
+and gate level) are likewise read once each, when the driver first uses them, and
 their record digests are of those bytes (issue #1161).
-(The stub driver, before it was retired, passed its own template with the
-sweep corner as an explicit override.) The request filename
+The request filename
 (`request-synth.json`), the `klt synthesize` invocation, the scratch
 directories, the returned netlist path and the artifact names are unchanged.
 
@@ -827,12 +830,17 @@ and the two LVS netlists as they appear (`run_flow.chain_par` / `chain_sta` /
 `chain_extract` / `chain_lvs`, the chained-path half of the resolvers above).
 So the clocks `klt sta` is handed are the ones the gate accepted, even if a
 template is edited while place-and-route runs; and a template the gate
-refuses stops the corner before any stage, with no request written. Before staging
-the layout of record, the publisher reads each selected corner's saved
-`request-sta.json`. A malformed file or a JSON value other than an object
-stops publication with exit code 2. The publisher archives the checked bytes
-and quotes their `constraints` in `stages.sta.constraints` (issue #932).
-A missing request leaves that field `null`.
+refuses stops the corner before any stage, with no request written.
+
+A record-producing run retains the gating STA request (`request-sta.json`)
+and the effective DRC invocation (`invocation-drc.json`) when it launches
+each stage. It archives the exact bytes written at launch and uses the same
+inputs for `stages.sta.constraints` and `stages.drc.deck.runner`. Editing or
+deleting either scratch file after the stage runs has no effect on the record.
+If any completed corner lacks either retained input, the driver exits 2
+before staging the layout of record, running ERC or publishing any corner.
+Inspection runs (`--no-record`) write the usual scratch files and retain no
+inputs for publication.
 
 **The record is built from the envelopes the gates read, not from the scratch
 files (issue #1045).** Each stage's envelope is serialized once, when the

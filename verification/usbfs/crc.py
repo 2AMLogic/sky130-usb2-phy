@@ -28,6 +28,8 @@ polynomial USB16 uses (with different init/xorout) -- an independent
 cross-check that this constant is right, not just self-consistent.
 """
 
+from .bits import bits_of_int
+
 CRC5_WIDTH = 5
 CRC5_POLY_REFLECTED = 0x14
 CRC5_INIT = 0x1F
@@ -66,13 +68,11 @@ def crc16(bits):
 
 
 def crc5_bits(bits):
-    value = crc5(bits)
-    return [(value >> i) & 1 for i in range(CRC5_WIDTH)]
+    return bits_of_int(crc5(bits), CRC5_WIDTH)
 
 
 def crc16_bits(bits):
-    value = crc16(bits)
-    return [(value >> i) & 1 for i in range(CRC16_WIDTH)]
+    return bits_of_int(crc16(bits), CRC16_WIDTH)
 
 
 def crc5_residue(bits_with_crc_appended):

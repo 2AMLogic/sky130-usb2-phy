@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from conftest import meas, render, render_manifest, synthetic_report
-from harness import matrix as mx, results as rs, runner
+from harness import evidence_store as es, matrix as mx, results as rs, runner
 
 SIM = Path(__file__).resolve().parents[1]
 REPO = SIM.parent
@@ -135,7 +135,7 @@ def test_receiver_record_lists_every_failure_not_just_five():
 
 
 def test_smoke_record_prose_is_unchanged_by_default():
-    rec = runner.render_record("20260101-000000-abcdef0", manifest(status="PASS"), "0" * 64,
+    rec = runner.render_record("20260101-000000-abcdef0", manifest(status="PASS"), ("0" * 64, []),
                                {"claim": SMOKE_TB["claim"], "supersedes": ""})
     assert "schematic-level hand netlist (harness smoke deck); no layout, no PHY block" in rec
     assert "not applicable (deterministic operating-point corners, no Monte Carlo)" in rec
@@ -158,15 +158,28 @@ def test_both_smoke_outcomes_are_committed():
 
 
 @pytest.mark.parametrize("rid", SMOKE_RECORDS)
-def test_committed_smoke_record_rerenders_byte_identical(rid):
-    """Re-render each committed smoke record from its own evidence; the default prose must not drift."""
+def test_committed_smoke_record_prose_rerenders_identical(rid):
+    """Re-render each committed smoke record from its own evidence; the default prose must not drift.
+
+    The committed records cite a committed evidence directory; the writer cites the artifact store.
+    Only that difference (the Links line and the Stored evidence section) is normalized."""
     cdir = SIM / "smoke-inverter/corners" / rid
     mbytes = (cdir / "evidence.json").read_bytes()
     tb = json.loads((cdir / "tb.json").read_text())
     assert "record" not in tb
     parts = {"claim": tb["claim"], "supersedes": "", "record_meta": tb.get("record") or {}}
-    rec = runner.render_record(rid, json.loads(mbytes), runner.sha256_bytes(mbytes), parts)
-    assert rec.encode() == (SIM / "smoke-inverter/records" / f"{rid}.md").read_bytes()
+    stored = ("0" * 64, [{"name": "evidence.json", "size": len(mbytes), "sha256": runner.sha256_bytes(mbytes)}])
+    rec = runner.render_record(rid, json.loads(mbytes), stored, parts)
+    old = (SIM / "smoke-inverter/records" / f"{rid}.md").read_bytes().decode()
+
+    links = (f"sim/smoke-inverter/corners/{rid}/ (evidence.json sha256 `{runner.sha256_bytes(mbytes)}`)")
+    assert old.count(links) == 1
+    expected = old.replace(links, es.manifest_citation("smoke-inverter", rid, stored[0]))
+    table = "\n".join(es.stored_table(stored[1]) + [
+        "", f"Fetch with `klt artifact get`; check with `klt artifact verify {es.manifest_rel('smoke-inverter', rid)}`."])
+    footer = runner.SMOKE_RECORD_DEFAULTS["footer"]
+    assert expected.count(footer) == 1
+    assert rec == expected.replace(footer, f"{table}\n\n{footer}")
 
 
 def test_smoke_testbench_declares_no_record_overrides():

@@ -37,14 +37,20 @@ shared worker's `klt` does not have and this repo does not install into host
 tools. The default `--fv-klt` is therefore a throwaway uvx environment:
 `uvx --from klayout-tools==0.8.0 --with cocotb==2.0.1 klt`.
 
-Exit codes: 0 recorded, 2 a stage or the environment failed outright, 1 the
-two synthesis runs disagreed.
+One run at a time per checkout: a run holds a lock under flow/build/utmi-top/
+from before it picks its record ID until the record and manifest are written,
+so records are published in ID order and the `supersedes` chain cannot fork. A
+run started while another holds the lock is refused.
+
+Exit codes: 0 recorded, 2 a stage or the environment failed outright (or another
+run holds the lock), 1 the two synthesis runs disagreed.
 """
 
 from __future__ import annotations
 
 import argparse
 import datetime as dt
+import fcntl
 import json
 import os
 import re
@@ -289,7 +295,21 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--fv-klt", default=DEFAULT_FV_KLT, help="command prefix for klt functional-verification")
     args = ap.parse_args(argv)
+    if args.dry_run:
+        return run(args)
 
+    SCRATCH.mkdir(parents=True, exist_ok=True)
+    with (SCRATCH / "writer.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("run_synth_utmi_top: another run holds the writer lock; retry when it has finished", file=sys.stderr)
+            return 2
+        return run(args)
+
+
+def run(args: argparse.Namespace) -> int:
+    """Synthesize, verify and publish one record; `main` holds the writer lock."""
     template = SYNTH_REQUEST.read_bytes()
     request = run_flow.resolve_synth(template.decode("utf-8"))
     request_bytes = run_flow.json_bytes(request)
@@ -319,6 +339,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     variant = env["PDK"]
 
+    artifacts_dir = None
     try:
         say("  [1/3] klt synthesize (run A)")
         env_a, net_a = synth_once("run-a", request_bytes, env)
@@ -338,6 +359,16 @@ def main(argv: list[str] | None = None) -> int:
         sha = netlist_digest.removeprefix("sha256:")
         if sha != env_a["netlist_sha256"]:
             raise run_flow.StageError("captured netlist hash != envelope netlist_sha256")
+        # Reserve the record ID before replacing the shared netlist: a colliding
+        # run must not change the bytes a standing record cites.
+        stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S")
+        revision = run_flow.git_revision()
+        record_id = f"{stamp}-{revision[:7]}-{corner}"
+        experiment_dir = FLOW_DIR / EXPERIMENT
+        records_dir = experiment_dir / "records"
+        artifacts_dir = experiment_dir / "artifacts" / record_id
+        records_dir.mkdir(parents=True, exist_ok=True)
+        artifacts_dir.mkdir(parents=True, exist_ok=False)
         netlist_dest = REPO_ROOT / NETLIST_REL
         netlist_dest.parent.mkdir(parents=True, exist_ok=True)
         netlist_dest.write_bytes(bytes_a)
@@ -372,23 +403,24 @@ def main(argv: list[str] | None = None) -> int:
         if sha256_file(netlist_dest) != netlist_digest:
             raise run_flow.StageError(f"{NETLIST_REL} no longer matches the compared netlist")
     except run_flow.StageError as exc:
+        if artifacts_dir is not None:
+            artifacts_dir.rmdir()  # release the still-empty reservation
         print(f"\nrun_synth_utmi_top: stage failed:\n  {exc}", file=sys.stderr)
         return 2
 
-    stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S")
-    revision = run_flow.git_revision()
-    record_id = f"{stamp}-{revision[:7]}-{corner}"
-    experiment_dir = FLOW_DIR / EXPERIMENT
-    records_dir = experiment_dir / "records"
-    artifacts_dir = experiment_dir / "artifacts" / record_id
-    records_dir.mkdir(parents=True, exist_ok=True)
-    artifacts_dir.mkdir(parents=True, exist_ok=True)
-
-    run_flow.write_json(artifacts_dir / "synthesize-report.json", env_a)
-    (artifacts_dir / "request-synth.json").write_bytes(request_bytes)
-    run_flow.write_json(artifacts_dir / "functional-verification-rtl-report.json", rtl_rep)
-    run_flow.write_json(artifacts_dir / "functional-verification-gatelevel-report.json", gl_rep)
-    run_flow.write_json(artifacts_dir / "request-gatelevel-fv.json", gl_req)
+    payloads = {
+        "request-synth.json": request_bytes,
+        "synthesize-report.json": run_flow.json_bytes(env_a),
+        "functional-verification-rtl-report.json": run_flow.json_bytes(rtl_rep),
+        "request-gatelevel-fv.json": run_flow.json_bytes(gl_req),
+        "functional-verification-gatelevel-report.json": run_flow.json_bytes(gl_rep),
+    }
+    artifacts = []
+    for name, payload in sorted(payloads.items()):
+        path = artifacts_dir / name
+        path.write_bytes(payload)
+        artifacts.append({"path": path.relative_to(REPO_ROOT).as_posix(), "content_hash": sha256_bytes(payload)})
+    artifacts.append({"path": NETLIST_REL, "content_hash": netlist_digest})
 
     structural = env_a.get("structural") or {}
     if not structural:
@@ -419,14 +451,6 @@ def main(argv: list[str] | None = None) -> int:
             (corners_path, sha256_bytes(corners_bytes)),
         )
     ]
-    artifacts = [
-        {
-            "path": f"flow/{EXPERIMENT}/artifacts/{record_id}/{p.name}",
-            "content_hash": sha256_file(p),
-        }
-        for p in sorted(artifacts_dir.iterdir())
-        if p.is_file()
-    ] + [{"path": NETLIST_REL, "content_hash": netlist_digest}]
 
     not_run = {"status": "not_run", "reason": STAGES_NOT_RUN_REASON}
     meta = {
