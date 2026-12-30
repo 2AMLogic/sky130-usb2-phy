@@ -69,7 +69,7 @@ from check_records import (  # noqa: E402
     sha256_bytes,
     sha256_file,
 )
-from record_projections import SYNTH_REPORT_FILENAME, fv_counts  # noqa: E402
+from record_projections import SYNTH_REPORT_FILENAME, format_record_meta, fv_counts  # noqa: E402
 from utmi_port_suite import UTMI_PORT_TESTS, port_suite_passed, without_test_selectors  # noqa: E402
 
 REPO_ROOT = run_flow.REPO_ROOT
@@ -257,9 +257,7 @@ def render(meta: dict) -> str:
         or "  - none"
     )
     artifacts = "\n".join(f"- `{a['path']}` `{a['content_hash']}`" for a in meta["provenance"]["artifacts"])
-    return f"""<!-- record-meta
-{json.dumps(meta, indent=2)}
--->
+    return f"""{format_record_meta(meta)}
 
 # {meta['record_id']}
 

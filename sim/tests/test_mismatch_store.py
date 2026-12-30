@@ -66,6 +66,24 @@ def test_no_write_does_not_need_the_store(tree, monkeypatch):
         mm.run("x-mismatch", "klt", None, None, 4, False)
 
 
+def test_batch_submits_staged_names_and_matches_envelope_basenames(tree, monkeypatch, capsys):
+    monkeypatch.setattr(mm, "REQUEST_SUFFIX", ".batch.json")
+    names = ["r-tt-nominal.batch.json", "r-tt-control.batch.json"]
+
+    def batch(cmd, cwd, env):
+        assert cmd[3:cmd.index("--max-in-flight")] == names
+        assert all((cwd / name).is_file() for name in names)
+        # KLT can qualify request paths and return campaigns out of submission order.
+        entries = [{"request": str(cwd / name), "error": name} for name in reversed(names)]
+        return CompletedProcess(cmd, 1, json.dumps({"requests": entries}), "")
+
+    monkeypatch.setattr(mm, "_run", batch)
+    assert mm.run("x-mismatch", "klt", None, None, 4, False) == 2
+    output = capsys.readouterr().out
+    for name in names:
+        assert f'{name.removesuffix(".batch.json")}: campaign did not complete: "{name}"' in output
+
+
 def test_real_preflight_broker_unset_blocks_a_recorded_run(tree, monkeypatch):
     monkeypatch.setattr(es, "preflight", REAL_PREFLIGHT)  # undo the conftest stub
     monkeypatch.delenv(es.BROKER_ENV, raising=False)
@@ -87,13 +105,12 @@ def test_run_mismatch_exits_4_when_store_unavailable(monkeypatch, capsys):
 
 # ---- grading + recording with every klt verb stubbed -----------------------------------------
 
-ENVELOPES = {"klt-batch-set.json": b"{}"}  # what a run hands the recorder beside `graded`'s campaigns
+ENVELOPES = {"klt-batch-set.json": b"{}", "klt-stderr.txt": b""}  # what a run hands the recorder beside `graded`'s campaigns
 
 
 def graded(tree, monkeypatch, spec, corners, rid):
     work = runner.WORK_DIR / "x-mismatch" / rid
     work.mkdir(parents=True, exist_ok=True)
-    (work / "klt-stderr.txt").write_text("")
     (work / "klt-batch-set.json").write_bytes(ENVELOPES["klt-batch-set.json"])
     campaigns = []
     for c in corners:
@@ -826,11 +843,12 @@ def track_output_copies(monkeypatch, work):
     return copied, deleted
 
 
-def klt_stubbed(monkeypatch, envelope, consumed, replaced=None):
+def klt_stubbed(monkeypatch, envelope, consumed, replaced=None, stderr=""):
     """Every klt verb stands in and the record id is fixed: `sim --batch-set` prints `envelope`
     for the reports already on disk (None: a collection resubmits nothing), `yield-samples` hands
     back the staged report bytes it was given in `consumed` by staged name, `yield` passes.
-    `replaced` names a staged report another writer overwrites right after `yield-samples` read it."""
+    `replaced` names a staged report another writer overwrites right after `yield-samples` read it.
+    `stderr` is what `sim --batch-set` writes to its standard error."""
     monkeypatch.setattr(runner, "allocate_record_id", lambda records_dir, now: RUN_ID)
     monkeypatch.setattr(runner, "tool_version", lambda cmd: "klt test")
     yld = {"status": "pass", "measurements": [ymeas("vth"), ymeas("lvl", negative_control=None)]}
@@ -847,7 +865,7 @@ def klt_stubbed(monkeypatch, envelope, consumed, replaced=None):
             out = "{}"
         else:
             out = json.dumps(yld)
-        return type("P", (), {"returncode": 0, "stdout": out, "stderr": ""})()
+        return type("P", (), {"returncode": 0, "stdout": out, "stderr": stderr if cmd[1] == "sim" else ""})()
 
     monkeypatch.setattr(mm, "_run", fake_run)
 
@@ -1082,8 +1100,9 @@ def test_recovery_stores_the_envelope_used_for_job_ids(tree, monkeypatch):
 @pytest.mark.parametrize("record", [True, False], ids=["recorded", "no-write"])
 @pytest.mark.parametrize("collected", [False, True], ids=["fresh-submission", "from-work"])
 def test_stored_envelopes_are_the_ones_this_run_staged(tree, monkeypatch, collected, record):
-    """The work copies of the envelopes are replaced, and an unrelated numbered one appears,
-    after the job ids are selected: the digests and member list still come from the staged bytes."""
+    """The work copies of the envelopes and the klt transcript are replaced, and an unrelated numbered
+    envelope appears, after the job ids are selected: the digests and member list still come from the
+    staged bytes."""
     import run_mismatch
 
     reports = {k: campaign_report(f"original-{k}") for k in KINDS}
@@ -1093,21 +1112,24 @@ def test_stored_envelopes_are_the_ones_this_run_staged(tree, monkeypatch, collec
         for name, newline in (("first", b"\r\n"), ("second", b"\n")):
             finished, envelope = batch_set_dir(name, tree, reports)
             (finished / "klt-batch-set.json").write_bytes(envelope.encode() + newline)
+            (finished / "klt-stderr.txt").write_bytes(name.encode() + b" log" + newline)
             sources.append(finished)
         originals = {f"klt-batch-set-{k}.json": (d / "klt-batch-set.json").read_bytes()
                      for k, d in enumerate(sources)}
         args += ["--from-work", *map(str, sources)]
         envelope = None
+        transcript = "--- first ---\nfirst log\n--- second ---\nsecond log\n"
     else:
         _, envelope = batch_set_dir(RUN_ID, tree, reports)
         originals = {}
-    klt_stubbed(monkeypatch, envelope, {})
+        transcript = "submitted\nwaited\n"
+    klt_stubbed(monkeypatch, envelope, {}, stderr="" if collected else transcript)
     work = work_dir(RUN_ID)
     staged = {}
     grade_and_record = mm._grade_and_record
 
     def replace_then_grade(*a, **kwargs):
-        for name in ("klt-batch-set.json", *originals):
+        for name in ("klt-batch-set.json", "klt-stderr.txt", *originals):
             staged[name] = (work / name).read_bytes()
             (work / name).write_bytes(b'{"requests": []}')
         (work / "klt-batch-set-9.json").write_bytes(b'{"requests": []}')
@@ -1119,7 +1141,8 @@ def test_stored_envelopes_are_the_ones_this_run_staged(tree, monkeypatch, collec
     assert run_mismatch.main(args) == 0
 
     combined = staged["klt-batch-set.json"]
-    assert staged == {"klt-batch-set.json": combined, **originals}
+    log = mm._work_text_bytes(transcript)
+    assert staged == {"klt-batch-set.json": combined, "klt-stderr.txt": log, **originals}
     if collected:
         assert combined == (json.dumps(json.loads(combined), indent=2) + "\n").encode()
     else:
@@ -1130,7 +1153,7 @@ def test_stored_envelopes_are_the_ones_this_run_staged(tree, monkeypatch, collec
         return
     assert {c["kind"]: c["job_ids"] for c in evidence()["campaigns"]} == {k: [f"original-{k}"] for k in KINDS}
     for members in (evidence()["files"], stored()):
-        assert {n: d for n, d in members.items() if n.startswith("klt-batch-set")} == {
+        assert {n: d for n, d in members.items() if n.startswith(("klt-batch-set", "klt-stderr"))} == {
             n: sha(raw) for n, raw in staged.items()}
 
 

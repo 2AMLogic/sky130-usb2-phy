@@ -311,6 +311,12 @@ def test_sdf_dropped_counts_refuses_a_count_that_is_not_a_number():
         record_projections.sdf_dropped_counts(_dropped_envelope({"timingcheck": {"count": "many"}}))
 
 
+def test_format_record_meta_frames_indented_json():
+    block = record_projections.format_record_meta({"a": 1, "b": [2]})
+    assert block == '<!-- record-meta\n{\n  "a": 1,\n  "b": [\n    2\n  ]\n}\n-->'
+    assert record_projections.parse_record_meta(f"{block}\n\n# title\n") == {"a": 1, "b": [2]}
+
+
 def test_parse_record_meta_reads_the_first_block():
     text = '# title\n<!-- record-meta\n{"a": 1}\n-->\nbody -->\n<!-- record-meta\n{"a": 2}\n-->\n'
     assert record_projections.parse_record_meta(text) == {"a": 1}

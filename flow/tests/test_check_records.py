@@ -3193,7 +3193,7 @@ def test_analog_malformed_frozen_erc_report_is_a_finding_not_a_crash(lint_edited
     messages = findings_msg(findings, "analog-layout")
     assert (
         f"{path.name}: frozen erc-supply-report.json did not decide substrate isolation "
-        "(checked=[], inapplicable=[])"
+        "(required='erc.supply_short.substrate', checked=[], inapplicable=[])"
     ) in messages
     assert (
         f"{path.name}: frozen erc-supply-report.json is not clean "
@@ -3216,16 +3216,20 @@ def test_analog_malformed_frozen_erc_report_is_a_finding_not_a_crash(lint_edited
             "not the pinned SKY130 deck",
         ),
         (
+            lambda m: m["stages"]["erc"]["supply_short_checked"].remove("erc.supply_short.substrate"),
+            "stages.erc.supply_short_checked must include 'erc.supply_short.substrate'",
+        ),
+        (
             lambda m: m["stages"]["erc"]["isolation_layers"]["layers"].pop("dnwell"),
             "stages.erc.isolation_layers must record measured dnwell and nwell geometry",
         ),
         (
             lambda m: m["stages"]["erc"]["isolation_layers"].update(layers={"dnwell": None, "nwell": None}),
-            "layers.dnwell must record layer",
+            "layers.dnwell must record layer '64/18'",
         ),
         (
             lambda m: m["stages"]["erc"]["isolation_layers"]["layers"]["nwell"].update(layer="0/0"),
-            "layers.nwell must record layer",
+            "layers.nwell must record layer '64/20'",
         ),
         (
             lambda m: m["stages"]["erc"]["isolation_layers"]["layers"]["nwell"].update(shape_count=-5),
@@ -5361,7 +5365,7 @@ def phys_sandbox(sandbox: Path) -> Path:
 
 def artifact_row(meta: dict, name: str) -> dict:
     """The record's own artifact row the lint selects for `name`, to edit in place."""
-    return check_records.cited_artifacts(meta, (name,))[name]
+    return check_records.cited_artifacts(meta["provenance"]["artifacts"], (name,))[name]
 
 
 def physical_records(sandbox: Path) -> list[Path]:
@@ -5671,7 +5675,7 @@ def test_report_reader_follows_the_selected_citation(monkeypatch: pytest.MonkeyP
     fresh = check_records.FileReads
 
     names = (*check_records.PHYSICAL_REPORTS, "usb_utmi_top.gds")
-    cited = check_records.cited_artifacts(meta, names)
+    cited = check_records.cited_artifacts(meta["provenance"]["artifacts"], names)
 
     assert len(traversals) == 1
     assert list(cited) == [name for name in names if name in cited]
@@ -7730,7 +7734,7 @@ def test_every_standing_physical_record_timed_the_committed_def(phys_sandbox: Pa
     for path in standing:
         meta = read_meta(path)
         sta = check_records.load_report(
-            check_records.cited_artifacts(meta), "sta-report.json", check_records.FileReads()
+            check_records.cited_artifacts(meta["provenance"]["artifacts"], ("sta-report.json",)), "sta-report.json", check_records.FileReads()
         )
         assert (sta["provenance"]["input"]["content_hash"]) == committed, path.name
         assert meta["timing"]["timed_def"]["sha256"] == committed, path.name
@@ -7759,7 +7763,7 @@ def test_a_standing_record_whose_gating_sta_read_another_def_fails(phys_sandbox:
     timed_other = [
         p for p in frozen
         if check_records.load_report(
-            check_records.cited_artifacts(read_meta(p)), "sta-report.json", check_records.FileReads()
+            check_records.cited_artifacts(read_meta(p)["provenance"]["artifacts"], ("sta-report.json",)), "sta-report.json", check_records.FileReads()
         )["provenance"]["input"]["content_hash"] != committed
     ]
     assert len(timed_other) >= 5, [p.name for p in frozen]

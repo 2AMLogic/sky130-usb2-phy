@@ -31,7 +31,8 @@ ERC deck, shared by the analog runner, the flow lint and `signoff/check.py`.
 
 `parse_record_meta` (#1218) decodes a flow record's `<!-- record-meta ... -->`
 header for the flow drivers, the signoff gate and the flow lint, and raises
-`RecordMetaMarkerError` when a header marker is missing.
+`RecordMetaMarkerError` when a header marker is missing. `format_record_meta`
+(#1630) writes that header for the four record renderers.
 
 `LAYOUT_OF_RECORD_CORNER` and `LAYOUT_OF_RECORD_DECISION` (#1271) name the UTMI
 build committed under `layout/` (decision record 0017), shared by the physical
@@ -119,6 +120,12 @@ SKY130_ERC_DECK = {
     "name": "sky130",
     "content_hash": "sha256:325e3e3961a67f0ea98be5aa5157fff686d63cad5943c2c18bcc8ac5d0f2f1fc",
 }
+ERC_SUBSTRATE_WORK_ID = "erc.supply_short.substrate"
+# In the order the analog runner measures and records the layers.
+SKY130_ISOLATION_LAYERS = {
+    "dnwell": {"layer": "64/18", "role": "substrate_isolation"},
+    "nwell": {"layer": "64/20", "role": "nwell_ring_and_well_body"},
+}
 
 
 def is_pinned_erc_deck(deck: dict) -> bool:
@@ -185,6 +192,15 @@ RECORD_KIND_POSTLAYOUT = "postlayout-verification"
 
 class RecordMetaMarkerError(ValueError):
     """A record's `record-meta` header lacks its opening or closing marker."""
+
+
+def format_record_meta(meta) -> str:
+    """A record's `<!-- record-meta ... -->` header block, as `parse_record_meta` reads it.
+
+    `meta` is indented JSON on its own lines between the two markers. There is
+    no newline after the closing marker; the caller places its Markdown there.
+    """
+    return f"{RECORD_META_OPEN}\n{json.dumps(meta, indent=2)}\n{RECORD_META_CLOSE}"
 
 
 def parse_record_meta(text: str):

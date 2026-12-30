@@ -15,7 +15,9 @@ ROOT = Path(__file__).resolve().parents[2]
 def shims(tmp_path):
     paths = sorted(ROOT.glob("sim/*-pex/testbench/*_pex_dut.spice"))
     assert len(paths) == 5
-    for path in [*paths, *ROOT.glob("design/netlist/*.spice")]:
+    inputs = [*ROOT.glob("sim/*-pex/testbench/*.spice"), *ROOT.glob("sim/*-pex/testbench/tb*.json"),
+              *ROOT.glob("design/netlist/*.spice")]
+    for path in inputs:
         dst = tmp_path / path.relative_to(ROOT)
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, dst)
@@ -62,5 +64,49 @@ def test_bad_interface_stops_all_writes(tmp_path, shims, edit, error):
 
     with pytest.raises(ValueError, match=error):
         refresh(tmp_path, check=False)
+    for shim in shims:
+        assert (tmp_path / shim).read_bytes() == (ROOT / shim).read_bytes()
+
+
+RECEIVER = Path("sim/diff-receiver-pex/testbench")
+DECK = "diff_receiver_pex_tb.spice"
+SHIM = "differential_receiver_pex_dut.spice"
+
+
+def test_follows_the_shim_named_by_the_request_decks(tmp_path, shims, capsys):
+    bench = tmp_path / RECEIVER
+    for name in ("tb.json", "tb-full.json"):
+        request = bench / name
+        request.write_text(request.read_text().replace(DECK, "renamed_tb.spice"))
+    deck = (bench / DECK).read_text().replace(f'.include "{SHIM}"', '.inc "renamed_dut.spice"')
+    (bench / "renamed_tb.spice").write_text(deck)
+    current = (bench / SHIM).read_bytes()
+    (bench / "renamed_dut.spice").write_bytes(current.replace(b"\n.ends", b"\nRstale a b 1\n.ends"))
+    (bench / SHIM).write_bytes(b"not a shim\n")
+
+    assert refresh(tmp_path, check=True) == 1
+    stale = [line for line in capsys.readouterr().err.splitlines() if line.startswith("stale: ")]
+    assert stale == [f"stale: {RECEIVER / 'renamed_dut.spice'}"]
+
+    assert refresh(tmp_path, check=False) == 0
+    assert (bench / "renamed_dut.spice").read_bytes() == current
+    assert (bench / SHIM).read_bytes() == b"not a shim\n"
+
+
+@pytest.mark.parametrize("target", ["../../../outside.spice", "link.spice"])
+def test_include_outside_managed_directories_stops_all_writes(tmp_path, shims, target):
+    driver = tmp_path / "design/netlist/differential_driver.spice"
+    driver.write_bytes(driver.read_bytes() + b"* changed driver body\n")
+    bench = tmp_path / RECEIVER
+    outside = tmp_path / "outside.spice"
+    outside.write_bytes((bench / SHIM).read_bytes() + b"* stale\n")
+    (bench / "link.spice").symlink_to(outside)
+    deck = bench / DECK
+    deck.write_text(deck.read_text().replace(f'.include "{SHIM}"', f'.include "{target}"'))
+    before = outside.read_bytes()
+
+    with pytest.raises(ValueError, match="outside the managed"):
+        refresh(tmp_path, check=False)
+    assert outside.read_bytes() == before
     for shim in shims:
         assert (tmp_path / shim).read_bytes() == (ROOT / shim).read_bytes()

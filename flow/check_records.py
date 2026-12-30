@@ -77,6 +77,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     ANALOG_CURATED_LVS_REQUEST_FILENAME,
     ANALOG_REPORT_FILENAMES,
     CLOCK_PORTS,
+    ERC_SUBSTRATE_WORK_ID,
     LAYOUT_OF_RECORD_CORNER,
     LAYOUT_OF_RECORD_DECISION,
     LAYOUT_OF_RECORD_PATHS,
@@ -91,6 +92,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     RECORD_KIND_SYNTH_ONLY,
     RECORD_SCHEMA,
     SKY130_ERC_DECK,
+    SKY130_ISOLATION_LAYERS,
     STA_SLACK_FIELDS,
     STA_TIMING_FIELDS,
     SYNTH_REPORT_FILENAME,
@@ -2079,7 +2081,6 @@ def find_chain_anomalies(
 # Rule 9 -- analog layout records
 # --------------------------------------------------------------------------
 ANALOG_SUBSTRATE_ISOLATION_CUTOFF = "20261124-015258-bc17801-se_receiver_dp"
-ANALOG_ISOLATION_LAYER_IDS = {"dnwell": "64/18", "nwell": "64/20"}
 ANALOG_REPORT_NAMES = tuple(
     ANALOG_REPORT_FILENAMES[stage] for stage in ("drc_curated", "drc_native", "lvs", "erc")
 )
@@ -2131,10 +2132,10 @@ def _check_analog_erc_substrate_isolation(
             f"{spec_path}'s hash in provenance.inputs ({hashed.get(spec_path)!r})",
         )
     short_checked = erc.get("supply_short_checked")
-    if not isinstance(short_checked, list) or "erc.supply_short.substrate" not in short_checked:
+    if not isinstance(short_checked, list) or ERC_SUBSTRATE_WORK_ID not in short_checked:
         findings.add(
             tag,
-            f"{name}: stages.erc.supply_short_checked must include 'erc.supply_short.substrate' "
+            f"{name}: stages.erc.supply_short_checked must include {ERC_SUBSTRATE_WORK_ID!r} "
             f"(got {short_checked!r})",
         )
     short_inapp = erc.get("supply_short_inapplicable")
@@ -2149,15 +2150,16 @@ def _check_analog_erc_substrate_isolation(
         not isinstance(iso, dict)
         or not isinstance(iso.get("isolation_boxes_declared"), bool)
         or not isinstance(layers, dict)
-        or not {"dnwell", "nwell"} <= set(layers)
+        or not SKY130_ISOLATION_LAYERS.keys() <= layers.keys()
     ):
         findings.add(
             tag,
-            f"{name}: stages.erc.isolation_layers must record measured dnwell and nwell geometry "
-            "and isolation_boxes_declared",
+            f"{name}: stages.erc.isolation_layers must record measured "
+            f"{' and '.join(SKY130_ISOLATION_LAYERS)} geometry and isolation_boxes_declared",
         )
     else:
-        for layer_name, layer_id in ANALOG_ISOLATION_LAYER_IDS.items():
+        for layer_name, info in SKY130_ISOLATION_LAYERS.items():
+            layer_id = info["layer"]
             entry = layers.get(layer_name)
             if not isinstance(entry, dict) or entry.get("layer") != layer_id:
                 findings.add(
@@ -2189,11 +2191,11 @@ def _check_analog_erc_substrate_isolation(
     expected = analog_erc_fields(report)
     rep_short_checked = expected["supply_short_checked"]
     rep_short_inapp = expected["supply_short_inapplicable"]
-    if "erc.supply_short.substrate" not in rep_short_checked or rep_short_inapp:
+    if ERC_SUBSTRATE_WORK_ID not in rep_short_checked or rep_short_inapp:
         findings.add(
             tag,
             f"{name}: frozen {report_name} did not decide substrate isolation "
-            f"(checked={rep_short_checked!r}, inapplicable={rep_short_inapp!r})",
+            f"(required={ERC_SUBSTRATE_WORK_ID!r}, checked={rep_short_checked!r}, inapplicable={rep_short_inapp!r})",
         )
     if report.get("erc_status") != "clean" or report.get("erc_finding_count") != 0 or report.get("erc_findings"):
         findings.add(
@@ -2462,7 +2464,7 @@ def check_analog_layout(
         if missing:
             findings.add(tag, f"{name}: provenance.artifacts omits report(s) {missing}")
         if post_cutoff:
-            cited_rows = cited_artifacts(meta, ANALOG_REPORTS)
+            cited_rows = cited_artifacts(artifacts, ANALOG_REPORTS)
         check_hashed_entries(artifacts, name, "artifacts", tag, findings, reads=reads)
 
     # 9h. past the cutoff, the substrate-isolation and curated-LVS reads are
@@ -2497,7 +2499,7 @@ PHYSICAL_REPORTS = (
 )
 
 
-def cited_artifacts(meta: dict, names: tuple[str, ...] = PHYSICAL_REPORTS) -> dict[str, dict]:
+def cited_artifacts(artifacts: list, names: tuple[str, ...]) -> dict[str, dict]:
     """`{file name: artifact row}` over the requested `names`, first match each.
 
     Resolved once per record, and the one decision of which citation a
@@ -2506,7 +2508,7 @@ def cited_artifacts(meta: dict, names: tuple[str, ...] = PHYSICAL_REPORTS) -> di
     """
     wanted = set(names)
     first: dict[str, dict] = {}
-    for entry in meta.get("provenance", {}).get("artifacts") or []:
+    for entry in artifacts:
         if not isinstance(entry, dict):
             continue
         _, slash, basename = str(entry.get("path", "")).rpartition("/")
@@ -2673,7 +2675,7 @@ def check_physical(
     cited_rows: dict[str, dict] = {}
     gds_name = Path(LAYOUT_OF_RECORD_PATHS["gds"]).name
     if isinstance(artifacts, list):
-        cited_rows = cited_artifacts(meta, (*PHYSICAL_REPORTS, gds_name))
+        cited_rows = cited_artifacts(artifacts, (*PHYSICAL_REPORTS, gds_name))
         replaced = check_hashed_entries(
             artifacts, name, "artifacts", tag, findings,
             reads=reads,
@@ -3077,7 +3079,7 @@ def check_postlayout(
     if isinstance(artifacts, list):
         # The envelopes are cited once, here: the same paths the hash pass
         # digests are the ones the comparisons parse.
-        cited_rows = cited_artifacts(meta, tuple(POSTLAYOUT_REPORT_FILENAMES.values()))
+        cited_rows = cited_artifacts(artifacts, tuple(POSTLAYOUT_REPORT_FILENAMES.values()))
         replaced = check_hashed_entries(
             artifacts, name, "artifacts", tag, findings,
             reads=reads,
@@ -3435,36 +3437,26 @@ def required_requests(experiments: list[str] | None = None) -> dict[str, tuple[s
     return requirements
 
 
-@dataclass(frozen=True)
-class RequestDocument:
-    """One committed request as the lint's one read of it saw it.
-
-    `doc` is the parsed JSON value -- any JSON type, since the shape is the
-    checker's question, not the loader's -- or `error` says why there is none.
-    """
-
-    doc: object = None
-    error: Exception | None = None
-
-
 def load_requests(
     flow_dir: Path, names: Iterable[str], reads: FileReads
-) -> dict[str, RequestDocument]:
+) -> dict[str, object]:
     """Decode each request template from the lint's one read of it.
 
     `main` hands the one mapping to the schema pass and the corner pass, so
     the corner pass judges the very object the schema pass judged, and a
     record citing a request is judged fresh or stale by those same bytes
-    through `reads` (issue #781). An unusable template keeps the OS's own
-    error, which rule 7 reports as missing or unreadable as it was given.
+    through `reads` (issue #781). A decoded template maps to its JSON value --
+    any type, since the shape is the checker's question, not the loader's --
+    and an unusable one to the load exception itself, which rule 7 reports as
+    missing, unreadable or invalid as it was given.
     """
-    documents: dict[str, RequestDocument] = {}
+    documents: dict[str, object] = {}
     for name in sorted(names):
         path = flow_dir / name
         try:
-            documents[name] = RequestDocument(doc=reads.json(path))
+            documents[name] = reads.json(path)
         except (json.JSONDecodeError, OSError) as exc:
-            documents[name] = RequestDocument(error=exc)
+            documents[name] = exc
     return documents
 
 
@@ -3495,7 +3487,7 @@ def _declared_fields(doc: dict, fields: Iterable[str]) -> list[str]:
 
 
 def check_request_clock_declaration(
-    name: str, doc: dict, documents: Mapping[str, RequestDocument], findings: Findings
+    name: str, doc: dict, documents: Mapping[str, object], findings: Findings
 ) -> None:
     """A `REQUEST_CLOCK_REFERENCES` request declares its clocks once, as a list (issue #863).
 
@@ -3540,8 +3532,7 @@ def check_request_clock_declaration(
         return
 
     check_request_fields(name, doc, LIST_CLOCK_FIELDS, findings)
-    reference = documents.get(reference_name)
-    reference_doc = reference.doc if reference is not None and reference.error is None else None
+    reference_doc = documents.get(reference_name)
     for dotted in listed:
         value = dotted_get(doc, dotted)
         if value is None:
@@ -3566,7 +3557,7 @@ def check_request_clock_declaration(
 
 def check_requests(
     flow_dir: Path,
-    documents: dict[str, RequestDocument],
+    documents: dict[str, object],
     requirements: dict[str, tuple[str, ...]],
     findings: Findings,
 ) -> int:
@@ -3577,18 +3568,17 @@ def check_requests(
     """
     checked = 0
     for name, required in sorted(requirements.items()):
-        document = documents[name]
-        if isinstance(document.error, FileNotFoundError):
+        doc = documents[name]
+        if isinstance(doc, FileNotFoundError):
             findings.add("request", f"{name} is missing -- every stage must be committed data")
             continue
-        if isinstance(document.error, OSError):
-            findings.add("request", f"{name}: cannot read request: {document.error}")
+        if isinstance(doc, OSError):
+            findings.add("request", f"{name}: cannot read request: {doc}")
             continue
-        if isinstance(document.error, json.JSONDecodeError):
-            findings.add("request", f"{name}: not valid JSON: {document.error}")
+        if isinstance(doc, json.JSONDecodeError):
+            findings.add("request", f"{name}: not valid JSON: {doc}")
             continue
         checked += 1
-        doc = document.doc
         if not isinstance(doc, dict):
             findings.add("request", f"{name}: top level must be a JSON object")
             continue
@@ -3620,7 +3610,7 @@ def corner_request_names() -> list[str]:
 
 
 def check_corner_requests_agree(
-    documents: dict[str, RequestDocument], corners: dict, findings: Findings
+    documents: dict[str, object], corners: dict, findings: Findings
 ) -> None:
     """Every present request's `pdk.corner` must name a corner in the committed matrix.
 
@@ -3632,10 +3622,10 @@ def check_corner_requests_agree(
     """
     committed = set(corners.get("committed", []))
     for name in corner_request_names():
-        document = documents[name]
-        if document.error is not None or not isinstance(document.doc, dict):
+        doc = documents[name]
+        if not isinstance(doc, dict):
             continue
-        pdk = document.doc.get("pdk")
+        pdk = doc.get("pdk")
         if not isinstance(pdk, dict):
             continue
         corner = pdk.get("corner")

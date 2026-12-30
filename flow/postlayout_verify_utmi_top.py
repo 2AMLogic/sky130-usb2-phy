@@ -76,6 +76,7 @@ from record_projections import (  # noqa: E402
     STA_TIMING_FIELDS,
     ClockCoverageError,
     clock_domain_coverage,
+    format_record_meta,
     fv_counts,
     fv_netlist_source,
     sdf_dropped_counts,
@@ -939,9 +940,7 @@ def render_record(meta: dict) -> str:
     artifacts = "\n".join(
         f"- `{a['path']}` `{a['content_hash']}`" for a in meta["provenance"]["artifacts"]
     )
-    return f"""<!-- record-meta
-{json.dumps(meta, indent=2)}
--->
+    return f"""{format_record_meta(meta)}
 
 # {meta['record_id']}
 
@@ -1020,11 +1019,7 @@ Instances with an SDF CELL: {cov.get('annotated_instances')} of {cov.get('instan
 
 {meta['sdf_reproducibility']}
 
-## Toolchain provenance
-
-- klt by stage: `{json.dumps(meta['provenance']['klt_version_by_stage'])}`
-- KLayout {meta['provenance']['klayout_version']}, OpenROAD {meta['provenance']['openroad_version']}
-- PDK: {json.dumps(meta['provenance']['pdk'])}
+{run_flow.render_toolchain_provenance(meta['provenance'])}
 
 ## Claims
 

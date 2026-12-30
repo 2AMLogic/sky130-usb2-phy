@@ -85,7 +85,7 @@ sim/
   check_records.py             toolchain-free record lint (also run by `npm run lint`)
   make_se_receiver_tb.py       shared source rendering the se-receiver dp/dm testbench inputs and the receiver PEX requests (--check)
   make_receiver_skew_tb.py     shared source rendering the receiver-edge-skew deck and tb.json (--check)
-  make_dplus_pullup_load_tb.py shared source rendering the three dplus-pullup-load-* decks and tb.json (--check)
+  make_dplus_pullup_load_tb.py renders the three host-load endpoint benches and refreshes the D+ pull-up PEX probes (--check)
   make_pex_dut_shims.py        refresh the five schematic-leg PEX DUTs from design/netlist (--check)
   tb_targets.py                stale-file check / rewrite loop shared by the three make_*_tb.py generators
   harness/                     matrix.py results.py runner.py evidence_lint.py append_only.py
@@ -398,7 +398,9 @@ lifted from unrequested corners of the 45-point reference fail, not pass
 vacuously.
 
 After a schematic export, run `python3 sim/make_pex_dut_shims.py` from the
-repository root. It preserves each shim's preamble, sorts the exported pins
+repository root. It refreshes the shim that each leaf bench's request decks
+(`testbench/tb*.json`) `.include`, resolving paths as the PEX runner does, and
+refuses a target outside those testbench directories. It preserves each shim's preamble, sorts the exported pins
 into the deck's alphabetical instance order, and copies every byte after the
 declaration from the export. A changed pin set stops the refresh before any
 file is written. To list stale shims without writing, run
@@ -493,6 +495,11 @@ the binding corner of the leaf's committed 225-point resistor-set record
 (`ff_lh_100c_3.00v` for both receivers, `fs_hl_100c_3.00v` for the pull-up) --
 the binding corner may be a resistor-set section, which the request expresses
 as that section's process name.
+
+For the pull-up, `make_dplus_pullup_load_tb.py` copies the nominal 15 kohm
+tolerance bench's sweep, SPICE probes and two disabled-voltage maxima into
+the PEX request. Run `python3 sim/make_dplus_pullup_load_tb.py --check` to
+check freshness, or omit `--check` to refresh the request and host-load benches.
 
 All five leaves use the equivalence gate in `sim/harness/pex_equivalence.py`,
 covered by `sim/tests/test_pex_equivalence.py`. The gate requires an envelope
