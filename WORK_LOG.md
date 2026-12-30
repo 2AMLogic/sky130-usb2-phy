@@ -13,6 +13,74 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-30
 
+- **PR #1246**: Share the SKY130 deck pin across the three analog ERC checks
+- **PR #1241**: refactor(flow): read the UTMI DRC deck hash from the loaded coverage document
+- **PR #1244**: Share UTMI physical ERC connectivity fields between minting and lint
+- **PR #1245**: Inline the physical flow's private _save wrapper into five request writes
+- **PR #1240**: Read the corner matrix once when minting a UTMI post-layout record
+- **PR #1243**: Derive the cited UTMI request from the full-suite run
+- **PR #1242**: Reuse the shared snapshot composer for Monte Carlo decks
+- **PR #1239**: Require selected Monte Carlo coverage at the grading boundary
+- **PR #1143**: refactor: reuse bits_of_int for USB token fields
+- **PR #1220**: refactor: reuse staged mismatch report names for grading and upload
+- **PR #1231**: refactor: share the PVT report corner index across consumers
+- **PR #1208**: Use layout roles for staged UTMI inputs
+- **PR #1221**: Select artifact duplicate candidates by run ID from one Git path index
+- **PR #1211**: test: build the D+ PEX mutation cases from one fresh pytest fixture
+- **PR #1224**: refactor: share the simulation manifest filename formatter
+- **PR #1222**: refactor: select PVT grading points from the submitted request
+- **PR #1202**: refactor: build the D+ trim voltage names once
+- **PR #1219**: Share ERC rule-row selection with the analog leaf gate
+- **PR #1203**: refactor: reuse resolve_sta for postlayout SDF requests
+- **PR #1199**: refactor: use the display bounds directly in the PVT spec-limit table
+- **PR #1212**: refactor: read the pull-up PEX trim summary from its own check row
+- **PR #1210**: Reuse the verified grader pin in the signoff success message
+- **PR #1205**: refactor: remove the two-value artifact manifest loader
+- **PR #1207**: Pass the DRC requirement directly to each UTMI corner
+- **PR #1201**: Pass the checked cell-library paths to both post-layout FV requests
+- **PR #1200**: Read each PEX grading corner’s supply once
+- **PR #1206**: refactor: define the five common STA lint fields once
+- **PR #1189**: Use the shared digest helper for empty evidence files
+- **PR #1196**: layout/analog: skip the discarded predecessor lookup in the --record preflight
+- **PR #1190**: Remove the test-only sim load_json path reader
+- **PR #1191**: Route manifest and library pin checks to harness.integrity.sha256_file
+- **Issue #1226** (closed): Share the SKY130 deck pin across the three analog ERC checks
+- **Issue #1216** (closed): Read the UTMI DRC deck hash directly from the loaded coverage document
+- **Issue #1236** (closed): Share UTMI physical ERC connectivity fields between minting and lint
+- **Issue #1217** (closed): Inline the physical flow’s private _save wrapper into five request writes
+- **Issue #1237** (closed): Read the corner matrix once when minting a UTMI post-layout record
+- **Issue #1233** (closed): Derive the cited UTMI verification request from the full-suite request
+- **Issue #1227** (closed): Reuse the shared deck/include composer for Monte Carlo assembly
+- **Issue #1228** (closed): Require selected Monte Carlo coverage at the grading boundary
+- **Issue #1131** (closed): Reuse bits_of_int for USB token fields in raw_field_bits
+- **Issue #1198** (closed): Use staged mismatch report names for yield input and upload
+- **Issue #1141** (closed): Index PVT report corners once for grading and log collection
+- **Issue #1193** (closed): Use layout roles for staged UTMI inputs
+- **Issue #1174** (closed): Select artifact duplicate candidates by run ID from one Git path index
+- **Issue #1194** (closed): Build the D+ PEX mutation cases from one fresh pytest fixture
+- **Issue #1213** (closed): Use one filename for published simulation manifests and their citations
+- **Issue #1215** (closed): Reuse submitted PVT axes to select the points to grade
+- **Issue #1182** (closed): Reuse the validated D+ trim voltage names
+- **Issue #1175** (closed): Reuse analog ERC rule-row selection in the live leaf gate
+- **Issue #1178** (closed): Reuse resolve_sta for postlayout SDF requests
+- **Issue #1195** (closed): Use the display bounds directly in the PVT spec-limit table
+- **Issue #1177** (closed): Read the pull-up PEX trim summary from its own check row
+- **Issue #1192** (closed): Reuse the verified grader pin in the signoff success message
+- **Issue #1180** (closed): Remove the redundant two-value artifact manifest loader
+- **Issue #1185** (closed): Pass the DRC requirement directly through the UTMI physical driver
+- **Issue #1187** (closed): Pass the checked cell-library paths to both post-layout FV requests
+- **Issue #1183** (closed): Read each PEX unit’s supply once when building extracted grading inputs
+- **Issue #1181** (closed): Define the five common STA lint fields once
+- **Issue #1168** (closed): Use the imported sha256_bytes for empty files in the sim artifact store
+- **Issue #1158** (closed): Select the default analog layout predecessor only when minting the record
+- **Issue #1167** (closed): Remove the test-only sim load_json path reader and exercise malformed yield names through the mismatch lint
+- **Issue #1173** (closed): Route manifest and library pin checks straight to harness.integrity.sha256_file
+- **Issue #1085** (closed): Share one PEX manifest read across record and campaign citations
+- **Issue #1093** (closed): Publish the netlist bytes compared by UTMI synthesis
+- **Issue #1090** (closed): Verify UTMI post-layout work copies against the preflight layout digests
+- **Issue #1095** (closed): Use the flow SHA-256 helpers in the analog leaf record writer
+- **Issue #1092** (closed): Remove two unused bench paths from the PEX equivalence tests
+- **Issue #1084** (closed): Share Git metadata capture across simulation runners and remove mismatch._git
 - **Issue #1160** (closed): Remove the test-only open_pdks pin wrapper from run_flow
 - **PR #1184**: refactor: remove the redundant flow PDK pin reader
 - **Issue #1142** (closed): Reuse sha256_bytes in the flow lint file cache
@@ -94,6 +162,8 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-29
 - **PR #1079**: chore(loom): resync installed Loom to v0.20.203
+- **PR #1082**: refactor(sim): share the stale-file check across the testbench generators
+- **Issue #1081** (closed): Share the stale-file check and rewrite loop across the three sim testbench generators
 - **PR #1076**: evidence(diff-driver-pex): klt 0.10.12 keeps 13 legacy-star nets; mark superseded receiver pex reports
 
 - **PR #1074**: chore(loom): resync installed Loom to v0.20.200
