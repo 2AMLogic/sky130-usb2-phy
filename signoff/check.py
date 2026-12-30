@@ -96,6 +96,9 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     ANALOG_REPORT_FILENAMES,
     LAYOUT_OF_RECORD_CORNER,
     POSTLAYOUT_REPORT_FILENAMES,
+    RECORD_KIND_PHYSICAL,
+    RECORD_KIND_POSTLAYOUT,
+    RECORD_KIND_SYNTH_ONLY,
     SKY130_ERC_DECK,
     compare_cited_suite,
     fv_netlist_source,
@@ -215,7 +218,7 @@ ITEM2_DIGITAL_GENERATOR = (
 )
 ITEM2_RECORDS = "flow/utmi-top/records"
 ITEM2_LAYOUT_OF_RECORD_CORNER = LAYOUT_OF_RECORD_CORNER
-ITEM2_RECORD_KIND = "physical"
+ITEM2_RECORD_KIND = RECORD_KIND_PHYSICAL
 
 # `klt signoff --manifest` exit codes that mean "the grader ran": 0 is
 # tier T1, 3 is "ran fine, at least one item unmet". Anything else is a
@@ -1436,7 +1439,7 @@ ITEM7_RECORDS = ITEM2_RECORDS
 # (decision record 0017, Decision 3). The `physical` record it must agree with
 # is the layout-of-record corner's.
 ITEM7_NOMINAL_CORNER = "tt_025C_1v80"
-ITEM7_RECORD_KIND = "postlayout-verification"
+ITEM7_RECORD_KIND = RECORD_KIND_POSTLAYOUT
 ITEM7_ENVELOPE = POSTLAYOUT_REPORT_FILENAMES["functional_verification"]
 ITEM7_FULL_SUITE_ENVELOPE = POSTLAYOUT_REPORT_FILENAMES["functional_verification_full_suite"]
 ITEM7_STA_ENVELOPE = POSTLAYOUT_REPORT_FILENAMES["sta_sdf"]
@@ -1458,7 +1461,7 @@ def _latest_digital_records(root: Path) -> dict[str, tuple[str, dict]]:
     """
     remaining = {
         ITEM2_RECORD_KIND: ITEM2_LAYOUT_OF_RECORD_CORNER,
-        "synthesis-only": ITEM7_NOMINAL_CORNER,
+        RECORD_KIND_SYNTH_ONLY: ITEM7_NOMINAL_CORNER,
         ITEM7_RECORD_KIND: ITEM7_NOMINAL_CORNER,
     }
     suffixes = tuple({f"-{corner}" for corner in remaining.values()})

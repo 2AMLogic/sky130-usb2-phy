@@ -53,6 +53,8 @@ import run_flow  # noqa: E402  (resolve_pdk_root, git_revision, rebuild_manifest
 from check_records import sha256_bytes, sha256_file  # noqa: E402
 from record_projections import (  # noqa: E402
     ANALOG_REPORT_FILENAMES as REPORTS,
+    RECORD_KIND_ANALOG_LAYOUT as RECORD_KIND,
+    RECORD_SCHEMA,
     SKY130_ERC_DECK,
     SUPPLY_SHORT_RULE,
     TIE_RULE,
@@ -61,9 +63,6 @@ from record_projections import (  # noqa: E402
     rows_of_rule,
     supply_net_correspondence,
 )
-
-RECORD_SCHEMA = "usb2phy.flow.record/1"
-RECORD_KIND = "analog-layout"
 
 # The PDK-native deck is run with every rule group on except the seal ring (this is a
 # block, not a die) and floating-metal (a die-level fill check). The category count is

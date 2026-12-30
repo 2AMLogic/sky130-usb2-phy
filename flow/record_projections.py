@@ -101,6 +101,11 @@ STA_TIMING_FIELDS: tuple[str, ...] = (
 
 RECORD_META_OPEN = "<!-- record-meta"
 RECORD_META_CLOSE = "-->"
+RECORD_SCHEMA = "usb2phy.flow.record/1"
+RECORD_KIND_SYNTH_ONLY = "synthesis-only"
+RECORD_KIND_ANALOG_LAYOUT = "analog-layout"
+RECORD_KIND_PHYSICAL = "physical"
+RECORD_KIND_POSTLAYOUT = "postlayout-verification"
 
 
 class RecordMetaMarkerError(ValueError):

@@ -80,6 +80,11 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     LAYOUT_OF_RECORD_DECISION,
     POSTLAYOUT_REPORT_FILENAMES,
     POSTLAYOUT_REQUEST_FILENAMES,
+    RECORD_KIND_ANALOG_LAYOUT,
+    RECORD_KIND_PHYSICAL,
+    RECORD_KIND_POSTLAYOUT,
+    RECORD_KIND_SYNTH_ONLY,
+    RECORD_SCHEMA,
     SKY130_ERC_DECK,
     STA_SLACK_FIELDS,
     STA_TIMING_FIELDS,
@@ -112,8 +117,6 @@ from harness import append_only as ao  # noqa: E402
 # lint itself digests through `FileReads`, so a file is read once per invocation.
 from harness.integrity import prefixed_sha256_bytes as sha256_bytes  # noqa: E402
 from harness.integrity import prefixed_sha256_file as sha256_file  # noqa: E402
-
-RECORD_SCHEMA = "usb2phy.flow.record/1"
 
 # OpenSTA reports 1e+39 when a design has no constrained timing path at all.
 # It is a positive number, so a naive `wns >= 0` gate reads it as an enormous
@@ -174,6 +177,15 @@ REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = (
 
 VALID_TIMING_VERDICTS = {"pass", "fail", "unconstrained"}
 
+# A legacy full-flow record omits record_kind. Each explicit kind has its own
+# supersedes chain, so physical and post-layout runs leave synthesis records standing.
+VALID_RECORD_KINDS = {
+    RECORD_KIND_SYNTH_ONLY,
+    RECORD_KIND_ANALOG_LAYOUT,
+    RECORD_KIND_PHYSICAL,
+    RECORD_KIND_POSTLAYOUT,
+}
+
 # --------------------------------------------------------------------------
 # Synthesis-only records (experiment `utmi-top`, issue #104)
 #
@@ -187,25 +199,6 @@ VALID_TIMING_VERDICTS = {"pass", "fail", "unconstrained"}
 # Anything else is a finding, so a synthesis-only record cannot smuggle in, or
 # imply, a place-and-route / timing / LVS / DRC result that was never produced.
 # --------------------------------------------------------------------------
-RECORD_KIND_SYNTH_ONLY = "synthesis-only"
-RECORD_KIND_ANALOG_LAYOUT = "analog-layout"
-# Stages 2-6 of the real top, driven by flow/run_physical_utmi_top.py (issue
-# #117). The synthesis-only records in the same experiment directory stay
-# standing: a physical record never supersedes one, and its `supersedes` chain
-# runs through physical records only (`run_flow.latest_record_of_kind`).
-RECORD_KIND_PHYSICAL = "physical"
-# Post-layout verification of the real top (issue #209), driven by
-# flow/postlayout_verify_utmi_top.py. Supersedes within its own kind only, like
-# the physical records: it re-verifies the layout a physical record produced
-# and never replaces that record.
-RECORD_KIND_POSTLAYOUT = "postlayout-verification"
-VALID_RECORD_KINDS = {
-    RECORD_KIND_SYNTH_ONLY,
-    RECORD_KIND_ANALOG_LAYOUT,
-    RECORD_KIND_PHYSICAL,
-    RECORD_KIND_POSTLAYOUT,
-}
-
 SYNTH_ONLY_REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = (
     ("schema", False),
     ("record_kind", False),
