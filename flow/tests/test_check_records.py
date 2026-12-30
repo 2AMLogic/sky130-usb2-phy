@@ -5857,7 +5857,7 @@ def test_postlayout_coverage_inputs_are_decoded_once_per_lint(monkeypatch: pytes
     reads = check_records.FileReads()
     inputs = {
         reads._find(check_records.REPO_ROOT / rel).data: rel
-        for rel in (ASBUILT_NETLIST, check_records.POSTLAYOUT_LAYOUT_OUTPUTS[1])
+        for rel in (ASBUILT_NETLIST, check_records.POSTLAYOUT_OUTPUT_PATHS["sdf"])
     }
     real_text = check_records._Read.text
     decoded: list[str] = []
@@ -6218,7 +6218,7 @@ def test_postlayout_coverage_falls_back_to_the_netlist_when_the_record_does_not_
 
 
 @pytest.mark.parametrize(
-    "rel", [ASBUILT_NETLIST, check_records.POSTLAYOUT_LAYOUT_OUTPUTS[1]], ids=["netlist", "sdf"]
+    "rel", [ASBUILT_NETLIST, check_records.POSTLAYOUT_OUTPUT_PATHS["sdf"]], ids=["netlist", "sdf"]
 )
 def test_postlayout_coverage_needs_neither_input_on_disk_once_it_has_their_bytes(
     postlayout_sandbox: Path, monkeypatch: pytest.MonkeyPatch, rel: str
@@ -6267,7 +6267,7 @@ def test_postlayout_coverage_needs_neither_input_on_disk_once_it_has_their_bytes
 # every record that cites it, and a superseded record's mismatch is still
 # exempt.
 # --------------------------------------------------------------------------
-SPEF_REL = check_records.POSTLAYOUT_LAYOUT_OUTPUTS[0]
+SPEF_REL = check_records.POSTLAYOUT_OUTPUT_PATHS["spef"]
 SPEF_PATH = check_records.REPO_ROOT / SPEF_REL
 REBUILT_SPEF = b"*SPEF rebuilt while the lint was not looking\n"
 

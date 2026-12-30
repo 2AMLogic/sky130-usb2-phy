@@ -36,7 +36,8 @@ header for the flow drivers, the signoff gate and the flow lint, and raises
 build committed under `layout/` (decision record 0017), shared by the physical
 and post-layout drivers, the flow lint and the signoff gate.
 `LAYOUT_OF_RECORD_PATHS` names that build's four routed outputs by role, for
-the same readers.
+the same readers. `POSTLAYOUT_OUTPUT_PATHS` names the committed SPEF and SDF
+derived from that build.
 
 This module uses only the standard library. Callers supply all input data.
 """
@@ -57,6 +58,11 @@ LAYOUT_OF_RECORD_PATHS = {
     "def": "layout/usb_utmi_top.def",
     "verilog": "layout/usb_utmi_top.asbuilt.v",
     "extracted": "layout/usb_utmi_top.extracted.spice",
+}
+# Repo-relative destinations in the order the post-layout writer copies them.
+POSTLAYOUT_OUTPUT_PATHS = {
+    "spef": "layout/usb_utmi_top.spef",
+    "sdf": "layout/usb_utmi_top.sdf",
 }
 
 # Analog layout report basenames in the order the writer freezes them.

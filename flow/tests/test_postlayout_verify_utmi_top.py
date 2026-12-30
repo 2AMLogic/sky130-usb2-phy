@@ -580,7 +580,6 @@ def mint_tree(tmp_path, monkeypatch):
     monkeypatch.setattr(pv, "CORNERS_PATH", corners)
     monkeypatch.setattr(pv, "RECORDS_DIR", records)
     monkeypatch.setattr(pv, "ARTIFACTS_DIR", tmp_path / "flow" / "utmi-top" / "artifacts")
-    monkeypatch.setattr(pv, "LAYOUT_DIR", layout)
     monkeypatch.setattr(pv, "STAGED_INPUTS", {
         key: layout / committed.name for key, committed in pv.STAGED_INPUTS.items()
     })
@@ -673,7 +672,7 @@ def test_mint_record_writes_a_record_the_lint_accepts(mint_tree, pdk_env, monkey
     verified = [
         *pv.STAGED_INPUTS.values(),
         *(Path(path) for path in summary["paths"].values()),
-        *(layout / name for name in pv.COMMITTED_OUTPUTS.values()),
+        *(mint_tree / rel for rel in pv.POSTLAYOUT_OUTPUT_PATHS.values()),
     ]
     assert len(verified) == 7 and sorted(hashed.count(p) for p in verified) == [1] * 7
     assert record.parent == mint_tree / "flow" / "utmi-top" / "records"
@@ -789,8 +788,9 @@ def test_mint_record_refuses_before_writing_when_the_sdf_is_not_the_annotated_on
 
 
 @pytest.mark.parametrize("changed", ["produced file", "committed copy"])
+@pytest.mark.parametrize("role", ["spef", "sdf"])
 def test_mint_record_refuses_a_committed_copy_that_is_not_the_verified_file(
-    mint_tree, pdk_env, monkeypatch, changed
+    mint_tree, pdk_env, monkeypatch, changed, role
 ):
     """The copy is checked against the digest the envelopes verified, not against the produced file as it is now.
 
@@ -803,21 +803,21 @@ def test_mint_record_refuses_a_committed_copy_that_is_not_the_verified_file(
     summary, envelopes = pv.run_stages(
         pdk_env, work, pv.layout_hashes(), runner=minting_runner([], full, cited), klt_cmd=["klt"]
     )
-    name = pv.COMMITTED_OUTPUTS["sdf"]
+    destination = mint_tree / pv.POSTLAYOUT_OUTPUT_PATHS[role]
     copy2 = shutil.copy2
 
     def rewrite(path):
         path.write_bytes(path.read_bytes() + b"(CORRUPTED)\n")
 
     def tampered_copy2(src, dst, *args, **kwargs):
-        if Path(dst).name == name and changed == "produced file":
+        if dst == destination and changed == "produced file":
             rewrite(Path(src))
         copy2(src, dst, *args, **kwargs)
-        if Path(dst).name == name and changed == "committed copy":
+        if dst == destination and changed == "committed copy":
             rewrite(Path(dst))
 
     monkeypatch.setattr(shutil, "copy2", tampered_copy2)
-    with pytest.raises(pv.StageError, match="committed copy usb_utmi_top.sdf"):
+    with pytest.raises(pv.StageError, match=rf"committed copy usb_utmi_top\.{role}"):
         pv.mint_record(summary, envelopes, pv.layout_hashes())
     assert not (pv.RECORDS_DIR / f"{summary['record_id']}.md").exists()
 
@@ -852,7 +852,7 @@ def test_mint_record_refuses_a_layout_input_removed_after_verification(
     assert set(pv.RECORDS_DIR.glob("*.md")) == records
     assert manifest.read_bytes() == before
     assert not pv.ARTIFACTS_DIR.exists()
-    assert all(not (pv.LAYOUT_DIR / name).exists() for name in pv.COMMITTED_OUTPUTS.values())
+    assert all(not (mint_tree / rel).exists() for rel in pv.POSTLAYOUT_OUTPUT_PATHS.values())
 
 
 @pytest.mark.parametrize(
@@ -881,7 +881,7 @@ def test_cli_refuses_an_unusable_corner_matrix_before_writing(
     assert set(pv.RECORDS_DIR.glob("*.md")) == records
     assert (manifest.read_bytes() if manifest.exists() else None) == before
     assert not pv.ARTIFACTS_DIR.exists()
-    assert all(not (pv.LAYOUT_DIR / name).exists() for name in pv.COMMITTED_OUTPUTS.values())
+    assert all(not (mint_tree / rel).exists() for rel in pv.POSTLAYOUT_OUTPUT_PATHS.values())
 
 
 def test_mint_record_refuses_a_run_without_every_envelope(mint_tree, pdk_env):

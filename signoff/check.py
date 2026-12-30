@@ -96,6 +96,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     ANALOG_REPORT_FILENAMES,
     LAYOUT_OF_RECORD_CORNER,
     LAYOUT_OF_RECORD_PATHS,
+    POSTLAYOUT_OUTPUT_PATHS,
     POSTLAYOUT_REPORT_FILENAMES,
     RECORD_KIND_PHYSICAL,
     RECORD_KIND_POSTLAYOUT,
@@ -1447,8 +1448,8 @@ ITEM7_FULL_SUITE_ENVELOPE = POSTLAYOUT_REPORT_FILENAMES["functional_verification
 ITEM7_STA_ENVELOPE = POSTLAYOUT_REPORT_FILENAMES["sta_sdf"]
 ITEM7_EXTRACT_ENVELOPE = POSTLAYOUT_REPORT_FILENAMES["parasitics_extract"]
 ITEM7_DEF = LAYOUT_OF_RECORD_PATHS["def"]
-ITEM7_SDF = "layout/usb_utmi_top.sdf"
-ITEM7_SPEF = "layout/usb_utmi_top.spef"
+ITEM7_SDF = POSTLAYOUT_OUTPUT_PATHS["sdf"]
+ITEM7_SPEF = POSTLAYOUT_OUTPUT_PATHS["spef"]
 
 
 def _latest_digital_records(root: Path) -> dict[str, tuple[str, dict]]:
