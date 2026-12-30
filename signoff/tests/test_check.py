@@ -3756,10 +3756,7 @@ def _write_item7_envelope(root: Path, rel: str, envelope: dict, check) -> None:
     for artifact in meta["provenance"]["artifacts"]:
         if artifact["path"] == rel:
             artifact["content_hash"] = check.sha256_file(root / rel)
-    text = record.read_text()
-    start = text.index("<!-- record-meta") + len("<!-- record-meta")
-    end = text.index("-->", start)
-    record.write_text(text[:start] + "\n" + json.dumps(meta, indent=2) + "\n" + text[end:])
+    _write_record(record, meta)
     manifest = manifest_for(check)
     manifest["evidence"][check.ITEM7_DIGITAL_KEY]["content_hash"] = (envelope.get("provenance") or {}).get(
         "input", {}

@@ -41,7 +41,8 @@ sys.path.insert(0, str(FLOW_DIR))
 
 import check_records  # noqa: E402
 import run_flow  # noqa: E402
-from record_projections import clock_domain_coverage  # noqa: E402
+from record_projections import RECORD_META_CLOSE, RECORD_META_OPEN, clock_domain_coverage  # noqa: E402
+from run_flow import read_record_meta as read_meta  # noqa: E402
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -129,29 +130,17 @@ def first_record(sandbox: Path) -> Path:
     return first[0]
 
 
-def read_meta(path: Path) -> dict:
+def record_text(path: Path, meta: dict | str) -> str:
+    """Replace the metadata with an indented object or a verbatim JSON payload."""
     text = path.read_text(encoding="utf-8")
-    start = text.index("<!-- record-meta") + len("<!-- record-meta")
-    end = text.index("-->", start)
-    return json.loads(text[start:end])
+    start = text.index(RECORD_META_OPEN) + len(RECORD_META_OPEN)
+    end = text.index(RECORD_META_CLOSE, start)
+    payload = meta if isinstance(meta, str) else json.dumps(meta, indent=2)
+    return text[:start] + "\n" + payload + "\n" + text[end:]
 
 
-def write_meta(path: Path, meta: dict) -> None:
-    text = path.read_text(encoding="utf-8")
-    start = text.index("<!-- record-meta")
-    end = text.index("-->", start) + len("-->")
-    rebuilt = (
-        text[:start] + "<!-- record-meta\n" + json.dumps(meta, indent=2) + "\n-->" + text[end:]
-    )
-    path.write_text(rebuilt, encoding="utf-8")
-
-
-def write_meta_payload(path: Path, payload: str) -> None:
-    """Replace a record's `record-meta` JSON with a literal, object-shaped or not."""
-    text = path.read_text(encoding="utf-8")
-    start = text.index("<!-- record-meta") + len("<!-- record-meta")
-    end = text.index("-->", start)
-    path.write_text(text[:start] + "\n" + payload + "\n" + text[end:], encoding="utf-8")
+def write_meta(path: Path, meta: dict | str) -> None:
+    path.write_text(record_text(path, meta), encoding="utf-8")
 
 
 def run_cli(flow_dir: Path) -> subprocess.CompletedProcess[str]:
@@ -1755,7 +1744,7 @@ def test_record_meta_root_that_is_not_an_object_is_a_finding(
     manifest is re-stamped so the append-only check stays quiet and a
     stray finding from another check -- or a crash inside one -- shows."""
     target = first_record(sandbox)
-    write_meta_payload(target, payload)
+    write_meta(target, payload)
     rebuild_manifest(target.parent)
 
     code, findings = run_lint(sandbox)
@@ -1772,7 +1761,7 @@ def test_record_meta_root_that_is_not_an_object_exits_1_without_a_traceback(
 ):
     """The CLI: exit 1 for the finding, the report on stdout, nothing on stderr."""
     target = first_record(sandbox)
-    write_meta_payload(target, payload)
+    write_meta(target, payload)
     rebuild_manifest(target.parent)
 
     result = run_cli(sandbox)
@@ -7411,14 +7400,6 @@ def block_at(container, parts: list[str], label: str) -> tuple[dict, str | int, 
     if not rest:
         return container, name, f"{label}{name}"
     return block_at(container[name], rest, f"{label}{name}.")
-
-
-def record_text(path: Path, meta: dict) -> str:
-    """A record's text with its `record-meta` JSON replaced by `meta`."""
-    text = path.read_text(encoding="utf-8")
-    start = text.index("<!-- record-meta")
-    end = text.index("-->", start) + len("-->")
-    return text[:start] + "<!-- record-meta\n" + json.dumps(meta, indent=2) + "\n-->" + text[end:]
 
 
 @pytest.fixture(scope="session")
