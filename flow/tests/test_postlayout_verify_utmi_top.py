@@ -566,6 +566,7 @@ def test_mint_record_writes_a_record_the_lint_accepts(mint_tree, pdk_env, monkey
     meta = pv.read_record_meta(record)
     assert meta["record_kind"] == pv.RECORD_KIND_POSTLAYOUT
     assert meta["claims"]["post_layout_functional"] is True
+    assert meta["design"]["sources"] == sorted(f"rtl/{p.name}" for p in (mint_tree / "rtl").glob("usb_*.v"))
     assert meta["design"]["netlist"]["physical_record"] == pv.latest_record_of_kind(
         pv.RECORDS_DIR, pv.LAYOUT_OF_RECORD_CORNER, "physical"
     )

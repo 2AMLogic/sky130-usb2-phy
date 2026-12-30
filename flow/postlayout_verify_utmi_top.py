@@ -761,10 +761,6 @@ def physical_record_for_layout(records_dir: Path, artifacts: dict[str, str]) -> 
     return latest
 
 
-def rtl_sources() -> list[str]:
-    return sorted(run_flow.rel_to_repo(p) for p in (REPO_ROOT / "rtl").glob("usb_*.v"))
-
-
 def input_paths() -> list[Path]:
     """The files a post-layout record hashes into `provenance.inputs`.
 
@@ -1107,7 +1103,7 @@ def build_record_meta(
         "supersedes": supersedes,
         "design": {
             "hdl_toplevel": TOP,
-            "sources": rtl_sources(),
+            "sources": run_flow.rtl_sources(),
             "anchors_design_claim": True,
             "what_this_is": (
                 "The real UTMI digital top (usb_utmi_top), as built: its committed post-route "
