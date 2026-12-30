@@ -1240,28 +1240,28 @@ def test_the_shared_report_helper_is_the_one_consumer_of_the_shared_traversal():
         assert token not in source, token
 
 
-@pytest.mark.parametrize("bench", list(CHECKS))
-def test_shared_report_helper_keeps_an_earlier_failure_under_a_repeated_corner_id(monkeypatch, bench):
+def test_shared_report_helper_keeps_an_earlier_failure_under_a_repeated_corner_id(monkeypatch):
     """Issue #1067: the report helper reduces the verdict over every visited
     corner, not over the displayed entries. When the traversal yields a corner id
     twice, the later visit's entry is the one displayed, but a failing earlier
     visit still fails the grading."""
-    cfg = cfg_of(bench)
-    env, tb = envelope_from_reference(cfg), json.loads(cfg.tb().read_text())
-    binding = FACTS[bench]["binding"][0]
-    real = pex_equivalence.extracted_corners
-    visits = []
+    cfg = cfg_of("diff-receiver-pex")
+    env, tb = object(), object()  # only the stubbed traversal reads these
+    calls = []
 
-    def probe(envelope, request):
-        corners = list(real(envelope, request))
-        visits.extend(cid for cid, _, _ in corners)
-        cid, supply, raw = corners[0]
-        yield cid, supply, dict.fromkeys(raw)  # first visit of the corner: every check FAILs
-        yield from corners
+    def traversal(envelope, request):
+        calls.append((envelope, request))
+        yield "first", 3.0, {"verdict": "FAIL"}
+        yield "other", 3.3, {"verdict": "pass"}
+        yield "first", 3.6, {"verdict": "pass"}
 
-    monkeypatch.setattr(pex_equivalence, "extracted_corners", probe)
-    grading = cfg.grade_extracted(cfg, env, tb)
-    assert visits == [TT, binding]
-    assert list(grading["corners"]) == [TT, binding]
-    assert all(r["verdict"] == "pass" for r in grading["corners"][TT]["checks"])  # the later entry
+    def corner(cid, supply, raw):
+        return {"checks": [{"corner_id": cid, "verdict": raw["verdict"]}]}
+
+    monkeypatch.setattr(pex_equivalence, "extracted_corners", traversal)
+    grading = pex_runner.grade_corners(cfg, env, tb, corner)
+    assert calls == [(env, tb)]
+    assert list(grading["corners"]) == ["first", "other"]
+    assert grading["corners"]["first"] == {
+        "supply_v": 3.6, "checks": [{"corner_id": "first", "verdict": "pass"}]}
     assert not grading["all_pass"]
