@@ -10,7 +10,7 @@ from contextlib import ExitStack
 from operator import index
 
 import cocotb
-from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
+from cocotb.triggers import ClockCycles, FallingEdge, ReadOnly, RisingEdge
 from cocotb.utils import get_sim_time
 
 from usbfs.linestate import from_dpdm
@@ -64,6 +64,46 @@ class RxMonitor(Monitor):
                 self.saw_error = True
             self.active_trace.append(bool(self.dut.RxActive.value))
             self.sample_times_ns.append(get_sim_time(units="ns"))
+
+
+class LinkScoreboard(Monitor):
+    """What a link controller that delimits packets by `RxActive` receives.
+
+    Samples on the falling clk_utmi edge: the registered outputs the link
+    takes on the next rising edge."""
+
+    def __init__(self, dut):
+        super().__init__(dut)
+        self.intervals = []  # the bytes taken in each `RxActive` interval
+        self.outside = []  # bytes offered with `RxActive` low
+        self.saw_error = False
+        self.active = False
+
+    async def _run(self):
+        while True:
+            await FallingEdge(self.dut.clk_utmi)
+            active = bool(self.dut.RxActive.value)
+            if active and not self.active:
+                self.intervals.append([])
+            self.active = active
+            if self.dut.RxError.value:
+                self.saw_error = True
+            if self.dut.RxValid.value:
+                byte = int(self.dut.DataIn.value)
+                (self.intervals[-1] if active else self.outside).append(byte)
+
+    def failure(self, packets):
+        """None when the link received exactly `packets`, one interval each,
+        with no error and `RxActive` low at the end."""
+        if self.outside:
+            return f"bytes {[hex(b) for b in self.outside]} offered with RxActive low"
+        if self.intervals != [list(p) for p in packets]:
+            return f"RxActive intervals carried {self.intervals}, not {packets}"
+        if self.saw_error:
+            return "RxError asserted"
+        if self.active:
+            return "RxActive never returned low"
+        return None
 
 
 async def drive_and_receive(

@@ -817,12 +817,14 @@ async def test_sync_one_count_ignores_idle_and_earlier_packets(dut):
 # UTMI-side RxActive may take to fall, assembled from the receive path's
 # documented latencies (worst-case terms, each independently derivable from
 # the RTL this suite drives):
-#   - 3 clk_144 cycles: `usb_bit_sync.v`'s two-flop input synchronizer
-#     and `usb_rx_framer.v`'s registration of `rx_active` off
-#     `eop_detected`, which the duration-qualified detector asserts in
-#     the first clk_144 cycle the line is J after an SE0 of
-#     `EOP_SE0_MIN_CYCLES` cycles or more (issue #999; until then the
-#     terminating J's own bit strobe, one bit period, was budgeted here);
+#   - 4 clk_144 cycles: `usb_bit_sync.v`'s two-flop input synchronizer,
+#     `usb_rx_framer.v`'s registration of `rx_active` off `eop_detected`,
+#     which the duration-qualified detector asserts in the first clk_144
+#     cycle the line is J after an SE0 of `EOP_SE0_MIN_CYCLES` cycles or
+#     more (issue #999; until then the terminating J's own bit strobe, one
+#     bit period, was budgeted here), and `usb_rx_cdc.v`'s hold register,
+#     which keeps the level until the FIFO has drained (issue #1086; a byte
+#     written before the SE0 has drained within this budget);
 #   - 3 clk_utmi cycles: `usb_rx_cdc.v`'s 2-flop level synchronizer (the
 #     fall can land just after an edge, so two flops cost up to just under
 #     three periods);
@@ -831,7 +833,7 @@ async def test_sync_one_count_ignores_idle_and_earlier_packets(dut):
 def eop_deassert_latency_max_ns(clk144_period_ns=CLK144_PERIOD_NS_NOMINAL):
     """`EOP_DEASSERT_LATENCY_MAX_NS` for a clk_144 period other than the
     nominal 144 MHz one (the 4x schedule runs the framer at 48 MHz)."""
-    return 3 * clk144_period_ns + 3 * CLK_UTMI_PERIOD_NS_NOMINAL + CLK_UTMI_PERIOD_NS_NOMINAL
+    return 4 * clk144_period_ns + 3 * CLK_UTMI_PERIOD_NS_NOMINAL + CLK_UTMI_PERIOD_NS_NOMINAL
 
 
 EOP_DEASSERT_LATENCY_MAX_NS = eop_deassert_latency_max_ns()
