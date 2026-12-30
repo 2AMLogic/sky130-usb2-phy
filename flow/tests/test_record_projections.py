@@ -266,6 +266,22 @@ def test_writer_and_linter_bind_the_one_projection():
     assert check_records.analog_erc_fields is record_projections.analog_erc_fields
 
 
+def test_fv_netlist_source_returns_first_matching_row_even_without_a_hash():
+    first = {"path": "build/staged/dut.v"}
+    later = {"path": "layout/dut.v", "sha256": "later-digest"}
+    sources = [None, {"path": "build/other.v"}, first, later]
+    assert record_projections.fv_netlist_source(sources, "layout/dut.v") is first
+
+
+@pytest.mark.parametrize("sources", [
+    None,
+    [],
+    ["dut.v", {"sha256": "cell-digest"}, {"path": None}, {"path": 17}, {"path": "build/other-dut.v"}],
+])
+def test_fv_netlist_source_returns_none_without_a_matching_path(sources):
+    assert record_projections.fv_netlist_source(sources, "layout/dut.v") is None
+
+
 def _dropped_envelope(dropped) -> dict:
     return {"environment": {"sdf": {"dropped": dropped}}}
 

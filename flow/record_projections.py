@@ -26,6 +26,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterable
+from pathlib import Path
 
 SKY130_ERC_DECK = {
     "name": "sky130",
@@ -279,6 +280,18 @@ def sdf_dropped_counts(report: dict) -> dict:
     """
     dropped = ((report.get("environment") or {}).get("sdf") or {}).get("dropped") or {}
     return {name: int((block or {}).get("count") or 0) for name, block in sorted(dropped.items())}
+
+
+def fv_netlist_source(sources: Iterable[object] | None, netlist_path: str) -> dict | None:
+    """Return the first source row whose staged basename matches, even if it lacks a digest."""
+    netlist_name = Path(netlist_path).name
+    for row in sources or []:
+        if not isinstance(row, dict):
+            continue
+        path = row.get("path")
+        if isinstance(path, str) and Path(path).name == netlist_name:
+            return row
+    return None
 
 
 def fv_counts(report: dict) -> dict:

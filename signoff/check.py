@@ -95,6 +95,7 @@ EVIDENCE_DIR = SIGNOFF_DIR / "evidence"
 sys.path.insert(0, str(REPO_ROOT / "flow"))
 from record_projections import (  # noqa: E402  (path set above on purpose)
     SKY130_ERC_DECK,
+    fv_netlist_source,
     is_pinned_erc_deck,
     parse_record_meta,
 )
@@ -1677,8 +1678,7 @@ def check_item7_digital(
     elif sha256_file(root / ITEM7_SDF) != sdf_pin:
         fail(f"{ITEM7_DIGITAL_KEY}: {ITEM7_SDF} changed since the cited run annotated it (recorded {sdf_pin})")
         bad.append("sdf")
-    sources = [e for e in (environment.get("sources") or []) if isinstance(e, dict)]
-    netlist = next((e for e in sources if isinstance(e.get("path"), str) and Path(e["path"]).name == Path(DIGITAL_ASBUILT).name), None)
+    netlist = fv_netlist_source(environment.get("sources"), DIGITAL_ASBUILT)
     if netlist is None:
         fail(f"{rel}: environment.sources names no as-built netlist")
         bad.append("dut")
