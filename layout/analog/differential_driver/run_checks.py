@@ -23,9 +23,8 @@ sys.path.insert(0, str(HERE.parent))
 import run_checks_common  # noqa: E402
 from run_checks_common import LeafConfig, main, sha256_file  # noqa: E402
 
-BLOCK = "differential_driver"
 REL = HERE.relative_to(run_checks_common.REPO_ROOT).as_posix()
-NETLIST = f"design/netlist/{BLOCK}.spice"
+NETLIST = f"design/netlist/{HERE.name}.spice"
 GENERATOR = f"{REL}/gen.py"
 
 # The xschem export names the MIM cap `sky130_fd_pr__cap_mim_m3_1` with W/L in micrometres.
@@ -74,7 +73,6 @@ def derive_lvs_reference() -> str:
 
 CONFIG = LeafConfig(
     here=HERE,
-    block=BLOCK,
     issue=220,
     supply_nets=("VDD", "VSS"),
     claim_subject="the differential_driver leaf's",

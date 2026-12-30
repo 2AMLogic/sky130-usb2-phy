@@ -237,6 +237,14 @@ def _install_volatile_inputs(
     return reads
 
 
+def test_block_follows_the_leaf_directory():
+    cfg = _load_leaf_module("dplus_pullup").CONFIG
+    cfg.here = cfg.here.with_name("renamed_leaf")
+    assert cfg.block == "renamed_leaf"
+    with pytest.raises(AttributeError):
+        cfg.block = "another_leaf"
+
+
 def test_leaf_config_has_no_redundant_lvs_reference_fields():
     field_names = {f.name for f in dataclasses.fields(run_checks_common.LeafConfig)}
     assert "lvs_reference" not in field_names

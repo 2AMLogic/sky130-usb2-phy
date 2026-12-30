@@ -100,7 +100,6 @@ class LeafConfig:
     """Everything that differs between leaves. Prose fields are inserted verbatim."""
 
     here: Path                      # the leaf directory (Path(__file__).resolve().parent)
-    block: str
     issue: int
     supply_nets: tuple[str, str]    # the two nets the ERC island check expects (1 island each)
     claim_subject: str              # "the first analog leaf's" / "this leaf's" / ...
@@ -108,6 +107,10 @@ class LeafConfig:
     doc: str = ""                   # the wrapper's __doc__ (first line used for --help)
     inputs_after_common: list[str] = field(default_factory=list)  # after gen_common.py
     derive_lvs_reference: Callable[[], str] | None = None
+
+    @property
+    def block(self) -> str:
+        return self.here.name
 
     @property
     def experiment(self) -> str:

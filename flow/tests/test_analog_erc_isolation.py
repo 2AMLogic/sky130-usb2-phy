@@ -28,7 +28,6 @@ ERC_COMMAND_LINE = re.compile(r"^\s*klt\s+erc\s+\S+\.gds\b")
 def _driver_cfg() -> rcc.LeafConfig:
     return rcc.LeafConfig(
         here=REPO_ROOT / "layout" / "analog" / "differential_driver",
-        block="differential_driver",
         issue=220,
         supply_nets=("VDD", "VSS"),
         claim_subject="the differential_driver leaf's",
