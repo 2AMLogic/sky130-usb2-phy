@@ -5,7 +5,7 @@
   "sources": [
     "/home/loom/.ciel/sky130A/libs.ref/sky130_fd_sc_hd/verilog/primitives.v",
     "/home/loom/.ciel/sky130A/libs.ref/sky130_fd_sc_hd/verilog/sky130_fd_sc_hd.v",
-    "/workspace/work/2amlogic-sky130-usb2-phy-bd997fcb/.loom/worktrees/2amlogic-sky130-usb2-phy-bd997fcb/issue-1077/design/netlist/usb_utmi_top.v"
+    "/workspace/work/2amlogic-sky130-usb2-phy-bd997fcb/.loom/worktrees/2amlogic-sky130-usb2-phy-bd997fcb/pr-1539/design/netlist/usb_utmi_top.v"
   ],
   "hdl_toplevel": "usb_utmi_top",
   "testbench": {
