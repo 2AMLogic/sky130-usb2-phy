@@ -133,11 +133,12 @@ def parse(states):
     failures; see `PacketError`'s docstring for the crc_ok-vs-raise split.
     """
     states = list(states)
-    if len(states) < 8 + 3:
+    eop_len = len(EOP_STATES)
+    if len(states) < 8 + eop_len:
         raise PacketError("too short to contain SYNC + EOP")
-    if tuple(states[-3:]) != EOP_STATES:
-        raise PacketError(f"missing/incorrect EOP, got {states[-3:]}")
-    body = states[:-3]
+    if tuple(states[-eop_len:]) != EOP_STATES:
+        raise PacketError(f"missing/incorrect EOP, got {states[-eop_len:]}")
+    body = states[:-eop_len]
     sync_states, data_states = body[:8], body[8:]
 
     sync_levels = [state_to_level(s) for s in sync_states]
