@@ -2363,6 +2363,43 @@ def test_each_native_report_and_lvs_reference_is_opened_once(tree, monkeypatch):
     assert sorted(opened) == sorted(reports | references | streams)
 
 
+def test_each_native_report_input_pin_is_read_once(tree, monkeypatch):
+    check, root = tree
+    manifest = manifest_for(check)
+    reports = {
+        cite["file"]
+        for row in check.NATIVE_CITATIONS
+        for cite in native_citations(manifest, row)
+    }
+    snapshots = {(root / rel).read_text(): rel for rel in reports}
+    loads = json.loads
+    lookups = []
+
+    class CountedInput(dict):
+        def __init__(self, fields, report):
+            super().__init__(fields)
+            self.report = report
+
+        def __getitem__(self, key):
+            if key == "content_hash":
+                lookups.append(self.report)
+            return super().__getitem__(key)
+
+        def get(self, key, default=None):
+            return self[key] if key in self else default
+
+    def count_pin_lookups(data):
+        envelope = loads(data)
+        if data in snapshots:
+            provenance = envelope["provenance"]
+            provenance["input"] = CountedInput(provenance["input"], snapshots[data])
+        return envelope
+
+    monkeypatch.setattr(check.json, "loads", count_pin_lookups)
+    assert check.check_native_citations(manifest)
+    assert sorted(lookups) == sorted(reports)
+
+
 @pytest.mark.parametrize("row", ["4.analog", "11.analog"])
 def test_an_incorrect_lvs_pin_under_either_native_analog_row_fails(tree, capsys, row):
     """Each row's content_hash is compared on its own to the one pin the shared
