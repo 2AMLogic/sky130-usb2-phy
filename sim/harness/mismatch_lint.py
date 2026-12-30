@@ -43,7 +43,7 @@ from .integrity import check_record_header, load_json_bytes, read_text_bytes, sh
 
 REQUIRED_FIELDS = ("Record ID", "Status", "Claim", "Netlist provenance", "Corners run", "Statistical convention",
                    "Monte Carlo", "Result", "Links", "Timestamp / author", "Supersedes")
-CAMPAIGN_INPUTS = (".spice", ".request.json", ".report.json", ".samples.json", ".limits.json", ".yield.json")
+CAMPAIGN_INPUTS = (".spice", mm.REQUEST_SUFFIX, ".report.json", ".samples.json", ".limits.json", ".yield.json")
 FROZEN_SPEC = "mc.json"
 
 
@@ -199,7 +199,7 @@ def stored_coverage(fields: dict, rid: str, exp_dir: Path, data: dict,
     corners = {c["id"]: c for c in spec.get("corners", []) if isinstance(c, dict) and isinstance(c.get("id"), str)}
     if not rcv_ids or not corners:
         return bad + [f"{rid}: live mc.json declares no receivers/corners; corner coverage cannot be checked"]
-    nominal = {f"{mm.campaign_stem(r, c, 'nominal')}.request.json": c for r in rcv_ids for c in corners}
+    nominal = {f"{mm.campaign_stem(r, c, 'nominal')}{mm.REQUEST_SUFFIX}": c for r in rcv_ids for c in corners}
     if len(nominal) != len(rcv_ids) * len(corners):
         return bad + [f"{rid}: mc.json receivers x corners yields ambiguous campaign object names; "
                       f"coverage cannot be derived from the manifest"]
@@ -215,7 +215,7 @@ def stored_coverage(fields: dict, rid: str, exp_dir: Path, data: dict,
             shas.add(e["sha256"])
     if not ran:
         return bad + [f"{rid}: the cited manifest has no mismatch campaign object "
-                      f"(<receiver>-<corner>-nominal.request.json); no corner coverage could be established"]
+                      f"(<receiver>-<corner>-nominal{mm.REQUEST_SUFFIX}); no corner coverage could be established"]
     declared: dict[str, str] = {}
     for seg in (s.strip() for s in fields.get("Corners run", "").split(";")):
         m = CORNERS_RUN_ID_RE.match(seg)
@@ -375,14 +375,15 @@ def derive(cdir: Path, rid: str, m: dict, members: dict[str, bytes]) -> tuple[li
         if rcv is None or corner is None or stem != mm.campaign_stem(c["receiver"], c["corner"], c["kind"]):
             bad.append(f"{rid}: campaign {stem} does not match the declared receivers/corners")
             continue
-        request = member_json(cdir, rid, members, f"{stem}.request.json", bad)
+        request_name = f"{stem}{mm.REQUEST_SUFFIX}"
+        request = member_json(cdir, rid, members, request_name, bad)
         if not isinstance(request, dict):
             continue
         control = c["kind"] == "control"
         expect = mm.build_request(spec, rcv, corner, control, f"{stem}.spice",
                                   (request.get("batch") or {}).get("runner_version_check"))
         if request != expect:
-            bad.append(f"{rid}: {stem}.request.json is not the request the frozen mc.json generates")
+            bad.append(f"{rid}: {request_name} is not the request the frozen mc.json generates")
         if request.get("backend") != "batch":
             bad.append(f"{rid}: {stem}: a Monte Carlo record must come from the batch backend")
         if not str(request["corners"]["process"][0]).endswith("_mm"):

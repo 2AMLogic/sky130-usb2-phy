@@ -31,6 +31,7 @@ from .integrity import read_text_bytes
 
 SCHEMA = "sky130-usb2-phy.sim.mismatch/1"
 EVIDENCE_SCHEMA = "sky130-usb2-phy.sim.mismatch-evidence/1"
+REQUEST_SUFFIX = ".request.json"  # a campaign request is `<campaign_stem()><REQUEST_SUFFIX>`
 
 
 class MismatchError(RuntimeError):
@@ -342,9 +343,10 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
                 (work / deck_name).write_bytes(bodies[kind])
                 request = build_request(spec, rcv, corner, kind == "control", deck_name, runner_version_check)
                 encoded = _work_json_bytes(request)
-                request_name = f"{stem}.request.json"
+                request_name = f"{stem}{REQUEST_SUFFIX}"
                 (work / request_name).write_bytes(encoded)
                 campaigns.append({"receiver": rcv["id"], "corner": corner["id"], "kind": kind, "stem": stem,
+                                  "request": request_name,
                                   "inputs": {request_name: encoded, deck_name: bodies[kind]}})
     scope = (f"all {len(spec['corners'])} declared corner(s)" if len(covered) == len(spec["corners"])
              else f"{len(covered)} of {len(spec['corners'])} declared corner(s) "
@@ -370,7 +372,7 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
             envelopes[f"klt-batch-set-{k}.json"] = envelope_bytes
             (work / f"klt-batch-set-{k}.json").write_bytes(envelope_bytes)
             for r in src.get("requests", []):
-                stem = Path(r["request"]).name.removesuffix(".request.json")
+                stem = Path(r["request"]).name.removesuffix(REQUEST_SUFFIX)
                 if stem not in inputs:
                     continue
                 _check_inputs(d, inputs[stem])
@@ -406,7 +408,7 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
         (work / "klt-stderr.txt").write_text("".join(
             f"--- {d.name} ---\n" + (d / "klt-stderr.txt").read_text() for d in from_work))
     else:
-        cmd = [klt, "sim", "--batch-set", *[f"{c['stem']}.request.json" for c in campaigns],
+        cmd = [klt, "sim", "--batch-set", *[c["request"] for c in campaigns],
                "--max-in-flight", str(max_in_flight), "-o", "out", "--format", "json"]
         if hosts:
             cmd += ["--hosts", str(hosts)]
@@ -424,7 +426,7 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
     problems: list[str] = []
     by_request = {Path(r["request"]).name: r for r in envelope.get("requests", [])}
     for c in campaigns:
-        r = by_request.get(f"{c['stem']}.request.json") or {}
+        r = by_request.get(c["request"]) or {}
         c["job_ids"] = r.get("job_ids") or []
         report = r.get("report")
         path = None
