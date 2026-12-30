@@ -2,6 +2,10 @@
 
 Sections moved byte-for-byte from [WORK_LOG.md](../WORK_LOG.md) by `loom-daemon work-docs archive`.
 
+### 2026-10-30
+
+- **PR #243**: sim: record D+ pull-up mismatch Monte Carlo; declare driver matching/crossover campaign
+
 ### 2026-10-29
 
 - **PR #241**: refactor: share se_receiver dm/dp layout generator
