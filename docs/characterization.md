@@ -555,6 +555,16 @@ The SDF changed only in its date stamp. All 39 port-observable tests passed
 with SDF annotation. The full suite passed 39 of 41 tests, with the two
 documented CDC tests raising `AttributeError` on RTL-internal names.
 
+### 1.19 UTMI port-level and RTL structure suites (#980)
+
+All 39 port-level tests passed on RTL, on the synthesized netlist and in
+one SDF-annotated run on the routed netlist. The synthesis netlist and SPEF
+reproduced byte for byte. Only the SDF date stamp changed. The two tests
+that inspect internal CDC registers have their own RTL request.
+
+[Synthesis record](../flow/utmi-top/records/20261230-174250-75fe445-tt_025C_1v80.md) ·
+[Post-layout record](../flow/utmi-top/records/20261230-174913-75fe445-tt_025C_1v80.md)
+
 ## 2. `spec/usb2-phy.md` §6 — per-row evidence index
 
 Rows are cited by the handle in the `Row` column of §6's table, written
