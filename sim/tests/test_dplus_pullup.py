@@ -9,7 +9,6 @@ deck are consistent. They say nothing about the circuit; that is the recorded 45
 """
 
 import json
-import math
 import re
 import shutil
 from pathlib import Path

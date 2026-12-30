@@ -48,14 +48,12 @@ import functools
 import json
 import os
 import re
-import sys
 from collections.abc import Callable
 from pathlib import Path
 
 from . import append_only as ao, artifact_manifest as am, matrix as mx, results as rs
 from .integrity import (  # noqa: F401  (re-exported for callers and tests)
-    NO_SUPERSESSION_RE, RECORD_ID_RE, check_record_header, load_json, load_json_bytes, parse_fields,
-    read_text_bytes, sha256_bytes, sha256_file)
+    check_record_header, load_json_bytes, parse_fields, read_text_bytes, sha256_bytes, sha256_file)
 
 REQUIRED_FIELDS = ("Record ID", "Status", "Claim", "Netlist provenance", "Corner matrix run",
                    "Statistical convention", "Result", "Links", "Timestamp / author", "Supersedes")

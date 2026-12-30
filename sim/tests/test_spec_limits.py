@@ -622,7 +622,7 @@ def test_render_cross_table_lists_every_limited_measurement():
 
 
 def test_record_states_both_verdicts():
-    from conftest import RECORD_ID, render, render_manifest
+    from conftest import render, render_manifest
     from harness import matrix as mx
     mapping = sl.measurement_limits("driver-static", DRIVER_STATIC)
     summary = {n: {"envelope": {"pass": 45, "fail": 0}, "harness": {"pass": 45, "fail": 0},
