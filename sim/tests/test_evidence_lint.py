@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import copy_committed_record, track_calls, track_opens
+from conftest import copy_committed_record, reseal_committed_record, track_calls, track_opens
 from harness import append_only as ao
 from harness import evidence_lint as lint
 from harness import evidence_store as es
@@ -162,16 +162,13 @@ def test_hash_mismatch_fails(repo):
 
 def test_pass_record_with_dropped_corner_fails(repo):
     """Even a self-consistent rewrite (hashes fixed up) cannot claim 45 with 44."""
-    cdir = repo / f"sim/smoke-inverter/corners/{PASS_RID}"
+    exp = repo / "sim" / EXP.name
+    cdir = exp / "corners" / PASS_RID
     rep = json.loads((cdir / "report.json").read_text())
     rep["corners"].pop()
     (cdir / "report.json").write_text(json.dumps(rep, indent=2) + "\n")
     m = json.loads((cdir / "evidence.json").read_text())
-    m["files"]["report.json"] = lint.sha256_file(cdir / "report.json")
-    (cdir / "evidence.json").write_text(json.dumps(m, indent=2, sort_keys=True) + "\n")
-    rec = repo / f"sim/smoke-inverter/records/{PASS_RID}.md"
-    rec.write_text(re.sub(r"evidence\.json sha256 `[0-9a-f]{64}`",
-                          f"evidence.json sha256 `{lint.sha256_file(cdir / 'evidence.json')}`", rec.read_text()))
+    reseal_committed_record(exp, PASS_RID, m, ("report.json",))
     assert any("missing from report" in x for x in problems(repo, append_only=False))
 
 
@@ -411,15 +408,11 @@ def both_matrices(repo):
 def reseal(repo, exp, rid, edit):
     """Apply `edit(cdir, manifest)` to a record's evidence, then re-seal every hash (the member
     hashes and the Links citation), so only the semantic checks can notice."""
-    cdir = repo / "sim" / exp.name / "corners" / rid
+    scratch_exp = repo / "sim" / exp.name
+    cdir = scratch_exp / "corners" / rid
     m = json.loads((cdir / "evidence.json").read_text())
     edit(cdir, m)
-    for name in m["files"]:
-        m["files"][name] = lint.sha256_file(cdir / name)
-    (cdir / "evidence.json").write_text(json.dumps(m, indent=2, sort_keys=True) + "\n")
-    rec = repo / "sim" / exp.name / "records" / f"{rid}.md"
-    rec.write_text(re.sub(r"evidence\.json sha256 `[0-9a-f]{64}`",
-                          f"evidence.json sha256 `{lint.sha256_file(cdir / 'evidence.json')}`", rec.read_text()))
+    reseal_committed_record(scratch_exp, rid, m, m["files"])
 
 
 def rewrite_matrix(cdir, edit):
@@ -859,3 +852,16 @@ def test_the_three_passes_share_one_listing_of_sim(tmp_path, monkeypatch):
         "a-dual: summary", "b-dual: summary", "c-campaigns: summary",
         "a-dual: mc", "b-dual: mc"]
     assert listed.count(sim) == 1
+
+
+def test_uncited_entries_skips_only_regular_markdown_in_campaigns(tmp_path):
+    for sub in ("corners", "campaigns"):
+        d = tmp_path / sub
+        (d / "dir.md").mkdir(parents=True)
+        (d / "file.md").write_text("")
+        (d / "cited.log").write_text("")
+    finding = "no summary record cites it"
+    assert lint.uncited_entries(tmp_path / "corners", {"cited"}) == [
+        f"corners/dir.md: {finding}", f"corners/file.md: {finding}"]
+    assert lint.uncited_entries(tmp_path / "campaigns", {"cited"}) == [f"campaigns/dir.md: {finding}"]
+    assert lint.uncited_entries(tmp_path / "netlist-snapshots", set()) == []

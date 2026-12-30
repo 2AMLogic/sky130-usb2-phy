@@ -48,11 +48,11 @@
     "path": "flow/build/utmi-top-postlayout/.klt/extract/usb_utmi_top.spef",
     "scope": "repo"
   },
-  "worst_slack_ns": 4.07188,
+  "worst_slack_ns": 4.0233,
   "total_negative_slack_ns": 0,
-  "worst_hold_slack_ns": 0.20381,
+  "worst_hold_slack_ns": 0.22297,
   "total_negative_hold_slack_ns": 0,
-  "fmax_mhz": 567.153,
+  "fmax_mhz": 562.195,
   "timing_status": "constrained",
   "constraint_completeness": {
     "status": "incomplete",
@@ -109,9 +109,9 @@
     "status": "ok",
     "check_type": "setup",
     "engine_check_role": "setup",
-    "startpoint": "u_rx_path/u_rx_framer/_739_/Q",
-    "endpoint": "u_rx_path/u_rx_framer/_739_/D",
-    "slack_ns": 4.07188,
+    "startpoint": "u_rx_path/u_rx_framer/_814_/Q",
+    "endpoint": "u_rx_path/u_rx_framer/_839_/D",
+    "slack_ns": 4.0233,
     "consistent_with_aggregate": true,
     "reason": null
   },
@@ -119,9 +119,9 @@
     "status": "ok",
     "check_type": "removal",
     "engine_check_role": "removal",
-    "startpoint": "_55_/Q",
-    "endpoint": "_19_/RESET_B",
-    "slack_ns": 0.20381,
+    "startpoint": "u_rx_path/u_rx_cdc/_340_/Q",
+    "endpoint": "u_rx_path/u_rx_cdc/_295_/RESET_B",
+    "slack_ns": 0.22297,
     "consistent_with_aggregate": true,
     "reason": null
   },
@@ -132,51 +132,51 @@
       {
         "check_type": "setup",
         "engine_check_role": "setup",
-        "startpoint": "u_rx_path/u_rx_framer/_739_/Q",
-        "endpoint": "u_rx_path/u_rx_framer/_739_/D",
-        "slack_ns": 4.07188
+        "startpoint": "u_rx_path/u_rx_framer/_814_/Q",
+        "endpoint": "u_rx_path/u_rx_framer/_839_/D",
+        "slack_ns": 4.0233
       },
       {
         "check_type": "recovery",
         "engine_check_role": "recovery",
         "startpoint": "u_rx_path/u_rx_cdc/_342_/Q",
-        "endpoint": "u_rx_path/u_bit_destuffer/_37_/SET_B",
-        "slack_ns": 5.15867
+        "endpoint": "u_rx_path/u_rx_cdc/_307_/RESET_B",
+        "slack_ns": 5.59343
       },
       {
         "check_type": "setup",
         "engine_check_role": "setup",
         "startpoint": "u_rx_path/u_rx_cdc/_324_/Q",
         "endpoint": "u_rx_path/u_rx_cdc/_274_/D",
-        "slack_ns": 31.5698
+        "slack_ns": 31.55426
       }
     ],
     "hold": [
       {
         "check_type": "removal",
         "engine_check_role": "removal",
-        "startpoint": "_55_/Q",
-        "endpoint": "_19_/RESET_B",
-        "slack_ns": 0.20381
+        "startpoint": "u_rx_path/u_rx_cdc/_340_/Q",
+        "endpoint": "u_rx_path/u_rx_cdc/_295_/RESET_B",
+        "slack_ns": 0.22297
       },
       {
         "check_type": "hold",
         "engine_check_role": "hold",
-        "startpoint": "u_rx_path/u_rx_cdc/_341_/Q",
-        "endpoint": "u_rx_path/u_rx_cdc/_342_/D",
-        "slack_ns": 0.33715
+        "startpoint": "u_rx_path/u_rx_cdc/_303_/Q",
+        "endpoint": "u_rx_path/u_rx_cdc/_304_/D",
+        "slack_ns": 0.33791
       },
       {
         "check_type": "hold",
         "engine_check_role": "hold",
-        "startpoint": "u_rx_path/u_rx_cdc/_317_/Q",
-        "endpoint": "u_rx_path/u_rx_cdc/_321_/D",
-        "slack_ns": 0.33716
+        "startpoint": "_29_/Q",
+        "endpoint": "_37_/D",
+        "slack_ns": 0.3394
       }
     ]
   },
-  "clock_skew_ns": 0.01764,
-  "estimated_power_mw": 2.7503,
+  "clock_skew_ns": 0.02118,
+  "estimated_power_mw": 2.8795,
   "power_basis": {
     "activity_source": "engine_default",
     "activity": null,
@@ -192,11 +192,14 @@
       "name": "sky130A",
       "source": "PDK_ROOT environment variable",
       "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+      "ambiguous_sources": [
+        "search root: ~/.volare"
+      ],
       "install": {
         "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
         "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
         "via": "artifact-broker",
-        "synced": "2026-12-26T06:19:48Z"
+        "synced": "2026-11-23T07:17:36Z"
       },
       "store_layout": "manager_family"
     },
@@ -210,21 +213,21 @@
       }
     },
     "input": {
-      "content_hash": "sha256:b430af01ecaa82f746e4ea3c8b9d640cc74d616baec558064f4eb8955aabda8f",
+      "content_hash": "sha256:456f0d33de8267dc597196f5c285c647204f40597123f5286d6f8db268d0ffc8",
       "role": "layout"
     }
   },
   "spef_annotation": {
-    "nets_annotated": 985,
-    "nets_total": 985,
-    "design_nets_annotated": 983,
-    "design_nets_total": 983,
+    "nets_annotated": 1065,
+    "nets_total": 1065,
+    "design_nets_annotated": 1063,
+    "design_nets_total": 1063,
     "design_nets_missing_sample": [],
     "reader_warning_count": 0,
     "reader_warning_sample": [],
-    "unannotated_driver_count": 44,
+    "unannotated_driver_count": 45,
     "partially_unannotated_driver_count": 4,
-    "floating_driver_count": 44,
+    "floating_driver_count": 45,
     "floating_driver_sample": [
       "_56_/LO",
       "_57_/LO",
@@ -268,7 +271,7 @@
   "sdf": {
     "path": "flow/build/utmi-top-postlayout/.klt/sta/usb_utmi_top.tt_025C_1v80.sdf",
     "scope": "repo",
-    "content_hash": "sha256:7e5c2ae6148222635ec396ad92731a30cea14ded07dc314ebc23a727dd77eb04"
+    "content_hash": "sha256:bdb348741544bccc969ca285eade489037e299ed88a38d54f2d74aab6c2bb7ce"
   },
   "electrical_checks": {
     "parasitics_source": "spef",
@@ -308,37 +311,37 @@
     }
   },
   "engine_log": {
-    "invocation_id": "9eb614cfe0f24398af8724060a291401",
+    "invocation_id": "b9411a663c564e7cbb9fbba237b2f042",
     "script_name": "sta_usb_utmi_top.tcl",
     "script_path": {
       "path": "flow/build/utmi-top-postlayout/.klt/sta/sta_usb_utmi_top.tcl",
       "scope": "repo"
     },
-    "script_sha256": "c9755d5553dd9dd5c1f9bb8817c84d9d166b95450ae314e520042a7fca998656",
+    "script_sha256": "6756e05cdffc858f4b2df953f533926d8d648ff4e38bde078586816f39c1067e",
     "metrics_path": {
       "path": "flow/build/utmi-top-postlayout/.klt/sta/usb_utmi_top_metrics.json",
       "scope": "repo"
     },
     "outcome": "exited",
     "returncode": 0,
-    "container_id": "847cfd8c15ec994ed25d20f73578df4c8842343aa26390156057e02e95ad4b85",
+    "container_id": null,
     "directory": {
-      "path": "flow/build/utmi-top-postlayout/.klt/sta/openroad-logs/9eb614cfe0f24398af8724060a291401",
+      "path": "flow/build/utmi-top-postlayout/.klt/sta/openroad-logs/b9411a663c564e7cbb9fbba237b2f042",
       "scope": "repo"
     },
     "stdout_path": {
-      "path": "flow/build/utmi-top-postlayout/.klt/sta/openroad-logs/9eb614cfe0f24398af8724060a291401/stdout.log",
+      "path": "flow/build/utmi-top-postlayout/.klt/sta/openroad-logs/b9411a663c564e7cbb9fbba237b2f042/stdout.log",
       "scope": "repo"
     },
     "stderr_path": {
-      "path": "flow/build/utmi-top-postlayout/.klt/sta/openroad-logs/9eb614cfe0f24398af8724060a291401/stderr.log",
+      "path": "flow/build/utmi-top-postlayout/.klt/sta/openroad-logs/b9411a663c564e7cbb9fbba237b2f042/stderr.log",
       "scope": "repo"
     },
     "metadata_path": {
-      "path": "flow/build/utmi-top-postlayout/.klt/sta/openroad-logs/9eb614cfe0f24398af8724060a291401/invocation.json",
+      "path": "flow/build/utmi-top-postlayout/.klt/sta/openroad-logs/b9411a663c564e7cbb9fbba237b2f042/invocation.json",
       "scope": "repo"
     },
     "retention_errors": []
   },
-  "spef_content_hash": "sha256:7fef608b87f3ca53c6707818612076582d0fcd3a2e32c3ae1c77dbde03e1f631"
+  "spef_content_hash": "sha256:d266389cc8778d6f409aaf2bbfcbfc6936cdc364f342d774b15694483c0e71cc"
 }

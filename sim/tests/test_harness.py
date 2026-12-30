@@ -141,12 +141,25 @@ def stub_klt(monkeypatch, tmp_path, report=None, error=None):
             log = tmp_path / f"{c['process']}{c['temperature_c']}{c['supply_v']['vsup']}.log"
             log.write_text("ngspice log\n")
             c["artifacts"] = {"log": str(log)}
-        body = (workdir / "body.spice").read_bytes()
+        request = json.loads((workdir / "request.json").read_bytes())
+        body = (workdir / request["netlist"]).read_bytes()
         rep["environment"]["netlist_sha256"] = runner.sha256_bytes(body)
         return rep, "", 0
 
     monkeypatch.setattr(runner, "invoke_klt", fake)
     return calls
+
+
+def test_runner_stages_deck_at_generated_netlist_name(sandbox, monkeypatch, tmp_path):
+    request = rs.build_request(TB, MATRIX, backend="batch")
+    request["netlist"] = "renamed.spice"
+    monkeypatch.setattr(rs, "build_request", lambda *args, **kwargs: request)
+    stub_klt(monkeypatch, tmp_path)
+
+    assert run_corners.main(["smoke-inverter", "--no-write"]) == 0
+    work, = (runner.WORK_DIR / "smoke-inverter").iterdir()
+    deck = sandbox / "smoke-inverter/testbench" / TB["netlist"]
+    assert (work / request["netlist"]).read_bytes() == deck.read_bytes()
 
 
 def test_batch_success_writes_a_record_the_lint_accepts(sandbox, monkeypatch, tmp_path):

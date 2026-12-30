@@ -13,6 +13,132 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-30
 
+- **Issue #1513** (closed): Derive D+ pull-up load bench names for row 6-14 from the renderer
+- **PR #1540**: Derive D+ pull-up limit mappings from the rendered host loads
+- **Issue #1530** (closed): Share the committed evidence resealing helper across simulation lint tests
+- **PR #1541**: Share scratch evidence resealing across simulation lint tests
+- **Issue #1536** (closed): Stage the PVT deck at the filename in the generated request
+- **PR #1543**: fix(sim): stage the PVT deck at the requested filename
+- **PR #1529**: Retire the UTMI stub cocotb smoke test
+- **PR #1525**: sim: drop the historical Markdown output path from the record writers
+- **PR #1527**: fix: publish UTMI STA and DRC inputs captured at launch
+- **PR #1524**: Remove the synthesis corner override left by the retired UTMI stub driver
+- **PR #1523**: test(sim): run PEX snapshots through the CI manifest check
+- **Issue #1379** (closed): Reuse bits_of_int for CRC5 and CRC16 wire encoding
+- **PR #1400**: Reuse bits_of_int for CRC5 and CRC16 wire encoding
+- **Issue #1497** (closed): Read receiver skew probe cases and windows from the pad-crossover cards
+- **PR #1507**: fix: discover receiver skew sets and windows from pad cards
+- **Issue #1491** (closed): Use the written bytes to cite UTMI synthesis artifacts
+- **PR #1504**: Cite UTMI synthesis artifacts from the bytes written
+- **Issue #1460** (closed): Derive the analog native report citation pin once
+- **PR #1479**: Reuse the citation pin for native analog report checks
+- **Issue #1493** (closed): Share the D+ and D− physical-check settings
+- **PR #1510**: Share physical-check settings for the D+ and D− receivers
+- **Issue #1466** (closed): Print flow lint findings and warnings through one formatter
+- **PR #1485**: Print flow lint findings and warnings through one formatter
+- **Issue #1499** (closed): Use stage keys for UTMI post-layout evidence filenames
+- **PR #1509**: Use stage keys for UTMI post-layout evidence filenames
+- **Issue #1496** (closed): Use the validated PVT point count in the matrix loader and listing
+- **PR #1505**: sim: use the validated PVT point count in the matrix loader and listing
+- **Issue #1462** (closed): Remove the unused root argument from _item7_envelope_rel in signoff tests
+- **PR #1472**: test(signoff): drop unused root argument from item 7 envelope helper
+- **Issue #1482** (closed): Keep the PVT ngspice log collection inside the recording path
+- **PR #1503**: Keep the PVT ngspice log collection inside the recording path
+- **Issue #1492** (closed): Skip synthetic PEX envelopes in tests that reject before submission
+- **PR #1501**: test: skip unused PEX envelopes in pre-submission rejection cases
+- **PR #1500**: docs: Guide document maintenance update
+- **Issue #1464** (closed): Derive receiver edge-skew limit names from the testbench generator
+- **PR #1475**: refactor: share receiver skew offset names with spec limits
+- **Issue #1450** (closed): Pass the received bits directly to USB packet CRC residue checks
+- **PR #1495**: refactor: reuse received bits for USB packet CRC checks
+- **Issue #1458** (closed): Derive the PEX equivalence result from its diagnostic rows
+- **PR #1477**: Derive PEX equivalence from diagnostic row verdicts
+- **Issue #1489** (closed): Share the maximum stuffed field length between TX capture and the RX watchdog test
+- **Issue #1465** (closed): Share prefixed SHA-256 helpers between flow records and signoff
+- **PR #1490**: Share prefixed SHA-256 helpers between flow records and signoff
+- **Issue #1441** (closed): Share analog citation list validation in the item 5 and 6 signoff checks
+- **PR #1473**: Share analog citation list validation in signoff checks
+- **Issue #1487** (closed): Drop seven never-passed parameters from the USB FS scenario builders
+- **Issue #1494** (closed): Drop the never-passed initial line state from SplitReceiverTransceiver
+- **Issue #1478** (closed): Require the nominal deck cache in mismatch build_body so paired tests share one source read
+- **PR #1483**: Require the nominal deck cache in mismatch build_body
+- **Issue #1459** (closed): Remove unused RBASE bounds from the D+ pull-up layout generator
+- **PR #1481**: Remove unused RBASE bounds from the D+ pull-up layout generator
+- **Issue #1470** (closed): Format simulation artifact manifest citations in one place
+- **PR #1488**: refactor(sim): share the artifact manifest citation formatter
+- **Issue #1455** (closed): Share analog layout report filenames between the writer and evidence gates
+- **PR #1484**: Share analog layout report filenames across evidence checks
+- **Issue #1463** (closed): Scan stored Monte Carlo manifest names once per coverage check
+- **PR #1474**: Scan stored Monte Carlo manifest names once per coverage check
+- **Issue #1453** (closed): Derive generated V(DP) measurement names from the trim declaration
+- **PR #1480**: Derive pull-up voltage measurement names from the trim declaration
+- **Issue #1456** (closed): Inline committed_source_digest in the shared source freshness test
+- **PR #1467**: Inline committed_source_digest in the shared source freshness test
+- **Issue #1454** (closed): Derive PVT corner and run verdicts from grading diagnostics
+- **PR #1476**: Derive PVT corner and run verdicts from grading diagnostics
+- **Issue #1444** (closed): Drop the per-experiment text cache from flow lint
+- **PR #1469**: Drop the per-experiment decoded text cache from flow lint
+- **Issue #1442** (closed): Declare each PEX output filename once
+- **PR #1471**: Declare each PEX output filename once
+- **Issue #1440** (closed): Remove the upload-time reread of Monte Carlo campaign reports
+- **PR #1468**: Remove the upload-time reread of Monte Carlo campaign reports
+- **Issue #1390** (closed): Archive the inputs already written for Monte Carlo yield grading
+- **PR #1414**: fix: archive mismatch yield inputs as written for grading
+- **Issue #1418** (closed): Reuse the split receiver’s picosecond wait in the RX packet-start sweep
+- **PR #1461**: Reuse the split receiver's picosecond wait in the RX packet-start sweep
+- **Issue #1413** (closed): Use the layout directory basename for LeafConfig.block
+- **PR #1437**: refactor(analog): derive the check runner block from the leaf directory
+- **Issue #1404** (closed): Share one build-and-parse helper across the seven USB stimulus scenarios
+- **PR #1425**: Share one build-and-parse helper across the seven USB stimulus scenarios
+- **Issue #1383** (closed): Exercise repeated-corner verdict reduction directly in grade_corners
+- **PR #1396**: test: exercise repeated-corner verdict reduction directly in grade_corners
+- **Issue #1430** (closed): Decode Markdown record-meta headers through parse_record_meta
+- **PR #1445**: flow: decode record-meta headers through parse_record_meta
+- **Issue #1317** (closed): Use the D+ pull-up trim settings in the PEX report
+- **PR #1351**: Report the configured D+ pull-up trim count and load in PEX grading
+- **Issue #1427** (closed): Reuse each UTMI post-layout path for its digest lookup
+- **PR #1448**: Reuse each UTMI post-layout path for its digest lookup
+- **Issue #1392** (closed): Build receiver edge-skew test measurements once per report
+- **PR #1431**: Build receiver-skew test measurements once per report
+- **Issue #1433** (closed): Pin UTMI post-layout JSON from the bytes the writer emits
+- **PR #1451**: Pin UTMI post-layout JSON from the bytes written
+- **Issue #1428** (closed): Share the single-ended receiver circuit body across threshold and Monte Carlo decks
+- **PR #1449**: Share the single-ended receiver SPICE circuit body
+- **Issue #1432** (closed): Use one list of excluded sample counts in mismatch grading and evidence lint
+- **PR #1443**: Use one list of excluded sample counts in mismatch grading and evidence lint
+- **Issue #1422** (closed): Derive receiver overlap formulas from the crossing directions
+- **PR #1446**: Derive receiver overlap formulas from the crossing directions
+- **Issue #1424** (closed): Check hold slack once when linting item 5 eligibility
+- **PR #1438**: refactor: reuse the audited hold result for item 5 eligibility
+- **Issue #1415** (closed): Use Python’s standard text wrapper for D+ pull-up deck comments
+- **PR #1436**: refactor(sim): use textwrap for D+ pull-up load comments
+- **Issue #1420** (closed): Feed synthetic library bytes directly into resistor-set tests
+- **PR #1439**: test: feed synthetic library bytes directly into resistor-set tests
+- **Issue #1411** (closed): Verify shared PEX grading through the existing runtime probe
+- **PR #1416**: Verify all four PEX graders return the shared report
+- **Issue #1421** (closed): Use the shared artifact manifest loader for analog evidence citations
+- **PR #1435**: fix: report unreadable artifact manifests for each citation
+- **PR #1429**: docs: Guide document maintenance update
+- **Issue #1423** (closed): Require the ERC klt command in run_erc and drop its test-only release fallback
+- **PR #1434**: Require the ERC klt command in run_erc and drop its test-only release fallback
+- **Issue #1394** (closed): Keep one map of valid R_eff values in the trim evaluator
+- **PR #1405**: sim: keep one map of valid R_eff values in the trim evaluator
+- **Issue #1393** (closed): Read requested corner IDs directly in the PEX runner tests
+- **Issue #1385** (closed): Reuse the selected GDS citation in the physical ERC check
+- **Issue #1384** (closed): Use one klt synthesis fake for all ten synth_once test setups
+- **Issue #1401** (closed): Use the shared digest implementation in the signoff checker
+- **Issue #1363** (closed): Simplify RX framer shift registers by storing only seven history bits
+- **Issue #1389** (closed): Publish the UTMI ERC report from the bytes checked in memory
+- **Issue #1382** (closed): Check flow configuration reads in two lint passes
+- **Issue #1386** (closed): Drop the unused campaign kind from the mismatch report fixture
+- **Issue #1391** (closed): Check exclusive snapshot creation on one leaf
+- **Issue #1380** (closed): Require the pin reader in the analog evidence lint and drop its unused fallbacks
+- **Issue #1371** (closed): Move the test-only check_repo manifest wrapper into test_evidence_store.py
+- **Issue #1372** (closed): Reuse sha256_bytes in mismatch fixture builders
+- **Issue #1368** (closed): Consolidate four clean signoff rehash tests
+- **PR #1373**: test(signoff): consolidate four clean rehash read-count tests
+- **PR #1292**: docs: Guide document maintenance update
+- **PR #1259**: docs: Guide document maintenance update
 - **PR #1410**: Read requested corner IDs directly in PEX runner tests
 - **PR #1402**: Reuse the selected GDS citation in the physical ERC check
 - **PR #1419**: test: use one klt synthesis fake for the synth_once setups
