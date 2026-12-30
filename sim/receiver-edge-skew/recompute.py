@@ -40,7 +40,6 @@ TOL_S = 1e-12      # 1 ps between the waveform and a `.meas` crossing time
 TOL_V = 1e-3       # 1 mV on the crossover voltage
 DIRECTIONS = {"jk": {"rxd": "fall", "rxdp": "fall", "rxdm": "rise"},
               "kj": {"rxd": "rise", "rxdp": "rise", "rxdm": "fall"}}
-SET_RE = re.compile(r"^t_rxd_(?!first_|last_)(\w+)_(?:jk|kj)_ns$")
 PAD_RE = re.compile(r"FROM=([\d.]+)([num]) TO=([\d.]+)([num])")
 MEAS_RE = re.compile(r"^(?P<name>\w+)\s*=\s*(?P<value>-?\d+(?:\.\d+)?e[+-]?\d+|failed)\s*$", re.M)
 SUPPLY_RE = re.compile(r"^vsup vdd 0 dc \S+", re.M)
@@ -122,11 +121,18 @@ def parse_meas(text: str) -> dict[str, float | None]:
     return {m["name"]: (None if m["value"] == "failed" else float(m["value"])) for m in MEAS_RE.finditer(text)}
 
 
-def windows(tb: dict) -> dict[str, tuple[float, float]]:
+def sets_of(tb: dict) -> list[str]:
+    """Stimulus sets in deck order, one J -> K pad-crossover card per set."""
+    prefix, suffix = "t_pad_", "_jk_ns"
+    return [name.removeprefix(prefix).removesuffix(suffix) for name in tb["measure"]
+            if name.startswith(prefix) and name.endswith(suffix)]
+
+
+def windows(tb: dict, first_set: str) -> dict[str, tuple[float, float]]:
     """The two transition windows in seconds, read from the bench's pad-crossover cards."""
     out = {}
     for d in ("jk", "kj"):
-        m = PAD_RE.search(tb["measure"][f"t_pad_e4_c1p3_{d}_ns"]["spice"])
+        m = PAD_RE.search(tb["measure"][f"t_pad_{first_set}_{d}_ns"]["spice"])
         if m[2] != m[4]:
             raise ValueError("FROM and TO in different units")
         out[d] = (float(m[1]) * UNIT[m[2]], float(m[3]) * UNIT[m[4]])
@@ -152,16 +158,6 @@ def build_deck(body: str, lib: str, section: str, temp: float, supply: float, ca
         ".end",
         "",
     ])
-
-
-def sets_of(tb: dict) -> list[str]:
-    """The (edge rate, crossover) sets a bench declares, in deck order of first appearance."""
-    seen: list[str] = []
-    for n in tb["measure"]:
-        m = SET_RE.match(n)
-        if m and m[1] not in seen:
-            seen.append(m[1])
-    return seen
 
 
 def _compare(name: str, wave, other, scale: dict) -> tuple[bool, str]:
@@ -202,6 +198,7 @@ def main(argv=None) -> int:
     work = args.work / tag
     work.mkdir(parents=True, exist_ok=True)
     sets = sets_of(tb)
+    win = windows(tb, sets[0])
     names = ["half"] + [f"{n}_{s}" for s in sets for n in ("dp", "dm", "rxd", "rxdp", "rxdm")]
     wr = work / "wave.dat"
     deck = build_deck(body, env["lib"], args.corner, args.temp, args.supply,
@@ -219,7 +216,6 @@ def main(argv=None) -> int:
         return 2
     meas = parse_meas(log)
     t, v = parse_wrdata(wr, names)
-    win = windows(tb)
     scale = {n: m.get("scale", 1.0) for n, m in tb["measure"].items()}
     recorded: dict = {}
     if args.report:
