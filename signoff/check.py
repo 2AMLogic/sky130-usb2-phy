@@ -86,9 +86,6 @@ from functools import partial
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO_ROOT / "flow"))
-from record_projections import parse_record_meta  # noqa: E402  (path set above on purpose)
-
 SIGNOFF_DIR = REPO_ROOT / "signoff"
 MANIFEST = SIGNOFF_DIR / "block-manifest.json"
 REPORT = SIGNOFF_DIR / "signoff-report.json"
@@ -99,6 +96,7 @@ sys.path.insert(0, str(REPO_ROOT / "flow"))
 from record_projections import (  # noqa: E402  (path set above on purpose)
     SKY130_ERC_DECK,
     is_pinned_erc_deck,
+    parse_record_meta,
 )
 
 # The single artifact the item-8 generic envelope wraps today. Keep in one
