@@ -438,17 +438,21 @@ def read_record_meta(path: Path) -> dict:
     return json.loads(text[start : text.index("-->", start)])
 
 
-def latest_record_of_kind(records_dir: Path, corner: str, kind: str) -> str | None:
-    """The newest committed record id of one kind and corner, or `None`.
+def latest_record_with_meta(records_dir: Path, corner: str, kind: str) -> tuple[str, dict] | None:
+    """The newest committed record of one kind and corner, as `(id, meta)`, or `None`.
 
     Scoped to the kind on purpose: `utmi-top` holds synthesis-only, physical
     and postlayout-verification records side by side, and a record must never
     name another kind in `supersedes` (that would exempt it from freshness).
+
+    Candidates are read newest first and the search stops at the first match,
+    so a caller that needs the record's fields takes them from here instead of
+    reading the file again.
     """
     if not records_dir.is_dir():
         return None
-    ids = []
-    for path in records_dir.glob(f"*-{corner}.md"):
+    for path in sorted(records_dir.glob(f"*-{corner}.md"), key=lambda p: p.stem, reverse=True):
+        # `glob` reads `corner` as a pattern; the corner asked for is literal.
         if not path.stem.endswith(f"-{corner}"):
             continue
         try:
@@ -456,8 +460,14 @@ def latest_record_of_kind(records_dir: Path, corner: str, kind: str) -> str | No
         except (ValueError, json.JSONDecodeError):
             continue
         if meta.get("record_kind") == kind:
-            ids.append(path.stem)
-    return sorted(ids)[-1] if ids else None
+            return path.stem, meta
+    return None
+
+
+def latest_record_of_kind(records_dir: Path, corner: str, kind: str) -> str | None:
+    """The id alone of `latest_record_with_meta`, for a `supersedes` field."""
+    latest = latest_record_with_meta(records_dir, corner, kind)
+    return latest[0] if latest else None
 
 
 POWER_CONNECTIVITY_UNREPORTED_NOTE = (

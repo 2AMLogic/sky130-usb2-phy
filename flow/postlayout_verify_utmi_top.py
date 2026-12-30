@@ -79,7 +79,7 @@ from typing import Callable
 FLOW_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(FLOW_DIR))
 import run_flow  # noqa: E402  (path set above on purpose)
-from run_flow import latest_record_of_kind, read_record_meta  # noqa: E402  (path set above on purpose)
+from run_flow import latest_record_of_kind, latest_record_with_meta  # noqa: E402  (path set above on purpose)
 from record_projections import (  # noqa: E402
     WHITEBOX_TESTS,
     ClockCoverageError,
@@ -644,16 +644,15 @@ def physical_record_for_layout(records_dir: Path, artifacts: dict[str, str]) -> 
     `ss_n40C_1v60` corner's (decision record 0017), whichever corner this
     stage's delays are derived at.
     """
-    latest = latest_record_of_kind(records_dir, LAYOUT_OF_RECORD_CORNER, "physical")
-    if latest is None:
+    found = latest_record_with_meta(records_dir, LAYOUT_OF_RECORD_CORNER, "physical")
+    if found is None:
         raise StageError(
             f"no physical record of {LAYOUT_OF_RECORD_CORNER} under {run_flow.rel_to_repo(records_dir)}"
         )
+    latest, meta = found
     recorded = {
         entry.get("path"): entry.get("content_hash")
-        for entry in (read_record_meta(records_dir / f"{latest}.md").get("provenance") or {}).get(
-            "artifacts", []
-        )
+        for entry in (meta.get("provenance") or {}).get("artifacts", [])
     }
     for rel, digest in artifacts.items():
         if recorded.get(rel) != digest:
