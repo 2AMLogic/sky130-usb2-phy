@@ -462,15 +462,6 @@ class StageReport(NamedTuple):
     contents: bytes
 
 
-def report_bytes(envelope: dict) -> bytes:
-    """A stage report as `run_flow.write_json` writes it, serialized once.
-
-    The same bytes are the work directory's scratch report and, for a
-    record-producing run, the archived copy, so the two cannot differ.
-    """
-    return (json.dumps(envelope, indent=2) + "\n").encode("utf-8")
-
-
 def stage_netlist(work: Path) -> tuple[Path, str]:
     """Copy the committed netlist into the per-corner work directory, byte for byte.
 
@@ -812,7 +803,7 @@ def run_corner(
 
     def record(stage, envelope, request_name=None):
         results[stage] = envelope
-        contents = report_bytes(envelope)
+        contents = run_flow.json_bytes(envelope)
         (work / REPORT_NAMES[stage]).write_bytes(contents)
         files[stage] = {"envelope": REPORT_NAMES[stage]}
         if request_name:
