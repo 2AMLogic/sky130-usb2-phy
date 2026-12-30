@@ -51,7 +51,7 @@ records. See §4 for the scope of those records.
 ## 1. Evidence records this report indexes
 
 §2 names the analog sim records row by row, and §1.1 gives the account of
-their re-qualification. §1.2 to §1.7 date the digital flow re-mints.
+their re-qualification. §1.2 to §1.15 date the digital flow re-mints.
 
 The stub's records are in
 [`flow/smoke-utmi_stub/records/`](../flow/smoke-utmi_stub/records/). The
@@ -476,6 +476,25 @@ run that suite, so the two were re-minted, at `ac8d48c`:
 The netlist and the committed layout did not move. `layout/usb_utmi_top.sdf`
 changed in its `(DATE …)` stamp. Item 7 (digital) cites the new post-layout
 record, and the verdict is unchanged at 17 of 22.
+
+### 1.15 Receiver skew offset re-mint (2026-12-30, #1188)
+
+Removing the previous-level argument from `ReceiverSkew.offset` changed the
+UTMI testbench and its transceiver model. Both records below were produced
+with klt 0.10.0 at `c476cc8`, after merging the shared RX monitor.
+
+| Experiment | Superseded record | New record |
+|---|---|---|
+| UTMI synthesis | `20261230-081440-ac8d48c-tt_025C_1v80` | `20261230-102100-c476cc8-tt_025C_1v80` |
+| UTMI post-layout | `20261230-082231-ac8d48c-tt_025C_1v80` | `20261230-102817-c476cc8-tt_025C_1v80` |
+
+Both synthesis runs reproduced the committed netlist byte for byte (995 cells,
+325 flip-flops). The RTL suite passed 41/41. The pre-layout gate suite passed
+40/41, with one synchronizer-depth test reading an internal RTL name.
+
+At `tt_025C_1v80`, extraction reproduced the committed SPEF. The SDF changed
+only in its date stamp. All 39 port-observable tests passed with SDF annotation.
+The full suite passed 39/41, with the two documented internal-name failures.
 
 ## 2. `spec/usb2-phy.md` §6 — per-row evidence index
 
