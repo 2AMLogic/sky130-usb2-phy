@@ -75,12 +75,15 @@ FLOW_DIR = REPO_ROOT / "flow"
 
 sys.path.insert(0, str(FLOW_DIR))
 from record_projections import (  # noqa: E402  (path set above on purpose)
+    ANALOG_CURATED_LVS_REQUEST_FILENAME,
     ANALOG_REPORT_FILENAMES,
+    CLOCK_PORTS,
     LAYOUT_OF_RECORD_CORNER,
     LAYOUT_OF_RECORD_DECISION,
     LAYOUT_OF_RECORD_PATHS,
     PHYSICAL_REPORT_FILENAMES,
     PHYSICAL_REQUEST_FILENAMES,
+    POSTLAYOUT_OUTPUT_PATHS,
     POSTLAYOUT_REPORT_FILENAMES,
     POSTLAYOUT_REQUEST_FILENAMES,
     RECORD_KIND_ANALOG_LAYOUT,
@@ -100,7 +103,9 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     fv_counts,
     fv_netlist_source,
     is_pinned_erc_deck,
+    is_sentinel,
     parse_record_meta,
+    pass_problem,
     sdf_dropped_counts,
     supply_net_correspondence,
     supply_to_signal_pairings,
@@ -123,11 +128,6 @@ from harness import append_only as ao  # noqa: E402
 # lint itself digests through `FileReads`, so a file is read once per invocation.
 from harness.integrity import prefixed_sha256_bytes as sha256_bytes  # noqa: E402
 from harness.integrity import prefixed_sha256_file as sha256_file  # noqa: E402
-
-# OpenSTA reports 1e+39 when a design has no constrained timing path at all.
-# It is a positive number, so a naive `wns >= 0` gate reads it as an enormous
-# margin. Anything at or beyond this magnitude is the sentinel, not a slack.
-UNCONSTRAINED_SENTINEL_FLOOR = 1e30
 
 RECORD_ID_RE = re.compile(
     r"^(?P<date>\d{8})-(?P<time>\d{6})-(?P<sha>[0-9a-f]{7,40})-(?P<corner>[A-Za-z0-9_]+)$"
@@ -320,7 +320,6 @@ TIMING_RESULT_KEYS = {"verdict", "worst_slack_ns", "total_negative_slack_ns", "w
 # refuses any verdict, count or coverage figure the envelopes do not carry.
 # --------------------------------------------------------------------------
 PHYSICAL_TOP = "usb_utmi_top"
-PHYSICAL_CLOCK_DOMAINS = ("clk_144", "clk_utmi")
 PHYSICAL_LAYOUT_COPIES = tuple(LAYOUT_OF_RECORD_PATHS.values())
 # The lint reads ERC through `PHYSICAL_ERC_REPORT`, not the driver's `erc` entry.
 PHYSICAL_ENVELOPES = tuple(
@@ -375,10 +374,6 @@ PHYSICAL_REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = tuple(
 # annotation, its test selection and its per-domain coverage are re-derived
 # from the envelopes, never trusted from the record.
 # --------------------------------------------------------------------------
-POSTLAYOUT_LAYOUT_OUTPUTS = (
-    "layout/usb_utmi_top.spef",
-    "layout/usb_utmi_top.sdf",
-)
 POSTLAYOUT_REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = (
     ("schema", False),
     ("record_kind", False),
@@ -899,7 +894,7 @@ class FileReads:
         every post-layout record's clock coverage; `None` for a missing file."""
         return (
             self.text(REPO_ROOT / LAYOUT_OF_RECORD_PATHS["verilog"]),
-            self.text(REPO_ROOT / POSTLAYOUT_LAYOUT_OUTPUTS[1]),
+            self.text(REPO_ROOT / POSTLAYOUT_OUTPUT_PATHS["sdf"]),
         )
 
     def rtl_sources(self) -> list[str]:
@@ -1426,8 +1421,8 @@ def check_freshness(
     meta: dict,
     path: Path,
     findings: Findings,
-    superseded: set[str] | None = None,
     *,
+    is_superseded: bool = False,
     reads: FileReads,
 ) -> None:
     """Rule 4: every provenance input of a standing record still hashes to its pin.
@@ -1439,7 +1434,7 @@ def check_freshness(
     superseded record is not hashed at all; neither is a record of an
     experiment in `FROZEN_EXPERIMENTS`, which `lint_experiment` never sends here.
     """
-    if record_is_superseded(meta, superseded):
+    if is_superseded:
         return
     inputs = meta.get("provenance", {}).get("inputs")
     if not isinstance(inputs, list):
@@ -1450,31 +1445,6 @@ def check_freshness(
 # --------------------------------------------------------------------------
 # Rule 5 -- the timing gate
 # --------------------------------------------------------------------------
-def is_sentinel(value) -> bool:
-    return isinstance(value, (int, float)) and abs(value) >= UNCONSTRAINED_SENTINEL_FLOOR
-
-
-def pass_problem(wns, tns) -> str | None:
-    """Why a `pass` does not hold for these numbers, or None when it does.
-
-    The one constrained-pass rule, shared by the drivers (run_flow.evaluate_timing,
-    which produces the verdict) and the lint (check_timing_gate, which audits a
-    recorded one): WNS >= 0 AND TNS >= 0, from a real measurement. A slack that
-    is not a number is no measurement either: the rule says so for every
-    caller, since one of them (`physical_eligibility_problem`) asks without
-    having checked the record's types first (issue #710).
-    """
-    if not isinstance(wns, (int, float)) or not isinstance(tns, (int, float)):
-        return "WNS and TNS must both be numbers"
-    if is_sentinel(wns):
-        return "the unconstrained sentinel is not a measurement, so a 'pass' on it is a false claim"
-    if wns < 0:
-        return f"WNS is negative ({wns})"
-    if tns < 0:
-        return f"TNS is negative ({tns})"
-    return None
-
-
 def hold_slack_ok(wns, tns) -> bool:
     """True when hold WNS/TNS are real, non-negative measurements.
 
@@ -1577,7 +1547,7 @@ VALID_POWER_CONNECTIVITY_STATUSES = {"match", "mismatch", "unchecked", "unreport
 
 
 def check_power_connectivity(
-    meta: dict, path: Path, findings: Findings, superseded: set[str] | None = None
+    meta: dict, path: Path, findings: Findings, *, is_superseded: bool = False
 ) -> None:
     """`klt lvs`'s signal verdict says nothing about power -- issue #59.
 
@@ -1606,7 +1576,7 @@ def check_power_connectivity(
     earlier schema and stays exempt. A standing record with no `power` key is
     a finding, not a pass-by-omission.
     """
-    if record_is_superseded(meta, superseded):
+    if is_superseded:
         return
     if meta.get("record_kind") in (
         RECORD_KIND_SYNTH_ONLY,
@@ -1709,8 +1679,8 @@ def check_synthesis_only(
     meta: dict,
     path: Path,
     findings: Findings,
-    superseded: set[str] | None = None,
     *,
+    is_superseded: bool = False,
     reads: FileReads,
 ) -> None:
     """Hold a `synthesis-only` record to what it claims and to nothing more.
@@ -1725,7 +1695,6 @@ def check_synthesis_only(
     if meta.get("record_kind") != RECORD_KIND_SYNTH_ONLY:
         return
     name = path.name
-    is_superseded = record_is_superseded(meta, superseded)
     stages = meta.get("stages")
     if not isinstance(stages, dict):
         return  # reported by check_required_fields
@@ -2504,7 +2473,7 @@ def check_analog_layout(
     if isinstance(artifacts, list):
         names = {Path(str(a.get("path", ""))).name for a in artifacts if isinstance(a, dict)}
         required = set(ANALOG_REPORT_NAMES)
-        if f"layout/analog/{meta.get('block')}/request-lvs-curated.json" in hashed:
+        if f"layout/analog/{meta.get('block')}/{ANALOG_CURATED_LVS_REQUEST_FILENAME}" in hashed:
             required.add(ANALOG_REPORT_FILENAMES["lvs_curated"])
         missing = sorted(required - names)
         if missing:
@@ -2686,15 +2655,11 @@ def check_physical(
 
     # 10b. every request and envelope is committed, hashed, and this corner's own.
     artifacts = meta.get("provenance", {}).get("artifacts")
-    names = (
-        {Path(str(a.get("path", ""))).name for a in artifacts if isinstance(a, dict)}
-        if isinstance(artifacts, list)
-        else set()
-    )
+    cited = set(hashes_by_path(artifacts))
+    names = {Path(rel).name for rel in cited}
     missing = sorted(set(PHYSICAL_ENVELOPES + PHYSICAL_REQUESTS) - names)
     if missing:
         findings.add(tag, f"{name}: provenance.artifacts omits {missing}")
-    cited = {str(a.get("path")) for a in (artifacts or []) if isinstance(a, dict)}
     shared_outputs = (*PHYSICAL_LAYOUT_COPIES, PHYSICAL_ERC_REPORT)
     absent = sorted(set(shared_outputs) - cited)
     carries_layout = bool(cited.intersection(shared_outputs))
@@ -2815,7 +2780,7 @@ def check_physical(
                 f"{name}: timing.coverage.clocks_applied[{index}].port must be a string, "
                 f"got {port!r}",
             )
-    undeclared = sorted(set(PHYSICAL_CLOCK_DOMAINS) - applied_ports)
+    undeclared = sorted(set(CLOCK_PORTS) - applied_ports)
     if undeclared:
         findings.add(
             tag,
@@ -3109,11 +3074,7 @@ def check_postlayout(
                 )
 
     artifacts = meta.get("provenance", {}).get("artifacts")
-    artifact_hashes = (
-        {str(a.get("path")): a.get("content_hash") for a in artifacts if isinstance(a, dict)}
-        if isinstance(artifacts, list)
-        else {}
-    )
+    artifact_hashes = hashes_by_path(artifacts)
     artifact_names = {Path(rel).name for rel in artifact_hashes}
     missing = sorted(
         {*POSTLAYOUT_REPORT_FILENAMES.values(), *POSTLAYOUT_REQUEST_FILENAMES.values()}
@@ -3121,7 +3082,8 @@ def check_postlayout(
     )
     if missing:
         findings.add(tag, f"{name}: provenance.artifacts omits {missing}")
-    absent = sorted(set(POSTLAYOUT_LAYOUT_OUTPUTS) - set(artifact_hashes))
+    output_paths = POSTLAYOUT_OUTPUT_PATHS.values()
+    absent = sorted(rel for rel in output_paths if rel not in artifact_hashes)
     if absent:
         findings.add(
             tag,
@@ -3129,7 +3091,8 @@ def check_postlayout(
             "lint re-hashes against the envelopes",
         )
     replaced = set()
-    spef_rel, sdf_rel = POSTLAYOUT_LAYOUT_OUTPUTS
+    spef_rel = POSTLAYOUT_OUTPUT_PATHS["spef"]
+    sdf_rel = POSTLAYOUT_OUTPUT_PATHS["sdf"]
     cited_rows: dict[str, dict] = {}
     if isinstance(artifacts, list):
         # The envelopes are cited once, here: the same paths the hash pass
@@ -3138,7 +3101,7 @@ def check_postlayout(
         replaced = check_hashed_entries(
             artifacts, name, "artifacts", tag, findings,
             reads=reads,
-            exempt=lambda rel: is_superseded and rel in POSTLAYOUT_LAYOUT_OUTPUTS,
+            exempt=lambda rel: is_superseded and rel in output_paths,
         )
 
     extract = stages.get("parasitics_extract") or {}
@@ -3183,8 +3146,8 @@ def check_postlayout(
             if sta.get(key) != sta_env.get(key):
                 findings.add(tag, f"{name}: stages.sta_sdf.{key} is {sta.get(key)!r} but the envelope says {sta_env.get(key)!r}")
         clocks = {c.get("port") for c in ((sta_env.get("clock_targets") or {}).get("clocks") or [])}
-        if clocks != set(PHYSICAL_CLOCK_DOMAINS):
-            findings.add(tag, f"{name}: the SDF-producing session constrained {sorted(clocks)}, not both {PHYSICAL_CLOCK_DOMAINS}")
+        if clocks != set(CLOCK_PORTS):
+            findings.add(tag, f"{name}: the SDF-producing session constrained {sorted(clocks)}, not both {CLOCK_PORTS}")
         spef_hash = "sha256:" + str(sta_env.get("spef_content_hash", "")).removeprefix("sha256:")
         sdf_hash = (sta_env.get("sdf") or {}).get("content_hash")
         if (sta.get("spef") or {}).get("sha256") != spef_hash or spef_hash != artifact_hashes.get(spef_rel):
@@ -3289,8 +3252,8 @@ def check_postlayout(
     for port, counts in domains.items():
         if counts.get("registers") != counts.get("annotated_registers"):
             findings.add(tag, f"{name}: SDF annotation covers {counts.get('annotated_registers')} of {counts.get('registers')} register(s) of {port}")
-    if set(domains) != set(PHYSICAL_CLOCK_DOMAINS):
-        findings.add(tag, f"{name}: clock_domain_coverage must cover both {PHYSICAL_CLOCK_DOMAINS}")
+    if set(domains) != set(CLOCK_PORTS):
+        findings.add(tag, f"{name}: clock_domain_coverage must cover both {CLOCK_PORTS}")
     netlist_rel = LAYOUT_OF_RECORD_PATHS["verilog"]
     netlist_path = REPO_ROOT / netlist_rel
     netlist_text, sdf_text = reads.clock_coverage_inputs
@@ -3798,6 +3761,7 @@ def lint_experiment(
         findings.warn("chain", message)
 
     for path, meta in parsed:
+        is_superseded = record_is_superseded(meta, superseded)
         if meta.get("experiment") != experiment:
             findings.add(
                 "required-field",
@@ -3808,13 +3772,12 @@ def lint_experiment(
         check_provenance_paths(meta, path, findings)
         check_corner_matrix(meta, path, committed, findings)
         if experiment not in FROZEN_EXPERIMENTS:
-            check_freshness(meta, path, findings, superseded, reads=reads)
+            check_freshness(meta, path, findings, is_superseded=is_superseded, reads=reads)
         check_timing_gate(meta, path, findings)
-        check_power_connectivity(meta, path, findings, superseded)
+        check_power_connectivity(meta, path, findings, is_superseded=is_superseded)
         check_drc_deck(meta, path, coverage, findings)
-        check_synthesis_only(meta, path, findings, superseded, reads=reads)
+        check_synthesis_only(meta, path, findings, is_superseded=is_superseded, reads=reads)
         check_analog_layout(meta, path, findings, reads=reads)
-        is_superseded = record_is_superseded(meta, superseded)
         check_physical(meta, path, findings, is_superseded=is_superseded, reads=reads)
         check_postlayout(
             meta,

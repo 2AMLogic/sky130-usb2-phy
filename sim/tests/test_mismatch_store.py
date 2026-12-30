@@ -22,7 +22,7 @@ from test_mismatch import PINS, synth_spec, ymeas
 
 REPO = Path(__file__).resolve().parents[2]
 REAL_PREFLIGHT = es.preflight
-ENV = {"open_pdks_commit": PINS["open_pdks_commit"], "lib_sha256": PINS["lib_sha256"], "lib": mm.LIB,
+ENV = {"open_pdks_commit": PINS["open_pdks_commit"], "lib_sha256": PINS["lib_sha256"], "lib": mx.NGSPICE_LIB,
        "path": "/pdk/sky130A"}
 
 
@@ -64,6 +64,24 @@ def test_no_write_does_not_need_the_store(tree, monkeypatch):
     monkeypatch.setattr(mm, "_run", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("submitted")))
     with pytest.raises(RuntimeError, match="submitted"):
         mm.run("x-mismatch", "klt", None, None, 4, False)
+
+
+def test_batch_submits_staged_names_and_matches_envelope_basenames(tree, monkeypatch, capsys):
+    monkeypatch.setattr(mm, "REQUEST_SUFFIX", ".batch.json")
+    names = ["r-tt-nominal.batch.json", "r-tt-control.batch.json"]
+
+    def batch(cmd, cwd, env):
+        assert cmd[3:cmd.index("--max-in-flight")] == names
+        assert all((cwd / name).is_file() for name in names)
+        # KLT can qualify request paths and return campaigns out of submission order.
+        entries = [{"request": str(cwd / name), "error": name} for name in reversed(names)]
+        return CompletedProcess(cmd, 1, json.dumps({"requests": entries}), "")
+
+    monkeypatch.setattr(mm, "_run", batch)
+    assert mm.run("x-mismatch", "klt", None, None, 4, False) == 2
+    output = capsys.readouterr().out
+    for name in names:
+        assert f'{name.removesuffix(".batch.json")}: campaign did not complete: "{name}"' in output
 
 
 def test_real_preflight_broker_unset_blocks_a_recorded_run(tree, monkeypatch):

@@ -31,7 +31,6 @@ from .integrity import read_text_bytes
 
 SCHEMA = "sky130-usb2-phy.sim.mismatch/1"
 EVIDENCE_SCHEMA = "sky130-usb2-phy.sim.mismatch-evidence/1"
-LIB = "libs.tech/ngspice/sky130.lib.spice"
 REQUEST_SUFFIX = ".request.json"  # a campaign request is `<campaign_stem()><REQUEST_SUFFIX>`
 
 
@@ -136,7 +135,7 @@ def build_request(spec: dict, rcv: dict, corner: dict, control: bool, body_name:
         "netlist": body_name,
         "engine": "ngspice",
         "backend": "batch",
-        "models": {"pdk": "sky130A", "lib": LIB},
+        "models": {"pdk": mx.PDK_NAME, "lib": mx.NGSPICE_LIB},
         "corners": {"process": [corner["process"]], "supply_v": {"vsup": [corner["supply_v"]]},
                     "temperature_c": [corner["temperature_c"]]},
         "monte_carlo": {"n": mc["n_control"] if control else mc["n"], "seed": mc["seed"], "vary": mc["vary"]},
@@ -514,8 +513,8 @@ def _grade_and_record(spec, spec_bytes: bytes, exp_dir, work, rid, now, klt, env
         return 0 if status == "PASS" else 1
 
     git = runner.git_metadata()
-    pdk_ident = {"name": "sky130A", "open_pdks_commit": env_info["open_pdks_commit"],
-                 "lib_sha256": env_info["lib_sha256"], "lib": LIB}
+    pdk_ident = {"name": mx.PDK_NAME, "open_pdks_commit": env_info["open_pdks_commit"],
+                 "lib_sha256": env_info["lib_sha256"], "lib": mx.NGSPICE_LIB}
     cdir = exp_dir / "campaigns" / rid
     rec = exp_dir / "records" / f"{rid}.md"
     if cdir.exists() or rec.exists() or es.manifest_path(exp_dir.name, rid).exists():

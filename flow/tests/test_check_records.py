@@ -41,7 +41,12 @@ sys.path.insert(0, str(FLOW_DIR))
 
 import check_records  # noqa: E402
 import run_flow  # noqa: E402
-from record_projections import RECORD_META_CLOSE, RECORD_META_OPEN, clock_domain_coverage  # noqa: E402
+from record_projections import (  # noqa: E402
+    CLOCK_PORTS,
+    RECORD_META_CLOSE,
+    RECORD_META_OPEN,
+    clock_domain_coverage,
+)
 from run_flow import read_record_meta as read_meta  # noqa: E402
 
 
@@ -2366,9 +2371,7 @@ def standing_synth_findings(
     if mutate is not None:
         mutate(meta)
     findings = check_records.Findings()
-    check_records.check_synthesis_only(
-        meta, path, findings, superseded, reads=reads or check_records.FileReads()
-    )
+    check_records.check_synthesis_only(meta, path, findings, reads=reads or check_records.FileReads())
     return findings
 
 
@@ -2948,7 +2951,7 @@ def test_analog_curated_artifact_is_required_for_a_curated_run(analog_sandbox):
         artifacts.remove(next(entry for entry in artifacts if Path(entry["path"]).name == report))
 
     findings = mutate_analog(analog_sandbox, drop)
-    assert any(report in message for _, message in findings.items)
+    assert any(f"provenance.artifacts omits report(s) ['{report}']" in message for _, message in findings.items)
 
 
 def test_analog_curated_run_does_not_require_a_baseline_report(analog_sandbox):
@@ -3524,18 +3527,18 @@ def test_changed_pdk_pin_digest_fails_freshness_and_not_the_revision_verdict(
     assert reads.digest(check_records.ANALOG_PDK_PINS) != recorded
     assert reads.json(check_records.ANALOG_PDK_PINS) == json.loads(real)
 
-    def verdicts(superseded: set[str]) -> list[tuple[str, str]]:
+    def verdicts(*, is_superseded: bool) -> list[tuple[str, str]]:
         findings = check_records.Findings()
-        check_records.check_freshness(meta, path, findings, superseded, reads=reads)
+        check_records.check_freshness(meta, path, findings, is_superseded=is_superseded, reads=reads)
         check_records.check_analog_layout(meta, path, findings, reads=reads)
         return findings.items
 
-    assert verdicts(set()) == [(
+    assert verdicts(is_superseded=False) == [(
         "freshness",
         f"{path.name}: provenance input {PIN_REL} has changed since this record was written "
         f"(recorded {recorded}, now {sha256_bytes(reindented)}){STALE_TAIL}",
     )]
-    assert verdicts({meta["record_id"]}) == []
+    assert verdicts(is_superseded=True) == []
 
 
 def test_retired_pdk_pin_is_accepted_only_through_its_records_through(
@@ -3608,7 +3611,7 @@ def test_equivalent_pin_citations_in_a_digital_record_share_one_read(
     inputs.extend({"path": rel, "content_hash": recorded} for rel in citations)
     findings = check_records.Findings()
 
-    check_records.check_freshness(meta, path, findings, superseded=set(), reads=check_records.FileReads())
+    check_records.check_freshness(meta, path, findings, reads=check_records.FileReads())
 
     assert sha256_bytes(data) != recorded
     digest = sha256_bytes(data)
@@ -4579,7 +4582,7 @@ def call_digital_check(kind: str, record: Path, findings: check_records.Findings
     meta = read_meta(record)
     reads = check_records.FileReads()
     if kind == "synthesis-only":
-        check_records.check_synthesis_only(meta, record, findings, superseded=set(), reads=reads)
+        check_records.check_synthesis_only(meta, record, findings, reads=reads)
     elif kind == "physical":
         check_records.check_physical(meta, record, findings, reads=reads)
     else:
@@ -4792,21 +4795,18 @@ def test_a_superseded_records_citations_neither_read_nor_stock_a_source(
     retired = records_citing_in(records, HASHED_SOURCE, standing=False)
     standing = records_citing_in(records, HASHED_SOURCE, standing=True)
     assert retired and len(standing) > 1, "fixture: both kinds of record must cite the source"
-    superseded = check_records.superseded_record_ids([read_meta(p) for p in records.glob("*.md")])
     reads = check_records.FileReads()
     sources = [check_records.REPO_ROOT / rel for rel in reads.rtl_sources()]
     opens = count_opens(monkeypatch, *sources)
     findings = check_records.Findings()
 
     check_records.check_freshness(
-        read_meta(retired[0]), retired[0], findings, superseded, reads=reads
+        read_meta(retired[0]), retired[0], findings, is_superseded=True, reads=reads
     )
 
     assert findings.items == [] and opens == [], (findings.items, opens)
 
-    check_records.check_freshness(
-        read_meta(standing[0]), standing[0], findings, superseded, reads=reads
-    )
+    check_records.check_freshness(read_meta(standing[0]), standing[0], findings, reads=reads)
 
     assert findings.items == [], findings.items
     assert sorted(opens) == sorted(sources), opens
@@ -4832,13 +4832,11 @@ def test_rule_4_called_on_its_own_reads_each_cited_source_once_per_run(
     findings = check_records.Findings()
     reads = check_records.FileReads()
 
-    check_records.check_freshness(meta, record, findings, superseded=set(), reads=reads)
+    check_records.check_freshness(meta, record, findings, reads=reads)
     assert opens == [source], opens
-    check_records.check_freshness(meta, record, findings, superseded=set(), reads=reads)
+    check_records.check_freshness(meta, record, findings, reads=reads)
     assert opens == [source], opens
-    check_records.check_freshness(
-        meta, record, findings, superseded=set(), reads=check_records.FileReads()
-    )
+    check_records.check_freshness(meta, record, findings, reads=check_records.FileReads())
 
     assert findings.items == [], findings.items
     assert opens == [source, source], opens
@@ -5857,7 +5855,7 @@ def test_postlayout_coverage_inputs_are_decoded_once_per_lint(monkeypatch: pytes
     reads = check_records.FileReads()
     inputs = {
         reads._find(check_records.REPO_ROOT / rel).data: rel
-        for rel in (ASBUILT_NETLIST, check_records.POSTLAYOUT_LAYOUT_OUTPUTS[1])
+        for rel in (ASBUILT_NETLIST, check_records.POSTLAYOUT_OUTPUT_PATHS["sdf"])
     }
     real_text = check_records._Read.text
     decoded: list[str] = []
@@ -5986,7 +5984,7 @@ ASBUILT_NETLIST = "layout/usb_utmi_top.asbuilt.v"
 REPLACEMENT_NETLIST = "module usb_utmi_top ();\nendmodule\n"
 ZERO_COVERAGE = {
     "clock_domains": {
-        port: {"registers": 0, "annotated_registers": 0} for port in check_records.PHYSICAL_CLOCK_DOMAINS
+        port: {"registers": 0, "annotated_registers": 0} for port in CLOCK_PORTS
     },
     "annotated_instances": 0,
     "instances": 0,
@@ -6176,7 +6174,7 @@ def test_superseded_postlayout_record_with_replaced_layout_inputs_skips_coverage
     reads = check_records.FileReads()
     findings = check_records.Findings()
 
-    check_records.check_freshness(meta, path, findings, {meta["record_id"]}, reads=reads)
+    check_records.check_freshness(meta, path, findings, is_superseded=True, reads=reads)
 
     assert findings.items == [] and opens == [], "a superseded record's freshness reads nothing"
 
@@ -6218,7 +6216,7 @@ def test_postlayout_coverage_falls_back_to_the_netlist_when_the_record_does_not_
 
 
 @pytest.mark.parametrize(
-    "rel", [ASBUILT_NETLIST, check_records.POSTLAYOUT_LAYOUT_OUTPUTS[1]], ids=["netlist", "sdf"]
+    "rel", [ASBUILT_NETLIST, check_records.POSTLAYOUT_OUTPUT_PATHS["sdf"]], ids=["netlist", "sdf"]
 )
 def test_postlayout_coverage_needs_neither_input_on_disk_once_it_has_their_bytes(
     postlayout_sandbox: Path, monkeypatch: pytest.MonkeyPatch, rel: str
@@ -6267,7 +6265,7 @@ def test_postlayout_coverage_needs_neither_input_on_disk_once_it_has_their_bytes
 # every record that cites it, and a superseded record's mismatch is still
 # exempt.
 # --------------------------------------------------------------------------
-SPEF_REL = check_records.POSTLAYOUT_LAYOUT_OUTPUTS[0]
+SPEF_REL = check_records.POSTLAYOUT_OUTPUT_PATHS["spef"]
 SPEF_PATH = check_records.REPO_ROOT / SPEF_REL
 REBUILT_SPEF = b"*SPEF rebuilt while the lint was not looking\n"
 
@@ -7084,7 +7082,7 @@ def test_pass_problem_refuses_a_wrong_typed_slack_instead_of_raising():
     assert check_records.pass_problem(0, 0) is None
     timing = {"verdict": "pass", "worst_slack_ns": [], "total_negative_slack_ns": 0}
     assert check_records.physical_eligibility_problem(
-        timing, sorted(check_records.PHYSICAL_CLOCK_DOMAINS), hold_ok=False
+        timing, sorted(CLOCK_PORTS), hold_ok=False
     ) == "the setup verdict is not a constrained pass"
 
 
