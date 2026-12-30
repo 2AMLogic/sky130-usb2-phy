@@ -22,7 +22,7 @@ import run_flow  # noqa: E402
 import run_physical_utmi_top as rp  # noqa: E402
 
 CORNERS = json.loads((FLOW_DIR / "corners.json").read_text())["committed"]
-PINNED = rp.pinned_deck_hash()
+PINNED = run_flow.load_json(FLOW_DIR / "drc-deck-coverage.json")["content_hash"]
 # What `klt place-and-route` echoes once it has built a tree for each declared domain.
 BOTH_ROOTS = [{"port": "clk_144", "period_ns": 6.944, "clocked_registers": 269},
               {"port": "clk_utmi", "period_ns": 33.333, "clocked_registers": 43}]
