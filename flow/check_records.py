@@ -77,18 +77,18 @@ sys.path.insert(0, str(FLOW_DIR))
 from record_projections import (  # noqa: E402  (path set above on purpose)
     LAYOUT_OF_RECORD_CORNER,
     LAYOUT_OF_RECORD_DECISION,
-    RECORD_META_CLOSE,
-    RECORD_META_OPEN,
     SKY130_ERC_DECK,
     STA_SLACK_FIELDS,
     STA_TIMING_FIELDS,
     WHITEBOX_TESTS,
+    RecordMetaMarkerError,
     analog_erc_fields,
     clock_domain_coverage,
     compare_cited_suite,
     fv_counts,
     fv_netlist_source,
     is_pinned_erc_deck,
+    parse_record_meta,
     sdf_dropped_counts,
     supply_net_correspondence,
     utmi_erc_fields,
@@ -963,17 +963,11 @@ def extract_record_meta(text: str, path: Path, findings: Findings):
     metadata: `[]`, `null` or a scalar parses, and would otherwise reach the
     record checks and crash the lint before its report prints.
     """
-    start = text.find(RECORD_META_OPEN)
-    if start == -1:
-        findings.add("record-meta", f"{path.name}: no `<!-- record-meta ... -->` block")
-        return None
-    end = text.find(RECORD_META_CLOSE, start)
-    if end == -1:
-        findings.add("record-meta", f"{path.name}: unterminated `<!-- record-meta` block")
-        return None
-    blob = text[start + len(RECORD_META_OPEN) : end]
     try:
-        meta = json.loads(blob)
+        meta = parse_record_meta(text)
+    except RecordMetaMarkerError as exc:
+        findings.add("record-meta", f"{path.name}: {exc}")
+        return None
     except ValueError as exc:
         findings.add("record-meta", f"{path.name}: record-meta is not valid JSON: {exc}")
         return None
