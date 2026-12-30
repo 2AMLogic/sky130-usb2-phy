@@ -26,6 +26,11 @@ import json
 import sys
 from pathlib import Path
 
+if __spec__ and __spec__.parent:
+    from .tb_targets import check_or_write
+else:
+    from tb_targets import check_or_write
+
 SIM = Path(__file__).resolve().parent
 DERIVED_BY = "* Derived by sim/make_dplus_pullup_load_tb.py; do not edit by hand."
 CODES = 16
@@ -301,22 +306,7 @@ def targets():
 
 
 def main(argv, sim=SIM):
-    check = "--check" in argv
-    stale = []
-    for rel, text in targets():
-        dst = sim / rel
-        if check:
-            if not dst.is_file() or dst.read_text() != text:
-                stale.append(rel)
-        else:
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            dst.write_text(text)
-    if stale:
-        print("stale testbench inputs (rerun without --check to rewrite):", file=sys.stderr)
-        for rel in stale:
-            print(f"  sim/{rel}", file=sys.stderr)
-        return 1
-    return 0
+    return check_or_write(sim, targets(), "--check" in argv, create_missing=True)
 
 
 if __name__ == "__main__":
