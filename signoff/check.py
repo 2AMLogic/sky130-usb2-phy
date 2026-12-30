@@ -1751,7 +1751,7 @@ def check_item7_digital(
     return not bad
 
 
-def run_grader() -> tuple[str, dict, bool]:
+def run_grader() -> tuple[str, dict] | None:
     argv = [
         "klt",
         "signoff",
@@ -1767,12 +1767,12 @@ def run_grader() -> tuple[str, dict, bool]:
             "The manifest is malformed:"
         )
         sys.stderr.write(proc.stderr)
-        return "", {}, False
+        return None
     try:
-        return proc.stdout, json.loads(proc.stdout), True
+        return proc.stdout, json.loads(proc.stdout)
     except ValueError as exc:
         fail(f"klt signoff produced output that is not valid JSON: {exc}")
-        return "", {}, False
+        return None
 
 
 def projection(report: dict) -> dict:
@@ -2721,22 +2721,17 @@ def main(argv: list[str] | None = None) -> int:
             print_pins_refresh_recipe(grader_version)
         return 0 if ok else 1
 
-    stdout, report, ran = run_grader()
-    if not ran:
+    graded = run_grader()
+    if graded is None:
         return 1
+    stdout, report = graded
 
     if args.regen:
         REPORT.write_text(stdout)
         print(f"wrote {REPORT.relative_to(REPO_ROOT)}")
-        print(
-            f"     tier={report.get('tier')} "
-            f"met={report.get('t1_met_count')}/{report.get('t1_item_count')} "
-            f"(source_doc={report.get('source_doc')})"
-        )
-        return 0 if ok else 1
-
-    ok = check_no_stale(report) and ok
-    ok = check_drift(report) and ok
+    else:
+        ok = check_no_stale(report) and ok
+        ok = check_drift(report) and ok
 
     print(
         f"     tier={report.get('tier')} "
