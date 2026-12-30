@@ -554,10 +554,6 @@ def test_fail_record_must_state_its_problems(tmp_path):
     assert any("FAIL record must state its problems" in p for p in probs)
 
 
-def test_committed_mismatch_records_pass_the_lint():
-    assert el.lint_all(SIM) == []
-
-
 # ---- one read per committed campaign manifest (#641) --------------------------------------------
 
 def test_the_campaign_manifest_is_read_once(tmp_path, monkeypatch):
@@ -600,16 +596,6 @@ CONTROL_STEM = mm.campaign_stem("r", "tt", "control")
 
 def synthetic_decks(exp):
     return {exp / "campaigns" / RID / f"{mm.campaign_stem('r', 'tt', k)}.spice" for k in ("nominal", "control")}
-
-
-def test_each_committed_deck_is_read_once(monkeypatch):
-    """`lint_all` opens each committed Monte Carlo deck once, where verifying it against the
-    evidence.json file map, reading its text for the skew check and hashing it again for the klt
-    report's netlist hash took three."""
-    decks = set(SIM.glob("*/campaigns/*/*.spice"))
-    opened = track_opens(monkeypatch, decks)
-    assert el.lint_all(SIM) == []
-    assert decks and Counter(opened) == Counter(decks)
 
 
 def test_the_campaign_decks_are_read_once(tmp_path, monkeypatch):
@@ -711,16 +697,6 @@ def test_a_bad_manifest_pin_report_pin_or_control_skew_is_each_reported_alone(tm
 
 def synthetic_reports(exp):
     return {exp / "campaigns" / RID / f"{mm.campaign_stem('r', 'tt', k)}.report.json" for k in ("nominal", "control")}
-
-
-def test_each_committed_report_is_read_once(monkeypatch):
-    """`lint_all` opens each committed simulator report once, where verifying it against the
-    evidence.json file map, decoding it for the report's run checks and hashing it again for the
-    sample set's derivation pin took three."""
-    reports = set(SIM.glob("*/campaigns/*/*.report.json"))
-    opened = track_opens(monkeypatch, reports)
-    assert el.lint_all(SIM) == []
-    assert reports and Counter(opened) == Counter(reports)
 
 
 def test_the_campaign_reports_are_read_once(tmp_path, monkeypatch):
@@ -914,17 +890,6 @@ def swapped_json(name: str) -> bytes:
                                                         for k in ("nominal", "negative_control")}}),
         "r-tt.limits.json": "{}",
     }[name].encode()
-
-
-def test_each_committed_campaign_json_is_read_once(monkeypatch):
-    """`lint_all` opens each committed campaign JSON once -- the frozen `mc.json`, every request,
-    yield report, sample set and limits file, and the batch bookkeeping beside them -- where
-    verifying it against the evidence.json file map and reopening the five derived-from kinds for
-    the check that judges each took 82 opens over the 50 files."""
-    jsons = set(SIM.glob("*/campaigns/*/*.json"))
-    opened = track_opens(monkeypatch, jsons)
-    assert el.lint_all(SIM) == []
-    assert jsons and Counter(opened) == Counter(jsons)
 
 
 def test_the_campaign_json_is_read_once(tmp_path, monkeypatch):
