@@ -3662,14 +3662,10 @@ class RequestDocument:
 
     `doc` is the parsed JSON value -- any JSON type, since the shape is the
     checker's question, not the loader's -- or `error` says why there is none.
-    `digest` is of the bytes read: the ones decoded into `doc` or rejected
-    with a parse `error`; it is `None` when the file could not be read.
     """
 
-    path: Path
     doc: object = None
     error: Exception | None = None
-    digest: str | None = None
 
 
 def load_requests(
@@ -3687,11 +3683,9 @@ def load_requests(
     for name in sorted(names):
         path = flow_dir / name
         try:
-            documents[name] = RequestDocument(path=path, doc=reads.json(path), digest=reads.digest(path))
-        except json.JSONDecodeError as exc:
-            documents[name] = RequestDocument(path=path, error=exc, digest=reads.digest(path))
-        except OSError as exc:
-            documents[name] = RequestDocument(path=path, error=exc)
+            documents[name] = RequestDocument(doc=reads.json(path))
+        except (json.JSONDecodeError, OSError) as exc:
+            documents[name] = RequestDocument(error=exc)
     return documents
 
 
