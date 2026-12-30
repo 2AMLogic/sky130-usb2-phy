@@ -13,6 +13,53 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-30
 
+- **Issue #1160** (closed): Remove the test-only open_pdks pin wrapper from run_flow
+- **PR #1184**: refactor: remove the redundant flow PDK pin reader
+- **Issue #1142** (closed): Reuse sha256_bytes in the flow lint file cache
+- **PR #1179**: Reuse sha256_bytes in the flow lint file cache
+- **Issue #1153** (closed): Default the receiver grading summary in the shared PEX runner
+- **PR #1169**: refactor(sim): default the receiver grading summary in the shared PEX runner
+- **Issue #1156** (closed): Render min/max tables from grouped measurements
+- **PR #1172**: Render min/max tables from grouped measurements
+- **Issue #1161** (closed): Pin the UTMI verification templates and matrix from their first read
+- **PR #1176**: Pin the UTMI verification templates and matrix from their first read
+- **Issue #1155** (closed): Share the schematic testbench lookup across PEX graders
+- **PR #1170**: refactor: load schematic grading testbenches through Bench
+- **Issue #1136** (closed): Remove the redundant PID slice in the USB FS packet decoder
+- **PR #1145**: perf: avoid a redundant PID slice in the USB FS parser
+- **Issue #1157** (closed): Reuse the harness text decoder for artifact manifests
+- **PR #1171**: Reuse the harness text decoder for artifact manifests
+- **Issue #1162** (closed): Use the shared JSON serializer for UTMI physical stage reports
+- **PR #1166**: Use the shared JSON serializer for UTMI physical reports
+- **Issue #1148** (closed): Remove unused imports in the simulation evidence lint and two sim tests
+- **PR #1165**: Remove unused imports in the evidence lint and two sim tests
+- **Issue #1144** (closed): Define the three section metadata fields once in matrix.py
+- **PR #1163**: Define the three section metadata fields once in matrix.py
+- **Issue #1130** (closed): Remove the retired RX FIFO diagnosis from new synthesis records
+- **PR #1159**: Remove the retired RX FIFO diagnosis from new synthesis records
+- **Issue #1138** (closed): Require resolved requests in the UTMI physical gate and preview
+- **PR #1151**: Require resolved requests in the UTMI physical gate and preview
+- **Issue #1132** (closed): Share the SDF dropped-class count projection between the UTMI writer and lint
+- **PR #1150**: refactor(flow): share the SDF dropped-class count projection between the UTMI writer and lint
+- **PR #1134**: docs: Guide document maintenance update
+- **Issue #1135** (closed): Remove redundant request path and digest fields after the flow lint FileReads consolidation
+- **PR #1149**: refactor(flow): drop RequestDocument's unused path and digest
+- **Issue #1139** (closed): Remove the repeated open_pdks revision comparisons after simulation preflight
+- **PR #1147**: refactor(sim): rely on preflight for the open_pdks revision check
+- **Issue #1140** (closed): Reuse verified deck and report digests in the Monte Carlo evidence lint
+- **PR #1146**: refactor(sim): reuse verified deck and report digests in the Monte Carlo lint
+- **Issue #1098** (closed): Reuse the parsed predecessor in UTMI evidence writers
+- **PR #1107**: refactor(flow): reuse the parsed predecessor in UTMI evidence writers
+- **Issue #1114** (closed): Reuse signoff's digest memo for repeated inventory members
+- **PR #1128**: perf: hash each signoff inventory member path once per run
+- **Issue #1122** (closed): Remove the testbench matrix-ID wrapper and resolve each variant once
+- **PR #1137**: refactor: reuse the resolved testbench matrix ID
+- **Issue #1129** (closed): Inline the sole abs_from_flow call in resolve_synth
+- **PR #1133**: Inline the sole abs_from_flow call in resolve_synth
+- **Issue #1108** (closed): Use the PEX test envelope to select mismatch rows and remove 14 bench request rereads
+- **PR #1127**: Select PEX mismatch rows from the test envelope and remove bench request rereads
+- **Issue #1109** (closed): Share the UTMI hold-slack rule between the physical runner and record lint
+- **PR #1125**: refactor(flow): share the UTMI hold-slack rule between runner and lint
 - **Issue #1113** (closed): Format each PEX corner ID once before pairing it with measurements
 - **PR #1126**: Format each PEX corner ID once before pairing it with measurements
 - **PR #1123**: docs: Guide document maintenance update
