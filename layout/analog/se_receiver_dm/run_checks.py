@@ -21,7 +21,6 @@ from run_checks_common import LeafConfig, main  # noqa: E402
 
 CONFIG = LeafConfig(
     here=HERE,
-    block="se_receiver_dm",
     issue=221,
     supply_nets=("VDD", "VSS"),
     claim_subject="this leaf's",
