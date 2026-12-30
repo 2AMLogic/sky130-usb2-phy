@@ -95,6 +95,7 @@ sys.path.insert(0, str(REPO_ROOT / "flow"))
 from record_projections import (  # noqa: E402  (path set above on purpose)
     ANALOG_REPORT_FILENAMES,
     LAYOUT_OF_RECORD_CORNER,
+    POSTLAYOUT_REPORT_FILENAMES,
     SKY130_ERC_DECK,
     compare_cited_suite,
     fv_netlist_source,
@@ -1437,10 +1438,10 @@ ITEM7_RECORDS = ITEM2_RECORDS
 # is the layout-of-record corner's.
 ITEM7_NOMINAL_CORNER = "tt_025C_1v80"
 ITEM7_RECORD_KIND = "postlayout-verification"
-ITEM7_ENVELOPE = "functional-verification-report.json"
-ITEM7_FULL_SUITE_ENVELOPE = "functional-verification-full-suite-report.json"
-ITEM7_STA_ENVELOPE = "sta-sdf-report.json"
-ITEM7_EXTRACT_ENVELOPE = "extract-parasitics-report.json"
+ITEM7_ENVELOPE = POSTLAYOUT_REPORT_FILENAMES["functional_verification"]
+ITEM7_FULL_SUITE_ENVELOPE = POSTLAYOUT_REPORT_FILENAMES["functional_verification_full_suite"]
+ITEM7_STA_ENVELOPE = POSTLAYOUT_REPORT_FILENAMES["sta_sdf"]
+ITEM7_EXTRACT_ENVELOPE = POSTLAYOUT_REPORT_FILENAMES["parasitics_extract"]
 ITEM7_DEF = "layout/usb_utmi_top.def"
 ITEM7_SDF = "layout/usb_utmi_top.sdf"
 ITEM7_SPEF = "layout/usb_utmi_top.spef"

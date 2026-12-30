@@ -78,6 +78,8 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     ANALOG_REPORT_FILENAMES,
     LAYOUT_OF_RECORD_CORNER,
     LAYOUT_OF_RECORD_DECISION,
+    POSTLAYOUT_REPORT_FILENAMES,
+    POSTLAYOUT_REQUEST_FILENAMES,
     SKY130_ERC_DECK,
     STA_SLACK_FIELDS,
     STA_TIMING_FIELDS,
@@ -394,18 +396,6 @@ PHYSICAL_REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = tuple(
 # annotation, its test selection and its per-domain coverage are re-derived
 # from the envelopes, never trusted from the record.
 # --------------------------------------------------------------------------
-POSTLAYOUT_ENVELOPES = (
-    "extract-parasitics-report.json",
-    "sta-sdf-report.json",
-    "functional-verification-full-suite-report.json",
-    "functional-verification-report.json",
-)
-POSTLAYOUT_REQUESTS = (
-    "invocation-extract-parasitics.json",
-    "request-sta-sdf.json",
-    "request-postlayout-fv-full-suite.json",
-    "request-postlayout-fv.json",
-)
 POSTLAYOUT_LAYOUT_OUTPUTS = (
     "layout/usb_utmi_top.spef",
     "layout/usb_utmi_top.sdf",
@@ -3197,7 +3187,10 @@ def check_postlayout(
         else {}
     )
     artifact_names = {Path(rel).name for rel in artifact_hashes}
-    missing = sorted(set(POSTLAYOUT_ENVELOPES + POSTLAYOUT_REQUESTS) - artifact_names)
+    missing = sorted(
+        {*POSTLAYOUT_REPORT_FILENAMES.values(), *POSTLAYOUT_REQUEST_FILENAMES.values()}
+        - artifact_names
+    )
     if missing:
         findings.add(tag, f"{name}: provenance.artifacts omits {missing}")
     absent = sorted(set(POSTLAYOUT_LAYOUT_OUTPUTS) - set(artifact_hashes))
@@ -3213,7 +3206,7 @@ def check_postlayout(
     if isinstance(artifacts, list):
         # The envelopes are cited once, here: the same paths the hash pass
         # digests are the ones the comparisons parse.
-        cited_rows = cited_artifacts(meta, POSTLAYOUT_ENVELOPES)
+        cited_rows = cited_artifacts(meta, tuple(POSTLAYOUT_REPORT_FILENAMES.values()))
         replaced = check_hashed_entries(
             artifacts, name, "artifacts", tag, findings,
             reads=reads,
@@ -3221,9 +3214,10 @@ def check_postlayout(
         )
 
     extract = stages.get("parasitics_extract") or {}
-    extract_env = load_report(cited_rows, POSTLAYOUT_ENVELOPES[0], reads)
+    extract_report = POSTLAYOUT_REPORT_FILENAMES["parasitics_extract"]
+    extract_env = load_report(cited_rows, extract_report, reads)
     if extract_env is None:
-        findings.add(tag, f"{name}: {POSTLAYOUT_ENVELOPES[0]} is missing or unreadable")
+        findings.add(tag, f"{name}: {extract_report} is missing or unreadable")
     else:
         parasitics = extract_env.get("parasitics") or {}
         for key in ("status", "net_count", "pin_count"):
@@ -3244,9 +3238,10 @@ def check_postlayout(
             findings.add(tag, f"{name}: stages.parasitics_extract.spef must name {spef_rel} at its provenance.artifacts hash")
 
     sta = stages.get("sta_sdf") or {}
-    sta_env = load_report(cited_rows, POSTLAYOUT_ENVELOPES[1], reads)
+    sta_report = POSTLAYOUT_REPORT_FILENAMES["sta_sdf"]
+    sta_env = load_report(cited_rows, sta_report, reads)
     if sta_env is None:
-        findings.add(tag, f"{name}: {POSTLAYOUT_ENVELOPES[1]} is missing or unreadable")
+        findings.add(tag, f"{name}: {sta_report} is missing or unreadable")
     else:
         for key in (
             "status",
@@ -3285,12 +3280,9 @@ def check_postlayout(
         design_pin = None
 
     blocks = {}
-    for key, envelope_name in (
-        ("functional_verification", POSTLAYOUT_ENVELOPES[3]),
-        ("functional_verification_full_suite", POSTLAYOUT_ENVELOPES[2]),
-    ):
+    for key in ("functional_verification", "functional_verification_full_suite"):
         block = stages.get(key) or {}
-        blocks[key] = (block, load_report(cited_rows, envelope_name, reads))
+        blocks[key] = (block, load_report(cited_rows, POSTLAYOUT_REPORT_FILENAMES[key], reads))
     for key, (block, envelope) in blocks.items():
         label = f"stages.{key}"
         if envelope is None:
