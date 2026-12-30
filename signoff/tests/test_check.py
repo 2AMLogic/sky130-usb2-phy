@@ -1160,6 +1160,16 @@ def test_a_store_pinned_citation_passes_offline(tree):
     assert check.check_item6_analog(_manifest(root), root)
 
 
+def test_prefixed_store_digests_resolve_alongside_malformed_rows(tree):
+    check, root = tree
+    entries = _store_entries()
+    for entry in entries:
+        entry["sha256"] = f"sha256:{entry['sha256']}"
+    entries.extend([None, {"name": [STORE_MEMBER], "sha256": STORE_SAMPLES_SHA}])
+    cite = _add_store_citation(root, entries=entries)
+    assert check.item6_yield_pin(root, cite) == (cite["content_hash"], "")
+
+
 def test_the_real_trees_store_pinned_citations_carry_no_samples_bytes(tree):
     """Every store-pinned citation in the committed manifest resolves with
     nothing next to its report but the report: the fixture copies no samples
@@ -1445,15 +1455,18 @@ def test_editing_the_spec_markdown_fails_the_item5_analog_gate(tree, capsys):
     assert "now hashes to" in capsys.readouterr().err
 
 
-def test_an_item5_citation_naming_a_nonexistent_store_member_fails_and_is_not_repinned(tree, capsys):
+@pytest.mark.parametrize(
+    "member",
+    ["driver-static/20261120-231636-18ee366/nonexistent.json", ["corner.json"]],
+    ids=["missing", "non-string"],
+)
+def test_an_item5_citation_with_an_unresolved_store_member_fails_and_is_not_repinned(tree, capsys, member):
     """The regression the Hermit suggestion described: a citation whose file
     is a well-formed report but whose store member does not exist must fail
     verification, and --regen must leave its stale pin untouched rather than
     silently deriving a pin from the file."""
     check, root = tree
-    cite = _edit_item5_citation(
-        root, artifact_member="driver-static/20261120-231636-18ee366/nonexistent.json", content_hash="stale"
-    )
+    cite = _edit_item5_citation(root, artifact_member=member, content_hash="stale")
     assert not check.check_item5_analog(_manifest(root), root)
     err = capsys.readouterr().err
     assert f"{cite['artifact_manifest']}#{cite['artifact_member']}" in err
@@ -1700,10 +1713,10 @@ def test_a_store_pinned_item6_report_is_judged_on_the_bytes_its_digest_came_from
 # A store-pinned item-6 citation resolves two entries from one committed
 # artifact-store manifest: the yield entry its report is verified against
 # and the samples entry its pin comes from. Item 5 resolves one. Within one
-# pass each manifest is parsed once and nothing else: item 5's six
+# pass each manifest is indexed once: item 5's seven
 # citations each have their own manifest, and item 6's ten citations share
 # the five campaign manifests, so the two yield citations of a campaign are
-# judged against the same version of it. The parsed lists are the pass's
+# judged against the same version of it. The indexes are the pass's
 # own; the next pass reads the file as it stands then.
 
 
@@ -1764,14 +1777,40 @@ def test_each_pass_parses_each_store_manifest_once(tree, monkeypatch, caller, ke
     assert len(opened) == opens == len(set(opened))
 
 
+def test_paired_yield_citations_traverse_the_campaign_entries_once(tree, monkeypatch):
+    check, root = tree
+    first, second, path = _campaign_pair(check, root)
+    snapshot = path.read_text()
+    loads = json.loads
+    traversals = 0
+
+    class CountedEntries(list):
+        def __iter__(self):
+            nonlocal traversals
+            traversals += 1
+            return super().__iter__()
+
+    def count_traversals(data):
+        doc = loads(data)
+        if data == snapshot:
+            doc["entries"] = CountedEntries(doc["entries"])
+        return doc
+
+    monkeypatch.setattr(check.json, "loads", count_traversals)
+    manifests = {}
+    for cite in (first, second):
+        assert check.item6_yield_pin(root, cite, manifests) == (cite["content_hash"], "")
+    assert traversals == 1
+
+
 def test_both_citations_of_a_campaign_are_judged_against_one_manifest_version(tree, monkeypatch, capsys):
-    """Each campaign manifest supplies two yield citations, and one parsed
-    entry list serves both. Parsed per citation, a manifest replaced between
+    """Each campaign manifest supplies two yield citations, and one manifest
+    index serves both. Parsed per citation, a manifest replaced between
     the two opens -- here first a version holding only the first report's
     entries, then one holding only the second's -- passed both citations
     against a campaign that never held both at once, where either version
-    alone fails. The second citation is judged against the list the first
-    parsed, and fails on its own entry missing from that version."""
+    alone fails. The second citation fails because its entry is missing
+    from the first snapshot."""
     check, root = tree
     first, second, manifest = _campaign_pair(check, root)
     entries = json.loads(manifest.read_text())["entries"]
@@ -1793,7 +1832,7 @@ def test_regen_judges_both_citations_of_a_campaign_against_one_manifest_version(
     its citations, with the gate's scope. Parsed per citation, a manifest
     swapped between the opens re-pinned the second citation off a version
     the first was never judged against. The second citation must resolve to
-    nothing off the one parsed list: its stale pin is left as written and
+    nothing off the first snapshot: its stale pin is left as written and
     the reason noted, as for any citation whose entry does not resolve."""
     check, root = tree
     first, second, manifest = _campaign_pair(check, root)
@@ -1896,18 +1935,22 @@ def test_store_manifest_path_is_validated_for_each_citation(tree, capsys, reject
 
 
 @pytest.mark.parametrize("entry", ["yield", "samples"])
-def test_a_duplicated_store_entry_fails_only_the_citation_that_names_it(tree, capsys, entry):
-    """Each citation still looks its own entries up by exact name in the
-    shared list: an entry named twice resolves to nothing, as before, and
-    fails the citation that names it on its existing diagnostic while the
-    campaign's other citation passes."""
+@pytest.mark.parametrize("duplicate", ["copy", "missing-digest-first", "invalid-digest-last"])
+def test_a_duplicated_store_entry_fails_only_the_citation_that_names_it(tree, capsys, entry, duplicate):
+    """A repeated name fails its citation even if only one row has a digest.
+    The campaign's other citation still resolves from the shared index."""
     check, root = tree
     first, second, manifest = _campaign_pair(check, root)
     entries = json.loads(manifest.read_text())["entries"]
     name = second["artifact_member"]
     if entry == "yield":
         name = name[: -len(".samples.json")] + ".yield.json"
-    entries.append(next(e for e in entries if e["name"] == name))
+    if duplicate == "copy":
+        entries.append(next(e for e in entries if e["name"] == name))
+    elif duplicate == "missing-digest-first":
+        entries.insert(0, {"name": name})
+    else:
+        entries.append({"name": name, "sha256": 42})
     manifest.write_text(json.dumps({"schema_version": 1, "entries": entries}))
     assert not check.check_item6_analog(_manifest(root), root)
     err = capsys.readouterr().err

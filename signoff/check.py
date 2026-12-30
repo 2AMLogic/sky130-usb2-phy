@@ -2108,9 +2108,11 @@ def yield_samples_pin(root: Path, report_rel: str) -> str | None:
 
 
 def _read_store_manifest(
-    root: Path, manifest_rel: object, manifests: dict[Path, list | None] | None = None
-) -> list | None:
-    """Read the entries of a manifest cited under ``manifests/artifacts/``.
+    root: Path, manifest_rel: object, manifests: dict[Path, dict[str, str | None]] | None = None
+) -> dict[str, str | None]:
+    """Index normalized pins by exact member name under ``manifests/artifacts/``.
+
+    A duplicate name or a name without a nonempty sha256 string maps to None.
 
     Validate each citation's original spelling before normalizing the path
     for lookup. With a per-pass memo, every valid citation of the same path
@@ -2119,7 +2121,7 @@ def _read_store_manifest(
     """
     prefix = f"{STORE_MANIFEST_DIR}/"
     if not isinstance(manifest_rel, str) or not manifest_rel.startswith(prefix):
-        return None
+        return {}
     path = root / manifest_rel
     if manifests is not None and path in manifests:
         return manifests[path]
@@ -2127,28 +2129,22 @@ def _read_store_manifest(
         entries = json.loads(path.read_text())["entries"]
     except (OSError, ValueError, KeyError, TypeError):
         entries = None
-    entries = entries if isinstance(entries, list) else None
+    pins: dict[str, str | None] = {}
+    if isinstance(entries, list):
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            name = entry.get("name")
+            if not isinstance(name, str) or not name:
+                continue
+            digest = entry.get("sha256")
+            if name in pins or not isinstance(digest, str) or not digest:
+                pins[name] = None
+            else:
+                pins[name] = f"sha256:{digest.removeprefix('sha256:')}"
     if manifests is not None:
-        manifests[path] = entries
-    return entries
-
-
-def _store_entry(entries: list | None, member: str) -> dict | None:
-    """One entry of a parsed artifact-store manifest, by exact ``name``.
-
-    ``None`` unless ``entries`` lists exactly one entry named ``member``
-    carrying a sha256.
-    """
-    if entries is None or not isinstance(member, str) or not member:
-        return None
-    hits = [e for e in entries if isinstance(e, dict) and e.get("name") == member]
-    if len(hits) != 1 or not isinstance(hits[0].get("sha256"), str) or not hits[0]["sha256"]:
-        return None
-    return hits[0]
-
-
-def _store_pin(entry: dict) -> str:
-    return f"sha256:{entry['sha256'].removeprefix('sha256:')}"
+        manifests[path] = pins
+    return pins
 
 
 def _read_report(path: Path) -> tuple[str, bytes] | None:
@@ -2178,7 +2174,7 @@ def _report_samples_ref(data: bytes) -> str | None:
 
 
 def item6_yield_pin(
-    root: Path, cite: dict, manifests: dict[Path, list | None] | None = None
+    root: Path, cite: dict, manifests: dict[Path, dict[str, str | None]] | None = None
 ) -> tuple[str | None, str]:
     """The pin `klt signoff` compares for an item-6 `klt yield` citation.
 
@@ -2191,19 +2187,17 @@ def item6_yield_pin(
     * a **store-pinned** citation (`file` + `artifact_manifest` +
       `artifact_member`) keeps the samples bytes in the fleet store; the
       pin is the committed store manifest's recorded sha256 for the samples
-      entry (:func:`_store_entry`) -- but only once the committed report is
-      proven to be the stored verdict byte-for-byte, by hashing it against
-      the stored yield entry paired with the samples member. An edited
-      report resolves to nothing: it no longer binds to its entry, so no pin
-      is derived for it. The report is read once (:func:`_read_report`): the
+      entry. The committed report must first hash to the digest recorded
+      for the paired yield entry. An edited report fails that comparison.
+      The report is read once (:func:`_read_report`): the
       samples reference the member is matched against and that digest come
       off the same bytes. The store manifest is parsed once per pass
       (:func:`_read_store_manifest`): the yield entry the report is verified
       against and the samples entry the pin comes from are looked up in the
-      same entries, and so are those of the citation's paired report from
+      same index, and so are those of the citation's paired report from
       the same campaign.
 
-    `manifests` is the pass's memo of parsed store manifests, keyed by path:
+    `manifests` is the pass's memo of store manifest indexes, keyed by path:
     both yield citations of one campaign are judged against one version of
     its manifest. A standalone call reads the manifest for itself; nothing
     is kept between passes, so a later pass reads the current file.
@@ -2245,28 +2239,29 @@ def item6_yield_pin(
             f"{rel}: artifact_member {member!r} must be the full store name of the "
             f"samples entry the report names ({samples_ref!r})"
         )
-    entries = _read_store_manifest(root, manifest_rel, manifests)
-    stored = _store_entry(entries, member[: -len(".samples.json")] + ".yield.json")
-    if stored is None:
+    pins = _read_store_manifest(root, manifest_rel, manifests)
+    yield_member = member[: -len(".samples.json")] + ".yield.json"
+    yield_pin = pins.get(yield_member)
+    if yield_pin is None:
         return None, (
             f"{ref}: the artifact-store manifest or the yield entry paired with the "
             "samples member is unreadable or inconsistent"
         )
-    if envelope_pin != _store_pin(stored):
+    if envelope_pin != yield_pin:
         return None, (
             f"{rel}: hashes to {envelope_pin} but the store manifest records "
-            f"{_store_pin(stored)} for its yield entry.\n"
+            f"{yield_pin} for its yield entry.\n"
             "     A store-pinned report must be the stored verdict byte-for-byte; "
             "recorded results are append-only. Restore it from the store "
-            f"(klt artifact get {manifest_rel}#{stored['name']})."
+            f"(klt artifact get {manifest_rel}#{yield_member})."
         )
-    samples = _store_entry(entries, member)
-    if samples is None:
+    samples_pin = pins.get(member)
+    if samples_pin is None:
         return None, (
             f"{ref}: the artifact-store manifest or the samples "
             "entry it must name is unreadable or inconsistent"
         )
-    return _store_pin(samples), ""
+    return samples_pin, ""
 
 
 def item5_corner_pin(root: Path, cite: dict) -> tuple[str | None, str]:
@@ -2283,8 +2278,8 @@ def item5_corner_pin(root: Path, cite: dict) -> tuple[str | None, str]:
 
     The pin is therefore read from the report, and the report is bound to the
     store: the committed copy must hash to the sha256 its committed store
-    manifest records for ``artifact_member`` (:func:`_store_entry`). That is
-    the one check the grader cannot make -- it never opens the bytes behind a
+    manifest records for ``artifact_member``. That is the one check
+    the grader cannot make -- it never opens the bytes behind a
     store entry -- and it is what keeps a hand-edited verdict from passing
     here or being absorbed by `--regen`. The report is read once
     (:func:`_read_report`): the pin is read off the same bytes that hashed
@@ -2308,8 +2303,9 @@ def item5_corner_pin(root: Path, cite: dict) -> tuple[str | None, str]:
             "'artifact_member' (the full store name of the corner report entry), "
             "never one alone"
         )
-    stored = _store_entry(_read_store_manifest(root, manifest_rel), member)
-    if stored is None:
+    pins = _read_store_manifest(root, manifest_rel)
+    stored_pin = pins.get(member) if isinstance(member, str) else None
+    if stored_pin is None:
         return None, (
             f"{manifest_rel}#{member}: the artifact-store manifest or the corner "
             "report entry it must name is unreadable or inconsistent"
@@ -2322,13 +2318,13 @@ def item5_corner_pin(root: Path, cite: dict) -> tuple[str | None, str]:
     if report is None:
         return None, unreadable
     actual, data = report
-    if actual != _store_pin(stored):
+    if actual != stored_pin:
         return None, (
             f"{rel}: hashes to {actual} but the store manifest records "
-            f"{_store_pin(stored)} for its entry.\n"
+            f"{stored_pin} for its entry.\n"
             "     A store-pinned corner report must be the stored verdict "
             "byte-for-byte; recorded results are append-only. Restore it from "
-            f"the store (klt artifact get {manifest_rel}#{stored['name']})."
+            f"the store (klt artifact get {manifest_rel}#{member})."
         )
     try:
         pin = json.loads(data.decode("utf-8"))["provenance"]["input"]["content_hash"]
@@ -2430,7 +2426,7 @@ def check_item6_analog(
     A store-pinned citation must supply a nonempty `content_hash`.
 
     The two yield citations of one campaign share its store manifest. One
-    parsed entry list per manifest path serves the whole loop
+    member index per manifest path serves the whole loop
     (:func:`_read_store_manifest`), so both are judged against the same version
     of their campaign; the memo is this pass's own, and the `--regen` pass
     and the next invocation each start afresh and read the current file.
@@ -2446,7 +2442,7 @@ def check_item6_analog(
     if not isinstance(citations, list) or not citations:
         fail(f"signoff/block-manifest.json: {ITEM6_ANALOG_KEY} must cite the committed klt yield reports")
         return False
-    manifests: dict[Path, list | None] = {}
+    manifests: dict[Path, dict[str, str | None]] = {}
     for cite in citations:
         cite = cite if isinstance(cite, dict) else {}
         rel = cite.get("file")
@@ -2583,7 +2579,7 @@ def refresh_item6(manifest: dict) -> None:
     if isinstance(entry, dict):
         for part, rel in (("spec", ITEM6_SPEC), ("statement", ITEM6_STATEMENT)):
             entry[part] = {"file": rel, "content_hash": sha256_file(REPO_ROOT / rel)}
-    manifests: dict[Path, list | None] = {}
+    manifests: dict[Path, dict[str, str | None]] = {}
     _repin_analog_citations(
         ITEM6_ANALOG_KEY,
         manifest["evidence"].get(ITEM6_ANALOG_KEY) or [],
