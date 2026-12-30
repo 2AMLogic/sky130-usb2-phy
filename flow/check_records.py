@@ -2479,7 +2479,7 @@ def check_analog_layout(
         if missing:
             findings.add(tag, f"{name}: provenance.artifacts omits report(s) {missing}")
         if post_cutoff:
-            cited_rows = cited_artifacts(meta, ANALOG_REPORTS)
+            cited_rows = cited_artifacts(artifacts, ANALOG_REPORTS)
         check_hashed_entries(artifacts, name, "artifacts", tag, findings, reads=reads)
 
     # 9h. past the cutoff, the substrate-isolation and curated-LVS reads are
@@ -2514,7 +2514,7 @@ PHYSICAL_REPORTS = (
 )
 
 
-def cited_artifacts(meta: dict, names: tuple[str, ...] = PHYSICAL_REPORTS) -> dict[str, dict]:
+def cited_artifacts(artifacts: list, names: tuple[str, ...]) -> dict[str, dict]:
     """`{file name: artifact row}` over the requested `names`, first match each.
 
     Resolved once per record, and the one decision of which citation a
@@ -2523,7 +2523,7 @@ def cited_artifacts(meta: dict, names: tuple[str, ...] = PHYSICAL_REPORTS) -> di
     """
     wanted = set(names)
     first: dict[str, dict] = {}
-    for entry in meta.get("provenance", {}).get("artifacts") or []:
+    for entry in artifacts:
         if not isinstance(entry, dict):
             continue
         _, slash, basename = str(entry.get("path", "")).rpartition("/")
@@ -2690,7 +2690,7 @@ def check_physical(
     cited_rows: dict[str, dict] = {}
     gds_name = Path(LAYOUT_OF_RECORD_PATHS["gds"]).name
     if isinstance(artifacts, list):
-        cited_rows = cited_artifacts(meta, (*PHYSICAL_REPORTS, gds_name))
+        cited_rows = cited_artifacts(artifacts, (*PHYSICAL_REPORTS, gds_name))
         replaced = check_hashed_entries(
             artifacts, name, "artifacts", tag, findings,
             reads=reads,
@@ -3097,7 +3097,7 @@ def check_postlayout(
     if isinstance(artifacts, list):
         # The envelopes are cited once, here: the same paths the hash pass
         # digests are the ones the comparisons parse.
-        cited_rows = cited_artifacts(meta, tuple(POSTLAYOUT_REPORT_FILENAMES.values()))
+        cited_rows = cited_artifacts(artifacts, tuple(POSTLAYOUT_REPORT_FILENAMES.values()))
         replaced = check_hashed_entries(
             artifacts, name, "artifacts", tag, findings,
             reads=reads,
