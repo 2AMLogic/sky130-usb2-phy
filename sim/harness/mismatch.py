@@ -20,6 +20,7 @@ from __future__ import annotations
 import datetime as _dt
 import getpass
 import json
+import locale
 import os
 import shutil
 import subprocess
@@ -280,6 +281,12 @@ def _complete(report_path: Path) -> bool:
         return False
 
 
+def _check_inputs(directory: Path, inputs: dict[str, bytes]) -> None:
+    for name, generated in inputs.items():
+        if (directory / name).read_bytes() != generated:
+            raise MismatchError(f"{directory}: {name} differs from what mc.json generates now")
+
+
 def _run(cmd: list[str], cwd: Path, env: dict | None = None) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, env=env)
 
@@ -309,7 +316,6 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
     work = runner.WORK_DIR / experiment / rid
     work.mkdir(parents=True, exist_ok=True)
     campaigns = []
-    inputs: dict[str, dict[str, bytes]] = {}  # by stem: the request and deck written for it, by file name
     nominals: dict[tuple[str, ...], str] = {}
     for rcv in spec["receivers"]:
         bodies: dict[str, bytes] = {}  # by kind: a corner changes the request, never the deck
@@ -320,12 +326,16 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
                     continue
                 if kind not in bodies:
                     bodies[kind] = build_body(exp_dir, rcv, kind == "control", nominals)
-                (work / f"{stem}.spice").write_bytes(bodies[kind])
-                request = build_request(spec, rcv, corner, kind == "control", f"{stem}.spice", runner_version_check)
-                encoded = (json.dumps(request, indent=2) + "\n").encode()
-                (work / f"{stem}.request.json").write_bytes(encoded)
-                inputs[stem] = {f"{stem}.request.json": encoded, f"{stem}.spice": bodies[kind]}
-                campaigns.append({"receiver": rcv["id"], "corner": corner["id"], "kind": kind, "stem": stem})
+                deck_name = f"{stem}.spice"
+                (work / deck_name).write_bytes(bodies[kind])
+                request = build_request(spec, rcv, corner, kind == "control", deck_name, runner_version_check)
+                # Match the native newlines and encoding of requests saved by Path.write_text.
+                request_text = json.dumps(request, indent=2) + "\n"
+                encoded = request_text.replace("\n", os.linesep).encode(locale.getpreferredencoding(False))
+                request_name = f"{stem}.request.json"
+                (work / request_name).write_bytes(encoded)
+                campaigns.append({"receiver": rcv["id"], "corner": corner["id"], "kind": kind, "stem": stem,
+                                  "inputs": {request_name: encoded, deck_name: bodies[kind]}})
     scope = (f"all {len(spec['corners'])} declared corner(s)" if len(covered) == len(spec["corners"])
              else f"{len(covered)} of {len(spec['corners'])} declared corner(s) "
                   f"({', '.join(c['id'] for c in covered)})")
@@ -340,6 +350,7 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
         # that has a complete one (every sample simulated), else from the last that has any.
         # Only the selected output directories are copied, once every candidate has been compared.
         chosen: dict[str, tuple[dict, Path | None]] = {}  # by request: envelope entry, its output directory
+        inputs = {c["stem"]: c["inputs"] for c in campaigns}
         for k, d in enumerate(from_work):
             envelope_bytes = (d / "klt-batch-set.json").read_bytes()
             src = json.loads(read_text_bytes(envelope_bytes))
@@ -348,9 +359,7 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
                 stem = Path(r["request"]).name.removesuffix(".request.json")
                 if stem not in inputs:
                     continue
-                for name, generated in inputs[stem].items():
-                    if (d / name).read_bytes() != generated:
-                        raise MismatchError(f"{d}: {name} differs from what mc.json generates now")
+                _check_inputs(d, inputs[stem])
                 rep = d / r["report"] if r.get("report") else None
                 have = rep is not None and rep.is_file()
                 complete = have and _complete(rep)
@@ -474,8 +483,9 @@ def _grade_and_record(spec, spec_bytes: bytes, exp_dir, work, rid, now, klt, env
         files[extra.name] = extra.read_bytes()
     camp_rows = []
     for c in campaigns:
-        for suffix in (".spice", ".request.json"):
-            files[f"{c['stem']}{suffix}"] = (work / f"{c['stem']}{suffix}").read_bytes()
+        # Catch a replaced work file before publishing evidence for this campaign.
+        _check_inputs(work, c["inputs"])
+        files.update(c["inputs"])
         if c["report"]:
             files[c["report"]] = (work / c["report"]).read_bytes()
         camp_rows.append({"receiver": c["receiver"], "corner": c["corner"], "kind": c["kind"],
