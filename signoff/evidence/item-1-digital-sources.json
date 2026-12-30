@@ -73,7 +73,7 @@
         "role": "source",
         "path": "rtl/usb_rx_framer.v",
         "passed": true,
-        "content_hash": "sha256:b276e5b20127a8ad5cc97d4631e84255eef47d5f21dab3377ab06925425f9e11"
+        "content_hash": "sha256:87cd46092589b9f359b02596174903867fb9620ac54560ee58ee7b4ede9ccc88"
       },
       {
         "check": "present",
@@ -108,7 +108,7 @@
         "role": "derived",
         "path": "design/netlist/usb_utmi_top.v",
         "passed": true,
-        "content_hash": "sha256:8fb49036b9ed7f93be51f251f8b352f6c81f76575bee27565d6fa820c5ae98eb"
+        "content_hash": "sha256:046b0d1df29f28be8dc89345eab687fa1f6f4375dcf3e975eedd8ac505d0f493"
       },
       {
         "check": "command",
@@ -122,7 +122,7 @@
           "--pdk",
           "sky130A",
           "--check",
-          "flow/utmi-top/artifacts/20261230-130840-e6ebd68-tt_025C_1v80/synthesize-report.json"
+          "flow/utmi-top/artifacts/20261230-183252-1cc6c11-tt_025C_1v80/synthesize-report.json"
         ],
         "cwd": ".",
         "exit_status": 0,
@@ -146,7 +146,7 @@
             "path": "design/netlist/usb_utmi_top.v",
             "scope": "repo"
           },
-          "content_hash": "sha256:8fb49036b9ed7f93be51f251f8b352f6c81f76575bee27565d6fa820c5ae98eb"
+          "content_hash": "sha256:046b0d1df29f28be8dc89345eab687fa1f6f4375dcf3e975eedd8ac505d0f493"
         },
         {
           "path": {
@@ -209,7 +209,7 @@
             "path": "rtl/usb_rx_framer.v",
             "scope": "repo"
           },
-          "content_hash": "sha256:b276e5b20127a8ad5cc97d4631e84255eef47d5f21dab3377ab06925425f9e11"
+          "content_hash": "sha256:87cd46092589b9f359b02596174903867fb9620ac54560ee58ee7b4ede9ccc88"
         },
         {
           "path": {
@@ -244,10 +244,10 @@
             "path": "signoff/inventory/item-1-digital-sources.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:b49f1c2e89bf6a3bec156d10ca9764817f059232157c7ce63db9167e3979f840"
+          "content_hash": "sha256:c83c9139bf4183e298dcabf320dc3bf1d230e55c500c441ddcbabadc1f776ee2"
         }
       ],
-      "content_hash": "sha256:512d85606eeeba43f005229c3cac3b8cc1afb9dfba2f1272b044379a5d74fc71"
+      "content_hash": "sha256:aff410b9033a7cdea6e3c79217bc8ab8fc9d081bcd036ff40491369674dcce0c"
     }
   }
 }
