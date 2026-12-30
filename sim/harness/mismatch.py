@@ -338,8 +338,9 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
         # Only the selected output directories are copied, once every candidate has been compared.
         chosen: dict[str, tuple[dict, Path | None]] = {}  # by request: envelope entry, its output directory
         for k, d in enumerate(from_work):
-            src = json.loads((d / "klt-batch-set.json").read_text())
-            shutil.copy(d / "klt-batch-set.json", work / f"klt-batch-set-{k}.json")
+            envelope_bytes = (d / "klt-batch-set.json").read_bytes()
+            src = json.loads(read_text_bytes(envelope_bytes))
+            (work / f"klt-batch-set-{k}.json").write_bytes(envelope_bytes)
             for r in src.get("requests", []):
                 stem = Path(r["request"]).name.removesuffix(".request.json")
                 c = next((c for c in campaigns if c["stem"] == stem), None)
