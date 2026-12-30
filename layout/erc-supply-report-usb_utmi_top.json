@@ -9,7 +9,7 @@
   "pdk": "sky130",
   "findings_only": false,
   "gate_role": "poly",
-  "gate_count": 3392,
+  "gate_count": 3399,
   "gate_population": {
     "unit": "extracted_net",
     "membership": "positive_gate_active_overlap_area",
@@ -19,7 +19,7 @@
   "antenna_tables_omitted": true,
   "gates": [
     {
-      "gate_id": "gate0",
+      "gate_id": "gate104",
       "net": "D,HI,VPWR",
       "gate_area_um2": 0.504,
       "antenna_verdict": "unchecked",
@@ -106,7 +106,7 @@
   "antenna_summary": {
     "gates": {
       "pass": 0,
-      "pass_partial": 3391,
+      "pass_partial": 3398,
       "violate": 0,
       "unchecked": 0,
       "exempt": 1
@@ -114,58 +114,58 @@
     "levels": [
       {
         "layer": "li1",
-        "pass": 3391,
+        "pass": 3398,
         "violate": 0,
         "unchecked": 0,
-        "gates_with_conductor": 3391,
+        "gates_with_conductor": 3398,
         "worst": {
           "antenna_ratio": 21.114087,
-          "gate_id": "gate2073"
+          "gate_id": "gate1219"
         }
       },
       {
         "layer": "met1",
-        "pass": 3391,
+        "pass": 3398,
         "violate": 0,
         "unchecked": 0,
         "gates_with_conductor": 1770,
         "worst": {
-          "antenna_ratio": 44.047677,
-          "gate_id": "gate2220"
+          "antenna_ratio": 56.072817,
+          "gate_id": "gate424"
         }
       },
       {
         "layer": "met2",
-        "pass": 3391,
+        "pass": 3398,
         "violate": 0,
         "unchecked": 0,
-        "gates_with_conductor": 963,
+        "gates_with_conductor": 949,
         "worst": {
-          "antenna_ratio": 86.163063,
-          "gate_id": "gate1294"
+          "antenna_ratio": 105.712897,
+          "gate_id": "gate584"
         }
       },
       {
         "layer": "met3",
         "pass": 0,
         "violate": 0,
-        "unchecked": 3391,
-        "gates_with_conductor": 33,
+        "unchecked": 3398,
+        "gates_with_conductor": 42,
         "worst": null
       },
       {
         "layer": "met4",
         "pass": 0,
         "violate": 0,
-        "unchecked": 3391,
-        "gates_with_conductor": 1,
+        "unchecked": 3398,
+        "gates_with_conductor": 3,
         "worst": null
       },
       {
         "layer": "met5",
         "pass": 0,
         "violate": 0,
-        "unchecked": 3391,
+        "unchecked": 3398,
         "gates_with_conductor": 0,
         "worst": null
       }
@@ -202,6 +202,9 @@
     "schema_version": 1,
     "known": true,
     "checked": [
+      "antenna:[\"gate0\",\"li1\"]",
+      "antenna:[\"gate0\",\"met1\"]",
+      "antenna:[\"gate0\",\"met2\"]",
       "antenna:[\"gate1\",\"li1\"]",
       "antenna:[\"gate1\",\"met1\"]",
       "antenna:[\"gate1\",\"met2\"]",
@@ -340,9 +343,6 @@
       "antenna:[\"gate1039\",\"li1\"]",
       "antenna:[\"gate1039\",\"met1\"]",
       "antenna:[\"gate1039\",\"met2\"]",
-      "antenna:[\"gate104\",\"li1\"]",
-      "antenna:[\"gate104\",\"met1\"]",
-      "antenna:[\"gate104\",\"met2\"]",
       "antenna:[\"gate1040\",\"li1\"]",
       "antenna:[\"gate1040\",\"met1\"]",
       "antenna:[\"gate1040\",\"met2\"]",
@@ -8179,6 +8179,27 @@
       "antenna:[\"gate3391\",\"li1\"]",
       "antenna:[\"gate3391\",\"met1\"]",
       "antenna:[\"gate3391\",\"met2\"]",
+      "antenna:[\"gate3392\",\"li1\"]",
+      "antenna:[\"gate3392\",\"met1\"]",
+      "antenna:[\"gate3392\",\"met2\"]",
+      "antenna:[\"gate3393\",\"li1\"]",
+      "antenna:[\"gate3393\",\"met1\"]",
+      "antenna:[\"gate3393\",\"met2\"]",
+      "antenna:[\"gate3394\",\"li1\"]",
+      "antenna:[\"gate3394\",\"met1\"]",
+      "antenna:[\"gate3394\",\"met2\"]",
+      "antenna:[\"gate3395\",\"li1\"]",
+      "antenna:[\"gate3395\",\"met1\"]",
+      "antenna:[\"gate3395\",\"met2\"]",
+      "antenna:[\"gate3396\",\"li1\"]",
+      "antenna:[\"gate3396\",\"met1\"]",
+      "antenna:[\"gate3396\",\"met2\"]",
+      "antenna:[\"gate3397\",\"li1\"]",
+      "antenna:[\"gate3397\",\"met1\"]",
+      "antenna:[\"gate3397\",\"met2\"]",
+      "antenna:[\"gate3398\",\"li1\"]",
+      "antenna:[\"gate3398\",\"met1\"]",
+      "antenna:[\"gate3398\",\"met2\"]",
       "antenna:[\"gate34\",\"li1\"]",
       "antenna:[\"gate34\",\"met1\"]",
       "antenna:[\"gate34\",\"met2\"]",
@@ -10380,19 +10401,19 @@
       {
         "id": "antenna:[\"levels\"]",
         "reason": "missing_antenna_limit",
-        "count": 10173
+        "count": 10194
       }
     ],
     "inapplicable": [
       {
-        "id": "antenna:[\"gate0\"]",
+        "id": "antenna:[\"gate104\"]",
         "reason": "supply_net",
         "count": 7
       },
       {
         "id": "antenna:[\"gate_reference_levels\"]",
         "reason": "gate_reference_level",
-        "count": 3391
+        "count": 3398
       }
     ],
     "unknown": [],
@@ -13064,6 +13085,13 @@
       "erc.floating_gate:[\"gate339\"]",
       "erc.floating_gate:[\"gate3390\"]",
       "erc.floating_gate:[\"gate3391\"]",
+      "erc.floating_gate:[\"gate3392\"]",
+      "erc.floating_gate:[\"gate3393\"]",
+      "erc.floating_gate:[\"gate3394\"]",
+      "erc.floating_gate:[\"gate3395\"]",
+      "erc.floating_gate:[\"gate3396\"]",
+      "erc.floating_gate:[\"gate3397\"]",
+      "erc.floating_gate:[\"gate3398\"]",
       "erc.floating_gate:[\"gate34\"]",
       "erc.floating_gate:[\"gate340\"]",
       "erc.floating_gate:[\"gate341\"]",
@@ -13840,7 +13868,7 @@
       "released": true
     },
     "input": {
-      "content_hash": "sha256:b5abafde972f1675c8c39c59a081d6ed40c510c9d5e5f862708b0388d2fbadb8",
+      "content_hash": "sha256:6b529801a2bb33eae039ba527ce8c9c311b8c3a2af0734c9f32d3facdf093b0d",
       "role": "layout"
     },
     "spec": {
@@ -13852,12 +13880,12 @@
       {
         "name": "li1",
         "label_layer": "67/5",
-        "label_text_count": 7077
+        "label_text_count": 7115
       },
       {
         "name": "met1",
         "label_layer": "68/5",
-        "label_text_count": 8830
+        "label_text_count": 8844
       },
       {
         "name": "met5",
