@@ -259,12 +259,9 @@ def probe_grader() -> tuple[str | None, tuple[str, str] | None]:
     ``(None, (version, git_tag))`` with the identity just verified, or
     ``(reason, None)`` when it is not that build.
 
-    The one definition of "the pinned grading build". ``check_toolchain_pin``
-    (the gate) fails on the reason and the signoff tests' shared skip marker
-    skips on it (through ``grader_identity_problem``), so those tests run
-    under exactly the builds the gate grades with and neither can drift from
-    the other. Which builds are a problem is decided here alone; what a
-    problem means is each caller's decision.
+    ``check_toolchain_pin`` fails on the returned reason. The signoff tests'
+    shared skip marker uses the same reason, so grader-dependent tests run
+    only when the gate accepts the build.
     """
     if not TOOLCHAIN.is_file():
         return "signoff/toolchain.json is missing -- no grading-build pin recorded", None
@@ -316,12 +313,6 @@ def probe_grader() -> tuple[str | None, tuple[str, str] | None]:
             f"       pip install klayout-tools=={version}"
         ), None
     return None, (version, git_tag)
-
-
-def grader_identity_problem() -> str | None:
-    """Why the ``klt`` on PATH is not the pinned grading build, or None when
-    it is (``probe_grader``'s reason)."""
-    return probe_grader()[0]
 
 
 def check_toolchain_pin() -> bool:

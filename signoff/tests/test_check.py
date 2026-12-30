@@ -37,7 +37,7 @@ def _load_check():
 def _pinned_klt_skip_reason(check) -> str | None:
     """Why the grader-dependent tests cannot run here: None when the klt on
     PATH is the pinned grader, else the gate's own reason, on one line."""
-    problem = check.grader_identity_problem()
+    problem = check.probe_grader()[0]
     return None if problem is None else " ".join(problem.split())
 
 
@@ -2959,7 +2959,7 @@ def test_a_rejected_grader_stops_the_gate_before_any_regen_or_grading(
 #
 # Every test in this file that runs the real `klt` carries
 # `needs_pinned_klt`, the module-level marker near the top. The marker asks
-# the gate's own identity probe, `grader_identity_problem`, and skips with
+# the gate's own identity probe, `probe_grader`, and skips with
 # the gate's reason, so those tests run under exactly the builds
 # `python3 signoff/check.py` grades with. The presence-only gate it replaced
 # ran them under any klt at all: a host's newer dev build graded the item-2
