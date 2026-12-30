@@ -433,7 +433,8 @@ def test_record_zero_measurement_run_keeps_detail_headings_with_note_and_no_tabl
     rec = render(m, TB)
     assert "## Measurement ranges over the grid" in rec and "## Per-corner selection" in rec
     assert rec.count("No corner produced a measurement") == 2
-    assert "|---|" not in rec and rec.count("| `") == 0
+    body = rec[rec.index("## Measurement ranges over the grid"):]  # past the Stored evidence table
+    assert "|---|" not in body and body.count("| `") == 0
 
 
 def test_record_ranges_over_sparse_values_with_tied_extrema():

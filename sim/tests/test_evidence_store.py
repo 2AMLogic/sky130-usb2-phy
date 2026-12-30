@@ -170,7 +170,7 @@ def test_store_run_seals_stages_uploads_and_cites_the_published_manifest(sandbox
     stage = runner.WORK_DIR / ".stage" / "x-bench" / rid
     manifest = {"schema": "x/1", "record_id": rid, "experiment": "x-bench", "status": "PASS", "snapshot_sha256": "s"}
     payload = {"b.json": b"{}", "a.txt": b"abc", "empty.txt": b""}
-    esha, msha, rows = es.store_run("x-bench", rid, stage, payload, manifest)
+    msha, rows = es.store_run("x-bench", rid, stage, payload, manifest)
     sealed = json.dumps(manifest, indent=2, sort_keys=True) + "\n"
     assert manifest["files"] == {"a.txt": runner.sha256_bytes(b"abc"), "b.json": runner.sha256_bytes(b"{}"),
                                  "empty.txt": runner.sha256_bytes(b"")}
@@ -180,7 +180,6 @@ def test_store_run_seals_stages_uploads_and_cites_the_published_manifest(sandbox
     names = [f"x-bench/{rid}/{n}" for n in ("a.txt", "b.json", "empty.txt", "evidence.json")]
     assert [r["name"] for r in rows] == names
     assert {r["name"]: (r["size"], r["sha256"]) for r in rows}[f"x-bench/{rid}/a.txt"] == (3, runner.sha256_bytes(b"abc"))
-    assert esha == runner.sha256_bytes(sealed.encode())
     published = es.manifest_path("x-bench", rid)
     assert msha == sha256_file(published)
     assert published.read_bytes() == (stage.parent / f"{rid}.manifest.json").read_bytes()
