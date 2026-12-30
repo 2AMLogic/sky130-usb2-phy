@@ -3,19 +3,21 @@
 The convention (sim/README.md): a deck with in-deck `.include` lines is frozen with each
 included file inlined behind a `* ---- included: <path> ----` banner (harness `snapshot_body`),
 so the snapshot reproduces the simulated circuit and is never byte-identical to the deck
-staged into the artifact store -- a bare-deck snapshot re-triggers `committed_duplicates` on
-every re-run and freezes a netlist with no device cards (issue #315). The writer is the one
+staged into the artifact store -- the manifest check flags a bare-deck snapshot on every
+re-run, and the frozen netlist omits the included device cards (issue #315). The writer is the one
 shared leaf runner (`harness.pex_runner.write_snapshot`, driven by every leaf pex entry
-point's `Bench`; issue #425). Toolchain-free: real committed bytes, no git command, no klt,
-nothing written inside the repo.
+point's `Bench`; issue #425). The manifest cases stage real bench files in a temporary Git
+repository and run the same check as CI.
 """
 
 import hashlib
 import importlib.util
 import json
+import subprocess
+import sys
 from pathlib import Path
 
-from harness import artifact_manifest as am, pex_runner, runner
+from harness import pex_runner, runner
 
 SIM = Path(__file__).resolve().parents[1]
 BENCH = "diff-receiver-pex"
@@ -50,10 +52,8 @@ def manifest_entry(data: bytes) -> dict:
             "name": f"{BENCH}/{RID}/diff_receiver_pex_tb.spice"}
 
 
-def pex_shape(tmp_path, snapshot: bytes):
-    """A scratch repo shaped like this bench: committed snapshot + pinned testbench files,
-    and a manifest storing the deck's bytes under `<bench>/<rid>/diff_receiver_pex_tb.spice`
-    (exactly the collision shape `committed_duplicates` must police)."""
+def check_snapshot(tmp_path: Path, snapshot: bytes) -> subprocess.CompletedProcess[str]:
+    """Check a staged snapshot alongside the source deck whose bytes the manifest records."""
     exp = tmp_path / "sim" / BENCH
     (exp / "testbench").mkdir(parents=True)
     (exp / "netlist-snapshots").mkdir(parents=True)
@@ -65,10 +65,10 @@ def pex_shape(tmp_path, snapshot: bytes):
     mp = mdir / f"{BENCH}-{RID}.manifest.json"
     mp.write_text(json.dumps({"schema_version": 1, "entries": [manifest_entry(DECK.read_bytes())]},
                              indent=2) + "\n")
-    tracked = [f"sim/{BENCH}/netlist-snapshots/{RID}.spice",
-               f"sim/{BENCH}/testbench/{DECK.name}", f"sim/{BENCH}/testbench/{SHIM.name}",
-               f"sim/{BENCH}/testbench/tb.json"]
-    return tmp_path, json.loads(mp.read_text()), mp.name, tracked
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
+    return subprocess.run([sys.executable, SIM.parent / "scripts/check_artifact_manifests.py", tmp_path],
+                          capture_output=True, text=True)
 
 
 def composed(repo: Path = pex_runner.REPO) -> bytes:
@@ -100,18 +100,19 @@ def test_pex_snapshot_freezes_the_circuit_not_the_bare_deck():
     assert b"\n* ---- included: differential_receiver_pex_dut.spice ----\n" in body
 
 
-def test_committed_duplicates_accepts_a_helper_written_snapshot(tmp_path):
+def test_manifest_check_accepts_a_helper_written_snapshot(tmp_path):
     body = runner.snapshot_body(DECK.parent, DECK.name, pex_runner.deck_includes(DECK.read_text()))
-    repo, manifest, label, tracked = pex_shape(tmp_path, body)
-    assert am.committed_duplicates(repo, manifest, label, tracked) == []
+    result = check_snapshot(tmp_path, body)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.splitlines() == ["artifact manifests (1): OK"]
 
 
 def test_bare_deck_snapshot_retriggers_the_gate(tmp_path):
-    """The tooth: with the pre-#315 convention (snapshot = deck bytes) the same shape fires
-    `committed_duplicates`, so this suite detects a regression to it rather than passing vacuously."""
-    repo, manifest, label, tracked = pex_shape(tmp_path, DECK.read_bytes())
-    problems = am.committed_duplicates(repo, manifest, label, tracked)
-    assert len(problems) == 1 and RID in problems[0] and "committed at" in problems[0]
+    result = check_snapshot(tmp_path, DECK.read_bytes())
+    assert result.returncode == 1, result.stdout + result.stderr
+    diagnostic, summary = result.stdout.splitlines()
+    assert diagnostic.endswith(f"has its bytes committed at sim/{BENCH}/netlist-snapshots/{RID}.spice")
+    assert summary == "artifact manifests (1): FAILED"
 
 
 def test_deck_without_include_freezes_the_deck_bytes_unchanged(tmp_path):

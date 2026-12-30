@@ -211,8 +211,8 @@ def compose_snapshot(deck: bytes, includes: Iterable[tuple[str, bytes]]) -> byte
     The deck's bytes, then for each include a `\n* ---- included: <path> ----\n` banner
     followed by the included file's bytes. Inlining is what makes the snapshot reproduce the
     simulated circuit (a deck whose DUT sits behind an `.include` has no device cards alone)
-    and keeps its bytes distinct from the deck staged into the artifact store, so
-    `artifact_manifest.committed_duplicates` has no byte-identity to match.
+    and keeps its bytes distinct from the deck staged into the artifact store. The artifact
+    manifest check would flag a byte-identical snapshot as a duplicate.
     """
     parts = [deck]
     for name, data in includes:
