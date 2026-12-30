@@ -46,7 +46,7 @@ TIE_RULE = "erc.missing_tie"
 SUPPLY_SHORT_RULE = "erc.supply_short"
 
 
-def _rows_of_rule(rows: Iterable, rule: str) -> list:
+def rows_of_rule(rows: Iterable | None, rule: str) -> list[dict]:
     """The rows (dicts with an `id`) whose `id` starts with `rule`, in the report's order."""
     return [
         row for row in (rows or [])
@@ -93,9 +93,9 @@ def analog_erc_fields(erc_report: dict) -> dict:
             n.get("name"): n.get("matched_islands") for n in (erc_report.get("nets") or [])
         },
         "ties_checked": [c for c in checked if str(c).startswith(TIE_RULE)],
-        "ties_skipped": _rows_of_rule(cov.get("skipped"), TIE_RULE),
+        "ties_skipped": rows_of_rule(cov.get("skipped"), TIE_RULE),
         "supply_short_checked": [c for c in checked if str(c).startswith(SUPPLY_SHORT_RULE)],
-        "supply_short_inapplicable": _rows_of_rule(cov.get("inapplicable"), SUPPLY_SHORT_RULE),
+        "supply_short_inapplicable": rows_of_rule(cov.get("inapplicable"), SUPPLY_SHORT_RULE),
         "checked_by_assertion": cov.get("checked_by_assertion") or [],
         "substrate_bodies": prov.get("substrate_bodies") or [],
     }
