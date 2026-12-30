@@ -487,7 +487,7 @@ it to be `null` on every record.
 One rule, two readers. `evaluate_timing` in `run_flow.py` (the real-top
 physical driver's gate; the stub's, before its driver was retired) *produces* a verdict;
 `check_timing_gate` in `check_records.py` *audits* a recorded one. Both defer
-to the same function in `check_records.py` — `pass_problem` (WNS ≥ 0 **and**
+to the same function in `record_projections.py` — `pass_problem` (WNS ≥ 0 **and**
 TNS ≥ 0, from a real measurement) — so a WNS of 0 over a TNS of −0.25 fails
 the corner rather than reading as a pass.
 

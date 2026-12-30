@@ -43,12 +43,17 @@ FLOW_DIR = REPO_ROOT / "flow"
 BUILD_DIR = FLOW_DIR / "build"  # gitignored scratch
 
 sys.path.insert(0, str(FLOW_DIR))
-from check_records import (  # noqa: E402  (path set above on purpose)
+from record_projections import (  # noqa: E402  (path set above on purpose)
+    RECORD_SCHEMA as RECORD_SCHEMA,
     is_sentinel,
+    parse_record_meta,
     pass_problem,
-    sha256_file,
 )
-from record_projections import RECORD_SCHEMA as RECORD_SCHEMA, parse_record_meta  # noqa: E402
+
+# Appended, never inserted at the front: `sim/check_records.py` would shadow
+# the flow lint for anything that imports it by name.
+sys.path.append(str(REPO_ROOT / "sim"))
+from harness.integrity import prefixed_sha256_file as sha256_file  # noqa: E402
 
 sys.path.insert(0, str(REPO_ROOT / "sim" / "harness"))
 import pdk_pin  # noqa: E402  (path set above on purpose; the shared pinned-PDK search, #304)
@@ -373,7 +378,7 @@ def evaluate_timing(wns, tns) -> tuple[str, str]:
     unconstrained. This is the gate issue #11 requires the flow to own:
     `klt place-and-route` reports scalar WNS/TNS and has no pass/fail concept.
 
-    The rule lives in check_records (`pass_problem`) so this classifier and the
+    The rule lives in record_projections (`pass_problem`) so this classifier and the
     record lint can never disagree about what a `pass` verdict requires.
     """
     if not isinstance(wns, (int, float)) or not isinstance(tns, (int, float)):

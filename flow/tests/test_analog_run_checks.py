@@ -1005,3 +1005,22 @@ def test_supersedes_requires_record(tmp_path: Path, monkeypatch: pytest.MonkeyPa
         leaf_mod.main(cfg)
     assert exc.value.code == 2
     assert "--supersedes requires --record" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("leaf", LEAVES)
+def test_leaf_help_does_not_load_the_flow_record_linter(leaf: str) -> None:
+    script = run_checks_common.REPO_ROOT / "layout" / "analog" / leaf / "run_checks.py"
+    probe = (
+        "import runpy, sys\n"
+        f"sys.argv = [{str(script)!r}, '--help']\n"
+        f"sys.path.insert(0, {str(script.parent)!r})\n"
+        "try:\n"
+        f"    runpy.run_path({str(script)!r}, run_name='__main__')\n"
+        "except SystemExit as exc:\n"
+        "    assert exc.code == 0, exc.code\n"
+        "else:\n"
+        "    raise AssertionError('--help did not exit')\n"
+        "assert 'check_records' not in sys.modules\n"
+    )
+    done = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
