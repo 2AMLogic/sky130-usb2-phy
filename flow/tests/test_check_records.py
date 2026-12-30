@@ -3112,34 +3112,47 @@ def test_analog_lint_takes_its_expected_erc_fields_from_the_shared_projection(
     ]
 
 
+@pytest.fixture
+def lint_edited_erc(analog_sandbox: Path, monkeypatch: pytest.MonkeyPatch):
+    """Lint the newest analog record against an edited frozen ERC report.
+
+    `edit` takes the committed envelope and returns its replacement, which is
+    served at the cited path with the in-memory citation re-hashed to match, so
+    provenance and verdict both read it through the lint's own reader.
+    """
+
+    def lint(edit):
+        path = newest_analog_record(analog_sandbox)
+        meta = read_meta(path)
+        entry = check_records.artifact_entry(meta, "erc-supply-report.json")
+        report = check_records.REPO_ROOT / entry["path"]
+        data = json.dumps(edit(json.loads(report.read_text(encoding="utf-8")))).encode("utf-8")
+        entry["content_hash"] = sha256_bytes(data)
+        opens = serve_file(monkeypatch, report, data)
+        findings = check_records.Findings()
+        check_records.check_analog_layout(meta, path, findings, reads=check_records.FileReads())
+        assert opens, "the lint never read the edited ERC report"
+        assert not any("has changed since this record" in msg for _, msg in findings.items), findings.items
+        return path, findings
+
+    return lint
+
+
 @pytest.mark.parametrize(
     ("skipped", "said"),
     [([SKIPPED_OTHER], None), ([SKIPPED_OTHER, SKIPPED_TIE], [SKIPPED_TIE])],
     ids=["unrelated-row", "skipped-tie"],
 )
-def test_analog_lint_reads_a_skipped_tie_by_its_rule_id(
-    analog_sandbox: Path, monkeypatch: pytest.MonkeyPatch, skipped, said
-):
+def test_analog_lint_reads_a_skipped_tie_by_its_rule_id(lint_edited_erc, skipped, said):
     """A frozen report carrying an unrelated skipped row whose reason mentions
     a tie lints clean, where the lint's search for the word counted it as a
     skipped tie; a real one is the record's mismatch (issue #1053)."""
-    path = sorted((analog_sandbox / ANALOG_EXPERIMENT / "records").glob("*.md"))[-1]
-    meta = read_meta(path)
-    erc_entry = next(
-        e for e in meta["provenance"]["artifacts"] if e["path"].endswith("/erc-supply-report.json")
-    )
-    erc_copy = json.loads((check_records.REPO_ROOT / erc_entry["path"]).read_text(encoding="utf-8"))
-    erc_copy["erc_coverage"]["skipped"] = skipped
-    orig_load = check_records.load_report
 
-    def fake_load(cited_paths, artifact_name, reads):
-        if artifact_name == "erc-supply-report.json":
-            return erc_copy
-        return orig_load(cited_paths, artifact_name, reads)
+    def skip_rows(report: dict) -> dict:
+        report["erc_coverage"]["skipped"] = skipped
+        return report
 
-    monkeypatch.setattr(check_records, "load_report", fake_load)
-    findings = check_records.Findings()
-    check_records.check_analog_layout(meta, path, findings, reads=check_records.FileReads())
+    path, findings = lint_edited_erc(skip_rows)
 
     assert findings_msg(findings, "analog-layout") == (
         []
@@ -3153,24 +3166,11 @@ def test_analog_lint_reads_a_skipped_tie_by_its_rule_id(
     [{}, {"erc_status": None, "erc_finding_count": None, "nets": None, "erc_coverage": None, "provenance": None}],
     ids=["empty", "null-sections"],
 )
-def test_analog_malformed_frozen_erc_report_is_a_finding_not_a_crash(
-    analog_sandbox: Path, monkeypatch: pytest.MonkeyPatch, erc_copy
-):
+def test_analog_malformed_frozen_erc_report_is_a_finding_not_a_crash(lint_edited_erc, erc_copy):
     """A frozen report that is not an ERC envelope is reported against the
     record -- its missing substrate-isolation verdict first -- never raised
     (issue #1053)."""
-    path = sorted((analog_sandbox / ANALOG_EXPERIMENT / "records").glob("*.md"))[-1]
-    meta = read_meta(path)
-    orig_load = check_records.load_report
-
-    def fake_load(cited_paths, artifact_name, reads):
-        if artifact_name == "erc-supply-report.json":
-            return dict(erc_copy)
-        return orig_load(cited_paths, artifact_name, reads)
-
-    monkeypatch.setattr(check_records, "load_report", fake_load)
-    findings = check_records.Findings()
-    check_records.check_analog_layout(meta, path, findings, reads=check_records.FileReads())
+    path, findings = lint_edited_erc(lambda _: erc_copy)
 
     messages = findings_msg(findings, "analog-layout")
     assert (
@@ -3243,31 +3243,19 @@ def test_analog_zero_isolation_layer_measurements_are_valid(analog_sandbox: Path
     assert not any("isolation_layers" in msg for _, msg in findings.items), findings.items
 
 
-def test_analog_undecidable_frozen_erc_envelope_fails_lint(analog_sandbox: Path, monkeypatch):
-    path = max((analog_sandbox / ANALOG_EXPERIMENT / "records").glob("*.md"))
-    meta = read_meta(path)
-    erc_entry = next(
-        e for e in meta["provenance"]["artifacts"] if e["path"].endswith("/erc-supply-report.json")
-    )
-    erc_copy = json.loads((check_records.REPO_ROOT / erc_entry["path"]).read_text())
-    erc_copy["provenance"]["deck"] = None
-    erc_copy["provenance"].pop("substrate_bodies", None)
-    erc_copy["erc_coverage"]["checked"] = [
-        c for c in erc_copy["erc_coverage"]["checked"] if not c.startswith("erc.supply_short")
-    ]
-    erc_copy["erc_coverage"]["inapplicable"] = [
-        {"id": "erc.supply_short", "reason": "substrate_isolation_undecidable", "missing": ["--deck"]}
-    ]
-    orig_load = check_records.load_report
+def test_analog_undecidable_frozen_erc_envelope_fails_lint(lint_edited_erc):
+    def undecide(report: dict) -> dict:
+        report["provenance"]["deck"] = None
+        report["provenance"].pop("substrate_bodies", None)
+        report["erc_coverage"]["checked"] = [
+            c for c in report["erc_coverage"]["checked"] if not c.startswith("erc.supply_short")
+        ]
+        report["erc_coverage"]["inapplicable"] = [
+            {"id": "erc.supply_short", "reason": "substrate_isolation_undecidable", "missing": ["--deck"]}
+        ]
+        return report
 
-    def fake_load(cited_paths, artifact_name, reads):
-        if artifact_name == "erc-supply-report.json":
-            return erc_copy
-        return orig_load(cited_paths, artifact_name, reads)
-
-    monkeypatch.setattr(check_records, "load_report", fake_load)
-    findings = check_records.Findings()
-    check_records.check_analog_layout(meta, path, findings, reads=check_records.FileReads())
+    _, findings = lint_edited_erc(undecide)
     assert "analog-layout" in checks_in(findings)
     assert any("did not decide substrate isolation" in msg for _, msg in findings.items), findings.items
 
@@ -5934,6 +5922,33 @@ def current_postlayout_record() -> tuple[Path, dict]:
     return path, read_meta(path)
 
 
+def test_postlayout_coverage_inputs_are_decoded_once_per_lint(monkeypatch: pytest.MonkeyPatch):
+    """Every post-layout record's coverage shares one decode of each input."""
+    path, meta = current_postlayout_record()
+    by_filename = {p.name: read_meta(p) for p in path.parent.glob("*.md")}
+    reads = check_records.FileReads()
+    inputs = {
+        reads._find(check_records.REPO_ROOT / rel).data: rel
+        for rel in (ASBUILT_NETLIST, check_records.POSTLAYOUT_LAYOUT_OUTPUTS[1])
+    }
+    real_text = check_records._Read.text
+    decoded: list[str] = []
+
+    def counting_text(self):
+        if self.data in inputs:
+            decoded.append(inputs[self.data])
+        return real_text(self)
+
+    monkeypatch.setattr(check_records._Read, "text", counting_text)
+
+    for _ in range(2):
+        check_records.check_postlayout(
+            meta, path, check_records.Findings(), by_filename=by_filename, reads=reads
+        )
+
+    assert sorted(decoded) == sorted(inputs.values())
+
+
 def test_postlayout_sdf_is_read_once_for_provenance_and_coverage(monkeypatch: pytest.MonkeyPatch):
     """The SDF's provenance digest and the clock coverage come from one read (issue #703).
 
@@ -7882,3 +7897,31 @@ def test_a_record_naming_a_def_its_envelope_did_not_hash_fails(phys_sandbox: Pat
                for m in messages), messages
     assert any("timing.timed_def must name layout/usb_utmi_top.def of the ss_n40C_1v60 build" in m
                for m in messages), messages
+
+
+def test_postlayout_cited_suite_comparison_findings(postlayout_sandbox: Path, monkeypatch: pytest.MonkeyPatch):
+    """An invalid exclusion, a failure left in the suite and a repeated cited test are each found."""
+    records = postlayout_sandbox / "utmi-top" / "records"
+    path = records / max(postlayout_citations(records))
+    meta = read_meta(path)
+    excluded = meta["stages"]["functional_verification"]["testcase_selection"]["excluded"]
+    invalid, dropped = excluded[0], excluded.pop(1)
+    invalid["reads"] = ["no_such_register_144"]
+    load_report = check_records.load_report
+
+    def with_a_repeated_cited_test(cited, name, reads):
+        envelope = load_report(cited, name, reads)
+        if name == check_records.POSTLAYOUT_ENVELOPES[3]:
+            envelope = {**envelope, "tests": [*envelope["tests"], envelope["tests"][0]]}
+        return envelope
+
+    monkeypatch.setattr(check_records, "load_report", with_a_repeated_cited_test)
+    code, findings = edit_and_lint(postlayout_sandbox, path, meta)
+    assert code == 1
+    messages = "\n".join(findings_msg(findings, "postlayout"))
+    assert (
+        f"excluded test {invalid['name']} did not fail on the full-suite run with "
+        "AttributeError on one of ['no_such_register_144'] "
+    ) in messages
+    assert f"test(s) ['{dropped['name']}'] failed on the full-suite run but are not excluded" in messages
+    assert "the cited run's tests are not exactly the full suite minus the excluded tests" in messages

@@ -114,13 +114,16 @@ def tree(tmp_path, monkeypatch):
         stage.copy(REAL_ROOT / rel)
     # Native analog citations (items 3, 4, 11): the cited envelopes, the leaf
     # records dirs (for the latest-record check) and each LVS reference netlist.
-    for key in check.NATIVE_CITATIONS:
-        for cite in native_citations(manifest, key):
-            envelope_path = REAL_ROOT / cite["file"]
-            stage.copy(envelope_path)
-            if envelope_path.name in check.LVS_ENGINES:
-                ref = check._repo_rel(json.loads(envelope_path.read_text())["reference"])
-                stage.copy(REAL_ROOT / ref)
+    envelope_paths = dict.fromkeys(
+        REAL_ROOT / cite["file"]
+        for key in check.NATIVE_CITATIONS
+        for cite in native_citations(manifest, key)
+    )
+    for envelope_path in envelope_paths:
+        stage.copy(envelope_path)
+        if envelope_path.name in check.LVS_ENGINES:
+            ref = check._repo_rel(json.loads(envelope_path.read_text())["reference"])
+            stage.copy(REAL_ROOT / ref)
     for leaf in check.NATIVE_LEAVES:
         for record in (REAL_ROOT / f"flow/analog-layout-{leaf}/records").glob("2*.md"):
             _mk(tmp_path / record.relative_to(REAL_ROOT)).touch()
@@ -197,11 +200,20 @@ def test_fresh_copy_passes(tree):
 
 
 def test_the_fixture_copies_each_input_once(request, monkeypatch):
-    """The fixture copies each input once and scans the shared UTMI records once."""
+    """Each input copy, native LVS report read and UTMI records scan occurs once."""
     copied = []
     real_copyfile = shutil.copyfile
-    records = REAL_ROOT / _load_check().ITEM2_RECORDS
+    check = _load_check()
+    records = REAL_ROOT / check.ITEM2_RECORDS
     scanned = _track_scans(monkeypatch, {records})
+    manifest = manifest_for(check)
+    lvs_reports = {
+        REAL_ROOT / cite["file"]
+        for key in check.NATIVE_CITATIONS
+        for cite in native_citations(manifest, key)
+        if Path(cite["file"]).name in check.LVS_ENGINES
+    }
+    opened = _track_opens(monkeypatch, lvs_reports)
 
     def copyfile(source, dest, *args, **kwargs):
         # copy, copy2 and copytree all write through copyfile.
@@ -214,6 +226,7 @@ def test_the_fixture_copies_each_input_once(request, monkeypatch):
     assert copied
     assert not repeated, f"copied more than once: {repeated}"
     assert scanned == [records]
+    assert sorted(opened) == sorted(lvs_reports)
 
 
 @pytest.mark.parametrize(
@@ -3868,6 +3881,28 @@ def test_an_item7_report_that_disagrees_with_its_own_record_fails(tree, capsys, 
     capsys.readouterr()
     assert not check.check_item7_digital(manifest_for(check))
     assert expected in capsys.readouterr().err
+
+
+def test_item7_cited_suite_comparison_failures(tree, capsys):
+    check, root = tree
+    rel = _item7_envelope_rel(check, root)
+    envelope = json.loads((root / rel).read_text())
+    envelope["tests"].append(envelope["tests"][0])
+    _write_item7_envelope(root, rel, envelope, check)
+    capsys.readouterr()
+    assert not check.check_item7_digital(manifest_for(check))
+    assert "the cited run is not exactly the full suite minus" in capsys.readouterr().err
+
+    record = root / check.ITEM7_RECORDS / f"{Path(rel).parent.name}.md"
+    meta = check._record_meta(record)
+    excluded = meta["stages"]["functional_verification"]["testcase_selection"]["excluded"]
+    invalid, dropped = excluded[0], excluded.pop(1)
+    invalid["reads"] = ["no_such_register_144"]
+    _write_record(record, meta)
+    assert not check.check_item7_digital(manifest_for(check))
+    err = capsys.readouterr().err
+    assert f"excluded test {invalid['name']} is not a measured white-box name failure" in err
+    assert f"tests ['{dropped['name']}'] fail on the full suite but are not excluded" in err
 
 
 def test_an_edited_item7_envelope_the_record_does_not_list_fails(tree, capsys):
