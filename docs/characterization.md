@@ -567,7 +567,7 @@ and moves from 325 to 311 flip-flops, 999 to 923 cells.
 |---|---|---|
 | `utmi-top` synthesis-only | `20261230-130840-e6ebd68-tt_025C_1v80` | `20261230-183252-1cc6c11-tt_025C_1v80` |
 | `utmi-top` physical (6 corners) | `20261230-134043-6470923-<corner>` | `20261230-190832-082884e-<corner>` |
-| `utmi-top` post-layout | `20261230-172055-e886eee-tt_025C_1v80` | `20261230-191917-4afbf27-tt_025C_1v80` |
+| `utmi-top` post-layout | `20261230-185153-a08390e-tt_025C_1v80` | `20261230-193442-a532c6a-tt_025C_1v80` |
 
 The committed stream is GDS `sha256:8fb7330d…` (was `b5abafde…`) and routed
 DEF `sha256:b430af01…` (was `456f0d33…`). All six corners pass on it: setup
