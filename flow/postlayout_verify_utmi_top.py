@@ -82,6 +82,7 @@ sys.path.insert(0, str(FLOW_DIR))
 import run_flow  # noqa: E402  (path set above on purpose)
 from run_flow import latest_record_of_kind, latest_record_with_meta  # noqa: E402  (path set above on purpose)
 from record_projections import (  # noqa: E402
+    CLOCK_PORTS,
     LAYOUT_OF_RECORD_CORNER,
     LAYOUT_OF_RECORD_DECISION,
     LAYOUT_OF_RECORD_PATHS,
@@ -140,11 +141,6 @@ STAGE_ORDER = [
 REPORT_NAMES = POSTLAYOUT_REPORT_FILENAMES
 REQUEST_NAMES = POSTLAYOUT_REQUEST_FILENAMES
 CITED_ARTIFACT = REPORT_NAMES["functional_verification"]
-
-CLOCK_DOMAINS = [
-    {"port": "clk_144", "period_ns": 6.944},
-    {"port": "clk_utmi", "period_ns": 33.333},
-]
 
 SUBSET_JUSTIFICATION = (
     "One delay corner (tt_025C_1v80) on the committed layout of record: "
@@ -405,7 +401,7 @@ def gate_findings(results: dict, classification: dict | None) -> list[str]:
                 f"({annotation.get('design_nets_annotated')}/{annotation.get('design_nets_total')})"
             )
         clocks = {c.get("port") for c in ((sta.get("clock_targets") or {}).get("clocks") or [])}
-        if clocks != {d["port"] for d in CLOCK_DOMAINS}:
+        if clocks != set(CLOCK_PORTS):
             findings.append(
                 f"the SDF-producing session did not constrain both clock domains: {sorted(clocks)}"
             )

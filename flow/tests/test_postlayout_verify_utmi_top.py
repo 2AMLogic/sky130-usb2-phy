@@ -22,6 +22,11 @@ from record_projections import (  # noqa: E402
     sdf_instances,
 )
 
+EXPECTED_CLOCKS = [
+    {"port": "clk_144", "period_ns": 6.944},
+    {"port": "clk_utmi", "period_ns": 33.333},
+]
+
 REAL_ENVELOPES = FLOW_DIR / "utmi-top" / "artifacts"
 COMMITTED = sorted(REAL_ENVELOPES.glob("*/functional-verification-full-suite-report.json"))
 STANDING = run_flow.read_record_meta(
@@ -74,7 +79,7 @@ def test_sta_sdf_request_substitutes_only_the_chained_values():
     assert request["pdk"]["corner"] == "ss_n40C_1v60"
     assert request["def"] == "/w/d.def" and request["spef"] == "/w/s.spef"
     assert request["sdf"] is True
-    assert request["constraints"]["clocks"] == pv.CLOCK_DOMAINS
+    assert request["constraints"]["clocks"] == EXPECTED_CLOCKS
     assert request["constraints"]["clock_groups"] == [["clk_144"], ["clk_utmi"]]
     assert request["geometry_source"] == "routed"
     template = json.loads(pv.STA_REQUEST.read_text())
@@ -258,7 +263,7 @@ def test_gates_pass_on_a_annotated_passing_cited_run():
     results = {
         "parasitics_extract": {"status": "extracted"},
         "sta_sdf": {"status": "ok", "spef_annotation": {"annotation_complete": True},
-                    "clock_targets": {"clocks": pv.CLOCK_DOMAINS}},
+                    "clock_targets": {"clocks": EXPECTED_CLOCKS}},
         "functional_verification_full_suite": _fv(),
         "functional_verification": _fv(),
     }
@@ -272,7 +277,7 @@ def test_gates_pass_on_a_annotated_passing_cited_run():
         (lambda r: r["functional_verification"]["environment"]["sdf"].__setitem__("annotated", False), "not SDF-annotated"),
         (lambda r: r["functional_verification_full_suite"]["environment"]["sdf"].__setitem__("annotated", False), "full-suite"),
         (lambda r: r["sta_sdf"]["spef_annotation"].__setitem__("annotation_complete", False), "annotate every design net"),
-        (lambda r: r["sta_sdf"]["clock_targets"].__setitem__("clocks", pv.CLOCK_DOMAINS[:1]), "both clock domains"),
+        (lambda r: r["sta_sdf"]["clock_targets"].__setitem__("clocks", EXPECTED_CLOCKS[:1]), "both clock domains"),
         (lambda r: r["parasitics_extract"].__setitem__("status", "error"), "not 'extracted'"),
     ],
 )
@@ -280,7 +285,7 @@ def test_each_gate_fires_on_its_own_condition(mutate, expected):
     results = {
         "parasitics_extract": {"status": "extracted"},
         "sta_sdf": {"status": "ok", "spef_annotation": {"annotation_complete": True},
-                    "clock_targets": {"clocks": list(pv.CLOCK_DOMAINS)}},
+                    "clock_targets": {"clocks": list(EXPECTED_CLOCKS)}},
         "functional_verification_full_suite": _fv(),
         "functional_verification": _fv(),
     }
@@ -307,7 +312,7 @@ def fake_runner(full_suite: dict, cited: dict, work_sdf: Path, calls: list):
             return {"status": "ok", "sdf": {"path": str(work_sdf), "scope": "absent"},
                     "spef_content_hash": run_flow.sha256_file(cwd / ".klt" / "extract" / "usb_utmi_top.spef"),
                     "spef_annotation": {"annotation_complete": True},
-                    "clock_targets": {"clocks": [dict(d) for d in pv.CLOCK_DOMAINS]},
+                    "clock_targets": {"clocks": [dict(d) for d in EXPECTED_CLOCKS]},
                     "provenance": {"klt_version": "0.10.0"}}
         request = json.loads(args[1])
         report = copy.deepcopy(full_suite if request["testbench"]["testcase"] is None else cited)
@@ -513,7 +518,7 @@ def minting_runner(calls: list, full: dict, cited: dict):
                     "sdf": {"path": str(sdf), "scope": "absent", "content_hash": pv.run_flow.sha256_file(sdf)},
                     "spef_content_hash": pv.run_flow.sha256_file(cwd / ".klt" / "extract" / "usb_utmi_top.spef"),
                     "spef_annotation": {"annotation_complete": True},
-                    "clock_targets": {"clocks": [dict(d) for d in pv.CLOCK_DOMAINS]},
+                    "clock_targets": {"clocks": [dict(d) for d in EXPECTED_CLOCKS]},
                     "constraint_completeness": {"status": "incomplete"},
                     "provenance": {"klt_version": "0.10.0", "pdk": {"name": "sky130A"}, "deck": {"name": "tt"}}}
         request = json.loads(args[1])
