@@ -75,9 +75,10 @@ def put_file(path: Path, name: str, manifest: Path) -> None:
                                f"{(r.stderr or r.stdout).strip()[-400:]}")
 
 
-def store_files(bench: str, rid: str, files: dict[str, Path], tmp_manifest: Path) -> tuple[list[dict], str | None]:
-    """Put each `name -> staged file`, then publish the manifest. Returns the `{name,size,sha256}`
-    rows and the published manifest's sha256.
+def store_files(bench: str, rid: str, stage: Path, files: dict[str, Path]) -> tuple[list[dict], str | None]:
+    """Put each `member name -> file` as `<bench>/<rid>/<name>`, then publish the manifest. Returns
+    the `{name,size,sha256}` rows (under those qualified names) and the published manifest's sha256.
+    klt writes its scratch manifest beside `stage`, the staging directory, as `<rid>.manifest.json`.
 
     Zero-byte files are not storable (a manifest entry needs size >= 1) and are listed with
     size 0 and the empty-input digest instead. The committed manifest appears only after every
@@ -89,6 +90,8 @@ def store_files(bench: str, rid: str, files: dict[str, Path], tmp_manifest: Path
     """
     from . import artifact_manifest as am
 
+    files = {f"{bench}/{rid}/{n}": p for n, p in files.items()}
+    tmp_manifest = stage.parent / f"{rid}.manifest.json"
     final = manifest_path(bench, rid)
     if final.exists() or tmp_manifest.exists():
         raise StoreUnavailable(f"{final.name} already exists; manifests are append-only")
@@ -139,8 +142,7 @@ def store_run(bench: str, rid: str, stage: Path, payload: dict[str, bytes], mani
     manifest["files"] = {n: sha256_bytes(d) for n, d in sorted(payload.items())}
     files = {**payload, "evidence.json": (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()}
     staged = stage_bytes(stage, files)
-    rows, msha = store_files(bench, rid, {f"{bench}/{rid}/{n}": p for n, p in staged.items()},
-                             stage.parent / f"{rid}.manifest.json")
+    rows, msha = store_files(bench, rid, stage, staged)
     if msha is None:
         raise StoreUnavailable("klt wrote no manifest for the uploaded objects: nothing was published")
     return sha256_bytes(files["evidence.json"]), msha, rows
