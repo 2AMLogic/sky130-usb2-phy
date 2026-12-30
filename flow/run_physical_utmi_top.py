@@ -419,26 +419,6 @@ def stage_timed_def(work: Path, source: Path) -> tuple[Path, str]:
     return target, source_hash
 
 
-def layout_of_record_def() -> Path:
-    """The routed DEF of the layout-of-record corner's latest run under flow/build.
-
-    Read from that corner's `summary.json`: the path `klt place-and-route`
-    reported, which `write_records` commits as `layout/usb_utmi_top.def`. The
-    corner runs first in a multi-corner run, so its summary is there when the
-    next corner needs the DEF; a missing or unreadable one means it has not
-    run.
-    """
-    summary_path = BUILD_ROOT / LAYOUT_OF_RECORD_CORNER / "summary.json"
-    try:
-        return Path(run_flow.load_json(summary_path)["paths"]["def"])
-    except (OSError, ValueError, KeyError, TypeError) as exc:
-        raise run_flow.StageError(
-            f"no routed DEF from the {LAYOUT_OF_RECORD_CORNER} corner under "
-            f"{run_flow.rel_to_repo(BUILD_ROOT)} ({summary_path.name}: {exc}); it runs "
-            "first -- re-run the corners"
-        ) from exc
-
-
 def run_order(corners: list[str]) -> list[str]:
     """The corners in run order: the layout-of-record corner first, the rest as given.
 
@@ -1499,20 +1479,6 @@ def commit_corner(
     return record_path
 
 
-def timed_def_for(corner: str, corners: list[str]) -> Path | None:
-    """The DEF `run_corner` stages for `corner`: the layout-of-record DEF, or None.
-
-    `None` for the layout-of-record corner, which times its own build. For any
-    other corner, the layout-of-record corner's DEF from this run when that
-    corner is in it (it runs first), else the committed `layout/usb_utmi_top.def`.
-    """
-    if corner == LAYOUT_OF_RECORD_CORNER:
-        return None
-    if LAYOUT_OF_RECORD_CORNER in corners:
-        return layout_of_record_def()
-    return COMMITTED_DEF
-
-
 def timed_def_plan(corner: str, corners: list[str]) -> str:
     """The dry-run's one line on which DEF this corner's STA sessions read."""
     if corner == LAYOUT_OF_RECORD_CORNER:
@@ -1606,21 +1572,28 @@ def main(argv: list[str] | None = None) -> int:
     reports: dict[str, dict[str, StageReport]] = {}
     order = run_order(corners)
     revision = run_flow.git_revision()  # one observation for the whole sweep
+    # The DEF the other corners stage: the committed one, unless the
+    # layout-of-record corner is in this run -- it runs first, and what its
+    # build returns replaces this before any other corner reads it.
+    layout_def: Path | None = COMMITTED_DEF
     for corner in order:
         print(f"\n== corner {corner} ==")
-        try:
-            # Resolved here, not ahead of the loop: a later corner reads the
-            # layout-of-record DEF the first corner has just written.
-            timed_def = timed_def_for(corner, order)
-        except run_flow.StageError as exc:
-            print(f"run_physical_utmi_top: {exc}", file=sys.stderr)
-            return 2
+        timed_def = None
+        if corner != LAYOUT_OF_RECORD_CORNER:
+            if layout_def is None:
+                print(f"run_physical_utmi_top: no routed DEF from the {LAYOUT_OF_RECORD_CORNER} "
+                      "corner; it runs first -- re-run the corners", file=sys.stderr)
+                return 2
+            timed_def = layout_def
         # Kept for the publisher only when records will be written; an
         # inspection run leaves only the work directory's scratch copies.
         kept = None if args.no_record else reports.setdefault(corner, {})
         summary = run_corner(corner, BUILD_ROOT / corner, env, drc_klt_from=klt_from, coverage=coverage,
                              timed_def=timed_def, reports=kept, revision=revision)
         summaries.append(summary)
+        if corner == LAYOUT_OF_RECORD_CORNER:
+            built = summary["paths"].get("def")
+            layout_def = Path(built) if built else None
         print(f"  timing={summary['timing'].get('verdict')}/{summary['timing'].get('hold_verdict')}"
               f"  stages={summary['stage_status']}")
         for f in summary["gate_findings"]:
