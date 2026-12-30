@@ -122,7 +122,11 @@ from check_records import (  # noqa: E402  (path set above on purpose)
     is_sentinel,
     supply_to_signal_pairings,
 )
-from record_projections import utmi_erc_fields  # noqa: E402  (path set above on purpose)
+from record_projections import (  # noqa: E402  (path set above on purpose)
+    LAYOUT_OF_RECORD_CORNER,
+    LAYOUT_OF_RECORD_DECISION,
+    utmi_erc_fields,
+)
 
 REPO_ROOT = run_flow.REPO_ROOT
 EXPERIMENT = "utmi-top"
@@ -196,8 +200,6 @@ CLOCK_GROUPS = [[CLOCK_PORT], [UTMI_CLOCK_PORT]]
 # stream is committed under layout/ and whose DEF every corner times; it
 # also takes the one ERC supply read. Before 0017 one name did both jobs.
 NOMINAL_CORNER = "tt_025C_1v80"
-LAYOUT_OF_RECORD_CORNER = "ss_n40C_1v60"
-LAYOUT_OF_RECORD_DECISION = "spec/decision-records/0017-utmi-top-layout-of-record.md"
 COMMITTED_DEF = LAYOUT_DIR / f"{TOP}.def"
 ERC_SPEC = LAYOUT_DIR / f"erc-supply-spec-{TOP}.json"
 ERC_REPORT = LAYOUT_DIR / f"erc-supply-report-{TOP}.json"

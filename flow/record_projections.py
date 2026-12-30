@@ -18,6 +18,10 @@ ERC deck, shared by the analog runner, the flow lint and `signoff/check.py`.
 `parse_record_meta` (#1218) decodes a flow record's `<!-- record-meta ... -->`
 header for the flow drivers and the signoff gate.
 
+`LAYOUT_OF_RECORD_CORNER` and `LAYOUT_OF_RECORD_DECISION` (#1271) name the UTMI
+build committed under `layout/` (decision record 0017), shared by the physical
+and post-layout drivers, the flow lint and the signoff gate.
+
 This module uses only the standard library. Callers supply all input data.
 """
 
@@ -26,6 +30,9 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterable
+
+LAYOUT_OF_RECORD_CORNER = "ss_n40C_1v60"
+LAYOUT_OF_RECORD_DECISION = "spec/decision-records/0017-utmi-top-layout-of-record.md"
 
 SKY130_ERC_DECK = {
     "name": "sky130",

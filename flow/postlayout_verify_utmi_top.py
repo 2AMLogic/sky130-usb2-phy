@@ -82,6 +82,8 @@ sys.path.insert(0, str(FLOW_DIR))
 import run_flow  # noqa: E402  (path set above on purpose)
 from run_flow import latest_record_of_kind, latest_record_with_meta  # noqa: E402  (path set above on purpose)
 from record_projections import (  # noqa: E402
+    LAYOUT_OF_RECORD_CORNER,
+    LAYOUT_OF_RECORD_DECISION,
     WHITEBOX_TESTS,
     ClockCoverageError,
     clock_domain_coverage,
@@ -99,8 +101,6 @@ TOP = "usb_utmi_top"
 # (`physical_record_for_layout`): the ss_n40C_1v60 build, decision record
 # 0017. Before 0017 one name did both jobs.
 CORNER = "tt_025C_1v80"
-LAYOUT_OF_RECORD_CORNER = "ss_n40C_1v60"
-LAYOUT_OF_RECORD_DECISION = "spec/decision-records/0017-utmi-top-layout-of-record.md"
 CELL_LIBRARY = "sky130_fd_sc_hd"
 RECORDS_DIR = FLOW_DIR / EXPERIMENT / "records"
 ARTIFACTS_DIR = FLOW_DIR / EXPERIMENT / "artifacts"
@@ -153,7 +153,7 @@ CLOCK_DOMAINS = [
 
 SUBSET_JUSTIFICATION = (
     "One delay corner (tt_025C_1v80) on the committed layout of record: "
-    "flow/run_physical_utmi_top.py copies the ss_n40C_1v60 build's DEF, GDS and "
+    f"flow/run_physical_utmi_top.py copies the {LAYOUT_OF_RECORD_CORNER} build's DEF, GDS and "
     "as-built netlist into layout/ and leaves every other corner's rebuild in "
     "gitignored scratch (decision record 0017, layout/README.md). The parasitics, "
     "the SDF and the annotated regression are derived from that one committed "
