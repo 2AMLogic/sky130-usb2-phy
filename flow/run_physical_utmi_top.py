@@ -271,28 +271,22 @@ def extract_output(work: Path) -> Path:
     return work / ".klt" / "extract" / f"{TOP}.gate.spice"
 
 
-def resolve_requests(corner: str, work: Path, timed_def: str | None = None) -> dict[str, dict]:
+def resolve_requests(corner: str, work: Path) -> dict[str, dict]:
     """This corner's seven request documents, each template read exactly once.
 
     The static gate checks these documents, and the preview prints and the
     runner saves the same ones, so a template edited after the gate cannot
     reach a stage (issue #914). The chained paths are the preview's here: the
     planned staged netlist and extract output, and placeholders for what
-    place-and-route has yet to write. `run_corner` chains the real paths in
-    (`run_flow.chain_*`) as the stages producing them return.
-
-    `timed_def` is the DEF all four STA sessions read, for a corner that is
-    not the layout-of-record corner: its staged copy of the layout-of-record
-    DEF (decision record 0017). `None` for the layout-of-record corner
-    itself, whose sessions read its own build's DEF once place-and-route has
-    written it -- the placeholder until then.
+    place-and-route has yet to write and for the DEF the STA sessions time.
+    `run_corner` chains the real paths in (`run_flow.chain_*`): the DEF as
+    each STA session launches, the rest as the stages producing them return.
     """
-    sta_def = timed_def if timed_def is not None else PLAN_DEF
     extracted = str(extract_output(work))
     return {
         "place_and_route": run_flow.resolve_par(
             REQUESTS["place_and_route"], corner, str(work / NETLIST.name)),
-        **{stage: run_flow.resolve_sta(REQUESTS[stage], corner, sta_def) for stage in STA_STAGES},
+        **{stage: run_flow.resolve_sta(REQUESTS[stage], corner, PLAN_DEF) for stage in STA_STAGES},
         "extract": run_flow.resolve_extract(REQUESTS["extract"], PLAN_GDS, extracted),
         "lvs": run_flow.resolve_lvs(REQUESTS["lvs"], extracted, PLAN_VERILOG),
     }
@@ -755,7 +749,7 @@ def run_corner(
                 timed_source = f"{run_flow.rel_to_repo(COMMITTED_DEF)} as committed"
             else:
                 timed_source = f"the {LAYOUT_OF_RECORD_CORNER} corner's build of this run"
-        requests = resolve_requests(corner, work, str(timed) if timed is not None else None)
+        requests = resolve_requests(corner, work)
         problems = static_gate_problems(requests)
         if problems:
             raise run_flow.StageError("template invariants violated: " + "; ".join(problems))

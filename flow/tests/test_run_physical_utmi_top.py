@@ -99,7 +99,7 @@ def regenerating_runner(read: list, dir_: Path):
 
 @pytest.mark.parametrize("corner", CORNERS)
 def test_templates_and_corner_substitution(corner, tmp_path):
-    requests = rp.resolve_requests(corner, tmp_path, "/a.def")
+    requests = rp.resolve_requests(corner, tmp_path)
     assert rp.static_gate_problems(requests) == []
     par = requests["place_and_route"]
     assert par["pdk"]["corner"] == corner
@@ -111,7 +111,7 @@ def test_templates_and_corner_substitution(corner, tmp_path):
 
 def test_par_template_declares_the_clocks_the_gating_sta_template_does(tmp_path):
     """Place-and-route builds a tree for every domain the gate then times (issue #557)."""
-    requests = rp.resolve_requests("tt_025C_1v80", tmp_path, "/a.def")
+    requests = rp.resolve_requests("tt_025C_1v80", tmp_path)
     par = requests["place_and_route"]["constraints"]
     assert par == requests["sta"]["constraints"]
     assert [c["port"] for c in par["clocks"]] == ["clk_144", "clk_utmi"]
@@ -152,7 +152,7 @@ def test_a_par_template_that_does_not_declare_both_domains_is_a_static_gate_prob
 
 
 def test_sta_templates_declare_both_clock_domains(tmp_path):
-    requests = rp.resolve_requests("tt_025C_1v80", tmp_path, "/a.def")
+    requests = rp.resolve_requests("tt_025C_1v80", tmp_path)
     gate = requests["sta"]["constraints"]
     assert gate == {"clocks": rp.CLOCK_DOMAINS, "clock_groups": rp.CLOCK_GROUPS}
     assert requests["sta_cdc"]["constraints"] == {"clocks": rp.CLOCK_DOMAINS}
@@ -164,7 +164,7 @@ def test_sta_templates_declare_both_clock_domains(tmp_path):
 
 def test_pdn_and_lvs_gate_match_stub(tmp_path):
     stub = run_flow.load_json(rp.STUB_PAR)
-    requests = rp.resolve_requests("tt_025C_1v80", tmp_path, "/a.def")
+    requests = rp.resolve_requests("tt_025C_1v80", tmp_path)
     assert requests["place_and_route"]["power"] == stub["power"]
     lvs = requests["lvs"]
     assert lvs["options"]["power_connectivity"]["expected_nets"] == {"VPWR": "VPWR", "VGND": "VGND"}
@@ -741,9 +741,9 @@ def test_committed_templates_pinned_requests(corner, tmp_path):
     extracted = str(rp.extract_output(tmp_path))
 
     def session(doc):
-        return {**doc, "def": "/a.def", "pdk": {**doc["pdk"], "corner": corner}}
+        return {**doc, "def": "<PAR def_path under .klt/place-and-route>", "pdk": {**doc["pdk"], "corner": corner}}
 
-    assert rp.resolve_requests(corner, tmp_path, "/a.def") == {
+    assert rp.resolve_requests(corner, tmp_path) == {
         "place_and_route": {**par_doc, "netlist": str(tmp_path / "usb_utmi_top.v"),
                             "pdk": {**par_doc["pdk"], "corner": corner}},
         "sta": session(sta_doc),
@@ -757,9 +757,8 @@ def test_committed_templates_pinned_requests(corner, tmp_path):
     }
 
 
-def test_without_a_staged_def_every_sta_session_plans_the_placeholder(tmp_path):
-    """The layout-of-record corner, and every corner's dry run, have no DEF to time until
-    place-and-route has written one."""
+def test_every_resolved_sta_session_plans_the_def_placeholder(tmp_path):
+    """The DEF to time is chained in as each session launches, not when the request is resolved."""
     requests = rp.resolve_requests("ss_n40C_1v60", tmp_path)
     assert {requests[stage]["def"] for stage in rp.STA_STAGES} == {
         "<PAR def_path under .klt/place-and-route>"}
