@@ -2948,27 +2948,20 @@ def test_analog_record_id_must_end_in_its_block(analog_sandbox: Path):
     )
 
 
-@pytest.mark.parametrize(
-    "mutate",
-    [
-        lambda m: m["stages"]["erc"].update(deck=None),
-        lambda m: m["stages"]["erc"].update(spec_sha256="sha256:" + "0" * 64),
-        lambda m: m["stages"]["erc"].update(supply_short_checked=["erc.supply_short"]),
-        lambda m: m["stages"]["erc"].update(
-            supply_short_inapplicable=[
-                {"id": "erc.supply_short", "reason": "substrate_isolation_undecidable"}
-            ]
-        ),
-        lambda m: m["stages"]["erc"]["isolation_layers"]["layers"].pop("dnwell"),
-        lambda m: m["stages"]["erc"].update(substrate_bodies=[]),
-        lambda m: m["stages"]["lvs_curated"]["power_connectivity"].update(status="match"),
-        lambda m: m["stages"]["lvs_curated"].update(supply_net_correspondence=[]),
-    ],
-)
-def test_analog_substrate_isolation_and_curated_lvs_fields_must_match_envelopes(
-    analog_sandbox: Path, mutate
-):
-    assert "analog-layout" in checks_in(mutate_analog(analog_sandbox, mutate))
+def test_analog_curated_lvs_power_must_match_the_frozen_report(analog_sandbox: Path):
+    path = newest_analog_record(analog_sandbox)
+    meta = read_meta(path)
+    power = meta["stages"]["lvs_curated"]["power_connectivity"]
+    expected = power.copy()
+    power["status"] = "match"
+
+    code, findings = edit_and_lint(analog_sandbox, path, meta)
+
+    assert code == 1
+    assert findings_msg(findings, "analog-layout") == [
+        f"{path.name}: stages.lvs_curated.power_connectivity is {power!r} "
+        f"but lvs-curated-report.json says {expected!r}"
+    ]
 
 
 @pytest.mark.parametrize(
@@ -3187,6 +3180,10 @@ def test_analog_malformed_frozen_erc_report_is_a_finding_not_a_crash(
             "not the pinned SKY130 deck",
         ),
         (
+            lambda m: m["stages"]["erc"]["isolation_layers"]["layers"].pop("dnwell"),
+            "stages.erc.isolation_layers must record measured dnwell and nwell geometry",
+        ),
+        (
             lambda m: m["stages"]["erc"]["isolation_layers"].update(layers={"dnwell": None, "nwell": None}),
             "layers.dnwell must record layer",
         ),
@@ -3215,7 +3212,7 @@ def test_analog_malformed_frozen_erc_report_is_a_finding_not_a_crash(
 )
 def test_analog_substrate_isolation_record_requirements(analog_sandbox: Path, mutate, expected):
     findings = mutate_analog(analog_sandbox, mutate)
-    assert any(expected in msg for _, msg in findings.items), findings.items
+    assert any(expected in msg for msg in findings_msg(findings, "analog-layout")), findings.items
 
 
 def test_analog_zero_isolation_layer_measurements_are_valid(analog_sandbox: Path):
