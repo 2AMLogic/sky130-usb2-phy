@@ -569,6 +569,30 @@ def mint_tree(tmp_path, monkeypatch):
     return tmp_path
 
 
+def test_mint_record_traces_a_renamed_asbuilt_netlist_in_both_runs(mint_tree, pdk_env, monkeypatch):
+    original = pv.STAGED_INPUTS["asbuilt"]
+    netlist = original.rename(original.with_name("impl.v"))
+    monkeypatch.setitem(pv.STAGED_INPUTS, "asbuilt", netlist)
+    physical_id = pv.latest_record_of_kind(pv.RECORDS_DIR, pv.LAYOUT_OF_RECORD_CORNER, "physical")
+    physical = pv.RECORDS_DIR / f"{physical_id}.md"
+    physical.write_text(physical.read_text().replace(pv.layout_key(original), pv.layout_key(netlist)))
+
+    work = mint_tree / "work"
+    digests = pv.layout_hashes()
+    cited = json.loads((COMMITTED[-1].parent / pv.CITED_ARTIFACT).read_text())
+    summary, envelopes = pv.run_stages(
+        pdk_env, work, digests, runner=minting_runner([], committed_full_suite(), cited), klt_cmd=["klt"]
+    )
+    assert summary["stage_error"] is None
+    meta = run_flow.read_record_meta(pv.mint_record(summary, envelopes, digests))
+    for stage in ("functional_verification_full_suite", "functional_verification"):
+        dut = meta["stages"][stage]["design_under_test"]
+        assert dut["path"] == "layout/impl.v"
+        assert dut["simulated_path"] == str(work / "impl.v")
+        assert dut["sha256"] == digests["layout/impl.v"].removeprefix("sha256:")
+        assert "layout/impl.v" in dut["why_not_the_extracted_spice_netlist"]
+
+
 def test_mint_record_writes_a_record_the_lint_accepts(mint_tree, pdk_env, monkeypatch):
     import check_records
 

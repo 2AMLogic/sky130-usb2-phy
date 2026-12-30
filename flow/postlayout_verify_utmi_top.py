@@ -206,7 +206,7 @@ TESTBENCH_NOTE = (
 WHY_NOT_SPICE = (
     "klt functional-verification runs Verilog sources through Icarus; it has "
     "no SPICE-simulator path, so it cannot execute layout/usb_utmi_top."
-    "extracted.spice. layout/usb_utmi_top.asbuilt.v is the practical, "
+    "extracted.spice. {netlist_rel} is the practical, "
     "tool-available stand-in: the physical record's LVS stage proved it "
     "structurally equivalent to the extracted netlist (status: match), so "
     "exercising it with back-annotated post-route delays is a post-layout "
@@ -867,11 +867,12 @@ def fv_stage(
     environment = envelope.get("environment") or {}
     sdf = environment.get("sdf") or {}
     sources = [entry for entry in (environment.get("sources") or []) if isinstance(entry, dict)]
+    netlist_name = Path(netlist_rel).name
     dut_entry = next(
         (
             entry
             for entry in sources
-            if isinstance(entry.get("path"), str) and Path(entry["path"]).name == f"{TOP}.asbuilt.v"
+            if isinstance(entry.get("path"), str) and Path(entry["path"]).name == netlist_name
         ),
         {},
     )
@@ -915,7 +916,7 @@ def fv_stage(
                 "physical record). The envelope's environment.sources names the staged copy "
                 "in flow/build/, hash-checked byte for byte against the committed file"
             ),
-            "why_not_the_extracted_spice_netlist": WHY_NOT_SPICE,
+            "why_not_the_extracted_spice_netlist": WHY_NOT_SPICE.format(netlist_rel=netlist_rel),
         },
         "cell_library": {
             "name": CELL_LIBRARY,
