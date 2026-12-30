@@ -353,11 +353,6 @@ def read_drc_invocation(work: Path) -> DrcInvocation:
     return DrcInvocation(contents, runner)
 
 
-def pinned_deck_hash(coverage: dict | None = None) -> str:
-    coverage = coverage if coverage is not None else run_flow.load_json(FLOW_DIR / "drc-deck-coverage.json")
-    return coverage["content_hash"]
-
-
 def static_gate_problems(requests: dict[str, dict]) -> list[str]:
     """Check the resolved requests the caller will preview or run."""
     problems: list[str] = []
@@ -854,10 +849,11 @@ def run_corner(
         run_flow.write_json(work / request_name, {"argv": ["klt", *argv], "klt_from": runner_label})
         record(current, runner(argv, work, env, ["uvx", "--from", klt_from, "klt"]), request_name)
         deck_hash = (results[current].get("provenance") or {}).get("deck", {}).get("content_hash")
-        if deck_hash != pinned_deck_hash(coverage):
+        expected_hash = coverage["content_hash"]
+        if deck_hash != expected_hash:
             raise run_flow.StageError(
                 f"DRC ran deck {deck_hash} but flow/drc-deck-coverage.json pins "
-                f"{pinned_deck_hash(coverage)} -- the record could not be linted"
+                f"{expected_hash} -- the record could not be linted"
             )
         if timed_hash is not None and run_flow.sha256_file(timed) != timed_hash:
             raise run_flow.StageError(
@@ -1638,7 +1634,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  top      : {TOP}")
     print(f"  netlist  : {run_flow.rel_to_repo(NETLIST)}")
     print(f"  corners  : {', '.join(corners)}")
-    print(f"  drc klt  : {klt_from} (deck {pinned_deck_hash(coverage)[:22]}...)")
+    print(f"  drc klt  : {klt_from} (deck {coverage['content_hash'][:22]}...)")
     print(f"  erc klt  : {args.erc_klt_from} (needs >= 0.10.11: --omit-antenna-tables with --pdk)")
     print(f"  layout   : of record = the {LAYOUT_OF_RECORD_CORNER} build ({LAYOUT_OF_RECORD_DECISION});"
           " every corner's STA sessions read its DEF")
