@@ -29,6 +29,7 @@ import pytest
 FLOW_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(FLOW_DIR))
 import check_records  # noqa: E402
+from record_projections import fv_counts  # noqa: E402
 import run_flow  # noqa: E402
 import run_synth_utmi_top as rs  # noqa: E402
 
@@ -595,6 +596,57 @@ FAILING_VERDICT = {
         {"name": "fails", "status": "failed", "error_type": "AttributeError", "error_message": "nope"},
     ],
 }
+
+
+@pytest.mark.parametrize(("tests", "error", "expected_names"), [
+    (None, TypeError, []),
+    ([7, {"status": "skipped", "name": "later"}], AttributeError, ["later"]),
+    ([{"status": "failed"}], KeyError, [None]),
+])
+def test_malformed_fv_tests_are_rejected_only_by_synthesis(tests, error, expected_names):
+    report = {"tests": tests}
+    with pytest.raises(error):
+        rs.fv_summary(report, 3)
+    assert [row["name"] for row in fv_counts(report)["failing_tests"]] == expected_names
+
+
+def test_written_record_preserves_rtl_and_gate_level_fv_summaries(publication, monkeypatch):
+    gate_report = {
+        **FAILING_VERDICT,
+        "test_count": 3,
+        "skipped_count": 1,
+        "tests": [{"status": "skipped", "name": "skips"}, *FAILING_VERDICT["tests"]],
+        "engine": "icarus",
+        "environment": {"engine_version": "12.0", "cocotb_version": "2.0.1"},
+    }
+    results = iter([(PASSING_VERDICT, 0), (gate_report, 3)])
+    monkeypatch.setattr(rs, "fv_run", lambda *args: next(results))
+    install_fake_synthesize(monkeypatch, [])
+    assert rs.main([]) == 0
+
+    meta, _ = written_record(publication)
+    rtl = meta["stages"]["rtl_functional_verification"]
+    gate = meta["stages"]["gate_level_functional_verification"]
+    assert rtl["status"] == "passed" and rtl["exit_code"] == 0 and rtl["failing_tests"] == []
+    expected_gate = {
+        "status": "failed",
+        "exit_code": 3,
+        "test_count": 3,
+        "passed_count": 1,
+        "failed_count": 1,
+        "skipped_count": 1,
+        "failing_tests": [
+            {"name": "skips", "error_type": None, "error_message": None},
+            {"name": "fails", "error_type": "AttributeError", "error_message": "nope"},
+        ],
+        "engine": "icarus",
+        "engine_version": "12.0",
+        "cocotb_version": "2.0.1",
+    }
+    assert list(rtl) == list(expected_gate)
+    # Gate-level provenance follows the summary in the serialized record.
+    gate_summary = dict(list(gate.items())[: len(expected_gate)])
+    assert json.dumps(gate_summary) == json.dumps(expected_gate)
 
 
 @pytest.fixture
