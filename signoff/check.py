@@ -86,6 +86,9 @@ from functools import partial
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT / "flow"))
+from record_projections import parse_record_meta  # noqa: E402  (path set above on purpose)
+
 SIGNOFF_DIR = REPO_ROOT / "signoff"
 MANIFEST = SIGNOFF_DIR / "block-manifest.json"
 REPORT = SIGNOFF_DIR / "signoff-report.json"
@@ -1024,9 +1027,7 @@ def check_item9_complete(members: list[dict], root: Path | None = None) -> bool:
 
 def _record_meta(path: Path) -> dict:
     """The JSON block of a flow record's `<!-- record-meta ... -->` header."""
-    text = path.read_text(encoding="utf-8")
-    start = text.index("<!-- record-meta") + len("<!-- record-meta")
-    return json.loads(text[start : text.index("-->", start)])
+    return parse_record_meta(path.read_text(encoding="utf-8"))
 
 
 def _set_digest(members: dict[str, str]) -> str:

@@ -10,13 +10,33 @@ test results and SDF dropped-class counts from functional-verification
 envelopes, and clock-domain coverage from the as-built netlist and SDF. The driver and lint also share the declared
 white-box tests excluded from the cited suite.
 
+`parse_record_meta` (#1218) decodes a flow record's `<!-- record-meta ... -->`
+header for the flow drivers and the signoff gate.
+
 This module uses only the standard library. Callers supply all input data.
 """
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Iterable
+
+
+RECORD_META_OPEN = "<!-- record-meta"
+RECORD_META_CLOSE = "-->"
+
+
+def parse_record_meta(text: str):
+    """The decoded JSON of a record's `<!-- record-meta ... -->` header.
+
+    The block runs from the first opening marker to the first closing marker
+    after it. Raises `ValueError` when either marker is missing or the block is
+    not JSON (`json.JSONDecodeError`). The JSON root is returned as decoded;
+    its shape is not checked.
+    """
+    start = text.index(RECORD_META_OPEN) + len(RECORD_META_OPEN)
+    return json.loads(text[start : text.index(RECORD_META_CLOSE, start)])
 
 
 def supply_net_correspondence(lvs_report: dict, supply_nets: Iterable[str]) -> list[dict]:
