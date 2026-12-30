@@ -3862,7 +3862,6 @@ def lint_experiment(
     if not record_paths:
         findings.add("records", f"{records_dir} contains no records")
 
-    texts = {path.name: reads.text(path) for path in record_paths}
     digests = {path.name: reads.digest(path) for path in record_paths}
 
     check_append_only_manifest(records_dir, digests, findings, reads=reads)
@@ -3870,7 +3869,7 @@ def lint_experiment(
 
     parsed: list[tuple[Path, dict]] = []
     for path in record_paths:
-        meta = extract_record_meta(texts[path.name], path, findings)
+        meta = extract_record_meta(reads.text(path), path, findings)
         if meta is None:
             continue
         check_meta_shapes(meta, path, findings)
