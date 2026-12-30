@@ -444,11 +444,11 @@ def derive(cdir: Path, rid: str, m: dict, members: dict[str, bytes]) -> tuple[li
         if digest != y.get("measurements"):
             bad.append(f"{rid}: {y['yield']}: evidence.json measurement digest differs from the yield report")
         for name, d in digest.items():
-            if d.get("n") is not None and d["n"] + (d.get("errored") or 0) + (d.get("failed_unmeasurable") or 0) \
-                    + (d.get("censored") or 0) + (d.get("inconclusive") or 0) != mc["n"]:
-                bad.append(f"{rid}: {y['yield']}: {name} accounts for "
-                           f"{d['n'] + (d.get('errored') or 0) + (d.get('failed_unmeasurable') or 0) + (d.get('censored') or 0) + (d.get('inconclusive') or 0)}"
-                           f" samples, the campaign drew {mc['n']}")
+            if d.get("n") is None:
+                continue
+            total = d["n"] + sum(d.get(k) or 0 for k in mm.EXCLUDED_COUNTS)
+            if total != mc["n"]:
+                bad.append(f"{rid}: {y['yield']}: {name} accounts for {total} samples, the campaign drew {mc['n']}")
         failing += [f"{r}-{cn}: {p}" for p in probs]
     return failing, bad
 

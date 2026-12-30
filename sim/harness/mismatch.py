@@ -176,6 +176,11 @@ def resolve_limits(spec: dict, rcv: dict, corner: dict) -> dict:
             "min_samples": 2, "measurements": out}
 
 
+# the `klt yield` per-measurement counts of samples left out of the yield, in digest/finding order;
+# `grade` and the evidence lint's sample accounting both read this list
+EXCLUDED_COUNTS = ("errored", "failed_unmeasurable", "censored", "inconclusive")
+
+
 def grade(rcv: dict, yld: dict) -> tuple[dict, list[str]]:
     """Per-measurement digest of a `klt yield` report and the problems that stop it being a PASS.
 
@@ -198,9 +203,9 @@ def grade(rcv: dict, yld: dict) -> tuple[dict, list[str]]:
         nc = m.get("negative_control") or {}
         dist = m.get("distribution") or {}
         digest[name] = {
-            "status": m.get("status"), "n": m.get("n"), "errored": m.get("errored"),
-            "failed_unmeasurable": m.get("failed_unmeasurable"), "censored": m.get("censored"),
-            "inconclusive": m.get("inconclusive"), "limits": m.get("limits"),
+            "status": m.get("status"), "n": m.get("n"),
+            **{k: m.get(k) for k in EXCLUDED_COUNTS},
+            "limits": m.get("limits"),
             "empirical_yield": emp.get("estimate"), "yield_ci_low": ci.get("low"),
             "yield_ci_high": ci.get("high"), "stddev": dist.get("stddev"), "mean": dist.get("mean"),
             "min": dist.get("min"), "max": dist.get("max"),
@@ -212,7 +217,7 @@ def grade(rcv: dict, yld: dict) -> tuple[dict, list[str]]:
             problems.append(f"{name}: yield status {m.get('status')!r}, empirical yield "
                             f"{emp.get('estimate')} (95 % interval {ci.get('low')}..{ci.get('high')}), "
                             f"target {((m.get('limits') or {}).get('target_yield'))}")
-        for k in ("errored", "failed_unmeasurable", "censored", "inconclusive"):
+        for k in EXCLUDED_COUNTS:
             if m.get(k):
                 problems.append(f"{name}: {k} = {m.get(k)} sample(s); the yield is conditional on the rest")
         if (m.get("sample_size") or {}).get("verdict") in (None, "insufficient"):
