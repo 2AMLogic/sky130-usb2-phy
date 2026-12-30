@@ -94,7 +94,7 @@ from pathlib import Path
 
 import cocotb
 from cocotb.clock import Clock
-from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge, Timer
+from cocotb.triggers import ClockCycles, FallingEdge, ReadOnly, RisingEdge, Timer
 from cocotb.utils import get_sim_time
 
 from monitors import Monitor, RxMonitor, drive_and_receive
@@ -820,8 +820,8 @@ async def test_sync_one_count_ignores_idle_and_earlier_packets(dut):
 #   - 3 clk_144 cycles: `usb_bit_sync.v`'s two-flop input synchronizer
 #     and `usb_rx_framer.v`'s registration of `rx_active` off
 #     `eop_detected`, which the duration-qualified detector asserts in
-#     the first clk_144 cycle the line is J after an SE0 of
-#     `EOP_SE0_MIN_CYCLES` cycles or more (issue #999; until then the
+#     the first clk_144 cycle the line is J after a duration-qualified
+#     SE0 (issue #999; until then the
 #     terminating J's own bit strobe, one bit period, was budgeted here);
 #   - 3 clk_utmi cycles: `usb_rx_cdc.v`'s 2-flop level synchronizer (the
 #     fall can land just after an edge, so two flops cost up to just under
@@ -1156,8 +1156,8 @@ async def test_suspend_detected_on_sustained_idle_j(dut):
 #
 # So an SE0 of 82 ns must end a packet and an SE0 of 14 ns at a transition
 # must not. `rtl/usb_rx_framer.v` tells them apart by duration, on every
-# clk_144 cycle: `EOP_SE0_MIN_CYCLES` (6 at 12x, 3 on the 4x schedule of
-# `test_usb_rx_4x.py`). The detector it replaces looked at the line once
+# clk_144 cycle: the thresholds count the edge sample on either side
+# (6 at 12x, 3 at 4x), or the whole quiet run (4 at 12x, 2 at 4x). The detector it replaces looked at the line once
 # per bit strobe and wanted SE0, SE0, J; it is built by
 # `request-usb-rx-eop-strobe.json` and shown here to miss the short EOP,
 # and a single-cycle threshold by `request-usb-rx-eop-single-sample.json`
@@ -1191,8 +1191,7 @@ _PHASE_MARGIN_PS = 200
 # displacement `_receive_at_phase` can drive, since its receivers must not
 # lead `rxd`. With it an 82 ns SE0 is seen whole and 20.8 ns late, and the
 # `rxd` transition that ends the SE0 falls inside the run the pair shows,
-# 61 ns (eight cycles) after that run began: the least margin
-# `EOP_SE0_MIN_CYCLES` has over an SE0 a receiver must still accept.
+# 61 ns (eight cycles) after that run began.
 EOP_PAIR_LAG_NS = 3 * CLK144_PERIOD_NS_NOMINAL
 _EOP_LAG_SKEW = ReceiverSkew(rxdp_fall=EOP_PAIR_LAG_NS, rxdm_rise=EOP_PAIR_LAG_NS,
                              rxdp_rise=EOP_PAIR_LAG_NS, rxdm_fall=EOP_PAIR_LAG_NS)
@@ -1428,6 +1427,63 @@ async def test_short_eop_is_received_over_all_phases_and_rate_tolerances(dut):
     locks the SYNC at each one first."""
     received = await _sweep_eop_width(dut, CLK144_PERIOD_NS_NOMINAL)
     _log_eop_sweep(dut, received, "short-EOP sweep at 144 MHz, 12x")
+
+
+async def _sample_eop_inputs(dut):
+    """Sample the framer inputs across the modeled SE0 and synchronizer latency."""
+    framer = dut.u_rx_framer
+    edges = []
+    for _ in range(15):
+        await FallingEdge(dut.clk_144)
+        if not framer.dp_sync.value and not framer.dm_sync.value:
+            edges.append(int(framer.rxd_edge.value))
+    return edges
+
+
+@cocotb.test()
+async def test_ten_sample_eop_with_rxd_transition(dut):
+    """Accept an 82 ns EOP captured one cycle late at entry, on time at exit."""
+    await set_clocks(dut)
+    period_ps = round(CLK144_PERIOD_NS_NOMINAL * 1000)
+    width_ps = round(EOP_SE0_RECEIVER_MIN_NS * 1000)
+    tx = IdealTransceiver(dut.dp, dut.dm, drive_rxd=dut.rxd)
+    for data, last, dribble in ((b"\x03", LineState.K, 8), (b"\x02", LineState.J, 0)):
+        body = packets.build_byte_stream(data)[:-3]
+        assert body[-1] == last
+        for toggle in (None, *range(10)):
+            what = f"last {last.name}, dribble {dribble} clocks, rxd toggle {toggle}"
+            await reset_dut(dut)
+            mon = RxMonitor(dut)
+            mon.start()
+            try:
+                await tx.drive_idle(4)
+                await tx.drive_states(body)
+                if dribble:
+                    await ClockCycles(dut.clk_144, dribble)
+                await RisingEdge(dut.clk_144)
+                # Line SE0 starts 600 ps after this edge and spans 11 edges.
+                # Delay only the leading receiver edge by one clock to model
+                # the first flop taking it a cycle late: 10 sampled lows.
+                samples = cocotb.start_soon(_sample_eop_inputs(dut))
+                await Timer(600, unit="ps")
+                start_ps = get_sim_time(unit="ps")
+                await Timer(period_ps, unit="ps")
+                dut.dp.value = 0
+                dut.dm.value = 0
+                if toggle is not None:
+                    await Timer(period_ps // 2 - 600 + toggle * period_ps, unit="ps")
+                    dut.rxd.value = int(last == LineState.K)
+                await Timer(start_ps + width_ps - get_sim_time(unit="ps"), unit="ps")
+                j_start = get_sim_time(unit="ns")
+                await tx.drive_idle(8)
+                await ClockCycles(dut.clk_utmi, 10)
+            finally:
+                mon.stop()
+            assert await samples == [int(i == toggle) for i in range(10)], what
+            failure = _packet_failure(mon, data)
+            assert failure is None, f"{what}: {failure}"
+            _assert_rxactive_eop_window(mon.active_trace, mon.sample_times_ns, j_start,
+                                        j_start + FS_BIT_PERIOD_NS + EOP_DEASSERT_LATENCY_MAX_NS)
 
 
 @cocotb.test()

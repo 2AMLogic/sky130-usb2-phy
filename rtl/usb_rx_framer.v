@@ -86,10 +86,12 @@
 //     14 ns (TFST), and "Logic in the receiver must ensure that that this
 //     is not interpreted as an SE0" (section 7.1.4.1, Table 7-9).
 //
-// After the two-flop synchronizer a 14 ns interval is at most three cycles
-// and an 82 ns one at least eleven (both hold at +/-2500 ppm, section
-// 7.1.11). A transmitter sends 160 to 175 ns of SE0 (TFEOPT), so a packet
-// that has crossed a cable or a hub is the short case.
+// At 144 MHz a 14 ns interval covers at most three rising edges and an
+// 82 ns interval at least eleven (also at +/-2500 ppm, section 7.1.11).
+// If the first synchronizer flop captures SE0 entry one clock late and
+// exit on time, the latter can reach the framer as just ten samples.
+// A transmitter sends 160 to 175 ns of SE0 (TFEOPT), so a packet that
+// has crossed a cable or a hub is the short case.
 //
 // Duration alone does not separate them once the single-ended pair is
 // displaced from the differential receiver, as each output may be by up
@@ -100,30 +102,27 @@
 // What does separate them is where the differential transition sits.
 // `rxd_edge` (usb_bit_sync.v's `edge_detect`) marks it. The both-low a
 // transition causes is centred on that crossover, so with the crossover
-// inside the run neither half of the run is longer than 7 ns + the
-// displacement, and on the side after it not longer than that plus the
-// cycle the verdict is read in: three and four cycles as measured, four
-// and five at the window, against the threshold of six. A true SE0 has
-// `rxd` transitions at its ends only, which leaves the far side of the
-// run at least 82 - 20.8 = 61 ns, eight cycles. So the run ends a
-// packet when either half, on either side of the last `rxd_edge` inside
-// it, is at least `EOP_SE0_MIN_CYCLES` cycles. A run with no `rxd_edge`
-// in it is counted whole against `EOP_SE0_QUIET_MIN_CYCLES`: a pair
-// displaced together shows TFST as it is, at most three cycles, and the
-// shrunk 82 ns SE0 is five. Six and four: no run shorter than 27.8 ns
-// ends a packet, and none does whose halves about an `rxd_edge` are both
-// under six cycles. A both-low the pair shows only after its crossover
+// inside the run each side spans at most 7 ns plus displacement. In the
+// three-cycle window that gives at most four SE0 samples before
+// the edge, or four after it (five counting the edge sample itself).
+// Require five on either side, excluding the edge: one sample of margin.
+// Ten samples split by one edge always qualify: nine others remain, so
+// at least five are on one side. This also covers an rxd change inside
+// a real SE0 irrespective of where the differential output switches.
+// With no edge in SE0, compare the whole run to EOP_SE0_QUIET_MIN_CYCLES:
+// four samples distinguish the 14 ns transition from the shrunk 82 ns
+// SE0 (five samples even with both ends displaced toward one another).
+// A both-low the pair shows only after its crossover
 // (the falling output more than 7 ns late) is counted whole, so it ends a
 // packet if the pair shows it for four cycles: TFST plus the rise's
 // delay beyond the fall's. (The differential receiver defines no level in
 // SE0, and this reads only its transitions, never its level: a receiver
-// whose output holds, or reads K or J, through SE0 is treated the same.
-// One whose output toggled inside a true SE0 would cut the run in two --
-// hysteresis keeps it from doing that, spec/decision-records/0016.)
+// whose output holds, or reads K or J, through SE0 is treated the same.)
 //
 // On the 4x schedule (FALLING_EDGE_CAPTURE, 48 MHz) a cycle is 20.8 ns:
 // 14 ns is at most one cycle and 82 ns at least three, and the 4x bench
-// (verification/request-usb-rx-eop-4x.json) sets 3 and 2. Those separate
+// (verification/request-usb-rx-eop-4x.json) requires two samples on
+// either side excluding the edge, or two quiet samples. Those separate
 // the two where the pair switches with `rxd`; a displaced pair is covered
 // at 144 MHz only, where a cycle is a twelfth of the SE0.
 //
@@ -188,12 +187,8 @@ module usb_rx_framer #(
     // abort when no EOP comes (see header): sixteen bit times at 12x,
     // 144 MHz, read off the suspend detector's `j_run`.
     parameter integer SYNC_HOLD_IDLE_CYCLES = 192,
-    // EOP's SE0, in clk_144 cycles (see header): the longer half, either
-    // side of the last rxd transition inside the SE0, must reach
-    // EOP_SE0_MIN_CYCLES; an SE0 with no rxd transition inside it must
-    // reach EOP_SE0_QUIET_MIN_CYCLES. 6 and 4 at 12x, 144 MHz; 3 and 2 on
-    // the 4x schedule, 48 MHz, where 14 ns is at most one cycle and 82 ns
-    // at least three.
+    // Minimum SE0 samples on either side including the edge sample, and
+    // minimum whole run when quiet. 12x uses 6 and 4, 4x uses 3 and 2.
     parameter integer EOP_SE0_MIN_CYCLES    = 6,
     parameter integer EOP_SE0_QUIET_MIN_CYCLES = 4,
     // 1: the retired strobe-qualified detector (SE0, SE0, J at bit_strobe),
@@ -326,14 +321,10 @@ module usb_rx_framer #(
                 end
             end
 
-            // The half before the transition is se0_age. The half after it
-            // runs to the cycle the verdict is read in, the first of J: in
-            // that cycle se0_since still counts, so the half is one more,
-            // written as a compare against one less, which cannot overflow
-            // at the count's ceiling (EOP_SE0_MIN_CYCLES is at least 1).
-            wire se0_half_long_enough =
-                (se0_age   >= EOP_SE0_MIN_CYCLES[AGE_W-1:0]) ||
-                (se0_since >= EOP_SE0_MIN_CYCLES[AGE_W-1:0] - 1'b1);
+            // Neither counter includes the transition sample. Credit it
+            // to either side by comparing against one less than the minimum.
+            localparam [AGE_W-1:0] SIDE_MIN = EOP_SE0_MIN_CYCLES[AGE_W-1:0] - 1'b1;
+            wire se0_half_long_enough = (se0_age >= SIDE_MIN) || (se0_since >= SIDE_MIN);
 
             assign line_eop = j_now &&
                               (se0_edge_seen ? se0_half_long_enough

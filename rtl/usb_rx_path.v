@@ -39,7 +39,7 @@ module usb_rx_path #(
     parameter integer SYNC_HOLD_IDLE_CYCLES = 192,
     // Passed to usb_rx_framer.v: how long, in clk_144 cycles, an SE0 must
     // be to end a packet when the line returns to J (issue #999) -- the
-    // longer half either side of the last rxd transition inside it, and
+    // longer half including the last rxd transition sample itself, and
     // the whole of an SE0 with none. 6 and 4, the defaults, are for the 12x
     // schedule at 144 MHz. On the 4x schedule below a cycle is 20.8 ns, 82 ns
     // is at least three cycles and 14 ns at most one: its bench sets 3 and 2

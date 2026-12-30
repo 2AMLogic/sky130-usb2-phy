@@ -287,8 +287,13 @@ What it covers (mapping to issue #13's acceptance criteria):
   (the window of `spec/decision-records/0018`) at every phase, with `rxd`
   holding its last level through the SE0, reading it as K and reading it
   as J -- 72 of 72 received the same way. The `rxd` transition that ends
-  the SE0 then falls eight cycles into the run the pair shows, the least
-  margin the detector's threshold has over an SE0 that must be accepted.
+  the SE0 then falls eight cycles into the run the pair shows.
+- **An 82 ns EOP captured in ten samples** (#1080)
+  (`test_ten_sample_eop_with_rxd_transition`): delay capture of the
+  leading edge by one clock and sweep a single `rxd` change through all
+  ten SE0 samples, plus a held control. Both a J ending and a K ending
+  with eight clocks of dribble must deliver only the sent byte, without
+  `RxError`, and with one `RxActive` interval ending in the EOP window.
 - **14 ns of SE0 at a transition is not an EOP** (issue #999)
   (`test_se0_of_14_ns_at_a_transition_is_not_an_eop`): both lines low for
   the full 14 ns of TFST (section 7.1.4.1: "Logic in the receiver must

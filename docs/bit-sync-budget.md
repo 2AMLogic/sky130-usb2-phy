@@ -377,9 +377,11 @@ output switches (16.44 ns measured, 14 ns allowed by TFST for both-low),
 which (ii) requires to be before the sample; and it can never be an EOP or
 a reset. Since #999 the EOP is qualified by the duration of its SE0 on
 every clk_144 cycle (`rtl/usb_rx_framer.v`): an SE0 ends a packet when the
-pair shows it for four cycles (27.8 ns) with no `rxd` transition inside
-it, or when one side of the `rxd` transition inside it is six cycles, and
-14 ns is at most three cycles, centred on that transition. A bus reset
+pair shows at least four consecutive samples with no `rxd` transition
+inside it, or at least five samples strictly before or strictly after
+the last transition sample. At the three-cycle displacement limit a
+centred both-low has at most four samples on either side. Ten SE0
+samples with one transition always leave at least five on one side. A bus reset
 needs 2.5 us. Driven with
 both lines low for the full 14 ns at every transition, the packet is
 received with one `RxActive` interval, no `RxError` and no `BusReset`
