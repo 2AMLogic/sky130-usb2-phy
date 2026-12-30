@@ -18,6 +18,9 @@ lint and `signoff/check.py` require of each excluded test.
 `compare_cited_suite` is the comparison of the cited suite with the full suite minus
 those tests, shared by the lint and `signoff/check.py`.
 
+`SYNTH_REPORT_FILENAME` (#1566) names the UTMI synthesis envelope, shared by the
+synthesis driver and the flow lint.
+
 `POSTLAYOUT_REPORT_FILENAMES` and `POSTLAYOUT_REQUEST_FILENAMES` (#1499) name
 the UTMI post-layout reports and as-run requests by stage, shared by the
 post-layout driver, the flow lint and `signoff/check.py`.
@@ -67,6 +70,9 @@ ANALOG_REPORT_FILENAMES = {
     "lvs_curated": "lvs-curated-report.json",
     "erc": "erc-supply-report.json",
 }
+
+# UTMI synthesis envelope basename.
+SYNTH_REPORT_FILENAME = "synthesize-report.json"
 
 # UTMI post-layout basenames by stage, in stage order: each stage's report and
 # its as-run request.
