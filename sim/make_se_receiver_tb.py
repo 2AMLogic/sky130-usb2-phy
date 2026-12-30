@@ -24,12 +24,15 @@ differential request whose derived fields already match keeps its own layout.
 """
 
 import json
+import os
 import sys
 from pathlib import Path
 
 if __spec__ and __spec__.parent:
+    from .harness.pex_runner import expand_input_path
     from .tb_targets import check_or_write
 else:
+    from harness.pex_runner import expand_input_path
     from tb_targets import check_or_write
 
 SIM = Path(__file__).resolve().parent
@@ -173,8 +176,25 @@ def mc_deck(p):
 """ + CIRCUIT_BODY.format(dut_nets=f"vddr 0 in {p['rxdd']}", cell=p["cell"])
 
 
-def pex_deck(p):
-    """The post-layout deck: DUT nets in the extracted header's pin order."""
+def pex_deck_path(bench, netlist):
+    """The deck the PEX runner opens for a `netlist` field of `bench`'s requests.
+
+    Refuses a destination that is not an existing file of the bench, so that a
+    refresh cannot create a stray file or overwrite another bench's input.
+    """
+    named = SIM / bench / "testbench" / expand_input_path(netlist)
+    deck = named.resolve()
+    if not named.is_file() or not deck.is_relative_to((SIM / bench).resolve()):
+        raise ValueError(f"{bench}: netlist {netlist!r} names {named}, "
+                         "which is not an existing deck of this bench")
+    return deck
+
+
+def pex_deck(p, shim):
+    """The post-layout deck: DUT nets in the extracted header's pin order.
+
+    `shim` is the DUT shim's path relative to the deck's directory.
+    """
     return f"""* se-receiver-{p['leaf']}-pex -- sky130 single-ended {p['pol']} receiver thresholds, post-layout (klt pex)
 *
 * Post-layout counterpart of sim/{p['exp']}: identical circuit body, measurements and
@@ -191,7 +211,7 @@ def pex_deck(p):
 * matrix supply, so the input never exceeds the receiver's own rail.
 
 
-.include "{p['cell']}_pex_dut.spice"
+.include "{shim}"
 
 """ + CIRCUIT_BODY.format(dut_nets=f"in {p['rxl']} vddr 0", cell=p["cell"])
 
@@ -256,10 +276,12 @@ def targets():
         bench = f"se-receiver-{leaf}-pex"
         decks = {}  # ordered, so a deck shared by both requests is rendered once
         for rel, _, request in pex_requests(bench, tb["analysis"], measurements):
-            decks[request["netlist"]] = None
+            decks[pex_deck_path(bench, request["netlist"])] = None
             yield rel, json.dumps(request, indent=2) + "\n"
+        shim = (SIM / bench / "testbench" / f"{p['cell']}_pex_dut.spice").resolve()
         for deck in decks:
-            yield f"{bench}/testbench/{deck}", pex_deck(p)
+            include = Path(os.path.relpath(shim, deck.parent)).as_posix()
+            yield deck.relative_to(SIM.resolve()).as_posix(), pex_deck(p, include)
 
     tb = json.loads((SIM / "diff-receiver-sensitivity/testbench/tb.json").read_text())
     measurements = list(diff_pex_measurements(tb))
@@ -269,7 +291,12 @@ def targets():
 
 
 def main(argv):
-    return check_or_write(SIM, targets(), "--check" in argv, create_missing=False)
+    try:
+        rendered = list(targets())  # every destination is validated before any write
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    return check_or_write(SIM, rendered, "--check" in argv, create_missing=False)
 
 
 if __name__ == "__main__":

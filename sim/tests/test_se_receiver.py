@@ -16,7 +16,7 @@ import pytest
 
 import make_se_receiver_tb as gen
 from conftest import meas, render, render_manifest, synthetic_report
-from harness import matrix as mx, results as rs
+from harness import matrix as mx, pex_runner, results as rs
 
 SIM = Path(__file__).resolve().parents[1]
 REPO = SIM.parent
@@ -333,6 +333,73 @@ def test_pex_deck_stimulus_drift_is_reported_and_repaired(tmp_path, monkeypatch,
     assert deck.read_bytes() == stale
     assert gen.main([]) == 0
     assert deck.read_bytes() == original
+
+
+def repoint(request, netlist):
+    data = json.loads(request.read_text())
+    data["netlist"] = netlist
+    request.write_text(json.dumps(data, indent=2) + "\n")
+
+
+@pytest.mark.parametrize("spelling", ["${DECK}", "./se_rx_dp_pex_tb.spice", "{absolute}"])
+def test_pex_deck_is_the_file_the_runner_opens(tmp_path, monkeypatch, spelling):
+    copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", tmp_path)
+    deck = pex_deck_path(tmp_path, "dp")
+    original = deck.read_bytes()
+    monkeypatch.setenv("DECK", deck.name)
+    # Only the full request is respelled: both name the one deck.
+    repoint(deck.parent / "tb-full.json", spelling.replace("{absolute}", str(deck)))
+    deck.write_bytes(original.replace(b"v(vdd)/2", b"v(vdd)/3"))
+    before = sorted(deck.parent.iterdir())
+
+    assert [rel for rel, _ in gen.targets() if "dp-pex" in rel and rel.endswith(".spice")] \
+        == [deck.relative_to(tmp_path).as_posix()]
+    assert gen.main(["--check"]) == 1
+    assert gen.main([]) == 0
+    assert deck.read_bytes() == original
+    assert sorted(deck.parent.iterdir()) == before
+
+
+@pytest.mark.parametrize("netlist", [
+    "${UNSET_DECK}",
+    "missing.spice",
+    "../../se-receiver-dm-pex/testbench/se_rx_dm_pex_tb.spice",
+])
+def test_pex_deck_bad_destination_is_refused_before_any_write(tmp_path, monkeypatch, capsys, netlist):
+    copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", tmp_path)
+    monkeypatch.delenv("UNSET_DECK", raising=False)
+    repoint(pex_deck_path(tmp_path, "dp").parent / "tb-full.json", netlist)
+    # A stale earlier target shows that nothing at all is rewritten.
+    (tmp_path / "se-receiver-dp-thresholds/testbench/tb.json").write_text("{}\n")
+    before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+
+    for argv in ([], ["--check"]):
+        assert gen.main(argv) == 2
+        assert repr(netlist) in capsys.readouterr().err
+    assert {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == before
+
+
+@pytest.mark.parametrize("lbl", LINES)
+@pytest.mark.parametrize("moved", ["tb.json", "tb-full.json"])
+def test_pex_deck_in_a_subdirectory_still_stages_its_shim(tmp_path, monkeypatch, lbl, moved):
+    root = tmp_path / "sim"
+    copy_generator_tree(root)
+    monkeypatch.setattr(gen, "SIM", root)
+    deck = pex_deck_path(root, lbl)
+    nested = deck.parent / "full" / deck.name
+    nested.parent.mkdir()
+    shutil.copy(deck, nested)
+    repoint(deck.parent / moved, f"full/{deck.name}")
+    assert gen.main([]) == 0
+    assert gen.main(["--check"]) == 0
+
+    shim = deck.parent / f"se_receiver_{lbl}_pex_dut.spice"
+    for name in ("tb.json", "tb-full.json"):
+        _, _, includes, _ = pex_runner.stage_inputs(
+            deck.parent / name, tmp_path / "stage" / name, tmp_path)
+        assert [p.read_bytes() for p in includes] == [shim.read_bytes()]
 
 
 @pytest.mark.parametrize("lbl", LINES)
