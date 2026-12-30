@@ -3618,10 +3618,7 @@ def unfrozen_stub(monkeypatch: pytest.MonkeyPatch) -> None:
 # and a citation of a separate file is read for what it is.
 # --------------------------------------------------------------------------
 FLOW_DOCUMENTS = ("flow/corners.json", "flow/drc-deck-coverage.json")
-
-
-def document_id(rel: str) -> str:
-    return Path(rel).name
+each_flow_document = pytest.mark.parametrize("rel", FLOW_DOCUMENTS, ids=lambda rel: Path(rel).name)
 
 
 def records_citing(flow_dir: Path, rel: str) -> list[str]:
@@ -3681,7 +3678,7 @@ def serve_flow_documents(
     return opens
 
 
-@pytest.mark.parametrize("rel", FLOW_DOCUMENTS, ids=document_id)
+@each_flow_document
 def test_flow_document_is_read_once_per_lint(monkeypatch: pytest.MonkeyPatch, rel: str):
     """One open of the document serves rules 3, 4 and 6 for every record.
 
@@ -3713,7 +3710,7 @@ def test_flow_document_is_read_once_per_lint(monkeypatch: pytest.MonkeyPatch, re
     assert len(findings.items) == len(stale), findings.items
 
 
-@pytest.mark.parametrize("rel", FLOW_DOCUMENTS, ids=document_id)
+@each_flow_document
 def test_each_lint_reads_the_flow_document_for_itself(monkeypatch: pytest.MonkeyPatch, rel: str):
     """The read lives one lint: the next lint in the same process reads again.
 
@@ -3733,7 +3730,7 @@ def test_each_lint_reads_the_flow_document_for_itself(monkeypatch: pytest.Monkey
     assert opens == [document, document]
 
 
-@pytest.mark.parametrize("rel", FLOW_DOCUMENTS, ids=document_id)
+@each_flow_document
 @pytest.mark.parametrize("citation_kind", ["alternate-flow-dir", "parent-component"])
 def test_citations_of_the_loaded_flow_document_use_its_first_read(
     sandbox: Path, monkeypatch: pytest.MonkeyPatch, rel: str, citation_kind: str, unfrozen_stub: None
@@ -3789,7 +3786,7 @@ def test_citations_of_the_loaded_flow_document_use_its_first_read(
     assert opens == [document]
 
 
-@pytest.mark.parametrize("rel", FLOW_DOCUMENTS, ids=document_id)
+@each_flow_document
 def test_flow_document_citation_through_a_non_directory_is_missing(
     sandbox: Path, monkeypatch: pytest.MonkeyPatch, rel: str
 ):
@@ -3812,7 +3809,7 @@ def test_flow_document_citation_through_a_non_directory_is_missing(
     ]
 
 
-@pytest.mark.parametrize("rel", FLOW_DOCUMENTS, ids=document_id)
+@each_flow_document
 def test_an_alternate_flow_dir_never_vouches_for_a_citation_of_the_repo_document(
     sandbox: Path, monkeypatch: pytest.MonkeyPatch, rel: str, unfrozen_stub: None
 ):
