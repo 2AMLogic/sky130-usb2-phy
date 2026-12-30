@@ -456,6 +456,16 @@ POSTLAYOUT_REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = (
     ("claims.post_layout_functional", False),
 )
 
+# The fields every STA request template declares, ahead of its own clock and
+# output fields.
+STA_COMMON_FIELDS: tuple[str, ...] = (
+    "schema",
+    "def",
+    "hdl_toplevel",
+    "pdk.cell_library",
+    "pdk.corner",
+)
+
 # Committed request documents, and the fields each one must actually carry for
 # the stage it drives to be reproducible from the file alone.
 REQUEST_REQUIREMENTS: dict[str, tuple[str, ...]] = {
@@ -492,11 +502,7 @@ REQUEST_REQUIREMENTS: dict[str, tuple[str, ...]] = {
         "target_stage",
     ),
     "request-sta-utmi_stub.json": (
-        "schema",
-        "def",
-        "hdl_toplevel",
-        "pdk.cell_library",
-        "pdk.corner",
+        *STA_COMMON_FIELDS,
         "constraints.clock_port",
         "constraints.clock_period_ns",
     ),
@@ -577,22 +583,14 @@ EXPERIMENT_REQUEST_REQUIREMENTS: dict[str, dict[str, tuple[str, ...]]] = {
         # the CDC probe declares both with no groups; the two readouts are
         # single-clock requests in the stub's shape.
         "request-sta-usb_utmi_top.json": (
-            "schema",
-            "def",
-            "hdl_toplevel",
-            "pdk.cell_library",
-            "pdk.corner",
+            *STA_COMMON_FIELDS,
             "constraints.clocks",
             "constraints.clock_groups",
         ),
         "request-sta-clk_144-usb_utmi_top.json": REQUEST_REQUIREMENTS["request-sta-utmi_stub.json"],
         "request-sta-clk_utmi-usb_utmi_top.json": REQUEST_REQUIREMENTS["request-sta-utmi_stub.json"],
         "request-sta-cdc-usb_utmi_top.json": (
-            "schema",
-            "def",
-            "hdl_toplevel",
-            "pdk.cell_library",
-            "pdk.corner",
+            *STA_COMMON_FIELDS,
             "constraints.clocks",
         ),
         # Post-layout verification (issue #209): the parasitics extraction that
@@ -616,11 +614,7 @@ EXPERIMENT_REQUEST_REQUIREMENTS: dict[str, dict[str, tuple[str, ...]]] = {
             "spef",
         ),
         "request-sta-sdf-usb_utmi_top.json": (
-            "schema",
-            "def",
-            "hdl_toplevel",
-            "pdk.cell_library",
-            "pdk.corner",
+            *STA_COMMON_FIELDS,
             "spef",
             "sdf",
             "constraints.clocks",
