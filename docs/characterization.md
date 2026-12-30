@@ -543,6 +543,18 @@ At `tt_025C_1v80`, the SDF changed only in its date stamp. All 39
 port-observable tests passed with SDF annotation. The full suite passed 39/41,
 with the two documented internal-name failures.
 
+### 1.18 Post-layout verification after the parser CRC change (#1450)
+
+The USB packet parser now checks the CRC directly on the received bits after
+the PID. The new run pins `verification/usbfs/packets.py` from `399a8990`
+and supersedes `20261230-145957-3a8251b-tt_025C_1v80`.
+[Post-layout record](../flow/utmi-top/records/20261230-163047-399a899-tt_025C_1v80.md)
+
+At `tt_025C_1v80`, extraction reproduced the previous SPEF byte for byte.
+The SDF changed only in its date stamp. All 39 port-observable tests passed
+with SDF annotation. The full suite passed 39 of 41 tests, with the two
+documented CDC tests raising `AttributeError` on RTL-internal names.
+
 ## 2. `spec/usb2-phy.md` §6 — per-row evidence index
 
 Rows are cited by the handle in the `Row` column of §6's table, written
