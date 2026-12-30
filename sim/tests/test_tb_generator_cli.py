@@ -11,6 +11,7 @@ import pytest
     "make_se_receiver_tb",
     "make_receiver_skew_tb",
     "make_dplus_pullup_load_tb",
+    "make_pex_dut_shims",
 ])
 def test_module_check_from_repo_root(generator):
     # Ignore PYTHONPATH and site packages so only the repo root supplies sim.
