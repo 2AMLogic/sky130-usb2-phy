@@ -193,7 +193,7 @@ def targets():
         p = params(leaf)
         tb = tb_spec(p)
         yield f"se-receiver-{leaf}-thresholds/testbench/tb.json", json.dumps(tb, indent=2) + "\n"
-        yield f"se-receiver-{leaf}-thresholds/testbench/se_rx_{leaf}_tb.spice", thresholds_deck(p)
+        yield f"se-receiver-{leaf}-thresholds/testbench/{tb['netlist']}", thresholds_deck(p)
         yield f"se-receiver-mismatch/testbench/se_rx_{leaf}_mc_tb.spice", mc_deck(p)
 
         measurements = list(pex_measurements(tb))
