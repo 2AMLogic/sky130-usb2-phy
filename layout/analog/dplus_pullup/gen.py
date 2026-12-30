@@ -241,7 +241,6 @@ def build() -> Canvas:
     # the switch-row band. All of them pass through the row's middle gap, so
     # every ladder net's terminals cluster around the spine.
     ybase = {"RBASE": 10.8, "R3": 20.6, "R2": 19.6, "R1": 22.5, "R0": 23.1}
-    rbase_x0, rbase_x1 = spine_x, spine_x + 2 * RES_W + 0.5
     sx = spine_x
     for name, length, lo, hi, folded in LADDER:
         if folded:
