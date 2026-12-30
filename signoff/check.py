@@ -1453,7 +1453,8 @@ ITEM7_SPEF = "layout/usb_utmi_top.spef"
 def _latest_digital_records(root: Path) -> dict[str, tuple[str, dict]]:
     """The latest standing record of each kind under flow/utmi-top/records.
 
-    One scan reads every candidate's metadata once and keys the result by
+    A candidate is a file whose stem ends in one of the two scanned corners;
+    no other file is opened. One scan reads every candidate's metadata once and keys the result by
     `record_kind`, so the digital checks of one gate run share a single
     selection (issue #624). Two corners are scanned, for the two jobs decision
     record 0017 separates: the `physical` record is the layout-of-record
@@ -1470,8 +1471,11 @@ def _latest_digital_records(root: Path) -> dict[str, tuple[str, dict]]:
         "synthesis-only": ITEM7_NOMINAL_CORNER,
         ITEM7_RECORD_KIND: ITEM7_NOMINAL_CORNER,
     }
+    suffixes = tuple({f"-{corner}" for corner in wanted.values()})
     latest: dict[str, tuple[str, dict]] = {}
     for path in (root / ITEM7_RECORDS).glob("*.md"):
+        if not path.stem.endswith(suffixes):
+            continue
         try:
             meta = _record_meta(path)
         except (OSError, ValueError):
