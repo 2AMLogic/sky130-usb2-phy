@@ -102,9 +102,10 @@ def test_every_voh_vol_measurement_is_graded_against_the_ratified_row():
             assert entry["role"] == ("voh" if bound is VOH else "vol")
     assert sl.ROW_BOUNDS["6-04"] == {"voh": {**VOH, "unit": "V"}, "vol": {**VOL, "unit": "V"}}
     for variant in (None, "resistor-sets"):
-        matrix = mx.load_by_id(rs.tb_matrix_id(TB, variant))
-        request = rs.build_request(rs.resolve_tb(TB, variant), matrix, backend="batch")
-        sl.apply(request, "driver-static", TB)
+        tb = rs.resolve_tb(TB, variant)
+        matrix = mx.load_by_id(tb["matrix_id"])
+        request = rs.build_request(tb, matrix, backend="batch")
+        sl.apply(request, "driver-static", tb)
         assert mx.check_request(request, matrix) == []
         graded = {m["name"]: m["limits"] for m in request["measurements"] if "limits" in m}
         for stem, (*_, bound) in ENDPOINTS.items():

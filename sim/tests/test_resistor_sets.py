@@ -162,7 +162,8 @@ def test_pinned_library_mapping_if_installed():
 # ---- variants
 
 def test_variant_selects_the_matrix_and_cannot_relax_a_bound():
-    assert rs.tb_matrix_id(TB) == mx.LEGACY_ID and rs.tb_matrix_id(TB, "resistor-sets") == mx.RESISTOR_SETS_ID
+    assert rs.resolve_tb(TB)["matrix_id"] == mx.LEGACY_ID
+    assert VTB["matrix_id"] == mx.RESISTOR_SETS_ID
     for k in ("trim", "checks", "measure", "analysis", "netlist", "include"):
         assert VTB[k] == TB[k]
     assert (VTB["trim"]["lo_ohm"], VTB["trim"]["hi_ohm"], VTB["trim"]["target_ohm"]) == (1425, 1575, 1500)
@@ -174,6 +175,12 @@ def test_variant_selects_the_matrix_and_cannot_relax_a_bound():
     bad["variants"]["resistor-sets"]["trim"] = {"lo_ohm": 1000}
     with pytest.raises(rs.VariantError, match="may not override"):
         rs.resolve_tb(bad, "resistor-sets")
+
+
+def test_variant_inherits_the_explicit_base_matrix():
+    tb = {"matrix_id": mx.RESISTOR_SETS_ID, "variants": {"same-grid": {}}}
+    assert rs.resolve_tb(tb)["matrix_id"] == mx.RESISTOR_SETS_ID
+    assert rs.resolve_tb(tb, "same-grid")["matrix_id"] == mx.RESISTOR_SETS_ID
 
 
 # ---- mocked batch run of the variant, and the lint

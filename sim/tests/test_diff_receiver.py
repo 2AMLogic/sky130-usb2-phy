@@ -184,7 +184,8 @@ def rproblems(tamper=None):
 
 
 def test_variant_keeps_checks_stimulus_and_selects_225_matrix():
-    assert rs.tb_matrix_id(TB, "resistor-sets") == mx.RESISTOR_SETS_ID and rs.tb_matrix_id(TB) == mx.LEGACY_ID
+    assert rs.resolve_tb(TB)["matrix_id"] == mx.LEGACY_ID
+    assert VTB["matrix_id"] == mx.RESISTOR_SETS_ID
     for k in ("checks", "measure", "analysis", "netlist", "include", "timeout_s"):
         assert VTB[k] == TB[k]
     assert VTB["checks"]["vth_cm0p80_v"] == {"min": -0.2, "max": 0.2}
