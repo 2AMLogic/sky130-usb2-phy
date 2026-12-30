@@ -7,9 +7,8 @@ recovers data from it since issue #866) and checks the UTMI-side output (`RxVali
 including the frequency-offset sweep this issue exists to exercise --
 "the frequency-offset tests are the point of this issue."
 
-Like `test_utmi_stub.py`, this file is *input* to
-`klt functional-verification` (see `request-usb-rx.json`), not a pytest
-module.
+Run this cocotb suite with `klt functional-verification` using
+`request-usb-rx.json`.
 
 ---------------------------------------------------------------------
 Expected byte stream
