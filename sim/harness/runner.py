@@ -415,10 +415,10 @@ def run(experiment: str, backend: str, record: bool, subset: dict, supersedes: s
     (work / "request.json").write_bytes(request_bytes)
     git = git_metadata()
 
-    points = [p for p in matrix.points()
-              if (not subset.get("process") or p[0] in subset["process"])
-              and (not subset.get("temperature_c") or p[1] in subset["temperature_c"])
-              and (not subset.get("supply_v") or p[2] in subset["supply_v"])]
+    corners = request["corners"]
+    points = [(process, temp, supply) for process, temp, supply in matrix.points()
+              if process in corners["process"] and temp in corners["temperature_c"]
+              and supply in corners["supply_v"][matrix.supply_source]]
     print(f"experiment {experiment}: {len(points)} point(s), backend {backend}, record {rid if record else '(none)'}")
 
     base = {
