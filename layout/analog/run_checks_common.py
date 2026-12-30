@@ -60,6 +60,7 @@ from record_projections import (  # noqa: E402
     SUPPLY_SHORT_RULE,
     TIE_RULE,
     analog_erc_fields,
+    format_record_meta,
     is_pinned_erc_deck,
     rows_of_rule,
     supply_net_correspondence,
@@ -603,9 +604,7 @@ def render_record(cfg: LeafConfig, meta: dict) -> str:
         f"`{r['layout']}` -> `{r['reference']}` (pin={r['pin']})"
         for r in lvs_cur["supply_net_correspondence"]
     )
-    return f"""<!-- record-meta
-{json.dumps(meta, indent=2)}
--->
+    return f"""{format_record_meta(meta)}
 
 # {meta['record_id']}
 

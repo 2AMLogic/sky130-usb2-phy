@@ -131,6 +131,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     PHYSICAL_REPORT_FILENAMES,
     PHYSICAL_REQUEST_FILENAMES,
     STA_TIMING_FIELDS,
+    format_record_meta,
     supply_to_signal_pairings,
     utmi_erc_fields,
     warnings_only_mismatches,
@@ -1240,9 +1241,7 @@ def render_record(meta: dict) -> str:
 
 {erc['reason']}
 """
-    return f"""<!-- record-meta
-{json.dumps(meta, indent=2)}
--->
+    return f"""{format_record_meta(meta)}
 
 # Record {meta['record_id']}
 

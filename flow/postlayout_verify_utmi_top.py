@@ -93,6 +93,7 @@ from record_projections import (  # noqa: E402
     WHITEBOX_TESTS,
     ClockCoverageError,
     clock_domain_coverage,
+    format_record_meta,
     fv_counts,
     fv_netlist_source,
     is_whitebox_name_failure,
@@ -1094,9 +1095,7 @@ def render_record(meta: dict) -> str:
     artifacts = "\n".join(
         f"- `{a['path']}` `{a['content_hash']}`" for a in meta["provenance"]["artifacts"]
     )
-    return f"""<!-- record-meta
-{json.dumps(meta, indent=2)}
--->
+    return f"""{format_record_meta(meta)}
 
 # {meta['record_id']}
 
