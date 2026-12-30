@@ -1410,20 +1410,39 @@ def test_the_record_freezes_the_drc_report_the_gate_read(tmp_path, monkeypatch, 
     assert json.loads(scratch.read_text()) == (clean if replacement is None else SEVEN_VIOLATIONS)
 
 
-def test_every_archived_report_is_the_scratch_report_byte_for_byte(tmp_path, monkeypatch):
+def test_archive_pins_match_files_in_order_and_only_copied_requests_are_reread(tmp_path, monkeypatch):
     sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), lambda env, klt_cmd=None: CLEAN_ERC)
     write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST).removeprefix("sha256:")})
-    assert rp.main(PUBLISH) == 0
+    archive_reads = []
+    real_open = Path.open
+
+    def track_reads(path, mode="r", *args, **kwargs):
+        if mode.startswith("r") and path.is_relative_to(rp.ARTIFACTS_DIR):
+            archive_reads.append(path.name)
+        return real_open(path, mode, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", track_reads)
+        assert rp.main(PUBLISH) == 0
+
+    assert sorted(archive_reads) == sorted(
+        rp.REQUEST_NAMES[stage] for stage in rp.STAGE_ORDER if stage not in ("sta", "drc"))
     meta, artifacts = published_record()
     work = rp.BUILD_ROOT / RECORD_CORNER
-    assert sorted(p.name for p in artifacts.iterdir()) == sorted(
+    archived = sorted(artifacts.iterdir())
+    assert [p.name for p in archived] == sorted(
         name for stage in rp.STAGE_ORDER for name in (rp.REPORT_NAMES[stage], rp.REQUEST_NAMES[stage]))
+    assert meta["provenance"]["artifacts"] == [
+        {"path": run_flow.rel_to_repo(p), "content_hash": run_flow.sha256_file(p)} for p in [*archived, rp.ERC_REPORT]
+    ] + [
+        {"path": rel, "content_hash": run_flow.sha256_file(rp.LAYOUT_DIR / Path(rel).name)}
+        for rel in rp.LAYOUT_OF_RECORD_PATHS.values()
+    ]
+    for path in archived:
+        assert path.read_bytes() == (work / path.name).read_bytes(), path.name
     for stage in rp.STAGE_ORDER:
         name = rp.REPORT_NAMES[stage]
         scratch = (work / name).read_bytes()
-        assert (artifacts / name).read_bytes() == scratch, stage
-        assert {"path": run_flow.rel_to_repo(artifacts / name),
-                "content_hash": run_flow.sha256_file(work / name)} in meta["provenance"]["artifacts"], stage
         envelope = json.loads(scratch)
         assert scratch == (json.dumps(envelope, indent=2) + "\n").encode("utf-8"), stage
         if "status" in envelope:
