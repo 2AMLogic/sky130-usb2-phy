@@ -20,20 +20,16 @@ class VariantError(ValueError):
     pass
 
 
-def tb_matrix_id(tb: dict, variant: str | None = None) -> str:
-    """The approved matrix id an experiment (variant) runs on; the 45-point matrix by default."""
-    return resolve_tb(tb, variant).get("matrix_id", mx.LEGACY_ID)
-
-
 def resolve_tb(tb: dict, variant: str | None = None) -> dict:
     """The effective testbench configuration for a named variant (None = the base experiment).
 
     A variant may override only `matrix_id`, `claim` and (key by key) `record`; the netlist,
     measurements, trim window and checks are shared, so a variant can never relax a bound.
-    The result has no `variants` key.
+    The result has no `variants` key and defaults to the 45-point matrix.
     """
     allowed = {"matrix_id", "claim", "record"}
     out = {k: v for k, v in tb.items() if k != "variants"}
+    out.setdefault("matrix_id", mx.LEGACY_ID)
     if variant is None:
         return out
     var = (tb.get("variants") or {}).get(variant)

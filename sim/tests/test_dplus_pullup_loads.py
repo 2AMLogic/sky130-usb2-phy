@@ -196,9 +196,10 @@ def test_request_limits_are_row_6_14_and_the_release_bound_is_harness_only(ohm):
     assert limits["r_c00_ohm"]["limits"] == {"min": 1425.0}
     assert limits["r_c15_ohm"]["limits"] == {"max": 1575.0}
     for variant in (None, "resistor-sets"):
-        matrix = mx.load_by_id(rs.tb_matrix_id(tb, variant))
-        request = rs.build_request(rs.resolve_tb(tb, variant), matrix, backend="batch")
-        sl.apply(request, gen.bench(ohm), tb)
+        resolved = rs.resolve_tb(tb, variant)
+        matrix = mx.load_by_id(resolved["matrix_id"])
+        request = rs.build_request(resolved, matrix, backend="batch")
+        sl.apply(request, gen.bench(ohm), resolved)
         assert mx.check_request(request, matrix) == []
         assert len(request["measurements"]) == len(tb["measure"]) == 22
         limited = {m["name"] for m in request["measurements"] if "limits" in m}
