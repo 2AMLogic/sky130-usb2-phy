@@ -199,7 +199,7 @@ one shared format all runners emit (`snapshot_body` in `sim/harness/runner.py`: 
 `* ---- included: <path> ----` banner line, then the file's bytes), so the snapshot
 reproduces the simulated circuit -- a deck whose DUT sits behind an `.include` has no
 device cards by itself -- and is never byte-identical to the deck staged into the
-artifact store, which would trip `committed_duplicates` on every re-run. A deck with
+artifact store, which would trip the artifact manifest check on every re-run. A deck with
 no in-deck `.include` freezes as the bare deck bytes. A runner refuses to overwrite
 an existing snapshot: evidence is append-only.
 

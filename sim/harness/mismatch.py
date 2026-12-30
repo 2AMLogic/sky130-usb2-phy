@@ -540,9 +540,9 @@ def _grade_and_record(spec, spec_bytes: bytes, exp_dir, work, rid, now, klt, env
         "corners": covered, "campaigns": camp_rows, "yields": yields,
     }
     bench = exp_dir.name
-    esha, msha, rows = es.store_run(bench, rid, runner.WORK_DIR / ".stage" / bench / rid, files, manifest)
+    stored = es.store_run(bench, rid, runner.WORK_DIR / ".stage" / bench / rid, files, manifest)
     rec.parent.mkdir(parents=True, exist_ok=True)
-    rec.write_text(render_record(spec, rid, manifest, esha, supersedes, stored=(msha, rows)))
+    rec.write_text(render_record(spec, rid, manifest, stored, supersedes))
     print(f"record: {rec}")
     return 0 if status == "PASS" else 1
 
@@ -551,8 +551,9 @@ def _fmt(x):
     return "-" if x is None else (f"{x:.6g}" if isinstance(x, float) else str(x))
 
 
-def render_record(spec: dict, rid: str, m: dict, manifest_sha: str, supersedes: str = "",
-                  stored: tuple | None = None) -> str:
+def render_record(spec: dict, rid: str, m: dict, stored: tuple[str, list[dict]], supersedes: str = "") -> str:
+    """The record text. `stored` is the published store manifest's sha256 and rows (`es.store_run`)."""
+    manifest_sha, rows = stored
     meta = spec["record"]
     rel = f"sim/{m['experiment']}"
     mc, y = m["monte_carlo"], m["yield"]
@@ -579,9 +580,7 @@ def render_record(spec: dict, rid: str, m: dict, manifest_sha: str, supersedes: 
         f"target_yield {y['target_yield']}, target CI half-width {y['target_ci_halfwidth']}; {y['sample_size_justification']}",
         f"- **Result**: {m['status']} -- " + ("every row measurement meets its yield claim, with a sufficient sample size and a detected negative control"
                                             if m["status"] == "PASS" else f"{len(m['problems'])} problem(s), listed under Failures; the failure is evidence, not a waived result") + scoped,
-        (f"- **Links**: {rel}/testbench/, {rel}/campaigns/{rid}/ (evidence.json sha256 `{manifest_sha}`)")
-        if stored is None else
-        f"- **Links**: {rel}/testbench/, {es.manifest_citation(m['experiment'], rid, stored[0])}",
+        f"- **Links**: {rel}/testbench/, {es.manifest_citation(m['experiment'], rid, manifest_sha)}",
         f"- **Timestamp / author**: {m['started_utc']} / {m['author']}",
         f"- **Supersedes**: {supersedes or '(none)'}",
         "", "## Provenance", "",
@@ -595,9 +594,8 @@ def render_record(spec: dict, rid: str, m: dict, manifest_sha: str, supersedes: 
                      "`klt-batch-set-<n>.json`, in that order): the requests and decks were byte-compared with what mc.json "
                      "generates and nothing was resubmitted by the collection; a campaign takes its report from the last "
                      "directory with a complete one, and the batch job ids above are those of the reports used")
-    if stored is not None:
-        lines += [""] + es.stored_table(stored[1]) + ["", "Fetch with `klt artifact get`; check with "
-                  f"`klt artifact verify {es.manifest_rel(m['experiment'], rid)}`."]
+    lines += [""] + es.stored_table(rows) + ["", "Fetch with `klt artifact get`; check with "
+              f"`klt artifact verify {es.manifest_rel(m['experiment'], rid)}`."]
     lines += ["", "## Method", ""] + [f"- {x}" for x in meta["method"]]
     for c in m["corners"]:
         lines.append(f"- Corner `{c['id']}`: {c['basis']}.")

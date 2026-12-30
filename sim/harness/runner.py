@@ -211,8 +211,8 @@ def compose_snapshot(deck: bytes, includes: Iterable[tuple[str, bytes]]) -> byte
     The deck's bytes, then for each include a `\n* ---- included: <path> ----\n` banner
     followed by the included file's bytes. Inlining is what makes the snapshot reproduce the
     simulated circuit (a deck whose DUT sits behind an `.include` has no device cards alone)
-    and keeps its bytes distinct from the deck staged into the artifact store, so
-    `artifact_manifest.committed_duplicates` has no byte-identity to match.
+    and keeps its bytes distinct from the deck staged into the artifact store. The artifact
+    manifest check would flag a byte-identical snapshot as a duplicate.
     """
     parts = [deck]
     for name, data in includes:
@@ -245,11 +245,11 @@ def write_evidence(exp_dir: Path, rid: str, parts: dict) -> Path:
     files.update(parts["logs"])
     manifest = dict(parts["manifest"])
     manifest["snapshot_sha256"] = sha256_bytes(parts["body"])
-    esha, msha, rows = es.store_run(bench, rid, WORK_DIR / ".stage" / bench / rid, files, manifest)
+    stored = es.store_run(bench, rid, WORK_DIR / ".stage" / bench / rid, files, manifest)
     snap.parent.mkdir(parents=True, exist_ok=True)
     rec.parent.mkdir(parents=True, exist_ok=True)
     snap.write_bytes(parts["body"])
-    rec.write_text(render_record(rid, manifest, esha, parts, stored=(msha, rows)))
+    rec.write_text(render_record(rid, manifest, stored, parts))
     return rec
 
 
@@ -281,7 +281,9 @@ def _measurement_ranges(m: dict) -> list[str]:
     return ["| measurement | corners with a value | min (corner) | max (corner) |", "|---|---|---|---|"] + rows
 
 
-def render_record(rid: str, m: dict, manifest_sha: str, parts: dict, stored: tuple | None = None) -> str:
+def render_record(rid: str, m: dict, stored: tuple[str, list[dict]], parts: dict) -> str:
+    """The record text. `stored` is the published store manifest's sha256 and rows (`es.store_run`)."""
+    manifest_sha, rows = stored
     matrix_file = mx.APPROVED_MATRICES[m.get("matrix_id", mx.LEGACY_ID)]["file"]
     rel = f"sim/{m['experiment']}"
     ok = sum(1 for r in m["results"] if r["status"] == "ok")
@@ -308,10 +310,8 @@ def render_record(rid: str, m: dict, manifest_sha: str, parts: dict, stored: tup
         f"- **Statistical convention**: {meta['statistical_convention']}",
         f"- **Result**: {m['status']} -- {ok}/{len(m['results'])} corners simulated with finite measurements inside "
         f"{meta['bounds']}{problem_note}",
-        (f"- **Links**: {rel}/testbench/, {rel}/netlist-snapshots/{rid}.spice, {rel}/corners/{rid}/ "
-         f"(evidence.json sha256 `{manifest_sha}`)") if stored is None else
-        (f"- **Links**: {rel}/testbench/, {rel}/netlist-snapshots/{rid}.spice, "
-         f"{es.manifest_citation(m['experiment'], rid, stored[0])}"),
+        f"- **Links**: {rel}/testbench/, {rel}/netlist-snapshots/{rid}.spice, "
+        f"{es.manifest_citation(m['experiment'], rid, manifest_sha)}",
         f"- **Timestamp / author**: {m['started_utc']} / {m['author']}",
         f"- **Supersedes**: {parts.get('supersedes') or '(none)'}",
         "", "## Provenance", "",
@@ -321,9 +321,8 @@ def render_record(rid: str, m: dict, manifest_sha: str, parts: dict, stored: tup
         f"model library sha256 `{m['pdk'].get('lib_sha256')}`",
         f"- harness {HARNESS_VERSION}; repo HEAD `{m['git']['head']}` dirty={m['git']['dirty']}",
     ]
-    if stored is not None:
-        lines += [""] + es.stored_table(stored[1]) + ["", f"Fetch with `klt artifact get`; check with "
-                  f"`klt artifact verify {es.manifest_rel(m['experiment'], rid)}`."]
+    lines += [""] + es.stored_table(rows) + ["", f"Fetch with `klt artifact get`; check with "
+              f"`klt artifact verify {es.manifest_rel(m['experiment'], rid)}`."]
     if meta.get("method"):
         lines += ["", "## Method", ""] + [f"- {x}" for x in meta["method"]]
     if detailed:

@@ -178,6 +178,22 @@ def test_crc16_known_vector():
     assert crc.crc16(_ascii_bits(vec["input_ascii"])) == vec["expected_check"]
 
 
+@pytest.mark.parametrize(
+    "encode, vector, width",
+    [(crc.crc5_bits, "crc5_usb_check", 5), (crc.crc16_bits, "crc16_usb_check", 16)],
+    ids=["crc5", "crc16"],
+)
+def test_crc_wire_bits_known_vector(encode, vector, width):
+    vec = GOLDEN[vector]
+    data_bits = _ascii_bits(vec["input_ascii"])
+    expected = [int(bit) for bit in reversed(f"{vec['expected_check']:0{width}b}")]
+
+    wire_bits = encode(data_bits)
+    assert wire_bits == expected
+    assert encode(data_bits) is not wire_bits
+    assert encode([]) == [0] * width
+
+
 def test_crc5_residue_invariant_random():
     vec = GOLDEN["crc5_usb_residue"]
     rng = random.Random(RANDOM_SEED)
