@@ -68,8 +68,8 @@ import re
 import sys
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
-from typing import NamedTuple
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 FLOW_DIR = REPO_ROOT / "flow"
@@ -822,11 +822,20 @@ RTL_SOURCE_GLOB = "usb_*.v"
 NO_FILE_ERRNOS = (errno.ENOTDIR, errno.EBADF, errno.ELOOP)
 
 
-class _Read(NamedTuple):
+@dataclass(frozen=True)
+class _Read:
     """One file's bytes and the digest of exactly those bytes."""
 
     data: bytes
     digest: str
+
+    def text(self) -> str:
+        with io.TextIOWrapper(io.BytesIO(self.data), encoding="utf-8") as handle:
+            return handle.read()
+
+    @cached_property
+    def manifest(self) -> ao.ManifestParse:
+        return ao.parse_manifest_text(self.text())
 
 
 def _names_no_file(error: Exception) -> bool:
@@ -895,10 +904,12 @@ class FileReads:
         """The file's UTF-8 text with universal newlines, as `Path.read_text`
         gives it, or `None` when the file is not there."""
         found = self._find(path)
-        if isinstance(found, Exception):
-            return None
-        with io.TextIOWrapper(io.BytesIO(found.data), encoding="utf-8") as handle:
-            return handle.read()
+        return None if isinstance(found, Exception) else found.text()
+
+    def manifest(self, path: Path) -> ao.ManifestParse | None:
+        """Parse a live manifest once per lint, or return `None` if it is missing."""
+        found = self._find(path)
+        return None if isinstance(found, Exception) else found.manifest
 
     def json(self, path: Path):
         """The file's JSON, whatever type it decodes to.
@@ -1211,17 +1222,6 @@ def check_required_fields(meta: dict, path: Path, findings: Findings) -> None:
 # --------------------------------------------------------------------------
 # Condition 2 -- append-only
 # --------------------------------------------------------------------------
-def manifest_parse(records_dir: Path, reads: FileReads) -> ao.ManifestParse | None:
-    """An experiment's live `MANIFEST.sha256`, parsed from the lint's one read of it.
-
-    `None` when the file is not there. Both layers of the append-only rule
-    take the parse from here (issue #726), so a manifest is read once and
-    neither layer can judge a version of it the other did not see.
-    """
-    text = reads.text(records_dir / "MANIFEST.sha256")
-    return None if text is None else ao.parse_manifest_text(text)
-
-
 def check_append_only_manifest(
     records_dir: Path,
     digests: dict[str, str],
@@ -1242,7 +1242,7 @@ def check_append_only_manifest(
     manifest is a finding, not an empty manifest.
     """
     manifest_path = records_dir / "MANIFEST.sha256"
-    parsed = manifest_parse(records_dir, reads)
+    parsed = reads.manifest(manifest_path)
     if parsed is None:
         findings.add("append-only", f"{manifest_path.name} is missing -- records cannot be verified")
         return
@@ -1335,7 +1335,7 @@ def check_append_only_base_ref(
             merge_base,
             f"{flow_rel}/{experiment}/records/MANIFEST.sha256",
             base_ref,
-            live=manifest_parse(flow_dir / experiment / "records", reads),
+            live=reads.manifest(flow_dir / experiment / "records" / "MANIFEST.sha256"),
         )
 
     for problem in problems:
