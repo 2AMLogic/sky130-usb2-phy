@@ -353,6 +353,7 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
     print(f"experiment {experiment}: {len(campaigns)} campaign request(s) over {scope}, backend batch, "
           f"record {rid if record else '(none)'}")
 
+    envelopes: dict[str, bytes] = {}  # by member name: the batch envelopes as staged, for publication
     if from_work:
         # re-collect finished batch-sets (e.g. the harness stopped after the fleet did its work, or
         # a Spot reclaim lost one request and only that request was submitted again): reuse their
@@ -367,6 +368,7 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
         for k, d in enumerate(from_work):
             envelope_bytes = (d / "klt-batch-set.json").read_bytes()
             src = json.loads(read_text_bytes(envelope_bytes))
+            envelopes[f"klt-batch-set-{k}.json"] = envelope_bytes
             (work / f"klt-batch-set-{k}.json").write_bytes(envelope_bytes)
             for r in src.get("requests", []):
                 stem = Path(r["request"]).name.removesuffix(".request.json")
@@ -399,7 +401,8 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
                             ignore=lambda src, _: {rep.name} if Path(src) == rep.parent else set())
             staged.write_bytes(raw)
         envelope = {"requests": [entry for entry, _, _ in chosen.values()]}
-        (work / "klt-batch-set.json").write_text(json.dumps(envelope, indent=2) + "\n")
+        envelopes["klt-batch-set.json"] = _work_json_bytes(envelope)
+        (work / "klt-batch-set.json").write_bytes(envelopes["klt-batch-set.json"])
         (work / "klt-stderr.txt").write_text("".join(
             f"--- {d.name} ---\n" + (d / "klt-stderr.txt").read_text() for d in from_work))
     else:
@@ -416,7 +419,8 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
             raise MismatchError(f"klt sim --batch-set produced no JSON envelope (exit {proc.returncode}); "
                                 f"stderr tail:\n{(proc.stderr or proc.stdout)[-1500:]}") from exc
         (work / "klt-stderr.txt").write_text(proc.stderr or "")
-        (work / "klt-batch-set.json").write_text(proc.stdout)
+        envelopes["klt-batch-set.json"] = _work_text_bytes(proc.stdout)
+        (work / "klt-batch-set.json").write_bytes(envelopes["klt-batch-set.json"])
     problems: list[str] = []
     by_request = {Path(r["request"]).name: r for r in envelope.get("requests", [])}
     for c in campaigns:
@@ -447,12 +451,13 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
         if not record:
             return 2
     return _grade_and_record(spec, spec_bytes, exp_dir, work, rid, now, klt, env_info, campaigns, problems, record,
-                             supersedes, covered=covered,
+                             supersedes, covered=covered, envelopes=envelopes,
                              collected_from=[d.name for d in from_work] if from_work else None)
 
 
 def _grade_and_record(spec, spec_bytes: bytes, exp_dir, work, rid, now, klt, env_info, campaigns, problems, record,
-                      supersedes, *, covered: list[dict], collected_from: list[str] | None = None) -> int:
+                      supersedes, *, covered: list[dict], envelopes: dict[str, bytes],
+                      collected_from: list[str] | None = None) -> int:
     yields = []
     files: dict[str, bytes] = {}
     cpath = {(c["receiver"], c["corner"], c["kind"]): c for c in campaigns}
@@ -513,11 +518,8 @@ def _grade_and_record(spec, spec_bytes: bytes, exp_dir, work, rid, now, klt, env
     if cdir.exists() or rec.exists() or es.manifest_path(exp_dir.name, rid).exists():
         raise MismatchError(f"{rid}: evidence exists; records are append-only")
     # the spec as loaded, not the live file: the requests were built (or compared) from these bytes
-    files.update({"mc.json": spec_bytes,
-                  "klt-stderr.txt": (work / "klt-stderr.txt").read_bytes(),
-                  "klt-batch-set.json": (work / "klt-batch-set.json").read_bytes()})
-    for extra in sorted(work.glob("klt-batch-set-*.json")):  # original envelopes of a --from-work collection
-        files[extra.name] = extra.read_bytes()
+    # the envelopes this run staged (the job ids come from them), never re-read or searched for in work
+    files.update({"mc.json": spec_bytes, "klt-stderr.txt": (work / "klt-stderr.txt").read_bytes(), **envelopes})
     camp_rows = []
     for c in campaigns:
         # Catch a replaced work file before publishing evidence for this campaign.
