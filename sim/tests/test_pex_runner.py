@@ -33,7 +33,6 @@ committed in this tree.
 import copy
 import dataclasses
 import datetime
-import importlib.util
 import json
 import math
 import os
@@ -43,21 +42,12 @@ import types
 from pathlib import Path
 
 import pytest
-from conftest import pex_envelope, track_opens
+from conftest import load_entry, pex_envelope, reference_of, track_opens
 
 SIM = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SIM))
 
 from harness import pex_equivalence, pex_runner, results, runner  # noqa: E402
-
-
-def load_entry(bench):
-    """Load one leaf's run.py as a module."""
-    spec = importlib.util.spec_from_file_location(f"{bench.replace('-', '_')}_run",
-                                                  SIM / bench / "run.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
 
 
 ENTRY = {bench: load_entry(bench) for bench in (
@@ -110,10 +100,6 @@ SUMMARY = {
 
 def cfg_of(bench):
     return CONFIGS[bench]
-
-
-def reference_of(cfg):
-    return json.loads(cfg.reference_report.read_text())
 
 
 def requested_corner_ids(tb):

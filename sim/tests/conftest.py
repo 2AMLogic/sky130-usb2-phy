@@ -1,9 +1,11 @@
+import importlib.util
 import re
 import sys
 from collections.abc import Iterable
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+SIM = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SIM))
 
 
 import builtins  # noqa: E402
@@ -176,6 +178,22 @@ def synthetic_report(matrix, values_for, *, tamper=None, environment=None, prove
     if tamper:
         tamper(rep)
     return rep
+
+
+# ---- leaf pex bench configurations shared by the pex equivalence + runner self-tests ----
+
+def load_entry(bench):
+    """Load one leaf's run.py as a module."""
+    spec = importlib.util.spec_from_file_location(f"{bench.replace('-', '_')}_run",
+                                                  SIM / bench / "run.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def reference_of(cfg):
+    """The committed reference report a `Bench` config selects, decoded."""
+    return json.loads(cfg.reference_report.read_text())
 
 
 # ---- synthetic `klt pex` envelope shared by the pex equivalence + runner self-tests ----
