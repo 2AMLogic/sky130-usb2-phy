@@ -178,11 +178,14 @@ def committed_duplicates(repo: Path, manifest: dict, label: str, tracked: list[s
     return duplicate_problems(repo, manifest, label, split, run_index(split))
 
 
-def check_repo(repo: Path) -> list[str]:
-    """All manifests under `repo/manifests/artifacts/`: schema, artifact: URIs, no committed duplicates."""
-    problems: list[str] = []
+def manifest_paths(repo: Path) -> list[Path]:
     mdir = repo / "manifests" / "artifacts"
-    paths = sorted(mdir.glob("*.manifest.json")) if mdir.is_dir() else []
+    return sorted(mdir.glob("*.manifest.json")) if mdir.is_dir() else []
+
+
+def check_manifests(repo: Path, paths: list[Path]) -> list[str]:
+    """Check the supplied paths in order, then check valid manifests for committed duplicates."""
+    problems: list[str] = []
     loaded = []
     for p in paths:
         _, data, errs = read_manifest(p)
@@ -198,3 +201,8 @@ def check_repo(repo: Path) -> list[str]:
         for p, data in loaded:
             problems += duplicate_problems(repo, data, p.name, split, index)
     return problems
+
+
+def check_repo(repo: Path) -> list[str]:
+    """All manifests under `repo/manifests/artifacts/`: schema, artifact: URIs, no committed duplicates."""
+    return check_manifests(repo, manifest_paths(repo))

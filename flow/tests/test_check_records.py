@@ -2948,27 +2948,20 @@ def test_analog_record_id_must_end_in_its_block(analog_sandbox: Path):
     )
 
 
-@pytest.mark.parametrize(
-    "mutate",
-    [
-        lambda m: m["stages"]["erc"].update(deck=None),
-        lambda m: m["stages"]["erc"].update(spec_sha256="sha256:" + "0" * 64),
-        lambda m: m["stages"]["erc"].update(supply_short_checked=["erc.supply_short"]),
-        lambda m: m["stages"]["erc"].update(
-            supply_short_inapplicable=[
-                {"id": "erc.supply_short", "reason": "substrate_isolation_undecidable"}
-            ]
-        ),
-        lambda m: m["stages"]["erc"]["isolation_layers"]["layers"].pop("dnwell"),
-        lambda m: m["stages"]["erc"].update(substrate_bodies=[]),
-        lambda m: m["stages"]["lvs_curated"]["power_connectivity"].update(status="match"),
-        lambda m: m["stages"]["lvs_curated"].update(supply_net_correspondence=[]),
-    ],
-)
-def test_analog_substrate_isolation_and_curated_lvs_fields_must_match_envelopes(
-    analog_sandbox: Path, mutate
-):
-    assert "analog-layout" in checks_in(mutate_analog(analog_sandbox, mutate))
+def test_analog_curated_lvs_power_must_match_the_frozen_report(analog_sandbox: Path):
+    path = newest_analog_record(analog_sandbox)
+    meta = read_meta(path)
+    power = meta["stages"]["lvs_curated"]["power_connectivity"]
+    expected = power.copy()
+    power["status"] = "match"
+
+    code, findings = edit_and_lint(analog_sandbox, path, meta)
+
+    assert code == 1
+    assert findings_msg(findings, "analog-layout") == [
+        f"{path.name}: stages.lvs_curated.power_connectivity is {power!r} "
+        f"but lvs-curated-report.json says {expected!r}"
+    ]
 
 
 @pytest.mark.parametrize(
@@ -3187,6 +3180,10 @@ def test_analog_malformed_frozen_erc_report_is_a_finding_not_a_crash(
             "not the pinned SKY130 deck",
         ),
         (
+            lambda m: m["stages"]["erc"]["isolation_layers"]["layers"].pop("dnwell"),
+            "stages.erc.isolation_layers must record measured dnwell and nwell geometry",
+        ),
+        (
             lambda m: m["stages"]["erc"]["isolation_layers"].update(layers={"dnwell": None, "nwell": None}),
             "layers.dnwell must record layer",
         ),
@@ -3215,7 +3212,7 @@ def test_analog_malformed_frozen_erc_report_is_a_finding_not_a_crash(
 )
 def test_analog_substrate_isolation_record_requirements(analog_sandbox: Path, mutate, expected):
     findings = mutate_analog(analog_sandbox, mutate)
-    assert any(expected in msg for _, msg in findings.items), findings.items
+    assert any(expected in msg for msg in findings_msg(findings, "analog-layout")), findings.items
 
 
 def test_analog_zero_isolation_layer_measurements_are_valid(analog_sandbox: Path):
@@ -3618,10 +3615,7 @@ def unfrozen_stub(monkeypatch: pytest.MonkeyPatch) -> None:
 # and a citation of a separate file is read for what it is.
 # --------------------------------------------------------------------------
 FLOW_DOCUMENTS = ("flow/corners.json", "flow/drc-deck-coverage.json")
-
-
-def document_id(rel: str) -> str:
-    return Path(rel).name
+each_flow_document = pytest.mark.parametrize("rel", FLOW_DOCUMENTS, ids=lambda rel: Path(rel).name)
 
 
 def records_citing(flow_dir: Path, rel: str) -> list[str]:
@@ -3681,7 +3675,7 @@ def serve_flow_documents(
     return opens
 
 
-@pytest.mark.parametrize("rel", FLOW_DOCUMENTS, ids=document_id)
+@each_flow_document
 def test_flow_document_is_read_once_per_lint(monkeypatch: pytest.MonkeyPatch, rel: str):
     """One open of the document serves rules 3, 4 and 6 for every record.
 
@@ -3713,7 +3707,7 @@ def test_flow_document_is_read_once_per_lint(monkeypatch: pytest.MonkeyPatch, re
     assert len(findings.items) == len(stale), findings.items
 
 
-@pytest.mark.parametrize("rel", FLOW_DOCUMENTS, ids=document_id)
+@each_flow_document
 def test_each_lint_reads_the_flow_document_for_itself(monkeypatch: pytest.MonkeyPatch, rel: str):
     """The read lives one lint: the next lint in the same process reads again.
 
@@ -3733,7 +3727,7 @@ def test_each_lint_reads_the_flow_document_for_itself(monkeypatch: pytest.Monkey
     assert opens == [document, document]
 
 
-@pytest.mark.parametrize("rel", FLOW_DOCUMENTS, ids=document_id)
+@each_flow_document
 @pytest.mark.parametrize("citation_kind", ["alternate-flow-dir", "parent-component"])
 def test_citations_of_the_loaded_flow_document_use_its_first_read(
     sandbox: Path, monkeypatch: pytest.MonkeyPatch, rel: str, citation_kind: str, unfrozen_stub: None
@@ -3789,7 +3783,7 @@ def test_citations_of_the_loaded_flow_document_use_its_first_read(
     assert opens == [document]
 
 
-@pytest.mark.parametrize("rel", FLOW_DOCUMENTS, ids=document_id)
+@each_flow_document
 def test_flow_document_citation_through_a_non_directory_is_missing(
     sandbox: Path, monkeypatch: pytest.MonkeyPatch, rel: str
 ):
@@ -3812,7 +3806,7 @@ def test_flow_document_citation_through_a_non_directory_is_missing(
     ]
 
 
-@pytest.mark.parametrize("rel", FLOW_DOCUMENTS, ids=document_id)
+@each_flow_document
 def test_an_alternate_flow_dir_never_vouches_for_a_citation_of_the_repo_document(
     sandbox: Path, monkeypatch: pytest.MonkeyPatch, rel: str, unfrozen_stub: None
 ):

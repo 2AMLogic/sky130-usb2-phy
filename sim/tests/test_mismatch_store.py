@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from conftest import track_opens
-from harness import (evidence_store as es, matrix as mx, mismatch as mm,
+from harness import (evidence_lint as el, evidence_store as es, matrix as mx, mismatch as mm,
                      mismatch_lint as ml, runner)
 from test_mismatch import PINS, sha, synth_spec, ymeas
 
@@ -175,7 +175,7 @@ def test_rerun_of_a_stored_record_is_refused(tree, monkeypatch):
 
 
 def test_historical_mismatch_records_are_unchanged_by_the_new_rules():
-    assert ml.lint_all(REPO / "sim") == []
+    assert el.lint_all(REPO / "sim") == []
 
 
 # ---- the frozen spec is the bytes the run loaded (#791) -----------------------------------------
