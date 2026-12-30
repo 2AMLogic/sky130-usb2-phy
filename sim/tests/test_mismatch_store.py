@@ -34,7 +34,7 @@ def tree(tmp_path, monkeypatch):
     monkeypatch.setattr(mx, "SIM_DIR", sim)
     monkeypatch.setattr(runner, "WORK_DIR", sim / ".work")
     monkeypatch.setattr(runner, "check_env_with_sections", lambda m: (dict(ENV), ["tt_mm"]))
-    monkeypatch.setattr(mm, "_git", lambda *a: "abc1234")
+    monkeypatch.setattr(runner, "_git", lambda *a: "abc1234")
     return exp
 
 
@@ -554,7 +554,7 @@ def tree4(tmp_path, monkeypatch):
     monkeypatch.setattr(mx, "SIM_DIR", sim)
     monkeypatch.setattr(runner, "WORK_DIR", sim / ".work")
     monkeypatch.setattr(runner, "check_env_with_sections", lambda m: (dict(ENV), ["tt_mm"]))
-    monkeypatch.setattr(mm, "_git", lambda *a: "abc1234")
+    monkeypatch.setattr(runner, "_git", lambda *a: "abc1234")
     return exp
 
 
