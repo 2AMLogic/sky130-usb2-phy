@@ -715,7 +715,6 @@ def run_corner(
         shutil.rmtree(work)
     work.mkdir(parents=True)
     results: dict[str, dict] = {}
-    files: dict[str, dict] = {}
     stage_status = {s: "not_run" for s in STAGE_ORDER}
     error: str | None = None
     failed_stage: str | None = None
@@ -736,13 +735,10 @@ def run_corner(
             return StageInput(document, contents)
         return None
 
-    def record(stage, envelope, request_name=None, stage_input=None):
-        results[stage] = envelope
+    def record(stage: str, envelope: dict, stage_input: StageInput | None = None) -> None:
         contents = run_flow.json_bytes(envelope)
         (work / REPORT_NAMES[stage]).write_bytes(contents)
-        files[stage] = {"envelope": REPORT_NAMES[stage]}
-        if request_name:
-            files[stage]["request"] = request_name
+        results[stage] = envelope
         if reports is not None:
             reports[stage] = StageReport(envelope, contents, stage_input)
         stage_status[stage] = "ran"
@@ -767,7 +763,7 @@ def run_corner(
         staged_netlist, input_digest = stage_netlist(work)
         run_flow.write_json(work / request_name, run_flow.chain_par(requests[current], str(staged_netlist)))
         par = runner(["place-and-route", request_name], work, env)
-        record(current, par, request_name)
+        record(current, par)
         paths = {
             "def": need(par, "def_path", current),
             "gds": need(par, "gds_path", current),
@@ -780,16 +776,15 @@ def run_corner(
 
         for step in sta_steps(requests):
             current = step["stage"]
-            request_name = REQUEST_NAMES[current]
             stage_input = write_input(current, run_flow.chain_sta(step["request"], str(timed)))
-            record(current, runner(step["cmd"], work, env), request_name, stage_input)
+            record(current, runner(step["cmd"], work, env), stage_input)
 
         current = "extract"
         out = extract_output(work).resolve()
         out.parent.mkdir(parents=True, exist_ok=True)
         request_name = REQUEST_NAMES[current]
         run_flow.write_json(work / request_name, run_flow.chain_extract(requests[current], paths["gds"], str(out)))
-        record(current, runner(["extract", request_name], work, env), request_name)
+        record(current, runner(["extract", request_name], work, env))
         if not out.is_file():
             # Fall back to the envelope's own path; a missing field raises here
             # rather than handing LVS a netlist that does not exist.
@@ -804,7 +799,7 @@ def run_corner(
         request_name = REQUEST_NAMES[current]
         run_flow.write_json(work / request_name,
                             run_flow.chain_lvs(requests[current], paths["extracted"], paths["verilog"]))
-        record(current, runner(["lvs", request_name], work, env), request_name)
+        record(current, runner(["lvs", request_name], work, env))
 
         current = "drc"
         klt_from = drc_klt_from or pinned_drc_release(coverage)
@@ -812,10 +807,9 @@ def run_corner(
         if not runner_label:
             raise run_flow.StageError("--drc-klt-from must name a DRC runner")
         argv = drc_argv(paths["gds"])
-        request_name = REQUEST_NAMES[current]
         stage_input = write_input(current, {"argv": ["klt", *argv], "klt_from": runner_label})
         drc = runner(argv, work, env, ["uvx", "--from", klt_from, "klt"])
-        record(current, drc, request_name, stage_input)
+        record(current, drc, stage_input)
         deck_hash = (results[current].get("provenance") or {}).get("deck", {}).get("content_hash")
         expected_hash = coverage["content_hash"]
         if deck_hash != expected_hash:
@@ -847,7 +841,10 @@ def run_corner(
         "input_netlist": run_flow.rel_to_repo(NETLIST),
         "input_netlist_sha256": input_digest,
         "stage_status": stage_status,
-        "files": files,
+        "files": {
+            stage: {"envelope": REPORT_NAMES[stage], "request": REQUEST_NAMES[stage]}
+            for stage in results
+        },
         "paths": paths,
         "timed_def": {
             "path": run_flow.rel_to_repo(timed) if timed is not None else None,
