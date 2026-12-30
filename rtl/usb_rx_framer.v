@@ -352,8 +352,14 @@ module usb_rx_framer #(
     wire byte_complete = bit_valid && rx_active && (bit_count == 3'd7);
 
     // ---- missing-EOP watchdog ----
-    reg [31:0] active_cycles;
-    wire watchdog_timeout = rx_active && (active_cycles >= MAX_PACKET_CYCLES[31:0]);
+    // The counter is as wide as the limit (its unsigned bits) needs; the
+    // 33-bit sum keeps a full-width limit from wrapping to zero. It reads at
+    // most the limit up to the last active cycle: a clock at the limit takes
+    // the abort branch, and the next SYNC restarts the count.
+    localparam [32:0] WD_STATES = {1'b0, MAX_PACKET_CYCLES[31:0]} + 33'd1;
+    localparam integer WD_W = (WD_STATES > 33'd1) ? $clog2(WD_STATES) : 1;
+    reg [WD_W-1:0] active_cycles;
+    wire watchdog_timeout = rx_active && (active_cycles >= MAX_PACKET_CYCLES[WD_W-1:0]);
 
     // The two ways a packet is abandoned, and with them the SYNC search
     // put on hold: a bit-stuff violation or the watchdog, each while
@@ -397,12 +403,12 @@ module usb_rx_framer #(
             rx_byte       <= 8'h00;
             byte_shreg    <= 7'h00;
             bit_count     <= 3'd0;
-            active_cycles <= 32'd0;
+            active_cycles <= {WD_W{1'b0}};
         end else begin
             rx_byte_valid <= 1'b0;
 
             if (rx_active) begin
-                active_cycles <= active_cycles + 32'd1;
+                active_cycles <= active_cycles + 1'b1;
             end
 
             // The ways a packet ends other than on an error stand outside
@@ -418,7 +424,7 @@ module usb_rx_framer #(
                 rx_error   <= 1'b0;
                 byte_shreg <= 7'h00;
                 bit_count  <= 3'd0;
-                active_cycles <= 32'd0;
+                active_cycles <= {WD_W{1'b0}};
             end else if (packet_abandoned) begin
                 // Bit-stuff violation or watchdog: abandon with rx_error,
                 // and hold the SYNC search (above).
