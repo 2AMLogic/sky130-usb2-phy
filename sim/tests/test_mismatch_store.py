@@ -16,7 +16,8 @@ import pytest
 from conftest import track_opens
 from harness import (evidence_lint as el, evidence_store as es, matrix as mx, mismatch as mm,
                      mismatch_lint as ml, runner)
-from test_mismatch import PINS, sha, synth_spec, ymeas
+from harness.integrity import sha256_bytes as sha
+from test_mismatch import PINS, synth_spec, ymeas
 
 REPO = Path(__file__).resolve().parents[2]
 REAL_PREFLIGHT = es.preflight
