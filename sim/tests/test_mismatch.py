@@ -122,7 +122,7 @@ def stage(monkeypatch, sim, work, experiment, only=None):
     monkeypatch.setattr(runner, "WORK_DIR", work)
     monkeypatch.setattr(runner, "allocate_record_id", lambda records_dir, now: RID)
     monkeypatch.setattr(runner, "check_env_with_sections",
-                        lambda matrix: ({"lib": mm.LIB, "path": "/pdk/sky130A"}, ["tt_mm", "fs_mm", "sf_mm"]))
+                        lambda matrix: ({"lib": mx.NGSPICE_LIB, "path": "/pdk/sky130A"}, ["tt_mm", "fs_mm", "sf_mm"]))
     monkeypatch.setattr(mm, "_run", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("submitted")))
     with pytest.raises(RuntimeError, match="submitted"):
         mm.run(experiment, "klt", None, None, 4, False, only)
@@ -339,8 +339,8 @@ def build_tree(tmp_path, tweak=None):
     (exp / "records").mkdir()
     (exp / "testbench/mc.json").write_text(json.dumps(spec))
     rcv, corner = spec["receivers"][0], spec["corners"][0]
-    pdk = {"name": "sky130A", "open_pdks_commit": PINS["open_pdks_commit"], "lib_sha256": PINS["lib_sha256"],
-           "lib": mm.LIB}
+    pdk = {"name": mx.PDK_NAME, "open_pdks_commit": PINS["open_pdks_commit"], "lib_sha256": PINS["lib_sha256"],
+           "lib": mx.NGSPICE_LIB}
     nominal = "* deck\nXR2 a b L=14 mult=1\n"
     files = {"mc.json": json.dumps(spec).encode(), "klt-stderr.txt": b"", "klt-batch-set.json": b"{}"}
     campaigns, reports = [], {}

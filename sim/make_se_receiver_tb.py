@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render the single-ended receiver testbench inputs from one shared source (stdlib only).
+"""Render the receiver testbench inputs from their shared sources (stdlib only).
 
 The D+ and D- threshold experiments (`sim/se-receiver-dp-thresholds`,
 `sim/se-receiver-dm-thresholds`) and the D+ / D- Monte Carlo decks of
@@ -13,6 +13,10 @@ uniform dp->dm substitution of one file.
 The short and full PEX requests take their analysis and seven externally visible
 measurements from the same threshold spec. Each request supplies its own corners
 and execution settings.
+
+The short and full differential receiver PEX requests likewise take their
+analysis and all 18 measurements from `sim/diff-receiver-sensitivity`. A
+differential request whose derived fields already match keeps its own layout.
 
     python3 make_se_receiver_tb.py           # refresh the testbench inputs
     python3 make_se_receiver_tb.py --check   # exit 1 if a committed file is stale
@@ -188,21 +192,51 @@ def pex_measurements(tb):
     yield probe("isup_ua", "A", limits={side: current[side] / scale for side in ("min", "max")})
 
 
+def diff_pex_measurements(tb):
+    """Project every sensitivity measurement, with its absolute limits, in bench order."""
+    for name, measure in tb["measure"].items():
+        # The sensitivity bench names its supply-current probes isup_ua_*.
+        unit = "A" if name.startswith("isup_ua_") else "V"
+        card = {"name": name, "spice": measure["spice"], "unit": unit}
+        rule = tb["checks"][name]
+        # KLT limits are absolute and in raw units. Supply-relative bounds are left to
+        # extracted grading, which knows each corner's supply.
+        if not rule.get("per_supply"):
+            scale = float(measure.get("scale", 1.0))
+            limits = {side: rule[side] / scale for side in ("min", "max") if side in rule}
+            if limits:
+                card["limits"] = limits
+        yield card
+
+
+def pex_requests(bench, analysis, measurements):
+    """Yield (path, current text, refreshed request) for a bench's short and full requests."""
+    for filename in ("tb.json", "tb-full.json"):
+        rel = f"{bench}/testbench/{filename}"
+        text = (SIM / rel).read_text()
+        request = json.loads(text)
+        request["analysis"] = analysis
+        request["measurements"] = measurements
+        yield rel, text, request
+
+
 def targets():
     for leaf in LEAVES:
         p = params(leaf)
         tb = tb_spec(p)
         yield f"se-receiver-{leaf}-thresholds/testbench/tb.json", json.dumps(tb, indent=2) + "\n"
-        yield f"se-receiver-{leaf}-thresholds/testbench/se_rx_{leaf}_tb.spice", thresholds_deck(p)
+        yield f"se-receiver-{leaf}-thresholds/testbench/{tb['netlist']}", thresholds_deck(p)
         yield f"se-receiver-mismatch/testbench/se_rx_{leaf}_mc_tb.spice", mc_deck(p)
 
         measurements = list(pex_measurements(tb))
-        for filename in ("tb.json", "tb-full.json"):
-            rel = f"se-receiver-{leaf}-pex/testbench/{filename}"
-            request = json.loads((SIM / rel).read_text())
-            request["analysis"] = tb["analysis"]
-            request["measurements"] = measurements
+        for rel, _, request in pex_requests(f"se-receiver-{leaf}-pex", tb["analysis"], measurements):
             yield rel, json.dumps(request, indent=2) + "\n"
+
+    tb = json.loads((SIM / "diff-receiver-sensitivity/testbench/tb.json").read_text())
+    measurements = list(diff_pex_measurements(tb))
+    for rel, text, request in pex_requests("diff-receiver-pex", tb["analysis"], measurements):
+        # These files are hand-laid-out and hash-pinned: rewrite only on a change of value.
+        yield rel, text if json.loads(text) == request else json.dumps(request, indent=2) + "\n"
 
 
 def main(argv):

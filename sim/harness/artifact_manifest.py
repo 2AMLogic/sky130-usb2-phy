@@ -132,15 +132,14 @@ def run_index(split: list[tuple[str, list[str], str, str]]) -> dict[str, list[in
     return index
 
 
-def duplicate_problems(repo: Path, manifest: dict, label: str,
-                       split: list[tuple[str, list[str], str, str]],
-                       index: dict[str, list[int]]) -> list[str]:
+def _duplicate_problems(repo: Path, manifest: dict, label: str,
+                        split: list[tuple[str, list[str], str, str]],
+                        index: dict[str, list[int]]) -> list[str]:
     """Stored objects whose bytes are also committed (see the module docstring for the match rule),
-    among the tracked paths `tracked_parts` split and `run_index` indexed."""
+    among the tracked paths `tracked_parts` split and `run_index` indexed. `manifest` must be one
+    that `load_manifest_bytes` returned with no problems; entries are not re-validated here."""
     entries = []
     for e in manifest["entries"]:
-        if not (isinstance(e, dict) and isinstance(e.get("sha256"), str)):
-            continue
         parts = (e.get("name") or "").split("/")
         entries.append((e, parts[-2] if len(parts) >= 3 else None, parts[-1]))
     run_dirs = {rd for _, rd, _ in entries if rd is not None}
@@ -155,7 +154,7 @@ def duplicate_problems(repo: Path, manifest: dict, label: str,
         for e, rd, eb in scoped:
             if rd and rd in dirs and base == eb:
                 problems.append(f"{label}: stored object {e['name']} is also committed at {rel}")
-        sizes = {e["size"] for e, _, _ in scoped if isinstance(e.get("size"), int)}
+        sizes = {e["size"] for e, _, _ in scoped}
         if not sizes:
             continue
         path = repo / rel
@@ -166,7 +165,7 @@ def duplicate_problems(repo: Path, manifest: dict, label: str,
             continue
         digest = sha256_file(path)
         for e, rd, eb in scoped:
-            if isinstance(e.get("size"), int) and e["size"] == fsize and e["sha256"] == digest:
+            if e["size"] == fsize and e["sha256"] == digest:
                 problems.append(f"{label}: stored object {e.get('name') or e['sha256']} "
                                 f"(sha256 {digest[:12]}...) has its bytes committed at {rel}")
     return problems
@@ -193,5 +192,5 @@ def check_manifests(repo: Path, paths: list[Path]) -> list[str]:
         split = tracked_parts(tracked)
         index = run_index(split)
         for p, data in loaded:
-            problems += duplicate_problems(repo, data, p.name, split, index)
+            problems += _duplicate_problems(repo, data, p.name, split, index)
     return problems

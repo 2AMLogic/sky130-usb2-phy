@@ -285,8 +285,9 @@ supply spec's `_comment` points here instead of carrying a copy (#965,
 operator ruling 2026-12-24): the five examples omitted `--deck sky130`, and a
 copy run as printed exits 0 and reads clean while skipping
 `erc.supply_short.substrate` (the first negative control below). The leaf's
-`run_checks.py` runs the same argument list through `erc_argv()`, and
-`flow/tests/test_analog_erc_isolation.py` holds this line to it.
+`run_checks.py` runs the same argument list: `erc_argv()` supplies the ERC
+arguments and the shared launcher appends `--format json`.
+`flow/tests/test_analog_erc_isolation.py` holds this line to the launched command.
 
 No leaf draws `dnwell` (`64/18`), so no `ties[].isolation_boxes` assertion is
 declared or justified (`checked_by_assertion: []`,

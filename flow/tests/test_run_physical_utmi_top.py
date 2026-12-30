@@ -322,7 +322,7 @@ def reject_summary_reads(monkeypatch) -> None:
     load_json = run_flow.load_json
 
     def load(path):
-        assert Path(path).name != "summary.json", f"the dry run read {path}"
+        assert Path(path).name != "summary.json", f"the driver read {path}"
         return load_json(path)
 
     monkeypatch.setattr(run_flow, "load_json", load)
@@ -923,7 +923,7 @@ def test_preview_and_runner_agree_on_order_and_request_files(tmp_path):
 def test_a_renamed_request_file_reaches_the_preview_the_runner_and_the_summary(
     tmp_path, monkeypatch, capsys, stage
 ):
-    renamed = f"renamed-{stage}.json"
+    renamed = f"requests/renamed-{stage}.json"
     monkeypatch.setitem(rp.REQUEST_NAMES, stage, renamed)
     work = tmp_path / "w"
     steps = rp.plan(rp.resolve_requests("tt_025C_1v80", work))
@@ -1680,13 +1680,51 @@ def test_a_missing_layout_of_record_def_fails_before_any_stage_runs(tmp_path):
     assert s["timed_def"]["sha256"] is None
 
 
-def test_the_committed_def_is_the_source_when_the_layout_of_record_corner_is_not_run(tmp_path, monkeypatch):
-    monkeypatch.setattr(rp, "COMMITTED_DEF", tmp_path / "layout" / "usb_utmi_top.def")
-    assert rp.timed_def_for(rp.LAYOUT_OF_RECORD_CORNER, [rp.LAYOUT_OF_RECORD_CORNER, "tt_025C_1v80"]) is None
-    assert rp.timed_def_for("tt_025C_1v80", ["tt_025C_1v80"]) == rp.COMMITTED_DEF
-    monkeypatch.setattr(rp, "BUILD_ROOT", tmp_path / "build")
-    with pytest.raises(run_flow.StageError, match="no routed DEF from the ss_n40C_1v60 corner"):
-        rp.timed_def_for("tt_025C_1v80", [rp.LAYOUT_OF_RECORD_CORNER, "tt_025C_1v80"])
+def sweep(tmp_path, monkeypatch, runner, corners: list[str]) -> int:
+    """An inspection run of `corners` through `rp.main`, which may not read a summary back."""
+    sandbox(monkeypatch, tmp_path, runner, refuse_erc)
+    reject_summary_reads(monkeypatch)
+    return rp.main(["--corners", ",".join(corners), "--no-record"])
+
+
+def sta_defs(corner: str) -> set[str]:
+    """The DEF each of `corner`'s STA requests named."""
+    work = rp.BUILD_ROOT / corner
+    return {json.loads((work / rp.REQUEST_NAMES[stage]).read_text())["def"] for stage in rp.STA_STAGES}
+
+
+def test_a_full_sweep_hands_the_built_def_to_the_other_corners(tmp_path, monkeypatch, capsys):
+    outputs = par_outputs(tmp_path)
+    assert sweep(tmp_path, monkeypatch, fake_runner(outputs), CORNERS) == 0, capsys.readouterr().err
+    built = Path(outputs["place-and-route"]["def_path"])
+    assert sta_defs(rp.LAYOUT_OF_RECORD_CORNER) == {str(built)}
+    for corner in CORNERS:
+        if corner != rp.LAYOUT_OF_RECORD_CORNER:
+            staged = rp.BUILD_ROOT / corner / rp.TIMED_DEF_DIR / built.name
+            assert sta_defs(corner) == {str(staged)}
+            assert staged.read_bytes() == built.read_bytes()
+
+
+def test_a_sweep_without_the_layout_of_record_corner_times_the_committed_def(
+        tmp_path, monkeypatch, capsys):
+    committed = tmp_path / "committed.def"
+    committed.write_text("committed def\n")
+    monkeypatch.setattr(rp, "COMMITTED_DEF", committed)
+    corner = "tt_025C_1v80"
+    code = sweep(tmp_path, monkeypatch, fake_runner(par_outputs(tmp_path)), [corner])
+    assert code == 0, capsys.readouterr().err
+    staged = rp.BUILD_ROOT / corner / rp.TIMED_DEF_DIR / committed.name
+    assert sta_defs(corner) == {str(staged)}
+    assert staged.read_bytes() == committed.read_bytes()
+
+
+def test_a_build_that_returns_no_def_stops_the_sweep(tmp_path, monkeypatch, capsys):
+    calls = []
+    runner = fake_runner(fail_at="place-and-route", calls=calls)
+    assert sweep(tmp_path, monkeypatch, runner, CORNERS) == 2
+    assert f"no routed DEF from the {rp.LAYOUT_OF_RECORD_CORNER} corner" in capsys.readouterr().err
+    assert [call[0] for call in calls] == ["place-and-route"]
+    assert [p.name for p in rp.BUILD_ROOT.iterdir()] == [rp.LAYOUT_OF_RECORD_CORNER]
 
 
 def summaries(tmp_path: Path, digests: dict[str, str | None]) -> list[dict]:

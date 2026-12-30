@@ -38,6 +38,7 @@ import argparse
 import datetime
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -50,8 +51,8 @@ FLOW_DIR = REPO_ROOT / "flow"
 sys.path.insert(0, str(FLOW_DIR))
 
 import run_flow  # noqa: E402  (resolve_pdk_root, git_revision, rebuild_manifest)
-from check_records import sha256_bytes, sha256_file  # noqa: E402
 from record_projections import (  # noqa: E402
+    ANALOG_CURATED_LVS_REQUEST_FILENAME,
     ANALOG_REPORT_FILENAMES as REPORTS,
     RECORD_KIND_ANALOG_LAYOUT as RECORD_KIND,
     RECORD_SCHEMA,
@@ -63,6 +64,12 @@ from record_projections import (  # noqa: E402
     rows_of_rule,
     supply_net_correspondence,
 )
+
+# Appended, never inserted at the front: `sim/check_records.py` would shadow
+# the flow lint for anything that imports it by name.
+sys.path.append(str(REPO_ROOT / "sim"))
+from harness.integrity import prefixed_sha256_bytes as sha256_bytes  # noqa: E402
+from harness.integrity import prefixed_sha256_file as sha256_file  # noqa: E402
 
 # The PDK-native deck is run with every rule group on except the seal ring (this is a
 # block, not a die) and floating-metal (a die-level fill check). The category count is
@@ -156,7 +163,7 @@ def log(msg: str) -> None:
 def erc_argv(cfg: LeafConfig) -> list[str]:
     return [
         "erc", cfg.gds, cfg.erc_spec, "--top", cfg.block,
-        "--deck", ERC_DECK, "--pdk", ERC_PDK, "--format", "json",
+        "--deck", ERC_DECK, "--pdk", ERC_PDK,
     ]
 
 
@@ -254,9 +261,14 @@ class KltReport:
 
 
 def klt(args: list[str], env: dict[str, str], out: Path) -> tuple[int, KltReport]:
-    """Run one `klt` verb from the repo root; write its stdout verbatim to `out`."""
-    log(f"    $ klt {' '.join(args)}")
-    proc = subprocess.run(["klt", *args], cwd=REPO_ROOT, env=env, capture_output=True, encoding="utf-8")
+    """Run one `klt` verb from the repo root; write its stdout verbatim to `out`.
+
+    `args` are the stage's own arguments; `--format json` is added here because
+    the stdout is always parsed as JSON.
+    """
+    argv = ["klt", *args, "--format", "json"]
+    log(f"    $ {shlex.join(argv)}")
+    proc = subprocess.run(argv, cwd=REPO_ROOT, env=env, capture_output=True, encoding="utf-8")
     if not proc.stdout.strip():
         raise SystemExit(f"klt {args[0]} wrote no JSON (rc={proc.returncode}): {proc.stderr[-800:]}")
     raw = proc.stdout.encode("utf-8")
@@ -358,7 +370,7 @@ def run_all(
         failures.append(f"gen.py --check: {gen.stdout.strip()}")
 
     log("  [2/6] klt drc, curated sky130 deck")
-    rc, rep = klt(["drc", "--deck", "sky130", cfg.gds, "--top", cfg.block, "--format", "json"], env, cfg.here / REPORTS["drc_curated"])
+    rc, rep = klt(["drc", "--deck", "sky130", cfg.gds, "--top", cfg.block], env, cfg.here / REPORTS["drc_curated"])
     reports["drc_curated"] = rep
     if rep.report.get("status") != "clean":
         failures.append(f"curated DRC status {rep.report.get('status')!r} (rc={rc})")
@@ -366,7 +378,7 @@ def run_all(
     log("  [3/6] klt drc, PDK-native sky130A_mr.drc")
     native_args = ["drc", cfg.gds, "--top", cfg.block, "--engine", "klayout", "--pdk", "sky130A",
                    "--deck-file", f"{pdk_root}/sky130A/{NATIVE_DECK}",
-                   "--expect-rule-categories", str(NATIVE_RULE_CATEGORIES), "--format", "json"]
+                   "--expect-rule-categories", str(NATIVE_RULE_CATEGORIES)]
     for name, value in NATIVE_DECK_VARS.items():
         native_args += ["--deck-var", f"{name}={value}"]
     rc, rep = klt(native_args, env, cfg.here / REPORTS["drc_native"])
@@ -391,7 +403,7 @@ def run_all(
     with tempfile.TemporaryDirectory(prefix="klt-lvs-request-") as scratch:
         scratch_request = Path(scratch) / "request-lvs.json"
         scratch_request.write_text(json.dumps(request, indent=2) + "\n", encoding="utf-8")
-        rc, rep = klt(["lvs", str(scratch_request), "--format", "json"], env, cfg.here / REPORTS["lvs"])
+        rc, rep = klt(["lvs", str(scratch_request)], env, cfg.here / REPORTS["lvs"])
     reports["lvs"] = rep
     # The runset writes its extracted netlist next to the input layout, not into klt's
     # scratch directory (klayout-tools#3752 notes the same side effect). It is a by-product.
@@ -400,8 +412,8 @@ def run_all(
         failures.append(f"LVS status {rep.report.get('status')!r} (rc={rc})")
 
     log("  [5/6] klt lvs, curated sky130 against the design netlist")
-    curated_path = cfg.here / "request-lvs-curated.json"
-    rc, rep = klt(["lvs", str(curated_path), "--format", "json"], env, cfg.here / REPORTS["lvs_curated"])
+    curated_path = cfg.here / ANALOG_CURATED_LVS_REQUEST_FILENAME
+    rc, rep = klt(["lvs", str(curated_path)], env, cfg.here / REPORTS["lvs_curated"])
     reports["lvs_curated"] = rep
     status = rep.report.get("status")
     if rep.report.get("engine") != "klayout" or (rc, status) not in {(0, "match"), (3, "mismatch")}:
@@ -443,7 +455,7 @@ def build_meta(
     inputs = [
         cfg.gds, cfg.generator, "layout/analog/gen_common.py", *cfg.inputs_after_common,
         cfg.netlist, *extra_lvs_inputs, cfg.erc_spec, cfg.lvs_request,
-        f"{cfg.rel}/request-lvs-curated.json", pin_path,
+        f"{cfg.rel}/{ANALOG_CURATED_LVS_REQUEST_FILENAME}", pin_path,
     ]
     gds_sha256 = sha256_bytes((REPO_ROOT / cfg.gds).read_bytes())
     input_hashes = {

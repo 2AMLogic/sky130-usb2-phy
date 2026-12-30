@@ -13,6 +13,8 @@ envelopes, and clock-domain coverage from the as-built netlist and SDF.
 (#1236) derives the seven `stages.erc` supply-read fields of a UTMI physical record.
 `STA_SLACK_FIELDS` and `STA_TIMING_FIELDS` (#1277) name the STA envelope's
 timing results that the UTMI physical and post-layout records quote.
+`is_sentinel` and `pass_problem` are the timing gate's predicates, shared by the
+timing writer (`run_flow.evaluate_timing`) and the lint.
 
 `SYNTH_REPORT_FILENAME` (#1566) names the UTMI synthesis envelope, shared by the
 synthesis driver and the flow lint.
@@ -35,7 +37,8 @@ header for the flow drivers, the signoff gate and the flow lint, and raises
 build committed under `layout/` (decision record 0017), shared by the physical
 and post-layout drivers, the flow lint and the signoff gate.
 `LAYOUT_OF_RECORD_PATHS` names that build's four routed outputs by role, for
-the same readers.
+the same readers. `POSTLAYOUT_OUTPUT_PATHS` names the committed SPEF and SDF
+derived from that build.
 
 This module uses only the standard library. Callers supply all input data.
 """
@@ -56,6 +59,11 @@ LAYOUT_OF_RECORD_PATHS = {
     "verilog": "layout/usb_utmi_top.asbuilt.v",
     "extracted": "layout/usb_utmi_top.extracted.spice",
 }
+# Repo-relative destinations in the order the post-layout writer copies them.
+POSTLAYOUT_OUTPUT_PATHS = {
+    "spef": "layout/usb_utmi_top.spef",
+    "sdf": "layout/usb_utmi_top.sdf",
+}
 
 # Analog layout report basenames in the order the writer freezes them.
 ANALOG_REPORT_FILENAMES = {
@@ -65,6 +73,7 @@ ANALOG_REPORT_FILENAMES = {
     "lvs_curated": "lvs-curated-report.json",
     "erc": "erc-supply-report.json",
 }
+ANALOG_CURATED_LVS_REQUEST_FILENAME = "request-lvs-curated.json"
 
 # UTMI synthesis envelope basename.
 SYNTH_REPORT_FILENAME = "synthesize-report.json"
@@ -119,6 +128,37 @@ def is_pinned_erc_deck(deck: dict) -> bool:
     identity is for each caller to diagnose before or instead of this.
     """
     return {key: deck.get(key) for key in SKY130_ERC_DECK} == SKY130_ERC_DECK
+
+
+# OpenSTA reports 1e+39 when a design has no constrained timing path at all.
+# It is a positive number, so a naive `wns >= 0` gate reads it as an enormous
+# margin. Anything at or beyond this magnitude is the sentinel, not a slack.
+UNCONSTRAINED_SENTINEL_FLOOR = 1e30
+
+
+def is_sentinel(value) -> bool:
+    return isinstance(value, (int, float)) and abs(value) >= UNCONSTRAINED_SENTINEL_FLOOR
+
+
+def pass_problem(wns, tns) -> str | None:
+    """Why a `pass` does not hold for these numbers, or None when it does.
+
+    The one constrained-pass rule, shared by the drivers (run_flow.evaluate_timing,
+    which produces the verdict) and the lint (check_timing_gate, which audits a
+    recorded one): WNS >= 0 AND TNS >= 0, from a real measurement. A slack that
+    is not a number is no measurement either: the rule says so for every
+    caller, since one of them (`physical_eligibility_problem`) asks without
+    having checked the record's types first (issue #710).
+    """
+    if not isinstance(wns, (int, float)) or not isinstance(tns, (int, float)):
+        return "WNS and TNS must both be numbers"
+    if is_sentinel(wns):
+        return "the unconstrained sentinel is not a measurement, so a 'pass' on it is a false claim"
+    if wns < 0:
+        return f"WNS is negative ({wns})"
+    if tns < 0:
+        return f"TNS is negative ({tns})"
+    return None
 
 
 # STA envelope keys, in record and diagnostic order.

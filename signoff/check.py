@@ -97,6 +97,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     LAYOUT_OF_RECORD_CORNER,
     LAYOUT_OF_RECORD_PATHS,
     PHYSICAL_REPORT_FILENAMES,
+    POSTLAYOUT_OUTPUT_PATHS,
     POSTLAYOUT_REPORT_FILENAMES,
     POSTLAYOUT_REQUEST_FILENAMES,
     RECORD_KIND_PHYSICAL,
@@ -1449,8 +1450,8 @@ ITEM7_FV_REQUEST = POSTLAYOUT_REQUEST_FILENAMES["functional_verification"]
 ITEM7_STA_ENVELOPE = POSTLAYOUT_REPORT_FILENAMES["sta_sdf"]
 ITEM7_EXTRACT_ENVELOPE = POSTLAYOUT_REPORT_FILENAMES["parasitics_extract"]
 ITEM7_DEF = LAYOUT_OF_RECORD_PATHS["def"]
-ITEM7_SDF = "layout/usb_utmi_top.sdf"
-ITEM7_SPEF = "layout/usb_utmi_top.spef"
+ITEM7_SDF = POSTLAYOUT_OUTPUT_PATHS["sdf"]
+ITEM7_SPEF = POSTLAYOUT_OUTPUT_PATHS["spef"]
 
 
 def _latest_digital_records(root: Path) -> dict[str, tuple[str, dict]]:
@@ -1745,7 +1746,7 @@ def check_item7_digital(
     return not bad
 
 
-def run_grader() -> tuple[str, dict, bool]:
+def run_grader() -> tuple[str, dict] | None:
     argv = [
         "klt",
         "signoff",
@@ -1761,12 +1762,12 @@ def run_grader() -> tuple[str, dict, bool]:
             "The manifest is malformed:"
         )
         sys.stderr.write(proc.stderr)
-        return "", {}, False
+        return None
     try:
-        return proc.stdout, json.loads(proc.stdout), True
+        return proc.stdout, json.loads(proc.stdout)
     except ValueError as exc:
         fail(f"klt signoff produced output that is not valid JSON: {exc}")
-        return "", {}, False
+        return None
 
 
 def projection(report: dict) -> dict:
@@ -2715,22 +2716,17 @@ def main(argv: list[str] | None = None) -> int:
             print_pins_refresh_recipe(grader_version)
         return 0 if ok else 1
 
-    stdout, report, ran = run_grader()
-    if not ran:
+    graded = run_grader()
+    if graded is None:
         return 1
+    stdout, report = graded
 
     if args.regen:
         REPORT.write_text(stdout)
         print(f"wrote {REPORT.relative_to(REPO_ROOT)}")
-        print(
-            f"     tier={report.get('tier')} "
-            f"met={report.get('t1_met_count')}/{report.get('t1_item_count')} "
-            f"(source_doc={report.get('source_doc')})"
-        )
-        return 0 if ok else 1
-
-    ok = check_no_stale(report) and ok
-    ok = check_drift(report) and ok
+    else:
+        ok = check_no_stale(report) and ok
+        ok = check_drift(report) and ok
 
     print(
         f"     tier={report.get('tier')} "
