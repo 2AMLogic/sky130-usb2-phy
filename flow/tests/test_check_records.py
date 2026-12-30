@@ -3042,7 +3042,7 @@ def test_analog_lint_takes_its_expected_correspondence_from_the_shared_projectio
     path = sorted((analog_sandbox / ANALOG_EXPERIMENT / "records").glob("*.md"))[-1]
     meta = read_meta(path)
     recorded = copy.deepcopy(meta["stages"]["lvs_curated"]["supply_net_correspondence"])
-    frozen_path = check_records.REPO_ROOT / check_records.artifact_entry(
+    frozen_path = check_records.REPO_ROOT / artifact_row(
         meta, "lvs-curated-report.json"
     )["path"]
     frozen = json.loads(frozen_path.read_text(encoding="utf-8"))
@@ -3106,7 +3106,7 @@ def test_analog_lint_takes_its_expected_erc_fields_from_the_shared_projection(
     projection the writer records with (issue #1053)."""
     path = sorted((analog_sandbox / ANALOG_EXPERIMENT / "records").glob("*.md"))[-1]
     meta = read_meta(path)
-    frozen_path = check_records.REPO_ROOT / check_records.artifact_entry(
+    frozen_path = check_records.REPO_ROOT / artifact_row(
         meta, "erc-supply-report.json"
     )["path"]
     frozen = json.loads(frozen_path.read_text(encoding="utf-8"))
@@ -3139,7 +3139,7 @@ def lint_edited_erc(analog_sandbox: Path, monkeypatch: pytest.MonkeyPatch):
     def lint(edit):
         path = newest_analog_record(analog_sandbox)
         meta = read_meta(path)
-        entry = check_records.artifact_entry(meta, "erc-supply-report.json")
+        entry = artifact_row(meta, "erc-supply-report.json")
         report = check_records.REPO_ROOT / entry["path"]
         data = json.dumps(edit(json.loads(report.read_text(encoding="utf-8")))).encode("utf-8")
         entry["content_hash"] = sha256_bytes(data)
@@ -3292,7 +3292,7 @@ def test_analog_report_is_read_once_for_provenance_and_verdict(
     """
     path = sorted((analog_sandbox / ANALOG_EXPERIMENT / "records").glob("*.md"))[-1]
     meta = read_meta(path)
-    target = check_records.REPO_ROOT / check_records.artifact_entry(meta, report)["path"]
+    target = check_records.REPO_ROOT / artifact_row(meta, report)["path"]
     agreeing = json.loads(target.read_text(encoding="utf-8"))
     agreeing[dotted[-1]] = edited
     node = meta
@@ -5369,6 +5369,11 @@ def phys_sandbox(sandbox: Path) -> Path:
     return utmi_top_sandbox(sandbox, kinds={"synthesis-only", "physical"})
 
 
+def artifact_row(meta: dict, name: str) -> dict:
+    """The record's own artifact row the lint selects for `name`, to edit in place."""
+    return check_records.cited_artifacts(meta, (name,))[name]
+
+
 def physical_records(sandbox: Path) -> list[Path]:
     return sorted(
         p for p in (sandbox / "utmi-top" / "records").glob("*.md")
@@ -5416,7 +5421,7 @@ def test_only_superseded_shared_outputs_can_change(kind, shared, per_run, check,
     path = max(p for p in records if read_meta(p).get("record_kind") == kind)
     meta = read_meta(path)
     for filename in (shared, per_run):
-        check_records.artifact_entry(meta, filename)["content_hash"] = "sha256:" + "0" * 64
+        artifact_row(meta, filename)["content_hash"] = "sha256:" + "0" * 64
 
     findings = check_records.Findings()
     lookup = (
@@ -5558,7 +5563,7 @@ def test_physical_report_is_read_once_for_provenance_and_verdict(
     """
     path = layout_of_record_physical_record(phys_sandbox)
     meta = read_meta(path)
-    target = check_records.REPO_ROOT / check_records.artifact_entry(meta, report)["path"]
+    target = check_records.REPO_ROOT / artifact_row(meta, report)["path"]
     agreeing = json.loads(target.read_text(encoding="utf-8"))
     agreeing[dotted[-1]] = edited
     node = meta
@@ -5589,7 +5594,7 @@ def test_physical_same_basename_citations_use_the_first_path(
     """
     path = layout_of_record_physical_record(phys_sandbox)
     meta = read_meta(path)
-    committed = check_records.artifact_entry(meta, "sta-report.json")
+    committed = artifact_row(meta, "sta-report.json")
     real = check_records.REPO_ROOT / committed["path"]
     agreeing = json.loads(real.read_text(encoding="utf-8"))
     agreeing["worst_slack_ns"] = 99.0
@@ -5641,7 +5646,7 @@ def test_physical_same_basename_citations_use_the_first_path(
 
 
 def test_report_reader_follows_the_selected_citation(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
-    """`cited_report_paths` picks each report's first citation and `load_report` follows it (issue #755).
+    """`cited_artifacts` picks each file's first citation and `load_report` follows it (issue #755).
 
     The reader reads that selected path, never the record's other citation of
     the name, and a report that is not cited, gone or not JSON is no report.
@@ -5657,32 +5662,34 @@ def test_report_reader_follows_the_selected_citation(monkeypatch: pytest.MonkeyP
             traversals.append(None)
             return super().__iter__()
 
-    meta = {
-        "provenance": {
-            "artifacts": CountedList(
-                {"path": rel, "content_hash": "sha256:" + "1" * 64}
-                for rel in (
-                    "sta-report.json",
-                    "second/sta-report.json",
-                    "first/sta-report.json",
-                    "first/sta-clk_144-report.json",
-                    "first/drc-report.json",
-                    "first/lvs-report.json",
-                )
-            )
-        }
-    }
+    rows = [
+        {"path": rel, "content_hash": "sha256:" + digit * 64}
+        for rel, digit in (
+            ("sta-report.json", "1"),
+            ("second/sta-report.json", "2"),
+            ("first/sta-report.json", "3"),
+            ("first/sta-clk_144-report.json", "4"),
+            ("first/drc-report.json", "5"),
+            ("first/lvs-report.json", "6"),
+            ("usb_utmi_top.gds", "7"),
+            ("second/usb_utmi_top.gds", "8"),
+            ("first/usb_utmi_top.gds", "9"),
+        )
+    ]
+    meta = {"provenance": {"artifacts": CountedList(rows)}}
     monkeypatch.setattr(check_records, "REPO_ROOT", tmp_path)
     fresh = check_records.FileReads
 
-    cited = check_records.cited_report_paths(meta)
+    names = (*check_records.PHYSICAL_REPORTS, "usb_utmi_top.gds")
+    cited = check_records.cited_artifacts(meta, names)
 
     assert len(traversals) == 1
-    assert list(cited) == [name for name in check_records.PHYSICAL_REPORTS if name in cited]
+    assert list(cited) == [name for name in names if name in cited]
     assert cited == {
-        "sta-report.json": "second/sta-report.json",
-        "lvs-report.json": "first/lvs-report.json",
-        "drc-report.json": "first/drc-report.json",
+        "sta-report.json": rows[1],
+        "lvs-report.json": rows[5],
+        "drc-report.json": rows[4],
+        "usb_utmi_top.gds": rows[7],
     }
     assert check_records.load_report(cited, "sta-report.json", fresh()) == {"row": "second"}
     assert check_records.load_report(cited, "drc-report.json", fresh()) is None
@@ -5705,7 +5712,7 @@ def test_superseded_layout_of_record_record_skips_only_the_replaced_erc_report(s
     path = max(p for p in records if read_meta(p).get("record_kind") == "physical")
     meta = read_meta(path)
     erc = Path(check_records.PHYSICAL_ERC_REPORT).name
-    check_records.artifact_entry(meta, erc)["content_hash"] = "sha256:" + "0" * 64
+    artifact_row(meta, erc)["content_hash"] = "sha256:" + "0" * 64
     meta["stages"]["erc"]["erc_status"] = "edited"
     meta["stages"]["drc"]["violation_count"] = "edited"
 
@@ -5733,7 +5740,7 @@ def test_physical_antenna_verdicts_are_the_report_s_own_count(
     erc = Path(check_records.PHYSICAL_ERC_REPORT).name
     path = layout_of_record_physical_record(phys_sandbox)
     meta = read_meta(path)
-    report = check_records.REPO_ROOT / check_records.artifact_entry(meta, erc)["path"]
+    report = check_records.REPO_ROOT / artifact_row(meta, erc)["path"]
     committed = json.loads(report.read_text(encoding="utf-8"))
     counts = committed["antenna_summary"]["gates"]
     assert committed["antenna_tables_omitted"] is True
@@ -5786,7 +5793,7 @@ def test_postlayout_envelope_is_read_once_for_provenance_and_verdict(
     records = (FLOW_DIR / "utmi-top" / "records").glob(f"*-{check_records.NOMINAL_CORNER}.md")
     path = max(p for p in records if read_meta(p).get("record_kind") == "postlayout-verification")
     meta = read_meta(path)
-    entry = check_records.artifact_entry(meta, report)
+    entry = artifact_row(meta, report)
     wrong_hash = "sha256:" + "0" * 64
     meta["provenance"]["artifacts"].extend([entry.copy(), {**entry, "content_hash": wrong_hash}])
     target = check_records.REPO_ROOT / entry["path"]
@@ -5825,7 +5832,7 @@ def test_postlayout_unreadable_envelope_is_still_a_finding(
     records = (FLOW_DIR / "utmi-top" / "records").glob(f"*-{check_records.NOMINAL_CORNER}.md")
     path = max(p for p in records if read_meta(p).get("record_kind") == "postlayout-verification")
     meta = read_meta(path)
-    entry = check_records.artifact_entry(meta, report)
+    entry = artifact_row(meta, report)
     target = check_records.REPO_ROOT / entry["path"]
     entry["content_hash"] = sha256_bytes(b"not json")
     real_open = Path.open
@@ -5886,7 +5893,7 @@ def test_postlayout_sdf_is_read_once_for_provenance_and_coverage(monkeypatch: py
     bytes the digest was taken from.
     """
     path, meta = current_postlayout_record()
-    entry = check_records.artifact_entry(meta, "usb_utmi_top.sdf")
+    entry = artifact_row(meta, "usb_utmi_top.sdf")
     wrong_hash = "sha256:" + "0" * 64
     meta["provenance"]["artifacts"].extend([entry.copy(), {**entry, "content_hash": wrong_hash}])
     target = check_records.REPO_ROOT / entry["path"]
@@ -5946,7 +5953,7 @@ def test_postlayout_stale_sdf_fails_a_standing_record_on_hash_and_coverage(monke
     """A standing record's replaced SDF is a stale artifact, and the coverage
     re-derives from those same replaced bytes (not from what the record says)."""
     path, meta = current_postlayout_record()
-    entry = check_records.artifact_entry(meta, "usb_utmi_top.sdf")
+    entry = artifact_row(meta, "usb_utmi_top.sdf")
     target = check_records.REPO_ROOT / entry["path"]
     stale = "(DELAYFILE)\n"
     real_open = Path.open
@@ -6294,7 +6301,7 @@ def postlayout_chain(sandbox: Path) -> tuple[list[tuple[Path, dict]], list[tuple
 
 def spef_pin(meta: dict) -> str:
     """The hash a record pins its committed SPEF artifact at."""
-    return check_records.artifact_entry(meta, Path(SPEF_REL).name)["content_hash"]
+    return artifact_row(meta, Path(SPEF_REL).name)["content_hash"]
 
 
 def stale_spef(name: str, recorded: str, data: bytes) -> tuple[str, str]:
@@ -6420,7 +6427,7 @@ def test_a_postlayout_record_that_cites_no_spef_does_not_open_it(
     a file the record does not cite.
     """
     path, meta = current_postlayout_record()
-    entry = check_records.artifact_entry(meta, Path(SPEF_REL).name)
+    entry = artifact_row(meta, Path(SPEF_REL).name)
     if citation == "omitted":
         meta["provenance"]["artifacts"].remove(entry)
         expected = (
@@ -7056,7 +7063,7 @@ def test_cited_physical_record_with_a_wrong_typed_artifact_path_fails_its_citati
     physical_id, affected = newest_cited_physical_record(records)
     cited = records / f"{physical_id}.md"
     meta = read_meta(cited)
-    gds_entry = check_records.artifact_entry(meta, "usb_utmi_top.gds")
+    gds_entry = artifact_row(meta, "usb_utmi_top.gds")
     index = meta["provenance"]["artifacts"].index(gds_entry)
     gds_entry["path"] = []
     write_meta(cited, meta)
@@ -7245,11 +7252,11 @@ def test_a_cited_physical_record_that_wrote_another_layout_fails_its_citations(
     bogus = "sha256:" + "0" * 64
     cited = records / f"{physical_id}.md"
     meta = read_meta(cited)
-    check_records.artifact_entry(meta, "usb_utmi_top.gds")["content_hash"] = bogus
+    artifact_row(meta, "usb_utmi_top.gds")["content_hash"] = bogus
     write_meta(cited, meta)
     run_flow.rebuild_manifest(records)
     checkout_copy = read_meta(FLOW_DIR / "utmi-top" / "records" / cited.name)
-    assert check_records.artifact_entry(checkout_copy, "usb_utmi_top.gds")["content_hash"] in recorded.values()
+    assert artifact_row(checkout_copy, "usb_utmi_top.gds")["content_hash"] in recorded.values()
 
     code, findings = run_lint(postlayout_sandbox, "--experiment", "utmi-top")
     assert code == 1
@@ -7743,7 +7750,7 @@ def test_every_standing_physical_record_timed_the_committed_def(phys_sandbox: Pa
     for path in standing:
         meta = read_meta(path)
         sta = check_records.load_report(
-            check_records.cited_report_paths(meta), "sta-report.json", check_records.FileReads()
+            check_records.cited_artifacts(meta), "sta-report.json", check_records.FileReads()
         )
         assert (sta["provenance"]["input"]["content_hash"]) == committed, path.name
         assert meta["timing"]["timed_def"]["sha256"] == committed, path.name
@@ -7772,7 +7779,7 @@ def test_a_standing_record_whose_gating_sta_read_another_def_fails(phys_sandbox:
     timed_other = [
         p for p in frozen
         if check_records.load_report(
-            check_records.cited_report_paths(read_meta(p)), "sta-report.json", check_records.FileReads()
+            check_records.cited_artifacts(read_meta(p)), "sta-report.json", check_records.FileReads()
         )["provenance"]["input"]["content_hash"] != committed
     ]
     assert len(timed_other) >= 5, [p.name for p in frozen]
