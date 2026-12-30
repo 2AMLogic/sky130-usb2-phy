@@ -13,7 +13,8 @@ envelopes, and clock-domain coverage from the as-built netlist and SDF. `utmi_er
 timing results that the UTMI physical and post-layout records quote.
 
 The driver and lint also share the declared white-box tests excluded from the cited
-suite.
+suite, and `is_whitebox_name_failure`, the measured failure that the driver, the
+lint and `signoff/check.py` require of each excluded test.
 
 `SKY130_ERC_DECK` and `is_pinned_erc_deck` are the one pin of the SKY130 analog
 ERC deck, shared by the analog runner, the flow lint and `signoff/check.py`.
@@ -201,6 +202,20 @@ WHITEBOX_TESTS: dict[str, dict] = {
         "assert": "TxValid lags DataOut by the skew-guard flop (depth 3 against 2)",
     },
 }
+
+
+def is_whitebox_name_failure(test: dict, reads: Iterable[str]) -> bool:
+    """Whether a test row is a measured white-box name failure.
+
+    True only for a non-passing row that failed with cocotb's AttributeError on
+    one of the internal nets in `reads`.
+    """
+    message = str(test.get("error_message") or "")
+    return (
+        test.get("status") != "passed"
+        and test.get("error_type") == "AttributeError"
+        and any(f"child object named {net}" in message for net in reads)
+    )
 
 
 class ClockCoverageError(ValueError):

@@ -98,6 +98,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     SKY130_ERC_DECK,
     fv_netlist_source,
     is_pinned_erc_deck,
+    is_whitebox_name_failure,
     parse_record_meta,
 )
 
@@ -1705,12 +1706,7 @@ def check_item7_digital(
         cited_tests = sorted(t.get("name") for t in (envelope.get("tests") or []) if isinstance(t, dict))
         for ex_name, entry in excluded.items():
             test = full_tests.get(ex_name) or {}
-            message = str(test.get("error_message") or "")
-            if (
-                test.get("status") == "passed"
-                or test.get("error_type") != "AttributeError"
-                or not any(f"child object named {net}" in message for net in entry.get("reads") or [])
-            ):
+            if not is_whitebox_name_failure(test, entry.get("reads") or []):
                 bad.append(f"excluded test {ex_name} is not a measured white-box name failure on the full suite")
         stray = sorted(n for n, t in full_tests.items() if n not in excluded and t.get("status") != "passed")
         if stray:
