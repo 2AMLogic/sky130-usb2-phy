@@ -99,8 +99,8 @@ def regenerating_runner(read: list, dir_: Path):
 
 @pytest.mark.parametrize("corner", CORNERS)
 def test_templates_and_corner_substitution(corner, tmp_path):
-    assert rp.static_gate_problems(corner) == []
     requests = rp.resolve_requests(corner, tmp_path, "/a.def")
+    assert rp.static_gate_problems(requests) == []
     par = requests["place_and_route"]
     assert par["pdk"]["corner"] == corner
     assert par["hdl_toplevel"] == "usb_utmi_top"
@@ -143,7 +143,8 @@ def test_a_par_template_that_does_not_declare_both_domains_is_a_static_gate_prob
     doc["constraints"] = constraints
     bad.write_text(json.dumps(doc))
     monkeypatch.setitem(rp.REQUESTS, "place_and_route", bad)
-    problems = rp.static_gate_problems("tt_025C_1v80")
+    requests = rp.resolve_requests("tt_025C_1v80", tmp_path)
+    problems = rp.static_gate_problems(requests)
     assert [p for p in problems if p.startswith("PAR constraints")], problems
     calls = []
     s = rp.run_corner("tt_025C_1v80", tmp_path / "w", {}, fake_runner(calls=calls))
@@ -180,7 +181,8 @@ def test_template_drift_is_a_static_gate_problem(monkeypatch, tmp_path):
     doc["constraints"] = {"clock_port": "clk_144", "clock_period_ns": 6.944}
     bad.write_text(json.dumps(doc))
     monkeypatch.setitem(rp.REQUESTS, "sta", bad)
-    problems = rp.static_gate_problems("tt_025C_1v80")
+    requests = rp.resolve_requests("tt_025C_1v80", tmp_path)
+    problems = rp.static_gate_problems(requests)
     assert any("both committed clock domains" in p for p in problems)
     assert any("asynchronous groups" in p for p in problems)
     calls = []
@@ -255,7 +257,8 @@ def test_a_gating_sta_template_edited_during_place_and_route_does_not_reach_sta(
     assert saved == {**checked, "def": FAKE_DEF, "pdk": {**checked["pdk"], "corner": "tt_025C_1v80"}}
     assert reads() == [1] * len(CHECKED_STAGES)
     # The edit is one the gate refuses; the run simply never read it.
-    problems = rp.static_gate_problems("tt_025C_1v80")
+    requests = rp.resolve_requests("tt_025C_1v80", work)
+    problems = rp.static_gate_problems(requests)
     assert any("both committed clock domains" in p for p in problems)
     assert any("asynchronous groups" in p for p in problems)
 
@@ -279,7 +282,8 @@ def test_every_stage_receives_the_request_the_gate_checked(tmp_path, monkeypatch
     assert s["stage_error"] is None and s["gate_findings"] == []
     assert json.loads((work / rp.REQUEST_NAMES[stage]).read_text())[key] == checked
     assert json.loads(copy.read_text())[key] != checked
-    assert rp.static_gate_problems("tt_025C_1v80")
+    requests = rp.resolve_requests("tt_025C_1v80", work)
+    assert rp.static_gate_problems(requests)
 
 
 def test_an_extraction_template_edited_during_place_and_route_does_not_reach_klt(tmp_path, monkeypatch):
@@ -642,7 +646,7 @@ def test_the_rendered_power_section_discloses_the_correspondence_artifact():
     with its driver (#1013); its standing records are checked as committed
     text in `test_check_records.py`.
     """
-    metas = {p: rp.read_record_meta(p) for p in sorted(rp.RECORDS_DIR.glob("*.md"))}
+    metas = {p: run_flow.read_record_meta(p) for p in sorted(rp.RECORDS_DIR.glob("*.md"))}
     physical = {p: m for p, m in metas.items() if m.get("record_kind") == rp.RECORD_KIND_PHYSICAL}
     superseded = check_records.superseded_record_ids(list(physical.values()))
     disclosed = 0
@@ -816,7 +820,8 @@ def test_optional_settings_reach_the_plan_the_runner_and_the_saved_invocations(
     monkeypatch.setitem(rp.REQUESTS, "drc", dp)
     work = tmp_path / "w"
     planned_out = work / ".klt" / "extract" / "usb_utmi_top.gate.spice"
-    steps = {s["stage"]: s for s in rp.plan("tt_025C_1v80", work)}
+    requests = rp.resolve_requests("tt_025C_1v80", work)
+    steps = {s["stage"]: s for s in rp.plan(requests)}
     assert steps["extract"]["cmd"] == ["extract", "invocation-extract.json"]
     assert steps["extract"]["request"] == {
         **extract_doc, "file": "<PAR gds_path>", "output": str(planned_out)}
@@ -870,7 +875,7 @@ def check_plan_matches_run(work, steps, calls, summary):
 
 def test_preview_and_runner_agree_on_order_and_request_files(tmp_path):
     work = tmp_path / "w"
-    steps = rp.plan("tt_025C_1v80", work)
+    steps = rp.plan(rp.resolve_requests("tt_025C_1v80", work))
     assert [s["stage"] for s in steps if s["cmd"][0] == "sta"] == list(rp.STA_STAGES)
     calls = []
     s = rp.run_corner("tt_025C_1v80", work, {}, fake_runner(calls=calls))
@@ -885,7 +890,7 @@ def test_a_renamed_request_file_reaches_the_preview_the_runner_and_the_summary(
     renamed = f"renamed-{stage}.json"
     monkeypatch.setitem(rp.REQUEST_NAMES, stage, renamed)
     work = tmp_path / "w"
-    steps = rp.plan("tt_025C_1v80", work)
+    steps = rp.plan(rp.resolve_requests("tt_025C_1v80", work))
     calls = []
     s = rp.run_corner("tt_025C_1v80", work, {}, fake_runner(calls=calls))
     assert s["stage_error"] is None
@@ -912,6 +917,71 @@ def test_supersedes_only_physical_records(tmp_path):
     assert run_flow.latest_record_of_kind(records, "ss_n40C_1v60", rp.RECORD_KIND_PHYSICAL) is None
     assert run_flow.latest_record_of_kind(records, "tt_025C_1v80", rp.RECORD_KIND_SYNTH_ONLY) == (
         "20261207-062115-bc42d86-tt_025C_1v80")
+
+
+def _trace_record_reads(monkeypatch):
+    reads: list[str] = []
+    real = run_flow.read_record_meta
+
+    def traced(path):
+        reads.append(path.stem)
+        return real(path)
+
+    monkeypatch.setattr(run_flow, "read_record_meta", traced)
+    return reads
+
+
+def test_record_lookup_reads_newest_first_and_stops_at_the_match(tmp_path, monkeypatch):
+    def write(stem, text):
+        (tmp_path / f"{stem}.md").write_text(text)
+        return stem
+
+    def meta(kind):
+        return "<!-- record-meta\n" + json.dumps({"record_kind": kind}) + "\n-->\n"
+
+    corner = "tt_025C_1v80"
+    older = write(f"20261201-000000-abc0000-{corner}", meta("physical"))
+    winner = write(f"20261202-000000-abc0000-{corner}", meta("physical"))
+    malformed = write(f"20261203-000000-abc0000-{corner}", "no record-meta header\n")
+    wrong_kind = write(f"20261204-000000-abc0000-{corner}", meta("synthesis-only"))
+    write("20261205-000000-abc0000-ss_n40C_1v60", meta("physical"))
+    reads = _trace_record_reads(monkeypatch)
+
+    assert run_flow.latest_record_with_meta(tmp_path, corner, "physical") == (
+        winner, {"record_kind": "physical"})
+    assert reads == [wrong_kind, malformed, winner]
+    reads.clear()
+    assert run_flow.latest_record_with_meta(tmp_path, corner, "no-such-kind") is None
+    assert reads == [wrong_kind, malformed, winner, older]
+    assert run_flow.latest_record_with_meta(tmp_path / "absent", corner, "physical") is None
+
+
+def test_record_lookup_takes_the_corner_literally(monkeypatch):
+    records = rp.RECORDS_DIR
+    assert run_flow.latest_record_of_kind(records, "tt_025C_1v80", "physical") is not None
+    reads = _trace_record_reads(monkeypatch)
+
+    assert run_flow.latest_record_with_meta(records, "tt_*", "physical") is None
+    assert run_flow.latest_record_of_kind(records, "tt_*", "physical") is None
+    assert reads == []
+
+
+def test_a_stale_standing_def_digest_reads_the_standing_record_once(tmp_path, monkeypatch):
+    records = tmp_path / "records"
+    records.mkdir()
+    stem = f"20261208-000000-abc0000-{rp.LAYOUT_OF_RECORD_CORNER}"
+    cited = "sha256:" + "0" * 64
+    (records / f"{stem}.md").write_text("<!-- record-meta\n" + json.dumps({
+        "record_kind": "physical",
+        "provenance": {"artifacts": [
+            {"path": run_flow.rel_to_repo(rp.COMMITTED_DEF), "content_hash": cited}]},
+    }) + "\n-->\n")
+    monkeypatch.setattr(rp, "RECORDS_DIR", records)
+    reads = _trace_record_reads(monkeypatch)
+
+    why = rp.timed_def_agreement([], None)
+    assert f"{stem} cites {cited} for" in why
+    assert reads == [stem]
 
 
 # --------------------------------------------------------------------------
@@ -1030,7 +1100,7 @@ def test_record_netlist_fields_are_the_digest_the_summary_verified(
         moved.rename(source)
     summary = json.loads((rp.BUILD_ROOT / RECORD_CORNER / "summary.json").read_text())
     (record,) = (p for p in rp.RECORDS_DIR.glob("*.md") if p.stem != SYNTHESIS_RECORD)
-    meta = rp.read_record_meta(record)
+    meta = run_flow.read_record_meta(record)
     assert summary["input_netlist_sha256"] == digest
     netlist = meta["design"]["netlist"]
     assert netlist["sha256"] == digest
@@ -1060,7 +1130,7 @@ def test_each_physical_record_lists_the_rtl_once_and_hashes_what_it_names(tmp_pa
     def publish() -> dict:
         assert rp.main(PUBLISH) == 0
         (record,) = (p for p in rp.RECORDS_DIR.glob("*.md") if p.stem != SYNTHESIS_RECORD)
-        meta = rp.read_record_meta(record)
+        meta = run_flow.read_record_meta(record)
         record.unlink()  # two runs in the same second share a record id
         return meta
 
@@ -1094,7 +1164,7 @@ def test_record_cites_the_gds_the_erc_read_however_the_build_gds_moves_after(tmp
     assert rp.main(PUBLISH) == 0
     staged = rp.LAYOUT_DIR / "usb_utmi_top.gds"
     (record,) = (p for p in rp.RECORDS_DIR.glob("*.md") if p.stem != SYNTHESIS_RECORD)
-    meta = rp.read_record_meta(record)
+    meta = run_flow.read_record_meta(record)
     cited = [e for e in meta["provenance"]["artifacts"] if e["path"] == "layout/usb_utmi_top.gds"]
     assert cited == [{"path": "layout/usb_utmi_top.gds", "content_hash": run_flow.sha256_file(staged)}]
     assert meta["stages"]["erc"]["input_content_hash"] == cited[0]["content_hash"]
@@ -1164,7 +1234,7 @@ def test_publishing_refuses_a_nominal_summary_that_names_no_gds_source(
 def published_record() -> tuple[dict, Path]:
     """The one physical record a mocked publication minted, and its artifacts directory."""
     (record,) = (p for p in rp.RECORDS_DIR.glob("*.md") if p.stem != SYNTHESIS_RECORD)
-    return rp.read_record_meta(record), rp.ARTIFACTS_DIR / record.stem
+    return run_flow.read_record_meta(record), rp.ARTIFACTS_DIR / record.stem
 
 
 def test_record_quotes_the_archived_sta_request_not_a_template_edited_since(tmp_path, monkeypatch):
@@ -1391,7 +1461,7 @@ def test_each_corner_s_reports_are_released_once_its_record_is_written(tmp_path,
     assert stages == {RECORD_CORNER: rp.STAGE_ORDER, other: rp.STAGE_ORDER}
     assert kept == {RECORD_CORNER: {}, other: {}}
     records = {m["corner"]: p for p in rp.RECORDS_DIR.glob("*.md")
-               for m in [rp.read_record_meta(p)] if m.get("record_kind") == rp.RECORD_KIND_PHYSICAL}
+               for m in [run_flow.read_record_meta(p)] if m.get("record_kind") == rp.RECORD_KIND_PHYSICAL}
     assert set(records) == {RECORD_CORNER, other}
     for corner, record in records.items():
         for stage in rp.STAGE_ORDER:
@@ -1423,7 +1493,7 @@ def test_publishing_archives_the_validated_drc_invocation(tmp_path, monkeypatch,
     write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST)})
     assert rp.main(PUBLISH + ["--drc-klt-from", OVERRIDE]) == 0
     (record,) = (p for p in rp.RECORDS_DIR.glob("*.md") if p.stem != SYNTHESIS_RECORD)
-    meta = rp.read_record_meta(record)
+    meta = run_flow.read_record_meta(record)
     archived = rp.ARTIFACTS_DIR / record.stem / name
     assert archived.read_bytes() == original
     assert meta["stages"]["drc"]["deck"]["runner"] == json.loads(original)["klt_from"] == OVERRIDE
@@ -1696,7 +1766,7 @@ def test_a_run_mints_six_verdicts_on_one_def_and_one_record_carrying_the_stream(
     assert code == 0, capsys.readouterr().err
     assert len(lookups) == 1
     metas = {m["corner"]: m for m in (
-        rp.read_record_meta(p) for p in sorted(rp.RECORDS_DIR.glob("*.md")))
+        run_flow.read_record_meta(p) for p in sorted(rp.RECORDS_DIR.glob("*.md")))
         if m.get("record_kind") == rp.RECORD_KIND_PHYSICAL}
     assert set(metas) == {RECORD_CORNER, other}
     (sweep,) = {m["record_id"].removesuffix(f"-{c}") for c, m in metas.items()}

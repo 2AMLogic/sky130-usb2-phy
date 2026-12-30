@@ -136,7 +136,8 @@ RES = mx.load_by_id(mx.RESISTOR_SETS_ID)
 def test_variant_resolution_preserves_policy_and_selects_225(lbl):
     tb = tb_of(lbl)
     v = rs.resolve_tb(tb, "resistor-sets")
-    assert rs.tb_matrix_id(tb, "resistor-sets") == mx.RESISTOR_SETS_ID and rs.tb_matrix_id(tb) == mx.LEGACY_ID
+    assert rs.resolve_tb(tb)["matrix_id"] == mx.LEGACY_ID
+    assert v["matrix_id"] == mx.RESISTOR_SETS_ID
     for k in ("checks", "measure", "analysis", "netlist", "include", "timeout_s"):
         assert v[k] == tb[k]
     assert v["checks"]["vth_v"] == {"gt": 0.8, "lt": 2.0}

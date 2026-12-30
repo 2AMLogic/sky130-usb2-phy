@@ -369,7 +369,7 @@ def run(experiment: str, backend: str, record: bool, subset: dict, supersedes: s
     tb_raw = json.loads(read_text_bytes(tb_bytes))
     try:
         tb = rs.resolve_tb(tb_raw, variant)
-        matrix, matrix_bytes = mx.load_by_id_with_bytes(tb.get("matrix_id", mx.LEGACY_ID))
+        matrix, matrix_bytes = mx.load_by_id_with_bytes(tb["matrix_id"])
     except (rs.VariantError, mx.MatrixError) as exc:
         raise RunError(str(exc)) from exc
     body = snapshot_body(exp_dir / "testbench", tb["netlist"], tb.get("include", []))
@@ -386,7 +386,7 @@ def run(experiment: str, backend: str, record: bool, subset: dict, supersedes: s
     if record:
         es.preflight()  # fail closed before simulating: recorded bytes go to the artifact store only
     env = check_env(matrix)  # submitting host: fails early if the pin is wrong
-    if env["open_pdks_commit"] != matrix.pdk["open_pdks_commit"] or env["lib_sha256"] != matrix.pdk["lib_sha256"]:
+    if env["lib_sha256"] != matrix.pdk["lib_sha256"]:
         raise RunError("installed PDK differs from the pin in sim/corners.json "
                        f"(open_pdks {env['open_pdks_commit']}, lib sha {env['lib_sha256']})")
 

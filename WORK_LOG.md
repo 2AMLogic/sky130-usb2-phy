@@ -13,6 +13,23 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-30
 
+- **Issue #1113** (closed): Format each PEX corner ID once before pairing it with measurements
+- **PR #1126**: Format each PEX corner ID once before pairing it with measurements
+- **PR #1123**: docs: Guide document maintenance update
+- **Issue #1115** (closed): Use one Git HEAD lookup when minting an analog layout record
+- **PR #1120**: Use one Git HEAD lookup when minting an analog layout record
+- **Issue #1102** (closed): List UTMI RTL once per physical record and share the source selector with post-layout
+- **PR #1110**: flow: list UTMI RTL once per physical record and share the source selector
+- **Issue #1119** (closed): Reuse the captured Git revision for UTMI synthesis and physical record IDs
+- **PR #1124**: Reuse the captured Git revision for UTMI synthesis and physical record IDs
+- **Issue #1103** (closed): Read each Monte Carlo recovery envelope once for selection and provenance
+- **PR #1118**: Read each Monte Carlo recovery envelope once
+- **Issue #1100** (closed): Share the first-byte FF golden wire decoder across RX and TX tests
+- **PR #1116**: test: share the first-byte FF golden wire decoder across RX and TX benches
+- **Issue #1105** (closed): Remove the flow lint's circular dependency on the post-layout driver
+- **PR #1117**: refactor(flow): decouple record lint from the post-layout driver
+- **Issue #1096** (closed): Skip 56 ineligible UTMI record reads in digital signoff
+- **PR #1101**: Skip ineligible UTMI record reads in digital signoff
 - **PR #1112**: Publish the netlist bytes compared by UTMI synthesis
 - **PR #1104**: Use the flow SHA-256 helpers in the analog leaf record writer
 - **PR #1099**: Remove unused PEX bench paths from equivalence tests

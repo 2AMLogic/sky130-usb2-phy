@@ -407,19 +407,24 @@ def test_run_stages_reports_an_unattributable_clock(mint_tree, pdk_env):
     assert summary["clock_domain_coverage"] is None
 
 
-def test_layout_binding_names_the_latest_layout_of_record_physical_record():
+def test_layout_binding_names_the_latest_layout_of_record_physical_record(monkeypatch):
     """Decision record 0017: the layout is the ss_n40C_1v60 build; the delays stay tt_025C_1v80."""
     assert pv.LAYOUT_OF_RECORD_CORNER == "ss_n40C_1v60" and pv.CORNER == "tt_025C_1v80"
     records = FLOW_DIR / "utmi-top" / "records"
     latest = pv.latest_record_of_kind(records, pv.LAYOUT_OF_RECORD_CORNER, "physical")
     assert latest == max(
         path.stem for path in records.glob(f"*-{pv.LAYOUT_OF_RECORD_CORNER}.md")
-        if pv.read_record_meta(path).get("record_kind") == "physical"
+        if run_flow.read_record_meta(path).get("record_kind") == "physical"
     )
-    assert pv.physical_record_for_layout(records, pv.layout_hashes()) == latest
+    reads: list[str] = []
+    real = run_flow.read_record_meta
+    with monkeypatch.context() as patched:
+        patched.setattr(run_flow, "read_record_meta", lambda p: reads.append(p.stem) or real(p))
+        assert pv.physical_record_for_layout(records, pv.layout_hashes()) == latest
+    assert reads[-1] == latest and reads.count(latest) == 1
     assert pv.latest_record_of_kind(records, "ss_n40C_1v60", pv.RECORD_KIND_POSTLAYOUT) is None
     postlayout = pv.latest_record_of_kind(records, pv.CORNER, pv.RECORD_KIND_POSTLAYOUT)
-    assert postlayout and pv.read_record_meta(records / f"{postlayout}.md")["record_kind"] == (
+    assert postlayout and run_flow.read_record_meta(records / f"{postlayout}.md")["record_kind"] == (
         pv.RECORD_KIND_POSTLAYOUT
     )
     drifted = dict(pv.layout_hashes())
@@ -589,10 +594,11 @@ def test_mint_record_writes_a_record_the_lint_accepts(mint_tree, pdk_env, monkey
     assert record.name == f"{summary['record_id']}.md"
     assert (layout / "usb_utmi_top.sdf").is_file()
     assert (layout / "usb_utmi_top.spef").is_file()
-    assert all(a["path"].startswith("flow/utmi-top/artifacts/") or a["path"].startswith("layout/") for a in pv.read_record_meta(record)["provenance"]["artifacts"])
-    meta = pv.read_record_meta(record)
+    assert all(a["path"].startswith("flow/utmi-top/artifacts/") or a["path"].startswith("layout/") for a in run_flow.read_record_meta(record)["provenance"]["artifacts"])
+    meta = run_flow.read_record_meta(record)
     assert meta["record_kind"] == pv.RECORD_KIND_POSTLAYOUT
     assert meta["claims"]["post_layout_functional"] is True
+    assert meta["stages"]["functional_verification"]["sdf"]["dropped"] == {"timingcheck": 1}
     assert meta["design"]["sources"] == sorted(f"rtl/{p.name}" for p in (mint_tree / "rtl").glob("usb_*.v"))
     assert meta["design"]["netlist"]["physical_record"] == pv.latest_record_of_kind(
         pv.RECORDS_DIR, pv.LAYOUT_OF_RECORD_CORNER, "physical"
@@ -641,7 +647,7 @@ def test_lint_reports_a_cited_physical_record_it_cannot_parse_as_a_failed_citati
     records = mint_tree / "flow" / "utmi-top" / "records"
     latest = pv.latest_record_of_kind(records, pv.CORNER, pv.RECORD_KIND_POSTLAYOUT)
     record = records / f"{latest}.md"
-    meta = pv.read_record_meta(record)
+    meta = run_flow.read_record_meta(record)
     physical_id = meta["design"]["netlist"]["physical_record"]
     cited = records / f"{physical_id}.md"
     cited.write_text(f"<!-- record-meta\n{record_meta}\n-->\n", encoding="utf-8")
@@ -807,7 +813,7 @@ def test_cli_mints_the_record_from_the_gated_envelopes_not_the_saved_reports(min
         assert json.loads((artifacts / pv.REPORT_NAMES[stage]).read_text()) == envelopes[stage]
     assert json.loads((mint_tree / "build" / pv.CITED_ARTIFACT).read_text()) == replaced
     assert replaced["status"] == "fail" and envelopes["functional_verification"]["status"] == "pass"
-    meta = pv.read_record_meta(record)
+    meta = run_flow.read_record_meta(record)
     assert meta["gate_findings"] == summary["gate_findings"] == []
     assert meta["claims"]["post_layout_functional"] is True
     assert meta["stages"]["functional_verification"]["status"] == "pass"
@@ -821,7 +827,7 @@ def test_cli_records_a_failed_gate_and_exits_1(mint_tree, pdk_env, monkeypatch):
     records = set(pv.RECORDS_DIR.glob("*.md"))
     status, (summary, _envelopes) = run_cli(mint_tree, monkeypatch, minting_runner([], full, cited))
     (record,) = set(pv.RECORDS_DIR.glob("*.md")) - records
-    meta = pv.read_record_meta(record)
+    meta = run_flow.read_record_meta(record)
     assert status == 1
     assert meta["gate_findings"] == summary["gate_findings"] != []
     assert meta["claims"]["post_layout_functional"] is False
@@ -897,8 +903,7 @@ def test_cli_refuses_to_mint_over_a_layout_changed_after_staging(
             meta = {"provenance": {"artifacts": [
                 {"path": rel, "content_hash": digest} for rel, digest in pv.layout_hashes().items()
             ]}}
-            monkeypatch.setattr(pv, "latest_record_of_kind", lambda *_args: "newer")
-            monkeypatch.setattr(pv, "read_record_meta", lambda _path: meta)
+            monkeypatch.setattr(pv, "latest_record_with_meta", lambda *_args: ("newer", meta))
 
     records = set(pv.RECORDS_DIR.glob("*.md"))
     status, _run = run_cli(
@@ -960,8 +965,7 @@ def test_cli_refuses_to_mint_over_a_layout_aliased_to_another_after_staging(
             meta = {"provenance": {"artifacts": [
                 {"path": rel, "content_hash": digest} for rel, digest in pv.layout_hashes().items()
             ]}}
-            monkeypatch.setattr(pv, "latest_record_of_kind", lambda *_args: "newer")
-            monkeypatch.setattr(pv, "read_record_meta", lambda _path: meta)
+            monkeypatch.setattr(pv, "latest_record_with_meta", lambda *_args: ("newer", meta))
 
     records = set(pv.RECORDS_DIR.glob("*.md"))
     status, _run = run_cli(

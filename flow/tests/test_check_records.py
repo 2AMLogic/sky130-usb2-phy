@@ -4084,7 +4084,7 @@ def test_a_loaded_request_answers_every_citation_that_names_its_file(
     elsewhere.write_bytes(another_file)
     opens = count_opens(monkeypatch, document, elsewhere)
     reads = check_records.FileReads()
-    documents = check_records.load_requests(sandbox.resolve(), [name], reads)
+    check_records.load_requests(sandbox.resolve(), [name], reads)
     vouched = [f"flow/{name}", f"flow/tests/../{name}", f"./flow/{name}"]
     entries = [{"path": rel, "content_hash": sha256_bytes(committed)} for rel in vouched] + [
         {"path": "flow/corners.json", "content_hash": sha256_bytes((sandbox / "corners.json").read_bytes())},
@@ -4103,7 +4103,7 @@ def test_a_loaded_request_answers_every_citation_that_names_its_file(
             (
                 "freshness",
                 f"{record.name}: provenance input {rel} has changed since this record was written "
-                f"(recorded {sha256_bytes(committed)}, now {documents[name].digest}){STALE_TAIL}",
+                f"(recorded {sha256_bytes(committed)}, now {sha256_bytes(committed + b'\n')}){STALE_TAIL}",
             )
             for rel in vouched
         ],
@@ -7301,6 +7301,21 @@ def test_a_postlayout_record_citing_anything_but_a_physical_record_fails(
     code, findings = edit_and_lint(postlayout_sandbox, path, meta)
     assert code == 1
     assert findings_msg(findings, "postlayout") == [failed_citation(path.name, cited)]
+
+
+def test_a_postlayout_record_misquoting_the_dropped_counts_fails(postlayout_sandbox: Path):
+    records = postlayout_sandbox / "utmi-top" / "records"
+    path = records / max(postlayout_citations(records))
+    meta = read_meta(path)
+    dropped = meta["stages"]["functional_verification"]["sdf"]["dropped"]
+    dropped[min(dropped)] += 1
+
+    code, findings = edit_and_lint(postlayout_sandbox, path, meta)
+    assert code == 1
+    assert findings_msg(findings, "postlayout") == [
+        f"{path.name}: stages.functional_verification.sdf.dropped does not quote "
+        "the envelope's dropped classes and counts"
+    ]
 
 
 # --------------------------------------------------------------------------

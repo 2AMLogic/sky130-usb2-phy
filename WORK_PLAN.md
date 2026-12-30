@@ -6,7 +6,7 @@ machine-generated and is overwritten wholesale on each update; nothing
 outside the markers is touched by automation.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-30T02:26:30Z (snapshot; compare against live labels)_
+_Generated: 2026-12-30T04:13:10Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -32,10 +32,7 @@ _None._
 
 Human-approved issues (`loom:issue`) ready for implementation — excluding held (`loom:blocked`/`loom:operator`/`loom:frozen`), `loom:building`, and issues with an open linked PR (native admission `OPEN_PR`; listed under Issues with Open PRs).
 
-- **#1108**: Use the PEX test envelope to select mismatch rows and remove 14 bench request rereads
-- **#1113**: Format each PEX corner ID once before pairing it with measurements
-- **#1114**: Reuse signoff's digest memo for repeated inventory members
-- **#1119**: Reuse the captured Git revision for UTMI synthesis and physical record IDs
+- **#1130**: Remove the retired RX FIFO diagnosis from new synthesis records
 
 ## Issues with Open PRs (Not Dispatchable)
 
@@ -50,32 +47,28 @@ Issues currently being built (`loom:building`).
 - **#1078**: Re-run post-layout reports for the three receiver cells on the current layouts
 - **#1080**: usb_rx_framer misses an 82 ns EOP sampled as 10 cycles when rxd changes at the sixth SE0 sample
 - **#1086**: usb_rx_cdc: RxActive can fall before the last received byte is taken
-- **#1096**: Skip 56 ineligible UTMI record reads in digital signoff
-- **#1098**: Reuse the parsed predecessor in UTMI evidence writers
-- **#1100**: Share the first-byte FF golden wire decoder across RX and TX tests
-- **#1102**: List UTMI RTL once per physical record and share the source selector with post-layout
-- **#1103**: Read each Monte Carlo recovery envelope once for selection and provenance
-- **#1105**: Remove the flow lint's circular dependency on the post-layout driver
-- **#1109**: Share the UTMI hold-slack rule between the physical runner and record lint
-- **#1115**: Use one Git HEAD lookup when minting an analog layout record
+- **#1131**: Reuse bits_of_int for USB token fields in raw_field_bits
+- **#1132**: Share the SDF dropped-class count projection between the UTMI writer and lint
+- **#1135**: Remove redundant request path and digest fields after the flow lint FileReads consolidation
+- **#1136**: Remove the redundant PID slice in the USB FS packet decoder
+- **#1138**: Require resolved requests in the UTMI physical gate and preview
+- **#1139**: Remove the repeated open_pdks revision comparisons after simulation preflight
+- **#1140**: Reuse verified deck and report digests in the Monte Carlo evidence lint
+- **#1141**: Index PVT report corners once for grading and log collection
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-- **#1106**: Accept a ten-sample full-speed EOP at every RXD transition position
-- **#1107**: refactor(flow): reuse the parsed predecessor in UTMI evidence writers
-- **#1110**: flow: list UTMI RTL once per physical record and share the source selector
-- **#1116**: test: share the first-byte FF golden wire decoder across RX and TX benches
-- **#1118**: Read each Monte Carlo recovery envelope once
-- **#1120**: Use one Git HEAD lookup when minting an analog layout record
+- **#1145**: perf: avoid a redundant PID slice in the USB FS parser
+- **#1146**: refactor(sim): reuse verified deck and report digests in the Monte Carlo lint
+- **#1147**: refactor(sim): rely on preflight for the open_pdks revision check
 
 ## Approved (Awaiting Merge)
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides), and PRs marked `*(draft: not queued)*` are drafts the Champion queue skips.
 
-- **#1101**: Skip ineligible UTMI record reads in digital signoff
-- **#1117**: refactor(flow): decouple record lint from the post-layout driver
+_None._
 
 ## Proposed
 
@@ -99,13 +92,20 @@ Issues carrying `loom:curated`.
 - **#1077**: Remove the unused XcvrSelect input from usb_utmi_top (DR-0014 Decision 4, awaiting ratification) *(hermit)* *(held)*
 - **#1083**: Remove the scratch reload of UTMI physical STA and DRC inputs *(hermit)* *(held)*
 - **#1094**: Drop the historical Markdown output path from the simulation record writers *(hermit)* *(held)*
-- **#1108**: Use the PEX test envelope to select mismatch rows and remove 14 bench request rereads *(hermit)*
-- **#1109**: Share the UTMI hold-slack rule between the physical runner and record lint *(hermit)*
 - **#1111**: Derive the receiver --full PEX requests from tb.json and delete the three copied tb-full.json files (3,751 lines) *(hermit)* *(held)*
-- **#1113**: Format each PEX corner ID once before pairing it with measurements *(hermit)*
-- **#1114**: Reuse signoff's digest memo for repeated inventory members *(hermit)*
-- **#1115**: Use one Git HEAD lookup when minting an analog layout record *(hermit)*
 - **#1121**: Bind PVT and Monte Carlo evidence to the revision that named the run *(hermit)* *(held)*
+- **#1130**: Remove the retired RX FIFO diagnosis from new synthesis records *(hermit)*
+- **#1131**: Reuse bits_of_int for USB token fields in raw_field_bits *(hermit)*
+- **#1132**: Share the SDF dropped-class count projection between the UTMI writer and lint *(hermit)*
+- **#1135**: Remove redundant request path and digest fields after the flow lint FileReads consolidation *(hermit)*
+- **#1136**: Remove the redundant PID slice in the USB FS packet decoder *(hermit)*
+- **#1138**: Require resolved requests in the UTMI physical gate and preview *(hermit)*
+- **#1139**: Remove the repeated open_pdks revision comparisons after simulation preflight *(hermit)*
+- **#1140**: Reuse verified deck and report digests in the Monte Carlo evidence lint *(hermit)*
+- **#1141**: Index PVT report corners once for grading and log collection *(hermit)*
+- **#1142**: Reuse sha256_bytes in the flow lint file cache *(hermit)*
+- **#1144**: Define the three section metadata fields once in matrix.py *(hermit)*
+- **#1148**: Remove unused imports in the simulation evidence lint and two sim tests *(hermit)*
 
 ## Epics
 
@@ -118,12 +118,12 @@ Issues carrying `loom:curated`.
 | Operator merge-risk holds | 0 |
 | Very important | 1 |
 | Important | 4 |
-| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 4 |
+| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 1 |
 | In Progress (`loom:building`) | 11 |
 | Held, no other bucket | 2 |
-| PRs awaiting review | 6 |
-| Approved PRs awaiting merge | 2 |
+| PRs awaiting review | 3 |
+| Approved PRs awaiting merge | 0 |
 | Curated | 5 |
-| Architect / Hermit proposals | 17 |
+| Architect / Hermit proposals | 24 |
 | Active epics | 1 |
 <!-- guide:plan-body:end -->

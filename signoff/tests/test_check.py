@@ -387,6 +387,34 @@ def test_item9_inventory_is_complete_for_the_real_tree():
     assert check.check_item9_complete(list(check._members(inventory)), REAL_ROOT)
 
 
+def test_repeated_inventory_member_is_hashed_once_per_gate_run(tree, monkeypatch, capsys):
+    check, root = tree
+    rel = "verification/test_usb_bit_sync.py"
+    source = root / rel
+    opened = _track_opens(monkeypatch, {source})
+    assert check.main(["--pins-only"]) == 0
+    assert opened == [source]
+
+    source.write_text("# edited between gate runs\n")
+    opened.clear()
+    assert check.main(["--pins-only"]) == 1
+    assert opened == [source]
+    assert capsys.readouterr().err.count(f"inventoried file {rel} changed since") == 2
+
+
+def test_repeated_inventory_member_is_checked_against_each_pin(tree, capsys):
+    check, root = tree
+    rel = "verification/test_usb_bit_sync.py"
+    path = root / check.ANCHORED["9"][0]
+    inventory = json.loads(path.read_text())
+    _, second = (member for member in check._members(inventory) if member["path"] == rel)
+    second["sha256"] = "sha256:" + "0" * 64
+    path.write_text(json.dumps(inventory))
+
+    assert not check.check_inventory_members()
+    assert capsys.readouterr().err.count(f"inventoried file {rel} changed since") == 1
+
+
 @pytest.mark.parametrize(
     "added",
     [
