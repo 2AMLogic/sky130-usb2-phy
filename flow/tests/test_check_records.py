@@ -3380,10 +3380,10 @@ def serve_pdk_pins(
 
 
 @pytest.mark.parametrize("file_removed", [False, True], ids=["replaced", "removed"])
-def test_pdk_pin_file_is_read_once_per_lint(
+def test_pdk_pin_file_is_read_and_parsed_once_per_lint(
     multi_analog_sandbox: Path, monkeypatch: pytest.MonkeyPatch, file_removed: bool
 ):
-    """One open of `sim/pdk-pins.json` serves rules 4 and 9f for every record.
+    """One open and one parse of `sim/pdk-pins.json` serve every record.
 
     The one open serves a pin file whose current commit is nobody's, where
     a later open would find the file gone or the committed bytes. A record
@@ -3394,11 +3394,23 @@ def test_pdk_pin_file_is_read_once_per_lint(
     first_bytes = pin_document("0" * 40)
     replacement = None if file_removed else check_records.ANALOG_PDK_PINS.read_bytes()
     opens = serve_pdk_pins(monkeypatch, {"now": first_bytes, "after_first_open": replacement})
+    pin_text = first_bytes.decode("utf-8")
+    loads = json.loads
+    parses = 0
+
+    def count_pin_parses(text, *args, **kwargs):
+        nonlocal parses
+        if text == pin_text:
+            parses += 1
+        return loads(text, *args, **kwargs)
+
+    monkeypatch.setattr(json, "loads", count_pin_parses)
 
     code, findings = run_lint(multi_analog_sandbox)
 
     assert code == 1
     assert opens == ["rb"], f"the lint opened the pin file {len(opens)} time(s)"
+    assert parses == 1
     standing = analog_record_names(multi_analog_sandbox, standing=True)
     superseded = analog_record_names(multi_analog_sandbox, standing=False)
     assert standing and superseded, "the fixture must hold standing and superseded records"
@@ -3519,13 +3531,14 @@ def test_retired_pdk_pin_is_accepted_only_through_its_records_through(
         check_records.ANALOG_PDK_PINS,
         pin_document("0" * 40, [{"open_pdks_commit": retired, "records_through": through}]),
     )
+    reads = check_records.FileReads()
 
     def revision_findings(commit: str, day_: str) -> list[str]:
         edited = copy.deepcopy(meta)
         edited["record_id"] = day_ + meta["record_id"][8:]
         edited["provenance"]["pdk"]["open_pdks_commit"] = commit
         findings = check_records.Findings()
-        check_records.check_analog_layout(edited, path, findings, reads=check_records.FileReads())
+        check_records.check_analog_layout(edited, path, findings, reads=reads)
         return [m for m in findings_msg(findings, "analog-layout") if "is not a pin" in m]
 
     refused = [
