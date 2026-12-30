@@ -127,6 +127,7 @@ from check_records import (  # noqa: E402  (path set above on purpose)
 from record_projections import (  # noqa: E402  (path set above on purpose)
     LAYOUT_OF_RECORD_CORNER,
     LAYOUT_OF_RECORD_DECISION,
+    LAYOUT_OF_RECORD_PATHS,
     STA_TIMING_FIELDS,
     utmi_erc_fields,
 )
@@ -217,12 +218,6 @@ DEFAULT_ERC_KLT_FROM = "klayout-tools==0.10.12"
 # the same run's.
 ERC_ARGV = ["erc", f"layout/{TOP}.gds", run_flow.rel_to_repo(ERC_SPEC),
             "--top", TOP, "--deck", "sky130", "--pdk", "sky130", "--omit-antenna-tables"]
-LAYOUT_COPIES = {
-    "gds": (f"{TOP}.gds", "routed GDS (DEF merged with the standard-cell GDS views)"),
-    "def": (f"{TOP}.def", "routed DEF"),
-    "verilog": (f"{TOP}.asbuilt.v", "as-built gate-level netlist (the LVS reference)"),
-    "extracted": (f"{TOP}.extracted.spice", "layout-derived netlist (the LVS layout side)"),
-}
 
 TIMING_COVERAGE_NOTE = (
     "Both clock domains are declared to klt sta and placed in asynchronous clock "
@@ -887,7 +882,7 @@ def run_erc(env: dict, runner: Runner = run_flow.run_klt, *, klt_cmd: list[str])
 
 def stage_and_run_erc(source: str, env: dict, klt_cmd: list[str]) -> dict:
     """Read the new GDS at its replayable layout path and restore the previous one on failure."""
-    gds = LAYOUT_DIR / LAYOUT_COPIES["gds"][0]
+    gds = LAYOUT_DIR / Path(LAYOUT_OF_RECORD_PATHS["gds"]).name
     with tempfile.TemporaryDirectory(dir=LAYOUT_DIR) as staging:
         previous = Path(staging) / "previous.gds"
         if gds.exists():
@@ -1048,7 +1043,7 @@ def build_record_meta(
             "layout_of_record": {
                 "corner": LAYOUT_OF_RECORD_CORNER,
                 "decision_record": LAYOUT_OF_RECORD_DECISION,
-                "stream": [f"layout/{name}" for name, _ in LAYOUT_COPIES.values()],
+                "stream": list(LAYOUT_OF_RECORD_PATHS.values()),
                 "timing": (
                     "Every committed corner's `timing` is klt sta on that one DEF at "
                     "that corner's liberty deck; `timing.timed_def.sha256` names it."
@@ -1492,12 +1487,11 @@ def commit_corner(
         artifacts.append({"path": run_flow.rel_to_repo(ERC_REPORT), "content_hash": sha256_bytes(erc_report.contents)})
     paths = summary.get("paths") or {}
     if summary["corner"] == LAYOUT_OF_RECORD_CORNER:
-        name, _ = LAYOUT_COPIES["gds"]
-        artifacts.append({"path": f"layout/{name}", "content_hash": run_flow.sha256_file(LAYOUT_DIR / name)})
-        for key in ("def", "verilog", "extracted"):
-            name, _ = LAYOUT_COPIES[key]
-            shutil.copy2(paths.get(key), LAYOUT_DIR / name)
-            artifacts.append({"path": f"layout/{name}", "content_hash": run_flow.sha256_file(LAYOUT_DIR / name)})
+        for role, rel in LAYOUT_OF_RECORD_PATHS.items():
+            committed = LAYOUT_DIR / Path(rel).name
+            if role != "gds":  # already staged at this path for ERC
+                shutil.copy2(paths.get(role), committed)
+            artifacts.append({"path": rel, "content_hash": run_flow.sha256_file(committed)})
     meta = build_record_meta(
         record_id=record_id,
         corner=summary["corner"],
@@ -1797,7 +1791,7 @@ def write_records(
     staged_gds = (record_build.get("paths") or {}).get("gds") if record_build is not None else None
     if record_build is not None and not staged_gds:
         print(f"\nrun_physical_utmi_top: the {LAYOUT_OF_RECORD_CORNER} summary names no routed GDS to stage as "
-              f"layout/{LAYOUT_COPIES['gds'][0]} -- re-run the corner. No record written", file=sys.stderr)
+              f"{LAYOUT_OF_RECORD_PATHS['gds']} -- re-run the corner. No record written", file=sys.stderr)
         return 2
     disagreement = timed_def_agreement(summaries, record_build)
     if disagreement:
