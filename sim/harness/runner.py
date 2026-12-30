@@ -409,7 +409,7 @@ def run(experiment: str, backend: str, record: bool, subset: dict, supersedes: s
     rid = allocate_record_id(exp_dir / "records", now)
     work = WORK_DIR / experiment / rid
     work.mkdir(parents=True, exist_ok=True)
-    (work / "body.spice").write_bytes(body)
+    (work / request["netlist"]).write_bytes(body)
     request_bytes = (json.dumps(request, indent=2) + "\n").encode()
     (work / "request.json").write_bytes(request_bytes)
 

@@ -16,8 +16,8 @@ from pathlib import Path
 import pytest
 
 import run_corners
-from conftest import (RL, copy_committed_record, full_environment, full_provenance, synthetic_report, track_calls,
-                      track_opens, v_of)
+from conftest import (RL, copy_committed_record, full_environment, full_provenance, reseal_committed_record,
+                      synthetic_report, track_calls, track_opens, v_of)
 from harness import evidence_lint as lint, evidence_store as es, matrix as mx, pdk_pin, results as rs, runner
 from harness.integrity import sha256_file
 
@@ -253,7 +253,8 @@ def sandbox(tmp_path, monkeypatch):
             log = tmp_path / f"{c['process']}{c['temperature_c']}{c['supply_v']['vsup']}.log"
             log.write_text("ngspice log\n")
             c["artifacts"] = {"log": str(log)}
-        rep["environment"]["netlist_sha256"] = runner.sha256_bytes((workdir / "body.spice").read_bytes())
+        body = (workdir / req["netlist"]).read_bytes()
+        rep["environment"]["netlist_sha256"] = runner.sha256_bytes(body)
         return rep, "", 0
 
     monkeypatch.setattr(runner, "invoke_klt", fake)
@@ -354,19 +355,6 @@ def test_unrecorded_run_still_retrieves_every_log(sandbox, monkeypatch, tmp_path
         runner.run(EXP.name, "batch", False, {}, variant="resistor-sets")
 
 
-def _reseal(sim, rid, edit):
-    """Apply `edit(cdir)` then re-seal every hash so only the semantic check can catch it."""
-    cdir = sim / EXP.name / "corners" / rid
-    edit(cdir)
-    m = json.loads((cdir / "evidence.json").read_text())
-    for name in m["files"]:
-        m["files"][name] = lint.sha256_file(cdir / name)
-    (cdir / "evidence.json").write_text(json.dumps(m, indent=2, sort_keys=True) + "\n")
-    recp = sim / EXP.name / "records" / f"{rid}.md"
-    recp.write_text(re.sub(r"evidence\.json sha256 `[0-9a-f]{64}`",
-                           f"evidence.json sha256 `{lint.sha256_file(cdir / 'evidence.json')}`", recp.read_text()))
-
-
 def _materialize(sim, rid):
     """Turn the stored-evidence record into the historical committed form (corners/<rid>/ + evidence.json
     sha in Links) so the semantic re-derivation can be tampered with and re-sealed."""
@@ -417,7 +405,11 @@ def test_lint_rejects_resealed_tampering_of_a_resistor_set_record(sandbox):
                          (drop_corner, "missing from report")):
         sim = sandbox.parent / f"t_{edit.__name__}"
         shutil.copytree(pristine, sim)
-        _reseal(sim, rid, edit)
+        exp = sim / EXP.name
+        cdir = exp / "corners" / rid
+        edit(cdir)
+        manifest = json.loads((cdir / "evidence.json").read_text())
+        reseal_committed_record(exp, rid, manifest, manifest["files"])
         probs = lint.lint_all(sim)
         assert any(needle in p for p in probs), (edit.__name__, probs[:3])
 

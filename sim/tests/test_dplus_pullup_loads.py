@@ -198,9 +198,10 @@ def test_request_limits_are_row_6_14_and_the_release_bound_is_harness_only(ohm):
 
 
 def test_spec_limit_mapping_lists_exactly_the_rendered_benches():
-    assert set(sl.PULLUP_LOAD_BENCHES) == {gen.bench(o) for o in LOADS}
-    for b in sl.PULLUP_LOAD_BENCHES:
-        assert sl.BENCH_ROWS[b] == sl.BENCH_ROWS["dplus-pullup-tolerance"]
+    mapped = {name for name in sl.BENCH_ROWS if name.startswith("dplus-pullup-load-")}
+    assert mapped == {gen.bench(ohm) for ohm in LOADS}
+    for name in mapped:
+        assert sl.BENCH_ROWS[name] == sl.BENCH_ROWS["dplus-pullup-tolerance"]
 
 
 def test_the_nominal_bench_is_not_rendered_and_keeps_its_load():
