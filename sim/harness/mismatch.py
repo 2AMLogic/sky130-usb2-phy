@@ -434,6 +434,8 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
             raw = path.read_bytes()
             c["report"] = f"{c['stem']}.report.json"
             (work / c["report"]).write_bytes(raw)
+            if record:
+                c["report_bytes"] = raw  # published as graded, never re-read from the work file
             doc = json.loads(read_text_bytes(raw))
             if not _every_sample_simulated(doc):
                 problems.append(f"{c['stem']}: not every sample simulated (a lost, interrupted or errored "
@@ -523,7 +525,7 @@ def _grade_and_record(spec, spec_bytes: bytes, exp_dir, work, rid, now, klt, env
         _check_inputs(work, c["inputs"])
         files.update(c["inputs"])
         if c["report"]:
-            files[c["report"]] = (work / c["report"]).read_bytes()
+            files[c["report"]] = c["report_bytes"]
         camp_rows.append({"receiver": c["receiver"], "corner": c["corner"], "kind": c["kind"],
                           "stem": c["stem"], "job_ids": c["job_ids"], "report": bool(c["report"]),
                           "exec_pdk": c.get("exec_pdk")})
