@@ -1040,6 +1040,39 @@ def test_record_netlist_fields_are_the_digest_the_summary_verified(
         {"path": netlist["path"], "content_hash": digest}]
 
 
+def test_each_physical_record_lists_the_rtl_once_and_hashes_what_it_names(tmp_path, monkeypatch):
+    sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), lambda env, klt_cmd=None: CLEAN_ERC)
+    write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST).removeprefix("sha256:")})
+    committed = sorted((run_flow.REPO_ROOT / "rtl").glob("usb_*.v"))
+    # A second listing within one record would see the tree without its last file.
+    listings = [committed, committed[:-1]]
+    glob = Path.glob
+    calls = []
+
+    def changing_glob(self, pattern, *args, **kwargs):
+        if self == run_flow.REPO_ROOT / "rtl" and pattern == "usb_*.v":
+            calls.append(pattern)
+            return iter(listings[min(len(calls), len(listings)) - 1])
+        return glob(self, pattern, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "glob", changing_glob)
+
+    def publish() -> dict:
+        assert rp.main(PUBLISH) == 0
+        (record,) = (p for p in rp.RECORDS_DIR.glob("*.md") if p.stem != SYNTHESIS_RECORD)
+        meta = rp.read_record_meta(record)
+        record.unlink()  # two runs in the same second share a record id
+        return meta
+
+    for listed, files in enumerate(listings, start=1):
+        meta = publish()
+        assert len(calls) == listed
+        assert meta["design"]["sources"] == [run_flow.rel_to_repo(p) for p in files]
+        hashed = {e["path"]: e["content_hash"] for e in meta["provenance"]["inputs"]}
+        assert [hashed.get(s) for s in meta["design"]["sources"]] == [
+            run_flow.sha256_file(p) for p in files]
+
+
 # --------------------------------------------------------------------------
 # The record cites the GDS the ERC read
 # --------------------------------------------------------------------------

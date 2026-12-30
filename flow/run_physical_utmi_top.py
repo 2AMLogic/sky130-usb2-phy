@@ -1004,15 +1004,9 @@ def stage_and_run_erc(source: str, env: dict, klt_cmd: list[str]) -> dict:
 # ---------------------------------------------------------------------------
 # Record writing
 # ---------------------------------------------------------------------------
-def rtl_sources() -> list[str]:
-    return sorted(
-        run_flow.rel_to_repo(p) for p in (REPO_ROOT / "rtl").glob("usb_*.v")
-    )
-
-
-def input_paths() -> list[Path]:
+def input_paths(rtl: list[str]) -> list[Path]:
     paths = [FLOW_DIR / "corners.json", FLOW_DIR / "drc-deck-coverage.json"]
-    paths += [REPO_ROOT / s for s in rtl_sources()]
+    paths += [REPO_ROOT / s for s in rtl]
     paths += [REQUESTS[s] for s in STAGE_ORDER]
     return paths
 
@@ -1116,12 +1110,14 @@ def build_record_meta(
             ),
         }
 
+    # One listing, so the sources the record names are the ones it hashes.
+    rtl = run_flow.rtl_sources()
     netlist_path = run_flow.rel_to_repo(NETLIST)
     netlist_hash = summary["input_netlist_sha256"]
     inputs = [{"path": netlist_path, "content_hash": netlist_hash}]
     inputs.extend(
         {"path": run_flow.rel_to_repo(p), "content_hash": run_flow.sha256_file(p)}
-        for p in input_paths()
+        for p in input_paths(rtl)
         if p.exists()
     )
     if erc is not None:
@@ -1143,7 +1139,7 @@ def build_record_meta(
         "supersedes": supersedes,
         "design": {
             "hdl_toplevel": TOP,
-            "sources": rtl_sources(),
+            "sources": rtl,
             "anchors_design_claim": True,
             "what_this_is": (
                 "The layout of record of the real UTMI digital top (usb_utmi_top), "
