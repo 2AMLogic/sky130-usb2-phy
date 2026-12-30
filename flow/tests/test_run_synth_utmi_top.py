@@ -453,6 +453,42 @@ def test_publication_requires_a_fresh_artifact_directory(publication, artifact_d
     assert findings.items == []
 
 
+def test_overlapping_run_is_refused_and_the_chain_stays_single(publication, monkeypatch, capsys):
+    ticks = iter(range(1000))
+
+    class TickingDatetime(rs.dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 2, 1, tzinfo=tz) + rs.dt.timedelta(seconds=next(ticks))
+
+    monkeypatch.setattr(rs.dt, "datetime", TickingDatetime)
+    overlapping: list[int] = []
+
+    def fv_run(*args):
+        if not overlapping:  # a second run starts while the first is verifying
+            overlapping.append(-1)
+            overlapping[0] = rs.main([])
+        return {}, 0
+
+    monkeypatch.setattr(rs, "fv_run", fv_run)
+    install_fake_synthesize(monkeypatch, [])
+
+    assert rs.main([]) == 0
+
+    assert overlapping == [2]
+    assert "another run holds the writer lock" in capsys.readouterr().err
+    first, _ = written_record(publication)  # exactly one record was published
+    assert first["supersedes"] == publication.latest_synth
+    lookup = (publication.records, NOMINAL, "synthesis-only")
+    assert run_flow.latest_record_of_kind(*lookup) == first["record_id"]
+
+    assert rs.main([]) == 0  # the lock was released
+
+    second, _ = written_record(publication)
+    assert second["supersedes"] == first["record_id"]
+    assert run_flow.latest_record_of_kind(*lookup) == second["record_id"]
+
+
 def test_written_record_supersedes_latest_synthesis_in_its_corner(publication, monkeypatch):
     lookups: list[str] = []
 

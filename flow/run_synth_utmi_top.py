@@ -37,14 +37,20 @@ shared worker's `klt` does not have and this repo does not install into host
 tools. The default `--fv-klt` is therefore a throwaway uvx environment:
 `uvx --from klayout-tools==0.8.0 --with cocotb==2.0.1 klt`.
 
-Exit codes: 0 recorded, 2 a stage or the environment failed outright, 1 the
-two synthesis runs disagreed.
+One run at a time per checkout: a run holds a lock under flow/build/utmi-top/
+from before it picks its record ID until the record and manifest are written,
+so records are published in ID order and the `supersedes` chain cannot fork. A
+run started while another holds the lock is refused.
+
+Exit codes: 0 recorded, 2 a stage or the environment failed outright (or another
+run holds the lock), 1 the two synthesis runs disagreed.
 """
 
 from __future__ import annotations
 
 import argparse
 import datetime as dt
+import fcntl
 import json
 import os
 import re
@@ -289,7 +295,21 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--fv-klt", default=DEFAULT_FV_KLT, help="command prefix for klt functional-verification")
     args = ap.parse_args(argv)
+    if args.dry_run:
+        return run(args)
 
+    SCRATCH.mkdir(parents=True, exist_ok=True)
+    with (SCRATCH / "writer.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("run_synth_utmi_top: another run holds the writer lock; retry when it has finished", file=sys.stderr)
+            return 2
+        return run(args)
+
+
+def run(args: argparse.Namespace) -> int:
+    """Synthesize, verify and publish one record; `main` holds the writer lock."""
     template = SYNTH_REQUEST.read_bytes()
     request = run_flow.resolve_synth(template.decode("utf-8"))
     request_bytes = run_flow.json_bytes(request)
