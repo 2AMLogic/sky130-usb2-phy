@@ -93,6 +93,7 @@ EVIDENCE_DIR = SIGNOFF_DIR / "evidence"
 
 sys.path.insert(0, str(REPO_ROOT / "flow"))
 from record_projections import (  # noqa: E402  (path set above on purpose)
+    ANALOG_REPORT_FILENAMES,
     LAYOUT_OF_RECORD_CORNER,
     SKY130_ERC_DECK,
     compare_cited_suite,
@@ -739,10 +740,13 @@ NATIVE_LEAVES = (
     "se_receiver_dm",
     "se_receiver_dp",
 )
-LVS_ENGINES = {"lvs-report.json": "klayout-runset", "lvs-curated-report.json": "klayout"}
+LVS_ENGINES = {
+    ANALOG_REPORT_FILENAMES["lvs"]: "klayout-runset",
+    ANALOG_REPORT_FILENAMES["lvs_curated"]: "klayout",
+}
 NATIVE_ROLES = {
-    "drc-report.json": "drc",
-    "erc-supply-report.json": "erc",
+    ANALOG_REPORT_FILENAMES["drc_curated"]: "drc",
+    ANALOG_REPORT_FILENAMES["erc"]: "erc",
     **dict.fromkeys(LVS_ENGINES, "lvs"),
 }
 NATIVE_CITATIONS = {
@@ -790,7 +794,7 @@ def _native_inputs(envelope: dict, name: str) -> list[tuple[str, str | None, str
             ),
         ]
     layout = envelope.get("file") or {}
-    if name == "erc-supply-report.json":
+    if name == ANALOG_REPORT_FILENAMES["erc"]:
         spec_hash = ((envelope.get("provenance") or {}).get("spec") or {}).get(
             "content_hash"
         )
@@ -850,7 +854,7 @@ def _verify_native_report(
     if name in LVS_ENGINES and envelope.get("engine") != LVS_ENGINES[name]:
         fail(f"{rel}: expected LVS engine {LVS_ENGINES[name]}")
         clean = False
-    if name == "erc-supply-report.json":
+    if name == ANALOG_REPORT_FILENAMES["erc"]:
         deck = (envelope.get("provenance") or {}).get("deck")
         if not isinstance(deck, dict) or not is_pinned_erc_deck(deck):
             fail(

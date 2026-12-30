@@ -75,6 +75,7 @@ FLOW_DIR = REPO_ROOT / "flow"
 
 sys.path.insert(0, str(FLOW_DIR))
 from record_projections import (  # noqa: E402  (path set above on purpose)
+    ANALOG_REPORT_FILENAMES,
     LAYOUT_OF_RECORD_CORNER,
     LAYOUT_OF_RECORD_DECISION,
     SKY130_ERC_DECK,
@@ -2194,15 +2195,12 @@ def find_chain_anomalies(
 # --------------------------------------------------------------------------
 ANALOG_SUBSTRATE_ISOLATION_CUTOFF = "20261124-015258-bc17801-se_receiver_dp"
 ANALOG_ISOLATION_LAYER_IDS = {"dnwell": "64/18", "nwell": "64/20"}
-ANALOG_REPORT_NAMES = (
-    "drc-report.json",
-    "drc-native-report.json",
-    "lvs-report.json",
-    "erc-supply-report.json",
+ANALOG_REPORT_NAMES = tuple(
+    ANALOG_REPORT_FILENAMES[stage] for stage in ("drc_curated", "drc_native", "lvs", "erc")
 )
 # The reports the post-cutoff comparisons read, each parsed from the bytes
 # its provenance digest came from (issue #699).
-ANALOG_REPORTS = ("erc-supply-report.json", "lvs-curated-report.json")
+ANALOG_REPORTS = (ANALOG_REPORT_FILENAMES["erc"], ANALOG_REPORT_FILENAMES["lvs_curated"])
 VALID_ANALOG_POWER_STATUSES = {"match", "mismatch", "unchecked"}
 
 
@@ -2298,9 +2296,10 @@ def _check_analog_erc_substrate_isolation(
                     f"a nonnegative number (got {area!r})",
                 )
 
-    report = load_report(cited_rows, "erc-supply-report.json", reads)
+    report_name = ANALOG_REPORT_FILENAMES["erc"]
+    report = load_report(cited_rows, report_name, reads)
     if report is None:
-        findings.add(tag, f"{name}: erc-supply-report.json is not a readable cited artifact")
+        findings.add(tag, f"{name}: {report_name} is not a readable cited artifact")
         return
     expected = analog_erc_fields(report)
     rep_short_checked = expected["supply_short_checked"]
@@ -2308,20 +2307,20 @@ def _check_analog_erc_substrate_isolation(
     if "erc.supply_short.substrate" not in rep_short_checked or rep_short_inapp:
         findings.add(
             tag,
-            f"{name}: frozen erc-supply-report.json did not decide substrate isolation "
+            f"{name}: frozen {report_name} did not decide substrate isolation "
             f"(checked={rep_short_checked!r}, inapplicable={rep_short_inapp!r})",
         )
     if report.get("erc_status") != "clean" or report.get("erc_finding_count") != 0 or report.get("erc_findings"):
         findings.add(
             tag,
-            f"{name}: frozen erc-supply-report.json is not clean "
+            f"{name}: frozen {report_name} is not clean "
             f"(erc_status={report.get('erc_status')!r}, findings={report.get('erc_finding_count')!r})",
         )
     for key, value in expected.items():
         if erc.get(key) != value:
             findings.add(
                 tag,
-                f"{name}: stages.erc.{key} is {erc.get(key)!r} but erc-supply-report.json says {value!r}",
+                f"{name}: stages.erc.{key} is {erc.get(key)!r} but {report_name} says {value!r}",
             )
 
 
@@ -2357,9 +2356,10 @@ def _check_analog_curated_lvs_supply(
     erc = stages.get("erc") if isinstance(stages.get("erc"), dict) else {}
     supply_nets = set((erc.get("supply_islands") or {}).keys())
     power = _check_analog_lvs_power_connectivity(lvs_cur, "lvs_curated", name, findings)
-    report = load_report(cited_rows, "lvs-curated-report.json", reads)
+    report_name = ANALOG_REPORT_FILENAMES["lvs_curated"]
+    report = load_report(cited_rows, report_name, reads)
     if report is None:
-        findings.add(tag, f"{name}: lvs-curated-report.json is not a readable cited artifact")
+        findings.add(tag, f"{name}: {report_name} is not a readable cited artifact")
         return
     rep_power = report.get("power_connectivity") or {}
     expected_power = {"status": rep_power.get("status"), "reason": rep_power.get("reason")}
@@ -2367,7 +2367,7 @@ def _check_analog_curated_lvs_supply(
         findings.add(
             tag,
             f"{name}: stages.lvs_curated.power_connectivity is {power!r} but "
-            f"lvs-curated-report.json says {expected_power!r}",
+            f"{report_name} says {expected_power!r}",
         )
     expected_corr = supply_net_correspondence(report, supply_nets)
     if lvs_cur.get("supply_net_correspondence") != expected_corr or len(expected_corr) < len(supply_nets):
@@ -2572,7 +2572,7 @@ def check_analog_layout(
         names = {Path(str(a.get("path", ""))).name for a in artifacts if isinstance(a, dict)}
         required = set(ANALOG_REPORT_NAMES)
         if f"layout/analog/{meta.get('block')}/request-lvs-curated.json" in hashed:
-            required.add("lvs-curated-report.json")
+            required.add(ANALOG_REPORT_FILENAMES["lvs_curated"])
         missing = sorted(required - names)
         if missing:
             findings.add(tag, f"{name}: provenance.artifacts omits report(s) {missing}")
