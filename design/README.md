@@ -188,7 +188,7 @@ an output.
 `RXDP` / `RXDM` are on the 3.3 V I/O rail. `rtl/usb_utmi_top.v` takes
 them as `dp`/`dm`, 1.8 V core inputs, since #866 beside the differential
 receiver's `rxd`: the pair qualifies each sampled cell as J/K and reports
-SE0, EOP, bus reset, suspend and `LineState`, and does not carry the data
+SE0, EOP, bus reset and `LineState`, and does not carry the data
 (`spec/decision-records/0015`, proposed). **No level shifter is designed
 here**; the 3.3 V to 1.8 V crossing belongs to the integration issue.
 

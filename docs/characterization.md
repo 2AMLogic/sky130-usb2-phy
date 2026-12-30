@@ -51,7 +51,7 @@ records. See §4 for the scope of those records.
 ## 1. Evidence records this report indexes
 
 §2 names the analog sim records row by row, and §1.1 gives the account of
-their re-qualification. §1.2 to §1.7 date the digital flow re-mints.
+their re-qualification. §1.2 to §1.12 cover the digital flow re-mints.
 
 The stub's records are in
 [`flow/smoke-utmi_stub/records/`](../flow/smoke-utmi_stub/records/). The
@@ -431,6 +431,27 @@ item 2 attestation and reproduced the four committed layout files byte for
 byte. No request, constraint or check changed, item 5 (digital) stays
 uncited, and the verdict is unchanged at 17 of 22.
 
+### 1.12 Ten-sample EOP reception and removal of unused RX status (#1080, #1011)
+
+A modeled 82 ns EOP can reach the framer as ten SE0 samples. The receive
+path now delivers exactly the sent byte with `rxd` held or toggled at any
+one of those samples, including after a stretched final K. Retiring the
+suspend detector and its unused status crossings leaves bus reset in the
+framer and an eight-bit J counter for SYNC recovery. Synthesis at `3492601f`
+mapped 880 cells including 298 flip-flops (previously 995 and 325),
+with cell area 11,293.33 µm².
+
+| Experiment | New record | Verification |
+|---|---|---|
+| Synthesis | `20261230-001116-3492601-tt_025C_1v80` | Two byte-identical netlists. UTMI RTL 41/41, gate-level 40/41. The synchronizer-depth test reads an RTL name removed by synthesis. |
+| Physical, six corners | `20261230-003007-3492601-<corner>` | All six time the same routed DEF. Setup WNS ranges from +1.634 to +5.488 ns, hold WNS from +0.040 to +0.119 ns. |
+| Post-layout at nominal | `20261230-003346-3492601-tt_025C_1v80` | SDF-annotated regression 39/39. The full suite passed 39/41 with the two declared internal-signal lookups failing. |
+
+The layout of record has GDS digest `35ee4c1c…`
+and DEF digest `2b7e2961…`. DRC found zero violations
+under the pinned curated deck. LVS matched, including power connectivity.
+ERC found one connected island on each supply and checked both ties.
+
 ## 2. `spec/usb2-phy.md` §6 — per-row evidence index
 
 Rows are cited by the handle in the `Row` column of §6's table, written
@@ -545,7 +566,7 @@ fires, and none exists.
 recovers the data from, `rxd`, the differential receiver's output of
 §6-09 / §6-10 (`spec/decision-records/0015`, proposed): the two rows'
 leaf now has its consumer, and the single-ended pair qualifies each cell
-and reports SE0, EOP, reset and suspend
+and detects SE0, EOP and bus reset
 (`verification/test_usb_utmi_top.py`, section 7). Since #859 it also
 drives `pullup_en` from synchronized `TermSelect`.
 [`verification/request-usb-utmi_top.json`](../verification/request-usb-utmi_top.json)

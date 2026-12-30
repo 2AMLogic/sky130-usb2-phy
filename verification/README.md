@@ -267,8 +267,8 @@ What it covers (mapping to issue #13's acceptance criteria):
   using a latency-agnostic de-duplicated-subsequence comparison — see the
   test file's module docstring for why an absolute-timestamp comparison
   would be too tight given the CDC latency involved).
-- **Bus reset (sustained SE0) / suspend (sustained idle J) detection**
-  (`test_bus_reset_detected_on_sustained_se0`, `test_suspend_detected_on_sustained_idle_j`).
+- **Bus reset detection** (`test_bus_reset_detected_on_sustained_se0`) checks
+  the framer's internal 2.5 µs SE0 detector. The link times suspend from `LineState`.
 - **A short EOP is received at every phase and rate** (issue #999)
   (`test_short_eop_is_received_over_all_phases_and_rate_tolerances`): USB
   2.0 lets a full-speed receiver see as little as 82 ns of SE0 in an EOP
@@ -280,7 +280,7 @@ What it covers (mapping to issue #13's acceptance criteria):
   packet at each of the 12 oversampling phases, at nominal timing and at
   both ends of the ±2500 ppm rate tolerance (section 7.1.11) with host
   and device offset in opposite directions: 576 of 576 cases byte-exact,
-  no `RxError`, no `BusReset`, `RxActive` down inside the EOP window. No
+  no `RxError`, no bus reset, `RxActive` down inside the EOP window. No
   phase is left out; the scenario's own packet locks the SYNC at each one
   first (#1000 is fixed).
 - **A short EOP behind a displaced pair**
@@ -289,15 +289,20 @@ What it covers (mapping to issue #13's acceptance criteria):
   (the window of `spec/decision-records/0018`) at every phase, with `rxd`
   holding its last level through the SE0, reading it as K and reading it
   as J -- 72 of 72 received the same way. The `rxd` transition that ends
-  the SE0 then falls eight cycles into the run the pair shows, the least
-  margin the detector's threshold has over an SE0 that must be accepted.
+  the SE0 then falls eight cycles into the run the pair shows.
+- **An 82 ns EOP captured in ten samples** (#1080)
+  (`test_ten_sample_eop_with_rxd_transition`): delay capture of the
+  leading edge by one clock and sweep a single `rxd` change through all
+  ten SE0 samples, plus a held control. Both a J ending and a K ending
+  with eight clocks of dribble must deliver only the sent byte, without
+  `RxError`, and with one `RxActive` interval ending in the EOP window.
 - **14 ns of SE0 at a transition is not an EOP** (issue #999)
   (`test_se0_of_14_ns_at_a_transition_is_not_an_eop`): both lines low for
   the full 14 ns of TFST (section 7.1.4.1: "Logic in the receiver must
   ensure that that this is not interpreted as an SE0") at every
   transition of a packet, at each of the 12 phases for two packets: the
   packet is received byte-exact, `RxActive` forms one interval inside the
-  EOP window, and `BusReset` never asserts.
+  EOP window, and the reset detector never asserts.
 
 `verification/usbfs/timing.py`'s `TimingConfig` gained an
 `allow_out_of_spec` escape hatch (default `False`, existing behavior
@@ -317,7 +322,7 @@ instead:
   worst case of `sim/receiver-edge-skew` (11.03 / -5.19 / -2.96 / 13.48 ns)
   and then held both low for the full 14 ns of USB 2.0 section 7.1.4.1 at
   every transition; the packet is received byte-exact, `RxActive` forms one
-  interval inside the EOP window, and `BusReset` never asserts.
+  interval inside the EOP window, and the reset detector never asserts.
 
 ## `test_usb_bit_sync.py`: the 4x falling-edge capture schedule (issue #841)
 
@@ -632,7 +637,7 @@ control synchronizer to one flop, fails the corresponding depth test.
 
 The receive path takes bit timing and the bit level from `rxd` (USB 2.0
 section 7.1.4.1) and reads the single-ended pair for the J/K qualification
-of each sampled cell, SE0 and EOP, bus reset, suspend and `LineState`. The
+of each sampled cell, SE0 and EOP, bus reset and `LineState`. The
 stimulus is `usbfs.transceiver.SplitReceiverTransceiver`: `rxd` switches at
 the differential crossover, the pair switches a `ReceiverSkew` later or
 earlier, and every test reads the driven writes back to prove the

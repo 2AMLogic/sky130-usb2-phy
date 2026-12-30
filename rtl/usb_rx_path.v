@@ -17,20 +17,13 @@
 // the single-ended pair. Which of them carries the data is
 // `spec/decision-records/0015-pad-side-receive-interface.md` (issue #866):
 // bit timing and the bit level come from `rxd` (USB 2.0 section 7.1.4.1),
-// and the pair is read for SE0 and EOP, bus reset, suspend, the J/K
+// and the pair is read for SE0 and EOP, bus reset, the J/K
 // qualification of each sampled cell and `LineState`.
 `default_nettype none
 
 module usb_rx_path #(
-    // Passed through to usb_rx_framer.v. Defaults are the spec-correct
-    // values (2.5 us reset / 3 ms suspend detection at 144 MHz); a
-    // testbench MAY override them (e.g. to keep a suspend-detection cocotb
-    // test's simulated cycle count tractable) -- see verification/test_usb_rx.py.
-    // Overriding does not change the *mechanism* under test, only how long
-    // it takes to trip, so this is not a relaxation of the acceptance
-    // criterion.
+    // Framer bus reset threshold (2.5 us at 144 MHz) and packet watchdog.
     parameter integer RESET_DETECT_CYCLES   = 360,
-    parameter integer SUSPEND_DETECT_CYCLES = 432_000,
     parameter integer MAX_PACKET_CYCLES     = 200_000,
     // Passed to usb_rx_framer.v: how long, in clk_144 cycles, the line
     // must idle in J to release the SYNC search after an aborted packet
@@ -39,7 +32,7 @@ module usb_rx_path #(
     parameter integer SYNC_HOLD_IDLE_CYCLES = 192,
     // Passed to usb_rx_framer.v: how long, in clk_144 cycles, an SE0 must
     // be to end a packet when the line returns to J (issue #999) -- the
-    // longer half either side of the last rxd transition inside it, and
+    // longer half including the last rxd transition sample itself, and
     // the whole of an SE0 with none. 6 and 4, the defaults, are for the 12x
     // schedule at 144 MHz. On the 4x schedule below a cycle is 20.8 ns, 82 ns
     // is at least three cycles and 14 ns at most one: its bench sets 3 and 2
@@ -85,12 +78,7 @@ module usb_rx_path #(
     output wire [7:0]  DataIn,
     output wire        RxActive,
     output wire        RxError,
-    output wire [1:0]  LineState,
-
-    // Bus reset / suspend status -- see usb_rx_framer.v's header for why
-    // these are exposed beyond the literal UTMI port table.
-    output wire BusReset,
-    output wire Suspend
+    output wire [1:0]  LineState
 );
 
     wire rst_144_n;
@@ -155,12 +143,9 @@ module usb_rx_path #(
     wire        rx_byte_valid_144;
     wire [7:0]  rx_byte_144;
     wire        rx_error_144;
-    wire        bus_reset_144;
-    wire        suspend_144;
 
     usb_rx_framer #(
         .RESET_DETECT_CYCLES  (RESET_DETECT_CYCLES),
-        .SUSPEND_DETECT_CYCLES(SUSPEND_DETECT_CYCLES),
         .MAX_PACKET_CYCLES    (MAX_PACKET_CYCLES),
         .SYNC_HOLD_IDLE_CYCLES(SYNC_HOLD_IDLE_CYCLES),
         .EOP_SE0_MIN_CYCLES   (EOP_SE0_MIN_CYCLES),
@@ -179,9 +164,7 @@ module usb_rx_path #(
         .rx_byte_valid      (rx_byte_valid_144),
         .rx_byte            (rx_byte_144),
         .rx_active          (rx_active_144),
-        .rx_error           (rx_error_144),
-        .bus_reset_detected (bus_reset_144),
-        .suspend_detected   (suspend_144)
+        .rx_error           (rx_error_144)
     );
 
     wire [1:0] line_state_144;
@@ -203,8 +186,6 @@ module usb_rx_path #(
         .rx_active_144   (rx_active_144),
         .rx_error_144    (rx_error_144),
         .line_state_144  (line_state_144),
-        .bus_reset_144   (bus_reset_144),
-        .suspend_144     (suspend_144),
 
         .clk_utmi        (clk_utmi),
         .rst_utmi_n      (rst_utmi_n),
@@ -212,9 +193,7 @@ module usb_rx_path #(
         .DataIn          (DataIn),
         .RxActive        (RxActive),
         .RxError         (RxError),
-        .LineState       (LineState),
-        .BusReset        (BusReset),
-        .Suspend         (Suspend)
+        .LineState       (LineState)
     );
 
 endmodule

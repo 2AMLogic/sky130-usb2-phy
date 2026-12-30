@@ -1,5 +1,5 @@
 // usb_rx_framer.v -- SOP/SYNC lock, EOP detection, deserialization, and
-// bus reset / suspend detection (issue #13, blocks 4, 5, and 8).
+// bus reset detection (issue #13, blocks 4, 5, and 8).
 //
 // Domain: 144 MHz recovery clock.
 //
@@ -86,44 +86,32 @@
 //     14 ns (TFST), and "Logic in the receiver must ensure that that this
 //     is not interpreted as an SE0" (section 7.1.4.1, Table 7-9).
 //
-// After the two-flop synchronizer a 14 ns interval is at most three cycles
-// and an 82 ns one at least eleven (both hold at +/-2500 ppm, section
-// 7.1.11). A transmitter sends 160 to 175 ns of SE0 (TFEOPT), so a packet
-// that has crossed a cable or a hub is the short case.
+// At 144 MHz a 14 ns interval covers at most three rising edges and an
+// 82 ns interval at least eleven (also at +/-2500 ppm, section 7.1.11).
+// If the first synchronizer flop captures SE0 entry one clock late and
+// exit on time, the latter can reach the framer as just ten samples.
+// A transmitter sends 160 to 175 ns of SE0 (TFEOPT), so a packet that
+// has crossed a cable or a hub is the short case.
 //
-// Duration alone does not separate them once the single-ended pair is
-// displaced from the differential receiver, as each output may be by up
-// to three clk_144 cycles (20.8 ns, spec/decision-records/0018; measured
-// 13.48 ns after `rxd` and 6.40 ns before it, spec/decision-records/0015):
-// the ends of an 82 ns SE0 moved toward each other by that window leave
-// 40 ns, and the both-low of a transition moved apart by it is 56 ns.
-// What does separate them is where the differential transition sits.
-// `rxd_edge` (usb_bit_sync.v's `edge_detect`) marks it. The both-low a
-// transition causes is centred on that crossover, so with the crossover
-// inside the run neither half of the run is longer than 7 ns + the
-// displacement, and on the side after it not longer than that plus the
-// cycle the verdict is read in: three and four cycles as measured, four
-// and five at the window, against the threshold of six. A true SE0 has
-// `rxd` transitions at its ends only, which leaves the far side of the
-// run at least 82 - 20.8 = 61 ns, eight cycles. So the run ends a
-// packet when either half, on either side of the last `rxd_edge` inside
-// it, is at least `EOP_SE0_MIN_CYCLES` cycles. A run with no `rxd_edge`
-// in it is counted whole against `EOP_SE0_QUIET_MIN_CYCLES`: a pair
-// displaced together shows TFST as it is, at most three cycles, and the
-// shrunk 82 ns SE0 is five. Six and four: no run shorter than 27.8 ns
-// ends a packet, and none does whose halves about an `rxd_edge` are both
-// under six cycles. A both-low the pair shows only after its crossover
-// (the falling output more than 7 ns late) is counted whole, so it ends a
-// packet if the pair shows it for four cycles: TFST plus the rise's
-// delay beyond the fall's. (The differential receiver defines no level in
-// SE0, and this reads only its transitions, never its level: a receiver
-// whose output holds, or reads K or J, through SE0 is treated the same.
-// One whose output toggled inside a true SE0 would cut the run in two --
-// hysteresis keeps it from doing that, spec/decision-records/0016.)
+// At 144 MHz DR-0018 bounds each single-ended output crossing directly
+// to within three clocks of the RXD crossing at a data transition. TFST
+// describes the bus waveform and adds no time to that pin-to-pin window.
+// With ideal sampling, crossings at most 3T apart are captured at most
+// three edges apart at any clock phase. If the pair reads SE0 across
+// rxd_edge, at most three samples precede that edge sample and at most
+// three follow it. Five on either side (excluding the edge) qualify an
+// EOP: two counts above this bound. Even five sampling instants alone
+// span 4T, one period longer than the allowed 3T offset.
+// A transition whose SE0 misses the edge sample lies wholly on one side
+// and lasts at most three samples; a quiet run needs four to qualify.
+// Of ten SE0 samples split by one rxd_edge, nine remain on its two
+// sides, so at least one side reaches five. With RXD held, the quiet
+// threshold applies. Neither decision depends on RXD's level in SE0.
 //
 // On the 4x schedule (FALLING_EDGE_CAPTURE, 48 MHz) a cycle is 20.8 ns:
 // 14 ns is at most one cycle and 82 ns at least three, and the 4x bench
-// (verification/request-usb-rx-eop-4x.json) sets 3 and 2. Those separate
+// (verification/request-usb-rx-eop-4x.json) requires two samples on
+// either side excluding the edge, or two quiet samples. Those separate
 // the two where the pair switches with `rxd`; a displaced pair is covered
 // at 144 MHz only, where a cycle is a twelfth of the SE0.
 //
@@ -153,47 +141,22 @@
 // over (SOP lock, above).
 //
 // ---------------------------------------------------------------------
-// Bus reset / suspend detection (block 8)
+// Bus reset detection (block 8)
 // ---------------------------------------------------------------------
-// Free-running counters, independent of SOP/EOP framing state, watch for
-// sustained SE0 (bus reset, USB 2.0 section 7.1.7.3) or sustained idle J
-// (suspend, section 7.1.7.6) directly on `dp_sync`/`dm_sync`, at the
-// thresholds `verification/usbfs/timing.py` names
-// (`RESET_DETECT_MIN_NS` / `SUSPEND_DETECT_MIN_NS`). `se0_run` is the
-// same counter the EOP detector reads; bus reset is 2.5 us of SE0 against
-// an EOP's 82 to 175 ns, and its detection is unchanged by issue #999.
-//
-// **Design note, since the decision record's Decision 4 UTMI port table
-// allocates no dedicated port for these:** per that table, `Reset` and
-// `SuspendM` are both Link->PHY *inputs* (the link controller commands
-// reset/suspend; it does not receive a PHY-sourced pin telling it the
-// bus is in one). A real link controller derives "bus reset in progress"
-// / "bus suspended" by watching `LineState` itself over time, exactly
-// what this block does internally. Because issue #13 (block 8) names
-// this detection as this repo's own job and an explicit acceptance
-// criterion ("detected and reported"), this module exposes the detected
-// conditions directly (`bus_reset_detected` / `suspend_detected`,
-// carried to the UTMI domain by `usb_rx_cdc.v` alongside
-// `RxActive`/`RxError`/`LineState`) as a documented extension beyond the
-// literal port table, not a silently invented UTMI signal -- a future
-// link-controller integration can either consume these directly or
-// re-derive them from `LineState` with its own timer.
+// A sustained SE0 (2.5 us at full speed) ends reception even if the line
+// never returns to J. The link observes bus reset and suspend through
+// LineState. The idle J counter here only releases the SYNC hold.
 `default_nettype none
 
 module usb_rx_framer #(
     parameter integer RESET_DETECT_CYCLES   = 360,     // 2.5 us @ 144 MHz
-    parameter integer SUSPEND_DETECT_CYCLES = 432_000,  // 3 ms @ 144 MHz
     parameter integer MAX_PACKET_CYCLES     = 200_000,  // missing-EOP watchdog
     // Idle J, in clk_144 cycles, that releases the SYNC search after an
     // abort when no EOP comes (see header): sixteen bit times at 12x,
-    // 144 MHz, read off the suspend detector's `j_run`.
+    // 144 MHz.
     parameter integer SYNC_HOLD_IDLE_CYCLES = 192,
-    // EOP's SE0, in clk_144 cycles (see header): the longer half, either
-    // side of the last rxd transition inside the SE0, must reach
-    // EOP_SE0_MIN_CYCLES; an SE0 with no rxd transition inside it must
-    // reach EOP_SE0_QUIET_MIN_CYCLES. 6 and 4 at 12x, 144 MHz; 3 and 2 on
-    // the 4x schedule, 48 MHz, where 14 ns is at most one cycle and 82 ns
-    // at least three.
+    // Minimum SE0 samples on either side including the edge sample, and
+    // minimum whole run when quiet. 12x uses 6 and 4, 4x uses 3 and 2.
     parameter integer EOP_SE0_MIN_CYCLES    = 6,
     parameter integer EOP_SE0_QUIET_MIN_CYCLES = 4,
     // 1: the retired strobe-qualified detector (SE0, SE0, J at bit_strobe),
@@ -222,11 +185,7 @@ module usb_rx_framer #(
     output reg        rx_byte_valid,
     output reg  [7:0] rx_byte,
     output reg        rx_active,
-    output reg        rx_error,
-
-    // Block 8 -- see header.
-    output reg         bus_reset_detected,
-    output reg         suspend_detected
+    output reg        rx_error
 );
 
     // ---- SYNC pattern search ----
@@ -252,8 +211,13 @@ module usb_rx_framer #(
     end
 
     // ---- EOP detection ----
-    localparam integer RUN_W = 20;  // >= ceil(log2(SUSPEND_DETECT_CYCLES+1))
-    reg [RUN_W-1:0] se0_run, j_run;
+    localparam integer SE0_MAX = RESET_DETECT_CYCLES > EOP_SE0_QUIET_MIN_CYCLES
+                               ? RESET_DETECT_CYCLES : EOP_SE0_QUIET_MIN_CYCLES;
+    localparam integer SE0_W = SE0_MAX > 0 ? $clog2(SE0_MAX + 1) : 1;
+    localparam integer J_W = SYNC_HOLD_IDLE_CYCLES > 0 ? $clog2(SYNC_HOLD_IDLE_CYCLES + 1) : 1;
+    reg [SE0_W-1:0] se0_run;
+    reg [J_W-1:0] j_run;
+    reg bus_reset_detected;
     wire se0_now = ~dp_sync & ~dm_sync;
     wire j_now   = dp_sync & ~dm_sync;
 
@@ -326,18 +290,14 @@ module usb_rx_framer #(
                 end
             end
 
-            // The half before the transition is se0_age. The half after it
-            // runs to the cycle the verdict is read in, the first of J: in
-            // that cycle se0_since still counts, so the half is one more,
-            // written as a compare against one less, which cannot overflow
-            // at the count's ceiling (EOP_SE0_MIN_CYCLES is at least 1).
-            wire se0_half_long_enough =
-                (se0_age   >= EOP_SE0_MIN_CYCLES[AGE_W-1:0]) ||
-                (se0_since >= EOP_SE0_MIN_CYCLES[AGE_W-1:0] - 1'b1);
+            // Neither counter includes the transition sample. Credit it
+            // to either side by comparing against one less than the minimum.
+            localparam [AGE_W-1:0] SIDE_MIN = EOP_SE0_MIN_CYCLES[AGE_W-1:0] - 1'b1;
+            wire se0_half_long_enough = (se0_age >= SIDE_MIN) || (se0_since >= SIDE_MIN);
 
             assign line_eop = j_now &&
                               (se0_edge_seen ? se0_half_long_enough
-                               : (se0_run >= EOP_SE0_QUIET_MIN_CYCLES[RUN_W-1:0]));
+                               : (se0_run >= EOP_SE0_QUIET_MIN_CYCLES[SE0_W-1:0]));
         end
     endgenerate
 
@@ -358,7 +318,7 @@ module usb_rx_framer #(
     // `rx_active` (see header, SOP lock). `line_eop` and `j_run` are the
     // free-running readings the release is taken from.
     wire packet_abandoned = rx_active && (stuff_err || watchdog_timeout);
-    wire sync_hold_release = line_eop || (j_run >= SYNC_HOLD_IDLE_CYCLES[RUN_W-1:0]);
+    wire sync_hold_release = line_eop || (j_run >= SYNC_HOLD_IDLE_CYCLES[J_W-1:0]);
 
     always @(posedge clk_144 or negedge rst_144_n) begin
         if (!rst_144_n) begin
@@ -370,19 +330,17 @@ module usb_rx_framer #(
         end
     end
 
-    // ---- reset / suspend free-running counters ----
+    // ---- bus reset and SYNC-hold idle counters ----
     // (se0_run and j_run are declared with the EOP detector above.)
     always @(posedge clk_144 or negedge rst_144_n) begin
         if (!rst_144_n) begin
-            se0_run <= {RUN_W{1'b0}};
-            j_run   <= {RUN_W{1'b0}};
+            se0_run <= {SE0_W{1'b0}};
+            j_run   <= {J_W{1'b0}};
             bus_reset_detected <= 1'b0;
-            suspend_detected   <= 1'b0;
         end else begin
-            se0_run <= se0_now ? (&se0_run ? se0_run : se0_run + 1'b1) : {RUN_W{1'b0}};
-            j_run   <= j_now   ? (&j_run   ? j_run   : j_run   + 1'b1) : {RUN_W{1'b0}};
-            bus_reset_detected <= (se0_run >= RESET_DETECT_CYCLES[RUN_W-1:0]);
-            suspend_detected   <= (j_run   >= SUSPEND_DETECT_CYCLES[RUN_W-1:0]);
+            se0_run <= se0_now ? (&se0_run ? se0_run : se0_run + 1'b1) : {SE0_W{1'b0}};
+            j_run   <= j_now   ? (&j_run   ? j_run   : j_run   + 1'b1) : {J_W{1'b0}};
+            bus_reset_detected <= (se0_run >= RESET_DETECT_CYCLES[SE0_W-1:0]);
         end
     end
 

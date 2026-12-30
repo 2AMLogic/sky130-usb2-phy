@@ -317,7 +317,7 @@ corner are in the post-layout record the re-mint of #866 cites.
 **The decision** (`spec/decision-records/0015`, proposed): bit timing and
 the bit level come from `rxd`, the differential receiver's output, as USB
 2.0 section 7.1.4.1 requires; the single-ended pair is read for the J/K
-qualification of each sampled cell, SE0 and EOP, bus reset, suspend and
+qualification of each sampled cell, SE0 and EOP, bus reset and
 `LineState`. The sampler itself is unchanged (§1): the same 12x
 oversampling, the same hard resync on every transition, the same
 `CENTER_PHASE = 6`.
@@ -371,18 +371,31 @@ at one, two and three cycles in five arrangements of the pair (late, early,
 each output falling late and rising early, the reverse, and two receivers
 that disagree); the constant is `SKEW_TOLERANCE_CYCLES`.
 
-**Both lines low or both high across a transition** is covered by (ii)
-and (iii) and by what reads the pair. The indication lasts until the later
-output switches (16.44 ns measured, 14 ns allowed by TFST for both-low),
-which (ii) requires to be before the sample; and it can never be an EOP or
-a reset. Since #999 the EOP is qualified by the duration of its SE0 on
-every clk_144 cycle (`rtl/usb_rx_framer.v`): an SE0 ends a packet when the
-pair shows it for four cycles (27.8 ns) with no `rxd` transition inside
-it, or when one side of the `rxd` transition inside it is six cycles, and
-14 ns is at most three cycles, centred on that transition. A bus reset
-needs 2.5 us. Driven with
+**Both lines low or both high across a transition.** DR-0018 §1 measures
+each receiver output crossing from the `rxd` crossing, with an absolute
+limit of three recovery periods (3T). TFST describes the both-low time on
+the bus. Its 14 ns is already covered by the pin window. At any phase of
+an ideal clock, two crossings at most 3T apart are captured at most three
+clock edges apart. When the synchronized SE0 straddles the sampled
+crossover, at most three samples lie on either side, excluding that sample.
+The framer requires five on one side to declare EOP on return to J. That
+leaves two counts of margin against the three-sample bound. Five sampling
+instants span 4T, which exceeds the allowed pin offset by 1T (6.94 ns).
+If the SE0 misses the crossover sample entirely, it lasts at most three
+samples, below the quiet threshold of four. A true ten-sample SE0 with
+one crossover leaves nine other samples, at least five on one side.
+
+`test_data_transition_at_pin_skew_limit` puts the K-to-J crossover at
+the start of the second byte 28 ps after a rising edge, with DM falling
+3T earlier and DP rising 3T later. The framer sees three SE0 samples
+before the crossover sample and two after. Both bytes arrive with
+`RxActive` held through the data and `RxError` clear. Widening each
+offset to 3T + 7 ns at that same phase exceeds DR-0018 and yields five
+samples before the crossover, enough to end the packet early.
+
+A bus reset needs 2.5 µs of SE0. Driven with
 both lines low for the full 14 ns at every transition, the packet is
-received with one `RxActive` interval, no `RxError` and no `BusReset`
+received with one `RxActive` interval, no `RxError` and no bus reset
 (`test_both_lines_low_at_a_transition_is_not_an_eop` in
 `test_usb_utmi_top.py`;
 `test_displaced_single_ended_edges_are_received_and_are_not_se0` and
@@ -437,7 +450,7 @@ delay.
 | Section 7.1.15.1, "plus and minus a nominal quarter bit cell" | ±20.83 ns | -- |
 
 **Inside the limits: 936 cases, all byte-exact**, each with one `RxActive`
-interval, no `RxError` and no `BusReset`. The cases are 13 edge-displacement
+interval, no `RxError` and no bus reset. The cases are 13 edge-displacement
 patterns (on grid; alternating, both polarities, at 18.5 and 20.83 ns;
 next-transition and paired limits together, 18.5 / 9 ns and 20.83 / 12 ns,
 in four rotations) x two packets (a transition in every cell; seven-bit

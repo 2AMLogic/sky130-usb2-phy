@@ -91,7 +91,7 @@ sample is zero by construction, so it accepted any trace shape at all.
 
 import cocotb
 from cocotb.clock import Clock
-from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge, Timer
+from cocotb.triggers import ClockCycles, FallingEdge, ReadOnly, RisingEdge, Timer
 from cocotb.utils import get_sim_time
 
 from monitors import Monitor, RxMonitor, drive_and_receive
@@ -704,8 +704,8 @@ async def test_packet_corrupted_in_one_bit_is_not_searched_for_sync(dut):
 # spec/decision-records/0010).
 # ---------------------------------------------------------------------------
 
-# Idle ahead of SOP in the "long idle" case below: ~83 us of J, far
-# below the suspend threshold, and many times the run counter's depth.
+# Idle ahead of SOP in the "long idle" case below: ~83 us of J,
+# many times the run counter's depth.
 LONG_IDLE_BIT_TIMES = 1000
 
 
@@ -806,8 +806,8 @@ async def test_sync_one_count_ignores_idle_and_earlier_packets(dut):
 #   - 3 clk_144 cycles: `usb_bit_sync.v`'s two-flop input synchronizer
 #     and `usb_rx_framer.v`'s registration of `rx_active` off
 #     `eop_detected`, which the duration-qualified detector asserts in
-#     the first clk_144 cycle the line is J after an SE0 of
-#     `EOP_SE0_MIN_CYCLES` cycles or more (issue #999; until then the
+#     the first clk_144 cycle the line is J after a duration-qualified
+#     SE0 (issue #999; until then the
 #     terminating J's own bit strobe, one bit period, was budgeted here);
 #   - 3 clk_utmi cycles: `usb_rx_cdc.v`'s 2-flop level synchronizer (the
 #     fall can land just after an edge, so two flops cost up to just under
@@ -970,14 +970,14 @@ async def test_eop_window_check_rejects_dropped_rxactive(dut):
 # ---------------------------------------------------------------------------
 #
 # Recovery takes bit timing and the bit level from `rxd`; `dp`/`dm` are
-# read for the J/K qualification of each sampled cell, SE0 and EOP, bus
-# reset and suspend. The two single-ended outputs do not switch together
+# read for the J/K qualification of each sampled cell, SE0, EOP and bus
+# reset. The two single-ended outputs do not switch together
 # with RXD, or with each other (`sim/receiver-edge-skew`), and USB 2.0
 # section 7.1.4.1 lets both read low for up to 14 ns (TFST) at a transition
 # without that being an SE0. Here the pair is displaced at every transition
 # by the measured worst case and by the full TFST interval, and the packet
 # is still received exactly: no EOP at a transition (one RxActive interval,
-# falling inside the EOP window), no `RxError`, and no `BusReset`.
+# falling inside the EOP window), no `RxError`, and no bus reset.
 
 # Measured at `ss_-40c_3.00v`, 20 ns edges, 2.0 V crossover
 # (`docs/bit-sync-budget.md` section 7): the largest late offsets of the
@@ -990,7 +990,7 @@ _TFST_SKEW = ReceiverSkew(rxdp_fall=0.0, rxdm_rise=14.0, rxdp_rise=14.0, rxdm_fa
 
 
 class BusResetMonitor(Monitor):
-    """Records whether `BusReset` was ever asserted, once per clk_144 edge."""
+    """Records whether the framer detected bus reset, once per clk_144 edge."""
 
     def __init__(self, dut):
         super().__init__(dut)
@@ -1000,7 +1000,7 @@ class BusResetMonitor(Monitor):
         while True:
             await RisingEdge(self.dut.clk_144)
             await ReadOnly()
-            if self.dut.BusReset.value:
+            if self.dut.u_rx_framer.bus_reset_detected.value:
                 self.saw_reset = True
 
 
@@ -1011,7 +1011,7 @@ async def test_displaced_single_ended_edges_are_received_and_are_not_se0(dut):
     packet comes back byte-exact, RxActive forms one interval that falls
     inside the EOP window (the same check as
     `test_eop_deasserts_rxactive_at_correct_boundary`, measured here from
-    the driven cells of the split stimulus), and `BusReset` never asserts."""
+    the driven cells of the split stimulus), and the reset detector never asserts."""
     await start_test(dut)
     scenario = scenarios.all_zeros_payload()  # a transition in every cell
     data_bytes = scenarios.byte_stream_for_scenario(scenario)
@@ -1076,7 +1076,7 @@ async def test_linestate_matches_driven_sequence(dut):
 
 
 # ---------------------------------------------------------------------------
-# Bus reset (sustained SE0) / suspend (sustained idle J) detection.
+# Bus reset (sustained SE0) detection.
 # ---------------------------------------------------------------------------
 
 
@@ -1085,39 +1085,21 @@ async def test_bus_reset_detected_on_sustained_se0(dut):
     from usbfs.timing import RESET_DETECT_MIN_NS
 
     await start_test(dut)
-    assert dut.BusReset.value == 0
+    detected = dut.u_rx_framer.bus_reset_detected
+    assert detected.value == 0
 
     dut.dp.value = 0
     dut.dm.value = 0
     await Timer(RESET_DETECT_MIN_NS * 0.5, unit="ns")
-    assert dut.BusReset.value == 0, "reset asserted before the detection threshold"
+    assert detected.value == 0, "reset asserted before the detection threshold"
 
     await Timer(RESET_DETECT_MIN_NS * 0.75, unit="ns")
-    assert dut.BusReset.value == 1, "reset not asserted after the detection threshold"
+    assert detected.value == 1, "reset not asserted after the detection threshold"
 
     dut.dp.value = 1
     dut.dm.value = 0
-    # `BusReset` is the UTMI-domain (clk_utmi, 30 MHz) port, crossed from
-    # the 144 MHz-domain detector by a 2-flop synchronizer
-    # (rtl/usb_rx_cdc.v) -- waiting in clk_144 cycles here would be far
-    # too short to see that crossing complete (30 MHz is ~4.8x slower).
-    # Wait clk_utmi cycles instead, well beyond the input-sync + detector
-    # + CDC latency chain.
-    await ClockCycles(dut.clk_utmi, 6)
-    assert dut.BusReset.value == 0, "reset did not clear once SE0 ended"
-
-
-@cocotb.test()
-async def test_suspend_detected_on_sustained_idle_j(dut):
-    from usbfs.timing import SUSPEND_DETECT_MIN_NS
-
-    await start_test(dut)
-    assert dut.Suspend.value == 0
-
-    dut.dp.value = 1
-    dut.dm.value = 0
-    await Timer(SUSPEND_DETECT_MIN_NS * 1.02, unit="ns")
-    assert dut.Suspend.value == 1, "suspend not asserted after the detection threshold"
+    await ClockCycles(dut.clk_144, 6)
+    assert detected.value == 0, "reset did not clear once SE0 ended"
 
 
 # ---------------------------------------------------------------------------
@@ -1142,8 +1124,8 @@ async def test_suspend_detected_on_sustained_idle_j(dut):
 #
 # So an SE0 of 82 ns must end a packet and an SE0 of 14 ns at a transition
 # must not. `rtl/usb_rx_framer.v` tells them apart by duration, on every
-# clk_144 cycle: `EOP_SE0_MIN_CYCLES` (6 at 12x, 3 on the 4x schedule of
-# `test_usb_rx_4x.py`). The detector it replaces looked at the line once
+# clk_144 cycle: the thresholds count the edge sample on either side
+# (6 at 12x, 3 at 4x), or the whole quiet run (4 at 12x, 2 at 4x). The detector it replaces looked at the line once
 # per bit strobe and wanted SE0, SE0, J; it is built by
 # `request-usb-rx-eop-strobe.json` and shown here to miss the short EOP,
 # and a single-cycle threshold by `request-usb-rx-eop-single-sample.json`
@@ -1177,8 +1159,7 @@ _PHASE_MARGIN_PS = 200
 # displacement `_receive_at_phase` can drive, since its receivers must not
 # lead `rxd`. With it an 82 ns SE0 is seen whole and 20.8 ns late, and the
 # `rxd` transition that ends the SE0 falls inside the run the pair shows,
-# 61 ns (eight cycles) after that run began: the least margin
-# `EOP_SE0_MIN_CYCLES` has over an SE0 a receiver must still accept.
+# 61 ns (eight cycles) after that run began.
 EOP_PAIR_LAG_NS = 3 * CLK144_PERIOD_NS_NOMINAL
 _EOP_LAG_SKEW = ReceiverSkew(rxdp_fall=EOP_PAIR_LAG_NS, rxdm_rise=EOP_PAIR_LAG_NS,
                              rxdp_rise=EOP_PAIR_LAG_NS, rxdm_fall=EOP_PAIR_LAG_NS)
@@ -1342,7 +1323,7 @@ async def _receive_at_phase(dut, states, phase, *, se0_ns=None, skew=None,
 def _assert_received(failure, rst, mon, stamps, what,
                      clk144_period_ns=CLK144_PERIOD_NS_NOMINAL):
     assert failure is None, f"{what}: {failure}"
-    assert not rst.saw_reset, f"{what}: BusReset was asserted"
+    assert not rst.saw_reset, f"{what}: bus reset was detected"
     _assert_rxactive_eop_window(mon.active_trace, mon.sample_times_ns,
                                 window_lo_ns=stamps[0],
                                 window_hi_ns=stamps[1]
@@ -1409,11 +1390,113 @@ async def test_short_eop_is_received_over_all_phases_and_rate_tolerances(dut):
     (TFEOPR) to the 175 ns a transmitter may send (TFEOPT) ends the packet
     at every oversampling phase, at nominal timing and at both ends of the
     rate tolerance with host and device offset in opposite directions:
-    exactly the packet's bytes, no `RxError`, no `BusReset`, and `RxActive`
+    exactly the packet's bytes, no `RxError`, no bus reset, and `RxActive`
     falling inside the EOP window. Every phase is run: the control packet
     locks the SYNC at each one first."""
     received = await _sweep_eop_width(dut, CLK144_PERIOD_NS_NOMINAL)
     _log_eop_sweep(dut, received, "short-EOP sweep at 144 MHz, 12x")
+
+
+async def _sample_eop_inputs(dut, cycles=15):
+    """Record the RXD edge flag for each synchronized SE0 sample in the window."""
+    framer = dut.u_rx_framer
+    edges = []
+    for _ in range(cycles):
+        await FallingEdge(dut.clk_144)
+        if not framer.dp_sync.value and not framer.dm_sync.value:
+            edges.append(int(framer.rxd_edge.value))
+    return edges
+
+
+@cocotb.test()
+async def test_data_transition_at_pin_skew_limit(dut):
+    """A K-to-J within byte traffic at DR-0018's two opposing pin limits."""
+    await start_test(dut)
+    period_ps = round(CLK144_PERIOD_NS_NOMINAL * 1000)
+    bit_ns = 12 * period_ps / 1000
+    skew_ns = 3 * period_ps / 1000
+    data = bytes([0, 0])
+    states = packets.build_byte_stream(data)
+    # SYNC and byte one take 16 cells. K -> J starts byte two.
+    assert states[15:17] == [LineState.K, LineState.J]
+    tx = SplitReceiverTransceiver(dut.dp, dut.dm, dut.rxd)
+    mon = RxMonitor(dut)
+    mon.start()
+    try:
+        await tx.drive_idle(4)
+        await RisingEdge(dut.clk_144)
+        clock_edge_ps = get_sim_time(unit="ps")
+        # Twelve recovery clocks per cell keep the crossover 28 ps after
+        # a rising edge, the adverse sampling phase reported in review.
+        await Timer(28, unit="ps")
+        await tx.drive_states(states[:15], period_ns=bit_ns)
+        samples = cocotb.start_soon(_sample_eop_inputs(dut, cycles=24))
+        tx.skew = ReceiverSkew(rxdm_fall=-skew_ns, rxdp_rise=skew_ns)
+        crossover_cell = len(tx.cell_starts) + 1
+        await tx.drive_states(states[15:17], period_ns=bit_ns)
+        pin_times = {pin: round(t * 1000) for t, pin, _, cell in tx.events
+                     if cell == crossover_cell}
+        assert (pin_times["rxd"] - clock_edge_ps) % period_ps == 28
+        assert pin_times["rxd"] - pin_times["dm"] == 3 * period_ps
+        assert pin_times["dp"] - pin_times["rxd"] == 3 * period_ps
+        tx.skew = ReceiverSkew()
+        await tx.drive_states(states[17:], period_ns=bit_ns)
+        j_start = tx.cell_starts[-1]
+        await tx.drive_idle(8)
+    finally:
+        mon.stop()
+    # Three samples precede the crossover sample and two follow it.
+    assert await samples == [0, 0, 0, 1, 0, 0]
+    failure = _packet_failure(mon, data)
+    assert failure is None, failure
+    _assert_rxactive_eop_window(mon.active_trace, mon.sample_times_ns, j_start,
+                                j_start + bit_ns + EOP_DEASSERT_LATENCY_MAX_NS)
+
+
+@cocotb.test()
+async def test_ten_sample_eop_with_rxd_transition(dut):
+    """Accept an 82 ns EOP captured one cycle late at entry, on time at exit."""
+    await set_clocks(dut)
+    period_ps = round(CLK144_PERIOD_NS_NOMINAL * 1000)
+    width_ps = round(EOP_SE0_RECEIVER_MIN_NS * 1000)
+    tx = IdealTransceiver(dut.dp, dut.dm, drive_rxd=dut.rxd)
+    for data, last, dribble in ((b"\x03", LineState.K, 8), (b"\x02", LineState.J, 0)):
+        body = packets.build_byte_stream(data)[:-3]
+        assert body[-1] == last
+        for toggle in (None, *range(10)):
+            what = f"last {last.name}, dribble {dribble} clocks, rxd toggle {toggle}"
+            await reset_dut(dut)
+            mon = RxMonitor(dut)
+            mon.start()
+            try:
+                await tx.drive_idle(4)
+                await tx.drive_states(body)
+                if dribble:
+                    await ClockCycles(dut.clk_144, dribble)
+                await RisingEdge(dut.clk_144)
+                # Line SE0 starts 600 ps after this edge and spans 11 edges.
+                # Delay only the leading receiver edge by one clock to model
+                # the first flop taking it a cycle late: 10 sampled lows.
+                samples = cocotb.start_soon(_sample_eop_inputs(dut))
+                await Timer(600, unit="ps")
+                start_ps = get_sim_time(unit="ps")
+                await Timer(period_ps, unit="ps")
+                dut.dp.value = 0
+                dut.dm.value = 0
+                if toggle is not None:
+                    await Timer(period_ps // 2 - 600 + toggle * period_ps, unit="ps")
+                    dut.rxd.value = int(last == LineState.K)
+                await Timer(start_ps + width_ps - get_sim_time(unit="ps"), unit="ps")
+                j_start = get_sim_time(unit="ns")
+                await tx.drive_idle(8)
+                await ClockCycles(dut.clk_utmi, 10)
+            finally:
+                mon.stop()
+            assert await samples == [int(i == toggle) for i in range(10)], what
+            failure = _packet_failure(mon, data)
+            assert failure is None, f"{what}: {failure}"
+            _assert_rxactive_eop_window(mon.active_trace, mon.sample_times_ns, j_start,
+                                        j_start + FS_BIT_PERIOD_NS + EOP_DEASSERT_LATENCY_MAX_NS)
 
 
 @cocotb.test()
@@ -1447,7 +1530,7 @@ async def test_short_eop_is_received_with_the_pair_displaced(dut):
 async def test_se0_of_14_ns_at_a_transition_is_not_an_eop(dut):
     """Both lines low for the full TFST of section 7.1.4.1 at every
     transition of a packet, at each oversampling phase: the packet is
-    received byte-exact with no `RxError` and no `BusReset`, and `RxActive`
+    received byte-exact with no `RxError` and no bus reset, and `RxActive`
     forms one interval that falls inside the EOP window -- the both-low
     interval before a K -> J transition has the SE0-then-J shape of an EOP
     and is 14 ns long. The control packet at the same phase is the

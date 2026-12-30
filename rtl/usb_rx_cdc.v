@@ -22,11 +22,6 @@
 //   async `Reset` input (Decision 3's "Reset scheme"). The FIFO's
 //   pointers are held in reset until **both** domain resets have
 //   deasserted.
-//
-// `bus_reset_detected`/`suspend_detected` (issue #13 block 8, see
-// usb_rx_framer.v's header for why these exist beyond the literal port
-// table) are carried across with the same 2-flop level-synchronizer
-// treatment as `RxActive`/`RxError`/`LineState`.
 `default_nettype none
 
 module usb_rx_cdc #(
@@ -44,8 +39,6 @@ module usb_rx_cdc #(
     input  wire        rx_active_144,
     input  wire        rx_error_144,
     input  wire [1:0]  line_state_144,
-    input  wire        bus_reset_144,
-    input  wire        suspend_144,
 
     // ---- 30 MHz UTMI domain ----
     input  wire        clk_utmi,
@@ -55,9 +48,7 @@ module usb_rx_cdc #(
     output wire [7:0]  DataIn,
     output wire        RxActive,
     output wire        RxError,
-    output wire [1:0]  LineState,
-    output wire        BusReset,
-    output wire        Suspend
+    output wire [1:0]  LineState
 );
 
     localparam integer AW = FIFO_DEPTH_LOG2;
@@ -168,16 +159,12 @@ module usb_rx_cdc #(
     reg rxactive_s1, rxactive_s2;
     reg rxerror_s1, rxerror_s2;
     reg [1:0] linestate_s1, linestate_s2;
-    reg busreset_s1, busreset_s2;
-    reg suspend_s1, suspend_s2;
 
     always @(posedge clk_utmi or negedge rst_utmi_n) begin
         if (!rst_utmi_n) begin
             rxactive_s1  <= 1'b0; rxactive_s2  <= 1'b0;
             rxerror_s1   <= 1'b0; rxerror_s2   <= 1'b0;
             linestate_s1 <= 2'b00; linestate_s2 <= 2'b00;
-            busreset_s1  <= 1'b0; busreset_s2  <= 1'b0;
-            suspend_s1   <= 1'b0; suspend_s2   <= 1'b0;
         end else begin
             rxactive_s1  <= rx_active_144;
             rxactive_s2  <= rxactive_s1;
@@ -185,18 +172,12 @@ module usb_rx_cdc #(
             rxerror_s2   <= rxerror_s1;
             linestate_s1 <= line_state_144;
             linestate_s2 <= linestate_s1;
-            busreset_s1  <= bus_reset_144;
-            busreset_s2  <= busreset_s1;
-            suspend_s1   <= suspend_144;
-            suspend_s2   <= suspend_s1;
         end
     end
 
     assign RxActive  = rxactive_s2;
     assign RxError   = rxerror_s2;
     assign LineState = linestate_s2;
-    assign BusReset  = busreset_s2;
-    assign Suspend   = suspend_s2;
 
 endmodule
 
