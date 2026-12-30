@@ -177,7 +177,7 @@
       "members": [
         {
           "path": "verification/test_usb_rx_jitter.py",
-          "sha256": "sha256:842aec12d3e4ec1189f1523fe5de2814d5613cf319f5f945d73fa1a73a3b16d3",
+          "sha256": "sha256:933f5430a257255c58b9893af2d81b8a283dfef48596152545c0bb55e5f08621",
           "role": "testbench"
         },
         {
