@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from conftest import (RL, copy_committed_record, full_environment, full_provenance, meas, pullup_ladder,
-                      render, render_manifest, synthetic_report, v_of)
+                      render, render_manifest, reseal_committed_record, synthetic_report, v_of)
 from harness import evidence_lint as lint, matrix as mx, results as rs, runner, trim
 
 SIM = Path(__file__).resolve().parents[1]
@@ -468,17 +468,14 @@ def _sealed_copy(tmp_path):
 
 
 def _rewrite(sim, rid, mutate_report):
-    """Alter report.json and re-seal every hash, leaving the record claiming PASS."""
-    cdir = sim / "dplus-pullup-tolerance/corners" / rid
+    """Alter report.json, then update its hash and the PASS record's manifest citation."""
+    exp = sim / EXP.name
+    cdir = exp / "corners" / rid
     rep = json.loads((cdir / "report.json").read_text())
     mutate_report(rep)
     (cdir / "report.json").write_text(json.dumps(rep, indent=2) + "\n")
     m = json.loads((cdir / "evidence.json").read_text())
-    m["files"]["report.json"] = lint.sha256_file(cdir / "report.json")
-    (cdir / "evidence.json").write_text(json.dumps(m, indent=2, sort_keys=True) + "\n")
-    recp = sim / "dplus-pullup-tolerance/records" / f"{rid}.md"
-    recp.write_text(re.sub(r"evidence\.json sha256 `[0-9a-f]{64}`",
-                           f"evidence.json sha256 `{lint.sha256_file(cdir / 'evidence.json')}`", recp.read_text()))
+    reseal_committed_record(exp, rid, m, ("report.json",))
 
 
 @pytest.mark.skipif(PASS_RID is None, reason="no PASS record committed yet")
