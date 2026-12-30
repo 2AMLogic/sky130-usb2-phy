@@ -221,6 +221,24 @@ def test_cli_experiment_opens_its_matrix_once_and_resolves_its_testbench_once(sa
     assert lint.lint_all(sandbox) == []
 
 
+def test_cli_debug_subset_grades_approved_points_in_matrix_order(sandbox, monkeypatch, capsys):
+    def empty_report(workdir, backend, pdk_root):
+        request = json.loads((workdir / "request.json").read_bytes())
+        assert request["corners"] == {
+            "process": ["ss", "off-matrix", "tt", "ss"],
+            "temperature_c": list(MATRIX.temperature_c),
+            "supply_v": {MATRIX.supply_source: [3.3]},
+        }
+        return {"corners": []}, "", 0
+
+    monkeypatch.setattr(runner, "invoke_klt", empty_report)
+    assert run_corners.main(["smoke-inverter", "--backend", "local", "--no-write",
+                             "--corner", "ss", "off-matrix", "tt", "ss", "--supply", "3.3"]) == 1
+    missing = [line.strip() for line in capsys.readouterr().out.splitlines() if "missing from report" in line]
+    assert missing == [f"- {mx.corner_id(process, temp, 3.3)}: missing from report"
+                       for process in ("tt", "ss") for temp in MATRIX.temperature_c]
+
+
 @pytest.mark.parametrize("matrix_id", [mx.LEGACY_ID, mx.RESISTOR_SETS_ID])
 def test_list_prints_the_matrix_the_flag_selects(capsys, matrix_id):
     assert run_corners.main(["--list", "--matrix", matrix_id]) == 0
