@@ -830,12 +830,17 @@ and the two LVS netlists as they appear (`run_flow.chain_par` / `chain_sta` /
 `chain_extract` / `chain_lvs`, the chained-path half of the resolvers above).
 So the clocks `klt sta` is handed are the ones the gate accepted, even if a
 template is edited while place-and-route runs; and a template the gate
-refuses stops the corner before any stage, with no request written. Before staging
-the layout of record, the publisher reads each selected corner's saved
-`request-sta.json`. A malformed file or a JSON value other than an object
-stops publication with exit code 2. The publisher archives the checked bytes
-and quotes their `constraints` in `stages.sta.constraints` (issue #932).
-A missing request leaves that field `null`.
+refuses stops the corner before any stage, with no request written.
+
+A record-producing run retains the gating STA request (`request-sta.json`)
+and the effective DRC invocation (`invocation-drc.json`) when it launches
+each stage. It archives the exact bytes written at launch and uses the same
+inputs for `stages.sta.constraints` and `stages.drc.deck.runner`. Editing or
+deleting either scratch file after the stage runs has no effect on the record.
+If any completed corner lacks either retained input, the driver exits 2
+before staging the layout of record, running ERC or publishing any corner.
+Inspection runs (`--no-record`) write the usual scratch files and retain no
+inputs for publication.
 
 **The record is built from the envelopes the gates read, not from the scratch
 files (issue #1045).** Each stage's envelope is serialized once, when the

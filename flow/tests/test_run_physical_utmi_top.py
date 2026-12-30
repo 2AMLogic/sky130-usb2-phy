@@ -993,6 +993,7 @@ CLEAN_ERC = {
     "gates": [{"gate_id": "g", "net": "n", "antenna_verdict": "violate"}],
     "antenna_summary": {"gates": {"pass": 0, "pass_partial": 2, "violate": 1, "unchecked": 0, "exempt": 0}},
 }
+OVERRIDE = "klayout-tools==0.5.0+local"
 PUBLISH = ["--corners", RECORD_CORNER, "--subset-justification", "one mocked corner"]
 SYNTHESIS_RECORD = f"20261217-000000-abcdef0-{rp.NOMINAL_CORNER}"
 
@@ -1284,68 +1285,71 @@ def test_record_quotes_the_archived_sta_request_not_a_template_edited_since(tmp_
     assert json.loads(copy.read_text())["constraints"] == ONE_CLOCK
 
 
-@pytest.mark.parametrize("contents", [b"{", b'["invalid"]'], ids=["malformed", "non-object"])
-def test_invalid_saved_sta_request_in_later_corner_preserves_evidence(tmp_path, monkeypatch, capsys, contents):
-    sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), lambda env, klt_cmd=None: CLEAN_ERC)
+@pytest.mark.parametrize("stage", ["sta", "drc"])
+@pytest.mark.parametrize("change", ["replaced", "malformed", "deleted"])
+def test_publishes_inputs_as_launched(tmp_path, monkeypatch, stage, change):
+    launched = {}
+    inner = fake_runner(par_outputs(tmp_path))
+
+    def runner(args, cwd, env, klt_cmd=None):
+        if args != ["sta", rp.REQUEST_NAMES["sta"]] and args[0] != "drc":
+            return inner(args, cwd, env, klt_cmd)
+        key = args[0]
+        path = cwd / rp.REQUEST_NAMES[key]
+        launched[key] = path.read_bytes()
+        if key == "drc":
+            assert json.loads(launched[key]) == {"argv": ["klt", *args], "klt_from": klt_cmd[2]}
+        result = inner(args, cwd, env, klt_cmd)
+        if key == stage:
+            if change == "deleted":
+                path.unlink()
+            elif change == "malformed":
+                path.write_bytes(b"{")
+            else:
+                fields = {"constraints": ONE_CLOCK} if key == "sta" else {"klt_from": "another-runner"}
+                run_flow.write_json(path, {**json.loads(launched[key]), **fields})
+        return result
+
+    sandbox(monkeypatch, tmp_path, runner, lambda env, klt_cmd=None: CLEAN_ERC)
+    write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST)})
+    assert rp.main(PUBLISH + ["--drc-klt-from", OVERRIDE]) == 0
+    meta, artifacts = published_record()
+    for key in ("sta", "drc"):
+        archived = artifacts / rp.REQUEST_NAMES[key]
+        assert archived.read_bytes() == launched[key]
+        digest = f"sha256:{hashlib.sha256(launched[key]).hexdigest()}"
+        assert {"path": run_flow.rel_to_repo(archived), "content_hash": digest} in meta["provenance"]["artifacts"]
+    assert meta["stages"]["sta"]["constraints"] == json.loads(launched["sta"])["constraints"] == {
+        "clocks": rp.CLOCK_DOMAINS, "clock_groups": rp.CLOCK_GROUPS}
+    assert meta["stages"]["drc"]["deck"]["runner"] == json.loads(launched["drc"])["klt_from"] == OVERRIDE
+
+
+@pytest.mark.parametrize("stage", ["sta", "drc"])
+def test_missing_retained_input_in_later_corner_stops_publication(tmp_path, monkeypatch, capsys, stage):
+    sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)),
+            lambda env, klt_cmd=None: pytest.fail("ERC ran before all corner inputs were checked"))
     write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST)})
     other = next(c for c in CORNERS if c != RECORD_CORNER)
-    args = ["--corners", f"{RECORD_CORNER},{other}", "--subset-justification", "mocked corners"]
-    request = rp.BUILD_ROOT / other / rp.REQUEST_NAMES["sta"]
     standing_gds = rp.LAYOUT_DIR / "usb_utmi_top.gds"
     standing_gds.write_bytes(b"standing layout")
     run = rp.run_corner
 
-    def run_with_invalid_saved_request(corner, work, env, **kwargs):
+    def drop_input(corner, work, env, **kwargs):
         summary = run(corner, work, env, **kwargs)
+        assert summary["stage_error"] is None
         if corner == other:
-            request.write_bytes(contents)
+            reports = kwargs["reports"]
+            reports[stage] = reports[stage]._replace(stage_input=None)
         return summary
 
-    monkeypatch.setattr(rp, "run_corner", run_with_invalid_saved_request)
-    assert rp.main(args) == 2
-    assert str(request) in capsys.readouterr().err
+    monkeypatch.setattr(rp, "run_corner", drop_input)
+    assert rp.main(["--corners", f"{RECORD_CORNER},{other}", "--subset-justification", "mocked corners"]) == 2
+    error = capsys.readouterr().err
+    assert other in error and rp.REQUEST_NAMES[stage] in error
     assert standing_gds.read_bytes() == b"standing layout"
     assert list(rp.LAYOUT_DIR.iterdir()) == [standing_gds]
     assert not rp.ARTIFACTS_DIR.exists()
     assert list(rp.RECORDS_DIR.iterdir()) == [rp.RECORDS_DIR / f"{SYNTHESIS_RECORD}.md"]
-
-
-def test_record_archives_the_sta_bytes_checked_before_erc(tmp_path, monkeypatch):
-    name = rp.REQUEST_NAMES["sta"]
-    original = b""
-
-    def replace_during_erc(env, klt_cmd=None):
-        nonlocal original
-        source = rp.BUILD_ROOT / RECORD_CORNER / name
-        original = source.read_bytes()
-        source.write_bytes(b'{"constraints": {}}')
-        return CLEAN_ERC
-
-    sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), replace_during_erc)
-    write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST)})
-    assert rp.main(PUBLISH) == 0
-    meta, artifacts = published_record()
-    assert (artifacts / name).read_bytes() == original
-    assert meta["stages"]["sta"]["constraints"] == json.loads(original)["constraints"]
-
-
-def test_a_record_with_no_archived_sta_request_quotes_no_constraints(tmp_path, monkeypatch):
-    """The template never stands in for a request that was not archived."""
-    sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), lambda env, klt_cmd=None: CLEAN_ERC)
-    write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST).removeprefix("sha256:")})
-    run = rp.run_corner
-
-    def run_without_a_saved_request(corner, work, env, **kwargs):
-        summary = run(corner, work, env, **kwargs)
-        (work / rp.REQUEST_NAMES["sta"]).unlink()
-        return summary
-
-    monkeypatch.setattr(rp, "run_corner", run_without_a_saved_request)
-    assert rp.main(PUBLISH) == 0
-    meta, artifacts = published_record()
-    assert not (artifacts / rp.REQUEST_NAMES["sta"]).exists()
-    assert meta["stages"]["sta"]["constraints"] is None
-    assert run_flow.load_json(rp.REQUESTS["sta"])["constraints"] is not None
 
 
 # --------------------------------------------------------------------------
@@ -1428,6 +1432,7 @@ def test_a_stage_report_is_serialized_once_into_the_scratch_file_and_the_kept_co
     s = rp.run_corner("tt_025C_1v80", work, {}, runner, reports=kept)
     assert s["stage_error"] is None and list(kept) == rp.STAGE_ORDER
     assert kept["drc"].contents == reference.read_bytes()
+    assert {stage for stage, report in kept.items() if report.stage_input is not None} == {"sta", "drc"}
 
     def scratch_reports(work: Path) -> list[bytes]:
         return [(work / rp.REPORT_NAMES[stage]).read_bytes() for stage in rp.STAGE_ORDER]
@@ -1441,7 +1446,7 @@ def test_a_stage_report_is_serialized_once_into_the_scratch_file_and_the_kept_co
     assert scratch_reports(work_only) == scratch_reports(work)
 
 
-def test_an_inspection_run_keeps_only_the_scratch_reports(tmp_path, monkeypatch):
+def test_an_inspection_run_keeps_only_the_scratch_files(tmp_path, monkeypatch):
     sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), refuse_erc)
     kept = {}
     run = rp.run_corner
@@ -1455,6 +1460,7 @@ def test_an_inspection_run_keeps_only_the_scratch_reports(tmp_path, monkeypatch)
     assert kept == {RECORD_CORNER: None}
     for stage in rp.STAGE_ORDER:
         assert (rp.BUILD_ROOT / RECORD_CORNER / rp.REPORT_NAMES[stage]).is_file()
+        assert (rp.BUILD_ROOT / RECORD_CORNER / rp.REQUEST_NAMES[stage]).is_file()
 
 
 def test_each_corner_s_reports_are_released_once_its_record_is_written(tmp_path, monkeypatch, capsys):
@@ -1486,61 +1492,10 @@ def test_each_corner_s_reports_are_released_once_its_record_is_written(tmp_path,
                for m in [run_flow.read_record_meta(p)] if m.get("record_kind") == rp.RECORD_KIND_PHYSICAL}
     assert set(records) == {RECORD_CORNER, other}
     for corner, record in records.items():
-        for stage in rp.STAGE_ORDER:
-            name = rp.REPORT_NAMES[stage]
+        names = [rp.REPORT_NAMES[stage] for stage in rp.STAGE_ORDER]
+        for name in [*names, rp.REQUEST_NAMES["sta"], rp.REQUEST_NAMES["drc"]]:
             assert (rp.ARTIFACTS_DIR / record.stem / name).read_bytes() == (
-                rp.BUILD_ROOT / corner / name).read_bytes(), (corner, stage)
-
-
-# --------------------------------------------------------------------------
-# The DRC runner label is the one that actually ran (issue #573)
-# --------------------------------------------------------------------------
-OVERRIDE = "klayout-tools==0.5.0+local"
-
-
-@pytest.mark.parametrize("replacement", [b'{"klt_from":"replacement"}', b'{}'],
-                         ids=["new-runner", "runnerless"])
-def test_publishing_archives_the_validated_drc_invocation(tmp_path, monkeypatch, replacement):
-    name = rp.REQUEST_NAMES["drc"]
-    source = tmp_path / "build" / RECORD_CORNER / name
-    original = b""
-
-    def erc(env, klt_cmd=None):
-        nonlocal original
-        original = source.read_bytes()
-        source.write_bytes(replacement)
-        return CLEAN_ERC
-
-    sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), erc)
-    write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST)})
-    assert rp.main(PUBLISH + ["--drc-klt-from", OVERRIDE]) == 0
-    (record,) = (p for p in rp.RECORDS_DIR.glob("*.md") if p.stem != SYNTHESIS_RECORD)
-    meta = run_flow.read_record_meta(record)
-    archived = rp.ARTIFACTS_DIR / record.stem / name
-    assert archived.read_bytes() == original
-    assert meta["stages"]["drc"]["deck"]["runner"] == json.loads(original)["klt_from"] == OVERRIDE
-    assert {"path": run_flow.rel_to_repo(archived),
-            "content_hash": run_flow.sha256_file(archived)} in meta["provenance"]["artifacts"]
-
-
-def test_invalid_drc_invocation_in_later_corner_stops_publication(tmp_path, monkeypatch):
-    sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)),
-            lambda env, klt_cmd=None: pytest.fail("ERC ran with an invalid DRC invocation"))
-    write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST)})
-    other = next(c for c in CORNERS if c != RECORD_CORNER)
-    run = rp.run_corner
-
-    def run_with_invalid_invocation(corner, work, env, **kwargs):
-        summary = run(corner, work, env, **kwargs)
-        if corner == other:
-            (work / rp.REQUEST_NAMES["drc"]).write_text("{}")
-        return summary
-
-    monkeypatch.setattr(rp, "run_corner", run_with_invalid_invocation)
-    assert rp.main(["--corners", f"{RECORD_CORNER},{other}", "--subset-justification", "mocked corners"]) == 2
-    assert not list(rp.LAYOUT_DIR.iterdir())
-    assert not rp.ARTIFACTS_DIR.exists()
-    assert list(rp.RECORDS_DIR.iterdir()) == [rp.RECORDS_DIR / f"{SYNTHESIS_RECORD}.md"]
+                rp.BUILD_ROOT / corner / name).read_bytes(), (corner, name)
 
 
 # --------------------------------------------------------------------------
@@ -1591,18 +1546,6 @@ def test_drc_requirement_in_command_invocation_and_record(tmp_path, monkeypatch,
     assert run_flow.read_record_meta(record)["stages"]["drc"]["deck"]["runner"] == requirement.strip()
 
 
-def test_missing_or_runnerless_invocation_requires_a_rerun(tmp_path):
-    work = tmp_path / "tt_025C_1v80"
-    rp.run_corner("tt_025C_1v80", work, {}, fake_runner())
-    inv = work / "invocation-drc.json"
-    inv.write_text(json.dumps({"argv": ["klt"]}))
-    with pytest.raises(run_flow.StageError):
-        rp.read_drc_invocation(work)
-    inv.unlink()
-    with pytest.raises(run_flow.StageError):
-        rp.read_drc_invocation(work)
-
-
 def test_whitespace_only_override_stops_before_drc_or_publication(tmp_path, monkeypatch):
     calls = []
     sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path), calls=calls),
@@ -1614,15 +1557,6 @@ def test_whitespace_only_override_stops_before_drc_or_publication(tmp_path, monk
     assert all(call[0] != "drc" for call in calls)
     assert not (work / rp.REQUEST_NAMES["drc"]).exists()
     assert list(rp.RECORDS_DIR.iterdir()) == [rp.RECORDS_DIR / f"{SYNTHESIS_RECORD}.md"]
-
-
-def test_whitespace_only_runner_requires_a_rerun(tmp_path):
-    work = tmp_path / "tt_025C_1v80"
-    rp.run_corner("tt_025C_1v80", work, {}, fake_runner())
-    inv = work / "invocation-drc.json"
-    inv.write_text(json.dumps({"argv": ["klt"], "klt_from": "  "}))
-    with pytest.raises(run_flow.StageError):
-        rp.read_drc_invocation(work)
 
 
 # --------------------------------------------------------------------------
