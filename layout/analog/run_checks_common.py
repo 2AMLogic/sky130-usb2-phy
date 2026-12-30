@@ -415,6 +415,7 @@ def build_meta(
     supersedes: str | None,
     *,
     native_lvs: NativeLvsRequest,
+    git_revision: str,
 ) -> dict:
     drc, nat, lvs, erc = (reports[k] for k in ("drc_curated", "drc_native", "lvs", "erc"))
     cov = drc["coverage"]
@@ -445,7 +446,7 @@ def build_meta(
         "experiment": cfg.experiment,
         "block": cfg.block,
         "created_utc": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "git_revision": run_flow.git_revision(),
+        "git_revision": git_revision,
         "supersedes": supersedes,
         "design": {
             "block": cfg.block,
@@ -686,7 +687,8 @@ def mint_record(
     records_dir.mkdir(parents=True, exist_ok=True)
     prior = resolve_supersedes(records_dir, supersedes)
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d-%H%M%S")
-    record_id = f"{stamp}-{run_flow.git_revision()[:7]}-{cfg.block}"
+    git_revision = run_flow.git_revision()
+    record_id = f"{stamp}-{git_revision[:7]}-{cfg.block}"
     meta = build_meta(
         cfg,
         {stage: rep.report for stage, rep in reports.items()},
@@ -694,6 +696,7 @@ def mint_record(
         record_id,
         prior,
         native_lvs=native_lvs,
+        git_revision=git_revision,
     )
     art_dir = FLOW_DIR / cfg.experiment / "artifacts" / record_id
     art_dir.mkdir(parents=True, exist_ok=True)
