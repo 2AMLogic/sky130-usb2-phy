@@ -93,16 +93,15 @@ def live_spec_reader(exp_dir: Path) -> SpecReader:
     return read
 
 
-def check_record(exp_dir: Path, rec: Path, read_pins: Callable[[], dict] | None = None,
-                 read_manifest: el.ManifestReader | None = None,
-                 read_spec: SpecReader | None = None) -> list[str]:
+def check_record(exp_dir: Path, rec: Path, read_pins: Callable[[], dict],
+                 read_manifest: el.ManifestReader, read_spec: SpecReader) -> list[str]:
     """Problems with one Monte Carlo record.
 
     `read_pins` is the invocation's reader of sim/pdk-pins.json (`mx.pin_reader`), the same one
-    the corner records are judged through; without one the pin file is read for this record alone.
+    the corner records are judged through.
     `read_manifest` is likewise the invocation's reader of cited manifests (`el.manifest_reader`).
     `read_spec` is the experiment's reader of its live mc.json (`live_spec_reader`), which only a
-    stored record needs; without one the spec is read for this record alone.
+    stored record needs.
     """
     rid = rec.stem
     fields, text, problems = check_record_header(rec, exp_dir / "records", REQUIRED_FIELDS)
@@ -445,11 +444,11 @@ def derive(cdir: Path, rid: str, m: dict, members: dict[str, bytes]) -> tuple[li
         if digest != y.get("measurements"):
             bad.append(f"{rid}: {y['yield']}: evidence.json measurement digest differs from the yield report")
         for name, d in digest.items():
-            if d.get("n") is not None and d["n"] + (d.get("errored") or 0) + (d.get("failed_unmeasurable") or 0) \
-                    + (d.get("censored") or 0) + (d.get("inconclusive") or 0) != mc["n"]:
-                bad.append(f"{rid}: {y['yield']}: {name} accounts for "
-                           f"{d['n'] + (d.get('errored') or 0) + (d.get('failed_unmeasurable') or 0) + (d.get('censored') or 0) + (d.get('inconclusive') or 0)}"
-                           f" samples, the campaign drew {mc['n']}")
+            if d.get("n") is None:
+                continue
+            total = d["n"] + sum(d.get(k) or 0 for k in mm.EXCLUDED_COUNTS)
+            if total != mc["n"]:
+                bad.append(f"{rid}: {y['yield']}: {name} accounts for {total} samples, the campaign drew {mc['n']}")
         failing += [f"{r}-{cn}: {p}" for p in probs]
     return failing, bad
 

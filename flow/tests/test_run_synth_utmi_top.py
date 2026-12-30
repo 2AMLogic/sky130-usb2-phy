@@ -48,17 +48,6 @@ def committed_request_bytes() -> bytes:
     return run_flow.json_bytes(run_flow.resolve_synth(rs.SYNTH_REQUEST.read_text(encoding="utf-8")))
 
 
-def record_run_klt(monkeypatch, netlist_path) -> list[dict]:
-    calls: list[dict] = []
-
-    def fake(args, cwd, env, klt_cmd=None):
-        calls.append({"args": list(args), "cwd": cwd})
-        return {"status": "ok", "netlist_path": netlist_path}
-
-    monkeypatch.setattr(run_flow, "run_klt", fake)
-    return calls
-
-
 @pytest.fixture(autouse=True)
 def scratch(tmp_path, monkeypatch) -> Path:
     """Redirect the driver's scratch root to tmp_path for every test in this module."""
@@ -92,7 +81,7 @@ def test_synth_once_writes_the_request_bytes_and_returns_the_paths(tmp_path, mon
         "path": f"flow/build/utmi-top/{tag}/.klt/synthesize/usb_utmi_top.v",
         "scope": "repo",
     }
-    calls = record_run_klt(monkeypatch, netlist_path)
+    calls = record_run_klt(monkeypatch, {"status": "ok", "netlist_path": netlist_path})
     envelope, netlist = rs.synth_once(tag, committed_request_bytes(), {})
     work = tmp_path / "utmi-top" / tag
     assert calls == [{"args": ["synthesize", "request-synth.json"], "cwd": work}]
@@ -103,7 +92,7 @@ def test_synth_once_writes_the_request_bytes_and_returns_the_paths(tmp_path, mon
 
 
 def test_synth_once_accepts_a_plain_netlist_path(monkeypatch):
-    record_run_klt(monkeypatch, "/plain/a.v")
+    record_run_klt(monkeypatch, {"status": "ok", "netlist_path": "/plain/a.v"})
     _, netlist = rs.synth_once("run-a", committed_request_bytes(), {})
     assert netlist == Path("/plain/a.v")  # the plain-string path shape
 
@@ -113,14 +102,14 @@ def test_synth_once_starts_from_a_fresh_scratch_dir(tmp_path, monkeypatch):
     stale = work / ".klt" / "synthesize" / "stale.v"
     stale.parent.mkdir(parents=True)
     stale.write_text("stale")
-    record_run_klt(monkeypatch, "/plain/a.v")
+    record_run_klt(monkeypatch, {"status": "ok", "netlist_path": "/plain/a.v"})
     rs.synth_once("run-a", committed_request_bytes(), {})
     assert not stale.exists()
     assert sorted(p.name for p in work.iterdir()) == ["request-synth.json"]
 
 
 def test_two_runs_write_the_same_request_bytes_in_separate_scratch_dirs(tmp_path, monkeypatch):
-    record_run_klt(monkeypatch, "/plain/a.v")
+    record_run_klt(monkeypatch, {"status": "ok", "netlist_path": "/plain/a.v"})
     rs.synth_once("run-a", committed_request_bytes(), {})
     rs.synth_once("run-b", committed_request_bytes(), {})
     a = tmp_path / "utmi-top" / "run-a" / "request-synth.json"
@@ -148,13 +137,16 @@ def external_envelope() -> dict:
     }
 
 
-def record_run_klt_writing(monkeypatch, envelope: dict, files: dict[str, str]) -> list[dict]:
-    """Like `record_run_klt`, but the fake also leaves `files` (relative to its cwd) on disk."""
+def record_run_klt(monkeypatch, envelope: dict, files: dict[str, str] | None = None) -> list[dict]:
+    """Answer `run_klt` with a copy of `envelope`, leaving any `files` (relative to its cwd) on disk.
+
+    Returns the list each call's `args` and `cwd` are recorded in.
+    """
     calls: list[dict] = []
 
     def fake(args, cwd, env, klt_cmd=None):
         calls.append({"args": list(args), "cwd": cwd})
-        for rel, text in files.items():
+        for rel, text in (files or {}).items():
             (Path(cwd) / rel).parent.mkdir(parents=True, exist_ok=True)
             (Path(cwd) / rel).write_text(text)
         return dict(envelope)
@@ -170,7 +162,7 @@ def located(tmp_path, tag="run-a") -> Path:
 
 def test_synth_once_locates_an_external_netlist_from_the_run_id(tmp_path, monkeypatch):
     text = f"module {rs.TOP}; endmodule\n"
-    calls = record_run_klt_writing(monkeypatch, external_envelope(), {f"{RUN_DIR}/{rs.TOP}_synth.v": text})
+    calls = record_run_klt(monkeypatch, external_envelope(), {f"{RUN_DIR}/{rs.TOP}_synth.v": text})
     envelope, netlist = rs.synth_once("run-a", committed_request_bytes(), {})
     assert calls == [{"args": ["synthesize", "request-synth.json"], "cwd": tmp_path / "utmi-top" / "run-a"}]
     assert netlist == located(tmp_path)
@@ -179,7 +171,7 @@ def test_synth_once_locates_an_external_netlist_from_the_run_id(tmp_path, monkey
 
 
 def test_synth_once_refuses_an_external_netlist_that_is_not_there(tmp_path, monkeypatch):
-    record_run_klt_writing(monkeypatch, external_envelope(), {})
+    record_run_klt(monkeypatch, external_envelope())
     with pytest.raises(run_flow.StageError) as raised:
         rs.synth_once("run-a", committed_request_bytes(), {})
     assert str(located(tmp_path)) in str(raised.value)
@@ -187,7 +179,7 @@ def test_synth_once_refuses_an_external_netlist_that_is_not_there(tmp_path, monk
 
 def test_a_newer_run_directory_does_not_stand_in_for_the_netlist(tmp_path, monkeypatch):
     other = f".klt/synthesize/run-ffffff/{rs.TOP}_synth.v"
-    record_run_klt_writing(monkeypatch, external_envelope(), {other: "another run's netlist"})
+    record_run_klt(monkeypatch, external_envelope(), {other: "another run's netlist"})
     with pytest.raises(run_flow.StageError) as raised:
         rs.synth_once("run-a", committed_request_bytes(), {})
     message = str(raised.value)
@@ -201,7 +193,7 @@ def test_synth_once_refuses_an_external_netlist_without_a_run_id(tmp_path, monke
         del response["run_id"]
     else:
         response["run_id"] = run_id
-    record_run_klt_writing(monkeypatch, response, {})
+    record_run_klt(monkeypatch, response)
     with pytest.raises(run_flow.StageError) as raised:
         rs.synth_once("run-a", committed_request_bytes(), {})
     assert "`synthesize.run_id`" in str(raised.value)
@@ -210,7 +202,7 @@ def test_synth_once_refuses_an_external_netlist_without_a_run_id(tmp_path, monke
 def test_synth_once_refuses_an_external_netlist_without_a_toplevel(tmp_path, monkeypatch):
     response = external_envelope()
     del response["hdl_toplevel"]
-    record_run_klt_writing(monkeypatch, response, {})
+    record_run_klt(monkeypatch, response)
     with pytest.raises(run_flow.StageError) as raised:
         rs.synth_once("run-a", committed_request_bytes(), {})
     assert "`synthesize.hdl_toplevel`" in str(raised.value)
@@ -226,7 +218,7 @@ def test_an_external_object_that_still_carries_a_path_is_not_rebuilt(tmp_path, m
     """
     response = external_envelope()
     response["netlist_path"] = {"path": "/elsewhere/x_synth.v", "scope": "external"}
-    record_run_klt_writing(monkeypatch, response, {f"{RUN_DIR}/{rs.TOP}_synth.v": "module x; endmodule\n"})
+    record_run_klt(monkeypatch, response, {f"{RUN_DIR}/{rs.TOP}_synth.v": "module x; endmodule\n"})
     with pytest.raises(run_flow.StageError) as raised:
         rs.synth_once("run-a", committed_request_bytes(), {})
     assert "cannot resolve" in str(raised.value)

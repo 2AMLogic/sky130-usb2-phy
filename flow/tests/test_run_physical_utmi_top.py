@@ -699,13 +699,6 @@ def test_erc_argv_omits_the_antenna_tables():
     ]
 
 
-def test_run_erc_defaults_to_the_standing_release():
-    commands = []
-    report = {"status": "clean_partial"}
-    assert rp.run_erc({}, fake_runner({"erc": report}, klt_cmds=commands)) == report
-    assert commands == [["uvx", "--from", "klayout-tools==0.10.12", "klt"]]
-
-
 # --------------------------------------------------------------------------
 # ERC needs the committed spec and GDS
 # --------------------------------------------------------------------------
@@ -713,11 +706,11 @@ def test_erc_refuses_without_the_committed_spec_or_gds(tmp_path, monkeypatch):
     monkeypatch.setattr(rp, "LAYOUT_DIR", tmp_path)
     monkeypatch.setattr(rp, "ERC_SPEC", tmp_path / "missing.json")
     with pytest.raises(run_flow.StageError, match="ERC supply spec missing"):
-        rp.run_erc({}, fake_runner())
+        rp.run_erc({}, fake_runner(), klt_cmd=["klt"])
     monkeypatch.setattr(rp, "ERC_SPEC", tmp_path / "spec.json")
     (tmp_path / "spec.json").write_text("{}")
     with pytest.raises(run_flow.StageError, match="not committed yet"):
-        rp.run_erc({}, fake_runner())
+        rp.run_erc({}, fake_runner(), klt_cmd=["klt"])
 
 
 # --------------------------------------------------------------------------
@@ -1173,6 +1166,33 @@ def test_record_cites_the_gds_the_erc_read_however_the_build_gds_moves_after(tmp
     assert sorted(p.name for p in rp.LAYOUT_DIR.iterdir()) == [
         "erc-report.json", "usb_utmi_top.asbuilt.v", "usb_utmi_top.def", "usb_utmi_top.extracted.spice",
         "usb_utmi_top.gds"]
+
+
+@pytest.mark.parametrize("replace_scratch", [False, True], ids=["unchanged", "replaced-after-gate"])
+def test_publishes_the_erc_report_the_gate_evaluated(tmp_path, monkeypatch, replace_scratch):
+    sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), lambda env, klt_cmd=None: CLEAN_ERC)
+    write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST)})
+    scratch = rp.BUILD_ROOT / RECORD_CORNER / rp.REPORT_NAMES["erc"]
+    expected = run_flow.json_bytes(CLEAN_ERC)
+    replacement = run_flow.json_bytes({**CLEAN_ERC, "erc_status": "violations", "erc_finding_count": 7})
+    evaluate = rp.erc_findings
+
+    def evaluate_then_replace(corner, envelope):
+        findings = evaluate(corner, envelope)
+        assert scratch.read_bytes() == expected
+        if replace_scratch:
+            scratch.write_bytes(replacement)
+        return findings
+
+    monkeypatch.setattr(rp, "erc_findings", evaluate_then_replace)
+    assert rp.main(PUBLISH) == 0
+    assert scratch.read_bytes() == (replacement if replace_scratch else expected)
+    assert rp.ERC_REPORT.read_bytes() == expected
+    meta, _ = published_record()
+    assert meta["gate_findings"] == []
+    assert meta["stages"]["erc"]["erc_finding_count"] == 0
+    assert {"path": run_flow.rel_to_repo(rp.ERC_REPORT),
+            "content_hash": f"sha256:{hashlib.sha256(expected).hexdigest()}"} in meta["provenance"]["artifacts"]
 
 
 @pytest.mark.parametrize("existing_layout", [False, True], ids=["first-run", "existing-layout"])

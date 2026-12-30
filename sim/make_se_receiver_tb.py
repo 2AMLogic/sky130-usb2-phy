@@ -25,6 +25,12 @@ else:
 
 SIM = Path(__file__).resolve().parent
 DERIVED_BY = "* Derived by sim/make_se_receiver_tb.py; do not edit by hand."
+CIRCUIT_BODY = """vsup vdd 0 dc 3.3
+vi vdd vddr dc 0
+vin in 0 dc 0
+ehalf half 0 vol='v(vdd)/2'
+xrx vddr 0 in {output_node} {cell}
+"""
 
 # leaf -> (line node, output node, polarity, sibling leaf). The sibling identity is
 # data, not a substitution: it is what the threshold decks cross-reference.
@@ -137,12 +143,7 @@ def thresholds_deck(p):
 * The {p['sib_pol']} receiver is a separate cell with its own experiment
 * (sim/{p['sib_exp']}/).
 
-vsup vdd 0 dc 3.3
-vi vdd vddr dc 0
-vin in 0 dc 0
-ehalf half 0 vol='v(vdd)/2'
-xrx vddr 0 in {p['rxl']} {p['cell']}
-"""
+""" + CIRCUIT_BODY.format(output_node=p["rxl"], cell=p["cell"])
 
 
 def mc_deck(p):
@@ -160,12 +161,7 @@ def mc_deck(p):
 * mismatch). The deterministic negative control replaces exactly the XR2 length 14 in the
 * appended design netlist with 60 (a fixed divider-ratio skew that moves VREF past 2.0 V).
 
-vsup vdd 0 dc 3.3
-vi vdd vddr dc 0
-vin in 0 dc 0
-ehalf half 0 vol='v(vdd)/2'
-xrx vddr 0 in {p['rxdd']} {p['cell']}
-"""
+""" + CIRCUIT_BODY.format(output_node=p["rxdd"], cell=p["cell"])
 
 
 def targets():
