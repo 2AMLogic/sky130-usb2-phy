@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterator
+from itertools import product
 
 REL_TOL = 1e-6
 
@@ -45,7 +46,7 @@ def expected_pairs(tb: dict) -> list[tuple[str, str]]:
     names = [m["name"] for m in tb.get("measurements") or []]
     if not units or not names:
         raise ValueError("tb.json declares no corner units or no measurements")
-    return [(unit_corner_id(u), n) for u in units for n in names]
+    return list(product(map(unit_corner_id, units), names))
 
 
 def extracted_corners(envelope: dict, tb: dict) -> Iterator[tuple[str, float, dict]]:
