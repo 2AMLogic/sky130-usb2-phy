@@ -335,3 +335,17 @@ def test_utmi_erc_fields_rejects_a_non_string_checked_id_only_when_strict():
     fields = record_projections.utmi_erc_fields(report, strict_ids=False)
     assert fields["ties_checked"] == ["erc.missing_tie.nwell"]
     assert fields["supply_short_checked"] == ["erc.supply_short"]
+
+
+def test_sta_timing_fields_keep_record_and_diagnostic_order():
+    assert record_projections.STA_SLACK_FIELDS == (
+        "worst_slack_ns",
+        "total_negative_slack_ns",
+        "worst_hold_slack_ns",
+        "total_negative_hold_slack_ns",
+    )
+    assert record_projections.STA_TIMING_FIELDS == (
+        *record_projections.STA_SLACK_FIELDS,
+        "setup_violation_count",
+        "hold_violation_count",
+    )

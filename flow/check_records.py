@@ -79,6 +79,8 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     RECORD_META_CLOSE,
     RECORD_META_OPEN,
     SKY130_ERC_DECK,
+    STA_SLACK_FIELDS,
+    STA_TIMING_FIELDS,
     WHITEBOX_TESTS,
     analog_erc_fields,
     clock_domain_coverage,
@@ -2830,12 +2832,7 @@ def check_physical(
     cov = timing.get("coverage") or {}
     sta = load_report(cited_paths, "sta-report.json", reads)
     if sta is not None:
-        for key in (
-            "worst_slack_ns",
-            "total_negative_slack_ns",
-            "worst_hold_slack_ns",
-            "total_negative_hold_slack_ns",
-        ):
+        for key in STA_SLACK_FIELDS:
             if timing.get(key) != sta.get(key):
                 findings.add(
                     tag,
@@ -3266,12 +3263,7 @@ def check_postlayout(
             "geometry_source",
             "clock_targets",
             "timing_status",
-            "worst_slack_ns",
-            "total_negative_slack_ns",
-            "worst_hold_slack_ns",
-            "total_negative_hold_slack_ns",
-            "setup_violation_count",
-            "hold_violation_count",
+            *STA_TIMING_FIELDS,
         ):
             if sta.get(key) != sta_env.get(key):
                 findings.add(tag, f"{name}: stages.sta_sdf.{key} is {sta.get(key)!r} but the envelope says {sta_env.get(key)!r}")
