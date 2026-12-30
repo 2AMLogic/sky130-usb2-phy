@@ -86,6 +86,7 @@ from record_projections import (  # noqa: E402
     LAYOUT_OF_RECORD_CORNER,
     LAYOUT_OF_RECORD_DECISION,
     LAYOUT_OF_RECORD_PATHS,
+    POSTLAYOUT_OUTPUT_PATHS,
     POSTLAYOUT_REPORT_FILENAMES,
     POSTLAYOUT_REQUEST_FILENAMES,
     STA_TIMING_FIELDS,
@@ -112,7 +113,6 @@ CELL_LIBRARY = "sky130_fd_sc_hd"
 RECORDS_DIR = FLOW_DIR / EXPERIMENT / "records"
 ARTIFACTS_DIR = FLOW_DIR / EXPERIMENT / "artifacts"
 BUILD_ROOT = run_flow.BUILD_DIR / "utmi-top-postlayout"
-LAYOUT_DIR = REPO_ROOT / "layout"
 VERIFICATION_DIR = REPO_ROOT / "verification"
 SUMMARY_SCHEMA = "usb2phy.flow.postlayout-run-summary/1"
 DEFAULT_KLT = (
@@ -130,7 +130,6 @@ STAGED_INPUTS = {
     "def": REPO_ROOT / LAYOUT_OF_RECORD_PATHS["def"],
     "asbuilt": REPO_ROOT / LAYOUT_OF_RECORD_PATHS["verilog"],
 }
-COMMITTED_OUTPUTS = {"spef": f"{TOP}.spef", "sdf": f"{TOP}.sdf"}
 
 STAGE_ORDER = [
     "parasitics_extract",
@@ -1275,15 +1274,16 @@ def mint_record(summary: dict, results: dict, staged_digests: dict[str, str]) ->
             path.write_bytes(data)
             artifacts.append({"path": run_flow.rel_to_repo(path), "content_hash": sha256_bytes(data)})
     artifacts.sort(key=lambda row: row["path"])
-    for key, name in COMMITTED_OUTPUTS.items():
-        shutil.copy2(produced[key], LAYOUT_DIR / name)
-        copied = run_flow.sha256_file(LAYOUT_DIR / name)
+    for key, rel in POSTLAYOUT_OUTPUT_PATHS.items():
+        destination = REPO_ROOT / rel
+        shutil.copy2(produced[key], destination)
+        copied = run_flow.sha256_file(destination)
         if copied != verified[key]:
             raise StageError(
-                f"committed copy {name} differs from the produced file the envelopes hashed: "
+                f"committed copy {destination.name} differs from the produced file the envelopes hashed: "
                 f"{copied} != {verified[key]}"
             )
-        artifacts.append({"path": f"layout/{name}", "content_hash": verified[key]})
+        artifacts.append({"path": rel, "content_hash": verified[key]})
     pdk = summary["environment"]["pdk"]
     meta = build_record_meta(
         summary=summary,
@@ -1294,8 +1294,8 @@ def mint_record(summary: dict, results: dict, staged_digests: dict[str, str]) ->
         pdk=pdk,
         supersedes=supersedes,
         physical_record=physical_record,
-        sdf_rel=f"layout/{COMMITTED_OUTPUTS['sdf']}",
-        spef_rel=f"layout/{COMMITTED_OUTPUTS['spef']}",
+        sdf_rel=POSTLAYOUT_OUTPUT_PATHS["sdf"],
+        spef_rel=POSTLAYOUT_OUTPUT_PATHS["spef"],
         input_hashes=input_hashes,
     )
     record_path = RECORDS_DIR / f"{record_id}.md"

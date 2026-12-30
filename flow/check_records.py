@@ -83,6 +83,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     LAYOUT_OF_RECORD_PATHS,
     PHYSICAL_REPORT_FILENAMES,
     PHYSICAL_REQUEST_FILENAMES,
+    POSTLAYOUT_OUTPUT_PATHS,
     POSTLAYOUT_REPORT_FILENAMES,
     POSTLAYOUT_REQUEST_FILENAMES,
     RECORD_KIND_ANALOG_LAYOUT,
@@ -373,10 +374,6 @@ PHYSICAL_REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = tuple(
 # annotation, its test selection and its per-domain coverage are re-derived
 # from the envelopes, never trusted from the record.
 # --------------------------------------------------------------------------
-POSTLAYOUT_LAYOUT_OUTPUTS = (
-    "layout/usb_utmi_top.spef",
-    "layout/usb_utmi_top.sdf",
-)
 POSTLAYOUT_REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = (
     ("schema", False),
     ("record_kind", False),
@@ -897,7 +894,7 @@ class FileReads:
         every post-layout record's clock coverage; `None` for a missing file."""
         return (
             self.text(REPO_ROOT / LAYOUT_OF_RECORD_PATHS["verilog"]),
-            self.text(REPO_ROOT / POSTLAYOUT_LAYOUT_OUTPUTS[1]),
+            self.text(REPO_ROOT / POSTLAYOUT_OUTPUT_PATHS["sdf"]),
         )
 
     def rtl_sources(self) -> list[str]:
@@ -3085,7 +3082,8 @@ def check_postlayout(
     )
     if missing:
         findings.add(tag, f"{name}: provenance.artifacts omits {missing}")
-    absent = sorted(set(POSTLAYOUT_LAYOUT_OUTPUTS) - set(artifact_hashes))
+    output_paths = POSTLAYOUT_OUTPUT_PATHS.values()
+    absent = sorted(rel for rel in output_paths if rel not in artifact_hashes)
     if absent:
         findings.add(
             tag,
@@ -3093,7 +3091,8 @@ def check_postlayout(
             "lint re-hashes against the envelopes",
         )
     replaced = set()
-    spef_rel, sdf_rel = POSTLAYOUT_LAYOUT_OUTPUTS
+    spef_rel = POSTLAYOUT_OUTPUT_PATHS["spef"]
+    sdf_rel = POSTLAYOUT_OUTPUT_PATHS["sdf"]
     cited_rows: dict[str, dict] = {}
     if isinstance(artifacts, list):
         # The envelopes are cited once, here: the same paths the hash pass
@@ -3102,7 +3101,7 @@ def check_postlayout(
         replaced = check_hashed_entries(
             artifacts, name, "artifacts", tag, findings,
             reads=reads,
-            exempt=lambda rel: is_superseded and rel in POSTLAYOUT_LAYOUT_OUTPUTS,
+            exempt=lambda rel: is_superseded and rel in output_paths,
         )
 
     extract = stages.get("parasitics_extract") or {}
