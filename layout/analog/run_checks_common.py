@@ -134,6 +134,22 @@ class LeafConfig:
         return f"{self.rel}/request-lvs.json"
 
 
+def se_receiver_config(here: Path, doc: str) -> LeafConfig:
+    """Build the physical-check configuration for either single-ended receiver."""
+    return LeafConfig(
+        here=here,
+        issue=221,
+        supply_nets=("VDD", "VSS"),
+        claim_subject="this leaf's",
+        bulk_note_tail=(
+            " -- the runset's MOS4 and resistor-with-bulk "
+            "device classes carry B / W -- so the matched devices include their bulk nets."
+        ),
+        doc=doc,
+        inputs_after_common=["layout/analog/gen_se_receiver.py"],
+    )
+
+
 def log(msg: str) -> None:
     print(msg, flush=True)
 

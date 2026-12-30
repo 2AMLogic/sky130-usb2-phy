@@ -41,10 +41,12 @@ its own `TOP` and `build()`, except the two se_receiver leaves (below).
 
 The DRC / LVS / ERC runner and the record writer live once in
 `run_checks_common.py` (same #238 ruling: shared *code*, per-leaf *outputs*). Each
-`<block>/run_checks.py` passes its resolved directory to `LeafConfig`, which
-uses the directory basename as the block name. The entry point also supplies
-the issue, supply-net pair, record prose, extra provenance inputs and, for
-`differential_driver`, the `derive_lvs_reference` hook. The command
+`<block>/run_checks.py` supplies its resolved directory and CLI description.
+`LeafConfig` uses the directory basename as the block name. For the D+ and D−
+single-ended receivers, `se_receiver_config` in the shared runner supplies the
+issue, supply-net pair, record prose and extra provenance inputs. The other
+leaves specify their own settings, including the `derive_lvs_reference` hook
+for `differential_driver`. The command
 `python3 layout/analog/<block>/run_checks.py [--record]` is unchanged, and the
 runner's path is deliberately not in a record's `provenance.inputs`. A change to the
 runner must leave every leaf's reports byte-identical for unchanged inputs.
