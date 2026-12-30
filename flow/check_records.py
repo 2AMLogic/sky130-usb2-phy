@@ -2642,12 +2642,16 @@ def cited_report_paths(meta: dict, reports: tuple[str, ...] = PHYSICAL_REPORTS) 
     compared report names: these are the paths `load_report` parses, so the
     hash pass and the comparison cannot pick different rows (issue #755).
     """
-    paths: dict[str, str] = {}
-    for report in reports:
-        entry = artifact_entry(meta, report)
-        if entry is not None:
-            paths[report] = str(entry["path"])
-    return paths
+    wanted = set(reports)
+    first: dict[str, str] = {}
+    for entry in meta.get("provenance", {}).get("artifacts") or []:
+        if not isinstance(entry, dict):
+            continue
+        rel = str(entry.get("path", ""))
+        _, slash, basename = rel.rpartition("/")
+        if slash and basename in wanted:  # a bare filename is no citation
+            first.setdefault(basename, rel)
+    return {report: first[report] for report in reports if report in first}
 
 
 def load_report(cited: dict[str, str], name: str, reads: FileReads):

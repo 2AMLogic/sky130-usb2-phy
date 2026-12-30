@@ -5708,18 +5708,26 @@ def test_report_reader_follows_the_selected_citation(monkeypatch: pytest.MonkeyP
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / rel).write_text(json.dumps({"row": Path(rel).parent.name}), encoding="utf-8")
     (tmp_path / "first/drc-report.json").write_text("not json", encoding="utf-8")
+    traversals = []
+
+    class CountedList(list):
+        def __iter__(self):
+            traversals.append(None)
+            return super().__iter__()
+
     meta = {
         "provenance": {
-            "artifacts": [
+            "artifacts": CountedList(
                 {"path": rel, "content_hash": "sha256:" + "1" * 64}
                 for rel in (
+                    "sta-report.json",
                     "second/sta-report.json",
                     "first/sta-report.json",
                     "first/sta-clk_144-report.json",
                     "first/drc-report.json",
                     "first/lvs-report.json",
                 )
-            ]
+            )
         }
     }
     monkeypatch.setattr(check_records, "REPO_ROOT", tmp_path)
@@ -5727,6 +5735,8 @@ def test_report_reader_follows_the_selected_citation(monkeypatch: pytest.MonkeyP
 
     cited = check_records.cited_report_paths(meta)
 
+    assert len(traversals) == 1
+    assert list(cited) == [name for name in check_records.PHYSICAL_REPORTS if name in cited]
     assert cited == {
         "sta-report.json": "second/sta-report.json",
         "lvs-report.json": "first/lvs-report.json",
