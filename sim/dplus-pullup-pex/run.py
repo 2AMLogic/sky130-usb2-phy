@@ -34,7 +34,6 @@ Evidence is staged for `python3 sim/run_store_evidence.py dplus-pullup-pex
 <stage-dir>`.
 """
 
-import math
 import sys
 from pathlib import Path
 
@@ -42,7 +41,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "sim"))
 
 from harness import results, trim  # noqa: E402
-from harness.pex_runner import Bench, grade_corners, main  # noqa: E402
+from harness.pex_runner import Bench, check_row, grade_corners, main  # noqa: E402
 
 
 def _grade_corner(cid: str, vpu: float, raw: dict, bench_tb: dict, trim_cfg: dict) -> dict:
@@ -55,13 +54,8 @@ def _grade_corner(cid: str, vpu: float, raw: dict, bench_tb: dict, trim_cfg: dic
     for name in ("voff_d1_v", "voff_d0_v"):
         rule = bench_tb["checks"][name]
         limit = rule["max"]
-        value = raw.get(name)
-        passed = name in meas and not results.rule_problems(name, rule, meas, vpu)
-        if isinstance(value, float) and not math.isfinite(value):
-            value = None  # JSON has no representation for infinity or NaN.
-        rows.append({"corner_id": cid, "check": f"{name} <= {limit:g} V", "value": value,
-                     "verdict": "pass" if passed else "FAIL",
-                     "bound": f"<= {limit:g} V"})
+        rows.append(check_row(cid, vpu, meas, name, rule, f"{name} <= {limit:g} V",
+                              raw.get(name), f"<= {limit:g} V"))
     v_dp = [meas.get(f"{prefix}{k:02d}_v") for k in range(codes)]
     derived, problems = trim.analyse(v_dp, vpu, trim_cfg)
     in_window = int(derived.get("n_in_window", 0))
