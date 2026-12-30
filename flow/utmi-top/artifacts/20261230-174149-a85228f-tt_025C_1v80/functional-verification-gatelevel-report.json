@@ -1,0 +1,273 @@
+{
+  "schema_version": 1,
+  "engine": "icarus",
+  "hdl_toplevel": "usb_utmi_top",
+  "testbench": "test_usb_utmi_top",
+  "status": "pass",
+  "test_count": 41,
+  "passed_count": 41,
+  "failed_count": 0,
+  "skipped_count": 0,
+  "tests": [
+    {
+      "name": "test_loopback_stuff_before_eop_payload",
+      "status": "passed",
+      "sim_time_ns": 6066.606,
+      "real_time_s": 0.13644886016845703
+    },
+    {
+      "name": "test_loopback_all_ones_payload",
+      "status": "passed",
+      "sim_time_ns": 11566.551,
+      "real_time_s": 0.3078033924102783
+    },
+    {
+      "name": "test_loopback_all_zeros_payload",
+      "status": "passed",
+      "sim_time_ns": 10733.225999999999,
+      "real_time_s": 0.20850706100463867
+    },
+    {
+      "name": "test_loopback_max_length_bulk_payload",
+      "status": "passed",
+      "sim_time_ns": 48132.852,
+      "real_time_s": 1.1706788539886475
+    },
+    {
+      "name": "test_loopback_corrupted_crc_token",
+      "status": "passed",
+      "sim_time_ns": 5299.947,
+      "real_time_s": 0.10671544075012207
+    },
+    {
+      "name": "test_tx_only_max_length_bulk_payload",
+      "status": "passed",
+      "sim_time_ns": 46149.82399999999,
+      "real_time_s": 0.8323910236358643
+    },
+    {
+      "name": "test_tx_only_max_length_isochronous_payload",
+      "status": "passed",
+      "sim_time_ns": 689775.296,
+      "real_time_s": 12.006688833236694
+    },
+    {
+      "name": "test_tx_only_stuff_before_eop_payload",
+      "status": "passed",
+      "sim_time_ns": 4069.1840000000084,
+      "real_time_s": 0.07104253768920898
+    },
+    {
+      "name": "test_tx_only_all_ones_payload",
+      "status": "passed",
+      "sim_time_ns": 9568.832000000053,
+      "real_time_s": 0.17632627487182617
+    },
+    {
+      "name": "test_tx_only_all_zeros_payload",
+      "status": "passed",
+      "sim_time_ns": 8735.551999999909,
+      "real_time_s": 0.15149617195129395
+    },
+    {
+      "name": "test_tx_only_corrupted_crc_token",
+      "status": "passed",
+      "sim_time_ns": 3319.23199999996,
+      "real_time_s": 0.05154728889465332
+    },
+    {
+      "name": "test_tx_only_truncated_packet",
+      "status": "passed",
+      "sim_time_ns": 4652.479999999981,
+      "real_time_s": 0.08075594902038574
+    },
+    {
+      "name": "test_rx_only_max_length_bulk_payload",
+      "status": "passed",
+      "sim_time_ns": 48032.853,
+      "real_time_s": 1.081408977508545
+    },
+    {
+      "name": "test_rx_only_max_length_isochronous_payload",
+      "status": "passed",
+      "sim_time_ns": 691693.083,
+      "real_time_s": 16.2686607837677
+    },
+    {
+      "name": "test_rx_only_stuff_before_eop_payload",
+      "status": "passed",
+      "sim_time_ns": 5966.607000000076,
+      "real_time_s": 0.1149911880493164
+    },
+    {
+      "name": "test_rx_only_all_ones_payload",
+      "status": "passed",
+      "sim_time_ns": 11466.552000000142,
+      "real_time_s": 0.23285436630249023
+    },
+    {
+      "name": "test_rx_only_all_zeros_payload",
+      "status": "passed",
+      "sim_time_ns": 10633.226999999955,
+      "real_time_s": 0.2650914192199707
+    },
+    {
+      "name": "test_rx_only_corrupted_crc_token",
+      "status": "passed",
+      "sim_time_ns": 5199.947999999858,
+      "real_time_s": 0.08678603172302246
+    },
+    {
+      "name": "test_rx_only_truncated_packet",
+      "status": "passed",
+      "sim_time_ns": 6533.267999999924,
+      "real_time_s": 0.11615610122680664
+    },
+    {
+      "name": "test_opmode_bypass_at_top_ports",
+      "status": "passed",
+      "sim_time_ns": 3533.2979999999516,
+      "real_time_s": 0.059653520584106445
+    },
+    {
+      "name": "test_opmode_non_driving_at_top_ports",
+      "status": "passed",
+      "sim_time_ns": 12598.13599999994,
+      "real_time_s": 0.30765604972839355
+    },
+    {
+      "name": "test_suspendm_disables_the_line_drivers",
+      "status": "passed",
+      "sim_time_ns": 20035.439000000013,
+      "real_time_s": 0.4185042381286621
+    },
+    {
+      "name": "test_pullup_enable_follows_term_select_after_two_cycles",
+      "status": "passed",
+      "sim_time_ns": 533.3280000002123,
+      "real_time_s": 0.008749246597290039
+    },
+    {
+      "name": "test_pullup_enable_through_reset_and_attach",
+      "status": "passed",
+      "sim_time_ns": 548.0759999998845,
+      "real_time_s": 0.008036375045776367
+    },
+    {
+      "name": "test_pullup_enable_is_held_through_suspend",
+      "status": "passed",
+      "sim_time_ns": 19734.847999999998,
+      "real_time_s": 0.5515499114990234
+    },
+    {
+      "name": "test_control_input_synchronizer_depth_is_two",
+      "status": "passed",
+      "sim_time_ns": 466.6620000000112,
+      "real_time_s": 0.006698131561279297
+    },
+    {
+      "name": "test_txvalid_lags_dataout_by_the_skew_guard_flop",
+      "status": "passed",
+      "sim_time_ns": 866.658000000054,
+      "real_time_s": 0.00991964340209961
+    },
+    {
+      "name": "test_txready_is_exactly_one_utmi_cycle_per_byte",
+      "status": "passed",
+      "sim_time_ns": 8735.552000000142,
+      "real_time_s": 0.16339898109436035
+    },
+    {
+      "name": "test_negative_control_over_advancing_link_corrupts_packet",
+      "status": "passed",
+      "sim_time_ns": 66865.9979999999,
+      "real_time_s": 2.1092910766601562
+    },
+    {
+      "name": "test_txvalid_rising_as_a_packet_ends_loses_no_byte",
+      "status": "passed",
+      "sim_time_ns": 2977235.1279999996,
+      "real_time_s": 50.30763220787048
+    },
+    {
+      "name": "test_single_ended_pair_alone_recovers_nothing",
+      "status": "passed",
+      "sim_time_ns": 20966.457000000402,
+      "real_time_s": 0.2927696704864502
+    },
+    {
+      "name": "test_rxd_level_in_se0_is_not_relied_on",
+      "status": "passed",
+      "sim_time_ns": 48499.515000000596,
+      "real_time_s": 0.6809585094451904
+    },
+    {
+      "name": "test_displaced_edges_ss_n40c_3v00_e20_c2p0",
+      "status": "passed",
+      "sim_time_ns": 10633.226999999955,
+      "real_time_s": 0.13165783882141113
+    },
+    {
+      "name": "test_displaced_edges_sf_n40c_3v00_e20_c2p0",
+      "status": "passed",
+      "sim_time_ns": 10633.226999999955,
+      "real_time_s": 0.1788012981414795
+    },
+    {
+      "name": "test_displaced_edges_fs_100c_3v60_e20_c1p3",
+      "status": "passed",
+      "sim_time_ns": 10633.226999999955,
+      "real_time_s": 0.20862054824829102
+    },
+    {
+      "name": "test_displaced_edges_tt_27c_3v30_e20_c2p0",
+      "status": "passed",
+      "sim_time_ns": 10633.226999999955,
+      "real_time_s": 0.1671457290649414
+    },
+    {
+      "name": "test_displaced_edges_tt_27c_3v30_e4_c1p3",
+      "status": "passed",
+      "sim_time_ns": 10633.226999999955,
+      "real_time_s": 0.19484901428222656
+    },
+    {
+      "name": "test_displaced_edges_e20_c2p0_latest",
+      "status": "passed",
+      "sim_time_ns": 10633.226999999955,
+      "real_time_s": 0.20244097709655762
+    },
+    {
+      "name": "test_displaced_edges_e20_c2p0_earliest",
+      "status": "passed",
+      "sim_time_ns": 10633.226999999955,
+      "real_time_s": 0.19614863395690918
+    },
+    {
+      "name": "test_both_lines_low_at_a_transition_is_not_an_eop",
+      "status": "passed",
+      "sim_time_ns": 10633.226999999955,
+      "real_time_s": 0.19964265823364258
+    },
+    {
+      "name": "test_single_ended_displacement_within_three_cycles_is_received",
+      "status": "passed",
+      "sim_time_ns": 155298.4469999997,
+      "real_time_s": 2.918536901473999
+    }
+  ],
+  "coverage": null,
+  "trace": null,
+  "environment": {
+    "engine": "icarus",
+    "engine_version": "13.0",
+    "cocotb_version": "2.0.1",
+    "results_xml": "/workspace/work/2amlogic-sky130-usb2-phy-bd997fcb/.loom/worktrees/2amlogic-sky130-usb2-phy-bd997fcb/issue-1077/verification/.klt/functional-verification/results_icarus.xml",
+    "test_log": "/workspace/work/2amlogic-sky130-usb2-phy-bd997fcb/.loom/worktrees/2amlogic-sky130-usb2-phy-bd997fcb/issue-1077/verification/.klt/functional-verification/test_icarus.log",
+    "build_log": "/workspace/work/2amlogic-sky130-usb2-phy-bd997fcb/.loom/worktrees/2amlogic-sky130-usb2-phy-bd997fcb/issue-1077/verification/.klt/functional-verification/build_icarus.log",
+    "random_seed": 1,
+    "source_defines": {},
+    "initial_state": null,
+    "sdf": null
+  }
+}
