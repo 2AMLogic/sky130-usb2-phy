@@ -36,14 +36,9 @@ T_JK, T_KJ, T_END = 100.0, 200.0, 300.0
 WINDOWS = {"jk": (90.0, 180.0), "kj": (190.0, 290.0)}
 LOAD_F = 50.0
 MAX_STEP = "10p"
-#: output node -> the design cell that drives it
-OUTPUTS = {"rxd": "differential_receiver", "rxdp": "se_receiver_dp", "rxdm": "se_receiver_dm"}
 #: the crossing direction of each output in each transition (J: RXD=1 RXDP=1 RXDM=0, K: the complement)
 DIRECTION = {"jk": {"rxd": "FALL", "rxdp": "FALL", "rxdm": "RISE"},
              "kj": {"rxd": "RISE", "rxdp": "RISE", "rxdm": "FALL"}}
-#: for each transition, the single-ended output that ends the both-low interval (it rises in J -> K,
-#: falls in K -> J) and the one that starts it (the other way round); both-high is the mirror
-SE_ORDER = {"jk": ("t_rxdm", "t_rxdp"), "kj": ("t_rxdp", "t_rxdm")}
 CROSS_TOL_V = 0.01
 SAME_TOL_NS = 0.001
 #: Row 6-17's window (DR-0018, ratified 2026-12-23 for that row alone): each single-ended output
@@ -141,8 +136,8 @@ def tb_spec():
             add(f"t_pad_{tag}_ns", f".meas tran t_pad_{tag}_ns WHEN v(dp_{s})=v(dm_{s}) CROSS=1 {w}", 1e9)
             add(f"v_pad_{tag}_v", f".meas tran v_pad_{tag}_v FIND v(dp_{s}) WHEN v(dp_{s})=v(dm_{s}) CROSS=1 {w}")
             checks[f"v_pad_{tag}_v"] = {"min": CROSSOVERS[c] - CROSS_TOL_V, "max": CROSSOVERS[c] + CROSS_TOL_V}
-            for o in OUTPUTS:
-                add(f"t_{o}_{tag}_ns", f".meas tran t_{o}_{tag}_ns WHEN v({o}_{s})=v(half) {DIRECTION[d][o]}=1 {w}", 1e9)
+            for o, direction in DIRECTION[d].items():
+                add(f"t_{o}_{tag}_ns", f".meas tran t_{o}_{tag}_ns WHEN v({o}_{s})=v(half) {direction}=1 {w}", 1e9)
                 add(f"t_{o}_first_{tag}_ns", f".meas tran t_{o}_first_{tag}_ns WHEN v({o}_{s})=v(half) CROSS=1 {w}", 1e9)
                 add(f"t_{o}_last_{tag}_ns", f".meas tran t_{o}_last_{tag}_ns WHEN v({o}_{s})=v(half) CROSS=LAST {w}", 1e9)
                 for k in ("first", "last"):
@@ -151,11 +146,11 @@ def tb_spec():
                 add(f"off_{o[-2:]}_{tag}_ns",
                     f".meas tran off_{o[-2:]}_{tag}_ns PARAM='t_{o}_{tag}_ns - t_rxd_{tag}_ns'", 1e9)
                 checks[f"off_{o[-2:]}_{tag}_ns"] = {"min": -SKEW_WINDOW_NS, "max": SKEW_WINDOW_NS}
-            late, early = SE_ORDER[d]
+            rise, fall = ("rxdp", "rxdm") if DIRECTION[d]["rxdp"] == "RISE" else ("rxdm", "rxdp")
             add(f"both_low_{tag}_ns",
-                f".meas tran both_low_{tag}_ns PARAM='max(0, {late}_{tag}_ns - {early}_{tag}_ns)'", 1e9)
+                f".meas tran both_low_{tag}_ns PARAM='max(0, t_{rise}_{tag}_ns - t_{fall}_{tag}_ns)'", 1e9)
             add(f"both_high_{tag}_ns",
-                f".meas tran both_high_{tag}_ns PARAM='max(0, {early}_{tag}_ns - {late}_{tag}_ns)'", 1e9)
+                f".meas tran both_high_{tag}_ns PARAM='max(0, t_{fall}_{tag}_ns - t_{rise}_{tag}_ns)'", 1e9)
     return measure, checks
 
 
