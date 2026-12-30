@@ -13,7 +13,8 @@ uniform dp->dm substitution of one file.
 The short and full PEX requests take their analysis and seven externally visible
 measurements from the same threshold spec. Each request supplies its own corners
 and execution settings. The deck those requests name shares its stimulus cards with
-the threshold and Monte Carlo decks; only the DUT instance line differs.
+the threshold and Monte Carlo decks; only the DUT instance line differs. A PEX deck
+keeps its own DUT `.include` declaration, which must resolve to the leaf's shim.
 
 The short and full differential receiver PEX requests likewise take their
 analysis and all 18 measurements from `sim/diff-receiver-sensitivity`. A
@@ -24,18 +25,18 @@ differential request whose derived fields already match keeps its own layout.
 """
 
 import json
-import os
 import sys
 from pathlib import Path
 
 if __spec__ and __spec__.parent:
-    from .harness.pex_runner import expand_input_path
+    from .harness.pex_runner import deck_includes, expand_input_path
     from .tb_targets import check_or_write
 else:
-    from harness.pex_runner import expand_input_path
+    from harness.pex_runner import deck_includes, expand_input_path
     from tb_targets import check_or_write
 
 SIM = Path(__file__).resolve().parent
+EVIDENCE_DIRS = ("campaigns", "netlist-snapshots", "records")  # append-only, never written
 DERIVED_BY = "* Derived by sim/make_se_receiver_tb.py; do not edit by hand."
 CIRCUIT_BODY = """vsup vdd 0 dc 3.3
 vi vdd vddr dc 0
@@ -176,26 +177,44 @@ def mc_deck(p):
 """ + CIRCUIT_BODY.format(dut_nets=f"vddr 0 in {p['rxdd']}", cell=p["cell"])
 
 
-def pex_deck_path(bench, netlist):
-    """The deck the PEX runner opens for a `netlist` field of `bench`'s requests.
+def pex_title(p):
+    """How a PEX deck's first line starts; it marks the files a refresh may replace."""
+    return f"* se-receiver-{p['leaf']}-pex -- "
 
-    Refuses a destination that is not an existing file of the bench, so that a
-    refresh cannot create a stray file or overwrite another bench's input.
+
+def pex_deck_target(p, netlist):
+    """(deck to write, DUT include to keep) for a `netlist` field of a PEX request.
+
+    The deck is located as the PEX runner locates it. It must be a testbench deck of
+    this leaf's bench, outside the evidence directories, so that a refresh cannot
+    overwrite a request, a DUT input or a frozen record. Its include is returned as
+    declared, and must resolve from the request-named deck's directory to the shim.
     """
+    bench = f"se-receiver-{p['leaf']}-pex"
+    root = (SIM / bench).resolve()
     named = SIM / bench / "testbench" / expand_input_path(netlist)
     deck = named.resolve()
-    if not named.is_file() or not deck.is_relative_to((SIM / bench).resolve()):
+    if not (named.is_file() and deck.is_relative_to(root)
+            and deck.relative_to(root).parts[0] not in EVIDENCE_DIRS
+            and deck.read_text().startswith(pex_title(p))):
         raise ValueError(f"{bench}: netlist {netlist!r} names {named}, "
-                         "which is not an existing deck of this bench")
-    return deck
+                         "which is not an existing testbench deck of this bench")
+    shim = f"{p['cell']}_pex_dut.spice"
+    includes = deck_includes(deck.read_text())
+    if len(includes) == 1:
+        target = named.parent / expand_input_path(includes[0])
+        if target.name == shim and target.is_file():
+            return deck, includes[0]
+    raise ValueError(f"{bench}: {named} must have a single .include that resolves "
+                     f"to {shim}, found {includes}")
 
 
-def pex_deck(p, shim):
+def pex_deck(p, include):
     """The post-layout deck: DUT nets in the extracted header's pin order.
 
-    `shim` is the DUT shim's path relative to the deck's directory.
+    `include` is the DUT shim's path as the deck declares it.
     """
-    return f"""* se-receiver-{p['leaf']}-pex -- sky130 single-ended {p['pol']} receiver thresholds, post-layout (klt pex)
+    return f"""{pex_title(p)}sky130 single-ended {p['pol']} receiver thresholds, post-layout (klt pex)
 *
 * Post-layout counterpart of sim/{p['exp']}: identical circuit body, measurements and
 * checks. The single .include below names the schematic-leg DUT shim ({p['cell']}_pex_dut.spice:
@@ -211,7 +230,7 @@ def pex_deck(p, shim):
 * matrix supply, so the input never exceeds the receiver's own rail.
 
 
-.include "{shim}"
+.include "{include}"
 
 """ + CIRCUIT_BODY.format(dut_nets=f"in {p['rxl']} vddr 0", cell=p["cell"])
 
@@ -276,11 +295,10 @@ def targets():
         bench = f"se-receiver-{leaf}-pex"
         decks = {}  # ordered, so a deck shared by both requests is rendered once
         for rel, _, request in pex_requests(bench, tb["analysis"], measurements):
-            decks[pex_deck_path(bench, request["netlist"])] = None
+            deck, include = pex_deck_target(p, request["netlist"])
+            decks[deck] = include
             yield rel, json.dumps(request, indent=2) + "\n"
-        shim = (SIM / bench / "testbench" / f"{p['cell']}_pex_dut.spice").resolve()
-        for deck in decks:
-            include = Path(os.path.relpath(shim, deck.parent)).as_posix()
+        for deck, include in decks.items():
             yield deck.relative_to(SIM.resolve()).as_posix(), pex_deck(p, include)
 
     tb = json.loads((SIM / "diff-receiver-sensitivity/testbench/tb.json").read_text())
