@@ -132,16 +132,16 @@ def stage_bytes(stage: Path, files: dict[str, bytes]) -> dict[str, Path]:
     return out
 
 
-def store_run(bench: str, rid: str, stage: Path, payload: dict[str, bytes], manifest: dict) -> tuple[str, str, list[dict]]:
+def store_run(bench: str, rid: str, stage: Path, payload: dict[str, bytes], manifest: dict) -> tuple[str, list[dict]]:
     """The sequence every recorded run shares: seal `evidence.json`, stage, upload, publish.
 
     `payload` is the run's raw output by member name and `manifest` its evidence metadata,
     completed in place with `files` (each member's sha256) and staged with the payload as
     `evidence.json` under `stage`. Everything is uploaded as `<bench>/<rid>/<name>` and the
-    store manifest published (`store_files`). Returns the evidence.json sha256, the published
-    manifest's sha256 (the digest `store_files` took over the bytes it validated, never a re-read
-    of the published path) and the store rows: what the record cites. Nothing is published unless
-    every put succeeded; on failure the staged files stay under `stage`.
+    store manifest published (`store_files`). Returns the published manifest's sha256 (the digest
+    `store_files` took over the bytes it validated, never a re-read of the published path) and
+    the store rows: what the record cites. Nothing is published unless every put succeeded; on
+    failure the staged files stay under `stage`.
     """
     manifest["files"] = {n: sha256_bytes(d) for n, d in sorted(payload.items())}
     files = {**payload, "evidence.json": (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()}
@@ -149,7 +149,7 @@ def store_run(bench: str, rid: str, stage: Path, payload: dict[str, bytes], mani
     rows, msha = store_files(bench, rid, stage, staged)
     if msha is None:
         raise StoreUnavailable("klt wrote no manifest for the uploaded objects: nothing was published")
-    return sha256_bytes(files["evidence.json"]), msha, rows
+    return msha, rows
 
 
 def stored_table(rows: list[dict]) -> list[str]:

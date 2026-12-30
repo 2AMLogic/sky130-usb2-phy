@@ -189,7 +189,8 @@ def pex_envelope(reference, corners, measurements, *, status="pass"):
 # One place that knows the fixed run-manifest keys `runner.render_record` reads.
 
 RECORD_ID = "20260101-000000-abcdef0"
-RECORD_SHA = "0" * 64
+#: A synthetic published store citation: (manifest sha256, store rows).
+RECORD_STORED = ("0" * 64, [{"name": "evidence.json", "size": 1, "sha256": "1" * 64}])
 
 
 def render_manifest(experiment, matrix, status, measurements, problems=(), job_id="j",
@@ -211,4 +212,4 @@ def render(manifest, tb, **kw):
     """`runner.render_record` over a manifest and a testbench's claim/record metadata."""
     from harness import runner
     parts = {"claim": tb["claim"], "supersedes": "", "record_meta": tb.get("record") or {}, **kw}
-    return runner.render_record(RECORD_ID, manifest, RECORD_SHA, parts)
+    return runner.render_record(RECORD_ID, manifest, RECORD_STORED, parts)
