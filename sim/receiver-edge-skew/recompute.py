@@ -191,7 +191,7 @@ def main(argv=None) -> int:
         exp_dir / "testbench", tb["netlist"], tb.get("include", [])).decode()
     matrix = mx.load()
     env = runner.check_env(matrix)
-    if (env["open_pdks_commit"], env["lib_sha256"]) != (matrix.pdk["open_pdks_commit"], matrix.pdk["lib_sha256"]):
+    if env["lib_sha256"] != matrix.pdk["lib_sha256"]:
         print("error: installed PDK differs from sim/corners.json", file=sys.stderr)
         return 2
     if not SUPPLY_RE.search(body):

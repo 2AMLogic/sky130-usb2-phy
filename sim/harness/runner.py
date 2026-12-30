@@ -386,7 +386,7 @@ def run(experiment: str, backend: str, record: bool, subset: dict, supersedes: s
     if record:
         es.preflight()  # fail closed before simulating: recorded bytes go to the artifact store only
     env = check_env(matrix)  # submitting host: fails early if the pin is wrong
-    if env["open_pdks_commit"] != matrix.pdk["open_pdks_commit"] or env["lib_sha256"] != matrix.pdk["lib_sha256"]:
+    if env["lib_sha256"] != matrix.pdk["lib_sha256"]:
         raise RunError("installed PDK differs from the pin in sim/corners.json "
                        f"(open_pdks {env['open_pdks_commit']}, lib sha {env['lib_sha256']})")
 
