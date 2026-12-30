@@ -584,12 +584,12 @@ request, constraint or check changed.
 ### 1.20 UTMI port-level and RTL structure suites (#980)
 
 All 39 port-level tests passed on RTL, on the synthesized netlist and in
-one SDF-annotated run on the routed netlist. The synthesis netlist and SPEF
-reproduced byte for byte. Only the date and STA version changed in the SDF header. The two tests
-that inspect internal CDC registers have their own RTL request.
+one SDF-annotated run on the routed netlist of §1.19's layout. The synthesis
+netlist and SPEF reproduced byte for byte. Only the date changed in the SDF.
+The two tests that inspect internal CDC registers have their own RTL request.
 
-[Synthesis record](../flow/utmi-top/records/20261230-174250-75fe445-tt_025C_1v80.md) ·
-[Post-layout record](../flow/utmi-top/records/20261230-192517-df09660-tt_025C_1v80.md)
+[Synthesis record](../flow/utmi-top/records/20261230-202246-0420c31-tt_025C_1v80.md) ·
+[Post-layout record](../flow/utmi-top/records/20261230-202847-ad0db07-tt_025C_1v80.md)
 
 ## 2. `spec/usb2-phy.md` §6 — per-row evidence index
 
