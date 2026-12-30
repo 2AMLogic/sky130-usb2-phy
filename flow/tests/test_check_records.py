@@ -5361,7 +5361,7 @@ def phys_sandbox(sandbox: Path) -> Path:
 
 def artifact_row(meta: dict, name: str) -> dict:
     """The record's own artifact row the lint selects for `name`, to edit in place."""
-    return check_records.cited_artifacts(meta, (name,))[name]
+    return check_records.cited_artifacts(meta["provenance"]["artifacts"], (name,))[name]
 
 
 def physical_records(sandbox: Path) -> list[Path]:
@@ -5671,7 +5671,7 @@ def test_report_reader_follows_the_selected_citation(monkeypatch: pytest.MonkeyP
     fresh = check_records.FileReads
 
     names = (*check_records.PHYSICAL_REPORTS, "usb_utmi_top.gds")
-    cited = check_records.cited_artifacts(meta, names)
+    cited = check_records.cited_artifacts(meta["provenance"]["artifacts"], names)
 
     assert len(traversals) == 1
     assert list(cited) == [name for name in names if name in cited]
@@ -7745,7 +7745,7 @@ def test_every_standing_physical_record_timed_the_committed_def(phys_sandbox: Pa
     for path in standing:
         meta = read_meta(path)
         sta = check_records.load_report(
-            check_records.cited_artifacts(meta), "sta-report.json", check_records.FileReads()
+            check_records.cited_artifacts(meta["provenance"]["artifacts"], ("sta-report.json",)), "sta-report.json", check_records.FileReads()
         )
         assert (sta["provenance"]["input"]["content_hash"]) == committed, path.name
         assert meta["timing"]["timed_def"]["sha256"] == committed, path.name
@@ -7774,7 +7774,7 @@ def test_a_standing_record_whose_gating_sta_read_another_def_fails(phys_sandbox:
     timed_other = [
         p for p in frozen
         if check_records.load_report(
-            check_records.cited_artifacts(read_meta(p)), "sta-report.json", check_records.FileReads()
+            check_records.cited_artifacts(read_meta(p)["provenance"]["artifacts"], ("sta-report.json",)), "sta-report.json", check_records.FileReads()
         )["provenance"]["input"]["content_hash"] != committed
     ]
     assert len(timed_other) >= 5, [p.name for p in frozen]
