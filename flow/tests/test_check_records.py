@@ -2371,9 +2371,7 @@ def standing_synth_findings(
     if mutate is not None:
         mutate(meta)
     findings = check_records.Findings()
-    check_records.check_synthesis_only(
-        meta, path, findings, superseded, reads=reads or check_records.FileReads()
-    )
+    check_records.check_synthesis_only(meta, path, findings, reads=reads or check_records.FileReads())
     return findings
 
 
@@ -3529,18 +3527,18 @@ def test_changed_pdk_pin_digest_fails_freshness_and_not_the_revision_verdict(
     assert reads.digest(check_records.ANALOG_PDK_PINS) != recorded
     assert reads.json(check_records.ANALOG_PDK_PINS) == json.loads(real)
 
-    def verdicts(superseded: set[str]) -> list[tuple[str, str]]:
+    def verdicts(*, is_superseded: bool) -> list[tuple[str, str]]:
         findings = check_records.Findings()
-        check_records.check_freshness(meta, path, findings, superseded, reads=reads)
+        check_records.check_freshness(meta, path, findings, is_superseded=is_superseded, reads=reads)
         check_records.check_analog_layout(meta, path, findings, reads=reads)
         return findings.items
 
-    assert verdicts(set()) == [(
+    assert verdicts(is_superseded=False) == [(
         "freshness",
         f"{path.name}: provenance input {PIN_REL} has changed since this record was written "
         f"(recorded {recorded}, now {sha256_bytes(reindented)}){STALE_TAIL}",
     )]
-    assert verdicts({meta["record_id"]}) == []
+    assert verdicts(is_superseded=True) == []
 
 
 def test_retired_pdk_pin_is_accepted_only_through_its_records_through(
@@ -3613,7 +3611,7 @@ def test_equivalent_pin_citations_in_a_digital_record_share_one_read(
     inputs.extend({"path": rel, "content_hash": recorded} for rel in citations)
     findings = check_records.Findings()
 
-    check_records.check_freshness(meta, path, findings, superseded=set(), reads=check_records.FileReads())
+    check_records.check_freshness(meta, path, findings, reads=check_records.FileReads())
 
     assert sha256_bytes(data) != recorded
     digest = sha256_bytes(data)
@@ -4584,7 +4582,7 @@ def call_digital_check(kind: str, record: Path, findings: check_records.Findings
     meta = read_meta(record)
     reads = check_records.FileReads()
     if kind == "synthesis-only":
-        check_records.check_synthesis_only(meta, record, findings, superseded=set(), reads=reads)
+        check_records.check_synthesis_only(meta, record, findings, reads=reads)
     elif kind == "physical":
         check_records.check_physical(meta, record, findings, reads=reads)
     else:
@@ -4797,21 +4795,18 @@ def test_a_superseded_records_citations_neither_read_nor_stock_a_source(
     retired = records_citing_in(records, HASHED_SOURCE, standing=False)
     standing = records_citing_in(records, HASHED_SOURCE, standing=True)
     assert retired and len(standing) > 1, "fixture: both kinds of record must cite the source"
-    superseded = check_records.superseded_record_ids([read_meta(p) for p in records.glob("*.md")])
     reads = check_records.FileReads()
     sources = [check_records.REPO_ROOT / rel for rel in reads.rtl_sources()]
     opens = count_opens(monkeypatch, *sources)
     findings = check_records.Findings()
 
     check_records.check_freshness(
-        read_meta(retired[0]), retired[0], findings, superseded, reads=reads
+        read_meta(retired[0]), retired[0], findings, is_superseded=True, reads=reads
     )
 
     assert findings.items == [] and opens == [], (findings.items, opens)
 
-    check_records.check_freshness(
-        read_meta(standing[0]), standing[0], findings, superseded, reads=reads
-    )
+    check_records.check_freshness(read_meta(standing[0]), standing[0], findings, reads=reads)
 
     assert findings.items == [], findings.items
     assert sorted(opens) == sorted(sources), opens
@@ -4837,13 +4832,11 @@ def test_rule_4_called_on_its_own_reads_each_cited_source_once_per_run(
     findings = check_records.Findings()
     reads = check_records.FileReads()
 
-    check_records.check_freshness(meta, record, findings, superseded=set(), reads=reads)
+    check_records.check_freshness(meta, record, findings, reads=reads)
     assert opens == [source], opens
-    check_records.check_freshness(meta, record, findings, superseded=set(), reads=reads)
+    check_records.check_freshness(meta, record, findings, reads=reads)
     assert opens == [source], opens
-    check_records.check_freshness(
-        meta, record, findings, superseded=set(), reads=check_records.FileReads()
-    )
+    check_records.check_freshness(meta, record, findings, reads=check_records.FileReads())
 
     assert findings.items == [], findings.items
     assert opens == [source, source], opens
@@ -6181,7 +6174,7 @@ def test_superseded_postlayout_record_with_replaced_layout_inputs_skips_coverage
     reads = check_records.FileReads()
     findings = check_records.Findings()
 
-    check_records.check_freshness(meta, path, findings, {meta["record_id"]}, reads=reads)
+    check_records.check_freshness(meta, path, findings, is_superseded=True, reads=reads)
 
     assert findings.items == [] and opens == [], "a superseded record's freshness reads nothing"
 
