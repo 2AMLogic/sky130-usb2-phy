@@ -100,10 +100,10 @@ def build_body(exp_dir: Path, rcv: dict, control: bool,
     source = (rcv["netlist"], *rcv.get("include", []))
     if source not in nominals:
         tb_dir = exp_dir / "testbench"
-        text = (tb_dir / rcv["netlist"]).read_text()
-        for inc in rcv.get("include", []):
-            text += f"\n* ---- included: {inc} ----\n" + (tb_dir / inc).read_text()
-        nominals[source] = text
+        # Read as text to normalize newlines before matching control replacements.
+        deck = (tb_dir / rcv["netlist"]).read_text().encode()
+        includes = ((name, (tb_dir / name).read_text().encode()) for name in source[1:])
+        nominals[source] = runner.compose_snapshot(deck, includes).decode()
     text = nominals[source]
     if control:
         text = apply_control_replacements(rcv, text)
