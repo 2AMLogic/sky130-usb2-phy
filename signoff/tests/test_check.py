@@ -2412,18 +2412,6 @@ def _leaf_stale_findings(rel: str) -> tuple[str, str]:
     )
 
 
-def test_one_gate_run_hashes_each_leaf_gds_once(tree, monkeypatch):
-    """A passing run_rehash_checks opens each of the five leaf GDS streams
-    once: the item 2 analog inventory takes the observation, and the leaf's
-    DRC, LVS and ERC reports compare their own recorded hashes to it."""
-    check, root = tree
-    streams = {_leaf_gds(check, root, leaf) for leaf in check.NATIVE_LEAVES}
-    assert len(streams) == 5
-    opened = _track_opens(monkeypatch, streams)
-    assert check.run_rehash_checks(manifest_for(check))
-    assert sorted(opened) == sorted(streams)
-
-
 @pytest.mark.parametrize("leaf", ["differential_driver", "se_receiver_dp"])
 def test_a_stale_leaf_gds_fails_the_inventory_and_every_native_report_of_its_leaf(tree, capsys, leaf):
     """A stream that no longer hashes as committed is stale to the inventory
@@ -4558,19 +4546,6 @@ def _shared_digital_artifacts(check, root: Path) -> set[Path]:
     return {root / rel for rel in (check.DIGITAL_STREAM, check.DIGITAL_ASBUILT, check.DIGITAL_NETLIST)}
 
 
-def test_one_gate_run_hashes_each_digital_artifact_once(tree, monkeypatch):
-    """Item 1, item 2, the native digital citations and item 7 take one
-    observation per artifact: a passing run_rehash_checks opens the routed GDS,
-    the as-built netlist and the synthesis netlist once each across the gate,
-    not once per envelope or attestation that binds them. Item 1 attests the
-    synthesis netlist through the same memo (issue #670)."""
-    check, root = tree
-    watched = _shared_digital_artifacts(check, root)
-    opened = _track_opens(monkeypatch, watched)
-    assert check.run_rehash_checks(manifest_for(check))
-    assert sorted(opened) == sorted(watched)
-
-
 @pytest.mark.parametrize(
     "mutated, stale",
     [
@@ -4697,20 +4672,6 @@ def _record_another_pin(check, root: Path, rows_file: str, **source) -> None:
     rows = json.loads(path.read_text())
     rows["source"].update(source)
     path.write_text(json.dumps(rows))
-
-
-def test_one_gate_run_hashes_the_specification_source_once(tree, monkeypatch):
-    """Item 6 digital, item 6 analog and item 5 analog take one observation of
-    the spec markdown they all record as their source: a passing
-    run_rehash_checks opens it once across the three, not once per rows file,
-    so no run can judge two versions of the spec."""
-    check, root = tree
-    source = root / _SPEC_SOURCE
-    for rows_file in _ROWS_FILES:
-        assert json.loads((root / getattr(check, rows_file)).read_text())["source"]["file"] == _SPEC_SOURCE
-    opened = _track_opens(monkeypatch, {source})
-    assert check.run_rehash_checks(manifest_for(check))
-    assert opened == [source]
 
 
 @pytest.mark.parametrize("alias", ["spec/../spec/usb2-phy.md", "spec/linked.md"])
@@ -4864,17 +4825,34 @@ def _shared_netlists(check) -> set[str]:
     return {_SYNTHESIS_NETLIST} | {f"design/netlist/{leaf}.spice" for leaf in check.NATIVE_LEAVES}
 
 
-def test_one_gate_run_hashes_each_attested_netlist_once(tree, monkeypatch):
-    """A passing run_rehash_checks opens the synthesis netlist and each of the
-    five SPICE reference netlists once across the whole gate: item 1 takes the
-    observation, and the digital checks and the native analog LVS reports
-    compare it against their own recorded pins."""
+def test_one_gate_run_hashes_each_shared_evidence_file_once(tree, monkeypatch):
+    """A passing run_rehash_checks opens each file that more than one check
+    re-hashes exactly once across the whole gate:
+
+    - the five leaf GDS streams: the item 2 analog inventory takes the
+      observation, and the leaf's DRC, LVS and ERC reports compare their own
+      recorded hashes to it (issue #663);
+    - the routed GDS, the as-built netlist and the synthesis netlist: item 1,
+      item 2, the native digital citations and item 7 take one observation per
+      artifact, not one per envelope or attestation that binds it (issues
+      #639, #670);
+    - the spec markdown all three rows files record as their source: item 6
+      digital, item 6 analog and item 5 analog take one observation, so no run
+      can judge two versions of the spec (issue #648);
+    - the synthesis netlist and the five SPICE reference netlists: item 1 takes
+      the observation, and the digital checks and the native analog LVS reports
+      compare it against their own recorded pins (issue #670)."""
     check, root = tree
-    watched = {root / rel for rel in _shared_netlists(check)}
-    assert len(watched) == 6
+    streams = {_leaf_gds(check, root, leaf) for leaf in check.NATIVE_LEAVES}
+    assert len(streams) == 5
+    source = root / _SPEC_SOURCE
+    for rows_file in _ROWS_FILES:
+        assert json.loads((root / getattr(check, rows_file)).read_text())["source"]["file"] == _SPEC_SOURCE
+    netlists = {root / rel for rel in _shared_netlists(check)}
+    assert len(netlists) == 6
+    watched = streams | _shared_digital_artifacts(check, root) | {source} | netlists
     opened = _track_opens(monkeypatch, watched)
     assert check.run_rehash_checks(manifest_for(check))
-    assert len(opened) == 6
     assert sorted(opened) == sorted(watched)
 
 
