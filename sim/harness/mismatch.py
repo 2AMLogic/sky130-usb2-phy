@@ -281,6 +281,12 @@ def _complete(raw: bytes) -> bool:
         return False
 
 
+def _work_json_bytes(document: dict) -> bytes:
+    """Format a work file with the native newlines and encoding of Path.write_text."""
+    text = json.dumps(document, indent=2) + "\n"
+    return text.replace("\n", os.linesep).encode(locale.getpreferredencoding(False))
+
+
 def _check_inputs(directory: Path, inputs: dict[str, bytes]) -> None:
     for name, generated in inputs.items():
         if (directory / name).read_bytes() != generated:
@@ -329,9 +335,7 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
                 deck_name = f"{stem}.spice"
                 (work / deck_name).write_bytes(bodies[kind])
                 request = build_request(spec, rcv, corner, kind == "control", deck_name, runner_version_check)
-                # Match the native newlines and encoding of requests saved by Path.write_text.
-                request_text = json.dumps(request, indent=2) + "\n"
-                encoded = request_text.replace("\n", os.linesep).encode(locale.getpreferredencoding(False))
+                encoded = _work_json_bytes(request)
                 request_name = f"{stem}.request.json"
                 (work / request_name).write_bytes(encoded)
                 campaigns.append({"receiver": rcv["id"], "corner": corner["id"], "kind": kind, "stem": stem,
@@ -441,6 +445,7 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
 def _grade_and_record(spec, spec_bytes: bytes, exp_dir, work, rid, now, klt, env_info, campaigns, problems, record,
                       supersedes, *, covered: list[dict], collected_from: list[str] | None = None) -> int:
     yields = []
+    files: dict[str, bytes] = {}
     cpath = {(c["receiver"], c["corner"], c["kind"]): c for c in campaigns}
     for rcv in spec["receivers"]:
         for corner in covered:
@@ -464,12 +469,16 @@ def _grade_and_record(spec, spec_bytes: bytes, exp_dir, work, rid, now, klt, env
                 problems.append(f"{stem}: klt yield produced no JSON (exit {yr.returncode}): "
                                 f"{(yr.stderr or yr.stdout)[-400:]}")
                 continue
-            (work / f"{stem}.yield.json").write_text(json.dumps(yld, indent=2) + "\n")
+            yield_name = f"{stem}.yield.json"
+            yield_bytes = _work_json_bytes(yld)
+            (work / yield_name).write_bytes(yield_bytes)
+            if record:
+                files[yield_name] = yield_bytes
             digest, probs = grade(rcv, yld)
             problems += [f"{stem}: {p}" for p in probs]
             yields.append({"receiver": rcv["id"], "corner": corner["id"], "yield_status": yld.get("status"),
                            "samples": f"{stem}.samples.json", "limits": f"{stem}.limits.json",
-                           "yield": f"{stem}.yield.json", "measurements": digest})
+                           "yield": yield_name, "measurements": digest})
             print(f"  {stem:<16} yield status {yld.get('status')}; problems {len(probs)}")
     # the covered corners, not every declared one: a corner-scoped run is complete when every
     # (receiver, covered corner) population is graded, and the record declares that coverage
@@ -491,9 +500,9 @@ def _grade_and_record(spec, spec_bytes: bytes, exp_dir, work, rid, now, klt, env
     if cdir.exists() or rec.exists() or es.manifest_path(exp_dir.name, rid).exists():
         raise MismatchError(f"{rid}: evidence exists; records are append-only")
     # the spec as loaded, not the live file: the requests were built (or compared) from these bytes
-    files = {"mc.json": spec_bytes,
-             "klt-stderr.txt": (work / "klt-stderr.txt").read_bytes(),
-             "klt-batch-set.json": (work / "klt-batch-set.json").read_bytes()}
+    files.update({"mc.json": spec_bytes,
+                  "klt-stderr.txt": (work / "klt-stderr.txt").read_bytes(),
+                  "klt-batch-set.json": (work / "klt-batch-set.json").read_bytes()})
     for extra in sorted(work.glob("klt-batch-set-*.json")):  # original envelopes of a --from-work collection
         files[extra.name] = extra.read_bytes()
     camp_rows = []
@@ -507,7 +516,7 @@ def _grade_and_record(spec, spec_bytes: bytes, exp_dir, work, rid, now, klt, env
                           "stem": c["stem"], "job_ids": c["job_ids"], "report": bool(c["report"]),
                           "exec_pdk": c.get("exec_pdk")})
     for y in yields:
-        for k in ("samples", "limits", "yield"):
+        for k in ("samples", "limits"):
             files[y[k]] = (work / y[k]).read_bytes()
     manifest = {
         "schema": EVIDENCE_SCHEMA, "record_id": rid, "experiment": exp_dir.name, "status": status,
