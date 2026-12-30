@@ -22,7 +22,8 @@ those tests, shared by the lint and `signoff/check.py`.
 ERC deck, shared by the analog runner, the flow lint and `signoff/check.py`.
 
 `parse_record_meta` (#1218) decodes a flow record's `<!-- record-meta ... -->`
-header for the flow drivers and the signoff gate.
+header for the flow drivers, the signoff gate and the flow lint, and raises
+`RecordMetaMarkerError` when a header marker is missing.
 
 `LAYOUT_OF_RECORD_CORNER` and `LAYOUT_OF_RECORD_DECISION` (#1271) name the UTMI
 build committed under `layout/` (decision record 0017), shared by the physical
@@ -74,16 +75,26 @@ RECORD_META_OPEN = "<!-- record-meta"
 RECORD_META_CLOSE = "-->"
 
 
+class RecordMetaMarkerError(ValueError):
+    """A record's `record-meta` header lacks its opening or closing marker."""
+
+
 def parse_record_meta(text: str):
     """The decoded JSON of a record's `<!-- record-meta ... -->` header.
 
     The block runs from the first opening marker to the first closing marker
-    after it. Raises `ValueError` when either marker is missing or the block is
-    not JSON (`json.JSONDecodeError`). The JSON root is returned as decoded;
-    its shape is not checked.
+    after it. Raises `RecordMetaMarkerError` when either marker is missing and
+    `json.JSONDecodeError` when the block is not JSON; both are `ValueError`s.
+    The JSON root is returned as decoded; its shape is not checked.
     """
-    start = text.index(RECORD_META_OPEN) + len(RECORD_META_OPEN)
-    return json.loads(text[start : text.index(RECORD_META_CLOSE, start)])
+    start = text.find(RECORD_META_OPEN)
+    if start == -1:
+        raise RecordMetaMarkerError(f"no `{RECORD_META_OPEN} ... {RECORD_META_CLOSE}` block")
+    start += len(RECORD_META_OPEN)
+    end = text.find(RECORD_META_CLOSE, start)
+    if end == -1:
+        raise RecordMetaMarkerError(f"unterminated `{RECORD_META_OPEN}` block")
+    return json.loads(text[start:end])
 
 
 def supply_net_correspondence(lvs_report: dict, supply_nets: Iterable[str]) -> list[dict]:
