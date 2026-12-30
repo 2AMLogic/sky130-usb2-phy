@@ -374,14 +374,8 @@ def pinned_deck_hash(coverage: dict | None = None) -> str:
     return coverage["content_hash"]
 
 
-def static_gate_problems(corner: str, requests: dict[str, dict] | None = None) -> list[str]:
-    """Check this corner's requests still honour the issue's invariants.
-
-    `requests` is the `resolve_requests` set the caller goes on to preview or
-    run. Without one, a set is resolved from the templates only to be checked.
-    """
-    if requests is None:
-        requests = resolve_requests(corner, BUILD_ROOT / corner)
+def static_gate_problems(requests: dict[str, dict]) -> list[str]:
+    """Check the resolved requests the caller will preview or run."""
     problems: list[str] = []
     par = requests["place_and_route"]
     stub_par = run_flow.load_json(STUB_PAR)
@@ -438,14 +432,8 @@ def sta_steps(requests: dict[str, dict]) -> list[dict]:
     ]
 
 
-def plan(corner: str, work: Path, requests: dict[str, dict] | None = None) -> list[dict]:
-    """The stage plan with placeholder chained paths (what --dry-run prints).
-
-    Built from `requests` when the caller has already resolved (and checked)
-    this corner's set, so the plan shows the documents the gate read.
-    """
-    if requests is None:
-        requests = resolve_requests(corner, work)
+def plan(requests: dict[str, dict]) -> list[dict]:
+    """Build the dry-run stage plan from this corner's resolved requests."""
     return [
         {"stage": "place_and_route", "cmd": ["place-and-route", REQUEST_NAMES["place_and_route"]],
          "request": requests["place_and_route"]},
@@ -842,7 +830,7 @@ def run_corner(
             else:
                 timed_source = f"the {LAYOUT_OF_RECORD_CORNER} corner's build of this run"
         requests = resolve_requests(corner, work, str(timed) if timed is not None else None)
-        problems = static_gate_problems(corner, requests)
+        problems = static_gate_problems(requests)
         if problems:
             raise run_flow.StageError("template invariants violated: " + "; ".join(problems))
         if not NETLIST.is_file():
@@ -1702,9 +1690,9 @@ def main(argv: list[str] | None = None) -> int:
         for corner in run_order(corners):
             work = BUILD_ROOT / corner
             requests = resolve_requests(corner, work)
-            bad = static_gate_problems(corner, requests)
+            bad = static_gate_problems(requests)
             print(f"\n== corner {corner} ==" + (f"  TEMPLATE PROBLEMS: {bad}" if bad else ""))
-            steps = {s["stage"]: s for s in plan(corner, work, requests)}
+            steps = {s["stage"]: s for s in plan(requests)}
             for step in steps.values():
                 print(f"  {step['stage']:<16} klt {' '.join(step['cmd'])}")
             par, sta, lvs = (steps[k]["request"] for k in ("place_and_route", "sta", "lvs"))
