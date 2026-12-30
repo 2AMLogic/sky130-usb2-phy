@@ -6,7 +6,7 @@ machine-generated and is overwritten wholesale on each update; nothing
 outside the markers is touched by automation.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-30T13:28:21Z (snapshot; compare against live labels)_
+_Generated: 2026-12-30T14:06:00Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -32,7 +32,12 @@ Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human 
 
 Human-approved issues (`loom:issue`) ready for implementation — excluding held (`loom:blocked`/`loom:operator`/`loom:frozen`), `loom:building`, and issues with an open linked PR (native admission `OPEN_PR`; listed under Issues with Open PRs).
 
-_None._
+- **#1386**: Drop the unused campaign kind from the mismatch report fixture
+- **#1389**: Publish the UTMI ERC report from the bytes checked in memory
+- **#1390**: Archive the inputs already written for Monte Carlo yield grading
+- **#1392**: Build receiver edge-skew test measurements once per report
+- **#1393**: Read requested corner IDs directly in the PEX runner tests
+- **#1394**: Keep one map of valid R_eff values in the trim evaluator
 
 ## Issues with Open PRs (Not Dispatchable)
 
@@ -48,19 +53,30 @@ Issues currently being built (`loom:building`).
 - **#1080**: usb_rx_framer misses an 82 ns EOP sampled as 10 cycles when rxd changes at the sixth SE0 sample
 - **#1086**: usb_rx_cdc: RxActive can fall before the last received byte is taken
 - **#1197**: Remove six unused imports from the differential_driver layout generator
-- **#1314**: Use the production writer to restamp record fixtures
 - **#1317**: Use the D+ pull-up trim settings in the PEX report
-- **#1320**: Reuse the committed analog record loaded by test setup
-- **#1362**: Remove the unused packet-start timestamp and wait overrides from the RX EOP test helper
 - **#1363**: Simplify RX framer shift registers by storing only seven history bits
-- **#1366**: Replace four PEX status tests with one bench configuration assertion
+- **#1371**: Move the test-only check_repo manifest wrapper into test_evidence_store.py
+- **#1372**: Reuse sha256_bytes in mismatch fixture builders
+- **#1379**: Reuse bits_of_int for CRC5 and CRC16 wire encoding
+- **#1380**: Require the pin reader in the analog evidence lint and drop its unused fallbacks
+- **#1381**: Derive the USB packet parser’s EOP length from EOP_STATES
+- **#1382**: Check flow configuration reads in two lint passes
+- **#1383**: Exercise repeated-corner verdict reduction directly in grade_corners
+- **#1384**: Use one klt synthesis fake for all ten synth_once test setups
+- **#1385**: Reuse the selected GDS citation in the physical ERC check
+- **#1391**: Check exclusive snapshot creation on one leaf
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-- **#1347**: Reuse the committed analog record selected during test setup
 - **#1351**: Report the configured D+ pull-up trim count and load in PEX grading
+- **#1396**: test: exercise repeated-corner verdict reduction directly in grade_corners
+- **#1397**: test: reuse sha256_bytes in mismatch fixture builders
+- **#1398**: Move the manifest repo check helper into its tests
+- **#1399**: Require the pin reader in the analog evidence lint and drop its unused fallbacks
+- **#1400**: Reuse bits_of_int for CRC5 and CRC16 wire encoding
+- **#1402**: Reuse the selected GDS citation in the physical ERC check
 
 ## Approved (Awaiting Merge)
 
@@ -99,16 +115,8 @@ Issues carrying `loom:curated`.
 - **#1359**: Use one fixed tolerance for PEX schematic equivalence *(hermit)* *(held)*
 - **#1360**: Remove the unused PEX grading summary opt-out *(hermit)* *(held)*
 - **#1363**: Simplify RX framer shift registers by storing only seven history bits *(hermit)*
-- **#1371**: Move the test-only check_repo manifest wrapper into test_evidence_store.py *(hermit)*
-- **#1372**: Reuse sha256_bytes in mismatch fixture builders *(hermit)*
-- **#1379**: Reuse bits_of_int for CRC5 and CRC16 wire encoding *(hermit)*
-- **#1380**: Require the pin reader in the analog evidence lint and drop its unused fallbacks *(hermit)*
-- **#1381**: Derive the USB packet parser’s EOP length from EOP_STATES *(hermit)*
-- **#1382**: Check flow configuration reads in two lint passes *(hermit)*
-- **#1383**: Exercise repeated-corner verdict reduction directly in grade_corners *(hermit)*
-- **#1384**: Use one klt synthesis fake for all ten synth_once test setups *(hermit)*
-- **#1385**: Reuse the selected GDS citation in the physical ERC check *(hermit)*
-- **#1386**: Drop the unused campaign kind from the mismatch report fixture *(hermit)*
+- **#1395**: Use the submitted FV requests to name the post-layout library sources *(hermit)* *(held)*
+- **#1401**: Use the shared digest implementation in the signoff checker *(hermit)*
 
 ## Epics
 
@@ -121,12 +129,12 @@ Issues carrying `loom:curated`.
 | Operator merge-risk holds | 1 |
 | Very important | 1 |
 | Important | 4 |
-| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 10 |
+| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 6 |
+| In Progress (`loom:building`) | 16 |
 | Held, no other bucket | 2 |
-| PRs awaiting review | 2 |
+| PRs awaiting review | 7 |
 | Approved PRs awaiting merge | 1 |
 | Curated | 6 |
-| Architect / Hermit proposals | 28 |
+| Architect / Hermit proposals | 20 |
 | Active epics | 1 |
 <!-- guide:plan-body:end -->

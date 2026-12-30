@@ -13,6 +13,11 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-30
 
+- **PR #1343**: Use the production writer to restamp record fixtures
+- **PR #1378**: refactor: simplify the phase-aligned RX EOP test helper
+- **PR #1388**: test: replace four PEX status tests with one bench configuration assertion
+- **PR #1387**: docs: Guide document maintenance update
+- **PR #1347**: Reuse the committed analog record selected during test setup
 - **PR #1364**: Share the cited post-layout suite comparison between flow lint and signoff
 - **PR #1376**: test: remove three fake loaders from the substrate-isolation tests
 - **PR #1374**: Build full-corner PEX test envelopes from the submitted request
@@ -53,6 +58,10 @@ by the Guide triage agent. Newest entries first.
 - **PR #1293**: refactor: share as-built netlist selection across FV checks
 - **PR #1286**: refactor: use the grader probe directly in the signoff skip marker
 - **PR #1296**: Use the campaign JSON loader for Monte Carlo simulator reports
+- **Issue #1314** (closed): Use the production writer to restamp record fixtures
+- **Issue #1362** (closed): Remove the unused packet-start timestamp and wait overrides from the RX EOP test helper
+- **Issue #1366** (closed): Replace four PEX status tests with one bench configuration assertion
+- **Issue #1320** (closed): Reuse the committed analog record loaded by test setup
 - **Issue #1338** (closed): Share the cited post-layout test suite comparison between flow lint and signoff
 - **Issue #1369** (closed): Remove three fake loaders from the substrate-isolation tests
 - **Issue #1370** (closed): Build full-corner PEX test envelopes from the full request
