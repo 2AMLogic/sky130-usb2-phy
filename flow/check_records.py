@@ -76,6 +76,8 @@ FLOW_DIR = REPO_ROOT / "flow"
 
 sys.path.insert(0, str(FLOW_DIR))
 from record_projections import (  # noqa: E402  (path set above on purpose)
+    LAYOUT_OF_RECORD_CORNER,
+    LAYOUT_OF_RECORD_DECISION,
     RECORD_META_CLOSE,
     RECORD_META_OPEN,
     SKY130_ERC_DECK,
@@ -2599,8 +2601,6 @@ def check_analog_layout(
 # reads. Before 0017 the nominal corner's build was the one committed, so a
 # superseded nominal-corner record may still cite `layout/`.
 NOMINAL_CORNER = "tt_025C_1v80"
-LAYOUT_OF_RECORD_CORNER = "ss_n40C_1v60"
-LAYOUT_OF_RECORD_DECISION = "spec/decision-records/0017-utmi-top-layout-of-record.md"
 PHYSICAL_DEF = PHYSICAL_LAYOUT_COPIES[1]
 PHYSICAL_ERC_REPORT = "layout/erc-supply-report-usb_utmi_top.json"
 PHYSICAL_ERC_SPEC = "layout/erc-supply-spec-usb_utmi_top.json"

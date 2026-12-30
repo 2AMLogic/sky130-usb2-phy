@@ -94,6 +94,7 @@ EVIDENCE_DIR = SIGNOFF_DIR / "evidence"
 
 sys.path.insert(0, str(REPO_ROOT / "flow"))
 from record_projections import (  # noqa: E402  (path set above on purpose)
+    LAYOUT_OF_RECORD_CORNER,
     SKY130_ERC_DECK,
     fv_netlist_source,
     is_pinned_erc_deck,
@@ -203,11 +204,11 @@ ITEM2_DIGITAL_STREAM = "layout/usb_utmi_top.gds"
 # input (issue #964); the trailing shell comment is how the claim names the
 # bound inputs that the command reads.
 ITEM2_DIGITAL_GENERATOR = (
-    "PDK=sky130A python3 flow/run_physical_utmi_top.py --corners ss_n40C_1v60 --no-record"
+    f"PDK=sky130A python3 flow/run_physical_utmi_top.py --corners {LAYOUT_OF_RECORD_CORNER} --no-record"
     "  # reads design/netlist/usb_utmi_top.v flow/request-par-usb_utmi_top.json"
 )
 ITEM2_RECORDS = "flow/utmi-top/records"
-ITEM2_LAYOUT_OF_RECORD_CORNER = "ss_n40C_1v60"
+ITEM2_LAYOUT_OF_RECORD_CORNER = LAYOUT_OF_RECORD_CORNER
 ITEM2_RECORD_KIND = "physical"
 
 # `klt signoff --manifest` exit codes that mean "the grader ran": 0 is
