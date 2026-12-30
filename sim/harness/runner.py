@@ -226,6 +226,18 @@ def snapshot_body(base: Path, netlist: str, includes: list[str]) -> bytes:
     return compose_snapshot((base / netlist).read_bytes(), included_bytes)
 
 
+def write_snapshot(bench_dir: Path, rid: str, body: bytes) -> Path:
+    """Write the frozen circuit to an append-only snapshot."""
+    snap = bench_dir / "netlist-snapshots" / f"{rid}.spice"
+    snap.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with snap.open("xb") as stream:
+            stream.write(body)
+    except FileExistsError as exc:
+        raise FileExistsError(f"{snap} exists; evidence is append-only") from exc
+    return snap
+
+
 def write_evidence(exp_dir: Path, rid: str, parts: dict) -> Path:
     """Store the run's raw outputs in the artifact store; commit the snapshot + records/<rid>.md.
 
@@ -246,9 +258,11 @@ def write_evidence(exp_dir: Path, rid: str, parts: dict) -> Path:
     manifest = dict(parts["manifest"])
     manifest["snapshot_sha256"] = sha256_bytes(parts["body"])
     stored = es.store_run(bench, rid, WORK_DIR / ".stage" / bench / rid, files, manifest)
-    snap.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        write_snapshot(exp_dir, rid, parts["body"])
+    except FileExistsError as exc:
+        raise RunError(str(exc)) from exc
     rec.parent.mkdir(parents=True, exist_ok=True)
-    snap.write_bytes(parts["body"])
     rec.write_text(render_record(rid, manifest, stored, parts))
     return rec
 
