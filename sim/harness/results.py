@@ -151,12 +151,13 @@ def evaluate(report: dict, expected_points, tb: dict) -> tuple[list[dict], list[
     # Fail closed: every configured trim input must be a declared measurement, else the
     # existential check could be silently skipped. One problem, not one per input/corner.
     trim_cfg_missing: list[str] = []
+    trim_names: list[str] = []  # per-code voltage measurements, in code order
     if tb.get("trim"):
         tc = tb["trim"]
         try:
-            trim_cfg_missing = [n for n in (f"{tc['measure_prefix']}{i:02d}_v" for i in range(int(tc["codes"])))
-                                if n not in tb["measure"]]
-            if int(tc["codes"]) < 1:
+            trim_names = [f"{tc['measure_prefix']}{i:02d}_v" for i in range(int(tc["codes"]))]
+            trim_cfg_missing = [n for n in trim_names if n not in tb["measure"]]
+            if not trim_names:
                 trim_cfg_missing = ["<no trim codes configured>"]
         except (KeyError, TypeError, ValueError):
             trim_cfg_missing = ["<malformed trim block: needs measure_prefix and codes>"]
@@ -189,10 +190,9 @@ def evaluate(report: dict, expected_points, tb: dict) -> tuple[list[dict], list[
         if trim_cfg_missing:
             status = "failed"  # reported once above; best_code is not derived
         elif tb.get("trim"):
-            tcfg = tb["trim"]
-            raw = [meas.get(f"{tcfg['measure_prefix']}{i:02d}_v") for i in range(int(tcfg["codes"]))]
+            raw = [meas.get(n) for n in trim_names]
             # Missing/non-finite code measurements were already reported above; do not repeat.
-            derived, tprob = trimmod.analyse(raw, k[2], tcfg) if None not in raw else ({}, [])
+            derived, tprob = trimmod.analyse(raw, k[2], tb["trim"]) if None not in raw else ({}, [])
             meas.update(derived)
             for tp in tprob:
                 status = "failed"
