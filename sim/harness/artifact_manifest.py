@@ -172,12 +172,6 @@ def duplicate_problems(repo: Path, manifest: dict, label: str,
     return problems
 
 
-def committed_duplicates(repo: Path, manifest: dict, label: str, tracked: list[str]) -> list[str]:
-    """`duplicate_problems` over raw tracked paths: one manifest checked on its own."""
-    split = tracked_parts(tracked)
-    return duplicate_problems(repo, manifest, label, split, run_index(split))
-
-
 def manifest_paths(repo: Path) -> list[Path]:
     mdir = repo / "manifests" / "artifacts"
     return sorted(mdir.glob("*.manifest.json")) if mdir.is_dir() else []

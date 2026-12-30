@@ -16,6 +16,9 @@ timing results that the UTMI physical and post-layout records quote.
 the UTMI post-layout reports and as-run requests by stage, shared by the
 post-layout driver, the flow lint and `signoff/check.py`.
 
+`PHYSICAL_REPORT_FILENAMES` and `PHYSICAL_REQUEST_FILENAMES` (#1518) do the same
+for the UTMI physical run, shared by the physical driver and the flow lint.
+
 `SKY130_ERC_DECK` and `is_pinned_erc_deck` are the one pin of the SKY130 analog
 ERC deck, shared by the analog runner, the flow lint and `signoff/check.py`.
 
@@ -62,6 +65,30 @@ POSTLAYOUT_REQUEST_FILENAMES = {
     "functional_verification": "request-postlayout-fv.json",
 }
 
+# UTMI physical basenames by stage, in stage order: each stage's report and its
+# request. `erc` is a report only.
+PHYSICAL_REPORT_FILENAMES = {
+    "place_and_route": "place-and-route-report.json",
+    "sta": "sta-report.json",
+    "sta_clk_144": "sta-clk_144-report.json",
+    "sta_clk_utmi": "sta-clk_utmi-report.json",
+    "sta_cdc": "sta-cdc-report.json",
+    "extract": "extract-report.json",
+    "lvs": "lvs-report.json",
+    "drc": "drc-report.json",
+    "erc": "erc-report.json",
+}
+PHYSICAL_REQUEST_FILENAMES = {
+    "place_and_route": "request-par.json",
+    "sta": "request-sta.json",
+    "sta_clk_144": "request-sta-clk_144.json",
+    "sta_clk_utmi": "request-sta-clk_utmi.json",
+    "sta_cdc": "request-sta-cdc.json",
+    "extract": "invocation-extract.json",
+    "lvs": "request-lvs.json",
+    "drc": "invocation-drc.json",
+}
+
 SKY130_ERC_DECK = {
     "name": "sky130",
     "content_hash": "sha256:325e3e3961a67f0ea98be5aa5157fff686d63cad5943c2c18bcc8ac5d0f2f1fc",
@@ -92,6 +119,11 @@ STA_TIMING_FIELDS: tuple[str, ...] = (
 
 RECORD_META_OPEN = "<!-- record-meta"
 RECORD_META_CLOSE = "-->"
+RECORD_SCHEMA = "usb2phy.flow.record/1"
+RECORD_KIND_SYNTH_ONLY = "synthesis-only"
+RECORD_KIND_ANALOG_LAYOUT = "analog-layout"
+RECORD_KIND_PHYSICAL = "physical"
+RECORD_KIND_POSTLAYOUT = "postlayout-verification"
 
 
 class RecordMetaMarkerError(ValueError):

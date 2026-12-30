@@ -37,8 +37,10 @@ from . import matrix as mx, results as rs
 from .integrity import finite as _finite
 
 if __package__ == "harness":  # sim/run_corners.py places sim/ on sys.path
+    import make_dplus_pullup_load_tb as pullup_load
     import make_receiver_skew_tb as receiver_skew
 else:
+    from .. import make_dplus_pullup_load_tb as pullup_load
     from .. import make_receiver_skew_tb as receiver_skew
 
 #: The ratified analog row table (pins spec/usb2-phy.md section 6 by hash).
@@ -192,10 +194,10 @@ BENCH_ROWS: dict[str, dict[str, tuple[str, str]]] = {
 #: computed from the resistor the deck applies. 24k80 is the USB-IF resistor ECN
 #: interoperability case: the row's window is graded there as a measurement, and
 #: the load is not a project target.
-PULLUP_LOAD_BENCHES = ("dplus-pullup-load-14k25", "dplus-pullup-load-15k75", "dplus-pullup-load-24k80")
-for _bench in PULLUP_LOAD_BENCHES:
-    BENCH_ROWS[_bench] = dict(BENCH_ROWS["dplus-pullup-tolerance"])
-del _bench
+BENCH_ROWS.update({
+    pullup_load.bench(ohm): dict(BENCH_ROWS["dplus-pullup-tolerance"])
+    for ohm in pullup_load.LOADS
+})
 
 #: Row 6-17's window (issue #900, DR-0018): the signed offset of each single-ended
 #: output's VDD/2 crossing from RXD's, at every (edge rate, crossover) set of

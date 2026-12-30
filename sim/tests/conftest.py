@@ -1,4 +1,6 @@
+import re
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -12,6 +14,7 @@ import shutil  # noqa: E402
 import pytest  # noqa: E402
 
 from harness import artifact_manifest as _am, evidence_store as _es, matrix as _mx  # noqa: E402
+from harness.integrity import sha256_file  # noqa: E402
 
 
 def fake_put_file(path, name, manifest):
@@ -54,6 +57,18 @@ def copy_committed_record(src_exp: Path, dst_exp: Path, rid: str) -> None:
     shutil.copy(src_exp / "netlist-snapshots" / f"{rid}.spice",
                 dst_exp / "netlist-snapshots" / f"{rid}.spice")
     shutil.copytree(src_exp / "corners" / rid, dst_exp / "corners" / rid)
+
+
+def reseal_committed_record(exp: Path, rid: str, manifest: dict, members: Iterable[str]) -> None:
+    """Rehash the selected members of a scratch record and cite the updated manifest in Links."""
+    cdir = exp / "corners" / rid
+    for name in members:
+        manifest["files"][name] = sha256_file(cdir / name)
+    manifest_path = cdir / "evidence.json"
+    manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+    record = exp / "records" / f"{rid}.md"
+    citation = f"evidence.json sha256 `{sha256_file(manifest_path)}`"
+    record.write_text(re.sub(r"evidence\.json sha256 `[0-9a-f]{64}`", citation, record.read_text()))
 
 
 def track_opens(monkeypatch, paths, replacement: bytes | None = None, reads_only: bool = False) -> list[Path]:
@@ -189,7 +204,8 @@ def pex_envelope(reference, corners, measurements, *, status="pass"):
 # One place that knows the fixed run-manifest keys `runner.render_record` reads.
 
 RECORD_ID = "20260101-000000-abcdef0"
-RECORD_SHA = "0" * 64
+#: A synthetic published store citation: (manifest sha256, store rows).
+RECORD_STORED = ("0" * 64, [{"name": "evidence.json", "size": 1, "sha256": "1" * 64}])
 
 
 def render_manifest(experiment, matrix, status, measurements, problems=(), job_id="j",
@@ -211,4 +227,4 @@ def render(manifest, tb, **kw):
     """`runner.render_record` over a manifest and a testbench's claim/record metadata."""
     from harness import runner
     parts = {"claim": tb["claim"], "supersedes": "", "record_meta": tb.get("record") or {}, **kw}
-    return runner.render_record(RECORD_ID, manifest, RECORD_SHA, parts)
+    return runner.render_record(RECORD_ID, manifest, RECORD_STORED, parts)

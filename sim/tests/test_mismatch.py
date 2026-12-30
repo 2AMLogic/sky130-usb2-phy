@@ -1031,12 +1031,12 @@ def test_a_corner_scoped_record_names_the_corners_it_covers():
          "monte_carlo": spec["monte_carlo"], "yield": spec["yield"], "campaigns": [], "yields": [],
          "klt_version": "k", "started_utc": "t", "author": "a", "git": {"head": "h", "dirty": False},
          "pdk": {"name": "sky130A", "open_pdks_commit": "c", "lib_sha256": "s"}}
-    partial = mm.render_record(spec, RID, m, "0" * 64)
+    partial = mm.render_record(spec, RID, m, ("0" * 64, []))
     assert "covers 1 of the 2 corner(s) mc.json declares" in partial
     assert "makes no claim about `binding`" in partial
     # a full-coverage record says so instead, and never claims a corner it did not run
     m["corners"] = spec["corners"]
-    full = mm.render_record(spec, RID, m, "0" * 64)
+    full = mm.render_record(spec, RID, m, ("0" * 64, []))
     assert "covers all 2 corner(s) mc.json declares" in full and "makes no claim" not in full
 
 

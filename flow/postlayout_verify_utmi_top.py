@@ -78,7 +78,7 @@ from record_projections import (  # noqa: E402
     sdf_dropped_counts,
 )
 from utmi_port_suite import UTMI_PORT_TESTS, port_suite_passed  # noqa: E402
-from check_records import RECORD_KIND_POSTLAYOUT, sha256_bytes  # noqa: E402  (path set above on purpose)
+from check_records import RECORD_KIND_PHYSICAL, RECORD_KIND_POSTLAYOUT, sha256_bytes  # noqa: E402
 
 REPO_ROOT = run_flow.REPO_ROOT
 EXPERIMENT = "utmi-top"
@@ -514,7 +514,7 @@ def physical_record_for_layout(records_dir: Path, artifacts: dict[str, str]) -> 
     `ss_n40C_1v60` corner's (decision record 0017), whichever corner this
     stage's delays are derived at.
     """
-    found = latest_record_with_meta(records_dir, LAYOUT_OF_RECORD_CORNER, "physical")
+    found = latest_record_with_meta(records_dir, LAYOUT_OF_RECORD_CORNER, RECORD_KIND_PHYSICAL)
     if found is None:
         raise StageError(
             f"no physical record of {LAYOUT_OF_RECORD_CORNER} under {run_flow.rel_to_repo(records_dir)}"

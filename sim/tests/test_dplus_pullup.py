@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from conftest import (RL, copy_committed_record, full_environment, full_provenance, meas, pullup_ladder,
-                      render, render_manifest, synthetic_report, v_of)
+                      render, render_manifest, reseal_committed_record, synthetic_report, v_of)
 from harness import evidence_lint as lint, matrix as mx, results as rs, runner, trim
 
 SIM = Path(__file__).resolve().parents[1]
@@ -299,7 +299,9 @@ def _stub_klt(monkeypatch, root, rep):
             log = root / f"{c['process']}{c['temperature_c']}{c['supply_v']['vsup']}.log"
             log.write_text("ngspice log\n")
             c["artifacts"] = {"log": str(log)}
-        rep["environment"]["netlist_sha256"] = runner.sha256_bytes((workdir / "body.spice").read_bytes())
+        request = json.loads((workdir / "request.json").read_bytes())
+        body = (workdir / request["netlist"]).read_bytes()
+        rep["environment"]["netlist_sha256"] = runner.sha256_bytes(body)
         return rep, "", 0
     monkeypatch.setattr(runner, "invoke_klt", fake)
 
@@ -433,7 +435,8 @@ def test_record_zero_measurement_run_keeps_detail_headings_with_note_and_no_tabl
     rec = render(m, TB)
     assert "## Measurement ranges over the grid" in rec and "## Per-corner selection" in rec
     assert rec.count("No corner produced a measurement") == 2
-    assert "|---|" not in rec and rec.count("| `") == 0
+    body = rec[rec.index("## Measurement ranges over the grid"):]  # past the Stored evidence table
+    assert "|---|" not in body and body.count("| `") == 0
 
 
 def test_record_ranges_over_sparse_values_with_tied_extrema():
@@ -467,17 +470,14 @@ def _sealed_copy(tmp_path):
 
 
 def _rewrite(sim, rid, mutate_report):
-    """Alter report.json and re-seal every hash, leaving the record claiming PASS."""
-    cdir = sim / "dplus-pullup-tolerance/corners" / rid
+    """Alter report.json, then update its hash and the PASS record's manifest citation."""
+    exp = sim / EXP.name
+    cdir = exp / "corners" / rid
     rep = json.loads((cdir / "report.json").read_text())
     mutate_report(rep)
     (cdir / "report.json").write_text(json.dumps(rep, indent=2) + "\n")
     m = json.loads((cdir / "evidence.json").read_text())
-    m["files"]["report.json"] = lint.sha256_file(cdir / "report.json")
-    (cdir / "evidence.json").write_text(json.dumps(m, indent=2, sort_keys=True) + "\n")
-    recp = sim / "dplus-pullup-tolerance/records" / f"{rid}.md"
-    recp.write_text(re.sub(r"evidence\.json sha256 `[0-9a-f]{64}`",
-                           f"evidence.json sha256 `{lint.sha256_file(cdir / 'evidence.json')}`", recp.read_text()))
+    reseal_committed_record(exp, rid, m, ("report.json",))
 
 
 @pytest.mark.skipif(PASS_RID is None, reason="no PASS record committed yet")

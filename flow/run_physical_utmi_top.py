@@ -26,8 +26,9 @@ checks those documents (it has no rule for the extraction one) and the stages
 are handed the same ones, with the staged netlist, the routed DEF and GDS and
 the LVS netlists chained in as they appear, so a template edited while a stage
 runs cannot reach a later stage unchecked (issue #914).
-A record quotes its gating STA constraints from the request archived with it,
-so the same edit cannot reach the record either (issue #932).
+A record-producing run keeps the gating STA request and the DRC invocation at
+launch. Their documents supply the recorded constraints and runner, and their
+serialized bytes go to both the work directory and the archive.
 
 Reports. Each stage's envelope is serialized once, when the stage returns: the
 work directory's scratch `*-report.json` is those bytes, and a record-producing
@@ -126,6 +127,8 @@ from check_records import (  # noqa: E402  (path set above on purpose)
 from record_projections import (  # noqa: E402  (path set above on purpose)
     LAYOUT_OF_RECORD_CORNER,
     LAYOUT_OF_RECORD_DECISION,
+    PHYSICAL_REPORT_FILENAMES,
+    PHYSICAL_REQUEST_FILENAMES,
     STA_TIMING_FIELDS,
     utmi_erc_fields,
 )
@@ -154,6 +157,8 @@ REQUESTS = {
     "drc": FLOW_DIR / f"request-drc-{TOP}.json",
 }
 STA_STAGES = ("sta", "sta_clk_144", "sta_clk_utmi", "sta_cdc")
+# These stage inputs supply record metadata as well as archived files.
+RECORD_INPUT_STAGES = ("sta", "drc")
 STAGE_ORDER = ["place_and_route", *STA_STAGES, "extract", "lvs", "drc"]
 # What a request names for a chained path until the stage producing it has run.
 PLAN_DEF = "<PAR def_path under .klt/place-and-route>"
@@ -164,27 +169,8 @@ PLAN_VERILOG = "<PAR verilog_path>"
 # directory, as the netlist is staged for the openroad wrapper).
 TIMED_DEF_DIR = "layout-of-record"
 # Work-directory / artifact file names, per stage.
-REPORT_NAMES = {
-    "place_and_route": "place-and-route-report.json",
-    "sta": "sta-report.json",
-    "sta_clk_144": "sta-clk_144-report.json",
-    "sta_clk_utmi": "sta-clk_utmi-report.json",
-    "sta_cdc": "sta-cdc-report.json",
-    "extract": "extract-report.json",
-    "lvs": "lvs-report.json",
-    "drc": "drc-report.json",
-    "erc": "erc-report.json",
-}
-REQUEST_NAMES = {
-    "place_and_route": "request-par.json",
-    "sta": "request-sta.json",
-    "sta_clk_144": "request-sta-clk_144.json",
-    "sta_clk_utmi": "request-sta-clk_utmi.json",
-    "sta_cdc": "request-sta-cdc.json",
-    "extract": "invocation-extract.json",
-    "lvs": "request-lvs.json",
-    "drc": "invocation-drc.json",
-}
+REPORT_NAMES = PHYSICAL_REPORT_FILENAMES
+REQUEST_NAMES = PHYSICAL_REQUEST_FILENAMES
 
 CLOCK_PORT = "clk_144"
 CLOCK_PERIOD_NS = 6.944
@@ -306,57 +292,6 @@ def pinned_drc_release(coverage: dict | None = None) -> str:
     return f"klayout-tools=={coverage['klt_release']['package_version']}"
 
 
-class SavedStaRequest(NamedTuple):
-    contents: bytes
-    document: dict
-
-
-def read_saved_sta_request(work: Path) -> SavedStaRequest | None:
-    """Keep the bytes for the archive and their decoded object for the record."""
-    path = work / REQUEST_NAMES["sta"]
-    try:
-        contents = path.read_bytes()
-    except FileNotFoundError:
-        return None
-    except OSError as exc:
-        raise run_flow.StageError(f"cannot read {path}: {exc}; re-run the corner") from exc
-    try:
-        document = json.loads(contents.decode("utf-8"))
-    except (ValueError, RecursionError) as exc:
-        raise run_flow.StageError(f"invalid JSON in {path}: {exc}; re-run the corner") from exc
-    if not isinstance(document, dict):
-        raise run_flow.StageError(f"{path} must contain a JSON object; re-run the corner")
-    return SavedStaRequest(contents, document)
-
-
-class DrcInvocation(NamedTuple):
-    contents: bytes
-    runner: str
-
-
-def read_drc_invocation(work: Path) -> DrcInvocation:
-    """Read the exact bytes to archive and the runner they identify.
-
-    Never recomputed from the coverage default: a `--drc-klt-from` override
-    must reach the record. A missing or runner-less invocation means the
-    corner has to be re-run.
-    """
-    path = work / REQUEST_NAMES["drc"]
-    if not path.is_file():
-        raise run_flow.StageError(f"{path.name} is missing from {work}; re-run the corner")
-    try:
-        contents = path.read_bytes()
-    except OSError as exc:
-        raise run_flow.StageError(f"cannot read {path}: {exc}; re-run the corner") from exc
-    try:
-        runner = json.loads(contents.decode("utf-8")).get("klt_from")
-    except (ValueError, AttributeError):
-        runner = None
-    if not isinstance(runner, str) or not runner.strip():
-        raise run_flow.StageError(f"{path.name} in {work} names no DRC runner; re-run the corner")
-    return DrcInvocation(contents, runner)
-
-
 def static_gate_problems(requests: dict[str, dict]) -> list[str]:
     """Check the resolved requests the caller will preview or run."""
     problems: list[str] = []
@@ -433,10 +368,17 @@ def plan(requests: dict[str, dict]) -> list[dict]:
 Runner = Callable[[list, Path, dict], dict]
 
 
+class StageInput(NamedTuple):
+    """The resolved input at launch and the bytes written to the work directory."""
+    document: dict
+    contents: bytes
+
+
 class StageReport(NamedTuple):
-    """One stage's envelope and the exact bytes of its report file."""
+    """The stage's envelope and report bytes, plus any input used in record metadata."""
     envelope: dict
     contents: bytes
+    stage_input: StageInput | None = None
 
 
 def stage_netlist(work: Path) -> tuple[Path, str]:
@@ -745,8 +687,8 @@ def run_corner(
     `reports` receives each stage's envelope beside the bytes of the scratch
     report it was written to (`StageReport`, by stage) for the publisher,
     which builds the record from the envelopes the gates read and archives
-    those same bytes rather than reading the scratch files back. `None` for
-    an inspection run, which retains no copy (issue #1045).
+    those same bytes. The gating STA and DRC reports also carry their launch
+    inputs. An inspection run passes `None` and retains no copies.
 
     `revision` is the git revision the summary names. A sweep passes the one
     it observed, so its corners agree; `None` resolves HEAD here.
@@ -770,7 +712,14 @@ def run_corner(
     def need(envelope: dict, key: str, stage: str) -> str:
         return run_flow.envelope_path(envelope.get(key), f"{stage}.{key}")
 
-    def record(stage, envelope, request_name=None):
+    def write_input(stage: str, document: dict) -> StageInput | None:
+        contents = run_flow.json_bytes(document)
+        (work / REQUEST_NAMES[stage]).write_bytes(contents)
+        if reports is not None and stage in RECORD_INPUT_STAGES:
+            return StageInput(document, contents)
+        return None
+
+    def record(stage, envelope, request_name=None, stage_input=None):
         results[stage] = envelope
         contents = run_flow.json_bytes(envelope)
         (work / REPORT_NAMES[stage]).write_bytes(contents)
@@ -778,7 +727,7 @@ def run_corner(
         if request_name:
             files[stage]["request"] = request_name
         if reports is not None:
-            reports[stage] = StageReport(envelope, contents)
+            reports[stage] = StageReport(envelope, contents, stage_input)
         stage_status[stage] = "ran"
 
     try:
@@ -815,8 +764,8 @@ def run_corner(
         for step in sta_steps(requests):
             current = step["stage"]
             request_name = REQUEST_NAMES[current]
-            run_flow.write_json(work / request_name, run_flow.chain_sta(step["request"], str(timed)))
-            record(current, runner(step["cmd"], work, env), request_name)
+            stage_input = write_input(current, run_flow.chain_sta(step["request"], str(timed)))
+            record(current, runner(step["cmd"], work, env), request_name, stage_input)
 
         current = "extract"
         out = extract_output(work).resolve()
@@ -847,8 +796,9 @@ def run_corner(
             raise run_flow.StageError("--drc-klt-from must name a DRC runner")
         argv = drc_argv(paths["gds"])
         request_name = REQUEST_NAMES[current]
-        run_flow.write_json(work / request_name, {"argv": ["klt", *argv], "klt_from": runner_label})
-        record(current, runner(argv, work, env, ["uvx", "--from", klt_from, "klt"]), request_name)
+        stage_input = write_input(current, {"argv": ["klt", *argv], "klt_from": runner_label})
+        drc = runner(argv, work, env, ["uvx", "--from", klt_from, "klt"])
+        record(current, drc, request_name, stage_input)
         deck_hash = (results[current].get("provenance") or {}).get("deck", {}).get("content_hash")
         expected_hash = coverage["content_hash"]
         if deck_hash != expected_hash:
@@ -957,7 +907,7 @@ def build_record_meta(
     subset_justification: str | None,
     summary: dict,
     results: dict,
-    sta_request: dict | None,
+    sta_request: dict,
     item_5_eligible: bool,
     supersedes: str | None,
     erc: dict | None,
@@ -1171,7 +1121,7 @@ def build_record_meta(
                 "engine_version": sta.get("engine_version"),
                 "geometry_source": sta.get("geometry_source"),
                 "liberty_deck": (sta.get("provenance") or {}).get("deck"),
-                "constraints": (sta_request or {}).get("constraints"),
+                "constraints": sta_request["constraints"],
                 "input_content_hash": ((sta.get("provenance") or {}).get("input") or {}).get("content_hash"),
                 **readout("sta"),
             },
@@ -1486,8 +1436,6 @@ def commit_corner(
     or_version: str | None,
     synthesis_record: str | None,
     synthesis_sha: str | None,
-    drc_invocation: DrcInvocation,
-    sta_request: SavedStaRequest | None,
     reports: dict[str, StageReport],
 ) -> Path:
     """Copy this corner's requests and envelopes into the experiment, write its record.
@@ -1496,16 +1444,15 @@ def commit_corner(
     `write_records` staged it there before the ERC read, and the record hashes
     that file where it lies, so the GDS digest it cites is the one the read
     ran against.
-    The record's gating STA constraints are those of the request archived
-    here, the one `klt sta` was handed; the template is not read again, so an
-    edit to it since cannot reach the record (issue #932). A corner with no
-    such request to archive records none.
+    The retained gating STA request and DRC invocation supply both the
+    archived inputs and the corresponding constraints and runner.
     `reports` are the envelopes the gates read, beside the bytes of the
     scratch reports they were written to: the record's stage blocks are
     built from the former and the archived reports are the latter, so a
     scratch file changed since the corner ran reaches neither (issue #1045).
     """
     results = {stage: report.envelope for stage, report in reports.items()}
+    inputs = {stage: report.stage_input for stage, report in reports.items() if report.stage_input is not None}
     artifacts_dir = ARTIFACTS_DIR / record_id
     artifacts_dir.mkdir(parents=True, exist_ok=True)
     for stage in STAGE_ORDER:
@@ -1514,11 +1461,8 @@ def commit_corner(
         request_name = REQUEST_NAMES.get(stage)
         if request_name is None:
             continue
-        if request_name == REQUEST_NAMES["drc"]:
-            (artifacts_dir / request_name).write_bytes(drc_invocation.contents)
-        elif request_name == REQUEST_NAMES["sta"]:
-            if sta_request is not None:
-                (artifacts_dir / request_name).write_bytes(sta_request.contents)
+        if stage in RECORD_INPUT_STAGES:
+            (artifacts_dir / request_name).write_bytes(inputs[stage].contents)
         elif (work / request_name).is_file():
             shutil.copy2(work / request_name, artifacts_dir / request_name)
     artifacts = [
@@ -1545,7 +1489,7 @@ def commit_corner(
         subset_justification=subset_justification,
         summary=summary,
         results=results,
-        sta_request=sta_request.document if sta_request is not None else None,
+        sta_request=inputs["sta"].document,
         item_5_eligible=item_5_eligible,
         supersedes=latest_record_of_kind(RECORDS_DIR, summary["corner"], RECORD_KIND_PHYSICAL),
         erc=erc_report.envelope if erc_report is not None else None,
@@ -1554,7 +1498,7 @@ def commit_corner(
         artifacts=artifacts,
         or_version=or_version,
         coverage=coverage,
-        drc_runner=drc_invocation.runner,
+        drc_runner=inputs["drc"].document["klt_from"],
     )
     RECORDS_DIR.mkdir(parents=True, exist_ok=True)
     record_path = RECORDS_DIR / f"{record_id}.md"
@@ -1787,8 +1731,9 @@ def write_records(
     is copied or read from a netlist place-and-route did not read; and every
     summary must have timed the DEF that stands as `layout/usb_utmi_top.def`
     (`timed_def_agreement`), so six records are six verdicts on one layout.
-    `reports` are the stage reports each corner's run kept, by corner then
-    stage; a corner's are released once its record is written.
+    Every completed corner must have kept its gating STA and DRC inputs.
+    `reports` carries them with the stage reports, keyed by corner and stage.
+    Publishing a corner releases its retained inputs and reports.
     Returns the exit code: 1 when any gate failed, else 0 (the records stand
     either way); a stage error or an ERC failure returns 2 with no new record.
     """
@@ -1804,16 +1749,15 @@ def write_records(
               f"place-and-route read for {', '.join(stale)} (tree {live_digest[:19]}) -- it was "
               "regenerated during the run; re-run the corner(s). No record written", file=sys.stderr)
         return 2
-    try:
-        drc_invocations = {
-            s["corner"]: read_drc_invocation(BUILD_ROOT / s["corner"]) for s in summaries
-        }
-        sta_requests = {
-            s["corner"]: read_saved_sta_request(BUILD_ROOT / s["corner"]) for s in summaries
-        }
-    except run_flow.StageError as exc:
-        print(f"run_physical_utmi_top: {exc}", file=sys.stderr)
-        return 2
+    for summary in summaries:
+        corner = summary["corner"]
+        corner_reports = reports.get(corner, {})
+        for stage in RECORD_INPUT_STAGES:
+            report = corner_reports.get(stage)
+            if report is None or report.stage_input is None:
+                print(f"run_physical_utmi_top: {corner} did not retain {REQUEST_NAMES[stage]} "
+                      "at launch; re-run the corner. No record written", file=sys.stderr)
+                return 2
     synthesis = latest_record_with_meta(RECORDS_DIR, NOMINAL_CORNER, RECORD_KIND_SYNTH_ONLY)
     if synthesis is None:
         print("run_physical_utmi_top: no standing synthesis record -- run "
@@ -1872,8 +1816,7 @@ def write_records(
             summary, work, record_id=record_id, corners_run=corners, corners_cfg=corners_cfg,
             subset_justification=subset_justification, item_5_eligible=eligible, erc_report=erc_report,
             coverage=coverage, or_version=or_version, synthesis_record=synthesis_record,
-            synthesis_sha=synthesis_sha, drc_invocation=drc_invocations[corner],
-            sta_request=sta_requests[corner], reports=corner_reports,
+            synthesis_sha=synthesis_sha, reports=corner_reports,
         )
         corner_reports.clear()
         written.append(record)

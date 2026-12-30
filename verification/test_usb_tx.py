@@ -6,11 +6,8 @@ Drives the UTMI TX handshake (`TxValid`/`TxReady`/`DataOut`) and checks the
 line-state driver interface (`tx_dp`/`tx_dn`/`tx_oe`) **bit-identically**
 against `verification/usbfs`'s reference model (`usbfs.packets`,
 `usbfs.scenarios`) -- never against a bespoke comparison helper written in
-this file, per issue #12's explicit instruction. Same "input to `klt
-functional-verification`, not a pytest module" convention as
-`test_utmi_stub.py` -- pytest never collects this file (these coroutines
-take a cocotb-injected `dut` argument and only run inside a simulator
-process).
+this file, per issue #12's explicit instruction. Run this cocotb suite
+with `klt functional-verification` using `request-usb-tx.json`.
 
 Clock: 144 MHz (`1000/144` ns period, matching
 spec/decision-records/0001's oversampling-clock domain). The RTL's own
