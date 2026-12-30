@@ -11,6 +11,23 @@ by the Guide triage agent. Newest entries first.
 
 ## Entries
 
+### 2026-12-30
+
+- **PR #1112**: Publish the netlist bytes compared by UTMI synthesis
+- **PR #1104**: Use the flow SHA-256 helpers in the analog leaf record writer
+- **PR #1099**: Remove unused PEX bench paths from equivalence tests
+- **PR #1097**: Verify UTMI post-layout work copies against the preflight layout digests
+- **PR #1091**: refactor(sim): share Git metadata capture across runners, remove mismatch._git
+- **PR #1089**: sim(pex): add full-corner receiver pex requests and a --full runner option
+- **PR #1088**: refactor(sim): share one manifest read across record and campaign citations
+- **PR #1087**: docs: Guide document maintenance update
+- **Issue #1095**: Use the flow SHA-256 helpers in the analog leaf record writer
+- **Issue #1093**: Publish the netlist bytes compared by UTMI synthesis
+- **Issue #1092**: Remove two unused bench paths from the PEX equivalence tests
+- **Issue #1090**: Verify UTMI post-layout work copies against the preflight layout digests
+- **Issue #1085**: Share one PEX manifest read across record and campaign citations
+- **Issue #1084**: Share Git metadata capture across simulation runners and remove mismatch._git
+
 ### 2026-12-29
 - **PR #1079**: chore(loom): resync installed Loom to v0.20.203
 - **PR #1076**: evidence(diff-driver-pex): klt 0.10.12 keeps 13 legacy-star nets; mark superseded receiver pex reports

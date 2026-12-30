@@ -642,7 +642,7 @@ def test_the_rendered_power_section_discloses_the_correspondence_artifact():
     with its driver (#1013); its standing records are checked as committed
     text in `test_check_records.py`.
     """
-    metas = {p: rp.read_record_meta(p) for p in sorted(rp.RECORDS_DIR.glob("*.md"))}
+    metas = {p: run_flow.read_record_meta(p) for p in sorted(rp.RECORDS_DIR.glob("*.md"))}
     physical = {p: m for p, m in metas.items() if m.get("record_kind") == rp.RECORD_KIND_PHYSICAL}
     superseded = check_records.superseded_record_ids(list(physical.values()))
     disclosed = 0
@@ -914,6 +914,71 @@ def test_supersedes_only_physical_records(tmp_path):
         "20261207-062115-bc42d86-tt_025C_1v80")
 
 
+def _trace_record_reads(monkeypatch):
+    reads: list[str] = []
+    real = run_flow.read_record_meta
+
+    def traced(path):
+        reads.append(path.stem)
+        return real(path)
+
+    monkeypatch.setattr(run_flow, "read_record_meta", traced)
+    return reads
+
+
+def test_record_lookup_reads_newest_first_and_stops_at_the_match(tmp_path, monkeypatch):
+    def write(stem, text):
+        (tmp_path / f"{stem}.md").write_text(text)
+        return stem
+
+    def meta(kind):
+        return "<!-- record-meta\n" + json.dumps({"record_kind": kind}) + "\n-->\n"
+
+    corner = "tt_025C_1v80"
+    older = write(f"20261201-000000-abc0000-{corner}", meta("physical"))
+    winner = write(f"20261202-000000-abc0000-{corner}", meta("physical"))
+    malformed = write(f"20261203-000000-abc0000-{corner}", "no record-meta header\n")
+    wrong_kind = write(f"20261204-000000-abc0000-{corner}", meta("synthesis-only"))
+    write("20261205-000000-abc0000-ss_n40C_1v60", meta("physical"))
+    reads = _trace_record_reads(monkeypatch)
+
+    assert run_flow.latest_record_with_meta(tmp_path, corner, "physical") == (
+        winner, {"record_kind": "physical"})
+    assert reads == [wrong_kind, malformed, winner]
+    reads.clear()
+    assert run_flow.latest_record_with_meta(tmp_path, corner, "no-such-kind") is None
+    assert reads == [wrong_kind, malformed, winner, older]
+    assert run_flow.latest_record_with_meta(tmp_path / "absent", corner, "physical") is None
+
+
+def test_record_lookup_takes_the_corner_literally(monkeypatch):
+    records = rp.RECORDS_DIR
+    assert run_flow.latest_record_of_kind(records, "tt_025C_1v80", "physical") is not None
+    reads = _trace_record_reads(monkeypatch)
+
+    assert run_flow.latest_record_with_meta(records, "tt_*", "physical") is None
+    assert run_flow.latest_record_of_kind(records, "tt_*", "physical") is None
+    assert reads == []
+
+
+def test_a_stale_standing_def_digest_reads_the_standing_record_once(tmp_path, monkeypatch):
+    records = tmp_path / "records"
+    records.mkdir()
+    stem = f"20261208-000000-abc0000-{rp.LAYOUT_OF_RECORD_CORNER}"
+    cited = "sha256:" + "0" * 64
+    (records / f"{stem}.md").write_text("<!-- record-meta\n" + json.dumps({
+        "record_kind": "physical",
+        "provenance": {"artifacts": [
+            {"path": run_flow.rel_to_repo(rp.COMMITTED_DEF), "content_hash": cited}]},
+    }) + "\n-->\n")
+    monkeypatch.setattr(rp, "RECORDS_DIR", records)
+    reads = _trace_record_reads(monkeypatch)
+
+    why = rp.timed_def_agreement([], None)
+    assert f"{stem} cites {cited} for" in why
+    assert reads == [stem]
+
+
 # --------------------------------------------------------------------------
 # Publishing names the netlist place-and-route read
 # --------------------------------------------------------------------------
@@ -1030,7 +1095,7 @@ def test_record_netlist_fields_are_the_digest_the_summary_verified(
         moved.rename(source)
     summary = json.loads((rp.BUILD_ROOT / RECORD_CORNER / "summary.json").read_text())
     (record,) = (p for p in rp.RECORDS_DIR.glob("*.md") if p.stem != SYNTHESIS_RECORD)
-    meta = rp.read_record_meta(record)
+    meta = run_flow.read_record_meta(record)
     assert summary["input_netlist_sha256"] == digest
     netlist = meta["design"]["netlist"]
     assert netlist["sha256"] == digest
@@ -1038,6 +1103,39 @@ def test_record_netlist_fields_are_the_digest_the_summary_verified(
     assert netlist["synthesis_record_netlist_sha256"] == synth_pin
     assert [e for e in meta["provenance"]["inputs"] if e["path"] == netlist["path"]] == [
         {"path": netlist["path"], "content_hash": digest}]
+
+
+def test_each_physical_record_lists_the_rtl_once_and_hashes_what_it_names(tmp_path, monkeypatch):
+    sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), lambda env, klt_cmd=None: CLEAN_ERC)
+    write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST).removeprefix("sha256:")})
+    committed = sorted((run_flow.REPO_ROOT / "rtl").glob("usb_*.v"))
+    # A second listing within one record would see the tree without its last file.
+    listings = [committed, committed[:-1]]
+    glob = Path.glob
+    calls = []
+
+    def changing_glob(self, pattern, *args, **kwargs):
+        if self == run_flow.REPO_ROOT / "rtl" and pattern == "usb_*.v":
+            calls.append(pattern)
+            return iter(listings[min(len(calls), len(listings)) - 1])
+        return glob(self, pattern, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "glob", changing_glob)
+
+    def publish() -> dict:
+        assert rp.main(PUBLISH) == 0
+        (record,) = (p for p in rp.RECORDS_DIR.glob("*.md") if p.stem != SYNTHESIS_RECORD)
+        meta = run_flow.read_record_meta(record)
+        record.unlink()  # two runs in the same second share a record id
+        return meta
+
+    for listed, files in enumerate(listings, start=1):
+        meta = publish()
+        assert len(calls) == listed
+        assert meta["design"]["sources"] == [run_flow.rel_to_repo(p) for p in files]
+        hashed = {e["path"]: e["content_hash"] for e in meta["provenance"]["inputs"]}
+        assert [hashed.get(s) for s in meta["design"]["sources"]] == [
+            run_flow.sha256_file(p) for p in files]
 
 
 # --------------------------------------------------------------------------
@@ -1061,7 +1159,7 @@ def test_record_cites_the_gds_the_erc_read_however_the_build_gds_moves_after(tmp
     assert rp.main(PUBLISH) == 0
     staged = rp.LAYOUT_DIR / "usb_utmi_top.gds"
     (record,) = (p for p in rp.RECORDS_DIR.glob("*.md") if p.stem != SYNTHESIS_RECORD)
-    meta = rp.read_record_meta(record)
+    meta = run_flow.read_record_meta(record)
     cited = [e for e in meta["provenance"]["artifacts"] if e["path"] == "layout/usb_utmi_top.gds"]
     assert cited == [{"path": "layout/usb_utmi_top.gds", "content_hash": run_flow.sha256_file(staged)}]
     assert meta["stages"]["erc"]["input_content_hash"] == cited[0]["content_hash"]
@@ -1131,7 +1229,7 @@ def test_publishing_refuses_a_nominal_summary_that_names_no_gds_source(
 def published_record() -> tuple[dict, Path]:
     """The one physical record a mocked publication minted, and its artifacts directory."""
     (record,) = (p for p in rp.RECORDS_DIR.glob("*.md") if p.stem != SYNTHESIS_RECORD)
-    return rp.read_record_meta(record), rp.ARTIFACTS_DIR / record.stem
+    return run_flow.read_record_meta(record), rp.ARTIFACTS_DIR / record.stem
 
 
 def test_record_quotes_the_archived_sta_request_not_a_template_edited_since(tmp_path, monkeypatch):
@@ -1358,7 +1456,7 @@ def test_each_corner_s_reports_are_released_once_its_record_is_written(tmp_path,
     assert stages == {RECORD_CORNER: rp.STAGE_ORDER, other: rp.STAGE_ORDER}
     assert kept == {RECORD_CORNER: {}, other: {}}
     records = {m["corner"]: p for p in rp.RECORDS_DIR.glob("*.md")
-               for m in [rp.read_record_meta(p)] if m.get("record_kind") == rp.RECORD_KIND_PHYSICAL}
+               for m in [run_flow.read_record_meta(p)] if m.get("record_kind") == rp.RECORD_KIND_PHYSICAL}
     assert set(records) == {RECORD_CORNER, other}
     for corner, record in records.items():
         for stage in rp.STAGE_ORDER:
@@ -1390,7 +1488,7 @@ def test_publishing_archives_the_validated_drc_invocation(tmp_path, monkeypatch,
     write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST)})
     assert rp.main(PUBLISH + ["--drc-klt-from", OVERRIDE]) == 0
     (record,) = (p for p in rp.RECORDS_DIR.glob("*.md") if p.stem != SYNTHESIS_RECORD)
-    meta = rp.read_record_meta(record)
+    meta = run_flow.read_record_meta(record)
     archived = rp.ARTIFACTS_DIR / record.stem / name
     assert archived.read_bytes() == original
     assert meta["stages"]["drc"]["deck"]["runner"] == json.loads(original)["klt_from"] == OVERRIDE
@@ -1663,7 +1761,7 @@ def test_a_run_mints_six_verdicts_on_one_def_and_one_record_carrying_the_stream(
     assert code == 0, capsys.readouterr().err
     assert len(lookups) == 1
     metas = {m["corner"]: m for m in (
-        rp.read_record_meta(p) for p in sorted(rp.RECORDS_DIR.glob("*.md")))
+        run_flow.read_record_meta(p) for p in sorted(rp.RECORDS_DIR.glob("*.md")))
         if m.get("record_kind") == rp.RECORD_KIND_PHYSICAL}
     assert set(metas) == {RECORD_CORNER, other}
     (sweep,) = {m["record_id"].removesuffix(f"-{c}") for c, m in metas.items()}

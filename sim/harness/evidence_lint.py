@@ -245,9 +245,10 @@ def check_pass_record(exp_dir: Path, cdir: Path, rid: str, m: dict, matrix: mx.M
         tb = rs.resolve_tb(tb, m.get("variant"))
     except rs.VariantError as exc:
         return [f"{rid}: {exc}"]
-    if rs.tb_matrix_id(tb) != matrix.matrix_id or m.get("matrix_id", mx.LEGACY_ID) != matrix.matrix_id:
+    manifest_id = m.get("matrix_id", mx.LEGACY_ID)
+    if tb["matrix_id"] != matrix.matrix_id or manifest_id != matrix.matrix_id:
         problems.append(f"{rid}: testbench/manifest matrix id "
-                        f"{rs.tb_matrix_id(tb)!r}/{m.get('matrix_id', mx.LEGACY_ID)!r} != corners.json {matrix.matrix_id!r}")
+                        f"{tb['matrix_id']!r}/{manifest_id!r} != corners.json {matrix.matrix_id!r}")
     if matrix.matrix_id != mx.LEGACY_ID:
         sections = m.get("sections")
         want = {s: {"mos": mx.SECTION_MAP[s][0], "resistor_set": mx.SECTION_MAP[s][1],

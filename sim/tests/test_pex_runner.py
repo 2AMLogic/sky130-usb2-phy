@@ -116,31 +116,22 @@ def reference_of(cfg):
     return json.loads(cfg.reference_report.read_text())
 
 
-def measurements_of(cfg):
-    return [m["name"] for m in json.loads(cfg.tb().read_text())["measurements"]]
-
-
-def envelope_from_reference(cfg, *, corners=None, extracted_tweak=None, schematic_tweak=None):
+def envelope_from_reference(cfg, *, corners=None):
     """A synthetic klt pex envelope over `corners` (default: exactly this bench's
     requested corners) x its measurements, schematic values lifted verbatim from
-    its own committed record (`conftest.pex_envelope`). `schematic_tweak`/
-    `extracted_tweak` optionally perturb one row's leg."""
+    its own committed record (`conftest.pex_envelope`)."""
     tb = json.loads(cfg.tb().read_text())
     names = [m["name"] for m in tb["measurements"]]
     if corners is None:
         corners = list(dict.fromkeys(cid for cid, _ in pex_equivalence.expected_pairs(tb)))
-    env = pex_envelope(reference_of(cfg), corners, names)
-    for row in env["delta"]:
-        if schematic_tweak and (row["corner_id"], row["spec_row"]) == schematic_tweak[0]:
-            row["schematic_value"] *= 1 + schematic_tweak[1]
-        if extracted_tweak and (row["corner_id"], row["spec_row"]) == extracted_tweak[0]:
-            row["extracted_value"] = extracted_tweak[1](row["extracted_value"])
-    return env
+    return pex_envelope(reference_of(cfg), corners, names)
 
 
-def cfg_measure(cfg):
-    """One measurement name of this bench."""
-    return json.loads(cfg.tb().read_text())["measurements"][0]["name"]
+def mismatch_first_tt_row(env):
+    """Push the first TT row's schematic leg off the record; returns its name."""
+    row = next(r for r in env["delta"] if r["corner_id"] == TT)
+    row["schematic_value"] *= 1.001  # >> the 1e-6 gate
+    return row["spec_row"]
 
 
 def fake_klt(monkeypatch, envelope, returncode=0, on_submit=None):
@@ -681,8 +672,8 @@ def test_existing_run_directory_preserves_its_extracted_output(tmp_path, monkeyp
 @pytest.mark.parametrize("bench", list(FACTS))
 def test_mismatching_schematic_leg_exits_3(tmp_path, monkeypatch, capsys, bench):
     cfg, facts = cfg_of(bench), FACTS[bench]
-    name = measurements_of(cfg)[0]
-    env = envelope_from_reference(cfg, schematic_tweak=((TT, name), 1e-3))  # >> the 1e-6 gate
+    env = envelope_from_reference(cfg)
+    name = mismatch_first_tt_row(env)
     _, _, stage, rc = run_main(cfg, monkeypatch, tmp_path / bench, env)
     assert rc == 3
     equiv = json.loads((stage / "equivalence.json").read_text())
@@ -708,7 +699,7 @@ def test_rows_lifted_from_an_unrequested_corner_exit_3(tmp_path, monkeypatch, ca
     must now exit 3."""
     cfg, facts = cfg_of(bench), FACTS[bench]
     env = envelope_from_reference(cfg, corners=[TT, *facts["binding"][:-1], facts["unrequested"]])
-    n_meas = len(measurements_of(cfg))
+    n_meas = sum(r["corner_id"] == facts["unrequested"] for r in env["delta"])
     assert len(env["delta"]) == facts["rows"] and env["status"] == "pass"  # what a count-only gate checks
     _, _, stage, rc = run_main(cfg, monkeypatch, tmp_path / bench, env)
     assert rc == 3
@@ -761,8 +752,8 @@ def test_driver_stages_negative_extracted_evidence(tmp_path, monkeypatch, cfg):
 @pytest.mark.parametrize("cfg", DRIVER.BENCHES, ids=lambda cfg: cfg.variant)
 def test_driver_schematic_mismatch_still_exits_3_under_a_failing_envelope(
         tmp_path, monkeypatch, cfg):
-    env = envelope_from_reference(
-        cfg, schematic_tweak=((TT, cfg_measure(cfg)), 1e-3))
+    env = envelope_from_reference(cfg)
+    mismatch_first_tt_row(env)
     env.update(status="fail", failed=1)
     fake_klt(monkeypatch, env, returncode=3)
     freeze_clock(monkeypatch)
@@ -786,8 +777,9 @@ def test_receiver_extracted_leg_failure_is_graded_not_exit_changing(
     """Preserved behavior: an extracted-leg bound violation FAILs its check in
     grading.json while the exit code stays 0 -- only equivalence sets exit 3."""
     cfg = cfg_of(bench)
-    env = envelope_from_reference(
-        cfg, extracted_tweak=((TT, "rxd_low_max_v"), lambda _v: 1.0))  # > 0.33 V
+    env = envelope_from_reference(cfg)
+    row, = [r for r in env["delta"] if (r["corner_id"], r["spec_row"]) == (TT, "rxd_low_max_v")]
+    row["extracted_value"] = 1.0  # > 0.33 V
     _, _, stage, rc = run_main(cfg, monkeypatch, tmp_path, env)
     assert rc == 0
     assert "extracted-leg grading: FAIL (16 checks)" in capsys.readouterr().out
@@ -1006,7 +998,8 @@ def test_full_receiver_request_covers_the_reference(tmp_path, monkeypatch, bench
     tb = json.loads(request.read_text())
     reference_ids = [c["corner_id"] for c in reference_of(cfg)["corners"]]
     pairs = pex_equivalence.expected_pairs(tb)
-    assert set(pairs) == {(cid, name) for cid in reference_ids for name in measurements_of(cfg)}
+    assert set(pairs) == {(cid, name) for cid in reference_ids
+                          for name in (m["name"] for m in tb["measurements"])}
     assert len(tb["corners"]["units"]) == len(reference_ids)
     assert tb["options"]["timeout_s"] == 900
     assert tb["batch"] == {"job_timeout_s": 3600}
@@ -1038,7 +1031,9 @@ def test_full_differential_output_failure_despite_equivalence(tmp_path, monkeypa
     cfg = cfg_of("diff-receiver-pex")
     corners = [c["corner_id"] for c in reference_of(cfg)["corners"]]
     name = "rxd_pos_min_cm0p80_v"
-    env = envelope_from_reference(cfg, corners=corners, extracted_tweak=((TT, name), lambda _: 0.0))
+    env = envelope_from_reference(cfg, corners=corners)
+    row, = [r for r in env["delta"] if (r["corner_id"], r["spec_row"]) == (TT, name)]
+    row["extracted_value"] = 0.0
     fake_klt(monkeypatch, env)
     freeze_clock(monkeypatch)
     scratch = scratch_repo(tmp_path, cfg)

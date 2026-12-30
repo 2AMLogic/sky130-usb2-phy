@@ -6,7 +6,7 @@ machine-generated and is overwritten wholesale on each update; nothing
 outside the markers is touched by automation.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-30T00:44:25Z (snapshot; compare against live labels)_
+_Generated: 2026-12-30T02:26:30Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -27,54 +27,55 @@ _None._
 - **#436**: diff-driver-pex: drop check_nonzero_envelope on the citable re-run, so exit 0 asserts a clean extraction *(held)*
 - **#1080**: usb_rx_framer misses an 82 ns EOP sampled as 10 cycles when rxd changes at the sixth SE0 sample
 - **#1086**: usb_rx_cdc: RxActive can fall before the last received byte is taken
-- **#1090**: Verify UTMI post-layout work copies against the preflight layout digests
-- **#1093**: Publish the netlist bytes compared by UTMI synthesis
 
 ## Ready
 
 Human-approved issues (`loom:issue`) ready for implementation — excluding held (`loom:blocked`/`loom:operator`/`loom:frozen`), `loom:building`, and issues with an open linked PR (native admission `OPEN_PR`; listed under Issues with Open PRs).
 
-- **#1086**: usb_rx_cdc: RxActive can fall before the last received byte is taken
-- **#1093**: Publish the netlist bytes compared by UTMI synthesis
-- **#1100**: Share the first-byte FF golden wire decoder across RX and TX tests
-- **#1102**: List UTMI RTL once per physical record and share the source selector with post-layout
-- **#1103**: Read each Monte Carlo recovery envelope once for selection and provenance
-- **#1105**: Remove the flow lint's circular dependency on the post-layout driver
+- **#1108**: Use the PEX test envelope to select mismatch rows and remove 14 bench request rereads
+- **#1113**: Format each PEX corner ID once before pairing it with measurements
+- **#1114**: Reuse signoff's digest memo for repeated inventory members
+- **#1119**: Reuse the captured Git revision for UTMI synthesis and physical record IDs
 
 ## Issues with Open PRs (Not Dispatchable)
 
 `loom:issue` issues an open linked PR already holds — native admission would refuse them (`OPEN_PR`); listed with the PR and its stage, not counted above.
 
-- **#1078**: Re-run post-layout reports for the three receiver cells on the current layouts — open PR #1089 (approved)
+_None._
 
 ## In Progress
 
 Issues currently being built (`loom:building`).
 
+- **#1078**: Re-run post-layout reports for the three receiver cells on the current layouts
 - **#1080**: usb_rx_framer misses an 82 ns EOP sampled as 10 cycles when rxd changes at the sixth SE0 sample
-- **#1085**: Share one PEX manifest read across record and campaign citations
-- **#1090**: Verify UTMI post-layout work copies against the preflight layout digests
-- **#1092**: Remove two unused bench paths from the PEX equivalence tests
-- **#1095**: Use the flow SHA-256 helpers in the analog leaf record writer
+- **#1086**: usb_rx_cdc: RxActive can fall before the last received byte is taken
 - **#1096**: Skip 56 ineligible UTMI record reads in digital signoff
 - **#1098**: Reuse the parsed predecessor in UTMI evidence writers
+- **#1100**: Share the first-byte FF golden wire decoder across RX and TX tests
+- **#1102**: List UTMI RTL once per physical record and share the source selector with post-layout
+- **#1103**: Read each Monte Carlo recovery envelope once for selection and provenance
+- **#1105**: Remove the flow lint's circular dependency on the post-layout driver
+- **#1109**: Share the UTMI hold-slack rule between the physical runner and record lint
+- **#1115**: Use one Git HEAD lookup when minting an analog layout record
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-- **#1097**: Verify UTMI post-layout work copies against the preflight layout digests
-- **#1101**: Skip ineligible UTMI record reads in digital signoff
-- **#1104**: Use the flow SHA-256 helpers in the analog leaf record writer
 - **#1106**: Accept a ten-sample full-speed EOP at every RXD transition position
+- **#1107**: refactor(flow): reuse the parsed predecessor in UTMI evidence writers
+- **#1110**: flow: list UTMI RTL once per physical record and share the source selector
+- **#1116**: test: share the first-byte FF golden wire decoder across RX and TX benches
+- **#1118**: Read each Monte Carlo recovery envelope once
+- **#1120**: Use one Git HEAD lookup when minting an analog layout record
 
 ## Approved (Awaiting Merge)
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides), and PRs marked `*(draft: not queued)*` are drafts the Champion queue skips.
 
-- **#1088**: refactor(sim): share one manifest read across record and campaign citations — closes #1085
-- **#1089**: sim(pex): add full-corner receiver pex requests and a --full runner option
-- **#1099**: Remove unused PEX bench paths from equivalence tests — closes #1092
+- **#1101**: Skip ineligible UTMI record reads in digital signoff
+- **#1117**: refactor(flow): decouple record lint from the post-layout driver
 
 ## Proposed
 
@@ -82,6 +83,7 @@ Issues carrying `loom:curated`.
 
 - **#394**: Merge queue: add the merge_group trigger and adapt the PR-metadata gates *(curated)* *(held)*
 - **#404**: T1 item 7 (analog): klt pex report for the differential_driver leaf, then cite all five leaf reports as 7.analog *(curated)* *(held)*
+- **#1078**: Re-run post-layout reports for the three receiver cells on the current layouts *(curated)*
 - **#1080**: usb_rx_framer misses an 82 ns EOP sampled as 10 cycles when rxd changes at the sixth SE0 sample *(curated)*
 - **#1086**: usb_rx_cdc: RxActive can fall before the last received byte is taken *(curated)*
 
@@ -96,9 +98,14 @@ Issues carrying `loom:curated`.
 - **#1071**: Run PEX snapshot regressions through the CI manifest check and remove their adapter *(hermit)* *(held)*
 - **#1077**: Remove the unused XcvrSelect input from usb_utmi_top (DR-0014 Decision 4, awaiting ratification) *(hermit)* *(held)*
 - **#1083**: Remove the scratch reload of UTMI physical STA and DRC inputs *(hermit)* *(held)*
-- **#1085**: Share one PEX manifest read across record and campaign citations *(hermit)*
-- **#1092**: Remove two unused bench paths from the PEX equivalence tests *(hermit)*
 - **#1094**: Drop the historical Markdown output path from the simulation record writers *(hermit)* *(held)*
+- **#1108**: Use the PEX test envelope to select mismatch rows and remove 14 bench request rereads *(hermit)*
+- **#1109**: Share the UTMI hold-slack rule between the physical runner and record lint *(hermit)*
+- **#1111**: Derive the receiver --full PEX requests from tb.json and delete the three copied tb-full.json files (3,751 lines) *(hermit)* *(held)*
+- **#1113**: Format each PEX corner ID once before pairing it with measurements *(hermit)*
+- **#1114**: Reuse signoff's digest memo for repeated inventory members *(hermit)*
+- **#1115**: Use one Git HEAD lookup when minting an analog layout record *(hermit)*
+- **#1121**: Bind PVT and Monte Carlo evidence to the revision that named the run *(hermit)* *(held)*
 
 ## Epics
 
@@ -110,13 +117,13 @@ Issues carrying `loom:curated`.
 |------|-------|
 | Operator merge-risk holds | 0 |
 | Very important | 1 |
-| Important | 6 |
-| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 6 |
-| In Progress (`loom:building`) | 7 |
+| Important | 4 |
+| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 4 |
+| In Progress (`loom:building`) | 11 |
 | Held, no other bucket | 2 |
-| PRs awaiting review | 4 |
-| Approved PRs awaiting merge | 3 |
-| Curated | 4 |
-| Architect / Hermit proposals | 12 |
+| PRs awaiting review | 6 |
+| Approved PRs awaiting merge | 2 |
+| Curated | 5 |
+| Architect / Hermit proposals | 17 |
 | Active epics | 1 |
 <!-- guide:plan-body:end -->

@@ -369,7 +369,7 @@ def run(experiment: str, backend: str, record: bool, subset: dict, supersedes: s
     tb_raw = json.loads(read_text_bytes(tb_bytes))
     try:
         tb = rs.resolve_tb(tb_raw, variant)
-        matrix, matrix_bytes = mx.load_by_id_with_bytes(tb.get("matrix_id", mx.LEGACY_ID))
+        matrix, matrix_bytes = mx.load_by_id_with_bytes(tb["matrix_id"])
     except (rs.VariantError, mx.MatrixError) as exc:
         raise RunError(str(exc)) from exc
     body = snapshot_body(exp_dir / "testbench", tb["netlist"], tb.get("include", []))

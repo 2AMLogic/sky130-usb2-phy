@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import copy_committed_record, track_opens
+from conftest import copy_committed_record, track_calls, track_opens
 from harness import append_only as ao
 from harness import evidence_lint as lint
 from harness import evidence_store as es
@@ -437,6 +437,16 @@ def rewrite_matrix(cdir, edit):
     d = json.loads((cdir / "corners.json").read_text())
     edit(d)
     (cdir / "corners.json").write_text(json.dumps(d, indent=2, sort_keys=True) + "\n")
+
+
+def test_missing_manifest_matrix_id_uses_its_own_default(both_matrices, monkeypatch):
+    reseal(both_matrices, EXP225, PASS225_RID, lambda cdir, m: m.pop("matrix_id"))
+    calls = track_calls(monkeypatch, lint.rs, "resolve_tb")
+    assert lint.lint_experiment(both_matrices / "sim" / EXP225.name) == [
+        f"{PASS225_RID}: testbench/manifest matrix id {mx.RESISTOR_SETS_ID!r}/{mx.LEGACY_ID!r} "
+        f"!= corners.json {mx.RESISTOR_SETS_ID!r}"
+    ]
+    assert len(calls) == 1
 
 
 def _narrow(d):  # a self-declared matrix: one section fewer, its own point count consistent
