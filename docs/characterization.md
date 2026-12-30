@@ -555,6 +555,28 @@ The SDF changed only in its date stamp. All 39 port-observable tests passed
 with SDF annotation. The full suite passed 39 of 41 tests, with the two
 documented CDC tests raising `AttributeError` on RTL-internal names.
 
+### 1.19 FS-only interface after removal of `XcvrSelect` (#1077)
+
+The UTMI top now has 39 port bits. Synthesis had already pruned the
+unused control synchronizer. The new netlist still maps to
+999 cells including 325 flip-flops. The cell mix changed and
+mapped area rose from 12,476.97 to 12,501.99 µm². Yosys proved the netlists
+equivalent on every retained output. All 41 UTMI tests passed at RTL and
+on the synthesized netlist. [Synthesis record](../flow/utmi-top/records/20261230-174149-a85228f-tt_025C_1v80.md)
+
+On the routed layout, the six corners measured setup WNS +1.237 to +5.367 ns, hold WNS +0.102 to +0.253 ns, no TNS.
+The current STA constraints leave 36 I/O endpoints unconstrained at each
+corner. Digital signoff item 5 therefore remains ineligible.
+DRC reported zero violations and LVS matched, including the supply nets.
+An independent run of the layout-of-record generator reproduced the GDS,
+DEF, as-built Verilog and extracted SPICE byte for byte.
+[Layout-of-record results](../flow/utmi-top/records/20261230-181621-f5f328a-ss_n40C_1v60.md)
+
+At the nominal delay corner, all 39 port-observable tests passed with
+SDF annotation. The full suite passed 39 of 41 tests. The two CDC structure
+tests require internal RTL names absent from the routed netlist.
+[Post-layout record](../flow/utmi-top/records/20261230-182314-6278432-tt_025C_1v80.md)
+
 ## 2. `spec/usb2-phy.md` §6 — per-row evidence index
 
 Rows are cited by the handle in the `Row` column of §6's table, written
