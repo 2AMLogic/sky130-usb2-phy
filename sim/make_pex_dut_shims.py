@@ -161,17 +161,21 @@ def shim_targets(root: Path) -> dict[Path, str]:
 
 def refresh(root: Path, *, check: bool) -> int:
     changes = {}
+    exports = {}  # cell -> (export pins, rendered declaration and body), from one read
     for shim, cell in shim_targets(root).items():
         export = Path("design/netlist") / f"{cell}.spice"
-        source = (root / export).read_bytes()
+        if cell not in exports:
+            source = (root / export).read_bytes()
+            src_header, pins = declaration(source, export, cell)
+            header = b" ".join([b".subckt", cell.encode(), *sorted(pins)])
+            exports[cell] = pins, header + source[src_header.end():]
+        pins, body = exports[cell]
         current = (root / shim).read_bytes()
-        src_header, pins = declaration(source, export, cell)
         shim_header, declared = declaration(current, shim, cell)
         if sorted(pins) != sorted(declared):
             raise ValueError(f"{export}: pins {b' '.join(pins).decode()} differ from "
                              f"{shim}: {b' '.join(declared).decode()}")
-        header = b" ".join([b".subckt", cell.encode(), *sorted(pins)])
-        rendered = current[:shim_header.start()] + header + source[src_header.end():]
+        rendered = current[:shim_header.start()] + body
         if rendered != current:
             changes[shim] = rendered
 
