@@ -20,14 +20,13 @@ from __future__ import annotations
 import datetime as _dt
 import getpass
 import json
-import locale
 import os
 import shutil
 import subprocess
 from pathlib import Path
 
 from . import HARNESS_VERSION, evidence_store as es, matrix as mx, runner
-from .integrity import read_text_bytes
+from .integrity import read_text_bytes, write_text_bytes
 
 SCHEMA = "sky130-usb2-phy.sim.mismatch/1"
 EVIDENCE_SCHEMA = "sky130-usb2-phy.sim.mismatch-evidence/1"
@@ -285,13 +284,8 @@ def _complete(raw: bytes) -> bool:
         return False
 
 
-def _work_text_bytes(text: str) -> bytes:
-    """Encode work-file text with the native newlines and encoding of Path.write_text."""
-    return text.replace("\n", os.linesep).encode(locale.getpreferredencoding(False))
-
-
 def _work_json_bytes(document: dict) -> bytes:
-    return _work_text_bytes(json.dumps(document, indent=2) + "\n")
+    return write_text_bytes(json.dumps(document, indent=2) + "\n")
 
 
 def _check_inputs(directory: Path, inputs: dict[str, bytes]) -> None:
@@ -405,7 +399,7 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
         envelope = {"requests": [entry for entry, _, _ in chosen.values()]}
         envelopes["klt-batch-set.json"] = _work_json_bytes(envelope)
         (work / "klt-batch-set.json").write_bytes(envelopes["klt-batch-set.json"])
-        envelopes["klt-stderr.txt"] = _work_text_bytes("".join(
+        envelopes["klt-stderr.txt"] = write_text_bytes("".join(
             f"--- {d.name} ---\n" + (d / "klt-stderr.txt").read_text() for d in from_work))
         (work / "klt-stderr.txt").write_bytes(envelopes["klt-stderr.txt"])
     else:
@@ -421,9 +415,9 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
         except ValueError as exc:
             raise MismatchError(f"klt sim --batch-set produced no JSON envelope (exit {proc.returncode}); "
                                 f"stderr tail:\n{(proc.stderr or proc.stdout)[-1500:]}") from exc
-        envelopes["klt-stderr.txt"] = _work_text_bytes(proc.stderr or "")
+        envelopes["klt-stderr.txt"] = write_text_bytes(proc.stderr or "")
         (work / "klt-stderr.txt").write_bytes(envelopes["klt-stderr.txt"])
-        envelopes["klt-batch-set.json"] = _work_text_bytes(proc.stdout)
+        envelopes["klt-batch-set.json"] = write_text_bytes(proc.stdout)
         (work / "klt-batch-set.json").write_bytes(envelopes["klt-batch-set.json"])
     problems: list[str] = []
     by_request = {Path(r["request"]).name: r for r in envelope.get("requests", [])}
@@ -480,7 +474,7 @@ def _grade_and_record(spec, spec_bytes: bytes, exp_dir, work, rid, now, klt, env
                 problems.append(f"{stem}: klt yield-samples exit {ys.returncode}: {(ys.stderr or ys.stdout)[-400:]}")
                 continue
             samples_name = f"{stem}.samples.json"
-            samples_bytes = _work_text_bytes(ys.stdout)
+            samples_bytes = write_text_bytes(ys.stdout)
             (work / samples_name).write_bytes(samples_bytes)
             yr = _run([klt, "yield", samples_name, "--limits", limits_name, "--format", "json"], work)
             try:

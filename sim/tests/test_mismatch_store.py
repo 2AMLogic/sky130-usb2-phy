@@ -1099,7 +1099,7 @@ def test_recovery_stores_the_envelope_used_for_job_ids(tree, monkeypatch):
 
 @pytest.mark.parametrize("record", [True, False], ids=["recorded", "no-write"])
 @pytest.mark.parametrize("collected", [False, True], ids=["fresh-submission", "from-work"])
-def test_stored_envelopes_are_the_ones_this_run_staged(tree, monkeypatch, collected, record):
+def test_stored_envelopes_are_the_ones_this_run_staged(tree, tmp_path, monkeypatch, collected, record):
     """The work copies of the envelopes and the klt transcript are replaced, and an unrelated numbered
     envelope appears, after the job ids are selected: the digests and member list still come from the
     staged bytes."""
@@ -1141,7 +1141,9 @@ def test_stored_envelopes_are_the_ones_this_run_staged(tree, monkeypatch, collec
     assert run_mismatch.main(args) == 0
 
     combined = staged["klt-batch-set.json"]
-    log = mm._work_text_bytes(transcript)
+    expected = tmp_path / "expected-klt-stderr.txt"
+    expected.write_text(transcript)
+    log = expected.read_bytes()
     assert staged == {"klt-batch-set.json": combined, "klt-stderr.txt": log, **originals}
     if collected:
         assert combined == (json.dumps(json.loads(combined), indent=2) + "\n").encode()
