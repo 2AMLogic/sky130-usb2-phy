@@ -287,9 +287,8 @@ def drc_argv(gds_path: str) -> list[str]:
     return run_flow.drc_argv(run_flow.load_json(REQUESTS["drc"]), gds_path)
 
 
-def pinned_drc_release(coverage: dict | None = None) -> str:
+def pinned_drc_release(coverage: dict) -> str:
     """The klt release `flow/drc-deck-coverage.json` enumerates the deck's gaps for."""
-    coverage = coverage if coverage is not None else run_flow.load_json(FLOW_DIR / "drc-deck-coverage.json")
     return f"klayout-tools=={coverage['klt_release']['package_version']}"
 
 
