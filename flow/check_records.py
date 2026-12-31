@@ -107,6 +107,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     parse_record_meta,
     pass_problem,
     sdf_dropped_counts,
+    sta_constraint_counts,
     supply_net_correspondence,
     supply_to_signal_pairings,
     utmi_erc_fields,
@@ -889,6 +890,16 @@ class FileReads:
             self.text(REPO_ROOT / LAYOUT_OF_RECORD_PATHS["verilog"]),
             self.text(REPO_ROOT / POSTLAYOUT_OUTPUT_PATHS["sdf"]),
         )
+
+    @cached_property
+    def clock_coverage(self) -> dict | Exception:
+        """Clock-domain coverage of `clock_coverage_inputs`, derived once per
+        lint, or the error deriving it raised, for every eligible record to
+        report. Ask only when both inputs are there."""
+        try:
+            return clock_domain_coverage(*self.clock_coverage_inputs)
+        except Exception as exc:
+            return exc.with_traceback(None)
 
     def rtl_sources(self) -> list[str]:
         """The repo's `rtl/usb_*.v` paths, repo-relative and sorted, listed once."""
@@ -2729,12 +2740,12 @@ def check_physical(
             )
         cc = sta.get("constraint_completeness") or {}
         rcc = cov.get("constraint_completeness") or {}
-        for key in ("unconstrained_endpoints", "unclocked_registers"):
-            if rcc.get(key) != (cc.get(key) or {}).get("count"):
+        for key, count in sta_constraint_counts(cc).items():
+            if rcc.get(key) != count:
                 findings.add(
                     tag,
                     f"{name}: timing.coverage.constraint_completeness.{key} is {rcc.get(key)!r} "
-                    f"but {sta_name} counts {(cc.get(key) or {}).get('count')!r}",
+                    f"but {sta_name} counts {count!r}",
                 )
         sta_stage = stages.get("sta") if isinstance(stages.get("sta"), dict) else {}
         if sta_stage.get("timing_status") != sta.get("timing_status"):
@@ -3228,12 +3239,10 @@ def check_postlayout(
         or reads.digest(netlist_path) == hashed.get(netlist_rel)
     ):
         # Re-derive coverage only from the bytes this run actually used.
-        try:
-            derived = clock_domain_coverage(netlist_text, sdf_text)
-        except Exception as exc:
-            derived = None
-            findings.add(tag, f"{name}: clock_domain_coverage could not be re-derived from the committed netlist and SDF: {exc}")
-        if derived is not None:
+        derived = reads.clock_coverage
+        if isinstance(derived, Exception):
+            findings.add(tag, f"{name}: clock_domain_coverage could not be re-derived from the committed netlist and SDF: {derived}")
+        else:
             if domains != derived["clock_domains"]:
                 findings.add(tag, f"{name}: clock_domain_coverage.clock_domains is {domains} but the committed netlist and SDF give {derived['clock_domains']}")
             if (coverage.get("annotated_instances"), coverage.get("instances")) != (derived["annotated_instances"], derived["instances"]):

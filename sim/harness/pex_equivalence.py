@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterator
-from itertools import product
 
 REL_TOL = 1e-6
 
@@ -44,14 +43,20 @@ def unit_corner_id(unit: dict) -> str:
     return _unit_corner_id_and_voltage(unit)[0]
 
 
+def _requested_corners(tb: dict) -> Iterator[tuple[str, float, list[str]]]:
+    """The request's ``(corner id, unrounded supply, measurement names)`` per
+    unit, both in request order with repeats kept."""
+    names = [m["name"] for m in tb["measurements"]]
+    for unit in tb["corners"]["units"]:
+        yield (*_unit_corner_id_and_voltage(unit), names)
+
+
 def expected_pairs(tb: dict) -> list[tuple[str, str]]:
     """Every (corner id, measurement name) the requested bench must report:
     corners x measurements of the pex request's own tb.json, nothing broader."""
-    units = (tb.get("corners") or {}).get("units") or []
-    names = [m["name"] for m in tb.get("measurements") or []]
-    if not units or not names:
+    if not (tb.get("corners") or {}).get("units") or not tb.get("measurements"):
         raise ValueError("tb.json declares no corner units or no measurements")
-    return list(product(map(unit_corner_id, units), names))
+    return [(cid, name) for cid, _, names in _requested_corners(tb) for name in names]
 
 
 def extracted_corners(envelope: dict, tb: dict) -> Iterator[tuple[str, float, dict]]:
@@ -69,9 +74,7 @@ def extracted_corners(envelope: dict, tb: dict) -> Iterator[tuple[str, float, di
     """
     extracted = {(r.get("corner_id"), r.get("spec_row")): r.get("extracted_value")
                  for r in envelope.get("delta") or []}
-    names = [m["name"] for m in tb["measurements"]]
-    for unit in tb["corners"]["units"]:
-        cid, supply = _unit_corner_id_and_voltage(unit)
+    for cid, supply, names in _requested_corners(tb):
         yield cid, supply, {name: extracted.get((cid, name)) for name in names}
 
 

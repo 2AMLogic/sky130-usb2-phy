@@ -80,6 +80,7 @@ from record_projections import (  # noqa: E402
     fv_counts,
     fv_netlist_source,
     sdf_dropped_counts,
+    sta_constraint_counts,
 )
 from utmi_port_suite import UTMI_PORT_TESTS, port_suite_passed, without_test_selectors  # noqa: E402
 from check_records import RECORD_KIND_PHYSICAL, RECORD_KIND_POSTLAYOUT, sha256_bytes  # noqa: E402
@@ -361,8 +362,8 @@ def stage_inputs(work: Path, layout_digests: dict[str, str]) -> dict[str, Path]:
 
 
 def cell_library_sources(pdk_root: str, pdk: str) -> list[Path]:
-    verilog_dir = Path(pdk_root) / pdk / "libs.ref" / CELL_LIBRARY / "verilog"
-    sources = [verilog_dir / "primitives.v", verilog_dir / f"{CELL_LIBRARY}.v"]
+    libs_ref = Path(pdk_root) / pdk / "libs.ref"
+    sources = [libs_ref / model for model in run_flow.CELL_MODELS]
     missing = [str(p) for p in sources if not p.is_file()]
     if missing:
         raise StageError("missing PDK verilog source(s): " + ", ".join(missing))
@@ -729,8 +730,7 @@ def sta_stage(envelope: dict, request: dict, sdf_rel: str, spef_rel: str) -> dic
         **{key: envelope.get(key) for key in STA_TIMING_FIELDS},
         "constraint_completeness": {
             "status": completeness.get("status"),
-            "unconstrained_endpoints": (completeness.get("unconstrained_endpoints") or {}).get("count"),
-            "unclocked_registers": (completeness.get("unclocked_registers") or {}).get("count"),
+            **sta_constraint_counts(completeness),
         },
         "role": (
             "The session that wrote the SDF, with both clock domains declared in "

@@ -87,7 +87,8 @@ sim/
   make_receiver_skew_tb.py     shared source rendering the receiver-edge-skew deck and tb.json (--check)
   make_dplus_pullup_load_tb.py renders the three host-load endpoint benches and refreshes the D+ pull-up PEX probes (--check)
   make_pex_dut_shims.py        refresh the five schematic-leg PEX DUTs from design/netlist (--check)
-  tb_targets.py                stale-file check / rewrite loop shared by the three make_*_tb.py generators
+  make_driver_pex_tb.py        renders the driver's post-layout signal-quality deck from the schematic deck (--check)
+  tb_targets.py                stale-file check / rewrite loop shared by the four make_*_tb.py generators
   harness/                     matrix.py results.py runner.py evidence_lint.py append_only.py
   tests/                       toolchain-free tests (pytest)
   <experiment-slug>/           e.g. smoke-inverter
@@ -442,6 +443,13 @@ or `tb-sq.json`, and -- because the driver's extracted leg is expected to fail
 -- skips the envelope-status row these two benches would otherwise fail on: the
 verdict and the exit code cover the schematic leg alone, and the extracted
 outcome is read from the record's `klt pex` status, never from the exit code.
+
+The signal-quality circuit is edited once, in the deck
+`driver-signal-quality/testbench/tb.json` names. From the repository root,
+`python3 sim/make_driver_pex_tb.py` renders its circuit cards into the deck
+`tb-sq.json` names, keeping that deck's preamble and DUT `.include` and moving each
+driver instance's nets, by pin name, into the shim's pin order. With `--check` it
+only reports a stale deck; the Python CI suite runs that check.
 By default, or with `--bench both`, the runner finishes static and then signal
 quality and returns the first nonzero exit code.
 

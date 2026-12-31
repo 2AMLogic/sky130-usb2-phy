@@ -383,6 +383,23 @@ def test_sta_timing_fields_keep_record_and_diagnostic_order():
     )
 
 
+@pytest.mark.parametrize(
+    ("completeness", "endpoints", "registers"),
+    [
+        ({}, None, None),
+        ({"unconstrained_endpoints": None, "unclocked_registers": {}}, None, None),
+        ({"unclocked_registers": {"count": None}}, None, None),
+        ({"unclocked_registers": {"count": 7}}, None, 7),
+        ({"unconstrained_endpoints": {"count": 0}}, 0, None),
+    ],
+)
+def test_sta_constraint_counts(completeness, endpoints, registers):
+    assert list(record_projections.sta_constraint_counts(completeness).items()) == [
+        ("unconstrained_endpoints", endpoints),
+        ("unclocked_registers", registers),
+    ]
+
+
 def test_warnings_only_mismatches_keeps_order_and_three_fields_of_non_error_rows():
     rows = [
         {"category": "a", "severity": "warning", "description": "first", "extra": 1},

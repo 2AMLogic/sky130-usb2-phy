@@ -132,6 +132,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     PHYSICAL_REQUEST_FILENAMES,
     STA_TIMING_FIELDS,
     format_record_meta,
+    sta_constraint_counts,
     supply_to_signal_pairings,
     utmi_erc_fields,
     warnings_only_mismatches,
@@ -436,8 +437,7 @@ def timing_coverage(sta: dict) -> dict:
         "timing_status": sta.get("timing_status"),
         "constraint_completeness": {
             "status": cc.get("status"),
-            "unconstrained_endpoints": (cc.get("unconstrained_endpoints") or {}).get("count"),
-            "unclocked_registers": (cc.get("unclocked_registers") or {}).get("count"),
+            **sta_constraint_counts(cc),
             "unconstrained_endpoint_sample": (cc.get("unconstrained_endpoints") or {}).get("sample") or [],
             "unclocked_register_sample": (cc.get("unclocked_registers") or {}).get("sample") or [],
         },
@@ -921,13 +921,15 @@ def build_record_meta(
 
     def readout(stage: str) -> dict:
         env = results.get(stage) or {}
+        counts = sta_constraint_counts(env.get("constraint_completeness") or {})
         return {
             "status": env.get("status"),
             "timing_status": env.get("timing_status"),
             "clock_targets": env.get("clock_targets"),
             **{key: env.get(key) for key in STA_TIMING_FIELDS},
-            "unclocked_registers": ((env.get("constraint_completeness") or {}).get("unclocked_registers") or {}).get("count"),
-            "unconstrained_endpoints": ((env.get("constraint_completeness") or {}).get("unconstrained_endpoints") or {}).get("count"),
+            # Stage readouts serialize the register count first.
+            "unclocked_registers": counts["unclocked_registers"],
+            "unconstrained_endpoints": counts["unconstrained_endpoints"],
             "worst_setup_path": env.get("worst_setup_path"),
             "worst_paths_by_group": env.get("worst_paths_by_group"),
         }
