@@ -7,6 +7,7 @@ import pytest
 
 import make_driver_pex_tb as gen
 import make_se_receiver_tb
+from conftest import track_opens
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = Path("sim/driver-signal-quality/testbench/driver_tb.spice")
@@ -65,3 +66,14 @@ def test_unmappable_input_is_not_written(scratch, path, old, new):
 
     assert gen.main([]) == 2
     assert (scratch / DECK).read_bytes() == before
+
+
+def test_pex_header_and_include_must_come_from_one_read(scratch, monkeypatch, capsys):
+    deck = scratch / DECK
+    header, rest = deck.read_bytes().split(b"\n", 1)
+    deck.write_bytes(header + b"\n")
+    opened = track_opens(monkeypatch, {deck}, rest)
+
+    assert gen.main([]) == 2
+    assert "must have a single .include" in capsys.readouterr().err
+    assert opened == [deck]

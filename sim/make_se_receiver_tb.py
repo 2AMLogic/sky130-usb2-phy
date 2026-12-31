@@ -213,8 +213,8 @@ def pex_title(bench):
     return f"* {bench} -- "
 
 
-def pex_deck_path(bench, netlist, title=None):
-    """Return the request-named path and the resolved testbench deck to write.
+def read_pex_deck(bench, netlist, title=None):
+    """Return the request-named path, the resolved destination and the validated text.
 
     The deck is located as the PEX runner locates it. It must be a testbench deck of
     this bench, outside the evidence directories, so that a refresh cannot overwrite
@@ -223,20 +223,21 @@ def pex_deck_path(bench, netlist, title=None):
     root = (SIM / bench).resolve()
     named = SIM / bench / "testbench" / expand_input_path(netlist)
     deck = named.resolve()
-    if not (named.is_file() and deck.is_relative_to(root)
-            and deck.relative_to(root).parts[0] not in EVIDENCE_DIRS
-            and deck.read_text().startswith(title or pex_title(bench))):
-        raise ValueError(f"{bench}: netlist {netlist!r} names {named}, "
-                         "which is not an existing testbench deck of this bench")
-    return named, deck
+    if (named.is_file() and deck.is_relative_to(root)
+            and deck.relative_to(root).parts[0] not in EVIDENCE_DIRS):
+        text = deck.read_text()
+        if text.startswith(title or pex_title(bench)):
+            return named, deck, text
+    raise ValueError(f"{bench}: netlist {netlist!r} names {named}, "
+                     "which is not an existing testbench deck of this bench")
 
 
 def pex_deck_target(p, netlist):
     """Return the single-ended deck and its existing, validated DUT include."""
     bench = f"se-receiver-{p['leaf']}-pex"
-    named, deck = pex_deck_path(bench, netlist)
+    named, deck, text = read_pex_deck(bench, netlist)
     shim = f"{p['cell']}_pex_dut.spice"
-    includes = deck_includes(deck.read_text())
+    includes = deck_includes(text)
     if len(includes) == 1:
         target = named.parent / expand_input_path(includes[0])
         if target.name == shim and target.is_file():
@@ -316,8 +317,8 @@ def diff_pex_deck_target(netlist):
     located from the path the runner opens, which may pass through symlinks.
     """
     bench = "diff-receiver-pex"
-    named, deck = pex_deck_path(bench, netlist)
-    includes = deck_includes(deck.read_text())
+    named, deck, text = read_pex_deck(bench, netlist)
+    includes = deck_includes(text)
     if len(includes) == 1:
         target = named.parent / expand_input_path(includes[0])
         if target.is_file():
