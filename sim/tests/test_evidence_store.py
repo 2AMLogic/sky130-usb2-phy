@@ -163,8 +163,7 @@ def test_zero_byte_file_is_listed_not_stored(sandbox, tmp_path):
     (stage / "nested").mkdir(parents=True)
     (stage / "a.txt").write_bytes(b"abc")
     (stage / "nested" / "empty.txt").write_bytes(b"")
-    rows, msha = es.store_files("smoke-inverter", RID, stage,
-                                {"a.txt": stage / "a.txt", "nested/empty.txt": stage / "nested" / "empty.txt"})
+    rows, msha = es.store_files("smoke-inverter", RID, stage, ["a.txt", "nested/empty.txt"])
     prefix = f"smoke-inverter/{RID}"
     assert rows == [{"name": f"{prefix}/a.txt", "size": 3, "sha256": hashlib.sha256(b"abc").hexdigest()},
                     {"name": f"{prefix}/nested/empty.txt", "size": 0, "sha256": hashlib.sha256(b"").hexdigest()}]
@@ -188,13 +187,15 @@ def test_store_run_seals_stages_uploads_and_cites_the_published_manifest(sandbox
     monkeypatch.setattr(es, "put_file", put)
     rid = "20261023-000000-abcdef0"
     stage = runner.WORK_DIR / ".stage" / "x-bench" / rid
+    stage.mkdir(parents=True)
+    (stage / "unrelated.log").write_bytes(b"left in stage")
     manifest = {"schema": "x/1", "record_id": rid, "experiment": "x-bench", "status": "PASS", "snapshot_sha256": "s"}
     payload = {"b.json": b"{}", "a.txt": b"abc", "empty.txt": b""}
     msha, rows = es.store_run("x-bench", rid, stage, payload, manifest)
     sealed = json.dumps(manifest, indent=2, sort_keys=True) + "\n"
     assert manifest["files"] == {"a.txt": runner.sha256_bytes(b"abc"), "b.json": runner.sha256_bytes(b"{}"),
                                  "empty.txt": runner.sha256_bytes(b"")}
-    assert sorted(p.name for p in stage.iterdir()) == ["a.txt", "b.json", "empty.txt", "evidence.json"]
+    assert sorted(p.name for p in stage.iterdir()) == ["a.txt", "b.json", "empty.txt", "evidence.json", "unrelated.log"]
     assert (stage / "evidence.json").read_text() == sealed and (stage / "a.txt").read_bytes() == b"abc"
     assert uploads == [f"x-bench/{rid}/a.txt", f"x-bench/{rid}/b.json", f"x-bench/{rid}/evidence.json"]  # by name; the empty member is listed, not put
     names = [f"x-bench/{rid}/{n}" for n in ("a.txt", "b.json", "empty.txt", "evidence.json")]
@@ -210,7 +211,7 @@ def test_rerun_of_a_stored_manifest_is_refused(sandbox, monkeypatch, tmp_path):
     runner.run("smoke-inverter", "batch", True, {})
     rid = new_record(sandbox).stem
     with pytest.raises(es.StoreUnavailable, match="append-only"):
-        es.store_files("smoke-inverter", rid, tmp_path / "other", {})
+        es.store_files("smoke-inverter", rid, tmp_path / "other", [])
 
 
 # ---- the published manifest is the bytes that were validated (#799) -----------------------------
@@ -326,8 +327,7 @@ def test_all_empty_inputs_are_listed_without_a_manifest_or_a_digest(sandbox, tmp
     (stage / "a.txt").write_bytes(b"")
     (stage / "nested" / "b.txt").write_bytes(b"")
     scratch = tmp_path / f"{RID}.manifest.json"
-    rows, msha = es.store_files("smoke-inverter", RID, stage,
-                                {"a.txt": stage / "a.txt", "nested/b.txt": stage / "nested" / "b.txt"})
+    rows, msha = es.store_files("smoke-inverter", RID, stage, ["a.txt", "nested/b.txt"])
     assert rows == [{"name": f"smoke-inverter/{RID}/a.txt", "size": 0, "sha256": hashlib.sha256(b"").hexdigest()},
                     {"name": f"smoke-inverter/{RID}/nested/b.txt", "size": 0, "sha256": hashlib.sha256(b"").hexdigest()}]
     assert msha is None and not scratch.exists()
@@ -366,17 +366,21 @@ def test_store_run_without_a_published_manifest_fails_closed(sandbox, monkeypatc
 ], ids=["wrong-schema", "bad-entry"])
 def test_an_invalid_scratch_manifest_keeps_its_diagnostic_and_publishes_nothing(
         sandbox, monkeypatch, tmp_path, raw, needle):
-    (tmp_path / "a.txt").write_bytes(b"abc")
+    stage = tmp_path / "st"
+    stage.mkdir()
+    (stage / "a.txt").write_bytes(b"abc")
     monkeypatch.setattr(es, "put_file", lambda path, name, manifest: manifest.write_bytes(raw))
     with pytest.raises(es.StoreUnavailable, match="klt wrote an unusable manifest") as ei:
-        es.store_files("smoke-inverter", RID, tmp_path / "st", {"a.txt": tmp_path / "a.txt"})
+        es.store_files("smoke-inverter", RID, stage, ["a.txt"])
     assert needle in str(ei.value)
     assert not es.manifest_path("smoke-inverter", RID).exists()
 
 
 def test_an_unreadable_scratch_manifest_keeps_the_path_loaders_diagnostic(sandbox, monkeypatch, tmp_path):
     """A scratch manifest that cannot be read is reported as the path-based loader reports it."""
-    (tmp_path / "a.txt").write_bytes(b"abc")
+    stage = tmp_path / "st"
+    stage.mkdir()
+    (stage / "a.txt").write_bytes(b"abc")
     scratch = tmp_path / f"{RID}.manifest.json"
 
     def put(path, name, manifest):
@@ -392,7 +396,7 @@ def test_an_unreadable_scratch_manifest_keeps_the_path_loaders_diagnostic(sandbo
 
     monkeypatch.setattr(es, "put_file", put)
     with pytest.raises(es.StoreUnavailable, match="klt wrote an unusable manifest") as ei:
-        es.store_files("smoke-inverter", RID, tmp_path / "st", {"a.txt": tmp_path / "a.txt"})
+        es.store_files("smoke-inverter", RID, stage, ["a.txt"])
     assert str(ei.value) == "klt wrote an unusable manifest: " + "; ".join(am.read_manifest(scratch)[2])
     assert not es.manifest_path("smoke-inverter", RID).exists()
 
