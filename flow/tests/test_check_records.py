@@ -5849,11 +5849,15 @@ def current_postlayout_record() -> tuple[Path, dict]:
     return path, read_meta(path)
 
 
-def test_postlayout_coverage_inputs_are_decoded_once_per_lint(monkeypatch: pytest.MonkeyPatch):
-    """Every post-layout record's coverage shares one decode of each input."""
+def test_postlayout_coverage_inputs_are_decoded_and_derived_once_per_lint(monkeypatch: pytest.MonkeyPatch):
+    """Every post-layout record's coverage shares one decode of each input and
+    one derivation; the next lint derives its own."""
     path, meta = current_postlayout_record()
     by_filename = {p.name: read_meta(p) for p in path.parent.glob("*.md")}
     reads = check_records.FileReads()
+    coverage = meta["stages"]["functional_verification"]["clock_domain_coverage"]
+    expected = coverage_disagreements(path, ZERO_COVERAGE, dict(coverage))
+    coverage.update(ZERO_COVERAGE)
     inputs = {
         reads._find(check_records.REPO_ROOT / rel).data: rel
         for rel in (ASBUILT_NETLIST, check_records.POSTLAYOUT_OUTPUT_PATHS["sdf"])
@@ -5867,13 +5871,61 @@ def test_postlayout_coverage_inputs_are_decoded_once_per_lint(monkeypatch: pytes
         return real_text(self)
 
     monkeypatch.setattr(check_records._Read, "text", counting_text)
+    real_coverage = check_records.clock_domain_coverage
+    derivations: list[None] = []
+
+    def counting_coverage(netlist_text, sdf_text):
+        derivations.append(None)
+        return real_coverage(netlist_text, sdf_text)
+
+    monkeypatch.setattr(check_records, "clock_domain_coverage", counting_coverage)
+
+    def compare(reader):
+        findings = check_records.Findings()
+        check_records.check_postlayout(
+            meta, path, findings, by_filename=by_filename, reads=reader
+        )
+        reported = findings_about(findings, path)
+        assert [f for f in reported if "clock_domain_coverage" in f[1]] == expected
 
     for _ in range(2):
-        check_records.check_postlayout(
-            meta, path, check_records.Findings(), by_filename=by_filename, reads=reads
-        )
+        compare(reads)
 
     assert sorted(decoded) == sorted(inputs.values())
+    assert len(derivations) == 1
+
+    compare(check_records.FileReads())
+
+    assert sorted(decoded) == sorted([*inputs.values()] * 2)
+    assert len(derivations) == 2
+
+
+def test_postlayout_failed_coverage_derivation_is_reported_for_every_record(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A derivation that raises is tried once, and each eligible record says so."""
+    path, meta = current_postlayout_record()
+    by_filename = {p.name: read_meta(p) for p in path.parent.glob("*.md")}
+    reads = check_records.FileReads()
+    attempts: list[None] = []
+
+    def failing_coverage(netlist_text, sdf_text):
+        attempts.append(None)
+        raise RuntimeError("no clock tree")
+
+    monkeypatch.setattr(check_records, "clock_domain_coverage", failing_coverage)
+
+    for record in (path, path.with_name("another-record.md")):
+        findings = check_records.Findings()
+        check_records.check_postlayout(
+            meta, record, findings, by_filename=by_filename, reads=reads
+        )
+        assert (
+            f"{record.name}: clock_domain_coverage could not be re-derived from the "
+            "committed netlist and SDF: no clock tree"
+        ) in findings_msg(findings, "postlayout")
+
+    assert len(attempts) == 1
 
 
 def test_postlayout_sdf_is_read_once_for_provenance_and_coverage(monkeypatch: pytest.MonkeyPatch):
