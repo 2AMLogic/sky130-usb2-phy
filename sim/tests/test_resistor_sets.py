@@ -361,7 +361,7 @@ def _materialize(sim, rid):
     shutil.copytree(sim.parent / "work/.stage" / EXP.name / rid, cdir)
     recp = sim / EXP.name / "records" / f"{rid}.md"
     text = re.sub(r"manifests/artifacts/\S+ \(manifest sha256 `[0-9a-f]{64}`\)",
-                  f"sim/{EXP.name}/corners/{rid}/ (evidence.json sha256 `{lint.sha256_file(cdir / 'evidence.json')}`)",
+                  f"sim/{EXP.name}/corners/{rid}/ (evidence.json sha256 `{sha256_file(cdir / 'evidence.json')}`)",
                   recp.read_text())
     recp.write_text(text.split("## Stored evidence")[0] + "\n")
 
