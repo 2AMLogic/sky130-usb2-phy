@@ -849,7 +849,7 @@ DRC_ALL_FLAGS = [
     ],
 )
 def test_optional_settings_reach_the_plan_the_runner_and_the_saved_invocations(
-    tmp_path, monkeypatch, extract_doc, drc_doc, drc_flags
+    tmp_path, monkeypatch, capsys, extract_doc, drc_doc, drc_flags
 ):
     ep, dp = tmp_path / "request-extract-x.json", tmp_path / "request-drc-x.json"
     ep.write_text(json.dumps(extract_doc))
@@ -859,11 +859,11 @@ def test_optional_settings_reach_the_plan_the_runner_and_the_saved_invocations(
     work = tmp_path / "w"
     planned_out = work / ".klt" / "extract" / "usb_utmi_top.gate.spice"
     requests = rp.resolve_requests("tt_025C_1v80", work)
-    steps = {s["stage"]: s for s in rp.plan(requests)}
-    assert steps["extract"]["cmd"] == ["extract", "invocation-extract.json"]
-    assert steps["extract"]["request"] == {
+    assert requests["extract"] == {
         **extract_doc, "file": "<PAR gds_path>", "output": str(planned_out)}
-    assert steps["drc"]["cmd"] == ["drc", "<PAR gds_path>", "--deck", "sky130", *drc_flags]
+    commands = preview_commands(capsys)
+    assert commands["extract"] == ["extract", "invocation-extract.json"]
+    assert commands["drc"] == ["drc", *f"<PAR gds_path> --deck sky130 {' '.join(drc_flags)}".split()]
 
     calls = []
     s = rp.run_corner("tt_025C_1v80", work, {}, fake_runner(calls=calls))
@@ -894,31 +894,39 @@ def test_extract_output_falls_back_to_the_envelope_netlist(tmp_path):
     assert lvs_req["layout"]["netlist"] == str(fallback)
 
 
-def check_plan_matches_run(work, steps, calls, summary):
-    """Every planned stage ran once, in order, on the file the plan names, and was recorded so."""
-    assert [s["stage"] for s in steps] == rp.STAGE_ORDER
-    assert len(calls) == len(steps)
-    for step, call in zip(steps, calls):
-        stage = step["stage"]
+def preview_commands(capsys):
+    """The `klt` argv the one-corner dry run prints for each stage, in printed order."""
+    capsys.readouterr()
+    assert rp.main(["--dry-run", "--corners", "tt_025C_1v80"]) == 0
+    lines = (line.split() for line in capsys.readouterr().out.splitlines())
+    return {w[0]: w[2:] for w in lines
+            if len(w) > 2 and w[0] in rp.STAGE_ORDER and w[1] == "klt" and w[2] != ":"}
+
+
+def check_preview_matches_run(work, commands, calls, summary):
+    """Every previewed stage ran once, in order, as printed, and was recorded so."""
+    assert list(commands) == rp.STAGE_ORDER
+    assert len(calls) == len(commands)
+    for (stage, cmd), call in zip(commands.items(), calls):
         request_name = rp.REQUEST_NAMES[stage]
-        assert call[0] == step["cmd"][0]
+        assert call[0] == cmd[0]
         assert (work / request_name).is_file()
         assert summary["files"][stage] == {
             "envelope": rp.REPORT_NAMES[stage], "request": request_name}
-        if step["request"] is not None:
-            assert call == step["cmd"] == [call[0], request_name]
+        if stage != "drc":
+            assert call == cmd == [call[0], request_name]
         else:
             assert json.loads((work / request_name).read_text())["argv"] == ["klt", *call]
 
 
-def test_preview_and_runner_agree_on_order_and_request_files(tmp_path):
+def test_preview_and_runner_agree_on_order_and_request_files(tmp_path, capsys):
     work = tmp_path / "w"
-    steps = rp.plan(rp.resolve_requests("tt_025C_1v80", work))
-    assert [s["stage"] for s in steps if s["cmd"][0] == "sta"] == list(rp.STA_STAGES)
+    commands = preview_commands(capsys)
+    assert [stage for stage, cmd in commands.items() if cmd[0] == "sta"] == list(rp.STA_STAGES)
     calls = []
     s = rp.run_corner("tt_025C_1v80", work, {}, fake_runner(calls=calls))
     assert s["stage_error"] is None and s["gate_findings"] == []
-    check_plan_matches_run(work, steps, calls, s)
+    check_preview_matches_run(work, commands, calls, s)
 
 
 @pytest.mark.parametrize("stage", rp.STAGE_ORDER)
@@ -928,16 +936,13 @@ def test_a_renamed_request_file_reaches_the_preview_the_runner_and_the_summary(
     renamed = f"requests/renamed-{stage}.json"
     monkeypatch.setitem(rp.REQUEST_NAMES, stage, renamed)
     work = tmp_path / "w"
-    steps = rp.plan(rp.resolve_requests("tt_025C_1v80", work))
+    commands = preview_commands(capsys)
     calls = []
     s = rp.run_corner("tt_025C_1v80", work, {}, fake_runner(calls=calls))
     assert s["stage_error"] is None
-    check_plan_matches_run(work, steps, calls, s)
-    (step,) = [x for x in steps if x["stage"] == stage]
-    if step["request"] is not None:
-        assert step["cmd"] == [step["cmd"][0], renamed]
-        assert rp.main(["--dry-run", "--corners", "tt_025C_1v80"]) == 0
-        assert f"klt {' '.join(step['cmd'])}" in capsys.readouterr().out
+    check_preview_matches_run(work, commands, calls, s)
+    if stage != "drc":
+        assert commands[stage][1:] == [renamed]
 
 
 # --------------------------------------------------------------------------
