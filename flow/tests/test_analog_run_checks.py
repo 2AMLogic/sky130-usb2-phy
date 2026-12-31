@@ -12,7 +12,6 @@ import hashlib
 import importlib.util
 import inspect
 import json
-import re
 import shlex
 import shutil
 import subprocess
@@ -39,8 +38,6 @@ LEAVES = (
     "se_receiver_dm",
     "se_receiver_dp",
 )
-
-_META_RE = re.compile(r"<!-- record-meta\n(.*?)\n-->", re.DOTALL)
 
 ERC_STAGE_KEYS = [
     "status",
@@ -76,15 +73,9 @@ def _load_leaf_module(leaf: str):
 def _latest_committed_record(leaf: str) -> tuple[Path, dict, Path]:
     records_dir = FLOW_DIR / f"analog-layout-{leaf}" / "records"
     latest = max(records_dir.glob("2*.md"))
-    meta = _extract_meta(latest)
+    meta = record_projections.read_record_meta(latest)
     artifacts_dir = FLOW_DIR / f"analog-layout-{leaf}" / "artifacts" / latest.stem
     return latest, meta, artifacts_dir
-
-
-def _extract_meta(record_path: Path) -> dict:
-    match = _META_RE.search(record_path.read_text(encoding="utf-8"))
-    assert match is not None, f"missing record-meta block in {record_path}"
-    return json.loads(match.group(1))
 
 
 def _prepare_scratch_leaf(
@@ -368,7 +359,7 @@ def test_all_leaves_match_committed_record_metadata_and_native_lvs_request(
 
     records = sorted((scratch_root / "flow" / cfg.experiment / "records").glob("2*.md"))
     assert len(records) == 1
-    new_meta = _extract_meta(records[0])
+    new_meta = record_projections.read_record_meta(records[0])
 
     assert revision_lookups == [first_sha]
     assert new_meta["git_revision"] == first_sha
@@ -504,7 +495,7 @@ def test_reports_are_the_byte_exact_stdout_with_a_final_newline(
     assert records_dir.exists() is record
     if record:
         (record_md,) = records_dir.glob("2*.md")
-        digests = _artifact_digests(_extract_meta(record_md))
+        digests = _artifact_digests(record_projections.read_record_meta(record_md))
         for filename, data in expected.items():
             frozen = records_dir.parent / "artifacts" / record_md.stem / filename
             assert frozen.read_bytes() == data
@@ -641,7 +632,7 @@ def test_unrelated_skipped_row_is_no_skipped_tie_for_the_run_the_record_or_the_l
 
     assert rc == 0
     (record_md,) = records
-    meta = _extract_meta(record_md)
+    meta = record_projections.read_record_meta(record_md)
     assert meta["stages"]["erc"]["ties_skipped"] == []
     frozen = (
         scratch_root / "flow" / f"analog-layout-{leaf}" / "artifacts" / record_md.stem
@@ -714,7 +705,7 @@ def test_driver_renamed_reference_updates_generation_tool_and_provenance(
 
     records = sorted((scratch_root / "flow" / cfg.experiment / "records").glob("2*.md"))
     assert len(records) == 1
-    meta = _extract_meta(records[0])
+    meta = record_projections.read_record_meta(records[0])
     assert meta["stages"]["lvs"]["reference"] == renamed_rel
     assert meta["stages"]["lvs_curated"]["reference"] == cfg.netlist
 
@@ -910,7 +901,7 @@ def test_non_driver_distinct_reference_appears_in_provenance_after_netlist(
 
     assert captured["native_lvs_request"]["reference"]["netlist"] == str(custom_path)
     records = sorted((scratch_root / "flow" / cfg.experiment / "records").glob("2*.md"))
-    meta = _extract_meta(records[0])
+    meta = record_projections.read_record_meta(records[0])
     assert meta["stages"]["lvs"]["reference"] == custom_rel
     inputs = meta["provenance"]["inputs"]
     input_paths = [entry["path"] for entry in inputs]
@@ -1082,7 +1073,7 @@ def test_record_supersedes_the_named_standing_tip(
 
     minted = [p for p in records_dir.glob("2*.md") if p.stem not in (older, newer)]
     assert len(minted) == 1
-    assert _extract_meta(minted[0])["supersedes"] == older
+    assert record_projections.read_record_meta(minted[0])["supersedes"] == older
     manifest = (records_dir / "MANIFEST.sha256").read_text(encoding="utf-8")
     assert all(f"  {p.name}\n" in manifest for p in records_dir.glob("2*.md"))
 
