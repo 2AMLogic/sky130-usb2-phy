@@ -48,7 +48,7 @@ def repo(tmp_path: Path) -> Path:
 
 
 def run_script(
-    repo: Path, tmp_path: Path, **env_extra: str
+    repo: Path, **env_extra: str
 ) -> subprocess.CompletedProcess:
     env = {k: v for k, v in os.environ.items() if k not in ENV_KEYS}
     env.update(env_extra)
@@ -82,38 +82,38 @@ def test_pull_request_exports_first_parent_offline(repo, tmp_path):
         "remote", "set-url", "origin", str(tmp_path / "unavailable"), cwd=repo
     ).check_returncode()
     env_file = tmp_path / "github-env"
-    result = run_script(repo, tmp_path, EVENT="pull_request", GITHUB_ENV=str(env_file))
+    result = run_script(repo, EVENT="pull_request", GITHUB_ENV=str(env_file))
     assert resolved(result) == base
     assert env_file.read_text() == f"FLOW_LINT_BASE_REF={base}\n"
 
 
 def test_push_uses_before(repo, tmp_path):
     result = run_script(
-        repo, tmp_path, EVENT="push", BEFORE="abc1234def"
+        repo, EVENT="push", BEFORE="abc1234def"
     )
     assert resolved(result) == "abc1234def"
 
 
 def test_push_without_before_falls_back_to_head(repo, tmp_path):
-    result = run_script(repo, tmp_path, EVENT="push")
+    result = run_script(repo, EVENT="push")
     assert resolved(result) == "HEAD~1"
 
 
 def test_merge_group_uses_the_group_base_sha(repo, tmp_path):
     base = _git("rev-parse", "main", cwd=repo).stdout.strip()
-    result = run_script(repo, tmp_path, EVENT="merge_group", MG_BASE=base)
+    result = run_script(repo, EVENT="merge_group", MG_BASE=base)
     assert resolved(result) == base
 
 
 def test_merge_group_without_base_sha_fails(repo, tmp_path):
-    result = run_script(repo, tmp_path, EVENT="merge_group", MG_BASE="")
+    result = run_script(repo, EVENT="merge_group", MG_BASE="")
     assert result.returncode != 0
     assert "base_sha" in result.stderr
 
 
 def test_merge_group_with_unavailable_base_fails(repo, tmp_path):
     result = run_script(
-        repo, tmp_path, EVENT="merge_group", MG_BASE="0" * 40
+        repo, EVENT="merge_group", MG_BASE="0" * 40
     )
     assert result.returncode != 0
     assert "not available in this checkout" in result.stderr
@@ -133,7 +133,7 @@ def test_pull_request_requires_two_available_parents(repo, tmp_path, checkout):
         ).check_returncode()
         repo = shallow
     env_file = tmp_path / "github-env"
-    result = run_script(repo, tmp_path, EVENT="pull_request", GITHUB_ENV=str(env_file))
+    result = run_script(repo, EVENT="pull_request", GITHUB_ENV=str(env_file))
     assert result.returncode != 0
     assert "two-parent" in result.stderr
     assert result.stdout == ""
@@ -141,7 +141,7 @@ def test_pull_request_requires_two_available_parents(repo, tmp_path, checkout):
 
 
 def test_unsupported_event_fails(repo, tmp_path):
-    result = run_script(repo, tmp_path, EVENT="issue_comment")
+    result = run_script(repo, EVENT="issue_comment")
     assert result.returncode != 0
     assert "unsupported event" in result.stderr
 
@@ -150,7 +150,7 @@ def test_github_env_receives_the_value(repo, tmp_path):
     env_file = tmp_path / "github-env"
     base = _git("rev-parse", "main", cwd=repo).stdout.strip()
     result = run_script(
-        repo, tmp_path,
+        repo,
         EVENT="merge_group", MG_BASE=base, GITHUB_ENV=str(env_file),
     )
     assert result.returncode == 0

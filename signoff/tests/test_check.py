@@ -2446,7 +2446,7 @@ _ITEM2_ANALOG_OK = "ok   signoff/inventory/item-2-analog-layout.json: 10 invento
 _ANALOG_ROWS_OK = {row: f"ok   {row}:" for row in ("3.analog", "4.analog", "11.analog")}
 
 
-def _leaf_gds(check, root: Path, leaf: str) -> Path:
+def _leaf_gds(root: Path, leaf: str) -> Path:
     return root / f"layout/analog/{leaf}/{leaf}.gds"
 
 
@@ -2470,7 +2470,7 @@ def test_a_stale_leaf_gds_fails_the_inventory_and_every_native_report_of_its_lea
     and to its leaf's DRC, LVS and ERC reports alike, each on its own
     comparison against its own recorded hash; the other leaves still pass."""
     check, root = tree
-    rel = _leaf_gds(check, root, leaf).relative_to(root).as_posix()
+    rel = _leaf_gds(root, leaf).relative_to(root).as_posix()
     inventory_stale, native_stale = _leaf_stale_findings(rel)
     _flip_last_byte(root / rel)
     assert not check.run_rehash_checks(manifest_for(check))
@@ -2491,7 +2491,7 @@ def test_a_second_gate_run_sees_a_leaf_gds_edited_since_the_first(tree, capsys):
     of the leaf's DRC, LVS and ERC reports report it stale."""
     check, root = tree
     leaf = "differential_driver"
-    gds = _leaf_gds(check, root, leaf)
+    gds = _leaf_gds(root, leaf)
     rel = gds.relative_to(root).as_posix()
     inventory_stale, native_stale = _leaf_stale_findings(rel)
     manifest = manifest_for(check)
@@ -2516,7 +2516,7 @@ def test_the_inventory_and_the_native_reports_judge_one_observation_of_a_leaf_gd
     than by the inventory alone -- and the stream is opened once."""
     check, root = tree
     leaf = "differential_driver"
-    gds = _leaf_gds(check, root, leaf)
+    gds = _leaf_gds(root, leaf)
     rel = gds.relative_to(root).as_posix()
     inventory_stale, native_stale = _leaf_stale_findings(rel)
     committed = gds.read_bytes()
@@ -2539,7 +2539,7 @@ def test_a_shared_leaf_gds_digest_is_judged_against_each_callers_own_pin(tree, m
     fails alone on that comparison while the others pass on the same digest."""
     check, root = tree
     leaf = "differential_driver"
-    gds = _leaf_gds(check, root, leaf)
+    gds = _leaf_gds(root, leaf)
     rel = gds.relative_to(root).as_posix()
     inventory_stale, native_stale = _leaf_stale_findings(rel)
     stale = "sha256:" + "0" * 64
@@ -2581,7 +2581,7 @@ def test_a_standalone_inventory_or_native_check_observes_the_root_it_is_given(tr
     native reports alike."""
     check, root = tree
     leaf = "differential_driver"
-    gds = _leaf_gds(check, root, leaf)
+    gds = _leaf_gds(root, leaf)
     rel = gds.relative_to(root).as_posix()
     inventory_stale, native_stale = _leaf_stale_findings(rel)
     manifest = manifest_for(check)
@@ -4886,7 +4886,7 @@ def test_one_gate_run_hashes_each_shared_evidence_file_once(tree, monkeypatch):
       the observation, and the digital checks and the native analog LVS reports
       compare it against their own recorded pins (issue #670)."""
     check, root = tree
-    streams = {_leaf_gds(check, root, leaf) for leaf in check.NATIVE_LEAVES}
+    streams = {_leaf_gds(root, leaf) for leaf in check.NATIVE_LEAVES}
     assert len(streams) == 5
     source = root / _SPEC_SOURCE
     for rows_file in _ROWS_FILES:
