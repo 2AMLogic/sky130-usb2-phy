@@ -22,11 +22,10 @@ NGSPICE_LIB = "libs.tech/ngspice/sky130.lib.spice"
 SCHEMA = "sky130-usb2-phy.sim.corners/1"
 SCHEMA_V2 = "sky130-usb2-phy.sim.corners/2"
 
-#: The MOS-only process sections of the original matrix (open_pdks sky130A). Every one of them
-#: loads the typical resistor/capacitor parameter set (`res_typical__cap_typical`).
-SKY130_SECTIONS = ("tt", "ff", "ss", "fs", "sf")
-
-#: MOS corner file selected by each of the five MOS corners.
+#: MOS corner file selected by each of the five MOS corners (open_pdks sky130A), shared by the two
+#: fixed schema definitions in `APPROVED_MATRICES`: the schema /1 process set is these bare
+#: sections (each loads the typical resistor/capacitor set, `res_typical__cap_typical`), and the
+#: schema /2 one is their expansion over `RC_SETS`.
 MOS_CORNERS = ("tt", "sf", "ff", "ss", "fs")
 
 #: Resistor/capacitor parameter-set suffixes of the pinned sky130.lib.spice, and the
@@ -75,7 +74,7 @@ RESISTOR_SETS_ID = "pvt225-mos-rc"
 APPROVED_MATRICES = {
     LEGACY_ID: {
         "schema": SCHEMA, "file": "corners.json",
-        "process": frozenset(SKY130_SECTIONS), "temperature_c": (-40.0, 27.0, 100.0),
+        "process": frozenset(MOS_CORNERS), "temperature_c": (-40.0, 27.0, 100.0),
         "supply_v": (3.0, 3.3, 3.6),
     },
     RESISTOR_SETS_ID: {
