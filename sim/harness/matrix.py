@@ -241,21 +241,21 @@ def check_request(request: dict, matrix: Matrix) -> list[str]:
     return problems
 
 
-def pin_reader(path: Path = PDK_PINS_JSON) -> Callable[[], dict]:
+def pin_reader() -> Callable[[], dict]:
     """A lazy reader of the pin document for one lint invocation.
 
-    `path` (sim/pdk-pins.json) is read and parsed the first time the reader is called and never
-    again, so every record the invocation judges gets the pin decision of one read: a pin file
-    replaced while the lint runs cannot accept one record and reject another. Nothing is read
-    until a record is judged, so an invocation that judges no committed record never opens the
-    file. The reader lives one invocation: a later one makes its own and reads the file anew.
+    `PDK_PINS_JSON` (sim/pdk-pins.json) is read and parsed the first time the reader is called
+    and never again, so every record the invocation judges gets the pin decision of one read: a
+    pin file replaced while the lint runs cannot accept one record and reject another. Nothing is
+    read until a record is judged, so an invocation that judges no committed record never opens
+    the file. The reader lives one invocation: a later one makes its own and reads the file anew.
     """
     document: dict | None = None
 
     def read() -> dict:
         nonlocal document
         if document is None:
-            document = json.loads(path.read_text())
+            document = json.loads(PDK_PINS_JSON.read_text())
         return document
 
     return read
