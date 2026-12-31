@@ -60,11 +60,14 @@ def shim_targets(root: Path) -> dict[Path, str]:
         requests = sorted(testbench.glob("tb*.json"))
         if not requests:
             raise ValueError(f"sim/{bench}/testbench: no tb*.json requests")
+        # Keyed by the unresolved path: a symlinked deck resolves its include beside the link.
+        decks = {}
         for request in requests:
             tb = json.loads(request.read_bytes())
             if not isinstance(tb, dict) or not isinstance(tb.get("netlist"), str):
                 raise ValueError(f"{request}: expected a netlist deck path")
-            deck = request.parent / expand_input_path(tb["netlist"])
+            decks[request.parent / expand_input_path(tb["netlist"])] = None
+        for deck in decks:
             includes = deck_includes(deck.read_bytes().decode())
             if len(includes) != 1:
                 raise ValueError(f"{deck}: expected one .include, found {len(includes)}")
