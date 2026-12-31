@@ -2081,21 +2081,6 @@ def check_item6_binding(
     return ok
 
 
-def yield_samples_pin(root: Path, report_rel: str) -> str | None:
-    """The pin `klt signoff` expects for a `klt yield` citation.
-
-    A yield report carries no input hash of its own; the grader hashes the
-    samples document the report names, resolved next to the report.
-    """
-    try:
-        report = json.loads((root / report_rel).read_text())
-        samples = report["samples"]
-    except (OSError, ValueError, KeyError):
-        return None
-    path = (root / report_rel).parent / str(samples)
-    return sha256_file(path) if path.is_file() else None
-
-
 def _read_store_manifest(
     root: Path, manifest_rel: object, manifests: dict[Path, dict[str, str | None]] | None = None
 ) -> dict[str, str | None]:
@@ -2172,19 +2157,21 @@ def item6_yield_pin(
 
     * a **committed-report** citation (`file`) names its samples document
       next to the report; the pin is that document's sha256, from the bytes
-      in the tree (:func:`yield_samples_pin`).
+      in the tree.
     * a **store-pinned** citation (`file` + `artifact_manifest` +
       `artifact_member`) keeps the samples bytes in the fleet store; the
       pin is the committed store manifest's recorded sha256 for the samples
       entry. The committed report must first hash to the digest recorded
       for the paired yield entry. An edited report fails that comparison.
-      The report is read once (:func:`_read_report`): the
-      samples reference the member is matched against and that digest come
-      off the same bytes. The store manifest is parsed once per pass
+      The store manifest is parsed once per pass
       (:func:`_read_store_manifest`): the yield entry the report is verified
       against and the samples entry the pin comes from are looked up in the
       same index, and so are those of the citation's paired report from
       the same campaign.
+
+    Both shapes read the report once (:func:`_read_report`) and take its
+    samples reference from :func:`_report_samples_ref`; a store-pinned
+    report's digest comes off those same bytes.
 
     `manifests` is the pass's memo of store manifest indexes, keyed by path:
     both yield citations of one campaign are judged against one version of
@@ -2208,14 +2195,14 @@ def item6_yield_pin(
             f"{rel}: a store-pinned citation names both 'artifact_manifest' and "
             "'artifact_member' (the full store name of the samples entry), never one alone"
         )
-    if manifest_rel is None:
-        actual = yield_samples_pin(root, rel)
-        if actual is None:
-            return None, f"{rel}: report or the samples document it names is unreadable"
-        return actual, ""
-    ref = f"{manifest_rel}#{member}"
     report = _read_report(root / rel)
     samples_ref = None if report is None else _report_samples_ref(report[1])
+    if manifest_rel is None:
+        samples = None if samples_ref is None else (root / rel).parent / samples_ref
+        if samples is None or not samples.is_file():
+            return None, f"{rel}: report or the samples document it names is unreadable"
+        return sha256_file(samples), ""
+    ref = f"{manifest_rel}#{member}"
     if samples_ref is None:
         return None, f"{rel}: a store-pinned citation's report must be committed and name its samples document"
     envelope_pin = report[0]

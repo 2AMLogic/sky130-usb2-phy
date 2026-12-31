@@ -1045,6 +1045,26 @@ def test_a_drifted_cited_samples_document_fails_the_item6_analog_gate(tree, caps
     assert "samples document now hashes to" in capsys.readouterr().err
 
 
+def test_a_numeric_samples_field_is_not_a_filename(tree, capsys):
+    """A committed-report citation takes only a string as its samples
+    reference, as the grader does: a file named like the number is not read,
+    by the gate or by --regen."""
+    check, root = tree
+    manifest = _manifest(root)
+    cite = manifest["evidence"][check.ITEM6_ANALOG_KEY][0]
+    assert "artifact_manifest" not in cite
+    report = root / cite["file"]
+    report.write_text(json.dumps({**json.loads(report.read_text()), "samples": 123}))
+    (report.parent / "123").write_text("{}\n")
+    before = cite["content_hash"]
+
+    assert check.item6_yield_pin(root, cite)[0] is None
+    assert not check.check_item6_analog(manifest, root)
+    assert "the samples document it names is unreadable" in capsys.readouterr().err
+    check.refresh_item6(manifest)
+    assert cite["content_hash"] == before
+
+
 @pytest.fixture(params=["5.analog", "6.analog"])
 def analog_row_gate(tree, request):
     check, root = tree
