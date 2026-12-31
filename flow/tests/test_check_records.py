@@ -6696,10 +6696,12 @@ def test_check_physical_leaves_the_item5_claim_to_the_run_rule(phys_sandbox: Pat
     assert not any("item_5_eligible" in msg for msg in findings_msg(findings, "physical"))
 
 
-def test_physical_record_understating_a_complete_corner_fails(phys_sandbox: Path):
+@pytest.mark.parametrize("extra_clocks", [[], [{"port": "extra_clk", "period_ns": 10}]])
+def test_physical_record_understating_a_complete_corner_fails(phys_sandbox: Path, extra_clocks):
     """A pass on both verdicts with complete coverage must say it is eligible."""
     def complete(meta: dict):
         cov = meta["timing"]["coverage"]
+        cov["clocks_applied"].extend(extra_clocks)
         cov["constraint_completeness"] = {
             "status": "complete", "unconstrained_endpoints": 0, "unclocked_registers": 0,
             "unconstrained_endpoint_sample": [], "unclocked_register_sample": []}
@@ -7188,9 +7190,9 @@ def test_eligibility_problem_uses_audited_hold_and_clocks_in_order():
         "coverage": {
             "timing_status": "unconstrained",
             "constraint_completeness": {
-                "status": "complete",
-                "unconstrained_endpoints": 0,
-                "unclocked_registers": 0,
+                "status": "incomplete",
+                "unconstrained_endpoints": 3,
+                "unclocked_registers": 2,
             },
         },
     }
@@ -7210,6 +7212,11 @@ def test_eligibility_problem_uses_audited_hold_and_clocks_in_order():
     assert problem(timing, ["clk_144", "clk_utmi"], hold_ok=True) == (
         "STA did not constrain clock domain(s) ['clk_144', 'clk_utmi']"
     )
+    assert problem(timing, [], hold_ok=True) == "2 unclocked register(s) and 3 unconstrained endpoint(s) remain"
+    cc = timing["coverage"]["constraint_completeness"]
+    cc.update(unclocked_registers=0, unconstrained_endpoints=0)
+    assert problem(timing, [], hold_ok=True) == "constraint_completeness is 'incomplete'"
+    cc["status"] = "complete"
     assert problem(timing, [], hold_ok=True) is None
     timing["coverage"]["clocks_applied"] = [{"port": "clk_144"}, {"port": "clk_utmi"}]
     assert problem(timing, missing, hold_ok=True) == clock_failure

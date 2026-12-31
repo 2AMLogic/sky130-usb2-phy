@@ -15,7 +15,8 @@ envelopes, and clock-domain coverage from the as-built netlist and SDF.
 timing results that the UTMI physical and post-layout records quote.
 `is_sentinel` and `pass_problem` are the timing gate's predicates, shared by the
 timing writer (`run_flow.evaluate_timing`) and the lint. The physical writer
-and lint share `hold_slack_ok` for the hold verdict.
+and lint share `hold_slack_ok` for the hold verdict and `sta_coverage_problem`
+for corner eligibility.
 
 `SYNTH_REPORT_FILENAME` (#1566) names the UTMI synthesis envelope, shared by the
 synthesis driver and the flow lint.
@@ -212,6 +213,23 @@ def sta_constraint_counts(completeness: dict) -> dict:
         key: (completeness.get(key) or {}).get("count")
         for key in ("unconstrained_endpoints", "unclocked_registers")
     }
+
+
+def sta_coverage_problem(coverage: dict, missing_domains: list[str]) -> str | None:
+    """The first STA coverage gap for corner eligibility, using the caller's clock audit."""
+    if coverage.get("timing_status") != "constrained":
+        return f"timing_status is {coverage.get('timing_status')!r}, not 'constrained'"
+    if missing_domains:
+        return f"STA did not constrain clock domain(s) {missing_domains}"
+    cc = coverage.get("constraint_completeness") or {}
+    if cc.get("unclocked_registers") != 0 or cc.get("unconstrained_endpoints") != 0:
+        return (
+            f"{cc.get('unclocked_registers')} unclocked register(s) and "
+            f"{cc.get('unconstrained_endpoints')} unconstrained endpoint(s) remain"
+        )
+    if cc.get("status") != "complete":
+        return f"constraint_completeness is {cc.get('status')!r}"
+    return None
 
 
 RECORD_META_OPEN = "<!-- record-meta"

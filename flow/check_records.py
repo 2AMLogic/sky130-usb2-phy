@@ -111,6 +111,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     sdf_dropped_counts,
     sdf_is_annotated,
     sta_constraint_counts,
+    sta_coverage_problem,
     supply_net_correspondence,
     supply_to_signal_pairings,
     utmi_erc_fields,
@@ -2533,25 +2534,12 @@ def physical_eligibility_problem(
     and the `hold_ok` result from its hold-verdict audit. Eligibility requires
     both a passing hold measurement and a recorded hold pass.
     """
-    cov = timing.get("coverage") or {}
-    cc = cov.get("constraint_completeness") or {}
     wns, tns = timing.get("worst_slack_ns"), timing.get("total_negative_slack_ns")
     if timing.get("verdict") != "pass" or pass_problem(wns, tns):
         return "the setup verdict is not a constrained pass"
     if timing.get("hold_verdict") != "pass" or not hold_ok:
         return "the hold verdict is not a non-negative measurement"
-    if cov.get("timing_status") != "constrained":
-        return f"timing_status is {cov.get('timing_status')!r}, not 'constrained'"
-    if missing_domains:
-        return f"STA did not constrain clock domain(s) {missing_domains}"
-    if cc.get("unclocked_registers") != 0 or cc.get("unconstrained_endpoints") != 0:
-        return (
-            f"{cc.get('unclocked_registers')} unclocked register(s) and "
-            f"{cc.get('unconstrained_endpoints')} unconstrained endpoint(s) remain"
-        )
-    if cc.get("status") != "complete":
-        return f"constraint_completeness is {cc.get('status')!r}"
-    return None
+    return sta_coverage_problem(timing.get("coverage") or {}, missing_domains)
 
 
 def check_real_top_identity(

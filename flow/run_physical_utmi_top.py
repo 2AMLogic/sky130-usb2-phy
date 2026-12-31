@@ -135,6 +135,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     hold_slack_ok,
     is_sentinel,
     sta_constraint_counts,
+    sta_coverage_problem,
     supply_to_signal_pairings,
     utmi_erc_fields,
     warnings_only_mismatches,
@@ -462,16 +463,12 @@ def corner_eligible(timing: dict) -> bool:
     envelope, and the two verdicts.
     """
     cov = timing.get("coverage") or {}
-    cc = cov.get("constraint_completeness") or {}
     applied = {c.get("port") for c in (cov.get("clocks_applied") or [])}
     return bool(
         timing.get("verdict") == "pass"
         and timing.get("hold_verdict") == "pass"
-        and cov.get("timing_status") == "constrained"
         and applied == set(CLOCK_PORTS)
-        and cc.get("status") == "complete"
-        and cc.get("unclocked_registers") == 0
-        and cc.get("unconstrained_endpoints") == 0
+        and sta_coverage_problem(cov, missing_domains=[]) is None
         and not is_sentinel(timing.get("worst_slack_ns"))
         and not is_sentinel(timing.get("worst_hold_slack_ns"))
     )
