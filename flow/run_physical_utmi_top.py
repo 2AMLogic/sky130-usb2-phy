@@ -962,6 +962,11 @@ def build_record_meta(
     }
     if erc is not None:
         klt_by_stage["erc"] = (erc.get("provenance") or {}).get("klt_version")
+    known_coverage_gaps = [
+        {"id": gap["id"], "kind": gap["kind"], "summary": gap["summary"]}
+        for gap in coverage.get("known_gaps", [])
+        if isinstance(gap, dict)
+    ]
     return {
         "schema": run_flow.RECORD_SCHEMA,
         "record_kind": RECORD_KIND_PHYSICAL,
@@ -1138,7 +1143,7 @@ def build_record_meta(
                     "engine": "curated",
                     "content_hash": (drc.get("provenance") or {}).get("deck", {}).get("content_hash"),
                     "klt_release": coverage.get("klt_release"),
-                    "known_coverage_gaps": run_flow.gap_digest(coverage),
+                    "known_coverage_gaps": known_coverage_gaps,
                     "full_enumeration": "flow/drc-deck-coverage.json",
                     "runner": drc_runner,
                 },
