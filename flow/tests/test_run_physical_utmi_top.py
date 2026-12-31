@@ -664,6 +664,15 @@ def test_item5_eligibility_is_strict(tmp_path):
     ) is False
 
 
+def test_item5_eligibility_rejects_an_extra_clock_port():
+    sta = complete_sta(clock_targets={
+        "clocks": [*rp.CLOCK_DOMAINS, {"port": "extra_clk", "period_ns": 10}],
+        "clock_groups": rp.CLOCK_GROUPS,
+    })
+    _, timing = rp.gate_findings("tt_025C_1v80", {"sta": sta})
+    assert rp.corner_eligible(timing) is False
+
+
 # --------------------------------------------------------------------------
 # the supply-to-signal pairing is read from the envelope
 # --------------------------------------------------------------------------
