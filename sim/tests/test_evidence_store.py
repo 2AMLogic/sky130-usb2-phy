@@ -670,11 +670,11 @@ def test_run_id_lookup_keeps_the_scope_rules_and_git_order(tmp_path):
 
 # ---- one read per cited manifest (#630) ---------------------------------------------------------
 
-def cited_manifest(tmp_path, raw=None, entries=None, name="b-run.manifest.json"):
-    """`(repo, cite, path, raw)`: one manifest committed under `repo/manifests/artifacts/<name>`
+def cited_manifest(tmp_path, raw=None, entries=None):
+    """`(repo, cite, path, raw)`: one manifest committed under `repo/manifests/artifacts/`
     and the `manifest_cite` citation of exactly its bytes."""
     repo = tmp_path / "repo"
-    path = repo / "manifests/artifacts" / name
+    path = repo / "manifests/artifacts/b-run.manifest.json"
     path.parent.mkdir(parents=True)
     if raw is None:
         entries = [entry("b/run/x.log", b"stored bytes")] if entries is None else entries

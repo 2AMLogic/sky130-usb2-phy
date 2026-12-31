@@ -175,9 +175,9 @@ def test_pass_record_with_dropped_corner_fails(repo):
 
 # ---- one read per committed manifest (#641) -----------------------------------------------------
 
-def manifests(sim=SIM):
+def manifests():
     """Every committed `corners/` and `campaigns/` evidence manifest the analog lint opens."""
-    return set(sim.glob("*/corners/*/evidence.json")) | set(sim.glob("*/campaigns/*/evidence.json"))
+    return set(SIM.glob("*/corners/*/evidence.json")) | set(SIM.glob("*/campaigns/*/evidence.json"))
 
 
 def not_sha(digest):
@@ -575,11 +575,11 @@ def test_an_input_replaced_after_its_member_read_cannot_supply_the_pass_verdicts
 # ---- one read of the PDK pin file per lint (#759) ------------------------------------------------
 
 
-def pin_records(sim=SIM):
+def pin_records():
     """`(corner record ids, Monte Carlo record ids)`: the committed records the lint judges
     against a pin -- every frozen corner matrix and every committed Monte Carlo manifest."""
-    return ({p.parent.name for p in sim.glob("*/corners/*/corners.json")},
-            {p.parent.name for p in sim.glob("*/campaigns/*/evidence.json")})
+    return ({p.parent.name for p in SIM.glob("*/corners/*/corners.json")},
+            {p.parent.name for p in SIM.glob("*/campaigns/*/evidence.json")})
 
 
 def repinned(commit):
@@ -622,11 +622,12 @@ CAMPAIGN, LATER = "20261216-232644-c6efd11-static", "20261217-000000-abcdef0-sq"
 DISCOVERY = "20261121-000805-cd85ff5"  # the superseded se-receiver-dp-pex run, kept without a record
 
 
-def store_campaign(tmp_path, monkeypatch, config, rid=CAMPAIGN, bench="x-pex"):
+def store_campaign(tmp_path, monkeypatch, config, rid=CAMPAIGN):
     """`(sim, summary, manifest)` after `run_store_evidence.py` stores a staged directory holding
     a nested and an empty member, with `klt artifact put` the conftest stub. The experiment's
     `testbench/` holds only the file `config` names. The summary is the one the CLI writes,
-    `sim/<bench>/campaigns/<rid>.md`: no `records/<rid>.md` exists and no prose names it."""
+    `sim/x-pex/campaigns/<rid>.md`: no `records/<rid>.md` exists and no prose names it."""
+    bench = "x-pex"
     sim = tmp_path / "sim"
     (sim / bench / "testbench").mkdir(parents=True, exist_ok=True)
     (sim / bench / "testbench" / TESTBENCH[config]).write_text("{}")

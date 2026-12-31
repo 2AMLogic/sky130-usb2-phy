@@ -145,12 +145,12 @@ def meas(rep, idx, name):
     return next(m for m in rep["corners"][idx]["measurements"] if m["name"] == name)
 
 
-def corner_envelope(point, measurements, *, status="pass"):
+def corner_envelope(point, measurements):
     """One `klt sim` corner envelope; `measurements` is the per-corner {name: value} dict."""
     p, t, v = point
     return {
         "corner_id": f"{p}/{v:.3f}V/{t:g}C", "process": p, "supply_v": {"vsup": v},
-        "temperature_c": float(t), "status": status,
+        "temperature_c": float(t), "status": "pass",
         "measurements": [{"name": n, "value": x, "status": "pass"} for n, x in measurements.items()],
         "artifacts": {"log": None},
     }
@@ -211,7 +211,7 @@ def reference_of(cfg):
 # One pinned envelope shape: when the envelope `klt pex` emits gains or renames a
 # field, this is the single place to update.
 
-def pex_envelope(reference, corners, measurements, *, status="pass"):
+def pex_envelope(reference, corners, measurements):
     """A synthetic `klt pex` envelope: one delta row per (corner, measurement) of
     `corners` x `measurements`, in that order, each leg lifting its value verbatim
     from the committed `klt sim` reference report -- the shape a schematic leg that
@@ -225,7 +225,7 @@ def pex_envelope(reference, corners, measurements, *, status="pass"):
               "schematic_value": values[(cid, name)],
               "extracted_value": values[(cid, name)], "status": "pass"}
              for cid in corners for name in measurements]
-    return {"status": status, "corner_count": len(corners), "delta": delta,
+    return {"status": "pass", "corner_count": len(corners), "delta": delta,
             "passed": len(delta), "failed": 0, "errored": 0}
 
 

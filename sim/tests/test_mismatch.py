@@ -1143,7 +1143,7 @@ def test_execution_host_check_judges_the_digest_of_the_library_the_preflight_rea
     assert f"models library sha256 {'0' * 64} != pinned {digest}" in capsys.readouterr().out
 
 
-def to_stored(tmp_path, tweak=None):
+def to_stored(tmp_path):
     """Turn the synthetic committed record into a stored one: manifest + table, no campaigns/ dir."""
     import shutil
     from harness import evidence_store as es
