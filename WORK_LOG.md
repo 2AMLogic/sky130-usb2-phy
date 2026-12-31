@@ -13,6 +13,79 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-31
 
+- **PR #1818**: Render each cell's PEX DUT shims from one schematic export read
+- **PR #1815**: test: exercise malformed differential receiver exports in one parameter table
+- **PR #1824**: Use one ordered template map in UTMI post-layout verification
+- **PR #1827**: Derive the D+ pull-up PEX circuit from the nominal deck
+- **PR #1817**: test: remove redundant analog signoff gate checks
+- **PR #1823**: fix: read driver PEX source pins from the schematic DUT include
+- **PR #1825**: Reuse the flow document fixture for report read regressions
+- **PR #1819**: fix: use the same ERC spec bytes for isolation metadata and provenance
+- **PR #1811**: Require loaded coverage in the UTMI DRC release formatter
+- **PR #1826**: signoff: use one samples-reference parser for item 6 yield citations
+- **PR #1820**: Remove unused artifact_manifest import from simulation test setup
+- **PR #1816**: refactor: inline the single-use supersession check in flow record lint
+- **PR #1812**: Drop eleven unused parameters from test helpers
+- **PR #1814**: Use the shared flow progress logger in the analog leaf runner
+- **PR #1806**: Flow record lint: report a missing record as a finding instead of crashing
+- **PR #1802**: Reuse interpolated receiver crossings across both edge-skew windows
+- **PR #1786**: Use the shared read cache for flow manifest digests
+- **PR #1782**: test: parameterize the spec-limit mapping tests by bench
+- **PR #1778**: test: drop redundant synthesis input freshness check
+- **PR #1784**: refactor(sim): share catalog ID validation with evidence lint
+- **PR #1781**: test: drop the COMPOSED allowlist from the leaf-runner test
+- **PR #1789**: Run analog testbench freshness checks through the shared CLI suite
+- **PR #1785**: refactor: use the shared clock field tuples in flow request schemas
+- **PR #1783**: Remove the never-passed path parameter from matrix.pin_reader
+- **PR #1787**: refactor: derive simulation upload paths from staged member names
+- **PR #1790**: Share the UTF-8 record header reader between flow and signoff
+- **PR #1788**: refactor: use one stage key for analog working and frozen reports
+- **PR #1779**: test(sim): check all Monte Carlo campaign reads in one lint run
+- **PR #1776**: refactor: import the shared file hasher directly in flow tests
+- **PR #1780**: test: share byte-for-byte repair checks in receiver PEX drift tests
+- **PR #1777**: test: parameterize the alternate-flow-dir citation regression
+- **PR #1774**: Drop two unread parameters from test helpers run_script and _leaf_gds
+- **PR #1775**: Use run_flow.log for synthesis progress and remove the say wrapper
+- **PR #1741**: refactor: share seeded payload generation between USB scenarios
+- **PR #1737**: Derive differential receiver PEX pin order from the schematic export
+- **PR #1164**: sim(pex): full-corner post-layout records for the three receiver cells
+- **Issue #1810** (closed): Render each cell’s PEX DUT shims from one schematic export read
+- **Issue #1798** (closed): Exercise malformed differential receiver exports in one parameter table
+- **Issue #1795** (closed): Use one ordered template map in UTMI post-layout verification
+- **Issue #1793** (closed): Derive the D+ pull-up PEX circuit from the nominal tolerance deck
+- **Issue #1796** (closed): Remove duplicate passing-fixture tests for analog signoff items 5 and 6
+- **Issue #1791** (closed): Read driver PEX source pins from the configured schematic DUT include
+- **Issue #1800** (closed): Reuse the flow document fixture for report read regressions
+- **Issue #1808** (closed): Use the same ERC spec bytes for isolation metadata and provenance
+- **Issue #1807** (closed): Require loaded coverage in the UTMI DRC release formatter
+- **Issue #1809** (closed): Use one samples-reference parser for item 6 yield citations
+- **Issue #1797** (closed): Remove the unused artifact_manifest import from simulation test setup
+- **Issue #1805** (closed): Inline the single-use supersession check in flow record lint
+- **Issue #1792** (closed): Drop eleven never-passed parameters from test helpers
+- **Issue #1799** (closed): Use the shared flow progress logger in the analog leaf runner
+- **Issue #1803** (closed): Flow record lint crashes on an unreadable record instead of reporting a finding
+- **Issue #1768** (closed): Reuse interpolated receiver crossings across both edge-skew windows
+- **Issue #1756** (closed): Drop the flow manifest check’s duplicate record digest map
+- **Issue #1751** (closed): Parameterize the repeated spec-limit mapping tests by bench
+- **Issue #1748** (closed): Remove the duplicate synthesis stale-input negative control
+- **Issue #1761** (closed): Reuse catalog matrix ID validation in analog evidence lint
+- **Issue #1770** (closed): Drop the COMPOSED allowlist from the leaf-runner test
+- **Issue #1759** (closed): Run analog testbench freshness checks through the shared CLI suite
+- **Issue #1764** (closed): Use the shared clock field tuples in flow request schemas
+- **Issue #1753** (closed): Remove the never-passed path parameter from matrix.pin_reader
+- **Issue #1757** (closed): Drop per-caller path maps from simulation artifact uploads
+- **Issue #1771** (closed): Share the UTF-8 record header reader between flow and signoff
+- **Issue #1763** (closed): Use one stage key for analog working and frozen reports
+- **Issue #1765** (closed): Lint the synthetic Monte Carlo PASS record once in its read-count tests
+- **Issue #1767** (closed): Call harness.integrity.prefixed_sha256_file directly in flow tests
+- **Issue #1762** (closed): Share the byte-for-byte repair checks in receiver PEX drift tests
+- **Issue #1755** (closed): Parameterize the alternate-directory citation regression across flow documents
+- **Issue #1754** (closed): Drop two unread parameters from test helpers run_script and _leaf_gds
+- **Issue #1746** (closed): Use run_flow.log for synthesis progress and remove the duplicate say wrapper
+- **Issue #1769** (closed): Share the differential driver met3 router during the next analog evidence refresh
+- **Issue #1720** (closed): Share seeded payload generation in USB full-speed scenarios
+- **Issue #1724** (closed): Derive differential receiver PEX pin order from the schematic export
+- **Issue #1078** (closed): Re-run post-layout reports for the three receiver cells on the current layouts
 - **PR #1744**: Use the driver’s simulation root for PEX deck lookup
 - **PR #1745**: Pin UTMI post-layout request templates from their first read
 - **PR #1750**: Group UTMI cell writes in one pass over the stimulus events

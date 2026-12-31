@@ -6,7 +6,7 @@ machine-generated and is overwritten wholesale on each update; nothing
 outside the markers is touched by automation.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-31T09:58:36Z (snapshot; compare against live labels)_
+_Generated: 2026-12-31T10:47:07Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -31,7 +31,9 @@ _None._
 
 Human-approved issues (`loom:issue`) ready for implementation — excluding held (`loom:blocked`/`loom:operator`/`loom:frozen`), `loom:building`, and issues with an open linked PR (native admission `OPEN_PR`; listed under Issues with Open PRs).
 
-_None._
+- **#1822**: Reuse the post-layout hash and clock coverage counters within their flow tests
+- **#1830**: Use one attested-set citation check in the signoff gate
+- **#1833**: Share the verified copy step for UTMI netlist and timed DEF staging
 
 ## Issues with Open PRs (Not Dispatchable)
 
@@ -46,18 +48,28 @@ Issues currently being built (`loom:building`).
 - **#1080**: usb_rx_framer misses an 82 ns EOP sampled as 10 cycles when rxd changes at the sixth SE0 sample
 - **#1086**: usb_rx_cdc: RxActive can fall before the last received byte is taken
 - **#1197**: Remove six unused imports from the differential_driver layout generator
+- **#1813**: Stage only the configured extra generator inputs in analog scratch tests
+- **#1828**: Remove the unused sys import from the receiver edge-skew tests
+- **#1829**: Use the shared record metadata reader in analog leaf tests
+- **#1831**: Require the root argument in the two signoff helpers whose callers always pass it
+- **#1832**: Remove twelve unused tmp_path and monkeypatch requests from tests
+- **#1834**: Use one bound-name table for PVT request limit normalization
+- **#1836**: Declare each real UTMI request schema once
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-_None._
+- **#1837**: test: stage only configured extra generator inputs in analog scratch tests
+- **#1838**: test: remove twelve unused tmp_path and monkeypatch requests
+- **#1840**: flow: declare each real UTMI request schema once
+- **#1841**: signoff: require root in the two helpers whose callers always pass it
 
 ## Approved (Awaiting Merge)
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides), and PRs marked `*(draft: not queued)*` are drafts the Champion queue skips.
 
-_None._
+- **#1839**: test: use the shared record metadata reader in analog leaf tests — closes #1829
 
 ## Proposed
 
@@ -106,16 +118,7 @@ Issues carrying `loom:curated`.
 - **#1794**: Remove the UTMI verifier’s empty StageError subclass *(hermit)* *(held)*
 - **#1801**: Verify the full DUT include in differential receiver snapshots *(hermit)* *(held)*
 - **#1804**: Report missing PDK roots through the shared StageError path *(hermit)* *(held)*
-- **#1813**: Stage only the configured extra generator inputs in analog scratch tests *(hermit)*
 - **#1821**: Read the grader pin once for read-only signoff checks *(hermit)* *(held)*
-- **#1822**: Reuse the post-layout hash and clock coverage counters within their flow tests *(hermit)*
-- **#1828**: Remove the unused sys import from the receiver edge-skew tests *(hermit)*
-- **#1829**: Use the shared record metadata reader in analog leaf tests *(hermit)*
-- **#1830**: Use one attested-set citation check in the signoff gate *(hermit)*
-- **#1831**: Require the root argument in the two signoff helpers whose callers always pass it *(hermit)*
-- **#1832**: Remove twelve unused tmp_path and monkeypatch requests from tests *(hermit)*
-- **#1833**: Share the verified copy step for UTMI netlist and timed DEF staging *(hermit)*
-- **#1834**: Use one bound-name table for PVT request limit normalization *(hermit)*
 
 ## Epics
 
@@ -128,12 +131,12 @@ Issues carrying `loom:curated`.
 | Operator merge-risk holds | 0 |
 | Very important | 1 |
 | Important | 3 |
-| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 3 |
+| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 3 |
+| In Progress (`loom:building`) | 10 |
 | Held, no other bucket | 4 |
-| PRs awaiting review | 0 |
-| Approved PRs awaiting merge | 0 |
+| PRs awaiting review | 4 |
+| Approved PRs awaiting merge | 1 |
 | Curated | 5 |
-| Architect / Hermit proposals | 45 |
+| Architect / Hermit proposals | 36 |
 | Active epics | 1 |
 <!-- guide:plan-body:end -->
