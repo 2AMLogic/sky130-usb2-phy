@@ -1,14 +1,17 @@
 """Check or rewrite the files rendered by the testbench generators (stdlib only)."""
 
+import locale
+import os
 import sys
 
 
 def check_or_write(root, targets, check, *, create_missing):
     """Apply (relative path, text) `targets` under `root`, in order; return the exit code.
 
-    With `check`, nothing is written: paths whose content differs are listed on stderr
-    and the result is 1. `create_missing` makes a rewrite create parent directories and
-    a check report a missing file as stale; without it a missing path raises.
+    In check mode, list stale paths on stderr and return 1 if any are stale.
+    In refresh mode, write only missing files or files whose bytes differ.
+    With `create_missing`, refresh creates parent directories and check reports
+    missing files as stale.
     """
     stale = []
     for rel, text in targets:
@@ -17,9 +20,16 @@ def check_or_write(root, targets, check, *, create_missing):
             if (create_missing and not dst.is_file()) or dst.read_text() != text:
                 stale.append(rel)
         else:
+            # Match Path.write_text's encoding and newline translation byte for byte.
+            data = text.replace("\n", os.linesep).encode(locale.getpreferredencoding(False))
+            try:
+                if dst.is_file() and dst.read_bytes() == data:
+                    continue
+            except OSError:
+                pass  # A target that cannot be read may still be writable.
             if create_missing:
                 dst.parent.mkdir(parents=True, exist_ok=True)
-            dst.write_text(text)
+            dst.write_bytes(data)
     if stale:
         print("stale testbench inputs (rerun without --check to rewrite):", file=sys.stderr)
         for rel in stale:

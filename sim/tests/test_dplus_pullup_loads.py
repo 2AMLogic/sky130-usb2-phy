@@ -121,6 +121,19 @@ def test_changing_one_place_without_the_others_is_caught(tmp_path, ohm, edit):
     assert gen.main(["--check"], sim=sim) == 1
 
 
+def test_refresh_repairs_non_native_newlines_and_non_text_bytes(tmp_path):
+    sim = _render_into(tmp_path)
+    request = sim / gen.bench(LOADS[0]) / "testbench/tb.json"
+    deck = request.parent / json.loads(request.read_text())["netlist"]
+    expected_request, expected_deck = request.read_bytes(), deck.read_bytes()
+    request.write_text(request.read_text(), newline="\r")
+    deck.write_bytes(b"\xff")
+
+    assert gen.main([], sim=sim) == 0
+    assert request.read_bytes() == expected_request
+    assert deck.read_bytes() == expected_deck
+
+
 def test_wrong_node_in_pex_request_is_reported_and_restored(tmp_path, capsys):
     sim = _render_into(tmp_path)
     request = sim / PEX_REQUEST
