@@ -324,7 +324,15 @@ def resolve_sta(template: Path, corner: str, def_path: str) -> dict:
     Pure, like `resolve_par`: substitutes `pdk.corner` and the `def` the stage
     chains in, nothing else.
     """
-    request = load_json(template)
+    return bind_sta(load_json(template), corner, def_path)
+
+
+def bind_sta(request: dict, corner: str, def_path: str) -> dict:
+    """`resolve_sta`'s substitutions, on a template the driver already loaded.
+
+    For a driver that reads the template itself to hash the same bytes (issue
+    #1726). Changes `request` in place and returns it.
+    """
     request["pdk"]["corner"] = corner
     return chain_sta(request, def_path)
 

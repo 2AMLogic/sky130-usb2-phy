@@ -48,7 +48,7 @@ def synthetic_pdk(tmp_path: Path) -> Path:
 
 def test_extract_request_substitutes_only_the_staged_layout():
     template = json.loads(pv.EXTRACT_REQUEST.read_text())
-    request = pv.resolve_extract_parasitics(pv.EXTRACT_REQUEST, "/w/g.gds", "/w/d.def")
+    request = pv.resolve_extract_parasitics(pv.EXTRACT_REQUEST.read_text(), "/w/g.gds", "/w/d.def")
     assert request == {
         **template, "file": "/w/g.gds", "def_net_connections": "/w/d.def", "def_pins": "/w/d.def"}
     assert list(request) == list(template)
@@ -74,7 +74,7 @@ def test_committed_extract_template_states_the_whole_run():
 
 
 def test_sta_sdf_request_substitutes_only_the_chained_values():
-    request = pv.resolve_sta_sdf(pv.STA_REQUEST, "ss_n40C_1v60", "/w/d.def", "/w/s.spef")
+    request = pv.resolve_sta_sdf(pv.STA_REQUEST.read_text(), "ss_n40C_1v60", "/w/d.def", "/w/s.spef")
     assert request["pdk"]["corner"] == "ss_n40C_1v60"
     assert request["def"] == "/w/d.def" and request["spef"] == "/w/s.spef"
     assert request["sdf"] is True
@@ -92,7 +92,7 @@ def test_sta_sdf_request_substitutes_only_the_chained_values():
 def test_fv_request_substitutes_sources_and_sdf_and_runs_the_whole_module(tmp_path):
     cells = [tmp_path / "b.v", tmp_path / "a.v"]
     request = pv.resolve_fv_request(
-        pv.FV_TEMPLATE, cell_sources=cells, netlist=Path("/w/n.v"), sdf=Path("/w/n.sdf"),
+        pv.FV_TEMPLATE.read_text(), cell_sources=cells, netlist=Path("/w/n.v"), sdf=Path("/w/n.sdf"),
     )
     assert request["sources"] == [*map(str, cells), "/w/n.v"]
     assert request["testbench"] == {"module": pv.TESTBENCH.stem, "testcase": None}
@@ -108,7 +108,7 @@ def test_fv_template_cannot_combine_functional_with_sdf(tmp_path, monkeypatch):
     template.write_text(json.dumps(doc))
     with pytest.raises(pv.StageError, match="FUNCTIONAL"):
         pv.resolve_fv_request(
-            template, cell_sources=[tmp_path / "cells.v"], netlist=Path("/w/n.v"), sdf=Path("/w/n.sdf")
+            template.read_text(), cell_sources=[tmp_path / "cells.v"], netlist=Path("/w/n.v"), sdf=Path("/w/n.sdf")
         )
 
 
@@ -285,7 +285,7 @@ def test_run_stages_runs_extract_sta_then_the_port_suite_once(tmp_path, pdk_env)
     assert calls[0] == ["extract", "invocation-extract-parasitics.json"]
     extract_request = json.loads((work / "invocation-extract-parasitics.json").read_text())
     assert extract_request == summary["requests"]["parasitics_extract"] == pv.resolve_extract_parasitics(
-        pv.EXTRACT_REQUEST, str(work / "usb_utmi_top.gds"), str(work / "usb_utmi_top.def"))
+        pv.EXTRACT_REQUEST.read_text(), str(work / "usb_utmi_top.gds"), str(work / "usb_utmi_top.def"))
     # klt resolves the relative `spef` beside the saved request, where the driver looks for it.
     assert summary["paths"]["spef"] == str((work / extract_request["spef"]).resolve())
     cited_request = json.loads(calls[2][1])
@@ -864,6 +864,44 @@ def test_cli_mints_the_record_from_the_gated_envelopes_not_the_saved_reports(min
     assert meta["claims"]["post_layout_functional"] is True
     assert meta["stages"]["functional_verification"]["status"] == "pass"
     assert status == 0
+
+
+def test_cli_pins_each_request_template_from_its_one_read(mint_tree, pdk_env, monkeypatch):
+    """A template edited after the gates leaves the record pinned to what the run used."""
+    names = ("EXTRACT_REQUEST", "STA_REQUEST", "FV_TEMPLATE")
+    templates = []
+    for name in names:
+        copied = mint_tree / "flow" / getattr(pv, name).name
+        shutil.copy2(getattr(pv, name), copied)
+        monkeypatch.setattr(pv, name, copied)
+        templates.append(copied)
+    originals = {path: path.read_bytes() for path in templates}
+    reads: list[Path] = []
+    path_open = Path.open
+
+    def observe_open(path, mode="r", *args, **kwargs):
+        if "r" in mode or "+" in mode:
+            reads.append(path)
+        return path_open(path, mode, *args, **kwargs)
+
+    def replace_the_templates(_work, _run):
+        for path, data in originals.items():
+            path.write_bytes(data + b"\n")
+
+    records = set(pv.RECORDS_DIR.glob("*.md"))
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", observe_open)
+        status, (summary, _envelopes) = run_cli(
+            mint_tree, patch, minting_runner([], committed_fv()), after_gating=replace_the_templates
+        )
+    assert status == 0
+    assert [reads.count(path) for path in templates] == [1, 1, 1]
+    (record,) = set(pv.RECORDS_DIR.glob("*.md")) - records
+    pins = {i["path"]: i["content_hash"] for i in run_flow.read_record_meta(record)["provenance"]["inputs"]}
+    for path, data in originals.items():
+        assert pins[run_flow.rel_to_repo(path)] == pv.sha256_bytes(data)
+    for stage, name in pv.REQUEST_NAMES.items():
+        assert json.loads((pv.ARTIFACTS_DIR / record.stem / name).read_text()) == summary["requests"][stage]
 
 
 def test_cli_records_a_failed_gate_and_exits_1(mint_tree, pdk_env, monkeypatch):
