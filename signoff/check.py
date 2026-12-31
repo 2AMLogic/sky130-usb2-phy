@@ -712,12 +712,7 @@ def check_attested(
             bad = True
         pin = _set_digest(member_hashes)
         citation = manifest["evidence"].get(key)
-        if (
-            binding.get("content_hash") != pin
-            or not isinstance(citation, dict)
-            or citation.get("file") != envelope_rel
-            or citation.get("content_hash") != pin
-        ):
+        if not _pins_attested_set(pin, envelope_rel, binding, citation):
             fail(
                 f"{key}: {envelope_rel} and its manifest citation must pin the attested input set ({pin})."
             )
@@ -1044,6 +1039,23 @@ def _set_digest(members: dict[str, str]) -> str:
     return sha256_bytes(lines.encode())
 
 
+def _pins_attested_set(
+    pin: str, envelope_rel: str, binding: dict, citation: object
+) -> bool:
+    """The envelope and its manifest citation both pin the attested set.
+
+    ``pin`` is the set digest of the working tree, ``binding`` the envelope's
+    ``provenance.input`` and ``citation`` the manifest's evidence entry, which
+    must be an object naming exactly ``envelope_rel``.
+    """
+    return (
+        binding.get("content_hash") == pin
+        and isinstance(citation, dict)
+        and citation.get("file") == envelope_rel
+        and citation.get("content_hash") == pin
+    )
+
+
 def _digest(path: Path, digests: dict[Path, str]) -> str:
     """`sha256_file(path)` as observed once per gate run.
 
@@ -1167,12 +1179,7 @@ def check_item2_digital(
             streams.append(rel)
     pin = _set_digest(bound)
     citation = manifest["evidence"].get(ITEM2_DIGITAL_KEY)
-    if (
-        binding.get("content_hash") != pin
-        or not isinstance(citation, dict)
-        or citation.get("file") != envelope_rel
-        or citation.get("content_hash") != pin
-    ):
+    if not _pins_attested_set(pin, envelope_rel, binding, citation):
         fail(
             f"{ITEM2_DIGITAL_KEY}: {envelope_rel} and its manifest citation must pin "
             f"the attested input set ({pin}).\n{refresh}"

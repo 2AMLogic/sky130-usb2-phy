@@ -317,6 +317,23 @@ def test_item1_input_set_must_match_the_tree_and_manifest(tree, edit):
     assert not check.check_attested(manifest)
 
 
+@pytest.mark.parametrize(
+    ("envelope_pin", "citation", "expected"),
+    [
+        ("pin", {"file": "env.json", "content_hash": "pin"}, True),
+        ("pin", None, False),
+        ("pin", ["env.json", "pin"], False),
+        ("pin", {"file": "other.json", "content_hash": "pin"}, False),
+        ("pin", {"file": "env.json", "content_hash": "stale"}, False),
+        ("stale", {"file": "env.json", "content_hash": "pin"}, False),
+    ],
+)
+def test_the_attested_set_pin_needs_envelope_and_citation(envelope_pin, citation, expected):
+    check = _load_check()
+    binding = {"content_hash": envelope_pin}
+    assert check._pins_attested_set("pin", "env.json", binding, citation) is expected
+
+
 @pytest.mark.parametrize("caller", ["check_attested", "pins_only"])
 def test_each_item1_inventory_is_read_once(tree, monkeypatch, caller):
     """check_attested and the grader-free --pins-only run open each item 1
