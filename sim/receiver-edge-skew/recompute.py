@@ -71,19 +71,30 @@ def interp(t: list[float], y: list[float], x: float) -> float:
     return float("nan")
 
 
-def derive(t: list[float], v: dict[str, list[float]], s: str, d: str, window: tuple[float, float]) -> dict:
-    """The bench's quantities for set `s`, transition `d`, from waveform columns in volts and
-    seconds: measurement name -> value in the bench's display units (ns, V), None where the
-    bench's card would find no crossing. `n_<output>` counts the VDD/2 crossings in the window."""
-    lo, hi = window
+def derive(t: list[float], v: dict[str, list[float]], s: str,
+           wins: dict[str, tuple[float, float]]) -> dict[str, dict]:
+    """The bench's quantities for set `s` in each transition window of `wins`, from waveform
+    columns in volts and seconds: transition -> measurement name -> value in the bench's display
+    units (ns, V), None where the bench's card would find no crossing. `n_<output>` counts the
+    VDD/2 crossings in the window. Each signal is scanned once, over the span of all windows."""
+    lo, hi = min(w[0] for w in wins.values()), max(w[1] for w in wins.values())
+    scans = {"pad": crossings(t, (a - b for a, b in zip(v[f"dp_{s}"], v[f"dm_{s}"])), lo, hi)}
+    for o in ("rxd", "rxdp", "rxdm"):
+        scans[o] = crossings(t, (a - h for a, h in zip(v[f"{o}_{s}"], v["half"])), lo, hi)
+    return {d: _quantities(t, v, s, d, {n: [e for e in ev if w[0] <= e[0] <= w[1]] for n, ev in scans.items()})
+            for d, w in wins.items()}
+
+
+def _quantities(t: list[float], v: dict[str, list[float]], s: str, d: str,
+                events_in: dict[str, list[tuple[float, str]]]) -> dict:
+    """`derive`'s quantities for one transition from the crossings inside its window."""
     out: dict = {}
-    pad = crossings(t, (a - b for a, b in zip(v[f"dp_{s}"], v[f"dm_{s}"])), lo, hi)
+    pad = events_in["pad"]
     tag = f"{s}_{d}"
     out[f"t_pad_{tag}_ns"] = pad[0][0] * 1e9 if pad else None
     out[f"v_pad_{tag}_v"] = interp(t, v[f"dp_{s}"], pad[0][0]) if pad else None
     for o in ("rxd", "rxdp", "rxdm"):
-        y = (a - h for a, h in zip(v[f"{o}_{s}"], v["half"]))
-        events = crossings(t, y, lo, hi)
+        events = events_in[o]
         directed = next((tc for tc, way in events if way == DIRECTIONS[d][o]), None)
         out[f"n_{o}_{tag}"] = len(events)
         out[f"t_{o}_{tag}_ns"] = None if directed is None else directed * 1e9
@@ -252,8 +263,7 @@ def main(argv=None) -> int:
           f"recorded values {len(recorded) or 'none'}")
     print(f"{'quantity':<28}{'waveform':>13}{'meas':>13}{'recorded':>13}   (! = disagrees)")
     for s in sets:
-        for d in ("jk", "kj"):
-            w = derive(t, v, s, d, win[d])
+        for w in derive(t, v, s, win).values():
             for name, val in w.items():
                 if name.startswith("n_"):
                     if val != 1:
