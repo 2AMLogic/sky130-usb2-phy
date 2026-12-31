@@ -31,6 +31,7 @@ sys.path.insert(0, str(REPO_ROOT / "layout" / "analog"))
 import check_records  # noqa: E402
 import record_projections  # noqa: E402
 import run_checks_common  # noqa: E402
+import run_physical_utmi_top  # noqa: E402
 
 SUPPLIES = ("VDD", "VSS")
 
@@ -267,6 +268,11 @@ def test_writer_and_linter_bind_the_one_projection():
     assert check_records.analog_erc_fields is record_projections.analog_erc_fields
 
 
+def test_physical_writer_and_linter_share_hold_slack_predicate():
+    assert run_physical_utmi_top.hold_slack_ok is record_projections.hold_slack_ok
+    assert check_records.hold_slack_ok is record_projections.hold_slack_ok
+
+
 @pytest.mark.parametrize("writer", [
     "run_synth_utmi_top", "run_physical_utmi_top", "postlayout_verify_utmi_top",
 ])
@@ -393,6 +399,23 @@ def test_sta_timing_fields_keep_record_and_diagnostic_order():
         "setup_violation_count",
         "hold_violation_count",
     )
+
+
+@pytest.mark.parametrize(
+    ("completeness", "endpoints", "registers"),
+    [
+        ({}, None, None),
+        ({"unconstrained_endpoints": None, "unclocked_registers": {}}, None, None),
+        ({"unclocked_registers": {"count": None}}, None, None),
+        ({"unclocked_registers": {"count": 7}}, None, 7),
+        ({"unconstrained_endpoints": {"count": 0}}, 0, None),
+    ],
+)
+def test_sta_constraint_counts(completeness, endpoints, registers):
+    assert list(record_projections.sta_constraint_counts(completeness).items()) == [
+        ("unconstrained_endpoints", endpoints),
+        ("unclocked_registers", registers),
+    ]
 
 
 def test_warnings_only_mismatches_keeps_order_and_three_fields_of_non_error_rows():

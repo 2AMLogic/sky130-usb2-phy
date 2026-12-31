@@ -213,7 +213,7 @@ def pex_title(bench):
     return f"* {bench} -- "
 
 
-def pex_deck_path(bench, netlist):
+def pex_deck_path(bench, netlist, title=None):
     """Return the request-named path and the resolved testbench deck to write.
 
     The deck is located as the PEX runner locates it. It must be a testbench deck of
@@ -225,7 +225,7 @@ def pex_deck_path(bench, netlist):
     deck = named.resolve()
     if not (named.is_file() and deck.is_relative_to(root)
             and deck.relative_to(root).parts[0] not in EVIDENCE_DIRS
-            and deck.read_text().startswith(pex_title(bench))):
+            and deck.read_text().startswith(title or pex_title(bench))):
         raise ValueError(f"{bench}: netlist {netlist!r} names {named}, "
                          "which is not an existing testbench deck of this bench")
     return named, deck
@@ -328,17 +328,17 @@ def diff_pex_deck_target(netlist):
                      f"{DIFF_CELL} DUT shim with pins {' '.join(DIFF_PEX_PINS)}, found {includes}")
 
 
-def diff_pex_deck(schematic_deck, include):
-    """Render the PEX deck from the text of the schematic sensitivity deck.
+def circuit_lines(deck):
+    """The lines of a deck from its first card on, without the leading comment header."""
+    return dropwhile(lambda line: not line.strip() or line.lstrip().startswith("*"),
+                     deck.splitlines(keepends=True))
 
-    The sensitivity deck's leading comment header is replaced by the PEX preamble. Every
-    instance card must be a one-line receiver instance, so none is left in schematic order.
+
+def reorder_instances(lines, cell, source_pins, target_pins):
+    """Join circuit `lines`, moving each `cell` instance's nets from source to target pin order.
+
+    Every instance card must be a one-line `cell` instance, so none is left in source order.
     """
-    if deck_includes(schematic_deck):
-        raise ValueError("the sensitivity deck must supply its DUT through tb.json's include field")
-
-    lines = dropwhile(lambda line: not line.strip() or line.lstrip().startswith("*"),
-                      schematic_deck.splitlines(keepends=True))
     body = []
     instance = None
     for line in lines:
@@ -352,14 +352,25 @@ def diff_pex_deck(schematic_deck, include):
             raise ValueError(f"cannot reorder continued instance card for the PEX DUT shim: {instance!r}")
         instance = name if name.lower().startswith("x") else None
         if instance:
-            cell = card[-1]
             nodes = card[1:-1]
-            if cell.lower() != DIFF_CELL or len(nodes) != len(DIFF_SCHEMATIC_PINS):
+            if card[-1].lower() != cell or len(nodes) != len(source_pins):
                 raise ValueError(f"cannot reorder instance card for the PEX DUT shim: {line.strip()!r}")
-            node = dict(zip(DIFF_SCHEMATIC_PINS, nodes))
-            line = " ".join([name, *(node[pin] for pin in DIFF_PEX_PINS), cell]) + "\n"
+            node = dict(zip(source_pins, nodes))
+            line = " ".join([name, *(node[pin] for pin in target_pins), card[-1]]) + "\n"
         body.append(line)
-    return DIFF_PEX_PREAMBLE.format(include=include) + "".join(body)
+    return "".join(body)
+
+
+def diff_pex_deck(schematic_deck, include):
+    """Render the PEX deck from the text of the schematic sensitivity deck.
+
+    The sensitivity deck's leading comment header is replaced by the PEX preamble.
+    """
+    if deck_includes(schematic_deck):
+        raise ValueError("the sensitivity deck must supply its DUT through tb.json's include field")
+    body = reorder_instances(circuit_lines(schematic_deck), DIFF_CELL,
+                             DIFF_SCHEMATIC_PINS, DIFF_PEX_PINS)
+    return DIFF_PEX_PREAMBLE.format(include=include) + body
 
 
 def pex_requests(bench, analysis, measurements):

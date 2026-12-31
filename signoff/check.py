@@ -104,6 +104,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     RECORD_KIND_POSTLAYOUT,
     RECORD_KIND_SYNTH_ONLY,
     SKY130_ERC_DECK,
+    UTMI_NOMINAL_CORNER,
     fv_netlist_source,
     is_pinned_erc_deck,
     parse_record_meta,
@@ -1443,7 +1444,7 @@ ITEM7_RECORDS = ITEM2_RECORDS
 # The post-layout record keeps the nominal corner: it is the SDF delay corner
 # (decision record 0017, Decision 3). The `physical` record it must agree with
 # is the layout-of-record corner's.
-ITEM7_NOMINAL_CORNER = "tt_025C_1v80"
+ITEM7_NOMINAL_CORNER = UTMI_NOMINAL_CORNER
 ITEM7_RECORD_KIND = RECORD_KIND_POSTLAYOUT
 ITEM7_ENVELOPE = POSTLAYOUT_REPORT_FILENAMES["functional_verification"]
 ITEM7_FV_REQUEST = POSTLAYOUT_REQUEST_FILENAMES["functional_verification"]

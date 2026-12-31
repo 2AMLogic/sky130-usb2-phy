@@ -58,6 +58,14 @@ from harness.integrity import prefixed_sha256_file as sha256_file  # noqa: E402
 sys.path.insert(0, str(REPO_ROOT / "sim" / "harness"))
 import pdk_pin  # noqa: E402  (path set above on purpose; the shared pinned-PDK search, #304)
 
+# The sky130_fd_sc_hd Verilog models both gate-level verification drivers
+# compile, relative to the PDK variant's `libs.ref`. Order matters:
+# `primitives.v` comes first, and each driver appends its DUT after these.
+CELL_MODELS = (
+    "sky130_fd_sc_hd/verilog/primitives.v",
+    "sky130_fd_sc_hd/verilog/sky130_fd_sc_hd.v",
+)
+
 UNCONSTRAINED_NOTE = (
     "OpenSTA returned its unconstrained sentinel: no constrained path was timed."
 )
