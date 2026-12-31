@@ -165,7 +165,7 @@ def test_stuffing_destuff_raises_on_violation():
 
 
 def _ascii_bits(s):
-    return [(b >> i) & 1 for b in s.encode("ascii") for i in range(8)]
+    return bytes_to_bits(s.encode("ascii"))
 
 
 def test_crc5_known_vector():

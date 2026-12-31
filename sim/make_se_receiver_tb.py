@@ -213,8 +213,8 @@ def pex_title(bench):
     return f"* {bench} -- "
 
 
-def pex_deck_path(bench, netlist, title=None):
-    """Return the request-named path and the resolved testbench deck to write.
+def read_pex_deck(bench, netlist, title=None):
+    """Return the request-named path, the resolved destination and the validated text.
 
     The deck is located as the PEX runner locates it. It must be a testbench deck of
     this bench, outside the evidence directories, so that a refresh cannot overwrite
@@ -223,20 +223,21 @@ def pex_deck_path(bench, netlist, title=None):
     root = (SIM / bench).resolve()
     named = SIM / bench / "testbench" / expand_input_path(netlist)
     deck = named.resolve()
-    if not (named.is_file() and deck.is_relative_to(root)
-            and deck.relative_to(root).parts[0] not in EVIDENCE_DIRS
-            and deck.read_text().startswith(title or pex_title(bench))):
-        raise ValueError(f"{bench}: netlist {netlist!r} names {named}, "
-                         "which is not an existing testbench deck of this bench")
-    return named, deck
+    if (named.is_file() and deck.is_relative_to(root)
+            and deck.relative_to(root).parts[0] not in EVIDENCE_DIRS):
+        text = deck.read_text()
+        if text.startswith(title or pex_title(bench)):
+            return named, deck, text
+    raise ValueError(f"{bench}: netlist {netlist!r} names {named}, "
+                     "which is not an existing testbench deck of this bench")
 
 
 def pex_deck_target(p, netlist):
     """Return the single-ended deck and its existing, validated DUT include."""
     bench = f"se-receiver-{p['leaf']}-pex"
-    named, deck = pex_deck_path(bench, netlist)
+    named, deck, text = read_pex_deck(bench, netlist)
     shim = f"{p['cell']}_pex_dut.spice"
-    includes = deck_includes(deck.read_text())
+    includes = deck_includes(text)
     if len(includes) == 1:
         target = named.parent / expand_input_path(includes[0])
         if target.name == shim and target.is_file():
@@ -316,8 +317,8 @@ def diff_pex_deck_target(netlist):
     located from the path the runner opens, which may pass through symlinks.
     """
     bench = "diff-receiver-pex"
-    named, deck = pex_deck_path(bench, netlist)
-    includes = deck_includes(deck.read_text())
+    named, deck, text = read_pex_deck(bench, netlist)
+    includes = deck_includes(text)
     if len(includes) == 1:
         target = named.parent / expand_input_path(includes[0])
         if target.is_file():
@@ -373,15 +374,16 @@ def diff_pex_deck(schematic_deck, include):
     return DIFF_PEX_PREAMBLE.format(include=include) + body
 
 
-def pex_requests(bench, analysis, measurements):
-    """Yield (path, current text, refreshed request) for a bench's short and full requests."""
+def pex_requests(bench, analysis, measurements, *, preserve_formatting=False):
+    """Yield (path, netlist, rendered text) for a bench's short and full requests."""
     for filename in ("tb.json", "tb-full.json"):
         rel = f"{bench}/testbench/{filename}"
         text = (SIM / rel).read_text()
-        request = json.loads(text)
-        request["analysis"] = analysis
-        request["measurements"] = measurements
-        yield rel, text, request
+        original = json.loads(text)
+        refreshed = {**original, "analysis": analysis, "measurements": measurements}
+        if not preserve_formatting or refreshed != original:
+            text = json.dumps(refreshed, indent=2) + "\n"
+        yield rel, original["netlist"], text
 
 
 def targets():
@@ -395,10 +397,10 @@ def targets():
         measurements = list(pex_measurements(tb))
         bench = f"se-receiver-{leaf}-pex"
         decks = {}  # ordered, so a deck shared by both requests is rendered once
-        for rel, _, request in pex_requests(bench, tb["analysis"], measurements):
-            deck, include = pex_deck_target(p, request["netlist"])
+        for rel, netlist, text in pex_requests(bench, tb["analysis"], measurements):
+            deck, include = pex_deck_target(p, netlist)
             decks[deck] = include
-            yield rel, json.dumps(request, indent=2) + "\n"
+            yield rel, text
         for deck, include in decks.items():
             yield deck.relative_to(SIM.resolve()).as_posix(), pex_deck(p, include)
 
@@ -408,11 +410,11 @@ def targets():
     bench = "diff-receiver-pex"
     decks = {}  # ordered, so a deck shared by both requests is rendered once
     measurements = list(diff_pex_measurements(tb))
-    for rel, text, request in pex_requests(bench, tb["analysis"], measurements):
-        deck, include = diff_pex_deck_target(request["netlist"])
+    # The differential requests are hand-laid-out and hash-pinned.
+    for rel, netlist, text in pex_requests(bench, tb["analysis"], measurements, preserve_formatting=True):
+        deck, include = diff_pex_deck_target(netlist)
         decks[deck] = include
-        # These files are hand-laid-out and hash-pinned: rewrite only on a change of value.
-        yield rel, text if json.loads(text) == request else json.dumps(request, indent=2) + "\n"
+        yield rel, text
     for deck, include in decks.items():
         yield deck.relative_to(SIM.resolve()).as_posix(), diff_pex_deck(schematic, include)
 

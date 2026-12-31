@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 import make_se_receiver_tb as gen
-from conftest import meas, render, render_manifest, synthetic_report
+from conftest import meas, render, render_manifest, synthetic_report, track_opens
 from harness import matrix as mx, pex_runner, results as rs
 
 SIM = Path(__file__).resolve().parents[1]
@@ -411,6 +411,25 @@ def repoint(request, netlist):
     data = json.loads(request.read_text())
     data["netlist"] = netlist
     request.write_text(json.dumps(data, indent=2) + "\n")
+
+
+@pytest.mark.parametrize("rel", [SE_DP_PEX_DECK, DIFF_PEX_DECK])
+def test_pex_header_and_include_must_come_from_one_read(tmp_path, monkeypatch, capsys, rel):
+    copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", tmp_path)
+    deck = tmp_path / rel
+    full = deck.with_name("full.spice")
+    repoint(deck.with_name("tb-full.json"), full.name)
+
+    # The first version has only the ownership header. A second read would see
+    # the rest of the original deck, including the DUT include but no header.
+    header, rest = deck.read_bytes().split(b"\n", 1)
+    full.write_bytes(header + b"\n")
+    opened = track_opens(monkeypatch, {full}, rest)
+
+    assert gen.main([]) == 2
+    assert "must have a single .include" in capsys.readouterr().err
+    assert opened == [full]
 
 
 @pytest.mark.parametrize("rel", [SE_DP_PEX_DECK, DIFF_PEX_DECK])

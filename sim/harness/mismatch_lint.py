@@ -151,12 +151,13 @@ def check_record(exp_dir: Path, rec: Path, read_pins: Callable[[], dict],
     return problems
 
 
-CORNERS_RUN_ID_RE = re.compile(r"^\s*(?P<id>[A-Za-z0-9_]+)\s*:")
-CORNERS_RUN_DEF_RE = re.compile(r"^\s*(?P<id>[A-Za-z0-9_]+)\s*:\s*(?P<proc>\S+)\s*/\s*(?P<temp>-?\d+(?:\.\d+)?)"
-                                r"\s*C\s*/\s*(?P<volt>\d+(?:\.\d+)?)\s*V\b")
+# `<id>:` and, optionally, its definition: a missing or malformed one still declares the id.
+CORNERS_RUN_RE = re.compile(r"^\s*(?P<id>[A-Za-z0-9_]+)\s*:(?:\s*(?P<proc>\S+)\s*/\s*(?P<temp>-?\d+(?:\.\d+)?)"
+                            r"\s*C\s*/\s*(?P<volt>\d+(?:\.\d+)?)\s*V\b)?")
 COVERS_ALL_RE = re.compile(r"covers all (\d+) corner\(s\) mc\.json declares")
 COVERS_SOME_RE = re.compile(r"covers (\d+) of the (\d+) corner\(s\) mc\.json declares")
 NO_CLAIM_RE = re.compile(r"makes no claim about ([^;)]*)")
+EXCLUDED_NAME_RE = re.compile(r"`([A-Za-z0-9_]+)`")  # one corner named in a NO_CLAIM_RE clause
 
 
 def _num_eq(text: str, value) -> bool:
@@ -216,14 +217,14 @@ def stored_coverage(fields: dict, rid: str, exp_dir: Path, data: dict,
     if not ran:
         return bad + [f"{rid}: the cited manifest has no mismatch campaign object "
                       f"(<receiver>-<corner>-nominal{mm.REQUEST_SUFFIX}); no corner coverage could be established"]
-    declared: dict[str, str] = {}
+    declared: dict[str, re.Match[str]] = {}
     for seg in (s.strip() for s in fields.get("Corners run", "").split(";")):
-        m = CORNERS_RUN_ID_RE.match(seg)
+        m = CORNERS_RUN_RE.match(seg)
         if not m:
             continue
         if m["id"] in declared:
             return bad + [f"{rid}: Corners run declares covered corner {m['id']!r} more than once"]
-        declared[m["id"]] = seg
+        declared[m["id"]] = m
     if not declared:
         return bad + [f"{rid}: Corners run must declare the corners it covers as "
                       f"`<id>: <process> / <T> C / <V> V` entries; got {fields.get('Corners run', '')!r}"]
@@ -244,9 +245,8 @@ def stored_coverage(fields: dict, rid: str, exp_dir: Path, data: dict,
         bad.append(f"{rid}: the cited manifest has no single mc.json object; which spec the campaign "
                    f"froze cannot be established")
     elif byte_exact:
-        for cid, seg in declared.items():
-            d = CORNERS_RUN_DEF_RE.match(seg)
-            if d is None:
+        for cid, d in declared.items():
+            if d["proc"] is None:
                 bad.append(f"{rid}: covered corner {cid!r} in Corners run is not "
                            f"`<id>: <process> / <T> C / <V> V`; its definition cannot be compared "
                            f"with the live mc.json")
@@ -258,6 +258,8 @@ def stored_coverage(fields: dict, rid: str, exp_dir: Path, data: dict,
         fval = fields.get(fname, "")
         all_m, some_m = COVERS_ALL_RE.search(fval), COVERS_SOME_RE.search(fval)
         claim = NO_CLAIM_RE.search(fval)
+        excluded = EXCLUDED_NAME_RE.findall(claim.group(1)) if claim else []
+        names = set(excluded)
         degraded = " (frozen mc.json differs from live; clause checked for internal consistency only)"
         if all_m:
             total = int(all_m.group(1))
@@ -269,7 +271,6 @@ def stored_coverage(fields: dict, rid: str, exp_dir: Path, data: dict,
                 bad.append(f"{rid}: {fname} claims full coverage of {total} corner(s) but the record "
                            f"declares {len(declared)} of them{degraded}")
             if claim:
-                names = set(re.findall(r"`([A-Za-z0-9_]+)`", claim.group(1)))
                 bad.append(f"{rid}: {fname} claims full coverage but also makes no claim about {sorted(names)}")
         elif some_m:
             n, total = int(some_m.group(1)), int(some_m.group(2))
@@ -277,18 +278,14 @@ def stored_coverage(fields: dict, rid: str, exp_dir: Path, data: dict,
                 if total != len(corners) or n != len(declared) or n >= total:
                     bad.append(f"{rid}: {fname} claims {n} of the {total} corner(s) but the record declares "
                                f"{len(declared)} of the {len(corners)} the live mc.json declares")
-                else:
-                    names = set(re.findall(r"`([A-Za-z0-9_]+)`", claim.group(1))) if claim else set()
-                    if names != uncovered:
-                        bad.append(f"{rid}: {fname} makes no claim about {sorted(names)} but the declared "
-                                   f"coverage leaves {sorted(uncovered)} uncovered")
+                elif names != uncovered:
+                    bad.append(f"{rid}: {fname} makes no claim about {sorted(names)} but the declared "
+                               f"coverage leaves {sorted(uncovered)} uncovered")
             elif n != len(declared) or n >= total:
                 bad.append(f"{rid}: {fname} claims {n} of the {total} corner(s) but the record declares "
                            f"{len(declared)} of them{degraded}")
             else:
-                raw = re.findall(r"`([A-Za-z0-9_]+)`", claim.group(1)) if claim else []
-                names = set(raw)
-                if len(raw) > len(names):
+                if len(excluded) > len(names):
                     bad.append(f"{rid}: {fname} makes no claim about {sorted(names)} but names a corner "
                                f"more than once{degraded}")
                 overlap = sorted(names & set(declared))
