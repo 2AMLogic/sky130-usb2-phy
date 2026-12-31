@@ -87,31 +87,31 @@ def test_pull_request_exports_first_parent_offline(repo, tmp_path):
     assert env_file.read_text() == f"FLOW_LINT_BASE_REF={base}\n"
 
 
-def test_push_uses_before(repo, tmp_path):
+def test_push_uses_before(repo):
     result = run_script(
         repo, EVENT="push", BEFORE="abc1234def"
     )
     assert resolved(result) == "abc1234def"
 
 
-def test_push_without_before_falls_back_to_head(repo, tmp_path):
+def test_push_without_before_falls_back_to_head(repo):
     result = run_script(repo, EVENT="push")
     assert resolved(result) == "HEAD~1"
 
 
-def test_merge_group_uses_the_group_base_sha(repo, tmp_path):
+def test_merge_group_uses_the_group_base_sha(repo):
     base = _git("rev-parse", "main", cwd=repo).stdout.strip()
     result = run_script(repo, EVENT="merge_group", MG_BASE=base)
     assert resolved(result) == base
 
 
-def test_merge_group_without_base_sha_fails(repo, tmp_path):
+def test_merge_group_without_base_sha_fails(repo):
     result = run_script(repo, EVENT="merge_group", MG_BASE="")
     assert result.returncode != 0
     assert "base_sha" in result.stderr
 
 
-def test_merge_group_with_unavailable_base_fails(repo, tmp_path):
+def test_merge_group_with_unavailable_base_fails(repo):
     result = run_script(
         repo, EVENT="merge_group", MG_BASE="0" * 40
     )
@@ -140,7 +140,7 @@ def test_pull_request_requires_two_available_parents(repo, tmp_path, checkout):
     assert not env_file.exists()
 
 
-def test_unsupported_event_fails(repo, tmp_path):
+def test_unsupported_event_fails(repo):
     result = run_script(repo, EVENT="issue_comment")
     assert result.returncode != 0
     assert "unsupported event" in result.stderr
