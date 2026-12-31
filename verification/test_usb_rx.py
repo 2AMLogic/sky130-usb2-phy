@@ -399,10 +399,9 @@ def _handshake_scenario(pid_name):
                               f"{pid_name} handshake packet.")
 
 
-def _rxactive_intervals(mon):
-    """How many separate `RxActive` intervals the monitor saw: one per packet
-    the framer locked and ran to its EOP."""
-    return sum(1 for was, now in zip(mon.active_trace, mon.active_trace[1:]) if now and not was)
+def _rxactive_intervals(active_trace):
+    """Count adjacent low-to-high pairs. A high first sample contributes zero rises."""
+    return sum(1 for was, now in zip(active_trace, active_trace[1:]) if now and not was)
 
 
 @cocotb.test()
@@ -439,7 +438,7 @@ async def test_packet_start_at_every_sampler_phase(dut):
         await ClockCycles(dut.clk_utmi, 40)
         mon.stop()
         received = bytes(mon.bytes)
-        intervals = _rxactive_intervals(mon)
+        intervals = _rxactive_intervals(mon.active_trace)
         if received != b"".join(expected) or mon.saw_error or intervals != 2:
             lost.append(f"step {step} ({step * step_ns:.3f} ns): {intervals} packet(s), "
                         f"bytes {received!r}, RxError {mon.saw_error}")
@@ -829,18 +828,16 @@ def _assert_rxactive_eop_window(active_trace, sample_times_ns,
     assert active_trace, "RxActive trace is empty"
     assert len(sample_times_ns) == len(active_trace)
     assert not active_trace[-1], "RxActive never returned low (EOP not recognized)"
-    high_idx = [i for i, v in enumerate(active_trace) if v]
-    assert high_idx, "RxActive never asserted (SOP not recognized)"
-    first, last = high_idx[0], high_idx[-1]
-    n_intervals = 1 + sum(1 for a, b in zip(high_idx, high_idx[1:])
-                          if b != a + 1)
-    assert last - first + 1 == len(high_idx), (
+    last_high = max((i for i, high in enumerate(active_trace) if high), default=None)
+    assert last_high is not None, "RxActive never asserted (SOP not recognized)"
+    n_intervals = int(active_trace[0]) + _rxactive_intervals(active_trace)
+    assert n_intervals == 1, (
         f"RxActive asserted in {n_intervals} disjoint "
         f"intervals (dropped and re-asserted), expected exactly one"
     )
     # The fall event itself lies in (t_last_high, t_first_low]: bounding the
     # first low sample bounds the fall.
-    t_fall = sample_times_ns[last + 1]
+    t_fall = sample_times_ns[last_high + 1]
     assert t_fall >= window_lo_ns, (
         f"RxActive fell at t={t_fall:.1f} ns, before the EOP window opened "
         f"at t={window_lo_ns:.1f} ns (the SE0->J transition) -- an early or "
