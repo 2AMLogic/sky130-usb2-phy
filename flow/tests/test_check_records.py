@@ -229,7 +229,7 @@ def test_utmi_record_lint_runs_without_importing_flow_drivers():
         try:
             runpy.run_path("flow/check_records.py", run_name="__main__")
         finally:
-            watched = {"postlayout_verify_utmi_top", "run_flow", "pdk_pin", "check_records"}
+            watched = {"postlayout_verify_utmi_top", "run_flow", "harness.pdk_pin", "check_records"}
             print(sorted(watched.intersection(sys.modules)))
     """)
     result = subprocess.run(

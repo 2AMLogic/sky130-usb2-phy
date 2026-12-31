@@ -13,8 +13,10 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 
-sys.path.insert(0, str(HERE.parent / "sim" / "harness"))
-import pdk_pin  # noqa: E402  (path set above on purpose; the shared pinned-PDK search, #304)
+# Appended, never inserted at the front: `sim/check_records.py` would shadow
+# the flow lint for anything that imports it by name.
+sys.path.append(str(HERE.parent / "sim"))
+from harness import pdk_pin  # noqa: E402  (path set above; the shared pinned-PDK search, #304)
 
 
 def main() -> int:
