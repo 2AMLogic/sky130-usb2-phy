@@ -141,10 +141,6 @@ GATE_LEVEL_NOTES = [
 ]
 
 
-def say(msg: str) -> None:
-    print(msg, flush=True)
-
-
 # ---------------------------------------------------------------------------
 def liberty_cell_areas(pdk_root: str, variant: str, deck_name: str) -> dict[str, float]:
     lib = Path(pdk_root) / variant / "libs.ref" / CELL_LIBRARY / "lib" / f"{deck_name}.lib"
@@ -195,7 +191,7 @@ def fv_run(fv_klt: list[str], request: dict, env: dict[str, str]) -> tuple[dict,
     """
     cmd = [*fv_klt, "functional-verification", json.dumps(request), "--format", "json"]
     shown = [*fv_klt, "functional-verification", "<inline request>", "--format", "json"]
-    say(f"    $ (cd verification && {' '.join(shown)})")
+    run_flow.log(f"    $ (cd verification && {' '.join(shown)})")
     result = subprocess.run(
         cmd,
         cwd=str(REPO_ROOT / "verification"),
@@ -340,12 +336,12 @@ def run(args: argparse.Namespace) -> int:
     corners_bytes = corners_path.read_bytes()
     corners_cfg = json.loads(corners_bytes.decode("utf-8"))
     corner = request["pdk"]["corner"]
-    say("flow/run_synth_utmi_top.py")
-    say(f"  experiment : {EXPERIMENT}")
-    say(f"  request    : {run_flow.rel_to_repo(SYNTH_REQUEST)}  (corner {corner})")
-    say(f"  sources    : {len(sources)} rtl/usb_*.v")
+    run_flow.log("flow/run_synth_utmi_top.py")
+    run_flow.log(f"  experiment : {EXPERIMENT}")
+    run_flow.log(f"  request    : {run_flow.rel_to_repo(SYNTH_REQUEST)}  (corner {corner})")
+    run_flow.log(f"  sources    : {len(sources)} rtl/usb_*.v")
     if args.dry_run:
-        say("  dry run -- nothing executed")
+        run_flow.log("  dry run -- nothing executed")
         return 0
 
     env = dict(os.environ)
@@ -362,9 +358,9 @@ def run(args: argparse.Namespace) -> int:
 
     artifacts_dir = None
     try:
-        say("  [1/3] klt synthesize (run A)")
+        run_flow.log("  [1/3] klt synthesize (run A)")
         env_a, net_a = synth_once("run-a", request_bytes, env)
-        say("        klt synthesize (run B, fresh scratch dir)")
+        run_flow.log("        klt synthesize (run B, fresh scratch dir)")
         _, net_b = synth_once("run-b", request_bytes, env)
         bytes_a = net_a.read_bytes()
         bytes_b = net_b.read_bytes()
@@ -404,14 +400,14 @@ def run(args: argparse.Namespace) -> int:
         ff = sum(n for c, n in counts.items() if FLIP_FLOP_RE.match(c))
 
         fv_klt = shlex.split(args.fv_klt)
-        say("  [2/3] RTL functional verification")
+        run_flow.log("  [2/3] RTL functional verification")
         rtl_template = RTL_FV_REQUEST.read_bytes()
         rtl_req = json.loads(rtl_template.decode("utf-8"))
         rtl_req["sources"] = [str((RTL_FV_REQUEST.parent / s).resolve()) for s in rtl_req["sources"]]
         rtl_rep, rtl_rc = fv_run(fv_klt, rtl_req, env)
         require_whole_suite(rtl_rep, "RTL")
 
-        say("  [3/3] gate-level functional verification")
+        run_flow.log("  [3/3] gate-level functional verification")
         libs_ref = Path(pdk_root) / variant / "libs.ref"
         gl_template = FV_TEMPLATE.read_bytes()
         gl_req = json.loads(gl_template.decode("utf-8"))
@@ -579,9 +575,9 @@ def run(args: argparse.Namespace) -> int:
     record_path = records_dir / f"{record_id}.md"
     record_path.write_text(render(meta), encoding="utf-8")
     run_flow.rebuild_manifest(records_dir)
-    say(f"  record -> {run_flow.rel_to_repo(record_path)}")
-    say(f"  cells {meta['stages']['synthesize']['instance_count']}  ff {ff}  "
-        f"gate-level FV {gl_rep.get('status')} ({gl_rep.get('passed_count')}/{gl_rep.get('test_count')})")
+    run_flow.log(f"  record -> {run_flow.rel_to_repo(record_path)}")
+    run_flow.log(f"  cells {meta['stages']['synthesize']['instance_count']}  ff {ff}  "
+                 f"gate-level FV {gl_rep.get('status')} ({gl_rep.get('passed_count')}/{gl_rep.get('test_count')})")
     return 0
 
 
