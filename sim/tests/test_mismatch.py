@@ -401,8 +401,12 @@ def lint(exp):
     return ml.lint_experiment(exp)
 
 
-def test_a_consistent_synthetic_record_passes(tmp_path):
-    assert lint(build_tree(tmp_path)) == []
+def test_a_consistent_record_passes_with_one_read_per_campaign_file(tmp_path, monkeypatch):
+    exp = build_tree(tmp_path)
+    campaign_files = {path for path in (exp / "campaigns" / RID).iterdir() if path.is_file()}
+    opened = track_opens(monkeypatch, campaign_files)
+    assert lint(exp) == []
+    assert Counter(opened) == Counter(campaign_files)
 
 
 def test_pass_record_with_failing_yield_is_rejected(tmp_path):
@@ -554,17 +558,7 @@ def test_fail_record_must_state_its_problems(tmp_path):
     assert any("FAIL record must state its problems" in p for p in probs)
 
 
-# ---- one read per committed campaign manifest (#641) --------------------------------------------
-
-def test_the_campaign_manifest_is_read_once(tmp_path, monkeypatch):
-    """`check_evidence_dir` opens `campaigns/<rid>/evidence.json` once, where hashing it against
-    the record's citation and then parsing it took two."""
-    exp = build_tree(tmp_path)
-    mp = exp / f"campaigns/{RID}/evidence.json"
-    opened = track_opens(monkeypatch, {mp})
-    assert lint(exp) == []
-    assert opened == [mp]
-
+# ---- campaign manifest citation findings (#641) -------------------------------------------------
 
 def test_the_mismatch_caller_stops_at_a_digest_finding(tmp_path):
     """Mismatch caller: any finding from `check_evidence_dir` ends the record's checks, so a digest
@@ -596,16 +590,6 @@ CONTROL_STEM = mm.campaign_stem("r", "tt", "control")
 
 def synthetic_decks(exp):
     return {exp / "campaigns" / RID / f"{mm.campaign_stem('r', 'tt', k)}.spice" for k in ("nominal", "control")}
-
-
-def test_the_campaign_decks_are_read_once(tmp_path, monkeypatch):
-    """The synthetic record's two decks likewise: one open each serves the manifest's file map,
-    the report's netlist hash and the nominal/control skew comparison."""
-    exp = build_tree(tmp_path)
-    decks = synthetic_decks(exp)
-    opened = track_opens(monkeypatch, decks)
-    assert lint(exp) == []
-    assert Counter(opened) == Counter(decks)
 
 
 def test_a_deck_replaced_after_its_first_open_cannot_reach_the_deck_checks(tmp_path, monkeypatch):
@@ -683,16 +667,6 @@ def edit_control_deck_on_disk(exp):
 
 def synthetic_reports(exp):
     return {exp / "campaigns" / RID / f"{mm.campaign_stem('r', 'tt', k)}.report.json" for k in ("nominal", "control")}
-
-
-def test_the_campaign_reports_are_read_once(tmp_path, monkeypatch):
-    """The synthetic record's nominal and control reports likewise: one open each serves the
-    manifest's file map, the report's run checks and the sample set's derivation pin."""
-    exp = build_tree(tmp_path)
-    reports = synthetic_reports(exp)
-    opened = track_opens(monkeypatch, reports)
-    assert lint(exp) == []
-    assert Counter(opened) == Counter(reports)
 
 
 def test_the_pin_comparisons_reuse_the_file_map_digests(tmp_path, monkeypatch):
@@ -860,10 +834,6 @@ SPEC_FINDING = f"{RID}: frozen mc.json is missing or not a {mm.SCHEMA} document"
 BESIDE_UNREADABLE = [(n, [SPEC_FINDING] if n == "mc.json" else []) for n in DOCUMENTS]
 
 
-def synthetic_json(exp):
-    return set((exp / "campaigns" / RID).glob("*.json"))
-
-
 def swapped_json(name: str) -> bytes:
     """Bytes that, served in place of the committed `name` on a later read, fail its checks:
     another seed in the frozen spec, another backend in a request, a failing yield report, a
@@ -878,16 +848,6 @@ def swapped_json(name: str) -> bytes:
                                                         for k in ("nominal", "negative_control")}}),
         "r-tt.limits.json": "{}",
     }[name].encode()
-
-
-def test_the_campaign_json_is_read_once(tmp_path, monkeypatch):
-    """The synthetic record's likewise: one open each serves the manifest's file map, and the
-    check that judges the document."""
-    exp = build_tree(tmp_path)
-    jsons = synthetic_json(exp)
-    opened = track_opens(monkeypatch, jsons)
-    assert lint(exp) == []
-    assert Counter(opened) == Counter(jsons)
 
 
 @pytest.mark.parametrize("name", DOCUMENTS)
