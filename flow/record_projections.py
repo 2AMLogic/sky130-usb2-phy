@@ -366,6 +366,15 @@ def analog_erc_connectivity_clean(erc_report: dict) -> bool:
     )
 
 
+def supply_island_counts(erc_report: dict) -> dict:
+    """Each declared net's `matched_islands`, by name, in the envelope's order.
+
+    A repeated name keeps its last count; absent or null `nets` reads as empty;
+    a row without `name` or `matched_islands` reads that value as None.
+    """
+    return {n.get("name"): n.get("matched_islands") for n in (erc_report.get("nets") or [])}
+
+
 def analog_erc_fields(erc_report: dict) -> dict:
     """The eleven `stages.erc` fields an analog layout record takes from an ERC envelope.
 
@@ -401,9 +410,7 @@ def analog_erc_fields(erc_report: dict) -> dict:
             if isinstance(deck, dict)
             else None
         ),
-        "supply_islands": {
-            n.get("name"): n.get("matched_islands") for n in (erc_report.get("nets") or [])
-        },
+        "supply_islands": supply_island_counts(erc_report),
         "ties_checked": [c for c in checked if str(c).startswith(TIE_RULE)],
         "ties_skipped": rows_of_rule(cov.get("skipped"), TIE_RULE),
         "supply_short_checked": [c for c in checked if str(c).startswith(SUPPLY_SHORT_RULE)],
@@ -430,9 +437,7 @@ def utmi_erc_fields(erc_report: dict, *, strict_ids: bool) -> dict:
     return {
         "erc_status": erc_report.get("erc_status"),
         "erc_finding_count": erc_report.get("erc_finding_count"),
-        "supply_islands": {
-            n.get("name"): n.get("matched_islands") for n in (erc_report.get("nets") or [])
-        },
+        "supply_islands": supply_island_counts(erc_report),
         "ties_checked": [x for x in checked if as_id(x).startswith(TIE_RULE)],
         "ties_skipped": [x for x in (cov.get("skipped") or []) if "missing_tie" in json.dumps(x)],
         "supply_short_checked": [x for x in checked if as_id(x).startswith(SUPPLY_SHORT_RULE)],

@@ -136,6 +136,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     is_sentinel,
     sta_constraint_counts,
     sta_coverage_problem,
+    supply_island_counts,
     supply_to_signal_pairings,
     utmi_erc_fields,
     warnings_only_mismatches,
@@ -571,7 +572,7 @@ def erc_findings(corner: str, erc: dict) -> list[str]:
             f"{corner}: ERC connectivity is {erc.get('erc_status')!r} with "
             f"{erc.get('erc_finding_count')} finding(s)"
         )
-    islands = {n.get("name"): n.get("matched_islands") for n in (erc.get("nets") or [])}
+    islands = supply_island_counts(erc)
     if not islands or any(v != 1 for v in islands.values()):
         findings.append(f"{corner}: ERC supplies are not one island each: {islands}")
     cov = erc.get("erc_coverage") or {}
