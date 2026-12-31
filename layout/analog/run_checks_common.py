@@ -255,24 +255,6 @@ class KltReport:
     raw: bytes
 
 
-def klt(args: list[str], env: dict[str, str], out: Path) -> tuple[int, KltReport]:
-    """Run one `klt` verb from the repo root; write its stdout verbatim to `out`.
-
-    `args` are the stage's own arguments; `--format json` is added here because
-    the stdout is always parsed as JSON.
-    """
-    argv = ["klt", *args, "--format", "json"]
-    log(f"    $ {shlex.join(argv)}")
-    proc = subprocess.run(argv, cwd=REPO_ROOT, env=env, capture_output=True, encoding="utf-8")
-    if not proc.stdout.strip():
-        raise SystemExit(f"klt {args[0]} wrote no JSON (rc={proc.returncode}): {proc.stderr[-800:]}")
-    raw = proc.stdout.encode("utf-8")
-    if not raw.endswith(b"\n"):
-        raw += b"\n"
-    out.write_bytes(raw)
-    return proc.returncode, KltReport(json.loads(proc.stdout), raw)
-
-
 @dataclass(frozen=True)
 class NativeLvsRequest:
     raw: dict
@@ -359,16 +341,34 @@ def run_all(
     failures: list[str] = []
     reports: dict[str, KltReport] = {}
 
+    def klt(stage: str, args: list[str]) -> tuple[int, dict]:
+        """Write the stage's working report and retain the same bytes for record minting."""
+        argv = ["klt", *args, "--format", "json"]
+        log(f"    $ {shlex.join(argv)}")
+        proc = subprocess.run(
+            argv, cwd=REPO_ROOT, env=env, capture_output=True, encoding="utf-8"
+        )
+        if not proc.stdout.strip():
+            raise SystemExit(
+                f"klt {args[0]} wrote no JSON (rc={proc.returncode}): {proc.stderr[-800:]}"
+            )
+        raw = proc.stdout.encode("utf-8")
+        if not raw.endswith(b"\n"):
+            raw += b"\n"
+        (cfg.here / REPORTS[stage]).write_bytes(raw)
+        report = json.loads(proc.stdout)
+        reports[stage] = KltReport(report, raw)
+        return proc.returncode, report
+
     log("  [1/6] generator reproduces the committed GDS")
     gen = subprocess.run([sys.executable, str(cfg.here / "gen.py"), "--check"], capture_output=True, text=True)
     if gen.returncode != 0:
         failures.append(f"gen.py --check: {gen.stdout.strip()}")
 
     log("  [2/6] klt drc, curated sky130 deck")
-    rc, rep = klt(["drc", "--deck", "sky130", cfg.gds, "--top", cfg.block], env, cfg.here / REPORTS["drc_curated"])
-    reports["drc_curated"] = rep
-    if rep.report.get("status") != "clean":
-        failures.append(f"curated DRC status {rep.report.get('status')!r} (rc={rc})")
+    rc, rep = klt("drc_curated", ["drc", "--deck", "sky130", cfg.gds, "--top", cfg.block])
+    if rep.get("status") != "clean":
+        failures.append(f"curated DRC status {rep.get('status')!r} (rc={rc})")
 
     log("  [3/6] klt drc, PDK-native sky130A_mr.drc")
     native_args = ["drc", cfg.gds, "--top", cfg.block, "--engine", "klayout", "--pdk", "sky130A",
@@ -376,10 +376,9 @@ def run_all(
                    "--expect-rule-categories", str(NATIVE_RULE_CATEGORIES)]
     for name, value in NATIVE_DECK_VARS.items():
         native_args += ["--deck-var", f"{name}={value}"]
-    rc, rep = klt(native_args, env, cfg.here / REPORTS["drc_native"])
-    reports["drc_native"] = rep
-    if rep.report.get("status") != "clean":
-        failures.append(f"native DRC status {rep.report.get('status')!r} (rc={rc})")
+    rc, rep = klt("drc_native", native_args)
+    if rep.get("status") != "clean":
+        failures.append(f"native DRC status {rep.get('status')!r} (rc={rc})")
 
     log("  [4/6] klt lvs, PDK runset sky130.lvs")
     if cfg.derive_lvs_reference is not None:
@@ -398,28 +397,25 @@ def run_all(
     with tempfile.TemporaryDirectory(prefix="klt-lvs-request-") as scratch:
         scratch_request = Path(scratch) / "request-lvs.json"
         scratch_request.write_text(json.dumps(request, indent=2) + "\n", encoding="utf-8")
-        rc, rep = klt(["lvs", str(scratch_request)], env, cfg.here / REPORTS["lvs"])
-    reports["lvs"] = rep
+        rc, rep = klt("lvs", ["lvs", str(scratch_request)])
     # The runset writes its extracted netlist next to the input layout, not into klt's
     # scratch directory (klayout-tools#3752 notes the same side effect). It is a by-product.
     (cfg.here / f"{cfg.block}_extracted.cir").unlink(missing_ok=True)
-    if rep.report.get("status") != "match":
-        failures.append(f"LVS status {rep.report.get('status')!r} (rc={rc})")
+    if rep.get("status") != "match":
+        failures.append(f"LVS status {rep.get('status')!r} (rc={rc})")
 
     log("  [5/6] klt lvs, curated sky130 against the design netlist")
     curated_path = cfg.here / ANALOG_CURATED_LVS_REQUEST_FILENAME
-    rc, rep = klt(["lvs", str(curated_path)], env, cfg.here / REPORTS["lvs_curated"])
-    reports["lvs_curated"] = rep
-    status = rep.report.get("status")
-    if rep.report.get("engine") != "klayout" or (rc, status) not in {(0, "match"), (3, "mismatch")}:
+    rc, rep = klt("lvs_curated", ["lvs", str(curated_path)])
+    status = rep.get("status")
+    if rep.get("engine") != "klayout" or (rc, status) not in {(0, "match"), (3, "mismatch")}:
         failures.append(f"lvs_curated: no completed curated LVS comparison (status={status!r}, rc={rc})")
     else:
-        log(f"    lvs_curated: {status}, devices {rep.report['counts']['devices']}")
+        log(f"    lvs_curated: {status}, devices {rep['counts']['devices']}")
 
     log("  [6/6] klt erc, supply islands, ties and substrate isolation")
-    rc, rep = klt(erc_argv(cfg), env, cfg.here / REPORTS["erc"])
-    reports["erc"] = rep
-    failures.extend(erc_findings(rep.report, cfg.supply_nets))
+    _, rep = klt("erc", erc_argv(cfg))
+    failures.extend(erc_findings(rep, cfg.supply_nets))
     return reports, failures
 
 
