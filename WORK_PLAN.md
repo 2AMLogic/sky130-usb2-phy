@@ -6,7 +6,7 @@ machine-generated and is overwritten wholesale on each update; nothing
 outside the markers is touched by automation.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-31T05:59:08Z (snapshot; compare against live labels)_
+_Generated: 2026-12-31T09:58:36Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -17,13 +17,12 @@ _None._
 
 `loom:very-important` (one counts per workspace); every stage takes these first.
 
-- **#1078**: Re-run post-layout reports for the three receiver cells on the current layouts
+- **#404**: T1 item 7 (analog): klt pex report for the differential_driver leaf, then cite all five leaf reports as 7.analog *(held)*
 
 ## Important
 
 `loom:important`; taken before unlabelled work.
 
-- **#404**: T1 item 7 (analog): klt pex report for the differential_driver leaf, then cite all five leaf reports as 7.analog *(held)*
 - **#436**: diff-driver-pex: drop check_nonzero_envelope on the citable re-run, so exit 0 asserts a clean extraction *(held)*
 - **#1080**: usb_rx_framer misses an 82 ns EOP sampled as 10 cycles when rxd changes at the sixth SE0 sample
 - **#1086**: usb_rx_cdc: RxActive can fall before the last received byte is taken
@@ -44,25 +43,21 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-- **#1078**: Re-run post-layout reports for the three receiver cells on the current layouts
 - **#1080**: usb_rx_framer misses an 82 ns EOP sampled as 10 cycles when rxd changes at the sixth SE0 sample
 - **#1086**: usb_rx_cdc: RxActive can fall before the last received byte is taken
 - **#1197**: Remove six unused imports from the differential_driver layout generator
-- **#1720**: Share seeded payload generation in USB full-speed scenarios
-- **#1724**: Derive differential receiver PEX pin order from the schematic export
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-- **#1737**: Derive differential receiver PEX pin order from the schematic export
-- **#1741**: refactor: share seeded payload generation between USB scenarios
+_None._
 
 ## Approved (Awaiting Merge)
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides), and PRs marked `*(draft: not queued)*` are drafts the Champion queue skips.
 
-- **#1164**: sim(pex): full-corner post-layout records for the three receiver cells — closes #1078
+_None._
 
 ## Proposed
 
@@ -70,7 +65,6 @@ Issues carrying `loom:curated`.
 
 - **#394**: Merge queue: add the merge_group trigger and adapt the PR-metadata gates *(curated)* *(held)*
 - **#404**: T1 item 7 (analog): klt pex report for the differential_driver leaf, then cite all five leaf reports as 7.analog *(curated)* *(held)*
-- **#1078**: Re-run post-layout reports for the three receiver cells on the current layouts *(curated)*
 - **#1080**: usb_rx_framer misses an 82 ns EOP sampled as 10 cycles when rxd changes at the sixth SE0 sample *(curated)*
 - **#1086**: usb_rx_cdc: RxActive can fall before the last received byte is taken *(curated)*
 - **#1426**: Use one PEX resistance setting for the driver’s two extraction flags *(curated)* *(held)*
@@ -102,24 +96,26 @@ Issues carrying `loom:curated`.
 - **#1699**: Return the UTMI physical driver to a per-record manifest rebuild and remove record_publisher *(hermit)* *(held)*
 - **#1715**: Adopt Repo Skills release with unused CI audit declarations removed *(hermit)* *(held)*
 - **#1718**: Remove the run_flow.RECORD_SCHEMA re-export after migrating both UTMI drivers *(hermit)* *(held)*
-- **#1736**: Use the NRZI idle default for packet SYNC in the USB FS model *(hermit)*
-- **#1746**: Use run_flow.log for synthesis progress and remove the duplicate say wrapper *(hermit)*
-- **#1747**: Remove the PEX corner-ID wrapper from mock responses *(hermit)*
-- **#1748**: Remove the duplicate synthesis stale-input negative control *(hermit)*
-- **#1751**: Parameterize the repeated spec-limit mapping tests by bench *(hermit)*
-- **#1752**: Drop the test-only path return from the simulation snapshot writer *(hermit)*
-- **#1753**: Remove the never-passed path parameter from matrix.pin_reader *(hermit)*
-- **#1754**: Drop two unread parameters from test helpers run_script and _leaf_gds *(hermit)*
-- **#1755**: Parameterize the alternate-directory citation regression across flow documents *(hermit)*
-- **#1756**: Drop the flow manifest check’s duplicate record digest map *(hermit)*
-- **#1757**: Drop per-caller path maps from simulation artifact uploads *(hermit)*
-- **#1758**: Require the shared reader when checking analog evidence citations *(hermit)*
-- **#1759**: Run analog testbench freshness checks through the shared CLI suite *(hermit)*
-- **#1760**: Share the clean-packet scenario registry across RX and UTMI replays *(hermit)*
-- **#1761**: Reuse catalog matrix ID validation in analog evidence lint *(hermit)*
-- **#1762**: Share the byte-for-byte repair checks in receiver PEX drift tests *(hermit)*
-- **#1763**: Use one stage key for analog working and frozen reports *(hermit)*
-- **#1764**: Use the shared clock field tuples in flow request schemas *(hermit)*
+- **#1736**: Use the NRZI idle default for packet SYNC in the USB FS model *(hermit)* *(held)*
+- **#1747**: Remove the PEX corner-ID wrapper from mock responses *(hermit)* *(held)*
+- **#1752**: Drop the test-only path return from the simulation snapshot writer *(hermit)* *(held)*
+- **#1758**: Require the shared reader when checking analog evidence citations *(hermit)* *(held)*
+- **#1760**: Share the clean-packet scenario registry across RX and UTMI replays *(hermit)* *(held)*
+- **#1772**: Derive the analog Supersedes lookup from the record path *(hermit)* *(held)*
+- **#1773**: Derive the D+ pull-up spine width from the resistor ladder *(hermit)* *(held)*
+- **#1794**: Remove the UTMI verifier’s empty StageError subclass *(hermit)* *(held)*
+- **#1801**: Verify the full DUT include in differential receiver snapshots *(hermit)* *(held)*
+- **#1804**: Report missing PDK roots through the shared StageError path *(hermit)* *(held)*
+- **#1813**: Stage only the configured extra generator inputs in analog scratch tests *(hermit)*
+- **#1821**: Read the grader pin once for read-only signoff checks *(hermit)* *(held)*
+- **#1822**: Reuse the post-layout hash and clock coverage counters within their flow tests *(hermit)*
+- **#1828**: Remove the unused sys import from the receiver edge-skew tests *(hermit)*
+- **#1829**: Use the shared record metadata reader in analog leaf tests *(hermit)*
+- **#1830**: Use one attested-set citation check in the signoff gate *(hermit)*
+- **#1831**: Require the root argument in the two signoff helpers whose callers always pass it *(hermit)*
+- **#1832**: Remove twelve unused tmp_path and monkeypatch requests from tests *(hermit)*
+- **#1833**: Share the verified copy step for UTMI netlist and timed DEF staging *(hermit)*
+- **#1834**: Use one bound-name table for PVT request limit normalization *(hermit)*
 
 ## Epics
 
@@ -131,13 +127,13 @@ Issues carrying `loom:curated`.
 |------|-------|
 | Operator merge-risk holds | 0 |
 | Very important | 1 |
-| Important | 4 |
+| Important | 3 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 6 |
+| In Progress (`loom:building`) | 3 |
 | Held, no other bucket | 4 |
-| PRs awaiting review | 2 |
-| Approved PRs awaiting merge | 1 |
-| Curated | 6 |
-| Architect / Hermit proposals | 43 |
+| PRs awaiting review | 0 |
+| Approved PRs awaiting merge | 0 |
+| Curated | 5 |
+| Architect / Hermit proposals | 45 |
 | Active epics | 1 |
 <!-- guide:plan-body:end -->
