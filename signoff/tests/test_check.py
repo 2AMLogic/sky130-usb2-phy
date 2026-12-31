@@ -4640,57 +4640,6 @@ def _shared_digital_artifacts(check, root: Path) -> set[Path]:
     return {root / rel for rel in (check.DIGITAL_STREAM, check.DIGITAL_ASBUILT, check.DIGITAL_NETLIST)}
 
 
-@pytest.mark.parametrize(
-    "mutated, stale",
-    [
-        pytest.param(
-            "layout/usb_utmi_top.gds",
-            {
-                "item 2": "bound input layout/usb_utmi_top.gds changed since the stream was attested",
-                "native digital citations": "its input layout/usb_utmi_top.gds changed since the envelope was produced",
-                "item 7": "the parasitics were not extracted from the committed routed GDS",
-            },
-            id="routed-gds",
-        ),
-        pytest.param(
-            "layout/usb_utmi_top.asbuilt.v",
-            {
-                "native digital citations": "its input layout/usb_utmi_top.asbuilt.v changed since the envelope was produced",
-                "item 7": "simulated a netlist that is not the committed layout/usb_utmi_top.asbuilt.v",
-            },
-            id="asbuilt-netlist",
-        ),
-        pytest.param(
-            "design/netlist/usb_utmi_top.v",
-            {
-                "item 2": "bound input design/netlist/usb_utmi_top.v changed since the stream was attested",
-                "native digital citations": "its input design/netlist/usb_utmi_top.v changed since the envelope was produced",
-            },
-            id="synthesis-netlist",
-        ),
-    ],
-)
-def test_a_second_gate_run_sees_an_artifact_edited_since_the_first(tree, mutated, stale, capsys):
-    """Nothing of the digests is kept between invocations: an artifact edited
-    after one passing run is re-read by the next, every check that binds it
-    reports it stale on its own comparison, and the checks it does not bind
-    still pass."""
-    check, root = tree
-    manifest = manifest_for(check)
-    assert check.run_rehash_checks(manifest)
-    with (root / mutated).open("a") as handle:
-        handle.write("\n")
-    capsys.readouterr()
-    assert not check.run_rehash_checks(manifest)
-    captured = capsys.readouterr()
-    for name, ok_line in _DIGITAL_CHECK_OK.items():
-        if name in stale:
-            assert stale[name] in captured.err
-            assert ok_line not in captured.out
-        else:
-            assert ok_line in captured.out
-
-
 def test_a_shared_digest_is_judged_against_each_callers_own_pin(tree, monkeypatch, capsys):
     """What the checks share is the observation, never a verdict: the GDS is
     opened once, and a check whose own envelope records another hash for it
@@ -4975,6 +4924,23 @@ def test_a_stale_first_read_of_a_reference_netlist_fails_item1_and_native_lvs(tr
     "mutated, stale",
     [
         pytest.param(
+            "layout/usb_utmi_top.gds",
+            {
+                "item 2": "bound input layout/usb_utmi_top.gds changed since the stream was attested",
+                "native digital citations": "its input layout/usb_utmi_top.gds changed since the envelope was produced",
+                "item 7": "the parasitics were not extracted from the committed routed GDS",
+            },
+            id="routed-gds",
+        ),
+        pytest.param(
+            "layout/usb_utmi_top.asbuilt.v",
+            {
+                "native digital citations": "its input layout/usb_utmi_top.asbuilt.v changed since the envelope was produced",
+                "item 7": "simulated a netlist that is not the committed layout/usb_utmi_top.asbuilt.v",
+            },
+            id="asbuilt-netlist",
+        ),
+        pytest.param(
             _SYNTHESIS_NETLIST,
             {
                 "item 1 digital": f"attested file {_SYNTHESIS_NETLIST} changed since it was attested",
@@ -4994,8 +4960,8 @@ def test_a_stale_first_read_of_a_reference_netlist_fails_item1_and_native_lvs(tr
         ),
     ],
 )
-def test_a_second_gate_run_sees_a_netlist_edited_since_the_first(tree, mutated, stale, capsys):
-    """Nothing of the digests is kept between invocations: a netlist edited
+def test_a_second_gate_run_sees_an_artifact_edited_since_the_first(tree, mutated, stale, capsys):
+    """Nothing of the digests is kept between invocations: an artifact edited
     after one passing run is re-read by the next, every check that binds it
     reports it stale on its own comparison, and the checks it does not bind
     still pass."""
