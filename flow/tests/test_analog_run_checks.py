@@ -452,6 +452,12 @@ def _assert_stage_commands(
     ]
     assert launched == [["klt", *args, "--format", "json"] for args in expected]
 
+    placeholders = {cfg.gds: "<gds>", cfg.erc_spec: "<spec>", cfg.block: "<leaf>"}
+    documented = " ".join(placeholders.get(arg, arg) for arg in launched[-1])
+    readme = (ANALOG_DIR / "README.md").read_text(encoding="utf-8")
+    section = readme.split("## Substrate isolation by leaf (item 11)", 1)[1]
+    assert f"`{documented}`" in section, documented
+
 
 @pytest.mark.parametrize("leaf", LEAVES)
 @pytest.mark.parametrize("record", (False, True))
