@@ -17,7 +17,7 @@ import pytest
 
 import run_corners
 from conftest import (RL, copy_committed_record, full_environment, full_provenance, reseal_committed_record,
-                      synthetic_report, track_calls, track_opens, v_of)
+                      stage_synthetic_outputs, synthetic_report, track_calls, track_opens, v_of)
 from harness import evidence_lint as lint, evidence_store as es, matrix as mx, pdk_pin, results as rs, runner
 from harness.integrity import sha256_file
 
@@ -248,12 +248,7 @@ def sandbox(tmp_path, monkeypatch):
         req = json.loads((workdir / "request.json").read_text())
         mat = RES if len(req["corners"]["process"]) == 25 else LEGACY
         rep = fake_report(mat)
-        for c in rep["corners"]:
-            log = tmp_path / f"{c['process']}{c['temperature_c']}{c['supply_v']['vsup']}.log"
-            log.write_text("ngspice log\n")
-            c["artifacts"] = {"log": str(log)}
-        body = (workdir / req["netlist"]).read_bytes()
-        rep["environment"]["netlist_sha256"] = runner.sha256_bytes(body)
+        stage_synthetic_outputs(rep, tmp_path, workdir, req)
         return rep, "", 0
 
     monkeypatch.setattr(runner, "invoke_klt", fake)

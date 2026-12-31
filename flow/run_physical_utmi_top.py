@@ -662,21 +662,20 @@ def run_corner(
     def need(envelope: dict, key: str, stage: str) -> str:
         return run_flow.envelope_path(envelope.get(key), f"{stage}.{key}")
 
-    def write_input(stage: str, document: dict) -> bytes | None:
+    def write_input(stage: str, document: dict) -> bytes:
         path = work / REQUEST_NAMES[stage]
         path.parent.mkdir(parents=True, exist_ok=True)
         contents = run_flow.json_bytes(document)
         path.write_bytes(contents)
-        if reports is not None and stage in RECORD_INPUT_STAGES:
-            return contents
-        return None
+        return contents
 
     def record(stage: str, envelope: dict, stage_input: bytes | None = None) -> None:
         contents = run_flow.json_bytes(envelope)
         (work / REPORT_NAMES[stage]).write_bytes(contents)
         results[stage] = envelope
         if reports is not None:
-            reports[stage] = StageReport(envelope, contents, stage_input)
+            retained_input = stage_input if stage in RECORD_INPUT_STAGES else None
+            reports[stage] = StageReport(envelope, contents, retained_input)
         stage_status[stage] = "ran"
 
     try:
@@ -1060,7 +1059,6 @@ def build_record_meta(
                 "gds_path": run_flow.rel_to_repo((summary.get("paths") or {}).get("gds") or ""),
                 "as_built_netlist_path": run_flow.rel_to_repo((summary.get("paths") or {}).get("verilog") or ""),
                 "power": par.get("power"),
-                "power_note": run_flow.POWER_CONNECTIVITY_NOTE,
             },
             "sta": {
                 "status": sta.get("status"),

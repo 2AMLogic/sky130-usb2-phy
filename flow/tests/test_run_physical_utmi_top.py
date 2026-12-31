@@ -1949,7 +1949,7 @@ def test_a_run_mints_six_verdicts_on_one_def_and_one_record_carrying_the_stream(
     for name in ("a.gds", "a.v"):
         (par_dir / name).write_text(f"mocked {name}\n")
     par = {"def_path": FAKE_DEF, "gds_path": str(par_dir / "a.gds"), "verilog_path": str(par_dir / "a.v"),
-           "clock_roots": BOTH_ROOTS}
+           "clock_roots": BOTH_ROOTS, "power": {"pdn": True, "power_net": "VPWR", "ground_net": "VGND"}}
     source = sandbox(monkeypatch, tmp_path, fake_runner({"place-and-route": par}), lambda env, klt_cmd=None: dict(CLEAN_ERC))
     write_synthesis_record({"sha256": run_flow.sha256_file(source)})
     lookups: list[str] = []
@@ -1978,6 +1978,10 @@ def test_a_run_mints_six_verdicts_on_one_def_and_one_record_carrying_the_stream(
         assert meta["timing"]["timed_def"]["path"] == "layout/usb_utmi_top.def"
         assert meta["stages"]["sta"]["input_content_hash"] == committed
         assert meta["design"]["layout_of_record"]["corner"] == RECORD_CORNER
+        par_stage = meta["stages"]["place_and_route"]
+        assert par_stage["power"] == par["power"]
+        assert "power_note" not in par_stage
+        assert meta["stages"]["lvs"]["power_connectivity"]["note"] == run_flow.POWER_CONNECTIVITY_NOTE
     of_record, other_meta = metas[RECORD_CORNER], metas[other]
     assert of_record["stages"]["erc"]["ran"] is True
     assert of_record["timing"]["timed_def"]["layout_of_record"] is True
