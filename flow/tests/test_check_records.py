@@ -312,6 +312,24 @@ def test_deleted_record_fails(sandbox: Path):
     assert any("is not on disk" in message for _, message in findings.items), findings.items
 
 
+def test_manifest_reports_digest_mismatch_for_record_lost_after_scan(tmp_path: Path):
+    record = tmp_path / "record.md"
+    record.write_bytes(b"record")
+    expected = sha256_bytes(record.read_bytes())
+    (tmp_path / "MANIFEST.sha256").write_text(f"{expected}  {record.name}\n", encoding="utf-8")
+    record_names = {p.name for p in tmp_path.glob("*.md")}
+    record.unlink()
+
+    findings = check_records.Findings()
+    check_records.check_append_only_manifest(
+        tmp_path, record_names, findings, reads=check_records.FileReads()
+    )
+    assert findings_msg(findings, "append-only") == [
+        f"{record.name} has been edited in place (manifest {expected}, on disk None) -- "
+        "a correction mints a new record that names the old one in `supersedes`"
+    ]
+
+
 def test_unregistered_new_record_fails(sandbox: Path):
     """A record added without a manifest line is unverifiable, so it is rejected."""
     records_dir = sandbox / "smoke-utmi_stub" / "records"
@@ -2845,9 +2863,11 @@ def test_stub_par_request_is_still_held_to_the_scalar_pair(synth_sandbox: Path):
 def test_stub_experiment_manifest_is_untouched_by_the_new_experiment():
     """The stub's append-only evidence must verify exactly as committed."""
     records = FLOW_DIR / "smoke-utmi_stub" / "records"
-    digests = {p.name: check_records.sha256_file(p) for p in sorted(records.glob("*.md"))}
+    record_names = {p.name for p in records.glob("*.md")}
     findings = check_records.Findings()
-    check_records.check_append_only_manifest(records, digests, findings, reads=check_records.FileReads())
+    check_records.check_append_only_manifest(
+        records, record_names, findings, reads=check_records.FileReads()
+    )
     assert not findings.items
 
 
