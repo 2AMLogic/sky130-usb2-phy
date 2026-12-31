@@ -70,6 +70,7 @@ from record_projections import (  # noqa: E402
     CLOCK_PERIODS_NS,
     RECORD_KIND_SYNTH_ONLY,
     RECORD_SCHEMA,
+    SYNTH_ONLY_NOT_RUN_STAGES,
     SYNTH_REPORT_FILENAME,
     format_record_meta,
     fv_counts,
@@ -471,7 +472,6 @@ def run(args: argparse.Namespace) -> int:
         )
     ]
 
-    not_run = {"status": "not_run", "reason": STAGES_NOT_RUN_REASON}
     meta = {
         "schema": RECORD_SCHEMA,
         "record_kind": RECORD_KIND_SYNTH_ONLY,
@@ -545,11 +545,10 @@ def run(args: argparse.Namespace) -> int:
                     ),
                 },
             },
-            "place_and_route": dict(not_run),
-            "sta": dict(not_run),
-            "extract": dict(not_run),
-            "lvs": dict(not_run),
-            "drc": dict(not_run),
+            **{
+                stage: {"status": "not_run", "reason": STAGES_NOT_RUN_REASON}
+                for stage in SYNTH_ONLY_NOT_RUN_STAGES
+            },
             "rtl_functional_verification": fv_summary(rtl_rep, rtl_rc),
             "gate_level_functional_verification": {
                 **fv_summary(gl_rep, gl_rc),
