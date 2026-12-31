@@ -85,7 +85,7 @@ sim/
   check_records.py             toolchain-free record lint (also run by `npm run lint`)
   make_se_receiver_tb.py       renders the single-ended receiver inputs and the receiver PEX requests and decks (--check)
   make_receiver_skew_tb.py     shared source rendering the receiver-edge-skew deck and tb.json (--check)
-  make_dplus_pullup_load_tb.py renders the three host-load endpoint benches and refreshes the D+ pull-up PEX probes (--check)
+  make_dplus_pullup_load_tb.py renders the three host-load endpoint benches and refreshes the D+ pull-up PEX deck and probes (--check)
   make_pex_dut_shims.py        refresh the five schematic-leg PEX DUTs from design/netlist (--check)
   make_driver_pex_tb.py        renders the driver's post-layout signal-quality deck from the schematic deck (--check)
   tb_targets.py                shared check / rewrite loop and render-before-write helper for the driver and SE receiver
@@ -506,8 +506,10 @@ as that section's process name.
 
 For the pull-up, `make_dplus_pullup_load_tb.py` copies the nominal 15 kohm
 tolerance bench's sweep, SPICE probes and two disabled-voltage maxima into
-the PEX request. Run `python3 sim/make_dplus_pullup_load_tb.py --check` to
-check freshness, or omit `--check` to refresh the request and host-load benches.
+the PEX request. It also copies the nominal circuit into the PEX deck, keeping
+the PEX header and DUT `.include` and reordering each pull-up instance to match
+the shim's pins. Run `python3 sim/make_dplus_pullup_load_tb.py --check` to
+check freshness, or omit `--check` to refresh the PEX inputs and host-load benches.
 
 All five leaves use the equivalence gate in `sim/harness/pex_equivalence.py`,
 covered by `sim/tests/test_pex_equivalence.py`. The gate requires an envelope
