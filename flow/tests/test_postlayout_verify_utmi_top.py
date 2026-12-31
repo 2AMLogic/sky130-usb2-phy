@@ -546,6 +546,18 @@ def test_mint_record_traces_a_renamed_asbuilt_netlist(mint_tree, pdk_env, monkey
     assert "layout/impl.v" in dut["why_not_the_extracted_spice_netlist"]
 
 
+def count_file_hashes(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
+    hashed: list[Path] = []
+    sha256_file = run_flow.sha256_file
+
+    def counting_sha256_file(path):
+        hashed.append(Path(path))
+        return sha256_file(path)
+
+    monkeypatch.setattr(run_flow, "sha256_file", counting_sha256_file)
+    return hashed
+
+
 def test_mint_record_writes_a_record_the_lint_accepts(mint_tree, pdk_env, monkeypatch):
     import check_records
 
@@ -556,12 +568,6 @@ def test_mint_record_writes_a_record_the_lint_accepts(mint_tree, pdk_env, monkey
     )
     assert summary["stage_error"] is None, summary["stage_error"]
     staged_digests = pv.layout_hashes()
-    hashed: list[Path] = []
-    sha256_file = run_flow.sha256_file
-
-    def counting_sha256_file(path):
-        hashed.append(Path(path))
-        return sha256_file(path)
 
     original = pv.CORNERS_PATH.read_bytes()
     matrix = json.loads(original)
@@ -577,7 +583,7 @@ def test_mint_record_writes_a_record_the_lint_accepts(mint_tree, pdk_env, monkey
         return path_open(path, mode, *args, **kwargs)
 
     with monkeypatch.context() as patch:
-        patch.setattr(run_flow, "sha256_file", counting_sha256_file)
+        hashed = count_file_hashes(patch)
         patch.setattr(Path, "open", observe_open)
         record = pv.mint_record(summary, envelopes, staged_digests)
     assert reads.count(pv.CORNERS_PATH) == 1
@@ -595,7 +601,7 @@ def test_mint_record_writes_a_record_the_lint_accepts(mint_tree, pdk_env, monkey
         str(p.relative_to(mint_tree)) for p in pv.input_paths()
     ]
     # The edit left the checkout stale against the pin, for the lint to flag.
-    assert sha256_file(pv.CORNERS_PATH) != pins["flow/corners.json"]
+    assert run_flow.sha256_file(pv.CORNERS_PATH) != pins["flow/corners.json"]
     pv.CORNERS_PATH.write_bytes(original)
     layout = mint_tree / "layout"
     verified = [
@@ -616,7 +622,7 @@ def test_mint_record_writes_a_record_the_lint_accepts(mint_tree, pdk_env, monkey
         pv.RECORDS_DIR, pv.LAYOUT_OF_RECORD_CORNER, "physical"
     )
     assert meta["stages"]["functional_verification"]["design_under_test"]["sha256"] == (
-        sha256_file(pv.STAGED_INPUTS["asbuilt"]).removeprefix("sha256:")
+        run_flow.sha256_file(pv.STAGED_INPUTS["asbuilt"]).removeprefix("sha256:")
     )
     documents = {name: envelopes[stage] for stage, name in pv.REPORT_NAMES.items()}
     documents.update({name: summary["requests"][stage] for stage, name in pv.REQUEST_NAMES.items()})
@@ -632,7 +638,7 @@ def test_mint_record_writes_a_record_the_lint_accepts(mint_tree, pdk_env, monkey
     for key in ("spef", "sdf"):
         expected_artifacts.append({
             "path": f"layout/usb_utmi_top.{key}",
-            "content_hash": sha256_file(Path(summary["paths"][key])),
+            "content_hash": run_flow.sha256_file(Path(summary["paths"][key])),
         })
     assert meta["provenance"]["artifacts"] == expected_artifacts
     findings = check_records.Findings()
@@ -1118,14 +1124,7 @@ def test_cli_refuses_to_mint_over_a_layout_aliased_to_another_after_staging(
 
 def test_cli_hashes_each_layout_source_at_preflight_and_minting_only(mint_tree, pdk_env, monkeypatch):
     cited = committed_fv()
-    hashed: list[Path] = []
-    sha256_file = run_flow.sha256_file
-
-    def counting_sha256_file(path):
-        hashed.append(Path(path))
-        return sha256_file(path)
-
-    monkeypatch.setattr(run_flow, "sha256_file", counting_sha256_file)
+    hashed = count_file_hashes(monkeypatch)
     status, _run = run_cli(mint_tree, monkeypatch, minting_runner([], cited))
     assert status == 0
     for source in pv.STAGED_INPUTS.values():

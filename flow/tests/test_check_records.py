@@ -5848,6 +5848,18 @@ def current_postlayout_record() -> tuple[Path, dict]:
     return path, read_meta(path)
 
 
+def count_coverage_derivations(monkeypatch: pytest.MonkeyPatch) -> list[None]:
+    real_coverage = check_records.clock_domain_coverage
+    derivations: list[None] = []
+
+    def counting_coverage(netlist_text, sdf_text):
+        derivations.append(None)
+        return real_coverage(netlist_text, sdf_text)
+
+    monkeypatch.setattr(check_records, "clock_domain_coverage", counting_coverage)
+    return derivations
+
+
 def test_postlayout_coverage_inputs_are_decoded_and_derived_once_per_lint(monkeypatch: pytest.MonkeyPatch):
     """Every post-layout record's coverage shares one decode of each input and
     one derivation; the next lint derives its own."""
@@ -5870,14 +5882,7 @@ def test_postlayout_coverage_inputs_are_decoded_and_derived_once_per_lint(monkey
         return real_text(self)
 
     monkeypatch.setattr(check_records._Read, "text", counting_text)
-    real_coverage = check_records.clock_domain_coverage
-    derivations: list[None] = []
-
-    def counting_coverage(netlist_text, sdf_text):
-        derivations.append(None)
-        return real_coverage(netlist_text, sdf_text)
-
-    monkeypatch.setattr(check_records, "clock_domain_coverage", counting_coverage)
+    derivations = count_coverage_derivations(monkeypatch)
 
     def compare(reader):
         findings = check_records.Findings()
@@ -6244,14 +6249,7 @@ def test_superseded_postlayout_record_with_replaced_layout_inputs_skips_coverage
     opens = count_opens(monkeypatch, netlist_path)
     reads = check_records.FileReads()
     findings = check_records.Findings()
-    derivations: list[None] = []
-    real_coverage = check_records.clock_domain_coverage
-
-    def counting_coverage(netlist_text, sdf_text):
-        derivations.append(None)
-        return real_coverage(netlist_text, sdf_text)
-
-    monkeypatch.setattr(check_records, "clock_domain_coverage", counting_coverage)
+    derivations = count_coverage_derivations(monkeypatch)
 
     check_records.check_freshness(meta, path, findings, is_superseded=True, reads=reads)
 
