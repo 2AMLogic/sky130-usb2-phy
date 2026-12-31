@@ -340,16 +340,6 @@ def request_argv(stage: str) -> list[str]:
     return [REQUEST_SUBCOMMANDS[stage], REQUEST_NAMES[stage]]
 
 
-def plan(requests: dict[str, dict]) -> list[dict]:
-    """Build the dry-run stage plan from this corner's resolved requests."""
-    steps = [
-        {"stage": stage, "cmd": request_argv(stage), "request": requests[stage]}
-        for stage in REQUEST_SUBCOMMANDS
-    ]
-    steps.append({"stage": "drc", "cmd": drc_argv(PLAN_GDS), "request": None})
-    return steps
-
-
 # ---------------------------------------------------------------------------
 # Execution
 # ---------------------------------------------------------------------------
@@ -1554,10 +1544,11 @@ def main(argv: list[str] | None = None) -> int:
             requests = resolve_requests(corner, work)
             bad = static_gate_problems(requests)
             print(f"\n== corner {corner} ==" + (f"  TEMPLATE PROBLEMS: {bad}" if bad else ""))
-            steps = {s["stage"]: s for s in plan(requests)}
-            for step in steps.values():
-                print(f"  {step['stage']:<16} klt {' '.join(step['cmd'])}")
-            par, sta, lvs = (steps[k]["request"] for k in ("place_and_route", "sta", "lvs"))
+            commands = {stage: request_argv(stage) for stage in REQUEST_SUBCOMMANDS}
+            commands["drc"] = drc_argv(PLAN_GDS)  # a bad template stops before any stage line
+            for stage, cmd in commands.items():
+                print(f"  {stage:<16} klt {' '.join(cmd)}")
+            par, sta, lvs = (requests[k] for k in ("place_and_route", "sta", "lvs"))
             print(f"    par.pdk.corner={par['pdk']['corner']}  sta.pdk.corner={sta['pdk']['corner']}"
                   f"  par.netlist={run_flow.rel_to_repo(par['netlist'])}")
             print(f"    chain: sta.def <- {sta['def']}; extract.file and drc gds <- {PLAN_GDS};"
