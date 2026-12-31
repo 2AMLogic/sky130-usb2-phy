@@ -271,9 +271,28 @@ def test_helpers_require_the_validated_native_lvs_request(helper: str, positiona
         getattr(run_checks_common, helper)(*positional)
 
 
-def test_driver_generated_reference_matches_committed_bytes():
+def test_driver_generated_reference_matches_committed_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
     driver_mod = _load_leaf_module("differential_driver")
+    source = tmp_path / driver_mod.NETLIST
+    source.parent.mkdir(parents=True)
+    shutil.copyfile(REPO_ROOT / driver_mod.NETLIST, source)
+    replacement = tmp_path / "edited.spice"
+    replacement.write_bytes(b"* a newer schematic export\n")
+    original_open = Path.open
+
+    def open_then_replace(path, *args, **kwargs):
+        handle = original_open(path, *args, **kwargs)
+        if path == source and replacement.exists():
+            # The open handle sees the committed export. A second open sees the edit.
+            replacement.replace(source)
+        return handle
+
+    monkeypatch.setattr(run_checks_common, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(Path, "open", open_then_replace)
     generated = driver_mod.derive_lvs_reference().encode("utf-8")
+    assert not replacement.exists()
     committed = (
         ANALOG_DIR / "differential_driver" / "lvs-reference.spice"
     ).read_bytes()
