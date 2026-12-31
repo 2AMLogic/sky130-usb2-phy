@@ -324,10 +324,9 @@ def pex_deck_target(sim, source, nominal, netlist):
 
     cell = "dplus_pullup"
     schematic = (source / nominal["netlist"]).read_text()
-    includes = nominal.get("include")
-    if not isinstance(includes, list) or len(includes) != 1 or deck_includes(schematic):
+    if deck_includes(schematic):
         raise ValueError(f"{source}: expected one DUT include supplied through tb.json")
-    export = source / includes[0]
+    export = shims.schematic_dut_include(source, nominal)
 
     named, deck, text = shims.read_pex_deck(sim, PEX_BENCH, netlist, f"* {PEX_BENCH} -- ")
     # The first circuit card is the swap point. Everything after it comes from the nominal deck.
@@ -340,8 +339,7 @@ def pex_deck_target(sim, source, nominal, netlist):
     if len(swap) != 1 or swap != deck_includes(text):
         raise ValueError(f"{named}: expected a single DUT .include before the stimulus")
     shim = named.parent / expand_input_path(swap[0])
-    _, source_pins = shims.declaration(export.read_bytes(), export, cell)
-    _, target_pins = shims.declaration(shim.read_bytes(), shim, cell)
+    source_pins, target_pins = shims.declared_pins(export, cell), shims.declared_pins(shim, cell)
     if sorted(source_pins) != sorted(target_pins):
         raise ValueError(f"{export} and {shim} declare different pins for {cell}")
     body = shims.reorder_instances(shims.circuit_lines(schematic), cell, source_pins, target_pins)
