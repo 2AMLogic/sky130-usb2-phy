@@ -615,6 +615,17 @@ skew guard passed in their own request.
 [Synthesis record](../flow/utmi-top/records/20261230-215816-3e143ea-tt_025C_1v80.md) ·
 [Post-layout record](../flow/utmi-top/records/20261230-220439-3e143ea-tt_025C_1v80.md)
 
+### 1.22 Post-layout verification after the shared token CRC5 check (#1653)
+
+The USB packet parser now applies one length check and one CRC5 check to SOF
+and address tokens. The new run pins `verification/usbfs/packets.py` from
+`5642904` and supersedes `20261230-220439-3e143ea-tt_025C_1v80`.
+[Post-layout record](../flow/utmi-top/records/20261231-010431-5642904-tt_025C_1v80.md)
+
+At `tt_025C_1v80`, extraction reproduced the previous SPEF byte for byte.
+The SDF changed only in its date stamp. All 39 port-level tests passed with
+SDF annotation.
+
 ## 2. `spec/usb2-phy.md` §6 — per-row evidence index
 
 Rows are cited by the handle in the `Row` column of §6's table, written
