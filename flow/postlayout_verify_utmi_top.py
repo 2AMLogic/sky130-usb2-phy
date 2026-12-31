@@ -109,9 +109,12 @@ DEFAULT_KLT = (
     'uvx --from "klayout-tools[functional-verification]==0.10.0" --with cocotb==2.1.0 klt'
 )
 
-EXTRACT_REQUEST = FLOW_DIR / "request-extract-parasitics-usb_utmi_top.json"
-STA_REQUEST = FLOW_DIR / "request-sta-sdf-usb_utmi_top.json"
-FV_TEMPLATE = FLOW_DIR / EXPERIMENT / "postlayout-fv-request.template.json"
+# Each stage's request template, in the order the stages run.
+TEMPLATES = {
+    "parasitics_extract": FLOW_DIR / "request-extract-parasitics-usb_utmi_top.json",
+    "sta_sdf": FLOW_DIR / "request-sta-sdf-usb_utmi_top.json",
+    "functional_verification": FLOW_DIR / EXPERIMENT / "postlayout-fv-request.template.json",
+}
 CORNERS_PATH = FLOW_DIR / "corners.json"
 TESTBENCH = VERIFICATION_DIR / "test_usb_utmi_top.py"
 
@@ -121,11 +124,6 @@ STAGED_INPUTS = {
     "asbuilt": REPO_ROOT / LAYOUT_OF_RECORD_PATHS["verilog"],
 }
 
-STAGE_ORDER = [
-    "parasitics_extract",
-    "sta_sdf",
-    "functional_verification",
-]
 REPORT_NAMES = POSTLAYOUT_REPORT_FILENAMES
 REQUEST_NAMES = POSTLAYOUT_REQUEST_FILENAMES
 CITED_ARTIFACT = REPORT_NAMES["functional_verification"]
@@ -415,7 +413,7 @@ def run_stages(
     results: dict[str, dict] = {}
     requests: dict[str, object] = {}
     template_digests: dict[str, str] = {}
-    stage_status = {s: "not_run" for s in STAGE_ORDER}
+    stage_status = {s: "not_run" for s in TEMPLATES}
     coverage: dict | None = None
     error: str | None = None
     failed_stage: str | None = None
@@ -432,7 +430,7 @@ def run_stages(
 
         current = "parasitics_extract"
         extract_request = resolve_extract_parasitics(
-            read_template(EXTRACT_REQUEST, template_digests), str(staged["gds"]), str(staged["def"])
+            read_template(TEMPLATES[current], template_digests), str(staged["gds"]), str(staged["def"])
         )
         run_flow.write_json(work / REQUEST_NAMES[current], extract_request)
         requests[current] = extract_request
@@ -445,7 +443,7 @@ def run_stages(
 
         current = "sta_sdf"
         sta_request = resolve_sta_sdf(
-            read_template(STA_REQUEST, template_digests), CORNER, str(staged["def"]), str(spef)
+            read_template(TEMPLATES[current], template_digests), CORNER, str(staged["def"]), str(spef)
         )
         run_flow.write_json(work / REQUEST_NAMES[current], sta_request)
         requests[current] = sta_request
@@ -461,7 +459,7 @@ def run_stages(
 
         current = "functional_verification"
         fv_request = resolve_fv_request(
-            read_template(FV_TEMPLATE, template_digests),
+            read_template(TEMPLATES[current], template_digests),
             cell_sources=cell_sources,
             netlist=staged["asbuilt"],
             sdf=Path(sdf),
@@ -545,10 +543,6 @@ def physical_record_for_layout(records_dir: Path, artifacts: dict[str, str]) -> 
     return latest
 
 
-def request_templates() -> tuple[Path, Path, Path]:
-    return EXTRACT_REQUEST, STA_REQUEST, FV_TEMPLATE
-
-
 def input_paths() -> list[Path]:
     """The files a post-layout record hashes into `provenance.inputs`.
 
@@ -559,7 +553,7 @@ def input_paths() -> list[Path]:
     """
     paths = list(STAGED_INPUTS.values())
     paths += [
-        *request_templates(),
+        *TEMPLATES.values(),
         TESTBENCH,
         VERIFICATION_DIR / "monitors.py",
         CORNERS_PATH,
@@ -592,7 +586,7 @@ def record_input_hashes(layout_digests: dict[str, str], captured_digests: dict[s
     request templates and the corner matrix); those are not read again.
     """
     layout_inputs = STAGED_INPUTS.values()
-    captured_inputs = (*request_templates(), CORNERS_PATH)
+    captured_inputs = (*TEMPLATES.values(), CORNERS_PATH)
     inputs = {}
     for path in input_paths():
         rel = input_key(path)
@@ -1071,7 +1065,7 @@ def mint_record(summary: dict, results: dict, staged_digests: dict[str, str]) ->
     layout files must still exist when collected. Check copies against the verified
     output digests before writing the record and manifest.
     """
-    missing = [REPORT_NAMES[s] for s in STAGE_ORDER if s not in results]
+    missing = [REPORT_NAMES[s] for s in TEMPLATES if s not in results]
     if missing:
         raise StageError(f"the stage run produced no {missing}; nothing to record")
     produced = {key: Path(path) for key, path in summary["paths"].items()}
@@ -1116,7 +1110,7 @@ def mint_record(summary: dict, results: dict, staged_digests: dict[str, str]) ->
     artifacts_dir = ARTIFACTS_DIR / record_id
     artifacts_dir.mkdir(parents=True, exist_ok=False)
     artifacts = []
-    for stage in STAGE_ORDER:
+    for stage in TEMPLATES:
         for name, document in (
             (REPORT_NAMES[stage], results[stage]),
             (REQUEST_NAMES[stage], summary["requests"][stage]),
