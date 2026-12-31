@@ -1059,7 +1059,6 @@ def build_record_meta(
                 "gds_path": run_flow.rel_to_repo((summary.get("paths") or {}).get("gds") or ""),
                 "as_built_netlist_path": run_flow.rel_to_repo((summary.get("paths") or {}).get("verilog") or ""),
                 "power": par.get("power"),
-                "power_note": run_flow.POWER_CONNECTIVITY_NOTE,
             },
             "sta": {
                 "status": sta.get("status"),
