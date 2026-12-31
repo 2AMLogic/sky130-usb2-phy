@@ -107,10 +107,12 @@ import json
 import os
 import shlex
 import shutil
+import signal
 import sys
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Callable, NamedTuple
+from typing import Callable, Iterator, NamedTuple
 
 FLOW_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(FLOW_DIR))
@@ -1375,7 +1377,7 @@ verbatim under `flow/{meta['experiment']}/artifacts/{meta['record_id']}/`.
 """
 
 
-def commit_corner(
+def archive_corner(
     summary: dict,
     work: Path,
     *,
@@ -1390,8 +1392,8 @@ def commit_corner(
     synthesis_record: str | None,
     synthesis_sha: str | None,
     reports: dict[str, StageReport],
-) -> Path:
-    """Copy this corner's requests and envelopes into the experiment, write its record.
+) -> str:
+    """Copy this corner's requests and envelopes into the experiment and render its record.
 
     On the layout-of-record corner, `layout/<TOP>.gds` is not copied:
     `write_records` staged it there before the ERC read, and the record hashes
@@ -1460,11 +1462,38 @@ def commit_corner(
         coverage=coverage,
         drc_runner=json.loads(inputs["drc"])["klt_from"],
     )
-    RECORDS_DIR.mkdir(parents=True, exist_ok=True)
-    record_path = RECORDS_DIR / f"{record_id}.md"
-    record_path.write_text(render_record(meta), encoding="utf-8")
-    run_flow.rebuild_manifest(RECORDS_DIR)
-    return record_path
+    return render_record(meta)
+
+
+@contextmanager
+def record_publisher(records_dir: Path) -> Iterator[Callable[[str, str], Path]]:
+    """Stage records privately and refresh the manifest on exit if any rename succeeded."""
+    staging = tempfile.TemporaryDirectory(dir=records_dir)
+    ready: list[Path] = []
+
+    def publish(record_id: str, contents: str) -> Path:
+        staged = Path(staging.name) / f"{len(ready)}-{record_id}.tmp"
+        staged.write_text(contents, encoding="utf-8")
+        ready.append(staged)
+        return staged.replace(records_dir / f"{record_id}.md")
+
+    try:
+        yield publish
+    finally:
+        # A pending Ctrl-C is delivered when the CLI restores its signal mask.
+        previous_mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT})
+        try:
+            try:
+                # Only a completed rename consumes a ready file, even if
+                # an interrupt kept replace() from returning to the caller.
+                published = any(not path.exists() for path in ready)
+            finally:
+                # Reclaim space from any failed write before rewriting the manifest.
+                staging.cleanup()
+            if published:
+                run_flow.rebuild_manifest(records_dir)
+        finally:
+            signal.pthread_sigmask(signal.SIG_SETMASK, previous_mask)
 
 
 def timed_def_plan(corner: str, corners: list[str]) -> str:
@@ -1620,8 +1649,8 @@ def timed_def_agreement(summaries: list[dict], record_build: dict | None) -> str
     Decision record 0017: every record times the DEF that stands as
     `layout/usb_utmi_top.def`. When the layout-of-record corner is in the run
     (`record_build` is its summary) that is the DEF its own build just wrote,
-    which `commit_corner` commits; when it is not, that is the committed file,
-    and the standing layout-of-record record must still cite it -- otherwise
+    which `archive_corner` copies into the layout directory. On a subset run
+    without that corner, the standing record must still cite the committed DEF, or
     the new records would time a layout the standing record does not describe.
     Every summary's STA sessions must have read that DEF (`timed_def.sha256`).
     """
@@ -1672,7 +1701,7 @@ def write_records(
 
     The layout-of-record corner (`ss_n40C_1v60`, decision record 0017) goes
     first when it is in the run: its routed GDS is staged under `layout/`
-    once, the ERC read runs against that staged copy, and `commit_corner`
+    once, the ERC read runs against that staged copy, and `archive_corner`
     hashes the same file for the record, so the GDS digest the record cites is
     the one the read ran against. Its summary must name that GDS source; when
     it does not, nothing is staged, read or written, and an older `layout/`
@@ -1688,6 +1717,8 @@ def write_records(
     Every completed corner must have kept its gating STA and DRC inputs.
     `reports` carries them with the stage reports, keyed by corner and stage.
     Publishing a corner releases its retained inputs and reports.
+    If any record was published, the sweep refreshes the manifest once on exit,
+    including when publication is interrupted.
     Returns the exit code: 1 when any gate failed, else 0 (the records stand
     either way); a stage error or an ERC failure returns 2 with no new record.
     """
@@ -1744,39 +1775,39 @@ def write_records(
     eligible = all(corner_eligible(s["timing"]) for s in summaries) and set(corners) == set(committed)
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S")
     short_sha = summaries[0]["git_revision"][:7]
-    written: list[Path] = []
-    for summary in sorted(summaries, key=lambda s: s["corner"] != LAYOUT_OF_RECORD_CORNER):
-        corner = summary["corner"]
-        work = BUILD_ROOT / corner
-        erc_report: StageReport | None = None
-        if corner == LAYOUT_OF_RECORD_CORNER:
-            try:
-                erc = stage_and_run_erc(staged_gds, env, erc_klt_cmd)
-            except (run_flow.StageError, OSError) as exc:
-                print(f"\nrun_physical_utmi_top: ERC failed on the layout-of-record corner:\n  {exc}", file=sys.stderr)
-                return 2
-            erc_report = StageReport(erc, run_flow.json_bytes(erc))
-            (work / REPORT_NAMES["erc"]).write_bytes(erc_report.contents)
-            findings = erc_findings(corner, erc)
-            summary["gate_findings"] += findings
-            summary["stage_status"]["erc"] = "ran"
-            for f in findings:
-                print(f"  - {f}", file=sys.stderr)
-        record_id = f"{stamp}-{short_sha}-{corner}"
-        # Released once its record stands; cleared as well as dropped, so
-        # nothing that was handed this dict keeps the corner's reports.
-        corner_reports = reports.pop(corner)
-        record = commit_corner(
-            summary, work, record_id=record_id, corners_run=corners, corners_cfg=corners_cfg,
-            subset_justification=subset_justification, item_5_eligible=eligible, erc_report=erc_report,
-            coverage=coverage, or_version=or_version, synthesis_record=synthesis_record,
-            synthesis_sha=synthesis_sha, reports=corner_reports,
-        )
-        corner_reports.clear()
-        written.append(record)
-        print(f"  record -> {run_flow.rel_to_repo(record)}  (item_5_eligible={eligible})")
+    with record_publisher(RECORDS_DIR) as publish:
+        for summary in sorted(summaries, key=lambda s: s["corner"] != LAYOUT_OF_RECORD_CORNER):
+            corner = summary["corner"]
+            work = BUILD_ROOT / corner
+            erc_report: StageReport | None = None
+            if corner == LAYOUT_OF_RECORD_CORNER:
+                try:
+                    erc = stage_and_run_erc(staged_gds, env, erc_klt_cmd)
+                except (run_flow.StageError, OSError) as exc:
+                    print(f"\nrun_physical_utmi_top: ERC failed on the layout-of-record corner:\n  {exc}", file=sys.stderr)
+                    return 2
+                erc_report = StageReport(erc, run_flow.json_bytes(erc))
+                (work / REPORT_NAMES["erc"]).write_bytes(erc_report.contents)
+                findings = erc_findings(corner, erc)
+                summary["gate_findings"] += findings
+                summary["stage_status"]["erc"] = "ran"
+                for f in findings:
+                    print(f"  - {f}", file=sys.stderr)
+            record_id = f"{stamp}-{short_sha}-{corner}"
+            # Released once its record stands; cleared as well as dropped, so
+            # nothing that was handed this dict keeps the corner's reports.
+            corner_reports = reports.pop(corner)
+            contents = archive_corner(
+                summary, work, record_id=record_id, corners_run=corners, corners_cfg=corners_cfg,
+                subset_justification=subset_justification, item_5_eligible=eligible, erc_report=erc_report,
+                coverage=coverage, or_version=or_version, synthesis_record=synthesis_record,
+                synthesis_sha=synthesis_sha, reports=corner_reports,
+            )
+            record = publish(record_id, contents)
+            corner_reports.clear()
+            print(f"  record -> {run_flow.rel_to_repo(record)}  (item_5_eligible={eligible})")
 
-    print(f"\nwrote {len(written)} record(s); refreshed {run_flow.rel_to_repo(RECORDS_DIR)}/MANIFEST.sha256")
+    print(f"\nwrote {len(summaries)} record(s); refreshed {run_flow.rel_to_repo(RECORDS_DIR)}/MANIFEST.sha256")
     if any(s["gate_findings"] for s in summaries):
         print("\nrun_physical_utmi_top: GATE FAILURES (the records stand as evidence)", file=sys.stderr)
         for s in summaries:
