@@ -14,7 +14,7 @@ The graded benches (the single-ended receivers, the D+ pull-up) read the
 extracted leg of the same request through `extracted_corners`: each requested
 corner's id, supply and raw extracted measurements, in request order. It is
 consumed by the one report helper, `pex_runner.grade_corners`, on behalf of a
-bench's `grade_extracted` callback. That is a view, not a gate -- which rows
+bench's `grade_corner` evaluator. That is a view, not a gate -- which rows
 are valid, and the exit status, stay with `check_equivalence`.
 """
 
@@ -62,7 +62,7 @@ def expected_pairs(tb: dict) -> list[tuple[str, str]]:
 def extracted_corners(envelope: dict, tb: dict) -> Iterator[tuple[str, float, dict]]:
     """The extracted leg per requested corner, in request order, as the shared
     report helper (``pex_runner.grade_corners``) reads it for a bench's
-    ``grade_extracted``: ``(corner id, supply voltage, raw measurements)``.
+    ``grade_corner``: ``(corner id, supply voltage, raw measurements)``.
 
     ``raw`` maps every measurement name of the request to that (corner id,
     spec_row) delta row's ``extracted_value`` -- None where the envelope carries

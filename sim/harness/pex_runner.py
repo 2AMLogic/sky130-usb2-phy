@@ -24,7 +24,7 @@ reference covers far more corners than a bench requests (45 for the differential
 receiver and driver, 225 for the three smaller leaves). Rows from unrequested
 corners fail the gate.
 
-grading.json is written only for a bench whose `Bench` carries `grade_extracted`:
+grading.json is written only for a bench whose `Bench` carries `grade_corner`:
 the single-ended receivers' checks (sim/harness/se_receiver_pex.py), differential
 receiver sensitivity and pull-up trim (their respective run.py files). The
 driver writes only equivalence.json. klt pex grades only the request's declared supply-absolute
@@ -32,7 +32,8 @@ limits, so a bench's supply-relative or cross-row criteria are evaluated there,
 per corner, on the requested corners' raw extracted measurements as
 `pex_equivalence.extracted_corners` reads them from the delta rows (the one
 traversal behind every graded bench). Around those checks, `grade_corners` is the
-one report assembly behind every graded bench: it consumes that traversal once,
+one report assembly behind every graded bench: it loads the bench's schematic
+reference testbench once, consumes that traversal once,
 writes each corner's supply and the bench's per-corner details in request order,
 and reduces the verdict over every visited check. A grading FAIL never changes
 the exit code -- only equivalence does -- and `Bench.summarize` adds its lines over
@@ -124,11 +125,10 @@ class Bench:
     self-tests can drive `main` against a scratch copy without writing into the
     tracked tree.
 
-    `grade_extracted(cfg, envelope, tb)`, when given, evaluates the extracted leg
-    and returns the grading.json document (None: the bench writes only
-    equivalence.json): a bench passes its per-corner checks to `grade_corners`,
-    which takes the corners from `pex_equivalence.extracted_corners(envelope, tb)`
-    and assembles the document. `summarize(grading)` returns the lines over that
+    `grade_corner(cid, supply, raw, reference_tb)`, when given, is the bench's
+    evaluator for one extracted corner, from which `grade_corners` assembles the
+    grading.json document (None: the bench writes only equivalence.json).
+    `summarize(grading)` returns the lines over that
     document for the end-of-run report: `grading_summary` unless the bench supplies
     its own, or nothing for an explicit None.
     """
@@ -136,7 +136,7 @@ class Bench:
     leaf: str               # klt pex --top and the layout/analog/<leaf>/ GDS dir
     bench: str              # sim/<bench> directory; also the run_store_evidence name
     reference_report: Path  # this leaf's committed schematic record (raw report)
-    grade_extracted: Callable[[Bench, dict, dict], dict] | None = None
+    grade_corner: Callable[[str, float, dict, dict], dict] | None = None
     summarize: Callable[[dict], Iterable[str]] | None = grading_summary
     variant: str = ""       # distinguishes tb-<variant>.json and its staged run and snapshot
     # Drivers: klt pex exits nonzero with envelope status fail/error for the failing
@@ -174,22 +174,23 @@ class Bench:
         return json.loads((self.reference_report.parents[2] / "testbench/tb.json").read_text())
 
 
-def grade_corners(cfg: Bench, envelope: dict, tb: dict,
-                  corner: Callable[[str, float, dict], dict]) -> dict:
+def grade_corners(cfg: Bench, envelope: dict, tb: dict) -> dict:
     """The grading.json document of a graded bench, assembled around its own checks.
 
-    `corner(cid, supply, raw)` is the bench's per-corner evaluator: it takes each
-    requested corner as `pex_equivalence.extracted_corners` yields it (the one
-    traversal, consumed here) and returns that corner's entry -- `checks`, its own
-    check rows, and whatever else it records per corner. Entries are written in
+    `cfg.grade_corner(cid, supply, raw, reference_tb)` takes each requested corner
+    as `pex_equivalence.extracted_corners` yields it (the one traversal, consumed
+    here) with `cfg.load_reference_tb()` (read once), and returns that corner's
+    entry -- `checks`, its own check rows, and whatever else it records per corner.
+    Entries are written in
     request order under `{"supply_v": supply, ...}`, so of a repeated corner id
     the later entry is the displayed one, while `all_pass` is reduced over every
     visited corner's checks and keeps the earlier failure.
     """
+    reference_tb = cfg.load_reference_tb()
     corners: dict[str, dict] = {}
     all_pass = True
     for cid, supply, raw in pex_equivalence.extracted_corners(envelope, tb):
-        entry = corner(cid, supply, raw)
+        entry = cfg.grade_corner(cid, supply, raw, reference_tb)
         corners[cid] = {"supply_v": supply, **entry}
         all_pass = all_pass and all(r["verdict"] == "pass" for r in entry["checks"])
     return {"leaf": cfg.leaf, "leg": "extracted", "all_pass": all_pass, "corners": corners}
@@ -394,7 +395,7 @@ def run_bench(cfg: Bench, args: argparse.Namespace, repo: Path) -> int:
     diagnostic_only = (
         r.returncode != 0
         and not cfg.check_nonzero_envelope
-        and cfg.grade_extracted is not None
+        and cfg.grade_corner is not None
         and envelope.get("status") == "not_checked"
         and envelope.get("passed", 0) > 0
     )
@@ -430,7 +431,7 @@ def run_bench(cfg: Bench, args: argparse.Namespace, repo: Path) -> int:
     (stage / RUN_OUTPUTS["equivalence"]).write_text(json.dumps(
         {"reference_record": str(cfg.reference_report.relative_to(REPO)), "rel_tol": REL_TOL,
          "equivalent": ok, "rows": rows}, indent=1) + "\n")
-    grading = None if cfg.grade_extracted is None else cfg.grade_extracted(cfg, envelope, tb)
+    grading = None if cfg.grade_corner is None else grade_corners(cfg, envelope, tb)
     if grading is not None:
         if diagnostic_only:
             grading["diagnostic_only"] = True
