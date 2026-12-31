@@ -139,11 +139,11 @@ def _prepare_scratch_leaf(
 
     _, committed_meta, artifacts_dir = _latest_committed_record(leaf)
 
-    def frozen_isolation_layers(gds_path: Path, top: str, erc_spec_path: Path) -> dict:
-        assert (gds_path, top, erc_spec_path) == (
+    def frozen_isolation_layers(gds_path: Path, top: str, erc_spec: dict) -> dict:
+        assert (gds_path, top, erc_spec) == (
             scratch_root / cfg.gds,
             leaf,
-            scratch_root / cfg.erc_spec,
+            json.loads((scratch_root / cfg.erc_spec).read_text(encoding="utf-8")),
         )
         return committed_meta["stages"]["erc"]["isolation_layers"]
 
@@ -675,7 +675,9 @@ def test_live_isolation_layer_measurements_match_committed_records():
         cfg = _load_leaf_module(leaf).CONFIG
         _, committed_meta, _ = _latest_committed_record(leaf)
         measured = run_checks_common.measure_isolation_layers(
-            REPO_ROOT / cfg.gds, leaf, REPO_ROOT / cfg.erc_spec
+            REPO_ROOT / cfg.gds,
+            leaf,
+            json.loads((REPO_ROOT / cfg.erc_spec).read_text(encoding="utf-8")),
         )
         assert measured == committed_meta["stages"]["erc"]["isolation_layers"], leaf
 
@@ -971,6 +973,49 @@ def test_build_meta_direct_call_records_the_reference_of_the_request_it_is_given
     by_path = {entry["path"]: entry["content_hash"] for entry in meta["provenance"]["inputs"]}
     assert by_path[cfg.lvs_request] == native_lvs.content_hash
     assert by_path[renamed_rel] == run_checks_common.sha256_file(scratch_root / renamed_rel)
+
+
+def test_build_meta_binds_erc_spec_digest_to_the_bytes_it_measured(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A spec replaced after its first read must not split the isolation
+    declaration from the provenance digest (issue #1808)."""
+    scratch_root, fake_pdk, _, cfg, frozen_reports, _ = _prepare_scratch_leaf(
+        tmp_path, "dplus_pullup", monkeypatch
+    )
+    spec_path = scratch_root / cfg.erc_spec
+    original = spec_path.read_bytes()
+    read_bytes = Path.read_bytes
+
+    def replace_after_read(path: Path) -> bytes:
+        data = read_bytes(path)
+        if path == spec_path:
+            path.write_bytes(b'{"ties": [{"isolation_boxes": [[0, 0, 1, 1]]}]}')
+        return data
+
+    measured: list[dict] = []
+
+    def record_spec(gds_path: Path, top: str, erc_spec: dict) -> dict:
+        measured.append(erc_spec)
+        return {}
+
+    native_lvs = run_checks_common.load_native_lvs_request(cfg)
+    monkeypatch.setattr(Path, "read_bytes", replace_after_read)
+    monkeypatch.setattr(run_checks_common, "measure_isolation_layers", record_spec)
+    meta = run_checks_common.build_meta(
+        cfg,
+        {stage: json.loads(text) for stage, text in frozen_reports.items()},
+        str(fake_pdk),
+        "20261231-000000-338f1e9-dplus_pullup",
+        None,
+        native_lvs=native_lvs,
+        git_revision=run_checks_common.run_flow.git_revision(),
+    )
+
+    assert spec_path.read_bytes() != original
+    assert measured == [json.loads(original)]
+    by_path = {entry["path"]: entry["content_hash"] for entry in meta["provenance"]["inputs"]}
+    assert by_path[cfg.erc_spec] == run_checks_common.sha256_bytes(original)
 
 
 @pytest.mark.parametrize("leaf", LEAVES)
