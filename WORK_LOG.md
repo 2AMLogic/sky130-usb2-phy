@@ -11,8 +11,92 @@ by the Guide triage agent. Newest entries first.
 
 ## Entries
 
+### 2026-12-31
+
+- **PR #1668**: Remove the analog evidence lint's integrity re-exports
+- **PR #1652**: Render the differential PEX stimulus from the sensitivity deck
+- **Issue #1657** (closed): Remove the analog evidence lint's integrity re-exports
+- **Issue #1517** (closed): Remove the temporary stage mapping from UTMI post-layout evidence lint
+- **Issue #1516** (closed): Use one status map for UTMI post-layout stage attempts
+- **Issue #1641** (closed): Render the differential PEX stimulus from the sensitivity deck
+
 ### 2026-12-30
 
+- **PR #1651**: Resolve both PVT matrix files through the approved catalog
+- **PR #1643**: Share the real-top identity check between the physical and post-layout record lints
+- **PR #1532**: Run the complete UTMI port-level suite once after layout
+- **PR #1647**: Share the stimulus cards across the single-ended receiver decks
+- **PR #1633**: refactor: share SKY130 ERC isolation definitions
+- **PR #1648**: Preserve PVT netlist snapshots on late collisions
+- **PR #1635**: flow: store parsed request values directly in the linter
+- **PR #1644**: refactor(flow): use one formatter for flow record metadata comments
+- **PR #1642**: Use the retained launch bytes for UTMI STA and DRC record metadata
+- **PR #1631**: Archive the original KLT stderr transcript
+- **PR #1639**: sim: refresh the DUT shims named by the PEX decks
+- **PR #1640**: Build finite PEX comparison rows before appending
+- **PR #1638**: Share the stored evidence section in PVT and Monte Carlo records
+- **PR #1637**: Resolve the simulation record matrix ID once in render_record
+- **PR #1634**: Share the toolchain provenance section in UTMI record writers
+- **PR #1636**: Generate D+ pull-up PEX probes from the nominal tolerance bench
+- **PR #1632**: refactor: require explicit report names for cited_artifacts
+- **PR #1613**: refactor(sim): use the staged .request.json basename for mismatch batch submission and lookup
+- **PR #1539**: Remove XcvrSelect from the full-speed UTMI interface
+- **PR #1585**: Remove repeated entry validation from the artifact duplicate scan
+- **PR #1602**: Share the committed UTMI SPEF and SDF paths
+- **PR #1614**: Use one grader result and tier summary in the signoff CLI
+- **PR #1615**: refactor: reuse the artifact-path projection in UTMI record lint
+- **PR #1611**: Read the receiver snapshot fixture paths from its testbench
+- **PR #1616**: Compute supersession once per flow record
+- **PR #1617**: Share the curated LVS request basename across analog checks
+- **PR #1612**: refactor(flow): pass the routed DEF between UTMI sweep corners in memory
+- **PR #1601**: Generate differential receiver PEX probes from the sensitivity bench
+- **PR #1609**: Share the SKY130 ngspice model identity across simulation harnesses
+- **PR #1610**: refactor: share UTMI clock port names across flow checks
+- **PR #1580**: refactor: move shared timing predicates out of the flow record linter
+- **PR #1595**: Set JSON output once in the analog leaf check runner
+- **PR #1597**: fix: use declared netlist paths for receiver testbench decks
+- **PR #1582**: Use one writer for physical stage inputs
+- **PR #1592**: Derive LVS warning rows and supply pairings in one module
+- **PR #1589**: Count receiver test J runs using the packet field boundaries
+- **PR #1583**: Use shared UTMI physical report filenames in digital signoff
+- **Issue #1627** (closed): Resolve both PVT matrix files through the approved catalog
+- **Issue #1625** (closed): Share the real-top identity check between the physical and post-layout record lints
+- **Issue #980** (closed): Move the two register-reading tests out of the UTMI top suite: at least one fails in all 32 netlist reports, and each post-layout run simulates the suite twice to excuse them
+- **Issue #1626** (closed): Share the stimulus cards across the single-ended receiver decks
+- **Issue #1606** (closed): Use one definition for SKY130 ERC isolation layers and work item
+- **Issue #1623** (closed): Share exclusive netlist snapshot creation between PVT and PEX
+- **Issue #1624** (closed): Store parsed request values directly in the flow linter
+- **Issue #1630** (closed): Use one formatter for flow record metadata comments
+- **Issue #1622** (closed): Use the retained launch bytes for UTMI STA and DRC record metadata
+- **Issue #1620** (closed): Archive the original KLT stderr transcript
+- **Issue #1621** (closed): Refresh the DUT shims named by the PEX decks
+- **Issue #1629** (closed): Build each finite PEX comparison row before appending it
+- **Issue #1628** (closed): Share the stored evidence section in PVT and Monte Carlo records
+- **Issue #1618** (closed): Resolve the simulation record matrix ID once in render_record
+- **Issue #1607** (closed): Share the toolchain provenance section in UTMI record writers
+- **Issue #1619** (closed): Generate D+ pull-up PEX probes from the nominal tolerance bench
+- **Issue #1608** (closed): Require explicit report names for cited_artifacts
+- **Issue #1598** (closed): Use the staged .request.json basename for mismatch batch submission and lookup
+- **Issue #1077** (closed): Remove the unused XcvrSelect input from usb_utmi_top (DR-0014 Decision 4, awaiting ratification)
+- **Issue #1569** (closed): Remove repeated entry validation from the artifact duplicate scan
+- **Issue #1579** (closed): Share the committed UTMI SPEF and SDF paths across the writer and evidence checks
+- **Issue #1604** (closed): Use one grader result and tier summary in the signoff CLI
+- **Issue #1593** (closed): Reuse the artifact-path projection in UTMI record lint
+- **Issue #1596** (closed): Read the receiver snapshot fixture paths from its testbench
+- **Issue #1603** (closed): Pass one supersession flag to the flow record checks
+- **Issue #1591** (closed): Declare request-lvs-curated.json once for the five layout leaves
+- **Issue #1599** (closed): Pass the routed DEF directly between UTMI sweep corners
+- **Issue #1588** (closed): Generate differential receiver PEX probes from the sensitivity bench
+- **Issue #1605** (closed): Declare the SKY130 ngspice model library once for PVT and Monte Carlo
+- **Issue #1600** (closed): Drop duplicate clk_144 and clk_utmi declarations from UTMI flow checks
+- **Issue #1558** (closed): Move shared timing predicates out of the flow record linter
+- **Issue #1590** (closed): Select digital item 7 artifact rows in one pass
+- **Issue #1555** (closed): Set JSON output once in the analog leaf check runner
+- **Issue #1563** (closed): Use the declared netlist path for generated receiver testbench decks
+- **Issue #1565** (closed): Route PAR, extraction and LVS through write_input
+- **Issue #1573** (closed): Derive LVS warning rows and supply pairings in one module
+- **Issue #1572** (closed): Count receiver test J runs using the packet field boundaries
+- **Issue #1562** (closed): Use the shared UTMI physical report names in digital signoff
 - **Issue #1566** (closed): Use the actual archive path in the synthesis FV request citation
 - **PR #1584**: Use the actual archive path in the synthesis FV request citation
 - **Issue #1560** (closed): Drop the stale claim in flow/README.md that the UTMI stub cocotb suite is still kept
@@ -1290,8 +1374,4 @@ by the Guide triage agent. Newest entries first.
 
 - **PR #249**: feat: pair MIM caps in driver LVS reference and mint record
 - **Issue #220** (closed): T1 items 2-4, 11 (analog layout): lay out the differential_driver leaf with DRC, LVS and ERC supply evidence
-
-### 2026-10-31
-
-- **PR #247**: Bump Repo Skills 0.24.7 -> 0.25.1
 
