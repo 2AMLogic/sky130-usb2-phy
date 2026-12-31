@@ -3189,6 +3189,16 @@ def test_analog_lint_reads_a_skipped_tie_by_its_rule_id(lint_edited_erc, skipped
     )
 
 
+def test_analog_lint_rejects_nonempty_erc_findings_with_zero_count(lint_edited_erc):
+    path, findings = lint_edited_erc(
+        lambda report: dict(report, erc_findings=[{"rule": "erc.supply_short"}])
+    )
+
+    assert findings_msg(findings, "analog-layout") == [
+        f"{path.name}: frozen erc-supply-report.json is not clean (erc_status='clean', findings=0)"
+    ]
+
+
 @pytest.mark.parametrize(
     "erc_copy",
     [{}, {"erc_status": None, "erc_finding_count": None, "nets": None, "erc_coverage": None, "provenance": None}],

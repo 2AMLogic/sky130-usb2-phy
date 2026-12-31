@@ -329,6 +329,15 @@ def supply_to_signal_pairings(lvs: dict) -> list[dict]:
     ]
 
 
+def analog_erc_connectivity_clean(erc_report: dict) -> bool:
+    """Whether analog supply connectivity is clean. The overall `status` may be `clean_partial`."""
+    return (
+        erc_report.get("erc_status") == "clean"
+        and erc_report.get("erc_finding_count") == 0
+        and not erc_report.get("erc_findings")
+    )
+
+
 def analog_erc_fields(erc_report: dict) -> dict:
     """The eleven `stages.erc` fields an analog layout record takes from an ERC envelope.
 
