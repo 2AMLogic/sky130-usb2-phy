@@ -273,6 +273,29 @@ def test_physical_writer_and_linter_share_hold_slack_predicate():
     assert check_records.hold_slack_ok is record_projections.hold_slack_ok
 
 
+def test_flow_and_signoff_share_the_record_reader(tmp_path: Path):
+    probe = """
+import json, sys
+from pathlib import Path
+sys.path[:0] = ["flow", "signoff"]
+import check, record_projections, run_flow
+
+root = Path(sys.argv[1])
+(root / "good.md").write_text('<!-- record-meta\\n{"a": "\\u00b5"}\\n-->\\n', encoding="utf-8")
+(root / "bad.md").write_text("<!-- record-meta\\n{not json}\\n-->\\n", encoding="utf-8")
+for read in (run_flow.read_record_meta, check._record_meta):
+    assert read is record_projections.read_record_meta
+    assert read(root / "good.md") == {"a": "\\u00b5"}
+    for name, error in (("absent.md", FileNotFoundError), ("bad.md", json.JSONDecodeError)):
+        try:
+            read(root / name)
+        except error:
+            continue
+        raise AssertionError(name)
+"""
+    subprocess.run([sys.executable, "-c", probe, str(tmp_path)], cwd=REPO_ROOT, check=True)
+
+
 @pytest.mark.parametrize("writer", [
     "run_synth_utmi_top", "run_physical_utmi_top", "postlayout_verify_utmi_top",
 ])

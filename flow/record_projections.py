@@ -33,7 +33,8 @@ ERC deck, shared by the analog runner, the flow lint and `signoff/check.py`.
 
 `parse_record_meta` (#1218) decodes a flow record's `<!-- record-meta ... -->`
 header for the flow drivers, the signoff gate and the flow lint, and raises
-`RecordMetaMarkerError` when a header marker is missing. `format_record_meta`
+`RecordMetaMarkerError` when a header marker is missing. `read_record_meta` is
+its UTF-8 file reader for the flow drivers and the signoff gate. `format_record_meta`
 (#1630) writes that header for the four record renderers.
 
 `LAYOUT_OF_RECORD_CORNER` and `LAYOUT_OF_RECORD_DECISION` (#1271) name the UTMI
@@ -47,7 +48,8 @@ derived from that build.
 roles, synthesis and the SDF delay, shared by the physical and post-layout
 drivers and the signoff gate.
 
-This module uses only the standard library. Callers supply all input data.
+This module uses only the standard library. `read_record_meta` is the one
+function that reads a file; callers of the others supply all input data.
 """
 
 from __future__ import annotations
@@ -270,6 +272,14 @@ def parse_record_meta(text: str):
     if end == -1:
         raise RecordMetaMarkerError(f"unterminated `{RECORD_META_OPEN}` block")
     return json.loads(text[start:end])
+
+
+def read_record_meta(path: Path):
+    """`parse_record_meta` of the record file at `path`, read as UTF-8.
+
+    File, decoding and parse errors all reach the caller unchanged.
+    """
+    return parse_record_meta(path.read_text(encoding="utf-8"))
 
 
 def supply_net_correspondence(lvs_report: dict, supply_nets: Iterable[str]) -> list[dict]:

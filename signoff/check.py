@@ -107,7 +107,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     UTMI_NOMINAL_CORNER,
     fv_netlist_source,
     is_pinned_erc_deck,
-    parse_record_meta,
+    read_record_meta as _record_meta,
     sdf_is_annotated,
 )
 from utmi_port_suite import UTMI_PORT_TESTS, port_suite_passed  # noqa: E402
@@ -1028,11 +1028,6 @@ def check_item9_complete(members: list[dict], root: Path | None = None) -> bool:
     if not missing:
         print(f"ok   {name}: every verification/ and sim/*/testbench/ file is inventoried")
     return not missing
-
-
-def _record_meta(path: Path) -> dict:
-    """The JSON block of a flow record's `<!-- record-meta ... -->` header."""
-    return parse_record_meta(path.read_text(encoding="utf-8"))
 
 
 def _set_digest(members: dict[str, str]) -> str:

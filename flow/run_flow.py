@@ -46,8 +46,9 @@ sys.path.insert(0, str(FLOW_DIR))
 from record_projections import (  # noqa: E402  (path set above on purpose)
     RECORD_SCHEMA as RECORD_SCHEMA,
     is_sentinel,
-    parse_record_meta,
+    parse_record_meta as parse_record_meta,
     pass_problem,
+    read_record_meta,
 )
 
 # Appended, never inserted at the front: `sim/check_records.py` would shadow
@@ -436,10 +437,6 @@ def render_toolchain_provenance(provenance: dict) -> str:
 - klt by stage: `{json.dumps(provenance['klt_version_by_stage'])}`
 - KLayout {provenance['klayout_version']}, OpenROAD {provenance['openroad_version']}
 - PDK: {json.dumps(provenance['pdk'])}"""
-
-
-def read_record_meta(path: Path) -> dict:
-    return parse_record_meta(path.read_text(encoding="utf-8"))
 
 
 def latest_record_with_meta(records_dir: Path, corner: str, kind: str) -> tuple[str, dict] | None:
