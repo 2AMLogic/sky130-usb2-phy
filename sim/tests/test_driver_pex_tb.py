@@ -30,10 +30,6 @@ def edit(path, old, new):
     path.write_bytes(data.replace(old, new))
 
 
-def test_committed_deck_is_fresh():
-    assert gen.main(["--check"]) == 0
-
-
 def test_check_catches_a_pex_only_edit_and_refresh_restores_it(scratch, capsys):
     edit(scratch / DECK, b"cdp dp 0 50p", b"cdp dp 0 51p")
 

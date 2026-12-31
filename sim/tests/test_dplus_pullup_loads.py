@@ -56,16 +56,12 @@ def report(ohm, per_corner=None):
     return synthetic_report(MATRIX, values_for)
 
 
-# ---- one source: the committed files are the renderer's, and agree with each other
+# ---- one source: the committed files agree with each other
 
 def test_the_three_loads_are_the_assessments():
     assert LOADS == [14250, 15750, 24800]
     assert [gen.bench(o) for o in LOADS] == ["dplus-pullup-load-14k25", "dplus-pullup-load-15k75",
                                               "dplus-pullup-load-24k80"]
-
-
-def test_committed_testbench_inputs_are_fresh():
-    assert gen.main(["--check"]) == 0
 
 
 @pytest.mark.parametrize("ohm", LOADS)

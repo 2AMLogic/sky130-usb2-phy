@@ -908,10 +908,11 @@ resistance (off by the ratio of the two loads). The three benches are
 therefore not hand-written: `sim/make_dplus_pullup_load_tb.py` renders each
 deck and `tb.json` from one value per bench, which is the only source of the
 deck's 18 load resistors, `trim.load_ohm` and the constant in the two `expr`
-measurements. `--check` exits 1 when a committed file is stale, and
-`sim/tests/test_dplus_pullup_loads.py` runs it and also compares the three
-places in the committed files with each other. The nominal bench is not
-rendered and keeps its 15 kohm.
+measurements. `--check` exits 1 when a committed file is stale;
+`sim/tests/test_tb_generator_cli.py` runs it against the committed files, and
+`sim/tests/test_dplus_pullup_loads.py` compares the three places in those
+files with each other. The nominal bench is not rendered and keeps its
+15 kohm.
 
 ```bash
 python3 sim/make_dplus_pullup_load_tb.py --check
