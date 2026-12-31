@@ -15,7 +15,7 @@ import shutil  # noqa: E402
 
 import pytest  # noqa: E402
 
-from harness import artifact_manifest as _am, evidence_store as _es, matrix as _mx  # noqa: E402
+from harness import evidence_store as _es, matrix as _mx  # noqa: E402
 from harness.integrity import sha256_file  # noqa: E402
 
 
