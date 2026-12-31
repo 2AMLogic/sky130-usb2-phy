@@ -871,21 +871,15 @@ class FileReads:
         return document if isinstance(document, dict) else None
 
     @cached_property
-    def clock_coverage_inputs(self) -> tuple[str | None, str | None]:
-        """The as-built netlist's and the SDF's text, decoded once per lint for
-        every post-layout record's clock coverage; `None` for a missing file."""
-        return (
-            self.text(REPO_ROOT / LAYOUT_OF_RECORD_PATHS["verilog"]),
-            self.text(REPO_ROOT / POSTLAYOUT_OUTPUT_PATHS["sdf"]),
-        )
-
-    @cached_property
     def clock_coverage(self) -> dict | Exception:
-        """Clock-domain coverage of `clock_coverage_inputs`, derived once per
-        lint, or the error deriving it raised, for every eligible record to
-        report. Ask only when both inputs are there."""
+        """Clock-domain coverage of the as-built netlist and the SDF, derived
+        once per lint, or the error deriving it raised, for every eligible
+        record to report. The decoded text is not kept. Ask only when both
+        files are there; a decoding error is raised to each caller."""
+        netlist_text = self.text(REPO_ROOT / LAYOUT_OF_RECORD_PATHS["verilog"])
+        sdf_text = self.text(REPO_ROOT / POSTLAYOUT_OUTPUT_PATHS["sdf"])
         try:
-            return clock_domain_coverage(*self.clock_coverage_inputs)
+            return clock_domain_coverage(netlist_text, sdf_text)
         except Exception as exc:
             return exc.with_traceback(None)
 
@@ -3198,15 +3192,16 @@ def check_postlayout(
     if set(domains) != set(CLOCK_PORTS):
         findings.add(tag, f"{name}: clock_domain_coverage must cover both {CLOCK_PORTS}")
     netlist_rel = LAYOUT_OF_RECORD_PATHS["verilog"]
-    netlist_path = REPO_ROOT / netlist_rel
-    netlist_text, sdf_text = reads.clock_coverage_inputs
-    if netlist_text is None or sdf_text is None:
+    # Both files are looked at for every record, superseded ones included.
+    netlist_digest = reads.digest(REPO_ROOT / netlist_rel)
+    sdf_digest = reads.digest(REPO_ROOT / POSTLAYOUT_OUTPUT_PATHS["sdf"])
+    if netlist_digest is None or sdf_digest is None:
         findings.add(tag, f"{name}: cannot re-derive clock_domain_coverage -- {netlist_rel} or {sdf_rel} is missing")
     elif sdf_rel not in replaced and (
         # A superseded record's coverage is re-derived only while the netlist
         # on disk is still the one it pinned (issue #716).
         not is_superseded
-        or reads.digest(netlist_path) == hashed.get(netlist_rel)
+        or netlist_digest == hashed.get(netlist_rel)
     ):
         # Re-derive coverage only from the bytes this run actually used.
         derived = reads.clock_coverage
