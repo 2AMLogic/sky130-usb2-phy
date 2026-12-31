@@ -437,10 +437,11 @@ def lint_all(sim_dir: Path = mx.SIM_DIR) -> list[str]:
         if matrix_id != mx.LEGACY_ID and not path.is_file():
             continue  # optional supplemental matrix
         try:
-            if mx.load(path).matrix_id != matrix_id:
-                problems.append(f"{cfg['file']}: declares a different matrix id than {matrix_id!r}")
-        except (OSError, ValueError, mx.MatrixError) as exc:
-            problems.append(f"{cfg['file']}: {exc}")
+            mx.load_by_id(matrix_id, sim_dir=sim_dir)
+        except mx.MatrixIdMismatch as exc:
+            problems.append(str(exc))
+        except (OSError, ValueError) as exc:
+            problems.append(f"{path.name}: {exc}")
     experiments = sorted(sim_dir.iterdir())
     for exp in (p for p in experiments if (p / "testbench" / "tb.json").is_file()):
         problems += [f"{exp.name}: {p}" for p in lint_experiment(exp, read_pins, read_manifest)]

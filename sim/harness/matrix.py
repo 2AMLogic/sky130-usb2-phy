@@ -92,6 +92,10 @@ class MatrixError(ValueError):
     pass
 
 
+class MatrixIdMismatch(MatrixError):
+    """An approved matrix was found in another matrix's catalog file."""
+
+
 @dataclass(frozen=True)
 class Matrix:
     pdk: dict
@@ -172,12 +176,14 @@ def load(path: Path = CORNERS_JSON) -> Matrix:
     return from_bytes(Path(path).read_bytes())
 
 
-def load_by_id(matrix_id: str) -> Matrix:
-    """The approved matrix with this id, from its catalog file under `SIM_DIR`."""
-    return load_by_id_with_bytes(matrix_id)[0]
+def load_by_id(matrix_id: str, *, sim_dir: Path | None = None) -> Matrix:
+    """The approved matrix with this id, from its catalog file under `sim_dir` (default `SIM_DIR`)."""
+    return load_by_id_with_bytes(matrix_id, sim_dir=sim_dir)[0]
 
 
-def load_by_id_with_bytes(matrix_id: str) -> tuple[Matrix, bytes]:
+def load_by_id_with_bytes(
+    matrix_id: str, *, sim_dir: Path | None = None
+) -> tuple[Matrix, bytes]:
     """`(matrix, raw)`: the approved matrix with this id and the bytes it was validated from.
 
     Both come from one read of the matrix's file, so a runner that freezes `raw` as evidence
@@ -187,11 +193,15 @@ def load_by_id_with_bytes(matrix_id: str) -> tuple[Matrix, bytes]:
     """
     if matrix_id not in APPROVED_MATRICES:
         raise MatrixError(f"matrix {matrix_id!r} is not approved {sorted(APPROVED_MATRICES)}")
-    path = SIM_DIR / APPROVED_MATRICES[matrix_id]["file"]
+    if sim_dir is None:
+        sim_dir = SIM_DIR
+    path = sim_dir / APPROVED_MATRICES[matrix_id]["file"]
     raw = path.read_bytes()
     matrix = from_bytes(raw)
     if matrix.matrix_id != matrix_id:
-        raise MatrixError(f"{path.name} declares {matrix.matrix_id!r}, expected {matrix_id!r}")
+        raise MatrixIdMismatch(
+            f"{path.name} declares {matrix.matrix_id!r}, expected {matrix_id!r}"
+        )
     return matrix, raw
 
 
