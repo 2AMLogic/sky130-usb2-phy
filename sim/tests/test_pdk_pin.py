@@ -85,7 +85,7 @@ def test_missing_sources_is_unknown_not_a_match(home):
     assert "unknown" in str(exc.value) and NEW in str(exc.value)
 
 
-def test_matching_revision_passes_the_revision_check(home, monkeypatch):
+def test_matching_revision_passes_the_revision_check(home):
     fake_tree(home / ".ciel", NEW)
     # the fake library has no corner sections, so check_env stops at the section check, after
     # the revision check has already accepted the tree

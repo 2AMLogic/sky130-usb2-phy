@@ -904,7 +904,7 @@ def test_no_storage_locations_in_committed_manifests():
     assert r.returncode == 1 and r.stdout == ""
 
 
-def test_store_cli_refuses_a_tracked_staging_dir(tmp_path, monkeypatch, capsys):
+def test_store_cli_refuses_a_tracked_staging_dir(monkeypatch, capsys):
     sys.path.insert(0, str(REPO / "sim"))
     import run_store_evidence
 

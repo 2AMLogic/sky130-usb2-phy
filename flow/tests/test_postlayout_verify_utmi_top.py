@@ -101,7 +101,7 @@ def test_fv_request_substitutes_sources_and_sdf_and_runs_the_whole_module(tmp_pa
     assert request["engine"] == "icarus"
 
 
-def test_fv_template_cannot_combine_functional_with_sdf(tmp_path, monkeypatch):
+def test_fv_template_cannot_combine_functional_with_sdf(tmp_path):
     template = tmp_path / "t.json"
     doc = json.loads(pv.TEMPLATES["functional_verification"].read_text())
     doc["options"]["defines"] = {"FUNCTIONAL": "1"}

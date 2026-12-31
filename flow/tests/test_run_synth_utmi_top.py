@@ -204,7 +204,7 @@ def test_a_newer_run_directory_does_not_stand_in_for_the_netlist(tmp_path, monke
 
 
 @pytest.mark.parametrize("run_id", [ABSENT, None, ""], ids=["absent", "null", "empty"])
-def test_synth_once_refuses_an_external_netlist_without_a_run_id(tmp_path, monkeypatch, run_id):
+def test_synth_once_refuses_an_external_netlist_without_a_run_id(monkeypatch, run_id):
     response = external_envelope()
     if run_id is ABSENT:
         del response["run_id"]
@@ -216,7 +216,7 @@ def test_synth_once_refuses_an_external_netlist_without_a_run_id(tmp_path, monke
     assert "`synthesize.run_id`" in str(raised.value)
 
 
-def test_synth_once_refuses_an_external_netlist_without_a_toplevel(tmp_path, monkeypatch):
+def test_synth_once_refuses_an_external_netlist_without_a_toplevel(monkeypatch):
     response = external_envelope()
     del response["hdl_toplevel"]
     record_run_klt(monkeypatch, response)

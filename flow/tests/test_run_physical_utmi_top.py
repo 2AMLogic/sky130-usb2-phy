@@ -721,7 +721,7 @@ def test_the_rendered_power_section_discloses_the_correspondence_artifact():
     assert disclosed, "no standing physical record carries a power_connectivity verdict"
 
 
-def test_erc_gates(tmp_path):
+def test_erc_gates():
     # The committed form (issue #954): `--omit-antenna-tables` keeps only the
     # non-passing rows in `gates[]` and counts every gate in `antenna_summary`.
     ok = {"status": "violations", "erc_status": "clean", "erc_finding_count": 0,
