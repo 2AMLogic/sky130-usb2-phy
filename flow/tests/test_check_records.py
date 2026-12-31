@@ -5938,6 +5938,24 @@ def test_postlayout_failed_coverage_derivation_is_reported_for_every_record(
     assert len(attempts) == 1
 
 
+@pytest.mark.parametrize("rel", ["layout/usb_utmi_top.asbuilt.v", "layout/usb_utmi_top.sdf"])
+def test_postlayout_undecodable_coverage_input_fails_every_eligible_record(
+    monkeypatch: pytest.MonkeyPatch, rel: str
+):
+    """A decoding error is not swallowed or remembered as a result: each
+    eligible record that asks for the coverage raises it."""
+    path, meta = current_postlayout_record()
+    by_filename = {p.name: read_meta(p) for p in path.parent.glob("*.md")}
+    serve_file(monkeypatch, check_records.REPO_ROOT / rel, b"\xff")
+    reads = check_records.FileReads()
+
+    for record in (path, path.with_name("another-record.md")):
+        with pytest.raises(UnicodeDecodeError):
+            check_records.check_postlayout(
+                meta, record, check_records.Findings(), by_filename=by_filename, reads=reads
+            )
+
+
 def test_postlayout_sdf_is_read_once_for_provenance_and_coverage(monkeypatch: pytest.MonkeyPatch):
     """The SDF's provenance digest and the clock coverage come from one read (issue #703).
 
@@ -6236,6 +6254,14 @@ def test_superseded_postlayout_record_with_replaced_layout_inputs_skips_coverage
     opens = count_opens(monkeypatch, netlist_path)
     reads = check_records.FileReads()
     findings = check_records.Findings()
+    derivations: list[None] = []
+    real_coverage = check_records.clock_domain_coverage
+
+    def counting_coverage(netlist_text, sdf_text):
+        derivations.append(None)
+        return real_coverage(netlist_text, sdf_text)
+
+    monkeypatch.setattr(check_records, "clock_domain_coverage", counting_coverage)
 
     check_records.check_freshness(meta, path, findings, is_superseded=True, reads=reads)
 
@@ -6249,6 +6275,7 @@ def test_superseded_postlayout_record_with_replaced_layout_inputs_skips_coverage
     reported = findings_about(findings, path)
     assert not any("has changed since this record" in msg for _, msg in reported), reported
     assert opens == [netlist_path], opens
+    assert len(derivations) == (1 if replaced is None else 0)
     if replaced is None:
         assert [f for f in reported if "clock_domain_coverage" in f[1]] == expected, reported
     else:
