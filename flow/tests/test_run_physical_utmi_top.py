@@ -409,6 +409,27 @@ def test_netlist_is_staged_byte_identical_into_the_work_dir(tmp_path):
     assert digest == run_flow.sha256_file(rp.NETLIST)
 
 
+@pytest.mark.parametrize("which", ["netlist", "timed_def"])
+def test_a_corrupted_staged_copy_is_refused_with_its_own_diagnostic(tmp_path, monkeypatch, which):
+    source = tmp_path / "usb_utmi_top.def"
+    source.write_text("VERSION 5.8 ;\n")
+    work = tmp_path / "w"
+    if which == "netlist":
+        monkeypatch.setattr(rp, "NETLIST", source)
+        staged = work / source.name
+        stage = lambda: rp.stage_netlist(work)
+        expected = f"staged netlist {staged} differs from {run_flow.rel_to_repo(source)}"
+    else:
+        staged = work / rp.TIMED_DEF_DIR / source.name
+        stage = lambda: rp.stage_timed_def(work, source)
+        expected = f"staged {staged} differs from {source}"
+    monkeypatch.setattr(rp, "shutil", SimpleNamespace(
+        copy2=lambda src, dst: Path(dst).write_text("corrupted\n")))
+    with pytest.raises(run_flow.StageError) as refused:
+        stage()  # raises, so no path or digest is returned
+    assert str(refused.value) == expected
+
+
 def test_summary_names_the_netlist_par_read_not_a_source_regenerated_mid_run(tmp_path, monkeypatch):
     source = tmp_path / "usb_utmi_top.v"
     source.write_text("module usb_utmi_top(input a); endmodule\n")
