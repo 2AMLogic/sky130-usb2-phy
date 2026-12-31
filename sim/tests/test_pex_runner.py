@@ -47,6 +47,8 @@ from conftest import load_entry, pex_envelope, reference_of, track_opens
 SIM = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SIM))
 
+import make_driver_pex_tb  # noqa: E402
+import make_se_receiver_tb  # noqa: E402
 from harness import pex_equivalence, pex_runner, results, runner  # noqa: E402
 
 
@@ -525,6 +527,34 @@ def test_submitted_request_resolves_local_dependencies(tmp_path, monkeypatch, de
     fake_klt(monkeypatch, envelope_from_reference(cfg), on_submit=read_dependency)
     freeze_clock(monkeypatch)
     assert invoke(cfg, ["--stage-dir", str(tmp_path / "work")], scratch) == 0
+
+
+@pytest.mark.parametrize("bench,generator", [
+    ("diff-receiver-pex", make_se_receiver_tb),
+    ("diff-driver-pex-sq", make_driver_pex_tb),
+])
+def test_current_refresh_during_submission_preserves_snapshot(tmp_path, monkeypatch, bench, generator):
+    cfg = cfg_of(bench)
+    for tb in SIM.glob("*/testbench"):
+        shutil.copytree(tb, tmp_path / "sim" / tb.relative_to(SIM))
+    shutil.copytree(SIM.parent / "design/netlist", tmp_path / "design/netlist")
+    # Both generators resolve the requested deck through make_se_receiver_tb.
+    for module in (make_se_receiver_tb, make_driver_pex_tb):
+        monkeypatch.setattr(module, "SIM", tmp_path / "sim")
+    expected = composed_snapshot(cfg, tmp_path)
+
+    def refresh(submitted_request):
+        assert submitted_request == cfg.tb(tmp_path)
+        assert generator.main([]) == 0
+
+    fake_klt(monkeypatch, envelope_from_reference(cfg), on_submit=refresh)
+    freeze_clock(monkeypatch)
+    stage = tmp_path / "work" / (RID + cfg.suffix)
+    assert invoke(cfg, ["--stage-dir", str(stage.parent)], tmp_path) == 0
+    equiv = json.loads((stage / "equivalence.json").read_text())
+    assert equiv["equivalent"] and len(equiv["rows"]) == FACTS[bench]["rows"]
+    snap = cfg.bench_dir(tmp_path) / "netlist-snapshots" / f"{RID}{cfg.suffix}.spice"
+    assert snap.read_bytes() == expected
 
 
 @pytest.mark.parametrize("changed", ["request", "deck", "include", "restored"])
