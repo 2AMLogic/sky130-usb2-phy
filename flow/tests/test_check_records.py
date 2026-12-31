@@ -3383,21 +3383,8 @@ def test_analog_report_is_read_once_for_provenance_and_verdict(
     for part in dotted[:-1]:
         node = node[part]
     node[dotted[-1]] = edited
-    real_open = Path.open
-    opens: list[Path] = []
-
-    def open_then_agree(self: Path, *args, **kwargs):
-        if self != target:
-            return real_open(self, *args, **kwargs)
-        opens.append(self)
-        if len(opens) == 1:
-            return real_open(self, *args, **kwargs)
-        data = json.dumps(agreeing).encode("utf-8")
-        if "b" in (args[0] if args else kwargs.get("mode", "r")):
-            return io.BytesIO(data)
-        return io.TextIOWrapper(io.BytesIO(data), encoding="utf-8")
-
-    monkeypatch.setattr(Path, "open", open_then_agree)
+    opens = serve_flow_documents(
+        monkeypatch, {target: target.read_bytes()}, {target: json.dumps(agreeing).encode("utf-8")})
     findings = check_records.Findings()
     check_records.check_analog_layout(meta, path, findings, reads=check_records.FileReads())
     messages = findings_msg(findings, "analog-layout")
@@ -5553,31 +5540,6 @@ def test_physical_timing_number_differing_from_the_envelope_fails(phys_sandbox: 
         assert findings_msg(mutate_phys(phys_sandbox, set_value), "physical"), dotted
 
 
-def second_open_serves(monkeypatch: pytest.MonkeyPatch, target: Path, agreeing: dict | str) -> list[Path]:
-    """Make every open of `target` after the first serve `agreeing`.
-
-    A dict is served as JSON and a string as the UTF-8 text it is, which is
-    what an SDF is. Returns the list of opens of `target` seen so far, so a
-    test can assert how many there were. Any other path opens normally.
-    """
-    real_open = Path.open
-    opens: list[Path] = []
-    data = (json.dumps(agreeing) if isinstance(agreeing, dict) else agreeing).encode("utf-8")
-
-    def open_then_agree(self: Path, *args, **kwargs):
-        if self != target:
-            return real_open(self, *args, **kwargs)
-        opens.append(self)
-        if len(opens) == 1:
-            return real_open(self, *args, **kwargs)
-        if "b" in (args[0] if args else kwargs.get("mode", "r")):
-            return io.BytesIO(data)
-        return io.TextIOWrapper(io.BytesIO(data), encoding="utf-8")
-
-    monkeypatch.setattr(Path, "open", open_then_agree)
-    return opens
-
-
 @pytest.mark.parametrize(("report", "dotted", "edited"), [
     ("sta-report.json", ("timing", "worst_slack_ns"), 99.0),
     ("place-and-route-report.json", ("stages", "place_and_route", "status"), "second read"),
@@ -5604,7 +5566,8 @@ def test_physical_report_is_read_once_for_provenance_and_verdict(
     for part in dotted[:-1]:
         node = node[part]
     node[dotted[-1]] = edited
-    opens = second_open_serves(monkeypatch, target, agreeing)
+    opens = serve_flow_documents(
+        monkeypatch, {target: target.read_bytes()}, {target: json.dumps(agreeing).encode("utf-8")})
     findings = check_records.Findings()
     check_records.check_physical(meta, path, findings, reads=check_records.FileReads())
     messages = findings_msg(findings, "physical")
@@ -5836,7 +5799,8 @@ def test_postlayout_envelope_is_read_once_for_provenance_and_verdict(
     for part in dotted[:-1]:
         node = node[part]
     node[dotted[-1]] = edited
-    opens = second_open_serves(monkeypatch, target, agreeing)
+    opens = serve_flow_documents(
+        monkeypatch, {target: target.read_bytes()}, {target: json.dumps(agreeing).encode("utf-8")})
     findings = check_records.Findings()
     by_filename = {p.name: read_meta(p) for p in path.parent.glob("*.md")}
     check_records.check_postlayout(meta, path, findings, by_filename=by_filename, reads=check_records.FileReads())
@@ -6008,7 +5972,8 @@ def test_postlayout_sdf_is_read_once_for_provenance_and_coverage(monkeypatch: py
     )
     annotated = coverage["annotated_instances"]
     coverage["annotated_instances"] += len(unannotated)
-    opens = second_open_serves(monkeypatch, target, agreeing)
+    opens = serve_flow_documents(
+        monkeypatch, {target: target.read_bytes()}, {target: agreeing.encode("utf-8")})
     findings = check_records.Findings()
     by_filename = {p.name: read_meta(p) for p in path.parent.glob("*.md")}
     check_records.check_postlayout(meta, path, findings, by_filename=by_filename, reads=check_records.FileReads())
