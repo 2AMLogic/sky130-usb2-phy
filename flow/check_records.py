@@ -515,22 +515,12 @@ REQUEST_REQUIREMENTS: dict[str, tuple[str, ...]] = {
 EXPERIMENT_REQUEST_REQUIREMENTS: dict[str, dict[str, tuple[str, ...]]] = {
     "utmi-top": {
         "request-synth-usb_utmi_top.json": (
-            "schema",
-            "engine",
-            "sources",
-            "hdl_toplevel",
-            "pdk.cell_library",
-            "pdk.corner",
+            *REQUEST_REQUIREMENTS["request-synth-utmi_stub.json"],
             "constraints.clock_period_ns",
         ),
         # Stage 2-6 templates for the real top (issue #116): same field
         # requirements as the stub's, so the PDN and LVS power gate cannot be
         # silently dropped from them.
-        **{
-            name.replace("utmi_stub", "usb_utmi_top"): fields
-            for name, fields in REQUEST_REQUIREMENTS.items()
-            if not name.startswith(("request-synth-", "request-sta-"))
-        },
         # The P&R template keeps every inherited field but the stub's scalar
         # clock pair (issue #863). A design with two clock domains declares
         # them as a list, which is judged by `REQUEST_CLOCK_REFERENCES`'s
@@ -540,6 +530,9 @@ EXPERIMENT_REQUEST_REQUIREMENTS: dict[str, dict[str, tuple[str, ...]]] = {
             for field in REQUEST_REQUIREMENTS["request-par-utmi_stub.json"]
             if field not in SCALAR_CLOCK_FIELDS
         ),
+        "request-extract-usb_utmi_top.json": REQUEST_REQUIREMENTS["request-extract-utmi_stub.json"],
+        "request-lvs-usb_utmi_top.json": REQUEST_REQUIREMENTS["request-lvs-utmi_stub.json"],
+        "request-drc-usb_utmi_top.json": REQUEST_REQUIREMENTS["request-drc-utmi_stub.json"],
         # The real top has two clock domains (issue #117). The gating STA
         # template declares both and separates them into asynchronous groups;
         # the CDC probe declares both with no groups; the two readouts are
