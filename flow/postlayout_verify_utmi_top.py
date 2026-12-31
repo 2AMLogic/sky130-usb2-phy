@@ -361,8 +361,8 @@ def stage_inputs(work: Path, layout_digests: dict[str, str]) -> dict[str, Path]:
 
 
 def cell_library_sources(pdk_root: str, pdk: str) -> list[Path]:
-    verilog_dir = Path(pdk_root) / pdk / "libs.ref" / CELL_LIBRARY / "verilog"
-    sources = [verilog_dir / "primitives.v", verilog_dir / f"{CELL_LIBRARY}.v"]
+    libs_ref = Path(pdk_root) / pdk / "libs.ref"
+    sources = [libs_ref / model for model in run_flow.CELL_MODELS]
     missing = [str(p) for p in sources if not p.is_file()]
     if missing:
         raise StageError("missing PDK verilog source(s): " + ", ".join(missing))
