@@ -42,7 +42,8 @@ def declaration(data: bytes, path: Path, cell: str) -> tuple[re.Match[bytes], li
     header, = matches
     fields = header.group().split()
     pins = fields[2:]
-    if not pins or fields[1] != cell.encode() or len(set(pins)) != len(pins):
+    unique_pins = {pin.lower() for pin in pins}
+    if not pins or fields[1] != cell.encode() or len(unique_pins) != len(pins):
         raise ValueError(f"{path}: expected .subckt {cell} with unique pins")
     if first_card(data[:header.start()]):
         raise ValueError(f"{path}: expected only comments before .subckt")

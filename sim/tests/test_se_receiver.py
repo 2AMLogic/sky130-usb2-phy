@@ -333,6 +333,29 @@ def test_diff_pex_bad_export_is_refused_before_any_write(
     assert {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == files
 
 
+@pytest.mark.parametrize("argv", [["--check"], []], ids=["check", "refresh"])
+def test_diff_pex_rejects_case_colliding_pins_before_any_write(tmp_path, monkeypatch, capsys, argv):
+    root = copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", root)
+    export = tmp_path / DIFF_EXPORT
+    shim = (root / DIFF_PEX_DECK).with_name(DIFF_PEX_SHIM)
+    for path, original, replacement in (
+        (export, "VDD VSS DP DM RXD", "VDD VSS dm DM RXD"),
+        (shim, "DM DP RXD VDD VSS", "DM RXD VDD VSS dm"),
+    ):
+        text = path.read_text()
+        header = f".subckt differential_receiver {original}"
+        assert header in text.splitlines()
+        path.write_text(text.replace(header, f".subckt differential_receiver {replacement}"))
+
+    earlier = root / "se-receiver-dp-thresholds/testbench/tb.json"
+    earlier.write_bytes(b"{}\n")
+    assert gen.main(argv) == 2
+    error = capsys.readouterr().err
+    assert f"{DIFF_EXPORT}: expected .subckt differential_receiver with unique pins" in error
+    assert earlier.read_bytes() == b"{}\n"
+
+
 def test_clean_rewrite_preserves_every_pex_request_and_deck(tmp_path, monkeypatch):
     tmp_path = copy_generator_tree(tmp_path)
     monkeypatch.setattr(gen, "SIM", tmp_path)
