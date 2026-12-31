@@ -71,15 +71,26 @@ def test_load_rows_fails_closed(tmp_path):
         sl.load_rows(bad)
 
 
-# ---- driver-static: the mapping matches the tb and the ratified numbers ----
+# ---- every mapped bench: each mapped key is measured and checked ----
 
-def test_driver_static_measurements_all_exist_with_equivalent_checks():
-    limits = sl.measurement_limits("driver-static", DRIVER_STATIC)
-    assert limits, "driver-static must be mapped"
+@pytest.mark.parametrize("bench, tb", [
+    pytest.param("driver-static", DRIVER_STATIC, id="driver-static"),
+    pytest.param("driver-signal-quality", DRIVER_SQ, id="driver-signal-quality"),
+    pytest.param("diff-receiver-sensitivity", DIFF_RX, id="diff-receiver-sensitivity"),
+    pytest.param("se-receiver-dp-thresholds", SE_RX_DP, id="se-receiver-dp-thresholds"),
+    pytest.param("se-receiver-dm-thresholds", SE_RX_DM, id="se-receiver-dm-thresholds"),
+    pytest.param("dplus-pullup-tolerance", PULLUP, id="dplus-pullup-tolerance"),
+    pytest.param("receiver-edge-skew", SKEW, id="receiver-edge-skew"),
+])
+def test_mapped_measurements_all_exist_with_equivalent_checks(bench, tb):
+    limits = sl.measurement_limits(bench, tb)
+    assert limits, f"{bench} must be mapped"
     for name in limits:
-        assert name in DRIVER_STATIC["measure"]
-        assert name in DRIVER_STATIC["checks"]
+        assert name in tb["measure"]
+        assert name in tb["checks"]
 
+
+# ---- driver-static: the mapping matches the tb and the ratified numbers ----
 
 def test_driver_static_limit_values_match_the_ratified_rows():
     limits = sl.measurement_limits("driver-static", DRIVER_STATIC)
@@ -95,14 +106,6 @@ def test_driver_static_limit_values_match_the_ratified_rows():
 
 
 # ---- driver-signal-quality: the mapping matches the tb and the ratified numbers ----
-
-def test_driver_sq_measurements_all_exist_with_equivalent_checks():
-    limits = sl.measurement_limits("driver-signal-quality", DRIVER_SQ)
-    assert limits, "driver-signal-quality must be mapped"
-    for name in limits:
-        assert name in DRIVER_SQ["measure"]
-        assert name in DRIVER_SQ["checks"]
-
 
 def test_driver_sq_limit_values_match_the_ratified_rows():
     limits = sl.measurement_limits("driver-signal-quality", DRIVER_SQ)
@@ -129,14 +132,6 @@ def test_driver_sq_engineering_only_measurements_carry_no_limits():
 
 # ---- diff-receiver-sensitivity: the mapping matches the tb and the ratified numbers ----
 
-def test_diff_rx_measurements_all_exist_with_equivalent_checks():
-    limits = sl.measurement_limits("diff-receiver-sensitivity", DIFF_RX)
-    assert limits, "diff-receiver-sensitivity must be mapped"
-    for name in limits:
-        assert name in DIFF_RX["measure"]
-        assert name in DIFF_RX["checks"]
-
-
 def test_diff_rx_limit_values_match_the_ratified_rows():
     limits = sl.measurement_limits("diff-receiver-sensitivity", DIFF_RX)
     # vth_* has no scale, so the emitted bounds are the row numbers in V
@@ -162,15 +157,6 @@ def test_diff_rx_engineering_only_measurements_carry_no_limits():
 
 
 # ---- se-receiver-dp/dm-thresholds: the mapping matches the tb and the ratified numbers ----
-
-def test_se_rx_measurements_all_exist_with_equivalent_checks():
-    for bench, tb in (("se-receiver-dp-thresholds", SE_RX_DP), ("se-receiver-dm-thresholds", SE_RX_DM)):
-        limits = sl.measurement_limits(bench, tb)
-        assert limits, f"{bench} must be mapped"
-        for name in limits:
-            assert name in tb["measure"]
-            assert name in tb["checks"]
-
 
 def test_se_rx_limit_values_match_the_ratified_row():
     # row 6-11: the switching threshold must sit inside (0.8, 2.0) V. The tb
@@ -199,14 +185,6 @@ def test_se_rx_maps_only_the_first_crossing():
 
 
 # ---- dplus-pullup-tolerance: the mapping matches the tb and the ratified numbers ----
-
-def test_pullup_measurements_all_exist_with_equivalent_checks():
-    limits = sl.measurement_limits("dplus-pullup-tolerance", PULLUP)
-    assert limits, "dplus-pullup-tolerance must be mapped"
-    for name in limits:
-        assert name in PULLUP["measure"]
-        assert name in PULLUP["checks"]
-
 
 def test_pullup_limit_values_match_the_ratified_row():
     # row 6-14's trim-code existential, carried by the two extreme codes as
@@ -268,18 +246,11 @@ def test_pullup_control_interface_row_is_a_harness_cross_check_never_a_request_l
 
 # ---- receiver-edge-skew: row 6-17's window (issue #900, DR-0018) ----
 
-def test_skew_offsets_all_exist_with_equivalent_checks():
-    limits = sl.measurement_limits("receiver-edge-skew", SKEW)
-    assert limits, "receiver-edge-skew must be mapped"
-    assert set(limits) == SKEW_OFFSETS and len(SKEW_OFFSETS) == 24
-    for name in limits:
-        assert name in SKEW["measure"] and name in SKEW["checks"]
-
-
 def test_skew_limit_values_are_row_6_17s_window_in_raw_seconds():
     # the offsets scale raw seconds to ns, so klt grades +/-20.833e-9 while the
     # record's limits column prints the ratified +/-20.833 ns
     limits = sl.measurement_limits("receiver-edge-skew", SKEW)
+    assert set(limits) == SKEW_OFFSETS and len(SKEW_OFFSETS) == 24
     for name, entry in limits.items():
         assert entry["row"] == "6-17" and entry["role"] == "skew"
         assert entry["limits"] == {"min": -20.833e-09, "max": 20.833e-09}
