@@ -5,6 +5,7 @@ import argparse
 import json
 import re
 import sys
+from itertools import dropwhile
 from pathlib import Path
 
 if __spec__ and __spec__.parent:
@@ -20,6 +21,7 @@ BENCHES = {
     "se_receiver_dm": "se-receiver-dm-pex",
     "se_receiver_dp": "se-receiver-dp-pex",
 }
+EVIDENCE_DIRS = ("campaigns", "netlist-snapshots", "records")  # append-only, never written
 SUBCKT = re.compile(rb"^[ \t]*\.subckt(?=\s|$)[^\r\n]*", re.IGNORECASE | re.MULTILINE)
 
 
@@ -56,6 +58,59 @@ def declaration(data: bytes, path: Path, cell: str) -> tuple[re.Match[bytes], li
     if first_card(data[header.end():]).startswith(b"+"):
         raise ValueError(f"{path}: expected a single-line .subckt declaration")
     return header, pins
+
+
+def read_pex_deck(sim_root: Path, bench: str, netlist: str, title_prefix: str) -> tuple[Path, Path, str]:
+    """Return the request-named path, the resolved destination and the validated text.
+
+    The deck is located as the PEX runner locates it. It must be a testbench deck of
+    this bench, outside the evidence directories, so that a refresh cannot overwrite
+    a request, a DUT input or a frozen record. Resolve includes beside the named
+    path, even when the destination is reached through a symlink.
+    """
+    root = (sim_root / bench).resolve()
+    named = sim_root / bench / "testbench" / expand_input_path(netlist)
+    deck = named.resolve()
+    if (named.is_file() and deck.is_relative_to(root)
+            and deck.relative_to(root).parts[0] not in EVIDENCE_DIRS):
+        text = deck.read_text()
+        if text.startswith(title_prefix):
+            return named, deck, text
+    raise ValueError(f"{bench}: netlist {netlist!r} names {named}, "
+                     "which is not an existing testbench deck of this bench")
+
+
+def circuit_lines(deck):
+    """The lines of a deck from its first card on, without the leading comment header."""
+    return dropwhile(lambda line: not line.strip() or line.lstrip().startswith("*"),
+                     deck.splitlines(keepends=True))
+
+
+def reorder_instances(lines, cell, source_pins, target_pins):
+    """Join circuit `lines`, moving each `cell` instance's nets from source to target pin order.
+
+    Every instance card must be a one-line `cell` instance, so none is left in source order.
+    """
+    body = []
+    instance = None
+    for line in lines:
+        card = line.split()
+        # A full-line comment or blank line does not end a card: ngspice joins a later "+".
+        if not card or line.lstrip().startswith(tuple(mark.decode() for mark in COMMENTS)):
+            body.append(line)
+            continue
+        name = card[0]
+        if name.startswith("+") and instance:
+            raise ValueError(f"cannot reorder continued instance card for the PEX DUT shim: {instance!r}")
+        instance = name if name.lower().startswith("x") else None
+        if instance:
+            nodes = card[1:-1]
+            if card[-1].lower() != cell or len(nodes) != len(source_pins):
+                raise ValueError(f"cannot reorder instance card for the PEX DUT shim: {line.strip()!r}")
+            node = dict(zip(source_pins, nodes))
+            line = " ".join([name, *(node[pin] for pin in target_pins), card[-1]]) + "\n"
+        body.append(line)
+    return "".join(body)
 
 
 def shim_targets(root: Path) -> dict[Path, str]:

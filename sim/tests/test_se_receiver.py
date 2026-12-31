@@ -334,6 +334,18 @@ def test_diff_pex_bad_export_is_refused_before_any_write(
 
 
 @pytest.mark.parametrize("argv", [["--check"], []], ids=["check", "refresh"])
+def test_diff_pex_missing_export_is_refused_before_any_write(tmp_path, monkeypatch, capsys, argv):
+    root = copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", root)
+    (tmp_path / DIFF_EXPORT).unlink()
+    earlier = root / "se-receiver-dp-thresholds/testbench/tb.json"
+    earlier.write_bytes(b"{}\n")
+    assert gen.main(argv) == 2
+    assert "which is not an existing file" in capsys.readouterr().err
+    assert earlier.read_bytes() == b"{}\n"
+
+
+@pytest.mark.parametrize("argv", [["--check"], []], ids=["check", "refresh"])
 def test_diff_pex_rejects_parenthesized_pins_before_any_write(tmp_path, monkeypatch, capsys, argv):
     root = copy_generator_tree(tmp_path)
     monkeypatch.setattr(gen, "SIM", root)

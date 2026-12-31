@@ -538,9 +538,7 @@ def test_current_refresh_during_submission_preserves_snapshot(tmp_path, monkeypa
     for tb in SIM.glob("*/testbench"):
         shutil.copytree(tb, tmp_path / "sim" / tb.relative_to(SIM))
     shutil.copytree(SIM.parent / "design/netlist", tmp_path / "design/netlist")
-    # Both generators resolve the requested deck through make_se_receiver_tb.
-    for module in (make_se_receiver_tb, make_driver_pex_tb):
-        monkeypatch.setattr(module, "SIM", tmp_path / "sim")
+    monkeypatch.setattr(generator, "SIM", tmp_path / "sim")
     expected = composed_snapshot(cfg, tmp_path)
 
     def refresh(submitted_request):

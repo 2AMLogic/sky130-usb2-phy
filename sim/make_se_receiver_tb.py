@@ -31,20 +31,18 @@ its receiver instances reordered to the pin order of the PEX DUT shim.
 import json
 import sys
 from functools import partial
-from itertools import dropwhile
 from pathlib import Path
 
 if __spec__ and __spec__.parent:
     from .harness.pex_runner import deck_includes, expand_input_path
-    from .make_pex_dut_shims import COMMENTS, declaration
+    from .make_pex_dut_shims import circuit_lines, declaration, read_pex_deck, reorder_instances
     from .tb_targets import refresh_existing
 else:
     from harness.pex_runner import deck_includes, expand_input_path
-    from make_pex_dut_shims import COMMENTS, declaration
+    from make_pex_dut_shims import circuit_lines, declaration, read_pex_deck, reorder_instances
     from tb_targets import refresh_existing
 
 SIM = Path(__file__).resolve().parent
-EVIDENCE_DIRS = ("campaigns", "netlist-snapshots", "records")  # append-only, never written
 DERIVED_BY = "* Derived by sim/make_se_receiver_tb.py; do not edit by hand."
 CIRCUIT_BODY = """vsup vdd 0 dc 3.3
 vi vdd vddr dc 0
@@ -210,29 +208,10 @@ def pex_title(bench):
     return f"* {bench} -- "
 
 
-def read_pex_deck(bench, netlist, title=None):
-    """Return the request-named path, the resolved destination and the validated text.
-
-    The deck is located as the PEX runner locates it. It must be a testbench deck of
-    this bench, outside the evidence directories, so that a refresh cannot overwrite
-    a request, a DUT input or a frozen record.
-    """
-    root = (SIM / bench).resolve()
-    named = SIM / bench / "testbench" / expand_input_path(netlist)
-    deck = named.resolve()
-    if (named.is_file() and deck.is_relative_to(root)
-            and deck.relative_to(root).parts[0] not in EVIDENCE_DIRS):
-        text = deck.read_text()
-        if text.startswith(title or pex_title(bench)):
-            return named, deck, text
-    raise ValueError(f"{bench}: netlist {netlist!r} names {named}, "
-                     "which is not an existing testbench deck of this bench")
-
-
 def pex_deck_target(p, netlist):
     """Return the single-ended deck and its existing, validated DUT include."""
     bench = f"se-receiver-{p['leaf']}-pex"
-    named, deck, text = read_pex_deck(bench, netlist)
+    named, deck, text = read_pex_deck(SIM, bench, netlist, pex_title(bench))
     shim = f"{p['cell']}_pex_dut.spice"
     includes = deck_includes(text)
     if len(includes) == 1:
@@ -313,6 +292,9 @@ def diff_schematic_pins(testbench, tb):
     if not isinstance(includes, list) or len(includes) != 1:
         raise ValueError(f"{testbench / 'tb.json'}: expected one DUT include, found {includes}")
     export = testbench / includes[0]
+    if not export.is_file():
+        raise ValueError(f"{testbench / 'tb.json'}: DUT include {includes[0]!r} names {export}, "
+                         "which is not an existing file")
     _, pins = declaration(export.read_bytes(), export, DIFF_CELL)
     return [pin.decode() for pin in pins]
 
@@ -324,7 +306,7 @@ def diff_pex_deck_target(netlist, pex_pins):
     located from the path the runner opens, which may pass through symlinks.
     """
     bench = "diff-receiver-pex"
-    named, deck, text = read_pex_deck(bench, netlist)
+    named, deck, text = read_pex_deck(SIM, bench, netlist, pex_title(bench))
     includes = deck_includes(text)
     if len(includes) == 1:
         target = named.parent / expand_input_path(includes[0])
@@ -334,39 +316,6 @@ def diff_pex_deck_target(netlist, pex_pins):
                 return deck, includes[0]
     raise ValueError(f"{bench}: {named} must have a single .include that resolves to a "
                      f"{DIFF_CELL} DUT shim with pins {' '.join(pex_pins)}, found {includes}")
-
-
-def circuit_lines(deck):
-    """The lines of a deck from its first card on, without the leading comment header."""
-    return dropwhile(lambda line: not line.strip() or line.lstrip().startswith("*"),
-                     deck.splitlines(keepends=True))
-
-
-def reorder_instances(lines, cell, source_pins, target_pins):
-    """Join circuit `lines`, moving each `cell` instance's nets from source to target pin order.
-
-    Every instance card must be a one-line `cell` instance, so none is left in source order.
-    """
-    body = []
-    instance = None
-    for line in lines:
-        card = line.split()
-        # A full-line comment or blank line does not end a card: ngspice joins a later "+".
-        if not card or line.lstrip().startswith(tuple(mark.decode() for mark in COMMENTS)):
-            body.append(line)
-            continue
-        name = card[0]
-        if name.startswith("+") and instance:
-            raise ValueError(f"cannot reorder continued instance card for the PEX DUT shim: {instance!r}")
-        instance = name if name.lower().startswith("x") else None
-        if instance:
-            nodes = card[1:-1]
-            if card[-1].lower() != cell or len(nodes) != len(source_pins):
-                raise ValueError(f"cannot reorder instance card for the PEX DUT shim: {line.strip()!r}")
-            node = dict(zip(source_pins, nodes))
-            line = " ".join([name, *(node[pin] for pin in target_pins), card[-1]]) + "\n"
-        body.append(line)
-    return "".join(body)
 
 
 def diff_pex_deck(schematic_deck, include, schematic_pins, pex_pins):
