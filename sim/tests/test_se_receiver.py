@@ -334,6 +334,30 @@ def test_diff_pex_bad_export_is_refused_before_any_write(
 
 
 @pytest.mark.parametrize("argv", [["--check"], []], ids=["check", "refresh"])
+def test_diff_pex_rejects_parenthesized_pins_before_any_write(tmp_path, monkeypatch, capsys, argv):
+    root = copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", root)
+    export = tmp_path / DIFF_EXPORT
+    shim = (root / DIFF_PEX_DECK).with_name(DIFF_PEX_SHIM)
+    # Sorting whitespace-split tokens would put "(VDD" first and swap VDD onto DM.
+    for path, original, replacement in (
+        (export, "VDD VSS DP DM RXD", "(VDD DP DM RXD VSS)"),
+        (shim, "DM DP RXD VDD VSS", "(VDD DM DP RXD VSS)"),
+    ):
+        text = path.read_text()
+        header = f".subckt differential_receiver {original}"
+        assert header in text.splitlines()
+        path.write_text(text.replace(header, f".subckt differential_receiver {replacement}"))
+
+    earlier = root / "se-receiver-dp-thresholds/testbench/tb.json"
+    earlier.write_bytes(b"{}\n")
+    assert gen.main(argv) == 2
+    error = capsys.readouterr().err
+    assert f"{DIFF_EXPORT}: unsupported .subckt pin syntax: (VDD VSS)" in error
+    assert earlier.read_bytes() == b"{}\n"
+
+
+@pytest.mark.parametrize("argv", [["--check"], []], ids=["check", "refresh"])
 def test_diff_pex_rejects_case_colliding_pins_before_any_write(tmp_path, monkeypatch, capsys, argv):
     root = copy_generator_tree(tmp_path)
     monkeypatch.setattr(gen, "SIM", root)
