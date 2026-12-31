@@ -135,11 +135,8 @@ RECORD_ID_RE = re.compile(
     r"^(?P<date>\d{8})-(?P<time>\d{6})-(?P<sha>[0-9a-f]{7,40})-(?P<corner>[A-Za-z0-9_]+)$"
 )
 
-# Dotted paths into a record's `record-meta` JSON block. A missing path, or a
-# `None` where `None` is not allowed, is condition 1.
-REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = (
-    # (dotted path, may_be_null)
-    ("schema", False),
+# Runs shared by the full-flow, synthesis-only and post-layout tables below.
+_RTL_HEADER_FIELDS: tuple[tuple[str, bool], ...] = (
     ("record_id", False),
     ("experiment", False),
     ("corner", False),
@@ -149,9 +146,20 @@ REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = (
     ("design.hdl_toplevel", False),
     ("design.sources", False),
     ("design.anchors_design_claim", False),
+)
+_CORNER_MATRIX_FIELDS: tuple[tuple[str, bool], ...] = (
     ("corner_matrix.committed", False),
     ("corner_matrix.run", False),
     ("corner_matrix.subset_justification", True),
+)
+
+# Dotted paths into a record's `record-meta` JSON block. A missing path, or a
+# `None` where `None` is not allowed, is condition 1.
+REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = (
+    # (dotted path, may_be_null)
+    ("schema", False),
+    *_RTL_HEADER_FIELDS,
+    *_CORNER_MATRIX_FIELDS,
     ("timing.corner", False),
     ("timing.worst_slack_ns", False),
     ("timing.total_negative_slack_ns", False),
@@ -210,19 +218,9 @@ VALID_RECORD_KINDS = {
 SYNTH_ONLY_REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = (
     ("schema", False),
     ("record_kind", False),
-    ("record_id", False),
-    ("experiment", False),
-    ("corner", False),
-    ("created_utc", False),
-    ("git_revision", False),
-    ("supersedes", True),
-    ("design.hdl_toplevel", False),
-    ("design.sources", False),
-    ("design.anchors_design_claim", False),
+    *_RTL_HEADER_FIELDS,
     ("design.clock_note", False),
-    ("corner_matrix.committed", False),
-    ("corner_matrix.run", False),
-    ("corner_matrix.subset_justification", True),
+    *_CORNER_MATRIX_FIELDS,
     ("stages.synthesize.status", False),
     ("stages.synthesize.instance_count", False),
     ("stages.synthesize.flip_flop_count", False),
@@ -379,15 +377,7 @@ PHYSICAL_REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = tuple(
 POSTLAYOUT_REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = (
     ("schema", False),
     ("record_kind", False),
-    ("record_id", False),
-    ("experiment", False),
-    ("corner", False),
-    ("created_utc", False),
-    ("git_revision", False),
-    ("supersedes", True),
-    ("design.hdl_toplevel", False),
-    ("design.sources", False),
-    ("design.anchors_design_claim", False),
+    *_RTL_HEADER_FIELDS,
     ("design.netlist.path", False),
     ("design.netlist.sha256", False),
     ("design.netlist.physical_record", False),
@@ -395,9 +385,7 @@ POSTLAYOUT_REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = (
     ("design.layout.gds.sha256", False),
     ("design.layout.def.path", False),
     ("design.layout.def.sha256", False),
-    ("corner_matrix.committed", False),
-    ("corner_matrix.run", False),
-    ("corner_matrix.subset_justification", True),
+    *_CORNER_MATRIX_FIELDS,
     ("stages.parasitics_extract.status", False),
     ("stages.parasitics_extract.input_content_hash", False),
     ("stages.parasitics_extract.spef.path", False),
