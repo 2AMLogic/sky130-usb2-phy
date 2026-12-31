@@ -2102,8 +2102,8 @@ def synth_sandbox(sandbox: Path) -> Path:
     return sandbox
 
 
-def current_records(metas: dict[str, dict], generations: int = 1) -> set[str]:
-    """The ids in `metas` that stand, the `generations` each supersedes, and what they cite.
+def current_records(metas: dict[str, dict]) -> set[str]:
+    """The ids in `metas` that stand, their immediate predecessors, and what they cite.
 
     `metas` maps record id to metadata. Every re-mint supersedes a whole
     generation, so the count this returns does not grow with the history
@@ -2112,11 +2112,9 @@ def current_records(metas: dict[str, dict], generations: int = 1) -> set[str]:
     without its synthesis record. An analog record's `design.netlist` is the
     path of its netlist, so it cites nothing.
     """
-    keep: set[str] = set()
-    front = set(metas) - check_records.superseded_record_ids(list(metas.values()))
-    for _ in range(generations + 1):
-        keep |= front
-        front = {metas[rid].get("supersedes") for rid in front} & set(metas)
+    standing = set(metas) - check_records.superseded_record_ids(list(metas.values()))
+    predecessors = {metas[rid].get("supersedes") for rid in standing}
+    keep = standing | (predecessors & metas.keys())
     # In this order, and re-read per pass: a physical record kept only by a
     # post-layout citation still needs its own synthesis record.
     for citation in ("physical_record", "synthesis_record"):
@@ -2417,16 +2415,13 @@ def test_netlist_hash_drift_fails(synth_sandbox: Path):
     assert "synthesis-only" in checks_in(mutate_synth(synth_sandbox, drift))
 
 
-def standing_synth_findings(
-    synth_sandbox: Path, mutate=None, reads: check_records.FileReads | None = None
-) -> check_records.Findings:
+def standing_synth_findings(synth_sandbox: Path, mutate=None) -> check_records.Findings:
     """Rule 8 run alone on the standing synthesis-only record.
 
     A whole-experiment lint also re-hashes the netlist for every superseded
     record's exempt artifact pin (rule 8e still reads the file it exempts), so
     a count of reads within the standing check must invoke rule 8 on that one
-    record. `mutate` edits the record's metadata in memory before the check;
-    `reads` is the lint's file reads, a fresh one unless a test supplies it.
+    record. `mutate` edits the record's metadata in memory before the check.
     """
     records = sorted((synth_sandbox / "utmi-top" / "records").glob("*.md"))
     superseded = check_records.superseded_record_ids([read_meta(p) for p in records])
@@ -2436,7 +2431,7 @@ def standing_synth_findings(
     if mutate is not None:
         mutate(meta)
     findings = check_records.Findings()
-    check_records.check_synthesis_only(meta, path, findings, reads=reads or check_records.FileReads())
+    check_records.check_synthesis_only(meta, path, findings, reads=check_records.FileReads())
     return findings
 
 

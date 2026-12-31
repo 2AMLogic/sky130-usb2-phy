@@ -176,7 +176,8 @@ def test_extract_warnings_are_classified_by_mechanism():
     assert pv.classify_extract_warnings([]) == {}
 
 
-def _fv(status="pass", annotated=True, names=pv.UTMI_PORT_TESTS):
+def _fv(status="pass", annotated=True):
+    names = pv.UTMI_PORT_TESTS
     return {
         "testbench": "test_usb_utmi_top",
         "status": status,

@@ -870,9 +870,9 @@ def klt_stubbed(monkeypatch, envelope, consumed, replaced=None, stderr=""):
     monkeypatch.setattr(mm, "_run", fake_run)
 
 
-def evidence(rid=RUN_ID):
+def evidence():
     """The evidence manifest the run handed to the artifact writer."""
-    return json.loads((runner.WORK_DIR / ".stage" / "x-mismatch" / rid / "evidence.json").read_text())
+    return json.loads((runner.WORK_DIR / ".stage" / "x-mismatch" / RUN_ID / "evidence.json").read_text())
 
 
 def stored(rid=RUN_ID):
