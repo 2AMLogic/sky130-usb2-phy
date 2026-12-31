@@ -422,14 +422,6 @@ def evaluate_timing(wns, tns) -> tuple[str, str]:
 # --------------------------------------------------------------------------
 # Record helpers the drivers share
 # --------------------------------------------------------------------------
-def gap_digest(coverage: dict) -> list[dict]:
-    return [
-        {"id": gap["id"], "kind": gap["kind"], "summary": gap["summary"]}
-        for gap in coverage.get("known_gaps", [])
-        if isinstance(gap, dict)
-    ]
-
-
 def render_toolchain_provenance(provenance: dict) -> str:
     """The toolchain section of a physical or post-layout record, without a final newline."""
     return f"""## Toolchain provenance

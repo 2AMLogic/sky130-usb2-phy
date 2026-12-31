@@ -1479,6 +1479,10 @@ def test_the_record_freezes_the_drc_report_the_gate_read(tmp_path, monkeypatch, 
     assert meta["gate_findings"] == []
     record = rp.RECORDS_DIR / f"{meta['record_id']}.md"
     assert "## DRC — verdict: **CLEAN** (0 violations)" in record.read_text()
+    pinned = run_flow.load_json(rp.FLOW_DIR / "drc-deck-coverage.json")["known_gaps"]
+    assert meta["stages"]["drc"]["deck"]["known_coverage_gaps"] == [
+        {key: gap[key] for key in ("id", "kind", "summary")} for gap in pinned
+    ]
     scratch = rp.BUILD_ROOT / RECORD_CORNER / name
     assert json.loads(scratch.read_text()) == (clean if replacement is None else SEVEN_VIOLATIONS)
 
