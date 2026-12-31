@@ -204,7 +204,7 @@ def erc_findings(rep: dict, supply_nets: tuple[str, str]) -> list[str]:
     return failures
 
 
-def measure_isolation_layers(gds_path: Path, top: str, erc_spec_path: Path) -> dict:
+def measure_isolation_layers(gds_path: Path, top: str, erc_spec: dict) -> dict:
     import klayout.db as kdb
 
     ly = kdb.Layout()
@@ -235,9 +235,8 @@ def measure_isolation_layers(gds_path: Path, top: str, erc_spec_path: Path) -> d
                 "merged_polygons": merged.count(),
                 "area_um2": round(merged.area() * scale, 4),
             }
-    spec = json.loads(erc_spec_path.read_text(encoding="utf-8"))
     isolation_boxes_declared = any(
-        bool(tie.get("isolation_boxes")) for tie in spec.get("ties", []) if isinstance(tie, dict)
+        bool(tie.get("isolation_boxes")) for tie in erc_spec.get("ties", []) if isinstance(tie, dict)
     )
     return {
         "deck_family": ERC_DECK,
@@ -442,6 +441,9 @@ def build_meta(
     pin_path = "sim/pdk-pins.json"
     pin_bytes = (REPO_ROOT / pin_path).read_bytes()
     pin = json.loads(pin_bytes.decode("utf-8"))["current"]
+    # One capture: the isolation declaration and its provenance digest must agree.
+    erc_spec_bytes = (REPO_ROOT / cfg.erc_spec).read_bytes()
+    erc_spec = json.loads(erc_spec_bytes.decode("utf-8"))
     extra_lvs_inputs = [native_lvs.reference] if native_lvs.reference != cfg.netlist else []
     inputs = [
         cfg.gds, cfg.generator, "layout/analog/gen_common.py", *cfg.inputs_after_common,
@@ -453,6 +455,7 @@ def build_meta(
         cfg.lvs_request: native_lvs.content_hash,
         cfg.gds: gds_sha256,
         pin_path: sha256_bytes(pin_bytes),
+        cfg.erc_spec: sha256_bytes(erc_spec_bytes),
     }
     return {
         "schema": RECORD_SCHEMA,
@@ -556,7 +559,7 @@ def build_meta(
                 "layers_in_stream_without_declaration": erc_cov.get("layers_in_stream_without_declaration", []),
                 "substrate_bodies": erc_fields["substrate_bodies"],
                 "isolation_layers": measure_isolation_layers(
-                    REPO_ROOT / cfg.gds, cfg.block, REPO_ROOT / cfg.erc_spec
+                    REPO_ROOT / cfg.gds, cfg.block, erc_spec
                 ),
                 "status_note": (
                     "the overall status is clean_partial because the antenna table has no met3 "
