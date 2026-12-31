@@ -640,6 +640,17 @@ At `tt_025C_1v80`, all 39 port-level tests passed on the RTL, on the synthesized
 netlist and on the as-built netlist with SDF annotation. The SDF changed only in
 its date stamp.
 
+### 1.24 Post-layout verification after the shared seeded payload generator (#1720)
+
+The max-length bulk and isochronous scenario builders now draw their payloads
+from one seeded helper. The new run pins `verification/usbfs/scenarios.py`
+from this change and supersedes `20261231-045357-56a945a-tt_025C_1v80`.
+[Post-layout record](../flow/utmi-top/records/20261231-054929-b834958-tt_025C_1v80.md)
+
+At `tt_025C_1v80`, extraction reproduced the previous SPEF byte for byte.
+The SDF changed only in its date stamp. All 39 port-level tests passed with
+SDF annotation.
+
 ## 2. `spec/usb2-phy.md` §6 — per-row evidence index
 
 Rows are cited by the handle in the `Row` column of §6's table, written
