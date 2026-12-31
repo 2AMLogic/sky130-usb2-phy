@@ -1391,11 +1391,6 @@ def superseded_record_ids(metas: list[dict]) -> set[str]:
     return ids
 
 
-def record_is_superseded(meta: dict, superseded: set[str] | None) -> bool:
-    record_id = meta.get("record_id")
-    return isinstance(record_id, str) and superseded is not None and record_id in superseded
-
-
 def check_freshness(
     meta: dict,
     path: Path,
@@ -3677,7 +3672,8 @@ def lint_experiment(
         findings.warn("chain", message)
 
     for path, meta in parsed:
-        is_superseded = record_is_superseded(meta, superseded)
+        record_id = meta.get("record_id")
+        is_superseded = isinstance(record_id, str) and record_id in superseded
         if meta.get("experiment") != experiment:
             findings.add(
                 "required-field",
