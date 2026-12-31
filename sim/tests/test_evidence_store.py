@@ -16,7 +16,7 @@ import pytest
 import run_corners
 from conftest import fake_put_file, track_opens
 from harness import artifact_manifest as am, evidence_lint as lint, evidence_store as es, matrix as mx, runner
-from harness.integrity import sha256_file
+from harness.integrity import parse_fields, sha256_file
 from test_harness import sandbox, stub_klt  # noqa: F401  (fixtures)
 
 REPO = Path(__file__).resolve().parents[2]
@@ -698,7 +698,7 @@ def test_each_cited_manifest_path_is_read_once_per_invocation(monkeypatch):
     opened = track_opens(monkeypatch, (REPO / "manifests/artifacts").glob("*.manifest.json"))
     assert lint.lint_all(REPO / "sim") == []
     texts = [p.read_text() for p in (REPO / "sim").glob("*/campaigns/*.md")]
-    texts += [lint.parse_fields(p.read_text()).get("Links", "")
+    texts += [parse_fields(p.read_text()).get("Links", "")
               for p in (REPO / "sim").glob("*/records/*.md")
               if any((p.parents[1] / "testbench" / n).is_file() for n in ("tb.json", "mc.json"))]
     cited = [REPO / c[0] for c in map(lint.manifest_cite, texts) if c]
