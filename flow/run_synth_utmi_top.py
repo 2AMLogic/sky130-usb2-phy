@@ -409,12 +409,11 @@ def run(args: argparse.Namespace) -> int:
         require_whole_suite(rtl_rep, "RTL")
 
         say("  [3/3] gate-level functional verification")
-        verilog_dir = Path(pdk_root) / variant / "libs.ref" / CELL_LIBRARY / "verilog"
+        libs_ref = Path(pdk_root) / variant / "libs.ref"
         gl_template = FV_TEMPLATE.read_bytes()
         gl_req = json.loads(gl_template.decode("utf-8"))
         gl_req["sources"] = [
-            str(verilog_dir / "primitives.v"),
-            str(verilog_dir / f"{CELL_LIBRARY}.v"),
+            *(str(libs_ref / model) for model in run_flow.CELL_MODELS),
             str(netlist_dest),
         ]
         gl_rep, gl_rc = fv_run(fv_klt, gl_req, env)
@@ -557,10 +556,7 @@ def run(args: argparse.Namespace) -> int:
                 "request": gl_request_path.relative_to(REPO_ROOT).as_posix(),
                 "request_template": run_flow.rel_to_repo(FV_TEMPLATE),
                 "netlist": NETLIST_REL,
-                "cell_models": [
-                    f"{CELL_LIBRARY}/verilog/primitives.v",
-                    f"{CELL_LIBRARY}/verilog/{CELL_LIBRARY}.v",
-                ],
+                "cell_models": list(run_flow.CELL_MODELS),
                 "fv_klt_version": fv_klt_version,
                 "notes": GATE_LEVEL_NOTES,
             },
