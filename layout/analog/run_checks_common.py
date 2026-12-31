@@ -50,7 +50,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 FLOW_DIR = REPO_ROOT / "flow"
 sys.path.insert(0, str(FLOW_DIR))
 
-import run_flow  # noqa: E402  (resolve_pdk_root, git_revision, rebuild_manifest)
+import run_flow  # noqa: E402  (log, resolve_pdk_root, git_revision, rebuild_manifest)
 from record_projections import (  # noqa: E402
     ANALOG_CURATED_LVS_REQUEST_FILENAME,
     ANALOG_REPORT_FILENAMES as REPORTS,
@@ -153,10 +153,6 @@ def se_receiver_config(here: Path, doc: str) -> LeafConfig:
         doc=doc,
         inputs_after_common=["layout/analog/gen_se_receiver.py"],
     )
-
-
-def log(msg: str) -> None:
-    print(msg, flush=True)
 
 
 def erc_argv(cfg: LeafConfig) -> list[str]:
@@ -344,7 +340,7 @@ def run_all(
     def klt(stage: str, args: list[str]) -> tuple[int, dict]:
         """Write the stage's working report and retain the same bytes for record minting."""
         argv = ["klt", *args, "--format", "json"]
-        log(f"    $ {shlex.join(argv)}")
+        run_flow.log(f"    $ {shlex.join(argv)}")
         proc = subprocess.run(
             argv, cwd=REPO_ROOT, env=env, capture_output=True, encoding="utf-8"
         )
@@ -360,17 +356,17 @@ def run_all(
         reports[stage] = KltReport(report, raw)
         return proc.returncode, report
 
-    log("  [1/6] generator reproduces the committed GDS")
+    run_flow.log("  [1/6] generator reproduces the committed GDS")
     gen = subprocess.run([sys.executable, str(cfg.here / "gen.py"), "--check"], capture_output=True, text=True)
     if gen.returncode != 0:
         failures.append(f"gen.py --check: {gen.stdout.strip()}")
 
-    log("  [2/6] klt drc, curated sky130 deck")
+    run_flow.log("  [2/6] klt drc, curated sky130 deck")
     rc, rep = klt("drc_curated", ["drc", "--deck", "sky130", cfg.gds, "--top", cfg.block])
     if rep.get("status") != "clean":
         failures.append(f"curated DRC status {rep.get('status')!r} (rc={rc})")
 
-    log("  [3/6] klt drc, PDK-native sky130A_mr.drc")
+    run_flow.log("  [3/6] klt drc, PDK-native sky130A_mr.drc")
     native_args = ["drc", cfg.gds, "--top", cfg.block, "--engine", "klayout", "--pdk", "sky130A",
                    "--deck-file", f"{pdk_root}/sky130A/{NATIVE_DECK}",
                    "--expect-rule-categories", str(NATIVE_RULE_CATEGORIES)]
@@ -380,7 +376,7 @@ def run_all(
     if rep.get("status") != "clean":
         failures.append(f"native DRC status {rep.get('status')!r} (rc={rc})")
 
-    log("  [4/6] klt lvs, PDK runset sky130.lvs")
+    run_flow.log("  [4/6] klt lvs, PDK runset sky130.lvs")
     if cfg.derive_lvs_reference is not None:
         if native_lvs.generated_dest is None:
             raise ValueError(f"{cfg.lvs_request}: missing validated generated reference destination")
@@ -404,16 +400,16 @@ def run_all(
     if rep.get("status") != "match":
         failures.append(f"LVS status {rep.get('status')!r} (rc={rc})")
 
-    log("  [5/6] klt lvs, curated sky130 against the design netlist")
+    run_flow.log("  [5/6] klt lvs, curated sky130 against the design netlist")
     curated_path = cfg.here / ANALOG_CURATED_LVS_REQUEST_FILENAME
     rc, rep = klt("lvs_curated", ["lvs", str(curated_path)])
     status = rep.get("status")
     if rep.get("engine") != "klayout" or (rc, status) not in {(0, "match"), (3, "mismatch")}:
         failures.append(f"lvs_curated: no completed curated LVS comparison (status={status!r}, rc={rc})")
     else:
-        log(f"    lvs_curated: {status}, devices {rep['counts']['devices']}")
+        run_flow.log(f"    lvs_curated: {status}, devices {rep['counts']['devices']}")
 
-    log("  [6/6] klt erc, supply islands, ties and substrate isolation")
+    run_flow.log("  [6/6] klt erc, supply islands, ties and substrate isolation")
     _, rep = klt("erc", erc_argv(cfg))
     failures.extend(erc_findings(rep, cfg.supply_nets))
     return reports, failures
@@ -761,10 +757,10 @@ def main(cfg: LeafConfig) -> int:
     if failures:
         print("\nFAILED:\n  " + "\n  ".join(failures))
         return 1
-    log("\nmandatory checks passed. Curated LVS " + reports["lvs_curated"].report["status"])
+    run_flow.log("\nmandatory checks passed. Curated LVS " + reports["lvs_curated"].report["status"])
     if args.record:
         record = mint_record(
             cfg, reports, pdk_root, native_lvs=native_lvs, supersedes=args.supersedes
         )
-        log(f"record: {record.relative_to(REPO_ROOT)}")
+        run_flow.log(f"record: {record.relative_to(REPO_ROOT)}")
     return 0
