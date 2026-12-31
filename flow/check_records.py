@@ -108,6 +108,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     parse_record_meta,
     pass_problem,
     sdf_dropped_counts,
+    sdf_is_annotated,
     sta_constraint_counts,
     supply_net_correspondence,
     supply_to_signal_pairings,
@@ -3185,7 +3186,7 @@ def check_postlayout(
         else:
             findings.add(tag, f"{name}: {label}.expected_tests must list the port test names")
             passed = False
-        passed = passed and sdf_env.get("annotated") is True
+        passed = passed and sdf_is_annotated(envelope)
         if (meta.get("claims") or {}).get("post_layout_functional") is not passed:
             findings.add(tag, f"{name}: claims.post_layout_functional must agree with the passing tests and SDF annotation of the cited run")
 

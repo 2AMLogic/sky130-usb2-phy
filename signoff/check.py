@@ -108,6 +108,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     fv_netlist_source,
     is_pinned_erc_deck,
     parse_record_meta,
+    sdf_is_annotated,
 )
 from utmi_port_suite import UTMI_PORT_TESTS, port_suite_passed  # noqa: E402
 
@@ -1665,7 +1666,7 @@ def check_item7_digital(
         bad.append("pin")
     environment = envelope.get("environment") or {}
     sdf = environment.get("sdf") or {}
-    if not port_suite_passed(envelope) or sdf.get("annotated") is not True:
+    if not port_suite_passed(envelope) or not sdf_is_annotated(envelope):
         bad.append(
             f"{rel}: not a passing SDF-annotated regression of the complete {len(UTMI_PORT_TESTS)}-test port suite "
             f"(status {envelope.get('status')!r}, {envelope.get('passed_count')}/{envelope.get('test_count')}, "

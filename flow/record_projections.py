@@ -495,6 +495,14 @@ def clock_domain_coverage(netlist_text: str, sdf_text: str) -> dict:
     }
 
 
+def sdf_is_annotated(report: dict) -> bool:
+    """Whether a functional-verification envelope reports SDF annotation.
+
+    Only a literal JSON `true` counts.
+    """
+    return ((report.get("environment") or {}).get("sdf") or {}).get("annotated") is True
+
+
 def sdf_dropped_counts(report: dict) -> dict:
     """Each SDF class a functional-verification envelope dropped, and its count.
 

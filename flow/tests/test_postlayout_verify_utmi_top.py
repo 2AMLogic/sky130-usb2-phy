@@ -206,6 +206,11 @@ def test_gates_pass_on_a_annotated_passing_cited_run():
         (lambda r: r["functional_verification"].__setitem__("status", "fail"), "did not pass"),
         (lambda r: r["functional_verification"].update(passed_count=1, skipped_count=1), "did not pass"),
         (lambda r: r["functional_verification"]["environment"]["sdf"].__setitem__("annotated", False), "not SDF-annotated"),
+        pytest.param(
+            lambda r: r.update(functional_verification=_fv(annotated="true")),
+            "not SDF-annotated",
+            id="truthy-sdf-annotation",
+        ),
         (lambda r: r["sta_sdf"]["spef_annotation"].__setitem__("annotation_complete", False), "annotate every design net"),
         (lambda r: r["sta_sdf"]["clock_targets"].__setitem__("clocks", EXPECTED_CLOCKS[:1]), "both clock domains"),
         pytest.param(

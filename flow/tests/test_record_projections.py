@@ -329,6 +329,21 @@ def test_sdf_dropped_counts_refuses_a_count_that_is_not_a_number():
         record_projections.sdf_dropped_counts(_dropped_envelope({"timingcheck": {"count": "many"}}))
 
 
+@pytest.mark.parametrize("envelope, expected", [
+    ({"environment": {"sdf": {"annotated": True}}}, True),
+    ({"environment": {"sdf": {"annotated": False}}}, False),
+    ({"environment": {"sdf": {"annotated": None}}}, False),
+    ({"environment": {"sdf": {"annotated": 1}}}, False),
+    ({"environment": {"sdf": {"annotated": "true"}}}, False),
+    ({"environment": {"sdf": {}}}, False),
+    ({"environment": {"sdf": None}}, False),
+    ({"environment": None}, False),
+    ({}, False),
+])
+def test_sdf_is_annotated_accepts_only_a_literal_true(envelope, expected):
+    assert record_projections.sdf_is_annotated(envelope) is expected
+
+
 def test_format_record_meta_frames_indented_json():
     block = record_projections.format_record_meta({"a": 1, "b": [2]})
     assert block == '<!-- record-meta\n{\n  "a": 1,\n  "b": [\n    2\n  ]\n}\n-->'

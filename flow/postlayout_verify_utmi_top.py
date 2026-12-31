@@ -85,6 +85,7 @@ from record_projections import (  # noqa: E402
     fv_counts,
     fv_netlist_source,
     sdf_dropped_counts,
+    sdf_is_annotated,
     sta_constraint_counts,
 )
 from utmi_port_suite import UTMI_PORT_TESTS, port_suite_passed, without_test_selectors  # noqa: E402
@@ -286,10 +287,6 @@ def resolve_fv_request(
     request["testbench"]["testcase"] = None
     request["options"]["sdf"]["file"] = str(sdf)
     return request
-
-
-def sdf_is_annotated(report: dict) -> bool:
-    return ((report.get("environment") or {}).get("sdf") or {}).get("annotated") is True
 
 
 def gate_findings(results: dict) -> list[str]:
