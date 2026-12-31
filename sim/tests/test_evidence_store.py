@@ -628,7 +628,7 @@ def test_tracked_paths_are_split_once_across_manifests(tmp_path, monkeypatch):
     monkeypatch.setattr(am, "tracked_parts", recording)
     problems = _check_repo(r)
     assert len(prepared) == 1
-    assert [rel for rel, _, _, _ in prepared[0]] == [p for p in am.tracked_files(r)[0]
+    assert [rel for rel, _, _, _ in prepared[0][0]] == [p for p in am.tracked_files(r)[0]
                                                      if not p.startswith("manifests/")]
     sha = hashlib.sha256(b"loose bytes").hexdigest()[:12]
     assert problems == [f"b-run.manifest.json: stored object bench-a/rid-a/x.log "

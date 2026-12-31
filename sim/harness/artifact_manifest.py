@@ -114,29 +114,30 @@ def tracked_files(repo: Path) -> tuple[list[str] | None, str]:
     return [p for p in r.stdout.split("\0") if p], ""
 
 
-def tracked_parts(tracked: list[str]) -> list[tuple[str, list[str], str, str]]:
-    """`(rel, dirs, base, stem)` per tracked path outside `manifests/`, in Git's order: what a
-    duplicate scan needs of a path, split once per repository check rather than once per manifest
-    (`check_manifests` prepares one list for all supplied manifests)."""
-    return [(rel, rel.split("/")[:-1], rel.rsplit("/", 1)[-1], Path(rel).stem)
-            for rel in tracked if not rel.startswith("manifests/")]
-
-
-def run_index(split: list[tuple[str, list[str], str, str]]) -> dict[str, list[int]]:
-    """Positions in `split` by each directory component and filename stem, the two ways a path can
-    fall in a run's scope; built once per repository check, like the split itself."""
+def tracked_parts(tracked: list[str]) -> tuple[list[tuple[str, list[str], str, str]], dict[str, list[int]]]:
+    """`(split, index)` for the tracked paths outside `manifests/`, built once per repository check
+    rather than once per manifest. `split` holds `(rel, dirs, base, stem)` in Git's order; `index`
+    holds positions in `split` by each directory component and filename stem, the two ways a path
+    can fall in a run's scope."""
+    split: list[tuple[str, list[str], str, str]] = []
     index: dict[str, list[int]] = {}
-    for pos, (_, dirs, _, stem) in enumerate(split):
+    for rel in tracked:
+        if rel.startswith("manifests/"):
+            continue
+        dirs = rel.split("/")
+        base = dirs.pop()
+        stem = Path(rel).stem
         for key in {*dirs, stem}:
-            index.setdefault(key, []).append(pos)
-    return index
+            index.setdefault(key, []).append(len(split))
+        split.append((rel, dirs, base, stem))
+    return split, index
 
 
 def _duplicate_problems(repo: Path, manifest: dict, label: str,
                         split: list[tuple[str, list[str], str, str]],
                         index: dict[str, list[int]]) -> list[str]:
     """Stored objects whose bytes are also committed (see the module docstring for the match rule),
-    among the tracked paths `tracked_parts` split and `run_index` indexed. `manifest` must be one
+    among the tracked paths `tracked_parts` split and indexed. `manifest` must be one
     that `load_manifest_bytes` returned with no problems; entries are not re-validated here."""
     entries = []
     for e in manifest["entries"]:
@@ -189,8 +190,7 @@ def check_manifests(repo: Path, paths: list[Path]) -> list[str]:
         tracked, err = tracked_files(repo)
         if tracked is None:
             return problems + [f"cannot list tracked files to check for committed duplicates ({err})"]
-        split = tracked_parts(tracked)
-        index = run_index(split)
+        split, index = tracked_parts(tracked)
         for p, data in loaded:
             problems += _duplicate_problems(repo, data, p.name, split, index)
     return problems
