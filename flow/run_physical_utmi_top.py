@@ -161,9 +161,15 @@ REQUESTS = {
     "drc": FLOW_DIR / f"request-drc-{TOP}.json",
 }
 STA_STAGES = ("sta", "sta_clk_144", "sta_clk_utmi", "sta_cdc")
+REQUEST_SUBCOMMANDS = {
+    "place_and_route": "place-and-route",
+    **{stage: "sta" for stage in STA_STAGES},
+    "extract": "extract",
+    "lvs": "lvs",
+}
 # These stage inputs supply record metadata as well as archived files.
 RECORD_INPUT_STAGES = ("sta", "drc")
-STAGE_ORDER = ["place_and_route", *STA_STAGES, "extract", "lvs", "drc"]
+STAGE_ORDER = [*REQUEST_SUBCOMMANDS, "drc"]
 # What a request names for a chained path until the stage producing it has run.
 PLAN_DEF = "<PAR def_path under .klt/place-and-route>"
 PLAN_GDS = "<PAR gds_path>"
@@ -327,30 +333,18 @@ def static_gate_problems(requests: dict[str, dict]) -> list[str]:
     return problems
 
 
-def sta_steps(requests: dict[str, dict]) -> list[dict]:
-    """The STA sessions in run order, as plan steps: `klt sta` on each session's own request file.
-
-    Every session times the DEF its request names: a placeholder under the
-    preview, the layout-of-record DEF once the runner has chained it in
-    (this corner's own build for the layout-of-record corner, its staged
-    copy for every other corner).
-    """
-    return [
-        {"stage": stage, "cmd": ["sta", REQUEST_NAMES[stage]], "request": requests[stage]}
-        for stage in STA_STAGES
-    ]
+def request_argv(stage: str) -> list[str]:
+    return [REQUEST_SUBCOMMANDS[stage], REQUEST_NAMES[stage]]
 
 
 def plan(requests: dict[str, dict]) -> list[dict]:
     """Build the dry-run stage plan from this corner's resolved requests."""
-    return [
-        {"stage": "place_and_route", "cmd": ["place-and-route", REQUEST_NAMES["place_and_route"]],
-         "request": requests["place_and_route"]},
-        *sta_steps(requests),
-        {"stage": "extract", "cmd": ["extract", REQUEST_NAMES["extract"]], "request": requests["extract"]},
-        {"stage": "lvs", "cmd": ["lvs", REQUEST_NAMES["lvs"]], "request": requests["lvs"]},
-        {"stage": "drc", "cmd": drc_argv(PLAN_GDS), "request": None},
+    steps = [
+        {"stage": stage, "cmd": request_argv(stage), "request": requests[stage]}
+        for stage in REQUEST_SUBCOMMANDS
     ]
+    steps.append({"stage": "drc", "cmd": drc_argv(PLAN_GDS), "request": None})
+    return steps
 
 
 # ---------------------------------------------------------------------------
@@ -714,7 +708,7 @@ def run_corner(
         current = "place_and_route"
         staged_netlist, input_digest = stage_netlist(work)
         write_input(current, run_flow.chain_par(requests[current], str(staged_netlist)))
-        par = runner(["place-and-route", REQUEST_NAMES[current]], work, env)
+        par = runner(request_argv(current), work, env)
         record(current, par)
         paths = {
             "def": need(par, "def_path", current),
@@ -726,16 +720,15 @@ def run_corner(
             timed_hash = run_flow.sha256_file(timed)
             timed_source = "this corner's own build, which is the layout of record"
 
-        for step in sta_steps(requests):
-            current = step["stage"]
-            stage_input = write_input(current, run_flow.chain_sta(step["request"], str(timed)))
-            record(current, runner(step["cmd"], work, env), stage_input)
+        for current in STA_STAGES:
+            stage_input = write_input(current, run_flow.chain_sta(requests[current], str(timed)))
+            record(current, runner(request_argv(current), work, env), stage_input)
 
         current = "extract"
         out = extract_output(work).resolve()
         out.parent.mkdir(parents=True, exist_ok=True)
         write_input(current, run_flow.chain_extract(requests[current], paths["gds"], str(out)))
-        record(current, runner(["extract", REQUEST_NAMES[current]], work, env))
+        record(current, runner(request_argv(current), work, env))
         if not out.is_file():
             # Fall back to the envelope's own path; a missing field raises here
             # rather than handing LVS a netlist that does not exist.
@@ -748,7 +741,7 @@ def run_corner(
 
         current = "lvs"
         write_input(current, run_flow.chain_lvs(requests[current], paths["extracted"], paths["verilog"]))
-        record(current, runner(["lvs", REQUEST_NAMES[current]], work, env))
+        record(current, runner(request_argv(current), work, env))
 
         current = "drc"
         klt_from = drc_klt_from or pinned_drc_release(coverage)
