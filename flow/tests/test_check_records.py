@@ -441,6 +441,16 @@ def test_a_record_is_parsed_as_what_read_text_gives_and_hashed_as_its_bytes(tmp_
 #
 # Each builds a throwaway git repo, so none of them touches this one.
 # --------------------------------------------------------------------------
+def git(repo: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
+
+
+def init_repo(repo: Path) -> None:
+    git(repo, "init", "-q", "-b", "main")
+    git(repo, "config", "user.email", "t@example.invalid")
+    git(repo, "config", "user.name", "test")
+
+
 def git_repo_with_two_evidence_commits(tmp_path: Path) -> tuple[Path, Path]:
     """A repo whose `main` has two evidence commits, with HEAD cut at the first.
 
@@ -457,25 +467,20 @@ def git_repo_with_two_evidence_commits(tmp_path: Path) -> tuple[Path, Path]:
     for name in ("corners.json", "drc-deck-coverage.json"):
         shutil.copy2(FLOW_DIR / name, repo / "flow" / name)
 
-    def git(*args: str) -> None:
-        subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
-
     first, second = real_record_paths()[:2]
     shutil.copy2(first, records_dir / first.name)
     run_flow.rebuild_manifest(records_dir)
-    git("init", "-q", "-b", "main")
-    git("config", "user.email", "t@example.invalid")
-    git("config", "user.name", "test")
-    git("add", "-A")
-    git("commit", "-qm", "seed: one record")
+    init_repo(repo)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "seed: one record")
 
     shutil.copy2(second, records_dir / second.name)
     run_flow.rebuild_manifest(records_dir)
-    git("add", "-A")
-    git("commit", "-qm", "evidence: a second record lands on main")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "evidence: a second record lands on main")
 
     # Cut the working tree back to the first commit: behind main by one record.
-    git("checkout", "-q", "-b", "behind", "HEAD~1")
+    git(repo, "checkout", "-q", "-b", "behind", "HEAD~1")
     assert not (records_dir / second.name).exists(), "fixture is not actually behind main"
     return repo, records_dir
 
@@ -565,17 +570,14 @@ def test_a_malformed_manifest_row_does_not_retire_the_historical_comparison(
     working tree's. The valid entry this branch removed is a finding; the one it kept is not."""
     repo, records_dir = git_repo_with_two_evidence_commits(tmp_path)
 
-    def git(*args: str) -> None:
-        subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
-
-    git("checkout", "-q", "-b", "topic", "main")  # both records, so two manifest entries
+    git(repo, "checkout", "-q", "-b", "topic", "main")  # both records, so two manifest entries
     kept, removed = sorted(records_dir.glob("*.md"))
     manifest = records_dir / "MANIFEST.sha256"
     if where == "historical":
         manifest.write_text(
             manifest.read_text(encoding="utf-8") + JUNK_ROW + "\n", encoding="utf-8"
         )
-        git("commit", "-qam", "manifest: a malformed row is committed")
+        git(repo, "commit", "-qam", "manifest: a malformed row is committed")
     live = [
         line
         for line in manifest.read_text(encoding="utf-8").splitlines()
@@ -663,15 +665,10 @@ def git_sandbox(phys_sandbox: Path) -> Path:
         pytest.skip("git is not available")
     repo = phys_sandbox.parent
 
-    def git(*args: str) -> None:
-        subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
-
-    git("init", "-q", "-b", "main")
-    git("config", "user.email", "t@example.invalid")
-    git("config", "user.name", "test")
-    git("add", "-A")
-    git("commit", "-qm", "evidence: the committed stub and top records")
-    git("checkout", "-q", "-b", "topic")
+    init_repo(repo)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "evidence: the committed stub and top records")
+    git(repo, "checkout", "-q", "-b", "topic")
     return phys_sandbox
 
 
