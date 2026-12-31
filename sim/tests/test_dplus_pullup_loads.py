@@ -179,6 +179,21 @@ def test_nominal_load_edit_reaches_only_the_matching_pex_card(tmp_path):
     assert gen.main(["--check"], sim=sim) == 0
 
 
+def test_non_string_nominal_include_is_refused_before_writing(tmp_path):
+    sim = _render_into(tmp_path)
+    nominal = sim / NOMINAL_TB
+    tb = json.loads(nominal.read_text())
+    tb["include"] = [42]
+    nominal.write_text(json.dumps(tb))
+    # a missing output shows that nothing was rendered before the refusal
+    shutil.rmtree(sim / gen.bench(LOADS[0]))
+    before = {p: p.read_bytes() for p in sim.rglob("*") if p.is_file()}
+
+    with pytest.raises(ValueError, match=r"tb\.json: expected one DUT include, found \[42\]"):
+        gen.main([], sim=sim)
+    assert {p: p.read_bytes() for p in sim.rglob("*") if p.is_file()} == before
+
+
 def test_pex_request_follows_nominal_sweep_probes_and_release_limits(tmp_path):
     sim = _render_into(tmp_path)
     nominal = sim / NOMINAL_TB
