@@ -150,7 +150,7 @@ async def test_missing_eop_times_out_and_the_next_packet_is_received(dut):
     clean = await drive_and_receive_packet(dut, scenario)
     failure = _packet_failure(clean, scenarios.byte_stream_for_scenario(scenario))
     assert failure is None, f"the packet after the timeout: {failure}"
-    assert _rxactive_intervals(clean) == 1
+    assert _rxactive_intervals(clean.active_trace) == 1
 
 
 async def drive_and_receive_packet(dut, scenario):
@@ -189,7 +189,7 @@ async def test_packet_ending_just_before_the_limit_has_no_rxerror(dut):
     mon = await drive_and_receive(dut, scenario.states)
     failure = _packet_failure(mon, scenarios.byte_stream_for_scenario(scenario))
     assert failure is None, f"{n_bytes} bytes, {margin} cycles under the limit: {failure}"
-    assert _rxactive_intervals(mon) == 1
+    assert _rxactive_intervals(mon.active_trace) == 1
 
 
 @cocotb.test()
