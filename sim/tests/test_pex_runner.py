@@ -14,10 +14,9 @@ over every visited check -- into `pex_runner.grade_corners`, which calls
 each bench's per-corner evaluator. What must not regress: each entry point
 still selects its OWN layout, testbench and reference record,
 stages and freezes its snapshot beneath its OWN bench directory, composes the
-snapshot as deck + inlined includes, keeps the committed per-bench snapshot
-byte-for-byte where the committed run already follows that composition, and
-preserves the exit-code contract -- 0 for a matching schematic leg, 3 for a
-mismatching one (for every bench, also when the delta's rows are lifted from
+snapshot as deck + inlined includes, keeps the latest committed per-bench
+snapshot byte-for-byte, and preserves the exit-code contract -- 0 for a
+matching schematic leg, 3 for a mismatching one (for every bench, also when the delta's rows are lifted from
 corners the bench never requested), 4 for a re-written run id, 2 for a refused
 klt pex call -- plus the grading verdicts (grading failures do not change the
 exit code; only equivalence does).
@@ -81,12 +80,6 @@ FACTS = {
                            "binding": ["fs/3.600V/100C", "sf/3.600V/-40C", "fs/3.000V/100C"],
                            "rows": 204, "unrequested": "tt/3.000V/-40C"},
 }
-# the benches whose committed run already froze the shared composition (deck +
-# inlined includes) and must keep doing so byte-for-byte. diff-receiver-pex's
-# committed run (20261115-051001) predates that convention (issue #315) and froze
-# the bare deck, so for it only the composition a new run writes is pinned.
-COMPOSED = ("se-receiver-dp-pex", "se-receiver-dm-pex", "dplus-pullup-pex",
-            "diff-driver-pex-static", "diff-driver-pex-sq")
 # grading checks per run (per corner: 18 differential or 8 single-ended checks, 2 voff bounds + 1 trim)
 CHECKS = {"diff-receiver-pex": 36, "se-receiver-dp-pex": 16, "se-receiver-dm-pex": 16, "dplus-pullup-pex": 6}
 # each graded bench's own end-of-run lines over a passing grading (Bench.summarize);
@@ -354,8 +347,7 @@ def test_matching_leg_grades_and_freezes_under_the_own_bench(tmp_path, monkeypat
     # staged bench inputs and the snapshot land in the own bench directory
     snap = cfg.bench_dir(scratch) / "netlist-snapshots" / f"{RID}{cfg.suffix}.spice"
     assert snap.read_bytes() == composed_snapshot(cfg, scratch)
-    if bench in COMPOSED:
-        assert snap.read_bytes() == committed_snapshot(cfg).read_bytes()
+    assert snap.read_bytes() == committed_snapshot(cfg).read_bytes()
     deck = requested_deck(cfg, scratch)
     for f in (cfg.tb(scratch), deck, *(deck.parent / inc for inc in pex_runner.deck_includes(deck.read_text()))):
         assert (stage / f.name).read_bytes() == f.read_bytes()
