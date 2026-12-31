@@ -3856,7 +3856,9 @@ def test_flow_document_citation_through_a_non_directory_is_missing(
     ]
 
 
-@each_flow_document
+@pytest.mark.parametrize(
+    "rel", (*FLOW_DOCUMENTS, "flow/request-sta-utmi_stub.json"), ids=lambda rel: Path(rel).name
+)
 def test_an_alternate_flow_dir_never_vouches_for_a_citation_of_the_repo_document(
     sandbox: Path, monkeypatch: pytest.MonkeyPatch, rel: str, unfrozen_stub: None
 ):
@@ -3866,7 +3868,8 @@ def test_an_alternate_flow_dir_never_vouches_for_a_citation_of_the_repo_document
     another digest. Its records cite the repo's document by its committed
     digest and must not go stale because the lint loaded a different file of
     that name -- nor escape: when the repo's file no longer hashes to the
-    pin, the finding names that file's digest.
+    pin, the finding names that file's digest. Request templates (issue #781)
+    are held to the same rule.
     """
     document = FLOW_DIR / Path(rel).name
     committed = document.read_bytes()
@@ -3874,8 +3877,8 @@ def test_an_alternate_flow_dir_never_vouches_for_a_citation_of_the_repo_document
     (sandbox / document.name).write_bytes(reindented)
     served = {document: committed}
     serve_flow_documents(monkeypatch, served)
-    standing = records_citing(sandbox, rel)[rel]
-    assert standing, "fixture: a standing record must cite the document"
+    citations = records_citing(sandbox, rel)[rel]
+    assert citations, "fixture: a standing record must cite the document"
     assert sha256_bytes(reindented) != sha256_bytes(committed)
 
     code, findings = run_lint(sandbox)
@@ -3887,7 +3890,7 @@ def test_an_alternate_flow_dir_never_vouches_for_a_citation_of_the_repo_document
 
     assert code == 1
     stale = findings_msg(findings, "freshness")
-    assert {m.split(":")[0] for m in stale} == set(standing)
+    assert sorted(m.split(":")[0] for m in stale) == sorted(citations)
     assert all(
         f"provenance input {rel} has changed since this record was written (recorded " in m
         and f", now {sha256_bytes(committed + b'\n')}){STALE_TAIL}" in m
@@ -3921,46 +3924,6 @@ def sandbox_as_repo_root(sandbox: Path, monkeypatch: pytest.MonkeyPatch) -> Path
     artifacts = Path("smoke-utmi_stub/artifacts")
     (sandbox / artifacts).symlink_to(FLOW_DIR / artifacts, target_is_directory=True)
     return repo_root
-
-
-def test_an_alternate_flow_dir_never_vouches_for_a_citation_of_the_repo_request(
-    sandbox: Path, monkeypatch: pytest.MonkeyPatch, unfrozen_stub: None
-):
-    """Under an alternate `--flow-dir` a citation names the repo's template, and only that file.
-
-    The sandbox's template is the committed JSON re-indented: the same
-    document, another digest. Its records cite the repo's template by its
-    committed digest and must not go stale because the lint loaded a
-    different file of that name -- nor escape: when the repo's file no
-    longer hashes to the pin, the finding names that file's digest.
-    """
-    rel = "flow/request-sta-utmi_stub.json"
-    document = FLOW_DIR / Path(rel).name
-    committed = document.read_bytes()
-    reindented = json.dumps(json.loads(committed), indent=4).encode("utf-8")
-    (sandbox / document.name).write_bytes(reindented)
-    served = {document: committed}
-    serve_flow_documents(monkeypatch, served)
-    citations = records_citing(sandbox, rel)[rel]
-    assert citations, "fixture: a standing record must cite the template"
-    assert sha256_bytes(reindented) != sha256_bytes(committed)
-
-    code, findings = run_lint(sandbox)
-
-    assert code == 0, findings.items
-
-    served[document] = committed + b"\n"
-    code, findings = run_lint(sandbox)
-
-    assert code == 1
-    stale = findings_msg(findings, "freshness")
-    assert sorted(m.split(":")[0] for m in stale) == sorted(citations)
-    assert all(
-        f"provenance input {rel} has changed since this record was written (recorded " in m
-        and f", now {sha256_bytes(committed + b'\n')}){STALE_TAIL}" in m
-        for m in stale
-    ), stale
-    assert len(findings.items) == len(stale), findings.items
 
 
 @pytest.mark.parametrize("symlink_at", ["load-path", "citation"])
