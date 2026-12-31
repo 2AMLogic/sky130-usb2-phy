@@ -1007,10 +1007,9 @@ evidence), `2` a stage or the environment failed outright (no record;
 `summary.json` under `flow/build/utmi-top-postlayout/` keeps what did run).
 The record is minted from the envelopes the gates were computed on; the
 report files under `flow/build/utmi-top-postlayout/` are inspection copies.
-Each of the three request templates is read once, when its stage resolves the
-request, and the record pins the digest of those bytes (issue #1726). A
-template edited later in the run leaves the record stale against the checkout,
-which the freshness rule reports.
+Each stage reads its request template once. The record pins those bytes under
+the template's declared repository path (issue #1726). If that path later
+contains or links to different bytes, the freshness check reports it as stale.
 `klt functional-verification` needs cocotb in klt's own environment, so the
 default `--klt` is a throwaway `uvx` environment of the released grader wheel
 (`klayout-tools[functional-verification]==0.10.0`, `--with cocotb==2.1.0`).

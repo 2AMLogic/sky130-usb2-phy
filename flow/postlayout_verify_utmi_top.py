@@ -325,13 +325,8 @@ def gate_findings(results: dict) -> list[str]:
 # ---------------------------------------------------------------------------
 # Execution
 # ---------------------------------------------------------------------------
-def layout_key(committed: Path) -> str:
-    """The declared repository-relative path of a layout input, its digest key.
-
-    Symlinks are deliberately not followed (`run_flow.rel_to_repo` does): an
-    input replaced by an alias of another must still be checked against its own
-    digest.
-    """
+def input_key(committed: Path) -> str:
+    """The input's declared repository path, even if it is a symlink."""
     return committed.relative_to(REPO_ROOT).as_posix()
 
 
@@ -355,7 +350,7 @@ def stage_inputs(work: Path, layout_digests: dict[str, str]) -> dict[str, Path]:
             )
         target = work / committed.name
         shutil.copy2(committed, target)
-        rel = layout_key(committed)
+        rel = input_key(committed)
         if run_flow.sha256_file(target) != layout_digests.get(rel):
             raise StageError(f"staged {committed.name} differs from the {rel} checked at preflight")
         staged[role] = target
@@ -369,7 +364,7 @@ def read_template(template: Path, digests: dict[str, str]) -> str:
     request was resolved from.
     """
     data = template.read_bytes()
-    digests[run_flow.rel_to_repo(template)] = sha256_bytes(data)
+    digests[input_key(template)] = sha256_bytes(data)
     return data.decode("utf-8")
 
 
@@ -515,7 +510,7 @@ def run_stages(
 # ---------------------------------------------------------------------------
 def layout_hashes() -> dict[str, str]:
     return {
-        layout_key(committed): run_flow.sha256_file(committed)
+        input_key(committed): run_flow.sha256_file(committed)
         for committed in STAGED_INPUTS.values()
         if committed.is_file()
     }
@@ -550,6 +545,10 @@ def physical_record_for_layout(records_dir: Path, artifacts: dict[str, str]) -> 
     return latest
 
 
+def request_templates() -> tuple[Path, Path, Path]:
+    return EXTRACT_REQUEST, STA_REQUEST, FV_TEMPLATE
+
+
 def input_paths() -> list[Path]:
     """The files a post-layout record hashes into `provenance.inputs`.
 
@@ -560,9 +559,7 @@ def input_paths() -> list[Path]:
     """
     paths = list(STAGED_INPUTS.values())
     paths += [
-        EXTRACT_REQUEST,
-        STA_REQUEST,
-        FV_TEMPLATE,
+        *request_templates(),
         TESTBENCH,
         VERIFICATION_DIR / "monitors.py",
         CORNERS_PATH,
@@ -577,7 +574,7 @@ def read_corner_matrix() -> tuple[dict, str]:
     One read, so the record's `corner_matrix` disclosure and its input pin
     describe the same bytes.
     """
-    rel = run_flow.rel_to_repo(CORNERS_PATH)
+    rel = input_key(CORNERS_PATH)
     try:
         data = CORNERS_PATH.read_bytes()
         matrix = json.loads(data.decode("utf-8"))
@@ -594,18 +591,20 @@ def record_input_hashes(layout_digests: dict[str, str], captured_digests: dict[s
     `captured_digests` are of files whose bytes the run already used (the
     request templates and the corner matrix); those are not read again.
     """
-    required_inputs = set(STAGED_INPUTS.values())
+    layout_inputs = STAGED_INPUTS.values()
+    captured_inputs = (*request_templates(), CORNERS_PATH)
     inputs = {}
     for path in input_paths():
-        required = path in required_inputs
-        rel = layout_key(path) if required else run_flow.rel_to_repo(path)
-        if required:
+        rel = input_key(path)
+        if path in layout_inputs:
             if not path.is_file():
                 raise StageError(f"missing required layout input {rel}")
             if rel not in layout_digests:
                 raise StageError(f"required layout input {rel} was not verified")
             inputs[rel] = layout_digests[rel]
-        elif rel in captured_digests:
+        elif path in captured_inputs:
+            if rel not in captured_digests:
+                raise StageError(f"missing captured digest for {rel}")
             inputs[rel] = captured_digests[rel]
         elif path.exists():
             inputs[rel] = run_flow.sha256_file(path)
@@ -854,10 +853,10 @@ def build_record_meta(
 ) -> dict:
     """Assemble metadata from the verified envelopes and collected input digests."""
     requests = summary["requests"]
-    netlist_rel = layout_key(STAGED_INPUTS["asbuilt"])
+    netlist_rel = input_key(STAGED_INPUTS["asbuilt"])
     layout = {}
     for key in ("gds", "def"):
-        path = layout_key(STAGED_INPUTS[key])
+        path = input_key(STAGED_INPUTS[key])
         layout[key] = {"path": path, "sha256": input_hashes[path]}
     artifact_dir = f"flow/{EXPERIMENT}/artifacts/{summary['record_id']}"
     fv = results["functional_verification"]
@@ -1105,7 +1104,7 @@ def mint_record(summary: dict, results: dict, staged_digests: dict[str, str]) ->
         raise StageError(f"the produced SPEF hashes to {spef_hash}, not what `klt sta` read")
     verified = {"spef": spef_hash, "sdf": sdf_hash}
     corners_cfg, corners_digest = read_corner_matrix()
-    captured_digests = {**summary["template_digests"], run_flow.rel_to_repo(CORNERS_PATH): corners_digest}
+    captured_digests = {**summary["template_digests"], input_key(CORNERS_PATH): corners_digest}
     input_hashes = record_input_hashes(layout_digests, captured_digests)
 
     record_id = "{stamp}-{sha}-{corner}".format(
