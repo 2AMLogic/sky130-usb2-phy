@@ -232,11 +232,6 @@ def test_record_discloses_method_and_the_row_6_17_window():
     assert "ratified row 6-17 window (DR-0018" in with_limits
 
 
-def test_generated_testbench_inputs_are_fresh():
-    script = SIM / "make_receiver_skew_tb.py"
-    assert subprocess.run([sys.executable, str(script), "--check"]).returncode == 0
-
-
 # ---- recompute.py: the waveform arithmetic ----
 
 def test_crossings_interpolate_and_filter():

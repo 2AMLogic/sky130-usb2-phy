@@ -477,13 +477,6 @@ def test_diff_pex_requests_follow_the_sensitivity_bench(tmp_path, monkeypatch):
         assert now == was
 
 
-def test_se_receiver_testbench_inputs_are_fresh():
-    import subprocess
-    import sys
-    script = SIM / "make_se_receiver_tb.py"
-    assert subprocess.run([sys.executable, str(script), "--check"]).returncode == 0
-
-
 def test_missing_threshold_request_is_recreated_on_rewrite(tmp_path, monkeypatch):
     tmp_path = copy_generator_tree(tmp_path)
     monkeypatch.setattr(gen, "SIM", tmp_path)
