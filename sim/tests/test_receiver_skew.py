@@ -287,7 +287,7 @@ def test_derive_recovers_known_crossings_from_a_piecewise_linear_waveform():
     rc = load_recompute()
     t, v = columns()
     tag = "e4_c1p3_jk"
-    w = rc.derive(t, v, "e4_c1p3", "jk", (90e-9, 180e-9))
+    w = rc.derive(t, v, "e4_c1p3", {"jk": (90e-9, 180e-9)})["jk"]
     assert math.isclose(w[f"t_pad_{tag}_ns"], 103.03, abs_tol=1e-9)
     assert math.isclose(w[f"v_pad_{tag}_v"], 1.3002, abs_tol=1e-9)   # 3.3 V x (1 - 3.03 / 5)
     for o, expect in (("rxd", 105.9), ("rxdp", 108.1), ("rxdm", 104.8)):
@@ -298,7 +298,7 @@ def test_derive_recovers_known_crossings_from_a_piecewise_linear_waveform():
     assert w[f"both_low_{tag}_ns"] == 0 and math.isclose(w[f"both_high_{tag}_ns"], 3.3, abs_tol=1e-9)
     assert w[f"both_low_{tag}_ns"] - w[f"both_high_{tag}_ns"] == pytest.approx(w[f"off_dm_{tag}_ns"] - w[f"off_dp_{tag}_ns"])
     tag = "e4_c1p3_kj"
-    w = rc.derive(t, v, "e4_c1p3", "kj", (190e-9, 290e-9))
+    w = rc.derive(t, v, "e4_c1p3", {"kj": (190e-9, 290e-9)})["kj"]
     assert math.isclose(w[f"t_pad_{tag}_ns"], 201.97, abs_tol=1e-9)
     assert math.isclose(w[f"v_pad_{tag}_v"], 1.3002, abs_tol=1e-9)
     for o, expect in (("rxd", 207.6), ("rxdp", 206.6), ("rxdm", 209.1)):
@@ -309,25 +309,45 @@ def test_derive_recovers_known_crossings_from_a_piecewise_linear_waveform():
 def test_derive_flags_a_missing_or_a_repeated_crossing():
     rc = load_recompute()
     t, v = columns(rxd=[(0, VDD), (300, VDD)])                      # RXD never reaches VDD/2
-    w = rc.derive(t, v, "e4_c1p3", "jk", (90e-9, 180e-9))
+    w = rc.derive(t, v, "e4_c1p3", {"jk": (90e-9, 180e-9)})["jk"]
     assert w["t_rxd_e4_c1p3_jk_ns"] is None and w["n_rxd_e4_c1p3_jk"] == 0
     assert "off_dp_e4_c1p3_jk_ns" not in w and "both_low_e4_c1p3_jk_ns" not in w
     t, v = columns(rxd=[(0, VDD), (103.5, VDD), (105.3, 0), (105.7, 0), (106.9, VDD), (107.1, VDD), (108.3, 0),
                         (206.1, 0), (209.1, VDD), (300, VDD)])   # falls, bounces high, falls again
-    w = rc.derive(t, v, "e4_c1p3", "jk", (90e-9, 180e-9))
+    w = rc.derive(t, v, "e4_c1p3", {"jk": (90e-9, 180e-9)})["jk"]
     assert w["n_rxd_e4_c1p3_jk"] == 3
     assert math.isclose(w["t_rxd_e4_c1p3_jk_ns"], 104.4, abs_tol=1e-9)
     assert math.isclose(w["t_rxd_last_e4_c1p3_jk_ns"], 107.7, abs_tol=1e-9)
     assert w["t_rxd_last_e4_c1p3_jk_ns"] > w["t_rxd_e4_c1p3_jk_ns"]      # what the bench's same_as flag sees
     t, v = columns(rxd=[(0, 0), (103.9, 0), (107.9, VDD), (300, VDD)])  # wrong initial state: rises, never falls
-    w = rc.derive(t, v, "e4_c1p3", "jk", (90e-9, 180e-9))
+    w = rc.derive(t, v, "e4_c1p3", {"jk": (90e-9, 180e-9)})["jk"]
     assert w["t_rxd_e4_c1p3_jk_ns"] is None and w["t_rxd_first_e4_c1p3_jk_ns"] is not None
     t, v = columns(rxd=[(0, 0), (103.5, 0), (105.3, VDD), (105.7, VDD), (106.9, 0), (300, 0)])  # rises, then falls
-    w = rc.derive(t, v, "e4_c1p3", "jk", (90e-9, 180e-9))
+    w = rc.derive(t, v, "e4_c1p3", {"jk": (90e-9, 180e-9)})["jk"]
     assert w["n_rxd_e4_c1p3_jk"] == 2
     assert math.isclose(w["t_rxd_first_e4_c1p3_jk_ns"], 104.4, abs_tol=1e-9)   # first overall: the rise
     assert math.isclose(w["t_rxd_e4_c1p3_jk_ns"], 106.3, abs_tol=1e-9)         # first fall
     assert w["t_rxd_last_e4_c1p3_jk_ns"] == w["t_rxd_e4_c1p3_jk_ns"]
+
+
+def test_derive_shares_one_scan_per_signal_across_both_windows(monkeypatch):
+    rc = load_recompute()
+    t, v = columns()
+    wins = {"jk": (90e-9, 180e-9), "kj": (190e-9, 290e-9)}
+    separate = {d: rc.derive(t, v, "e4_c1p3", {d: w})[d] for d, w in wins.items()}
+    spans = []
+    scan = rc.crossings
+
+    def counted(times, y, lo, hi):
+        spans.append((lo, hi))
+        return scan(times, y, lo, hi)
+
+    monkeypatch.setattr(rc, "crossings", counted)
+    both = rc.derive(t, v, "e4_c1p3", wins)
+    assert spans == [(90e-9, 290e-9)] * 4
+    assert list(both) == ["jk", "kj"]
+    for d in wins:
+        assert list(both[d].items()) == list(separate[d].items())
 
 
 def test_parse_wrdata_and_meas():
@@ -416,8 +436,7 @@ def test_recompute_main(monkeypatch, tmp_path, capsys, meas_disagrees, report_mo
     times, waveform = columns()
     names = ["half", *(f"{node}_{stimulus}" for node in ("dp", "dm", "rxd", "rxdp", "rxdm"))]
     reference = {}
-    for direction, window in rc.windows(TB, stimulus).items():
-        derived = rc.derive(times, waveform, stimulus, direction, window)
+    for derived in rc.derive(times, waveform, stimulus, rc.windows(TB, stimulus)).values():
         reference.update({
             name: derived[name] / TB["measure"][name].get("scale", 1.0)
             for name in derived if name in TB["measure"]
