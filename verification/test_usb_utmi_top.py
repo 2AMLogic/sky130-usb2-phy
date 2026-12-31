@@ -1103,18 +1103,16 @@ def _assert_packet_received(name, rx, data_bytes):
         "(a both-low interval taken for an EOP would end the packet early)")
 
 
-def _cell_writes(tx, cell):
-    """The driven writes that establish bit cell `cell`:
-    `{signal: (time_ns, value)}`, signals that did not change left out."""
-    return {signal: (t_ns, value) for t_ns, signal, value, c in tx.events if c == cell}
-
-
 def _data_transitions(tx):
-    """`(cell, writes)` for every driven J <-> K transition: the cells in
-    which `rxd`, `dp` and `dm` all changed."""
+    """`(cell, writes)` for every driven J <-> K transition, in cell order:
+    the cells in which `rxd`, `dp` and `dm` all changed. `writes` is
+    `{signal: (time_ns, value)}`, signals that did not change left out."""
+    by_cell = {}
+    for t_ns, signal, value, cell in tx.events:
+        by_cell.setdefault(cell, {})[signal] = (t_ns, value)
     found = []
     for cell in range(len(tx.cell_starts)):
-        writes = _cell_writes(tx, cell)
+        writes = by_cell.get(cell, {})
         if "rxd" in writes and "dp" in writes and "dm" in writes:
             found.append((cell, writes))
     return found
