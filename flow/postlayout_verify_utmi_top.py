@@ -240,7 +240,7 @@ class StageError(run_flow.StageError):
 # ---------------------------------------------------------------------------
 # Pure request resolution and envelope reading (unit tested)
 # ---------------------------------------------------------------------------
-def resolve_extract_parasitics(template: Path, gds_path: str, def_path: str) -> dict:
+def resolve_extract_parasitics(template_text: str, gds_path: str, def_path: str) -> dict:
     """The parasitics extraction request: the template with the staged GDS and DEF.
 
     Pure, like `run_flow.resolve_extract`: the committed template names the
@@ -250,34 +250,34 @@ def resolve_extract_parasitics(template: Path, gds_path: str, def_path: str) -> 
     relative, as committed: klt resolves it against the directory of the
     request document, which the driver saves in the work directory.
     """
-    request = run_flow.load_json(template)
+    request = json.loads(template_text)
     request["file"] = gds_path
     request["def_net_connections"] = def_path
     request["def_pins"] = def_path
     return request
 
 
-def resolve_sta_sdf(template: Path, corner: str, def_path: str, spef_path: str) -> dict:
+def resolve_sta_sdf(template_text: str, corner: str, def_path: str, spef_path: str) -> dict:
     """The SDF-producing STA request: the template with three chained values.
 
-    Pure: `run_flow.resolve_sta` (a fresh copy of the committed template with
+    Pure: `run_flow.bind_sta` (a fresh copy of the committed template with
     `pdk.corner` and `def` substituted) plus `spef`. The two-clock constraints
     and `sdf: true` pass through exactly as committed.
     """
-    request = run_flow.resolve_sta(template, corner, def_path)
+    request = run_flow.bind_sta(json.loads(template_text), corner, def_path)
     request["spef"] = spef_path
     return request
 
 
 def resolve_fv_request(
-    template: Path,
+    template_text: str,
     *,
     cell_sources: list[Path],
     netlist: Path,
     sdf: Path,
 ) -> dict:
     """Resolve the post-layout sources and SDF for the entire port-level suite."""
-    request = run_flow.load_json(template)
+    request = json.loads(template_text)
     if "FUNCTIONAL" in ((request.get("options") or {}).get("defines") or {}):
         raise StageError("the post-layout FV template must not define FUNCTIONAL alongside options.sdf")
     request["sources"] = [
@@ -325,13 +325,8 @@ def gate_findings(results: dict) -> list[str]:
 # ---------------------------------------------------------------------------
 # Execution
 # ---------------------------------------------------------------------------
-def layout_key(committed: Path) -> str:
-    """The declared repository-relative path of a layout input, its digest key.
-
-    Symlinks are deliberately not followed (`run_flow.rel_to_repo` does): an
-    input replaced by an alias of another must still be checked against its own
-    digest.
-    """
+def input_key(committed: Path) -> str:
+    """The input's declared repository path, even if it is a symlink."""
     return committed.relative_to(REPO_ROOT).as_posix()
 
 
@@ -355,11 +350,22 @@ def stage_inputs(work: Path, layout_digests: dict[str, str]) -> dict[str, Path]:
             )
         target = work / committed.name
         shutil.copy2(committed, target)
-        rel = layout_key(committed)
+        rel = input_key(committed)
         if run_flow.sha256_file(target) != layout_digests.get(rel):
             raise StageError(f"staged {committed.name} differs from the {rel} checked at preflight")
         staged[role] = target
     return staged
+
+
+def read_template(template: Path, digests: dict[str, str]) -> str:
+    """A request template's text, with the digest of the bytes read put in `digests`.
+
+    One read, so the record's input pin describes the bytes the stage's
+    request was resolved from.
+    """
+    data = template.read_bytes()
+    digests[input_key(template)] = sha256_bytes(data)
+    return data.decode("utf-8")
 
 
 def cell_library_sources(pdk_root: str, pdk: str) -> list[Path]:
@@ -408,6 +414,7 @@ def run_stages(
     work.mkdir(parents=True)
     results: dict[str, dict] = {}
     requests: dict[str, object] = {}
+    template_digests: dict[str, str] = {}
     stage_status = {s: "not_run" for s in STAGE_ORDER}
     coverage: dict | None = None
     error: str | None = None
@@ -425,7 +432,7 @@ def run_stages(
 
         current = "parasitics_extract"
         extract_request = resolve_extract_parasitics(
-            EXTRACT_REQUEST, str(staged["gds"]), str(staged["def"])
+            read_template(EXTRACT_REQUEST, template_digests), str(staged["gds"]), str(staged["def"])
         )
         run_flow.write_json(work / REQUEST_NAMES[current], extract_request)
         requests[current] = extract_request
@@ -437,7 +444,9 @@ def run_stages(
         stage_status[current] = "ran"
 
         current = "sta_sdf"
-        sta_request = resolve_sta_sdf(STA_REQUEST, CORNER, str(staged["def"]), str(spef))
+        sta_request = resolve_sta_sdf(
+            read_template(STA_REQUEST, template_digests), CORNER, str(staged["def"]), str(spef)
+        )
         run_flow.write_json(work / REQUEST_NAMES[current], sta_request)
         requests[current] = sta_request
         results[current] = runner(["sta", REQUEST_NAMES[current]], work, env, klt_cmd)
@@ -452,7 +461,10 @@ def run_stages(
 
         current = "functional_verification"
         fv_request = resolve_fv_request(
-            FV_TEMPLATE, cell_sources=cell_sources, netlist=staged["asbuilt"], sdf=Path(sdf)
+            read_template(FV_TEMPLATE, template_digests),
+            cell_sources=cell_sources,
+            netlist=staged["asbuilt"],
+            sdf=Path(sdf),
         )
         requests[current] = fv_request
         results[current] = fv_run(fv_request, env, runner, klt_cmd)
@@ -478,6 +490,7 @@ def run_stages(
         "git_revision": run_flow.git_revision(),
         "stage_status": stage_status,
         "requests": requests,
+        "template_digests": template_digests,
         "paths": produced,
         "environment": {"pdk": pdk, "pdk_root": pdk_root},
         "clock_domain_coverage": coverage,
@@ -497,7 +510,7 @@ def run_stages(
 # ---------------------------------------------------------------------------
 def layout_hashes() -> dict[str, str]:
     return {
-        layout_key(committed): run_flow.sha256_file(committed)
+        input_key(committed): run_flow.sha256_file(committed)
         for committed in STAGED_INPUTS.values()
         if committed.is_file()
     }
@@ -532,6 +545,10 @@ def physical_record_for_layout(records_dir: Path, artifacts: dict[str, str]) -> 
     return latest
 
 
+def request_templates() -> tuple[Path, Path, Path]:
+    return EXTRACT_REQUEST, STA_REQUEST, FV_TEMPLATE
+
+
 def input_paths() -> list[Path]:
     """The files a post-layout record hashes into `provenance.inputs`.
 
@@ -542,9 +559,7 @@ def input_paths() -> list[Path]:
     """
     paths = list(STAGED_INPUTS.values())
     paths += [
-        EXTRACT_REQUEST,
-        STA_REQUEST,
-        FV_TEMPLATE,
+        *request_templates(),
         TESTBENCH,
         VERIFICATION_DIR / "monitors.py",
         CORNERS_PATH,
@@ -559,7 +574,7 @@ def read_corner_matrix() -> tuple[dict, str]:
     One read, so the record's `corner_matrix` disclosure and its input pin
     describe the same bytes.
     """
-    rel = run_flow.rel_to_repo(CORNERS_PATH)
+    rel = input_key(CORNERS_PATH)
     try:
         data = CORNERS_PATH.read_bytes()
         matrix = json.loads(data.decode("utf-8"))
@@ -570,21 +585,27 @@ def read_corner_matrix() -> tuple[dict, str]:
     return matrix, sha256_bytes(data)
 
 
-def record_input_hashes(layout_digests: dict[str, str], corners_digest: str) -> dict[str, str]:
-    """Collect provenance inputs before writing any of the record's outputs."""
-    required_inputs = set(STAGED_INPUTS.values())
+def record_input_hashes(layout_digests: dict[str, str], captured_digests: dict[str, str]) -> dict[str, str]:
+    """Collect provenance inputs before writing any of the record's outputs.
+
+    `captured_digests` are of files whose bytes the run already used (the
+    request templates and the corner matrix); those are not read again.
+    """
+    layout_inputs = STAGED_INPUTS.values()
+    captured_inputs = (*request_templates(), CORNERS_PATH)
     inputs = {}
     for path in input_paths():
-        required = path in required_inputs
-        rel = layout_key(path) if required else run_flow.rel_to_repo(path)
-        if required:
+        rel = input_key(path)
+        if path in layout_inputs:
             if not path.is_file():
                 raise StageError(f"missing required layout input {rel}")
             if rel not in layout_digests:
                 raise StageError(f"required layout input {rel} was not verified")
             inputs[rel] = layout_digests[rel]
-        elif path == CORNERS_PATH:
-            inputs[rel] = corners_digest
+        elif path in captured_inputs:
+            if rel not in captured_digests:
+                raise StageError(f"missing captured digest for {rel}")
+            inputs[rel] = captured_digests[rel]
         elif path.exists():
             inputs[rel] = run_flow.sha256_file(path)
     return inputs
@@ -832,10 +853,10 @@ def build_record_meta(
 ) -> dict:
     """Assemble metadata from the verified envelopes and collected input digests."""
     requests = summary["requests"]
-    netlist_rel = layout_key(STAGED_INPUTS["asbuilt"])
+    netlist_rel = input_key(STAGED_INPUTS["asbuilt"])
     layout = {}
     for key in ("gds", "def"):
-        path = layout_key(STAGED_INPUTS[key])
+        path = input_key(STAGED_INPUTS[key])
         layout[key] = {"path": path, "sha256": input_hashes[path]}
     artifact_dir = f"flow/{EXPERIMENT}/artifacts/{summary['record_id']}"
     fv = results["functional_verification"]
@@ -1083,7 +1104,8 @@ def mint_record(summary: dict, results: dict, staged_digests: dict[str, str]) ->
         raise StageError(f"the produced SPEF hashes to {spef_hash}, not what `klt sta` read")
     verified = {"spef": spef_hash, "sdf": sdf_hash}
     corners_cfg, corners_digest = read_corner_matrix()
-    input_hashes = record_input_hashes(layout_digests, corners_digest)
+    captured_digests = {**summary["template_digests"], input_key(CORNERS_PATH): corners_digest}
+    input_hashes = record_input_hashes(layout_digests, captured_digests)
 
     record_id = "{stamp}-{sha}-{corner}".format(
         stamp=dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S"),
