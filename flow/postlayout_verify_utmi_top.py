@@ -74,6 +74,7 @@ from record_projections import (  # noqa: E402
     POSTLAYOUT_REPORT_FILENAMES,
     POSTLAYOUT_REQUEST_FILENAMES,
     STA_TIMING_FIELDS,
+    UTMI_NOMINAL_CORNER,
     ClockCoverageError,
     clock_domain_coverage,
     format_record_meta,
@@ -93,7 +94,7 @@ TOP = "usb_utmi_top"
 # one the layout-of-record corner's latest `physical` record wrote
 # (`physical_record_for_layout`): the ss_n40C_1v60 build, decision record
 # 0017. Before 0017 one name did both jobs.
-CORNER = "tt_025C_1v80"
+CORNER = UTMI_NOMINAL_CORNER
 CELL_LIBRARY = "sky130_fd_sc_hd"
 RECORDS_DIR = FLOW_DIR / EXPERIMENT / "records"
 ARTIFACTS_DIR = FLOW_DIR / EXPERIMENT / "artifacts"
