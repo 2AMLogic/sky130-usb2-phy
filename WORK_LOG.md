@@ -13,6 +13,92 @@ by the Guide triage agent. Newest entries first.
 
 ### 2026-12-31
 
+- **PR #1744**: Use the driver’s simulation root for PEX deck lookup
+- **PR #1745**: Pin UTMI post-layout request templates from their first read
+- **PR #1750**: Group UTMI cell writes in one pass over the stimulus events
+- **PR #1749**: Validate shared receiver PEX decks once per bench
+- **PR #1739**: refactor: use one package import for the shared PDK pin checker
+- **PR #1740**: Pass per-corner PEX evaluators directly to the shared runner
+- **PR #1742**: Share synthetic PVT log and netlist-digest setup across three test doubles
+- **PR #1743**: refactor: keep the UTMI power connectivity note under LVS
+- **PR #1735**: Keep UTMI launch-input retention in the report writer
+- **PR #1738**: Share the git test helper and repo setup in test_check_records.py
+- **PR #1734**: fix: hash the same schematic bytes used for the driver LVS reference
+- **PR #1711**: Share the render-then-check entry body between the driver and SE receiver testbench generators
+- **PR #1714**: Share the RxActive rise count across RX packet checks
+- **PR #1719**: fix: skip byte-identical testbench refresh writes
+- **PR #1707**: Resolve each shared request deck once during PEX shim refresh
+- **PR #1705**: test(sim): fold three redundant evidence lint runs into the committed-tree test
+- **PR #1723**: Compute voltage differences inside the receiver-skew crossing scan
+- **PR #1716**: refactor: share STA coverage checks for corner eligibility
+- **PR #1713**: refactor: share the analog ERC connectivity verdict
+- **PR #1708**: Release decoded clock coverage inputs after flow lint derives its counts
+- **PR #1712**: Use one grammar for stored Monte Carlo corner coverage
+- **PR #1717**: refactor: reuse byte serialization in USB CRC test vectors
+- **PR #1710**: perf: build PVT measurement status lookups per harness result
+- **PR #1706**: fix: validate PEX deck headers and includes in one read
+- **PR #1709**: Render the UTMI dry run directly from its resolved requests
+- **PR #1704**: test: reuse the clean resistor-set sandbox and reseal only changed members
+- **PR #1703**: perf: reuse parsed receiver PEX requests during refresh
+- **PR #1673**: Share the SDF annotation verdict across UTMI evidence checks
+- **PR #1688**: Import shared record helpers directly in UTMI writers
+- **PR #1676**: Refresh the UTMI physical record manifest once per sweep
+- **PR #1693**: Share the USB token length and CRC5 checks across SOF and address tokens
+- **PR #1686**: Run the synthesis-netlist stale-pin negative control once
+- **PR #1684**: Use the same nominal corner for SDF generation and evidence lookup
+- **PR #1674**: Define the shared required-field runs once in the flow record lint
+- **PR #1677**: refactor: share STA constraint counts across record writers and lint
+- **PR #1675**: Generate the FS driver transient circuit once
+- **PR #1682**: Share the ordered PEX request traversal between gate and grading view
+- **PR #1683**: Correct the UTMI verification disclosure in characterization §4
+- **PR #1680**: Derive clock-domain coverage once per flow lint
+- **PR #1678**: flow: define the UTMI gate-level Verilog model paths once
+- **PR #1681**: Reuse the harness digest helper in flow record tests
+- **PR #1669**: Share request-backed KLT commands in the UTMI physical driver
+- **PR #1672**: Normalize supersedes IDs across flow lineage checks
+- **Issue #1728** (closed): Use one filesystem root in the driver testbench generator
+- **Issue #1726** (closed): Pin UTMI post-layout request templates from their first read
+- **Issue #1732** (closed): Group UTMI stimulus writes once per packet and remove _cell_writes
+- **Issue #1733** (closed): Share the receiver PEX request and deck refresh loop
+- **Issue #1722** (closed): Use one package import for the shared PDK pin checker
+- **Issue #1729** (closed): Pass per-corner PEX evaluators directly to the shared runner
+- **Issue #1725** (closed): Share synthetic PVT log and netlist-digest setup across three test doubles
+- **Issue #1721** (closed): Remove the duplicate LVS power note from new UTMI place-and-route records
+- **Issue #1730** (closed): Keep UTMI launch-input retention in the report writer
+- **Issue #1731** (closed): Share the git test helper and repo setup in test_check_records.py
+- **Issue #1727** (closed): Hash the schematic bytes used to generate the driver LVS reference
+- **Issue #1697** (closed): Share the render-then-check entry body between the driver and SE receiver testbench generators
+- **Issue #1670** (closed): Share the RxActive rising-edge count across RX packet checks
+- **Issue #1687** (closed): Skip byte-identical writes during testbench refresh
+- **Issue #1679** (closed): Resolve each shared request deck once during PEX shim refresh
+- **Issue #1702** (closed): Fold three redundant sim evidence lint runs into the committed-tree test
+- **Issue #1695** (closed): Compute voltage differences inside the receiver-skew crossing scan
+- **Issue #1694** (closed): Use one constraint completeness rule for T1 item 5 corner eligibility
+- **Issue #1696** (closed): Use one analog ERC connectivity verdict in the live runner and record lint
+- **Issue #1698** (closed): Release decoded clock coverage inputs after flow lint derives its counts
+- **Issue #1692** (closed): Use one grammar for stored Monte Carlo corner coverage
+- **Issue #1690** (closed): Reuse bytes_to_bits in _ascii_bits for USB CRC check vectors
+- **Issue #1701** (closed): Build PVT measurement status lookups one corner at a time
+- **Issue #1671** (closed): Read receiver deck headers and DUT includes from the same text
+- **Issue #1691** (closed): Render the UTMI dry run directly from its resolved requests
+- **Issue #1700** (closed): Reuse the clean resistor-set sandbox and reseal only changed evidence members
+- **Issue #1689** (closed): Decode each differential PEX request once during refresh
+- **Issue #1664** (closed): Share the SDF annotation verdict across UTMI evidence checks
+- **Issue #1655** (closed): Import shared helpers directly in the UTMI record writers
+- **Issue #1662** (closed): Refresh the UTMI physical record manifest once per sweep
+- **Issue #1653** (closed): Share the USB token length and CRC5 checks across SOF and address tokens
+- **Issue #1658** (closed): Run the synthesis-netlist stale-pin negative control once
+- **Issue #1660** (closed): Use the same nominal corner for SDF generation and evidence lookup
+- **Issue #1650** (closed): Define the shared required-field runs once in the flow record lint
+- **Issue #1663** (closed): Share the projection for unconstrained endpoints and unclocked registers
+- **Issue #1659** (closed): Generate the FS driver transient circuit once
+- **Issue #1661** (closed): Share the ordered PEX request traversal between schematic equivalence and extracted grading
+- **Issue #1665** (closed): Drop the removed full-suite and white-box exclusion description from the characterization report's section 4
+- **Issue #1666** (closed): Reuse clock-domain counts across SDF evidence records
+- **Issue #1654** (closed): Define the UTMI gate-level Verilog model paths once
+- **Issue #1649** (closed): Reuse the harness prefixed SHA-256 helper in flow record tests
+- **Issue #1645** (closed): Share request-backed KLT commands between the UTMI preview and runner
+- **Issue #1646** (closed): Normalize supersession links consistently across lineage checks
 - **PR #1668**: Remove the analog evidence lint's integrity re-exports
 - **PR #1652**: Render the differential PEX stimulus from the sensitivity deck
 - **Issue #1657** (closed): Remove the analog evidence lint's integrity re-exports

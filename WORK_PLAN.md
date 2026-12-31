@@ -6,12 +6,12 @@ machine-generated and is overwritten wholesale on each update; nothing
 outside the markers is touched by automation.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-31T00:56:32Z (snapshot; compare against live labels)_
+_Generated: 2026-12-31T05:59:08Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
 
-- **#1164**: sim(pex): full-corner post-layout records for the three receiver cells *(held: champion merge-risk hold)*
+_None._
 
 ## Very Important
 
@@ -48,45 +48,21 @@ Issues currently being built (`loom:building`).
 - **#1080**: usb_rx_framer misses an 82 ns EOP sampled as 10 cycles when rxd changes at the sixth SE0 sample
 - **#1086**: usb_rx_cdc: RxActive can fall before the last received byte is taken
 - **#1197**: Remove six unused imports from the differential_driver layout generator
-- **#1645**: Share request-backed KLT commands between the UTMI preview and runner
-- **#1646**: Normalize supersession links consistently across lineage checks
-- **#1649**: Reuse the harness prefixed SHA-256 helper in flow record tests
-- **#1650**: Define the shared required-field runs once in the flow record lint
-- **#1653**: Share the USB token length and CRC5 checks across SOF and address tokens
-- **#1654**: Define the UTMI gate-level Verilog model paths once
-- **#1655**: Import shared helpers directly in the UTMI record writers
-- **#1658**: Run the synthesis-netlist stale-pin negative control once
-- **#1659**: Generate the FS driver transient circuit once
-- **#1660**: Use the same nominal corner for SDF generation and evidence lookup
-- **#1661**: Share the ordered PEX request traversal between schematic equivalence and extracted grading
-- **#1662**: Refresh the UTMI physical record manifest once per sweep
-- **#1663**: Share the projection for unconstrained endpoints and unclocked registers
-- **#1664**: Share the SDF annotation verdict across UTMI evidence checks
-- **#1665**: Drop the removed full-suite and white-box exclusion description from the characterization report's section 4
-- **#1666**: Reuse clock-domain counts across SDF evidence records
+- **#1720**: Share seeded payload generation in USB full-speed scenarios
+- **#1724**: Derive differential receiver PEX pin order from the schematic export
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-- **#1674**: Define the shared required-field runs once in the flow record lint
-- **#1675**: Generate the FS driver transient circuit once
-- **#1676**: Refresh the UTMI physical record manifest once per sweep
-- **#1677**: refactor: share STA constraint counts across record writers and lint
-- **#1678**: flow: define the UTMI gate-level Verilog model paths once
-- **#1680**: Derive clock-domain coverage once per flow lint
-- **#1681**: Reuse the harness digest helper in flow record tests
-- **#1682**: Share the ordered PEX request traversal between gate and grading view
-- **#1683**: Correct the UTMI verification disclosure in characterization §4
+- **#1737**: Derive differential receiver PEX pin order from the schematic export
+- **#1741**: refactor: share seeded payload generation between USB scenarios
 
 ## Approved (Awaiting Merge)
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides), and PRs marked `*(draft: not queued)*` are drafts the Champion queue skips.
 
-- **#1164**: sim(pex): full-corner post-layout records for the three receiver cells — closes #1078 *(held: champion merge-risk hold)*
-- **#1669**: Share request-backed KLT commands in the UTMI physical driver — closes #1645
-- **#1672**: Normalize supersedes IDs across flow lineage checks — closes #1646
-- **#1673**: Share the SDF annotation verdict across UTMI evidence checks — closes #1664
+- **#1164**: sim(pex): full-corner post-layout records for the three receiver cells — closes #1078
 
 ## Proposed
 
@@ -122,26 +98,28 @@ Issues carrying `loom:curated`.
 - **#1550**: Use the planned extraction output path for the UTMI physical run *(hermit)* *(held)*
 - **#1571**: Import StoreUnavailable directly in run_corners and remove the runner re-export *(hermit)* *(held)*
 - **#1581**: Drop the environment fallback from the PVT subprocess launcher *(hermit)* *(held)*
-- **#1645**: Share request-backed KLT commands between the UTMI preview and runner *(hermit)*
-- **#1646**: Normalize supersession links consistently across lineage checks *(hermit)*
-- **#1649**: Reuse the harness prefixed SHA-256 helper in flow record tests *(hermit)*
-- **#1650**: Define the shared required-field runs once in the flow record lint *(hermit)*
-- **#1653**: Share the USB token length and CRC5 checks across SOF and address tokens *(hermit)*
-- **#1654**: Define the UTMI gate-level Verilog model paths once *(hermit)*
-- **#1655**: Import shared helpers directly in the UTMI record writers *(hermit)*
 - **#1656**: Avoid new analog layout records when generator edits reproduce the same GDS *(hermit)* *(held)*
-- **#1658**: Run the synthesis-netlist stale-pin negative control once *(hermit)*
-- **#1659**: Generate the FS driver transient circuit once *(hermit)*
-- **#1660**: Use the same nominal corner for SDF generation and evidence lookup *(hermit)*
-- **#1661**: Share the ordered PEX request traversal between schematic equivalence and extracted grading *(hermit)*
-- **#1662**: Refresh the UTMI physical record manifest once per sweep *(hermit)*
-- **#1663**: Share the projection for unconstrained endpoints and unclocked registers *(hermit)*
-- **#1664**: Share the SDF annotation verdict across UTMI evidence checks *(hermit)*
-- **#1665**: Drop the removed full-suite and white-box exclusion description from the characterization report's section 4 *(hermit)*
-- **#1666**: Reuse clock-domain counts across SDF evidence records *(hermit)*
-- **#1670**: Share the RxActive rising-edge count across RX packet checks *(hermit)*
-- **#1671**: Read receiver deck headers and DUT includes from the same text *(hermit)*
-- **#1679**: Resolve each shared request deck once during PEX shim refresh *(hermit)*
+- **#1699**: Return the UTMI physical driver to a per-record manifest rebuild and remove record_publisher *(hermit)* *(held)*
+- **#1715**: Adopt Repo Skills release with unused CI audit declarations removed *(hermit)* *(held)*
+- **#1718**: Remove the run_flow.RECORD_SCHEMA re-export after migrating both UTMI drivers *(hermit)* *(held)*
+- **#1736**: Use the NRZI idle default for packet SYNC in the USB FS model *(hermit)*
+- **#1746**: Use run_flow.log for synthesis progress and remove the duplicate say wrapper *(hermit)*
+- **#1747**: Remove the PEX corner-ID wrapper from mock responses *(hermit)*
+- **#1748**: Remove the duplicate synthesis stale-input negative control *(hermit)*
+- **#1751**: Parameterize the repeated spec-limit mapping tests by bench *(hermit)*
+- **#1752**: Drop the test-only path return from the simulation snapshot writer *(hermit)*
+- **#1753**: Remove the never-passed path parameter from matrix.pin_reader *(hermit)*
+- **#1754**: Drop two unread parameters from test helpers run_script and _leaf_gds *(hermit)*
+- **#1755**: Parameterize the alternate-directory citation regression across flow documents *(hermit)*
+- **#1756**: Drop the flow manifest check’s duplicate record digest map *(hermit)*
+- **#1757**: Drop per-caller path maps from simulation artifact uploads *(hermit)*
+- **#1758**: Require the shared reader when checking analog evidence citations *(hermit)*
+- **#1759**: Run analog testbench freshness checks through the shared CLI suite *(hermit)*
+- **#1760**: Share the clean-packet scenario registry across RX and UTMI replays *(hermit)*
+- **#1761**: Reuse catalog matrix ID validation in analog evidence lint *(hermit)*
+- **#1762**: Share the byte-for-byte repair checks in receiver PEX drift tests *(hermit)*
+- **#1763**: Use one stage key for analog working and frozen reports *(hermit)*
+- **#1764**: Use the shared clock field tuples in flow request schemas *(hermit)*
 
 ## Epics
 
@@ -151,15 +129,15 @@ Issues carrying `loom:curated`.
 
 | Bucket | Count |
 |------|-------|
-| Operator merge-risk holds | 1 |
+| Operator merge-risk holds | 0 |
 | Very important | 1 |
 | Important | 4 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 20 |
+| In Progress (`loom:building`) | 6 |
 | Held, no other bucket | 4 |
-| PRs awaiting review | 9 |
-| Approved PRs awaiting merge | 4 |
+| PRs awaiting review | 2 |
+| Approved PRs awaiting merge | 1 |
 | Curated | 6 |
-| Architect / Hermit proposals | 41 |
+| Architect / Hermit proposals | 43 |
 | Active epics | 1 |
 <!-- guide:plan-body:end -->
