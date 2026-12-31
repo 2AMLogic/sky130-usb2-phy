@@ -21,7 +21,6 @@ from __future__ import annotations
 import copy
 import errno
 import functools
-import hashlib
 import io
 import json
 import os
@@ -41,6 +40,7 @@ sys.path.insert(0, str(FLOW_DIR))
 
 import check_records  # noqa: E402
 import run_flow  # noqa: E402
+from harness.integrity import prefixed_sha256_bytes as sha256_bytes  # noqa: E402
 from record_projections import (  # noqa: E402
     CLOCK_PORTS,
     RECORD_META_CLOSE,
@@ -48,10 +48,6 @@ from record_projections import (  # noqa: E402
     clock_domain_coverage,
 )
 from run_flow import read_record_meta as read_meta  # noqa: E402
-
-
-def sha256_bytes(data: bytes) -> str:
-    return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
 def real_record_paths() -> list[Path]:
@@ -423,7 +419,9 @@ def test_a_record_is_parsed_as_what_read_text_gives_and_hashed_as_its_bytes(tmp_
     assert check_records.extract_record_meta(text, path, check_records.Findings()) == {
         "record_id": "x"
     }
-    assert reads.digest(path) == sha256_bytes(data)
+    expected_digest = "sha256:e2fd31ee238a8ed3e25ad41e37cca6b51e465578a9a9f9344f2bf099a499bcbd"
+    assert sha256_bytes(data) == expected_digest
+    assert reads.digest(path) == expected_digest
 
 
 # --------------------------------------------------------------------------
@@ -1165,6 +1163,18 @@ def test_a_standing_record_of_a_live_experiment_with_a_malformed_input_entry_fai
         "must carry `path` and `content_hash`" in message
         for message in findings_msg(findings, "freshness")
     ), findings.items
+
+
+def test_superseded_record_ids_accept_only_nonblank_strings():
+    metas = [
+        {},
+        {"supersedes": None},
+        {"supersedes": ""},
+        {"supersedes": " \t"},
+        {"supersedes": ["prior"]},
+        {"supersedes": "\tprior "},
+    ]
+    assert check_records.superseded_record_ids(metas) == {"prior"}
 
 
 def test_superseded_record_is_exempt_from_freshness(synth_sandbox: Path):

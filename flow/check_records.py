@@ -1379,6 +1379,13 @@ def check_corner_matrix(
 FROZEN_EXPERIMENTS = frozenset({"smoke-utmi_stub"})
 
 
+def _predecessor_id(meta: dict) -> str | None:
+    prior = meta.get("supersedes")
+    if not isinstance(prior, str):
+        return None
+    return prior.strip() or None
+
+
 def superseded_record_ids(metas: list[dict]) -> set[str]:
     """Every record id that some other record names in its `supersedes` field.
 
@@ -1391,9 +1398,9 @@ def superseded_record_ids(metas: list[dict]) -> set[str]:
     """
     ids: set[str] = set()
     for meta in metas:
-        prior = meta.get("supersedes")
-        if isinstance(prior, str) and prior.strip():
-            ids.add(prior.strip())
+        prior_id = _predecessor_id(meta)
+        if prior_id is not None:
+            ids.add(prior_id)
     return ids
 
 
@@ -1925,10 +1932,10 @@ def check_netlist_delta_disclosure(
             continue
         if record_id <= NETLIST_DELTA_DISCLOSURE_CUTOFF:
             continue  # grandfathered: minted before the rule (decision record 0009)
-        prior_id = meta.get("supersedes")
-        if not isinstance(prior_id, str) or not prior_id.strip():
+        prior_id = _predecessor_id(meta)
+        if prior_id is None:
             continue
-        prior = by_id.get(prior_id.strip())
+        prior = by_id.get(prior_id)
         if prior is None:
             continue
         stages = meta.get("stages")
@@ -1956,7 +1963,7 @@ def check_netlist_delta_disclosure(
             findings.add(
                 "synthesis-only",
                 f"{name}: stages.synthesize.netlist.sha256 differs from superseded "
-                f"{prior_id.strip()} and stages.synthesize.netlist_delta is missing -- "
+                f"{prior_id} and stages.synthesize.netlist_delta is missing -- "
                 "changed netlist bytes must disclose the klt-version delta and state "
                 "structural equivalence (rule 8f, decision record 0009)",
             )
@@ -2031,12 +2038,12 @@ def find_chain_anomalies(
     children: dict[str, list[str]] = {}
     for _, meta in parsed:
         record_id = meta.get("record_id")
-        prior = meta.get("supersedes")
         if not isinstance(record_id, str) or not record_id:
             continue
-        if not isinstance(prior, str) or not prior.strip():
+        prior_id = _predecessor_id(meta)
+        if prior_id is None:
             continue
-        children.setdefault(prior.strip(), []).append(record_id)
+        children.setdefault(prior_id, []).append(record_id)
     for target, successors in sorted(children.items()):
         if len(successors) < 2:
             continue
@@ -3247,10 +3254,10 @@ def check_supersession_kinds(
     A target absent from this experiment is not this rule's finding.
     """
     for path, meta in parsed:
-        prior = meta.get("supersedes")
-        if not (isinstance(prior, str) and prior.strip()):
+        prior_id = _predecessor_id(meta)
+        if prior_id is None:
             continue
-        target = by_id.get(prior.strip())
+        target = by_id.get(prior_id)
         if target is None:
             continue
         if target.get("record_kind") != meta.get("record_kind"):
@@ -3258,7 +3265,7 @@ def check_supersession_kinds(
             other = target.get("record_kind") or "full-flow"
             findings.add(
                 "physical" if kind == RECORD_KIND_PHYSICAL else "required-field",
-                f"{path.name}: a {kind} record supersedes {prior.strip()}, a {other} record -- "
+                f"{path.name}: a {kind} record supersedes {prior_id}, a {other} record -- "
                 "supersession stays within one record kind",
             )
 
