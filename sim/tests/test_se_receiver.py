@@ -317,24 +317,36 @@ def test_diff_pex_deck_follows_a_reordered_export_at_a_literal_include_path(tmp_
     assert deck.read_bytes() == original
 
 
+@pytest.mark.parametrize("argv", [["--check"], []], ids=["check", "refresh"])
 @pytest.mark.parametrize("before,after,message", [
-    (".subckt differential_receiver", ".subckt other_cell", "with unique pins"),
-    ("DP DM RXD", "DP DP RXD", "with unique pins"),
-    ("DP DM RXD", "DP DN RXD", "DUT shim with pins"),
+    pytest.param(".subckt differential_receiver", ".subckt other_cell",
+                 f"{DIFF_EXPORT}: expected .subckt differential_receiver with unique pins",
+                 id="wrong-cell"),
+    pytest.param("DP DM RXD", "DP DP RXD",
+                 f"{DIFF_EXPORT}: expected .subckt differential_receiver with unique pins",
+                 id="duplicate-pin"),
+    pytest.param("DP DM RXD", "DP DN RXD", "DUT shim with pins", id="different-pin-set"),
+    # Sorting whitespace-split tokens would put "(VDD" first and swap VDD onto DM.
+    pytest.param("VDD VSS DP DM RXD", "(VDD DP DM RXD VSS)",
+                 f"{DIFF_EXPORT}: unsupported .subckt pin syntax: (VDD VSS)",
+                 id="punctuation"),
+    pytest.param("VDD VSS DP DM RXD", "VDD VSS dm DM RXD",
+                 f"{DIFF_EXPORT}: expected .subckt differential_receiver with unique pins",
+                 id="case-collision"),
 ])
 def test_diff_pex_bad_export_is_refused_before_any_write(
-        tmp_path, monkeypatch, capsys, before, after, message):
+        tmp_path, monkeypatch, capsys, before, after, message, argv):
     root = copy_generator_tree(tmp_path)
     monkeypatch.setattr(gen, "SIM", root)
     export = tmp_path / DIFF_EXPORT
     text = export.read_text()
     assert before in text
     export.write_text(text.replace(before, after))
+    (root / "se-receiver-dp-thresholds/testbench/tb.json").write_bytes(b"{}\n")
     files = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
 
-    for argv in ([], ["--check"]):
-        assert gen.main(argv) == 2
-        assert message in capsys.readouterr().err
+    assert gen.main(argv) == 2
+    assert message in capsys.readouterr().err
     assert {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == files
 
 
@@ -347,53 +359,6 @@ def test_diff_pex_missing_export_is_refused_before_any_write(tmp_path, monkeypat
     earlier.write_bytes(b"{}\n")
     assert gen.main(argv) == 2
     assert "which is not an existing file" in capsys.readouterr().err
-    assert earlier.read_bytes() == b"{}\n"
-
-
-@pytest.mark.parametrize("argv", [["--check"], []], ids=["check", "refresh"])
-def test_diff_pex_rejects_parenthesized_pins_before_any_write(tmp_path, monkeypatch, capsys, argv):
-    root = copy_generator_tree(tmp_path)
-    monkeypatch.setattr(gen, "SIM", root)
-    export = tmp_path / DIFF_EXPORT
-    shim = (root / DIFF_PEX_DECK).with_name(DIFF_PEX_SHIM)
-    # Sorting whitespace-split tokens would put "(VDD" first and swap VDD onto DM.
-    for path, original, replacement in (
-        (export, "VDD VSS DP DM RXD", "(VDD DP DM RXD VSS)"),
-        (shim, "DM DP RXD VDD VSS", "(VDD DM DP RXD VSS)"),
-    ):
-        text = path.read_text()
-        header = f".subckt differential_receiver {original}"
-        assert header in text.splitlines()
-        path.write_text(text.replace(header, f".subckt differential_receiver {replacement}"))
-
-    earlier = root / "se-receiver-dp-thresholds/testbench/tb.json"
-    earlier.write_bytes(b"{}\n")
-    assert gen.main(argv) == 2
-    error = capsys.readouterr().err
-    assert f"{DIFF_EXPORT}: unsupported .subckt pin syntax: (VDD VSS)" in error
-    assert earlier.read_bytes() == b"{}\n"
-
-
-@pytest.mark.parametrize("argv", [["--check"], []], ids=["check", "refresh"])
-def test_diff_pex_rejects_case_colliding_pins_before_any_write(tmp_path, monkeypatch, capsys, argv):
-    root = copy_generator_tree(tmp_path)
-    monkeypatch.setattr(gen, "SIM", root)
-    export = tmp_path / DIFF_EXPORT
-    shim = (root / DIFF_PEX_DECK).with_name(DIFF_PEX_SHIM)
-    for path, original, replacement in (
-        (export, "VDD VSS DP DM RXD", "VDD VSS dm DM RXD"),
-        (shim, "DM DP RXD VDD VSS", "DM RXD VDD VSS dm"),
-    ):
-        text = path.read_text()
-        header = f".subckt differential_receiver {original}"
-        assert header in text.splitlines()
-        path.write_text(text.replace(header, f".subckt differential_receiver {replacement}"))
-
-    earlier = root / "se-receiver-dp-thresholds/testbench/tb.json"
-    earlier.write_bytes(b"{}\n")
-    assert gen.main(argv) == 2
-    error = capsys.readouterr().err
-    assert f"{DIFF_EXPORT}: expected .subckt differential_receiver with unique pins" in error
     assert earlier.read_bytes() == b"{}\n"
 
 
