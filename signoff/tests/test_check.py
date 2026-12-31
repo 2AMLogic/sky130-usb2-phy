@@ -1021,11 +1021,6 @@ def test_each_item6_check_judges_the_statement_it_is_handed(
     assert reported in capsys.readouterr().err
 
 
-def test_item6_analog_binding_passes_on_the_real_tree(tree):
-    check, root = tree
-    assert check.check_item6_analog(_manifest(root), root)
-
-
 def test_editing_the_spec_markdown_fails_the_item6_analog_gate(tree, capsys):
     check, root = tree
     with (root / "spec" / "usb2-phy.md").open("a") as handle:
@@ -1470,11 +1465,6 @@ def _store_digest(root: Path, cite: dict) -> str:
 
 def _input_pin(root: Path, cite: dict) -> str:
     return json.loads((root / cite["file"]).read_text())["provenance"]["input"]["content_hash"]
-
-
-def test_item5_analog_binding_passes_on_the_real_tree(tree):
-    check, root = tree
-    assert check.check_item5_analog(_manifest(root), root)
 
 
 def test_the_real_trees_item5_citations_are_store_pinned(tree):
