@@ -60,11 +60,7 @@ LEAVES = {
 }
 
 
-# Differential receiver pin order: the schematic export's `.subckt` line, and the PEX DUT
-# shim's (the extracted header's order).
 DIFF_CELL = "differential_receiver"
-DIFF_SCHEMATIC_PINS = ("VDD", "VSS", "DP", "DM", "RXD")
-DIFF_PEX_PINS = ("DM", "DP", "RXD", "VDD", "VSS")
 DIFF_PEX_PREAMBLE = """* diff-receiver-pex -- sky130 differential receiver sensitivity, post-layout (klt pex)
 *
 * Post-layout counterpart of sim/diff-receiver-sensitivity: identical circuit body,
@@ -310,7 +306,17 @@ def diff_pex_measurements(tb):
         yield card
 
 
-def diff_pex_deck_target(netlist):
+def diff_schematic_pins(testbench, tb):
+    """Pin order of the DUT export that the sensitivity testbench includes."""
+    includes = tb.get("include")
+    if not isinstance(includes, list) or len(includes) != 1:
+        raise ValueError(f"{testbench / 'tb.json'}: expected one DUT include, found {includes}")
+    export = testbench / expand_input_path(includes[0])
+    _, pins = declaration(export.read_bytes(), export, DIFF_CELL)
+    return [pin.decode() for pin in pins]
+
+
+def diff_pex_deck_target(netlist, pex_pins):
     """Return the differential deck and its existing, validated DUT include.
 
     The DUT shim may be renamed or moved, so it is identified by its interface. It is
@@ -323,10 +329,10 @@ def diff_pex_deck_target(netlist):
         target = named.parent / expand_input_path(includes[0])
         if target.is_file():
             _, pins = declaration(target.read_bytes(), target, DIFF_CELL)
-            if tuple(pin.decode() for pin in pins) == DIFF_PEX_PINS:
+            if [pin.decode() for pin in pins] == pex_pins:
                 return deck, includes[0]
     raise ValueError(f"{bench}: {named} must have a single .include that resolves to a "
-                     f"{DIFF_CELL} DUT shim with pins {' '.join(DIFF_PEX_PINS)}, found {includes}")
+                     f"{DIFF_CELL} DUT shim with pins {' '.join(pex_pins)}, found {includes}")
 
 
 def circuit_lines(deck):
@@ -362,7 +368,7 @@ def reorder_instances(lines, cell, source_pins, target_pins):
     return "".join(body)
 
 
-def diff_pex_deck(schematic_deck, include):
+def diff_pex_deck(schematic_deck, include, schematic_pins, pex_pins):
     """Render the PEX deck from the text of the schematic sensitivity deck.
 
     The sensitivity deck's leading comment header is replaced by the PEX preamble.
@@ -370,7 +376,7 @@ def diff_pex_deck(schematic_deck, include):
     if deck_includes(schematic_deck):
         raise ValueError("the sensitivity deck must supply its DUT through tb.json's include field")
     body = reorder_instances(circuit_lines(schematic_deck), DIFF_CELL,
-                             DIFF_SCHEMATIC_PINS, DIFF_PEX_PINS)
+                             schematic_pins, pex_pins)
     return DIFF_PEX_PREAMBLE.format(include=include) + body
 
 
@@ -407,16 +413,20 @@ def targets():
     source = SIM / "diff-receiver-sensitivity/testbench"
     tb = json.loads((source / "tb.json").read_text())
     schematic = (source / tb["netlist"]).read_text()
+    schematic_pins = diff_schematic_pins(source, tb)
+    # klt extract writes the extracted header's pins alphabetically, as the shim generator does.
+    pex_pins = sorted(schematic_pins)
     bench = "diff-receiver-pex"
     decks = {}  # ordered, so a deck shared by both requests is rendered once
     measurements = list(diff_pex_measurements(tb))
     # The differential requests are hand-laid-out and hash-pinned.
     for rel, netlist, text in pex_requests(bench, tb["analysis"], measurements, preserve_formatting=True):
-        deck, include = diff_pex_deck_target(netlist)
+        deck, include = diff_pex_deck_target(netlist, pex_pins)
         decks[deck] = include
         yield rel, text
     for deck, include in decks.items():
-        yield deck.relative_to(SIM.resolve()).as_posix(), diff_pex_deck(schematic, include)
+        yield (deck.relative_to(SIM.resolve()).as_posix(),
+               diff_pex_deck(schematic, include, schematic_pins, pex_pins))
 
 
 def main(argv):
