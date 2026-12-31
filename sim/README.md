@@ -539,12 +539,14 @@ receivers share extracted-leg grading in `sim/harness/se_receiver_pex.py`.
 The differential receiver and pull-up supply their own evaluators in `run.py`.
 The receivers and the pull-up's disabled-state checks, which report raw values
 and grade scaled ones, build each such row with `pex_runner.check_row`.
-All three evaluators pass their per-corner
-checks to `pex_runner.grade_corners`, the one report assembly in
-`sim/harness/pex_runner.py`: it reads each requested corner's id, supply and raw
-extracted measurements through `pex_equivalence.extracted_corners`, the one
-traversal in `sim/harness/pex_equivalence.py`, and writes the corners in request
-order with the verdict reduced over every visited check. The traversal is a view
+Each graded leaf hands its per-corner
+evaluator to `Bench` as `grade_corner(cid, supply, raw, reference_tb)`, and the
+runner calls `pex_runner.grade_corners`, the one report assembly in
+`sim/harness/pex_runner.py`: it loads the schematic reference testbench once,
+reads each requested corner's id, supply and raw extracted measurements through
+`pex_equivalence.extracted_corners`, the one traversal in
+`sim/harness/pex_equivalence.py`, calls the evaluator for each, and writes the
+corners in request order with the verdict reduced over every visited check. The traversal is a view
 of the delta rows for grading, and the equivalence gate there stays the authority
 on which rows are valid and on the exit code. The driver benches
 write `equivalence.json` only.

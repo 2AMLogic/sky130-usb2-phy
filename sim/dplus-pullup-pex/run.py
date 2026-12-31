@@ -41,10 +41,10 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "sim"))
 
 from harness import results, trim  # noqa: E402
-from harness.pex_runner import Bench, check_row, grade_corners, main  # noqa: E402
+from harness.pex_runner import Bench, check_row, main  # noqa: E402
 
 
-def _grade_corner(cid: str, vpu: float, raw: dict, bench_tb: dict) -> dict:
+def grade_corner(cid: str, vpu: float, raw: dict, bench_tb: dict) -> dict:
     """One corner's grading entry under the committed bench's own evaluator: the two
     disabled-state bounds, the trim check and the trim details."""
     meas = results.scaled_measurements(raw.items(), bench_tb["measure"])
@@ -75,14 +75,6 @@ def _grade_corner(cid: str, vpu: float, raw: dict, bench_tb: dict) -> dict:
             "r_eff_ohm": {f"c{k:02d}": derived.get(f"r_c{k:02d}_ohm") for k in range(codes)}}
 
 
-def grade_extracted(cfg: Bench, envelope: dict, tb: dict) -> dict:
-    """The committed bench's own evaluator on the extracted leg, per corner; the
-    report around the entries is the shared `pex_runner.grade_corners`."""
-    bench_tb = cfg.load_reference_tb()
-    return grade_corners(cfg, envelope, tb,
-                         lambda cid, vpu, raw: _grade_corner(cid, vpu, raw, bench_tb))
-
-
 def summarize(grading: dict) -> list[str]:
     """The per-corner trim summary (`Bench.summarize`): the trim verdict with the
     best code's R_eff, or the trim problems where no code yielded an R_eff."""
@@ -103,7 +95,7 @@ BENCH = Bench(
     leaf="dplus_pullup",
     bench="dplus-pullup-pex",
     reference_report=REPO / "sim/dplus-pullup-tolerance/corners/20261020-174658-ca4a45a/report.json",
-    grade_extracted=grade_extracted,
+    grade_corner=grade_corner,
     summarize=summarize,
 )
 
