@@ -82,9 +82,13 @@ def _build_and_parse(pid_name, **fields):
     return states, packets.parse(states)
 
 
+def _seeded_payload(size, seed):
+    rng = random.Random(seed)
+    return bytes(rng.randrange(256) for _ in range(size))
+
+
 def max_length_bulk_payload(rng_seed=RANDOM_SEED):
-    rng = random.Random(rng_seed)
-    payload = bytes(rng.randrange(256) for _ in range(FS_MAX_PACKET_SIZE))
+    payload = _seeded_payload(FS_MAX_PACKET_SIZE, rng_seed)
     states, fields = _build_and_parse("DATA1", payload=payload)
     return Scenario(
         "max_length_bulk_payload",
@@ -100,8 +104,7 @@ def max_length_isochronous_payload(rng_seed=RANDOM_SEED):
     """The 1023-byte (FS isochronous max, USB 2.0) DATA1 payload used to
     stress drift accumulation over the longest single FS transaction --
     see `FS_MAX_ISOCHRONOUS_PACKET_SIZE`'s module-level docstring."""
-    rng = random.Random(rng_seed)
-    payload = bytes(rng.randrange(256) for _ in range(FS_MAX_ISOCHRONOUS_PACKET_SIZE))
+    payload = _seeded_payload(FS_MAX_ISOCHRONOUS_PACKET_SIZE, rng_seed)
     states, fields = _build_and_parse("DATA1", payload=payload)
     return Scenario(
         "max_length_isochronous_payload",

@@ -217,6 +217,20 @@ def pex_deck_path(root, lbl):
     return root / f"se-receiver-{lbl}-pex/testbench/se_rx_{lbl}_pex_tb.spice"
 
 
+def assert_drift_is_reported_and_repaired(root, target, before, after, capsys):
+    """Check mode names the stale `target` without rewriting it; refresh restores its bytes."""
+    original = target.read_bytes()
+    stale = original.replace(before, after)
+    assert stale != original
+    target.write_bytes(stale)
+
+    assert gen.main(["--check"]) == 1
+    assert target.relative_to(root).as_posix() in capsys.readouterr().err
+    assert target.read_bytes() == stale
+    assert gen.main([]) == 0
+    assert target.read_bytes() == original
+
+
 @pytest.mark.parametrize("before,after", [
     ("v(vdd)/2", "v(vdd)/3"),
     ("vcm165 cm165 0 dc 1.65", "vcm165 cm165 0 dc 1.6"),
@@ -227,16 +241,7 @@ def test_diff_pex_deck_drift_is_reported_and_repaired(tmp_path, monkeypatch, cap
     tmp_path = copy_generator_tree(tmp_path)
     monkeypatch.setattr(gen, "SIM", tmp_path)
     deck = tmp_path / DIFF_PEX_DECK
-    original = deck.read_bytes()
-    stale = original.replace(before.encode(), after.encode())
-    assert stale != original
-    deck.write_bytes(stale)
-
-    assert gen.main(["--check"]) == 1
-    assert DIFF_PEX_DECK in capsys.readouterr().err
-    assert deck.read_bytes() == stale
-    assert gen.main([]) == 0
-    assert deck.read_bytes() == original
+    assert_drift_is_reported_and_repaired(tmp_path, deck, before.encode(), after.encode(), capsys)
 
 
 def test_diff_pex_deck_follows_the_sensitivity_deck(tmp_path, monkeypatch, capsys):
@@ -502,18 +507,8 @@ def test_missing_threshold_request_is_recreated_on_rewrite(tmp_path, monkeypatch
 def test_pex_drift_is_reported_and_repaired(tmp_path, monkeypatch, capsys, lbl, filename, before, after):
     tmp_path = copy_generator_tree(tmp_path)
     monkeypatch.setattr(gen, "SIM", tmp_path)
-    rel = f"se-receiver-{lbl}-pex/testbench/{filename}"
-    request = tmp_path / rel
-    original = request.read_bytes()
-    stale = original.replace(before, after)
-    assert stale != original
-    request.write_bytes(stale)
-
-    assert gen.main(["--check"]) == 1
-    assert rel in capsys.readouterr().err
-    assert request.read_bytes() == stale
-    assert gen.main([]) == 0
-    assert request.read_bytes() == original
+    request = tmp_path / f"se-receiver-{lbl}-pex/testbench/{filename}"
+    assert_drift_is_reported_and_repaired(tmp_path, request, before, after, capsys)
 
 
 @pytest.mark.parametrize("lbl", LINES)
@@ -527,16 +522,7 @@ def test_pex_deck_stimulus_drift_is_reported_and_repaired(tmp_path, monkeypatch,
     tmp_path = copy_generator_tree(tmp_path)
     monkeypatch.setattr(gen, "SIM", tmp_path)
     deck = pex_deck_path(tmp_path, lbl)
-    original = deck.read_bytes()
-    stale = original.replace(before, after)
-    assert stale != original
-    deck.write_bytes(stale)
-
-    assert gen.main(["--check"]) == 1
-    assert deck.relative_to(tmp_path).as_posix() in capsys.readouterr().err
-    assert deck.read_bytes() == stale
-    assert gen.main([]) == 0
-    assert deck.read_bytes() == original
+    assert_drift_is_reported_and_repaired(tmp_path, deck, before, after, capsys)
 
 
 def repoint(request, netlist):

@@ -41,6 +41,7 @@ sys.path.insert(0, str(FLOW_DIR))
 import check_records  # noqa: E402
 import run_flow  # noqa: E402
 from harness.integrity import prefixed_sha256_bytes as sha256_bytes  # noqa: E402
+from harness.integrity import prefixed_sha256_file  # noqa: E402
 from record_projections import (  # noqa: E402
     CLOCK_PORTS,
     RECORD_META_CLOSE,
@@ -392,6 +393,24 @@ def test_a_missing_manifest_is_a_finding_and_not_a_clean_exit(sandbox: Path):
 # --------------------------------------------------------------------------
 # Condition 2 -- one read per record serves both the manifest and the parser
 # --------------------------------------------------------------------------
+def test_manifest_reads_scanned_records_before_nested_entry(
+    sandbox: Path, monkeypatch: pytest.MonkeyPatch
+):
+    records = sandbox / "smoke-utmi_stub" / "records"
+    scanned = sorted(records.glob("*.md"))
+    nested = records / "archive" / "record.md"
+    nested.parent.mkdir()
+    nested.write_bytes(b"archived record")
+    manifest = records / "MANIFEST.sha256"
+    with manifest.open("a", encoding="utf-8") as stream:
+        stream.write(f"{prefixed_sha256_file(nested)}  archive/record.md\n")
+
+    opens = count_opens(monkeypatch, *scanned, manifest, nested)
+    code, findings = run_lint(sandbox)
+    assert code == 0, findings.items
+    assert opens == [*scanned, manifest, nested]
+
+
 def test_record_is_read_once_for_manifest_and_metadata(
     sandbox: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -2195,7 +2214,7 @@ def test_committed_synthesis_record_anchors_a_design_claim_and_hashes_every_rtl_
 def test_committed_synthesis_record_pins_shared_tx_sampler():
     inputs = read_meta(synth_record(FLOW_DIR))["provenance"]["inputs"]
     sampler = "verification/monitors.py"
-    sampler_hash = check_records.sha256_file(REPO_ROOT / sampler)
+    sampler_hash = prefixed_sha256_file(REPO_ROOT / sampler)
     assert {"path": sampler, "content_hash": sampler_hash} in inputs
 
 
@@ -3876,7 +3895,9 @@ def test_flow_document_citation_through_a_non_directory_is_missing(
     ]
 
 
-@each_flow_document
+@pytest.mark.parametrize(
+    "rel", (*FLOW_DOCUMENTS, "flow/request-sta-utmi_stub.json"), ids=lambda rel: Path(rel).name
+)
 def test_an_alternate_flow_dir_never_vouches_for_a_citation_of_the_repo_document(
     sandbox: Path, monkeypatch: pytest.MonkeyPatch, rel: str, unfrozen_stub: None
 ):
@@ -3886,7 +3907,8 @@ def test_an_alternate_flow_dir_never_vouches_for_a_citation_of_the_repo_document
     another digest. Its records cite the repo's document by its committed
     digest and must not go stale because the lint loaded a different file of
     that name -- nor escape: when the repo's file no longer hashes to the
-    pin, the finding names that file's digest.
+    pin, the finding names that file's digest. Request templates (issue #781)
+    are held to the same rule.
     """
     document = FLOW_DIR / Path(rel).name
     committed = document.read_bytes()
@@ -3894,8 +3916,8 @@ def test_an_alternate_flow_dir_never_vouches_for_a_citation_of_the_repo_document
     (sandbox / document.name).write_bytes(reindented)
     served = {document: committed}
     serve_flow_documents(monkeypatch, served)
-    standing = records_citing(sandbox, rel)[rel]
-    assert standing, "fixture: a standing record must cite the document"
+    citations = records_citing(sandbox, rel)[rel]
+    assert citations, "fixture: a standing record must cite the document"
     assert sha256_bytes(reindented) != sha256_bytes(committed)
 
     code, findings = run_lint(sandbox)
@@ -3907,7 +3929,7 @@ def test_an_alternate_flow_dir_never_vouches_for_a_citation_of_the_repo_document
 
     assert code == 1
     stale = findings_msg(findings, "freshness")
-    assert {m.split(":")[0] for m in stale} == set(standing)
+    assert sorted(m.split(":")[0] for m in stale) == sorted(citations)
     assert all(
         f"provenance input {rel} has changed since this record was written (recorded " in m
         and f", now {sha256_bytes(committed + b'\n')}){STALE_TAIL}" in m
@@ -3941,46 +3963,6 @@ def sandbox_as_repo_root(sandbox: Path, monkeypatch: pytest.MonkeyPatch) -> Path
     artifacts = Path("smoke-utmi_stub/artifacts")
     (sandbox / artifacts).symlink_to(FLOW_DIR / artifacts, target_is_directory=True)
     return repo_root
-
-
-def test_an_alternate_flow_dir_never_vouches_for_a_citation_of_the_repo_request(
-    sandbox: Path, monkeypatch: pytest.MonkeyPatch, unfrozen_stub: None
-):
-    """Under an alternate `--flow-dir` a citation names the repo's template, and only that file.
-
-    The sandbox's template is the committed JSON re-indented: the same
-    document, another digest. Its records cite the repo's template by its
-    committed digest and must not go stale because the lint loaded a
-    different file of that name -- nor escape: when the repo's file no
-    longer hashes to the pin, the finding names that file's digest.
-    """
-    rel = "flow/request-sta-utmi_stub.json"
-    document = FLOW_DIR / Path(rel).name
-    committed = document.read_bytes()
-    reindented = json.dumps(json.loads(committed), indent=4).encode("utf-8")
-    (sandbox / document.name).write_bytes(reindented)
-    served = {document: committed}
-    serve_flow_documents(monkeypatch, served)
-    citations = records_citing(sandbox, rel)[rel]
-    assert citations, "fixture: a standing record must cite the template"
-    assert sha256_bytes(reindented) != sha256_bytes(committed)
-
-    code, findings = run_lint(sandbox)
-
-    assert code == 0, findings.items
-
-    served[document] = committed + b"\n"
-    code, findings = run_lint(sandbox)
-
-    assert code == 1
-    stale = findings_msg(findings, "freshness")
-    assert sorted(m.split(":")[0] for m in stale) == sorted(citations)
-    assert all(
-        f"provenance input {rel} has changed since this record was written (recorded " in m
-        and f", now {sha256_bytes(committed + b'\n')}){STALE_TAIL}" in m
-        for m in stale
-    ), stale
-    assert len(findings.items) == len(stale), findings.items
 
 
 @pytest.mark.parametrize("symlink_at", ["load-path", "citation"])
@@ -7850,7 +7832,7 @@ def standing_physical_records(phys_sandbox: Path) -> list[Path]:
 def test_every_standing_physical_record_timed_the_committed_def(phys_sandbox: Path):
     """The six verdicts are about one layout: each standing record's gating STA
     envelope hashed layout/usb_utmi_top.def, and the record says so."""
-    committed = check_records.sha256_file(check_records.REPO_ROOT / "layout" / "usb_utmi_top.def")
+    committed = prefixed_sha256_file(check_records.REPO_ROOT / "layout" / "usb_utmi_top.def")
     standing = standing_physical_records(phys_sandbox)
     assert {read_meta(p)["corner"] for p in standing} == set(
         json.loads((FLOW_DIR / "corners.json").read_text())["committed"])
@@ -7881,7 +7863,7 @@ def test_a_standing_record_whose_gating_sta_read_another_def_fails(phys_sandbox:
     assert code == 0 and not findings_msg(findings, "physical")
     # Five superseded records timed other DEFs (each its own corner's rebuild):
     # none is held to the committed one.
-    committed = check_records.sha256_file(check_records.REPO_ROOT / "layout" / "usb_utmi_top.def")
+    committed = prefixed_sha256_file(check_records.REPO_ROOT / "layout" / "usb_utmi_top.def")
     frozen = [p for p in records if p.stem in superseded]
     timed_other = [
         p for p in frozen

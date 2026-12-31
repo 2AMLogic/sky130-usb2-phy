@@ -12,6 +12,7 @@ import os
 import shutil
 import socket
 import subprocess
+from collections.abc import Iterable
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -79,8 +80,8 @@ def put_file(path: Path, name: str, manifest: Path) -> None:
                                f"{(r.stderr or r.stdout).strip()[-400:]}")
 
 
-def store_files(bench: str, rid: str, stage: Path, files: dict[str, Path]) -> tuple[list[dict], str | None]:
-    """Put each `member name -> file` as `<bench>/<rid>/<name>`, then publish the manifest. Returns
+def store_files(bench: str, rid: str, stage: Path, members: Iterable[str]) -> tuple[list[dict], str | None]:
+    """Put each selected `stage/<member>` as `<bench>/<rid>/<member>`, then publish the manifest. Returns
     the `{name,size,sha256}` rows (under those qualified names) and the published manifest's sha256.
     klt writes its scratch manifest beside `stage`, the staging directory, as `<rid>.manifest.json`.
 
@@ -94,7 +95,7 @@ def store_files(bench: str, rid: str, stage: Path, files: dict[str, Path]) -> tu
     """
     from . import artifact_manifest as am
 
-    files = {f"{bench}/{rid}/{n}": p for n, p in files.items()}
+    files = {f"{bench}/{rid}/{member}": stage / member for member in members}
     tmp_manifest = stage.parent / f"{rid}.manifest.json"
     final = manifest_path(bench, rid)
     if final.exists() or tmp_manifest.exists():
@@ -123,15 +124,6 @@ def store_files(bench: str, rid: str, stage: Path, files: dict[str, Path]) -> tu
     return sorted(rows, key=lambda r: r["name"]), msha
 
 
-def stage_bytes(stage: Path, files: dict[str, bytes]) -> dict[str, Path]:
-    stage.mkdir(parents=True, exist_ok=True)
-    out = {}
-    for name, data in files.items():
-        (stage / name).write_bytes(data)
-        out[name] = stage / name
-    return out
-
-
 def store_run(bench: str, rid: str, stage: Path, payload: dict[str, bytes], manifest: dict) -> tuple[str, list[dict]]:
     """The sequence every recorded run shares: seal `evidence.json`, stage, upload, publish.
 
@@ -145,8 +137,10 @@ def store_run(bench: str, rid: str, stage: Path, payload: dict[str, bytes], mani
     """
     manifest["files"] = {n: sha256_bytes(d) for n, d in sorted(payload.items())}
     files = {**payload, "evidence.json": (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()}
-    staged = stage_bytes(stage, files)
-    rows, msha = store_files(bench, rid, stage, staged)
+    stage.mkdir(parents=True, exist_ok=True)
+    for name, data in files.items():
+        (stage / name).write_bytes(data)
+    rows, msha = store_files(bench, rid, stage, files.keys())
     if msha is None:
         raise StoreUnavailable("klt wrote no manifest for the uploaded objects: nothing was published")
     return msha, rows
