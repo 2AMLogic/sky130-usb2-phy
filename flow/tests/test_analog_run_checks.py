@@ -102,10 +102,12 @@ def _prepare_scratch_leaf(
         ANALOG_DIR / "gen_common.py",
         scratch_root / "layout" / "analog" / "gen_common.py",
     )
-    shutil.copy2(
-        ANALOG_DIR / "gen_se_receiver.py",
-        scratch_root / "layout" / "analog" / "gen_se_receiver.py",
-    )
+    leaf_mod = _load_leaf_module(leaf)
+    cfg = dataclasses.replace(leaf_mod.CONFIG, here=scratch_leaf)
+    for rel in cfg.inputs_after_common:
+        dest = scratch_root / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(REPO_ROOT / rel, dest)
 
     netlist_dest = scratch_root / "design" / "netlist" / f"{leaf}.spice"
     netlist_dest.parent.mkdir(parents=True, exist_ok=True)
@@ -119,9 +121,6 @@ def _prepare_scratch_leaf(
     native_deck = fake_pdk / "sky130A" / run_checks_common.NATIVE_DECK
     native_deck.parent.mkdir(parents=True, exist_ok=True)
     native_deck.write_text("# stub native drc deck\n", encoding="utf-8")
-
-    leaf_mod = _load_leaf_module(leaf)
-    cfg = dataclasses.replace(leaf_mod.CONFIG, here=scratch_leaf)
 
     monkeypatch.setattr(run_checks_common, "REPO_ROOT", scratch_root)
     monkeypatch.setattr(run_checks_common, "FLOW_DIR", scratch_root / "flow")
