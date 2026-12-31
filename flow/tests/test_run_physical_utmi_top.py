@@ -24,7 +24,9 @@ import run_flow  # noqa: E402
 import run_physical_utmi_top as rp  # noqa: E402
 
 CORNERS = json.loads((FLOW_DIR / "corners.json").read_text())["committed"]
-PINNED = run_flow.load_json(FLOW_DIR / "drc-deck-coverage.json")["content_hash"]
+COVERAGE = run_flow.load_json(FLOW_DIR / "drc-deck-coverage.json")
+PINNED = COVERAGE["content_hash"]
+PINNED_RELEASE = f"klayout-tools=={COVERAGE['klt_release']['package_version']}"
 # What `klt place-and-route` echoes once it has built a tree for each declared domain.
 BOTH_ROOTS = [{"port": "clk_144", "period_ns": 6.944, "clocked_registers": 269},
               {"port": "clk_utmi", "period_ns": 33.333, "clocked_registers": 43}]
@@ -600,8 +602,8 @@ def test_drc_runs_through_the_pinned_release(tmp_path):
     work = tmp_path / "w"
     s = rp.run_corner("tt_025C_1v80", work, {}, fake_runner(klt_cmds=klt_cmds))
     assert s["stage_error"] is None
-    assert klt_cmds == [None] * 7 + [["uvx", "--from", rp.pinned_drc_release(), "klt"]]
-    assert rp.pinned_drc_release() == "klayout-tools==0.5.0"
+    assert klt_cmds == [None] * 7 + [["uvx", "--from", PINNED_RELEASE, "klt"]]
+    assert rp.pinned_drc_release(COVERAGE) == "klayout-tools==0.5.0"
     assert json.loads((work / "invocation-drc.json").read_text())["klt_from"] == (
         "klayout-tools==0.5.0")
 
@@ -883,7 +885,7 @@ def test_optional_settings_reach_the_plan_the_runner_and_the_saved_invocations(
     assert json.loads((work / "invocation-extract.json").read_text()) == {
         **extract_doc, "file": gds, "output": str(planned_out.resolve())}
     assert json.loads((work / "invocation-drc.json").read_text()) == {
-        "argv": ["klt", *drc], "klt_from": rp.pinned_drc_release()}
+        "argv": ["klt", *drc], "klt_from": PINNED_RELEASE}
 
 
 def test_extract_output_falls_back_to_the_envelope_netlist(tmp_path):
@@ -1770,7 +1772,7 @@ def test_drc_requirement_in_command_invocation_and_record(tmp_path, monkeypatch,
     options = ["--drc-klt-from", override] if override is not None else []
     assert rp.main(PUBLISH + options) == 0
 
-    requirement = override or rp.pinned_drc_release()
+    requirement = override or PINNED_RELEASE
     assert klt_cmds[-1] == ["uvx", "--from", requirement, "klt"]
     invocation = rp.BUILD_ROOT / RECORD_CORNER / rp.REQUEST_NAMES["drc"]
     assert run_flow.load_json(invocation)["klt_from"] == requirement.strip()
