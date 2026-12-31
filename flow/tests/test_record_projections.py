@@ -487,3 +487,21 @@ def test_warnings_only_mismatches_keeps_order_and_three_fields_of_non_error_rows
         {"category": "c", "severity": None, "description": None},
     ]
     assert record_projections.warnings_only_mismatches([]) == []
+
+
+def test_supply_island_counts_keeps_order_and_the_last_repeated_name():
+    report = {
+        "nets": [
+            {"name": "VPWR", "matched_islands": 2},
+            {"name": "VGND", "matched_islands": 1},
+            {"name": "VPWR", "matched_islands": 1},
+            {"name": "VPB"},
+        ]
+    }
+    counts = record_projections.supply_island_counts(report)
+    assert list(counts.items()) == [("VPWR", 1), ("VGND", 1), ("VPB", None)]
+
+
+@pytest.mark.parametrize("report", [{}, {"nets": None}, {"nets": []}])
+def test_supply_island_counts_is_empty_without_nets(report):
+    assert record_projections.supply_island_counts(report) == {}
