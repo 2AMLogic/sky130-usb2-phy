@@ -43,7 +43,7 @@ from .integrity import check_record_header, load_json_bytes, read_text_bytes, sh
 
 REQUIRED_FIELDS = ("Record ID", "Status", "Claim", "Netlist provenance", "Corners run", "Statistical convention",
                    "Monte Carlo", "Result", "Links", "Timestamp / author", "Supersedes")
-CAMPAIGN_INPUTS = (".spice", mm.REQUEST_SUFFIX, ".report.json", ".samples.json", ".limits.json", ".yield.json")
+CAMPAIGN_INPUTS = (".spice", mm.REQUEST_SUFFIX, mm.REPORT_SUFFIX, ".samples.json", ".limits.json", ".yield.json")
 FROZEN_SPEC = "mc.json"
 
 
@@ -390,7 +390,7 @@ def derive(cdir: Path, rid: str, m: dict, members: dict[str, bytes]) -> tuple[li
         if not c.get("report"):
             failing.append(f"{stem}: campaign did not complete (no report)")
             continue
-        report = member_json(cdir, rid, members, f"{stem}.report.json", bad)
+        report = member_json(cdir, rid, members, f"{stem}{mm.REPORT_SUFFIX}", bad)
         if not isinstance(report, dict):
             continue
         env = report.get("environment") or {}
@@ -438,7 +438,7 @@ def derive(cdir: Path, rid: str, m: dict, members: dict[str, bytes]) -> tuple[li
         der = samples.get("derivation") or {}
         for key, kind in (("nominal", "nominal"), ("negative_control", "control")):
             src = (der.get(key) or {}).get("content_hash")
-            name = f"{mm.campaign_stem(r, cn, kind)}.report.json"
+            name = f"{mm.campaign_stem(r, cn, kind)}{mm.REPORT_SUFFIX}"
             if name in members and src != f"sha256:{m['files'][name]}":
                 bad.append(f"{rid}: {y['samples']}: {key} hash does not pin {name}")
         if yld.get("status") != y.get("yield_status"):

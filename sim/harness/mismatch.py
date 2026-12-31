@@ -31,6 +31,7 @@ from .integrity import read_text_bytes, write_text_bytes
 SCHEMA = "sky130-usb2-phy.sim.mismatch/1"
 EVIDENCE_SCHEMA = "sky130-usb2-phy.sim.mismatch-evidence/1"
 REQUEST_SUFFIX = ".request.json"  # a campaign request is `<campaign_stem()><REQUEST_SUFFIX>`
+REPORT_SUFFIX = ".report.json"
 
 
 class MismatchError(RuntimeError):
@@ -433,7 +434,7 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
             c["report"] = None
         else:
             raw = path.read_bytes()
-            c["report"] = f"{c['stem']}.report.json"
+            c["report"] = f"{c['stem']}{REPORT_SUFFIX}"
             (work / c["report"]).write_bytes(raw)
             if record:
                 c["report_bytes"] = raw  # published as graded, never re-read from the work file
