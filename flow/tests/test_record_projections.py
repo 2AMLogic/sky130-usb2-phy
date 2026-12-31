@@ -456,6 +456,26 @@ def test_sta_constraint_counts(completeness, endpoints, registers):
     ]
 
 
+@pytest.mark.parametrize(
+    ("envelope", "expected"),
+    [
+        ({}, (None, None, None, None, None)),
+        ({"parasitics": None, "net_count": 3, "pin_count": None}, (3, None, None, None, None)),
+        (
+            {"net_count": 0, "pin_count": 0, "parasitics": {"r_count": 0, "c_count": 0, "cc_count": 0}},
+            (0, 0, 0, 0, 0),
+        ),
+        (
+            {"net_count": 1, "pin_count": 2, "parasitics": {"r_count": 3, "c_count": 4, "cc_count": 5}},
+            (1, 2, 3, 4, 5),
+        ),
+    ],
+)
+def test_extraction_counts(envelope, expected):
+    keys = ("net_count", "pin_count", "r_count", "c_count", "cc_count")
+    assert list(record_projections.extraction_counts(envelope).items()) == list(zip(keys, expected))
+
+
 def test_warnings_only_mismatches_keeps_order_and_three_fields_of_non_error_rows():
     rows = [
         {"category": "a", "severity": "warning", "description": "first", "extra": 1},
