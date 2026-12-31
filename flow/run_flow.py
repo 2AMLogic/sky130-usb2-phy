@@ -49,6 +49,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     parse_record_meta as parse_record_meta,
     pass_problem,
     read_record_meta,
+    rtl_source_paths,
 )
 
 # Appended, never inserted at the front: `sim/check_records.py` would shadow
@@ -178,7 +179,7 @@ def rel_to_repo(path: str | Path) -> str:
 
 def rtl_sources() -> list[str]:
     """The sorted, repo-relative `rtl/usb_*.v` in the tree, listed afresh per call."""
-    return sorted(rel_to_repo(p) for p in (REPO_ROOT / "rtl").glob("usb_*.v"))
+    return sorted(rel_to_repo(p) for p in rtl_source_paths(REPO_ROOT))
 
 
 def envelope_path(value, field: str) -> str:

@@ -109,6 +109,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     is_sentinel,
     parse_record_meta,
     pass_problem,
+    rtl_source_paths,
     sdf_dropped_counts,
     sdf_is_annotated,
     sta_constraint_counts,
@@ -738,12 +739,6 @@ def dotted_get(data, path: str):
 ANALOG_PDK_PINS_REL = "sim/pdk-pins.json"
 ANALOG_PDK_PINS = REPO_ROOT / ANALOG_PDK_PINS_REL
 
-# The RTL sources three digital record checks judge a record's `design.sources`
-# against (rule 8d, rule 10a and the post-layout identity check): one listing
-# of the directory per lint, the way there is one read of every file.
-RTL_SOURCE_DIR = Path("rtl")
-RTL_SOURCE_GLOB = "usb_*.v"
-
 # With `FileNotFoundError`, the errors that mean a path names no file, as
 # `Path.exists()` reads them; any other is one the lint cannot reason about
 # and raises.
@@ -879,7 +874,7 @@ class FileReads:
         if self._rtl_sources is None:
             self._rtl_sources = sorted(
                 path.relative_to(REPO_ROOT).as_posix()
-                for path in (REPO_ROOT / RTL_SOURCE_DIR).glob(RTL_SOURCE_GLOB)
+                for path in rtl_source_paths(REPO_ROOT)
             )
         return self._rtl_sources
 

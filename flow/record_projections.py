@@ -1,4 +1,4 @@
-"""Pure derivations of record fields shared by evidence writers and the flow lint.
+"""Record field helpers shared by evidence writers and the flow lint.
 
 Writers pass the outputs of a run. The lint reads the evidence cited by a
 record and uses these same calculations to check the recorded values.
@@ -50,8 +50,8 @@ derived from that build.
 roles, synthesis and the SDF delay, shared by the physical and post-layout
 drivers and the signoff gate.
 
-This module uses only the standard library. `read_record_meta` is the one
-function that reads a file; callers of the others supply all input data.
+This module uses only the standard library. `read_record_meta` reads a record
+file and `rtl_source_paths` lists the UTMI RTL in a caller's checkout.
 """
 
 from __future__ import annotations
@@ -146,6 +146,11 @@ def is_pinned_erc_deck(deck: dict) -> bool:
     identity is for each caller to diagnose before or instead of this.
     """
     return {key: deck.get(key) for key in SKY130_ERC_DECK} == SKY130_ERC_DECK
+
+
+def rtl_source_paths(repo_root: Path) -> Iterable[Path]:
+    """Yield the matching UTMI RTL paths with their checkout spelling."""
+    return (repo_root / "rtl").glob("usb_*.v")
 
 
 # OpenSTA reports 1e+39 when a design has no constrained timing path at all.
