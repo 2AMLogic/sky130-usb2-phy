@@ -91,6 +91,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import pex_equivalence, results
+from .pex_inputs import deck_includes, expand_input_path
 from .runner import compose_snapshot, write_snapshot
 
 REPO = Path(__file__).resolve().parents[2]
@@ -218,24 +219,6 @@ def check_row(cid: str, supply: float, meas: dict, name: str, rule: dict,
 def head_sha(repo: Path = REPO) -> str:
     return subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=repo,
                           capture_output=True, text=True, check=True).stdout.strip()[:7]
-
-
-def deck_includes(text: str) -> list[str]:
-    """Direct SPICE include targets, in deck order and relative to the deck."""
-    out = []
-    for line in text.splitlines():
-        parts = line.strip().split(maxsplit=1)
-        if len(parts) == 2 and parts[0].lower() in (".include", ".inc"):
-            target = parts[1]
-            if target[0] in ('"', "'") and target[-1] == target[0]:
-                target = target[1:-1]
-            out.append(target)
-    return out
-
-
-def expand_input_path(name: str) -> str:
-    """Apply KLT's path expansion before locating a testbench input."""
-    return os.path.expanduser(os.path.expandvars(name))
 
 
 def input_stamp(path: Path) -> tuple[int, int, int, int, int]:

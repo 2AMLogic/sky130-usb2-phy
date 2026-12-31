@@ -9,9 +9,9 @@ from itertools import dropwhile
 from pathlib import Path
 
 if __spec__ and __spec__.parent:
-    from .harness.pex_runner import deck_includes, expand_input_path
+    from .harness.pex_inputs import deck_includes, expand_input_path
 else:
-    from harness.pex_runner import deck_includes, expand_input_path
+    from harness.pex_inputs import deck_includes, expand_input_path
 
 ROOT = Path(__file__).resolve().parents[1]
 BENCHES = {

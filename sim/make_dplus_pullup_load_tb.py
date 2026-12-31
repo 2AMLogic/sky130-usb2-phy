@@ -32,9 +32,13 @@ import textwrap
 from pathlib import Path
 
 if __spec__ and __spec__.parent:
+    from . import make_pex_dut_shims as shims
+    from .harness.pex_inputs import deck_includes, expand_input_path
     from .harness.trim import voltage_names
     from .tb_targets import check_or_write
 else:
+    import make_pex_dut_shims as shims
+    from harness.pex_inputs import deck_includes, expand_input_path
     from harness.trim import voltage_names
     from tb_targets import check_or_write
 
@@ -314,14 +318,6 @@ def pex_measurements(nominal):
 
 
 def pex_deck_target(sim, source, nominal, netlist):
-    # The PEX helpers import the PVT runner, whose spec_limits imports this module for LOADS.
-    if __package__:
-        from . import make_pex_dut_shims as shims
-        from .harness.pex_runner import deck_includes, expand_input_path
-    else:
-        import make_pex_dut_shims as shims
-        from harness.pex_runner import deck_includes, expand_input_path
-
     cell = "dplus_pullup"
     schematic = (source / nominal["netlist"]).read_text()
     includes = nominal.get("include")

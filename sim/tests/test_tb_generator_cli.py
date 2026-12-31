@@ -32,3 +32,17 @@ def test_script_check_from_repo_root(generator):
         cwd=ROOT,
         check=True,
     )
+
+
+@pytest.mark.parametrize("path_entry, package", [(".", "sim."), ("sim", "")])
+def test_pullup_generator_import_loads_no_runner(path_entry, package):
+    # spec_limits imports this generator while the PVT runner is initializing, so
+    # a generator dependency on either runner is a cycle. A fresh process shows it.
+    code = f"""
+import sys
+sys.path.insert(0, {path_entry!r})
+import {package}make_dplus_pullup_load_tb
+loaded = {{"{package}harness.runner", "{package}harness.pex_runner"}} & set(sys.modules)
+assert not loaded, loaded
+"""
+    subprocess.run([sys.executable, "-E", "-S", "-c", code], cwd=ROOT, check=True)
