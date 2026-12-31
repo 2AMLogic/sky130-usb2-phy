@@ -1525,8 +1525,8 @@ def test_an_inspection_run_keeps_only_the_scratch_files(tmp_path, monkeypatch):
         assert (rp.BUILD_ROOT / RECORD_CORNER / rp.REQUEST_NAMES[stage]).is_file()
 
 
-def test_each_corner_s_reports_are_released_once_its_record_is_written(tmp_path, monkeypatch, capsys):
-    """Two corners publish from the process that ran them; neither set of reports outlives its record."""
+def two_corner_sandbox(monkeypatch, tmp_path) -> None:
+    """A sandbox in which the layout-of-record corner and one other can both publish."""
     par_dir = tmp_path / "par"
     par_dir.mkdir()
     for name in ("a.gds", "a.v"):
@@ -1535,7 +1535,35 @@ def test_each_corner_s_reports_are_released_once_its_record_is_written(tmp_path,
            "clock_roots": BOTH_ROOTS}
     source = sandbox(monkeypatch, tmp_path, fake_runner({"place-and-route": par}), lambda env, klt_cmd=None: dict(CLEAN_ERC))
     write_synthesis_record({"sha256": run_flow.sha256_file(source)})
-    other = "tt_025C_1v80"
+
+
+OTHER_CORNER = "tt_025C_1v80"
+PUBLISH_TWO = ["--corners", f"{OTHER_CORNER},{RECORD_CORNER}", "--subset-justification", "mocked corners"]
+
+
+def count_manifest_rebuilds(monkeypatch) -> list[Path]:
+    rebuilt: list[Path] = []
+    rebuild = run_flow.rebuild_manifest
+
+    def counting(records_dir):
+        rebuilt.append(records_dir)
+        rebuild(records_dir)
+
+    monkeypatch.setattr(rp.run_flow, "rebuild_manifest", counting)
+    return rebuilt
+
+
+def assert_manifest_registers_every_record_present() -> None:
+    lines = (rp.RECORDS_DIR / "MANIFEST.sha256").read_text().splitlines()
+    assert [line for line in lines if not line.startswith("#")] == [
+        f"{run_flow.sha256_file(p)}  {p.name}" for p in sorted(rp.RECORDS_DIR.glob("*.md"))]
+
+
+def test_each_corner_s_reports_are_released_once_its_record_is_written(tmp_path, monkeypatch, capsys):
+    """Two corners publish from the process that ran them; neither set of reports outlives its record."""
+    two_corner_sandbox(monkeypatch, tmp_path)
+    rebuilt = count_manifest_rebuilds(monkeypatch)
+    other = OTHER_CORNER
     kept, stages = {}, {}
     run = rp.run_corner
 
@@ -1546,8 +1574,10 @@ def test_each_corner_s_reports_are_released_once_its_record_is_written(tmp_path,
         return summary
 
     monkeypatch.setattr(rp, "run_corner", run_showing_what_is_kept)
-    code = rp.main(["--corners", f"{other},{RECORD_CORNER}", "--subset-justification", "mocked corners"])
+    code = rp.main(PUBLISH_TWO)
     assert code == 0, capsys.readouterr().err
+    assert rebuilt == [rp.RECORDS_DIR]
+    assert_manifest_registers_every_record_present()
     assert stages == {RECORD_CORNER: rp.STAGE_ORDER, other: rp.STAGE_ORDER}
     assert kept == {RECORD_CORNER: {}, other: {}}
     records = {m["corner"]: p for p in rp.RECORDS_DIR.glob("*.md")
@@ -1558,6 +1588,28 @@ def test_each_corner_s_reports_are_released_once_its_record_is_written(tmp_path,
         for name in [*names, rp.REQUEST_NAMES["sta"], rp.REQUEST_NAMES["drc"]]:
             assert (rp.ARTIFACTS_DIR / record.stem / name).read_bytes() == (
                 rp.BUILD_ROOT / corner / name).read_bytes(), (corner, name)
+
+
+def test_an_interrupted_record_write_leaves_the_completed_records_registered(tmp_path, monkeypatch):
+    two_corner_sandbox(monkeypatch, tmp_path)
+    rebuilt = count_manifest_rebuilds(monkeypatch)
+    write_text = Path.write_text
+
+    def fail_partway(path, data, *args, **kwargs):
+        if path.parent == rp.RECORDS_DIR and OTHER_CORNER in path.name:
+            write_text(path, data[: len(data) // 2], *args, **kwargs)
+            raise OSError("disk full")
+        return write_text(path, data, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", fail_partway)
+    with pytest.raises(OSError, match="disk full"):
+        rp.main(PUBLISH_TWO)
+
+    assert rebuilt == [rp.RECORDS_DIR]
+    assert_manifest_registers_every_record_present()
+    assert sorted(p.name for p in rp.RECORDS_DIR.iterdir() if SYNTHESIS_RECORD not in p.name
+                  and RECORD_CORNER not in p.name) == ["MANIFEST.sha256"]
+    assert len(list(rp.RECORDS_DIR.glob(f"*-{RECORD_CORNER}.md"))) == 1
 
 
 # --------------------------------------------------------------------------

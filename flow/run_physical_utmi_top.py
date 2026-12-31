@@ -1466,8 +1466,14 @@ def commit_corner(
     )
     RECORDS_DIR.mkdir(parents=True, exist_ok=True)
     record_path = RECORDS_DIR / f"{record_id}.md"
-    record_path.write_text(render_record(meta), encoding="utf-8")
-    run_flow.rebuild_manifest(RECORDS_DIR)
+    # Staged under a name the manifest's `*.md` glob skips, then renamed, so an
+    # interrupted write leaves no partial record for the refresh to register.
+    staged = record_path.with_name(f"{record_path.name}.tmp")
+    try:
+        staged.write_text(render_record(meta), encoding="utf-8")
+        staged.replace(record_path)
+    finally:
+        staged.unlink(missing_ok=True)
     return record_path
 
 
@@ -1692,6 +1698,8 @@ def write_records(
     Every completed corner must have kept its gating STA and DRC inputs.
     `reports` carries them with the stage reports, keyed by corner and stage.
     Publishing a corner releases its retained inputs and reports.
+    The record manifest is rebuilt once, after the last record, or on the way
+    out when a later corner raises, so every completed record is listed.
     Returns the exit code: 1 when any gate failed, else 0 (the records stand
     either way); a stage error or an ERC failure returns 2 with no new record.
     """
@@ -1749,36 +1757,40 @@ def write_records(
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S")
     short_sha = summaries[0]["git_revision"][:7]
     written: list[Path] = []
-    for summary in sorted(summaries, key=lambda s: s["corner"] != LAYOUT_OF_RECORD_CORNER):
-        corner = summary["corner"]
-        work = BUILD_ROOT / corner
-        erc_report: StageReport | None = None
-        if corner == LAYOUT_OF_RECORD_CORNER:
-            try:
-                erc = stage_and_run_erc(staged_gds, env, erc_klt_cmd)
-            except (run_flow.StageError, OSError) as exc:
-                print(f"\nrun_physical_utmi_top: ERC failed on the layout-of-record corner:\n  {exc}", file=sys.stderr)
-                return 2
-            erc_report = StageReport(erc, run_flow.json_bytes(erc))
-            (work / REPORT_NAMES["erc"]).write_bytes(erc_report.contents)
-            findings = erc_findings(corner, erc)
-            summary["gate_findings"] += findings
-            summary["stage_status"]["erc"] = "ran"
-            for f in findings:
-                print(f"  - {f}", file=sys.stderr)
-        record_id = f"{stamp}-{short_sha}-{corner}"
-        # Released once its record stands; cleared as well as dropped, so
-        # nothing that was handed this dict keeps the corner's reports.
-        corner_reports = reports.pop(corner)
-        record = commit_corner(
-            summary, work, record_id=record_id, corners_run=corners, corners_cfg=corners_cfg,
-            subset_justification=subset_justification, item_5_eligible=eligible, erc_report=erc_report,
-            coverage=coverage, or_version=or_version, synthesis_record=synthesis_record,
-            synthesis_sha=synthesis_sha, reports=corner_reports,
-        )
-        corner_reports.clear()
-        written.append(record)
-        print(f"  record -> {run_flow.rel_to_repo(record)}  (item_5_eligible={eligible})")
+    try:
+        for summary in sorted(summaries, key=lambda s: s["corner"] != LAYOUT_OF_RECORD_CORNER):
+            corner = summary["corner"]
+            work = BUILD_ROOT / corner
+            erc_report: StageReport | None = None
+            if corner == LAYOUT_OF_RECORD_CORNER:
+                try:
+                    erc = stage_and_run_erc(staged_gds, env, erc_klt_cmd)
+                except (run_flow.StageError, OSError) as exc:
+                    print(f"\nrun_physical_utmi_top: ERC failed on the layout-of-record corner:\n  {exc}", file=sys.stderr)
+                    return 2
+                erc_report = StageReport(erc, run_flow.json_bytes(erc))
+                (work / REPORT_NAMES["erc"]).write_bytes(erc_report.contents)
+                findings = erc_findings(corner, erc)
+                summary["gate_findings"] += findings
+                summary["stage_status"]["erc"] = "ran"
+                for f in findings:
+                    print(f"  - {f}", file=sys.stderr)
+            record_id = f"{stamp}-{short_sha}-{corner}"
+            # Released once its record stands; cleared as well as dropped, so
+            # nothing that was handed this dict keeps the corner's reports.
+            corner_reports = reports.pop(corner)
+            record = commit_corner(
+                summary, work, record_id=record_id, corners_run=corners, corners_cfg=corners_cfg,
+                subset_justification=subset_justification, item_5_eligible=eligible, erc_report=erc_report,
+                coverage=coverage, or_version=or_version, synthesis_record=synthesis_record,
+                synthesis_sha=synthesis_sha, reports=corner_reports,
+            )
+            corner_reports.clear()
+            written.append(record)
+            print(f"  record -> {run_flow.rel_to_repo(record)}  (item_5_eligible={eligible})")
+    finally:
+        if written:
+            run_flow.rebuild_manifest(RECORDS_DIR)
 
     print(f"\nwrote {len(written)} record(s); refreshed {run_flow.rel_to_repo(RECORDS_DIR)}/MANIFEST.sha256")
     if any(s["gate_findings"] for s in summaries):
