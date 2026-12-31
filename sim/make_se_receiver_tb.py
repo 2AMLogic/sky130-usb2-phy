@@ -307,11 +307,11 @@ def diff_pex_measurements(tb):
 
 
 def diff_schematic_pins(testbench, tb):
-    """Pin order of the DUT export that the sensitivity testbench includes."""
+    """Read the DUT pins from the literal include path used by the schematic runner."""
     includes = tb.get("include")
     if not isinstance(includes, list) or len(includes) != 1:
         raise ValueError(f"{testbench / 'tb.json'}: expected one DUT include, found {includes}")
-    export = testbench / expand_input_path(includes[0])
+    export = testbench / includes[0]
     _, pins = declaration(export.read_bytes(), export, DIFF_CELL)
     return [pin.decode() for pin in pins]
 

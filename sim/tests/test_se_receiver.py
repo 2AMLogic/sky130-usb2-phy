@@ -283,15 +283,22 @@ def test_diff_receiver_pin_orders_match_the_netlists(path, pins):
     assert header in path.read_text().splitlines()
 
 
-def test_diff_pex_deck_follows_a_reordered_export(tmp_path, monkeypatch):
+def test_diff_pex_deck_follows_a_reordered_export_at_a_literal_include_path(tmp_path, monkeypatch):
     root = copy_generator_tree(tmp_path)
     monkeypatch.setattr(gen, "SIM", root)
-    export = tmp_path / DIFF_EXPORT
-    text = export.read_text()
+    source = root / DIFF_DECK
+    request = source.with_name("tb.json")
+    tb = json.loads(request.read_text())
+    # Expansion would select the original export. The schematic runner opens the literal name.
+    monkeypatch.setenv("RX_EXPORT", tb["include"][0])
+    literal_export = source.with_name("${RX_EXPORT}")
+    tb["include"] = [literal_export.name]
+    request.write_text(json.dumps(tb))
+
+    text = (tmp_path / DIFF_EXPORT).read_text()
     header = ".subckt differential_receiver VDD VSS DP DM RXD"
     assert header in text
-    export.write_text(text.replace(header, ".subckt differential_receiver VDD VSS DM DP RXD"))
-    source = root / DIFF_DECK
+    literal_export.write_text(text.replace(header, ".subckt differential_receiver VDD VSS DM DP RXD"))
     text = source.read_text()
     reordered, count = re.subn(r"^(x\S+ \S+ \S+) (\S+) (\S+)(?= \S+ differential_receiver$)",
                                r"\1 \3 \2", text, flags=re.MULTILINE)
