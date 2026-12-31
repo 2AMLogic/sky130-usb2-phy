@@ -95,6 +95,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     SKY130_ISOLATION_LAYERS,
     STA_SLACK_FIELDS,
     STA_TIMING_FIELDS,
+    SYNTH_ONLY_NOT_RUN_STAGES,
     SYNTH_REPORT_FILENAME,
     RecordMetaMarkerError,
     analog_erc_connectivity_clean,
@@ -305,9 +306,7 @@ ANALOG_LAYOUT_REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = (
     ("tool_gaps", False),
 )
 
-# Stages a synthesis-only record must declare as not run, and the only keys
-# such a declaration may carry.
-SYNTH_ONLY_NOT_RUN_STAGES = ("place_and_route", "sta", "extract", "lvs", "drc")
+# The only keys a synthesis-only record's not-run declaration may carry.
 NOT_RUN_KEYS = {"status", "reason"}
 # Timing result fields that may never appear in a synthesis-only record.
 TIMING_RESULT_KEYS = {"verdict", "worst_slack_ns", "total_negative_slack_ns", "waiver"}

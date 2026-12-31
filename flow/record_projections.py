@@ -87,8 +87,9 @@ ANALOG_REPORT_FILENAMES = {
 }
 ANALOG_CURATED_LVS_REQUEST_FILENAME = "request-lvs-curated.json"
 
-# UTMI synthesis envelope basename.
+# UTMI synthesis envelope basename and downstream stages declared not run, in record order.
 SYNTH_REPORT_FILENAME = "synthesize-report.json"
+SYNTH_ONLY_NOT_RUN_STAGES = ("place_and_route", "sta", "extract", "lvs", "drc")
 
 # UTMI post-layout basenames by stage, in stage order: each stage's report and
 # its as-run request.
