@@ -6,7 +6,6 @@ from pathlib import Path
 import pytest
 
 import make_driver_pex_tb as gen
-import make_se_receiver_tb
 from conftest import track_opens
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -21,8 +20,7 @@ def scratch(tmp_path, monkeypatch):
     export = Path("design/netlist/differential_driver.spice")
     (tmp_path / export).parent.mkdir(parents=True)
     shutil.copyfile(ROOT / export, tmp_path / export)
-    for module in (gen, make_se_receiver_tb):  # the latter locates the deck
-        monkeypatch.setattr(module, "SIM", tmp_path / "sim")
+    monkeypatch.setattr(gen, "SIM", tmp_path / "sim")
     return tmp_path
 
 
