@@ -244,6 +244,7 @@ def test_crossings_interpolate_and_filter():
     t = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]
     y = [1.0, 1.0, -1.0, -1.0, 1.0, 1.0]
     assert rc.crossings(t, y, 0.0, 5.0) == [(1.5, "fall"), (3.5, "rise")]
+    assert rc.crossings(t, iter(y), 0.0, 5.0) == [(1.5, "fall"), (3.5, "rise")]   # one pass over y is enough
     assert rc.crossings(t, y, 1.5, 3.5) == [(1.5, "fall"), (3.5, "rise")]     # the window is inclusive
     assert rc.crossings(t, y, 2.0, 3.0) == [] and rc.crossings(t, y, 1.6, 5.0) == [(3.5, "rise")]
     assert rc.crossings([0.0, 1.0, 2.0], [0.0, 0.0, 1.0], 0.0, 2.0) == [(1.0, "rise")]   # flat zero, then up: leaves zero at t = 1

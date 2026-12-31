@@ -27,6 +27,8 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Iterable
+from itertools import pairwise
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -47,16 +49,15 @@ SUPPLY_RE = re.compile(r"^vsup vdd 0 dc \S+", re.M)
 UNIT = {"n": 1e-9, "u": 1e-6, "m": 1e-3}
 
 
-def crossings(t: list[float], y: list[float], lo: float, hi: float) -> list[tuple[float, str]]:
+def crossings(t: Iterable[float], y: Iterable[float], lo: float, hi: float) -> list[tuple[float, str]]:
     """The zero crossings of `y` in [lo, hi] in sample order, as (time, 'rise' or 'fall'), each
     time linearly interpolated between its bracketing points."""
     out = []
-    for i in range(len(t) - 1):
-        a, b = y[i], y[i + 1]
+    for (t0, a), (t1, b) in pairwise(zip(t, y)):
         rising, falling = a <= 0 < b, a >= 0 > b
         if not (rising or falling):
             continue
-        tc = t[i] if b == a else t[i] + (t[i + 1] - t[i]) * -a / (b - a)
+        tc = t0 + (t1 - t0) * -a / (b - a)
         if lo <= tc <= hi:
             out.append((tc, "rise" if rising else "fall"))
     return out
@@ -76,12 +77,12 @@ def derive(t: list[float], v: dict[str, list[float]], s: str, d: str, window: tu
     bench's card would find no crossing. `n_<output>` counts the VDD/2 crossings in the window."""
     lo, hi = window
     out: dict = {}
-    pad = crossings(t, [a - b for a, b in zip(v[f"dp_{s}"], v[f"dm_{s}"])], lo, hi)
+    pad = crossings(t, (a - b for a, b in zip(v[f"dp_{s}"], v[f"dm_{s}"])), lo, hi)
     tag = f"{s}_{d}"
     out[f"t_pad_{tag}_ns"] = pad[0][0] * 1e9 if pad else None
     out[f"v_pad_{tag}_v"] = interp(t, v[f"dp_{s}"], pad[0][0]) if pad else None
     for o in ("rxd", "rxdp", "rxdm"):
-        y = [a - h for a, h in zip(v[f"{o}_{s}"], v["half"])]
+        y = (a - h for a, h in zip(v[f"{o}_{s}"], v["half"]))
         events = crossings(t, y, lo, hi)
         directed = next((tc for tc, way in events if way == DIRECTIONS[d][o]), None)
         out[f"n_{o}_{tag}"] = len(events)
