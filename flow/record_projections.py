@@ -472,7 +472,8 @@ _INSTANCE_RE = re.compile(
 _PIN_RE = re.compile(r"\.(\w+)\(([^()]*)\)")
 _SDF_INSTANCE_RE = re.compile(r"\(INSTANCE\s+\\?([^\s)]+)")
 _CLOCK_TREE_CELL_RE = re.compile(r"sky130_fd_sc_hd__(clk)?(buf|inv)_")
-CLOCK_PORTS = ("clk_144", "clk_utmi")
+CLOCK_PERIODS_NS = {"clk_144": 6.944, "clk_utmi": 33.333}
+CLOCK_PORTS = tuple(CLOCK_PERIODS_NS)
 
 
 def parse_netlist_instances(text: str) -> list[tuple[str, str, dict]]:

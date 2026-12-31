@@ -67,6 +67,7 @@ import run_flow  # noqa: E402  (path set above on purpose)
 from harness.integrity import prefixed_sha256_bytes as sha256_bytes  # noqa: E402
 from harness.integrity import prefixed_sha256_file as sha256_file  # noqa: E402
 from record_projections import (  # noqa: E402
+    CLOCK_PERIODS_NS,
     RECORD_KIND_SYNTH_ONLY,
     RECORD_SCHEMA,
     SYNTH_REPORT_FILENAME,
@@ -94,13 +95,13 @@ CLOCKS = [
     {
         "port": "clk_144",
         "frequency_mhz": 144,
-        "period_ns": 6.944,
+        "period_ns": CLOCK_PERIODS_NS["clk_144"],
         "role": "bit-recovery / RX framing / TX serialiser domain",
     },
     {
         "port": "clk_utmi",
         "frequency_mhz": 30,
-        "period_ns": 33.333,
+        "period_ns": CLOCK_PERIODS_NS["clk_utmi"],
         "role": "UTMI interface domain (RxValid/DataIn/TxReady/...)",
     },
 ]

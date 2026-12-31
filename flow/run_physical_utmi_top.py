@@ -121,6 +121,7 @@ import run_flow  # noqa: E402  (path set above on purpose)
 from run_flow import latest_record_of_kind, latest_record_with_meta  # noqa: E402  (path set above on purpose)
 from harness.integrity import prefixed_sha256_bytes as sha256_bytes  # noqa: E402
 from record_projections import (  # noqa: E402  (path set above on purpose)
+    CLOCK_PERIODS_NS,
     CLOCK_PORTS,
     LAYOUT_OF_RECORD_CORNER,
     LAYOUT_OF_RECORD_DECISION,
@@ -187,14 +188,8 @@ TIMED_DEF_DIR = "layout-of-record"
 REPORT_NAMES = PHYSICAL_REPORT_FILENAMES
 REQUEST_NAMES = PHYSICAL_REQUEST_FILENAMES
 
-CLOCK_PORT, UTMI_CLOCK_PORT = CLOCK_PORTS
-CLOCK_PERIOD_NS = 6.944
-UTMI_CLOCK_PERIOD_NS = 33.333
-CLOCK_DOMAINS = [
-    {"port": CLOCK_PORT, "period_ns": CLOCK_PERIOD_NS},
-    {"port": UTMI_CLOCK_PORT, "period_ns": UTMI_CLOCK_PERIOD_NS},
-]
-CLOCK_GROUPS = [[CLOCK_PORT], [UTMI_CLOCK_PORT]]
+CLOCK_DOMAINS = [{"port": port, "period_ns": period} for port, period in CLOCK_PERIODS_NS.items()]
+CLOCK_GROUPS = [[port] for port in CLOCK_PORTS]
 
 # Two corners, two jobs (decision record 0017). The nominal corner is the
 # synthesis corner: the standing synthesis-only record, which this driver
@@ -319,10 +314,8 @@ def static_gate_problems(requests: dict[str, dict]) -> list[str]:
     cdc_cons = requests["sta_cdc"].get("constraints") or {}
     if cdc_cons != {"clocks": CLOCK_DOMAINS}:
         problems.append("the CDC probe must declare both clocks and no clock groups")
-    for stage, port, period in (
-        ("sta_clk_144", CLOCK_PORT, CLOCK_PERIOD_NS),
-        ("sta_clk_utmi", UTMI_CLOCK_PORT, UTMI_CLOCK_PERIOD_NS),
-    ):
+    for port, period in CLOCK_PERIODS_NS.items():
+        stage = f"sta_{port}"
         if requests[stage].get("constraints") != {
             "clock_port": port, "clock_period_ns": period
         }:
