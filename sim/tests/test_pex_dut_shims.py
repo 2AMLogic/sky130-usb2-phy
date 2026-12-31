@@ -120,6 +120,29 @@ def test_reads_a_shared_deck_once(tmp_path, shims, capsys, monkeypatch):
     assert reads == [deck]
 
 
+def test_renders_every_shim_of_a_cell_from_one_export_read(tmp_path, shims, monkeypatch):
+    bench = tmp_path / RECEIVER
+    deck = (bench / DECK).read_text().replace(f'.include "{SHIM}"', '.include "second_dut.spice"')
+    (bench / "second_tb.spice").write_text(deck)
+    request = bench / "tb-full.json"
+    request.write_text(request.read_text().replace(DECK, "second_tb.spice"))
+    original = (bench / SHIM).read_bytes()
+    (bench / "second_dut.spice").write_bytes(b"* second preamble\n" + original)
+
+    export = tmp_path / "design/netlist/differential_receiver.spice"
+    source = export.read_bytes()
+    results = iter(source.replace(b"\n.ends", b"\nRprobe a b %d\n.ends" % ohms) for ohms in (20, 30))
+    read_bytes = Path.read_bytes
+    monkeypatch.setattr(Path, "read_bytes",
+                        lambda path: next(results) if path == export else read_bytes(path))
+
+    assert refresh(tmp_path, check=False) == 0
+    expected = original.replace(b"\n.ends", b"\nRprobe a b 20\n.ends")
+    assert (bench / SHIM).read_bytes() == expected
+    assert (bench / "second_dut.spice").read_bytes() == b"* second preamble\n" + expected
+    assert next(results).count(b"Rprobe a b 30") == 1  # the export was read only once
+
+
 def test_symlinked_deck_selects_the_shim_beside_the_link(tmp_path, shims, capsys):
     bench = tmp_path / RECEIVER
     (bench / "alias").mkdir()
