@@ -29,6 +29,7 @@ import pytest
 FLOW_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(FLOW_DIR))
 import check_records  # noqa: E402
+from harness.integrity import prefixed_sha256_file  # noqa: E402
 from record_projections import fv_counts  # noqa: E402
 import run_flow  # noqa: E402
 import run_synth_utmi_top as rs  # noqa: E402
@@ -413,7 +414,7 @@ def test_archive_citations_match_files_in_order_without_readback(publication, ar
     assert sorted(artifact_dir.iterdir()) == paths
     meta, _ = written_record(publication)
     assert meta["provenance"]["artifacts"] == [
-        {"path": path.relative_to(tmp_path).as_posix(), "content_hash": check_records.sha256_file(path)}
+        {"path": path.relative_to(tmp_path).as_posix(), "content_hash": prefixed_sha256_file(path)}
         for path in [*paths, tmp_path / rs.NETLIST_REL]
     ]
 
