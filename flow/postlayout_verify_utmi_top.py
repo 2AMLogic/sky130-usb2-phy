@@ -63,8 +63,10 @@ from typing import Callable
 
 FLOW_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(FLOW_DIR))
+sys.path.append(str(FLOW_DIR.parent / "sim"))
 import run_flow  # noqa: E402  (path set above on purpose)
 from run_flow import latest_record_of_kind, latest_record_with_meta  # noqa: E402  (path set above on purpose)
+from harness.integrity import prefixed_sha256_bytes as sha256_bytes  # noqa: E402
 from record_projections import (  # noqa: E402
     CLOCK_PORTS,
     LAYOUT_OF_RECORD_CORNER,
@@ -73,6 +75,8 @@ from record_projections import (  # noqa: E402
     POSTLAYOUT_OUTPUT_PATHS,
     POSTLAYOUT_REPORT_FILENAMES,
     POSTLAYOUT_REQUEST_FILENAMES,
+    RECORD_KIND_PHYSICAL,
+    RECORD_KIND_POSTLAYOUT,
     STA_TIMING_FIELDS,
     UTMI_NOMINAL_CORNER,
     ClockCoverageError,
@@ -84,7 +88,6 @@ from record_projections import (  # noqa: E402
     sta_constraint_counts,
 )
 from utmi_port_suite import UTMI_PORT_TESTS, port_suite_passed, without_test_selectors  # noqa: E402
-from check_records import RECORD_KIND_PHYSICAL, RECORD_KIND_POSTLAYOUT, sha256_bytes  # noqa: E402
 
 REPO_ROOT = run_flow.REPO_ROOT
 EXPERIMENT = "utmi-top"

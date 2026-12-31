@@ -14,7 +14,8 @@ envelopes, and clock-domain coverage from the as-built netlist and SDF.
 `STA_SLACK_FIELDS` and `STA_TIMING_FIELDS` (#1277) name the STA envelope's
 timing results that the UTMI physical and post-layout records quote.
 `is_sentinel` and `pass_problem` are the timing gate's predicates, shared by the
-timing writer (`run_flow.evaluate_timing`) and the lint.
+timing writer (`run_flow.evaluate_timing`) and the lint. The physical writer
+and lint share `hold_slack_ok` for the hold verdict.
 
 `SYNTH_REPORT_FILENAME` (#1566) names the UTMI synthesis envelope, shared by the
 synthesis driver and the flow lint.
@@ -171,6 +172,24 @@ def pass_problem(wns, tns) -> str | None:
     if tns < 0:
         return f"TNS is negative ({tns})"
     return None
+
+
+def hold_slack_ok(wns, tns) -> bool:
+    """True when hold WNS/TNS are real, non-negative measurements.
+
+    The one hold-slack rule, shared by the physical record lint's corner
+    eligibility (physical_eligibility_problem) and hold-verdict audit
+    (check_physical) and by the physical runner's recorded hold verdict
+    (run_physical_utmi_top.gate_findings): both numbers numeric, WNS not the
+    unconstrained sentinel, and both margins >= 0 (zero slack passes).
+    """
+    return (
+        isinstance(wns, (int, float))
+        and isinstance(tns, (int, float))
+        and not is_sentinel(wns)
+        and wns >= 0
+        and tns >= 0
+    )
 
 
 # STA envelope keys, in record and diagnostic order.

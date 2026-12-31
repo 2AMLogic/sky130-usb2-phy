@@ -62,14 +62,17 @@ from pathlib import Path
 
 FLOW_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(FLOW_DIR))
+sys.path.append(str(FLOW_DIR.parent / "sim"))
 import run_flow  # noqa: E402  (path set above on purpose)
-from check_records import (  # noqa: E402
+from harness.integrity import prefixed_sha256_bytes as sha256_bytes  # noqa: E402
+from harness.integrity import prefixed_sha256_file as sha256_file  # noqa: E402
+from record_projections import (  # noqa: E402
     RECORD_KIND_SYNTH_ONLY,
     RECORD_SCHEMA,
-    sha256_bytes,
-    sha256_file,
+    SYNTH_REPORT_FILENAME,
+    format_record_meta,
+    fv_counts,
 )
-from record_projections import SYNTH_REPORT_FILENAME, format_record_meta, fv_counts  # noqa: E402
 from utmi_port_suite import UTMI_PORT_TESTS, port_suite_passed, without_test_selectors  # noqa: E402
 
 REPO_ROOT = run_flow.REPO_ROOT

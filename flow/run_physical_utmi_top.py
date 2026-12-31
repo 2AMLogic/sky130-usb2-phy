@@ -116,15 +116,10 @@ from typing import Callable, Iterator, NamedTuple
 
 FLOW_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(FLOW_DIR))
+sys.path.append(str(FLOW_DIR.parent / "sim"))
 import run_flow  # noqa: E402  (path set above on purpose)
 from run_flow import latest_record_of_kind, latest_record_with_meta  # noqa: E402  (path set above on purpose)
-from check_records import (  # noqa: E402  (path set above on purpose)
-    RECORD_KIND_PHYSICAL,
-    RECORD_KIND_SYNTH_ONLY,
-    hold_slack_ok,
-    is_sentinel,
-    sha256_bytes,
-)
+from harness.integrity import prefixed_sha256_bytes as sha256_bytes  # noqa: E402
 from record_projections import (  # noqa: E402  (path set above on purpose)
     CLOCK_PORTS,
     LAYOUT_OF_RECORD_CORNER,
@@ -132,9 +127,13 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     LAYOUT_OF_RECORD_PATHS,
     PHYSICAL_REPORT_FILENAMES,
     PHYSICAL_REQUEST_FILENAMES,
+    RECORD_KIND_PHYSICAL,
+    RECORD_KIND_SYNTH_ONLY,
     STA_TIMING_FIELDS,
     UTMI_NOMINAL_CORNER,
     format_record_meta,
+    hold_slack_ok,
+    is_sentinel,
     sta_constraint_counts,
     supply_to_signal_pairings,
     utmi_erc_fields,

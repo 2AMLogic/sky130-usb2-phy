@@ -17,6 +17,7 @@ Pure standard library plus pytest. No `klt`, no PDK, no network.
 from __future__ import annotations
 
 import copy
+import subprocess
 import sys
 from pathlib import Path
 
@@ -30,6 +31,7 @@ sys.path.insert(0, str(REPO_ROOT / "layout" / "analog"))
 import check_records  # noqa: E402
 import record_projections  # noqa: E402
 import run_checks_common  # noqa: E402
+import run_physical_utmi_top  # noqa: E402
 
 SUPPLIES = ("VDD", "VSS")
 
@@ -264,6 +266,22 @@ def test_writer_and_linter_bind_the_one_projection():
     assert check_records.supply_net_correspondence is record_projections.supply_net_correspondence
     assert run_checks_common.analog_erc_fields is record_projections.analog_erc_fields
     assert check_records.analog_erc_fields is record_projections.analog_erc_fields
+
+
+def test_physical_writer_and_linter_share_hold_slack_predicate():
+    assert run_physical_utmi_top.hold_slack_ok is record_projections.hold_slack_ok
+    assert check_records.hold_slack_ok is record_projections.hold_slack_ok
+
+
+@pytest.mark.parametrize("writer", [
+    "run_synth_utmi_top", "run_physical_utmi_top", "postlayout_verify_utmi_top",
+])
+def test_utmi_writer_imports_without_loading_record_lint(writer):
+    probe = (
+        f"import sys\nimport {writer}\n"
+        "assert {'check_records', 'flow.check_records'}.isdisjoint(sys.modules)"
+    )
+    subprocess.run([sys.executable, "-c", probe], cwd=FLOW_DIR, check=True)
 
 
 def test_fv_netlist_source_returns_first_matching_row_even_without_a_hash():
