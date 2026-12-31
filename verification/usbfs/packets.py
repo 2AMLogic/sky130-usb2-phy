@@ -157,17 +157,15 @@ def parse(states):
 
     result = {"pid": pid_name}
     if pid_name in pid.TOKEN_PIDS:
+        if len(rest) != 16:
+            field = "SOF" if pid_name == "SOF" else "token"
+            raise PacketError(f"{field} field length {len(rest)} != 16")
         if pid_name == "SOF":
-            if len(rest) != 16:
-                raise PacketError(f"SOF field length {len(rest)} != 16")
             result["frame_number"] = value_of_bits(rest[:11])
-            result["crc_ok"] = crc.crc5_residue(rest) == crc.CRC5_RESIDUE
         else:
-            if len(rest) != 16:
-                raise PacketError(f"token field length {len(rest)} != 16")
             result["addr"] = value_of_bits(rest[:7])
             result["endp"] = value_of_bits(rest[7:11])
-            result["crc_ok"] = crc.crc5_residue(rest) == crc.CRC5_RESIDUE
+        result["crc_ok"] = crc.crc5_residue(rest) == crc.CRC5_RESIDUE
     elif pid_name in pid.DATA_PIDS:
         if len(rest) < 16:
             raise PacketError("data packet shorter than its own CRC16")
