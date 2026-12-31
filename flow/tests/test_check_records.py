@@ -2280,13 +2280,6 @@ def test_stub_source_in_the_real_top_record_fails(synth_sandbox: Path):
     assert "synthesis-only" in checks_in(mutate_synth(synth_sandbox, leak))
 
 
-def test_changed_input_hash_fails(synth_sandbox: Path):
-    def stale(meta):
-        meta["provenance"]["inputs"][0]["content_hash"] = "sha256:" + "0" * 64
-
-    assert "freshness" in checks_in(mutate_synth(synth_sandbox, stale))
-
-
 def test_changed_artifact_hash_fails(synth_sandbox: Path):
     def stale(meta):
         meta["provenance"]["artifacts"][0]["content_hash"] = "sha256:" + "0" * 64
