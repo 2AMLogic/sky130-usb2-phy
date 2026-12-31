@@ -16,7 +16,8 @@ from pathlib import Path
 import pytest
 
 from conftest import (RL, copy_committed_record, full_environment, full_provenance, meas, pullup_ladder,
-                      render, render_manifest, reseal_committed_record, synthetic_report, v_of)
+                      render, render_manifest, reseal_committed_record, stage_synthetic_outputs,
+                      synthetic_report, v_of)
 from harness import evidence_lint as lint, matrix as mx, results as rs, runner, trim
 
 SIM = Path(__file__).resolve().parents[1]
@@ -294,13 +295,8 @@ def _sandbox(monkeypatch, root):
 def _stub_klt(monkeypatch, root, rep):
     def fake(workdir, backend, pdk_root=None):
         assert backend == "batch"
-        for c in rep["corners"]:
-            log = root / f"{c['process']}{c['temperature_c']}{c['supply_v']['vsup']}.log"
-            log.write_text("ngspice log\n")
-            c["artifacts"] = {"log": str(log)}
         request = json.loads((workdir / "request.json").read_bytes())
-        body = (workdir / request["netlist"]).read_bytes()
-        rep["environment"]["netlist_sha256"] = runner.sha256_bytes(body)
+        stage_synthetic_outputs(rep, root, workdir, request)
         return rep, "", 0
     monkeypatch.setattr(runner, "invoke_klt", fake)
 

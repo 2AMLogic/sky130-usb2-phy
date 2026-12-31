@@ -180,6 +180,17 @@ def synthetic_report(matrix, values_for, *, tamper=None, environment=None, prove
     return rep
 
 
+def stage_synthetic_outputs(rep, log_dir, run_dir, request):
+    """What a successful `klt sim` stub leaves behind, applied to `rep` in place: one dummy
+    ngspice log per corner under `log_dir`, and the digest of the netlist that the decoded
+    `request` names in `run_dir`."""
+    for c in rep["corners"]:
+        log = log_dir / f"{c['process']}{c['temperature_c']}{c['supply_v']['vsup']}.log"
+        log.write_text("ngspice log\n")
+        c["artifacts"] = {"log": str(log)}
+    rep["environment"]["netlist_sha256"] = sha256_file(run_dir / request["netlist"])
+
+
 # ---- leaf pex bench configurations shared by the pex equivalence + runner self-tests ----
 
 def load_entry(bench):
