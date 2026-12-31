@@ -107,6 +107,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     parse_record_meta,
     pass_problem,
     sdf_dropped_counts,
+    sta_constraint_counts,
     supply_net_correspondence,
     supply_to_signal_pairings,
     utmi_erc_fields,
@@ -2722,12 +2723,12 @@ def check_physical(
             )
         cc = sta.get("constraint_completeness") or {}
         rcc = cov.get("constraint_completeness") or {}
-        for key in ("unconstrained_endpoints", "unclocked_registers"):
-            if rcc.get(key) != (cc.get(key) or {}).get("count"):
+        for key, count in sta_constraint_counts(cc).items():
+            if rcc.get(key) != count:
                 findings.add(
                     tag,
                     f"{name}: timing.coverage.constraint_completeness.{key} is {rcc.get(key)!r} "
-                    f"but {sta_name} counts {(cc.get(key) or {}).get('count')!r}",
+                    f"but {sta_name} counts {count!r}",
                 )
         sta_stage = stages.get("sta") if isinstance(stages.get("sta"), dict) else {}
         if sta_stage.get("timing_status") != sta.get("timing_status"):

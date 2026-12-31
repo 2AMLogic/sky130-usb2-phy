@@ -181,6 +181,15 @@ STA_TIMING_FIELDS: tuple[str, ...] = (
     "hold_violation_count",
 )
 
+
+def sta_constraint_counts(completeness: dict) -> dict:
+    """Flatten the STA constraint_completeness counts, with None for a missing count."""
+    return {
+        key: (completeness.get(key) or {}).get("count")
+        for key in ("unconstrained_endpoints", "unclocked_registers")
+    }
+
+
 RECORD_META_OPEN = "<!-- record-meta"
 RECORD_META_CLOSE = "-->"
 RECORD_SCHEMA = "usb2phy.flow.record/1"
