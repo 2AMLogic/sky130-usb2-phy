@@ -71,10 +71,12 @@ def test_matrix_loader_returns_the_bytes_of_its_one_read(tmp_path, monkeypatch):
     with pytest.raises(mx.MatrixError, match="not approved"):
         mx.load_by_id_with_bytes("self-declared")
     wrong = mx.APPROVED_MATRICES[mx.RESISTOR_SETS_ID]["file"]
-    shutil.copy(SIM / wrong, tmp_path / mx.APPROVED_MATRICES[mx.LEGACY_ID]["file"])
-    monkeypatch.setattr(mx, "SIM_DIR", tmp_path)
+    shutil.copy(SIM / wrong, tmp_path / path.name)
+    assert lint.lint_all(tmp_path) == [
+        f"{path.name} declares {mx.RESISTOR_SETS_ID!r}, expected {mx.LEGACY_ID!r}"
+    ]
     with pytest.raises(mx.MatrixError, match="declares"):
-        mx.load_by_id_with_bytes(mx.LEGACY_ID)
+        mx.load_by_id_with_bytes(mx.LEGACY_ID, sim_dir=tmp_path)
 
 
 def fake_report(tamper=None):
