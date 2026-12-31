@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render the D+ pull-up host-load endpoint benches and nominal PEX probes (stdlib only).
+"""Render the D+ pull-up host-load endpoint benches and the nominal PEX bench (stdlib only).
 
 `sim/dplus-pullup-tolerance` measures the trimmed pull-up into the nominal 15 kohm host
 pull-down and is left as it is. These benches repeat the enabled trim sweep and the disabled
@@ -18,10 +18,11 @@ deck's resistors, `trim.load_ohm` (sim/harness/trim.py) and the constant in the 
 measurements. The bench slug is derived from the same number. sim/tests/test_dplus_pullup_loads.py
 checks the committed files against this renderer and against each other.
 
-The nominal tolerance bench also supplies the sweep, raw probes and disabled-voltage bounds
-for the two-corner dplus-pullup-pex request.
+The nominal tolerance bench supplies the circuit, sweep, raw probes and disabled-voltage bounds
+for the two-corner dplus-pullup-pex bench. The PEX deck keeps its header and DUT include, and
+its instances use the pin order declared by the included shim.
 
-    python3 make_dplus_pullup_load_tb.py           # refresh the endpoints and PEX request
+    python3 make_dplus_pullup_load_tb.py           # refresh the endpoints, PEX request and PEX deck
     python3 make_dplus_pullup_load_tb.py --check   # exit 1 if a committed file is stale
 """
 
@@ -39,6 +40,7 @@ else:
 
 SIM = Path(__file__).resolve().parent
 DERIVED_BY = "* Derived by sim/make_dplus_pullup_load_tb.py; do not edit by hand."
+PEX_BENCH = "dplus-pullup-pex"
 CODES = 16
 #: The ratified row 6-14 window and target (spec/usb2-phy.md section 6), as the nominal bench has them.
 LO_OHM, HI_OHM, TARGET_OHM = 1425, 1575, 1500
@@ -311,12 +313,49 @@ def pex_measurements(nominal):
         yield card
 
 
+def pex_deck_target(sim, source, nominal, netlist):
+    # The PEX helpers import the PVT runner, whose spec_limits imports this module for LOADS.
+    if __package__:
+        from . import make_pex_dut_shims as shims
+        from .harness.pex_runner import deck_includes, expand_input_path
+    else:
+        import make_pex_dut_shims as shims
+        from harness.pex_runner import deck_includes, expand_input_path
+
+    cell = "dplus_pullup"
+    schematic = (source / nominal["netlist"]).read_text()
+    includes = nominal.get("include")
+    if not isinstance(includes, list) or len(includes) != 1 or deck_includes(schematic):
+        raise ValueError(f"{source}: expected one DUT include supplied through tb.json")
+    export = source / includes[0]
+
+    named, deck, text = shims.read_pex_deck(sim, PEX_BENCH, netlist, f"* {PEX_BENCH} -- ")
+    # The first circuit card is the swap point. Everything after it comes from the nominal deck.
+    header = []
+    for line in text.splitlines():
+        header.append(line)
+        if line.strip() and not line.lstrip().startswith("*"):
+            break
+    swap = deck_includes(header[-1])
+    if len(swap) != 1 or swap != deck_includes(text):
+        raise ValueError(f"{named}: expected a single DUT .include before the stimulus")
+    shim = named.parent / expand_input_path(swap[0])
+    _, source_pins = shims.declaration(export.read_bytes(), export, cell)
+    _, target_pins = shims.declaration(shim.read_bytes(), shim, cell)
+    if sorted(source_pins) != sorted(target_pins):
+        raise ValueError(f"{export} and {shim} declare different pins for {cell}")
+    body = shims.reorder_instances(shims.circuit_lines(schematic), cell, source_pins, target_pins)
+    return deck.relative_to(sim.resolve()).as_posix(), "\n".join(header) + "\n\n" + body
+
+
 def targets(sim=SIM):
-    nominal = json.loads((sim / "dplus-pullup-tolerance/testbench/tb.json").read_text())
-    rel = "dplus-pullup-pex/testbench/tb.json"
+    source = sim / "dplus-pullup-tolerance/testbench"
+    nominal = json.loads((source / "tb.json").read_text())
+    rel = f"{PEX_BENCH}/testbench/tb.json"
     request = json.loads((sim / rel).read_text())
     request["analysis"] = nominal["analysis"]
     request["measurements"] = list(pex_measurements(nominal))
+    yield pex_deck_target(sim, source, nominal, request["netlist"])
     yield rel, json.dumps(request, indent=2) + "\n"
 
     for ohm in LOADS:

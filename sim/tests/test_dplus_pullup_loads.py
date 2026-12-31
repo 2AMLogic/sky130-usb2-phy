@@ -28,6 +28,8 @@ MATRIX = mx.load()
 NOMINAL_TB = "dplus-pullup-tolerance/testbench/tb.json"
 PEX_REQUEST = "dplus-pullup-pex/testbench/tb.json"
 NOMINAL = json.loads((SIM / NOMINAL_TB).read_text())
+NOMINAL_DECK = Path(NOMINAL_TB).parent / NOMINAL["netlist"]
+PEX_DECK = "dplus-pullup-pex/testbench/dplus_pullup_pex_tb.spice"
 LOADS = sorted(gen.LOADS)
 SLUG_RE = re.compile(r"^dplus-pullup-load-(\d+)k(\d\d)$")
 
@@ -90,9 +92,12 @@ def test_deck_resistor_trim_load_and_expr_constant_are_one_number(ohm):
 
 def _render_into(tmp_path):
     sim = tmp_path / "sim"
-    for rel in (NOMINAL_TB, PEX_REQUEST):
-        (sim / rel).parent.mkdir(parents=True)
-        shutil.copyfile(SIM / rel, sim / rel)
+    for request in (NOMINAL_TB, PEX_REQUEST):
+        testbench = Path(request).parent
+        shutil.copytree(SIM / testbench, sim / testbench)
+    export = Path("design/netlist/dplus_pullup.spice")
+    (tmp_path / export).parent.mkdir(parents=True)
+    shutil.copyfile(SIM.parent / export, tmp_path / export)
     assert gen.main([], sim=sim) == 0 and gen.main(["--check"], sim=sim) == 0
     return sim
 
@@ -144,6 +149,34 @@ def test_wrong_node_in_pex_request_is_reported_and_restored(tmp_path, capsys):
     assert request.read_bytes() == stale
     assert gen.main([], sim=sim) == 0
     assert request.read_bytes() == committed
+
+
+def test_pex_only_load_edit_is_reported_and_restored(tmp_path, capsys):
+    sim = _render_into(tmp_path)
+    deck = sim / PEX_DECK
+    committed = (SIM / PEX_DECK).read_bytes()
+    assert deck.read_bytes() == committed
+    stale = committed.replace(b"rld07 dp07 0 15k", b"rld07 dp07 0 14.25k")
+    assert stale != committed
+    deck.write_bytes(stale)
+
+    assert gen.main(["--check"], sim=sim) == 1
+    assert PEX_DECK in capsys.readouterr().err
+    assert deck.read_bytes() == stale
+    assert gen.main([], sim=sim) == 0
+    assert deck.read_bytes() == committed
+
+
+def test_nominal_load_edit_reaches_only_the_matching_pex_card(tmp_path):
+    sim = _render_into(tmp_path)
+    nominal = sim / NOMINAL_DECK
+    old, new = b"rld07 dp07 0 15k", b"rld07 dp07 0 14.25k"
+    nominal.write_bytes(nominal.read_bytes().replace(old, new))
+
+    assert gen.main(["--check"], sim=sim) == 1
+    assert gen.main([], sim=sim) == 0
+    assert (sim / PEX_DECK).read_bytes() == (SIM / PEX_DECK).read_bytes().replace(old, new)
+    assert gen.main(["--check"], sim=sim) == 0
 
 
 def test_pex_request_follows_nominal_sweep_probes_and_release_limits(tmp_path):
@@ -255,8 +288,8 @@ def test_spec_limit_mapping_lists_exactly_the_rendered_benches():
         assert sl.BENCH_ROWS[name] == sl.BENCH_ROWS["dplus-pullup-tolerance"]
 
 
-def test_only_the_load_endpoints_and_pex_request_are_rendered():
-    expected = {PEX_REQUEST}
+def test_only_the_load_endpoints_and_pex_inputs_are_rendered():
+    expected = {PEX_REQUEST, PEX_DECK}
     for ohm in LOADS:
         base = f"{gen.bench(ohm)}/testbench"
         expected.update((f"{base}/tb.json", f"{base}/{tb_of(ohm)['netlist']}"))
