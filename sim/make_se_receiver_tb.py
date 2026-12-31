@@ -212,20 +212,6 @@ def pex_title(bench):
     return f"* {bench} -- "
 
 
-def pex_deck_target(p, netlist):
-    """Return the single-ended deck and its existing, validated DUT include."""
-    bench = f"se-receiver-{p['leaf']}-pex"
-    named, deck, text = read_pex_deck(SIM, bench, netlist, pex_title(bench))
-    shim = f"{p['cell']}_pex_dut.spice"
-    includes = deck_includes(text)
-    if len(includes) == 1:
-        target = named.parent / expand_input_path(includes[0])
-        if target.name == shim and target.is_file():
-            return deck, includes[0]
-    raise ValueError(f"{bench}: {named} must have a single .include that resolves "
-                     f"to {shim}, found {includes}")
-
-
 def pex_deck(p, include):
     """The post-layout deck: DUT nets in the extracted header's pin order.
 
@@ -290,23 +276,6 @@ def diff_pex_measurements(tb):
         yield card
 
 
-def diff_pex_deck_target(netlist, pex_pins):
-    """Return the differential deck and its existing, validated DUT include.
-
-    The DUT shim may be renamed or moved, so it is identified by its interface. It is
-    located from the path the runner opens, which may pass through symlinks.
-    """
-    bench = "diff-receiver-pex"
-    named, deck, text = read_pex_deck(SIM, bench, netlist, pex_title(bench))
-    includes = deck_includes(text)
-    if len(includes) == 1:
-        target = named.parent / expand_input_path(includes[0])
-        if target.is_file() and declared_pins(target, DIFF_CELL) == pex_pins:
-            return deck, includes[0]
-    raise ValueError(f"{bench}: {named} must have a single .include that resolves to a "
-                     f"{DIFF_CELL} DUT shim with pins {' '.join(pex_pins)}, found {includes}")
-
-
 def diff_pex_deck(schematic_deck, include, schematic_pins, pex_pins):
     """Render the PEX deck from the text of the schematic sensitivity deck.
 
@@ -319,7 +288,8 @@ def diff_pex_deck(schematic_deck, include, schematic_pins, pex_pins):
     return DIFF_PEX_PREAMBLE.format(include=include) + body
 
 
-def pex_targets(bench, analysis, measurements, deck_target, render_deck, *, preserve_formatting=False):
+def pex_targets(bench, analysis, measurements, render_deck, *, matches_shim, expected_shim,
+                preserve_formatting=False):
     """Yield both PEX requests, then each resolved deck in request order."""
     validated_netlists = set()
     decks = {}
@@ -333,9 +303,13 @@ def pex_targets(bench, analysis, measurements, deck_target, render_deck, *, pres
         # Relative DUT includes start at the request-named path, even for symlinks.
         netlist = original["netlist"]
         if netlist not in validated_netlists:
-            deck, include = deck_target(netlist)
+            named, deck, deck_text = read_pex_deck(SIM, bench, netlist, pex_title(bench))
+            includes = deck_includes(deck_text)
+            if len(includes) != 1 or not matches_shim(named.parent / expand_input_path(includes[0])):
+                raise ValueError(f"{bench}: {named} must have a single .include that resolves "
+                                 f"to {expected_shim}, found {includes}")
             validated_netlists.add(netlist)
-            decks[deck] = include
+            decks[deck] = includes[0]
         yield rel, text
 
     for deck, include in decks.items():
@@ -352,8 +326,12 @@ def targets():
 
         measurements = list(pex_measurements(tb))
         bench = f"se-receiver-{leaf}-pex"
-        yield from pex_targets(bench, tb["analysis"], measurements,
-                               partial(pex_deck_target, p), partial(pex_deck, p))
+        shim = f"{p['cell']}_pex_dut.spice"
+        yield from pex_targets(
+            bench, tb["analysis"], measurements, partial(pex_deck, p),
+            matches_shim=lambda path: path.name == shim and path.is_file(),
+            expected_shim=shim,
+        )
 
     source = SIM / "diff-receiver-sensitivity/testbench"
     tb = json.loads((source / "tb.json").read_text())
@@ -364,11 +342,13 @@ def targets():
     bench = "diff-receiver-pex"
     measurements = list(diff_pex_measurements(tb))
     # The differential requests are hand-laid-out and hash-pinned.
-    yield from pex_targets(bench, tb["analysis"], measurements,
-                           partial(diff_pex_deck_target, pex_pins=pex_pins),
-                           partial(diff_pex_deck, schematic, schematic_pins=schematic_pins,
-                                   pex_pins=pex_pins),
-                           preserve_formatting=True)
+    yield from pex_targets(
+        bench, tb["analysis"], measurements,
+        partial(diff_pex_deck, schematic, schematic_pins=schematic_pins, pex_pins=pex_pins),
+        matches_shim=lambda path: path.is_file() and declared_pins(path, DIFF_CELL) == pex_pins,
+        expected_shim=f"a {DIFF_CELL} DUT shim with pins {' '.join(pex_pins)}",
+        preserve_formatting=True,
+    )
 
 
 def main(argv):
