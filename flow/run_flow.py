@@ -53,10 +53,8 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
 # Appended, never inserted at the front: `sim/check_records.py` would shadow
 # the flow lint for anything that imports it by name.
 sys.path.append(str(REPO_ROOT / "sim"))
+from harness import pdk_pin  # noqa: E402  (the shared pinned-PDK search, #304)
 from harness.integrity import prefixed_sha256_file as sha256_file  # noqa: E402
-
-sys.path.insert(0, str(REPO_ROOT / "sim" / "harness"))
-import pdk_pin  # noqa: E402  (path set above on purpose; the shared pinned-PDK search, #304)
 
 # The sky130_fd_sc_hd Verilog models both gate-level verification drivers
 # compile, relative to the PDK variant's `libs.ref`. Order matters:
