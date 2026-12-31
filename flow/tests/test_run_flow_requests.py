@@ -37,6 +37,7 @@ import pytest
 
 FLOW_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(FLOW_DIR))
+import record_projections  # noqa: E402
 import run_flow  # noqa: E402
 
 CORNERS = json.loads((FLOW_DIR / "corners.json").read_text())["committed"]
@@ -128,6 +129,7 @@ def test_resolve_lvs_substitutes_the_two_netlists_only(top):
 def test_resolve_synth_substitutes_the_sources_only(top):
     doc = run_flow.load_json(template("synth", top))
     nominal = json.loads((FLOW_DIR / "corners.json").read_text())["nominal"]
+    assert nominal == record_projections.UTMI_NOMINAL_CORNER
     resolved = run_flow.resolve_synth(_text(template("synth", top)))
     assert resolved == {**doc, "sources": [str((FLOW_DIR / s).resolve()) for s in doc["sources"]]}
     assert resolved["pdk"]["corner"] == nominal

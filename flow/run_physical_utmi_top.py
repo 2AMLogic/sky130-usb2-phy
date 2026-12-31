@@ -131,6 +131,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     PHYSICAL_REPORT_FILENAMES,
     PHYSICAL_REQUEST_FILENAMES,
     STA_TIMING_FIELDS,
+    UTMI_NOMINAL_CORNER,
     format_record_meta,
     supply_to_signal_pairings,
     utmi_erc_fields,
@@ -190,7 +191,7 @@ CLOCK_GROUPS = [[CLOCK_PORT], [UTMI_CLOCK_PORT]]
 # pins, is resolved there. The layout-of-record corner is the build whose
 # stream is committed under layout/ and whose DEF every corner times; it
 # also takes the one ERC supply read. Before 0017 one name did both jobs.
-NOMINAL_CORNER = "tt_025C_1v80"
+NOMINAL_CORNER = UTMI_NOMINAL_CORNER
 COMMITTED_DEF = LAYOUT_DIR / f"{TOP}.def"
 ERC_SPEC = LAYOUT_DIR / f"erc-supply-spec-{TOP}.json"
 ERC_REPORT = LAYOUT_DIR / f"erc-supply-report-{TOP}.json"
