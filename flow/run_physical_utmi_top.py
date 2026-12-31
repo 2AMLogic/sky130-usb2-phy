@@ -107,6 +107,7 @@ import json
 import os
 import shlex
 import shutil
+import signal
 import sys
 import tempfile
 from contextlib import contextmanager
@@ -1471,22 +1472,32 @@ def archive_corner(
 @contextmanager
 def record_publisher(records_dir: Path) -> Iterator[Callable[[str, str], Path]]:
     """Stage records privately and refresh the manifest on exit if any rename succeeded."""
-    with tempfile.TemporaryDirectory(dir=records_dir) as staging:
-        ready: list[Path] = []
+    staging = tempfile.TemporaryDirectory(dir=records_dir)
+    ready: list[Path] = []
 
-        def publish(record_id: str, contents: str) -> Path:
-            staged = Path(staging) / f"{len(ready)}-{record_id}.tmp"
-            staged.write_text(contents, encoding="utf-8")
-            ready.append(staged)
-            return staged.replace(records_dir / f"{record_id}.md")
+    def publish(record_id: str, contents: str) -> Path:
+        staged = Path(staging.name) / f"{len(ready)}-{record_id}.tmp"
+        staged.write_text(contents, encoding="utf-8")
+        ready.append(staged)
+        return staged.replace(records_dir / f"{record_id}.md")
 
+    try:
+        yield publish
+    finally:
+        # A pending Ctrl-C is delivered when the CLI restores its signal mask.
+        previous_mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT})
         try:
-            yield publish
-        finally:
-            # Only a completed rename consumes a ready file. This also holds
-            # if an interrupt lands before replace() returns to the caller.
-            if any(not path.exists() for path in ready):
+            try:
+                # Only a completed rename consumes a ready file, even if
+                # an interrupt kept replace() from returning to the caller.
+                published = any(not path.exists() for path in ready)
+            finally:
+                # Reclaim space from any failed write before rewriting the manifest.
+                staging.cleanup()
+            if published:
                 run_flow.rebuild_manifest(records_dir)
+        finally:
+            signal.pthread_sigmask(signal.SIG_SETMASK, previous_mask)
 
 
 def timed_def_plan(corner: str, corners: list[str]) -> str:

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import errno
 import functools
 import hashlib
 import json
 import os
 import shutil
+import signal
 import sys
 import tempfile
 from pathlib import Path
@@ -1525,15 +1527,10 @@ def test_an_inspection_run_keeps_only_the_scratch_files(tmp_path, monkeypatch):
         assert (rp.BUILD_ROOT / RECORD_CORNER / rp.REQUEST_NAMES[stage]).is_file()
 
 
-def two_corner_sandbox(monkeypatch, tmp_path) -> None:
-    """A sandbox in which the layout-of-record corner and one other can both publish."""
-    par_dir = tmp_path / "par"
-    par_dir.mkdir()
-    for name in ("a.gds", "a.v"):
-        (par_dir / name).write_text(f"mocked {name}\n")
-    par = {"def_path": FAKE_DEF, "gds_path": str(par_dir / "a.gds"), "verilog_path": str(par_dir / "a.v"),
-           "clock_roots": BOTH_ROOTS}
-    source = sandbox(monkeypatch, tmp_path, fake_runner({"place-and-route": par}), lambda env, klt_cmd=None: dict(CLEAN_ERC))
+def physical_publish_sandbox(monkeypatch, tmp_path) -> None:
+    """A mocked physical sweep with a standing synthesis record."""
+    source = sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)),
+                     lambda env, klt_cmd=None: dict(CLEAN_ERC))
     write_synthesis_record({"sha256": run_flow.sha256_file(source)})
 
 
@@ -1561,7 +1558,7 @@ def assert_manifest_registers_every_record_present() -> None:
 
 def test_each_corner_s_reports_are_released_once_its_record_is_written(tmp_path, monkeypatch, capsys):
     """Two corners publish from the process that ran them; neither set of reports outlives its record."""
-    two_corner_sandbox(monkeypatch, tmp_path)
+    physical_publish_sandbox(monkeypatch, tmp_path)
     rebuilt = count_manifest_rebuilds(monkeypatch)
     other = OTHER_CORNER
     kept, stages = {}, {}
@@ -1590,31 +1587,67 @@ def test_each_corner_s_reports_are_released_once_its_record_is_written(tmp_path,
                 rp.BUILD_ROOT / corner / name).read_bytes(), (corner, name)
 
 
-def test_an_interrupted_record_write_leaves_the_completed_records_registered(tmp_path, monkeypatch):
-    two_corner_sandbox(monkeypatch, tmp_path)
+def test_a_partial_record_is_removed_to_make_space_for_the_manifest(tmp_path, monkeypatch):
+    physical_publish_sandbox(monkeypatch, tmp_path)
+    run_flow.rebuild_manifest(rp.RECORDS_DIR)
+    manifest = rp.RECORDS_DIR / "MANIFEST.sha256"
     rebuilt = count_manifest_rebuilds(monkeypatch)
     write_text = Path.write_text
+    free_bytes_after_first_publish = 4096
 
-    def fail_partway(path, data, *args, **kwargs):
+    def write_with_limited_space(path, data, *args, **kwargs):
         if path.is_relative_to(rp.RECORDS_DIR) and OTHER_CORNER in path.name:
-            write_text(path, data[: len(data) // 2], *args, **kwargs)
-            raise OSError("disk full")
+            contents = data.encode("utf-8")
+            assert len(contents) > free_bytes_after_first_publish
+            path.write_bytes(contents[:free_bytes_after_first_publish])
+            raise OSError(errno.ENOSPC, "staging write ran out of space")
+        if path == manifest:
+            occupied = sum(p.stat().st_size for p in rp.RECORDS_DIR.rglob("*.tmp"))
+            available = free_bytes_after_first_publish - occupied
+            if len(data.encode("utf-8")) - path.stat().st_size > available:
+                raise OSError(errno.ENOSPC, "manifest rewrite ran out of space")
         return write_text(path, data, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "write_text", fail_partway)
-    with pytest.raises(OSError, match="disk full"):
+    monkeypatch.setattr(Path, "write_text", write_with_limited_space)
+    with pytest.raises(OSError, match="staging write ran out of space") as exc:
         rp.main(PUBLISH_TWO)
 
+    assert exc.value.errno == errno.ENOSPC
     assert rebuilt == [rp.RECORDS_DIR]
     assert_manifest_registers_every_record_present()
-    assert sorted(p.name for p in rp.RECORDS_DIR.iterdir() if SYNTHESIS_RECORD not in p.name
-                  and RECORD_CORNER not in p.name) == ["MANIFEST.sha256"]
-    assert len(list(rp.RECORDS_DIR.glob(f"*-{RECORD_CORNER}.md"))) == 1
+    record, = rp.RECORDS_DIR.glob(f"*-{RECORD_CORNER}.md")
+    assert set(rp.RECORDS_DIR.iterdir()) == {manifest, record, rp.RECORDS_DIR / f"{SYNTHESIS_RECORD}.md"}
+
+
+def test_sigint_during_the_manifest_scan_defers_until_all_corners_are_registered(tmp_path, monkeypatch):
+    physical_publish_sandbox(monkeypatch, tmp_path)
+    run_flow.rebuild_manifest(rp.RECORDS_DIR)
+    rebuilt = count_manifest_rebuilds(monkeypatch)
+    sha256_file = run_flow.sha256_file
+    sent = False
+
+    def interrupt_first_manifest_digest(path):
+        nonlocal sent
+        if rebuilt and not sent:
+            assert path.parent == rp.RECORDS_DIR
+            sent = True
+            os.kill(os.getpid(), signal.SIGINT)
+        return sha256_file(path)
+
+    monkeypatch.setattr(run_flow, "sha256_file", interrupt_first_manifest_digest)
+    with pytest.raises(KeyboardInterrupt):
+        rp.main([])
+
+    assert sent
+    assert rebuilt == [rp.RECORDS_DIR]
+    records = [run_flow.read_record_meta(p) for p in rp.RECORDS_DIR.glob("*.md") if p.stem != SYNTHESIS_RECORD]
+    assert sorted(record["corner"] for record in records) == sorted(CORNERS)
+    assert_manifest_registers_every_record_present()
 
 
 @pytest.mark.parametrize("renamed", [False, True], ids=["before-rename", "after-rename"])
 def test_interrupt_at_first_record_rename(tmp_path, monkeypatch, renamed):
-    two_corner_sandbox(monkeypatch, tmp_path)
+    physical_publish_sandbox(monkeypatch, tmp_path)
     run_flow.rebuild_manifest(rp.RECORDS_DIR)
     manifest = rp.RECORDS_DIR / "MANIFEST.sha256"
     original = manifest.read_bytes()
@@ -1645,7 +1678,7 @@ def test_interrupt_at_first_record_rename(tmp_path, monkeypatch, renamed):
 
 
 def test_publishers_with_the_same_record_id_stage_independently(tmp_path, monkeypatch):
-    two_corner_sandbox(monkeypatch, tmp_path)
+    physical_publish_sandbox(monkeypatch, tmp_path)
 
     class FixedDatetime(rp.dt.datetime):
         @classmethod
