@@ -431,6 +431,14 @@ STA_COMMON_FIELDS: tuple[str, ...] = (
     "pdk.corner",
 )
 
+# The two forms `klt place-and-route` takes a clock declaration in: one clock
+# as a scalar pair, or a list of clocks with their asynchronous groups. klt's
+# CLI reference makes the list "mutually exclusive with both scalar clock
+# fields", and `clock_groups` names ports out of `clocks`, so it belongs to
+# the list form.
+SCALAR_CLOCK_FIELDS: tuple[str, ...] = ("constraints.clock_port", "constraints.clock_period_ns")
+LIST_CLOCK_FIELDS: tuple[str, ...] = ("constraints.clocks", "constraints.clock_groups")
+
 # Committed request documents, and the fields each one must actually carry for
 # the stage it drives to be reproducible from the file alone.
 REQUEST_REQUIREMENTS: dict[str, tuple[str, ...]] = {
@@ -461,15 +469,13 @@ REQUEST_REQUIREMENTS: dict[str, tuple[str, ...]] = {
         "power.power_net",
         "power.ground_net",
         "power.straps",
-        "constraints.clock_port",
-        "constraints.clock_period_ns",
+        *SCALAR_CLOCK_FIELDS,
         "seed",
         "target_stage",
     ),
     "request-sta-utmi_stub.json": (
         *STA_COMMON_FIELDS,
-        "constraints.clock_port",
-        "constraints.clock_period_ns",
+        *SCALAR_CLOCK_FIELDS,
     ),
     "request-extract-utmi_stub.json": (
         "schema",
@@ -504,14 +510,6 @@ REQUEST_REQUIREMENTS: dict[str, tuple[str, ...]] = {
         "engine",
     ),
 }
-
-# The two forms `klt place-and-route` takes a clock declaration in: one clock
-# as a scalar pair, or a list of clocks with their asynchronous groups. klt's
-# CLI reference makes the list "mutually exclusive with both scalar clock
-# fields", and `clock_groups` names ports out of `clocks`, so it belongs to
-# the list form.
-SCALAR_CLOCK_FIELDS: tuple[str, ...] = ("constraints.clock_port", "constraints.clock_period_ns")
-LIST_CLOCK_FIELDS: tuple[str, ...] = ("constraints.clocks", "constraints.clock_groups")
 
 # Request documents that belong to one experiment and are only required (and
 # only validated) when that experiment is in scope.
@@ -549,8 +547,7 @@ EXPERIMENT_REQUEST_REQUIREMENTS: dict[str, dict[str, tuple[str, ...]]] = {
         # single-clock requests in the stub's shape.
         "request-sta-usb_utmi_top.json": (
             *STA_COMMON_FIELDS,
-            "constraints.clocks",
-            "constraints.clock_groups",
+            *LIST_CLOCK_FIELDS,
         ),
         "request-sta-clk_144-usb_utmi_top.json": REQUEST_REQUIREMENTS["request-sta-utmi_stub.json"],
         "request-sta-clk_utmi-usb_utmi_top.json": REQUEST_REQUIREMENTS["request-sta-utmi_stub.json"],
@@ -582,8 +579,7 @@ EXPERIMENT_REQUEST_REQUIREMENTS: dict[str, dict[str, tuple[str, ...]]] = {
             *STA_COMMON_FIELDS,
             "spef",
             "sdf",
-            "constraints.clocks",
-            "constraints.clock_groups",
+            *LIST_CLOCK_FIELDS,
         ),
     },
 }
