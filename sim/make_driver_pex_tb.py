@@ -18,21 +18,21 @@ from pathlib import Path
 
 if __spec__ and __spec__.parent:
     from .harness.pex_runner import deck_includes, expand_input_path
-    from .make_pex_dut_shims import circuit_lines, declaration, read_pex_deck, reorder_instances
+    from .make_pex_dut_shims import (
+        circuit_lines, declared_pins, read_pex_deck, reorder_instances, schematic_dut_include,
+    )
     from .tb_targets import refresh_existing
 else:
     from harness.pex_runner import deck_includes, expand_input_path
-    from make_pex_dut_shims import circuit_lines, declaration, read_pex_deck, reorder_instances
+    from make_pex_dut_shims import (
+        circuit_lines, declared_pins, read_pex_deck, reorder_instances, schematic_dut_include,
+    )
     from tb_targets import refresh_existing
 
 SIM = Path(__file__).resolve().parent
 CELL = "differential_driver"
 BENCH = "diff-driver-pex"
 TITLE = "* driver-sq-pex -- "  # marks the deck a refresh may replace
-
-
-def pins(path):
-    return [pin.decode() for pin in declaration(path.read_bytes(), path, CELL)[1]]
 
 
 def preamble(deck):
@@ -44,7 +44,8 @@ def preamble(deck):
 
 def targets():
     source = SIM / "driver-signal-quality/testbench"
-    schematic = (source / json.loads((source / "tb.json").read_text())["netlist"]).read_text()
+    tb = json.loads((source / "tb.json").read_text())
+    schematic = (source / tb["netlist"]).read_text()
     if deck_includes(schematic):
         raise ValueError("the signal-quality deck must supply its DUT through tb.json's include field")
 
@@ -55,9 +56,9 @@ def targets():
     if len(includes) != 1 or deck_includes(head) != includes:
         raise ValueError(f"{BENCH}: {named} must have a single .include, before its circuit cards")
 
-    export = SIM.parent / f"design/netlist/{CELL}.spice"
+    export = schematic_dut_include(source, tb)
     shim = named.parent / expand_input_path(includes[0])
-    source_pins, target_pins = pins(export), pins(shim)
+    source_pins, target_pins = declared_pins(export, CELL), declared_pins(shim, CELL)
     if sorted(source_pins) != sorted(target_pins):
         raise ValueError(f"{BENCH}: {shim} pins {' '.join(target_pins)} differ from "
                          f"{export}: {' '.join(source_pins)}")

@@ -35,11 +35,15 @@ from pathlib import Path
 
 if __spec__ and __spec__.parent:
     from .harness.pex_runner import deck_includes, expand_input_path
-    from .make_pex_dut_shims import circuit_lines, declaration, read_pex_deck, reorder_instances
+    from .make_pex_dut_shims import (
+        circuit_lines, declared_pins, read_pex_deck, reorder_instances, schematic_dut_include,
+    )
     from .tb_targets import refresh_existing
 else:
     from harness.pex_runner import deck_includes, expand_input_path
-    from make_pex_dut_shims import circuit_lines, declaration, read_pex_deck, reorder_instances
+    from make_pex_dut_shims import (
+        circuit_lines, declared_pins, read_pex_deck, reorder_instances, schematic_dut_include,
+    )
     from tb_targets import refresh_existing
 
 SIM = Path(__file__).resolve().parent
@@ -286,19 +290,6 @@ def diff_pex_measurements(tb):
         yield card
 
 
-def diff_schematic_pins(testbench, tb):
-    """Read the DUT pins from the literal include path used by the schematic runner."""
-    includes = tb.get("include")
-    if not isinstance(includes, list) or len(includes) != 1:
-        raise ValueError(f"{testbench / 'tb.json'}: expected one DUT include, found {includes}")
-    export = testbench / includes[0]
-    if not export.is_file():
-        raise ValueError(f"{testbench / 'tb.json'}: DUT include {includes[0]!r} names {export}, "
-                         "which is not an existing file")
-    _, pins = declaration(export.read_bytes(), export, DIFF_CELL)
-    return [pin.decode() for pin in pins]
-
-
 def diff_pex_deck_target(netlist, pex_pins):
     """Return the differential deck and its existing, validated DUT include.
 
@@ -310,10 +301,8 @@ def diff_pex_deck_target(netlist, pex_pins):
     includes = deck_includes(text)
     if len(includes) == 1:
         target = named.parent / expand_input_path(includes[0])
-        if target.is_file():
-            _, pins = declaration(target.read_bytes(), target, DIFF_CELL)
-            if [pin.decode() for pin in pins] == pex_pins:
-                return deck, includes[0]
+        if target.is_file() and declared_pins(target, DIFF_CELL) == pex_pins:
+            return deck, includes[0]
     raise ValueError(f"{bench}: {named} must have a single .include that resolves to a "
                      f"{DIFF_CELL} DUT shim with pins {' '.join(pex_pins)}, found {includes}")
 
@@ -369,7 +358,7 @@ def targets():
     source = SIM / "diff-receiver-sensitivity/testbench"
     tb = json.loads((source / "tb.json").read_text())
     schematic = (source / tb["netlist"]).read_text()
-    schematic_pins = diff_schematic_pins(source, tb)
+    schematic_pins = declared_pins(schematic_dut_include(source, tb), DIFF_CELL)
     # klt extract writes the extracted header's pins alphabetically, as the shim generator does.
     pex_pins = sorted(schematic_pins)
     bench = "diff-receiver-pex"
