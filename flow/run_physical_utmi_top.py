@@ -356,6 +356,19 @@ class StageReport(NamedTuple):
     stage_input: bytes | None = None
 
 
+def _copy_verified(source: Path, target: Path, mismatch: Callable[[], str]) -> str:
+    """Copy `source` to `target` and return the digest both files share.
+
+    Raises `StageError` with `mismatch()` if they differ, so no digest is returned.
+    """
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source, target)
+    source_hash = run_flow.sha256_file(source)
+    if run_flow.sha256_file(target) != source_hash:
+        raise run_flow.StageError(mismatch())
+    return source_hash
+
+
 def stage_netlist(work: Path) -> tuple[Path, str]:
     """Copy the committed netlist into the per-corner work directory, byte for byte.
 
@@ -371,13 +384,11 @@ def stage_netlist(work: Path) -> tuple[Path, str]:
     run.
     """
     staged = work / NETLIST.name
-    work.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(NETLIST, staged)
-    committed_hash = run_flow.sha256_file(NETLIST)
-    staged_hash = run_flow.sha256_file(staged)
-    if staged_hash != committed_hash:
-        raise run_flow.StageError(f"staged netlist {staged} differs from {run_flow.rel_to_repo(NETLIST)}")
-    return staged, staged_hash
+    digest = _copy_verified(
+        NETLIST, staged,
+        lambda: f"staged netlist {staged} differs from {run_flow.rel_to_repo(NETLIST)}",
+    )
+    return staged, digest
 
 
 def stage_timed_def(work: Path, source: Path) -> tuple[Path, str]:
@@ -396,12 +407,8 @@ def stage_timed_def(work: Path, source: Path) -> tuple[Path, str]:
             f"{LAYOUT_OF_RECORD_CORNER} corner first"
         )
     target = work / TIMED_DEF_DIR / source.name
-    target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(source, target)
-    source_hash = run_flow.sha256_file(source)
-    if run_flow.sha256_file(target) != source_hash:
-        raise run_flow.StageError(f"staged {target} differs from {source}")
-    return target, source_hash
+    digest = _copy_verified(source, target, lambda: f"staged {target} differs from {source}")
+    return target, digest
 
 
 def run_order(corners: list[str]) -> list[str]:
