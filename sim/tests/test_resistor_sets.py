@@ -371,7 +371,6 @@ def test_lint_rejects_resealed_tampering_of_a_resistor_set_record(sandbox):
     rid = next(iter((sandbox / EXP.name / "records").glob("*.md"))).stem
     _materialize(sandbox, rid)
     assert lint.lint_all(sandbox) == []
-    pristine = shutil.copytree(sandbox, sandbox.parent / "pristine")
 
     def narrow_matrix(cdir):  # self-declare a matrix without the hh sets
         d = json.loads((cdir / "corners.json").read_text())
@@ -399,16 +398,18 @@ def test_lint_rejects_resealed_tampering_of_a_resistor_set_record(sandbox):
         r["corners"] = [c for c in r["corners"] if not (c["process"] == "lh" and c["temperature_c"] == -40.0)]
         (cdir / "report.json").write_text(json.dumps(r, indent=2) + "\n")
 
-    for edit, needle in ((narrow_matrix, "approved"), (drop_mapping, "section mapping"),
-                         (wrong_mapping, "section mapping"), (legacy_tb, "matrix id"),
-                         (drop_corner, "missing from report")):
+    for edit, members, needle in ((narrow_matrix, ("corners.json",), "approved"),
+                                  (drop_mapping, (), "section mapping"),
+                                  (wrong_mapping, (), "section mapping"),
+                                  (legacy_tb, (), "matrix id"),
+                                  (drop_corner, ("report.json",), "missing from report")):
         sim = sandbox.parent / f"t_{edit.__name__}"
-        shutil.copytree(pristine, sim)
+        shutil.copytree(sandbox, sim)
         exp = sim / EXP.name
         cdir = exp / "corners" / rid
         edit(cdir)
         manifest = json.loads((cdir / "evidence.json").read_text())
-        reseal_committed_record(exp, rid, manifest, manifest["files"])
+        reseal_committed_record(exp, rid, manifest, members)
         probs = lint.lint_all(sim)
         assert any(needle in p for p in probs), (edit.__name__, probs[:3])
 
