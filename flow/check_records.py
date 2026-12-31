@@ -129,9 +129,8 @@ sys.path.append(str(REPO_ROOT / "sim"))
 
 from harness import append_only as ao  # noqa: E402
 
-# Keep the lint's existing names for the `sha256:<hex>` digest helpers.
+# Keep the lint's existing name for the `sha256:<hex>` byte digest.
 from harness.integrity import prefixed_sha256_bytes as sha256_bytes  # noqa: E402
-from harness.integrity import prefixed_sha256_file as sha256_file  # noqa: E402
 
 RECORD_ID_RE = re.compile(
     r"^(?P<date>\d{8})-(?P<time>\d{6})-(?P<sha>[0-9a-f]{7,40})-(?P<corner>[A-Za-z0-9_]+)$"

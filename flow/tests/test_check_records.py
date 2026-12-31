@@ -41,6 +41,7 @@ sys.path.insert(0, str(FLOW_DIR))
 import check_records  # noqa: E402
 import run_flow  # noqa: E402
 from harness.integrity import prefixed_sha256_bytes as sha256_bytes  # noqa: E402
+from harness.integrity import prefixed_sha256_file  # noqa: E402
 from record_projections import (  # noqa: E402
     CLOCK_PORTS,
     RECORD_META_CLOSE,
@@ -2177,7 +2178,7 @@ def test_committed_synthesis_record_anchors_a_design_claim_and_hashes_every_rtl_
 def test_committed_synthesis_record_pins_shared_tx_sampler():
     inputs = read_meta(synth_record(FLOW_DIR))["provenance"]["inputs"]
     sampler = "verification/monitors.py"
-    sampler_hash = check_records.sha256_file(REPO_ROOT / sampler)
+    sampler_hash = prefixed_sha256_file(REPO_ROOT / sampler)
     assert {"path": sampler, "content_hash": sampler_hash} in inputs
 
 
@@ -2845,7 +2846,7 @@ def test_stub_par_request_is_still_held_to_the_scalar_pair(synth_sandbox: Path):
 def test_stub_experiment_manifest_is_untouched_by_the_new_experiment():
     """The stub's append-only evidence must verify exactly as committed."""
     records = FLOW_DIR / "smoke-utmi_stub" / "records"
-    digests = {p.name: check_records.sha256_file(p) for p in sorted(records.glob("*.md"))}
+    digests = {p.name: prefixed_sha256_file(p) for p in sorted(records.glob("*.md"))}
     findings = check_records.Findings()
     check_records.check_append_only_manifest(records, digests, findings, reads=check_records.FileReads())
     assert not findings.items
@@ -7830,7 +7831,7 @@ def standing_physical_records(phys_sandbox: Path) -> list[Path]:
 def test_every_standing_physical_record_timed_the_committed_def(phys_sandbox: Path):
     """The six verdicts are about one layout: each standing record's gating STA
     envelope hashed layout/usb_utmi_top.def, and the record says so."""
-    committed = check_records.sha256_file(check_records.REPO_ROOT / "layout" / "usb_utmi_top.def")
+    committed = prefixed_sha256_file(check_records.REPO_ROOT / "layout" / "usb_utmi_top.def")
     standing = standing_physical_records(phys_sandbox)
     assert {read_meta(p)["corner"] for p in standing} == set(
         json.loads((FLOW_DIR / "corners.json").read_text())["committed"])
@@ -7861,7 +7862,7 @@ def test_a_standing_record_whose_gating_sta_read_another_def_fails(phys_sandbox:
     assert code == 0 and not findings_msg(findings, "physical")
     # Five superseded records timed other DEFs (each its own corner's rebuild):
     # none is held to the committed one.
-    committed = check_records.sha256_file(check_records.REPO_ROOT / "layout" / "usb_utmi_top.def")
+    committed = prefixed_sha256_file(check_records.REPO_ROOT / "layout" / "usb_utmi_top.def")
     frozen = [p for p in records if p.stem in superseded]
     timed_other = [
         p for p in frozen
