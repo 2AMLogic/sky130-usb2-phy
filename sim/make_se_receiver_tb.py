@@ -94,7 +94,7 @@ def params(leaf):
         "pol": pol,                      # D+ / D-
         "cell": f"se_receiver_{leaf}",
         "exp": f"se-receiver-{leaf}-thresholds",
-        "sib": sib,
+        "pex_bench": f"se-receiver-{leaf}-pex",
         "sib_pol": LEAVES[sib][2],
         "sib_exp": f"se-receiver-{sib}-thresholds",
     }
@@ -217,8 +217,7 @@ def pex_deck(p, include):
 
     `include` is the DUT shim's path as the deck declares it.
     """
-    bench = f"se-receiver-{p['leaf']}-pex"
-    return f"""{pex_title(bench)}sky130 single-ended {p['pol']} receiver thresholds, post-layout (klt pex)
+    return f"""{pex_title(p['pex_bench'])}sky130 single-ended {p['pol']} receiver thresholds, post-layout (klt pex)
 *
 * Post-layout counterpart of sim/{p['exp']}: identical circuit body, measurements and
 * checks. The single .include below names the schematic-leg DUT shim ({p['cell']}_pex_dut.spice:
@@ -320,15 +319,14 @@ def targets():
     for leaf in LEAVES:
         p = params(leaf)
         tb = tb_spec(p)
-        yield f"se-receiver-{leaf}-thresholds/testbench/tb.json", json.dumps(tb, indent=2) + "\n"
-        yield f"se-receiver-{leaf}-thresholds/testbench/{tb['netlist']}", thresholds_deck(p)
+        yield f"{p['exp']}/testbench/tb.json", json.dumps(tb, indent=2) + "\n"
+        yield f"{p['exp']}/testbench/{tb['netlist']}", thresholds_deck(p)
         yield f"se-receiver-mismatch/testbench/se_rx_{leaf}_mc_tb.spice", mc_deck(p)
 
         measurements = list(pex_measurements(tb))
-        bench = f"se-receiver-{leaf}-pex"
         shim = f"{p['cell']}_pex_dut.spice"
         yield from pex_targets(
-            bench, tb["analysis"], measurements, partial(pex_deck, p),
+            p["pex_bench"], tb["analysis"], measurements, partial(pex_deck, p),
             matches_shim=lambda path: path.name == shim and path.is_file(),
             expected_shim=shim,
         )
