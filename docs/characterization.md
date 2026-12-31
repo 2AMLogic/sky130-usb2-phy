@@ -626,7 +626,21 @@ At `tt_025C_1v80`, extraction reproduced the previous SPEF byte for byte.
 The SDF changed only in its date stamp. All 39 port-level tests passed with
 SDF annotation.
 
-### 1.23 Post-layout verification after the shared seeded payload generator (#1720)
+### 1.23 UTMI verification after grouping the stimulus cell writes (#1732)
+
+The UTMI suite now groups the driven writes by bit cell in one pass instead of
+rescanning every event for each cell. The assertions are unchanged. The new
+runs pin the edited `verification/test_usb_utmi_top.py` and supersede
+`20261230-215816-3e143ea-tt_025C_1v80` and
+`20261231-010431-5642904-tt_025C_1v80`.
+[Synthesis record](../flow/utmi-top/records/20261231-044700-7be667e-tt_025C_1v80.md) ·
+[Post-layout record](../flow/utmi-top/records/20261231-045357-56a945a-tt_025C_1v80.md)
+
+At `tt_025C_1v80`, all 39 port-level tests passed on the RTL, on the synthesized
+netlist and on the as-built netlist with SDF annotation. The SDF changed only in
+its date stamp.
+
+### 1.24 Post-layout verification after the shared seeded payload generator (#1720)
 
 The max-length bulk and isochronous scenario builders now draw their payloads
 from one seeded helper. The new run pins `verification/usbfs/scenarios.py`

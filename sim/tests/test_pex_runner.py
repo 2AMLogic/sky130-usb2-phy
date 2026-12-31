@@ -10,8 +10,8 @@ for the pull-up, its own extracted-leg trim evaluator). Issue #664 took the
 envelope-to-grading translation both graded benches each carried -- delta rows to
 per-corner raw measurements -- into `pex_equivalence.extracted_corners`; issue
 #1067 took the report assembly after it -- corners in request order, the verdict
-over every visited check -- into `pex_runner.grade_corners`, to which both
-callbacks pass their per-corner checks. What must not regress: each entry point
+over every visited check -- into `pex_runner.grade_corners`, which calls
+each bench's per-corner evaluator. What must not regress: each entry point
 still selects its OWN layout, testbench and reference record,
 stages and freezes its snapshot beneath its OWN bench directory, composes the
 snapshot as deck + inlined includes, keeps the committed per-bench snapshot
@@ -259,9 +259,9 @@ def test_bench_configs_cover_five_distinct_leaves():
     assert len({deck.parent / inc for deck in decks for inc in pex_runner.deck_includes(deck.read_text())}) == 5
     assert len(decks) == len({p.reference_report for p in benches}) == 6
     # Only the driver writes equivalence.json alone. Both single-ended receivers share an evaluator.
-    assert {p.bench for p in benches if p.grade_extracted is None} == {"diff-driver-pex"}
-    assert cfg_of("se-receiver-dp-pex").grade_extracted is cfg_of("se-receiver-dm-pex").grade_extracted
-    assert cfg_of("dplus-pullup-pex").grade_extracted is not cfg_of("se-receiver-dp-pex").grade_extracted
+    assert {p.bench for p in benches if p.grade_corner is None} == {"diff-driver-pex"}
+    assert cfg_of("se-receiver-dp-pex").grade_corner is cfg_of("se-receiver-dm-pex").grade_corner
+    assert cfg_of("dplus-pullup-pex").grade_corner is not cfg_of("se-receiver-dp-pex").grade_corner
     # only the pull-up supplies its own report lines; every other bench takes the default
     assert {p.bench for p in benches
             if p.summarize is not pex_runner.grading_summary} == {"dplus-pullup-pex"}
@@ -869,7 +869,7 @@ def test_receiver_extracted_and_schematic_checks_agree(polarity, name, replace, 
 
     thresholds = json.loads((SIM / f"se-receiver-{polarity}-thresholds/testbench/tb.json").read_text())
     points, problems = results.evaluate({"corners": [corner]}, [results.corner_key(corner)], thresholds)
-    grading = cfg.grade_extracted(cfg, env, tb)
+    grading = pex_runner.grade_corners(cfg, env, tb)
     schematic_pass = points[0]["status"] == "ok"
     assert schematic_pass == (not failed_rows), problems
     assert grading["all_pass"] == schematic_pass
@@ -913,7 +913,7 @@ def test_pullup_extracted_and_schematic_checks_agree(name, replace, passes):
 
     frozen_tb = json.loads((cfg.reference_report.parent / "tb.json").read_text())
     points, problems = results.evaluate({"corners": [corner]}, [results.corner_key(corner)], frozen_tb)
-    grading = cfg.grade_extracted(cfg, env, tb)
+    grading = pex_runner.grade_corners(cfg, env, tb)
     schematic_pass = points[0]["status"] == "ok"
     assert schematic_pass == passes, problems
     assert grading["all_pass"] == schematic_pass
@@ -940,7 +940,7 @@ def test_pullup_trim_bound_and_resistances_follow_reference_settings(monkeypatch
 
     env = envelope_from_reference(cfg)
     tb = json.loads(cfg.tb().read_text())
-    grading = cfg.grade_extracted(cfg, env, tb)
+    grading = pex_runner.grade_corners(cfg, env, tb)
     for cid, vpu, raw in pex_equivalence.extracted_corners(env, tb):
         corner = grading["corners"][cid]
         assert corner["checks"][-1]["bound"] == "trim.analyse over the 8 code voltages at the 14.25 kohm load"
@@ -1222,18 +1222,19 @@ def test_single_driver_bench_selection_runs_only_that_bench(monkeypatch, variant
 
 
 @pytest.mark.parametrize("bench", list(CHECKS))
-def test_grading_callbacks_return_the_shared_report_from_one_corner_traversal(monkeypatch, bench):
-    """Each grader returns the shared helper's report over the probed corner inputs."""
+def test_graded_benches_share_one_reference_lookup_and_corner_traversal(monkeypatch, bench):
+    """Each evaluator grades the probed corner inputs against the one loaded reference."""
     cfg = cfg_of(bench)
     env = envelope_from_reference(cfg)
     tb = json.loads(cfg.tb().read_text())
     binding = FACTS[bench]["binding"][0]
     real = pex_equivalence.extracted_corners
-    grader_globals = cfg.grade_extracted.__globals__
-    grade_corners = grader_globals.get("grade_corners")
-    assert grade_corners is pex_runner.grade_corners
-    calls = []
-    reports = []
+    reference_tb = cfg.load_reference_tb()
+    lookups, calls, references = [], [], []
+
+    def lookup(self):
+        lookups.append(self)
+        return reference_tb
 
     def probe(envelope, request):
         calls.append((envelope, request))
@@ -1243,17 +1244,17 @@ def test_grading_callbacks_return_the_shared_report_from_one_corner_traversal(mo
             else:
                 yield cid, 2 * supply, raw
 
-    def record_report(*args, **kwargs):
-        report = grade_corners(*args, **kwargs)
-        reports.append(report)
-        return report
+    def evaluate(cid, supply, raw, reference):
+        references.append(reference)
+        return cfg.grade_corner(cid, supply, raw, reference)
 
+    monkeypatch.setattr(pex_runner.Bench, "load_reference_tb", lookup)
     monkeypatch.setattr(pex_equivalence, "extracted_corners", probe)
-    monkeypatch.setitem(grader_globals, "grade_corners", record_report)
-    grading = cfg.grade_extracted(cfg, env, tb)
-    assert len(reports) == 1
-    assert grading is reports[0]
+    probed = dataclasses.replace(cfg, grade_corner=evaluate)
+    grading = pex_runner.grade_corners(probed, env, tb)
+    assert lookups == [probed]
     assert calls == [(env, tb)]
+    assert len(references) == 2 and all(r is reference_tb for r in references)
     assert list(grading["corners"]) == [TT, binding]
     assert [c["supply_v"] for c in grading["corners"].values()] == [3.3, 6.0]
     tt_checks = grading["corners"][TT]["checks"]
@@ -1266,7 +1267,6 @@ def test_shared_report_helper_keeps_an_earlier_failure_under_a_repeated_corner_i
     corner, not over the displayed entries. When the traversal yields a corner id
     twice, the later visit's entry is the one displayed, but a failing earlier
     visit still fails the grading."""
-    cfg = cfg_of("diff-receiver-pex")
     env, tb = object(), object()  # only the stubbed traversal reads these
     calls = []
 
@@ -1276,11 +1276,12 @@ def test_shared_report_helper_keeps_an_earlier_failure_under_a_repeated_corner_i
         yield "other", 3.3, {"verdict": "pass"}
         yield "first", 3.6, {"verdict": "pass"}
 
-    def corner(cid, supply, raw):
+    def corner(cid, supply, raw, reference_tb):
         return {"checks": [{"corner_id": cid, "verdict": raw["verdict"]}]}
 
     monkeypatch.setattr(pex_equivalence, "extracted_corners", traversal)
-    grading = pex_runner.grade_corners(cfg, env, tb, corner)
+    cfg = dataclasses.replace(cfg_of("diff-receiver-pex"), grade_corner=corner)
+    grading = pex_runner.grade_corners(cfg, env, tb)
     assert calls == [(env, tb)]
     assert list(grading["corners"]) == ["first", "other"]
     assert grading["corners"]["first"] == {

@@ -12,7 +12,8 @@ from pathlib import Path
 import pytest
 
 import run_corners
-from conftest import full_environment, full_provenance, synthetic_report, track_calls, track_opens
+from conftest import (full_environment, full_provenance, stage_synthetic_outputs, synthetic_report, track_calls,
+                      track_opens)
 from harness import evidence_lint as lint, matrix as mx, results as rs, runner
 
 SIM = Path(__file__).resolve().parents[1]
@@ -138,13 +139,8 @@ def stub_klt(monkeypatch, tmp_path, report=None, error=None):
         if error:
             raise runner.RunError(error)
         rep = copy.deepcopy(report or fake_report())
-        for c in rep["corners"]:
-            log = tmp_path / f"{c['process']}{c['temperature_c']}{c['supply_v']['vsup']}.log"
-            log.write_text("ngspice log\n")
-            c["artifacts"] = {"log": str(log)}
         request = json.loads((workdir / "request.json").read_bytes())
-        body = (workdir / request["netlist"]).read_bytes()
-        rep["environment"]["netlist_sha256"] = runner.sha256_bytes(body)
+        stage_synthetic_outputs(rep, tmp_path, workdir, request)
         return rep, "", 0
 
     monkeypatch.setattr(runner, "invoke_klt", fake)
