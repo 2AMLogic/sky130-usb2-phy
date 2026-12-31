@@ -10,6 +10,7 @@ import pytest
 @pytest.mark.parametrize("generator", [
     "make_se_receiver_tb",
     "make_receiver_skew_tb",
+    "make_driver_pex_tb",
     "make_dplus_pullup_load_tb",
     "make_pex_dut_shims",
 ])
