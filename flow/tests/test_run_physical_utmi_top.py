@@ -1596,7 +1596,7 @@ def test_an_interrupted_record_write_leaves_the_completed_records_registered(tmp
     write_text = Path.write_text
 
     def fail_partway(path, data, *args, **kwargs):
-        if path.parent == rp.RECORDS_DIR and OTHER_CORNER in path.name:
+        if path.is_relative_to(rp.RECORDS_DIR) and OTHER_CORNER in path.name:
             write_text(path, data[: len(data) // 2], *args, **kwargs)
             raise OSError("disk full")
         return write_text(path, data, *args, **kwargs)
@@ -1610,6 +1610,77 @@ def test_an_interrupted_record_write_leaves_the_completed_records_registered(tmp
     assert sorted(p.name for p in rp.RECORDS_DIR.iterdir() if SYNTHESIS_RECORD not in p.name
                   and RECORD_CORNER not in p.name) == ["MANIFEST.sha256"]
     assert len(list(rp.RECORDS_DIR.glob(f"*-{RECORD_CORNER}.md"))) == 1
+
+
+@pytest.mark.parametrize("renamed", [False, True], ids=["before-rename", "after-rename"])
+def test_interrupt_at_first_record_rename(tmp_path, monkeypatch, renamed):
+    two_corner_sandbox(monkeypatch, tmp_path)
+    run_flow.rebuild_manifest(rp.RECORDS_DIR)
+    manifest = rp.RECORDS_DIR / "MANIFEST.sha256"
+    original = manifest.read_bytes()
+    existing = set(rp.RECORDS_DIR.iterdir())
+    rebuilt = count_manifest_rebuilds(monkeypatch)
+    replace = Path.replace
+
+    def interrupt(staged, target):
+        if target.parent == rp.RECORDS_DIR:
+            if renamed:
+                replace(staged, target)
+            raise KeyboardInterrupt
+        return replace(staged, target)
+
+    monkeypatch.setattr(Path, "replace", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        rp.main(PUBLISH_TWO)
+
+    if renamed:
+        record, = set(rp.RECORDS_DIR.iterdir()) - existing
+        assert record.name.endswith(f"-{RECORD_CORNER}.md")
+        assert rebuilt == [rp.RECORDS_DIR]
+        assert_manifest_registers_every_record_present()
+    else:
+        assert set(rp.RECORDS_DIR.iterdir()) == existing
+        assert rebuilt == []
+        assert manifest.read_bytes() == original
+
+
+def test_publishers_with_the_same_record_id_stage_independently(tmp_path, monkeypatch):
+    two_corner_sandbox(monkeypatch, tmp_path)
+
+    class FixedDatetime(rp.dt.datetime):
+        @classmethod
+        def now(cls, tz):
+            return cls(2026, 12, 30, tzinfo=tz)
+
+    monkeypatch.setattr(rp.dt, "datetime", FixedDatetime)
+    rebuilt = count_manifest_rebuilds(monkeypatch)
+    replace = Path.replace
+    write_text = Path.write_text
+
+    def overlap(staged, target):
+        if target.parent != rp.RECORDS_DIR:
+            return replace(staged, target)
+        complete = staged.read_bytes()
+
+        def fail_partway(path, data, *args, **kwargs):
+            if path.is_relative_to(rp.RECORDS_DIR) and RECORD_CORNER in path.name:
+                write_text(path, data[:96], *args, **kwargs)
+                # Resume the waiting publisher's rename during the partial write.
+                replace(staged, target)
+                raise OSError("disk full")
+            return write_text(path, data, *args, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(Path, "write_text", fail_partway)
+            with pytest.raises(OSError, match="disk full"):
+                rp.main(PUBLISH)
+        assert target.read_bytes() == complete
+        return target
+
+    monkeypatch.setattr(Path, "replace", overlap)
+    assert rp.main(PUBLISH) == 0
+    assert rebuilt == [rp.RECORDS_DIR]
+    assert_manifest_registers_every_record_present()
 
 
 # --------------------------------------------------------------------------
