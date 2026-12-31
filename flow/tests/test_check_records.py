@@ -390,6 +390,34 @@ def test_a_missing_manifest_is_a_finding_and_not_a_clean_exit(sandbox: Path):
     ), findings.items
 
 
+@pytest.mark.parametrize("gone", ["dangling-link", "removed-before-first-read"])
+def test_a_record_with_no_file_is_a_finding_and_the_others_are_still_linted(
+    sandbox: Path, monkeypatch: pytest.MonkeyPatch, gone: str
+):
+    """A discovered record that cannot be read is reported, and records on both
+    sides of it in scan order are still judged (issue #1803)."""
+    records_dir = sandbox / "smoke-utmi_stub" / "records"
+    earlier, *_, later = sorted(records_dir.glob("*.md"))
+    missing = records_dir / f"{earlier.stem}0.md"  # sorts just after `earlier`
+    if gone == "dangling-link":
+        missing.symlink_to(sandbox / "no-such-target")
+    else:
+        missing.write_bytes(earlier.read_bytes())
+        serve_file(monkeypatch, missing, None)
+    for path in (earlier, later):
+        write_meta(path, "[]")
+    assert earlier.name < missing.name < later.name
+
+    code, findings = run_lint(sandbox)
+    assert code == 1
+    assert findings_msg(findings, "record-meta") == [
+        f"{earlier.name}: record-meta must be a JSON object, not list",
+        f"{missing.name}: the record cannot be read: no file is there "
+        "(removed, or a dangling link)",
+        f"{later.name}: record-meta must be a JSON object, not list",
+    ]
+
+
 # --------------------------------------------------------------------------
 # Condition 2 -- one read per record serves both the manifest and the parser
 # --------------------------------------------------------------------------
