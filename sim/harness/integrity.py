@@ -6,7 +6,9 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import locale
 import math
+import os
 import re
 from pathlib import Path
 
@@ -42,6 +44,12 @@ def read_text_bytes(raw: bytes, errors: str = "strict") -> str:
     (locale encoding, universal newlines), with `errors` as `read_text(errors=...)` passes it."""
     with io.TextIOWrapper(io.BytesIO(raw), errors=errors) as fh:
         return fh.read()
+
+
+def write_text_bytes(text: str) -> bytes:
+    """The bytes `Path.write_text(text)` writes, without the file write: native newlines and the
+    locale encoding."""
+    return text.replace("\n", os.linesep).encode(locale.getpreferredencoding(False))
 
 
 def finite(value) -> bool:

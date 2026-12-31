@@ -1,8 +1,11 @@
 """Check or rewrite the files rendered by the testbench generators (stdlib only)."""
 
-import locale
-import os
 import sys
+
+if __spec__ and __spec__.parent:
+    from .harness.integrity import write_text_bytes
+else:
+    from harness.integrity import write_text_bytes
 
 
 def check_or_write(root, targets, check, *, create_missing):
@@ -20,8 +23,7 @@ def check_or_write(root, targets, check, *, create_missing):
             if (create_missing and not dst.is_file()) or dst.read_text() != text:
                 stale.append(rel)
         else:
-            # Match Path.write_text's encoding and newline translation byte for byte.
-            data = text.replace("\n", os.linesep).encode(locale.getpreferredencoding(False))
+            data = write_text_bytes(text)
             try:
                 if dst.is_file() and dst.read_bytes() == data:
                     continue
