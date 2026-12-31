@@ -462,12 +462,22 @@ def test_missing_check_is_refused():
         sl.measurement_limits("driver-static", tb)
 
 
-def test_strict_check_endpoints_match_inclusive_row_bounds():
-    # A gt/lt check is the strict spelling of the row's inclusive endpoint.
+@pytest.mark.parametrize("check", [
+    {"gt": 2.8, "lt": 3.6},
+    {"max": 3.6, "min": 2.8, "lt": 3.7, "gt": 2.7},
+], ids=["strict", "inclusive-takes-precedence"])
+def test_check_endpoints_match_inclusive_row_bounds(check):
     tb = copy.deepcopy(DRIVER_STATIC)
-    tb["checks"]["voh_dp_v"] = {"gt": 2.8, "lt": 3.6}
+    tb["checks"]["voh_dp_v"] = check
     limits = sl.measurement_limits("driver-static", tb)
     assert limits["voh_dp_v"]["limits"] == {"min": 2.8, "max": 3.6}
+
+
+def test_mixed_bounds_validate_strict_values_in_order():
+    tb = copy.deepcopy(DRIVER_STATIC)
+    tb["checks"]["voh_dp_v"] = {"max": 3.6, "min": 2.8, "lt": "bad upper", "gt": "bad lower"}
+    with pytest.raises(ValueError, match="bad lower"):
+        sl.measurement_limits("driver-static", tb)
 
 
 # ---- the envelope-vs-harness cross-check ----

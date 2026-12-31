@@ -46,8 +46,9 @@ else:
 #: The ratified analog row table (pins spec/usb2-phy.md section 6 by hash).
 ROWS_FILE = mx.REPO_ROOT / "signoff" / "spec" / "analog-rows.json"
 
-#: Request-feature keys a mapped measurement's tb.json check may use.
-_CHECK_KEYS = {"min", "max", "gt", "lt"}
+#: Map tb.json bounds to request endpoints. Inclusive spellings take precedence
+#: after the strict values have been converted.
+_CHECK_ENDPOINTS = {"gt": "min", "lt": "max", "min": "min", "max": "max"}
 
 
 class SpecLimitError(ValueError):
@@ -238,20 +239,11 @@ def _check_endpoints(name: str, check) -> dict[str, float]:
     if not isinstance(check, dict) or not check:
         raise SpecLimitError(f"{where}: no tb.json check; a spec-limit measurement needs "
                              "the equivalent harness bound to cross-check")
-    extra = set(check) - _CHECK_KEYS
+    extra = check.keys() - _CHECK_ENDPOINTS
     if extra:
         raise SpecLimitError(f"{where}: tb.json check uses {sorted(extra)}, which has no "
                              "request equivalent (klt limits are absolute min/max)")
-    out: dict[str, float] = {}
-    for strict, inclusive in (("gt", "min"), ("lt", "max")):
-        if strict in check:
-            out[inclusive] = float(check[strict])
-    for k in ("min", "max"):
-        if k in check:
-            out[k] = float(check[k])
-    if not out:
-        raise SpecLimitError(f"{where}: tb.json check carries no numeric bound")
-    return out
+    return {endpoint: float(check[key]) for key, endpoint in _CHECK_ENDPOINTS.items() if key in check}
 
 
 def _require_equivalent(name: str, bounds: dict, check) -> None:
