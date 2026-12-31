@@ -47,8 +47,8 @@ def synthetic_pdk(tmp_path: Path) -> Path:
 
 
 def test_extract_request_substitutes_only_the_staged_layout():
-    template = json.loads(pv.EXTRACT_REQUEST.read_text())
-    request = pv.resolve_extract_parasitics(pv.EXTRACT_REQUEST.read_text(), "/w/g.gds", "/w/d.def")
+    template = json.loads(pv.TEMPLATES["parasitics_extract"].read_text())
+    request = pv.resolve_extract_parasitics(pv.TEMPLATES["parasitics_extract"].read_text(), "/w/g.gds", "/w/d.def")
     assert request == {
         **template, "file": "/w/g.gds", "def_net_connections": "/w/d.def", "def_pins": "/w/d.def"}
     assert list(request) == list(template)
@@ -56,7 +56,7 @@ def test_extract_request_substitutes_only_the_staged_layout():
 
 def test_committed_extract_template_states_the_whole_run():
     """The template a record pins names every setting of the run, the slim report included."""
-    assert json.loads(pv.EXTRACT_REQUEST.read_text()) == {
+    assert json.loads(pv.TEMPLATES["parasitics_extract"].read_text()) == {
         "schema": "klt.extract.request/1",
         "file": "layout/usb_utmi_top.gds",
         "deck": "sky130",
@@ -74,14 +74,14 @@ def test_committed_extract_template_states_the_whole_run():
 
 
 def test_sta_sdf_request_substitutes_only_the_chained_values():
-    request = pv.resolve_sta_sdf(pv.STA_REQUEST.read_text(), "ss_n40C_1v60", "/w/d.def", "/w/s.spef")
+    request = pv.resolve_sta_sdf(pv.TEMPLATES["sta_sdf"].read_text(), "ss_n40C_1v60", "/w/d.def", "/w/s.spef")
     assert request["pdk"]["corner"] == "ss_n40C_1v60"
     assert request["def"] == "/w/d.def" and request["spef"] == "/w/s.spef"
     assert request["sdf"] is True
     assert request["constraints"]["clocks"] == EXPECTED_CLOCKS
     assert request["constraints"]["clock_groups"] == [["clk_144"], ["clk_utmi"]]
     assert request["geometry_source"] == "routed"
-    template = json.loads(pv.STA_REQUEST.read_text())
+    template = json.loads(pv.TEMPLATES["sta_sdf"].read_text())
     assert template["pdk"]["corner"] == pv.CORNER
     assert set(template) <= {
         "schema", "constraints", "def", "geometry_source", "hdl_toplevel", "macros", "pdk",
@@ -92,7 +92,7 @@ def test_sta_sdf_request_substitutes_only_the_chained_values():
 def test_fv_request_substitutes_sources_and_sdf_and_runs_the_whole_module(tmp_path):
     cells = [tmp_path / "b.v", tmp_path / "a.v"]
     request = pv.resolve_fv_request(
-        pv.FV_TEMPLATE.read_text(), cell_sources=cells, netlist=Path("/w/n.v"), sdf=Path("/w/n.sdf"),
+        pv.TEMPLATES["functional_verification"].read_text(), cell_sources=cells, netlist=Path("/w/n.v"), sdf=Path("/w/n.sdf"),
     )
     assert request["sources"] == [*map(str, cells), "/w/n.v"]
     assert request["testbench"] == {"module": pv.TESTBENCH.stem, "testcase": None}
@@ -103,7 +103,7 @@ def test_fv_request_substitutes_sources_and_sdf_and_runs_the_whole_module(tmp_pa
 
 def test_fv_template_cannot_combine_functional_with_sdf(tmp_path, monkeypatch):
     template = tmp_path / "t.json"
-    doc = json.loads(pv.FV_TEMPLATE.read_text())
+    doc = json.loads(pv.TEMPLATES["functional_verification"].read_text())
     doc["options"]["defines"] = {"FUNCTIONAL": "1"}
     template.write_text(json.dumps(doc))
     with pytest.raises(pv.StageError, match="FUNCTIONAL"):
@@ -280,13 +280,13 @@ def test_run_stages_runs_extract_sta_then_the_port_suite_once(tmp_path, pdk_env)
         pdk_env, work, pv.layout_hashes(), runner=runner, klt_cmd=["klt"]
     )
     assert summary["stage_error"] is None
-    assert summary["stage_status"] == {s: "ran" for s in pv.STAGE_ORDER}
+    assert summary["stage_status"] == {s: "ran" for s in pv.TEMPLATES}
     assert summary["gate_findings"] == []
     assert [c[0] for c in calls] == ["extract", "sta", "functional-verification"]
     assert calls[0] == ["extract", "invocation-extract-parasitics.json"]
     extract_request = json.loads((work / "invocation-extract-parasitics.json").read_text())
     assert extract_request == summary["requests"]["parasitics_extract"] == pv.resolve_extract_parasitics(
-        pv.EXTRACT_REQUEST.read_text(), str(work / "usb_utmi_top.gds"), str(work / "usb_utmi_top.def"))
+        pv.TEMPLATES["parasitics_extract"].read_text(), str(work / "usb_utmi_top.gds"), str(work / "usb_utmi_top.def"))
     # klt resolves the relative `spef` beside the saved request, where the driver looks for it.
     assert summary["paths"]["spef"] == str((work / extract_request["spef"]).resolve())
     cited_request = json.loads(calls[2][1])
@@ -303,8 +303,8 @@ def test_run_stages_runs_extract_sta_then_the_port_suite_once(tmp_path, pdk_env)
     assert summary["clock_domain_coverage"]["registers"] == stated["registers"]
     assert summary["paths"]["sdf"] == str(work_sdf)
     assert json.loads((work / "summary.json").read_text()) == summary
-    assert [json.loads((work / pv.REPORT_NAMES[s]).read_text()) for s in pv.STAGE_ORDER] == [
-        envelopes[s] for s in pv.STAGE_ORDER
+    assert [json.loads((work / pv.REPORT_NAMES[s]).read_text()) for s in pv.TEMPLATES] == [
+        envelopes[s] for s in pv.TEMPLATES
     ]
 
 
@@ -507,8 +507,11 @@ def mint_tree(tmp_path, monkeypatch):
         copied = tmp_path / source.relative_to(pv.REPO_ROOT)
         copied.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, copied)
-    for name in ("EXTRACT_REQUEST", "STA_REQUEST", "FV_TEMPLATE", "CORNERS_PATH", "TESTBENCH", "VERIFICATION_DIR"):
+    for name in ("CORNERS_PATH", "TESTBENCH", "VERIFICATION_DIR"):
         monkeypatch.setattr(pv, name, tmp_path / getattr(pv, name).relative_to(pv.REPO_ROOT))
+    monkeypatch.setattr(pv, "TEMPLATES", {
+        stage: tmp_path / template.relative_to(pv.REPO_ROOT) for stage, template in pv.TEMPLATES.items()
+    })
     monkeypatch.setattr(pv, "RECORDS_DIR", records)
     monkeypatch.setattr(pv, "ARTIFACTS_DIR", tmp_path / "flow" / "utmi-top" / "artifacts")
     monkeypatch.setattr(pv, "STAGED_INPUTS", {
@@ -808,7 +811,7 @@ def test_cli_refuses_an_unusable_corner_matrix_before_writing(
 
 def test_mint_record_refuses_a_run_without_every_envelope(mint_tree, pdk_env):
     summary, envelopes = pv.run_stages(pdk_env, mint_tree / "work", pv.layout_hashes(), runner=no_sdf_runner(), klt_cmd=["klt"])
-    assert set(envelopes) == set(pv.STAGE_ORDER[:2])
+    assert set(envelopes) == set(list(pv.TEMPLATES)[:2])
     with pytest.raises(pv.StageError, match="nothing to record"):
         pv.mint_record(summary, envelopes, pv.layout_hashes())
     assert not pv.ARTIFACTS_DIR.exists()
@@ -854,7 +857,7 @@ def test_cli_mints_the_record_from_the_gated_envelopes_not_the_saved_reports(min
     )
     (record,) = set(pv.RECORDS_DIR.glob("*.md")) - records
     artifacts = pv.ARTIFACTS_DIR / record.stem
-    for stage in pv.STAGE_ORDER:
+    for stage in pv.TEMPLATES:
         assert json.loads((artifacts / pv.REPORT_NAMES[stage]).read_text()) == envelopes[stage]
     assert json.loads((mint_tree / "build" / pv.CITED_ARTIFACT).read_text()) == replaced
     assert replaced["status"] == "fail" and envelopes["functional_verification"]["status"] == "pass"
@@ -869,15 +872,15 @@ def test_cli_pins_each_request_template_from_its_one_read(mint_tree, pdk_env, mo
     """A template edited after the gates leaves the record pinned to what the run used."""
     import check_records
 
-    templates = (pv.EXTRACT_REQUEST, pv.STA_REQUEST, pv.FV_TEMPLATE)
+    templates = tuple(pv.TEMPLATES.values())
     originals = {path: path.read_bytes() for path in templates}
     expected_pins = {
         str(path.relative_to(mint_tree)): pv.sha256_bytes(data) for path, data in originals.items()
     }
     # The STA path is already a symlink when its stage reads it.
-    sta_target = pv.STA_REQUEST.rename(pv.STA_REQUEST.with_suffix(".original.json"))
-    pv.STA_REQUEST.symlink_to(sta_target)
-    extract_target = pv.EXTRACT_REQUEST.with_suffix(".replacement.json")
+    sta_target = pv.TEMPLATES["sta_sdf"].rename(pv.TEMPLATES["sta_sdf"].with_suffix(".original.json"))
+    pv.TEMPLATES["sta_sdf"].symlink_to(sta_target)
+    extract_target = pv.TEMPLATES["parasitics_extract"].with_suffix(".replacement.json")
     reads: list[Path] = []
     path_open = Path.open
 
@@ -887,9 +890,9 @@ def test_cli_pins_each_request_template_from_its_one_read(mint_tree, pdk_env, mo
         return path_open(path, mode, *args, **kwargs)
 
     def replace_the_templates(_work, _run):
-        extract_target.write_bytes(originals[pv.EXTRACT_REQUEST] + b"\n")
-        _alias(pv.EXTRACT_REQUEST, extract_target)
-        for path in (pv.STA_REQUEST, pv.FV_TEMPLATE):
+        extract_target.write_bytes(originals[pv.TEMPLATES["parasitics_extract"]] + b"\n")
+        _alias(pv.TEMPLATES["parasitics_extract"], extract_target)
+        for path in (pv.TEMPLATES["sta_sdf"], pv.TEMPLATES["functional_verification"]):
             path.write_bytes(originals[path] + b"\n")
 
     records = set(pv.RECORDS_DIR.glob("*.md"))
@@ -915,9 +918,9 @@ def test_cli_pins_each_request_template_from_its_one_read(mint_tree, pdk_env, mo
         assert json.loads((pv.ARTIFACTS_DIR / record.stem / name).read_text()) == summary["requests"][stage]
 
 
-@pytest.mark.parametrize("name", ["EXTRACT_REQUEST", "STA_REQUEST", "FV_TEMPLATE"])
-def test_cli_refuses_to_publish_without_a_template_digest(mint_tree, pdk_env, monkeypatch, capsys, name):
-    rel = str(getattr(pv, name).relative_to(mint_tree))
+@pytest.mark.parametrize("stage", list(pv.TEMPLATES))
+def test_cli_refuses_to_publish_without_a_template_digest(mint_tree, pdk_env, monkeypatch, capsys, stage):
+    rel = str(pv.TEMPLATES[stage].relative_to(mint_tree))
 
     def drop_capture(_work, run):
         summary, _envelopes = run
