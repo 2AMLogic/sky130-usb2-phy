@@ -7,8 +7,9 @@ def check_or_write(root, targets, check, *, create_missing):
     """Apply (relative path, text) `targets` under `root`, in order; return the exit code.
 
     With `check`, nothing is written: paths whose content differs are listed on stderr
-    and the result is 1. `create_missing` makes a rewrite create parent directories and
-    a check report a missing file as stale; without it a missing path raises.
+    and the result is 1. With `create_missing`, a check reports a missing file as
+    stale and a rewrite creates parent directories. Otherwise a check raises for a
+    missing file and a rewrite requires its parent directory to exist.
     """
     stale = []
     for rel, text in targets:
@@ -29,11 +30,9 @@ def check_or_write(root, targets, check, *, create_missing):
 
 
 def refresh_existing(root, targets, argv):
-    """Entry body for generators that only refresh existing files; return the exit code.
+    """Render all targets before checking or rewriting them in existing directories.
 
-    All of `targets` is rendered before any write, so a `ValueError` raised while
-    rendering any of them is reported with exit 2 and nothing is written. `--check`
-    in `argv` and missing files are handled as by `check_or_write`.
+    A render-time `ValueError` is reported on stderr and returns exit code 2.
     """
     try:
         rendered = list(targets)

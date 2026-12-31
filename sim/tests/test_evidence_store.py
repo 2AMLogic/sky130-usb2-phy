@@ -8,7 +8,6 @@ import json
 import re
 import subprocess
 import sys
-from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -16,7 +15,7 @@ import pytest
 import run_corners
 from conftest import fake_put_file, track_opens
 from harness import artifact_manifest as am, evidence_lint as lint, evidence_store as es, matrix as mx, runner
-from harness.integrity import parse_fields, sha256_file
+from harness.integrity import sha256_file
 from test_harness import sandbox, stub_klt  # noqa: F401  (fixtures)
 
 REPO = Path(__file__).resolve().parents[2]
@@ -484,10 +483,6 @@ def test_manifest_append_only_is_enforced(tmp_path):
     assert any("append-only" in p and "x.manifest.json" in p for p in lint.check_append_only(r, "base"))
 
 
-def test_historical_records_are_unchanged_by_the_new_rules():
-    assert lint.lint_all(REPO / "sim") == []
-
-
 # ---- scripts/check_artifact_manifests.py ------------------------------------------------------
 
 def entry(name, data, uri=None):
@@ -682,29 +677,6 @@ def cited_manifest(tmp_path, raw=None, entries=None, name="b-run.manifest.json")
         raw = (json.dumps({"schema_version": 1, "entries": entries}, indent=2) + "\n").encode()
     path.write_bytes(raw)
     return repo, (path.relative_to(repo).as_posix(), hashlib.sha256(raw).hexdigest()), path, raw
-
-
-def test_each_cited_manifest_path_is_read_once_per_invocation(monkeypatch):
-    """`lint_all` opens each distinct cited manifest once, however many records and campaign
-    summaries cite it, and still resolves every one of those citations."""
-    resolved = []
-    real = lint.load_cited_manifest
-
-    def counting(cite, ident, repo, read_manifest):
-        resolved.append(repo / cite[0])
-        return real(cite, ident, repo, read_manifest)
-
-    monkeypatch.setattr(lint, "load_cited_manifest", counting)
-    opened = track_opens(monkeypatch, (REPO / "manifests/artifacts").glob("*.manifest.json"))
-    assert lint.lint_all(REPO / "sim") == []
-    texts = [p.read_text() for p in (REPO / "sim").glob("*/campaigns/*.md")]
-    texts += [parse_fields(p.read_text()).get("Links", "")
-              for p in (REPO / "sim").glob("*/records/*.md")
-              if any((p.parents[1] / "testbench" / n).is_file() for n in ("tb.json", "mc.json"))]
-    cited = [REPO / c[0] for c in map(lint.manifest_cite, texts) if c]
-    assert Counter(resolved) == Counter(cited)
-    assert len(set(resolved)) < len(resolved)  # the committed tree does cite a path twice
-    assert Counter(opened) == Counter(set(cited))
 
 
 def test_citations_of_one_path_share_the_first_read(tmp_path, monkeypatch):

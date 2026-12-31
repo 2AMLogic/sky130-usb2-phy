@@ -97,6 +97,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     STA_TIMING_FIELDS,
     SYNTH_REPORT_FILENAME,
     RecordMetaMarkerError,
+    analog_erc_connectivity_clean,
     analog_erc_fields,
     clock_domain_coverage,
     fv_counts,
@@ -110,6 +111,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     sdf_dropped_counts,
     sdf_is_annotated,
     sta_constraint_counts,
+    sta_coverage_problem,
     supply_net_correspondence,
     supply_to_signal_pairings,
     utmi_erc_fields,
@@ -871,21 +873,15 @@ class FileReads:
         return document if isinstance(document, dict) else None
 
     @cached_property
-    def clock_coverage_inputs(self) -> tuple[str | None, str | None]:
-        """The as-built netlist's and the SDF's text, decoded once per lint for
-        every post-layout record's clock coverage; `None` for a missing file."""
-        return (
-            self.text(REPO_ROOT / LAYOUT_OF_RECORD_PATHS["verilog"]),
-            self.text(REPO_ROOT / POSTLAYOUT_OUTPUT_PATHS["sdf"]),
-        )
-
-    @cached_property
     def clock_coverage(self) -> dict | Exception:
-        """Clock-domain coverage of `clock_coverage_inputs`, derived once per
-        lint, or the error deriving it raised, for every eligible record to
-        report. Ask only when both inputs are there."""
+        """Clock-domain coverage of the as-built netlist and the SDF, derived
+        once per lint, or the error deriving it raised, for every eligible
+        record to report. The decoded text is not kept. Ask only when both
+        files are there; a decoding error is raised to each caller."""
+        netlist_text = self.text(REPO_ROOT / LAYOUT_OF_RECORD_PATHS["verilog"])
+        sdf_text = self.text(REPO_ROOT / POSTLAYOUT_OUTPUT_PATHS["sdf"])
         try:
-            return clock_domain_coverage(*self.clock_coverage_inputs)
+            return clock_domain_coverage(netlist_text, sdf_text)
         except Exception as exc:
             return exc.with_traceback(None)
 
@@ -2185,7 +2181,7 @@ def _check_analog_erc_substrate_isolation(
             f"{name}: frozen {report_name} did not decide substrate isolation "
             f"(required={ERC_SUBSTRATE_WORK_ID!r}, checked={rep_short_checked!r}, inapplicable={rep_short_inapp!r})",
         )
-    if report.get("erc_status") != "clean" or report.get("erc_finding_count") != 0 or report.get("erc_findings"):
+    if not analog_erc_connectivity_clean(report):
         findings.add(
             tag,
             f"{name}: frozen {report_name} is not clean "
@@ -2538,25 +2534,12 @@ def physical_eligibility_problem(
     and the `hold_ok` result from its hold-verdict audit. Eligibility requires
     both a passing hold measurement and a recorded hold pass.
     """
-    cov = timing.get("coverage") or {}
-    cc = cov.get("constraint_completeness") or {}
     wns, tns = timing.get("worst_slack_ns"), timing.get("total_negative_slack_ns")
     if timing.get("verdict") != "pass" or pass_problem(wns, tns):
         return "the setup verdict is not a constrained pass"
     if timing.get("hold_verdict") != "pass" or not hold_ok:
         return "the hold verdict is not a non-negative measurement"
-    if cov.get("timing_status") != "constrained":
-        return f"timing_status is {cov.get('timing_status')!r}, not 'constrained'"
-    if missing_domains:
-        return f"STA did not constrain clock domain(s) {missing_domains}"
-    if cc.get("unclocked_registers") != 0 or cc.get("unconstrained_endpoints") != 0:
-        return (
-            f"{cc.get('unclocked_registers')} unclocked register(s) and "
-            f"{cc.get('unconstrained_endpoints')} unconstrained endpoint(s) remain"
-        )
-    if cc.get("status") != "complete":
-        return f"constraint_completeness is {cc.get('status')!r}"
-    return None
+    return sta_coverage_problem(timing.get("coverage") or {}, missing_domains)
 
 
 def check_real_top_identity(
@@ -3198,15 +3181,16 @@ def check_postlayout(
     if set(domains) != set(CLOCK_PORTS):
         findings.add(tag, f"{name}: clock_domain_coverage must cover both {CLOCK_PORTS}")
     netlist_rel = LAYOUT_OF_RECORD_PATHS["verilog"]
-    netlist_path = REPO_ROOT / netlist_rel
-    netlist_text, sdf_text = reads.clock_coverage_inputs
-    if netlist_text is None or sdf_text is None:
+    # Both files are looked at for every record, superseded ones included.
+    netlist_digest = reads.digest(REPO_ROOT / netlist_rel)
+    sdf_digest = reads.digest(REPO_ROOT / POSTLAYOUT_OUTPUT_PATHS["sdf"])
+    if netlist_digest is None or sdf_digest is None:
         findings.add(tag, f"{name}: cannot re-derive clock_domain_coverage -- {netlist_rel} or {sdf_rel} is missing")
     elif sdf_rel not in replaced and (
         # A superseded record's coverage is re-derived only while the netlist
         # on disk is still the one it pinned (issue #716).
         not is_superseded
-        or reads.digest(netlist_path) == hashed.get(netlist_rel)
+        or netlist_digest == hashed.get(netlist_rel)
     ):
         # Re-derive coverage only from the bytes this run actually used.
         derived = reads.clock_coverage

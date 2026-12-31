@@ -15,7 +15,8 @@ envelopes, and clock-domain coverage from the as-built netlist and SDF.
 timing results that the UTMI physical and post-layout records quote.
 `is_sentinel` and `pass_problem` are the timing gate's predicates, shared by the
 timing writer (`run_flow.evaluate_timing`) and the lint. The physical writer
-and lint share `hold_slack_ok` for the hold verdict.
+and lint share `hold_slack_ok` for the hold verdict and `sta_coverage_problem`
+for corner eligibility.
 
 `SYNTH_REPORT_FILENAME` (#1566) names the UTMI synthesis envelope, shared by the
 synthesis driver and the flow lint.
@@ -214,6 +215,23 @@ def sta_constraint_counts(completeness: dict) -> dict:
     }
 
 
+def sta_coverage_problem(coverage: dict, missing_domains: list[str]) -> str | None:
+    """The first STA coverage gap for corner eligibility, using the caller's clock audit."""
+    if coverage.get("timing_status") != "constrained":
+        return f"timing_status is {coverage.get('timing_status')!r}, not 'constrained'"
+    if missing_domains:
+        return f"STA did not constrain clock domain(s) {missing_domains}"
+    cc = coverage.get("constraint_completeness") or {}
+    if cc.get("unclocked_registers") != 0 or cc.get("unconstrained_endpoints") != 0:
+        return (
+            f"{cc.get('unclocked_registers')} unclocked register(s) and "
+            f"{cc.get('unconstrained_endpoints')} unconstrained endpoint(s) remain"
+        )
+    if cc.get("status") != "complete":
+        return f"constraint_completeness is {cc.get('status')!r}"
+    return None
+
+
 RECORD_META_OPEN = "<!-- record-meta"
 RECORD_META_CLOSE = "-->"
 RECORD_SCHEMA = "usb2phy.flow.record/1"
@@ -327,6 +345,15 @@ def supply_to_signal_pairings(lvs: dict) -> list[dict]:
         for r in (lvs.get("net_correspondence") or [])
         if isinstance(r, dict) and r.get("layout") in supplies and r.get("reference") is not None
     ]
+
+
+def analog_erc_connectivity_clean(erc_report: dict) -> bool:
+    """Whether analog supply connectivity is clean. The overall `status` may be `clean_partial`."""
+    return (
+        erc_report.get("erc_status") == "clean"
+        and erc_report.get("erc_finding_count") == 0
+        and not erc_report.get("erc_findings")
+    )
 
 
 def analog_erc_fields(erc_report: dict) -> dict:

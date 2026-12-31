@@ -3189,6 +3189,16 @@ def test_analog_lint_reads_a_skipped_tie_by_its_rule_id(lint_edited_erc, skipped
     )
 
 
+def test_analog_lint_rejects_nonempty_erc_findings_with_zero_count(lint_edited_erc):
+    path, findings = lint_edited_erc(
+        lambda report: dict(report, erc_findings=[{"rule": "erc.supply_short"}])
+    )
+
+    assert findings_msg(findings, "analog-layout") == [
+        f"{path.name}: frozen erc-supply-report.json is not clean (erc_status='clean', findings=0)"
+    ]
+
+
 @pytest.mark.parametrize(
     "erc_copy",
     [{}, {"erc_status": None, "erc_finding_count": None, "nets": None, "erc_coverage": None, "provenance": None}],
@@ -5938,6 +5948,24 @@ def test_postlayout_failed_coverage_derivation_is_reported_for_every_record(
     assert len(attempts) == 1
 
 
+@pytest.mark.parametrize("rel", ["layout/usb_utmi_top.asbuilt.v", "layout/usb_utmi_top.sdf"])
+def test_postlayout_undecodable_coverage_input_fails_every_eligible_record(
+    monkeypatch: pytest.MonkeyPatch, rel: str
+):
+    """A decoding error is not swallowed or remembered as a result: each
+    eligible record that asks for the coverage raises it."""
+    path, meta = current_postlayout_record()
+    by_filename = {p.name: read_meta(p) for p in path.parent.glob("*.md")}
+    serve_file(monkeypatch, check_records.REPO_ROOT / rel, b"\xff")
+    reads = check_records.FileReads()
+
+    for record in (path, path.with_name("another-record.md")):
+        with pytest.raises(UnicodeDecodeError):
+            check_records.check_postlayout(
+                meta, record, check_records.Findings(), by_filename=by_filename, reads=reads
+            )
+
+
 def test_postlayout_sdf_is_read_once_for_provenance_and_coverage(monkeypatch: pytest.MonkeyPatch):
     """The SDF's provenance digest and the clock coverage come from one read (issue #703).
 
@@ -6236,6 +6264,14 @@ def test_superseded_postlayout_record_with_replaced_layout_inputs_skips_coverage
     opens = count_opens(monkeypatch, netlist_path)
     reads = check_records.FileReads()
     findings = check_records.Findings()
+    derivations: list[None] = []
+    real_coverage = check_records.clock_domain_coverage
+
+    def counting_coverage(netlist_text, sdf_text):
+        derivations.append(None)
+        return real_coverage(netlist_text, sdf_text)
+
+    monkeypatch.setattr(check_records, "clock_domain_coverage", counting_coverage)
 
     check_records.check_freshness(meta, path, findings, is_superseded=True, reads=reads)
 
@@ -6249,6 +6285,7 @@ def test_superseded_postlayout_record_with_replaced_layout_inputs_skips_coverage
     reported = findings_about(findings, path)
     assert not any("has changed since this record" in msg for _, msg in reported), reported
     assert opens == [netlist_path], opens
+    assert len(derivations) == (1 if replaced is None else 0)
     if replaced is None:
         assert [f for f in reported if "clock_domain_coverage" in f[1]] == expected, reported
     else:
@@ -6659,10 +6696,12 @@ def test_check_physical_leaves_the_item5_claim_to_the_run_rule(phys_sandbox: Pat
     assert not any("item_5_eligible" in msg for msg in findings_msg(findings, "physical"))
 
 
-def test_physical_record_understating_a_complete_corner_fails(phys_sandbox: Path):
+@pytest.mark.parametrize("extra_clocks", [[], [{"port": "extra_clk", "period_ns": 10}]])
+def test_physical_record_understating_a_complete_corner_fails(phys_sandbox: Path, extra_clocks):
     """A pass on both verdicts with complete coverage must say it is eligible."""
     def complete(meta: dict):
         cov = meta["timing"]["coverage"]
+        cov["clocks_applied"].extend(extra_clocks)
         cov["constraint_completeness"] = {
             "status": "complete", "unconstrained_endpoints": 0, "unclocked_registers": 0,
             "unconstrained_endpoint_sample": [], "unclocked_register_sample": []}
@@ -7151,9 +7190,9 @@ def test_eligibility_problem_uses_audited_hold_and_clocks_in_order():
         "coverage": {
             "timing_status": "unconstrained",
             "constraint_completeness": {
-                "status": "complete",
-                "unconstrained_endpoints": 0,
-                "unclocked_registers": 0,
+                "status": "incomplete",
+                "unconstrained_endpoints": 3,
+                "unclocked_registers": 2,
             },
         },
     }
@@ -7173,6 +7212,11 @@ def test_eligibility_problem_uses_audited_hold_and_clocks_in_order():
     assert problem(timing, ["clk_144", "clk_utmi"], hold_ok=True) == (
         "STA did not constrain clock domain(s) ['clk_144', 'clk_utmi']"
     )
+    assert problem(timing, [], hold_ok=True) == "2 unclocked register(s) and 3 unconstrained endpoint(s) remain"
+    cc = timing["coverage"]["constraint_completeness"]
+    cc.update(unclocked_registers=0, unconstrained_endpoints=0)
+    assert problem(timing, [], hold_ok=True) == "constraint_completeness is 'incomplete'"
+    cc["status"] = "complete"
     assert problem(timing, [], hold_ok=True) is None
     timing["coverage"]["clocks_applied"] = [{"port": "clk_144"}, {"port": "clk_utmi"}]
     assert problem(timing, missing, hold_ok=True) == clock_failure

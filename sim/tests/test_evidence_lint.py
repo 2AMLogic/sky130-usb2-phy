@@ -792,6 +792,9 @@ def test_the_committed_tree_passes_the_lint_reading_each_input_once(monkeypatch)
     - each evidence manifest, corner JSON input the corner caller judges, campaign summary, Monte
       Carlo deck, simulator report and campaign JSON, and `sim/pdk-pins.json`, is opened exactly
       once, whichever checks take its contents;
+    - each campaign summary and each corner or Monte Carlo record's Links field has its store
+      manifest citation resolved, occurrence by occurrence, and each distinct cited store
+      manifest is opened exactly once however many of them cite it;
     - no record Markdown is opened twice;
     - every `campaigns/*.md` is handed to `check_stored_summary` exactly once, in path order, the
       superseded discovery run (which no record cites) included.
@@ -811,11 +814,21 @@ def test_the_committed_tree_passes_the_lint_reading_each_input_once(monkeypatch)
     campaign_jsons = set(SIM.glob("*/campaigns/*/*.json"))  # the reports and Monte Carlo manifests too
     assert decks and reports and campaign_jsons
     records = set(SIM.glob("*/records/*.md"))
-    once = manifests() | inputs | {mx.PDK_PINS_JSON} | set(summaries) | decks | reports | campaign_jsons
+    repo = SIM.parent
+    texts = [p.read_text() for p in summaries]
+    texts += [parse_fields(p.read_text()).get("Links", "") for p in records
+              if any((p.parents[1] / "testbench" / n).is_file() for n in ("tb.json", "mc.json"))]
+    cited = [repo / c[0] for c in map(lint.manifest_cite, texts) if c]
+    assert len(set(cited)) < len(cited)  # the committed tree does cite a path twice
+    store = set((repo / "manifests/artifacts").glob("*.manifest.json"))
+    once = (manifests() | inputs | {mx.PDK_PINS_JSON} | set(summaries) | decks | reports | campaign_jsons
+            | set(cited))
 
+    resolved = track_calls(monkeypatch, lint, "load_cited_manifest")
     checked = track_calls(monkeypatch, lint, "check_stored_summary")
-    opened = track_opens(monkeypatch, once | records)
+    opened = track_opens(monkeypatch, once | records | store)
     assert lint.lint_all(SIM) == []
+    assert Counter(args[2] / args[0][0] for args in resolved) == Counter(cited)
     assert Counter(p for p in opened if p not in records) == Counter(once)
     read_records = [p for p in opened if p in records]
     assert read_records and len(read_records) == len(set(read_records))

@@ -19,12 +19,12 @@ from pathlib import Path
 if __spec__ and __spec__.parent:
     from .harness.pex_runner import deck_includes, expand_input_path
     from .make_pex_dut_shims import declaration
-    from .make_se_receiver_tb import circuit_lines, pex_deck_path, reorder_instances
+    from .make_se_receiver_tb import circuit_lines, read_pex_deck, reorder_instances
     from .tb_targets import refresh_existing
 else:
     from harness.pex_runner import deck_includes, expand_input_path
     from make_pex_dut_shims import declaration
-    from make_se_receiver_tb import circuit_lines, pex_deck_path, reorder_instances
+    from make_se_receiver_tb import circuit_lines, read_pex_deck, reorder_instances
     from tb_targets import refresh_existing
 
 SIM = Path(__file__).resolve().parent
@@ -51,9 +51,9 @@ def targets():
         raise ValueError("the signal-quality deck must supply its DUT through tb.json's include field")
 
     request = json.loads((SIM / BENCH / "testbench/tb-sq.json").read_text())
-    named, deck = pex_deck_path(BENCH, request["netlist"], TITLE)
-    head = preamble(deck.read_text())
-    includes = deck_includes(deck.read_text())
+    named, deck, text = read_pex_deck(BENCH, request["netlist"], TITLE)
+    head = preamble(text)
+    includes = deck_includes(text)
     if len(includes) != 1 or deck_includes(head) != includes:
         raise ValueError(f"{BENCH}: {named} must have a single .include, before its circuit cards")
 

@@ -233,6 +233,15 @@ def test_erc_findings_rejects_substrate_short_finding():
     assert any("erc_status" in f or "findings" in f for f in failures), failures
 
 
+def test_erc_findings_rejects_nonempty_findings_with_zero_count():
+    rep = _clean_erc_report()
+    rep["erc_findings"] = [{"rule": "erc.supply_short"}]
+
+    assert rcc.erc_findings(rep, ("VDD", "VSS")) == [
+        "ERC erc_status 'clean' with 0 finding(s): [{'rule': 'erc.supply_short'}]"
+    ]
+
+
 @pytest.mark.parametrize(
     "mutator,expected",
     [

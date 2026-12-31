@@ -93,6 +93,46 @@ def test_follows_the_shim_named_by_the_request_decks(tmp_path, shims, capsys):
     assert (bench / SHIM).read_bytes() == b"not a shim\n"
 
 
+def test_reads_a_shared_deck_once(tmp_path, shims, capsys, monkeypatch):
+    bench = tmp_path / RECEIVER
+    deck = bench / DECK
+    first = deck.read_bytes()
+    second = first.replace(f'.include "{SHIM}"'.encode(), b'.include "second_dut.spice"')
+    assert second != first
+    for name in (SHIM, "second_dut.spice"):
+        (bench / name).write_bytes((ROOT / RECEIVER / SHIM).read_bytes() + b"* stale\n")
+
+    results = iter([first, second])
+    reads = []
+    read_bytes = Path.read_bytes
+
+    def successive(path):
+        if path != deck:
+            return read_bytes(path)
+        reads.append(path)
+        return next(results)
+
+    monkeypatch.setattr(Path, "read_bytes", successive)
+
+    assert refresh(tmp_path, check=True) == 1
+    stale = [line for line in capsys.readouterr().err.splitlines() if line.startswith("stale: ")]
+    assert stale == [f"stale: {RECEIVER / SHIM}"]
+    assert reads == [deck]
+
+
+def test_symlinked_deck_selects_the_shim_beside_the_link(tmp_path, shims, capsys):
+    bench = tmp_path / RECEIVER
+    (bench / "alias").mkdir()
+    (bench / "alias" / DECK).symlink_to(bench / DECK)
+    (bench / "alias" / SHIM).write_bytes((bench / SHIM).read_bytes() + b"* stale\n")
+    request = bench / "tb-full.json"
+    request.write_text(request.read_text().replace(DECK, f"alias/{DECK}"))
+
+    assert refresh(tmp_path, check=True) == 1
+    stale = [line for line in capsys.readouterr().err.splitlines() if line.startswith("stale: ")]
+    assert stale == [f"stale: {RECEIVER / 'alias' / SHIM}"]
+
+
 @pytest.mark.parametrize("target", ["../../../outside.spice", "link.spice"])
 def test_include_outside_managed_directories_stops_all_writes(tmp_path, shims, target):
     driver = tmp_path / "design/netlist/differential_driver.spice"
