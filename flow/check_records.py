@@ -102,6 +102,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     fv_counts,
     fv_all_passed,
     fv_netlist_source,
+    hold_slack_ok,
     is_pinned_erc_deck,
     is_sentinel,
     parse_record_meta,
@@ -124,9 +125,7 @@ sys.path.append(str(REPO_ROOT / "sim"))
 
 from harness import append_only as ao  # noqa: E402
 
-# `sha256:<hex>`, under the names the drivers import: `sha256_file` streams a
-# file, `sha256_bytes` cites bytes a driver already read, as it used them. The
-# lint itself digests through `FileReads`, so a file is read once per invocation.
+# Keep the lint's existing names for the `sha256:<hex>` digest helpers.
 from harness.integrity import prefixed_sha256_bytes as sha256_bytes  # noqa: E402
 from harness.integrity import prefixed_sha256_file as sha256_file  # noqa: E402
 
@@ -1430,24 +1429,6 @@ def check_freshness(
 # --------------------------------------------------------------------------
 # Rule 5 -- the timing gate
 # --------------------------------------------------------------------------
-def hold_slack_ok(wns, tns) -> bool:
-    """True when hold WNS/TNS are real, non-negative measurements.
-
-    The one hold-slack rule, shared by the physical record lint's corner
-    eligibility (physical_eligibility_problem) and hold-verdict audit
-    (check_physical) and by the physical runner's recorded hold verdict
-    (run_physical_utmi_top.gate_findings): both numbers numeric, WNS not the
-    unconstrained sentinel, and both margins >= 0 (zero slack passes).
-    """
-    return (
-        isinstance(wns, (int, float))
-        and isinstance(tns, (int, float))
-        and not is_sentinel(wns)
-        and wns >= 0
-        and tns >= 0
-    )
-
-
 def check_timing_gate(meta: dict, path: Path, findings: Findings) -> None:
     timing = meta.get("timing")
     if not isinstance(timing, dict):
