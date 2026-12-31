@@ -48,7 +48,7 @@ def synthetic_pdk(tmp_path: Path) -> Path:
 
 def test_extract_request_substitutes_only_the_staged_layout():
     template = json.loads(pv.EXTRACT_REQUEST.read_text())
-    request = pv.resolve_extract_parasitics(pv.EXTRACT_REQUEST, "/w/g.gds", "/w/d.def")
+    request = pv.resolve_extract_parasitics(pv.EXTRACT_REQUEST.read_text(), "/w/g.gds", "/w/d.def")
     assert request == {
         **template, "file": "/w/g.gds", "def_net_connections": "/w/d.def", "def_pins": "/w/d.def"}
     assert list(request) == list(template)
@@ -74,7 +74,7 @@ def test_committed_extract_template_states_the_whole_run():
 
 
 def test_sta_sdf_request_substitutes_only_the_chained_values():
-    request = pv.resolve_sta_sdf(pv.STA_REQUEST, "ss_n40C_1v60", "/w/d.def", "/w/s.spef")
+    request = pv.resolve_sta_sdf(pv.STA_REQUEST.read_text(), "ss_n40C_1v60", "/w/d.def", "/w/s.spef")
     assert request["pdk"]["corner"] == "ss_n40C_1v60"
     assert request["def"] == "/w/d.def" and request["spef"] == "/w/s.spef"
     assert request["sdf"] is True
@@ -92,7 +92,7 @@ def test_sta_sdf_request_substitutes_only_the_chained_values():
 def test_fv_request_substitutes_sources_and_sdf_and_runs_the_whole_module(tmp_path):
     cells = [tmp_path / "b.v", tmp_path / "a.v"]
     request = pv.resolve_fv_request(
-        pv.FV_TEMPLATE, cell_sources=cells, netlist=Path("/w/n.v"), sdf=Path("/w/n.sdf"),
+        pv.FV_TEMPLATE.read_text(), cell_sources=cells, netlist=Path("/w/n.v"), sdf=Path("/w/n.sdf"),
     )
     assert request["sources"] == [*map(str, cells), "/w/n.v"]
     assert request["testbench"] == {"module": pv.TESTBENCH.stem, "testcase": None}
@@ -108,7 +108,7 @@ def test_fv_template_cannot_combine_functional_with_sdf(tmp_path, monkeypatch):
     template.write_text(json.dumps(doc))
     with pytest.raises(pv.StageError, match="FUNCTIONAL"):
         pv.resolve_fv_request(
-            template, cell_sources=[tmp_path / "cells.v"], netlist=Path("/w/n.v"), sdf=Path("/w/n.sdf")
+            template.read_text(), cell_sources=[tmp_path / "cells.v"], netlist=Path("/w/n.v"), sdf=Path("/w/n.sdf")
         )
 
 
@@ -285,7 +285,7 @@ def test_run_stages_runs_extract_sta_then_the_port_suite_once(tmp_path, pdk_env)
     assert calls[0] == ["extract", "invocation-extract-parasitics.json"]
     extract_request = json.loads((work / "invocation-extract-parasitics.json").read_text())
     assert extract_request == summary["requests"]["parasitics_extract"] == pv.resolve_extract_parasitics(
-        pv.EXTRACT_REQUEST, str(work / "usb_utmi_top.gds"), str(work / "usb_utmi_top.def"))
+        pv.EXTRACT_REQUEST.read_text(), str(work / "usb_utmi_top.gds"), str(work / "usb_utmi_top.def"))
     # klt resolves the relative `spef` beside the saved request, where the driver looks for it.
     assert summary["paths"]["spef"] == str((work / extract_request["spef"]).resolve())
     cited_request = json.loads(calls[2][1])
@@ -491,7 +491,7 @@ def scanned_by_filename(records: Path, scan) -> dict[str, dict]:
 def mint_tree(tmp_path, monkeypatch):
     """The driver's write targets moved to a throwaway tree the lint reads as the repo.
 
-    The committed layout inputs and the RTL sources are copied beside the
+    The provenance inputs and the RTL sources are copied beside the
     records so `check_postlayout`, pointed at the same tree, re-hashes what
     a minted record cites exactly as it would in the real repo.
     """
@@ -502,17 +502,16 @@ def mint_tree(tmp_path, monkeypatch):
     for record in (FLOW_DIR / "utmi-top" / "records").glob("*.md"):
         (records / record.name).write_bytes(record.read_bytes())
     shutil.copytree(FLOW_DIR.parent / "rtl", tmp_path / "rtl")
-    layout = tmp_path / "layout"
-    layout.mkdir()
-    for committed in pv.STAGED_INPUTS.values():
-        shutil.copy2(committed, layout / committed.name)
-    corners = tmp_path / "flow" / "corners.json"
-    shutil.copy2(pv.CORNERS_PATH, corners)
-    monkeypatch.setattr(pv, "CORNERS_PATH", corners)
+    for source in pv.input_paths():
+        copied = tmp_path / source.relative_to(pv.REPO_ROOT)
+        copied.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, copied)
+    for name in ("EXTRACT_REQUEST", "STA_REQUEST", "FV_TEMPLATE", "CORNERS_PATH", "TESTBENCH", "VERIFICATION_DIR"):
+        monkeypatch.setattr(pv, name, tmp_path / getattr(pv, name).relative_to(pv.REPO_ROOT))
     monkeypatch.setattr(pv, "RECORDS_DIR", records)
     monkeypatch.setattr(pv, "ARTIFACTS_DIR", tmp_path / "flow" / "utmi-top" / "artifacts")
     monkeypatch.setattr(pv, "STAGED_INPUTS", {
-        key: layout / committed.name for key, committed in pv.STAGED_INPUTS.items()
+        key: tmp_path / committed.relative_to(pv.REPO_ROOT) for key, committed in pv.STAGED_INPUTS.items()
     })
     monkeypatch.setattr(pv, "REPO_ROOT", tmp_path)
     monkeypatch.setattr(run_flow, "REPO_ROOT", tmp_path)
@@ -526,7 +525,7 @@ def test_mint_record_traces_a_renamed_asbuilt_netlist(mint_tree, pdk_env, monkey
     monkeypatch.setitem(pv.STAGED_INPUTS, "asbuilt", netlist)
     physical_id = pv.latest_record_of_kind(pv.RECORDS_DIR, pv.LAYOUT_OF_RECORD_CORNER, "physical")
     physical = pv.RECORDS_DIR / f"{physical_id}.md"
-    physical.write_text(physical.read_text().replace(pv.layout_key(original), pv.layout_key(netlist)))
+    physical.write_text(physical.read_text().replace(pv.input_key(original), pv.input_key(netlist)))
 
     work = mint_tree / "work"
     digests = pv.layout_hashes()
@@ -589,8 +588,7 @@ def test_mint_record_writes_a_record_the_lint_accepts(mint_tree, pdk_env, monkey
     pins = {i["path"]: i["content_hash"] for i in meta["provenance"]["inputs"]}
     assert pins["flow/corners.json"] == pv.sha256_bytes(original)
     assert [i["path"] for i in meta["provenance"]["inputs"]] == [
-        pv.layout_key(p) if p in pv.STAGED_INPUTS.values() else run_flow.rel_to_repo(p)
-        for p in pv.input_paths()
+        str(p.relative_to(mint_tree)) for p in pv.input_paths()
     ]
     # The edit left the checkout stale against the pin, for the lint to flag.
     assert sha256_file(pv.CORNERS_PATH) != pins["flow/corners.json"]
@@ -864,6 +862,72 @@ def test_cli_mints_the_record_from_the_gated_envelopes_not_the_saved_reports(min
     assert meta["claims"]["post_layout_functional"] is True
     assert meta["stages"]["functional_verification"]["status"] == "pass"
     assert status == 0
+
+
+def test_cli_pins_each_request_template_from_its_one_read(mint_tree, pdk_env, monkeypatch):
+    """A template edited after the gates leaves the record pinned to what the run used."""
+    import check_records
+
+    templates = (pv.EXTRACT_REQUEST, pv.STA_REQUEST, pv.FV_TEMPLATE)
+    originals = {path: path.read_bytes() for path in templates}
+    expected_pins = {
+        str(path.relative_to(mint_tree)): pv.sha256_bytes(data) for path, data in originals.items()
+    }
+    # The STA path is already a symlink when its stage reads it.
+    sta_target = pv.STA_REQUEST.rename(pv.STA_REQUEST.with_suffix(".original.json"))
+    pv.STA_REQUEST.symlink_to(sta_target)
+    extract_target = pv.EXTRACT_REQUEST.with_suffix(".replacement.json")
+    reads: list[Path] = []
+    path_open = Path.open
+
+    def observe_open(path, mode="r", *args, **kwargs):
+        if "r" in mode or "+" in mode:
+            reads.append(path)
+        return path_open(path, mode, *args, **kwargs)
+
+    def replace_the_templates(_work, _run):
+        extract_target.write_bytes(originals[pv.EXTRACT_REQUEST] + b"\n")
+        _alias(pv.EXTRACT_REQUEST, extract_target)
+        for path in (pv.STA_REQUEST, pv.FV_TEMPLATE):
+            path.write_bytes(originals[path] + b"\n")
+
+    records = set(pv.RECORDS_DIR.glob("*.md"))
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", observe_open)
+        status, (summary, _envelopes) = run_cli(
+            mint_tree, patch, minting_runner([], committed_fv()), after_gating=replace_the_templates
+        )
+    assert status == 0
+    (record,) = set(pv.RECORDS_DIR.glob("*.md")) - records
+    meta = run_flow.read_record_meta(record)
+    pins = {i["path"]: i["content_hash"] for i in meta["provenance"]["inputs"]}
+    assert list(pins) == [str(path.relative_to(mint_tree)) for path in pv.input_paths()]
+    for rel, digest in expected_pins.items():
+        assert pins[rel] == digest
+    assert summary["template_digests"] == expected_pins
+    assert [reads.count(path) for path in templates] == [1, 1, 1]
+    findings = check_records.Findings()
+    check_records.check_freshness(meta, record, findings, reads=check_records.FileReads())
+    for rel in expected_pins:
+        assert any(rel in message for _, message in findings.items)
+    for stage, name in pv.REQUEST_NAMES.items():
+        assert json.loads((pv.ARTIFACTS_DIR / record.stem / name).read_text()) == summary["requests"][stage]
+
+
+@pytest.mark.parametrize("name", ["EXTRACT_REQUEST", "STA_REQUEST", "FV_TEMPLATE"])
+def test_cli_refuses_to_publish_without_a_template_digest(mint_tree, pdk_env, monkeypatch, capsys, name):
+    rel = str(getattr(pv, name).relative_to(mint_tree))
+
+    def drop_capture(_work, run):
+        summary, _envelopes = run
+        del summary["template_digests"][rel]
+
+    records = set(pv.RECORDS_DIR.glob("*.md"))
+    status, _run = run_cli(mint_tree, monkeypatch, minting_runner([], committed_fv()), after_gating=drop_capture)
+    assert status == 2
+    assert rel in capsys.readouterr().err
+    assert set(pv.RECORDS_DIR.glob("*.md")) == records
+    assert not pv.ARTIFACTS_DIR.exists()
 
 
 def test_cli_records_a_failed_gate_and_exits_1(mint_tree, pdk_env, monkeypatch):

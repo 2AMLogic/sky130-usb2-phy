@@ -30,6 +30,7 @@ its receiver instances reordered to the pin order of the PEX DUT shim.
 
 import json
 import sys
+from functools import partial
 from pathlib import Path
 
 if __spec__ and __spec__.parent:
@@ -320,8 +321,10 @@ def diff_pex_deck(schematic_deck, include):
     return DIFF_PEX_PREAMBLE.format(include=include) + body
 
 
-def pex_requests(bench, analysis, measurements, *, preserve_formatting=False):
-    """Yield (path, netlist, rendered text) for a bench's short and full requests."""
+def pex_targets(bench, analysis, measurements, deck_target, render_deck, *, preserve_formatting=False):
+    """Yield both PEX requests, then each resolved deck in request order."""
+    validated_netlists = set()
+    decks = {}
     for filename in ("tb.json", "tb-full.json"):
         rel = f"{bench}/testbench/{filename}"
         text = (SIM / rel).read_text()
@@ -329,7 +332,16 @@ def pex_requests(bench, analysis, measurements, *, preserve_formatting=False):
         refreshed = {**original, "analysis": analysis, "measurements": measurements}
         if not preserve_formatting or refreshed != original:
             text = json.dumps(refreshed, indent=2) + "\n"
-        yield rel, original["netlist"], text
+        # Relative DUT includes start at the request-named path, even for symlinks.
+        netlist = original["netlist"]
+        if netlist not in validated_netlists:
+            deck, include = deck_target(netlist)
+            validated_netlists.add(netlist)
+            decks[deck] = include
+        yield rel, text
+
+    for deck, include in decks.items():
+        yield deck.relative_to(SIM.resolve()).as_posix(), render_deck(include)
 
 
 def targets():
@@ -342,27 +354,17 @@ def targets():
 
         measurements = list(pex_measurements(tb))
         bench = f"se-receiver-{leaf}-pex"
-        decks = {}  # ordered, so a deck shared by both requests is rendered once
-        for rel, netlist, text in pex_requests(bench, tb["analysis"], measurements):
-            deck, include = pex_deck_target(p, netlist)
-            decks[deck] = include
-            yield rel, text
-        for deck, include in decks.items():
-            yield deck.relative_to(SIM.resolve()).as_posix(), pex_deck(p, include)
+        yield from pex_targets(bench, tb["analysis"], measurements,
+                               partial(pex_deck_target, p), partial(pex_deck, p))
 
     source = SIM / "diff-receiver-sensitivity/testbench"
     tb = json.loads((source / "tb.json").read_text())
     schematic = (source / tb["netlist"]).read_text()
     bench = "diff-receiver-pex"
-    decks = {}  # ordered, so a deck shared by both requests is rendered once
     measurements = list(diff_pex_measurements(tb))
     # The differential requests are hand-laid-out and hash-pinned.
-    for rel, netlist, text in pex_requests(bench, tb["analysis"], measurements, preserve_formatting=True):
-        deck, include = diff_pex_deck_target(netlist)
-        decks[deck] = include
-        yield rel, text
-    for deck, include in decks.items():
-        yield deck.relative_to(SIM.resolve()).as_posix(), diff_pex_deck(schematic, include)
+    yield from pex_targets(bench, tb["analysis"], measurements, diff_pex_deck_target,
+                           partial(diff_pex_deck, schematic), preserve_formatting=True)
 
 
 def main(argv):

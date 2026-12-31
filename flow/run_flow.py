@@ -53,10 +53,8 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
 # Appended, never inserted at the front: `sim/check_records.py` would shadow
 # the flow lint for anything that imports it by name.
 sys.path.append(str(REPO_ROOT / "sim"))
+from harness import pdk_pin  # noqa: E402  (the shared pinned-PDK search, #304)
 from harness.integrity import prefixed_sha256_file as sha256_file  # noqa: E402
-
-sys.path.insert(0, str(REPO_ROOT / "sim" / "harness"))
-import pdk_pin  # noqa: E402  (path set above on purpose; the shared pinned-PDK search, #304)
 
 # The sky130_fd_sc_hd Verilog models both gate-level verification drivers
 # compile, relative to the PDK variant's `libs.ref`. Order matters:
@@ -324,7 +322,15 @@ def resolve_sta(template: Path, corner: str, def_path: str) -> dict:
     Pure, like `resolve_par`: substitutes `pdk.corner` and the `def` the stage
     chains in, nothing else.
     """
-    request = load_json(template)
+    return bind_sta(load_json(template), corner, def_path)
+
+
+def bind_sta(request: dict, corner: str, def_path: str) -> dict:
+    """`resolve_sta`'s substitutions, on a template the driver already loaded.
+
+    For a driver that reads the template itself to hash the same bytes (issue
+    #1726). Changes `request` in place and returns it.
+    """
     request["pdk"]["corner"] = corner
     return chain_sta(request, def_path)
 

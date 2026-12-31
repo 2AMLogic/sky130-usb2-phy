@@ -4,6 +4,7 @@ Fake PDK trees in tmp dirs; no `klt`, no PDK, no network.
 """
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -56,3 +57,21 @@ def test_missing_sources_is_unknown_and_fails(home):
     with pytest.raises(run_flow.StageError) as exc:
         run_flow.resolve_pdk_root({"PDK": "sky130A", "PDK_ROOT": str(root)})
     assert "unknown" in str(exc.value)
+
+
+def test_consumers_share_one_pdk_pin_module():
+    """The flow helper, the netlist check and the sim runner load one `harness.pdk_pin` (#1722)."""
+    probe = """
+import runpy, sys
+sys.path.insert(0, "flow")
+import run_flow
+netlist = runpy.run_path("design/check_netlist.py")
+from harness import runner
+assert run_flow.pdk_pin is netlist["pdk_pin"] is runner.pdk_pin is sys.modules["harness.pdk_pin"]
+assert "pdk_pin" not in sys.modules
+assert not any(p.endswith("sim/harness") for p in sys.path)
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", probe], cwd=FLOW.parent, capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stderr

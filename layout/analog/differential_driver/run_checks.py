@@ -21,7 +21,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
 import run_checks_common  # noqa: E402
-from run_checks_common import LeafConfig, main, sha256_file  # noqa: E402
+from run_checks_common import LeafConfig, main, sha256_bytes  # noqa: E402
 
 REL = HERE.relative_to(run_checks_common.REPO_ROOT).as_posix()
 NETLIST = f"design/netlist/{HERE.name}.spice"
@@ -43,10 +43,10 @@ MIM_FF_PER_UM2 = 2.0  # the runset's own extraction constant (capacitor(..., 2e-
 
 def derive_lvs_reference() -> str:
     """The reference netlist with only the MIM cap lines rewritten for sky130.lvs's reader."""
-    src_path = run_checks_common.REPO_ROOT / NETLIST
+    source_bytes = (run_checks_common.REPO_ROOT / NETLIST).read_bytes()
     out: list[str] = []
     caps = 0
-    for line in src_path.read_text(encoding="utf-8").splitlines():
+    for line in source_bytes.decode("utf-8").splitlines():
         if MIM_SCHEMATIC_MODEL not in line.split():
             out.append(line)
             continue
@@ -65,7 +65,7 @@ def derive_lvs_reference() -> str:
     if caps == 0 or MIM_SCHEMATIC_MODEL in "\n".join(out):
         raise SystemExit(f"{NETLIST}: expected MIM cap lines to rewrite, rewrote {caps}")
     header = (
-        f"* Derived by {GENERATOR.rsplit('/', 1)[0]}/run_checks.py from {NETLIST} ({sha256_file(src_path)}).\n"
+        f"* Derived by {GENERATOR.rsplit('/', 1)[0]}/run_checks.py from {NETLIST} ({sha256_bytes(source_bytes)}).\n"
         f"* Only the {caps} {MIM_SCHEMATIC_MODEL} lines differ: rewritten to {MIM_EXTRACTED_MODEL} with A/P\n"
         "* (um units) so sky130.lvs's reference reader keeps them. Do not edit by hand.\n"
     )

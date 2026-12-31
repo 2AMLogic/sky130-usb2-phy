@@ -516,6 +516,31 @@ PEX_DECKS = {
 }
 
 
+def test_shared_pex_decks_are_validated_once_per_invocation(monkeypatch):
+    watched = {SIM / rel for rel, _ in PEX_DECKS.values()}
+    watched.add((SIM / DIFF_PEX_DECK).with_name(DIFF_PEX_SHIM))
+    opened = track_opens(monkeypatch, watched)
+
+    for _ in range(2):
+        opened.clear()
+        list(gen.targets())
+        assert sorted(opened) == sorted(watched)
+
+
+@pytest.mark.parametrize("rel", [SE_DP_PEX_DECK, DIFF_PEX_DECK])
+def test_pex_deck_alias_requires_its_own_relative_include(tmp_path, monkeypatch, capsys, rel):
+    copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", tmp_path)
+    deck = tmp_path / rel
+    alias = deck.parent / "nested" / deck.name
+    alias.parent.mkdir()
+    alias.symlink_to(deck)
+    repoint(deck.with_name("tb-full.json"), alias.relative_to(deck.parent).as_posix())
+
+    assert gen.main([]) == 2
+    assert f"{alias} must have a single .include" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("lbl", PEX_DECKS)
 @pytest.mark.parametrize("arrangement", [
     "full-deck-nested", "short-deck-nested", "shim-nested", "deck-symlinked",

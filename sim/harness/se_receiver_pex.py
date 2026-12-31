@@ -6,7 +6,7 @@ post-layout (klt pex) runner behind every leaf pex bench (klt pex submission, th
 schematic-leg equivalence gate against the leaf's committed record, netlist-snapshot
 freeze, evidence staging; see that module and sim/README.md). What the two receiver
 benches take from here is the one part of their pex flow that is specific to them:
-`grade_extracted`, the extracted-leg grading both leaves share. Regression tests in
+`grade_corner`, the extracted-corner evaluator both leaves share. Regression tests in
 sim/tests/test_pex_runner.py.
 
 The receivers' requests differ from the other leaves' in one respect. The committed
@@ -26,16 +26,17 @@ declared supply-absolute limits, so the supply-relative checks are evaluated her
 per corner. The corners themselves -- id, supply and raw extracted measurements,
 in request order -- and the report around the checks come from the shared
 `pex_runner.grade_corners`, which reads them through
-`pex_equivalence.extracted_corners`.
+`pex_equivalence.extracted_corners` and passes each corner to `grade_corner` with
+the committed bench's testbench.
 """
 
 from __future__ import annotations
 
 from . import results
-from .pex_runner import Bench, check_row, grade_corners
+from .pex_runner import check_row
 
 
-def _corner_checks(cid: str, vdd: float, raw: dict, thresholds: dict) -> list[dict]:
+def grade_corner(cid: str, vdd: float, raw: dict, thresholds: dict) -> dict:
     """Render the receiver report in raw units, grading in the threshold bench's units."""
     rules = thresholds["checks"]
     meas = results.scaled_measurements(raw.items(), thresholds["measure"])
@@ -82,12 +83,4 @@ def _corner_checks(cid: str, vdd: float, raw: dict, thresholds: dict) -> list[di
         raw.get(name),
         f"[{lo / scale:g}, {hi / scale:g}] A",
     )
-    return rows
-
-
-def grade_extracted(cfg: Bench, envelope: dict, tb: dict) -> dict:
-    """The bench's own checks, evaluated on the extracted leg per corner (the
-    supply-relative criteria klt pex cannot declare in one request)."""
-    thresholds = cfg.load_reference_tb()
-    return grade_corners(cfg, envelope, tb,
-                         lambda cid, vdd, raw: {"checks": _corner_checks(cid, vdd, raw, thresholds)})
+    return {"checks": rows}
