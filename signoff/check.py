@@ -1008,14 +1008,13 @@ def expected_item9_files(root: Path) -> set[str]:
     return found
 
 
-def check_item9_complete(members: list[dict], root: Path | None = None) -> bool:
+def check_item9_complete(members: list[dict], root: Path) -> bool:
     """Item 9 claims *every* suite is inventoried: a new one must fail the gate.
 
     ``members`` are the item 9 inventory's entries as check_inventory_members
     parsed and re-hashed them -- the one read of that file -- so the list
     proven complete is the list whose hashes were checked.
     """
-    root = root or REPO_ROOT
     name = ANCHORED["9"][0]
     listed = {member["path"] for member in members}
     missing = sorted(expected_item9_files(root) - listed)
@@ -2007,7 +2006,7 @@ def _check_spec_hash(
     return True
 
 
-def _read_item6_statement(root: Path | None = None) -> dict | OSError | ValueError:
+def _read_item6_statement(root: Path) -> dict | OSError | ValueError:
     """The item-6 digital statement, read and parsed once per gate invocation.
 
     The statement is judged twice in a run: check_evidence_envelopes opens
@@ -2021,7 +2020,6 @@ def _read_item6_statement(root: Path | None = None) -> dict | OSError | ValueErr
     report in its own words. Nothing is kept between invocations, so a
     statement replaced since the last run is read anew by the next.
     """
-    root = root or REPO_ROOT
     try:
         parsed = json.loads((root / ITEM6_STATEMENT).read_text())
     except (OSError, ValueError) as exc:
