@@ -27,6 +27,9 @@ SUBCKT = re.compile(rb"^[ \t]*\.subckt(?=\s|$)[^\r\n]*", re.IGNORECASE | re.MULT
 
 # Full-line comment markers that ngspice steps over to join a "+" continuation.
 COMMENTS = (b"*", b"$", b"#", b"//")
+# ngspice also splits a pin list on punctuation such as "(" and ",", which whitespace
+# splitting would keep inside a name; accept only names that both read the same way.
+PIN = re.compile(rb"[A-Za-z0-9_]+")
 
 
 def first_card(data: bytes) -> bytes:
@@ -44,7 +47,11 @@ def declaration(data: bytes, path: Path, cell: str) -> tuple[re.Match[bytes], li
     header, = matches
     fields = header.group().split()
     pins = fields[2:]
-    if not pins or fields[1] != cell.encode() or len(set(pins)) != len(pins):
+    unsupported = [pin for pin in pins if not PIN.fullmatch(pin)]
+    if unsupported:
+        raise ValueError(f"{path}: unsupported .subckt pin syntax: {b' '.join(unsupported).decode(errors='replace')}")
+    unique_pins = {pin.lower() for pin in pins}
+    if not pins or fields[1] != cell.encode() or len(unique_pins) != len(pins):
         raise ValueError(f"{path}: expected .subckt {cell} with unique pins")
     if first_card(data[:header.start()]):
         raise ValueError(f"{path}: expected only comments before .subckt")
