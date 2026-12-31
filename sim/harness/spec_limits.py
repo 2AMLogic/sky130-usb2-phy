@@ -359,18 +359,18 @@ def cross_check(report: dict | rs.CornerIndex, results: list[dict], tb: dict, ma
     error) is itself a problem whatever the harness says -- the check fails
     closed on a status it did not enumerate.
     """
-    envelope: dict[str, dict[str, str]] = {}
-    for k, c in rs.index_corners(report).last.items():
-        envelope[mx.corner_id(*k)] = {m.get("name"): m.get("status")
-                                      for m in c.get("measurements") or [] if isinstance(m, dict)}
+    corners_by_id = {mx.corner_id(*key): row for key, row in rs.index_corners(report).last.items()}
     checks = tb.get("checks") or {}
     problems: list[str] = []
     summary = {name: {"envelope": {"pass": 0, "fail": 0}, "harness": {"pass": 0, "fail": 0},
                       "disagree": 0} for name in mapping}
     for r in results:
         cid = r["corner_id"]
+        corner = corners_by_id.get(cid, {})
+        statuses = {m.get("name"): m.get("status")
+                    for m in corner.get("measurements") or [] if isinstance(m, dict)}
         for name in mapping:
-            klt = envelope.get(cid, {}).get(name)
+            klt = statuses.get(name)
             val = r["measurements"].get(name)
             har = None
             if _finite(val):

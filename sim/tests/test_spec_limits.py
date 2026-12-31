@@ -518,6 +518,22 @@ def test_cross_check_agrees_when_both_sides_pass():
                                    "harness": {"pass": 1, "fail": 0}, "disagree": 0}
 
 
+def test_cross_check_skips_measurements_for_corners_absent_from_results():
+    class UnvisitedMeasurements(list):
+        def __iter__(self):
+            pytest.fail("read measurements for a corner absent from the harness results")
+
+    point = ("tt", 27, 3.3)
+    values = {"voh_dp_v": 3.2}
+    selected = corner_envelope(point, values)
+    other = corner_envelope(("ss", 27, 3.3), values)
+    other["measurements"] = UnvisitedMeasurements(other["measurements"])
+    results = [{"corner_id": mx.corner_id(*point), "measurements": values}]
+    problems, summary = _cross([selected, other], results)
+    assert problems == []
+    assert summary["voh_dp_v"]["envelope"] == {"pass": 1, "fail": 0}
+
+
 @pytest.mark.parametrize("repeat_grid_row,envelope", [
     (False, {"pass": 0, "fail": 1}), (True, {"pass": 1, "fail": 0}),
 ])
