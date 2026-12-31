@@ -60,6 +60,23 @@ def declaration(data: bytes, path: Path, cell: str) -> tuple[re.Match[bytes], li
     return header, pins
 
 
+def schematic_dut_include(testbench: Path, tb: dict) -> Path:
+    """Locate the single DUT file using the schematic runner's literal include path."""
+    includes = tb.get("include")
+    if not isinstance(includes, list) or len(includes) != 1 or not isinstance(includes[0], str):
+        raise ValueError(f"{testbench / 'tb.json'}: expected one DUT include, found {includes}")
+    export = testbench / includes[0]
+    if not export.is_file():
+        raise ValueError(f"{testbench / 'tb.json'}: DUT include {includes[0]!r} names {export}, "
+                         "which is not an existing file")
+    return export
+
+
+def declared_pins(path: Path, cell: str) -> list[str]:
+    _, pins = declaration(path.read_bytes(), path, cell)
+    return [pin.decode() for pin in pins]
+
+
 def read_pex_deck(sim_root: Path, bench: str, netlist: str, title_prefix: str) -> tuple[Path, Path, str]:
     """Return the request-named path, the resolved destination and the validated text.
 
