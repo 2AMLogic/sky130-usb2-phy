@@ -81,6 +81,7 @@ from record_projections import (  # noqa: E402
     UTMI_NOMINAL_CORNER,
     ClockCoverageError,
     clock_domain_coverage,
+    extraction_counts,
     format_record_meta,
     fv_counts,
     fv_netlist_source,
@@ -661,11 +662,7 @@ def extract_stage(envelope: dict, request: dict, spef_rel: str, spef_sha256: str
             "sha256": spef_sha256,
             "produced_path": envelope.get("spef_path") if isinstance(envelope.get("spef_path"), str) else None,
         },
-        "net_count": envelope.get("net_count"),
-        "pin_count": envelope.get("pin_count"),
-        "r_count": parasitics.get("r_count"),
-        "c_count": parasitics.get("c_count"),
-        "cc_count": parasitics.get("cc_count"),
+        **extraction_counts(envelope),
         "integrity": {
             key: (parasitics.get("integrity") or {}).get(key)
             for key in ("nets_checked", "nets_with_findings", "open_nets", "short_candidates")

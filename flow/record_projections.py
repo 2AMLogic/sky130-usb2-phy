@@ -13,6 +13,8 @@ envelopes, and clock-domain coverage from the as-built netlist and SDF.
 (#1236) derives the seven `stages.erc` supply-read fields of a UTMI physical record.
 `STA_SLACK_FIELDS` and `STA_TIMING_FIELDS` (#1277) name the STA envelope's
 timing results that the UTMI physical and post-layout records quote.
+`extraction_counts` (#1842) names the five parasitic-extraction counts of a UTMI
+post-layout record, shared by the post-layout writer and the flow lint.
 `is_sentinel` and `pass_problem` are the timing gate's predicates, shared by the
 timing writer (`run_flow.evaluate_timing`) and the lint. The physical writer
 and lint share `hold_slack_ok` for the hold verdict and `sta_coverage_problem`
@@ -214,6 +216,16 @@ def sta_constraint_counts(completeness: dict) -> dict:
     return {
         key: (completeness.get(key) or {}).get("count")
         for key in ("unconstrained_endpoints", "unclocked_registers")
+    }
+
+
+def extraction_counts(envelope: dict) -> dict:
+    """Flatten the parasitic extraction counts, with None for a missing count."""
+    parasitics = envelope.get("parasitics") or {}
+    return {
+        "net_count": envelope.get("net_count"),
+        "pin_count": envelope.get("pin_count"),
+        **{key: parasitics.get(key) for key in ("r_count", "c_count", "cc_count")},
     }
 
 

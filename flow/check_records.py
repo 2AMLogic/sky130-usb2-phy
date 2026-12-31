@@ -100,6 +100,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     analog_erc_connectivity_clean,
     analog_erc_fields,
     clock_domain_coverage,
+    extraction_counts,
     fv_counts,
     fv_all_passed,
     fv_netlist_source,
@@ -3039,13 +3040,10 @@ def check_postlayout(
     if extract_env is None:
         findings.add(tag, f"{name}: {extract_report} is missing or unreadable")
     else:
-        parasitics = extract_env.get("parasitics") or {}
-        for key in ("status", "net_count", "pin_count"):
-            if extract.get(key) != extract_env.get(key):
-                findings.add(tag, f"{name}: stages.parasitics_extract.{key} is {extract.get(key)!r} but the envelope says {extract_env.get(key)!r}")
-        for key in ("r_count", "c_count", "cc_count"):
-            if extract.get(key) != parasitics.get(key):
-                findings.add(tag, f"{name}: stages.parasitics_extract.{key} is {extract.get(key)!r} but the envelope says {parasitics.get(key)!r}")
+        expected = {"status": extract_env.get("status"), **extraction_counts(extract_env)}
+        for key, value in expected.items():
+            if extract.get(key) != value:
+                findings.add(tag, f"{name}: stages.parasitics_extract.{key} is {extract.get(key)!r} but the envelope says {value!r}")
         extract_prov = extract_env.get("provenance") or {}
         if extract.get("input_content_hash") != (extract_prov.get("input") or {}).get("content_hash"):
             findings.add(tag, f"{name}: stages.parasitics_extract.input_content_hash does not quote the envelope's provenance.input.content_hash")
