@@ -3652,7 +3652,15 @@ def lint_experiment(
 
     parsed: list[tuple[Path, dict]] = []
     for path in record_paths:
-        meta = extract_record_meta(reads.text(path), path, findings)
+        text = reads.text(path)
+        if text is None:
+            findings.add(
+                "record-meta",
+                f"{path.name}: the record cannot be read: no file is there "
+                "(removed, or a dangling link)",
+            )
+            continue
+        meta = extract_record_meta(text, path, findings)
         if meta is None:
             continue
         check_meta_shapes(meta, path, findings)
