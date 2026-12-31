@@ -36,11 +36,11 @@ from pathlib import Path
 if __spec__ and __spec__.parent:
     from .harness.pex_runner import deck_includes, expand_input_path
     from .make_pex_dut_shims import COMMENTS, declaration
-    from .tb_targets import check_or_write
+    from .tb_targets import refresh_existing
 else:
     from harness.pex_runner import deck_includes, expand_input_path
     from make_pex_dut_shims import COMMENTS, declaration
-    from tb_targets import check_or_write
+    from tb_targets import refresh_existing
 
 SIM = Path(__file__).resolve().parent
 EVIDENCE_DIRS = ("campaigns", "netlist-snapshots", "records")  # append-only, never written
@@ -418,12 +418,7 @@ def targets():
 
 
 def main(argv):
-    try:
-        rendered = list(targets())  # every destination is validated before any write
-    except ValueError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 2
-    return check_or_write(SIM, rendered, "--check" in argv, create_missing=False)
+    return refresh_existing(SIM, targets(), argv)
 
 
 if __name__ == "__main__":

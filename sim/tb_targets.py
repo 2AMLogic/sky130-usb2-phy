@@ -26,3 +26,18 @@ def check_or_write(root, targets, check, *, create_missing):
             print(f"  sim/{rel}", file=sys.stderr)
         return 1
     return 0
+
+
+def refresh_existing(root, targets, argv):
+    """Entry body for generators that only refresh existing files; return the exit code.
+
+    All of `targets` is rendered before any write, so a `ValueError` raised while
+    rendering any of them is reported with exit 2 and nothing is written. `--check`
+    in `argv` and missing files are handled as by `check_or_write`.
+    """
+    try:
+        rendered = list(targets)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    return check_or_write(root, rendered, "--check" in argv, create_missing=False)
