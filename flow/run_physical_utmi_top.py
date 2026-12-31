@@ -131,7 +131,9 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     PHYSICAL_REPORT_FILENAMES,
     PHYSICAL_REQUEST_FILENAMES,
     STA_TIMING_FIELDS,
+    UTMI_NOMINAL_CORNER,
     format_record_meta,
+    sta_constraint_counts,
     supply_to_signal_pairings,
     utmi_erc_fields,
     warnings_only_mismatches,
@@ -161,9 +163,15 @@ REQUESTS = {
     "drc": FLOW_DIR / f"request-drc-{TOP}.json",
 }
 STA_STAGES = ("sta", "sta_clk_144", "sta_clk_utmi", "sta_cdc")
+REQUEST_SUBCOMMANDS = {
+    "place_and_route": "place-and-route",
+    **{stage: "sta" for stage in STA_STAGES},
+    "extract": "extract",
+    "lvs": "lvs",
+}
 # These stage inputs supply record metadata as well as archived files.
 RECORD_INPUT_STAGES = ("sta", "drc")
-STAGE_ORDER = ["place_and_route", *STA_STAGES, "extract", "lvs", "drc"]
+STAGE_ORDER = [*REQUEST_SUBCOMMANDS, "drc"]
 # What a request names for a chained path until the stage producing it has run.
 PLAN_DEF = "<PAR def_path under .klt/place-and-route>"
 PLAN_GDS = "<PAR gds_path>"
@@ -190,7 +198,7 @@ CLOCK_GROUPS = [[CLOCK_PORT], [UTMI_CLOCK_PORT]]
 # pins, is resolved there. The layout-of-record corner is the build whose
 # stream is committed under layout/ and whose DEF every corner times; it
 # also takes the one ERC supply read. Before 0017 one name did both jobs.
-NOMINAL_CORNER = "tt_025C_1v80"
+NOMINAL_CORNER = UTMI_NOMINAL_CORNER
 COMMITTED_DEF = LAYOUT_DIR / f"{TOP}.def"
 ERC_SPEC = LAYOUT_DIR / f"erc-supply-spec-{TOP}.json"
 ERC_REPORT = LAYOUT_DIR / f"erc-supply-report-{TOP}.json"
@@ -327,30 +335,18 @@ def static_gate_problems(requests: dict[str, dict]) -> list[str]:
     return problems
 
 
-def sta_steps(requests: dict[str, dict]) -> list[dict]:
-    """The STA sessions in run order, as plan steps: `klt sta` on each session's own request file.
-
-    Every session times the DEF its request names: a placeholder under the
-    preview, the layout-of-record DEF once the runner has chained it in
-    (this corner's own build for the layout-of-record corner, its staged
-    copy for every other corner).
-    """
-    return [
-        {"stage": stage, "cmd": ["sta", REQUEST_NAMES[stage]], "request": requests[stage]}
-        for stage in STA_STAGES
-    ]
+def request_argv(stage: str) -> list[str]:
+    return [REQUEST_SUBCOMMANDS[stage], REQUEST_NAMES[stage]]
 
 
 def plan(requests: dict[str, dict]) -> list[dict]:
     """Build the dry-run stage plan from this corner's resolved requests."""
-    return [
-        {"stage": "place_and_route", "cmd": ["place-and-route", REQUEST_NAMES["place_and_route"]],
-         "request": requests["place_and_route"]},
-        *sta_steps(requests),
-        {"stage": "extract", "cmd": ["extract", REQUEST_NAMES["extract"]], "request": requests["extract"]},
-        {"stage": "lvs", "cmd": ["lvs", REQUEST_NAMES["lvs"]], "request": requests["lvs"]},
-        {"stage": "drc", "cmd": drc_argv(PLAN_GDS), "request": None},
+    steps = [
+        {"stage": stage, "cmd": request_argv(stage), "request": requests[stage]}
+        for stage in REQUEST_SUBCOMMANDS
     ]
+    steps.append({"stage": "drc", "cmd": drc_argv(PLAN_GDS), "request": None})
+    return steps
 
 
 # ---------------------------------------------------------------------------
@@ -442,8 +438,7 @@ def timing_coverage(sta: dict) -> dict:
         "timing_status": sta.get("timing_status"),
         "constraint_completeness": {
             "status": cc.get("status"),
-            "unconstrained_endpoints": (cc.get("unconstrained_endpoints") or {}).get("count"),
-            "unclocked_registers": (cc.get("unclocked_registers") or {}).get("count"),
+            **sta_constraint_counts(cc),
             "unconstrained_endpoint_sample": (cc.get("unconstrained_endpoints") or {}).get("sample") or [],
             "unclocked_register_sample": (cc.get("unclocked_registers") or {}).get("sample") or [],
         },
@@ -714,7 +709,7 @@ def run_corner(
         current = "place_and_route"
         staged_netlist, input_digest = stage_netlist(work)
         write_input(current, run_flow.chain_par(requests[current], str(staged_netlist)))
-        par = runner(["place-and-route", REQUEST_NAMES[current]], work, env)
+        par = runner(request_argv(current), work, env)
         record(current, par)
         paths = {
             "def": need(par, "def_path", current),
@@ -726,16 +721,15 @@ def run_corner(
             timed_hash = run_flow.sha256_file(timed)
             timed_source = "this corner's own build, which is the layout of record"
 
-        for step in sta_steps(requests):
-            current = step["stage"]
-            stage_input = write_input(current, run_flow.chain_sta(step["request"], str(timed)))
-            record(current, runner(step["cmd"], work, env), stage_input)
+        for current in STA_STAGES:
+            stage_input = write_input(current, run_flow.chain_sta(requests[current], str(timed)))
+            record(current, runner(request_argv(current), work, env), stage_input)
 
         current = "extract"
         out = extract_output(work).resolve()
         out.parent.mkdir(parents=True, exist_ok=True)
         write_input(current, run_flow.chain_extract(requests[current], paths["gds"], str(out)))
-        record(current, runner(["extract", REQUEST_NAMES[current]], work, env))
+        record(current, runner(request_argv(current), work, env))
         if not out.is_file():
             # Fall back to the envelope's own path; a missing field raises here
             # rather than handing LVS a netlist that does not exist.
@@ -748,7 +742,7 @@ def run_corner(
 
         current = "lvs"
         write_input(current, run_flow.chain_lvs(requests[current], paths["extracted"], paths["verilog"]))
-        record(current, runner(["lvs", REQUEST_NAMES[current]], work, env))
+        record(current, runner(request_argv(current), work, env))
 
         current = "drc"
         klt_from = drc_klt_from or pinned_drc_release(coverage)
@@ -928,13 +922,15 @@ def build_record_meta(
 
     def readout(stage: str) -> dict:
         env = results.get(stage) or {}
+        counts = sta_constraint_counts(env.get("constraint_completeness") or {})
         return {
             "status": env.get("status"),
             "timing_status": env.get("timing_status"),
             "clock_targets": env.get("clock_targets"),
             **{key: env.get(key) for key in STA_TIMING_FIELDS},
-            "unclocked_registers": ((env.get("constraint_completeness") or {}).get("unclocked_registers") or {}).get("count"),
-            "unconstrained_endpoints": ((env.get("constraint_completeness") or {}).get("unconstrained_endpoints") or {}).get("count"),
+            # Stage readouts serialize the register count first.
+            "unclocked_registers": counts["unclocked_registers"],
+            "unconstrained_endpoints": counts["unconstrained_endpoints"],
             "worst_setup_path": env.get("worst_setup_path"),
             "worst_paths_by_group": env.get("worst_paths_by_group"),
         }

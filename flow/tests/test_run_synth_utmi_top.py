@@ -894,6 +894,12 @@ def test_main_hands_fv_run_the_command_prefix_and_the_resolved_requests(publicat
     assert calls[0][2] is calls[1][2] and calls[0][2]["PDK"] == "sky130A"
     (archived,) = publication.records.parent.glob("artifacts/*/request-gatelevel-fv.json")
     assert run_flow.load_json(archived) == gatelevel
+    # The record names the same cell models, in the same order, as were submitted.
+    (record,) = set(publication.records.glob("*.md")) - set(publication.parsed)
+    stage = run_flow.parse_record_meta(record.read_text(encoding="utf-8"))["stages"]["gate_level_functional_verification"]
+    libs_ref = root / "sky130A" / "libs.ref"
+    submitted = run_flow.load_json(archived)["sources"][:-1]  # all but the trailing DUT
+    assert [Path(s).relative_to(libs_ref).as_posix() for s in submitted] == stage["cell_models"]
 
 
 def structural_verdict(comb_loops: int, multi_driven: int, has_critical: bool) -> dict:

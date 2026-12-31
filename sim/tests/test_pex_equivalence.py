@@ -224,3 +224,14 @@ def test_envelope_status_must_be_pass(dp_case):
     env["status"] = "error"
     ok, rows = pex_equivalence.check_equivalence(env, tb, DP_REFERENCE)
     assert not ok and any("envelope status" in r["verdict"] for r in rows)
+
+
+def test_request_traversal_keeps_repeats_and_rejects_an_empty_request():
+    unit = {"process": "tt", "temperature_c": 27, "supply_v": {"vsup": 3.3}}
+    tb = {"corners": {"units": [unit, unit]}, "measurements": [{"name": "a"}, {"name": "a"}]}
+    assert pex_equivalence.expected_pairs(tb) == [("tt/3.300V/27C", "a")] * 4
+    assert list(pex_equivalence.extracted_corners({}, tb)) == [
+        ("tt/3.300V/27C", 3.3, {"a": None})] * 2
+    for empty in ({}, {**tb, "measurements": []}, {**tb, "corners": {"units": []}}):
+        with pytest.raises(ValueError, match="no corner units or no measurements"):
+            pex_equivalence.expected_pairs(empty)

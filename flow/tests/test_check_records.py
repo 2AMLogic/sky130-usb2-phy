@@ -21,7 +21,6 @@ from __future__ import annotations
 import copy
 import errno
 import functools
-import hashlib
 import io
 import json
 import os
@@ -41,6 +40,7 @@ sys.path.insert(0, str(FLOW_DIR))
 
 import check_records  # noqa: E402
 import run_flow  # noqa: E402
+from harness.integrity import prefixed_sha256_bytes as sha256_bytes  # noqa: E402
 from record_projections import (  # noqa: E402
     CLOCK_PORTS,
     RECORD_META_CLOSE,
@@ -48,10 +48,6 @@ from record_projections import (  # noqa: E402
     clock_domain_coverage,
 )
 from run_flow import read_record_meta as read_meta  # noqa: E402
-
-
-def sha256_bytes(data: bytes) -> str:
-    return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
 def real_record_paths() -> list[Path]:
@@ -423,7 +419,9 @@ def test_a_record_is_parsed_as_what_read_text_gives_and_hashed_as_its_bytes(tmp_
     assert check_records.extract_record_meta(text, path, check_records.Findings()) == {
         "record_id": "x"
     }
-    assert reads.digest(path) == sha256_bytes(data)
+    expected_digest = "sha256:e2fd31ee238a8ed3e25ad41e37cca6b51e465578a9a9f9344f2bf099a499bcbd"
+    assert sha256_bytes(data) == expected_digest
+    assert reads.digest(path) == expected_digest
 
 
 # --------------------------------------------------------------------------
@@ -1165,6 +1163,18 @@ def test_a_standing_record_of_a_live_experiment_with_a_malformed_input_entry_fai
         "must carry `path` and `content_hash`" in message
         for message in findings_msg(findings, "freshness")
     ), findings.items
+
+
+def test_superseded_record_ids_accept_only_nonblank_strings():
+    metas = [
+        {},
+        {"supersedes": None},
+        {"supersedes": ""},
+        {"supersedes": " \t"},
+        {"supersedes": ["prior"]},
+        {"supersedes": "\tprior "},
+    ]
+    assert check_records.superseded_record_ids(metas) == {"prior"}
 
 
 def test_superseded_record_is_exempt_from_freshness(synth_sandbox: Path):
@@ -5849,11 +5859,15 @@ def current_postlayout_record() -> tuple[Path, dict]:
     return path, read_meta(path)
 
 
-def test_postlayout_coverage_inputs_are_decoded_once_per_lint(monkeypatch: pytest.MonkeyPatch):
-    """Every post-layout record's coverage shares one decode of each input."""
+def test_postlayout_coverage_inputs_are_decoded_and_derived_once_per_lint(monkeypatch: pytest.MonkeyPatch):
+    """Every post-layout record's coverage shares one decode of each input and
+    one derivation; the next lint derives its own."""
     path, meta = current_postlayout_record()
     by_filename = {p.name: read_meta(p) for p in path.parent.glob("*.md")}
     reads = check_records.FileReads()
+    coverage = meta["stages"]["functional_verification"]["clock_domain_coverage"]
+    expected = coverage_disagreements(path, ZERO_COVERAGE, dict(coverage))
+    coverage.update(ZERO_COVERAGE)
     inputs = {
         reads._find(check_records.REPO_ROOT / rel).data: rel
         for rel in (ASBUILT_NETLIST, check_records.POSTLAYOUT_OUTPUT_PATHS["sdf"])
@@ -5867,13 +5881,61 @@ def test_postlayout_coverage_inputs_are_decoded_once_per_lint(monkeypatch: pytes
         return real_text(self)
 
     monkeypatch.setattr(check_records._Read, "text", counting_text)
+    real_coverage = check_records.clock_domain_coverage
+    derivations: list[None] = []
+
+    def counting_coverage(netlist_text, sdf_text):
+        derivations.append(None)
+        return real_coverage(netlist_text, sdf_text)
+
+    monkeypatch.setattr(check_records, "clock_domain_coverage", counting_coverage)
+
+    def compare(reader):
+        findings = check_records.Findings()
+        check_records.check_postlayout(
+            meta, path, findings, by_filename=by_filename, reads=reader
+        )
+        reported = findings_about(findings, path)
+        assert [f for f in reported if "clock_domain_coverage" in f[1]] == expected
 
     for _ in range(2):
-        check_records.check_postlayout(
-            meta, path, check_records.Findings(), by_filename=by_filename, reads=reads
-        )
+        compare(reads)
 
     assert sorted(decoded) == sorted(inputs.values())
+    assert len(derivations) == 1
+
+    compare(check_records.FileReads())
+
+    assert sorted(decoded) == sorted([*inputs.values()] * 2)
+    assert len(derivations) == 2
+
+
+def test_postlayout_failed_coverage_derivation_is_reported_for_every_record(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A derivation that raises is tried once, and each eligible record says so."""
+    path, meta = current_postlayout_record()
+    by_filename = {p.name: read_meta(p) for p in path.parent.glob("*.md")}
+    reads = check_records.FileReads()
+    attempts: list[None] = []
+
+    def failing_coverage(netlist_text, sdf_text):
+        attempts.append(None)
+        raise RuntimeError("no clock tree")
+
+    monkeypatch.setattr(check_records, "clock_domain_coverage", failing_coverage)
+
+    for record in (path, path.with_name("another-record.md")):
+        findings = check_records.Findings()
+        check_records.check_postlayout(
+            meta, record, findings, by_filename=by_filename, reads=reads
+        )
+        assert (
+            f"{record.name}: clock_domain_coverage could not be re-derived from the "
+            "committed netlist and SDF: no clock tree"
+        ) in findings_msg(findings, "postlayout")
+
+    assert len(attempts) == 1
 
 
 def test_postlayout_sdf_is_read_once_for_provenance_and_coverage(monkeypatch: pytest.MonkeyPatch):

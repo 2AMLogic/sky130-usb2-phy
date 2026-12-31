@@ -51,9 +51,7 @@ import re
 from collections.abc import Callable
 from pathlib import Path
 
-from . import append_only as ao, artifact_manifest as am, matrix as mx, results as rs
-from .integrity import (  # noqa: F401  (re-exported for callers and tests)
-    check_record_header, load_json_bytes, parse_fields, read_text_bytes, sha256_bytes, sha256_file)
+from . import append_only as ao, artifact_manifest as am, integrity, matrix as mx, results as rs
 
 REQUIRED_FIELDS = ("Record ID", "Status", "Claim", "Netlist provenance", "Corner matrix run",
                    "Statistical convention", "Result", "Links", "Timestamp / author", "Supersedes")
@@ -111,7 +109,7 @@ def manifest_reader() -> ManifestReader:
         if not path.is_file():
             return None
         raw, data, errors = am.read_manifest(path)
-        digest = sha256_bytes(raw) if raw is not None else None
+        digest = integrity.sha256_bytes(raw) if raw is not None else None
         return digest, data, errors
 
     return read
@@ -215,9 +213,9 @@ def check_evidence_dir(cdir: Path, rid: str, record_sha_of_manifest: str | None,
         raw = manifest_path.read_bytes()
     except OSError as exc:
         return [f"{rid}: unreadable JSON {manifest_path.name} ({exc})"], None, kept
-    if record_sha_of_manifest and sha256_bytes(raw) != record_sha_of_manifest:
+    if record_sha_of_manifest and integrity.sha256_bytes(raw) != record_sha_of_manifest:
         problems.append(f"{rid}: evidence.json sha256 does not match the one cited in the record's Links")
-    m = load_json_bytes(raw, manifest_path.name, problems, rid)
+    m = integrity.load_json_bytes(raw, manifest_path.name, problems, rid)
     if not isinstance(m, dict):
         return problems, None, kept
     if m.get("record_id") != rid:
@@ -233,7 +231,7 @@ def check_evidence_dir(cdir: Path, rid: str, record_sha_of_manifest: str | None,
     for name, digest in files.items():
         if name in on_disk:
             raw = (cdir / name).read_bytes()
-            if sha256_bytes(raw) != digest:
+            if integrity.sha256_bytes(raw) != digest:
                 problems.append(f"{rid}: {name} sha256 mismatch (evidence was altered)")
             if keep is not None and keep(name):
                 kept[name] = raw
@@ -250,9 +248,9 @@ def check_pass_record(exp_dir: Path, cdir: Path, rid: str, m: dict, matrix: mx.M
     later open of each would hand back."""
     problems: list[str] = []
     try:
-        tb = json.loads(read_text_bytes(inputs["tb.json"]))
-        request = json.loads(read_text_bytes(inputs["request.json"]))
-        report = json.loads(read_text_bytes(inputs["report.json"]))
+        tb = json.loads(integrity.read_text_bytes(inputs["tb.json"]))
+        request = json.loads(integrity.read_text_bytes(inputs["request.json"]))
+        report = json.loads(integrity.read_text_bytes(inputs["report.json"]))
     except KeyError as exc:
         return [f"{rid}: {UNREADABLE_EVIDENCE} ({missing_file(cdir / exc.args[0])})"]
     except ValueError as exc:
@@ -293,7 +291,7 @@ def check_pass_record(exp_dir: Path, cdir: Path, rid: str, m: dict, matrix: mx.M
     if not report_job_id or report_job_id != m.get("job_id"):
         problems.append(f"{rid}: batch job id missing or inconsistent with evidence.json")
     snap = exp_dir / "netlist-snapshots" / f"{rid}.spice"
-    if snap.is_file() and (report.get("environment") or {}).get("netlist_sha256") != sha256_file(snap):
+    if snap.is_file() and (report.get("environment") or {}).get("netlist_sha256") != integrity.sha256_file(snap):
         problems.append(f"{rid}: snapshot sha256 differs from the netlist hash in the klt envelope")
     for r in results:
         if f"{r['corner_id']}.log" not in m["files"]:
@@ -322,7 +320,7 @@ def lint_experiment(exp_dir: Path, read_pins: Callable[[], dict] | None = None,
     for rec in sorted(records.glob("*.md")) if records.is_dir() else []:
         rid = rec.stem
         rids.add(rid)
-        fields, text, errs = check_record_header(rec, records, REQUIRED_FIELDS)
+        fields, text, errs = integrity.check_record_header(rec, records, REQUIRED_FIELDS)
         problems += errs
         if fields is None:
             continue

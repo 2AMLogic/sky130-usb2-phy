@@ -15,6 +15,7 @@ from harness import evidence_lint as lint
 from harness import evidence_store as es
 from harness import matrix as mx
 from harness import mismatch_lint
+from harness.integrity import check_record_header, parse_fields, sha256_bytes, sha256_file
 
 SIM = Path(__file__).resolve().parents[1]
 EXP = SIM / "smoke-inverter"
@@ -82,7 +83,7 @@ def test_clean_tree_and_new_record_are_accepted(repo):
     m["record_id"] = new
     mp = e / f"corners/{new}/evidence.json"
     mp.write_text(json.dumps(m, indent=2, sort_keys=True) + "\n")
-    rec = re.sub(r"evidence\.json sha256 `[0-9a-f]{64}`", f"evidence.json sha256 `{lint.sha256_file(mp)}`", rec)
+    rec = re.sub(r"evidence\.json sha256 `[0-9a-f]{64}`", f"evidence.json sha256 `{sha256_file(mp)}`", rec)
     (e / f"records/{new}.md").write_text(rec)
     assert problems(repo) == []
 
@@ -205,7 +206,7 @@ def committed(repo):
     """`(cdir, manifest path, cited sha256)`: the committed PASS record's evidence directory."""
     cdir = repo / f"sim/smoke-inverter/corners/{PASS_RID}"
     mp = cdir / "evidence.json"
-    return cdir, mp, lint.sha256_file(mp)
+    return cdir, mp, sha256_file(mp)
 
 
 @pytest.mark.parametrize("cite, findings", [
@@ -256,8 +257,8 @@ def test_the_cited_digest_is_over_the_bytes_on_disk_not_the_decoded_text(committ
     assert mp.read_text() == lf.decode()
     want = json.loads(mp.read_text())
     opened = track_opens(monkeypatch, {mp})
-    assert lint.check_evidence_dir(cdir, PASS_RID, lint.sha256_bytes(crlf)) == ([], want, {})
-    assert lint.check_evidence_dir(cdir, PASS_RID, lint.sha256_bytes(lf)) == ([DIGEST_FINDING], want, {})
+    assert lint.check_evidence_dir(cdir, PASS_RID, sha256_bytes(crlf)) == ([], want, {})
+    assert lint.check_evidence_dir(cdir, PASS_RID, sha256_bytes(lf)) == ([DIGEST_FINDING], want, {})
     assert opened == [mp, mp]
 
 
@@ -272,7 +273,7 @@ def test_the_manifest_is_parsed_as_read_text_decodes_it(committed, variant):
     mp.write_bytes(raw)
     want = read_text_json(mp)
     want = ([], want, {}) if isinstance(want, dict) else ([want], None, {})
-    assert lint.check_evidence_dir(cdir, PASS_RID, lint.sha256_bytes(raw)) == want
+    assert lint.check_evidence_dir(cdir, PASS_RID, sha256_bytes(raw)) == want
 
 
 def test_a_caller_naming_members_gets_back_the_bytes_they_were_hashed_from(committed, monkeypatch):
@@ -366,8 +367,8 @@ def test_the_header_check_hands_back_the_text_it_parsed(tmp_path, monkeypatch):
     readme.write_text("not a record\n")
     opened = track_opens(monkeypatch, {rec, readme})
     fields = {"Record ID": "20261114-130000-abc1234", "Status": "PASS"}
-    assert lint.check_record_header(rec, records, ("Record ID",)) == (fields, RECORD_TEXT, [])
-    assert lint.check_record_header(readme, records, ("Record ID",)) == (
+    assert check_record_header(rec, records, ("Record ID",)) == (fields, RECORD_TEXT, [])
+    assert check_record_header(readme, records, ("Record ID",)) == (
         None, None, ["README.md: not a <YYYYMMDD>-<HHMMSS>-<sha> record id"])
     assert opened == [rec]
 
@@ -798,7 +799,7 @@ def test_the_committed_tree_passes_the_lint_reading_each_input_once(monkeypatch)
     inputs = corner_inputs()
     assert {p.name for p in inputs} == set(INPUT_NAMES)
     assert {json.loads((p.parent / "corners.json").read_text())["schema"] for p in inputs} == {mx.SCHEMA, mx.SCHEMA_V2}
-    assert {lint.parse_fields((p.parents[2] / "records" / f"{p.parent.name}.md").read_text())["Status"]
+    assert {parse_fields((p.parents[2] / "records" / f"{p.parent.name}.md").read_text())["Status"]
             for p in inputs} == {"PASS", "FAIL"}
     corner, campaigns = pin_records()
     assert corner and campaigns

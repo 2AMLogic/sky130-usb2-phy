@@ -41,6 +41,10 @@ and post-layout drivers, the flow lint and the signoff gate.
 the same readers. `POSTLAYOUT_OUTPUT_PATHS` names the committed SPEF and SDF
 derived from that build.
 
+`UTMI_NOMINAL_CORNER` (#1660) is the corner of decision record 0017's nominal
+roles, synthesis and the SDF delay, shared by the physical and post-layout
+drivers and the signoff gate.
+
 This module uses only the standard library. Callers supply all input data.
 """
 
@@ -51,6 +55,7 @@ import re
 from collections.abc import Iterable
 from pathlib import Path
 
+UTMI_NOMINAL_CORNER = "tt_025C_1v80"
 LAYOUT_OF_RECORD_CORNER = "ss_n40C_1v60"
 LAYOUT_OF_RECORD_DECISION = "spec/decision-records/0017-utmi-top-layout-of-record.md"
 # Repo-relative paths of the layout-of-record outputs, by role.
@@ -180,6 +185,15 @@ STA_TIMING_FIELDS: tuple[str, ...] = (
     "setup_violation_count",
     "hold_violation_count",
 )
+
+
+def sta_constraint_counts(completeness: dict) -> dict:
+    """Flatten the STA constraint_completeness counts, with None for a missing count."""
+    return {
+        key: (completeness.get(key) or {}).get("count")
+        for key in ("unconstrained_endpoints", "unclocked_registers")
+    }
+
 
 RECORD_META_OPEN = "<!-- record-meta"
 RECORD_META_CLOSE = "-->"

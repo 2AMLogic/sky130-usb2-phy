@@ -108,6 +108,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     pass_problem,
     sdf_dropped_counts,
     sdf_is_annotated,
+    sta_constraint_counts,
     supply_net_correspondence,
     supply_to_signal_pairings,
     utmi_erc_fields,
@@ -135,11 +136,8 @@ RECORD_ID_RE = re.compile(
     r"^(?P<date>\d{8})-(?P<time>\d{6})-(?P<sha>[0-9a-f]{7,40})-(?P<corner>[A-Za-z0-9_]+)$"
 )
 
-# Dotted paths into a record's `record-meta` JSON block. A missing path, or a
-# `None` where `None` is not allowed, is condition 1.
-REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = (
-    # (dotted path, may_be_null)
-    ("schema", False),
+# Runs shared by the full-flow, synthesis-only and post-layout tables below.
+_RTL_HEADER_FIELDS: tuple[tuple[str, bool], ...] = (
     ("record_id", False),
     ("experiment", False),
     ("corner", False),
@@ -149,9 +147,20 @@ REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = (
     ("design.hdl_toplevel", False),
     ("design.sources", False),
     ("design.anchors_design_claim", False),
+)
+_CORNER_MATRIX_FIELDS: tuple[tuple[str, bool], ...] = (
     ("corner_matrix.committed", False),
     ("corner_matrix.run", False),
     ("corner_matrix.subset_justification", True),
+)
+
+# Dotted paths into a record's `record-meta` JSON block. A missing path, or a
+# `None` where `None` is not allowed, is condition 1.
+REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = (
+    # (dotted path, may_be_null)
+    ("schema", False),
+    *_RTL_HEADER_FIELDS,
+    *_CORNER_MATRIX_FIELDS,
     ("timing.corner", False),
     ("timing.worst_slack_ns", False),
     ("timing.total_negative_slack_ns", False),
@@ -210,19 +219,9 @@ VALID_RECORD_KINDS = {
 SYNTH_ONLY_REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = (
     ("schema", False),
     ("record_kind", False),
-    ("record_id", False),
-    ("experiment", False),
-    ("corner", False),
-    ("created_utc", False),
-    ("git_revision", False),
-    ("supersedes", True),
-    ("design.hdl_toplevel", False),
-    ("design.sources", False),
-    ("design.anchors_design_claim", False),
+    *_RTL_HEADER_FIELDS,
     ("design.clock_note", False),
-    ("corner_matrix.committed", False),
-    ("corner_matrix.run", False),
-    ("corner_matrix.subset_justification", True),
+    *_CORNER_MATRIX_FIELDS,
     ("stages.synthesize.status", False),
     ("stages.synthesize.instance_count", False),
     ("stages.synthesize.flip_flop_count", False),
@@ -379,15 +378,7 @@ PHYSICAL_REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = tuple(
 POSTLAYOUT_REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = (
     ("schema", False),
     ("record_kind", False),
-    ("record_id", False),
-    ("experiment", False),
-    ("corner", False),
-    ("created_utc", False),
-    ("git_revision", False),
-    ("supersedes", True),
-    ("design.hdl_toplevel", False),
-    ("design.sources", False),
-    ("design.anchors_design_claim", False),
+    *_RTL_HEADER_FIELDS,
     ("design.netlist.path", False),
     ("design.netlist.sha256", False),
     ("design.netlist.physical_record", False),
@@ -395,9 +386,7 @@ POSTLAYOUT_REQUIRED_FIELDS: tuple[tuple[str, bool], ...] = (
     ("design.layout.gds.sha256", False),
     ("design.layout.def.path", False),
     ("design.layout.def.sha256", False),
-    ("corner_matrix.committed", False),
-    ("corner_matrix.run", False),
-    ("corner_matrix.subset_justification", True),
+    *_CORNER_MATRIX_FIELDS,
     ("stages.parasitics_extract.status", False),
     ("stages.parasitics_extract.input_content_hash", False),
     ("stages.parasitics_extract.spef.path", False),
@@ -891,6 +880,16 @@ class FileReads:
             self.text(REPO_ROOT / POSTLAYOUT_OUTPUT_PATHS["sdf"]),
         )
 
+    @cached_property
+    def clock_coverage(self) -> dict | Exception:
+        """Clock-domain coverage of `clock_coverage_inputs`, derived once per
+        lint, or the error deriving it raised, for every eligible record to
+        report. Ask only when both inputs are there."""
+        try:
+            return clock_domain_coverage(*self.clock_coverage_inputs)
+        except Exception as exc:
+            return exc.with_traceback(None)
+
     def rtl_sources(self) -> list[str]:
         """The repo's `rtl/usb_*.v` paths, repo-relative and sorted, listed once."""
         if self._rtl_sources is None:
@@ -1380,6 +1379,13 @@ def check_corner_matrix(
 FROZEN_EXPERIMENTS = frozenset({"smoke-utmi_stub"})
 
 
+def _predecessor_id(meta: dict) -> str | None:
+    prior = meta.get("supersedes")
+    if not isinstance(prior, str):
+        return None
+    return prior.strip() or None
+
+
 def superseded_record_ids(metas: list[dict]) -> set[str]:
     """Every record id that some other record names in its `supersedes` field.
 
@@ -1392,9 +1398,9 @@ def superseded_record_ids(metas: list[dict]) -> set[str]:
     """
     ids: set[str] = set()
     for meta in metas:
-        prior = meta.get("supersedes")
-        if isinstance(prior, str) and prior.strip():
-            ids.add(prior.strip())
+        prior_id = _predecessor_id(meta)
+        if prior_id is not None:
+            ids.add(prior_id)
     return ids
 
 
@@ -1926,10 +1932,10 @@ def check_netlist_delta_disclosure(
             continue
         if record_id <= NETLIST_DELTA_DISCLOSURE_CUTOFF:
             continue  # grandfathered: minted before the rule (decision record 0009)
-        prior_id = meta.get("supersedes")
-        if not isinstance(prior_id, str) or not prior_id.strip():
+        prior_id = _predecessor_id(meta)
+        if prior_id is None:
             continue
-        prior = by_id.get(prior_id.strip())
+        prior = by_id.get(prior_id)
         if prior is None:
             continue
         stages = meta.get("stages")
@@ -1957,7 +1963,7 @@ def check_netlist_delta_disclosure(
             findings.add(
                 "synthesis-only",
                 f"{name}: stages.synthesize.netlist.sha256 differs from superseded "
-                f"{prior_id.strip()} and stages.synthesize.netlist_delta is missing -- "
+                f"{prior_id} and stages.synthesize.netlist_delta is missing -- "
                 "changed netlist bytes must disclose the klt-version delta and state "
                 "structural equivalence (rule 8f, decision record 0009)",
             )
@@ -2032,12 +2038,12 @@ def find_chain_anomalies(
     children: dict[str, list[str]] = {}
     for _, meta in parsed:
         record_id = meta.get("record_id")
-        prior = meta.get("supersedes")
         if not isinstance(record_id, str) or not record_id:
             continue
-        if not isinstance(prior, str) or not prior.strip():
+        prior_id = _predecessor_id(meta)
+        if prior_id is None:
             continue
-        children.setdefault(prior.strip(), []).append(record_id)
+        children.setdefault(prior_id, []).append(record_id)
     for target, successors in sorted(children.items()):
         if len(successors) < 2:
             continue
@@ -2723,12 +2729,12 @@ def check_physical(
             )
         cc = sta.get("constraint_completeness") or {}
         rcc = cov.get("constraint_completeness") or {}
-        for key in ("unconstrained_endpoints", "unclocked_registers"):
-            if rcc.get(key) != (cc.get(key) or {}).get("count"):
+        for key, count in sta_constraint_counts(cc).items():
+            if rcc.get(key) != count:
                 findings.add(
                     tag,
                     f"{name}: timing.coverage.constraint_completeness.{key} is {rcc.get(key)!r} "
-                    f"but {sta_name} counts {(cc.get(key) or {}).get('count')!r}",
+                    f"but {sta_name} counts {count!r}",
                 )
         sta_stage = stages.get("sta") if isinstance(stages.get("sta"), dict) else {}
         if sta_stage.get("timing_status") != sta.get("timing_status"):
@@ -3222,12 +3228,10 @@ def check_postlayout(
         or reads.digest(netlist_path) == hashed.get(netlist_rel)
     ):
         # Re-derive coverage only from the bytes this run actually used.
-        try:
-            derived = clock_domain_coverage(netlist_text, sdf_text)
-        except Exception as exc:
-            derived = None
-            findings.add(tag, f"{name}: clock_domain_coverage could not be re-derived from the committed netlist and SDF: {exc}")
-        if derived is not None:
+        derived = reads.clock_coverage
+        if isinstance(derived, Exception):
+            findings.add(tag, f"{name}: clock_domain_coverage could not be re-derived from the committed netlist and SDF: {derived}")
+        else:
             if domains != derived["clock_domains"]:
                 findings.add(tag, f"{name}: clock_domain_coverage.clock_domains is {domains} but the committed netlist and SDF give {derived['clock_domains']}")
             if (coverage.get("annotated_instances"), coverage.get("instances")) != (derived["annotated_instances"], derived["instances"]):
@@ -3248,10 +3252,10 @@ def check_supersession_kinds(
     A target absent from this experiment is not this rule's finding.
     """
     for path, meta in parsed:
-        prior = meta.get("supersedes")
-        if not (isinstance(prior, str) and prior.strip()):
+        prior_id = _predecessor_id(meta)
+        if prior_id is None:
             continue
-        target = by_id.get(prior.strip())
+        target = by_id.get(prior_id)
         if target is None:
             continue
         if target.get("record_kind") != meta.get("record_kind"):
@@ -3259,7 +3263,7 @@ def check_supersession_kinds(
             other = target.get("record_kind") or "full-flow"
             findings.add(
                 "physical" if kind == RECORD_KIND_PHYSICAL else "required-field",
-                f"{path.name}: a {kind} record supersedes {prior.strip()}, a {other} record -- "
+                f"{path.name}: a {kind} record supersedes {prior_id}, a {other} record -- "
                 "supersession stays within one record kind",
             )
 
