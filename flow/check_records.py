@@ -97,6 +97,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     STA_TIMING_FIELDS,
     SYNTH_REPORT_FILENAME,
     RecordMetaMarkerError,
+    analog_erc_connectivity_clean,
     analog_erc_fields,
     clock_domain_coverage,
     fv_counts,
@@ -2179,7 +2180,7 @@ def _check_analog_erc_substrate_isolation(
             f"{name}: frozen {report_name} did not decide substrate isolation "
             f"(required={ERC_SUBSTRATE_WORK_ID!r}, checked={rep_short_checked!r}, inapplicable={rep_short_inapp!r})",
         )
-    if report.get("erc_status") != "clean" or report.get("erc_finding_count") != 0 or report.get("erc_findings"):
+    if not analog_erc_connectivity_clean(report):
         findings.add(
             tag,
             f"{name}: frozen {report_name} is not clean "

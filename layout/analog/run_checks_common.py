@@ -61,6 +61,7 @@ from record_projections import (  # noqa: E402
     SKY130_ISOLATION_LAYERS,
     SUPPLY_SHORT_RULE,
     TIE_RULE,
+    analog_erc_connectivity_clean,
     analog_erc_fields,
     format_record_meta,
     is_pinned_erc_deck,
@@ -167,11 +168,7 @@ def erc_argv(cfg: LeafConfig) -> list[str]:
 
 def erc_findings(rep: dict, supply_nets: tuple[str, str]) -> list[str]:
     failures: list[str] = []
-    if (
-        rep.get("erc_status") != "clean"
-        or rep.get("erc_finding_count") != 0
-        or rep.get("erc_findings")
-    ):
+    if not analog_erc_connectivity_clean(rep):
         failures.append(
             f"ERC erc_status {rep.get('erc_status')!r} with "
             f"{rep.get('erc_finding_count')!r} finding(s): {rep.get('erc_findings')}"
