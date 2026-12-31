@@ -1166,16 +1166,16 @@ def check_required_fields(meta: dict, path: Path, findings: Findings) -> None:
 # --------------------------------------------------------------------------
 def check_append_only_manifest(
     records_dir: Path,
-    digests: dict[str, str],
+    record_names: set[str],
     findings: Findings,
     *,
     reads: FileReads,
 ) -> None:
     """Layer 1: every manifest line matches a file on disk, and vice versa.
 
-    `digests` maps each top-level record's name to the digest of its one read
-    in `lint_experiment`. A manifest line naming anything the Markdown scan
-    does not cover is hashed here, as before.
+    `record_names` contains the top-level Markdown names discovered by the
+    scan, including any that disappeared before their first read. Every
+    manifest entry takes its on-disk digest from `reads`.
 
     The grammar is the one layer 2 parses with as well (issue #689), so the
     two layers cannot disagree about which digests a manifest declares; the
@@ -1192,17 +1192,14 @@ def check_append_only_manifest(
         findings.add("append-only", f"{manifest_path.name}:{lineno}: malformed entry {raw!r}")
 
     for name, expected in sorted(parsed.entries.items()):
-        if name in digests:
-            actual = digests[name]
-        else:
-            actual = reads.digest(records_dir / name)
-            if actual is None:
-                findings.add(
-                    "append-only",
-                    f"{name} is listed in MANIFEST.sha256 but is not on disk -- "
-                    "records are append-only and are never deleted",
-                )
-                continue
+        actual = reads.digest(records_dir / name)
+        if actual is None and name not in record_names:
+            findings.add(
+                "append-only",
+                f"{name} is listed in MANIFEST.sha256 but is not on disk -- "
+                "records are append-only and are never deleted",
+            )
+            continue
         if actual != expected:
             findings.add(
                 "append-only",
@@ -1210,7 +1207,7 @@ def check_append_only_manifest(
                 "a correction mints a new record that names the old one in `supersedes`",
             )
 
-    for name in sorted(set(digests) - set(parsed.entries)):
+    for name in sorted(record_names.difference(parsed.entries)):
         findings.add(
             "append-only",
             f"{name} is on disk but absent from MANIFEST.sha256 -- "
@@ -3641,13 +3638,16 @@ def lint_experiment(
         )
         return None
 
-    record_paths = sorted(p for p in records_dir.glob("*.md"))
+    record_paths = sorted(records_dir.glob("*.md"))
     if not record_paths:
         findings.add("records", f"{records_dir} contains no records")
 
-    digests = {path.name: reads.digest(path) for path in record_paths}
+    record_names = set()
+    for path in record_paths:
+        reads.digest(path)  # Take the first read in scan order, before checking the manifest.
+        record_names.add(path.name)
 
-    check_append_only_manifest(records_dir, digests, findings, reads=reads)
+    check_append_only_manifest(records_dir, record_names, findings, reads=reads)
     print(f"  append-only  : {experiment}: {len(record_paths)} record(s) checked against MANIFEST.sha256")
 
     parsed: list[tuple[Path, dict]] = []
