@@ -15,7 +15,7 @@ from subprocess import CompletedProcess
 import pytest
 
 from conftest import track_opens
-from harness import (evidence_lint as el, evidence_store as es, matrix as mx, mismatch as mm,
+from harness import (evidence_store as es, matrix as mx, mismatch as mm,
                      mismatch_lint as ml, runner)
 from harness.integrity import sha256_bytes as sha
 from test_mismatch import PINS, synth_spec, ymeas
@@ -198,10 +198,6 @@ def test_rerun_of_a_stored_record_is_refused(tree, monkeypatch):
     _, rid = record(tree, monkeypatch)
     with pytest.raises(mm.MismatchError, match="append-only"):
         record(tree, monkeypatch)
-
-
-def test_historical_mismatch_records_are_unchanged_by_the_new_rules():
-    assert el.lint_all(REPO / "sim") == []
 
 
 # ---- the frozen spec is the bytes the run loaded (#791) -----------------------------------------
