@@ -361,6 +361,20 @@ def test_se_receiver_testbench_inputs_are_fresh():
     assert subprocess.run([sys.executable, str(script), "--check"]).returncode == 0
 
 
+def test_missing_threshold_request_is_recreated_on_rewrite(tmp_path, monkeypatch):
+    copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", tmp_path)
+    request = tmp_path / "se-receiver-dp-thresholds/testbench/tb.json"
+    original = request.read_bytes()
+    request.unlink()
+
+    with pytest.raises(FileNotFoundError) as exc:
+        gen.main(["--check"])
+    assert Path(exc.value.filename) == request
+    assert gen.main([]) == 0
+    assert request.read_bytes() == original
+
+
 @pytest.mark.parametrize("lbl", LINES)
 @pytest.mark.parametrize("filename", ["tb.json", "tb-full.json"])
 @pytest.mark.parametrize("before,after", [

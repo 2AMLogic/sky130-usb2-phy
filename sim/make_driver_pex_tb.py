@@ -20,12 +20,12 @@ if __spec__ and __spec__.parent:
     from .harness.pex_runner import deck_includes, expand_input_path
     from .make_pex_dut_shims import declaration
     from .make_se_receiver_tb import circuit_lines, read_pex_deck, reorder_instances
-    from .tb_targets import check_or_write
+    from .tb_targets import refresh_existing
 else:
     from harness.pex_runner import deck_includes, expand_input_path
     from make_pex_dut_shims import declaration
     from make_se_receiver_tb import circuit_lines, read_pex_deck, reorder_instances
-    from tb_targets import check_or_write
+    from tb_targets import refresh_existing
 
 SIM = Path(__file__).resolve().parent
 CELL = "differential_driver"
@@ -68,12 +68,7 @@ def targets():
 
 
 def main(argv):
-    try:
-        rendered = list(targets())
-    except ValueError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 2
-    return check_or_write(SIM, rendered, "--check" in argv, create_missing=False)
+    return refresh_existing(SIM, targets(), argv)
 
 
 if __name__ == "__main__":

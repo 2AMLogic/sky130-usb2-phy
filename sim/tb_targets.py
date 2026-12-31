@@ -36,3 +36,17 @@ def check_or_write(root, targets, check, *, create_missing):
             print(f"  sim/{rel}", file=sys.stderr)
         return 1
     return 0
+
+
+def refresh_existing(root, targets, argv):
+    """Render all targets before checking or rewriting them in existing directories.
+
+    Report a rendering `ValueError` on stderr and return 2. For a missing output
+    file, `--check` raises FileNotFoundError and rewrite creates the file.
+    """
+    try:
+        rendered = list(targets)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    return check_or_write(root, rendered, "--check" in argv, create_missing=False)

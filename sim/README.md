@@ -88,7 +88,7 @@ sim/
   make_dplus_pullup_load_tb.py renders the three host-load endpoint benches and refreshes the D+ pull-up PEX probes (--check)
   make_pex_dut_shims.py        refresh the five schematic-leg PEX DUTs from design/netlist (--check)
   make_driver_pex_tb.py        renders the driver's post-layout signal-quality deck from the schematic deck (--check)
-  tb_targets.py                stale-file check / rewrite loop shared by the four make_*_tb.py generators
+  tb_targets.py                shared check / rewrite loop and render-before-write helper for the driver and SE receiver
   harness/                     matrix.py results.py runner.py evidence_lint.py append_only.py
   tests/                       toolchain-free tests (pytest)
   <experiment-slug>/           e.g. smoke-inverter
