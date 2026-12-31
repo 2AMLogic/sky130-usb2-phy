@@ -17,13 +17,13 @@ import sys
 from pathlib import Path
 
 from conftest import load_entry
-from harness import pex_runner, runner
+from harness import pex_inputs, pex_runner, runner
 
 SIM = Path(__file__).resolve().parents[1]
 BENCH = "diff-receiver-pex"
 CFG = load_entry(BENCH).BENCH
 DECK = CFG.tb().parent / json.loads(CFG.tb().read_text())["netlist"]
-[INCLUDE] = pex_runner.deck_includes(DECK.read_text())
+[INCLUDE] = pex_inputs.deck_includes(DECK.read_text())
 SHIM = DECK.parent / INCLUDE
 RID = "20261201-120000-abcdef1"  # synthetic: never collides with a committed run id
 
@@ -111,7 +111,7 @@ def test_deck_with_multiple_includes_inlines_each_in_order(tmp_path):
     (tmp_path / "b.spice").write_bytes(b"* b\n")
     deck = tmp_path / "deck.spice"
     deck.write_bytes(b'* deck\n.include "a.spice"\n.INC b.spice\n')
-    body = runner.snapshot_body(tmp_path, deck.name, pex_runner.deck_includes(deck.read_text()))
+    body = runner.snapshot_body(tmp_path, deck.name, pex_inputs.deck_includes(deck.read_text()))
     assert body == (b'* deck\n.include "a.spice"\n.INC b.spice\n'
                     b"\n* ---- included: a.spice ----\n* a\n"
                     b"\n* ---- included: b.spice ----\n* b\n")

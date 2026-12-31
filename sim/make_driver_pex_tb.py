@@ -17,13 +17,13 @@ from itertools import takewhile
 from pathlib import Path
 
 if __spec__ and __spec__.parent:
-    from .harness.pex_runner import deck_includes, expand_input_path
+    from .harness.pex_inputs import deck_includes, expand_input_path
     from .make_pex_dut_shims import (
         circuit_lines, declared_pins, read_pex_deck, reorder_instances, schematic_dut_include,
     )
     from .tb_targets import refresh_existing
 else:
-    from harness.pex_runner import deck_includes, expand_input_path
+    from harness.pex_inputs import deck_includes, expand_input_path
     from make_pex_dut_shims import (
         circuit_lines, declared_pins, read_pex_deck, reorder_instances, schematic_dut_include,
     )
