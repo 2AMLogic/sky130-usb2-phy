@@ -1167,6 +1167,18 @@ def test_a_standing_record_of_a_live_experiment_with_a_malformed_input_entry_fai
     ), findings.items
 
 
+def test_superseded_record_ids_accept_only_nonblank_strings():
+    metas = [
+        {},
+        {"supersedes": None},
+        {"supersedes": ""},
+        {"supersedes": " \t"},
+        {"supersedes": ["prior"]},
+        {"supersedes": "\tprior "},
+    ]
+    assert check_records.superseded_record_ids(metas) == {"prior"}
+
+
 def test_superseded_record_is_exempt_from_freshness(synth_sandbox: Path):
     """A superseded record of a live experiment is not retro-failed when an input changes.
 
