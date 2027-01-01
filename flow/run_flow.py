@@ -483,15 +483,14 @@ POWER_CONNECTIVITY_NOTE = (
     "`gate-level-verilog` compare cannot see supply nets at all, so "
     "`status: \"match\"` alone is NOT a full-LVS pass -- this flow gates on "
     "both, and treats a `mismatch` here as a gate failure and an `unchecked` "
-    "or absent block as UNVERIFIED. `expected_nets` comes from the committed "
-    "`request-lvs-utmi_stub.json`: it makes the check absolute (each supply "
-    "pin must reach the net named here) rather than merely self-consistent "
-    "across instances. `unchecked_expected_pins` names any declared pin the "
-    "check never resolved -- a non-empty list means part of this verdict was "
-    "silently not asked (klayout-tools#1978) and this flow fails on it. Note "
-    "that `power_pins` can also over-report: klayout-tools#2076 -- a dangling "
-    "signal output is admitted as a power pin when the design has no other "
-    "carrier of that pin name."
+    "or absent block as UNVERIFIED. `expected_nets` makes the check absolute "
+    "(each supply pin must reach the net named here) rather than merely "
+    "self-consistent across instances. `unchecked_expected_pins` names any "
+    "declared pin the check never resolved -- a non-empty list means part of "
+    "this verdict was silently not asked (klayout-tools#1978) and this flow "
+    "fails on it. Note that `power_pins` can also over-report: "
+    "klayout-tools#2076 -- a dangling signal output is admitted as a power "
+    "pin when the design has no other carrier of that pin name."
 )
 
 
