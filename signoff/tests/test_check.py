@@ -49,7 +49,7 @@ needs_pinned_klt = pytest.mark.skipif(
 
 
 class _Stage:
-    """Copies the real tree's files into one test's throwaway tree, each once.
+    """Copies the real tree's files into a throwaway tree, each once.
 
     Several items name the same inputs. For example, a leaf GDS is both an
     item 2 inventory member and a native-check input. Each test gets its own
@@ -77,11 +77,10 @@ class _Stage:
             shutil.copy(source, _mk(self._root / source.relative_to(self._real_root)))
 
 
-@pytest.fixture()
-def tree(tmp_path, monkeypatch):
-    """A copy of the signoff dir plus every file an inventory lists."""
+def _stage_tree(root: Path) -> None:
+    """Copy the signoff directory and its evidence inputs into root."""
     check = _load_check()
-    stage = _Stage(REAL_ROOT, tmp_path)
+    stage = _Stage(REAL_ROOT, root)
     stage.adopt(SIGNOFF, ignore=("tests",))
     names = [v[0] for v in check.ANCHORED.values()]
     for name in names:
@@ -128,7 +127,7 @@ def tree(tmp_path, monkeypatch):
         # The gate takes only the greatest record name of each leaf. Ask it
         # here, while check.REPO_ROOT is still the real tree.
         latest = check._latest_leaf_record(leaf, {})
-        _mk(tmp_path / f"flow/analog-layout-{leaf}/records/{latest}.md").touch()
+        _mk(root / f"flow/analog-layout-{leaf}/records/{latest}.md").touch()
         gds = f"layout/analog/{leaf}/{leaf}.gds"
         stage.copy(REAL_ROOT / gds)
         erc_spec = f"layout/analog/{leaf}/erc-supply-spec.json"
@@ -175,7 +174,22 @@ def tree(tmp_path, monkeypatch):
     stage.copy(REAL_ROOT / "docs" / "characterization.md")
     # klt resolves a `scope: repo` input path against the repo root it finds
     # from the evidence file; give the copy one.
-    (tmp_path / ".git").mkdir()
+    (root / ".git").mkdir()
+
+
+@pytest.fixture(scope="module")
+def staged_tree(tmp_path_factory) -> Path:
+    """Build the shared tree once. Tests must only modify their own copies."""
+    root = tmp_path_factory.mktemp("staged")
+    _stage_tree(root)
+    return root
+
+
+@pytest.fixture()
+def tree(staged_tree, tmp_path, monkeypatch):
+    """Give each test its own writable copy and a fresh checker."""
+    shutil.copytree(staged_tree, tmp_path, dirs_exist_ok=True)
+    check = _load_check()
     monkeypatch.setattr(check, "REPO_ROOT", tmp_path)
     monkeypatch.setattr(check, "SIGNOFF_DIR", tmp_path / "signoff")
     monkeypatch.setattr(check, "MANIFEST", tmp_path / "signoff" / "block-manifest.json")
@@ -199,7 +213,7 @@ def test_fresh_copy_passes(tree):
     assert check.check_inventory_members()
 
 
-def test_the_fixture_copies_each_input_once(request, monkeypatch):
+def test_staging_copies_each_input_once(tmp_path, monkeypatch):
     """Each input copy, native LVS report read and UTMI records scan occurs once."""
     copied = []
     real_copyfile = shutil.copyfile
@@ -221,7 +235,7 @@ def test_the_fixture_copies_each_input_once(request, monkeypatch):
         return real_copyfile(source, dest, *args, **kwargs)
 
     monkeypatch.setattr(shutil, "copyfile", copyfile)
-    request.getfixturevalue("tree")
+    _stage_tree(tmp_path)
     repeated = sorted({dest for dest in copied if copied.count(dest) > 1})
     assert copied
     assert not repeated, f"copied more than once: {repeated}"
