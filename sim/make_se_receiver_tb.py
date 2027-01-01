@@ -13,8 +13,12 @@ uniform dp->dm substitution of one file.
 The short and full PEX requests take their analysis and seven externally visible
 measurements from the same threshold spec. Each request supplies its own corners
 and execution settings. The deck those requests name shares its stimulus cards with
-the threshold and Monte Carlo decks; only the DUT instance line differs. A PEX deck
-keeps its own DUT `.include` declaration, which must resolve to the leaf's shim.
+the threshold and Monte Carlo decks; only the DUT instance line differs. Every
+deck wires that line from one pin-to-node map per leaf, keyed in the schematic
+export's pin order: the threshold and Monte Carlo decks follow it (the latter moves
+only the output node), and the PEX deck takes the keys in the extracted header's
+alphabetical order. A PEX deck keeps its own DUT `.include` declaration, which must
+resolve to a shim declaring the leaf's pins in that order.
 
 The `se-receiver-mismatch` campaign file likewise takes its sweep and the `spice`
 of the probes the threshold bench defines, on the Monte Carlo deck's output node.
@@ -97,12 +101,19 @@ DIFF_PEX_PREAMBLE = """* diff-receiver-pex -- sky130 differential receiver sensi
 
 
 def params(leaf):
+    """The leaf's derived identity, including `nets`: the DUT's pin-to-node map.
+
+    `nets` is keyed by the schematic export's pin order (VDD VSS in out). Every
+    deck wires its DUT instance from it; `sorted(nets)` is the extracted header's
+    pin order, which the PEX deck and its shim must agree on.
+    """
     din, rxout, pol, sib = LEAVES[leaf]
+    nets = {"VDD": "vddr", "VSS": "0", din: "in", rxout: "rx" + leaf}
     return {
         "leaf": leaf,
         "din": din,                      # DP / DM, the swept line node
         "rxout": rxout,                  # RXDP / RXDM, the logic output
-        "rxl": "rx" + leaf,             # rxdp / rxdm, the .meas node
+        "rxl": nets[rxout],              # rxdp / rxdm, the .meas node
         "rxdd": "rxdd" + leaf[-1],      # rxddp / rxddm, the MC deck instance node
         "pol": pol,                      # D+ / D-
         "cell": f"se_receiver_{leaf}",
@@ -110,6 +121,7 @@ def params(leaf):
         "pex_bench": f"se-receiver-{leaf}-pex",
         "sib_pol": LEAVES[sib][2],
         "sib_exp": f"se-receiver-{sib}-thresholds",
+        "nets": nets,
     }
 
 
@@ -196,6 +208,7 @@ def tb_spec(p):
 
 
 def thresholds_deck(p):
+    """The schematic bench: the DUT instance wired in the schematic export's pin order."""
     return f"""{DERIVED_BY}
 * {p['exp']} -- sky130 single-ended {p['pol']} receiver switching threshold and output levels
 *
@@ -215,10 +228,12 @@ def thresholds_deck(p):
 * The {p['sib_pol']} receiver is a separate cell with its own experiment
 * (sim/{p['sib_exp']}/).
 
-""" + CIRCUIT_BODY.format(dut_nets=f"vddr 0 in {p['rxl']}", cell=p["cell"])
+""" + CIRCUIT_BODY.format(dut_nets=" ".join(p["nets"].values()), cell=p["cell"])
 
 
 def mc_deck(p):
+    """The Monte Carlo deck: the threshold deck's wiring with only the output node moved."""
+    nets = {**p["nets"], p["rxout"]: p["rxdd"]}
     return f"""{DERIVED_BY}
 * se-receiver-mismatch ({p['pol']}) -- sky130 single-ended {p['pol']} receiver switching threshold under local device mismatch
 *
@@ -233,7 +248,7 @@ def mc_deck(p):
 * mismatch). The deterministic negative control replaces exactly the XR2 length 14 in the
 * appended design netlist with 60 (a fixed divider-ratio skew that moves VREF past 2.0 V).
 
-""" + CIRCUIT_BODY.format(dut_nets=f"vddr 0 in {p['rxdd']}", cell=p["cell"])
+""" + CIRCUIT_BODY.format(dut_nets=" ".join(nets.values()), cell=p["cell"])
 
 
 def pex_title(bench):
@@ -246,6 +261,7 @@ def pex_deck(p, include):
 
     `include` is the DUT shim's path as the deck declares it.
     """
+    nets = p["nets"]
     return f"""{pex_title(p['pex_bench'])}sky130 single-ended {p['pol']} receiver thresholds, post-layout (klt pex)
 *
 * Post-layout counterpart of sim/{p['exp']}: identical circuit body, measurements and
@@ -264,7 +280,7 @@ def pex_deck(p, include):
 
 .include "{include}"
 
-""" + CIRCUIT_BODY.format(dut_nets=f"in {p['rxl']} vddr 0", cell=p["cell"])
+""" + CIRCUIT_BODY.format(dut_nets=" ".join(nets[pin] for pin in sorted(nets)), cell=p["cell"])
 
 
 def pex_measurements(tb):
@@ -315,9 +331,25 @@ def diff_pex_deck(schematic_deck, include, schematic_pins, pex_pins):
     return DIFF_PEX_PREAMBLE.format(include=include) + body
 
 
-def pex_targets(bench, analysis, measurements, render_deck, *, matches_shim, expected_shim,
+def is_dut_shim(path, cell, pins, basename=None):
+    """Whether `path` is an existing file, named `basename` when given, whose single
+    `.subckt` declares `cell` with exactly `pins`, in that order."""
+    return (path.is_file() and (basename is None or path.name == basename)
+            and declared_pins(path, cell) == pins)
+
+
+def pex_targets(bench, analysis, measurements, render_deck, *, cell, pins, basename=None,
                 preserve_formatting=False):
-    """Yield both PEX requests, then each resolved deck in request order."""
+    """Yield both PEX requests, then each resolved deck in request order.
+
+    Each request's deck must carry one `.include` that resolves, beside the deck, to
+    a DUT shim declaring `cell` with exactly `pins` -- the order `render_deck` wires
+    its instance lines in, so both legs of a klt pex run connect one net to one pin.
+    `basename` additionally fixes the shim's file name.
+    """
+    expected = f"a {cell} DUT shim with pins {' '.join(pins)}"
+    if basename:
+        expected = f"{basename}, {expected}"
     validated_netlists = set()
     decks = {}
     for filename in ("tb.json", "tb-full.json"):
@@ -332,9 +364,10 @@ def pex_targets(bench, analysis, measurements, render_deck, *, matches_shim, exp
         if netlist not in validated_netlists:
             named, deck, deck_text = read_pex_deck(SIM, bench, netlist, pex_title(bench))
             includes = deck_includes(deck_text)
-            if len(includes) != 1 or not matches_shim(named.parent / expand_input_path(includes[0])):
+            shim = named.parent / expand_input_path(includes[0]) if len(includes) == 1 else None
+            if shim is None or not is_dut_shim(shim, cell, pins, basename):
                 raise ValueError(f"{bench}: {named} must have a single .include that resolves "
-                                 f"to {expected_shim}, found {includes}")
+                                 f"to {expected}, found {includes}")
             validated_netlists.add(netlist)
             decks[deck] = includes[0]
         yield rel, text
@@ -382,11 +415,9 @@ def targets():
         yield f"{MC_BENCH}/testbench/se_rx_{leaf}_mc_tb.spice", mc_deck(p)
 
         probes = list(pex_measurements(tb))
-        shim = f"{p['cell']}_pex_dut.spice"
         yield from pex_targets(
             p["pex_bench"], tb["analysis"], probes, partial(pex_deck, p),
-            matches_shim=lambda path: path.name == shim and path.is_file(),
-            expected_shim=shim,
+            cell=p["cell"], pins=sorted(p["nets"]), basename=f"{p['cell']}_pex_dut.spice",
         )
 
     source = SIM / "diff-receiver-sensitivity/testbench"
@@ -401,8 +432,7 @@ def targets():
     yield from pex_targets(
         bench, tb["analysis"], measurements,
         partial(diff_pex_deck, schematic, schematic_pins=schematic_pins, pex_pins=pex_pins),
-        matches_shim=lambda path: path.is_file() and declared_pins(path, DIFF_CELL) == pex_pins,
-        expected_shim=f"a {DIFF_CELL} DUT shim with pins {' '.join(pex_pins)}",
+        cell=DIFF_CELL, pins=pex_pins,
         preserve_formatting=True,
     )
 
