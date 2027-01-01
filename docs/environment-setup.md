@@ -118,12 +118,13 @@ cat ~/.ciel/sky130A/SOURCES             # confirm: open_pdks f6eeac7dad085ffcc82
 
 This creates `~/.ciel/sky130A` / `sky130B` (symlinks into
 `~/.ciel/ciel/sky130/versions/<hash>/...`) — one directory per sky130
-variant, with the release's full library set. This repo's digital flow
-uses **`sky130A`** (the standard open-source variant carrying
-`sky130_fd_sc_hd`). Do not narrow the install with ciel's `-l <library>`
-option: the §8 smoke test synthesizes against `sky130_fd_sc_hd`, and an
-install limited to `sky130_fd_pr` passes the §6 `klt pdk find` check yet
-fails §8 with `standard-cell library 'sky130_fd_sc_hd' not found`.
+variant, with ciel's default sky130 library set (six libraries, including
+`sky130_fd_sc_hd`). This repo's digital flow uses **`sky130A`** (the
+standard open-source variant carrying `sky130_fd_sc_hd`). Do not narrow
+the install with ciel's `-l <library>` option: the §8 smoke test
+synthesizes against `sky130_fd_sc_hd`, and an install limited to
+`sky130_fd_pr` passes the §6 `klt pdk find` check yet fails §8 with
+`standard-cell library 'sky130_fd_sc_hd' not found`.
 
 The PDK root is `~/.ciel`. Do not leave a second tree from the retired
 installer around: the harness and flow search `$PDK_ROOT`, then `~/.ciel`, and
