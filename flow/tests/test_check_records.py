@@ -2307,23 +2307,20 @@ def test_unconstrained_timing_sentinel_is_not_a_stand_in_for_not_run(synth_sandb
 
 def test_falsely_passing_gate_level_result_fails(synth_sandbox: Path):
     def lie(meta):
-        meta["stages"]["gate_level_functional_verification"]["status"] = "pass"
+        gl = meta["stages"]["gate_level_functional_verification"]
+        gl.update(status="pass", passed_count=gl["test_count"] - 1, failed_count=1)
 
-    gl = read_meta(synth_record(synth_sandbox))["stages"]["gate_level_functional_verification"]
-    if gl["failed_count"] == 0:
-        pytest.skip("committed gate-level run has no failures to hide")
-    assert "synthesis-only" in checks_in(mutate_synth(synth_sandbox, lie))
+    messages = findings_msg(mutate_synth(synth_sandbox, lie), "synthesis-only")
+    assert any("gate-level status is 'pass' but" in msg for msg in messages), messages
 
 
 def test_gate_level_failures_must_be_named(synth_sandbox: Path):
-    gl = read_meta(synth_record(synth_sandbox))["stages"]["gate_level_functional_verification"]
-    if gl["failed_count"] == 0:
-        pytest.skip("committed gate-level run has no failures")
-
     def drop(meta):
-        meta["stages"]["gate_level_functional_verification"]["failing_tests"] = []
+        gl = meta["stages"]["gate_level_functional_verification"]
+        gl.update(status="fail", passed_count=gl["test_count"] - 1, failed_count=1, failing_tests=[])
 
-    assert "synthesis-only" in checks_in(mutate_synth(synth_sandbox, drop))
+    messages = findings_msg(mutate_synth(synth_sandbox, drop), "synthesis-only")
+    assert any("every failure must be named" in msg for msg in messages), messages
 
 
 def test_unhashed_source_fails(synth_sandbox: Path):
@@ -2546,12 +2543,12 @@ def test_non_reproducible_netlist_without_normalisation_fails(synth_sandbox: Pat
 
 def test_undisclosed_structural_finding_fails(synth_sandbox: Path):
     def hide(meta):
-        meta["stages"]["synthesize"]["comb_loop_finding"] = ""
+        synth = meta["stages"]["synthesize"]
+        synth["structural"] = {"has_critical": True}
+        synth["comb_loop_finding"] = ""
 
-    structural = read_meta(synth_record(synth_sandbox))["stages"]["synthesize"]["structural"]
-    if not structural.get("has_critical"):
-        pytest.skip("committed synthesis reported no structural finding")
-    assert "synthesis-only" in checks_in(mutate_synth(synth_sandbox, hide))
+    messages = findings_msg(mutate_synth(synth_sandbox, hide), "synthesis-only")
+    assert any("comb_loop_finding does not disclose it" in msg for msg in messages), messages
 
 
 def test_synthesis_only_corner_subset_requires_justification(synth_sandbox: Path):
