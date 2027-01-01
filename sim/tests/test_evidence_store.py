@@ -506,10 +506,8 @@ def make_repo(tmp_path, entries, files=None, manifests=None):
     for rel, data in (files or {}).items():
         (r / rel).parent.mkdir(parents=True, exist_ok=True)
         (r / rel).write_bytes(data)
-    g = ["git", "-C", str(r), "-c", "user.email=t@t", "-c", "user.name=t"]
-    subprocess.run([*g, "init", "-q", "-b", "main"], check=True)
-    subprocess.run([*g, "add", "-A"], check=True)
-    subprocess.run([*g, "commit", "-qm", "b"], check=True)
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=r, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=r, check=True)
     return r
 
 
