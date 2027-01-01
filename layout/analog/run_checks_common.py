@@ -205,25 +205,16 @@ def measure_isolation_layers(gds_path: Path, top: str, erc_spec: dict) -> dict:
     measured: dict[str, dict] = {}
     for name, info in SKY130_ISOLATION_LAYERS.items():
         layer_num, dtype = (int(part) for part in info["layer"].split("/"))
-        idx = ly.find_layer(layer_num, dtype)
-        if idx is None:
-            measured[name] = {
-                "layer": info["layer"],
-                "role": info["role"],
-                "shape_count": 0,
-                "merged_polygons": 0,
-                "area_um2": 0.0,
-            }
-        else:
-            raw = kdb.Region(cell.begin_shapes_rec(idx))
-            merged = raw.merged()
-            measured[name] = {
-                "layer": info["layer"],
-                "role": info["role"],
-                "shape_count": raw.count(),
-                "merged_polygons": merged.count(),
-                "area_um2": round(merged.area() * scale, 4),
-            }
+        idx = ly.layer(layer_num, dtype)
+        raw = kdb.Region(cell.begin_shapes_rec(idx))
+        merged = raw.merged()
+        measured[name] = {
+            "layer": info["layer"],
+            "role": info["role"],
+            "shape_count": raw.count(),
+            "merged_polygons": merged.count(),
+            "area_um2": round(merged.area() * scale, 4),
+        }
     isolation_boxes_declared = any(
         bool(tie.get("isolation_boxes")) for tie in erc_spec.get("ties", []) if isinstance(tie, dict)
     )
