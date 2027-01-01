@@ -6,11 +6,13 @@ one entry per stored object, naming it by sha256. The entry shape mirrors klt's 
 `klt artifact verify` can read; it is re-implemented here because CI must not need klt.
 
 Checks: schema, `artifact:<key>` URIs only (no bucket / endpoint / presigned URL may be written
-to the repo), and that no stored object's bytes are also committed. "Also committed" means a
-tracked file under the entry's run directory (name = `<bench>/<run-id>/<file>`) with the entry's file
-name, or whose sha256 equals the entry's and whose path runs through that run directory. A byte-identical
-frozen copy of a source file (e.g. the run's tb.json next to the committed testbench) is not a
-duplicate; the same bytes under that run's own evidence path are.
+to the repo), that every entry of `<bench>-<run-id>.manifest.json` is named `<bench>/<run-id>/<path>`
+for that one run, and that no stored object's bytes are also committed. `<path>` may be nested, as
+a post-layout run's per-corner files are; the run ID is always the second part of the name. "Also
+committed" means a tracked file under a directory named `<run-id>` that has an entry's file name,
+or a tracked file under such a directory, or itself named `<run-id>.<ext>`, whose sha256 equals an
+entry's. A byte-identical frozen copy of a source file (e.g. the run's tb.json next to the
+committed testbench) is not a duplicate; the same bytes under that run's own evidence path are.
 """
 
 from __future__ import annotations
@@ -18,7 +20,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from .integrity import read_text_bytes, sha256_file
 
@@ -114,61 +116,49 @@ def tracked_files(repo: Path) -> tuple[list[str] | None, str]:
     return [p for p in r.stdout.split("\0") if p], ""
 
 
-def tracked_parts(tracked: list[str]) -> tuple[list[tuple[str, list[str], str, str]], dict[str, list[int]]]:
-    """`(split, index)` for the tracked paths outside `manifests/`, built once per repository check
-    rather than once per manifest. `split` holds `(rel, dirs, base, stem)` in Git's order; `index`
-    holds positions in `split` by each directory component and filename stem, the two ways a path
-    can fall in a run's scope."""
-    split: list[tuple[str, list[str], str, str]] = []
-    index: dict[str, list[int]] = {}
-    for rel in tracked:
-        if rel.startswith("manifests/"):
-            continue
-        dirs = rel.split("/")
-        base = dirs.pop()
-        stem = Path(rel).stem
-        for key in {*dirs, stem}:
-            index.setdefault(key, []).append(len(split))
-        split.append((rel, dirs, base, stem))
-    return split, index
+def paths_by_run(tracked: list[str]) -> dict[str, list[PurePosixPath]]:
+    """The tracked paths, in Git's order, by each directory component and by filename stem: the two
+    ways a path can belong to a run. Built once per repository check."""
+    index: dict[str, list[PurePosixPath]] = {}
+    for path in map(PurePosixPath, tracked):
+        for key in {*path.parts[:-1], path.stem}:
+            index.setdefault(key, []).append(path)
+    return index
 
 
-def _duplicate_problems(repo: Path, manifest: dict, label: str,
-                        split: list[tuple[str, list[str], str, str]],
-                        index: dict[str, list[int]]) -> list[str]:
-    """Stored objects whose bytes are also committed (see the module docstring for the match rule),
-    among the tracked paths `tracked_parts` split and indexed. `manifest` must be one
-    that `load_manifest_bytes` returned with no problems; entries are not re-validated here."""
-    entries = []
-    for e in manifest["entries"]:
-        parts = (e.get("name") or "").split("/")
-        entries.append((e, parts[-2] if len(parts) >= 3 else None, parts[-1]))
-    run_dirs = {rd for _, rd, _ in entries if rd is not None}
-    has_unscoped = any(rd is None for _, rd, _ in entries)
+def manifest_run(entries: list[dict], label: str) -> tuple[str, list[str]]:
+    """`(run id, problems)` for the entries of `<bench>-<run-id>.manifest.json`: each must be named
+    `<bench>/<run-id>/<path>`, as `evidence_store.store_files` names it, and all for the same run.
+    `<path>` may be nested. A hyphenated file name splits into bench and run ID in more than one
+    place, so one name fitting the file name does not settle the run for the others."""
+    run, problems = "", []
+    for i, e in enumerate(entries):
+        bench, _, rest = (e.get("name") or "").partition("/")
+        this, _, member = rest.partition("/")
+        if not (bench and this and member) or f"{bench}-{this}.manifest.json" != label:
+            problems.append(f"{label}: entry {i}: name {e.get('name')!r} is not <bench>/<run-id>/<path> "
+                            "for the run this manifest is named after")
+        elif this != (run := run or this):
+            problems.append(f"{label}: entry {i}: name {e['name']!r} is for run {this!r}, "
+                            f"but an earlier entry is for run {run!r}")
+    return run, problems
+
+
+def _duplicate_problems(repo: Path, entries: list[dict], label: str, paths: list[PurePosixPath],
+                        run: str) -> list[str]:
+    """Stored objects that are also committed (see the module docstring for the match rule), among
+    `paths`, the tracked paths `paths_by_run` holds for `run`. `entries` must have come through
+    `load_manifest_bytes` and `manifest_run` with no problems; they are not re-validated here.
+    A path is reported once per way it matches, against the first entry it matches."""
+    by_base = {e["name"].rsplit("/", 1)[-1]: e["name"] for e in reversed(entries)}
+    by_sha = {e["sha256"]: e["name"] for e in reversed(entries)}
     problems = []
-    # An unscoped entry matches anywhere; otherwise only paths under some entry's run ID can match,
-    # each visited once and in Git's order.
-    candidates = split if has_unscoped else [
-        split[pos] for pos in sorted({pos for rd in run_dirs for pos in index.get(rd, ())})]
-    for rel, dirs, base, stem in candidates:
-        scoped = [(e, rd, eb) for e, rd, eb in entries if rd is None or rd in dirs or stem == rd]
-        for e, rd, eb in scoped:
-            if rd and rd in dirs and base == eb:
-                problems.append(f"{label}: stored object {e['name']} is also committed at {rel}")
-        sizes = {e["size"] for e, _, _ in scoped}
-        if not sizes:
-            continue
-        path = repo / rel
-        if not path.is_file():
-            continue
-        fsize = path.stat().st_size
-        if fsize not in sizes:
-            continue
-        digest = sha256_file(path)
-        for e, rd, eb in scoped:
-            if e["size"] == fsize and e["sha256"] == digest:
-                problems.append(f"{label}: stored object {e.get('name') or e['sha256']} "
-                                f"(sha256 {digest[:12]}...) has its bytes committed at {rel}")
+    for path in paths:
+        if run in path.parts[:-1] and path.name in by_base:
+            problems.append(f"{label}: stored object {by_base[path.name]} is also committed at {path}")
+        if (repo / path).is_file() and (digest := sha256_file(repo / path)) in by_sha:
+            problems.append(f"{label}: stored object {by_sha[digest]} "
+                            f"(sha256 {digest[:12]}...) has its bytes committed at {path}")
     return problems
 
 
@@ -183,14 +173,16 @@ def check_manifests(repo: Path, paths: list[Path]) -> list[str]:
     loaded = []
     for p in paths:
         _, data, errs = read_manifest(p)
-        problems += errs
         if data is not None and not errs:
-            loaded.append((p, data))
+            run, errs = manifest_run(data["entries"], p.name)
+            if not errs:
+                loaded.append((p.name, data["entries"], run))
+        problems += errs
     if loaded:
         tracked, err = tracked_files(repo)
         if tracked is None:
             return problems + [f"cannot list tracked files to check for committed duplicates ({err})"]
-        split, index = tracked_parts(tracked)
-        for p, data in loaded:
-            problems += _duplicate_problems(repo, data, p.name, split, index)
+        index = paths_by_run(tracked)
+        for label, entries, run in loaded:
+            problems += _duplicate_problems(repo, entries, label, index.get(run, []), run)
     return problems

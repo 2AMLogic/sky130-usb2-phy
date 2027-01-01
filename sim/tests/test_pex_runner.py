@@ -777,6 +777,55 @@ def test_rows_lifted_from_an_unrequested_corner_exit_3(tmp_path, monkeypatch, ca
     assert f"{2 * n_meas} MISMATCH(ES) ({facts['rows'] + n_meas} rows)" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize(("full", "repeat", "ok_rows", "missing"), [
+    (False, "supply", 36, 18), (False, "unit", 36, 18), (False, "name", 36, 2),
+    (True, "supply", 810, 18), (True, "unit", 810, 18), (True, "name", 810, 45)],
+    ids=["tb-supply-collision", "tb-repeated-unit", "tb-repeated-name",
+         "tb-full-supply-collision", "tb-full-repeated-unit", "tb-full-repeated-name"])
+def test_a_request_naming_one_pair_twice_exits_3(tmp_path, monkeypatch, capsys, full, repeat,
+                                                  ok_rows, missing):
+    """Issue #2072: the shared gate credited one delta row to every expected pair of
+    the same (corner id, measurement), so a request naming a pair twice passed on
+    the unmodified request's envelope -- the differential receiver runner exited 0
+    with 54 ok rows over 36 delta rows. Each row now matches one pair: a second tt
+    unit (at 3.30049 V, the same 3.300V corner id), the repeated unit or the
+    repeated measurement name finds its rows taken, and the runner exits 3 on
+    either differential receiver request. The extracted grader still reads every
+    requested corner off the original envelope."""
+    cfg = cfg_of("diff-receiver-pex")
+    scratch = scratch_repo(tmp_path, cfg)
+    request = cfg.tb(scratch, full=full)
+    original = json.loads(request.read_text())
+    submitted = copy.deepcopy(original)
+    tt = next(u for u in submitted["corners"]["units"] if pex_equivalence.unit_corner_id(u) == TT)
+    if repeat == "supply":
+        submitted["corners"]["units"].append({**tt, "supply_v": {"vsup": 3.30049}})
+    elif repeat == "unit":
+        submitted["corners"]["units"].append(dict(tt))
+    else:
+        submitted["measurements"].append(dict(submitted["measurements"][0]))
+    request.write_text(json.dumps(submitted))
+    env = envelope_from_reference(cfg, tb=original)
+    assert len(env["delta"]) == ok_rows < len(
+        pex_equivalence.expected_pairs(submitted)) == ok_rows + missing
+    fake_klt(monkeypatch, env)
+    freeze_clock(monkeypatch)
+    argv = ["--full"] if full else []
+    assert invoke(cfg, [*argv, "--stage-dir", str(tmp_path / "work")], scratch) == 3
+    stage = tmp_path / "work" / RID
+    assert (stage / request.name).read_bytes() == request.read_bytes()
+    equiv = json.loads((stage / "equivalence.json").read_text())
+    assert not equiv["equivalent"]
+    verdicts = [r["verdict"] for r in equiv["rows"]]
+    assert verdicts.count("ok") == ok_rows
+    assert sum(v.startswith("missing delta row") for v in verdicts) == missing
+    assert len(verdicts) == ok_rows + missing
+    assert f"{missing} MISMATCH(ES) ({ok_rows + missing} rows)" in capsys.readouterr().out
+    grading = json.loads((stage / "grading.json").read_text())
+    assert set(grading["corners"]) == set(requested_corner_ids(original))
+    assert grading["corners"][TT]["supply_v"] == (3.30049 if repeat == "supply" else 3.3)
+
+
 @pytest.mark.parametrize(("results", "expected"), [((2, 3), 2), ((3, 4), 3), ((0, 4), 4)])
 @pytest.mark.parametrize("argv", [[], ["--bench", "both"]])
 def test_both_driver_benches_run_and_return_the_first_error(monkeypatch, argv, results, expected):

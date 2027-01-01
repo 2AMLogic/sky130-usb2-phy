@@ -9,8 +9,8 @@ ladder resistor of the D+ pull-up. This swaps each instance for the testbench wr
     python3 make_mm_netlist.py --check   # exit 1 if the committed file is stale
 """
 
+import argparse
 import re
-import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -28,7 +28,13 @@ def render() -> str:
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(
+        description="Regenerate dplus_pullup_mm.spice from design/netlist/dplus_pullup.spice.",
+        allow_abbrev=False,
+    )
+    parser.add_argument("--check", action="store_true", help="write nothing and exit 1 if the netlist is stale")
+    args = parser.parse_args()
     text = render()
-    if "--check" in sys.argv:
+    if args.check:
         raise SystemExit(0 if DST.read_text() == text else 1)
     DST.write_text(text)

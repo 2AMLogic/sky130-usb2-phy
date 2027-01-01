@@ -14,7 +14,7 @@ below, and where this file disagrees with any of them, the source wins.
 |---|---|
 | Which T1 rows are met, and why | [`signoff/signoff-report.json`](../signoff/signoff-report.json), the committed `klt signoff` verdict (regenerate with `python3 signoff/check.py --regen`); [`signoff/README.md`](../signoff/README.md) is the row-by-row disclosure |
 | Recorded analog results | [`docs/characterization.md`](characterization.md) and the records it cites |
-| What is startable, in progress or held | [`WORK_PLAN.md`](../WORK_PLAN.md), the generated label snapshot; compare it with live labels |
+| What is startable, in progress or held | The live [open issues](https://github.com/2AMLogic/sky130-usb2-phy/issues): `loom:issue` means startable, `loom:building` in progress, `loom:blocked` or `loom:operator` held |
 | The gap to T1, item by item | Tracker [#23](https://github.com/2AMLogic/sky130-usb2-phy/issues/23); analog evidence tracker [#40](https://github.com/2AMLogic/sky130-usb2-phy/issues/40) |
 | What a decision record has decided | The `Status` line of each record under [`spec/decision-records/`](../spec/decision-records/) |
 

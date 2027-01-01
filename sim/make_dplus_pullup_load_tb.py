@@ -18,9 +18,15 @@ deck's resistors, `trim.load_ohm` (sim/harness/trim.py) and the constant in the 
 measurements. The bench slug is derived from the same number. sim/tests/test_dplus_pullup_loads.py
 checks the committed files against this renderer and against each other.
 
-The nominal tolerance bench supplies the circuit, sweep, raw probes and disabled-voltage bounds
-for the two-corner dplus-pullup-pex bench. The PEX deck keeps its header and DUT include, and
-its instances use the pin order declared by the included shim.
+What the three benches measure is the nominal bench's own: each takes its DC sweep and the 20
+probes it shares with that bench (the pad voltage of every trim code, and the release voltage
+and load current at both trim extremes) from the nominal tb.json, so a change there reaches
+every load or is reported stale by `--check`. The nominal bench's six other probes read sources
+the load decks do not have: the two that force D+ and the four disabled-supply ammeters.
+
+The nominal tolerance bench also supplies the circuit, sweep, raw probes and disabled-voltage
+bounds for the two-corner dplus-pullup-pex bench. The PEX deck keeps its header and DUT include,
+and its instances use the pin order declared by the included shim.
 
     python3 make_dplus_pullup_load_tb.py           # refresh the endpoints, PEX request and PEX deck
     python3 make_dplus_pullup_load_tb.py --check   # exit 1 if a committed file is stale
@@ -35,12 +41,12 @@ if __spec__ and __spec__.parent:
     from . import make_pex_dut_shims as shims
     from .harness.pex_inputs import deck_includes, expand_input_path, leading_dut_include
     from .harness.trim import voltage_names
-    from .tb_targets import check_or_write
+    from .tb_targets import check_or_write, schematic_spice
 else:
     import make_pex_dut_shims as shims
     from harness.pex_inputs import deck_includes, expand_input_path, leading_dut_include
     from harness.trim import voltage_names
-    from tb_targets import check_or_write
+    from tb_targets import check_or_write, schematic_spice
 
 SIM = Path(__file__).resolve().parent
 DERIVED_BY = "* Derived by sim/make_dplus_pullup_load_tb.py; do not edit by hand."
@@ -50,6 +56,9 @@ CODES = 16
 LO_OHM, HI_OHM, TARGET_OHM = 1425, 1575, 1500
 #: Engineering check for a released D+: the ratified single-ended receiver VIL (row 6-11).
 RELEASE_MAX_V = 0.8
+#: The disabled-state probes each load repeats: the release voltage and the load current at the
+#: all-bypass (d1) and all-zero (d0) trim extremes.
+RELEASE_PROBES = ("voff_d1_v", "voff_d0_v", "ioff_d1_na", "ioff_d0_na")
 
 PROJECT_ENDPOINT = "project-fixture-endpoint"
 ECN_INTEROP = "ecn-interoperability"
@@ -87,7 +96,19 @@ def r_expr(ohm, code):
     return f"vecmin({ohm}*(v(vdd)-v(dp{code:02d}))/v(dp{code:02d}))"
 
 
-def tb_spec(ohm):
+def nominal_probes(nominal, names, ohm, definition):
+    """The nominal bench's probes `names`, in that order, for the bench at `ohm`.
+
+    Each must be a schematic `spice` probe in `definition`, the file `nominal` was read from.
+    """
+    probes = {}
+    for name in names:
+        spice = schematic_spice(nominal, name, bench(ohm), "sim/make_dplus_pullup_load_tb.py", definition)
+        probes[name] = {**nominal["measure"][name], "spice": spice}
+    return probes
+
+
+def tb_spec(ohm, nominal, definition):
     grade, words = LOADS[ohm]
     load = f"{kohm(ohm)} ({ohm} ohm)"
     row = ("spec/usb2-phy.md section 6 row 'FS device D+ pull-up': 1.5 kohm +/-5 %, i.e. "
@@ -169,16 +190,12 @@ def tb_spec(ohm):
     trim = {"codes": CODES, "measure_prefix": "vdp_c", "load_ohm": ohm,
             "target_ohm": TARGET_OHM, "lo_ohm": LO_OHM, "hi_ohm": HI_OHM}
     names = voltage_names(trim["measure_prefix"], trim["codes"])
-    measure = {name: {"spice": f".meas dc {name} FIND v(dp{code:02d}) AT=0"}
-               for code, name in enumerate(names)}
-    measure.update({
+    measure = {
+        **nominal_probes(nominal, names, ohm, definition),
         "r_c00_ohm": {"expr": r_expr(ohm, 0)},
         f"r_c{CODES - 1:02d}_ohm": {"expr": r_expr(ohm, CODES - 1)},
-        "voff_d1_v": {"spice": ".meas dc voff_d1_v FIND v(dpd1) AT=0"},
-        "voff_d0_v": {"spice": ".meas dc voff_d0_v FIND v(dpd0) AT=0"},
-        "ioff_d1_na": {"spice": ".meas dc ioff_d1_na FIND i(vmd1) AT=0", "scale": 1000000000.0},
-        "ioff_d0_na": {"spice": ".meas dc ioff_d0_na FIND i(vmd0) AT=0", "scale": 1000000000.0},
-    })
+        **nominal_probes(nominal, RELEASE_PROBES, ohm, definition),
+    }
     footer = (f"Scope: schematic-level electrical evidence for one block at one host load, {load}: "
               f"{scope}. PASS means some trim code per {{unit}} is inside 1.425-1.575 kohm with R_eff "
               f"computed from the applied load, and a disabled pull-up leaves D+ at or below "
@@ -196,7 +213,7 @@ def tb_spec(ohm):
                  "PVT matrix " + what.format(unit="corner"),
         "netlist": f"dplus_pullup_load_{slug(ohm)}_tb.spice",
         "include": ["../../../design/netlist/dplus_pullup.spice"],
-        "analysis": {"kind": "dc", "args": "vdum 0 1 1"},
+        "analysis": nominal["analysis"],
         "timeout_s": 900,
         "measure": measure,
         "trim": trim,
@@ -337,7 +354,11 @@ def pex_deck_target(sim, source, nominal, netlist):
 
 def targets(sim=SIM):
     source = sim / "dplus-pullup-tolerance/testbench"
-    nominal = json.loads((source / "tb.json").read_text())
+    definition = source / "tb.json"
+    nominal = json.loads(definition.read_text())
+    # Every load's probes are looked up here, so one the nominal bench cannot supply is refused
+    # before the first target is yielded, and a refresh has then written nothing.
+    loads = [(ohm, tb_spec(ohm, nominal, definition)) for ohm in LOADS]
     rel = f"{PEX_BENCH}/testbench/tb.json"
     request = json.loads((sim / rel).read_text())
     request["analysis"] = nominal["analysis"]
@@ -345,8 +366,7 @@ def targets(sim=SIM):
     yield pex_deck_target(sim, source, nominal, request["netlist"])
     yield rel, json.dumps(request, indent=2) + "\n"
 
-    for ohm in LOADS:
-        tb = tb_spec(ohm)
+    for ohm, tb in loads:
         yield f"{bench(ohm)}/testbench/tb.json", json.dumps(tb, indent=2) + "\n"
         yield f"{bench(ohm)}/testbench/{tb['netlist']}", deck(ohm)
 

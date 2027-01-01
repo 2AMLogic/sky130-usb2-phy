@@ -16,6 +16,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from conftest import load_entry
 from harness import pex_inputs, runner
 
@@ -26,6 +28,7 @@ DECK = CFG.tb().parent / json.loads(CFG.tb().read_text())["netlist"]
 [INCLUDE] = pex_inputs.deck_includes(DECK.read_text())
 SHIM = DECK.parent / INCLUDE
 RID = "20261201-120000-abcdef1"  # synthetic: never collides with a committed run id
+NESTED = "klt-pex/00-tb/extracted/ff_3p000V_100C/corner.cir"  # how a run names a per-corner deck it stores
 
 
 def x_cards(data: bytes) -> int:
@@ -33,16 +36,17 @@ def x_cards(data: bytes) -> int:
     return sum(1 for line in data.decode().splitlines() if line.lstrip().lower().startswith("x"))
 
 
-def manifest_entry(data: bytes) -> dict:
+def manifest_entry(data: bytes, member: str) -> dict:
     sha = hashlib.sha256(data).hexdigest()
     return {"sha256": sha, "size": len(data), "kind": "evidence",
             "producer": {"tool": "klt", "version": "test", "loom.repo": "o/r", "commit": None},
             "uri": f"artifact:evidence/o__r/{sha}",
-            "name": f"{BENCH}/{RID}/{DECK.name}"}
+            "name": f"{BENCH}/{RID}/{member}"}
 
 
-def check_snapshot(tmp_path: Path, snapshot: bytes) -> subprocess.CompletedProcess[str]:
-    """Check a staged snapshot alongside the source deck whose bytes the manifest records."""
+def check_snapshot(tmp_path: Path, snapshot: bytes, member: str = DECK.name) -> subprocess.CompletedProcess[str]:
+    """Check a staged snapshot alongside the source deck whose bytes the manifest records as the
+    stored object `member` of the run."""
     exp = tmp_path / "sim" / BENCH
     (exp / "testbench").mkdir(parents=True)
     (exp / "netlist-snapshots").mkdir(parents=True)
@@ -51,7 +55,7 @@ def check_snapshot(tmp_path: Path, snapshot: bytes) -> subprocess.CompletedProce
     mdir = tmp_path / "manifests" / "artifacts"
     mdir.mkdir(parents=True)
     mp = mdir / f"{BENCH}-{RID}.manifest.json"
-    mp.write_text(json.dumps({"schema_version": 1, "entries": [manifest_entry(DECK.read_bytes())]},
+    mp.write_text(json.dumps({"schema_version": 1, "entries": [manifest_entry(DECK.read_bytes(), member)]},
                              indent=2) + "\n")
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
@@ -86,14 +90,18 @@ def test_pex_snapshot_freezes_the_circuit_not_the_bare_deck():
     assert f"\n* ---- included: {INCLUDE} ----\n".encode() in body
 
 
-def test_manifest_check_accepts_a_helper_written_snapshot(tmp_path):
-    result = check_snapshot(tmp_path, composed())
+@pytest.mark.parametrize("member", [DECK.name, NESTED], ids=["under-the-run", "nested"])
+def test_manifest_check_accepts_a_helper_written_snapshot(tmp_path, member):
+    result = check_snapshot(tmp_path, composed(), member)
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.splitlines() == ["artifact manifests (1): OK"]
 
 
-def test_bare_deck_snapshot_retriggers_the_gate(tmp_path):
-    result = check_snapshot(tmp_path, DECK.read_bytes())
+@pytest.mark.parametrize("member", [DECK.name, NESTED], ids=["under-the-run", "nested"])
+def test_bare_deck_snapshot_retriggers_the_gate(tmp_path, member):
+    """The gate holds wherever the run stored the deck: the snapshot is the run's by its file
+    name, `<run-id>.spice`, not by the directory the stored object sits in (#2057)."""
+    result = check_snapshot(tmp_path, DECK.read_bytes(), member)
     assert result.returncode == 1, result.stdout + result.stderr
     diagnostic, summary = result.stdout.splitlines()
     assert diagnostic.endswith(f"has its bytes committed at sim/{BENCH}/netlist-snapshots/{RID}.spice")

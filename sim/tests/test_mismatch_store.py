@@ -165,16 +165,10 @@ def test_recorded_campaign_commits_manifest_and_record_but_no_raw_bytes(tree, mo
 
 
 def test_put_failing_after_the_grid_commits_nothing_and_keeps_staged_bytes(tree, monkeypatch):
-    n = {"k": 0}
-    real = es.put_file
+    def refused(paths, prefix, root, manifest):
+        raise es.StoreUnavailable("klt artifact put failed (exit 1)")
 
-    def flaky(path, name, manifest):
-        n["k"] += 1
-        if n["k"] == 4:
-            raise es.StoreUnavailable("klt artifact put failed (exit 1)")
-        real(path, name, manifest)
-
-    monkeypatch.setattr(es, "put_file", flaky)
+    monkeypatch.setattr(es, "put_files", refused)
     before = written(tree)
     with pytest.raises(es.StoreUnavailable):
         record(tree, monkeypatch)
