@@ -6,7 +6,7 @@ machine-generated and is overwritten wholesale on each update; nothing
 outside the markers is touched by automation.
 
 <!-- guide:plan-body:start -->
-_Generated: 2027-01-01T01:59:42Z (snapshot; compare against live labels)_
+_Generated: 2027-01-01T04:13:55Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -26,6 +26,7 @@ _None._
 - **#436**: diff-driver-pex: drop check_nonzero_envelope on the citable re-run, so exit 0 asserts a clean extraction *(held)*
 - **#1080**: usb_rx_framer misses an 82 ns EOP sampled as 10 cycles when rxd changes at the sixth SE0 sample
 - **#1086**: usb_rx_cdc: RxActive can fall before the last received byte is taken
+- **#1892**: Cut a tagged release with layout renders and signoff files (Bronze requirement) *(held)*
 
 ## Ready
 
@@ -46,6 +47,7 @@ Issues currently being built (`loom:building`).
 - **#1080**: usb_rx_framer misses an 82 ns EOP sampled as 10 cycles when rxd changes at the sixth SE0 sample
 - **#1086**: usb_rx_cdc: RxActive can fall before the last received byte is taken
 - **#1197**: Remove six unused imports from the differential_driver layout generator
+- **#1882**: Inline the analog ERC command and drop its duplicate argument test
 
 ## PRs Awaiting Review
 
@@ -57,7 +59,7 @@ _None._
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides), and PRs marked `*(draft: not queued)*` are drafts the Champion queue skips.
 
-_None._
+- **#1888**: refactor: inline the ERC command in the analog leaf runner
 
 ## Proposed
 
@@ -80,7 +82,6 @@ Issues carrying `loom:curated`.
 - **#1359**: Use one fixed tolerance for PEX schematic equivalence *(hermit)* *(held)*
 - **#1360**: Remove the unused PEX grading summary opt-out *(hermit)* *(held)*
 - **#1395**: Use the submitted FV requests to name the post-layout library sources *(hermit)* *(held)*
-- **#1426**: Use one PEX resistance setting for the driver’s two extraction flags *(hermit)* *(held)*
 - **#1447**: Stop requiring Yosys hierarchy statistics to record UTMI synthesis *(hermit)* *(held)*
 - **#1457**: Stop selecting unused synthesis records in the signoff scan *(hermit)* *(held)*
 - **#1486**: Use one Monte Carlo spec loader for --list, runs and tests *(hermit)* *(held)*
@@ -109,10 +110,8 @@ Issues carrying `loom:curated`.
 - **#1821**: Read the grader pin once for read-only signoff checks *(hermit)* *(held)*
 - **#1856**: Retire run_flow.parse_record_meta after switching the gate-level cell-model assertion to read_record_meta *(hermit)* *(held)*
 - **#1882**: Inline the analog ERC command and drop its duplicate argument test *(hermit)*
-- **#1883**: Remove the unused pex_runner import from the PEX snapshot tests *(hermit)*
-- **#1884**: Remove the duplicate corner argument from physical record metadata *(hermit)*
-- **#1885**: Use min to select the first Markdown record in 17 flow tests *(hermit)*
-- **#1886**: Share the committed UTMI ERC file paths across publishing and validation *(hermit)*
+- **#1893**: Strip the schematic preamble inside the PEX body renderer *(hermit)*
+- **#1894**: Generate the driver's signal-quality PEX probe expressions from its schematic bench *(hermit)*
 
 ## Epics
 
@@ -124,13 +123,13 @@ Issues carrying `loom:curated`.
 |------|-------|
 | Operator merge-risk holds | 0 |
 | Very important | 1 |
-| Important | 3 |
+| Important | 4 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 3 |
+| In Progress (`loom:building`) | 4 |
 | Held, no other bucket | 4 |
 | PRs awaiting review | 0 |
-| Approved PRs awaiting merge | 0 |
+| Approved PRs awaiting merge | 1 |
 | Curated | 5 |
-| Architect / Hermit proposals | 42 |
+| Architect / Hermit proposals | 39 |
 | Active epics | 1 |
 <!-- guide:plan-body:end -->
