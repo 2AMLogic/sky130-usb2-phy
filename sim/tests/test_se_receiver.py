@@ -300,12 +300,90 @@ def test_diff_mismatch_deck_drift_is_reported_and_repaired(tmp_path, monkeypatch
 
 
 DAMAGED_CARDS = {
-    "missing": ("", "expected one vcm25 source card, found 0"),
-    "repeated": ("vcm25 cm25 0 dc 2.5\n" * 2, "expected one vcm25 source card, found 2"),
+    "missing": ("", "expected one card for each shared source, found vcm25 (0)"),
+    "repeated": ("vcm25 cm25 0 dc 2.5\n" * 2, "expected one card for each shared source, found vcm25 (2)"),
+    # ngspice reads both spellings as one device
+    "repeated-in-another-case": ("vcm25 cm25 0 dc 2.5\nVCM25 cm25 0 dc 1.65\n",
+                                 "expected one card for each shared source, found vcm25 (2)"),
     # ngspice joins a "+" continuation to the card before it, across a comment line too
     "continued": ("vcm25 cm25 0\n+ dc 2.5\n", "the vcm25 source card is continued"),
     "continued-after-comment": ("vcm25 cm25 0\n* split\n+ dc 2.5\n", "the vcm25 source card is continued"),
+    "continued-after-blank-line": ("vcm25 cm25 0\n\n+ dc 2.5\n", "the vcm25 source card is continued"),
 }
+
+
+def source_card(text, fragment):
+    """The one line of `text` that holds `fragment`, without its line ending."""
+    card, = (line for line in text.splitlines() if fragment in line)
+    return card
+
+
+@pytest.mark.parametrize("edited", [False, True], ids=["unchanged", "edited"])
+@pytest.mark.parametrize("before,after", SHARED_SOURCES, ids=SOURCE_IDS)
+def test_last_sensitivity_source_without_a_newline_lands_on_its_own_line(
+        tmp_path, monkeypatch, before, after, edited):
+    """#2061: copied with the line ending it had, a shared source that ended the sensitivity deck
+    unterminated took the next line of the Monte Carlo deck onto its own. Each refresh then
+    replaced the joined line, so four of them removed the 2.5 V skew sources and receiver."""
+    root = copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", root)
+    source, deck = root / DIFF_DECK, root / DIFF_MC_DECK
+    committed = deck.read_text()
+    text = source.read_text()
+    card = source_card(text, before)
+    assert text.count(card + "\n") == 1
+    source.write_text(text.replace(card + "\n", "") + (card.replace(before, after) if edited else card))
+    own = [line for line in committed.splitlines() if line.split()[:1] and line.split()[0] not in SOURCE_IDS]
+    assert len(own) == 29 and {"edp25", "edm25", "x25", ".param"} < {line.split()[0] for line in own}
+
+    assert gen.main([]) == 0
+    assert deck.read_text() == (committed.replace(before, after) if edited else committed)
+    # What is the deck's own is still there line for line: its header, the skew and the instances.
+    assert [line for line in deck.read_text().splitlines() if line in own] == own
+    assert gen.main(["--check"]) == 0
+    refreshed = tree_state(root)
+    for _ in range(3):
+        assert gen.main([]) == 0
+    assert tree_state(root) == refreshed
+
+
+def test_last_mismatch_deck_source_without_a_newline_is_refreshed_whole(tmp_path, monkeypatch):
+    """The Monte Carlo deck's own copy may end it unterminated: it takes the whole shared line."""
+    root = copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", root)
+    deck = root / DIFF_MC_DECK
+    committed = deck.read_text()
+    card = "vcm25 cm25 0 dc 2.5"
+    moved = committed.replace(card + "\n", "") + card
+    deck.write_text(moved.replace(card, "vcm25 cm25 0 dc 1.65"))
+
+    assert gen.main(["--check"]) == 1
+    assert gen.main([]) == 0
+    assert deck.read_text() == moved + "\n"
+    assert gen.main(["--check"]) == 0
+    refreshed = tree_state(root)
+    assert gen.main([]) == 0
+    assert tree_state(root) == refreshed
+
+
+@pytest.mark.parametrize("deck_rel", [DIFF_DECK, DIFF_MC_DECK])
+def test_shared_source_is_found_in_any_letter_case(tmp_path, monkeypatch, deck_rel):
+    """ngspice names a device without regard to case, so a respelled source is still the one card
+    of its name: the sensitivity deck's spelling is the one both decks end up with."""
+    root = copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", root)
+    edited = root / deck_rel
+    text = edited.read_text()
+    assert text.count("vcm25 cm25 0 dc 2.5\n") == 1
+    edited.write_text(text.replace("vcm25 cm25 0 dc 2.5\n", "VCM25 cm25 0 dc 2.5\n"))
+    committed = (SIM / DIFF_MC_DECK).read_text()
+
+    assert gen.main(["--check"]) == 1
+    assert gen.main([]) == 0
+    spelled = "VCM25" if deck_rel == DIFF_DECK else "vcm25"
+    assert (root / DIFF_MC_DECK).read_text() == committed.replace("vcm25 cm25 0 dc 2.5\n",
+                                                                  f"{spelled} cm25 0 dc 2.5\n")
+    assert gen.main(["--check"]) == 0
 
 
 @pytest.mark.parametrize("argv", [["--check"], []], ids=["check", "refresh"])
@@ -1221,14 +1299,14 @@ def test_diff_mismatch_deck_shares_exactly_the_sensitivity_stimulus():
               if line.strip() and not line.lstrip().startswith("*") and line in deck.splitlines()}
     assert shared == set(gen.DIFF_MC_SOURCES)
     s_lines, d_lines = stimulus.splitlines(), deck.splitlines()
-    located = (gen.source_lines(stimulus, gen.DIFF_MC_SOURCES, DIFF_DECK),
-               gen.source_lines(deck, gen.DIFF_MC_SOURCES, DIFF_MC_DECK))
+    # neither deck continues a card, so each source below is a one-line card
+    assert not any(line.lstrip().startswith("+") for line in s_lines + d_lines)
     for name in gen.DIFF_MC_SOURCES:
-        # each deck declares the source once, as the same one-line card
-        assert [line.split()[:1] == [name] for line in s_lines].count(True) == 1
-        assert [line.split()[:1] == [name] for line in d_lines].count(True) == 1
-        assert s_lines[located[0][name]] == d_lines[located[1][name]]
-    assert d_lines[located[1]["vcm25"]] == "vcm25 cm25 0 dc 2.5"
+        # each deck declares the source once, as the same card
+        s_card, = (line for line in s_lines if line.split()[:1] == [name])
+        d_card, = (line for line in d_lines if line.split()[:1] == [name])
+        assert s_card == d_card
+    assert "vcm25 cm25 0 dc 2.5" in d_lines
     # what stays the Monte Carlo deck's own: header, direct VDD wiring, split skew, the control
     assert deck.startswith("* diff-receiver-mismatch -- ") and ".param skew_v=0\n" in deck
     assert "vi25" not in deck and "x25 vdd 0 dp25 dm25 rxd25 differential_receiver\n" in deck

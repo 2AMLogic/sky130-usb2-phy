@@ -53,13 +53,13 @@ from pathlib import Path
 if __spec__ and __spec__.parent:
     from .harness.pex_inputs import deck_includes, expand_input_path
     from .make_pex_dut_shims import (
-        COMMENTS, declared_pins, read_pex_deck, reorder_instances, schematic_dut_include,
+        declared_pins, read_pex_deck, reorder_instances, schematic_dut_include, swap_cards,
     )
     from .tb_targets import check_or_write, schematic_spice
 else:
     from harness.pex_inputs import deck_includes, expand_input_path
     from make_pex_dut_shims import (
-        COMMENTS, declared_pins, read_pex_deck, reorder_instances, schematic_dut_include,
+        declared_pins, read_pex_deck, reorder_instances, schematic_dut_include, swap_cards,
     )
     from tb_targets import check_or_write, schematic_spice
 
@@ -73,8 +73,6 @@ DIFF_MC_RECEIVER = "diff"
 # The stimulus cards the differential Monte Carlo deck declares exactly as the sensitivity
 # deck does; everything else in that deck (header, direct VDD wiring, split skew) is its own.
 DIFF_MC_SOURCES = ("vsup", "vd", "ehalf", "vcm08", "vcm165", "vcm25")
-# Full-line comment marks ngspice steps over to join a later "+" continuation.
-COMMENT_MARKS = tuple(mark.decode() for mark in COMMENTS)
 ANALYSIS = {"kind": "dc", "args": "vin 0 3.0 0.001"}
 CIRCUIT_BODY = """vsup vdd 0 dc 3.3
 vi vdd vddr dc 0
@@ -390,50 +388,19 @@ def pex_targets(bench, analysis, measurements, render_deck, *, cell, pins, basen
         yield deck.relative_to(SIM.resolve()).as_posix(), render_deck(include)
 
 
-def source_lines(deck, names, where):
-    """The line index of each named source's single one-line card in `deck`, keyed by name.
+def swap_sources(deck, swaps, rel):
+    """`swap_cards` for the deck at `rel`, whose named sources must each be a one-line card.
 
-    A card is found by the first token of its first line, as ngspice reads it: case-
-    insensitive, and a blank or comment line is no card. A source that is missing or
-    declared twice, or whose card a later `+` line continues (ngspice joins one across
-    the comments and blank lines between), cannot be copied line for line and is refused.
+    A source that is missing or declared twice, in any letter case, is refused there. So is one
+    that a later `+` line continues, which ngspice joins across the comments and blank lines
+    between: the decks share each source as one line.
     """
-    found = {}
-    continued = set()
-    card = None
-    for index, line in enumerate(deck.splitlines(keepends=True)):
-        tokens = line.split()
-        if not tokens or tokens[0].startswith(COMMENT_MARKS):
-            continue
-        if tokens[0].startswith("+"):
-            if card is not None:
-                continued.add(card)
-        else:
-            card = index
-            found.setdefault(tokens[0].lower(), []).append(index)
-    for name in names:
-        cards = found.get(name.lower(), [])
-        if len(cards) != 1:
-            raise ValueError(f"{where}: expected one {name} source card, found {len(cards)}")
-        if cards[0] in continued:
-            raise ValueError(f"{where}: the {name} source card is continued by a + line; "
+    deck, cards = swap_cards(deck, swaps, f"{rel}: expected one card for each shared source")
+    for name, card in cards.items():
+        if len(card.splitlines()) > 1:
+            raise ValueError(f"{rel}: the {name} source card is continued by a + line; "
                              "a shared source must be a one-line card")
-    return {name: found[name.lower()][0] for name in names}
-
-
-def shared_sources_deck(deck, stimulus, names, deck_rel, stimulus_rel):
-    """`deck` with the card of each named source replaced by the stimulus deck's card.
-
-    Both decks must declare each source exactly once as a one-line card. Every other
-    line of `deck`, its header included, stays as written.
-    """
-    sources = source_lines(stimulus, names, stimulus_rel)
-    targets = source_lines(deck, names, deck_rel)
-    lines = deck.splitlines(keepends=True)
-    stimulus_lines = stimulus.splitlines(keepends=True)
-    for name in names:
-        lines[targets[name]] = stimulus_lines[sources[name]]
-    return "".join(lines)
+    return deck, cards
 
 
 def receiver_deck(rel, rcv):
@@ -468,7 +435,8 @@ def mc_campaign(rel, sweeps, probes, *, sources=None):
 
     `sources` is `(stimulus rel, stimulus text, names)`: beside the campaign, each receiver
     in `sweeps` yields the deck it stages (`receiver_deck`) with the card of each named
-    source replaced by the stimulus deck's (`shared_sources_deck`).
+    source replaced, where it stands, by the stimulus deck's (`swap_sources`). Every other
+    line of that deck, its header included, stays as written.
     """
     try:
         text = (SIM / rel).read_text()
@@ -491,8 +459,8 @@ def mc_campaign(rel, sweeps, probes, *, sources=None):
         for rid in sweeps:
             deck = receiver_deck(rel, receivers[rid])
             deck_rel = deck.relative_to(SIM).as_posix()
-            yield deck_rel, shared_sources_deck(deck.read_text(), stimulus, names,
-                                                deck_rel, stimulus_rel)
+            _, cards = swap_sources(stimulus, dict.fromkeys(names, ""), stimulus_rel)
+            yield deck_rel, swap_sources(deck.read_text(), cards, deck_rel)[0]
 
 
 def targets():

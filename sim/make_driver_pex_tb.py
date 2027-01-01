@@ -41,13 +41,13 @@ from pathlib import Path
 if __spec__ and __spec__.parent:
     from .harness.pex_inputs import deck_includes, expand_input_path, leading_dut_include
     from .make_pex_dut_shims import (
-        COMMENTS, declared_pins, read_pex_deck, reorder_instances, schematic_dut_include,
+        declared_pins, read_pex_deck, reorder_instances, schematic_dut_include, swap_cards,
     )
     from .tb_targets import check_or_write, schematic_spice
 else:
     from harness.pex_inputs import deck_includes, expand_input_path, leading_dut_include
     from make_pex_dut_shims import (
-        COMMENTS, declared_pins, read_pex_deck, reorder_instances, schematic_dut_include,
+        declared_pins, read_pex_deck, reorder_instances, schematic_dut_include, swap_cards,
     )
     from tb_targets import check_or_write, schematic_spice
 
@@ -113,35 +113,18 @@ def campaign_targets(source, tb, schematic, *, pins_for):
     yield render_campaign_deck(campaign, source, tb, schematic, pins_for=pins_for)
 
 
-def swap_cards(deck, swaps, error):
-    """Return `deck` with each card named in `swaps` replaced by the text given for it, and those cards.
+def swap_exact(deck, swaps, error):
+    """`swap_cards`, for a deck that must also spell each card's name exactly as `swaps` does.
 
-    Each name must belong to exactly one card of `deck`, or a ValueError opening with `error`
-    lists the strays. A named card takes the `+` lines that continue it. Comments and blank lines
-    stay. A card that ends the deck without a newline is returned with one, to fit any deck.
+    The cards are counted as ngspice reads them, so `CDM` beside `cdm` is two cards of one name.
+    A single card in another spelling is refused as well, in a ValueError opening with `error`.
     """
-    comments = tuple(mark.decode() for mark in COMMENTS)
-    found = {name: [] for name in swaps}
-    kept = []
-    taken = None
-    for line in deck.splitlines(keepends=True):
-        card = line.split()
-        if not card or line.lstrip().startswith(comments):
-            kept.append(line)
-        elif taken is not None and card[0].startswith("+"):
-            taken[-1] += line
-        elif card[0] in swaps:
-            taken = found[card[0]]
-            taken.append(line)
-            kept.append(swaps[card[0]])
-        else:
-            taken = None
-            kept.append(line)
-    stray = [f"{name} ({len(cards)})" for name, cards in found.items() if len(cards) != 1]
-    if stray:
-        raise ValueError(f"{error}, found {', '.join(stray)}")
-    cards = {name: card if card.endswith("\n") else card + "\n" for name, (card,) in found.items()}
-    return "".join(kept), cards
+    deck, cards = swap_cards(deck, swaps, error)
+    respelled = [f"{name} (spelled {card.split()[0]})" for name, card in cards.items()
+                 if card.split()[0] != name]
+    if respelled:
+        raise ValueError(f"{error}, found {', '.join(respelled)}")
+    return deck, cards
 
 
 def read_schematic_deck(source, tb):
@@ -183,9 +166,9 @@ def render_campaign_deck(campaign, source, tb, schematic, *, pins_for):
 
     schematic_deck, circuit = schematic
     circuit = rewired(circuit, MC_BENCH, schematic_dut_include(source, tb), dut, pins_for)
-    _, stimulus = swap_cards(circuit, dict.fromkeys(STIMULUS, ""), f"{MC_BENCH}: {schematic_deck}: "
+    _, stimulus = swap_exact(circuit, dict.fromkeys(STIMULUS, ""), f"{MC_BENCH}: {schematic_deck}: "
                              f"expected one card each for the stimulus shared with {deck}")
-    refreshed, _ = swap_cards(text, stimulus, f"{MC_BENCH}: {deck}: expected one card each for the "
+    refreshed, _ = swap_exact(text, stimulus, f"{MC_BENCH}: {deck}: expected one card each for the "
                               f"stimulus refreshed from {schematic_deck}")
     return deck.relative_to(SIM.resolve()).as_posix(), refreshed
 
@@ -202,7 +185,7 @@ def render_pex_deck(source, tb, schematic, request, title, leave_out=(), *, pins
         text, f"{BENCH}: {named} must have a single .include, before its circuit cards")
 
     shim = named.parent / expand_input_path(target)
-    circuit, _ = swap_cards(circuit, dict.fromkeys(leave_out, ""), f"{BENCH}: {schematic_deck}: expected one "
+    circuit, _ = swap_exact(circuit, dict.fromkeys(leave_out, ""), f"{BENCH}: {schematic_deck}: expected one "
                             "card each for the endpoint loads left out of the post-layout deck")
     body = rewired(circuit, BENCH, schematic_dut_include(source, tb), shim, pins_for)
     return deck.relative_to(SIM.resolve()).as_posix(), header + trailing + body

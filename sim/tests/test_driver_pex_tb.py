@@ -631,6 +631,11 @@ def test_each_static_card_follows_the_schematic_in_both_directions(scratch):
     pytest.param(b"rvol1k425m vol1k425_dm pu 1.425k\n",
                  b"rvol1k425m vol1k425_dm pu 1.425k\nrvol1k425m vol1k425_dm pu 1.4k\n",
                  "rvol1k425m", id="duplicated-load"),
+    # #2061: ngspice reads both spellings as one device, and the second card went unseen.
+    pytest.param(b"rvol1k425m vol1k425_dm pu 1.425k\n",
+                 b"rvol1k425m vol1k425_dm pu 1.425k\nRVOL1K425M vol1k425_dm pu 1.4k\n",
+                 "rvol1k425m", id="duplicated-load-in-another-case"),
+    pytest.param(b"xvoh14k25 ", b"XVOH14K25 ", "xvoh14k25", id="respelled-instance"),
 ])
 def test_endpoint_cards_must_each_exist_once_before_any_write(scratch, capsys, old, new, name):
     edit(scratch / STATIC_SOURCE, old, new)
@@ -766,6 +771,15 @@ def test_last_schematic_card_without_a_newline_still_lands_on_its_own_line(scrat
     pytest.param(CAMPAIGN_DECK, b"bdpn dpn 0 ", b"bdpx dpn 0 ", "bdpn (0)", id="missing-deck-card"),
     pytest.param(CAMPAIGN_DECK, b"vsup vdd 0 dc 3.3\n", b"vsup vdd 0 dc 3.3\nvsup vdd 0 dc 3.6\n", "vsup (2)",
                  id="duplicate-deck-card"),
+    # #2061: ngspice reads both spellings as one device. With the second card unseen, a refresh
+    # passed and all 16 mismatch decks carried both loads.
+    pytest.param(SOURCE, b"cdm dm 0 50p\n", b"cdm dm 0 50p\nCDM dm 0 5p\n", "cdm (2)",
+                 id="duplicate-source-card-in-another-case"),
+    pytest.param(CAMPAIGN_DECK, b"cdm dm 0 50p\n", b"cdm dm 0 50p\nCDM dm 0 5p\n", "cdm (2)",
+                 id="duplicate-deck-card-in-another-case"),
+    # One card of the name, but not in the spelling the two decks share.
+    pytest.param(SOURCE, b"cdm dm 0 50p", b"CDM dm 0 50p", "cdm (spelled CDM)", id="respelled-source-card"),
+    pytest.param(CAMPAIGN_DECK, b"bdpn dpn 0 ", b"Bdpn dpn 0 ", "bdpn (spelled Bdpn)", id="respelled-deck-card"),
 ])
 def test_stimulus_cards_must_each_exist_once_before_any_write(scratch, capsys, path, old, new, stray):
     make_every_output_stale(scratch)
@@ -778,6 +792,32 @@ def test_stimulus_cards_must_each_exist_once_before_any_write(scratch, capsys, p
         err = capsys.readouterr().err
         assert f"found {stray}" in err and str(scratch / path) in err and "driver-matching-mismatch" in err
         assert output_state(outputs) == before
+
+
+@pytest.mark.parametrize(("path", "names", "where"), [
+    pytest.param(SOURCE, gen.STIMULUS, "driver-matching-mismatch", id="schematic-stimulus"),
+    pytest.param(CAMPAIGN_DECK, gen.STIMULUS, "driver-matching-mismatch", id="campaign-stimulus"),
+    pytest.param(STATIC_SOURCE, gen.ENDPOINTS, "diff-driver-pex", id="static-endpoints"),
+])
+def test_a_second_card_in_another_case_is_counted_wherever_it_stands(scratch, capsys, path, names, where):
+    """Each shared card of each input, doubled under its upper-case name before it and after it."""
+    make_every_output_stale(scratch)
+    deck = scratch / path
+    single = deck.read_bytes()
+    outputs = tuple(scratch / output for output in OUTPUTS)
+
+    for name in names:
+        own = card(single, name)
+        double = own.replace(name.encode(), name.upper().encode(), 1)
+        assert double != own and double.split()[0] == name.upper().encode()
+        for doubled in (double + own, own + double):
+            deck.write_bytes(single.replace(own, doubled))
+            before = output_state(outputs)  # the campaign's deck is an output too
+            for argv in (["--check"], []):
+                assert gen.main(argv) == 2, (name, argv)
+                err = capsys.readouterr().err
+                assert f"found {name} (2)" in err and str(deck) in err and f"error: {where}: " in err
+                assert output_state(outputs) == before, (name, argv)
 
 
 def other_deck(scratch, name):

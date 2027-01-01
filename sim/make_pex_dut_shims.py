@@ -27,6 +27,7 @@ SUBCKT = re.compile(rb"^[ \t]*\.subckt(?=\s|$)[^\r\n]*", re.IGNORECASE | re.MULT
 
 # Full-line comment markers that ngspice steps over to join a "+" continuation.
 COMMENTS = (b"*", b"$", b"#", b"//")
+COMMENT_MARKS = tuple(mark.decode() for mark in COMMENTS)  # the same marks, for a deck read as text
 # ngspice also splits a pin list on punctuation such as "(" and ",", which whitespace
 # splitting would keep inside a name; accept only names that both read the same way.
 PIN = re.compile(rb"[A-Za-z0-9_]+")
@@ -116,7 +117,7 @@ def reorder_instances(deck, cell, source_pins, target_pins):
     for line in lines:
         card = line.split()
         # A full-line comment or blank line does not end a card: ngspice joins a later "+".
-        if not card or line.lstrip().startswith(tuple(mark.decode() for mark in COMMENTS)):
+        if not card or line.lstrip().startswith(COMMENT_MARKS):
             body.append(line)
             continue
         name = card[0]
@@ -131,6 +132,40 @@ def reorder_instances(deck, cell, source_pins, target_pins):
             line = " ".join([name, *(node[pin] for pin in target_pins), card[-1]]) + "\n"
         body.append(line)
     return "".join(body)
+
+
+def swap_cards(deck, swaps, error):
+    """Return `deck` with each card named in `swaps` replaced by the text given for it, and those cards.
+
+    A card is named by its first token in any letter case, as ngspice names a device, so `cdm`
+    and `CDM` are two cards of one name. Each name must belong to exactly one card of `deck`, or
+    a ValueError opening with `error` lists the strays. A named card takes the `+` lines that
+    continue it. Comments and blank lines stay. A card that ends the deck without a newline is
+    returned with one, to fit any deck.
+    """
+    names = {name.lower(): name for name in swaps}
+    found = {name: [] for name in swaps}
+    kept = []
+    taken = None
+    for line in deck.splitlines(keepends=True):
+        card = line.split()
+        if not card or line.lstrip().startswith(COMMENT_MARKS):
+            kept.append(line)
+        elif taken is not None and card[0].startswith("+"):
+            taken[-1] += line
+        elif card[0].lower() in names:
+            name = names[card[0].lower()]
+            taken = found[name]
+            taken.append(line)
+            kept.append(swaps[name])
+        else:
+            taken = None
+            kept.append(line)
+    stray = [f"{name} ({len(cards)})" for name, cards in found.items() if len(cards) != 1]
+    if stray:
+        raise ValueError(f"{error}, found {', '.join(stray)}")
+    cards = {name: card if card.endswith("\n") else card + "\n" for name, (card,) in found.items()}
+    return "".join(kept), cards
 
 
 def shim_targets(root: Path) -> dict[Path, str]:
