@@ -997,18 +997,16 @@ async def test_split_receiver_schedules_each_edge_at_its_signed_offset(dut):
 
 
 class BusResetMonitor(Monitor):
-    """Records whether `BusReset` was ever asserted, once per clk_144 edge."""
+    """Records whether `BusReset` was ever asserted."""
 
     def __init__(self, dut):
         super().__init__(dut)
         self.saw_reset = False
 
     async def _run(self):
-        while True:
-            await RisingEdge(self.dut.clk_144)
-            await ReadOnly()
-            if self.dut.BusReset.value:
-                self.saw_reset = True
+        if not self.dut.BusReset.value:
+            await RisingEdge(self.dut.BusReset)
+        self.saw_reset = True
 
 
 @cocotb.test()
@@ -1093,6 +1091,8 @@ async def test_bus_reset_detected_on_sustained_se0(dut):
 
     await start_test(dut)
     assert dut.BusReset.value == 0
+    monitor = BusResetMonitor(dut)
+    monitor.start()
 
     dut.dp.value = 0
     dut.dm.value = 0
@@ -1112,6 +1112,8 @@ async def test_bus_reset_detected_on_sustained_se0(dut):
     # + CDC latency chain.
     await ClockCycles(dut.clk_utmi, 6)
     assert dut.BusReset.value == 0, "reset did not clear once SE0 ended"
+    monitor.stop()
+    assert monitor.saw_reset, "BusResetMonitor missed the reset"
 
 
 @cocotb.test()

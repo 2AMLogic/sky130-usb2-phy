@@ -125,8 +125,10 @@ def tree(tmp_path, monkeypatch):
             ref = check._repo_rel(json.loads(envelope_path.read_text())["reference"])
             stage.copy(REAL_ROOT / ref)
     for leaf in check.NATIVE_LEAVES:
-        for record in (REAL_ROOT / f"flow/analog-layout-{leaf}/records").glob("2*.md"):
-            _mk(tmp_path / record.relative_to(REAL_ROOT)).touch()
+        # The gate takes only the greatest record name of each leaf. Ask it
+        # here, while check.REPO_ROOT is still the real tree.
+        latest = check._latest_leaf_record(leaf, {})
+        _mk(tmp_path / f"flow/analog-layout-{leaf}/records/{latest}.md").touch()
         gds = f"layout/analog/{leaf}/{leaf}.gds"
         stage.copy(REAL_ROOT / gds)
         erc_spec = f"layout/analog/{leaf}/erc-supply-spec.json"
@@ -151,12 +153,9 @@ def tree(tmp_path, monkeypatch):
         "layout/erc-supply-spec-usb_utmi_top.json",  # the spec the ERC report pins
     ):
         stage.copy(REAL_ROOT / rel)
-    # Items 2 and 7 share a records directory. A digital item 7 citation also
-    # needs the nominal corner's records and the post-layout envelopes.
-    record_suffixes = (f"-{check.ITEM2_LAYOUT_OF_RECORD_CORNER}",)
+    # A digital item 7 citation also needs the post-layout envelopes.
     item7 = manifest["evidence"].get(check.ITEM7_DIGITAL_KEY)
     if item7:
-        record_suffixes += (f"-{check.ITEM7_NOMINAL_CORNER}",)
         for name in (
             check.ITEM7_ENVELOPE,
             check.ITEM7_FV_REQUEST,
@@ -165,9 +164,10 @@ def tree(tmp_path, monkeypatch):
         ):
             rel = f"{check.DIGITAL_DIR}/{Path(item7['file']).parent.name}/{name}"
             stage.copy(REAL_ROOT / rel)
-    for record in (REAL_ROOT / check.ITEM2_RECORDS).glob("*.md"):
-        if record.stem.endswith(record_suffixes):
-            stage.copy(record)
+    # Items 2 and 7 share a records directory, and the gate reads only the
+    # latest record of each kind (issue #1932).
+    for stem, _meta in check._latest_digital_records(REAL_ROOT).values():
+        stage.copy(REAL_ROOT / check.ITEM2_RECORDS / f"{stem}.md")
     for rel in (check.ITEM7_SDF, check.ITEM7_SPEF, "layout/usb_utmi_top.def"):
         if (REAL_ROOT / rel).is_file():
             stage.copy(REAL_ROOT / rel)
@@ -3202,18 +3202,35 @@ def _klt_answering(
     stub.chmod(0o755)
 
 
+@pytest.fixture()
+def grader_pin(tmp_path, monkeypatch):
+    """The committed grader pin under a throwaway root, for the identity
+    tests alone.
+
+    probe_grader reads the pin from TOOLCHAIN and judges the klt on PATH;
+    it opens nothing else in the tree, so these tests need neither the
+    manifest nor the inventories. Each test gets its own copy of the pin:
+    the tag-change and malformed-pin tests overwrite theirs.
+    """
+    check = _load_check()
+    pin = _mk(tmp_path / PIN_FILE)
+    shutil.copy(REAL_ROOT / PIN_FILE, pin)
+    monkeypatch.setattr(check, "TOOLCHAIN", pin)
+    return check, tmp_path
+
+
 @pytest.mark.parametrize(
     "build", ["pinned-wheel", "newer-dev-build", "same-version-snapshot"]
 )
 def test_the_klt_marker_skips_exactly_the_builds_the_gate_rejects(
-    tree, monkeypatch, tmp_path_factory, capsys, build
+    grader_pin, monkeypatch, tmp_path_factory, capsys, build
 ):
     """The marker and the gate judge PATH with one probe, so the
     grader-dependent tests run under exactly the klt the gate grades with:
     the pinned wheel passes the gate and runs them; any other build fails
     the gate and skips them, with the gate's own reason on one line, naming
     the build found and the pin wanted."""
-    check, _ = tree
+    check, _ = grader_pin
     identity = _klt_identity(check, build)
     _klt_with_identity(monkeypatch, tmp_path_factory, identity)
 
@@ -3233,12 +3250,12 @@ def test_the_klt_marker_skips_exactly_the_builds_the_gate_rejects(
 
 
 def test_the_gate_prints_the_identity_it_verified_from_one_pin_read(
-    tree, monkeypatch, tmp_path_factory, capsys
+    grader_pin, monkeypatch, tmp_path_factory, capsys
 ):
     """The success line names the version and tag the probe compared: the pin
     file is read once, so a change to it after the comparison cannot change
     what the gate says it accepted."""
-    check, _ = tree
+    check, _ = grader_pin
     identity = _klt_identity(check, "pinned-wheel")
     _klt_with_identity(monkeypatch, tmp_path_factory, identity)
     read_pin = check.pinned_grader
@@ -3260,11 +3277,11 @@ def test_the_gate_prints_the_identity_it_verified_from_one_pin_read(
 
 
 def test_the_gate_holds_the_grader_to_the_tag_the_pin_file_records(
-    tree, monkeypatch, tmp_path_factory, capsys
+    grader_pin, monkeypatch, tmp_path_factory, capsys
 ):
     """The expected identity comes from signoff/toolchain.json alone: the
     build the gate accepted is rejected once the file's release tag moves."""
-    check, root = tree
+    check, root = grader_pin
     _klt_with_identity(monkeypatch, tmp_path_factory, _klt_identity(check, "pinned-wheel"))
     assert check.check_toolchain_pin()
 
@@ -3287,10 +3304,10 @@ def test_the_gate_holds_the_grader_to_the_tag_the_pin_file_records(
     ],
     ids=["no-release", "null-tag", "empty-version", "null-klt"],
 )
-def test_an_incomplete_grading_pin_fails_the_gate(tree, capsys, klt):
+def test_an_incomplete_grading_pin_fails_the_gate(grader_pin, capsys, klt):
     """A pin file that does not state both the version and the tag is a
     reported failure, never a traceback or a pin that matches anything."""
-    check, root = tree
+    check, root = grader_pin
     (root / "signoff" / "toolchain.json").write_bytes(_pin_document(klt))
 
     assert not check.check_toolchain_pin()
@@ -3308,14 +3325,14 @@ def test_an_incomplete_grading_pin_fails_the_gate(tree, capsys, klt):
     ids=["absent", "exits-nonzero", "not-json", "not-an-object"],
 )
 def test_the_klt_marker_skips_rather_than_errors_on_an_unusable_klt(
-    tree, monkeypatch, tmp_path, capsys, answer, words
+    grader_pin, monkeypatch, tmp_path, capsys, answer, words
 ):
     """No klt at all, or one that cannot say what it is, skips the
     grader-dependent tests with a clear reason and never raises: the marker
     is judged when this module is imported, so an exception there would be
     a collection error. The gate fails the same PATH with the same words.
     An absent klt still names the pin to install."""
-    check, _ = tree
+    check, _ = grader_pin
     bindir = _mk(tmp_path / "klt-stub" / "klt").parent
     if answer is not None:
         _klt_answering(bindir, *answer)
@@ -4372,7 +4389,8 @@ def test_the_scan_skips_a_latest_record_it_cannot_read_or_parse(tree, kind, dama
     next record and the other kind's selection is untouched."""
     check, root = tree
     before = check._latest_digital_records(root)
-    latest, _meta = before[kind]
+    latest, meta = before[kind]
+    older = _mint_record(check, root, "19000101-000000-0000000", meta, corner=meta["corner"])
     path = root / check.ITEM2_RECORDS / f"{latest}.md"
     if damage == "mode_0":
         path.chmod(0)
@@ -4381,7 +4399,7 @@ def test_the_scan_skips_a_latest_record_it_cannot_read_or_parse(tree, kind, dama
     after = check._latest_digital_records(root)
     other = check.ITEM7_RECORD_KIND if kind == check.ITEM2_RECORD_KIND else check.ITEM2_RECORD_KIND
     assert after[other] == before[other]
-    assert after[kind][0] < latest
+    assert after[kind][0] == older
 
 
 def test_the_scan_reads_the_physical_record_from_the_layout_of_record_corner(tree):
@@ -4404,15 +4422,13 @@ def test_the_scan_reads_the_physical_record_from_the_layout_of_record_corner(tre
     assert check.ITEM2_DIGITAL_STREAM in {a["path"] for a in physical["provenance"]["artifacts"]}
     # A later physical record of the nominal corner is not a producing run:
     # that corner's build is not the layout of record.
-    nominal_physical = max(
-        p for p in (root / check.ITEM2_RECORDS).glob(f"*-{check.ITEM7_NOMINAL_CORNER}.md")
-        if check._record_meta(p).get("record_kind") == check.ITEM2_RECORD_KIND
+    nominal_physical = {**physical, "corner": check.ITEM7_NOMINAL_CORNER}
+    _mint_record(
+        check, root, "29990101-000000-0000000", nominal_physical, corner=check.ITEM7_NOMINAL_CORNER
     )
-    later = nominal_physical.with_name(f"29990101-000000-0000000-{check.ITEM7_NOMINAL_CORNER}.md")
-    later.write_text(nominal_physical.read_text())
     # The required corner must agree in both the filename and the metadata.
     _mint_record(check, root, "29990102-000000-0000000", physical, corner=check.ITEM7_NOMINAL_CORNER)
-    _mint_record(check, root, "29990103-000000-0000000", check._record_meta(nominal_physical))
+    _mint_record(check, root, "29990103-000000-0000000", nominal_physical)
     assert check._latest_digital_records(root)[check.ITEM2_RECORD_KIND][0] == (
         records[check.ITEM2_RECORD_KIND][0]
     )
