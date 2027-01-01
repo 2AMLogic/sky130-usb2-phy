@@ -17,7 +17,7 @@ import pytest
 
 import make_se_receiver_tb as gen
 from conftest import meas, render, render_manifest, synthetic_report, track_opens
-from harness import matrix as mx, pex_runner, results as rs
+from harness import matrix as mx, mismatch as mm, pex_runner, results as rs
 
 SIM = Path(__file__).resolve().parents[1]
 REPO = SIM.parent
@@ -208,10 +208,23 @@ def copy_generator_tree(repo):
 
 DIFF_DECK = "diff-receiver-sensitivity/testbench/diff_receiver_tb.spice"
 DIFF_PEX_DECK = "diff-receiver-pex/testbench/diff_receiver_pex_tb.spice"
+DIFF_MC_DECK = "diff-receiver-mismatch/testbench/diff_receiver_mc_tb.spice"
 DIFF_PEX_SHIM = "differential_receiver_pex_dut.spice"
 SCHEMATIC_PINS = ["VDD", "VSS", "DP", "DM", "RXD"]
 PEX_PINS = ["DM", "DP", "RXD", "VDD", "VSS"]
 SE_DP_PEX_DECK = "se-receiver-dp-pex/testbench/se_rx_dp_pex_tb.spice"
+
+# The six stimulus cards the sensitivity deck, the PEX deck and the Monte Carlo deck share.
+SHARED_SOURCES = [
+    ("vsup vdd 0 dc 3.3", "vsup vdd 0 dc 3.0"),
+    ("vd vd 0 dc 0", "vd vd 0 dc 0.1"),
+    ("v(vdd)/2", "v(vdd)/3"),
+    ("vcm08 cm08 0 dc 0.8", "vcm08 cm08 0 dc 0.85"),
+    ("vcm165 cm165 0 dc 1.65", "vcm165 cm165 0 dc 1.6"),
+    # the 2.5 V point set to 1.65 V: the edit that moved the binding corner's threshold (#2041)
+    ("vcm25 cm25 0 dc 2.5", "vcm25 cm25 0 dc 1.65"),
+]
+SOURCE_IDS = ["vsup", "vd", "ehalf", "vcm08", "vcm165", "vcm25"]
 
 
 def pex_deck_path(root, lbl):
@@ -232,6 +245,14 @@ def assert_drift_is_reported_and_repaired(root, target, before, after, capsys):
     assert target.read_bytes() == original
 
 
+def assert_refused_before_any_write(root, argv, message, capsys):
+    """Both modes exit 2 naming `message` and leave every file under `root` as it was."""
+    files = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+    assert gen.main(argv) == 2
+    assert message in capsys.readouterr().err
+    assert {p: p.read_bytes() for p in root.rglob("*") if p.is_file()} == files
+
+
 @pytest.mark.parametrize("before,after", [
     ("v(vdd)/2", "v(vdd)/3"),
     ("vcm165 cm165 0 dc 1.65", "vcm165 cm165 0 dc 1.6"),
@@ -245,20 +266,91 @@ def test_diff_pex_deck_drift_is_reported_and_repaired(tmp_path, monkeypatch, cap
     assert_drift_is_reported_and_repaired(tmp_path, deck, before.encode(), after.encode(), capsys)
 
 
-def test_diff_pex_deck_follows_the_sensitivity_deck(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("before,after", SHARED_SOURCES, ids=SOURCE_IDS)
+def test_diff_decks_follow_the_sensitivity_deck(tmp_path, monkeypatch, capsys, before, after):
+    """A shared-source edit in the sensitivity deck reaches the PEX deck and the Monte Carlo
+    deck, and nothing else is stale: the campaign file keeps its own probes and limits."""
     tmp_path = copy_generator_tree(tmp_path)
     monkeypatch.setattr(gen, "SIM", tmp_path)
     source = tmp_path / DIFF_DECK
-    deck = tmp_path / DIFF_PEX_DECK
-    original = deck.read_text()
     text = source.read_text()
-    assert "dc 1.65\n" in text
-    source.write_text(text.replace("dc 1.65\n", "dc 1.5\n"))
+    assert text.count(before) == 1
+    source.write_text(text.replace(before, after))
+    decks = [tmp_path / DIFF_PEX_DECK, tmp_path / DIFF_MC_DECK]
+    original = [deck.read_text() for deck in decks]
+    assert all(text.count(before) == 1 for text in original)
 
     assert gen.main(["--check"]) == 1
-    assert DIFF_PEX_DECK in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert {line.strip().removeprefix("sim/") for line in err.splitlines()
+            if line.strip().startswith("sim/")} == {DIFF_PEX_DECK, DIFF_MC_DECK}
+    assert [deck.read_text() for deck in decks] == original
     assert gen.main([]) == 0
-    assert deck.read_text() == original.replace("dc 1.65\n", "dc 1.5\n")
+    assert [deck.read_text() for deck in decks] == [text.replace(before, after) for text in original]
+    assert gen.main(["--check"]) == 0
+
+
+@pytest.mark.parametrize("before,after", SHARED_SOURCES, ids=SOURCE_IDS)
+def test_diff_mismatch_deck_drift_is_reported_and_repaired(tmp_path, monkeypatch, capsys, before, after):
+    """A shared source edited in the Monte Carlo deck alone is stale: reported without a
+    write, then repaired from the sensitivity deck."""
+    tmp_path = copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", tmp_path)
+    assert_drift_is_reported_and_repaired(tmp_path, tmp_path / DIFF_MC_DECK, before.encode(), after.encode(), capsys)
+
+
+DAMAGED_CARDS = {
+    "missing": ("", "expected one vcm25 source card, found 0"),
+    "repeated": ("vcm25 cm25 0 dc 2.5\n" * 2, "expected one vcm25 source card, found 2"),
+    # ngspice joins a "+" continuation to the card before it, across a comment line too
+    "continued": ("vcm25 cm25 0\n+ dc 2.5\n", "the vcm25 source card is continued"),
+    "continued-after-comment": ("vcm25 cm25 0\n* split\n+ dc 2.5\n", "the vcm25 source card is continued"),
+}
+
+
+@pytest.mark.parametrize("argv", [["--check"], []], ids=["check", "refresh"])
+@pytest.mark.parametrize("deck_rel", [DIFF_DECK, DIFF_MC_DECK])
+@pytest.mark.parametrize("how", sorted(DAMAGED_CARDS))
+def test_shared_source_that_cannot_be_copied_stops_all_writes(
+        tmp_path, monkeypatch, capsys, argv, deck_rel, how):
+    """A shared source missing, declared twice or continued in either deck refuses the run."""
+    tmp_path = copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", tmp_path)
+    replacement, needle = DAMAGED_CARDS[how]
+    deck = tmp_path / deck_rel
+    text = deck.read_text()
+    assert text.count("vcm25 cm25 0 dc 2.5\n") == 1
+    deck.write_text(text.replace("vcm25 cm25 0 dc 2.5\n", replacement))
+    # A target rendered before the campaign: it must not be rewritten either.
+    (tmp_path / "se-receiver-dp-thresholds/testbench/tb.json").write_bytes(b"{}\n")
+
+    assert_refused_before_any_write(tmp_path, argv, f"{deck_rel}: {needle}", capsys)
+    assert (tmp_path / "se-receiver-dp-thresholds/testbench/tb.json").read_bytes() == b"{}\n"
+
+
+@pytest.mark.parametrize("argv", [["--check"], []], ids=["check", "refresh"])
+@pytest.mark.parametrize("netlist", [
+    "mc.json",
+    f"../../{DIFF_DECK}",
+    "../records/diff-tt-nominal.spice",
+    "absent.spice",
+    "",
+    ["diff_receiver_mc_tb.spice"],
+], ids=["the-campaign", "the-sensitivity-deck", "an-archived-deck", "absent", "empty", "not-a-string"])
+def test_diff_mismatch_receiver_without_a_local_deck_is_refused(
+        tmp_path, monkeypatch, capsys, argv, netlist):
+    """The campaign's receiver must name the existing deck under its own testbench/ directory."""
+    tmp_path = copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", tmp_path)
+    spec = tmp_path / DIFF_MC_SPEC
+    data = json.loads(spec.read_text())
+    data["receivers"][0]["netlist"] = netlist
+    spec.write_text(json.dumps(data))
+    (tmp_path / "se-receiver-dp-thresholds/testbench/tb.json").write_bytes(b"{}\n")
+
+    assert_refused_before_any_write(tmp_path, argv,
+                                    f"{DIFF_MC_SPEC}: receiver 'diff' must stage an existing deck", capsys)
+    assert (tmp_path / DIFF_DECK).read_text() == (SIM / DIFF_DECK).read_text()
 
 
 @pytest.mark.parametrize("card", [
@@ -368,10 +460,11 @@ def test_clean_rewrite_preserves_every_pex_request_and_deck(tmp_path, monkeypatc
     monkeypatch.setattr(gen, "SIM", tmp_path)
     requests = [tmp_path / bench / "testbench" / name
                 for bench in PEX_BENCHES for name in ("tb.json", "tb-full.json")]
-    files = requests + [pex_deck_path(tmp_path, lbl) for lbl in LINES] + [tmp_path / DIFF_PEX_DECK]
-    before = [p.read_bytes() for p in files]
+    files = requests + [pex_deck_path(tmp_path, lbl) for lbl in LINES]
+    files += [tmp_path / DIFF_PEX_DECK, tmp_path / DIFF_MC_DECK]
+    before = [(p.read_bytes(), p.stat().st_mtime_ns) for p in files]
     assert gen.main([]) == 0
-    assert [p.read_bytes() for p in files] == before
+    assert [(p.read_bytes(), p.stat().st_mtime_ns) for p in files] == before
 
 
 def test_diff_pex_explicit_default_voltage_scale_preserves_requests(tmp_path, monkeypatch):
@@ -1035,3 +1128,50 @@ def test_both_pex_requests_stage_the_deck_wired_in_the_shims_pin_order(lbl, tmp_
         pins = gen.declared_pins(staged_shim, p["cell"])
         assert pins == sorted(nets)
         assert xrx_lines(staged_deck.read_text()) == [f"xrx {' '.join(nets[pin] for pin in pins)} {p['cell']}"]
+
+
+# ---- the differential mismatch deck follows the sensitivity deck (#2041)
+
+
+def test_diff_mismatch_deck_shares_exactly_the_sensitivity_stimulus():
+    """The committed decks agree on the six shared sources and on nothing else, so a seventh
+    identical card cannot be added to both by hand without joining `DIFF_MC_SOURCES`."""
+    stimulus = (SIM / DIFF_DECK).read_text()
+    deck = (SIM / DIFF_MC_DECK).read_text()
+    assert set(gen.DIFF_MC_SOURCES) == {"vsup", "vd", "ehalf", "vcm08", "vcm165", "vcm25"}
+    shared = {line.split()[0].lower() for line in stimulus.splitlines()
+              if line.strip() and not line.lstrip().startswith("*") and line in deck.splitlines()}
+    assert shared == set(gen.DIFF_MC_SOURCES)
+    s_lines, d_lines = stimulus.splitlines(), deck.splitlines()
+    located = (gen.source_lines(stimulus, gen.DIFF_MC_SOURCES, DIFF_DECK),
+               gen.source_lines(deck, gen.DIFF_MC_SOURCES, DIFF_MC_DECK))
+    for name in gen.DIFF_MC_SOURCES:
+        # each deck declares the source once, as the same one-line card
+        assert [line.split()[:1] == [name] for line in s_lines].count(True) == 1
+        assert [line.split()[:1] == [name] for line in d_lines].count(True) == 1
+        assert s_lines[located[0][name]] == d_lines[located[1][name]]
+    assert d_lines[located[1]["vcm25"]] == "vcm25 cm25 0 dc 2.5"
+    # what stays the Monte Carlo deck's own: header, direct VDD wiring, split skew, the control
+    assert deck.startswith("* diff-receiver-mismatch -- ") and ".param skew_v=0\n" in deck
+    assert "vi25" not in deck and "x25 vdd 0 dp25 dm25 rxd25 differential_receiver\n" in deck
+    assert "edp25 dp25 0 vol='v(cm25)+v(vd)/2+skew_v/2'" in deck
+    assert "edm25 dm25 0 vol='v(cm25)-v(vd)/2-skew_v/2'" in deck
+
+
+def test_diff_mismatch_runner_stages_the_refreshed_deck(tmp_path, monkeypatch):
+    """What `run_mismatch.py` reads: the deck beside the campaign, as the refresh left it, for
+    the nominal campaign and, with the 0.25 V skew still applied exactly once, the control."""
+    tmp_path = copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", tmp_path)
+    source = tmp_path / DIFF_DECK
+    source.write_text(source.read_text().replace("vcm25 cm25 0 dc 2.5", "vcm25 cm25 0 dc 1.65"))
+    assert gen.main([]) == 0
+    exp = tmp_path / "diff-receiver-mismatch"
+    rcv, = mm.load_spec(exp)["receivers"]
+    assert rcv["netlist"] == Path(DIFF_MC_DECK).name
+    for control in (False, True):
+        body = mm.build_body(exp, rcv, control, {}).decode()
+        assert "vcm25 cm25 0 dc 1.65\n" in body and "vcm25 cm25 0 dc 2.5\n" not in body
+        assert f".param skew_v={0.25 if control else 0}\n" in body
+        assert body.count("+skew_v/2") == body.count("-skew_v/2") == 3
+        assert "x25 vdd 0 dp25 dm25 rxd25 differential_receiver\n" in body

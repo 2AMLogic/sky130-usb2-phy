@@ -704,6 +704,19 @@ order, and the generator writes the PEX header. Each deck keeps its own DUT
 request names, to a `differential_receiver` shim in the extracted pin order. Make
 stimulus edits in the sensitivity deck and PEX header edits in the generator.
 
+The six stimulus cards the Monte Carlo deck shares with that deck (`vsup`, `vd`,
+`ehalf`, `vcm08`, `vcm165`, `vcm25`) are refreshed in
+`diff-receiver-mismatch/testbench/diff_receiver_mc_tb.spice` from the sensitivity
+deck too: the campaign's `diff` receiver names that deck, and only those six lines
+are replaced, in place. Everything else in the deck stays as written: its header,
+its direct VDD connections (no `vi*` current sense), the `skew_v` split and the
+0.25 V negative control, so a clean refresh leaves the file (and its item 9 pin)
+untouched. Edit those six sources in the sensitivity deck, never in the Monte
+Carlo deck: an edit there alone is stale to `--check` and a refresh overwrites
+it. A source that is missing, declared twice or continued by a `+` line in either
+deck, or a receiver whose `netlist` is not an existing deck under the campaign's
+own `testbench/`, is refused (exit 2) before any file is written.
+
 ## diff-receiver-mismatch, se-receiver-mismatch (Monte Carlo, T1 item 6)
 
 The statistical evidence for the two receiver rows that mismatch limits by construction
