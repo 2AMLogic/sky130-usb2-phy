@@ -1526,6 +1526,22 @@ def test_archive_pins_match_files_in_order_and_only_copied_requests_are_reread(t
             assert meta["stages"][stage]["status"] == envelope["status"], stage
 
 
+def test_a_copied_request_deleted_during_the_erc_read_stops_publication(tmp_path, monkeypatch):
+    """A stage request that cannot be archived leaves the corner without a record."""
+    name = rp.REQUEST_NAMES["lvs"]
+
+    def erc_deleting_the_lvs_request(env, klt_cmd=None):
+        (rp.BUILD_ROOT / RECORD_CORNER / name).unlink()
+        return CLEAN_ERC
+
+    sandbox(monkeypatch, tmp_path, fake_runner(par_outputs(tmp_path)), erc_deleting_the_lvs_request)
+    write_synthesis_record({"sha256": run_flow.sha256_file(rp.NETLIST)})
+    with pytest.raises(FileNotFoundError) as raised:
+        rp.main(PUBLISH)
+    assert Path(raised.value.filename) == rp.BUILD_ROOT / RECORD_CORNER / name
+    assert list(rp.RECORDS_DIR.iterdir()) == [rp.RECORDS_DIR / f"{SYNTHESIS_RECORD}.md"]
+
+
 def test_a_stage_report_is_serialized_once_into_the_scratch_file_and_the_kept_copy(tmp_path):
     envelope = {"status": "clean", "violation_count": 0, "rule_counts": {"x.1": [1, 2]}, "note": "µm – é",
                 "provenance": {"deck": {"content_hash": PINNED}}}
