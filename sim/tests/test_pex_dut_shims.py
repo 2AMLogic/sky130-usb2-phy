@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from conftest import track_opens
-from make_pex_dut_shims import refresh, reorder_instances
+from make_pex_dut_shims import refresh, reorder_instances, swap_cards
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -20,6 +20,29 @@ def test_reorder_instances_strips_only_leading_blanks_and_star_comments():
     assert reorder_instances(deck, "dut", ["A", "B"], ["B", "A"]) == (
         body + "x1 b a dut\n  R1 a 0 1k  "
     )
+
+
+def test_swap_cards_takes_whole_cards_in_any_case_and_ends_each_with_a_newline():
+    deck = "* title\nR1 a b 1k\n* note\n\n+ tc=1\nc1 a 0 1p\n  + ic=0\n.param k=1\nv1 a 0 dc 1"
+
+    swapped, cards = swap_cards(deck, {"r1": "r1 a b 2k\n", "v1": ""}, "deck")
+
+    # The comment and blank line inside the continued card stay; the other cards are untouched.
+    assert swapped == "* title\nr1 a b 2k\n* note\n\nc1 a 0 1p\n  + ic=0\n.param k=1\n"
+    assert cards == {"r1": "R1 a b 1k\n+ tc=1\n", "v1": "v1 a 0 dc 1\n"}
+    assert swap_cards(deck, {}, "deck") == (deck, {})
+
+
+@pytest.mark.parametrize(("deck", "strays"), [
+    pytest.param("r1 a b 1k\n", r"v1 \(0\)", id="missing"),
+    pytest.param("r1 a b 1k\nv1 a 0 dc 1\nr1 a b 2k\n", r"r1 \(2\)", id="repeated"),
+    # ngspice names a device without regard to case, so these are two cards of one name.
+    pytest.param("R1 a b 1k\nv1 a 0 dc 1\nr1 a b 2k\n", r"r1 \(2\)", id="repeated-in-another-case"),
+    pytest.param("r1 a b 1k\nV1 a 0 dc 1\nR1 a b 2k\nv1 a 0 dc 2", r"r1 \(2\), v1 \(2\)", id="every-stray"),
+])
+def test_swap_cards_wants_each_name_once(deck, strays):
+    with pytest.raises(ValueError, match=f"^deck: one card each, found {strays}$"):
+        swap_cards(deck, {"r1": "", "v1": ""}, "deck: one card each")
 
 
 @pytest.fixture

@@ -488,7 +488,10 @@ the DUT are located as the mismatch runner opens them, by their literal names be
 be an existing deck of the campaign's own bench whose title line begins
 `* driver-matching-mismatch -- `, and that deck and the signal-quality deck must
 each hold every one of the nine cards exactly once; otherwise the refresh stops
-before any file is written. A current deck keeps its bytes and modification time,
+before any file is written. Cards are counted as ngspice names devices, without
+regard to letter case: `CDM` beside `cdm` is a second card of that name, and a lone
+`CDM` is not the spelling the decks share, so both are refused. A current deck keeps
+its bytes and modification time,
 and so its item 9 pin. After editing a stimulus card (a line load, say), rerun the
 generator and refresh the item 9 pins as above; a recorded campaign keeps the decks
 it archived.
@@ -505,7 +508,8 @@ above. The static request is read for that deck name only and is never rewritten
 The two heavier-load endpoint fixtures of #916 (`voh14k25_*`, 14.25 kohm VOH;
 `vol1k425_*`, 1.425 kohm VOL) stay on the schematic bench: their six cards are the
 only cards left out, since the post-layout request selects none of their probes.
-Each of the six must be in the schematic deck exactly once, or the refresh stops
+Each of the six must be in the schematic deck exactly once, counted and spelled as
+the stimulus cards above are, or the refresh stops
 before writing any file; an edit confined to them does not reach the post-layout
 deck. Either direction of drift in any other card is caught by `--check` and
 repaired by a refresh.
@@ -744,7 +748,12 @@ its direct VDD connections (no `vi*` current sense), the `skew_v` split and the
 0.25 V negative control, so a clean refresh leaves the file (and its item 9 pin)
 untouched. Edit those six sources in the sensitivity deck, never in the Monte
 Carlo deck: an edit there alone is stale to `--check` and a refresh overwrites
-it. A source that is missing, declared twice or continued by a `+` line in either
+it. The cards are read by the parser the driver generator uses
+(`swap_cards` in `make_pex_dut_shims.py`), which finds a source by its name in any
+letter case and ends every card it copies with a newline, so a source on an
+unterminated last line of the sensitivity deck still lands on a line of its own.
+A source that is missing, declared twice (`VCM25` beside `vcm25` counts) or
+continued by a `+` line in either
 deck, or a receiver whose `netlist` is not an existing deck under the campaign's
 own `testbench/`, is refused (exit 2) before any file is written.
 
