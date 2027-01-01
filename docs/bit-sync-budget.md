@@ -448,7 +448,7 @@ and `dm` switch with `rxd` (no receiver skew; section 8 budgets that), and
 the EOP's SE0 and J stay on the grid.
 
 **The bound on a one-bit cell** (nominal rate, one cell shortened equally at
-both ends, 52 to 40 ns in 0.25 ns steps, its opening edge at 26 positions
+both ends, 52 to 40 ns in 0.25 ns steps, its opening edge at 5 positions
 within a clk_144 period including 7 ps either side of the edge):
 
 | One-bit cell | Result |

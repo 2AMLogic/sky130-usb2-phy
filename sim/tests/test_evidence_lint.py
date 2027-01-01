@@ -1,4 +1,5 @@
-"""Lint tests in temporary git fixtures (no klt/PDK; nothing is submitted)."""
+"""Lint tests on scratch copies of committed evidence, in a temporary git repository only
+where history is checked (no klt/PDK; nothing is submitted)."""
 
 import json
 import re
@@ -52,30 +53,35 @@ def git(repo, *args):
 
 @pytest.fixture
 def repo(tmp_path):
-    """A git repo whose base commit holds the committed smoke experiment."""
+    """A scratch tree holding the committed smoke experiment: files only, not a git repo."""
     r = tmp_path / "repo"
     (r / "sim").mkdir(parents=True)
     shutil.copy(SIM / "corners.json", r / "sim/corners.json")
     shutil.copytree(EXP, r / "sim/smoke-inverter", ignore=shutil.ignore_patterns("__pycache__"))
-    git(r, "init", "-q", "-b", "main")
-    git(r, "add", "-A")
-    git(r, "commit", "-qm", "base")
-    git(r, "branch", "base")
     return r
 
 
-def problems(repo, append_only=True):
-    out = lint.lint_all(repo / "sim")
-    if append_only:
-        out += lint.check_append_only(repo, "base")
-    return out
+@pytest.fixture
+def git_repo(repo):
+    """`repo` as a git repo whose base commit (branch `base`) holds the committed smoke
+    experiment, for the tests that check history."""
+    git(repo, "init", "-q", "-b", "main")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "base")
+    git(repo, "branch", "base")
+    return repo
 
 
-def test_clean_tree_and_new_record_are_accepted(repo):
-    assert problems(repo) == []
+def problems(git_repo):
+    """The content lint and the append-only check against `base`, combined."""
+    return lint.lint_all(git_repo / "sim") + lint.check_append_only(git_repo, "base")
+
+
+def test_clean_tree_and_new_record_are_accepted(git_repo):
+    assert problems(git_repo) == []
     # Appending a rerun: a new record id; prior evidence stays byte-identical.
     new = "20261010-000000-abcdef0"
-    e = repo / "sim/smoke-inverter"
+    e = git_repo / "sim/smoke-inverter"
     shutil.copy(e / f"netlist-snapshots/{PASS_RID}.spice", e / f"netlist-snapshots/{new}.spice")
     shutil.copytree(e / f"corners/{PASS_RID}", e / f"corners/{new}")
     rec = (e / f"records/{PASS_RID}.md").read_text().replace(PASS_RID, new)
@@ -85,13 +91,13 @@ def test_clean_tree_and_new_record_are_accepted(repo):
     mp.write_text(json.dumps(m, indent=2, sort_keys=True) + "\n")
     rec = re.sub(r"evidence\.json sha256 `[0-9a-f]{64}`", f"evidence.json sha256 `{sha256_file(mp)}`", rec)
     (e / f"records/{new}.md").write_text(rec)
-    assert problems(repo) == []
+    assert problems(git_repo) == []
 
 
-def test_edited_record_fails_append_only(repo):
-    p = repo / f"sim/smoke-inverter/records/{PASS_RID}.md"
+def test_edited_record_fails_append_only(git_repo):
+    p = git_repo / f"sim/smoke-inverter/records/{PASS_RID}.md"
     p.write_text(p.read_text() + "\nedited\n")
-    assert any("append-only" in x and "modified" in x for x in problems(repo))
+    assert any("append-only" in x and "modified" in x for x in problems(git_repo))
 
 
 @pytest.mark.parametrize("rel", [
@@ -99,25 +105,25 @@ def test_edited_record_fails_append_only(repo):
     f"corners/{PASS_RID}/ss_-40c_3.60v.log",
     f"corners/{PASS_RID}/report.json",
 ])
-def test_edited_or_deleted_evidence_fails(repo, rel):
-    p = repo / "sim/smoke-inverter" / rel
+def test_edited_or_deleted_evidence_fails(git_repo, rel):
+    p = git_repo / "sim/smoke-inverter" / rel
     p.write_bytes(p.read_bytes() + b"x")
-    assert any("append-only" in x for x in problems(repo))
-    git(repo, "checkout", "--", str(p))
+    assert any("append-only" in x for x in problems(git_repo))
+    git(git_repo, "checkout", "--", str(p))
     p.unlink()
-    assert any("append-only" in x and "deleted" in x for x in problems(repo))
+    assert any("append-only" in x and "deleted" in x for x in problems(git_repo))
 
 
-def test_rename_fails(repo):
-    e = repo / "sim/smoke-inverter"
+def test_rename_fails(git_repo):
+    e = git_repo / "sim/smoke-inverter"
     (e / f"corners/{PASS_RID}/ss_-40c_3.60v.log").rename(e / f"corners/{PASS_RID}/renamed.log")
-    git(repo, "add", "-A")
-    assert any("append-only" in x for x in problems(repo))
+    git(git_repo, "add", "-A")
+    assert any("append-only" in x for x in problems(git_repo))
 
 
-def test_unavailable_base_history_fails(repo):
-    assert any("not available" in x for x in lint.check_append_only(repo, "origin/nope"))
-    assert any("no base ref" in x for x in lint.check_append_only(repo, ""))
+def test_unavailable_base_history_fails(git_repo):
+    assert any("not available" in x for x in lint.check_append_only(git_repo, "origin/nope"))
+    assert any("no base ref" in x for x in lint.check_append_only(git_repo, ""))
 
 
 # ---- one MANIFEST.sha256 grammar for both evidence lints (#689) ---------------------------------
@@ -152,13 +158,13 @@ def test_the_shared_manifest_parser_keeps_the_entries_and_locates_the_malformed_
 
 def test_missing_referenced_evidence_fails(repo):
     (repo / f"sim/smoke-inverter/corners/{PASS_RID}/tt_27c_3.30v.log").unlink()
-    assert any("missing" in x for x in problems(repo, append_only=False))
+    assert any("missing" in x for x in lint.lint_all(repo / "sim"))
 
 
 def test_hash_mismatch_fails(repo):
     p = repo / f"sim/smoke-inverter/corners/{PASS_RID}/tt_27c_3.30v.log"
     p.write_text("tampered\n")
-    assert any("sha256 mismatch" in x for x in problems(repo, append_only=False))
+    assert any("sha256 mismatch" in x for x in lint.lint_all(repo / "sim"))
 
 
 def test_pass_record_with_dropped_corner_fails(repo):
@@ -170,7 +176,7 @@ def test_pass_record_with_dropped_corner_fails(repo):
     (cdir / "report.json").write_text(json.dumps(rep, indent=2) + "\n")
     m = json.loads((cdir / "evidence.json").read_text())
     reseal_committed_record(exp, PASS_RID, m, ("report.json",))
-    assert any("missing from report" in x for x in problems(repo, append_only=False))
+    assert any("missing from report" in x for x in lint.lint_all(repo / "sim"))
 
 
 # ---- one read per committed manifest (#641) -----------------------------------------------------
@@ -317,7 +323,7 @@ def test_an_unreadable_manifest_still_fails_the_lint(committed, repo, monkeypatc
     unreadable = f"{PASS_RID}: unreadable JSON evidence.json ("
     found, m, _ = lint.check_evidence_dir(cdir, PASS_RID, cited if cite == "cited" else None)
     assert m is None and len(found) == 1 and found[0].startswith(unreadable)
-    assert any(p.startswith(f"{EXP.name}: {unreadable}") for p in problems(repo, append_only=False))
+    assert any(p.startswith(f"{EXP.name}: {unreadable}") for p in lint.lint_all(repo / "sim"))
 
 
 def test_a_wrong_citation_fails_the_record_lint_reading_the_manifest_once(committed, repo, monkeypatch):
@@ -326,7 +332,7 @@ def test_a_wrong_citation_fails_the_record_lint_reading_the_manifest_once(commit
     _, mp, cited = committed
     recite(repo, not_sha(cited))
     opened = track_opens(monkeypatch, {mp})
-    assert problems(repo, append_only=False) == [f"{EXP.name}: {DIGEST_FINDING}"]
+    assert lint.lint_all(repo / "sim") == [f"{EXP.name}: {DIGEST_FINDING}"]
     assert opened == [mp]
 
 
@@ -334,7 +340,7 @@ def test_missing_citation_precedes_directory_findings(committed, repo):
     _, mp, _ = committed
     recite(repo, "")
     mp.unlink()
-    assert problems(repo, append_only=False) == [
+    assert lint.lint_all(repo / "sim") == [
         f"{EXP.name}: {PASS_RID}: Links must cite the evidence.json sha256",
         f"{EXP.name}: {PASS_RID}: {PASS_RID}/evidence.json missing",
     ]
@@ -346,7 +352,7 @@ def test_the_corner_caller_checks_on_past_a_digest_finding(committed, repo):
     m = json.loads(mp.read_text())
     m["status"] = "FAIL"
     mp.write_text(json.dumps(m, indent=2, sort_keys=True) + "\n")
-    assert problems(repo, append_only=False) == [
+    assert lint.lint_all(repo / "sim") == [
         f"{EXP.name}: {DIGEST_FINDING}", f"{EXP.name}: {PASS_RID}: record Status PASS != evidence.json status FAIL"]
 
 
@@ -406,14 +412,15 @@ def both_matrices(repo):
     return repo
 
 
-def reseal(repo, exp, rid, edit):
-    """Apply `edit(cdir, manifest)` to a record's evidence, then re-seal every hash (the member
-    hashes and the Links citation), so only the semantic checks can notice."""
+def reseal(repo, exp, rid, edit, members):
+    """Apply `edit(cdir, manifest)` to a record's evidence, then re-seal it (the hashes of the
+    `members` the edit rewrote, and the Links citation), so only the semantic checks can notice.
+    Every other member keeps its committed hash: damage beside the edit still fails the file map."""
     scratch_exp = repo / "sim" / exp.name
     cdir = scratch_exp / "corners" / rid
     m = json.loads((cdir / "evidence.json").read_text())
     edit(cdir, m)
-    reseal_committed_record(scratch_exp, rid, m, m["files"])
+    reseal_committed_record(scratch_exp, rid, m, members)
 
 
 def rewrite_matrix(cdir, edit):
@@ -423,8 +430,16 @@ def rewrite_matrix(cdir, edit):
     (cdir / "corners.json").write_text(json.dumps(d, indent=2, sort_keys=True) + "\n")
 
 
+def test_reseal_keeps_the_committed_hash_of_a_member_the_edit_left_alone(repo):
+    log = repo / "sim" / EXP.name / "corners" / PASS_RID / "tt_27c_3.30v.log"
+    log.write_bytes(log.read_bytes() + b"x")
+    reseal(repo, EXP, PASS_RID, lambda cdir, m: None, ())
+    assert lint.lint_all(repo / "sim") == [
+        f"{EXP.name}: {PASS_RID}: {log.name} sha256 mismatch (evidence was altered)"]
+
+
 def test_missing_manifest_matrix_id_uses_its_own_default(both_matrices, monkeypatch):
-    reseal(both_matrices, EXP225, PASS225_RID, lambda cdir, m: m.pop("matrix_id"))
+    reseal(both_matrices, EXP225, PASS225_RID, lambda cdir, m: m.pop("matrix_id"), ())
     calls = track_calls(monkeypatch, lint.rs, "resolve_tb")
     assert lint.lint_experiment(both_matrices / "sim" / EXP225.name) == [
         f"{PASS225_RID}: testbench/manifest matrix id {mx.RESISTOR_SETS_ID!r}/{mx.LEGACY_ID!r} "
@@ -456,15 +471,16 @@ def _replace_with_directory(cdir, m):
     (cdir / "corners.json").mkdir()
 
 
-VARIANTS = {  # what is wrong with the record's frozen corners.json
-    "valid": lambda cdir, m: None,
-    "missing": _drop,
-    "directory": _replace_with_directory,
-    "unlisted": lambda cdir, m: m["files"].pop("corners.json"),  # on disk, but the file map does not name it
-    "malformed": lambda cdir, m: (cdir / "corners.json").write_text("{"),
-    "unapproved": lambda cdir, m: rewrite_matrix(cdir, _narrow),
-    "miscounted": lambda cdir, m: rewrite_matrix(cdir, _miscount),
-    "pin-mismatched": lambda cdir, m: rewrite_matrix(cdir, _off_pin),
+MATRIX = ("corners.json",)
+VARIANTS = {  # what is wrong with the record's frozen corners.json, and the members that edit rewrites
+    "valid": (lambda cdir, m: None, ()),
+    "missing": (_drop, ()),
+    "directory": (_replace_with_directory, ()),
+    "unlisted": (lambda cdir, m: m["files"].pop("corners.json"), ()),  # on disk, but the file map does not name it
+    "malformed": (lambda cdir, m: (cdir / "corners.json").write_text("{"), MATRIX),
+    "unapproved": (lambda cdir, m: rewrite_matrix(cdir, _narrow), MATRIX),
+    "miscounted": (lambda cdir, m: rewrite_matrix(cdir, _miscount), MATRIX),
+    "pin-mismatched": (lambda cdir, m: rewrite_matrix(cdir, _off_pin), MATRIX),
 }
 NOT_APPROVED = "frozen corners.json is not an approved matrix"
 UNREADABLE = "PASS record lacks readable corners/tb/request/report evidence"
@@ -480,7 +496,7 @@ def test_frozen_matrix_findings_are_preserved_with_one_parse(both_matrices, monk
     the file map does not name -- triggers the member finding and is not parsed: the map verified
     no bytes of it."""
     repo = both_matrices
-    reseal(repo, exp, rid, VARIANTS[variant])
+    reseal(repo, exp, rid, *VARIANTS[variant])
     matrix_path = repo / "sim" / exp.name / "corners" / rid / "corners.json"
     if variant == "pin-mismatched":
         want = [f"{rid}: {OFF_PIN}"]
@@ -497,7 +513,7 @@ def test_frozen_matrix_findings_are_preserved_with_one_parse(both_matrices, monk
             want.insert(0, f"{rid}: {NOT_APPROVED} ({err})")
     inputs = corner_inputs(repo / "sim")
     opened = track_opens(monkeypatch, inputs)
-    assert problems(repo, append_only=False) == [f"{exp.name}: {w}" for w in want]
+    assert lint.lint_all(repo / "sim") == [f"{exp.name}: {w}" for w in want]
     expect = {p for p in inputs if p.is_file()}
     if variant == "unlisted":
         expect.discard(matrix_path)  # not in the file map: the member check never opens it
@@ -535,16 +551,16 @@ def test_pass_input_findings_are_preserved_with_one_read(both_matrices, monkeypa
         if name == "corners.json":  # the bytes the digest rejected are the ones parsed
             want.append(f"{rid}: {NOT_APPROVED} ({raised(lambda: mx.load(path))})")
     elif variant == "malformed":
-        reseal(repo, exp, rid, lambda cdir, m: _malformed(cdir, m, name))
+        reseal(repo, exp, rid, lambda cdir, m: _malformed(cdir, m, name), (name,))
         err = raised(lambda: json.loads("{"))
         want = ([f"{rid}: {NOT_APPROVED} ({err})"] if name == "corners.json" else []) \
             + [f"{rid}: {UNREADABLE} ({err})"]
     else:
-        reseal(repo, exp, rid, lambda cdir, m: _absent(cdir, m, name))
+        reseal(repo, exp, rid, lambda cdir, m: _absent(cdir, m, name), ())
         want = [f"{rid}: {UNREADABLE} ({raised(lambda: path.read_text())})"]
     inputs = corner_inputs(repo / "sim")
     opened = track_opens(monkeypatch, inputs)
-    assert problems(repo, append_only=False) == [f"{exp.name}: {w}" for w in want]
+    assert lint.lint_all(repo / "sim") == [f"{exp.name}: {w}" for w in want]
     assert Counter(opened) == Counter(p for p in inputs if p.is_file())
 
 
@@ -568,7 +584,7 @@ def test_an_input_replaced_after_its_member_read_cannot_supply_the_pass_verdicts
     d = json.loads(path.read_text())
     REPLACEMENTS[name](d)
     opened = track_opens(monkeypatch, {path}, json.dumps(d, indent=2, sort_keys=True).encode())
-    assert problems(both_matrices, append_only=False) == []
+    assert lint.lint_all(both_matrices / "sim") == []
     assert opened == [path]
 
 
