@@ -3,15 +3,19 @@
 No klt, ngspice or PDK: reports are synthetic. The effective resistance is
 R_eff = R_load x (VPU - V(DP)) / V(DP), so a bench is only meaningful when the
 resistor the deck applies and the resistance the grader multiplies by are the
-same number. These tests pin that for each of the three loads, from the
-committed files themselves (deck resistors, `trim.load_ohm`, the two `expr`
-constants, the bench slug) and against the one renderer
-(sim/make_dplus_pullup_load_tb.py). They also pin that the ratified window is
-the nominal bench's, that the three load grades are told apart, and that the
-nominal 15 kohm bench is not one of the rendered files. They say nothing about
-the circuit; that is the recorded runs.
+same number, and when the voltage graded as one trim code was probed on the pad
+of the instance holding that code. These tests pin both from the committed
+files themselves (instances, resistors, probes, `trim.load_ohm`, the two `expr`
+constants) for all four loads: the hand-written nominal 15 kohm bench and the
+three rendered endpoints. They pin the three endpoints by their slug and
+against the one renderer (sim/make_dplus_pullup_load_tb.py). They also pin that
+the ratified window is the nominal bench's, that the three load grades are told
+apart, and that the nominal 15 kohm bench is not one of the rendered files.
+They say nothing about the circuit; that is the recorded runs.
 """
 
+import copy
+import itertools
 import json
 import re
 import shutil
@@ -21,7 +25,7 @@ import pytest
 
 import make_dplus_pullup_load_tb as gen
 from conftest import pullup_ladder, synthetic_report, v_of
-from harness import matrix as mx, results as rs, spec_limits as sl
+from harness import matrix as mx, results as rs, spec_limits as sl, trim
 
 SIM = Path(__file__).resolve().parents[1]
 MATRIX = mx.load()
@@ -31,16 +35,23 @@ NOMINAL = json.loads((SIM / NOMINAL_TB).read_text())
 NOMINAL_DECK = Path(NOMINAL_TB).parent / NOMINAL["netlist"]
 PEX_DECK = "dplus-pullup-pex/testbench/dplus_pullup_pex_tb.spice"
 LOADS = sorted(gen.LOADS)
+NOMINAL_OHM = 15000
+#: every load the 16-code sweep is committed at: the three rendered ones and the nominal bench
+ALL_LOADS = sorted([NOMINAL_OHM, *LOADS])
 SLUG_RE = re.compile(r"^dplus-pullup-load-(\d+)k(\d\d)$")
 
 
+def request_of(ohm):
+    """The committed request of the bench that applies `ohm`; only the nominal one is hand-written."""
+    return SIM / (NOMINAL_TB if ohm == NOMINAL_OHM else f"{gen.bench(ohm)}/testbench/tb.json")
+
+
 def tb_of(ohm):
-    return json.loads((SIM / gen.bench(ohm) / "testbench/tb.json").read_text())
+    return json.loads(request_of(ohm).read_text())
 
 
 def deck_of(ohm):
-    tb = tb_of(ohm)
-    return (SIM / gen.bench(ohm) / "testbench" / tb["netlist"]).read_text()
+    return (request_of(ohm).parent / tb_of(ohm)["netlist"]).read_text()
 
 
 def report(ohm, per_corner=None):
@@ -66,25 +77,72 @@ def test_the_three_loads_are_the_assessments():
                                               "dplus-pullup-load-24k80"]
 
 
-@pytest.mark.parametrize("ohm", LOADS)
-def test_deck_resistor_trim_load_and_expr_constant_are_one_number(ohm):
-    # read from the committed files, not from the renderer: a hand edit of one of the three
-    # places fails here whether or not the renderer is re-run
-    tb, deck = tb_of(ohm), deck_of(ohm)
-    enabled = re.findall(r"^rld(\d\d) dp(\d\d) 0 (\S+)$", deck, re.M)
-    disabled = re.findall(r"^rldd([01]) dpd([01]) dmd([01]) (\S+)$", deck, re.M)
-    assert [(a, b) for a, b, _ in enabled] == [(f"{k:02d}", f"{k:02d}") for k in range(16)]
-    assert [(a, b, c) for a, b, c, _ in disabled] == [("1", "1", "1"), ("0", "0", "0")]
-    applied = {r for *_, r in enabled} | {r for *_, r in disabled}
-    assert applied == {str(ohm)}, f"deck applies {sorted(applied)}, bench is {ohm} ohm"
-    # no other resistor loads D+: the only remaining resistor is the dummy-sweep one
-    assert len(re.findall(r"^r\S+ .*$", deck, re.M)) == 18 + 1
+def check_wiring(ohm, tb, deck):
+    """One bench's deck and request agree on each trim code's pad and on the one load.
+
+    The grader reads the N-th name of `trim.voltage_names` as the pad voltage of code N and
+    multiplies by `trim.load_ohm`. That is the resistance of code N only if the card of that
+    name probes the pad of the instance whose trim inputs spell N, and that pad's resistor is
+    that load. A probe on another code's pad still returns a plausible voltage, and a corner
+    then passes on a code whose own resistance may be outside the window (#2066)."""
+    cards = [line for line in deck.splitlines() if line and not line.startswith("*")]
+    spelled = "15k" if ohm == NOMINAL_OHM else str(ohm)  # as the hand-written deck writes it
+    names = trim.voltage_names(tb["trim"]["measure_prefix"], tb["trim"]["codes"])
+    assert len(names) == 16
+    for code, name in enumerate(names):
+        pad = f"dp{code:02d}"
+        bits = " ".join("vdd" if (code >> i) & 1 else "0" for i in range(4))
+        # alone on the pad: the enabled instance (PU_EN = VPU) with the code on TRIM0..TRIM3,
+        # and the load to ground
+        assert [card for card in cards if pad in card.split()[1:]] == [
+            f"xpu{code:02d} {pad} vdd 0 vdd {bits} dplus_pullup", f"rld{code:02d} {pad} 0 {spelled}"]
+        assert re.fullmatch(rf"\.meas dc {name} FIND v\({pad}\) AT=\S+", tb["measure"][name]["spice"]), name
+    # no other resistor loads D+: the two disabled pads through their ammeters, then the
+    # dummy-sweep one
+    assert [card for card in cards if card[0] == "r"] == [
+        *(f"rld{code:02d} dp{code:02d} 0 {spelled}" for code in range(16)),
+        f"rldd1 dpd1 dmd1 {spelled}", f"rldd0 dpd0 dmd0 {spelled}", "rdum dum 0 1k"]
     assert tb["trim"]["load_ohm"] == ohm
     for code in (0, 15):
-        expr = tb["measure"][f"r_c{code:02d}_ohm"]["expr"]
-        m = re.fullmatch(rf"vecmin\((\d+)\*\(v\(vdd\)-v\(dp{code:02d}\)\)/v\(dp{code:02d}\)\)", expr)
-        assert m and int(m.group(1)) == ohm, expr
-    # the bench slug names the same load
+        assert tb["measure"][f"r_c{code:02d}_ohm"] == {
+            "expr": f"vecmin({ohm}*(v(vdd)-v(dp{code:02d}))/v(dp{code:02d}))"}
+    for name, m in tb["measure"].items():
+        assert ("spice" in m) != ("expr" in m), f"{name} must declare exactly one form"
+        if "spice" in m:  # klt returns a .meas card under the card's own name
+            assert m["spice"].startswith(f".meas dc {name} "), name
+
+
+@pytest.mark.parametrize("ohm", ALL_LOADS)
+def test_each_trim_code_is_loaded_and_probed_on_its_own_pad(ohm):
+    # read from the committed files, not from the renderer: a hand edit of one place fails here
+    # whether or not the renderer is re-run, and so does a wrong pad in the nominal request,
+    # which the renderer would copy into the PEX request and every load without complaint
+    check_wiring(ohm, tb_of(ohm), deck_of(ohm))
+
+
+@pytest.mark.parametrize("ohm", ALL_LOADS)
+@pytest.mark.parametrize("place", ["instance", "resistor", "probe"])
+def test_one_place_moved_to_another_codes_pad_is_caught(ohm, place):
+    # the negative control for the wiring check: each of the three places a code's pad appears,
+    # moved alone to each of the other 15 pads
+    tb, deck = tb_of(ohm), deck_of(ohm)
+    for code, other in itertools.permutations(range(16), 2):
+        own, wrong = f"dp{code:02d}", f"dp{other:02d}"
+        moved_tb, moved_deck = copy.deepcopy(tb), deck
+        if place == "probe":
+            card = moved_tb["measure"][f"vdp_c{code:02d}_v"]
+            card["spice"] = card["spice"].replace(f"v({own})", f"v({wrong})")
+        else:
+            card = f"{'xpu' if place == 'instance' else 'rld'}{code:02d} "
+            moved_deck = deck.replace(card + own, card + wrong)
+        assert (moved_tb, moved_deck) != (tb, deck)
+        with pytest.raises(AssertionError):
+            check_wiring(ohm, moved_tb, moved_deck)
+
+
+@pytest.mark.parametrize("ohm", LOADS)
+def test_bench_slug_names_the_applied_load(ohm):
+    tb = tb_of(ohm)
     m = SLUG_RE.match(tb["name"])
     assert m and int(m.group(1)) * 1000 + int(m.group(2)) * 10 == ohm
     assert tb["name"] == gen.bench(ohm) and tb["netlist"].startswith(f"dplus_pullup_load_{gen.slug(ohm)}")
@@ -340,13 +398,7 @@ def test_window_and_checks_are_the_nominal_benchs(ohm):
     assert (tb["trim"]["lo_ohm"], tb["trim"]["hi_ohm"], tb["trim"]["target_ohm"]) == (1425, 1575, 1500)
     assert tb["checks"] == {k: NOMINAL["checks"][k] for k in tb["checks"]}
     assert tb["checks"]["voff_d1_v"] == tb["checks"]["voff_d0_v"] == {"max": 0.8}
-    assert all(f"vdp_c{k:02d}_v" in tb["measure"] for k in range(16))
-    for n, m in tb["measure"].items():
-        assert ("spice" in m) != ("expr" in m), f"{n} must declare exactly one form"
     deck = deck_of(ohm)
-    for k in range(16):
-        bits = [("vdd" if (k >> i) & 1 else "0") for i in range(4)]
-        assert f"xpu{k:02d} dp{k:02d} vdd 0 vdd {' '.join(bits)} dplus_pullup" in deck
     # disabled: PU_EN = 0 at both trim extremes
     assert "xpud1 dpd1 vdd 0 0 vdd vdd vdd vdd dplus_pullup" in deck
     assert "xpud0 dpd0 vdd 0 0 0 0 0 0 dplus_pullup" in deck
