@@ -1,3 +1,4 @@
+import functools
 import importlib.util
 import re
 import sys
@@ -208,9 +209,16 @@ def load_entry(bench):
     return mod
 
 
+@functools.cache
+def _decoded_report(path):
+    return json.loads(path.read_text())
+
+
 def reference_of(cfg):
-    """The committed reference report a `Bench` config selects, decoded."""
-    return json.loads(cfg.reference_report.read_text())
+    """The committed reference report a `Bench` config selects, decoded once per
+    pytest process and shared by every caller of every suite: read it, never edit
+    it in place. A test that perturbs a part of it copies that part first."""
+    return _decoded_report(cfg.reference_report)
 
 
 # ---- synthetic `klt pex` envelope shared by the pex equivalence + runner self-tests ----
