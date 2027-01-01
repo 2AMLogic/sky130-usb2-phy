@@ -2149,8 +2149,8 @@ def test_grader_refuses_a_scan_word_in_a_statement_class(tree):
 # --- native analog citations (items 3, 4, 11) and the item-2 layout inventory
 
 
-def test_native_citations_pass_on_the_real_tree(tree):
-    check, _ = tree
+def test_native_citations_pass_on_the_real_tree():
+    check = _load_check()
     assert check.check_native_citations(manifest_for(check))
 
 
@@ -2194,8 +2194,8 @@ def test_a_changed_lvs_reference_netlist_fails_the_native_gate(tree, capsys):
 
 
 @pytest.mark.parametrize("row", ["3.analog", "4.analog", "11.analog"])
-def test_a_missing_leaf_citation_fails_the_native_gate(tree, capsys, row):
-    check, _ = tree
+def test_a_missing_leaf_citation_fails_the_native_gate(capsys, row):
+    check = _load_check()
     manifest = manifest_for(check)
     manifest["evidence"][row].pop()
     assert not check.check_native_citations(manifest)
@@ -2236,8 +2236,8 @@ def test_per_leaf_lvs_engine_selection(tree, capsys):
 
 
 @pytest.mark.parametrize("row", ["4.analog", "11.analog"])
-def test_duplicate_lvs_selection_fails(tree, row):
-    check, _ = tree
+def test_duplicate_lvs_selection_fails(row):
+    check = _load_check()
     manifest = manifest_for(check)
     citations = manifest["evidence"][row]
     if row == "11.analog":
@@ -2246,23 +2246,23 @@ def test_duplicate_lvs_selection_fails(tree, row):
     assert not check.check_native_citations(manifest)
 
 
-def test_item11_requires_erc_for_each_leaf(tree):
-    check, _ = tree
+def test_item11_requires_erc_for_each_leaf():
+    check = _load_check()
     manifest = manifest_for(check)
     citations = manifest["evidence"]["11.analog"][0]
     citations.remove(next(c for c in citations if c["file"].endswith("/erc-supply-report.json")))
     assert not check.check_native_citations(manifest)
 
 
-def test_item11_rejects_flat_citations(tree):
-    check, _ = tree
+def test_item11_rejects_flat_citations():
+    check = _load_check()
     manifest = manifest_for(check)
     manifest["evidence"]["11.analog"] = native_citations(manifest, "11.analog")
     assert not check.check_native_citations(manifest)
 
 
-def test_item11_rejects_lvs_paired_with_another_leafs_erc(tree):
-    check, _ = tree
+def test_item11_rejects_lvs_paired_with_another_leafs_erc():
+    check = _load_check()
     manifest = manifest_for(check)
     first, second = manifest["evidence"]["11.analog"][:2]
     first[1], second[1] = second[1], first[1]
@@ -2352,13 +2352,13 @@ def test_a_second_gate_run_sees_a_leaf_record_minted_since_the_first(tree, capsy
         assert f"ok   {row}:" not in captured.out
 
 
-def test_a_record_appended_mid_run_does_not_split_the_rows_judging_a_leaf(tree, monkeypatch, capsys):
+def test_a_record_appended_mid_run_does_not_split_the_rows_judging_a_leaf(monkeypatch, capsys):
     """A record that appears under a leaf after the run's first listing of it
     is the next run's to judge: within this one, item 3's verdict on the leaf
     is items 4 and 11's too, instead of passing a record they report as not
     the latest."""
-    check, root = tree
-    records = _leaf_records(root, "differential_driver")
+    check = _load_check()
+    records = _leaf_records(check.REPO_ROOT, "differential_driver")
     scanned = _track_scans(monkeypatch, {records}, extra=[records / "29990101-later.md"])
     assert check.check_native_citations(manifest_for(check))
     assert scanned == [records]
@@ -2379,12 +2379,13 @@ def _lvs_reference(check, root, cite):
     return check._repo_rel(json.loads((root / cite["file"]).read_text())["reference"])
 
 
-def test_each_native_report_and_lvs_reference_is_opened_once(tree, monkeypatch):
+def test_each_native_report_and_lvs_reference_is_opened_once(monkeypatch):
     """A valid run reads each of the 15 distinct envelopes once, though items 4
     and 11 share the five LVS reports, hashes each of the five LVS reference
     netlists once, and reads each of the five leaf GDS streams once, though the
     DRC, LVS and ERC reports of a leaf are all judged against it."""
-    check, root = tree
+    check = _load_check()
+    root = check.REPO_ROOT
     manifest = manifest_for(check)
     cites = {key: native_citations(manifest, key) for key in check.NATIVE_CITATIONS}
     reports = {root / c["file"] for row in cites.values() for c in row}
@@ -2400,15 +2401,15 @@ def test_each_native_report_and_lvs_reference_is_opened_once(tree, monkeypatch):
     assert sorted(opened) == sorted(reports | references | streams)
 
 
-def test_each_native_report_input_pin_is_read_once(tree, monkeypatch):
-    check, root = tree
+def test_each_native_report_input_pin_is_read_once(monkeypatch):
+    check = _load_check()
     manifest = manifest_for(check)
     reports = {
         cite["file"]
         for row in check.NATIVE_CITATIONS
         for cite in native_citations(manifest, row)
     }
-    snapshots = {(root / rel).read_text(): rel for rel in reports}
+    snapshots = {(check.REPO_ROOT / rel).read_text(): rel for rel in reports}
     loads = json.loads
     lookups = []
 
@@ -2438,15 +2439,15 @@ def test_each_native_report_input_pin_is_read_once(tree, monkeypatch):
 
 
 @pytest.mark.parametrize("row", ["4.analog", "11.analog"])
-def test_an_incorrect_lvs_pin_under_either_native_analog_row_fails(tree, capsys, row):
+def test_an_incorrect_lvs_pin_under_either_native_analog_row_fails(capsys, row):
     """Each row's content_hash is compared on its own to the one pin the shared
     LVS report records; a wrong pin under one row is that row's finding alone."""
-    check, root = tree
+    check = _load_check()
     manifest = manifest_for(check)
     cite = _analog_lvs_citation(check, manifest, row)
     other = "11.analog" if row == "4.analog" else "4.analog"
     assert cite["file"] == _analog_lvs_citation(check, manifest, other)["file"]
-    pinned = json.loads((root / cite["file"]).read_text())["provenance"]["input"]["content_hash"]
+    pinned = json.loads((check.REPO_ROOT / cite["file"]).read_text())["provenance"]["input"]["content_hash"]
     stale = "sha256:" + "0" * 64
     cite["content_hash"] = stale
     assert not check.check_native_citations(manifest)
@@ -3595,8 +3596,8 @@ def test_an_inventory_replaced_between_the_refresh_and_the_verification_is_repor
 # --- Digital items 3, 4 and 11 (issue #118) --------------------------------
 
 
-def test_digital_native_citations_pass_on_the_real_tree(tree):
-    check, _ = tree
+def test_digital_native_citations_pass_on_the_real_tree():
+    check = _load_check()
     manifest = manifest_for(check)
     assert set(check.DIGITAL_CITATIONS) <= set(manifest["evidence"])
     assert "5.digital" not in manifest["evidence"]
@@ -3641,8 +3642,8 @@ def test_digital_citation_must_be_the_latest_records_own_envelope(tree, capsys):
     assert "is not the envelope" in capsys.readouterr().err
 
 
-def test_digital_rows_are_isolated_from_analog_rows(tree, capsys):
-    check, _ = tree
+def test_digital_rows_are_isolated_from_analog_rows(capsys):
+    check = _load_check()
     manifest = manifest_for(check)
     analog = manifest["evidence"]["3.analog"][0]
     manifest["evidence"]["3.digital"] = dict(analog)
@@ -3654,8 +3655,8 @@ def test_digital_rows_are_isolated_from_analog_rows(tree, capsys):
     assert "digital-partition artifact" in capsys.readouterr().err
 
 
-def test_item5_digital_cannot_be_cited_while_timing_is_ineligible(tree, capsys):
-    check, _ = tree
+def test_item5_digital_cannot_be_cited_while_timing_is_ineligible(capsys):
+    check = _load_check()
     manifest = manifest_for(check)
     manifest["evidence"]["5.digital"] = {"file": "flow/utmi-top/records/x", "content_hash": "sha256:0"}
     assert not check.check_digital_native(manifest)
@@ -3678,10 +3679,10 @@ def _other_row(key):
 
 
 @pytest.mark.parametrize("key", ["4.digital", "11.digital"])
-def test_an_incorrect_lvs_path_under_either_citing_row_fails(tree, capsys, key):
+def test_an_incorrect_lvs_path_under_either_citing_row_fails(capsys, key):
     """Each row must name the canonical LVS report itself; a wrong path under
     one row is that row's finding alone, and the other row's stays valid."""
-    check, _ = tree
+    check = _load_check()
     manifest = manifest_for(check)
     rel = _lvs_citation(manifest, _other_row(key))["file"]
     _lvs_citation(manifest, key)["file"] = "flow/utmi-top/artifacts/29990101-000000-0000000/lvs-report.json"
@@ -3692,10 +3693,10 @@ def test_an_incorrect_lvs_path_under_either_citing_row_fails(tree, capsys, key):
 
 
 @pytest.mark.parametrize("key", ["4.digital", "11.digital"])
-def test_an_incorrect_lvs_pin_under_either_citing_row_fails(tree, capsys, key):
+def test_an_incorrect_lvs_pin_under_either_citing_row_fails(capsys, key):
     """Each row's content_hash is compared to what the shared envelope records;
     a wrong pin under one row is that row's finding alone."""
-    check, _ = tree
+    check = _load_check()
     manifest = manifest_for(check)
     cite = _lvs_citation(manifest, key)
     pinned = json.loads((check.REPO_ROOT / cite["file"]).read_text())["provenance"]["input"]["content_hash"]
@@ -3707,11 +3708,12 @@ def test_an_incorrect_lvs_pin_under_either_citing_row_fails(tree, capsys, key):
     assert f"{_other_row(key)}: manifest pins" not in err
 
 
-def test_the_shared_lvs_envelope_and_its_inputs_are_each_opened_once(tree, monkeypatch):
+def test_the_shared_lvs_envelope_and_its_inputs_are_each_opened_once(monkeypatch):
     """A valid run reads the LVS envelope once -- the digest compared to the
     record and the JSON decoded come off one buffer -- and hashes each of its
     two netlists once, though both items 4 and 11 cite it."""
-    check, root = tree
+    check = _load_check()
+    root = check.REPO_ROOT
     lvs = manifest_for(check)["evidence"]["4.digital"]["file"]
     watched = {root / lvs, root / check.DIGITAL_EXTRACTED, root / check.DIGITAL_ASBUILT}
     opened = _track_opens(monkeypatch, watched)
