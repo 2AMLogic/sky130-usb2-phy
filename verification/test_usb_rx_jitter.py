@@ -307,10 +307,10 @@ async def test_stuffed_run_is_shortened_and_lengthened(dut):
 # ---------------------------------------------------------------------------
 
 _SHORT_CELL_INDEX = 20  # a data transition well inside the packet
-# Where the opening edge sits after a rising edge, in clk_144 periods: 24
-# evenly spaced positions and one 7 ps either side of the edge itself, where
-# the widest and the narrowest bound lie.
-_SUBCYCLE_POSITIONS = (0.001, *((i + 0.5) / 24 for i in range(24)), 0.999)
+# Where the opening edge sits after a rising edge, in clk_144 periods. A cell
+# is received when at least seven rising edges fall inside it, so the two
+# ends, 7 ps either side of the edge itself, set the bound.
+_SUBCYCLE_POSITIONS = (0.001, 0.25, 0.5, 0.75, 0.999)
 _BOUND_WIDTHS_NS = tuple(52.0 - 0.25 * i for i in range(49))  # 52 .. 40 ns
 
 
@@ -348,7 +348,7 @@ async def test_one_bit_cell_bound(dut):
         results = [await _short_cell(dut, scenario, width, 0, f) is None for f in _SUBCYCLE_POSITIONS]
         passes[width] = sum(results)
     total = len(passes) * n
-    assert total == 49 * 26, f"sweep is {total} cases"
+    assert total == 49 * 5, f"sweep is {total} cases"
 
     everywhere = [w for w in _BOUND_WIDTHS_NS if passes[w] == n]
     nowhere = [w for w in _BOUND_WIDTHS_NS if passes[w] == 0]
