@@ -13,6 +13,39 @@ by the Guide triage agent. Newest entries first.
 
 ### 2027-01-01
 
+- **PR #1977**: Keep both driver PEX decks on one pin order per shared file
+- **PR #1974**: Stage signoff test inputs once per module
+- **PR #1983**: Use a 2-byte packet in the end-of-packet sweeps
+- **PR #1982**: Reuse the first repair for the static driver's 81-card reverse check
+- **PR #1985**: Share the signal-quality bench's analysis and ten probes with the driver's Monte Carlo campaign
+- **PR #1989**: Make three flow lint tests create the failure they check
+- **PR #1981**: Pick the current records once per run in the flow lint tests
+- **PR #1973**: Replace the stale analog post-layout history in signoff/README.md and update the receiver rows in the root README
+- **PR #1975**: Wire every single-ended receiver deck from one pin map
+- **PR #1969**: test(sim): decode each PEX reference report once and drop the report override
+- **PR #1976**: Stop parsing flow records once the newest match is found
+- **PR #1972**: Read driver PEX probes and deck path from the same request
+- **PR #1971**: Avoid 2,808 file copies in the analog signoff row tests
+- **PR #1967**: Share the sensitivity bench's sweep and nine probes with the differential Monte Carlo campaign
+- **PR #1951**: Run the 4x EOP suite by importing the two shared RX tests
+- **PR #1945**: Wait for BusReset's own edge in the receive test monitor
+- **PR #1952**: test: stage only the grader pin for the klt identity tests
+- **PR #1946**: Delete each passing test's temp files after it passes
+- **PR #1943**: Stage only the records the gate selects in each signoff test
+- **PR #1942**: Write the CRLF test manifest once per mock upload
+- **PR #1936**: Create a git repo only for the evidence lint tests that check history
+- **PR #1941**: test(sim): rehash only edited members in the corner evidence lint fixtures
+- **PR #1937**: Sweep the one-bit jitter bound at 5 edge positions instead of 26
+- **PR #1939**: Fold the four post-layout tests for a replaced layout file into two
+- **PR #1940**: Share the receiver DC sweep and probes with the D+/D- Monte Carlo campaigns
+- **PR #1935**: Read the batch job id only from the field klt writes
+- **PR #1915**: Fold seven whole-tree flow lint tests into two
+- **PR #1924**: Render the driver's static PEX deck from its schematic bench
+- **PR #1914**: Drop unused array steps from the flow lint's record-shape paths
+- **PR #1918**: Build the mocked UTMI place-and-route DEF in each test's own tmp_path
+- **PR #1916**: Recreate the artifact-store test stub's manifest instead of rewriting it in place
+- **PR #1912**: Stop committing the artifact manifest test fixtures
+- **PR #1913**: Archive every UTMI physical stage file without skip checks
 - **PR #1900**: Refresh the driver's signal-quality PEX probe expressions from its schematic bench
 - **PR #1904**: Share the committed UTMI synthesis netlist path across writer and validators
 - **PR #1901**: Share the analog records' PDK pin path across writer and flow lint
@@ -25,6 +58,39 @@ by the Guide triage agent. Newest entries first.
 - **PR #1889**: Use min to select the first Markdown record in 17 flow tests
 - **PR #1881**: Share leading DUT include validation across PEX generators
 - **PR #1879**: refactor: fold the post-route fv_run wrapper into run_stages
+- **Issue #1944** (closed): Parse shared pin orders once so both driver decks agree on D+ and D−
+- **Issue #1960** (closed): Build the signoff tests' scratch tree once and copy it, instead of rebuilding it for 378 tests
+- **Issue #1947** (closed): Use a 2-byte packet in the end-of-packet sweeps instead of the default 8 bytes, saving about 20 s per CI run
+- **Issue #1950** (closed): Skip 962 temporary file writes in the static driver’s 81-card test
+- **Issue #1957** (closed): Define the driver’s ten matching and crossover probes once for schematic and Monte Carlo runs
+- **Issue #1964** (closed): Make three flow lint tests create the failure they check, since they now skip on every run
+- **Issue #1955** (closed): Pick the current records once per run in the flow lint tests instead of parsing all 170 for every fixture
+- **Issue #1963** (closed): Replace the analog post-layout history in signoff/README.md, which still says three re-measured receivers need re-measuring
+- **Issue #1956** (closed): Replace three wiring strings with one pin map per single-ended receiver
+- **Issue #1961** (closed): Drop the PEX test report override and skip 91 repeated JSON parses
+- **Issue #1958** (closed): Stop parsing all 299 flow records each time a lint test looks up the newest one
+- **Issue #1938** (closed): Read the driver’s PEX probe selection and deck path from the same request
+- **Issue #1959** (closed): Remove 2,808 file copies from the analog signoff row tests
+- **Issue #1949** (closed): Reuse the sensitivity bench’s sweep and nine probes in differential receiver Monte Carlo runs
+- **Issue #1931** (closed): Run the 4x EOP suite by importing the two shared RX tests
+- **Issue #1927** (closed): Wait for BusReset's own edge in the receive test monitor instead of polling every 144 MHz clock, saving about 30 s per CI run
+- **Issue #1925** (closed): Skip 4,316 unnecessary file copies in the signoff grader identity tests
+- **Issue #1934** (closed): Delete each passing test's temp files: one signoff test run leaves 9.7 GB behind
+- **Issue #1932** (closed): Copy only the latest records into each signoff test instead of the whole record history
+- **Issue #1929** (closed): Write CRLF manifests once per mock upload and remove 54 in-place rewrites
+- **Issue #1919** (closed): Skip Git setup in 84 file-only analog evidence lint cases
+- **Issue #1926** (closed): Rehash only edited files in the corner evidence fixtures
+- **Issue #1920** (closed): Cut the one-bit jitter bound sweep from 26 edge positions to 5, saving about 48 s per CI run
+- **Issue #1921** (closed): Fold the four post-layout tests for a replaced layout file into two
+- **Issue #1923** (closed): Share the receiver DC sweep and probes with the D+ and D− Monte Carlo campaigns
+- **Issue #1917** (closed): Read the batch job id only from the field klt writes
+- **Issue #1909** (closed): Fold seven whole-tree flow lint tests into two
+- **Issue #1908** (closed): Maintain the static driver’s 81 shared SPICE cards in one place
+- **Issue #1907** (closed): Drop unused array steps from the flow lint's record-shape paths
+- **Issue #1906** (closed): Remove the import-time temp directory behind four false UTMI physical test failures on dispatch workers
+- **Issue #1910** (closed): Stop the artifact-store test stub from rewriting its manifest in place, which can stall analog tests for up to a minute
+- **Issue #1903** (closed): Remove 18 unnecessary Git commits from the artifact manifest tests
+- **Issue #1905** (closed): Archive every UTMI physical stage file without skip checks
 - **Issue #1894** (closed): Generate the driver's signal-quality PEX probe expressions from its schematic bench
 - **Issue #1896** (closed): Share the committed UTMI synthesis netlist path across the writer, the lint and the signoff gate
 - **Issue #1898** (closed): Share the analog records' PDK pin path between its writer and the flow lint
