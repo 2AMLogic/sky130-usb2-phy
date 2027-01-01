@@ -125,8 +125,10 @@ def tree(tmp_path, monkeypatch):
             ref = check._repo_rel(json.loads(envelope_path.read_text())["reference"])
             stage.copy(REAL_ROOT / ref)
     for leaf in check.NATIVE_LEAVES:
-        for record in (REAL_ROOT / f"flow/analog-layout-{leaf}/records").glob("2*.md"):
-            _mk(tmp_path / record.relative_to(REAL_ROOT)).touch()
+        # The gate takes only the greatest record name of each leaf. Ask it
+        # here, while check.REPO_ROOT is still the real tree.
+        latest = check._latest_leaf_record(leaf, {})
+        _mk(tmp_path / f"flow/analog-layout-{leaf}/records/{latest}.md").touch()
         gds = f"layout/analog/{leaf}/{leaf}.gds"
         stage.copy(REAL_ROOT / gds)
         erc_spec = f"layout/analog/{leaf}/erc-supply-spec.json"
@@ -151,12 +153,9 @@ def tree(tmp_path, monkeypatch):
         "layout/erc-supply-spec-usb_utmi_top.json",  # the spec the ERC report pins
     ):
         stage.copy(REAL_ROOT / rel)
-    # Items 2 and 7 share a records directory. A digital item 7 citation also
-    # needs the nominal corner's records and the post-layout envelopes.
-    record_suffixes = (f"-{check.ITEM2_LAYOUT_OF_RECORD_CORNER}",)
+    # A digital item 7 citation also needs the post-layout envelopes.
     item7 = manifest["evidence"].get(check.ITEM7_DIGITAL_KEY)
     if item7:
-        record_suffixes += (f"-{check.ITEM7_NOMINAL_CORNER}",)
         for name in (
             check.ITEM7_ENVELOPE,
             check.ITEM7_FV_REQUEST,
@@ -165,9 +164,10 @@ def tree(tmp_path, monkeypatch):
         ):
             rel = f"{check.DIGITAL_DIR}/{Path(item7['file']).parent.name}/{name}"
             stage.copy(REAL_ROOT / rel)
-    for record in (REAL_ROOT / check.ITEM2_RECORDS).glob("*.md"):
-        if record.stem.endswith(record_suffixes):
-            stage.copy(record)
+    # Items 2 and 7 share a records directory, and the gate reads only the
+    # latest record of each kind (issue #1932).
+    for stem, _meta in check._latest_digital_records(REAL_ROOT).values():
+        stage.copy(REAL_ROOT / check.ITEM2_RECORDS / f"{stem}.md")
     for rel in (check.ITEM7_SDF, check.ITEM7_SPEF, "layout/usb_utmi_top.def"):
         if (REAL_ROOT / rel).is_file():
             stage.copy(REAL_ROOT / rel)
@@ -4372,7 +4372,8 @@ def test_the_scan_skips_a_latest_record_it_cannot_read_or_parse(tree, kind, dama
     next record and the other kind's selection is untouched."""
     check, root = tree
     before = check._latest_digital_records(root)
-    latest, _meta = before[kind]
+    latest, meta = before[kind]
+    older = _mint_record(check, root, "19000101-000000-0000000", meta, corner=meta["corner"])
     path = root / check.ITEM2_RECORDS / f"{latest}.md"
     if damage == "mode_0":
         path.chmod(0)
@@ -4381,7 +4382,7 @@ def test_the_scan_skips_a_latest_record_it_cannot_read_or_parse(tree, kind, dama
     after = check._latest_digital_records(root)
     other = check.ITEM7_RECORD_KIND if kind == check.ITEM2_RECORD_KIND else check.ITEM2_RECORD_KIND
     assert after[other] == before[other]
-    assert after[kind][0] < latest
+    assert after[kind][0] == older
 
 
 def test_the_scan_reads_the_physical_record_from_the_layout_of_record_corner(tree):
@@ -4404,15 +4405,13 @@ def test_the_scan_reads_the_physical_record_from_the_layout_of_record_corner(tre
     assert check.ITEM2_DIGITAL_STREAM in {a["path"] for a in physical["provenance"]["artifacts"]}
     # A later physical record of the nominal corner is not a producing run:
     # that corner's build is not the layout of record.
-    nominal_physical = max(
-        p for p in (root / check.ITEM2_RECORDS).glob(f"*-{check.ITEM7_NOMINAL_CORNER}.md")
-        if check._record_meta(p).get("record_kind") == check.ITEM2_RECORD_KIND
+    nominal_physical = {**physical, "corner": check.ITEM7_NOMINAL_CORNER}
+    _mint_record(
+        check, root, "29990101-000000-0000000", nominal_physical, corner=check.ITEM7_NOMINAL_CORNER
     )
-    later = nominal_physical.with_name(f"29990101-000000-0000000-{check.ITEM7_NOMINAL_CORNER}.md")
-    later.write_text(nominal_physical.read_text())
     # The required corner must agree in both the filename and the metadata.
     _mint_record(check, root, "29990102-000000-0000000", physical, corner=check.ITEM7_NOMINAL_CORNER)
-    _mint_record(check, root, "29990103-000000-0000000", check._record_meta(nominal_physical))
+    _mint_record(check, root, "29990103-000000-0000000", nominal_physical)
     assert check._latest_digital_records(root)[check.ITEM2_RECORD_KIND][0] == (
         records[check.ITEM2_RECORD_KIND][0]
     )
