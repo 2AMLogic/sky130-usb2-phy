@@ -240,16 +240,11 @@ def evaluate(report: dict | CornerIndex, expected_points, tb: dict) -> tuple[lis
     return results, problems
 
 
-def job_id(report: dict):
-    """The batch job id from the report envelope, or None."""
+def job_id(report: dict) -> str | None:
+    """The batch job id from the report envelope, or None. A sharded run joins every host's id."""
     remote = (report.get("environment") or {}).get("remote")
-    if isinstance(remote, dict) and isinstance(remote.get("fleet"), list):  # sharded run: one job per host
-        ids = [str(m["job_id"]) for m in remote["fleet"] if isinstance(m, dict) and m.get("job_id")]
-        return ",".join(ids) if ids and len(ids) == len(remote["fleet"]) else None
-    if isinstance(remote, dict):
-        for k in ("job_id", "jobId", "id", "batch_job_id"):
-            if remote.get(k):
-                return str(remote[k])
-    elif isinstance(remote, str) and remote:
-        return remote
-    return None
+    if not isinstance(remote, dict):
+        return None
+    jobs = remote["fleet"] if isinstance(remote.get("fleet"), list) else [remote]
+    ids = [str(job["job_id"]) for job in jobs if isinstance(job, dict) and job.get("job_id")]
+    return ",".join(ids) if ids and len(ids) == len(jobs) else None

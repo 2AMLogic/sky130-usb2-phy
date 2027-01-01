@@ -430,3 +430,8 @@ def test_job_id_of_a_sharded_report_joins_every_member_and_needs_all():
     fleet = [{"job_id": "klt-sim-a"}, {"job_id": "klt-sim-b"}]
     assert rs.job_id({"environment": {"remote": {"fleet": fleet}}}) == "klt-sim-a,klt-sim-b"
     assert rs.job_id({"environment": {"remote": {"fleet": fleet + [None]}}}) is None
+
+
+@pytest.mark.parametrize("remote", ["klt-sim-a", {"id": "klt-sim-a"}, {"fleet": []}, None])
+def test_job_id_reads_only_the_field_klt_writes(remote):
+    assert rs.job_id({"environment": {"remote": remote}}) is None
