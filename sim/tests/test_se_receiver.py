@@ -662,6 +662,84 @@ def test_missing_diff_mismatch_campaign_is_refused_before_any_write(tmp_path, mo
     assert earlier.read_bytes() == b"{}\n"
 
 
+# ---- one checked probe lookup feeds both differential PEX requests and the campaign (#2019)
+
+DIFF_TB = "diff-receiver-sensitivity/testbench/tb.json"
+DIFF_PROBES = list(json.loads((SIM / DIFF_TB).read_text())["measure"])
+DIFF_PEX_REQUESTS = [f"diff-receiver-pex/testbench/{name}" for name in ("tb.json", "tb-full.json")]
+
+
+def tree_state(root):
+    """Every file under `root`, with its bytes and modification time."""
+    return {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in root.rglob("*") if p.is_file()}
+
+
+@pytest.mark.parametrize("argv", [["--check"], []], ids=["check", "refresh"])
+@pytest.mark.parametrize("malformed", [
+    pytest.param(lambda probe: "invalid", id="not-an-object"),
+    pytest.param(lambda probe: {"expr": "vecmax(v(rxd165))"}, id="expr-only"),
+    pytest.param(lambda probe: {**probe, "spice": 42}, id="non-string-spice"),
+    pytest.param(lambda probe: {**probe, "spice": ""}, id="empty-spice"),
+    pytest.param(lambda probe: {**probe, "spice": " \t\n"}, id="whitespace-spice"),
+    # The schematic runner measures `expr` whenever the key is present, so with both forms one
+    # name would mean the `expr` on the schematic bench and the `spice` everywhere else.
+    pytest.param(lambda probe: {**probe, "expr": "vecmax(v(rxd165))"}, id="expr-overrides-spice"),
+    pytest.param(lambda probe: {**probe, "expr": ""}, id="empty-expr-overrides-spice"),
+])
+def test_malformed_sensitivity_probe_is_refused_before_any_write(tmp_path, monkeypatch, capsys, malformed, argv):
+    """Each of the 18 probes, whether or not the campaign selects it, must be a `spice`-only one."""
+    root = copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", root)
+    definition = root / DIFF_TB
+    tb = json.loads(definition.read_text())
+    assert list(tb["measure"]) == DIFF_PROBES and len(DIFF_PROBES) == 18
+    # Another output is stale, so a refresh that got as far as writing would rewrite it.
+    (root / "se-receiver-dp-thresholds/testbench/tb.json").write_bytes(b"{}\n")
+
+    for name, probe in tb["measure"].items():
+        definition.write_text(json.dumps({**tb, "measure": {**tb["measure"], name: malformed(probe)}}))
+        before = tree_state(tmp_path)
+        assert gen.main(argv) == 2, name
+        err = capsys.readouterr().err
+        assert f"selects measurement {name!r}" in err and "spice" in err and "expr" in err
+        assert str(definition) in err
+        assert tree_state(tmp_path) == before, name
+
+
+@pytest.mark.parametrize("name", DIFF_PROBES)
+def test_sensitivity_probe_edit_reaches_both_pex_requests_and_only_a_campaign_that_selects_it(
+        tmp_path, monkeypatch, capsys, name):
+    root = copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", root)
+    definition = root / DIFF_TB
+    tb = json.loads(definition.read_text())
+    edited = tb["measure"][name]["spice"] + " $ edited"
+    tb["measure"][name]["spice"] = edited
+    definition.write_text(json.dumps(tb))
+    requests = [root / rel for rel in DIFF_PEX_REQUESTS]
+    campaign = root / DIFF_MC_SPEC
+    expected = [json.loads(request.read_text()) for request in requests]
+    for request in expected:  # The edited card keeps its place, unit and limits.
+        card, = (card for card in request["measurements"] if card["name"] == name)
+        card["spice"] = edited
+    spec = json.loads(campaign.read_text())
+    rcv, = spec["receivers"]
+    selected = name in rcv["measure"]
+    if selected:
+        rcv["measure"][name]["spice"] = edited
+    untouched = (campaign.read_bytes(), campaign.stat().st_mtime_ns)
+
+    assert gen.main(["--check"]) == 1
+    stale = DIFF_PEX_REQUESTS + ([DIFF_MC_SPEC] if selected else [])
+    assert capsys.readouterr().err.splitlines()[1:] == [f"  sim/{rel}" for rel in stale]
+    assert gen.main([]) == 0
+    assert gen.main(["--check"]) == 0
+    assert [json.loads(request.read_text()) for request in requests] == expected
+    assert json.loads(campaign.read_text()) == spec
+    if not selected:
+        assert (campaign.read_bytes(), campaign.stat().st_mtime_ns) == untouched
+
+
 def repoint(request, netlist):
     data = json.loads(request.read_text())
     data["netlist"] = netlist

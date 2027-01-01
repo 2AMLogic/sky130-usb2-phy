@@ -30,6 +30,9 @@ differential request whose derived fields already match keeps its own layout.
 The `diff-receiver-mismatch` campaign file takes its sweep and the `spice` of
 the nine probes it selects from that same bench, on the sensitivity deck's own
 output nodes, and keeps its own limits, control, corners and execution settings.
+Both read one table of that bench's probes, each looked up once: a probe needs a
+nonblank `spice` string and no `expr` key, which the schematic runner would measure
+instead, or nothing is written.
 
 The deck those requests select is rendered too: a fixed post-layout preamble (with
 the single DUT `.include`) followed by the circuit cards of the sensitivity deck,
@@ -49,13 +52,13 @@ if __spec__ and __spec__.parent:
     from .make_pex_dut_shims import (
         declared_pins, read_pex_deck, reorder_instances, schematic_dut_include,
     )
-    from .tb_targets import refresh_existing
+    from .tb_targets import refresh_existing, schematic_spice
 else:
     from harness.pex_inputs import deck_includes, expand_input_path
     from make_pex_dut_shims import (
         declared_pins, read_pex_deck, reorder_instances, schematic_dut_include,
     )
-    from tb_targets import refresh_existing
+    from tb_targets import refresh_existing, schematic_spice
 
 SIM = Path(__file__).resolve().parent
 DERIVED_BY = "* Derived by sim/make_se_receiver_tb.py; do not edit by hand."
@@ -303,12 +306,15 @@ def pex_measurements(tb):
     yield probe("isup_ua", "A", limits={side: current[side] / scale for side in ("min", "max")})
 
 
-def diff_pex_measurements(tb):
-    """Project every sensitivity measurement, with its absolute limits, in bench order."""
+def diff_pex_measurements(tb, spice):
+    """Project every sensitivity measurement, with its absolute limits, in bench order.
+
+    `spice` is the checked expression of each of `tb`'s probes, by name.
+    """
     for name, measure in tb["measure"].items():
         # The sensitivity bench names its supply-current probes isup_ua_*.
         unit = "A" if name.startswith("isup_ua_") else "V"
-        card = {"name": name, "spice": measure["spice"], "unit": unit}
+        card = {"name": name, "spice": spice[name], "unit": unit}
         rule = tb["checks"][name]
         # KLT limits are absolute and in raw units. Supply-relative bounds are left to
         # extracted grading, which knows each corner's supply.
@@ -421,13 +427,18 @@ def targets():
         )
 
     source = SIM / "diff-receiver-sensitivity/testbench"
-    tb = json.loads((source / "tb.json").read_text())
+    definition = source / "tb.json"
+    tb = json.loads(definition.read_text())
     schematic = (source / tb["netlist"]).read_text()
     schematic_pins = declared_pins(schematic_dut_include(source, tb), DIFF_CELL)
     # klt extract writes the extracted header's pins alphabetically, as the shim generator does.
     pex_pins = sorted(schematic_pins)
     bench = "diff-receiver-pex"
-    measurements = list(diff_pex_measurements(tb))
+    # Both requests take every sensitivity probe, so each is looked up once, for them and the
+    # campaign below: one name cannot then mean two expressions.
+    spice = {name: schematic_spice(tb, name, bench, "each post-layout request", definition)
+             for name in tb["measure"]}
+    measurements = list(diff_pex_measurements(tb, spice))
     # The differential requests are hand-laid-out and hash-pinned.
     yield from pex_targets(
         bench, tb["analysis"], measurements,
@@ -443,7 +454,7 @@ def targets():
     # sensitivity deck's own nodes, so its tables are the bench's own, unsubstituted.
     yield DIFF_MC_SPEC, mc_campaign(DIFF_MC_SPEC, campaign_text(DIFF_MC_SPEC),
                                     {DIFF_MC_RECEIVER: tb["analysis"]},
-                                    {DIFF_MC_RECEIVER: {n: m["spice"] for n, m in tb["measure"].items()}})
+                                    {DIFF_MC_RECEIVER: spice})
 
 
 def main(argv):

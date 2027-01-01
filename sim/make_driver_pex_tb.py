@@ -35,13 +35,13 @@ if __spec__ and __spec__.parent:
     from .make_pex_dut_shims import (
         COMMENTS, declared_pins, read_pex_deck, reorder_instances, schematic_dut_include,
     )
-    from .tb_targets import refresh_existing
+    from .tb_targets import refresh_existing, schematic_spice
 else:
     from harness.pex_inputs import deck_includes, expand_input_path, leading_dut_include
     from make_pex_dut_shims import (
         COMMENTS, declared_pins, read_pex_deck, reorder_instances, schematic_dut_include,
     )
-    from tb_targets import refresh_existing
+    from tb_targets import refresh_existing, schematic_spice
 
 SIM = Path(__file__).resolve().parent
 CELL = "differential_driver"
@@ -54,17 +54,6 @@ ENDPOINTS = ("xvoh14k25", "rvoh14k25p", "rvoh14k25m", "xvol1k425", "rvol1k425p",
 MC_BENCH = "driver-matching-mismatch"
 MC_SPEC = f"{MC_BENCH}/testbench/mc.json"
 MC_RECEIVERS = ("match", "xover")  # rise/fall matching and crossover: the two graded rows
-
-
-def schematic_spice(tb, name, bench, selector, definition):
-    """Return the schematic `spice` expression of probe `name`, which `bench`'s `selector` selects."""
-    probe = tb["measure"].get(name)
-    # The schematic runner uses expr whenever that key is present, even alongside spice.
-    spice = probe.get("spice") if isinstance(probe, dict) and "expr" not in probe else None
-    if not isinstance(spice, str) or not spice.strip():
-        raise ValueError(f"{bench}: {selector} selects measurement {name!r}, "
-                         f"which requires a nonblank spice expression and no expr key in {definition}")
-    return spice
 
 
 def schematic_probes(request, tb, definition):

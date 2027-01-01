@@ -1,4 +1,5 @@
-"""Check or rewrite the files rendered by the testbench generators (stdlib only)."""
+"""Shared by the testbench generators: the checked schematic probe lookup, and the loop that
+checks or rewrites the files they render (stdlib only)."""
 
 import sys
 
@@ -6,6 +7,17 @@ if __spec__ and __spec__.parent:
     from .harness.integrity import write_text_bytes
 else:
     from harness.integrity import write_text_bytes
+
+
+def schematic_spice(tb, name, bench, selector, definition):
+    """Return the schematic `spice` expression of probe `name`, which `bench`'s `selector` selects."""
+    probe = tb["measure"].get(name)
+    # The schematic runner uses expr whenever that key is present, even alongside spice.
+    spice = probe.get("spice") if isinstance(probe, dict) and "expr" not in probe else None
+    if not isinstance(spice, str) or not spice.strip():
+        raise ValueError(f"{bench}: {selector} selects measurement {name!r}, "
+                         f"which requires a nonblank spice expression and no expr key in {definition}")
+    return spice
 
 
 def check_or_write(root, targets, check, *, create_missing):
