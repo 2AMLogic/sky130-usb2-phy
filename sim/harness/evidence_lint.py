@@ -382,15 +382,13 @@ def lint_experiment(exp_dir: Path, read_pins: Callable[[], dict] | None = None,
 
 
 def record_files(exp_dir: Path) -> tuple[list[Path], set[str]]:
-    """`(paths, stems)`: the experiment's `records/*.md` in name order, and the stems they carry.
+    """Return the `records/*.md` files in name order and the set of their stems.
 
-    The stems are the ids an entry of a snapshot or evidence directory is cited under
-    (`uncited_entries`). They come from the file names alone: a record whose header a lint
-    rejects, or whose experiment no record lint reads, still cites its entries. A missing
-    `records/` has none.
+    A record file cites its entries even if its header fails validation or goes unchecked.
+    Directories and dangling symlinks matching the glob cannot cite an entry.
     """
     records = exp_dir / "records"
-    paths = sorted(records.glob("*.md")) if records.is_dir() else []
+    paths = sorted(p for p in records.glob("*.md") if p.is_file())
     return paths, {p.stem for p in paths}
 
 

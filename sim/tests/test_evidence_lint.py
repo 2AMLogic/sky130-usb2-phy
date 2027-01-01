@@ -834,11 +834,9 @@ def snapshot_tree(tmp_path, config, *rids):
 
 def test_a_driver_snapshot_without_its_record_fails_the_combined_lint(tmp_path):
     """`diff-driver-pex` names its testbenches `tb-static.json` and `tb-sq.json`, so neither
-    record pass visits it. A copy of two committed runs is clean; with just their record files
-    removed, each snapshot is one finding, in name order, although both campaign summaries are
-    still there: a summary is not the record a snapshot is cited by. The records are the
-    driver's own format -- a suffixed id the corner header check does not accept -- and are
-    counted by their file names alone."""
+    record pass visits it. Its records count by filename despite their suffixed ids. Removing
+    them leaves one finding per snapshot in name order, even with both campaign summaries
+    present. A directory or dangling symlink at a record's path cannot clear that finding."""
     sim = committed_tree(tmp_path, "diff-driver-pex", *DRIVER_RUNS)
     exp = sim / "diff-driver-pex"
     records = [exp / "records" / f"{rid}.md" for rid in DRIVER_RUNS]
@@ -847,8 +845,15 @@ def test_a_driver_snapshot_without_its_record_fails_the_combined_lint(tmp_path):
     for rec in records:
         rec.unlink()
     assert sorted(p.name for p in (exp / "campaigns").iterdir()) == sorted(f"{rid}.md" for rid in DRIVER_RUNS)
-    assert lint.lint_all(sim) == [
+    expected = [
         f"diff-driver-pex: netlist-snapshots/{rid}.spice: {UNCITED}" for rid in sorted(DRIVER_RUNS)]
+    assert lint.lint_all(sim) == expected
+
+    static, sq = records
+    static.mkdir()
+    (static / "note.txt").write_text("placeholder")
+    sq.symlink_to("missing.md")
+    assert lint.lint_all(sim) == expected
 
 
 @pytest.mark.parametrize("rid", DRIVER_RUNS, ids=["static", "sq"])
@@ -899,12 +904,12 @@ def test_a_record_file_cites_its_snapshot_even_when_no_header_check_accepts_it(t
 
 
 def test_record_files_lists_the_markdown_under_records_in_name_order(tmp_path):
-    """The one record discovery both lints share: every `records/*.md`, sorted, with its stem,
-    whatever the name or the contents; other files are not records and a missing directory has
-    none."""
+    """Both lints get only Markdown files, sorted, with their stems, regardless of contents."""
     assert lint.record_files(tmp_path) == ([], set())
     records = tmp_path / "records"
     records.mkdir()
+    (records / "dir.md").mkdir()
+    (records / "dangling.md").symlink_to("missing.md")
     for name in (f"{LATER}.md", "README.md", f"{CAMPAIGN}.md", f"{CAMPAIGN}.txt"):
         (records / name).write_bytes(b"\xff")
     assert lint.record_files(tmp_path) == (
