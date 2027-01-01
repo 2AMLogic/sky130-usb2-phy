@@ -692,17 +692,23 @@ DAMAGE = {  # the edit applied to a valid summary, and the findings it must rais
 }
 
 
-def committed_tree(tmp_path, experiment):
-    """`sim` of a scratch copy of the committed `experiment`, with `corners.json` and every
-    manifest its records and campaign summaries cite."""
-    sim = tmp_path / "sim"
-    shutil.copytree(SIM / experiment, sim / experiment, ignore=shutil.ignore_patterns("__pycache__"))
-    shutil.copy(SIM / "corners.json", sim / "corners.json")
-    for page in (sim / experiment).glob("*/*.md"):
-        for rel in {cite[0] for cite in lint.MANIFEST_CITE_RE.findall(page.read_text())}:
-            (sim.parent / rel).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy(SIM.parent / rel, sim.parent / rel)
-    return sim
+def committed_tree(tmp_path, experiment, *rids):
+    """`sim` of a fresh scratch tree holding `corners.json`, the committed `experiment`'s
+    testbench (which decides the lint passes that visit it) and the runs `rids` alone: each
+    one's campaign summary and the store manifest it cites, plus the record and netlist snapshot
+    of a run that has a same-id record. The files are named from the run id, never found by
+    reading Markdown: an example citation in a README is not a manifest to copy."""
+    exp = Path("sim") / experiment
+    shutil.copytree(SIM / experiment / "testbench", tmp_path / exp / "testbench")
+    shutil.copy(SIM / "corners.json", tmp_path / "sim" / "corners.json")
+    for rid in rids:
+        rels = [exp / "campaigns" / f"{rid}.md", Path(es.manifest_rel(experiment, rid))]
+        if (SIM / experiment / "records" / f"{rid}.md").is_file():
+            rels += [exp / "records" / f"{rid}.md", exp / "netlist-snapshots" / f"{rid}.spice"]
+        for rel in rels:
+            (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(SIM.parent / rel, tmp_path / rel)
+    return tmp_path / "sim"
 
 
 @pytest.mark.parametrize("config", sorted(TESTBENCH))
@@ -759,10 +765,9 @@ def test_the_cli_fails_on_a_damaged_summary_of_an_experiment_no_pass_visits(tmp_
 
 @pytest.mark.parametrize("fault", ["invalid-utf8", "permission-denied"])
 def test_cli_reports_unreadable_summary_and_later_digest_error(tmp_path, monkeypatch, capsys, fault):
-    sim = committed_tree(tmp_path, "diff-driver-pex")
-    campaigns = sim / "diff-driver-pex" / "campaigns"
-    first = campaigns / "20261121-013701-e0b9d95-static.md"
-    later = campaigns / "20261121-015751-e0b9d95-sq.md"
+    rids = ("20261121-013701-e0b9d95-static", "20261121-015751-e0b9d95-sq")
+    sim = committed_tree(tmp_path, "diff-driver-pex", *rids)
+    first, later = (sim / "diff-driver-pex" / "campaigns" / f"{rid}.md" for rid in rids)
     later.write_text(zeros_digest(later.read_text()))
     if fault == "invalid-utf8":
         first.write_bytes(first.read_bytes() + b"\xff")
@@ -793,7 +798,7 @@ def test_cli_reports_unreadable_summary_and_later_digest_error(tmp_path, monkeyp
 def test_the_committed_summaries_of_the_reproduction_now_fail_once_damaged(tmp_path, experiment, name, damage):
     """A valid copy of either committed summary passes on its own. Its citation digest zeroed, or
     its first Stored evidence row removed, is exactly one finding naming the summary."""
-    sim = committed_tree(tmp_path, experiment)
+    sim = committed_tree(tmp_path, experiment, name)
     summary = sim / experiment / "campaigns" / f"{name}.md"
     first = lint.STORED_ROW_RE.findall(summary.read_text())[0][0]
     assert lint.lint_all(sim) == []
