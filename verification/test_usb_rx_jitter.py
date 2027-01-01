@@ -240,9 +240,12 @@ async def test_jitter_inside_the_limits_is_received(dut):
     """Every displacement pattern, at every oversampling phase, at nominal
     rate and both ends of the +/-2500 ppm tolerance (host and device offset
     in opposite directions), over both packets: byte-exact, one `RxActive`
-    interval, no `RxError`, no `BusReset`."""
+    interval, no `RxError`, no `BusReset`. Over those cases the seven-bit run
+    of `all_ones_payload` and its one-bit cells are each driven a quarter bit
+    short and a quarter bit long, measured from the pin."""
     patterns = _patterns()
     received = 0
+    seen = set()  # (bits, error in ns) of the intervals driven in `all_ones_payload`
     for host_ppm, device_ppm in EOP_SWEEP_OFFSETS_PPM:
         clk144_ns, clk_utmi_ns = await _device_clock_periods(device_ppm)
         await start_test(dut, clk144_ns, clk_utmi_ns)
@@ -268,6 +271,7 @@ async def test_jitter_inside_the_limits_is_received(dut):
                     runs = {1}
                     if scenario.name == "all_ones_payload":
                         runs.add(_STUFFED_RUN_BITS)
+                        seen |= {(b, round(e / 1000, 1)) for b, e in nexts}
                     assert runs <= {b for b, _e in nexts}, f"{what}: run lengths missing"
                     _assert_received(_packet_failure(mon, expected), rst, mon, stamps, what,
                                      clk144_ns)
@@ -275,31 +279,11 @@ async def test_jitter_inside_the_limits_is_received(dut):
     wanted = len(EOP_SWEEP_OFFSETS_PPM) * len(_scenarios()) * len(patterns) * EOP_SWEEP_PHASES
     assert len(patterns) == 13 and wanted == 936, f"sweep is {wanted} cases"
     assert received == wanted, f"{received} of {wanted} cases driven"
-    dut._log.info(f"jitter: {received} cases inside the limits received")
-
-
-@cocotb.test()
-async def test_stuffed_run_is_shortened_and_lengthened(dut):
-    """The alternating pattern and its opposite give the seven-bit run of
-    `all_ones_payload` and its one-bit cells both the short and the long
-    interval, measured from the pin."""
-    await start_test(dut)
-    scenario = scenarios.all_ones_payload(n_bytes=2)
-    seen = set()
-    for sign in (1, -1):
-        h = sign * QUARTER_BIT_NS / 2
-        disp = _pattern_displacements(scenario.states, (h, -h))
-        for phase in range(EOP_SWEEP_PHASES):
-            _mon, _rst, _stamps, driven = await _receive_jittered(
-                dut, scenario.states, disp, phase,
-                bit_ps=round(TimingConfig().nominal_bit_period_ns() * 1000),
-                clk_ps=round(CLK144_PERIOD_NS_NOMINAL * 1000),
-            )
-            seen |= {(b, round(e / 1000, 1)) for b, e in _interval_errors(driven, 1)}
     j = round(QUARTER_BIT_NS, 1)
     for bits in (1, _STUFFED_RUN_BITS):
         for err in (-j, j):
             assert (bits, err) in seen, f"no {bits}-bit interval off by {err} ns: {sorted(seen)}"
+    dut._log.info(f"jitter: {received} cases inside the limits received")
 
 
 # ---------------------------------------------------------------------------
@@ -314,7 +298,7 @@ _SUBCYCLE_POSITIONS = (0.001, 0.25, 0.5, 0.75, 0.999)
 _BOUND_WIDTHS_NS = tuple(52.0 - 0.25 * i for i in range(49))  # 52 .. 40 ns
 
 
-async def _short_cell(dut, scenario, width_ns, phase, f):
+async def _short_cell(dut, scenario, width_ns, f):
     """Receive the packet with one one-bit cell `width_ns` wide, shortened
     equally at both ends, its opening edge `f` of a clk_144 period after a
     rising edge. Returns the failure, or None."""
@@ -325,7 +309,7 @@ async def _short_cell(dut, scenario, width_ns, phase, f):
     assert b == a + 1, "not a one-bit cell"
     shrink = (bit_ps / 1000 - width_ns) / 2
     mon, _rst, _stamps, driven = await _receive_jittered(
-        dut, scenario.states, {a: shrink, b: -shrink}, phase,
+        dut, scenario.states, {a: shrink, b: -shrink}, 0,
         bit_ps=bit_ps, clk_ps=clk_ps, frac=(a, f),
     )
     measured = (driven[b][0] - driven[a][0]) / 1000
@@ -345,7 +329,7 @@ async def test_one_bit_cell_bound(dut):
     n = len(_SUBCYCLE_POSITIONS)
     passes = {}
     for width in _BOUND_WIDTHS_NS:
-        results = [await _short_cell(dut, scenario, width, 0, f) is None for f in _SUBCYCLE_POSITIONS]
+        results = [await _short_cell(dut, scenario, width, f) is None for f in _SUBCYCLE_POSITIONS]
         passes[width] = sum(results)
     total = len(passes) * n
     assert total == 49 * 5, f"sweep is {total} cases"
@@ -354,7 +338,8 @@ async def test_one_bit_cell_bound(dut):
     nowhere = [w for w in _BOUND_WIDTHS_NS if passes[w] == 0]
     somewhere = [w for w in _BOUND_WIDTHS_NS if passes[w] > 0]
     failing = [w for w in _BOUND_WIDTHS_NS if passes[w] < n]
-    assert everywhere and nowhere and failing, "the sweep did not bracket the bound"
+    # The widest cell is received and the narrowest, 40 ns, lost at every position.
+    assert passes[_BOUND_WIDTHS_NS[0]] == n and passes[_BOUND_WIDTHS_NS[-1]] == 0, passes
     narrowest_everywhere = min(w for w in everywhere if all(x < w for x in failing))
     widest_failing = max(failing)
     narrowest_somewhere = min(somewhere)
@@ -370,21 +355,3 @@ async def test_one_bit_cell_bound(dut):
     # The margin that leaves a one-bit cell covers every figure of the text.
     bit = TimingConfig().nominal_bit_period_ns()
     assert bit - narrowest_everywhere > QUARTER_BIT_NS
-
-
-@cocotb.test()
-async def test_one_bit_cell_past_the_bound_is_lost(dut):
-    """Negative control: a 40 ns cell, shorter than 6 cycles at every rate,
-    is not received byte-exact at any phase, while the same packet with
-    that cell 64 ns (TJR1 short) is."""
-    await start_test(dut)
-    scenario = scenarios.all_zeros_payload(n_bytes=2)
-    tried = 0
-    for phase in range(EOP_SWEEP_PHASES):
-        f = (phase + 0.5) / EOP_SWEEP_PHASES
-        control = await _short_cell(dut, scenario, 1000 / 12 - TJR1_NS, phase, f)
-        assert control is None, f"control, phase {phase}/12: {control}"
-        failure = await _short_cell(dut, scenario, 40.0, phase, f)
-        assert failure is not None, f"negative control did not fail at phase {phase}/12"
-        tried += 1
-    assert tried == EOP_SWEEP_PHASES
