@@ -163,38 +163,22 @@ silently reconciled:
   is what fixes the transition-density guarantee this design relies on for
   resync.
 
-A 12-UI accumulated-jitter figure does not, by itself, bound an 84-UI
-window without an explicit accumulation model (how does jitter grow from a
-12-UI observation to an 84-UI one?) — decision record #9 does not supply
-one, and this record does not invent one either. What can be said,
-honestly, is only a **conservative, unverified extrapolation**:
-
-- If the PLL's 12-UI figure (4.17 ns) is assumed to scale **linearly** with
-  window length (the pessimistic assumption for a jitter source with any
-  systematic/deterministic component, and an overestimate for pure random
-  jitter, which typically grows closer to sqrt(N) over N periods) — the
-  worst-case 84-UI figure would be `4.17 ns x (84 / 12) = 29.17 ns`.
-- Added to the §3 required frequency-offset allocation (2.92 ns) over the
-  same 84-cycle window: `29.17 + 2.92 = 32.08 ns`, against the total 41.67 ns
-  budget (§1) — **fits, with 9.58 ns (23%) headroom**, under this
-  conservative linear-scaling assumption.
-
-**This is not a verification of decision record #9's figure** — no real PLL
-exists yet to characterize (per that record's own "sibling-canary ownership
-status" section, no `sky130-pll` canary exists in the org), and a linear
-jitter-accumulation assumption is exactly the kind of unstated-model gap
-CLAUDE.md's "no claim without a testbench" rule warns about. What this
-section *does* establish, honestly: decision record #9's 12-UI metric, as
-literally written, does not bound the window this design's resync algorithm
-actually depends on, and a conservative (not proven) extrapolation suggests
-the two are compatible with real margin to spare, rather than in tension.
-**A future decision record — once a real sky130 PLL canary exists to
-characterize — should either (a) restate the jitter requirement directly
-over an 84-UI (7-bit-time) window to match this design's actual dependency,
-or (b) state an explicit accumulation model (e.g. a documented random-walk
-assumption) sufficient to derive an 84-UI bound from a 12-UI measurement
-rigorously.** Until then, treat the extrapolation in this section as a
-plausibility argument, not a closed derivation.
+A 12-UI accumulated-jitter figure does not bound an 84-UI window without an
+accumulation model (how jitter grows from 12 UI to 84), and decision record
+#9 does not supply one. What the window leaves for the clock follows from
+§3, §4 and §9. In the tighter direction the seventh sample of a seven-bit
+gap has five cycles, 34.72 ns, before the next transition (§4). That
+transition may arrive 18.5 ns early (`TJR1`, §9), and the required frequency
+offset takes 2.92 ns (§3). **13.3 ns is left** for accumulated clock jitter
+and whatever else the RTL simulation does not model (§8). Scaled linearly,
+the 12-UI limit is `4.17 ns x (84 / 12) = 29.17 ns` over 84 UI, which does
+not fit. Whether a clock that meets the 12-UI limit stays inside 13.3 ns
+depends on how its jitter accumulates, which this repo neither specifies nor
+measures. **A decision record should state the jitter limit over the 84-UI
+(7-bit-time) window this receiver depends on, directly or through an
+accumulation model that derives it from a 12-UI measurement.**
+`docs/porting-plan.md` ("PLL (pinned reference, not ported)") compares this
+requirement with what `2AMLogic/sky130-pll` specifies and has measured.
 
 ## 6. Reproducing this
 
@@ -463,5 +447,5 @@ This proves the **digital** bit/edge synchronizer's margin against an
 *ideal*, jitter-free 144 MHz clock plus a modeled host/device frequency
 offset (`usbfs.timing.TimingConfig` and direct `clk_144`/`clk_utmi` period
 scaling in `test_usb_rx.py`) and data-edge jitter (§9) — it does not, and cannot, verify the real PLL
-sibling canary's actual jitter performance, which does not exist yet. §5's
-extrapolation is explicitly flagged as unverified for exactly that reason.
+sibling canary's actual jitter performance. §5 states what the budget leaves
+for it.
