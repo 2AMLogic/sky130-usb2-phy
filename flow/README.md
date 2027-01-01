@@ -841,6 +841,15 @@ before staging the layout of record, running ERC or publishing any corner.
 Inspection runs (`--no-record`) write the usual scratch files and retain no
 inputs for publication.
 
+The other six requests are copied from the corner's work directory when its
+record is written, so each must still be there. If one is missing, the driver
+stops with `FileNotFoundError` and that corner gets no record; records the
+same run already published stand, and the manifest registers them. The stop
+leaves the corner's partial `flow/utmi-top/artifacts/<record-id>/` directory
+behind, and on the layout-of-record corner also the newly staged
+`layout/usb_utmi_top.gds`. No record cites either: delete the directory, and
+restore the GDS or re-run the corner.
+
 **The record is built from the envelopes the gates read, not from the scratch
 files (issue #1045).** Each stage's envelope is serialized once, when the
 stage returns: the work directory's `*-report.json` is those bytes, and a

@@ -1399,6 +1399,9 @@ def archive_corner(
     built from the former and the archived reports are the latter, so a
     scratch file changed since the corner ran reaches neither (issue #1045).
     Each archived report and retained input is pinned from the bytes written here.
+    Every stage's report and request is archived: the other six requests are
+    copied from `work`, and one that is no longer there raises, so the corner
+    gets no record rather than one that omits a stage file.
     """
     results = {stage: report.envelope for stage, report in reports.items()}
     inputs = {stage: report.stage_input for stage, report in reports.items() if report.stage_input is not None}
@@ -1412,14 +1415,11 @@ def archive_corner(
         retained_hashes[path] = sha256_bytes(contents)
 
     for stage in STAGE_ORDER:
-        if stage in reports:
-            write_retained(REPORT_NAMES[stage], reports[stage].contents)
-        request_name = REQUEST_NAMES.get(stage)
-        if request_name is None:
-            continue
+        write_retained(REPORT_NAMES[stage], reports[stage].contents)
+        request_name = REQUEST_NAMES[stage]
         if stage in RECORD_INPUT_STAGES:
             write_retained(request_name, inputs[stage])
-        elif (work / request_name).is_file():
+        else:
             shutil.copy2(work / request_name, artifacts_dir / request_name)
     artifacts = [
         {"path": run_flow.rel_to_repo(p), "content_hash": retained_hashes.get(p) or run_flow.sha256_file(p)}
