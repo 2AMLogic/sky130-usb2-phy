@@ -217,11 +217,6 @@ def test_committed_records_exist():
     assert real_record_paths(), "no committed evidence records to lint"
 
 
-def test_committed_records_pass_the_lint():
-    code, findings = run_lint(FLOW_DIR)
-    assert code == 0, f"the committed evidence does not lint clean: {findings.items}"
-
-
 def test_utmi_record_lint_runs_without_importing_flow_drivers():
     probe = textwrap.dedent("""\
         import runpy
@@ -2169,7 +2164,8 @@ def copy_current_records(sandbox: Path, experiment: str, kinds: set[str]) -> Non
     """Copy `experiment`'s `current_records` of the given `kinds` with their manifest lines.
 
     Older generations stay behind: every lint of a sandbox would read them,
-    and `test_committed_records_pass_the_lint` already covers all of them.
+    and `test_committed_tree_lints_clean_under_the_one_read_rule` already covers
+    all of them.
     """
     records_src = FLOW_DIR / experiment / "records"
     records = sandbox / experiment / "records"
@@ -4212,8 +4208,8 @@ def test_unusable_request_symlink_fails_the_cli(sandbox: Path, link_target: str)
 # that read. It gives up #790's per-record re-check: a path repointed or a
 # file changed while the lint runs is judged as the first read saw it, and
 # the next lint is what sees the change. These tests state the rule on one
-# file; `test_no_file_is_read_twice_in_one_lint` shows the lint keeps it
-# across the committed tree.
+# file; `test_committed_tree_lints_clean_under_the_one_read_rule` shows the
+# lint keeps it across the committed tree.
 # --------------------------------------------------------------------------
 def spellings_of_one_file(tmp_path: Path) -> dict[str, Path]:
     """`<tmp_path>/document.json` under three spellings: its own, through a real `..`, through a symlink."""
@@ -4409,16 +4405,6 @@ def count_resolutions(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
     return resolved
 
 
-def test_the_lint_resolves_no_path_twice_in_one_run(monkeypatch: pytest.MonkeyPatch):
-    """Across the committed tree, the lint asks the filesystem to resolve a path at most once."""
-    resolved = count_resolutions(monkeypatch)
-
-    assert run_lint(FLOW_DIR)[0] == 0
-
-    assert len(resolved) > 1000
-    assert len(set(resolved)) == len(resolved)
-
-
 @pytest.fixture
 def opens_under_repo(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Every file the process reads under the repository root from here on."""
@@ -4435,32 +4421,40 @@ def opens_under_repo(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return opened
 
 
-def test_no_file_is_read_twice_in_one_lint(opens_under_repo: list[str]):
-    """One lint opens every file under the repo at most once (issue #947).
+def test_committed_tree_lints_clean_under_the_one_read_rule(
+    monkeypatch: pytest.MonkeyPatch, opens_under_repo: list[str]
+):
+    """Two lints of the committed tree: clean, and every file opened once per lint.
 
-    Records, manifests, flow documents, request templates, the PDK pin file,
-    every RTL source, netlist, layout file, report and deck: whichever rule
-    asks first reads it, and every later rule -- and every later record --
-    judges those bytes. This is the one-read rule the shared files each had a
-    class of their own for, held for every file.
+    The first lint shows the committed evidence is clean, and that across the
+    whole tree the lint keeps the one-read rule (issue #947): it asks the
+    filesystem to resolve a path at most once, and opens every file at most
+    once -- records, manifests, flow documents, request templates, the PDK pin
+    file, every `rtl/usb_*.v` source, netlist, layout file, report and deck:
+    whichever rule asks first reads it, and every later rule -- and every later
+    record -- judges those bytes. A source cited by every standing digital
+    record is still read once, not once per citation.
+
+    The reads live one lint: the second opens exactly the files the first
+    did, again. Nothing may survive on the module between `main` calls, or
+    one lint's reads would go on vouching for every later one.
     """
-    assert run_lint(FLOW_DIR)[0] == 0
+    resolved = count_resolutions(monkeypatch)
 
-    reads = opens_under_repo
+    code, findings = run_lint(FLOW_DIR)
+
+    assert code == 0, f"the committed evidence does not lint clean: {findings.items}"
+    assert len(resolved) > 1000
+    assert len(set(resolved)) == len(resolved)
+    reads = Counter(opens_under_repo)
     assert len(reads) > 1000
-    repeated = {path: n for path, n in Counter(reads).items() if n > 1}
+    repeated = {path: n for path, n in reads.items() if n > 1}
     assert repeated == {}, f"files opened more than once: {repeated}"
+    assert {str(REPO_ROOT / rel) for rel in check_records.FileReads().rtl_sources()} <= set(reads)
 
-
-def test_each_lint_reads_the_tree_again(opens_under_repo: list[str]):
-    """The reads live one lint: the next lint in the same process opens the files again."""
+    opens_under_repo.clear()
     assert run_lint(FLOW_DIR)[0] == 0
-    first = len(opens_under_repo)
-
-    assert run_lint(FLOW_DIR)[0] == 0
-
-    assert first > 1000
-    assert len(opens_under_repo) == 2 * first
+    assert Counter(opens_under_repo) == reads
 
 
 # --------------------------------------------------------------------------
@@ -4670,53 +4664,6 @@ def records_citing_in(records_dir: Path, rel: str, standing: bool) -> list[Path]
     ]
 
 
-def test_each_rtl_source_is_read_once_per_lint(monkeypatch: pytest.MonkeyPatch):
-    """Rule 4 reads each `rtl/usb_*.v` source once, however many records cite it.
-
-    Every standing digital record cites every source, so read per citation a
-    source cost one open per such record: on the committed evidence of the
-    issue, seven reads of each of the twelve sources, 84 per lint.
-    """
-    rels = check_records.FileReads().rtl_sources()
-    sources = [REPO_ROOT / rel for rel in rels]
-    citations_by_path = records_citing(FLOW_DIR, *rels)
-    assert sum(map(len, citations_by_path.values())) > len(sources), (
-        "fixture: the standing records must cite the sources more than once"
-    )
-    opens = count_opens(monkeypatch, *sources)
-
-    code, findings = run_lint(FLOW_DIR)
-
-    assert code == 0, findings.items
-    assert sorted(opens) == sorted(sources), f"the lint read {len(opens)} time(s)"
-
-
-def test_one_read_of_an_edited_rtl_source_judges_every_citation(monkeypatch: pytest.MonkeyPatch):
-    """One read of `rtl/usb_utmi_top.v` serves rule 4 for every record citing it.
-
-    The source is edited on disk: each standing record is flagged because its
-    own citation is compared against that one read, and each by its own
-    finding. A superseded record keeps its freshness exemption.
-    """
-    citations = records_citing(FLOW_DIR, HASHED_SOURCE)[HASHED_SOURCE]
-    assert len(citations) > 1, "fixture: several standing records must cite the source"
-    opens = serve_file(monkeypatch, check_records.REPO_ROOT / HASHED_SOURCE, EDITED_SOURCE)
-
-    code, findings = run_lint(FLOW_DIR)
-
-    assert code == 1
-    assert opens == ["rb"], f"the lint read the source {len(opens)} time(s)"
-    stale = findings_msg(findings, "freshness")
-    assert sorted(m.split(":")[0] for m in stale) == sorted(citations), stale
-    assert all(
-        f"provenance input {HASHED_SOURCE} has changed since this record was written (recorded "
-        in message
-        and f", now {EDITED_DIGEST}){STALE_TAIL}" in message
-        for message in stale
-    ), stale
-    assert len(findings.items) == len(stale), findings.items
-
-
 def test_rtl_source_missing_on_first_open_stays_missing_for_all_citations(
     monkeypatch: pytest.MonkeyPatch,
 ):
@@ -4754,10 +4701,13 @@ def test_each_lint_reads_the_rtl_sources_for_itself(monkeypatch: pytest.MonkeyPa
 
     A source is edited between two lints. The first read the committed bytes
     and was clean; the second must judge every citation by the source as it
-    reads it now. Nothing may survive on the module between `main` calls, or
-    one lint's reads would go on vouching for every later one.
+    reads it now: each standing record citing it is flagged, by its own
+    finding, against that one read, and a superseded record keeps its
+    freshness exemption. Nothing may survive on the module between `main`
+    calls, or one lint's reads would go on vouching for every later one.
     """
     citations = records_citing(FLOW_DIR, HASHED_SOURCE)[HASHED_SOURCE]
+    assert len(citations) > 1, "fixture: several standing records must cite the source"
     source = check_records.REPO_ROOT / HASHED_SOURCE
     served = {"now": source.read_bytes()}
     opens = serve_one_file(monkeypatch, source, served)
@@ -4768,8 +4718,13 @@ def test_each_lint_reads_the_rtl_sources_for_itself(monkeypatch: pytest.MonkeyPa
 
     assert code == 1
     stale = findings_msg(findings, "freshness")
-    assert sorted(m.split(":")[0] for m in stale) == sorted(citations)
-    assert all(f", now {EDITED_DIGEST}){STALE_TAIL}" in m for m in stale), stale
+    assert sorted(m.split(":")[0] for m in stale) == sorted(citations), stale
+    assert all(
+        f"provenance input {HASHED_SOURCE} has changed since this record was written (recorded "
+        in message
+        and f", now {EDITED_DIGEST}){STALE_TAIL}" in message
+        for message in stale
+    ), stale
     assert len(findings.items) == len(stale), findings.items
     assert opens == ["rb", "rb"]
 
