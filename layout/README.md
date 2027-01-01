@@ -16,6 +16,9 @@ runs the ERC supply read against the committed GDS. The layout of record is
 the build that closes at all six committed corners ([decision record 0017](../spec/decision-records/0017-utmi-top-layout-of-record.md),
 #902); before it the nominal corner's build was the one committed.
 
+This section states verdicts and what they cover. Figures that change with
+each layout rebuild stay in the records (#903).
+
 | File | What it is | Produced by |
 |---|---|---|
 | `usb_utmi_top.gds` | Routed GDS of the real top | `klt place-and-route` (`gds_path`) |
@@ -99,11 +102,10 @@ coverage block:
   `capm.width.1`, `capm2.enclosing.via4.1`, `capm2.separation.via4.1`,
   `capm2.space.1`, `capm2.width.1`, `met3.enclosing.capm.1`,
   `met4.enclosing.capm2.1` (the MIM capacitor rules — no capm is drawn).
-- **22 layers present in the stream that no rule in the deck references**:
-  `64/5`, `64/16`, `64/59`, `65/44`, `66/15`, `67/5`, `67/16`, `68/5`,
-  `68/16`, `69/5`, `69/16`, `72/5`, `72/16`, `78/44`, `81/4`, `83/44`,
-  `93/44`, `94/20`, `95/20`, `122/16`, `235/4`, `236/0` — every label and
-  pin layer, the `tap` layer 65/44, and the cell-boundary layers. Nothing in
+- **Layers present in the stream that no rule in the deck references**:
+  each corner's DRC report lists them in
+  `coverage.layers_in_stream_without_rules`, among them every label and pin
+  layer, the `tap` layer 65/44, and the cell-boundary layers. Nothing in
   this deck looks at labels, so a mislabelled supply is DRC-clean by
   construction; that is LVS's and ERC's job below.
 - `voltage_domain_warnings: []`.
@@ -185,7 +187,7 @@ report is committed verbatim, and the record's antenna block must equal it.
 `pass` or `pass_partial` — here the one exempt row — and `antenna_summary`
 carries what the dropped rows said: `gates`, one count per verdict (`pass`,
 `pass_partial`, `violate`, `unchecked` and `exempt`; the five add up to
-`gate_count`, 3407), and `levels[]`, one entry per stackup level with its
+`gate_count`), and `levels[]`, one entry per stackup level with its
 pass, violate and unchecked counts, how many gates have conductor on it, and
 the worst graded ratio with its gate. Verdicts, findings, coverage and the
 exit code are those of the same run without the flag, and `klt erc --check
@@ -264,19 +266,10 @@ sweep; every other build fails hold at the cold slow corner, a path the sweep
 first covered when #557 added the second clock, and the nominal build also
 failed setup there. Under the gating request, the nominal DEF that was
 committed before 0017 read setup −0.462 ns and hold −0.048 ns at
-`ss_n40C_1v60`. The committed DEF is now the `ss_n40C_1v60` build's, and the
-six standing records time it (setup WNS / hold WNS, ns):
-
-| Corner | Setup WNS | Hold WNS |
-|---|---|---|
-| `ss_n40C_1v60` | +1.435 | +0.103 |
-| `ss_100C_1v60` | +1.296 | +0.191 |
-| `tt_025C_1v80` | +4.292 | +0.153 |
-| `tt_100C_1v80` | +4.172 | +0.164 |
-| `ff_n40C_1v95` | +5.348 | +0.119 |
-| `ff_100C_1v95` | +5.189 | +0.135 |
-
-No TNS at any corner.
+`ss_n40C_1v60`. The committed DEF is now the `ss_n40C_1v60` build's. The six
+standing records time it and give each corner's slacks in
+`timing.worst_slack_ns` (setup) and `timing.worst_hold_slack_ns`. None has
+any negative slack.
 
 **T1 item 5 (digital) remains ineligible.** At every corner, output ports and
 input-capture flop pins remain unconstrained in the absence of a ratified I/O
@@ -353,5 +346,5 @@ are no longer re-minted, so the lint does not ask freshness of them
 The analog partition's layouts live under
 [`analog/`](analog/README.md), one directory per leaf, with their own generator,
 reports and conventions. They are separate from the `usb_utmi_top` artifacts
-above and are real analog leaf layouts, but anchor no sign-off claim until
-every analog leaf has one.
+above. [`analog/README.md`](analog/README.md) says which sign-off items cite
+them.
