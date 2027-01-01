@@ -6,7 +6,7 @@ machine-generated and is overwritten wholesale on each update; nothing
 outside the markers is touched by automation.
 
 <!-- guide:plan-body:start -->
-_Generated: 2027-01-01T04:13:55Z (snapshot; compare against live labels)_
+_Generated: 2027-01-01T09:14:18Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -27,12 +27,14 @@ _None._
 - **#1080**: usb_rx_framer misses an 82 ns EOP sampled as 10 cycles when rxd changes at the sixth SE0 sample
 - **#1086**: usb_rx_cdc: RxActive can fall before the last received byte is taken
 - **#1892**: Cut a tagged release with layout renders and signoff files (Bronze requirement) *(held)*
+- **#1908**: Maintain the static driver’s 81 shared SPICE cards in one place
 
 ## Ready
 
 Human-approved issues (`loom:issue`) ready for implementation — excluding held (`loom:blocked`/`loom:operator`/`loom:frozen`), `loom:building`, and issues with an open linked PR (native admission `OPEN_PR`; listed under Issues with Open PRs).
 
-_None._
+- **#1908**: Maintain the static driver’s 81 shared SPICE cards in one place
+- **#1910**: Stop the artifact-store test stub from rewriting its manifest in place, which can stall analog tests for up to a minute
 
 ## Issues with Open PRs (Not Dispatchable)
 
@@ -47,7 +49,11 @@ Issues currently being built (`loom:building`).
 - **#1080**: usb_rx_framer misses an 82 ns EOP sampled as 10 cycles when rxd changes at the sixth SE0 sample
 - **#1086**: usb_rx_cdc: RxActive can fall before the last received byte is taken
 - **#1197**: Remove six unused imports from the differential_driver layout generator
-- **#1882**: Inline the analog ERC command and drop its duplicate argument test
+- **#1903**: Remove 18 unnecessary Git commits from the artifact manifest tests
+- **#1905**: Archive every UTMI physical stage file without skip checks
+- **#1906**: Remove the import-time temp directory behind four false UTMI physical test failures on dispatch workers
+- **#1907**: Drop unused array steps from the flow lint's record-shape paths
+- **#1909**: Fold seven whole-tree flow lint tests into two
 
 ## PRs Awaiting Review
 
@@ -59,7 +65,7 @@ _None._
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides), and PRs marked `*(draft: not queued)*` are drafts the Champion queue skips.
 
-- **#1888**: refactor: inline the ERC command in the analog leaf runner
+_None._
 
 ## Proposed
 
@@ -82,6 +88,7 @@ Issues carrying `loom:curated`.
 - **#1359**: Use one fixed tolerance for PEX schematic equivalence *(hermit)* *(held)*
 - **#1360**: Remove the unused PEX grading summary opt-out *(hermit)* *(held)*
 - **#1395**: Use the submitted FV requests to name the post-layout library sources *(hermit)* *(held)*
+- **#1426**: Use one PEX resistance setting for the driver’s two extraction flags *(hermit)* *(held)*
 - **#1447**: Stop requiring Yosys hierarchy statistics to record UTMI synthesis *(hermit)* *(held)*
 - **#1457**: Stop selecting unused synthesis records in the signoff scan *(hermit)* *(held)*
 - **#1486**: Use one Monte Carlo spec loader for --list, runs and tests *(hermit)* *(held)*
@@ -109,9 +116,6 @@ Issues carrying `loom:curated`.
 - **#1804**: Report missing PDK roots through the shared StageError path *(hermit)* *(held)*
 - **#1821**: Read the grader pin once for read-only signoff checks *(hermit)* *(held)*
 - **#1856**: Retire run_flow.parse_record_meta after switching the gate-level cell-model assertion to read_record_meta *(hermit)* *(held)*
-- **#1882**: Inline the analog ERC command and drop its duplicate argument test *(hermit)*
-- **#1893**: Strip the schematic preamble inside the PEX body renderer *(hermit)*
-- **#1894**: Generate the driver's signal-quality PEX probe expressions from its schematic bench *(hermit)*
 
 ## Epics
 
@@ -123,13 +127,13 @@ Issues carrying `loom:curated`.
 |------|-------|
 | Operator merge-risk holds | 0 |
 | Very important | 1 |
-| Important | 4 |
-| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 4 |
+| Important | 5 |
+| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 2 |
+| In Progress (`loom:building`) | 8 |
 | Held, no other bucket | 4 |
 | PRs awaiting review | 0 |
-| Approved PRs awaiting merge | 1 |
+| Approved PRs awaiting merge | 0 |
 | Curated | 5 |
-| Architect / Hermit proposals | 39 |
+| Architect / Hermit proposals | 37 |
 | Active epics | 1 |
 <!-- guide:plan-body:end -->

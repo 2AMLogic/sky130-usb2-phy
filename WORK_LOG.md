@@ -11,8 +11,83 @@ by the Guide triage agent. Newest entries first.
 
 ## Entries
 
+### 2027-01-01
+
+- **PR #1900**: Refresh the driver's signal-quality PEX probe expressions from its schematic bench
+- **PR #1904**: Share the committed UTMI synthesis netlist path across writer and validators
+- **PR #1901**: Share the analog records' PDK pin path across writer and flow lint
+- **PR #1902**: Use one KLayout measurement path for empty and populated ERC isolation layers
+- **PR #1899**: Strip the schematic preamble inside the PEX body renderer
+- **PR #1888**: refactor: inline the ERC command in the analog leaf runner
+- **PR #1887**: test: remove unused pex_runner import from snapshot tests
+- **PR #1891**: Share the committed UTMI ERC paths across publishing and validation
+- **PR #1890**: Derive the physical record corner from the run summary
+- **PR #1889**: Use min to select the first Markdown record in 17 flow tests
+- **PR #1881**: Share leading DUT include validation across PEX generators
+- **PR #1879**: refactor: fold the post-route fv_run wrapper into run_stages
+- **Issue #1894** (closed): Generate the driver's signal-quality PEX probe expressions from its schematic bench
+- **Issue #1896** (closed): Share the committed UTMI synthesis netlist path across the writer, the lint and the signoff gate
+- **Issue #1898** (closed): Share the analog records' PDK pin path between its writer and the flow lint
+- **Issue #1897** (closed): Measure absent and populated ERC isolation layers with the same KLayout region code
+- **Issue #1893** (closed): Strip the schematic preamble inside the PEX body renderer
+- **Issue #1882** (closed): Inline the analog ERC command and drop its duplicate argument test
+- **Issue #1883** (closed): Remove the unused pex_runner import from the PEX snapshot tests
+- **Issue #1886** (closed): Share the committed UTMI ERC file paths across publishing and validation
+- **Issue #1884** (closed): Remove the duplicate corner argument from physical record metadata
+- **Issue #1885** (closed): Use min to select the first Markdown record in 17 flow tests
+- **Issue #1878** (closed): Share leading DUT include validation across the driver and pull-up PEX generators
+- **Issue #1877** (closed): Fold the post-route fv_run wrapper into run_stages
+
 ### 2026-12-31
 
+- **PR #1876**: Share synthesis-only record stages between the writer and lint
+- **PR #1874**: refactor: share the archived mismatch report suffix
+- **PR #1872**: Use one UTMI clock-period definition for synthesis records and physical preflight
+- **PR #1870**: Reuse receiver generator bench names for output paths and deck titles
+- **PR #1868**: Share the native text encoder between testbench refresh and Monte Carlo staging
+- **PR #1865**: Use one ERC supply-island projection in flow records and the UTMI gate
+- **PR #1866**: Remove the import cycle between PEX deck generation and the simulation runner
+- **PR #1862**: flow: inline gap_digest at the DRC deck disclosure
+- **PR #1864**: refactor: share receiver PEX deck validation across requests
+- **PR #1863**: Use one MOS corner list for both approved PVT matrices
+- **PR #1860**: Share UTMI RTL path selection between record writers and lint
+- **PR #1859**: Share the extraction count projection between the UTMI writer and evidence lint
+- **PR #1861**: refactor: use the shared schematic DUT include resolver in the D+ pull-up PEX renderer
+- **PR #1858**: Build the artifact duplicate index while splitting tracked paths
+- **PR #1848**: refactor: use one attested-set citation check in the signoff gate
+- **PR #1837**: test: stage only configured extra generator inputs in analog scratch tests
+- **PR #1847**: Use one ordered table for PVT request bounds
+- **PR #1841**: signoff: require root in the two helpers whose callers always pass it
+- **PR #1846**: refactor(flow): share the verified copy step for netlist and timed DEF staging
+- **PR #1849**: Reuse hash and clock coverage counters in post-layout tests
+- **PR #1838**: test: remove twelve unused tmp_path and monkeypatch requests
+- **PR #1844**: Remove unused sys import from receiver edge-skew tests
+- **PR #1840**: flow: declare each real UTMI request schema once
+- **PR #1839**: test: use the shared record metadata reader in analog leaf tests
+- **Issue #1875** (closed): Share the synthesis-only record’s five not-run stages with flow lint
+- **Issue #1873** (closed): Share the archived simulator filename suffix with the mismatch evidence lint
+- **Issue #1871** (closed): Use one UTMI clock-period definition for synthesis records and physical preflight
+- **Issue #1869** (closed): Reuse the receiver generator’s bench names for output paths and deck titles
+- **Issue #1867** (closed): Share the native text encoder between testbench refresh and Monte Carlo staging
+- **Issue #1854** (closed): Use one ERC supply-island projection in flow records and the UTMI gate
+- **Issue #1851** (closed): Remove the import cycle between PEX deck generation and the simulation runner
+- **Issue #1857** (closed): Inline gap_digest at the DRC deck disclosure
+- **Issue #1853** (closed): Remove the two deck-target wrappers from receiver testbench generation
+- **Issue #1850** (closed): Use one MOS corner list for both approved PVT matrices
+- **Issue #1855** (closed): Use one RTL path selector for UTMI records and flow lint
+- **Issue #1842** (closed): Share the extraction count projection between the UTMI writer and evidence lint
+- **Issue #1845** (closed): Use the shared schematic DUT include resolver in the D+ pull-up PEX renderer
+- **Issue #1852** (closed): Build the artifact duplicate index while splitting tracked paths
+- **Issue #1830** (closed): Use one attested-set citation check in the signoff gate
+- **Issue #1813** (closed): Stage only the configured extra generator inputs in analog scratch tests
+- **Issue #1834** (closed): Use one bound-name table for PVT request limit normalization
+- **Issue #1831** (closed): Require the root argument in the two signoff helpers whose callers always pass it
+- **Issue #1833** (closed): Share the verified copy step for UTMI netlist and timed DEF staging
+- **Issue #1822** (closed): Reuse the post-layout hash and clock coverage counters within their flow tests
+- **Issue #1832** (closed): Remove twelve unused tmp_path and monkeypatch requests from tests
+- **Issue #1828** (closed): Remove the unused sys import from the receiver edge-skew tests
+- **Issue #1836** (closed): Declare each real UTMI request schema once
+- **Issue #1829** (closed): Use the shared record metadata reader in analog leaf tests
 - **PR #1818**: Render each cell's PEX DUT shims from one schematic export read
 - **PR #1815**: test: exercise malformed differential receiver exports in one parameter table
 - **PR #1824**: Use one ordered template map in UTMI post-layout verification
