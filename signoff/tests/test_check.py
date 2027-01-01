@@ -3202,18 +3202,35 @@ def _klt_answering(
     stub.chmod(0o755)
 
 
+@pytest.fixture()
+def grader_pin(tmp_path, monkeypatch):
+    """The committed grader pin under a throwaway root, for the identity
+    tests alone.
+
+    probe_grader reads the pin from TOOLCHAIN and judges the klt on PATH;
+    it opens nothing else in the tree, so these tests need neither the
+    manifest nor the inventories. Each test gets its own copy of the pin:
+    the tag-change and malformed-pin tests overwrite theirs.
+    """
+    check = _load_check()
+    pin = _mk(tmp_path / PIN_FILE)
+    shutil.copy(REAL_ROOT / PIN_FILE, pin)
+    monkeypatch.setattr(check, "TOOLCHAIN", pin)
+    return check, tmp_path
+
+
 @pytest.mark.parametrize(
     "build", ["pinned-wheel", "newer-dev-build", "same-version-snapshot"]
 )
 def test_the_klt_marker_skips_exactly_the_builds_the_gate_rejects(
-    tree, monkeypatch, tmp_path_factory, capsys, build
+    grader_pin, monkeypatch, tmp_path_factory, capsys, build
 ):
     """The marker and the gate judge PATH with one probe, so the
     grader-dependent tests run under exactly the klt the gate grades with:
     the pinned wheel passes the gate and runs them; any other build fails
     the gate and skips them, with the gate's own reason on one line, naming
     the build found and the pin wanted."""
-    check, _ = tree
+    check, _ = grader_pin
     identity = _klt_identity(check, build)
     _klt_with_identity(monkeypatch, tmp_path_factory, identity)
 
@@ -3233,12 +3250,12 @@ def test_the_klt_marker_skips_exactly_the_builds_the_gate_rejects(
 
 
 def test_the_gate_prints_the_identity_it_verified_from_one_pin_read(
-    tree, monkeypatch, tmp_path_factory, capsys
+    grader_pin, monkeypatch, tmp_path_factory, capsys
 ):
     """The success line names the version and tag the probe compared: the pin
     file is read once, so a change to it after the comparison cannot change
     what the gate says it accepted."""
-    check, _ = tree
+    check, _ = grader_pin
     identity = _klt_identity(check, "pinned-wheel")
     _klt_with_identity(monkeypatch, tmp_path_factory, identity)
     read_pin = check.pinned_grader
@@ -3260,11 +3277,11 @@ def test_the_gate_prints_the_identity_it_verified_from_one_pin_read(
 
 
 def test_the_gate_holds_the_grader_to_the_tag_the_pin_file_records(
-    tree, monkeypatch, tmp_path_factory, capsys
+    grader_pin, monkeypatch, tmp_path_factory, capsys
 ):
     """The expected identity comes from signoff/toolchain.json alone: the
     build the gate accepted is rejected once the file's release tag moves."""
-    check, root = tree
+    check, root = grader_pin
     _klt_with_identity(monkeypatch, tmp_path_factory, _klt_identity(check, "pinned-wheel"))
     assert check.check_toolchain_pin()
 
@@ -3287,10 +3304,10 @@ def test_the_gate_holds_the_grader_to_the_tag_the_pin_file_records(
     ],
     ids=["no-release", "null-tag", "empty-version", "null-klt"],
 )
-def test_an_incomplete_grading_pin_fails_the_gate(tree, capsys, klt):
+def test_an_incomplete_grading_pin_fails_the_gate(grader_pin, capsys, klt):
     """A pin file that does not state both the version and the tag is a
     reported failure, never a traceback or a pin that matches anything."""
-    check, root = tree
+    check, root = grader_pin
     (root / "signoff" / "toolchain.json").write_bytes(_pin_document(klt))
 
     assert not check.check_toolchain_pin()
@@ -3308,14 +3325,14 @@ def test_an_incomplete_grading_pin_fails_the_gate(tree, capsys, klt):
     ids=["absent", "exits-nonzero", "not-json", "not-an-object"],
 )
 def test_the_klt_marker_skips_rather_than_errors_on_an_unusable_klt(
-    tree, monkeypatch, tmp_path, capsys, answer, words
+    grader_pin, monkeypatch, tmp_path, capsys, answer, words
 ):
     """No klt at all, or one that cannot say what it is, skips the
     grader-dependent tests with a clear reason and never raises: the marker
     is judged when this module is imported, so an exception there would be
     a collection error. The gate fails the same PATH with the same words.
     An absent klt still names the pin to install."""
-    check, _ = tree
+    check, _ = grader_pin
     bindir = _mk(tmp_path / "klt-stub" / "klt").parent
     if answer is not None:
         _klt_answering(bindir, *answer)
