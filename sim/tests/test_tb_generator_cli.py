@@ -102,6 +102,35 @@ def test_only_a_refresh_rewrites_a_stale_deck(scratch, generator, form):
     assert run(scratch, form, generator, "--check").returncode == 0
 
 
+def test_pullup_mm_netlist_only_refreshes_without_arguments(scratch):
+    # This standalone generator has its own parser, independent of tb_targets.
+    generator = "dplus-pullup-mismatch/testbench/make_mm_netlist"
+    bench = (scratch / "sim" / generator).parent
+    deck = bench / "dplus_pullup_mm.spice"
+    committed = deck.read_bytes()
+    deck.write_bytes(committed + b"* hand edit\n")
+
+    def files():
+        return {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in bench.iterdir() if p.is_file()}
+
+    stale = files()
+    shown = run(scratch, "script", generator, "--help")
+    assert files() == stale
+    assert shown.returncode == 0 and "usage: " in shown.stdout and "--check" in shown.stdout
+    for args in [("--chek",), ("--che",), ("check",), ("--check", "extra")]:
+        refused = run(scratch, "script", generator, *args)
+        assert files() == stale
+        assert refused.returncode == 2 and args[-1] in refused.stderr
+    assert run(scratch, "script", generator, "--check").returncode == 1
+    assert files() == stale
+
+    assert run(scratch, "script", generator).returncode == 0
+    assert deck.read_bytes() == committed
+    fresh = files()
+    assert run(scratch, "script", generator, "--check").returncode == 0
+    assert files() == fresh
+
+
 @pytest.mark.parametrize("preflight", [False, True], ids=["lazy", "preflight"])
 @pytest.mark.parametrize(("argv", "code"), [
     (["--help"], 0),
