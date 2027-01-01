@@ -45,10 +45,12 @@ def schematic_probes(request, tb, definition):
     measurements = []
     for card in request["measurements"]:
         name = card.get("name")
-        spice = tb["measure"].get(name, {}).get("spice")
-        if not isinstance(spice, str):
+        probe = tb["measure"].get(name)
+        # The schematic runner uses expr whenever that key is present, even alongside spice.
+        spice = probe.get("spice") if isinstance(probe, dict) and "expr" not in probe else None
+        if not isinstance(spice, str) or not spice.strip():
             raise ValueError(f"{BENCH}: {SIM / REQUEST} selects measurement {name!r}, "
-                             f"which has no spice expression in {definition}")
+                             f"which requires a nonblank spice expression and no expr key in {definition}")
         measurements.append({**card, "spice": spice})
     return {**request, "analysis": tb["analysis"], "measurements": measurements}
 

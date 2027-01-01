@@ -35,6 +35,10 @@ def edit(path, old, new):
     path.write_bytes(data.replace(old, new))
 
 
+def output_state(outputs):
+    return [(path.read_bytes(), path.stat().st_mtime_ns) for path in outputs]
+
+
 def test_check_catches_a_pex_only_edit_and_refresh_restores_it(scratch, capsys):
     edit(scratch / DECK, b"cdp dp 0 50p", b"cdp dp 0 51p")
 
@@ -96,6 +100,7 @@ def test_check_catches_a_pex_only_probe_edit_and_refresh_restores_it(scratch, ca
 
 @pytest.mark.parametrize(("old", "new"), [
     pytest.param(b"CROSS=2", b"CROSS=3", id="probe-expression"),
+    pytest.param(b"CROSS=2", b"CROSS=2  ", id="preserve-expression-whitespace"),
     pytest.param(b'"20p 300n"', b'"10p 300n"', id="analysis-time-step"),
 ])
 def test_schematic_edit_reaches_exactly_one_request_field(scratch, old, new):
@@ -119,13 +124,10 @@ def test_refresh_leaves_current_outputs_untouched(scratch, layout):
     for path in outputs:
         os.utime(path, ns=(10**18, 10**18))  # any later write moves the modification time
 
-    def state():
-        return [(path.read_bytes(), path.stat().st_mtime_ns) for path in outputs]
-
-    before = state()
+    before = output_state(outputs)
     assert gen.main(["--check"]) == 0
     assert gen.main([]) == 0
-    assert state() == before
+    assert output_state(outputs) == before
 
 
 def test_refresh_keeps_the_request_in_charge_of_its_own_fields(scratch):
@@ -148,24 +150,39 @@ def test_refresh_keeps_the_request_in_charge_of_its_own_fields(scratch):
     assert gen.main(["--check"]) == 0
 
 
-@pytest.mark.parametrize(("path", "old", "new", "name"), [
-    pytest.param(REQUEST, b'"name": "tx_second_ns"', b'"name": "tx_third_ns"', "tx_third_ns",
-                 id="probe-not-in-schematic-bench"),
-    pytest.param(DEFINITION, b'"spice": ".meas tran tx_second_ns ', b'"expr": ".meas tran tx_second_ns ',
-                 "tx_second_ns", id="schematic-probe-without-spice"),
+@pytest.mark.parametrize("probe", [
+    pytest.param(None, id="missing-probe"),
+    pytest.param("invalid", id="not-an-object"),
+    pytest.param({"expr": "vecmax(v(dp))"}, id="expr-only"),
+    pytest.param({"spice": 42}, id="non-string-spice"),
+    pytest.param({"spice": ""}, id="empty-spice"),
+    pytest.param({"spice": " \t\n"}, id="whitespace-spice"),
+    pytest.param({"spice": ".meas tran over_dp_mv MAX v(ovp)", "expr": "vecmax(v(dp))"},
+                 id="expr-overrides-spice"),
+    pytest.param({"spice": ".meas tran over_dp_mv MAX v(ovp)", "expr": ""},
+                 id="empty-expr-overrides-spice"),
 ])
-def test_missing_schematic_expression_is_reported_before_writing(scratch, path, old, new, name, capsys):
-    edit(scratch / path, old, new)
+def test_invalid_schematic_probe_is_reported_before_writing(scratch, probe, capsys):
+    definition = scratch / DEFINITION
+    tb = json.loads(definition.read_text())
+    if probe is None:
+        del tb["measure"]["over_dp_mv"]
+    else:
+        tb["measure"]["over_dp_mv"] = probe
+    definition.write_text(json.dumps(tb))
+
     # Both outputs are stale, so a refresh that got this far would write them.
     edit(scratch / REQUEST, b"CROSS=LAST", b"CROSS=9")
     edit(scratch / DECK, b"cdp dp 0 50p", b"cdp dp 0 51p")
     outputs = (scratch / REQUEST, scratch / DECK)
-    before = [output.read_bytes() for output in outputs]
+    before = output_state(outputs)
 
     for argv in (["--check"], []):
         assert gen.main(argv) == 2
-        assert f"selects measurement {name!r}, which has no spice expression" in capsys.readouterr().err
-        assert [output.read_bytes() for output in outputs] == before
+        err = capsys.readouterr().err
+        assert "selects measurement 'over_dp_mv'" in err and "spice" in err
+        assert str(scratch / REQUEST) in err and str(definition) in err
+        assert output_state(outputs) == before
 
 
 @pytest.mark.parametrize(("includes", "message"), [
