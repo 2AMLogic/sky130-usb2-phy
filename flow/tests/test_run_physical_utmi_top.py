@@ -10,7 +10,6 @@ import os
 import shutil
 import signal
 import sys
-import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Callable
@@ -30,13 +29,6 @@ PINNED_RELEASE = f"klayout-tools=={COVERAGE['klt_release']['package_version']}"
 # What `klt place-and-route` echoes once it has built a tree for each declared domain.
 BOTH_ROOTS = [{"port": "clk_144", "period_ns": 6.944, "clocked_registers": 269},
               {"port": "clk_utmi", "period_ns": 33.333, "clocked_registers": 43}]
-# The DEF every STA session reads is hashed into the summary and the record
-# (decision record 0017: one DEF, six verdicts), so the mocked PAR output
-# has to be a file that exists.
-FAKE_DIR = Path(tempfile.mkdtemp(prefix="rp-fake-"))
-FAKE_DEF_PATH = FAKE_DIR / "a.def"
-FAKE_DEF_PATH.write_text("mocked a.def\n")
-FAKE_DEF = str(FAKE_DEF_PATH)
 
 
 def fake_runner(overrides=None, fail_at=None, calls=None, klt_cmds=None):
@@ -53,7 +45,12 @@ def fake_runner(overrides=None, fail_at=None, calls=None, klt_cmds=None):
         if stage in overrides:
             return overrides[stage]
         if stage == "place-and-route":
-            return {"def_path": FAKE_DEF, "gds_path": {"path": "flow/build/a.gds", "scope": "repo"},
+            # The DEF every STA session reads is hashed into the summary and the record
+            # (decision record 0017: one DEF, six verdicts), so the mocked PAR output
+            # has to be a file that exists.
+            built = cwd / "a.def"
+            built.write_text("mocked a.def\n")
+            return {"def_path": str(built), "gds_path": {"path": "flow/build/a.gds", "scope": "repo"},
                     "verilog_path": "/x/a.v", "clock_roots": BOTH_ROOTS}
         if stage == "sta":
             # As the real envelope does: it hashes the DEF its request named.
@@ -258,7 +255,7 @@ def test_a_gating_sta_template_edited_during_place_and_route_does_not_reach_sta(
     assert s["stage_error"] is None and s["gate_findings"] == []
     saved = json.loads((work / "request-sta.json").read_text())
     assert saved["constraints"] == {"clocks": rp.CLOCK_DOMAINS, "clock_groups": rp.CLOCK_GROUPS}
-    assert saved == {**checked, "def": FAKE_DEF, "pdk": {**checked["pdk"], "corner": "tt_025C_1v80"}}
+    assert saved == {**checked, "def": str(work / "a.def"), "pdk": {**checked["pdk"], "corner": "tt_025C_1v80"}}
     assert reads() == [1] * len(CHECKED_STAGES)
     # The edit is one the gate refuses; the run simply never read it.
     requests = rp.resolve_requests("tt_025C_1v80", work)
@@ -377,7 +374,7 @@ def test_happy_path_chains_and_retains(tmp_path):
     for name in ("request-sta.json", "request-sta-clk_144.json",
                  "request-sta-clk_utmi.json", "request-sta-cdc.json"):
         req = json.loads((work / name).read_text())
-        assert req["def"] == FAKE_DEF and req["pdk"]["corner"] == "tt_025C_1v80"
+        assert req["def"] == str(work / "a.def") and req["pdk"]["corner"] == "tt_025C_1v80"
     assert calls[5] == ["extract", "invocation-extract.json"]
     extract_req = json.loads((work / "invocation-extract.json").read_text())
     assert extract_req == {
@@ -501,15 +498,17 @@ def test_negative_hold_is_its_own_gate_finding(tmp_path):
     assert rp.corner_eligible(s["timing"]) is False
 
 
-def par_with_roots(roots) -> dict:
-    par = {"def_path": FAKE_DEF, "gds_path": "/x/a.gds", "verilog_path": "/x/a.v"}
-    if roots is not ...:
-        par["clock_roots"] = roots
-    return {"place-and-route": par}
+def par_with_roots(dir_: Path, roots) -> dict:
+    outputs = par_outputs(dir_)
+    if roots is ...:
+        del outputs["place-and-route"]["clock_roots"]
+    else:
+        outputs["place-and-route"]["clock_roots"] = roots
+    return outputs
 
 
 def test_a_tree_for_each_declared_domain_is_no_finding(tmp_path):
-    s = rp.run_corner("tt_025C_1v80", tmp_path / "w", {}, fake_runner(par_with_roots(BOTH_ROOTS)))
+    s = rp.run_corner("tt_025C_1v80", tmp_path / "w", {}, fake_runner(par_with_roots(tmp_path, BOTH_ROOTS)))
     assert s["stage_error"] is None and s["gate_findings"] == []
     assert rp.clock_root_findings("tt_025C_1v80", {"clock_roots": list(reversed(BOTH_ROOTS))}) == []
 
@@ -540,7 +539,7 @@ def test_a_declared_domain_without_a_clock_tree_is_a_gate_finding(tmp_path, root
     The finding does not stop the corner: the later stages still run and the
     record stands, with the finding at its head and the driver's exit code 1.
     """
-    s = rp.run_corner("ss_n40C_1v60", tmp_path / "w", {}, fake_runner(par_with_roots(roots)))
+    s = rp.run_corner("ss_n40C_1v60", tmp_path / "w", {}, fake_runner(par_with_roots(tmp_path, roots)))
     assert s["stage_error"] is None and s["stage_status"]["drc"] == "ran"
     (finding,) = s["gate_findings"]
     assert finding.startswith("ss_n40C_1v60: place-and-route clock roots")
@@ -572,7 +571,7 @@ def test_stage_failure_keeps_partial_results(tmp_path):
 
 def test_missing_stage_output(tmp_path):
     work = tmp_path / "w"
-    r = fake_runner({"place-and-route": {"def_path": FAKE_DEF, "verilog_path": "/x/a.v"}})
+    r = fake_runner({"place-and-route": {"def_path": "/x/a.def", "verilog_path": "/x/a.v"}})
     s = rp.run_corner("tt_025C_1v80", work, {}, r)
     assert s["failed_stage"] == "place_and_route"
     assert "gds_path" in s["stage_error"]
@@ -1529,7 +1528,7 @@ def test_archive_pins_match_files_in_order_and_only_copied_requests_are_reread(t
 def test_a_stage_report_is_serialized_once_into_the_scratch_file_and_the_kept_copy(tmp_path):
     envelope = {"status": "clean", "violation_count": 0, "rule_counts": {"x.1": [1, 2]}, "note": "µm – é",
                 "provenance": {"deck": {"content_hash": PINNED}}}
-    runner = fake_runner({"drc": envelope})
+    runner = fake_runner({**par_outputs(tmp_path), "drc": envelope})
     reference = tmp_path / "reference.json"
     run_flow.write_json(reference, envelope)
     kept: dict[str, rp.StageReport] = {}
@@ -1849,7 +1848,7 @@ def test_every_sta_session_reads_the_staged_layout_of_record_def(tmp_path):
                  "request-sta-cdc.json"):
         assert json.loads((work / name).read_text())["def"] == str(staged)
     # The rebuild's own DEF still feeds nothing the timing verdict reads.
-    assert s["paths"]["def"] == FAKE_DEF
+    assert s["paths"]["def"] == str(work / "a.def")
     assert s["timed_def"] == {
         "path": run_flow.rel_to_repo(staged), "sha256": run_flow.sha256_file(source),
         "source": "the ss_n40C_1v60 corner's build of this run", "layout_of_record": False,
@@ -1861,9 +1860,9 @@ def test_the_layout_of_record_corner_times_its_own_build(tmp_path):
     work = tmp_path / "w"
     s = rp.run_corner(rp.LAYOUT_OF_RECORD_CORNER, work, {}, fake_runner(calls=calls))
     assert s["stage_error"] is None
-    assert s["timed_def"]["sha256"] == run_flow.sha256_file(Path(FAKE_DEF))
+    assert s["timed_def"]["sha256"] == run_flow.sha256_file(work / "a.def")
     assert s["timed_def"]["layout_of_record"] is True
-    assert json.loads((work / "request-sta.json").read_text())["def"] == FAKE_DEF
+    assert json.loads((work / "request-sta.json").read_text())["def"] == str(work / "a.def")
     assert not (work / rp.TIMED_DEF_DIR).exists()
 
 
@@ -1971,13 +1970,10 @@ def test_publishing_without_the_layout_of_record_corner_binds_to_the_committed_d
 def test_a_run_mints_six_verdicts_on_one_def_and_one_record_carrying_the_stream(
         tmp_path, monkeypatch, capsys):
     """Decision record 0017: every corner's record times one DEF; only the layout of record's carries the stream."""
-    par_dir = tmp_path / "par"
-    par_dir.mkdir()
-    for name in ("a.gds", "a.v"):
-        (par_dir / name).write_text(f"mocked {name}\n")
-    par = {"def_path": FAKE_DEF, "gds_path": str(par_dir / "a.gds"), "verilog_path": str(par_dir / "a.v"),
-           "clock_roots": BOTH_ROOTS, "power": {"pdn": True, "power_net": "VPWR", "ground_net": "VGND"}}
-    source = sandbox(monkeypatch, tmp_path, fake_runner({"place-and-route": par}), lambda env, klt_cmd=None: dict(CLEAN_ERC))
+    outputs = par_outputs(tmp_path)
+    par = outputs["place-and-route"]
+    par["power"] = {"pdn": True, "power_net": "VPWR", "ground_net": "VGND"}
+    source = sandbox(monkeypatch, tmp_path, fake_runner(outputs), lambda env, klt_cmd=None: dict(CLEAN_ERC))
     write_synthesis_record({"sha256": run_flow.sha256_file(source)})
     lookups: list[str] = []
 
@@ -2016,7 +2012,7 @@ def test_a_run_mints_six_verdicts_on_one_def_and_one_record_carrying_the_stream(
     cited = {a["path"] for a in of_record["provenance"]["artifacts"]}
     assert set(check_records.PHYSICAL_LAYOUT_COPIES) <= cited
     assert of_record["stages"]["erc"]["report"] in cited
-    assert (rp.LAYOUT_DIR / "usb_utmi_top.def").read_bytes() == Path(FAKE_DEF).read_bytes()
+    assert (rp.LAYOUT_DIR / "usb_utmi_top.def").read_bytes() == Path(par["def_path"]).read_bytes()
     assert "layout of record" in of_record["stages"]["place_and_route"]["role"]
     assert other_meta["stages"]["erc"]["ran"] is False
     assert other_meta["stages"]["erc"]["reason"].strip()
