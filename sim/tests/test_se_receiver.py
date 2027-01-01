@@ -560,6 +560,108 @@ def test_missing_mismatch_campaign_is_refused_before_any_write(tmp_path, monkeyp
     assert earlier.read_bytes() == b"{}\n"
 
 
+# ---- the differential mismatch campaign follows the sensitivity bench (#1949)
+
+DIFF_MC_SPEC = "diff-receiver-mismatch/testbench/mc.json"
+
+
+def test_diff_mismatch_campaign_shares_the_sensitivity_bench():
+    """The committed differential campaign takes the bench's sweep and nine of its 18 probes."""
+    tb = json.loads((SIM / "diff-receiver-sensitivity/testbench/tb.json").read_text())
+    rcv, = json.loads((SIM / DIFF_MC_SPEC).read_text())["receivers"]
+    assert rcv["id"] == "diff" and rcv["analysis"] == tb["analysis"]
+    assert len(tb["measure"]) == 18 and len(rcv["measure"]) == 9
+    assert set(rcv["measure"]) < set(tb["measure"])
+    assert [m["spice"] for m in rcv["measure"].values()] == [tb["measure"][n]["spice"] for n in rcv["measure"]]
+
+
+@pytest.mark.parametrize("before,after", [
+    (b"vth_cm0p80_v WHEN v(rxd08)=v(half) CROSS=1", b"vth_cm0p80_v WHEN v(rxd08)=v(half) CROSS=2"),
+    (b"rxd_p200_cm0p80_v FIND v(rxd08) AT=0.2", b"rxd_p200_cm0p80_v FIND v(rxd08) AT=0.19"),
+    (b"rxd_m200_cm0p80_v FIND v(rxd08) AT=-0.2", b"rxd_m200_cm0p80_v FIND v(rxd08) AT=-0.21"),
+    (b"vth_cm1p65_v WHEN v(rxd165)=v(half) CROSS=1", b"vth_cm1p65_v WHEN v(rxd165)=v(half) CROSS=2"),
+    (b"rxd_p200_cm1p65_v FIND v(rxd165) AT=0.2", b"rxd_p200_cm1p65_v FIND v(rxd165) AT=0.19"),
+    (b"rxd_m200_cm1p65_v FIND v(rxd165) AT=-0.2", b"rxd_m200_cm1p65_v FIND v(rxd165) AT=-0.21"),
+    # the 2.5 V threshold read on the 1.65 V node: the binding corner's own measurement
+    (b"vth_cm2p50_v WHEN v(rxd25)=v(half) CROSS=1", b"vth_cm2p50_v WHEN v(rxd165)=v(half) CROSS=1"),
+    (b"rxd_p200_cm2p50_v FIND v(rxd25) AT=0.2", b"rxd_p200_cm2p50_v FIND v(rxd25) AT=0.19"),
+    (b"rxd_m200_cm2p50_v FIND v(rxd25) AT=-0.2", b"rxd_m200_cm2p50_v FIND v(rxd25) AT=-0.21"),
+    (b"vd -0.4 0.4 0.001", b"vd -0.4 0.4 0.002"),
+], ids=["vth-cm0p80", "p200-cm0p80", "m200-cm0p80", "vth-cm1p65", "p200-cm1p65", "m200-cm1p65",
+        "vth-cm2p50", "p200-cm2p50", "m200-cm2p50", "sweep-step"])
+def test_diff_mismatch_campaign_drift_is_reported_and_repaired(tmp_path, monkeypatch, capsys, before, after):
+    tmp_path = copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", tmp_path)
+    spec = tmp_path / DIFF_MC_SPEC
+    assert_drift_is_reported_and_repaired(tmp_path, spec, before, after, capsys)
+
+
+def test_clean_rewrite_leaves_the_diff_mismatch_campaign_untouched(tmp_path, monkeypatch):
+    tmp_path = copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", tmp_path)
+    spec = tmp_path / DIFF_MC_SPEC
+    before = spec.stat().st_mtime_ns
+    assert gen.main([]) == 0
+    assert gen.main(["--check"]) == 0
+    assert spec.stat().st_mtime_ns == before
+
+
+def test_diff_mismatch_campaign_follows_the_bench_and_keeps_its_own_settings(tmp_path, monkeypatch):
+    tmp_path = copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", tmp_path)
+    source = tmp_path / "diff-receiver-sensitivity/testbench/tb.json"
+    tb = json.loads(source.read_text())
+    tb["analysis"]["args"] = "vd -0.4 0.4 0.002"
+    tb["measure"]["vth_cm2p50_v"]["spice"] = ".meas dc vth_cm2p50_v WHEN v(rxd25)=v(half) CROSS=2"
+    # Probes the campaign does not select, changed or new, never reach it.
+    tb["measure"]["isup_ua_cm0p80"]["spice"] = ".meas dc isup_ua_cm0p80 FIND i(vi08) AT=0.1"
+    tb["measure"]["extra_v"] = {"spice": ".meas dc extra_v FIND v(rxd25) AT=0"}
+    tb["checks"]["extra_v"] = {"min": 0.0}
+    source.write_text(json.dumps(tb))
+    spec = tmp_path / DIFF_MC_SPEC
+    old = json.loads(spec.read_text())
+
+    assert gen.main(["--check"]) == 1
+    assert gen.main([]) == 0
+    assert gen.main(["--check"]) == 0
+    now = json.loads(spec.read_text())
+    (was,), (is_,) = old["receivers"], now["receivers"]
+    assert is_["analysis"] == tb["analysis"]
+    assert list(is_["measure"]) == list(was["measure"])
+    assert not {"isup_ua_cm0p80", "extra_v"} & set(is_["measure"])
+    assert is_["measure"]["vth_cm2p50_v"]["spice"] == tb["measure"]["vth_cm2p50_v"]["spice"]
+    is_["analysis"], is_["measure"]["vth_cm2p50_v"] = was["analysis"], was["measure"]["vth_cm2p50_v"]
+    assert now == old
+
+
+@pytest.mark.parametrize("argv", [["--check"], []], ids=["check", "refresh"])
+def test_diff_mismatch_campaign_without_the_receiver_is_refused(tmp_path, monkeypatch, capsys, argv):
+    tmp_path = copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", tmp_path)
+    spec = tmp_path / DIFF_MC_SPEC
+    data = json.loads(spec.read_text())
+    data["receivers"][0]["id"] = "other"
+    spec.write_text(json.dumps(data))
+    (tmp_path / "se-receiver-dp-thresholds/testbench/tb.json").write_text("{}\n")
+    before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+
+    assert gen.main(argv) == 2
+    assert f"{DIFF_MC_SPEC}: no receiver with id 'diff'" in capsys.readouterr().err
+    assert {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == before
+
+
+@pytest.mark.parametrize("argv", [["--check"], []], ids=["check", "refresh"])
+def test_missing_diff_mismatch_campaign_is_refused_before_any_write(tmp_path, monkeypatch, capsys, argv):
+    tmp_path = copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", tmp_path)
+    (tmp_path / DIFF_MC_SPEC).unlink()
+    earlier = tmp_path / "se-receiver-dp-thresholds/testbench/tb.json"
+    earlier.write_bytes(b"{}\n")
+    assert gen.main(argv) == 2
+    assert f"{DIFF_MC_SPEC} is missing" in capsys.readouterr().err
+    assert earlier.read_bytes() == b"{}\n"
+
+
 def repoint(request, netlist):
     data = json.loads(request.read_text())
     data["netlist"] = netlist

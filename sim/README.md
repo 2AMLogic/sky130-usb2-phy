@@ -676,8 +676,11 @@ execution settings stay as written, so a clean refresh leaves the file (and its
 item 9 pin) untouched.
 
 The same command refreshes the sweep and all 18 measurements in both differential
-receiver PEX requests from `diff-receiver-sensitivity/testbench/tb.json`. After
-editing that bench, rerun the generator and refresh the item 9 pins for any
+receiver PEX requests from `diff-receiver-sensitivity/testbench/tb.json`, and the
+sweep and the `spice` of the nine probes the `diff-receiver-mismatch` campaign
+selects from that same bench (its `vth_*`, `rxd_p200_*` and `rxd_m200_*` rows; the
+campaign keeps its own selection and order, limits, control, corners and seeds).
+After editing that bench, rerun the generator and refresh the item 9 pins for any
 changed testbench inputs (`signoff/README.md`).
 
 It also renders `diff-receiver-pex/testbench/diff_receiver_pex_tb.spice` from the
