@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import re
+import shlex
 import shutil
 import sys
 from pathlib import Path
@@ -21,6 +22,7 @@ from record_projections import (  # noqa: E402
     parse_netlist_instances,
     sdf_instances,
 )
+from utmi_port_suite import PORT_SUITE_KLT  # noqa: E402
 
 EXPECTED_CLOCKS = [
     {"port": "clk_144", "period_ns": 6.944},
@@ -999,6 +1001,21 @@ def test_cli_no_record_leaves_the_build_directory_only(mint_tree, pdk_env, monke
     assert set(pv.RECORDS_DIR.glob("*.md")) == records
     assert not pv.ARTIFACTS_DIR.exists()
     assert (mint_tree / "build" / "summary.json").is_file()
+
+
+def test_cli_runs_every_stage_under_the_shared_pin_by_default(mint_tree, pdk_env, monkeypatch):
+    """With no `--klt`, all three stages use the one pin the synthesis driver
+    also defaults to for this suite, not a driver-local one (#2025)."""
+    fake = minting_runner([], committed_fv())
+    prefixes: list = []
+
+    def runner(args, cwd, env, klt_cmd=None):
+        prefixes.append(klt_cmd)
+        return fake(args, cwd, env, klt_cmd)
+
+    status, _run = run_cli(mint_tree, monkeypatch, runner, argv=("--no-record",))
+    assert status == 0
+    assert prefixes == [shlex.split(PORT_SUITE_KLT)] * 3
 
 
 def _alias(source: Path, other: Path) -> None:

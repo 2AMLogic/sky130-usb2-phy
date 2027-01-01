@@ -663,8 +663,8 @@ through `klt functional-verification` against the RTL and against that netlist
 (plus `sky130_fd_sc_hd` `primitives.v` / `sky130_fd_sc_hd.v`, `-DFUNCTIONAL`,
 no power pins), and writes the record. `klt functional-verification` needs
 cocotb, which the shared worker's `klt` does not have, so the default is a
-throwaway `uvx --from klayout-tools==0.8.0 --with cocotb==2.0.1 klt`
-(`--fv-klt` overrides).
+throwaway `uvx` environment: `PORT_SUITE_KLT` in `flow/utmi_port_suite.py`,
+the one pin both drivers run this suite with (`--fv-klt` overrides).
 
 Run one synthesis at a time per checkout. The driver holds
 `flow/build/utmi-top/writer.lock` from before it picks a record ID until the
@@ -1020,8 +1020,9 @@ Each stage reads its request template once. The record pins those bytes under
 the template's declared repository path (issue #1726). If that path later
 contains or links to different bytes, the freshness check reports it as stale.
 `klt functional-verification` needs cocotb in klt's own environment, so the
-default `--klt` is a throwaway `uvx` environment of the released grader wheel
-(`klayout-tools[functional-verification]==0.10.0`, `--with cocotb==2.1.0`).
+default `--klt` is a throwaway `uvx` environment of a released wheel with the
+extra installed: `PORT_SUITE_KLT` in `flow/utmi_port_suite.py`, shared with
+the synthesis driver's `--fv-klt`.
 Three stages, every one against the **committed** layout of record (the
 `ss_n40C_1v60` build, decision record 0017) that the latest `physical`
 record of that corner wrote — the driver refuses to run if
