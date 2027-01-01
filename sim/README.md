@@ -588,7 +588,10 @@ All five leaves use the equivalence gate in `sim/harness/pex_equivalence.py`,
 covered by `sim/tests/test_pex_equivalence.py`. The gate requires an envelope
 containing every requested (corner, measurement) pair exactly once, with finite
 schematic values matching the committed reference at relative deviation <=
-1e-6. Rows from any other corner in the reference fail the gate. Four of the
+1e-6. Each delta row matches one requested pair only: a request naming a pair
+twice (two units whose supplies round to one corner id, a repeated measurement
+name) is credited once and fails on the second occurrence (issue #2072). Rows
+from any other corner in the reference fail the gate. Four of the
 five leaves additionally require the envelope's own top-level status to be
 `pass`; the two driver benches (`Bench.check_nonzero_envelope`) do not, because
 their extracted leg is expected to fail and that status reports it -- their
