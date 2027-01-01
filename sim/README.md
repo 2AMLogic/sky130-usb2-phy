@@ -87,7 +87,7 @@ sim/
   make_receiver_skew_tb.py     shared source rendering the receiver-edge-skew deck and tb.json (--check)
   make_dplus_pullup_load_tb.py renders the three host-load endpoint benches and refreshes the D+ pull-up PEX deck and probes (--check)
   make_pex_dut_shims.py        refresh the five schematic-leg PEX DUTs from design/netlist (--check)
-  make_driver_pex_tb.py        refreshes the driver's post-layout signal-quality request, both post-layout decks and the mismatch campaign's shared probes from the schematic benches (--check)
+  make_driver_pex_tb.py        refreshes the driver's post-layout signal-quality request, both post-layout decks and the mismatch campaign's shared probes and stimulus cards from the schematic benches (--check)
   tb_targets.py                shared check / rewrite loop and render-before-write helper for the driver and SE receiver
   harness/                     matrix.py results.py runner.py evidence_lint.py append_only.py
   tests/                       toolchain-free tests (pytest)
@@ -466,6 +466,26 @@ keeps its bytes and modification time, and so its item 9 pin. After editing the
 analysis or a shared probe, rerun the generator and refresh the item 9 pins for
 any changed testbench inputs (`signoff/README.md`); a recorded campaign keeps the
 `mc.json` it archived, so its results stay those of the earlier definitions.
+
+The deck both receivers name, `driver-matching-mismatch/testbench/driver_mc_tb.spice`,
+repeats the stimulus of instance `xa`, so the same command refreshes its nine
+stimulus cards from the signal-quality deck, out of the read the post-layout deck
+is rendered from: the supply `vsup`, the input sources `vctl`, `btxdp` and `btxdm`,
+the instance `xa`, the 50 pF loads `cdp` and `cdm`, and the supply-normalized line
+voltages `bdpn` and `bdmn`. Each card is replaced where it stands, and `xa`'s nets
+are moved, by pin name, into the pin order of the DUT the receivers include. Every
+other line is the deck's own and is left as written: its header, the `rldp` and
+`rldm` load resistors, and the `.param rload_ohm` card that the 330 ohm and 180 ohm
+controls replace. The enable/disable instances `xb` and `xc` stay out. The deck and
+the DUT are located as the mismatch runner opens them, by their literal names beside
+`mc.json`. Both receivers must name the same netlist and include, the netlist must
+be an existing deck of the campaign's own bench whose title line begins
+`* driver-matching-mismatch -- `, and that deck and the signal-quality deck must
+each hold every one of the nine cards exactly once; otherwise the refresh stops
+before any file is written. A current deck keeps its bytes and modification time,
+and so its item 9 pin. After editing a stimulus card (a line load, say), rerun the
+generator and refresh the item 9 pins as above; a recorded campaign keeps the decks
+it archived.
 
 The generator copies the circuit cards into the deck named by `tb-sq.json`,
 keeping that deck's preamble and DUT `.include` and moving each driver instance's
@@ -863,7 +883,9 @@ A measurement without a `limits` entry (edge times, per-code resistances) is a h
   `testbench/make_mm_netlist.py`; a test checks it is current). The negative control is 1 kohm in series. Any
   result depends on the assumed A_R; global sheet-resistance spread is in the 225-point records, not here.
 - **`driver-matching-mismatch`** (declared and tested, recorded one corner per record).
-  Its analysis and ten probe expressions are those of `driver-signal-quality/testbench/tb.json`:
+  Its analysis and ten probe expressions are those of `driver-signal-quality/testbench/tb.json`, and the
+  nine stimulus cards of its deck (supply, inputs, instance `xa`, the 50 pF loads, the normalized line
+  voltages) are those of the deck that file names:
   edit them there and run `python3 sim/make_driver_pex_tb.py`, whose `--check` the Python CI suite runs.
   At `sf40v36` and `fs100v36` the 180 ohm crossover control lands inside the window, so the row has no
   working sensitivity control there — `spec/decision-records/0008-xover-negative-control-load.md`

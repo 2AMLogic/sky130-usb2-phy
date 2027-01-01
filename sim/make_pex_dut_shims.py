@@ -60,14 +60,18 @@ def declaration(data: bytes, path: Path, cell: str) -> tuple[re.Match[bytes], li
     return header, pins
 
 
-def schematic_dut_include(testbench: Path, tb: dict) -> Path:
-    """Locate the single DUT file using the schematic runner's literal include path."""
+def schematic_dut_include(testbench: Path, tb: dict, request: str = "tb.json") -> Path:
+    """Locate the single DUT file using the schematic runner's literal include path.
+
+    `tb` is the document, or the mismatch campaign receiver, that `request` in `testbench` holds;
+    the mismatch runner opens a receiver's includes the same way.
+    """
     includes = tb.get("include")
     if not isinstance(includes, list) or len(includes) != 1 or not isinstance(includes[0], str):
-        raise ValueError(f"{testbench / 'tb.json'}: expected one DUT include, found {includes}")
+        raise ValueError(f"{testbench / request}: expected one DUT include, found {includes}")
     export = testbench / includes[0]
     if not export.is_file():
-        raise ValueError(f"{testbench / 'tb.json'}: DUT include {includes[0]!r} names {export}, "
+        raise ValueError(f"{testbench / request}: DUT include {includes[0]!r} names {export}, "
                          "which is not an existing file")
     return export
 
@@ -77,16 +81,18 @@ def declared_pins(path: Path, cell: str) -> list[str]:
     return [pin.decode() for pin in pins]
 
 
-def read_pex_deck(sim_root: Path, bench: str, netlist: str, title_prefix: str) -> tuple[Path, Path, str]:
+def read_pex_deck(sim_root: Path, bench: str, netlist: str, title_prefix: str,
+                  *, literal: bool = False) -> tuple[Path, Path, str]:
     """Return the request-named path, the resolved destination and the validated text.
 
-    The deck is located as the PEX runner locates it. It must be a testbench deck of
-    this bench, outside the evidence directories, so that a refresh cannot overwrite
-    a request, a DUT input or a frozen record. Resolve includes beside the named
-    path, even when the destination is reached through a symlink.
+    The deck is located as the PEX runner locates it, or with `literal` as the mismatch
+    runner does: by the name as written, without KLT's path expansion. It must be a
+    testbench deck of this bench, outside the evidence directories, so that a refresh
+    cannot overwrite a request, a DUT input or a frozen record. Resolve includes beside
+    the named path, even when the destination is reached through a symlink.
     """
     root = (sim_root / bench).resolve()
-    named = sim_root / bench / "testbench" / expand_input_path(netlist)
+    named = sim_root / bench / "testbench" / (netlist if literal else expand_input_path(netlist))
     deck = named.resolve()
     if (named.is_file() and deck.is_relative_to(root)
             and deck.relative_to(root).parts[0] not in EVIDENCE_DIRS):
