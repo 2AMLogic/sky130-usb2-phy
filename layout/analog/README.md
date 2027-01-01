@@ -284,10 +284,10 @@ This is the one documented `klt erc` invocation for the five leaves. Each
 supply spec's `_comment` points here instead of carrying a copy (#965,
 operator ruling 2026-12-24): the five examples omitted `--deck sky130`, and a
 copy run as printed exits 0 and reads clean while skipping
-`erc.supply_short.substrate` (the first negative control below). The leaf's
-`run_checks.py` runs the same argument list: `erc_argv()` supplies the ERC
-arguments and the shared launcher appends `--format json`.
-`flow/tests/test_analog_erc_isolation.py` holds this line to the launched command.
+`erc.supply_short.substrate` (the first negative control below).
+`test_reports_are_the_byte_exact_stdout_with_a_final_newline` in
+`flow/tests/test_analog_run_checks.py` checks this example against the command
+each leaf passes to the subprocess, both with and without `--record`.
 
 No leaf draws `dnwell` (`64/18`), so no `ties[].isolation_boxes` assertion is
 declared or justified (`checked_by_assertion: []`,

@@ -155,13 +155,6 @@ def se_receiver_config(here: Path, doc: str) -> LeafConfig:
     )
 
 
-def erc_argv(cfg: LeafConfig) -> list[str]:
-    return [
-        "erc", cfg.gds, cfg.erc_spec, "--top", cfg.block,
-        "--deck", ERC_DECK, "--pdk", ERC_PDK,
-    ]
-
-
 def erc_findings(rep: dict, supply_nets: tuple[str, str]) -> list[str]:
     failures: list[str] = []
     if not analog_erc_connectivity_clean(rep):
@@ -409,7 +402,10 @@ def run_all(
         run_flow.log(f"    lvs_curated: {status}, devices {rep['counts']['devices']}")
 
     run_flow.log("  [6/6] klt erc, supply islands, ties and substrate isolation")
-    _, rep = klt("erc", erc_argv(cfg))
+    _, rep = klt("erc", [
+        "erc", cfg.gds, cfg.erc_spec, "--top", cfg.block,
+        "--deck", ERC_DECK, "--pdk", ERC_PDK,
+    ])
     failures.extend(erc_findings(rep, cfg.supply_nets))
     return reports, failures
 

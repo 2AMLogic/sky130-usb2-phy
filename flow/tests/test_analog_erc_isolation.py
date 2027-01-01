@@ -24,16 +24,6 @@ ANALOG_LEAVES = (
 ERC_COMMAND_LINE = re.compile(r"^\s*klt\s+erc\s+\S+\.gds\b")
 
 
-def _driver_cfg() -> rcc.LeafConfig:
-    return rcc.LeafConfig(
-        here=REPO_ROOT / "layout" / "analog" / "differential_driver",
-        issue=220,
-        supply_nets=("VDD", "VSS"),
-        claim_subject="the differential_driver leaf's",
-        bulk_note_tail=".",
-    )
-
-
 def _clean_erc_report(supply_nets: tuple[str, str] = ("VDD", "VSS")) -> dict:
     sa, sb = supply_nets
     return {
@@ -80,27 +70,12 @@ def _clean_erc_report(supply_nets: tuple[str, str] = ("VDD", "VSS")) -> dict:
     }
 
 
-def test_erc_argv_passes_sky130_deck_and_pdk():
-    cfg = _driver_cfg()
-    assert rcc.erc_argv(cfg) == [
-        "erc",
-        "layout/analog/differential_driver/differential_driver.gds",
-        "layout/analog/differential_driver/erc-supply-spec.json",
-        "--top",
-        "differential_driver",
-        "--deck",
-        "sky130",
-        "--pdk",
-        "sky130",
-    ]
-
-
 @pytest.mark.parametrize("leaf", ANALOG_LEAVES)
 def test_supply_spec_comment_carries_no_standalone_erc_command(leaf):
     """A spec's `_comment` names where the command is documented; it carries
-    no copy of its own. Until #965 each spec printed a `klt erc` line without
-    `--deck sky130`, which exits 0, reads clean and skips the substrate short
-    check, and the five copies went stale when `erc_argv()` gained the deck.
+    no copy of its own. Until #965 each spec omitted `--deck sky130` from
+    its example. The command as printed exited 0 and read clean while
+    skipping the substrate short check.
     `ERC_COMMAND_LINE` matches a command's first line (`klt erc <gds> ...`),
     not the prose header `klt erc supply spec for ...`."""
     spec = json.loads(
