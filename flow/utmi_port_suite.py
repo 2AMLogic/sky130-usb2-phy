@@ -55,6 +55,16 @@ UTMI_PORT_TESTS = (
     "test_txvalid_rising_as_a_packet_ends_loses_no_byte",
 )
 
+# The klt that runs this suite, for every driver that records a result of it.
+# `klt functional-verification` needs cocotb in klt's own environment, which
+# the shared worker's `klt` does not have, so this is a throwaway uvx
+# environment. It is the default of `--fv-klt` (flow/run_synth_utmi_top.py)
+# and of `--klt` (flow/postlayout_verify_utmi_top.py); bump both here. It is
+# not the signoff grader's pin (signoff/toolchain.json), which moves on its own.
+PORT_SUITE_KLT = (
+    'uvx --from "klayout-tools[functional-verification]==0.10.0" --with cocotb==2.1.0 klt'
+)
+
 # cocotb test selectors. A request with a null testcase leaves cocotb free to
 # honor one inherited from the caller, so a record writer must drop them.
 COCOTB_SELECTORS = frozenset({"COCOTB_TEST_FILTER", "COCOTB_TESTCASE", "TESTCASE"})

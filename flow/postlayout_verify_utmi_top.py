@@ -38,7 +38,9 @@ Usage:
 
 `klt functional-verification` needs cocotb in klt's own environment, which
 the shared worker's `klt` does not have; the default `--klt` is a throwaway
-uvx environment of the released grader wheel with the extra installed.
+uvx environment of a released wheel with the extra installed: `PORT_SUITE_KLT`
+in `flow/utmi_port_suite.py`, the pin the synthesis driver runs the same suite
+with.
 
 Exit codes: 0 the cited regression passed with SDF annotated (and, unless
 `--no-record`, a record was written), 1 a gate failed (the record is still
@@ -89,7 +91,12 @@ from record_projections import (  # noqa: E402
     sdf_is_annotated,
     sta_constraint_counts,
 )
-from utmi_port_suite import UTMI_PORT_TESTS, port_suite_passed, without_test_selectors  # noqa: E402
+from utmi_port_suite import (  # noqa: E402
+    PORT_SUITE_KLT,
+    UTMI_PORT_TESTS,
+    port_suite_passed,
+    without_test_selectors,
+)
 
 REPO_ROOT = run_flow.REPO_ROOT
 EXPERIMENT = "utmi-top"
@@ -106,9 +113,6 @@ ARTIFACTS_DIR = FLOW_DIR / EXPERIMENT / "artifacts"
 BUILD_ROOT = run_flow.BUILD_DIR / "utmi-top-postlayout"
 VERIFICATION_DIR = REPO_ROOT / "verification"
 SUMMARY_SCHEMA = "usb2phy.flow.postlayout-run-summary/1"
-DEFAULT_KLT = (
-    'uvx --from "klayout-tools[functional-verification]==0.10.0" --with cocotb==2.1.0 klt'
-)
 
 # Each stage's request template, in the order the stages run.
 TEMPLATES = {
@@ -1140,7 +1144,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--pdk", default=os.environ.get("PDK", "sky130A"))
     parser.add_argument(
         "--klt",
-        default=DEFAULT_KLT,
+        default=PORT_SUITE_KLT,
         help="command prefix for klt (its environment needs cocotb for functional-verification)",
     )
     parser.add_argument("--dry-run", action="store_true", help="print the plan and exit")

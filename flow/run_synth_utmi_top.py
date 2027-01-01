@@ -35,7 +35,8 @@ Usage:
 `klt functional-verification` needs cocotb in klt's own environment, which the
 shared worker's `klt` does not have and this repo does not install into host
 tools. The default `--fv-klt` is therefore a throwaway uvx environment:
-`uvx --from klayout-tools==0.8.0 --with cocotb==2.0.1 klt`.
+`PORT_SUITE_KLT` in `flow/utmi_port_suite.py`, the pin the post-layout driver
+runs the same suite with.
 
 One run at a time per checkout: a run holds a lock under flow/build/utmi-top/
 from before it picks its record ID until the record and manifest are written,
@@ -76,7 +77,12 @@ from record_projections import (  # noqa: E402
     format_record_meta,
     fv_counts,
 )
-from utmi_port_suite import UTMI_PORT_TESTS, port_suite_passed, without_test_selectors  # noqa: E402
+from utmi_port_suite import (  # noqa: E402
+    PORT_SUITE_KLT,
+    UTMI_PORT_TESTS,
+    port_suite_passed,
+    without_test_selectors,
+)
 
 REPO_ROOT = run_flow.REPO_ROOT
 EXPERIMENT = "utmi-top"
@@ -87,7 +93,6 @@ RESOLVED_SYNTH_REQUEST_FILENAME = "request-synth.json"
 FV_TEMPLATE = FLOW_DIR / EXPERIMENT / "gatelevel-fv-request.template.json"
 RTL_FV_REQUEST = REPO_ROOT / "verification" / "request-usb-utmi_top.json"
 CELL_LIBRARY = "sky130_fd_sc_hd"
-DEFAULT_FV_KLT = "uvx --from klayout-tools==0.8.0 --with cocotb==2.0.1 klt"
 SCRATCH = run_flow.BUILD_DIR / EXPERIMENT
 
 FLIP_FLOP_RE = re.compile(r"^sky130_fd_sc_hd__(s?e?df|dlx|dlr|dlxb|dlrb|dfx)")
@@ -312,7 +317,7 @@ Place and route, STA, extraction, LVS and DRC: {STAGES_NOT_RUN_REASON}
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--dry-run", action="store_true")
-    ap.add_argument("--fv-klt", default=DEFAULT_FV_KLT, help="command prefix for klt functional-verification")
+    ap.add_argument("--fv-klt", default=PORT_SUITE_KLT, help="command prefix for klt functional-verification")
     args = ap.parse_args(argv)
     if args.dry_run:
         return run(args)

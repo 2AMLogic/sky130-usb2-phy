@@ -17,6 +17,7 @@ No klt, no PDK, no network.
 from __future__ import annotations
 
 import json
+import shlex
 import shutil
 import subprocess
 import sys
@@ -33,7 +34,7 @@ from harness.integrity import prefixed_sha256_file  # noqa: E402
 from record_projections import fv_counts  # noqa: E402
 import run_flow  # noqa: E402
 import run_synth_utmi_top as rs  # noqa: E402
-from utmi_port_suite import UTMI_PORT_TESTS  # noqa: E402
+from utmi_port_suite import PORT_SUITE_KLT, UTMI_PORT_TESTS  # noqa: E402
 
 NOMINAL = json.loads((FLOW_DIR / "corners.json").read_text())["nominal"]
 DEFAULT_SCRATCH = rs.SCRATCH  # captured before the fixture below redirects it
@@ -901,6 +902,22 @@ def test_main_hands_fv_run_the_command_prefix_and_the_resolved_requests(publicat
     libs_ref = root / "sky130A" / "libs.ref"
     submitted = run_flow.load_json(archived)["sources"][:-1]  # all but the trailing DUT
     assert [Path(s).relative_to(libs_ref).as_posix() for s in submitted] == stage["cell_models"]
+
+
+def test_main_runs_both_suites_under_the_shared_pin_by_default(publication, monkeypatch):
+    """With no `--fv-klt`, the RTL and gate-level runs use the one pin the
+    post-layout driver also defaults to, not a driver-local one (#2025)."""
+    install_fake_synthesize(monkeypatch, [])
+    prefixes: list[list[str]] = []
+
+    def fv_run(fv_klt, request, env):
+        prefixes.append(fv_klt)
+        return {}, 0
+
+    monkeypatch.setattr(rs, "fv_run", fv_run)
+
+    assert rs.main([]) == 0
+    assert prefixes == [shlex.split(PORT_SUITE_KLT)] * 2
 
 
 def structural_verdict(comb_loops: int, multi_driven: int, has_critical: bool) -> dict:
