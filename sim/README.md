@@ -596,6 +596,11 @@ five leaves additionally require the envelope's own top-level status to be
 `pass`; the two driver benches (`Bench.check_nonzero_envelope`) do not, because
 their extracted leg is expected to fail and that status reports it -- their
 equivalence verdict, and so their exit code, covers the schematic leg alone.
+That exception needs a measured envelope, one carrying a `delta` list. When
+`klt pex` refuses before simulating (a missing layout, for instance) it exits
+nonzero and writes its error object to the envelope path. The runner then exits
+2 for a driver bench as for any other: it keeps the command, stdout, stderr and
+that error JSON, and skips the comparison and the snapshot (issue #2090).
 The single-ended receiver benches carry 7
 of the committed bench's 8 measurements: `vref_v` probes a DUT-internal node by
 name and is not extraction-portable (2AMLogic/klayout-tools#6990). `run.py` also

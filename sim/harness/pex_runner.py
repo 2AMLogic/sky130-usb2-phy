@@ -43,7 +43,11 @@ formatter when it supplies one, nothing for an explicit None.
 For a bench with `check_nonzero_envelope` (the differential driver, whose extracted
 leg is expected to fail) a nonzero `klt pex` exit and a fail/error envelope status are
 retained and staged, and the equivalence verdict covers the schematic leg alone, so
-exit 0 keeps its meaning.
+exit 0 keeps its meaning. That holds only for an envelope carrying a `delta` list, the
+report of a run that got as far as measuring. When `klt pex` refuses before simulating
+(a missing layout, say) it writes its error object to the envelope path instead. That
+has no `delta`, so it is a refusal here as for every other bench: exit 2, nothing
+compared and no snapshot frozen.
 
 A graded bench also stages its reports when KLT returns `not_checked` with extracted
 measurements, such as when the device model sets differ. The equivalence gate still
@@ -142,7 +146,8 @@ class Bench:
     variant: str = ""       # distinguishes tb-<variant>.json and its staged run and snapshot
     # Drivers: klt pex exits nonzero with envelope status fail/error for the failing
     # extracted leg. Retain that envelope, and judge only the schematic leg (the
-    # envelope-status row is skipped); every other bench keeps both checks.
+    # envelope-status row is skipped); every other bench keeps both checks. A nonzero
+    # exit whose envelope has no `delta` list is still a refusal (exit 2).
     check_nonzero_envelope: bool = False
     # Pass `--resistance-graph`: klt pex then writes each two-terminal net's
     # graph-solved `selected_resistance_ohm` as its lumped R instead of the legacy
@@ -373,27 +378,34 @@ def run_bench(cfg: Bench, args: argparse.Namespace, repo: Path) -> int:
               file=sys.stderr)
         return 2
 
-    # KLT retains the passing delta-row count when model comparability qualifies
-    # a measured envelope as not_checked. An unmeasured envelope has no passing rows.
-    diagnostic_only = (
-        r.returncode != 0
-        and not cfg.check_nonzero_envelope
-        and cfg.grade_corner is not None
-        and envelope.get("status") == "not_checked"
-        and envelope.get("passed", 0) > 0
-    )
-    if r.returncode and not (cfg.check_nonzero_envelope or diagnostic_only):
-        print(f"klt pex failed (exit {r.returncode}, {elapsed:.0f}s); envelope and stderr "
-              f"kept under {stage} (a failed attempt is committed evidence per AC 6)", file=sys.stderr)
-        return 2
-    if diagnostic_only:
-        print(f"klt pex exited {r.returncode} with status not_checked. "
-              "Staging diagnostic grades and returning exit 2.", file=sys.stderr)
-        for warning in envelope.get("warnings") or []:
-            print(warning, file=sys.stderr)
-    elif r.returncode:
-        print(f"klt pex exited {r.returncode}; checking and staging the returned envelope",
-              file=sys.stderr)
+    # A nonzero exit is decided here, once. Two kinds of envelope are a measured run
+    # and go on to the comparison; every other one is a refusal.
+    diagnostic_only = False
+    if r.returncode:
+        if cfg.check_nonzero_envelope and isinstance(envelope.get("delta"), list):
+            # The driver's failing extracted leg. The error object KLT writes here when
+            # it refuses before simulating has no delta, so it is not mistaken for one.
+            # An empty list still reaches the gate, which reports every pair missing.
+            print(f"klt pex exited {r.returncode}; checking and staging the returned envelope",
+                  file=sys.stderr)
+        elif (
+            not cfg.check_nonzero_envelope
+            and cfg.grade_corner is not None
+            and envelope.get("status") == "not_checked"
+            and envelope.get("passed", 0) > 0
+        ):
+            # KLT retains the passing delta-row count when model comparability qualifies
+            # a measured envelope as not_checked. An unmeasured envelope has no passing rows.
+            diagnostic_only = True
+            print(f"klt pex exited {r.returncode} with status not_checked. "
+                  "Staging diagnostic grades and returning exit 2.", file=sys.stderr)
+            for warning in envelope.get("warnings") or []:
+                print(warning, file=sys.stderr)
+        else:
+            print(f"klt pex failed (exit {r.returncode}, {elapsed:.0f}s); envelope and stderr "
+                  f"kept under {stage} (a failed attempt is committed evidence per AC 6)",
+                  file=sys.stderr)
+            return 2
     staged_bytes = {}
     try:
         for source, (dest, stamp) in staged.items():

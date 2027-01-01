@@ -60,6 +60,11 @@ CONFIGS.update({f"{cfg.bench}-{cfg.variant}": cfg for cfg in DRIVER.BENCHES})
 RID = "20261201-120000-deadbee"  # frozen clock + faked git sha; never a committed run id
 EXTRACTED = b"* klt extraction output\n"
 TT = "tt/3.300V/27C"
+# What `klt pex` 0.10.18 prints on stderr, and writes to --envelope-out as well, when it
+# refuses before simulating (here a missing layout): an error object, no status, no delta.
+KLT_ERROR = json.dumps({"schema_version": 1, "error": {
+    "command": "pex",
+    "message": "extraction failed: file not found: layout/analog/leaf/leaf.gds"}}, indent=2) + "\n"
 
 # Per bench, the committed facts each entry point must keep (sim/README.md): the
 # leaf, the binding corners requested beside tt, the equivalence row count and
@@ -141,13 +146,16 @@ def mismatch_first_tt_row(env):
     return row["spec_row"]
 
 
-def fake_klt(monkeypatch, envelope, returncode=0, on_submit=None, refusal=None):
+def fake_klt(monkeypatch, envelope, returncode=0, on_submit=None, refusal=None,
+             refusal_in_envelope=False):
     """Replace every subprocess the shared runner launches: `klt pex` writes the
     fixture envelope to the request's --envelope-out (or answers a dry-run); git
     answers a fixed short sha. With `refusal`, only the submission is refused: a
     dry-run is accepted with exit 0, while a non-dry-run call exits `returncode`
-    with that stderr, no stdout and no output files. Returns the recorded klt
-    command lines."""
+    with that stderr, no stdout and no output files -- except, with
+    `refusal_in_envelope`, the same text at --envelope-out, which is where KLT
+    also writes the error object of a refusal it makes before simulating. Returns
+    the recorded klt command lines."""
     calls = []
 
     def run(cmd, *a, **k):
@@ -155,6 +163,8 @@ def fake_klt(monkeypatch, envelope, returncode=0, on_submit=None, refusal=None):
             return types.SimpleNamespace(returncode=0, stdout="deadbeef99\n", stderr="")
         calls.append(cmd)
         if refusal is not None and "--dry-run" not in cmd:
+            if refusal_in_envelope:
+                Path(cmd[cmd.index("--envelope-out") + 1]).write_text(refusal)
             return types.SimpleNamespace(returncode=returncode, stdout="", stderr=refusal)
         stdout = json.dumps({"status": "accepted", "testbenches": [
             {"sim": {"units": [{"corner_id": "tt/3.300V/27C"}, {"corner_id": "ff_lh/3.000V/100C"}]}}]})
@@ -1256,21 +1266,100 @@ def test_dry_run_is_a_pre_flight_without_extraction(tmp_path, monkeypatch, capsy
     assert not (cfg.bench_dir(scratch) / "netlist-snapshots").exists()
 
 
+def assert_refused_without_comparison(cfg, scratch, stage, refusal, error_json):
+    """What a refused submission leaves: the command, KLT's (empty) stdout and its
+    stderr, its error object where it wrote one -- and nothing the runner derives
+    from a measured run, in the stage dir or in the tracked tree."""
+    assert (stage / "command.txt").is_file()
+    assert (stage / "pex-stdout.json").read_text() == ""
+    assert (stage / "pex-stderr.txt").read_text() == refusal
+    if error_json:
+        assert (stage / "pex-envelope.json").read_text() == refusal
+    else:
+        assert not (stage / "pex-envelope.json").exists()
+    assert not (stage / "equivalence.json").exists() and not (stage / "grading.json").exists()
+    assert not (cfg.bench_dir(scratch) / "netlist-snapshots").exists()
+
+
+@pytest.mark.parametrize("error_json", [False, True], ids=["no-envelope", "error-json"])
 @pytest.mark.parametrize("bench", list(FACTS))
-def test_klt_pex_failure_keeps_its_evidence_and_exits_2(tmp_path, monkeypatch, bench):
-    """A refused klt pex call (non-zero exit, no envelope) keeps stdout/stderr under
-    the stage dir as committed evidence and exits 2."""
+def test_klt_pex_failure_keeps_its_evidence_and_exits_2(tmp_path, monkeypatch, capsys, bench,
+                                                        error_json):
+    """A refused klt pex call keeps its command, stdout and stderr under the stage dir
+    as committed evidence and exits 2, with nothing compared and no snapshot frozen.
+    KLT refuses in two forms: a non-zero exit with no envelope, and -- when it refuses
+    before simulating, as for a missing layout -- a non-zero exit with its error
+    object written to the envelope path. The second is a refusal under every entry
+    point, the driver's two included: `check_nonzero_envelope` retains a measured
+    failing envelope, and an error object carries no delta to measure (issue #2090).
+    The evidence lint has nothing to object to afterwards."""
     cfg = cfg_of(bench)
-    fake_klt(monkeypatch, None, returncode=1, refusal="boom")
+    refusal = KLT_ERROR if error_json else "boom"
+    fake_klt(monkeypatch, None, returncode=1, refusal=refusal, refusal_in_envelope=error_json)
     freeze_clock(monkeypatch)
     scratch = scratch_repo(tmp_path, cfg)
     assert invoke(cfg, ["--dry-run", "--stage-dir", str(tmp_path / "work")], repo=scratch) == 0
+    capsys.readouterr()
     rc = invoke(cfg, ["--stage-dir", str(tmp_path / "work")], repo=scratch)
     stage = tmp_path / "work" / (RID + cfg.suffix)
     assert rc == 2
-    assert (stage / "pex-stderr.txt").read_text() == "boom"
-    assert (stage / "command.txt").is_file()
-    assert not (cfg.bench_dir(scratch) / "netlist-snapshots").exists()
+    assert_refused_without_comparison(cfg, scratch, stage, refusal, error_json)
+    report = capsys.readouterr()
+    assert "klt pex failed (exit 1" in report.err
+    assert "MISMATCH" not in report.out and "equivalence" not in report.out
+    shutil.copy(SIM / "corners.json", scratch / "sim" / "corners.json")
+    assert evidence_lint.lint_all(scratch / "sim") == []
+
+
+def test_both_driver_benches_refused_before_simulation_exit_2_with_nothing_compared(
+        tmp_path, monkeypatch, capsys):
+    """The run issue #2090 reproduced: the driver layout is missing, so KLT refuses
+    both benches before simulating and leaves its error object at each envelope path.
+    The combined run finishes both, keeps both sets of diagnostics and exits 2. It
+    used to go on to the schematic comparison, count every requested pair as missing
+    (171 static + 204 signal-quality mismatches, exit 3) and freeze two snapshots
+    that no record cited."""
+    fake_klt(monkeypatch, None, returncode=1, refusal=KLT_ERROR, refusal_in_envelope=True)
+    freeze_clock(monkeypatch)
+    scratch = scratch_repo(tmp_path, DRIVER.BENCHES[0])
+    assert DRIVER.main(DRIVER.BENCHES, ["--stage-dir", str(tmp_path / "work")], repo=scratch) == 2
+    for cfg in DRIVER.BENCHES:
+        stage = tmp_path / "work" / (RID + cfg.suffix)
+        assert_refused_without_comparison(cfg, scratch, stage, KLT_ERROR, True)
+    report = capsys.readouterr()
+    assert report.err.count("klt pex failed (exit 1") == 2
+    assert "MISMATCH" not in report.out and "committed=" not in report.err
+    shutil.copy(SIM / "corners.json", scratch / "sim" / "corners.json")
+    assert evidence_lint.lint_all(scratch / "sim") == []
+
+
+@pytest.mark.parametrize("cfg", DRIVER.BENCHES, ids=lambda cfg: cfg.variant)
+@pytest.mark.parametrize(("envelope", "expected"), [
+    ({"status": "error", "delta": []}, 3),
+    ({"status": "error"}, 2),
+    ({"status": "error", "delta": None}, 2),
+    ({"status": "error", "delta": {}}, 2),
+    ({"status": "error", "delta": "none"}, 2),
+], ids=["empty-list", "absent", "null", "object", "string"])
+def test_driver_exception_needs_a_delta_list(tmp_path, monkeypatch, cfg, envelope, expected):
+    """The driver's non-zero exit is a measured run only when the envelope carries a
+    delta list, whatever its status says. An empty list still reaches the gate,
+    which reports every requested pair missing (exit 3, snapshot frozen); any other
+    shape is a refusal that stops before the comparison."""
+    fake_klt(monkeypatch, envelope, returncode=4)
+    freeze_clock(monkeypatch)
+    scratch = scratch_repo(tmp_path, cfg)
+    stage = tmp_path / "work" / (RID + cfg.suffix)
+    assert invoke(cfg, ["--stage-dir", str(stage.parent)], scratch) == expected
+    assert json.loads((stage / "pex-envelope.json").read_text()) == envelope
+    snapshot = cfg.bench_dir(scratch) / "netlist-snapshots" / f"{RID}{cfg.suffix}.spice"
+    if expected == 2:
+        assert not (stage / "equivalence.json").exists() and not snapshot.exists()
+        return
+    rows = json.loads((stage / "equivalence.json").read_text())["rows"]
+    assert len(rows) == FACTS[cfg.bench + cfg.suffix]["rows"] and snapshot.is_file()
+    assert {r["verdict"] for r in rows} == {
+        "missing delta row (requested pair absent from the envelope)"}
 
 
 @pytest.mark.parametrize("variant", ["static", "sq"])
