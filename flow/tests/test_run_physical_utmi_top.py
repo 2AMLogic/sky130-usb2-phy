@@ -7,6 +7,7 @@ import functools
 import hashlib
 import json
 import os
+import re
 import shutil
 import signal
 import sys
@@ -2020,7 +2021,12 @@ def test_a_run_mints_six_verdicts_on_one_def_and_one_record_carrying_the_stream(
         par_stage = meta["stages"]["place_and_route"]
         assert par_stage["power"] == par["power"]
         assert "power_note" not in par_stage
-        assert meta["stages"]["lvs"]["power_connectivity"]["note"] == run_flow.POWER_CONNECTIVITY_NOTE
+        power_note = meta["stages"]["lvs"]["power_connectivity"]["note"]
+        assert power_note == run_flow.POWER_CONNECTIVITY_NOTE
+        # The note is one text for every driver: a request it names must be one this run read (#1984).
+        listed = {Path(e["path"]).name for e in meta["provenance"]["inputs"]}
+        assert rp.REQUESTS["lvs"].name in listed
+        assert set(re.findall(r"request-[\w.-]+\.json", power_note)) <= listed
     of_record, other_meta = metas[RECORD_CORNER], metas[other]
     assert of_record["stages"]["erc"]["ran"] is True
     assert of_record["timing"]["timed_def"]["layout_of_record"] is True

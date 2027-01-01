@@ -1415,6 +1415,21 @@ def test_unresolved_expected_power_pin_fails(sandbox: Path):
     assert "power-connectivity" in checks_in(findings), findings.items
 
 
+def test_unresolved_expected_power_pin_finding_names_no_one_designs_request(phys_sandbox: Path):
+    """The finding is raised on stub and real-top records alike.
+
+    It sent the reader of a real-top record to the retired stub's
+    `request-lvs-utmi_stub.json`; that record's LVS ran from
+    `request-lvs-usb_utmi_top.json` (#1984).
+    """
+    def unresolved(meta: dict):
+        meta["stages"]["lvs"]["power_connectivity"]["unchecked_expected_pins"] = ["VPWR"]
+
+    messages = findings_msg(mutate_phys(phys_sandbox, unresolved), "power-connectivity")
+    assert any("the LVS request declares" in msg for msg in messages), messages
+    assert not any("utmi_stub" in msg for msg in messages), messages
+
+
 # --------------------------------------------------------------------------
 # The timing gate
 # --------------------------------------------------------------------------
