@@ -1,4 +1,4 @@
-"""The FS driver's post-layout signal-quality request and deck follow the schematic bench."""
+"""The FS driver's post-layout request and decks follow the schematic benches."""
 
 import copy
 import json
@@ -17,11 +17,24 @@ DEFINITION = SOURCE.with_name("tb.json")
 DECK = Path("sim/diff-driver-pex/testbench/driver_sq_pex_tb.spice")
 REQUEST = DECK.with_name("tb-sq.json")
 EXPORT = Path("design/netlist/differential_driver.spice")
+STATIC_SOURCE = Path("sim/driver-static/testbench/driver_static_tb.spice")
+STATIC_DECK = Path("sim/diff-driver-pex/testbench/driver_static_pex_tb.spice")
+STATIC_REQUEST = STATIC_DECK.with_name("tb-static.json")
+OUTPUTS = (REQUEST, DECK, STATIC_REQUEST, STATIC_DECK)
+
+
+def card_names(deck):
+    """The names of a deck's circuit cards, in deck order."""
+    return [line.split()[0] for line in deck.splitlines()
+            if line.strip() and not line.lstrip().startswith(("*", "."))]
+
+
+STATIC_CARDS = card_names((ROOT / STATIC_DECK).read_text())
 
 
 @pytest.fixture
 def scratch(tmp_path, monkeypatch):
-    for bench in ("driver-signal-quality", "diff-driver-pex"):
+    for bench in ("driver-signal-quality", "driver-static", "diff-driver-pex"):
         shutil.copytree(ROOT / "sim" / bench / "testbench", tmp_path / "sim" / bench / "testbench")
     (tmp_path / EXPORT).parent.mkdir(parents=True)
     shutil.copyfile(ROOT / EXPORT, tmp_path / EXPORT)
@@ -37,6 +50,19 @@ def edit(path, old, new):
 
 def output_state(outputs):
     return [(path.read_bytes(), path.stat().st_mtime_ns) for path in outputs]
+
+
+def card(data, name):
+    """The one line of `data` whose first token is the card name `name`."""
+    lines = [line for line in data.splitlines(keepends=True) if line.split()[:1] == [name.encode()]]
+    assert len(lines) == 1, name
+    return lines[0]
+
+
+def renamed(line):
+    """The card line with its name extended, keeping its nodes and value."""
+    name = line.split()[0]
+    return line.replace(name, name + b"-renamed", 1)
 
 
 def test_check_catches_a_pex_only_edit_and_refresh_restores_it(scratch, capsys):
@@ -120,7 +146,7 @@ def test_refresh_leaves_current_outputs_untouched(scratch, layout):
     request = scratch / REQUEST
     if layout == "compact":
         request.write_text(json.dumps(json.loads(request.read_text())))
-    outputs = (request, scratch / DECK)
+    outputs = tuple(scratch / path for path in OUTPUTS)
     for path in outputs:
         os.utime(path, ns=(10**18, 10**18))  # any later write moves the modification time
 
@@ -212,13 +238,18 @@ def test_invalid_schematic_include_is_refused_before_writing(scratch, includes, 
     (SOURCE, b"xa vdd 0 ", b"xa 0 "),
     (DECK, b'.include "differential_driver_pex_dut.spice"', b""),
     (DECK.with_name("differential_driver_pex_dut.spice"), b" TXDP VDD VSS\n*.iopin", b" TXDP VDD GND\n*.iopin"),
+    (STATIC_SOURCE, b"xq vddq 0 ", b"xq 0 "),
+    (STATIC_SOURCE, b"vsup vdd 0 dc 3.3", b'.include "dut.spice"\nvsup vdd 0 dc 3.3'),
+    (STATIC_DECK, b'.include "differential_driver_pex_dut.spice"', b""),
+    (STATIC_REQUEST, b'"netlist": "driver_static_pex_tb.spice"', b'"netlist": "missing.spice"'),
 ])
 def test_unmappable_input_is_not_written(scratch, path, old, new):
     edit(scratch / path, old, new)
-    before = (scratch / DECK).read_bytes()
+    outputs = tuple(scratch / output for output in OUTPUTS)
+    before = output_state(outputs)
 
     assert gen.main([]) == 2
-    assert (scratch / DECK).read_bytes() == before
+    assert output_state(outputs) == before
 
 
 def test_pex_header_and_include_must_come_from_one_read(scratch, monkeypatch, capsys):
@@ -230,3 +261,108 @@ def test_pex_header_and_include_must_come_from_one_read(scratch, monkeypatch, ca
     assert gen.main([]) == 2
     assert "must have a single .include" in capsys.readouterr().err
     assert opened == [deck]
+
+
+@pytest.mark.parametrize(("deck", "title", "other", "old", "new"), [
+    (DECK, b"* driver-sq-pex -- ", STATIC_DECK, b"vlf lf 0 dc 0.3", b"vlf lf 0 dc 0.31"),
+    (STATIC_DECK, b"* driver-static-pex -- ", DECK, b"cdp dp 0 50p", b"cdp dp 0 51p"),
+])
+def test_deck_title_must_mark_its_own_variant(scratch, capsys, deck, title, other, old, new):
+    edit(scratch / other, old, new)
+    edit(scratch / deck, title, b"* maintained elsewhere -- ")
+    before = output_state(tuple(scratch / output for output in OUTPUTS))
+
+    for argv in (["--check"], []):
+        assert gen.main(argv) == 2
+        assert str(scratch / deck) in capsys.readouterr().err
+        assert output_state(tuple(scratch / output for output in OUTPUTS)) == before
+
+
+def test_static_deck_is_the_schematic_circuit_less_the_two_endpoint_fixtures():
+    schematic = card_names((ROOT / STATIC_SOURCE).read_text())
+    assert len(STATIC_CARDS) == 81 and len(schematic) == 87
+    assert [name for name in schematic if name not in gen.ENDPOINTS] == STATIC_CARDS
+    assert all(schematic.count(name) == 1 for name in gen.ENDPOINTS)
+
+
+def test_static_check_catches_a_pex_only_edit_and_refresh_restores_it(scratch, capsys):
+    edit(scratch / STATIC_DECK, b"vlf lf 0 dc 0.3", b"vlf lf 0 dc 0.31")
+
+    assert gen.main(["--check"]) == 1
+    err = capsys.readouterr().err
+    assert str(STATIC_DECK) in err and str(DECK) not in err and str(REQUEST) not in err
+    assert gen.main([]) == 0
+    assert (scratch / STATIC_DECK).read_bytes() == (ROOT / STATIC_DECK).read_bytes()
+
+
+@pytest.mark.parametrize("new", [b"vlf lf 0 dc 0.31", b"vlf lf 0 dc 0.29"])
+def test_static_schematic_edit_reaches_exactly_one_card(scratch, capsys, new):
+    old = b"vlf lf 0 dc 0.3"
+    committed = (ROOT / STATIC_DECK).read_bytes()
+    assert committed.count(old) == 1
+    edit(scratch / STATIC_SOURCE, old, new)
+
+    assert gen.main(["--check"]) == 1
+    err = capsys.readouterr().err
+    assert str(STATIC_DECK) in err and str(DECK) not in err and str(REQUEST) not in err
+    assert gen.main([]) == 0
+    assert (scratch / STATIC_DECK).read_bytes() == committed.replace(old, new)
+    assert (scratch / STATIC_SOURCE).read_bytes() == (ROOT / STATIC_SOURCE).read_bytes().replace(old, new)
+    assert (scratch / STATIC_REQUEST).read_bytes() == (ROOT / STATIC_REQUEST).read_bytes()
+    assert gen.main(["--check"]) == 0
+
+
+@pytest.mark.parametrize(("old", "new"), [
+    pytest.param(b"rvoh14k25p voh14k25_dp 0 14.25k", b"rvoh14k25p voh14k25_dp 0 14k", id="load"),
+    pytest.param(b"xvol1k425 vdd 0 0 0 vdd vdd ", b"xvol1k425 vdd 0 vdd vdd vdd vdd ", id="instance"),
+])
+def test_static_endpoint_edit_stays_on_the_schematic_bench(scratch, old, new):
+    edit(scratch / STATIC_SOURCE, old, new)
+    outputs = tuple(scratch / output for output in OUTPUTS)
+    before = output_state(outputs)
+
+    assert gen.main(["--check"]) == 0
+    assert gen.main([]) == 0
+    assert output_state(outputs) == before
+
+
+@pytest.mark.parametrize("name", STATIC_CARDS)
+def test_each_static_card_follows_the_schematic_in_both_directions(scratch, name):
+    schematic, deck = scratch / STATIC_SOURCE, scratch / STATIC_DECK
+    committed = (ROOT / STATIC_DECK).read_bytes()
+    pex_card, shared = card(committed, name), renamed(card(committed, name))
+    schematic_card = card((ROOT / STATIC_SOURCE).read_bytes(), name)
+    edit(schematic, schematic_card, renamed(schematic_card))
+
+    assert gen.main(["--check"]) == 1
+    assert gen.main([]) == 0
+    assert deck.read_bytes() == committed.replace(pex_card, shared)
+
+    shutil.copyfile(ROOT / STATIC_SOURCE, schematic)
+    shutil.copyfile(ROOT / STATIC_DECK, deck)
+    edit(deck, pex_card, shared)
+    assert gen.main(["--check"]) == 1
+    assert gen.main([]) == 0
+    assert deck.read_bytes() == committed
+    assert gen.main(["--check"]) == 0
+
+
+@pytest.mark.parametrize(("old", "new", "name"), [
+    pytest.param(b"xvoh14k25 ", b"xvoh14k25a ", "xvoh14k25", id="renamed-instance"),
+    pytest.param(b"rvol1k425m vol1k425_dm pu 1.425k\n",
+                 b"rvol1k425m vol1k425_dm pu 1.425k\nrvol1k425m vol1k425_dm pu 1.4k\n",
+                 "rvol1k425m", id="duplicated-load"),
+])
+def test_endpoint_cards_must_each_exist_once_before_any_write(scratch, capsys, old, new, name):
+    edit(scratch / STATIC_SOURCE, old, new)
+    edit(scratch / REQUEST, b"CROSS=LAST", b"CROSS=9")
+    edit(scratch / DECK, b"cdp dp 0 50p", b"cdp dp 0 51p")
+    edit(scratch / STATIC_DECK, b"vlf lf 0 dc 0.3", b"vlf lf 0 dc 0.31")
+    outputs = tuple(scratch / output for output in OUTPUTS)
+    before = output_state(outputs)
+
+    for argv in (["--check"], []):
+        assert gen.main(argv) == 2
+        err = capsys.readouterr().err
+        assert f"{name} (" in err and str(scratch / STATIC_SOURCE) in err
+        assert output_state(outputs) == before

@@ -87,7 +87,7 @@ sim/
   make_receiver_skew_tb.py     shared source rendering the receiver-edge-skew deck and tb.json (--check)
   make_dplus_pullup_load_tb.py renders the three host-load endpoint benches and refreshes the D+ pull-up PEX deck and probes (--check)
   make_pex_dut_shims.py        refresh the five schematic-leg PEX DUTs from design/netlist (--check)
-  make_driver_pex_tb.py        refreshes the driver's post-layout signal-quality request and deck from the schematic bench (--check)
+  make_driver_pex_tb.py        refreshes the driver's post-layout signal-quality request and both post-layout decks from the schematic benches (--check)
   tb_targets.py                shared check / rewrite loop and render-before-write helper for the driver and SE receiver
   harness/                     matrix.py results.py runner.py evidence_lint.py append_only.py
   tests/                       toolchain-free tests (pytest)
@@ -458,6 +458,18 @@ The generator copies the circuit cards into the deck named by `tb-sq.json`,
 keeping that deck's preamble and DUT `.include` and moving each driver instance's
 nets, by pin name, into the shim's pin order. The Python CI suite runs `--check`
 to report stale files without rewriting them.
+
+The static circuit is likewise edited once, in `driver-static/testbench/tb.json`
+and the deck it names, and rendered into the deck `tb-static.json` names
+(`driver_static_pex_tb.spice`), preamble, DUT `.include` and pin remapping as
+above. The static request is read for that deck name only and is never rewritten.
+The two heavier-load endpoint fixtures of #916 (`voh14k25_*`, 14.25 kohm VOH;
+`vol1k425_*`, 1.425 kohm VOL) stay on the schematic bench: their six cards are the
+only cards left out, since the post-layout request selects none of their probes.
+Each of the six must be in the schematic deck exactly once, or the refresh stops
+before writing any file; an edit confined to them does not reach the post-layout
+deck. Either direction of drift in any other card is caught by `--check` and
+repaired by a refresh.
 
 By default, or with `--bench both`, the runner finishes static and then signal
 quality and returns the first nonzero exit code.

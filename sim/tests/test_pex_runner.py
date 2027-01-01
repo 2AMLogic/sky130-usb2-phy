@@ -524,6 +524,7 @@ def test_submitted_request_resolves_local_dependencies(tmp_path, monkeypatch, de
 @pytest.mark.parametrize("bench,generator", [
     ("diff-receiver-pex", make_se_receiver_tb),
     ("diff-driver-pex-sq", make_driver_pex_tb),
+    ("diff-driver-pex-static", make_driver_pex_tb),
 ])
 def test_current_refresh_during_submission_preserves_snapshot(tmp_path, monkeypatch, bench, generator):
     cfg = cfg_of(bench)
