@@ -138,8 +138,8 @@ def test_steps_range_and_monotonic_count():
     assert d["range_ohm"] == pytest.approx(15 * 52.0) and d["n_nonmonotonic"] == 0
     rs_ = pullup_ladder(1900.0, 52.0)
     rs_[8] = rs_[7] + 5  # a code that does not lower the resistance
-    d, _ = analyse(rs_)
-    assert d["n_nonmonotonic"] == 1
+    d, probs = analyse(rs_)
+    assert d["n_nonmonotonic"] == 1 and probs == []  # recorded, never a failure of its own
 
 
 def test_invalid_code_fails_without_hiding_other_codes():
@@ -356,22 +356,13 @@ def test_ratified_row_and_load_are_unrelaxed():
     deck = (EXP / "testbench/dplus_pullup_tb.spice").read_text()
     assert len(re.findall(r"^rld\d\d dp\d\d 0 15k$", deck, re.M)) == 16
     assert re.search(r"^vsup vdd 0 dc 3\.3$", deck, re.M)
-    for k in range(16):
-        bits = [("vdd" if (k >> i) & 1 else "0") for i in range(4)]
-        assert f"xpu{k:02d} dp{k:02d} vdd 0 vdd {' '.join(bits)} dplus_pullup" in deck
     assert TB["analysis"]["kind"] == "dc"
 
 
-def test_every_measure_name_is_declared_and_prefix_matches():
-    names = set(TB["measure"])
-    assert all(f"vdp_c{k:02d}_v" in names for k in range(16))
-    assert {"voff_d1_v", "voff_d0_v", "ioff_dz_na", "ioff_dh_na", "isup_dz_na"} <= names
-    for n, m in TB["measure"].items():
-        # exactly one measurement form: a verbatim .meas card or a derived
-        # ngspice expression klt evaluates after the analysis
-        assert ("spice" in m) != ("expr" in m), f"{n} must declare exactly one form"
-        if "spice" in m:
-            assert f".meas dc {n} " in m["spice"]
+def test_disabled_state_probes_and_end_code_expressions_are_declared():
+    # the 16 code probes, their pads in the deck, the one measurement form and the card names
+    # are pinned for all four loads together (test_dplus_pullup_loads.py)
+    assert {"voff_d1_v", "voff_d0_v", "ioff_dz_na", "ioff_dh_na", "isup_dz_na"} <= set(TB["measure"])
     assert TB["measure"]["r_c00_ohm"]["expr"] == "vecmin(15000*(v(vdd)-v(dp00))/v(dp00))"
     assert TB["measure"]["r_c15_ohm"]["expr"] == "vecmin(15000*(v(vdd)-v(dp15))/v(dp15))"
 

@@ -976,6 +976,15 @@ stored in `evidence.json` next to the preserved raw measurements in `report.json
 Another optional `record` key, `corner_table`, prints a per-corner table of chosen
 derived columns in the record.
 
+`n_nonmonotonic` is data, not a check, and nothing in a result says which pad
+a voltage was probed on. A `vdp_cNN_v` card that reads another code's pad is
+graded as code NN, and the corner can then pass on a code whose own resistance
+is outside the window. `sim/tests/test_dplus_pullup_loads.py` therefore checks
+the committed deck and request of all four loads (this bench and the three
+host-load endpoints below) without the renderer: for each trim code, the
+instance holding that code, its load resistor and the probe graded as that code
+are on one pad.
+
 Since the limit-carrying re-run (issue #401), the request also carries row
 6-14's window as `measurements[].limits` the envelope itself grades: the two
 extreme-code resistances are derived on the execution host as `expr`

@@ -201,26 +201,6 @@ def test_pullup_limit_values_match_the_ratified_row():
         assert limits[n]["unit"] == "ohm" and limits[n]["scale"] == 1.0
 
 
-def test_pullup_extreme_code_mapping_matches_the_monotone_ladder():
-    # the recorded 2026-10-20 grid: r_c00 spans 1787-2026 ohm (above the
-    # window) and r_c15 1031-1219 ohm (below it), so the mapped pairing is the
-    # only one the ratified existential can hold -- the swapped pairing
-    # (r_c00 <= 1575, r_c15 >= 1425) would fail all 45 corners
-    limits = sl.measurement_limits("dplus-pullup-tolerance", PULLUP)
-    assert limits["r_c00_ohm"]["limits"] == {"min": 1425.0}, "code 0 is the LARGEST resistance"
-    assert limits["r_c15_ohm"]["limits"] == {"max": 1575.0}, "code 15 is the SMALLEST"
-
-
-def test_pullup_expr_measurements_declare_exactly_one_form():
-    # the derived request measurements are ngspice `expr` entries (klt
-    # evaluates them after the analysis and grades their limits like any
-    # .meas card); the raw code voltages stay .meas cards
-    for n, m in PULLUP["measure"].items():
-        assert ("spice" in m) != ("expr" in m), f"{n} must declare exactly one measurement form"
-    assert PULLUP["measure"]["r_c00_ohm"]["expr"].startswith("vecmin(15000*(v(vdd)-v(dp00))")
-    assert PULLUP["measure"]["r_c15_ohm"]["expr"].startswith("vecmin(15000*(v(vdd)-v(dp15))")
-
-
 def test_pullup_engineering_only_measurements_carry_no_limits():
     # the disabled-state voltage/leakage probes, the raw code voltages and the
     # per-corner trim selections (best code, steps, count in window) are
