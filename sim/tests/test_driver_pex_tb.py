@@ -1,4 +1,4 @@
-"""The FS driver's post-layout request and decks follow the schematic benches."""
+"""The FS driver's post-layout request and decks, and its mismatch campaign, follow the schematic benches."""
 
 import copy
 import json
@@ -20,7 +20,25 @@ EXPORT = Path("design/netlist/differential_driver.spice")
 STATIC_SOURCE = Path("sim/driver-static/testbench/driver_static_tb.spice")
 STATIC_DECK = Path("sim/diff-driver-pex/testbench/driver_static_pex_tb.spice")
 STATIC_REQUEST = STATIC_DECK.with_name("tb-static.json")
-OUTPUTS = (REQUEST, DECK, STATIC_REQUEST, STATIC_DECK)
+CAMPAIGN = Path("sim/driver-matching-mismatch/testbench/mc.json")
+OUTPUTS = (CAMPAIGN, REQUEST, DECK, STATIC_REQUEST, STATIC_DECK)
+# One edit to each field the campaign shares with the signal-quality bench: a receiver, its
+# probe (None for its analysis), and the text replaced in that field.
+CAMPAIGN_DRIFT = [
+    ("match", None, "20p", "10p"),
+    ("match", "trise_dp_ns", "VAL=0.9", "VAL=0.8"),
+    ("match", "tfall_dp_ns", "VAL=0.1", "VAL=0.2"),
+    ("match", "trise_dm_ns", "TRIG v(dmn)", "TRIG v(dpn)"),
+    ("match", "tfall_dm_ns", "TARG v(dmn)", "TARG v(dpn)"),
+    ("match", "trf_dp_ratio", "tfall_dp_ns", "tfall_dm_ns"),
+    ("match", "trf_dm_ratio", "trise_dm_ns", "trise_dp_ns"),
+    ("match", "trf_x1_ratio", "trise_dp_ns/tfall_dm_ns", "tfall_dm_ns/trise_dp_ns"),
+    ("match", "trf_x2_ratio", "tfall_dp_ns", "tfall_dm_ns"),
+    ("xover", None, "300n", "200n"),
+    ("xover", "vcross_rise_v", "FIND v(dp)", "FIND v(dm)"),
+    # #1957: with this edit alone, all eight crossover requests measured the rising edge twice.
+    ("xover", "vcross_fall_v", "FALL=1", "RISE=1"),
+]
 
 
 def card_names(deck):
@@ -36,8 +54,9 @@ STATIC_CARDS = card_names((ROOT / STATIC_DECK).read_text())
 def scratch(tmp_path, monkeypatch):
     for bench in ("driver-signal-quality", "driver-static", "diff-driver-pex"):
         shutil.copytree(ROOT / "sim" / bench / "testbench", tmp_path / "sim" / bench / "testbench")
-    (tmp_path / EXPORT).parent.mkdir(parents=True)
-    shutil.copyfile(ROOT / EXPORT, tmp_path / EXPORT)
+    for path in (EXPORT, CAMPAIGN):  # The campaign file is all the generator reads of its bench.
+        (tmp_path / path).parent.mkdir(parents=True)
+        shutil.copyfile(ROOT / path, tmp_path / path)
     monkeypatch.setattr(gen, "SIM", tmp_path / "sim")
     return tmp_path
 
@@ -50,6 +69,24 @@ def edit(path, old, new):
 
 def output_state(outputs):
     return [(path.read_bytes(), path.stat().st_mtime_ns) for path in outputs]
+
+
+def drift(campaign, receiver, name, old, new):
+    """Replace `old` in one receiver's analysis (`name` None) or probe expression, keeping the layout."""
+    spec = json.loads(campaign.read_text())
+    rcv, = (rcv for rcv in spec["receivers"] if rcv["id"] == receiver)
+    field, key = (rcv["analysis"], "args") if name is None else (rcv["measure"][name], "spice")
+    assert field[key].count(old) == 1
+    field[key] = field[key].replace(old, new)
+    campaign.write_text(json.dumps(spec, indent=2) + "\n")
+
+
+def deselect(request, names):
+    """Drop the probes `names` from the post-layout request's selection; return what it now holds."""
+    own = json.loads(request.read_text())
+    own["measurements"] = [card for card in own["measurements"] if card["name"] not in names]
+    request.write_text(json.dumps(own, indent=2) + "\n")
+    return own
 
 
 def card(data, name):
@@ -143,9 +180,9 @@ def test_schematic_edit_reaches_exactly_one_request_field(scratch, old, new):
 
 @pytest.mark.parametrize("layout", ["committed", "compact"])
 def test_refresh_leaves_current_outputs_untouched(scratch, layout):
-    request = scratch / REQUEST
     if layout == "compact":
-        request.write_text(json.dumps(json.loads(request.read_text())))
+        for path in (scratch / REQUEST, scratch / CAMPAIGN):
+            path.write_text(json.dumps(json.loads(path.read_text())))
     outputs = tuple(scratch / path for path in OUTPUTS)
     for path in outputs:
         os.utime(path, ns=(10**18, 10**18))  # any later write moves the modification time
@@ -188,27 +225,142 @@ def test_refresh_keeps_the_request_in_charge_of_its_own_fields(scratch):
     pytest.param({"spice": ".meas tran over_dp_mv MAX v(ovp)", "expr": ""},
                  id="empty-expr-overrides-spice"),
 ])
-def test_invalid_schematic_probe_is_reported_before_writing(scratch, probe, capsys):
+@pytest.mark.parametrize(("selector", "name"), [
+    pytest.param(REQUEST, "over_dp_mv", id="pex-request"),
+    pytest.param(CAMPAIGN, "trf_x2_ratio", id="campaign"),
+])
+def test_invalid_schematic_probe_is_reported_before_writing(scratch, selector, name, probe, capsys):
     definition = scratch / DEFINITION
     tb = json.loads(definition.read_text())
     if probe is None:
-        del tb["measure"]["over_dp_mv"]
+        del tb["measure"][name]
     else:
-        tb["measure"]["over_dp_mv"] = probe
+        tb["measure"][name] = probe
     definition.write_text(json.dumps(tb))
+    if selector == CAMPAIGN:  # The request selects every schematic probe; leave this one to the campaign.
+        deselect(scratch / REQUEST, {name})
 
-    # Both outputs are stale, so a refresh that got this far would write them.
+    # All three outputs are stale, so a refresh that got this far would write them.
+    drift(scratch / CAMPAIGN, "xover", "vcross_fall_v", "FALL=1", "RISE=1")
     edit(scratch / REQUEST, b"CROSS=LAST", b"CROSS=9")
     edit(scratch / DECK, b"cdp dp 0 50p", b"cdp dp 0 51p")
-    outputs = (scratch / REQUEST, scratch / DECK)
+    outputs = (scratch / CAMPAIGN, scratch / REQUEST, scratch / DECK)
     before = output_state(outputs)
 
     for argv in (["--check"], []):
         assert gen.main(argv) == 2
         err = capsys.readouterr().err
-        assert "selects measurement 'over_dp_mv'" in err and "spice" in err
-        assert str(scratch / REQUEST) in err and str(definition) in err
+        assert f"selects measurement {name!r}" in err and "spice" in err
+        assert str(scratch / selector) in err and str(definition) in err
         assert output_state(outputs) == before
+
+
+def test_campaign_drift_table_covers_both_analyses_and_all_ten_probes():
+    receivers = json.loads((ROOT / CAMPAIGN).read_text())["receivers"]
+    assert [rcv["id"] for rcv in receivers] == list(gen.MC_RECEIVERS)
+    assert [(rcv["id"], name) for rcv in receivers for name in (None, *rcv["measure"])] == [
+        row[:2] for row in CAMPAIGN_DRIFT]
+    assert len({name for _, name, _, _ in CAMPAIGN_DRIFT if name}) == 10
+
+
+@pytest.mark.parametrize(("receiver", "name", "old", "new"), CAMPAIGN_DRIFT,
+                         ids=[f"{receiver}-{name or 'analysis'}" for receiver, name, _, _ in CAMPAIGN_DRIFT])
+def test_campaign_only_edit_is_caught_without_writing_and_repaired_once(
+        scratch, capsys, receiver, name, old, new):
+    campaign = scratch / CAMPAIGN
+    drift(campaign, receiver, name, old, new)
+    outputs = tuple(scratch / path for path in OUTPUTS)
+    stale = output_state(outputs)
+    assert campaign.read_bytes() != (ROOT / CAMPAIGN).read_bytes()
+
+    assert gen.main(["--check"]) == 1
+    err = capsys.readouterr().err
+    assert str(CAMPAIGN) in err and not any(str(path) in err for path in OUTPUTS[1:])
+    assert output_state(outputs) == stale
+    assert gen.main([]) == 0
+    assert campaign.read_bytes() == (ROOT / CAMPAIGN).read_bytes()
+
+    for path in outputs:
+        os.utime(path, ns=(10**18, 10**18))  # any later write moves the modification time
+    repaired = output_state(outputs)
+    assert gen.main([]) == 0
+    assert gen.main(["--check"]) == 0
+    assert output_state(outputs) == repaired
+
+
+@pytest.mark.parametrize(("old", "new", "fields"), [
+    pytest.param(b"vcross_fall_v FIND v(dp) WHEN v(dp)=v(dm) FALL=1",
+                 b"vcross_fall_v FIND v(dp) WHEN v(dp)=v(dm) RISE=1", 1, id="crossover-edge"),
+    pytest.param(b"PARAM='trise_dm_ns/tfall_dp_ns'", b"PARAM='tfall_dp_ns/trise_dm_ns'", 1, id="ratio"),
+    pytest.param(b'"20p 300n"', b'"10p 300n"', 2, id="analysis-of-both-receivers"),
+    pytest.param(b"CROSS=2", b"CROSS=3", 0, id="probe-the-campaign-does-not-select"),
+])
+def test_schematic_edit_reaches_exactly_the_campaign_fields_that_share_it(scratch, old, new, fields):
+    edit(scratch / DEFINITION, old, new)
+    committed = (ROOT / CAMPAIGN).read_bytes()
+    assert committed.count(old) == fields
+
+    assert gen.main(["--check"]) == 1
+    assert gen.main([]) == 0
+    assert (scratch / CAMPAIGN).read_bytes() == committed.replace(old, new)
+    assert gen.main(["--check"]) == 0
+
+
+def test_refresh_keeps_the_campaign_in_charge_of_its_own_fields(scratch):
+    campaign = scratch / CAMPAIGN
+    own = json.loads(campaign.read_text())
+    match, xover = own["receivers"]
+    own["corners"] = own["corners"][:1]
+    own["monte_carlo"].update(n=100, seed=7)
+    # Its own probe order, scale, limit and selection, and a receiver the bench does not define.
+    match["measure"] = dict(reversed(match["measure"].items()))
+    match["measure"]["trise_dp_ns"]["scale"] = 1e12
+    match["limits"]["trf_dp_ratio"] = {"min": 0.95, "max": 1.05}
+    del xover["measure"]["vcross_rise_v"]
+    own["receivers"].append({"id": "other", "analysis": {"kind": "dc", "args": "vsup 3 3.6 0.1"},
+                             "measure": {"not_in_the_bench": {"spice": ".meas dc not_in_the_bench MAX v(dp)"}}})
+    expected = copy.deepcopy(own)
+    match["measure"]["trf_x1_ratio"]["spice"] += " TD=1n"
+    xover["analysis"] = {"kind": "tran", "args": "1n 2n"}
+    campaign.write_text(json.dumps(own))
+    # The post-layout request selects none of the campaign's probes, and is current without them.
+    request = deselect(scratch / REQUEST, {name for _, name, _, _ in CAMPAIGN_DRIFT})
+    assert len(request["measurements"]) == 41
+
+    assert gen.main(["--check"]) == 1
+    assert gen.main([]) == 0
+    refreshed = campaign.read_text()
+    assert refreshed == json.dumps(expected, indent=2) + "\n"
+    assert [rcv["control"]["replace"][0]["with"] for rcv in json.loads(refreshed)["receivers"][:2]] == [
+        ".param rload_ohm=330\n", ".param rload_ohm=180\n"]
+    assert json.loads((scratch / REQUEST).read_text()) == request
+    assert gen.main(["--check"]) == 0
+
+
+@pytest.mark.parametrize(("damage", "message"), [
+    pytest.param(Path.unlink, "is missing", id="missing-campaign"),
+    pytest.param(lambda path: edit(path, b'"id": "match"', b'"id": "other"'),
+                 "no receiver with id 'match'", id="missing-match"),
+    pytest.param(lambda path: edit(path, b'"id": "xover"', b'"id": "other"'),
+                 "no receiver with id 'xover'", id="missing-xover"),
+])
+def test_unusable_campaign_is_refused_before_writing(scratch, capsys, damage, message):
+    campaign = scratch / CAMPAIGN
+    # Each receiver, the request and its deck are stale, so a refresh that got this far would write them.
+    drift(campaign, "match", "trf_x2_ratio", "tfall_dp_ns", "tfall_dm_ns")
+    drift(campaign, "xover", "vcross_fall_v", "FALL=1", "RISE=1")
+    edit(scratch / REQUEST, b"CROSS=LAST", b"CROSS=9")
+    edit(scratch / DECK, b"cdp dp 0 50p", b"cdp dp 0 51p")
+    damage(campaign)
+    outputs = tuple(path for path in (scratch / output for output in OUTPUTS) if path.exists())
+    before = output_state(outputs)
+
+    for argv in (["--check"], []):
+        assert gen.main(argv) == 2
+        err = capsys.readouterr().err
+        assert message in err and str(campaign) in err
+        assert output_state(outputs) == before
+        assert campaign.exists() == (campaign in outputs)
 
 
 @pytest.mark.parametrize(("includes", "message"), [

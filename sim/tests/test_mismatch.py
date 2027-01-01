@@ -247,6 +247,40 @@ def test_recorded_diff_campaign_is_what_the_live_spec_stages(monkeypatch, tmp_pa
     assert {name: (DIFF_CAMPAIGN / name).read_bytes() for name in limits} == limits
 
 
+# The record signoff/block-manifest.json cites for each driver corner. Their campaign inputs are
+# in the artifact store, so the committed evidence of them is the sha256 each manifest pins.
+DRIVER_RECORDS = {"tt": "20261115-040553-f76df63", "fs100v36": "20261115-172039-45b6298",
+                  "sf40v36": "20261115-064022-f76df63", "fs100v30": "20261115-141134-38bdad2"}
+
+
+def test_recorded_driver_campaigns_are_what_the_live_spec_stages(monkeypatch, tmp_path):
+    """The live mc.json, testbench deck and design netlist stage the 16 requests and 16 decks, and
+    resolve the eight limits files, that the four cited driver records pinned; each of the four
+    archived this mc.json. A refresh of the campaign's shared probes (`make_driver_pex_tb.py`)
+    that changed what a request measures would change one of these hashes."""
+    from harness import evidence_store as es
+    experiment = "driver-matching-mismatch"
+    decks, requests = stage(monkeypatch, SIM, tmp_path, experiment)
+    spec, spec_bytes = mm.load_spec_with_bytes(SIM / experiment)
+    assert [c["id"] for c in spec["corners"]] == list(DRIVER_RECORDS)
+    assert len(decks) == len(requests) == 16
+    for corner in spec["corners"]:
+        live = {"mc.json": spec_bytes}
+        for rcv in spec["receivers"]:
+            limits = mm.resolve_limits(spec, rcv, corner)
+            live[f"{rcv['id']}-{corner['id']}.limits.json"] = mm._work_json_bytes(limits)
+            for kind in ("nominal", "control"):
+                stem = mm.campaign_stem(rcv["id"], corner["id"], kind)
+                live[f"{stem}.request.json"] = mm._work_json_bytes(requests.pop(stem))
+                live[f"{stem}.spice"] = decks.pop(stem)
+        manifest = SIM.parent / es.manifest_rel(experiment, DRIVER_RECORDS[corner["id"]])
+        pinned = {Path(e["name"]).name: e["sha256"] for e in json.loads(manifest.read_text())["entries"]}
+        inputs = ("mc.json", ".request.json", ".spice", ".limits.json")
+        assert {name for name in pinned if name.endswith(inputs)} == set(live) and len(live) == 11
+        assert {name: sha(data) for name, data in live.items()} == {name: pinned[name] for name in live}
+    assert not decks and not requests
+
+
 def test_spec_loader_returns_the_bytes_of_its_one_read(tmp_path, monkeypatch):
     """`load_spec_with_bytes` hands back the parsed spec and the bytes it was parsed from, out of
     one read, decoded as `read_text()` decodes a file (CRLF included): the bytes a run freezes as
