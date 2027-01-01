@@ -241,7 +241,7 @@ def write_snapshot(bench_dir: Path, rid: str, body: bytes) -> Path:
 def write_evidence(exp_dir: Path, rid: str, parts: dict) -> Path:
     """Store the run's raw outputs in the artifact store; commit the snapshot + records/<rid>.md.
 
-    Nothing is written under sim/<bench>/ or manifests/ unless every put succeeded; on a store
+    Nothing is written under sim/<bench>/ or manifests/ unless the put succeeded; on a store
     failure the staged files stay under sim/.work/.stage/ and StoreUnavailable is raised.
     """
     bench = exp_dir.name

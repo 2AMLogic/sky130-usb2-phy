@@ -3,6 +3,8 @@
 `klt artifact put` and the broker are always stubbed (conftest.py); nothing here reaches a store.
 """
 
+import argparse
+import errno
 import hashlib
 import json
 import re
@@ -14,13 +16,14 @@ from pathlib import Path
 import pytest
 
 import run_corners
-from conftest import fake_put_file, render_manifest, track_opens
+from conftest import fake_put_files, render_manifest, track_calls, track_opens
 from harness import artifact_manifest as am, evidence_lint as lint, evidence_store as es, matrix as mx, runner
 from harness.integrity import sha256_file
 from test_harness import MATRIX, TB, sandbox, stub_klt  # noqa: F401  (fixtures)
 
 REPO = Path(__file__).resolve().parents[2]
 REAL_PREFLIGHT = es.preflight
+REAL_PUT_FILES = es.put_files
 
 
 # ---- preflight: every failure mode fails closed, before simulating ----------------------------
@@ -38,11 +41,22 @@ def test_preflight_klt_missing(monkeypatch):
         REAL_PREFLIGHT()
 
 
-def test_preflight_put_verb_missing(monkeypatch):
+#: The usage of `klt artifact put --help`, abridged: klayout-tools 0.10.0, and 0.10.1, which added `--name-prefix`.
+PUT_USAGE_0_10_0 = "usage: klt artifact put [-h] [--manifest PATH] [--kind {evidence}] [--name NAME] FILE [FILE ...]\n"
+PUT_USAGE_0_10_1 = ("usage: klt artifact put [-h] [--manifest PATH] [--kind {evidence}] [--name NAME]\n"
+                    "                        [--name-prefix PREFIX] [--name-root DIR] FILE [FILE ...]\n")
+
+
+@pytest.mark.parametrize("returncode,stdout,stderr", [(2, "", "invalid choice"), (0, PUT_USAGE_0_10_0, "")],
+                         ids=["no-put-verb", "put-without-name-prefix"])
+def test_preflight_refuses_a_klt_that_cannot_name_the_files_of_one_put(monkeypatch, returncode, stdout, stderr):
+    """A klt older than 0.10.1 is refused before anything is simulated: it has no `artifact put`
+    at all, or one that takes `--name` for a single file only."""
     monkeypatch.setenv(es.BROKER_ENV, "http://127.0.0.1:9")
     monkeypatch.setattr(es.shutil, "which", lambda n: "/bin/klt")
-    monkeypatch.setattr(es.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 2, "", "invalid choice"))
-    with pytest.raises(es.StoreUnavailable, match="no `artifact put` verb"):
+    monkeypatch.setattr(es.subprocess, "run",
+                        lambda *a, **k: subprocess.CompletedProcess(a, returncode, stdout, stderr))
+    with pytest.raises(es.StoreUnavailable, match="no `artifact put --name-prefix`.*0.10.1 or later"):
         REAL_PREFLIGHT()
 
 
@@ -50,7 +64,7 @@ def test_preflight_broker_unreachable_and_url_never_echoed(monkeypatch):
     url = "http://127.0.0.1:9/secret-path"
     monkeypatch.setenv(es.BROKER_ENV, url)
     monkeypatch.setattr(es.shutil, "which", lambda n: "/bin/klt")
-    monkeypatch.setattr(es.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, "", ""))
+    monkeypatch.setattr(es.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, PUT_USAGE_0_10_1, ""))
 
     def refuse(*a, **k):
         raise ConnectionRefusedError("nope")
@@ -82,16 +96,11 @@ def test_unusable_store_fails_before_any_simulation(sandbox, monkeypatch, tmp_pa
 
 def test_put_failing_after_the_grid_commits_nothing_and_keeps_staged_bytes(sandbox, monkeypatch, tmp_path):
     stub_klt(monkeypatch, tmp_path)
-    n = {"k": 0}
-    real = es.put_file
 
-    def flaky(path, name, manifest):
-        n["k"] += 1
-        if n["k"] == 3:
-            raise es.StoreUnavailable("klt artifact put failed (exit 1)")
-        real(path, name, manifest)
+    def refused(paths, prefix, root, manifest):
+        raise es.StoreUnavailable("klt artifact put failed (exit 1)")
 
-    monkeypatch.setattr(es, "put_file", flaky)
+    monkeypatch.setattr(es, "put_files", refused)
     before = written(sandbox)
     with pytest.raises(es.StoreUnavailable):
         runner.run("smoke-inverter", "batch", True, {})
@@ -118,13 +127,12 @@ def test_run_corners_preserves_snapshot_created_during_upload(sandbox, monkeypat
     snap = sandbox / bench / "netlist-snapshots" / f"{RID}.spice"
     prior = b"* snapshot from a concurrent run\n"
 
-    def put_with_collision(path, name, manifest):
-        if path.name == "evidence.json":
-            snap.parent.mkdir(parents=True, exist_ok=True)
-            snap.write_bytes(prior)
-        fake_put_file(path, name, manifest)
+    def put_with_collision(paths, prefix, root, manifest):
+        snap.parent.mkdir(parents=True, exist_ok=True)
+        snap.write_bytes(prior)
+        fake_put_files(paths, prefix, root, manifest)
 
-    monkeypatch.setattr(es, "put_file", put_with_collision)
+    monkeypatch.setattr(es, "put_files", put_with_collision)
     assert run_corners.main([bench]) == 3
     assert f"{snap} exists; evidence is append-only" in capsys.readouterr().err
     assert snap.read_bytes() == prior
@@ -175,17 +183,10 @@ def test_zero_byte_file_is_listed_not_stored(sandbox, tmp_path):
 
 def test_store_run_seals_stages_uploads_and_cites_the_published_manifest(sandbox, monkeypatch):
     """The one packaging sequence both runners call, pinned: the `files` digests, the evidence.json
-    bytes, the staging paths and artifact names, the upload order and the returned digests. The
+    bytes, the staging paths and artifact names, the one upload call and the returned digests. The
     published manifest is klt's CRLF bytes as written, not a re-serialisation of them."""
-    uploads = []
     crlf_put(monkeypatch)
-    real = es.put_file
-
-    def put(path, name, manifest):
-        uploads.append(name)
-        real(path, name, manifest)
-
-    monkeypatch.setattr(es, "put_file", put)
+    uploads = track_calls(monkeypatch, es, "put_files")
     rid = "20261023-000000-abcdef0"
     stage = runner.WORK_DIR / ".stage" / "x-bench" / rid
     stage.mkdir(parents=True)
@@ -198,7 +199,8 @@ def test_store_run_seals_stages_uploads_and_cites_the_published_manifest(sandbox
                                  "empty.txt": runner.sha256_bytes(b"")}
     assert sorted(p.name for p in stage.iterdir()) == ["a.txt", "b.json", "empty.txt", "evidence.json", "unrelated.log"]
     assert (stage / "evidence.json").read_text() == sealed and (stage / "a.txt").read_bytes() == b"abc"
-    assert uploads == [f"x-bench/{rid}/a.txt", f"x-bench/{rid}/b.json", f"x-bench/{rid}/evidence.json"]  # by name; the empty member is listed, not put
+    assert uploads == [([stage / "a.txt", stage / "b.json", stage / "evidence.json"], f"x-bench/{rid}", stage,
+                        stage.parent / f"{rid}.manifest.json")]  # one call, by name; the empty member is listed, not put
     names = [f"x-bench/{rid}/{n}" for n in ("a.txt", "b.json", "empty.txt", "evidence.json")]
     assert [r["name"] for r in rows] == names
     assert {r["name"]: (r["size"], r["sha256"]) for r in rows}[f"x-bench/{rid}/a.txt"] == (3, runner.sha256_bytes(b"abc"))
@@ -220,7 +222,7 @@ def test_rerun_of_a_stored_manifest_is_refused(sandbox, monkeypatch, tmp_path):
 def crlf_put(monkeypatch):
     """`klt artifact put` on a host whose manifest has CRLF line endings: bytes a re-serialisation
     of the entries would not give."""
-    monkeypatch.setattr(es, "put_file", partial(fake_put_file, newline="\r\n"))
+    monkeypatch.setattr(es, "put_files", partial(fake_put_files, newline="\r\n"))
 
 
 def edit_scratch_after_validation(monkeypatch, scratch, drop):
@@ -301,7 +303,7 @@ def test_manual_campaign_publishes_the_manifest_bytes_it_validated(sandbox, monk
 def test_store_cli_names_and_scratch_manifest_follow_an_explicit_run_id(sandbox, monkeypatch):
     """`--run-id` differing from the staged directory's basename names both the objects and the
     scratch manifest beside that directory."""
-    monkeypatch.setattr(es, "put_file", fake_put_file)
+    monkeypatch.setattr(es, "put_files", fake_put_files)
     staged = (sandbox.parent / "work" / "camp" / "staging").resolve()
     (staged / "sub").mkdir(parents=True)
     (staged / "sub" / "a.log").write_bytes(b"abc")
@@ -315,9 +317,10 @@ def test_store_cli_names_and_scratch_manifest_follow_an_explicit_run_id(sandbox,
     assert not (staged.parent / "staging.manifest.json").exists()
 
 
-def test_all_empty_inputs_are_listed_without_a_manifest_or_a_digest(sandbox, tmp_path):
-    """klt writes no manifest when every input is empty: the rows are the size-0 ones, nothing is
-    published and there is no digest to cite."""
+def test_all_empty_inputs_are_listed_without_a_manifest_or_a_digest(sandbox, monkeypatch, tmp_path):
+    """Every input empty: klt is not called, so there is no manifest. The rows are the size-0 ones,
+    nothing is published and there is no digest to cite."""
+    calls = track_calls(monkeypatch, es, "put_files")
     stage = tmp_path / "st"
     (stage / "nested").mkdir(parents=True)
     (stage / "a.txt").write_bytes(b"")
@@ -326,7 +329,7 @@ def test_all_empty_inputs_are_listed_without_a_manifest_or_a_digest(sandbox, tmp
     rows, msha = es.store_files("smoke-inverter", RID, stage, ["a.txt", "nested/b.txt"])
     assert rows == [{"name": f"smoke-inverter/{RID}/a.txt", "size": 0, "sha256": hashlib.sha256(b"").hexdigest()},
                     {"name": f"smoke-inverter/{RID}/nested/b.txt", "size": 0, "sha256": hashlib.sha256(b"").hexdigest()}]
-    assert msha is None and not scratch.exists()
+    assert calls == [] and msha is None and not scratch.exists()
     assert not es.manifest_path("smoke-inverter", RID).exists()
 
 
@@ -348,7 +351,7 @@ def test_store_cli_writes_no_summary_without_a_published_manifest(sandbox, capsy
 def test_store_run_without_a_published_manifest_fails_closed(sandbox, monkeypatch):
     """A klt that puts the objects but writes no manifest: nothing is published and the run fails
     closed rather than cite a digest no published file has."""
-    monkeypatch.setattr(es, "put_file", lambda path, name, manifest: None)
+    monkeypatch.setattr(es, "put_files", lambda paths, prefix, root, manifest: None)
     with pytest.raises(es.StoreUnavailable, match="no manifest"):
         es.store_run("x-bench", RID, runner.WORK_DIR / ".stage" / "x-bench" / RID, {"a.txt": b"abc"},
                      {"record_id": RID})
@@ -365,7 +368,7 @@ def test_an_invalid_scratch_manifest_keeps_its_diagnostic_and_publishes_nothing(
     stage = tmp_path / "st"
     stage.mkdir()
     (stage / "a.txt").write_bytes(b"abc")
-    monkeypatch.setattr(es, "put_file", lambda path, name, manifest: manifest.write_bytes(raw))
+    monkeypatch.setattr(es, "put_files", lambda paths, prefix, root, manifest: manifest.write_bytes(raw))
     with pytest.raises(es.StoreUnavailable, match="klt wrote an unusable manifest") as ei:
         es.store_files("smoke-inverter", RID, stage, ["a.txt"])
     assert needle in str(ei.value)
@@ -379,7 +382,7 @@ def test_an_unreadable_scratch_manifest_keeps_the_path_loaders_diagnostic(sandbo
     (stage / "a.txt").write_bytes(b"abc")
     scratch = tmp_path / f"{RID}.manifest.json"
 
-    def put(path, name, manifest):
+    def put(paths, prefix, root, manifest):
         manifest.write_bytes(b"{}")
         real_open = Path.open
 
@@ -390,10 +393,114 @@ def test_an_unreadable_scratch_manifest_keeps_the_path_loaders_diagnostic(sandbo
 
         monkeypatch.setattr(Path, "open", refused)
 
-    monkeypatch.setattr(es, "put_file", put)
+    monkeypatch.setattr(es, "put_files", put)
     with pytest.raises(es.StoreUnavailable, match="klt wrote an unusable manifest") as ei:
         es.store_files("smoke-inverter", RID, stage, ["a.txt"])
     assert str(ei.value) == "klt wrote an unusable manifest: " + "; ".join(am.read_manifest(scratch)[2])
+    assert not es.manifest_path("smoke-inverter", RID).exists()
+
+
+# ---- the one `klt artifact put` process of a run (#2075) ----------------------------------------
+
+def klt_put_process(monkeypatch, refused=()):
+    """Put a stand-in `klt artifact put` process behind the real `put_files`. Like klt, it takes the
+    files in order and writes the manifest once, after the last of them; when the store refuses a
+    file it exits 1 and has written no manifest. `refused` holds the refused files' names: empty
+    it to clear the fault. Returns the argv and keyword arguments of every call."""
+    calls = []
+    other = es.subprocess.run
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--manifest", type=Path, required=True)
+    ap.add_argument("--name-prefix", required=True)
+    ap.add_argument("--name-root", type=Path, required=True)
+    ap.add_argument("files", type=Path, nargs="+")
+
+    def run(cmd, **kwargs):
+        if cmd[:3] != [es.KLT, "artifact", "put"]:
+            return other(cmd, **kwargs)
+        calls.append((cmd, kwargs))
+        args = ap.parse_args(cmd[3:])
+        if any(p.name in refused for p in args.files):
+            return subprocess.CompletedProcess(cmd, 1, "", "klt artifact put: artifact broker refused put (HTTP 403)\n")
+        fake_put_files(args.files, args.name_prefix, args.name_root, args.manifest)
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(es, "put_files", REAL_PUT_FILES)
+    monkeypatch.setattr(es.subprocess, "run", run)
+    return calls
+
+
+def test_a_run_is_stored_by_one_klt_call_that_names_the_files_by_prefix(sandbox, monkeypatch, tmp_path):
+    """The exact `klt artifact put` argv: one call for the run, its non-empty files in name order
+    (a nested one among them), named by `--name-prefix` relative to `--name-root`. It runs from the
+    repo root, where klt reads the repo and commit it stamps. The empty file is not in the call."""
+    stage = tmp_path / "st"
+    (stage / "nested" / "dir").mkdir(parents=True)
+    staged = {"b.json": b"{}", "nested/dir/deep.log": b"nested", "empty.txt": b"", "a.txt": b"abc"}
+    for member, data in staged.items():
+        (stage / member).write_bytes(data)
+    calls = klt_put_process(monkeypatch)
+    rows, msha = es.store_files("smoke-inverter", RID, stage, staged)
+    prefix = f"smoke-inverter/{RID}"
+    assert calls == [([
+        "klt", "artifact", "put", "--manifest", str(tmp_path / f"{RID}.manifest.json"),
+        "--name-prefix", prefix, "--name-root", str(stage),
+        str(stage / "a.txt"), str(stage / "b.json"), str(stage / "nested" / "dir" / "deep.log"),
+    ], {"capture_output": True, "text": True, "cwd": str(mx.REPO_ROOT)})]
+    assert [(r["name"], r["size"]) for r in rows] == [
+        (f"{prefix}/a.txt", 3), (f"{prefix}/b.json", 2), (f"{prefix}/empty.txt", 0), (f"{prefix}/nested/dir/deep.log", 6)]
+    published = es.manifest_path("smoke-inverter", RID)
+    assert [e["name"] for e in json.loads(published.read_bytes())["entries"]] == [
+        f"{prefix}/a.txt", f"{prefix}/b.json", f"{prefix}/nested/dir/deep.log"]
+    assert msha == sha256_file(published)
+
+
+def test_a_refused_upload_leaves_no_manifest_and_the_same_command_then_succeeds(sandbox, monkeypatch, capsys):
+    """Five staged files, the fourth refused. The failed attempt leaves no scratch manifest,
+    publishes nothing and keeps the staged files, so with the fault cleared the same command
+    stores all five. One klt process per file left a three-entry scratch manifest here, and every
+    retry then failed as "already exists" until someone deleted it by hand (#2075)."""
+    staged = (sandbox.parent / "work" / "camp" / RID).resolve()
+    (staged / "sub").mkdir(parents=True)
+    members = ["a.log", "b.log", "c.log", "d.log", "sub/e.log"]
+    for member in members:
+        (staged / member).write_bytes(member.encode())
+    refused = {"d.log"}
+    calls = klt_put_process(monkeypatch, refused)
+    sys.path.insert(0, str(REPO / "sim"))
+    import run_store_evidence
+
+    assert run_store_evidence.main(["smoke-inverter", str(staged)]) == 4
+    err = capsys.readouterr().err
+    assert "nothing was recorded: klt artifact put failed (exit 1)" in err and "refused put (HTTP 403)" in err
+    assert not (staged.parent / f"{RID}.manifest.json").exists()
+    assert not (sandbox.parent / "manifests").exists() and not (sandbox / "smoke-inverter/campaigns").exists()
+    assert sorted(p.relative_to(staged).as_posix() for p in staged.rglob("*") if p.is_file()) == members
+
+    refused.clear()
+    assert run_store_evidence.main(["smoke-inverter", str(staged)]) == 0
+    assert len(calls) == 2 and calls[0] == calls[1]  # one klt process per attempt, the same argv both times
+    man = json.loads(es.manifest_path("smoke-inverter", RID).read_text())
+    assert [e["name"] for e in man["entries"]] == [f"smoke-inverter/{RID}/{m}" for m in members]
+    summary = (sandbox / "smoke-inverter/campaigns" / f"{RID}.md").read_text()
+    assert lint.check_stored_summary(summary, f"campaigns/{RID}.md", sandbox.parent) == []
+
+
+def test_a_klt_call_too_long_to_start_fails_closed(sandbox, monkeypatch, tmp_path):
+    """Every file of a run is an argument of one process. If the kernel refuses an argv that long,
+    the run fails closed like any other store failure: nothing is published and no manifest is left."""
+    stage = tmp_path / "st"
+    stage.mkdir()
+    (stage / "a.txt").write_bytes(b"abc")
+
+    def too_long(cmd, **kwargs):
+        raise OSError(errno.E2BIG, "Argument list too long", cmd[0])
+
+    monkeypatch.setattr(es, "put_files", REAL_PUT_FILES)
+    monkeypatch.setattr(es.subprocess, "run", too_long)
+    with pytest.raises(es.StoreUnavailable, match="klt artifact put failed to start: .*Argument list too long"):
+        es.store_files("smoke-inverter", RID, stage, ["a.txt"])
+    assert not (tmp_path / f"{RID}.manifest.json").exists()
     assert not es.manifest_path("smoke-inverter", RID).exists()
 
 

@@ -255,8 +255,9 @@ first example) -- klt grades an `expr` entry's `limits` exactly like a
 
 New recorded runs do not commit their raw outputs. `run_corners.py` stages the request, frozen
 testbench/matrix, klt report and stderr, every per-corner `.log` and `evidence.json` under
-`sim/.work/.stage/<bench>/<record-id>/` (git-ignored), puts each object with
-`klt artifact put --manifest manifests/artifacts/<bench>-<record-id>.manifest.json`, and commits only:
+`sim/.work/.stage/<bench>/<record-id>/` (git-ignored), stores them all with one
+`klt artifact put --name-prefix <bench>/<record-id>` call (each object is named
+`<bench>/<record-id>/<its path under that directory>`), and commits only:
 
 - `manifests/artifacts/<bench>-<record-id>.manifest.json` (every `uri` is `artifact:<key>`),
 - `sim/<bench>/records/<record-id>.md` with a **Stored evidence** table (name, size, sha256),
@@ -272,12 +273,16 @@ did not use into the record (issue #779).
 `python3 sim/run_store_evidence.py <bench> <staged-dir>` does the same for a staged campaign
 directory (e.g. Monte Carlo output under `sim/.work/`), writing `sim/<bench>/campaigns/<run-id>.md`.
 
-**No fallback.** Needs `$KLT_ARTIFACT_BROKER` (never written to the repo or argv), a klt with
-`artifact put` (klayout-tools `7e3561f` or later) and a reachable broker; all three are checked
-before anything is simulated. Otherwise the run exits 4 with nothing committed, and no flag commits
-bytes instead. If a put fails after the grid, the staged files stay under `sim/.work/.stage/`.
+**No fallback.** Needs `$KLT_ARTIFACT_BROKER` (never written to the repo or argv), a klt whose
+`artifact put` takes `--name-prefix` (klayout-tools 0.10.1 or later) and a reachable broker; all
+three are checked before anything is simulated. Otherwise the run exits 4 with nothing committed,
+and no flag commits bytes instead. If the put fails after the grid, the staged files stay under
+`sim/.work/.stage/`. klt writes its manifest only after the last upload succeeded, so a failed put
+leaves none behind: `run_store_evidence.py` can be run again on the same staged directory, and
+objects the store already holds are not sent twice (issue #2075). klt names a file by its real path,
+so it refuses a staged symlink to a non-empty file before anything is uploaded.
 Zero-byte files cannot be stored (a manifest entry needs size >= 1); they are listed in the table
-with size 0. The manifest klt wrote is read once, after the last put: the committed bytes, the
+with size 0. The manifest klt wrote is read once, after the put: the committed bytes, the
 Stored evidence table and the citation digest all come from that one read, so the scratch manifest
 cannot change between its validation and its publication, and no runner reopens the published file
 to cite it (issue #799). A staged directory of nothing but zero-byte files puts nothing, so klt

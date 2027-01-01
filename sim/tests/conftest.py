@@ -20,23 +20,21 @@ from harness import evidence_store as _es, matrix as _mx  # noqa: E402
 from harness.integrity import sha256_file  # noqa: E402
 
 
-def fake_put_file(path, name, manifest, *, newline=None):
-    """Stand-in for `klt artifact put`: appends a valid manifest entry, touches no network.
-    `newline` is the manifest's line ending as `open` takes it: the host's own by default."""
+def fake_put_files(paths, prefix, root, manifest, *, newline=None):
+    """Stand-in for the one `klt artifact put` of a run: writes a valid manifest once, with an entry
+    per path named `<prefix>/<its path under root>`, and touches no network. `newline` is the
+    manifest's line ending as `open` takes it: the host's own by default."""
     import hashlib
 
-    data = Path(path).read_bytes()
-    sha = hashlib.sha256(data).hexdigest()
-    m = json.loads(manifest.read_text()) if manifest.exists() else {"schema_version": 1, "entries": []}
-    m["entries"].append({"sha256": sha, "size": len(data), "kind": "evidence",
-                         "producer": {"tool": "klt", "version": "test", "loom.repo": "o/r", "commit": None},
-                         "uri": f"artifact:evidence/o__r/{sha}", "name": name})
-    # Recreate the manifest rather than truncate it. On ext4, closing a file that was truncated and
-    # rewritten in place can wait on a flush; over the hundreds of puts in a recorded run those
-    # waits stalled single tests for most of a minute (#1910). `klt artifact put` swaps in a new
-    # file on every put as well.
-    manifest.unlink(missing_ok=True)
-    manifest.write_text(json.dumps(m, indent=2) + "\n", newline=newline)
+    entries = []
+    for path in paths:
+        data = Path(path).read_bytes()
+        sha = hashlib.sha256(data).hexdigest()
+        entries.append({"sha256": sha, "size": len(data), "kind": "evidence",
+                        "producer": {"tool": "klt", "version": "test", "loom.repo": "o/r", "commit": None},
+                        "uri": f"artifact:evidence/o__r/{sha}",
+                        "name": f"{prefix}/{Path(path).relative_to(root).as_posix()}"})
+    manifest.write_text(json.dumps({"schema_version": 1, "entries": entries}, indent=2) + "\n", newline=newline)
 
 
 @pytest.fixture(autouse=True)
@@ -44,7 +42,7 @@ def no_real_artifact_store(monkeypatch):
     """No test may reach the real artifact broker: stub the store client for every test."""
     monkeypatch.delenv(_es.BROKER_ENV, raising=False)
     monkeypatch.setattr(_es, "preflight", lambda: None)
-    monkeypatch.setattr(_es, "put_file", fake_put_file)
+    monkeypatch.setattr(_es, "put_files", fake_put_files)
     monkeypatch.setattr(_es.subprocess, "run", _guard(_es.subprocess.run))
 
 
