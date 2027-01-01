@@ -102,27 +102,28 @@ def requested_corner_ids(tb):
     return list(dict.fromkeys(map(pex_equivalence.unit_corner_id, tb["corners"]["units"])))
 
 
-def envelope_from_reference(cfg, *, corners=None, tb=None, reference=None):
-    """A synthetic klt pex envelope over `corners` (default: exactly this bench's
-    requested corners) x its measurements, schematic values lifted verbatim from
-    its own committed record (`conftest.pex_envelope`). A caller that already
-    decoded the request or the record passes it as `tb` / `reference`."""
+def envelope_from_reference(cfg, *, corners=None, tb=None):
+    """A synthetic klt pex envelope, built fresh on every call, over `corners`
+    (default: exactly this bench's requested corners) x its measurements, schematic
+    values lifted verbatim from its own committed record (`conftest.pex_envelope`).
+    A caller that already decoded the request passes it as `tb`."""
     tb = json.loads(cfg.tb().read_text()) if tb is None else tb
     names = [m["name"] for m in tb["measurements"]]
     if corners is None:
         corners = requested_corner_ids(tb)
-    return pex_envelope(reference_of(cfg) if reference is None else reference, corners, names)
+    return pex_envelope(reference_of(cfg), corners, names)
 
 
 def mutated_measurement(cfg, cid, name, replace):
     """One measurement perturbed alike in both legs, from a fresh decode of the
-    bench's request and record: the (`cid`, `name`) schematic sample and its
-    extracted delta value both become `replace(value)`, or are both removed when
-    `replace` is None. Returns (request, envelope, schematic corner, delta row)."""
+    bench's request, a fresh envelope and a private copy of the record's `cid`
+    corner (the record itself is shared between cases: `conftest.reference_of`):
+    the (`cid`, `name`) schematic sample and its extracted delta value both become
+    `replace(value)`, or are both removed when `replace` is None. Returns
+    (request, envelope, schematic corner, delta row)."""
     tb = json.loads(cfg.tb().read_text())
-    reference = reference_of(cfg)
-    env = envelope_from_reference(cfg, tb=tb, reference=reference)
-    corner = next(c for c in reference["corners"] if c["corner_id"] == cid)
+    env = envelope_from_reference(cfg, tb=tb)
+    corner = copy.deepcopy(next(c for c in reference_of(cfg)["corners"] if c["corner_id"] == cid))
     sample = next(m for m in corner["measurements"] if m["name"] == name)
     delta = next(r for r in env["delta"] if (r["corner_id"], r["spec_row"]) == (cid, name))
     if replace is None:
@@ -1069,7 +1070,7 @@ def test_full_receiver_request_covers_the_reference(tmp_path, monkeypatch, bench
     assert len(tb["corners"]["units"]) == len(reference_ids)
     assert tb["options"]["timeout_s"] == 900
     assert tb["batch"] == {"job_timeout_s": 3600}
-    env = envelope_from_reference(cfg, corners=reference_ids, tb=tb, reference=reference)
+    env = envelope_from_reference(cfg, corners=reference_ids, tb=tb)
     calls = fake_klt(monkeypatch, env)
     freeze_clock(monkeypatch)
     scratch = scratch_repo(tmp_path, cfg)
@@ -1100,7 +1101,7 @@ def test_full_differential_output_failure_despite_equivalence(tmp_path, monkeypa
     reference = reference_of(cfg)
     corners = [c["corner_id"] for c in reference["corners"]]
     name = "rxd_pos_min_cm0p80_v"
-    env = envelope_from_reference(cfg, corners=corners, tb=tb, reference=reference)
+    env = envelope_from_reference(cfg, corners=corners, tb=tb)
     row, = [r for r in env["delta"] if (r["corner_id"], r["spec_row"]) == (TT, name)]
     row["extracted_value"] = 0.0
     fake_klt(monkeypatch, env)
