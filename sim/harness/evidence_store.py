@@ -56,8 +56,8 @@ def preflight() -> None:
         r = subprocess.run([KLT, "artifact", "put", "--help"], capture_output=True, text=True)
     except OSError as exc:
         raise StoreUnavailable(f"cannot run klt: {exc}") from exc
-    if r.returncode != 0:
-        raise StoreUnavailable("this klt has no `artifact put` verb; install klayout-tools 7e3561f or later")
+    if r.returncode != 0 or "--name-prefix" not in r.stdout:
+        raise StoreUnavailable("this klt has no `artifact put --name-prefix`; install klayout-tools 0.10.1 or later")
     parts = urlsplit(broker)
     host = parts.hostname
     if not host or parts.scheme not in ("http", "https"):
@@ -69,29 +69,40 @@ def preflight() -> None:
         raise StoreUnavailable(f"artifact broker unreachable ({type(exc).__name__})") from exc
 
 
-def put_file(path: Path, name: str, manifest: Path) -> None:
-    cmd = [KLT, "artifact", "put", "--manifest", str(manifest), "--name", name, str(path)]
+def put_files(paths: list[Path], prefix: str, root: Path, manifest: Path) -> None:
+    """Store every path with one `klt artifact put`, which names each `<prefix>/<its path under root>`.
+
+    One klt process per run, not one per file. klt writes `manifest` once, after the last upload
+    succeeded, so a failed call leaves none behind and the same call can be made again: an object
+    the store already holds is not sent twice. klt names a file by its real path, so a symlink is
+    not stored under its own name: klt refuses the call when the link's target is another of
+    `paths` or lies outside `root`.
+    """
+    cmd = [KLT, "artifact", "put", "--manifest", str(manifest), "--name-prefix", prefix,
+           "--name-root", str(root), *map(str, paths)]
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, cwd=str(mx.REPO_ROOT))
     except OSError as exc:
         raise StoreUnavailable(f"klt artifact put failed to start: {exc}") from exc
     if r.returncode != 0:
-        raise StoreUnavailable(f"klt artifact put {name} failed (exit {r.returncode}): "
+        raise StoreUnavailable(f"klt artifact put failed (exit {r.returncode}): "
                                f"{(r.stderr or r.stdout).strip()[-400:]}")
 
 
 def store_files(bench: str, rid: str, stage: Path, members: Iterable[str]) -> tuple[list[dict], str | None]:
-    """Put each selected `stage/<member>` as `<bench>/<rid>/<member>`, then publish the manifest. Returns
-    the `{name,size,sha256}` rows (under those qualified names) and the published manifest's sha256.
-    klt writes its scratch manifest beside `stage`, the staging directory, as `<rid>.manifest.json`.
+    """Put the selected `stage/<member>` files as `<bench>/<rid>/<member>` in one klt call, then publish
+    the manifest. Returns the `{name,size,sha256}` rows (under those qualified names) and the published
+    manifest's sha256. klt writes its scratch manifest beside `stage`, the staging directory, as
+    `<rid>.manifest.json`.
 
     Zero-byte files are not storable (a manifest entry needs size >= 1) and are listed with
-    size 0 and the empty-input digest instead. The committed manifest appears only after every
-    put succeeded; on failure the staged files stay where they are. The manifest klt wrote is
-    read once, after the final put: the rows, the published bytes and the digest are all taken
-    from that read, so the scratch file cannot change between its validation and its
-    publication. With every input empty klt writes no manifest: nothing is published, the rows
-    are the size-0 ones and the digest is None.
+    size 0 and the empty-input digest instead. The committed manifest appears only after the
+    put succeeded; on failure the staged files stay where they are and klt has written no scratch
+    manifest, so the run can be stored again. The manifest klt wrote is read once, after the put:
+    the rows, the published bytes and the digest are all taken from that read, so the scratch
+    file cannot change between its validation and its publication. With every input empty klt is
+    not called and there is no manifest: nothing is published, the rows are the size-0 ones and
+    the digest is None.
     """
     from . import artifact_manifest as am
 
@@ -100,13 +111,14 @@ def store_files(bench: str, rid: str, stage: Path, members: Iterable[str]) -> tu
     final = manifest_path(bench, rid)
     if final.exists() or tmp_manifest.exists():
         raise StoreUnavailable(f"{final.name} already exists; manifests are append-only")
-    rows = []
+    rows, stored = [], []
     for name in sorted(files):
-        p = files[name]
-        if p.stat().st_size == 0:
+        if files[name].stat().st_size == 0:
             rows.append({"name": name, "size": 0, "sha256": sha256_bytes(b"")})
-            continue
-        put_file(p, name, tmp_manifest)
+        else:
+            stored.append(files[name])
+    if stored:
+        put_files(stored, f"{bench}/{rid}", stage, tmp_manifest)
     msha = None
     if tmp_manifest.is_file():
         raw, data, problems = am.read_manifest(tmp_manifest)
@@ -132,7 +144,7 @@ def store_run(bench: str, rid: str, stage: Path, payload: dict[str, bytes], mani
     `evidence.json` under `stage`. Everything is uploaded as `<bench>/<rid>/<name>` and the
     store manifest published (`store_files`). Returns the published manifest's sha256 (the digest
     `store_files` took over the bytes it validated, never a re-read of the published path) and
-    the store rows: what the record cites. Nothing is published unless every put succeeded; on
+    the store rows: what the record cites. Nothing is published unless the put succeeded; on
     failure the staged files stay under `stage`.
     """
     manifest["files"] = {n: sha256_bytes(d) for n, d in sorted(payload.items())}
