@@ -27,7 +27,7 @@ _clk = {}
 def start_clock(name, sig, period_ps):
     stop_clock(name)
     _clk[name] = cocotb.start_soon(
-        Clock(sig, period_ps, unit="ps", period_high=period_ps // 2).start()
+        Clock(sig, period_ps, unit="ps", period_high=period_ps // 2, impl="gpi").start()
     )
 
 

@@ -486,8 +486,7 @@ tests, each reading the `rxd` transitions back from the pin:
   narrowest cell is the negative control: a 40 ns cell is lost at every
   one of the five positions, and the 52 ns cell is received at every one.
 
-It takes about a minute. An ideal 144 MHz clock: no clock jitter or
-gate delay.
+An ideal 144 MHz clock: no clock jitter or gate delay.
 
 ## `test_usb_tx.py`: the FS transmit-path harness (issue #12)
 

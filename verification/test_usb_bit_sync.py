@@ -122,7 +122,7 @@ def start_clock(dut):
     global _clock_task
     stop_clock()
     _clock_task = cocotb.start_soon(
-        Clock(dut.clk_144, CLK_PERIOD_PS, unit="ps", period_high=CLK_HALF_PS).start()
+        Clock(dut.clk_144, CLK_PERIOD_PS, unit="ps", period_high=CLK_HALF_PS, impl="gpi").start()
     )
 
 
