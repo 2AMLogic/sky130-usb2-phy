@@ -88,7 +88,7 @@ sim/
   make_dplus_pullup_load_tb.py renders the three host-load endpoint benches and refreshes the D+ pull-up PEX deck and probes (--check)
   make_pex_dut_shims.py        refresh the five schematic-leg PEX DUTs from design/netlist (--check)
   make_driver_pex_tb.py        refreshes the driver's post-layout signal-quality request, both post-layout decks and the mismatch campaign's shared probes and stimulus cards from the schematic benches (--check)
-  tb_targets.py                shared check / rewrite loop and render-before-write helper for the driver and SE receiver
+  tb_targets.py                shared probe lookup, check / rewrite loop and render-before-write helper for the driver and SE receiver
   harness/                     matrix.py results.py runner.py evidence_lint.py append_only.py
   tests/                       toolchain-free tests (pytest)
   <experiment-slug>/           e.g. smoke-inverter
@@ -719,6 +719,11 @@ receiver PEX requests from `diff-receiver-sensitivity/testbench/tb.json`, and th
 sweep and the `spice` of the nine probes the `diff-receiver-mismatch` campaign
 selects from that same bench (its `vth_*`, `rxd_p200_*` and `rxd_m200_*` rows; the
 campaign keeps its own selection and order, limits, control, corners and seeds).
+The requests and the campaign read one table of the 18 probes, built by the lookup
+the driver generator uses: each probe must have a nonblank `spice` string and no
+`expr` key. The schematic runner gives `expr` precedence, so a probe carrying both
+would measure one thing on the schematic bench and another after layout and under
+mismatch. An invalid probe stops the refresh before any file is written.
 After editing that bench, rerun the generator and refresh the item 9 pins for any
 changed testbench inputs (`signoff/README.md`).
 
