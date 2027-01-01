@@ -138,8 +138,8 @@ def test_steps_range_and_monotonic_count():
     assert d["range_ohm"] == pytest.approx(15 * 52.0) and d["n_nonmonotonic"] == 0
     rs_ = pullup_ladder(1900.0, 52.0)
     rs_[8] = rs_[7] + 5  # a code that does not lower the resistance
-    d, _ = analyse(rs_)
-    assert d["n_nonmonotonic"] == 1
+    d, probs = analyse(rs_)
+    assert d["n_nonmonotonic"] == 1 and probs == []  # recorded, never a failure of its own
 
 
 def test_invalid_code_fails_without_hiding_other_codes():

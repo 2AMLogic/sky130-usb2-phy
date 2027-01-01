@@ -176,12 +176,14 @@ BENCH_ROWS: dict[str, dict[str, tuple[str, str]]] = {
     # at most its ceiling. Both are request `expr` measurements (ngspice
     # derives them from the raw V(DP) after the analysis), so `klt sim` grades
     # the same numbers the harness recomputes. Spanning is necessary, not
-    # sufficient: a ladder that straddles the window with no code inside
-    # (or a non-monotonic ladder whose extremes are not at codes 0/15) is
-    # caught by the harness trim analysis ("no trim code inside" / the
-    # n_nonmonotonic data), which fails the corner and the record while the
-    # envelope's two reachability verdicts alone read pass -- the record
-    # states both, and the cross-check table never claims more than spanning
+    # sufficient: a ladder that straddles the window with no code inside is
+    # caught by the harness trim analysis ("no trim code inside"), which
+    # fails the corner and the record while the envelope's two reachability
+    # verdicts alone read pass -- the record states both, and the
+    # cross-check table never claims more than spanning. A non-monotonic
+    # ladder (extremes not at codes 0/15) is not a failure of its own: the
+    # trim analysis only records n_nonmonotonic, and the corner passes
+    # whenever some code is inside the window
     "dplus-pullup-tolerance": {
         "r_c00_ohm": ("6-14", "r_eff_min"),
         "r_c15_ohm": ("6-14", "r_eff_max"),
