@@ -280,7 +280,7 @@ def test_missing_required_field_fails(sandbox: Path, dotted: str):
 
 
 def test_null_in_a_non_nullable_required_field_fails(sandbox: Path):
-    target = sorted((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))[0]
+    target = min((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))
     meta = read_meta(target)
     meta["stages"]["drc"]["deck"]["known_coverage_gaps"] = None
     code, findings = edit_and_lint(sandbox, target, meta)
@@ -293,7 +293,7 @@ def test_null_in_a_non_nullable_required_field_fails(sandbox: Path):
 # --------------------------------------------------------------------------
 def test_edited_record_fails(sandbox: Path):
     """Edit a record in place WITHOUT re-stamping the manifest."""
-    target = sorted((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))[0]
+    target = min((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))
     text = target.read_text(encoding="utf-8")
     target.write_text(text + "\n<!-- quietly appended after the fact -->\n", encoding="utf-8")
 
@@ -334,7 +334,7 @@ def test_manifest_reports_digest_mismatch_for_record_lost_after_scan(tmp_path: P
 def test_unregistered_new_record_fails(sandbox: Path):
     """A record added without a manifest line is unverifiable, so it is rejected."""
     records_dir = sandbox / "smoke-utmi_stub" / "records"
-    source = sorted(records_dir.glob("*.md"))[0]
+    source = min(records_dir.glob("*.md"))
     meta = read_meta(source)
     meta["record_id"] = "20990101-000000-deadbee-tt_025C_1v80"
     clone = records_dir / f"{meta['record_id']}.md"
@@ -357,7 +357,7 @@ def test_a_malformed_manifest_row_is_reported_at_its_line(sandbox: Path, junk: s
     keeps its own diagnostics: a row that is not `<digest> <name>` is a finding at its own
     line number, and the readable rows are still verified around it."""
     records_dir = sandbox / "smoke-utmi_stub" / "records"
-    victim = sorted(records_dir.glob("*.md"))[0]
+    victim = min(records_dir.glob("*.md"))
     victim.write_text(
         victim.read_text(encoding="utf-8") + "\n<!-- quietly appended after the fact -->\n",
         encoding="utf-8",
@@ -578,7 +578,7 @@ def test_edited_record_on_a_branch_behind_the_base_ref_still_fails(tmp_path: Pat
     merge-base comparison could plausibly look the other way. It must not.
     """
     repo, records_dir = git_repo_with_two_evidence_commits(tmp_path)
-    victim = sorted(records_dir.glob("*.md"))[0]
+    victim = min(records_dir.glob("*.md"))
     victim.write_text(
         victim.read_text(encoding="utf-8") + "\n<!-- rewritten history -->\n", encoding="utf-8"
     )
@@ -594,7 +594,7 @@ def test_edited_record_on_a_branch_behind_the_base_ref_still_fails(tmp_path: Pat
 
 def test_deleted_record_on_a_branch_behind_the_base_ref_still_fails(tmp_path: Path):
     repo, records_dir = git_repo_with_two_evidence_commits(tmp_path)
-    victim = sorted(records_dir.glob("*.md"))[0]
+    victim = min(records_dir.glob("*.md"))
     victim.unlink()
     run_flow.rebuild_manifest(records_dir)
 
@@ -612,7 +612,7 @@ def test_manifest_line_removal_is_caught(tmp_path: Path):
     """
     repo, records_dir = git_repo_with_two_evidence_commits(tmp_path)
     manifest = records_dir / "MANIFEST.sha256"
-    kept = sorted(records_dir.glob("*.md"))[0]
+    kept = min(records_dir.glob("*.md"))
     manifest.write_text("# test manifest\n", encoding="utf-8")
 
     findings = base_ref_findings(repo, "main")
@@ -825,7 +825,7 @@ def test_live_manifest_is_read_once_per_lint(
     digest findings must all come from the first read.
     """
     manifest = stub_manifest(git_sandbox)
-    victim = sorted(manifest.parent.glob("*.md"))[0]
+    victim = min(manifest.parent.glob("*.md"))
     committed = manifest.read_bytes()
     lines = committed.decode("utf-8").splitlines()
     lines.insert(3, JUNK_ROW)
@@ -1128,7 +1128,7 @@ def test_corner_subset_with_justification_passes(sandbox: Path):
 
 
 def test_corner_matrix_disagreeing_with_corners_json_fails(sandbox: Path):
-    target = sorted((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))[0]
+    target = min((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))
     meta = read_meta(target)
     meta["corner_matrix"]["committed"] = ["tt_025C_1v80"]
     code, findings = edit_and_lint(sandbox, target, meta)
@@ -1424,7 +1424,7 @@ def test_unresolved_expected_power_pin_fails(sandbox: Path):
 # The timing gate
 # --------------------------------------------------------------------------
 def test_negative_wns_without_waiver_fails(sandbox: Path):
-    target = sorted((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))[0]
+    target = min((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))
     meta = read_meta(target)
     meta["timing"].update(
         {
@@ -1442,7 +1442,7 @@ def test_negative_wns_without_waiver_fails(sandbox: Path):
 
 @pytest.mark.parametrize("verdict", ["pass", "fail", "unconstrained", "waived"])
 def test_a_non_null_waiver_is_refused_under_any_verdict(sandbox: Path, verdict):
-    target = sorted((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))[0]
+    target = min((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))
     meta = read_meta(target)
     meta["timing"].update(
         {
@@ -1466,7 +1466,7 @@ def test_driver_and_lint_share_the_timing_rules(sandbox: Path):
     verdict, note = run_flow.evaluate_timing(0.0, -0.25)
     assert verdict == "fail", note
     assert diagnostic in note
-    target = sorted((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))[0]
+    target = min((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))
     meta = read_meta(target)
     meta["timing"].update(
         {
@@ -1485,7 +1485,7 @@ def test_driver_and_lint_share_the_timing_rules(sandbox: Path):
 
 def test_calling_the_unconstrained_sentinel_a_pass_fails(sandbox: Path):
     """The trap this gate exists for: 1e+39 is positive, and is not a margin."""
-    target = sorted((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))[0]
+    target = min((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))
     meta = read_meta(target)
     assert check_records.is_sentinel(meta["timing"]["worst_slack_ns"])
     meta["timing"]["verdict"] = "pass"
@@ -1499,7 +1499,7 @@ def test_calling_the_unconstrained_sentinel_a_pass_fails(sandbox: Path):
 
 
 def test_unconstrained_verdict_requires_a_note(sandbox: Path):
-    target = sorted((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))[0]
+    target = min((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))
     meta = read_meta(target)
     meta["timing"]["note"] = "   "
     code, findings = edit_and_lint(sandbox, target, meta)
@@ -1512,7 +1512,7 @@ def test_unconstrained_verdict_requires_a_note(sandbox: Path):
 # --------------------------------------------------------------------------
 def test_deck_hash_drift_fails(sandbox: Path):
     """A deck upgrade invalidates the committed gap enumeration, loudly."""
-    target = sorted((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))[0]
+    target = min((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))
     meta = read_meta(target)
     meta["stages"]["drc"]["deck"]["content_hash"] = "sha256:" + "f" * 64
     code, findings = edit_and_lint(sandbox, target, meta)
@@ -1521,7 +1521,7 @@ def test_deck_hash_drift_fails(sandbox: Path):
 
 
 def test_dropping_a_coverage_gap_from_a_record_fails(sandbox: Path):
-    target = sorted((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))[0]
+    target = min((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))
     meta = read_meta(target)
     meta["stages"]["drc"]["deck"]["known_coverage_gaps"] = meta["stages"]["drc"]["deck"][
         "known_coverage_gaps"
@@ -1533,7 +1533,7 @@ def test_dropping_a_coverage_gap_from_a_record_fails(sandbox: Path):
 
 
 def test_clean_verdict_with_violations_fails(sandbox: Path):
-    target = sorted((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))[0]
+    target = min((sandbox / "smoke-utmi_stub" / "records").glob("*.md"))
     meta = read_meta(target)
     meta["stages"]["drc"]["violation_count"] = 3
     code, findings = edit_and_lint(sandbox, target, meta)
