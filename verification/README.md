@@ -480,7 +480,7 @@ tests, each reading the `rxd` transitions back from the pin:
   `docs/bit-sync-budget.md`, section 9);
 - the negative control: a 40 ns cell is lost at every phase.
 
-It takes about three minutes. An ideal 144 MHz clock: no clock jitter or
+It takes about a minute. An ideal 144 MHz clock: no clock jitter or
 gate delay.
 
 ## `test_usb_tx.py`: the FS transmit-path harness (issue #12)
