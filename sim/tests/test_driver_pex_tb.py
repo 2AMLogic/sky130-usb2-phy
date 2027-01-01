@@ -3,6 +3,7 @@
 import copy
 import json
 import os
+import re
 import shutil
 from pathlib import Path
 
@@ -17,6 +18,7 @@ DEFINITION = SOURCE.with_name("tb.json")
 DECK = Path("sim/diff-driver-pex/testbench/driver_sq_pex_tb.spice")
 REQUEST = DECK.with_name("tb-sq.json")
 EXPORT = Path("design/netlist/differential_driver.spice")
+SHIM = DECK.with_name("differential_driver_pex_dut.spice")
 STATIC_SOURCE = Path("sim/driver-static/testbench/driver_static_tb.spice")
 STATIC_DECK = Path("sim/diff-driver-pex/testbench/driver_static_pex_tb.spice")
 STATIC_REQUEST = STATIC_DECK.with_name("tb-static.json")
@@ -111,6 +113,74 @@ def test_reordered_schematic_include_preserves_pex_wiring(scratch, monkeypatch):
     assert opened == [request]
     assert gen.main([]) == 0
     assert (scratch / DECK).read_bytes() == (ROOT / DECK).read_bytes()
+
+
+def swapped_static_deck():
+    """Swap the first two nets (DM and DP) on every static driver instance."""
+    swapped, count = re.subn(rb"^(x\S+) (\S+) (\S+) ", rb"\1 \3 \2 ",
+                             (ROOT / STATIC_DECK).read_bytes(), flags=re.MULTILINE)
+    assert count == 24
+    return swapped
+
+
+@pytest.mark.parametrize(("path", "old", "new"), [
+    pytest.param(EXPORT, b" OE DP DM\n", b" OE DM DP\n", id="export"),
+    pytest.param(SHIM, b"differential_driver DM DP ", b"differential_driver DP DM ", id="shim"),
+])
+@pytest.mark.parametrize("mode", ["check", "refresh"])
+def test_shared_pin_order_is_read_once_per_run(scratch, monkeypatch, capsys, path, old, new, mode):
+    # Only the static deck agrees with the replacement declaration.
+    static = scratch / STATIC_DECK
+    swapped = swapped_static_deck()
+    static.write_bytes(swapped)
+    original = (scratch / path).read_bytes()
+    assert original.count(old) == 1
+    watched = {scratch / path}
+    if path == EXPORT:
+        # Both literal schematic includes reach the same export.
+        watched.update(scratch / src.parent / "../../.." / EXPORT for src in (SOURCE, STATIC_SOURCE))
+    opened = track_opens(monkeypatch, watched, original.replace(old, new))
+
+    if mode == "check":
+        assert gen.main(["--check"]) == 1
+        err = capsys.readouterr().err
+        assert str(STATIC_DECK) in err and str(DECK) not in err
+        assert static.read_bytes() == swapped
+    else:
+        assert gen.main([]) == 0
+        assert static.read_bytes() == (ROOT / STATIC_DECK).read_bytes()
+    assert (scratch / DECK).read_bytes() == (ROOT / DECK).read_bytes()
+    assert len(opened) == 1
+
+    # The next invocation sees the replacement, so signal quality is now stale.
+    assert gen.main(["--check"]) == 1
+    assert str(DECK) in capsys.readouterr().err
+    assert len(opened) == 2
+
+
+def test_static_deck_uses_the_shim_beside_its_symlink(scratch, capsys):
+    deck = scratch / STATIC_DECK
+    alias = deck.parent / "static" / deck.name
+    alias.parent.mkdir()
+    alias.symlink_to(deck)
+    edit(scratch / STATIC_REQUEST, deck.name.encode(), f"static/{deck.name}".encode())
+    shim = alias.with_name(SHIM.name)
+    shutil.copyfile(scratch / SHIM, shim)
+    edit(shim, b"differential_driver DM DP ", b"differential_driver DP DM ")
+
+    assert gen.main([]) == 0
+    assert deck.read_bytes() == swapped_static_deck()
+    assert (scratch / DECK).read_bytes() == (ROOT / DECK).read_bytes()
+    assert gen.main(["--check"]) == 0
+
+    # A mismatch on the second pair must stop even a pending signal-quality write.
+    edit(shim, b"differential_driver DP DM ", b"differential_driver DP GND ")
+    edit(scratch / DECK, b"cdp dp 0 50p", b"cdp dp 0 51p")
+    outputs = tuple(scratch / output for output in OUTPUTS)
+    before = output_state(outputs)
+    assert gen.main([]) == 2
+    assert str(shim) in capsys.readouterr().err
+    assert output_state(outputs) == before
 
 
 def test_check_catches_a_pex_only_probe_edit_and_refresh_restores_it(scratch, capsys):
@@ -237,7 +307,7 @@ def test_invalid_schematic_include_is_refused_before_writing(scratch, includes, 
 @pytest.mark.parametrize(("path", "old", "new"), [
     (SOURCE, b"xa vdd 0 ", b"xa 0 "),
     (DECK, b'.include "differential_driver_pex_dut.spice"', b""),
-    (DECK.with_name("differential_driver_pex_dut.spice"), b" TXDP VDD VSS\n*.iopin", b" TXDP VDD GND\n*.iopin"),
+    (SHIM, b" TXDP VDD VSS\n*.iopin", b" TXDP VDD GND\n*.iopin"),
     (STATIC_SOURCE, b"xq vddq 0 ", b"xq 0 "),
     (STATIC_SOURCE, b"vsup vdd 0 dc 3.3", b'.include "dut.spice"\nvsup vdd 0 dc 3.3'),
     (STATIC_DECK, b'.include "differential_driver_pex_dut.spice"', b""),

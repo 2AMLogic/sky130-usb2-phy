@@ -21,6 +21,7 @@ the schematic deck exactly once, or nothing is written.
 
 import json
 import sys
+from functools import cache, partial
 from pathlib import Path
 
 if __spec__ and __spec__.parent:
@@ -89,7 +90,7 @@ def without_cards(deck, names, where):
     return "".join(kept)
 
 
-def pex_deck(source, tb, request, title, leave_out=()):
+def render_pex_deck(source, tb, request, title, leave_out=(), *, pins_for):
     """Return the path and text of the deck `request` names, rendered from `source`'s deck.
 
     The deck keeps its own preamble and DUT include. Its circuit is the schematic deck's,
@@ -106,7 +107,8 @@ def pex_deck(source, tb, request, title, leave_out=()):
 
     export = schematic_dut_include(source, tb)
     shim = named.parent / expand_input_path(target)
-    source_pins, target_pins = declared_pins(export, CELL), declared_pins(shim, CELL)
+    source_pins = pins_for(export.resolve(strict=True), CELL)
+    target_pins = pins_for(shim.resolve(strict=True), CELL)
     if sorted(source_pins) != sorted(target_pins):
         raise ValueError(f"{BENCH}: {shim} pins {' '.join(target_pins)} differ from "
                          f"{export}: {' '.join(source_pins)}")
@@ -116,6 +118,9 @@ def pex_deck(source, tb, request, title, leave_out=()):
 
 
 def targets():
+    # Both decks must see the same pin order for each shared file during this run.
+    pex_deck = partial(render_pex_deck, pins_for=cache(declared_pins))
+
     source = SIM / "driver-signal-quality/testbench"
     tb = json.loads((source / "tb.json").read_text())
     request = json.loads((SIM / REQUEST).read_text())
