@@ -75,6 +75,7 @@ FLOW_DIR = REPO_ROOT / "flow"
 sys.path.insert(0, str(FLOW_DIR))
 from record_projections import (  # noqa: E402  (path set above on purpose)
     ANALOG_CURATED_LVS_REQUEST_FILENAME,
+    ANALOG_PDK_PINS_REL,
     ANALOG_REPORT_FILENAMES,
     CLOCK_PORTS,
     ERC_SUBSTRATE_WORK_ID,
@@ -737,7 +738,6 @@ def dotted_get(data, path: str):
 # The PDK pin document every analog layout record cites (rule 4 hashes it)
 # and is judged by (rule 9f parses it): the one input two rules read, so it
 # goes through the lint's one read of every file.
-ANALOG_PDK_PINS_REL = "sim/pdk-pins.json"
 ANALOG_PDK_PINS = REPO_ROOT / ANALOG_PDK_PINS_REL
 
 # With `FileNotFoundError`, the errors that mean a path names no file, as

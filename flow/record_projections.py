@@ -32,6 +32,8 @@ for the UTMI physical run, shared by the physical driver and the flow lint.
 
 `SKY130_ERC_DECK` and `is_pinned_erc_deck` are the one pin of the SKY130 analog
 ERC deck, shared by the analog runner, the flow lint and `signoff/check.py`.
+`ANALOG_PDK_PINS_REL` (#1898) is the repo-relative path of the PDK pin document
+every analog layout record cites, shared by the analog runner and the flow lint.
 
 `parse_record_meta` (#1218) decodes a flow record's `<!-- record-meta ... -->`
 header for the flow drivers, the signoff gate and the flow lint, and raises
@@ -89,6 +91,8 @@ ANALOG_REPORT_FILENAMES = {
     "erc": "erc-supply-report.json",
 }
 ANALOG_CURATED_LVS_REQUEST_FILENAME = "request-lvs-curated.json"
+# Repo-relative path of the PDK pin document every analog layout record cites.
+ANALOG_PDK_PINS_REL = "sim/pdk-pins.json"
 
 # UTMI synthesis envelope basename and downstream stages declared not run, in record order.
 SYNTH_REPORT_FILENAME = "synthesize-report.json"
