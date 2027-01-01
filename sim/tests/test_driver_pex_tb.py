@@ -23,7 +23,8 @@ STATIC_SOURCE = Path("sim/driver-static/testbench/driver_static_tb.spice")
 STATIC_DECK = Path("sim/diff-driver-pex/testbench/driver_static_pex_tb.spice")
 STATIC_REQUEST = STATIC_DECK.with_name("tb-static.json")
 CAMPAIGN = Path("sim/driver-matching-mismatch/testbench/mc.json")
-OUTPUTS = (CAMPAIGN, REQUEST, DECK, STATIC_REQUEST, STATIC_DECK)
+CAMPAIGN_DECK = CAMPAIGN.with_name("driver_mc_tb.spice")
+OUTPUTS = (CAMPAIGN, CAMPAIGN_DECK, REQUEST, DECK, STATIC_REQUEST, STATIC_DECK)
 # One edit to each field the campaign shares with the signal-quality bench: a receiver, its
 # probe (None for its analysis), and the text replaced in that field.
 CAMPAIGN_DRIFT = [
@@ -41,6 +42,21 @@ CAMPAIGN_DRIFT = [
     # #1957: with this edit alone, all eight crossover requests measured the rising edge twice.
     ("xover", "vcross_fall_v", "FALL=1", "RISE=1"),
 ]
+# One edit to each stimulus card the campaign's deck shares with the signal-quality deck.
+STIMULUS_EDITS = [
+    (b"vsup vdd 0 dc 3.3", b"vsup vdd 0 dc 3.4"),
+    (b"vctl ctl 0 pulse(0 1 100n 0.5n 0.5n 100n 400n)", b"vctl ctl 0 pulse(0 1 100n 1n 1n 100n 400n)"),
+    (b"btxdp txdp 0 v='v(vdd)*v(ctl)'", b"btxdp txdp 0 v='v(vdd)*(1-v(ctl))'"),
+    (b"btxdm txdm 0 v='v(vdd)*(1-v(ctl))'", b"btxdm txdm 0 v='v(vdd)*v(ctl)'"),
+    (b"xa vdd 0 txdp txdm vdd vdd dp dm differential_driver",
+     b"xa vdd 0 txdm txdp vdd vdd dp dm differential_driver"),
+    (b"cdp dp 0 50p", b"cdp dp 0 55p"),
+    # #2029: with this edit alone, the post-layout deck took 55 pF and all 16 mismatch decks kept 50 pF.
+    (b"cdm dm 0 50p", b"cdm dm 0 55p"),
+    (b"bdpn dpn 0 v='v(dp)/v(vdd)'", b"bdpn dpn 0 v='v(dp)/3.3'"),
+    (b"bdmn dmn 0 v='v(dm)/v(vdd)'", b"bdmn dmn 0 v='v(dm)/3.3'"),
+]
+STIMULUS_IDS = [old.split()[0].decode() for old, _ in STIMULUS_EDITS]
 
 
 def card_names(deck):
@@ -56,8 +72,9 @@ STATIC_CARDS = card_names((ROOT / STATIC_DECK).read_text())
 def scratch(tmp_path, monkeypatch):
     for bench in ("driver-signal-quality", "driver-static", "diff-driver-pex"):
         shutil.copytree(ROOT / "sim" / bench / "testbench", tmp_path / "sim" / bench / "testbench")
-    for path in (EXPORT, CAMPAIGN):  # The campaign file is all the generator reads of its bench.
-        (tmp_path / path).parent.mkdir(parents=True)
+    # The campaign file and the deck it names are all the generator reads of its bench.
+    for path in (EXPORT, CAMPAIGN, CAMPAIGN_DECK):
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / path, tmp_path / path)
     monkeypatch.setattr(gen, "SIM", tmp_path / "sim")
     return tmp_path
@@ -81,6 +98,27 @@ def drift(campaign, receiver, name, old, new):
     assert field[key].count(old) == 1
     field[key] = field[key].replace(old, new)
     campaign.write_text(json.dumps(spec, indent=2) + "\n")
+
+
+def retarget(campaign, receivers, **inputs):
+    """Point the named receivers' `netlist` or `include` elsewhere (None drops the key), keeping the layout."""
+    spec = json.loads(campaign.read_text())
+    for rcv in spec["receivers"]:
+        if rcv["id"] in receivers:
+            for key, value in inputs.items():
+                del rcv[key]
+                if value is not None:
+                    rcv[key] = value
+    campaign.write_text(json.dumps(spec, indent=2) + "\n")
+
+
+def make_every_output_stale(scratch):
+    """Leave every file a refresh writes stale, so that a refresh that got as far as writing shows."""
+    drift(scratch / CAMPAIGN, "xover", "vcross_fall_v", "FALL=1", "RISE=1")
+    edit(scratch / CAMPAIGN_DECK, b"cdp dp 0 50p", b"cdp dp 0 51p")
+    edit(scratch / REQUEST, b"CROSS=LAST", b"CROSS=9")
+    edit(scratch / DECK, b"cdp dp 0 50p", b"cdp dp 0 51p")
+    edit(scratch / STATIC_DECK, b"vlf lf 0 dc 0.3", b"vlf lf 0 dc 0.31")
 
 
 def deselect(request, names):
@@ -310,11 +348,12 @@ def test_invalid_schematic_probe_is_reported_before_writing(scratch, selector, n
     if selector == CAMPAIGN:  # The request selects every schematic probe; leave this one to the campaign.
         deselect(scratch / REQUEST, {name})
 
-    # All three outputs are stale, so a refresh that got this far would write them.
+    # All four outputs are stale, so a refresh that got this far would write them.
     drift(scratch / CAMPAIGN, "xover", "vcross_fall_v", "FALL=1", "RISE=1")
+    edit(scratch / CAMPAIGN_DECK, b"cdm dm 0 50p", b"cdm dm 0 51p")
     edit(scratch / REQUEST, b"CROSS=LAST", b"CROSS=9")
     edit(scratch / DECK, b"cdp dp 0 50p", b"cdp dp 0 51p")
-    outputs = (scratch / CAMPAIGN, scratch / REQUEST, scratch / DECK)
+    outputs = (scratch / CAMPAIGN, scratch / CAMPAIGN_DECK, scratch / REQUEST, scratch / DECK)
     before = output_state(outputs)
 
     for argv in (["--check"], []):
@@ -416,9 +455,11 @@ def test_refresh_keeps_the_campaign_in_charge_of_its_own_fields(scratch):
 ])
 def test_unusable_campaign_is_refused_before_writing(scratch, capsys, damage, message):
     campaign = scratch / CAMPAIGN
-    # Each receiver, the request and its deck are stale, so a refresh that got this far would write them.
+    # Each receiver, their deck, the request and its deck are stale, so a refresh that got this far
+    # would write them.
     drift(campaign, "match", "trf_x2_ratio", "tfall_dp_ns", "tfall_dm_ns")
     drift(campaign, "xover", "vcross_fall_v", "FALL=1", "RISE=1")
+    edit(scratch / CAMPAIGN_DECK, b"cdm dm 0 50p", b"cdm dm 0 51p")
     edit(scratch / REQUEST, b"CROSS=LAST", b"CROSS=9")
     edit(scratch / DECK, b"cdp dp 0 50p", b"cdp dp 0 51p")
     damage(campaign)
@@ -604,3 +645,301 @@ def test_endpoint_cards_must_each_exist_once_before_any_write(scratch, capsys, o
         err = capsys.readouterr().err
         assert f"{name} (" in err and str(scratch / STATIC_SOURCE) in err
         assert output_state(outputs) == before
+
+
+def test_campaign_deck_is_the_nine_stimulus_cards_and_its_own_control_load():
+    schematic, deck = (ROOT / SOURCE).read_bytes(), (ROOT / CAMPAIGN_DECK).read_bytes()
+    assert STIMULUS_IDS == list(gen.STIMULUS) and len(set(STIMULUS_IDS)) == 9
+    for name, (old, _) in zip(STIMULUS_IDS, STIMULUS_EDITS):
+        assert card(schematic, name) == card(deck, name) == old + b"\n"
+    # The enable/disable instances and every probe source the campaign does not measure stay out.
+    assert card_names(deck.decode()) == [*STIMULUS_IDS[:7], "rldp", "rldm", *STIMULUS_IDS[7:]]
+    assert {"xb", "xc"} < set(card_names(schematic.decode())) and len(card_names(schematic.decode())) == 37
+
+
+@pytest.mark.parametrize(("old", "new"), STIMULUS_EDITS, ids=STIMULUS_IDS)
+def test_schematic_stimulus_edit_reaches_exactly_one_campaign_deck_card(scratch, capsys, old, new):
+    schematic, deck = scratch / SOURCE, scratch / CAMPAIGN_DECK
+    committed = (ROOT / CAMPAIGN_DECK).read_bytes()
+    assert committed.count(old) == 1
+    edit(schematic, old, new)
+
+    assert gen.main(["--check"]) == 1
+    err = capsys.readouterr().err
+    assert str(CAMPAIGN_DECK) in err and str(DECK) in err
+    assert not any(str(path) in err for path in (CAMPAIGN, REQUEST, STATIC_REQUEST, STATIC_DECK))
+    assert deck.read_bytes() == committed
+    assert gen.main([]) == 0
+    assert deck.read_bytes() == committed.replace(old, new)
+    assert (scratch / CAMPAIGN).read_bytes() == (ROOT / CAMPAIGN).read_bytes()
+    assert gen.main(["--check"]) == 0
+
+    schematic.write_bytes((ROOT / SOURCE).read_bytes())
+    assert gen.main(["--check"]) == 1
+    assert gen.main([]) == 0
+    assert deck.read_bytes() == committed
+    assert gen.main(["--check"]) == 0
+
+
+@pytest.mark.parametrize(("old", "new"), STIMULUS_EDITS, ids=STIMULUS_IDS)
+def test_campaign_deck_only_edit_is_caught_without_writing_and_repaired_once(scratch, capsys, old, new):
+    deck = scratch / CAMPAIGN_DECK
+    edit(deck, old, new)
+    outputs = tuple(scratch / path for path in OUTPUTS)
+    stale = output_state(outputs)
+
+    assert gen.main(["--check"]) == 1
+    err = capsys.readouterr().err
+    assert str(CAMPAIGN_DECK) in err and not any(str(path) in err for path in OUTPUTS if path != CAMPAIGN_DECK)
+    assert output_state(outputs) == stale
+    assert gen.main([]) == 0
+    assert deck.read_bytes() == (ROOT / CAMPAIGN_DECK).read_bytes()
+
+    for path in outputs:
+        os.utime(path, ns=(10**18, 10**18))  # any later write moves the modification time
+    repaired = output_state(outputs)
+    assert gen.main([]) == 0
+    assert gen.main(["--check"]) == 0
+    assert output_state(outputs) == repaired
+
+
+@pytest.mark.parametrize(("old", "new"), [
+    pytest.param(b"* Negative-control knob, neutral", b"* Negative-control knob; neutral", id="header"),
+    pytest.param(b".param rload_ohm=1e12\n", b".param rload_ohm=330\n", id="the-330-ohm-control"),
+    pytest.param(b".param rload_ohm=1e12\n", b".param rload_ohm=180\n", id="the-180-ohm-control"),
+    pytest.param(b"rldp dp 0 'rload_ohm'", b"rldp dp 0 '2*rload_ohm'", id="load-resistor"),
+    pytest.param(b"rldm dm 0 'rload_ohm'\n", b"rldm dm 0\n* in two lines\n+ 'rload_ohm'\n\nrown dm 0 1e12\n",
+                 id="continued-and-added-cards"),
+])
+def test_campaign_deck_keeps_every_line_of_its_own(scratch, old, new):
+    deck = scratch / CAMPAIGN_DECK
+    edit(deck, old, new)
+    own = deck.read_bytes()
+    outputs = tuple(scratch / path for path in OUTPUTS)
+    for path in outputs:
+        os.utime(path, ns=(10**18, 10**18))  # any later write moves the modification time
+    before = output_state(outputs)
+
+    assert gen.main(["--check"]) == 0
+    assert gen.main([]) == 0
+    assert output_state(outputs) == before
+
+    # A stimulus refresh rewrites the deck around those lines.
+    edit(scratch / SOURCE, b"cdm dm 0 50p", b"cdm dm 0 55p")
+    assert gen.main([]) == 0
+    assert deck.read_bytes() == own.replace(b"cdm dm 0 50p", b"cdm dm 0 55p")
+
+
+def test_continued_stimulus_card_is_replaced_whole_and_carried_whole(scratch):
+    schematic, deck = scratch / SOURCE, scratch / CAMPAIGN_DECK
+    committed = (ROOT / CAMPAIGN_DECK).read_bytes()
+    # The deck's copy is split over two lines around a comment of its own, and has drifted.
+    edit(deck, b"cdm dm 0 50p\n", b"cdm dm 0\n* the deck's comment\n+ 51p\n")
+
+    assert gen.main(["--check"]) == 1
+    assert gen.main([]) == 0
+    assert deck.read_bytes() == committed.replace(b"cdm dm 0 50p\n", b"cdm dm 0 50p\n* the deck's comment\n")
+
+    deck.write_bytes(committed)
+    edit(schematic, b"cdm dm 0 50p\n", b"cdm dm 0\n* the bench's comment\n+ 55p\n")
+    assert gen.main([]) == 0
+    assert deck.read_bytes() == committed.replace(b"cdm dm 0 50p\n", b"cdm dm 0\n+ 55p\n")
+    assert gen.main(["--check"]) == 0
+
+
+def test_last_schematic_card_without_a_newline_still_lands_on_its_own_line(scratch):
+    schematic = scratch / SOURCE
+    # The bench cut down to instance xa, ending in the card the campaign's deck holds mid-file.
+    stimulus = b"".join(card((ROOT / SOURCE).read_bytes(), name) for name in STIMULUS_IDS if name != "cdm")
+    schematic.write_bytes(b"* cut down to xa\n" + stimulus + b"cdm dm 0 55p")
+
+    assert gen.main([]) == 0
+    assert (scratch / CAMPAIGN_DECK).read_bytes() == (ROOT / CAMPAIGN_DECK).read_bytes().replace(
+        b"cdm dm 0 50p\n", b"cdm dm 0 55p\n")
+    assert gen.main(["--check"]) == 0
+
+
+@pytest.mark.parametrize(("path", "old", "new", "stray"), [
+    pytest.param(SOURCE, b"cdm dm 0 50p", b"cdmx dm 0 50p", "cdm (0)", id="missing-source-card"),
+    pytest.param(SOURCE, b"cdm dm 0 50p\n", b"cdm dm 0 50p\ncdm dm 0 5p\n", "cdm (2)",
+                 id="duplicate-source-card"),
+    pytest.param(CAMPAIGN_DECK, b"bdpn dpn 0 ", b"bdpx dpn 0 ", "bdpn (0)", id="missing-deck-card"),
+    pytest.param(CAMPAIGN_DECK, b"vsup vdd 0 dc 3.3\n", b"vsup vdd 0 dc 3.3\nvsup vdd 0 dc 3.6\n", "vsup (2)",
+                 id="duplicate-deck-card"),
+])
+def test_stimulus_cards_must_each_exist_once_before_any_write(scratch, capsys, path, old, new, stray):
+    make_every_output_stale(scratch)
+    edit(scratch / path, old, new)
+    outputs = tuple(scratch / output for output in OUTPUTS)
+    before = output_state(outputs)
+
+    for argv in (["--check"], []):
+        assert gen.main(argv) == 2
+        err = capsys.readouterr().err
+        assert f"found {stray}" in err and str(scratch / path) in err and "driver-matching-mismatch" in err
+        assert output_state(outputs) == before
+
+
+def other_deck(scratch, name):
+    """A second deck of the campaign's bench, carrying the same stale card as the first."""
+    other = scratch / CAMPAIGN_DECK.parent / name
+    other.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(scratch / CAMPAIGN_DECK, other)
+    return other
+
+
+def test_receivers_must_name_one_deck_before_any_write(scratch, capsys):
+    make_every_output_stale(scratch)
+    other = other_deck(scratch, "other_mc_tb.spice")
+    retarget(scratch / CAMPAIGN, {"xover"}, netlist=other.name)
+    watched = (*(scratch / output for output in OUTPUTS), other)
+    before = output_state(watched)
+
+    for argv in (["--check"], []):
+        assert gen.main(argv) == 2
+        err = capsys.readouterr().err
+        assert "must name the same netlist and include" in err and str(scratch / CAMPAIGN) in err
+        assert CAMPAIGN_DECK.name in err and other.name in err
+        assert output_state(watched) == before
+
+
+@pytest.mark.parametrize("include", [
+    pytest.param(["dut.spice"], id="another-dut"),
+    pytest.param(["./../../../design/netlist/differential_driver.spice"], id="another-spelling"),
+])
+def test_receivers_must_name_one_dut_before_any_write(scratch, capsys, include):
+    make_every_output_stale(scratch)
+    shutil.copyfile(scratch / EXPORT, scratch / CAMPAIGN.with_name("dut.spice"))
+    retarget(scratch / CAMPAIGN, {"match"}, include=include)
+    outputs = tuple(scratch / output for output in OUTPUTS)
+    before = output_state(outputs)
+
+    for argv in (["--check"], []):
+        assert gen.main(argv) == 2
+        err = capsys.readouterr().err
+        assert "must name the same netlist and include" in err and include[0] in err
+        assert output_state(outputs) == before
+
+
+@pytest.mark.parametrize(("netlist", "message"), [
+    pytest.param("missing_mc_tb.spice", "not an existing testbench deck", id="missing"),
+    pytest.param("../../driver-signal-quality/testbench/driver_tb.spice", "not an existing testbench deck",
+                 id="the-schematic-deck"),
+    pytest.param("../../diff-driver-pex/testbench/driver_sq_pex_tb.spice", "not an existing testbench deck",
+                 id="the-post-layout-deck"),
+    pytest.param("../records/driver_mc_tb.spice", "not an existing testbench deck", id="evidence"),
+    pytest.param("untitled_mc_tb.spice", "not an existing testbench deck", id="another-title"),
+    pytest.param("mc.json", "not an existing testbench deck", id="the-campaign-itself"),
+    pytest.param(["driver_mc_tb.spice"], "must name the same netlist and include", id="not-a-name"),
+    pytest.param(None, "must name the same netlist and include", id="unnamed"),
+])
+def test_campaign_deck_must_be_an_existing_deck_of_its_own_bench(scratch, capsys, netlist, message):
+    make_every_output_stale(scratch)
+    other_deck(scratch, "../records/driver_mc_tb.spice")
+    edit(other_deck(scratch, "untitled_mc_tb.spice"),
+         b"* driver-matching-mismatch -- ", b"* maintained elsewhere -- ")
+    retarget(scratch / CAMPAIGN, gen.MC_RECEIVERS, netlist=netlist)
+    tree = sorted(path for path in scratch.rglob("*") if path.is_file())
+    before = output_state(tree)
+
+    for argv in (["--check"], []):
+        assert gen.main(argv) == 2
+        assert message in capsys.readouterr().err
+        assert sorted(path for path in scratch.rglob("*") if path.is_file()) == tree
+        assert output_state(tree) == before
+
+
+def test_campaign_deck_is_opened_by_its_literal_name(scratch, monkeypatch):
+    # The mismatch runner opens this filename as written, even when the variable is set.
+    monkeypatch.setenv("DRIVER_MC_DECK", CAMPAIGN_DECK.name)
+    literal = other_deck(scratch, "${DRIVER_MC_DECK}")
+    edit(literal, b"cdm dm 0 50p", b"cdm dm 0 51p")
+    edit(scratch / CAMPAIGN_DECK, b"cdp dp 0 50p", b"cdp dp 0 51p")
+    stale = (scratch / CAMPAIGN_DECK).read_bytes()
+    retarget(scratch / CAMPAIGN, gen.MC_RECEIVERS, netlist=literal.name)
+
+    assert gen.main(["--check"]) == 1
+    assert gen.main([]) == 0
+    assert literal.read_bytes() == (ROOT / CAMPAIGN_DECK).read_bytes()
+    assert (scratch / CAMPAIGN_DECK).read_bytes() == stale
+    assert gen.main(["--check"]) == 0
+
+
+def test_campaign_instance_nets_follow_the_pin_order_of_the_dut_its_receivers_include(scratch, capsys):
+    dut = scratch / CAMPAIGN.with_name("dut.spice")
+    shutil.copyfile(scratch / EXPORT, dut)
+    edit(dut, b" VDD VSS TXDP TXDM DRVEN OE DP DM\n", b" DM DP OE DRVEN TXDM TXDP VSS VDD\n")
+    retarget(scratch / CAMPAIGN, gen.MC_RECEIVERS, include=[dut.name])
+    deck = scratch / CAMPAIGN_DECK
+    pex = (scratch / DECK).read_bytes()
+
+    assert gen.main(["--check"]) == 1
+    err = capsys.readouterr().err
+    assert str(CAMPAIGN_DECK) in err and str(DECK) not in err
+    assert gen.main([]) == 0
+    assert deck.read_bytes() == (ROOT / CAMPAIGN_DECK).read_bytes().replace(
+        b"xa vdd 0 txdp txdm vdd vdd dp dm ", b"xa dm dp vdd vdd txdm txdp 0 vdd ")
+    assert (scratch / DECK).read_bytes() == pex
+    assert gen.main(["--check"]) == 0
+
+    # A DUT with another pin set cannot take the schematic wiring: nothing is written.
+    edit(dut, b" TXDP VSS VDD\n", b" TXDP GND VDD\n")
+    make_every_output_stale(scratch)
+    outputs = tuple(scratch / output for output in OUTPUTS)
+    before = output_state(outputs)
+    for argv in (["--check"], []):
+        assert gen.main(argv) == 2
+        err = capsys.readouterr().err
+        assert str(dut) in err and "GND" in err
+        assert output_state(outputs) == before
+
+
+@pytest.mark.parametrize(("include", "message"), [
+    ([], "expected one DUT include"),
+    (["one.spice", "two.spice"], "expected one DUT include"),
+    (None, "expected one DUT include"),
+    (["missing.spice"], "not an existing file"),
+    ([CAMPAIGN_DECK.name], "expected one .subckt declaration"),
+])
+def test_invalid_campaign_include_is_refused_before_writing(scratch, capsys, include, message):
+    make_every_output_stale(scratch)
+    retarget(scratch / CAMPAIGN, gen.MC_RECEIVERS, include=include)
+    outputs = tuple(scratch / output for output in OUTPUTS)
+    before = output_state(outputs)
+
+    for argv in (["--check"], []):
+        assert gen.main(argv) == 2
+        err = capsys.readouterr().err
+        assert message in err and "tb.json" not in err
+        assert output_state(outputs) == before
+
+
+@pytest.mark.parametrize("argv", [["--check"], []], ids=["check", "refresh"])
+def test_campaign_probes_and_deck_must_come_from_one_campaign(scratch, monkeypatch, capsys, argv):
+    campaign = scratch / CAMPAIGN
+    # Only the first version has current probes. Only the second names a valid deck.
+    replacement = campaign.read_bytes().replace(b"FALL=1 TARG v(dmn)", b"RISE=1 TARG v(dmn)")
+    assert replacement != campaign.read_bytes()
+    retarget(campaign, gen.MC_RECEIVERS, netlist="missing_mc_tb.spice")
+    outputs = tuple(scratch / path for path in OUTPUTS)
+    before = output_state(outputs)
+
+    with monkeypatch.context() as patch:
+        opened = track_opens(patch, {campaign}, replacement)
+        assert gen.main(argv) == 2
+        assert opened == [campaign]
+    assert "missing_mc_tb.spice" in capsys.readouterr().err
+    assert output_state(outputs) == before
+
+
+def test_both_decks_of_the_signal_quality_bench_come_from_one_read_of_it(scratch, monkeypatch):
+    schematic = scratch / SOURCE
+    edit(schematic, b"cdm dm 0 50p", b"cdm dm 0 55p")
+    # A second read would see the load restored, and leave one deck behind the other.
+    opened = track_opens(monkeypatch, {schematic}, (ROOT / SOURCE).read_bytes())
+
+    assert gen.main([]) == 0
+    assert opened == [schematic]
+    for deck in (CAMPAIGN_DECK, DECK):
+        assert (scratch / deck).read_bytes() == (ROOT / deck).read_bytes().replace(
+            b"cdm dm 0 50p", b"cdm dm 0 55p")

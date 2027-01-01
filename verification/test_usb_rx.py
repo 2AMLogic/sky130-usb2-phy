@@ -302,41 +302,33 @@ async def test_offset_combined_half_percent_host_slow(dut):
 
 @cocotb.test()
 async def test_offset_sweep_finds_first_failure(dut):
-    """Sweep the *combined* host+device relative offset beyond the
-    required +/-0.5% bound, in coarse steps, to locate (and log) the first
-    combined offset at which reception fails. Uses `all_ones_payload` (not
-    the 1023-byte scenario) purely to keep this exploratory sweep's total
-    simulated cycle count small -- see this file's module docstring for
-    why packet length is not expected to matter to this design's failure
-    point. Asserts only that the suite's own required bound (+/-0.5%
-    combined, checked above) is not the sweep's own stopping point --
-    the *measured* failure offset is recorded in docs/bit-sync-budget.md,
-    not re-derived from this test on every run.
+    """The combined host+device offset at which reception is lost, asserted
+    from both sides in both directions: the packet is received at the
+    offset below each limit and lost at the offset above it
+    (docs/bit-sync-budget.md, section 4). A combined offset is split
+    equally between the host's bit period and the device's clock periods,
+    in opposite directions. The required +/-0.5% is checked with 1023-byte
+    packets by the two `test_offset_combined_half_percent_*` tests above;
+    this one uses `all_ones_payload`, whose eight bytes of 0xFF are stuffed
+    after every six ones and so repeat the longest gap between transitions
+    that bit stuffing allows, seven bit times.
     """
-    combined_ppm_steps = [5000.0, 10000.0, 20000.0, 30000.0, 40000.0, 50000.0,
-                          55000.0, 60000.0, 65000.0]
-    first_failure = None
-    for combined_ppm in combined_ppm_steps:
-        half = combined_ppm / 2.0
+    for host_sign, combined_ppm, received in (
+        (+1, 67500.0, True), (+1, 72500.0, False),  # host slow, device fast
+        (-1, 60000.0, True), (-1, 65000.0, False),  # host fast, device slow
+    ):
+        half = host_sign * combined_ppm / 2
         scenario, mon = await _run_offset_case(
             dut, host_offset_ppm=half, device_offset_ppm=-half,
             scenario=scenarios.all_ones_payload(),
-            # Steps beyond 5000 ppm combined exceed the +/-2500 ppm
-            # per-instance USB FS physical tolerance (timing.MAX_FREQ_OFFSET_PPM)
-            # by design -- this sweep exists to find the design's actual
-            # failure point, which is expected to lie beyond the spec-required
-            # bound, not to claim a real device could run this far out of spec.
+            # Every offset here is past the +/-2500 ppm a real endpoint may
+            # have (timing.MAX_FREQ_OFFSET_PPM): the limits lie there.
             allow_out_of_spec=True,
         )
-        ok = (bytes(mon.bytes) == scenarios.byte_stream_for_scenario(scenario)) and not mon.saw_error
-        dut._log.info(f"offset sweep: combined={combined_ppm} ppm ok={ok}")
-        if not ok and first_failure is None:
-            first_failure = combined_ppm
-            break
-    dut._log.info(f"offset sweep: first failing combined offset = {first_failure} ppm")
-    assert first_failure is None or first_failure > 5000.0, (
-        "design fails at or before the required +/-0.5% combined bound"
-    )
+        ok = bytes(mon.bytes) == scenarios.byte_stream_for_scenario(scenario) and not mon.saw_error
+        assert ok == received, (
+            f"host {half:+.0f} ppm, device {-half:+.0f} ppm: received={ok}, expected {received}"
+        )
 
 
 # ---------------------------------------------------------------------------

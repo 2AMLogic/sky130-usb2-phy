@@ -87,7 +87,7 @@ sim/
   make_receiver_skew_tb.py     shared source rendering the receiver-edge-skew deck and tb.json (--check)
   make_dplus_pullup_load_tb.py renders the three host-load endpoint benches and refreshes the D+ pull-up PEX deck and probes (--check)
   make_pex_dut_shims.py        refresh the five schematic-leg PEX DUTs from design/netlist (--check)
-  make_driver_pex_tb.py        refreshes the driver's post-layout signal-quality request, both post-layout decks and the mismatch campaign's shared probes from the schematic benches (--check)
+  make_driver_pex_tb.py        refreshes the driver's post-layout signal-quality request, both post-layout decks and the mismatch campaign's shared probes and stimulus cards from the schematic benches (--check)
   tb_targets.py                shared probe lookup, check / rewrite loop and render-before-write helper for the driver and SE receiver
   harness/                     matrix.py results.py runner.py evidence_lint.py append_only.py
   tests/                       toolchain-free tests (pytest)
@@ -467,6 +467,26 @@ analysis or a shared probe, rerun the generator and refresh the item 9 pins for
 any changed testbench inputs (`signoff/README.md`); a recorded campaign keeps the
 `mc.json` it archived, so its results stay those of the earlier definitions.
 
+The deck both receivers name, `driver-matching-mismatch/testbench/driver_mc_tb.spice`,
+repeats the stimulus of instance `xa`, so the same command refreshes its nine
+stimulus cards from the signal-quality deck, out of the read the post-layout deck
+is rendered from: the supply `vsup`, the input sources `vctl`, `btxdp` and `btxdm`,
+the instance `xa`, the 50 pF loads `cdp` and `cdm`, and the supply-normalized line
+voltages `bdpn` and `bdmn`. Each card is replaced where it stands, and `xa`'s nets
+are moved, by pin name, into the pin order of the DUT the receivers include. Every
+other line is the deck's own and is left as written: its header, the `rldp` and
+`rldm` load resistors, and the `.param rload_ohm` card that the 330 ohm and 180 ohm
+controls replace. The enable/disable instances `xb` and `xc` stay out. The deck and
+the DUT are located as the mismatch runner opens them, by their literal names beside
+`mc.json`. Both receivers must name the same netlist and include, the netlist must
+be an existing deck of the campaign's own bench whose title line begins
+`* driver-matching-mismatch -- `, and that deck and the signal-quality deck must
+each hold every one of the nine cards exactly once; otherwise the refresh stops
+before any file is written. A current deck keeps its bytes and modification time,
+and so its item 9 pin. After editing a stimulus card (a line load, say), rerun the
+generator and refresh the item 9 pins as above; a recorded campaign keeps the decks
+it archived.
+
 The generator copies the circuit cards into the deck named by `tb-sq.json`,
 keeping that deck's preamble and DUT `.include` and moving each driver instance's
 nets, by pin name, into the shim's pin order. The Python CI suite runs `--check`
@@ -709,6 +729,19 @@ order, and the generator writes the PEX header. Each deck keeps its own DUT
 request names, to a `differential_receiver` shim in the extracted pin order. Make
 stimulus edits in the sensitivity deck and PEX header edits in the generator.
 
+The six stimulus cards the Monte Carlo deck shares with that deck (`vsup`, `vd`,
+`ehalf`, `vcm08`, `vcm165`, `vcm25`) are refreshed in
+`diff-receiver-mismatch/testbench/diff_receiver_mc_tb.spice` from the sensitivity
+deck too: the campaign's `diff` receiver names that deck, and only those six lines
+are replaced, in place. Everything else in the deck stays as written: its header,
+its direct VDD connections (no `vi*` current sense), the `skew_v` split and the
+0.25 V negative control, so a clean refresh leaves the file (and its item 9 pin)
+untouched. Edit those six sources in the sensitivity deck, never in the Monte
+Carlo deck: an edit there alone is stale to `--check` and a refresh overwrites
+it. A source that is missing, declared twice or continued by a `+` line in either
+deck, or a receiver whose `netlist` is not an existing deck under the campaign's
+own `testbench/`, is refused (exit 2) before any file is written.
+
 ## diff-receiver-mismatch, se-receiver-mismatch (Monte Carlo, T1 item 6)
 
 The statistical evidence for the two receiver rows that mismatch limits by construction
@@ -780,16 +813,16 @@ Choices worth knowing:
   (receiver, corner) its own population with nothing pooled across corners: a corner-scoped record is
   a complete claim about the corners it covers and says nothing about the rest. What makes that
   readable rather than a loophole:
-  - the record declares its coverage (`evidence.json` `corners`), and **Corners run** says "covers N
-    of the M corner(s) mc.json declares", naming the corners it makes no claim about, so a partial
-    record cannot be skim-read as a full one;
+  - the record declares its coverage (`evidence.json` `corners`), and **Corners run** and **Result**
+    say "covers N of the M corner(s) mc.json declares", naming the corners the record makes no claim
+    about, so a partial record cannot be skim-read as a full one;
   - `mismatch_lint` derives campaign and yield completeness from that declaration instead of the full
     matrix, and checks the declaration: against the frozen `mc.json` for committed evidence, and for
     stored evidence against the committed manifest (`stored_coverage`, from the campaign object names)
-    plus the record's own coverage clause — an undeclared corner id, an altered corner definition under
-    a declared id, a duplicate, a **missing or empty** declaration, and corners the manifest ran but the
-    record does not claim are all rejected, so the lint cannot be satisfied by declaring less coverage
-    than was run;
+    plus the record's own coverage statement — an undeclared corner id, an altered corner definition
+    under a declared id, a duplicate, a **missing or empty** declaration, corners the manifest ran but
+    the record does not claim, and a coverage statement other than the one the runner writes are all
+    rejected, so the lint cannot be satisfied by declaring less coverage than was run;
   - coverage is only the corner axis. Row coverage for sign-off is still decided by the manifest
     `spec_rows` citations (`signoff/README.md` item 6), so a partial record cannot flip a row to `met`.
   - an unknown id is an error naming the declared ids, and a repeated id selects once.
@@ -828,12 +861,12 @@ nothing written if it is unusable; `--no-write` does not need the store. `mismat
 stored record's manifest citation and Stored evidence table, cross-checks its `Corners run`
 coverage declaration against the committed manifest (`stored_coverage`: the campaign object names
 reveal which corners ran; when the manifest's `mc.json` sha256 equals the live `testbench/mc.json`
-the corner definitions are compared too, otherwise the check degrades to corner ids plus the
-record's own coverage clause, checked for internal consistency only: `covers all M` must equal the
-declared count and `covers N of the M` must name exactly the `M - N` corners it makes no claim
-about, distinct and disjoint from the declared ids — nothing committed records the frozen corner
-set, so a degraded-mode record's `M` is taken on the record's word rather than measured against
-the live spec), and fails a record
+the corner definitions are compared too, and a record covering fewer corners than `mc.json`
+declares must carry, in **Corners run** and in **Result**, the statement the runner writes for it
+(`mismatch.coverage_clause`). Otherwise the check degrades to corner ids plus the record's own
+statement, compared with the one the runner writes for the declared corners and the corners the
+statement makes no claim about — nothing committed records the frozen corner set, so those are
+taken on the record's word and a missing statement passes), and fails a record
 that also commits `campaigns/<record-id>/`; like stored corner records, it cannot re-derive
 PASS/FAIL from the bytes.
 
@@ -855,7 +888,9 @@ A measurement without a `limits` entry (edge times, per-code resistances) is a h
   `testbench/make_mm_netlist.py`; a test checks it is current). The negative control is 1 kohm in series. Any
   result depends on the assumed A_R; global sheet-resistance spread is in the 225-point records, not here.
 - **`driver-matching-mismatch`** (declared and tested, recorded one corner per record).
-  Its analysis and ten probe expressions are those of `driver-signal-quality/testbench/tb.json`:
+  Its analysis and ten probe expressions are those of `driver-signal-quality/testbench/tb.json`, and the
+  nine stimulus cards of its deck (supply, inputs, instance `xa`, the 50 pF loads, the normalized line
+  voltages) are those of the deck that file names:
   edit them there and run `python3 sim/make_driver_pex_tb.py`, whose `--check` the Python CI suite runs.
   At `sf40v36` and `fs100v36` the 180 ohm crossover control lands inside the window, so the row has no
   working sensitivity control there — `spec/decision-records/0008-xover-negative-control-load.md`

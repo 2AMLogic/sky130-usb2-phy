@@ -179,10 +179,12 @@ What it covers (mapping to issue #13's acceptance criteria):
   pairings (`test_offset_combined_half_percent_host_fast` /
   `_host_slow`) — against the max-length isochronous payload, per the
   decision record's own FIFO-depth worst-case window.
-- **Offset sweep**: `test_offset_sweep_finds_first_failure` locates the
-  design's actual first-failing combined offset (measured well beyond the
-  required ±0.5% bound); see `docs/bit-sync-budget.md` for the full
-  derivation and the measured result.
+- **Offset limit**: `test_offset_sweep_finds_first_failure` asserts the
+  combined offset at which reception is lost, in both directions: received
+  at 6.75% and lost at 7.25% with the host slow and the device fast,
+  received at 6.0% and lost at 6.5% with the host fast and the device slow
+  (the required bound is ±0.5%); see `docs/bit-sync-budget.md`, section 4,
+  for the derivation.
 - **SOP lock from all 12 oversampling phases**
   (`test_sop_lock_all_oversample_phases`). That test moves the packet's
   start across one `clk_144` period counted from reset, which leaves the

@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from conftest import track_opens
 from make_pex_dut_shims import refresh, reorder_instances
 
 
@@ -111,23 +112,12 @@ def test_reads_a_shared_deck_once(tmp_path, shims, capsys, monkeypatch):
     assert second != first
     for name in (SHIM, "second_dut.spice"):
         (bench / name).write_bytes((ROOT / RECEIVER / SHIM).read_bytes() + b"* stale\n")
-
-    results = iter([first, second])
-    reads = []
-    read_bytes = Path.read_bytes
-
-    def successive(path):
-        if path != deck:
-            return read_bytes(path)
-        reads.append(path)
-        return next(results)
-
-    monkeypatch.setattr(Path, "read_bytes", successive)
+    opened = track_opens(monkeypatch, {deck}, second)
 
     assert refresh(tmp_path, check=True) == 1
     stale = [line for line in capsys.readouterr().err.splitlines() if line.startswith("stale: ")]
     assert stale == [f"stale: {RECEIVER / SHIM}"]
-    assert reads == [deck]
+    assert opened == [deck]
 
 
 def test_renders_every_shim_of_a_cell_from_one_export_read(tmp_path, shims, monkeypatch):
@@ -141,16 +131,16 @@ def test_renders_every_shim_of_a_cell_from_one_export_read(tmp_path, shims, monk
 
     export = tmp_path / "design/netlist/differential_receiver.spice"
     source = export.read_bytes()
-    results = iter(source.replace(b"\n.ends", b"\nRprobe a b %d\n.ends" % ohms) for ohms in (20, 30))
-    read_bytes = Path.read_bytes
-    monkeypatch.setattr(Path, "read_bytes",
-                        lambda path: next(results) if path == export else read_bytes(path))
+    first, second = (source.replace(b"\n.ends", b"\nRprobe a b %d\n.ends" % ohms) for ohms in (20, 30))
+    assert second.count(b"Rprobe a b 30") == 1
+    export.write_bytes(first)
+    opened = track_opens(monkeypatch, {export}, second)
 
     assert refresh(tmp_path, check=False) == 0
     expected = original.replace(b"\n.ends", b"\nRprobe a b 20\n.ends")
     assert (bench / SHIM).read_bytes() == expected
     assert (bench / "second_dut.spice").read_bytes() == b"* second preamble\n" + expected
-    assert next(results).count(b"Rprobe a b 30") == 1  # the export was read only once
+    assert opened == [export]
 
 
 def test_symlinked_deck_selects_the_shim_beside_the_link(tmp_path, shims, capsys):

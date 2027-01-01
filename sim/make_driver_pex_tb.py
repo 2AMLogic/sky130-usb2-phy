@@ -14,6 +14,14 @@ probe they select from the same `tb.json`, by the same lookup. Each receiver kee
 selection and order, scales, limits and control, and the campaign its corners, seeds and every
 other field. A campaign that already carries them is not rewritten either.
 
+The deck both receivers name repeats the signal-quality stimulus of instance `xa`, so its nine
+`STIMULUS` cards are the schematic deck's, from the read the signal-quality deck is rendered
+from, with `xa`'s nets moved, by pin name, to the order the DUT the receivers include declares.
+Every other line is the deck's own: its header, the load resistors and the `.param` card the two
+controls replace. Nothing is written unless both receivers name one existing deck of the
+campaign's bench and one DUT, and that deck and the schematic deck each hold every stimulus card
+exactly once.
+
 Each deck a request names keeps its own preamble (the comment header and the single DUT
 `.include`, the swap point). Its circuit cards are those of the deck the schematic `tb.json`
 names, with each driver instance's nets moved, by pin name, from the schematic export's order to
@@ -21,7 +29,7 @@ the order the included DUT shim declares. The static deck leaves out the two end
 fixtures of #916, which only the schematic bench measures: each of their six cards must be in
 the schematic deck exactly once, or nothing is written.
 
-    python3 make_driver_pex_tb.py           # refresh the request, the campaign and the decks
+    python3 make_driver_pex_tb.py           # refresh the request, the campaign and the three decks
     python3 make_driver_pex_tb.py --check   # exit 1 if a committed file is stale
 """
 
@@ -54,6 +62,9 @@ ENDPOINTS = ("xvoh14k25", "rvoh14k25p", "rvoh14k25m", "xvol1k425", "rvol1k425p",
 MC_BENCH = "driver-matching-mismatch"
 MC_SPEC = f"{MC_BENCH}/testbench/mc.json"
 MC_RECEIVERS = ("match", "xover")  # rise/fall matching and crossover: the two graded rows
+MC_TITLE = "* driver-matching-mismatch -- "  # marks the deck a refresh may replace
+# Supply, complementary inputs, driver `xa`, its 50 pF loads and the supply-normalized line voltages.
+STIMULUS = ("vsup", "vctl", "btxdp", "btxdm", "xa", "cdp", "cdm", "bdpn", "bdmn")
 
 
 def schematic_probes(request, tb, definition):
@@ -85,8 +96,12 @@ def campaign_probes(campaign, tb, definition):
     return {**campaign, "receivers": receivers}
 
 
-def campaign_target(tb, definition):
-    """Yield the campaign's path and refreshed text, unless it already carries the definitions."""
+def campaign_targets(source, tb, schematic, *, pins_for):
+    """Yield the campaign's refreshed text, unless it already carries the definitions, then its deck.
+
+    Both come from one read of the campaign, so the deck refreshed is the one its receivers name.
+    """
+    definition = source / "tb.json"
     try:
         campaign = json.loads((SIM / MC_SPEC).read_text())
     except FileNotFoundError as exc:
@@ -95,79 +110,123 @@ def campaign_target(tb, definition):
     refreshed = campaign_probes(campaign, tb, definition)
     if refreshed != campaign:  # Otherwise the campaign is current in whatever layout it has.
         yield MC_SPEC, json.dumps(refreshed, indent=2) + "\n"
+    yield render_campaign_deck(campaign, source, tb, schematic, pins_for=pins_for)
 
 
-def without_cards(deck, names, where):
-    """Return `deck` without the cards named in `names`; each name must belong to exactly one card.
+def swap_cards(deck, swaps, error):
+    """Return `deck` with each card named in `swaps` replaced by the text given for it, and those cards.
 
-    A dropped card takes the `+` lines that continue it. Comments and blank lines stay.
+    Each name must belong to exactly one card of `deck`, or a ValueError opening with `error`
+    lists the strays. A named card takes the `+` lines that continue it. Comments and blank lines
+    stay. A card that ends the deck without a newline is returned with one, to fit any deck.
     """
     comments = tuple(mark.decode() for mark in COMMENTS)
-    counts = dict.fromkeys(names, 0)
+    found = {name: [] for name in swaps}
     kept = []
-    dropped = False
+    taken = None
     for line in deck.splitlines(keepends=True):
         card = line.split()
         if not card or line.lstrip().startswith(comments):
             kept.append(line)
-            continue
-        if dropped and card[0].startswith("+"):
-            continue
-        dropped = card[0] in counts
-        if dropped:
-            counts[card[0]] += 1
+        elif taken is not None and card[0].startswith("+"):
+            taken[-1] += line
+        elif card[0] in swaps:
+            taken = found[card[0]]
+            taken.append(line)
+            kept.append(swaps[card[0]])
         else:
+            taken = None
             kept.append(line)
-    stray = [f"{name} ({count})" for name, count in counts.items() if count != 1]
+    stray = [f"{name} ({len(cards)})" for name, cards in found.items() if len(cards) != 1]
     if stray:
-        raise ValueError(f"{BENCH}: {where}: expected one schematic card each for the endpoint "
-                         f"loads left out of the post-layout deck, found {', '.join(stray)}")
-    return "".join(kept)
+        raise ValueError(f"{error}, found {', '.join(stray)}")
+    cards = {name: card if card.endswith("\n") else card + "\n" for name, (card,) in found.items()}
+    return "".join(kept), cards
 
 
-def render_pex_deck(source, tb, request, title, leave_out=(), *, pins_for):
+def read_schematic_deck(source, tb):
+    """Return the path and text of the deck `source`'s tb.json names, which must include nothing."""
+    path = source / tb["netlist"]
+    text = path.read_text()
+    if deck_includes(text):
+        raise ValueError(f"{BENCH}: {path} must supply its DUT through tb.json's include field")
+    return path, text
+
+
+def rewired(cards, bench, export, dut, pins_for):
+    """Return `cards` with each driver instance's nets moved, by pin name, from `export`'s order to `dut`'s."""
+    source_pins = pins_for(export.resolve(strict=True), CELL)
+    target_pins = pins_for(dut.resolve(strict=True), CELL)
+    if sorted(source_pins) != sorted(target_pins):
+        raise ValueError(f"{bench}: {dut} pins {' '.join(target_pins)} differ from "
+                         f"{export}: {' '.join(source_pins)}")
+    return reorder_instances(cards, CELL, source_pins, target_pins)
+
+
+def render_campaign_deck(campaign, source, tb, schematic, *, pins_for):
+    """Return the path and text of the deck the `MC_RECEIVERS` name, with the schematic stimulus.
+
+    Each of the deck's `STIMULUS` cards is replaced, where it stands, by the schematic deck's,
+    with the driver instance's nets in the pin order of the DUT the receivers include. The deck
+    and that DUT are located as the mismatch runner opens them: by their literal names, beside
+    the campaign.
+    """
+    spec = SIM / MC_SPEC
+    inputs = [(rcv.get("netlist"), rcv.get("include"))
+              for rcv in campaign["receivers"] if rcv.get("id") in MC_RECEIVERS]
+    netlist, include = inputs[0]
+    if not isinstance(netlist, str) or inputs.count(inputs[0]) != len(inputs):
+        raise ValueError(f"{MC_BENCH}: {spec}: receivers {', '.join(MC_RECEIVERS)} must name the same "
+                         f"netlist and include, found {inputs}")
+    _, deck, text = read_pex_deck(SIM, MC_BENCH, netlist, MC_TITLE, literal=True)
+    dut = schematic_dut_include(spec.parent, {"include": include}, spec.name)
+
+    schematic_deck, circuit = schematic
+    circuit = rewired(circuit, MC_BENCH, schematic_dut_include(source, tb), dut, pins_for)
+    _, stimulus = swap_cards(circuit, dict.fromkeys(STIMULUS, ""), f"{MC_BENCH}: {schematic_deck}: "
+                             f"expected one card each for the stimulus shared with {deck}")
+    refreshed, _ = swap_cards(text, stimulus, f"{MC_BENCH}: {deck}: expected one card each for the "
+                              f"stimulus refreshed from {schematic_deck}")
+    return deck.relative_to(SIM.resolve()).as_posix(), refreshed
+
+
+def render_pex_deck(source, tb, schematic, request, title, leave_out=(), *, pins_for):
     """Return the path and text of the deck `request` names, rendered from `source`'s deck.
 
     The deck keeps its own preamble and DUT include. Its circuit is the schematic deck's,
     without the `leave_out` cards and with each driver instance's nets in the shim's pin order.
     """
-    schematic_deck = source / tb["netlist"]
-    schematic = schematic_deck.read_text()
-    if deck_includes(schematic):
-        raise ValueError(f"{BENCH}: {schematic_deck} must supply its DUT through tb.json's include field")
+    schematic_deck, circuit = schematic
     named, deck, text = read_pex_deck(SIM, BENCH, request["netlist"], title)
     target, header, trailing = leading_dut_include(
         text, f"{BENCH}: {named} must have a single .include, before its circuit cards")
 
-    export = schematic_dut_include(source, tb)
     shim = named.parent / expand_input_path(target)
-    source_pins = pins_for(export.resolve(strict=True), CELL)
-    target_pins = pins_for(shim.resolve(strict=True), CELL)
-    if sorted(source_pins) != sorted(target_pins):
-        raise ValueError(f"{BENCH}: {shim} pins {' '.join(target_pins)} differ from "
-                         f"{export}: {' '.join(source_pins)}")
-    body = reorder_instances(
-        without_cards(schematic, leave_out, schematic_deck), CELL, source_pins, target_pins)
+    circuit, _ = swap_cards(circuit, dict.fromkeys(leave_out, ""), f"{BENCH}: {schematic_deck}: expected one "
+                            "card each for the endpoint loads left out of the post-layout deck")
+    body = rewired(circuit, BENCH, schematic_dut_include(source, tb), shim, pins_for)
     return deck.relative_to(SIM.resolve()).as_posix(), header + trailing + body
 
 
 def targets():
-    # Both decks must see the same pin order for each shared file during this run.
-    pex_deck = partial(render_pex_deck, pins_for=cache(declared_pins))
+    # Every deck must see the same pin order for each shared file during this run.
+    pins_for = cache(declared_pins)
+    pex_deck = partial(render_pex_deck, pins_for=pins_for)
 
     source = SIM / "driver-signal-quality/testbench"
     tb = json.loads((source / "tb.json").read_text())
-    yield from campaign_target(tb, source / "tb.json")
+    schematic = read_schematic_deck(source, tb)  # one read for the two decks that share it
+    yield from campaign_targets(source, tb, schematic, pins_for=pins_for)
     request = json.loads((SIM / REQUEST).read_text())
     refreshed = schematic_probes(request, tb, source / "tb.json")
     if refreshed != request:  # Otherwise the request is current in whatever layout it has.
         yield REQUEST, json.dumps(refreshed, indent=2) + "\n"
-    yield pex_deck(source, tb, request, TITLE)
+    yield pex_deck(source, tb, schematic, request, TITLE)
 
     source = SIM / "driver-static/testbench"
     tb = json.loads((source / "tb.json").read_text())
     request = json.loads((SIM / STATIC_REQUEST).read_text())
-    yield pex_deck(source, tb, request, STATIC_TITLE, ENDPOINTS)
+    yield pex_deck(source, tb, read_schematic_deck(source, tb), request, STATIC_TITLE, ENDPOINTS)
 
 
 def main(argv):

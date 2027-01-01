@@ -30,9 +30,12 @@ differential request whose derived fields already match keeps its own layout.
 The `diff-receiver-mismatch` campaign file takes its sweep and the `spice` of
 the nine probes it selects from that same bench, on the sensitivity deck's own
 output nodes, and keeps its own limits, control, corners and execution settings.
-Both read one table of that bench's probes, each looked up once: a probe needs a
-nonblank `spice` string and no `expr` key, which the schematic runner would measure
-instead, or nothing is written.
+Its receiver entry names the Monte Carlo deck, which keeps its own header, supply
+wiring and skew and takes the six stimulus sources it shares with the sensitivity
+deck (`vsup`, `vd`, `ehalf`, `vcm08`, `vcm165`, `vcm25`) from it, in place.
+The requests and the campaign read one table of that bench's probes, each looked up
+once: a probe needs a nonblank `spice` string and no `expr` key, which the schematic
+runner would measure instead, or nothing is written.
 
 The deck those requests select is rendered too: a fixed post-layout preamble (with
 the single DUT `.include`) followed by the circuit cards of the sensitivity deck,
@@ -50,13 +53,13 @@ from pathlib import Path
 if __spec__ and __spec__.parent:
     from .harness.pex_inputs import deck_includes, expand_input_path
     from .make_pex_dut_shims import (
-        declared_pins, read_pex_deck, reorder_instances, schematic_dut_include,
+        COMMENTS, declared_pins, read_pex_deck, reorder_instances, schematic_dut_include,
     )
     from .tb_targets import refresh_existing, schematic_spice
 else:
     from harness.pex_inputs import deck_includes, expand_input_path
     from make_pex_dut_shims import (
-        declared_pins, read_pex_deck, reorder_instances, schematic_dut_include,
+        COMMENTS, declared_pins, read_pex_deck, reorder_instances, schematic_dut_include,
     )
     from tb_targets import refresh_existing, schematic_spice
 
@@ -67,6 +70,11 @@ MC_SPEC = f"{MC_BENCH}/testbench/mc.json"
 DIFF_MC_BENCH = "diff-receiver-mismatch"
 DIFF_MC_SPEC = f"{DIFF_MC_BENCH}/testbench/mc.json"
 DIFF_MC_RECEIVER = "diff"
+# The stimulus cards the differential Monte Carlo deck declares exactly as the sensitivity
+# deck does; everything else in that deck (header, direct VDD wiring, split skew) is its own.
+DIFF_MC_SOURCES = ("vsup", "vd", "ehalf", "vcm08", "vcm165", "vcm25")
+# Full-line comment marks ngspice steps over to join a later "+" continuation.
+COMMENT_MARKS = tuple(mark.decode() for mark in COMMENTS)
 ANALYSIS = {"kind": "dc", "args": "vin 0 3.0 0.001"}
 CIRCUIT_BODY = """vsup vdd 0 dc 3.3
 vi vdd vddr dc 0
@@ -382,14 +390,91 @@ def pex_targets(bench, analysis, measurements, render_deck, *, cell, pins, basen
         yield deck.relative_to(SIM.resolve()).as_posix(), render_deck(include)
 
 
-def mc_campaign(rel, text, sweeps, probes):
-    """The mismatch campaign `text` with each receiver's sweep and shared probes re-rendered.
+def source_lines(deck, names, where):
+    """The line index of each named source's single one-line card in `deck`, keyed by name.
 
-    `sweeps` and `probes` are keyed by receiver id. Only the analysis and the `spice` of
-    the probes the receiver's bench defines are replaced, in place; the receiver's probe
-    selection and order, limits, control and the campaign's corners, seeds and execution
-    settings stay as written.
+    A card is found by the first token of its first line, as ngspice reads it: case-
+    insensitive, and a blank or comment line is no card. A source that is missing or
+    declared twice, or whose card a later `+` line continues (ngspice joins one across
+    the comments and blank lines between), cannot be copied line for line and is refused.
     """
+    found = {}
+    continued = set()
+    card = None
+    for index, line in enumerate(deck.splitlines(keepends=True)):
+        tokens = line.split()
+        if not tokens or tokens[0].startswith(COMMENT_MARKS):
+            continue
+        if tokens[0].startswith("+"):
+            if card is not None:
+                continued.add(card)
+        else:
+            card = index
+            found.setdefault(tokens[0].lower(), []).append(index)
+    for name in names:
+        cards = found.get(name.lower(), [])
+        if len(cards) != 1:
+            raise ValueError(f"{where}: expected one {name} source card, found {len(cards)}")
+        if cards[0] in continued:
+            raise ValueError(f"{where}: the {name} source card is continued by a + line; "
+                             "a shared source must be a one-line card")
+    return {name: found[name.lower()][0] for name in names}
+
+
+def shared_sources_deck(deck, stimulus, names, deck_rel, stimulus_rel):
+    """`deck` with the card of each named source replaced by the stimulus deck's card.
+
+    Both decks must declare each source exactly once as a one-line card. Every other
+    line of `deck`, its header included, stays as written.
+    """
+    sources = source_lines(stimulus, names, stimulus_rel)
+    targets = source_lines(deck, names, deck_rel)
+    lines = deck.splitlines(keepends=True)
+    stimulus_lines = stimulus.splitlines(keepends=True)
+    for name in names:
+        lines[targets[name]] = stimulus_lines[sources[name]]
+    return "".join(lines)
+
+
+def receiver_deck(rel, rcv):
+    """The existing deck the runner stages for receiver `rcv` of the campaign at `rel`.
+
+    The runner reads `testbench/<netlist>` beside the campaign, literally
+    (harness/mismatch.py build_body), so that is the file refreshed. It must be an
+    existing deck under that directory and not the campaign itself: a deck that shares
+    sources is refreshed in place, never generated.
+    """
+    netlist = rcv.get("netlist")
+    testbench = (SIM / rel).parent
+    deck = testbench / netlist if isinstance(netlist, str) and netlist else None
+    resolved = deck.resolve() if deck is not None else None
+    if (resolved is None or not deck.is_file()
+            or not resolved.is_relative_to(testbench.resolve())
+            or resolved == (SIM / rel).resolve()):
+        raise ValueError(f"{rel}: receiver {rcv.get('id')!r} must stage an existing deck under "
+                         f"{testbench.relative_to(SIM).as_posix()}/ other than the campaign; "
+                         f"netlist is {netlist!r}")
+    return deck
+
+
+def mc_campaign(rel, sweeps, probes, *, sources=None):
+    """Yield the refreshed mismatch campaign `rel`, then each receiver's deck sharing `sources`.
+
+    The campaign is refreshed from the bench definitions, never generated. `sweeps` and
+    `probes` are keyed by receiver id. Only the analysis and the `spice` of the probes the
+    receiver's bench defines are replaced, in place; the receiver's probe selection and
+    order, limits, control and the campaign's corners, seeds and execution settings stay
+    as written.
+
+    `sources` is `(stimulus rel, stimulus text, names)`: beside the campaign, each receiver
+    in `sweeps` yields the deck it stages (`receiver_deck`) with the card of each named
+    source replaced by the stimulus deck's (`shared_sources_deck`).
+    """
+    try:
+        text = (SIM / rel).read_text()
+    except FileNotFoundError as exc:
+        raise ValueError(f"{rel} is missing; it is refreshed from the bench definitions, "
+                         "never generated") from exc
     campaign = json.loads(text)
     receivers = {rcv["id"]: rcv for rcv in campaign["receivers"]}
     for rid, sweep in sweeps.items():
@@ -400,16 +485,14 @@ def mc_campaign(rel, text, sweeps, probes):
         for name, measure in rcv["measure"].items():
             if name in probes[rid]:
                 measure["spice"] = probes[rid][name]
-    return json.dumps(campaign, indent=2) + "\n"
-
-
-def campaign_text(rel):
-    """The committed campaign `rel`: refreshed from the bench definitions, never generated."""
-    try:
-        return (SIM / rel).read_text()
-    except FileNotFoundError as exc:
-        raise ValueError(f"{rel} is missing; it is refreshed from the bench definitions, "
-                         "never generated") from exc
+    yield rel, json.dumps(campaign, indent=2) + "\n"
+    if sources is not None:
+        stimulus_rel, stimulus, names = sources
+        for rid in sweeps:
+            deck = receiver_deck(rel, receivers[rid])
+            deck_rel = deck.relative_to(SIM).as_posix()
+            yield deck_rel, shared_sources_deck(deck.read_text(), stimulus, names,
+                                                deck_rel, stimulus_rel)
 
 
 def targets():
@@ -447,14 +530,17 @@ def targets():
         preserve_formatting=True,
     )
 
-    yield MC_SPEC, mc_campaign(MC_SPEC, campaign_text(MC_SPEC),
-                               {leaf: ANALYSIS for leaf in LEAVES},
-                               {leaf: probe_cards(params(leaf)["rxdd"]) for leaf in LEAVES})
+    yield from mc_campaign(MC_SPEC, {leaf: ANALYSIS for leaf in LEAVES},
+                           {leaf: probe_cards(params(leaf)["rxdd"]) for leaf in LEAVES})
     # The differential campaign selects nine of the sensitivity bench's 18 probes on the
-    # sensitivity deck's own nodes, so its tables are the bench's own, unsubstituted.
-    yield DIFF_MC_SPEC, mc_campaign(DIFF_MC_SPEC, campaign_text(DIFF_MC_SPEC),
-                                    {DIFF_MC_RECEIVER: tb["analysis"]},
-                                    {DIFF_MC_RECEIVER: spice})
+    # sensitivity deck's own nodes, so its tables are the bench's own, unsubstituted. Its
+    # deck keeps its own header, supply wiring and skew, and takes the six stimulus sources
+    # it shares with the sensitivity deck from it.
+    yield from mc_campaign(
+        DIFF_MC_SPEC, {DIFF_MC_RECEIVER: tb["analysis"]},
+        {DIFF_MC_RECEIVER: spice},
+        sources=(f"diff-receiver-sensitivity/testbench/{tb['netlist']}", schematic, DIFF_MC_SOURCES),
+    )
 
 
 def main(argv):
