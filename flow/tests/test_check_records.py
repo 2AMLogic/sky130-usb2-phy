@@ -65,12 +65,18 @@ POSTLAYOUT_REQUESTS = (
 
 
 @pytest.fixture
-def sandbox(tmp_path: Path) -> Path:
-    """A self-contained copy of flow/ that a test may corrupt freely.
+def flow_requests(tmp_path: Path) -> Path:
+    """A scratch flow/ holding the documents every lint reads, and no records yet.
 
-    Seeded from the real committed evidence, so a test that breaks one field is
-    breaking a record that would otherwise pass -- the fixture cannot silently
-    drift into "vacuously failing for an unrelated reason".
+    The corner matrix, the DRC deck coverage document and the stub's six
+    request templates. The lint requires those six whichever experiments it is
+    given (`check_records.REQUEST_REQUIREMENTS`), so they are here even for a
+    fixture that carries none of the stub's records.
+
+    Each sandbox fixture below adds its own experiments' records to this
+    directory, and only `sandbox` adds the stub's. A test of another
+    experiment that needs the stub's records too asks for `sandbox` beside its
+    own fixture: both fill this one directory.
     """
     dest = tmp_path / "flow"
     dest.mkdir()
@@ -85,10 +91,22 @@ def sandbox(tmp_path: Path) -> Path:
         "request-drc-utmi_stub.json",
     ):
         shutil.copy2(FLOW_DIR / name, dest / name)
-    shutil.copytree(
-        FLOW_DIR / "smoke-utmi_stub" / "records", dest / "smoke-utmi_stub" / "records"
-    )
     return dest
+
+
+@pytest.fixture
+def sandbox(flow_requests: Path) -> Path:
+    """A self-contained copy of flow/ that a test may corrupt freely.
+
+    `flow_requests` plus the retired stub's records. Seeded from the real
+    committed evidence, so a test that breaks one field is breaking a record
+    that would otherwise pass -- the fixture cannot silently drift into
+    "vacuously failing for an unrelated reason".
+    """
+    shutil.copytree(
+        FLOW_DIR / "smoke-utmi_stub" / "records", flow_requests / "smoke-utmi_stub" / "records"
+    )
+    return flow_requests
 
 
 def run_lint(sandbox: Path, *extra: str) -> tuple[int, check_records.Findings]:
@@ -239,6 +257,34 @@ def test_utmi_record_lint_runs_without_importing_flow_drivers():
 def test_sandbox_baseline_is_clean(sandbox: Path):
     code, findings = run_lint(sandbox)
     assert code == 0, f"the fixture is not clean before corruption: {findings.items}"
+
+
+SANDBOX_EXPERIMENTS = {
+    "sandbox": ["smoke-utmi_stub"],
+    "synth_sandbox": ["utmi-top"],
+    "analog_sandbox": ["analog-layout-differential_receiver"],
+    "multi_analog_sandbox": [
+        "analog-layout-differential_driver",
+        "analog-layout-differential_receiver",
+    ],
+    "phys_sandbox": ["utmi-top"],
+    "postlayout_sandbox": ["utmi-top"],
+}
+
+
+@pytest.mark.parametrize("fixture", SANDBOX_EXPERIMENTS)
+def test_each_sandbox_fixture_carries_only_its_own_experiments(
+    request: pytest.FixtureRequest, fixture: str
+):
+    """A fixture's lint reads its own experiments' records and manifests, and no other's.
+
+    The lint scans every `records/` directory it finds, so a fixture that also
+    carried the stub's would fail on a fault in the stub's manifest, and every
+    test built on it would copy and scan the stub's records (issue #2024).
+    """
+    flow_dir: Path = request.getfixturevalue(fixture)
+    experiments = sorted(p.parent.name for p in flow_dir.glob("*/records"))
+    assert experiments == SANDBOX_EXPERIMENTS[fixture]
 
 
 # --------------------------------------------------------------------------
@@ -714,8 +760,8 @@ MISSING = "MANIFEST.sha256 is missing -- records cannot be verified"
 
 
 @pytest.fixture
-def git_sandbox(phys_sandbox: Path) -> Path:
-    """`phys_sandbox` committed to a throwaway git repo, on a branch at `main`'s tip.
+def git_sandbox(sandbox: Path, phys_sandbox: Path) -> Path:
+    """`sandbox` and `phys_sandbox` committed to a throwaway git repo, on a branch at `main`'s tip.
 
     The repo root is the sandbox's parent, so the flow dir is `<root>/flow` and
     merge-base(`main`, HEAD) is the tip itself: layer 2 compares the working
@@ -869,7 +915,10 @@ def test_live_manifest_is_read_once_per_lint(
 
 
 def test_each_live_manifest_is_read_once_in_the_disk_only_lint(
-    phys_sandbox: Path, monkeypatch: pytest.MonkeyPatch, manifest_parses: Counter[str]
+    sandbox: Path,
+    phys_sandbox: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    manifest_parses: Counter[str],
 ):
     """With `--no-git`, layer 1 reads and parses each live manifest once."""
     manifests = sorted(phys_sandbox.glob("*/records/MANIFEST.sha256"))
@@ -1030,7 +1079,7 @@ def test_a_records_dir_that_appears_after_its_failed_check_stops_the_lint(
 
 
 def test_an_existing_empty_records_dir_is_scanned_and_reported_as_empty(
-    phys_sandbox: Path, monkeypatch: pytest.MonkeyPatch
+    sandbox: Path, phys_sandbox: Path, monkeypatch: pytest.MonkeyPatch
 ):
     """An empty `records/` is a directory the scan found nothing in, not one it
     could not open: the lint goes on, and the finding reaches the regular report
@@ -2087,29 +2136,15 @@ def test_every_standing_stub_record_discloses_the_correspondence_artifact():
 # Synthesis-only records (experiment `utmi-top`, issue #104)
 # --------------------------------------------------------------------------
 @pytest.fixture
-def synth_sandbox(sandbox: Path) -> Path:
-    """The `sandbox` plus the `utmi-top` experiment's synthesis-only records.
+def synth_sandbox(flow_requests: Path) -> Path:
+    """`flow_requests` plus the `utmi-top` requests and synthesis-only records.
 
     The physical records that live beside them (issue #117) cite artifacts
     and layout copies under the real repo root, which this sandbox does not
     carry; they get their own `phys_sandbox`. The manifest is filtered to the
     copied records so layer 1 of the append-only check stays consistent.
     """
-    shutil.copy2(
-        FLOW_DIR / "request-synth-usb_utmi_top.json", sandbox / "request-synth-usb_utmi_top.json"
-    )
-    for stage in ("par", "sta", "extract", "lvs", "drc"):
-        name = f"request-{stage}-usb_utmi_top.json"
-        shutil.copy2(FLOW_DIR / name, sandbox / name)
-    for name in (
-        "request-sta-clk_144-usb_utmi_top.json",
-        "request-sta-clk_utmi-usb_utmi_top.json",
-        "request-sta-cdc-usb_utmi_top.json",
-        *POSTLAYOUT_REQUESTS,
-    ):
-        shutil.copy2(FLOW_DIR / name, sandbox / name)
-    copy_current_records(sandbox, "utmi-top", kinds={"synthesis-only"})
-    return sandbox
+    return utmi_top_sandbox(flow_requests, kinds={"synthesis-only"})
 
 
 def current_records(metas: dict[str, dict]) -> set[str]:
@@ -2190,7 +2225,7 @@ def current_record_names(experiment: str, kinds: frozenset[str]) -> tuple[str, .
     return tuple(sorted(f"{rid}.md" for rid in current))
 
 
-def copy_current_records(sandbox: Path, experiment: str, kinds: set[str]) -> None:
+def copy_current_records(flow_dir: Path, experiment: str, kinds: set[str]) -> None:
     """Copy `experiment`'s `current_records` of the given `kinds` with their manifest lines.
 
     Older generations stay behind: every lint of a sandbox would read them,
@@ -2198,7 +2233,7 @@ def copy_current_records(sandbox: Path, experiment: str, kinds: set[str]) -> Non
     all of them.
     """
     records_src = FLOW_DIR / experiment / "records"
-    records = sandbox / experiment / "records"
+    records = flow_dir / experiment / "records"
     records.mkdir(parents=True)
     names = current_record_names(experiment, frozenset(kinds))
     retained = tuple(f"  {name}" for name in names)
@@ -2932,10 +2967,12 @@ ANALOG_EXPERIMENT = "analog-layout-differential_receiver"
 
 
 @pytest.fixture
-def analog_sandbox(sandbox: Path) -> Path:
-    """The `sandbox` plus the current analog layout records of the receiver experiment."""
-    copy_current_records(sandbox, ANALOG_EXPERIMENT, kinds={check_records.RECORD_KIND_ANALOG_LAYOUT})
-    return sandbox
+def analog_sandbox(flow_requests: Path) -> Path:
+    """`flow_requests` plus the current analog layout records of the receiver experiment."""
+    copy_current_records(
+        flow_requests, ANALOG_EXPERIMENT, kinds={check_records.RECORD_KIND_ANALOG_LAYOUT}
+    )
+    return flow_requests
 
 
 def mutate_analog(sandbox: Path, mutate) -> check_records.Findings:
@@ -3421,11 +3458,13 @@ STALE_TAIL = " -- the record is stale; re-run the flow and mint a new record"
 
 
 @pytest.fixture
-def multi_analog_sandbox(sandbox: Path) -> Path:
-    """The `sandbox` plus the current analog layout records of two experiments."""
+def multi_analog_sandbox(flow_requests: Path) -> Path:
+    """`flow_requests` plus the current analog layout records of two experiments."""
     for experiment in ANALOG_EXPERIMENTS:
-        copy_current_records(sandbox, experiment, kinds={check_records.RECORD_KIND_ANALOG_LAYOUT})
-    return sandbox
+        copy_current_records(
+            flow_requests, experiment, kinds={check_records.RECORD_KIND_ANALOG_LAYOUT}
+        )
+    return flow_requests
 
 
 def analog_record_names(sandbox: Path, standing: bool) -> set[str]:
@@ -4608,9 +4647,13 @@ def test_each_lint_lists_the_rtl_sources_for_itself(
 
 
 def test_lint_without_a_digital_record_never_lists_the_rtl_sources(
-    multi_analog_sandbox: Path, monkeypatch: pytest.MonkeyPatch
+    sandbox: Path, multi_analog_sandbox: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    """On demand means absent: no digital record to judge, no listing."""
+    """On demand means absent: no digital record to judge, no listing.
+
+    `sandbox` keeps the stub's full-flow records in the lint: no rule judges
+    them against the listing either.
+    """
     globs = serve_rtl_sources(monkeypatch, {"now": committed_rtl_sources()})
     assert not any(digital_record_names(multi_analog_sandbox).values())
 
@@ -5342,17 +5385,17 @@ UTMI_TOP_REQUESTS = (
 )
 
 
-def utmi_top_sandbox(sandbox: Path, kinds: set[str]) -> Path:
-    """The `sandbox` plus the `utmi-top` requests and the `current_records` of `kinds`."""
+def utmi_top_sandbox(flow_dir: Path, kinds: set[str]) -> Path:
+    """Add the `utmi-top` requests and the `current_records` of `kinds` to `flow_dir`."""
     for name in UTMI_TOP_REQUESTS:
-        shutil.copy2(FLOW_DIR / name, sandbox / name)
-    copy_current_records(sandbox, "utmi-top", kinds=kinds)
-    return sandbox
+        shutil.copy2(FLOW_DIR / name, flow_dir / name)
+    copy_current_records(flow_dir, "utmi-top", kinds=kinds)
+    return flow_dir
 
 
 @pytest.fixture
-def phys_sandbox(sandbox: Path) -> Path:
-    """The `sandbox` plus the `utmi-top` synthesis-only and physical records and requests.
+def phys_sandbox(flow_requests: Path) -> Path:
+    """`flow_requests` plus the `utmi-top` synthesis-only and physical records and requests.
 
     A physical record cites envelopes and `layout/` copies under the real repo
     root, and the lint reads them from there (`check_hashed_entries`,
@@ -5360,7 +5403,7 @@ def phys_sandbox(sandbox: Path) -> Path:
     only; a test that wants a different envelope edits the RECORD, which is
     exactly the fabrication the lint must catch.
     """
-    return utmi_top_sandbox(sandbox, kinds={"synthesis-only", "physical"})
+    return utmi_top_sandbox(flow_requests, kinds={"synthesis-only", "physical"})
 
 
 def artifact_row(meta: dict, name: str) -> dict:
@@ -6450,9 +6493,13 @@ def test_missing_spef_is_reported_by_every_record_that_cites_it(
 
 
 def test_lint_without_a_postlayout_record_never_opens_the_spef(
-    phys_sandbox: Path, monkeypatch: pytest.MonkeyPatch
+    sandbox: Path, phys_sandbox: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    """On demand means absent: no post-layout record, no citation, no open."""
+    """On demand means absent: no post-layout record, no citation, no open.
+
+    `sandbox` keeps the stub's full-flow records in the lint beside the
+    synthesis-only and physical ones: none of the three kinds cites the SPEF.
+    """
     opens = serve_one_file(monkeypatch, SPEF_PATH, {"now": REBUILT_SPEF})
     assert postlayout_chain(phys_sandbox) == ([], [])
 
@@ -7009,9 +7056,20 @@ CLI_SITES = [
 
 @pytest.mark.parametrize(("fixture", "pick", "dotted", "value", "check", "template"), CLI_SITES)
 def test_wrong_typed_scalar_leaf_exits_1_with_the_report_and_no_traceback(
-    request: pytest.FixtureRequest, fixture: str, pick, dotted: str, value, check: str, template: str
+    request: pytest.FixtureRequest,
+    sandbox: Path,
+    fixture: str,
+    pick,
+    dotted: str,
+    value,
+    check: str,
+    template: str,
 ):
-    """The CLI: exit 1 for the finding, the whole report on stdout, nothing on stderr."""
+    """The CLI: exit 1 for the finding, the whole report on stdout, nothing on stderr.
+
+    `sandbox` keeps the stub's records in every site's report, beside the
+    site's own experiment.
+    """
     flow_dir: Path = request.getfixturevalue(fixture)
     record = pick(flow_dir)
     meta = read_meta(record)
@@ -7200,15 +7258,17 @@ def test_hashes_by_path_leaves_out_every_path_that_is_not_a_string():
 # even while the checkout's own copy stays valid.
 # --------------------------------------------------------------------------
 @pytest.fixture
-def postlayout_sandbox(sandbox: Path) -> Path:
-    """The `sandbox` plus the `utmi-top` requests and `current_records` of every kind.
+def postlayout_sandbox(flow_requests: Path) -> Path:
+    """`flow_requests` plus the `utmi-top` requests and `current_records` of every kind.
 
     The post-layout records cite the physical records beside them and, like
     those, envelopes and `layout/` copies under the real repo root, which the
     lint reads from there; the sandbox carries the records and their manifest
     only.
     """
-    return utmi_top_sandbox(sandbox, kinds={"synthesis-only", "physical", "postlayout-verification"})
+    return utmi_top_sandbox(
+        flow_requests, kinds={"synthesis-only", "physical", "postlayout-verification"}
+    )
 
 
 def postlayout_citations(records: Path) -> dict[str, str]:
