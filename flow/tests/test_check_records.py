@@ -7400,23 +7400,17 @@ def newest_record(flow_dir: Path, kind: str | None) -> Path:
     return records[-1]
 
 
-def block_at(container, parts: list[str], label: str) -> tuple[dict, str | int, str]:
+def block_at(container, parts: list[str], label: str) -> tuple[dict, str, str]:
     """`(holder, key, label)`: the first place a table path lands in `container`.
 
     The tests' own reading of the path grammar -- `name` for a key of an
-    object, `name[]` for the object elements of an array, `name{}` for the
-    values of an object -- written out separately so a test does not lean on
-    the lint's walker to find what that walker might have missed.
+    object, `name{}` for the values of an object -- written out separately so a
+    test does not lean on the lint's walker to find what that walker might have
+    missed.
     """
     first, *rest = parts
-    name = first.rstrip("[]{}")
-    step = first[len(name):]
-    if step == "[]":
-        index = next(i for i, e in enumerate(container[name]) if isinstance(e, dict))
-        if not rest:
-            return container[name], index, f"{label}{name}[{index}]"
-        return block_at(container[name][index], rest, f"{label}{name}[{index}].")
-    if step == "{}":
+    name = first.removesuffix("{}")
+    if name != first:
         key = next(iter(container[name]))
         if not rest:
             return container[name], key, f"{label}{name}.{key}"
@@ -7660,39 +7654,40 @@ RIGHT_SHAPE = {
 }
 
 
+def test_every_table_path_is_plain_or_ends_in_one_values_step():
+    """The walker reads a plain path, or one ending in a single `name{}` step.
+
+    Any other spelling (`name[]`, or `name{}` before the last segment) would be
+    taken for a literal key no record has, so its block would go unchecked
+    without a word. Both test helpers build their trees from the same spelling,
+    so the table-driven tests alone would not notice.
+    """
+    for dotted in check_records.META_SHAPES:
+        assert all(map(str.isidentifier, dotted.removesuffix("{}").split("."))), dotted
+
+
 def well_shaped(dotted: str, terminal):
     """A metadata tree with every segment of `dotted` well shaped, ending in `terminal`.
 
-    Returns the tree, the container holding the terminal, its key or index,
-    and the label the lint gives it. A `name[]` segment gets one object
-    element and a `name{}` segment two values, of which `first` is the
-    terminal, so a test can watch the sibling survive.
+    Returns the tree, the container holding the terminal, its key, and the
+    label the lint gives it. A `name{}` segment gets two values, of which
+    `first` is the terminal, so a test can watch the sibling survive.
     """
     meta: dict = {}
     if dotted in check_records.META_SHAPE_ONLY_FOR:
         meta["record_kind"] = check_records.META_SHAPE_ONLY_FOR[dotted]
     node = meta
     label = ""
-    parts = dotted.split(".")
-    for i, part in enumerate(parts):
-        name = part.rstrip("[]{}")
-        step = part[len(name):]
-        last = i == len(parts) - 1
-        if step == "[]":
-            node[name] = [terminal if last else {}]
-            label, holder, key, node = f"{label}{name}[0]", node[name], 0, node[name][0]
-        elif step == "{}":
-            node[name] = {"first": terminal if last else {}}
-            if last:
-                node[name]["second"] = RIGHT_SHAPE[check_records.META_SHAPES[dotted]]
-            label = f"{label}{name}.first"
-            holder, key, node = node[name], "first", node[name]["first"]
-        else:
-            node[name] = terminal if last else {}
-            label, holder, key, node = f"{label}{name}", node, name, node[name]
-        if not last:
-            label += "."
-    return meta, holder, key, label
+    *parents, last = dotted.split(".")
+    for name in parents:
+        node[name] = {}
+        label, node = f"{label}{name}.", node[name]
+    name = last.removesuffix("{}")
+    if name == last:
+        node[name] = terminal
+        return meta, node, name, f"{label}{name}"
+    node[name] = {"first": terminal, "second": RIGHT_SHAPE[check_records.META_SHAPES[dotted]]}
+    return meta, node[name], "first", f"{label}{name}.first"
 
 
 def short(dotted: str) -> str:
