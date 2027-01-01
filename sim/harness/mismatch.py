@@ -551,6 +551,18 @@ def _fmt(x):
     return "-" if x is None else (f"{x:.6g}" if isinstance(x, float) else str(x))
 
 
+def coverage_clause(covered: list[str], declared: list[str]) -> str:
+    """How a record covering the corner ids `covered` states its coverage of the `declared` ones.
+
+    `render_record` writes this text and `mismatch_lint.stored_coverage` compares a record with it.
+    """
+    uncovered = [c for c in declared if c not in covered]
+    if not uncovered:
+        return f"covers all {len(declared)} corner(s) mc.json declares"
+    return (f"covers {len(covered)} of the {len(declared)} corner(s) mc.json declares and "
+            f"makes no claim about {', '.join(f'`{c}`' for c in uncovered)}")
+
+
 def render_record(spec: dict, rid: str, m: dict, stored: tuple[str, list[dict]], supersedes: str = "") -> str:
     """The record text. `stored` is the published store manifest's sha256 and rows (`es.store_run`)."""
     manifest_sha, rows = stored
@@ -562,11 +574,8 @@ def render_record(spec: dict, rid: str, m: dict, stored: tuple[str, list[dict]],
     # state the coverage in the record text: a corner-scoped record must not be skim-read as full
     declared_ids = [c["id"] for c in spec["corners"]]
     covered_ids = [c["id"] for c in m["corners"]]
-    uncovered = [c for c in declared_ids if c not in covered_ids]
-    coverage = (f"covers all {len(declared_ids)} corner(s) mc.json declares" if not uncovered
-                else f"covers {len(covered_ids)} of the {len(declared_ids)} corner(s) mc.json declares and "
-                     f"makes no claim about {', '.join(f'`{c}`' for c in uncovered)}")
-    scoped = f" -- this record {coverage}" if uncovered else ""
+    coverage = coverage_clause(covered_ids, declared_ids)
+    scoped = f" -- this record {coverage}" if set(declared_ids) - set(covered_ids) else ""
     lines = [
         f"# {m['experiment']} -- {rid}", "",
         f"- **Record ID**: {rid}",
