@@ -19,8 +19,9 @@ from harness import evidence_store as _es, matrix as _mx  # noqa: E402
 from harness.integrity import sha256_file  # noqa: E402
 
 
-def fake_put_file(path, name, manifest):
-    """Stand-in for `klt artifact put`: appends a valid manifest entry, touches no network."""
+def fake_put_file(path, name, manifest, *, newline=None):
+    """Stand-in for `klt artifact put`: appends a valid manifest entry, touches no network.
+    `newline` is the manifest's line ending as `open` takes it: the host's own by default."""
     import hashlib
 
     data = Path(path).read_bytes()
@@ -34,7 +35,7 @@ def fake_put_file(path, name, manifest):
     # waits stalled single tests for most of a minute (#1910). `klt artifact put` swaps in a new
     # file on every put as well.
     manifest.unlink(missing_ok=True)
-    manifest.write_text(json.dumps(m, indent=2) + "\n")
+    manifest.write_text(json.dumps(m, indent=2) + "\n", newline=newline)
 
 
 @pytest.fixture(autouse=True)

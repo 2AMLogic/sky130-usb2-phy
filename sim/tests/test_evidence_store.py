@@ -8,6 +8,7 @@ import json
 import re
 import subprocess
 import sys
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -219,12 +220,7 @@ def test_rerun_of_a_stored_manifest_is_refused(sandbox, monkeypatch, tmp_path):
 def crlf_put(monkeypatch):
     """`klt artifact put` on a host whose manifest has CRLF line endings: bytes a re-serialisation
     of the entries would not give."""
-
-    def put(path, name, manifest):
-        fake_put_file(path, name, manifest)
-        manifest.write_bytes(manifest.read_text().replace("\n", "\r\n").encode())
-
-    monkeypatch.setattr(es, "put_file", put)
+    monkeypatch.setattr(es, "put_file", partial(fake_put_file, newline="\r\n"))
 
 
 def edit_scratch_after_validation(monkeypatch, scratch, drop):
