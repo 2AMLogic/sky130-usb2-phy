@@ -10,6 +10,7 @@ itself; that is the recorded 45-corner run.
 import json
 import re
 import shutil
+from itertools import permutations
 from pathlib import Path
 
 import pytest
@@ -641,10 +642,16 @@ def test_pex_deck_bad_destination_is_refused_before_any_write(tmp_path, monkeypa
 
 
 def assert_both_requests_stage_the_shim(deck, shim, tmp_path):
+    """Both requests stage the validated deck and `shim`, every DUT instance wired to its pins."""
+    header = next(line for line in shim.read_text().splitlines() if line.startswith(".subckt"))
+    cell, *pins = header.split()[1:]
     for name in ("tb.json", "tb-full.json"):
-        _, _, includes, _ = pex_runner.stage_inputs(
+        _, staged_deck, includes, _ = pex_runner.stage_inputs(
             deck.parent / name, tmp_path / "stage" / name, tmp_path)
         assert [p.read_bytes() for p in includes] == [shim.read_bytes()]
+        instances = [line.split() for line in staged_deck.read_text().splitlines()
+                     if line.split()[-1:] == [cell]]
+        assert instances and all(len(card[1:-1]) == len(pins) for card in instances)
 
 
 PEX_DECKS = {
@@ -655,8 +662,10 @@ PEX_DECKS = {
 
 
 def test_shared_pex_decks_are_validated_once_per_invocation(monkeypatch):
-    watched = {SIM / rel for rel, _ in PEX_DECKS.values()}
-    watched.add((SIM / DIFF_PEX_DECK).with_name(DIFF_PEX_SHIM))
+    """Each deck and the shim it includes are read exactly once per invocation."""
+    watched = set()
+    for rel, shim in PEX_DECKS.values():
+        watched |= {SIM / rel, (SIM / rel).with_name(shim)}
     opened = track_opens(monkeypatch, watched)
 
     for _ in range(2):
@@ -791,3 +800,134 @@ def test_pex_deck_without_a_working_dut_include_is_refused(tmp_path, monkeypatch
 def test_legacy_45_report_is_not_a_225_variant_record(lbl):
     probs = rs.evaluate(report(), RES.points(), rs.resolve_tb(tb_of(lbl), "resistor-sets"))[1]
     assert any("missing from report" in p for p in probs)
+
+
+# ---- one pin map wires every single-ended deck (#1956)
+
+SE_DECKS = (
+    "se-receiver-{lbl}-thresholds/testbench/se_rx_{lbl}_tb.spice",
+    "se-receiver-mismatch/testbench/se_rx_{lbl}_mc_tb.spice",
+    "se-receiver-{lbl}-pex/testbench/se_rx_{lbl}_pex_tb.spice",
+)
+
+
+def xrx_lines(text):
+    """The DUT instance cards of a single-ended deck."""
+    return [line for line in text.splitlines() if line.startswith("xrx ")]
+
+
+@pytest.mark.parametrize("lbl", LINES)
+def test_one_pin_map_wires_every_deck_in_both_netlists_orders(lbl):
+    """The map is keyed in the design export's pin order and the shim declares its sorted
+    keys; the threshold, Monte Carlo and PEX decks each carry the instance it renders."""
+    p = gen.params(lbl)
+    nets = p["nets"]
+    cell = p["cell"]
+    export = REPO / f"design/netlist/{cell}.spice"
+    shim = pex_deck_path(SIM, lbl).with_name(f"{cell}_pex_dut.spice")
+    assert list(nets) == gen.declared_pins(export, cell)
+    assert sorted(nets) == gen.declared_pins(shim, cell)
+
+    schematic_order = f"xrx {' '.join(nets.values())} {cell}"
+    mc = {**nets, p["rxout"]: p["rxdd"]}
+    expected = (
+        schematic_order,
+        f"xrx {' '.join(mc.values())} {cell}",
+        f"xrx {' '.join(nets[pin] for pin in sorted(nets))} {cell}",
+    )
+    for rel, instance in zip(SE_DECKS, expected):
+        assert xrx_lines((SIM / rel.format(lbl=lbl)).read_text()) == [instance]
+
+
+def test_a_renamed_supply_node_in_the_pin_map_reaches_all_six_decks(tmp_path, monkeypatch):
+    """No deck keeps a positional copy of the wiring: a node renamed in the map is renamed
+    on the instance line of every deck, and nothing else in a deck moves."""
+    tmp_path = copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", tmp_path)
+    original = gen.params
+    monkeypatch.setattr(gen, "params", lambda leaf: {**original(leaf), "nets": {**original(leaf)["nets"], "VDD": "vdda"}})
+    decks = [tmp_path / rel.format(lbl=lbl) for lbl in LINES for rel in SE_DECKS]
+    before = [deck.read_bytes() for deck in decks]
+
+    assert gen.main(["--check"]) == 1
+    assert gen.main([]) == 0
+    assert gen.main(["--check"]) == 0
+    for deck, was in zip(decks, before):
+        now = deck.read_bytes()
+        (old,), (new,) = xrx_lines(was.decode()), xrx_lines(now.decode())
+        assert " vddr " in old and " vdda " in new and "vddr" not in new
+        assert now.replace(new.encode(), old.encode()) == was
+
+
+WRONG_ORDERS = [order for order in permutations(range(4)) if order != (0, 1, 2, 3)]
+
+
+@pytest.mark.parametrize("lbl", LINES)
+@pytest.mark.parametrize("order", WRONG_ORDERS, ids=["".join(map(str, order)) for order in WRONG_ORDERS])
+def test_pex_shim_in_a_wrong_pin_order_is_refused_before_any_write(tmp_path, monkeypatch, capsys, lbl, order):
+    """Every other permutation of the shim's pins puts some net on the wrong pin for both
+    legs, so refresh and `--check` stop before writing; the deck's own order is one of them."""
+    assert len(WRONG_ORDERS) == 23
+    tmp_path = copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", tmp_path)
+    deck = pex_deck_path(tmp_path, lbl)
+    cell = f"se_receiver_{lbl}"
+    pins = sorted(gen.params(lbl)["nets"])
+    shim = deck.with_name(f"{cell}_pex_dut.spice")
+    declaration = f".subckt {cell} "
+    text = shim.read_text()
+    assert declaration + " ".join(pins) in text
+    shim.write_text(text.replace(declaration + " ".join(pins),
+                                 declaration + " ".join(pins[i] for i in order)))
+    (tmp_path / "se-receiver-dp-thresholds/testbench/tb.json").write_text("{}\n")
+    before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+
+    for argv in ([], ["--check"]):
+        assert gen.main(argv) == 2
+        assert f"{shim.name}, a {cell} DUT shim with pins {' '.join(pins)}" in capsys.readouterr().err
+    assert {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == before
+
+
+@pytest.mark.parametrize("lbl", LINES)
+def test_bad_shim_reachable_only_through_the_full_request_is_refused(tmp_path, monkeypatch, capsys, lbl):
+    """A swapped shim beside a deck only the full request names is refused, although the
+    short request's deck and shim are fine."""
+    tmp_path = copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", tmp_path)
+    deck = pex_deck_path(tmp_path, lbl)
+    cell = f"se_receiver_{lbl}"
+    pins = sorted(gen.params(lbl)["nets"])
+    nested = deck.parent / "full"
+    nested.mkdir()
+    shutil.copy(deck, nested / deck.name)
+    shim = nested / f"{cell}_pex_dut.spice"
+    shutil.copy(deck.with_name(shim.name), shim)
+    declaration = f".subckt {cell} "
+    shim.write_text(shim.read_text().replace(declaration + " ".join(pins),
+                                             declaration + f"{pins[1]} {pins[0]} {pins[2]} {pins[3]}"))
+    assert gen.main(["--check"]) == 0
+    repoint(deck.with_name("tb-full.json"), f"full/{deck.name}")
+    (tmp_path / "se-receiver-dp-thresholds/testbench/tb.json").write_text("{}\n")
+    before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+
+    for argv in ([], ["--check"]):
+        assert gen.main(argv) == 2
+        assert (f"{nested / deck.name} must have a single .include that resolves to {shim.name}, "
+                f"a {cell} DUT shim with pins {' '.join(pins)}") in capsys.readouterr().err
+    assert {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == before
+
+
+@pytest.mark.parametrize("lbl", LINES)
+def test_both_pex_requests_stage_the_deck_wired_in_the_shims_pin_order(lbl, tmp_path):
+    """What `klt pex` opens: one deck whose instance line is the pin map in the staged
+    shim's declared order, so the schematic and extracted legs connect the same nets."""
+    p = gen.params(lbl)
+    nets = p["nets"]
+    deck = pex_deck_path(SIM, lbl)
+    for name in ("tb.json", "tb-full.json"):
+        _, staged_deck, includes, _ = pex_runner.stage_inputs(
+            deck.with_name(name), tmp_path / "stage" / name, REPO)
+        (staged_shim,) = includes
+        pins = gen.declared_pins(staged_shim, p["cell"])
+        assert pins == sorted(nets)
+        assert xrx_lines(staged_deck.read_text()) == [f"xrx {' '.join(nets[pin] for pin in pins)} {p['cell']}"]

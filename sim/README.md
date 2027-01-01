@@ -657,7 +657,15 @@ definitions, run `python3 sim/make_se_receiver_tb.py` from the repository root.
 
 It also renders the two single-ended PEX decks, taking the supply, current probe,
 input source and half-rail reference from the same template as the threshold and
-Monte Carlo decks. Only the DUT instance line differs (extracted pin order).
+Monte Carlo decks. Every deck wires its DUT instance line from one pin-to-node map
+per leaf, keyed in the schematic export's pin order: the threshold deck follows that
+order, the Monte Carlo deck moves only the output node, and the PEX deck takes the
+keys in alphabetical order, the order `klt extract` writes the header in. On every
+refresh the generator reads each PEX deck's shim once and refuses (exit 2, before
+any write) a shim that does not declare exactly those pins in that order, so the
+schematic and extracted legs of a `klt pex` run always connect the same net to the
+same pin. `make_pex_dut_shims.py --check` stays the independent check on the shim
+itself.
 
 The `se-receiver-mismatch` campaign file (`testbench/mc.json`) takes each
 receiver's sweep and the `spice` of its three probes from the same definitions,
