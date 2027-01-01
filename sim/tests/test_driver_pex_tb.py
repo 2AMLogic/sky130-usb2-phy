@@ -252,6 +252,23 @@ def test_unmappable_input_is_not_written(scratch, path, old, new):
     assert output_state(outputs) == before
 
 
+@pytest.mark.parametrize("argv", [["--check"], []], ids=["check", "refresh"])
+def test_pex_probes_and_deck_must_come_from_one_request(scratch, monkeypatch, capsys, argv):
+    request = scratch / REQUEST
+    # Only the first version has current probes. Only the second names a valid deck.
+    replacement = request.read_bytes().replace(b"CROSS=2", b"CROSS=3")
+    edit(request, DECK.name.encode(), b"missing.spice")
+    outputs = tuple(scratch / path for path in OUTPUTS)
+    before = output_state(outputs)
+
+    with monkeypatch.context() as patch:
+        opened = track_opens(patch, {request}, replacement)
+        assert gen.main(argv) == 2
+        assert opened == [request]
+    assert "missing.spice" in capsys.readouterr().err
+    assert output_state(outputs) == before
+
+
 def test_pex_header_and_include_must_come_from_one_read(scratch, monkeypatch, capsys):
     deck = scratch / DECK
     header, rest = deck.read_bytes().split(b"\n", 1)

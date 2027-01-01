@@ -99,8 +99,7 @@ def pex_deck(source, tb, request, title, leave_out=()):
     schematic = schematic_deck.read_text()
     if deck_includes(schematic):
         raise ValueError(f"{BENCH}: {schematic_deck} must supply its DUT through tb.json's include field")
-    netlist = json.loads((SIM / request).read_text())["netlist"]
-    named, deck, text = read_pex_deck(SIM, BENCH, netlist, title)
+    named, deck, text = read_pex_deck(SIM, BENCH, request["netlist"], title)
     target, header, trailing = leading_dut_include(
         text, f"{BENCH}: {named} must have a single .include, before its circuit cards")
 
@@ -122,11 +121,12 @@ def targets():
     refreshed = schematic_probes(request, tb, source / "tb.json")
     if refreshed != request:  # Otherwise the request is current in whatever layout it has.
         yield REQUEST, json.dumps(refreshed, indent=2) + "\n"
-    yield pex_deck(source, tb, REQUEST, TITLE)
+    yield pex_deck(source, tb, request, TITLE)
 
     source = SIM / "driver-static/testbench"
-    yield pex_deck(source, json.loads((source / "tb.json").read_text()),
-                   STATIC_REQUEST, STATIC_TITLE, ENDPOINTS)
+    tb = json.loads((source / "tb.json").read_text())
+    request = json.loads((SIM / STATIC_REQUEST).read_text())
+    yield pex_deck(source, tb, request, STATIC_TITLE, ENDPOINTS)
 
 
 def main(argv):
