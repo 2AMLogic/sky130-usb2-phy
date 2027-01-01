@@ -87,7 +87,7 @@ sim/
   make_receiver_skew_tb.py     shared source rendering the receiver-edge-skew deck and tb.json (--check)
   make_dplus_pullup_load_tb.py renders the three host-load endpoint benches and refreshes the D+ pull-up PEX deck and probes (--check)
   make_pex_dut_shims.py        refresh the five schematic-leg PEX DUTs from design/netlist (--check)
-  make_driver_pex_tb.py        refreshes the driver's post-layout signal-quality request and both post-layout decks from the schematic benches (--check)
+  make_driver_pex_tb.py        refreshes the driver's post-layout signal-quality request, both post-layout decks and the mismatch campaign's shared probes from the schematic benches (--check)
   tb_targets.py                shared check / rewrite loop and render-before-write helper for the driver and SE receiver
   harness/                     matrix.py results.py runner.py evidence_lint.py append_only.py
   tests/                       toolchain-free tests (pytest)
@@ -451,8 +451,21 @@ copies the analysis into `tb-sq.json` and looks up each selected probe's `spice`
 expression by name. The request keeps its probe selection and order, raw units,
 limits, corners and all other fields. Each selected schematic probe must have a
 nonblank `spice` string and no `expr` key, since the schematic runner gives `expr`
-precedence. An invalid probe stops the refresh before either file is written.
+precedence. An invalid probe stops the refresh before any file is written.
 A current request keeps its bytes and modification time.
+
+The same command refreshes the Monte Carlo campaign that measures this bench,
+`driver-matching-mismatch/testbench/mc.json`. Its `match` and `xover` receivers
+take the analysis and, by the same lookup, the `spice` of the ten probes they
+select: four edge times, four rise/fall ratios and two crossover voltages. Each
+receiver keeps its own probe selection and order (independent of `tb-sq.json`'s),
+scales, limits and control, and the campaign its corners, seeds and execution
+settings. A missing campaign file, a campaign without either receiver or an
+invalid probe stops the refresh before any file is written. A current campaign
+keeps its bytes and modification time, and so its item 9 pin. After editing the
+analysis or a shared probe, rerun the generator and refresh the item 9 pins for
+any changed testbench inputs (`signoff/README.md`); a recorded campaign keeps the
+`mc.json` it archived, so its results stay those of the earlier definitions.
 
 The generator copies the circuit cards into the deck named by `tb-sq.json`,
 keeping that deck's preamble and DUT `.include` and moving each driver instance's
@@ -837,6 +850,8 @@ A measurement without a `limits` entry (edge times, per-code resistances) is a h
   `testbench/make_mm_netlist.py`; a test checks it is current). The negative control is 1 kohm in series. Any
   result depends on the assumed A_R; global sheet-resistance spread is in the 225-point records, not here.
 - **`driver-matching-mismatch`** (declared and tested, recorded one corner per record).
+  Its analysis and ten probe expressions are those of `driver-signal-quality/testbench/tb.json`:
+  edit them there and run `python3 sim/make_driver_pex_tb.py`, whose `--check` the Python CI suite runs.
   At `sf40v36` and `fs100v36` the 180 ohm crossover control lands inside the window, so the row has no
   working sensitivity control there — `spec/decision-records/0008-xover-negative-control-load.md`
   measures the load dependence at all four corners and proposes re-deriving the control at 100 ohm,

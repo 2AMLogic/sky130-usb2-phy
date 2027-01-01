@@ -8,6 +8,12 @@ its analysis and the `spice` expression of each probe it selects are those of
 rewritten, so it keeps its bytes and modification time. The static request is read for the deck
 it names and is never rewritten.
 
+The mismatch campaign `sim/driver-matching-mismatch/testbench/mc.json` measures the same bench
+under Monte Carlo, so its `match` and `xover` receivers take that analysis and the `spice` of each
+probe they select from the same `tb.json`, by the same lookup. Each receiver keeps its own probe
+selection and order, scales, limits and control, and the campaign its corners, seeds and every
+other field. A campaign that already carries them is not rewritten either.
+
 Each deck a request names keeps its own preamble (the comment header and the single DUT
 `.include`, the swap point). Its circuit cards are those of the deck the schematic `tb.json`
 names, with each driver instance's nets moved, by pin name, from the schematic export's order to
@@ -15,7 +21,7 @@ the order the included DUT shim declares. The static deck leaves out the two end
 fixtures of #916, which only the schematic bench measures: each of their six cards must be in
 the schematic deck exactly once, or nothing is written.
 
-    python3 make_driver_pex_tb.py           # refresh the request and the decks
+    python3 make_driver_pex_tb.py           # refresh the request, the campaign and the decks
     python3 make_driver_pex_tb.py --check   # exit 1 if a committed file is stale
 """
 
@@ -44,21 +50,61 @@ TITLE = "* driver-sq-pex -- "  # marks the deck a refresh may replace
 STATIC_REQUEST = f"{BENCH}/testbench/tb-static.json"
 STATIC_TITLE = "* driver-static-pex -- "
 ENDPOINTS = ("xvoh14k25", "rvoh14k25p", "rvoh14k25m", "xvol1k425", "rvol1k425p", "rvol1k425m")
+MC_BENCH = "driver-matching-mismatch"
+MC_SPEC = f"{MC_BENCH}/testbench/mc.json"
+MC_RECEIVERS = ("match", "xover")  # rise/fall matching and crossover: the two graded rows
+
+
+def schematic_spice(tb, name, bench, selector, definition):
+    """Return the schematic `spice` expression of probe `name`, which `bench`'s `selector` selects."""
+    probe = tb["measure"].get(name)
+    # The schematic runner uses expr whenever that key is present, even alongside spice.
+    spice = probe.get("spice") if isinstance(probe, dict) and "expr" not in probe else None
+    if not isinstance(spice, str) or not spice.strip():
+        raise ValueError(f"{bench}: {selector} selects measurement {name!r}, "
+                         f"which requires a nonblank spice expression and no expr key in {definition}")
+    return spice
 
 
 def schematic_probes(request, tb, definition):
     """Return `request` with the schematic analysis and each selected probe's schematic `spice`."""
-    measurements = []
-    for card in request["measurements"]:
-        name = card.get("name")
-        probe = tb["measure"].get(name)
-        # The schematic runner uses expr whenever that key is present, even alongside spice.
-        spice = probe.get("spice") if isinstance(probe, dict) and "expr" not in probe else None
-        if not isinstance(spice, str) or not spice.strip():
-            raise ValueError(f"{BENCH}: {SIM / REQUEST} selects measurement {name!r}, "
-                             f"which requires a nonblank spice expression and no expr key in {definition}")
-        measurements.append({**card, "spice": spice})
+    measurements = [
+        {**card, "spice": schematic_spice(tb, card.get("name"), BENCH, SIM / REQUEST, definition)}
+        for card in request["measurements"]]
     return {**request, "analysis": tb["analysis"], "measurements": measurements}
+
+
+def campaign_probes(campaign, tb, definition):
+    """Return `campaign` with the schematic analysis and probe `spice` in each of `MC_RECEIVERS`.
+
+    Other receivers, and every other field of these, are returned as they are.
+    """
+    declared = [rcv.get("id") for rcv in campaign["receivers"]]
+    absent = [rid for rid in MC_RECEIVERS if rid not in declared]
+    if absent:
+        raise ValueError(f"{MC_BENCH}: {SIM / MC_SPEC} has no receiver with id "
+                         f"{', '.join(map(repr, absent))}; declared {declared}")
+    receivers = []
+    for rcv in campaign["receivers"]:
+        if rcv.get("id") in MC_RECEIVERS:
+            measure = {
+                name: {**probe, "spice": schematic_spice(tb, name, MC_BENCH, SIM / MC_SPEC, definition)}
+                for name, probe in rcv["measure"].items()}
+            rcv = {**rcv, "analysis": tb["analysis"], "measure": measure}
+        receivers.append(rcv)
+    return {**campaign, "receivers": receivers}
+
+
+def campaign_target(tb, definition):
+    """Yield the campaign's path and refreshed text, unless it already carries the definitions."""
+    try:
+        campaign = json.loads((SIM / MC_SPEC).read_text())
+    except FileNotFoundError as exc:
+        raise ValueError(f"{MC_BENCH}: {SIM / MC_SPEC} is missing; it is refreshed from "
+                         f"{definition}, never generated") from exc
+    refreshed = campaign_probes(campaign, tb, definition)
+    if refreshed != campaign:  # Otherwise the campaign is current in whatever layout it has.
+        yield MC_SPEC, json.dumps(refreshed, indent=2) + "\n"
 
 
 def without_cards(deck, names, where):
@@ -117,6 +163,7 @@ def pex_deck(source, tb, request, title, leave_out=()):
 def targets():
     source = SIM / "driver-signal-quality/testbench"
     tb = json.loads((source / "tb.json").read_text())
+    yield from campaign_target(tb, source / "tb.json")
     request = json.loads((SIM / REQUEST).read_text())
     refreshed = schematic_probes(request, tb, source / "tb.json")
     if refreshed != request:  # Otherwise the request is current in whatever layout it has.
