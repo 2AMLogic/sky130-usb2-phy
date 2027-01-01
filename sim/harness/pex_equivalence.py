@@ -98,7 +98,10 @@ def check_equivalence(envelope: dict, tb: dict, reference_report: dict,
     `require_pass_status` is False, for a bench whose extracted leg is expected to
     fail: the envelope status then reflects that leg, not the schematic leg); the delta's
     (corner_id, spec_row) set is exactly the requested bench's expected pairs, each
-    appearing exactly once (missing, duplicate and unexpected rows all fail); every
+    appearing exactly once (missing, duplicate and unexpected rows all fail), each delta
+    row matching one expected pair only (a request naming a pair twice -- two units whose
+    supplies round to one corner id, or a repeated measurement name -- is credited once
+    and reports the second occurrence missing); every
     schematic_value is a finite number; and each is within rel_tol (relative) of the
     committed value for the same pair. Returns (ok, rows) where rows describe every
     failure and one row per expected pair otherwise (verdict ``ok`` with the
@@ -123,12 +126,12 @@ def check_equivalence(envelope: dict, tb: dict, reference_report: dict,
                  row.get("schematic_value"))
             continue
         seen[key] = row
-    for key in sorted(set(seen) - set(expected), key=lambda k: (k[0] or "", k[1] or "")):
+    matched = [seen.pop(key, None) for key in expected]
+    for key in sorted(seen, key=lambda k: (k[0] or "", k[1] or "")):
         fail(key[0], key[1], "delta row is not a requested (corner, measurement) pair of "
              "the testbench", committed.get(key), seen[key].get("schematic_value"))
 
-    for key in expected:
-        row = seen.get(key)
+    for key, row in zip(expected, matched, strict=True):
         want = committed.get(key)
         got = (row or {}).get("schematic_value")
         if want is None or not isinstance(want, (int, float)) or not math.isfinite(want):

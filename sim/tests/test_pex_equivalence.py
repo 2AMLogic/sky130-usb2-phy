@@ -201,6 +201,69 @@ def test_duplicate_row_fails(dp_case):
     assert not ok and any(r["verdict"] == "duplicate delta row" for r in rows)
 
 
+def request_naming_one_pair_twice(repeat):
+    """The differential receiver's request with its tt unit named twice -- a second
+    unit at 3.30049 V (3.3 V and 3.30049 V both spell tt/3.300V/27C), the same
+    unit again, or its first measurement name repeated -- with the unmodified
+    request's measurement names, the ones its envelope carries."""
+    tb = json.loads((SIM / "diff-receiver-pex/testbench/tb.json").read_text())
+    names = [m["name"] for m in tb["measurements"]]
+    tt = tb["corners"]["units"][0]
+    assert tt == {"process": "tt", "temperature_c": 27, "supply_v": {"vsup": 3.3}}
+    if repeat == "supply":
+        tb["corners"]["units"].append({**tt, "supply_v": {"vsup": 3.30049}})
+    elif repeat == "unit":
+        tb["corners"]["units"].append(dict(tt))
+    else:
+        tb["measurements"].append(dict(tb["measurements"][0]))
+    if repeat != "name":
+        assert pex_equivalence.unit_corner_id(tb["corners"]["units"][-1]) == "tt/3.300V/27C"
+    return tb, names
+
+
+@pytest.mark.parametrize("repeat", ["supply", "unit", "name"],
+                         ids=["supply-collision", "repeated-unit", "repeated-name"])
+def test_one_delta_row_is_credited_to_one_requested_pair_only(repeat):
+    """Issue #2072: the traversal keeps repeated units and names, so a request can
+    name one (corner id, measurement) pair twice while the envelope carries that
+    pair's row once -- a matching envelope for the unmodified request. The gate
+    used to look the row up for every occurrence: 54 ok rows over 36 delta rows,
+    exit 0. Each row now matches one expected pair; every later occurrence of
+    that pair is a missing row."""
+    tb, names = request_naming_one_pair_twice(repeat)
+    expected = pex_equivalence.expected_pairs(tb)
+    repeated = [i for i, key in enumerate(expected) if expected.index(key) != i]
+    assert len(repeated) == (2 if repeat == "name" else 18)
+    env = pex_envelope(DIFF_REFERENCE, ["tt/3.300V/27C", "sf/3.000V/100C"], names)
+    assert len(env["delta"]) == 36 < len(expected)
+    ok, rows = pex_equivalence.check_equivalence(env, tb, DIFF_REFERENCE)
+    assert not ok
+    assert [i for i, r in enumerate(rows) if r["verdict"] != "ok"] == repeated
+    assert all(rows[i]["verdict"] == "ok" and rows[i]["rel_dev"] == 0
+               for i in range(len(expected)) if i not in repeated)
+    committed = pex_equivalence.committed_values(DIFF_REFERENCE)
+    for i in repeated:
+        assert rows[i]["verdict"] == "missing delta row (requested pair absent from the envelope)"
+        assert rows[i]["committed"] == committed[expected[i]] and rows[i]["schematic"] is None
+
+
+def test_a_supply_collision_keeps_the_unexpected_row_diagnostic():
+    """The per-pair match keeps the diagnostic order: unexpected rows sorted before
+    the comparisons, each still reported once."""
+    tb, names = request_naming_one_pair_twice("supply")
+    env = pex_envelope(DIFF_REFERENCE, ["tt/3.300V/27C", "sf/3.000V/100C"], names)
+    env["delta"] += [{"corner_id": cid, "spec_row": names[0], "schematic_value": 0.0,
+                      "extracted_value": 0.0, "status": "pass"}
+                     for cid in ("ss/3.600V/27C", "ff/3.000V/-40C")]
+    ok, rows = pex_equivalence.check_equivalence(env, tb, DIFF_REFERENCE)
+    assert not ok
+    assert [(r["corner_id"], r["verdict"].startswith("delta row is not a requested"))
+            for r in rows[:2]] == [("ff/3.000V/-40C", True), ("ss/3.600V/27C", True)]
+    verdicts = [r["verdict"] for r in rows]
+    assert verdicts.count("ok") == 36 and sum("missing delta row" in v for v in verdicts) == 18
+    assert len(rows) == 56
+
+
 def test_non_finite_value_fails(dp_case):
     tb, env = dp_case
     env["delta"][3]["schematic_value"] = float("inf")
