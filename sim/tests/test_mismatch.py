@@ -222,6 +222,31 @@ def test_limits_scale_with_the_corner_supply():
     assert all(v["target_yield"] == spec["yield"]["target_yield"] for v in binding.values())
 
 
+DIFF_CAMPAIGN = SIM / "diff-receiver-mismatch/campaigns/20261020-202512-a78d2ac"
+
+
+def test_recorded_diff_campaign_is_what_the_live_spec_stages(monkeypatch, tmp_path):
+    """The recorded differential campaign's four requests and decks are exactly what the live
+    mc.json, testbench deck and design netlist stage, so a `--from-work` recovery, which
+    byte-compares them (`_check_inputs`), accepts that directory; its two limits files too."""
+    decks, requests = stage(monkeypatch, SIM, tmp_path, "diff-receiver-mismatch")
+    spec = mm.load_spec(SIM / "diff-receiver-mismatch")
+    rcv, = spec["receivers"]
+    kinds = ("nominal", "control")
+    stems = {mm.campaign_stem(rcv["id"], c["id"], k) for c in spec["corners"] for k in kinds}
+    assert set(decks) == set(requests) == stems
+    assert {p.name for p in DIFF_CAMPAIGN.glob("*.request.json")} == {f"{s}.request.json" for s in stems}
+    assert {p.name for p in DIFF_CAMPAIGN.glob("*.spice")} == {f"{s}.spice" for s in stems}
+    for stem in sorted(stems):
+        inputs = {f"{stem}.request.json": mm._work_json_bytes(requests[stem]), f"{stem}.spice": decks[stem]}
+        assert {name: (DIFF_CAMPAIGN / name).read_bytes() for name in inputs} == inputs
+        mm._check_inputs(DIFF_CAMPAIGN, inputs)
+    limits = {f"diff-{c['id']}.limits.json": mm._work_json_bytes(mm.resolve_limits(spec, rcv, c))
+              for c in spec["corners"]}
+    assert {p.name for p in DIFF_CAMPAIGN.glob("*.limits.json")} == set(limits)
+    assert {name: (DIFF_CAMPAIGN / name).read_bytes() for name in limits} == limits
+
+
 def test_spec_loader_returns_the_bytes_of_its_one_read(tmp_path, monkeypatch):
     """`load_spec_with_bytes` hands back the parsed spec and the bytes it was parsed from, out of
     one read, decoded as `read_text()` decodes a file (CRLF included): the bytes a run freezes as
