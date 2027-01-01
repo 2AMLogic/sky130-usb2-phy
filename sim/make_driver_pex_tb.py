@@ -43,13 +43,13 @@ if __spec__ and __spec__.parent:
     from .make_pex_dut_shims import (
         COMMENTS, declared_pins, read_pex_deck, reorder_instances, schematic_dut_include,
     )
-    from .tb_targets import refresh_existing, schematic_spice
+    from .tb_targets import check_or_write, schematic_spice
 else:
     from harness.pex_inputs import deck_includes, expand_input_path, leading_dut_include
     from make_pex_dut_shims import (
         COMMENTS, declared_pins, read_pex_deck, reorder_instances, schematic_dut_include,
     )
-    from tb_targets import refresh_existing, schematic_spice
+    from tb_targets import check_or_write, schematic_spice
 
 SIM = Path(__file__).resolve().parent
 CELL = "differential_driver"
@@ -230,7 +230,7 @@ def targets():
 
 
 def main(argv):
-    return refresh_existing(SIM, targets(), argv)
+    return check_or_write(SIM, targets(), argv, create_missing=False, preflight=True)
 
 
 if __name__ == "__main__":

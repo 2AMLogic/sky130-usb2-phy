@@ -1,6 +1,7 @@
-"""Shared by the testbench generators: the checked schematic probe lookup, and the loop that
-checks or rewrites the files they render (stdlib only)."""
+"""Shared by the testbench generators: the checked schematic probe lookup, and the argument
+parser and loop that check or rewrite the files they render (stdlib only)."""
 
+import argparse
 import sys
 
 if __spec__ and __spec__.parent:
@@ -20,14 +21,33 @@ def schematic_spice(tb, name, bench, selector, definition):
     return spice
 
 
-def check_or_write(root, targets, check, *, create_missing):
+def check_or_write(root, targets, argv, *, create_missing, preflight=False):
     """Apply (relative path, text) `targets` under `root`, in order; return the exit code.
+
+    `argv` is `--check` or nothing. `--help` exits 0 and any other argument exits 2,
+    both before `targets` is consumed, so neither reads or writes a file.
 
     In check mode, list stale paths on stderr and return 1 if any are stale.
     In refresh mode, write only missing files or files whose bytes differ.
     With `create_missing`, refresh creates parent directories and check reports
-    missing files as stale.
+    missing files as stale. Without it, the directories must exist and check
+    raises FileNotFoundError for a missing file.
+    With `preflight`, render all targets before checking or rewriting any: report
+    a rendering `ValueError` on stderr and return 2.
     """
+    parser = argparse.ArgumentParser(
+        allow_abbrev=False,
+        description="Refresh the files this generator renders, writing only those that are missing or differ.",
+    )
+    parser.add_argument("--check", action="store_true",
+                        help="write nothing: list the stale files on stderr and exit 1 if there are any")
+    check = parser.parse_args(argv).check
+    if preflight:
+        try:
+            targets = list(targets)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
     stale = []
     for rel, text in targets:
         dst = root / rel
@@ -50,17 +70,3 @@ def check_or_write(root, targets, check, *, create_missing):
             print(f"  sim/{rel}", file=sys.stderr)
         return 1
     return 0
-
-
-def refresh_existing(root, targets, argv):
-    """Render all targets before checking or rewriting them in existing directories.
-
-    Report a rendering `ValueError` on stderr and return 2. For a missing output
-    file, `--check` raises FileNotFoundError and rewrite creates the file.
-    """
-    try:
-        rendered = list(targets)
-    except ValueError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 2
-    return check_or_write(root, rendered, "--check" in argv, create_missing=False)

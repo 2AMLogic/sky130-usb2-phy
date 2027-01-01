@@ -207,7 +207,7 @@ def targets():
 
 
 def main(argv):
-    return check_or_write(SIM, targets(), "--check" in argv, create_missing=True)
+    return check_or_write(SIM, targets(), argv, create_missing=True)
 
 
 if __name__ == "__main__":
