@@ -1344,18 +1344,24 @@ async def _control_packet_at_every_phase(dut, scenario, timing=None,
     return expected
 
 
-async def _sweep_eop_width(dut, clk144_period_ns):
-    """The grid of issue #999's first acceptance criterion, for the clk_144
-    period given (144 MHz here, 48 MHz on the 4x schedule): SE0 from the
-    82 ns a receiver must accept to the 175 ns a transmitter sends, at
-    every oversampling phase, at nominal timing and at both ends of the
-    rate tolerance with host and device offset in opposite directions.
-    Returns how many cases were received; each one that was not raises."""
+@cocotb.test()
+async def test_short_eop_is_received_over_all_phases_and_rate_tolerances(dut):
+    """An EOP whose SE0 is anywhere from the 82 ns a receiver must accept
+    (TFEOPR) to the 175 ns a transmitter may send (TFEOPT) ends the packet
+    at every oversampling phase, at nominal timing and at both ends of the
+    rate tolerance with host and device offset in opposite directions:
+    exactly the packet's bytes, no `RxError`, no `BusReset`, and `RxActive`
+    falling inside the EOP window. Every phase is run: the control packet
+    locks the SYNC at each one first. This is the grid of issue #999's
+    first acceptance criterion, on the clock of the sampler the build
+    elaborates: 144 MHz here, and 48 MHz on the 4x schedule, which runs
+    this test through `test_usb_rx_4x.py`."""
     assert (EOP_SWEEP_WIDTHS_NS[0], EOP_SWEEP_WIDTHS_NS[-1]) == (EOP_SE0_RECEIVER_MIN_NS,
                                                                 EOP_SE0_TRANSMITTER_MAX_NS)
+    nominal_ns = _sampler_clock_ns(dut)
     received = 0
     for host_ppm, device_ppm in EOP_SWEEP_OFFSETS_PPM:
-        clk144_ns, clk_utmi_ns = await _device_clock_periods(device_ppm, clk144_period_ns)
+        clk144_ns, clk_utmi_ns = await _device_clock_periods(device_ppm, nominal_ns)
         await start_test(dut, clk144_ns, clk_utmi_ns)
         timing = TimingConfig(freq_offset_ppm=host_ppm)
         for scenario in _eop_sweep_scenarios():
@@ -1371,47 +1377,11 @@ async def _sweep_eop_width(dut, clk144_period_ns):
                     _assert_received(_packet_failure(mon, expected), rst, mon, stamps, what,
                                      clk144_ns)
                     received += 1
-    return received
-
-
-async def _sweep_transition_se0(dut, clk144_period_ns):
-    """Both lines low for TFST at every transition, for the clk_144 period
-    given (144 MHz here, 48 MHz on the 4x schedule): both sweep scenarios at
-    every oversampling phase, each after its zero-skew controls."""
-    await start_test(dut, clk144_period_ns, CLK_UTMI_PERIOD_NS_NOMINAL)
-    assert _TFST_SKEW.both_low_jk() == TRANSITION_SE0_MAX_NS
-    assert _TFST_SKEW.both_low_kj() == TRANSITION_SE0_MAX_NS
-    for scenario in _eop_sweep_scenarios():
-        expected = await _control_packet_at_every_phase(
-            dut, scenario, clk144_period_ns=clk144_period_ns)
-        for phase in range(EOP_SWEEP_PHASES):
-            what = (f"both lines low {TRANSITION_SE0_MAX_NS:.0f} ns at every transition, "
-                    f"{scenario.name}, phase {phase}/12")
-            mon, rst, stamps = await _receive_at_phase(
-                dut, scenario.states, phase, skew=_TFST_SKEW,
-                clk_period_ps=round(clk144_period_ns * 1000),
-            )
-            _assert_received(_packet_failure(mon, expected), rst, mon, stamps, what,
-                             clk144_period_ns)
-
-
-def _log_eop_sweep(dut, received, what):
     cases = len(EOP_SWEEP_OFFSETS_PPM) * 2 * EOP_SWEEP_PHASES * len(EOP_SWEEP_WIDTHS_NS)
-    assert received == cases, f"{what}: {received} of {cases} cases received"
-    dut._log.info(f"{what}: {received} of {cases} cases received byte-exact with no RxError")
-
-
-@cocotb.test()
-async def test_short_eop_is_received_over_all_phases_and_rate_tolerances(dut):
-    """An EOP whose SE0 is anywhere from the 82 ns a receiver must accept
-    (TFEOPR) to the 175 ns a transmitter may send (TFEOPT) ends the packet
-    at every oversampling phase, at nominal timing and at both ends of the
-    rate tolerance with host and device offset in opposite directions:
-    exactly the packet's bytes, no `RxError`, no `BusReset`, and `RxActive`
-    falling inside the EOP window. Every phase is run: the control packet
-    locks the SYNC at each one first."""
-    received = await _sweep_eop_width(dut, CLK144_PERIOD_NS_NOMINAL)
-    _log_eop_sweep(dut, received, "short-EOP sweep at 144 MHz, 12x")
+    sweep = (f"short-EOP sweep at {1000.0 / nominal_ns:.0f} MHz, "
+             f"{FS_BIT_PERIOD_NS / nominal_ns:.0f}x")
+    assert received == cases, f"{sweep}: {received} of {cases} cases received"
+    dut._log.info(f"{sweep}: {received} of {cases} cases received byte-exact with no RxError")
 
 
 @cocotb.test()
@@ -1449,5 +1419,21 @@ async def test_se0_of_14_ns_at_a_transition_is_not_an_eop(dut):
     forms one interval that falls inside the EOP window -- the both-low
     interval before a K -> J transition has the SE0-then-J shape of an EOP
     and is 14 ns long. The control packet at the same phase is the
-    zero-skew one."""
-    await _sweep_transition_se0(dut, CLK144_PERIOD_NS_NOMINAL)
+    zero-skew one. Both sweep scenarios run, on the sampler's clock as the
+    short-EOP sweep does."""
+    clk144_ns = _sampler_clock_ns(dut)
+    await start_test(dut, clk144_ns, CLK_UTMI_PERIOD_NS_NOMINAL)
+    assert _TFST_SKEW.both_low_jk() == TRANSITION_SE0_MAX_NS
+    assert _TFST_SKEW.both_low_kj() == TRANSITION_SE0_MAX_NS
+    for scenario in _eop_sweep_scenarios():
+        expected = await _control_packet_at_every_phase(
+            dut, scenario, clk144_period_ns=clk144_ns)
+        for phase in range(EOP_SWEEP_PHASES):
+            what = (f"both lines low {TRANSITION_SE0_MAX_NS:.0f} ns at every transition, "
+                    f"{scenario.name}, phase {phase}/12")
+            mon, rst, stamps = await _receive_at_phase(
+                dut, scenario.states, phase, skew=_TFST_SKEW,
+                clk_period_ps=round(clk144_ns * 1000),
+            )
+            _assert_received(_packet_failure(mon, expected), rst, mon, stamps, what,
+                             clk144_ns)
