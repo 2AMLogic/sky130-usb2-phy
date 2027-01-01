@@ -339,7 +339,9 @@ async def test_one_bit_cell_bound(dut):
     somewhere = [w for w in _BOUND_WIDTHS_NS if passes[w] > 0]
     failing = [w for w in _BOUND_WIDTHS_NS if passes[w] < n]
     # The widest cell is received and the narrowest, 40 ns, lost at every position.
-    assert passes[_BOUND_WIDTHS_NS[0]] == n and passes[_BOUND_WIDTHS_NS[-1]] == 0, passes
+    assert passes[_BOUND_WIDTHS_NS[0]] == n and passes[_BOUND_WIDTHS_NS[-1]] == 0, (
+        f"52 ns must be received and 40 ns lost at all {n} positions; received at: {passes}"
+    )
     narrowest_everywhere = min(w for w in everywhere if all(x < w for x in failing))
     widest_failing = max(failing)
     narrowest_somewhere = min(somewhere)
