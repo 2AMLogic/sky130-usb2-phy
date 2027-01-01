@@ -1598,7 +1598,7 @@ def check_power_connectivity(
         findings.add(
             "power-connectivity",
             f"{path.name}: stages.lvs.power_connectivity.unchecked_expected_pins is "
-            f"{unchecked_pins!r} -- request-lvs-utmi_stub.json declares an expected net "
+            f"{unchecked_pins!r} -- the LVS request declares an expected net "
             "for a pin the check never resolved, so that part of the verdict was never "
             "asked rather than answered",
         )

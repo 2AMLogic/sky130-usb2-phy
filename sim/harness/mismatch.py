@@ -299,7 +299,7 @@ def _run(cmd: list[str], cwd: Path, env: dict | None = None) -> subprocess.Compl
     return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, env=env)
 
 
-def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str | None,
+def run(experiment: str, klt: str, runner_version_check: str | None,
         max_in_flight: int, record: bool, only: list[str] | None = None, supersedes: str = "",
         capacity_retries: int = 0, from_work: list[Path] | None = None,
         corner_ids: list[str] | None = None) -> int:
@@ -406,8 +406,6 @@ def run(experiment: str, klt: str, hosts: int | None, runner_version_check: str 
     else:
         cmd = [klt, "sim", "--batch-set", *[c["request"] for c in campaigns],
                "--max-in-flight", str(max_in_flight), "-o", "out", "--format", "json"]
-        if hosts:
-            cmd += ["--hosts", str(hosts)]
         if capacity_retries:
             cmd += ["--capacity-retries", str(capacity_retries)]
         proc = _run(cmd, work, {**os.environ, "PDK_ROOT": str(Path(env_info["path"]).parent)})

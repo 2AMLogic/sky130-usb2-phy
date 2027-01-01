@@ -965,29 +965,31 @@ WRONG_ORDERS = [order for order in permutations(range(4)) if order != (0, 1, 2, 
 
 
 @pytest.mark.parametrize("lbl", LINES)
-@pytest.mark.parametrize("order", WRONG_ORDERS, ids=["".join(map(str, order)) for order in WRONG_ORDERS])
-def test_pex_shim_in_a_wrong_pin_order_is_refused_before_any_write(tmp_path, monkeypatch, capsys, lbl, order):
+def test_pex_shim_in_a_wrong_pin_order_is_refused_before_any_write(tmp_path, monkeypatch, capsys, lbl):
     """Every other permutation of the shim's pins puts some net on the wrong pin for both
-    legs, so refresh and `--check` stop before writing; the deck's own order is one of them."""
+    legs, so refresh and `--check` each stop before writing; the deck's own order is one of
+    them. One scratch tree serves all 23 orders, its files compared after every run."""
     assert len(WRONG_ORDERS) == 23
     tmp_path = copy_generator_tree(tmp_path)
     monkeypatch.setattr(gen, "SIM", tmp_path)
-    deck = pex_deck_path(tmp_path, lbl)
     cell = f"se_receiver_{lbl}"
     pins = sorted(gen.params(lbl)["nets"])
-    shim = deck.with_name(f"{cell}_pex_dut.spice")
+    shim = pex_deck_path(tmp_path, lbl).with_name(f"{cell}_pex_dut.spice")
     declaration = f".subckt {cell} "
-    text = shim.read_text()
-    assert declaration + " ".join(pins) in text
-    shim.write_text(text.replace(declaration + " ".join(pins),
-                                 declaration + " ".join(pins[i] for i in order)))
+    original = shim.read_text()
+    assert declaration + " ".join(pins) in original
     (tmp_path / "se-receiver-dp-thresholds/testbench/tb.json").write_text("{}\n")
-    before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+    unwritten = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
 
-    for argv in ([], ["--check"]):
-        assert gen.main(argv) == 2
-        assert f"{shim.name}, a {cell} DUT shim with pins {' '.join(pins)}" in capsys.readouterr().err
-    assert {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == before
+    for order in WRONG_ORDERS:
+        shim.write_text(original.replace(declaration + " ".join(pins),
+                                         declaration + " ".join(pins[i] for i in order)))
+        expected = {**unwritten, shim: shim.read_bytes()}
+        for mode, argv in (("refresh", []), ("--check", ["--check"])):
+            case = f"{cell} shim in pin order {''.join(map(str, order))}, {mode}"
+            assert gen.main(argv) == 2, case
+            assert f"{shim.name}, a {cell} DUT shim with pins {' '.join(pins)}" in capsys.readouterr().err, case
+            assert {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == expected, case
 
 
 @pytest.mark.parametrize("lbl", LINES)

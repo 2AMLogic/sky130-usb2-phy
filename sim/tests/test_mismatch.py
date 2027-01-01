@@ -115,20 +115,50 @@ def test_build_body_normalizes_deck_and_include_newlines(tmp_path):
 # ---- one assembly of each nominal deck per run (#968) ----
 
 
-def stage(monkeypatch, sim, work, experiment, only=None):
+def stage(monkeypatch, sim, work, experiment, only=None, submitted=None):
     """Stage an unrecorded run of `experiment` under `sim` with the PDK check stubbed, stopping at
-    the batch submission. Returns ({stem: deck bytes}, {stem: request})."""
+    the batch submission, whose command line is appended to `submitted` if that is given. Returns
+    ({stem: deck bytes}, {stem: request})."""
     monkeypatch.setattr(mx, "SIM_DIR", sim)
     monkeypatch.setattr(runner, "WORK_DIR", work)
     monkeypatch.setattr(runner, "allocate_record_id", lambda records_dir, now: RID)
     monkeypatch.setattr(runner, "check_env_with_sections",
-                        lambda matrix: ({"lib": mx.NGSPICE_LIB, "path": "/pdk/sky130A"}, ["tt_mm", "fs_mm", "sf_mm"]))
-    monkeypatch.setattr(mm, "_run", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("submitted")))
+                        lambda matrix: ({"lib": mx.NGSPICE_LIB, "path": "/pdk/sky130A"},
+                                        ["tt_mm", "ff_mm", "fs_mm", "sf_mm"]))
+
+    def submit(cmd, cwd, env=None):
+        if submitted is not None:
+            submitted.append(cmd)
+        raise RuntimeError("submitted")
+
+    monkeypatch.setattr(mm, "_run", submit)
     with pytest.raises(RuntimeError, match="submitted"):
-        mm.run(experiment, "klt", None, None, 4, False, only)
+        mm.run(experiment, "klt", None, 4, False, only)
     d = work / experiment / RID
     return ({p.name.removesuffix(".spice"): p.read_bytes() for p in d.glob("*.spice")},
             {p.name.removesuffix(".request.json"): json.loads(p.read_text()) for p in d.glob("*.request.json")})
+
+
+@pytest.mark.parametrize("name", EXPERIMENTS)
+def test_the_job_count_reaches_klt_only_in_the_staged_request(name, tmp_path, monkeypatch, capsys):
+    """`remote_hosts` in mc.json is the one place a campaign's fleet job count is set. It reaches klt
+    in the staged request, which is the file a record archives: several jobs for a 400-sample
+    request, none named for its control. The command line names those requests and nothing klt
+    would apply over them, and the runner takes no `--hosts` to put there (#1993)."""
+    hosts = mm.load_spec(SIM / name)["remote_hosts"]
+    assert hosts["nominal"] > 1 == hosts["control"]
+    submitted: list[list[str]] = []
+    _, requests = stage(monkeypatch, SIM, tmp_path, name, submitted=submitted)
+    assert {stem: r.get("remote") for stem, r in requests.items()} == {
+        stem: {"hosts": hosts["nominal"]} if stem.endswith("-nominal") else None for stem in requests}
+    (cmd,) = submitted
+    assert {a for a in cmd if a.endswith(mm.REQUEST_SUFFIX)} == {f"{s}{mm.REQUEST_SUFFIX}" for s in requests}
+    assert [a for a in cmd if not a.endswith(mm.REQUEST_SUFFIX)] == [
+        "klt", "sim", "--batch-set", "--max-in-flight", "4", "-o", "out", "--format", "json"]
+    import run_mismatch
+    with pytest.raises(SystemExit):
+        run_mismatch.main([name, "--hosts", "2", "--no-write"])
+    assert "unrecognized arguments: --hosts 2" in capsys.readouterr().err and len(submitted) == 1
 
 
 def driver_sources():
@@ -187,7 +217,7 @@ def test_a_nominal_only_selection_never_builds_the_control(tmp_path, monkeypatch
     decks, _ = stage(monkeypatch, tmp_path / "sim", tmp_path / "work", "x-mismatch", ["r-tt-nominal"])
     assert decks == {"r-tt-nominal": b"* deck without the control's card\n"}
     with pytest.raises(mm.MismatchError, match="matches 0 times, expected exactly once"):
-        mm.run("x-mismatch", "klt", None, None, 4, False, ["r-tt-control"])
+        mm.run("x-mismatch", "klt", None, 4, False, ["r-tt-control"])
 
 
 def test_receivers_share_a_nominal_deck_only_with_the_same_ordered_includes(tmp_path, monkeypatch):
@@ -1117,7 +1147,7 @@ def test_only_still_cannot_be_recorded_and_does_not_widen_the_corner_scope(monke
     monkeypatch.setattr(mm, "_run", lambda *a, **k: pytest.fail("submitted a request"))
     for corners in (None, ["tt"]):  # the refusal is unchanged, with or without a corner scope
         with pytest.raises(mm.MismatchError, match="a subset run cannot be recorded"):
-            mm.run("driver-matching-mismatch", "klt", None, None, 4, True, ["match"], corner_ids=corners)
+            mm.run("driver-matching-mismatch", "klt", None, 4, True, ["match"], corner_ids=corners)
     # the library is checked once per run, not once per selected corner, and never parsed again (#413, #796)
     assert len(checks) == 2
     # --only narrows campaign stems within the selected corners; it names no corner of its own
@@ -1158,7 +1188,7 @@ def test_mismatch_preflight_opens_the_library_once(installed_pdk, monkeypatch):
     installed_pdk.write_bytes(approved_library() + TT_MM)
     opened = track_opens(monkeypatch, {installed_pdk})
     with pytest.raises(RuntimeError, match="submitted"):  # the preflight passed; the stub stops the run
-        mm.run("x-mismatch", "klt", None, None, 4, False)
+        mm.run("x-mismatch", "klt", None, 4, False)
     assert opened == [installed_pdk]
 
 
@@ -1169,7 +1199,7 @@ def test_a_mismatch_section_only_the_replacement_library_declares_is_refused(ins
     installed_pdk.write_bytes(approved_library())
     opened = track_opens(monkeypatch, {installed_pdk}, approved_library() + TT_MM)
     with pytest.raises(mm.MismatchError, match=r"has no \.lib section\(s\) \['tt_mm'\]"):
-        mm.run("x-mismatch", "klt", None, None, 4, False)
+        mm.run("x-mismatch", "klt", None, 4, False)
     assert opened == [installed_pdk]
 
 
@@ -1198,7 +1228,7 @@ def test_execution_host_check_judges_the_digest_of_the_library_the_preflight_rea
         return type("P", (), {"returncode": 0, "stdout": json.dumps(envelope), "stderr": ""})()
 
     monkeypatch.setattr(mm, "_run", batch)
-    assert mm.run("x-mismatch", "klt", None, None, 4, False) == 2
+    assert mm.run("x-mismatch", "klt", None, 4, False) == 2
     assert f"models library sha256 {'0' * 64} != pinned {digest}" in capsys.readouterr().out
 
 
@@ -1283,7 +1313,7 @@ def test_recorded_run_fails_closed_before_submitting(monkeypatch):
     monkeypatch.setattr(mm, "_run",
                         lambda *a, **k: pytest.fail("submission reached without a successful store preflight"))
     with pytest.raises(es.StoreUnavailable):
-        mm.run("diff-receiver-mismatch", "klt", None, None, 4, True)
+        mm.run("diff-receiver-mismatch", "klt", None, 4, True)
     import run_mismatch
     assert run_mismatch.main(["diff-receiver-mismatch"]) == 4
 

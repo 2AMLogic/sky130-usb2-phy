@@ -57,7 +57,7 @@ def test_unusable_store_fails_before_anything_is_submitted(tree, monkeypatch, wh
     monkeypatch.setattr(mm, "_run", lambda *a, **k: pytest.fail("a klt command ran before the store check"))
     before = written(tree)
     with pytest.raises(es.StoreUnavailable):
-        mm.run("x-mismatch", "klt", None, None, 4, True)
+        mm.run("x-mismatch", "klt", None, 4, True)
     assert written(tree) == before and not (runner.WORK_DIR / "x-mismatch").exists()
 
 
@@ -65,7 +65,7 @@ def test_no_write_does_not_need_the_store(tree, monkeypatch):
     monkeypatch.setattr(es, "preflight", lambda: pytest.fail("--no-write must not touch the store"))
     monkeypatch.setattr(mm, "_run", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("submitted")))
     with pytest.raises(RuntimeError, match="submitted"):
-        mm.run("x-mismatch", "klt", None, None, 4, False)
+        mm.run("x-mismatch", "klt", None, 4, False)
 
 
 def test_batch_submits_staged_names_and_matches_envelope_basenames(tree, monkeypatch, capsys):
@@ -80,7 +80,7 @@ def test_batch_submits_staged_names_and_matches_envelope_basenames(tree, monkeyp
         return CompletedProcess(cmd, 1, json.dumps({"requests": entries}), "")
 
     monkeypatch.setattr(mm, "_run", batch)
-    assert mm.run("x-mismatch", "klt", None, None, 4, False) == 2
+    assert mm.run("x-mismatch", "klt", None, 4, False) == 2
     output = capsys.readouterr().out
     for name in names:
         assert f'{name.removesuffix(".batch.json")}: campaign did not complete: "{name}"' in output
@@ -90,7 +90,7 @@ def test_real_preflight_broker_unset_blocks_a_recorded_run(tree, monkeypatch):
     monkeypatch.setattr(es, "preflight", REAL_PREFLIGHT)  # undo the conftest stub
     monkeypatch.delenv(es.BROKER_ENV, raising=False)
     with pytest.raises(es.StoreUnavailable, match="not set"):
-        mm.run("x-mismatch", "klt", None, None, 4, True)
+        mm.run("x-mismatch", "klt", None, 4, True)
 
 
 def test_run_mismatch_exits_4_when_store_unavailable(monkeypatch, capsys):
@@ -288,12 +288,12 @@ def test_spec_edited_after_loading_is_frozen_as_loaded(tree, monkeypatch, collec
         # what a previous run left finished under .work/: requests and decks equal to what the live
         # spec generates, so the collection compares equal and resubmits nothing
         monkeypatch.setattr(runner, "allocate_record_id", lambda records_dir, now: FINISHED)
-        assert mm.run("x-mismatch", "klt", None, None, 4, False) == 0
+        assert mm.run("x-mismatch", "klt", None, 4, False) == 0
         finished = runner.WORK_DIR / "x-mismatch" / FINISHED
     monkeypatch.setattr(runner, "allocate_record_id", lambda records_dir, now: RUN)
     path, loaded = edit_spec_after_loading(tree, monkeypatch)
     opened = track_opens(monkeypatch, {path})
-    assert mm.run("x-mismatch", "klt", None, None, 4, True,
+    assert mm.run("x-mismatch", "klt", None, 4, True,
                   from_work=[finished] if finished else None) == 0
     assert opened == [path]
     assert json.loads(path.read_text())["corners"][0]["temperature_c"] == 85.0  # the edit happened
@@ -989,7 +989,7 @@ def test_a_missing_control_skips_grading_and_omits_the_report(tree, monkeypatch)
     consumed = {}
     klt_stubbed(monkeypatch, envelope, consumed)
 
-    assert mm.run("x-mismatch", "klt", None, None, 4, True) == 1
+    assert mm.run("x-mismatch", "klt", None, 4, True) == 1
     assert consumed == {}
     flags = {c["kind"]: c["report"] for c in evidence()["campaigns"]}
     assert flags["nominal"] is True and flags["control"] is False
@@ -1013,7 +1013,7 @@ def test_a_submitted_report_is_read_once_and_its_checked_bytes_are_graded_and_st
     name = f"{STEM[kind]}.report.json"
     klt_stubbed(monkeypatch, envelope, consumed, replaced=name)
     opened = track_opens(monkeypatch, {selected(work)[kind]}, unpinned(kind))
-    status = mm.run("x-mismatch", "klt", None, None, 4, True)
+    status = mm.run("x-mismatch", "klt", None, 4, True)
     assert opened == [selected(work)[kind]]
     assert (work / name).read_bytes() == unpinned(name)
     assert_graded_and_stored(consumed, reports)
@@ -1059,7 +1059,7 @@ def test_a_collected_report_is_read_once_and_the_last_complete_candidate_is_the_
         return tracked_copytree(src, dst, *args, **kwargs)
 
     monkeypatch.setattr(shutil, "copytree", copytree)
-    status = mm.run("x-mismatch", "klt", None, None, 4, True, from_work=[first, second])
+    status = mm.run("x-mismatch", "klt", None, 4, True, from_work=[first, second])
     assert sorted(saved_reads) == sorted(saved)
     assert reads_at_first_copy[0] == 0  # every comparison precedes the copies
     assert sorted(generated_reads) == sorted(work / name for name in names)  # the evidence writer's
@@ -1166,7 +1166,7 @@ def test_recovery_rejects_a_malformed_envelope_before_staging_it(tree, monkeypat
     klt_stubbed(monkeypatch, None, {})
 
     with pytest.raises(json.JSONDecodeError):
-        mm.run("x-mismatch", "klt", None, None, 4, True, from_work=[finished])
+        mm.run("x-mismatch", "klt", None, 4, True, from_work=[finished])
     assert not (work_dir(RUN_ID) / "klt-batch-set-0.json").exists()
 
 
@@ -1228,7 +1228,7 @@ def test_a_candidate_that_would_not_be_selected_is_still_compared_with_the_spec(
     klt_stubbed(monkeypatch, None, {})
     copied, _ = track_output_copies(monkeypatch, work_dir(RUN_ID))
     with pytest.raises(mm.MismatchError, match=re.escape(f"{edited.name} differs from what mc.json generates now")):
-        mm.run("x-mismatch", "klt", None, None, 4, True, from_work=[first, second])
+        mm.run("x-mismatch", "klt", None, 4, True, from_work=[first, second])
     assert copied == []
 
 
@@ -1241,7 +1241,7 @@ def test_an_incomplete_selected_report_keeps_its_finding(tree, monkeypatch, coll
     finished, envelope = batch_set_dir("unfinished" if collected else RUN_ID, tree, reports)
     consumed = {}
     klt_stubbed(monkeypatch, None if collected else envelope, consumed)
-    assert mm.run("x-mismatch", "klt", None, None, 4, True,
+    assert mm.run("x-mismatch", "klt", None, 4, True,
                   from_work=[finished] if collected else None) == 1
     assert evidence()["status"] == "FAIL" and evidence()["problems"] == [INCOMPLETE]
     assert consumed[f"{STEM['control']}.report.json"] == reports["control"]
@@ -1260,7 +1260,7 @@ def test_a_malformed_selected_report_is_staged_before_parsing(tree, monkeypatch,
     opened = track_opens(monkeypatch, {source}, reads_only=True)
 
     with pytest.raises(json.JSONDecodeError):
-        mm.run("x-mismatch", "klt", None, None, 4, True,
+        mm.run("x-mismatch", "klt", None, 4, True,
                from_work=[finished] if collected else None)
 
     assert opened == [source]
@@ -1290,10 +1290,10 @@ def test_a_collected_report_that_cannot_be_read_is_incomplete_and_surfaces_if_se
     consumed = {}
     klt_stubbed(monkeypatch, None, consumed)
     if earlier_complete:
-        assert mm.run("x-mismatch", "klt", None, None, 4, True, from_work=[first, second]) == 0
+        assert mm.run("x-mismatch", "klt", None, 4, True, from_work=[first, second]) == 0
         assert consumed[f"{STEM['control']}.report.json"] == real_read_bytes(selected(first)["control"])
     else:
         with pytest.raises(PermissionError, match="cannot read"):
-            mm.run("x-mismatch", "klt", None, None, 4, True, from_work=[first, second])
+            mm.run("x-mismatch", "klt", None, 4, True, from_work=[first, second])
         assert consumed == {}
     assert failed == [unreadable]

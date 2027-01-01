@@ -401,15 +401,17 @@ def raised(call):
     return str(e.value)
 
 
-@pytest.fixture
-def both_matrices(repo):
-    """`repo`, with the experiment holding the committed 225-point PASS and FAIL records added
-    beside smoke-inverter's 45-point pair."""
-    dst = repo / "sim" / EXP225.name
-    shutil.copytree(EXP225 / "testbench", dst / "testbench")
-    for rid in (PASS225_RID, FAIL225_RID):
-        copy_committed_record(EXP225, dst, rid)
-    return repo
+def add_records(repo, exp):
+    """Give `repo` the committed records a case on `exp` lints. smoke-inverter's 45-point pair is
+    already there. The 225-point PASS and FAIL records join it only when `exp` is their
+    experiment: a smoke case lints the smoke tree alone, so a damaged receiver file cannot fail
+    it. A receiver case keeps both experiments, and the lint visits the receiver first: a
+    receiver finding that stopped the lint would leave the smoke inputs unread."""
+    if exp == EXP225:
+        dst = repo / "sim" / EXP225.name
+        shutil.copytree(EXP225 / "testbench", dst / "testbench")
+        for rid in (PASS225_RID, FAIL225_RID):
+            copy_committed_record(EXP225, dst, rid)
 
 
 def reseal(repo, exp, rid, edit, members):
@@ -438,10 +440,11 @@ def test_reseal_keeps_the_committed_hash_of_a_member_the_edit_left_alone(repo):
         f"{EXP.name}: {PASS_RID}: {log.name} sha256 mismatch (evidence was altered)"]
 
 
-def test_missing_manifest_matrix_id_uses_its_own_default(both_matrices, monkeypatch):
-    reseal(both_matrices, EXP225, PASS225_RID, lambda cdir, m: m.pop("matrix_id"), ())
+def test_missing_manifest_matrix_id_uses_its_own_default(repo, monkeypatch):
+    add_records(repo, EXP225)
+    reseal(repo, EXP225, PASS225_RID, lambda cdir, m: m.pop("matrix_id"), ())
     calls = track_calls(monkeypatch, lint.rs, "resolve_tb")
-    assert lint.lint_experiment(both_matrices / "sim" / EXP225.name) == [
+    assert lint.lint_experiment(repo / "sim" / EXP225.name) == [
         f"{PASS225_RID}: testbench/manifest matrix id {mx.RESISTOR_SETS_ID!r}/{mx.LEGACY_ID!r} "
         f"!= corners.json {mx.RESISTOR_SETS_ID!r}"
     ]
@@ -490,12 +493,12 @@ OFF_PIN = (f"frozen corners.json: PDK identity open_pdks {'0' * 40} / lib sha {'
 
 @pytest.mark.parametrize("variant", sorted(VARIANTS))
 @pytest.mark.parametrize("exp, rid, status", RECORDS, ids=RECORD_IDS)
-def test_frozen_matrix_findings_are_preserved_with_one_parse(both_matrices, monkeypatch, exp, rid, status, variant):
+def test_frozen_matrix_findings_are_preserved_with_one_parse(repo, monkeypatch, exp, rid, status, variant):
     """Frozen matrices keep their findings on the PASS and FAIL paths for both approved matrices.
     A missing matrix is only a PASS record's problem. An unlisted matrix -- a directory, or a file
     the file map does not name -- triggers the member finding and is not parsed: the map verified
     no bytes of it."""
-    repo = both_matrices
+    add_records(repo, exp)
     reseal(repo, exp, rid, *VARIANTS[variant])
     matrix_path = repo / "sim" / exp.name / "corners" / rid / "corners.json"
     if variant == "pin-mismatched":
@@ -537,12 +540,12 @@ def _absent(cdir, m, name):  # resealed without it: neither listed nor on disk
 @pytest.mark.parametrize("variant", ["tampered", "malformed", "missing"])
 @pytest.mark.parametrize("name", INPUT_NAMES)
 @pytest.mark.parametrize("exp, rid, status", PASS_RECORDS, ids=PASS_IDS)
-def test_pass_input_findings_are_preserved_with_one_read(both_matrices, monkeypatch, exp, rid, status, name, variant):
+def test_pass_input_findings_are_preserved_with_one_read(repo, monkeypatch, exp, rid, status, name, variant):
     """A PASS record's four JSON inputs keep their findings. A tampered input is the member digest's
     finding alone -- nothing is re-derived from an evidence directory that failed its file map, but
     a matrix still is parsed and reported as not approved. A resealed malformed or missing input is
     still unreadable to the re-derivation, a missing matrix included."""
-    repo = both_matrices
+    add_records(repo, exp)
     cdir = repo / "sim" / exp.name / "corners" / rid
     path = cdir / name
     if variant == "tampered":
@@ -575,16 +578,17 @@ REPLACEMENTS = {  # what a second read of a PASS record's input could hand back 
 @pytest.mark.parametrize("name", sorted(REPLACEMENTS))
 @pytest.mark.parametrize("exp, rid, status", PASS_RECORDS, ids=PASS_IDS)
 def test_an_input_replaced_after_its_member_read_cannot_supply_the_pass_verdicts_input(
-        both_matrices, monkeypatch, exp, rid, status, name):
+        repo, monkeypatch, exp, rid, status, name):
     """The file map and the checks that judge its members grade the same read. Read twice, an input
     replaced in between passed its digest check and was then judged on the replacement's contents
     -- a narrowed matrix failing the pin check, a local-backend request failing the re-derivation;
     read once, the replacement is never read."""
-    path = both_matrices / "sim" / exp.name / "corners" / rid / name
+    add_records(repo, exp)
+    path = repo / "sim" / exp.name / "corners" / rid / name
     d = json.loads(path.read_text())
     REPLACEMENTS[name](d)
     opened = track_opens(monkeypatch, {path}, json.dumps(d, indent=2, sort_keys=True).encode())
-    assert lint.lint_all(both_matrices / "sim") == []
+    assert lint.lint_all(repo / "sim") == []
     assert opened == [path]
 
 
@@ -688,17 +692,23 @@ DAMAGE = {  # the edit applied to a valid summary, and the findings it must rais
 }
 
 
-def committed_tree(tmp_path, experiment):
-    """`sim` of a scratch copy of the committed `experiment`, with `corners.json` and every
-    manifest its records and campaign summaries cite."""
-    sim = tmp_path / "sim"
-    shutil.copytree(SIM / experiment, sim / experiment, ignore=shutil.ignore_patterns("__pycache__"))
-    shutil.copy(SIM / "corners.json", sim / "corners.json")
-    for page in (sim / experiment).glob("*/*.md"):
-        for rel in {cite[0] for cite in lint.MANIFEST_CITE_RE.findall(page.read_text())}:
-            (sim.parent / rel).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy(SIM.parent / rel, sim.parent / rel)
-    return sim
+def committed_tree(tmp_path, experiment, *rids):
+    """`sim` of a fresh scratch tree holding `corners.json`, the committed `experiment`'s
+    testbench (which decides the lint passes that visit it) and the runs `rids` alone: each
+    one's campaign summary and the store manifest it cites, plus the record and netlist snapshot
+    of a run that has a same-id record. The files are named from the run id, never found by
+    reading Markdown: an example citation in a README is not a manifest to copy."""
+    exp = Path("sim") / experiment
+    shutil.copytree(SIM / experiment / "testbench", tmp_path / exp / "testbench")
+    shutil.copy(SIM / "corners.json", tmp_path / "sim" / "corners.json")
+    for rid in rids:
+        rels = [exp / "campaigns" / f"{rid}.md", Path(es.manifest_rel(experiment, rid))]
+        if (SIM / experiment / "records" / f"{rid}.md").is_file():
+            rels += [exp / "records" / f"{rid}.md", exp / "netlist-snapshots" / f"{rid}.spice"]
+        for rel in rels:
+            (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(SIM.parent / rel, tmp_path / rel)
+    return tmp_path / "sim"
 
 
 @pytest.mark.parametrize("config", sorted(TESTBENCH))
@@ -755,10 +765,9 @@ def test_the_cli_fails_on_a_damaged_summary_of_an_experiment_no_pass_visits(tmp_
 
 @pytest.mark.parametrize("fault", ["invalid-utf8", "permission-denied"])
 def test_cli_reports_unreadable_summary_and_later_digest_error(tmp_path, monkeypatch, capsys, fault):
-    sim = committed_tree(tmp_path, "diff-driver-pex")
-    campaigns = sim / "diff-driver-pex" / "campaigns"
-    first = campaigns / "20261121-013701-e0b9d95-static.md"
-    later = campaigns / "20261121-015751-e0b9d95-sq.md"
+    rids = ("20261121-013701-e0b9d95-static", "20261121-015751-e0b9d95-sq")
+    sim = committed_tree(tmp_path, "diff-driver-pex", *rids)
+    first, later = (sim / "diff-driver-pex" / "campaigns" / f"{rid}.md" for rid in rids)
     later.write_text(zeros_digest(later.read_text()))
     if fault == "invalid-utf8":
         first.write_bytes(first.read_bytes() + b"\xff")
@@ -789,7 +798,7 @@ def test_cli_reports_unreadable_summary_and_later_digest_error(tmp_path, monkeyp
 def test_the_committed_summaries_of_the_reproduction_now_fail_once_damaged(tmp_path, experiment, name, damage):
     """A valid copy of either committed summary passes on its own. Its citation digest zeroed, or
     its first Stored evidence row removed, is exactly one finding naming the summary."""
-    sim = committed_tree(tmp_path, experiment)
+    sim = committed_tree(tmp_path, experiment, name)
     summary = sim / experiment / "campaigns" / f"{name}.md"
     first = lint.STORED_ROW_RE.findall(summary.read_text())[0][0]
     assert lint.lint_all(sim) == []

@@ -14,10 +14,10 @@ from pathlib import Path
 import pytest
 
 import run_corners
-from conftest import fake_put_file, track_opens
+from conftest import fake_put_file, render_manifest, track_opens
 from harness import artifact_manifest as am, evidence_lint as lint, evidence_store as es, matrix as mx, runner
 from harness.integrity import sha256_file
-from test_harness import sandbox, stub_klt  # noqa: F401  (fixtures)
+from test_harness import MATRIX, TB, sandbox, stub_klt  # noqa: F401  (fixtures)
 
 REPO = Path(__file__).resolve().parents[2]
 REAL_PREFLIGHT = es.preflight
@@ -400,11 +400,18 @@ def test_an_unreadable_scratch_manifest_keeps_the_path_loaders_diagnostic(sandbo
 # ---- lint of manifest-based records -----------------------------------------------------------
 
 @pytest.fixture
-def stored(sandbox, monkeypatch, tmp_path):
-    stub_klt(monkeypatch, tmp_path)
-    runner.run("smoke-inverter", "batch", True, {})
-    rec = new_record(sandbox)
-    return sandbox, rec, es.manifest_path("smoke-inverter", rec.stem)
+def stored(sandbox):
+    """A stored PASS record straight from the record writer, with no mock sweep behind it: the lint
+    of a stored record judges its header, snapshot, manifest citation and table, not a measurement.
+    The empty `klt-stderr.txt` is listed in the table and not stored, so every clean lint of this
+    record also goes through the table check's zero-size exception."""
+    exp = sandbox / "smoke-inverter"
+    rec = runner.write_evidence(exp, RID, {
+        "body": (exp / "testbench" / TB["netlist"]).read_bytes(), "claim": TB["claim"],
+        "request_bytes": b"{}\n", "tb_bytes": (exp / "testbench/tb.json").read_bytes(),
+        "matrix_bytes": (sandbox / "corners.json").read_bytes(), "logs": {}, "stderr": "",
+        "manifest": render_manifest("smoke-inverter", MATRIX, "PASS", {})})
+    return sandbox, rec, es.manifest_path("smoke-inverter", RID)
 
 
 def reseal(rec, mp):
@@ -524,11 +531,14 @@ def test_check_accepts_a_clean_manifest(tmp_path):
     (lambda e: e.update(extra=1), "unknown field"),
     (lambda e: e.update(uri="artifact:evidence/o__r/" + "0" * 64), "does not end in"),
 ])
-def test_check_rejects_bad_entries(tmp_path, mutate, needle):
+def test_check_rejects_bad_entries(tmp_path, monkeypatch, mutate, needle):
+    """Only a valid manifest reaches the duplicate check, so a rejected one is reported without
+    listing tracked files and needs no Git repository."""
     e = entry("b/run/x.log", b"stored bytes")
     mutate(e)
-    r = make_repo(tmp_path, [e])
-    assert any(needle in p for p in _check_repo(r))
+    repo, *_ = cited_manifest(tmp_path, entries=[e])
+    monkeypatch.setattr(am, "tracked_files", lambda *a, **k: pytest.fail("listed tracked files"))
+    assert any(needle in p for p in _check_repo(repo))
 
 
 def test_check_rejects_committed_bytes_by_sha_and_by_name(tmp_path):
@@ -581,15 +591,16 @@ def test_cli_exit_codes(tmp_path):
     assert diagnostic.startswith("FAIL bad.manifest.json: unreadable manifest JSON")
     assert summary == "artifact manifests (2): FAILED"
 
-    bad_uri = make_repo(tmp_path / "bad-uri", [entry("b/run/x.log", b"abc", uri="s3://b/k")])
-    assert subprocess.run([*cmd, bad_uri], capture_output=True, check=False).returncode == 1
+    bad_uri, *_ = cited_manifest(tmp_path / "bad-uri", entries=[entry("b/run/x.log", b"abc", uri="s3://b/k")])
+    rejected = subprocess.run([*cmd, bad_uri], capture_output=True, text=True, check=False)
+    assert rejected.returncode == 1 and "not artifact:<key>" in rejected.stdout
 
 
 def test_cli_counts_a_manifest_removed_after_discovery(tmp_path, monkeypatch, capsys):
     monkeypatch.syspath_prepend(str(REPO / "scripts"))
     import check_artifact_manifests
 
-    repo = make_repo(tmp_path, [entry("b/run/x.log", b"abc")])
+    repo, *_ = cited_manifest(tmp_path, entries=[entry("b/run/x.log", b"abc")])
     read_manifest = am.read_manifest
 
     def remove_before_read(path):
