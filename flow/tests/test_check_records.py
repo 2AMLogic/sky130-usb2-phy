@@ -2160,6 +2160,21 @@ def test_current_records_keeps_what_supersedes_a_cited_record():
     assert current_records(metas) == set(metas)
 
 
+@functools.cache
+def current_record_names(experiment: str, kinds: frozenset[str]) -> tuple[str, ...]:
+    """The filenames of `experiment`'s committed `current_records` of the given `kinds`.
+
+    Selecting them parses every committed record, so it is done once per run.
+    """
+    metas = {
+        path.stem: read_meta(path) for path in (FLOW_DIR / experiment / "records").glob("*.md")
+    }
+    current = current_records(
+        {rid: meta for rid, meta in metas.items() if meta.get("record_kind") in kinds}
+    )
+    return tuple(sorted(f"{rid}.md" for rid in current))
+
+
 def copy_current_records(sandbox: Path, experiment: str, kinds: set[str]) -> None:
     """Copy `experiment`'s `current_records` of the given `kinds` with their manifest lines.
 
@@ -2170,11 +2185,7 @@ def copy_current_records(sandbox: Path, experiment: str, kinds: set[str]) -> Non
     records_src = FLOW_DIR / experiment / "records"
     records = sandbox / experiment / "records"
     records.mkdir(parents=True)
-    metas = {path.stem: read_meta(path) for path in records_src.glob("*.md")}
-    current = current_records(
-        {rid: meta for rid, meta in metas.items() if meta.get("record_kind") in kinds}
-    )
-    names = sorted(f"{rid}.md" for rid in current)
+    names = current_record_names(experiment, frozenset(kinds))
     retained = tuple(f"  {name}" for name in names)
     for name in names:
         shutil.copy2(records_src / name, records / name)
