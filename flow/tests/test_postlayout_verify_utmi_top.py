@@ -274,12 +274,26 @@ def test_run_stages_runs_extract_sta_then_the_port_suite_once(tmp_path, pdk_env)
     calls: list = []
     work_sdf = tmp_path / "work" / ".klt" / "sta" / "usb_utmi_top.tt_025C_1v80.sdf"
     work = tmp_path / "work"
-    runner = fake_runner(cited, work_sdf, calls)
+    fake = fake_runner(cited, work_sdf, calls)
+    selectors = {"COCOTB_TEST_FILTER": "test_a$", "COCOTB_TESTCASE": "test_b", "TESTCASE": "test_c"}
+    env = {**pdk_env, **selectors}
+    launches: list = []
+
+    def runner(args, cwd, child_env, klt_cmd):
+        launches.append((args[0], cwd, dict(child_env), klt_cmd))
+        return fake(args, cwd, child_env, klt_cmd)
 
     summary, envelopes = pv.run_stages(
-        pdk_env, work, pv.layout_hashes(), runner=runner, klt_cmd=["klt"]
+        env, work, pv.layout_hashes(), runner=runner, klt_cmd=["klt"]
     )
     assert summary["stage_error"] is None
+    # Only the regression drops the inherited cocotb selectors.
+    assert launches == [
+        ("extract", work, {**pdk_env, **selectors}, ["klt"]),
+        ("sta", work, {**pdk_env, **selectors}, ["klt"]),
+        ("functional-verification", pv.VERIFICATION_DIR, pdk_env, ["klt"]),
+    ]
+    assert env == {**pdk_env, **selectors}
     assert summary["stage_status"] == {s: "ran" for s in pv.TEMPLATES}
     assert summary["gate_findings"] == []
     assert [c[0] for c in calls] == ["extract", "sta", "functional-verification"]
@@ -306,21 +320,6 @@ def test_run_stages_runs_extract_sta_then_the_port_suite_once(tmp_path, pdk_env)
     assert [json.loads((work / pv.REPORT_NAMES[s]).read_text()) for s in pv.TEMPLATES] == [
         envelopes[s] for s in pv.TEMPLATES
     ]
-
-
-def test_fv_run_ignores_inherited_cocotb_selectors():
-    selectors = {"COCOTB_TEST_FILTER": "test_a$", "COCOTB_TESTCASE": "test_b", "TESTCASE": "test_c"}
-    env = {"PDK": "sky130A", **selectors}
-    request = {"testbench": {"module": "test_usb_utmi_top", "testcase": None}}
-    report = committed_fv()
-
-    def runner(args, cwd, child_env, klt_cmd):
-        assert child_env == {"PDK": "sky130A"}
-        assert json.loads(args[1]) == request
-        return report
-
-    assert pv.fv_run(request, env, runner, ["klt"]) is report
-    assert env == {"PDK": "sky130A", **selectors}
 
 
 def test_run_stages_records_a_failing_cited_run_as_evidence(tmp_path, pdk_env):

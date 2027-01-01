@@ -376,24 +376,6 @@ def cell_library_sources(pdk_root: str, pdk: str) -> list[Path]:
     return sources
 
 
-def fv_run(request: dict, env: dict, runner: Runner, klt_cmd: list[str] | None) -> dict:
-    """Run `klt functional-verification` with an inline request from verification/.
-
-    Inline JSON, as `flow/postlayout_verify_utmi_stub.py` does: `request_dir`
-    for it is `os.getcwd()`, so the testbench module, `monitors` and the
-    `usbfs` package resolve next to the committed suite without a
-    `search_path` override, and klt's scratch lands under the gitignored
-    `verification/.klt/`. klt exits 3 on a failing regression; `run_klt`
-    accepts that as a verdict envelope.
-    """
-    return runner(
-        ["functional-verification", json.dumps(request)],
-        VERIFICATION_DIR,
-        without_test_selectors(env),
-        klt_cmd,
-    )
-
-
 def run_stages(
     env: dict,
     work: Path,
@@ -466,7 +448,13 @@ def run_stages(
             sdf=Path(sdf),
         )
         requests[current] = fv_request
-        results[current] = fv_run(fv_request, env, runner, klt_cmd)
+        # Inline JSON from verification/, so klt resolves the testbench beside its support modules.
+        results[current] = runner(
+            ["functional-verification", json.dumps(fv_request)],
+            VERIFICATION_DIR,
+            without_test_selectors(env),
+            klt_cmd,
+        )
         stage_status[current] = "ran"
         coverage = clock_domain_coverage(
             staged["asbuilt"].read_text(encoding="utf-8"), Path(sdf).read_text(encoding="utf-8")
