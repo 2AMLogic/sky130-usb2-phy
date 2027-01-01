@@ -980,46 +980,31 @@ META_SHAPE_ONLY_FOR: dict[str, str] = {
 }
 
 
-def _shape_targets(
-    container, parts: list[str], label: str
-) -> list[tuple[dict, str | int, str]]:
-    """Every place a table path lands under `container`: `(holder, key, label)` triples.
+def _shape_targets(meta: dict, dotted: str) -> list[tuple[dict, str, str]]:
+    """Every place a table path lands under `meta`: `(holder, key, label)` triples.
 
     `holder[key]` is the block and `label` its dotted path as a reader would
-    write it. Each segment names a key of an object; one spelled `name[]`
-    steps into every object element of the array `name` (`excluded[].reads`
-    reaches `excluded[0].reads`, `excluded[1].reads`, ...) and one spelled
-    `name{}` into every value of the object `name` (`clock_domains{}` reaches
-    `clock_domains.clk_144`, ...). A segment that meets a missing key, or a
-    container of another shape, ends that walk quietly: the block it stopped
-    at is another entry's finding, under its own name.
+    write it. Each segment names a key of an object, and a last one spelled
+    `name{}` reaches into every value of the object `name` (`clock_domains{}`
+    reaches `clock_domains.clk_144`, ...). A segment that meets a missing
+    key, or a container of another shape, ends that walk quietly: the block
+    it stopped at is another entry's finding, under its own name.
     """
-    first, *rest = parts
-    name = first.rstrip("[]{}")
-    step = first[len(name):]
-    if not isinstance(container, dict) or name not in container:
+    *parents, last = dotted.split(".")
+    holder = meta
+    for name in parents:
+        holder = holder.get(name)
+        if not isinstance(holder, dict):
+            return []
+    name = last.removesuffix("{}")
+    if name not in holder:
         return []
-    value, here = container[name], label + name
-    if step == "[]":
-        if not isinstance(value, list):
-            return []
-        children = [(value, i, f"{here}[{i}]") for i in range(len(value))]
-    elif step == "{}":
-        if not isinstance(value, dict):
-            return []
-        children = [(value, key, f"{here}.{key}") for key in value]
-    elif rest:
-        return _shape_targets(value, rest, here + ".") if isinstance(value, dict) else []
-    else:
-        return [(container, name, here)]
-    if not rest:
-        return children
-    return [
-        target
-        for holder, key, sub in children
-        if isinstance(holder[key], dict)
-        for target in _shape_targets(holder[key], rest, sub + ".")
-    ]
+    if name == last:
+        return [(holder, name, dotted)]
+    values = holder[name]
+    if not isinstance(values, dict):
+        return []
+    return [(values, key, f"{dotted.removesuffix('{}')}.{key}") for key in values]
 
 
 def _json_type(value) -> str:
@@ -1067,7 +1052,7 @@ def check_meta_shapes(meta: dict, path: Path, findings: Findings) -> None:
             continue
         if dotted in META_SHAPE_ONLY_FOR and kind != META_SHAPE_ONLY_FOR[dotted]:
             continue
-        for holder, key, label in _shape_targets(meta, dotted.split("."), ""):
+        for holder, key, label in _shape_targets(meta, dotted):
             problem = _shape_problem(holder[key], expected, label)
             if problem:
                 findings.add("record-shape", f"{path.name}: {label} {problem}")
