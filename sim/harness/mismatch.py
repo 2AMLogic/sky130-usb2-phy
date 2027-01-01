@@ -358,19 +358,23 @@ def run(experiment: str, klt: str, runner_version_check: str | None,
         # that has a complete one (every sample simulated), else from the last that has any.
         # Only the selected output directories are copied, once every candidate has been compared.
         # Each report is read once: the bytes that ranked the attempt are the ones staged.
-        # by request: envelope entry, its report's path, that report's bytes (or why it was unreadable)
+        # Attempts are matched to a campaign by request filename, as the envelope lookup below
+        # matches them: klt echoes each path as it was submitted (`x`, `./x`, an absolute path),
+        # and every spelling of one campaign's request is staged to the same output directory.
+        # by request filename: envelope entry, its report's path, that report's bytes (or why it was unreadable)
         chosen: dict[str, tuple[dict, Path | None, bytes | OSError | None]] = {}
-        inputs = {c["stem"]: c["inputs"] for c in campaigns}
+        staged_as = {c["request"]: c for c in campaigns}
         for k, d in enumerate(from_work):
             envelope_bytes = (d / "klt-batch-set.json").read_bytes()
             src = json.loads(read_text_bytes(envelope_bytes))
             envelopes[f"klt-batch-set-{k}.json"] = envelope_bytes
             (work / f"klt-batch-set-{k}.json").write_bytes(envelope_bytes)
             for r in src.get("requests", []):
-                stem = Path(r["request"]).name.removesuffix(REQUEST_SUFFIX)
-                if stem not in inputs:
+                name = Path(r["request"]).name
+                campaign = staged_as.get(name)
+                if campaign is None:
                     continue
-                _check_inputs(d, inputs[stem])
+                _check_inputs(d, campaign["inputs"])
                 rep = d / r["report"] if r.get("report") else None
                 if rep is not None and not rep.is_file():
                     rep = None
@@ -381,12 +385,12 @@ def run(experiment: str, klt: str, runner_version_check: str | None,
                     except OSError as exc:
                         raw = exc  # incomplete for ranking; raised below if this attempt is selected
                 complete = isinstance(raw, bytes) and _complete(raw)
-                if r["request"] in chosen:
-                    if chosen[r["request"]][0]["complete"] and not complete:
+                if name in chosen:
+                    if chosen[name][0]["complete"] and not complete:
                         continue
-                    del chosen[r["request"]]  # so that the replacement goes last in the envelope
-                chosen[r["request"]] = ({**r, "report": f"out/{stem}.request/report.json" if rep is not None else None,
-                                         "complete": complete, "from": d.name}, rep, raw)
+                    del chosen[name]  # so that the replacement goes last in the envelope
+                report = f"out/{campaign['stem']}.request/report.json" if rep is not None else None
+                chosen[name] = ({**r, "report": report, "complete": complete, "from": d.name}, rep, raw)
         for entry, rep, raw in chosen.values():
             if rep is None:
                 continue

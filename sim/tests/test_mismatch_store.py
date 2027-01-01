@@ -777,12 +777,23 @@ def selected(work):
     return {kind: work / "out" / f"{STEM[kind]}.request" / "report.json" for kind in KINDS}
 
 
-def batch_set_dir(name, exp, reports, *, request_newline=None):
-    """A work directory as a finished `klt sim --batch-set` leaves it: each campaign's deck and
-    request as mc.json generates them, and `reports` ({kind: report bytes}) where the envelope
-    names them, each beside a `klt.log` naming its directory and campaign. Returns `(directory,
-    the envelope klt printed)`: the run's own directory for a submission, an earlier one to
-    collect with `--from-work`."""
+# how an envelope can spell one request path: klt echoes the path as the submission gave it
+BARE, DOT_SLASH, ABSOLUTE = "{name}", "./{name}", "{dir}/{name}"
+
+
+def requested(spelling, directory, kind):
+    """The request path of `kind`'s campaign as `directory`'s envelope spells it."""
+    return spelling.format(dir=directory, name=f"{STEM[kind]}.request.json")
+
+
+def batch_set_dir(name, exp, reports, *, request_newline=None, spelling=BARE):
+    """A work directory as a finished `klt sim --batch-set` leaves it: each submitted campaign's
+    deck and request as mc.json generates them, and `reports` ({kind: report bytes}) where the
+    envelope names them, each beside a `klt.log` naming its directory and campaign. A kind
+    `reports` leaves out was not submitted (a retry of one request); one it maps to None was, and
+    finished without a report. The envelope spells each request path as `spelling`. Returns
+    `(directory, the envelope klt printed)`: the run's own directory for a submission, an earlier
+    one to collect with `--from-work`."""
     d = work_dir(name)
     spec = synth_spec()
     rcv, corner = spec["receivers"][0], spec["corners"][0]
@@ -790,15 +801,21 @@ def batch_set_dir(name, exp, reports, *, request_newline=None):
     requests = []
     nominals: dict[tuple[str, ...], str] = {}
     for kind in KINDS:
+        if kind not in reports:
+            continue
         stem = STEM[kind]
         request = mm.build_request(spec, rcv, corner, kind == "control", f"{stem}.spice")
         (d / f"{stem}.spice").write_bytes(mm.build_body(exp, rcv, kind == "control", nominals))
         (d / f"{stem}.request.json").write_text(json.dumps(request, indent=2) + "\n", newline=request_newline)
+        if reports[kind] is None:
+            requests.append({"request": requested(spelling, d, kind), "report": None, "job_ids": [],
+                             "error": "lost to a Spot reclaim"})
+            continue
         out = d / "out" / f"{stem}.request"
         out.mkdir(parents=True)
         (out / "report.json").write_bytes(reports[kind])
         (out / "klt.log").write_text(f"{name} {kind}\n")
-        requests.append({"request": f"{stem}.request.json", "report": f"out/{stem}.request/report.json",
+        requests.append({"request": requested(spelling, d, kind), "report": f"out/{stem}.request/report.json",
                          "job_ids": [json.loads(reports[kind])["environment"]["remote"]["job_id"]]})
     envelope = json.dumps({"requests": requests})
     (d / "klt-batch-set.json").write_text(envelope)
@@ -1005,9 +1022,13 @@ def test_a_submitted_report_is_read_once_and_its_checked_bytes_are_graded_and_st
     assert status == 0
 
 
+@pytest.mark.parametrize(("spelled", "respelled"),
+                         [(BARE, BARE), (BARE, DOT_SLASH), (DOT_SLASH, BARE), (BARE, ABSOLUTE)],
+                         ids=["same-spelling", "dot-slash-retry", "dot-slash-first", "absolute-retry"])
 @pytest.mark.parametrize("kind", KINDS)
 def test_a_collected_report_is_read_once_and_the_last_complete_candidate_is_the_one_graded(tree, monkeypatch,
-                                                                                           kind):
+                                                                                           kind, spelled,
+                                                                                           respelled):
     """`--from-work` over two finished batch-sets, the later one completing the nominal campaign
     and returning an incomplete control: the control is taken from the earlier one. The copy the
     campaign block reads is read once, whatever directory it was collected from, and the bytes
@@ -1017,12 +1038,15 @@ def test_a_collected_report_is_read_once_and_the_last_complete_candidate_is_the_
     the files it wrote are opened only to write them and, afterwards, by the evidence writer
     (#1306). The winning source report is replaced just before it is staged: the bytes that ranked it
     are still the ones graded and stored (#1331), also when the staged work file is replaced after
-    grading (#1440)."""
+    grading (#1440). The two envelopes may spell one request path differently (`x`, `./x`, an
+    absolute path): the attempts are still one campaign with one output directory, and the
+    collected envelope has one entry for it, spelled as the winning envelope spelled it, the
+    replacement last, with that attempt's job ids (#2069)."""
     earlier = {k: campaign_report(f"klt-sim-earlier-{k}") for k in KINDS}
     later = {"nominal": campaign_report("klt-sim-later-nominal"),
              "control": campaign_report("klt-sim-later-control", last="error")}
-    first, _ = batch_set_dir("earlier", tree, earlier)
-    second, _ = batch_set_dir("later", tree, later)
+    first, _ = batch_set_dir("earlier", tree, earlier, spelling=spelled)
+    second, _ = batch_set_dir("later", tree, later, spelling=respelled)
     consumed = {}
     name = f"{STEM[kind]}.report.json"
     klt_stubbed(monkeypatch, None, consumed, replaced=name)
@@ -1058,8 +1082,37 @@ def test_a_collected_report_is_read_once_and_the_last_complete_candidate_is_the_
     assert (work / name).read_bytes() == unpinned(name)
     assert status == 0
     collected = json.loads((work / "klt-batch-set.json").read_text())["requests"]
-    assert {Path(r["request"]).name: r["from"] for r in collected} == {
-        f"{STEM[k]}.request.json": source for k, source in (("nominal", "later"), ("control", "earlier"))}
+    assert [(r["request"], r["from"], r["job_ids"]) for r in collected] == [
+        (requested(spelled, first, "control"), "earlier", ["klt-sim-earlier-control"]),
+        (requested(respelled, second, "nominal"), "later", ["klt-sim-later-nominal"])]
+    assert {c["kind"]: c["job_ids"] for c in evidence()["campaigns"]} == {
+        "nominal": ["klt-sim-later-nominal"], "control": ["klt-sim-earlier-control"]}
+    for k, d in enumerate((first, second)):
+        assert (work / f"klt-batch-set-{k}.json").read_bytes() == (d / "klt-batch-set.json").read_bytes()
+
+
+@pytest.mark.parametrize("respelled", [BARE, DOT_SLASH, ABSOLUTE], ids=["same-spelling", "dot-slash", "absolute"])
+def test_a_retry_that_returns_no_report_leaves_the_earlier_complete_one_selected(tree, monkeypatch, respelled):
+    """The nominal campaign is submitted again alone and the retry is lost: its envelope entry
+    names no report. The earlier complete report stays the one graded and stored, however the
+    retry's envelope spells the request path, and the collected envelope keeps one entry per
+    campaign. Keyed by the path as spelled, a `./x` retry added a third entry, which was the one
+    read for the campaign and hid the complete report (#2069)."""
+    earlier = {k: campaign_report(f"klt-sim-earlier-{k}") for k in KINDS}
+    first, _ = batch_set_dir("earlier", tree, earlier)
+    second, _ = batch_set_dir("later", tree, {"nominal": None}, spelling=respelled)
+    consumed = {}
+    klt_stubbed(monkeypatch, None, consumed)
+    work = work_dir(RUN_ID)
+    copied, _ = track_output_copies(monkeypatch, work)
+
+    assert mm.run("x-mismatch", "klt", None, 4, True, from_work=[first, second]) == 0
+
+    assert_graded_and_stored(consumed, earlier)
+    assert sorted(copied) == sorted((selected(first)[k].parent, selected(work)[k].parent) for k in KINDS)
+    collected = json.loads((work / "klt-batch-set.json").read_text())["requests"]
+    assert [(r["request"], r["from"], r["job_ids"]) for r in collected] == [
+        (requested(BARE, first, k), "earlier", [f"klt-sim-earlier-{k}"]) for k in KINDS]
 
 
 def test_recovery_stores_the_envelope_used_for_job_ids(tree, monkeypatch):
