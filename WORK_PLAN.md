@@ -6,7 +6,7 @@ machine-generated and is overwritten wholesale on each update; nothing
 outside the markers is touched by automation.
 
 <!-- guide:plan-body:start -->
-_Generated: 2027-01-01T15:23:10Z (snapshot; compare against live labels)_
+_Generated: 2027-01-01T21:06:30Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -17,7 +17,7 @@ _None._
 
 `loom:very-important` (one counts per workspace); every stage takes these first.
 
-- **#404**: T1 item 7 (analog): klt pex report for the differential_driver leaf, then cite all five leaf reports as 7.analog *(held)*
+- **#404**: T1 item 7 (analog): klt pex report for the differential_driver leaf, then cite all five leaf reports as 7.analog
 
 ## Important
 
@@ -29,18 +29,16 @@ _None._
 - **#1892**: Cut a tagged release with layout renders and signoff files (Bronze requirement) *(held)*
 - **#1979**: Derive the D+ pull-up’s 66 Monte Carlo measurements from its 16 trim codes *(held)*
 - **#1988**: Use one single-ended receiver cell for both D+ and D−: 495 simulator logs from the two copies are identical *(held)*
-- **#1998**: CI always skips the test that measures real n-well layers, so a 1,000× area error passes
+- **#2055**: Delete the receiver timing cross-check script, whose one-time check is done, and add a test: 542 fewer lines, and CI would catch a wrong offset formula it misses today
+- **#2057**: Catch committed copies of nested stored files: the artifact check reads the wrong run ID for 3,263 of 4,986 objects (50 fewer lines)
+- **#2061**: Share the driver’s SPICE card parser so refreshing the receiver deck can’t erase the 2.5 V circuit
+- **#2066**: Merge the D+ pull-up wiring checks so they catch a probe reading the wrong trim code
 
 ## Ready
 
 Human-approved issues (`loom:issue`) ready for implementation — excluding held (`loom:blocked`/`loom:operator`/`loom:frozen`), `loom:building`, and issues with an open linked PR (native admission `OPEN_PR`; listed under Issues with Open PRs).
 
-- **#1986**: Keep mock simulator failures out of nine evidence lint tests
-- **#1987**: Remove the slack table from layout/README.md: all six setup figures are out of date
-- **#1991**: Check all 46 wrong receiver pin orders with two scratch trees
-- **#1992**: Use cocotb's compiled clock in the receive and transmit tests, saving about 80 s per CI run
-- **#1995**: Stop four driver PEX tests from treating example citations as real manifests
-- **#1998**: CI always skips the test that measures real n-well layers, so a 1,000× area error passes
+_None._
 
 ## Issues with Open PRs (Not Dispatchable)
 
@@ -55,20 +53,14 @@ Issues currently being built (`loom:building`).
 - **#1080**: usb_rx_framer misses an 82 ns EOP sampled as 10 cycles when rxd changes at the sixth SE0 sample
 - **#1086**: usb_rx_cdc: RxActive can fall before the last received byte is taken
 - **#1197**: Remove six unused imports from the differential_driver layout generator
-- **#1968**: Skip 7,744 receiver file copies in the 45-corner smoke-inverter lint tests
-- **#1970**: Merge the two 48 MHz receive test requests: one builds a receiver that rejects a legal 82 ns end-of-packet
-- **#1978**: Skip 230 mock uploads and 231 file copies in the resistor-set tampering test
-- **#1984**: Stop UTMI physical records from naming the stub's LVS request as the source of their power check
-- **#1990**: Fold two receive jitter tests into the two that already send the same packets
-- **#1993**: Remove --hosts from the Monte Carlo runner: it changes the job count without changing the archived request
-- **#2000**: Skip 16 Git commands in the artifact manifest rejection tests
+- **#2026**: Delete ten flow lint tests that recheck the one-read rule file by file (275 lines)
+- **#2038**: Give four testbench generators one argument parser so --help stops overwriting edited decks
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-- **#2001**: test: move the sealed stage in the resistor-set tampering test instead of publishing it
-- **#2003**: fix(flow): stop the LVS power note naming the stub's request
+- **#2067**: Give four testbench generators one argument parser so --help stops overwriting edited decks
 
 ## Approved (Awaiting Merge)
 
@@ -81,7 +73,7 @@ _None._
 Issues carrying `loom:curated`.
 
 - **#394**: Merge queue: add the merge_group trigger and adapt the PR-metadata gates *(curated)* *(held)*
-- **#404**: T1 item 7 (analog): klt pex report for the differential_driver leaf, then cite all five leaf reports as 7.analog *(curated)* *(held)*
+- **#404**: T1 item 7 (analog): klt pex report for the differential_driver leaf, then cite all five leaf reports as 7.analog *(curated)*
 - **#1080**: usb_rx_framer misses an 82 ns EOP sampled as 10 cycles when rxd changes at the sixth SE0 sample *(curated)*
 - **#1086**: usb_rx_cdc: RxActive can fall before the last received byte is taken *(curated)*
 - **#1426**: Use one PEX resistance setting for the driver’s two extraction flags *(curated)* *(held)*
@@ -143,6 +135,27 @@ Issues carrying `loom:curated`.
 - **#1997**: Remove the 16 synchronizer flip-flops on DataOut: decision record 0001 says the bus needs none, and they tighten the link's timing *(hermit)* *(held)*
 - **#1999**: Match D+ trim codes to their corner IDs and skip 628 redundant file opens *(hermit)* *(held)*
 - **#2002**: Stop caching file hashes in the signoff gate: it saves 17 ms and lets a file edited mid-run pass *(hermit)* *(held)*
+- **#2013**: Have the transmitter report each byte it takes, instead of inferring it from TxReady's falling edge *(hermit)* *(held)*
+- **#2022**: Replace two of the three end-of-packet counters with one flag: same behavior, 10 fewer flip-flops in the UTMI top *(hermit)* *(held)*
+- **#2028**: Remove the hash manifests from flow/: Git already catches edited and deleted records, and neither check notices a deleted records directory *(hermit)* *(held)*
+- **#2030**: Let the UTMI top's DRC deck be upgraded: the flow lint also holds 128 records that can never be re-made to the old pin *(hermit)* *(held)*
+- **#2034**: Keep one history of received bits in usb_rx_framer instead of two: 7 fewer flip-flops, and a proof shows the same SYNC matches and bytes *(hermit)* *(held)*
+- **#2035**: Delete five request files for the retired UTMI stub: nothing runs them, and the real top's floorplan can't change without editing one *(hermit)* *(held)*
+- **#2037**: Fail the analog layout checks when the LVS report signoff cites does not match: today the run says it passed *(hermit)* *(held)*
+- **#2039**: Run the signoff gate with one uvx command instead of a hand-built venv: 134 fewer lines, and it works with or without pytest on the host *(hermit)* *(held)*
+- **#2040**: Run seven analog benches on one corner grid instead of two: the 225-point run already repeats all 45 points of the other, with identical logs *(hermit)* *(held)*
+- **#2053**: Delete WORK_LOG.md and WORK_PLAN.md: Loom stopped updating them on 1 January, and every issue the plan lists as ready is already closed *(hermit)*
+- **#2054**: Refuse PEX inputs outside the testbench directory: the fallback that stages them can't pass the artifact manifest check, and no bench uses it *(hermit)*
+- **#2055**: Delete the receiver timing cross-check script, whose one-time check is done, and add a test: 542 fewer lines, and CI would catch a wrong offset formula it misses today *(hermit)*
+- **#2057**: Catch committed copies of nested stored files: the artifact check reads the wrong run ID for 3,263 of 4,986 objects (50 fewer lines) *(hermit)*
+- **#2058**: Delete two receive tests that add no coverage: the "all 12 phases" test reaches only 2, and a newer test reaches all 12 *(hermit)*
+- **#2059**: Fail npm run check:ci when klt is missing: today it skips all 14 RTL test requests and exits 0 *(hermit)*
+- **#2060**: Find the synthesized UTMI netlist one way instead of two: klt's run ID locates it in all 28 recorded runs (62 fewer lines) *(hermit)*
+- **#2061**: Share the driver’s SPICE card parser so refreshing the receiver deck can’t erase the 2.5 V circuit *(hermit)*
+- **#2063**: Send SYNC through the transmit bit stuffer instead of flagging the first data bit: one less flip-flop, and a proof shows the same output *(hermit)*
+- **#2064**: Let klt convert the driver's LVS reference and delete our rewritten copy: 414 fewer lines, once a klt bug is fixed *(hermit)*
+- **#2065**: Remove the jitter estimate from docs/bit-sync-budget.md: it says the PLL limit fits with 23% to spare, but it fails once USB's allowed data jitter is counted *(hermit)*
+- **#2066**: Merge the D+ pull-up wiring checks so they catch a probe reading the wrong trim code *(hermit)*
 
 ## Epics
 
@@ -154,13 +167,13 @@ Issues carrying `loom:curated`.
 |------|-------|
 | Operator merge-risk holds | 0 |
 | Very important | 1 |
-| Important | 7 |
-| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 6 |
-| In Progress (`loom:building`) | 10 |
+| Important | 10 |
+| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
+| In Progress (`loom:building`) | 5 |
 | Held, no other bucket | 4 |
-| PRs awaiting review | 2 |
+| PRs awaiting review | 1 |
 | Approved PRs awaiting merge | 0 |
 | Curated | 5 |
-| Architect / Hermit proposals | 55 |
+| Architect / Hermit proposals | 76 |
 | Active epics | 1 |
 <!-- guide:plan-body:end -->
