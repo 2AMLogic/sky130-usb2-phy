@@ -53,6 +53,7 @@ sys.path.insert(0, str(FLOW_DIR))
 import run_flow  # noqa: E402  (log, resolve_pdk_root, git_revision, rebuild_manifest)
 from record_projections import (  # noqa: E402
     ANALOG_CURATED_LVS_REQUEST_FILENAME,
+    ANALOG_PDK_PINS_REL,
     ANALOG_REPORT_FILENAMES as REPORTS,
     ERC_SUBSTRATE_WORK_ID,
     RECORD_KIND_ANALOG_LAYOUT as RECORD_KIND,
@@ -421,8 +422,7 @@ def build_meta(
     erc_cov = erc["erc_coverage"]
     erc_fields = analog_erc_fields(erc)
     lvs_cur = reports["lvs_curated"]
-    pin_path = "sim/pdk-pins.json"
-    pin_bytes = (REPO_ROOT / pin_path).read_bytes()
+    pin_bytes = (REPO_ROOT / ANALOG_PDK_PINS_REL).read_bytes()
     pin = json.loads(pin_bytes.decode("utf-8"))["current"]
     # One capture: the isolation declaration and its provenance digest must agree.
     erc_spec_bytes = (REPO_ROOT / cfg.erc_spec).read_bytes()
@@ -431,13 +431,13 @@ def build_meta(
     inputs = [
         cfg.gds, cfg.generator, "layout/analog/gen_common.py", *cfg.inputs_after_common,
         cfg.netlist, *extra_lvs_inputs, cfg.erc_spec, cfg.lvs_request,
-        f"{cfg.rel}/{ANALOG_CURATED_LVS_REQUEST_FILENAME}", pin_path,
+        f"{cfg.rel}/{ANALOG_CURATED_LVS_REQUEST_FILENAME}", ANALOG_PDK_PINS_REL,
     ]
     gds_sha256 = sha256_bytes((REPO_ROOT / cfg.gds).read_bytes())
     input_hashes = {
         cfg.lvs_request: native_lvs.content_hash,
         cfg.gds: gds_sha256,
-        pin_path: sha256_bytes(pin_bytes),
+        ANALOG_PDK_PINS_REL: sha256_bytes(pin_bytes),
         cfg.erc_spec: sha256_bytes(erc_spec_bytes),
     }
     return {
