@@ -13,6 +13,60 @@ by the Guide triage agent. Newest entries first.
 
 ### 2027-01-01
 
+- **PR #2062**: Make the transmit negative control break the RTL's bit stuffing
+- **PR #2048**: Use one checked probe lookup for differential receiver PEX and Monte Carlo
+- **PR #2042**: Fail the analog lint on a driver PEX snapshot that has no record
+- **PR #2052**: Run the UTMI port suite under one pinned klt in both flow drivers
+- **PR #2056**: Scope the flow lint test fixtures to the experiments under test
+- **PR #2046**: test: read the real tree in the read-only native citation tests
+- **PR #2044**: test(sim): lint each distinct corner evidence tree once
+- **PR #2043**: docs: install the default sky130 library set so the setup guide's synthesis test passes
+- **PR #2050**: Reject partial Monte Carlo records that leave out the coverage statement
+- **PR #2051**: Share the signal-quality deck's nine stimulus cards with the driver's mismatch deck
+- **PR #2049**: Set the receiver's common-mode voltages once for sensitivity, PEX and Monte Carlo
+- **PR #2047**: Count PEX shim rereads with track_opens in the two single-read tests
+- **PR #2045**: Assert the clock-offset limit in both directions: the sweep passed whatever it found
+- **PR #2033**: chore(loom): resync installed Loom to v0.20.217
+- **PR #2031**: Use cocotb's compiled clock in the receive and transmit tests
+- **PR #2008**: Fold two receive jitter tests into the two that send the same packets
+- **PR #2012**: docs(layout): leave per-rebuild figures to the records in layout/README.md
+- **PR #2020**: test(sim): copy only the runs each committed-summary lint case exercises
+- **PR #2016**: test: check all 46 wrong receiver pin orders in two scratch trees (#1991)
+- **PR #2003**: fix(flow): stop the LVS power note naming the stub's request
+- **PR #2010**: Run the 4x packet-start sweep on the 48 MHz receive build and delete its request
+- **PR #2014**: Run the real n-well measurement test in the signoff job
+- **PR #2011**: Build the stored-record lint fixture with the record writer
+- **PR #2006**: Skip 16 Git commands in the artifact manifest rejection tests
+- **PR #2009**: Remove --hosts from the Monte Carlo runner
+- **PR #2001**: test: move the sealed stage in the resistor-set tampering test instead of publishing it
+- **PR #2004**: test(sim): copy the receiver records only into the receiver lint cases
+- **Issue #2015** (closed): Make the transmit negative control break the bit stuffer: today it repeats the all-ones test and its extra check cannot fail
+- **Issue #2019** (closed): Use one checked probe lookup for differential receiver PEX and Monte Carlo
+- **Issue #2032** (closed): Share the simulation lints’ record lookup so CI catches abandoned driver PEX snapshots
+- **Issue #2025** (closed): Run the UTMI suite with one pinned klt: the synthesis driver still defaults to 0.8.0, whose reports don't hash the sources they ran
+- **Issue #2024** (closed): Skip 8,525 copies of frozen stub files in the analog and UTMI flow lint tests
+- **Issue #2021** (closed): Skip 5,258 file copies in the native signoff citation tests
+- **Issue #2036** (closed): Skip 14 repeated corner evidence lint runs and 2,590 file copies
+- **Issue #2018** (closed): Setup guide installs the PDK without standard cells, so its own synthesis test fails: drop `-l sky130_fd_pr`
+- **Issue #2017** (closed): Reject partial Monte Carlo records that don't say they are partial, by comparing the coverage text with the runner's own (55 fewer lines)
+- **Issue #2029** (closed): Share the driver’s nine stimulus cards so load changes reach all 16 mismatch decks
+- **Issue #2041** (closed): Set the receiver’s common-mode voltages once for sensitivity, PEX and Monte Carlo
+- **Issue #2027** (closed): Replace two PEX shim test mocks with track_opens to catch missed rereads
+- **Issue #2007** (closed): Make the clock-offset sweep assert its limit: it passes whatever it finds, and the recorded 6.0% is out of date
+- **Issue #2023** (closed): Drop two redundant counters from end-of-packet detection in usb_rx_framer: 10 fewer flip-flops, and the verdict is proven unchanged
+- **Issue #1992** (closed): Use cocotb's compiled clock in the receive and transmit tests, saving about 80 s per CI run
+- **Issue #1990** (closed): Fold two receive jitter tests into the two that already send the same packets
+- **Issue #1987** (closed): Remove the slack table from layout/README.md: all six setup figures are out of date
+- **Issue #1995** (closed): Stop four driver PEX tests from treating example citations as real manifests
+- **Issue #1991** (closed): Check all 46 wrong receiver pin orders with two scratch trees
+- **Issue #1984** (closed): Stop UTMI physical records from naming the stub's LVS request as the source of their power check
+- **Issue #1970** (closed): Merge the two 48 MHz receive test requests: one builds a receiver that rejects a legal 82 ns end-of-packet
+- **Issue #1998** (closed): CI always skips the test that measures real n-well layers, so a 1,000× area error passes
+- **Issue #1986** (closed): Keep mock simulator failures out of nine evidence lint tests
+- **Issue #2000** (closed): Skip 16 Git commands in the artifact manifest rejection tests
+- **Issue #1993** (closed): Remove --hosts from the Monte Carlo runner: it changes the job count without changing the archived request
+- **Issue #1978** (closed): Skip 230 mock uploads and 231 file copies in the resistor-set tampering test
+- **Issue #1968** (closed): Skip 7,744 receiver file copies in the 45-corner smoke-inverter lint tests
 - **PR #1977**: Keep both driver PEX decks on one pin order per shared file
 - **PR #1974**: Stage signoff test inputs once per module
 - **PR #1983**: Use a 2-byte packet in the end-of-packet sweeps
