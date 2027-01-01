@@ -23,6 +23,9 @@ Each receiver keeps its own limits, control, corners and execution settings.
 The short and full differential receiver PEX requests likewise take their
 analysis and all 18 measurements from `sim/diff-receiver-sensitivity`. A
 differential request whose derived fields already match keeps its own layout.
+The `diff-receiver-mismatch` campaign file takes its sweep and the `spice` of
+the nine probes it selects from that same bench, on the sensitivity deck's own
+output nodes, and keeps its own limits, control, corners and execution settings.
 
 The deck those requests select is rendered too: a fixed post-layout preamble (with
 the single DUT `.include`) followed by the circuit cards of the sensitivity deck,
@@ -54,6 +57,9 @@ SIM = Path(__file__).resolve().parent
 DERIVED_BY = "* Derived by sim/make_se_receiver_tb.py; do not edit by hand."
 MC_BENCH = "se-receiver-mismatch"
 MC_SPEC = f"{MC_BENCH}/testbench/mc.json"
+DIFF_MC_BENCH = "diff-receiver-mismatch"
+DIFF_MC_SPEC = f"{DIFF_MC_BENCH}/testbench/mc.json"
+DIFF_MC_RECEIVER = "diff"
 ANALYSIS = {"kind": "dc", "args": "vin 0 3.0 0.001"}
 CIRCUIT_BODY = """vsup vdd 0 dc 3.3
 vi vdd vddr dc 0
@@ -337,26 +343,34 @@ def pex_targets(bench, analysis, measurements, render_deck, *, matches_shim, exp
         yield deck.relative_to(SIM.resolve()).as_posix(), render_deck(include)
 
 
-def mc_campaign(text):
+def mc_campaign(rel, text, sweeps, probes):
     """The mismatch campaign `text` with each receiver's sweep and shared probes re-rendered.
 
-    Receivers are matched by id. Only the analysis and the `spice` of the probes the
-    threshold bench defines are replaced, in place; the receiver's probe order, limits,
-    control and the campaign's corners, seeds and execution settings stay as written.
+    `sweeps` and `probes` are keyed by receiver id. Only the analysis and the `spice` of
+    the probes the receiver's bench defines are replaced, in place; the receiver's probe
+    selection and order, limits, control and the campaign's corners, seeds and execution
+    settings stay as written.
     """
-    spec = json.loads(text)
-    receivers = {rcv["id"]: rcv for rcv in spec["receivers"]}
-    for leaf in LEAVES:
-        p = params(leaf)
-        if p["leaf"] not in receivers:
-            raise ValueError(f"{MC_SPEC}: no receiver with id {p['leaf']!r}; declared {sorted(receivers)}")
-        rcv = receivers[p["leaf"]]
-        rcv["analysis"] = dict(ANALYSIS)
-        table = probe_cards(p["rxdd"])
+    campaign = json.loads(text)
+    receivers = {rcv["id"]: rcv for rcv in campaign["receivers"]}
+    for rid, sweep in sweeps.items():
+        if rid not in receivers:
+            raise ValueError(f"{rel}: no receiver with id {rid!r}; declared {sorted(receivers)}")
+        rcv = receivers[rid]
+        rcv["analysis"] = dict(sweep)
         for name, measure in rcv["measure"].items():
-            if name in table:
-                measure["spice"] = table[name]
-    return json.dumps(spec, indent=2) + "\n"
+            if name in probes[rid]:
+                measure["spice"] = probes[rid][name]
+    return json.dumps(campaign, indent=2) + "\n"
+
+
+def campaign_text(rel):
+    """The committed campaign `rel`: refreshed from the bench definitions, never generated."""
+    try:
+        return (SIM / rel).read_text()
+    except FileNotFoundError as exc:
+        raise ValueError(f"{rel} is missing; it is refreshed from the bench definitions, "
+                         "never generated") from exc
 
 
 def targets():
@@ -392,12 +406,14 @@ def targets():
         preserve_formatting=True,
     )
 
-    try:
-        text = (SIM / MC_SPEC).read_text()
-    except FileNotFoundError as exc:
-        raise ValueError(f"{MC_SPEC} is missing; it is refreshed from the threshold definitions, "
-                         "never generated") from exc
-    yield MC_SPEC, mc_campaign(text)
+    yield MC_SPEC, mc_campaign(MC_SPEC, campaign_text(MC_SPEC),
+                               {leaf: ANALYSIS for leaf in LEAVES},
+                               {leaf: probe_cards(params(leaf)["rxdd"]) for leaf in LEAVES})
+    # The differential campaign selects nine of the sensitivity bench's 18 probes on the
+    # sensitivity deck's own nodes, so its tables are the bench's own, unsubstituted.
+    yield DIFF_MC_SPEC, mc_campaign(DIFF_MC_SPEC, campaign_text(DIFF_MC_SPEC),
+                                    {DIFF_MC_RECEIVER: tb["analysis"]},
+                                    {DIFF_MC_RECEIVER: {n: m["spice"] for n, m in tb["measure"].items()}})
 
 
 def main(argv):
