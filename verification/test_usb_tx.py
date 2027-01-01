@@ -38,7 +38,7 @@ CLK_PERIOD_PS = round(1_000_000_000_000 / 144_000_000)
 
 
 def _start_clock(dut):
-    cocotb.start_soon(Clock(dut.clk, CLK_PERIOD_PS, unit="ps").start())
+    cocotb.start_soon(Clock(dut.clk, CLK_PERIOD_PS, unit="ps", impl="gpi").start())
 
 
 # ---------------------------------------------------------------------------

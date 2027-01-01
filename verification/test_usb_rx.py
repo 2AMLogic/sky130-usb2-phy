@@ -132,9 +132,18 @@ async def set_clocks(dut, clk144_period_ns=CLK144_PERIOD_NS_NOMINAL,
         # explicit `period_high` half-period so an odd total picosecond
         # count doesn't also trip cocotb's "must be evenly divisible by 2"
         # check for an *implicit* 50% duty cycle split.
+        #
+        # `impl="gpi"` is cocotb's compiled clock: the edges fall on the
+        # same picoseconds as the Python clock's, without a trip into the
+        # interpreter for each one (issue #1992). It toggles ahead of
+        # cocotb's write queue, so a write that a `Timer` lands on the
+        # exact picosecond of a clock edge misses the flops on that edge
+        # and is captured a period later; under the Python clock they
+        # captured it. A write made after `RisingEdge` or `FallingEdge`
+        # is captured a period later under both.
         period_ps = round(period_ns * 1000)
         _clock_tasks[name] = cocotb.start_soon(
-            Clock(sig, period_ps, unit="ps", period_high=period_ps // 2).start()
+            Clock(sig, period_ps, unit="ps", period_high=period_ps // 2, impl="gpi").start()
         )
     await Timer(1, unit="ns")
 
