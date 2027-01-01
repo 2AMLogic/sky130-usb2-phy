@@ -2,8 +2,8 @@
 
 Run: python3 -m pytest signoff/tests -v
 
-Each test works on a throwaway copy of the files the inventories list, so the
-real tree is never mutated.
+Tests that change files use private copies. Tests that edit only a freshly
+parsed manifest can read evidence directly from the real tree.
 """
 
 from __future__ import annotations
@@ -1078,14 +1078,14 @@ def test_a_numeric_samples_field_is_not_a_filename(tree, capsys):
 
 
 @pytest.fixture(params=["5.analog", "6.analog"])
-def analog_row_gate(tree, request):
-    check, root = tree
+def analog_row_gate(request):
+    check = _load_check()
     key = request.param
     gates = {
         check.ITEM5_ANALOG_KEY: check.check_item5_analog,
         check.ITEM6_ANALOG_KEY: check.check_item6_analog,
     }
-    return key, _manifest(root), gates[key]
+    return key, manifest_for(check), gates[key]
 
 
 @pytest.mark.parametrize("edit", ["drop", "add"])
@@ -2048,17 +2048,13 @@ def test_a_store_manifest_whose_entries_are_not_a_list_fails_rather_than_raising
 
 # Both analog gates check their declared row IDs against the rows file.
 
-@pytest.mark.parametrize("item", ["5", "6"])
-def test_a_duplicated_declared_row_fails_the_analog_gate(tree, item, capsys):
+def test_a_duplicated_declared_row_fails_the_analog_gate(analog_row_gate, capsys):
     """The declared ids are compared as a sorted list, not a set: a repeated
     id leaves the set equal and must still be a mismatch."""
-    check, root = tree
-    path = root / "signoff" / "block-manifest.json"
-    manifest = json.loads(path.read_text())
-    declared = manifest["spec_rows"][getattr(check, f"ITEM{item}_ANALOG_KEY")]
+    key, manifest, gate = analog_row_gate
+    declared = manifest["spec_rows"][key]
     declared.append(dict(declared[-1]))
-    path.write_text(json.dumps(manifest))
-    assert not getattr(check, f"check_item{item}_analog")(_manifest(root), root)
+    assert not gate(manifest)
     err = capsys.readouterr().err
     assert "must equal the rows" in err
     assert "missing [], extra []" in err
