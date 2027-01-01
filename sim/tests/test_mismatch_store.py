@@ -744,8 +744,12 @@ def test_a_stored_record_never_opens_the_pdk_pin_file(corner_scoped, monkeypatch
 RUN_ID = "20261217-120000-abc1234"
 KINDS = ("nominal", "control")
 STEM = {kind: mm.campaign_stem("r", "tt", kind) for kind in KINDS}
-INCOMPLETE = (f"{STEM['control']}: not every sample simulated (a lost, interrupted or errored sample); "
-              "the report is kept as the evidence of that")
+
+
+def incomplete(kind):
+    """The finding on `kind`'s campaign when its report did not simulate every sample."""
+    return (f"{STEM[kind]}: not every sample simulated (a lost, interrupted or errored sample); "
+            "the report is kept as the evidence of that")
 
 
 def campaign_report(job_id, *, lib_sha256=PINS["lib_sha256"], last=None):
@@ -1115,6 +1119,55 @@ def test_a_retry_that_returns_no_report_leaves_the_earlier_complete_one_selected
         (requested(BARE, first, k), "earlier", [f"klt-sim-earlier-{k}"]) for k in KINDS]
 
 
+def test_a_retry_that_returns_no_report_leaves_the_earlier_incomplete_one_selected(tree, monkeypatch):
+    """The nominal campaign did not simulate every sample, is submitted again alone, and the retry
+    is lost. The earlier report is still the one graded and stored, with its job id and a yield
+    report: the run FAILs on that report's own finding alone, where it used to drop the report
+    and record a campaign that did not complete. The record states the rule that kept it (#2098)."""
+    earlier = {"nominal": campaign_report("klt-e-n", last="error"), "control": campaign_report("klt-e-c")}
+    first, _ = batch_set_dir("earlier", tree, earlier)
+    second, _ = batch_set_dir("later", tree, {"nominal": None})
+    consumed = {}
+    klt_stubbed(monkeypatch, None, consumed)
+
+    assert mm.run("x-mismatch", "klt", None, 4, True, from_work=[first, second]) == 1
+
+    assert_graded_and_stored(consumed, earlier)
+    recorded = evidence()
+    assert recorded["status"] == "FAIL" and recorded["problems"] == [incomplete("nominal")]
+    assert {c["kind"]: c["job_ids"] for c in recorded["campaigns"]} == {"nominal": ["klt-e-n"], "control": ["klt-e-c"]}
+    assert [(y["receiver"], y["corner"]) for y in recorded["yields"]] == [("r", "tt")]
+    assert "r-tt.yield.json" in stored()
+    record = (tree / "records" / f"{RUN_ID}.md").read_text()
+    assert ("a campaign takes its report from the last directory with a complete one (every sample simulated), "
+            "or from the last with any report when none is complete") in record
+
+
+ATTEMPTS = ("complete", "incomplete", "none")  # best first: how a campaign's attempts rank
+
+
+@pytest.mark.parametrize("later", ATTEMPTS)
+@pytest.mark.parametrize("earlier", ATTEMPTS)
+def test_a_campaign_keeps_its_best_attempt_and_the_later_of_two_equals(tree, monkeypatch, earlier, later):
+    """The nominal campaign is attempted twice, each attempt returning a complete report, an
+    incomplete one, or none. A complete report beats an incomplete one and any report beats none;
+    the later attempt wins otherwise, so a retry that is no worse replaces the first (#2098)."""
+    def attempt(state, job_id):
+        return None if state == "none" else campaign_report(job_id, last="error" if state == "incomplete" else None)
+
+    first, _ = batch_set_dir("earlier", tree, {"nominal": attempt(earlier, "klt-e-n"),
+                                               "control": campaign_report("klt-e-c")})
+    second, _ = batch_set_dir("later", tree, {"nominal": attempt(later, "klt-l-n")})
+    klt_stubbed(monkeypatch, None, {})
+
+    mm.run("x-mismatch", "klt", None, 4, True, from_work=[first, second])
+
+    collected = json.loads((work_dir(RUN_ID) / "klt-batch-set.json").read_text())["requests"]
+    kept = {Path(r["request"]).name: r["from"] for r in collected}
+    best = "earlier" if ATTEMPTS.index(earlier) < ATTEMPTS.index(later) else "later"
+    assert kept == {f"{STEM['nominal']}.request.json": best, f"{STEM['control']}.request.json": "earlier"}
+
+
 def test_recovery_stores_the_envelope_used_for_job_ids(tree, monkeypatch):
     import run_mismatch
 
@@ -1281,7 +1334,7 @@ def test_an_incomplete_selected_report_keeps_its_finding(tree, monkeypatch, coll
     klt_stubbed(monkeypatch, None if collected else envelope, consumed)
     assert mm.run("x-mismatch", "klt", None, 4, True,
                   from_work=[finished] if collected else None) == 1
-    assert evidence()["status"] == "FAIL" and evidence()["problems"] == [INCOMPLETE]
+    assert evidence()["status"] == "FAIL" and evidence()["problems"] == [incomplete("control")]
     assert consumed[f"{STEM['control']}.report.json"] == reports["control"]
     assert stored()[f"{STEM['control']}.report.json"] == sha(reports["control"])
 

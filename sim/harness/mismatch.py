@@ -386,7 +386,9 @@ def run(experiment: str, klt: str, runner_version_check: str | None,
                         raw = exc  # incomplete for ranking; raised below if this attempt is selected
                 complete = isinstance(raw, bytes) and _complete(raw)
                 if name in chosen:
-                    if chosen[name][0]["complete"] and not complete:
+                    kept, kept_rep, _ = chosen[name]
+                    # complete beats incomplete beats no report; the later of two equals wins
+                    if (kept["complete"], kept_rep is not None) > (complete, rep is not None):
                         continue
                     del chosen[name]  # so that the replacement goes last in the envelope
                 report = f"out/{campaign['stem']}.request/report.json" if rep is not None else None
@@ -606,7 +608,8 @@ def render_record(spec: dict, rid: str, m: dict, stored: tuple[str, list[dict]],
         lines.append(f"- collected (`--from-work`) from the finished batch-set output(s) {srcs} (original envelopes: "
                      "`klt-batch-set-<n>.json`, in that order): the requests and decks were byte-compared with what mc.json "
                      "generates and nothing was resubmitted by the collection; a campaign takes its report from the last "
-                     "directory with a complete one, and the batch job ids above are those of the reports used")
+                     "directory with a complete one (every sample simulated), or from the last with any report when "
+                     "none is complete, and the batch job ids above are those of the reports used")
     lines += es.stored_record_section(m['experiment'], rid, rows)
     lines += ["", "## Method", ""] + [f"- {x}" for x in meta["method"]]
     for c in m["corners"]:
