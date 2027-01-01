@@ -2276,7 +2276,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:d1ad3d3769e6410f90ad4b88b622a52b26cfc0f09a23bd9f6fe92bc2e9c5a2cf",
+        "content_hash": "sha256:becc6a479d4fd58ef83127c84ef04cfb9e962309f712814a26669e6b1f49b658",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -2285,7 +2285,7 @@
             "path": "signoff/inventory/item-10-hygiene.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:d1ad3d3769e6410f90ad4b88b622a52b26cfc0f09a23bd9f6fe92bc2e9c5a2cf",
+          "content_hash": "sha256:becc6a479d4fd58ef83127c84ef04cfb9e962309f712814a26669e6b1f49b658",
           "input_verified": true,
           "summary": "T1 item 10: README.md, LICENSE and the CI workflow are committed, and the CI commands that keep the harness and evidence formats valid are named. The audited artifact is signoff/inventory/item-10-hygiene.json; check.py additionally re-hashes every file it lists. This asserts the inventory is complete and current; it does not assert that any test passes or any spec row is met.",
           "source": "signoff/inventory/item-10-hygiene.json"
@@ -2307,7 +2307,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:d1ad3d3769e6410f90ad4b88b622a52b26cfc0f09a23bd9f6fe92bc2e9c5a2cf",
+        "content_hash": "sha256:becc6a479d4fd58ef83127c84ef04cfb9e962309f712814a26669e6b1f49b658",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -2316,7 +2316,7 @@
             "path": "signoff/inventory/item-10-hygiene.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:d1ad3d3769e6410f90ad4b88b622a52b26cfc0f09a23bd9f6fe92bc2e9c5a2cf",
+          "content_hash": "sha256:becc6a479d4fd58ef83127c84ef04cfb9e962309f712814a26669e6b1f49b658",
           "input_verified": true,
           "summary": "T1 item 10: README.md, LICENSE and the CI workflow are committed, and the CI commands that keep the harness and evidence formats valid are named. The audited artifact is signoff/inventory/item-10-hygiene.json; check.py additionally re-hashes every file it lists. This asserts the inventory is complete and current; it does not assert that any test passes or any spec row is met.",
           "source": "signoff/inventory/item-10-hygiene.json"

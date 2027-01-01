@@ -110,15 +110,18 @@ a stretch goal, not a commitment.
 
 All five analog leaves have committed `klt pex` records. The 45- and
 225-point sweeps above used schematic netlists. The benches below used
-extracted netlists at selected corners. Nominal is `tt_27c_3.30v`. The three
-receiver records predate the 2026-11-22 regeneration of their layouts, so
-they do not describe the committed GDS.
+netlists extracted from the committed GDS: the three receivers at every
+point of their schematic sweep, the pull-up and driver at selected corners.
+Nominal is `tt_27c_3.30v`. The three receiver records are `FAIL`: klt
+returned `not_checked` because the schematic and extracted legs name
+different resistor models. Their extracted checks all pass, but those
+grades are diagnostic only.
 
 | Leaf and bench record | Corners tested | Post-layout result |
 | --- | --- | --- |
-| [Differential receiver sensitivity](sim/diff-receiver-pex/records/20261115-051001-f76df63.md) | Nominal and binding `sf_100c_3.00v` | `PASS` on a superseded layout |
-| [D+ single-ended receiver thresholds](sim/se-receiver-dp-pex/records/20261121-001320-3190eab.md) | Nominal and binding `ff_lh_100c_3.00v` | `PASS` on a superseded layout |
-| [D− single-ended receiver thresholds](sim/se-receiver-dm-pex/records/20261121-001624-3190eab.md) | Nominal and binding `ff_lh_100c_3.00v` | `PASS` on a superseded layout |
+| [Differential receiver sensitivity](sim/diff-receiver-pex/records/20261230-033350-7b87795.md) | All 45 points | `FAIL` (klt `not_checked`; diagnostic only) |
+| [D+ single-ended receiver thresholds](sim/se-receiver-dp-pex/records/20261230-033351-7b87795.md) | All 225 points | `FAIL` (klt `not_checked`; diagnostic only) |
+| [D− single-ended receiver thresholds](sim/se-receiver-dm-pex/records/20261230-033352-7b87795.md) | All 225 points | `FAIL` (klt `not_checked`; diagnostic only) |
 | [DRC-repaired D+ pull-up](sim/dplus-pullup-pex/records/20261124-011843-274376a.md) | Nominal and binding `fs_hl_100c_3.00v` | `PASS` (52/52 measurement comparisons across both corners) |
 | [Driver static](sim/diff-driver-pex/records/20261221-110559-99ee65e-static.md) | 3 (nominal, `fs_-40c_3.60v`, `sf_-40c_3.60v`) | `FAIL` |
 | [Driver signal quality](sim/diff-driver-pex/records/20261221-113007-99ee65e-sq.md) | 4 (nominal, `fs_100c_3.60v`, `sf_-40c_3.60v`, `fs_100c_3.00v`) | `ERROR` |
