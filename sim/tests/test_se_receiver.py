@@ -483,6 +483,82 @@ def test_pex_deck_stimulus_drift_is_reported_and_repaired(tmp_path, monkeypatch,
     assert_drift_is_reported_and_repaired(tmp_path, deck, before, after, capsys)
 
 
+MC_SPEC = "se-receiver-mismatch/testbench/mc.json"
+
+
+@pytest.mark.parametrize("before,after", [
+    (b"v(rxddp) FROM=0 TO=0.8", b"v(rxddp) FROM=0 TO=0.7"),
+    (b"v(rxddm)=v(half) RISE=1", b"v(rxddm)=v(half) RISE=2"),
+    (b"vin 0 3.0 0.001", b"vin 0 3.0 0.01"),
+], ids=["dp-interval", "dm-crossing", "sweep-step"])
+def test_mismatch_campaign_drift_is_reported_and_repaired(tmp_path, monkeypatch, capsys, before, after):
+    tmp_path = copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", tmp_path)
+    spec = tmp_path / MC_SPEC
+    assert_drift_is_reported_and_repaired(tmp_path, spec, before, after, capsys)
+
+
+def test_clean_rewrite_leaves_the_mismatch_campaign_untouched(tmp_path, monkeypatch):
+    tmp_path = copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", tmp_path)
+    spec = tmp_path / MC_SPEC
+    before = spec.stat().st_mtime_ns
+    assert gen.main([]) == 0
+    assert gen.main(["--check"]) == 0
+    assert spec.stat().st_mtime_ns == before
+
+
+def test_mismatch_campaign_follows_the_bench_and_keeps_its_own_settings(tmp_path, monkeypatch):
+    tmp_path = copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", tmp_path)
+    spec = tmp_path / MC_SPEC
+    old = json.loads(spec.read_text())
+    cards = gen.probe_cards
+    monkeypatch.setattr(gen, "ANALYSIS", {"kind": "dc", "args": "vin 0 3.0 0.002"})
+    monkeypatch.setattr(gen, "probe_cards",
+                        lambda rx: {**cards(rx), "vth_v": cards(rx)["vth_v"].replace("RISE=1", "RISE=2")})
+
+    assert gen.main(["--check"]) == 1
+    assert gen.main([]) == 0
+    assert gen.main(["--check"]) == 0
+    now = json.loads(spec.read_text())
+    assert [r["id"] for r in now["receivers"]] == [r["id"] for r in old["receivers"]]
+    for was, is_ in zip(old["receivers"], now["receivers"]):
+        assert is_["analysis"] == {"kind": "dc", "args": "vin 0 3.0 0.002"}
+        assert list(is_["measure"]) == list(was["measure"])
+        assert is_["measure"]["vth_v"]["spice"] == was["measure"]["vth_v"]["spice"].replace("RISE=1", "RISE=2")
+        is_["analysis"], is_["measure"]["vth_v"] = was["analysis"], was["measure"]["vth_v"]
+    assert now == old
+
+
+@pytest.mark.parametrize("argv", [["--check"], []], ids=["check", "refresh"])
+def test_mismatch_campaign_without_a_leaf_receiver_is_refused(tmp_path, monkeypatch, capsys, argv):
+    tmp_path = copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", tmp_path)
+    spec = tmp_path / MC_SPEC
+    data = json.loads(spec.read_text())
+    data["receivers"][1]["id"] = "other"
+    spec.write_text(json.dumps(data))
+    (tmp_path / "se-receiver-dp-thresholds/testbench/tb.json").write_text("{}\n")
+    before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+
+    assert gen.main(argv) == 2
+    assert "no receiver with id 'dm'" in capsys.readouterr().err
+    assert {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == before
+
+
+@pytest.mark.parametrize("argv", [["--check"], []], ids=["check", "refresh"])
+def test_missing_mismatch_campaign_is_refused_before_any_write(tmp_path, monkeypatch, capsys, argv):
+    tmp_path = copy_generator_tree(tmp_path)
+    monkeypatch.setattr(gen, "SIM", tmp_path)
+    (tmp_path / MC_SPEC).unlink()
+    earlier = tmp_path / "se-receiver-dp-thresholds/testbench/tb.json"
+    earlier.write_bytes(b"{}\n")
+    assert gen.main(argv) == 2
+    assert f"{MC_SPEC} is missing" in capsys.readouterr().err
+    assert earlier.read_bytes() == b"{}\n"
+
+
 def repoint(request, netlist):
     data = json.loads(request.read_text())
     data["netlist"] = netlist

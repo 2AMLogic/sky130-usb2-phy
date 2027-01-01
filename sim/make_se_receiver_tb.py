@@ -16,6 +16,10 @@ and execution settings. The deck those requests name shares its stimulus cards w
 the threshold and Monte Carlo decks; only the DUT instance line differs. A PEX deck
 keeps its own DUT `.include` declaration, which must resolve to the leaf's shim.
 
+The `se-receiver-mismatch` campaign file likewise takes its sweep and the `spice`
+of the probes the threshold bench defines, on the Monte Carlo deck's output node.
+Each receiver keeps its own limits, control, corners and execution settings.
+
 The short and full differential receiver PEX requests likewise take their
 analysis and all 18 measurements from `sim/diff-receiver-sensitivity`. A
 differential request whose derived fields already match keeps its own layout.
@@ -48,6 +52,9 @@ else:
 
 SIM = Path(__file__).resolve().parent
 DERIVED_BY = "* Derived by sim/make_se_receiver_tb.py; do not edit by hand."
+MC_BENCH = "se-receiver-mismatch"
+MC_SPEC = f"{MC_BENCH}/testbench/mc.json"
+ANALYSIS = {"kind": "dc", "args": "vin 0 3.0 0.001"}
 CIRCUIT_BODY = """vsup vdd 0 dc 3.3
 vi vdd vddr dc 0
 vin in 0 dc 0
@@ -100,6 +107,21 @@ def params(leaf):
     }
 
 
+def probe_cards(rx):
+    """The bench's probes on output node `rx`: `rxl` in the threshold and PEX decks, `rxdd`
+    in the Monte Carlo deck, so the strings are not interchangeable between the two."""
+    return {
+        "vth_v": f".meas dc vth_v WHEN v({rx})=v(half) RISE=1",
+        "vth_last_v": f".meas dc vth_last_v WHEN v({rx})=v(half) CROSS=LAST",
+        "rxd_low_max_v": f".meas dc rxd_low_max_v MAX v({rx}) FROM=0 TO=0.8",
+        "rxd_high_min_v": f".meas dc rxd_high_min_v MIN v({rx}) FROM=2.0 TO=3.0",
+        "rxd_at_vil_v": f".meas dc rxd_at_vil_v FIND v({rx}) AT=0.8",
+        "rxd_at_vih_v": f".meas dc rxd_at_vih_v FIND v({rx}) AT=2.0",
+        "vref_v": ".meas dc vref_v FIND v(xrx.vref) AT=0",
+        "isup_ua": ".meas dc isup_ua FIND i(vi) AT=1.4",
+    }
+
+
 def tb_spec(p):
     method = [
         f"Stimulus: the line input {p['din']} swept 0 V to 3.0 V, 1 mV step (3001 points), ideal source; supply = swept I/O rail vsup (3.0 / 3.3 / 3.6 V). 3.0 V is the lowest matrix supply, so the input never exceeds the rail.",
@@ -116,23 +138,24 @@ def tb_spec(p):
         "Compatibility: this record is a supplement to, not a replacement for, the 45-point records (res_typical only); those records are unchanged and keep their own frozen matrix.",
         "Coverage: all 225 unique PVT/section points are judged with the unchanged exclusive (0.8 V, 2.0 V) crossing bounds, single-crossing, output-level, reference and current checks above.",
     ]
+    m = probe_cards(p["rxl"])
     return {
         "name": p["exp"],
         "description": f"sky130 single-ended {p['pol']} receiver (design/{p['cell']}.sch) with the line input {p['din']} swept 0...3.0 V, across the 45-point PVT matrix.",
         "claim": f"Switching threshold and output logic levels of the sky130 single-ended {p['pol']} receiver over the 45-point PVT matrix (spec/usb2-phy.md section 6 row 'Single-ended receiver thresholds': VIH > 2.0 V, VIL < 0.8 V). Schematic-level, deterministic, no mismatch (no Monte Carlo), no layout parasitics; not a signoff or catalog-tier claim.",
         "netlist": f"se_rx_{p['leaf']}_tb.spice",
         "include": [f"../../../design/netlist/{p['cell']}.spice"],
-        "analysis": {"kind": "dc", "args": "vin 0 3.0 0.001"},
+        "analysis": dict(ANALYSIS),
         "timeout_s": 900,
         "measure": {
-            "vth_v": {"spice": f".meas dc vth_v WHEN v({p['rxl']})=v(half) RISE=1"},
-            "vth_last_v": {"spice": f".meas dc vth_last_v WHEN v({p['rxl']})=v(half) CROSS=LAST"},
-            "rxd_low_max_v": {"spice": f".meas dc rxd_low_max_v MAX v({p['rxl']}) FROM=0 TO=0.8"},
-            "rxd_high_min_v": {"spice": f".meas dc rxd_high_min_v MIN v({p['rxl']}) FROM=2.0 TO=3.0"},
-            "rxd_at_vil_v": {"spice": f".meas dc rxd_at_vil_v FIND v({p['rxl']}) AT=0.8"},
-            "rxd_at_vih_v": {"spice": f".meas dc rxd_at_vih_v FIND v({p['rxl']}) AT=2.0"},
-            "vref_v": {"spice": ".meas dc vref_v FIND v(xrx.vref) AT=0"},
-            "isup_ua": {"spice": ".meas dc isup_ua FIND i(vi) AT=1.4", "scale": 1000000.0},
+            "vth_v": {"spice": m["vth_v"]},
+            "vth_last_v": {"spice": m["vth_last_v"]},
+            "rxd_low_max_v": {"spice": m["rxd_low_max_v"]},
+            "rxd_high_min_v": {"spice": m["rxd_high_min_v"]},
+            "rxd_at_vil_v": {"spice": m["rxd_at_vil_v"]},
+            "rxd_at_vih_v": {"spice": m["rxd_at_vih_v"]},
+            "vref_v": {"spice": m["vref_v"]},
+            "isup_ua": {"spice": m["isup_ua"], "scale": 1000000.0},
         },
         "checks": {
             "vth_v": {"gt": 0.8, "lt": 2.0},
@@ -314,18 +337,40 @@ def pex_targets(bench, analysis, measurements, render_deck, *, matches_shim, exp
         yield deck.relative_to(SIM.resolve()).as_posix(), render_deck(include)
 
 
+def mc_campaign(text):
+    """The mismatch campaign `text` with each receiver's sweep and shared probes re-rendered.
+
+    Receivers are matched by id. Only the analysis and the `spice` of the probes the
+    threshold bench defines are replaced, in place; the receiver's probe order, limits,
+    control and the campaign's corners, seeds and execution settings stay as written.
+    """
+    spec = json.loads(text)
+    receivers = {rcv["id"]: rcv for rcv in spec["receivers"]}
+    for leaf in LEAVES:
+        p = params(leaf)
+        if p["leaf"] not in receivers:
+            raise ValueError(f"{MC_SPEC}: no receiver with id {p['leaf']!r}; declared {sorted(receivers)}")
+        rcv = receivers[p["leaf"]]
+        rcv["analysis"] = dict(ANALYSIS)
+        table = probe_cards(p["rxdd"])
+        for name, measure in rcv["measure"].items():
+            if name in table:
+                measure["spice"] = table[name]
+    return json.dumps(spec, indent=2) + "\n"
+
+
 def targets():
     for leaf in LEAVES:
         p = params(leaf)
         tb = tb_spec(p)
         yield f"{p['exp']}/testbench/tb.json", json.dumps(tb, indent=2) + "\n"
         yield f"{p['exp']}/testbench/{tb['netlist']}", thresholds_deck(p)
-        yield f"se-receiver-mismatch/testbench/se_rx_{leaf}_mc_tb.spice", mc_deck(p)
+        yield f"{MC_BENCH}/testbench/se_rx_{leaf}_mc_tb.spice", mc_deck(p)
 
-        measurements = list(pex_measurements(tb))
+        probes = list(pex_measurements(tb))
         shim = f"{p['cell']}_pex_dut.spice"
         yield from pex_targets(
-            p["pex_bench"], tb["analysis"], measurements, partial(pex_deck, p),
+            p["pex_bench"], tb["analysis"], probes, partial(pex_deck, p),
             matches_shim=lambda path: path.name == shim and path.is_file(),
             expected_shim=shim,
         )
@@ -346,6 +391,13 @@ def targets():
         expected_shim=f"a {DIFF_CELL} DUT shim with pins {' '.join(pex_pins)}",
         preserve_formatting=True,
     )
+
+    try:
+        text = (SIM / MC_SPEC).read_text()
+    except FileNotFoundError as exc:
+        raise ValueError(f"{MC_SPEC} is missing; it is refreshed from the threshold definitions, "
+                         "never generated") from exc
+    yield MC_SPEC, mc_campaign(text)
 
 
 def main(argv):

@@ -659,6 +659,14 @@ It also renders the two single-ended PEX decks, taking the supply, current probe
 input source and half-rail reference from the same template as the threshold and
 Monte Carlo decks. Only the DUT instance line differs (extracted pin order).
 
+The `se-receiver-mismatch` campaign file (`testbench/mc.json`) takes each
+receiver's sweep and the `spice` of its three probes from the same definitions,
+on the Monte Carlo deck's own output node (`rxddp` / `rxddm`; the threshold
+strings probe `rxdp` / `rxdm` and must not be copied verbatim). Only those fields
+are refreshed: probe order, limits, the negative control, corners, seeds and
+execution settings stay as written, so a clean refresh leaves the file (and its
+item 9 pin) untouched.
+
 The same command refreshes the sweep and all 18 measurements in both differential
 receiver PEX requests from `diff-receiver-sensitivity/testbench/tb.json`. After
 editing that bench, rerun the generator and refresh the item 9 pins for any
