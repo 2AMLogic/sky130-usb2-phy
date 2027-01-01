@@ -1198,8 +1198,8 @@ def _eop_sweep_scenarios():
     and a K in the other: the line state SE0 starts from decides nothing in
     a duration-qualified detector, but it decided what the retired one
     decoded the J after a short SE0 as -- a '1' after a J, a '0' after a
-    K. The J one has a transition in every bit cell."""
-    ends_in_j = scenarios.all_zeros_payload()
+    K. The J one has a transition in every bit cell of its payload."""
+    ends_in_j = scenarios.all_zeros_payload(n_bytes=2)
     ends_in_k = scenarios.all_ones_payload(n_bytes=1)
     assert (ends_in_j.states[-4], ends_in_k.states[-4]) == (LineState.J, LineState.K)
     return [ends_in_j, ends_in_k]
