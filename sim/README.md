@@ -286,7 +286,11 @@ with no manifest to cite.
 
 Fetch with `klt artifact get`; check with `klt artifact verify manifests/artifacts/<name>.manifest.json`
 (needs the broker, so CI does not run it). CI (`scripts/check_artifact_manifests.py`, in `lint.sh`)
-validates schema, `artifact:` URIs only, and that no stored object's bytes are also committed. The
+validates schema, `artifact:` URIs only, that every object in `<bench>-<run-id>.manifest.json` is
+named `<bench>/<run-id>/<path>` for that one run (`<path>` may be nested, as a post-layout run's
+per-corner files are), and that no stored object is also committed: by file name or by sha256
+under a directory named `<run-id>` anywhere in the tree, or by sha256 as a file named
+`<run-id>.<ext>`. The
 record lint checks a stored record's manifest citation and table, and every stored campaign
 summary's, in any experiment (issue #806); it cannot re-derive the PASS verdict
 from raw bytes it does not have. Re-derive from `klt artifact get` output when auditing. Historical

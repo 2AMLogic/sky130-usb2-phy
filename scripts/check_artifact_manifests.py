@@ -4,8 +4,9 @@
     python3 scripts/check_artifact_manifests.py
 
 Fails on a malformed manifest, any `uri` that is not `artifact:<key>`, a storage location or
-URL written into a manifest, and stored objects whose bytes are also committed. Rules and the
-duplicate match are in sim/harness/artifact_manifest.py. Live checking of the store itself is
+URL written into a manifest, an object not named `<bench>/<run-id>/<path>` for its manifest's
+run, and stored objects whose bytes are also committed. Rules and the duplicate match are in
+sim/harness/artifact_manifest.py. Live checking of the store itself is
 `klt artifact verify <manifest>` (needs the broker; not run in CI).
 """
 

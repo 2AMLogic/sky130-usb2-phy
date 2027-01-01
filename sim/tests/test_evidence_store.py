@@ -530,10 +530,15 @@ def test_check_accepts_a_clean_manifest(tmp_path):
     (lambda e: e.update(size=0), "positive integer"),
     (lambda e: e.update(extra=1), "unknown field"),
     (lambda e: e.update(uri="artifact:evidence/o__r/" + "0" * 64), "does not end in"),
+    (lambda e: e.pop("name"), "name None is not <bench>/<run-id>/<path>"),
+    (lambda e: e.update(name="x.log"), "name 'x.log' is not <bench>/<run-id>/<path>"),
+    (lambda e: e.update(name="b/run"), "name 'b/run' is not <bench>/<run-id>/<path>"),
+    (lambda e: e.update(name="b/other/x.log"), "name 'b/other/x.log' is not <bench>/<run-id>/<path>"),
 ])
 def test_check_rejects_bad_entries(tmp_path, monkeypatch, mutate, needle):
     """Only a valid manifest reaches the duplicate check, so a rejected one is reported without
-    listing tracked files and needs no Git repository."""
+    listing tracked files and needs no Git repository. The last four are names that give the
+    check no run to search under: every entry of `b-run.manifest.json` is `b/run/<path>` (#2057)."""
     e = entry("b/run/x.log", b"stored bytes")
     mutate(e)
     repo, *_ = cited_manifest(tmp_path, entries=[e])
@@ -564,18 +569,32 @@ def test_out_of_scope_identical_bytes_are_never_hashed(tmp_path, monkeypatch):
     assert _check_repo(r) == []
 
 
-@pytest.mark.parametrize("name", [None, "tb.json"], ids=["unnamed", "short-name"])
-def test_unscoped_entry_flags_duplicate_bytes_anywhere(tmp_path, name):
-    """An entry with no run directory (`name` missing or with fewer than three segments)
-    still flags its bytes committed anywhere outside manifests/."""
-    data = b"loose bytes"
-    e = entry("b/run/tb.json", data)
-    if name is None:
-        e.pop("name")
-    else:
-        e["name"] = name
-    r = make_repo(tmp_path, [e], {"docs/notes/tb.json": data})
-    assert any("has its bytes committed" in p for p in _check_repo(r))
+@pytest.mark.parametrize("label,name", [
+    ("b-.manifest.json", "b//x.log"),
+    ("-run.manifest.json", "/run/x.log"),
+    ("b-run.manifest.json", "b/run/"),
+], ids=["no-run-id", "no-bench", "no-path"])
+def test_an_empty_part_of_a_name_is_rejected(label, name):
+    """A name that matches its manifest's file name with an empty part still names no run to
+    search under, or no object."""
+    _, problems = am.manifest_run([entry(name, b"stored bytes")], label)
+    assert problems == [f"{label}: entry 0: name {name!r} is not <bench>/<run-id>/<path> "
+                        "for the run this manifest is named after"]
+
+
+@pytest.mark.parametrize("names", [("a/b-c/x.log", "a-b/c/y.log"), ("a-b/c/y.log", "a/b-c/x.log")],
+                         ids=["a/b-c-first", "a-b/c-first"])
+def test_entries_named_for_two_runs_are_rejected(tmp_path, names):
+    """`a-b-c.manifest.json` reads as bench `a`, run `b-c` and as bench `a-b`, run `c`, so each
+    name alone fits the file name. Only one run is searched, so the manifest is rejected, and the
+    copy committed under the other run cannot pass unseen."""
+    stored = {"a/b-c/x.log": b"x bytes", "a-b/c/y.log": b"y bytes"}
+    r = make_repo(tmp_path, [entry("b/run/x.log", b"stored bytes")],
+                  {"sim/b-c/x.log": b"x bytes", "sim/c/y.log": b"y bytes"},
+                  manifests={"a-b-c.manifest.json": [entry(n, stored[n]) for n in names]})
+    earlier, later = (n.split("/")[1] for n in names)
+    assert _check_repo(r) == [f"a-b-c.manifest.json: entry 1: name {names[1]!r} is for run {later!r}, "
+                              f"but an earlier entry is for run {earlier!r}"]
 
 
 def test_cli_exit_codes(tmp_path):
@@ -614,63 +633,67 @@ def test_cli_counts_a_manifest_removed_after_discovery(tmp_path, monkeypatch, ca
     assert summary == "artifact manifests (1): FAILED"
 
 
-# ---- one split of the tracked paths per repository check (#743) --------------------------------
+# ---- one index of the tracked paths per repository check, looked up by run ID (#743, #1174) ----
 
-def test_tracked_paths_are_split_once_across_manifests(tmp_path, monkeypatch):
-    """`check_manifests` splits tracked paths once across both manifests, preserving Git's order
-    and excluding `manifests/`. Each manifest reports its own committed duplicate."""
-    r = make_repo(tmp_path, [entry("bench-a/rid-a/x.log", b"stored bytes")],
-                  {"sim/bench-a/corners/rid-a/x.log": b"different",
-                   "sim/bench-b/corners/rid-b/other.log": b"loose bytes"},
-                  manifests={"c-run.manifest.json": [entry("bench-b/rid-b/c.log", b"loose bytes")]})
-    prepared = []
-    real = am.tracked_parts
-
-    def recording(tracked):
-        prepared.append(real(tracked))
-        return prepared[-1]
-
-    monkeypatch.setattr(am, "tracked_parts", recording)
-    problems = _check_repo(r)
-    assert len(prepared) == 1
-    assert [rel for rel, _, _, _ in prepared[0][0]] == [p for p in am.tracked_files(r)[0]
-                                                     if not p.startswith("manifests/")]
-    sha = hashlib.sha256(b"loose bytes").hexdigest()[:12]
-    assert problems == [f"b-run.manifest.json: stored object bench-a/rid-a/x.log "
-                        f"is also committed at sim/bench-a/corners/rid-a/x.log",
-                        f"c-run.manifest.json: stored object bench-b/rid-b/c.log (sha256 {sha}...) "
-                        f"has its bytes committed at sim/bench-b/corners/rid-b/other.log"]
-
-
-def test_run_id_lookup_keeps_the_scope_rules_and_git_order(tmp_path):
-    """The candidates looked up by run ID (#1174): a path matching two run components is visited
-    once, a stem alone puts a path in scope, and a manifest with an unscoped entry still reaches
-    paths no run ID names. Findings come in Git's order, not in entry or run-ID order."""
-    loose = entry("bench-d/rid-d/loose.log", b"unscoped bytes")
-    loose["name"] = "loose.log"
-    r = make_repo(tmp_path, [entry("bench-a/rid-z/x.log", b"stored x"),
-                             entry("bench-a/rid-a/y.log", b"stored y")],
-                  {"sim/rid-a/rid-z/x.log": b"different",
-                   "sim/rid-a/rid-z/y.dup": b"stored y",
-                   "sim/records/rid-a.md": b"stored y",
-                   "docs/copy.bin": b"unscoped bytes",
-                   "sim/bench-c/corners/rid-c/c.log": b"different"},
-                  manifests={"c-run.manifest.json": [loose, entry("bench-c/rid-c/c.log", b"stored c")]})
+def test_copies_of_nested_objects_are_found_under_the_manifests_run(tmp_path, monkeypatch):
+    """The run ID is the second part of an object's name however deep the object sits (#2057): a
+    copy of a post-layout run's nested file is found under a `<run-id>/` directory or as
+    `<run-id>.<ext>`, and the directory the object's own parent is named for is not searched.
+    The tracked paths are indexed once for both manifests, each manifest reads only its run's
+    paths, once each, and findings come in Git's order, one per way a committed file matches."""
+    corner = "klt-pex/00-tb/extracted/ff_3p000V_100C"
+    r = make_repo(tmp_path,
+                  [entry(f"b/run/{corner}/ngspice.log", b"ff log"),
+                   entry("b/run/klt-pex/00-tb/extracted/tt_3p300V_27C/ngspice.log", b"tt log"),
+                   entry(f"b/run/{corner}/corner.cir", b"deck"),
+                   entry("b/run/klt-pex/00-tb/extracted/tt_3p300V_27C/corner.cir", b"deck"),
+                   entry("b/run/run.md", b"stored summary"),
+                   entry("b/run/evidence.json", b"sealed")],
+                  {"signoff/evidence/run/ngspice.log": b"different",       # a nested object's file name
+                   "sim/b/corners/ff_3p000V_100C/ngspice.log": b"ff log",  # its parent is not its run
+                   "sim/b/corners/run/evidence.json": b"sealed",           # file name and bytes
+                   "sim/b/corners/run/run.txt": b"tt log",                 # bytes; in the run both ways
+                   "sim/b/netlist-snapshots/run.spice": b"deck",           # bytes, as <run-id>.<ext>
+                   "sim/b/records/run.md": b"the record",                  # <run-id>.<ext> is not a file name match
+                   "sim/b/testbench/corner.cir": b"deck",                  # a source, outside the run
+                   "sim/c/corners/run2/x.log": b"different"},
+                  manifests={"c-run2.manifest.json": [entry("c/run2/x.log", b"stored x")]})
+    indexed, hashed = [], []
+    real_index, real_sha = am.paths_by_run, am.sha256_file
+    monkeypatch.setattr(am, "paths_by_run", lambda tracked: indexed.append(tracked) or real_index(tracked))
+    monkeypatch.setattr(am, "sha256_file", lambda p: hashed.append(p.relative_to(r).as_posix()) or real_sha(p))
 
     def sha(data):
         return hashlib.sha256(data).hexdigest()[:12]
 
     assert _check_repo(r) == [
-        f"b-run.manifest.json: stored object bench-a/rid-a/y.log (sha256 {sha(b'stored y')}...) "
-        "has its bytes committed at sim/records/rid-a.md",
-        "b-run.manifest.json: stored object bench-a/rid-z/x.log is also committed at sim/rid-a/rid-z/x.log",
-        f"b-run.manifest.json: stored object bench-a/rid-a/y.log (sha256 {sha(b'stored y')}...) "
-        "has its bytes committed at sim/rid-a/rid-z/y.dup",
-        f"c-run.manifest.json: stored object loose.log (sha256 {sha(b'unscoped bytes')}...) "
-        "has its bytes committed at docs/copy.bin",
-        "c-run.manifest.json: stored object bench-c/rid-c/c.log is also committed at "
-        "sim/bench-c/corners/rid-c/c.log",
+        f"b-run.manifest.json: stored object b/run/{corner}/ngspice.log "
+        "is also committed at signoff/evidence/run/ngspice.log",
+        "b-run.manifest.json: stored object b/run/evidence.json "
+        "is also committed at sim/b/corners/run/evidence.json",
+        f"b-run.manifest.json: stored object b/run/evidence.json (sha256 {sha(b'sealed')}...) "
+        "has its bytes committed at sim/b/corners/run/evidence.json",
+        "b-run.manifest.json: stored object b/run/klt-pex/00-tb/extracted/tt_3p300V_27C/ngspice.log "
+        f"(sha256 {sha(b'tt log')}...) has its bytes committed at sim/b/corners/run/run.txt",
+        f"b-run.manifest.json: stored object b/run/{corner}/corner.cir (sha256 {sha(b'deck')}...) "
+        "has its bytes committed at sim/b/netlist-snapshots/run.spice",
+        "c-run2.manifest.json: stored object c/run2/x.log is also committed at sim/c/corners/run2/x.log",
     ]
+    assert indexed == [am.tracked_files(r)[0]]
+    assert hashed == ["signoff/evidence/run/ngspice.log", "sim/b/corners/run/evidence.json",
+                      "sim/b/corners/run/run.txt", "sim/b/netlist-snapshots/run.spice",
+                      "sim/b/records/run.md", "sim/c/corners/run2/x.log"]
+
+
+def test_a_tracked_file_absent_from_the_worktree_is_matched_by_name_only(tmp_path):
+    """Git still lists a file deleted from the worktree (or left out by a sparse checkout). Its
+    bytes cannot be read, so it is not hashed; its name under the run directory still counts."""
+    r = make_repo(tmp_path, [entry("b/run/x.log", b"stored bytes")],
+                  {"sim/b/corners/run/x.log": b"different", "sim/b/corners/run/other.bin": b"stored bytes"})
+    (r / "sim/b/corners/run/x.log").unlink()
+    (r / "sim/b/corners/run/other.bin").unlink()
+    assert _check_repo(r) == ["b-run.manifest.json: stored object b/run/x.log "
+                              "is also committed at sim/b/corners/run/x.log"]
 
 
 # ---- one read per cited manifest (#630) ---------------------------------------------------------
