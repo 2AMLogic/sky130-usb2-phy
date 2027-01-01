@@ -1019,6 +1019,19 @@ measurements. `--check` exits 1 when a committed file is stale;
 files with each other. The nominal bench is not rendered and keeps its
 15 kohm.
 
+What each load measures is read from the nominal bench, not repeated in the
+renderer: `dplus-pullup-tolerance/testbench/tb.json` supplies the DC sweep and
+the 20 probes the loads share with it (the pad voltage of each of the 16 trim
+codes, and the release voltage and load current at both trim extremes). A
+change to that sweep or to one of those probes makes `--check` report the
+three load requests stale, and a refresh carries it into them. A shared probe
+that is missing there, has a blank `spice` or also carries an `expr` key is
+refused before any file is written. The nominal bench's six other probes read
+sources the load decks do not have and are not copied. Because a wrong node in
+the nominal file would now reach every load, `test_dplus_pullup_loads.py`
+checks the four release probes against the deck wiring in the committed files
+of all four benches, without the renderer.
+
 ```bash
 python3 sim/make_dplus_pullup_load_tb.py --check
 python3 sim/run_corners.py dplus-pullup-load-14k25
