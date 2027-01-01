@@ -80,11 +80,14 @@ def check_record_header(rec: Path, records_dir: Path, required_fields: tuple[str
 
     Returns `(fields, text, problems)`: `text` is the record's Markdown as read for `fields`, so a
     caller's stored-evidence check sees the table of the same version of the record as the header.
-    `fields` and `text` are None when the filename is not a record id (nothing is read and
-    nothing further can be checked)."""
+    `fields` and `text` are None when the filename is not a record id or the path is not a file,
+    such as a directory or a dangling symlink (nothing is read and nothing further can be
+    checked)."""
     rid = rec.stem
     if not RECORD_ID_RE.match(rid):
         return None, None, [f"{rec.name}: not a <YYYYMMDD>-<HHMMSS>-<sha> record id"]
+    if not rec.is_file():
+        return None, None, [f"{rec.name}: not a file"]
     problems: list[str] = []
     text = rec.read_text()
     fields = parse_fields(text)

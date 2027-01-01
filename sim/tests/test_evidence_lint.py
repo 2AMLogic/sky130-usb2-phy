@@ -904,7 +904,8 @@ def test_a_record_file_cites_its_snapshot_even_when_no_header_check_accepts_it(t
 
 
 def test_record_files_lists_the_markdown_under_records_in_name_order(tmp_path):
-    """Both lints get only Markdown files, sorted, with their stems, regardless of contents."""
+    """Both lints get every Markdown path, sorted, and the stems of those that are files,
+    regardless of contents: a directory or dangling symlink is theirs to reject and cites nothing."""
     assert lint.record_files(tmp_path) == ([], set())
     records = tmp_path / "records"
     records.mkdir()
@@ -913,8 +914,29 @@ def test_record_files_lists_the_markdown_under_records_in_name_order(tmp_path):
     for name in (f"{LATER}.md", "README.md", f"{CAMPAIGN}.md", f"{CAMPAIGN}.txt"):
         (records / name).write_bytes(b"\xff")
     assert lint.record_files(tmp_path) == (
-        [records / f"{CAMPAIGN}.md", records / f"{LATER}.md", records / "README.md"],
+        [records / name for name in (f"{CAMPAIGN}.md", f"{LATER}.md", "README.md", "dangling.md", "dir.md")],
         {CAMPAIGN, LATER, "README"})
+
+
+@pytest.mark.parametrize("kind", ["directory", "dangling-symlink"])
+@pytest.mark.parametrize("config", ["corner", "monte-carlo"])
+def test_a_records_entry_that_is_not_a_file_fails_the_lint(tmp_path, config, kind):
+    """Nothing but the header check looks at a `records/*.md` entry whose stem no snapshot or
+    evidence directory shares, so a directory or dangling symlink there is a finding of its own in
+    either record lint. Passed over, it would land, and the append-only rule would keep it."""
+    sim, exp = snapshot_tree(tmp_path, config)
+    records = exp / "records"
+    records.mkdir()
+    for name in (f"{DISCOVERY}.md", "notes.md"):
+        if kind == "directory":
+            (records / name).mkdir()
+            (records / name / "note.txt").write_text("placeholder")
+        else:
+            (records / name).symlink_to("missing.md")
+    findings = [f"{DISCOVERY}.md: not a file", "notes.md: not a <YYYYMMDD>-<HHMMSS>-<sha> record id"]
+    module = {"corner": lint, "monte-carlo": mismatch_lint}[config]
+    assert module.lint_experiment(exp) == findings
+    assert lint.lint_all(sim) == [f"x-pex: {f}" for f in findings]
 
 
 @pytest.mark.parametrize("module", [lint, mismatch_lint], ids=["corner", "monte-carlo"])

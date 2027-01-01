@@ -382,14 +382,14 @@ def lint_experiment(exp_dir: Path, read_pins: Callable[[], dict] | None = None,
 
 
 def record_files(exp_dir: Path) -> tuple[list[Path], set[str]]:
-    """Return the `records/*.md` files in name order and the set of their stems.
+    """Return every `records/*.md` path in name order and the set of the files' stems.
 
     A record file cites its entries even if its header fails validation or goes unchecked.
-    Directories and dangling symlinks matching the glob cannot cite an entry.
+    A directory or dangling symlink matching the glob cites nothing, but stays in the paths so
+    that the record lints reject it (`integrity.check_record_header`).
     """
-    records = exp_dir / "records"
-    paths = sorted(p for p in records.glob("*.md") if p.is_file())
-    return paths, {p.stem for p in paths}
+    paths = sorted((exp_dir / "records").glob("*.md"))
+    return paths, {p.stem for p in paths if p.is_file()}
 
 
 def uncited_entries(directory: Path, rids: set[str]) -> list[str]:
