@@ -33,12 +33,12 @@ from pathlib import Path
 
 if __spec__ and __spec__.parent:
     from . import make_pex_dut_shims as shims
-    from .harness.pex_inputs import deck_includes, expand_input_path
+    from .harness.pex_inputs import deck_includes, expand_input_path, leading_dut_include
     from .harness.trim import voltage_names
     from .tb_targets import check_or_write
 else:
     import make_pex_dut_shims as shims
-    from harness.pex_inputs import deck_includes, expand_input_path
+    from harness.pex_inputs import deck_includes, expand_input_path, leading_dut_include
     from harness.trim import voltage_names
     from tb_targets import check_or_write
 
@@ -325,21 +325,14 @@ def pex_deck_target(sim, source, nominal, netlist):
     export = shims.schematic_dut_include(source, nominal)
 
     named, deck, text = shims.read_pex_deck(sim, PEX_BENCH, netlist, f"* {PEX_BENCH} -- ")
-    # The first circuit card is the swap point. Everything after it comes from the nominal deck.
-    header = []
-    for line in text.splitlines():
-        header.append(line)
-        if line.strip() and not line.lstrip().startswith("*"):
-            break
-    swap = deck_includes(header[-1])
-    if len(swap) != 1 or swap != deck_includes(text):
-        raise ValueError(f"{named}: expected a single DUT .include before the stimulus")
-    shim = named.parent / expand_input_path(swap[0])
+    target, header, _ = leading_dut_include(
+        text, f"{named}: expected a single DUT .include before the stimulus")
+    shim = named.parent / expand_input_path(target)
     source_pins, target_pins = shims.declared_pins(export, cell), shims.declared_pins(shim, cell)
     if sorted(source_pins) != sorted(target_pins):
         raise ValueError(f"{export} and {shim} declare different pins for {cell}")
     body = shims.reorder_instances(shims.circuit_lines(schematic), cell, source_pins, target_pins)
-    return deck.relative_to(sim.resolve()).as_posix(), "\n".join(header) + "\n\n" + body
+    return deck.relative_to(sim.resolve()).as_posix(), "\n".join(header.splitlines()) + "\n\n" + body
 
 
 def targets(sim=SIM):

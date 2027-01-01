@@ -167,6 +167,33 @@ def test_pex_only_load_edit_is_reported_and_restored(tmp_path, capsys):
     assert deck.read_bytes() == committed
 
 
+def test_refresh_leaves_one_blank_line_after_dut_include(tmp_path):
+    sim = _render_into(tmp_path)
+    deck = sim / PEX_DECK
+    expected = (SIM / PEX_DECK).read_bytes()
+    header, body = expected.split(b"\n\nvsup ", 1)
+    deck.write_bytes(header + b"\n  * old stimulus comment\n \t\n\nvsup " + body)
+
+    assert gen.main([], sim=sim) == 0
+    assert deck.read_bytes() == expected
+
+
+@pytest.mark.parametrize("cards", [
+    "r1 a 0 1k\n.inc dut.spice\n",
+    ".inc dut.spice\nr1 a 0 1k\n.include dut.spice\n",
+])
+def test_late_or_duplicate_pex_include_is_refused(tmp_path, cards):
+    sim = _render_into(tmp_path)
+    deck = sim / PEX_DECK
+    text = deck.read_text().splitlines()[0] + "\n" + cards
+    deck.write_text(text)
+
+    with pytest.raises(ValueError) as exc:
+        gen.main([], sim=sim)
+    assert str(exc.value) == f"{deck}: expected a single DUT .include before the stimulus"
+    assert deck.read_text() == text
+
+
 def test_nominal_load_edit_reaches_only_the_matching_pex_card(tmp_path):
     sim = _render_into(tmp_path)
     nominal = sim / NOMINAL_DECK
