@@ -808,16 +808,16 @@ Choices worth knowing:
   (receiver, corner) its own population with nothing pooled across corners: a corner-scoped record is
   a complete claim about the corners it covers and says nothing about the rest. What makes that
   readable rather than a loophole:
-  - the record declares its coverage (`evidence.json` `corners`), and **Corners run** says "covers N
-    of the M corner(s) mc.json declares", naming the corners it makes no claim about, so a partial
-    record cannot be skim-read as a full one;
+  - the record declares its coverage (`evidence.json` `corners`), and **Corners run** and **Result**
+    say "covers N of the M corner(s) mc.json declares", naming the corners the record makes no claim
+    about, so a partial record cannot be skim-read as a full one;
   - `mismatch_lint` derives campaign and yield completeness from that declaration instead of the full
     matrix, and checks the declaration: against the frozen `mc.json` for committed evidence, and for
     stored evidence against the committed manifest (`stored_coverage`, from the campaign object names)
-    plus the record's own coverage clause — an undeclared corner id, an altered corner definition under
-    a declared id, a duplicate, a **missing or empty** declaration, and corners the manifest ran but the
-    record does not claim are all rejected, so the lint cannot be satisfied by declaring less coverage
-    than was run;
+    plus the record's own coverage statement — an undeclared corner id, an altered corner definition
+    under a declared id, a duplicate, a **missing or empty** declaration, corners the manifest ran but
+    the record does not claim, and a coverage statement other than the one the runner writes are all
+    rejected, so the lint cannot be satisfied by declaring less coverage than was run;
   - coverage is only the corner axis. Row coverage for sign-off is still decided by the manifest
     `spec_rows` citations (`signoff/README.md` item 6), so a partial record cannot flip a row to `met`.
   - an unknown id is an error naming the declared ids, and a repeated id selects once.
@@ -856,12 +856,12 @@ nothing written if it is unusable; `--no-write` does not need the store. `mismat
 stored record's manifest citation and Stored evidence table, cross-checks its `Corners run`
 coverage declaration against the committed manifest (`stored_coverage`: the campaign object names
 reveal which corners ran; when the manifest's `mc.json` sha256 equals the live `testbench/mc.json`
-the corner definitions are compared too, otherwise the check degrades to corner ids plus the
-record's own coverage clause, checked for internal consistency only: `covers all M` must equal the
-declared count and `covers N of the M` must name exactly the `M - N` corners it makes no claim
-about, distinct and disjoint from the declared ids — nothing committed records the frozen corner
-set, so a degraded-mode record's `M` is taken on the record's word rather than measured against
-the live spec), and fails a record
+the corner definitions are compared too, and a record covering fewer corners than `mc.json`
+declares must carry, in **Corners run** and in **Result**, the statement the runner writes for it
+(`mismatch.coverage_clause`). Otherwise the check degrades to corner ids plus the record's own
+statement, compared with the one the runner writes for the declared corners and the corners the
+statement makes no claim about — nothing committed records the frozen corner set, so those are
+taken on the record's word and a missing statement passes), and fails a record
 that also commits `campaigns/<record-id>/`; like stored corner records, it cannot re-derive
 PASS/FAIL from the bytes.
 

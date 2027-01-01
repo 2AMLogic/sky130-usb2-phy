@@ -154,10 +154,10 @@ def check_record(exp_dir: Path, rec: Path, read_pins: Callable[[], dict],
 # `<id>:` and, optionally, its definition: a missing or malformed one still declares the id.
 CORNERS_RUN_RE = re.compile(r"^\s*(?P<id>[A-Za-z0-9_]+)\s*:(?:\s*(?P<proc>\S+)\s*/\s*(?P<temp>-?\d+(?:\.\d+)?)"
                             r"\s*C\s*/\s*(?P<volt>\d+(?:\.\d+)?)\s*V\b)?")
-COVERS_ALL_RE = re.compile(r"covers all (\d+) corner\(s\) mc\.json declares")
-COVERS_SOME_RE = re.compile(r"covers (\d+) of the (\d+) corner\(s\) mc\.json declares")
-NO_CLAIM_RE = re.compile(r"makes no claim about ([^;)]*)")
-EXCLUDED_NAME_RE = re.compile(r"`([A-Za-z0-9_]+)`")  # one corner named in a NO_CLAIM_RE clause
+# A coverage statement (`mm.coverage_clause`), or a loose half of one, as far as the `;` or `)` ending it.
+COVERAGE_RE = re.compile(r"(?:covers (?:all \d+|\d+ of the \d+) corner\(s\) mc\.json declares"
+                         r"|makes no claim about)[^;)]*")
+EXCLUDED_NAME_RE = re.compile(r"`([A-Za-z0-9_]+)`")  # one corner a coverage statement makes no claim about
 
 
 def _num_eq(text: str, value) -> bool:
@@ -180,10 +180,14 @@ def stored_coverage(fields: dict, rid: str, exp_dir: Path, data: dict,
     exists for: a manifest showing corners the record does not claim to cover. When the manifest's
     mc.json sha256 equals the live `testbench/mc.json` the two specs are byte-identical and the
     corner definitions are compared; when they differ the frozen spec is out of reach and the
-    check degrades to ids plus the record's own coverage clause, cross-checked for internal
-    consistency only: a degraded record's corner count `M` is taken on the record's word, because
-    nothing committed records the frozen corner set (see sim/README.md) — never silently
-    claiming full confidence.
+    check degrades to ids plus the record's own coverage statement.
+
+    Corners run and Result are each compared with the statement the runner writes
+    (`mm.coverage_clause`); anything else that reads as one is rejected. Against a byte-identical
+    live spec, a record covering fewer corners than the spec declares must carry the statement in
+    both fields. In the degraded case the statement is checked for internal consistency only: the
+    corners it makes no claim about are taken on the record's word, because nothing committed
+    records the frozen corner set (see sim/README.md), so a missing statement passes.
 
     `read_spec` supplies the live spec and its digest (`live_spec_reader`): `lint_experiment`
     passes one reader, so its records share a single capture. Without one the file is read here,
@@ -253,48 +257,16 @@ def stored_coverage(fields: dict, rid: str, exp_dir: Path, data: dict,
             elif (d["proc"] != str(corners[cid].get("process")) or not _num_eq(d["temp"], corners[cid].get("temperature_c"))
                   or not _num_eq(d["volt"], corners[cid].get("supply_v"))):
                 bad.append(f"{rid}: covered corner {cid!r} differs from the corner the live mc.json declares")
-    uncovered = set(corners) - set(declared)
+    ids = list(declared)
     for fname in ("Corners run", "Result"):
-        fval = fields.get(fname, "")
-        all_m, some_m = COVERS_ALL_RE.search(fval), COVERS_SOME_RE.search(fval)
-        claim = NO_CLAIM_RE.search(fval)
-        excluded = EXCLUDED_NAME_RE.findall(claim.group(1)) if claim else []
-        names = set(excluded)
-        degraded = " (frozen mc.json differs from live; clause checked for internal consistency only)"
-        if all_m:
-            total = int(all_m.group(1))
-            if byte_exact:
-                if total != len(corners) or uncovered:
-                    bad.append(f"{rid}: {fname} claims full coverage of {total} corner(s) but the record "
-                               f"declares {len(declared)} of the {len(corners)} the live mc.json declares")
-            elif total != len(declared):
-                bad.append(f"{rid}: {fname} claims full coverage of {total} corner(s) but the record "
-                           f"declares {len(declared)} of them{degraded}")
-            if claim:
-                bad.append(f"{rid}: {fname} claims full coverage but also makes no claim about {sorted(names)}")
-        elif some_m:
-            n, total = int(some_m.group(1)), int(some_m.group(2))
-            if byte_exact:
-                if total != len(corners) or n != len(declared) or n >= total:
-                    bad.append(f"{rid}: {fname} claims {n} of the {total} corner(s) but the record declares "
-                               f"{len(declared)} of the {len(corners)} the live mc.json declares")
-                elif names != uncovered:
-                    bad.append(f"{rid}: {fname} makes no claim about {sorted(names)} but the declared "
-                               f"coverage leaves {sorted(uncovered)} uncovered")
-            elif n != len(declared) or n >= total:
-                bad.append(f"{rid}: {fname} claims {n} of the {total} corner(s) but the record declares "
-                           f"{len(declared)} of them{degraded}")
-            else:
-                if len(excluded) > len(names):
-                    bad.append(f"{rid}: {fname} makes no claim about {sorted(names)} but names a corner "
-                               f"more than once{degraded}")
-                overlap = sorted(names & set(declared))
-                if overlap:
-                    bad.append(f"{rid}: {fname} makes no claim about {overlap} but Corners run declares "
-                               f"it covered{degraded}")
-                if len(names) != total - n:
-                    bad.append(f"{rid}: {fname} makes no claim about {sorted(names)} but the clause leaves "
-                               f"{total - n} corner(s) unclaimed{degraded}")
+        said = COVERAGE_RE.findall(fields.get(fname, ""))
+        # the corners the run's mc.json declared: the live ones, or else the record's word for them
+        frozen = list(corners) if byte_exact else ids + EXCLUDED_NAME_RE.findall(" ".join(said))
+        want = mm.coverage_clause(ids, list(dict.fromkeys(frozen)))
+        if said != [want] and (said or (byte_exact and len(ids) < len(corners))):
+            bad.append(f"{rid}: {fname} must state the record's coverage as {want!r}; it has "
+                       f"{said or 'no coverage statement'}" + ("" if byte_exact else
+                       " (frozen mc.json differs from live; statement checked for internal consistency only)"))
     return bad
 
 
