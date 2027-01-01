@@ -14,10 +14,10 @@ from pathlib import Path
 import pytest
 
 import run_corners
-from conftest import fake_put_file, track_opens
+from conftest import fake_put_file, render_manifest, track_opens
 from harness import artifact_manifest as am, evidence_lint as lint, evidence_store as es, matrix as mx, runner
 from harness.integrity import sha256_file
-from test_harness import sandbox, stub_klt  # noqa: F401  (fixtures)
+from test_harness import MATRIX, TB, sandbox, stub_klt  # noqa: F401  (fixtures)
 
 REPO = Path(__file__).resolve().parents[2]
 REAL_PREFLIGHT = es.preflight
@@ -400,11 +400,18 @@ def test_an_unreadable_scratch_manifest_keeps_the_path_loaders_diagnostic(sandbo
 # ---- lint of manifest-based records -----------------------------------------------------------
 
 @pytest.fixture
-def stored(sandbox, monkeypatch, tmp_path):
-    stub_klt(monkeypatch, tmp_path)
-    runner.run("smoke-inverter", "batch", True, {})
-    rec = new_record(sandbox)
-    return sandbox, rec, es.manifest_path("smoke-inverter", rec.stem)
+def stored(sandbox):
+    """A stored PASS record straight from the record writer, with no mock sweep behind it: the lint
+    of a stored record judges its header, snapshot, manifest citation and table, not a measurement.
+    The empty `klt-stderr.txt` is listed in the table and not stored, so every clean lint of this
+    record also goes through the table check's zero-size exception."""
+    exp = sandbox / "smoke-inverter"
+    rec = runner.write_evidence(exp, RID, {
+        "body": (exp / "testbench" / TB["netlist"]).read_bytes(), "claim": TB["claim"],
+        "request_bytes": b"{}\n", "tb_bytes": (exp / "testbench/tb.json").read_bytes(),
+        "matrix_bytes": (sandbox / "corners.json").read_bytes(), "logs": {}, "stderr": "",
+        "manifest": render_manifest("smoke-inverter", MATRIX, "PASS", {})})
+    return sandbox, rec, es.manifest_path("smoke-inverter", RID)
 
 
 def reseal(rec, mp):
