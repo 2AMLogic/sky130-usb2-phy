@@ -473,17 +473,18 @@ klt functional-verification verification/request-usb-rx-jitter.json --format jso
 `usb_rx_path` at its default parameters, with each data transition written
 at a chosen offset from the ideal bit grid (not `TimingConfig`'s random
 `bit_jitter_ns`, which accumulates), `dp`/`dm` switching with `rxd`. The
-USB 2.0 receiver jitter limits are quoted in the module docstring. Four
+USB 2.0 receiver jitter limits are quoted in the module docstring. Two
 tests, each reading the `rxd` transitions back from the pin:
 
 - 936 cases inside the limits (next-transition 18.5 and 20.83 ns, paired 9
   and 12 ns, 12 phases, both ends of +/-2500 ppm), each byte-exact with one
-  `RxActive` interval and no `RxError`;
-- the seven-bit stuffed run and the one-bit cells are driven both short and
-  long;
-- the bound sweep of one one-bit cell (result in
-  `docs/bit-sync-budget.md`, section 9);
-- the negative control: a 40 ns cell is lost at every phase.
+  `RxActive` interval and no `RxError`. Among them the seven-bit stuffed
+  run and the one-bit cells are driven both short and long;
+- the bound sweep of one one-bit cell, 52 to 40 ns, at five positions of
+  its opening edge within a `clk_144` period, 7 ps either side of the clock
+  edge among them (result in `docs/bit-sync-budget.md`, section 9). Its
+  narrowest cell is the negative control: a 40 ns cell is lost at every
+  one of the five positions, and the 52 ns cell is received at every one.
 
 It takes about a minute. An ideal 144 MHz clock: no clock jitter or
 gate delay.
