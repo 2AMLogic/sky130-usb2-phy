@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+import make_driver_pex_tb
 from harness import evidence_lint as el, matrix as mx, mismatch as mm, mismatch_lint as ml, runner
 from harness.integrity import sha256_bytes as sha
 from conftest import track_opens
@@ -286,8 +287,9 @@ DRIVER_RECORDS = {"tt": "20261115-040553-f76df63", "fs100v36": "20261115-172039-
 def test_recorded_driver_campaigns_are_what_the_live_spec_stages(monkeypatch, tmp_path):
     """The live mc.json, testbench deck and design netlist stage the 16 requests and 16 decks, and
     resolve the eight limits files, that the four cited driver records pinned; each of the four
-    archived this mc.json. A refresh of the campaign's shared probes (`make_driver_pex_tb.py`)
-    that changed what a request measures would change one of these hashes."""
+    archived this mc.json. A refresh of the campaign's shared probes or of its deck's shared
+    stimulus cards (`make_driver_pex_tb.py`) that changed what a request measures or what a deck
+    simulates would change one of these hashes."""
     from harness import evidence_store as es
     experiment = "driver-matching-mismatch"
     decks, requests = stage(monkeypatch, SIM, tmp_path, experiment)
@@ -309,6 +311,36 @@ def test_recorded_driver_campaigns_are_what_the_live_spec_stages(monkeypatch, tm
         assert {name for name in pinned if name.endswith(inputs)} == set(live) and len(live) == 11
         assert {name: sha(data) for name, data in live.items()} == {name: pinned[name] for name in live}
     assert not decks and not requests
+
+
+def test_a_schematic_load_edit_reaches_all_16_staged_driver_decks(monkeypatch, tmp_path):
+    """#2029: the D- load edited in the signal-quality deck (50 pF -> 55 pF) and refreshed by
+    `make_driver_pex_tb.py` is the load in all 16 decks the campaign then stages, which differ from
+    the live ones by that card alone; the requests do not change. With 50 pF restored and refreshed,
+    the staged inputs are the live ones again byte for byte: those whose sha256 the four cited
+    records pin (the test above)."""
+    experiment = "driver-matching-mismatch"
+    sim = tmp_path / "sim"
+    for bench in ("driver-signal-quality", "driver-static", "diff-driver-pex", experiment):
+        shutil.copytree(SIM / bench / "testbench", sim / bench / "testbench")
+    shutil.copytree(SIM.parent / "design/netlist", tmp_path / "design/netlist")
+    shutil.copy(SIM / "corners.json", sim / "corners.json")
+    monkeypatch.setattr(make_driver_pex_tb, "SIM", sim)
+    live = stage(monkeypatch, SIM, tmp_path / "live", experiment)
+    source = sim / "driver-signal-quality/testbench/driver_tb.spice"
+    committed = source.read_bytes()
+    old, new = b"cdm dm 0 50p", b"cdm dm 0 55p"
+    assert committed.count(old) == 1 and all(deck.count(old) == 1 for deck in live[0].values())
+
+    source.write_bytes(committed.replace(old, new))
+    assert make_driver_pex_tb.main([]) == 0
+    decks, requests = stage(monkeypatch, sim, tmp_path / "edited", experiment)
+    assert len(decks) == 16 and decks == {stem: deck.replace(old, new) for stem, deck in live[0].items()}
+    assert requests == live[1]
+
+    source.write_bytes(committed)
+    assert make_driver_pex_tb.main([]) == 0
+    assert stage(monkeypatch, sim, tmp_path / "restored", experiment) == live
 
 
 def test_spec_loader_returns_the_bytes_of_its_one_read(tmp_path, monkeypatch):
