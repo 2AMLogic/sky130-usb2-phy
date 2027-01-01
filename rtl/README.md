@@ -111,8 +111,8 @@ reference model (`usbfs.packets`, `usbfs.scenarios`) — never against a
 helper written inside the RTL testbench itself — including the
 maximum-stuffing (all-ones) and maximum-transition (all-zeros) payloads, the
 stuff-bit-immediately-before-EOP edge case, `TxReady` back-pressure timing,
-the bit-stuffing/NRZI bypass mode, and a negative control (a mutated stuff
-threshold is demonstrated to make the suite fail). See
+the bit-stuffing/NRZI bypass mode, and a negative control (stuffing forced
+off fails the bit-exact comparison). See
 `verification/test_usb_tx.py` and `verification/README.md`.
 
 **Clock-domain-crossing note:** `TxValid`/`TxReady`/`DataOut`/`OpMode` are

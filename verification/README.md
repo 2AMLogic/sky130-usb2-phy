@@ -534,10 +534,11 @@ issue #12's own required edge cases:
   still fully bit-exact-verified by the payload test above).
 - The bit-stuffing/NRZI bypass mode (`OpMode == 2'b10`, raw/transparent
   test mode).
-- A negative control: `usbfs.scenarios.missing_stuff_bit()` (the same
-  mutation `test_usbfs_model.py` uses) is demonstrated to disagree with the
-  RTL's correct output, proving the suite's bit-exact comparison can
-  actually fail, not just always pass.
+- A negative control (`test_negative_control_stuffing_forced_off`): the
+  RTL's stuffing is forced off (`u_stuffer.do_stuff` held at 0 for the
+  all-ones packet, then released), and the packet no longer matches the
+  reference. It goes out as `usbfs.scenarios.missing_stuff_bit()` builds
+  it, the same mutation `test_usbfs_model.py` uses.
 - Bounded TX line-state capture (issue #475): the once-per-bit-time
   capture loop both TX-side suites use lives in `verification/monitors.py`
   (`collect_tx_line_states`, taking the serializer's clock explicitly).

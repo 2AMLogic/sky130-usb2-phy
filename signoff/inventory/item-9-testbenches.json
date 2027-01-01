@@ -229,7 +229,7 @@
       "members": [
         {
           "path": "verification/test_usb_tx.py",
-          "sha256": "sha256:8f5c265132d7cbc42c9a4cdc68799d21a8d036e71f767468fc518bb5cbae3a7e",
+          "sha256": "sha256:8183be2a176ff3efc594b4b9f35e385a37cf09b35101aa2600cdc65d64e78665",
           "role": "testbench"
         },
         {
