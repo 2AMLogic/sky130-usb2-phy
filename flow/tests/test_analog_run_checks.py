@@ -2,7 +2,8 @@
 
 Exercises all five leaf entry points with frozen reports and isolation-layer
 measurements from `flow/analog-layout-<leaf>/` and mocked `gen.py` / `klt`
-subprocesses. The live measurement test requires `klayout.db`.
+subprocesses. The live measurement test is
+`signoff/tests/test_isolation_layers.py`, which needs `klayout.db`.
 """
 
 from __future__ import annotations
@@ -657,19 +658,6 @@ def test_skipped_tie_refuses_the_run_and_mints_no_record(
     assert rc == 1
     assert records == []
     assert f"ERC skipped tie check(s): {[SKIPPED_TIE]}" in capsys.readouterr().out
-
-
-def test_live_isolation_layer_measurements_match_committed_records():
-    pytest.importorskip("klayout.db")
-    for leaf in LEAVES:
-        cfg = _load_leaf_module(leaf).CONFIG
-        _, committed_meta, _ = _latest_committed_record(leaf)
-        measured = run_checks_common.measure_isolation_layers(
-            REPO_ROOT / cfg.gds,
-            leaf,
-            json.loads((REPO_ROOT / cfg.erc_spec).read_text(encoding="utf-8")),
-        )
-        assert measured == committed_meta["stages"]["erc"]["isolation_layers"], leaf
 
 
 def test_driver_renamed_reference_updates_generation_tool_and_provenance(
