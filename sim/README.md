@@ -87,7 +87,7 @@ sim/
   make_receiver_skew_tb.py     shared source rendering the receiver-edge-skew deck and tb.json (--check)
   make_dplus_pullup_load_tb.py renders the three host-load endpoint benches and refreshes the D+ pull-up PEX deck and probes (--check)
   make_pex_dut_shims.py        refresh the five schematic-leg PEX DUTs from design/netlist (--check)
-  make_driver_pex_tb.py        renders the driver's post-layout signal-quality deck from the schematic deck (--check)
+  make_driver_pex_tb.py        refreshes the driver's post-layout signal-quality request and deck from the schematic bench (--check)
   tb_targets.py                shared check / rewrite loop and render-before-write helper for the driver and SE receiver
   harness/                     matrix.py results.py runner.py evidence_lint.py append_only.py
   tests/                       toolchain-free tests (pytest)
@@ -444,12 +444,21 @@ or `tb-sq.json`, and -- because the driver's extracted leg is expected to fail
 verdict and the exit code cover the schematic leg alone, and the extracted
 outcome is read from the record's `klt pex` status, never from the exit code.
 
-The signal-quality circuit is edited once, in the deck
-`driver-signal-quality/testbench/tb.json` names. From the repository root,
-`python3 sim/make_driver_pex_tb.py` renders its circuit cards into the deck
-`tb-sq.json` names, keeping that deck's preamble and DUT `.include` and moving each
-driver instance's nets, by pin name, into the shim's pin order. With `--check` it
-only reports a stale deck; the Python CI suite runs that check.
+The signal-quality circuit, probe expressions and analysis are edited once, in
+`driver-signal-quality/testbench/tb.json` and the deck it names. From the repository
+root, `python3 sim/make_driver_pex_tb.py` refreshes both post-layout inputs. It
+copies the analysis into `tb-sq.json` and looks up each selected probe's `spice`
+expression by name. The request keeps its probe selection and order, raw units,
+limits, corners and all other fields. Each selected schematic probe must have a
+nonblank `spice` string and no `expr` key, since the schematic runner gives `expr`
+precedence. An invalid probe stops the refresh before either file is written.
+A current request keeps its bytes and modification time.
+
+The generator copies the circuit cards into the deck named by `tb-sq.json`,
+keeping that deck's preamble and DUT `.include` and moving each driver instance's
+nets, by pin name, into the shim's pin order. The Python CI suite runs `--check`
+to report stale files without rewriting them.
+
 By default, or with `--bench both`, the runner finishes static and then signal
 quality and returns the first nonzero exit code.
 
