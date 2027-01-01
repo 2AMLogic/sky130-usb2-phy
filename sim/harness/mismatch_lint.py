@@ -6,9 +6,10 @@ record format, the evidence directory `campaigns/<record-id>/` (every file prese
 its SHA-256, via evidence_lint.check_evidence_dir) and re-derives the verdict from the raw
 files: the requests (batch, one `*_mm` corner, mismatch only, staged pinned models), the deck
 hashes against the klt reports, the negative-control deck against the nominal deck put through
-the runner's own transformation (`mismatch.apply_control_replacements`), the executed-PDK
-identity, the pairing hashes in each sample set, and the grading of every `klt yield` report
-(`mismatch.grade`). A PASS record cannot survive any of these; a FAIL record must state its
+the runner's own transformation (`mismatch.apply_control_replacements`), each report's sample
+count against its request by the runner's own rule (`mismatch.sample_count_problems`), the
+executed-PDK identity, the pairing hashes in each sample set, and the grading of every `klt yield`
+report (`mismatch.grade`). A PASS record cannot survive any of these; a FAIL record must state its
 problems.
 
 Each committed campaign member the verdict is derived from is read once, and every check judges
@@ -368,10 +369,7 @@ def derive(cdir: Path, rid: str, m: dict, members: dict[str, bytes]) -> tuple[li
         env = report.get("environment") or {}
         if env.get("netlist_sha256") != m["files"][f"{stem}.spice"]:
             bad.append(f"{rid}: {stem}: deck sha256 differs from the netlist hash in the klt report")
-        mcs = [x for x in report.get("corners", []) if isinstance(x, dict) and x.get("monte_carlo")]
-        if len(mcs) != request["monte_carlo"]["n"]:
-            bad.append(f"{rid}: {stem}: report has {len(mcs)} Monte Carlo samples, request asked for "
-                       f"{request['monte_carlo']['n']}")
+        bad += [f"{rid}: {p}" for p in mm.sample_count_problems(stem, report, request["monte_carlo"]["n"])]
         if (env.get("monte_carlo") or {}).get("seed") != mc["seed"]:
             bad.append(f"{rid}: {stem}: report seed {(env.get('monte_carlo') or {}).get('seed')!r} != {mc['seed']}")
         ex = mm.exec_pdk(report)
