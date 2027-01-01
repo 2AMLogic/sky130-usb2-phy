@@ -352,7 +352,7 @@ def targets(sim=SIM):
 
 
 def main(argv, sim=SIM):
-    return check_or_write(sim, targets(sim), "--check" in argv, create_missing=True)
+    return check_or_write(sim, targets(sim), argv, create_missing=True)
 
 
 if __name__ == "__main__":
