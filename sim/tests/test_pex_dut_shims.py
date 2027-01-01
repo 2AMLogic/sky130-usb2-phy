@@ -5,10 +5,20 @@ from pathlib import Path
 
 import pytest
 
-from make_pex_dut_shims import refresh
+from make_pex_dut_shims import refresh, reorder_instances
 
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_reorder_instances_strips_only_leading_blanks_and_star_comments():
+    header = "* schematic title\n \t\n  * schematic notes\n\n"
+    body = "$ keep this comment\n  * body notes\n \t\n"
+    deck = header + body + "x1 a b dut\n  R1 a 0 1k  "
+
+    assert reorder_instances(deck, "dut", ["A", "B"], ["B", "A"]) == (
+        body + "x1 b a dut\n  R1 a 0 1k  "
+    )
 
 
 @pytest.fixture

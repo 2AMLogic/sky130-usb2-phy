@@ -18,13 +18,13 @@ from pathlib import Path
 if __spec__ and __spec__.parent:
     from .harness.pex_inputs import deck_includes, expand_input_path, leading_dut_include
     from .make_pex_dut_shims import (
-        circuit_lines, declared_pins, read_pex_deck, reorder_instances, schematic_dut_include,
+        declared_pins, read_pex_deck, reorder_instances, schematic_dut_include,
     )
     from .tb_targets import refresh_existing
 else:
     from harness.pex_inputs import deck_includes, expand_input_path, leading_dut_include
     from make_pex_dut_shims import (
-        circuit_lines, declared_pins, read_pex_deck, reorder_instances, schematic_dut_include,
+        declared_pins, read_pex_deck, reorder_instances, schematic_dut_include,
     )
     from tb_targets import refresh_existing
 
@@ -52,7 +52,7 @@ def targets():
     if sorted(source_pins) != sorted(target_pins):
         raise ValueError(f"{BENCH}: {shim} pins {' '.join(target_pins)} differ from "
                          f"{export}: {' '.join(source_pins)}")
-    body = reorder_instances(circuit_lines(schematic), CELL, source_pins, target_pins)
+    body = reorder_instances(schematic, CELL, source_pins, target_pins)
     yield deck.relative_to(SIM.resolve()).as_posix(), header + trailing + body
 
 

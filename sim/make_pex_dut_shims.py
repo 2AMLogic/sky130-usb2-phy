@@ -97,17 +97,14 @@ def read_pex_deck(sim_root: Path, bench: str, netlist: str, title_prefix: str) -
                      "which is not an existing testbench deck of this bench")
 
 
-def circuit_lines(deck):
-    """The lines of a deck from its first card on, without the leading comment header."""
-    return dropwhile(lambda line: not line.strip() or line.lstrip().startswith("*"),
-                     deck.splitlines(keepends=True))
+def reorder_instances(deck, cell, source_pins, target_pins):
+    """Render the schematic deck's circuit body with `cell` instances in target pin order.
 
-
-def reorder_instances(lines, cell, source_pins, target_pins):
-    """Join circuit `lines`, moving each `cell` instance's nets from source to target pin order.
-
-    Every instance card must be a one-line `cell` instance, so none is left in source order.
+    Skip only leading blank lines and `*` comments. Every instance card must be a
+    one-line `cell` instance, so none is left in source order.
     """
+    lines = dropwhile(lambda line: not line.strip() or line.lstrip().startswith("*"),
+                      deck.splitlines(keepends=True))
     body = []
     instance = None
     for line in lines:

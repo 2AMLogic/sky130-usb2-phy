@@ -331,7 +331,7 @@ def pex_deck_target(sim, source, nominal, netlist):
     source_pins, target_pins = shims.declared_pins(export, cell), shims.declared_pins(shim, cell)
     if sorted(source_pins) != sorted(target_pins):
         raise ValueError(f"{export} and {shim} declare different pins for {cell}")
-    body = shims.reorder_instances(shims.circuit_lines(schematic), cell, source_pins, target_pins)
+    body = shims.reorder_instances(schematic, cell, source_pins, target_pins)
     return deck.relative_to(sim.resolve()).as_posix(), "\n".join(header.splitlines()) + "\n\n" + body
 
 
