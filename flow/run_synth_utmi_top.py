@@ -70,6 +70,7 @@ from record_projections import (  # noqa: E402
     CLOCK_PERIODS_NS,
     RECORD_KIND_SYNTH_ONLY,
     RECORD_SCHEMA,
+    SYNTH_NETLIST_PATH,
     SYNTH_ONLY_NOT_RUN_STAGES,
     SYNTH_REPORT_FILENAME,
     format_record_meta,
@@ -85,7 +86,6 @@ SYNTH_REQUEST = FLOW_DIR / "request-synth-usb_utmi_top.json"
 RESOLVED_SYNTH_REQUEST_FILENAME = "request-synth.json"
 FV_TEMPLATE = FLOW_DIR / EXPERIMENT / "gatelevel-fv-request.template.json"
 RTL_FV_REQUEST = REPO_ROOT / "verification" / "request-usb-utmi_top.json"
-NETLIST_REL = "design/netlist/usb_utmi_top.v"
 CELL_LIBRARY = "sky130_fd_sc_hd"
 DEFAULT_FV_KLT = "uvx --from klayout-tools==0.8.0 --with cocotb==2.0.1 klt"
 SCRATCH = run_flow.BUILD_DIR / EXPERIMENT
@@ -388,7 +388,7 @@ def run(args: argparse.Namespace) -> int:
         artifacts_dir = experiment_dir / "artifacts" / record_id
         records_dir.mkdir(parents=True, exist_ok=True)
         artifacts_dir.mkdir(parents=True, exist_ok=False)
-        netlist_dest = REPO_ROOT / NETLIST_REL
+        netlist_dest = REPO_ROOT / SYNTH_NETLIST_PATH
         netlist_dest.parent.mkdir(parents=True, exist_ok=True)
         netlist_dest.write_bytes(bytes_a)
 
@@ -421,7 +421,7 @@ def run(args: argparse.Namespace) -> int:
         require_whole_suite(gl_rep, "gate-level")
         fv_klt_version = read_klt_version(fv_klt, env)
         if sha256_file(netlist_dest) != netlist_digest:
-            raise run_flow.StageError(f"{NETLIST_REL} no longer matches the compared netlist")
+            raise run_flow.StageError(f"{SYNTH_NETLIST_PATH} no longer matches the compared netlist")
     except run_flow.StageError as exc:
         if artifacts_dir is not None:
             artifacts_dir.rmdir()  # release the still-empty reservation
@@ -440,7 +440,7 @@ def run(args: argparse.Namespace) -> int:
     for path, payload in sorted(payloads.items()):
         path.write_bytes(payload)
         artifacts.append({"path": path.relative_to(REPO_ROOT).as_posix(), "content_hash": sha256_bytes(payload)})
-    artifacts.append({"path": NETLIST_REL, "content_hash": netlist_digest})
+    artifacts.append({"path": SYNTH_NETLIST_PATH, "content_hash": netlist_digest})
 
     structural = env_a.get("structural") or {}
     if not structural:
@@ -531,7 +531,7 @@ def run(args: argparse.Namespace) -> int:
                     "note": "ABC's own estimate, single clock target; NOT a timing result.",
                 },
                 "liberty_deck": env_a["provenance"]["deck"],
-                "netlist": {"path": NETLIST_REL, "sha256": sha},
+                "netlist": {"path": SYNTH_NETLIST_PATH, "sha256": sha},
                 "reproduction": {
                     "runs": 2,
                     "byte_identical": True,
@@ -554,7 +554,7 @@ def run(args: argparse.Namespace) -> int:
                 **fv_summary(gl_rep, gl_rc),
                 "request": gl_request_path.relative_to(REPO_ROOT).as_posix(),
                 "request_template": run_flow.rel_to_repo(FV_TEMPLATE),
-                "netlist": NETLIST_REL,
+                "netlist": SYNTH_NETLIST_PATH,
                 "cell_models": list(run_flow.CELL_MODELS),
                 "fv_klt_version": fv_klt_version,
                 "notes": GATE_LEVEL_NOTES,

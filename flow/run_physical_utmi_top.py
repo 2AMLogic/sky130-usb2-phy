@@ -133,6 +133,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     RECORD_KIND_PHYSICAL,
     RECORD_KIND_SYNTH_ONLY,
     STA_TIMING_FIELDS,
+    SYNTH_NETLIST_PATH,
     UTMI_NOMINAL_CORNER,
     format_record_meta,
     hold_slack_ok,
@@ -148,7 +149,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
 REPO_ROOT = run_flow.REPO_ROOT
 EXPERIMENT = "utmi-top"
 TOP = "usb_utmi_top"
-NETLIST = REPO_ROOT / "design" / "netlist" / "usb_utmi_top.v"
+NETLIST = REPO_ROOT / SYNTH_NETLIST_PATH
 BUILD_ROOT = run_flow.BUILD_DIR / "utmi-top-physical"
 RECORDS_DIR = FLOW_DIR / EXPERIMENT / "records"
 ARTIFACTS_DIR = FLOW_DIR / EXPERIMENT / "artifacts"
