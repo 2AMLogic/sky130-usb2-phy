@@ -7346,13 +7346,12 @@ PHYSICAL = check_records.RECORD_KIND_PHYSICAL
 POSTLAYOUT = check_records.RECORD_KIND_POSTLAYOUT
 
 
-def newest_record(flow_dir: Path, kind: str | None) -> Path:
-    """The newest committed record of `kind` under a flow dir (`None`: a full-flow record)."""
-    records = sorted(
-        p for p in flow_dir.glob("*/records/*.md") if read_meta(p).get("record_kind") == kind
-    )
-    assert records, f"no {kind or 'full-flow'} record under {flow_dir}"
-    return records[-1]
+def newest_record(kind: str | None) -> Path:
+    """The newest committed record of `kind` (`None`: a full-flow record)."""
+    for path in sorted(FLOW_DIR.glob("*/records/*.md"), reverse=True):
+        if read_meta(path).get("record_kind") == kind:
+            return path
+    raise AssertionError(f"no {kind or 'full-flow'} record under {FLOW_DIR}")
 
 
 def block_at(container, parts: list[str], label: str) -> tuple[dict, str, str]:
@@ -7555,7 +7554,7 @@ def test_every_measured_site_is_a_finding_not_a_crash(
     read a sibling's blocks (the physical/synthesis tie, the item-5 run rule)
     see the mutation too. Before the fix every one of these raised.
     """
-    record = newest_record(FLOW_DIR, kind)
+    record = newest_record(kind)
     meta = read_meta(record)
     holder, key, label = block_at(meta, dotted.split("."), "")
     assert isinstance(holder[key], (dict, list)), (dotted, holder[key])  # a block, to wrong-shape
@@ -7577,7 +7576,7 @@ def test_a_cited_record_with_a_wrong_shaped_block_is_read_as_absent_not_a_crash(
     reads the same absent block the physical record's own checks do, and the
     wrong shape is reported once, on the cited record.
     """
-    citing = newest_record(FLOW_DIR, POSTLAYOUT)
+    citing = newest_record(POSTLAYOUT)
     physical_id = read_meta(citing)["design"]["netlist"]["physical_record"]
     cited = FLOW_DIR / "utmi-top" / "records" / f"{physical_id}.md"
     meta = read_meta(cited)
