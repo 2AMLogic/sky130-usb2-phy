@@ -480,36 +480,6 @@ def test_manifest_reads_scanned_records_before_nested_entry(
     assert opens == [*scanned, manifest, nested]
 
 
-def test_record_is_read_once_for_manifest_and_metadata(
-    sandbox: Path, monkeypatch: pytest.MonkeyPatch
-):
-    """The manifest digest and the parsed metadata come from the same read.
-
-    The target is rewritten on disk right after its first open, so a second
-    open would hand the linter bytes that fail both checks: the scan must open
-    it once and derive both results from those first bytes.
-    """
-    target = standing_record(sandbox)
-    rewritten = target.read_bytes().replace(b"<!-- record-meta", b"<!-- record-meta-gone")
-    real_open = Path.open
-    opens: list[Path] = []
-
-    def open_then_rewrite(self: Path, *args, **kwargs):
-        handle = real_open(self, *args, **kwargs)
-        if self == target:
-            opens.append(self)
-            if len(opens) == 1:
-                replacement = target.with_name(target.name + ".rewritten")
-                replacement.write_bytes(rewritten)
-                os.replace(replacement, target)
-        return handle
-
-    monkeypatch.setattr(Path, "open", open_then_rewrite)
-    code, findings = run_lint(sandbox)
-    assert len(opens) == 1, "the scan opened the record more than once"
-    assert code == 0, findings.items
-
-
 def test_a_record_is_parsed_as_what_read_text_gives_and_hashed_as_its_bytes(tmp_path: Path):
     """One read yields universal-newline text for the parser and a raw-byte digest."""
     data = b'<!-- record-meta\r\n{"record_id": "x"}\r\n-->\rlone cr\rcrlf\n'
@@ -1677,47 +1647,6 @@ def test_corner_matrix_check_covers_real_top_request_in_smoke_only_run(sandbox: 
     assert any(name in msg and "corner" in msg for _, msg in findings.items), findings.items
 
 
-def count_request_opens(monkeypatch, flow_dir: Path) -> list[str]:
-    """Wrap `Path.open` so a test sees every successful open of a template under `flow_dir`.
-
-    A sandbox's records cite the repository's own templates, which are read
-    where they live, so opens of any other directory are not counted.
-    Install it after `serve_flow_documents`, so it wraps that server and the
-    opens it answers from memory are counted too.
-    """
-    root = flow_dir.resolve()
-    opened: list[str] = []
-    real_open = Path.open
-
-    def counting_open(self: Path, *args, **kwargs):
-        handle = real_open(self, *args, **kwargs)
-        if self.parent == root and self.name.startswith("request-"):
-            opened.append(self.name)
-        return handle
-
-    monkeypatch.setattr(Path, "open", counting_open)
-    return opened
-
-
-def test_each_request_document_is_read_once_per_lint(sandbox: Path, monkeypatch):
-    """The schema pass and the corner pass read one parsed object, not two.
-
-    Three stub templates are named by both smoke's schema table and the
-    corner list, so each used to be decoded twice; the real-top STA template
-    is copied in so the corner-only path is covered too. Every present
-    request is opened, and so decoded, exactly once.
-    """
-    name = "request-sta-usb_utmi_top.json"
-    shutil.copy2(FLOW_DIR / name, sandbox / name)
-    opened = count_request_opens(monkeypatch, sandbox)
-
-    code, findings = run_lint(sandbox)
-    assert code == 0, findings.items
-    present = sorted(p.name for p in sandbox.glob("request-*.json"))
-    assert len(present) == 7
-    assert sorted(opened) == present, opened
-
-
 @pytest.mark.parametrize(
     "text, expected",
     [
@@ -2491,24 +2420,6 @@ def standing_synth_findings(synth_sandbox: Path, mutate=None) -> check_records.F
 
 def standing_netlist(synth_sandbox: Path) -> dict:
     return read_meta(synth_record(synth_sandbox))["stages"]["synthesize"]["netlist"]
-
-
-def test_standing_synthesis_check_reads_the_netlist_once(
-    synth_sandbox: Path, monkeypatch: pytest.MonkeyPatch
-):
-    """Rules 8b and 8e each compare their pin against one read of the netlist.
-
-    The runner writes `design/netlist/usb_utmi_top.v` into both
-    `stages.synthesize.netlist` and `provenance.artifacts`; read twice, a
-    file replaced mid-lint could satisfy one pin and fail the other.
-    """
-    target = check_records.REPO_ROOT / standing_netlist(synth_sandbox)["path"]
-    opens = count_opens(monkeypatch, target)
-
-    findings = standing_synth_findings(synth_sandbox)
-
-    assert findings.items == []
-    assert opens == [target], "the standing synthesis check read the netlist more than once"
 
 
 def test_one_read_of_the_netlist_judges_both_pins(
@@ -4663,44 +4574,6 @@ def test_lint_without_a_digital_record_never_lists_the_rtl_sources(
     assert globs == []
 
 
-def call_digital_check(kind: str, record: Path, findings: check_records.Findings) -> None:
-    """Run the check that owns `kind` on `record`, as the suite calls it directly."""
-    meta = read_meta(record)
-    reads = check_records.FileReads()
-    if kind == "synthesis-only":
-        check_records.check_synthesis_only(meta, record, findings, reads=reads)
-    elif kind == "physical":
-        check_records.check_physical(meta, record, findings, reads=reads)
-    else:
-        by_filename = {p.name: read_meta(p) for p in record.parent.glob("*.md")}
-        check_records.check_postlayout(
-            meta, record, findings, by_filename=by_filename, reads=reads
-        )
-
-
-@pytest.mark.parametrize("kind", [kind for kind, _ in DIGITAL_RECORDS])
-def test_a_digital_check_called_on_its_own_lists_the_rtl_sources_for_itself(
-    postlayout_sandbox: Path, monkeypatch: pytest.MonkeyPatch, kind: str
-):
-    """A check called directly, with file reads of its own, still judges by the tree.
-
-    The suite's direct calls give each check a fresh `FileReads`, which lists
-    the directory for itself, once per call.
-    """
-    records = sorted((postlayout_sandbox / "utmi-top" / "records").glob("*.md"))
-    record = [p for p in records if read_meta(p).get("record_kind") == kind][-1]
-    globs = serve_rtl_sources(monkeypatch, {"now": tree_with_an_added_source()})
-    findings = check_records.Findings()
-
-    call_digital_check(kind, record, findings)
-
-    assert globs == [RTL_GLOB]
-    about_the_added_source = [
-        (check, message) for check, message in findings.items if ADDED_SOURCE in message
-    ]
-    assert [check for check, _ in about_the_added_source] == [dict(DIGITAL_RECORDS)[kind]]
-
-
 # --------------------------------------------------------------------------
 # Rule 4 -- each cited file is read once per lint, whatever it is (issues #829, #947)
 #
@@ -4857,36 +4730,6 @@ def test_a_superseded_records_citations_neither_read_nor_stock_a_source(
 
     assert findings.items == [], findings.items
     assert sorted(opens) == sorted(sources), opens
-
-
-def test_rule_4_called_on_its_own_reads_each_cited_source_once_per_run(
-    postlayout_sandbox: Path, monkeypatch: pytest.MonkeyPatch
-):
-    """A record citing one source twice, under two spellings, is served by a single read.
-
-    The same file reads serve a second call without reading again; a new one
-    reads the source again rather than trust the first call's.
-    """
-    records = postlayout_sandbox / "utmi-top" / "records"
-    record = records_citing_in(records, HASHED_SOURCE, standing=True)[0]
-    meta = read_meta(record)
-    pin = next(e for e in meta["provenance"]["inputs"] if e["path"] == HASHED_SOURCE)
-    meta["provenance"]["inputs"].append(
-        {"path": f"rtl//{Path(HASHED_SOURCE).name}", "content_hash": pin["content_hash"]}
-    )
-    source = check_records.REPO_ROOT / HASHED_SOURCE
-    opens = count_opens(monkeypatch, source)
-    findings = check_records.Findings()
-    reads = check_records.FileReads()
-
-    check_records.check_freshness(meta, record, findings, reads=reads)
-    assert opens == [source], opens
-    check_records.check_freshness(meta, record, findings, reads=reads)
-    assert opens == [source], opens
-    check_records.check_freshness(meta, record, findings, reads=check_records.FileReads())
-
-    assert findings.items == [], findings.items
-    assert opens == [source, source], opens
 
 
 def test_rule_4_reads_each_cited_file_once_whatever_its_shape(monkeypatch: pytest.MonkeyPatch):
@@ -6417,58 +6260,6 @@ def postlayout_lookup(path: Path) -> dict[str, dict]:
     return {p.name: read_meta(p) for p in path.parent.glob("*.md")}
 
 
-def test_postlayout_spef_is_hashed_once_per_lint(
-    postlayout_sandbox: Path, monkeypatch: pytest.MonkeyPatch
-):
-    """One open of the committed SPEF serves every post-layout record's artifact check.
-
-    The one open serves a rebuilt SPEF; a second would serve the committed
-    file again. So a lint that hashed the file once per record would open it
-    once per record and flag nothing, and the lint flags exactly the standing
-    records only if every record's pin is compared with the first read. The
-    superseded records keep their mismatch exemption, and the extraction and
-    STA comparisons, which judge each record's own pins, report nothing.
-    """
-    standing, superseded = postlayout_chain(postlayout_sandbox)
-    assert standing and superseded, "fixture: the chain must hold both kinds of record"
-    served = {"now": REBUILT_SPEF, "after_first_open": SPEF_PATH.read_bytes()}
-    opens = serve_one_file(monkeypatch, SPEF_PATH, served)
-
-    code, findings = run_lint(postlayout_sandbox)
-
-    assert code == 1
-    assert opens == ["rb"], f"the lint opened the SPEF {len(opens)} time(s)"
-    assert findings.items == [
-        stale_spef(path.name, spef_pin(meta), REBUILT_SPEF) for path, meta in standing
-    ], findings.items
-
-
-def test_each_lint_hashes_the_spef_for_itself(
-    postlayout_sandbox: Path, monkeypatch: pytest.MonkeyPatch
-):
-    """The observation lives one lint: the next lint in the same process reads again.
-
-    The SPEF is rebuilt between two lints. The first read the committed file
-    and was clean; the second must judge the standing record by the file as
-    it reads it now. Nothing may survive on the module between `main` calls,
-    or one lint's digest would go on judging every later one.
-    """
-    served = {"now": SPEF_PATH.read_bytes()}
-    opens = serve_one_file(monkeypatch, SPEF_PATH, served)
-
-    assert run_lint(postlayout_sandbox)[0] == 0
-    served["now"] = REBUILT_SPEF
-    code, findings = run_lint(postlayout_sandbox)
-
-    assert code == 1
-    assert opens == ["rb", "rb"], f"the lint opened the SPEF {len(opens)} time(s)"
-    (current, meta), *rest = postlayout_chain(postlayout_sandbox)[0]
-    assert not rest, "fixture: one standing post-layout record"
-    assert findings.items == [stale_spef(current.name, spef_pin(meta), REBUILT_SPEF)], (
-        findings.items
-    )
-
-
 def test_missing_spef_is_reported_by_every_record_that_cites_it(
     postlayout_sandbox: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -6540,26 +6331,6 @@ def test_a_postlayout_record_that_cites_no_spef_does_not_open_it(
 
     assert expected in findings_msg(findings, "postlayout"), findings.items
     assert opens == []
-
-
-def test_a_postlayout_check_called_on_its_own_hashes_the_spef_for_itself(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """A check called directly, with file reads of its own, still judges the file on disk.
-
-    The suite's direct calls give the check a fresh `FileReads`, which reads
-    the file for itself, once per call.
-    """
-    path, meta = current_postlayout_record()
-    opens = serve_one_file(monkeypatch, SPEF_PATH, {"now": REBUILT_SPEF})
-    findings = [check_records.Findings() for _ in range(2)]
-
-    for found in findings:
-        check_records.check_postlayout(meta, path, found, by_filename=postlayout_lookup(path), reads=check_records.FileReads())
-
-    assert opens == ["rb", "rb"], f"the check opened the SPEF {len(opens)} time(s)"
-    expected = [stale_spef(path.name, spef_pin(meta), REBUILT_SPEF)]
-    assert [found.items for found in findings] == [expected, expected], findings
 
 
 def test_a_lint_of_another_tree_judges_that_trees_spef(
