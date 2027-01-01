@@ -126,6 +126,8 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     LAYOUT_OF_RECORD_CORNER,
     LAYOUT_OF_RECORD_DECISION,
     LAYOUT_OF_RECORD_PATHS,
+    PHYSICAL_ERC_REPORT,
+    PHYSICAL_ERC_SPEC,
     PHYSICAL_REPORT_FILENAMES,
     PHYSICAL_REQUEST_FILENAMES,
     RECORD_KIND_PHYSICAL,
@@ -198,8 +200,8 @@ CLOCK_GROUPS = [[port] for port in CLOCK_PORTS]
 # also takes the one ERC supply read. Before 0017 one name did both jobs.
 NOMINAL_CORNER = UTMI_NOMINAL_CORNER
 COMMITTED_DEF = LAYOUT_DIR / f"{TOP}.def"
-ERC_SPEC = LAYOUT_DIR / f"erc-supply-spec-{TOP}.json"
-ERC_REPORT = LAYOUT_DIR / f"erc-supply-report-{TOP}.json"
+ERC_SPEC = REPO_ROOT / PHYSICAL_ERC_SPEC
+ERC_REPORT = REPO_ROOT / PHYSICAL_ERC_REPORT
 DEFAULT_ERC_KLT_FROM = "klayout-tools==0.10.12"
 # `--omit-antenna-tables` (klt >= 0.10.11 with --pdk, klayout-tools#10216)
 # keeps the passing gates' rows out of the committed report: `gates[]` keeps
@@ -933,9 +935,8 @@ def build_record_meta(
             "status": "not_run",
             "reason": (
                 "The ERC supply read is taken once, on the layout-of-record corner's "
-                f"committed GDS (layout/erc-supply-spec-usb_utmi_top.json -> "
-                "layout/erc-supply-report-usb_utmi_top.json); the PDN straps are the "
-                "same request block at every corner. See the "
+                f"committed GDS ({PHYSICAL_ERC_SPEC} -> {PHYSICAL_ERC_REPORT}); "
+                "the PDN straps are the same request block at every corner. See the "
                 f"{LAYOUT_OF_RECORD_CORNER} record of this run."
             ),
         }
