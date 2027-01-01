@@ -845,7 +845,6 @@ def input_paths(rtl: list[str]) -> list[Path]:
 def build_record_meta(
     *,
     record_id: str,
-    corner: str,
     corners_run: list[str],
     corners_cfg: dict,
     subset_justification: str | None,
@@ -862,6 +861,9 @@ def build_record_meta(
     coverage: dict,
     drc_runner: str,
 ) -> dict:
+    corner = summary["corner"]
+    is_layout_of_record = corner == LAYOUT_OF_RECORD_CORNER
+    subject = LAYOUT_OF_RECORD_SUBJECT if is_layout_of_record else REBUILD_SUBJECT
     par, sta, extract, lvs, drc = (
         results.get(k) or {} for k in ("place_and_route", "sta", "extract", "lvs", "drc")
     )
@@ -1020,7 +1022,7 @@ def build_record_meta(
                     "The layout of record: this build's GDS, DEF, as-built netlist and "
                     "extracted netlist are the committed layout/usb_utmi_top.* files, and "
                     "the STA sessions below time this build's DEF (decision record 0017)."
-                    if summary["corner"] == LAYOUT_OF_RECORD_CORNER
+                    if is_layout_of_record
                     else (
                         "A per-corner rebuild, kept as a tool-load exercise (decision "
                         "record 0017). Its stream is not committed and its timing is not "
@@ -1093,7 +1095,7 @@ def build_record_meta(
                 **readout("sta_cdc"),
             },
             "extract": {
-                "subject": (LAYOUT_OF_RECORD_SUBJECT if summary["corner"] == LAYOUT_OF_RECORD_CORNER else REBUILD_SUBJECT),
+                "subject": subject,
                 "status": extract.get("status"),
                 "deck": (extract.get("provenance") or {}).get("deck"),
                 "net_count": extract.get("net_count"),
@@ -1102,7 +1104,7 @@ def build_record_meta(
                 "netlist_sha256": extract.get("netlist_sha256"),
             },
             "lvs": {
-                "subject": (LAYOUT_OF_RECORD_SUBJECT if summary["corner"] == LAYOUT_OF_RECORD_CORNER else REBUILD_SUBJECT),
+                "subject": subject,
                 "status": lvs.get("status"),
                 "engine": lvs.get("engine"),
                 "engine_version": (lvs.get("environment") or {}).get("engine_version"),
@@ -1128,7 +1130,7 @@ def build_record_meta(
                 ),
             },
             "drc": {
-                "subject": (LAYOUT_OF_RECORD_SUBJECT if summary["corner"] == LAYOUT_OF_RECORD_CORNER else REBUILD_SUBJECT),
+                "subject": subject,
                 "status": drc.get("status"),
                 "violation_count": drc.get("violation_count"),
                 "rule_counts": drc.get("rule_counts"),
@@ -1434,7 +1436,6 @@ def archive_corner(
             artifacts.append({"path": rel, "content_hash": run_flow.sha256_file(committed)})
     meta = build_record_meta(
         record_id=record_id,
-        corner=summary["corner"],
         corners_run=corners_run,
         corners_cfg=corners_cfg,
         subset_justification=subset_justification,
