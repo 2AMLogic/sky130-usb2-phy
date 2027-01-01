@@ -406,14 +406,15 @@ def both_matrices(repo):
     return repo
 
 
-def reseal(repo, exp, rid, edit):
-    """Apply `edit(cdir, manifest)` to a record's evidence, then re-seal every hash (the member
-    hashes and the Links citation), so only the semantic checks can notice."""
+def reseal(repo, exp, rid, edit, members):
+    """Apply `edit(cdir, manifest)` to a record's evidence, then re-seal it (the hashes of the
+    `members` the edit rewrote, and the Links citation), so only the semantic checks can notice.
+    Every other member keeps its committed hash: damage beside the edit still fails the file map."""
     scratch_exp = repo / "sim" / exp.name
     cdir = scratch_exp / "corners" / rid
     m = json.loads((cdir / "evidence.json").read_text())
     edit(cdir, m)
-    reseal_committed_record(scratch_exp, rid, m, m["files"])
+    reseal_committed_record(scratch_exp, rid, m, members)
 
 
 def rewrite_matrix(cdir, edit):
@@ -423,8 +424,16 @@ def rewrite_matrix(cdir, edit):
     (cdir / "corners.json").write_text(json.dumps(d, indent=2, sort_keys=True) + "\n")
 
 
+def test_reseal_keeps_the_committed_hash_of_a_member_the_edit_left_alone(repo):
+    log = repo / "sim" / EXP.name / "corners" / PASS_RID / "tt_27c_3.30v.log"
+    log.write_bytes(log.read_bytes() + b"x")
+    reseal(repo, EXP, PASS_RID, lambda cdir, m: None, ())
+    assert lint.lint_all(repo / "sim") == [
+        f"{EXP.name}: {PASS_RID}: {log.name} sha256 mismatch (evidence was altered)"]
+
+
 def test_missing_manifest_matrix_id_uses_its_own_default(both_matrices, monkeypatch):
-    reseal(both_matrices, EXP225, PASS225_RID, lambda cdir, m: m.pop("matrix_id"))
+    reseal(both_matrices, EXP225, PASS225_RID, lambda cdir, m: m.pop("matrix_id"), ())
     calls = track_calls(monkeypatch, lint.rs, "resolve_tb")
     assert lint.lint_experiment(both_matrices / "sim" / EXP225.name) == [
         f"{PASS225_RID}: testbench/manifest matrix id {mx.RESISTOR_SETS_ID!r}/{mx.LEGACY_ID!r} "
@@ -456,15 +465,16 @@ def _replace_with_directory(cdir, m):
     (cdir / "corners.json").mkdir()
 
 
-VARIANTS = {  # what is wrong with the record's frozen corners.json
-    "valid": lambda cdir, m: None,
-    "missing": _drop,
-    "directory": _replace_with_directory,
-    "unlisted": lambda cdir, m: m["files"].pop("corners.json"),  # on disk, but the file map does not name it
-    "malformed": lambda cdir, m: (cdir / "corners.json").write_text("{"),
-    "unapproved": lambda cdir, m: rewrite_matrix(cdir, _narrow),
-    "miscounted": lambda cdir, m: rewrite_matrix(cdir, _miscount),
-    "pin-mismatched": lambda cdir, m: rewrite_matrix(cdir, _off_pin),
+MATRIX = ("corners.json",)
+VARIANTS = {  # what is wrong with the record's frozen corners.json, and the members that edit rewrites
+    "valid": (lambda cdir, m: None, ()),
+    "missing": (_drop, ()),
+    "directory": (_replace_with_directory, ()),
+    "unlisted": (lambda cdir, m: m["files"].pop("corners.json"), ()),  # on disk, but the file map does not name it
+    "malformed": (lambda cdir, m: (cdir / "corners.json").write_text("{"), MATRIX),
+    "unapproved": (lambda cdir, m: rewrite_matrix(cdir, _narrow), MATRIX),
+    "miscounted": (lambda cdir, m: rewrite_matrix(cdir, _miscount), MATRIX),
+    "pin-mismatched": (lambda cdir, m: rewrite_matrix(cdir, _off_pin), MATRIX),
 }
 NOT_APPROVED = "frozen corners.json is not an approved matrix"
 UNREADABLE = "PASS record lacks readable corners/tb/request/report evidence"
@@ -480,7 +490,7 @@ def test_frozen_matrix_findings_are_preserved_with_one_parse(both_matrices, monk
     the file map does not name -- triggers the member finding and is not parsed: the map verified
     no bytes of it."""
     repo = both_matrices
-    reseal(repo, exp, rid, VARIANTS[variant])
+    reseal(repo, exp, rid, *VARIANTS[variant])
     matrix_path = repo / "sim" / exp.name / "corners" / rid / "corners.json"
     if variant == "pin-mismatched":
         want = [f"{rid}: {OFF_PIN}"]
@@ -535,12 +545,12 @@ def test_pass_input_findings_are_preserved_with_one_read(both_matrices, monkeypa
         if name == "corners.json":  # the bytes the digest rejected are the ones parsed
             want.append(f"{rid}: {NOT_APPROVED} ({raised(lambda: mx.load(path))})")
     elif variant == "malformed":
-        reseal(repo, exp, rid, lambda cdir, m: _malformed(cdir, m, name))
+        reseal(repo, exp, rid, lambda cdir, m: _malformed(cdir, m, name), (name,))
         err = raised(lambda: json.loads("{"))
         want = ([f"{rid}: {NOT_APPROVED} ({err})"] if name == "corners.json" else []) \
             + [f"{rid}: {UNREADABLE} ({err})"]
     else:
-        reseal(repo, exp, rid, lambda cdir, m: _absent(cdir, m, name))
+        reseal(repo, exp, rid, lambda cdir, m: _absent(cdir, m, name), ())
         want = [f"{rid}: {UNREADABLE} ({raised(lambda: path.read_text())})"]
     inputs = corner_inputs(repo / "sim")
     opened = track_opens(monkeypatch, inputs)
