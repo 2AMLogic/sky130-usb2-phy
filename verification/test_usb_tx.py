@@ -19,6 +19,7 @@ either side of the comparison.
 
 import cocotb
 from cocotb.clock import Clock
+from cocotb.handle import Force, Release
 from cocotb.triggers import ClockCycles, NextTimeStep, ReadOnly, RisingEdge
 from cocotb.utils import get_sim_time
 
@@ -437,32 +438,27 @@ async def test_bit_stuffing_nrzi_bypass_mode(dut):
 
 
 # ---------------------------------------------------------------------------
-# Negative control: mirrors test_usbfs_model.py's convention
-# (`missing_stuff_bit` paired with `all_ones_payload`) -- demonstrates the
-# bit-exact comparison this suite relies on actually *can* fail, by
-# comparing the RTL's (correct) output against a deliberately-corrupted
-# reference sequence.
+# Negative control (issue #12): the RTL's bit stuffing is forced off, so
+# the bit-exact comparison this suite relies on is shown to fail on a
+# broken stuffer.
 # ---------------------------------------------------------------------------
 
 
 @cocotb.test()
-async def test_negative_control_missing_stuff_bit_would_be_caught(dut):
-    """`usbfs.scenarios.missing_stuff_bit()` reproduces the RTL bug this
-    negative control stands in for (a bit stuffer that fails to insert a
-    stuff bit -- e.g. a forced-wrong run-length threshold, or a mutated
-    RTL constant): the same mutation `test_usbfs_model.py` uses for this
-    exact scenario. The correct RTL output must equal the correct
-    reference and must NOT equal the mutated (buggy) reference -- proving
-    this suite's comparison methodology is sensitive to exactly the class
-    of defect issue #12 asks a negative control to catch."""
+async def test_negative_control_stuffing_forced_off(dut):
+    """With the stuffer's insertion forced off, the all-ones packet goes out
+    as `missing_stuff_bit()` builds it, not as the reference does."""
     scenario = scenarios.all_ones_payload()
-    observed = await _run_scenario(dut, scenario)
-    assert observed == scenario.states
-
-    mutated = scenarios.missing_stuff_bit(
+    dut.u_stuffer.do_stuff.value = Force(0)
+    try:
+        observed = await _run_scenario(dut, scenario)
+    finally:
+        await NextTimeStep()  # the capture returns in the ReadOnly phase
+        dut.u_stuffer.do_stuff.value = Release()
+    assert observed != scenario.states
+    assert observed == scenarios.missing_stuff_bit(
         scenario.fields["pid"], payload=scenario.payload
     )
-    assert observed != mutated, "negative control did not fail as expected"
 
 
 # ---------------------------------------------------------------------------
