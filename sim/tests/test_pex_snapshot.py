@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 from conftest import load_entry
-from harness import pex_inputs, pex_runner, runner
+from harness import pex_inputs, runner
 
 SIM = Path(__file__).resolve().parents[1]
 BENCH = "diff-receiver-pex"
