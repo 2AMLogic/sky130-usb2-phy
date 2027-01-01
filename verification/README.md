@@ -202,7 +202,7 @@ What it covers (mapping to issue #13's acceptance criteria):
   and the packet vanished without `RxActive` or `RxError` -- 14 of the 96
   gaps in this bench (seven where the second packet was lost, three the
   first, four both). The same test runs on the 4x schedule through
-  `request-usb-rx-4x.json` below.
+  `request-usb-rx-eop-4x.json` below.
 - **Bit-stuff violation -> `RxError`, no silent corruption**
   (`test_bit_stuff_violation_asserts_rxerror`, paired with a negative
   control, `test_no_bit_stuff_violation_on_clean_all_ones`).
@@ -372,10 +372,12 @@ the sampler takes the data from `rxd` and not from `dp` is shown on the
 
 `usb_rx_path` built with `FALLING_EDGE_CAPTURE = 1`, so the whole receive
 path runs the 4x schedule on a 48 MHz `clk_144`, and the packet-start sweep
-of `test_usb_rx.py` runs on it alone:
+of `test_usb_rx.py` runs on it. `test_usb_rx_4x.py` imports the sweep ahead
+of the two EOP tests of the next section, so all three run on the one 4x
+build, the one with the EOP thresholds for that clock:
 
 ```bash
-klt functional-verification verification/request-usb-rx-4x.json --format json
+klt functional-verification verification/request-usb-rx-eop-4x.json --format json
 ```
 
 Result: all 96 gaps received. The issue's own 4x check had found the
@@ -404,11 +406,14 @@ klt functional-verification verification/request-usb-rx-eop-single-sample.json -
 ```
 
 - **`request-usb-rx-eop-4x.json`** builds the receive path on the 4x
-  falling-edge capture schedule at 48 MHz as `request-usb-rx-4x.json`
-  does, with the EOP's thresholds for that clock (`EOP_SE0_MIN_CYCLES = 3`,
-  `EOP_SE0_QUIET_MIN_CYCLES = 2`: a cycle is 20.8 ns, 14 ns at most one
-  cycle and 82 ns at least three). `test_usb_rx_4x.py` runs the short-EOP
-  sweep and the 14 ns transition on it: 576 of 576 and 24 of 24.
+  falling-edge capture schedule at 48 MHz with the EOP's thresholds for
+  that clock (`EOP_SE0_MIN_CYCLES = 3`, `EOP_SE0_QUIET_MIN_CYCLES = 2`: a
+  cycle is 20.8 ns, 14 ns at most one cycle and 82 ns at least three).
+  `test_usb_rx_4x.py` runs the short-EOP sweep and the 14 ns transition on
+  it, 576 of 576 and 24 of 24, after the packet-start sweep of the section
+  above. It is the only 4x build of the receive path: with the schedule
+  selected and the thresholds left at the 144 MHz defaults of 6 and 4, the
+  short-EOP sweep fails at its first case, an 82 ns EOP ending in `RxError`.
 - **`request-usb-rx-eop-strobe.json`** builds the detector issue #999
   retired (`EOP_STROBE_QUALIFY = 1`: the line at each bit strobe, SE0, SE0,
   J), as the negative control of the duration-qualified one.
