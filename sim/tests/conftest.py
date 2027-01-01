@@ -29,6 +29,11 @@ def fake_put_file(path, name, manifest):
     m["entries"].append({"sha256": sha, "size": len(data), "kind": "evidence",
                          "producer": {"tool": "klt", "version": "test", "loom.repo": "o/r", "commit": None},
                          "uri": f"artifact:evidence/o__r/{sha}", "name": name})
+    # Recreate the manifest rather than truncate it. On ext4, closing a file that was truncated and
+    # rewritten in place can wait on a flush; over the hundreds of puts in a recorded run those
+    # waits stalled single tests for most of a minute (#1910). `klt artifact put` swaps in a new
+    # file on every put as well.
+    manifest.unlink(missing_ok=True)
     manifest.write_text(json.dumps(m, indent=2) + "\n")
 
 
