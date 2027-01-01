@@ -221,17 +221,22 @@ def test_non_string_nominal_include_is_refused_before_writing(tmp_path):
     assert {p: p.read_bytes() for p in sim.rglob("*") if p.is_file()} == before
 
 
-def test_pex_request_follows_nominal_sweep_probes_and_release_limits(tmp_path):
+def test_pex_request_and_every_load_follow_the_nominal_sweep_and_probes(tmp_path, capsys):
     sim = _render_into(tmp_path)
     nominal = sim / NOMINAL_TB
     tb = json.loads(nominal.read_text())
     tb["analysis"]["args"] = "vdum 0 2 1"
     tb["measure"]["vdp_c07_v"]["spice"] = ".meas dc vdp_c07_v FIND v(dp07) AT=1"
+    tb["measure"]["ioff_d0_na"]["spice"] = ".meas dc ioff_d0_na FIND i(vmd0) AT=1"
+    tb["measure"]["isup_dz_na"]["spice"] = ".meas dc isup_dz_na FIND i(vidz) AT=1"  # nominal-only
     tb["checks"]["voff_d1_v"]["max"] = 0.75
     tb["checks"]["voff_d0_v"]["max"] = 0.70
     nominal.write_text(json.dumps(tb))
+    load_requests = [f"{gen.bench(ohm)}/testbench/tb.json" for ohm in LOADS]
 
     assert gen.main(["--check"], sim=sim) == 1
+    stale = {line.strip() for line in capsys.readouterr().err.splitlines()[1:]}
+    assert stale == {f"sim/{rel}" for rel in (PEX_REQUEST, *load_requests)}
     assert gen.main([], sim=sim) == 0
     assert gen.main(["--check"], sim=sim) == 0
     request = json.loads((sim / PEX_REQUEST).read_text())
@@ -240,6 +245,49 @@ def test_pex_request_follows_nominal_sweep_probes_and_release_limits(tmp_path):
     assert cards["vdp_c07_v"]["spice"] == tb["measure"]["vdp_c07_v"]["spice"]
     assert cards["voff_d1_v"]["limits"] == {"max": 0.75}
     assert cards["voff_d0_v"]["limits"] == {"max": 0.70}
+    # Each load repeats the sweep and the two edited probes it shares. Everything else in its
+    # request is as committed: the load's own resistance expressions and the 0.8 V release
+    # check its claim states, with no nominal-only probe.
+    for ohm, rel in zip(LOADS, load_requests):
+        want = tb_of(ohm)
+        want["analysis"] = tb["analysis"]
+        for name in ("vdp_c07_v", "ioff_d0_na"):
+            want["measure"][name] = tb["measure"][name]
+        rendered = json.loads((sim / rel).read_text())
+        assert rendered == want
+        assert list(rendered["measure"]) == list(want["measure"])
+
+
+@pytest.mark.parametrize("name", ["vdp_c07_v", "voff_d0_v", "ioff_d1_na"])
+@pytest.mark.parametrize("edit", ["expr beside spice", "blank spice", "no spice", "removed"])
+def test_shared_probe_the_nominal_bench_cannot_supply_is_refused_before_writing(tmp_path, name, edit):
+    sim = _render_into(tmp_path)
+    nominal = sim / NOMINAL_TB
+    tb = json.loads(nominal.read_text())
+    if edit == "expr beside spice":
+        # the schematic runner would evaluate the expression, not the probe the loads copy
+        tb["measure"][name]["expr"] = "vecmin(v(dp00))"
+    elif edit == "blank spice":
+        tb["measure"][name]["spice"] = " "
+    elif edit == "no spice":
+        del tb["measure"][name]["spice"]
+    else:
+        del tb["measure"][name]
+    nominal.write_text(json.dumps(tb))
+    # The post-layout request is rendered first: left stale, it shows that neither mode
+    # rendered a file before the refusal. So does the missing load bench.
+    request = sim / PEX_REQUEST
+    request.write_bytes(request.read_bytes().replace(b"vdp_c00_v FIND v(dp00)", b"vdp_c00_v FIND v(dp01)"))
+    shutil.rmtree(sim / gen.bench(LOADS[-1]))
+    before = {p: p.read_bytes() for p in sim.rglob("*") if p.is_file()}
+
+    for argv in (["--check"], []):
+        with pytest.raises(ValueError) as exc:
+            gen.main(argv, sim=sim)
+        assert str(exc.value) == (
+            f"{gen.bench(LOADS[0])}: sim/make_dplus_pullup_load_tb.py selects measurement {name!r}, "
+            f"which requires a nonblank spice expression and no expr key in {nominal}")
+        assert {p: p.read_bytes() for p in sim.rglob("*") if p.is_file()} == before
 
 
 def test_a_missing_rendered_file_is_stale_not_a_crash(tmp_path):
@@ -365,6 +413,28 @@ def test_a_disabled_pull_up_above_the_release_bound_fails_the_corner(ohm, name):
     results, problems = rs.evaluate(report(ohm, stuck), MATRIX.points(), tb_of(ohm))
     assert problems == [f"ff_-40c_3.60v: {name}=0.81 above max 0.8"]
     assert [r["corner_id"] for r in results if r["status"] != "ok"] == ["ff_-40c_3.60v"]
+
+
+@pytest.mark.parametrize("name", ["dplus-pullup-tolerance", *map(gen.bench, LOADS)])
+def test_release_probes_read_the_disabled_instance_at_their_own_trim_extreme(name):
+    # Read from the committed files, not the renderer. The loads take these probes from the
+    # nominal bench, so a wrong node there is rendered into every load, and the reports above
+    # supply a value by measurement name whichever node its probe reads.
+    tb = json.loads((SIM / name / "testbench/tb.json").read_text())
+    deck = (SIM / name / "testbench" / tb["netlist"]).read_text()
+    for extreme, level in (("1", "vdd"), ("0", "0")):
+        # the instance with PU_EN = 0 and all four trim inputs at this extreme, and its pad
+        (pad,) = re.findall(rf"^xpud{extreme} (\S+) \S+ 0 0 {level} {level} {level} {level} dplus_pullup$",
+                            deck, re.M)
+        # the load on that pad returns to ground through the 0 V ammeter, entering at its + node
+        (low,) = re.findall(rf"^rldd{extreme} {pad} (\S+) \S+$", deck, re.M)
+        (meter,) = re.findall(rf"^(v\S+) {low} 0 dc 0$", deck, re.M)
+        assert (pad, meter) == (f"dpd{extreme}", f"vmd{extreme}")
+        voltage, current = tb["measure"][f"voff_d{extreme}_v"], tb["measure"][f"ioff_d{extreme}_na"]
+        assert re.fullmatch(rf"\.meas dc voff_d{extreme}_v FIND v\({pad}\) AT=\S+", voltage.pop("spice"))
+        assert re.fullmatch(rf"\.meas dc ioff_d{extreme}_na FIND i\({meter}\) AT=\S+", current.pop("spice"))
+        # volts as measured and amperes reported in nA; no expression stands in for either probe
+        assert voltage == {} and current == {"scale": 1e9}
 
 
 # ---- the three grades are told apart in every record's own words
