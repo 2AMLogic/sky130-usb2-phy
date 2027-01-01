@@ -495,25 +495,24 @@ def test_static_endpoint_edit_stays_on_the_schematic_bench(scratch, old, new):
     assert output_state(outputs) == before
 
 
-@pytest.mark.parametrize("name", STATIC_CARDS)
-def test_each_static_card_follows_the_schematic_in_both_directions(scratch, name):
+def test_each_static_card_follows_the_schematic_in_both_directions(scratch):
     schematic, deck = scratch / STATIC_SOURCE, scratch / STATIC_DECK
     committed = (ROOT / STATIC_DECK).read_bytes()
-    pex_card, shared = card(committed, name), renamed(card(committed, name))
-    schematic_card = card((ROOT / STATIC_SOURCE).read_bytes(), name)
-    edit(schematic, schematic_card, renamed(schematic_card))
+    committed_schematic = (ROOT / STATIC_SOURCE).read_bytes()
+    for name in STATIC_CARDS:
+        pex_card, shared = card(committed, name), renamed(card(committed, name))
+        schematic_card = card(committed_schematic, name)
+        edit(schematic, schematic_card, renamed(schematic_card))
 
-    assert gen.main(["--check"]) == 1
-    assert gen.main([]) == 0
-    assert deck.read_bytes() == committed.replace(pex_card, shared)
+        assert gen.main(["--check"]) == 1, name
+        assert gen.main([]) == 0, name
+        assert deck.read_bytes() == committed.replace(pex_card, shared), name
 
-    shutil.copyfile(ROOT / STATIC_SOURCE, schematic)
-    shutil.copyfile(ROOT / STATIC_DECK, deck)
-    edit(deck, pex_card, shared)
-    assert gen.main(["--check"]) == 1
-    assert gen.main([]) == 0
-    assert deck.read_bytes() == committed
-    assert gen.main(["--check"]) == 0
+        schematic.write_bytes(committed_schematic)
+        assert gen.main(["--check"]) == 1, name
+        assert gen.main([]) == 0, name
+        assert deck.read_bytes() == committed, name
+        assert gen.main(["--check"]) == 0, name
 
 
 @pytest.mark.parametrize(("old", "new", "name"), [
