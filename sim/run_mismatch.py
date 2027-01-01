@@ -28,7 +28,6 @@ def main(argv=None) -> int:
     ap.add_argument("experiment", nargs="?")
     ap.add_argument("--list", action="store_true", help="list the mismatch experiments and their campaigns")
     ap.add_argument("--klt", default="klt", help="klt binary used for sim, yield-samples and yield (default: klt)")
-    ap.add_argument("--hosts", type=int, default=None, help="shard each batch request across N fleet jobs")
     ap.add_argument("--max-in-flight", type=int, default=4, help="batch requests in flight at once (default 4)")
     ap.add_argument("--capacity-retries", type=int, default=0,
                     help="re-submit a request refused for fleet capacity up to N more times (default 0)")
@@ -63,7 +62,7 @@ def main(argv=None) -> int:
         if not args.experiment:
             ap.print_help()
             return 3
-        return mismatch.run(args.experiment, args.klt, args.hosts, args.klt_runner_version_check,
+        return mismatch.run(args.experiment, args.klt, args.klt_runner_version_check,
                             args.max_in_flight, not args.no_write, args.only, args.supersedes,
                             args.capacity_retries, args.from_work, corner_ids=args.corner)
     except es.StoreUnavailable as exc:
