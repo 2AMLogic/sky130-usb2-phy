@@ -1001,28 +1001,43 @@ def test_cli_no_record_leaves_the_build_directory_only(mint_tree, pdk_env, monke
     assert (mint_tree / "build" / "summary.json").is_file()
 
 
-def _rewrite_layout(path: Path) -> None:
-    path.write_bytes(path.read_bytes() + b"\n// substituted\n")
+def _alias(source: Path, other: Path) -> None:
+    source.unlink()
+    source.symlink_to(other)
+
+
+# The alias must be checked against its own digest, not its target's.
+ALIASES = [("gds", "def"), ("def", "asbuilt"), ("asbuilt", "gds")]
+
+
+def _replace_layout(key: str, other: str | None) -> None:
+    """Edit the `key` layout, or make it a symlink to the `other` layout."""
+    source = pv.STAGED_INPUTS[key]
+    if other is None:
+        source.write_bytes(source.read_bytes() + b"\n// substituted\n")
+    else:
+        _alias(source, pv.STAGED_INPUTS[other])
 
 
 @pytest.mark.parametrize("argv", [("--klt", "klt"), ("--klt", "klt", "--no-record")], ids=["record", "no-record"])
-@pytest.mark.parametrize("key", ["gds", "def", "asbuilt"])
-def test_cli_refuses_a_layout_substituted_between_preflight_and_staging(
-    mint_tree, pdk_env, monkeypatch, key, argv
+@pytest.mark.parametrize("key, other", [("gds", None), ("def", None), ("asbuilt", None), *ALIASES])
+def test_cli_refuses_a_layout_replaced_between_preflight_and_staging(
+    mint_tree, pdk_env, monkeypatch, key, other, argv
 ):
     """The source is restored before any tool could return, so only the preflight digest can catch it."""
     source = pv.STAGED_INPUTS[key]
     original = source.read_bytes()
     stage_inputs = pv.stage_inputs
 
-    def substituted(work, layout_digests):
-        _rewrite_layout(source)
+    def replaced(work, layout_digests):
+        _replace_layout(key, other)
         try:
             return stage_inputs(work, layout_digests)
         finally:
+            source.unlink()  # Writing through an alias would change its target.
             source.write_bytes(original)
 
-    monkeypatch.setattr(pv, "stage_inputs", substituted)
+    monkeypatch.setattr(pv, "stage_inputs", replaced)
     records = set(pv.RECORDS_DIR.glob("*.md"))
     calls: list = []
     runner = minting_runner(calls, _fv())
@@ -1035,75 +1050,14 @@ def test_cli_refuses_a_layout_substituted_between_preflight_and_staging(
 
 
 @pytest.mark.parametrize("new_record", [False, True], ids=["old record", "new matching record"])
-def test_cli_refuses_to_mint_over_a_layout_changed_after_staging(
-    mint_tree, pdk_env, monkeypatch, capsys, new_record
-):
-    cited = committed_fv()
-    source = pv.STAGED_INPUTS["asbuilt"]
-
-    def change_the_layout(_work, _run):
-        _rewrite_layout(source)
-        if new_record:
-            meta = {"provenance": {"artifacts": [
-                {"path": rel, "content_hash": digest} for rel, digest in pv.layout_hashes().items()
-            ]}}
-            monkeypatch.setattr(pv, "latest_record_with_meta", lambda *_args: ("newer", meta))
-
-    records = set(pv.RECORDS_DIR.glob("*.md"))
-    status, _run = run_cli(
-        mint_tree, monkeypatch, minting_runner([], cited), after_gating=change_the_layout
-    )
-    assert status == 2
-    expected = "changed since the stages ran" if new_record else "latest physical record"
-    assert expected in capsys.readouterr().err
-    assert set(pv.RECORDS_DIR.glob("*.md")) == records
-    assert not pv.ARTIFACTS_DIR.exists()
-
-
-def _alias(source: Path, other: Path) -> None:
-    source.unlink()
-    source.symlink_to(other)
-
-
-ALIASES = [("gds", "def"), ("def", "asbuilt"), ("asbuilt", "gds")]
-
-
-@pytest.mark.parametrize("key, other", ALIASES)
-def test_cli_refuses_a_layout_aliased_to_another_between_preflight_and_staging(
-    mint_tree, pdk_env, monkeypatch, key, other
-):
-    """The alias must be checked against its own digest, not its target's."""
-    source = pv.STAGED_INPUTS[key]
-    target = pv.STAGED_INPUTS[other]
-    stage_inputs = pv.stage_inputs
-
-    def aliased(work, layout_digests):
-        _alias(source, target)
-        return stage_inputs(work, layout_digests)
-
-    monkeypatch.setattr(pv, "stage_inputs", aliased)
-    records = set(pv.RECORDS_DIR.glob("*.md"))
-    calls: list = []
-    runner = minting_runner(calls, _fv())
-    status, (summary, envelopes) = run_cli(mint_tree, monkeypatch, runner)
-    assert status == 2
-    assert calls == [] and envelopes == {}
-    assert "checked at preflight" in summary["stage_error"]
-    assert set(pv.RECORDS_DIR.glob("*.md")) == records
-    assert not pv.ARTIFACTS_DIR.exists()
-
-
-@pytest.mark.parametrize("new_record", [False, True], ids=["old record", "new matching record"])
-@pytest.mark.parametrize("key, other", ALIASES)
-def test_cli_refuses_to_mint_over_a_layout_aliased_to_another_after_staging(
+@pytest.mark.parametrize("key, other", [("asbuilt", None), *ALIASES])
+def test_cli_refuses_to_mint_over_a_layout_replaced_after_staging(
     mint_tree, pdk_env, monkeypatch, capsys, key, other, new_record
 ):
     cited = committed_fv()
-    source = pv.STAGED_INPUTS[key]
-    target = pv.STAGED_INPUTS[other]
 
-    def alias_the_layout(_work, _run):
-        _alias(source, target)
+    def replace_the_layout(_work, _run):
+        _replace_layout(key, other)
         if new_record:
             meta = {"provenance": {"artifacts": [
                 {"path": rel, "content_hash": digest} for rel, digest in pv.layout_hashes().items()
@@ -1112,7 +1066,7 @@ def test_cli_refuses_to_mint_over_a_layout_aliased_to_another_after_staging(
 
     records = set(pv.RECORDS_DIR.glob("*.md"))
     status, _run = run_cli(
-        mint_tree, monkeypatch, minting_runner([], cited), after_gating=alias_the_layout
+        mint_tree, monkeypatch, minting_runner([], cited), after_gating=replace_the_layout
     )
     assert status == 2
     expected = "changed since the stages ran" if new_record else "latest physical record"
