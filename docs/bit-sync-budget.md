@@ -1,6 +1,7 @@
 # Bit/edge synchronizer sampling-margin budget (issue #13)
 
-**Status: measured, 2026-08-07**, against `rtl/usb_bit_sync.v` /
+**Status: measured, 2026-08-07; the offset limits of §4 re-measured
+2027-01-01**, against `rtl/usb_bit_sync.v` /
 `rtl/usb_rx_path.v` through `verification/test_usb_rx.py`'s frequency-offset
 suite (Icarus Verilog 13.0, cocotb 2.0.1, `klt functional-verification`).
 This document is the written derivation issue #13 asks for: the sampling
@@ -18,9 +19,8 @@ Mbps); every clk_144 cycle in which a synchronized NRZI transition is
 detected on the recovery line, the counter is reset unconditionally to the
 reference position (phase 0). The recovery line is `rxd`, the differential
 receiver's output, since #866 (`spec/decision-records/0015`; section 8
-below); it was `dp` before, and the measurements of §4 below were taken
-through `dp`. Between transitions the counter free-runs at the local
-144 MHz rate, and `bit_strobe`/`bit_level` sample the line at
+below); it was `dp` before. Between transitions the counter free-runs at
+the local 144 MHz rate, and `bit_strobe`/`bit_level` sample the line at
 `CENTER_PHASE = 6` — the exact centre of the recovered 12-cycle bit cell.
 
 Two properties of this design matter for the margin derivation:
@@ -96,56 +96,49 @@ quantization loss) failure point:
 f_analytic = 6 cycles / 84 cycles = 0.0714 = 7.14%
 ```
 
-## 4. Measured result: the cocotb offset sweep
+## 4. Measured result: the offset limits the suite asserts
 
 `verification/test_usb_rx.py::test_offset_sweep_finds_first_failure` drives
-combined host+device offset (opposite directions, `usbfs.scenarios.all_ones_payload`
-— the maximum-transition-density-adjacent stuffing pattern, chosen so every
-inter-transition gap in the driven stream sits near the 7-bit-time worst
-case from §2) through an increasing step list and records the first offset
-at which the received byte stream or `RxError` diverges from the reference
-model.
+a combined host+device offset (opposite directions, `usbfs.scenarios.all_ones_payload`,
+whose payload is stuffed after every six ones and so repeats the 7-bit-time
+worst case from §2) at two offsets in each direction. It asserts that the
+packet is received at the lower one and lost at the higher one, where
+received means the byte stream matches the reference model with no
+`RxError`. A combined offset is split equally between the two endpoints: at
+6.0%, one period is 3.0% long and the other 3.0% short.
 
-**Measured result (2026-08-07 run, Icarus 13.0):**
+**Measured result (2027-01-01, Icarus Verilog 13.0, cocotb 2.1.0, through
+`rxd`), asserted on every run:**
 
-| Combined offset | Result |
-|---|---|
-| 0.5% (5000 ppm) | pass (also confirmed by the dedicated acceptance-criterion tests: ±2500 ppm each endpoint alone, and ±0.5% combined in both directions) |
-| 1.0% – 5.0% (10000–50000 ppm) | pass |
-| 5.5% (55000 ppm) | pass |
-| **6.0% (60000 ppm)** | **first failure** |
+| Direction | Received at | Lost at |
+|---|---|---|
+| Host slow, device fast | 6.75% (67500 ppm) | 7.25% (72500 ppm) |
+| Host fast, device slow | 6.0% (60000 ppm) | 6.5% (65000 ppm) |
 
-The measured failure point (somewhere in **(5.5%, 6.0%]**, bounded by the
-sweep's 0.5%-step granularity — a finer sweep would narrow this further but
-was not run, since the acceptance criterion only asks the sweep to *locate*
-the first-failing offset, not resolve it to arbitrary precision) is **10x –
-12x the required ±0.5% combined bound**, and reasonably close to but
-somewhat tighter than the §3 analytic estimate (7.14%). The gap between the
-7.14% analytic figure and the ~6% measured figure is attributable to
-effects the §3 arithmetic does not model:
+Both limits are at least 12 times the required ±0.5% combined bound.
+Between the two offsets of a row the result depends on where the packet
+starts within a `clk_144` period. A one-off sweep (2027-01-01, not a
+committed test) from 5.0% to 8.0% in 0.05% steps, at 12 start positions,
+received the packet at every position through 6.90% and 6.10%, and lost it
+at every position from 7.05% and 6.30%.
 
-- The 2-flop input synchronizer in `rtl/usb_bit_sync.v` (block 1) adds up
-  to 2 clk_144 cycles of latency between a real line transition and the
-  hard-resync reacting to it — a fixed latency, not scaling with offset,
-  but it eats directly into the same 6-cycle budget.
-- `all_ones_payload`'s stuffing pattern places *every* inter-transition gap
-  near the 7-bit-time maximum (rather than just one occurrence in a mixed
-  packet), so the sweep exercises the worst case repeatedly across the
-  packet, and any single occurrence failing fails the whole test — a
-  stricter bar than a single-worst-case-gap analytic estimate.
-
-Both effects reduce the achievable margin relative to the idealized
-analytic figure, which is the expected direction (measurement should be
-`<=` the ideal estimate, not `>`) and is exactly what was observed.
+The directions differ by the one cycle of quantization in the sampler's
+timing (§8): the sample is taken 6 to 7 cycles after a transition. Across
+a seven-bit gap, the 84-cycle window of §2, a slow host has the six cycles
+of §3 (7.14%) before the counter takes an eighth sample ahead of the next
+transition; a fast host has five (5 / 84 = 5.95%) before the seventh sample
+falls after it. Taken as the ratio of the two periods, the asserted offsets
+are 6.99% and 7.52% for a slow host and 5.83% and 6.30% for a fast one, so
+each pair brackets its figure.
 
 **Conclusion for the acceptance criteria:** the design passes at ±0.25% each
 endpoint alone and at ±0.5% combined (both directions) with the
 maximum-length (1023-byte) FS isochronous payload (`test_offset_host_plus_quarter_percent`,
 `test_offset_host_minus_quarter_percent`, `test_offset_combined_half_percent_host_fast`,
 `test_offset_combined_half_percent_host_slow` in `test_usb_rx.py`, all
-passing), and the sweep identifies first failure at 6.0% combined offset —
-comfortably outside the required envelope, with roughly an order of
-magnitude of margin to spare.
+passing), and reception is first lost between 6.0% and 6.5% combined offset
+in the tighter direction — comfortably outside the required envelope, with
+roughly an order of magnitude of margin to spare.
 
 ## 5. Relationship to decision record #9's PLL jitter figure — a real gap, stated plainly
 
@@ -209,15 +202,6 @@ plausibility argument, not a closed derivation.
 cd verification
 klt functional-verification request-usb-rx.json --format json
 ```
-
-`test_offset_sweep_finds_first_failure`'s log lines (`offset sweep:
-combined=<ppm> ppm ok=<bool>` and the final `first failing combined offset =
-<ppm> ppm`) are what §4's table above was read from
-(`verification/.klt/functional-verification/test_icarus.log` after a run).
-The step list in that test is intentionally coarser near the low end (fast
-CI) and finer (0.5% steps) around the measured failure region documented
-here; widen it locally for a tighter bound on the exact failure point if
-that precision is ever needed.
 
 ## 7. Receiver edge skew: the analog input to the receive-path tests (#871)
 
