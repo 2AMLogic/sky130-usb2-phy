@@ -652,6 +652,8 @@ def test_the_cli_judges_one_run_by_one_read_and_the_next_run_by_a_new_one(monkey
 TESTBENCH = {"corner": "tb.json", "monte-carlo": "mc.json", "neither": "tb-static.json"}
 CAMPAIGN, LATER = "20261216-232644-c6efd11-static", "20261217-000000-abcdef0-sq"
 DISCOVERY = "20261121-000805-cd85ff5"  # the superseded se-receiver-dp-pex run, kept without a record
+#: One committed run of each `diff-driver-pex` variant: a record, a snapshot and a stored summary.
+DRIVER_RUNS = ("20261121-013701-e0b9d95-static", "20261121-015751-e0b9d95-sq")
 
 
 def store_campaign(tmp_path, monkeypatch, config, rid=CAMPAIGN):
@@ -777,9 +779,8 @@ def test_the_cli_fails_on_a_damaged_summary_of_an_experiment_no_pass_visits(tmp_
 
 @pytest.mark.parametrize("fault", ["invalid-utf8", "permission-denied"])
 def test_cli_reports_unreadable_summary_and_later_digest_error(tmp_path, monkeypatch, capsys, fault):
-    rids = ("20261121-013701-e0b9d95-static", "20261121-015751-e0b9d95-sq")
-    sim = committed_tree(tmp_path, "diff-driver-pex", *rids)
-    first, later = (sim / "diff-driver-pex" / "campaigns" / f"{rid}.md" for rid in rids)
+    sim = committed_tree(tmp_path, "diff-driver-pex", *DRIVER_RUNS)
+    first, later = (sim / "diff-driver-pex" / "campaigns" / f"{rid}.md" for rid in DRIVER_RUNS)
     later.write_text(zeros_digest(later.read_text()))
     if fault == "invalid-utf8":
         first.write_bytes(first.read_bytes() + b"\xff")
@@ -818,6 +819,153 @@ def test_the_committed_summaries_of_the_reproduction_now_fail_once_damaged(tmp_p
     want = ("manifest sha256 does not match the one cited" if damage == "wrong-digest"
             else f"Stored evidence table lacks manifest object(s) ['{first}']")
     assert lint.lint_all(sim) == [f"{experiment}: campaigns/{name}.md: {want}"]
+
+
+# ---- a snapshot needs a record in every experiment (#2032) ----------------------------------------
+
+UNCITED = "no summary record cites it"
+#: `TESTBENCH`, plus an experiment holding both formats: each pass's predicate, every combination.
+SNAPSHOT_CONFIGS = {**{config: (name,) for config, name in TESTBENCH.items()}, "both": ("tb.json", "mc.json")}
+
+
+def snapshot_tree(tmp_path, config, *rids):
+    """`(sim, exp)`: a scratch experiment `x-pex` whose `testbench/` holds the files `config`
+    names and whose `netlist-snapshots/` holds one deck per run id. Nothing else: no record, no
+    campaign summary, the state a runner leaves when its store step never ran."""
+    sim = tmp_path / "sim"
+    exp = sim / "x-pex"
+    for sub in ("testbench", "netlist-snapshots"):
+        (exp / sub).mkdir(parents=True)
+    for name in SNAPSHOT_CONFIGS[config]:
+        (exp / "testbench" / name).write_text("{}")
+    shutil.copy(SIM / "corners.json", sim / "corners.json")
+    for rid in rids:
+        (exp / "netlist-snapshots" / f"{rid}.spice").write_text("* frozen deck\n")
+    return sim, exp
+
+
+def test_a_driver_snapshot_without_its_record_fails_the_combined_lint(tmp_path):
+    """`diff-driver-pex` names its testbenches `tb-static.json` and `tb-sq.json`, so neither
+    record pass visits it. Its records count by filename despite their suffixed ids. Removing
+    them leaves one finding per snapshot in name order, even with both campaign summaries
+    present. A directory or dangling symlink at a record's path cannot clear that finding."""
+    sim = committed_tree(tmp_path, "diff-driver-pex", *DRIVER_RUNS)
+    exp = sim / "diff-driver-pex"
+    records = [exp / "records" / f"{rid}.md" for rid in DRIVER_RUNS]
+    assert all(check_record_header(rec, rec.parent, lint.REQUIRED_FIELDS)[0] is None for rec in records)
+    assert lint.lint_all(sim) == []
+    for rec in records:
+        rec.unlink()
+    assert sorted(p.name for p in (exp / "campaigns").iterdir()) == sorted(f"{rid}.md" for rid in DRIVER_RUNS)
+    expected = [
+        f"diff-driver-pex: netlist-snapshots/{rid}.spice: {UNCITED}" for rid in sorted(DRIVER_RUNS)]
+    assert lint.lint_all(sim) == expected
+
+    static, sq = records
+    static.mkdir()
+    (static / "note.txt").write_text("placeholder")
+    sq.symlink_to("missing.md")
+    assert lint.lint_all(sim) == expected
+
+
+@pytest.mark.parametrize("rid", DRIVER_RUNS, ids=["static", "sq"])
+def test_the_cli_fails_on_one_driver_snapshot_whose_record_is_gone(tmp_path, monkeypatch, capsys, rid):
+    """The reproduction: with one variant's record missing, `sim/check_records.py
+    --no-append-only` printed `analog evidence lint: OK` and exited 0."""
+    sim = committed_tree(tmp_path, "diff-driver-pex", *DRIVER_RUNS)
+    run = lint.lint_all
+    monkeypatch.setattr(lint, "lint_all", lambda: run(sim))
+    assert lint.main(["--no-append-only"]) == 0
+    assert capsys.readouterr().out.splitlines() == ["analog evidence lint: OK"]
+    (sim / "diff-driver-pex" / "records" / f"{rid}.md").unlink()
+    assert lint.main(["--no-append-only"]) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        f"FAIL diff-driver-pex: netlist-snapshots/{rid}.spice: {UNCITED}", "analog evidence lint: FAILED"]
+
+
+@pytest.mark.parametrize("config", sorted(SNAPSHOT_CONFIGS))
+def test_a_snapshot_without_a_record_is_reported_once_whatever_the_testbench(tmp_path, config):
+    """The combined lint reports a snapshot no record file names exactly once, in name order,
+    whichever testbench files its experiment holds -- a corner one, a Monte Carlo one, both, or
+    neither. The direct interfaces keep what each owns: the corner lint reports snapshots, the
+    Monte Carlo lint only `campaigns/`."""
+    sim, exp = snapshot_tree(tmp_path, config, LATER, CAMPAIGN)
+    findings = [f"netlist-snapshots/{rid}.spice: {UNCITED}" for rid in (CAMPAIGN, LATER)]
+    assert lint.lint_all(sim) == [f"x-pex: {f}" for f in findings]
+    assert lint.lint_experiment(exp) == findings
+    assert mismatch_lint.lint_experiment(exp) == []
+
+
+@pytest.mark.parametrize("config", sorted(SNAPSHOT_CONFIGS))
+def test_a_record_file_cites_its_snapshot_even_when_no_header_check_accepts_it(tmp_path, monkeypatch, config):
+    """A record cites the snapshot of its own stem by its file name. A pass that visits the
+    experiment rejects the suffixed id as its own finding, and the snapshot is still cited; with
+    neither testbench file (the driver's shape) there is no such finding. No pass opens the file,
+    and the other snapshot stays uncited."""
+    sim, exp = snapshot_tree(tmp_path, config, CAMPAIGN, LATER)
+    (exp / "records").mkdir()
+    record = exp / "records" / f"{CAMPAIGN}.md"
+    record.write_text("- **Status**: REFUSED before submission\n")
+    rejected = f"x-pex: {record.name}: not a <YYYYMMDD>-<HHMMSS>-<sha> record id"
+    opened = track_opens(monkeypatch, {record})
+    assert lint.lint_all(sim) == [
+        *([rejected] if "tb.json" in SNAPSHOT_CONFIGS[config] else []),
+        f"x-pex: netlist-snapshots/{LATER}.spice: {UNCITED}",
+        *([rejected] if "mc.json" in SNAPSHOT_CONFIGS[config] else [])]
+    assert opened == []
+
+
+def test_record_files_lists_the_markdown_under_records_in_name_order(tmp_path):
+    """Both lints get every Markdown path, sorted, and the stems of those that are files,
+    regardless of contents: a directory or dangling symlink is theirs to reject and cites nothing."""
+    assert lint.record_files(tmp_path) == ([], set())
+    records = tmp_path / "records"
+    records.mkdir()
+    (records / "dir.md").mkdir()
+    (records / "dangling.md").symlink_to("missing.md")
+    for name in (f"{LATER}.md", "README.md", f"{CAMPAIGN}.md", f"{CAMPAIGN}.txt"):
+        (records / name).write_bytes(b"\xff")
+    assert lint.record_files(tmp_path) == (
+        [records / name for name in (f"{CAMPAIGN}.md", f"{LATER}.md", "README.md", "dangling.md", "dir.md")],
+        {CAMPAIGN, LATER, "README"})
+
+
+@pytest.mark.parametrize("kind", ["directory", "dangling-symlink"])
+@pytest.mark.parametrize("config", ["corner", "monte-carlo"])
+def test_a_records_entry_that_is_not_a_file_fails_the_lint(tmp_path, config, kind):
+    """Nothing but the header check looks at a `records/*.md` entry whose stem no snapshot or
+    evidence directory shares, so a directory or dangling symlink there is a finding of its own in
+    either record lint. Passed over, it would land, and the append-only rule would keep it."""
+    sim, exp = snapshot_tree(tmp_path, config)
+    records = exp / "records"
+    records.mkdir()
+    for name in (f"{DISCOVERY}.md", "notes.md"):
+        if kind == "directory":
+            (records / name).mkdir()
+            (records / name / "note.txt").write_text("placeholder")
+        else:
+            (records / name).symlink_to("missing.md")
+    findings = [f"{DISCOVERY}.md: not a file", "notes.md: not a <YYYYMMDD>-<HHMMSS>-<sha> record id"]
+    module = {"corner": lint, "monte-carlo": mismatch_lint}[config]
+    assert module.lint_experiment(exp) == findings
+    assert lint.lint_all(sim) == [f"x-pex: {f}" for f in findings]
+
+
+@pytest.mark.parametrize("module", [lint, mismatch_lint], ids=["corner", "monte-carlo"])
+def test_each_direct_lint_discovers_its_records_through_the_shared_helper(tmp_path, monkeypatch, module):
+    """Either `lint_experiment` takes its records from one `record_files` call. A file its header
+    check rejects is that one finding and still cites the entries of its stem: a snapshot, a
+    corner directory, a legacy campaign directory."""
+    exp = tmp_path / "sim" / "x"
+    (exp / "records").mkdir(parents=True)
+    (exp / "records" / "notes.md").write_text("")
+    (exp / "netlist-snapshots").mkdir()
+    (exp / "netlist-snapshots" / "notes.spice").write_text("")
+    for sub in ("corners", "campaigns"):
+        (exp / sub / "notes").mkdir(parents=True)
+    calls = track_calls(monkeypatch, lint, "record_files")
+    assert module.lint_experiment(exp) == ["notes.md: not a <YYYYMMDD>-<HHMMSS>-<sha> record id"]
+    assert calls == [(exp,)]
 
 
 # ---- the committed tree, linted once ------------------------------------------------------------
@@ -877,7 +1025,9 @@ def test_the_committed_tree_passes_the_lint_reading_each_input_once(monkeypatch)
 def test_the_three_passes_share_one_listing_of_sim(tmp_path, monkeypatch):
     """`lint_all` lists `sim/` once. Each pass keeps its own predicate and name order: an
     experiment with both testbench formats is visited by both, a campaigns-only one by the
-    summary check alone."""
+    summary check alone. An experiment with snapshots and no corner testbench has them checked
+    where the corner pass would have visited it; one with a corner testbench leaves its
+    snapshots to that pass."""
     sim = tmp_path / "sim"
     sim.mkdir()
     shutil.copy(SIM / "corners.json", sim / "corners.json")
@@ -888,6 +1038,9 @@ def test_the_three_passes_share_one_listing_of_sim(tmp_path, monkeypatch):
     for slug in ("c-campaigns", "b-dual", "a-dual"):
         (sim / slug / "campaigns").mkdir(parents=True, exist_ok=True)
         (sim / slug / "campaigns" / "s.md").write_text("")
+    for slug in ("ab-snapshots", "a-dual"):  # the second is the stubbed corner lint's to report
+        (sim / slug / "netlist-snapshots").mkdir(parents=True)
+        (sim / slug / "netlist-snapshots" / "s.spice").write_text("")
     monkeypatch.setattr(lint, "lint_experiment", lambda exp, *readers: ["corner"])
     monkeypatch.setattr(mismatch_lint, "lint_experiment", lambda exp, *readers: ["mc"])
     monkeypatch.setattr(lint, "check_stored_summary", lambda *args: ["summary"])
@@ -900,7 +1053,7 @@ def test_the_three_passes_share_one_listing_of_sim(tmp_path, monkeypatch):
 
     monkeypatch.setattr(Path, "iterdir", counting)
     assert lint.lint_all(sim) == [
-        "a-dual: corner", "b-dual: corner",
+        "a-dual: corner", "ab-snapshots: netlist-snapshots/s.spice: no summary record cites it", "b-dual: corner",
         "a-dual: summary", "b-dual: summary", "c-campaigns: summary",
         "a-dual: mc", "b-dual: mc"]
     assert listed.count(sim) == 1

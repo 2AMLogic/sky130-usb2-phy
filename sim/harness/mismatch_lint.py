@@ -445,10 +445,8 @@ def lint_experiment(exp_dir: Path, read_pins: Callable[[], dict] | None = None,
     read_pins = read_pins if read_pins is not None else mx.pin_reader()
     read_manifest = read_manifest if read_manifest is not None else el.manifest_reader()
     read_spec = live_spec_reader(exp_dir)
-    rec_dir = exp_dir / "records"
-    rids = set()
-    for rec in sorted(rec_dir.glob("*.md")) if rec_dir.is_dir() else []:
-        rids.add(rec.stem)
+    records, rids = el.record_files(exp_dir)
+    for rec in records:
         problems += check_record(exp_dir, rec, read_pins, read_manifest, read_spec)
     problems += el.uncited_entries(exp_dir / "campaigns", rids)
     return problems
