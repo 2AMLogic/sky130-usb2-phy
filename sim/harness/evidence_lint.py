@@ -18,6 +18,12 @@ the request and the report -- so the verdict judges the bytes the manifest authe
 record is read once: its header check and, for a record citing stored evidence, its Stored
 evidence table check share the one read.
 
+A netlist snapshot needs a record of its own stem in every experiment. Where there is no
+`testbench/tb.json` -- `diff-driver-pex`, whose testbenches are `tb-static.json` and `tb-sq.json`
+-- no corner record format applies, so `lint_all` checks `netlist-snapshots/` against the names
+of the `records/*.md` files alone (`record_files`, the listing both record lints take their ids
+from): a snapshot left by a run that never minted its record fails there too.
+
 A cited artifact manifest is read, hashed and parsed once per invocation (`manifest_reader`),
 however many records and campaign summaries cite it: every citation of a path is judged against
 the digest and entries of that one read, its expected sha256 and its own tables separately.
@@ -315,12 +321,10 @@ def lint_experiment(exp_dir: Path, read_pins: Callable[[], dict] | None = None,
     problems: list[str] = []
     read_pins = read_pins if read_pins is not None else mx.pin_reader()
     read_manifest = read_manifest if read_manifest is not None else manifest_reader()
-    records = exp_dir / "records"
-    rids = set()
-    for rec in sorted(records.glob("*.md")) if records.is_dir() else []:
+    records, rids = record_files(exp_dir)
+    for rec in records:
         rid = rec.stem
-        rids.add(rid)
-        fields, text, errs = integrity.check_record_header(rec, records, REQUIRED_FIELDS)
+        fields, text, errs = integrity.check_record_header(rec, rec.parent, REQUIRED_FIELDS)
         problems += errs
         if fields is None:
             continue
@@ -377,6 +381,19 @@ def lint_experiment(exp_dir: Path, read_pins: Callable[[], dict] | None = None,
     return problems
 
 
+def record_files(exp_dir: Path) -> tuple[list[Path], set[str]]:
+    """`(paths, stems)`: the experiment's `records/*.md` in name order, and the stems they carry.
+
+    The stems are the ids an entry of a snapshot or evidence directory is cited under
+    (`uncited_entries`). They come from the file names alone: a record whose header a lint
+    rejects, or whose experiment no record lint reads, still cites its entries. A missing
+    `records/` has none.
+    """
+    records = exp_dir / "records"
+    paths = sorted(records.glob("*.md")) if records.is_dir() else []
+    return paths, {p.stem for p in paths}
+
+
 def uncited_entries(directory: Path, rids: set[str]) -> list[str]:
     """One problem per entry of the evidence `directory` whose stem is not in `rids`, sorted.
 
@@ -423,6 +440,11 @@ def lint_all(sim_dir: Path = mx.SIM_DIR) -> list[str]:
     """Problems with every experiment under `sim_dir`: the corner records, then the stored
     campaign summaries (every experiment's, once), then the Monte Carlo records.
 
+    The first pass also takes, in the same name order, each experiment that has a
+    `netlist-snapshots/` and no `testbench/tb.json`: its snapshots must each share a stem with a
+    `records/*.md` file (`record_files`), and nothing else of it is judged there -- no header
+    check, no `corners/` scan.
+
     One pin reader (`mx.pin_reader`) serves the whole invocation -- both record families -- and
     is read lazily, so a tree with no committed record never opens sim/pdk-pins.json; the next
     invocation reads the file anew. One `manifest_reader`
@@ -443,8 +465,15 @@ def lint_all(sim_dir: Path = mx.SIM_DIR) -> list[str]:
         except (OSError, ValueError) as exc:
             problems.append(f"{path.name}: {exc}")
     experiments = sorted(sim_dir.iterdir())
-    for exp in (p for p in experiments if (p / "testbench" / "tb.json").is_file()):
-        problems += [f"{exp.name}: {p}" for p in lint_experiment(exp, read_pins, read_manifest)]
+    for exp in experiments:
+        snapshots = exp / "netlist-snapshots"
+        if (exp / "testbench" / "tb.json").is_file():
+            found = lint_experiment(exp, read_pins, read_manifest)
+        elif snapshots.is_dir():
+            found = uncited_entries(snapshots, record_files(exp)[1])
+        else:
+            continue
+        problems += [f"{exp.name}: {p}" for p in found]
     problems += check_campaign_summaries(experiments, read_manifest)
     from . import mismatch_lint  # imported here: it imports this module
 

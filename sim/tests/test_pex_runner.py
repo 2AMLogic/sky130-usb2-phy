@@ -48,7 +48,7 @@ sys.path.insert(0, str(SIM))
 
 import make_driver_pex_tb  # noqa: E402
 import make_se_receiver_tb  # noqa: E402
-from harness import pex_equivalence, pex_inputs, pex_runner, results, runner  # noqa: E402
+from harness import evidence_lint, pex_equivalence, pex_inputs, pex_runner, results, runner  # noqa: E402
 
 
 ENTRY = {bench: load_entry(bench) for bench in (
@@ -352,6 +352,26 @@ def test_matching_leg_grades_and_freezes_under_the_own_bench(tmp_path, monkeypat
     deck = requested_deck(cfg, scratch)
     for f in (cfg.tb(scratch), deck, *(deck.parent / inc for inc in pex_inputs.deck_includes(deck.read_text()))):
         assert (stage / f.name).read_bytes() == f.read_bytes()
+
+
+@pytest.mark.parametrize("bench", list(FACTS))
+def test_a_run_abandoned_before_the_store_step_fails_the_evidence_lint(tmp_path, monkeypatch, bench):
+    """The runner freezes the snapshot into the tracked tree and leaves the store step to a
+    separate command. A run that stops there has a snapshot and no record, and the evidence
+    lint refuses it under every entry point -- the driver's two variants too, whose testbenches
+    are not named `tb.json` and whose snapshots the lint used to pass over (issue #2032). Adding
+    a record file of the run's id, and nothing else, is what clears the finding."""
+    cfg = cfg_of(bench)
+    _, scratch, _, rc = run_main(cfg, monkeypatch, tmp_path, envelope_from_reference(cfg))
+    assert rc == 0
+    shutil.copy(SIM / "corners.json", scratch / "sim" / "corners.json")
+    rid = RID + cfg.suffix
+    assert evidence_lint.lint_all(scratch / "sim") == [
+        f"{cfg.bench}: netlist-snapshots/{rid}.spice: no summary record cites it"]
+    record = cfg.bench_dir(scratch) / "records" / f"{rid}.md"
+    record.parent.mkdir()
+    record.write_text("")
+    assert not any("netlist-snapshots/" in p for p in evidence_lint.lint_all(scratch / "sim"))
 
 
 def test_staging_and_snapshot_follow_the_requested_deck_and_its_includes(tmp_path, monkeypatch):

@@ -308,6 +308,12 @@ python3 and git. It fails on:
   has one implementation (issue #276);
 - missing record fields, an id/filename mismatch, a snapshot or evidence
   directory no record cites, a missing or hash-mismatched referenced file;
+- a netlist snapshot with no `records/<record-id>.md` of its own name, in every
+  bench, whatever its testbench files are called. `diff-driver-pex` has no
+  `tb.json`, so the record fields above are not checked there, but each of its
+  snapshots still needs its record file (issue #2032). A PEX runner writes the
+  snapshot before the separate store step, so a run abandoned in between
+  leaves one: delete it by hand, since once merged it is append-only;
 - a `PASS` record whose raw envelope does not re-derive as a complete grid:
   exactly the 45 matrix tuples once each, every simulation `pass`, every
   expected measurement finite and inside the `tb.json` bounds, a request that
