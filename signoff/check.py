@@ -96,6 +96,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     ANALOG_REPORT_FILENAMES,
     LAYOUT_OF_RECORD_CORNER,
     LAYOUT_OF_RECORD_PATHS,
+    PHYSICAL_ERC_REPORT,
     PHYSICAL_REPORT_FILENAMES,
     POSTLAYOUT_OUTPUT_PATHS,
     POSTLAYOUT_REPORT_FILENAMES,
@@ -1263,7 +1264,6 @@ DIGITAL_STREAM = ITEM2_DIGITAL_STREAM
 DIGITAL_EXTRACTED = LAYOUT_OF_RECORD_PATHS["extracted"]
 DIGITAL_ASBUILT = LAYOUT_OF_RECORD_PATHS["verilog"]
 DIGITAL_NETLIST = "design/netlist/usb_utmi_top.v"
-DIGITAL_ERC = "layout/erc-supply-report-usb_utmi_top.json"
 DIGITAL_CITATIONS = {
     "3.digital": ("drc",),
     "4.digital": ("lvs",),
@@ -1341,7 +1341,7 @@ def check_digital_native(
         "drc": f"{run_dir}/{PHYSICAL_REPORT_FILENAMES['drc']}",
         "lvs": f"{run_dir}/{PHYSICAL_REPORT_FILENAMES['lvs']}",
         "par": f"{run_dir}/{PHYSICAL_REPORT_FILENAMES['place_and_route']}",
-        "erc": DIGITAL_ERC,
+        "erc": PHYSICAL_ERC_REPORT,
     }
     citations: dict[str, list[tuple[str, dict]]] = {}
     for key, kinds in DIGITAL_CITATIONS.items():

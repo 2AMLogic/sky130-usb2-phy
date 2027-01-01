@@ -71,6 +71,9 @@ LAYOUT_OF_RECORD_PATHS = {
     "verilog": "layout/usb_utmi_top.asbuilt.v",
     "extracted": "layout/usb_utmi_top.extracted.spice",
 }
+# Committed supply spec and report for the layout-of-record ERC read.
+PHYSICAL_ERC_SPEC = "layout/erc-supply-spec-usb_utmi_top.json"
+PHYSICAL_ERC_REPORT = "layout/erc-supply-report-usb_utmi_top.json"
 # Repo-relative destinations in the order the post-layout writer copies them.
 POSTLAYOUT_OUTPUT_PATHS = {
     "spef": "layout/usb_utmi_top.spef",

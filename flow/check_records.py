@@ -81,6 +81,8 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     LAYOUT_OF_RECORD_CORNER,
     LAYOUT_OF_RECORD_DECISION,
     LAYOUT_OF_RECORD_PATHS,
+    PHYSICAL_ERC_REPORT,
+    PHYSICAL_ERC_SPEC,
     PHYSICAL_REPORT_FILENAMES,
     PHYSICAL_REQUEST_FILENAMES,
     POSTLAYOUT_OUTPUT_PATHS,
@@ -2448,8 +2450,6 @@ def check_analog_layout(
 # superseded nominal-corner record may still cite `layout/`.
 NOMINAL_CORNER = "tt_025C_1v80"
 PHYSICAL_DEF = LAYOUT_OF_RECORD_PATHS["def"]
-PHYSICAL_ERC_REPORT = "layout/erc-supply-report-usb_utmi_top.json"
-PHYSICAL_ERC_SPEC = "layout/erc-supply-spec-usb_utmi_top.json"
 # The reports `check_physical` compares the record against, each parsed from
 # the bytes its provenance digest came from.
 PHYSICAL_REPORTS = (
