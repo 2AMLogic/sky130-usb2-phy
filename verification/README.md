@@ -185,29 +185,22 @@ What it covers (mapping to issue #13's acceptance criteria):
   received at 6.0% and lost at 6.5% with the host fast and the device slow
   (the required bound is ±0.5%); see `docs/bit-sync-budget.md`, section 4,
   for the derivation.
-- **SOP lock from all 12 oversampling phases**
-  (`test_sop_lock_all_oversample_phases`). That test moves the packet's
-  start across one `clk_144` period counted from reset, which leaves the
-  cycle the first SYNC transition is detected in where it was: the phase
-  counter is anchored at reset and again at the last transition before the
-  packet.
-- **A packet's start at every sampler phase** (issue #1000)
-  (`test_packet_start_at_every_sampler_phase`): two handshake packets, the
-  second started after a gap stepped across one bit time in 96 steps of
-  0.868 ns (an eighth of a `clk_144` period), the gap counted from the end
-  of the first packet's EOP, one bit time after the transition that last
-  anchored the counter. Each packet must come back with its byte and no
-  `RxError` at every step. Before the fix a centre sample that fell in the
-  cycle the first SYNC transition was detected took the new level there and
-  the re-anchored counter took the same cell again: the first SYNC bit
-  decoded as a transition and then as no transition, SYNC never matched,
-  and the packet vanished without `RxActive` or `RxError` -- 14 of the 96
-  gaps in this bench (seven where the second packet was lost, three the
-  first, four both). The same test runs on the 4x schedule through
-  `request-usb-rx-eop-4x.json` below.
+- **SOP lock from all 12 sampler phases** (issues #13 and #1000).
+  `test_packet_start_at_every_sampler_phase` sweeps the start of each of
+  two handshake packets across one bit time in 96 steps of 0.868 ns
+  (an eighth of a `clk_144` period). The first gap starts at reset and
+  the second at the end of the first packet's EOP, one bit time after
+  the transition that last anchored the phase counter. Each step must
+  yield two `RxActive` intervals, both PID bytes in order and no `RxError`.
+  Before the fix, a centre strobe coinciding with the first SYNC transition
+  caused the receiver to sample that bit twice, once at the transition and
+  again at its centre. SYNC failed to match and the packet vanished without
+  `RxActive` or `RxError` at 14 of the 96 gaps (seven lost the second
+  packet, three the first, four both). The same test runs on the 4x
+  schedule through `request-usb-rx-eop-4x.json` below.
 - **Bit-stuff violation -> `RxError`, no silent corruption**
-  (`test_bit_stuff_violation_asserts_rxerror`, paired with a negative
-  control, `test_no_bit_stuff_violation_on_clean_all_ones`).
+  (`test_bit_stuff_violation_asserts_rxerror`, paired with the correctly
+  stuffed packet in `test_zero_offset_all_ones_payload`).
 - **After an abort the SYNC search waits** (issue #1020). A bit-stuff
   violation drops `RxActive` while the transmitter is still sending the
   packet, and the framer searched the remainder for SYNC as it searches

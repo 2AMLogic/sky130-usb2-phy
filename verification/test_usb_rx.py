@@ -332,51 +332,13 @@ async def test_offset_sweep_finds_first_failure(dut):
 
 
 # ---------------------------------------------------------------------------
-# SOP lock from every one of the 12 oversampling phases.
+# SOP lock from every sampler phase (issues #13 and #1000).
 # ---------------------------------------------------------------------------
+# Reset and each line transition anchor the phase counter. Sweep the gap
+# from reset to the first packet's SYNC and from the first packet's EOP
+# to the second packet's SYNC across one bit time.
 
-
-@cocotb.test()
-async def test_sop_lock_all_oversample_phases(dut):
-    period_ps = round(CLK144_PERIOD_NS_NOMINAL * 1000)
-    for phase_idx in range(12):
-        await start_test(dut)
-        offset_ps = round(phase_idx * period_ps / 12)
-        scenario = scenarios.stuff_before_eop_payload()
-
-        tx = IdealTransceiver(dut.dp, dut.dm, drive_rxd=dut.rxd)
-        mon = RxMonitor(dut)
-        mon.start()
-        await tx.drive_idle(2)
-        if offset_ps > 0:
-            # cocotb's Timer rejects a zero duration (phase_idx == 0 needs
-            # no extra phase shift at all -- skip the call rather than
-            # asking for Timer(0, ...)).
-            await Timer(offset_ps, unit="ps")
-        await tx.drive_states(scenario.states)
-        await tx.drive_idle(2)
-        await ClockCycles(dut.clk_utmi, 30)
-        mon.stop()
-
-        assert bytes(mon.bytes) == scenarios.byte_stream_for_scenario(scenario), (
-            f"phase {phase_idx}/12: byte mismatch"
-        )
-        assert not mon.saw_error, f"phase {phase_idx}/12: unexpected RxError"
-
-
-# ---------------------------------------------------------------------------
-# A packet's start at every sampler phase (issue #1000).
-# ---------------------------------------------------------------------------
-# The test above moves the packet's start across one clk_144 period counted
-# from reset, which leaves the cycle the first SYNC transition is detected in
-# where it was: the phase counter is anchored at reset and again at the last
-# transition of whatever went before, so what decides reception is the gap
-# from that last transition to the packet's first one. This sweep measures it
-# from there.
-
-# One bit time in this many steps: a twelfth of a clk_144 cycle at 12x and a
-# 24th at 4x, in both cases finer than the one-cycle period the sweep must
-# resolve so that every phase the counter can hold is landed on.
+# Each step is 1/8 of a clk_144 cycle at 12x and 1/24 at 4x.
 GAP_SWEEP_STEPS = 96
 
 # Idle either side of the packet pair, in bit times.
@@ -466,17 +428,6 @@ async def test_bit_stuff_violation_asserts_rxerror(dut):
     assert bytes(mon.bytes) != scenarios.byte_stream_for_scenario(scenario), (
         "corrupted stream must not silently reproduce the clean byte sequence"
     )
-
-
-@cocotb.test()
-async def test_no_bit_stuff_violation_on_clean_all_ones(dut):
-    """Negative-control pairing: the *correctly* stuffed all-ones payload
-    must not spuriously assert RxError."""
-    await start_test(dut)
-    scenario = scenarios.all_ones_payload()
-    mon = await drive_and_receive(dut, scenario.states)
-    assert not mon.saw_error
-    assert bytes(mon.bytes) == scenarios.byte_stream_for_scenario(scenario)
 
 
 # ---------------------------------------------------------------------------
