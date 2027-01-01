@@ -50,6 +50,13 @@ def test_schematic_edit_reaches_exactly_one_load_card(scratch):
     assert gen.main(["--check"]) == 0
 
 
+def test_check_preserves_comments_and_whitespace_after_dut_include(scratch):
+    edit(scratch / DECK, b'.include "differential_driver_pex_dut.spice"',
+         b"  .InC 'differential_driver_pex_dut.spice'\n \t* keep this comment\n \t")
+
+    assert gen.main(["--check"]) == 0
+
+
 def test_reordered_schematic_include_preserves_pex_wiring(scratch, monkeypatch):
     source = scratch / SOURCE
     request = source.with_name("tb.json")

@@ -13,17 +13,16 @@ order the included DUT shim declares.
 
 import json
 import sys
-from itertools import takewhile
 from pathlib import Path
 
 if __spec__ and __spec__.parent:
-    from .harness.pex_inputs import deck_includes, expand_input_path
+    from .harness.pex_inputs import deck_includes, expand_input_path, leading_dut_include
     from .make_pex_dut_shims import (
         circuit_lines, declared_pins, read_pex_deck, reorder_instances, schematic_dut_include,
     )
     from .tb_targets import refresh_existing
 else:
-    from harness.pex_inputs import deck_includes, expand_input_path
+    from harness.pex_inputs import deck_includes, expand_input_path, leading_dut_include
     from make_pex_dut_shims import (
         circuit_lines, declared_pins, read_pex_deck, reorder_instances, schematic_dut_include,
     )
@@ -35,13 +34,6 @@ BENCH = "diff-driver-pex"
 TITLE = "* driver-sq-pex -- "  # marks the deck a refresh may replace
 
 
-def preamble(deck):
-    """The deck's leading comments, blank lines and `.include`."""
-    return "".join(takewhile(
-        lambda line: not line.strip() or line.lstrip().startswith("*") or deck_includes(line),
-        deck.splitlines(keepends=True)))
-
-
 def targets():
     source = SIM / "driver-signal-quality/testbench"
     tb = json.loads((source / "tb.json").read_text())
@@ -51,19 +43,17 @@ def targets():
 
     request = json.loads((SIM / BENCH / "testbench/tb-sq.json").read_text())
     named, deck, text = read_pex_deck(SIM, BENCH, request["netlist"], TITLE)
-    head = preamble(text)
-    includes = deck_includes(text)
-    if len(includes) != 1 or deck_includes(head) != includes:
-        raise ValueError(f"{BENCH}: {named} must have a single .include, before its circuit cards")
+    target, header, trailing = leading_dut_include(
+        text, f"{BENCH}: {named} must have a single .include, before its circuit cards")
 
     export = schematic_dut_include(source, tb)
-    shim = named.parent / expand_input_path(includes[0])
+    shim = named.parent / expand_input_path(target)
     source_pins, target_pins = declared_pins(export, CELL), declared_pins(shim, CELL)
     if sorted(source_pins) != sorted(target_pins):
         raise ValueError(f"{BENCH}: {shim} pins {' '.join(target_pins)} differ from "
                          f"{export}: {' '.join(source_pins)}")
     body = reorder_instances(circuit_lines(schematic), CELL, source_pins, target_pins)
-    yield deck.relative_to(SIM.resolve()).as_posix(), head + body
+    yield deck.relative_to(SIM.resolve()).as_posix(), header + trailing + body
 
 
 def main(argv):
