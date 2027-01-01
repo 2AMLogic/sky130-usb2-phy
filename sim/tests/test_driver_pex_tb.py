@@ -1,6 +1,8 @@
-"""The FS driver's post-layout signal-quality deck follows the schematic deck."""
+"""The FS driver's post-layout signal-quality request and deck follow the schematic bench."""
 
+import copy
 import json
+import os
 import shutil
 from pathlib import Path
 
@@ -11,7 +13,9 @@ from conftest import track_opens
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = Path("sim/driver-signal-quality/testbench/driver_tb.spice")
+DEFINITION = SOURCE.with_name("tb.json")
 DECK = Path("sim/diff-driver-pex/testbench/driver_sq_pex_tb.spice")
+REQUEST = DECK.with_name("tb-sq.json")
 EXPORT = Path("design/netlist/differential_driver.spice")
 
 
@@ -77,6 +81,91 @@ def test_reordered_schematic_include_preserves_pex_wiring(scratch, monkeypatch):
     assert opened == [request]
     assert gen.main([]) == 0
     assert (scratch / DECK).read_bytes() == (ROOT / DECK).read_bytes()
+
+
+def test_check_catches_a_pex_only_probe_edit_and_refresh_restores_it(scratch, capsys):
+    edit(scratch / REQUEST, b"CROSS=2", b"CROSS=3")
+
+    assert gen.main(["--check"]) == 1
+    err = capsys.readouterr().err
+    assert str(REQUEST) in err and str(DECK) not in err
+    assert gen.main([]) == 0
+    assert (scratch / REQUEST).read_bytes() == (ROOT / REQUEST).read_bytes()
+    assert gen.main(["--check"]) == 0
+
+
+@pytest.mark.parametrize(("old", "new"), [
+    pytest.param(b"CROSS=2", b"CROSS=3", id="probe-expression"),
+    pytest.param(b'"20p 300n"', b'"10p 300n"', id="analysis-time-step"),
+])
+def test_schematic_edit_reaches_exactly_one_request_field(scratch, old, new):
+    edit(scratch / DEFINITION, old, new)
+    committed = (ROOT / REQUEST).read_bytes()
+    assert committed.count(old) == 1
+
+    assert gen.main(["--check"]) == 1
+    assert gen.main([]) == 0
+    assert (scratch / REQUEST).read_bytes() == committed.replace(old, new)
+    assert (scratch / DECK).read_bytes() == (ROOT / DECK).read_bytes()
+    assert gen.main(["--check"]) == 0
+
+
+@pytest.mark.parametrize("layout", ["committed", "compact"])
+def test_refresh_leaves_current_outputs_untouched(scratch, layout):
+    request = scratch / REQUEST
+    if layout == "compact":
+        request.write_text(json.dumps(json.loads(request.read_text())))
+    outputs = (request, scratch / DECK)
+    for path in outputs:
+        os.utime(path, ns=(10**18, 10**18))  # any later write moves the modification time
+
+    def state():
+        return [(path.read_bytes(), path.stat().st_mtime_ns) for path in outputs]
+
+    before = state()
+    assert gen.main(["--check"]) == 0
+    assert gen.main([]) == 0
+    assert state() == before
+
+
+def test_refresh_keeps_the_request_in_charge_of_its_own_fields(scratch):
+    request = scratch / REQUEST
+    own = json.loads(request.read_text())
+    own["backend"] = "local"
+    own["corners"]["units"] = own["corners"]["units"][:1]
+    own["options"]["timeout_s"] = 60
+    # Every committed probe but the first, in reverse order.
+    own["measurements"] = list(reversed(own["measurements"][1:]))
+    own["measurements"][0].update(unit="mA", limits={"max": 1.0})
+    expected = copy.deepcopy(own)
+    own["measurements"][1]["spice"] += " TD=1n"
+    own["analysis"] = {"kind": "tran", "args": "1n 2n"}
+    request.write_text(json.dumps(own))
+
+    assert gen.main(["--check"]) == 1
+    assert gen.main([]) == 0
+    assert json.loads(request.read_text()) == expected
+    assert gen.main(["--check"]) == 0
+
+
+@pytest.mark.parametrize(("path", "old", "new", "name"), [
+    pytest.param(REQUEST, b'"name": "tx_second_ns"', b'"name": "tx_third_ns"', "tx_third_ns",
+                 id="probe-not-in-schematic-bench"),
+    pytest.param(DEFINITION, b'"spice": ".meas tran tx_second_ns ', b'"expr": ".meas tran tx_second_ns ',
+                 "tx_second_ns", id="schematic-probe-without-spice"),
+])
+def test_missing_schematic_expression_is_reported_before_writing(scratch, path, old, new, name, capsys):
+    edit(scratch / path, old, new)
+    # Both outputs are stale, so a refresh that got this far would write them.
+    edit(scratch / REQUEST, b"CROSS=LAST", b"CROSS=9")
+    edit(scratch / DECK, b"cdp dp 0 50p", b"cdp dp 0 51p")
+    outputs = (scratch / REQUEST, scratch / DECK)
+    before = [output.read_bytes() for output in outputs]
+
+    for argv in (["--check"], []):
+        assert gen.main(argv) == 2
+        assert f"selects measurement {name!r}, which has no spice expression" in capsys.readouterr().err
+        assert [output.read_bytes() for output in outputs] == before
 
 
 @pytest.mark.parametrize(("includes", "message"), [
