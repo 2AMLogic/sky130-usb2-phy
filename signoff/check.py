@@ -105,6 +105,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     RECORD_KIND_POSTLAYOUT,
     RECORD_KIND_SYNTH_ONLY,
     SKY130_ERC_DECK,
+    SYNTH_NETLIST_PATH,
     UTMI_NOMINAL_CORNER,
     fv_netlist_source,
     is_pinned_erc_deck,
@@ -1263,7 +1264,7 @@ DIGITAL_DIR = "flow/utmi-top/artifacts"
 DIGITAL_STREAM = ITEM2_DIGITAL_STREAM
 DIGITAL_EXTRACTED = LAYOUT_OF_RECORD_PATHS["extracted"]
 DIGITAL_ASBUILT = LAYOUT_OF_RECORD_PATHS["verilog"]
-DIGITAL_NETLIST = "design/netlist/usb_utmi_top.v"
+DIGITAL_NETLIST = SYNTH_NETLIST_PATH
 DIGITAL_CITATIONS = {
     "3.digital": ("drc",),
     "4.digital": ("lvs",),

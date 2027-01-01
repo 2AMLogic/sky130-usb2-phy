@@ -32,6 +32,7 @@ import check_records  # noqa: E402
 import record_projections  # noqa: E402
 import run_checks_common  # noqa: E402
 import run_physical_utmi_top  # noqa: E402
+import run_synth_utmi_top  # noqa: E402
 
 SUPPLIES = ("VDD", "VSS")
 
@@ -271,6 +272,28 @@ def test_writer_and_linter_bind_the_one_projection():
 def test_physical_writer_and_linter_share_hold_slack_predicate():
     assert run_physical_utmi_top.hold_slack_ok is record_projections.hold_slack_ok
     assert check_records.hold_slack_ok is record_projections.hold_slack_ok
+
+
+def test_the_committed_synth_netlist_path_is_one_definition_everywhere():
+    """`SYNTH_NETLIST_PATH` (issue #1896) is the committed netlist's one spelling.
+
+    The synthesis writer publishes to it, the physical driver stages it and the
+    flow lint holds every physical record's `design.netlist.path` to it; the
+    signoff gate re-hashes it for the `par` envelope under its `DIGITAL_*`
+    family name. Each binds the same value, and it names a committed file.
+    """
+    assert record_projections.SYNTH_NETLIST_PATH == "design/netlist/usb_utmi_top.v"
+    assert (REPO_ROOT / record_projections.SYNTH_NETLIST_PATH).is_file()
+    assert run_synth_utmi_top.SYNTH_NETLIST_PATH == record_projections.SYNTH_NETLIST_PATH
+    assert check_records.SYNTH_NETLIST_PATH == record_projections.SYNTH_NETLIST_PATH
+    assert run_physical_utmi_top.NETLIST == REPO_ROOT / record_projections.SYNTH_NETLIST_PATH
+    probe = (
+        "import sys\n"
+        "sys.path[:0] = ['flow', 'signoff']\n"
+        "import check, record_projections\n"
+        "assert check.DIGITAL_NETLIST == record_projections.SYNTH_NETLIST_PATH\n"
+    )
+    subprocess.run([sys.executable, "-c", probe], cwd=REPO_ROOT, check=True)
 
 
 def test_flow_and_signoff_share_the_record_reader(tmp_path: Path):

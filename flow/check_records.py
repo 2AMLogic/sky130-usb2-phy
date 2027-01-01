@@ -97,6 +97,7 @@ from record_projections import (  # noqa: E402  (path set above on purpose)
     SKY130_ISOLATION_LAYERS,
     STA_SLACK_FIELDS,
     STA_TIMING_FIELDS,
+    SYNTH_NETLIST_PATH,
     SYNTH_ONLY_NOT_RUN_STAGES,
     SYNTH_REPORT_FILENAME,
     RecordMetaMarkerError,
@@ -2584,7 +2585,7 @@ def check_physical(
         if src not in hashed:
             findings.add(tag, f"{name}: source {src} is not in provenance.inputs (unhashed source)")
     netlist = design.get("netlist") if isinstance(design.get("netlist"), dict) else {}
-    if netlist.get("path") != "design/netlist/usb_utmi_top.v":
+    if netlist.get("path") != SYNTH_NETLIST_PATH:
         findings.add(tag, f"{name}: design.netlist.path is {netlist.get('path')!r}, not the committed netlist")
     elif netlist.get("path") not in hashed:
         findings.add(tag, f"{name}: design.netlist.path is not in provenance.inputs (unhashed input)")

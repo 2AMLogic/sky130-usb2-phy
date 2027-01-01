@@ -415,7 +415,7 @@ def test_archive_citations_match_files_in_order_without_readback(publication, ar
     meta, _ = written_record(publication)
     assert meta["provenance"]["artifacts"] == [
         {"path": path.relative_to(tmp_path).as_posix(), "content_hash": prefixed_sha256_file(path)}
-        for path in [*paths, tmp_path / rs.NETLIST_REL]
+        for path in [*paths, tmp_path / rs.SYNTH_NETLIST_PATH]
     ]
 
 
@@ -456,7 +456,7 @@ def test_publication_requires_a_fresh_artifact_directory(publication, artifact_d
     record = publication.records / f"{meta['record_id']}.md"
 
     def published() -> dict[Path, bytes]:
-        paths = [*artifact_dir.iterdir(), *publication.records.iterdir(), tmp_path / rs.NETLIST_REL]
+        paths = [*artifact_dir.iterdir(), *publication.records.iterdir(), tmp_path / rs.SYNTH_NETLIST_PATH]
         return {path: path.read_bytes() for path in paths}
 
     before = published()
@@ -625,7 +625,7 @@ def edit_after_capture(monkeypatch, path: Path, replacement: bytes):
 
 def test_publishes_the_compared_bytes_after_run_a_changes(publication, tmp_path, monkeypatch):
     run_a, run_b = located(tmp_path), located(tmp_path, "run-b")
-    dest = tmp_path / rs.NETLIST_REL
+    dest = tmp_path / rs.SYNTH_NETLIST_PATH
     install_fake_synthesize(monkeypatch, [])
     reads = record_file_reads(monkeypatch, run_a, run_b, dest)
     edit_after_capture(monkeypatch, run_a, b"later scratch output")
@@ -638,7 +638,7 @@ def test_publishes_the_compared_bytes_after_run_a_changes(publication, tmp_path,
     meta, _ = written_record(publication)
     digest = check_records.sha256_bytes(NETLIST_TEXT.encode())
     assert meta["stages"]["synthesize"]["netlist"]["sha256"] == digest.removeprefix("sha256:")
-    assert {"path": rs.NETLIST_REL, "content_hash": digest} in meta["provenance"]["artifacts"]
+    assert {"path": rs.SYNTH_NETLIST_PATH, "content_hash": digest} in meta["provenance"]["artifacts"]
 
 
 def test_unequal_runs_report_both_captured_digests(publication, tmp_path, monkeypatch, capsys):
@@ -659,12 +659,12 @@ def test_unequal_runs_report_both_captured_digests(publication, tmp_path, monkey
     digest_a = check_records.sha256_bytes(NETLIST_TEXT.encode())
     digest_b = check_records.sha256_bytes(different)
     assert f"DIFFERENT netlists ({digest_a} vs {digest_b})" in capsys.readouterr().err
-    assert not (tmp_path / rs.NETLIST_REL).exists()
+    assert not (tmp_path / rs.SYNTH_NETLIST_PATH).exists()
 
 
 def test_envelope_mismatch_preserves_the_standing_netlist(publication, tmp_path, monkeypatch, capsys):
     run_a, run_b = located(tmp_path), located(tmp_path, "run-b")
-    dest = tmp_path / rs.NETLIST_REL
+    dest = tmp_path / rs.SYNTH_NETLIST_PATH
     dest.parent.mkdir(parents=True)
     dest.write_bytes(b"standing netlist")
 
@@ -686,7 +686,7 @@ def test_envelope_mismatch_preserves_the_standing_netlist(publication, tmp_path,
 
 
 def test_destination_changed_during_gate_level_verification_prevents_publication(publication, tmp_path, monkeypatch):
-    dest = tmp_path / rs.NETLIST_REL
+    dest = tmp_path / rs.SYNTH_NETLIST_PATH
     install_fake_synthesize(monkeypatch, [])
 
     def fv_run(fv_klt, request, env):
@@ -889,7 +889,7 @@ def test_main_hands_fv_run_the_command_prefix_and_the_resolved_requests(publicat
     gatelevel["sources"] = [
         str(verilog / "primitives.v"),
         str(verilog / f"{rs.CELL_LIBRARY}.v"),
-        str(root / rs.NETLIST_REL),
+        str(root / rs.SYNTH_NETLIST_PATH),
     ]
     assert [(c[0], c[1]) for c in calls] == [(["fake-klt", "--flag"], rtl), (["fake-klt", "--flag"], gatelevel)]
     assert calls[0][2] is calls[1][2] and calls[0][2]["PDK"] == "sky130A"

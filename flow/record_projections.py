@@ -21,7 +21,10 @@ and lint share `hold_slack_ok` for the hold verdict and `sta_coverage_problem`
 for corner eligibility.
 
 `SYNTH_REPORT_FILENAME` (#1566) names the UTMI synthesis envelope, shared by the
-synthesis driver and the flow lint.
+synthesis driver and the flow lint. `SYNTH_NETLIST_PATH` (#1896) is the
+repo-relative path of the committed synthesis netlist the synthesis driver
+publishes, shared by the synthesis and physical drivers, the flow lint and
+`signoff/check.py`.
 
 `POSTLAYOUT_REPORT_FILENAMES` and `POSTLAYOUT_REQUEST_FILENAMES` (#1499) name
 the UTMI post-layout reports and as-run requests by stage, shared by the
@@ -93,6 +96,8 @@ ANALOG_CURATED_LVS_REQUEST_FILENAME = "request-lvs-curated.json"
 # UTMI synthesis envelope basename and downstream stages declared not run, in record order.
 SYNTH_REPORT_FILENAME = "synthesize-report.json"
 SYNTH_ONLY_NOT_RUN_STAGES = ("place_and_route", "sta", "extract", "lvs", "drc")
+# Repo-relative path of the committed synthesis netlist the synthesis driver publishes.
+SYNTH_NETLIST_PATH = "design/netlist/usb_utmi_top.v"
 
 # UTMI post-layout basenames by stage, in stage order: each stage's report and
 # its as-run request.
