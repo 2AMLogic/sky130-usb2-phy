@@ -9,7 +9,6 @@ frozen, approved matrix. They say nothing about the circuit; that is the recorde
 
 import copy
 import json
-import re
 import shutil
 from pathlib import Path
 
@@ -349,22 +348,26 @@ def test_unrecorded_run_still_retrieves_every_log(sandbox, monkeypatch, tmp_path
         runner.run(EXP.name, "batch", False, {}, variant="resistor-sets")
 
 
-def _materialize(sim, rid):
-    """Turn the stored-evidence record into the historical committed form (corners/<rid>/ + evidence.json
-    sha in Links) so the semantic re-derivation can be tampered with and re-sealed."""
-    cdir = sim / EXP.name / "corners" / rid
-    shutil.copytree(sim.parent / "work/.stage" / EXP.name / rid, cdir)
-    recp = sim / EXP.name / "records" / f"{rid}.md"
-    text = re.sub(r"manifests/artifacts/\S+ \(manifest sha256 `[0-9a-f]{64}`\)",
-                  f"sim/{EXP.name}/corners/{rid}/ (evidence.json sha256 `{sha256_file(cdir / 'evidence.json')}`)",
-                  recp.read_text())
-    recp.write_text(text.split("## Stored evidence")[0] + "\n")
+def test_lint_rejects_resealed_tampering_of_a_resistor_set_record(sandbox, monkeypatch):
+    placeholder = "0" * 64
 
+    def keep_sealed_stage(bench, rid, stage, members):
+        """In place of publication: the stage `store_run` sealed becomes the historical committed
+        form (corners/<rid>/), so the semantic re-derivation can be tampered with and re-sealed."""
+        cdir = sandbox / bench / "corners" / rid
+        cdir.parent.mkdir(parents=True)
+        stage.rename(cdir)
+        return [], placeholder
 
-def test_lint_rejects_resealed_tampering_of_a_resistor_set_record(sandbox):
+    monkeypatch.setattr(es, "store_files", keep_sealed_stage)
     assert runner.run("dplus-pullup-tolerance", "batch", True, {}, variant="resistor-sets") == 0
-    rid = next(iter((sandbox / EXP.name / "records").glob("*.md"))).stem
-    _materialize(sandbox, rid)
+    recp, = (sandbox / EXP.name / "records").glob("*.md")
+    rid = recp.stem
+    # Links cites the local evidence.json by its sha256 instead of a store manifest.
+    sealed = sha256_file(sandbox / EXP.name / "corners" / rid / "evidence.json")
+    text = recp.read_text().replace(es.manifest_citation(EXP.name, rid, placeholder),
+                                    f"sim/{EXP.name}/corners/{rid}/ (evidence.json sha256 `{sealed}`)")
+    recp.write_text(text.split("## Stored evidence")[0] + "\n")
     assert lint.lint_all(sandbox) == []
 
     def narrow_matrix(cdir):  # self-declare a matrix without the hh sets
