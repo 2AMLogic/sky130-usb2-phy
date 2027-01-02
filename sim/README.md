@@ -596,6 +596,11 @@ five leaves additionally require the envelope's own top-level status to be
 `pass`; the two driver benches (`Bench.check_nonzero_envelope`) do not, because
 their extracted leg is expected to fail and that status reports it -- their
 equivalence verdict, and so their exit code, covers the schematic leg alone.
+That exception needs a measured envelope, one carrying a `delta` list. When
+`klt pex` refuses before simulating (a missing layout, for instance) it exits
+nonzero and writes its error object to the envelope path. The runner then exits
+2 for a driver bench as for any other: it keeps the command, stdout, stderr and
+that error JSON, and skips the comparison and the snapshot (issue #2090).
 The single-ended receiver benches carry 7
 of the committed bench's 8 measurements: `vref_v` probes a DUT-internal node by
 name and is not extraction-portable (2AMLogic/klayout-tools#6990). `run.py` also
@@ -620,9 +625,15 @@ The differential receiver and pull-up supply their own evaluators in `run.py`.
 The receivers and the pull-up's disabled-state checks, which report raw values
 and grade scaled ones, build each such row with `pex_runner.check_row`.
 Each graded leaf hands its per-corner
-evaluator to `Bench` as `grade_corner(cid, supply, raw, reference_tb)`, and the
-runner calls `pex_runner.grade_corners`, the one report assembly in
-`sim/harness/pex_runner.py`: it loads the schematic reference testbench once,
+evaluator to `Bench` as `grade_corner(cid, supply, raw, reference_tb)`. The
+runner reads the schematic reference testbench once, with the run's inputs and
+before it submits to KLT, so a run is graded against the limits in force at its
+launch: an edit to that file while the job runs does not change them. KLT never
+reads that file, so it is not among the inputs compared on return. If it cannot
+be read, the runner exits 2 and submits nothing. A dry run and the driver
+benches do not read it. The runner then passes it to
+`pex_runner.grade_corners`, the one report assembly in
+`sim/harness/pex_runner.py`: it
 reads each requested corner's id, supply and raw extracted measurements through
 `pex_equivalence.extracted_corners`, the one traversal in
 `sim/harness/pex_equivalence.py`, calls the evaluator for each, and writes the
@@ -837,6 +848,15 @@ Choices worth knowing:
 - `--from-work <dir>` grades and records a batch-set that already finished (for example when the
   harness stopped after the fleet did its work) without resubmitting; it byte-compares the requests and
   decks with what `mc.json` generates and the record says it was collected that way.
+- A report must hold the samples its request asked for. `klt yield` grades the rows it is given (399
+  draws are as sufficient to it as 400) and the record header states the requested counts, so the
+  runner counts each report's Monte Carlo rows against its request's `monte_carlo.n` before it grades
+  it (`mismatch.sample_count_problems`, the rule `mismatch_lint` applies to a committed report). A
+  missing draw or an extra one is a finding: exit 2 with `--no-write`, otherwise a `FAIL` record that
+  keeps the report as the evidence. In a `--from-work` collection such a report ranks as incomplete,
+  beside one with an errored sample, so a short retry never replaces a full report (issue #2102).
+  The runner is the only place this is checked for a stored record: the lint cannot count samples
+  whose bytes are in the artifact store.
 - `--corner <id>` (repeatable) runs and **records** only the corners it names, so a campaign too big
   for one session lands one corner per record (`--corner tt` on `driver-matching-mismatch` is 4
   requests instead of 16). This is sound because `mc.json`'s statistical convention already makes each

@@ -18,7 +18,7 @@ from conftest import track_opens
 from harness import (evidence_store as es, matrix as mx, mismatch as mm,
                      mismatch_lint as ml, runner)
 from harness.integrity import sha256_bytes as sha
-from test_mismatch import PINS, synth_spec, ymeas
+from test_mismatch import DIFF_CAMPAIGN, EXPERIMENTS, PINS, synth_spec, ymeas
 
 REPO = Path(__file__).resolve().parents[2]
 REAL_PREFLIGHT = es.preflight
@@ -201,23 +201,33 @@ SAMPLES = '{ "description": "offset in µV", "samples": [] }\n\n'
 YLD = {"status": "pass", "measurements": [ymeas("vth"), ymeas("lvl", negative_control=None)]}
 
 
-def synth_report(n, job):
-    """A finished `klt sim` report for one campaign: every sample simulated, the pinned models
-    staged, a batch job id."""
+KINDS = ("nominal", "control")
+# the samples each kind's request asks for: the `monte_carlo.n` `build_request` gives it
+REQUESTED = {"nominal": synth_spec()["monte_carlo"]["n"], "control": synth_spec()["monte_carlo"]["n_control"]}
+
+
+def campaign_report(kind, job_id, *, lib_sha256=PINS["lib_sha256"], last=None, samples=None):
+    """A synthetic `klt sim` report of `kind`'s campaign over the pinned PDK, written with CRLF line
+    endings: the Monte Carlo samples its request asks for (or `samples` of them: a report that lost
+    draws, or returned extra), every one `pass` except the last, which takes `last` (a lost,
+    interrupted or errored sample)."""
+    rows = [{"status": "pass", "monte_carlo": {"sample_index": i}}
+            for i in range(REQUESTED[kind] if samples is None else samples)]
+    if last:
+        rows[-1]["status"] = last
     return json.dumps({
-        "environment": {"models_lib_sha256": ENV["lib_sha256"],
-                        "remote": {"job_id": job, "instance_type": "c7i", "lifecycle": "spot",
+        "environment": {"models_lib_sha256": lib_sha256, "monte_carlo": {"seed": 7},
+                        "remote": {"job_id": job_id, "instance_type": "c7i", "lifecycle": "spot",
                                    "worker_environment": {"pdk": {"models_staged": True,
                                                                   "stamp_text": "open_pdks old"}}}},
-        "provenance": {"pdk": {"version": f"open_pdks {ENV['open_pdks_commit']}"}},
-        "corners": [{"status": "pass", "monte_carlo": {"sample_index": i}} for i in range(n)],
-    }).encode()
+        "provenance": {"pdk": {"version": f"open_pdks {PINS['open_pdks_commit']}"}},
+        "corners": rows},
+        indent=2).replace("\n", "\r\n").encode()
 
 
 def stub_klt(monkeypatch, *, failed_verb=None):
     """Every klt verb a run calls, on synthetic output: `sim --batch-set` finishes each request's
     report under `-o out` and names it in the envelope. Returns the files read by `yield`."""
-    mc = synth_spec()["monte_carlo"]
     consumed = {}
 
     def run(cmd, cwd, env=None):
@@ -231,8 +241,7 @@ def stub_klt(monkeypatch, *, failed_verb=None):
                     stem = arg.removesuffix(".request.json")
                     (cwd / "out" / f"{stem}.request").mkdir(parents=True)
                     (cwd / "out" / f"{stem}.request" / "report.json").write_bytes(
-                        synth_report(mc["n_control"] if stem.endswith("-control") else mc["n"],
-                                     f"klt-sim-{stem}"))
+                        campaign_report(stem.rsplit("-", 1)[-1], f"klt-sim-{stem}"))
                     envelope["requests"].append({"request": arg, "report": f"out/{stem}.request/report.json",
                                                  "job_ids": [f"klt-sim-{stem}"]})
             out = json.dumps(envelope)
@@ -742,7 +751,6 @@ def test_a_stored_record_never_opens_the_pdk_pin_file(corner_scoped, monkeypatch
 # ---- one read of each selected campaign report (#793) --------------------------------------------
 
 RUN_ID = "20261217-120000-abc1234"
-KINDS = ("nominal", "control")
 STEM = {kind: mm.campaign_stem("r", "tt", kind) for kind in KINDS}
 
 
@@ -752,23 +760,21 @@ def incomplete(kind):
             "the report is kept as the evidence of that")
 
 
-def campaign_report(job_id, *, lib_sha256=PINS["lib_sha256"], last=None):
-    """A synthetic `klt sim` report of one campaign over the pinned PDK, written with CRLF line
-    endings: every sample `pass` except the last, which takes `last` (a lost, interrupted or
-    errored sample)."""
-    return json.dumps({
-        "environment": {"models_lib_sha256": lib_sha256, "monte_carlo": {"seed": 7},
-                        "remote": {"job_id": job_id, "instance_type": "c7i", "lifecycle": "spot",
-                                   "worker_environment": {"pdk": {"models_staged": True,
-                                                                  "stamp_text": "open_pdks old"}}}},
-        "provenance": {"pdk": {"version": f"open_pdks {PINS['open_pdks_commit']}"}},
-        "corners": [{"status": "pass"} for _ in range(3)] + [{"status": last or "pass"}]},
-        indent=2).replace("\n", "\r\n").encode()
+def miscounted(kind, samples):
+    """The finding on `kind`'s campaign when its report holds `samples` Monte Carlo samples, not
+    the ones its request asks for."""
+    return f"{STEM[kind]}: report has {samples} Monte Carlo samples, request asked for {REQUESTED[kind]}"
 
 
-def unpinned(kind):
+def unpinned(kind, job_id=None):
     """The same campaign's report under another model library digest."""
-    return campaign_report(f"klt-sim-swapped-{kind}", lib_sha256="0" * 64)
+    return campaign_report(kind, job_id or f"klt-sim-swapped-{kind}", lib_sha256="0" * 64)
+
+
+def restaged(kind):
+    """What another writer leaves in place of `kind`'s staged report once it has been read for
+    grading: `unpinned`, under a job id of its own."""
+    return unpinned(kind, f"klt-sim-restaged-{kind}")
 
 
 def work_dir(name):
@@ -790,12 +796,13 @@ def requested(spelling, directory, kind):
     return spelling.format(dir=directory, name=f"{STEM[kind]}.request.json")
 
 
-def batch_set_dir(name, exp, reports, *, request_newline=None, spelling=BARE):
+def batch_set_dir(name, exp, reports, *, request_newline=None, spelling=BARE, envelope_jobs=None):
     """A work directory as a finished `klt sim --batch-set` leaves it: each submitted campaign's
     deck and request as mc.json generates them, and `reports` ({kind: report bytes}) where the
     envelope names them, each beside a `klt.log` naming its directory and campaign. A kind
     `reports` leaves out was not submitted (a retry of one request); one it maps to None was, and
-    finished without a report. The envelope spells each request path as `spelling`. Returns
+    finished without a report. The envelope spells each request path as `spelling` and uses
+    `envelope_jobs[kind]` when supplied, otherwise the report's single job id. Returns
     `(directory, the envelope klt printed)`: the run's own directory for a submission, an earlier
     one to collect with `--from-work`."""
     d = work_dir(name)
@@ -819,8 +826,11 @@ def batch_set_dir(name, exp, reports, *, request_newline=None, spelling=BARE):
         out.mkdir(parents=True)
         (out / "report.json").write_bytes(reports[kind])
         (out / "klt.log").write_text(f"{name} {kind}\n")
+        job_ids = (envelope_jobs or {}).get(kind)
+        if job_ids is None:
+            job_ids = [json.loads(reports[kind])["environment"]["remote"]["job_id"]]
         requests.append({"request": requested(spelling, d, kind), "report": f"out/{stem}.request/report.json",
-                         "job_ids": [json.loads(reports[kind])["environment"]["remote"]["job_id"]]})
+                         "job_ids": job_ids})
     envelope = json.dumps({"requests": requests})
     (d / "klt-batch-set.json").write_text(envelope)
     (d / "klt-stderr.txt").write_text("")
@@ -853,7 +863,8 @@ def klt_stubbed(monkeypatch, envelope, consumed, replaced=None, stderr=""):
     """Every klt verb stands in and the record id is fixed: `sim --batch-set` prints `envelope`
     for the reports already on disk (None: a collection resubmits nothing), `yield-samples` hands
     back the staged report bytes it was given in `consumed` by staged name, `yield` passes.
-    `replaced` names a staged report another writer overwrites right after `yield-samples` read it.
+    `replaced` is the kind whose staged report another writer overwrites (`restaged`) right after
+    `yield-samples` read it.
     `stderr` is what `sim --batch-set` writes to its standard error."""
     monkeypatch.setattr(runner, "allocate_record_id", lambda records_dir, now: RUN_ID)
     monkeypatch.setattr(runner, "tool_version", lambda cmd: "klt test")
@@ -867,7 +878,7 @@ def klt_stubbed(monkeypatch, envelope, consumed, replaced=None, stderr=""):
             consumed[cmd[2]] = (cwd / cmd[2]).read_bytes()
             consumed[cmd[4]] = (cwd / cmd[4]).read_bytes()
             if replaced:
-                (cwd / replaced).write_bytes(unpinned(replaced))
+                (cwd / f"{STEM[replaced]}.report.json").write_bytes(restaged(replaced))
             out = "{}"
         else:
             out = json.dumps(yld)
@@ -974,7 +985,7 @@ def test_grading_and_upload_use_the_supplied_report_names(tree, monkeypatch):
     for campaign in campaigns:
         kind = campaign["kind"]
         name = f"{kind}.json"
-        staged[name] = campaign_report(f"job-{kind}")
+        staged[name] = campaign_report(kind, f"job-{kind}")
         (work / name).write_bytes(staged[name])
         campaign["report"], campaign["report_bytes"] = name, staged[name]
     consumed = {}
@@ -989,7 +1000,7 @@ def test_grading_and_upload_use_the_supplied_report_names(tree, monkeypatch):
 
 
 def test_a_missing_control_skips_grading_and_omits_the_report(tree, monkeypatch):
-    reports = {k: campaign_report(f"job-{k}") for k in KINDS}
+    reports = {k: campaign_report(k, f"job-{k}") for k in KINDS}
     work, envelope = batch_set_dir(RUN_ID, tree, reports)
     selected(work)["control"].unlink()
     consumed = {}
@@ -1013,15 +1024,15 @@ def test_a_submitted_report_is_read_once_and_its_checked_bytes_are_graded_and_st
     one while its completeness was judged on the first; opened again, it is what these asserts
     see in place of the report that was checked. The staged work file is replaced after grading:
     the archived report and its digest are still the graded bytes (#1440)."""
-    reports = {k: campaign_report(f"klt-sim-{k}") for k in KINDS}
+    reports = {k: campaign_report(k, f"klt-sim-{k}") for k in KINDS}
     work, envelope = batch_set_dir(RUN_ID, tree, reports)
     consumed = {}
     name = f"{STEM[kind]}.report.json"
-    klt_stubbed(monkeypatch, envelope, consumed, replaced=name)
+    klt_stubbed(monkeypatch, envelope, consumed, replaced=kind)
     opened = track_opens(monkeypatch, {selected(work)[kind]}, unpinned(kind))
     status = mm.run("x-mismatch", "klt", None, 4, True)
     assert opened == [selected(work)[kind]]
-    assert (work / name).read_bytes() == unpinned(name)
+    assert (work / name).read_bytes() == restaged(kind)
     assert_graded_and_stored(consumed, reports)
     assert status == 0
 
@@ -1046,14 +1057,14 @@ def test_a_collected_report_is_read_once_and_the_last_complete_candidate_is_the_
     absolute path): the attempts are still one campaign with one output directory, and the
     collected envelope has one entry for it, spelled as the winning envelope spelled it, the
     replacement last, with that attempt's job ids (#2069)."""
-    earlier = {k: campaign_report(f"klt-sim-earlier-{k}") for k in KINDS}
-    later = {"nominal": campaign_report("klt-sim-later-nominal"),
-             "control": campaign_report("klt-sim-later-control", last="error")}
+    earlier = {k: campaign_report(k, f"klt-sim-earlier-{k}") for k in KINDS}
+    later = {"nominal": campaign_report("nominal", "klt-sim-later-nominal"),
+             "control": campaign_report("control", "klt-sim-later-control", last="error")}
     first, _ = batch_set_dir("earlier", tree, earlier, spelling=spelled)
     second, _ = batch_set_dir("later", tree, later, spelling=respelled)
     consumed = {}
     name = f"{STEM[kind]}.report.json"
-    klt_stubbed(monkeypatch, None, consumed, replaced=name)
+    klt_stubbed(monkeypatch, None, consumed, replaced=kind)
     work = work_dir(RUN_ID)
     opened = track_opens(monkeypatch, {selected(work)[kind]}, unpinned(kind), reads_only=True)
     copied, deleted = track_output_copies(monkeypatch, work)
@@ -1083,7 +1094,7 @@ def test_a_collected_report_is_read_once_and_the_last_complete_candidate_is_the_
         "nominal": "later nominal\n", "control": "earlier control\n"}
     assert opened == [selected(work)[kind]]
     assert_graded_and_stored(consumed, {"nominal": later["nominal"], "control": earlier["control"]})
-    assert (work / name).read_bytes() == unpinned(name)
+    assert (work / name).read_bytes() == restaged(kind)
     assert status == 0
     collected = json.loads((work / "klt-batch-set.json").read_text())["requests"]
     assert [(r["request"], r["from"], r["job_ids"]) for r in collected] == [
@@ -1102,7 +1113,7 @@ def test_a_retry_that_returns_no_report_leaves_the_earlier_complete_one_selected
     retry's envelope spells the request path, and the collected envelope keeps one entry per
     campaign. Keyed by the path as spelled, a `./x` retry added a third entry, which was the one
     read for the campaign and hid the complete report (#2069)."""
-    earlier = {k: campaign_report(f"klt-sim-earlier-{k}") for k in KINDS}
+    earlier = {k: campaign_report(k, f"klt-sim-earlier-{k}") for k in KINDS}
     first, _ = batch_set_dir("earlier", tree, earlier)
     second, _ = batch_set_dir("later", tree, {"nominal": None}, spelling=respelled)
     consumed = {}
@@ -1124,7 +1135,8 @@ def test_a_retry_that_returns_no_report_leaves_the_earlier_incomplete_one_select
     is lost. The earlier report is still the one graded and stored, with its job id and a yield
     report: the run FAILs on that report's own finding alone, where it used to drop the report
     and record a campaign that did not complete. The record states the rule that kept it (#2098)."""
-    earlier = {"nominal": campaign_report("klt-e-n", last="error"), "control": campaign_report("klt-e-c")}
+    earlier = {"nominal": campaign_report("nominal", "klt-e-n", last="error"),
+               "control": campaign_report("control", "klt-e-c")}
     first, _ = batch_set_dir("earlier", tree, earlier)
     second, _ = batch_set_dir("later", tree, {"nominal": None})
     consumed = {}
@@ -1143,7 +1155,9 @@ def test_a_retry_that_returns_no_report_leaves_the_earlier_incomplete_one_select
             "or from the last with any report when none is complete") in record
 
 
-ATTEMPTS = ("complete", "incomplete", "none")  # best first: how a campaign's attempts rank
+# How a campaign's attempts rank, best first. A report with an errored sample (`incomplete`), one
+# a draw short of its request and one a draw over it are incomplete all the same (#2102).
+ATTEMPTS = {"complete": 0, "incomplete": 1, "short": 1, "excess": 1, "none": 2}
 
 
 @pytest.mark.parametrize("later", ATTEMPTS)
@@ -1151,12 +1165,17 @@ ATTEMPTS = ("complete", "incomplete", "none")  # best first: how a campaign's at
 def test_a_campaign_keeps_its_best_attempt_and_the_later_of_two_equals(tree, monkeypatch, earlier, later):
     """The nominal campaign is attempted twice, each attempt returning a complete report, an
     incomplete one, or none. A complete report beats an incomplete one and any report beats none;
-    the later attempt wins otherwise, so a retry that is no worse replaces the first (#2098)."""
+    the later attempt wins otherwise, so a retry that is no worse replaces the first (#2098). A
+    report that does not hold the samples its request asks for is incomplete, every row of it
+    simulated or not (#2102)."""
     def attempt(state, job_id):
-        return None if state == "none" else campaign_report(job_id, last="error" if state == "incomplete" else None)
+        if state == "none":
+            return None
+        samples = REQUESTED["nominal"] + {"short": -1, "excess": 1}.get(state, 0)
+        return campaign_report("nominal", job_id, samples=samples, last="error" if state == "incomplete" else None)
 
     first, _ = batch_set_dir("earlier", tree, {"nominal": attempt(earlier, "klt-e-n"),
-                                               "control": campaign_report("klt-e-c")})
+                                               "control": campaign_report("control", "klt-e-c")})
     second, _ = batch_set_dir("later", tree, {"nominal": attempt(later, "klt-l-n")})
     klt_stubbed(monkeypatch, None, {})
 
@@ -1164,14 +1183,14 @@ def test_a_campaign_keeps_its_best_attempt_and_the_later_of_two_equals(tree, mon
 
     collected = json.loads((work_dir(RUN_ID) / "klt-batch-set.json").read_text())["requests"]
     kept = {Path(r["request"]).name: r["from"] for r in collected}
-    best = "earlier" if ATTEMPTS.index(earlier) < ATTEMPTS.index(later) else "later"
+    best = "earlier" if ATTEMPTS[earlier] < ATTEMPTS[later] else "later"
     assert kept == {f"{STEM['nominal']}.request.json": best, f"{STEM['control']}.request.json": "earlier"}
 
 
 def test_recovery_stores_the_envelope_used_for_job_ids(tree, monkeypatch):
     import run_mismatch
 
-    reports = {k: campaign_report(f"original-{k}") for k in KINDS}
+    reports = {k: campaign_report(k, f"original-{k}") for k in KINDS}
     finished, envelope = batch_set_dir("finished", tree, reports)
     source = finished / "klt-batch-set.json"
     original = envelope.encode() + b"\r\n"
@@ -1196,7 +1215,7 @@ def test_stored_envelopes_are_the_ones_this_run_staged(tree, tmp_path, monkeypat
     staged bytes."""
     import run_mismatch
 
-    reports = {k: campaign_report(f"original-{k}") for k in KINDS}
+    reports = {k: campaign_report(k, f"original-{k}") for k in KINDS}
     args = ["x-mismatch"] + ([] if record else ["--no-write"])
     if collected:
         sources = []
@@ -1251,7 +1270,7 @@ def test_stored_envelopes_are_the_ones_this_run_staged(tree, tmp_path, monkeypat
 
 
 def test_recovery_rejects_a_malformed_envelope_before_staging_it(tree, monkeypatch):
-    reports = {k: campaign_report(f"job-{k}") for k in KINDS}
+    reports = {k: campaign_report(k, f"job-{k}") for k in KINDS}
     finished, _ = batch_set_dir("finished", tree, reports)
     (finished / "klt-batch-set.json").write_bytes(b'{"requests": [')
     klt_stubbed(monkeypatch, None, {})
@@ -1265,7 +1284,7 @@ def test_recovery_rejects_a_malformed_envelope_before_staging_it(tree, monkeypat
 def test_recovery_refuses_to_publish_a_replaced_work_input(tree, monkeypatch, capsys, suffix):
     import run_mismatch
 
-    finished, _ = batch_set_dir("finished", tree, {k: campaign_report(f"job-{k}") for k in KINDS})
+    finished, _ = batch_set_dir("finished", tree, {k: campaign_report(k, f"job-{k}") for k in KINDS})
     klt_stubbed(monkeypatch, None, {})
     name = f"{STEM['nominal']}{suffix}"
     work = work_dir(RUN_ID)
@@ -1289,7 +1308,7 @@ def test_recovery_refuses_to_publish_a_replaced_work_input(tree, monkeypatch, ca
 def test_recovery_compares_legacy_text_mode_request_bytes(tree, monkeypatch, capsys, saved_newline):
     import run_mismatch
 
-    reports = {k: campaign_report(f"job-{k}") for k in KINDS}
+    reports = {k: campaign_report(k, f"job-{k}") for k in KINDS}
     finished, _ = batch_set_dir("finished", tree, reports, request_newline=saved_newline)
     klt_stubbed(monkeypatch, None, {})
     monkeypatch.setattr(mm.os, "linesep", "\r\n")  # emulate the host that used CRLF for write_text
@@ -1311,9 +1330,9 @@ def test_a_candidate_that_would_not_be_selected_is_still_compared_with_the_spec(
     """A later attempt whose control is incomplete loses to the earlier complete one, and its
     request and deck are byte-compared all the same: a difference stops the collection, before
     any output directory is copied (#977)."""
-    first, _ = batch_set_dir("earlier", tree, {k: campaign_report(f"klt-sim-earlier-{k}") for k in KINDS})
+    first, _ = batch_set_dir("earlier", tree, {k: campaign_report(k, f"klt-sim-earlier-{k}") for k in KINDS})
     second, _ = batch_set_dir("later", tree, {
-        k: campaign_report(f"klt-sim-later-{k}", last="error" if k == "control" else None) for k in KINDS})
+        k: campaign_report(k, f"klt-sim-later-{k}", last="error" if k == "control" else None) for k in KINDS})
     edited = second / f"{STEM['control']}{suffix}"
     edited.write_bytes(edited.read_bytes() + b"\n")
     klt_stubbed(monkeypatch, None, {})
@@ -1328,7 +1347,7 @@ def test_an_incomplete_selected_report_keeps_its_finding(tree, monkeypatch, coll
     """A selected report that did not simulate every sample keeps its finding, on a submission
     and on a collection whose only candidate is incomplete: the run FAILs, states that finding
     alone, and keeps the report as the evidence."""
-    reports = {k: campaign_report(f"klt-sim-{k}", last="error" if k == "control" else None) for k in KINDS}
+    reports = {k: campaign_report(k, f"klt-sim-{k}", last="error" if k == "control" else None) for k in KINDS}
     finished, envelope = batch_set_dir("unfinished" if collected else RUN_ID, tree, reports)
     consumed = {}
     klt_stubbed(monkeypatch, None if collected else envelope, consumed)
@@ -1341,7 +1360,7 @@ def test_an_incomplete_selected_report_keeps_its_finding(tree, monkeypatch, coll
 
 @pytest.mark.parametrize("collected", [False, True], ids=["submitted", "collected"])
 def test_a_malformed_selected_report_is_staged_before_parsing(tree, monkeypatch, collected):
-    reports = {kind: campaign_report(f"klt-sim-{kind}") for kind in KINDS}
+    reports = {kind: campaign_report(kind, f"klt-sim-{kind}") for kind in KINDS}
     finished, envelope = batch_set_dir("truncated" if collected else RUN_ID, tree, reports)
     malformed = b'{\r\n  "corners": ['
     selected(finished)["control"].write_bytes(malformed)
@@ -1364,9 +1383,9 @@ def test_a_collected_report_that_cannot_be_read_is_incomplete_and_surfaces_if_se
     """A later control report whose read fails loses to an earlier complete one. With no complete
     candidate it is the one selected, and the read error is raised rather than read again (#1331)."""
     first, _ = batch_set_dir("earlier", tree, {
-        k: campaign_report(f"earlier-{k}", last=None if earlier_complete or k == "nominal" else "error")
+        k: campaign_report(k, f"earlier-{k}", last=None if earlier_complete or k == "nominal" else "error")
         for k in KINDS})
-    second, _ = batch_set_dir("later", tree, {k: campaign_report(f"later-{k}") for k in KINDS})
+    second, _ = batch_set_dir("later", tree, {k: campaign_report(k, f"later-{k}") for k in KINDS})
     unreadable = selected(second)["control"]
     real_read_bytes = Path.read_bytes
     failed = []
@@ -1388,6 +1407,188 @@ def test_a_collected_report_that_cannot_be_read_is_incomplete_and_surfaces_if_se
             mm.run("x-mismatch", "klt", None, 4, True, from_work=[first, second])
         assert consumed == {}
     assert failed == [unreadable]
+
+
+# ---- a report holds the samples its request asked for (#2102) -------------------------------------
+
+MISCOUNTS = pytest.mark.parametrize("extra", [-1, 1], ids=["one-short", "one-extra"])
+
+
+@pytest.mark.parametrize("record", [True, False], ids=["recorded", "no-write"])
+@pytest.mark.parametrize("collected", [False, True], ids=["submitted", "collected"])
+@MISCOUNTS
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_report_without_the_samples_its_request_asked_for_fails_the_run(tree, monkeypatch, capsys, kind, extra,
+                                                                          collected, record):
+    """One draw is missing from a campaign's report, or one too many is in it, and every row
+    that is there simulated: `klt yield` grades such a report as sufficient, and the record
+    header states the requested counts (400 draws, 50 for the control). The run states the count
+    instead, on a submission and on a collection whose only candidate it is: exit 2 with nothing
+    graded when it is not recorded; recorded, a FAIL stating that finding alone, with both
+    reports graded and kept as the evidence."""
+    samples = REQUESTED[kind] + extra
+    reports = {k: campaign_report(k, f"klt-sim-{k}", samples=samples if k == kind else None) for k in KINDS}
+    finished, envelope = batch_set_dir("finished" if collected else RUN_ID, tree, reports)
+    consumed = {}
+    klt_stubbed(monkeypatch, None if collected else envelope, consumed)
+    before = written(tree)
+
+    status = mm.run("x-mismatch", "klt", None, 4, record, from_work=[finished] if collected else None)
+
+    finding = miscounted(kind, samples)
+    assert f"BATCH ERROR: {finding}\n" in capsys.readouterr().out
+    if not record:
+        assert status == 2 and consumed == {} and written(tree) == before
+        assert not (runner.WORK_DIR / ".stage").exists()
+        return
+    assert status == 1
+    assert evidence()["status"] == "FAIL" and evidence()["problems"] == [finding]
+    assert_graded_and_stored(consumed, reports)
+    text = (tree / "records" / f"{RUN_ID}.md").read_text()
+    assert "- **Status**: FAIL" in text and f"## Failures\n\n- {finding}\n" in text
+    assert ml.lint_experiment(tree) == []
+
+
+def test_a_miscounted_report_with_an_errored_sample_states_both_findings(tree, monkeypatch):
+    """A control report a draw short whose last sample errored: the count and the errored sample
+    are separate findings, the count first."""
+    samples = REQUESTED["control"] - 1
+    reports = {"nominal": campaign_report("nominal", "klt-sim-nominal"),
+               "control": campaign_report("control", "klt-sim-control", samples=samples, last="error")}
+    _, envelope = batch_set_dir(RUN_ID, tree, reports)
+    klt_stubbed(monkeypatch, envelope, {})
+
+    assert mm.run("x-mismatch", "klt", None, 4, True) == 1
+    assert evidence()["problems"] == [miscounted("control", samples), incomplete("control")]
+
+
+@MISCOUNTS
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_retry_with_another_sample_count_does_not_replace_the_full_report(tree, monkeypatch, kind, extra):
+    """A campaign's first attempt returned every sample its request asks for; it is submitted
+    again alone and the retry's report is a draw short, or a draw over, every row of it
+    simulated. The full report stays the one graded and stored and the run passes. Ranked by the
+    status of its rows alone, the retry was as complete as the first, replaced it as the later of
+    two equals and was graded as the whole campaign."""
+    earlier = {k: campaign_report(k, f"klt-sim-earlier-{k}") for k in KINDS}
+    first, _ = batch_set_dir("earlier", tree, earlier)
+    retry = campaign_report(kind, f"klt-sim-later-{kind}", samples=REQUESTED[kind] + extra)
+    second, _ = batch_set_dir("later", tree, {kind: retry})
+    consumed = {}
+    klt_stubbed(monkeypatch, None, consumed)
+
+    assert mm.run("x-mismatch", "klt", None, 4, True, from_work=[first, second]) == 0
+
+    assert_graded_and_stored(consumed, earlier)
+    assert evidence()["status"] == "PASS" and evidence()["problems"] == []
+    collected = json.loads((work_dir(RUN_ID) / "klt-batch-set.json").read_text())["requests"]
+    assert sorted((r["from"], r["complete"], *r["job_ids"]) for r in collected) == sorted(
+        ("earlier", True, f"klt-sim-earlier-{k}") for k in KINDS)
+
+
+@pytest.mark.parametrize("short", [None, *KINDS], ids=["complete", "short-nominal", "short-control"])
+@pytest.mark.parametrize("name", EXPERIMENTS)
+def test_every_committed_experiment_counts_the_samples_its_requests_ask_for(name, short, tmp_path, monkeypatch,
+                                                                            capsys):
+    """Each committed experiment over every corner it declares, the fleet and `klt yield` standing
+    in: every staged request asks for the count its `mc.json` configures for its kind; a
+    submission whose reports hold those counts passes; one whose last nominal (or control) report
+    is a draw short exits 2, naming that campaign and the two counts."""
+    spec = mm.load_spec(SIM / name)
+    monkeypatch.setattr(mx, "SIM_DIR", SIM)
+    monkeypatch.setattr(runner, "WORK_DIR", tmp_path)
+    monkeypatch.setattr(runner, "allocate_record_id", lambda records_dir, now: RUN_ID)
+    monkeypatch.setattr(runner, "check_env_with_sections",
+                        lambda matrix: (dict(ENV), [c["process"] for c in spec["corners"]]))
+    asked, drawn = {}, {}
+
+    def klt(cmd, cwd, env=None):
+        out = "{}"
+        if cmd[1] == "sim":
+            requests = [arg for arg in cmd if arg.endswith(mm.REQUEST_SUFFIX)]
+            lost = [arg for arg in requests if short and arg.endswith(f"-{short}{mm.REQUEST_SUFFIX}")][-1:]
+            entries = []
+            for arg in requests:
+                stem = arg.removesuffix(mm.REQUEST_SUFFIX)
+                asked[stem] = json.loads((cwd / arg).read_text())["monte_carlo"]["n"]
+                drawn[stem] = asked[stem] - (arg in lost)
+                report = f"out/{stem}.request/report.json"
+                (cwd / report).parent.mkdir(parents=True)
+                (cwd / report).write_bytes(campaign_report(stem.rsplit("-", 1)[-1], f"klt-sim-{stem}",
+                                                           samples=drawn[stem]))
+                entries.append({"request": arg, "report": report, "job_ids": [f"klt-sim-{stem}"]})
+            out = json.dumps({"requests": entries})
+        elif cmd[1] == "yield":
+            limits = json.loads((cwd / cmd[cmd.index("--limits") + 1]).read_text())
+            out = json.dumps({"status": "pass", "measurements": [ymeas(m) for m in limits["measurements"]]})
+        return CompletedProcess(cmd, 0, out, "")
+
+    monkeypatch.setattr(mm, "_run", klt)
+
+    status = mm.run(name, "klt", None, 4, False)
+
+    mc = spec["monte_carlo"]
+    assert asked == {mm.campaign_stem(r["id"], c["id"], k): mc[key] for r in spec["receivers"]
+                     for c in spec["corners"] for k, key in zip(KINDS, ("n", "n_control"))}
+    findings = [f"{stem}: report has {drawn[stem]} Monte Carlo samples, request asked for {n}"
+                for stem, n in asked.items() if drawn[stem] != n]
+    out = capsys.readouterr().out
+    if short is None:
+        assert status == 0 and findings == [] and "BATCH ERROR" not in out
+    else:
+        assert status == 2 and len(findings) == 1 and f"BATCH ERROR: {findings[0]}\n" in out
+
+
+@pytest.mark.parametrize("kind", [None, *KINDS], ids=["as-committed", "nominal-sample-removed", "control-sample-removed"])
+def test_the_committed_diff_campaign_is_not_collected_with_a_sample_removed(tmp_path, monkeypatch, capsys, kind):
+    """The replay of #2102 on committed evidence: a scratch copy of the recorded differential
+    campaign's `tt` batch-set, collected with `--corner tt --from-work --no-write`. As committed
+    it is collected and graded; with the last sample deleted from the nominal report (399 of 400)
+    or from the control (49 of 50), the four fleet hosts and everything else intact, the run exits
+    2 naming the count, where it used to grade the report as the whole campaign."""
+    import run_mismatch
+
+    source = tmp_path / "finished"
+    (source / "out").mkdir(parents=True)
+    stems = {k: mm.campaign_stem("diff", "tt", k) for k in KINDS}
+    for name in ("klt-batch-set.json", "klt-stderr.txt",
+                 *(f"{stem}{suffix}" for stem in stems.values() for suffix in (".spice", mm.REQUEST_SUFFIX))):
+        shutil.copy(DIFF_CAMPAIGN / name, source / name)
+    requested = {}
+    for k, stem in stems.items():
+        requested[k] = json.loads((source / f"{stem}{mm.REQUEST_SUFFIX}").read_text())["monte_carlo"]["n"]
+        report = json.loads((DIFF_CAMPAIGN / f"{stem}{mm.REPORT_SUFFIX}").read_text())
+        assert len(report["corners"]) == requested[k]
+        if k == kind:
+            del report["corners"][-1]
+        staged = source / "out" / f"{stem}.request" / "report.json"
+        staged.parent.mkdir()
+        staged.write_text(json.dumps(report))
+    monkeypatch.setattr(mx, "SIM_DIR", SIM)
+    monkeypatch.setattr(runner, "WORK_DIR", tmp_path / "work")
+    monkeypatch.setattr(runner, "allocate_record_id", lambda records_dir, now: RUN_ID)
+    monkeypatch.setattr(runner, "check_env_with_sections", lambda matrix: (dict(ENV), ["tt_mm"]))
+    graded = []
+
+    def klt(cmd, cwd, env=None):
+        assert cmd[1] != "sim", "a collection resubmitted a request"
+        out = "{}"
+        if cmd[1] == "yield":
+            graded.append(cmd[2])
+            out = (DIFF_CAMPAIGN / "diff-tt.yield.json").read_text()
+        return CompletedProcess(cmd, 0, out, "")
+
+    monkeypatch.setattr(mm, "_run", klt)
+
+    status = run_mismatch.main(["diff-receiver-mismatch", "--corner", "tt", "--from-work", str(source), "--no-write"])
+
+    out = capsys.readouterr().out
+    if kind is None:
+        assert status == 0 and graded == ["diff-tt.samples.json"] and "status PASS; problems: 0" in out
+    else:
+        assert status == 2 and graded == []
+        assert (f"BATCH ERROR: {stems[kind]}: report has {requested[kind] - 1} Monte Carlo samples, "
+                f"request asked for {requested[kind]}\n") in out
 
 
 # ---- every host of a sharded report is checked (#2093) ------------------------------------------
@@ -1424,20 +1625,14 @@ NOT_STAGED = (f"{STEM['nominal']}: models_staged is False; the fleet image's PDK
               "have run, not the pinned one")
 
 
-def sharded_nominal(tree, edit, collected):
+def sharded_nominal(tree, edit, collected, *, samples=None):
     """A finished batch-set whose nominal campaign ran on four hosts, `edit` applied to the fleet
     its report lists. The envelope klt printed is untouched: it names all four jobs. Returns
     `(directory, envelope, {kind: report bytes})`."""
-    reports = {kind: campaign_report(f"klt-sim-{kind}") for kind in KINDS}
-    reports["nominal"] = on_four_hosts(reports["nominal"], edit)
-    d, _ = batch_set_dir("sharded" if collected else RUN_ID, tree, {**reports, "nominal": campaign_report("unused")})
-    selected(d)["nominal"].write_bytes(reports["nominal"])
-    printed = json.loads((d / "klt-batch-set.json").read_text())
-    for request in printed["requests"]:
-        if Path(request["request"]).name == f"{STEM['nominal']}.request.json":
-            request["job_ids"] = FLEET_JOBS
-    envelope = json.dumps(printed)
-    (d / "klt-batch-set.json").write_text(envelope)
+    nominal = campaign_report("nominal", "klt-sim-nominal", samples=samples)
+    reports = {"nominal": on_four_hosts(nominal, edit), "control": campaign_report("control", "klt-sim-control")}
+    d, envelope = batch_set_dir("sharded" if collected else RUN_ID, tree, reports,
+                                envelope_jobs={"nominal": FLEET_JOBS})
     return d, envelope, reports
 
 
@@ -1474,6 +1669,17 @@ def test_a_sharded_report_missing_one_host_is_recorded_as_fail(tree, monkeypatch
     assert control["exec_pdk"]["job_ids"] == ["klt-sim-control"] and control["exec_pdk"]["models_staged"] is True
     assert_graded_and_stored(consumed, reports)
     assert "- **Status**: FAIL" in (tree / "records" / f"{RUN_ID}.md").read_text()
+
+
+def test_a_sharded_report_missing_a_sample_and_a_job_id_records_both_findings(tree, monkeypatch):
+    samples = REQUESTED["nominal"] - 1
+    _, envelope, reports = sharded_nominal(tree, host_without_job_id, collected=False, samples=samples)
+    consumed = {}
+    klt_stubbed(monkeypatch, envelope, consumed)
+
+    assert mm.run("x-mismatch", "klt", None, 4, True) == 1
+    assert evidence()["problems"] == [miscounted("nominal", samples), NO_JOB_ID]
+    assert_graded_and_stored(consumed, reports)
 
 
 @pytest.mark.parametrize("edit", [host_replaced_with_null, host_without_job_id],

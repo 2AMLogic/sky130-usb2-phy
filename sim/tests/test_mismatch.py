@@ -487,6 +487,77 @@ def test_exec_pdk_of_a_one_job_report_is_that_job():
         "instance_types": ["c7i"], "lifecycles": ["spot"]}
 
 
+# ---------------------------------------------------------------- sample count (#2102)
+
+
+def sampled(n, **row):
+    """`n` simulated Monte Carlo rows of a klt report, `row` merged into each."""
+    return [{"status": "pass", "monte_carlo": {"sample_index": i}, **row} for i in range(n)]
+
+
+NOT_SIMULATED = ("s: not every sample simulated (a lost, interrupted or errored sample); "
+                 "the report is kept as the evidence of that")
+
+
+def test_a_report_holds_the_samples_its_request_asked_for_or_states_both_counts():
+    assert mm.sample_count_problems("s", {"corners": sampled(3)}, 3) == []
+    for drawn in (2, 4):
+        assert mm.sample_count_problems("s", {"corners": sampled(drawn)}, 3) == [
+            f"s: report has {drawn} Monte Carlo samples, request asked for 3"]
+
+
+def test_only_rows_carrying_monte_carlo_data_are_samples():
+    """A row without Monte Carlo data is not a draw, whatever its status, and a report without
+    rows holds none."""
+    unmarked = [{"status": "pass"}, {"status": "pass", "monte_carlo": None}, {"status": "pass", "monte_carlo": {}},
+                "row"]
+    assert mm.sample_count_problems("s", {"corners": sampled(2) + unmarked}, 2) == []
+    assert mm.sample_count_problems("s", {"corners": unmarked}, 4) == [
+        "s: report has 0 Monte Carlo samples, request asked for 4"]
+    for report in ({}, {"corners": None}, {"corners": []}):
+        assert mm.sample_problems("s", report, 1) == ["s: report has 0 Monte Carlo samples, request asked for 1"]
+
+
+def test_a_failing_sample_simulated_and_an_errored_one_did_not():
+    """`pass` and `fail` both mean the sample simulated. Any other status is a finding of its own,
+    stated after the count when both apply."""
+    assert mm.sample_problems("s", {"corners": sampled(2) + sampled(1, status="fail")}, 3) == []
+    for status in ("error", "lost", None):
+        assert mm.sample_problems("s", {"corners": sampled(2) + sampled(1, status=status)}, 3) == [NOT_SIMULATED]
+    assert mm.sample_problems("s", {"corners": sampled(3) + ["row"]}, 3) == [NOT_SIMULATED]
+    assert mm.sample_problems("s", {"corners": sampled(1) + sampled(1, status="error")}, 3) == [
+        "s: report has 2 Monte Carlo samples, request asked for 3", NOT_SIMULATED]
+
+
+def test_report_bytes_are_complete_only_as_the_requested_simulated_samples():
+    full = json.dumps({"corners": sampled(3)}).encode()
+    assert mm._complete(full, 3) and not mm._complete(full, 2) and not mm._complete(full, 4)
+    assert mm._complete(json.dumps({"corners": sampled(2) + sampled(1, status="fail")}).encode(), 3)
+    assert not mm._complete(json.dumps({"corners": sampled(2) + sampled(1, status="error")}).encode(), 3)
+    assert not mm._complete(b'{"corners": [', 3)
+
+
+COMMITTED_REPORTS = sorted(SIM.glob(f"*/campaigns/*/*{mm.REPORT_SUFFIX}"))
+
+
+def test_the_committed_campaign_reports_hold_the_samples_their_requests_asked_for():
+    """The runner's completeness rule on every raw klt report committed before the artifact store
+    (sharded 400-sample nominal campaigns and one-job 50-sample controls): each is the samples
+    its own archived request asks for, every one simulated, and is a count finding once its last
+    sample is removed."""
+    assert len(COMMITTED_REPORTS) == 12
+    for path in COMMITTED_REPORTS:
+        stem = path.name.removesuffix(mm.REPORT_SUFFIX)
+        asked = json.loads((path.parent / f"{stem}{mm.REQUEST_SUFFIX}").read_text())["monte_carlo"]["n"]
+        raw = path.read_bytes()
+        report = json.loads(raw)
+        assert mm.sample_problems(stem, report, asked) == [] and mm._complete(raw, asked)
+        del report["corners"][-1]
+        assert mm.sample_problems(stem, report, asked) == [
+            f"{stem}: report has {asked - 1} Monte Carlo samples, request asked for {asked}"]
+        assert not mm._complete(json.dumps(report).encode(), asked)
+
+
 # ---------------------------------------------------------------- lint on a synthetic record
 
 RID = "20261020-120000-abcdef0"
@@ -727,7 +798,22 @@ def test_sample_count_must_match_the_request(tmp_path):
         rep["corners"] = rep["corners"][:10]
         files[f"{stem}.report.json"] = json.dumps(rep).encode()
         samples["derivation"]["nominal"]["content_hash"] = f"sha256:{sha(files[f'{stem}.report.json'])}"
-    assert any("Monte Carlo samples, request asked for" in p for p in lint(build_tree(tmp_path, tw)))
+    assert lint(build_tree(tmp_path, tw)) == [
+        f"{RID}: r-tt-nominal: report has 10 Monte Carlo samples, request asked for 400"]
+
+
+def test_the_lint_counts_samples_through_the_runners_rule(tmp_path, monkeypatch):
+    """The lint has no count of its own: the shared helper is handed each campaign's decoded
+    report and the `monte_carlo.n` of its archived request, and its findings are the lint's."""
+    exp = build_tree(tmp_path)
+    calls = []
+
+    def spy(stem, report, requested):
+        calls.append((stem, len(report["corners"]), requested))
+        return [f"{stem}: counted"]
+    monkeypatch.setattr(mm, "sample_count_problems", spy)
+    assert lint(exp) == [f"{RID}: r-tt-{kind}: counted" for kind in ("nominal", "control")]
+    assert calls == [("r-tt-nominal", 400, 400), ("r-tt-control", 50, 50)]
 
 
 def test_fail_record_must_state_its_problems(tmp_path):

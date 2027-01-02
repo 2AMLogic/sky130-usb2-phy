@@ -8,7 +8,10 @@ the original request against the committed leaf GDS. This preserves KLT's
 relative dependency resolution. The runner verifies the source inputs after
 KLT returns before using the captured files for evidence. It checks the schematic
 leg against the reference, grades the extracted leg where the bench supplies an
-evaluator, and stages evidence for sim/run_store_evidence.py.
+evaluator, and stages evidence for sim/run_store_evidence.py. A graded bench's
+rules -- the schematic bench's live testbench, which KLT never reads -- are read
+once with those inputs, before the submission: an edit made while the job runs
+cannot change the limits that run is graded against.
 
     python3 sim/<bench>/run.py --dry-run    # pre-flight, no extraction
     python3 sim/<bench>/run.py              # batch run, equivalence gate, staging
@@ -32,8 +35,8 @@ limits, so a bench's supply-relative or cross-row criteria are evaluated there,
 per corner, on the requested corners' raw extracted measurements as
 `pex_equivalence.extracted_corners` reads them from the delta rows (the one
 traversal behind every graded bench). Around those checks, `grade_corners` is the
-one report assembly behind every graded bench: it loads the bench's schematic
-reference testbench once, consumes that traversal once,
+one report assembly behind every graded bench: it takes the bench's schematic
+reference testbench as loaded before the submission, consumes that traversal once,
 writes each corner's supply and the bench's per-corner details in request order,
 and reduces the verdict over every visited check. A grading FAIL never changes
 the exit code -- only equivalence does -- and `Bench.summarize` adds its lines over
@@ -43,7 +46,11 @@ formatter when it supplies one, nothing for an explicit None.
 For a bench with `check_nonzero_envelope` (the differential driver, whose extracted
 leg is expected to fail) a nonzero `klt pex` exit and a fail/error envelope status are
 retained and staged, and the equivalence verdict covers the schematic leg alone, so
-exit 0 keeps its meaning.
+exit 0 keeps its meaning. That holds only for an envelope carrying a `delta` list, the
+report of a run that got as far as measuring. When `klt pex` refuses before simulating
+(a missing layout, say) it writes its error object to the envelope path instead. That
+has no `delta`, so it is a refusal here as for every other bench: exit 2, nothing
+compared and no snapshot frozen.
 
 A graded bench also stages its reports when KLT returns `not_checked` with extracted
 measurements, such as when the device model sets differ. The equivalence gate still
@@ -61,7 +68,8 @@ the klt 0.10.9 release). The per-net outcome -- `reduced`, `scalar` or `legacy`,
 fallback reason -- is read from `extraction.resistance_graph.nets[].network` in the
 envelope, never assumed from the flag.
 
-Exit codes: 0, the schematic leg is equivalent; 2, the inputs could not be staged,
+Exit codes: 0, the schematic leg is equivalent; 2, the inputs could not be staged
+or a graded bench's rules could not be read (nothing is submitted), the inputs
 changed during the run, or klt pex refused or failed (its stdout/stderr kept under
 the stage dir);
 3, the schematic leg is not equivalent; 4, the run's stage or snapshot already exists.
@@ -142,7 +150,8 @@ class Bench:
     variant: str = ""       # distinguishes tb-<variant>.json and its staged run and snapshot
     # Drivers: klt pex exits nonzero with envelope status fail/error for the failing
     # extracted leg. Retain that envelope, and judge only the schematic leg (the
-    # envelope-status row is skipped); every other bench keeps both checks.
+    # envelope-status row is skipped); every other bench keeps both checks. A nonzero
+    # exit whose envelope has no `delta` list is still a refusal (exit 2).
     check_nonzero_envelope: bool = False
     # Pass `--resistance-graph`: klt pex then writes each two-terminal net's
     # graph-solved `selected_resistance_ohm` as its lumped R instead of the legacy
@@ -172,22 +181,28 @@ class Bench:
 
     def load_reference_tb(self) -> dict:
         """Load the live testbench for <schematic bench>/corners/<run>/report.json."""
-        return json.loads((self.reference_report.parents[2] / "testbench/tb.json").read_text())
+        path = self.reference_report.parents[2] / "testbench/tb.json"
+        try:
+            return json.loads(path.read_text())
+        except ValueError as exc:  # An OSError names the file itself.
+            raise ValueError(f"{path}: {exc}") from exc
 
 
-def grade_corners(cfg: Bench, envelope: dict, tb: dict) -> dict:
+def grade_corners(cfg: Bench, envelope: dict, tb: dict, reference_tb: dict) -> dict:
     """The grading.json document of a graded bench, assembled around its own checks.
 
     `cfg.grade_corner(cid, supply, raw, reference_tb)` takes each requested corner
     as `pex_equivalence.extracted_corners` yields it (the one traversal, consumed
-    here) with `cfg.load_reference_tb()` (read once), and returns that corner's
+    here) with the caller's `reference_tb`, and returns that corner's
     entry -- `checks`, its own check rows, and whatever else it records per corner.
     Entries are written in
     request order under `{"supply_v": supply, ...}`, so of a repeated corner id
     the later entry is the displayed one, while `all_pass` is reduced over every
     visited corner's checks and keeps the earlier failure.
+
+    Nothing is read from disk here. `run_bench` loads `cfg.load_reference_tb()`
+    once, before it submits to KLT, so the limits are those in force at launch.
     """
-    reference_tb = cfg.load_reference_tb()
     corners: dict[str, dict] = {}
     all_pass = True
     for cid, supply, raw in pex_equivalence.extracted_corners(envelope, tb):
@@ -350,6 +365,9 @@ def run_bench(cfg: Bench, args: argparse.Namespace, repo: Path) -> int:
         return 4
     try:
         tb, deck, includes, staged = stage_inputs(request, stage, repo)
+        # KLT never reads the grading rules, so nothing compares them on its return.
+        # Read them here: an edit during the job must not change this run's limits.
+        reference_tb = None if cfg.grade_corner is None else cfg.load_reference_tb()
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print(f"cannot stage testbench {request}: {exc}", file=sys.stderr)
         return 2
@@ -373,27 +391,34 @@ def run_bench(cfg: Bench, args: argparse.Namespace, repo: Path) -> int:
               file=sys.stderr)
         return 2
 
-    # KLT retains the passing delta-row count when model comparability qualifies
-    # a measured envelope as not_checked. An unmeasured envelope has no passing rows.
-    diagnostic_only = (
-        r.returncode != 0
-        and not cfg.check_nonzero_envelope
-        and cfg.grade_corner is not None
-        and envelope.get("status") == "not_checked"
-        and envelope.get("passed", 0) > 0
-    )
-    if r.returncode and not (cfg.check_nonzero_envelope or diagnostic_only):
-        print(f"klt pex failed (exit {r.returncode}, {elapsed:.0f}s); envelope and stderr "
-              f"kept under {stage} (a failed attempt is committed evidence per AC 6)", file=sys.stderr)
-        return 2
-    if diagnostic_only:
-        print(f"klt pex exited {r.returncode} with status not_checked. "
-              "Staging diagnostic grades and returning exit 2.", file=sys.stderr)
-        for warning in envelope.get("warnings") or []:
-            print(warning, file=sys.stderr)
-    elif r.returncode:
-        print(f"klt pex exited {r.returncode}; checking and staging the returned envelope",
-              file=sys.stderr)
+    # A nonzero exit is decided here, once. Two kinds of envelope are a measured run
+    # and go on to the comparison; every other one is a refusal.
+    diagnostic_only = False
+    if r.returncode:
+        if cfg.check_nonzero_envelope and isinstance(envelope.get("delta"), list):
+            # The driver's failing extracted leg. The error object KLT writes here when
+            # it refuses before simulating has no delta, so it is not mistaken for one.
+            # An empty list still reaches the gate, which reports every pair missing.
+            print(f"klt pex exited {r.returncode}; checking and staging the returned envelope",
+                  file=sys.stderr)
+        elif (
+            not cfg.check_nonzero_envelope
+            and cfg.grade_corner is not None
+            and envelope.get("status") == "not_checked"
+            and envelope.get("passed", 0) > 0
+        ):
+            # KLT retains the passing delta-row count when model comparability qualifies
+            # a measured envelope as not_checked. An unmeasured envelope has no passing rows.
+            diagnostic_only = True
+            print(f"klt pex exited {r.returncode} with status not_checked. "
+                  "Staging diagnostic grades and returning exit 2.", file=sys.stderr)
+            for warning in envelope.get("warnings") or []:
+                print(warning, file=sys.stderr)
+        else:
+            print(f"klt pex failed (exit {r.returncode}, {elapsed:.0f}s); envelope and stderr "
+                  f"kept under {stage} (a failed attempt is committed evidence per AC 6)",
+                  file=sys.stderr)
+            return 2
     staged_bytes = {}
     try:
         for source, (dest, stamp) in staged.items():
@@ -414,7 +439,7 @@ def run_bench(cfg: Bench, args: argparse.Namespace, repo: Path) -> int:
     (stage / RUN_OUTPUTS["equivalence"]).write_text(json.dumps(
         {"reference_record": str(cfg.reference_report.relative_to(REPO)), "rel_tol": REL_TOL,
          "equivalent": ok, "rows": rows}, indent=1) + "\n")
-    grading = None if cfg.grade_corner is None else grade_corners(cfg, envelope, tb)
+    grading = None if cfg.grade_corner is None else grade_corners(cfg, envelope, tb, reference_tb)
     if grading is not None:
         if diagnostic_only:
             grading["diagnostic_only"] = True

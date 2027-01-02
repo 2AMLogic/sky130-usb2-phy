@@ -11,8 +11,10 @@ envelope-to-grading translation both graded benches each carried -- delta rows t
 per-corner raw measurements -- into `pex_equivalence.extracted_corners`; issue
 #1067 took the report assembly after it -- corners in request order, the verdict
 over every visited check -- into `pex_runner.grade_corners`, which calls
-each bench's per-corner evaluator. What must not regress: each entry point
-still selects its OWN layout, testbench and reference record,
+each bench's per-corner evaluator; issue #2097 moved the read of the rules those
+evaluators grade against out of that assembly to before the submission, so an
+edit made while the job runs cannot change a run's limits. What must not regress:
+each entry point still selects its OWN layout, testbench and reference record,
 stages and freezes its snapshot beneath its OWN bench directory, composes the
 snapshot as deck + inlined includes, keeps the latest committed per-bench
 snapshot byte-for-byte, and preserves the exit-code contract -- 0 for a
@@ -41,7 +43,7 @@ import types
 from pathlib import Path
 
 import pytest
-from conftest import load_entry, pex_envelope, reference_of, track_opens
+from conftest import load_entry, pex_envelope, reference_of, track_calls, track_opens
 
 SIM = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SIM))
@@ -60,6 +62,11 @@ CONFIGS.update({f"{cfg.bench}-{cfg.variant}": cfg for cfg in DRIVER.BENCHES})
 RID = "20261201-120000-deadbee"  # frozen clock + faked git sha; never a committed run id
 EXTRACTED = b"* klt extraction output\n"
 TT = "tt/3.300V/27C"
+# What `klt pex` 0.10.18 prints on stderr, and writes to --envelope-out as well, when it
+# refuses before simulating (here a missing layout): an error object, no status, no delta.
+KLT_ERROR = json.dumps({"schema_version": 1, "error": {
+    "command": "pex",
+    "message": "extraction failed: file not found: layout/analog/leaf/leaf.gds"}}, indent=2) + "\n"
 
 # Per bench, the committed facts each entry point must keep (sim/README.md): the
 # leaf, the binding corners requested beside tt, the equivalence row count and
@@ -141,13 +148,16 @@ def mismatch_first_tt_row(env):
     return row["spec_row"]
 
 
-def fake_klt(monkeypatch, envelope, returncode=0, on_submit=None, refusal=None):
+def fake_klt(monkeypatch, envelope, returncode=0, on_submit=None, refusal=None,
+             refusal_in_envelope=False):
     """Replace every subprocess the shared runner launches: `klt pex` writes the
     fixture envelope to the request's --envelope-out (or answers a dry-run); git
     answers a fixed short sha. With `refusal`, only the submission is refused: a
     dry-run is accepted with exit 0, while a non-dry-run call exits `returncode`
-    with that stderr, no stdout and no output files. Returns the recorded klt
-    command lines."""
+    with that stderr, no stdout and no output files -- except, with
+    `refusal_in_envelope`, the same text at --envelope-out, which is where KLT
+    also writes the error object of a refusal it makes before simulating. Returns
+    the recorded klt command lines."""
     calls = []
 
     def run(cmd, *a, **k):
@@ -155,6 +165,8 @@ def fake_klt(monkeypatch, envelope, returncode=0, on_submit=None, refusal=None):
             return types.SimpleNamespace(returncode=0, stdout="deadbeef99\n", stderr="")
         calls.append(cmd)
         if refusal is not None and "--dry-run" not in cmd:
+            if refusal_in_envelope:
+                Path(cmd[cmd.index("--envelope-out") + 1]).write_text(refusal)
             return types.SimpleNamespace(returncode=returncode, stdout="", stderr=refusal)
         stdout = json.dumps({"status": "accepted", "testbenches": [
             {"sim": {"units": [{"corner_id": "tt/3.300V/27C"}, {"corner_id": "ff_lh/3.000V/100C"}]}}]})
@@ -211,6 +223,22 @@ def composed_snapshot(cfg, repo):
     then each in-deck include inlined behind its banner."""
     deck = requested_deck(cfg, repo)
     return runner.snapshot_body(deck.parent, deck.name, pex_inputs.deck_includes(deck.read_text()))
+
+
+def reference_copy(tmp_path, monkeypatch, cfg):
+    """`cfg` selecting a private copy of its schematic record, with the live rules
+    `Bench.load_reference_tb` reads beside it, at their repo-relative paths under a
+    scratch root the runner takes for the repository: a test can edit or damage the
+    rules a run is graded against. Returns (config, rules path)."""
+    root = tmp_path / "reference"
+    report = root / cfg.reference_report.relative_to(pex_runner.REPO)
+    rules = report.parents[2] / "testbench" / "tb.json"
+    for source, dest in ((cfg.reference_report, report),
+                         (cfg.reference_report.parents[2] / "testbench" / "tb.json", rules)):
+        dest.parent.mkdir(parents=True)
+        shutil.copy(source, dest)
+    monkeypatch.setattr(pex_runner, "REPO", root)
+    return dataclasses.replace(cfg, reference_report=report), rules
 
 
 def invoke(cfg, argv, repo):
@@ -313,9 +341,12 @@ def test_matching_leg_grades_and_freezes_under_the_own_bench(tmp_path, monkeypat
     evaluator, exit 0, and the snapshot -- the shared composition -- under its own
     bench directory."""
     cfg, facts = cfg_of(bench), FACTS[bench]
+    loads = track_calls(monkeypatch, pex_runner.Bench, "load_reference_tb")
     calls, scratch, stage, rc = run_main(cfg, monkeypatch, tmp_path,
                                          envelope_from_reference(cfg))
     assert rc == 0, capsys.readouterr().err
+    # the grading rules are read once per graded run; the driver never reads them
+    assert loads == ([(cfg,)] if bench in CHECKS else [])
     # own layout and own request, never a sibling leaf's
     cmd = calls[-1]
     assert cmd[2:4] == [str(cfg.gds(scratch)), str(cfg.tb(scratch))]
@@ -930,7 +961,7 @@ def test_receiver_extracted_and_schematic_checks_agree(polarity, name, replace, 
 
     thresholds = json.loads((SIM / f"se-receiver-{polarity}-thresholds/testbench/tb.json").read_text())
     points, problems = results.evaluate({"corners": [corner]}, [results.corner_key(corner)], thresholds)
-    grading = pex_runner.grade_corners(cfg, env, tb)
+    grading = pex_runner.grade_corners(cfg, env, tb, thresholds)
     schematic_pass = points[0]["status"] == "ok"
     assert schematic_pass == (not failed_rows), problems
     assert grading["all_pass"] == schematic_pass
@@ -974,7 +1005,7 @@ def test_pullup_extracted_and_schematic_checks_agree(name, replace, passes):
 
     frozen_tb = json.loads((cfg.reference_report.parent / "tb.json").read_text())
     points, problems = results.evaluate({"corners": [corner]}, [results.corner_key(corner)], frozen_tb)
-    grading = pex_runner.grade_corners(cfg, env, tb)
+    grading = pex_runner.grade_corners(cfg, env, tb, cfg.load_reference_tb())
     schematic_pass = points[0]["status"] == "ok"
     assert schematic_pass == passes, problems
     assert grading["all_pass"] == schematic_pass
@@ -993,15 +1024,14 @@ def test_pullup_extracted_and_schematic_checks_agree(name, replace, passes):
     json.dumps(grading, allow_nan=False)  # grading.json is strictly JSON
 
 
-def test_pullup_trim_bound_and_resistances_follow_reference_settings(monkeypatch):
+def test_pullup_trim_bound_and_resistances_follow_reference_settings():
     cfg = cfg_of("dplus-pullup-pex")
     bench_tb = cfg.load_reference_tb()
     bench_tb["trim"].update(codes=8, load_ohm=14250)
-    monkeypatch.setattr(pex_runner.Bench, "load_reference_tb", lambda self: bench_tb)
 
     env = envelope_from_reference(cfg)
     tb = json.loads(cfg.tb().read_text())
-    grading = pex_runner.grade_corners(cfg, env, tb)
+    grading = pex_runner.grade_corners(cfg, env, tb, bench_tb)
     for cid, vpu, raw in pex_equivalence.extracted_corners(env, tb):
         corner = grading["corners"][cid]
         assert corner["checks"][-1]["bound"] == "trim.analyse over the 8 code voltages at the 14.25 kohm load"
@@ -1164,30 +1194,79 @@ def test_full_unavailable_without_request(tmp_path, capsys, bench):
     assert "unrecognized arguments: --full" in capsys.readouterr().err
 
 
-def test_full_differential_output_failure_despite_equivalence(tmp_path, monkeypatch):
-    cfg = cfg_of("diff-receiver-pex")
-    tb = json.loads(cfg.tb(full=True).read_text())
-    reference = reference_of(cfg)
-    corners = [c["corner_id"] for c in reference["corners"]]
+@pytest.mark.parametrize(("edit", "minimum"), [(None, 2.97), ("during", 2.97), ("before", 2.64)],
+                         ids=["no-edit", "edit-during-the-job", "edit-before-launch"])
+def test_full_differential_output_is_graded_against_the_rules_read_at_launch(
+        tmp_path, monkeypatch, edit, minimum):
+    """Issue #2097: the request carries no supply-relative limit, so the extracted
+    RXD levels are graded against the schematic bench's live rules alone. A 2.80 V
+    high at the 3.3 V tt corner fails the 0.9*VDD rule (2.97 V) and would pass at
+    0.8*VDD (2.64 V). The runner reads the rules once, before it submits: relaxing
+    them while the job runs leaves this run's limit and its one failing check
+    (809/810) in place, where the grader that read them after KLT returned scored
+    810/810 on an unchanged request, envelope and equivalence.json. Relaxing them
+    before launch is the run's own limit. The exit code follows equivalence alone."""
+    base = cfg_of("diff-receiver-pex")
+    cfg, rules = reference_copy(tmp_path, monkeypatch, base)
+    tb = json.loads(base.tb(full=True).read_text())
+    corners = [c["corner_id"] for c in reference_of(base)["corners"]]
     name = "rxd_pos_min_cm0p80_v"
-    env = envelope_from_reference(cfg, corners=corners, tb=tb)
+    assert "limits" not in next(m for m in tb["measurements"] if m["name"] == name)
+    relaxed = json.loads(rules.read_text())
+    assert relaxed["checks"][name] == {"min": 0.9, "per_supply": True}
+    relaxed["checks"][name]["min"] = 0.8
+    env = envelope_from_reference(base, corners=corners, tb=tb)
     row, = [r for r in env["delta"] if (r["corner_id"], r["spec_row"]) == (TT, name)]
-    row["extracted_value"] = 0.0
-    fake_klt(monkeypatch, env)
+    row["extracted_value"] = 2.80
+    if edit == "before":
+        rules.write_text(json.dumps(relaxed))
+    reads = track_opens(monkeypatch, [rules], reads_only=True)
+
+    def job_running(_request):
+        assert reads == [rules], "the rules are read before the submission"
+        if edit == "during":
+            rules.write_text(json.dumps(relaxed))
+
+    fake_klt(monkeypatch, env, on_submit=job_running)
     freeze_clock(monkeypatch)
     scratch = scratch_repo(tmp_path, cfg)
     assert invoke(cfg, ["--full", "--stage-dir", str(tmp_path / "work")], repo=scratch) == 0
+    assert reads == [rules]
     stage = tmp_path / "work" / RID
     equiv = json.loads((stage / "equivalence.json").read_text())
     assert equiv["equivalent"] and len(equiv["rows"]) == 810
     grading = json.loads((stage / "grading.json").read_text())
-    assert not grading["all_pass"]
     checks = [r for c in grading["corners"].values() for r in c["checks"]]
     assert len(checks) == 810
-    failed, = [r for r in checks if r["verdict"] == "FAIL"]
-    assert list(failed) == ["corner_id", "check", "value", "bound", "verdict"]
-    assert (failed["corner_id"], failed["check"], failed["value"]) == (TT, name, 0.0)
-    assert failed["bound"]["min"] == pytest.approx(2.97)
+    graded, = [r for r in checks if (r["corner_id"], r["check"]) == (TT, name)]
+    assert list(graded) == ["corner_id", "check", "value", "bound", "verdict"]
+    assert graded["value"] == 2.80 and graded["bound"]["min"] == pytest.approx(minimum)
+    failed = [r for r in checks if r["verdict"] == "FAIL"]
+    assert failed == ([graded] if minimum > 2.80 else [])
+    assert grading["all_pass"] == (not failed)
+
+
+@pytest.mark.parametrize("damage", ["missing", "invalid-json"])
+def test_unreadable_grading_rules_refuse_a_graded_run_before_submission(
+        tmp_path, monkeypatch, capsys, damage):
+    """The rules are read with the run's inputs, so a run that could not be graded
+    exits 2 with the file named and nothing submitted, instead of failing after KLT
+    returned. The dry run reads no rules and is still accepted."""
+    cfg, rules = reference_copy(tmp_path, monkeypatch, cfg_of("diff-receiver-pex"))
+    if damage == "missing":
+        rules.unlink()
+    else:
+        rules.write_text("{")
+    calls = fake_klt(monkeypatch, None)
+    freeze_clock(monkeypatch)
+    scratch = scratch_repo(tmp_path, cfg)
+    argv = ["--stage-dir", str(tmp_path / "work")]
+    assert invoke(cfg, ["--dry-run", *argv], repo=scratch) == 0
+    assert invoke(cfg, argv, repo=scratch) == 2
+    assert ["--dry-run" in cmd for cmd in calls] == [True]
+    assert str(rules) in capsys.readouterr().err
+    assert not (tmp_path / "work" / RID / "command.txt").exists()
+    assert not (cfg.bench_dir(scratch) / "netlist-snapshots").exists()
 
 
 def test_model_mismatch_retains_nominal_measurements_for_diagnostic_grading(
@@ -1241,11 +1320,12 @@ def test_unmeasured_envelope_exits_without_grades(tmp_path, monkeypatch):
 @pytest.mark.parametrize("bench", list(FACTS))
 def test_dry_run_is_a_pre_flight_without_extraction(tmp_path, monkeypatch, capsys, bench):
     cfg = cfg_of(bench)
+    loads = track_calls(monkeypatch, pex_runner.Bench, "load_reference_tb")
     calls = fake_klt(monkeypatch, None)
     freeze_clock(monkeypatch)
     scratch = scratch_repo(tmp_path, cfg)
     rc = invoke(cfg, ["--dry-run", "--stage-dir", str(tmp_path / "work")], repo=scratch)
-    assert rc == 0
+    assert rc == 0 and not loads
     cmd = calls[-1]
     assert "--dry-run" in cmd and "-o" not in cmd and "--envelope-out" not in cmd
     assert ("--resistance-graph" in cmd) == cfg.resistance_graph
@@ -1256,21 +1336,100 @@ def test_dry_run_is_a_pre_flight_without_extraction(tmp_path, monkeypatch, capsy
     assert not (cfg.bench_dir(scratch) / "netlist-snapshots").exists()
 
 
+def assert_refused_without_comparison(cfg, scratch, stage, refusal, error_json):
+    """What a refused submission leaves: the command, KLT's (empty) stdout and its
+    stderr, its error object where it wrote one -- and nothing the runner derives
+    from a measured run, in the stage dir or in the tracked tree."""
+    assert (stage / "command.txt").is_file()
+    assert (stage / "pex-stdout.json").read_text() == ""
+    assert (stage / "pex-stderr.txt").read_text() == refusal
+    if error_json:
+        assert (stage / "pex-envelope.json").read_text() == refusal
+    else:
+        assert not (stage / "pex-envelope.json").exists()
+    assert not (stage / "equivalence.json").exists() and not (stage / "grading.json").exists()
+    assert not (cfg.bench_dir(scratch) / "netlist-snapshots").exists()
+
+
+@pytest.mark.parametrize("error_json", [False, True], ids=["no-envelope", "error-json"])
 @pytest.mark.parametrize("bench", list(FACTS))
-def test_klt_pex_failure_keeps_its_evidence_and_exits_2(tmp_path, monkeypatch, bench):
-    """A refused klt pex call (non-zero exit, no envelope) keeps stdout/stderr under
-    the stage dir as committed evidence and exits 2."""
+def test_klt_pex_failure_keeps_its_evidence_and_exits_2(tmp_path, monkeypatch, capsys, bench,
+                                                        error_json):
+    """A refused klt pex call keeps its command, stdout and stderr under the stage dir
+    as committed evidence and exits 2, with nothing compared and no snapshot frozen.
+    KLT refuses in two forms: a non-zero exit with no envelope, and -- when it refuses
+    before simulating, as for a missing layout -- a non-zero exit with its error
+    object written to the envelope path. The second is a refusal under every entry
+    point, the driver's two included: `check_nonzero_envelope` retains a measured
+    failing envelope, and an error object carries no delta to measure (issue #2090).
+    The evidence lint has nothing to object to afterwards."""
     cfg = cfg_of(bench)
-    fake_klt(monkeypatch, None, returncode=1, refusal="boom")
+    refusal = KLT_ERROR if error_json else "boom"
+    fake_klt(monkeypatch, None, returncode=1, refusal=refusal, refusal_in_envelope=error_json)
     freeze_clock(monkeypatch)
     scratch = scratch_repo(tmp_path, cfg)
     assert invoke(cfg, ["--dry-run", "--stage-dir", str(tmp_path / "work")], repo=scratch) == 0
+    capsys.readouterr()
     rc = invoke(cfg, ["--stage-dir", str(tmp_path / "work")], repo=scratch)
     stage = tmp_path / "work" / (RID + cfg.suffix)
     assert rc == 2
-    assert (stage / "pex-stderr.txt").read_text() == "boom"
-    assert (stage / "command.txt").is_file()
-    assert not (cfg.bench_dir(scratch) / "netlist-snapshots").exists()
+    assert_refused_without_comparison(cfg, scratch, stage, refusal, error_json)
+    report = capsys.readouterr()
+    assert "klt pex failed (exit 1" in report.err
+    assert "MISMATCH" not in report.out and "equivalence" not in report.out
+    shutil.copy(SIM / "corners.json", scratch / "sim" / "corners.json")
+    assert evidence_lint.lint_all(scratch / "sim") == []
+
+
+def test_both_driver_benches_refused_before_simulation_exit_2_with_nothing_compared(
+        tmp_path, monkeypatch, capsys):
+    """The run issue #2090 reproduced: the driver layout is missing, so KLT refuses
+    both benches before simulating and leaves its error object at each envelope path.
+    The combined run finishes both, keeps both sets of diagnostics and exits 2. It
+    used to go on to the schematic comparison, count every requested pair as missing
+    (171 static + 204 signal-quality mismatches, exit 3) and freeze two snapshots
+    that no record cited."""
+    fake_klt(monkeypatch, None, returncode=1, refusal=KLT_ERROR, refusal_in_envelope=True)
+    freeze_clock(monkeypatch)
+    scratch = scratch_repo(tmp_path, DRIVER.BENCHES[0])
+    assert DRIVER.main(DRIVER.BENCHES, ["--stage-dir", str(tmp_path / "work")], repo=scratch) == 2
+    for cfg in DRIVER.BENCHES:
+        stage = tmp_path / "work" / (RID + cfg.suffix)
+        assert_refused_without_comparison(cfg, scratch, stage, KLT_ERROR, True)
+    report = capsys.readouterr()
+    assert report.err.count("klt pex failed (exit 1") == 2
+    assert "MISMATCH" not in report.out and "committed=" not in report.err
+    shutil.copy(SIM / "corners.json", scratch / "sim" / "corners.json")
+    assert evidence_lint.lint_all(scratch / "sim") == []
+
+
+@pytest.mark.parametrize("cfg", DRIVER.BENCHES, ids=lambda cfg: cfg.variant)
+@pytest.mark.parametrize(("envelope", "expected"), [
+    ({"status": "error", "delta": []}, 3),
+    ({"status": "error"}, 2),
+    ({"status": "error", "delta": None}, 2),
+    ({"status": "error", "delta": {}}, 2),
+    ({"status": "error", "delta": "none"}, 2),
+], ids=["empty-list", "absent", "null", "object", "string"])
+def test_driver_exception_needs_a_delta_list(tmp_path, monkeypatch, cfg, envelope, expected):
+    """The driver's non-zero exit is a measured run only when the envelope carries a
+    delta list, whatever its status says. An empty list still reaches the gate,
+    which reports every requested pair missing (exit 3, snapshot frozen); any other
+    shape is a refusal that stops before the comparison."""
+    fake_klt(monkeypatch, envelope, returncode=4)
+    freeze_clock(monkeypatch)
+    scratch = scratch_repo(tmp_path, cfg)
+    stage = tmp_path / "work" / (RID + cfg.suffix)
+    assert invoke(cfg, ["--stage-dir", str(stage.parent)], scratch) == expected
+    assert json.loads((stage / "pex-envelope.json").read_text()) == envelope
+    snapshot = cfg.bench_dir(scratch) / "netlist-snapshots" / f"{RID}{cfg.suffix}.spice"
+    if expected == 2:
+        assert not (stage / "equivalence.json").exists() and not snapshot.exists()
+        return
+    rows = json.loads((stage / "equivalence.json").read_text())["rows"]
+    assert len(rows) == FACTS[cfg.bench + cfg.suffix]["rows"] and snapshot.is_file()
+    assert {r["verdict"] for r in rows} == {
+        "missing delta row (requested pair absent from the envelope)"}
 
 
 @pytest.mark.parametrize("variant", ["static", "sq"])
@@ -1283,19 +1442,16 @@ def test_single_driver_bench_selection_runs_only_that_bench(monkeypatch, variant
 
 
 @pytest.mark.parametrize("bench", list(CHECKS))
-def test_graded_benches_share_one_reference_lookup_and_corner_traversal(monkeypatch, bench):
-    """Each evaluator grades the probed corner inputs against the one loaded reference."""
+def test_graded_benches_share_one_reference_and_corner_traversal(monkeypatch, bench):
+    """Each evaluator grades the probed corner inputs against the one reference the
+    caller passes, and the report assembly reads no rules of its own."""
     cfg = cfg_of(bench)
     env = envelope_from_reference(cfg)
     tb = json.loads(cfg.tb().read_text())
     binding = FACTS[bench]["binding"][0]
     real = pex_equivalence.extracted_corners
     reference_tb = cfg.load_reference_tb()
-    lookups, calls, references = [], [], []
-
-    def lookup(self):
-        lookups.append(self)
-        return reference_tb
+    calls, references = [], []
 
     def probe(envelope, request):
         calls.append((envelope, request))
@@ -1309,11 +1465,11 @@ def test_graded_benches_share_one_reference_lookup_and_corner_traversal(monkeypa
         references.append(reference)
         return cfg.grade_corner(cid, supply, raw, reference)
 
-    monkeypatch.setattr(pex_runner.Bench, "load_reference_tb", lookup)
     monkeypatch.setattr(pex_equivalence, "extracted_corners", probe)
+    lookups = track_calls(monkeypatch, pex_runner.Bench, "load_reference_tb")
     probed = dataclasses.replace(cfg, grade_corner=evaluate)
-    grading = pex_runner.grade_corners(probed, env, tb)
-    assert lookups == [probed]
+    grading = pex_runner.grade_corners(probed, env, tb, reference_tb)
+    assert not lookups
     assert calls == [(env, tb)]
     assert len(references) == 2 and all(r is reference_tb for r in references)
     assert list(grading["corners"]) == [TT, binding]
@@ -1328,7 +1484,7 @@ def test_shared_report_helper_keeps_an_earlier_failure_under_a_repeated_corner_i
     corner, not over the displayed entries. When the traversal yields a corner id
     twice, the later visit's entry is the one displayed, but a failing earlier
     visit still fails the grading."""
-    env, tb = object(), object()  # only the stubbed traversal reads these
+    env, tb, reference = object(), object(), object()  # only the stubs read these
     calls = []
 
     def traversal(envelope, request):
@@ -1338,11 +1494,12 @@ def test_shared_report_helper_keeps_an_earlier_failure_under_a_repeated_corner_i
         yield "first", 3.6, {"verdict": "pass"}
 
     def corner(cid, supply, raw, reference_tb):
+        assert reference_tb is reference
         return {"checks": [{"corner_id": cid, "verdict": raw["verdict"]}]}
 
     monkeypatch.setattr(pex_equivalence, "extracted_corners", traversal)
     cfg = dataclasses.replace(cfg_of("diff-receiver-pex"), grade_corner=corner)
-    grading = pex_runner.grade_corners(cfg, env, tb)
+    grading = pex_runner.grade_corners(cfg, env, tb, reference)
     assert calls == [(env, tb)]
     assert list(grading["corners"]) == ["first", "other"]
     assert grading["corners"]["first"] == {
