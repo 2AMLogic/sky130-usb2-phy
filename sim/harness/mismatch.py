@@ -10,9 +10,10 @@ yield-samples`, grades the pair with `klt yield`, and mints an append-only recor
 the manifest under `manifests/artifacts/` and the record are committed. Records minted before the
 store existed keep their `campaigns/<record-id>/` directories and are linted as before.
 
-`grade`, the sample count of a report (`sample_count_problems`), the control-deck transformation
-(`apply_control_replacements`) and the file/hash conventions are shared with `mismatch_lint`, so
-the runner and the toolchain-free lint apply one rule.
+`grade`, the sample count of a report (`sample_count_problems`), the samples each leg of a yield
+measurement accounts for (`accounting_problems`, which `grade` applies), the control-deck
+transformation (`apply_control_replacements`) and the file/hash conventions are shared with
+`mismatch_lint`, so the runner and the toolchain-free lint apply one rule.
 """
 
 from __future__ import annotations
@@ -176,20 +177,56 @@ def resolve_limits(spec: dict, rcv: dict, corner: dict) -> dict:
 
 
 # the `klt yield` per-measurement counts of samples left out of the yield, in digest/finding order;
-# `grade` and the evidence lint's sample accounting both read this list
+# `grade` reads this list for its digest and findings, `accounting_problems` for a leg's total
 EXCLUDED_COUNTS = ("errored", "failed_unmeasurable", "censored", "inconclusive")
+# the two legs of a graded measurement as a finding names them, each with the `monte_carlo` key
+# of the sample count its campaign's request asks for (`build_request`)
+LEGS = (("nominal", "n"), ("negative-control", "n_control"))
 
 
-def grade(rcv: dict, yld: dict) -> tuple[dict, list[str]]:
-    """Per-measurement digest of a `klt yield` report and the problems that stop it being a PASS.
+def accounting_problems(name: str, leg: str, counts: dict, requested: int | None) -> list[str]:
+    """Why one leg of measurement `name` does not account for the samples its request asked for, or [].
+
+    `counts` is what `klt yield` reports for the leg: the measurement itself for the nominal
+    leg, its `negative_control` for the control. A leg accounts for the `n` readings its yield
+    is over plus the ones left out of it (`EXCLUDED_COUNTS`; a count that is missing or null
+    adds nothing, and the control leg reports no `inconclusive`). A leg without an `n` has no
+    total to compare and is not a finding: a control klt marks `not_applicable` carries a
+    verdict and a reason only, and a measurement may have no control.
+
+    `klt yield` judges the readings it is given -- 399 are as sufficient to it as 400 -- and a
+    reading can be missing from a draw whose row is in the report, which `sample_count_problems`
+    counts as a sample. So the total is compared here, for both callers of `grade`; a reading
+    too few and one too many are both findings. Equal totals do not show that one draw's reading
+    was not repeated in place of another's.
+    """
+    if counts.get("n") is None:
+        return []
+    total = counts["n"] + sum(counts.get(k) or 0 for k in EXCLUDED_COUNTS)
+    if total == requested:
+        return []
+    return [f"{name}: the yield report accounts for {total} {leg} samples, the request asked for {requested}"]
+
+
+def grade(rcv: dict, yld: dict, mc: dict) -> tuple[dict, list[str], list[str]]:
+    """Per-measurement digest of a `klt yield` report, the problems that stop it being a PASS,
+    and the legs that do not account for the samples requested.
 
     PASS needs, for every row measurement: the yield claim supported at the stated confidence
     (`status` pass), no errored / unmeasurable / censored / inconclusive sample, a sample-size
     verdict other than `insufficient`, a detected negative control for each measurement the
     declared skew is expected to degrade (`control.must_detect`), and a non-zero sample spread
     for the measurements that evidence mismatch activity (`spread_measures`).
+
+    The third list is the sample accounting (`accounting_problems`) of each measurement's two
+    legs against the experiment's `monte_carlo` settings `mc`: `n` for the nominal leg,
+    `n_control` for the negative control. It is returned apart from the criteria because the
+    callers file it differently: a run adds both lists to its problems, so a miscounted leg is
+    never a PASS, and the evidence lint reports a miscount in committed evidence as a structural
+    error. The digest carries the nominal counts only, as it always has.
     """
     problems: list[str] = []
+    miscounted: list[str] = []
     ms = {m.get("name"): m for m in yld.get("measurements", []) if isinstance(m, dict)}
     digest = {}
     for name in rcv["limits"]:
@@ -212,6 +249,8 @@ def grade(rcv: dict, yld: dict) -> tuple[dict, list[str]]:
             "negative_control_verdict": nc.get("verdict"),
             "negative_control_yield": ((nc.get("yield") or {}).get("empirical") or {}).get("estimate"),
         }
+        for (leg, key), counts in zip(LEGS, (m, nc)):
+            miscounted += accounting_problems(name, leg, counts, mc.get(key))
         if m.get("status") != "pass":
             problems.append(f"{name}: yield status {m.get('status')!r}, empirical yield "
                             f"{emp.get('estimate')} (95 % interval {ci.get('low')}..{ci.get('high')}), "
@@ -226,7 +265,7 @@ def grade(rcv: dict, yld: dict) -> tuple[dict, list[str]]:
         if name in rcv["spread_measures"] and not (isinstance(dist.get("stddev"), (int, float))
                                                     and dist["stddev"] > 0):
             problems.append(f"{name}: sample stddev {dist.get('stddev')!r}; mismatch did not vary the measurement")
-    return digest, problems
+    return digest, problems, miscounted
 
 
 def exec_pdk(report: dict) -> dict:
@@ -541,7 +580,8 @@ def _grade_and_record(spec, spec_bytes: bytes, exp_dir, work, rid, now, klt, pdk
                 files[limits_name] = limits_bytes
                 files[samples_name] = samples_bytes
                 files[yield_name] = yield_bytes
-            digest, probs = grade(rcv, yld)
+            digest, probs, miscounted = grade(rcv, yld, spec["monte_carlo"])
+            probs += miscounted  # a leg short of, or over, its request is not a PASS either
             problems += [f"{stem}: {p}" for p in probs]
             yields.append({"receiver": rcv["id"], "corner": corner["id"], "yield_status": yld.get("status"),
                            "samples": samples_name, "limits": limits_name,

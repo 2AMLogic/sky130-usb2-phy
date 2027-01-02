@@ -361,8 +361,10 @@ python3 and git. It fails on:
   staged-pinned-model requests `mc.json` generates, whose control deck is not the nominal deck
   plus the declared skew, whose reports do not show the pinned models executed on every shard
   or do not list the batch jobs its `evidence.json` names,
-  whose sample sets do not pin the committed reports by hash, or whose `klt yield` reports do
-  not re-grade as a PASS (yield claim, sample size, detected negative control, non-zero spread).
+  whose sample sets do not pin the committed reports by hash, whose `klt yield` reports do
+  not re-grade as a PASS (yield claim, sample size, detected negative control, non-zero spread),
+  or whose yield reports account, in the nominal or negative-control leg of a measurement, for a
+  sample count other than the one `mc.json` requests.
 - a stored campaign summary (`campaigns/*.md`, issue #806) with no manifest citation, one
   naming a file not in the repo or by a sha256 it does not hash to, or a Stored evidence table
   that does not list exactly the manifest's objects. Every experiment's summaries are checked,
@@ -904,6 +906,19 @@ Choices worth knowing:
   beside one with an errored sample, so a short retry never replaces a full report (issue #2102).
   The runner is the only place this is checked for a stored record: the lint cannot count samples
   whose bytes are in the artifact store.
+- Each leg of a yield measurement must account for the samples its request asked for as well. A
+  draw can be in a report with one measurement's reading missing from it, which the count of draws
+  above cannot see, and `klt yield` passes that measurement over 399 readings with a `sufficient`
+  sample size. `mismatch.grade` therefore holds every measurement's nominal leg to `monte_carlo.n`
+  and its negative control to `monte_carlo.n_control` (`mismatch.accounting_problems`): a leg
+  accounts for the `n` its yield is over plus the errored, unmeasurable, censored and inconclusive
+  samples klt left out of it. A control klt marks `not_applicable` reports no count and is held to
+  none. A leg a sample short or one over is a finding naming the measurement, the leg and both
+  counts. The run is still graded and is a `FAIL`: exit 1 with `--no-write`, otherwise a `FAIL`
+  record that keeps the reports and the yield report. `mismatch_lint` applies the same rule to a
+  committed yield report, as an error with the evidence, and as with the count of draws the runner
+  is the only check a stored record gets. Equal counts do not show that one draw's reading was not
+  repeated in place of another's (issue #2128).
 - `--corner <id>` (repeatable) runs and **records** only the corners it names, so a campaign too big
   for one session lands one corner per record (`--corner tt` on `driver-matching-mismatch` is 4
   requests instead of 16). This is sound because `mc.json`'s statistical convention already makes each

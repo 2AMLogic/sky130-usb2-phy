@@ -9,8 +9,9 @@ hashes against the klt reports, the negative-control deck against the nominal de
 the runner's own transformation (`mismatch.apply_control_replacements`), each report's sample
 count against its request by the runner's own rule (`mismatch.sample_count_problems`), the
 executed-PDK identity, the pairing hashes in each sample set, and the grading of every `klt yield`
-report (`mismatch.grade`). A PASS record cannot survive any of these; a FAIL record must state its
-problems.
+report (`mismatch.grade`), which also holds the samples each measurement's nominal and
+negative-control leg accounts for to the counts the frozen `mc.json` requests. A PASS record
+cannot survive any of these; a FAIL record must state its problems.
 
 Each committed campaign member the verdict is derived from is read once, and every check judges
 the bytes the file map verified: the file-map digest, the klt report's netlist hash and the
@@ -414,15 +415,10 @@ def derive(cdir: Path, rid: str, m: dict, members: dict[str, bytes]) -> tuple[li
                 bad.append(f"{rid}: {y['samples']}: {key} hash does not pin {name}")
         if yld.get("status") != y.get("yield_status"):
             bad.append(f"{rid}: {y['yield']}: status {yld.get('status')!r} != evidence.json {y.get('yield_status')!r}")
-        digest, probs = mm.grade(rcv, yld)
+        digest, probs, miscounted = mm.grade(rcv, yld, mc)
         if digest != y.get("measurements"):
             bad.append(f"{rid}: {y['yield']}: evidence.json measurement digest differs from the yield report")
-        for name, d in digest.items():
-            if d.get("n") is None:
-                continue
-            total = d["n"] + sum(d.get(k) or 0 for k in mm.EXCLUDED_COUNTS)
-            if total != mc["n"]:
-                bad.append(f"{rid}: {y['yield']}: {name} accounts for {total} samples, the campaign drew {mc['n']}")
+        bad += [f"{rid}: {y['yield']}: {p}" for p in miscounted]
         failing += [f"{r}-{cn}: {p}" for p in probs]
     return failing, bad
 
