@@ -137,16 +137,6 @@ SUBSET_JUSTIFICATION = (
     "establishes no six-corner timing claim and no timing claim at all."
 )
 
-GATE_LEVEL_NOTES = [
-    "Zero-delay functional models only: sky130_fd_sc_hd primitives.v + "
-    "sky130_fd_sc_hd.v compiled with -DFUNCTIONAL and without USE_POWER_PINS "
-    "(the synthesised netlist instantiates cells without VPWR/VGND). No SDF, no "
-    "timing, no power-aware simulation.",
-    "The entire port-level suite (verification/test_usb_utmi_top.py) runs on RTL and "
-    "the synthesized netlist. verification/test_usb_utmi_top_cdc_depth.py checks "
-    "the internal CDC registers separately on RTL.",
-]
-
 
 # ---------------------------------------------------------------------------
 def liberty_cell_areas(pdk_root: str, variant: str, deck_name: str) -> dict[str, float]:
@@ -263,6 +253,7 @@ def render(meta: dict) -> str:
         or "  - none"
     )
     artifacts = "\n".join(f"- `{a['path']}` `{a['content_hash']}`" for a in meta["provenance"]["artifacts"])
+    repro = s["reproduction"]
     return f"""{format_record_meta(meta)}
 
 # {meta['record_id']}
@@ -278,7 +269,7 @@ this is the real datapath, not the toolchain-smoke stub.
 - Cells: **{s['instance_count']}**, of which **{s['flip_flop_count']}** flip-flops
 - Area: {s['area_um2']} um^2 total, {s['sequential_area_um2']} um^2 sequential
 - Netlist: `{s['netlist']['path']}` `sha256:{s['netlist']['sha256']}`
-- Reproduction: {s['reproduction']['note']}
+- Reproduction: {repro['runs']} runs, byte_identical `{json.dumps(repro['byte_identical'])}`, normalisation `{repro['normalisation']}`
 - Structural verdict: `{json.dumps(s['structural'])}`
 
 ### Structural finding
@@ -300,8 +291,6 @@ this is the real datapath, not the toolchain-smoke stub.
 - RTL (`verification/request-usb-utmi_top.json`): {rtl['status']} -- {rtl['passed_count']}/{rtl['test_count']} passed.
 - Gate level (this netlist + sky130_fd_sc_hd models): **{fv['status']}** -- {fv['passed_count']}/{fv['test_count']} passed, {fv['failed_count']} failed.
 {failing}
-
-{chr(10).join('- ' + n for n in fv['notes'])}
 
 ## Not run
 
@@ -515,10 +504,6 @@ def run(args: argparse.Namespace) -> int:
                 "sequential_area_um2": env_a["sequential_area_um2"],
                 "instance_counts_by_type": counts,
                 "area_by_cell_um2": area_by_cell,
-                "area_by_cell_note": (
-                    "count x the liberty `area` attribute of the deck named below; the sum "
-                    "is checked against the envelope's area_um2."
-                ),
                 "hierarchical_stats": {
                     m.lstrip("\\"): {
                         "num_cells": v.get("num_cells"),
@@ -537,18 +522,7 @@ def run(args: argparse.Namespace) -> int:
                 },
                 "liberty_deck": env_a["provenance"]["deck"],
                 "netlist": {"path": SYNTH_NETLIST_PATH, "sha256": sha},
-                "reproduction": {
-                    "runs": 2,
-                    "byte_identical": True,
-                    "normalisation": "none",
-                    "note": (
-                        "Two `klt synthesize` runs from the committed request, each in a fresh "
-                        "scratch directory (flow/build/utmi-top/run-a, run-b), produced "
-                        f"byte-identical netlists (sha256 {sha}). The Yosys header comment "
-                        "carries the Yosys version and git sha but no host path or timestamp, "
-                        "so no normalisation is applied. A different Yosys build may differ."
-                    ),
-                },
+                "reproduction": {"runs": 2, "byte_identical": True, "normalisation": "none"},
             },
             **{
                 stage: {"status": "not_run", "reason": STAGES_NOT_RUN_REASON}
@@ -562,7 +536,6 @@ def run(args: argparse.Namespace) -> int:
                 "netlist": SYNTH_NETLIST_PATH,
                 "cell_models": list(run_flow.CELL_MODELS),
                 "fv_klt_version": fv_klt_version,
-                "notes": GATE_LEVEL_NOTES,
             },
         },
         "provenance": {

@@ -660,7 +660,7 @@ def test_coverage_is_read_from_the_sta_envelope(tmp_path):
     assert cov["constraint_completeness"] == {
         "status": "incomplete", "unconstrained_endpoints": 33, "unclocked_registers": 0,
         "unconstrained_endpoint_sample": ["DataIn[0]", "Clock"], "unclocked_register_sample": []}
-    assert cov["cdc"] == {"mode": "asynchronous", "timed": False, "note": cov["cdc"]["note"]}
+    assert cov["cdc"] == {"mode": "asynchronous", "timed": False}
     # the readouts and the CDC probe are recorded, never gated
     assert "sta_clk_144" not in [f.split(":")[1].strip()[:10] for f in s["gate_findings"] if ":" in f]
 
@@ -1984,6 +1984,21 @@ def test_publishing_without_the_layout_of_record_corner_binds_to_the_committed_d
     assert "is not committed" in rp.timed_def_agreement(others, None)
 
 
+def explanation_fields(node, prefix: str = "") -> set[str]:
+    """Dotted paths of a record's free-text explanation fields: `note`, `notes` and `*_note`."""
+    found: set[str] = set()
+    if isinstance(node, dict):
+        for key, value in node.items():
+            path = f"{prefix}.{key}" if prefix else key
+            if key in ("note", "notes") or key.endswith("_note"):
+                found.add(path)
+            found |= explanation_fields(value, path)
+    elif isinstance(node, list):
+        for item in node:
+            found |= explanation_fields(item, prefix)
+    return found
+
+
 def test_a_run_mints_six_verdicts_on_one_def_and_one_record_carrying_the_stream(
         tmp_path, monkeypatch, capsys):
     """Decision record 0017: every corner's record times one DEF; only the layout of record's carries the stream."""
@@ -2027,6 +2042,14 @@ def test_a_run_mints_six_verdicts_on_one_def_and_one_record_carrying_the_stream(
         listed = {Path(e["path"]).name for e in meta["provenance"]["inputs"]}
         assert rp.REQUESTS["lvs"].name in listed
         assert set(re.findall(r"request-[\w.-]+\.json", power_note)) <= listed
+        # How the flow works is explained in flow/README.md and layout/README.md, not in each record (#2130).
+        assert explanation_fields(meta) == {
+            "timing.note", "timing.coverage.note", "stages.lvs.power_connectivity.note",
+            "provenance.klt_version_note", "claims.note"}
+        assert meta["timing"]["coverage"]["cdc"] == {"mode": "asynchronous", "timed": False}
+        assert set(meta["design"]["layout_of_record"]) == {"corner", "decision_record", "stream"}
+        page = (rp.RECORDS_DIR / f"{meta['record_id']}.md").read_text(encoding="utf-8")
+        assert f"- Clock roots: `{json.dumps(par_stage['clock_roots'])}`\n" in page
     of_record, other_meta = metas[RECORD_CORNER], metas[other]
     assert of_record["stages"]["erc"]["ran"] is True
     assert of_record["timing"]["timed_def"]["layout_of_record"] is True
